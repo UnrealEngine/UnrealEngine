@@ -318,20 +318,20 @@ void FMusicClockTriggers::AppendAdvance(
 		const int32 NumPoints = Maps.GetNumTimeSignatureChanges();
 		for (int32 PointIndex = FMath::Max(Maps.GetTimeSignaturePointIndexAtTick(FirstTick) + 1, 0); PointIndex < NumPoints; ++PointIndex)
 		{
-			const FTimeSignaturePoint* Point = Maps.GetTimeSignaturePoint(PointIndex);
-			if (Point->StartTick > LastTick)
+			const FTimeSignaturePoint& Point = Maps.GetTimeSignaturePoint(PointIndex);
+			if (Point.StartTick > LastTick)
 			{
 				break;
 			}
 
-			if (Point->StartTick <= FirstTick)
+			if (Point.StartTick <= FirstTick)
 			{
 				continue;
 			}
 
-			OutEvents.Emplace(TInPlaceType<FAdvance>(), FAdvance{ FirstTick, Point->StartTick - 1 });
-			AppendTimeSignatureChange(Point->StartTick, Point->TimeSignature, InOutTimeSignature, OutEvents);
-			FirstTick = Point->StartTick;
+			OutEvents.Emplace(TInPlaceType<FAdvance>(), FAdvance{ FirstTick, Point.StartTick - 1 });
+			AppendTimeSignatureChange(Point.StartTick, Point.TimeSignature, InOutTimeSignature, OutEvents);
+			FirstTick = Point.StartTick;
 		}
 	}
 

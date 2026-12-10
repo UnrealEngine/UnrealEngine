@@ -122,9 +122,9 @@ public:
 
 	UE_API void AddBeat(EMusicalBeatType Type, int32 Tick, bool SortNow = true);
 
-	UE_API const FBeatMapPoint* GetPointInfoForTick(int32 Tick) const;
+	UE_API const FBeatMapPoint* GetPointInfoAtTick(int32 Tick) const;
 
-	UE_API int32 GetPointIndexForTick(int32 Tick) const;
+	UE_API int32 GetPointIndexAtTick(int32 Tick) const;
 
 	UE_API float GetFractionalBeatAtTick(float Tick) const; // Beat is zero indexed, includes count-in.
 

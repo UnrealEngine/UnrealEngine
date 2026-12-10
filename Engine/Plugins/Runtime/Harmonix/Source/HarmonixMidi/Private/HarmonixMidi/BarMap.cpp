@@ -76,7 +76,7 @@ void FBarMap::PostSerialize(const FArchive& Ar)
 	{
 		const FTimeSignaturePoint& Previous = Points[Index - 1];
 		const int32 BarsPassed = Points[Index].BarIndex - Previous.BarIndex;
-		Points[Index].StartTick = Previous.StartTick + BarsPassed * GetTicksInBarAfterPoint(Index - 1);
+		Points[Index].StartTick = Previous.StartTick + BarsPassed * GetTicksPerBarAtPoint(Previous);
 		Points[Index].BeatIndex = Previous.BeatIndex + BarsPassed * GetTimeSignature(Index - 1).Numerator;
 	}
 	UE_LOGF(LogMIDI, Display, "%ls: Filled in a zero in a saved time signature, as 4.", *Ar.GetArchiveName());
@@ -126,7 +126,7 @@ int32 FBarMap::CalculateMidiTick(const FMusicTimestamp& Timestamp, const EMidiCl
 
 int32 FBarMap::SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const int32 AtTick) const
 {
-	return Harmonix::Midi::Constants::SubdivisionToMidiTicks(Division, GetTimeSignature(GetPointIndexForTick(AtTick)), TicksPerQuarterNote);
+	return Harmonix::Midi::Constants::SubdivisionToMidiTicks(Division, GetTimeSignature(GetPointIndexAtTick(AtTick)), TicksPerQuarterNote);
 }
 
 float FBarMap::MusicTimestampToTick(const FMusicTimestamp& Timestamp) const
@@ -148,28 +148,11 @@ float FBarMap::MusicTimestampToTick(const FMusicTimestamp& Timestamp) const
 
 	int32 BarIndex = Timestamp.Bar - StartBar;
 	Beat -= 1.0f;
-	if (Points.IsEmpty())
-	{
-		return BarIndex * 4 * TicksPerQuarterNote +
-			Beat * TicksPerQuarterNote;
-	}
-	
-	int32 Index = Algo::UpperBound(Points, BarIndex, FTimeSignaturePoint::BarLessThan());
-
-	if (Index > 0)
-	{
-		--Index;
-	}
-
-	if (!Points.IsValidIndex(Index))
-	{
-		Index = 0;
-	}
-
-	int32 BarDelta = BarIndex - Points[Index].BarIndex;
-	return Points[Index].StartTick +
-		BarDelta * GetTicksInBarAfterPoint(Index) +
-		Beat * GetTicksInBeatAfterPoint(Index);
+	const FTimeSignaturePoint& Point = GetPointAtBar(BarIndex);
+	int32 BarDelta = BarIndex - Point.BarIndex;
+	return Point.StartTick +
+		BarDelta * GetTicksPerBarAtPoint(Point) +
+		Beat * GetTicksPerBeatAtPoint(Point);
 }
 
 int32 FBarMap::MusicTimestampBarToTick(int32 InBar, int32* OutBeatsPerBar, int32* OutTicksPerBeat) const
@@ -180,41 +163,17 @@ int32 FBarMap::MusicTimestampBarToTick(int32 InBar, int32* OutBeatsPerBar, int32
 
 int32 FBarMap::BarIncludingCountInToTick(int32 BarIndex, int32* OutBeatsPerBar, int32* OutTicksPerBeat) const
 {
-	if (Points.IsEmpty())
-	{
-		if (OutBeatsPerBar)
-		{
-			*OutBeatsPerBar = 4;
-		}
-		if (OutTicksPerBeat)
-		{
-			*OutTicksPerBeat = TicksPerQuarterNote;
-		}
-		return BarIndex * 4 * TicksPerQuarterNote;
-	}
-
-	int32 TimeSigIndex = Algo::UpperBound(Points, BarIndex, FTimeSignaturePoint::BarLessThan());
-
-	if (TimeSigIndex > 0)
-	{
-		--TimeSigIndex;
-	}
-
-	if (!Points.IsValidIndex(TimeSigIndex))
-	{
-		TimeSigIndex = 0;
-	}
-
+	const FTimeSignaturePoint& Point = GetPointAtBar(BarIndex);
 	if (OutBeatsPerBar)
 	{
-		*OutBeatsPerBar = GetTimeSignature(TimeSigIndex).Numerator;
+		*OutBeatsPerBar = Point.TimeSignature.Numerator;
 	}
 	if (OutTicksPerBeat)
 	{
-		*OutTicksPerBeat = GetTicksInBeatAfterPoint(TimeSigIndex);
+		*OutTicksPerBeat = GetTicksPerBeatAtPoint(Point);
 	}
-	int32 BarDelta = BarIndex - Points[TimeSigIndex].BarIndex;
-	return Points[TimeSigIndex].StartTick + (BarDelta * GetTicksInBarAfterPoint(TimeSigIndex));
+	int32 BarDelta = BarIndex - Point.BarIndex;
+	return Point.StartTick + (BarDelta * GetTicksPerBarAtPoint(Point));
 }
 
 int32 FBarMap::MusicTimestampBarBeatTickToTick(int32 Bar, int32 BeatInBar, int32 TickInBeat) const
@@ -235,29 +194,10 @@ int32 FBarMap::BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar
 		BeatInBar--;
 	}
 
-	if (Points.IsEmpty())
-	{
-		// Assume 4/4 time.
-		return	(BarIndex * 4 * TicksPerQuarterNote) +
-				(BeatInBar * TicksPerQuarterNote) +
-			     TickInBeat;
-	}
-
-	int32 TimeSigIndex = Algo::UpperBound(Points, BarIndex, FTimeSignaturePoint::BarLessThan());
-
-	if (TimeSigIndex > 0)
-	{
-		--TimeSigIndex;
-	}
-
-	if (!Points.IsValidIndex(TimeSigIndex))
-	{
-		TimeSigIndex = 0;
-	}
-
-	int32 BarDelta = BarIndex - Points[TimeSigIndex].BarIndex;
-	int32 TicksPerBeat = GetTicksInBeatAfterPoint(TimeSigIndex);
-	if (BeatInBar >= GetTimeSignature(TimeSigIndex).Numerator)
+	const FTimeSignaturePoint& Point = GetPointAtBar(BarIndex);
+	int32 BarDelta = BarIndex - Point.BarIndex;
+	int32 TicksPerBeat = GetTicksPerBeatAtPoint(Point);
+	if (BeatInBar >= Point.TimeSignature.Numerator)
 	{
 		UE_LOGF(LogMIDI, Warning, "BarBeatTickToAbsoluteTick: Supplied 'BeatInBar' is greater than the number of beats in the specified bar!");
 	}
@@ -265,50 +205,28 @@ int32 FBarMap::BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar
 	{
 		UE_LOGF(LogMIDI, Warning, "BarBeatTickToAbsoluteTick: Supplied 'TickInBeat' is greater than the number of ticks in each beat at the specified bar!");
 	}
-	return Points[TimeSigIndex].StartTick +
-			(BarDelta * GetTicksInBarAfterPoint(TimeSigIndex)) +
+	return Point.StartTick +
+			(BarDelta * GetTicksPerBarAtPoint(Point)) +
 			(BeatInBar * TicksPerBeat) +
 			TickInBeat;
 }
 
 void FBarMap::TickToBarBeatTickIncludingCountIn(int32 InTick, int32& OutBarIndex, int32& OutBeatInBar, int32& OutTickIndexInBeat, int32* OutBeatsPerBar, int32* OutTicksPerBeat) const
 {
-	if (Points.IsEmpty())
-	{
-		// assume 4/4
-		OutBarIndex = FMath::FloorToInt32(double(InTick) / (TicksPerQuarterNote * 4));
-		InTick -= OutBarIndex * (TicksPerQuarterNote * 4);
-		OutBeatInBar = InTick / TicksPerQuarterNote;
-		OutTickIndexInBeat = InTick - (OutBeatInBar * TicksPerQuarterNote);
-		OutBeatInBar++; // Beat is one based to be consistent with BarBeatTickIncludingCountInToTick
-		if (OutBeatsPerBar)
-		{
-			*OutBeatsPerBar = 4;
-		}
-		if (OutTicksPerBeat)
-		{
-			*OutTicksPerBeat = TicksPerQuarterNote;
-		}
-		return;
-	}
-	int32 TimeSigIndex = FMusicMapUtl::GetPointIndexForTick(Points, InTick);
-	if (!Points.IsValidIndex(TimeSigIndex))
-	{
-		TimeSigIndex = 0;
-	}
-	int32 TicksPerBar = GetTicksInBarAfterPoint(TimeSigIndex);
-	int32 TicksPerBeat = GetTicksInBeatAfterPoint(TimeSigIndex);
-	int32 TicksPast = InTick - Points[TimeSigIndex].StartTick;
+	const FTimeSignaturePoint& Point = GetPointAtTick(InTick);
+	int32 TicksPerBar = GetTicksPerBarAtPoint(Point);
+	int32 TicksPerBeat = GetTicksPerBeatAtPoint(Point);
+	int32 TicksPast = InTick - Point.StartTick;
 	// Step back to the bar line at or before InTick. This has to floor rather than truncate toward zero
 	int32 BarsPassed = FMath::FloorToInt32(double(TicksPast) / TicksPerBar);
-	OutBarIndex = Points[TimeSigIndex].BarIndex + BarsPassed;
+	OutBarIndex = Point.BarIndex + BarsPassed;
 	TicksPast -= BarsPassed * TicksPerBar;
 	OutBeatInBar = TicksPast / TicksPerBeat;
 	OutTickIndexInBeat = TicksPast - (OutBeatInBar * TicksPerBeat);
 	OutBeatInBar++; // Beat is one based to be consistent with BarBeatTickIncludingCountInToTick
 	if (OutBeatsPerBar)
 	{
-		*OutBeatsPerBar = GetTimeSignature(TimeSigIndex).Numerator;
+		*OutBeatsPerBar = Point.TimeSignature.Numerator;
 	}
 	if (OutTicksPerBeat)
 	{
@@ -319,49 +237,27 @@ void FBarMap::TickToBarBeatTickIncludingCountIn(int32 InTick, int32& OutBarIndex
 FMusicTimestamp FBarMap::TickToMusicTimestamp(float Tick, int32* OutBeatsPerBar) const
 {
 	FMusicTimestamp Result;
-	if (Points.IsEmpty())
-	{
-		// Assume 4/4 time.
-		Result.Bar = int32(Tick) / (TicksPerQuarterNote * 4);
-		Tick -= (Result.Bar * TicksPerQuarterNote * 4);
-		if (Tick < 0)
-		{
-			Result.Bar--;
-			Tick += TicksPerQuarterNote * 4;
-		}
-		Result.Beat = Tick / TicksPerQuarterNote;
-		Result.Bar += StartBar;
-		Result.Beat += 1.0f; // 1 based
-		if (OutBeatsPerBar) *OutBeatsPerBar = 4;
-		return Result;
-	}
-
-	int32 TimeSigIndex = FMusicMapUtl::GetPointIndexForTick(Points, int32(Tick));
-	if (!Points.IsValidIndex(TimeSigIndex))
-	{
-		TimeSigIndex = 0;
-	}
-
-	int32 TicksPerBar = GetTicksInBarAfterPoint(TimeSigIndex);
-	float TicksPassed = Tick - Points[TimeSigIndex].StartTick;
+	const FTimeSignaturePoint& Point = GetPointAtTick(Tick);
+	int32 TicksPerBar = GetTicksPerBarAtPoint(Point);
+	float TicksPassed = Tick - Point.StartTick;
 	if (TicksPassed < 0)
 	{
 		// Step back to the bar line at or before Tick. This has to floor rather than truncate toward zero
 		int32 BarsPassed = -FMath::FloorToInt32(TicksPassed / float(TicksPerBar));
 		TicksPassed += BarsPassed * TicksPerBar;
-		float BeatsPassed = TicksPassed / GetTicksInBeatAfterPoint(TimeSigIndex);
-		Result.Bar = Points[TimeSigIndex].BarIndex - BarsPassed + StartBar; // 1 based
+		float BeatsPassed = TicksPassed / GetTicksPerBeatAtPoint(Point);
+		Result.Bar = Point.BarIndex - BarsPassed + StartBar; // 1 based
 		Result.Beat = BeatsPassed + 1.0f; // 1 based
 	}
 	else
 	{
-		int32 BarsPassed = int32(TicksPassed) / TicksPerBar;
+		int32 BarsPassed = FMath::FloorToInt32(TicksPassed / TicksPerBar);
 		TicksPassed -= BarsPassed * TicksPerBar;
-		float BeatsPassed = TicksPassed / GetTicksInBeatAfterPoint(TimeSigIndex);
-		Result.Bar = Points[TimeSigIndex].BarIndex + BarsPassed + StartBar; // 1 based
+		float BeatsPassed = TicksPassed / GetTicksPerBeatAtPoint(Point);
+		Result.Bar = Point.BarIndex + BarsPassed + StartBar; // 1 based
 		Result.Beat = BeatsPassed + 1.0f; // 1 based
 	}
-	if (OutBeatsPerBar) *OutBeatsPerBar = GetTimeSignature(TimeSigIndex).Numerator;
+	if (OutBeatsPerBar) *OutBeatsPerBar = Point.TimeSignature.Numerator;
 	return Result;
 }
 
@@ -378,53 +274,34 @@ float FBarMap::TickToFractionalBeatIncludingCountIn(float Tick) const
 		return Tick / (TicksPerQuarterNote);
 	}
 	
-	int32 PointIndex = FMusicMapUtl::GetPointIndexForTick(Points, int32(Tick));
+	int32 PointIndex = GetPointIndexAtTick(FMath::FloorToInt32(Tick));
 	if (!Points.IsValidIndex(PointIndex))
 	{
 		return 0.0f;
 	}
 
 	float TicksPassed = Tick - Points[PointIndex].StartTick;
-	int32 TicksPerBeat = GetTicksInBeatAfterPoint(PointIndex);
+	int32 TicksPerBeat = GetTicksPerBeatAtPoint(Points[PointIndex]);
 	float BeatsPassed = TicksPassed / TicksPerBeat;
 	return  Points[PointIndex].BeatIndex + BeatsPassed;
 }
 
 float FBarMap::TickToFractionalBarIncludingCountIn(float Tick) const
 {
-	if (Points.IsEmpty())
-	{
-		// assume 4/4
-		return Tick / (TicksPerQuarterNote * 4);
-	}
-
-	int32 TimeSigIndex = FMusicMapUtl::GetPointIndexForTick(Points, int32(Tick));
-	if (!Points.IsValidIndex(TimeSigIndex))
-	{
-		TimeSigIndex = 0;
-	}
-	float TicksPast = Tick - Points[TimeSigIndex].StartTick;
-	int32 TicksPerBar = GetTicksInBarAfterPoint(TimeSigIndex);
+	const FTimeSignaturePoint& Point = GetPointAtTick(Tick);
+	float TicksPast = Tick - Point.StartTick;
+	int32 TicksPerBar = GetTicksPerBarAtPoint(Point);
 	float BarsPassed = TicksPast / TicksPerBar;
-	return Points[TimeSigIndex].BarIndex + BarsPassed;
+	return Point.BarIndex + BarsPassed;
 }
 
 int32 FBarMap::TickToBarIncludingCountIn(int32 Tick) const
 {
-	if (Points.IsEmpty())
-	{
-		// assume 4/4
-		return Tick / (TicksPerQuarterNote * 4);
-	}
-	int32 TimeSigIndex = FMusicMapUtl::GetPointIndexForTick(Points, Tick);
-	if (!Points.IsValidIndex(TimeSigIndex))
-	{
-		TimeSigIndex = 0;
-	}
-	int32 TicksPast = Tick - Points[TimeSigIndex].StartTick;
-	int32 TicksPerBar = GetTicksInBarAfterPoint(TimeSigIndex);
+	const FTimeSignaturePoint& Point = GetPointAtTick(Tick);
+	int32 TicksPast = Tick - Point.StartTick;
+	int32 TicksPerBar = GetTicksPerBarAtPoint(Point);
 	int32 BarsPassed = TicksPast / TicksPerBar;
-	return Points[TimeSigIndex].BarIndex + BarsPassed;
+	return Point.BarIndex + BarsPassed;
 }
 
 int32 FBarMap::TickToBeatIncludingCountIn(float Tick) const
@@ -435,68 +312,32 @@ int32 FBarMap::TickToBeatIncludingCountIn(float Tick) const
 		return Tick / (TicksPerQuarterNote);
 	}
 	
-	int32 PointIndex = FMusicMapUtl::GetPointIndexForTick(Points, int32(Tick));
+	int32 PointIndex = GetPointIndexAtTick(FMath::FloorToInt32(Tick));
 	if (!Points.IsValidIndex(PointIndex))
 	{
 		return 0;
 	}
 
 	int32 TicksPassed = Tick - Points[PointIndex].StartTick;
-	int32 TicksPerBeat = GetTicksInBeatAfterPoint(PointIndex);
+	int32 TicksPerBeat = GetTicksPerBeatAtPoint(Points[PointIndex]);
 	int32 BeatsPassed = TicksPassed / TicksPerBeat;
 	return Points[PointIndex].BeatIndex + BeatsPassed;
 }
 
 float FBarMap::FractionalBarIncludingCountInToTick(float Bar) const
 {
-	if (Points.IsEmpty())
-	{
-		// assume 4/4
-		return Bar * 4.0f * TicksPerQuarterNote;
-	}
-
-	int32 BarIndex = FMath::FloorToInt32(Bar);
-	int32 TimeSigIndex = Algo::UpperBound(Points, BarIndex, FTimeSignaturePoint::BarLessThan());
-
-	if (TimeSigIndex > 0)
-	{
-		--TimeSigIndex;
-	}
-
-	if (!Points.IsValidIndex(TimeSigIndex))
-	{
-		TimeSigIndex = 0;
-	}
-
-	float BarsPassed = Bar - Points[TimeSigIndex].BarIndex;
-	int32 TicksPerBar = GetTicksInBarAfterPoint(TimeSigIndex);
-	return Points[TimeSigIndex].StartTick + BarsPassed * TicksPerBar;
+	const FTimeSignaturePoint& Point = GetPointAtBar(Bar);
+	float BarsPassed = Bar - Point.BarIndex;
+	int32 TicksPerBar = GetTicksPerBarAtPoint(Point);
+	return Point.StartTick + BarsPassed * TicksPerBar;
 }
 
 float FBarMap::FractionalBeatIncludingCountInToTick(float Beat) const
 {
-	if (Points.IsEmpty())
-	{
-		// assume 4/4
-		return Beat * TicksPerQuarterNote;
-	}
-
-	int32 BeatIndex = FMath::FloorToInt32(Beat);
-	int32 TimeSigIndex = Algo::UpperBound(Points, BeatIndex, FTimeSignaturePoint::BeatLessThan());
-	
-	if (TimeSigIndex > 0)
-	{
-		--TimeSigIndex;
-	}
-
-	if (!Points.IsValidIndex(TimeSigIndex))
-    {
-    	TimeSigIndex = 0;
-    }
-	
-	float BeatsPassed = Beat - Points[TimeSigIndex].BeatIndex;
-	int32 TicksPerBeat = GetTicksInBeatAfterPoint(TimeSigIndex);
-	return Points[TimeSigIndex].StartTick + BeatsPassed * TicksPerBeat;
+	const FTimeSignaturePoint& Point = GetPointAtBeat(Beat);
+	float BeatsPassed = Beat - Point.BeatIndex;
+	int32 TicksPerBeat = GetTicksPerBeatAtPoint(Point);
+	return Point.StartTick + BeatsPassed * TicksPerBeat;
 }
 
 bool FBarMap::AddTimeSignatureAtMusicTimestampBar(int32 BarNumber, int32 Numerator, int32 Denominator, bool SortNow, bool FailOnError)
@@ -552,7 +393,7 @@ bool FBarMap::AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 Numera
 			}
 			return false;
 		}
-		int32 TicksPassed  = BarsPassed * GetTicksInBarAfterPoint(Points.Num()-1);
+		int32 TicksPassed  = BarsPassed * GetTicksPerBarAtPoint(LastSig);
 		int32 ThisTick     = LastSig.StartTick + TicksPassed;
 		int32 BeatsPassed = BarsPassed * GetTimeSignature(Points.Num() - 1).Numerator;
 		int32 ThisBeat    = LastSig.BeatIndex + BeatsPassed;
@@ -571,9 +412,9 @@ int32 FBarMap::GetNumTimeSignaturePoints() const
 	return Points.Num();
 }
 
-int32 FBarMap::GetPointIndexForTick(int32 Tick) const
+int32 FBarMap::GetPointIndexAtTick(int32 Tick) const
 {
-	return FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	return FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 }
 
 const FTimeSignaturePoint& FBarMap::GetTimeSignaturePoint(int32 Index) const
@@ -599,30 +440,27 @@ void FBarMap::SetLastTimeSignature(const FTimeSignature& TimeSignature)
 
 const FTimeSignature& FBarMap::GetTimeSignatureAtTick(int32 Tick) const
 {
-	// A count-in tick comes before the first point, so the lookup returns INDEX_NONE, which is -1, and the clamp gives it the first time signature.
-	return GetTimeSignature(FMath::Max(FMusicMapUtl::GetPointIndexForTick(Points, Tick), 0));
-}
-
-const FTimeSignaturePoint* FBarMap::GetTimeSignaturePointForTick(int32 Tick) const
-{
-	if (Points.IsEmpty())
-	{
-		return nullptr;
-	}
-
-	int32 Index = FMusicMapUtl::GetPointIndexForTick(Points, Tick);
-	if (!Points.IsValidIndex(Index))
-	{
-		Index = 0;
-	}
-	return &Points[Index];
+	return GetPointAtTick(Tick).TimeSignature;
 }
 
 const FTimeSignature& FBarMap::GetTimeSignatureAtBar(int32 Bar) const
 {
-	const int32 Index = Algo::UpperBound(Points, Bar - StartBar, FTimeSignaturePoint::BarLessThan()) - 1;
-	// A count-in bar comes before the first point, so the clamp gives it the first time signature.
-	return GetTimeSignature(FMath::Max(Index, 0));
+	return GetPointAtBar(Bar - StartBar).TimeSignature;
+}
+
+const FTimeSignaturePoint& FBarMap::GetPointAtTick(float Tick) const
+{
+	return Points.IsEmpty() ? sDefaultTimeSignature : Points[FMath::Max(GetPointIndexAtTick(FMath::FloorToInt32(Tick)), 0)];
+}
+
+const FTimeSignaturePoint& FBarMap::GetPointAtBar(float Bar) const
+{
+	return Points.IsEmpty() ? sDefaultTimeSignature : Points[FMath::Max(Algo::UpperBound(Points, FMath::FloorToInt32(Bar), FTimeSignaturePoint::BarLessThan()) - 1, 0)];
+}
+
+const FTimeSignaturePoint& FBarMap::GetPointAtBeat(float Beat) const
+{
+	return Points.IsEmpty() ? sDefaultTimeSignature : Points[FMath::Max(Algo::UpperBound(Points, FMath::FloorToInt32(Beat), FTimeSignaturePoint::BeatLessThan()) - 1, 0)];
 }
 
 void FBarMap::Finalize(int32 InLastTick)
@@ -632,13 +470,4 @@ void FBarMap::Finalize(int32 InLastTick)
 		SupplyDefault();
 	}
 	FMusicMapUtl::Finalize(Points, InLastTick);
-}
-
-int32 FBarMap::GetTimeSignatureChangePointTick(int32 PointIndex) const
-{
-	if (!Points.IsValidIndex(PointIndex))
-	{
-		return 0;
-	}
-	return Points[PointIndex].StartTick;
 }

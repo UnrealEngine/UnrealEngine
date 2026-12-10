@@ -13,7 +13,7 @@ float FTempoMap::GetMsPerQuarterNoteAtTick(int32 Tick) const
 		return 800.0f;
 	}
 
-	int32 Index = FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	int32 Index = FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 	if (Index == -1)
 	{
 		Index = 0;
@@ -28,7 +28,7 @@ int32 FTempoMap::GetMicrosecondsPerQuarterNoteAtTick(int32 Tick) const
 		return 800000;
 	}
 
-	int32 Index = FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	int32 Index = FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 	if (Index == -1)
 	{
 		Index = 0;
@@ -80,7 +80,7 @@ float FTempoMap::TickToMs(float Tick) const
 		return 0.f;
 	}
 
-	int32 Index = FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	int32 Index = FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 	if (Index == -1)
 	{
 		if (Tick < 0)
@@ -241,22 +241,17 @@ void FTempoMap::WipeTempoInfoPoints(const int32 Tick)
 
 const FTempoInfoPoint* FTempoMap::GetTempoPointAtTick(int32 Tick) const
 {
-	return FMusicMapUtl::GetPointInfoForTick(Points, Tick);
+	return FMusicMapUtl::GetPointInfoAtTick(Points, Tick);
 }
 
 int32 FTempoMap::GetTempoPointIndexAtTick(int32 Tick) const
 {
-	return FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	return FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 }
 
 int32 FTempoMap::GetNumTempoChangePoints() const
 {
 	return Points.Num();
-}
-
-int32 FTempoMap::GetTempoChangePointTick(const int32 Index) const
-{
-	return Points[Index].StartTick;
 }
 
 void FTempoMap::Finalize(int32 LastTick)

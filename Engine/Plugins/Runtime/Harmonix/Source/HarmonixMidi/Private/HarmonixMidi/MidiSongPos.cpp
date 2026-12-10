@@ -174,17 +174,9 @@ void FMidiSongPos::SetByMsAndTick(float InMsIncludingCountIn, float InTick, cons
 	}
 	else
 	{
-		const FTimeSignaturePoint* TimeSigPoint = Map.GetTimeSignaturePointAtTick(int32(InTick));
-		if (TimeSigPoint)
-		{
-			float BarAtTimeSig = BarsIncludingCountIn - TimeSigPoint->BarIndex;
-			float FractPart = FMath::Fractional(BarAtTimeSig);
-			BeatsIncludingCountIn = TimeSigPoint->BeatIndex + (BarAtTimeSig * TimeSigPoint->TimeSignature.Numerator);
-		}
-		else
-		{
-			BeatsIncludingCountIn = BarsIncludingCountIn * 4; // 4/4
-		}
+		const FTimeSignaturePoint& TimeSigPoint = Map.GetTimeSignaturePointAtTick(InTick);
+		float BarAtTimeSig = BarsIncludingCountIn - TimeSigPoint.BarIndex;
+		BeatsIncludingCountIn = TimeSigPoint.BeatIndex + (BarAtTimeSig * TimeSigPoint.TimeSignature.Numerator);
 		BeatType = FMath::IsNearlyEqual(Timestamp.Beat, 1.0f) ? EMusicalBeatType::Downbeat : EMusicalBeatType::Normal;
 	}
 }

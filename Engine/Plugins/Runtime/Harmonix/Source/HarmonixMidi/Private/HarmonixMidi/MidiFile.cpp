@@ -352,9 +352,8 @@ void UMidiFile::BuildConductorTrack()
 
 	for (i = 0; i < numTimeSigChanges; ++i)
 	{
-		const FTimeSignaturePoint* sig = TheMidiData.SongMaps.GetTimeSignaturePoint(i);
-		check(sig);
-		TheMidiData.Tracks[0].AddEvent(FMidiEvent(sig->StartTick, FMidiMsg(sig->TimeSignature.Numerator, sig->TimeSignature.Denominator)));
+		const FTimeSignaturePoint& sig = TheMidiData.SongMaps.GetTimeSignaturePoint(i);
+		TheMidiData.Tracks[0].AddEvent(FMidiEvent(sig.StartTick, FMidiMsg(sig.TimeSignature.Numerator, sig.TimeSignature.Denominator)));
 	}
 
 	TheMidiData.Tracks[0].Sort();

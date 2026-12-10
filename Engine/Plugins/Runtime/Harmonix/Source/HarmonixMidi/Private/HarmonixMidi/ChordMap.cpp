@@ -43,9 +43,9 @@ void FChordProgressionMap::AddChord(FName Name, int32 InStartTick, bool SortNow)
 	FMusicMapUtl::AddPoint<FChordMapPoint,FName>(Name, Points, InStartTick, SortNow);
 }
 
-const FChordMapPoint* FChordProgressionMap::GetPointInfoForTick(int32 Tick) const
+const FChordMapPoint* FChordProgressionMap::GetPointInfoAtTick(int32 Tick) const
 {
-	return FMusicMapUtl::GetPointInfoForTick(Points, Tick);
+	return FMusicMapUtl::GetPointInfoAtTick(Points, Tick);
 }
 
 const void FChordProgressionMap::GetChordListCopy(TArray<FChordMapPoint>& ChordList) const
@@ -61,6 +61,6 @@ void FChordProgressionMap::Empty()
 
 FName FChordProgressionMap::GetChordNameAtTick(int32 Tick) const
 {
-	const FChordMapPoint* Chord = FMusicMapUtl::GetPointInfoForTick(Points, Tick);
+	const FChordMapPoint* Chord = FMusicMapUtl::GetPointInfoAtTick(Points, Tick);
 	return Chord ? Chord->Name : FName();
 }

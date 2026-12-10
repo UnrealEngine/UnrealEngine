@@ -101,12 +101,11 @@ public:
 	UE_API float GetCountInSeconds() const;
 
 	// tempo
-	UE_API const FTempoInfoPoint* GetTempoInfoAtMs(float Ms) const;
-	UE_API const FTempoInfoPoint* GetTempoInfoAtTick(int32 Tick) const;
-	UE_API int32 GetTempoPointIndexAtTick(int32 Tick) const;
-	UE_API const FTempoInfoPoint* GetTempoInfoPoint(int32 PointIndex) const;
+	UE_API const FTempoInfoPoint* GetTempoInfoAtMs(float Ms) const; // Null if empty or before the first point
+	UE_API const FTempoInfoPoint* GetTempoInfoAtTick(int32 Tick) const; // Null if empty or before the first point
+	UE_API int32 GetTempoPointIndexAtTick(int32 Tick) const; // INDEX_NONE if empty or before the first point
+	UE_API const FTempoInfoPoint* GetTempoInfoPoint(int32 PointIndex) const; // Null if the index is invalid
 	UE_API int32 GetNumTempoChanges() const;
-	UE_API int32 GetTempoChangePointTick(int32 PointIndex) const;
 	UE_API float GetTempoAtMs(float Ms) const;
 	UE_API float GetTempoAtTick(int32 Tick) const;
 	UE_API bool TempoMapIsEmpty() const;
@@ -125,6 +124,7 @@ public:
 	UE_API const FBeatMapPoint* GetBeatPointInfoAtMs(float Ms, int32* PointIndex = nullptr) const;
 	UE_API const FBeatMapPoint* GetBeatPointInfoAtTick(int32 Tick, int32* PointIndex = nullptr) const;
 
+	// With a beat map, a bar runs from one downbeat to the next rather than following the time signature.
 	UE_API float GetBeatInBarAtMs(float Ms) const; // One indexed fractional beat in the bar, or 0 without a beat map or bar map.
 	UE_API float GetBeatInBarAtTick(float Tick) const; // One indexed fractional beat in the bar, or 0 without a beat map or bar map.
 	UE_API int32 GetNumBeatsInBarAtMs(float Ms) const; // Beats in the bar, or 0 without a beat map or bar map.
@@ -136,11 +136,10 @@ public:
 	UE_API int32 GetNumTimeSignatureChanges() const;
 	UE_API const FTimeSignature* GetTimeSignatureAtMs(float Ms) const;
 	UE_API const FTimeSignature* GetTimeSignatureAtTick(int32 Tick) const;
-	UE_API int32 GetTimeSignaturePointIndexAtTick(int32 Tick) const;
+	UE_API int32 GetTimeSignaturePointIndexAtTick(int32 Tick) const; // INDEX_NONE if empty or before the first point
 	UE_API const FTimeSignature* GetTimeSignatureAtMusicTimestampBar(int32 BarNumber) const; // BarNumber is one indexed, excludes count-in.
-	UE_API const FTimeSignaturePoint* GetTimeSignaturePointAtTick(int32 Tick) const;
-	UE_API const FTimeSignaturePoint* GetTimeSignaturePoint(int32 PointIndex) const;
-	UE_API int32 GetTimeSignatureChangePointTick(int32 PointIndex);
+	UE_API const FTimeSignaturePoint& GetTimeSignaturePointAtTick(float Tick) const; // 4/4 if empty
+	UE_API const FTimeSignaturePoint& GetTimeSignaturePoint(int32 PointIndex) const; // Point 0 if invalid, 4/4 if empty
 	UE_API float MsToBar(float Ms) const; // Bar is zero indexed, includes count-in.
 	UE_API float BarToMs(float Bar) const; // Bar is zero indexed, includes count-in.
 	UE_API float GetMsPerBarAtMs(float Ms) const;

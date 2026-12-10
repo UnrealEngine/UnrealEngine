@@ -412,7 +412,7 @@ int32 ISongMapEvaluator::QuantizeTickToAnyNearestSubdivision(int32 InTick, EMidi
 	// Not so simple. Now we need to know the time signature...
 	int32 ZeroPoint = 0;
 	FTimeSignature TimeSignature(4, 4);
-	int32 BarMapPointIndex = BarMap.GetPointIndexForTick(InTick);
+	int32 BarMapPointIndex = BarMap.GetPointIndexAtTick(InTick);
 	if (BarMapPointIndex >= 0)
 	{
 		const FTimeSignaturePoint& TimeSignaturePoint = BarMap.GetTimeSignaturePoint(BarMapPointIndex);
@@ -521,7 +521,7 @@ void ISongMapEvaluator::GetTicksForNearestSubdivision(int32 InTick, EMidiClockSu
 	// Not so simple. Now we need to know the time signature...
 	int32 ZeroPoint = 0;
 	FTimeSignature TimeSignature(4, 4);
-	int32 BarMapPointIndex = BarMap.GetPointIndexForTick(InTick);
+	int32 BarMapPointIndex = BarMap.GetPointIndexAtTick(InTick);
 	if (BarMapPointIndex >= 0)
 	{
 		const FTimeSignaturePoint& TimeSignaturePoint = BarMap.GetTimeSignaturePoint(BarMapPointIndex);
@@ -650,16 +650,6 @@ int32 ISongMapEvaluator::GetNumTempoChanges() const
 	return GetTempoMap().GetNumTempoChangePoints();
 }
 
-int32 ISongMapEvaluator::GetTempoChangePointTick(int32 PointIndex) const
-{
-	const FTempoMap& TempoMap = GetTempoMap();
-	if (!TempoMap.GetTempoPoints().IsValidIndex(PointIndex))
-	{
-		return 0;
-	}
-	return TempoMap.GetTempoChangePointTick(PointIndex);
-}
-
 float ISongMapEvaluator::GetTempoAtMs(float Ms) const
 {
 	const FTempoMap& TempoMap = GetTempoMap();
@@ -747,7 +737,7 @@ float ISongMapEvaluator::TickToBeat(float Tick) const
 	if (const FBeatMap& BeatMap = GetBeatMap(); !BeatMap.IsEmpty())
 	{
 		// Past either end of the beat map, the nearest beat's length carries on.
-		int32 BeatIndex = BeatMap.GetPointIndexForTick(FMath::FloorToInt32(Tick));
+		int32 BeatIndex = BeatMap.GetPointIndexAtTick(FMath::FloorToInt32(Tick));
 		if (BeatIndex == INDEX_NONE)
 		{
 			BeatIndex = Tick < BeatMap.GetBeatPointInfo(0).StartTick ? 0 : BeatMap.GetNumMapPoints() - 1;
@@ -761,7 +751,7 @@ float ISongMapEvaluator::TickToBeat(float Tick) const
 		if (Tick < FirstPoint.StartTick)
 		{
 			// Before the first time signature, its beat length carries on.
-			return FirstPoint.BeatIndex + (Tick - FirstPoint.StartTick) / BarMap.GetTicksInBeatAfterPoint(0);
+			return FirstPoint.BeatIndex + (Tick - FirstPoint.StartTick) / BarMap.GetTicksPerBeatAtPoint(FirstPoint);
 		}
 		return BarMap.TickToFractionalBeatIncludingCountIn(Tick);
 	}
@@ -780,7 +770,7 @@ int32 ISongMapEvaluator::GetBeatIndexAtTick(int32 Tick) const
 	const FBeatMap& BeatMap = GetBeatMap();
 	if (!BeatMap.IsEmpty())
 	{
-		return BeatMap.GetPointIndexForTick(Tick);
+		return BeatMap.GetPointIndexAtTick(Tick);
 
 	}
 	const FBarMap& BarMap = GetBarMap();
@@ -820,10 +810,10 @@ const FBeatMapPoint* ISongMapEvaluator::GetBeatPointInfoAtTick(int32 Tick, int32
 	const FBeatMap& BeatMap = GetBeatMap();
 	if (PointIndex)
 	{
-		*PointIndex = BeatMap.GetPointIndexForTick(Tick);
+		*PointIndex = BeatMap.GetPointIndexAtTick(Tick);
 		return *PointIndex >= 0 ? &BeatMap.GetBeatPointInfo(*PointIndex) : nullptr;		
 	}
-	return BeatMap.GetPointInfoForTick(Tick);
+	return BeatMap.GetPointInfoAtTick(Tick);
 }
 
 float ISongMapEvaluator::GetBeatInBarAtMs(float Ms) const
@@ -912,7 +902,7 @@ int32 ISongMapEvaluator::GetTimeSignaturePointIndexAtTick(int32 Tick) const
 	{
 		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Bar Map.");
 	}
-	return BarMap.GetPointIndexForTick(Tick);
+	return BarMap.GetPointIndexAtTick(Tick);
 }
 
 const FTimeSignature* ISongMapEvaluator::GetTimeSignatureAtMusicTimestampBar(int32 BarNumber) const
@@ -927,24 +917,14 @@ const FTimeSignature* ISongMapEvaluator::GetTimeSignatureAtMusicTimestampBar(int
 	return &BarMap.GetTimeSignatureAtBar(BarNumber);
 }
 
-const FTimeSignaturePoint* ISongMapEvaluator::GetTimeSignaturePointAtTick(int32 Tick) const
+const FTimeSignaturePoint& ISongMapEvaluator::GetTimeSignaturePointAtTick(float Tick) const
 {
-	return GetBarMap().GetTimeSignaturePointForTick(Tick);
+	return GetBarMap().GetPointAtTick(Tick);
 }
 
-const FTimeSignaturePoint* ISongMapEvaluator::GetTimeSignaturePoint(int32 PointIndex) const
+const FTimeSignaturePoint& ISongMapEvaluator::GetTimeSignaturePoint(int32 PointIndex) const
 {
-	return &GetBarMap().GetTimeSignaturePoint(PointIndex);
-}
-
-int32 ISongMapEvaluator::GetTimeSignatureChangePointTick(int32 PointIndex)
-{
-	const FBarMap& BarMap = GetBarMap();
-	if (!BarMap.GetTimeSignaturePoints().IsValidIndex(PointIndex))
-	{
-		return 0;
-	}
-	return BarMap.GetTimeSignatureChangePointTick(PointIndex);
+	return GetBarMap().GetTimeSignaturePoint(PointIndex);
 }
 
 float ISongMapEvaluator::MsToBar(float Ms) const
@@ -1266,7 +1246,7 @@ const FChordMapPoint* ISongMapEvaluator::GetChordAtTick(int32 Tick) const
 	{
 		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Chord Map.");
 	}
-	return ChordMap.GetPointInfoForTick(Tick);
+	return ChordMap.GetPointInfoAtTick(Tick);
 }
 
 FName ISongMapEvaluator::GetChordNameAtMs(float Ms) const

@@ -53,12 +53,12 @@ bool FSectionMap::AddSection(const FString& Name, int32 InStartTick, int32 InLen
 
 int32 FSectionMap::TickToSectionIndex(int32 Tick) const
 {
-	return FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	return FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 }
 
 const FSongSection* FSectionMap::TickToSection(int32 Tick) const
 {
-	int32 SectionIndex = FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	int32 SectionIndex = FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 	if (SectionIndex != -1)
 	{
 		return &Points[SectionIndex];

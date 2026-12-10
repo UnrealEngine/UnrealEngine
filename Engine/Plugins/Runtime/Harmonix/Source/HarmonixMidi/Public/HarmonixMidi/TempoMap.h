@@ -133,9 +133,6 @@ public:
 	/** The number of 'tempo events' in the song */
 	UE_API int32 GetNumTempoChangePoints() const;
 
-	/** Return the tick of the nth tempo change point. */
-	UE_API int32 GetTempoChangePointTick(int32 Index) const;
-
 	/** Call when you're done changing it */
 	UE_API void Finalize(int32 LastTick);
 

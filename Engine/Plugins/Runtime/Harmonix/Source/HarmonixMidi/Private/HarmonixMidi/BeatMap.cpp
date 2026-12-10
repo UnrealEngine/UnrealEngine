@@ -57,14 +57,14 @@ void FBeatMap::AddBeat(EMusicalBeatType InType, int32 Tick, bool SortNow)
 	FMusicMapUtl::AddPoint<FBeatMapPoint,EMusicalBeatType>(InType, Points, Tick, SortNow);
 }
 
-const FBeatMapPoint* FBeatMap::GetPointInfoForTick(int32 Tick) const
+const FBeatMapPoint* FBeatMap::GetPointInfoAtTick(int32 Tick) const
 {
-	return FMusicMapUtl::GetPointInfoForTick(Points, Tick);
+	return FMusicMapUtl::GetPointInfoAtTick(Points, Tick);
 }
 
-int32 FBeatMap::GetPointIndexForTick(int32 Tick) const
+int32 FBeatMap::GetPointIndexAtTick(int32 Tick) const
 {
-	return FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	return FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 }
 
 float FBeatMap::GetFractionalBeatAtTick(float Tick) const
@@ -81,7 +81,7 @@ float FBeatMap::GetFractionalBeatAtTick(float Tick) const
 		return WholeBeats + FractionalBeats;
 	}
 
-	return FMusicMapUtl::GetFractionalPointForTick(Points, Tick);
+	return FMusicMapUtl::GetFractionalPointAtTick(Points, Tick);
 }
 
 float FBeatMap::GetFractionalTickAtBeat(float Beat) const
@@ -107,7 +107,7 @@ EMusicalBeatType FBeatMap::GetBeatTypeAtTick(int32 Tick) const
 		return EMusicalBeatType::Normal;
 	}
 
-	const FBeatMapPoint* Point = FMusicMapUtl::GetPointInfoForTick(Points, Tick);
+	const FBeatMapPoint* Point = FMusicMapUtl::GetPointInfoAtTick(Points, Tick);
 	if (!Point)
 	{
 		return EMusicalBeatType::Normal;
@@ -117,7 +117,7 @@ EMusicalBeatType FBeatMap::GetBeatTypeAtTick(int32 Tick) const
 
 float FBeatMap::GetBeatInBarAtTick(float Tick) const
 {
-	int32 PointIndex = FMusicMapUtl::GetPointIndexForTick(Points, FMath::FloorToInt(Tick));
+	int32 PointIndex = FMusicMapUtl::GetPointIndexAtTick(Points, FMath::FloorToInt(Tick));
 	if (PointIndex == -1)
 	{
 		return 1.0f; // 1 because beats relative to a bar are always 1 based.
@@ -141,7 +141,7 @@ int32 FBeatMap::GetNumBeatsInBarAtTick(int32 Tick) const
 		return Points.Num();
 	}
 
-	int32 BeatIndex = FMusicMapUtl::GetPointIndexForTick(Points, Tick);
+	int32 BeatIndex = FMusicMapUtl::GetPointIndexAtTick(Points, Tick);
 	if (BeatIndex == -1)
 	{
 		return 0;

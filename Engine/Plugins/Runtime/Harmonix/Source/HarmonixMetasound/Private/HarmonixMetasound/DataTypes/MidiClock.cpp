@@ -792,7 +792,7 @@ namespace HarmonixMetasound
 			AddTempoChangeToBlock(CurrentBlockFrameIndex, NextMidiTickToProcess, SongMapEvaluator->GetTempoInfoPoint(CurrentTempoInfoPointIndex)->GetBPM(), NextMidiTickToProcess);
 			if ((CurrentTempoInfoPointIndex + 1) < SongMapEvaluator->GetNumTempoChanges())
 			{
-				NextTempoChangeTick = SongMapEvaluator->GetTempoChangePointTick(CurrentTempoInfoPointIndex + 1);
+				NextTempoChangeTick = SongMapEvaluator->GetTempoInfoPoint(CurrentTempoInfoPointIndex + 1)->StartTick;
 			}
 			else
 			{
@@ -810,10 +810,10 @@ namespace HarmonixMetasound
 		{
 			CurrentTimeSignaturePointIndex = SongMapEvaluator->GetTimeSignaturePointIndexAtTick(NextMidiTickToProcess > 0 ? NextMidiTickToProcess : 0);
 			check(CurrentTimeSignaturePointIndex >= 0 && CurrentTimeSignaturePointIndex < SongMapEvaluator->GetNumTimeSignatureChanges());
-			AddTimeSignatureChangeToBlock(CurrentBlockFrameIndex, NextMidiTickToProcess, SongMapEvaluator->GetTimeSignaturePoint(CurrentTimeSignaturePointIndex)->TimeSignature, NextTempoMapTickToProcess);
+			AddTimeSignatureChangeToBlock(CurrentBlockFrameIndex, NextMidiTickToProcess, SongMapEvaluator->GetTimeSignaturePoint(CurrentTimeSignaturePointIndex).TimeSignature, NextTempoMapTickToProcess);
 			if ((CurrentTimeSignaturePointIndex + 1) < SongMapEvaluator->GetNumTimeSignatureChanges())
 			{
-				NextTimeSigChangeTick = SongMapEvaluator->GetTimeSignatureChangePointTick(CurrentTimeSignaturePointIndex + 1);
+				NextTimeSigChangeTick = SongMapEvaluator->GetTimeSignaturePoint(CurrentTimeSignaturePointIndex + 1).StartTick;
 			}
 			else
 			{
@@ -1093,15 +1093,13 @@ namespace HarmonixMetasound
 			if (NextMidiTickToProcess == NextTimeSigChangeTick && CurrentTimeSignaturePointIndex != -1)
 			{
 				CurrentTimeSignaturePointIndex++;
-				const FTimeSignaturePoint* TimeSignaturePoint = SongMapEvaluator->GetTimeSignaturePoint(CurrentTimeSignaturePointIndex);
-				check(TimeSignaturePoint);
-				AddTimeSignatureChangeToBlock(BlockFrameIndex, TimeSignaturePoint->StartTick, TimeSignaturePoint->TimeSignature, TempoMapTick);
+				const FTimeSignaturePoint& TimeSignaturePoint = SongMapEvaluator->GetTimeSignaturePoint(CurrentTimeSignaturePointIndex);
+				AddTimeSignatureChangeToBlock(BlockFrameIndex, TimeSignaturePoint.StartTick, TimeSignaturePoint.TimeSignature, TempoMapTick);
 				int32 NextTimeSignaturePointIndex = CurrentTimeSignaturePointIndex + 1;
 				if (NextTimeSignaturePointIndex < SongMapEvaluator->GetNumTimeSignatureChanges())
 				{
-					const FTimeSignaturePoint* NextTimeSigPoint = SongMapEvaluator->GetTimeSignaturePoint(NextTimeSignaturePointIndex);
-					check(NextTimeSigPoint);
-					NextTimeSigChangeTick = NextTimeSigPoint->StartTick;
+					const FTimeSignaturePoint& NextTimeSigPoint = SongMapEvaluator->GetTimeSignaturePoint(NextTimeSignaturePointIndex);
+					NextTimeSigChangeTick = NextTimeSigPoint.StartTick;
 				}
 				else
 				{

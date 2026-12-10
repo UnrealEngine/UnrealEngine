@@ -41,42 +41,13 @@ public:
 	};
 };
 
-/*
-USTRUCT()
-struct HARMONIXMIDI_API FMusicMapBaseInterface
-{
-	GENERATED_BODY()
-public:
-	virtual int32 GetPointIndexForTick(int32 Tick) const = 0;
-	virtual float GetFractionalPointForTick(int32 Tick) const = 0;
-	virtual float GetFractionalTickForFractionalPoint(float Point) const = 0;
-	virtual void Finalize(int32 LastTick = 0) = 0;
-	virtual void RemovePointsOnAndAfterTick(int32 Tick) = 0;
-
-	template<typename... T0toN>
-	void AddPoint(T0toN... constructor_args, int32 StartTick, bool SortNow = true, int32 LengthTicks = 1);
-	template<typename T>
-	const T* GetPointInfoForTick(int32 Tick) const;
-};
-*/
-
-/**
-	* This template class is a base for many different types of "maps" of musical position/regions
-	* within a midi file. 
-	* 
-	* @tparam T This must be a class derived from FMusicMapPointBase.
-	* @tparam DEFINED_REGIONS If false, the map point that corresponds to a given tick is simply the nearest 
-	* map point PRESEDING the tick. If true, a tick must fall between a point's start and end to be considered
-	* to be "in" that point. So consider GetPointIndexForTick. If CONTIGUOUS_REGIONS is true, it will return -1 
-	* if the specified tick does not fall IN a map point. If false, the specified tick only need fall after some
-	* map point to be considered part of that point.
-	*/
-//template<typename T, bool DEFINED_REGIONS>
+// Lookups shared by the music maps' sorted point arrays. A tick is in the last point at or before it,
+// and for a point type with DefinedAsRegions, only if it is also before that point's end.
 struct FMusicMapUtl
 {
 public:
 	template<typename T>
-	static int32 GetPointIndexForTick(const TArray<T>& Points, int32 Tick)
+	static int32 GetPointIndexAtTick(const TArray<T>& Points, int32 Tick)
 	{
 		if (Points.IsEmpty() || Tick < Points[0].StartTick || (T::DefinedAsRegions && Tick >= Points.Last().EndTick()))
 		{
@@ -94,9 +65,9 @@ public:
 	}
 
 	template<typename T>
-	static float GetFractionalPointForTick(const TArray<T>& Points, float Tick)
+	static float GetFractionalPointAtTick(const TArray<T>& Points, float Tick)
 	{
-		int32 Index = GetPointIndexForTick(Points, int32(Tick));
+		int32 Index = GetPointIndexAtTick(Points, int32(Tick));
 		if (Index == -1)
 		{
 			return 0.0f;
@@ -105,9 +76,9 @@ public:
 	}
 
 	template<typename T>
-	static const T* GetPointInfoForTick(const TArray<T>& Points, int32 Tick)
+	static const T* GetPointInfoAtTick(const TArray<T>& Points, int32 Tick)
 	{
-		int32 Index = GetPointIndexForTick(Points, Tick);
+		int32 Index = GetPointIndexAtTick(Points, Tick);
 		return Index < 0 ? nullptr : &Points[Index];
 	}
 
@@ -145,7 +116,7 @@ public:
 	template<typename T, typename... T0toN>
 	static void AddPoint(T0toN... constructor_args, TArray<T>& Points, int32 StartTick, bool SortNow = true, int32 LengthTicks = 1)
 	{
-		int32 ExistingIndex = GetPointIndexForTick(Points, StartTick);
+		int32 ExistingIndex = GetPointIndexAtTick(Points, StartTick);
 		if (ExistingIndex != -1 && Points[ExistingIndex].StartTick == StartTick)
 		{
 			Points[ExistingIndex] = T(constructor_args..., StartTick, LengthTicks);

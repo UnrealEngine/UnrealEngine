@@ -73,7 +73,7 @@ public:
 	 */
 	UE_API void AddChord(FName Name, int32 StartTick, bool SortNow = false);
 
-	UE_API const FChordMapPoint* GetPointInfoForTick(int32 Tick) const;
+	UE_API const FChordMapPoint* GetPointInfoAtTick(int32 Tick) const;
 
 	/**
 	 * Returns the chord that applies to the specified Tick

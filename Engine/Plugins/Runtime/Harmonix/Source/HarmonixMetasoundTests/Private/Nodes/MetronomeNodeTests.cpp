@@ -153,7 +153,7 @@ namespace HarmonixMetasoundTests::MetronomeNode
 				}
 
 				//check tempo in tempo map
-				int32 TempoChangeTick = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoChangePointTick(TempoPointsChangeIndexAtStart);
+				int32 TempoChangeTick = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoInfoPoint(TempoPointsChangeIndexAtStart)->StartTick;
 				float CurrentTempoBPM = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoAtTick(TempoChangeTick);
 				if (!InTest.TestEqual("Expect original tempo at tick 0", CurrentTempoBPM, Params.Tempo, 0.001f))
 				{
@@ -182,7 +182,7 @@ namespace HarmonixMetasoundTests::MetronomeNode
 				}
 
 				//check tempo in tempo map
-				TempoChangeTick = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoChangePointTick(TempoPointsChangeIndexAfterStop);
+				TempoChangeTick = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoInfoPoint(TempoPointsChangeIndexAfterStop)->StartTick;
 				CurrentTempoBPM = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoAtTick(TempoChangeTick);
 				if (!InTest.TestEqual("Expect a different tempo from the original at the current tick", CurrentTempoBPM, DifferentTempo,0.001f))
 				{
@@ -227,7 +227,7 @@ namespace HarmonixMetasoundTests::MetronomeNode
 				}
 
 				//check tempo in tempo map (original tempo) 
-				TempoChangeTick = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoChangePointTick(TempoPointsChangeIndexAtStart);
+				TempoChangeTick = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoInfoPoint(TempoPointsChangeIndexAtStart)->StartTick;
 				CurrentTempoBPM = (*OutputMidiClock)->GetSongMapEvaluator().GetTempoAtTick(TempoChangeTick);
 				if (!InTest.TestEqual("Expect original tempo at tick 0", CurrentTempoBPM, Params.Tempo,0.001f))
 				{

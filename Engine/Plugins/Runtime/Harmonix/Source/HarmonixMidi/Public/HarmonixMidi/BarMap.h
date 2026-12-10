@@ -434,7 +434,7 @@ public:
 
 	UE_API int32 GetNumTimeSignaturePoints() const;
 
-	UE_API int32 GetPointIndexForTick(int32 Tick) const;
+	UE_API int32 GetPointIndexAtTick(int32 Tick) const;
 
 	UE_API const FTimeSignaturePoint& GetTimeSignaturePoint(int32 Index) const;
 
@@ -443,18 +443,21 @@ public:
 
 	UE_API const FTimeSignature& GetTimeSignatureAtTick(int32 InTick) const;
 
-	UE_API const FTimeSignaturePoint* GetTimeSignaturePointForTick(int32 InTick) const;
+	// The last point at or before the tick, bar or beat, the first point before that, or a 4/4 point at 0 if empty.
+	UE_API const FTimeSignaturePoint& GetPointAtTick(float Tick) const;
+	UE_API const FTimeSignaturePoint& GetPointAtBar(float Bar) const;
+	UE_API const FTimeSignaturePoint& GetPointAtBeat(float Beat) const;
 
 	UE_API const FTimeSignature& GetTimeSignatureAtBar(int32 InBar) const;
 
-	FORCEINLINE int32 GetTicksInBeatAfterPoint(int32 Index) const
+	FORCEINLINE int32 GetTicksPerBeatAtPoint(const FTimeSignaturePoint& Point) const
 	{
-		return (TicksPerQuarterNote * 4) / GetTimeSignature(Index).Denominator;
+		return (TicksPerQuarterNote * 4) / Point.TimeSignature.Denominator;
 	}
 
-	FORCEINLINE int32 GetTicksInBarAfterPoint(int32 Index) const
+	FORCEINLINE int32 GetTicksPerBarAtPoint(const FTimeSignaturePoint& Point) const
 	{
-		return GetTimeSignature(Index).Numerator * GetTicksInBeatAfterPoint(Index);
+		return Point.TimeSignature.Numerator * GetTicksPerBeatAtPoint(Point);
 	}
 
 	UE_API void Finalize(int32 InLastTick);
@@ -466,8 +469,6 @@ public:
 
 	// Returns the time signature points for inspection.
 	const TArray<FTimeSignaturePoint>& GetTimeSignaturePoints() const { return Points; }
-
-	UE_API int32 GetTimeSignatureChangePointTick(int32 PointIndex) const;
 
 protected:
 	UPROPERTY()
