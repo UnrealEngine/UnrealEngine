@@ -68,6 +68,7 @@ public class AIAssistantEditor : ModuleRules
 				"StatusBar",
 				"ToolMenus",
 				"ToolsetRegistryEditor",
+				"ToolWidgets",
 				"UMG",
 				"UMGEditor",
 				"UnrealEd",

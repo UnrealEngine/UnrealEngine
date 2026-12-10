@@ -288,7 +288,8 @@ namespace UE::AIAssistant
 
 	// Delays browser replacement while a turn runs, and a held replacement while the page still
 	// lacks the editor's tool results. Rebuilding during a turn can discard the reply to the tool
-	// call that changed the agent settings.
+	// call that changed the agent settings. The editor also asks it whether a turn runs before it
+	// quits.
 	class FExternalAgentSwitchWait
 	{
 	public:
@@ -314,6 +315,11 @@ namespace UE::AIAssistant
 		// results, until the page has them or the wait expires. Returns false, holding nothing,
 		// once the wait has expired.
 		bool ShouldHoldReplacementForToolResults(double NowSeconds);
+
+		// Returns whether the page has a turn running at NowSeconds, counting the next round's
+		// wait after a Complete. Unlike ShouldWait, a quiet page never ends a turn that has not
+		// completed: tools can run for minutes without a conversation event.
+		bool IsTurnRunning(double NowSeconds) const;
 
 		// Forgets every turn, for a new page.
 		void Reset();

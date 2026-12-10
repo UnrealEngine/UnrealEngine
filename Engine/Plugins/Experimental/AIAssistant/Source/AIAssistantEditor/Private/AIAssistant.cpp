@@ -4,16 +4,21 @@
 #include "AIAssistant.h"
 
 #include "Async/Async.h"
+#include "CoreGlobals.h"
+#include "Dialog/SMessageDialog.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "Layout/WidgetPath.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Slate/SceneViewport.h"
+#include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/StyleColors.h"
@@ -256,6 +261,17 @@ namespace
 		HostSignIn = MakeShared<UE::AIAssistant::FEditorHostSignIn>();
 		HostAccessToken = MakeShared<UE::AIAssistant::FEditorHostAccessToken>(HostSignIn.ToSharedRef());
 		HostAccessToken->MintWhenSignedIn();
+
+		if (!IsRunningCommandlet())
+		{
+			if (IMainFrameModule* MainFrame =
+				FModuleManager::LoadModulePtr<IMainFrameModule>("MainFrame"))
+			{
+				CanCloseEditorHandle = MainFrame->RegisterCanCloseEditor(
+					IMainFrameModule::FMainFrameCanCloseEditor::CreateRaw(
+						this, &FAIAssistantModule::HandleCanCloseEditor));
+			}
+		}
 	}
 
 	PluginCommands = MakeShareable(new FUICommandList);
@@ -331,6 +347,12 @@ namespace
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
 	}
 
+	if (CanCloseEditorHandle.IsValid() && FModuleManager::Get().IsModuleLoaded("MainFrame"))
+	{
+		FModuleManager::GetModuleChecked<IMainFrameModule>("MainFrame")
+			.UnregisterCanCloseEditor(CanCloseEditorHandle);
+	}
+	CanCloseEditorHandle.Reset();
 	UnregisterStatusBarPanelDrawerSummon();
 	StopNotificationPresenter();
 	PageNotifications.Reset();
@@ -374,6 +396,76 @@ void FAIAssistantModule::RemoveWebBrowserListeners()
 		AIAssistantWebBrowserWidget->OnWebApplicationReplaced.Remove(WebApplicationReplacedHandle);
 		AIAssistantWebBrowserWidget->OnPageReplaced.Remove(PageReplacedHandle);
 	}
+}
+
+bool UE::AIAssistant::FCloseEditorPrompt::Confirm(bool bModalUiSuppressed,
+	FCloseEditorQuestion AskWithPlatformMessageBox, FCloseEditorQuestion AskWithEditorDialog)
+{
+	if (bIsAsking)
+	{
+		return false;
+	}
+	TGuardValue<bool> AskingGuard(bIsAsking, true);
+	const FText Message = LOCTEXT("CloseEditorWhileTurnRunsMessage",
+		"The assistant is still working. Quitting now stops it and can leave its work "
+		"unfinished.\n\nQuit the editor anyway?");
+	const FText Title = LOCTEXT("CloseEditorWhileTurnRunsTitle", "Assistant Is Working");
+	// Slate cancels a modal window while modal UI is suppressed, and the editor's dialog then
+	// answers No unseen, so the native message box is the one that still reaches the user.
+	const EAppReturnType::Type Answer = bModalUiSuppressed
+		? AskWithPlatformMessageBox(Message, Title)
+		: AskWithEditorDialog(Message, Title);
+	return Answer == EAppReturnType::Yes;
+}
+
+TArray<SCustomDialog::FButton> UE::AIAssistant::MakeCloseEditorDialogButtons(
+	EAppReturnType::Type& OutAnswer)
+{
+	TArray<SCustomDialog::FButton> Buttons;
+	Buttons.Add(SCustomDialog::FButton(LOCTEXT("CloseEditorWhileTurnRunsYes", "Yes"),
+		FSimpleDelegate::CreateLambda([&OutAnswer]() -> void
+		{
+			OutAnswer = EAppReturnType::Yes;
+		})));
+	Buttons.Add(SCustomDialog::FButton(LOCTEXT("CloseEditorWhileTurnRunsNo", "No"),
+		FSimpleDelegate::CreateLambda([&OutAnswer]() -> void
+		{
+			OutAnswer = EAppReturnType::No;
+		}),
+		SCustomDialog::EButtonRole::Cancel).SetFocus());
+	return Buttons;
+}
+
+bool FAIAssistantModule::HandleCanCloseEditor()
+{
+	// The page can report a round complete while a tool it started is still running in the
+	// editor, or before the tool's result reaches it, so those count as well.
+	const bool bHasUndeliveredToolResults = AIAssistantWebBrowserWidget.IsValid()
+		&& AIAssistantWebBrowserWidget->HasUndeliveredToolResults();
+	if (!bHasUndeliveredToolResults
+		&& !ExternalAgentSwitchWait.IsTurnRunning(FPlatformTime::Seconds()))
+	{
+		return true;
+	}
+	// The editor closes an FApp::IsUnattended session before it asks this delegate.
+	return CloseEditorPrompt.Confirm(UE::IsRunningUnattendedScript(),
+		[](const FText& Message, const FText& Title) -> EAppReturnType::Type
+		{
+			return FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *Message.ToString(),
+				*Title.ToString());
+		},
+		[](const FText& Message, const FText& Title) -> EAppReturnType::Type
+		{
+			// A custom dialog, because FMessageDialog's Yes/No dialog focuses Yes.
+			EAppReturnType::Type Answer = EAppReturnType::No;
+			const TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
+				.Title(Title)
+				.Icon(FAppStyle::Get().GetBrush("Icons.WarningWithColor.Large"))
+				.Message(Message)
+				.Buttons(UE::AIAssistant::MakeCloseEditorDialogButtons(Answer));
+			Dialog->ShowModal();
+			return Answer;
+		});
 }
 
 void FAIAssistantModule::EnsureAssistantPanelOpen()

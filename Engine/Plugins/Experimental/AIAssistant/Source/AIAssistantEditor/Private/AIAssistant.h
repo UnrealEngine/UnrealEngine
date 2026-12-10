@@ -6,9 +6,13 @@
 
 #include "Containers/Array.h"
 #include "Containers/Ticker.h"
+#include "Dialog/SCustomDialog.h"
 #include "Framework/Commands/UICommandList.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
+#include "Internationalization/Text.h"
 #include "Modules/ModuleInterface.h"
 #include "StatusBarSubsystem.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 
@@ -27,6 +31,48 @@ namespace UE::AIAssistant
 	class FEditorHostSignIn;
 	class FNotificationPresenter;
 	class FPageNotifications;
+
+	/** Shows a Yes/No question with the given message and title and returns the answer. */
+	using FCloseEditorQuestion =
+		TFunctionRef<EAppReturnType::Type(const FText& Message, const FText& Title)>;
+
+	/**
+	 * Asks the user whether to quit the editor while the assistant is working, one question at
+	 * a time. The native message box leaves the editor's windows taking input, so a second
+	 * close request can arrive while the first question is still up.
+	 */
+	class FCloseEditorPrompt
+	{
+	public:
+		/**
+		 * Asks whether to quit, unless this prompt's question is already up.
+		 *
+		 * @param bModalUiSuppressed Whether modal UI is suppressed, as
+		 *        UE::IsRunningUnattendedScript() reports while a tool call runs. Slate then
+		 *        cancels every modal window, so the question goes to AskWithPlatformMessageBox
+		 *        instead of AskWithEditorDialog.
+		 * @param AskWithPlatformMessageBox Asks through the platform's native message box.
+		 * @param AskWithEditorDialog Asks through the editor's modal dialog.
+		 * @return True when the user answers Yes. Any other answer, and any call made while the
+		 *         question is already up, keeps the editor open.
+		 */
+		bool Confirm(bool bModalUiSuppressed, FCloseEditorQuestion AskWithPlatformMessageBox,
+			FCloseEditorQuestion AskWithEditorDialog);
+
+	private:
+		bool bIsAsking = false;
+	};
+
+	/**
+	 * Makes the Yes and No buttons of the editor dialog that asks whether to quit while the
+	 * assistant is working. No has focus and answers the Escape key, so Enter and Escape both
+	 * keep the editor open.
+	 *
+	 * @param OutAnswer Set to the answer of the button the user clicks. It is left unchanged when
+	 *        the dialog closes without a click, and must outlive the buttons.
+	 * @return The buttons in display order.
+	 */
+	TArray<SCustomDialog::FButton> MakeCloseEditorDialogButtons(EAppReturnType::Type& OutAnswer);
 }
 
 class SAIAssistantWebBrowser;
@@ -142,6 +188,12 @@ private:
 	void StartNotificationPresenter();
 	void StopNotificationPresenter();
 
+	// Asks the user to confirm quitting the editor while the assistant's page has a turn running
+	// or the editor still owes it a tool result.
+	// The agent often saves as it goes, which can leave the editor's prompt for unsaved changes
+	// with nothing to ask about.
+	bool HandleCanCloseEditor();
+
 	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
 	UE::AIAssistant::FToolMenuPrompts ToolMenuPrompts;
 	TSharedPtr<FUICommandList> PluginCommands;
@@ -161,6 +213,7 @@ private:
 	bool bOpenPanelOnExternalAgentRefresh = false;
 	// Only events from the current browser update this state.
 	UE::AIAssistant::FExternalAgentSwitchWait ExternalAgentSwitchWait;
+	UE::AIAssistant::FCloseEditorPrompt CloseEditorPrompt;
 	// The current browser's listeners, which capture this module.
 	FDelegateHandle ConversationUpdatedHandle;
 	FDelegateHandle WebApplicationReplacedHandle;
@@ -179,5 +232,6 @@ private:
 	TSharedPtr<UE::AIAssistant::FEditorHostAccessToken> HostAccessToken;
 
 	FDelegateHandle StatusBarPanelDrawerSummonHandle;
+	FDelegateHandle CanCloseEditorHandle;
 	UE::ToolsetRegistry::FDelegateHandleRaii OnPostEngineInitHandle;
 };

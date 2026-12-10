@@ -1326,6 +1326,56 @@ void FAIAssistantExternalAgentTest::Define()
 
 			TestFalse(TEXT("Waits"), Wait.ShouldWait(5.0, /*bHasUndeliveredToolResults*/ true));
 		});
+
+		It(TEXT("Reports no running turn when the page reported none"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+
+			TestFalse(TEXT("Running"), Wait.IsTurnRunning(0.0));
+		});
+
+		It(TEXT("Reports a running turn until the next round's wait after it completes"),
+			[this, NextRound]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 0.0);
+			TestTrue(TEXT("Running after the start"), Wait.IsTurnRunning(1.0));
+
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 10.0);
+			TestTrue(TEXT("Running just before the next round's wait ends"),
+				Wait.IsTurnRunning(10.0 + NextRound - 0.01));
+			TestFalse(TEXT("Running once the next round's wait ends"),
+				Wait.IsTurnRunning(10.0 + NextRound));
+		});
+
+		It(TEXT("Reports no running turn as soon as the user stops it"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 1.0);
+
+			TestFalse(TEXT("Running"), Wait.IsTurnRunning(1.0));
+		});
+
+		It(TEXT("Keeps reporting a running turn however long the page stays quiet"),
+			[this, MaxWait]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 0.0);
+
+			TestTrue(TEXT("Running"), Wait.IsTurnRunning(MaxWait * 10.0));
+		});
+
+		It(TEXT("Forgets the running turn on reset"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 0.0);
+			Wait.Reset();
+
+			TestFalse(TEXT("Running"), Wait.IsTurnRunning(0.0));
+		});
 	});
 
 	Describe(TEXT("GetAvailableAgents"), [this]() -> void

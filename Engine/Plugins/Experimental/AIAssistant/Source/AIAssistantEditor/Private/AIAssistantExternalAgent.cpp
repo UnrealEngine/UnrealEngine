@@ -1458,10 +1458,15 @@ namespace UE::AIAssistant
 		{
 			return false;
 		}
+		return IsTurnRunning(NowSeconds)
+			|| (bReplacementHeldForToolResults && bHasUndeliveredToolResults);
+	}
+
+	bool FExternalAgentSwitchWait::IsTurnRunning(double NowSeconds) const
+	{
 		return !GeneratingConversations.IsEmpty()
 			|| (LastCompleteSeconds.IsSet()
-				&& NowSeconds < *LastCompleteSeconds + NextRoundWaitSeconds)
-			|| (bReplacementHeldForToolResults && bHasUndeliveredToolResults);
+				&& NowSeconds < *LastCompleteSeconds + NextRoundWaitSeconds);
 	}
 
 	bool FExternalAgentSwitchWait::ShouldHoldReplacementForToolResults(double NowSeconds)
