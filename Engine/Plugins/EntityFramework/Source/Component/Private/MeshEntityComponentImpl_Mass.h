@@ -30,6 +30,8 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual void PrecachePSOs() override;
 	virtual int32 GetNumMaterials() const override;
 	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
+	virtual bool GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const override;
+	virtual bool HasSocket(FName InSocketName) const override;
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	virtual void FlushCustomPrimitiveDataToScene() override;
 	virtual void OnRenderTransformOverrideChanged() override;

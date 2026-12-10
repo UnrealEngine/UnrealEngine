@@ -31,6 +31,12 @@ namespace
 	{
 		return Mesh ? Mesh->GetImplementationAs<FMeshEntityComponentImpl>() : nullptr;
 	}
+
+	// mesh_component -> any of its implementations, including Mass, which is not an FMeshEntityComponentImpl, or nullptr.
+	const FMeshEntityComponentBaseImpl* MeshBaseImplFromComponent(const mesh_component* Mesh)
+	{
+		return Mesh ? Mesh->GetImplementationAs<FMeshEntityComponentBaseImpl>() : nullptr;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -104,7 +110,9 @@ void presentation_origin::GetTransform(FVTransform& OutTransform) const
 	OutTransform = FVTransform{};
 
 	// 1. If the socket value is fixed/deterministic (i.e., resolved without rendering data)
-	if (FMeshEntityComponentImpl* Impl = ResolveMeshImpl(); Impl && Impl->AreSocketTransformsFixed())
+	verse::entity* SocketMeshEntity = GetMeshEntity();
+	if (const FMeshEntityComponentBaseImpl* Impl = SocketMeshEntity ? MeshBaseImplFromComponent(SocketMeshEntity->GetComponentByType<verse::mesh_component>()) : nullptr;
+		Impl && Impl->AreSocketTransformsFixed())
 	{
 		FTransform SocketWorld;
 		if (Impl->GetSocketTransform(FName(*GetSocketNameNative()), SocketWorld, /*bWorldSpace=*/true))
@@ -166,6 +174,12 @@ void presentation_origin::RegisterOriginChangedConnector() const
 			{
 				Deps.RunAfter.Add(MeshTC->GetTransformChangedConnector());
 			}
+		}
+		// A fixed socket's transform comes from the mesh itself, so the prop is refreshed when the mesh is removed
+		// from the entity or otherwise changes, even when the entity does not move.
+		if (const verse::mesh_component* SocketMesh = MeshEntityPtr->GetComponentByType<verse::mesh_component>())
+		{
+			Deps.RunAfter.Add(SocketMesh->GetMeshChangedConnector());
 		}
 	}
 

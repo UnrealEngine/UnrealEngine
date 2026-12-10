@@ -5,6 +5,7 @@
 
 #include "Assets/AssetTypes.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Engine/World.h"
 #include "MassEngineTypes.h"
 #include "EntityMassHelper.h"
@@ -307,6 +308,27 @@ int32 FMeshEntityComponentImpl_Mass::GetMaterialSlotIndex(FName InMaterialSlotNa
 		return StaticMesh->GetMaterialIndex(InMaterialSlotName);
 	}
 	return INDEX_NONE;
+}
+
+bool FMeshEntityComponentImpl_Mass::GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const
+{
+	const verse::mesh_component* MeshComponent = GetMeshComponentChecked();
+	const UStaticMesh* StaticMesh = Cast<UStaticMesh>(MeshComponent->GetUEAsset());
+	const UStaticMeshSocket* Socket = StaticMesh ? StaticMesh->FindSocket(InSocketName) : nullptr;
+	if (!Socket)
+	{
+		return false;
+	}
+
+	const FTransform SocketLocal(Socket->RelativeRotation, Socket->RelativeLocation, Socket->RelativeScale);
+	OutTransform = bWorldSpace ? SocketLocal * MeshComponent->GetTransform() : SocketLocal;
+	return true;
+}
+
+bool FMeshEntityComponentImpl_Mass::HasSocket(FName InSocketName) const
+{
+	const UStaticMesh* StaticMesh = Cast<UStaticMesh>(GetMeshComponentChecked()->GetUEAsset());
+	return StaticMesh != nullptr && StaticMesh->FindSocket(InSocketName) != nullptr;
 }
 
 void FMeshEntityComponentImpl_Mass::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
