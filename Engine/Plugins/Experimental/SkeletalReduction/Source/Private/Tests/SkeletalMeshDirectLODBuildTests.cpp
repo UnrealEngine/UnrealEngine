@@ -739,4 +739,189 @@ bool FSkeletalMeshDirectLODMaterialMapTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkeletalMeshDirectBuildNormalsAndCacheOrderTest, "System.SkeletalMeshReduction.DirectBuildNormalsAndCacheOrder", SkeletalSimplifier::Tests::DirectLODBuildTestFlags)
+bool FSkeletalMeshDirectBuildNormalsAndCacheOrderTest::RunTest(const FString& Parameters)
+{
+	using namespace SkeletalSimplifier::Tests;
+
+	USkeletalMesh* SourceMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP"));
+	if (!TestNotNull(TEXT("The source mesh loads"), SourceMesh))
+	{
+		return false;
+	}
+
+	// 1. Cache-optimized vertex reordering: vertices in each section must appear in first-use order of the index buffer,
+	//    and all per-vertex maps / wireframe edges must stay consistent with SoftVertices.
+	{
+		USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+		USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+		FMeshDescription* SourceMD = SkeletalMesh->GetMeshDescription(0);
+		if (!TestNotNull(TEXT("CacheOrder: LOD 0 has a mesh description"), SourceMD))
+		{
+			return false;
+		}
+		PolygonizeIntoQuads(*SourceMD);
+
+		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUpdateBuildVersion = true;
+		SkeletalMesh->CommitMeshDescription(0, CommitParams);
+		RebuildAndWait(*SkeletalMesh);
+
+		const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[0];
+		for (int32 SectionIdx = 0; SectionIdx < LODModel.Sections.Num(); ++SectionIdx)
+		{
+			const FSkelMeshSection& Section = LODModel.Sections[SectionIdx];
+			uint32 MaxSeen = 0;
+			bool bHaveSeen = false;
+			bool bInFirstUseOrder = true;
+			for (uint32 TriCorner = 0; TriCorner < Section.NumTriangles * 3; ++TriCorner)
+			{
+				const uint32 LocalVertIdx = LODModel.IndexBuffer[Section.BaseIndex + TriCorner] - Section.BaseVertexIndex;
+				if (!bHaveSeen)
+				{
+					bInFirstUseOrder &= (LocalVertIdx == 0);
+					MaxSeen = LocalVertIdx;
+					bHaveSeen = true;
+				}
+				else if (LocalVertIdx > MaxSeen)
+				{
+					bInFirstUseOrder &= (LocalVertIdx == MaxSeen + 1);
+					MaxSeen = LocalVertIdx;
+				}
+			}
+			TestTrue(FString::Printf(TEXT("CacheOrder: section %d vertices are in first-use order of the cache-optimized index buffer"), SectionIdx), bInFirstUseOrder);
+		}
+		VerifyLODModelVertexMaps(*this, TEXT("CacheOrder"), LODModel, *SourceMD, /*bCheckExactAttributes*/ true);
+	}
+
+	// 2. Partial invalid normals with bRecomputeNormals = false: valid authored normals must be preserved
+	//    while the single zeroed normal is repaired.
+	{
+		USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+		USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+		FMeshDescription* SourceMD = SkeletalMesh->GetMeshDescription(0);
+		if (!TestNotNull(TEXT("PartialInvalidNormals: LOD 0 has a mesh description"), SourceMD))
+		{
+			return false;
+		}
+
+		FSkeletalMeshAttributes Attributes(*SourceMD);
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		FVertexInstanceID ZeroedInstanceID(INDEX_NONE);
+		const FVector3f AuthoredNormal(1.0f, 0.0f, 0.0f);
+		for (const FVertexInstanceID InstanceID : SourceMD->VertexInstances().GetElementIDs())
+		{
+			if (ZeroedInstanceID == INDEX_NONE)
+			{
+				Normals[InstanceID] = FVector3f::ZeroVector;
+				ZeroedInstanceID = InstanceID;
+			}
+			else
+			{
+				Normals[InstanceID] = AuthoredNormal;
+			}
+		}
+
+		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUpdateBuildVersion = true;
+		SkeletalMesh->CommitMeshDescription(0, CommitParams);
+
+		FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(0);
+		LODInfo->BuildSettings.bRecomputeNormals = false;
+		LODInfo->BuildSettings.bRecomputeTangents = true;
+		RebuildAndWait(*SkeletalMesh);
+
+		const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[0];
+		int32 PreservedCount = 0;
+		int32 RepairedCount = 0;
+		for (const FSkelMeshSection& Section : LODModel.Sections)
+		{
+			for (int32 LocalVertIdx = 0; LocalVertIdx < Section.SoftVertices.Num(); ++LocalVertIdx)
+			{
+				const int32 GlobalVertIdx = Section.BaseVertexIndex + LocalVertIdx;
+				const FVector3f& BuiltNormal = Section.SoftVertices[LocalVertIdx].TangentZ;
+				if (LODModel.VertexToVertexInstanceMap[GlobalVertIdx] == ZeroedInstanceID.GetValue())
+				{
+					if (!BuiltNormal.IsNearlyZero() && !BuiltNormal.ContainsNaN())
+					{
+						++RepairedCount;
+					}
+				}
+				else if (BuiltNormal.Equals(AuthoredNormal, 1e-2f))
+				{
+					++PreservedCount;
+				}
+			}
+		}
+		TestTrue(TEXT("PartialInvalidNormals: zeroed normal was repaired"), RepairedCount > 0);
+		TestEqual(TEXT("PartialInvalidNormals: all non-zero authored normals were preserved"), PreservedCount, LODModel.NumVertices - RepairedCount);
+	}
+
+	// 3. Authored morph target normal deltas with missing base normals: custom morph normal deltas must be
+	//    preserved when base normals are computed from geometry rather than overwriting existing authored normals.
+	{
+		USkeletalMesh* SkeletalMesh = DuplicateObject<USkeletalMesh>(SourceMesh, GetTransientPackage());
+		USkinnedAsset* SkinnedAssets[] = { SkeletalMesh };
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(SkinnedAssets);
+
+		FMeshDescription* SourceMD = SkeletalMesh->GetMeshDescription(0);
+		if (!TestNotNull(TEXT("CustomMorphNormals: LOD 0 has a mesh description"), SourceMD))
+		{
+			return false;
+		}
+
+		FSkeletalMeshAttributes Attributes(*SourceMD);
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		for (const FVertexInstanceID InstanceID : SourceMD->VertexInstances().GetElementIDs())
+		{
+			Normals[InstanceID] = FVector3f::ZeroVector;
+		}
+
+		const FName MorphName(TEXT("CustomNormalMorph"));
+		Attributes.RegisterMorphTargetAttribute(MorphName, /*bIncludeNormals*/ true);
+		TVertexAttributesRef<FVector3f> MorphPosDeltas = Attributes.GetVertexMorphPositionDelta(MorphName);
+		TVertexInstanceAttributesRef<FVector3f> MorphNormalDeltas = Attributes.GetVertexInstanceMorphNormalDelta(MorphName);
+		const FVector3f CustomNormalDelta(0.0f, 0.0f, 0.5f);
+		for (const FVertexID VertexID : SourceMD->Vertices().GetElementIDs())
+		{
+			MorphPosDeltas[VertexID] = FVector3f(1.0f, 0.0f, 0.0f);
+		}
+		for (const FVertexInstanceID InstanceID : SourceMD->VertexInstances().GetElementIDs())
+		{
+			MorphNormalDeltas[InstanceID] = CustomNormalDelta;
+		}
+
+		USkeletalMesh::FCommitMeshDescriptionParams CommitParams;
+		CommitParams.bUpdateBuildVersion = true;
+		SkeletalMesh->CommitMeshDescription(0, CommitParams);
+
+		FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(0);
+		LODInfo->BuildSettings.bRecomputeNormals = true;
+		LODInfo->BuildSettings.bRecomputeTangents = true;
+		RebuildAndWait(*SkeletalMesh);
+
+		const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[0];
+		const FMorphTargetLODModel* MorphLODModel = LODModel.MorphTargets.Find(MorphName);
+		if (TestNotNull(TEXT("CustomMorphNormals: morph target exists on LOD 0"), MorphLODModel))
+		{
+			TestTrue(TEXT("CustomMorphNormals: morph target has deltas"), !MorphLODModel->Vertices.IsEmpty());
+			int32 MatchingNormals = 0;
+			for (const FMorphTargetDelta& Delta : MorphLODModel->Vertices)
+			{
+				if (Delta.TangentZDelta.Equals(CustomNormalDelta, 1e-2f))
+				{
+					++MatchingNormals;
+				}
+			}
+			TestEqual(TEXT("CustomMorphNormals: authored morph normal deltas were preserved"), MatchingNormals, MorphLODModel->Vertices.Num());
+		}
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

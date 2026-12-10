@@ -7045,7 +7045,12 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	// Include the render mesh build version, if set to non-default.
 	if (BuildVersion != ESkeletalMeshBuildVersion::Initial)
 	{
-		KeySuffix += FString::Printf(TEXT("_SKBV%d"), static_cast<int32>(BuildVersion));
+		const TCHAR* BumpSuffix = TEXT("");
+		if (BuildVersion == ESkeletalMeshBuildVersion::DirectMeshDescriptionConversion)
+		{
+			BumpSuffix = TEXT("a");
+		}
+		KeySuffix += FString::Printf(TEXT("_SKBV%d%s"), static_cast<int32>(BuildVersion), BumpSuffix);
 	}
 
 	// Invalidate the DDC for meshes that use the "Optimize For Instancing" (unified bone map)

@@ -156,24 +156,30 @@ static void EnsureMeshHasValidNormals(
 {
 	bool bInvalidNormals = false;
 	bool bInvalidTangents = false;
+	bool bAllNormalsInvalid = true;
 	bOutMorphNormalsNeedRebuilding = false;
-	
+
 	FSkeletalMeshConstAttributes Attributes(InOutMutableMesh.Get());
 	TArrayView<const FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals().GetRawArray();
 	TArrayView<const FVector3f> VertexInstanceTangents = Attributes.GetVertexInstanceTangents().GetRawArray();
 	for (const FVertexInstanceID VertexInstanceID : InOutMutableMesh.Get().VertexInstances().GetElementIDs())
 	{
-		bInvalidNormals |= VertexInstanceNormals[VertexInstanceID].IsNearlyZero() || VertexInstanceNormals[VertexInstanceID].ContainsNaN();
+		const bool bVertexNormalInvalid = VertexInstanceNormals[VertexInstanceID].IsNearlyZero() || VertexInstanceNormals[VertexInstanceID].ContainsNaN();
+		bInvalidNormals |= bVertexNormalInvalid;
+		bAllNormalsInvalid &= bVertexNormalInvalid;
 		bInvalidTangents |= VertexInstanceTangents[VertexInstanceID].IsNearlyZero() || VertexInstanceTangents[VertexInstanceID].ContainsNaN();
 
-		// If we've detected busted normals and tangents, we can bail early.
-		if (bInvalidNormals && bInvalidTangents)
+		// If we've detected busted normals and tangents (and at least one valid normal), we can bail early.
+		if (bInvalidNormals && bInvalidTangents && !bAllNormalsInvalid)
 		{
 			break;
 		}
 	}
 
-	// rebuild normals/tangents if there are any invalid ones or the build settings request it
+	// Rebuild normals/tangents if there are any invalid ones or the build settings request it.
+	// Only force-clear existing normals/tangents when the build settings explicitly request recomputation;
+	// when repairing invalid entries with recompute disabled, sanitize only the invalid entries so valid
+	// authored normals/tangents are preserved (matching legacy MeshUtilities::Skeletal_ComputeTangents).
 	const bool bRecomputeNormals = bInvalidNormals || InBuildOptions.bComputeNormals;
 	const bool bRecomputeTangents = bInvalidTangents || InBuildOptions.bComputeTangents;
 	if (bRecomputeNormals || bRecomputeTangents)
@@ -187,11 +193,18 @@ static void EnsureMeshHasValidNormals(
 				break;
 			}
 		}
-			
+
+		// Force-rebuilding morph target normals is only needed when existing authored base normals were
+		// explicitly overwritten by build settings (making existing morph normal deltas stale relative to
+		// the new base normals). When base normals were missing altogether (e.g. USD meshes with authored
+		// BlendShape normalOffsets) or only isolated invalid base normals were repaired, preserve custom
+		// morph target normal deltas (matching legacy FLODUtilities::BuildMorphTargets).
+		const bool bOverwroteAuthoredBaseNormals = InBuildOptions.bComputeNormals && !bAllNormalsInvalid;
+
 		// Let the user know that the mesh has invalid normals/tangents so that they can be fixed.
 		if (bInvalidNormals || bInvalidTangents)
 		{
-			if (bMorphTargetsCustomNormals)
+			if (bMorphTargetsCustomNormals && bOverwroteAuthoredBaseNormals)
 			{
 				UE_LOGFMT(LogSkeletalMeshBuilder, Warning,
 					"{MeshPath}: Invalid surface normals or tangents found. Those will instead be rebuilt from the surface shape, which may result in unwanted visuals. Any custom morph target normals will be ignored as well.",
@@ -204,16 +217,15 @@ static void EnsureMeshHasValidNormals(
 					InMeshPath);
 			}
 		}
-		else if (bMorphTargetsCustomNormals && bRecomputeNormals)
+		else if (bMorphTargetsCustomNormals && bOverwroteAuthoredBaseNormals)
 		{
 			UE_LOGFMT(LogSkeletalMeshBuilder, Warning,
 				"{MeshPath}: Normals requested to be rebuilt, any custom morph target normals will be recomputed as well, which may result in unwanted visuals.",
 				InMeshPath);
 		}
 
-		// Only normal recomputation invalidates existing morph-target normal deltas; tangent-only recomputation leaves base normals intact.
-		bOutMorphNormalsNeedRebuilding = bRecomputeNormals;
-		
+		bOutMorphNormalsNeedRebuilding = bOverwroteAuthoredBaseNormals;
+
 		// Always recompute triangle normals/tangents from current vertex positions so edited meshes don't reuse stale values.
 		const bool bUnregisterTriangleNormals = !Attributes.GetTriangleNormals().IsValid() || !Attributes.GetTriangleTangents().IsValid();
 		{
@@ -231,13 +243,35 @@ static void EnsureMeshHasValidNormals(
 				TArrayView<FVector3f> TriangleNormals = MutableAttributes.GetTriangleNormals().GetRawArray();
 				FMemory::Memzero(TriangleNormals.GetData(), TriangleNormals.Num() * sizeof(FVector3f));
 			}
+			// Zero out NaN/nearly-zero entries when repairing without force-clearing so ComputeTangentsAndNormals
+			// only recomputes the invalid vertex instances and preserves all valid authored values.
+			if ((bInvalidNormals && !InBuildOptions.bComputeNormals) || (bInvalidTangents && !InBuildOptions.bComputeTangents))
+			{
+				TArrayView<FVector3f> MutableNormals = MutableAttributes.GetVertexInstanceNormals().GetRawArray();
+				TArrayView<FVector3f> MutableTangents = MutableAttributes.GetVertexInstanceTangents().GetRawArray();
+				TArrayView<float> MutableBinormalSigns = MutableAttributes.GetVertexInstanceBinormalSigns().GetRawArray();
+				for (const FVertexInstanceID VertexInstanceID : MutableMesh.VertexInstances().GetElementIDs())
+				{
+					if (bInvalidNormals && !InBuildOptions.bComputeNormals
+						&& (MutableNormals[VertexInstanceID].IsNearlyZero() || MutableNormals[VertexInstanceID].ContainsNaN()))
+					{
+						MutableNormals[VertexInstanceID] = FVector3f::ZeroVector;
+					}
+					if (bInvalidTangents && !InBuildOptions.bComputeTangents
+						&& (MutableTangents[VertexInstanceID].IsNearlyZero() || MutableTangents[VertexInstanceID].ContainsNaN()))
+					{
+						MutableTangents[VertexInstanceID] = FVector3f::ZeroVector;
+						MutableBinormalSigns[VertexInstanceID] = 0.0f;
+					}
+				}
+			}
 			FStaticMeshOperations::ComputeTriangleTangentsAndNormals(MutableMesh);
 		}
 
 		// ComputeTangentsAndNormals averages connected triangles per vertex ID (not across separate coincident vertex IDs).
 		EComputeNTBsFlags ComputeNTBsOptions = EComputeNTBsFlags::None;
-		ComputeNTBsOptions |= bRecomputeNormals ? EComputeNTBsFlags::Normals : EComputeNTBsFlags::None;
-		ComputeNTBsOptions |= bRecomputeTangents ? EComputeNTBsFlags::Tangents : EComputeNTBsFlags::None;
+		ComputeNTBsOptions |= InBuildOptions.bComputeNormals ? EComputeNTBsFlags::Normals : EComputeNTBsFlags::None;
+		ComputeNTBsOptions |= InBuildOptions.bComputeTangents ? EComputeNTBsFlags::Tangents : EComputeNTBsFlags::None;
 		ComputeNTBsOptions |= InBuildOptions.bUseMikkTSpace ? EComputeNTBsFlags::UseMikkTSpace : EComputeNTBsFlags::None;
 		ComputeNTBsOptions |= InBuildOptions.bComputeWeightedNormals ? EComputeNTBsFlags::WeightedNTBs : EComputeNTBsFlags::None;
 		ComputeNTBsOptions |= InBuildOptions.bRemoveDegenerateTriangles ? EComputeNTBsFlags::IgnoreDegenerateTriangles : EComputeNTBsFlags::None;
@@ -1707,16 +1741,80 @@ static bool BuildSkeletalMesh(
 		OutLODModel.SkinWeightProfiles.Add(UserDefinedProfiles[ProfileIndex], {});
 	}
 
-	// If asked to optimize the index buffers, do that now. We can safely optimize them
-	// individually, since none of their vertex references are overlapping.
+	// If asked to optimize the index buffers, do that now, and reorder each section's vertices to match
+	// first-use order in the optimized index buffer for pre-transform vertex cache locality (matching
+	// legacy FMeshUtilities::BuildSkeletalModelFromChunks). We can safely optimize sections individually
+	// since none of their vertex references overlap.
 	if (InBuildOptions.bCacheOptimize)
 	{
 		ParallelFor(SectionWorkData.Num(), [&SectionWorkData](int32 InSectionIndex)
 			{
 				FSectionWorkData& WorkData = SectionWorkData[InSectionIndex];
-				if (!WorkData.TriangleIndexes.IsEmpty())
+				if (WorkData.TriangleIndexes.IsEmpty())
 				{
-					BuildOptimizationThirdParty::CacheOptimizeIndexBuffer(WorkData.TriangleIndexes);
+					return;
+				}
+
+				BuildOptimizationThirdParty::CacheOptimizeIndexBuffer(WorkData.TriangleIndexes);
+
+				const int32 NumSectionVertices = WorkData.Section.SoftVertices.Num();
+				TArray<int32> OldToNew;
+				OldToNew.Init(INDEX_NONE, NumSectionVertices);
+				TArray<int32> NewToOld;
+				NewToOld.Reserve(NumSectionVertices);
+
+				for (uint32& VertexIndex : WorkData.TriangleIndexes)
+				{
+					const int32 OldIndex = static_cast<int32>(VertexIndex);
+					int32 NewIndex = OldToNew[OldIndex];
+					if (NewIndex == INDEX_NONE)
+					{
+						NewIndex = NewToOld.Add(OldIndex);
+						OldToNew[OldIndex] = NewIndex;
+					}
+					VertexIndex = static_cast<uint32>(NewIndex);
+				}
+
+				// Preserve any unreferenced vertices at the tail so vertex counts remain unchanged.
+				if (NewToOld.Num() < NumSectionVertices)
+				{
+					for (int32 OldIndex = 0; OldIndex < NumSectionVertices; ++OldIndex)
+					{
+						if (OldToNew[OldIndex] == INDEX_NONE)
+						{
+							OldToNew[OldIndex] = NewToOld.Add(OldIndex);
+						}
+					}
+				}
+
+				auto ReorderPerVertexArray = [&NewToOld](auto& InOutArray)
+				{
+					using ArrayType = std::remove_reference_t<decltype(InOutArray)>;
+					ArrayType Reordered;
+					Reordered.SetNumUninitialized(NewToOld.Num());
+					for (int32 NewIndex = 0; NewIndex < NewToOld.Num(); ++NewIndex)
+					{
+						Reordered[NewIndex] = MoveTemp(InOutArray[NewToOld[NewIndex]]);
+					}
+					InOutArray = MoveTemp(Reordered);
+				};
+
+				ReorderPerVertexArray(WorkData.Section.SoftVertices);
+				ReorderPerVertexArray(WorkData.VertexToMeshVertexInstanceMap);
+				ReorderPerVertexArray(WorkData.VertexToMeshVertexMap);
+				for (TArray<FRawSkinWeight>& ProfileBindings : WorkData.SkinWeightProfileBindings)
+				{
+					if (!ProfileBindings.IsEmpty())
+					{
+						ReorderPerVertexArray(ProfileBindings);
+					}
+				}
+
+				for (uint64& WireframeEdge : WorkData.WireframeEdges)
+				{
+					const uint32 NewA = static_cast<uint32>(OldToNew[static_cast<uint32>(WireframeEdge >> 32)]);
+					const uint32 NewB = static_cast<uint32>(OldToNew[static_cast<uint32>(WireframeEdge)]);
+					WireframeEdge = (static_cast<uint64>(FMath::Min(NewA, NewB)) << 32) | FMath::Max(NewA, NewB);
 				}
 			});
 	}
@@ -1769,8 +1867,7 @@ static bool BuildSkeletalMesh(
 			OutLODModel.IndexBuffer.Add(VertexIndex + BaseVertexIndex);
 		}
 
-		// The section vertices keep their order when the triangle indices are cache optimized, so the edges still refer to
-		// the right ones.
+		// Wireframe edges were remapped alongside SoftVertices during cache optimization above.
 		if (!WorkData.WireframeEdges.IsEmpty())
 		{
 			Algo::Sort(WorkData.WireframeEdges);
