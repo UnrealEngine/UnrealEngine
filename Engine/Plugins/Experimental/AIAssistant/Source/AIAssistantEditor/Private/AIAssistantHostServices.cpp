@@ -58,6 +58,7 @@
 #include "AIAssistantEditorHostSignIn.h"
 #include "AIAssistantExternalAgent.h"
 #include "AIAssistantLog.h"
+#include "AIAssistantPropertyLink.h"
 #include "AIAssistantSandboxManager.h"
 #include "AIAssistantToolset.h"
 #include "ToolsetRegistry/DelegateHandle.h"
@@ -118,8 +119,10 @@ namespace UE::AIAssistant
 			}
 		}
 
-		void RevealAsset(const FString& AssetPath)
+		void RevealAsset(const FString& Link)
 		{
+			FString AssetPath;
+			const FString PropertyName = SplitPropertyLink(Link, AssetPath);
 			// Agents emit short package paths and full object paths, optionally with a subobject such as a Blueprint
 			// graph or node. They percent-encode spaces in names, which a markdown link cannot contain.
 			FString FailureReason;
@@ -130,7 +133,12 @@ namespace UE::AIAssistant
 				return;
 			}
 			// Only the subobject is decoded, after the conversion, which rejects a path that contains a space.
-			ShowObjectPath(FSoftObjectPath(ObjectPath.GetAssetPath(), FPlatformHttp::UrlDecode(ObjectPath.GetSubPathString())));
+			const FSoftObjectPath DecodedPath(ObjectPath.GetAssetPath(), FPlatformHttp::UrlDecode(ObjectPath.GetSubPathString()));
+			if (!PropertyName.IsEmpty() && ShowBlueprintProperty(DecodedPath, PropertyName))
+			{
+				return;
+			}
+			ShowObjectPath(DecodedPath);
 		}
 
 		void RevealFolder(const FString& FolderPath)
@@ -379,9 +387,11 @@ namespace UE::AIAssistant
 			return TEXT("data:image/png;base64,") + FBase64::Encode(Png.GetData(), static_cast<uint32>(Png.Num()));
 		}
 
-		TOptional<FAssistantAssetInfo> GetAssetInfo(const FString& AssetPath)
+		TOptional<FAssistantAssetInfo> GetAssetInfo(const FString& Link)
 		{
-			// Accepts the same paths as RevealAsset. A subobject reports its asset's details.
+			// Accepts the same links as RevealAsset. A subobject or property reports its asset's details.
+			FString AssetPath;
+			SplitPropertyLink(Link, AssetPath);
 			FString FailureReason;
 			const FSoftObjectPath ObjectPath(EditorScriptingHelpers::ConvertAnyPathToSubObjectPath(AssetPath, FailureReason));
 			if (ObjectPath.IsNull())
@@ -396,7 +406,7 @@ namespace UE::AIAssistant
 				return {};
 			}
 			FAssistantAssetInfo Info;
-			Info.FullPath = AssetPath;
+			Info.FullPath = Link;
 			Info.AssetType = Data.AssetClassPath.GetAssetName().ToString();
 			Info.Thumbnail = GetThumbnailDataUrl(Data);
 			return Info;
@@ -442,6 +452,7 @@ namespace UE::AIAssistant
 		};
 		HostServices.GetDroppedAssets = GetDroppedAssets;
 		HostServices.RevealAsset = RevealAsset;
+		HostServices.bOpensPropertyLinks = true;
 		const TSharedRef<FEditorHostSignIn> HostSignIn = MakeShared<FEditorHostSignIn>();
 		HostServices.HostSignIn = HostSignIn;
 		HostServices.HostAccessToken = MakeShared<FEditorHostAccessToken>(HostSignIn);

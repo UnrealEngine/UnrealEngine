@@ -2767,6 +2767,7 @@ namespace UE::AIAssistant
 		Descriptor.AppId = AnalyticsContext.AppId;
 		Descriptor.SessionId = AnalyticsContext.SessionId;
 		Descriptor.Capabilities.bHostAccessToken = HasHostAccessToken();
+		Descriptor.Capabilities.bPropertyLinks = HostServices.bOpensPropertyLinks && static_cast<bool>(HostServices.RevealAsset);
 		Descriptor.UserPreferences.ToolAccessMode = HostServices.GetDefaultToolAccessPreference ? HostServices.GetDefaultToolAccessPreference() : EAIAssistantToolAccessPreference::None;
 		// Logged because without it, "a tool ran without asking" leaves nothing in the log
 		// to say what mode the assistant was handed to begin with.
