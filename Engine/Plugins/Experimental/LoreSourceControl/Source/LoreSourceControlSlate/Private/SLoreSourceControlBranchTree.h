@@ -79,8 +79,8 @@ private:
 	bool IsSearchingBranches() const;
 	FText GetBranchSearchHighlightText() const;
 	void OnBranchSearchTextChanged(const FText& InText);
-	/** While only local branches are listed, Enter switches to the typed branch, reaching ones the list doesn't hold */
-	void OnBranchSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType);
+	/** While only local branches are listed, the switch button switches to the typed branch, reaching ones the list doesn't hold */
+	FReply OnSwitchToTypedBranchInSelectorClicked();
 	FReply OnBranchSearchKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent);
 	/** Typing on a row starts a new search with that character */
 	FReply OnBranchSelectorKeyChar(const FGeometry& InGeometry, const FCharacterEvent& InCharacterEvent);

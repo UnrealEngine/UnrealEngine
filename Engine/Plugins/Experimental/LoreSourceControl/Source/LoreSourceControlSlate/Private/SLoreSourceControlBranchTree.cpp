@@ -393,14 +393,40 @@ TSharedRef<SWidget> SLoreSourceControlBranchTree::MakeBranchSelector()
 						.AutoHeight()
 						.Padding(8.f, 0.f)
 						[
-							SAssignNew(BranchSearchBox, SSearchBox)
-							.HintText(LOCTEXT("BranchSelector_SearchHint", "Start typing to search"))
-							// Typing on a row hands its character over, which a selection would have the next one replace
-							.SelectAllTextWhenFocused(false)
-							.DelayChangeNotificationsWhileTyping(false)
-							.OnTextChanged(this, &SLoreSourceControlBranchTree::OnBranchSearchTextChanged)
-							.OnTextCommitted(this, &SLoreSourceControlBranchTree::OnBranchSearchTextCommitted)
-							.OnKeyDownHandler(this, &SLoreSourceControlBranchTree::OnBranchSearchKeyDown)
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.f)
+							.VAlign(VAlign_Center)
+							[
+								SAssignNew(BranchSearchBox, SSearchBox)
+								.HintText(LOCTEXT("BranchSelector_SearchHint", "Start typing to search"))
+								// Typing on a row hands its character over, which a selection would have the next one replace
+								.SelectAllTextWhenFocused(false)
+								.DelayChangeNotificationsWhileTyping(false)
+								.OnTextChanged(this, &SLoreSourceControlBranchTree::OnBranchSearchTextChanged)
+								.OnKeyDownHandler(this, &SLoreSourceControlBranchTree::OnBranchSearchKeyDown)
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.VAlign(VAlign_Center)
+							.Padding(4.f, 0.f, 0.f, 0.f)
+							[
+								// Only offered while just local branches are listed, as other branches can't be picked from the tree then
+								SNew(SButton)
+								.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+								.ContentPadding(FMargin(2.f))
+								.Visibility_Lambda([]() { return IsBranchListLocalOnly() ? EVisibility::Visible : EVisibility::Collapsed; })
+								// Only enabled once the search matches no branch in the list, so the typed name is looked up directly
+								.IsEnabled_Lambda([this]() { return IsSearchingBranches() && ParentBranchListItems.IsEmpty(); })
+								.ToolTipText(LOCTEXT("SwitchToBranchByName_ToolTip", "Switch to the branch with this name"))
+								.OnClicked(this, &SLoreSourceControlBranchTree::OnSwitchToTypedBranchInSelectorClicked)
+								[
+									SNew(SImage)
+									.Image(FAppStyle::Get().GetBrush("GraphEditor.Switch_16x"))
+									.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon16x16))
+									.ColorAndOpacity(FSlateColor::UseForeground())
+								]
+							]
 						]
 						+ SVerticalBox::Slot()
 						.AutoHeight()
@@ -591,11 +617,11 @@ void SLoreSourceControlBranchTree::OnBranchSearchTextChanged(const FText& InText
 	Refresh();
 }
 
-void SLoreSourceControlBranchTree::OnBranchSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
+FReply SLoreSourceControlBranchTree::OnSwitchToTypedBranchInSelectorClicked()
 {
-	if (InCommitType != ETextCommit::OnEnter || !IsBranchListLocalOnly() || !IsSearchingBranches())
+	if (!IsBranchListLocalOnly() || !IsSearchingBranches())
 	{
-		return;
+		return FReply::Handled();
 	}
 
 	// Closing the popup clears the search, so the name is taken first
@@ -609,6 +635,8 @@ void SLoreSourceControlBranchTree::OnBranchSearchTextCommitted(const FText& InTe
 		NotificationInfo.ExpireDuration = 10.0f;
 		FSlateNotificationManager::Get().AddNotification(NotificationInfo)->SetCompletionState(SNotificationItem::CS_Fail);
 	}
+
+	return FReply::Handled();
 }
 
 FReply SLoreSourceControlBranchTree::OnBranchSearchKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
