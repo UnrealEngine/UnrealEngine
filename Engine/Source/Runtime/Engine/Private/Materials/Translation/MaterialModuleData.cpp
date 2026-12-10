@@ -5,11 +5,10 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributeDefinitions.h"
 #include "Materials/MaterialInterface.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
-#include "ParameterCollection.h"
 #include "RenderUtils.h"
 
 FMaterialModuleData& FMaterialModuleData::Get(MIR::FModule& Module)
@@ -33,7 +32,7 @@ FMaterialModuleData::FMaterialModuleData()
 
 bool FMaterialModuleData::IsMaterialPropertyUsed(EMaterialProperty Property) const
 {
-	return PropertyValues[Property] && !PropertyValues[Property]->EqualsConstant(FMaterialAttributeDefinitionMap::GetDefaultValue(Property));
+	return PropertyValues[Property] && !PropertyValues[Property]->EqualsConstant(FMaterialAttributeDefinitions::GetDefaultValue(Property));
 }
 
 bool FMaterialModuleData::IsFullyRough() const

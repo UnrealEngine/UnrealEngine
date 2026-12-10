@@ -16,12 +16,13 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/Texture.h"
+#include "GlobalBeginCompileShader.h"
 #include "HAL/IConsoleManager.h"
 #include "MaterialDomain.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialAggregate.h"
-#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributeDefinitions.h"
 #include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #if WITH_EDITOR
@@ -68,7 +69,7 @@
 #include "Misc/ScopeExit.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderUtils.h"
-#include "ShaderCompiler.h"
+#include "ShaderCompileJobManager.h"
 #include "ShaderPlatformConfig.h"
 
 namespace MaterialTranslation::Private
@@ -481,7 +482,7 @@ static MIR::FValueRef EncodeBakedNormal(FTranslation& T, MIR::FValueRef Normal)
 // Returns the value of the custom output a material bake renders, named by the shader map id.
 static MIR::FValueRef GetBakedCustomOutputValue(FTranslation& T)
 {
-	const FMaterialCustomOutputAttributeDefinition* CustomAttribute = FMaterialAttributeDefinitionMap::GetCustomAttribute(T.Params.ShaderMapId->UsageCustomOutput);
+	const FMaterialCustomOutputAttributeDefinition* CustomAttribute = FMaterialAttributeDefinitions::GetCustomAttribute(T.Params.ShaderMapId->UsageCustomOutput);
 	if (!CustomAttribute)
 	{
 		return T.Emitter.ConstantFloat(0.0f);
@@ -644,7 +645,7 @@ static MIR::FValue* BuildBakedPropertyValue(FTranslation& T, EMaterialProperty P
 static void EmitMaterialAttributesCustomOutputs(FTranslation& T, MIR::FValue* MaterialAttributesValue)
 {
 	TArray<FMaterialCustomOutputAttributeDefinition> CustomAttribs;
-	FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttribs);
+	FMaterialAttributeDefinitions::GetCustomAttributeList(CustomAttribs);
 	const MIR::FAggregate* MaterialAttributes = T.Emitter.GetMaterialAttributesAggregate();
 
 	// Custom-output slots are the tail of the aggregate, in CustomAttribs order.
@@ -978,7 +979,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			if (Property == MP_SubsurfaceColor)
 			{
 				const FLinearColor ConstantColor = InputDesc.ConstantValue.AsLinearColor();
-				bIsGenericSubsurfaceColorDefault = (FLinearColor(ConstantColor.R, ConstantColor.G, ConstantColor.B, 0.f) == FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor)));
+				bIsGenericSubsurfaceColorDefault = (FLinearColor(ConstantColor.R, ConstantColor.G, ConstantColor.B, 0.f) == FLinearColor(FMaterialAttributeDefinitions::GetDefaultValue(MP_SubsurfaceColor)));
 			}
 
 			PropertyValue = bIsGenericSubsurfaceColorDefault ? T.Emitter.SubsurfaceColorDefault() : T.Emitter.ConstantFromShaderValue(InputDesc.ConstantValue);

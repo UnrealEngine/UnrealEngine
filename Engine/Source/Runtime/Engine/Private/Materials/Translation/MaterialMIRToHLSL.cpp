@@ -9,16 +9,16 @@
 #include "Materials/Translation/MaterialUniformTableData.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
-#include "Engine/Font.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "GlobalBeginCompileShader.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #if WITH_EDITOR
 #include "Materials/MaterialBuildData.h"
 #endif
 #include "Materials/MaterialAggregate.h"
-#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributeDefinitions.h"
 #include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpressionVolumetricAdvancedMaterialOutput.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
@@ -32,10 +32,8 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Misc/LargeWorldRenderPosition.h"
-#include "ParameterCollection.h"
 #include "RenderUtils.h"
 #include "ShaderCore.h"
-#include "ShaderCompiler.h"
 
 #include <charconv>
 
@@ -431,7 +429,7 @@ static void PrintMaterialPropertyName(FPrinter& Printer, EMaterialProperty Prope
 	}
 	else
 	{
-		Printer << FMaterialAttributeDefinitionMap::GetAttributeName(Property);
+		Printer << FMaterialAttributeDefinitions::GetAttributeName(Property);
 	}
 }
 

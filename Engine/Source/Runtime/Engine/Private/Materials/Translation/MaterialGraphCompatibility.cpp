@@ -5,7 +5,7 @@
 
 #include "Materials/Translation/MaterialGraphCompatibility.h"
 #include "Materials/MaterialAggregate.h"
-#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialAttributeDefinitions.h"
 #include "Materials/MaterialAttributesAggregate.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
@@ -135,9 +135,9 @@ static void ReportAttributeDivergence(FMaterialGraph& Graph, UMaterialExpression
 	const EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(AttributeIndex);
 	if (Property != MP_CustomOutput)
 	{
-		Frequency = FMaterialAttributeDefinitionMap::GetShaderFrequency(Property);
+		Frequency = FMaterialAttributeDefinitions::GetShaderFrequency(Property);
 	}
-	else if (const FMaterialCustomOutputAttributeDefinition* CustomAttribute = FMaterialAttributeDefinitionMap::GetCustomAttribute(MaterialAttributesAggregate::Get()->Attributes[AttributeIndex].Name.ToString()))
+	else if (const FMaterialCustomOutputAttributeDefinition* CustomAttribute = FMaterialAttributeDefinitions::GetCustomAttribute(MaterialAttributesAggregate::Get()->Attributes[AttributeIndex].Name.ToString()))
 	{
 		Frequency = CustomAttribute->ShaderFrequency;
 	}

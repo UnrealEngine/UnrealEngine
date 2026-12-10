@@ -41,6 +41,7 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialStaticSwitchBranchOverrideRegistry.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "PrimitiveUniformShaderConstants.h"
 #include "UObject/Package.h"
 #include "Engine/Texture.h"
 #include "Engine/TextureCollection.h"
@@ -51,7 +52,6 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "MaterialShared.h"
-#include "ParameterCollection.h"
 #include "SceneTypes.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticParameterSet.h"
@@ -3892,7 +3892,7 @@ MIR::FValueRef FMaterialEmitter::CustomPrimitiveDataFloat1(int32 Index, const UM
 
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
-			if (Index >= FCustomPrimitiveData::NumCustomPrimitiveDataFloats)
+			if (Index >= FCustomPrimitiveDataLimits::NumCustomPrimitiveDataFloats)
 			{
 				Printer << TEXT("0.0f");
 				return;
