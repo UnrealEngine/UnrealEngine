@@ -731,7 +731,8 @@ namespace IPropertyReflection
 
 							VerseProperties.bRequiresSimulationDependencies = true;
 						}
-						if (Entry.bIsDeprecated)
+						// An override inherits deprecation from the definition it overrides, so the marker goes on the base declaration only.
+						if (Entry.bIsDeprecated && PropertyAccessSpecifier != RawOverrideText)
 						{
 							ClassStringBuilder.AppendFormat("%s@deprecated\n", *Input.Indent[1]);
 						}
