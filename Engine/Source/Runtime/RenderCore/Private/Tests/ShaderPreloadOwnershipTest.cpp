@@ -12,6 +12,7 @@
 #include "Containers/UnrealString.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Event.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Hash/ShaderHash.h"
@@ -19,12 +20,14 @@
 #include "IO/IoDispatcher.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "RHIResources.h"
 #include "RHIShaderLibrary.h"
+#include "ShaderCodeLibrary.h"
 #include "ShaderCore.h"
 #include "ShaderLibrary/ShaderLibraryInstance.h"
 #include "ShaderLibrary/ShaderMapResourceSharedCode.h"
@@ -435,6 +438,7 @@ public:
 	void RunLateShaderMapReferencesTest();
 	void RunConcurrentShaderPreloadsTest();
 	void RunConcurrentShaderPreloadsWithCreationTest();
+	void RunShaderWorkAdmissionGateTest();
 
 private:
 	static constexpr int32 NumShaders = 65;
@@ -984,6 +988,161 @@ void FShaderPreloadOwnershipTest::RunConcurrentShaderPreloadsWithCreationTest()
 	Test.TestEqual(TEXT("Concurrent preloads with creation leave no preload references"), Backend->GetTotalPreloadReferences(), 0);
 }
 
+void FShaderPreloadOwnershipTest::RunShaderWorkAdmissionGateTest()
+{
+	using namespace UE::ShaderLibrary;
+	FScopedPreloadTestContext _(Test, TEXT("AdmissionGate"), TEXT("Closing the shader work gate must refuse optional scopes, park required scopes only while shader map resources move, and drain admitted scopes before the move."));
+
+	{
+		// Between BeginShaderWorkMove and EndShaderWorkMove, an optional scope is refused (both while draining and while moving) and a required scope is admitted while draining; after EndShaderWorkMove, an optional scope is admitted.
+		Private::BeginShaderWorkMove();
+		{
+			FShaderWorkAdmissionScope OptionalScope(EShaderWorkAdmission::Optional);
+			Test.TestFalse(TEXT("An optional scope is refused while a close drains"), OptionalScope.IsAdmitted());
+		}
+		{
+			FShaderWorkAdmissionScope RequiredScope(EShaderWorkAdmission::Required);
+			Test.TestTrue(TEXT("A required scope is admitted while a close drains"), RequiredScope.IsAdmitted());
+		}
+		Private::WaitShaderWorkDrained();
+		{
+			FShaderWorkAdmissionScope OptionalScope(EShaderWorkAdmission::Optional);
+			Test.TestFalse(TEXT("An optional scope is refused while shader map resources move"), OptionalScope.IsAdmitted());
+		}
+		Private::EndShaderWorkMove();
+		FShaderWorkAdmissionScope OptionalScope(EShaderWorkAdmission::Optional);
+		Test.TestTrue(TEXT("An optional scope is admitted after the move ends"), OptionalScope.IsAdmitted());
+	}
+
+	{
+		// A required scope on a worker waits while Moving is set, and is admitted after EndShaderWorkMove.
+		// Shared so a worker that never wakes can be left behind without touching this stack; a parked scope holds no count.
+		TSharedRef<FEventRef> Started = MakeShared<FEventRef>(EEventMode::ManualReset);
+		TSharedRef<FEventRef> Admitted = MakeShared<FEventRef>(EEventMode::ManualReset);
+		Private::BeginShaderWorkMove();
+		Private::WaitShaderWorkDrained();
+		TFuture<void> Worker = Async(EAsyncExecution::Thread, [Started, Admitted]()
+		{
+			(*Started)->Trigger();
+			FShaderWorkAdmissionScope RequiredScope(EShaderWorkAdmission::Required);
+			if (RequiredScope.IsAdmitted())
+			{
+				(*Admitted)->Trigger();
+			}
+		});
+		Test.TestTrue(TEXT("The required scope worker starts"), (*Started)->Wait(WaitTimeoutMilliseconds));
+		Test.TestFalse(TEXT("A required scope waits while shader map resources move"), (*Admitted)->Wait(100));
+		Private::EndShaderWorkMove();
+		const bool bAdmittedAfterMove = (*Admitted)->Wait(WaitTimeoutMilliseconds);
+		Test.TestTrue(TEXT("A required scope is admitted once the move ends"), bAdmittedAfterMove);
+		if (bAdmittedAfterMove)
+		{
+			Worker.Get();
+		}
+	}
+
+	{
+		// WaitShaderWorkDrained returns only after a worker releases the scope it was admitted to before BeginShaderWorkMove.
+		FEventRef Admitted(EEventMode::ManualReset);
+		FEventRef CloseBegun(EEventMode::ManualReset);
+		FEventRef Released(EEventMode::ManualReset);
+		TFuture<void> Worker = Async(EAsyncExecution::Thread, [&Admitted, &CloseBegun, &Released, Timeout = WaitTimeoutMilliseconds]()
+		{
+			FShaderWorkAdmissionScope OptionalScope(EShaderWorkAdmission::Optional);
+			if (OptionalScope.IsAdmitted())
+			{
+				Admitted->Trigger();
+			}
+			CloseBegun->Wait(Timeout);
+			// Sleep so WaitShaderWorkDrained parks while this scope is held: if it does not wait, it returns first and fails the check.
+			// Released is set before the scope's destructor on purpose: after it, a correct WaitShaderWorkDrained could return before the event is set.
+			FPlatformProcess::Sleep(0.1f);
+			Released->Trigger();
+		});
+		const bool bAdmitted = Admitted->Wait(WaitTimeoutMilliseconds);
+		Test.TestTrue(TEXT("An optional scope is admitted before the close"), bAdmitted);
+		Private::BeginShaderWorkMove();
+		CloseBegun->Trigger();
+		Private::WaitShaderWorkDrained();
+		if (bAdmitted)
+		{
+			Test.TestTrue(TEXT("The drain waits for an admitted scope to be released"), Released->Wait(0));
+		}
+		Private::EndShaderWorkMove();
+		Worker.Get();
+	}
+
+	IConsoleVariable* GateCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ShaderLibrary.ShaderWorkGate"));
+	Test.TestNotNull(TEXT("The shader work gate kill switch exists"), GateCVar);
+	if (!GateCVar)
+	{
+		return;
+	}
+	const bool bSavedGate = GateCVar->GetBool();
+	// Restores the value only, not a hotfix tag: fine in automation, where no hotfix sets this CVar.
+	ON_SCOPE_EXIT { GateCVar->SetWithCurrentPriority(bSavedGate); };
+
+	{
+		// With r.ShaderLibrary.ShaderWorkGate=0, ReleaseOrMoveShaderMapResources returns while a scope is held, and optional scopes are still admitted.
+		GateCVar->SetWithCurrentPriority(false);
+		FEventRef Admitted(EEventMode::ManualReset);
+		FEventRef Release(EEventMode::ManualReset);
+		FEventRef Released(EEventMode::ManualReset);
+		TFuture<void> Worker = Async(EAsyncExecution::Thread, [&Admitted, &Release, &Released, Timeout = WaitTimeoutMilliseconds]()
+		{
+			FShaderWorkAdmissionScope OptionalScope(EShaderWorkAdmission::Optional);
+			if (OptionalScope.IsAdmitted())
+			{
+				Admitted->Trigger();
+			}
+			Release->Wait(Timeout);
+			Released->Trigger();
+		});
+		Test.TestTrue(TEXT("An optional scope is admitted while the gate is off"), Admitted->Wait(WaitTimeoutMilliseconds));
+		Instance->ReleaseOrMoveShaderMapResources();
+		Test.TestFalse(TEXT("A close does not drain admitted scopes while the gate is off"), Released->Wait(0));
+		{
+			FShaderWorkAdmissionScope OptionalScope(EShaderWorkAdmission::Optional);
+			Test.TestTrue(TEXT("An optional scope is admitted after a close while the gate is off"), OptionalScope.IsAdmitted());
+		}
+		Release->Trigger();
+		Worker.Get();
+	}
+
+	{
+		// Turning r.ShaderLibrary.ShaderWorkGate on makes WaitShaderWorkDrained wait for a scope admitted while it was 0.
+		GateCVar->SetWithCurrentPriority(false);
+		FEventRef Admitted(EEventMode::ManualReset);
+		FEventRef CloseBegun(EEventMode::ManualReset);
+		FEventRef Released(EEventMode::ManualReset);
+		TFuture<void> Worker = Async(EAsyncExecution::Thread, [&Admitted, &CloseBegun, &Released, Timeout = WaitTimeoutMilliseconds]()
+		{
+			FShaderWorkAdmissionScope OptionalScope(EShaderWorkAdmission::Optional);
+			if (OptionalScope.IsAdmitted())
+			{
+				Admitted->Trigger();
+			}
+			CloseBegun->Wait(Timeout);
+			// Sleep so WaitShaderWorkDrained parks while this scope is held: if it does not wait, it returns first and fails the check.
+			// Released is set before the scope's destructor on purpose: after it, a correct WaitShaderWorkDrained could return before the event is set.
+			FPlatformProcess::Sleep(0.1f);
+			Released->Trigger();
+		});
+		const bool bAdmitted = Admitted->Wait(WaitTimeoutMilliseconds);
+		Test.TestTrue(TEXT("An optional scope is admitted while the gate is off before the hotfix"), bAdmitted);
+		GateCVar->SetWithCurrentPriority(true);
+		Private::BeginShaderWorkMove();
+		CloseBegun->Trigger();
+		Private::WaitShaderWorkDrained();
+		if (bAdmitted)
+		{
+			Test.TestTrue(TEXT("The drain waits for a scope admitted while the gate was off"), Released->Wait(0));
+		}
+		Private::EndShaderWorkMove();
+		Worker.Get();
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FShaderPreloadOwnershipAutomationTest,
 	"System.RenderCore.Shaders.PreloadOwnership",
@@ -991,6 +1150,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FShaderPreloadOwnershipAutomationTest::RunTest(const FString& Parameters)
 {
+	// The whole test runs in one game thread frame, which can trip the hitch detector; it logs errors.
+	// Plain substrings: regex matching always fails on platforms built without ICU.
+	AddExpectedMessage(TEXT("Hitch detected on gamethread"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, -1, false);
+	AddExpectedMessage(TEXT("Leaving hitch detector"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, -1, false);
+
 	struct FScenario
 	{
 		const TCHAR* Name;
@@ -1007,6 +1171,7 @@ bool FShaderPreloadOwnershipAutomationTest::RunTest(const FString& Parameters)
 		{ TEXT("LateShaderMapReferences"), &FShaderPreloadOwnershipTest::RunLateShaderMapReferencesTest, true },
 		{ TEXT("ConcurrentShaderPreloads"), &FShaderPreloadOwnershipTest::RunConcurrentShaderPreloadsTest, true },
 		{ TEXT("ConcurrentShaderPreloadsWithCreation"), &FShaderPreloadOwnershipTest::RunConcurrentShaderPreloadsWithCreationTest, true },
+		{ TEXT("AdmissionGate"), &FShaderPreloadOwnershipTest::RunShaderWorkAdmissionGateTest, true },
 	};
 
 	for (const FScenario& Scenario : Scenarios)

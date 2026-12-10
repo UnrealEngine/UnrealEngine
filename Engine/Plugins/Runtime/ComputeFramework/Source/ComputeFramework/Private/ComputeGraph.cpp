@@ -30,6 +30,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryLayout.h"
 #include "Shader.h"
+#include "ShaderCodeLibrary.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
@@ -727,6 +728,9 @@ void UComputeGraph::PrecacheKernelPSOs()
 	{
 		return;
 	}
+
+	// Required: an Optional refusal in GetComputeShader would leave an entry without a PSO, and the precache below is marked called and never retries.
+	const UE::ShaderLibrary::FShaderWorkAdmissionScope AdmissionScope(UE::ShaderLibrary::EShaderWorkAdmission::Required);
 
 	// Build the precache entries.
 	FPSOPrecacheDataArray PSOPrecacheDataArray;

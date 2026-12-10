@@ -337,6 +337,9 @@ int32 FGlobalPSOCollectorManager::GetIndex(const TCHAR* Name)
 
 FGraphEventArray RequestPreloadShaders(const FPSOPrecacheDataArray& PSOPrecacheDataArray)
 {
+	// Required although this is a preload: callers record an empty event array as a completed precache and never retry.
+	const UE::ShaderLibrary::FShaderWorkAdmissionScope AdmissionScope(UE::ShaderLibrary::EShaderWorkAdmission::Required);
+
 	TArray<TShaderRef<FShader>> UniqueShaderRequests;
 	TMap<int32, TArray<int32>> UniqueShaderLibraryMap;
 

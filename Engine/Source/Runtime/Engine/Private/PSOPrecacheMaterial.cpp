@@ -18,6 +18,7 @@
 #include "SceneInterface.h"
 #include "SceneTexturesConfig.h"
 #include "ShaderCodeArchive.h"
+#include "ShaderCodeLibrary.h"
 #include "ShaderPreloadMissStats.h"
 #include "UObject/StrongObjectPtr.h"
 #include "VertexFactory.h"
@@ -1021,6 +1022,10 @@ static FPSOPrecacheDataArray CollectMaterialShaderMapPSOPrecacheData(const FMate
 
 FPSOPrecacheRequestResultArray FMaterialPSOPrecacheCollectionTask::CollectPrecacheDataAndStartCompiles(const FMaterialPSOPrecacheParams& PrecacheParams, uint32 LifecycleID)
 {
+	// Collection reads shader library bindings, and an optional refusal below would be recorded as a completed collection.
+	// Accepted cost: WaitShaderWorkDrainedAndBeginMove waits for this whole collection, cold reads included; library closes are rare and r.ShaderLibrary.ShaderWorkGate=0 removes the wait.
+	const UE::ShaderLibrary::FShaderWorkAdmissionScope AdmissionScope(UE::ShaderLibrary::EShaderWorkAdmission::Required);
+
 	// Collect pso data
 	FPSOPrecacheDataArray PSOPrecacheData;
 	if (const FMaterialShaderMap* ShaderMap = PrecacheParams.Material->GetGameThreadShaderMap())
@@ -1049,6 +1054,9 @@ FPSOPrecacheRequestResultArray FMaterialPSOPrecacheCollectionTask::CollectPrecac
 
 FGraphEventArray FShaderPreloadCollectionTask::CollectPrecacheDataAndStartPreloadShaders(const FMaterialPSOPrecacheParams& PrecacheParams, uint32 LifecycleID)
 {
+	// Required although this is a preload: a refusal would mark the collection complete with no preload events, and it never retries.
+	const UE::ShaderLibrary::FShaderWorkAdmissionScope AdmissionScope(UE::ShaderLibrary::EShaderWorkAdmission::Required);
+
 	// Collect PSO data
 	FPSOPrecacheDataArray PSOPrecacheDataArray;
 	if (const FMaterialShaderMap* ShaderMap = PrecacheParams.Material->GetGameThreadShaderMap())

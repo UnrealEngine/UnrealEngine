@@ -179,6 +179,14 @@ void FShaderLibraryInstance::ReleaseOrMoveShaderMapResources()
 	checkf(IsInGameThread(), TEXT("Shader library closure is expected to happen only on the game thread, at the \'top\' of the pipeline"));
 	FlushRenderingCommands();
 
+	// Read once so BeginShaderWorkMove, DetachFromShaderLibrary and EndShaderWorkMove agree if r.ShaderLibrary.ShaderWorkGate changes in between.
+	const bool bShaderWorkGate = UE::ShaderLibrary::Private::ShouldGateShaderWorkClose();
+	if (bShaderWorkGate)
+	{
+		UE::ShaderLibrary::Private::BeginShaderWorkMove();
+		UE::ShaderLibrary::Private::WaitShaderWorkDrained();
+	}
+
 #if !UE_BUILD_SHIPPING
 	TArray<UObject*> OrphanOwners;
 	TArray<FName> UnresolvedOrphanOwners;
@@ -236,12 +244,24 @@ void FShaderLibraryInstance::ReleaseOrMoveShaderMapResources()
 					// If no new shader library was found, something is still holding on to this resource which it shouldn't.
 					// If the reference was leaked, we'll only see the warning above. Otherwise, we'll see another warning or failure later on.
 					// Either way, this resource must be released or it could attempt to create shaders from a library that's being destroyed.
+					if (bShaderWorkGate)
+					{
+						// Detach on the game thread while Moving is set, before BeginReleaseResource queues ReleaseRHI on the render thread,
+						// so neither ReleaseRHI nor woken Required shader work races clearing LibraryInstance during the second FlushRenderingCommands.
+						Resource->DetachFromShaderLibrary();
+					}
 					BeginReleaseResource(Resource);
 					TryRemoveResource(Resource, true);
 				}
 			}
 			// Otherwise the resource is at zero references with its final release in flight or already approved; that releaser issues BeginReleaseResource and BeginCleanup, so a release here would duplicate it.
 		}
+	}
+
+	// Before any wait on other threads: the second FlushRenderingCommands runs render commands that may park in a Required FShaderWorkAdmissionScope while Moving is set.
+	if (bShaderWorkGate)
+	{
+		UE::ShaderLibrary::Private::EndShaderWorkMove();
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -657,6 +677,8 @@ void FShaderLibraryInstance::ResolvePackageShaderMap(int32 ShaderMapIndex, FCore
 	Library->ResolveShaderMap(ShaderMapIndex, IoChunkIdResolvedFunc);
 }
 
+// No FShaderWorkAdmissionScope: the caller's FUseGuard makes CanTeardown false, so ReleaseOrMoveShaderMapResources can't run on
+// this instance, and only a resource created here under ResourceLock is preloaded; a move into this instance takes ResourceLock too.
 TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
 {
 	if (!IsShaderMapResourceResolved(ShaderMapIndex))

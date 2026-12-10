@@ -53,7 +53,8 @@ FShaderMapResource_SharedCode::~FShaderMapResource_SharedCode()
 
 FShaderHash FShaderMapResource_SharedCode::GetShaderHash(int32 ShaderIndex)
 {
-	return LibraryInstance->Library->GetShaderHash(ShaderMapIndex, ShaderIndex);
+	// Null after DetachFromShaderLibrary, while Required PSO precache tasks woken by EndShaderWorkMove may still read this resource.
+	return LibraryInstance ? LibraryInstance->Library->GetShaderHash(ShaderMapIndex, ShaderIndex) : FShaderHash();
 }
 
 FRHIShader* FShaderMapResource_SharedCode::CreateRHIShaderOrCrash(int32 ShaderIndex, bool bRequired)
@@ -132,6 +133,7 @@ bool FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInsta
 
 	// Release references to old RHI shaders in resource
 	ReleaseRHIShadersFromLibrary();
+	FShaderMapResource::ReleaseRHI();
 
 	// Remove shadermap entry from old library
 	OldLibraryInstance->TryRemoveResource(this, /*bForceRemoval:*/ true);
@@ -328,12 +330,20 @@ void FShaderMapResource_SharedCode::ReleasePreloadedShaderCode(int32 ShaderIndex
 
 int32 FShaderMapResource_SharedCode::GetLibraryShaderIndex(int32 ShaderIndex) const
 {
-	return LibraryInstance->Library->GetShaderIndex(ShaderMapIndex, ShaderIndex);
+	return LibraryInstance ? LibraryInstance->Library->GetShaderIndex(ShaderMapIndex, ShaderIndex) : INDEX_NONE;
 }
 
 void FShaderMapResource_SharedCode::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents)
 {
-	if (HasShader(ShaderIndex) || LibraryInstance == nullptr)
+	if (HasShader(ShaderIndex))
+	{
+		return;
+	}
+
+	// Skip the preload while GShaderWorkGate has RefuseOptional set (until EndShaderWorkMove), as ReleaseOrMoveShaderMapResources may move this resource's binding; the shader is loaded on use instead.
+	// Test LibraryInstance only once admitted: DetachFromShaderLibrary may clear it between an earlier test and an admission after EndShaderWorkMove.
+	const UE::ShaderLibrary::FShaderWorkAdmissionScope AdmissionScope(UE::ShaderLibrary::EShaderWorkAdmission::Optional);
+	if (!AdmissionScope.IsAdmitted() || LibraryInstance == nullptr)
 	{
 		return;
 	}
@@ -366,6 +376,13 @@ void FShaderMapResource_SharedCode::PreloadShader(int32 ShaderIndex, FGraphEvent
 
 void FShaderMapResource_SharedCode::PreloadShaderMap(FGraphEventArray& OutCompletionEvents)
 {
+	// One admission for the whole map; the per-shader scopes in PreloadShader then nest without an atomic.
+	const UE::ShaderLibrary::FShaderWorkAdmissionScope AdmissionScope(UE::ShaderLibrary::EShaderWorkAdmission::Optional);
+	if (!AdmissionScope.IsAdmitted())
+	{
+		return;
+	}
+
 	for (int32 SlotIndex = 0; SlotIndex < GetNumShaders(); ++SlotIndex)
 	{
 		PreloadShader(SlotIndex, OutCompletionEvents);
@@ -413,13 +430,12 @@ void FShaderMapResource_SharedCode::ReleaseRHIShadersFromLibrary()
 		ClearAllPreloadRequested();
 	}
 	bEntireShaderMapPreloaded.store(false, std::memory_order_release);
-
-	FShaderMapResource::ReleaseRHI();
 }
 
 void FShaderMapResource_SharedCode::ReleaseRHI()
 {
 	ReleaseRHIShadersFromLibrary();
+	FShaderMapResource::ReleaseRHI();
 
 	if (GetNumRefs() > 0)
 	{
@@ -439,7 +455,20 @@ void FShaderMapResource_SharedCode::ReleaseRHI()
 		bOrphaned.store(true, std::memory_order_release);
 	}
 
-	// on assumption that we aren't going to get resurrected
+	// Skipped when DetachFromShaderLibrary already cleared them: woken Required shader work may be reading LibraryInstance.
+	if (LibraryInstance)
+	{
+		// on assumption that we aren't going to get resurrected
+		LibraryInstance = nullptr;
+		ChunkPins.Reset();
+	}
+}
+
+void FShaderMapResource_SharedCode::DetachFromShaderLibrary()
+{
+	check(IsInGameThread());
+	ReleaseRHIShadersFromLibrary();
+	bOrphaned.store(true, std::memory_order_release);
 	LibraryInstance = nullptr;
 	ChunkPins.Reset();
 }
@@ -469,6 +498,6 @@ int32 FShaderMapResource_SharedCode::GetGroupIndexForShader(int32 ShaderIndex) c
 
 int32 FShaderMapResource_SharedCode::GetLibraryId() const
 {
-	return LibraryInstance->Library->GetLibraryId();
+	return LibraryInstance ? LibraryInstance->Library->GetLibraryId() : INDEX_NONE;
 }
 
