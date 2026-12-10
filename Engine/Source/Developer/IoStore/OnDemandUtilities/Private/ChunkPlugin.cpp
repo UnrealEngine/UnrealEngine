@@ -150,7 +150,7 @@ struct FChunkPluginSettings
 					UE_LOGF(LogIoStoreOnDemand, Display, "Found Package Set '%ls' with %d entries", *Pair.Key, Packages.Num());
 					for (const FString& Package : Packages)
 					{
-						UE_LOGF(LogIoStoreOnDemand, Log, "->\t'%ls'", *Package);
+						UE_LOGF(LogIoStoreOnDemand, Verbose, "->\t'%ls'", *Package);
 					}
 
 					PackageSets.Add(FString(Pair.Key), MoveTemp(Packages));
@@ -277,7 +277,7 @@ public:
 			return FIoStatusBuilder(EIoErrorCode::WriteError) << TEXT("Failed to write to file '") << FString(Sb.ToString()) << TEXT("'");
 		}
 
-		UE_LOGF(LogIoStoreOnDemand, Log, "Writing file '%ls' (%.2lf KiB)", Sb.ToString(), double(Chunk.GetView().GetSize()) / 1024.0);
+		UE_LOGF(LogIoStoreOnDemand, Verbose, "Writing file '%ls' (%.2lf KiB)", Sb.ToString(), double(Chunk.GetView().GetSize()) / 1024.0);
 		return EIoErrorCode::Ok;
 	}
 

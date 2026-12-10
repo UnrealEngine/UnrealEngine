@@ -31,5 +31,8 @@ public class IasToolTarget : TargetRules
 		bWithServerCode = false;
 
 		bEnableTrace = true;
+
+		// Allocation poisoning costs about 1 s of memset per 4 GiB container in Development builds
+		GlobalDefinitions.Add("UE_USE_MALLOC_FILL_BYTES=0");
 	}
 }
