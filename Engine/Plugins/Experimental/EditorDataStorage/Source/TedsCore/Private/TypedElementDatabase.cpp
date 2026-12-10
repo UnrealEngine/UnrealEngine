@@ -1264,6 +1264,57 @@ UE::Editor::DataStorage::RelationTypeHandle UEditorDataStorage::RegisterRelation
 		Environment->GetRelationAdapter().SetChangedColumns(Handle, SubjectChanged, ObjectChanged);
 	}
 
+	// Stamps the change columns on the participants that are still alive whenever a relation row is removed. That includes rows removed
+	// by a destruction policy when a participant is destroyed, which don't go through DestroyRelation. Rows removed by DestroyRelation
+	// are stamped again here, which doesn't change anything.
+	if (SubjectChanged || ObjectChanged)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		const UScriptStruct* RelationTag = Environment->GetRelationAdapter().GetRelationTag(Handle);
+		// The relation tag is also added to participant rows, so the relation fragment is required to only match relation rows.
+		RegisterQuery(
+			Select(
+				*FString::Printf(TEXT("Relation destroyed %s"), *Params.Name.ToString()),
+				FObserver(FObserver::EEvent::Remove, RelationTag),
+				[SubjectChanged, ObjectChanged](IQueryContext& Context, const RowHandle* Rows)
+				{
+					const FMassRelationFragment* Relations = static_cast<const FMassRelationFragment*>(Context.GetColumn(FMassRelationFragment::StaticStruct()));
+					if (!Relations)
+					{
+						return;
+					}
+					FRowHandleArray Subjects;
+					FRowHandleArray Objects;
+					const int32 RowCount = Context.GetRowCount();
+					for (int32 Index = 0; Index < RowCount; ++Index)
+					{
+						const RowHandle Subject{ Relations[Index].Subject.AsNumber() };
+						const RowHandle Object{ Relations[Index].Object.AsNumber() };
+						if (SubjectChanged && Context.IsRowAssigned(Subject))
+						{
+							Subjects.Add(Subject);
+						}
+						if (ObjectChanged && Context.IsRowAssigned(Object))
+						{
+							Objects.Add(Object);
+						}
+					}
+					if (!Subjects.IsEmpty())
+					{
+						FBatchBuilderScope Scope = Context.CreateStagedBuilderScope(Subjects.GetRows());
+						Context.ChangeColumns(Scope).AddZeroed(SubjectChanged).Commit();
+					}
+					if (!Objects.IsEmpty())
+					{
+						FBatchBuilderScope Scope = Context.CreateStagedBuilderScope(Objects.GetRows());
+						Context.ChangeColumns(Scope).AddZeroed(ObjectChanged).Commit();
+					}
+				})
+			.ReadOnly(FMassRelationFragment::StaticStruct())
+			.Compile());
+	}
+
 	return Handle;
 }
 

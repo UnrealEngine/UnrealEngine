@@ -261,24 +261,28 @@ void UTedsAlertsFactory::RegisterOnAddHierarchyQueries(UE::Editor::DataStorage::
 				}
 			})
 		.Where()
-			.All(DataStorage.GetChildTagType(InHierarchyHandle)) // Only need to do an update pass if there are parents.
+			.All(DataStorage.GetChildTagType(InHierarchyHandle)) // Only need to do an update pass if there are parents. Null (ignored) on the Relations backend.
 			.None<FTedsAlertChainTag>()
 		.Compile());
 
-	DataStorage.RegisterQuery(
-		Select("Register alert with parent on parent add (FHierarchyHandle)",
-			FObserver(FObserver::EEvent::Add, DataStorage.GetChildTagType(InHierarchyHandle)),
-			[InHierarchyHandle, InAlertPropagationStartConditionName](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
-			{
-				if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+	// The Relations backend has no child tag; there the parent-changed processor (RegisterParentUpdatesHierarchyQueries) covers this.
+	if (const UScriptStruct* ChildTag = DataStorage.GetChildTagType(InHierarchyHandle))
+	{
+		DataStorage.RegisterQuery(
+			Select("Register alert with parent on parent add (FHierarchyHandle)",
+				FObserver(FObserver::EEvent::Add, ChildTag),
+				[InHierarchyHandle, InAlertPropagationStartConditionName](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
 				{
-					Context.ActivateQueries(InAlertPropagationStartConditionName);
-				}
-			})
-		.Where()
-			.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
-			.None<FTedsAlertChainTag>()
-		.Compile());
+					if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+					{
+						Context.ActivateQueries(InAlertPropagationStartConditionName);
+					}
+				})
+			.Where()
+				.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
+				.None<FTedsAlertChainTag>()
+			.Compile());
+	}
 }
 
 void UTedsAlertsFactory::RegisterOnRemoveHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage,
@@ -286,19 +290,23 @@ void UTedsAlertsFactory::RegisterOnRemoveHierarchyQueries(UE::Editor::DataStorag
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	DataStorage.RegisterQuery(
-		Select("Update alert upon parent removal", FObserver(FObserver::EEvent::Remove, DataStorage.GetChildTagType(InHierarchyHandle)),
-			[InHierarchyHandle, InAlertPropagationStartConditionName](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
-			{
-				if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+	// The Relations backend has no child tag; there the parent-changed processor (RegisterParentUpdatesHierarchyQueries) covers this.
+	if (const UScriptStruct* ChildTag = DataStorage.GetChildTagType(InHierarchyHandle))
+	{
+		DataStorage.RegisterQuery(
+			Select("Update alert upon parent removal", FObserver(FObserver::EEvent::Remove, ChildTag),
+				[InHierarchyHandle, InAlertPropagationStartConditionName](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
 				{
-					Context.ActivateQueries(InAlertPropagationStartConditionName);
-				}
-			})
-		.Where()
-			.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
-			.None<FTedsAlertChainTag>()
-		.Compile());
+					if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+					{
+						Context.ActivateQueries(InAlertPropagationStartConditionName);
+					}
+				})
+			.Where()
+				.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
+				.None<FTedsAlertChainTag>()
+			.Compile());
+	}
 }
 
 void UTedsAlertsFactory::RegisterParentUpdatesHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle, const FName& InAlertPropagationStartConditionName)

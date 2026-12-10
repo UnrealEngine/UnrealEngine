@@ -385,9 +385,17 @@ namespace UE::WidgetFinderTEDS::Private
 
 		if (ParentId.IsValid())
 		{
-			// By stable id rather than by row, so a child upserted before its parent still parents correctly:
-			// TEDS resolves inline when the parent row exists, and its per-hierarchy processor later when not.
-			DataStorage->SetUnresolvedParent(ParentChildHierarchy, Row, FMapKey(ParentId.Value), MappingDomain);
+			// By stable id rather than by row, so a child upserted before its parent still parents correctly: linked straight away
+			// when the parent row exists, and by the hierarchy's per-frame resolve processor once it does.
+			const RowHandle ParentRow = DataStorage->LookupMappedRow(MappingDomain, FMapKeyView(ParentId.Value));
+			if (DataStorage->IsRowAvailable(ParentRow))
+			{
+				DataStorage->SetParentRow(ParentChildHierarchy, Row, ParentRow);
+			}
+			else
+			{
+				DataStorage->SetUnresolvedParent(ParentChildHierarchy, Row, FMapKey(ParentId.Value), MappingDomain);
+			}
 		}
 		else
 		{

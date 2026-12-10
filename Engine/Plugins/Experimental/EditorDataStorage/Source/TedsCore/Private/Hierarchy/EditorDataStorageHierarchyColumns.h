@@ -46,6 +46,20 @@ struct FEditorDataHierarchyUnresolvedParent_Template final : public FEditorDataS
 	
 };
 
+/**
+ * Relations backend only. Holds a parent set through SetParentRow while the child or the parent is reserved but not yet assigned to
+ * a table. A relation needs both rows to exist, so the backend keeps the request here and a processor creates the relation once both
+ * rows are built. The Legacy backend doesn't need this because it queues its hierarchy columns on reserved rows directly.
+ */
+USTRUCT(meta = (DisplayName = "Pending Parent (Template)", EditorDataStorage_DynamicColumnTemplate))
+struct FEditorDataHierarchyPendingParent_Template final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FTedsRowHandle Parent;
+};
+
 USTRUCT(meta = (DisplayName = "Parent Changed Column (Template)", EditorDataStorage_DynamicColumnTemplate))
 struct FEditorDataHierarchyParentChangedTag_Template final : public FEditorDataStorageTag
 {

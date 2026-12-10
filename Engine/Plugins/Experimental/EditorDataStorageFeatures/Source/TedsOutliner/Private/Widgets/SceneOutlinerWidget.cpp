@@ -687,16 +687,33 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 	const FHierarchyHandle Hierarchy = DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
 	const UScriptStruct* FolderParentTag = DataStorage->GetParentTagType(Hierarchy);
 
-	Filters.Add(HideEmptyFoldersFilterName, MakeShared<FTedsOutlinerFilter>(
-		HideEmptyFoldersFilterName,
-		LOCTEXT("ToggleHideEmptyFolders", "Hide Empty Folders"),
-		LOCTEXT("ToggleHideEmptyFoldersToolTip", "When enabled, hides all empty folders."),
-		NAME_None,
-		nullptr,
-		[FolderParentTag](TConstQueryContext<CurrentTableInfo> Context)
-		 {
-			return !Context.CurrentTableHasColumns<FFolderCompatibilityColumn>() || Context.CurrentTableHasColumns({FolderParentTag});
-		 }));
+	if (FolderParentTag)
+	{
+		Filters.Add(HideEmptyFoldersFilterName, MakeShared<FTedsOutlinerFilter>(
+			HideEmptyFoldersFilterName,
+			LOCTEXT("ToggleHideEmptyFolders", "Hide Empty Folders"),
+			LOCTEXT("ToggleHideEmptyFoldersToolTip", "When enabled, hides all empty folders."),
+			NAME_None,
+			nullptr,
+			[FolderParentTag](TConstQueryContext<CurrentTableInfo> Context)
+			 {
+				return !Context.CurrentTableHasColumns<FFolderCompatibilityColumn>() || Context.CurrentTableHasColumns({FolderParentTag});
+			 }));
+	}
+	else
+	{
+		// The Relations backend of the hierarchy doesn't tag parents, so whether a folder has children is checked per row.
+		Filters.Add(HideEmptyFoldersFilterName, MakeShared<FTedsOutlinerFilter>(
+			HideEmptyFoldersFilterName,
+			LOCTEXT("ToggleHideEmptyFolders", "Hide Empty Folders"),
+			LOCTEXT("ToggleHideEmptyFoldersToolTip", "When enabled, hides all empty folders."),
+			NAME_None,
+			nullptr,
+			[DataStorage, Hierarchy](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
+			 {
+				return !Context.CurrentTableHasColumns<FFolderCompatibilityColumn>() || DataStorage->HasChildren(Hierarchy, Context.GetCurrentRow());
+			 }));
+	}
 }
 
 void FTedsSceneOutlinerWidgetConstructor::GetInitializeViewMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)

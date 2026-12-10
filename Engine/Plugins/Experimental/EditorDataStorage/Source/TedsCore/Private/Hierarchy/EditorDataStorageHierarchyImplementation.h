@@ -50,6 +50,7 @@ namespace UE::Editor::DataStorage
 		FHierarchyHandle RegisterHierarchyRelations(ICoreProvider* InProvider, const FHierarchyRegistrationParams& Params);
 		void RegisterObservers(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
 		void RegisterProcessors(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
+		void RegisterPendingParentProcessor(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle);
 
 		struct FRegisteredHierarchy
 		{
@@ -59,6 +60,8 @@ namespace UE::Editor::DataStorage
 			const UScriptStruct* HierarchyData;
 			const UScriptStruct* UnresolvedParentColumn;
 			const UScriptStruct* ParentChangedColumn;
+			// Relations backend only, see FEditorDataHierarchyPendingParent_Template.
+			const UScriptStruct* PendingParentColumn = nullptr;
 			TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface;
 			QueryHandle UnresolvedChildRowsQueryHandle = InvalidQueryHandle;
 			EHierarchyBackend Backend = EHierarchyBackend::Legacy;
@@ -111,6 +114,12 @@ namespace UE::Editor::DataStorage
 		}
 
 		virtual TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction() const = 0;
+
+		/**
+		 * Runs a SetParentRow that was queued from a query context once the command buffer is flushed. The default only applies it when
+		 * both rows are assigned to a table and drops it otherwise, which is what the Legacy backend has always done.
+		 */
+		virtual void ExecuteDeferredSetParent(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const;
 
 		// Non-virtual context-dispatch overloads — generic for all backends.
 		void SetParentRow(IQueryContext& Context, RowHandle Target, RowHandle Parent) const;

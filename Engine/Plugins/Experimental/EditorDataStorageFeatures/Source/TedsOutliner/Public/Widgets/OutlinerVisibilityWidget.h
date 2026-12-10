@@ -179,6 +179,11 @@ private:
 	UE_API void GetSelectedRows(TArray<RowHandle>& OutSelectedRows) const;
 
 	TWeakObjectPtr<const UScriptStruct> EditorObjectHierarchyParentTag;
+	// Used instead of the parent tag when the hierarchy is on the Relations backend, which doesn't tag parents.
+	UE::Editor::DataStorage::FHierarchyHandle EditorObjectHierarchy;
+
+	/** Whether Row is a folder with children, or not a folder at all. Empty folders can't be made visible from hidden. */
+	bool HasChildrenInHierarchy(const UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row) const;
 };
 
 #undef UE_API

@@ -68,6 +68,9 @@ void UTedsActorFolderFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProv
 		if (InDataStorage.IsValidHierarchyHandle(EditorObjectHierarchy))
 		{
 			const UScriptStruct* ChildTag = InDataStorage.GetChildTagType(EditorObjectHierarchy);
+			// The Relations backend has no child tag, and leaving the filter out would run this on every actor every frame. There, actors
+			// whose parent folder isn't registered yet carry the unresolved-parent column instead. Null with a child tag (All ignores it).
+			const UScriptStruct* WaitingForParent = ChildTag ? nullptr : InDataStorage.GetUnresolvedParentColumnType(EditorObjectHierarchy);
 			InDataStorage.RegisterQuery(
 			Select(
 				TEXT("Check for actors with no parents for an owning folder and add"),
@@ -100,6 +103,7 @@ void UTedsActorFolderFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProv
 				})
 			.From("Editor_StandardActorTable") // StandardActorTableName can't be used due to circular dependencies
 			.Where()
+				.All(WaitingForParent)
 				.None({ChildTag, FHideRowFromUITag::StaticStruct()}) // We only want folders for actors visible in the UI
 			.Compile());
 		}

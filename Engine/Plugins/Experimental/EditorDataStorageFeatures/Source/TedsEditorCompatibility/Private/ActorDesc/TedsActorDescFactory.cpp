@@ -421,6 +421,35 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 		? DataStorage.GetUnresolvedParentColumnType(EditorObjectHierarchy)
 		: nullptr;
 
+	// Re-resolves the parent of an actor desc row that has none.
+	const auto ResolveOrphanedParent = [](IQueryContext& Context, RowHandle Row,
+		const FWorldPartitionHandleColumn& HandleColumn,
+		const FTypedElementWorldColumn& WorldColumn)
+	{
+		const FWorldPartitionActorDescInstance* ActorDescInstance = *HandleColumn.Handle;
+		if (!ActorDescInstance)
+		{
+			return;
+		}
+
+		FMapKey IdKey;
+		FName MappingDomain;
+		if (!UnloadedActor::GetEditorParentForActorDesc(ActorDescInstance, WorldColumn.World.Get(), MappingDomain, IdKey))
+		{
+			return;
+		}
+
+		const RowHandle ParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
+		if (Context.IsRowAvailable(ParentRow))
+		{
+			Context.SetParentRow(Row, ParentRow);
+		}
+		else
+		{
+			Context.SetUnresolvedParent(Row, IdKey, MappingDomain);
+		}
+	};
+
 	// Unloaded actors within a hierarchy can get orphaned by having a mix of loaded and unloaded parents,
 	// here we can ensure that if it is orphaned, it gets cleaned up
 	if (EditorObjectHierarchyChildTag)
@@ -430,37 +459,39 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 				TEXT("Resolve parent for orphaned actor desc rows"),
 				FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
 					.SetExecutionMode(EExecutionMode::GameThread),
-				[](IQueryContext& Context, RowHandle Row,
+				ResolveOrphanedParent)
+			.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+			.Where()
+				.All<FActorDescTag>()
+				.None({EditorObjectHierarchyChildTag, EditorObjectHierarchyUnresolvedParentTag})
+			.Compile());
+	}
+	else if (const UScriptStruct* ParentChangedColumn = DataStorage.IsValidHierarchyHandle(EditorObjectHierarchy)
+		? DataStorage.GetParentChangedColumnType(EditorObjectHierarchy)
+		: nullptr)
+	{
+		// The Relations backend has no child tag, and selecting every row without one would rescan all actor descs every frame. A row
+		// is orphaned when its parent is removed, which stamps the parent-changed column, so only those rows are checked. This runs at
+		// frame end, before that column is cleared.
+		DataStorage.RegisterQuery(
+			Select(
+				TEXT("Resolve parent for orphaned actor desc rows"),
+				FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+					.SetExecutionMode(EExecutionMode::GameThread),
+				[ResolveOrphanedParent](IQueryContext& Context, RowHandle Row,
 					const FWorldPartitionHandleColumn& HandleColumn,
 					const FTypedElementWorldColumn& WorldColumn)
 				{
-					const FWorldPartitionActorDescInstance* ActorDescInstance = *HandleColumn.Handle;
-					if (!ActorDescInstance)
+					if (Context.GetParentRow(Row) == InvalidRowHandle)
 					{
-						return;
-					}
-
-					FMapKey IdKey;
-					FName MappingDomain;
-					if (!UnloadedActor::GetEditorParentForActorDesc(ActorDescInstance, WorldColumn.World.Get(), MappingDomain, IdKey))
-					{
-						return;
-					}
-
-					const RowHandle ParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
-					if (Context.IsRowAvailable(ParentRow))
-					{
-						Context.SetParentRow(Row, ParentRow);
-					}
-					else
-					{
-						Context.SetUnresolvedParent(Row, IdKey, MappingDomain);
+						ResolveOrphanedParent(Context, Row, HandleColumn, WorldColumn);
 					}
 				})
 			.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 			.Where()
 				.All<FActorDescTag>()
-				.None({EditorObjectHierarchyChildTag, EditorObjectHierarchyUnresolvedParentTag})
+				.All(ParentChangedColumn)
+				.None(EditorObjectHierarchyUnresolvedParentTag)
 			.Compile());
 	}
 }

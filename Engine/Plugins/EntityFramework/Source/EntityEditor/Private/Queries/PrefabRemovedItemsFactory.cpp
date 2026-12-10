@@ -840,22 +840,46 @@ void UPrefabRemovedItemsFactory::SetupQueries_PrefabInitReconcile(UE::Editor::Da
 		return;
 	}
 	const UScriptStruct* ChildTag = DataStorage.GetChildTagType(EditorObjectHierarchy);
-	if (!ensure(ChildTag))
+	if (ChildTag)
 	{
-		return;
+		DataStorage.RegisterQuery(
+			Select(
+				TEXT("Cleanup removed-item row when its parent entity is destroyed"),
+				FObserver(FObserver::EEvent::Remove, ChildTag).SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row)
+					{
+						Context.RemoveRow(Row);
+					})
+			.Where()
+				.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
+				.None<FSceneGraphSubobjectComponent>()
+			.Compile());
 	}
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Cleanup removed-item row when its parent entity is destroyed"),
-			FObserver(FObserver::EEvent::Remove, ChildTag).SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row)
-				{
-					Context.RemoveRow(Row);
-				})
-		.Where()
-			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
-			.None<FSceneGraphSubobjectComponent>()
-		.Compile());
+	else if (const UScriptStruct* ParentChangedColumn = DataStorage.GetParentChangedColumnType(EditorObjectHierarchy))
+	{
+		// The Relations backend has no child tag. A row whose parent is destroyed gets the parent-changed column instead, so rows that
+		// have it and no parent left are removed. This runs at frame end, before that column is cleared, rather than as an observer:
+		// a reparent stamps the column before the new parent is set.
+		DataStorage.RegisterQuery(
+			Select(
+				TEXT("Cleanup removed-item row when its parent entity is destroyed"),
+				FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+					.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row)
+					{
+						if (Context.GetParentRow(Row) == InvalidRowHandle)
+						{
+							Context.RemoveRow(Row);
+						}
+					})
+			.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+			.Where()
+				.All(ParentChangedColumn)
+				.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
+				.None<FSceneGraphSubobjectComponent>()
+				.None(DataStorage.GetUnresolvedParentColumnType(EditorObjectHierarchy))
+			.Compile());
+	}
 }
 
 void UPrefabRemovedItemsFactory::SetupQueries_PropagateSyncFromWorldTag(UE::Editor::DataStorage::ICoreProvider& DataStorage)

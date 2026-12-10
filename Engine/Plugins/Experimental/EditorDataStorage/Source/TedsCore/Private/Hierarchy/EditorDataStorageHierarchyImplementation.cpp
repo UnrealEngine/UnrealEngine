@@ -5,6 +5,7 @@
 
 #include "EditorDataStorageHierarchyColumns.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"
+#include "Misc/MemStack.h"
 #include "TypedElementDataStorageProfilingMacros.h"
 
 namespace UE::Editor::DataStorage
@@ -72,8 +73,10 @@ namespace UE::Editor::DataStorage
 	class FTedsRelationBackedHierarchyAccess final : public FTedsHierarchyAccessInterface
 	{
 	public:
-		FTedsRelationBackedHierarchyAccess(RelationTypeHandle InRelationType,
+		FTedsRelationBackedHierarchyAccess(ICoreProvider& InCoreProvider,
+			RelationTypeHandle InRelationType,
 			const UScriptStruct* InUnresolvedParentColumnType,
+			const UScriptStruct* InPendingParentColumnType,
 			const UScriptStruct* InParentChangedColumn = nullptr);
 
 		// Relations backend doesn't use tag/data columns on participant rows.
@@ -100,9 +103,19 @@ namespace UE::Editor::DataStorage
 
 		TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction() const override;
 
+		void ExecuteDeferredSetParent(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const override;
+
+	protected:
+		RowHandle GetParent(const ICommonQueryContext& Context, RowHandle Target) const override;
+
 	private:
+		/** Returns the parent from the relation, or the pending parent if the relation is waiting for a reserved row to be built. */
+		RowHandle FindParent(const ICoreProvider& CoreProvider, RowHandle Target) const;
+		// Only used for read access from query contexts, which don't expose the relation API.
+		ICoreProvider* CoreProvider = nullptr;
 		RelationTypeHandle HierarchyRelationType;
 		const UScriptStruct* UnresolvedParentColumnType = nullptr;
+		const UScriptStruct* PendingParentColumnType = nullptr;
 		const UScriptStruct* ParentChangedColumnType = nullptr;
 	};
 
@@ -330,9 +343,13 @@ namespace UE::Editor::DataStorage
 		const UScriptStruct* UnresolvedParentColumn = InProvider->GenerateDynamicColumnType(
 			*FEditorDataHierarchyUnresolvedParent_Template::StaticStruct(), RegistrationParams.Name);
 
+		// Holds a parent while the child or the parent is reserved but not built yet, see FEditorDataHierarchyPendingParent_Template.
+		const UScriptStruct* PendingParentColumn = InProvider->GenerateDynamicColumnType(
+			*FEditorDataHierarchyPendingParent_Template::StaticStruct(), RegistrationParams.Name);
+
 		// Create a Relations-backed access interface, forwarding the ParentChangedColumn.
 		TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface =
-			MakeUnique<FTedsRelationBackedHierarchyAccess>(RelationType, UnresolvedParentColumn, ParentChangedColumn);
+			MakeUnique<FTedsRelationBackedHierarchyAccess>(*InProvider, RelationType, UnresolvedParentColumn, PendingParentColumn, ParentChangedColumn);
 
 		FRegisteredHierarchy RegisteredHierarchy
 		{
@@ -342,6 +359,7 @@ namespace UE::Editor::DataStorage
 			.HierarchyData = nullptr,
 			.UnresolvedParentColumn = UnresolvedParentColumn,
 			.ParentChangedColumn = ParentChangedColumn,
+			.PendingParentColumn = PendingParentColumn,
 			.AccessInterface = MoveTemp(AccessInterface),
 			.Backend = EHierarchyBackend::Relations,
 			.HierarchyRelationType = RelationType
@@ -353,8 +371,10 @@ namespace UE::Editor::DataStorage
 		FHierarchyHandle HierarchyHandle = CreateHandle(Index, EHierarchyBackend::Relations);
 
 		// Register processors for unresolved parent resolution.
-		// No observers needed — the relation system handles lifecycle.
+		// No observers needed — the relation system handles lifecycle. Clearing the parent of children whose parent row is destroyed,
+		// including stamping their parent-changed column, is done by the relation-destruction observer in the Relations core.
 		RegisterProcessors(*InProvider, HierarchyHandle);
+		RegisterPendingParentProcessor(*InProvider, HierarchyHandle);
 
 		return HierarchyHandle;
 	}
@@ -630,6 +650,67 @@ namespace UE::Editor::DataStorage
 		CoreProvider.RegisterQuery(
 			ProcessorQuery
 			.ReadOnly(Hierarchy->UnresolvedParentColumn)
+			.Compile());
+	}
+
+	void FTedsHierarchyRegistrar::RegisterPendingParentProcessor(ICoreProvider& CoreProvider, const FHierarchyHandle& Handle)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
+		checkf(Hierarchy && Hierarchy->PendingParentColumn, TEXT("Pending parents are only used by hierarchies on the Relations backend."));
+
+		// Creates the relations that SetParentRow had to postpone because the child or the parent was reserved but not built yet.
+		// The child is assigned by the time this runs, because only built rows are in a table. The parent may still be reserved,
+		// in which case the row keeps waiting.
+		auto ProcessorQuery = Select(
+			FName(*FString::Printf(TEXT("Resolve pending hierarchy parents: %s"), *Hierarchy->Name.ToString())),
+			FProcessor(EQueryTickPhase::PrePhysics, CoreProvider.GetQueryTickGroupName(EQueryTickGroups::Default)),
+			[this, Handle](IQueryContext& Context)
+			{
+				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
+				checkf(Hierarchy, TEXT("Unable to find hierarchy with handle %llu"), Handle.Reserved);
+				const int32 ColumnSize = Hierarchy->PendingParentColumn->GetStructureSize();
+				const uint8* PendingParentIt = static_cast<const uint8*>(Context.GetColumn(Hierarchy->PendingParentColumn));
+				checkf(PendingParentIt != nullptr, TEXT("Hierarchy column '%s' is not available in this table."), *Hierarchy->Name.ToString());
+
+				FRowHandleArray DroppedRows;
+				for (RowHandle Row : Context.GetRowHandles())
+				{
+					const RowHandle Parent = reinterpret_cast<const FEditorDataHierarchyPendingParent_Template*>(PendingParentIt)->Parent;
+					PendingParentIt += ColumnSize;
+
+					if (Context.IsRowAssigned(Parent))
+					{
+						// SetParentRow removes the pending column once the relation is created.
+						Context.SetParentRow(Row, Parent);
+					}
+					else if (!Context.IsRowAvailable(Parent))
+					{
+						// The parent was released before it was built, so there's nothing left to attach to.
+						DroppedRows.Add(Row, FRowHandleArray::EFlags::IsUnique);
+					}
+				}
+
+				if (!DroppedRows.IsEmpty())
+				{
+					// GetParentRow reported the pending parent until now, so these rows lose their parent.
+					FBatchBuilderScope Scope = Context.CreateStagedBuilderScope(DroppedRows.GetRows());
+					if (Hierarchy->ParentChangedColumn)
+					{
+						Context.ChangeColumns(Scope).Remove(Hierarchy->PendingParentColumn).AddZeroed(Hierarchy->ParentChangedColumn).Commit();
+					}
+					else
+					{
+						Context.ChangeColumns(Scope).Remove(Hierarchy->PendingParentColumn).Commit();
+					}
+				}
+			});
+		ProcessorQuery.AccessesHierarchy(Hierarchy->Name);
+
+		CoreProvider.RegisterQuery(
+			ProcessorQuery
+			.ReadOnly(Hierarchy->PendingParentColumn)
 			.Compile());
 	}
 
@@ -911,12 +992,17 @@ namespace UE::Editor::DataStorage
 
 		void operator()()
 		{
-			if ((Parent == InvalidRowHandle || CoreProvider->IsRowAssigned(Parent)) && CoreProvider->IsRowAssigned(Target))
-			{
-				HierarchyAccessInterface->SetParentRow(CoreProvider, Target, Parent);
-			}
+			HierarchyAccessInterface->ExecuteDeferredSetParent(CoreProvider, Target, Parent);
 		}
 	};
+
+	void FTedsHierarchyAccessInterface::ExecuteDeferredSetParent(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
+	{
+		if ((Parent == InvalidRowHandle || CoreProvider->IsRowAssigned(Parent)) && CoreProvider->IsRowAssigned(Target))
+		{
+			SetParentRow(CoreProvider, Target, Parent);
+		}
+	}
 
 	// Deferred command to set the unresolved parent of a target row
 	struct FSetUnresolvedParentCommand
@@ -1036,67 +1122,154 @@ namespace UE::Editor::DataStorage
 	//
 
 	FTedsRelationBackedHierarchyAccess::FTedsRelationBackedHierarchyAccess(
+		ICoreProvider& InCoreProvider,
 		RelationTypeHandle InRelationType,
 		const UScriptStruct* InUnresolvedParentColumnType,
+		const UScriptStruct* InPendingParentColumnType,
 		const UScriptStruct* InParentChangedColumn)
-		: HierarchyRelationType(InRelationType)
+		: CoreProvider(&InCoreProvider)
+		, HierarchyRelationType(InRelationType)
 		, UnresolvedParentColumnType(InUnresolvedParentColumnType)
+		, PendingParentColumnType(InPendingParentColumnType)
 		, ParentChangedColumnType(InParentChangedColumn)
 	{
 	}
 
-	void FTedsRelationBackedHierarchyAccess::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
+	RowHandle FTedsRelationBackedHierarchyAccess::FindParent(const ICoreProvider& Provider, RowHandle Target) const
 	{
-		check(CoreProvider != nullptr);
-
-		// Destroy existing parent relation first (C1: explicit destroy-before-create for re-parenting)
-		RowHandle CurrentParent = CoreProvider->GetRelationObject(HierarchyRelationType, Target);
-		if (CurrentParent != InvalidRowHandle)
+		RowHandle Parent = Provider.GetRelationObject(HierarchyRelationType, Target);
+		if (Parent == InvalidRowHandle && PendingParentColumnType)
 		{
-			CoreProvider->DestroyRelation(HierarchyRelationType, Target, CurrentParent);
+			// Matches Legacy, which reports a parent set on a reserved row straight away through the queued hierarchy column.
+			if (const FEditorDataHierarchyPendingParent_Template* Pending =
+				static_cast<const FEditorDataHierarchyPendingParent_Template*>(Provider.GetColumnData(Target, PendingParentColumnType)))
+			{
+				Parent = Pending->Parent;
+			}
+		}
+		return Parent;
+	}
+
+	void FTedsRelationBackedHierarchyAccess::SetParentRow(ICoreProvider* InCoreProvider, RowHandle Target, RowHandle Parent) const
+	{
+		check(InCoreProvider != nullptr);
+
+		// Same guard as Legacy: a row that isn't in use will never be valid. A row can't be its own parent and a relation can't be
+		// created for it, so that request is ignored instead of hitting the self-relation ensure in CreateRelation.
+		if (!InCoreProvider->IsRowAvailable(Target) || Target == Parent)
+		{
+			return;
 		}
 
-		// Create new parent relation (or orphan if Parent == InvalidRowHandle)
-		if (Parent != InvalidRowHandle)
+		const bool bIsParentAvailable = InCoreProvider->IsRowAvailable(Parent);
+		// A relation needs both rows in a table. If either one is only reserved, the parent is kept on the target until both are
+		// built, which is when the pending-parent processor creates the relation.
+		const bool bDeferUntilBuilt = bIsParentAvailable && (!InCoreProvider->IsRowAssigned(Target) || !InCoreProvider->IsRowAssigned(Parent));
+
+		// Legacy removes the unresolved parent on every SetParentRow, so a later resolve can't undo this call.
+		if (InCoreProvider->GetColumnData(Target, UnresolvedParentColumnType))
 		{
-			CoreProvider->CreateRelation(HierarchyRelationType, Target, Parent);
+			InCoreProvider->RemoveColumn(Target, UnresolvedParentColumnType);
+		}
+
+		FEditorDataHierarchyPendingParent_Template* Pending =
+			static_cast<FEditorDataHierarchyPendingParent_Template*>(InCoreProvider->GetColumnData(Target, PendingParentColumnType));
+		const RowHandle PendingParent = Pending ? static_cast<RowHandle>(Pending->Parent) : InvalidRowHandle;
+		const RowHandle CurrentParent = InCoreProvider->GetRelationObject(HierarchyRelationType, Target);
+		const RowHandle PreviousParent = CurrentParent != InvalidRowHandle ? CurrentParent : PendingParent;
+		const RowHandle NewParent = bIsParentAvailable ? Parent : InvalidRowHandle;
+
+		if (bDeferUntilBuilt)
+		{
+			if (Pending)
+			{
+				Pending->Parent = Parent;
+			}
+			else
+			{
+				InCoreProvider->AddColumnData(Target, PendingParentColumnType,
+					[Parent](void* Dest, const UScriptStruct& ColumnType)
+					{
+						ColumnType.InitializeStruct(Dest);
+						static_cast<FEditorDataHierarchyPendingParent_Template*>(Dest)->Parent = Parent;
+					},
+					&ColumnUtils::CopyConstructColumn);
+			}
+
+			bool bStamped = false;
+			if (CurrentParent != InvalidRowHandle && CurrentParent != Parent)
+			{
+				// Stamps the parent-changed column if it's enabled.
+				bStamped = InCoreProvider->DestroyRelation(HierarchyRelationType, Target, CurrentParent);
+			}
+			if (!bStamped && ParentChangedColumnType && PreviousParent != Parent)
+			{
+				InCoreProvider->AddColumn(Target, ParentChangedColumnType);
+			}
+			return;
+		}
+
+		if (Pending)
+		{
+			InCoreProvider->RemoveColumn(Target, PendingParentColumnType);
+		}
+
+		if (CurrentParent == NewParent && CurrentParent != InvalidRowHandle)
+		{
+			// Already parented to this row. Legacy makes no change and doesn't stamp the parent-changed column, so don't recreate the
+			// relation.
+			return;
+		}
+
+		bool bStamped = false;
+		if (CurrentParent != InvalidRowHandle)
+		{
+			// The Object role is exclusive, so the old relation has to go before the new one can be created.
+			bStamped = InCoreProvider->DestroyRelation(HierarchyRelationType, Target, CurrentParent);
+		}
+		if (NewParent != InvalidRowHandle)
+		{
+			bStamped = (InCoreProvider->CreateRelation(HierarchyRelationType, Target, NewParent) != InvalidRowHandle) || bStamped;
+		}
+		// Covers clearing a parent that was still pending, which has no relation to destroy.
+		if (!bStamped && ParentChangedColumnType && PreviousParent != NewParent)
+		{
+			InCoreProvider->AddColumn(Target, ParentChangedColumnType);
 		}
 	}
 
 	void FTedsRelationBackedHierarchyAccess::SetUnresolvedParent(
-		ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
+		ICoreProvider* InCoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
 	{
-		check(CoreProvider != nullptr);
+		check(InCoreProvider != nullptr);
 
-		// Try to resolve immediately
-		RowHandle ParentRow = CoreProvider->LookupMappedRow(MappingDomain, ParentId);
-		if (CoreProvider->IsRowAvailable(ParentRow))
-		{
-			SetParentRow(CoreProvider, Target, ParentRow);
-			return;
-		}
-
-		// Store unresolved parent data as a column on the Target (child) row.
-		// The column auto-cleans when the Target row is destroyed.
-		// ResolveHierarchy picks these up each frame and attempts resolution.
-		const UScriptStruct* UnresolvedColumn = GetUnresolvedParentColumnType();
-		if (UnresolvedColumn)
-		{
-			CoreProvider->AddColumn(Target, UnresolvedColumn);
-			if (void* ColumnData = CoreProvider->GetColumnData(Target, UnresolvedColumn))
+		// Like Legacy, only records the unresolved parent and keeps the current parent, even if the parent is already mapped. The resolve
+		// processor applies it on a later frame. Reserved rows get the column once they're built.
+		InCoreProvider->AddColumnData(
+			Target,
+			UnresolvedParentColumnType,
+			[ParentId, MappingDomain](void* Dest, const UScriptStruct& ColumnType)
 			{
-				FEditorDataHierarchyUnresolvedParent_Template* Unresolved =
-					static_cast<FEditorDataHierarchyUnresolvedParent_Template*>(ColumnData);
+				ColumnType.InitializeStruct(Dest);
+				FEditorDataHierarchyUnresolvedParent_Template* Unresolved = static_cast<FEditorDataHierarchyUnresolvedParent_Template*>(Dest);
 				Unresolved->ParentId = ParentId;
 				Unresolved->MappingDomain = MappingDomain;
-			}
-		}
+			},
+			&ColumnUtils::CopyConstructColumn);
 	}
 
-	RowHandle FTedsRelationBackedHierarchyAccess::GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const
+	RowHandle FTedsRelationBackedHierarchyAccess::GetParentRow(const ICoreProvider* InCoreProvider, RowHandle Target) const
 	{
-		check(CoreProvider != nullptr);
-		return CoreProvider->GetRelationObject(HierarchyRelationType, Target);
+		check(InCoreProvider != nullptr);
+		return FindParent(*InCoreProvider, Target);
+	}
+
+	RowHandle FTedsRelationBackedHierarchyAccess::GetParent(const ICommonQueryContext& /*Context*/, RowHandle Target) const
+	{
+		// Relations live outside the participant rows, so unlike Legacy this doesn't need the target to be in the chunk being processed
+		// or the query to select any hierarchy column. Only reads relation data, which is safe from worker threads while commands are
+		// deferred.
+		return FindParent(*CoreProvider, Target);
 	}
 
 	bool FTedsRelationBackedHierarchyAccess::HasChildren(const ICoreProvider& Context, RowHandle Row) const
@@ -1110,27 +1283,78 @@ namespace UE::Editor::DataStorage
 		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> OnVisitedFn,
 		ICoreProvider::ETraversalOrder TraversalOrder) const
 	{
-		if (Row == InvalidRowHandle || !OnVisitedFn)
+		if (!OnVisitedFn || !Context.IsRowAvailable(Row))
 		{
 			return;
 		}
 
-		// Match Legacy behavior: visit the root node as well as all descendants.
-		// Legacy's WalkDepthFirst visits root first (PreOrder) or last (PostOrder).
+		// Walks the tree in the same order as the recursive Legacy walk: children are visited in the order they're stored on their
+		// parent, and every child is reported with its parent as the owner. The relations TraverseDescendants isn't used because its
+		// stack visits children in reverse order and it allocates a visited set on every call.
+		struct FEntry
+		{
+			RowHandle Owner;
+			RowHandle Row;
+			bool bChildrenPushed;
+		};
+
+		FMemMark Mark(FMemStack::Get());
+		TArray<FEntry, TMemStackAllocator<>> Stack;
+		TArray<RowHandle, TInlineAllocator<32>> Children;
+
+		auto PushChildren = [this, &Context, &Stack, &Children](RowHandle Parent)
+		{
+			Children.Reset();
+			Context.ForEachRelationSubject(HierarchyRelationType, Parent, [&Children](RowHandle Child) { Children.Add(Child); });
+			// Pushed in reverse so the first child is popped first.
+			for (int32 Index = Children.Num() - 1; Index >= 0; --Index)
+			{
+				Stack.Add(FEntry{ .Owner = Parent, .Row = Children[Index], .bChildrenPushed = false });
+			}
+		};
+
+		// The object role is exclusive, so a row can only be reached twice through a cycle. Legacy would recurse forever on one; this
+		// stops after visiting more rows than any tree can hold.
+		constexpr int32 MaxVisitCount = 1 << 26;
+		int32 VisitCount = 0;
+
 		if (TraversalOrder == ICoreProvider::ETraversalOrder::PreOrder)
 		{
 			OnVisitedFn(Context, InvalidRowHandle /*no parent*/, Row);
-		}
-
-		Context.TraverseDescendants(HierarchyRelationType, Row,
-			[&Context, &OnVisitedFn](RowHandle Current, RowHandle Parent, int32 /*Depth*/)
+			PushChildren(Row);
+			while (!Stack.IsEmpty())
 			{
-				OnVisitedFn(Context, Parent, Current);
-			},
-			TraversalOrder);
-
-		if (TraversalOrder == ICoreProvider::ETraversalOrder::PostOrder)
+				const FEntry Entry = Stack.Pop(EAllowShrinking::No);
+				OnVisitedFn(Context, Entry.Owner, Entry.Row);
+				if (!ensureMsgf(++VisitCount < MaxVisitCount, TEXT("WalkDepthFirst: cycle detected in hierarchy")))
+				{
+					break;
+				}
+				PushChildren(Entry.Row);
+			}
+		}
+		else
 		{
+			PushChildren(Row);
+			while (!Stack.IsEmpty())
+			{
+				FEntry& Top = Stack.Last();
+				if (Top.bChildrenPushed)
+				{
+					const FEntry Entry = Stack.Pop(EAllowShrinking::No);
+					OnVisitedFn(Context, Entry.Owner, Entry.Row);
+				}
+				else
+				{
+					Top.bChildrenPushed = true;
+					const RowHandle Current = Top.Row;
+					if (!ensureMsgf(++VisitCount < MaxVisitCount, TEXT("WalkDepthFirst: cycle detected in hierarchy")))
+					{
+						break;
+					}
+					PushChildren(Current);
+				}
+			}
 			OnVisitedFn(Context, InvalidRowHandle /*no parent*/, Row);
 		}
 	}
@@ -1165,5 +1389,15 @@ namespace UE::Editor::DataStorage
 		{
 			return InvalidRowHandle;
 		};
+	}
+
+	void FTedsRelationBackedHierarchyAccess::ExecuteDeferredSetParent(ICoreProvider* InCoreProvider, RowHandle Target, RowHandle Parent) const
+	{
+		// Unlike Legacy, which drops the request, a reserved child or parent is handled by SetParentRow through the pending-parent
+		// column. A parent row that was released in the meantime is still dropped, as on Legacy.
+		if (InCoreProvider->IsRowAvailable(Target) && (Parent == InvalidRowHandle || InCoreProvider->IsRowAvailable(Parent)))
+		{
+			SetParentRow(InCoreProvider, Target, Parent);
+		}
 	}
 }

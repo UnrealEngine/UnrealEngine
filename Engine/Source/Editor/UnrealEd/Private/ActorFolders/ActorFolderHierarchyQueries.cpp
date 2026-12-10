@@ -67,37 +67,43 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 	using namespace UE::Editor::DataStorage::Queries;
 
 	FHierarchyHandle EditorFolderHierarchyHandle = DataStorage.FindHierarchyByName(TEXT("EditorObjectHierarchy"));
+	const UScriptStruct* ChildTag = DataStorage.GetChildTagType(EditorFolderHierarchyHandle);
 
-	DataStorage.RegisterQuery(
-		Select(
-			TEXT("Add parent column to folder"),
-			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-			.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, const FFolderCompatibilityColumn& FolderColumn)
-			{
-				FMapKey IdKey;
-				FName MappingDomain;
-			
-				if (ActorFolders::Private::GetEditorParentForFolder(FolderColumn.Folder, MappingDomain, IdKey))
+	// Folders that don't have a parent yet. The Relations backend has no child tag to select them; there the query below handles
+	// every synced folder, these included.
+	if (ChildTag)
+	{
+		DataStorage.RegisterQuery(
+			Select(
+				TEXT("Add parent column to folder"),
+				FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FFolderCompatibilityColumn& FolderColumn)
 				{
-					const RowHandle ParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
+					FMapKey IdKey;
+					FName MappingDomain;
 			
-					if (Context.IsRowAvailable(ParentRow))
+					if (ActorFolders::Private::GetEditorParentForFolder(FolderColumn.Folder, MappingDomain, IdKey))
 					{
-						Context.SetParentRow(Row, ParentRow);
-						Context.AddColumns<FFolderVisibilityDirtyTag>(ParentRow);
+						const RowHandle ParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
+			
+						if (Context.IsRowAvailable(ParentRow))
+						{
+							Context.SetParentRow(Row, ParentRow);
+							Context.AddColumns<FFolderVisibilityDirtyTag>(ParentRow);
+						}
+						else
+						{
+							Context.SetUnresolvedParent(Row, IdKey, MappingDomain);
+						}
 					}
-					else
-					{
-						Context.SetUnresolvedParent(Row, IdKey, MappingDomain);
-					}
-				}
-			})
-		.AccessesHierarchy(TEXT("EditorObjectHierarchy"))
-		.Where()
-			.All<FTypedElementSyncFromWorldTag, FFolderTag>()
-			.None(DataStorage.GetChildTagType(EditorFolderHierarchyHandle))
-		.Compile());
+				})
+			.AccessesHierarchy(TEXT("EditorObjectHierarchy"))
+			.Where()
+				.All<FTypedElementSyncFromWorldTag, FFolderTag>()
+				.None(ChildTag)
+			.Compile());
+	}
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -112,19 +118,19 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 				if (ActorFolders::Private::GetEditorParentForFolder(FolderColumn.Folder, MappingDomain, IdKey))
 				{
 					RowHandle NewParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
-					RowHandle CurrentParentRow = Context.GetParentRow(TargetRow);
-					
-					if (CurrentParentRow != NewParentRow)
+					if (Context.IsRowAvailable(NewParentRow))
 					{
-						if (Context.IsRowAvailable(NewParentRow))
+						const RowHandle CurrentParentRow = Context.GetParentRow(TargetRow);
+						if (CurrentParentRow != NewParentRow)
 						{
 							Context.SetParentRow(TargetRow, NewParentRow);
 							Context.AddColumns<FFolderVisibilityDirtyTag>({ CurrentParentRow, NewParentRow });
 						}
-						else
-						{
-							Context.SetUnresolvedParent(TargetRow, IdKey, MappingDomain);
-						}
+					}
+					else
+					{
+						// Also when the folder has no parent yet (Relations backend), where the current and the new parent are both invalid.
+						Context.SetUnresolvedParent(TargetRow, IdKey, MappingDomain);
 					}
 					return;
 				}
@@ -132,6 +138,8 @@ void UTedsActorFolderHierarchyFactory::RegisterFolderHierarchyQueries(UE::Editor
 				Context.SetParentRow(TargetRow, InvalidRowHandle);
 			})
 		.AccessesHierarchy(TEXT("EditorObjectHierarchy"))
-		.Where(TColumn<FTypedElementSyncFromWorldTag>() && TColumn<FFolderTag>() && TColumn(DataStorage.GetChildTagType(EditorFolderHierarchyHandle)))
+		.Where()
+			.All<FTypedElementSyncFromWorldTag, FFolderTag>()
+			.All(ChildTag) // Ignored when null (Relations backend), which makes this query cover folders without a parent too.
 		.Compile());
 }

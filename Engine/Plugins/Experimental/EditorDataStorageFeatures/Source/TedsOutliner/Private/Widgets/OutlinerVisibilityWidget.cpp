@@ -198,6 +198,7 @@ void STedsOutlinerVisibilityWidget::Construct(const FArguments& InArgs, const Ro
 	if (const ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 		const FHierarchyHandle Hierarchy = DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		EditorObjectHierarchy = Hierarchy;
 		EditorObjectHierarchyParentTag = DataStorage->GetParentTagType(Hierarchy);
 	}
 
@@ -218,11 +219,10 @@ bool STedsOutlinerVisibilityWidget::IsEnabled() const
 {
 	using namespace UE::Editor::DataStorage;
  
-	if (const ICoreProvider* DataStorage = GetDataStorage(); DataStorage && EditorObjectHierarchyParentTag.IsValid())
+	if (const ICoreProvider* DataStorage = GetDataStorage())
 	{
 		// If a folder is empty, disable changing its visibility from hidden
-		if (DataStorage->HasColumns<FFolderCompatibilityColumn>(TargetRow) &&
-			!DataStorage->HasColumns(TargetRow, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>({EditorObjectHierarchyParentTag})))
+		if (!HasChildrenInHierarchy(*DataStorage, TargetRow))
 		{
 			return false;
 		}
@@ -233,16 +233,24 @@ bool STedsOutlinerVisibilityWidget::IsEnabled() const
 
 bool STedsOutlinerVisibilityWidget::CanCommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row) const
 {
+	// If a folder is empty, disable changing its visibility from hidden
+	return HasChildrenInHierarchy(DataStorage, Row);
+}
+
+bool STedsOutlinerVisibilityWidget::HasChildrenInHierarchy(const UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row) const
+{
+	if (!DataStorage.HasColumns<FFolderCompatibilityColumn>(Row))
+	{
+		// Only folders are checked.
+		return true;
+	}
 	if (EditorObjectHierarchyParentTag.IsValid())
 	{
-		// If a folder is empty, disable changing its visibility from hidden
-		if (DataStorage.HasColumns<FFolderCompatibilityColumn>(Row) &&
-			!DataStorage.HasColumns(Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>({EditorObjectHierarchyParentTag})))
-		{
-			return false;
-		}
+		// Legacy backend: parents are tagged.
+		return DataStorage.HasColumns(Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>({EditorObjectHierarchyParentTag}));
 	}
-	return true;
+	// Relations backend: parents aren't tagged, so ask the hierarchy. If the hierarchy isn't registered there's nothing to check.
+	return !DataStorage.IsValidHierarchyHandle(EditorObjectHierarchy) || DataStorage.HasChildren(EditorObjectHierarchy, Row);
 }
 
 FReply STedsOutlinerVisibilityWidget::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

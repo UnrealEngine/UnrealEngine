@@ -157,18 +157,16 @@ void UTedsLevelFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& 
 					{
 						FMapKeyView IdKey = FMapKeyView(ParentWorld);
 						RowHandle NewParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
-						RowHandle CurrentParentRow = Context.GetParentRow(TargetRow);
-
-						if (CurrentParentRow != NewParentRow)
+						if (Context.IsRowAvailable(NewParentRow))
 						{
-							if (Context.IsRowAvailable(NewParentRow))
+							if (Context.GetParentRow(TargetRow) != NewParentRow)
 							{
 								Context.SetParentRow(TargetRow, NewParentRow);
 							}
-							else
-							{
-								Context.SetUnresolvedParent(TargetRow, FMapKey(ParentWorld), ICompatibilityProvider::ObjectMappingDomain);
-							}
+						}
+						else
+						{
+							Context.SetUnresolvedParent(TargetRow, FMapKey(ParentWorld), ICompatibilityProvider::ObjectMappingDomain);
 						}
 					}
 					// In case this Level doesn't have a world for some reason, we add a fallback to reset the hierarchy
