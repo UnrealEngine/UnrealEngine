@@ -732,6 +732,47 @@ void FEditorAppToolsetSpec::Define()
 		TestTrue("focused graph is the event graph", Selection.FocusedGraph == EventGraph);
 	});
 
+	It(TEXT("ZoomAssetEditorToSelection keeps the selection in a Blueprint graph"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UBlueprint* Blueprint = CreateFixtureBlueprint(TEXT("BP_ZoomKeepsSelection"), /*bWidgetBlueprint=*/false);
+		if (!TestNotNull("Blueprint", Blueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEdGraph* EventGraph = Blueprint->UbergraphPages.Num() > 0 ? ToRawPtr(Blueprint->UbergraphPages[0]) : nullptr;
+		if (!TestNotNull("EventGraph", EventGraph) || !EventGraph)
+		{
+			return;
+		}
+
+		UK2Node_Knot* Node = AddKnotNode(*EventGraph);
+
+		Subsystem->OpenEditorForAsset(Blueprint);
+		UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { Node });
+		TestTrue("node selected before the zoom",
+			UEditorAppToolset::GetAssetEditorSelection(Blueprint).SelectedObjects.Contains(Node));
+
+		UEditorAppToolset::ZoomAssetEditorToSelection(Blueprint);
+
+		TestTrue("node still selected after the zoom",
+			UEditorAppToolset::GetAssetEditorSelection(Blueprint).SelectedObjects.Contains(Node));
+	});
+
 	It(TEXT("SelectAssetEditorObjects selects material expressions and ZoomAssetEditorToSelection accepts the editor"), [this]()
 	{
 		if (GIsBuildMachine || !FApp::CanEverRender())

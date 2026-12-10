@@ -17,6 +17,7 @@
 #include "Containers/Ticker.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SWindow.h"
 #include "Editor.h"
@@ -849,7 +850,18 @@ void UEditorAppToolset::ZoomAssetEditorToSelection(UObject* Asset)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("The editor has no graph in focus."));
 		return;
 	}
-	TSharedPtr<SGraphEditor> GraphEditor = BlueprintEditor->OpenGraphAndBringToFront(FocusedGraph, /*bSetFocus=*/false);
+	// Opening a graph that already has a tab navigates to it again, which clears its selection, so
+	// the open tab is used as it is. The graph is only opened when it has no tab.
+	TSharedPtr<SGraphEditor> GraphEditor;
+	TArray<TSharedPtr<SDockTab>> GraphTabs;
+	if (BlueprintEditor->FindOpenTabsContainingDocument(FocusedGraph, GraphTabs) && GraphTabs[0].IsValid())
+	{
+		GraphEditor = StaticCastSharedRef<SGraphEditor>(GraphTabs[0]->GetContent());
+	}
+	else
+	{
+		GraphEditor = BlueprintEditor->OpenGraphAndBringToFront(FocusedGraph, /*bSetFocus=*/false);
+	}
 	if (!GraphEditor.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
