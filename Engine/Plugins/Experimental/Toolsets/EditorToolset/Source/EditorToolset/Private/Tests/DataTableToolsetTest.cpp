@@ -8,6 +8,8 @@
 #include "DataTableUtils.h"
 #include "DiffTestHelpers.h"
 #include "Dom/JsonObject.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
 #include "Engine/DataTable.h"
 #include "ImportTestHelpers.h"
 #include "Kismet/DataTableFunctionLibrary.h"
@@ -332,6 +334,18 @@ void FDataTableToolsetSpec::Define()
 			UDataTableToolset::RenameRows(Table, {{TEXT("RowA"), TEXT("RowX")}, {TEXT("RowC"), TEXT("RowZ")}});
 			TestEqual(TEXT("Order"), UDataTableToolset::ListRows(Table),
 				TArray<FString>({TEXT("RowX"), TEXT("RowB"), TEXT("RowZ")}));
+		});
+
+		It(TEXT("keeps a row's place when it is renamed in the middle of the table"), [this]()
+		{
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB"), TEXT("RowC"), TEXT("RowD")});
+			UDataTableToolset::RenameRows(Table, {{TEXT("RowB"), TEXT("RowZ")}});
+			TestEqual(TEXT("Order after renaming a middle row"), UDataTableToolset::ListRows(Table),
+				TArray<FString>({TEXT("RowA"), TEXT("RowZ"), TEXT("RowC"), TEXT("RowD")}));
+			UDataTableToolset::RenameRows(Table, {{TEXT("RowA"), TEXT("RowZ")}, {TEXT("RowZ"), TEXT("RowA")}});
+			TestEqual(TEXT("Order after swapping two rows' names"), UDataTableToolset::ListRows(Table),
+				TArray<FString>({TEXT("RowZ"), TEXT("RowA"), TEXT("RowC"), TEXT("RowD")}));
 		});
 
 		It(TEXT("swaps two rows' names"), [this]()
@@ -716,6 +730,22 @@ void FDataTableToolsetSpec::Define()
 			}
 		});
 
+		It(TEXT("keeps the rows in their places when they are set"), [this]()
+		{
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB"), TEXT("RowC")});
+			const TArray<FString> Order({TEXT("RowA"), TEXT("RowB"), TEXT("RowC")});
+			UDataTableToolset::SetRows(Table, TEXT("{\"RowB\":{\"BaseValue\":2.0}}"));
+			TestEqual(TEXT("Order after setting a middle row"), UDataTableToolset::ListRows(Table), Order);
+			UDataTableToolset::SetRows(Table, TEXT("{\"RowA\":{\"BaseValue\":1.0},\"RowB\":{\"BaseValue\":2.5}}"));
+			TestEqual(TEXT("Order after setting two rows"), UDataTableToolset::ListRows(Table), Order);
+			const FDataTableToolsetTestRow* B = Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowB"), TEXT(""));
+			if (TestNotNull(TEXT("RowB"), B))
+			{
+				TestEqual(TEXT("RowB holds the last value set"), B->BaseValue, 2.5f);
+			}
+		});
+
 		It(TEXT("returns only the requested rows, excluding others"), [this]()
 		{
 			UDataTable* Table = Sandbox->CreateTable();
@@ -897,6 +927,66 @@ void FDataTableToolsetSpec::Define()
 				UDataTableToolset::GetRows(Table, {TEXT("DoesNotExist")});
 			});
 			TestTrue(TEXT("Nonexistent row raises"), Error.Contains(TEXT("do not exist")));
+		});
+	});
+
+	// Each edit is one undo step, so Undo reverts it and not the edit before it.
+	Describe(TEXT("undo"), [this]()
+	{
+		It(TEXT("AddRows adds one undo step, which removes the rows"), [this]()
+		{
+			UTransactor* Transactor = GEditor ? GEditor->Trans : nullptr;
+			if (!TestNotNull(TEXT("Transaction buffer"), Transactor))
+			{
+				return;
+			}
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA")});
+			const int32 Before = Transactor->GetQueueLength();
+			UDataTableToolset::AddRows(Table, {TEXT("RowB"), TEXT("RowC")});
+			TestEqual(TEXT("One step added"), Transactor->GetQueueLength(), Before + 1);
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestEqual(TEXT("Undo removes the rows just added"), UDataTableToolset::ListRows(Table), TArray<FString>({TEXT("RowA")}));
+		});
+
+		It(TEXT("RemoveRows adds one undo step, which restores the rows in their places"), [this]()
+		{
+			UTransactor* Transactor = GEditor ? GEditor->Trans : nullptr;
+			if (!TestNotNull(TEXT("Transaction buffer"), Transactor))
+			{
+				return;
+			}
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB"), TEXT("RowC")});
+			const int32 Before = Transactor->GetQueueLength();
+			UDataTableToolset::RemoveRows(Table, {TEXT("RowA"), TEXT("RowB")});
+			TestEqual(TEXT("One step added"), Transactor->GetQueueLength(), Before + 1);
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			TestEqual(TEXT("Undo restores the rows removed"), UDataTableToolset::ListRows(Table),
+				TArray<FString>({TEXT("RowA"), TEXT("RowB"), TEXT("RowC")}));
+		});
+
+		It(TEXT("SetRows adds one undo step, which restores the old value"), [this]()
+		{
+			UTransactor* Transactor = GEditor ? GEditor->Trans : nullptr;
+			if (!TestNotNull(TEXT("Transaction buffer"), Transactor))
+			{
+				return;
+			}
+			UDataTable* Table = Sandbox->CreateTable();
+			UDataTableToolset::AddRows(Table, {TEXT("RowA"), TEXT("RowB")});
+			UDataTableToolset::SetRows(Table, TEXT("{\"RowA\":{\"BaseValue\":1.0}}"));
+			const int32 Before = Transactor->GetQueueLength();
+			UDataTableToolset::SetRows(Table, TEXT("{\"RowA\":{\"BaseValue\":9.25}}"));
+			TestEqual(TEXT("One step added"), Transactor->GetQueueLength(), Before + 1);
+			GEditor->UndoTransaction(/*bCanRedo=*/false);
+			const FDataTableToolsetTestRow* A = Table->FindRow<FDataTableToolsetTestRow>(TEXT("RowA"), TEXT(""));
+			if (TestNotNull(TEXT("RowA"), A))
+			{
+				TestEqual(TEXT("Undo restores the value before the last SetRows"), A->BaseValue, 1.0f);
+			}
+			TestEqual(TEXT("Rows keep their places"), UDataTableToolset::ListRows(Table),
+				TArray<FString>({TEXT("RowA"), TEXT("RowB")}));
 		});
 	});
 

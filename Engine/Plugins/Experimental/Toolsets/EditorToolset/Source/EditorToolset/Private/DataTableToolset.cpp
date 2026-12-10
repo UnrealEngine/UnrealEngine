@@ -194,6 +194,7 @@ void UDataTableToolset::AddRows(UDataTable* DataTable, const TArray<FString>& Ro
 	{
 		return;
 	}
+	const FScopedTransaction Transaction(NSLOCTEXT("DataTableToolset", "AddRows", "Add Data Table Rows"));
 	DataTable->Modify();
 	for (const FString& RowName : RowNames)
 	{
@@ -221,6 +222,8 @@ void UDataTableToolset::RemoveRows(UDataTable* DataTable, const TArray<FString>&
 	{
 		return;
 	}
+	const FScopedTransaction Transaction(NSLOCTEXT("DataTableToolset", "RemoveRows", "Remove Data Table Rows"));
+	DataTable->Modify();
 	for (const FString& RowName : RowNames)
 	{
 		const FName RowFName(*RowName);
@@ -470,10 +473,12 @@ void UDataTableToolset::SetRows(UDataTable* DataTable, const FString& Values)
 		Edited.Emplace(RowName, Row);
 	}
 
+	const FScopedTransaction Transaction(NSLOCTEXT("DataTableToolset", "SetRows", "Set Data Table Rows"));
 	DataTable->Modify();
 	for (const TPair<FName, TSharedPtr<FStructOnScope>>& Row : Edited)
 	{
-		DataTable->AddRow(Row.Key, Row.Value->GetStructMemory(), RowStruct);
+		// Written over the row where it is: AddRow would remove it and add it again at the end of the table.
+		RowStruct->CopyScriptStruct(DataTable->FindRowUnchecked(Row.Key), Row.Value->GetStructMemory());
 	}
 	DataTable->MarkPackageDirty();
 	// Rows that derive values from other rows are refreshed, as the import this replaced did.

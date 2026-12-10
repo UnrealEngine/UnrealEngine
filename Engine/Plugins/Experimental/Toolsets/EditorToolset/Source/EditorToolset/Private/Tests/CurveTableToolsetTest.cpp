@@ -298,6 +298,27 @@ void FCurveTableToolsetSpec::Define()
 				[](const FSimpleCurveKey& Key) { return FMath::IsNearlyEqual(Key.Time, 0.0f); }));
 		});
 
+		It(TEXT("SetKeys keeps the row's default value and its place in the table"), [this]()
+		{
+			UCurveTable* Table = Sandbox->CreateTable();
+			UCurveTableToolset::AddRow(Table, TEXT("A"), TOptional<float>(1.0f));
+			UCurveTableToolset::AddRow(Table, TEXT("D"), TOptional<float>(7.0f));
+			UCurveTableToolset::AddRow(Table, TEXT("Z"), TOptional<float>(9.0f));
+			const TArray<FString> RowsBefore = UCurveTableToolset::ListRows(Table);
+
+			// An empty key list leaves the default alone and the row where it is
+			TestTrue(TEXT("SetKeys with no keys succeeded"), UCurveTableToolset::SetKeys(Table, TEXT("D"), {}));
+			TestEqual(TEXT("Row order kept"), UCurveTableToolset::ListRows(Table), RowsBefore);
+			TestEqual(TEXT("Default value kept"), Table->FindCurveUnchecked(TEXT("D"))->GetDefaultValue(), 7.0f);
+
+			// So does setting keys
+			TestTrue(TEXT("SetKeys with keys succeeded"), UCurveTableToolset::SetKeys(
+				Table, TEXT("D"), {MakeKey(1.0f, 2.0f), MakeKey(3.0f, 4.0f)}));
+			TestEqual(TEXT("Row order kept with keys"), UCurveTableToolset::ListRows(Table), RowsBefore);
+			TestEqual(TEXT("Two keys"), UCurveTableToolset::GetKeys(Table, TEXT("D")).Num(), 2);
+			TestEqual(TEXT("Default value kept with keys"), Table->FindCurveUnchecked(TEXT("D"))->GetDefaultValue(), 7.0f);
+		});
+
 		It(TEXT("raises when adding a key to a nonexistent row"), [this]()
 		{
 			UCurveTable* Table = Sandbox->CreateTable();

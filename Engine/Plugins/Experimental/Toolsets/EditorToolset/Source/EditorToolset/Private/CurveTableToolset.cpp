@@ -196,15 +196,18 @@ bool UCurveTableToolset::SetKeys(
 	{
 		return false;
 	}
-	UDataTableFunctionLibrary::RemoveCurveTableRow(CurveTable, RowFName);
-	UDataTableFunctionLibrary::AddSimpleCurveToTable(CurveTable, RowFName);
+	// The keys are replaced on the curve where it is: removing the row and adding it again would
+	// drop its default value and move it to the end of the table.
+	FSimpleCurve* Curve = CurveTable->FindSimpleCurve(RowFName, TEXT("CurveTableToolset::SetKeys"), /*bWarnIfNotFound=*/false);
+	if (!Curve)
+	{
+		return false;
+	}
+	CurveTable->Modify();
+	Curve->Reset();
 	for (const FSimpleCurveKey& Key : Keys)
 	{
-		if (!UDataTableFunctionLibrary::AddCurveTableKey(
-				CurveTable, RowFName, Key.Time, Key.Value, /*bReplaceExisting=*/true))
-		{
-			return false;
-		}
+		Curve->UpdateOrAddKey(Key.Time, Key.Value);
 	}
 	return true;
 }
