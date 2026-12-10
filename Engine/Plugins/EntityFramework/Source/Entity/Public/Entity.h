@@ -644,6 +644,8 @@ public:
 	ENTITY_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	ENTITY_API virtual void PreEditChange(FEditPropertyChain& PropertyChainAboutToChange) override;
 	ENTITY_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	/** Never marks the package dirty inside an editor preview of the entity's world (FScopedEditorPreviewWrites). */
+	ENTITY_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	ENTITY_API virtual bool IsCapturingAsRootObjectForTransaction() const override;
 	ENTITY_API virtual void PreEditUndo() override;
 	ENTITY_API virtual void PostEditUndo() override;

@@ -85,6 +85,7 @@
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
 #include "Editor.h" // GEditor
+#include "EntityEditorPreviewWrites.h"
 #include "EditChangeInfoUtil.h"
 #include "Algo/RemoveIf.h"
 #include "Misc/PackageName.h"
@@ -2376,7 +2377,9 @@ bool entity::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
 	const bool bResult = Super::Rename(NewName, NewOuter, Flags);
 
 #if WITH_EDITOR
-	if (!bRenameTest && !GIsReinstancing && (bChangingName || bChangingOuter))
+	// A preview moves entities back where they were before it ends, so their packages stay as authored.
+	if (!bRenameTest && !GIsReinstancing && (bChangingName || bChangingOuter)
+		&& !::UE::SceneGraphUtil::IsInEditorPreviewWrites(this) && !(NewOuter && ::UE::SceneGraphUtil::IsInEditorPreviewWrites(NewOuter)))
 	{
 		Modify(bShouldDirty);
 
@@ -2742,7 +2745,8 @@ void entity::Uninitialize()
 entity* entity::GetParentInternal() const
 {
 #if WITH_EDITOR
-	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
+	// The parent cache follows the outer in every editor world, preview included, so it is still consistent once a preview ends.
+	if (UE::SceneGraphUtil::IsEntityInEditorWorld(this))
 	{
 		checkf(!Parent.IsValid() || Parent.Get() == GetOuter() // Parent should be unset or equal to Outer.
 			|| HasAnyFlags(RF_ClassDefaultObject) // Ignore the check for CDOs, since they may be temporarily added to worlds for editing.
@@ -2780,7 +2784,8 @@ entity* entity::GetParentInternal() const
 void entity::SetParentInternal(entity* InParent)
 {
 #if WITH_EDITOR
-	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
+	// The parent cache follows the outer in every editor world, preview included, so it is still consistent once a preview ends.
+	if (UE::SceneGraphUtil::IsEntityInEditorWorld(this))
 	{
 		checkf(!Parent.IsValid() || Parent == InParent || InParent == nullptr, TEXT("The entity seems to be already associated with an other entity"));
 		Parent = InParent;
@@ -2810,7 +2815,14 @@ void entity::SetParentInternal(entity* InParent)
 		FObjectArchetypeHelper::InvalidateArchetypeCache(this);
 
 		// Change the outer of this entity
-		Rename(nullptr, InParent, REN_DontCreateRedirectors);
+		ERenameFlags RenameFlags = REN_DontCreateRedirectors;
+#if WITH_EDITOR
+		if (::UE::SceneGraphUtil::IsInEditorPreviewWrites(this) || ::UE::SceneGraphUtil::IsInEditorPreviewWrites(InParent))
+		{
+			RenameFlags |= REN_DoNotDirty;
+		}
+#endif // WITH_EDITOR
+		Rename(nullptr, InParent, RenameFlags);
 
 		// We need to clear the RF_WasLoaded flag so this Entity and all it's subobjects are not longer considered StableObjects via IsNameStableForNetworking
 		ClearFlags(RF_WasLoaded);
@@ -2849,7 +2861,8 @@ void entity::SetParentInternal(entity* InParent)
 void entity::ValidateParent(TNotNull<entity*> InParent) const
 {
 #if WITH_EDITOR
-	if (UE::SceneGraphUtil::IsAuthoringEntityData(this))
+	// The parent cache follows the outer in every editor world, preview included, so it is still consistent once a preview ends.
+	if (UE::SceneGraphUtil::IsEntityInEditorWorld(this))
 	{
 		checkf(!Parent.IsValid() || Parent == InParent, TEXT("Entity %s(0x%p)(%s) is expecting the parent to be %s(0x%p)(%s) but was %s(0x%p)(%s)"),
 			*GetNameSafe(this), this, *LexToString(GetFlags()),
@@ -3480,8 +3493,9 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities, T
 		}
 
 #if WITH_EDITOR
-		// ensure consistency of settings
-		ensureMsgf(!GetWorld() || GetWorld()->IsGameWorld() || GetSaveOwnedEntitiesAsExternalFiles() == !!Entity->GetExternalPackage() || Entity->HasAllFlags(RF_Transient), TEXT("Adding sub entity %s with inconsistent external packaging to %s"), *Entity->GetFullName(), *GetFullName());
+		// ensure consistency of settings. A preview leaves packages as authored, so its spawns and moves need not match.
+		ensureMsgf(!GetWorld() || GetWorld()->IsGameWorld() || GetSaveOwnedEntitiesAsExternalFiles() == !!Entity->GetExternalPackage() || Entity->HasAllFlags(RF_Transient)
+			|| ::UE::SceneGraphUtil::IsInEditorPreviewWrites(this), TEXT("Adding sub entity %s with inconsistent external packaging to %s"), *Entity->GetFullName(), *GetFullName());
 #endif
 
 		ValidatedEntities.Emplace(Entity);
@@ -4603,6 +4617,11 @@ void entity::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyCha
 	}
 }
 
+bool entity::Modify(bool bAlwaysMarkDirty)
+{
+	return Super::Modify(bAlwaysMarkDirty && !UE::SceneGraphUtil::IsInEditorPreviewWrites(this));
+}
+
 bool entity::IsCapturingAsRootObjectForTransaction() const
 {
 	return true;
@@ -5459,7 +5478,7 @@ TNotNull<verse::entity*> UE::SceneGraphAPI::CreateEntity(TNotNull<verse::entity*
 	verse::entity* NewEntity = ConstructEntity(Entity, EntityClass, NamePrefix);
 
 #if WITH_EDITOR
-	if (Entity->GetSaveOwnedEntitiesAsExternalFiles())
+	if (Entity->GetSaveOwnedEntitiesAsExternalFiles() && !SceneGraphUtil::IsInEditorPreviewWrites(Entity))
 	{
 		FEntityExternalObjectsOverrideHelper Helper(Entity);
 		Helper.CreateExternalObjectPackage(NewEntity, true);

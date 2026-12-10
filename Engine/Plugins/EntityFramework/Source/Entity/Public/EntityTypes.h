@@ -73,8 +73,24 @@ namespace UE::SceneGraphUtil
 	ENTITY_API bool IsEntityInGameWorld(TNotNull<const verse::entity*> Entity);
 
 	/**
+	 * Checks if the Entity is edited as editor data: it is not in a game world and the runtime flow is not being tested.
+	 * Unlike IsAuthoringEntityData, this stays true while an editor preview writes to the Entity's world.
+	 * @param Entity The entity to check.
+	 * @returns True if the Entity's world is an editor world.
+	 */
+	ENTITY_API bool IsEntityInEditorWorld(TNotNull<const verse::entity*> Entity);
+
+	/**
+	 * Checks if the Component's entity is edited as editor data. False when the Component has no entity.
+	 * @param Component The component to check.
+	 * @returns True if the Component's entity is in an editor world.
+	 */
+	ENTITY_API bool IsEntityInEditorWorld(TNotNull<const verse::component*> Component);
+
+	/**
 	 * Indicates whether operations from SceneGraphUtil function library should be performed
 	 * in the context of a user authoring the scene graph data or as a runtime execution for the given entity.
+	 * False inside an editor preview of the Entity's world (FScopedEditorPreviewWrites).
 	 * @param Entity The entity to check.
 	 * @returns True if the operations should be performed as user actions, false if they should be performed as a runtime execution.
 	 */
