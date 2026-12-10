@@ -315,7 +315,7 @@ FNiagaraApiLiteral UNiagaraEditApiParameterBindings::GetConstant(const FNiagaraP
 	{
 		return RaiseError<FNiagaraApiLiteral>(FString::Printf(TEXT("'%s' holds no readable %s constant."), *Handle.ToDisplayString(), *FNiagaraApiTypeDescriptor::FromTypeDefinition(ConstantType).ToDisplayString()));
 	}
-	return FNiagaraApiLiteral(ConstantType, FNiagaraVariant(Value.GetMemory(), Value.GetScriptStruct()->GetStructureSize()));
+	return UE::Niagara::EditApi::MakeLiteral(ConstantType, Value);
 }
 
 void UNiagaraEditApiParameterBindings::SetConstant(const FNiagaraParameterBindingHandle& Handle, const FNiagaraApiLiteral& Value, bool bShouldTransact)
@@ -356,10 +356,10 @@ void UNiagaraEditApiParameterBindings::SetConstant(const FNiagaraParameterBindin
 	}
 
 	UObject* Object = bIsObject ? LiteralValue.GetUObject().Get() : nullptr;
-	const FConstStructView StructValue = bIsObject ? FConstStructView() : FConstStructView(ConstantType.GetScriptStruct(), LiteralValue.GetBytes());
+	const FConstStructView StructValue = bIsObject ? FConstStructView() : UE::Niagara::EditApi::MakeStructView(ConstantType, LiteralValue);
 
 	// Validated on the copy first, so a refused value leaves the binding bound
-	const bool bAccepted = bIsObject ? Binding.SetConstantObject(Object) : LiteralValue.GetNumBytes() == ConstantType.GetScriptStruct()->GetStructureSize() && Binding.SetConstantValue(StructValue);
+	const bool bAccepted = bIsObject ? Binding.SetConstantObject(Object) : StructValue.IsValid() && Binding.SetConstantValue(StructValue);
 	if (!bAccepted)
 	{
 		RaiseError<void>(bIsObject

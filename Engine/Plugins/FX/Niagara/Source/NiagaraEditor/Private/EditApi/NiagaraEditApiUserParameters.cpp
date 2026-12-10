@@ -13,7 +13,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiUserParameters)
 
-namespace NiagaraEditApiUserParametersLocal
+namespace NiagaraEditApiUserParametersPrivate
 {
 	using UE::Niagara::EditApi::RaiseError;
 
@@ -77,7 +77,7 @@ namespace NiagaraEditApiUserParametersLocal
 
 TArray<FNiagaraApiVariableDescriptor> UNiagaraEditApiUserParameters::GetUserParameters(UNiagaraSystem* System) const
 {
-	using namespace NiagaraEditApiUserParametersLocal;
+	using namespace NiagaraEditApiUserParametersPrivate;
 	if (System == nullptr)
 	{
 		return RaiseError<TArray<FNiagaraApiVariableDescriptor>>(TEXT("No Niagara system was given."));
@@ -97,7 +97,7 @@ TArray<FNiagaraApiVariableDescriptor> UNiagaraEditApiUserParameters::GetUserPara
 
 FNiagaraApiLiteral UNiagaraEditApiUserParameters::GetUserParameter(UNiagaraSystem* System, const FNiagaraApiVariableDescriptor& Variable) const
 {
-	using namespace NiagaraEditApiUserParametersLocal;
+	using namespace NiagaraEditApiUserParametersPrivate;
 	FNiagaraVariableBase NativeVariable;
 	if (!Resolve(System, Variable, NativeVariable))
 	{
@@ -118,7 +118,7 @@ FNiagaraApiLiteral UNiagaraEditApiUserParameters::GetUserParameter(UNiagaraSyste
 
 void UNiagaraEditApiUserParameters::SetUserParameter(UNiagaraSystem* System, const FNiagaraApiVariableDescriptor& Variable, const FNiagaraApiLiteral& Value, bool bShouldTransact)
 {
-	using namespace NiagaraEditApiUserParametersLocal;
+	using namespace NiagaraEditApiUserParametersPrivate;
 	FNiagaraVariableBase NativeVariable;
 	FNiagaraVariant NativeValue;
 	if (!Resolve(System, Variable, NativeVariable) || !ResolveValue(Value, NativeVariable, NativeValue))
@@ -133,7 +133,7 @@ void UNiagaraEditApiUserParameters::SetUserParameter(UNiagaraSystem* System, con
 
 void UNiagaraEditApiUserParameters::CreateUserParameter(UNiagaraSystem* System, const FNiagaraApiVariableDescriptor& Variable, const FNiagaraApiLiteral& InitialValue, bool bShouldTransact)
 {
-	using namespace NiagaraEditApiUserParametersLocal;
+	using namespace NiagaraEditApiUserParametersPrivate;
 	FNiagaraVariableBase NativeVariable;
 	FNiagaraVariant NativeValue;
 	if (!Resolve(System, Variable, NativeVariable, false) || !ResolveValue(InitialValue, NativeVariable, NativeValue))
@@ -148,7 +148,7 @@ void UNiagaraEditApiUserParameters::CreateUserParameter(UNiagaraSystem* System, 
 
 FNiagaraApiVariableDescriptor UNiagaraEditApiUserParameters::RenameUserParameter(UNiagaraSystem* System, const FNiagaraApiVariableDescriptor& Variable, FName NewName, bool bShouldTransact)
 {
-	using namespace NiagaraEditApiUserParametersLocal;
+	using namespace NiagaraEditApiUserParametersPrivate;
 	FNiagaraVariableBase NativeVariable;
 	if (!Resolve(System, Variable, NativeVariable) || !ValidateName(NewName))
 	{
@@ -173,7 +173,7 @@ FNiagaraApiVariableDescriptor UNiagaraEditApiUserParameters::RenameUserParameter
 
 void UNiagaraEditApiUserParameters::RemoveUserParameter(UNiagaraSystem* System, const FNiagaraApiVariableDescriptor& Variable, bool bShouldTransact)
 {
-	using namespace NiagaraEditApiUserParametersLocal;
+	using namespace NiagaraEditApiUserParametersPrivate;
 	FNiagaraVariableBase NativeVariable;
 	if (!Resolve(System, Variable, NativeVariable))
 	{

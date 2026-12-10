@@ -10,7 +10,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiLiterals)
 
-namespace NiagaraEditApiLiteralsLocal
+namespace NiagaraEditApiLiteralsPrivate
 {
 	using UE::Niagara::EditApi::RaiseError;
 
@@ -43,114 +43,114 @@ namespace NiagaraEditApiLiteralsLocal
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeInt(int32 Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetIntDef(), Value);
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetIntDef(), Value);
 }
 
 int32 UNiagaraEditApiLiterals::GetInt(const FNiagaraApiLiteral& Literal) const
 {
 	int32 Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetIntDef(), Stored) ? Stored : 0;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetIntDef(), Stored) ? Stored : 0;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeFloat(float Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetFloatDef(), Value);
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetFloatDef(), Value);
 }
 
 float UNiagaraEditApiLiterals::GetFloat(const FNiagaraApiLiteral& Literal) const
 {
 	float Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetFloatDef(), Stored) ? Stored : 0.0f;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetFloatDef(), Stored) ? Stored : 0.0f;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeVector2(FVector2D Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetVec2Def(), FVector2f(Value));
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetVec2Def(), FVector2f(Value));
 }
 
 FVector2D UNiagaraEditApiLiterals::GetVector2(const FNiagaraApiLiteral& Literal) const
 {
 	FVector2f Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetVec2Def(), Stored) ? FVector2D(Stored) : FVector2D::ZeroVector;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetVec2Def(), Stored) ? FVector2D(Stored) : FVector2D::ZeroVector;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeVector(FVector Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetVec3Def(), FVector3f(Value));
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetVec3Def(), FVector3f(Value));
 }
 
 FVector UNiagaraEditApiLiterals::GetVector(const FNiagaraApiLiteral& Literal) const
 {
 	FVector3f Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetVec3Def(), Stored) ? FVector(Stored) : FVector::ZeroVector;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetVec3Def(), Stored) ? FVector(Stored) : FVector::ZeroVector;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeVector4(FVector4 Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetVec4Def(), FVector4f(Value));
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetVec4Def(), FVector4f(Value));
 }
 
 FVector4 UNiagaraEditApiLiterals::GetVector4(const FNiagaraApiLiteral& Literal) const
 {
 	FVector4f Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetVec4Def(), Stored) ? FVector4(Stored) : FVector4(0.0);
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetVec4Def(), Stored) ? FVector4(Stored) : FVector4(0.0);
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakePosition(FVector Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetPositionDef(), Value);
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetPositionDef(), Value);
 }
 
 FVector UNiagaraEditApiLiterals::GetPosition(const FNiagaraApiLiteral& Literal) const
 {
 	FVector Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetPositionDef(), Stored) ? Stored : FVector::ZeroVector;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetPositionDef(), Stored) ? Stored : FVector::ZeroVector;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeColor(FLinearColor Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetColorDef(), Value);
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetColorDef(), Value);
 }
 
 FLinearColor UNiagaraEditApiLiterals::GetColor(const FNiagaraApiLiteral& Literal) const
 {
 	FLinearColor Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetColorDef(), Stored) ? Stored : FLinearColor::Black;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetColorDef(), Stored) ? Stored : FLinearColor::Black;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeQuat(FQuat Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetQuatDef(), FQuat4f(Value));
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetQuatDef(), FQuat4f(Value));
 }
 
 FQuat UNiagaraEditApiLiterals::GetQuat(const FNiagaraApiLiteral& Literal) const
 {
 	FQuat4f Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetQuatDef(), Stored) ? FQuat(Stored) : FQuat::Identity;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetQuatDef(), Stored) ? FQuat(Stored) : FQuat::Identity;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeMatrix(FMatrix Value) const
 {
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetMatrix4Def(), FMatrix44f(Value));
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetMatrix4Def(), FMatrix44f(Value));
 }
 
 FMatrix UNiagaraEditApiLiterals::GetMatrix(const FNiagaraApiLiteral& Literal) const
 {
 	FMatrix44f Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetMatrix4Def(), Stored) ? FMatrix(Stored) : FMatrix::Identity;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetMatrix4Def(), Stored) ? FMatrix(Stored) : FMatrix::Identity;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeBool(bool Value) const
 {
 	FNiagaraBool Stored;
 	Stored.SetValue(Value);
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetBoolDef(), Stored);
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetBoolDef(), Stored);
 }
 
 bool UNiagaraEditApiLiterals::GetBool(const FNiagaraApiLiteral& Literal) const
 {
 	FNiagaraBool Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetBoolDef(), Stored) && Stored.GetValue();
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetBoolDef(), Stored) && Stored.GetValue();
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeID(int32 Index, int32 AcquireTag) const
@@ -158,13 +158,13 @@ FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeID(int32 Index, int32 AcquireTag
 	FNiagaraID Stored;
 	Stored.Index = Index;
 	Stored.AcquireTag = AcquireTag;
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition::GetIDDef(), Stored);
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition::GetIDDef(), Stored);
 }
 
 FNiagaraID UNiagaraEditApiLiterals::GetID(const FNiagaraApiLiteral& Literal) const
 {
 	FNiagaraID Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, FNiagaraTypeDefinition::GetIDDef(), Stored) ? Stored : FNiagaraID();
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, FNiagaraTypeDefinition::GetIDDef(), Stored) ? Stored : FNiagaraID();
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeEnum(UEnum* Enum, int32 Value) const
@@ -173,7 +173,7 @@ FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeEnum(UEnum* Enum, int32 Value) c
 	{
 		return UE::Niagara::EditApi::RaiseError<FNiagaraApiLiteral>(TEXT("The value must be declared by a non-null enum."));
 	}
-	return NiagaraEditApiLiteralsLocal::MakeValue(FNiagaraTypeDefinition(Enum), Value);
+	return NiagaraEditApiLiteralsPrivate::MakeValue(FNiagaraTypeDefinition(Enum), Value);
 }
 
 int32 UNiagaraEditApiLiterals::GetEnum(const FNiagaraApiLiteral& Literal) const
@@ -190,7 +190,7 @@ int32 UNiagaraEditApiLiterals::GetEnum(const FNiagaraApiLiteral& Literal) const
 		return UE::Niagara::EditApi::RaiseError<int32>(TEXT("The literal is not an enum value."));
 	}
 	int32 Stored;
-	return NiagaraEditApiLiteralsLocal::ReadValue(Literal, Type, Stored) ? Stored : 0;
+	return NiagaraEditApiLiteralsPrivate::ReadValue(Literal, Type, Stored) ? Stored : 0;
 }
 
 FNiagaraApiLiteral UNiagaraEditApiLiterals::MakeObject(const FNiagaraApiTypeDescriptor& Type, UObject* Object) const

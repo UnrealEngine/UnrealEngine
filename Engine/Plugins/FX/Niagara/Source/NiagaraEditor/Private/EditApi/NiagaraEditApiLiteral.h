@@ -5,6 +5,7 @@
 
 #include "EditApi/NiagaraEditApiTypes.h"
 #include "NiagaraVariant.h"
+#include "StructUtils/StructView.h"
 
 #include "NiagaraEditApiLiteral.generated.h"
 
@@ -35,3 +36,12 @@ private:
 	UPROPERTY()
 	FNiagaraVariant Value;
 };
+
+namespace UE::Niagara::EditApi
+{
+	/** The literal of a value held as Type's struct, as the native operations hand values out. Empty when Value is not of that struct. */
+	FNiagaraApiLiteral MakeLiteral(const FNiagaraTypeDefinition& Type, FConstStructView Value);
+
+	/** A byte payload from ToStorage viewed as Type's struct, as the native operations take values. Invalid when the payload is not that struct's size. Value must outlive the view. */
+	FConstStructView MakeStructView(const FNiagaraTypeDefinition& Type, const FNiagaraVariant& Value);
+}

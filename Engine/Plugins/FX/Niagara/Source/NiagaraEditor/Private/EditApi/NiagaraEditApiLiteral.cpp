@@ -41,3 +41,15 @@ bool FNiagaraApiLiteral::ToStorage(FNiagaraTypeDefinition& OutType, FNiagaraVari
 	}
 	return true;
 }
+
+FNiagaraApiLiteral UE::Niagara::EditApi::MakeLiteral(const FNiagaraTypeDefinition& Type, FConstStructView Value)
+{
+	const bool bIsOfType = Value.IsValid() && Value.GetMemory() != nullptr && Value.GetScriptStruct() == Type.GetScriptStruct();
+	return bIsOfType ? FNiagaraApiLiteral(Type, FNiagaraVariant(Value.GetMemory(), Value.GetScriptStruct()->GetStructureSize())) : FNiagaraApiLiteral();
+}
+
+FConstStructView UE::Niagara::EditApi::MakeStructView(const FNiagaraTypeDefinition& Type, const FNiagaraVariant& Value)
+{
+	const UScriptStruct* Struct = Type.GetScriptStruct();
+	return Struct != nullptr && Value.GetNumBytes() == Struct->GetStructureSize() ? FConstStructView(Struct, Value.GetBytes()) : FConstStructView();
+}
