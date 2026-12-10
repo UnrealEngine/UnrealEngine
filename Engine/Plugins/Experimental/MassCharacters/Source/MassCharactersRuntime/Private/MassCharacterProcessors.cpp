@@ -1415,6 +1415,7 @@ UMassCharacterInstancedAnimationProcessor::UMassCharacterInstancedAnimationProce
 	// UMassConsumeInstancedSkinnedMeshAnimationProcessor (Representation group) consumes the data.
 	ExecutionOrder.ExecuteAfter.Add(UMassCharacterInstanceProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Representation);
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
 }
 
 void UMassCharacterInstancedAnimationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -1525,6 +1526,7 @@ UMassCharacterVisInitProcessor::UMassCharacterVisInitProcessor()
 	ExecutionOrder.ExecuteAfter.Add(UMassNetClientApplyProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UMassCharacterInstanceProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Representation);
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
 	// Desc registration goes through the representation subsystem.
 	bRequiresGameThreadExecution = true;
 }

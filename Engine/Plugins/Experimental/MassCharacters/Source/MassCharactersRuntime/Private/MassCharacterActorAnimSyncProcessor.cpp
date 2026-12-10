@@ -129,6 +129,7 @@ UMassCharacterActorAnimSyncProcessor::UMassCharacterActorAnimSyncProcessor()
 
 	// Must run before the Representation group consumes animation fragment data.
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Representation);
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
 
 	// Blueprint interface dispatch is not thread-safe.
 	bRequiresGameThreadExecution = true;

@@ -19,6 +19,7 @@ UMassUpdateISMProcessor::UMassUpdateISMProcessor()
 	ExecutionFlags = (int32)(EProcessorExecutionFlags::Client | EProcessorExecutionFlags::Standalone);
 
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::Representation);
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
 	bRequiresGameThreadExecution = true;
 }
 

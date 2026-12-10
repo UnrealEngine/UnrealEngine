@@ -23,6 +23,7 @@ UMassCharacterFullBodySinkProcessor::UMassCharacterFullBodySinkProcessor()
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::CharacterFullBodyDrivers);
 	ExecutionOrder.ExecuteBefore.Add(UMassCharacterActorAnimSyncProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Representation);
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
 
 	// Copies one fragment to another, no actor or UObject state.
 	bRequiresGameThreadExecution = false;

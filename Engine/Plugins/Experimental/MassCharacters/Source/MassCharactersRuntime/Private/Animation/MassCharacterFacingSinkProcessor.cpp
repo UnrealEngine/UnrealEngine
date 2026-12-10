@@ -34,6 +34,7 @@ UMassCharacterFacingSinkProcessor::UMassCharacterFacingSinkProcessor()
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::CharacterFullBodyDrivers);
 	ExecutionOrder.ExecuteBefore.Add(UMassCharacterActorAnimSyncProcessor::StaticClass()->GetFName());
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Representation);
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
 
 	bRequiresGameThreadExecution = false;
 }
