@@ -132,9 +132,18 @@ Perception<public> := module:
         }Derive from it and override `Filter` to choose which events reach the component.")
     @available{MinUploadedAtFNVersion := 4420}
     sight_awareness_source<public> := class<concrete>:
-        @doc("The detector to subscribe to. If unset, the awareness component uses the `sight_detector_component` on its own entity, or skips this source if there is none.")
+        @doc("The detector to subscribe to. Used by the default `GetDetectors`.")
         @editable
         Detector<public>:?sight_detector_component = false
+
+        @doc("Returns the sight detectors to subscribe `Receiver` to when its awareness component begins simulating.\n{
+            }The default returns `Detector` if it is set, otherwise the `sight_detector_component` on `Receiver`, otherwise nothing.\n{
+            }Override it to find detectors somewhere else, such as on a parent, a sibling or a descendant entity. It runs once, when the awareness component begins simulating: a detector added later is not found.")
+        @available{MinUploadedAtFNVersion := 4430}
+        GetDetectors<public>(Receiver:entity)<transacts>:[]sight_detector_component =
+            if (Set := Detector?) then array{Set}
+            else if (SightDetectorComponent := Receiver.GetComponent[sight_detector_component]) then array{SightDetectorComponent}
+            else array{}
 
         @doc("Succeeds if `Event` should reach the awareness component. Fails if it should be dropped. The default accepts every event.")
         Filter<public>(Event:sight_detection_event)<decides><reads>:void = true?
@@ -143,9 +152,18 @@ Perception<public> := module:
         }Derive from it and override `Filter` to choose which events reach the component.")
     @available{MinUploadedAtFNVersion := 4420}
     hearing_awareness_source<public> := class<concrete>:
-        @doc("The detector to subscribe to. If unset, the awareness component uses the `hearing_detector_component` on its own entity, or skips this source if there is none.")
+        @doc("The detector to subscribe to. Used by the default `GetDetectors`.")
         @editable
         Detector<public>:?hearing_detector_component = false
+
+        @doc("Returns the hearing detectors to subscribe `Receiver` to when its awareness component begins simulating.\n{
+            }The default returns `Detector` if it is set, otherwise the `hearing_detector_component` on `Receiver`, otherwise nothing.\n{
+            }Override it to find detectors somewhere else, such as on a parent, a sibling or a descendant entity. It runs once, when the awareness component begins simulating: a detector added later is not found.")
+        @available{MinUploadedAtFNVersion := 4430}
+        GetDetectors<public>(Receiver:entity)<transacts>:[]hearing_detector_component =
+            if (Set := Detector?) then array{Set}
+            else if (HearingDetectorComponent := Receiver.GetComponent[hearing_detector_component]) then array{HearingDetectorComponent}
+            else array{}
 
         @doc("Succeeds if `Event` should reach the awareness component. Fails if it should be dropped. The default accepts every event.")
         Filter<public>(Event:hearing_detection_event)<decides><reads>:void = true?
@@ -163,7 +181,7 @@ Perception<public> := module:
     #     Filter<public>(Event:touch_detection_event)<decides><reads>:void = true?
 
     @doc("An awareness component for the sight and hearing senses in `/Verse.org/Perception`.\n{
-        }It subscribes to the detector of each of its sources with that source's filter, and records every `sense_detection_event` that reaches its entity.\n{
+        }It subscribes to the detectors of each of its sources with that source's filter, and records every `sense_detection_event` that reaches its entity.\n{
         }A lost detection is kept only while its retention modifiers keep it.")
     @available{MinUploadedAtFNVersion := 4420}
     basic_awareness_component<public> := class<final_super>(component, awareness_interface):
@@ -263,9 +281,9 @@ Perception<public> := module:
             (super:)OnBeginSimulation()
             set TraceHook = option{awareness_trace_hook{Owner := Self, Awareness := Self}}
             var Made:[]cancelable = array{}
-            for (Source : SightSources, Detector := Source.Detector? or Entity.GetComponent[sight_detector_component]):
+            for (Source : SightSources, Detector : Source.GetDetectors(Entity)):
                 set Made += array{Detector.Subscribe(Entity, Source.Filter)}
-            for (Source : HearingSources, Detector := Source.Detector? or Entity.GetComponent[hearing_detector_component]):
+            for (Source : HearingSources, Detector : Source.GetDetectors(Entity)):
                 set Made += array{Detector.Subscribe(Entity, Source.Filter)}
             # Touch sources are disabled while touch perception is experimental.
             # for (Source : TouchSources, Detector := Source.Detector? or Entity.GetComponent[touch_detector_component]):
