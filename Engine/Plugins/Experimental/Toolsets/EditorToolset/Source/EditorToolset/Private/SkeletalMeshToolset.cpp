@@ -4,6 +4,7 @@
 #include "SkeletalMeshToolset.h"
 
 #include "Animation/Skeleton.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Editor.h"
 #include "EditorToolsetHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -36,13 +37,25 @@ namespace SkeletalMeshToolsetPrivate
 
 UAsyncImportResult* USkeletalMeshToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-	USkeleton* Skeleton, bool bImportMaterials, bool bImportTextures, bool bImportAnimations,
-	bool bCreatePhysicsAsset, bool bReplaceExisting, bool bSave)
+	USkeleton* Skeleton, const FSkeletalMeshImportOptions& Options)
 {
-	return UE::EditorToolset::ImportMeshFile(FolderPath, AssetName, SourceFile, bImportMaterials, bImportTextures,
-		bReplaceExisting, bSave, USkeletalMesh::StaticClass(),
-		[Skeleton, bImportAnimations, bCreatePhysicsAsset](UInterchangeGenericAssetsPipeline& Pipeline)
+	using namespace UE::AsyncFunctionResult;
+
+	if (Options.ImportUniformScale.IsSet()
+		&& (!FMath::IsFinite(Options.ImportUniformScale.GetValue()) || Options.ImportUniformScale.GetValue() <= 0.0f))
+	{
+		return MakeErrorResult<UAsyncImportResult>(FString::Printf(
+			TEXT("ImportUniformScale must be a finite number greater than zero, not %g."), Options.ImportUniformScale.GetValue()));
+	}
+
+	return UE::EditorToolset::ImportMeshFile(FolderPath, AssetName, SourceFile, Options.bImportMaterials, Options.bImportTextures,
+		Options.bReplaceExisting, Options.bSave, USkeletalMesh::StaticClass(),
+		[Skeleton, &Options](UInterchangeGenericAssetsPipeline& Pipeline)
 		{
+			if (Options.ImportUniformScale.IsSet())
+			{
+				Pipeline.ImportOffsetUniformScale = Options.ImportUniformScale.GetValue();
+			}
 			// Forces the mesh type the way UInterchangeGenericMeshPipeline does for a custom LOD
 			// import, so the project's mesh-type gates cannot leave the import with no SkeletalMesh.
 			if (Pipeline.CommonMeshesProperties)
@@ -53,6 +66,10 @@ UAsyncImportResult* USkeletalMeshToolset::ImportFile(
 			if (Pipeline.CommonSkeletalMeshesAndAnimationsProperties)
 			{
 				Pipeline.CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = false;
+				if (Options.bUseT0AsRefPose.IsSet())
+				{
+					Pipeline.CommonSkeletalMeshesAndAnimationsProperties->bUseT0AsRefPose = Options.bUseT0AsRefPose.GetValue();
+				}
 				Pipeline.CommonSkeletalMeshesAndAnimationsProperties->Skeleton = Skeleton;
 				// Auto-select replaces Skeleton with one found in the destination folder, so it only
 				// applies when the caller left the choice to the project's pipeline.
@@ -65,11 +82,14 @@ UAsyncImportResult* USkeletalMeshToolset::ImportFile(
 			{
 				Pipeline.MeshPipeline->bImportSkeletalMeshes = true;
 				Pipeline.MeshPipeline->bImportStaticMeshes = false;
-				Pipeline.MeshPipeline->bCreatePhysicsAsset = bCreatePhysicsAsset;
+				if (Options.bCreatePhysicsAsset.IsSet())
+				{
+					Pipeline.MeshPipeline->bCreatePhysicsAsset = Options.bCreatePhysicsAsset.GetValue();
+				}
 			}
-			if (Pipeline.AnimationPipeline)
+			if (Pipeline.AnimationPipeline && Options.bImportAnimations.IsSet())
 			{
-				Pipeline.AnimationPipeline->bImportAnimations = bImportAnimations;
+				Pipeline.AnimationPipeline->bImportAnimations = Options.bImportAnimations.GetValue();
 			}
 		});
 }

@@ -16,6 +16,44 @@ struct FImage;
 struct FToolsetImage;
 
 /**
+ * Options for UTextureToolset::ImportFile. An option left unset keeps the setting of the
+ * project's Interchange pipeline for the file's format, as an editor import does, except where
+ * noted; only a set option overrides it.
+ */
+USTRUCT(meta = (PythonType))
+struct FTextureImportOptions
+{
+	GENERATED_BODY()
+
+	/**
+	 * When true, a texture that looks like a normal map is imported as one, with its sRGB,
+	 * compression and LOD group set to match. The heuristic misreads ordinary saturated colors,
+	 * so unlike the project's setting, unset means false here.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bDetectNormalMapTexture;
+
+	/**
+	 * When true, the green channel of a normal map is inverted, for normal maps authored for the
+	 * other convention. Used only when the texture is imported as a normal map.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bFlipNormalMapGreenChannel;
+
+	/** When true, textures whose size is not a power of two are imported; when false, they are rejected. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bAllowNonPowerOfTwo;
+
+	/** Overwrite an existing texture of the same name instead of failing. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bReplaceExisting = false;
+
+	/** Save the imported asset; otherwise it is left unsaved. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bSave = false;
+};
+
+/**
  * Imports image files as Texture2D assets, reads texture dimensions and pixel data, and exports
  * Texture2D assets to PNG files on disk.
  */
@@ -27,18 +65,22 @@ class UTextureToolset : public UToolsetDefinition
 public:
 	/**
 	 * Imports an image file from disk as a Texture2D asset.
+	 *
+	 * Imports through Interchange with the project's import settings for the file's format, as
+	 * an editor import does, changed only by the options that are set.
+	 *
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
 	 * @param SourceFile The absolute path to the source image file on disk.
-	 * @param bReplaceExisting Overwrite an existing texture of the same name instead of failing.
-	 * @param bSave Save the imported asset; otherwise it is left unsaved.
+	 * @param Options The import options, including whether to replace an existing texture and save
+	 *        the result. Each import setting left unset keeps the project's. See FTextureImportOptions.
 	 * @return A pending result that completes with the assets the import produced (typically a
 	 *         single Texture2D).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "TextureToolset")
 	static UAsyncImportResult* ImportFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		bool bReplaceExisting = false, bool bSave = false);
+		const FTextureImportOptions& Options = FTextureImportOptions());
 
 	/**
 	 * Returns the dimensions of a Texture2D in pixels.

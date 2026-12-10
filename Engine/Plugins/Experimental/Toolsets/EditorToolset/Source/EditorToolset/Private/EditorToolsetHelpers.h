@@ -94,6 +94,9 @@ namespace UE::EditorToolset
 	 * project's default pipeline stack for its format), so the import differs from an editor
 	 * import only in the options applied here.
 	 *
+	 * bImportMaterials and bImportTextures override the project's pipeline settings only when set.
+	 * Textures import only if materials do, as the options are documented.
+	 *
 	 * Configure adjusts the stack's generic assets pipeline, where the mesh and animation options
 	 * live, after bImportMaterials and bImportTextures are applied to it. When that pipeline places
 	 * assets in subfolders, FolderPath/AssetName is not checked for conflicts, leaving them to
@@ -104,6 +107,6 @@ namespace UE::EditorToolset
 	 */
 	UAsyncImportResult* ImportMeshFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		bool bImportMaterials, bool bImportTextures, bool bReplaceExisting, bool bSave, UClass* MeshClass,
+		TOptional<bool> bImportMaterials, TOptional<bool> bImportTextures, bool bReplaceExisting, bool bSave, UClass* MeshClass,
 		TFunctionRef<void(UInterchangeGenericAssetsPipeline& Pipeline)> Configure);
 }

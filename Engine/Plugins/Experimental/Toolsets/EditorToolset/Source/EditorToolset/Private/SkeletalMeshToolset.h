@@ -18,6 +18,62 @@ class USkeletalMeshSocket;
 class USkeleton;
 
 /**
+ * Options for USkeletalMeshToolset::ImportFile. An option left unset keeps the setting of the
+ * project's Interchange pipeline for the file's format, as an editor import does; only a set
+ * option overrides it.
+ */
+USTRUCT(meta = (PythonType))
+struct FSkeletalMeshImportOptions
+{
+	GENERATED_BODY()
+
+	/**
+	 * When true, create Material assets for any materials referenced in the file. When false, the
+	 * imported mesh has no materials assigned.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bImportMaterials;
+
+	/**
+	 * When true, create Texture2D assets for any textures referenced by the imported materials.
+	 * Only effective when materials are imported.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bImportTextures;
+
+	/** When true, create AnimSequence assets for any animations contained in the file. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bImportAnimations;
+
+	/** When true, create a PhysicsAsset bound to the imported mesh's skeleton. */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bCreatePhysicsAsset;
+
+	/**
+	 * Uniform scale applied to the geometry as it is imported, so a file exported in the wrong
+	 * units is corrected by the one import build rather than by a second build afterwards. Must be
+	 * greater than zero.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<float> ImportUniformScale;
+
+	/**
+	 * When true, skinned meshes are rebound using the joints' transforms at frame 0 instead of
+	 * being imported with the file's bind pose.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bUseT0AsRefPose;
+
+	/** Overwrite existing assets the import would produce instead of failing. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bReplaceExisting = false;
+
+	/** Save the imported assets; otherwise they are left unsaved. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bSave = false;
+};
+
+/**
  * Imports mesh files as SkeletalMesh assets, and inspects and modifies a SkeletalMesh's LODs,
  * materials, bone hierarchy, physics asset, morph targets, and sockets.
  */
@@ -31,9 +87,8 @@ public:
 	 * Imports a mesh file from disk as a SkeletalMesh asset.
 	 *
 	 * Imports through Interchange with the project's import settings for the file's format, as
-	 * an editor import does, changed only by the options below, whose defaults match the
-	 * editor's. Supports the mesh formats Interchange imports, such as FBX and glTF
-	 * (.glb / .gltf).
+	 * an editor import does, changed only by the options that are set. Supports the mesh formats
+	 * Interchange imports, such as FBX and glTF (.glb / .gltf).
 	 *
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
@@ -42,16 +97,8 @@ public:
 	 *        pipeline decides, as in an editor import: by default a new Skeleton asset is created
 	 *        alongside the mesh, or, if the pipeline auto-selects skeletons, one already in
 	 *        FolderPath is used.
-	 * @param bImportMaterials When true, create Material assets for any materials referenced in
-	 *        the file. When false, the imported mesh has no materials assigned.
-	 * @param bImportTextures When true, create Texture2D assets for any textures referenced by
-	 *        the imported materials. Only effective when bImportMaterials is true.
-	 * @param bImportAnimations When true, create AnimSequence assets for any animations contained
-	 *        in the file.
-	 * @param bCreatePhysicsAsset When true, create a PhysicsAsset bound to the imported mesh's
-	 *        skeleton.
-	 * @param bReplaceExisting Overwrite existing assets the import would produce instead of failing.
-	 * @param bSave Save the imported assets; otherwise they are left unsaved.
+	 * @param Options The import options, including whether to replace existing assets and save the
+	 *        result. Each import setting left unset keeps the project's. See FSkeletalMeshImportOptions.
 	 * @return A pending result that completes with the assets the import produced: the
 	 *         SkeletalMesh plus, depending on the options, a newly created Skeleton (when none was
 	 *         supplied or found), a PhysicsAsset, AnimSequences, Materials, and Texture2Ds, in no particular
@@ -60,9 +107,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SkeletalMeshToolset")
 	static UAsyncImportResult* ImportFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		USkeleton* Skeleton = nullptr, bool bImportMaterials = true, bool bImportTextures = true,
-		bool bImportAnimations = true, bool bCreatePhysicsAsset = true,
-		bool bReplaceExisting = false, bool bSave = false);
+		USkeleton* Skeleton = nullptr, const FSkeletalMeshImportOptions& Options = FSkeletalMeshImportOptions());
 
 	/**
 	 * Returns the number of LODs in a skeletal mesh asset.

@@ -11,6 +11,9 @@
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformFileManager.h"
 #include "IAssetTools.h"
+#include "InterchangeManager.h"
+#include "InterchangePipelineBase.h"
+#include "InterchangeSourceData.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -21,6 +24,41 @@
 
 namespace UE::EditorToolset::Testing
 {
+	FScopedImportPipelineStack::FScopedImportPipelineStack(const FString& SourceFile, const TArray<UInterchangePipelineBase*>& InPipelines)
+	{
+		const UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(SourceFile);
+		StackName = FInterchangeProjectSettingsUtils::GetDefaultPipelineStackName(/*bIsSceneImport=*/false, *SourceData);
+		FInterchangePipelineStack* Stack =
+			FInterchangeProjectSettingsUtils::GetMutableDefaultImportSettings(/*bIsSceneImport=*/false).PipelineStacks.Find(StackName);
+		if (!Stack)
+		{
+			return;
+		}
+
+		OriginalStack = *Stack;
+		Stack->Pipelines.Reset();
+		Stack->PerTranslatorPipelines.Reset();
+		for (UInterchangePipelineBase* Pipeline : InPipelines)
+		{
+			Pipelines.Emplace(Pipeline);
+			Stack->Pipelines.Add(FSoftObjectPath(Pipeline));
+		}
+		bReplaced = true;
+	}
+
+	FScopedImportPipelineStack::~FScopedImportPipelineStack()
+	{
+		if (!bReplaced)
+		{
+			return;
+		}
+		if (FInterchangePipelineStack* Stack =
+			FInterchangeProjectSettingsUtils::GetMutableDefaultImportSettings(/*bIsSceneImport=*/false).PipelineStacks.Find(StackName))
+		{
+			*Stack = OriginalStack;
+		}
+	}
+
 	FString WriteTempFile(const FString& Prefix, const FString& Extension, const FString& Content)
 	{
 		const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), *Prefix, *Extension);

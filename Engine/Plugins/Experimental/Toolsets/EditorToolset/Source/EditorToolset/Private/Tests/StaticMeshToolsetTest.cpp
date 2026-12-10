@@ -9,6 +9,11 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "ImportTestHelpers.h"
+#include "InterchangeGenericAssetsPipeline.h"
+#include "InterchangeGenericAssetsPipelineSharedSettings.h"
+#include "InterchangeGenericMaterialPipeline.h"
+#include "InterchangeGenericMeshPipeline.h"
+#include "InterchangeGenericTexturePipeline.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshCardBuild.h"
@@ -201,9 +206,31 @@ namespace StaticMeshToolsetTest
 			const FString& SourceFile, bool bImportMaterials = false, bool bImportTextures = false,
 			bool bCombineMeshes = true)
 		{
-			return UStaticMeshToolset::ImportFile(
-				Folder(), UniqueName(TEXT("Imported")), SourceFile, bImportMaterials, bImportTextures,
-				bCombineMeshes);
+			FStaticMeshImportOptions Options;
+			Options.bImportMaterials = bImportMaterials;
+			Options.bImportTextures = bImportTextures;
+			Options.bCombineMeshes = bCombineMeshes;
+			return UStaticMeshToolset::ImportFile(Folder(), UniqueName(TEXT("Imported")), SourceFile, Options);
+		}
+
+		/** The options the option tests start from: no materials or textures, meshes combined. */
+		static FStaticMeshImportOptions BaseOptions(bool bReplaceExisting = false, bool bSave = false)
+		{
+			FStaticMeshImportOptions Options;
+			Options.bImportMaterials = false;
+			Options.bImportTextures = false;
+			Options.bCombineMeshes = true;
+			Options.bReplaceExisting = bReplaceExisting;
+			Options.bSave = bSave;
+			return Options;
+		}
+
+		/** BaseOptions with each mesh in the file kept as its own StaticMesh. */
+		static FStaticMeshImportOptions NoCombineOptions(bool bReplaceExisting = false, bool bSave = false)
+		{
+			FStaticMeshImportOptions Options = BaseOptions(bReplaceExisting, bSave);
+			Options.bCombineMeshes = false;
+			return Options;
 		}
 	};
 }
@@ -336,9 +363,10 @@ void FStaticMeshToolsetSpec::Define()
 					}
 					const double PlainWidth = UStaticMeshToolset::GetBounds(Plain).GetSize().X;
 
+					FStaticMeshImportOptions ScaledOptions = FStaticMeshAssetSandbox::BaseOptions();
+					ScaledOptions.ImportUniformScale = 2.0f;
 					WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Scaled")), Path,
-						/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
-						/*bReplaceExisting=*/false, /*bSave=*/false, /*ImportUniformScale=*/2.0f),
+						ScaledOptions),
 						[this, PlainWidth](UAsyncImportResult* Scaled)
 						{
 							UStaticMesh* Mesh = FindStaticMesh(Scaled);
@@ -355,10 +383,10 @@ void FStaticMeshToolsetSpec::Define()
 			const FString Path = WriteObjFile();
 			for (const float BadScale : {0.0f, -1.0f})
 			{
+				FStaticMeshImportOptions BadOptions = FStaticMeshAssetSandbox::BaseOptions();
+				BadOptions.ImportUniformScale = BadScale;
 				UAsyncImportResult* Result = UStaticMeshToolset::ImportFile(
-					Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("BadScale")), Path,
-					/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
-					/*bReplaceExisting=*/false, /*bSave=*/false, BadScale);
+					Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("BadScale")), Path, BadOptions);
 				TestTrue(TEXT("Names the option"), Result->Error.Contains(TEXT("ImportUniformScale")));
 			}
 		});
@@ -368,9 +396,10 @@ void FStaticMeshToolsetSpec::Define()
 			const FString Path = WriteObjFile();
 			for (const bool bRecompute : {true, false})
 			{
+				FStaticMeshImportOptions NormalsOptions = FStaticMeshAssetSandbox::BaseOptions();
+				NormalsOptions.bRecomputeNormals = bRecompute;
 				WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Normals")), Path,
-					/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
-					/*bReplaceExisting=*/false, /*bSave=*/false, /*ImportUniformScale=*/1.0f, bRecompute),
+					NormalsOptions),
 					[this, bRecompute](UAsyncImportResult* Result)
 					{
 						UStaticMesh* Mesh = FindStaticMesh(Result);
@@ -388,10 +417,10 @@ void FStaticMeshToolsetSpec::Define()
 			const FString Path = WriteCubeObjFile();
 			for (const bool bCollision : {true, false})
 			{
+				FStaticMeshImportOptions CollisionOptions = FStaticMeshAssetSandbox::BaseOptions();
+				CollisionOptions.bImportCollision = bCollision;
 				WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Collision")), Path,
-					/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
-					/*bReplaceExisting=*/false, /*bSave=*/false, /*ImportUniformScale=*/1.0f,
-					/*bRecomputeNormals=*/true, bCollision),
+					CollisionOptions),
 					[this, bCollision](UAsyncImportResult* Result)
 					{
 						UStaticMesh* Mesh = FindStaticMesh(Result);
@@ -403,6 +432,60 @@ void FStaticMeshToolsetSpec::Define()
 						}
 					});
 			}
+		});
+
+		It(TEXT("keeps the project's pipeline settings for options that are not set"), [this]()
+		{
+			const FString Path = WriteCubeObjFile();
+			UInterchangeGenericAssetsPipeline* Project = NewObject<UInterchangeGenericAssetsPipeline>(GetTransientPackage());
+			if (!TestNotNull(TEXT("Pipeline has mesh settings"), Project->MeshPipeline.Get())
+				|| !TestNotNull(TEXT("Pipeline has common mesh settings"), Project->CommonMeshesProperties.Get())
+				|| !TestNotNull(TEXT("Pipeline has material settings"), Project->MaterialPipeline.Get()))
+			{
+				return;
+			}
+			// Settings the project gives that differ from what the tool's flat defaults used to force.
+			Project->MeshPipeline->bCollision = false;
+			Project->CommonMeshesProperties->bRecomputeNormals = false;
+			Project->MaterialPipeline->bImportMaterials = false;
+
+			FStaticMeshImportOptions Overrides;
+			Overrides.bImportCollision = true;
+			Overrides.bRecomputeNormals = true;
+
+			UAsyncImportResult* Kept = nullptr;
+			UAsyncImportResult* Overridden = nullptr;
+			{
+				UE::EditorToolset::Testing::FScopedImportPipelineStack ProjectStack(Path, TArray<UInterchangePipelineBase*>{Project});
+				if (!TestTrue(TEXT("The project's stack for the file can be replaced"), ProjectStack.IsValid()))
+				{
+					return;
+				}
+				Kept = UStaticMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Kept")), Path);
+				Overridden = UStaticMeshToolset::ImportFile(
+					Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Overridden")), Path, Overrides);
+			}
+
+			WaitForImportThen(Kept, [this](UAsyncImportResult* Result)
+			{
+				UStaticMesh* Mesh = FindStaticMesh(Result);
+				if (TestNotNull(TEXT("Import without options succeeds"), Mesh))
+				{
+					const UBodySetup* BodySetup = Mesh->GetBodySetup();
+					TestEqual(TEXT("Collision follows the project"), BodySetup ? BodySetup->AggGeom.GetElementCount() : 0, 0);
+					TestFalse(TEXT("Recompute normals follows the project"), Mesh->GetSourceModel(0).BuildSettings.bRecomputeNormals);
+				}
+			});
+			WaitForImportThen(Overridden, [this](UAsyncImportResult* Result)
+			{
+				UStaticMesh* Mesh = FindStaticMesh(Result);
+				if (TestNotNull(TEXT("Import with options succeeds"), Mesh))
+				{
+					const UBodySetup* BodySetup = Mesh->GetBodySetup();
+					TestTrue(TEXT("Collision follows the option"), BodySetup && BodySetup->AggGeom.GetElementCount() > 0);
+					TestTrue(TEXT("Recompute normals follows the option"), Mesh->GetSourceModel(0).BuildSettings.bRecomputeNormals);
+				}
+			});
 		});
 
 		It(TEXT("raises for a source file that does not exist"), [this]()
@@ -435,7 +518,7 @@ void FStaticMeshToolsetSpec::Define()
 							TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
 
 							WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
-								/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+								FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/true)),
 								[this, Original](UAsyncImportResult* Replaced)
 								{
 									TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
@@ -516,7 +599,7 @@ void FStaticMeshToolsetSpec::Define()
 					}
 
 					WaitForImportThen(UStaticMeshToolset::ImportFile(ClashFolder, AssetName, Path,
-						/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/false, /*bReplaceExisting=*/true),
+						FStaticMeshAssetSandbox::NoCombineOptions(/*bReplaceExisting=*/true)),
 						[this, ClashFolder, MeshNames](UAsyncImportResult* Partial)
 						{
 							TestTrue(TEXT("Error reports the failed mesh"), Partial->Error.Contains(TEXT("You cannot create an asset of class")));
@@ -553,7 +636,7 @@ void FStaticMeshToolsetSpec::Define()
 							TestTrue(TEXT("Original is untouched"), IsValid(Original));
 
 							WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
-								/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+								FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/true)),
 								[this, Original](UAsyncImportResult* Replaced)
 								{
 									TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
@@ -611,7 +694,7 @@ void FStaticMeshToolsetSpec::Define()
 					}
 
 					WaitForImportThen(UStaticMeshToolset::ImportFile(ClashFolder, AssetName, Path,
-						/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+						FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/true)),
 						[this, Blocker](UAsyncImportResult* Result)
 						{
 							TestNull(TEXT("No StaticMesh produced"), FindStaticMesh(Result));
@@ -631,7 +714,7 @@ void FStaticMeshToolsetSpec::Define()
 			}
 
 			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, WriteObjFile(),
-				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+				FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/true)),
 				[this, Blocker](UAsyncImportResult* Result)
 				{
 					TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
@@ -650,7 +733,7 @@ void FStaticMeshToolsetSpec::Define()
 			}
 
 			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, WriteObjFile(),
-				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+				FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/true)),
 				[this, SkeletalMesh](UAsyncImportResult* Result)
 				{
 					TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
@@ -667,7 +750,7 @@ void FStaticMeshToolsetSpec::Define()
 			}
 
 			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, WriteObjFile(),
-				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+				FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/true)),
 				[this](UAsyncImportResult* Result)
 				{
 					TestTrue(TEXT("Folder clash raises"), Result->Error.Contains(TEXT("already exists as a folder")));
@@ -690,8 +773,7 @@ void FStaticMeshToolsetSpec::Define()
 
 			WaitForImportThen(UStaticMeshToolset::ImportFile(
 				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Saved")), Path,
-				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
-				/*bReplaceExisting=*/false, /*bSave=*/true),
+				FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/false, /*bSave=*/true)),
 				[this](UAsyncImportResult* Result)
 				{
 					UStaticMesh* Saved = FindStaticMesh(Result);
@@ -707,8 +789,7 @@ void FStaticMeshToolsetSpec::Define()
 		{
 			WaitForImportThen(UStaticMeshToolset::ImportFile(
 				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("SavedGlb")), WriteGlbFile(),
-				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
-				/*bReplaceExisting=*/false, /*bSave=*/true),
+				FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/false, /*bSave=*/true)),
 				[this](UAsyncImportResult* Saved)
 				{
 					if (!TestNotNull(TEXT("Saved import succeeds"), FindStaticMesh(Saved)))
@@ -728,8 +809,7 @@ void FStaticMeshToolsetSpec::Define()
 			const FString Path = WriteObjFile();
 			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SaveFails"));
 			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
-				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
-				/*bReplaceExisting=*/false, /*bSave=*/true),
+				FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/false, /*bSave=*/true)),
 				[this, AssetName, Path](UAsyncImportResult* First)
 				{
 					UStaticMesh* Mesh = FindStaticMesh(First);
@@ -739,8 +819,7 @@ void FStaticMeshToolsetSpec::Define()
 					}
 
 					WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
-						/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
-						/*bReplaceExisting=*/true, /*bSave=*/true),
+						FStaticMeshAssetSandbox::BaseOptions(/*bReplaceExisting=*/true, /*bSave=*/true)),
 						[this, Mesh](UAsyncImportResult* Second)
 						{
 							UE::EditorToolset::Testing::SetPackageFileReadOnly(Mesh, false);

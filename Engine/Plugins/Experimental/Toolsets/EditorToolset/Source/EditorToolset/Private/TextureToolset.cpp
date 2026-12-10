@@ -13,8 +13,11 @@
 #include "Factories/TextureFactory.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "InterchangeGenericAssetsPipeline.h"
+#include "InterchangeGenericMaterialPipeline.h"
 #include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeManager.h"
+#include "InterchangeProjectSettings.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
@@ -28,7 +31,7 @@
 
 UAsyncImportResult* UTextureToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-	bool bReplaceExisting, bool bSave)
+	const FTextureImportOptions& Options)
 {
 	using namespace UE::AsyncFunctionResult;
 
@@ -46,18 +49,66 @@ UAsyncImportResult* UTextureToolset::ImportFile(
 		return MakeErrorResult<UAsyncImportResult>(ExceptionHandler.GetException());
 	}
 
-	// Interchange's normal-map heuristic false-positives on ordinary saturated colors; disable
-	// it so import settings reflect file content, not a guess.
-	UInterchangeGenericTexturePipeline* TexturePipeline = NewObject<UInterchangeGenericTexturePipeline>();
-	TexturePipeline->bDetectNormalMapTexture = false;
-	// A fresh pipeline defaults to rejecting non-power-of-two images, which the editor's own import
-	// accepts; match the editor so any image a user can import, the tool can too.
-	TexturePipeline->bAllowNonPowerOfTwo = true;
-	UInterchangePipelineStackOverride* PipelineOverride = NewObject<UInterchangePipelineStackOverride>();
-	PipelineOverride->AddPipeline(TexturePipeline);
+	UInterchangePipelineStackOverride* PipelineOverride = nullptr;
+	ExceptionHandler.CaptureErrorsIn([&SourceFile, &Options, &PipelineOverride]()
+	{
+		// Copies of the project's pipelines, so adjusting them leaves the project's own untouched.
+		const TArray<UInterchangePipelineBase*> Pipelines = UInterchangeProjectSettingsScript::GetPipelineStackFromSourceData(
+			/*bIsSceneImport=*/false, UInterchangeManager::CreateSourceData(SourceFile));
+
+		// The texture pipeline stands alone in a stack made for textures, or sits in the material
+		// pipeline of the generic assets pipeline in the project's general stack.
+		UInterchangeGenericTexturePipeline* TexturePipeline = nullptr;
+		for (UInterchangePipelineBase* Pipeline : Pipelines)
+		{
+			TexturePipeline = Cast<UInterchangeGenericTexturePipeline>(Pipeline);
+			if (!TexturePipeline)
+			{
+				if (const UInterchangeGenericAssetsPipeline* AssetsPipeline = Cast<UInterchangeGenericAssetsPipeline>(Pipeline))
+				{
+					TexturePipeline = AssetsPipeline->MaterialPipeline ? AssetsPipeline->MaterialPipeline->TexturePipeline.Get() : nullptr;
+				}
+			}
+			if (TexturePipeline)
+			{
+				break;
+			}
+		}
+		if (!TexturePipeline)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("The project's Interchange pipeline stack for \"%s\" has no texture pipeline to apply the import options to."),
+				*SourceFile));
+			return;
+		}
+
+		TexturePipeline->bImportTextures = true;
+		// Interchange's normal-map heuristic false-positives on ordinary saturated colors, so the
+		// tool turns it off unless asked, to have the import settings reflect the file's content
+		// and not a guess.
+		TexturePipeline->bDetectNormalMapTexture = Options.bDetectNormalMapTexture.Get(false);
+		if (Options.bFlipNormalMapGreenChannel.IsSet())
+		{
+			TexturePipeline->bFlipNormalMapGreenChannel = Options.bFlipNormalMapGreenChannel.GetValue();
+		}
+		if (Options.bAllowNonPowerOfTwo.IsSet())
+		{
+			TexturePipeline->bAllowNonPowerOfTwo = Options.bAllowNonPowerOfTwo.GetValue();
+		}
+
+		PipelineOverride = NewObject<UInterchangePipelineStackOverride>();
+		for (UInterchangePipelineBase* Pipeline : Pipelines)
+		{
+			PipelineOverride->AddPipeline(Pipeline);
+		}
+	});
+	if (!PipelineOverride)
+	{
+		return MakeErrorResult<UAsyncImportResult>(ExceptionHandler.GetException());
+	}
 
 	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, /*Factory=*/nullptr, PipelineOverride,
-		bReplaceExisting, bSave, UTexture::StaticClass());
+		Options.bReplaceExisting, Options.bSave, UTexture::StaticClass());
 }
 
 FIntPoint UTextureToolset::GetSize(UTexture2D* Texture)

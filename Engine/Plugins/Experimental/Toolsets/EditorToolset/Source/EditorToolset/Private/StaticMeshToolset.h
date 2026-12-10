@@ -18,6 +18,68 @@ class UStaticMeshEditorSubsystem;
 struct FMeshNaniteSettings;
 
 /**
+ * Options for UStaticMeshToolset::ImportFile. An option left unset keeps the setting of the
+ * project's Interchange pipeline for the file's format, as an editor import does; only a set
+ * option overrides it.
+ */
+USTRUCT(meta = (PythonType))
+struct FStaticMeshImportOptions
+{
+	GENERATED_BODY()
+
+	/**
+	 * When true, create Material assets for materials referenced in the file; when false, meshes
+	 * import with no materials assigned.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bImportMaterials;
+
+	/**
+	 * When true, create Texture2D assets for textures referenced by imported materials; only
+	 * effective when materials are imported.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bImportTextures;
+
+	/**
+	 * When true, all meshes in the file merge into a single StaticMesh; when false, each mesh
+	 * produces its own.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bCombineMeshes;
+
+	/**
+	 * Uniform scale applied to the geometry as it is imported, so a file exported in the wrong
+	 * units is corrected by the one import build rather than by a second build afterwards. Must be
+	 * greater than zero.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<float> ImportUniformScale;
+
+	/**
+	 * When true, normals in the file are ignored and recomputed; when false, the file's normals
+	 * are kept.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bRecomputeNormals;
+
+	/**
+	 * When true, collision shapes in the file are imported, and a fallback is generated when it
+	 * has none; when false, the mesh gets no collision.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<bool> bImportCollision;
+
+	/** Overwrite existing assets the import would produce instead of failing. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bReplaceExisting = false;
+
+	/** Save the imported assets; otherwise they are left unsaved. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bSave = false;
+};
+
+/**
  * Imports mesh files as StaticMesh assets, and inspects and modifies StaticMesh LODs,
  * materials, collision, Nanite, and per-quality-level Min LOD settings.
  */
@@ -31,28 +93,14 @@ public:
 	 * Imports a mesh file from disk as a StaticMesh asset.
 	 *
 	 * Imports through Interchange with the project's import settings for the file's format, as
-	 * an editor import does, changed only by the options below, whose defaults match the
-	 * editor's. Supports the mesh formats Interchange imports, such as FBX, OBJ, and glTF
-	 * (.glb / .gltf).
+	 * an editor import does, changed only by the options that are set. Supports the mesh formats
+	 * Interchange imports, such as FBX, OBJ, and glTF (.glb / .gltf).
 	 *
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
 	 * @param SourceFile The absolute path to the source mesh file on disk.
-	 * @param bImportMaterials When true, create Material assets for materials referenced in the
-	 *        file; when false, meshes import with no materials assigned.
-	 * @param bImportTextures When true, create Texture2D assets for textures referenced by
-	 *        imported materials; only effective when bImportMaterials is true.
-	 * @param bCombineMeshes When true, all meshes in the file merge into a single StaticMesh; when
-	 *        false, each mesh produces its own.
-	 * @param bReplaceExisting Overwrite existing assets the import would produce instead of failing.
-	 * @param bSave Save the imported assets; otherwise they are left unsaved.
-	 * @param ImportUniformScale Uniform scale applied to the geometry as it is imported, so a file
-	 *        exported in the wrong units is corrected by the one import build rather than by a
-	 *        second build afterwards. Must be greater than zero.
-	 * @param bRecomputeNormals When true, normals in the file are ignored and recomputed; when
-	 *        false, the file's normals are kept.
-	 * @param bImportCollision When true, collision shapes in the file are imported, and a
-	 *        fallback is generated when it has none; when false, the mesh gets no collision.
+	 * @param Options The import options, including whether to replace existing assets and save the
+	 *        result. Each import setting left unset keeps the project's. See FStaticMeshImportOptions.
 	 * @return A pending result that completes with the assets the import produced: the
 	 *         StaticMeshes plus any Materials and Texture2Ds, in no particular order, so filter by
 	 *         type rather than relying on position.
@@ -60,9 +108,7 @@ public:
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "StaticMeshToolset")
 	static UAsyncImportResult* ImportFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		bool bImportMaterials = true, bool bImportTextures = true, bool bCombineMeshes = false,
-		bool bReplaceExisting = false, bool bSave = false, float ImportUniformScale = 1.0f,
-		bool bRecomputeNormals = true, bool bImportCollision = true);
+		const FStaticMeshImportOptions& Options = FStaticMeshImportOptions());
 
 	/**
 	 * Returns the number of LODs in a static mesh asset.

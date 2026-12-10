@@ -26,38 +26,50 @@ namespace
 
 UAsyncImportResult* UStaticMeshToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-	bool bImportMaterials, bool bImportTextures, bool bCombineMeshes,
-	bool bReplaceExisting, bool bSave, float ImportUniformScale, bool bRecomputeNormals, bool bImportCollision)
+	const FStaticMeshImportOptions& Options)
 {
 	using namespace UE::AsyncFunctionResult;
 
-	if (!FMath::IsFinite(ImportUniformScale) || ImportUniformScale <= 0.0f)
+	if (Options.ImportUniformScale.IsSet()
+		&& (!FMath::IsFinite(Options.ImportUniformScale.GetValue()) || Options.ImportUniformScale.GetValue() <= 0.0f))
 	{
 		return MakeErrorResult<UAsyncImportResult>(FString::Printf(
-			TEXT("ImportUniformScale must be a finite number greater than zero, not %g."), ImportUniformScale));
+			TEXT("ImportUniformScale must be a finite number greater than zero, not %g."), Options.ImportUniformScale.GetValue()));
 	}
 
-	return UE::EditorToolset::ImportMeshFile(FolderPath, AssetName, SourceFile, bImportMaterials, bImportTextures,
-		bReplaceExisting, bSave, UStaticMesh::StaticClass(),
-		[bCombineMeshes, ImportUniformScale, bRecomputeNormals, bImportCollision](UInterchangeGenericAssetsPipeline& Pipeline)
+	return UE::EditorToolset::ImportMeshFile(FolderPath, AssetName, SourceFile, Options.bImportMaterials, Options.bImportTextures,
+		Options.bReplaceExisting, Options.bSave, UStaticMesh::StaticClass(),
+		[&Options](UInterchangeGenericAssetsPipeline& Pipeline)
 		{
-			Pipeline.ImportOffsetUniformScale = ImportUniformScale;
+			if (Options.ImportUniformScale.IsSet())
+			{
+				Pipeline.ImportOffsetUniformScale = Options.ImportUniformScale.GetValue();
+			}
 			// Forces the mesh type the way UInterchangeGenericMeshPipeline does for a custom LOD
 			// import, so the project's mesh-type gates cannot leave the import with no StaticMesh.
 			if (Pipeline.CommonMeshesProperties)
 			{
 				Pipeline.CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_StaticMesh;
 				Pipeline.CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
-				Pipeline.CommonMeshesProperties->bRecomputeNormals = bRecomputeNormals;
+				if (Options.bRecomputeNormals.IsSet())
+				{
+					Pipeline.CommonMeshesProperties->bRecomputeNormals = Options.bRecomputeNormals.GetValue();
+				}
 			}
 			if (Pipeline.MeshPipeline)
 			{
-				Pipeline.MeshPipeline->bCollision = bImportCollision;
+				if (Options.bImportCollision.IsSet())
+				{
+					Pipeline.MeshPipeline->bCollision = Options.bImportCollision.GetValue();
+				}
 				Pipeline.MeshPipeline->bImportStaticMeshes = true;
 				Pipeline.MeshPipeline->bImportSkeletalMeshes = false;
-				Pipeline.MeshPipeline->CombineStaticMeshesBehavior = bCombineMeshes
-					? EInterchangeCombineStaticMeshesBehavior::All
-					: EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
+				if (Options.bCombineMeshes.IsSet())
+				{
+					Pipeline.MeshPipeline->CombineStaticMeshesBehavior = Options.bCombineMeshes.GetValue()
+						? EInterchangeCombineStaticMeshesBehavior::All
+						: EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
+				}
 			}
 			if (Pipeline.CommonSkeletalMeshesAndAnimationsProperties)
 			{

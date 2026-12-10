@@ -499,7 +499,7 @@ namespace UE::EditorToolset
 
 	UAsyncImportResult* ImportMeshFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		bool bImportMaterials, bool bImportTextures, bool bReplaceExisting, bool bSave, UClass* MeshClass,
+		TOptional<bool> bImportMaterials, TOptional<bool> bImportTextures, bool bReplaceExisting, bool bSave, UClass* MeshClass,
 		TFunctionRef<void(UInterchangeGenericAssetsPipeline& Pipeline)> Configure)
 	{
 		using namespace UE::AsyncFunctionResult;
@@ -536,10 +536,16 @@ namespace UE::EditorToolset
 
 			if (UInterchangeGenericMaterialPipeline* MaterialPipeline = AssetsPipeline->MaterialPipeline)
 			{
-				MaterialPipeline->bImportMaterials = bImportMaterials;
-				if (MaterialPipeline->TexturePipeline)
+				if (bImportMaterials.IsSet())
 				{
-					MaterialPipeline->TexturePipeline->bImportTextures = bImportMaterials && bImportTextures;
+					MaterialPipeline->bImportMaterials = bImportMaterials.GetValue();
+				}
+				// Textures follow materials, so turning materials off turns them off too, whether or not
+				// the caller set them.
+				if (MaterialPipeline->TexturePipeline && (bImportTextures.IsSet() || (bImportMaterials.IsSet() && !bImportMaterials.GetValue())))
+				{
+					MaterialPipeline->TexturePipeline->bImportTextures = MaterialPipeline->bImportMaterials
+						&& bImportTextures.Get(MaterialPipeline->TexturePipeline->bImportTextures);
 				}
 			}
 			Configure(*AssetsPipeline);

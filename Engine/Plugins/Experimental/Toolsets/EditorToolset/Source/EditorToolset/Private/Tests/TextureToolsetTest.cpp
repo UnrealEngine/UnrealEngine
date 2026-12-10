@@ -13,6 +13,9 @@
 #include "ImageCore.h"
 #include "IImageWrapperModule.h"
 #include "ImportTestHelpers.h"
+#include "InterchangeGenericAssetsPipeline.h"
+#include "InterchangeGenericMaterialPipeline.h"
+#include "InterchangeGenericTexturePipeline.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
@@ -37,15 +40,24 @@
 
 namespace TextureToolsetTest
 {
+	/** Import options that replace an existing texture and save the result as given, and set nothing else. */
+	FTextureImportOptions TextureSpecOptions(bool bReplaceExisting = false, bool bSave = false)
+	{
+		FTextureImportOptions Options;
+		Options.bReplaceExisting = bReplaceExisting;
+		Options.bSave = bSave;
+		return Options;
+	}
+
 	class FTextureAssetSandbox : public FTestAssetSandbox
 	{
 	public:
 		FTextureAssetSandbox() : FTestAssetSandbox(TEXT("TextureToolsetSpecTemp")) {}
 
 		/** Starts importing a file from disk under a name unique to this sandbox. */
-		UAsyncImportResult* ImportTexture(const FString& SourceFile)
+		UAsyncImportResult* ImportTexture(const FString& SourceFile, const FTextureImportOptions& Options = FTextureImportOptions())
 		{
-			return UTextureToolset::ImportFile(Folder(), UniqueName(TEXT("TextureToolsetSpecFixture")), SourceFile);
+			return UTextureToolset::ImportFile(Folder(), UniqueName(TEXT("TextureToolsetSpecFixture")), SourceFile, Options);
 		}
 
 		/** Resolves a completed import's first produced object as a Texture2D. */
@@ -75,9 +87,10 @@ BEGIN_DEFINE_SPEC(FTextureToolsetSpec, "AIAssistant.Toolsets.EditorToolset.Textu
 	// Imports SourceFile via Sandbox, waits for the import to complete (ImportFile is async), then
 	// runs Body with the resulting Texture2D (null on failure) and the completed result.
 	void ImportTextureThen(
-		const FString& SourceFile, TFunction<void(UTexture2D* Texture, UAsyncImportResult* Result)> Body)
+		const FString& SourceFile, TFunction<void(UTexture2D* Texture, UAsyncImportResult* Result)> Body,
+		const FTextureImportOptions& Options = FTextureImportOptions())
 	{
-		TStrongObjectPtr<UAsyncImportResult> StrongResult(Sandbox->ImportTexture(SourceFile));
+		TStrongObjectPtr<UAsyncImportResult> StrongResult(Sandbox->ImportTexture(SourceFile, Options));
 		AddCommand(new FFunctionLatentCommand(
 			[this, StrongResult, Body]() mutable -> bool
 			{
@@ -244,6 +257,86 @@ void FTextureToolsetSpec::Define()
 			});
 		});
 
+		It(TEXT("imports a non-power-of-two image only when bAllowNonPowerOfTwo is not false"), [this]()
+		{
+			const FString TgaPath = WriteTgaFile(6, 10, false);
+			for (const bool bAllow : {true, false})
+			{
+				FTextureImportOptions Options;
+				Options.bAllowNonPowerOfTwo = bAllow;
+				ImportTextureThen(TgaPath, [this, bAllow](UTexture2D* Texture, UAsyncImportResult* Result)
+				{
+					TestEqual(TEXT("Texture is imported only when non-power-of-two sizes are allowed"), Texture != nullptr, bAllow);
+					if (!bAllow)
+					{
+						TestFalse(TEXT("Rejecting reports why"), Result->Error.IsEmpty());
+					}
+				}, Options);
+			}
+		});
+
+		It(TEXT("keeps the project's pipeline settings for options that are not set"), [this]()
+		{
+			// The project's texture pipeline stands alone in one stack and sits in the generic
+			// assets pipeline in another, and both need to be reached.
+			for (const bool bInAssetsPipeline : {false, true})
+			{
+				// A file of its own for each import, as the generic assets pipeline names the asset after the
+				// file and not after the name given, so imports of a shared file would claim the same asset.
+				const FString KeptPath = WriteTgaFile(6, 10, false);
+				const FString OverriddenPath = WriteTgaFile(6, 10, false);
+				UInterchangePipelineBase* Project = nullptr;
+				UInterchangeGenericTexturePipeline* TexturePipeline = nullptr;
+				if (bInAssetsPipeline)
+				{
+					UInterchangeGenericAssetsPipeline* AssetsPipeline = NewObject<UInterchangeGenericAssetsPipeline>(GetTransientPackage());
+					if (!TestNotNull(TEXT("Assets pipeline has material settings"), AssetsPipeline->MaterialPipeline.Get()))
+					{
+						return;
+					}
+					TexturePipeline = AssetsPipeline->MaterialPipeline->TexturePipeline.Get();
+					Project = AssetsPipeline;
+				}
+				else
+				{
+					TexturePipeline = NewObject<UInterchangeGenericTexturePipeline>(GetTransientPackage());
+					Project = TexturePipeline;
+				}
+				if (!TestNotNull(TEXT("Pipeline has texture settings"), TexturePipeline))
+				{
+					return;
+				}
+				// A project that rejects sizes that are not a power of two, which the option can allow.
+				TexturePipeline->bAllowNonPowerOfTwo = false;
+
+				FTextureImportOptions Overrides;
+				Overrides.bAllowNonPowerOfTwo = true;
+
+				UAsyncImportResult* Kept = nullptr;
+				UAsyncImportResult* Overridden = nullptr;
+				{
+					UE::EditorToolset::Testing::FScopedImportPipelineStack ProjectStack(KeptPath, TArray<UInterchangePipelineBase*>{Project});
+					if (!TestTrue(TEXT("The project's stack for the file can be replaced"), ProjectStack.IsValid()))
+					{
+						return;
+					}
+					Kept = UTextureToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Kept")), KeptPath);
+					Overridden = UTextureToolset::ImportFile(
+						Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Overridden")), OverriddenPath, Overrides);
+				}
+
+				const TCHAR* Shape = bInAssetsPipeline ? TEXT("in the assets pipeline") : TEXT("standing alone");
+				WaitForImportThen(Kept, [this, Shape](UAsyncImportResult* Result)
+				{
+					TestNull(*FString::Printf(TEXT("The project's setting is kept, texture pipeline %s"), Shape), Sandbox->Resolve(Result->Value));
+				});
+				WaitForImportThen(Overridden, [this, Shape](UAsyncImportResult* Result)
+				{
+					TestNotNull(*FString::Printf(TEXT("The option overrides the project's setting, texture pipeline %s (error: '%s', assets: %d)"), Shape, *Result->Error, Result->Value.Num()), Sandbox->Resolve(Result->Value));
+				});
+			}
+		});
+
 		It(TEXT("rejects file extensions TextureFactory does not declare"), [this]()
 		{
 			const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("TextureToolsetSpecBad-"), TEXT(".txt"));
@@ -320,7 +413,7 @@ void FTextureToolsetSpec::Define()
 					TestTrue(TEXT("Second import without the flag fails"), Blocked->Error.Contains(TEXT("already exists")));
 					TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
 
-					WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, NewTga, /*bReplaceExisting=*/true),
+					WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, NewTga, TextureToolsetTest::TextureSpecOptions(/*bReplaceExisting=*/true)),
 						[this, Original](UAsyncImportResult* Replaced)
 						{
 							TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
@@ -340,7 +433,7 @@ void FTextureToolsetSpec::Define()
 			}
 
 			UAsyncImportResult* Result = UTextureToolset::ImportFile(
-				Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), /*bReplaceExisting=*/true);
+				Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), TextureToolsetTest::TextureSpecOptions(/*bReplaceExisting=*/true));
 			TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
 			TestTrue(TEXT("Blueprint is untouched"), IsValid(Blocker));
 		});
@@ -359,7 +452,7 @@ void FTextureToolsetSpec::Define()
 				return;
 			}
 
-			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), /*bReplaceExisting=*/true),
+			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), TextureToolsetTest::TextureSpecOptions(/*bReplaceExisting=*/true)),
 				[this, RenderTarget](UAsyncImportResult* Result)
 				{
 					TestFalse(TEXT("Import reports an error"), Result->Error.IsEmpty());
@@ -376,7 +469,7 @@ void FTextureToolsetSpec::Define()
 			}
 
 			UAsyncImportResult* Result = UTextureToolset::ImportFile(
-				Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), /*bReplaceExisting=*/true);
+				Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), TextureToolsetTest::TextureSpecOptions(/*bReplaceExisting=*/true));
 			TestTrue(TEXT("Folder clash raises"), Result->Error.Contains(TEXT("already exists as a folder")));
 		});
 
@@ -391,8 +484,7 @@ void FTextureToolsetSpec::Define()
 						TestTrue(TEXT("Left dirty"), Unsaved->Value[0]->GetPackage()->IsDirty());
 					}
 				});
-			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Saved")), TgaPath,
-				/*bReplaceExisting=*/false, /*bSave=*/true),
+			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Saved")), TgaPath, TextureToolsetTest::TextureSpecOptions(/*bReplaceExisting=*/false, /*bSave=*/true)),
 				[this](UAsyncImportResult* Saved)
 				{
 					if (TestEqual(TEXT("Saved import succeeds"), Saved->Value.Num(), 1))
@@ -409,7 +501,7 @@ void FTextureToolsetSpec::Define()
 			UE::EditorToolset::Testing::AddExpectedSaveFailureErrors(*this);
 			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SaveFails"));
 			const FString TgaPath = WriteTgaFile(4, 8, false);
-			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, TgaPath, /*bReplaceExisting=*/false, /*bSave=*/true),
+			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, TgaPath, TextureToolsetTest::TextureSpecOptions(/*bReplaceExisting=*/false, /*bSave=*/true)),
 				[this, AssetName, TgaPath](UAsyncImportResult* First)
 				{
 					UTexture2D* Texture = Sandbox->Resolve(First->Value);
@@ -418,7 +510,7 @@ void FTextureToolsetSpec::Define()
 						return;
 					}
 
-					WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, TgaPath, /*bReplaceExisting=*/true, /*bSave=*/true),
+					WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, TgaPath, TextureToolsetTest::TextureSpecOptions(/*bReplaceExisting=*/true, /*bSave=*/true)),
 						[this, Texture](UAsyncImportResult* Second)
 						{
 							UE::EditorToolset::Testing::SetPackageFileReadOnly(Texture, false);

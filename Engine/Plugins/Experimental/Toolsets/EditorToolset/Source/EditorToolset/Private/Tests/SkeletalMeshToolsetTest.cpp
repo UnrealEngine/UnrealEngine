@@ -9,6 +9,10 @@
 #include "Engine/StaticMesh.h"
 #include "Exporters/Exporter.h"
 #include "ImportTestHelpers.h"
+#include "InterchangeGenericAnimationPipeline.h"
+#include "InterchangeGenericAssetsPipeline.h"
+#include "InterchangeGenericMaterialPipeline.h"
+#include "InterchangeGenericMeshPipeline.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
@@ -211,12 +215,24 @@ BEGIN_DEFINE_SPEC(FSkeletalMeshToolsetSpec, "AIAssistant.Toolsets.EditorToolset.
 		return FbxPath;
 	}
 
+	// A small import: no materials, textures, animations or physics asset, whatever the project has.
+	static FSkeletalMeshImportOptions BaseOptions()
+	{
+		FSkeletalMeshImportOptions Options;
+		Options.bImportMaterials = false;
+		Options.bImportTextures = false;
+		Options.bImportAnimations = false;
+		Options.bCreatePhysicsAsset = false;
+		return Options;
+	}
+
 	// Imports GetFbxPath() into the sandbox folder as AssetName with the given flags.
 	UAsyncImportResult* ImportFbx(const FString& AssetName, bool bReplaceExisting, bool bSave)
 	{
-		return USkeletalMeshToolset::ImportFile(Sandbox->Folder(), AssetName, GetFbxPath(), /*Skeleton=*/nullptr,
-			/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bImportAnimations=*/false,
-			/*bCreatePhysicsAsset=*/false, bReplaceExisting, bSave);
+		FSkeletalMeshImportOptions Options = BaseOptions();
+		Options.bReplaceExisting = bReplaceExisting;
+		Options.bSave = bSave;
+		return USkeletalMeshToolset::ImportFile(Sandbox->Folder(), AssetName, GetFbxPath(), /*Skeleton=*/nullptr, Options);
 	}
 
 	FString FbxPath;
@@ -260,6 +276,115 @@ void FSkeletalMeshToolsetSpec::Define()
 					TestTrue(TEXT("No error"), Result->Error.IsEmpty());
 					TestNotNull(TEXT("Is a SkeletalMesh"), FindSkeletalMesh(Result));
 				});
+		});
+
+		It(TEXT("keeps the project's pipeline settings for options that are not set"), [this]()
+		{
+			UInterchangeGenericAssetsPipeline* Project = NewObject<UInterchangeGenericAssetsPipeline>(GetTransientPackage());
+			if (!TestNotNull(TEXT("Pipeline has mesh settings"), Project->MeshPipeline.Get())
+				|| !TestNotNull(TEXT("Pipeline has material settings"), Project->MaterialPipeline.Get())
+				|| !TestNotNull(TEXT("Pipeline has animation settings"), Project->AnimationPipeline.Get()))
+			{
+				return;
+			}
+			// A project that makes a physics asset, which the options here can turn off. Neither
+			// materials nor animations are wanted, to keep the import small.
+			Project->MeshPipeline->bCreatePhysicsAsset = true;
+			Project->MaterialPipeline->bImportMaterials = false;
+			Project->AnimationPipeline->bImportAnimations = false;
+
+			FSkeletalMeshImportOptions Overrides;
+			Overrides.bCreatePhysicsAsset = false;
+
+			UAsyncImportResult* Kept = nullptr;
+			UAsyncImportResult* Overridden = nullptr;
+			{
+				UE::EditorToolset::Testing::FScopedImportPipelineStack ProjectStack(GetFbxPath(), TArray<UInterchangePipelineBase*>{Project});
+				if (!TestTrue(TEXT("The project's stack for the file can be replaced"), ProjectStack.IsValid()))
+				{
+					return;
+				}
+				Kept = USkeletalMeshToolset::ImportFile(
+					Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Kept")), GetFbxPath());
+				Overridden = USkeletalMeshToolset::ImportFile(
+					Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Overridden")), GetFbxPath(), /*Skeleton=*/nullptr, Overrides);
+			}
+
+			auto HasPhysicsAsset = [](const UAsyncImportResult* Result)
+			{
+				return Result->Value.ContainsByPredicate([](const TObjectPtr<UObject>& Object) { return Object && Object->IsA<UPhysicsAsset>(); });
+			};
+			WaitForImportThen(Kept, [this, HasPhysicsAsset](UAsyncImportResult* Result)
+			{
+				if (TestNotNull(TEXT("Import without options succeeds"), FindSkeletalMesh(Result)))
+				{
+					TestTrue(TEXT("Physics asset creation follows the project"), HasPhysicsAsset(Result));
+				}
+			});
+			WaitForImportThen(Overridden, [this, HasPhysicsAsset](UAsyncImportResult* Result)
+			{
+				if (TestNotNull(TEXT("Import with options succeeds"), FindSkeletalMesh(Result)))
+				{
+					TestFalse(TEXT("Physics asset creation follows the option"), HasPhysicsAsset(Result));
+				}
+			});
+		});
+
+		It(TEXT("scales the geometry by ImportUniformScale"), [this]()
+		{
+			WaitForImportThen(ImportFbx(FTestAssetSandbox::UniqueName(TEXT("Unscaled")), /*bReplaceExisting=*/false, /*bSave=*/false),
+				[this](UAsyncImportResult* Unscaled)
+				{
+					USkeletalMesh* Plain = FindSkeletalMesh(Unscaled);
+					if (!TestNotNull(TEXT("Unscaled import succeeds"), Plain))
+					{
+						return;
+					}
+					const double PlainWidth = USkeletalMeshToolset::GetBounds(Plain).BoxExtent.X;
+
+					FSkeletalMeshImportOptions ScaledOptions = BaseOptions();
+					ScaledOptions.ImportUniformScale = 2.0f;
+					WaitForImportThen(USkeletalMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Scaled")),
+						GetFbxPath(), /*Skeleton=*/nullptr, ScaledOptions),
+						[this, PlainWidth](UAsyncImportResult* Scaled)
+						{
+							USkeletalMesh* Mesh = FindSkeletalMesh(Scaled);
+							if (TestNotNull(TEXT("Scaled import succeeds"), Mesh))
+							{
+								TestEqual(TEXT("Width doubles"), USkeletalMeshToolset::GetBounds(Mesh).BoxExtent.X, PlainWidth * 2.0, PlainWidth * 0.01);
+							}
+						});
+				});
+		});
+
+		It(TEXT("rejects an ImportUniformScale that is not above zero"), [this]()
+		{
+			for (const float BadScale : {0.0f, -1.0f})
+			{
+				FSkeletalMeshImportOptions BadOptions = BaseOptions();
+				BadOptions.ImportUniformScale = BadScale;
+				UAsyncImportResult* Result = USkeletalMeshToolset::ImportFile(
+					Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("BadScale")), GetFbxPath(), /*Skeleton=*/nullptr, BadOptions);
+				TestTrue(TEXT("Names the option"), Result->Error.Contains(TEXT("ImportUniformScale")));
+			}
+		});
+
+		It(TEXT("imports with bUseT0AsRefPose either way"), [this]()
+		{
+			// The default mesh's frame-0 pose matches its bind pose, so the setting has no effect to
+			// observe here; this checks that the option is accepted and does not break the import.
+			for (const bool bUseT0 : {false, true})
+			{
+				FSkeletalMeshImportOptions Options = BaseOptions();
+				Options.bUseT0AsRefPose = bUseT0;
+				WaitForImportThen(USkeletalMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("T0")),
+					GetFbxPath(), /*Skeleton=*/nullptr, Options),
+					[this, bUseT0](UAsyncImportResult* Result)
+					{
+						TestTrue(*FString::Printf(TEXT("No error with bUseT0AsRefPose %d"), bUseT0), Result->Error.IsEmpty());
+						TestNotNull(*FString::Printf(TEXT("Is a SkeletalMesh with bUseT0AsRefPose %d"), bUseT0), FindSkeletalMesh(Result));
+					});
+			}
 		});
 
 		It(TEXT("rejects file extensions Interchange cannot import as meshes"), [this]()

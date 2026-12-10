@@ -6,11 +6,36 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CoreMinimal.h"
+#include "InterchangeProjectSettings.h"
+#include "UObject/StrongObjectPtr.h"
 
 class FAutomationTestBase;
+class UInterchangePipelineBase;
 
 namespace UE::EditorToolset::Testing
 {
+	/**
+	 * For as long as it lives, makes the project's default Interchange pipeline stack for
+	 * SourceFile consist of Pipelines, so a test can give the project a setting of its own and see
+	 * whether an import keeps it. Imports copy the stack when they start, so the scope need only
+	 * cover starting them. The change is in memory only, not saved, and is undone on destruction.
+	 */
+	class FScopedImportPipelineStack
+	{
+	public:
+		FScopedImportPipelineStack(const FString& SourceFile, const TArray<UInterchangePipelineBase*>& Pipelines);
+		~FScopedImportPipelineStack();
+
+		/** False if the project has no default stack for SourceFile to replace the pipelines of. */
+		bool IsValid() const { return bReplaced; }
+
+	private:
+		FName StackName;
+		FInterchangePipelineStack OriginalStack;
+		TArray<TStrongObjectPtr<UInterchangePipelineBase>> Pipelines;
+		bool bReplaced = false;
+	};
+
 	/** Writes Content to a new uniquely named file under the project's Intermediate directory and returns its path. */
 	FString WriteTempFile(const FString& Prefix, const FString& Extension, const FString& Content);
 
