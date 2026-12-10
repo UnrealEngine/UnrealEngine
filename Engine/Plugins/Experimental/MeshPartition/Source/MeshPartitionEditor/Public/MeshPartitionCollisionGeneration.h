@@ -121,6 +121,38 @@ namespace UE::MeshPartition::Collision
 		UPROPERTY(EditAnywhere, Category = "Simplification|DensityWeightChannel", meta = (EditCondition = "bUseDensityWeightChannel"))
 		EAccuracyScaleCombine CombineWithNormalScale = EAccuracyScaleCombine::MostAccurate;
 
+
+		// Fraction to move simplified collision outward on steep surfaces (walls) toward containing the original surface.
+		// 0 = no movement, 1 = attempt to fully contain the surface. Does not move collision at the mesh boundary.
+		UPROPERTY(EditAnywhere, Category = "Simplification", meta = (ClampMin = 0, ClampMax = 1))
+		float ContainSurfaceAmount = 0.f;
+
+		// Angle where outward movement starts to fade in (in degrees, between surface normal and mesh partition +Z)
+		UPROPERTY(EditAnywhere, Category = "Simplification|ContainSurface", meta = (EditCondition = "ContainSurfaceAmount > 0", ClampMin = 0, ClampMax = 180, Units = Degrees))
+		float ContainSurfaceFadeInFromNormalAngle = 45.f;
+
+		// Angle where outward movement reaches the full ContainSurfaceAmount (in degrees, between surface normal and mesh partition +Z)
+		UPROPERTY(EditAnywhere, Category = "Simplification|ContainSurface", meta = (EditCondition = "ContainSurfaceAmount > 0", ClampMin = 0, ClampMax = 180, Units = Degrees))
+		float ContainSurfaceFadeInToNormalAngle = 60.f;
+
+		// Angle where outward movement starts to fade out, for overhangs and ceilings (in degrees, between surface normal and mesh partition +Z)
+		UPROPERTY(EditAnywhere, Category = "Simplification|ContainSurface", meta = (EditCondition = "ContainSurfaceAmount > 0", ClampMin = 0, ClampMax = 180, Units = Degrees))
+		float ContainSurfaceFadeOutFromNormalAngle = 100.f;
+
+		// Angle where outward movement stops (in degrees, between surface normal and mesh partition +Z)
+		UPROPERTY(EditAnywhere, Category = "Simplification|ContainSurface", meta = (EditCondition = "ContainSurfaceAmount > 0", ClampMin = 0, ClampMax = 180, Units = Degrees))
+		float ContainSurfaceFadeOutToNormalAngle = 130.f;
+
+		// Limit on how far collision moves outward. Also the distance from collision within which it looks for surface to contain.
+		UPROPERTY(EditAnywhere, Category = "Simplification|ContainSurface", meta = (EditCondition = "ContainSurfaceAmount > 0", ClampMin = 0, Units = "cm"))
+		float ContainSurfaceMaxOffset = 20.f;
+
+		// Target distance in front of the original surface that collision moves toward (before scaling down by ContainSurfaceAmount and angle-based fading).
+		// E.g. with ContainSurfaceAmount=1, collision on walls attempts to just contain the surface at 0, and to stay at least 5 cm in front of it at 5.
+		// Counts toward ContainSurfaceMaxOffset.
+		UPROPERTY(EditAnywhere, Category = "Simplification|ContainSurface", meta = (EditCondition = "ContainSurfaceAmount > 0", ClampMin = 0, Units = "cm"))
+		float ContainSurfaceMargin = 0.f;
+
 		// Whether the channel is set to something that would actually change the result
 		bool HasDensityWeightEffect() const
 		{

@@ -15,7 +15,9 @@
 #include "MeshConstraintsUtil.h"
 #include "Operations/MeshClusterSimplifier.h"
 #include "Operations/MeshIsoCurves.h"
+#include "Operations/OffsetMeshToContainPoints.h"
 #include "ProjectionTargets.h"
+#include "VectorUtil.h"
 
 #include "ProfilingDebugging/ScopedTimers.h"
 
@@ -312,6 +314,32 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 			return true;
 		}
 		return false;
+	}
+
+	// Removes triangles that the physics system reports as degenerate geometry
+	void RemoveDegenerateTriangles(FTriMeshCollisionData& CollisionData)
+	{
+		const bool bHasMaterials = !CollisionData.MaterialIndices.IsEmpty();
+		int32 NumKept = 0;
+		for (int32 Index = 0; Index < CollisionData.Indices.Num(); ++Index)
+		{
+			const FTriIndices Triangle = CollisionData.Indices[Index];
+			if (ChaosIsDegenTri(CollisionData.Vertices[Triangle.v0], CollisionData.Vertices[Triangle.v1], CollisionData.Vertices[Triangle.v2]))
+			{
+				continue;
+			}
+			CollisionData.Indices[NumKept] = Triangle;
+			if (bHasMaterials)
+			{
+				CollisionData.MaterialIndices[NumKept] = CollisionData.MaterialIndices[Index];
+			}
+			++NumKept;
+		}
+		CollisionData.Indices.SetNum(NumKept);
+		if (bHasMaterials)
+		{
+			CollisionData.MaterialIndices.SetNum(NumKept);
+		}
 	}
 
 	void DynamicMeshToCollisionMeshData(UE::Geometry::FDynamicMesh3& Mesh, FTriMeshCollisionData& CollisionData, bool bCopyMaterialIDs)
@@ -738,6 +766,92 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 		}
 		return MatSet.Array();
 	}
+
+	// @return For each vertex of CollisionMesh, the normal of its triangle that faces furthest from +Z. Zero for a vertex with no triangle.
+	TArray<FVector3f> GetSteepestTriangleNormals(const FTriMeshCollisionData& CollisionMesh)
+	{
+		using namespace UE::Geometry;
+
+		TArray<FVector3f> Normals;
+		Normals.SetNumZeroed(CollisionMesh.Vertices.Num());
+		TArray<double> UpDots;
+		UpDots.Init(TNumericLimits<double>::Max(), CollisionMesh.Vertices.Num());
+		for (const FTriIndices& Triangle : CollisionMesh.Indices)
+		{
+			const FVector3d Normal = VectorUtil::Normal((FVector3d)CollisionMesh.Vertices[Triangle.v0], (FVector3d)CollisionMesh.Vertices[Triangle.v1], (FVector3d)CollisionMesh.Vertices[Triangle.v2]);
+			if (Normal.IsZero())
+			{
+				continue;
+			}
+			const double UpDot = Normal.Z;
+			for (int32 VID : { Triangle.v0, Triangle.v1, Triangle.v2 })
+			{
+				if (UpDot < UpDots[VID])
+				{
+					UpDots[VID] = UpDot;
+					Normals[VID] = (FVector3f)Normal;
+				}
+			}
+		}
+		return Normals;
+	}
+
+	// Moves the simplified collision mesh outward to contain the surface points on steep surfaces.
+	// SurfacePositions are the vertices of the unsimplified collision mesh. SurfaceNormals are their normals from GetSteepestTriangleNormals.
+	void OffsetCollisionToContainSurface(FTriMeshCollisionData& CollisionMesh, TConstArrayView<FVector3f> SurfacePositions, TConstArrayView<FVector3f> SurfaceNormals,
+		const UE::MeshPartition::Collision::FCollisionSimplificationSettings& Settings)
+	{
+		using namespace UE::Geometry;
+		check(SurfacePositions.Num() == SurfaceNormals.Num());
+
+		const float FadeInFromAngle = FMath::Min(Settings.ContainSurfaceFadeInFromNormalAngle, Settings.ContainSurfaceFadeInToNormalAngle);
+		const float FadeInToAngle = FMath::Max(Settings.ContainSurfaceFadeInFromNormalAngle, Settings.ContainSurfaceFadeInToNormalAngle);
+		const float FadeOutFromAngle = FMath::Min(Settings.ContainSurfaceFadeOutFromNormalAngle, Settings.ContainSurfaceFadeOutToNormalAngle);
+		const float FadeOutToAngle = FMath::Max(Settings.ContainSurfaceFadeOutFromNormalAngle, Settings.ContainSurfaceFadeOutToNormalAngle);
+		const FVector2d FadeInCosRange(CosDegrees(FadeInToAngle), CosDegrees(FadeInFromAngle));
+		const FVector2d FadeOutCosRange(CosDegrees(FadeOutToAngle), CosDegrees(FadeOutFromAngle));
+		// @return 0 up to the fade in From angle, 1 between the fade in To and fade out From angles, 0 from the fade out To angle
+		auto GetSteepness = [&FadeInCosRange, &FadeOutCosRange](double NormalZ) -> double
+		{
+			const double FadeIn = FMath::GetMappedRangeValueClamped<double>(FadeInCosRange, { 1., 0. }, NormalZ);
+			const double FadeOut = FMath::GetMappedRangeValueClamped<double>(FadeOutCosRange, { 0., 1. }, NormalZ);
+			return FMath::Min(FadeIn, FadeOut);
+		};
+		const double Amount = (double)Settings.ContainSurfaceAmount;
+		const double Margin = (double)Settings.ContainSurfaceMargin;
+
+		FOffsetMeshToContainPoints OffsetOp;
+		OffsetOp.MaxOffset = (double)Settings.ContainSurfaceMaxOffset;
+		// Ignore surface points further away than collision can move. A point inside collision can be up to Margin away and still need a move.
+		OffsetOp.MaxPointDistance = FMath::Max(OffsetOp.MaxOffset, Margin);
+		// Keep the boundary matching neighboring sections
+		OffsetOp.bFixBoundaryVertices = true;
+		// Only move collision triangles that are steep themselves
+		OffsetOp.TriangleContainScaleF = [&CollisionMesh, &GetSteepness](int32 TID)
+		{
+			const FTriIndices& Triangle = CollisionMesh.Indices[TID];
+			return GetSteepness(VectorUtil::Normal((FVector3d)CollisionMesh.Vertices[Triangle.v0], (FVector3d)CollisionMesh.Vertices[Triangle.v1], (FVector3d)CollisionMesh.Vertices[Triangle.v2]).Z);
+		};
+		TArray<FVector3d> MovedPositions;
+		OffsetOp.Apply(GetCollisionMeshAdapter(&CollisionMesh), MovedPositions, SurfacePositions.Num(), [&SurfacePositions, &SurfaceNormals, &GetSteepness, Amount, Margin](int32 PointIndex) -> FOffsetMeshToContainPoints::FPoint
+		{
+			FOffsetMeshToContainPoints::FPoint Point{ (FVector3d)SurfacePositions[PointIndex], (FVector3d)SurfaceNormals[PointIndex] };
+			Point.Margin = Margin;
+			Point.ContainFraction = 0.;
+			if (!Point.Normal.IsZero())
+			{
+				Point.ContainFraction = Amount * GetSteepness(Point.Normal.Z);
+			}
+			return Point;
+		});
+
+		for (int32 VID = 0; VID < CollisionMesh.Vertices.Num(); ++VID)
+		{
+			CollisionMesh.Vertices[VID] = (FVector3f)MovedPositions[VID];
+		}
+		UE_LOGF(LogMegaMeshEditor, Verbose, "ConvertMeshToComplexCollision: Moved %d of %d collision verts outward to contain the surface, %d stopped at the max offset",
+			OffsetOp.NumMovedVertices, CollisionMesh.Vertices.Num(), OffsetOp.NumClampedVertices);
+	}
 }
 
 
@@ -768,6 +882,19 @@ namespace UE::MeshPartition::Collision
 				Dependencies += AccuracyScaleAtZeroWeight;
 				Dependencies += AccuracyScaleAtFullWeight;
 				Dependencies += CombineWithNormalScale;
+			}
+			if (ContainSurfaceAmount > 0.f)
+			{
+				Dependencies += ContainSurfaceAmount;
+				Dependencies += ContainSurfaceFadeInFromNormalAngle;
+				Dependencies += ContainSurfaceFadeInToNormalAngle;
+				Dependencies += ContainSurfaceFadeOutFromNormalAngle;
+				Dependencies += ContainSurfaceFadeOutToNormalAngle;
+				Dependencies += ContainSurfaceMaxOffset;
+				Dependencies += ContainSurfaceMargin;
+				// Version key for the contain surface pass, to be bumped with changes to it
+				static FGuid ContainSurfaceVersionKey(TEXT("aeaafc19-3884-4d8f-9db5-8ab663d6a56e"));
+				Dependencies += ContainSurfaceVersionKey;
 			}
 			// Version key to allow experimentation w/ the underlying methods, to be bumped with algorithm changes
 			static constexpr FGuid SimplificationVersionKey(TEXT("eca20698-b25e-4e08-8e93-887db53263fd"));
@@ -814,6 +941,16 @@ namespace UE::MeshPartition::Collision
 			
 			Timer.Stop();
 			UE_LOGF(LogMegaMeshEditor, Verbose, "CutConvertMeshToComplexCollision: Prepared collision data, %.2f seconds, %d verts / %d tris", Time, MeshCollisionData.Vertices.Num(), MeshCollisionData.Indices.Num());
+		}
+
+		const bool bContainSurface = SimplifySettings.ContainSurfaceAmount > 0.f && (bApplyQEMSimplify || bApplyClusterSimplify);
+		// Vertices of the unsimplified collision mesh
+		TArray<FVector3f> SurfacePositions;
+		TArray<FVector3f> SurfaceNormals;
+		if (bContainSurface)
+		{
+			SurfacePositions = MeshCollisionData.Vertices;
+			SurfaceNormals = GetSteepestTriangleNormals(MeshCollisionData);
 		}
 
 		if (bApplyQEMSimplify)
@@ -927,6 +1064,14 @@ namespace UE::MeshPartition::Collision
 
 			UE_LOGF(LogMegaMeshEditor, Verbose, "ConvertMeshToComplexCollision: Prepared collision data. %d verts / %d tris", MeshCollisionData.Vertices.Num(), MeshCollisionData.Indices.Num());
 		}
+
+		if (bContainSurface)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ConvertMeshToCollisionData::ContainSurface);
+			OffsetCollisionToContainSurface(MeshCollisionData, SurfacePositions, SurfaceNormals, SimplifySettings);
+			RemoveDegenerateTriangles(MeshCollisionData);
+		}
+
 		// Compact the material IDs, transferring any used physical materials to the result
 		CompactMaterialIndices(MeshCollisionData, ReferencePhysicalMaterials, CollisionData.PhysicalMaterials);
 
