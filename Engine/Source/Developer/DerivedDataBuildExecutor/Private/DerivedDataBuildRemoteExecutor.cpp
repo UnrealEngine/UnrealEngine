@@ -26,6 +26,7 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
@@ -87,6 +88,7 @@ namespace DDCRemoteExecTrace
 	{
 		PreResolveFailed      = 0,
 		InFlightLimitReached  = 1,
+		QueueUnavailable      = 2,
 	};
 
 	enum class EFinalStatus : uint8
@@ -110,6 +112,13 @@ UE_TRACE_EVENT_END()
 UE_TRACE_EVENT_BEGIN(DDCRemoteExec, HeuristicRejected, NoSync)
 	UE_TRACE_EVENT_FIELD(uint32, RequestId)
 	UE_TRACE_EVENT_FIELD(uint8, Reason)
+UE_TRACE_EVENT_END()
+
+// The request did not submit its action: it waits for the result of an identical action that the
+// request PrimaryRequestId has on its way to the server or running there.
+UE_TRACE_EVENT_BEGIN(DDCRemoteExec, ActionJoined, NoSync)
+	UE_TRACE_EVENT_FIELD(uint32, RequestId)
+	UE_TRACE_EVENT_FIELD(uint32, PrimaryRequestId)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(DDCRemoteExec, WorkerCheck, NoSync)
@@ -214,15 +223,32 @@ class FRemoteBuildWorkerExecutor;
  * Thin client for the new queue-oriented Zen Structured Compute API.
  *
  * Endpoints used:
- *   POST   /compute/queues/remote                     (idempotent queue create)
- *   POST   /compute/queues/{token}/jobs?priority=N    (submit one action package)
- *   GET    /compute/queues/{token}/completed          (batched completion poll)
- *   GET    /compute/queues/{token}/jobs/{lsn}         (fetch one result package)
- *   POST   /compute/queues/{token}/drain              (graceful shutdown)
+ *   POST   /compute/queues/remote                              (idempotent queue create)
+ *   POST   /compute/queues/{token}/jobs/{worker}?priority=N    (submit one action package to a worker)
+ *   GET    /compute/queues/{token}/completed                   (batched completion poll)
+ *   GET    /compute/queues/{token}/jobs/{lsn}                  (fetch one result package)
+ *   POST   /compute/queues/{token}/results                     (fetch a batch of result packages)
+ *   DELETE /compute/queues/{token}/jobs/{lsn}                  (cancel one action)
+ *   DELETE /compute/queues/{token}                             (cancel the queue and its actions)
  *
  * The queue token is a 24-char lowercase hex OID returned by the create call. It is
  * idempotency-key-stable: re-creating with the same key returns the same token until the
  * queue is destroyed or expires (server-side ~15 min idle).
+ *
+ * An action is submitted to the worker that the request registered, by its descriptor hash, so
+ * the server does not pick a worker by the action's function. That route answers 404 without a
+ * body when the server does not have the worker, which is the case after the server restarts.
+ * A 404 with a `need` list names attachments that the action lacks.
+ *
+ * The result of an action stays listed by the completion poll until it is fetched, and that
+ * includes an action that was cancelled.
+ *
+ * The server answers 410 on every token route once the queue behind the token is gone. On the
+ * routes that fetch, that is the only meaning of 410, and 404 means that the queue has no such
+ * result. The submit route also answers 410 for a queue that still exists and no longer takes
+ * work, because it was cancelled or is draining. Such a queue keeps answering the completion
+ * poll, and creating a queue with its idempotency key returns a replacement. Servers that
+ * predate 410 answered 404 to the completion poll for a queue that is gone.
  *
  * All operations are blocking; callers run them off the main thread.
  */
@@ -236,11 +262,40 @@ public:
 		TransportFailure
 	};
 
-	/** The endpoint must be the one that the pool sends to, and must outlive this client. */
-	FZenQueueClient(const UE::Zen::FZenServiceEndpoint& InEndpoint, UE::Zen::FZenHttpRequestPool& InPool, FString InIdempotencyKey)
+	enum class ECreateResult : uint8
+	{
+		Created,		// a token is established
+		Unavailable,	// the server gave no answer, or one that may differ later; worth trying again
+		Refused			// the configuration or the server rules the queue out; trying again will not help
+	};
+
+	enum class ESubmitResult : uint8
+	{
+		Ok,
+		WorkerMissing,	// the server does not have the worker; register it and submit again
+		Failed
+	};
+
+	/** A result package and the status that the server answered for it. The package is null unless the status is 200. */
+	struct FResult
+	{
+		FCbPackage Package;
+		int32 HttpStatus = 0;
+	};
+
+	/**
+	 * The endpoint must be the one that the pool sends to, and must outlive this client.
+	 *
+	 * OnQueueGone is called, from the thread that made the request, when a route other than the completion poll answers
+	 * that the queue is gone or takes no more work. The owner should then poll and call InvalidateClosedQueue soon,
+	 * because those are what report that the queue has to be recreated.
+	 */
+	FZenQueueClient(const UE::Zen::FZenServiceEndpoint& InEndpoint, UE::Zen::FZenHttpRequestPool& InPool, FString InIdempotencyKey,
+		TUniqueFunction<void ()>&& InOnQueueGone)
 		: Endpoint(InEndpoint)
 		, Pool(InPool)
 		, IdempotencyKey(MoveTemp(InIdempotencyKey))
+		, OnQueueGone(MoveTemp(InOnQueueGone))
 	{
 		const TCHAR* Section = TEXT("DerivedDataBuildRemoteExecutor");
 		GConfig->GetInt(Section, TEXT("QueueMaxRetries"), MaxRetries, GEngineIni);
@@ -251,6 +306,17 @@ public:
 		Orchestrator.TrimStartAndEndInline();
 		LocalExecution.TrimStartAndEndInline();
 		LocalExecution.ToLowerInline();
+
+		// Tags tell the queues of different clients apart in what the server reports.
+		if (FApp::HasProjectName())
+		{
+			AddTag(TEXTVIEW("project"), FApp::GetProjectName());
+		}
+		AddTag(TEXTVIEW("branch"), FApp::GetBranchName());
+		if (const uint32 Changelist = FEngineVersion::Current().GetChangelist())
+		{
+			AddTag(TEXTVIEW("cl"), WriteToString<16>(Changelist).ToView());
+		}
 	}
 
 	bool HasQueue() const
@@ -282,35 +348,85 @@ public:
 	}
 
 	// Establish a queue token. Safe to call repeatedly; no-op if a token is already cached
-	// unless bForce is set. Returns true on success.
-	bool EnsureQueue(bool bForce = false);
+	// unless bForce is set. bQuiet logs a failure that is worth trying again at Verbose, for
+	// a caller that has already reported one.
+	ECreateResult EnsureQueue(bool bForce = false, bool bQuiet = false);
 
-	// Submit a single action package. The package's main object is the action descriptor;
-	// attachments are the input values. On success populates OutLsn and returns true.
-	// On failure (transport, HTTP error, missing queue) returns false.
-	bool SubmitAction(const FCbPackage& ActionPackage, EPriority Priority, int32& OutLsn);
+	// Submit a single action package to the worker with the given descriptor hash. The package's
+	// main object is the action descriptor; attachments are the input values. On Ok, OutLsn is
+	// populated. OutHttpStatus is the status that the server answered, or 0 when it gave no
+	// answer or when there was no token to submit with. A 410 fails the submission, marks the
+	// queue as closed and calls OnQueueGone. It keeps the token, so that results which are ready
+	// can still be fetched. OutQueueToken is the token of the queue that the action was submitted
+	// to, which is the queue that OutLsn belongs to: see IsQueueToken.
+	ESubmitResult SubmitAction(const FCbPackage& ActionPackage, const FIoHash& WorkerId, EPriority Priority,
+		int32& OutLsn, int32& OutHttpStatus, FString& OutQueueToken);
+
+	// Returns whether Token is the token of the current queue. An LSN means something only in the
+	// queue that issued it, and a queue can be replaced between a submission and what follows it.
+	bool IsQueueToken(const FString& Token) const
+	{
+		FScopeLock Lock(&TokenLock);
+		return !Token.IsEmpty() && QueueToken == Token;
+	}
+
+	// Forgets the token of the current queue if it refused a submission with a 410, and returns
+	// whether it did. The queue is cancelled on the server, because nothing collects what is left
+	// in it. The caller must then fail what is in flight and call EnsureQueue with bForce.
+	// Called by the thread that polls, after a poll that the queue answered.
+	bool InvalidateClosedQueue();
 
 	// Poll for completed actions in this queue. On Ok, OutCompletedLsns is populated (may be empty).
 	// On QueueExpired the cached token has been invalidated; caller must EnsureQueue and resubmit.
-	EPollResult PollCompleted(TArray<int32>& OutCompletedLsns);
+	// OutHttpStatus is the status that the server answered, or 0 when it gave no answer or when
+	// there was no token to poll with.
+	EPollResult PollCompleted(TArray<int32>& OutCompletedLsns, int32& OutHttpStatus);
 
 	// Fetch the result package for an LSN that PollCompleted reported as completed.
 	// Returns true on 200 OK with a populated package; false on any other status.
-	bool FetchResult(int32 Lsn, FCbPackage& OutPackage);
-	bool FetchResults(TConstArrayView<int32> Lsns, TArray<FCbPackage>& OutPackages);
+	// OutHttpStatus is the status that the server answered, or 0 when it gave no answer.
+	// A 410 invalidates the cached token and calls OnQueueGone.
+	bool FetchResult(int32 Lsn, FCbPackage& OutPackage, int32& OutHttpStatus);
+	// Fetches the results of several LSNs in one request. Returns false, with OutHttpStatus as
+	// for FetchResult, when the response as a whole is no use. Otherwise OutResults has the
+	// results of a prefix of Lsns, each with the status that the server gave it.
+	bool FetchResults(TConstArrayView<int32> Lsns, TArray<FResult>& OutResults, int32& OutHttpStatus);
 	bool SupportsBatchResults() const { return bBatchResults; }
 
-	// Best-effort graceful drain. Idempotent. Should be called on shutdown.
-	void Drain();
+	// Asks the server to cancel an action, and returns the status that it answered: 204 when the
+	// action was cancelled, 202 when the cancel was recorded and is applied later, and 404 when
+	// the queue has no active action with this LSN, because it finished or never existed. Returns
+	// 0 when the server gave no answer or when there is no token. A 410 invalidates the cached
+	// token. Called by the thread that polls.
+	int32 CancelAction(int32 Lsn);
+
+	// Fetches the result of an action only to make the server stop listing it, and returns the
+	// status that the server answered: 200 when it had the result, which it has now dropped, 202
+	// when the action has not ended or has ended and its result is not listed yet, and 404 when it
+	// has no result and no action with this LSN. Returns 0 when the server gave no answer, in which
+	// case it may or may not have dropped the result, or when there is no token. A 410 invalidates
+	// the cached token. Called by the thread that polls.
+	int32 DiscardResult(int32 Lsn);
+
+	// Cancels the queue and every action in it, and forgets its token. Best-effort and idempotent.
+	// Called on shutdown, after the thread that polls has stopped.
+	void CancelQueue();
 
 private:
-	// Limits on creating a queue, which the executor does on the game thread while it starts up.
-	static constexpr uint32 QueueCreateConnectTimeoutMS = 2000;
-	static constexpr uint32 QueueCreateTimeoutMS = 10000;
+	// Limits on creating and cancelling a queue, which the executor does on the game thread while it starts up and shuts
+	// down, and on the small requests about one action that the polling thread makes besides the poll and the fetches.
+	static constexpr uint32 QueueLifetimeConnectTimeoutMS = 2000;
+	static constexpr uint32 QueueLifetimeTimeoutMS = 10000;
+
+	// Limits that the server sets on the tags of a queue.
+	static constexpr int32 MaxTags = 16;
+	static constexpr int32 MaxTagLen = 64;
 
 	const UE::Zen::FZenServiceEndpoint& Endpoint;
 	UE::Zen::FZenHttpRequestPool& Pool;
 	const FString IdempotencyKey;
+	const TUniqueFunction<void ()> OnQueueGone;
+	TArray<FString> Tags;
 	bool bBatchResults = false;
 	int32 MaxRetries = -1;
 	FString Gateway;
@@ -321,11 +437,39 @@ private:
 
 	mutable FCriticalSection TokenLock;
 	FString QueueToken;	// 24-char lowercase hex; empty if not yet established
+	FString ClosedToken;	// token of a queue that refused a submission with a 410; empty if none did
 	int32 QueueId = -1;
 
 	// Builds the queue-scoped URI prefix "/compute/queues/{token}". Returns false if no token.
-	bool BuildQueueUri(TStringBuilder<128>& OutUri) const;
+	bool BuildQueueUri(TStringBuilder<128>& OutUri, FString* OutToken = nullptr) const;
+
+	// Status that the server answers on a token route once the queue behind the token is gone.
+	static constexpr int32 QueueGoneStatus = 410;
+
+	// Forgets the token of a queue that the server reported as gone. Only the thread that polls calls this and
+	// EnsureQueue, so the token that is forgotten is the one that the failed request used.
+	void InvalidateQueue();
+
+	// Asks the server to cancel the queue with this token and every action in it. Best-effort.
+	void DeleteQueue(const FString& Token);
+
+	// Adds the tag "Name=Value" in the form that the server accepts: 1 to 64 of the ASCII letters and digits and
+	// . _ - : = + @, with any other character replaced. The server refuses to create a queue with a tag that is not
+	// valid, with one that repeats another, or with more than 16 of them.
+	void AddTag(FStringView Name, FStringView Value);
 };
+
+
+/** Returns the `error` text of a response that is a compact binary object with one, and an empty string otherwise. */
+static FString ReadZenErrorText(const UE::Zen::FZenHttpRequest& Request)
+{
+	const TArray64<uint8>& Buffer = Request.GetResponseBuffer();
+	if (Buffer.IsEmpty() || ValidateCompactBinary(MakeMemoryView(Buffer), ECbValidateMode::Default) != ECbValidateError::None)
+	{
+		return FString();
+	}
+	return FString(FCbFieldView(Buffer.GetData()).AsObjectView()[ANSITEXTVIEW("error")].AsString());
+}
 
 /**
  * Role of a request in getting its worker onto the Zen server. Only one request per worker
@@ -343,6 +487,8 @@ enum class EWorkerUploadRole : uint8
 	Leader,
 	/** Coordinated attempts kept failing, so this request checks for and uploads the worker on its own. */
 	Independent,
+	/** The server refused to register the worker, and will refuse it again. */
+	Rejected,
 };
 
 class FRemoteBuildExecutionRequest final : public FRequestBase
@@ -366,11 +512,7 @@ public:
 	{
 	}
 
-	void Cancel() final
-	{
-		bCancelPending.store(true, std::memory_order_relaxed);
-		Wait();
-	}
+	void Cancel() final;
 
 	void Wait() final
 	{
@@ -419,6 +561,22 @@ private:
 	// during the worker stage.
 	EWorkerUploadRole WorkerUploadRole = EWorkerUploadRole::None;
 
+	// Set once the server has answered a submission that it does not have the worker, and this
+	// request has gone back to register it. A second such answer fails the request.
+	bool bWorkerRegisteredAgain = false;
+
+	// Joining of identical actions. A request for an action that another request already has on its
+	// way to the server, or running there, does not submit it again: it joins that request, the
+	// primary for the action, and is given the same result. bJoinPrimary is set while this request
+	// is the primary for its action, and JoinFollowers are then the requests that joined it.
+	// JoinPrimary is the request that this one has joined, and is reset when that request takes
+	// this one off its list to give it the result. All three are guarded by the executor's JoinLock.
+	// A request on a list stays alive: it ends only when the primary delivers to it, or when its
+	// own Cancel takes it off the list.
+	bool bJoinPrimary = false;
+	FRemoteBuildExecutionRequest* JoinPrimary = nullptr;
+	TArray<FRemoteBuildExecutionRequest*> JoinFollowers;
+
 	// Cycle counter at the moment the action was successfully submitted to the queue. 0 means
 	// not yet submitted. Read by the executor's polling thread under InFlightLock to enforce
 	// a client-side per-request deadline (catches actions whose LSN is never reported on the
@@ -441,7 +599,10 @@ private:
 	FCbPackage BuildActionPackage();
 
 	bool ProcessCancellation();
-	bool CheckWorkerResponse(const UE::Zen::FZenHttpRequest& Request, UE::Zen::FZenHttpRequest::Result Result, const TCHAR* Operation, bool bAllowMissing);
+	// Returns whether the request goes on after a response to a worker request. bRegistration is set for a request
+	// that registers the worker, which the server answers with a 400 when it cannot serve the worker.
+	bool CheckWorkerResponse(const UE::Zen::FZenHttpRequest& Request, UE::Zen::FZenHttpRequest::Result Result, const TCHAR* Operation,
+		bool bAllowMissing, bool bRegistration);
 
 	// Async steps (worker stage)
 	void DetermineIfWorkerExists_Async();
@@ -468,13 +629,22 @@ private:
 
 	// Helpers used by the queue-mode polling thread to terminate a request from outside the
 	// normal completion path. Both call Owner.End and trigger the completion event.
-	void DeliverError(const TCHAR* Reason);
+	// bExpected logs the failure at Verbose, for one whose cause has already been reported.
+	void DeliverError(const TCHAR* Reason, bool bExpected = false);
 	void DeliverCancel();
 
 	// Called by the executor's polling thread when a fetched result package is available for
 	// this request's LSN. Performs cancellation and decode-and-deliver inline (the polling
-	// thread has already paid the HTTP cost via FetchResult).
-	void OnQueueResultReceived(FCbPackage&& Package);
+	// thread has already paid the HTTP cost via FetchResult). HttpStatus is the status that
+	// the server answered for the result.
+	void OnQueueResultReceived(FCbPackage&& Package, int32 HttpStatus);
+
+	// Called by the executor's polling thread when the result for this request's LSN could not
+	// be fetched. HttpStatus is the status that the server answered, or 0 when it gave no answer.
+	void OnQueueResultFailed(int32 HttpStatus, const TCHAR* Reason);
+
+	// Called on a request that joined another one when that request failed for Reason.
+	void OnJoinedActionFailed(const TCHAR* Reason);
 
 	friend class FRemoteBuildWorkerExecutor;
 };
@@ -559,6 +729,7 @@ public:
 		GConfig->GetInt(TEXT("DerivedDataBuildRemoteExecutor"), TEXT("QueueRequestTimeoutSeconds"), QueueRequestTimeoutSeconds, GEngineIni);
 		GConfig->GetBool(TEXT("DerivedDataBuildRemoteExecutor"), TEXT("bUseComputeSocket"), bUseComputeSocket, GEngineIni);
 		GConfig->GetBool(TEXT("DerivedDataBuildRemoteExecutor"), TEXT("bEnableStreamingWorkers"), bEnableStreamingWorkers, GEngineIni);
+		GConfig->GetBool(TEXT("DerivedDataBuildRemoteExecutor"), TEXT("bJoinIdenticalActions"), bJoinIdenticalActions, GEngineIni);
 
 		if (bConfigEnabled || FParse::Param(FCommandLine::Get(), TEXT("DDC2RemoteExecution")))
 		{
@@ -616,24 +787,46 @@ public:
 				// the same queue (helpful across executor reconstruction). A new editor
 				// process gets a fresh queue.
 				FString IdempotencyKey = FApp::GetInstanceId().ToString(EGuidFormats::DigitsWithHyphens);
-				QueueClient = MakeUnique<FZenQueueClient>(ComputeEndpoint, *RequestPool, MoveTemp(IdempotencyKey));
+				QueueClient = MakeUnique<FZenQueueClient>(ComputeEndpoint, *RequestPool, MoveTemp(IdempotencyKey),
+					[this]
+					{
+						// Poll now instead of after the wait, so that a queue that is gone is recreated without delay.
+						if (ProcessingThreadEvent != nullptr)
+						{
+							ProcessingThreadEvent->Trigger();
+						}
+					});
 
-				if (QueueClient->EnsureQueue())
+				const FZenQueueClient::ECreateResult QueueCreated = QueueClient->EnsureQueue();
+				if (QueueCreated == FZenQueueClient::ECreateResult::Created)
 				{
 					const uint64 NewCreates = Stats.TotalQueueCreates.fetch_add(1, std::memory_order_relaxed) + 1;
 					TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalQueueCreates"), int64(NewCreates));
 					UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display,
 						"DDC remote build executor using compute queue (token=%ls)",
 						*QueueClient->GetQueueTokenForLogging());
-
-					ProcessingThreadEvent = FPlatformProcess::GetSynchEventFromPool(/* bIsManualReset = */ false);
-					ProcessingThread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("FRemoteBuildWorkerExecutor"), 0, TPri_BelowNormal));
-					bEnabled = ProcessingThread.IsValid();
+				}
+				else if (QueueCreated == FZenQueueClient::ECreateResult::Unavailable)
+				{
+					// The server may only be busy or starting. The polling thread keeps trying, and Build turns
+					// work away without a request to the server until there is a queue.
+					bAwaitingQueue = true;
+					NextQueueCreateSeconds = FPlatformTime::Seconds() + QueueCreateRetrySeconds;
+					UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
+						"DDC remote build executor: could not create a compute queue on the Zen server; "
+						"it will be tried again, and no build runs remotely until it succeeds");
 				}
 				else
 				{
 					UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
 						"DDC remote build executor: failed to create a compute queue on the Zen server; remote execution is disabled for this session");
+				}
+
+				if (QueueCreated != FZenQueueClient::ECreateResult::Refused)
+				{
+					ProcessingThreadEvent = FPlatformProcess::GetSynchEventFromPool(/* bIsManualReset = */ false);
+					ProcessingThread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(this, TEXT("FRemoteBuildWorkerExecutor"), 0, TPri_BelowNormal));
+					bEnabled = ProcessingThread.IsValid();
 				}
 			}
 
@@ -650,7 +843,7 @@ public:
 				bProcessingThreadRunning = false;
 				if (QueueClient.IsValid())
 				{
-					QueueClient->Drain();
+					QueueClient->CancelQueue();
 					QueueClient.Reset();
 				}
 				RequestPool.Reset();
@@ -695,11 +888,12 @@ public:
 				Request->DeliverError(TEXT("executor shut down while waiting for a worker upload"));
 			}
 
-			// Drain the server-side queue last so the polling thread is guaranteed quiesced
-			// before we issue the drain. Drain itself is best-effort and never blocks long.
+			// Cancel the server-side queue, so that the server stops the actions that are left in it:
+			// nothing collects their results. A drain would let them run to completion. This comes
+			// last so the polling thread is guaranteed quiesced. It is best-effort and has a time limit.
 			if (QueueClient.IsValid())
 			{
-				QueueClient->Drain();
+				QueueClient->CancelQueue();
 			}
 		}
 	}
@@ -758,6 +952,17 @@ public:
 		// any later RequestEnd (in the rare case Build is called more than once for the
 		// same logical action). Successful builds pass this id into the request ctor.
 		const uint32 NewRequestId = NextRequestId.fetch_add(1, std::memory_order_relaxed);
+
+		// Without a queue there is nowhere to submit to. That lasts for as long as the server refuses or fails to
+		// create one, so the build is turned away here, without a request to the server or a warning for each build.
+		if (!QueueClient->HasQueue())
+		{
+			UE_TRACE_LOG(DDCRemoteExec, HeuristicRejected, DDCRemoteExecChannel)
+				<< HeuristicRejected.RequestId(NewRequestId)
+				<< HeuristicRejected.Reason((uint8)DDCRemoteExecTrace::EHeuristicReason::QueueUnavailable);
+			OnComplete({Action.GetKey(), {}, {}, EStatus::Error});
+			return;
+		}
 
 		{
 			TArray<FUtf8StringView> MissingInputs;
@@ -819,10 +1024,22 @@ public:
 			TickQueueMode();
 			if (bProcessingThreadRunning)
 			{
-				// Adaptive: 250ms when in-flight work exists, 2s when idle. Bounded so the
-				// queue stays under the server's 15-min idle expiry. Stop() triggers the event
-				// to end the wait early.
-				bool bHasInFlight;
+				// Adaptive: 250ms when in-flight work exists or results are still to be discarded,
+				// 2s when idle. A result whose fetch failed is fetched again after a wait of a
+				// second or more, which the idle rate serves. Polling does not keep the queue alive:
+				// the server expires a queue 15 minutes after its last action finished, and the poll
+				// that finds it gone recreates it. Stop() triggers the event to end the wait early,
+				// and so does a request that finds the queue gone.
+				bool bHasInFlight = false;
+				for (const TPair<int32, FAbandonedAction>& Pair : AbandonedLsns)
+				{
+					if (Pair.Value.bCancelPending || Pair.Value.FailedFetches == 0)
+					{
+						bHasInFlight = true;
+						break;
+					}
+				}
+				if (!bHasInFlight)
 				{
 					FScopeLock Lock(&InFlightLock);
 					bHasInFlight = InFlightByLsn.Num() > 0;
@@ -845,10 +1062,13 @@ public:
 
 	void Exit() final
 	{
-		// Cancel any in-flight requests so their owners don't hang on Wait().
+		// Cancel any in-flight requests so their owners don't hang on Wait(). A submission that the
+		// server answers after this point is turned away by RegisterInFlight, because nothing would
+		// deliver its result.
 		TArray<FRemoteBuildExecutionRequest*> ToCancel;
 		{
 			FScopeLock Lock(&InFlightLock);
+			bInFlightClosed = true;
 			InFlightByLsn.GenerateValueArray(ToCancel);
 			InFlightByLsn.Empty();
 		}
@@ -890,6 +1110,10 @@ private:
 		// server, and requests that waited for another request to check for or upload it.
 		std::atomic<uint64> TotalWorkerChecksSkipped{0};
 		std::atomic<uint64> TotalWorkerUploadWaits{0};
+		// Times that a worker which was on the server was found missing by a submission.
+		std::atomic<uint64> TotalWorkersLost{0};
+		// Requests that did not submit their action because an identical one was already in flight.
+		std::atomic<uint64> TotalJoinedBuilds{0};
 
 		// Compute queue counters.
 		std::atomic<uint64> TotalQueueCreates{0};
@@ -900,6 +1124,9 @@ private:
 		std::atomic<uint64> BatchedResults{0};
 		std::atomic<uint64> TotalSubmitFailures{0};
 		std::atomic<uint64> TotalQueueTimeouts{0};
+		// Actions that the server was asked to cancel, and results that were fetched only to retire them.
+		std::atomic<uint64> TotalActionCancels{0};
+		std::atomic<uint64> TotalResultsDiscarded{0};
 
 		void Dump()
 		{
@@ -917,7 +1144,9 @@ private:
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded worker packages (KB)", TotalWorkerPackagesUploaded.Bytes.load() / 1024);
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Worker checks skipped (cached)", TotalWorkerChecksSkipped.load());
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Waited for worker upload", TotalWorkerUploadWaits.load());
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Workers lost by the server", TotalWorkersLost.load());
 
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Joined an action in flight", TotalJoinedBuilds.load());
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded action packages (quantity)", TotalActionPackagesUploaded.Quantity.load());
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Uploaded action packages (KB)", TotalActionPackagesUploaded.Bytes.load() / 1024);
 
@@ -934,6 +1163,8 @@ private:
 				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Results in batches", BatchedResults.load());
 				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Submit failures", TotalSubmitFailures.load());
 				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Queue timeouts", TotalQueueTimeouts.load());
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Action cancels sent", TotalActionCancels.load());
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "%-36s=%10" UINT64_FMT, "Results discarded", TotalResultsDiscarded.load());
 			}
 		}
 	};
@@ -1055,12 +1286,41 @@ private:
 	friend class FRemoteBuildExecutionRequest;
 
 	// Queue-mode helpers, called from the request and from the polling thread.
-	void RegisterInFlight(int32 Lsn, FRemoteBuildExecutionRequest* Request);
+	//
+	// RegisterInFlight makes the polling thread deliver the result of the action with this LSN to the
+	// request. QueueToken is the token of the queue that the action was submitted to. It returns
+	// false, and registers nothing, if that is no longer the current queue or if the executor has shut
+	// down: the requests that were in flight have been failed by then, and an LSN of the old queue
+	// can be the LSN of another action in the new one. The check and the registration are one step
+	// with respect to RecreateQueue, which runs after the old token has been forgotten.
+	// ReplaceInFlight is for the polling thread, to register a request for an LSN of the current
+	// queue in place of the request that it has just removed.
+	bool RegisterInFlight(int32 Lsn, FRemoteBuildExecutionRequest* Request, const FString& QueueToken);
+	void ReplaceInFlight(int32 Lsn, FRemoteBuildExecutionRequest* Request);
 	void UnregisterInFlight(int32 Lsn, const FRemoteBuildExecutionRequest* Request);
 
 	// One iteration of the queue-mode polling thread body. Sweeps cancelled requests, polls
 	// for completed LSNs, and dispatches result fetches.
 	void TickQueueMode();
+	void RecreateQueue(bool bClosed);
+
+	// Creates a queue when there is none. Returns whether there is one now. After a failure it waits
+	// longer before each further attempt, and reports only the first failure. Called by the polling thread.
+	bool TryCreateQueue();
+
+	// Records the actions of requests that the polling thread gave up on as abandoned, and asks the
+	// server to cancel them and those that an earlier call could not get an answer for. An action
+	// that the server says it cannot cancel has finished: its result is fetched and dropped here if
+	// the server has it ready. Called by the polling thread.
+	void AbandonActions(TConstArrayView<int32> Lsns);
+
+	// Fetches and drops the results of abandoned actions that the completion poll listed. A result
+	// stays listed until it is fetched. Called by the polling thread.
+	void DiscardAbandonedResults(TConstArrayView<int32> Lsns);
+
+	// Records the outcome of fetching the result of an abandoned action to drop it. HttpStatus is
+	// the status that the server gave for that result, or 0 for a fetch that failed as a whole.
+	void OnAbandonedResultFetched(int32 Lsn, int32 HttpStatus);
 
 	// Worker upload coordination, called from requests.
 	//
@@ -1069,9 +1329,37 @@ private:
 	// hash; if it returns Waiting, the request has been added to the waiters and may be resumed
 	// on another thread before JoinWorkerUpload returns, so the caller must not touch it again.
 	// FinishWorkerUpload ends a Leader or Independent role and resumes any waiters.
+	//
+	// InvalidateWorkerUpload is for a request whose submission the server answered by saying that
+	// it does not have the worker, as a server that restarted does. It makes the next request check
+	// for the worker again, unless the worker was found or uploaded after SubmitStartCycles, which
+	// was when the submission began. RejectWorkerUpload records that the server refused to
+	// register the worker, so that requests fail without asking it again. ResetWorkerUploads
+	// forgets what is known about every worker on the server, for when its queue is found gone.
 	void GetWorkerDescriptor(const FBuildWorker& Worker, FCbObject& OutDescriptor, FIoHash& OutHash);
 	EWorkerUploadRole JoinWorkerUpload(const FIoHash& WorkerHash, FRemoteBuildExecutionRequest* Request);
 	void FinishWorkerUpload(const FIoHash& WorkerHash, EWorkerUploadRole Role, bool bReady);
+	void InvalidateWorkerUpload(const FIoHash& WorkerHash, uint64 SubmitStartCycles);
+	void RejectWorkerUpload(const FIoHash& WorkerHash);
+	void ResetWorkerUploads();
+
+	// Joining of identical actions, called from requests and from the polling thread. See the
+	// request's JoinPrimary.
+	//
+	// JoinAction makes the request the primary for its action, or adds it to the requests that
+	// joined the primary and returns true. A request that joined may be ended on another thread
+	// before JoinAction returns, so the caller must not touch it again.
+	// EndJoin ends the request's time as primary and returns the requests that joined it, which
+	// the caller must deliver to. It returns nothing for a request that is not a primary.
+	// HandOffJoin is for a primary that was cancelled: it makes the first request that joined it
+	// the primary for the rest and returns it, for the caller to give it the action in flight or
+	// to start it. It returns null when no request joined.
+	// LeaveJoin is for a request whose owner cancels it: it returns true if the request was
+	// waiting for a primary and no longer is, and the caller must then end it.
+	bool JoinAction(FRemoteBuildExecutionRequest* Request);
+	TArray<FRemoteBuildExecutionRequest*> EndJoin(FRemoteBuildExecutionRequest* Request);
+	FRemoteBuildExecutionRequest* HandOffJoin(FRemoteBuildExecutionRequest* Request);
+	bool LeaveJoin(FRemoteBuildExecutionRequest* Request);
 
 	struct FWorkerDescriptor
 	{
@@ -1082,9 +1370,12 @@ private:
 	struct FWorkerUploadState
 	{
 		TArray<FRemoteBuildExecutionRequest*> Waiters;
+		// Cycle counter at the moment the worker was last found on or uploaded to the server.
+		uint64 ReadyCycles = 0;
 		int32 FailedAttempts = 0;
 		bool bReady = false;
 		bool bHasLeader = false;
+		bool bRejected = false;
 	};
 
 	// After this many failed leader attempts in a row for a worker, requests stop waiting on a
@@ -1108,11 +1399,63 @@ private:
 	// Declare the stream transport for workers that report it, so the compute service can keep them
 	// running and serve them actions over a stream.
 	bool bEnableStreamingWorkers = false;
+	// Give a request for an action that is already in flight the result of that action, instead of
+	// submitting the action again.
+	bool bJoinIdenticalActions = true;
 	std::atomic<bool> bProcessingThreadRunning;
 
 	TUniquePtr<FZenQueueClient> QueueClient;
 	FCriticalSection InFlightLock;
 	TMap<int32, FRemoteBuildExecutionRequest*> InFlightByLsn;
+	// Set, under InFlightLock, once the polling thread has exited and nothing delivers results any more.
+	bool bInFlightClosed = false;
+
+	// What is known about an action that the polling thread gave up on.
+	struct FAbandonedAction
+	{
+		// The server has not answered a request to cancel the action. It is asked again on a later tick.
+		bool bCancelPending = false;
+		// A fetch of the result failed, and the server may have taken the result off its list before it did,
+		// or may not have. The next poll that the server answers tells: it lists the result, which is then
+		// fetched again, or it does not, and the LSN is dropped.
+		bool bFetchUnconfirmed = false;
+		// Fetches of the result that failed, and the time before which it is not fetched again. The wait
+		// starts at DiscardRetrySeconds and doubles with each failure, up to MaxDiscardRetrySeconds. The
+		// LSN stays for as long as the server lists the result: giving up would leave the result on the
+		// server until the queue ends.
+		uint8 FailedFetches = 0;
+		double NextFetchSeconds = 0.0;
+	};
+	static constexpr double DiscardRetrySeconds = 1.0;
+	static constexpr double MaxDiscardRetrySeconds = 60.0;
+	// The failed fetch of a result that is logged, once for each result.
+	static constexpr uint8 DiscardFetchesLogged = 3;
+
+	// Actions that the polling thread gave up on, by LSN, because their request was cancelled or
+	// passed its deadline, and whose results are to be fetched and discarded once the completion
+	// poll lists them, because the server lists a result until it is fetched. Also the LSNs of
+	// requests that were failed because the fetch of their result failed, for the same reason.
+	// An LSN that the poll lists and that is in neither this map nor InFlightByLsn is left alone:
+	// it may belong to a submission that has not registered its request yet.
+	// bAbandonedCancelsPending is set while an action in the map has bCancelPending set.
+	// Used only by the polling thread.
+	TMap<int32, FAbandonedAction> AbandonedLsns;
+	bool bAbandonedCancelsPending = false;
+
+	// State of creating a queue when there is none. bAwaitingQueue is set while the last attempt
+	// failed, and the next one is made no earlier than NextQueueCreateSeconds. bQueueRefused is
+	// set once an attempt was refused in a way that another attempt would not change. Written by
+	// the constructor before the polling thread starts, and by the polling thread after that.
+	static constexpr double MaxQueueCreateRetrySeconds = 60.0;
+	double QueueCreateRetrySeconds = 2.0;
+	double NextQueueCreateSeconds = 0.0;
+	bool bAwaitingQueue = false;
+	bool bQueueRefused = false;
+
+	// The primary request for each action that is in flight, by action key. Guards the join members
+	// of every request as well.
+	FCriticalSection JoinLock;
+	TMap<FIoHash, FRemoteBuildExecutionRequest*> JoinedActions;
 
 	// Worker descriptors by worker key, and the upload state of each worker on the server by
 	// descriptor hash. The descriptor depends only on the worker and GlobalExecutionTimeoutSeconds.
@@ -1198,7 +1541,31 @@ FRemoteBuildExecutionRequest::FRemoteBuildExecutionRequest(
 	TRACE_INT_VALUE(TEXT("DDCRemoteExec::InFlight"), NewInFlight);
 	TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalRemoteBuilds"), int64(Executor.Stats.TotalRemoteBuilds.load(std::memory_order_relaxed)));
 
+	// An identical action that another request has on its way to the server, or running there, serves
+	// this request too. The request that it joined ends this one, possibly before JoinAction returns.
+	if (Executor.JoinAction(this))
+	{
+		return;
+	}
+
 	DetermineIfWorkerExists_Async();
+}
+
+void FRemoteBuildExecutionRequest::Cancel()
+{
+	bCancelPending.store(true, std::memory_order_relaxed);
+
+	// A request that is waiting for the result of the request that it joined is in no stage of its own
+	// that would notice the cancellation, so it ends here. The action goes on for the other requests.
+	if (Executor.LeaveJoin(this))
+	{
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Verbose,
+			"Request %u was cancelled while it waited for the result of an identical action", RequestId);
+		DeliverCancel();
+		return;
+	}
+
+	Wait();
 }
 
 FRemoteBuildExecutionRequest::~FRemoteBuildExecutionRequest()
@@ -1210,6 +1577,15 @@ FRemoteBuildExecutionRequest::~FRemoteBuildExecutionRequest()
 	{
 		Executor.UnregisterInFlight(QueueLsn, this);
 	}
+
+	// Likewise for the requests that joined this one: every path that ends a request delivers to them
+	// first, and this keeps them from waiting forever if one does not. A request that joined another
+	// has been taken off that request's list by the time it ends, and this makes sure of it.
+	for (FRemoteBuildExecutionRequest* Follower : Executor.EndJoin(this))
+	{
+		Follower->OnJoinedActionFailed(TEXT("the request that it joined ended without a result"));
+	}
+	Executor.LeaveJoin(this);
 
 	// A request that ends during its worker stage (error or cancellation) is destroyed as soon
 	// as it calls Owner.End, so this is where a failed leader hands off to its waiters.
@@ -1324,6 +1700,16 @@ bool FRemoteBuildExecutionRequest::ProcessCancellation()
 		const uint64 NewCancelled = Executor.Stats.TotalCancelledRemoteBuilds.fetch_add(1, std::memory_order_relaxed) + 1;
 		TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalCancelled"), int64(NewCancelled));
 
+		// This request has not submitted its action. If other requests joined it, one of them takes
+		// over and starts from the worker check.
+		if (FRemoteBuildExecutionRequest* Heir = Executor.HandOffJoin(this))
+		{
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Verbose,
+				"Request %u submits the action of request %u, which was cancelled before it submitted it",
+				Heir->RequestId, RequestId);
+			Heir->DetermineIfWorkerExists_Async();
+		}
+
 		FinalStatus = (uint8)DDCRemoteExecTrace::EFinalStatus::Cancel;
 		State.Owner.End(this, [this]
 		{
@@ -1336,10 +1722,29 @@ bool FRemoteBuildExecutionRequest::ProcessCancellation()
 }
 
 bool FRemoteBuildExecutionRequest::CheckWorkerResponse(const UE::Zen::FZenHttpRequest& Request,
-	UE::Zen::FZenHttpRequest::Result Result, const TCHAR* Operation, bool bAllowMissing)
+	UE::Zen::FZenHttpRequest::Result Result, const TCHAR* Operation, bool bAllowMissing, bool bRegistration)
 {
 	if (ProcessCancellation())
 	{
+		return false;
+	}
+	const int32 Status = Request.GetResponseCode();
+	if (bRegistration && Status == 400)
+	{
+		const FString Reason = ReadZenErrorText(Request);
+		if (!Reason.IsEmpty())
+		{
+			// The server cannot serve this worker, for a reason that it gives and that holds for every request with
+			// this descriptor: its platform or its transport, for example. Recorded so that the requests that follow
+			// fail without asking again. This request reports the reason.
+			Executor.RejectWorkerUpload(State.WorkerDescriptionId);
+			DeliverError(*FString::Printf(TEXT("%s: HTTP 400: the server refused the worker: %s"), Operation, *Reason));
+			return false;
+		}
+		// A 400 without a reason is about this upload and not about the worker: the server answers that way when a
+		// file of the worker does not decompress or does not match its hash. Another upload may succeed, so the
+		// worker is not recorded as refused, and the requests that wait for it try again.
+		DeliverError(*FString::Printf(TEXT("%s: HTTP 400: the server did not accept the upload and gave no reason"), Operation));
 		return false;
 	}
 	if (Result == Zen::FZenHttpRequest::Result::Failed)
@@ -1348,7 +1753,6 @@ bool FRemoteBuildExecutionRequest::CheckWorkerResponse(const UE::Zen::FZenHttpRe
 			Request.GetErrorCode(), *FString(Request.GetError()), Request.GetResponseCode()));
 		return false;
 	}
-	const int32 Status = Request.GetResponseCode();
 	if (!UE::Zen::IsSuccessCode(Status) && !(bAllowMissing && Status == 404))
 	{
 		DeliverError(*FString::Printf(TEXT("%s: HTTP %d"), Operation, Status));
@@ -1391,6 +1795,15 @@ void FRemoteBuildExecutionRequest::DetermineIfWorkerExists_Async()
 				}
 				return;
 			}
+			if (Role == EWorkerUploadRole::Rejected)
+			{
+				if (!ProcessCancellation())
+				{
+					// The request that the server refused has reported why.
+					DeliverError(TEXT("the server refused to register this worker"), /*bExpected*/ true);
+				}
+				return;
+			}
 			WorkerUploadRole = Role;
 
 			TStringBuilder<128> WorkerUri;
@@ -1406,7 +1819,7 @@ void FRemoteBuildExecutionRequest::DetermineIfWorkerExists_Async()
 				<< WorkerCheck.HttpStatus(Request->GetResponseCode())
 				<< WorkerCheck.Existed(UE::Zen::IsSuccessCode(Request->GetResponseCode()) ? 1 : 0);
 
-			if (!CheckWorkerResponse(*Request, Result, TEXT("GetWorkerExists"), true))
+			if (!CheckWorkerResponse(*Request, Result, TEXT("GetWorkerExists"), /*bAllowMissing*/ true, /*bRegistration*/ false))
 			{
 				return;
 			}
@@ -1456,7 +1869,7 @@ void FRemoteBuildExecutionRequest::PostWorkerObject_Async()
 				<< WorkerObjectUpload.NeedCount(uint32(State.NeedHashes.Num()))
 				<< WorkerObjectUpload.HttpStatus(Request->GetResponseCode());
 
-			if (!CheckWorkerResponse(*Request, Result, TEXT("PostWorkerObject"), true))
+			if (!CheckWorkerResponse(*Request, Result, TEXT("PostWorkerObject"), /*bAllowMissing*/ true, /*bRegistration*/ true))
 			{
 				return;
 			}
@@ -1538,7 +1951,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 				<< WorkerPackageUpload.BytesUploaded(uint64(AttachmentBytes))
 				<< WorkerPackageUpload.HttpStatus(Request->GetResponseCode());
 
-			if (!CheckWorkerResponse(*Request, Result, TEXT("PostWorkerPackage"), false))
+			if (!CheckWorkerResponse(*Request, Result, TEXT("PostWorkerPackage"), /*bAllowMissing*/ false, /*bRegistration*/ true))
 			{
 				return;
 			}
@@ -1752,21 +2165,49 @@ void FRemoteBuildExecutionRequest::DeliverBuildOutput()
 		});
 }
 
-void FRemoteBuildExecutionRequest::DeliverError(const TCHAR* Reason)
+void FRemoteBuildExecutionRequest::DeliverError(const TCHAR* Reason, bool bExpected)
 {
-	UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
-		"Remote build failed: request=%u worker=%ls action=%ls lsn=%d function=%ls: %ls",
-		RequestId, *WriteToString<48>(State.WorkerDescriptionId), *WriteToString<48>(State.BuildAction.GetKey()),
-		QueueLsn, *FString(State.BuildAction.GetFunction()), Reason);
+	if (bExpected)
+	{
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Verbose,
+			"Remote build failed: request=%u worker=%ls action=%ls lsn=%d function=%ls: %ls",
+			RequestId, *WriteToString<48>(State.WorkerDescriptionId), *WriteToString<48>(State.BuildAction.GetKey()),
+			QueueLsn, *FString(State.BuildAction.GetFunction()), Reason);
+	}
+	else
+	{
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
+			"Remote build failed: request=%u worker=%ls action=%ls lsn=%d function=%ls: %ls",
+			RequestId, *WriteToString<48>(State.WorkerDescriptionId), *WriteToString<48>(State.BuildAction.GetKey()),
+			QueueLsn, *FString(State.BuildAction.GetFunction()), Reason);
+	}
 
 	const uint64 NewErrored = Executor.Stats.TotalErroredRemoteBuilds.fetch_add(1, std::memory_order_relaxed) + 1;
 	TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalErrored"), int64(NewErrored));
+
+	// The requests that joined this one fail with it: the same action would fail for them.
+	for (FRemoteBuildExecutionRequest* Follower : Executor.EndJoin(this))
+	{
+		Follower->OnJoinedActionFailed(Reason);
+	}
 
 	State.Owner.End(this, [this]
 		{
 			CompletionCallback({ State.BuildAction.GetKey(), {}, {}, EStatus::Error });
 			CompletionEvent->Trigger();
 		});
+}
+
+void FRemoteBuildExecutionRequest::OnJoinedActionFailed(const TCHAR* Reason)
+{
+	if (bCancelPending.load(std::memory_order_relaxed))
+	{
+		DeliverCancel();
+		return;
+	}
+
+	// The request that this one joined has reported the failure.
+	DeliverError(*WriteToString<256>(TEXT("the identical action that it joined failed: "), Reason), /*bExpected*/ true);
 }
 
 void FRemoteBuildExecutionRequest::DeliverCancel()
@@ -1778,6 +2219,14 @@ void FRemoteBuildExecutionRequest::DeliverCancel()
 	const uint64 NewCancelled = Executor.Stats.TotalCancelledRemoteBuilds.fetch_add(1, std::memory_order_relaxed) + 1;
 	TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalCancelled"), int64(NewCancelled));
 
+	// Requests that are still joined to this one are cancelled with it. That is the case only when
+	// the executor shuts down: a request that its owner cancels hands its action to one of them
+	// before it gets here, and one that received a result or a failure has passed it on to them.
+	for (FRemoteBuildExecutionRequest* Follower : Executor.EndJoin(this))
+	{
+		Follower->DeliverCancel();
+	}
+
 	FinalStatus = (uint8)DDCRemoteExecTrace::EFinalStatus::Cancel;
 	State.Owner.End(this, [this]
 		{
@@ -1786,10 +2235,43 @@ void FRemoteBuildExecutionRequest::DeliverCancel()
 		});
 }
 
-void FRemoteBuildExecutionRequest::OnQueueResultReceived(FCbPackage&& Package)
+void FRemoteBuildExecutionRequest::OnQueueResultFailed(int32 HttpStatus, const TCHAR* Reason)
 {
 	// Polling thread context. The LSN map entry has already been removed by the caller.
 	bQueueResultReceived = true;
+
+	if (bCancelPending.load(std::memory_order_relaxed))
+	{
+		// The failure is still the outcome for the requests that joined this one.
+		for (FRemoteBuildExecutionRequest* Follower : Executor.EndJoin(this))
+		{
+			Follower->OnJoinedActionFailed(Reason);
+		}
+		DeliverCancel();
+		return;
+	}
+
+	UE_TRACE_LOG(DDCRemoteExec, ResultReceived, DDCRemoteExecChannel)
+		<< ResultReceived.RequestId(RequestId)
+		<< ResultReceived.MainObjectBytes(0)
+		<< ResultReceived.AttachmentCount(0)
+		<< ResultReceived.AttachmentTotalBytes(0)
+		<< ResultReceived.HttpStatus(HttpStatus);
+
+	DeliverError(Reason);
+}
+
+void FRemoteBuildExecutionRequest::OnQueueResultReceived(FCbPackage&& Package, int32 HttpStatus)
+{
+	// Polling thread context. The LSN map entry has already been removed by the caller.
+	bQueueResultReceived = true;
+
+	// The requests that joined this one get the same result, whether or not this one was cancelled.
+	// Each decodes its own copy of the package, which shares the buffers, and handles its own cancellation.
+	for (FRemoteBuildExecutionRequest* Follower : Executor.EndJoin(this))
+	{
+		Follower->OnQueueResultReceived(FCbPackage(Package), HttpStatus);
+	}
 
 	if (bCancelPending.load(std::memory_order_relaxed))
 	{
@@ -1812,7 +2294,7 @@ void FRemoteBuildExecutionRequest::OnQueueResultReceived(FCbPackage&& Package)
 		<< ResultReceived.MainObjectBytes(uint32(State.ResultPackage.GetObject().GetSize()))
 		<< ResultReceived.AttachmentCount(AttachmentCount)
 		<< ResultReceived.AttachmentTotalBytes(AttachmentTotalBytes)
-		<< ResultReceived.HttpStatus(200);
+		<< ResultReceived.HttpStatus(HttpStatus);
 
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(DDCRemoteExecPayloadChannel))
 	{
@@ -1879,21 +2361,39 @@ void FRemoteBuildExecutionRequest::SubmitActionToQueue_Async()
 			}
 
 			int32 Lsn = -1;
-			const bool bOk = Executor.QueueClient->SubmitAction(ActionPackage, State.Owner.GetPriority(), Lsn);
+			int32 HttpStatus = 0;
+			FString SubmitQueueToken;
+			const uint64 SubmitStartCycles = FPlatformTime::Cycles64();
+			const FZenQueueClient::ESubmitResult SubmitResult = Executor.QueueClient->SubmitAction(
+				ActionPackage, State.WorkerDescriptionId, State.Owner.GetPriority(), Lsn, HttpStatus, SubmitQueueToken);
 
+			// HttpStatus is the status that the server answered, and 0 when it gave no answer.
 			UE_TRACE_LOG(DDCRemoteExec, ActionSubmit, DDCRemoteExecChannel)
 				<< ActionSubmit.RequestId(RequestId)
 				<< ActionSubmit.ActionHash(reinterpret_cast<const uint8*>(State.ActionId.GetBytes()), uint32(sizeof(FIoHash::ByteArray)))
 				<< ActionSubmit.PackageBytes(PackageBytes + AttachmentBytesTotal)
 				<< ActionSubmit.AttachmentCount(uint32(AttachmentCount))
-				<< ActionSubmit.HttpStatus(bOk ? 200 : 0)
+				<< ActionSubmit.HttpStatus(HttpStatus)
 				<< ActionSubmit.Lsn(Lsn);
 
-			if (!bOk)
+			if (SubmitResult == FZenQueueClient::ESubmitResult::WorkerMissing && !bWorkerRegisteredAgain)
+			{
+				// The server had the worker when this request checked, or when an earlier one did, and has lost it
+				// since: it restarted, most likely. Register the worker again and submit once more. Only once,
+				// because a server that keeps answering this way is not one that registering the worker fixes.
+				bWorkerRegisteredAgain = true;
+				Executor.InvalidateWorkerUpload(State.WorkerDescriptionId, SubmitStartCycles);
+				DetermineIfWorkerExists_Async();
+				return;
+			}
+
+			if (SubmitResult != FZenQueueClient::ESubmitResult::Ok)
 			{
 				const uint64 NewSubmitFailures = Executor.Stats.TotalSubmitFailures.fetch_add(1, std::memory_order_relaxed) + 1;
 				TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalSubmitFailures"), int64(NewSubmitFailures));
-				DeliverError(TEXT("queue submit failed"));
+				DeliverError(SubmitResult == FZenQueueClient::ESubmitResult::WorkerMissing
+					? TEXT("queue submit failed: the server does not have the worker after it was registered again")
+					: TEXT("queue submit failed"));
 				return;
 			}
 
@@ -1904,7 +2404,19 @@ void FRemoteBuildExecutionRequest::SubmitActionToQueue_Async()
 			QueueLsn = Lsn;
 			SubmissionCycles = FPlatformTime::Cycles64();
 			LastStage.store((uint8)DDCRemoteExecTrace::EStage::ResultWait, std::memory_order_relaxed);
-			Executor.RegisterInFlight(Lsn, this);
+			if (!Executor.RegisterInFlight(Lsn, this, SubmitQueueToken))
+			{
+				// The queue that took the action was replaced, or the executor shut down, after the server
+				// answered and before this point. The requests that were in flight then have been failed, and
+				// this one was not among them. Its LSN means nothing in the queue that the polling thread
+				// polls now, where it may be the LSN of another request's action. Not registered, so this
+				// request is still this thread's to end.
+				if (!ProcessCancellation())
+				{
+					DeliverError(TEXT("the Zen queue was replaced before the submitted action was registered"));
+				}
+				return;
+			}
 
 			// From here, the executor's polling thread owns delivery of the result. If we are
 			// cancelled before completion, the polling thread's cancellation sweep observes
@@ -1918,7 +2430,7 @@ void FRemoteBuildExecutionRequest::SubmitActionToQueue_Async()
 // FZenQueueClient
 // =====================================================================================
 
-bool FZenQueueClient::BuildQueueUri(TStringBuilder<128>& OutUri) const
+bool FZenQueueClient::BuildQueueUri(TStringBuilder<128>& OutUri, FString* OutToken) const
 {
 	FScopeLock Lock(&TokenLock);
 	if (QueueToken.IsEmpty())
@@ -1928,6 +2440,10 @@ bool FZenQueueClient::BuildQueueUri(TStringBuilder<128>& OutUri) const
 	OutUri.Reset();
 	OutUri.Append(TEXT("/compute/queues/"));
 	OutUri.Append(*QueueToken);
+	if (OutToken)
+	{
+		*OutToken = QueueToken;
+	}
 	return true;
 }
 
@@ -1982,13 +2498,34 @@ bool FZenQueueClient::CheckRoute(FCbObjectView Route) const
 	return true;
 }
 
-bool FZenQueueClient::EnsureQueue(bool bForce)
+void FZenQueueClient::AddTag(FStringView Name, FStringView Value)
+{
+	if (Value.IsEmpty() || Tags.Num() >= MaxTags)
+	{
+		return;
+	}
+	FString Tag = WriteToString<96>(Name, TEXTVIEW("="), Value).ToString();
+	Tag.LeftInline(MaxTagLen);
+	for (TCHAR& Char : Tag)
+	{
+		const bool bValid = (Char >= TEXT('a') && Char <= TEXT('z')) || (Char >= TEXT('A') && Char <= TEXT('Z')) ||
+			(Char >= TEXT('0') && Char <= TEXT('9')) || Char == TEXT('.') || Char == TEXT('_') || Char == TEXT('-') ||
+			Char == TEXT(':') || Char == TEXT('=') || Char == TEXT('+') || Char == TEXT('@');
+		if (!bValid)
+		{
+			Char = TEXT('_');
+		}
+	}
+	Tags.AddUnique(MoveTemp(Tag));
+}
+
+FZenQueueClient::ECreateResult FZenQueueClient::EnsureQueue(bool bForce, bool bQuiet)
 {
 	{
 		FScopeLock Lock(&TokenLock);
 		if (!bForce && !QueueToken.IsEmpty())
 		{
-			return true;
+			return ECreateResult::Created;
 		}
 	}
 
@@ -2000,13 +2537,13 @@ bool FZenQueueClient::EnsureQueue(bool bForce)
 			(LocalExecution == TEXT("only") && (!Gateway.IsEmpty() || !Orchestrator.IsEmpty())))
 		{
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Error, "Specify at most one of QueueGateway and QueueOrchestrator, and neither with QueueLocalExecution=only.");
-			return false;
+			return ECreateResult::Refused;
 		}
 		if (!LocalExecution.IsEmpty() && LocalExecution != TEXT("prefer") && LocalExecution != TEXT("allow") &&
 			LocalExecution != TEXT("never") && LocalExecution != TEXT("only"))
 		{
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Error, "QueueLocalExecution must be prefer, allow, never, or only.");
-			return false;
+			return ECreateResult::Refused;
 		}
 		Body.BeginObject(ANSITEXTVIEW("config"));
 		if (MaxRetries >= 0)
@@ -2038,35 +2575,55 @@ bool FZenQueueClient::EnsureQueue(bool bForce)
 			Body.AddString(ANSITEXTVIEW("hostname"), *Hostname);
 		}
 	}
+	if (!Tags.IsEmpty())
+	{
+		Body.BeginArray(ANSITEXTVIEW("tags"));
+		for (const FString& Tag : Tags)
+		{
+			Body.AddString(*Tag);
+		}
+		Body.EndArray();
+	}
 	Body.EndObject();
 	FCbObject BodyObject = Body.Save().AsObject();
 
 	// Not a request from the pool, because those have no limit on the time that a server takes to respond, and a server
 	// that accepts this request without answering it would otherwise block the game thread forever.
-	UE::Zen::FZenHttpRequest Request(Endpoint, /*bLogErrors*/ false, QueueCreateConnectTimeoutMS, QueueCreateTimeoutMS);
+	UE::Zen::FZenHttpRequest Request(Endpoint, /*bLogErrors*/ false, QueueLifetimeConnectTimeoutMS, QueueLifetimeTimeoutMS);
 	UE::Zen::FZenHttpRequest::Result Result = Request.PerformBlockingPost(
 		TEXTVIEW("/compute/queues/remote"), BodyObject, UE::Zen::EContentType::CbObject);
 
-	if (Result != UE::Zen::FZenHttpRequest::Result::Success)
+	// No answer, and the answers of a server that is busy or not ready, are worth another attempt later.
+	const int ResponseCode = Request.GetResponseCode();
+	const bool bNoAnswer = Result != UE::Zen::FZenHttpRequest::Result::Success;
+	if (bNoAnswer || ResponseCode == 408 || ResponseCode == 429 || ResponseCode >= 500)
 	{
-		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
-			"Queue create failed: curl error %d (%ls)", Request.GetErrorCode(), *FString(Request.GetError()));
-		return false;
+		const FString Failure = bNoAnswer
+			? FString::Printf(TEXT("curl error %d (%s)"), Request.GetErrorCode(), *FString(Request.GetError()))
+			: FString::Printf(TEXT("HTTP %d"), ResponseCode);
+		if (bQuiet)
+		{
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Verbose, "Queue create failed: %ls", *Failure);
+		}
+		else
+		{
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Queue create failed: %ls", *Failure);
+		}
+		return ECreateResult::Unavailable;
 	}
 
-	const int ResponseCode = Request.GetResponseCode();
 	if (!UE::Zen::IsSuccessCode(ResponseCode))
 	{
 		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
-			"Queue create failed: HTTP %d", ResponseCode);
-		return false;
+			"Queue create failed: HTTP %d %ls", ResponseCode, *ReadZenErrorText(Request));
+		return ECreateResult::Refused;
 	}
 
 	FCbObjectView Response = Request.GetResponseAsObject();
 	FString NewToken(Response[ANSITEXTVIEW("queue_token")].AsString());
 	if (!CheckRoute(Response["route"].AsObjectView()))
 	{
-		return false;
+		return ECreateResult::Refused;
 	}
 	int32 NewQueueId = (int32)Response[ANSITEXTVIEW("queue_id")].AsInt32();
 
@@ -2074,7 +2631,7 @@ bool FZenQueueClient::EnsureQueue(bool bForce)
 	{
 		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
 			"Queue create returned empty queue_token");
-		return false;
+		return ECreateResult::Refused;
 	}
 
 	{
@@ -2082,21 +2639,28 @@ bool FZenQueueClient::EnsureQueue(bool bForce)
 		QueueToken = MoveTemp(NewToken);
 		QueueId = NewQueueId;
 	}
-	return true;
+	return ECreateResult::Created;
 }
 
-bool FZenQueueClient::SubmitAction(const FCbPackage& ActionPackage, EPriority Priority, int32& OutLsn)
+FZenQueueClient::ESubmitResult FZenQueueClient::SubmitAction(const FCbPackage& ActionPackage, const FIoHash& WorkerId,
+	EPriority Priority, int32& OutLsn, int32& OutHttpStatus, FString& OutQueueToken)
 {
 	OutLsn = -1;
+	OutHttpStatus = 0;
+	OutQueueToken.Reset();
 
 	TStringBuilder<128> Uri;
-	if (!BuildQueueUri(Uri))
+	FString SubmitToken;
+	if (!BuildQueueUri(Uri, &SubmitToken))
 	{
-		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
+		// The queue was found gone since Build let this request in, and has not been replaced yet.
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Log,
 			"SubmitAction called without an established queue token");
-		return false;
+		return ESubmitResult::Failed;
 	}
-	Uri.Append(TEXT("/jobs?priority="));
+	Uri.Append(TEXT("/jobs/"));
+	Uri << WorkerId;
+	Uri.Append(TEXT("?priority="));
 	Uri.Appendf(TEXT("%u"), (uint8)Priority);
 
 	UE::Zen::FZenScopedRequestPtr Request(&Pool, false);
@@ -2107,10 +2671,11 @@ bool FZenQueueClient::SubmitAction(const FCbPackage& ActionPackage, EPriority Pr
 	{
 		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
 			"SubmitAction transport failure (curl=%d)", Request->GetErrorCode());
-		return false;
+		return ESubmitResult::Failed;
 	}
 
 	const int ResponseCode = Request->GetResponseCode();
+	OutHttpStatus = ResponseCode;
 	if (ResponseCode == 404)
 	{
 		const TArray64<uint8>& Buffer = Request->GetResponseBuffer();
@@ -2122,19 +2687,48 @@ bool FZenQueueClient::SubmitAction(const FCbPackage& ActionPackage, EPriority Pr
 				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
 					"SubmitAction HTTP 404: Zen requested %llu missing attachment(s) for action %ls",
 					Need.Num(), *LexToString(ActionPackage.GetObject().GetHash()));
-				return false;
+				return ESubmitResult::Failed;
 			}
 		}
+		// The server does not have the worker. A server that predates 410 also answers this way for a queue that
+		// is gone, which the completion poll finds, and the submission that follows fails the same way.
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Log,
+			"SubmitAction HTTP 404: the Zen server does not have worker %ls", *WriteToString<48>(WorkerId));
+		return ESubmitResult::WorkerMissing;
+	}
+
+	if (ResponseCode == 424)
+	{
+		// The server takes no actions at the moment, and says why: it is shutting down, for example.
 		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
-			"SubmitAction HTTP 404; leaving queue expiry detection to /completed");
-		return false;
+			"SubmitAction HTTP 424: %ls", *ReadZenErrorText(*Request));
+		return ESubmitResult::Failed;
+	}
+
+	if (ResponseCode == QueueGoneStatus)
+	{
+		// The queue is gone, or it exists and takes no more work because it was cancelled or is draining. Either way
+		// it has to be replaced, which the polling thread does: it finds a queue that is gone when it polls, and one
+		// that is closed through InvalidateClosedQueue, after it has fetched the results that the queue has ready.
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
+			"SubmitAction HTTP %d: the Zen queue no longer takes work and will be recreated", ResponseCode);
+		{
+			// Not marked if the polling thread has replaced the queue since this submission read the token.
+			FScopeLock Lock(&TokenLock);
+			if (QueueToken == SubmitToken)
+			{
+				ClosedToken = MoveTemp(SubmitToken);
+			}
+		}
+		OnQueueGone();
+		return ESubmitResult::Failed;
 	}
 
 	if (!UE::Zen::IsSuccessCode(ResponseCode))
 	{
 		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
 			"SubmitAction HTTP %d", ResponseCode);
-		return false;
+		return ESubmitResult::Failed;
 	}
 
 	FCbObjectView Response = Request->GetResponseAsObject();
@@ -2143,19 +2737,126 @@ bool FZenQueueClient::SubmitAction(const FCbPackage& ActionPackage, EPriority Pr
 	{
 		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
 			"SubmitAction response missing 'lsn' field");
-		return false;
+		return ESubmitResult::Failed;
 	}
 	OutLsn = (int32)LsnField.AsInt32();
+	OutQueueToken = MoveTemp(SubmitToken);
+	return ESubmitResult::Ok;
+}
+
+void FZenQueueClient::InvalidateQueue()
+{
+	FScopeLock Lock(&TokenLock);
+	QueueToken.Reset();
+	ClosedToken.Reset();
+	QueueId = -1;
+}
+
+bool FZenQueueClient::InvalidateClosedQueue()
+{
+	FString Token;
+	{
+		FScopeLock Lock(&TokenLock);
+		if (ClosedToken.IsEmpty() || ClosedToken != QueueToken)
+		{
+			return false;
+		}
+		Token = MoveTemp(QueueToken);
+		QueueToken.Reset();
+		ClosedToken.Reset();
+		QueueId = -1;
+	}
+	// A queue that is draining still runs the actions that it has, and their requests are about to be failed.
+	DeleteQueue(Token);
 	return true;
 }
 
-FZenQueueClient::EPollResult FZenQueueClient::PollCompleted(TArray<int32>& OutCompletedLsns)
+void FZenQueueClient::DeleteQueue(const FString& Token)
+{
+	// Not a request from the pool, because those have no limit on the time that a server takes to respond, and this
+	// is also called on the game thread while the executor shuts down. The response is not checked: what the server
+	// does not cancel is left to the idle expiry of its queue.
+	UE::Zen::FZenHttpRequest Request(Endpoint, /*bLogErrors*/ false, QueueLifetimeConnectTimeoutMS, QueueLifetimeTimeoutMS);
+	(void)Request.PerformBlockingDelete(WriteToString<128>(TEXTVIEW("/compute/queues/"), Token));
+}
+
+void FZenQueueClient::CancelQueue()
+{
+	FString Token;
+	{
+		FScopeLock Lock(&TokenLock);
+		Token = MoveTemp(QueueToken);
+		QueueToken.Reset();
+		ClosedToken.Reset();
+		QueueId = -1;
+	}
+	if (!Token.IsEmpty())
+	{
+		DeleteQueue(Token);
+	}
+}
+
+int32 FZenQueueClient::CancelAction(int32 Lsn)
+{
+	TStringBuilder<128> Uri;
+	if (!BuildQueueUri(Uri))
+	{
+		return 0;
+	}
+	Uri.Append(TEXT("/jobs/"));
+	Uri.Appendf(TEXT("%d"), Lsn);
+
+	// Not a request from the pool, because those have no limit on the time that a server takes to respond. A server
+	// that accepts this request without answering it would otherwise hold the polling thread, and with it the
+	// results and deadlines of every other request and the shutdown of the executor, for as long as it likes.
+	UE::Zen::FZenHttpRequest Request(Endpoint, /*bLogErrors*/ false, QueueLifetimeConnectTimeoutMS, QueueLifetimeTimeoutMS);
+	if (Request.PerformBlockingDelete(Uri.ToView()) != UE::Zen::FZenHttpRequest::Result::Success)
+	{
+		return 0;
+	}
+	const int32 ResponseCode = Request.GetResponseCode();
+	if (ResponseCode == QueueGoneStatus)
+	{
+		// The queue and its actions are gone. The poll that follows reports the expiry.
+		InvalidateQueue();
+	}
+	return ResponseCode;
+}
+
+int32 FZenQueueClient::DiscardResult(int32 Lsn)
+{
+	TStringBuilder<128> Uri;
+	if (!BuildQueueUri(Uri))
+	{
+		return 0;
+	}
+	Uri.Append(TEXT("/jobs/"));
+	Uri.Appendf(TEXT("%d"), Lsn);
+
+	// Not a request from the pool, for the reason given in CancelAction. The result is read and dropped.
+	UE::Zen::FZenHttpRequest Request(Endpoint, /*bLogErrors*/ false, QueueLifetimeConnectTimeoutMS, QueueLifetimeTimeoutMS);
+	if (Request.PerformBlockingDownload(Uri.ToView(), nullptr, UE::Zen::EContentType::CbPackage) != UE::Zen::FZenHttpRequest::Result::Success)
+	{
+		return 0;
+	}
+	const int32 ResponseCode = Request.GetResponseCode();
+	if (ResponseCode == QueueGoneStatus)
+	{
+		// The queue and its results are gone. The poll that follows reports the expiry.
+		InvalidateQueue();
+	}
+	return ResponseCode;
+}
+
+FZenQueueClient::EPollResult FZenQueueClient::PollCompleted(TArray<int32>& OutCompletedLsns, int32& OutHttpStatus)
 {
 	OutCompletedLsns.Reset();
+	OutHttpStatus = 0;
 
 	TStringBuilder<128> Uri;
 	if (!BuildQueueUri(Uri))
 	{
+		// A fetch found the queue gone, or the queue could not be recreated after it expired.
 		return EPollResult::QueueExpired;
 	}
 	Uri.Append(TEXT("/completed"));
@@ -2170,11 +2871,11 @@ FZenQueueClient::EPollResult FZenQueueClient::PollCompleted(TArray<int32>& OutCo
 	}
 
 	const int ResponseCode = Request->GetResponseCode();
-	if (ResponseCode == 404)
+	OutHttpStatus = ResponseCode;
+	// 410 is the answer for a queue that is gone. Servers that predate it answered 404.
+	if (ResponseCode == QueueGoneStatus || ResponseCode == 404)
 	{
-		FScopeLock Lock(&TokenLock);
-		QueueToken.Reset();
-		QueueId = -1;
+		InvalidateQueue();
 		return EPollResult::QueueExpired;
 	}
 	if (!UE::Zen::IsSuccessCode(ResponseCode))
@@ -2195,8 +2896,9 @@ FZenQueueClient::EPollResult FZenQueueClient::PollCompleted(TArray<int32>& OutCo
 	return EPollResult::Ok;
 }
 
-bool FZenQueueClient::FetchResults(TConstArrayView<int32> Lsns, TArray<FCbPackage>& OutPackages)
+bool FZenQueueClient::FetchResults(TConstArrayView<int32> Lsns, TArray<FResult>& OutResults, int32& OutHttpStatus)
 {
+	OutHttpStatus = 0;
 	TStringBuilder<128> Uri;
 	if (!BuildQueueUri(Uri))
 	{
@@ -2214,11 +2916,23 @@ bool FZenQueueClient::FetchResults(TConstArrayView<int32> Lsns, TArray<FCbPackag
 	Body.EndObject();
 
 	UE::Zen::FZenScopedRequestPtr Request(&Pool, false);
-	if (Request->PerformBlockingPost(Uri.ToView(), Body.Save().AsObject(), UE::Zen::EContentType::CbObject)
-		!= UE::Zen::FZenHttpRequest::Result::Success || Request->GetResponseCode() != 200)
+	const UE::Zen::FZenHttpRequest::Result Result =
+		Request->PerformBlockingPost(Uri.ToView(), Body.Save().AsObject(), UE::Zen::EContentType::CbObject);
+	if (Result == UE::Zen::FZenHttpRequest::Result::Success)
+	{
+		OutHttpStatus = Request->GetResponseCode();
+	}
+	if (OutHttpStatus != 200)
 	{
 		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "FetchResults HTTP %d (curl=%d)",
 			Request->GetResponseCode(), Request->GetErrorCode());
+		if (Request->GetResponseCode() == QueueGoneStatus)
+		{
+			// The queue and its results are gone. Without the token, the fetches that remain in this tick fail
+			// without asking the server, and the next poll reports the expiry.
+			InvalidateQueue();
+			OnQueueGone();
+		}
 		return false;
 	}
 	const auto& Buffer = Request->GetResponseBuffer();
@@ -2238,32 +2952,33 @@ bool FZenQueueClient::FetchResults(TConstArrayView<int32> Lsns, TArray<FCbPackag
 	for (FCbFieldView Item : Results)
 	{
 		const FCbObjectView Entry = Item.AsObjectView();
-		const int32 Lsn = Lsns[OutPackages.Num()];
+		const int32 Lsn = Lsns[OutResults.Num()];
 		const int32 EntryLsn = Entry["lsn"].AsInt32(-1);
 		if (EntryLsn != Lsn)
 		{
 			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
-				"FetchResults response has lsn=%d at index %d where lsn=%d was requested", EntryLsn, OutPackages.Num(), Lsn);
+				"FetchResults response has lsn=%d at index %d where lsn=%d was requested", EntryLsn, OutResults.Num(), Lsn);
 			return false;
 		}
-		FCbPackage& Package = OutPackages.AddDefaulted_GetRef();
-		const int32 Status = Entry["status"].AsInt32();
-		if (Status != 200)
+		FResult& EntryResult = OutResults.AddDefaulted_GetRef();
+		EntryResult.HttpStatus = Entry["status"].AsInt32();
+		if (EntryResult.HttpStatus != 200)
 		{
-			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "FetchResults status %d for lsn=%d", Status, Lsn);
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "FetchResults status %d for lsn=%d", EntryResult.HttpStatus, Lsn);
 			continue;
 		}
 		FCbFieldIterator Fields = FCbArray::Clone(Entry["package"].AsArrayView()).CreateIterator();
-		if (!Package.TryLoad(Fields) || Fields || !Package.GetObject())
+		if (!EntryResult.Package.TryLoad(Fields) || Fields || !EntryResult.Package.GetObject())
 		{
-			Package = FCbPackage();
+			EntryResult.Package = FCbPackage();
 		}
 	}
 	return true;
 }
 
-bool FZenQueueClient::FetchResult(int32 Lsn, FCbPackage& OutPackage)
+bool FZenQueueClient::FetchResult(int32 Lsn, FCbPackage& OutPackage, int32& OutHttpStatus)
 {
+	OutHttpStatus = 0;
 	TStringBuilder<128> Uri;
 	if (!BuildQueueUri(Uri))
 	{
@@ -2282,32 +2997,24 @@ bool FZenQueueClient::FetchResult(int32 Lsn, FCbPackage& OutPackage)
 	}
 
 	const int ResponseCode = Request->GetResponseCode();
+	OutHttpStatus = ResponseCode;
 	if (!UE::Zen::IsSuccessCode(ResponseCode))
 	{
 		// 404 here means the LSN was retired or never existed - completed-poll already told
 		// us it was done, so 404 indicates a server-side state desync. Treat as failure.
 		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
 			"FetchResult HTTP %d for lsn=%d", ResponseCode, Lsn);
+		if (ResponseCode == QueueGoneStatus)
+		{
+			// The queue and its results are gone. See FetchResults.
+			InvalidateQueue();
+			OnQueueGone();
+		}
 		return false;
 	}
 
 	OutPackage = Request->GetResponseAsPackage();
 	return true;
-}
-
-void FZenQueueClient::Drain()
-{
-	TStringBuilder<128> Uri;
-	if (!BuildQueueUri(Uri))
-	{
-		return;
-	}
-	Uri.Append(TEXT("/drain"));
-
-	// Best-effort. We deliberately do not check the response; the engine is shutting down and
-	// any error here is just orphaned server-side work that the queue's idle expiry will reap.
-	UE::Zen::FZenScopedRequestPtr Request(&Pool, false);
-	(void)Request->PerformBlockingPost(Uri.ToView(), FMemoryView());
 }
 
 // =====================================================================================
@@ -2344,6 +3051,10 @@ EWorkerUploadRole FRemoteBuildWorkerExecutor::JoinWorkerUpload(const FIoHash& Wo
 {
 	FScopeLock Lock(&WorkerLock);
 	FWorkerUploadState& Upload = WorkerUploads.FindOrAdd(WorkerHash);
+	if (Upload.bRejected)
+	{
+		return EWorkerUploadRole::Rejected;
+	}
 	if (Upload.bReady)
 	{
 		Stats.TotalWorkerChecksSkipped.fetch_add(1, std::memory_order_relaxed);
@@ -2388,6 +3099,7 @@ void FRemoteBuildWorkerExecutor::FinishWorkerUpload(const FIoHash& WorkerHash, E
 		if (bReady)
 		{
 			Upload->bReady = true;
+			Upload->ReadyCycles = FPlatformTime::Cycles64();
 			Upload->FailedAttempts = 0;
 		}
 		Waiters = MoveTemp(Upload->Waiters);
@@ -2404,11 +3116,68 @@ void FRemoteBuildWorkerExecutor::FinishWorkerUpload(const FIoHash& WorkerHash, E
 	}
 }
 
+void FRemoteBuildWorkerExecutor::InvalidateWorkerUpload(const FIoHash& WorkerHash, uint64 SubmitStartCycles)
+{
+	{
+		FScopeLock Lock(&WorkerLock);
+		FWorkerUploadState* Upload = WorkerUploads.Find(WorkerHash);
+		// Nothing to do if another request has reported the loss, or has found or uploaded the worker since
+		// the submission began: the server's answer is then older than what is recorded.
+		if (!Upload || !Upload->bReady || Upload->ReadyCycles > SubmitStartCycles)
+		{
+			return;
+		}
+		Upload->bReady = false;
+	}
+
+	Stats.TotalWorkersLost.fetch_add(1, std::memory_order_relaxed);
+	UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display,
+		"The Zen server no longer has worker %ls; registering it again", *WriteToString<48>(WorkerHash));
+}
+
+void FRemoteBuildWorkerExecutor::RejectWorkerUpload(const FIoHash& WorkerHash)
+{
+	FScopeLock Lock(&WorkerLock);
+	WorkerUploads.FindOrAdd(WorkerHash).bRejected = true;
+}
+
+void FRemoteBuildWorkerExecutor::ResetWorkerUploads()
+{
+	// The entries stay, because they hold the requests that are checking for or uploading a worker and those
+	// that wait for them. A server that lost its queue may have restarted, and one that restarted has lost its
+	// workers and may not refuse the ones that it refused before.
+	FScopeLock Lock(&WorkerLock);
+	for (TPair<FIoHash, FWorkerUploadState>& Pair : WorkerUploads)
+	{
+		Pair.Value.bReady = false;
+		Pair.Value.bRejected = false;
+	}
+}
+
 // =====================================================================================
 // FRemoteBuildWorkerExecutor - queue-mode helpers
 // =====================================================================================
 
-void FRemoteBuildWorkerExecutor::RegisterInFlight(int32 Lsn, FRemoteBuildExecutionRequest* Request)
+bool FRemoteBuildWorkerExecutor::RegisterInFlight(int32 Lsn, FRemoteBuildExecutionRequest* Request, const FString& QueueToken)
+{
+	int32 NewDepth;
+	{
+		FScopeLock Lock(&InFlightLock);
+		// Checked under the lock that RecreateQueue and Exit empty the map under. RecreateQueue runs after the
+		// token of the old queue was forgotten, so a request of the old queue either gets in before the map is
+		// emptied, and is failed with the others, or finds here that its token is no longer the current one.
+		if (bInFlightClosed || !QueueClient->IsQueueToken(QueueToken))
+		{
+			return false;
+		}
+		InFlightByLsn.Add(Lsn, Request);
+		NewDepth = InFlightByLsn.Num();
+	}
+	TRACE_INT_VALUE(TEXT("DDCRemoteExec::QueueDepth"), NewDepth);
+	return true;
+}
+
+void FRemoteBuildWorkerExecutor::ReplaceInFlight(int32 Lsn, FRemoteBuildExecutionRequest* Request)
 {
 	int32 NewDepth;
 	{
@@ -2434,24 +3203,145 @@ void FRemoteBuildWorkerExecutor::UnregisterInFlight(int32 Lsn, const FRemoteBuil
 	TRACE_INT_VALUE(TEXT("DDCRemoteExec::QueueDepth"), NewDepth);
 }
 
+bool FRemoteBuildWorkerExecutor::JoinAction(FRemoteBuildExecutionRequest* Request)
+{
+	if (!bJoinIdenticalActions)
+	{
+		return false;
+	}
+
+	// The key is a hash of the action, which names the function, its version, the constants and the
+	// hashes of the inputs. Two requests with the same key ask for the same work.
+	const FIoHash ActionKey = Request->State.BuildAction.GetKey().Hash;
+
+	FScopeLock Lock(&JoinLock);
+
+	FRemoteBuildExecutionRequest*& Primary = JoinedActions.FindOrAdd(ActionKey);
+	if (Primary == nullptr)
+	{
+		Primary = Request;
+		Request->bJoinPrimary = true;
+		return false;
+	}
+
+	// A request that was cancelled already does not join, because its Cancel may have looked for it
+	// on a list before this point. It goes on alone, and its first stage ends it. A Cancel that sets
+	// the flag after this check waits for the lock, and then finds the request on the list.
+	if (Request->bCancelPending.load(std::memory_order_relaxed))
+	{
+		return false;
+	}
+
+	Request->LastStage.store((uint8)DDCRemoteExecTrace::EStage::ResultWait, std::memory_order_relaxed);
+	Request->JoinPrimary = Primary;
+	Primary->JoinFollowers.Add(Request);
+
+	const uint64 NewJoined = Stats.TotalJoinedBuilds.fetch_add(1, std::memory_order_relaxed) + 1;
+	TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalJoined"), int64(NewJoined));
+	UE_TRACE_LOG(DDCRemoteExec, ActionJoined, DDCRemoteExecChannel)
+		<< ActionJoined.RequestId(Request->RequestId)
+		<< ActionJoined.PrimaryRequestId(Primary->RequestId);
+	UE_LOGF(LogDerivedDataBuildRemoteExecutor, Verbose, "Request %u joins request %u for action %ls",
+		Request->RequestId, Primary->RequestId, *WriteToString<48>(Request->State.BuildAction.GetKey()));
+
+	// The primary can end the request as soon as the lock is released.
+	return true;
+}
+
+TArray<FRemoteBuildExecutionRequest*> FRemoteBuildWorkerExecutor::EndJoin(FRemoteBuildExecutionRequest* Request)
+{
+	TArray<FRemoteBuildExecutionRequest*> Followers;
+
+	FScopeLock Lock(&JoinLock);
+	if (!Request->bJoinPrimary)
+	{
+		return Followers;
+	}
+
+	Request->bJoinPrimary = false;
+	JoinedActions.Remove(Request->State.BuildAction.GetKey().Hash);
+
+	Followers = MoveTemp(Request->JoinFollowers);
+	Request->JoinFollowers.Reset();
+	for (FRemoteBuildExecutionRequest* Follower : Followers)
+	{
+		Follower->JoinPrimary = nullptr;
+	}
+	return Followers;
+}
+
+FRemoteBuildExecutionRequest* FRemoteBuildWorkerExecutor::HandOffJoin(FRemoteBuildExecutionRequest* Request)
+{
+	FScopeLock Lock(&JoinLock);
+	if (!Request->bJoinPrimary)
+	{
+		return nullptr;
+	}
+
+	Request->bJoinPrimary = false;
+
+	const FIoHash ActionKey = Request->State.BuildAction.GetKey().Hash;
+	if (Request->JoinFollowers.IsEmpty())
+	{
+		JoinedActions.Remove(ActionKey);
+		return nullptr;
+	}
+
+	FRemoteBuildExecutionRequest* Heir = Request->JoinFollowers[0];
+	Request->JoinFollowers.RemoveAt(0);
+
+	Heir->JoinPrimary = nullptr;
+	Heir->bJoinPrimary = true;
+	Heir->JoinFollowers = MoveTemp(Request->JoinFollowers);
+	Request->JoinFollowers.Reset();
+	for (FRemoteBuildExecutionRequest* Follower : Heir->JoinFollowers)
+	{
+		Follower->JoinPrimary = Heir;
+	}
+
+	JoinedActions.Add(ActionKey, Heir);
+	return Heir;
+}
+
+bool FRemoteBuildWorkerExecutor::LeaveJoin(FRemoteBuildExecutionRequest* Request)
+{
+	FScopeLock Lock(&JoinLock);
+	if (Request->JoinPrimary == nullptr)
+	{
+		return false;
+	}
+
+	Request->JoinPrimary->JoinFollowers.RemoveSingle(Request);
+	Request->JoinPrimary = nullptr;
+	return true;
+}
+
 // One iteration of the queue-mode polling thread body.
 //
 // Order of operations:
 //   1) Cancellation sweep: any in-flight request whose Cancel() has been called gets removed
 //      from the map and delivered a cancel callback. We do this BEFORE the completion poll
-//      so a request that was cancelled mid-flight doesn't race with a fetched result.
+//      so a request that was cancelled mid-flight doesn't race with a fetched result. If other
+//      requests joined the cancelled one, its action is left running and one of them takes it over.
 //   1b) Timeout sweep: any request that has been in-flight longer than QueueRequestTimeoutSeconds
 //      is failed with DeliverError. This is the safety net for server-side failures that never
 //      report an LSN on /completed (worker crashes, build errors), which would otherwise hang
 //      forever and keep the queue alive past its idle expiry.
-//   2) Poll /completed for the queue. On 404, attempt to recreate the queue and fail all
-//      currently in-flight requests (MVP: no automatic resubmit). On transport failure, skip
-//      this tick and try again next time.
+//   1c) Ask the server to cancel the actions of the requests that the two sweeps ended, so that it
+//      does not go on running work that nobody collects, and record them as abandoned.
+//   2) Poll /completed for the queue. When the queue is gone (410, or 404 from an older server),
+//      attempt to recreate the queue and fail all currently in-flight requests (MVP: no automatic
+//      resubmit). On transport failure, skip this tick and try again next time. While there is no
+//      queue because it could not be created, try to create it instead, at growing intervals.
 //   3) For each completed LSN, atomically remove the request from the map, fetch the result
-//      package, and invoke OnQueueResultReceived.
+//      package, and invoke OnQueueResultReceived. Then fetch and drop the listed results of
+//      abandoned actions, because a result stays listed until it is fetched.
 void FRemoteBuildWorkerExecutor::TickQueueMode()
 {
 	check(QueueClient.IsValid());
+
+	// LSNs of the requests that the two sweeps end. Their actions are still on the server.
+	TArray<int32> LsnsToAbandon;
 
 	// 1) Cancellation sweep.
 	{
@@ -2475,6 +3365,22 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 		}
 		for (TPair<int32, FRemoteBuildExecutionRequest*>& Entry : ToCancel)
 		{
+			if (FRemoteBuildExecutionRequest* Heir = HandOffJoin(Entry.Value))
+			{
+				// Other requests joined this one. Its action stays on the server for them, and the first
+				// of them takes its place: the result, the deadline and a later cancellation are now its.
+				// It is in no stage of its own, so nothing else touches it before it is registered.
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Verbose,
+					"Request %u takes over the action in flight (lsn=%d) of cancelled request %u",
+					Heir->RequestId, Entry.Key, Entry.Value->RequestId);
+				Heir->QueueLsn = Entry.Key;
+				Heir->SubmissionCycles = Entry.Value->SubmissionCycles;
+				ReplaceInFlight(Entry.Key, Heir);
+			}
+			else
+			{
+				LsnsToAbandon.Add(Entry.Key);
+			}
 			Entry.Value->DeliverCancel();
 		}
 	}
@@ -2493,6 +3399,7 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 				const uint64 SubmittedAt = It.Value()->SubmissionCycles;
 				if (SubmittedAt != 0 && FPlatformTime::ToSeconds64(NowCycles - SubmittedAt) > TimeoutSecs)
 				{
+					LsnsToAbandon.Add(It.Key());
 					ToTimeout.Add(It.Value());
 					It.RemoveCurrent();
 				}
@@ -2514,63 +3421,47 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 		}
 	}
 
-	// 2) Poll for completed LSNs.
+	// 1c) Tell the server to stop the actions of the requests that the sweeps ended, and those of
+	//     earlier ticks that it has not answered for. This comes after their owners were told.
+	if (!LsnsToAbandon.IsEmpty() || bAbandonedCancelsPending)
+	{
+		AbandonActions(LsnsToAbandon);
+	}
+
+	// 2) Poll for completed LSNs. Without a queue, because the last attempt to create one failed,
+	//    there is nothing to poll until another attempt succeeds.
+	if (bAwaitingQueue && !TryCreateQueue())
+	{
+		return;
+	}
+
 	TArray<int32> CompletedLsns;
+	// Copied before the poll, because a poll that finds the queue expired forgets the token.
+	uint8 TokenPrefix[8];
+	QueueClient->CopyQueueTokenPrefix(TokenPrefix);
+	int32 PollHttpStatus = 0;
 	const uint64 PollStartCycles = FPlatformTime::Cycles64();
-	const FZenQueueClient::EPollResult PollResult = QueueClient->PollCompleted(CompletedLsns);
+	const FZenQueueClient::EPollResult PollResult = QueueClient->PollCompleted(CompletedLsns, PollHttpStatus);
 	const uint64 PollDurationCycles = FPlatformTime::Cycles64() - PollStartCycles;
 	const uint64 NewPolls = Stats.TotalCompletedPolls.fetch_add(1, std::memory_order_relaxed) + 1;
 	TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalCompletedPolls"), int64(NewPolls));
 	TRACE_INT_VALUE(TEXT("DDCRemoteExec::LastBatchSize"), int64(CompletedLsns.Num()));
 	TRACE_FLOAT_VALUE(TEXT("DDCRemoteExec::LastPollLatencyMs"), float(FPlatformTime::ToMilliseconds64(PollDurationCycles)));
 
-	// Emit QueuePollCompleted regardless of result. HttpStatus uses 0 for "transport failed",
-	// 404 for "queue expired", and 200 for "ok". The token prefix lets analysts visually
-	// group polls of the same queue across queue-expiry recreations.
-	{
-		uint8 TokenPrefix[8];
-		QueueClient->CopyQueueTokenPrefix(TokenPrefix);
-		const int32 EventHttpStatus =
-			(PollResult == FZenQueueClient::EPollResult::QueueExpired) ? 404 :
-			(PollResult == FZenQueueClient::EPollResult::TransportFailure) ? 0 : 200;
-		UE_TRACE_LOG(DDCRemoteExec, QueuePollCompleted, DDCRemoteExecChannel)
-			<< QueuePollCompleted.TokenPrefix(TokenPrefix, 8)
-			<< QueuePollCompleted.CompletedCount(uint32(CompletedLsns.Num()))
-			<< QueuePollCompleted.HttpStatus(EventHttpStatus)
-			<< QueuePollCompleted.DurationCycles(PollDurationCycles);
-	}
+	// Emit QueuePollCompleted regardless of result. HttpStatus is the status that the server
+	// answered: 200 for "ok", 410 for "queue expired" (404 from an older server), and anything
+	// else for a failed poll. It is 0 when the server gave no answer, and when there was no
+	// token to poll with, which the QueueExpired event that follows tells apart. The token
+	// prefix lets analysts visually group polls of the same queue across queue-expiry recreations.
+	UE_TRACE_LOG(DDCRemoteExec, QueuePollCompleted, DDCRemoteExecChannel)
+		<< QueuePollCompleted.TokenPrefix(TokenPrefix, 8)
+		<< QueuePollCompleted.CompletedCount(uint32(CompletedLsns.Num()))
+		<< QueuePollCompleted.HttpStatus(PollHttpStatus)
+		<< QueuePollCompleted.DurationCycles(PollDurationCycles);
 
 	if (PollResult == FZenQueueClient::EPollResult::QueueExpired)
 	{
-		const uint64 NewExpiries = Stats.TotalQueueExpiries.fetch_add(1, std::memory_order_relaxed) + 1;
-		TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalQueueExpiries"), int64(NewExpiries));
-		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
-			"Zen queue expired; failing in-flight requests and recreating queue");
-
-		// Fail all currently in-flight requests. MVP: no automatic resubmission.
-		TArray<FRemoteBuildExecutionRequest*> ToFail;
-		{
-			FScopeLock Lock(&InFlightLock);
-			InFlightByLsn.GenerateValueArray(ToFail);
-			InFlightByLsn.Empty();
-		}
-		TRACE_INT_VALUE(TEXT("DDCRemoteExec::QueueDepth"), 0);
-
-		UE_TRACE_LOG(DDCRemoteExec, QueueExpired, DDCRemoteExecChannel)
-			<< QueueExpired.InFlightCount(uint32(ToFail.Num()));
-
-		for (FRemoteBuildExecutionRequest* Request : ToFail)
-		{
-			Request->DeliverError(TEXT("Zen queue expired before result was delivered"));
-		}
-
-		// Best-effort recreate so subsequent submissions can proceed. If this fails, the next
-		// tick will try again; meanwhile new submissions will fail their SubmitAction calls.
-		if (QueueClient->EnsureQueue(/*bForce=*/true))
-		{
-			const uint64 NewCreates = Stats.TotalQueueCreates.fetch_add(1, std::memory_order_relaxed) + 1;
-			TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalQueueCreates"), int64(NewCreates));
-		}
+		RecreateQueue(/*bClosed=*/false);
 		return;
 	}
 
@@ -2580,8 +3471,39 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 		return;
 	}
 
+	// 3a) Find the listed results of actions that were abandoned. They are fetched after the results
+	//     that requests wait for. A result that is not listed after a fetch of it failed was dropped
+	//     by the server before the fetch failed, so there is nothing left to fetch. One that is still
+	//     listed is fetched again once its wait is over.
+	TArray<int32> LsnsToDiscard;
+	if (!AbandonedLsns.IsEmpty())
+	{
+		const TSet<int32> Listed(CompletedLsns);
+		const double NowSeconds = FPlatformTime::Seconds();
+		for (auto It = AbandonedLsns.CreateIterator(); It; ++It)
+		{
+			if (Listed.Contains(It.Key()))
+			{
+				if (It.Value().NextFetchSeconds <= NowSeconds)
+				{
+					LsnsToDiscard.Add(It.Key());
+				}
+			}
+			else if (It.Value().bFetchUnconfirmed)
+			{
+				It.RemoveCurrent();
+			}
+		}
+		LsnsToDiscard.Sort();
+	}
+
 	if (CompletedLsns.IsEmpty())
 	{
+		// 4) Replace a queue that refused a submission. See the end of this function.
+		if (QueueClient->InvalidateClosedQueue())
+		{
+			RecreateQueue(/*bClosed=*/true);
+		}
 		return;
 	}
 
@@ -2591,7 +3513,7 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 		FScopeLock Lock(&InFlightLock);
 		CompletedLsns.RemoveAll([this](int32 Lsn) { return !InFlightByLsn.Contains(Lsn); });
 	}
-	TArray<FCbPackage> Batch;
+	TArray<FZenQueueClient::FResult> Batch;
 	int32 BatchStart = 0;
 	bool bBatchFailed = false;
 	for (int32 Index = 0; Index < CompletedLsns.Num(); ++Index)
@@ -2602,7 +3524,8 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 		{
 			BatchStart = Index;
 			Batch.Reset();
-			bBatchFailed = !QueueClient->FetchResults(MakeArrayView(CompletedLsns.GetData() + Index, Count), Batch);
+			int32 BatchHttpStatus = 0;
+			bBatchFailed = !QueueClient->FetchResults(MakeArrayView(CompletedLsns.GetData() + Index, Count), Batch, BatchHttpStatus);
 			if (!bBatchFailed)
 			{
 				++Stats.ResultBatches;
@@ -2617,6 +3540,10 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 				// cannot be reached, which an individual fetch would most likely not reach either.
 				Batch.Reset();
 				Batch.SetNum(Count);
+				for (FZenQueueClient::FResult& Failed : Batch)
+				{
+					Failed.HttpStatus = BatchHttpStatus;
+				}
 			}
 		}
 		FRemoteBuildExecutionRequest* Request = nullptr;
@@ -2639,27 +3566,38 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 		}
 
 		FCbPackage ResultPackage;
+		int32 ResultHttpStatus = 0;
 		if (Batch.IsValidIndex(Index - BatchStart))
 		{
-			ResultPackage = MoveTemp(Batch[Index - BatchStart]);
+			ResultPackage = MoveTemp(Batch[Index - BatchStart].Package);
+			ResultHttpStatus = Batch[Index - BatchStart].HttpStatus;
 			if (!ResultPackage)
 			{
-				Request->DeliverError(bBatchFailed
+				Request->OnQueueResultFailed(ResultHttpStatus, bBatchFailed
 					? TEXT("queue FetchResults failed after completion")
 					: TEXT("queue batch result missing or invalid after completion"));
+				if (bBatchFailed)
+				{
+					// The server may not have dropped the result before the fetch failed, and it lists a result
+					// until it is fetched. The next poll tells, and a result that is still listed is fetched and
+					// dropped like that of an abandoned action.
+					AbandonedLsns.FindOrAdd(Lsn).bFetchUnconfirmed = true;
+				}
 				continue;
 			}
 		}
-		else if (!QueueClient->FetchResult(Lsn, ResultPackage))
+		else if (!QueueClient->FetchResult(Lsn, ResultPackage, ResultHttpStatus))
 		{
-			Request->DeliverError(TEXT("queue FetchResult failed after completion"));
+			Request->OnQueueResultFailed(ResultHttpStatus, TEXT("queue FetchResult failed after completion"));
+			// As for a batch that failed.
+			AbandonedLsns.FindOrAdd(Lsn).bFetchUnconfirmed = true;
 			continue;
 		}
 
 		const uint64 NewLsnsCompleted = Stats.TotalLsnsCompleted.fetch_add(1, std::memory_order_relaxed) + 1;
 		TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalLsnsCompleted"), int64(NewLsnsCompleted));
 		Stats.TotalPackagesDownloaded.AddBlob(ResultPackage.GetObject().GetSize());
-		Request->OnQueueResultReceived(MoveTemp(ResultPackage));
+		Request->OnQueueResultReceived(MoveTemp(ResultPackage), ResultHttpStatus);
 	}
 
 	// Emit a single QueueDepth value at the end of the drain - cheaper than emitting once
@@ -2667,6 +3605,307 @@ void FRemoteBuildWorkerExecutor::TickQueueMode()
 	if (LastDepth >= 0)
 	{
 		TRACE_INT_VALUE(TEXT("DDCRemoteExec::QueueDepth"), LastDepth);
+	}
+
+	// 3b) Fetch the results of abandoned actions, which is what makes the server stop listing them.
+	if (!LsnsToDiscard.IsEmpty())
+	{
+		DiscardAbandonedResults(LsnsToDiscard);
+	}
+
+	// 4) Replace a queue that refused a submission: it was cancelled or is draining, and takes no
+	//    more work for as long as it exists. This comes after the results that it had ready were
+	//    delivered, and fails the requests that are still in flight on it.
+	if (QueueClient->InvalidateClosedQueue())
+	{
+		RecreateQueue(/*bClosed=*/true);
+	}
+}
+
+// Fails every in-flight request and creates a queue in place of one whose token has been forgotten,
+// because it expired or, with bClosed, because it refused a submission. Called by the polling thread.
+void FRemoteBuildWorkerExecutor::RecreateQueue(bool bClosed)
+{
+	if (!bClosed)
+	{
+		const uint64 NewExpiries = Stats.TotalQueueExpiries.fetch_add(1, std::memory_order_relaxed) + 1;
+		TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalQueueExpiries"), int64(NewExpiries));
+	}
+
+	// Fail all currently in-flight requests. MVP: no automatic resubmission.
+	TArray<FRemoteBuildExecutionRequest*> ToFail;
+	{
+		FScopeLock Lock(&InFlightLock);
+		InFlightByLsn.GenerateValueArray(ToFail);
+		InFlightByLsn.Empty();
+	}
+	TRACE_INT_VALUE(TEXT("DDCRemoteExec::QueueDepth"), 0);
+
+	if (bClosed)
+	{
+		// Somebody other than this executor cancelled or drained the queue.
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
+			"Zen queue no longer takes work; failing %d in-flight request(s) and replacing queue", ToFail.Num());
+	}
+	else if (ToFail.IsEmpty())
+	{
+		// Expected of a queue that had no work for 15 minutes, and nothing is lost.
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Log, "Zen queue expired while idle; recreating queue");
+	}
+	else
+	{
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
+			"Zen queue expired; failing %d in-flight request(s) and recreating queue", ToFail.Num());
+	}
+
+	UE_TRACE_LOG(DDCRemoteExec, QueueExpired, DDCRemoteExecChannel)
+		<< QueueExpired.InFlightCount(uint32(ToFail.Num()));
+
+	for (FRemoteBuildExecutionRequest* Request : ToFail)
+	{
+		Request->DeliverError(bClosed
+			? TEXT("Zen queue stopped taking work before result was delivered")
+			: TEXT("Zen queue expired before result was delivered"));
+	}
+
+	// The abandoned actions went with the queue, and a server that restarted numbers its actions from the start.
+	AbandonedLsns.Empty();
+	bAbandonedCancelsPending = false;
+
+	// A queue that is gone may mean a server that restarted, and such a server has lost its workers.
+	// Checking for each of them again costs one request, and saves a submission that would be refused.
+	ResetWorkerUploads();
+
+	// Best-effort recreate so subsequent submissions can proceed. If this fails, later ticks
+	// try again; meanwhile Build turns new work away.
+	TryCreateQueue();
+}
+
+bool FRemoteBuildWorkerExecutor::TryCreateQueue()
+{
+	if (bQueueRefused)
+	{
+		return false;
+	}
+	const double NowSeconds = FPlatformTime::Seconds();
+	if (bAwaitingQueue && NowSeconds < NextQueueCreateSeconds)
+	{
+		return false;
+	}
+
+	// Only the first failure in a row is reported at Warning.
+	const FZenQueueClient::ECreateResult Result = QueueClient->EnsureQueue(/*bForce=*/true, /*bQuiet=*/bAwaitingQueue);
+	if (Result == FZenQueueClient::ECreateResult::Created)
+	{
+		const uint64 NewCreates = Stats.TotalQueueCreates.fetch_add(1, std::memory_order_relaxed) + 1;
+		TRACE_INT_VALUE(TEXT("DDCRemoteExec::TotalQueueCreates"), int64(NewCreates));
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display,
+			"DDC remote build executor using compute queue (token=%ls)",
+			*QueueClient->GetQueueTokenForLogging());
+		bAwaitingQueue = false;
+		QueueCreateRetrySeconds = 2.0;
+		return true;
+	}
+
+	if (Result == FZenQueueClient::ECreateResult::Refused)
+	{
+		bQueueRefused = true;
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
+			"DDC remote build executor: the Zen server refused to create a compute queue; remote execution is disabled for the rest of this session");
+	}
+	else if (!bAwaitingQueue)
+	{
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning,
+			"DDC remote build executor: could not create a compute queue on the Zen server; "
+			"it will be tried again, and no build runs remotely until it succeeds");
+	}
+	bAwaitingQueue = true;
+	NextQueueCreateSeconds = NowSeconds + QueueCreateRetrySeconds;
+	QueueCreateRetrySeconds = FMath::Min(QueueCreateRetrySeconds * 2.0, MaxQueueCreateRetrySeconds);
+	return false;
+}
+
+void FRemoteBuildWorkerExecutor::AbandonActions(TConstArrayView<int32> Lsns)
+{
+	// Recorded before the server is asked, so that the results of these actions are fetched and dropped
+	// whatever the server answers, and whether it answers at all.
+	for (const int32 Lsn : Lsns)
+	{
+		AbandonedLsns.FindOrAdd(Lsn).bCancelPending = true;
+	}
+
+	TArray<int32, TInlineAllocator<16>> Pending;
+	for (const TPair<int32, FAbandonedAction>& Pair : AbandonedLsns)
+	{
+		if (Pair.Value.bCancelPending)
+		{
+			Pending.Add(Pair.Key);
+		}
+	}
+	Pending.Sort();
+
+	uint64 Cancelled = 0;
+	int32 Answered = 0;
+	for (const int32 Lsn : Pending)
+	{
+		// On shutdown the queue is cancelled as a whole.
+		if (!bProcessingThreadRunning)
+		{
+			break;
+		}
+		const int32 HttpStatus = QueueClient->CancelAction(Lsn);
+		if (HttpStatus == 0 || HttpStatus == 410)
+		{
+			// No answer, or no queue any more, and the same holds for the actions that remain. Without an answer
+			// they are asked about again on the next tick. Without a queue, RecreateQueue forgets them.
+			break;
+		}
+		++Answered;
+		AbandonedLsns.FindChecked(Lsn).bCancelPending = false;
+		if (HttpStatus == 204 || HttpStatus == 202)
+		{
+			// The result is listed once the action ends, cancelled or not, and stays listed until it is fetched.
+			++Cancelled;
+		}
+		else if (HttpStatus == 404)
+		{
+			// The server has no action with this LSN that it can cancel. Either the action has ended, and its result
+			// is listed or is about to be, or the server has neither the action nor a result. Asking for the result
+			// tells these apart, where the next poll would not: it can come before the server lists the result.
+			const int32 ResultStatus = QueueClient->DiscardResult(Lsn);
+			if (ResultStatus == 200 || ResultStatus == 202 || ResultStatus == 404)
+			{
+				OnAbandonedResultFetched(Lsn, ResultStatus);
+			}
+			else
+			{
+				// No answer that tells them apart. Asked again on the next tick, from the cancel on.
+				AbandonedLsns.FindChecked(Lsn).bCancelPending = true;
+				--Answered;
+				break;
+			}
+		}
+		// After any other answer the action runs on, and its result is listed once it ends.
+	}
+	bAbandonedCancelsPending = Answered < Pending.Num();
+	if (Cancelled > 0)
+	{
+		Stats.TotalActionCancels.fetch_add(Cancelled, std::memory_order_relaxed);
+	}
+}
+
+void FRemoteBuildWorkerExecutor::OnAbandonedResultFetched(int32 Lsn, int32 HttpStatus)
+{
+	if (HttpStatus == 200)
+	{
+		// The server had the result and has dropped it.
+		AbandonedLsns.Remove(Lsn);
+		Stats.TotalResultsDiscarded.fetch_add(1, std::memory_order_relaxed);
+	}
+	else if (HttpStatus == 404)
+	{
+		// The server has no result and no action for this LSN, so there is nothing to wait for.
+		AbandonedLsns.Remove(Lsn);
+	}
+	else if (HttpStatus == 202)
+	{
+		// The action has not ended, or has ended and its result is not listed yet. A later poll lists it.
+		if (FAbandonedAction* Action = AbandonedLsns.Find(Lsn))
+		{
+			Action->bFetchUnconfirmed = false;
+		}
+	}
+	else if (HttpStatus != 410)
+	{
+		// The fetch failed, and the server may have dropped the result before it did. The next poll that the server
+		// answers tells. If the result is still listed it is fetched again after a wait that doubles with each
+		// failure, for as long as it stays listed. After a 410 there is no queue, and RecreateQueue forgets the LSN.
+		if (FAbandonedAction* Action = AbandonedLsns.Find(Lsn))
+		{
+			Action->bFetchUnconfirmed = true;
+			if (Action->FailedFetches < MAX_uint8)
+			{
+				++Action->FailedFetches;
+			}
+			const double WaitSeconds = FMath::Min(
+				DiscardRetrySeconds * double(uint64(1) << FMath::Min<uint32>(Action->FailedFetches - 1, 16u)), MaxDiscardRetrySeconds);
+			Action->NextFetchSeconds = FPlatformTime::Seconds() + WaitSeconds;
+			if (Action->FailedFetches == DiscardFetchesLogged)
+			{
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Log,
+					"The result of abandoned action lsn=%d could not be fetched %d times (last HTTP %d); "
+					"it is fetched again every %.0f s at most, for as long as the server lists it",
+					Lsn, int32(DiscardFetchesLogged), HttpStatus, MaxDiscardRetrySeconds);
+			}
+		}
+	}
+}
+
+void FRemoteBuildWorkerExecutor::DiscardAbandonedResults(TConstArrayView<int32> AllLsns)
+{
+	// A result whose fetch failed before is fetched on its own, after the others. If it is the result that the
+	// server cannot deliver, it would otherwise fail the fetch of every result that shares its batch, each time.
+	TArray<int32, TInlineAllocator<64>> Lsns;
+	TArray<int32, TInlineAllocator<64>> Retries;
+	for (const int32 Lsn : AllLsns)
+	{
+		const FAbandonedAction* Action = AbandonedLsns.Find(Lsn);
+		if (Action && Action->FailedFetches > 0)
+		{
+			Retries.Add(Lsn);
+		}
+		else
+		{
+			Lsns.Add(Lsn);
+		}
+	}
+	const int32 NumBatched = Lsns.Num();
+	Lsns.Append(Retries);
+
+	int32 Index = 0;
+	while (Index < Lsns.Num() && bProcessingThreadRunning)
+	{
+		const int32 Count = FMath::Min(64, NumBatched - Index);
+		int32 Handled = 1;
+		int32 HttpStatus = 0;
+		if (Count > 1 && QueueClient->SupportsBatchResults())
+		{
+			TArray<FZenQueueClient::FResult> Results;
+			if (QueueClient->FetchResults(MakeArrayView(Lsns.GetData() + Index, Count), Results, HttpStatus))
+			{
+				// The server answers for a prefix of the batch, with a status for each result.
+				Handled = Results.Num();
+				for (int32 Done = 0; Done < Handled; ++Done)
+				{
+					OnAbandonedResultFetched(Lsns[Index + Done], Results[Done].HttpStatus);
+				}
+			}
+			else
+			{
+				// The server may have dropped all of these results, some of them or none before the fetch failed.
+				// None of them is taken as dropped: the next poll tells which the server still lists. The status
+				// is that of the request as a whole and says nothing about any one result, except that a 410
+				// means that the queue is gone.
+				Handled = Count;
+				const int32 FailedStatus = HttpStatus == 410 ? 410 : 0;
+				for (int32 Done = 0; Done < Handled; ++Done)
+				{
+					OnAbandonedResultFetched(Lsns[Index + Done], FailedStatus);
+				}
+			}
+		}
+		else
+		{
+			HttpStatus = QueueClient->DiscardResult(Lsns[Index]);
+			OnAbandonedResultFetched(Lsns[Index], HttpStatus);
+		}
+		if (HttpStatus == 0 || HttpStatus == 410)
+		{
+			// No answer, or no queue any more. What remains is tried when a later poll lists it,
+			// or forgotten when the queue is recreated.
+			break;
+		}
+		Index += Handled;
 	}
 }
 
