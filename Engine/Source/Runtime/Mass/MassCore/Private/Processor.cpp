@@ -11,6 +11,8 @@
 #include "MassProcessingThreadMark.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Mass/QueryExecutor.h"
+#include "Mass/TestableEnsures.h"
+#include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Processor)
 
@@ -637,6 +639,44 @@ void UMassProcessor::DebugOutputDescription(FOutputDevice& Ar, int32 Indent) con
 #endif // WITH_MASSENTITY_DEBUG
 }
 
+namespace UE::Mass::Private
+{
+	/**
+	 * Counts one ChildPipeline walk for its lifetime.
+	 * The counter updates run open because atomics cannot run closed; the abort handler undoes the increment if the enclosing transaction aborts.
+	 */
+	struct FScopedChildPipelineWalk
+	{
+		explicit FScopedChildPipelineWalk(std::atomic<int32>& InWalkDepth)
+			: WalkDepth(InWalkDepth)
+		{
+			UE_AUTORTFM_OPEN
+			{
+				WalkDepth.fetch_add(1, std::memory_order_relaxed);
+			};
+			AutoRTFM::PushOnAbortHandler(this, [this]
+				{
+					WalkDepth.fetch_sub(1, std::memory_order_relaxed);
+				});
+		}
+
+		~FScopedChildPipelineWalk()
+		{
+			UE_AUTORTFM_OPEN
+			{
+				WalkDepth.fetch_sub(1, std::memory_order_relaxed);
+			};
+			AutoRTFM::PopOnAbortHandler(this);
+		}
+
+		// the abort handler is keyed on this
+		UE_NONCOPYABLE(FScopedChildPipelineWalk);
+
+	private:
+		std::atomic<int32>& WalkDepth;
+	};
+} // namespace UE::Mass::Private
+
 //----------------------------------------------------------------------//
 //  UMassCompositeProcessor
 //----------------------------------------------------------------------//
@@ -649,21 +689,44 @@ UMassCompositeProcessor::UMassCompositeProcessor()
 	bAutoRegisterWithProcessingPhases = false;
 }
 
-void UMassCompositeProcessor::SetChildProcessors(TArrayView<UMassProcessor*> InProcessors)
+bool UMassCompositeProcessor::SetChildProcessors(TArrayView<UMassProcessor*> InProcessors)
 {
+	if (!CanMutateChildPipeline(TEXT("SetChildProcessors")))
+	{
+		return false;
+	}
 	ChildPipeline.SetProcessors(InProcessors);
 	bHasClearedChildSlots = false;
+	return true;
 }
 
-void UMassCompositeProcessor::SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors)
+bool UMassCompositeProcessor::SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors)
 {
+	if (!CanMutateChildPipeline(TEXT("SetChildProcessors")))
+	{
+		return false;
+	}
 	ChildPipeline.SetProcessors(MoveTemp(InProcessors));
 	bHasClearedChildSlots = false;
+	return true;
 }
 
 void UMassCompositeProcessor::RemoveChildProcessor(const TNotNull<const UMassProcessor*> InProcessor)
 {
+	// RemoveAll would shift the array under the walk; a cleared slot stops the processor executing just the same, and the next rebuild compacts it
+	if (IsWalkingChildPipeline())
+	{
+		ClearChildProcessorSlot(InProcessor);
+		return;
+	}
 	ChildPipeline.RemoveProcessor(*InProcessor);
+}
+
+bool UMassCompositeProcessor::CanMutateChildPipeline(const TCHAR* Operation) const
+{
+	return testableEnsureAlwaysMsgf(!IsWalkingChildPipeline()
+		, "%ls refused on composite processor %ls: Execute is walking ChildPipeline, which the mutation could reallocate or shift"
+		, Operation, *GetProcessorName());
 }
 
 bool UMassCompositeProcessor::VerifyClearedChildSlot() const
@@ -781,6 +844,8 @@ FGraphEventRef UMassCompositeProcessor::DispatchProcessorTasks(const TSharedPtr<
 
 void UMassCompositeProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
+	const UE::Mass::Private::FScopedChildPipelineWalk WalkScope(ChildPipelineWalkDepth);
+
 	for (UMassProcessor* Proc : ChildPipeline.GetMutableProcessors())
 	{
 		if (Proc == nullptr)
@@ -797,12 +862,33 @@ void UMassCompositeProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 
 void UMassCompositeProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	ChildPipeline.Initialize(Owner, EntityManager);
+	if (IsWalkingChildPipeline())
+	{
+		// FMassRuntimePipeline::Initialize compacts null slots, which would shift the array under the walk; the next rebuild compacts instead
+		for (UMassProcessor* Proc : ChildPipeline.GetMutableProcessors())
+		{
+			if (Proc && Proc->IsInitialized() == false)
+			{
+				UE_MASS_DEBUG_REDIRECT(Proc, &Owner);
+				Proc->CallInitialize(&Owner, EntityManager);
+			}
+		}
+	}
+	else
+	{
+		ChildPipeline.Initialize(Owner, EntityManager);
+	}
 	Super::InitializeInternal(Owner, EntityManager);
 }
 
 void UMassCompositeProcessor::SetProcessors(TArrayView<UMassProcessor*> InProcessorInstances, const TSharedPtr<FMassEntityManager>& EntityManager)
 {
+	// refused before the solver runs, so a refusal is reported once rather than by both UpdateProcessorsCollection and BuildFlatProcessingGraph
+	if (!CanMutateChildPipeline(TEXT("SetProcessors")))
+	{
+		return;
+	}
+
 	// figure out dependencies
 	FMassProcessorDependencySolver Solver(InProcessorInstances);
 	TArray<FMassProcessorOrderInfo> SortedProcessors;
@@ -819,6 +905,10 @@ void UMassCompositeProcessor::SetProcessors(TArrayView<UMassProcessor*> InProces
 void UMassCompositeProcessor::BuildFlatProcessingGraph(TConstArrayView<FMassProcessorOrderInfo> SortedProcessors)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BuildFlatProcessingGraph);
+	if (!CanMutateChildPipeline(TEXT("BuildFlatProcessingGraph")))
+	{
+		return;
+	}
 #if !MASS_DO_PARALLEL
 	UE_LOGF(LogMass, Warning
 		, "MassCompositeProcessor::BuildFlatProcessingGraph is not expected to run in a single-threaded Mass setup. The flat graph will not be used at runtime.");
@@ -873,8 +963,13 @@ void UMassCompositeProcessor::BuildFlatProcessingGraph(TConstArrayView<FMassProc
 #endif // WITH_MASSENTITY_DEBUG
 }
 
-void UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcessorOrderInfo> InOutOrderedProcessors, EProcessorExecutionFlags InWorldExecutionFlags)
+bool UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcessorOrderInfo> InOutOrderedProcessors, EProcessorExecutionFlags InWorldExecutionFlags)
 {
+	if (!CanMutateChildPipeline(TEXT("UpdateProcessorsCollection")))
+	{
+		return false;
+	}
+
 	TArray<TObjectPtr<UMassProcessor>> ExistingProcessors(ChildPipeline.GetMutableProcessors());
 	ChildPipeline.Reset();
 	bHasClearedChildSlots = false;
@@ -911,6 +1006,7 @@ void UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcess
 			}
 		}
 	}
+	return true;
 }
 
 FString UMassCompositeProcessor::GetProcessorName() const
@@ -965,19 +1061,22 @@ void UMassCompositeProcessor::SetGroupName(FName NewName)
 #endif
 }
 
-void UMassCompositeProcessor::AddGroupedProcessor(FName RequestedGroupName, UMassProcessor& Processor)
+bool UMassCompositeProcessor::AddGroupedProcessor(FName RequestedGroupName, UMassProcessor& Processor)
 {
 	if (RequestedGroupName.IsNone() || RequestedGroupName == GroupName)
 	{
+		if (!CanMutateChildPipeline(TEXT("AddGroupedProcessor")))
+		{
+			return false;
+		}
 		ChildPipeline.AppendProcessor(Processor);
+		return true;
 	}
-	else
-	{
-		FString RemainingGroupName;
-		UMassCompositeProcessor* GroupProcessor = FindOrAddGroupProcessor(RequestedGroupName, &RemainingGroupName);
-		check(GroupProcessor);
-		GroupProcessor->AddGroupedProcessor(FName(*RemainingGroupName), Processor);
-	}
+
+	// FindOrAddGroupProcessor refuses on its own when the group is missing; an existing group only appends to its own ChildPipeline
+	FString RemainingGroupName;
+	UMassCompositeProcessor* GroupProcessor = FindOrAddGroupProcessor(RequestedGroupName, &RemainingGroupName);
+	return GroupProcessor && GroupProcessor->AddGroupedProcessor(FName(*RemainingGroupName), Processor);
 }
 
 UMassCompositeProcessor* UMassCompositeProcessor::FindOrAddGroupProcessor(FName RequestedGroupName, FString* OutRemainingGroupName)
@@ -991,7 +1090,7 @@ UMassCompositeProcessor* UMassCompositeProcessor::FindOrAddGroupProcessor(FName 
 	}
 	GroupProcessor = ChildPipeline.FindTopLevelGroupByName(RequestedGroupName);
 
-	if (GroupProcessor == nullptr)
+	if (GroupProcessor == nullptr && CanMutateChildPipeline(TEXT("FindOrAddGroupProcessor")))
 	{
 		check(GetOuter());
 		GroupProcessor = NewObject<UMassCompositeProcessor>(GetOuter());

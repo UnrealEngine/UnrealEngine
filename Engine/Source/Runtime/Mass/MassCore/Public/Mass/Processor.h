@@ -7,6 +7,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Mass/CommandBuffer.h"
 #include "Mass/Requirements.h"
+#include <atomic>
 #include "Processor.generated.h"
 
 
@@ -439,8 +440,18 @@ public:
 public:
 	UE_API UMassCompositeProcessor();
 
-	UE_API void SetChildProcessors(TArrayView<UMassProcessor*> InProcessors);
-	UE_API void SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
+	/**
+	 * Replaces ChildPipeline's processors.
+	 * @return false when refused because Execute is walking ChildPipeline, which is then left unchanged.
+	 */
+	UE_API bool SetChildProcessors(TArrayView<UMassProcessor*> InProcessors);
+	UE_API bool SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
+
+	/**
+	 * Removes every occurrence of InProcessor from ChildPipeline.
+	 * While Execute is walking ChildPipeline this falls back to ClearChildProcessorSlot, so Execute's synchronous walk skips the processor either way.
+	 * Neither path updates FlatProcessingGraph, which keeps dispatching the processor until the next BuildFlatProcessingGraph.
+	 */
 	UE_API void RemoveChildProcessor(const TNotNull<const UMassProcessor*> InProcessor);
 
 	/**
@@ -456,10 +467,17 @@ public:
 	UE_API void SetGroupName(FName NewName);
 	FName GetGroupName() const;
 
+	/**
+	 * Resolves dependencies of InProcessorInstances and rebuilds ChildPipeline,
+	 * plus FlatProcessingGraph unless the solver resolves for single-threaded execution.
+	 * Refused, with both left unchanged, while Execute is walking ChildPipeline.
+	 */
 	UE_API virtual void SetProcessors(TArrayView<UMassProcessor*> InProcessorInstances, const TSharedPtr<FMassEntityManager>& EntityManager = nullptr);
 
 	/**
 	 * Builds flat processing graph that's being used for multithreading execution of hosted processors.
+	 * Refused while Execute is walking ChildPipeline, the condition under which UpdateProcessorsCollection refuses,
+	 * so a refused rebuild leaves the flat graph describing the children ChildPipeline still holds.
 	 */
 	UE_API virtual void BuildFlatProcessingGraph(TConstArrayView<FMassProcessorOrderInfo> SortedProcessors);
 
@@ -469,13 +487,16 @@ public:
 	 * will be retained and used instead of the instances provided via InOutOrderedProcessors. Respective entries in InOutOrderedProcessors
 	 * will be updated to reflect the reuse.
 	 * The described behavior however is available only for processors with bAllowMultipleInstances == false.
+	 * @return false when refused because Execute is walking ChildPipeline; ChildPipeline and InOutOrderedProcessors are then left unchanged.
 	 */
-	UE_API void UpdateProcessorsCollection(TArrayView<FMassProcessorOrderInfo> InOutOrderedProcessors, EProcessorExecutionFlags InWorldExecutionFlags = EProcessorExecutionFlags::None);
+	UE_API bool UpdateProcessorsCollection(TArrayView<FMassProcessorOrderInfo> InOutOrderedProcessors, EProcessorExecutionFlags InWorldExecutionFlags = EProcessorExecutionFlags::None);
 
 	/** adds SubProcessor to an appropriately named group. If RequestedGroupName == None then SubProcessor
 	 *  will be added directly to ChildPipeline. If not then the indicated group will be searched for in ChildPipeline
-	 *  and if it's missing it will be created and AddGroupedProcessor will be called recursively */
-	UE_API void AddGroupedProcessor(FName RequestedGroupName, UMassProcessor& SubProcessor);
+	 *  and if it's missing it will be created and AddGroupedProcessor will be called recursively
+	 *  @return false when refused because Execute is walking the ChildPipeline the append lands in:
+	 *    this composite's for a direct add or a missing group, otherwise the existing group's own */
+	UE_API bool AddGroupedProcessor(FName RequestedGroupName, UMassProcessor& SubProcessor);
 
 	UE_API virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray()) override;
 
@@ -484,6 +505,18 @@ public:
 	UE_API virtual FString GetProcessorName() const override;
 
 	TConstArrayView<UMassProcessor*> GetChildProcessorsView() const;
+
+	/**
+	 * Indicates Execute is walking ChildPipeline.
+	 * While true, SetChildProcessors, UpdateProcessorsCollection and AddGroupedProcessor (when the append lands in this ChildPipeline)
+	 * refuse and return false, SetProcessors and BuildFlatProcessingGraph refuse with nothing returned,
+	 * RemoveChildProcessor falls back to ClearChildProcessorSlot,
+	 * and InitializeInternal initializes children in place without compacting null slots.
+	 * Every refusal is reported through ensureAlways, or a warning log under a Mass test scope;
+	 * with DO_ENSURE off the refusal still happens, unreported.
+	 * @return true while at least one Execute call is iterating ChildPipeline.
+	 */
+	bool IsWalkingChildPipeline() const;
 
 protected:
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
@@ -494,7 +527,8 @@ protected:
 	 *  If not, create it.
 	 *  @param RequestedGroupName name of the group for which we want to find or create the processor.
 	 *  @param OutRemainingGroupName contains the group name after cutting the high-level group. In the used example it
-	 *    will contain "B.C". This value is then used to recursively create subgroups */
+	 *    will contain "B.C". This value is then used to recursively create subgroups
+	 *  @return the found or created group processor, or nullptr when the group is missing and Execute is walking ChildPipeline */
 	UE_API UMassCompositeProcessor* FindOrAddGroupProcessor(FName RequestedGroupName, FString* OutRemainingGroupName = nullptr);
 
 	/** Called by every ChildPipeline walker on a null slot: ensures unless ClearChildProcessorSlot left it, and returns whether it did. */
@@ -536,6 +570,21 @@ protected:
 		}
 	};
 	TArray<FProcessorCompletion> CompletionStatus;
+
+private:
+	/** Reports through ensureAlways and returns false when Execute is walking ChildPipeline; Operation names the refused mutation in the report. */
+	bool CanMutateChildPipeline(const TCHAR* Operation) const;
+
+	/**
+	 * Number of Execute calls currently walking ChildPipeline, counted so a reentrant walk's exit does not lift the outer walk's guard.
+	 * Kept in every build configuration because the guarded mutators refuse on it, not only report.
+	 * Best-effort detection of a mutation that starts while a walk is already in progress, not a synchronization primitive:
+	 * a mutator reads the count and then mutates without a lock, so a walk beginning after that read goes undetected.
+	 * Atomic because CallExecute carries no thread requirement, so the walk and a mutator are not guaranteed to share a thread.
+	 * Covers the synchronous walk in Execute only; dispatch over FlatProcessingGraph, FProcessingQueue's own snapshot,
+	 * and subclasses mutating ChildPipeline directly are outside it.
+	 */
+	std::atomic<int32> ChildPipelineWalkDepth{0};
 };
 
 
@@ -675,6 +724,11 @@ inline bool UMassCompositeProcessor::IsEmpty() const
 inline TConstArrayView<UMassProcessor*> UMassCompositeProcessor::GetChildProcessorsView() const
 {
 	return ChildPipeline.GetProcessors();
+}
+
+inline bool UMassCompositeProcessor::IsWalkingChildPipeline() const
+{
+	return ChildPipelineWalkDepth.load(std::memory_order_relaxed) > 0;
 }
 
 #undef UE_API
