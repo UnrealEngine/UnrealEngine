@@ -54,6 +54,11 @@ public:
 	void		SetCorrectAttributes( void (*Function)( float* ) )	{ CorrectAttributes = Function; }
 	void		SetLimitErrorToSurfaceArea( bool Value )			{ bLimitErrorToSurfaceArea = Value; }
 
+	// Attributes [ Begin, Begin + Num ) are expected to be the same for all vertices at a position, such as bone influences: vertices
+	// that differ in them separate when deformed. Where they are the same at both ends of a merge, all the merged vertices get them
+	// from the end closest to the new position, so they stay the same.
+	void		AddPositionAttributes( uint32 Begin, uint32 Num )	{ PositionAttributes.Add( FUintVector2( Begin, Num ) ); }
+
 	QUADRICMESHREDUCTION_API void	LockPosition( const FVector3f& Position );
 
 	QUADRICMESHREDUCTION_API float	Simplify(
@@ -94,6 +99,7 @@ protected:
 	void			(*CorrectAttributes)( float* ) = nullptr;
 	bool			bLimitErrorToSurfaceArea = true;
 	bool			bZeroWeights = false;
+	TArray< FUintVector2, TInlineAllocator<2> >	PositionAttributes;	// Begin, Num
 
 	FHashTable		VertHash;
 	FHashTable		CornerHash;

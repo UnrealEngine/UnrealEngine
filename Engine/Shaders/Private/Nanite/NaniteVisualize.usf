@@ -502,6 +502,41 @@ void VisualizeCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 				Result = float3(0.15f, 0.15f, 0.15f);
 			}
 		}
+		else if (VisualizeMode == NANITE_VISUALIZE_CLOTH)
+		{
+			if (Cluster.ClothDataOffset != 0u && !Cluster.bVoxel)
+			{
+				// Cloth data bits per vertex: blue (cheap) to red (expensive), with a per-cluster variation. Triangles of a mixed cluster are
+				// darker the fewer of their vertices are cloth (the cloth/skinning boundary), and grey without cloth vertices.
+				const uint HeaderAddress = Cluster.PageBaseAddress + Cluster.ClothDataOffset * 4u;
+				const uint Header = ClusterPageData.Load(HeaderAddress);
+				const uint NumPaletteTris = BitFieldExtractU32(Header, 8, 0) + 1u;
+				const uint IndexBits = BitFieldExtractU32(Header, 4, 8);
+				const uint BaryBits = BitFieldExtractU32(Header, 4, 12);
+				const uint OffsetBits = BitFieldExtractU32(Header, 4, 16);
+				const bool bWidePalette = BitFieldExtractU32(Header, 1, 20) != 0u;
+				const uint VertexBits = IndexBits + 2u * BaryBits + OffsetBits;
+				const uint VertexDataAddress = HeaderAddress + (4u + (bWidePalette ? NumPaletteTris : (NumPaletteTris + 1u) / 2u)) * 4u;
+
+				uint NumClothCorners = 0u;
+				UNROLL
+				for (uint Corner = 0; Corner < 3; ++Corner)
+				{
+					const uint BitOffset = TriIndices[Corner] * VertexBits;
+					const uint2 Words = ClusterPageData.Load2(VertexDataAddress + (BitOffset >> 5u) * 4u);
+					const uint LocalTri = BitFieldExtractU32(BitAlignU32(Words.y, Words.x, BitOffset & 31u), IndexBits, 0);
+					NumClothCorners += (IndexBits == 0u || LocalTri < NumPaletteTris) ? 1u : 0u;
+				}
+
+				const float3 ClusterColor = IntToColor(MurmurAdd(VisibleCluster.PageIndex, VisibleCluster.ClusterIndex));
+				const float3 ClothColor = lerp(float3(0.1f, 0.3f, 1.0f), float3(1.0f, 0.15f, 0.05f), saturate(((float)VertexBits - 16.0f) / 32.0f)) * (0.75f + 0.25f * ClusterColor);
+				Result = NumClothCorners == 0u ? float3(0.15f, 0.15f, 0.15f) : ClothColor * (0.35f + 0.65f * (float)NumClothCorners / 3.0f);
+			}
+			else
+			{
+				Result = float3(0.15f, 0.15f, 0.15f);
+			}
+		}
 		else if (VisualizeMode == NANITE_VISUALIZE_RECOMPUTED_NORMALS)
 		{
 			const uint SubMode = (uint)VisualizeConfig.y;

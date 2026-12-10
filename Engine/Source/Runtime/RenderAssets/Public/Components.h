@@ -84,6 +84,7 @@ struct FConstMeshBuildVertexView
 	TArray<TStridedView<const uint16>> BoneWeights;
 	TArray<TStridedView<const FVector2f>, TInlineAllocator<1>> UVs;
 	TStridedView<const FColor> Color;
+	TStridedView<const int8> ClothDomain;
 };
 
 struct FMeshBuildVertexView
@@ -97,6 +98,7 @@ struct FMeshBuildVertexView
 	TArray<TStridedView<uint16>> BoneWeights;
 	TArray<TStridedView<FVector2f>, TInlineAllocator<1>> UVs;
 	TStridedView<FColor> Color;
+	TStridedView<int8> ClothDomain;
 };
 
 struct FMeshBuildVertexData
@@ -111,6 +113,9 @@ struct FMeshBuildVertexData
 	TArray<TArray<FVector2f>, TInlineAllocator<1>> UVs;
 	TArray<FColor> Color;
 
+	/** Optional, for Nanite cloth: per vertex, the clothing asset whose simulation mesh the vertex follows, or INDEX_NONE. Empty or one per vertex. */
+	TArray<int8> ClothDomain;
+
 	inline void Empty(int32 Slack = 0, int32 NumTexCoords = 0, int32 NumBoneInfluences = 0)
 	{
 		Position.Empty(Slack);
@@ -119,6 +124,7 @@ struct FMeshBuildVertexData
 		TangentZ.Empty(Slack);
 		CurveRadius.Empty(Slack);
 		Color.Empty(Slack);
+		ClothDomain.Empty();
 
 		BoneIndices.SetNum(NumBoneInfluences);
 		BoneWeights.SetNum(NumBoneInfluences);
@@ -244,6 +250,7 @@ inline FMeshBuildVertexView MakeMeshBuildVertexView(FMeshBuildVertexData& InVert
 		View.TangentZ	= MakeStridedView(InVertexData.TangentZ);
 		View.CurveRadius= MakeStridedView(InVertexData.CurveRadius);
 		View.Color		= MakeStridedView(InVertexData.Color);
+		View.ClothDomain= MakeStridedView(InVertexData.ClothDomain);
 
 		View.BoneIndices.Reserve(InVertexData.BoneIndices.Num());
 		for (int32 Influence = 0; Influence < InVertexData.BoneIndices.Num(); ++Influence)
@@ -299,6 +306,7 @@ inline FConstMeshBuildVertexView MakeConstMeshBuildVertexView(const FMeshBuildVe
 		View.TangentZ	= MakeStridedView(InVertexData.TangentZ);
 		View.CurveRadius= MakeStridedView(InVertexData.CurveRadius);
 		View.Color		= MakeStridedView(InVertexData.Color);
+		View.ClothDomain= MakeStridedView(InVertexData.ClothDomain);
 
 		View.BoneIndices.Reserve(InVertexData.BoneIndices.Num());
 		for (int32 Influence = 0; Influence < InVertexData.BoneIndices.Num(); ++Influence)

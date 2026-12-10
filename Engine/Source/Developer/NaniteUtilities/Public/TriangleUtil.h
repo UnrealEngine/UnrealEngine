@@ -70,6 +70,58 @@ FORCEINLINE int32 ApproxNumTris( int32 a, int32 b, int32 c )
 	return FMath::Max( FMath::RoundToInt( NumTris ), MaxFactor );
 }
 
+// Squared distance from p to the triangle. Returns RejectDistSqr early when the triangle's plane is at least that far.
+inline float DistSqrPointTriangle( const FVector3f& p, const FVector3f& v0, const FVector3f& v1, const FVector3f& v2, float RejectDistSqr = MAX_flt )
+{
+	FVector3f Edge01  = v1 - v0;
+	FVector3f Edge02  = v2 - v0;
+	FVector3f Origin0 = p  - v0;
+
+	FVector3f n = Edge01 ^ Edge02;
+	float det = n | n;		// = ( 2 * area )^2 = the Gram determinant
+
+	float a00 = Edge01 | Edge01;
+	float a11 = Edge02 | Edge02;
+
+	if( det > 1e-12f * a00 * a11 )
+	{
+		float PlaneDot = Origin0 | n;
+		float PlaneDotSqr = PlaneDot * PlaneDot;
+
+		if( PlaneDotSqr >= det * RejectDistSqr )
+			return RejectDistSqr;
+
+		float a01 = Edge01 | Edge02;
+		float b0 = Origin0 | Edge01;
+		float b1 = Origin0 | Edge02;
+
+		float sNum = a11 * b0 - a01 * b1;
+		float tNum = a00 * b1 - a01 * b0;
+
+		if( sNum >= 0.0f && tNum >= 0.0f && sNum + tNum <= det )
+			return PlaneDotSqr / det;
+	}
+
+	FVector3f Edge12  = v2 - v1;
+	FVector3f Origin1 = p  - v1;
+
+	float a22 = Edge12 | Edge12;
+
+	float t01 = FMath::Clamp( ( Origin0 | Edge01 ) / ( a00 + UE_SMALL_NUMBER ), 0.0f, 1.0f );
+	float t02 = FMath::Clamp( ( Origin0 | Edge02 ) / ( a11 + UE_SMALL_NUMBER ), 0.0f, 1.0f );
+	float t12 = FMath::Clamp( ( Origin1 | Edge12 ) / ( a22 + UE_SMALL_NUMBER ), 0.0f, 1.0f );
+
+	float d01 = ( Origin0 - Edge01 * t01 ).SizeSquared();
+	float d02 = ( Origin0 - Edge02 * t02 ).SizeSquared();
+	float d12 = ( Origin1 - Edge12 * t12 ).SizeSquared();
+
+	float BestDistSqr = d01;
+	BestDistSqr = FMath::Min( BestDistSqr, d02 );
+	BestDistSqr = FMath::Min( BestDistSqr, d12 );
+
+	return BestDistSqr;
+}
+
 
 namespace Barycentric
 {

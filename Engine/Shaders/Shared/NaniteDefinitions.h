@@ -150,6 +150,8 @@
 #define NANITE_CLUSTER_FLAG_RAYTRACING_LEAF					0x10	// Cluster is a leaf in the current ray tracing cut because its children don't have valid CLAS.
 
 #define NANITE_CLUSTER_RAYTRACING_LEAF_STORAGE_BIT			9		// storage bit position in Flags_NumClusterBoneInfluences dword
+#define NANITE_CLUSTER_CLOTH_DATA_OFFSET_BIT				10		// Cloth data dword offset from the page start in Flags_NumClusterBoneInfluences, 0 = no cloth data
+#define NANITE_CLUSTER_CLOTH_DATA_OFFSET_BITS				15
 
 #define NANITE_HIERARCHY_RAYTRACING_LOADED_BIT				(NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS + NANITE_MAX_CLUSTERS_PER_GROUP_BITS)
 
@@ -371,6 +373,7 @@
 #define NANITE_VISUALIZE_CURVES								40u
 #define NANITE_VISUALIZE_FAR_SHADOW_CASTERS					41u
 #define NANITE_VISUALIZE_RECOMPUTED_NORMALS					42u
+#define NANITE_VISUALIZE_CLOTH								43u
 
 #define NANITE_VISUALIZE_FLAG_ENABLE_OUTLINE		(1u << 0u)
 #define NANITE_VISUALIZE_FLAG_ENABLE_DEBUG_SHADING	(1u << 1u)

@@ -30,6 +30,8 @@ namespace UnrealBuildTool.Rules
 					"RawMesh",
 					"MeshUtilities",
 					"ClothingSystemRuntimeNv",
+					"ClothingSystemRuntimeCommon",
+					"ClothingSystemRuntimeInterface",
 					"MeshBoneReduction",
 					"SkeletalMeshUtilitiesCommon",
 					"MeshBuilderCommon",

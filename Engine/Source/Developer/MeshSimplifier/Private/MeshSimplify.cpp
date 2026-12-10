@@ -582,6 +582,35 @@ float FMeshSimplifier::EvaluateMerge( const FVector3f& Position0, const FVector3
 
 	if( bMoveVerts )
 	{
+		// The wedge attributes above come from the closest end only for wedges that have a vertex there. Position attributes that
+		// are the same for all vertices at each end must come from it for every wedge, or the merged vertices would differ in them.
+		// Ends whose vertices already differ are left to the wedges.
+		TArray< FUintVector2, TInlineAllocator<2> > SharedAttributes;
+		TArray< float, TInlineAllocator<32> > SharedValues;
+		if( WedgeVerts[0].Num() > 0 && WedgeVerts[1].Num() > 0 )
+		{
+			const uint32 Closest = FVector3f::DistSquared( NewPosition, Position0 ) > FVector3f::DistSquared( NewPosition, Position1 ) ? 1 : 0;
+
+			for( const FUintVector2& Range : PositionAttributes )
+			{
+				bool bShared = true;
+				for( uint32 j = 0; j < 2; j++ )
+				{
+					const float* First = GetAttributes( WedgeVerts[j][0].VertIndex ) + Range.X;
+					for( const FWedgeVert& WedgeVert : WedgeVerts[j] )
+					{
+						bShared &= FMemory::Memcmp( GetAttributes( WedgeVert.VertIndex ) + Range.X, First, Range.Y * sizeof( float ) ) == 0;
+					}
+				}
+
+				if( bShared )
+				{
+					SharedAttributes.Add( Range );
+					SharedValues.Append( GetAttributes( WedgeVerts[ Closest ][0].VertIndex ) + Range.X, Range.Y );
+				}
+			}
+		}
+
 		BeginMovePosition( Position0 );
 		BeginMovePosition( Position1 );
 
@@ -610,6 +639,13 @@ float FMeshSimplifier::EvaluateMerge( const FVector3f& Position0, const FVector3
 						{
 							OldAttributes[i] = NewAttributes[i];
 						}
+					}
+
+					const float* SharedValue = SharedValues.GetData();
+					for( const FUintVector2& Range : SharedAttributes )
+					{
+						FMemory::Memcpy( GetAttributes( VertIndex ) + Range.X, SharedValue, Range.Y * sizeof( float ) );
+						SharedValue += Range.Y;
 					}
 					
 					// If either position was locked then lock the new verts.

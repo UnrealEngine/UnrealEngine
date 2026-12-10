@@ -653,6 +653,29 @@ static bool BuildIntermediateResources(
 		}
 	}
 
+	// Cloth domains are per input vertex; drop them if preprocessing changed the vertices or they don't match
+	TArray< int8 >& VertClothDomains = InputMeshData.Vertices.ClothDomain;
+	if( VertClothDomains.Num() > 0 && VertClothDomains.Num() != InputMeshData.Vertices.Position.Num() )
+	{
+		UE_LOGF(LogStaticMesh, Warning, "Nanite cloth: '%ls' has %d vertex cloth domains for %d vertices; building without cloth.",
+			*InputMeshData.DebugName, VertClothDomains.Num(), InputMeshData.Vertices.Position.Num());
+		VertClothDomains.Empty();
+	}
+	if( !VertClothDomains.ContainsByPredicate( []( int8 Domain ) { return Domain != INDEX_NONE; } ) )
+	{
+		VertClothDomains.Empty();
+	}
+
+	Resources.ClusterDAG.DebugName = InputMeshData.DebugName;
+	if( VertClothDomains.Num() > 0 )
+	{
+		BuildClothSimMesh( InputMeshData.ClothDomains, InputMeshData.DebugName, Resources.ClusterDAG.ClothSim );
+		if( Resources.ClusterDAG.ClothSim.IsEmpty() )
+		{
+			VertClothDomains.Empty();
+		}
+	}
+
 	Resources.Sections			= InputMeshData.Sections;
 	Resources.NumInputVertices	= InputMeshData.Vertices.Position.Num();
 	Resources.NumInputTriangles	= InputMeshData.TriangleIndices.Num() / 3;
@@ -693,6 +716,7 @@ static bool BuildIntermediateResources(
 		VertexFormat.bHasTangents		= Settings.bExplicitTangents;
 		VertexFormat.bHasCurveRadius	= VertexView.CurveRadius.Num() == VertexView.Position.Num() && InputMeshData.CurveIndices.Num() > 0;
 		VertexFormat.bHasColors			= VertexView.Color.Num() == VertexView.Position.Num();
+		VertexFormat.bHasClothTriangle	= VertexView.ClothDomain.Num() == VertexView.Position.Num() && InputMeshData.CurveIndices.Num() == 0;	// Bound in AddMesh
 
 		uint32 BaseTriangle = 0;
 		for (uint32 NumTriangles : InputMeshData.TriangleCounts)
@@ -828,6 +852,7 @@ static void BuildFallbackMeshFromIntermediate(
 	{
 		Swap(OutFallbackMeshData.Vertices, InputMeshData.Vertices);
 		Swap(OutFallbackMeshData.TriangleIndices, InputMeshData.TriangleIndices);
+		OutFallbackMeshData.Vertices.ClothDomain.Empty();	// Build-only input
 		OutFallbackMeshData.Sections = InputMeshData.Sections;
 	}
 	else

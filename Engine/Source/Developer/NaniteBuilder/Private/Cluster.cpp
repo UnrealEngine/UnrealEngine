@@ -69,7 +69,8 @@ static void CopyVertices(
 	const FConstMeshBuildVertexView& InVerts,
 	FVertexArray& OutVerts,
 	int32 NewIndex, 
-	int32 OldIndex)
+	int32 OldIndex,
+	TArrayView< const int32 > InClothTriangles = TArrayView< const int32 >())
 {
 	OutVerts.GetPosition( NewIndex ) = InVerts.Position[OldIndex];
 	OutVerts.GetNormal( NewIndex ) = InVerts.TangentZ[OldIndex];
@@ -108,6 +109,13 @@ static void CopyVertices(
 			BoneInfluences[Influence].X = InVerts.BoneIndices[Influence][OldIndex];
 			BoneInfluences[Influence].Y = InVerts.BoneWeights[Influence][OldIndex];
 		}
+	}
+
+	if( OutVerts.Format.bHasClothTriangle )
+	{
+		// Stored as the sim triangle + 1, 0 for none: a float attribute for the simplifier (exact below 2^24)
+		const int32 SimTriangle = InClothTriangles.IsValidIndex( OldIndex ) ? InClothTriangles[ OldIndex ] : INDEX_NONE;
+		OutVerts.GetClothTriangle( NewIndex ) = SimTriangle >= 0 ? float( SimTriangle + 1 ) : 0.0f;
 	}
 }
 
@@ -202,7 +210,8 @@ FCluster::FCluster(
 	uint32 Begin, uint32 End,
 	TArrayView< const uint32 > SortedIndexes,
 	TArrayView< const uint32 > SortedTo,
-	const FAdjacency& Adjacency )
+	const FAdjacency& Adjacency,
+	TArrayView< const int32 > InClothTriangles )
 {
 	Verts.Format = InFormat;
 	Verts.InitFormat();
@@ -238,7 +247,7 @@ FCluster::FCluster(
 				NewIndex = Verts.AddUninitialized();
 				OldToNewIndex.Add( OldIndex, NewIndex );
 
-				CopyVertices(InVerts, Verts, NewIndex, OldIndex);
+				CopyVertices(InVerts, Verts, NewIndex, OldIndex, InClothTriangles);
 			}
 
 			Indexes.Add( NewIndex );
@@ -423,6 +432,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 		Verts.Format.bHasTangents		|= Child.Verts.Format.bHasTangents;
 		Verts.Format.bHasCurveRadius	|= Child.Verts.Format.bHasCurveRadius;
 		Verts.Format.bHasColors			|= Child.Verts.Format.bHasColors;
+		Verts.Format.bHasClothTriangle	|= Child.Verts.Format.bHasClothTriangle;
 
 		if(Child.IsVoxel())
 		{
@@ -1061,6 +1071,12 @@ float FCluster::SimplifyTriangles( const FClusterDAG& DAG, uint32 TargetNumTris,
 		*WeightsPtr++ = InfluenceWeight; // Bone weight
 	}
 
+	if( Verts.Format.bHasClothTriangle )
+	{
+		// Like skinning: the closest original vertex's cloth binding is copied wholesale
+		*WeightsPtr++ = 0.0f;
+	}
+
 	check( ( WeightsPtr - AttributeWeights ) == NumAttributes );
 
 	FMeshSimplifier Simplifier( Verts.Array.GetData(), Verts.Num(), Indexes.GetData(), Indexes.Num(), MaterialIndexes.GetData(), NumAttributes );
@@ -1085,6 +1101,16 @@ float FCluster::SimplifyTriangles( const FClusterDAG& DAG, uint32 TargetNumTris,
 	}
 
 	Simplifier.SetAttributeWeights( AttributeWeights );
+
+	// Vertices at the same position must keep the same bone influences and cloth binding, or the surface cracks there when deformed
+	if( Verts.Format.NumBoneInfluences > 0 )
+	{
+		Simplifier.AddPositionAttributes( Verts.Format.GetBoneInfluenceOffset() - 3, Verts.Format.NumBoneInfluences * 2 );
+	}
+	if( Verts.Format.bHasClothTriangle )
+	{
+		Simplifier.AddPositionAttributes( Verts.Format.GetClothTriangleOffset() - 3, 1 );
+	}
 	Simplifier.SetCorrectAttributes( CorrectAttributesFunctions[ Verts.Format.bHasTangents ][ Verts.Format.bHasCurveRadius ][ Verts.Format.bHasColors ] );
 	Simplifier.SetEdgeWeight( 2.0f );
 	Simplifier.SetMaxEdgeLengthFactor( DAG.Settings.MaxEdgeLengthFactor );
@@ -1339,6 +1365,11 @@ void FVertexArray::CopyAttributes(
 		FMemory::Memcpy( GetBoneInfluences( DstVertIndex ), SrcVerts.GetBoneInfluences( SrcVertIndex ), NumInfluencesToCopy * sizeof( FVector2f ) );
 	if( Format.NumBoneInfluences > NumInfluencesToCopy )
 		FMemory::Memzero( GetBoneInfluences( DstVertIndex ) + NumInfluencesToCopy, ( Format.NumBoneInfluences - NumInfluencesToCopy ) * sizeof( FVector2f ) );
+
+	if( Format.bHasClothTriangle )
+	{
+		GetClothTriangle( DstVertIndex ) = SrcVerts.Format.bHasClothTriangle ? SrcVerts.GetClothTriangle( SrcVertIndex ) : 0.0f;
+	}
 }
 
 void FVertexArray::LerpAttributes(
@@ -1440,6 +1471,13 @@ void FVertexArray::LerpAttributes(
 		uint32 DomIndex = SrcVertIndexes[ DomCorner ];
 		FMemory::Memcpy( GetBoneInfluences( DstVertIndex ), SrcVerts.GetBoneInfluences( DomIndex ), SrcVerts.Format.NumBoneInfluences * sizeof( FVector2f ) );
 		FMemory::Memzero( GetBoneInfluences( DstVertIndex ) + SrcVerts.Format.NumBoneInfluences, ( Format.NumBoneInfluences - SrcVerts.Format.NumBoneInfluences ) * sizeof( FVector2f ) );
+	}
+
+	if( Format.bHasClothTriangle )
+	{
+		// Copy the dominant corner's cloth binding, like skinning
+		const uint32 DomIndex = SrcVertIndexes[ FMath::Max3Index( Barycentrics[0], Barycentrics[1], Barycentrics[2] ) ];
+		GetClothTriangle( DstVertIndex ) = SrcVerts.Format.bHasClothTriangle ? SrcVerts.GetClothTriangle( DomIndex ) : 0.0f;
 	}
 }
 
@@ -1665,6 +1703,7 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 		Verts.Format.bHasTangents		|= Child.Verts.Format.bHasTangents;
 		Verts.Format.bHasCurveRadius	|= Child.Verts.Format.bHasCurveRadius;
 		Verts.Format.bHasColors			|= Child.Verts.Format.bHasColors;
+		Verts.Format.bHasClothTriangle	|= Child.Verts.Format.bHasClothTriangle;
 
 		// Can jump multiple levels but guarantee it steps at least 1.
 		MipLevel	= FMath::Max( MipLevel,		Child.MipLevel + 1 );
@@ -2517,6 +2556,13 @@ void FVertexArray::Sanitize()
 				SanitizeFloat( BoneInfluences[Influence].X, 0.0f, FltThreshold, 0.0f );
 				SanitizeFloat( BoneInfluences[Influence].Y, 0.0f, FltThreshold, 0.0f );
 			}
+		}
+
+		if( Format.bHasClothTriangle )
+		{
+			float& ClothTriangle = GetClothTriangle( VertexIndex );
+			SanitizeFloat( ClothTriangle, 0.0f, 16777216.0f, 0.0f );
+			ClothTriangle = FMath::RoundHalfToEven( ClothTriangle );	// Unlike RoundToFloat, exact for whole numbers above 2^23
 		}
 	}
 }

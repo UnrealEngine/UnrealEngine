@@ -78,6 +78,7 @@ void FNaniteVisualizationData::Initialize()
 		AddVisualizationMode(TEXT("Assemblies"), LOCTEXT("Assemblies", "Assemblies"), FModeType::Advanced, NANITE_VISUALIZE_ASSEMBLIES, false);
 		AddVisualizationMode(TEXT("Skinning"), LOCTEXT("Skinning", "Skinning"), FModeType::Advanced, NANITE_VISUALIZE_SKINNING, false);
 		AddVisualizationMode(TEXT("RecomputedNormals"), LOCTEXT("RecomputedNormals", "Recomputed Normals"), FModeType::Advanced, NANITE_VISUALIZE_RECOMPUTED_NORMALS, false);
+		AddVisualizationMode(TEXT("Cloth"), LOCTEXT("Cloth", "Cloth"), FModeType::Advanced, NANITE_VISUALIZE_CLOTH, false);
 		AddVisualizationMode(TEXT("Curves"), LOCTEXT("Curves", "Curves"), FModeType::Advanced, NANITE_VISUALIZE_CURVES, false);
 
 		ConfigureConsoleCommand();

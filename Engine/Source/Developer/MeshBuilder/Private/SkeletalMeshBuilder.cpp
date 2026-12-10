@@ -2832,6 +2832,116 @@ private:
 		InputMeshData.TriangleCounts.Add(LODModel.IndexBuffer.Num() / 3);
 
 		InputMeshData.Sections = Nanite::BuildMeshSections(LODModel.Sections);
+
+		InitNaniteClothInput(InputMeshData);
+	}
+
+	// Tags the vertices of cloth bound sections with their cloth domain (the clothing asset index on the mesh) and passes the
+	// sim meshes, so the Nanite build maps them onto the sim mesh. Clothing is unbound before the Nanite build, so the bindings
+	// come from the backup taken by UnbindClothingAndBackup.
+	void InitNaniteClothInput(Nanite::IBuilderModule::FInputMeshData& InputMeshData)
+	{
+		const FSkeletalMeshLODModel& LODModel = GetLODModel();
+		const TArray<TObjectPtr<UClothingAssetBase>>& MeshClothingAssets = SkeletalMesh->GetMeshClothingAssets();
+
+		// Cloth domains (clothing asset indices) are build-time int8 vertex attributes
+		constexpr int32 MaxClothDomains = MAX_int8;
+
+		// Per triangle, the cloth domain of its section or INDEX_NONE
+		TArray<int8> TriangleClothDomains;
+		bool bAnyCloth = false;
+		for (const ClothingAssetUtils::FClothingAssetMeshBinding& Binding : ClothingBindings)
+		{
+			if (Binding.LODIndex != LODIndex || !Binding.Asset)
+			{
+				continue;
+			}
+
+			const int32 Domain = MeshClothingAssets.IndexOfByKey(Binding.Asset);
+			const UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(Binding.Asset);
+			if (Domain == INDEX_NONE || Domain >= MaxClothDomains || !ClothingAsset || ClothingAsset->LodData.IsEmpty())
+			{
+				UE_LOGF(LogSkeletalMesh, Warning, "Nanite cloth: '%ls' clothing asset '%ls' can't be used by Nanite (index %d, max %d); it renders skinned.",
+					*SkeletalMesh->GetPathName(), *GetNameSafe(Binding.Asset), Domain, MaxClothDomains);
+				continue;
+			}
+
+			// Nanite always maps onto the finest sim LOD; coarser sim LODs are upsampled to it at runtime
+			if (InputMeshData.ClothDomains.Num() <= Domain)
+			{
+				InputMeshData.ClothDomains.SetNum(Domain + 1);
+			}
+			Nanite::FClothDomainInput& DomainInput = InputMeshData.ClothDomains[Domain];
+			if (DomainInput.Positions.IsEmpty())
+			{
+				const FClothPhysicalMeshData& PhysicalMesh = ClothingAsset->LodData[0].PhysicalMeshData;
+				DomainInput.Positions	= PhysicalMesh.Vertices;
+				DomainInput.Indices		= PhysicalMesh.Indices;
+			}
+
+			for (const FSkelMeshSection& Section : LODModel.Sections)
+			{
+				if (Section.OriginalDataSectionIndex != Binding.SectionIndex)
+				{
+					continue;
+				}
+
+				if (!bAnyCloth)
+				{
+					TriangleClothDomains.Init(INDEX_NONE, InputMeshData.TriangleIndices.Num() / 3);
+					bAnyCloth = true;
+				}
+
+				const uint32 FirstTriangle = Section.BaseIndex / 3;
+				for (uint32 TriIndex = 0; TriIndex < Section.NumTriangles; ++TriIndex)
+				{
+					TriangleClothDomains[FirstTriangle + TriIndex] = int8(Domain);
+				}
+			}
+		}
+
+		if (!bAnyCloth)
+		{
+			InputMeshData.ClothDomains.Empty();
+			return;
+		}
+
+		// A vertex is cloth when every triangle touching its position belongs to the same clothing asset. Vertices shared with the
+		// rest of the mesh (or another clothing asset), such as where cloth is stitched to the body, stay skinned so the seams don't crack.
+		const TArray<uint32>& Indices = InputMeshData.TriangleIndices;
+		const TArray<FVector3f>& Positions = InputMeshData.Vertices.Position;
+
+		// Keyed by the position's bits with -0 as +0, which compare equal but hash differently
+		const auto GetPositionKey = [](const FVector3f& Position)
+		{
+			return FUintVector3(
+				Position.X == 0.0f ? 0u : FMath::AsUInt(Position.X),
+				Position.Y == 0.0f ? 0u : FMath::AsUInt(Position.Y),
+				Position.Z == 0.0f ? 0u : FMath::AsUInt(Position.Z));
+		};
+
+		TMap<FUintVector3, int32> PositionDomains;
+		PositionDomains.Reserve(Positions.Num());
+		for (int32 Index = 0; Index < Indices.Num(); ++Index)
+		{
+			const int32 Domain = TriangleClothDomains[Index / 3];
+			const FUintVector3 Position = GetPositionKey(Positions[Indices[Index]]);
+			if (int32* Existing = PositionDomains.Find(Position))
+			{
+				*Existing = *Existing == Domain ? Domain : INDEX_NONE;
+			}
+			else
+			{
+				PositionDomains.Add(Position, Domain);
+			}
+		}
+
+		TArray<int8>& VertClothDomains = InputMeshData.Vertices.ClothDomain;
+		VertClothDomains.Init(INDEX_NONE, Positions.Num());
+		for (const uint32 VertIndex : Indices)
+		{
+			VertClothDomains[VertIndex] = int8(PositionDomains.FindChecked(GetPositionKey(Positions[VertIndex])));
+		}
 	}
 
 	FString BackupBuildStringID;

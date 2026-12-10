@@ -48,6 +48,14 @@ struct FInputAssemblyData
 	TArray<uint16> SkeletonToUnifiedBoneIndex;
 };
 
+// Simulation mesh a clothing asset's render vertices are mapped onto: the rest pose in mesh space. Normals are derived from the triangles,
+// like the simulation's.
+struct FClothDomainInput
+{
+	TArray<FVector3f>	Positions;
+	TArray<uint32>		Indices;
+};
+
 struct FRayTracingFallbackBuildSettings
 {
 	float FallbackPercentTriangles = 1.0f;
@@ -109,6 +117,10 @@ public:
 		TArray<uint32> CurveCounts; 		// Equivalent of TriangleCounts (i.e. separate curve set)
 		TArray<FCurveIndex> CurveIndices;	// Offset/Count: Curve's vertices are stored contiguously
 		TArray<uint32> CurveSkinningIndex;	// Equivalent of BoneIndex for skinning curve. Constant per curve
+
+		// Cloth (optional). Simulation meshes of the clothing assets, indexed by Vertices.ClothDomain: cloth vertices are mapped onto their
+		// clothing asset's simulation mesh. Clustering and simplification ignore the cloth domain.
+		TArray<FClothDomainInput> ClothDomains;
 	};
 
 	struct FOutputMeshData

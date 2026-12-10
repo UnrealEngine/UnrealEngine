@@ -51,6 +51,17 @@ void FClusterDAG::AddMesh(
 
 	uint32 NumTriangles = Indexes.Num() / 3;
 
+	// Nanite cloth: each source cloth vertex (Verts.ClothDomain) is bound to the sim triangle it follows. That's a vertex attribute
+	// (FVertexArray::GetClothTriangle) that clustering and simplification ignore and copy from the closest source vertex, like bone
+	// influences; encoding maps every cluster vertex starting from it (BuildClothData).
+	TArray< int32 > VertClothTriangles;
+	if( VertexFormat.bHasClothTriangle )
+	{
+		BindClothVertices( ClothSim, Verts, Indexes, VertClothTriangles );
+	}
+	FVertexFormat ClusterVertexFormat = VertexFormat;
+	ClusterVertexFormat.bHasClothTriangle = VertClothTriangles.ContainsByPredicate( []( int32 SimTriangle ) { return SimTriangle != INDEX_NONE; } );
+
 	FAdjacency Adjacency( Indexes.Num() );
 	FEdgeHash EdgeHash( Indexes.Num() );
 
@@ -213,9 +224,10 @@ void FClusterDAG::AddMesh(
 					Verts,
 					Indexes,
 					MaterialIndexes,
-					VertexFormat,
+					ClusterVertexFormat,
 					Range.Begin, Range.End,
-					Partitioner.Indexes, Partitioner.SortedTo, Adjacency );
+					Partitioner.Indexes, Partitioner.SortedTo, Adjacency,
+					VertClothTriangles );
 
 				// Negative notes it's a leaf
 				Clusters[ ClusterIndex ].EdgeLength *= -1.0f;

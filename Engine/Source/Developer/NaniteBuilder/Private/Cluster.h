@@ -51,6 +51,7 @@ struct FVertexFormat
 	bool	bHasTangents		: 1 = false;
 	bool	bHasCurveRadius		: 1 = false;
 	bool	bHasColors			: 1 = false;
+	bool	bHasClothTriangle	: 1 = false;	// Build only, not encoded: see FVertexArray::GetClothTriangle
 
 	FORCEINLINE bool Matches( const FVertexFormat& Other ) const
 	{
@@ -59,7 +60,8 @@ struct FVertexFormat
 			NumBoneInfluences	== Other.NumBoneInfluences &&
 			bHasTangents		== Other.bHasTangents &&
 			bHasCurveRadius		== Other.bHasCurveRadius &&
-			bHasColors			== Other.bHasColors;
+			bHasColors			== Other.bHasColors &&
+			bHasClothTriangle	== Other.bHasClothTriangle;
 	}
 
 	FORCEINLINE uint8 GetCurveRadiusOffset() const
@@ -82,9 +84,14 @@ struct FVertexFormat
 		return GetUVOffset() + (NumTexCoords * 2);
 	}
 
-	FORCEINLINE uint8 GetVertSize() const
+	FORCEINLINE uint8 GetClothTriangleOffset() const
 	{
 		return GetBoneInfluenceOffset() + (NumBoneInfluences * 2);
+	}
+
+	FORCEINLINE uint8 GetVertSize() const
+	{
+		return GetClothTriangleOffset() + (bHasClothTriangle ? 1 : 0);
 	}
 };
 
@@ -100,6 +107,7 @@ private:
 	uint8	ColorOffset;
 	uint8	UVOffset;
 	uint8	BoneInfluenceOffset;
+	uint8	ClothTriangleOffset;
 	uint8	VertSize;
 
 public:
@@ -130,6 +138,9 @@ public:
 	FORCEINLINE FLinearColor&		GetColor(			uint32 VertIndex )			{ return *Fetch< FLinearColor	>( VertIndex, ColorOffset ); }
 	FORCEINLINE FVector2f*			GetUVs(				uint32 VertIndex )			{ return  Fetch< FVector2f		>( VertIndex, UVOffset ); }
 	FORCEINLINE FVector2f*			GetBoneInfluences(	uint32 VertIndex )			{ return  Fetch< FVector2f		>( VertIndex, BoneInfluenceOffset ); }
+	// Nanite cloth: clothing asset index + 1, 0 if the vertex isn't cloth. Like bone influences, simplification copies it from the closest
+	// source vertex, so copies of a vertex shared by clusters agree.
+	FORCEINLINE float&				GetClothTriangle(		uint32 VertIndex )			{ return *Fetch< float			>( VertIndex, ClothTriangleOffset ); }
 
 	FORCEINLINE const FVector3f&	GetPosition(		uint32 VertIndex ) const	{ return *Fetch< FVector3f		>( VertIndex, 0 ); }
 	FORCEINLINE const float*		GetAttributes(		uint32 VertIndex ) const	{ return  Fetch< float			>( VertIndex, 3 ); }
@@ -140,6 +151,7 @@ public:
 	FORCEINLINE const FLinearColor&	GetColor(			uint32 VertIndex ) const	{ return *Fetch< FLinearColor	>( VertIndex, ColorOffset ); }
 	FORCEINLINE const FVector2f*	GetUVs(				uint32 VertIndex ) const	{ return  Fetch< FVector2f		>( VertIndex, UVOffset ); }
 	FORCEINLINE const FVector2f*	GetBoneInfluences(	uint32 VertIndex ) const	{ return  Fetch< FVector2f		>( VertIndex, BoneInfluenceOffset ); }
+	FORCEINLINE const float&		GetClothTriangle(		uint32 VertIndex ) const	{ return *Fetch< float			>( VertIndex, ClothTriangleOffset ); }
 
 private:
 	template< typename T >
@@ -167,6 +179,7 @@ FORCEINLINE void FVertexArray::InitFormat()
 	ColorOffset			= Format.GetColorOffset();
 	UVOffset			= Format.GetUVOffset();
 	BoneInfluenceOffset	= Format.GetBoneInfluenceOffset();
+	ClothTriangleOffset	= Format.GetClothTriangleOffset();
 	VertSize			= Format.GetVertSize();
 }
 
@@ -225,7 +238,8 @@ public:
 		uint32 Begin, uint32 End,
 		TArrayView< const uint32 > SortedIndexes,
 		TArrayView< const uint32 > SortedTo,
-		const FAdjacency& Adjacency );
+		const FAdjacency& Adjacency,
+		TArrayView< const int32 > InClothTriangles = TArrayView< const int32 >() );	// Per input vertex, its sim triangle or INDEX_NONE (BindClothVertices)
 
 	FCluster(
 		FCluster& SrcCluster,
@@ -290,6 +304,8 @@ public:
 	uint32				NumExternalEdges = 0;
 
 	TArray< uint32 >	ExtendedData;
+
+	TArray< uint32 >	ClothData;		// Encoded Nanite cloth mapping (see NaniteEncodeCloth.cpp), empty if none
 
 	// whether the triangle is a proxy for a voxel/brick
 	TBitArray<>			VoxelTriangle;

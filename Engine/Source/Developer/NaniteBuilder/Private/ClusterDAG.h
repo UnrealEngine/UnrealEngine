@@ -7,6 +7,8 @@
 #include "Math/Bounds.h"
 #include "NaniteRayTracingScene.h"
 #include "Rendering/NaniteResources.h"
+#include "NaniteBuilder.h"
+#include "Encode/NaniteEncodeCloth.h"
 
 // Log CRCs to test for deterministic building. Diagnostic only — set NANITE_LOG_BUILD_CRC to 1
 // to enable. Default 0 so the per-build CRC computations and logging are compiled out entirely.
@@ -107,6 +109,12 @@ public:
 	TArray< FVector2f > 			AssemblyBoneInfluences;
 
 	TArray< TArray< FClusterRef >, TInlineAllocator<1> >	MeshInput;
+
+	// Asset path of the source mesh, only used in build log messages
+	FString		DebugName;
+
+	// Simulation meshes of the clothing assets, in one triangle index space referenced by the vertices' cloth binding (FVertexArray::GetClothTriangle)
+	FClothSimMesh	ClothSim;
 
 #if RAY_TRACE_VOXELS
 	// TODO Always creates

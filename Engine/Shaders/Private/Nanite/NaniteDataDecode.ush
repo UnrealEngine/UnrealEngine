@@ -137,6 +137,8 @@ struct FCluster
 	uint	ExtendedDataOffset;
 	uint	ExtendedDataNum;
 
+	uint	ClothDataOffset;	// In dwords from the page start, 0 when the cluster has no cloth data
+
 	uint	BrickDataOffset;
 	uint	BrickDataNum;
 
@@ -536,6 +538,7 @@ FCluster UnpackCluster(uint4 ClusterData[NANITE_NUM_PACKED_CLUSTER_FLOAT4S], FPa
 	Cluster.BoxBoundsExtent		= asfloat(ClusterData[4].xyz);
 	Cluster.Flags				= BitFieldExtractU32(ClusterData[4].w,  4,  0);
 	Cluster.NumClusterBoneInfluences = BitFieldExtractU32(ClusterData[4].w, 5, 4);
+	Cluster.ClothDataOffset		= BitFieldExtractU32(ClusterData[4].w, NANITE_CLUSTER_CLOTH_DATA_OFFSET_BITS, NANITE_CLUSTER_CLOTH_DATA_OFFSET_BIT);
 	// Merge runtime-only ray tracing leaf flag stored in a free high bit of ClusterData[4].w
 	// TODO: Extend Flags with more bits so this flag can be stored directly there
 	Cluster.Flags				|= BitFieldExtractU32(ClusterData[4].w, 1, NANITE_CLUSTER_RAYTRACING_LEAF_STORAGE_BIT) ? NANITE_CLUSTER_FLAG_RAYTRACING_LEAF : 0u;

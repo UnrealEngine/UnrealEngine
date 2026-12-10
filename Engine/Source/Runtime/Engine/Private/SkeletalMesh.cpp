@@ -4394,6 +4394,9 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 }
 
 #if WITH_EDITORONLY_DATA
+// Nanite cloth data version: in the derived data key of the meshes with clothing assets, and in the class schema for incremental cooks
+static const TCHAR* const GNaniteClothDataVersion = TEXT("_NSKCLOTH_15");
+
 void USkeletalMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 {
 	Super::AppendToClassSchema(Context);
@@ -4405,6 +4408,8 @@ void USkeletalMesh::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 	// Also let changes to Nanite builder version invalidate cook data, as it can invalidate a subset of meshes
 	static const FString CachedNaniteVersion = Nanite::IBuilderModule::Get().GetVersionString();
 	Context.Update(*CachedNaniteVersion, CachedNaniteVersion.Len() * sizeof(**CachedNaniteVersion));
+
+	Context.Update(GNaniteClothDataVersion, FCString::Strlen(GNaniteClothDataVersion) * sizeof(TCHAR));
 }
 
 void USkeletalMesh::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
@@ -6424,7 +6429,13 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 		}
 
 		// Nanite skeletal mesh version
-		KeySuffix += TEXT("_NSK_WIP_2");
+		KeySuffix += TEXT("_NSK_WIP_3");
+
+		// Nanite cloth data version. Only meshes with clothing assets are affected, so other meshes keep their key.
+		if (GetMeshClothingAssets().Num() > 0)
+		{
+			KeySuffix += GNaniteClothDataVersion;
+		}
 		
 		// Now that we take vertex colors into account, add it to the key
 		if (GetHasVertexColors())
