@@ -326,6 +326,19 @@ public:
 	TArray<UObject*> GetTouchedAssets() const;
 
 	/**
+	 * Move the records of objects in the given packages into a new store,
+	 * leaving the rest here. Nothing is restored; the moved records keep their
+	 * capture sequences, so the new store can stand for that work when other
+	 * stores are blocked from restoring over it.
+	 *
+	 * @param LongPackageNames Packages whose records move, as
+	 *        GetTouchedPackageNames reports them.
+	 * @return Store holding the moved records; empty when none matched.
+	 */
+	TUniquePtr<FAgentUndoRecordStore> ExtractRecordsInPackages(
+		const TSet<FString>& LongPackageNames);
+
+	/**
 	 * Repoint records at replacement instances after a Blueprint reinstance,
 	 * the same fixup UTransBuffer applies to its own records. Tagged pre-states
 	 * still apply cleanly afterwards because properties match by name against

@@ -216,6 +216,14 @@ public:
 	TSet<FString> GetTouchedPackageNames(const FString& ConversationId) const;
 
 	/**
+	 * Long package names touched by every conversation's committed entries and
+	 * by the calls still capturing.
+	 *
+	 * @return Unique long package names.
+	 */
+	TSet<FString> GetAllTouchedPackageNames() const;
+
+	/**
 	 * Set a callback invoked whenever conversations' committed entries change
 	 * (commit, undo, drop, budget eviction), with the affected conversation
 	 * IDs. Owners use it to refresh user-facing views of the queue.
@@ -242,6 +250,23 @@ public:
 	 * @param ConversationId Conversation whose entries are dropped.
 	 */
 	void DropConversation(const FString& ConversationId);
+
+	/**
+	 * Stop tracking the agent's changes to some packages, keeping them for good,
+	 * for packages whose changes are no longer the agent's to take back (e.g.
+	 * submitted to revision control). Every committed entry's records for
+	 * objects in them are discarded without restoring, and an entry left with
+	 * no records is dropped. Other entries and capturing calls that captured
+	 * those objects earlier are blocked from restoring over the changes, as
+	 * DropConversation blocks them. A call still capturing discards its records
+	 * of the objects too, so its later edits to them are captured from the
+	 * submitted state. Notifies the affected conversations through the
+	 * SetOnEntriesChanged callback before returning.
+	 *
+	 * @param LongPackageNames Packages to stop tracking, as
+	 *        GetTouchedPackageNames reports them.
+	 */
+	void ForgetPackages(const TSet<FString>& LongPackageNames);
 
 	/**
 	 * Drop every queue and discard any open window without restoring.

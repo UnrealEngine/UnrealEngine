@@ -403,6 +403,23 @@ namespace UE::AIAssistant
 		return PackageNames;
 	}
 
+	TSet<FString> FAgentUndoManager::GetAllTouchedPackageNames() const
+	{
+		TSet<FString> PackageNames;
+		for (const TUniquePtr<FAgentUndoEntry>& Entry : Entries)
+		{
+			PackageNames.Append(Entry->Records->GetTouchedPackageNames());
+		}
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
+		{
+			if (Pair.Value->Store)
+			{
+				PackageNames.Append(Pair.Value->Store->GetTouchedPackageNames());
+			}
+		}
+		return PackageNames;
+	}
+
 	void FAgentUndoManager::SetOnEntriesChanged(
 		TFunction<void(const TArray<FString>&)> InOnEntriesChanged)
 	{
@@ -443,6 +460,50 @@ namespace UE::AIAssistant
 			BlockRestoresOverKeptWork(*Entry->Records);
 		}
 		NotifyEntriesChanged({ConversationId});
+	}
+
+	void FAgentUndoManager::ForgetPackages(const TSet<FString>& LongPackageNames)
+	{
+		check(IsInGameThread());
+		TArray<TUniquePtr<FAgentUndoRecordStore>> KeptRecords;
+		TArray<FString> AffectedConversations;
+		for (int32 EntryIndex = Entries.Num() - 1; EntryIndex >= 0; --EntryIndex)
+		{
+			FAgentUndoEntry& Entry = *Entries[EntryIndex];
+			TUniquePtr<FAgentUndoRecordStore> Extracted =
+				Entry.Records->ExtractRecordsInPackages(LongPackageNames);
+			if (Extracted->IsEmpty())
+			{
+				continue;
+			}
+			AffectedConversations.AddUnique(Entry.ConversationId);
+			KeptRecords.Add(MoveTemp(Extracted));
+			if (Entry.Records->IsEmpty())
+			{
+				Entries.RemoveAt(EntryIndex);
+			}
+		}
+		// A capturing call's records of the packages predate the submit too, and
+		// its creations have no record to extract until flushed.
+		FlushCapturingCallsCreations();
+		for (const TPair<FString, TUniquePtr<FToolCallCapture>>& Pair : ToolCallCaptures)
+		{
+			if (!Pair.Value->Store)
+			{
+				continue;
+			}
+			TUniquePtr<FAgentUndoRecordStore> Extracted =
+				Pair.Value->Store->ExtractRecordsInPackages(LongPackageNames);
+			if (!Extracted->IsEmpty())
+			{
+				KeptRecords.Add(MoveTemp(Extracted));
+			}
+		}
+		for (const TUniquePtr<FAgentUndoRecordStore>& Kept : KeptRecords)
+		{
+			BlockRestoresOverKeptWork(*Kept);
+		}
+		NotifyEntriesChanged(AffectedConversations);
 	}
 
 	void FAgentUndoManager::DropAll(const FString& Reason)

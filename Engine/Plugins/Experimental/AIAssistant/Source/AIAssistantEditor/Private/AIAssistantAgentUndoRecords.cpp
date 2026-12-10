@@ -829,6 +829,55 @@ namespace UE::AIAssistant
 		return Assets;
 	}
 
+	TUniquePtr<FAgentUndoRecordStore> FAgentUndoRecordStore::ExtractRecordsInPackages(
+		const TSet<FString>& LongPackageNames)
+	{
+		check(IsInGameThread());
+		TUniquePtr<FAgentUndoRecordStore> Extracted = MakeUnique<FAgentUndoRecordStore>();
+		Extracted->ExcludedClasses = ExcludedClasses;
+		if (LongPackageNames.IsEmpty())
+		{
+			return Extracted;
+		}
+
+		// Keyed by record, so a record whose object no longer resolves keeps
+		// its first-touch entry.
+		TMap<const FAgentObjectRecord*, FObjectKey> KeyByRecord;
+		for (const TPair<FObjectKey, int32>& Pair : RecordIndexByObject)
+		{
+			KeyByRecord.Add(Records[Pair.Value].Get(), Pair.Key);
+		}
+
+		TArray<TUniquePtr<FAgentObjectRecord>> KeptRecords;
+		for (TUniquePtr<FAgentObjectRecord>& Record : Records)
+		{
+			if (LongPackageNames.Contains(Record->PackageNameAtCapture))
+			{
+				Extracted->Records.Add(MoveTemp(Record));
+			}
+			else
+			{
+				KeptRecords.Add(MoveTemp(Record));
+			}
+		}
+		Records = MoveTemp(KeptRecords);
+
+		const auto ReindexRecords = [&KeyByRecord](FAgentUndoRecordStore& Store)
+		{
+			Store.RecordIndexByObject.Reset();
+			for (int32 RecordIndex = 0; RecordIndex < Store.Records.Num(); ++RecordIndex)
+			{
+				if (const FObjectKey* Key = KeyByRecord.Find(Store.Records[RecordIndex].Get()))
+				{
+					Store.RecordIndexByObject.Add(*Key, RecordIndex);
+				}
+			}
+		};
+		ReindexRecords(*this);
+		ReindexRecords(*Extracted);
+		return Extracted;
+	}
+
 	int32 FAgentUndoRecordStore::RemapReinstancedObjects(
 		const TMap<UObject*, UObject*>& OldToNewInstances)
 	{

@@ -487,6 +487,29 @@ namespace UE::AIAssistant
 				Created.HasAnyFlags(RF_Public | RF_Standalone));
 		}
 
+		// As CommitIntValueChange, on the object that lives in a real package.
+		bool CommitPackagedIntValueChange(const FString& ConversationId, int32 NewValue)
+		{
+			const FString CallId = CallIdFor(ConversationId);
+			if (!Manager->BeginToolCall(CallId, ConversationId, TEXT("test-tool")).HasValue())
+			{
+				return false;
+			}
+			EditInSpan(CallId, [this, NewValue]
+			{
+				PackagedObject->Modify();
+				PackagedObject->IntValue = NewValue;
+			});
+			Manager->FinalizeToolCall(CallId);
+			return true;
+		}
+
+		TStrongObjectPtr<UPackage> PackagedObjectPackage;
+		TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject;
+
+		static constexpr const TCHAR* PackagedObjectPackageName =
+			TEXT("/Temp/AIAssistantAgentUndoPackagedSpec");
+
 	// The editor's own transaction buffer, so a spec can tell whether a capture
 	// window's redirect is installed and whether it was put back.
 	UTransactor* OriginalTransBuffer = nullptr;
@@ -501,12 +524,22 @@ namespace UE::AIAssistant
 			Object.Reset(NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
 			Object->SetFlags(RF_Transactional);
 			SetInitialState();
+			PackagedObjectPackage.Reset(CreatePackage(PackagedObjectPackageName));
+			PackagedObject.Reset(NewObject<UAIAssistantAgentUndoTestObject>(
+				PackagedObjectPackage.Get(), NAME_None, RF_Transactional));
+			PackagedObject->IntValue = 1;
 		});
 
 		AfterEach([this]
 		{
 			Manager.Reset();
 			Object.Reset();
+			if (PackagedObjectPackage)
+			{
+				PackagedObjectPackage->SetDirtyFlag(false);
+			}
+			PackagedObject.Reset();
+			PackagedObjectPackage.Reset();
 			(void)TestTrue(
 				TEXT("NoOverrideLeaked"), GEditor && GEditor->Trans == OriginalTransBuffer);
 		});
@@ -1482,9 +1515,9 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject(
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> ObjectInPackage(
 					NewObject<UAIAssistantAgentUndoTestObject>(Package));
-				PackagedObject->SetFlags(RF_Transactional);
+				ObjectInPackage->SetFlags(RF_Transactional);
 				Package->SetDirtyFlag(false);
 				const FString CallId = CallIdFor(TEXT("conv-1"));
 				if (!TestTrue(TEXT("Opened"),
@@ -1492,9 +1525,9 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				EditInSpan(CallId, [&PackagedObject]
+				EditInSpan(CallId, [&ObjectInPackage]
 				{
-					PackagedObject->Modify();
+					ObjectInPackage->Modify();
 				});
 				const bool bPackageDirtied = Package->IsDirty();
 
@@ -1519,9 +1552,9 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject(
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> ObjectInPackage(
 					NewObject<UAIAssistantAgentUndoTestObject>(Package));
-				PackagedObject->SetFlags(RF_Transactional);
+				ObjectInPackage->SetFlags(RF_Transactional);
 				Package->SetDirtyFlag(false);
 				const FString CallId = CallIdFor(TEXT("conv-1"));
 				if (!TestTrue(TEXT("Opened"),
@@ -1529,9 +1562,9 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				EditInSpan(CallId, [&PackagedObject]
+				EditInSpan(CallId, [&ObjectInPackage]
 				{
-					PackagedObject->MarkPackageDirty();
+					ObjectInPackage->MarkPackageDirty();
 				});
 
 				Manager->FinalizeToolCall(CallId);
@@ -2853,7 +2886,7 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject(
+				TStrongObjectPtr<UAIAssistantAgentUndoTestObject> ObjectInPackage(
 					NewObject<UAIAssistantAgentUndoTestObject>(
 						Package, NAME_None, RF_Transactional));
 
@@ -2862,10 +2895,10 @@ namespace UE::AIAssistant
 				{
 					return;
 				}
-				EditInSpan(TEXT("conv-1-call"), [&PackagedObject]
+				EditInSpan(TEXT("conv-1-call"), [&ObjectInPackage]
 				{
-					PackagedObject->Modify();
-					PackagedObject->IntValue = 42;
+					ObjectInPackage->Modify();
+					ObjectInPackage->IntValue = 42;
 				});
 				Manager->FinalizeToolCall(TEXT("conv-1-call"));
 
@@ -2875,6 +2908,153 @@ namespace UE::AIAssistant
 				(void)TestTrue(TEXT("OtherConversationEmpty"),
 					Manager->GetTouchedPackageNames(TEXT("conv-2")).IsEmpty());
 				Package->SetDirtyFlag(false);
+			});
+		});
+
+		Describe(TEXT("GetAllTouchedPackageNames"), [this]
+		{
+			It(TEXT("reports the packages of every conversation's committed entries"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitPackagedIntValueChange(TEXT("conv-1"), 42)))
+				{
+					return;
+				}
+
+				TestTrue(TEXT("ContainsPackage"),
+					Manager->GetAllTouchedPackageNames().Contains(PackagedObjectPackageName));
+			});
+
+			It(TEXT("reports the packages a call still capturing has touched"), [this]
+			{
+				const FString CallId = CallIdFor(TEXT("conv-1"));
+				if (!TestTrue(TEXT("Opened"),
+					Manager->BeginToolCall(CallId, TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(CallId, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 42;
+				});
+
+				TestTrue(TEXT("ContainsPackage"),
+					Manager->GetAllTouchedPackageNames().Contains(PackagedObjectPackageName));
+				Manager->AbortToolCall(CallId);
+			});
+		});
+
+		Describe(TEXT("ForgetPackages"), [this]
+		{
+			It(TEXT("discards a package's records without restoring them"), [this]
+			{
+				const FString CallId = CallIdFor(TEXT("conv-1"));
+				if (!TestTrue(TEXT("Opened"),
+					Manager->BeginToolCall(CallId, TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(CallId, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 42;
+					Object->Modify();
+					MutateState();
+				});
+				Manager->FinalizeToolCall(CallId);
+
+				Manager->ForgetPackages({PackagedObjectPackageName});
+
+				TestTrue(TEXT("PackageNoLongerTouched"),
+					Manager->GetTouchedPackageNames(TEXT("conv-1")).IsEmpty());
+				TestEqual(TEXT("EntryKeptForTheRest"), Manager->GetEntryCount(TEXT("conv-1")), 1);
+				Manager->UndoAllEntries(TEXT("conv-1"));
+				TestEqual(TEXT("ForgottenChangeKept"), PackagedObject->IntValue, 42);
+				ExpectInitialState();
+			});
+
+			It(TEXT("drops an entry left with no records and notifies its conversation"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitPackagedIntValueChange(TEXT("conv-1"), 42)))
+				{
+					return;
+				}
+				TArray<FString> NotifiedConversations;
+				Manager->SetOnEntriesChanged(
+					[&NotifiedConversations](const TArray<FString>& ConversationIds)
+					{
+						NotifiedConversations.Append(ConversationIds);
+					});
+
+				Manager->ForgetPackages({PackagedObjectPackageName});
+
+				TestEqual(TEXT("EntryDropped"), Manager->GetEntryCount(TEXT("conv-1")), 0);
+				TestTrue(TEXT("Notified"), NotifiedConversations.Contains(TEXT("conv-1")));
+				TestEqual(TEXT("ChangeKept"), PackagedObject->IntValue, 42);
+				Manager->SetOnEntriesChanged(nullptr);
+			});
+
+			It(TEXT("keeps a call still capturing from restoring the package when aborted"), [this]
+			{
+				const FString CallId = CallIdFor(TEXT("conv-1"));
+				if (!TestTrue(TEXT("Opened"),
+					Manager->BeginToolCall(CallId, TEXT("conv-1"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(CallId, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 42;
+				});
+
+				Manager->ForgetPackages({PackagedObjectPackageName});
+				Manager->AbortToolCall(CallId);
+
+				TestEqual(TEXT("SubmittedChangeKept"), PackagedObject->IntValue, 42);
+			});
+
+			It(TEXT("leaves entries that never touched the package alone"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitOneMutation(TEXT("conv-1"))))
+				{
+					return;
+				}
+
+				Manager->ForgetPackages({PackagedObjectPackageName});
+
+				TestEqual(TEXT("EntryKept"), Manager->GetEntryCount(TEXT("conv-1")), 1);
+				Manager->UndoAllEntries(TEXT("conv-1"));
+				ExpectInitialState();
+			});
+
+			It(TEXT("blocks an earlier capture of the package from restoring over it"), [this]
+			{
+				// The earlier call holds the package's oldest pre-state; once the
+				// later work is kept for good, aborting the earlier call must not
+				// put that pre-state back over it.
+				const FString EarlierCallId = CallIdFor(TEXT("conv-2"));
+				if (!TestTrue(TEXT("EarlierOpened"), Manager->BeginToolCall(
+					EarlierCallId, TEXT("conv-2"), TEXT("test-tool")).HasValue()))
+				{
+					return;
+				}
+				EditInSpan(EarlierCallId, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 7;
+				});
+				if (!TestTrue(TEXT("LaterCommitted"),
+					CommitPackagedIntValueChange(TEXT("conv-1"), 42)))
+				{
+					Manager->DiscardToolCall(EarlierCallId);
+					return;
+				}
+
+				Manager->ForgetPackages({PackagedObjectPackageName});
+				Manager->AbortToolCall(EarlierCallId);
+
+				TestEqual(TEXT("KeptWorkSurvives"), PackagedObject->IntValue, 42);
 			});
 		});
 

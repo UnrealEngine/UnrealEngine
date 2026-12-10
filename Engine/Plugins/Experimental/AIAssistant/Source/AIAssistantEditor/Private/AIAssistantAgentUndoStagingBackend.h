@@ -4,7 +4,10 @@
 #pragma once
 
 #include "Containers/Set.h"
+#include "Containers/UnrealString.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -13,6 +16,7 @@
 #include "AIAssistantStagingBackend.h"
 
 class FObjectPreSaveContext;
+class ISourceControlProvider;
 class UPackage;
 
 namespace UE::AIAssistant
@@ -34,6 +38,13 @@ namespace UE::AIAssistant
  * reject rolls back through the wrapped file-level backend when one exists
  * (it owns disk state), otherwise by undoing all of the conversation's
  * entries through the record store.
+ *
+ * Once a touched package leaves revision control's pending state (submitted
+ * or reverted), its changes are no longer the agent's to take back: they stop
+ * being listed, and a reject leaves them alone. A submit can leave the
+ * provider's cache showing the file still opened, and a save can leave it
+ * showing the file clean, so whenever a tool call commits or the provider
+ * reports a change, the backend asks it to re-read every touched package.
  *
  * A tool call is never blocked by the undo queue: if a capture window cannot
  * open (e.g. a user transaction is active), the call runs without rollback
@@ -76,8 +87,43 @@ public:
 private:
 	class FScope;
 
-	// Lets specs record a package as agent-created without saving one for real.
+	// Lets specs record a package as agent-created without saving one for real,
+	// and stand in for the revision control provider.
 	friend class FAgentUndoStagingBackendTestAccessor;
+
+	/** Where a touched package's file stands in revision control. */
+	enum class ERevisionControlState : uint8
+	{
+		/** No provider, or the provider's cache holds no state for the file. */
+		Unknown,
+		/** Known to the provider and not tracked by it. */
+		NotControlled,
+		/** Pending local change: checked out, marked for add or delete, or modified. */
+		Opened,
+		/** Tracked and not opened in any changelist. */
+		NotOpened,
+	};
+
+	/** What the provider reports about one known file. */
+	struct FRevisionControlFileStatus
+	{
+		bool bProviderUsesCheckout = true;
+		bool bCheckedOut = false;
+		bool bAdded = false;
+		bool bDeleted = false;
+		bool bModified = false;
+		bool bSourceControlled = false;
+	};
+
+	/**
+	 * Classify a known file from what its provider reports.
+	 *
+	 * @param Status The provider's report for the file.
+	 * @return Opened for a pending local change, NotOpened for a tracked file with
+	 *         none, and NotControlled for an untracked file.
+	 */
+	static ERevisionControlState ClassifyRevisionControlState(
+		const FRevisionControlFileStatus& Status);
 
 	/**
 	 * Files touched by the conversation's committed undo entries: the packages
@@ -121,6 +167,42 @@ private:
 	 */
 	void HandlePackagePreSave(UPackage* Package, FObjectPreSaveContext Context);
 
+	/**
+	 * Forget the agent's changes to touched packages that this backend saw
+	 * opened in revision control and that are now not opened, or no longer
+	 * tracked: submitted or reverted, so a reject must no longer take them
+	 * back. A package never seen opened is kept, since a writable file that was
+	 * never checked out reads the same as a submitted one. Touched packages
+	 * include those of calls still capturing.
+	 */
+	void ResampleRevisionControlStates();
+
+	/** Provider state-changed hook: re-sample, then ask for a refresh. */
+	void HandleRevisionControlStateChanged();
+
+	/**
+	 * Ask the provider to re-read every touched package's state: the operation
+	 * that changed states (a submit among them) may not have re-read those
+	 * files, and a cached clean state can predate the agent's save.
+	 *
+	 * No request is made while one is in flight, or in the frame a refresh
+	 * completed: the provider raises its broadcast for that refresh's result in
+	 * that frame, and a request then would refresh again for its own report.
+	 */
+	void RequestRevisionControlRefresh();
+
+	/** Completion of a refresh asked for by RequestRevisionControlRefresh. */
+	void HandleRevisionControlRefreshed();
+
+	/**
+	 * Move the state-changed subscription to the provider the editor switched to.
+	 *
+	 * @param OldProvider Provider the subscription is removed from.
+	 * @param NewProvider Provider the subscription moves to.
+	 */
+	void HandleRevisionControlProviderChanged(
+		ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider);
+
 	/** Wrapped file-level backend; may be null. */
 	TSharedPtr<IAgentStagingBackend> InnerBackend;
 
@@ -132,6 +214,31 @@ private:
 
 	/** Subscription to UPackage::PreSavePackageWithContextEvent; removed on destruction. */
 	FDelegateHandle PreSavePackageHandle;
+
+	/** Reports a package's revision control state from the provider's cache. */
+	TFunction<ERevisionControlState(const FString&)> RevisionControlStateQuery;
+
+	/**
+	 * Asks the provider to re-read the named packages' states into its cache,
+	 * then calls the callback, which may run before this returns. Returns false
+	 * when no provider can take the request; the callback is then not called.
+	 */
+	TFunction<bool(const TArray<FString>&, TFunction<void()>)> RevisionControlRefreshRequest;
+
+	/** Whether a refresh asked for through RevisionControlRefreshRequest is pending. */
+	bool bRevisionControlRefreshInFlight = false;
+
+	/** Value of GFrameCounter when the last refresh completed; unset before the first. */
+	TOptional<uint64> RevisionControlRefreshCompletedFrame;
+
+	/** Touched packages last seen opened in revision control. */
+	TSet<FString> PackagesOpenedInRevisionControl;
+
+	/** Subscription to the current provider's state-changed event. */
+	FDelegateHandle RevisionControlStateChangedHandle;
+
+	/** Subscription to ISourceControlModule's provider-changed event. */
+	FDelegateHandle RevisionControlProviderChangedHandle;
 
 	/** Owns capture windows, queues, and lifecycle subscriptions. */
 	TUniquePtr<FAgentUndoManager> UndoManager;

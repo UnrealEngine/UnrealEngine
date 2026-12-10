@@ -5,8 +5,15 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
+#include "CoreGlobals.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlState.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Optional.h"
+#include "Modules/ModuleManager.h"
+#include "SourceControlHelpers.h"
+#include "SourceControlOperations.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -325,21 +332,114 @@ FAgentUndoStagingBackend::FAgentUndoStagingBackend(
 	UndoManager->SetOnEntriesChanged(
 		[this](const TArray<FString>& ConversationIds)
 		{
+			// The provider's cache may not show a tool call's saves yet: without
+			// checkout (Git), nothing re-reads a saved file, and an opened state
+			// never seen makes its later submit unrecognizable.
+			ResampleRevisionControlStates();
 			for (const FString& ConversationId : ConversationIds)
 			{
 				EmitPendingFileList(ConversationId);
 			}
+			RequestRevisionControlRefresh();
 		});
 
 	// Raw is safe: the hook requires the game thread, as does this object's
 	// destruction, so Remove below can never race a broadcast in flight.
 	PreSavePackageHandle = UPackage::PreSavePackageWithContextEvent.AddRaw(
 		this, &FAgentUndoStagingBackend::HandlePackagePreSave);
+
+	// Reads the provider's cache only; RequestRevisionControlRefresh asks
+	// for a refresh when the cache may be stale.
+	RevisionControlStateQuery = [](const FString& LongPackageName)
+	{
+		ISourceControlModule& SourceControl = ISourceControlModule::Get();
+		if (!SourceControl.IsEnabled() || !SourceControl.GetProvider().IsAvailable())
+		{
+			return ERevisionControlState::Unknown;
+		}
+		ISourceControlProvider& Provider = SourceControl.GetProvider();
+		const FSourceControlStatePtr State = Provider.GetState(
+			USourceControlHelpers::PackageFilename(LongPackageName), EStateCacheUsage::Use);
+		if (!State.IsValid() || State->IsUnknown())
+		{
+			return ERevisionControlState::Unknown;
+		}
+		FRevisionControlFileStatus Status;
+		Status.bProviderUsesCheckout = Provider.UsesCheckout();
+		Status.bCheckedOut = State->IsCheckedOut();
+		Status.bAdded = State->IsAdded();
+		Status.bDeleted = State->IsDeleted();
+		Status.bModified = State->IsModified();
+		Status.bSourceControlled = State->IsSourceControlled();
+		return ClassifyRevisionControlState(Status);
+	};
+
+	RevisionControlRefreshRequest =
+		[](const TArray<FString>& LongPackageNames, TFunction<void()> OnRefreshed)
+	{
+		ISourceControlModule& SourceControl = ISourceControlModule::Get();
+		if (!SourceControl.IsEnabled() || !SourceControl.GetProvider().IsAvailable())
+		{
+			return false;
+		}
+		TArray<FString> Filenames;
+		Filenames.Reserve(LongPackageNames.Num());
+		for (const FString& LongPackageName : LongPackageNames)
+		{
+			Filenames.Add(USourceControlHelpers::PackageFilename(LongPackageName));
+		}
+		// A plain status update replaces each file's cached state, which a
+		// submit can leave showing the file opened or modified.
+		SourceControl.GetProvider().Execute(
+			ISourceControlOperation::Create<FUpdateStatus>(),
+			Filenames,
+			EConcurrency::Asynchronous,
+			FSourceControlOperationComplete::CreateLambda(
+				[OnRefreshed = MoveTemp(OnRefreshed)](
+					const FSourceControlOperationRef&, ECommandResult::Type)
+				{
+					OnRefreshed();
+				}));
+		return true;
+	};
+
+	// Raw is safe for the same reason as the pre-save hook: provider broadcasts
+	// come from its game-thread tick.
+	ISourceControlModule& SourceControl = ISourceControlModule::Get();
+	RevisionControlStateChangedHandle =
+		SourceControl.GetProvider().RegisterSourceControlStateChanged_Handle(
+			FSourceControlStateChanged::FDelegate::CreateRaw(
+				this, &FAgentUndoStagingBackend::HandleRevisionControlStateChanged));
+	RevisionControlProviderChangedHandle = SourceControl.RegisterProviderChanged(
+		FSourceControlProviderChanged::FDelegate::CreateRaw(
+			this, &FAgentUndoStagingBackend::HandleRevisionControlProviderChanged));
 }
 
 FAgentUndoStagingBackend::~FAgentUndoStagingBackend()
 {
 	UPackage::PreSavePackageWithContextEvent.Remove(PreSavePackageHandle);
+	if (ISourceControlModule* SourceControl =
+			FModuleManager::GetModulePtr<ISourceControlModule>(TEXT("SourceControl")))
+	{
+		SourceControl->GetProvider().UnregisterSourceControlStateChanged_Handle(
+			RevisionControlStateChangedHandle);
+		SourceControl->UnregisterProviderChanged(RevisionControlProviderChangedHandle);
+	}
+}
+
+FAgentUndoStagingBackend::ERevisionControlState
+FAgentUndoStagingBackend::ClassifyRevisionControlState(const FRevisionControlFileStatus& Status)
+{
+	// A provider without checkout (Git) reports every tracked file as checked out, so
+	// only its local changes say the file is opened.
+	const bool bOpenedForEdit = Status.bProviderUsesCheckout && Status.bCheckedOut;
+	if (bOpenedForEdit || Status.bAdded || Status.bDeleted || Status.bModified)
+	{
+		return ERevisionControlState::Opened;
+	}
+	return Status.bSourceControlled
+		? ERevisionControlState::NotOpened
+		: ERevisionControlState::NotControlled;
 }
 
 FAgentUndoManager& FAgentUndoStagingBackend::GetUndoManager()
@@ -583,6 +683,121 @@ void FAgentUndoStagingBackend::HandlePackagePreSave(
 		return;
 	}
 	RecordPackageCreatedByAgent(*Package);
+}
+
+void FAgentUndoStagingBackend::HandleRevisionControlStateChanged()
+{
+	ResampleRevisionControlStates();
+	RequestRevisionControlRefresh();
+}
+
+void FAgentUndoStagingBackend::RequestRevisionControlRefresh()
+{
+	const bool bReportsOwnRefresh = RevisionControlRefreshCompletedFrame.IsSet()
+		&& RevisionControlRefreshCompletedFrame.GetValue() == GFrameCounter;
+	if (bRevisionControlRefreshInFlight || bReportsOwnRefresh)
+	{
+		return;
+	}
+	// Every touched package, not only those seen opened: a clean state in the
+	// cache can be stale, and an opened state never seen makes a later submit
+	// look like a file that was never checked out.
+	const TArray<FString> PackagesToRefresh = UndoManager->GetAllTouchedPackageNames().Array();
+	if (PackagesToRefresh.IsEmpty())
+	{
+		return;
+	}
+	bRevisionControlRefreshInFlight = true;
+	// The provider can complete the request before Execute returns, so the flag
+	// is set first and cleared by whichever of the two ends the request.
+	const bool bRequested = RevisionControlRefreshRequest(
+		PackagesToRefresh,
+		[WeakThis = AsWeak()]
+		{
+			if (const TSharedPtr<FAgentUndoStagingBackend> This = WeakThis.Pin())
+			{
+				This->HandleRevisionControlRefreshed();
+			}
+		});
+	if (!bRequested)
+	{
+		bRevisionControlRefreshInFlight = false;
+	}
+}
+
+void FAgentUndoStagingBackend::HandleRevisionControlRefreshed()
+{
+	check(IsInGameThread());
+	bRevisionControlRefreshInFlight = false;
+	RevisionControlRefreshCompletedFrame = GFrameCounter;
+	// The provider raises its state-changed broadcast only when the refresh
+	// updated a cached state, so the result is read here.
+	ResampleRevisionControlStates();
+}
+
+void FAgentUndoStagingBackend::ResampleRevisionControlStates()
+{
+	check(IsInGameThread());
+	TSet<FString> StillOpened;
+	TSet<FString> SubmittedPackageNames;
+	for (const FString& PackageName : UndoManager->GetAllTouchedPackageNames())
+	{
+		const bool bWasOpened = PackagesOpenedInRevisionControl.Contains(PackageName);
+		switch (RevisionControlStateQuery(PackageName))
+		{
+		case ERevisionControlState::Opened:
+			StillOpened.Add(PackageName);
+			break;
+		case ERevisionControlState::NotOpened:
+		case ERevisionControlState::NotControlled:
+			// Not controlled after being opened: a committed deletion or a
+			// reverted add.
+			if (bWasOpened)
+			{
+				SubmittedPackageNames.Add(PackageName);
+			}
+			break;
+		case ERevisionControlState::Unknown:
+			// A provider that disconnected or cleared its cache says nothing
+			// about the file, so what was last seen still stands.
+			if (bWasOpened)
+			{
+				StillOpened.Add(PackageName);
+			}
+			break;
+		}
+	}
+	// Set before forgetting: ForgetPackages notifies, which runs this again.
+	PackagesOpenedInRevisionControl = MoveTemp(StillOpened);
+	if (SubmittedPackageNames.IsEmpty())
+	{
+		return;
+	}
+
+	UE_LOGF(LogAIAssistant, Log,
+		"Agent undo: no longer tracking %d package(s) that left revision control's "
+		"pending changes: %ls",
+		SubmittedPackageNames.Num(), *FString::Join(SubmittedPackageNames, TEXT(", ")));
+	for (auto It = PackagesCreatedByAgent.CreateIterator(); It; ++It)
+	{
+		const UPackage* Package = It->Get();
+		if (!Package || SubmittedPackageNames.Contains(Package->GetName()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	UndoManager->ForgetPackages(SubmittedPackageNames);
+}
+
+void FAgentUndoStagingBackend::HandleRevisionControlProviderChanged(
+	ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider)
+{
+	OldProvider.UnregisterSourceControlStateChanged_Handle(RevisionControlStateChangedHandle);
+	// What the old provider showed opened says nothing about the new one's states.
+	PackagesOpenedInRevisionControl.Reset();
+	RevisionControlStateChangedHandle = NewProvider.RegisterSourceControlStateChanged_Handle(
+		FSourceControlStateChanged::FDelegate::CreateRaw(
+			this, &FAgentUndoStagingBackend::HandleRevisionControlStateChanged));
 }
 
 void FAgentUndoStagingBackend::EmitPendingFileList(const FString& ConversationId)

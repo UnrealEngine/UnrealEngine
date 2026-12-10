@@ -145,6 +145,67 @@ namespace UE::AIAssistant
 		{
 			return Backend.WasPackageCreatedByAgent(LongPackageName);
 		}
+
+		// Stands in for the revision control provider: the named packages are
+		// opened in a changelist, and every other package is tracked but not
+		// opened.
+		static void SetOpenedPackages(
+			FAgentUndoStagingBackend& Backend, TSet<FString> OpenedPackageNames)
+		{
+			Backend.RevisionControlStateQuery =
+				[OpenedPackageNames = MoveTemp(OpenedPackageNames)](const FString& LongPackageName)
+				{
+					return OpenedPackageNames.Contains(LongPackageName)
+						? FAgentUndoStagingBackend::ERevisionControlState::Opened
+						: FAgentUndoStagingBackend::ERevisionControlState::NotOpened;
+				};
+		}
+
+		// Stands in for a provider that reports one state for every package.
+		static void SetAllPackagesState(
+			FAgentUndoStagingBackend& Backend,
+			FAgentUndoStagingBackend::ERevisionControlState State)
+		{
+			Backend.RevisionControlStateQuery = [State](const FString&)
+				{
+					return State;
+				};
+		}
+
+		// Drives the provider's state-changed notification directly.
+		static void RevisionControlStateChanged(FAgentUndoStagingBackend& Backend)
+		{
+			Backend.HandleRevisionControlStateChanged();
+		}
+
+		// Stands in for the provider's status refresh: OnRequest receives each
+		// request's package names and the callback that completes it.
+		static void SetRefreshRequest(
+			FAgentUndoStagingBackend& Backend,
+			TFunction<void(const TArray<FString>&, TFunction<void()>)> OnRequest)
+		{
+			Backend.RevisionControlRefreshRequest =
+				[OnRequest = MoveTemp(OnRequest)](
+					const TArray<FString>& LongPackageNames, TFunction<void()> OnRefreshed)
+				{
+					OnRequest(LongPackageNames, MoveTemp(OnRefreshed));
+					return true;
+				};
+		}
+
+		// Moves past the frame a refresh completed in, as the next editor tick does.
+		static void EndFrame(FAgentUndoStagingBackend& Backend)
+		{
+			Backend.RevisionControlRefreshCompletedFrame.Reset();
+		}
+
+		using ERevisionControlState = FAgentUndoStagingBackend::ERevisionControlState;
+		using FRevisionControlFileStatus = FAgentUndoStagingBackend::FRevisionControlFileStatus;
+
+		static ERevisionControlState Classify(const FRevisionControlFileStatus& Status)
+		{
+			return FAgentUndoStagingBackend::ClassifyRevisionControlState(Status);
+		}
 	};
 
 	BEGIN_DEFINE_SPEC(
@@ -157,6 +218,12 @@ namespace UE::AIAssistant
 		TStrongObjectPtr<UPackage> Package;
 		TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject;
 		TArray<FUpdatePendingFileListOptions> ReceivedUpdates;
+
+		// Package names of each status refresh the backend asked for, in order.
+		TArray<TArray<FString>> RefreshRequests;
+
+		// Completions of the refreshes in RefreshRequests not yet completed.
+		TArray<TFunction<void()>> PendingRefreshes;
 
 		static constexpr const TCHAR* ConversationId = TEXT("conv-1");
 		static constexpr const TCHAR* PackageName = TEXT("/Temp/AgentUndoBackendSpec");
@@ -193,6 +260,42 @@ namespace UE::AIAssistant
 				{
 					ReceivedUpdates.Add(MoveTemp(Options));
 				});
+		}
+
+		// Route the backend's status refresh requests into RefreshRequests.
+		void CaptureRefreshRequests()
+		{
+			FAgentUndoStagingBackendTestAccessor::SetRefreshRequest(*Backend,
+				[this](const TArray<FString>& LongPackageNames, TFunction<void()> OnRefreshed)
+				{
+					RefreshRequests.Add(LongPackageNames);
+					PendingRefreshes.Add(MoveTemp(OnRefreshed));
+				});
+		}
+
+		// Complete the oldest refresh still pending, as the provider does once
+		// its cache holds the fresh states.
+		void CompleteRefresh()
+		{
+			if (!TestFalse(TEXT("RefreshPending"), PendingRefreshes.IsEmpty()))
+			{
+				return;
+			}
+			TFunction<void()> OnRefreshed = MoveTemp(PendingRefreshes[0]);
+			PendingRefreshes.RemoveAt(0);
+			OnRefreshed();
+		}
+
+		// Complete every refresh still pending and move past the frame they
+		// completed in, so a spec starts with no request in flight.
+		void SettleRefreshes()
+		{
+			while (!PendingRefreshes.IsEmpty())
+			{
+				CompleteRefresh();
+			}
+			FAgentUndoStagingBackendTestAccessor::EndFrame(*Backend);
+			RefreshRequests.Reset();
 		}
 
 		// Begin a tool call that modifies the packaged object, then commit it.
@@ -257,6 +360,8 @@ namespace UE::AIAssistant
 		AfterEach([this]
 		{
 			ReceivedUpdates.Reset();
+			RefreshRequests.Reset();
+			PendingRefreshes.Reset();
 			Backend.Reset();
 			Inner.Reset();
 			Object.Reset();
@@ -1150,6 +1255,405 @@ namespace UE::AIAssistant
 				(void)TestFalse(
 					TEXT("EvictedPackageNoLongerListed"),
 					ContainsPackageFile(ReceivedUpdates.Last().Files));
+			});
+		});
+
+		Describe(TEXT("revision control"), [this]
+		{
+			It(TEXT("stops listing a package once it is submitted"), [this]
+			{
+				CaptureUpdates();
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+				ReceivedUpdates.Reset();
+
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				if (!TestTrue(TEXT("UpdateEmitted"), !ReceivedUpdates.IsEmpty()))
+				{
+					return;
+				}
+				TestFalse(TEXT("PackageNoLongerListed"),
+					ContainsPackageFile(ReceivedUpdates.Last().Files));
+				TestEqual(TEXT("EntryDropped"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+				TestEqual(TEXT("SubmittedChangeKept"), PackagedObject->IntValue, 42);
+			});
+
+			It(TEXT("keeps listing a package it never saw opened"), [this]
+			{
+				// A writable file that was never checked out reads the same as a
+				// submitted one, so only the move out of a changelist counts.
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				TestTrue(TEXT("PackageListed"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+				TestEqual(TEXT("EntryKept"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 1);
+			});
+
+			It(TEXT("keeps listing a package that is still opened"), [this]
+			{
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				TestTrue(TEXT("PackageListed"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+			});
+
+			It(TEXT("leaves a submitted package alone when the conversation is rejected"), [this]
+			{
+				Backend = MakeShared<FAgentUndoStagingBackend>(nullptr);
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!TestTrue(TEXT("ScopeCreated"), Scope.IsValid()))
+				{
+					return;
+				}
+				EditInSpan(*Scope, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 42;
+					Object->Modify();
+					Object->IntValue = 42;
+				});
+				Scope->Complete();
+
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId = MakeConversationId(ConversationId);
+				Options.bAccepted = false;
+				Backend->OnPendingFileDecision(Options);
+
+				TestEqual(TEXT("SubmittedChangeKept"), PackagedObject->IntValue, 42);
+				TestEqual(TEXT("UnsubmittedChangeRolledBack"), Object->IntValue, 1);
+			});
+
+			It(TEXT("asks the provider to refresh the packages a tool call commits"), [this]
+			{
+				// The provider's cache can show a just-saved file clean until something
+				// re-reads it.
+				CaptureRefreshRequests();
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+
+				if (!TestEqual(TEXT("RefreshRequested"), RefreshRequests.Num(), 1))
+				{
+					return;
+				}
+				TestEqual(TEXT("RefreshesCommittedPackage"),
+					RefreshRequests[0], TArray<FString>{PackageName});
+			});
+
+			It(TEXT("asks the provider to refresh the packages it saw opened when states change"),
+				[this]
+			{
+				CaptureRefreshRequests();
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+				SettleRefreshes();
+
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				if (!TestEqual(TEXT("RefreshRequested"), RefreshRequests.Num(), 1))
+				{
+					return;
+				}
+				TestEqual(TEXT("RefreshesOpenedPackage"),
+					RefreshRequests[0], TArray<FString>{PackageName});
+			});
+
+			It(TEXT("asks the provider to refresh a touched package whose state it does not hold"),
+				[this]
+			{
+				CaptureRefreshRequests();
+				FAgentUndoStagingBackendTestAccessor::SetAllPackagesState(
+					*Backend, FAgentUndoStagingBackendTestAccessor::ERevisionControlState::Unknown);
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+				SettleRefreshes();
+
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				if (!TestEqual(TEXT("RefreshRequested"), RefreshRequests.Num(), 1))
+				{
+					return;
+				}
+				TestTrue(TEXT("RefreshesUnknownPackage"),
+					RefreshRequests[0].Contains(FString(PackageName)));
+			});
+
+			It(TEXT("asks the provider to refresh a touched package it never saw opened"), [this]
+			{
+				// A clean state in the cache can be stale, and only a re-read shows a
+				// local change made since.
+				CaptureRefreshRequests();
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+				SettleRefreshes();
+
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				if (!TestEqual(TEXT("RefreshRequested"), RefreshRequests.Num(), 1))
+				{
+					return;
+				}
+				TestTrue(TEXT("RefreshesNotOpenedPackage"),
+					RefreshRequests[0].Contains(FString(PackageName)));
+			});
+
+			It(TEXT("stops listing a package once it is submitted after a refresh shows it opened"),
+				[this]
+			{
+				CaptureRefreshRequests();
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				CompleteRefresh();
+				FAgentUndoStagingBackendTestAccessor::EndFrame(*Backend);
+
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				TestFalse(TEXT("PackageNoLongerListed"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+				TestEqual(TEXT("EntryDropped"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+			});
+
+			It(TEXT("stops listing a package it saw opened once it is untracked"),
+				[this]
+			{
+				// A committed deletion, or a reverted add, leaves no tracked file.
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+
+				FAgentUndoStagingBackendTestAccessor::SetAllPackagesState(*Backend,
+					FAgentUndoStagingBackendTestAccessor::ERevisionControlState::NotControlled);
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				TestFalse(TEXT("PackageNoLongerListed"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+				TestEqual(TEXT("EntryDropped"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+			});
+
+			It(TEXT("keeps listing an untracked package it never saw opened"),
+				[this]
+			{
+				FAgentUndoStagingBackendTestAccessor::SetAllPackagesState(*Backend,
+					FAgentUndoStagingBackendTestAccessor::ERevisionControlState::NotControlled);
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				TestTrue(TEXT("PackageListed"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+				TestEqual(TEXT("EntryKept"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 1);
+			});
+
+			It(TEXT("keeps a package it saw opened while the provider holds no state for it"),
+				[this]
+			{
+				// A provider that disconnected or cleared its cache says nothing
+				// about the file, so a submit seen afterwards still counts.
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+				FAgentUndoStagingBackendTestAccessor::SetAllPackagesState(
+					*Backend, FAgentUndoStagingBackendTestAccessor::ERevisionControlState::Unknown);
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+				TestTrue(TEXT("PackageListedWhileUnknown"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				TestFalse(TEXT("PackageNoLongerListed"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+			});
+
+			It(TEXT("stops listing a package submitted while the call that changed it is running"),
+				[this]
+			{
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!TestTrue(TEXT("ScopeCreated"), Scope.IsValid()))
+				{
+					return;
+				}
+				EditInSpan(*Scope, [this]
+				{
+					PackagedObject->Modify();
+					PackagedObject->IntValue = 42;
+				});
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+				Scope->Complete();
+
+				TestFalse(TEXT("PackageNoLongerListed"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+				TestEqual(TEXT("SubmittedChangeKept"), PackagedObject->IntValue, 42);
+			});
+
+			It(TEXT("asks for one refresh at a time"), [this]
+			{
+				CaptureRefreshRequests();
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				TestEqual(TEXT("OneRefresh"), RefreshRequests.Num(), 1);
+			});
+
+			It(TEXT("does not refresh again for the change its own refresh reports"), [this]
+			{
+				CaptureRefreshRequests();
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+				CompleteRefresh();
+
+				// The provider reports its refresh's states in the frame it completes.
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+				TestEqual(TEXT("NoRefreshForOwnReport"), RefreshRequests.Num(), 1);
+
+				FAgentUndoStagingBackendTestAccessor::EndFrame(*Backend);
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+				TestEqual(TEXT("RefreshForLaterChange"), RefreshRequests.Num(), 2);
+			});
+
+			It(TEXT("stops listing a package once a refresh finds it submitted"), [this]
+			{
+				// The cache can still show a submitted file opened until something
+				// re-reads its state, so the refresh's own result has to count.
+				CaptureRefreshRequests();
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {PackageName});
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation()))
+				{
+					return;
+				}
+				FAgentUndoStagingBackendTestAccessor::RevisionControlStateChanged(*Backend);
+
+				FAgentUndoStagingBackendTestAccessor::SetOpenedPackages(*Backend, {});
+				CompleteRefresh();
+
+				TestFalse(TEXT("PackageNoLongerListed"),
+					ContainsPackageFile(Backend->GetPendingFiles(ConversationId)));
+				TestEqual(TEXT("EntryDropped"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+			});
+		});
+
+		Describe(TEXT("ClassifyRevisionControlState"), [this]
+		{
+			using ERevisionControlState =
+				FAgentUndoStagingBackendTestAccessor::ERevisionControlState;
+			using FRevisionControlFileStatus =
+				FAgentUndoStagingBackendTestAccessor::FRevisionControlFileStatus;
+
+			It(TEXT("reports a checked-out file as opened when the provider uses checkout"), [this]
+			{
+				FRevisionControlFileStatus Status;
+				Status.bCheckedOut = true;
+				Status.bSourceControlled = true;
+
+				TestTrue(TEXT("Opened"), FAgentUndoStagingBackendTestAccessor::Classify(Status)
+					== ERevisionControlState::Opened);
+			});
+
+			It(TEXT("reports a file marked for add as opened though it is not checked out"), [this]
+			{
+				FRevisionControlFileStatus Status;
+				Status.bAdded = true;
+				Status.bSourceControlled = true;
+
+				TestTrue(TEXT("Opened"), FAgentUndoStagingBackendTestAccessor::Classify(Status)
+					== ERevisionControlState::Opened);
+			});
+
+			It(TEXT("reports a clean tracked file as not opened when the provider has no checkout"),
+				[this]
+			{
+				// Git-style providers report every tracked file as checked out.
+				FRevisionControlFileStatus Status;
+				Status.bProviderUsesCheckout = false;
+				Status.bCheckedOut = true;
+				Status.bSourceControlled = true;
+
+				TestTrue(TEXT("NotOpened"), FAgentUndoStagingBackendTestAccessor::Classify(Status)
+					== ERevisionControlState::NotOpened);
+			});
+
+			It(TEXT("reports a modified file as opened when the provider has no checkout"), [this]
+			{
+				FRevisionControlFileStatus Status;
+				Status.bProviderUsesCheckout = false;
+				Status.bCheckedOut = true;
+				Status.bModified = true;
+				Status.bSourceControlled = true;
+
+				TestTrue(TEXT("Opened"), FAgentUndoStagingBackendTestAccessor::Classify(Status)
+					== ERevisionControlState::Opened);
+			});
+
+			It(TEXT("reports an untracked file as not controlled"), [this]
+			{
+				FRevisionControlFileStatus Status;
+				Status.bSourceControlled = false;
+
+				TestTrue(TEXT("NotControlled"),
+					FAgentUndoStagingBackendTestAccessor::Classify(Status)
+						== ERevisionControlState::NotControlled);
 			});
 		});
 

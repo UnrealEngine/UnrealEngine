@@ -65,6 +65,7 @@ public class AIAssistantEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"SourceCodeAccess",
+				"SourceControl",
 				"StatusBar",
 				"ToolMenus",
 				"ToolsetRegistryEditor",
