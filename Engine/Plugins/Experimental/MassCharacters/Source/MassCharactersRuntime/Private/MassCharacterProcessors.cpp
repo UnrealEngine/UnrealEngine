@@ -84,7 +84,8 @@ void UMassCharacterSmoothReplicationTransformProcessor::ConfigureQueries(const T
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FMassCharacterReplicatedTransformFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassCharacterReplicatedTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassCharacterSmoothInterpTransformFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddConstSharedRequirement<FMassCharacterInterpolationParameters>();
 	EntityQuery.AddSubsystemRequirement<UMassCharacterSubsystem>(EMassFragmentAccess::ReadOnly);
@@ -102,7 +103,8 @@ void UMassCharacterSmoothReplicationTransformProcessor::Execute(FMassEntityManag
 		const TArrayView<FTransformFragment> TransformList = Context.GetMutableFragmentView<FTransformFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
 		const TConstArrayView<FMassNetworkIDFragment> NetIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
-		const TArrayView<FMassCharacterReplicatedTransformFragment> InterpolatedTransformList = Context.GetMutableFragmentView<FMassCharacterReplicatedTransformFragment>();
+		const TConstArrayView<FMassCharacterReplicatedTransformFragment> ReplicatedTransformList = Context.GetFragmentView<FMassCharacterReplicatedTransformFragment>();
+		const TArrayView<FMassCharacterSmoothInterpTransformFragment> InterpolatedTransformList = Context.GetMutableFragmentView<FMassCharacterSmoothInterpTransformFragment>();
 		const FMassCharacterInterpolationParameters& InterpolationParameters = Context.GetConstSharedFragment<FMassCharacterInterpolationParameters>();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
@@ -110,8 +112,9 @@ void UMassCharacterSmoothReplicationTransformProcessor::Execute(FMassEntityManag
 			FTransformFragment& TransformFragment = TransformList[EntityIt];
 			const FMassVelocityFragment& VelocityFragment = VelocityList[EntityIt];
 			const FMassNetworkIDFragment& NetIDFragment = NetIDList[EntityIt];
-			FMassCharacterReplicatedTransformFragment& InterpolatedTransformFragment = InterpolatedTransformList[EntityIt];
-			const FTransform& RawTransform = FTransform(FQuat::MakeFromEuler(FVector(0.f, 0.f, InterpolatedTransformFragment.ReplicatedYaw)), InterpolatedTransformFragment.ReplicatedLocation);
+			const FMassCharacterReplicatedTransformFragment& ReplicatedTransformFragment = ReplicatedTransformList[EntityIt];
+			FMassCharacterSmoothInterpTransformFragment& InterpolatedTransformFragment = InterpolatedTransformList[EntityIt];
+			const FTransform& RawTransform = FTransform(FQuat::MakeFromEuler(FVector(0.f, 0.f, ReplicatedTransformFragment.ReplicatedYaw)), ReplicatedTransformFragment.ReplicatedLocation);
 			FTransform& CurrentTransform = InterpolatedTransformFragment.CurrentInterpolatedTransform;
 
 			// If this is the first time we're running for this entity, snap

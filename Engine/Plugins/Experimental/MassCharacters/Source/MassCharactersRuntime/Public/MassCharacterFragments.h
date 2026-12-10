@@ -20,8 +20,8 @@ class UMassCharacterGridFilter;
 class UMassCharacterVisualizationHandler;
 
 /** Server-authoritative transform the client interpolation converges toward. FMassCharacterTransformNetSerializer
- *  quantizes ReplicatedLocation/ReplicatedYaw/ReplicatedVelocity onto the wire; the NotReplicated members are
- *  client-only interpolation working state. Read by the interpolation processors to produce FTransformFragment. */
+ *  quantizes ReplicatedLocation/ReplicatedYaw/ReplicatedVelocity onto the wire. Each interpolation trait adds its own
+ *  working state fragment, and its processor reads this one to produce FTransformFragment. */
 USTRUCT()
 struct FMassCharacterReplicatedTransformFragment : public FMassFragment
 {
@@ -35,8 +35,19 @@ struct FMassCharacterReplicatedTransformFragment : public FMassFragment
 	UPROPERTY(Transient)
 	FVector ReplicatedVelocity = FVector::ZeroVector;
 
-	// Client-side interpolation working state below. Never replicated (NotReplicated keeps it
-	// out of the MassIrisReplication schema; the values are reconstructed locally each frame).
+	// Server-authoritative yaw (degrees) the interpolation converges toward. On the wire.
+	UPROPERTY(Transient)
+	float ReplicatedYaw = 0.f;
+};
+
+/** Working state of UMassCharacterSmoothReplicationTransformProcessor. UMassCharacterInterpolationTrait adds it everywhere
+ *  except dedicated servers, where that processor does not run. */
+USTRUCT()
+struct FMassCharacterSmoothInterpTransformFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	// NotReplicated keeps these POD fields out of the MassIrisReplication schema on listen servers.
 	UPROPERTY(Transient, NotReplicated)
 	FVector ExtrapolatedLocation = FVector::ZeroVector;
 
@@ -51,10 +62,6 @@ struct FMassCharacterReplicatedTransformFragment : public FMassFragment
 
 	UPROPERTY(Transient, NotReplicated)
 	FVector LocalVelocity = FVector::ZeroVector;
-
-	// Server-authoritative yaw (degrees) the interpolation converges toward. On the wire.
-	UPROPERTY(Transient)
-	float ReplicatedYaw = 0.f;
 };
 
 USTRUCT()

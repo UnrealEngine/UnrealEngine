@@ -71,6 +71,10 @@ void UMassCharacterInterpolationTrait::BuildTemplate(FMassEntityTemplateBuildCon
 	BuildContext.AddConstSharedFragment(InterpolationFragment);
 
 	BuildContext.AddFragment<FMassCharacterReplicatedTransformFragment>();
+	if (!World.IsNetMode(NM_DedicatedServer))
+	{
+		BuildContext.AddFragment<FMassCharacterSmoothInterpTransformFragment>();
+	}
 	BuildContext.AddFragment<FMassVelocityFragment>();
 }
 

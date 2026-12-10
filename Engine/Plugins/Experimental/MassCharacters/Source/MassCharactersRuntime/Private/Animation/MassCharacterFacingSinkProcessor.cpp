@@ -42,7 +42,9 @@ UMassCharacterFacingSinkProcessor::UMassCharacterFacingSinkProcessor()
 void UMassCharacterFacingSinkProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassCharacterFacingFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FMassCharacterReplicatedTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassCharacterReplicatedTransformFragment>(EMassFragmentAccess::None);
+	EntityQuery.AddRequirement<FMassCharacterSmoothInterpTransformFragment>(
+		EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FMassCharacterBufferedInterpTransformFragment>(
 		EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
@@ -56,20 +58,27 @@ void UMassCharacterFacingSinkProcessor::Execute(FMassEntityManager& EntityManage
 
 		const TConstArrayView<FMassCharacterFacingFragment> FacingList =
 			ChunkContext.GetFragmentView<FMassCharacterFacingFragment>();
-		const TConstArrayView<FMassCharacterReplicatedTransformFragment> ReplicatedTransformList =
-			ChunkContext.GetFragmentView<FMassCharacterReplicatedTransformFragment>();
+		const TConstArrayView<FMassCharacterSmoothInterpTransformFragment> SmoothInterpList =
+			ChunkContext.GetFragmentView<FMassCharacterSmoothInterpTransformFragment>();
 		const TConstArrayView<FMassCharacterBufferedInterpTransformFragment> BufferedInterpList =
 			ChunkContext.GetFragmentView<FMassCharacterBufferedInterpTransformFragment>();
 		const TArrayView<FTransformFragment> TransformList = ChunkContext.GetMutableFragmentView<FTransformFragment>();
 
 		const bool bIsBuffered = !BufferedInterpList.IsEmpty();
+		const bool bIsSmooth = !SmoothInterpList.IsEmpty();
 
 		for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			// Base rotation comes from the interpolation state, which is always offset free.
-			const FQuat BaseRotation = bIsBuffered
-				? BufferedInterpList[EntityIt].CurrentRotation
-				: ReplicatedTransformList[EntityIt].CurrentInterpolatedTransform.GetRotation();
+			FQuat BaseRotation = FQuat::Identity;
+			if (bIsBuffered)
+			{
+				BaseRotation = BufferedInterpList[EntityIt].CurrentRotation;
+			}
+			else if (bIsSmooth)
+			{
+				BaseRotation = SmoothInterpList[EntityIt].CurrentInterpolatedTransform.GetRotation();
+			}
 
 			FTransform& Transform = TransformList[EntityIt].GetMutableTransform();
 			const float Angle = FacingList[EntityIt].FacingAngle;
