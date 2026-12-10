@@ -449,7 +449,7 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 
 		Context.CompleteCallback.ExecuteIfBound(AsShared(), MoveTemp(ResultInfo));
 	}
-	else if (State == IPlatformDLC::EState::Downloading || State == IPlatformDLC::EState::Mounting)
+	else if (State == IPlatformDLC::EState::Mounting)
 	{
 		FDLCContentRequestRef& NewRequest = ContentRequests.Emplace_GetRef(MakeShared<FDLCContentRequest, ESPMode::ThreadSafe>());
 		NewRequest->BundleName = Context.BundleName;
@@ -458,6 +458,16 @@ void FInstallBundleSourcePlatformDLC::RequestUpdateContent(FRequestUpdateContent
 	}
 	else
 	{
+		// Note: this code path is taken even if the state is Downloading. The expectation is that a call to Download()
+		// while in the Downloading state will return true.
+		//
+		// If a previous download request is canceled, the request has been destroyed. The next call would observe the
+		// state is in Downloading and that needs to call Download() again before creating a new request.
+		//
+		// This is done to support platforms that can only link to a store or system UI to allow the player to download,
+		// but cannot actually begin a download or confirm whether a download is in progress. If a download was never
+		// started by the player, they must be able to cancel and then call Download() again to open the download page
+		// a second time.
 		FPlatformUserId StoreUserId = GetDLCStoreUserId();
 		if (StoreUserId != PLATFORMUSERID_NONE)
 		{
