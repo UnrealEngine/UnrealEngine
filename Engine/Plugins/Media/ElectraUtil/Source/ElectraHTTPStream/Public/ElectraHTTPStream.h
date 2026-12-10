@@ -240,6 +240,7 @@ public:
 	/**
 	 * Closes this handler and all currently active or pending requests.
 	 * This should be called before resetting the TSharedPtr<> returned by Create().
+	 * Must not be called from within a request's notification callback.
 	 */
 	virtual void Close() = 0;
 

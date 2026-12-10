@@ -103,7 +103,6 @@ private:
 	TArray<TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe>> NewRequests;
 	TArray<TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe>> ActiveRequests;
 	TArray<TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe>> CompletedRequests;
-	TArray<TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe>> CanceledRequests;
 };
 
 /***************************************************************************************************************************************************/
@@ -214,10 +213,15 @@ public:
 	{ return bCancel; }
 	void CancelRunning()
 	{
-		if (!bWasCanceled && RequestHandle.IsValid())
+		if (RequestHandle.IsValid())
 		{
-			RequestHandle->CancelRequest();
-			bWasCanceled = true;
+			UnbindHttpRequestDelegates();
+			// Callbacks are unbound, so bHttpRequestCompleted is now stable.
+			if (!bWasCanceled && !bHttpRequestCompleted)
+			{
+				RequestHandle->CancelRequest();
+				bWasCanceled = true;
+			}
 		}
 	}
 
@@ -245,6 +249,9 @@ private:
 	void OnStatusCodeReceived(FHttpRequestPtr InSourceHttpRequest, int32 InHttpStatusCode);
 	void OnProcessRequestStream(void *InDataPtr, int64& InLength);
 
+	// On return, no callback is running or will run. Do not call from within a callback.
+	void UnbindHttpRequestDelegates();
+
 	// Owner to be notified on activity.
 	TWeakPtr<FElectraHTTPStreamGeneric, ESPMode::ThreadSafe> Owner;
 
@@ -269,6 +276,8 @@ private:
 	volatile EState CurrentState = EState::Inactive;
 	std::atomic_bool bCancel { false };
 	std::atomic_bool bWasCanceled { false };
+	// Set by OnProcessRequestComplete.
+	std::atomic_bool bHttpRequestCompleted { false };
 
 	FElectraHTTPStreamBuffer PostData;
 	TSharedPtr<FElectraHTTPStreamResponse, ESPMode::ThreadSafe> Response;
@@ -486,12 +495,26 @@ void FElectraHTTPStreamRequestGeneric::SetFinished()
 	Response->CurrentState = IElectraHTTPStreamResponse::EState::Finished;
 	Response->SetEOS();
 	CurrentState = HasFailed() ? EState::Error : EState::Finished;
-	RequestHandle.Reset();
+}
+
+void FElectraHTTPStreamRequestGeneric::UnbindHttpRequestDelegates()
+{
+	if (!RequestHandle.IsValid())
+	{
+		return;
+	}
+	RequestHandle->OnProcessRequestComplete().Unbind();
+	RequestHandle->OnHeaderReceived().Unbind();
+	RequestHandle->OnStatusCodeReceived().Unbind();
+	// The stream delegate cannot be unbound directly; replace it with an unbound one.
+	RequestHandle->SetResponseBodyReceiveStreamDelegateV2(FHttpRequestStreamDelegateV2());
 }
 
 
 void FElectraHTTPStreamRequestGeneric::OnProcessRequestComplete(FHttpRequestPtr InSourceHttpRequest, FHttpResponsePtr InHttpResponse, bool bInSucceeded)
 {
+	bHttpRequestCompleted = true;
+
 	// If we did not receive any response body data bytes yet (because this is a HEAD request or due to some problem), process the headers.
 	if (CurrentState < EState::ReadingResponseData)
 	{
@@ -724,24 +747,24 @@ uint32 FElectraHTTPStreamGeneric::Run()
 
 	// Remove requests.
 	RequestLock.Lock();
-	while(NewRequests.Num())
+	TArray<TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe>> RemainingNewRequests;
+	Swap(RemainingNewRequests, NewRequests);
+	RequestLock.Unlock();
+	// Terminate outside RequestLock; unbinding waits for running callbacks.
+	while(RemainingNewRequests.Num())
 	{
-		TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe> Req = NewRequests.Pop();
+		TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe> Req = RemainingNewRequests.Pop();
 		Req->Terminate();
 		CompletedRequests.Emplace(MoveTemp(Req));
 	}
 	while(ActiveRequests.Num())
 	{
 		TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe> Req = ActiveRequests.Pop();
+		// Delegates get unbound, so no need to wait for completion.
 		Req->Terminate();
-		CanceledRequests.Emplace(MoveTemp(Req));
+		CompletedRequests.Emplace(MoveTemp(Req));
 	}
-	RequestLock.Unlock();
-	while(CompletedRequests.Num() || CanceledRequests.Num())
-	{
-		HandleCompletedRequests();
-		FPlatformProcess::Sleep(0.1f);
-	}
+	HandleCompletedRequests();
 	return 0;
 }
 
@@ -791,10 +814,9 @@ void FElectraHTTPStreamGeneric::UpdateActiveRequests()
 		}
 		else if (Request->WasCanceled())
 		{
+			// Delegates get unbound, so no need to wait for completion.
 			Request->CancelRunning();
-			ActiveRequests.RemoveAt(i);
-			--i;
-			CanceledRequests.Emplace(MoveTemp(Request));
+			bRemoveRequest = true;
 		}
 		if (bRemoveRequest)
 		{
@@ -807,25 +829,14 @@ void FElectraHTTPStreamGeneric::UpdateActiveRequests()
 
 void FElectraHTTPStreamGeneric::HandleCompletedRequests()
 {
-	for(int32 i=0; i<CanceledRequests.Num(); ++i)
-	{
-		TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe> Request = CanceledRequests[i];
-		if (Request->HasCompleted())
-		{
-			CanceledRequests.RemoveAt(i);
-			--i;
-			CompletedRequests.Emplace(MoveTemp(Request));
-		}
-	}
-
 	if (CompletedRequests.Num())
 	{
 		TArray<TSharedPtr<FElectraHTTPStreamRequestGeneric, ESPMode::ThreadSafe>> TempRequests;
 		Swap(CompletedRequests, TempRequests);
 		for(auto &Finished : TempRequests)
 		{
-			Finished->SetFinished();
 			Finished->Close();
+			Finished->SetFinished();
 			// Parameter is 0 when finished successfully or 1 otherwise
 			int64 Param = Finished->HasFailed() ? 1 : 0;
 			if (!Finished->WasCanceled())
