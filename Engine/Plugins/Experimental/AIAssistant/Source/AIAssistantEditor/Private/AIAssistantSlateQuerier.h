@@ -90,6 +90,20 @@ namespace UE::AIAssistant::SlateQuerier
 		 */
 		bool IsValid() { return !GeneratedQuery.IsEmpty(); }
 
+		/**
+		 * @return The visible query shown to the user, or empty text if none has been built.
+		 */
+		const FText& GetGeneratedQuery() const { return GeneratedQuery; }
+
+		/**
+		 * @return The structured context sent with the query as hidden JSON, filled in by
+		 *         the editor, tab, window, and item lookups.
+		 */
+		const FSlateQueryStructuredContext& GetStructuredContext() const
+		{
+			return StructuredContext;
+		}
+
 	protected:
 		/**
 		 * Inspect widget path to determine query parameters.
@@ -102,11 +116,12 @@ namespace UE::AIAssistant::SlateQuerier
 		void GenerateQuery();
 
 		/**
-		 * Let widgets along the path override the generated query and its hidden instructions. Scans from leaf
-		 * to root and resolves each independently: the widget closest to the leaf that returns a query override
-		 * sets the visible GeneratedQuery, and the widget closest to the leaf that returns additional
-		 * instructions replaces the hidden hint in InOutInstructionArgs. Return true if a widget overrode the
-		 * query or the instructions. No-op for the Assistant panel.
+		 * Let widgets along WidgetPath override the generated query and its hidden instructions.
+		 * Scans from leaf to root and resolves each independently: the widget closest to the
+		 * leaf that returns a query override sets the visible GeneratedQuery, and the widget
+		 * closest to the leaf that returns additional instructions replaces the hidden hint in
+		 * InOutInstructionArgs. Return true if a widget overrode the query or the instructions.
+		 * No-op for the Assistant panel.
 		 */
 		bool ApplyQueryOverridesFromWidgetPath(
 			const FFormatNamedArguments& InQueryArgs,
@@ -123,24 +138,24 @@ namespace UE::AIAssistant::SlateQuerier
 		void SendQuery();
 
 		/**
-		 * Determine editor or window info from the widget path for purposes of querying the Assistant.
+		 * Determine editor or window info from ContextWidgetPath for querying the Assistant.
 		 * Return true if successful.
 		 */
 		bool FindEditorName();
 
 		/**
-		 * Determine tab or panel info from the widget path for purposes of querying the Assistant.
+		 * Determine tab or panel info from ContextWidgetPath for querying the Assistant.
 		 * Return true if successful.
 		 */
 		bool FindTabName();
 
 		/**
-		 * Return true and store information if widget path is in a level or asset editor.
+		 * Return true and store information if ContextWidgetPath is in a level or asset editor.
 		 */
 		bool IsInEditor();
 
 		/**
-		 * Return true and store information if widget path is in a drawer overlay.
+		 * Return true and store information if ContextWidgetPath is in a drawer overlay.
 		 */
 		bool IsInDrawer();
 
@@ -225,8 +240,15 @@ namespace UE::AIAssistant::SlateQuerier
 
 
 	private:
-		FWidgetPath OriginalWidgetPath;
+		/** The path to the hovered widget, which identifies the item being asked about. */
 		FWidgetPath WidgetPath;
+
+		/**
+		 * The path that identifies the surrounding editor, tab, and window. For a menu item with a
+		 * known menu host this leads to the widget that spawned the menu; otherwise it matches
+		 * WidgetPath.
+		 */
+		FWidgetPath ContextWidgetPath;
 		FText CurrentToolTipText;
 		FText FormattedWindowName;
 		FText FormattedTabName;

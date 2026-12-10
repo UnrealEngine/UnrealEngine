@@ -67,8 +67,8 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidget(const FWidg
 }
 
 FSlateQuerier::FSlateQuerier(const FWidgetPath& InWidgetPath) 
-	: OriginalWidgetPath(InWidgetPath), WidgetPath(InWidgetPath), bIsUIWidget(false), bIsObject(false),
-	  bIsInAssistantPanel(false), GeneratedQuery(), StructuredContext()
+	: WidgetPath(InWidgetPath), ContextWidgetPath(InWidgetPath), bIsUIWidget(false),
+	  bIsObject(false), bIsInAssistantPanel(false), GeneratedQuery(), StructuredContext()
 {}
 
 bool FSlateQuerier::GenerateAndSendQuery()
@@ -85,18 +85,19 @@ bool FSlateQuerier::GenerateAndSendQuery()
 
 void FSlateQuerier::IdentifyObjectOfQuery()
 {
-	// For menu items, we want to generate the context based on the root widget that spawned the menu,
-	// not on the actual menu item itself.
-	if (Utility::FindClosestMenuItem(OriginalWidgetPath))
+	// A menu lives in its own popup window, so the editor, tab, and window it belongs to are found
+	// from the widget that spawned the menu. The item itself is identified from the hovered entry.
+	if (Utility::FindClosestMenuItem(WidgetPath))
 	{
 		TSharedPtr<SWidget> RootWidget = FSlateApplication::Get().GetMenuHostWidget();
 		if (RootWidget.IsValid())
 		{
-			FSlateApplication::Get().GeneratePathToWidgetChecked(RootWidget.ToSharedRef(), WidgetPath);
+			FSlateApplication::Get().GeneratePathToWidgetChecked(
+				RootWidget.ToSharedRef(), ContextWidgetPath);
 		}
 	}
 
-	if (!WidgetPath.IsValid())
+	if (!WidgetPath.IsValid() || !ContextWidgetPath.IsValid())
 	{
 		return;
 	}
@@ -290,7 +291,8 @@ void FSlateQuerier::GenerateStructuredContext()
 	if (!StructuredContext.ActorClass || StructuredContext.ActorClass->IsEmpty())
 	{
 		// If we're in a Details panel, include the class of actor or object that we're editing.
-		const TSharedPtr<SWidget> DetailsView = Utility::FindClosestWidgetPtrOfType(WidgetPath, "SDetailsView");
+		const TSharedPtr<SWidget> DetailsView =
+			Utility::FindClosestWidgetPtrOfType(ContextWidgetPath, "SDetailsView");
 		if (DetailsView.IsValid())
 		{
 			const TSharedPtr<IDetailsView> DetailsViewCast = StaticCastSharedPtr<IDetailsView>(DetailsView);
@@ -321,7 +323,7 @@ void FSlateQuerier::GenerateStructuredContext()
 	}
 
 	// Get top level window title.
-	TSharedRef<SWindow> WidgetWindow = WidgetPath.GetWindow();
+	TSharedRef<SWindow> WidgetWindow = ContextWidgetPath.GetWindow();
 	FText WindowTitle = WidgetWindow->GetTitle();
 	if (!WindowTitle.IsEmpty())
 	{
@@ -339,9 +341,9 @@ void FSlateQuerier::GenerateStructuredContext()
 		StructuredContext.WidgetPath = TArray<FString>();
 		StructuredContext.WidgetAdditionalContext = TArray<FString>();
 		// Add simplified widget path
-		for (int32 WidgetIndex = 0; WidgetIndex < WidgetPath.Widgets.Num(); WidgetIndex++)
+		for (int32 WidgetIndex = 0; WidgetIndex < ContextWidgetPath.Widgets.Num(); WidgetIndex++)
 		{
-			const FArrangedWidget* ArrangedWidget = &WidgetPath.Widgets[WidgetIndex];
+			const FArrangedWidget* ArrangedWidget = &ContextWidgetPath.Widgets[WidgetIndex];
 			const TSharedRef<SWidget>& ThisWidget = ArrangedWidget->Widget;
 			FString NextWidgetString = ThisWidget->GetType().ToString();
 			// Skip uninteresting widgets
@@ -411,14 +413,15 @@ bool FSlateQuerier::FindEditorName()
 {
 	FText OutName = FText();
 
-	if (!WidgetPath.IsValid())
+	if (!ContextWidgetPath.IsValid())
 	{
 		FormattedWindowName = OutName;
 		return false;
 	}
 
 	// is it in the status bar?
-	TSharedPtr<SWidget> StatusBar = Utility::FindClosestWidgetPtrOfType(WidgetPath, "SStatusBar");
+	TSharedPtr<SWidget> StatusBar =
+		Utility::FindClosestWidgetPtrOfType(ContextWidgetPath, "SStatusBar");
 	if (StatusBar.IsValid())
 	{
 		LastPickedWidget = StatusBar;
@@ -438,7 +441,7 @@ bool FSlateQuerier::FindEditorName()
 		return true;
 	}
 
-	TSharedRef<SWindow> WidgetWindow = WidgetPath.GetWindow();
+	TSharedRef<SWindow> WidgetWindow = ContextWidgetPath.GetWindow();
 	// is it the main window that hosts the level editor?
 	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))
 	{
@@ -471,7 +474,8 @@ bool FSlateQuerier::FindTabName()
 {
 	bool bFoundTabName = false;
 
-	TSharedPtr<SWidget> TabStack = Utility::FindClosestWidgetPtrOfType(WidgetPath, "SDockingTabStack");
+	TSharedPtr<SWidget> TabStack =
+		Utility::FindClosestWidgetPtrOfType(ContextWidgetPath, "SDockingTabStack");
 	if (TabStack.IsValid())
 	{
 		TArray<TSharedRef<SWidget>> DockTabs;
@@ -506,7 +510,8 @@ bool FSlateQuerier::IsInEditor()
 		});
 
 	// are we in the level editor?
-	TSharedPtr<SWidget> LevelEditor = Utility::FindFirstWidgetPtrOfType(WidgetPath, "SLevelEditor");
+	TSharedPtr<SWidget> LevelEditor =
+		Utility::FindFirstWidgetPtrOfType(ContextWidgetPath, "SLevelEditor");
 	if (LevelEditor)
 	{
 		StructuredContext.EditorName = TEXT("LevelEditor");
@@ -570,7 +575,8 @@ bool FSlateQuerier::IsInEditor()
 			}
 
 			// If there is no selection and mouse is in viewport, see what actor is under mouse cursor.
-			if (!bActorIsSelected && Utility::FindClosestWidgetPtrOfType(WidgetPath, "SViewport"))
+			if (!bActorIsSelected
+				&& Utility::FindClosestWidgetPtrOfType(ContextWidgetPath, "SViewport"))
 			{
 				FViewport* ActiveViewport = GEditor->GetActiveViewport();
 				if (ActiveViewport)
@@ -597,7 +603,8 @@ bool FSlateQuerier::IsInEditor()
 	}
 
 	// if not, are we in a different asset editor?
-	TSharedPtr<SWidget> StandaloneAssetEditorHost = Utility::FindFirstWidgetPtrOfType(WidgetPath, "SStandaloneAssetEditorToolkitHost");
+	TSharedPtr<SWidget> StandaloneAssetEditorHost =
+		Utility::FindFirstWidgetPtrOfType(ContextWidgetPath, "SStandaloneAssetEditorToolkitHost");
 	if (StandaloneAssetEditorHost)
 	{
 		TArray<TSharedRef<SWidget>> TabStacks;
@@ -646,7 +653,8 @@ bool FSlateQuerier::IsInEditor()
 
 bool FSlateQuerier::IsInDrawer()
 {
-	TSharedPtr<SWidget> DrawerOverlay = Utility::FindFirstWidgetPtrOfType(WidgetPath, "SDrawerOverlay");
+	TSharedPtr<SWidget> DrawerOverlay =
+		Utility::FindFirstWidgetPtrOfType(ContextWidgetPath, "SDrawerOverlay");
 	if (DrawerOverlay.IsValid())
 	{
 		FText DrawerName;

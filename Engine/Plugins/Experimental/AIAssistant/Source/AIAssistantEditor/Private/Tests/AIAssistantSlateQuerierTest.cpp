@@ -3,7 +3,13 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/ScopeExit.h"
+
 #include "AIAssistantSlateQuerierTestHarness.h"
+#include "AIAssistantSlateQuerierUtilsTypeSearch.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -89,6 +95,69 @@ void FAIAssistantSlateQuerierSpec::Define()
 		TestTrue(TEXT("Identify CheckBox"), TestHarness.SlateQuerier->TestItemIsButton());
 		TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->TextBlock);
 		TestFalse(TEXT("Text is not Button"), TestHarness.SlateQuerier->TestItemIsButton());
+	});
+
+	It(TEXT("asks about the hovered menu entry rather than the widget that opened the menu"), [this]
+	{
+		FSlateTestHarness TestHarness(SNew(SlateQuerierTestWidget));
+
+		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/ true, nullptr);
+		MenuBuilder.AddMenuEntry(
+			FText::FromString(TEXT("Menu Entry Name")), FText(), FSlateIcon(), FUIAction());
+		const TSharedRef<SWidget> MenuContent = MenuBuilder.MakeWidget();
+
+		const TSharedRef<SWidget> MenuHost = TestHarness.TestWidget->SimpleButton.ToSharedRef();
+		FWidgetPath MenuHostPath;
+		FSlateApplication::Get().GeneratePathToWidgetChecked(MenuHost, MenuHostPath);
+		const TSharedPtr<IMenu> Menu = FSlateApplication::Get().PushMenu(
+			MenuHost, MenuHostPath, MenuContent, FVector2f::ZeroVector,
+			FPopupTransitionEffect(FPopupTransitionEffect::None));
+		ON_SCOPE_EXIT
+		{
+			FSlateApplication::Get().DismissAllMenus();
+		};
+		if (!TestTrue(TEXT("Menu was pushed"), Menu.IsValid()))
+		{
+			return;
+		}
+		TestTrue(TEXT("Menu host is the button"),
+			FSlateApplication::Get().GetMenuHostWidget() == MenuHost.ToSharedPtr());
+
+		const TSharedPtr<SWidget> MenuEntry =
+			Utility::FindChildWidgetOfType(MenuContent, "SMenuEntryBlock");
+		if (!TestTrue(TEXT("Menu entry block exists"), MenuEntry.IsValid()))
+		{
+			return;
+		}
+		TestHarness.GenerateWidgetPathTo(MenuEntry);
+		if (!TestTrue(TEXT("Path to menu entry is valid"), TestHarness.WidgetPath.IsValid()))
+		{
+			return;
+		}
+
+		const FString Query = TestHarness.SlateQuerier->TestGenerateQuery().ToString();
+		TestTrue(TEXT("Query names the menu entry"), Query.Contains(TEXT("Menu Entry Name")));
+		TestFalse(TEXT("Query names the menu host"), Query.Contains(TEXT("Button Name")));
+		TestEqual(TEXT("Window context comes from the menu host's window"),
+			TestHarness.SlateQuerier->GetStructuredContext().WindowName.Get(FString()),
+			FString(TEXT("Test Slate Window")));
+	});
+
+	It(TEXT("asks about a hovered button that is outside any menu"), [this]
+	{
+		FSlateTestHarness TestHarness(SNew(SlateQuerierTestWidget));
+
+		TestHarness.GenerateWidgetPathTo(TestHarness.TestWidget->SimpleButton);
+		if (!TestTrue(TEXT("Path to button is valid"), TestHarness.WidgetPath.IsValid()))
+		{
+			return;
+		}
+
+		const FString Query = TestHarness.SlateQuerier->TestGenerateQuery().ToString();
+		TestTrue(TEXT("Query names the button"), Query.Contains(TEXT("Button Name")));
+		TestEqual(TEXT("Window context comes from the button's window"),
+			TestHarness.SlateQuerier->GetStructuredContext().WindowName.Get(FString()),
+			FString(TEXT("Test Slate Window")));
 	});
 }
 

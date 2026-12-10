@@ -38,6 +38,13 @@ namespace UE::AIAssistant::SlateQuerier
 	{
 	  public:
 		bool TestItemIsButton() {return ItemIsButton();}
+
+		FText TestGenerateQuery()
+		{
+			IdentifyObjectOfQuery();
+			GenerateQuery();
+			return GetGeneratedQuery();
+		}
 	};
 
 	struct FSlateTestHarness
