@@ -9,9 +9,14 @@
 #include "Containers/UnrealString.h"
 #include "CQTest.h"
 #include "Editor.h"
+#include "Framework/Application/IMenu.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Internationalization/Text.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Layout/WidgetPath.h"
 #include "Shared/WFTestScope.h"
+#include "Templates/SharedPointer.h"
+#include "Types/ISlateMetaData.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -21,6 +26,7 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SWFTestPanel.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Text/STextBlock.h"
 
 namespace UE::WidgetFinderTests::Identity
 {
@@ -132,6 +138,10 @@ namespace UE::WidgetFinderTests::Identity
 		TWeakObjectPtr<UImage> IconObject;
 		TSharedPtr<SWidget> HeldIconSlate;
 
+		/** A menu opened from the icon, and the text it shows. */
+		TSharedPtr<IMenu> IconMenu;
+		TSharedPtr<SWidget> IconMenuRow;
+
 		/** Shows a second Widget Blueprint that holds an instance of the first, for the tests that need two owners. */
 		TSharedPtr<SWindow> OuterWindow;
 
@@ -166,6 +176,12 @@ namespace UE::WidgetFinderTests::Identity
 
 		AFTER_EACH()
 		{
+			if (IconMenu.IsValid())
+			{
+				IconMenu->Dismiss();
+				IconMenu.Reset();
+			}
+			IconMenuRow.Reset();
 			HeldIconSlate.Reset();
 			if (OuterWindow.IsValid())
 			{
@@ -421,6 +437,60 @@ namespace UE::WidgetFinderTests::Identity
 				.Then([this]()
 				{
 					ASSERT_THAT(IsTrue(HeldIconSlate.IsValid(), TEXT("The SImage is still alive, so only the guard can have dropped its row")));
+				});
+		}
+
+		/**
+		 * A menu's content sits under its own window, with no UMG ancestor, yet it can read the UWidget the menu
+		 * was opened from (a combo box's rows read its item style), so it goes when that UWidget does.
+		 */
+		TEST_METHOD(OwnerGone_DropsTheMenuOpenedFromIt)
+		{
+			if (SkipWithoutPainting(*TestRunner))
+			{
+				return;
+			}
+
+			TestCommandBuilder
+				.StartWhen([this]() { return IsIconStored(); })
+				.Then([this]()
+				{
+					ASSERT_THAT(IsTrue(IconObject.IsValid()));
+					HeldIconSlate = IconObject->GetCachedWidget();
+					ASSERT_THAT(IsTrue(HeldIconSlate.IsValid()));
+
+					const TSharedRef<STextBlock> Row = SNew(STextBlock).Text(FText::FromString(TEXT("WFTestMenuRow")));
+					Row->AddMetadata(MakeShared<FTagMetaData>(FName("WFTestMenuRow")));
+					IconMenuRow = Row;
+					IconMenu = FSlateApplication::Get().PushMenu(HeldIconSlate.ToSharedRef(), FWidgetPath(), Row,
+						Window->GetPositionInScreen(), FPopupTransitionEffect(FPopupTransitionEffect::None), /*bFocusImmediately*/ false);
+					ASSERT_THAT(IsTrue(IconMenu.IsValid()));
+				})
+				.Until([]()
+				{
+					TickSlate();
+					return RunQuery(TEXT("tag(WFTestMenuRow)")).TotalMatchCount == 1;
+				}, FTimespan::FromSeconds(10.0))
+				.Then([this]()
+				{
+					Window->SetContent(SNullWidget::NullWidget);
+					TickSlate();
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /*bPerformFullPurge*/ true);
+					ASSERT_THAT(IsFalse(IconObject.IsValid(/*bEvenIfGarbage*/ true), TEXT("GC freed the UImage the menu was opened from")));
+
+					IconMenuRow->Invalidate(EInvalidateWidgetReason::Paint);
+				})
+				.Until([]()
+				{
+					TickSlate();
+					// A query that fails also reports no match, and would end the wait without the row having been dropped.
+					const FWidgetFinderQueryResponse Response = RunQuery(TEXT("tag(WFTestMenuRow)"));
+					return Response.bSuccess && Response.TotalMatchCount == 0;
+				}, FTimespan::FromSeconds(10.0))
+				.Then([this]()
+				{
+					ASSERT_THAT(IsTrue(IconMenuRow.IsValid() && HeldIconSlate.IsValid(),
+						TEXT("The menu's text and the SImage are still alive, so only the guard can have dropped the row")));
 				});
 		}
 	};

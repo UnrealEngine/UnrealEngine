@@ -5,6 +5,7 @@
 #include "Cache/WFIdentity.h"
 #include "CoreGlobals.h"
 #include "Debugging/SlateDebugging.h"
+#include "Framework/Application/PopupOwnerMetaData.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -1159,9 +1160,14 @@ namespace UE::WidgetFinder::Private
 		// carry no metadata but point into the same UWidget's style.
 		// A widget with no UMG ancestor is Slate-owned and never gone.
 		// Weak pointer checks only, nothing behind them is read.
+		// A menu's content is parented to its own window or popup layer, so the walk goes on from the widget
+		// the menu was opened from: a combo box's rows read the style of the UWidget that owns the combo box.
+		// A widget UMG built inside the menu is decided by its own UWidget, which it reads, not by the menu owner.
+		// This only gates reads of dirty widgets: a row nothing invalidates keeps its last values and is not read again.
 		TArray<const SWidget*, TInlineAllocator<32>> Chain;
 		bool bGone = false;
-		for (const SWidget* Current = &Widget; Current != nullptr; Current = Current->GetParentWidget().Get())
+		const SWidget* Current = &Widget;
+		while (Current != nullptr)
 		{
 			if (const bool* Cached = Memo.Find(Current))
 			{
@@ -1177,6 +1183,19 @@ namespace UE::WidgetFinder::Private
 				bGone = !Reflection->SourceObject.IsValid();
 				break;
 			}
+
+			// An owner that was destroyed says nothing: a context menu commonly outlives the list row it was opened from.
+			// One already in the chain would loop.
+			const SWidget* Next = Current->GetParentWidget().Get();
+			if (const TSharedPtr<FPopupOwnerMetaData> PopupOwner = Current->GetMetaData<FPopupOwnerMetaData>())
+			{
+				const TSharedPtr<SWidget> Owner = PopupOwner->GetOwner();
+				if (Owner.IsValid() && !Chain.Contains(Owner.Get()))
+				{
+					Next = Owner.Get();
+				}
+			}
+			Current = Next;
 		}
 
 		for (const SWidget* Node : Chain)

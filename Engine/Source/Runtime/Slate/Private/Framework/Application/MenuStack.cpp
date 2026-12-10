@@ -9,6 +9,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SPopup.h"
 #include "Framework/Application/Menu.h"
+#include "Framework/Application/PopupOwnerMetaData.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Images/SImage.h"
 
@@ -232,6 +233,35 @@ namespace MenuStackInternal
 	FSimpleDelegate MenuStackPushDebuggingInfo;
 }	// anon namespace
 
+namespace MenuStackInternal
+{
+	/** Records the widget a menu was opened from on the menu's content, for code walking up from inside the menu. */
+	static void SetMenuOwner(const TSharedRef<IMenu>& Menu, const TWeakPtr<SWidget>& Owner)
+	{
+		const TSharedPtr<SWidget> Content = Menu->GetContent();
+		if (!Content.IsValid())
+		{
+			return;
+		}
+
+		const TSharedPtr<FPopupOwnerMetaData> Existing = Content->GetMetaData<FPopupOwnerMetaData>();
+		if (Existing.IsValid())
+		{
+			Existing->SetOwner(Owner);
+		}
+		else
+		{
+			Content->AddMetadata(MakeShared<FPopupOwnerMetaData>(Owner));
+		}
+	}
+
+	/** The widget a path-pushed menu is opened from: the path's last widget. */
+	static TWeakPtr<SWidget> GetPathOwner(const FWidgetPath& OwnerPath)
+	{
+		return OwnerPath.IsValid() ? TWeakPtr<SWidget>(OwnerPath.GetLastWidget()) : TWeakPtr<SWidget>();
+	}
+}
+
 TSharedRef<IMenu> FMenuStack::Push(const FWidgetPath& InOwnerPath,
 	const TSharedRef<SWidget>& InContent,
 	const FVector2f& SummonLocation,
@@ -299,7 +329,9 @@ TSharedRef<IMenu> FMenuStack::Push(const FWidgetPath& InOwnerPath,
 #endif
 
 	TGuardValue<bool> Guard(bHostWindowGuard, true);
-	return PushInternal(ParentMenu, InContent, Anchor, TransitionEffect, bFocusImmediately, ActiveMethod.GetShouldThrottle(), bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
+	const TSharedRef<IMenu> Menu = PushInternal(ParentMenu, InContent, Anchor, TransitionEffect, bFocusImmediately, ActiveMethod.GetShouldThrottle(), bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
+	MenuStackInternal::SetMenuOwner(Menu, MenuStackInternal::GetPathOwner(InOwnerPath));
+	return Menu;
 }
 
 TSharedRef<IMenu> FMenuStack::Push(const TSharedPtr<IMenu>& InParentMenu,
@@ -318,7 +350,11 @@ TSharedRef<IMenu> FMenuStack::Push(const TSharedPtr<IMenu>& InParentMenu,
 
 	FSlateRect Anchor(SummonLocation, SummonLocation + SummonLocationSize);
 
-	return PushInternal(InParentMenu, InContent, Anchor, TransitionEffect, bFocusImmediately, EShouldThrottle::Yes, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
+	// Read before the push: it can dismiss other menus, and a listener may then reset the pointer the caller passed by reference.
+	const TWeakPtr<SWidget> ParentContent = InParentMenu->GetContent();
+	const TSharedRef<IMenu> Menu = PushInternal(InParentMenu, InContent, Anchor, TransitionEffect, bFocusImmediately, EShouldThrottle::Yes, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
+	MenuStackInternal::SetMenuOwner(Menu, ParentContent);
+	return Menu;
 }
 
 TSharedRef<IMenu> FMenuStack::PushHosted(const FWidgetPath& InOwnerPath, const TSharedRef<IMenuHost>& InMenuHost, const TSharedRef<SWidget>& InContent, TSharedPtr<SWidget>& OutWrappedContent, const FPopupTransitionEffect& TransitionEffect, EShouldThrottle ShouldThrottle, const bool bIsCollapsedByParent)
@@ -343,12 +379,17 @@ TSharedRef<IMenu> FMenuStack::PushHosted(const FWidgetPath& InOwnerPath, const T
 		SetHostPath(InOwnerPath);
 	}
 
-	return PushHosted(ParentMenu, InMenuHost, InContent, OutWrappedContent, TransitionEffect, ShouldThrottle, bIsCollapsedByParent);
+	const TSharedRef<IMenu> Menu = PushHosted(ParentMenu, InMenuHost, InContent, OutWrappedContent, TransitionEffect, ShouldThrottle, bIsCollapsedByParent);
+	MenuStackInternal::SetMenuOwner(Menu, MenuStackInternal::GetPathOwner(InOwnerPath));
+	return Menu;
 }
 
 TSharedRef<IMenu> FMenuStack::PushHosted(const TSharedPtr<IMenu>& InParentMenu, const TSharedRef<IMenuHost>& InMenuHost, const TSharedRef<SWidget>& InContent, TSharedPtr<SWidget>& OutWrappedContent, const FPopupTransitionEffect& TransitionEffect, EShouldThrottle ShouldThrottle, const bool bIsCollapsedByParent)
 {
 	check(HostWindow.IsValid());
+
+	// Read before the push, see the Push overload taking a parent menu. A root menu gets its owner in the path overload.
+	const TWeakPtr<SWidget> ParentContent = InParentMenu.IsValid() ? InParentMenu->GetContent() : nullptr;
 
 	// Create a FMenuInHostWidget
 	TSharedRef<SWidget> WrappedContent = WrapContent(InContent, FOptionalSize(), FOptionalSize(), InMenuHost->bShowMenuBackground);
@@ -364,6 +405,11 @@ TSharedRef<IMenu> FMenuStack::PushHosted(const TSharedPtr<IMenu>& InParentMenu, 
 	PostPush(InParentMenu, OutMenu, ShouldThrottle);
 
 	PendingNewMenu.Reset();
+
+	if (ParentContent.IsValid())
+	{
+		MenuStackInternal::SetMenuOwner(OutMenu, ParentContent);
+	}
 
 	return OutMenu;
 }

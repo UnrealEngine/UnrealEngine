@@ -245,6 +245,7 @@ namespace UE::WidgetFinder::Private
 		 * True when the UWidget behind the widget, or behind its nearest UMG-built ancestor, is gone or garbage.
 		 * Slate built for a UWidget points into it (an SImage holds the UImage's brush), so once a compile
 		 * reinstances or frees the UWidget, reading such a widget reads freed memory. Memoized per flush.
+		 * A widget inside a menu is judged by the widget the menu was opened from (FPopupOwnerMetaData).
 		 */
 		static bool IsUMGOwnerGone(const SWidget& Widget, TMap<const SWidget*, bool>& Memo);
 
