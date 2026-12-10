@@ -31,6 +31,13 @@ struct FCoreUObjectInternalDelegates
  */
 void COREUOBJECT_API TrashObject(TNotNull<UObject* const> Object);
 
+/**
+ * Whether a garbage collection has asked for its lock and is still waiting for the threads that hold the garbage collection guard to release it.
+ * Code that takes the guard repeatedly on other threads can use this to stop starting new guarded work so the collection is not held off.
+ * Safe to call from any thread. The answer can be out of date by the time the caller acts on it.
+ */
+COREUOBJECT_API bool IsGarbageCollectionWaiting();
+
 #if !UE_WITH_CONSTINIT_UOBJECT
 namespace UECodeGen_Private
 {

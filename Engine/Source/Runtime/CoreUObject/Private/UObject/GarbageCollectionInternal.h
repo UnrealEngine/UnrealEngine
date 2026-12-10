@@ -17,12 +17,6 @@
 
 extern FGCCSyncObject* GGCSingleton;
 
-/** Returns true if GC wants to run */
-FORCEINLINE bool IsGarbageCollectionWaiting()
-{
-	return GGCSingleton->IsGCWaiting();
-}
-
 namespace UE::GC::Private
 {
 	/**

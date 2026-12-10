@@ -58,6 +58,7 @@
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/UObjectCleanup.h"
+#include "UObject/UObjectGlobalsInternal.h"
 
 #include <atomic>
 
@@ -5429,6 +5430,11 @@ bool IsIncrementalPurgePending()
 bool IsGarbageCollectingAndLockingUObjectHashTables()
 {
 	return GIsGarbageCollectingAndLockingUObjectHashTables;
+}
+
+bool IsGarbageCollectionWaiting()
+{
+	return GGCSingleton->IsGCWaiting();
 }
 
 // This counts how many times GC was skipped
