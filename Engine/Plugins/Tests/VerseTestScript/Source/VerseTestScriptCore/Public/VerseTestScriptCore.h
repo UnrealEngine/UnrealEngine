@@ -6,13 +6,14 @@
 #include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Templates/Function.h"
 
 namespace UE::VerseTestScript
 {
 struct FOptions
 {
     TArray<FString> FrameworkModules;
-    FString DefaultTestsPath;
+    TFunction<FString()> GetDefaultTestsPath;
     bool bUseAllHostPackages = false;
     bool bSupportsLargeAllocations = true;
 };

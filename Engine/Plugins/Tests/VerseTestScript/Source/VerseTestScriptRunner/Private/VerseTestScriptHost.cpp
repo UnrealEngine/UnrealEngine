@@ -25,7 +25,10 @@ size_t RunHosted(TArray<FString> Args)
 	}
 
 	FOptions Options;
-	Options.DefaultTestsPath = FPaths::ConvertRelativePathToFull(FPaths::EngineSourceDir() / TEXT("Programs/VerseTestScriptCmd/Tests"));
+	Options.GetDefaultTestsPath = []
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::EngineSourceDir() / TEXT("Programs/VerseTestScriptCmd/Tests"));
+	};
 	Options.bUseAllHostPackages = true;
 
 	struct FSavedConsoleVariable

@@ -83,8 +83,12 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 #endif
         UE::VerseTestScript::FOptions Options;
         Options.FrameworkModules = {VERSE_TEST_FRAMEWORK_MODULES};
-        Options.DefaultTestsPath = FPaths::Combine(FPaths::GetPath(FPlatformProcess::ExecutablePath()),
-                                                   TEXT("../../Source/Programs/VerseTestScriptCmd/Tests"));
+        // Lazy: ExecutablePath() is fatal on platforms that don't implement it, such as Android.
+        Options.GetDefaultTestsPath = []
+        {
+            return FPaths::Combine(FPaths::GetPath(FPlatformProcess::ExecutablePath()),
+                                   TEXT("../../Source/Programs/VerseTestScriptCmd/Tests"));
+        };
         Options.bSupportsLargeAllocations = FHostProperties::SupportsLargeAllocations();
         NumErrors = UE::VerseTestScript::Run(ArgC, ArgV, Options);
     }

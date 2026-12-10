@@ -10001,9 +10001,14 @@ AUTORTFM_DISABLE static void RunVerseTestScriptCmd(int32 ArgC, TCHAR* ArgV[])
                 SourceFilePaths.Append(EnumerateTestScripts(NormalizedPath));
             }
         }
+        else if (!GOptions->GetDefaultTestsPath)
+        {
+            AlwaysLog("No test paths were given and this host has no default tests folder.");
+            ++GState.NumErrors;
+        }
         else
         {
-            uLang::CUTF8String ExePath(TCHAR_TO_UTF8(*GOptions->DefaultTestsPath));
+            uLang::CUTF8String ExePath(TCHAR_TO_UTF8(*GOptions->GetDefaultTestsPath()));
 
             uLang::CUTF8String NormalizedPath = uLang::FilePathUtils::NormalizePath(ExePath);
             SourceFilePaths.Append(EnumerateTestScripts(NormalizedPath));
