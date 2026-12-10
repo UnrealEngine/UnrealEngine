@@ -42,6 +42,10 @@
 
 FIntRect GetUserSceneTextureTileRect(const FViewInfo& View, FIntPoint Divisor);
 
+// Materials gather their user scene texture inputs up to the RenderAssets limit; the inputs bound here must cover them all.
+static_assert(UE::Materials::MaxPostProcessMaterialInputs == kPostProcessMaterialInputCountMax,
+	"UE::Materials::MaxPostProcessMaterialInputs must match kPostProcessMaterialInputCountMax");
+
 namespace
 {
 

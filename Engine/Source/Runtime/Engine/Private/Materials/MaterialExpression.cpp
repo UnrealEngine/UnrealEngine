@@ -13,6 +13,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialCookDeterminism.h"
+#include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -282,6 +283,71 @@ EMaterialValueType UMaterialExpression::GetCompositeOutput(int32 OutputIndex)
 	return MCT_Unknown;
 }
 #endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+//Reorder the output index for any FExpressionInput connected to a UMaterialExpressionBreakMaterialAttributes.
+//If the order of pins in the material results or the make/break attributes nodes changes
+//then the OutputIndex stored in any FExpressionInput coming from UMaterialExpressionBreakMaterialAttributes will be wrong and needs reordering.
+void DoMaterialAttributeReorder(FExpressionInput* Input, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer)
+{
+	if (Input && Input->Expression && Input->Expression->IsA(UMaterialExpressionBreakMaterialAttributes::StaticClass()))
+	{
+		if (UEVer < VER_UE4_MATERIAL_ATTRIBUTES_REORDERING)
+		{
+			switch (Input->OutputIndex)
+			{
+			case 4: Input->OutputIndex = 7; break;
+			case 5: Input->OutputIndex = 4; break;
+			case 6: Input->OutputIndex = 5; break;
+			case 7: Input->OutputIndex = 6; break;
+			}
+		}
+
+		if (UEVer < VER_UE4_FIX_REFRACTION_INPUT_MASKING && Input->OutputIndex == 13)
+		{
+			Input->Mask = 1;
+			Input->MaskR = 1;
+			Input->MaskG = 1;
+			Input->MaskB = 1;
+			Input->MaskA = 0;
+		}
+
+		// closest version to the clear coat change
+		if (UEVer < VER_UE4_ADD_ROOTCOMPONENT_TO_FOLIAGEACTOR && Input->OutputIndex >= 12)
+		{
+			Input->OutputIndex += 2;
+		}
+
+		if (RenderObjVer < FRenderingObjectVersion::AnisotropicMaterial)
+		{
+			int32 OutputIdx = Input->OutputIndex;
+
+			if (OutputIdx >= 4)
+			{
+				++Input->OutputIndex;
+			}
+
+			if (OutputIdx >= 8)
+			{
+				++Input->OutputIndex;
+			}
+		}
+
+		if (UE5MainVer < FUE5MainStreamObjectVersion::RemovingTessellationParameters)
+		{
+			// Removing MP_WorldDisplacement (11) and MP_TessellationMultiplier (12)
+			if (Input->OutputIndex == 11 || Input->OutputIndex == 12)
+			{
+				Input->Expression = nullptr;
+			}
+			else if (Input->OutputIndex >= 13)
+			{
+				Input->OutputIndex -= 2;
+			}
+		}
+	}
+}
+#endif // WITH_EDITORONLY_DATA
 
 void UMaterialExpression::Serialize(FStructuredArchive::FRecord Record)
 {

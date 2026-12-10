@@ -1,20 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MaterialSharedBuild.cpp: Editor material compilation, translation, and
-	debug/inspection utilities.
+	MaterialSharedBuild.cpp: Editor material compilation and translation.
 =============================================================================*/
 
 #include "Materials/MaterialSharedBuild.h"
 
-#include "Algo/AnyOf.h"
 #include "Algo/Sort.h"
-#include "ComponentRecreateRenderStateContext.h"
-#include "Components/PrimitiveComponent.h"
 #include "Cooker/CookDependency.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "Engine/Engine.h"
-#include "Engine/RendererSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MaterialCachedData.h"
@@ -27,44 +21,37 @@
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialBuildHost.h"
-#include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialHost.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialRenderProxy.h"
-#include "Materials/MaterialShaderMapLayout.h"
-#include "Materials/MaterialUpdateContext.h"
 #include "Materials/Translation/MaterialTranslator.h"
 #include "Materials/Translation/MaterialTranslatorDDC.h"
 #include "MeshMaterialShader.h"
 #include "MeshMaterialShaderType.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/DelayedAutoRegister.h"
-#include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "RenderCore.h"
 #include "RenderUtils.h"
 #include "RenderingThread.h"
-#include "SceneInterface.h"
 #include "Serialization/MemoryImageWriter.h"
-#include "ShaderCompiler.h"
+#include "ShaderCompileJobManager.h"
 #include "ShaderCompilerCore.h"
+#include "ShaderGenerationUtil.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "Stats/StatsMisc.h"
 #include "SubstrateDefinitions.h"
 #include "UObject/ICookInfo.h"
-#include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
-#include "MIR/MIRModule.h"
 #include "MaterialAsyncCacheTracker.h"
 #include "MaterialCacheAttemptValidation.h"
 #include "MaterialKeyGeneratorContext.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialShaderMapKey.h"
-#include "PostProcess/PostProcessMaterialInputs.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -72,11 +59,6 @@
 #include "Shader/Preshader2Build.h"
 #include "Shader/PreshaderDebug.h"
 #include "Shader/PreshaderEvaluate.h"
-#endif
-
-#if WITH_EDITOR
-static_assert(UE::Materials::MaxPostProcessMaterialInputs == kPostProcessMaterialInputCountMax,
-	"UE::Materials::MaxPostProcessMaterialInputs must match kPostProcessMaterialInputCountMax");
 #endif
 
 #define LOCTEXT_NAMESPACE "MaterialShared"
@@ -97,71 +79,6 @@ namespace MaterialSharedCookStats
 		});
 }
 #endif
-
-#if WITH_EDITORONLY_DATA
-//Reorder the output index for any FExpressionInput connected to a UMaterialExpressionBreakMaterialAttributes.
-//If the order of pins in the material results or the make/break attributes nodes changes
-//then the OutputIndex stored in any FExpressionInput coming from UMaterialExpressionBreakMaterialAttributes will be wrong and needs reordering.
-void DoMaterialAttributeReorder(FExpressionInput* Input, const FPackageFileVersion& UEVer, int32 RenderObjVer, int32 UE5MainVer)
-{
-	if (Input && Input->Expression && Input->Expression->IsA(UMaterialExpressionBreakMaterialAttributes::StaticClass()))
-	{
-		if (UEVer < VER_UE4_MATERIAL_ATTRIBUTES_REORDERING)
-		{
-			switch (Input->OutputIndex)
-			{
-			case 4: Input->OutputIndex = 7; break;
-			case 5: Input->OutputIndex = 4; break;
-			case 6: Input->OutputIndex = 5; break;
-			case 7: Input->OutputIndex = 6; break;
-			}
-		}
-
-		if (UEVer < VER_UE4_FIX_REFRACTION_INPUT_MASKING && Input->OutputIndex == 13)
-		{
-			Input->Mask = 1;
-			Input->MaskR = 1;
-			Input->MaskG = 1;
-			Input->MaskB = 1;
-			Input->MaskA = 0;
-		}
-
-		// closest version to the clear coat change
-		if (UEVer < VER_UE4_ADD_ROOTCOMPONENT_TO_FOLIAGEACTOR && Input->OutputIndex >= 12)
-		{
-			Input->OutputIndex += 2;
-		}
-
-		if (RenderObjVer < FRenderingObjectVersion::AnisotropicMaterial)
-		{
-			int32 OutputIdx = Input->OutputIndex;
-
-			if (OutputIdx >= 4)
-			{
-				++Input->OutputIndex;
-			}
-
-			if (OutputIdx >= 8)
-			{
-				++Input->OutputIndex;
-			}
-		}
-
-		if (UE5MainVer < FUE5MainStreamObjectVersion::RemovingTessellationParameters)
-		{
-			// Removing MP_WorldDisplacement (11) and MP_TessellationMultiplier (12)
-			if (Input->OutputIndex == 11 || Input->OutputIndex == 12)
-			{
-				Input->Expression = nullptr;
-			}
-			else if (Input->OutputIndex >= 13)
-			{
-				Input->OutputIndex -= 2;
-			}
-		}
-	}
-}
-#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 class FMaterialDumpDebugInfoExecHelper : public FSelfRegisteringExec
@@ -202,164 +119,6 @@ static FDelayedAutoRegisterHelper GBlockedMaterialDebugDelegateRegister(EDelayed
 				}
 			});
 	});
-
-// A complete shader map never compiles missing shaders on demand, so a material whose map predates a late type is
-// recompiled instead.
-static FRWLock GLateShaderMaterialRecompileLock;
-static TArray<FWeakObjectPtr> GLateShaderMaterialRecompileQueue;
-static TSet<FObjectKey> GLateShaderMaterialsQueued;
-
-void QueueLateShaderMaterialRecompile(const FMaterial* Material)
-{
-	UMaterialInterface* MaterialInterface = Material->GetMaterialInterface();
-	if (!MaterialInterface)
-	{
-		return;
-	}
-	const FObjectKey MaterialKey(MaterialInterface);
-	{
-		FReadScopeLock ReadLock(GLateShaderMaterialRecompileLock);
-		if (GLateShaderMaterialsQueued.Contains(MaterialKey))
-		{
-			return;
-		}
-	}
-	FWriteScopeLock WriteLock(GLateShaderMaterialRecompileLock);
-	bool bAlreadyQueued = false;
-	GLateShaderMaterialsQueued.Add(MaterialKey, &bAlreadyQueued);
-	if (!bAlreadyQueued)
-	{
-		GLateShaderMaterialRecompileQueue.Add(FWeakObjectPtr(MaterialInterface));
-	}
-}
-
-void ResetLateShaderMaterialRecompiles()
-{
-	FWriteScopeLock WriteLock(GLateShaderMaterialRecompileLock);
-	GLateShaderMaterialsQueued.Reset();
-}
-
-void RecompileSpecialEngineMaterialsForLateTypes()
-{
-	check(IsInGameThread());
-	TArray<UMaterial*> Materials;
-	for (TObjectIterator<UMaterial> It; It; ++It)
-	{
-		if (It->bUsedAsSpecialEngineMaterial)
-		{
-			Materials.Add(*It);
-		}
-	}
-	const double StartSeconds = FPlatformTime::Seconds();
-	FMaterialUpdateContext UpdateContext;
-	for (UMaterial* Material : Materials)
-	{
-		Material->ForceRecompileForRendering();
-		UpdateContext.AddMaterial(Material);
-	}
-	for (UMaterial* Material : Materials)
-	{
-		for (int32 PlatformIndex = 0; PlatformIndex < SP_NumPlatforms; ++PlatformIndex)
-		{
-			if (FMaterialResource* Resource = Material->GetMaterialResource(EShaderPlatform(PlatformIndex)))
-			{
-				Resource->FinishCompilation();
-			}
-		}
-	}
-	UE_LOGF(LogMaterial, Display, "Late shader registration: recompiled %d special engine material(s), %.1f ms",
-		Materials.Num(), (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
-}
-
-int32 ProcessLateShaderMaterialRecompiles()
-{
-	check(IsInGameThread());
-	TArray<FWeakObjectPtr> Queue;
-	{
-		FWriteScopeLock WriteLock(GLateShaderMaterialRecompileLock);
-		Swap(Queue, GLateShaderMaterialRecompileQueue);
-	}
-
-	TArray<UMaterialInterface*> Materials;
-	TSet<UMaterialInterface*> UniqueMaterials;
-	bool bAnySpecialEngineMaterial = false;
-	for (const FWeakObjectPtr& Weak : Queue)
-	{
-		UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Weak.Get());
-		// A batch reset between queueing and now lets a material be queued twice.
-		bool bAlreadyAdded = true;
-		if (MaterialInterface)
-		{
-			UniqueMaterials.Add(MaterialInterface, &bAlreadyAdded);
-		}
-		if (!bAlreadyAdded)
-		{
-			Materials.Add(MaterialInterface);
-			const UMaterial* BaseMaterial = MaterialInterface->GetMaterial();
-			bAnySpecialEngineMaterial |= BaseMaterial && BaseMaterial->bUsedAsSpecialEngineMaterial;
-		}
-	}
-	if (Materials.IsEmpty())
-	{
-		return 0;
-	}
-
-	const double StartSeconds = FPlatformTime::Seconds();
-	int32 NumComponents = 0;
-	if (bAnySpecialEngineMaterial)
-	{
-		// Any cached draw command may use the default materials' shaders (depth prepass, shadows, fallbacks).
-		FMaterialUpdateContext UpdateContext;
-		for (UMaterialInterface* MaterialInterface : Materials)
-		{
-			MaterialInterface->ForceRecompileForRendering();
-			UpdateContext.AddMaterialInterface(MaterialInterface);
-		}
-	}
-	else
-	{
-		TSet<const UMaterialInterface*> Recompiled(Materials);
-		TArray<UActorComponent*> Components;
-		TArray<UMaterialInterface*> UsedMaterials;
-		for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
-		{
-			if (!It->IsRegistered() || !It->IsRenderStateCreated())
-			{
-				continue;
-			}
-			UsedMaterials.Reset();
-			It->GetUsedMaterials(UsedMaterials);
-			const bool bUsesRecompiled = Algo::AnyOf(UsedMaterials, [&Recompiled](const UMaterialInterface* Used)
-			{
-				for (const UMaterialInterface* Ancestor = Used; Ancestor; Ancestor = Ancestor->IsA<UMaterialInstance>() ? static_cast<const UMaterialInstance*>(Ancestor)->Parent.Get() : nullptr)
-				{
-					if (Recompiled.Contains(Ancestor))
-					{
-						return true;
-					}
-				}
-				return false;
-			});
-			if (bUsesRecompiled)
-			{
-				Components.Add(*It);
-			}
-		}
-		NumComponents = Components.Num();
-		FGlobalComponentRecreateRenderStateContext RecreateContext(Components);
-		FMaterialUpdateContext UpdateContext(FMaterialUpdateContext::EOptions::SyncWithRenderingThread);
-		for (UMaterialInterface* MaterialInterface : Materials)
-		{
-			MaterialInterface->ForceRecompileForRendering();
-			UpdateContext.AddMaterialInterface(MaterialInterface);
-		}
-	}
-	UE_LOGF(LogMaterial, Display, "Late shader registration: recompiled %d material(s) whose shader maps predate late types, %.1f ms (%ls)",
-		Materials.Num(), (FPlatformTime::Seconds() - StartSeconds) * 1000.0,
-		bAnySpecialEngineMaterial ? TEXT("includes a special engine material: all render state recreated")
-			: *FString::Printf(TEXT("render state recreated for %d component(s) using them"), NumComponents));
-	return Materials.Num();
-}
 
 static TAutoConsoleVariable<bool> CVarMaterialAsyncTranslationOnLoad(
 	TEXT("r.Material.AsyncTranslationOnLoad"),
@@ -580,7 +339,7 @@ struct FMaterialSharedBuildAccess
 {
 	static void AddShaderMapIDsWithUnfinishedCompilation(FMaterial& Material, TArray<int32>& ShaderMapIds)
 	{
-		if (Material.GameThreadCompilingShaderMapId != 0u && GShaderCompilingManager->IsCompilingShaderMap(Material.GameThreadCompilingShaderMapId))
+		if (Material.GameThreadCompilingShaderMapId != 0u && GShaderCompileJobManager->IsCompilingShaderMap(Material.GameThreadCompilingShaderMapId))
 		{
 			ShaderMapIds.Add(Material.GameThreadCompilingShaderMapId);
 		}
@@ -603,7 +362,7 @@ struct FMaterialSharedBuildAccess
 
 		if (Material.GameThreadCompilingShaderMapId != 0u)
 		{
-			return !GShaderCompilingManager->IsCompilingShaderMap(Material.GameThreadCompilingShaderMapId);
+			return !GShaderCompileJobManager->IsCompilingShaderMap(Material.GameThreadCompilingShaderMapId);
 		}
 		return true;
 	}
@@ -640,7 +399,7 @@ struct FMaterialSharedBuildAccess
 		if (ShaderMapIdsToCancel.Num() > 0)
 		{
 			// Cancel all compile jobs for these shader maps.
-			GShaderCompilingManager->CancelCompilation(*Material.GetFriendlyName(), ShaderMapIdsToCancel);
+			GShaderCompileJobManager->CancelCompilation(*Material.GetFriendlyName(), ShaderMapIdsToCancel);
 		}
 	}
 
@@ -654,7 +413,7 @@ struct FMaterialSharedBuildAccess
 		if (ShaderMapIdsToFinish.Num() > 0)
 		{
 			// Block until the shader maps that we will save have finished being compiled
-			GShaderCompilingManager->FinishCompilation(*Material.GetFriendlyName(), ShaderMapIdsToFinish);
+			GShaderCompileJobManager->FinishCompilation(*Material.GetFriendlyName(), ShaderMapIdsToFinish);
 		}
 	}
 
@@ -674,7 +433,7 @@ struct FMaterialSharedBuildAccess
 		if (ShaderMapIdsToFinish.Num() > 0)
 		{
 			// Block until the shader maps that we will save have finished being compiled
-			GShaderCompilingManager->FinishCompilation(MaterialName, ShaderMapIdsToFinish);
+			GShaderCompileJobManager->FinishCompilation(MaterialName, ShaderMapIdsToFinish);
 		}
 	}
 
@@ -1711,7 +1470,7 @@ struct FMaterialSharedBuildAccess
 			// These jobs bypass FMaterialShaderMap::SubmitCompileJobs, which normally reports debug paths, so also report them here.
 			UE::MaterialDebug::ReportShaderDebugInfoPath(Material, Material.GetShaderPlatform());
 
-			GShaderCompilingManager->SubmitJobs(CompileJobs, Material.GetBaseMaterialPathName(), Material.GameThreadShaderMap->GetDebugDescription());
+			GShaderCompileJobManager->SubmitJobs(CompileJobs, Material.GetBaseMaterialPathName(), Material.GameThreadShaderMap->GetDebugDescription());
 		}
 	}
 
@@ -1824,7 +1583,7 @@ struct FMaterialSharedBuildAccess
 			// we can ignore requests for synch compilation if we are compiling for a different platform than we're running, or we're a commandlet that doesn't render (e.g. cooker)
 			const bool bCanIgnoreSynchronousRequirement = (TargetPlatform && !TargetPlatform->IsRunningPlatform()) || (IsRunningCommandlet() && !IsAllowCommandletRendering());
 			// A client refuses to start without a complete map for the default and special engine materials, so those compile even here.
-			const bool bSkipCompilationForODSC = !Material.IsRequiredComplete() && GShaderCompilingManager->IsShaderCompilationSkipped();
+			const bool bSkipCompilationForODSC = !Material.IsRequiredComplete() && GShaderCompileJobManager->IsShaderCompilationSkipped();
 			if (bSkipCompilationForODSC)
 			{
 				// Force compilation off.
@@ -1835,7 +1594,7 @@ struct FMaterialSharedBuildAccess
 				// Force sync compilation by material
 				PrecompileMode = EMaterialShaderPrecompileMode::Synchronous;
 			}
-			else if (!GShaderCompilingManager->AllowAsynchronousShaderCompiling() && PrecompileMode != EMaterialShaderPrecompileMode::None)
+			else if (!GShaderCompileJobManager->AllowAsynchronousShaderCompiling() && PrecompileMode != EMaterialShaderPrecompileMode::None)
 			{
 				// No support for background async compile
 				PrecompileMode = EMaterialShaderPrecompileMode::Synchronous;
@@ -2190,7 +1949,7 @@ struct FMaterialSharedBuildAccess
 	{
 		// These jobs bypass FMaterialShaderMap::SubmitCompileJobs, which normally reports debug paths, so also report them here.
 		UE::MaterialDebug::ReportShaderDebugInfoPath(Material, Material.GetShaderPlatform());
-		GShaderCompilingManager->SubmitJobs(CompileJobs, Material.GetBaseMaterialPathName(), ShaderMap.GetDebugDescription());
+		GShaderCompileJobManager->SubmitJobs(CompileJobs, Material.GetBaseMaterialPathName(), ShaderMap.GetDebugDescription());
 	}
 
 	static EMaterialTranslateValidationFlags Resource_GetMaterialTranslateValidationFlags(const FMaterialResource& Resource)
@@ -2507,198 +2266,5 @@ bool MaterialInterface_IsTextureReferencedByPropertyImpl(UMaterialInterface& Mat
 #endif // WITH_EDITOR
 
 } // namespace UE::Materials::Private
-
-#if WITH_EDITOR
-
-// Helper class for getting translation output from a Material/Material Instance.
-class FDebugShaderInfoMaterialResource : public FMaterialResource
-{
-public:
-	FDebugShaderInfoMaterialResource(UMaterial* InMat, UMaterialInstance* InMatInstance, const ERHIFeatureLevel::Type FeatureLevel, const EShaderPlatform ShaderPlatform,
-		const EMaterialQualityLevel::Type QualityLevel)
-		: FMaterialResource()
-	{
-		SetMaterial(InMat);
-		SetMaterialInstance(InMatInstance);
-
-		SetQualityLevelProperties(ShaderPlatform, QualityLevel);
-	}
-
-	virtual ~FDebugShaderInfoMaterialResource() = default;
-
-	// OutErrors, when given, receives the translation errors. TargetPlatform selects the shader map id the cook builds.
-	bool TryBuildCompilationOutput(FMaterialCompilationOutput& OutCompilationOutput, TArray<FString>* OutErrors = nullptr, const ITargetPlatform* TargetPlatform = nullptr)
-	{
-		FStaticParameterSet UsedStaticParams;
-
-		if (MaterialInstance)
-		{
-			MaterialInstance->GetStaticParameterValues(UsedStaticParams);
-		}
-		else if (Material)
-		{
-			Material->GetStaticParameterValues(UsedStaticParams);
-		}
-		else
-		{
-			UE_LOGF(LogMaterial, Error, "FDebugShaderInfoMaterialResource created without Material or MaterialInstance");
-			return false;
-		}
-
-		FMaterialShaderMapId ShaderMapId;
-		BuildShaderMapId(ShaderMapId, TargetPlatform);
-
-		// This path stays deliberately MIR-only rather than routing through the shared dispatch in
-		// TranslateMaterialToHLSL: it gates no content and only estimates a shader layout.
-		// TODO: Handle DDC Key creation once new translator supports it
-		if (ShaderMapId.bUsingNewHLSLGenerator)
-		{
-			// Everything else this material needs is derived from the resource itself, so the remaining
-			// fields stay null: no preview expression and no insights.
-			FTranslateMaterialParams TranslateParams;
-			TranslateParams.Material = this;
-			TranslateParams.TargetPlatform = TargetPlatform;
-			TranslateParams.FeatureLevel = ShaderMapId.FeatureLevel;
-			TranslateParams.QualityLevel = GetQualityLevel();
-			TranslateParams.StaticParameters = &UsedStaticParams;
-			TranslateParams.bAllowPixelDepthOffset = AllowPixelDepthOffset();
-			TranslateParams.OutCompileErrors = OutErrors;
-
-			MIR::FModule Module;
-			return MaterialTranslation::TranslateMaterialToMIR(TranslateParams, Module, OutCompilationOutput);
-		}
-		else
-		{
-			FUtf8String MaterialTranslationDDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(this), GetShaderPlatform(), false);
-			// A translator is single use, and a derived data cache entry that fails validation asks for a fresh one that skips the cache.
-			auto Translate = [this, &OutCompilationOutput, &UsedStaticParams, &ShaderMapId, TargetPlatform, &MaterialTranslationDDCKeyString](bool bDisableDDC)
-			{
-				FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, UsedStaticParams, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, TargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
-				return MaterialTranslator.Translate(bDisableDDC);
-			};
-			EHLSLMaterialTranslatorResult Result = Translate(false);
-			if (Result == EHLSLMaterialTranslatorResult::RetryWithoutDDC)
-			{
-				OutCompilationOutput = FMaterialCompilationOutput();
-				Result = Translate(true);
-			}
-			if (OutErrors)
-			{
-				*OutErrors = GetCompileErrors();
-			}
-
-			return Result == EHLSLMaterialTranslatorResult::Success;
-		}
-	}
-
-};
-
-TArray<FDebugShaderTypeInfo> GetShadersUsingCompilationParameters_GameThread(UMaterialInterface* InMaterial, const EShaderPlatform InShaderPlatform)
-{
-	UMaterialInstance* Inst = Cast<UMaterialInstance>(InMaterial);
-	FPlatformTypeLayoutParameters LayoutParams;
-	LayoutParams.InitializeForPlatform(nullptr);
-
-	FMaterialResource* Resource = InMaterial->GetMaterialResource(InShaderPlatform);
-
-	if (Resource)
-	{
-		if (Resource->IsGameThreadShaderMapComplete())
-		{
-			const FMaterialShaderMap* ShaderMap = Resource->GetGameThreadShaderMap();
-			const FMaterialCompilationOutput& CompOutput = ShaderMap->GetCompilationOutput();
-
-			TArray<FDebugShaderTypeInfo> ShaderTypeInfos;
-			Resource->GetShaderTypes(LayoutParams, ShaderTypeInfos, FCompilationShaderParameters(Resource, CompOutput));
-
-			return ShaderTypeInfos;
-		}
-	}
-	UMaterial* BaseMaterial = InMaterial->GetMaterial();
-	FDebugShaderInfoMaterialResource ShaderInfoResource(BaseMaterial, Inst, GMaxRHIFeatureLevel, InShaderPlatform, EMaterialQualityLevel::Num);
-
-	FMaterialCompilationOutput CompOutput;
-	const bool bValidOutput = ShaderInfoResource.TryBuildCompilationOutput(CompOutput);
-
-	TArray<FDebugShaderTypeInfo> ShaderTypeInfos;
-	if (bValidOutput)
-	{
-		ShaderInfoResource.GetShaderTypes(LayoutParams, ShaderTypeInfos, FCompilationShaderParameters(&ShaderInfoResource, CompOutput));
-	}
-	else
-	{
-		UE_LOGF(LogMaterial, Display, ("Failed to translate material resource (in %ls hierarchy) for Compilation Output. Returning Conservative Shader Layout"),
-			*ShaderInfoResource.GetFriendlyName());
-
-		ShaderInfoResource.GetShaderTypes(LayoutParams, ShaderTypeInfos, FConservativeShaderParameters(&ShaderInfoResource));
-	}
-
-	return ShaderTypeInfos;
-}
-
-bool ForEachMaterialShaderInLayout_GameThread(
-	UMaterialInterface* InMaterial,
-	const EShaderPlatform InShaderPlatform,
-	const EMaterialQualityLevel::Type InQualityLevel,
-	const ITargetPlatform* InTargetPlatform,
-	const FMaterialShaderMap* InCompiledShaderMap,
-	TArray<FString>& OutErrors,
-	TFunctionRef<void(const FVertexFactoryType* VertexFactoryType, const FShaderType* ShaderType, const FShaderPipelineType* PipelineType, int32 PermutationId)> Visitor)
-{
-	OutErrors.Reset();
-
-	FDebugShaderInfoMaterialResource ShaderInfoResource(InMaterial->GetMaterial(), Cast<UMaterialInstance>(InMaterial), FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InShaderPlatform), InShaderPlatform, InQualityLevel);
-
-	FMaterialCompilationOutput TranslatedOutput;
-	if (!InCompiledShaderMap && !ShaderInfoResource.TryBuildCompilationOutput(TranslatedOutput, &OutErrors, InTargetPlatform))
-	{
-		if (OutErrors.IsEmpty())
-		{
-			OutErrors.Add(FString::Printf(TEXT("Failed to translate material %s."), *ShaderInfoResource.GetFriendlyName()));
-		}
-		return false;
-	}
-
-	FPlatformTypeLayoutParameters LayoutParams;
-	LayoutParams.InitializeForPlatform(InTargetPlatform);
-
-	// The editor adds IsODSCOnly to every permutation, for shaders it compiles on demand; a cook for a target platform does not.
-	EShaderPermutationFlags PermutationFlags = GetShaderPermutationFlags(LayoutParams);
-	if (InTargetPlatform)
-	{
-		EnumRemoveFlags(PermutationFlags, EShaderPermutationFlags::IsODSCOnly);
-	}
-
-	const FMaterialCompilationOutput& CompilationOutput = InCompiledShaderMap ? InCompiledShaderMap->GetCompilationOutput() : TranslatedOutput;
-	FCompilationShaderParameters MaterialParameters(&ShaderInfoResource, CompilationOutput);
-	// The parameters read the material cache tag count off the resource's shader map, which this resource has none of.
-	MaterialParameters.NumMaterialCacheTags = (int8)FMaterialUniformView(CompilationOutput).GetMaterialCacheTagStacks().Num();
-	const FMaterialShaderMapLayout& Layout = AcquireMaterialShaderMapLayout(InShaderPlatform, PermutationFlags, MaterialParameters);
-	FMaterialShaderMapId ShaderMapId;
-	if (InCompiledShaderMap)
-	{
-		ShaderMapId = InCompiledShaderMap->GetShaderMapId();
-	}
-	else
-	{
-		ShaderInfoResource.BuildShaderMapId(ShaderMapId, InTargetPlatform);
-	}
-	ForEachShaderInMaterialShaderMapLayout(ShaderInfoResource, InShaderPlatform, Layout, ShaderMapId, Visitor);
-	return true;
-}
-
-EMaterialQualityLevel::Type GetMaterialQualityLevelForCooking(UMaterialInterface* InShaderMapOwner, const EShaderPlatform InShaderPlatform, const EMaterialQualityLevel::Type InQualityLevel)
-{
-	if (InQualityLevel >= EMaterialQualityLevel::Num)
-	{
-		return EMaterialQualityLevel::Num;
-	}
-
-	TArray<bool, TInlineAllocator<EMaterialQualityLevel::Num>> QualityLevelsUsed;
-	InShaderMapOwner->GetQualityLevelUsageForCooking(QualityLevelsUsed, InShaderPlatform);
-	return QualityLevelsUsed[InQualityLevel] ? InQualityLevel : EMaterialQualityLevel::Num;
-}
-
-#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
