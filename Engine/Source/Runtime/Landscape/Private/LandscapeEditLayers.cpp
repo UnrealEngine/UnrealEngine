@@ -4158,8 +4158,9 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 						FComponentToRenderInfo& ComponentToRenderInfo = AllComponentsToRenderInfos[ComponentToRenderIndex];
 						check(ComponentToRenderInfo.Component != nullptr);
 
-						// Add the render item's target layers to the component's own : 
-						if (bAffectsOutputLayerBitIndices)
+						// Add the render item's target layers to the component's own. In the SpecificComponent case, the other iterated components are input dependencies only and must not receive the output layers :
+						const bool bIsOutputComponent = (OutputWorldArea.GetType() != FOutputWorldArea::EType::SpecificComponent) || (ComponentToRenderInfo.Component->GetComponentKey() == OutputWorldArea.GetSpecificComponentKey());
+						if (bAffectsOutputLayerBitIndices && bIsOutputComponent)
 						{
 							ComponentToRenderInfo.TargetLayerBitIndices.CombineWithBitwiseOR(OutputLayerBitIndices, EBitwiseOperatorFlags::MinSize);
 						}
