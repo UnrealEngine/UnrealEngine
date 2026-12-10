@@ -1,5 +1,6 @@
 #!/bin/bash
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 # Run with workspace, ushell script, detected SDK root, inherited SDK root, and discovery notice.
 # The second invocation is sourced as bash's interactive init file, after opening the terminal.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

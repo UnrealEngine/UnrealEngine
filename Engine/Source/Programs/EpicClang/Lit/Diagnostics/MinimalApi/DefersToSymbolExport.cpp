@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // With both groups enabled, a reflected type is reported only by the MinimalAPI
 // check (-Wunreal-engine-minimal-api), not also by the whole-type export check (-Wunreal-engine-symbol-export). A

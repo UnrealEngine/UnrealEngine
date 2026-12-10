@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Test static readlink/readlinkat with an explicit host Go toolchain and UbaCli.
 
 Go and Python are host-side test tools, with no added worker prerequisites.

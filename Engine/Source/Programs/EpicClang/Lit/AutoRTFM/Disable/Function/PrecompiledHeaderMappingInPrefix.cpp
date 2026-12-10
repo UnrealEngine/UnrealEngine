@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: not clang++ -c -x c++-header %S/Inputs/PrecompiledHeaderMappedCallee.h -fautortfm -fno-exceptions %linux_x64_options -O2 -Xclang -autortfm-mappings -Xclang %S/Inputs/PrecompiledHeaderMappedCallee.aem -Xclang -emit-pch -o %t.x64.pch 2>&1 | FileCheck %s %filecheck_options
 // RUN: not clang++ %s -fautortfm -fno-exceptions %linux_x64_options -O2 -Xclang -autortfm-mappings -Xclang %S/Inputs/PrecompiledHeaderMappedCallee.aem -DINCLUDE_DIRECTLY -S -emit-llvm -o /dev/null 2>&1 | FileCheck %s %filecheck_options

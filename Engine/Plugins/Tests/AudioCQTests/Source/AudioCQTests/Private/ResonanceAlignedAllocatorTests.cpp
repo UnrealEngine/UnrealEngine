@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Resonance Audio only builds for Android, iOS, Linux, Mac and Win64. Guarding the includes
 // as well keeps the plugin's private headers off the include path everywhere else.

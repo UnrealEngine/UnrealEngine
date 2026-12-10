@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang++ --driver-mode=g++ -fautortfm -fno-exceptions %linux_x64_options -O2 -ffunction-sections -c -o %t.o %s
 // RUN: clang++ %linux_x64_options -fuse-ld=lld -nostdlib -Wl,--icf=all -Wl,--print-icf-sections -Wl,-e,FooProbe -Wl,--unresolved-symbols=ignore-all -o %t.elf %t.o 2>&1 | FileCheck %s %filecheck_options --check-prefix=ICF --allow-empty

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -g -O0 -o %t_linx64.ll %s
 // RUN: FileCheck %s %filecheck_options --input-file=%t_linx64.ll --check-prefixes "CHECK"

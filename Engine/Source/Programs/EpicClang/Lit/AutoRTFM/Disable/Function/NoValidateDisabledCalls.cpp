@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Tests that -autortfm-no-validate-disabled-calls suppresses the
 // "call to AutoRTFM-disabled function" compile-time error.

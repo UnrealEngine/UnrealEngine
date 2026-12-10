@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 # Convenience entry point only. xUnit owns assertions, timeouts, console control, and cleanup.
 # Requires PowerShell 7 and .NET 10. Without -Recorder, run from a Visual Studio developer shell.
 param(

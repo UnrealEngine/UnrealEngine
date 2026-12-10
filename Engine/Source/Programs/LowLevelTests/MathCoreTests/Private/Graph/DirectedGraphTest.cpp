@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // TODO [jonathan.bard] : don't use "#if WITH_LOW_LEVEL_TESTS" for now : we can enable this (and move the tests in MathCoreTests to a Tests sub-folder alongside the code they're validating), when https://jira.it.epicgames.com/browse/UE-205189 is implemented : 
 //  Without this, the tests from all linked modules (i.e. Core) would be run as part of this executable, which would be wasteful : 

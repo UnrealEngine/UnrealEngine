@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # `/Verse.org/Input` is gated with @available at 40.00, but projects uploaded before that carry
 # `using { /Verse.org/Input }` from before `using` enforced module gates (UE-384188).

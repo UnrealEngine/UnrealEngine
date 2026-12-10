@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Tests that destructors during exception unwinding execute with the correct
 // mode. The end_mode cleanup runs AFTER inner destructors (RAII ordering).

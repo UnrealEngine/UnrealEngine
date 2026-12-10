@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // End-to-end regression gate for sight perception: exercises the real UAIPerceptionSystem in a live,
 // physics-backed Game world rather than the isolated AITestSuite mock-sense tests (which tick individual

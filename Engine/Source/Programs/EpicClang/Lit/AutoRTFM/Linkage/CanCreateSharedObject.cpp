@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang++ --driver-mode=g++ -fautortfm -fno-exceptions %linux_x64_options -fvisibility-ms-compat -fvisibility-inlines-hidden -fPIC -c -O0 -o %t1_visibility_x64.o %s
 // RUN: clang++ --driver-mode=g++ -fautortfm -fno-exceptions %linux_x64_options -fvisibility-ms-compat -fvisibility-inlines-hidden -fPIC -c -O0 -DOTHER -o %t2_visibility_x64.o %s

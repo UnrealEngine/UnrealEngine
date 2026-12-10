@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // An inline body normally makes an export redundant, but not for a constructor or
 // destructor of a class that has a vptr. Such a body stores the class's vptrs, so

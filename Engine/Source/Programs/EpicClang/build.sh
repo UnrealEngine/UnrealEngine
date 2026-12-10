@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #
 # Convenience wrapper that builds the EpicClang toolchain. Any arguments are
 # forwarded to the build tool (run with --help to see the actions and flags).

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Reuse the headless controller harness; the fixture replay entry point is not run here.
 #define wmain FixtureReplayMain
 #include "UbaTestVisualizerReplay.cpp"

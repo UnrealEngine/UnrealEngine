@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The condition of AUTORTFM_CALLER_MUST_BE_ENABLED_IF may depend on a template
 // parameter and is re-evaluated per instantiation. For the Api<EBehavior::A>

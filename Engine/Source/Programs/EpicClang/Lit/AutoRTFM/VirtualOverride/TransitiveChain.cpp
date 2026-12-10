@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // A three-level chain. Layer A and Layer B both have mode AUTORTFM_ENABLE
 // (the default), so A<->B is fine. Layer C overrides B with

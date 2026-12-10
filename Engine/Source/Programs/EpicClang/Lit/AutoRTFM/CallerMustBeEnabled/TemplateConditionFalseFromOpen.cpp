@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The Api<EBehavior::B> instantiation has a false condition, so the
 // caller-must-be-enabled requirement does not apply and calling it from an open

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Type arguments given to a class, interface or struct that is not parametric report that the type cannot be given type arguments.
 assert_semantic_error(3699){ c := class{}; F():void=c(int) }

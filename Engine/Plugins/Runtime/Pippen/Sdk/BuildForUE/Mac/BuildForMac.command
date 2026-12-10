@@ -1,5 +1,6 @@
 #!/bin/zsh -e
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #
 # The shared CMake/PlatformScripts/Mac/BuildLibForMac.command helper assumes
 # the library lives under Engine/Source/ThirdParty, so this script drives

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Kismet implementation of the BlueprintGraph-owned IK2EditorServices seam. Every method is a
 // stateless forward to the real Kismet code; the implementation binds via a self-registering

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Access-query helper for VersePathRegistry tests. `can_access` reports whether a target Verse path is accessible
 # (read/write/construct) from a context Verse path, evaluated against the global VersePathRegistry that compilation

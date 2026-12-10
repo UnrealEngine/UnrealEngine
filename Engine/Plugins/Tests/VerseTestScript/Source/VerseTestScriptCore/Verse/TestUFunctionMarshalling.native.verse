@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 TestUFunctionMarshalling<public> := module:
     # Calls `UObject::CallFunctionByNameWithArguments` on `Obj`. The first token of `Command` is the Verse display name of the method.

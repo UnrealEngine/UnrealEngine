@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # https://forums.unrealengine.com/t/done-verse-vm-test-friday-october-23rd-8am-12pm-et/2843882/7
 # Cancel Foo while its race is suspended, both with a function-scope defer

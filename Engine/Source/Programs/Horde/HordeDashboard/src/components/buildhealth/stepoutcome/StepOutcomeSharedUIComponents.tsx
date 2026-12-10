@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { DirectionalHint, IconButton, mergeStyleSets, Spinner, SpinnerSize, TooltipHost } from "@fluentui/react";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";

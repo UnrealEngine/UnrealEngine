@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // A three-level chain: A (enable, with may-disable opt-in), B (disable
 // override of A, accepted via the opt-in), and C (enable override of B).

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Lenient execution, reached through MakePlaceholder, where the VerseVM does not yet give what the same code gives
 # when each binding directly follows its MakePlaceholder call. Each case is kept under verse_vm_todo, with the

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang-cl %windows_options -fautortfm /hotpatch /c -Xclang -emit-llvm /O2 /Fo%t_hotpatch.ll %s
 // RUN: FileCheck %s %filecheck_options -check-prefixes=HOTPATCH --input-file=%t_hotpatch.ll

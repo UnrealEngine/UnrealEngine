@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Calling an AUTORTFM_DISABLE inline function from a transactional context is a compile error.
 // Validated at all optimisation levels — the EarlyPass (ValidateDisabledCalls) catches the

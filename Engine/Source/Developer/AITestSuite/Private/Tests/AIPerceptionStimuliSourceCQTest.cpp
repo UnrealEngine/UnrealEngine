@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // AITestSuite is PrecompileForTargets.Any, so this file also builds into targets that have no CQTest.
 #if WITH_AITESTSUITE_CQTEST

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // An exported reflected type (UCLASS) that omits the MinimalAPI specifier is
 // flagged: it exports the whole type across the module boundary.

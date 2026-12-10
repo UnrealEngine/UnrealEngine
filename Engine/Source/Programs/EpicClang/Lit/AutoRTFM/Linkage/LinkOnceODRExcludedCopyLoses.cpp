@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The same source is compiled twice. With -DOPEN_ONLY_TU, Shared is only called
 // from open code, so GatherNonTransactionalFunctions transitively excludes it

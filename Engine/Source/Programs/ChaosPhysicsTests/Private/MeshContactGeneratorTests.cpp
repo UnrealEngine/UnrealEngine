@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Regression test for UE-384762: FMeshContactGenerator's two-pass loop (bUseTwoPassLoop)
 // can skip running narrow-phase against the triangle with the deepest penetration.

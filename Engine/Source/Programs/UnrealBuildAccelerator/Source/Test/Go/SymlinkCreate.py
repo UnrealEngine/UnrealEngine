@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Test preload Go symlink creation, stat/statx/open/unlink/close errors, readlink, and host output publication with Go and UbaCli.
 
 Builds an unstripped, dynamically linked Linux/amd64 probe.

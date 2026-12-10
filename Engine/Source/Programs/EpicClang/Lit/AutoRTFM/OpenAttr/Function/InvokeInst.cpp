@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Tests that open functions called via invoke (when exceptions are enabled)
 // get correct mode markers. EmitModeMarkers must handle InvokeInst in

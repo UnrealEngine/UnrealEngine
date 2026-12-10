@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // A class-level AUTORTFM_DISABLE propagates to its methods. An override
 // in a sibling class without the attribute resolves to AUTORTFM_ENABLE,

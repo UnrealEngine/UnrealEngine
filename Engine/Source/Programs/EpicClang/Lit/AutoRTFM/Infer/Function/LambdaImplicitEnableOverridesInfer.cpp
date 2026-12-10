@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Tests that AUTORTFM_IMPLICIT_ENABLE on a parameter overrides the template-
 // context inference for naked lambdas. Even though the lambda is inside a

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang-cl %windows_options /EHsc -fautortfm /c -Xclang -emit-llvm /Od /Fo%t_win0d.ll %s
 // RUN: FileCheck %s %filecheck_options --input-file=%t_win0d.ll -check-prefixes="CHECK,CHECK-NOOPT"

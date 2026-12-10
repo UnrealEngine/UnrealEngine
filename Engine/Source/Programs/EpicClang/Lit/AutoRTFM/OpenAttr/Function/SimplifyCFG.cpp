@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Tests that mode markers survive SimplifyCFG and jump threading. When an open
 // function with a diamond CFG (branch + merge) is inlined into an enabled

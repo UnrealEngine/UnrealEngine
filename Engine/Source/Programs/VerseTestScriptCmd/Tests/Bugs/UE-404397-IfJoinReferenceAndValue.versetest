@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # `if`/`case` branches decay `var` reads to values, so branches mixing a `var` read and a value have the value
 # type, including when the expression is the target of a member access, a callee, or a `set`.

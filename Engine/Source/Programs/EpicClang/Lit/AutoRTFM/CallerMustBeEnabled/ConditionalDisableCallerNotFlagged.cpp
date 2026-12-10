@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // A caller whose non-enabled mode comes from a conditional attribute
 // (AUTORTFM_DISABLE_IF, and friends) is never flagged, even when the condition

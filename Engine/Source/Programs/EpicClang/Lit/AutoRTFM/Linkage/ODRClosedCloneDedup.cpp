@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang++ --driver-mode=g++ -fautortfm -fno-exceptions %linux_x64_options -fPIC -O2 -c -o %t_linux_a.o %s
 // RUN: clang++ --driver-mode=g++ -fautortfm -fno-exceptions %linux_x64_options -fPIC -O2 -DSECOND_TU -c -o %t_linux_b.o %s

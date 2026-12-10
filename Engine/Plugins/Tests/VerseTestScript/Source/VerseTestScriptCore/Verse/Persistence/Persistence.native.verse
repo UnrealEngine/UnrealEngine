@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 Joined<public><native>(:string, :persistent_key, :any)<decides>:void
 # Like `Joined`, but the value is given as persisted JSON, which is loaded the way a player's saved data is when they join.

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # SOL-10405: an AutoRTFM cascading retry (eg. FlushLoading of a non-cached package mid-transaction)
 # is invisible to Verse so GetRandomFloat/GetRandomInt must replay the same values on the retry.

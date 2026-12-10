@@ -1,5 +1,6 @@
 #!/bin/zsh -e
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #
 # iOS builds ONLY the ship-side pippen_apply static library (there is no
 # patch authoring on device). Device (arm64) plus simulator (arm64 -- UBT's

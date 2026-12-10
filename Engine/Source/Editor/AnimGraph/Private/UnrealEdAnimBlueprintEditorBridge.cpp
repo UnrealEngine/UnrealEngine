@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Implementation of UnrealEd's IAnimBlueprintEditorBridge, registered on AnimGraph module load so that
 // UnrealEd and Kismet can reach anim-blueprint editor functionality without linking this module.

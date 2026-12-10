@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // LD_PRELOAD dlsym-based "True_<func>" infrastructure: storage decls, type aliases,
 // init template, and the macro shorthands callers use (UBA_WRAPPER / TRUE_WRAPPER /

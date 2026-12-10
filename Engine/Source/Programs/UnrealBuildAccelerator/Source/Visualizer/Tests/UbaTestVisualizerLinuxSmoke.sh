@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 # Run inside a Wayland session/WSLg or an X11 display after
 # RunUBT.bat UbaVisualizer Linux Development. The rendering tests use whichever
 # window system the session provides; the failure tests force one explicitly.

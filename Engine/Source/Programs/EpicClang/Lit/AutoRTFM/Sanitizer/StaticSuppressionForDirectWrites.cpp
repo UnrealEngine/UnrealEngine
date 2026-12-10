@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Bug-fix regression test: a no-sanitize / internal-mode function whose
 // body has a direct write to a non-alloca pointer must NOT emit

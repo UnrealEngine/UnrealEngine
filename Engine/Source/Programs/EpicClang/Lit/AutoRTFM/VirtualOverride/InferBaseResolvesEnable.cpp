@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // AUTORTFM_INFER base with a body that has no disabled-call edges
 // resolves to AUTORTFM_ENABLE in the fixpoint. An AUTORTFM_ENABLE override

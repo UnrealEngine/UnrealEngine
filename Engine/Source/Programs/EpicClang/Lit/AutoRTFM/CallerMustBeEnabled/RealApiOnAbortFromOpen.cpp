@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // End-to-end check on the real API: AutoRTFM::OnAbort (default EOpenBehavior)
 // carries AUTORTFM_CALLER_MUST_BE_ENABLED_IF, so calling it from an

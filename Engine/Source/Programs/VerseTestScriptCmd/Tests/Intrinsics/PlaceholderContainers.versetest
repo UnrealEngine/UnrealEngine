@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Arrays, strings, maps, options, tuples, structs and logic values that are placeholders, are indexed by placeholders or
 # hold placeholders. Code that needs the missing part waits for it. Every expected value is what the same code gives
