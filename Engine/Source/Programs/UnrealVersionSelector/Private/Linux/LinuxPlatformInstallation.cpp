@@ -433,7 +433,7 @@ private:
 			.MinHeight(75.0f)
 			.MinWidth(500.0f)
 			.ActivationPolicy(EWindowActivationPolicy::Always)
-			.ClientSize(FVector2D(500, 75));
+			.ClientSize(FVector2f(500.0f, 75.0f));
 		
 		TSharedPtr<class SSelectBuildDialog> DialogWidget = SNew(SSelectBuildDialog)
 			.SelectBuildInfo(&SelectBuildInfo)
@@ -489,7 +489,7 @@ private:
 			.MinHeight(400.0f)
 			.MinWidth(600.0f)
 			.ActivationPolicy(EWindowActivationPolicy::Always)
-			.ClientSize(FVector2D(800, 500));
+			.ClientSize(FVector2f(800.0f, 500.0f));
 	
 		TSharedPtr<class SErrorDialog> DialogWidget = SNew(SErrorDialog)
 			.Message(Message)
