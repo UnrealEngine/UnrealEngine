@@ -201,6 +201,43 @@ public class IntelliSenseMergeConsumerTests
 	}
 
 	/// <summary>
+	/// Checks that a request and a combination request of one key for project file A create one target, that the combination reads Alpha once, and that the merge adds Alpha to A once
+	/// </summary>
+	[TestMethod]
+	public void CombinationRequestOfTheRequestKeyReadsAlphaOnceAndMergeAddsAlphaToProjectAOnceWithOneCreate()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out _);
+		TestProjectFile projectA = CreateProjectFile(testRootDirectory, "A");
+		Dictionary<FileReference, ProjectFile> moduleToProjectFile = new()
+		{
+			[GetModule(target, "Alpha").RulesFile] = projectA,
+		};
+		int createCount = 0;
+		ProjectTargetPipeline pipeline = CreatePipeline(key =>
+		{
+			Interlocked.Increment(ref createCount);
+			return target;
+		});
+		TargetKey key = TestStubTargets.CreateKey("Target", [], []);
+		List<string> readModuleNames = [];
+		int readCount = 0;
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests =
+		[
+			IntelliSenseMergeConsumer.CreateRequest(projectA, key, moduleToProjectFile, (_, _) => { }),
+			IntelliSenseMergeConsumer.CreateCombinationRequest(new IntelliSenseCombinationRequest(projectA, key, (model, modules) => readModuleNames.AddRange(modules.Select(x => x.Module.Name))), moduleToProjectFile, () => Interlocked.Increment(ref readCount)),
+		];
+
+		IntelliSenseMergeConsumer.Merge(Run(pipeline, requests), new CapturingLogger());
+
+		Assert.AreEqual(1, createCount);
+		Assert.AreEqual(1, readCount);
+		List<string> expected = ["Alpha"];
+		CollectionAssert.AreEqual(expected, readModuleNames);
+		CollectionAssert.AreEqual(expected, projectA.ModuleNames);
+	}
+
+	/// <summary>
 	/// Checks that the hook of a request gets the created target and only Alpha when Beta maps to another project file
 	/// </summary>
 	[TestMethod]

@@ -245,6 +245,14 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
+	/// Request of a project file generator for one target of the IntelliSense pass
+	/// </summary>
+	/// <param name="ProjectFile">The project file whose modules the request receives</param>
+	/// <param name="Key">The target to create</param>
+	/// <param name="Read">Receives the model and the module environments of the request while the target is alive</param>
+	internal sealed record IntelliSenseCombinationRequest(ProjectFile ProjectFile, TargetKey Key, Action<TargetModel, IReadOnlyList<TargetModuleEnvironment>> Read);
+
+	/// <summary>
 	/// Base class for all project file generators
 	/// </summary>
 	abstract class ProjectFileGenerator
@@ -614,17 +622,6 @@ namespace UnrealBuildTool
 		readonly ProjectDescriptor? _onlyGameProjectDescriptor;
 
 		private FileHashCache? _fileHashCache;
-
-		/// <summary>
-		/// Cache for GlobalCompileEnvironment, to reduce GPF time, currently only useful on Mac
-		/// </summary>
-
-		protected ConcurrentDictionary<string, CppCompileEnvironment> GlobalCompileEnvironmentCache = new();
-
-		protected static string MakeGlobalCompileEnvironmentCacheKey(FileReference? unrealProjectFilePath, string targetName, UnrealTargetPlatform platform, UnrealTargetConfiguration config, UnrealArchitectures archs)
-		{
-			return (unrealProjectFilePath != null ? unrealProjectFilePath.FullName : "") + "|" + targetName + "|" + platform.ToString() + "|" + config.ToString() + "|" + archs.ToString();
-		}
 
 		/// <summary>
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")
@@ -2966,10 +2963,12 @@ namespace UnrealBuildTool
 						}
 					}
 
-					ProjectTargetPipeline pipeline = new(new CommandLineArguments(arguments), Environment.ProcessorCount)
+					foreach (IntelliSenseCombinationRequest combination in GetIntelliSenseCombinationRequests(supportedTargets, arguments, generationContext, logger))
 					{
-						FindCachedGlobalEnvironment = key => !GlobalCompileEnvironmentCache.IsEmpty && GlobalCompileEnvironmentCache.TryGetValue(MakeGlobalCompileEnvironmentCacheKey(key.ProjectFile, key.TargetName, key.Platform, key.Configuration, key.Architectures), out CppCompileEnvironment? value) ? value : null,
-					};
+						requests.Add(IntelliSenseMergeConsumer.CreateCombinationRequest(combination, moduleToProjectFile, () => progress.Write(Interlocked.Increment(ref requestsFinished), requests.Count)));
+					}
+
+					ProjectTargetPipeline pipeline = new(new CommandLineArguments(arguments), Environment.ProcessorCount);
 					IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = pipeline.Run(requests, new NullActionGraphBuilder(logger, _fileHashCache), null, logger);
 					progress.Write(requests.Count, requests.Count);
 
@@ -2999,6 +2998,19 @@ namespace UnrealBuildTool
 		protected virtual void AddTargetForIntellisense(TargetModel model, IReadOnlyList<TargetModuleEnvironment> modules, ILogger logger)
 		{
 			AddTargetForIntellisense(model.Target, [.. modules.Select(x => (x.Module, x.CompileEnvironment))], logger);
+		}
+
+		/// <summary>
+		/// Gets the requests of the IntelliSense pass for targets that the generator reads in addition to the targets of the base requests
+		/// </summary>
+		/// <param name="targets">The targets of the pass that support an IntelliSense platform, with their project files</param>
+		/// <param name="arguments">Incoming command-line arguments to UBT</param>
+		/// <param name="generationContext">The project generation context of the keys</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>The requests, which the pass runs after the base requests in list order</returns>
+		protected virtual IReadOnlyList<IntelliSenseCombinationRequest> GetIntelliSenseCombinationRequests(IReadOnlyList<(ProjectFile ProjectFile, ProjectTarget Target)> targets, IReadOnlyList<string> arguments, ProjectGenerationContext generationContext, ILogger logger)
+		{
+			return [];
 		}
 
 		/// <summary>

@@ -58,17 +58,43 @@ internal static class IntelliSenseMergeConsumer
 	/// <returns>A request whose filter accepts the modules that the map gives to the project file</returns>
 	public static ProjectTargetRequest<IntelliSenseTargetModules> CreateRequest(ProjectFile projectFile, TargetKey key, IReadOnlyDictionary<FileReference, ProjectFile>? moduleToProjectFile, Action<TargetModel, IReadOnlyList<TargetModuleEnvironment>> addTarget)
 	{
-		Func<TargetModel, Func<UEBuildBinary, UEBuildModuleCPP, bool>>? moduleFilter = null;
-		if (moduleToProjectFile != null)
-		{
-			moduleFilter = model => (binary, module) => moduleToProjectFile.TryGetValue(module.RulesFile, out ProjectFile? owner) && owner == projectFile;
-		}
-
-		return new(key, moduleFilter, (model, modules) =>
+		return new(key, CreateModuleFilter(projectFile, moduleToProjectFile), (model, modules) =>
 		{
 			addTarget(model, modules);
 			return new IntelliSenseTargetModules(projectFile, modules) { ToolchainDefines = [.. modules.Select(model.GetToolchainDefines)] };
 		});
+	}
+
+	/// <summary>
+	/// Creates the request of an IntelliSense combination, which gives the module environments to the combination and none to <see cref="Merge"/>
+	/// </summary>
+	/// <param name="combination">The combination</param>
+	/// <param name="moduleToProjectFile">Maps the rules file of a module to the project file that owns the module, or null to request no module environments</param>
+	/// <param name="onRead">Called after the combination has read the module environments</param>
+	/// <returns>The request</returns>
+	public static ProjectTargetRequest<IntelliSenseTargetModules> CreateCombinationRequest(IntelliSenseCombinationRequest combination, IReadOnlyDictionary<FileReference, ProjectFile>? moduleToProjectFile, System.Action onRead)
+	{
+		return new(combination.Key, CreateModuleFilter(combination.ProjectFile, moduleToProjectFile), (model, modules) =>
+		{
+			combination.Read(model, modules);
+			onRead();
+			return new IntelliSenseTargetModules(combination.ProjectFile, []);
+		});
+	}
+
+	/// <summary>
+	/// Creates the module filter of the requests of a project file
+	/// </summary>
+	/// <param name="projectFile">The project file</param>
+	/// <param name="moduleToProjectFile">Maps the rules file of a module to the project file that owns the module, or null</param>
+	/// <returns>A filter that accepts the modules whose rules file maps to the project file, or null when there is no map</returns>
+	private static Func<TargetModel, Func<UEBuildBinary, UEBuildModuleCPP, bool>>? CreateModuleFilter(ProjectFile projectFile, IReadOnlyDictionary<FileReference, ProjectFile>? moduleToProjectFile)
+	{
+		if (moduleToProjectFile == null)
+		{
+			return null;
+		}
+		return model => (binary, module) => moduleToProjectFile.TryGetValue(module.RulesFile, out ProjectFile? owner) && owner == projectFile;
 	}
 
 	/// <summary>

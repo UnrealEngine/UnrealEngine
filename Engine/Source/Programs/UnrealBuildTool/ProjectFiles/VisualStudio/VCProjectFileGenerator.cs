@@ -96,6 +96,13 @@ namespace UnrealBuildTool
 		public bool WriteOnlySlnxForVisualStudio2026 = false;
 
 		/// <summary>
+		/// Whether to create the IntelliSense environments of every default IntelliSense configuration of the targets of each project.
+		/// </summary>
+		[XmlConfigFile(Category = "VCProjectFileGenerator", Name = "bPerConfigurationIntelliSense")]
+		[CommandLine("-PerConfigurationIntelliSense")]
+		public bool PerConfigurationIntelliSense = false;
+
+		/// <summary>
 		/// Forces UBT to be built in debug configuration, regardless of the solution configuration
 		/// </summary>
 		[XmlConfigFile(Category = "VCProjectFileGenerator", Name = "bBuildUBTInDebug")]
@@ -160,6 +167,16 @@ namespace UnrealBuildTool
 		readonly string? _buildToolOverride;
 
 		/// <summary>
+		/// Creates the IntelliSense requests of the default configurations and keeps what they read
+		/// </summary>
+		private readonly VCIntelliSenseCombinationStore _intelliSenseCombinationStore = new();
+
+		/// <summary>
+		/// The IntelliSense combinations of the last IntelliSense pass, in request order
+		/// </summary>
+		internal IReadOnlyList<VCIntelliSenseCombination> IntelliSenseCombinations => _intelliSenseCombinationStore.Combinations;
+
+		/// <summary>
 		/// Default constructor
 		/// </summary>
 		/// <param name="inOnlyGameProject">The single project to generate project files for, or null</param>
@@ -198,6 +215,12 @@ namespace UnrealBuildTool
 		public override string[] GetTargetArguments(string[] arguments)
 		{
 			return [.. arguments.Where(s => String.Equals(s, _buildToolOverride, StringComparison.OrdinalIgnoreCase))];
+		}
+
+		/// <inheritdoc/>
+		protected override IReadOnlyList<IntelliSenseCombinationRequest> GetIntelliSenseCombinationRequests(IReadOnlyList<(ProjectFile ProjectFile, ProjectTarget Target)> targets, IReadOnlyList<string> arguments, ProjectGenerationContext generationContext, ILogger logger)
+		{
+			return _intelliSenseCombinationStore.CreateRequests(Settings.PerConfigurationIntelliSense, targets, SupportedConfigurations, GetIntelliSensePlatforms(), arguments, UsePrecompiled, generationContext, logger);
 		}
 
 		/// File extension for project files we'll be generating (e.g. ".vcxproj")
@@ -1281,6 +1304,126 @@ namespace UnrealBuildTool
 				/* bool bSuccess = */
 				ProjectFileGenerator.WriteFileIfChanged(configFilePath, unrealVSContent.ToString(), logger);
 			}
+		}
+	}
+
+	/// <summary>
+	/// IntelliSense values of one module, copied from its module environment
+	/// </summary>
+	/// <param name="Name">The name of the module</param>
+	/// <param name="ModuleDirectory">The directory of the module rules</param>
+	/// <param name="ModuleDirectories">The directories of the module, in module order</param>
+	/// <param name="IntermediateDirectory">The intermediate directory of the module</param>
+	/// <param name="Definitions">The preprocessor definitions of the environment</param>
+	/// <param name="UserIncludePaths">The user include paths of the environment</param>
+	/// <param name="SystemIncludePaths">The system include paths of the environment</param>
+	/// <param name="ForceIncludeFiles">The forced include files of the environment</param>
+	/// <param name="PrecompiledHeaderIncludeFilename">The precompiled header include of the environment, or null</param>
+	/// <param name="CppStandard">The C++ standard of the module rules, or else of the environment</param>
+	/// <param name="EnableCoroutines">Whether the environment enables coroutines</param>
+	/// <param name="ToolchainDefines">The definitions and undefinitions that the toolchain adds to the compiler arguments of the module</param>
+	internal sealed record VCIntelliSenseModule(string Name, DirectoryReference ModuleDirectory, IReadOnlyList<DirectoryReference> ModuleDirectories, DirectoryReference IntermediateDirectory, IReadOnlyList<string> Definitions, IReadOnlyList<DirectoryReference> UserIncludePaths, IReadOnlyList<DirectoryReference> SystemIncludePaths, IReadOnlyList<FileReference> ForceIncludeFiles, FileReference? PrecompiledHeaderIncludeFilename, CppStandardVersion CppStandard, bool EnableCoroutines, ToolchainDefines ToolchainDefines)
+	{
+		/// <summary>
+		/// Copies the IntelliSense values of a module environment
+		/// </summary>
+		/// <param name="model">The model that created the module environment</param>
+		/// <param name="moduleEnvironment">The module environment</param>
+		/// <returns>The values, without a reference to the module, the target or the environment</returns>
+		public static VCIntelliSenseModule Create(TargetModel model, TargetModuleEnvironment moduleEnvironment)
+		{
+			UEBuildModuleCPP module = moduleEnvironment.Module;
+			CppCompileEnvironment environment = moduleEnvironment.CompileEnvironment;
+			return new(module.Name, module.ModuleDirectory, [.. module.ModuleDirectories.Select(x => x.Location)], module.IntermediateDirectory, [.. environment.Definitions], [.. environment.UserIncludePaths], [.. environment.SystemIncludePaths], [.. environment.ForceIncludeFiles.Select(x => x.Location)], environment.PrecompiledHeaderIncludeFilename, module.Rules.CppStandard ?? environment.CppStandard, environment.EnableCoroutines, model.GetToolchainDefines(moduleEnvironment));
+		}
+	}
+
+	/// <summary>
+	/// IntelliSense values of the modules of one project file for one target, platform and configuration
+	/// </summary>
+	/// <param name="ProjectFile">The project file</param>
+	/// <param name="Target">The target</param>
+	/// <param name="Platform">The platform of the target</param>
+	/// <param name="Configuration">The configuration of the target</param>
+	/// <param name="Modules">The modules that map to the project file, in binary then module order</param>
+	internal sealed record VCIntelliSenseCombination(ProjectFile ProjectFile, ProjectTarget Target, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, IReadOnlyList<VCIntelliSenseModule> Modules);
+
+	/// <summary>
+	/// Creates the IntelliSense requests of the default configurations of the targets of project files, and keeps the combination that each request reads
+	/// </summary>
+	internal sealed class VCIntelliSenseCombinationStore
+	{
+		private VCIntelliSenseCombination?[] _slots = [];
+
+		/// <summary>
+		/// The combinations that the requests of the last <see cref="CreateRequests"/> call read, in request order. A request whose target was not created has none
+		/// </summary>
+		public IReadOnlyList<VCIntelliSenseCombination> Combinations => [.. _slots.OfType<VCIntelliSenseCombination>()];
+
+		/// <summary>
+		/// Gets whether a configuration is a default IntelliSense configuration of a target type
+		/// </summary>
+		/// <param name="targetType">The target type, or null for a target without rules</param>
+		/// <param name="configuration">The configuration</param>
+		/// <returns>True for Debug, DebugGame and Development of an editor target, and for Development of any other target</returns>
+		public static bool IsDefaultConfiguration(TargetType? targetType, UnrealTargetConfiguration configuration)
+		{
+			if (targetType == TargetType.Editor)
+			{
+				return configuration == UnrealTargetConfiguration.Debug || configuration == UnrealTargetConfiguration.DebugGame || configuration == UnrealTargetConfiguration.Development;
+			}
+			return configuration == UnrealTargetConfiguration.Development;
+		}
+
+		/// <summary>
+		/// Clears the combinations, then creates one request per default configuration of each target of the project files of the given targets
+		/// </summary>
+		/// <param name="enabled">Whether to create the requests</param>
+		/// <param name="targets">The targets whose project files get requests</param>
+		/// <param name="configurations">The configurations of the matrix</param>
+		/// <param name="platforms">The platforms of the matrix</param>
+		/// <param name="arguments">The command-line arguments, which follow -precompile in the keys of targets that are not programs</param>
+		/// <param name="usePrecompiled">Whether the targets use precompiled engine modules</param>
+		/// <param name="generationContext">The project generation context of the keys</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>The requests in the order of the first target of each project file, then in the order of the Visual Studio project matrix of its targets</returns>
+		public IReadOnlyList<IntelliSenseCombinationRequest> CreateRequests(bool enabled, IReadOnlyList<(ProjectFile ProjectFile, ProjectTarget Target)> targets, IReadOnlyList<UnrealTargetConfiguration> configurations, IReadOnlyList<UnrealTargetPlatform> platforms, IReadOnlyList<string> arguments, bool usePrecompiled, ProjectGenerationContext generationContext, ILogger logger)
+		{
+			_slots = [];
+			if (!enabled)
+			{
+				return [];
+			}
+
+			List<(ProjectFile ProjectFile, ProjectTargetMatrixEntry Entry, TargetKey Key)> combinations = [];
+			HashSet<ProjectFile> projectFiles = new(ReferenceEqualityComparer.Instance);
+			foreach (ProjectFile projectFile in targets.Select(x => x.ProjectFile))
+			{
+				if (!projectFiles.Add(projectFile))
+				{
+					continue;
+				}
+
+				foreach (ProjectTargetMatrixEntry entry in ProjectTargetMatrix.Enumerate(ProjectTargetMatrixPolicy.VCProject, configurations, platforms, [.. projectFile.ProjectTargets.OfType<ProjectTarget>()]).Where(x => IsDefaultConfiguration(x.Target.TargetRules?.Type, x.Configuration)))
+				{
+					TargetKey key;
+					try
+					{
+						key = IntelliSenseMergeConsumer.CreateKey(entry.Target, entry.Platform, arguments, usePrecompiled, generationContext) with { Configuration = entry.Configuration };
+					}
+					catch (Exception ex)
+					{
+						logger.LogWarning("Exception while creating build target for {Target}: {Ex}", entry.Target.Name, ex.ToString());
+						continue;
+					}
+
+					combinations.Add((projectFile, entry, key));
+				}
+			}
+
+			VCIntelliSenseCombination?[] slots = new VCIntelliSenseCombination?[combinations.Count];
+			_slots = slots;
+			return [.. combinations.Select((combination, slot) => new IntelliSenseCombinationRequest(combination.ProjectFile, combination.Key, (model, modules) => slots[slot] = new VCIntelliSenseCombination(combination.ProjectFile, combination.Entry.Target, combination.Entry.Platform, combination.Entry.Configuration, [.. modules.Select(x => VCIntelliSenseModule.Create(model, x))])))];
 		}
 	}
 }
