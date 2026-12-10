@@ -584,7 +584,7 @@ static void OpFixup(const FOpPackBool&, UE::Shader::FPreshaderData& PreshaderOut
 		BOffset = Remap[BOffset & 0x7fff];																					\
 		Dimension = Dimension & 7;																							\
 		OpcodePtr += 7;																										\
-		bReuse = (ResultOffset == AOffset) && (PreviousResultOffset == ResultOffset) && (PreviousType == Type) && (PreviousDimension == Dimension);		\
+		bReuse = (ResultOffset == AOffset) && (PreviousResultOffset == ResultOffset) && (PreviousType == Type) && (PreviousDimension == Dimension) && AInc;	\
 		EmitBinaryOp(PreshaderOut, Opcode, Type, Dimension, ResultOffset, AOffset, BOffset, AInc==0, BInc==0, bReuse);		\
 		break;																												\
 	case EPreshader2Opcode::OP_NAME ## _Const:																				\
