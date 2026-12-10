@@ -6,7 +6,7 @@
 #include "NessDrainBinding.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
-#include "NessUObjectRuntime.h"
+#include "NessUObjectGlobals.h"
 #include "Algo/Find.h"
 
 namespace Ness::UE

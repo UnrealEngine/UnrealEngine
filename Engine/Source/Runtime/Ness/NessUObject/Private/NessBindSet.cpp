@@ -4,6 +4,7 @@
 #include "NessBindSet.h"
 #include "NessBindContainerHelper.h"
 #include "NessPropertyBindingFactories.h"
+#include "NessUObjectGlobals.h"
 #include "UObject/UnrealType.h"
 
 namespace Ness::UE

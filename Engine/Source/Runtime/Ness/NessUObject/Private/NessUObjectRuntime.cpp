@@ -7,6 +7,7 @@
 #include "NessLog.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessUObjectDynamicIdsInternal.h"
+#include "NessUObjectGlobals.h"
 #include "Logging/StructuredLog.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
@@ -375,6 +376,36 @@ constinit FStaticRegistrations GStaticRegistrations = {};
 // Keep these definitions together so the global ids outlive the global runtime bindings
 FGlobalIds GIds;
 FGlobals GUE(GIds);
+
+FEnumDeclarations& FDefaultRuntime::GetEnums()
+{
+	return GUE.Enums;
+}
+
+FSchemaBindings& FDefaultRuntime::GetSchemas()
+{
+	return GUE.Schemas;
+}
+
+FCustomBindings& FDefaultRuntime::GetCustoms()
+{
+	return GUE.Customs;
+}
+
+FDefaultStructs* FDefaultRuntime::EditDefaults()
+{
+	return &GUE.Defaults;
+}
+
+FStaticRegistrations& FDefaultRuntime::GetStaticRegistrations()
+{
+	return GStaticRegistrations;
+}
+
+FBindContext FDefaultRuntime::MakeBindContext()
+{
+	return MakeBindContext(GUE.Customs);
+}
 
 FBindContext FDefaultRuntime::MakeBindContext(const FCustomBindings& Customs)
 {

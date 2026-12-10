@@ -91,6 +91,13 @@ static void SaveStructMember(FMemberBuilder& Out, const void* Struct, const FOve
 	}
 }
 
+static EMemberFlags GetMemberFlags(const FStructDeclaration& Declaration, int32 MemberIdx)
+{
+	check(MemberIdx >= 0 && MemberIdx < Declaration.NumMembers);
+	TConstArrayView<EMemberFlags> Flags = Declaration.GetMetadata<EMemberFlags>();
+	return Flags.IsEmpty() ? EMemberFlags::None : Flags[MemberIdx];
+}
+
 static void SaveSchemaBoundStructOverrides(FMemberBuilder& Out, const void* Struct, const FOverriddenPropertyNode& Override,
 											FBaseline Base, const FSchemaBinding& Schema, FBindId StructId, const FStructDeclaration& Declaration, 
 											const FSaveContext& Ctx, bool bIsRoot)

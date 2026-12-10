@@ -5,6 +5,7 @@
 #include "NessCastUE.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories->Strings
 #include "NessUObjectBindingsInternal.h"
+#include "NessUObjectGlobals.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMNativeString.h"
 

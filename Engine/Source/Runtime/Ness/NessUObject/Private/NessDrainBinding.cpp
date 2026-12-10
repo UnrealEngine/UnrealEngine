@@ -5,7 +5,7 @@
 #include "NessLog.h"
 #include "NessMount.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectRuntime.h"
+#include "NessUObjectGlobals.h"
 #include "NessUObjectStatsInternal.h"
 #include "Logging/StructuredLog.h"
 

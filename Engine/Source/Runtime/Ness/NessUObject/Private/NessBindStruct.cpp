@@ -11,7 +11,7 @@
 #include "NessPropertyBindingFactories.h" // GUE.Factories
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
-#include "NessUObjectRuntime.h"
+#include "NessUObjectGlobals.h"
 #include "NessVisitMember.h"
 #include "Algo/AnyOf.h"
 #include "Logging/StructuredLog.h"

@@ -5,6 +5,7 @@
 #include "NessCastUE.h"
 #include "NessInternalPrivateMemberPtr.h"
 #include "NessPropertyBindingFactories.h"
+#include "NessUObjectGlobals.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"

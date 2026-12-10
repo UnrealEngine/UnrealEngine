@@ -118,7 +118,7 @@ using TDefaultRange = TMemberSpec<T, DefaultRangeMax>;
 // Bind macros, used at namespace scope in the namespace of the bound type or in Ness::UE
 //
 // They register the enum or struct during static init. It is declared and bound later,
-// when Ness::UE::GStaticRegistrations is consumed.
+// when the static registrations are consumed.
 //
 // UE_NESS_BIND_[FLAT|FLAG]_ENUM(NS, Enum, Enumerators...)					Declare enum NS::Enum, flag enums have one bit per enumerator
 // UE_NESS_BIND_NESTED_[FLAT|FLAG]_ENUM(NS, Outer, Enum, Enumerators...)	Declare enum NS::Outer::Enum, Outer must already be named

@@ -5,6 +5,7 @@
 #include "NessBindContainerHelper.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories->PersistentRanges
 #include "NessStringUtil.h"
+#include "NessUObjectGlobals.h"
 #include "UObject/UnrealType.h"
 
 namespace Ness::UE

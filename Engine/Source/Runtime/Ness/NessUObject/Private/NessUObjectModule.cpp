@@ -9,6 +9,7 @@
 #include "NessRegister.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
+#include "NessUObjectGlobals.h"
 #include "NessUObjectHooks.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessVisualize.h"

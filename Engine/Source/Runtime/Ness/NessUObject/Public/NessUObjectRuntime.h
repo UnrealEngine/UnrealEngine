@@ -77,15 +77,6 @@ private:
 	void								ReserveZeroes(SIZE_T Size, uint32 Alignment);
 };
 
-struct FUnsupportedStructIds
-{
-	void			Add(FBindId Id)					{ Ids.Add(Id); }
-	bool			Contains(FBindId Id) const		{ return Ids.Contains(Id); }
-
-private:
-	TSet<FBindId>	Ids;
-};
-
 enum class EMemberFlags : uint8
 {
 	None						= 0,
@@ -100,47 +91,18 @@ enum class EMemberFlags : uint8
 };
 ENUM_CLASS_FLAGS(EMemberFlags);
 
-inline EMemberFlags GetMemberFlags(const FStructDeclaration& Declaration, int32 MemberIdx)
-{
-	check(MemberIdx >= 0 && MemberIdx < Declaration.NumMembers);
-	TConstArrayView<EMemberFlags> Flags = Declaration.GetMetadata<EMemberFlags>();
-	return Flags.IsEmpty() ? EMemberFlags::None : Flags[MemberIdx];
-}
-
-struct FPropertyBindingFactories;
-
-struct FGlobals
-{
-	explicit FGlobals(const FGlobalIds& Ids);
-	~FGlobals();
-
-	FEnumDeclarations			Enums;
-	FSchemaBindings				Schemas;
-	FCustomBindingsBottom		Customs;
-	FDefaultStructs				Defaults;
-	FUnsupportedStructIds		UnsupportedStructs;
-	//Upgrade::FHistory			Upgrades;
-
-	TUniquePtr<FPropertyBindingFactories>	Factories;
-};
-UE_API extern FGlobals GUE;
-
-// Linked during static init of any module, i.e. possibly before GUE is constructed, see NessRegister.h
-UE_API extern FStaticRegistrations GStaticRegistrations;
-
 struct FDefaultRuntime
 {
 	using Ids = FIds;
 	template<class T> using CustomBindings = TCustomBind<T>;
 
-	static FEnumDeclarations&	GetEnums()			{ return GUE.Enums; }
-	static FSchemaBindings&		GetSchemas()		{ return GUE.Schemas; }
-	static FCustomBindings&		GetCustoms()		{ return GUE.Customs; }
-	static IDefaultStructs*		GetDefaults()		{ return &GUE.Defaults; }
-	static FDefaultStructs*		EditDefaults()		{ return &GUE.Defaults; }
-	static FBindContext			MakeBindContext()	{ return MakeBindContext(GetCustoms()); }
-	UE_API static FBindContext	MakeBindContext(const FCustomBindings& Customs);
-	static FStaticRegistrations& GetStaticRegistrations() { return GStaticRegistrations; }
+	UE_API static FEnumDeclarations&		GetEnums();
+	UE_API static FSchemaBindings&			GetSchemas();
+	UE_API static FCustomBindings&			GetCustoms();
+	UE_API static FDefaultStructs*			EditDefaults();
+	UE_API static FStaticRegistrations&		GetStaticRegistrations();
+	UE_API static FBindContext				MakeBindContext();
+	UE_API static FBindContext				MakeBindContext(const FCustomBindings& Customs);
 };
 
 //////////////////////////////////////////////////////////////////////////

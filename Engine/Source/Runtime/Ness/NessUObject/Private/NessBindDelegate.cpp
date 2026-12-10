@@ -4,7 +4,7 @@
 #include "NessBindDelegate.h"
 #include "NessBindContainerHelper.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectRuntime.h"
+#include "NessUObjectGlobals.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "UObject/UnrealType.h"
 

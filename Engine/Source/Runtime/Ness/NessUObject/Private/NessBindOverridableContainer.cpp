@@ -6,6 +6,7 @@
 #include "NessBindContainerHelper.h"
 #include "NessLog.h"
 #include "NessPropertyBindingFactories.h"
+#include "NessUObjectGlobals.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/Package.h"
