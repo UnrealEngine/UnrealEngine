@@ -47,6 +47,8 @@
 #include "LevelUtils.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/ObjectThumbnail.h"
@@ -69,6 +71,7 @@
 #include "IDetailsView.h"
 #include "IMaterialEditor.h"
 #include "MaterialGraph/MaterialGraph.h"
+#include "MaterialGraph/MaterialGraphNode.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Toolkits/ToolkitManager.h"
@@ -613,11 +616,11 @@ FAssetEditorSelection UEditorAppToolset::GetAssetEditorSelection(UObject* Asset)
 		Result.FocusedGraph = BlueprintEditor->GetFocusedGraph();
 		SelectedNodes = BlueprintEditor->GetSelectedNodes();
 	}
-	else if (UMaterial* Material = Cast<UMaterial>(Asset))
+	else if (Cast<UMaterial>(Asset) || Cast<UMaterialFunction>(Asset))
 	{
 		IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(Editor);
 		Toolkit = MaterialEditor;
-		Result.FocusedGraph = Material->GetPartial<FMaterialBuildData>().MaterialGraph.Get();
+		Result.FocusedGraph = MaterialEditor->GetFocusedGraph();
 		SelectedNodes = MaterialEditor->GetSelectedNodes();
 	}
 	for (UObject* Node : SelectedNodes)
@@ -690,10 +693,31 @@ void UEditorAppToolset::SelectAssetEditorObjects(UObject* Asset, const TArray<UO
 	{
 		BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
 	}
-	else if (Cast<UMaterial>(Asset))
+	else if (Cast<UMaterial>(Asset) || Cast<UMaterialFunction>(Asset))
 	{
-		UKismetSystemLibrary::RaiseScriptError(
-			TEXT("Setting selection is not supported for material editors."));
+		IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(Editor);
+		TArray<UMaterialExpression*> Expressions;
+		for (UObject* Object : Objects)
+		{
+			UMaterialExpression* Expression = Cast<UMaterialExpression>(Object);
+			if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(Object))
+			{
+				Expression = GraphNode->MaterialExpression;
+			}
+			if (!Expression)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("Cannot select '%s' in a material editor; expected a material expression."),
+					Object ? *Object->GetName() : TEXT("null")));
+				return;
+			}
+			Expressions.Add(Expression);
+		}
+		if (!MaterialEditor->SetSelectedExpressions(Expressions))
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT(
+				"Could not select the expressions. Each must be in the asset open in this editor and in the graph the editor has focused."));
+		}
 		return;
 	}
 	else
@@ -763,6 +787,76 @@ void UEditorAppToolset::SelectAssetEditorObjects(UObject* Asset, const TArray<UO
 	{
 		GraphEditors.FindChecked(Node->GetGraph())->SetNodeSelection(Node, /*bSelect=*/true);
 	}
+}
+
+void UEditorAppToolset::ZoomAssetEditorToSelection(UObject* Asset)
+{
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset is null."));
+		return;
+	}
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (!AssetEditorSubsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset editor subsystem not found."));
+		return;
+	}
+
+	IAssetEditorInstance* Editor = AssetEditorSubsystem->FindEditorForAsset(Asset, /*bFocusIfOpen=*/false);
+	if (!Editor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset is not open in an editor."));
+		return;
+	}
+
+	FBlueprintEditor* BlueprintEditor = nullptr;
+	if (Cast<UWidgetBlueprint>(Asset))
+	{
+		BlueprintEditor = static_cast<FWidgetBlueprintEditor*>(Editor);
+	}
+	else if (IsOpenInBlueprintEditor(Asset))
+	{
+		BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
+	}
+	else if (Cast<UMaterial>(Asset) || Cast<UMaterialFunction>(Asset))
+	{
+		IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(Editor);
+		if (!MaterialEditor->GetFocusedGraph())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("The editor has no graph in focus."));
+			return;
+		}
+		MaterialEditor->ZoomToSelection();
+		return;
+	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Zooming to the selection is not supported for this asset editor."));
+		return;
+	}
+
+	UEdGraph* FocusedGraph = BlueprintEditor->GetFocusedGraph();
+	if (!FocusedGraph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The editor has no graph in focus."));
+		return;
+	}
+	TSharedPtr<SGraphEditor> GraphEditor = BlueprintEditor->OpenGraphAndBringToFront(FocusedGraph, /*bSetFocus=*/false);
+	if (!GraphEditor.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Could not open a graph editor for graph '%s'."), *FocusedGraph->GetName()));
+		return;
+	}
+	GraphEditor->ZoomToFit(/*bOnlySelection=*/true);
 }
 
 TArray<FString> UEditorAppToolset::GetSelectedOutlinerFolders()

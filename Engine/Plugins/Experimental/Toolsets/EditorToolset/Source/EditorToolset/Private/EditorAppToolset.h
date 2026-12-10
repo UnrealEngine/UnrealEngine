@@ -249,14 +249,24 @@ public:
 
 	/*
 	 * Sets what is selected inside the asset editor for the given asset, replacing the current
-	 * selection. Supported for Blueprint editors (graph nodes) and Widget editors (widgets and graph
-	 * nodes); raises for material editors and other asset types whose selection cannot be set.
+	 * selection. Supported for Blueprint editors (graph nodes), Widget editors (widgets and graph
+	 * nodes), and Material and Material Function editors (material expressions); raises for other asset
+	 * types whose selection cannot be set.
 	 * @param Asset The asset whose editor selection to set. Must already be open in an editor.
 	 * @param Objects The objects to select: graph nodes (UEdGraphNode), plus widgets (UWidget) for
-	 *   Widget editors. An empty array clears the selection.
+	 *   Widget editors. Material and Material Function editors take material expressions
+	 *   (UMaterialExpression) in the focused graph. An empty array clears the selection.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SelectAssetEditorObjects(UObject* Asset, const TArray<UObject*>& Objects);
+
+	/*
+	 * Zooms the focused graph of an asset's editor to fit the selected nodes, or all nodes if none are
+	 * selected. Supported for Blueprint, Widget Blueprint, Material and Material Function editors.
+	 * @param Asset The asset whose editor to zoom. Must already be open in an editor.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
+	static void ZoomAssetEditorToSelection(UObject* Asset);
 
 	/*
 	 * Selects the specified actors in the current scene.

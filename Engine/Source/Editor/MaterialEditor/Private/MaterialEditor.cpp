@@ -6656,18 +6656,24 @@ void FMaterialEditor::ForceRefreshExpressionPreviews()
 	bAlwaysRefreshAllPreviews = bOldAlwaysRefreshAllPreviews;
 }
 
+UEdGraphNode* FMaterialEditor::FindExpressionNode(UMaterialExpression* Expression) const
+{
+	if (!Expression)
+	{
+		return nullptr;
+	}
+	if (UEdGraphNode* Node = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
+	{
+		return Node;
+	}
+	return MaterialEditorLocal::ResolveExpressionNodeByIndex(Expression, MaterialFunction, OriginalMaterialObject, Material, OriginalMaterial);
+}
+
 void FMaterialEditor::AddToSelection(UMaterialExpression* Expression)
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		UEdGraphNode* NodeToSelect = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode;
-
-		if (!NodeToSelect)
-		{
-			NodeToSelect = MaterialEditorLocal::ResolveExpressionNodeByIndex(Expression, MaterialFunction, OriginalMaterialObject, Material, OriginalMaterial);
-		}
-
-		if (NodeToSelect)
+		if (UEdGraphNode* NodeToSelect = FindExpressionNode(Expression))
 		{
 			FocusedGraphEd->ClearSelectionSet();
 			FocusedGraphEd->SetNodeSelection(NodeToSelect, true);
@@ -6675,19 +6681,53 @@ void FMaterialEditor::AddToSelection(UMaterialExpression* Expression)
 	}
 }
 
+bool FMaterialEditor::SetSelectedExpressions(TConstArrayView<UMaterialExpression*> Expressions)
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (!FocusedGraphEd)
+	{
+		return false;
+	}
+
+	TArray<UEdGraphNode*> NodesToSelect;
+	for (UMaterialExpression* Expression : Expressions)
+	{
+		UEdGraphNode* Node = FindExpressionNode(Expression);
+		if (!Node || Node->GetGraph() != FocusedGraphEd->GetCurrentGraph())
+		{
+			return false;
+		}
+		NodesToSelect.Add(Node);
+	}
+
+	FocusedGraphEd->ClearSelectionSet();
+	for (UEdGraphNode* Node : NodesToSelect)
+	{
+		FocusedGraphEd->SetNodeSelection(Node, true);
+	}
+	return true;
+}
+
+UEdGraph* FMaterialEditor::GetFocusedGraph() const
+{
+	const TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	return FocusedGraphEd ? FocusedGraphEd->GetCurrentGraph() : nullptr;
+}
+
+void FMaterialEditor::ZoomToSelection()
+{
+	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
+	{
+		FocusedGraphEd->ZoomToFit(true);
+	}
+}
+
 void FMaterialEditor::JumpToExpression(UMaterialExpression* Expression)
 {
 	check(Expression);
-	UEdGraphNode* ExpressionNode = nullptr;
 
 	// Note: 'Expression' may be from a serialized material with no graph, we compare to our material with a graph if this occurs
-	if (UEdGraphNode* GraphNode = Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
-		ExpressionNode = GraphNode;
-
-	if (!ExpressionNode)
-	{
-		ExpressionNode = MaterialEditorLocal::ResolveExpressionNodeByIndex(Expression, MaterialFunction, OriginalMaterialObject, Material, OriginalMaterial);
-	}
+	UEdGraphNode* ExpressionNode = FindExpressionNode(Expression);
 
 	if (!ExpressionNode && Expression->bIsParameterExpression)
 	{

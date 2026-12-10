@@ -21,7 +21,11 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "MaterialEditingLibrary.h"
+#include "MaterialGraph/MaterialGraphNode.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpressionConstant.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "EdGraph/EdGraph.h"
@@ -726,6 +730,144 @@ void FEditorAppToolsetSpec::Define()
 		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Blueprint);
 		TestTrue("selected node round-trips", Selection.SelectedObjects.Contains(Node));
 		TestTrue("focused graph is the event graph", Selection.FocusedGraph == EventGraph);
+	});
+
+	It(TEXT("SelectAssetEditorObjects selects material expressions and ZoomAssetEditorToSelection accepts the editor"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UMaterial* Material = NewObject<UMaterial>(
+			CreatePackage(TEXT("/Temp/MaterialSelectionRoundTrip")), TEXT("M_SelectionRoundTrip"),
+			RF_Public | RF_Standalone | RF_Transactional);
+		if (!TestNotNull("Material", Material))
+		{
+			return;
+		}
+		// A dirty material editor asks whether to apply its changes when it is closed, and a modal prompt
+		// cannot be answered in a test. Closing as for a deleted asset skips it; the material is throwaway.
+		ON_SCOPE_EXIT
+		{
+			if (IAssetEditorInstance* MaterialEditor = Subsystem->FindEditorForAsset(Material, /*bFocusIfOpen=*/false))
+			{
+				MaterialEditor->CloseWindow(EAssetEditorCloseReason::AssetForceDeleted);
+			}
+			Material->ClearFlags(RF_Standalone);
+		};
+
+		UMaterialExpression* First = UMaterialEditingLibrary::CreateMaterialExpression(
+			Material, UMaterialExpressionConstant::StaticClass(), 0, 0);
+		UMaterialExpression* Second = UMaterialEditingLibrary::CreateMaterialExpression(
+			Material, UMaterialExpressionConstant::StaticClass(), 200, 0);
+		UMaterialExpression* Third = UMaterialEditingLibrary::CreateMaterialExpression(
+			Material, UMaterialExpressionConstant::StaticClass(), 400, 0);
+		if (!TestNotNull("Expressions", First) || !TestNotNull("Expressions", Second) || !TestNotNull("Expressions", Third))
+		{
+			return;
+		}
+
+		Subsystem->OpenEditorForAsset(Material);
+
+		UEditorAppToolset::SelectAssetEditorObjects(Material, { First, Third });
+
+		// The selection also lists whatever the details panel shows, so only the graph nodes are counted.
+		// The editor works on a copy of the material, so a node's position in the copy's expression list
+		// identifies which original expression it stands for.
+		auto SelectedExpressionIndices = [Material]()
+		{
+			TArray<int32> Indices;
+			for (UObject* Object : UEditorAppToolset::GetAssetEditorSelection(Material).SelectedObjects)
+			{
+				const UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(Object);
+				const UMaterial* Copy = GraphNode && GraphNode->MaterialExpression
+					? Cast<UMaterial>(GraphNode->MaterialExpression->GetOuter()) : nullptr;
+				if (Copy)
+				{
+					Indices.Add(Copy->GetPartial<FMaterialBuildData>().GetExpressions().IndexOfByKey(GraphNode->MaterialExpression));
+				}
+			}
+			Indices.Sort();
+			return Indices;
+		};
+		TestEqual("the first and third expressions are selected", SelectedExpressionIndices(), TArray<int32>({ 0, 2 }));
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Material);
+		const UMaterialGraphNode* SelectedNode = Selection.SelectedObjects.IsEmpty()
+			? nullptr : Cast<UMaterialGraphNode>(Selection.SelectedObjects[0]);
+		if (TestNotNull("a selected graph node", SelectedNode))
+		{
+			TestTrue("the focused graph is the selected nodes' graph", Selection.FocusedGraph == SelectedNode->GetGraph());
+		}
+
+		UEditorAppToolset::ZoomAssetEditorToSelection(Material);
+
+		UEditorAppToolset::SelectAssetEditorObjects(Material, {});
+		TestEqual("an empty array clears the node selection", SelectedExpressionIndices(), TArray<int32>());
+	});
+
+	It(TEXT("SelectAssetEditorObjects raises when given something other than a material expression for a material"), [this]()
+	{
+		if (GIsBuildMachine || !FApp::CanEverRender())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		UMaterial* Material = NewObject<UMaterial>(
+			CreatePackage(TEXT("/Temp/MaterialSelectionRaises")), TEXT("M_SelectionRaises"),
+			RF_Public | RF_Standalone | RF_Transactional);
+		if (!TestNotNull("Material", Material))
+		{
+			return;
+		}
+		// A dirty material editor asks whether to apply its changes when it is closed, and a modal prompt
+		// cannot be answered in a test. Closing as for a deleted asset skips it; the material is throwaway.
+		ON_SCOPE_EXIT
+		{
+			if (IAssetEditorInstance* MaterialEditor = Subsystem->FindEditorForAsset(Material, /*bFocusIfOpen=*/false))
+			{
+				MaterialEditor->CloseWindow(EAssetEditorCloseReason::AssetForceDeleted);
+			}
+			Material->ClearFlags(RF_Standalone);
+		};
+		Subsystem->OpenEditorForAsset(Material);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Material]() { UEditorAppToolset::SelectAssetEditorObjects(Material, { Material }); });
+		TestTrue(TEXT("raised 'expected a material expression'"),
+			Handler.GetException().Contains(TEXT("expected a material expression")));
+	});
+
+	It(TEXT("ZoomAssetEditorToSelection raises when the asset is null or not open in an editor"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler NullHandler;
+		NullHandler.CaptureErrorsIn([]() { UEditorAppToolset::ZoomAssetEditorToSelection(nullptr); });
+		TestTrue(TEXT("raised 'Asset is null'"), NullHandler.GetException().Contains(TEXT("Asset is null")));
+
+		UMaterial* Material = NewObject<UMaterial>(GetTransientPackage());
+		if (!TestNotNull("Material", Material))
+		{
+			return;
+		}
+		UE::ToolsetRegistry::FToolCallExceptionHandler ClosedHandler;
+		ClosedHandler.CaptureErrorsIn([Material]() { UEditorAppToolset::ZoomAssetEditorToSelection(Material); });
+		TestTrue(TEXT("raised 'not open in an editor'"),
+			ClosedHandler.GetException().Contains(TEXT("not open in an editor")));
 	});
 
 	LatentIt(TEXT("ShowObject opens a node's Blueprint editor, focuses its graph and selects the node"), FTimespan::FromSeconds(60.0), [this](const FDoneDelegate& Done)

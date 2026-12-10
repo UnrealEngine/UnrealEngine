@@ -413,6 +413,9 @@ public:
 	virtual UMaterialExpressionComment* CreateNewMaterialExpressionComment(const FVector2D& NodePos, const class UEdGraph* Graph = nullptr) override;
 	virtual void ForceRefreshExpressionPreviews() override;
 	virtual void AddToSelection(UMaterialExpression* Expression) override;
+	virtual bool SetSelectedExpressions(TConstArrayView<UMaterialExpression*> Expressions) override;
+	virtual UEdGraph* GetFocusedGraph() const override;
+	virtual void ZoomToSelection() override;
 	virtual void JumpToExpression(UMaterialExpression* Expression) override;
 	virtual void DeleteSelectedNodes() override;
 	virtual FText GetOriginalObjectName() const override;
@@ -1091,6 +1094,9 @@ private:
 	void JumpToNodeByGuid(const FGuid& InGuid);
 
 private:
+	/** The graph node for an expression that may belong to the edited asset or to the editor's working copy. */
+	UEdGraphNode* FindExpressionNode(UMaterialExpression* Expression) const;
+
 	TSharedRef<SDockTab> SpawnTab_Preview(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_MaterialProperties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Palette(const FSpawnTabArgs& Args);

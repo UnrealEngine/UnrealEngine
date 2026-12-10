@@ -68,6 +68,19 @@ public:
 	virtual void AddToSelection(UMaterialExpression* Expression) {};
 
 	/**
+	 * Replaces the selection with the nodes of the given expressions, which may belong to the edited asset
+	 * or to the editor's working copy. Leaves the selection unchanged and returns false if an expression has
+	 * no node in the focused graph.
+	 */
+	virtual bool SetSelectedExpressions(TConstArrayView<UMaterialExpression*> Expressions) { return false; }
+
+	/** The graph the editor has focused, or null if none. */
+	virtual UEdGraph* GetFocusedGraph() const { return nullptr; }
+
+	/** Zooms the focused graph to fit the selected nodes. */
+	virtual void ZoomToSelection() {}
+
+	/**
 	 * Jumps to the node for this expression, if possible
 	 */
 	virtual void JumpToExpression(UMaterialExpression* Expression) {};
