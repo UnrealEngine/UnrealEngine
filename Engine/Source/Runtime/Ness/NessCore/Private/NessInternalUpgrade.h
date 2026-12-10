@@ -24,6 +24,7 @@ struct FMidDecomposedTarget;
 struct FMidDecomposition;
 struct FOps;
 struct FPendingOps;
+class FRangeUpgrader;
 struct FSchemaCache;
 class FItemExtractor;
 struct FVersionUpgrades;
@@ -94,10 +95,15 @@ struct FOutParameter
 	FLooseType							Type;
 };
 
-// @return whether an op output or its value injects the listed members into an inner struct, instead of emitting a whole struct
 inline bool IsInjection(FLooseType Type)
 {
-	return Type.SomeMembersParameter && Type.IsStruct() && Type.InnermostType.Struct.IsDecomposed;
+	return Type.SomeMembersParameter && Type.InnermostIsStruct() && Type.InnermostType.Struct.IsDecomposed;
+}
+
+inline FLooseType InnermostOf(FLooseType Type)
+{
+	Type.NumRanges = 0;
+	return Type;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -561,10 +567,25 @@ struct FRoutes
 	EInjection&					GetInjection(uint16 Idx)	{ check(Idx < Split.TotalInjected); return GetInjections()[Idx]; }
 };
 
-// Outer upgrader state for an inner struct that outer ops inject into
+// Upgrades a struct, or range of structs, that outer struct ops inject into.
+// Parks inside the outer upgrader til all injectors close.
+struct FInnerUpgrader
+{
+	bool						bFedOrAbsent = false;	// Feed() is done, or the outer knows that the member never arrives
+
+	virtual ~FInnerUpgrader() = default;
+	virtual void				Feed(FLooseType Type, FLooseValue Value) = 0;				// The member arrived
+	virtual void				Inject(uint8 Injector, const FLooseMember& Injection) = 0;	// Also closes the injector
+	virtual void				Close(uint8 Injector) = 0;
+	virtual void				Supply(EMatch By, uint16 OuterIdx) = 0;
+	virtual FLooseValue			Unpark() = 0;												// @return what remains of the member
+	virtual bool				HasOpenInjectors() const = 0;
+};
+
 struct FParkedInner
 {
-	FInstanceUpgrader*			Upgrader = nullptr;	// Parked in scratch memory until all injectors closed
+	FInnerUpgrader*				Upgrader = nullptr;	// Parked in scratch memory until all injectors closed
+	FParameterId				Name;				// Of the member
 	uint16						VisitDepth = 0;		// Visit() calls into Upgrader on the stack, any of which might close the last injector
 };
 
@@ -585,17 +606,17 @@ struct FStep
 };
 
 // Upgrades a single struct instance a single step
-class FInstanceUpgrader final : public IExtractor
+class FInstanceUpgrader final : public IExtractor, public FInnerUpgrader
 {
 	UE_NONCOPYABLE(FInstanceUpgrader);
 	friend FItemExtractor;
+	friend FRangeUpgrader;
 
 	FBatchContext&					Ctx;
 	const FStep						Step;						// Of Info.Id and Info.Version
 	FInstanceInfo					Info;
 	const FVersionUpgrades*			Current = nullptr;			// Never null. The step's own ops or what an outer linked them into.
 	const uint32					NumNames;
-	bool							bFedOrAbsent = false;		// Feed() is done, or the outer of a parked upgrader knows that its struct never arrives
 	bool							bAnyPartialInputs = false;	// Some "polyary" (>1 inputs) op got an input, Flush() opt
 	uint16							NumFlushed = 0;				// Ops, in flush order, that Flush() has reached. Inputs that reach them are late.
 	uint16							FlushingOp = NoOp;			// Op that Flush() is running, unlike other flushed ops it might still output
@@ -606,16 +627,16 @@ class FInstanceUpgrader final : public IExtractor
 	TArrayView<FParkedInner>		Parked;						// #NumDecompositions for versions that inject or forward injections
 	TArrayView<FLooseMember>		Outcome;					// Indexed by member name. Declared members for the final step, otherwise untyped.
 	TArray<FLooseMember>			Mismatches;
-
 	FRoutes*						Routes = nullptr;			// Null unless an outer extracts from or injects into this
 
+	// Main flow in execution order
 	void							Expect();
 	void							Feed(FLooseMemberReader&& SourceMembers);
 	void							Feed(TConstArrayView<FLooseMember> LooseMembers);
 	void							Feed(FStructMember In);
 	void							Dispatch(FLooseType Type, FLooseValue Value, uint8 MatchFrom);
 	void							Dispatch(FLooseType Type, FLooseValue Value, uint8 MatchFrom, FMatchHelper Helper);
-
+	void							Stash(FLooseType Type, FLooseValue Value);
 	void							Decompose(FLooseType Type, FLooseValue Value, uint16 DecompIdx, uint8 MatchRemainsFrom);
 	void							Decompose(FLooseType Type, FLooseValue Value, const FEnumDecomposition& Decomp);
 	FRangeData						Decompose(FLooseType Type, FLooseRange Value, const FEnumDecomposition& Decomp);
@@ -623,51 +644,55 @@ class FInstanceUpgrader final : public IExtractor
 	void							Decompose(FLooseType Type, FLooseValue Value, const FVersionUpgrades& Decomp, uint16 DecompIdx, uint8 MatchRemainsFrom);
 	void							Decompose(FLooseType Type, FLooseRange Value, const FVersionUpgrades& Decomp, FStep MemberStep, FItemExtractor& To);
 	FStructMember					Decompose(FStructMember Input, const FVersionUpgrades& Decomp, FStep MemberStep, IExtractor& To);
-
-	void							Redispatch(FLooseType Type, FLooseValue Remains, uint8 MatchFrom);
-
-	// Outer side of injection
-	void							Spawn(uint16 DecompIdx, FInstanceInfo InnerInfo);
-	void							Visit(FParkedInner& Inner, TFunctionRef<void(FInstanceUpgrader&)> Call);
-	void							Visit(TFunctionRef<void(FInstanceUpgrader&)> Call); // All parked inners
-	void							Retire(FParkedInner& Inner);
-	void							Route(uint16 DecompIdx, uint8 Injector, const FLooseMember& Injection);
-	void							Pull(uint16 OpIdx);
-	void							Pass(uint16 OpIdx);
-
-	// Inner side of injection
-	void							Inject(uint8 Injector, TConstArrayView<FLooseMember> Members);
-	void							Close(uint8 Injector);
-	bool							Withhold(FMemberMatch Mark, FLooseType Type, FLooseValue Value);
-	void							Release(uint16 InjectIdx);
-	void							Supply(EMatch By, uint16 OuterIdx);
-	void							Settle(uint8 TargetIdx);
-
-	FInjectorRef					FindInnerInjector(uint16 InjectIdx) const;
-	bool							CantArrive(const FParkedInner& Inner) const;
-	bool							CanSpawn(uint16 DecompIdx) const;
-	FStep							FindMemberStep(FDeclId Id, uint16 Version) const;
-	bool							IsWanted(FLooseType Type, FParameterId Name, uint8 MatchFrom) const;
-	FLooseParameter					FindInput(uint16 OpIdx, uint8 InputIdx) const;
-	void							Strand(uint16 OpIdx, FInputDependencies& Deps);
-	
 	FEnumIndexData					Reorder(FEnumeratorData Input, const TSet<FEnumeratorId>& Order, bool bFlagMode);
 	FEnumIndexData					Reorder(FEnumeratorId Flat, const TSet<FEnumeratorId>& Order);
 	FEnumIndexData					Reorder(FEnumeratorIdSet Flags, const TSet<FEnumeratorId>& Order);
+	void							Redispatch(FLooseType Type, FLooseValue Remains, uint8 MatchFrom);
 	virtual void					Take(FDecomposedTarget Target, uint8 TargetIdx, FInstanceInfo Inner, FLooseMember* Members) override;
 	void							Take(FDecomposedTarget Target, FLooseType Type, FLooseValue Value);
 	bool							Extract(FMemberMatch Match, FLooseValue Value);
+	bool							Withhold(FMemberMatch Mark, FLooseType Type, FLooseValue Value);
 	void							Input(FMemberMatch Match, FLooseValue Value);
-	bool							IsFlushed(uint16 OpIdx) const;
-	bool							IsPassed(uint16 OpIdx) const;
-	void							Stash(FLooseType Type, FLooseValue Value);
 	void							Run(FOp Op, const FIn* Inputs);
 	void							Recompose(TArrayView<FOut> Outputs, TConstArrayView<FOutParameter> Expected);
+	void							Recompose(FLooseMember& Output, TConstArrayView<FOutParameter>& InOutParams);
+	bool							Recompose(FLooseValue Struct, TConstArrayView<FOutParameter> Members);
 	FEnumeratorData					Recompose(FEnumIndexData In, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type);
 	void							Recompose(FRangeData Out, uint64 Num, uint8 Depth, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type);
 	void							Flush(uint16 NumOps);
+	void							Strand(uint16 OpIdx, FInputDependencies& Deps);
+	void							Settle(uint8 TargetIdx);
 	FLooseStruct					Finish(EMismatch& OutMismatch);
 	FStructMember					Finish(FParameterId Name);
+
+	// Inject into / extract from parked inners
+	void							Spawn(uint16 DecompIdx, FLooseType Type, FParameterId Name);
+	void							Route(uint16 DecompIdx, uint8 Injector, const FLooseMember& Injection);
+	void							Pull(uint16 OpIdx);
+	void							Pass(uint16 OpIdx);
+	void							Visit(FParkedInner& Inner, TFunctionRef<void(FInnerUpgrader&)> Call);
+	void							Visit(TFunctionRef<void(FInnerUpgrader&)> Call); // All parked inners
+	void							Retire(FParkedInner& Inner);
+
+	// Parked by an outer that injects into / extracts from this
+	virtual void					Feed(FLooseType Type, FLooseValue Value) override;
+	virtual void					Inject(uint8 Injector, const FLooseMember& Injection) override;
+	void							Inject(uint8 Injector, TConstArrayView<FLooseMember> Members);
+	virtual void					Close(uint8 Injector) override;
+	void							Release(uint16 InjectIdx);
+	virtual void					Supply(EMatch By, uint16 OuterIdx) override;
+	virtual FLooseValue				Unpark() override;
+
+	// Queries
+	virtual bool					HasOpenInjectors() const override	{ return !!Routes->OpenInjectors; }
+	bool							CantArrive(const FParkedInner& Inner) const;
+	bool							CanSpawn(uint16 DecompIdx) const;
+	FInjectorRef					FindInnerInjector(uint16 InjectIdx) const;
+	FStep							FindMemberStep(FDeclId Id, uint16 Version) const;
+	bool							IsWanted(FLooseType Type, FParameterId Name, uint8 MatchFrom) const;
+	FLooseParameter					FindInput(uint16 OpIdx, uint8 InputIdx) const;
+	bool							IsFlushed(uint16 OpIdx) const;
+	bool							IsPassed(uint16 OpIdx) const;
 
 	FString							Print(FParameterId Parameter) const;
 	FString							Print(FLooseType Type) const;

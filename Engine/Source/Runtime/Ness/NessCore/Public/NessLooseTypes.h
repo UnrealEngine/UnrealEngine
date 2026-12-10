@@ -261,7 +261,8 @@ enum class EMismatch : uint8
 	Stranded,	// Op input that arrived, but the op never ran since a required input was missing
 	Outdated,	// Struct version is older than the oldest version that can still be upgraded
 	Future,		// Struct version is newer than the latest known version
-	Unknown		// Struct is neither declared nor renamed by its upgrades
+	Unknown,	// Struct is neither declared nor renamed by its upgrades
+	Length		// Members were listed for another number of structs than the range they are written into has, or it is absent
 };
 
 struct FLooseMetadata

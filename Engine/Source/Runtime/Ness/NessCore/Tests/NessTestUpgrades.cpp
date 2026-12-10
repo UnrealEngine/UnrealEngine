@@ -128,6 +128,7 @@ FAnsiStringView	ToStr(EMismatch Mismatch)
 	case EMismatch::Outdated:		return "outdated";
 	case EMismatch::Future:			return "future";
 	case EMismatch::Unknown:		return "unknown";
+	case EMismatch::Length:			return "length of";
 	}
 	return "UNKNOWN MISMATCH";
 }
@@ -3505,6 +3506,263 @@ TEST_CASE_NAMED(FNessUpgradeTest, "System::Ness::Upgrade", "[Ness][SmokeFilter]"
 			CHECK(GetS32(GetLoose(Batch, Batch.Roots[1], "Count")) == 2);
 			CHECK(GetS32(GetLoose(Batch, Batch.Roots[1], "Sum")) == 0);
 			CHECK(GetLoose(Batch, Batch.Roots[1], "Points").GetValue().Meta.Num == 2);
+		});
+	}
+
+	SECTION("Built")
+	{
+		// Test.Cell:	v0 moves X * 10 to V and bumps, v1 is final
+		// Test.Grid:	one version, builds a range of v0 cells and a range of ranges of them from Seed, listing the members of the cells
+		// The built cells are upgraded like any other v0 cell
+		RunUntyped([](FBatchWriter& Batch)
+		{
+			const FStructDeclaration& Grid = Batch.OldTypes.Declare("Test", "Grid", {"Seed"}, {SpecS32}, EMemberPresence::AllowSparse);
+			for (int32 Seed : {3, 0, -1})
+			{
+				FMemberBuilder Members;
+				Members.Add(Grid.MemberNames[0], Seed);
+				Batch.Save(Grid.Id, Batch.Build(Members, Grid));
+			}
+		},
+		[](FTestUpgrades Upgrades)
+		{
+			const FStructDeclaration& Cell = Upgrades.NewTypes.Declare("Test", "Cell", {"V", "Tags"}, {SpecS32, FMemberSpec(ESizeType::S32, SpecS32)}, EMemberPresence::AllowSparse, NoId, 1);
+			const FMemberSpec Cells(ESizeType::S32, FMemberSpec(Cell.Id));
+			Upgrades.NewTypes.Declare("Test", "Grid", {"Cells", "Rows"}, {Cells, FMemberSpec(ESizeType::S32, Cells)}, EMemberPresence::AllowSparse);
+
+			Chronicle(Upgrades.History, {"Test", "Cell"}, 0, [](IOps& Ops)
+			{
+				Ops.Add({"X"_S32}, {"V"_S32}, &Scale<0, 10>);
+				Ops.Bump(1);
+			});
+			Chronicle(Upgrades.History, {"Test", "Grid"}, 0, [](IOps& Ops)
+			{
+				FMemberList X = Ops.ListMembers(FTypename{"Test", "Cell"}, "X"_S32, ~"Tags"_S32s);
+				Ops.Add({"Seed"_S32}, {"Cells"_Structs(X, 0), ~"Rows"_Structs(X, 0).Range()}, [](FIns In, FOuts Out, FContext Ctx)
+				{
+					const int32 Seed = In[0].S32();
+					TOutItems<FOutMembers> Cells = Out[0].StructsMembers(2).New(Seed < 0 ? 2 : Seed, Ctx);
+					if (Seed < 0)
+					{
+						Cells[0] = EmptyStruct; // The second cell is assigned nothing
+					}
+					else if (Seed > 0)
+					{
+						for (int32 Idx = 0; Idx < Seed; ++Idx)
+						{
+							Cells[Idx][0].S32() = Idx + 1;
+						}
+						TFiller<int32> Tags = Cells[0][1].S32s().New(2, Ctx);
+						Tags << 7 << 8;
+
+						TFiller<FOutMembers, 2> Rows = Out[1].Range<FOutMembers, 2>(2).New(2, Ctx);
+						Rows.AddRange().New(1, Ctx)[0][0].S32() = Seed;
+						Rows.AddRange().New(0, Ctx);
+					}
+				});
+			});
+		},
+		[](FUpgradedBatch Batch)
+		{
+			static const auto FindInCell = [](const FUpgradedBatch& Batch, FLooseValue Cell, const char* Name)
+			{
+				return FindLoose(Batch, IndexDecl({"Test", "Cell"}), MakeArrayView64(Cell.Data.Struct.Loose, Cell.Meta.Num), Name);
+			};
+
+			REQUIRE(Batch.Roots.Num() == 3);
+			CHECK(Batch.Roots[0].Fixed);
+			const FLooseMember& Cells = GetLoose(Batch, Batch.Roots[0], "Cells");
+			CHECK(Cells.GetType().InnermostVersion == 1);
+			REQUIRE(Cells.GetValue().Meta.Num == 3);
+			const FLooseValue* Built = Cells.GetValue().Data.Range.Structs.Loose;
+			CHECK(GetS32(GetLoose(FindInCell(Batch, Built[0], "V"))) == 10);
+			const FLooseValue Tags = GetLoose(FindInCell(Batch, Built[0], "Tags")).GetValue();
+			REQUIRE(Tags.Meta.Num == 2);
+			CHECK(static_cast<const int32*>(Tags.Data.Range.Arithmetics.Loose)[1] == 8);
+			CHECK(GetS32(GetLoose(FindInCell(Batch, Built[2], "V"))) == 30);
+			CHECK(FindInCell(Batch, Built[2], "Tags") == nullptr);
+			const FLooseValue Rows = GetLoose(Batch, Batch.Roots[0], "Rows").GetValue();
+			REQUIRE(Rows.Meta.Num == 2);
+			REQUIRE(Rows.Data.Range.Ranges[0].Num == 1);
+			CHECK(GetS32(GetLoose(FindInCell(Batch, Rows.Data.Range.Ranges[0].Data.Structs.Loose[0], "V"))) == 30);
+			CHECK(Rows.Data.Range.Ranges[1].Num == 0);
+
+			// A range without cells is still emitted, a range that the op didn't create isn't
+			CHECK(Batch.Roots[1].Fixed);
+			CHECK(GetLoose(Batch, Batch.Roots[1], "Cells").GetValue().Meta.Num == 0);
+			CHECK(FindLoose(Batch, Batch.Roots[1].Type, TConstArrayView64<FLooseMember>(Batch.Roots[1].Loose), "Rows") == nullptr);
+
+			// A cell that was assigned EmptyStruct is a cell without members. A range can't have a cell that was assigned nothing.
+			CHECK(Batch.Roots[2].Fixed == nullptr);
+			CHECK(Batch.Roots[2].Mismatch == EMismatch::Inners);
+			const FLooseValue Unfilled = GetLoose(Batch, Batch.Roots[2], "Cells").GetValue();
+			CHECK(Unfilled.Meta.Mismatch == EMismatch::Inners);
+			REQUIRE(Unfilled.Meta.Num == 2);
+			CHECK(Unfilled.Data.Range.Structs.Loose[0].Meta.IsSet);
+			CHECK(Unfilled.Data.Range.Structs.Loose[0].Meta.Mismatch == EMismatch::No);
+			for (const FLooseMember& Member : MakeArrayView64(Unfilled.Data.Range.Structs.Loose[0].Data.Struct.Loose, Unfilled.Data.Range.Structs.Loose[0].Meta.Num))
+			{
+				CHECK(!Member);
+			}
+			CHECK(Unfilled.Data.Range.Structs.Loose[1].Meta.Mismatch == EMismatch::Missing);
+		});
+	}
+
+	SECTION("Zipped")
+	{
+		// Test.Mesh: one version, writes a Width into each Mat of its Mats, one per Seed, and its Shadow into every Mat.
+		// Writes go into the mats that are there, they don't create any. It also builds a Grid of mats, which get the Shadow too.
+		RunUntyped([](FBatchWriter& Batch)
+		{
+			const FStructDeclaration& Mat = Batch.OldTypes.Declare("Test", "Mat", {"Slot"}, {SpecS32}, EMemberPresence::AllowSparse);
+			const FStructDeclaration& Mesh = Batch.OldTypes.Declare("Test", "Mesh", {"Seed", "Shadow", "Mats"}, {SpecS32, SpecS32, FMemberSpec(ESizeType::S32, FMemberSpec(Mat.Id))}, EMemberPresence::AllowSparse);
+			struct FSaved { int32 NumMats; int32 Seed; };
+			for (FSaved Saved : {FSaved{2, 2}, FSaved{2, 1}, FSaved{-1, 2}})
+			{
+				FMemberBuilder Members;
+				Members.Add(Mesh.MemberNames[0], Saved.Seed);
+				Members.Add(Mesh.MemberNames[1], 5);
+				if (Saved.NumMats >= 0)
+				{
+					FStructRangeBuilder Mats(Saved.NumMats);
+					for (int32 Idx = 0; Idx < Saved.NumMats; ++Idx)
+					{
+						Mats[Idx].Add(Mat.MemberNames[0], Idx + 1);
+					}
+					Members.AddRange(Mesh.MemberNames[2], Batch.BuildRange(Mats, Mat));
+				}
+				Batch.Save(Mesh.Id, Batch.Build(Members, Mesh));
+			}
+		},
+		[](FTestUpgrades Upgrades)
+		{
+			const FStructDeclaration& Mat = Upgrades.NewTypes.Declare("Test", "Mat", {"Slot", "Width", "Shadow"}, {SpecS32, SpecS32, SpecS32}, EMemberPresence::AllowSparse);
+			const FMemberSpec Mats(ESizeType::S32, FMemberSpec(Mat.Id));
+			Upgrades.NewTypes.Declare("Test", "Mesh", {"Mats", "Grid"}, {Mats, FMemberSpec(ESizeType::S32, Mats)}, EMemberPresence::AllowSparse);
+
+			Chronicle(Upgrades.History, {"Test", "Mesh"}, 0, [](IOps& Ops)
+			{
+				FStructId Mat = Ops.NameStruct({"Test", "Mat"});
+				Ops.Add({"Seed"_S32}, {"Mats"_Structs(Ops.ListSomeMembers(Mat, "Width"_S32)), "Grid"_Structs(Ops.ListMembers(Mat, "Slot"_S32)).Range()}, [](FIns In, FOuts Out, FContext Ctx)
+				{
+					TOutItems<FOutMembers> Widths = Out[0].StructsMembers(1).New(In[0].S32(), Ctx);
+					for (int32 Idx = 0; Idx < In[0].S32(); ++Idx)
+					{
+						Widths[Idx][0].S32() = 10 * (Idx + 1);
+					}
+
+					// One range of Seed mats, one without mats and one with one mat
+					TFiller<FOutMembers, 2> Grid = Out[1].Range<FOutMembers, 2>(1).New(3, Ctx);
+					for (FOutMembers Cell : Grid.AddRange().New(In[0].S32(), Ctx))
+					{
+						Cell[0].S32() = 1;
+					}
+					Grid.AddRange().New(0, Ctx);
+					Grid.AddRange().New(1, Ctx)[0][0].S32() = 2;
+				});
+				FMemberList Shadow = Ops.ListSomeMembers(Mat, "Shadow"_S32);
+				Ops.Add({"Shadow"_S32, ~"Mats"_StructsNum(Mat), "Grid"_StructsNum(Mat).Range()}, {~"Mats"_Structs(Shadow), "Grid"_Structs(Shadow).Range()}, [](FIns In, FOuts Out, FContext Ctx)
+				{
+					if (TOptional<uint64> Num = In[1].OptStructsNum())
+					{
+						for (FOutMembers Mat : Out[0].StructsMembers(1).New(*Num, Ctx))
+						{
+							Mat[0].S32() = In[0].S32();
+						}
+					}
+
+					TInStructsNum<2> RangeNums = In[2].StructsNum<2>();
+					TFiller<FOutMembers, 2> Grid = Out[1].Range<FOutMembers, 2>(1).New(RangeNums.Num(), Ctx);
+					for (uint64 Num : RangeNums)
+					{
+						for (FOutMembers Cell : Grid.AddRange().New(Num, Ctx))
+						{
+							Cell[0].S32() = In[0].S32();
+						}
+					}
+				});
+			});
+		},
+		[](FUpgradedBatch Batch)
+		{
+			static const auto CountStopped = [](const FUpgradedInstance& Root)
+			{
+				int32 Out = 0;
+				for (const FLooseMember& Member : Root.Loose)
+				{
+					Out += GetMismatch(Member) == EMismatch::Length;
+				}
+				return Out;
+			};
+			static const auto FindStopped = [](const FUpgradedInstance& Root) -> const FLooseMember*
+			{
+				for (const FLooseMember& Member : Root.Loose)
+				{
+					if (GetMismatch(Member) == EMismatch::Length)
+					{
+						return &Member;
+					}
+				}
+				return nullptr;
+			};
+			static const auto FindInMat = [](const FUpgradedBatch& Batch, FLooseValue Mats, int32 Idx, const char* Name)
+			{
+				const FLooseValue Mat = Mats.Data.Range.Structs.Loose[Idx];
+				return FindLoose(Batch, IndexDecl({"Test", "Mat"}), MakeArrayView64(Mat.Data.Struct.Loose, Mat.Meta.Num), Name);
+			};
+			static const auto GetInMat = [](const FUpgradedBatch& Batch, FLooseValue Mats, int32 Idx, const char* Name)
+			{
+				return GetS32(GetLoose(FindInMat(Batch, Mats, Idx, Name)));
+			};
+
+			REQUIRE(Batch.Roots.Num() == 3);
+			CHECK(Batch.Roots[0].Fixed);
+			const FLooseValue Mats = GetLoose(Batch, Batch.Roots[0], "Mats").GetValue();
+			REQUIRE(Mats.Meta.Num == 2);
+			CHECK(GetInMat(Batch, Mats, 1, "Slot") == 2);
+			CHECK(GetInMat(Batch, Mats, 0, "Width") == 10);
+			CHECK(GetInMat(Batch, Mats, 1, "Width") == 20);
+			CHECK(GetInMat(Batch, Mats, 0, "Shadow") == 5);
+			CHECK(GetInMat(Batch, Mats, 1, "Shadow") == 5);
+			const FLooseValue Grid = GetLoose(Batch, Batch.Roots[0], "Grid").GetValue();
+			REQUIRE((Grid.Meta.Num == 3 && Grid.Data.Range.Ranges[0].Num == 2 && Grid.Data.Range.Ranges[1].Num == 0 && Grid.Data.Range.Ranges[2].Num == 1));
+			const FLooseValue Cells = {{}, {.Range = Grid.Data.Range.Ranges[0].Data}};
+			CHECK(GetInMat(Batch, Cells, 0, "Slot") == 1);
+			CHECK(GetInMat(Batch, Cells, 0, "Shadow") == 5);
+			CHECK(GetInMat(Batch, Cells, 1, "Shadow") == 5);
+			const FLooseValue LastCells = {{}, {.Range = Grid.Data.Range.Ranges[2].Data}};
+			CHECK(GetInMat(Batch, LastCells, 0, "Slot") == 2);
+			CHECK(GetInMat(Batch, LastCells, 0, "Shadow") == 5);
+
+			// One width for two mats stops the width as a mismatch. The mats still get the shadow.
+			CHECK(Batch.Roots[1].Fixed == nullptr);
+			CHECK(CountStopped(Batch.Roots[1]) == 1);
+			const FLooseValue Unwidened = GetLoose(Batch, Batch.Roots[1], "Mats").GetValue();
+			REQUIRE(Unwidened.Meta.Num == 2);
+			for (int32 Idx : {0, 1})
+			{
+				CHECK(FindInMat(Batch, Unwidened, Idx, "Width") == nullptr);
+				CHECK(GetInMat(Batch, Unwidened, Idx, "Shadow") == 5);
+			}
+			const FLooseValue StoppedWidth = GetLoose(FindStopped(Batch.Roots[1])).GetValue();
+			REQUIRE(StoppedWidth.Meta.Num == 1);
+			CHECK(GetInMat(Batch, StoppedWidth, 0, "Width") == 10);
+
+			// Without mats there is nothing to write into. The widths stop as a mismatch and the shadow only reaches the grid.
+			CHECK(Batch.Roots[2].Fixed == nullptr);
+			CHECK(CountStopped(Batch.Roots[2]) == 1);
+			const FLooseMember& Stopped = GetLoose(Batch, Batch.Roots[2], "Mats");
+			CHECK(GetMismatch(Stopped) == EMismatch::Length);
+			REQUIRE(Stopped.GetValue().Meta.Num == 2);
+			for (int32 Idx : {0, 1})
+			{
+				CHECK(Stopped.GetValue().Data.Range.Structs.Loose[Idx].Meta.IsSet);
+				CHECK(GetInMat(Batch, Stopped.GetValue(), Idx, "Width") == 10 * (Idx + 1));
+			}
+			const FLooseValue ShadowedGrid = GetLoose(Batch, Batch.Roots[2], "Grid").GetValue();
+			REQUIRE((ShadowedGrid.Meta.Num == 3 && ShadowedGrid.Data.Range.Ranges[0].Num == 2));
+			const FLooseValue ShadowedCells = {{}, {.Range = ShadowedGrid.Data.Range.Ranges[0].Data}};
+			CHECK(GetInMat(Batch, ShadowedCells, 1, "Shadow") == 5);
 		});
 	}
 

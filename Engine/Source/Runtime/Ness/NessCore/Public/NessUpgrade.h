@@ -281,6 +281,16 @@ inline constexpr FStructLiteral operator ""_Struct(const char* Name, std::size_t
 inline constexpr FStructLiteral operator ""_Structs(const char* Name, std::size_t Len)	{ return { {Name, Len}, 1 }; }
 inline constexpr FStructLiteral SuperStruct = { {nullptr, 0}, 0 };
 
+struct FStructsNumLiteral : FMemberLiteral
+{
+	inline FParameter operator()(FStructId Id, uint16 Version = 0) const
+	{
+		return MakeParam(1, InnermostDecomposedStruct, {FInnerId(Id), Version, 0, EAccess::CopySomeMembers});
+	}
+};
+// Get range num(s) only, e.g. to inject members into each struct of a range. Use .Range() for a nested range.
+inline constexpr FStructsNumLiteral operator ""_StructsNum(const char* Name, std::size_t Len)	{ return { {Name, Len} }; }
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FDestructureLiteral : FMemberLiteral
@@ -330,6 +340,7 @@ struct FItems
 	FLooseType			Type;
 	FLooseNestedRange	Value;
 	uint16				NumNamed;
+	bool				bSet = true;	// False for the items of an input range that isn't set
 };
 
 template<typename T, uint8 N = 1>
@@ -337,10 +348,10 @@ struct TInItems : protected FItems
 {
 	TInItems(FItems Items) : FItems(Items) { check(Items.Type.NumRanges == N-1); }
 	using Iterator = TInIt<T, N>::Type;
-	friend TOutRange<T,N>;
+	template<typename, uint8> friend struct TOutRange;
 
 	uint64				Num() const							{ return Value.Num; }
-	auto&&				operator[](uint64 Idx) const		{ check(Idx < Value.Num); return *Iterator(*this, Idx); }
+	auto				operator[](uint64 Idx) const		{ check(Idx < Value.Num); return *Iterator(*this, Idx); }
 	Iterator			begin() const						{ return Iterator(*this, 0); }
 	Iterator			end() const							{ return Iterator(*this, Value.Num); }
 };
@@ -348,6 +359,7 @@ struct TInItems : protected FItems
 struct FOutItems : FItems
 {
 	FLooseMember& Owner; // Only needed to RecordDynamicType
+	const FOutParameter* Members; // Only needed by nested ranges of structs with listed members
 };
 
 template<typename T, uint8 N = 1>
@@ -375,10 +387,16 @@ public:
 	~TFiller() { check(Pos == Super::Num()); }
 	
 	template<typename InT>
-	TFiller&			operator<<(InT InItem)
+	TFiller&			operator<<(InT InItem) requires (N == 1)
 	{
 		Super::operator[](Pos++) = InItem;
 		return *this;
+	}
+	
+	// Get the next range inside the range, to assign or create with New()
+	auto				AddRange() requires (N > 1)
+	{
+		return Super::operator[](Pos++);
 	}
 	
 	template<typename InT>
@@ -404,7 +422,7 @@ struct FInRange
 	FLooseValue			Value;
 	uint16				NumNamed;
 
-	FItems				Items() const { return {ItemOf(Type), {Value.Meta.Num, Value.Data.Range}, NumNamed}; }
+	FItems				Items() const { return {ItemOf(Type), {Value.Meta.Num, Value.Data.Range}, NumNamed, !!Value.Meta.IsSet}; }
 };
 
 #if DO_CHECK
@@ -417,7 +435,7 @@ inline void CheckRangeType(FLooseType Type, uint16 NumNamed, FInnermostType Inne
 template<typename T, uint8 N = 1>
 struct TInRange : protected FInRange
 {
-	friend TOutRange<T,N>;
+	template<typename, uint8> friend struct TOutRange;
 	TInRange(FLooseMember I, uint16 NumNamed) : FInRange({I.GetType(), I.GetValue(), NumNamed})	{ CheckRangeType(Type, NumNamed, ReflectItem<T>, N);	}
 	uint64							Num() const			{ return Value.Meta.Num; }
 	TInItems<T, N>					Items() const		{ return FInRange::Items(); }
@@ -433,18 +451,55 @@ struct TOptionalInRange : protected FInRange
 	TInItems<T, N>					Items() const		{ check(Value); return FInRange::Items(); }
 };
 
+// How many structs each range has, for a "_StructsNum" input with N ranges
+template<uint8 N>
+class TInStructsNum
+{
+	friend TInStructsNum<N + 1>;
+	FLooseNestedRange	Value;
+
+	explicit TInStructsNum(FLooseNestedRange In) : Value(In) {}
+	static uint64				Get(const FLooseNestedRange* It) requires (N == 2)	{ return It->Num; }
+	static TInStructsNum<N - 1>	Get(const FLooseNestedRange* It) requires (N > 2)	{ return TInStructsNum<N - 1>(*It); }
+
+	struct FIterator
+	{
+		const FLooseNestedRange* It;
+
+		auto			operator*() const					{ return TInStructsNum::Get(It); }
+		FIterator&		operator++()						{ ++It; return *this; }
+		bool			operator!=(FIterator O) const		{ return It != O.It; }
+	};
+
+public:
+	explicit TInStructsNum(const FLooseMember& In)
+	: Value{In.GetValue().Meta.Num, In.GetValue().Data.Range}
+	{
+		checkf(In && In.GetType().NumRanges == N && In.GetType().InnermostType == InnermostDecomposedStruct, TEXT("Parameter is unset or isn't a _StructsNum with %d ranges"), N);
+	}
+
+	uint64				Num() const							{ return Value.Num; }
+	auto				operator[](uint64 Idx) const requires (N > 1)	{ check(Idx < Value.Num); return Get(Value.Data.Ranges + Idx); }
+	FIterator			begin() const requires (N > 1)		{ return {Value.Data.Ranges}; }
+	FIterator			end() const requires (N > 1)		{ return {Value.Data.Ranges + Value.Num}; }
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FOutRange
 {
-	FLooseMember&					Out;
+	FLooseMember&					Out;		// Output that is the range, or that the range is inside
 	const uint16					NumNamed;
+	FLooseNestedRange* const		ParentItem;	// The range if it is inside the output, otherwise null
+	const FOutParameter* const		Members;	// Listed members of each struct, null if none or the output is already set
 
-	FOutRange(FLooseMember& O, uint16 N) : Out(O), NumNamed(N) {}
+	UE_API FOutRange(FLooseMember& O, uint16 N);
+	FOutRange(FLooseMember& O, uint16 N, FLooseNestedRange* InParentItem, const FOutParameter* InMembers) : Out(O), NumNamed(N), ParentItem(InParentItem), Members(InMembers) {}
 
 	UE_API void						Set(const FInRange& In);
-	UE_API void						Set(FLooseNestedRange Value);
-	UE_API FRangeData				NewNested(uint64 Num, FContext Ctx) const;
+	UE_API void						Set(const FItems& In, uint8 NumRanges);
+	UE_API void						Set(FLooseNestedRange Value, bool bSet = true);
+	UE_API FRangeData				NewRanges(uint64 Num, FContext Ctx) const;
 	UE_API FRangeData				NewStructs(uint64 Num, FContext Ctx)  const;
 	UE_API FRangeData				NewMembers(uint64 Num, FContext Ctx) const;
 	UE_API FRangeData				NewEnums(uint64 Num, FContext Ctx) const;
@@ -453,10 +508,12 @@ struct FOutRange
 	UE_API FRangeData				NewBools(uint64 Num, FContext Ctx) const;
 	UE_API FRangeData				NewArithmetics(uint64 Num, FContext Ctx, uint32 SizeOf) const;
 	template<typename T> FRangeData	NewItems(uint64 Num, FContext Ctx) const;
-	FOutItems						SetItems(FLooseNestedRange Value)
+	FOutItems						SetItems(FLooseNestedRange Value, uint8 NumRanges)
 	{
 		Set(Value);
-		return {{ItemOf(Out.GetType()), Value, NumNamed}, Out};
+		FLooseType ItemType = Out.GetType();
+		ItemType.NumRanges = NumRanges - 1;
+		return {{ItemType, Value, NumNamed}, Out, Members};
 	}
 };
 
@@ -474,15 +531,24 @@ FRangeData FOutRange::NewItems(uint64 Num, FContext Ctx) const
 	else static_assert(!sizeof(T), "Illegal item type");
 }
 
+// Input item type that a range of T output items can be assigned from
+template<typename T> struct TInItemOf		{ using Type = T; };
+template<> struct TInItemOf<FOutBoolItem>	{ using Type = bool; };
+template<> struct TInItemOf<FOutStruct>		{ using Type = FInStruct; };
+template<> struct TInItemOf<FOutEnumItem>	{ using Type = FInEnum; };
+
 template<typename T, uint8 N>
 struct TOutRange : protected FOutRange
 {
+	using InItemT = TInItemOf<T>::Type;
+
 	TOutRange(FLooseMember& O, uint16 NumNamed) : FOutRange(O, NumNamed) { CheckRangeType(Out.GetType(), NumNamed, ReflectItem<T>, N); }
+	TOutRange(FLooseMember& Owner, FLooseType Type, uint16 NumNamed, FLooseNestedRange& Nested, const FOutParameter* InMembers) : FOutRange(Owner, NumNamed, &Nested, InMembers) { CheckRangeType(Type, NumNamed, ReflectItem<T>, N); }
 	
-	void				operator=(const TInRange<T, N>& In)	{ Set(In); }
-	void				operator=(TInItems<T, N> Items)	{ Set(Items); }
-	TOutItems<T, N>		New(uint64 Num, FContext Ctx) requires (N>1)	{ return SetItems({Num, NewNested(Num, Ctx)}); }
-	TOutItems<T, N>		New(uint64 Num, FContext Ctx) requires (N==1)	{ return SetItems({Num, NewItems<T>(Num, Ctx)}); }
+	void				operator=(const TInRange<InItemT, N>& In)	{ Set(In); }
+	void				operator=(TInItems<InItemT, N> Items)		{ Set(Items, N); }
+	TOutItems<T, N>		New(uint64 Num, FContext Ctx) requires (N>1)	{ return SetItems({Num, NewRanges(Num, Ctx)}, N); }
+	TOutItems<T, N>		New(uint64 Num, FContext Ctx) requires (N==1)	{ return SetItems({Num, NewItems<T>(Num, Ctx)}, N); }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -527,6 +593,9 @@ public:
 	TInRange<char8_t>									Str() const								{ return Range<char8_t>(); }
 	TInRange<FInStruct>									Structs() const							{ return Range<FInStruct>(); }
 	TInRange<FInMembers>								StructsMembers(uint16 NumNamed) const	{ return Range<FInMembers>(NumNamed); }
+	uint64												StructsNum() const						{ return TInStructsNum<1>(*this).Num(); }
+	template<uint8 N> requires (N > 1)
+	TInStructsNum<N>									StructsNum() const						{ return TInStructsNum<N>(*this); }
 	TInRange<FInEnum>									Enums() const							{ return Range<FInEnum>(); }
 	TInRange<FInEnumerator>								Enumerators(uint16 NumNamed) const		{ return Range<FInEnumerator>(NumNamed); }
 	TInRange<FInEnumeratorCopy>							EnumeratorCopies(uint16 NumNamed) const	{ return Range<FInEnumeratorCopy>(NumNamed); }
@@ -546,6 +615,9 @@ public:
 	TOptional<char8_t>									OptC8() const							{ return AsOpt<char8_t>(); }
 	UE_API FInStruct									OptStruct() const;
 	UE_API FInMembers									OptStructMembers() const;
+	TOptional<uint64>									OptStructsNum() const					{ return *this ? TOptional<uint64>(StructsNum()) : NullOpt; }
+	template<uint8 N> requires (N > 1)
+	TOptional<TInStructsNum<N>>							OptStructsNum() const					{ return *this ? TOptional<TInStructsNum<N>>(StructsNum<N>()) : NullOpt; }
 
 private:	
 	template<Arithmetic T>
@@ -950,7 +1022,7 @@ struct FInEnumeratorIt : TItemIt<const FEnumLooseData>
 
 struct FOutEnumeratorIt : TItemIt<FEnumLooseData>
 {
-	FOutEnumeratorIt(FItems Items, uint64 Idx) : TItemIt(Items, Items.Value.Data.Enums.Loose + Idx) { checkSlow(Type.InnermostType == InnermostDecomposedFlatEnum && !Type.IsRange() && NumNamed > 0 && NumNamed < 64); }
+	FOutEnumeratorIt(FItems Items, uint64 Idx) : TItemIt(Items, Items.Value.Data.Enums.Loose + Idx) { checkSlow(Type.InnermostType == InnermostDecomposedFlatEnum && !Type.IsRange() && NumNamed > 0); }
 	FOutEnumeratorItem operator*() const { return FOutEnumeratorItem(It->Decomposed.Flat, NumNamed); }
 };
 
@@ -976,8 +1048,11 @@ struct TInNestedRangeIt : TItemIt<const FLooseNestedRange>
 template<typename T, uint8 N>
 struct TOutNestedRangeIt : TItemIt<FLooseNestedRange>
 {
-	TOutNestedRangeIt(FItems Items, uint64 Idx) : TItemIt(Items, Items.Value.Data.Ranges + Idx) { checkSlow(Type.NumRanges == N-1); }
-	TOutItems<T, N-1> operator*() const { return FItems{ItemOf(Type), *It, NumNamed}; }
+	TOutNestedRangeIt(FOutItems Items, uint64 Idx) : TItemIt(Items, Items.Value.Data.Ranges + Idx), Owner(Items.Owner), Members(Items.Members) { checkSlow(Type.NumRanges == N-1); } //-V1041
+	TOutRange<T, N-1> operator*() const { return TOutRange<T, N-1>(Owner, Type, NumNamed, *It, Members); }
+private:
+	FLooseMember& Owner;
+	const FOutParameter* Members;
 };
 
 template<typename T, uint8 N> requires(N==1) struct TInIt<T,N>	{ static_assert(!sizeof(T), "Illegal in item type"); };
@@ -993,7 +1068,7 @@ template<> struct TOutIt<FOutStruct,1>							{ using Type = FOutStructIt; };
 template<> struct TInIt<FInAny,1>								{ using Type = FInAnyIt; };
 template<> struct TOutIt<FOutAny,1>								{ using Type = FOutAnyIt; };
 template<> struct TInIt<FInMembers,1>							{ using Type = FInMemberIt; };
-template<> struct TOutIt<FInMembers,1>							{ using Type = FOutMemberIt; };
+template<> struct TOutIt<FOutMembers,1>							{ using Type = FOutMemberIt; };
 template<> struct TInIt<FInEnum,1>								{ using Type = FInEnumIt; };
 template<> struct TOutIt<FOutEnumItem,1>						{ using Type = FOutEnumIt; };
 template<> struct TInIt<FInEnumerator,1>						{ using Type = FInEnumeratorIt; };
