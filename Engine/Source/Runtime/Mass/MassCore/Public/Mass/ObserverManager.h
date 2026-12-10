@@ -237,8 +237,9 @@ public:
 	}
 
 	/**
-	 * @return true while at least one FObserverLock (or its FCreationContext wrapper) is alive.
+	 * @return true while at least one FObserverLock (or its FCreationContext wrapper) is alive and attached.
 	 *	Additive notifications are then buffered until the last holder goes out of scope; see OnCompositionChanged for removals.
+	 *	DeInitialize detaches a live lock: it no longer counts here, and its release sends nothing.
 	 */
 	bool IsLocked() const
 	{

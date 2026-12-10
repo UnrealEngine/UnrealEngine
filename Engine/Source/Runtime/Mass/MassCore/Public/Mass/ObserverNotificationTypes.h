@@ -443,7 +443,10 @@ namespace UE::Mass
 
 			TArray<FBufferedNotification> BufferedNotifications;
 
-			/** Point to outer EntityManager. Used to obtain ObserverManager in type's destructor*/
+			/**
+			 * Point to outer EntityManager. Used to obtain ObserverManager in type's destructor.
+			 * FMassObserverManager::DeInitialize resets it to detach a live lock, so the destructor sends nothing.
+			 */
 			TWeakPtr<FMassEntityManager> WeakEntityManager;
 
 			FTransactionallySafeCriticalSection NotificationLock;

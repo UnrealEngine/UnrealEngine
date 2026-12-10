@@ -313,6 +313,22 @@ FMassObserverManager::~FMassObserverManager()
 
 void FMassObserverManager::DeInitialize()
 {
+	// The owner has emptied the entity storage the lock's Create replays read, and a re-initialized manager must not inherit the lock.
+	// Detached, ~FObserverLock and ~FCreationContext find no manager to pin and drop what the lock buffered.
+	const TSharedPtr<FObserverLock> Lock = ActiveObserverLock.Pin();
+	ensureMsgf(LocksCount == (Lock.IsValid() ? 1 : 0)
+		, TEXT("%hs: lock count %d does not match the %d live lock(s); GetOrMakeObserverLock makes a lock only once the active one has expired.")
+		, __FUNCTION__, LocksCount, Lock.IsValid() ? 1 : 0);
+	if (Lock)
+	{
+		UE_LOGF(LogMass, Log, "%hs: an observer lock is still alive in %ls; it is detached and the notifications it buffered are dropped."
+			, __FUNCTION__, *GetPathNameSafe(EntityManager.GetOwner()));
+		Lock->WeakEntityManager.Reset();
+	}
+	ActiveObserverLock.Reset();
+	ActiveCreationContext.Reset();
+	LocksCount = 0;
+
 	if (ParkedUnloadManifest)
 	{
 		// settled as applied before unregistering (the maps it would prune are emptied wholesale below); a

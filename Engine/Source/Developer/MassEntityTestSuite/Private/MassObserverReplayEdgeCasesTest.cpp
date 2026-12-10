@@ -107,6 +107,58 @@ struct FCreationContextCoversOnlyItsOwnEntities : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FCreationContextCoversOnlyItsOwnEntities, "System.Mass.Observer.Replay.CreationContextCoversOnlyItsOwnEntities");
 
+// Reaching the end is part of the evidence where DO_CHECK is enabled:
+// a lock still attached at its release replays its single-handle Create entry into the emptied entity storage, failing its initialization check.
+struct FLockHeldAcrossDeinitialize : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		bool bLockedBeforeDeinitialize = false;
+		bool bLockedAfterDeinitialize = true;
+		bool bFreshLockAfterDeinitialize = false;
+		{
+			TSharedRef<FMassObserverManager::FObserverLock> ObserversLock = EntityManager->GetOrMakeObserversLock();
+			EntityManager->CreateEntity(FloatsArchetype);
+			bLockedBeforeDeinitialize = EntityManager->GetObserverManager().IsLocked();
+			EntityManager->Deinitialize();
+			bLockedAfterDeinitialize = EntityManager->GetObserverManager().IsLocked();
+			// what a re-initialized manager would get: a new lock, not the one held across Deinitialize
+			TSharedRef<FMassObserverManager::FObserverLock> LockAfterDeinitialize = EntityManager->GetOrMakeObserversLock();
+			bFreshLockAfterDeinitialize = (&LockAfterDeinitialize.Get() != &ObserversLock.Get());
+		}
+		AITEST_TRUE("The held lock is the manager's active lock before Deinitialize", bLockedBeforeDeinitialize);
+		AITEST_FALSE("Deinitialize detaches the live observer lock", bLockedAfterDeinitialize);
+		AITEST_TRUE("A lock requested after Deinitialize is not the detached one", bFreshLockAfterDeinitialize);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FLockHeldAcrossDeinitialize, "System.Mass.Observer.Replay.LockHeldAcrossDeinitialize");
+
+struct FCreationContextHeldAcrossDeinitialize : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		bool bLockedBeforeDeinitialize = false;
+		bool bLockedAfterDeinitialize = true;
+		bool bFreshContextAfterDeinitialize = false;
+		{
+			TArray<FMassEntityHandle> Entities;
+			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(FloatsArchetype, 2, Entities);
+			bLockedBeforeDeinitialize = EntityManager->GetObserverManager().IsLocked();
+			EntityManager->Deinitialize();
+			bLockedAfterDeinitialize = EntityManager->GetObserverManager().IsLocked();
+			// released first, through ReleaseCreationHandle and an empty Create replay on the deinitialized manager
+			TSharedRef<FMassEntityManager::FEntityCreationContext> ContextAfterDeinitialize = EntityManager->GetOrMakeCreationContext();
+			bFreshContextAfterDeinitialize = (&ContextAfterDeinitialize.Get() != &CreationContext.Get());
+		}
+		AITEST_TRUE("The creation context holds the manager's active lock before Deinitialize", bLockedBeforeDeinitialize);
+		AITEST_FALSE("Deinitialize detaches the creation context's observer lock", bLockedAfterDeinitialize);
+		AITEST_TRUE("A creation context requested after Deinitialize is not the detached one", bFreshContextAfterDeinitialize);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCreationContextHeldAcrossDeinitialize, "System.Mass.Observer.Replay.CreationContextHeldAcrossDeinitialize");
+
 } // namespace UE::Mass::Test::ObserverReplayEdgeCases
 
 UE_ENABLE_OPTIMIZATION_SHIP

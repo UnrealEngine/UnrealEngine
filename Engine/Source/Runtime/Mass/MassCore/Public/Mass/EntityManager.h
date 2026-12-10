@@ -350,6 +350,7 @@ public:
 	/**
 	 * Fetches the observers lock hosted by FMassObserverManager, creating one if none is active.
 	 * While the lock is alive, observer notifications are buffered and sent out when its last FMassObserverManager::FObserverLock holder goes away.
+	 * A lock still held when the manager deinitializes is detached and drops what it buffered.
 	 * Lock observers when an entity is configured through several operations and its observers should run once, after all of them.
 	 *
 	 * Without a lock, Remove observers run before the removal and can read the data about to be removed.
