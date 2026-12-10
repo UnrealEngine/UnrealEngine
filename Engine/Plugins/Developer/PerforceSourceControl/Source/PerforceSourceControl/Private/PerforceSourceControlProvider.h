@@ -112,6 +112,18 @@ public:
 
 	void ResetPersistentConnection();
 
+	/**
+	 * Take an idle connection that was established with the same connection info from the pool used by async commands.
+	 * Returns null if there is none, in which case the caller needs to form a new connection. Thread safe.
+	 */
+	TUniquePtr<FPerforceConnection> AcquirePooledConnection(const FPerforceConnectionInfo& InConnectionInfo);
+
+	/** Hand a connection that is no longer needed back to the pool. It is disconnected instead if it can't be reused. Thread safe. */
+	void ReleasePooledConnection(TUniquePtr<FPerforceConnection> InConnection);
+
+	/** Disconnect all pooled connections. Thread safe. */
+	void ClearPooledConnections();
+
 	/** Get the persistent connection, if any */
 	class FPerforceConnection* GetPersistentConnection()
 	{
@@ -199,6 +211,26 @@ private:
 
 	/** A pointer to the persistent P4 connection for synchronous operations */
 	TUniquePtr<FPerforceConnection> PersistentConnection;
+
+	/** Idle connections that async commands can reuse, most recently used last */
+	struct FPooledConnection
+	{
+		TUniquePtr<FPerforceConnection> Connection;
+		double ReleaseTime = 0.0;
+	};
+	TArray<FPooledConnection> PooledConnections;
+	FCriticalSection PooledConnectionsLock;
+
+	/** Set by Close so that async commands still running do not return their connection to the pool afterwards. Guarded by PooledConnectionsLock. */
+	bool bPoolClosed = false;
+
+	/**
+	 * The most idle connections kept for reuse by async commands. 0 disables pooling.
+	 * Set once during construction, so it is safe to read from any thread.
+	 * Only the default provider pools unless overridden, because providers created for other owners
+	 * (e.g. virtualization) are not necessarily ticked, so their idle connections would not be closed on time.
+	 */
+	int32 MaxPooledConnections = 0;
 
 	/** State cache */
 	TMap<FString, TSharedRef<class FPerforceSourceControlState, ESPMode::ThreadSafe> > StateCache;

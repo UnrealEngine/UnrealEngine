@@ -118,6 +118,15 @@ public:
 	/** Returns true if connection is currently active */
 	bool IsValidConnection();
 
+	/**
+	 * Checks that the server still answers on this connection, for connections that sat idle in a pool.
+	 * Also refreshes the client root, which may have changed on the server since the connection was formed.
+	 * Errors are not reported, a failure just means the connection should be discarded.
+	 *
+	 * @return true if the connection can be used
+	 */
+	bool Revalidate();
+
 	/** Returns true if file is ignored through p4ignore */
 	bool IsIgnored(const FString& InFile);
 
@@ -183,6 +192,9 @@ public:
 	 */
 	FString GetUser();
 
+	/** The credentials this connection was established with */
+	const FPerforceConnectionInfo& GetConnectionInfo() const { return ConnectionInfo; }
+
 public:
 	
 	/** Perforce API client object */
@@ -201,6 +213,12 @@ public:
 	double LatestCommunicateTime;
 
 private:
+	/** Sets ClientRoot from the value reported by the server, normalized so that it ends with a separator or is null */
+	void SetClientRoot(const FString& InClientRoot);
+
+	/** The credentials this connection was established with */
+	FPerforceConnectionInfo ConnectionInfo;
+
 	/** The source control provider that the connection is working from */
 	FPerforceSourceControlProvider& SCCProvider;
 };
@@ -227,7 +245,8 @@ public:
 	FScopedPerforceConnection( EConcurrency::Type InConcurrency, FPerforceSourceControlProvider& SCCProvider);
 
 	/**
-	 * Destructor - disconnect if this is a temporary connection
+	 * Destructor - temporary connections are returned to the provider's pool of idle connections
+	 * for reuse by a later command or disconnected if they cannot be reused
 	 */
 	~FScopedPerforceConnection();
 
@@ -250,6 +269,9 @@ private:
 private:
 	/** The perforce connection we are using */
 	FPerforceConnection* Connection;
+
+	/** The provider the connection came from and is returned to */
+	FPerforceSourceControlProvider* Provider;
 
 	/** The concurrency of this connection */
 	EConcurrency::Type Concurrency;

@@ -40,6 +40,33 @@ namespace
 		TEXT("The number of seconds a perforce connection will be kept open without activity before being automatically disconnected"),
 		ECVF_Default);
 
+	/** Amount of seconds a connection returned to the pool by an async command can wait to be reused by another command.
+	 * Server side timeouts can silently close connections that sit idle for long, so this is kept short.
+	 * 0 disables the pool and every async command forms and closes its own connection.
+	 */
+	static TAutoConsoleVariable<float> CVarPooledConnectionMaxIdleSeconds(
+		TEXT("SourceControl.Perforce.PooledConnectionMaxIdleSeconds"),
+		30.0f,
+		TEXT("The number of seconds a perforce connection used by an async command is kept for reuse by later commands. 0 disables reuse."),
+		ECVF_Default);
+
+	/** Safe to call from any thread, as async commands release their connections from worker threads */
+	float GetPooledConnectionMaxIdleSeconds()
+	{
+		return CVarPooledConnectionMaxIdleSeconds.GetValueOnAnyThread();
+	}
+
+	/** The default for the most idle connections kept for reuse by the default provider. Other providers don't pool unless configured to. */
+	constexpr int32 DefaultMaxPooledConnections = 4;
+
+	bool AreConnectionInfosEqual(const FPerforceConnectionInfo& A, const FPerforceConnectionInfo& B)
+	{
+		// FString's == is case-insensitive, but perforce names can be case sensitive so a case only change must not reuse the old connection
+		auto Same = [](const FString& Left, const FString& Right) { return Left.Equals(Right, ESearchCase::CaseSensitive); };
+		return Same(A.Port, B.Port) && Same(A.UserName, B.UserName) && Same(A.Workspace, B.Workspace) && Same(A.HostOverride, B.HostOverride)
+			&& Same(A.Ticket, B.Ticket) && Same(A.Password, B.Password) && Same(A.ChangelistNumber, B.ChangelistNumber) && A.bUseP4Config == B.bUseP4Config;
+	}
+
 	void ParseCmdLineSetting(FSourceControlInitSettings& Settings)
 	{
 		if (!Settings.ShouldReadFromCmdLine())
@@ -77,6 +104,8 @@ FPerforceSourceControlProvider::FPerforceSourceControlProvider()
 	ParseCmdLineSetting(InitialSettings);
 
 	AccessSettings().LoadSettings();
+
+	MaxPooledConnections = AccessSettings().GetMaxPooledConnections().Get(DefaultMaxPooledConnections);
 }
 
 FPerforceSourceControlProvider::FPerforceSourceControlProvider(const FStringView& InOwnerName, const FSourceControlInitSettings& InInitialSettings)
@@ -95,6 +124,9 @@ FPerforceSourceControlProvider::FPerforceSourceControlProvider(const FStringView
 	AccessSettings().SetAllowLoad(InInitialSettings.CanReadFromConfigFile());
 
 	AccessSettings().LoadSettings();
+
+	// Providers for other owners may not be ticked regularly, so they don't pool unless explicitly configured to
+	MaxPooledConnections = AccessSettings().GetMaxPooledConnections().Get(0);
 }
 
 void FPerforceSourceControlProvider::Init(bool bForceConnection)
@@ -114,6 +146,13 @@ ISourceControlProvider::FInitResult FPerforceSourceControlProvider::Init(EInitFl
 
 void FPerforceSourceControlProvider::Close()
 {
+	{
+		// Async commands still running will find the pool closed when they release their connection
+		FScopeLock Lock(&PooledConnectionsLock);
+		bPoolClosed = true;
+	}
+	ClearPooledConnections();
+
 	if ( PersistentConnection )
 	{
 		PersistentConnection->Disconnect();
@@ -265,11 +304,114 @@ bool FPerforceSourceControlProvider::EstablishPersistentConnection(FSourceContro
 void FPerforceSourceControlProvider::ResetPersistentConnection()
 {
 	PersistentConnection.Reset();
+	ClearPooledConnections();
+}
+
+TUniquePtr<FPerforceConnection> FPerforceSourceControlProvider::AcquirePooledConnection(const FPerforceConnectionInfo& InConnectionInfo)
+{
+	if (MaxPooledConnections <= 0)
+	{
+		return nullptr;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	const float MaxIdleSeconds = GetPooledConnectionMaxIdleSeconds();
+
+	// Connections that are taken out of the pool are destroyed after the lock is released
+	TArray<TUniquePtr<FPerforceConnection>> Discarded;
+	TUniquePtr<FPerforceConnection> Result;
+	{
+		FScopeLock Lock(&PooledConnectionsLock);
+		while (!Result && !PooledConnections.IsEmpty())
+		{
+			FPooledConnection Pooled = PooledConnections.Pop();
+			if (Pooled.Connection->IsValidConnection() && (Now - Pooled.ReleaseTime) <= MaxIdleSeconds
+				&& AreConnectionInfosEqual(Pooled.Connection->GetConnectionInfo(), InConnectionInfo))
+			{
+				Result = MoveTemp(Pooled.Connection);
+			}
+			else
+			{
+				Discarded.Add(MoveTemp(Pooled.Connection));
+			}
+		}
+	}
+
+	for (TUniquePtr<FPerforceConnection>& Connection : Discarded)
+	{
+		Connection->Disconnect();
+	}
+	return Result;
+}
+
+void FPerforceSourceControlProvider::ReleasePooledConnection(TUniquePtr<FPerforceConnection> InConnection)
+{
+	if (!InConnection)
+	{
+		return;
+	}
+
+	TUniquePtr<FPerforceConnection> Evicted;
+	if (MaxPooledConnections > 0 && GetPooledConnectionMaxIdleSeconds() > 0.0f && InConnection->IsValidConnection())
+	{
+		// The server's idle timeout counts from the last time it heard from us, which is not necessarily now
+		// as a command that never reached the server (e.g. one answered locally) must not extend the connection's life.
+		// A connection that has not run a command yet has no communication time, so it is treated as new.
+		const double Now = FPlatformTime::Seconds();
+		const double LastCommunication = InConnection->GetLatestCommuncationTime();
+
+		FScopeLock Lock(&PooledConnectionsLock);
+		if (!bPoolClosed)
+		{
+			FPooledConnection& Pooled = PooledConnections.AddDefaulted_GetRef();
+			Pooled.Connection = MoveTemp(InConnection);
+			Pooled.ReleaseTime = LastCommunication > 0.0 ? FMath::Min(LastCommunication, Now) : Now;
+			if (PooledConnections.Num() > MaxPooledConnections)
+			{
+				Evicted = MoveTemp(PooledConnections[0].Connection);
+				PooledConnections.RemoveAt(0);
+			}
+		}
+		else
+		{
+			// The provider was closed while the command was running, so don't repopulate the pool
+			Evicted = MoveTemp(InConnection);
+		}
+	}
+	else
+	{
+		Evicted = MoveTemp(InConnection);
+	}
+
+	if (Evicted)
+	{
+		Evicted->Disconnect();
+	}
+}
+
+void FPerforceSourceControlProvider::ClearPooledConnections()
+{
+	TArray<FPooledConnection> ToDisconnect;
+	{
+		FScopeLock Lock(&PooledConnectionsLock);
+		ToDisconnect = MoveTemp(PooledConnections);
+	}
+
+	for (FPooledConnection& Pooled : ToDisconnect)
+	{
+		Pooled.Connection->Disconnect();
+	}
 }
 
 ISourceControlProvider::FInitResult FPerforceSourceControlProvider::ParseCommandLineSettings(EInitFlags InitFlags)
 {
 	ISourceControlProvider::FInitResult Result;
+
+	{
+		// The provider can be initialized again after being closed
+		FScopeLock Lock(&PooledConnectionsLock);
+		bPoolClosed = false;
+	}
 
 	FPerforceSourceControlSettings& P4Settings = AccessSettings();
 
@@ -757,6 +899,28 @@ void FPerforceSourceControlProvider::Tick()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceSourceControlProvider::Tick::BroadcastStateUpdate);
 		OnSourceControlStateChanged.Broadcast();
+	}
+
+	// Close pooled connections that were not reused in time
+	{
+		TArray<FPooledConnection> Expired;
+		{
+			FScopeLock Lock(&PooledConnectionsLock);
+			const double Now = FPlatformTime::Seconds();
+			const float MaxIdleSeconds = GetPooledConnectionMaxIdleSeconds();
+			for (int32 Index = PooledConnections.Num() - 1; Index >= 0; --Index)
+			{
+				if ((Now - PooledConnections[Index].ReleaseTime) > MaxIdleSeconds)
+				{
+					Expired.Add(MoveTemp(PooledConnections[Index]));
+					PooledConnections.RemoveAt(Index);
+				}
+			}
+		}
+		for (FPooledConnection& Pooled : Expired)
+		{
+			Pooled.Connection->Disconnect();
+		}
 	}
 
 	// Close idle connections when they haven't seen any activity for IdleConnectionDisconnectSeconds

@@ -48,6 +48,9 @@ public:
 
 	void SetUseP4Config(bool bInUseP4Config);
 
+	/** The maximum number of idle connections kept for reuse by async commands, if specified in the ini file. 0 disables pooling. */
+	TOptional<int32> GetMaxPooledConnections() const;
+
 	/** When set to true the settings can be saved to an ini file, when false nothing will be saved */
 	void SetAllowSave(bool bFlag);
 	
@@ -73,6 +76,9 @@ private:
 	/** The credentials we use to access the server */
 	FPerforceConnectionInfo ConnectionInfo;
 	
+	/** Read from the ini file only (never saved) so that it can be used to tune or opt out of connection pooling */
+	TOptional<int32> MaxPooledConnections;
+
 	/** The section of the ini file we load our settings from */
 	FString SettingsSection;
 

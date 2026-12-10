@@ -146,6 +146,18 @@ void FPerforceSourceControlSettings::LoadSettings()
 		GConfig->GetString(*SettingsSection, TEXT("Workspace"), ConnectionInfo.Workspace, IniFile);
 	}
 	GConfig->GetString(*SettingsSection, TEXT("HostOverride"), ConnectionInfo.HostOverride, IniFile);
+
+	int32 IniMaxPooledConnections = 0;
+	if (GConfig->GetInt(*SettingsSection, TEXT("MaxPooledConnections"), IniMaxPooledConnections, IniFile))
+	{
+		MaxPooledConnections = FMath::Max(0, IniMaxPooledConnections);
+	}
+}
+
+TOptional<int32> FPerforceSourceControlSettings::GetMaxPooledConnections() const
+{
+	FScopeLock ScopeLock(&CriticalSection);
+	return MaxPooledConnections;
 }
 
 void FPerforceSourceControlSettings::SaveSettings() const

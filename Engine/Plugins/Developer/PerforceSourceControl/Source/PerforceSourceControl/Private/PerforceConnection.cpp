@@ -35,6 +35,13 @@ static FAutoConsoleVariableRef CVarDebugBreakConnection(
 	TEXT("Fails any attempt to run a Perforce command."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<float> CVarPooledConnectionRevalidateAfterSeconds(
+	TEXT("SourceControl.Perforce.PooledConnectionRevalidateAfterSeconds"),
+	5.0f,
+	TEXT("A pooled connection that has not communicated with the server for longer than this is checked with a lightweight command before it is reused, ")
+	TEXT("as the server may have closed it while it sat idle. Connections that fail the check are discarded. 0 checks every reused connection."),
+	ECVF_Default);
+
 enum class EP4ClientUserFlags
 {
 	None = 0,
@@ -1368,6 +1375,8 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceConnection::EstablishConnection);
 
+	ConnectionInfo = InConnectionInfo;
+
 	// Verify Input. ServerName and UserName are required
 	if ( InConnectionInfo.Port.IsEmpty() || InConnectionInfo.UserName.IsEmpty() )
 	{
@@ -1463,22 +1472,49 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 			if (RunCommand(TEXT("info"), Params, Records, nullptr, DummyResultInfo, FOnIsCancelled(), bConnectionDropped, RunFlags))
 			{
 				UE_LOGF(LogSourceControl, Verbose, " ... getting clientroot");
-				ClientRoot = Records[0](TEXT("clientRoot"));
-
-				// Make sure that workspace roots end with a seperator or are null
-				if (ClientRoot != TEXT("null"))
-				{
-					FPaths::NormalizeFilename(ClientRoot);		// Don't use NormalizeDirectoryName, we want to preserve trailing slashes
-					FPaths::RemoveDuplicateSlashes(ClientRoot); // Perforce client specs support duplicate slashes
-
-					if (!ClientRoot.EndsWith(TEXT("/")))
-					{
-						ClientRoot.Append(TEXT("/"));
-					}
-				}
+				SetClientRoot(Records[0](TEXT("clientRoot")));
 			}
 		}
 	}
+}
+
+void FPerforceConnection::SetClientRoot(const FString& InClientRoot)
+{
+	ClientRoot = InClientRoot;
+
+	// Make sure that workspace roots end with a seperator or are null
+	if (ClientRoot != TEXT("null"))
+	{
+		FPaths::NormalizeFilename(ClientRoot);		// Don't use NormalizeDirectoryName, we want to preserve trailing slashes
+		FPaths::RemoveDuplicateSlashes(ClientRoot); // Perforce client specs support duplicate slashes
+
+		if (!ClientRoot.EndsWith(TEXT("/")))
+		{
+			ClientRoot.Append(TEXT("/"));
+		}
+	}
+}
+
+bool FPerforceConnection::Revalidate()
+{
+	if (!IsValidConnection())
+	{
+		return false;
+	}
+
+	// 'info' is what the connection already uses to find the client root, so it is cheap for the server and the answer is needed anyway
+	TArray<FString> Params;
+	FSourceControlResultInfo DummyResultInfo;
+	FP4RecordSet Records;
+	bool bConnectionDropped = false;
+	if (!RunCommand(TEXT("info"), Params, Records, nullptr, DummyResultInfo, FOnIsCancelled(), bConnectionDropped, ERunCommandFlags::DisableCommandLogging) || bConnectionDropped)
+	{
+		return false;
+	}
+
+	// The workspace root may have been changed on the server since the connection was formed
+	SetClientRoot(Records[0](TEXT("clientRoot")));
+	return true;
 }
 
 FString FPerforceConnection::GetUser()
@@ -1495,6 +1531,7 @@ FString FPerforceConnection::GetUser()
 
 FScopedPerforceConnection::FScopedPerforceConnection( FPerforceSourceControlCommand& InCommand )
 	: Connection(nullptr)
+	, Provider(&InCommand.Worker->GetSCCProvider())
 	, Concurrency(InCommand.Concurrency)
 {
 	FSourceControlResultInfo* ResultInfo = InCommand.Operation->ShouldLogErrors() ? nullptr : &InCommand.ResultInfo;
@@ -1508,6 +1545,7 @@ FScopedPerforceConnection::FScopedPerforceConnection( FPerforceSourceControlComm
 
 FScopedPerforceConnection::FScopedPerforceConnection(EConcurrency::Type InConcurrency, FPerforceSourceControlProvider& SCCProvider)
 	: Connection(nullptr)
+	, Provider(&SCCProvider)
 	, Concurrency(InConcurrency)
 {
 	Initialize(SCCProvider.AccessSettings().GetConnectionInfo(), SCCProvider, nullptr);
@@ -1526,12 +1564,32 @@ void FScopedPerforceConnection::Initialize( const FPerforceConnectionInfo& InCon
 	}
 	else
 	{
-		// Async commands form a new connection for each attempt because
-		// using the persistent connection is not threadsafe
+		// Async commands cannot use the persistent connection because it is not threadsafe. They take
+		// an idle connection from the pool of connections used by earlier async commands, or form a new one.
+		while (TUniquePtr<FPerforceConnection> PooledConnection = SCCProvider.AcquirePooledConnection(InConnectionInfo))
+		{
+			// The server may have closed a connection that sat idle without us finding out, so a connection that
+			// has been quiet for a while is checked first and discarded if it is no longer serviceable.
+			const double LastCommunication = PooledConnection->GetLatestCommuncationTime();
+			const bool bRecentlyUsed = LastCommunication > 0.0
+				&& (FPlatformTime::Seconds() - LastCommunication) <= CVarPooledConnectionRevalidateAfterSeconds.GetValueOnAnyThread();
+			if (bRecentlyUsed || PooledConnection->Revalidate())
+			{
+				Connection = PooledConnection.Release();
+				return;
+			}
+
+			PooledConnection->Disconnect();
+		}
+
 		FPerforceConnection* NewConnection = new FPerforceConnection(InConnectionInfo, SCCProvider, OutResultInfo);
 		if ( NewConnection->IsValidConnection() )
 		{
 			Connection = NewConnection;
+		}
+		else
+		{
+			delete NewConnection;
 		}
 	}
 }
@@ -1542,9 +1600,8 @@ FScopedPerforceConnection::~FScopedPerforceConnection()
 	{
 		if(Concurrency == EConcurrency::Asynchronous)
 		{
-			// Remove this connection as it is only temporary
-			Connection->Disconnect();
-			delete Connection;
+			// Keep the connection for the next command unless it can't be reused
+			Provider->ReleasePooledConnection(TUniquePtr<FPerforceConnection>(Connection));
 		}
 		
 		Connection = nullptr;
