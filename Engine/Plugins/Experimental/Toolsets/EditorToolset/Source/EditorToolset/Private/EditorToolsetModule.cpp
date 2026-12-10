@@ -21,6 +21,7 @@
 #include "PrimitiveToolset.h"
 #include "SkeletalMeshToolset.h"
 #include "SoundWaveToolset.h"
+#include "SplineToolset.h"
 #include "StaticMeshToolset.h"
 #include "StringTableToolset.h"
 #include "TextureToolset.h"
@@ -48,6 +49,7 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::RegisterToolsetClass(UPrimitiveToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(USkeletalMeshToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(USoundWaveToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(USplineToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UStaticMeshToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UStringTableToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UTextureToolset::StaticClass());
@@ -78,6 +80,7 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::UnregisterToolsetClass(UTextureToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UStringTableToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UStaticMeshToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(USplineToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(USoundWaveToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(USkeletalMeshToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UPrimitiveToolset::StaticClass());
