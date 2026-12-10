@@ -20,9 +20,9 @@ namespace UnrealBuildTool
 		private static readonly JsonSerializerOptions s_compactJsonSerializerOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
 		/// <summary>
-		/// Collection of output files for this project
+		/// Labels of the output files for this project
 		/// </summary>
-		public List<ExportedTargetInfo> ExportedTargetProjects { get; set; } = [];
+		public List<ExportedTargetLabels> ExportedTargetProjects { get; set; } = [];
 
 		public DirectoryReference RootPath { get; }
 
@@ -72,97 +72,143 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Write project file info in JSON file.
-		/// For every combination of <c>UnrealTargetPlatform</c>, <c>UnrealTargetConfiguration</c> and <c>TargetType</c>
-		/// will be generated separate JSON file.
+		/// Creates the pipeline key of a target in a configuration and platform
 		/// </summary>
-		/// <remarks>
-		/// * <c>TargetType.Editor</c> will be generated for current platform only and will ignore <c>UnrealTargetConfiguration.Test</c> and <c>UnrealTargetConfiguration.Shipping</c> configurations
-		/// * <c>TargetType.Program</c>  will be generated for current platform only and <c>UnrealTargetConfiguration.Development</c> configuration only
-		/// </remarks>
-		/// <param name="inPlatforms"></param>
-		/// <param name="inConfigurations"></param>
-		/// <param name="platformProjectGenerators"></param>
-		/// <param name="minimize"></param>
-		/// <param name="logger"></param>
-		/// <param name="projectGenerationDescriptionData"></param>
-		/// <param name="vcFormat"></param>
-		/// <returns></returns>
-		public bool WriteProjectFile(List<UnrealTargetPlatform> inPlatforms,
-			List<UnrealTargetConfiguration> inConfigurations,
-			PlatformProjectGeneratorCollection platformProjectGenerators,
-			JsonWriterStyle minimize,
-			ILogger logger,
-			Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData,
-			VCProjectFileFormat vcFormat)
+		/// <param name="projectTarget">The target</param>
+		/// <param name="platform">The platform</param>
+		/// <param name="configuration">The configuration</param>
+		/// <param name="arguments">The command-line arguments. The key copies their values and the indices that are marked as used at the call</param>
+		/// <param name="generationContext">The project generation context</param>
+		/// <returns>The key, with the active architectures of the target on the platform and the GenerateProjectFiles intermediate environment</returns>
+		internal static TargetKey CreateKey(ProjectTarget projectTarget, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, CommandLineArguments arguments, ProjectGenerationContext generationContext)
 		{
-			DirectoryReference projectRootFolder = RootPath;
+			UnrealArchitectures projectArchitectures = UEBuildPlatform
+				.GetBuildPlatform(platform)
+				.ArchitectureConfig.ActiveArchitectures(projectTarget.UnrealProjectFilePath, projectTarget.Name);
 
+			return new(projectTarget.UnrealProjectFilePath, projectTarget.Name, platform, configuration, projectArchitectures, [.. arguments], [.. Enumerable.Range(0, arguments.Count).Where(arguments.HasBeenUsed)], UnrealIntermediateEnvironment.GenerateProjectFiles, UnrealIntermediateEnvironment.GenerateProjectFiles, false, false, generationContext);
+		}
+
+		/// <summary>
+		/// Creates a module filter that accepts each C++ module name only in the first binary that lists it
+		/// </summary>
+		/// <param name="binaries">The binaries of the target, in order</param>
+		/// <returns>The filter, which can be called from several threads at once</returns>
+		internal static Func<UEBuildBinary, UEBuildModuleCPP, bool> CreateModuleFilter(IReadOnlyList<UEBuildBinary> binaries)
+		{
+			Dictionary<string, UEBuildBinary> moduleToBinary = [];
+			foreach (UEBuildBinary binary in binaries)
+			{
+				foreach (UEBuildModuleCPP moduleCpp in binary.Modules.OfType<UEBuildModuleCPP>())
+				{
+					moduleToBinary.TryAdd(moduleCpp.Name, binary);
+				}
+			}
+
+			return (binary, moduleCpp) => moduleToBinary.TryGetValue(moduleCpp.Name, out UEBuildBinary? firstBinary) && firstBinary == binary;
+		}
+
+		/// <summary>
+		/// Creates one pipeline request for every configuration, platform and target of the project. Each request writes the JSON files of its target, one per architecture, and returns their labels.
+		/// </summary>
+		/// <param name="inPlatforms">The platforms</param>
+		/// <param name="inConfigurations">The configurations</param>
+		/// <param name="platformProjectGenerators">The platform project generators</param>
+		/// <param name="style">The style of the JSON files</param>
+		/// <param name="projectGenerationDescriptionData">The targets, configurations and platforms to generate, or null for all of them</param>
+		/// <param name="vcFormat">Project file format</param>
+		/// <param name="progress">Called after each request has written its files, or null</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>The requests, in configuration, platform and target order</returns>
+		internal List<ProjectTargetRequest<IReadOnlyList<ExportedTargetLabels>>> CreateRequests(List<UnrealTargetPlatform> inPlatforms, List<UnrealTargetConfiguration> inConfigurations, PlatformProjectGeneratorCollection platformProjectGenerators, JsonWriterStyle style, Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData, VCProjectFileFormat vcFormat, System.Action? progress, ILogger logger)
+		{
+			List<ProjectTargetRequest<IReadOnlyList<ExportedTargetLabels>>> requests = [];
 			ProcessProjectFiles(
 				inPlatforms,
 				inConfigurations,
 				projectGenerationDescriptionData,
-				(UnrealTargetConfiguration configuration, UnrealTargetPlatform platform, ProjectTarget projectTarget) => Task.Run(async () =>
+				(UnrealTargetConfiguration configuration, UnrealTargetPlatform platform, ProjectTarget projectTarget) =>
 				{
 					bool buildByDefault = ShouldBuildByDefaultForSolutionTargets && projectTarget.SupportedPlatforms.Contains(platform);
+					TargetKey key = CreateKey(projectTarget, platform, configuration, _arguments, _generationContext);
+					requests.Add(new(key, model => CreateModuleFilter(model.Binaries), (model, moduleEnvironments) => WriteTargetFiles(model, moduleEnvironments, projectTarget, buildByDefault, platformProjectGenerators, style, vcFormat, progress, logger)));
 
-					UnrealArchitectures projectArchitectures = UEBuildPlatform
-						.GetBuildPlatform(platform)
-						.ArchitectureConfig.ActiveArchitectures(projectTarget.UnrealProjectFilePath, projectTarget.Name);
+					return Task.CompletedTask;
+				});
+			return requests;
+		}
 
-					TargetDescriptor targetDesc = new(projectTarget.UnrealProjectFilePath, projectTarget.Name,
-						platform, configuration, projectArchitectures, _arguments);
-					targetDesc.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateProjectFiles;
-					targetDesc.GenerationContext = _generationContext;
+		/// <summary>
+		/// Adds the labels of the successful results to <see cref="ExportedTargetProjects"/> and logs a warning for each failed result, in result order
+		/// </summary>
+		/// <param name="results">The results of the requests of this project</param>
+		/// <param name="logger">Logger for output</param>
+		internal void AddResults(IReadOnlyList<ProjectTargetResult<IReadOnlyList<ExportedTargetLabels>>> results, ILogger logger)
+		{
+			foreach (ProjectTargetResult<IReadOnlyList<ExportedTargetLabels>> result in results)
+			{
+				if (!result.Succeeded)
+				{
+					logger.LogWarning(
+						result.CreateException ?? result.ConsumerException,
+						"Failed to generate include data for Target:{TargetName}, Platform: {Platform}, Configuration: {Configuration}",
+						result.Request.Key.TargetName,
+						result.Request.Key.Platform.ToString(),
+						result.Request.Key.Configuration.ToString());
+				}
+				else if (result.Value is IReadOnlyList<ExportedTargetLabels> labels)
+				{
+					ExportedTargetProjects.AddRange(labels);
+				}
+			}
+		}
 
-					try
-					{
-						foreach (UnrealArch architecture in targetDesc.Architectures.Architectures)
-						{
-							UEBuildTarget buildTarget = UEBuildTarget.Create(targetDesc, false, false, false, UnrealIntermediateEnvironment.GenerateProjectFiles, logger);
-							buildTarget.PreBuildSetup(logger);
+		/// <summary>
+		/// Writes one JSON file for each architecture of a created target
+		/// </summary>
+		/// <param name="model">The created target</param>
+		/// <param name="moduleEnvironments">The module environments that the module filter accepted, in binary then module order</param>
+		/// <param name="projectTarget">The target</param>
+		/// <param name="buildByDefault">Whether the target builds by default</param>
+		/// <param name="platformProjectGenerators">The platform project generators</param>
+		/// <param name="style">The style of the JSON files</param>
+		/// <param name="vcFormat">Project file format</param>
+		/// <param name="progress">Called after the files are written, or null</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>The labels of the written files, in architecture order</returns>
+		private List<ExportedTargetLabels> WriteTargetFiles(TargetModel model, IReadOnlyList<TargetModuleEnvironment> moduleEnvironments, ProjectTarget projectTarget, bool buildByDefault, PlatformProjectGeneratorCollection platformProjectGenerators, JsonWriterStyle style, VCProjectFileFormat vcFormat, System.Action? progress, ILogger logger)
+		{
+			List<ExportedTargetLabels> labels = [];
+			foreach (UnrealArch architecture in model.Key.Architectures.Architectures)
+			{
+				ExportedTargetInfo targetInfo = ExportTarget(model, moduleEnvironments, architecture, buildByDefault, platformProjectGenerators, logger, vcFormat);
 
-							ExportedTargetInfo targetInfo = ExportTarget(buildTarget, architecture, buildByDefault, platformProjectGenerators, logger, vcFormat);
+				StringBuilder sb = new();
+				sb.Append(projectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions());
+				sb.Append('_');
+				sb.Append(targetInfo.Configuration);
+				sb.Append('_');
+				sb.Append(targetInfo.Platform);
 
-							StringBuilder sb = new();
-							sb.Append(projectTarget.TargetFilePath.GetFileNameWithoutAnyExtensions());
-							sb.Append('_');
-							sb.Append(targetInfo.Configuration);
-							sb.Append('_');
-							sb.Append(targetInfo.Platform);
+				if (!String.IsNullOrEmpty(targetInfo.Architecture))
+				{
+					sb.Append('_');
+					sb.Append(targetInfo.Architecture);
+				}
 
-							if (!String.IsNullOrEmpty(targetInfo.Architecture))
-							{
-								sb.Append('_');
-								sb.Append(targetInfo.Architecture);
-							}
+				sb.Append(".json");
 
-							sb.Append(".json");
+				FileReference outputFile = FileReference.Combine(RootPath, sb.ToString());
 
-							FileReference outputFile = FileReference.Combine(projectRootFolder, sb.ToString());
+				DirectoryReference.CreateDirectory(outputFile.Directory);
+				using FileStream stream = new(outputFile.FullName, FileMode.Create, FileAccess.Write);
+				JsonSerializer.Serialize(stream, targetInfo, GetJsonSerializerOptions(style));
 
-							DirectoryReference.CreateDirectory(outputFile.Directory);
-							using FileStream stream = new(outputFile.FullName, FileMode.Create, FileAccess.Write);
-							await JsonSerializer.SerializeAsync(stream, targetInfo, options: GetJsonSerializerOptions(minimize));
+				labels.Add(new(targetInfo.TargetName, targetInfo.TargetType, targetInfo.TargetPath, targetInfo.ProjectPath, targetInfo.Configuration, targetInfo.Platform, targetInfo.Architecture));
+			}
 
-							lock (ExportedTargetProjects)
-							{
-								ExportedTargetProjects.Add(targetInfo);
-							}
-						}
-					}
-					catch (Exception ex)
-					{
-						logger.LogWarning(
-							ex,
-							"Failed to generate include data for Target:{TargetName}, Platform: {Platform}, Configuration: {Configuration}",
-							targetDesc.Name,
-							platform.ToString(),
-							configuration.ToString());
-					}
-				}));
-
-			return true;
+			progress?.Invoke();
+			return labels;
 		}
 
 		/// <summary>
@@ -204,17 +250,20 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Write a Target to a JSON writer. Is array is empty, don't write anything
+		/// Creates the exported data of one architecture of a created target
 		/// </summary>
-		/// <param name="target"></param>
-		/// <param name="architecture"></param>
-		/// <param name="buildByDefault"></param>
-		/// <param name="platformProjectGenerators"></param>
+		/// <param name="model">The created target</param>
+		/// <param name="moduleEnvironments">The module environments to export, in binary then module order; the first environment of each module name wins</param>
+		/// <param name="architecture">The architecture</param>
+		/// <param name="buildByDefault">Whether the target builds by default</param>
+		/// <param name="platformProjectGenerators">The platform project generators</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="vcFormat">Project file format.</param>
+		/// <returns>The exported data</returns>
 		private ExportedTargetInfo ExportTarget(
-			UEBuildTarget target, UnrealArch? architecture, bool buildByDefault, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger, VCProjectFileFormat vcFormat)
+			TargetModel model, IReadOnlyList<TargetModuleEnvironment> moduleEnvironments, UnrealArch? architecture, bool buildByDefault, PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger, VCProjectFileFormat vcFormat)
 		{
+			UEBuildTarget target = model.Target;
 			ExportedTargetInfo targetInfo = new()
 			{
 				TargetName = target.TargetName,
@@ -229,35 +278,28 @@ namespace UnrealBuildTool
 				BuildInfo = ExportBuildInfo(target, architecture, platformProjectGenerators, buildByDefault, logger)
 			};
 
-			TargetGlobalEnvironment globalEnvironment = TargetCompileEnvironments.CreateGlobalEnvironment(target, null, TargetGlobalEnvironmentOptions.ForProjectFiles(target), logger);
-			UEToolChain targetToolChain = globalEnvironment.ToolChain;
-			CppCompileEnvironment globalCompileEnvironment = globalEnvironment.CompileEnvironment;
+			UEToolChain targetToolChain = model.ToolChain;
 
 			HashSet<string> moduleNames = [];
-			foreach (UEBuildBinary binary in target.Binaries)
+			foreach (TargetModuleEnvironment moduleEnvironment in moduleEnvironments)
 			{
-				CppCompileEnvironment binaryCompileEnvironment = binary.CreateBinaryCompileEnvironment(globalCompileEnvironment);
-				IEnumerable<UEBuildModuleCPP> candidateModules = binary.Modules.OfType<UEBuildModuleCPP>();
-
-				foreach (UEBuildModuleCPP moduleCpp in candidateModules)
+				UEBuildModuleCPP moduleCpp = moduleEnvironment.Module;
+				if (!moduleNames.Add(moduleCpp.Name))
 				{
-					if (!moduleNames.Add(moduleCpp.Name))
-					{
-						continue;
-					}
+					continue;
+				}
 
-					CppCompileEnvironment moduleCompileEnvironment = moduleCpp.CreateCompileEnvironmentForIntellisense(target.Rules, binaryCompileEnvironment, logger);
-					targetInfo.ModuleToCompileSettings.Add(moduleCpp.Name, ExportModule(moduleCpp, targetToolChain, moduleCompileEnvironment));
+				ToolchainDefines toolchainDefines = architecture != null && model.Key.Architectures.bIsMultiArch ? TargetCompileEnvironments.CreateToolchainDefines(new CppCompileEnvironment(moduleEnvironment.CompileEnvironment, architecture.Value), targetToolChain) : model.GetToolchainDefines(moduleEnvironment);
+				targetInfo.ModuleToCompileSettings.Add(moduleCpp.Name, ExportModule(moduleCpp, targetToolChain, moduleEnvironment.CompileEnvironment, toolchainDefines));
 
-					foreach (DirectoryItem moduleDirectory in moduleCpp.ModuleDirectories)
-					{
-						targetInfo.DirToModule.TryAdd(moduleDirectory.FullName, moduleCpp.Name);
-					}
+				foreach (DirectoryItem moduleDirectory in moduleCpp.ModuleDirectories)
+				{
+					targetInfo.DirToModule.TryAdd(moduleDirectory.FullName, moduleCpp.Name);
+				}
 
-					if (moduleCpp.GeneratedCodeDirectory != null)
-					{
-						targetInfo.DirToModule.TryAdd(moduleCpp.GeneratedCodeDirectory.FullName, moduleCpp.Name);
-					}
+				if (moduleCpp.GeneratedCodeDirectory != null)
+				{
+					targetInfo.DirToModule.TryAdd(moduleCpp.GeneratedCodeDirectory.FullName, moduleCpp.Name);
 				}
 			}
 
@@ -290,7 +332,8 @@ namespace UnrealBuildTool
 		/// <param name="targetToolChain"></param>
 		/// <param name="moduleCompileEnvironment"></param>
 		/// <param name="module"></param>
-		private static ExportedModuleInfo ExportModule(UEBuildModuleCPP module, UEToolChain targetToolChain, CppCompileEnvironment moduleCompileEnvironment)
+		/// <param name="toolchainDefines">The preprocessor definitions that the toolchain adds to the compiler arguments of the module</param>
+		private static ExportedModuleInfo ExportModule(UEBuildModuleCPP module, UEToolChain targetToolChain, CppCompileEnvironment moduleCompileEnvironment, ToolchainDefines toolchainDefines)
 		{
 			ExportedModuleInfo result = new()
 			{
@@ -322,6 +365,15 @@ namespace UnrealBuildTool
 			result.Defines.AddRange(module.Rules.PrivateDefinitions);
 			result.Defines.AddRange(module.Rules.bTreatAsEngineModule ? [] : module.Rules.Target.ProjectDefinitions);
 			result.Defines.AddRange(module.GetEmptyApiMacros());
+
+			HashSet<string> defines = new(result.Defines, StringComparer.Ordinal);
+			foreach (string definition in toolchainDefines.Definitions)
+			{
+				if (defines.Add(definition))
+				{
+					result.Defines.Add(definition);
+				}
+			}
 
 			List<FileItem> forcedIncludes = [.. moduleCompileEnvironment.ForceIncludeFiles];
 			if (moduleCompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Include)
@@ -461,6 +513,18 @@ namespace UnrealBuildTool
 			public Dictionary<string, ExportedModuleInfo> ModuleToCompileSettings { get; set; } = [];
 			public Dictionary<string, string> DirToModule { get; set; } = [];
 		}
+
+		/// <summary>
+		/// The labels of one target JSON file that the workspace file lists
+		/// </summary>
+		/// <param name="TargetName">The name of the target</param>
+		/// <param name="TargetType">The type of the target</param>
+		/// <param name="TargetPath">The path of the target rules file</param>
+		/// <param name="ProjectPath">The path of the project file, or an empty string</param>
+		/// <param name="Configuration">The configuration</param>
+		/// <param name="Platform">The platform</param>
+		/// <param name="Architecture">The architecture, or an empty string</param>
+		internal sealed record ExportedTargetLabels(string TargetName, string TargetType, string TargetPath, string ProjectPath, string Configuration, string Platform, string Architecture);
 
 		internal class ExportedModuleInfo
 		{

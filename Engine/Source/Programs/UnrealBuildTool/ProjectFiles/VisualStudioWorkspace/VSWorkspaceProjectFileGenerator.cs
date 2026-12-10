@@ -30,6 +30,11 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		private readonly HashSet<UnrealTargetPlatform> _deprecatedPlatforms = [];
 
+		/// <summary>
+		/// The file hash cache of the intermediate project files directory while the project files are written, or null
+		/// </summary>
+		private FileHashCache? _fileHashCache;
+
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
 		/// Target types to generate project files for
@@ -50,10 +55,11 @@ namespace UnrealBuildTool
 		HashSet<string> _projectNames = [];
 
 		/// <summary>
-		/// Should format JSON files in human readable form, or use packed one without indents
+		/// Style of the JSON files: compact without indents by default, or indented with -Indented
 		/// </summary>
 		[CommandLine("-Minimize", Value = nameof(JsonWriterStyle.Compact))]
-		private JsonWriterStyle _minimize = JsonWriterStyle.Readable;
+		[CommandLine("-Indented", Value = nameof(JsonWriterStyle.Readable))]
+		private JsonWriterStyle _jsonStyle = JsonWriterStyle.Compact;
 
 		[CommandLine("-Query=", Description = "Outputs all the available configurations, platforms and targets to a file provided by the user.")]
 		private string _query = String.Empty;
@@ -77,6 +83,11 @@ namespace UnrealBuildTool
 			_arguments = inArguments;
 			_arguments.ApplyTo(this);
 		}
+
+		/// <summary>
+		/// The style of the JSON files
+		/// </summary>
+		internal JsonWriterStyle JsonStyle => _jsonStyle;
 
 		public override bool ShouldGenerateIntelliSenseData() => true;
 
@@ -137,17 +148,37 @@ namespace UnrealBuildTool
 			VCProjectFileFormat vcFormat = GetVCProjectFileFormat(logger);
 			bool wroteVCProjectFiles = false;
 
-			for (int projectFileIndex = 0; projectFileIndex < projectsToGenerate.Count; ++projectFileIndex)
+			List<VSWorkspaceProjectFile> workspaceProjects = [];
+			foreach (ProjectFile project in projectsToGenerate)
 			{
-				if (projectsToGenerate[projectFileIndex] is not VSWorkspaceProjectFile currentProject)
+				if (project is not VSWorkspaceProjectFile workspaceProject)
 				{
 					return false;
 				}
+				workspaceProjects.Add(workspaceProject);
+			}
 
-				if (!currentProject.WriteProjectFile(filteredPlatforms, configurations, platformProjectGenerators, _minimize, logger, projectGenerationDescriptionData, vcFormat))
-				{
-					return false;
-				}
+			ProjectTargetPipeline pipeline = new(_arguments);
+			int finished = 0;
+			int total = 0;
+			List<ProjectTargetRequest<IReadOnlyList<VSWorkspaceProjectFile.ExportedTargetLabels>>> requests = [];
+			List<int> requestCounts = [];
+			foreach (VSWorkspaceProjectFile workspaceProject in workspaceProjects)
+			{
+				List<ProjectTargetRequest<IReadOnlyList<VSWorkspaceProjectFile.ExportedTargetLabels>>> projectRequests = workspaceProject.CreateRequests(filteredPlatforms, configurations, platformProjectGenerators, _jsonStyle, projectGenerationDescriptionData, vcFormat, () => progress.Write(Interlocked.Increment(ref finished), total), logger);
+				requests.AddRange(projectRequests);
+				requestCounts.Add(projectRequests.Count);
+			}
+			total = requests.Count + totalProjectFileCount;
+
+			IReadOnlyList<ProjectTargetResult<IReadOnlyList<VSWorkspaceProjectFile.ExportedTargetLabels>>> results = pipeline.Run(requests, new NullActionGraphBuilder(logger, _fileHashCache), null, logger);
+
+			int firstResultIndex = 0;
+			for (int projectFileIndex = 0; projectFileIndex < workspaceProjects.Count; ++projectFileIndex)
+			{
+				VSWorkspaceProjectFile currentProject = workspaceProjects[projectFileIndex];
+				currentProject.AddResults([.. results.Skip(firstResultIndex).Take(requestCounts[projectFileIndex])], logger);
+				firstResultIndex += requestCounts[projectFileIndex];
 
 				foreach (ProjectTarget target in currentProject.ProjectTargets.OfType<ProjectTarget>())
 				{
@@ -159,7 +190,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				progress.Write(projectFileIndex + 1, totalProjectFileCount);
+				progress.Write(Interlocked.Increment(ref finished), total);
 			}
 
 			if (wroteVCProjectFiles)
@@ -176,7 +207,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			progress.Write(totalProjectFileCount, totalProjectFileCount);
+			progress.Write(total, total);
 
 			return true;
 		}
@@ -209,23 +240,23 @@ namespace UnrealBuildTool
 			{
 				Targets = availableConfigurations,
 			};
-			JsonSerializer.Serialize(stream, result, options: VSWorkspaceProjectFile.GetJsonSerializerOptions(_minimize));
+			JsonSerializer.Serialize(stream, result, options: VSWorkspaceProjectFile.GetJsonSerializerOptions(_jsonStyle));
 
 			return true;
 		}
 
-		public override Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
+		public override async Task<bool> GenerateProjectFilesAsync(PlatformProjectGeneratorCollection platformProjectGenerators, string[] arguments, ILogger logger)
 		{
 			if (_showVersionInfo)
 			{
 				logger.LogInformation("Workspace Generator Version: {WorkspaceGeneratorVersion}", WorkspaceGeneratorVersion);
-				return Task.FromResult(true);
+				return true;
 			}
 
 			WriteVsConfigFile(logger, OnlyGameProject!.Directory);
 			if (_generateVsConfigOnly)
 			{
-				return Task.FromResult(true);
+				return true;
 			}
 
 			bool includeAllPlatforms = true;
@@ -282,13 +313,22 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(_query))
 			{
-				return Task.FromResult(WriteAvailableConfigurations());
+				return WriteAvailableConfigurations();
 			}
 
-			WriteProjectFiles(platformProjectGenerators, logger);
-			WritePrimaryProjectFile(UBTProject, platformProjectGenerators, logger);
+			_fileHashCache = AcquireFileHashCache(IntermediateProjectFilesDirectory, logger);
+			try
+			{
+				WriteProjectFiles(platformProjectGenerators, logger);
+				WritePrimaryProjectFile(UBTProject, platformProjectGenerators, logger);
+			}
+			finally
+			{
+				await ReleaseFileHashCacheAsync(IntermediateProjectFilesDirectory, logger);
+				_fileHashCache = null;
+			}
 
-			return Task.FromResult(true);
+			return true;
 		}
 
 		protected override bool WritePrimaryProjectFile(ProjectFile? ubtProject,
@@ -326,7 +366,7 @@ namespace UnrealBuildTool
 				};
 
 				using FileStream stream = new(primaryProjectFile.FullName, FileMode.Create, FileAccess.Write);
-				JsonSerializer.Serialize(stream, result, VSWorkspaceProjectFile.GetJsonSerializerOptions(_minimize));
+				JsonSerializer.Serialize(stream, result, VSWorkspaceProjectFile.GetJsonSerializerOptions(_jsonStyle));
 			}
 			catch (Exception ex)
 			{
@@ -351,7 +391,7 @@ namespace UnrealBuildTool
 			}
 
 			using FileStream stream = new(_targetDescriptionFile, FileMode.Open, FileAccess.Read);
-			return JsonSerializer.Deserialize<AvailableTargetsConfigurations>(stream, VSWorkspaceProjectFile.GetJsonSerializerOptions(_minimize));
+			return JsonSerializer.Deserialize<AvailableTargetsConfigurations>(stream, VSWorkspaceProjectFile.GetJsonSerializerOptions(_jsonStyle));
 		}
 
 		private static readonly Dictionary<string, string> s_nodesToUpdate = new()
