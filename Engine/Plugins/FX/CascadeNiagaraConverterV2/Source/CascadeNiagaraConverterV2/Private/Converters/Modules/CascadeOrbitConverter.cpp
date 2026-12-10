@@ -8,7 +8,10 @@
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "NiagaraSpriteRendererProperties.h"
 #include "Particles/Orbit/ParticleModuleOrbit.h"
+#include "Particles/ParticleModuleRequired.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 
 class FCascadeOrbitConverter : public IFXModuleConverter
 {
@@ -51,6 +54,12 @@ public:
 		{
 			Emitter->SetRendererBinding(Renderer, TEXT("PositionBinding"), TEXT("Particles.OrbitOffsetPosition"), ENiagaraRendererSourceDataMode::Particles);
 		}
+		// Cascade's GPU sprites align to the simulated velocity, without the orbit.
+		const bool bVelocityAligned = Args.RequiredModule != nullptr && Args.RequiredModule->ScreenAlignment == PSA_Velocity && !Cast<UParticleModuleTypeDataGpu>(Args.TypeDataModule);
+		if (bVelocityAligned && Emitter->NextModuleInstanceIndex(TEXT("OrbitVelocity")) == 0)
+		{
+			AddOrbitVelocity(Emitter);
+		}
 
 		OrbitScript->SetParameter(TEXT("Chain Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_OrbitChainMode, ChainModeName));
 
@@ -68,6 +77,46 @@ public:
 	}
 
 private:
+	// Cascade aligns a velocity sprite to its drawn motion, (Location + Offset) - (OldLocation + PreviousOffset), so the orbit
+	// turns the sprite as well as moving it. The update set runs after SolveOrbit, against the previous frame's orbit position.
+	static void AddOrbitVelocity(UCascadeConvEmitterContext* Emitter)
+	{
+		using namespace CascadeConv;
+
+		const FString OrbitVelocityName(TEXT("Particles.CascadeOrbitVelocity"));
+		Emitter->SetParameterAtEnd(TEXT("Particles.OrbitOffsetPosition"), CreateScriptInputLinkedParameter(TEXT("Particles.Position"), ECascadeConvScriptInputType::Position), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		Emitter->SetParameterAtEnd(OrbitVelocityName, CreateScriptInputLinkedParameter(TEXT("Particles.Velocity"), ECascadeConvScriptInputType::Vec3), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+
+		UCascadeConvScriptContext* CurrentScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_PosToVec)));
+		CurrentScript->SetParameter(TEXT("Input Position"), CreateScriptInputLinkedParameter(TEXT("Particles.OrbitOffsetPosition"), ECascadeConvScriptInputType::Position));
+		UCascadeConvScriptContext* PreviousScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_PosToVec)));
+		PreviousScript->SetParameter(TEXT("Input Position"), CreateScriptInputLinkedParameter(TEXT("Particles.Previous.OrbitOffsetPosition"), ECascadeConvScriptInputType::Position));
+		UCascadeConvScriptContext* MotionScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
+		MotionScript->SetParameter(TEXT("A"), CreateScriptInputDynamic(CurrentScript, ECascadeConvScriptInputType::Vec3));
+		MotionScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(PreviousScript, ECascadeConvScriptInputType::Vec3));
+
+		UCascadeConvScriptContext* ClampedDeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_ClampFloat)));
+		ClampedDeltaScript->SetParameter(TEXT("Float"), CreateScriptInputLinkedParameter(TEXT("Engine.DeltaTime"), ECascadeConvScriptInputType::Float));
+		ClampedDeltaScript->SetParameter(TEXT("Min"), CreateScriptInputFloat(UE_KINDA_SMALL_NUMBER));
+		ClampedDeltaScript->SetParameter(TEXT("Max"), CreateScriptInputFloat(UE_BIG_NUMBER));
+		UCascadeConvScriptContext* PerSecondScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_DivideFloat)));
+		PerSecondScript->SetParameter(TEXT("A"), CreateScriptInputFloat(1.0f));
+		PerSecondScript->SetParameter(TEXT("B"), CreateScriptInputDynamic(ClampedDeltaScript, ECascadeConvScriptInputType::Float));
+
+		UCascadeConvScriptContext* VelocityScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVectorByFloat)));
+		VelocityScript->SetParameter(TEXT("Vector"), CreateScriptInputDynamic(MotionScript, ECascadeConvScriptInputType::Vec3));
+		VelocityScript->SetParameter(TEXT("Float"), CreateScriptInputDynamic(PerSecondScript, ECascadeConvScriptInputType::Float));
+		Emitter->SetParameterAtEnd(OrbitVelocityName, CreateScriptInputDynamic(VelocityScript, ECascadeConvScriptInputType::Vec3), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+
+		for (UNiagaraRendererProperties* Renderer : Emitter->GetAllRenderers())
+		{
+			if (Renderer->IsA<UNiagaraSpriteRendererProperties>())
+			{
+				Emitter->SetRendererBinding(Renderer, TEXT("VelocityBinding"), FName(*OrbitVelocityName), ENiagaraRendererSourceDataMode::Particles);
+			}
+		}
+	}
+
 	void SetOrbitParam(UCascadeConvScriptContext* OrbitScript, UDistribution* Distribution, const FOrbitOptions& OrbitOptions, const TCHAR* ParamName)
 	{
 		using namespace CascadeConv;
