@@ -9,6 +9,7 @@
 class UCascadeConvEmitterContext;
 class UCascadeConvScriptContext;
 class UCascadeConvScriptInput;
+class UParticleModule;
 class UParticleModuleRequired;
 class UParticleModuleTypeDataBase;
 class UParticleSystem;
@@ -31,6 +32,13 @@ namespace CascadeConv::Utils
 	 * end of particle spawn, update and every event handler. Call once the emitter's renderers and event handlers are all added.
 	 */
 	void ApplyCascadeOwnerScaleToRenderers(UCascadeConvEmitterContext* Emitter, const UParticleModuleRequired* Required);
+
+	/**
+	 * Cascade draws an emitter without a Parameter Dynamic module with dynamic parameter 0 at (1,1,1,1); Niagara draws an unwritten
+	 * dynamic parameter at the material's defaults. Binds each renderer whose material defaults differ to (1,1,1,1). Call once the
+	 * emitter's renderers are all added.
+	 */
+	void BindCascadeDefaultDynamicParameter(UCascadeConvEmitterContext* Emitter, TConstArrayView<UParticleModule*> Modules);
 
 	/**
 	 * Cascade particles with no lifetime never age: their relative time stays 0, so over-life curves hold their first value. Turns off the

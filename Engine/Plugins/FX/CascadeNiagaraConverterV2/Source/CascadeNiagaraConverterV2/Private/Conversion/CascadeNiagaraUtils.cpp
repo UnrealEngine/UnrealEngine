@@ -6,12 +6,17 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpressionDynamicParameter.h"
 #include "NiagaraEmitterScalabilitySettings.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSpriteRendererProperties.h"
+#include "Particles/Parameter/ParticleModuleParameterDynamic.h"
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
@@ -155,6 +160,54 @@ namespace CascadeNiagaraUtilsPrivate
 		}
 		Emitter->SetRendererBinding(Renderer, BindingName, FName(DrawnName), ENiagaraRendererSourceDataMode::Particles);
 	}
+
+	bool HasNonUnitDynamicParameterDefault(const UNiagaraRendererProperties* Renderer)
+	{
+		// A mesh renderer's GetUsedMaterials reads the mesh's render data, which a mesh can be missing at conversion time.
+		TArray<UMaterialInterface*> Materials;
+		if (const UNiagaraMeshRendererProperties* MeshRenderer = Cast<UNiagaraMeshRendererProperties>(Renderer))
+		{
+			if (MeshRenderer->bOverrideMaterials)
+			{
+				for (const FNiagaraMeshMaterialOverride& Override : MeshRenderer->OverrideMaterials)
+				{
+					Materials.Add(Override.ExplicitMat);
+				}
+			}
+			for (const FNiagaraMeshRendererMeshProperties& Mesh : MeshRenderer->Meshes)
+			{
+				if (const UStaticMesh* StaticMesh = Mesh.Mesh.Get())
+				{
+					for (const FStaticMaterial& StaticMaterial : StaticMesh->GetStaticMaterials())
+					{
+						Materials.Add(StaticMaterial.MaterialInterface);
+					}
+				}
+			}
+		}
+		else
+		{
+			Renderer->GetUsedMaterials(nullptr, Materials);
+		}
+		for (UMaterialInterface* Material : Materials)
+		{
+			const UMaterial* BaseMaterial = Material != nullptr ? Material->GetBaseMaterial() : nullptr;
+			if (BaseMaterial == nullptr)
+			{
+				continue;
+			}
+			TArray<UMaterialExpressionDynamicParameter*> Expressions;
+			BaseMaterial->GetPartial<FMaterialBuildData>().GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionDynamicParameter>(Expressions);
+			for (const UMaterialExpressionDynamicParameter* Expression : Expressions)
+			{
+				if (Expression->ParameterIndex == 0 && Expression->DefaultValue != FLinearColor::White)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 }
 
 namespace CascadeConv::Utils
@@ -234,6 +287,38 @@ namespace CascadeConv::Utils
 					BindDrawnAttribute(Emitter, Ribbon, TEXT("RibbonWidthBinding"), Ribbon->RibbonWidthBinding, EDrawnAttribute::RibbonWidth, WrittenAttributes);
 				}
 			}
+		}
+	}
+
+	void BindCascadeDefaultDynamicParameter(UCascadeConvEmitterContext* Emitter, TConstArrayView<UParticleModule*> Modules)
+	{
+		using namespace CascadeNiagaraUtilsPrivate;
+
+		const bool bHasDynamicParameter = Modules.ContainsByPredicate([](const UParticleModule* Module) { return Module != nullptr && Module->bEnabled && Module->IsA<UParticleModuleParameterDynamic>(); });
+		if (bHasDynamicParameter)
+		{
+			return;
+		}
+
+		// Sprite and mesh renderers draw a bound emitter parameter for every particle; ribbons only read particle attributes.
+		const TCHAR* const EmitterDefault = TEXT("Emitter.CascadeDynamicMaterialParameter");
+		const TCHAR* const ParticleDefault = TEXT("Particles.CascadeDynamicMaterialParameter");
+		bool bEmitterDefaultSet = false;
+		bool bParticleDefaultSet = false;
+		for (UNiagaraRendererProperties* Renderer : Emitter->GetAllRenderers())
+		{
+			const bool bRibbon = Renderer->IsA<UNiagaraRibbonRendererProperties>();
+			if (!(bRibbon || Renderer->IsA<UNiagaraSpriteRendererProperties>() || Renderer->IsA<UNiagaraMeshRendererProperties>()) || !HasNonUnitDynamicParameterDefault(Renderer))
+			{
+				continue;
+			}
+			bool& bDefaultSet = bRibbon ? bParticleDefaultSet : bEmitterDefaultSet;
+			if (!bDefaultSet)
+			{
+				Emitter->SetParameterDirectly(bRibbon ? ParticleDefault : EmitterDefault, CreateScriptInputVec4(FVector4f(1.0f, 1.0f, 1.0f, 1.0f)), bRibbon ? ECascadeConvScriptExecutionCategory::ParticleSpawn : ECascadeConvScriptExecutionCategory::EmitterSpawn);
+				bDefaultSet = true;
+			}
+			Emitter->SetRendererBinding(Renderer, TEXT("DynamicMaterialBinding"), FName(bRibbon ? ParticleDefault : EmitterDefault), ENiagaraRendererSourceDataMode::Particles);
 		}
 	}
 

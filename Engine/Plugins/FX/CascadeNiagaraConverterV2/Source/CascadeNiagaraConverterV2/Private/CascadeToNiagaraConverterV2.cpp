@@ -221,6 +221,7 @@ namespace
 			ModuleConverter->Convert(Args);
 		}
 		CascadeConv::Utils::ApplyCascadeOwnerScaleToRenderers(EmitterCtx, Required);
+		CascadeConv::Utils::BindCascadeDefaultDynamicParameter(EmitterCtx, Modules);
 		SystemCtx->LogRandomParameterUsage(*EmitterCtx);
 
 		if (OutReport != nullptr)
