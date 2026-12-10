@@ -1914,6 +1914,8 @@ void FCadenceResimSpreadSpec::Define()
 	It(TEXT("a client at 120 ms frames spreads a resim over its minimum frames, where the time limit alone runs it in one"), [this]()
 	{
 		/** At 120 ms a frame, 100 ms holds no second slice. A 10 ms budget, a 1 ms margin and 2.5 ms a step: with no minimum each resim runs in one tick and folds its frames into the three steps that tick pays; with the default of three frames it runs in slices and folds fewer. */
+		/** A client this slow moves its tick offset past the input send window, which Cadence warns of. */
+		AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		FFakeBreaker Breaker;
 		Breaker.ChargePerStepSeconds = 0.0025;
 		UseFakeBreaker(Breaker);

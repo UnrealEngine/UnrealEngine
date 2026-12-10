@@ -495,7 +495,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FMispredictTimeoutTest, UE::Cadence::Tests::FWorldsSpe
 	}
 	void ExpectWarningsOfALongSilence()
 	{
-		AddExpectedMessagePlain(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedMessagePlain(TEXT("the oldest capture held"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		AddExpectedMessagePlain(TEXT("the oldest the state rings can restore"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		AddExpectedMessagePlain(TEXT("FNetPacketNotify::Reset SequenceHistory"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 	}
@@ -2090,7 +2090,7 @@ void FMispredictTimeoutTest::Define()
 			{
 				return;
 			}
-			AddExpectedMessage(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0, false);
+			AddExpectedMessage(TEXT("the oldest capture held"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0, false);
 			/** Long enough for the frame the late state names to be newer than the mover's last real state and older than every capture held. */
 			Fixture.Tick(FramesBack + 60);
 			FCadenceSourceState Standing;

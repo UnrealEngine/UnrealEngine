@@ -199,7 +199,7 @@ void FCadenceHistoryCoverageSpec::Define()
 
 	It("a correction held back past the depth is corrected at the head once per arrival and warned about", [this]()
 	{
-		AddExpectedMessage(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0, false);
+		AddExpectedMessage(TEXT("the oldest capture held"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0, false);
 		if (!SetUpScenario(FFrameTimes::EMode::VariableIndependent, 40, 1))
 		{
 			return;

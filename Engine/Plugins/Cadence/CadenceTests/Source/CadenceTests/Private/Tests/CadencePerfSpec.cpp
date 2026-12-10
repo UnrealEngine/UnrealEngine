@@ -233,7 +233,7 @@ void FCadencePerfSpec::Define()
 							const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
 							if (ClientCadence != nullptr && Depth >= ClientCadence->GetHistoryBudget().StepRecords)
 							{
-								AddExpectedMessage(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
+								AddExpectedMessage(TEXT("the oldest the state rings can restore"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
 							}
 							RunWindows([](int32) {}, [this, Depth](int32 TickIndex)
 							{
@@ -263,6 +263,8 @@ void FCadencePerfSpec::Define()
 							/** A budget no resim meets: every resim past the accurate head coalesces at the largest group, which is what the ladder measures. */
 							Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), 1);
 							Fixture.CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("0.000001"));
+							/** The fast client ages out resims 32 ticks deep: the cache's age-out warning is the ladder's answer, not a failure of the spec. */
+							AddExpectedMessage(TEXT("the oldest the state rings can restore"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
 							if (!Sources.Create(Fixture.ClientContext.World, NumSources, 30.0))
 							{
 								AddError(TEXT("Could not create the tracked sources on the client"));
@@ -331,7 +333,7 @@ void FCadencePerfSpec::Define()
 								const UCadenceSubsystem* ClientCadence = Fixture.ClientContext.World->GetSubsystem<UCadenceSubsystem>();
 								if (ClientCadence != nullptr && Depth >= ClientCadence->GetHistoryBudget().StepRecords)
 								{
-									AddExpectedMessage(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
+									AddExpectedMessage(TEXT("the oldest the state rings can restore"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
 								}
 								RunWindows([](int32) {}, [this, Depth](int32 TickIndex)
 								{
@@ -359,7 +361,8 @@ void FCadencePerfSpec::Define()
 						}
 						Fixture.LagFrames = static_cast<uint32>(Lag);
 						/** A lag rung whose round trip nears the history depth can age a correction out of the fixed tick's step records: the cache's warning is the ladder's answer, not a failure. */
-						AddExpectedMessage(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
+						AddExpectedMessage(TEXT("the oldest the state rings can restore"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
+						AddExpectedMessage(TEXT("the oldest capture held"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
 						RunWindows([this](int32 TickIndex)
 						{
 							/** Held 20 frames, released 10: every press and release edge plus a held level. */

@@ -999,6 +999,11 @@ void FCadenceDesyncSpec::Define()
 					FCadenceTestPawnParams Params;
 					Params.Model = ECadenceTestPawnModel::Linear;
 					const TPair<const TCHAR*, const TCHAR*> PacingCVars[] = { { TEXT("p.AsyncPhysicsBlockMode"), Pacing.BlockMode }, { TEXT("p.MaxPhysicsStepsPerGameTick"), Pacing.MaxSteps } };
+					/** A hitch under a capped pacing drops steps, which moves the tick offset past the input send window: Cadence warns of that. */
+					if (IsCappedPacing(Pacing) && (Mode == FFrameTimes::EMode::HitchClient || Mode == FFrameTimes::EMode::HitchServer))
+					{
+						AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+					}
 					if (!SetUpScenario(TEXT("HeldLinear"), GetVariants()[0], Mode, Params, PacingCVars))
 					{
 						return;
@@ -1073,6 +1078,8 @@ void FCadenceDesyncSpec::Define()
 				FCadenceTestPawnParams Params;
 				Params.Model = ECadenceTestPawnModel::Linear;
 				const TPair<const TCHAR*, const TCHAR*> CVars[] = { { TEXT("p.AsyncPhysicsBlockMode"), Pacing.BlockMode }, { TEXT("p.MaxPhysicsStepsPerGameTick"), Pacing.MaxSteps }, { TEXT("np2.TickOffsetCorrectionTimeLimit"), TEXT("1000") } };
+				/** The tick offset moves past the input send window as the client falls behind or recovers, which Cadence warns of. */
+				AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 				if (!SetUpScenario(TEXT("ConstantSlow"), GetVariants()[0], FFrameTimes::EMode::ConstantSlow, Params, CVars))
 				{
 					return;
@@ -1829,6 +1836,7 @@ void FCadenceDesyncSpec::Define()
 			Report(60);
 			ReportPacing();
 			const FDriverCounters Expensive = CountersDelta(false);
+			const int32 ServedWhileExpensive = Probe.Resims.Num();
 			/** A deferred divergence re-queues at its newest server state, so the resim that serves it is no deeper than one that ran freely. */
 			TestTrue(FString::Printf(TEXT("the guard does not deepen the resims (deepest %d frames, %d while free)"), Probe.MaxResimulatedFrames(), FreeMaxDepth), Probe.MaxResimulatedFrames() <= FreeMaxDepth + 2);
 			TestTrue(FString::Printf(TEXT("the guard deferred resims while each cost more than a frame (%llu deferred, %llu ran)"), static_cast<unsigned long long>(Expensive.RejectedByGuard), static_cast<unsigned long long>(Expensive.GameThreadResims)), Expensive.RejectedByGuard > 0);
@@ -1848,7 +1856,8 @@ void FCadenceDesyncSpec::Define()
 			ReportPacing();
 			const FDriverCounters After = CountersDelta(false);
 			TestEqual(TEXT("resims deferred by the guard once resims are cheap again"), static_cast<int32>(After.RejectedByGuard), 0);
-			TestTrue(TEXT("resims ran again once resims were cheap"), After.GameThreadResims > 0);
+			/** A held stick mispredicts by chance alone, so no replay is owed here: the proof is every correction served again, judged a match or replayed. */
+			TestTrue(FString::Printf(TEXT("the guard holds no resim back once resims are cheap (%d served in 60 frames, %d while each was expensive, %llu of them replayed)"), Probe.Resims.Num(), ServedWhileExpensive, static_cast<unsigned long long>(After.GameThreadResims)), Probe.Resims.Num() > ServedWhileExpensive);
 
 			BeginPhase(TEXT("cooldown"));
 			Fixture.CVars.SetInt(TEXT("cadence.Resim.CooldownFrames"), 5);

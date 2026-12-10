@@ -293,6 +293,9 @@ BEGIN_DEFINE_CADENCE_SPEC(FSimProxyCharacterTests, UE::Cadence::Tests::FSpecBase
 		Fixture.CVars.SetInt(TEXT("Verse.Predicts.Enabled"), 1);
 		Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.PawnTransformRead"), 0);
 		Fixture.CVars.SetInt(TEXT("cadence.Debug.Reports"), 1);
+		/** Fixed Tick warns of both: the character's entity moves no body of its own, and the server pushes its state before the client has the proxy. */
+		AddExpectedMessagePlain(TEXT("Declared NO game-thread-driven bodies"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedMessagePlain(TEXT("state push arrived with an unresolved object reference"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		SetupNetTests.SetReplicationSystem(EReplicationSystem::Iris);
 		SetupNetTests.BeforeEach();
 		UE::Cadence::Tests::FFixtureOptions Options = FixtureOptions();

@@ -323,7 +323,10 @@ BEGIN_DEFINE_CADENCE_SPEC(FHitchRecoveryTest, UE::Cadence::Tests::FSpecBase, "Ca
 		{
 			return;
 		}
-		AddExpectedMessage(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0, false);
+		AddExpectedMessage(TEXT("the oldest capture held"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0, false);
+		/** The hold-back overruns the packet sequence history, and the tick offset sized for it moves past the input send window: both warn. */
+		AddExpectedMessagePlain(TEXT("SetWaitForSequenceHistoryFlush"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+		AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		const UCadenceStateCacheSubsystem* Cache = UCadenceStateCacheSubsystem::GetActiveFor(Fixture.ClientContext.World);
 		if (!TestNotNull(TEXT("the client's state cache"), Cache))
 		{
@@ -366,6 +369,8 @@ BEGIN_DEFINE_CADENCE_SPEC(FHitchRecoveryTest, UE::Cadence::Tests::FSpecBase, "Ca
 	void RunCase(UE::Cadence::Tests::FFrameTimes::EMode Mode, int32 ModeTicks, const TCHAR* BlockMode, const TCHAR* MaxSteps)
 	{
 		using namespace UE::Cadence::Tests;
+		/** A client this slow or hitching moves its tick offset past the input send window under the capped pacing, which Cadence warns of. */
+		AddExpectedMessagePlain(TEXT("Network physics tick offset moved"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		if (!SetUpWorlds(Mode, BlockMode, MaxSteps))
 		{
 			return;
