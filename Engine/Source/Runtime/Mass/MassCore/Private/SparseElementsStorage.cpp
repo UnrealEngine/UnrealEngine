@@ -3,9 +3,49 @@
 
 #include "Mass/SparseElementsStorage.h"
 #include "Mass/EntityManager.h"
+#include "Mass/TestableEnsures.h"
 
 namespace UE::Mass
 {
+namespace Private
+{
+	// costs a thread-local read per add and remove, so it is kept out of Shipping and Test
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	// number of sparse element destructors on this thread's stack
+	static thread_local int32 SparseElementDestructionDepth = 0;
+
+	struct FScopedSparseElementDestruction
+	{
+		FScopedSparseElementDestruction()
+		{
+			++SparseElementDestructionDepth;
+		}
+
+		~FScopedSparseElementDestruction()
+		{
+			--SparseElementDestructionDepth;
+		}
+	};
+
+	static bool IsDestroyingSparseElement()
+	{
+		return SparseElementDestructionDepth > 0;
+	}
+#else
+	// the constructor and destructor are user-provided so that declaring one does not count as an unreferenced local
+	struct FScopedSparseElementDestruction
+	{
+		FScopedSparseElementDestruction() {}
+		~FScopedSparseElementDestruction() {}
+	};
+
+	constexpr bool IsDestroyingSparseElement()
+	{
+		return false;
+	}
+#endif // !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+} // namespace Private
+
 inline void SanitizeEntityHandleArray(TArray<FMassEntityHandle>& InOutEntityHandles)
 {
 	// sorting because data is stored in ascending Index order - EntityHandle.Index is used as the index to TypePool's elements
@@ -33,6 +73,10 @@ FSparseElementsStorage::FTypeConfig::FTypeConfig()
 //-----------------------------------------------------------------------------
 FSparseElementsStorage::FTypePool::~FTypePool()
 {
+	testableEnsureMsgf(NumElements == 0 || UE::Mass::Private::IsDestroyingSparseElement() == false
+		, "%hs: populated pool destroyed from a sparse element's destructor, which must not add or remove sparse elements", __FUNCTION__);
+
+	UE::Mass::Private::FScopedSparseElementDestruction DestructionScope;
 	for (FPackedStructDataChunk& PackedData : Chunks)
 	{
 		if (PackedData.RawMemory && PackedData.NumElements > 0 && PackedData.OccupationMask.IsEmpty() == false)
@@ -50,6 +94,9 @@ FSparseElementsStorage::FTypePool::~FTypePool()
 
 TNotNull<uint8*> FSparseElementsStorage::FTypePool::Add(const uint32 EntityIndex)
 {
+	testableEnsureMsgf(UE::Mass::Private::IsDestroyingSparseElement() == false
+		, "%hs: called from a sparse element's destructor, which must not add or remove sparse elements", __FUNCTION__);
+
 	const uint32 ChunkIndex = GetChunkIndex(EntityIndex);
 	const uint32 ElementIndex = GetElementIndex(EntityIndex);
 
@@ -88,6 +135,9 @@ FStructView FSparseElementsStorage::FTypePool::Add_GetView(const uint32 EntityIn
 
 bool FSparseElementsStorage::FTypePool::Remove(const uint32 EntityIndex)
 {
+	testableEnsureMsgf(UE::Mass::Private::IsDestroyingSparseElement() == false
+		, "%hs: called from a sparse element's destructor, which must not add or remove sparse elements", __FUNCTION__);
+
 	const uint32 ChunkIndex = GetChunkIndex(EntityIndex);
 	const uint32 ElementIndex = GetElementIndex(EntityIndex);
 
@@ -95,9 +145,15 @@ bool FSparseElementsStorage::FTypePool::Remove(const uint32 EntityIndex)
 	{
 		if (uint8* Memory = PackedData->Remove(ElementIndex, Config.GetElementSize()))
 		{
-			Config.GetType()->DestroyStruct(Memory);
-			FMemory::Memzero(Memory, Config.GetElementSize());
+			// a destructor that creates another type's pool relocates this one, so nothing below the destroy reads through this
+			const UScriptStruct* ElementType = Config.GetType();
+			const SIZE_T ElementSize = Config.GetElementSize();
 			--NumElements;
+			{
+				UE::Mass::Private::FScopedSparseElementDestruction DestructionScope;
+				ElementType->DestroyStruct(Memory);
+			}
+			FMemory::Memzero(Memory, ElementSize);
 			return true;
 		}
 	}
@@ -154,7 +210,7 @@ FSparseElementsStorage::FPackedStructDataChunk& FSparseElementsStorage::FTypePoo
 
 	if (PackedData.IsInitialized() == false)
 	{
-		PackedData.Init(Config.ElementsPerChunk, Config.GetElementSize());
+		PackedData.Init(Config.ElementsPerChunk, Config.GetElementSize(), Config.GetElementAlignment());
 	}
 
 	return PackedData;
@@ -174,16 +230,34 @@ FMassEntityHandle FSparseElementIterator::GetEntityHandle(const FMassEntityManag
 	return EntityManager.CreateEntityIndexHandle(GetEntityIndex());
 }
 
+void FSparseElementIterator::ReportStalePosition(const bool bOnElementPosition)
+{
+	if (bOnElementPosition)
+	{
+		testableEnsureMsgf(false, "UE::Mass::FSparseElementIterator::GetElementView: no element at the iterator's position");
+	}
+	else
+	{
+		testableEnsureMsgf(false, "UE::Mass::FSparseElementIterator::GetElementView: the iterator is exhausted or default-constructed");
+	}
+}
+
 //-----------------------------------------------------------------------------
 // FSparseElementsStorage
 //-----------------------------------------------------------------------------
 void FSparseElementsStorage::Deinitialize()
 {
+	testableEnsureMsgf(UE::Mass::Private::IsDestroyingSparseElement() == false
+		, "%hs: called from a sparse element's destructor, which must not destroy sparse element pools", __FUNCTION__);
+
 	TypePools.Reset();
 }
 
 void FSparseElementsStorage::DropTypePools(const FMassElementBitSet& ElementTypes)
 {
+	testableEnsureMsgf(UE::Mass::Private::IsDestroyingSparseElement() == false
+		, "%hs: called from a sparse element's destructor, which must not destroy sparse element pools", __FUNCTION__);
+
 	for (FMassElementBitSet::FIndexIterator It = ElementTypes.GetIndexIterator(); It; ++It)
 	{
 		if (TypePools.IsValidIndex(*It))
@@ -193,27 +267,36 @@ void FSparseElementsStorage::DropTypePools(const FMassElementBitSet& ElementType
 	}
 }
 
-FSparseElementsStorage::FTypePool& FSparseElementsStorage::GetOrCreateTypePool(TNotNull<const UScriptStruct*> ElementType, const int32 InTypeIndex)
+FSparseElementsStorage::FTypePool* FSparseElementsStorage::GetOrCreateTypePool(TNotNull<const UScriptStruct*> ElementType, const int32 InTypeIndex)
 {
 	const int32 TypeIndex = InTypeIndex == INDEX_NONE ? FMassElementBitSet::GetTypeIndex(ElementType) : InTypeIndex;
+
+	if (!testableEnsureMsgf(TypeIndex != INDEX_NONE
+		, "%hs: %ls has no element type index (rejected by or unavailable to the element struct tracker) and cannot host sparse elements"
+		, __FUNCTION__, *ElementType->GetName()))
+	{
+		return nullptr;
+	}
 
 	if (TypePools.IsValidIndex(TypeIndex) == false)
 	{
 		TypePools.EmplaceAt(TypeIndex, FTypeConfig(ElementType));
 	}
 
-	return TypePools[TypeIndex];
+	return &TypePools[TypeIndex];
 }
 
 const FSparseElementsStorage::FTypePool* FSparseElementsStorage::GetTypePool(TNotNull<const UScriptStruct*> ElementType) const
 {
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
+	// FindStructTypeIndex rather than GetTypeIndex: a lookup must not mint a global element type index for a never-registered type
+	const int32 TypeIndex = FMassElementBitSet::FStructTrackerWrapper::StructTracker.FindStructTypeIndex(ElementType);
 	return TypePools.IsValidIndex(TypeIndex) ? &TypePools[TypeIndex] : nullptr;
 }
 
 FSparseElementsStorage::FTypePool* FSparseElementsStorage::GetTypePool(TNotNull<const UScriptStruct*> ElementType)
 {
-	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
+	// FindStructTypeIndex rather than GetTypeIndex: a lookup must not mint a global element type index for a never-registered type
+	const int32 TypeIndex = FMassElementBitSet::FStructTrackerWrapper::StructTracker.FindStructTypeIndex(ElementType);
 	return TypePools.IsValidIndex(TypeIndex) ? &TypePools[TypeIndex] : nullptr;
 }
 
@@ -221,8 +304,8 @@ FStructView FSparseElementsStorage::AddElementToEntity(FMassEntityHandle EntityH
 {
 	checkSlow(!UE::Mass::IsA<FMassTag>(ElementType));
 	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
-	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
-	return TypePool.Add_GetView(EntityHandle.Index);
+	FTypePool* TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	return TypePool ? TypePool->Add_GetView(EntityHandle.Index) : FStructView();
 }
 
 bool FSparseElementsStorage::RemoveElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
@@ -236,20 +319,24 @@ void FSparseElementsStorage::BatchAddElementToEntities(TContainer InEntityHandle
 {
 	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 
-	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	FTypePool* TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	if (TypePool == nullptr)
+	{
+		return;
+	}
 	// @todo TypePool.Add can be optimized by checking for index continuity and whether the following index is in the same chunk.
 	if (OutAddedElements)
 	{
 		for (const FMassEntityHandle& EntityHandle : InEntityHandles)
 		{
-			OutAddedElements->Add(TypePool.Add_GetView(EntityHandle.Index));
+			OutAddedElements->Add(TypePool->Add_GetView(EntityHandle.Index));
 		}
 	}
 	else
 	{
 		for (const FMassEntityHandle& EntityHandle : InEntityHandles)
 		{
-			TypePool.Add(EntityHandle.Index);
+			TypePool->Add(EntityHandle.Index);
 		}
 	}
 }
@@ -290,12 +377,21 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	checkf(InEntityHandles.Num() == FragmentPayload.Num(), TEXT("%hs: Payload size is expected to match number of entity handles"), __FUNCTION__);
 	const UScriptStruct* ElementType = FragmentPayload.GetScriptStruct();
 	CA_ASSUME(ElementType);
+	if (!testableEnsureMsgf(UE::Mass::IsA<FMassFragment>(ElementType) && UE::Mass::IsSparse(ElementType)
+		, "%hs: %ls is not a sparse fragment type", __FUNCTION__, *ElementType->GetName()))
+	{
+		return;
+	}
 	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 
-	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	FTypePool* TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	if (TypePool == nullptr)
+	{
+		return;
+	}
 	for (int32 Index = 0; Index < InEntityHandles.Num(); ++Index)
 	{
-		TypePool.Add(InEntityHandles[Index].Index, static_cast<uint8*>(FragmentPayload.GetDataAt(Index)));
+		TypePool->Add(InEntityHandles[Index].Index, static_cast<uint8*>(FragmentPayload.GetDataAt(Index)));
 	}
 }
 
@@ -304,12 +400,21 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	checkf(InEntityHandles.Num() == FragmentPayload.Num(), TEXT("%hs: Payload size is expected to match number of entity handles"), __FUNCTION__);
 	const UScriptStruct* ElementType = FragmentPayload.GetScriptStruct();
 	CA_ASSUME(ElementType);
+	if (!testableEnsureMsgf(UE::Mass::IsA<FMassFragment>(ElementType) && UE::Mass::IsSparse(ElementType)
+		, "%hs: %ls is not a sparse fragment type", __FUNCTION__, *ElementType->GetName()))
+	{
+		return;
+	}
 	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 
-	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	FTypePool* TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	if (TypePool == nullptr)
+	{
+		return;
+	}
 	for (int32 Index = 0; Index < InEntityHandles.Num(); ++Index)
 	{
-		TypePool.AddMove(InEntityHandles[Index].Index, static_cast<uint8*>(FragmentPayload.GetDataAt(Index)));
+		TypePool->AddMove(InEntityHandles[Index].Index, static_cast<uint8*>(FragmentPayload.GetDataAt(Index)));
 	}
 }
 
@@ -318,12 +423,21 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	check(FragmentInstance.IsValid());
 	const UScriptStruct* ElementType = FragmentInstance.GetScriptStruct();
 	CA_ASSUME(ElementType);
+	if (!testableEnsureMsgf(UE::Mass::IsA<FMassFragment>(ElementType) && UE::Mass::IsSparse(ElementType)
+		, "%hs: %ls is not a sparse fragment type", __FUNCTION__, *ElementType->GetName()))
+	{
+		return;
+	}
 	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
 
-	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	FTypePool* TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	if (TypePool == nullptr)
+	{
+		return;
+	}
 	for (int32 Index = 0; Index < InEntityHandles.Num(); ++Index)
 	{
-		TypePool.Add(InEntityHandles[Index].Index, FragmentInstance.GetMemory());
+		TypePool->Add(InEntityHandles[Index].Index, FragmentInstance.GetMemory());
 	}
 }
 
@@ -386,7 +500,17 @@ void FSparseElementsStorage::RemoveEntity(FMassEntityHandle EntityHandle, const 
 
 void FSparseElementsStorage::ConfigureType(TNotNull<const UScriptStruct*> ElementType, FTypeConfig& Config)
 {
+	testableEnsureMsgf(UE::Mass::Private::IsDestroyingSparseElement() == false
+		, "%hs: called from a sparse element's destructor, which must not configure sparse element types", __FUNCTION__);
+
 	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
+
+	if (!testableEnsureMsgf(TypeIndex != INDEX_NONE
+		, "%hs: %ls has no element type index (rejected by or unavailable to the element struct tracker) and cannot host sparse elements"
+		, __FUNCTION__, *ElementType->GetName()))
+	{
+		return;
+	}
 
 	if (ensureMsgf(TypePools.IsValidIndex(TypeIndex) == false || TypePools[TypeIndex].GetNumElements() == 0
 		, TEXT("%hs: Configuring types after elements have been instantiated is not supported."), __FUNCTION__))
@@ -395,5 +519,30 @@ void FSparseElementsStorage::ConfigureType(TNotNull<const UScriptStruct*> Elemen
 	}
 }
 
+#if WITH_MASSENTITY_DEBUG
+FSparseElementsStorage::FDebugPoolLayout FSparseElementsStorage::DebugGetPoolLayout(TNotNull<const UScriptStruct*> ElementType) const
+{
+	FDebugPoolLayout Layout;
+	if (const FTypePool* TypePool = GetTypePool(ElementType))
+	{
+		Layout.NumChunks = TypePool->Chunks.Num();
+		bool bAlignmentsAgree = true;
+		for (const FPackedStructDataChunk& Chunk : TypePool->Chunks)
+		{
+			if (Chunk.IsInitialized())
+			{
+				bAlignmentsAgree = bAlignmentsAgree && (Layout.NumAllocatedChunks == 0 || Chunk.DebugMallocAlignment == Layout.ChunkMallocAlignment);
+				Layout.ChunkMallocAlignment = Chunk.DebugMallocAlignment;
+				++Layout.NumAllocatedChunks;
+			}
+		}
+		if (!bAlignmentsAgree)
+		{
+			Layout.ChunkMallocAlignment = INDEX_NONE;
+		}
+	}
+	return Layout;
+}
+#endif // WITH_MASSENTITY_DEBUG
 
 } // namespace UE::Mass

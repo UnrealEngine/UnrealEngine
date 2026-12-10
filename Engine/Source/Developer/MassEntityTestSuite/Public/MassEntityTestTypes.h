@@ -502,6 +502,39 @@ struct FTestFragment_SparseFloat : public FMassSparseFragment
 	float Value = 0.f;
 };
 
+/**
+ * Aligned to 32 bytes, past FMemory::Malloc's default 16, and sized to three times its own alignment,
+ * so that a chunk of a power-of-two element count is not itself a power of two.
+ */
+USTRUCT()
+struct alignas(32) FTestFragment_SparseOverAligned : public FMassSparseFragment
+{
+	GENERATED_BODY()
+
+	int32 Value = 0;
+	uint8 Padding[92] = {};
+};
+static_assert(sizeof(FTestFragment_SparseOverAligned) == 96, "the chunk alignment test relies on a 96-byte element");
+
+/** Sparse fragment whose destructor runs OnDestroyed once and clears it, for tests of an element destructor that calls back into the storage. */
+USTRUCT()
+struct FTestFragment_SparseDestructorHook : public FMassSparseFragment
+{
+	GENERATED_BODY()
+
+	~FTestFragment_SparseDestructorHook()
+	{
+		if (OnDestroyed)
+		{
+			const TFunction<void()> Hook = MoveTemp(OnDestroyed);
+			OnDestroyed = nullptr;
+			Hook();
+		}
+	}
+
+	inline static TFunction<void()> OnDestroyed;
+};
+
 USTRUCT()
 struct FTestTag_SparseA : public FMassSparseTag
 {
