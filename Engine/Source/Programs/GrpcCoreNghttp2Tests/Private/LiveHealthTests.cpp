@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // OPT-IN live tests: the real FNghttp2Transport + real FSocketByteTransport + real TLS (engine root
 // certificate store, normal verification, no custom CA, no pin) against a server YOU configure, using the

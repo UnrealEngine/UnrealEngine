@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Covers the runtime service selection behind the Lore seam with fakes: what the service provider
 // hands back for each interface, what FSubmitToolLore answers without a Perforce server, and which

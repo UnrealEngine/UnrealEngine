@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { Callout, ColorPicker, ComboBox, DefaultButton, DirectionalHint, FocusTrapCallout, FocusZone, FocusZoneTabbableElements, FontIcon, ICalloutProps, IColor, IComboBoxOption, IconButton, IPickerItemProps, ITag, Label, Link, MessageBar, MessageBarType, Modal, PrimaryButton, SearchBox, Spinner, SpinnerSize, Stack, TagPicker, Text, TextField } from "@fluentui/react";
 import { observer } from "mobx-react-lite";

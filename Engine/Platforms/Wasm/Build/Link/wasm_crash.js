@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // @ts-check
 // A pthread's uncaught exception reaches the page without its stack, so each Worker sends it as one UE_CRASH_STACK line.
 // The page reads the line in page/engine-events.ts (crashStackIsFatal) and keeps the stack in page/crash-report.ts.

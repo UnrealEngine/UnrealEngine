@@ -1,5 +1,6 @@
 #!/bin/zsh
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #
 # Builds the Mac SymsLib static libraries on a Mac with UAT BuildCMakeLib: x86_64 and arm64, Release and Debug, then
 # merges each configuration into a universal library with lipo. The results keep the existing layout that

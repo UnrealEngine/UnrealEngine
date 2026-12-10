@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // End-to-end SERVER-STREAMING RPC over the in-memory loopback transport, driven through the
 // generated grpc.test.v1::FEchoServiceStub::Stream stub.

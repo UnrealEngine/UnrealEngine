@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Shaders: the shader types of the linked modules, the cooked shader code library and the cooked global shader
 // map. After these a render command finds its shaders with TShaderMapRef. Nothing is compiled.

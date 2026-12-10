@@ -1,5 +1,6 @@
 @echo off
 REM Copyright Epic Games, Inc. All Rights Reserved.
+REM Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 REM
 REM Builds the Linux x86_64 and aarch64 SymsLib static libraries on a Windows host with UAT BuildCMakeLib, using the
 REM shared CMake toolchain in Engine/Source/ThirdParty/CMake/PlatformScripts/Unix and the Linux toolchain pinned in

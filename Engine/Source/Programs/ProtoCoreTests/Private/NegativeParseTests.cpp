@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Negative parse tests: malformed wire input must fail cleanly (return false), never crash, and
 // nesting must stop at the recursion limit (UE::Proto::DefaultRecursionLimit = 100, shared by

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Separable image filters with OpenCV's reflected border, one pass per axis, one thread per texel. Ports the Stylization
 // App's gaussian_blur (guided.py), which is cv2.GaussianBlur(image, (0, 0), sigma, borderType=cv2.BORDER_REFLECT),

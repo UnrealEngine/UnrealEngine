@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Covers the Lore commit safety rules and their config: no branch is refused by name or metadata
 // (branch protection is the server's), the absence of branch gating keys, the official branch walk

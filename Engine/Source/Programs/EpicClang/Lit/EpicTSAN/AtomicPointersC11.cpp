@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang-cl %windows_options /TC /std:c11 -fautortfm -fepictsan /c -Xclang -emit-llvm /O1 /Fo%t.ll %s
 // RUN: FileCheck %s %filecheck_options --input-file=%t.ll --implicit-check-not="load ptr, ptr null" --implicit-check-not="load i64, ptr null"

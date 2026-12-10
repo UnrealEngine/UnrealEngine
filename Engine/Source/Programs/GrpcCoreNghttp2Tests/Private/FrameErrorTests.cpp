@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Inbound frame errors over the real nghttp2 backend (in-memory byte transport). A response DATA frame that
 // announces a message over the receive cap (4 MiB) completes the call at once with RESOURCE_EXHAUSTED; an

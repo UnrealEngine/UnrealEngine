@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // FInMemoryBytePipe — a paired, two-buffer in-memory duplex pipe that stands in for the TCP/TLS byte
 // stream between the client (FNghttp2Transport via FInMemoryByteTransport) and the test gRPC server

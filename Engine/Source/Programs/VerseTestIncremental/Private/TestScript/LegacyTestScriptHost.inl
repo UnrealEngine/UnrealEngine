@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Included by LegacyVerseTestScriptCmd.cpp, inside namespace VerseLegacy, while VERSE_TEST_SCRIPT_RUNTIME is 0:
 // what runs test scripts from this host.

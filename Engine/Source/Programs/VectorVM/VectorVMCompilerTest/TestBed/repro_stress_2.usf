@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Repro (stress theme) 2: HLSLcc (reference path) miscompiles 1.0 + Sum after an unrolled accumulation loop.
 // HLSLcc rebuilds (1.0 + Sum) as mad(0.5, sin(X), 1.0) using only the first loop iteration's partial sum, dropping the

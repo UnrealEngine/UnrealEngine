@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # A native struct of the test library whose field is not native (native_persistable_struct2, whose field A
 # holds an external_persistable_class1 object), kept in a `var` field of an object and in a local array while

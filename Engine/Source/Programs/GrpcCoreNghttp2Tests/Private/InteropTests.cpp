@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // OPT-IN interop tests: the real FNghttp2Transport + real FSocketByteTransport (BSD sockets / SChannel-free
 // engine SSL) against a REFERENCE gRPC implementation (Python grpcio). Hidden from normal runs ([.] tag)

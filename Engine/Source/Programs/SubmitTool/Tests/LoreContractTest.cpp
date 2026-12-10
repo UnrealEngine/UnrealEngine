@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Contract tests: LoreCore events and Lore Web API answers recorded from a real workspace are replayed
 // through the code that maps them, so a change of the Lore SDK or of the web API that breaks the

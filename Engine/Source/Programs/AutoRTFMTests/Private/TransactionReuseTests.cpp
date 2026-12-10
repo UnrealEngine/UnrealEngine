@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Tests that the pooled transaction objects, which are reused across transactions, do not
 // carry any state (handlers, deferred pops, allocation tracking) from one transaction to the next.

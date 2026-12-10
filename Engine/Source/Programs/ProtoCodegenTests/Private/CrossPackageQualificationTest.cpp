@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Compiling this file is most of the test: wrapper.proto (package epicgames.grpctest.v1) references
 // grpctest.v1 types, so the generated code only compiles if those references are globally qualified.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // A USL compiler for Niagara custom code. The lexer and the precedence climbing parser follow the UMSL
 // compiler of the material UMSL expression, but where that emits MIR this emits hlsl: every construct it

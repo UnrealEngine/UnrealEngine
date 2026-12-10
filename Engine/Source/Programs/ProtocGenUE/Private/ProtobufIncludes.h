@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Single chokepoint for including the protobuf compiler headers. Wraps them in
 // THIRD_PARTY_INCLUDES_START/END and pushes/undefs the Windows API macros that

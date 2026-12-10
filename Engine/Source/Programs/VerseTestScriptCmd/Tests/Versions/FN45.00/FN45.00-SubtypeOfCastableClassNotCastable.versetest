@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # `subtype(c)` may include parametric subclasses of `c`, so is not castable even if `c` is marked
 # <castable>; `castable_subtype(c)` must be used instead.  Before FNv45.00 (see

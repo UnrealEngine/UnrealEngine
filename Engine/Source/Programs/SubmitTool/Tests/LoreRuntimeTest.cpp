@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Covers the runtime and platform side of the Lore provider: loading and initialising the Lore SDK
 // only for Lore, the provider rules for builds without Lore, the kill switch and Perforce settings,

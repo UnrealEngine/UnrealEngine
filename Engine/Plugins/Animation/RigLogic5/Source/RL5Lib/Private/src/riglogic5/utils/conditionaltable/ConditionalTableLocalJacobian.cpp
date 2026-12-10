@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The model region of the table's one-lane kernel, whose sum each sum here repeats term for term under BandEnd::Taken:
 // a sum on a bound of the clamp there is on it here.

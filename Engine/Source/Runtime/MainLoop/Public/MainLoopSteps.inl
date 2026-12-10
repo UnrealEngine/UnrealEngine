@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Every step table, in the order the groups run. The plan follows the dependencies declared in the rows
 // (-MainLoopPlan logs it), so the tables interleave where a row says so.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Cooks assets holding data-defined structs and instances of data-defined classes, changes their layouts and modules in
 // memory, and checks that the [CookedPropertyOrder] and [CookedScriptPathAliases] ini lists keep the cooked package, the

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Expressions that the VVM code generator must classify when they are the first thing it meets
 # inside a failure context (an `if` condition): an archetype instantiation with a `let` clause,

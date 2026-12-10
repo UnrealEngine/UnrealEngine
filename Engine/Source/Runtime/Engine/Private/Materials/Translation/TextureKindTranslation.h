@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The texture kinds the material emitter translates through an interface instead of knowing them: virtual textures
 // (streamed, runtime and mesh paint), virtual texture collections and material cache fields. They are all MIR user

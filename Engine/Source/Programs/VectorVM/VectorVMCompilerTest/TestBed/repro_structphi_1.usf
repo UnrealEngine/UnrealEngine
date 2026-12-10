@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // VectorVM test bed repro (struct phi 1): conditional select of a struct written by an external call
 // An OpPhi of a whole struct whose components come from an external call's out parameter used to take each

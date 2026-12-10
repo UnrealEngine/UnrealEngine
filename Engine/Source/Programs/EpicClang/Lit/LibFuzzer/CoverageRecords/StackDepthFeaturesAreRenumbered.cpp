@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang-cl %windows_fuzzer_options /c /Fo%t.obj %S/Inputs/Target.cpp
 // RUN: lld-link %windows_fuzzer_link_options /out:%t.exe %t.obj

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // dna3::Fragment -> legacy-RDF export, a TU of its own: in one object with
 // the import it exceeds the COFF section limit under MSVC v140 Debug.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // End-to-end UNARY RPC over the REAL nghttp2 backend (FNghttp2Transport/FNghttp2Connection/
 // FNghttp2Stream + all nghttp2 callbacks + mem_send2/mem_recv2), driven through the generated

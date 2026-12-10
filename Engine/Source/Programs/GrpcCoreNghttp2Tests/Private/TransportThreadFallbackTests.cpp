@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Off-game-thread first-load fallback: a TransportThread-policy transport created off the game thread before
 // the Sockets/SSL modules are loaded must use GameThread mode (the transport thread cannot first-load them).

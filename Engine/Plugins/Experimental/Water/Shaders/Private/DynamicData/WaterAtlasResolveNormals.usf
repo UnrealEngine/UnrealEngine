@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Resolves shading normals from displacement composed by all water inputs at the normals ladder's resolution.
 // Scratch and output have the same 2D page grid and page indices: page P is at (P % atlas width, P / atlas width).

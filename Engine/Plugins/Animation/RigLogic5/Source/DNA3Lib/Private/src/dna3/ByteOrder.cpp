@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Every dna3 wire leaf (tdm composites included) is Reflect-visible, so
 // n2io's default swapper covers the whole schema; this TU contributes only

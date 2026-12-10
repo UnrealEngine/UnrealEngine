@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # A package left compiled by an earlier block keeps its digest in the runtime. A later incremental build
 # that reuses the package name must compile its unchanged packages from the digest of its own build,

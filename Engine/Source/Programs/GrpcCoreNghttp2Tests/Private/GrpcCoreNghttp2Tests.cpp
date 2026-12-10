@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Catch2 global group bootstrap for the GrpcCoreNghttp2 tests. Like GrpcCoreTests / ProtoCoreTests,
 // this target links neither the engine nor CoreUObject, so the minimal platform-file-stub init is all

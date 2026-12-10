@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Test worker threads that need no task graph. The engine's async thread helper frees its own thread through a
 // task-graph task, which with no task-graph workers runs inline on the helper itself (a self-join on POSIX).

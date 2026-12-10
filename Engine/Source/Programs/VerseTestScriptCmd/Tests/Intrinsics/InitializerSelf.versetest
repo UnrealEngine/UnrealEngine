@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # InitializerSelf(t) is Self for instance data member initializers, for setting back pointers.
 # Each test builds two instances, so every pointer must lead to its own instance.

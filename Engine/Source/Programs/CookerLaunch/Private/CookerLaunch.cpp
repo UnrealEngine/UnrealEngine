@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Cooker cooks the packages of a project by the book, or as a worker of a multiprocess cook. It links neither Engine nor
 // an editor and cooks what the modules of its target can cook.

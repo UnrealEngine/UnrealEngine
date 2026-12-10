@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Skin color path of the texture synthesis: projection of a requested sRGB color onto the model picker palette
 // (nearest color by CIEDE2000) and the per-channel offset that moves the masked upper-face mean of a synthesized

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // The browser's audio device. The mixer's buffers go into a stereo float ring in wasm memory (8192 frames); an AudioWorklet
 // on the browser's audio thread reads 128 frames per callback from the same shared memory. A feeder keeps the ring a few
 // buffers ahead: a real thread, a fake thread the game thread ticks under -nothreading, or with -WebAudioThread one real

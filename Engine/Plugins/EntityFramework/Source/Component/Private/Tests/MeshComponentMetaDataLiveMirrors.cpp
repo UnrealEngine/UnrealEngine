@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // What a live mesh component in memory gives (the override materials its Mass mesh path builds, its material values), for the entity metadata
 // tests to compare the metadata's readers with. In the Component module because they call its private Mass implementation.

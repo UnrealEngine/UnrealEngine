@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang++ -fautortfm -fno-exceptions -fprofile-arcs %linux_x64_options -S -emit-llvm -O2 -o - %s | FileCheck %s %filecheck_options
 // RUN: clang++ -fautortfm -fno-exceptions -fprofile-arcs -fprofile-update=atomic %linux_x64_options -S -emit-llvm -O2 -o - %s | FileCheck --check-prefix=ATOMIC %s %filecheck_options --implicit-check-not=autortfm_atomic_hazard

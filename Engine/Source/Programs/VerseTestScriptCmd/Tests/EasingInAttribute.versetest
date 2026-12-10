@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # VerseVM constructs custom attribute values during the build, while it creates the package's definitions,
 # so the build must release its block on Verse execution there. Each attribute below is constructed with

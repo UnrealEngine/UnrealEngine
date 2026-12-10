@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // trimd/Macros.h (through Defs.h) and trimd/Platform.h precede every knob here, the order a consumer's feature-detection
 // header produces; trimd/TRiMD.h then reads the knobs, so each must take effect. Command-line knobs would precede the

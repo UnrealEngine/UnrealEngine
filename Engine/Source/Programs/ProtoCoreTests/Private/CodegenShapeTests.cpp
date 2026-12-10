@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Generator-shape tests for protoc-gen-ue output (Proto/codegen_shapes.proto and Proto/sample.proto):
 // field names that used to collide with generated locals, recursive oneof alternatives (boxed),

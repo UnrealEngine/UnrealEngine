@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // nghttp2 transport hardening (review-panel Unit 4), over the in-memory byte transport unless noted:
 // - received header list limit: a response header block over 16 KiB (name + value + 32 per field) or over 256

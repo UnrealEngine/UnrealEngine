@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Covers the Lore submit decisions that need no workspace: the submit gate (refresh/submit in flight,
 // the remote state, a push of existing revisions, an empty commit message), the stage a finished commit and

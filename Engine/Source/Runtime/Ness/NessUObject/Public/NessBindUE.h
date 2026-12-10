@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // WARNING: This file must ONLY be included from .cpp files or module Private/ headers
 //          It uses UE_MODULE_NAME that depends on current module

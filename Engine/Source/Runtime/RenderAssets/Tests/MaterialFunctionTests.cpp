@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Material functions in a process without Engine: the default build host answers for the expression graph, which only
 // Engine can read, so a function is an empty graph that still loads, saves its own properties and duplicates.

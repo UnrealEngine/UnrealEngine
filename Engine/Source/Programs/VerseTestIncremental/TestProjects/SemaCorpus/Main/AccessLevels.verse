@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Module-level data definitions whose access level is stated in a form of its own. Every fact `semacompare Main` lists of this file is expected to be `same`.
 

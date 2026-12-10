@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // gRPC length-prefixed message framing (Appendix C):
 //   [1 byte compressed flag][4 bytes big-endian uint32 length][N bytes payload]

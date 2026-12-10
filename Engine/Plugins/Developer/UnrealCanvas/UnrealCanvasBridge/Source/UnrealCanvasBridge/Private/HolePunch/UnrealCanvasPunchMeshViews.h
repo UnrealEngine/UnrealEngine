@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Map views the punch draws for mesh content: the web View picker's choice
 // (meshViews.ts in the web frontend repo), carried as the rect's "mode". Each one is the

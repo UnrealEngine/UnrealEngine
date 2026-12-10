@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Idle-timeout over the real nghttp2 backend (in-memory byte transport). With a short IdleTimeout and
 // keepalive disabled, a connection with no active streams self-closes once the idle window elapses; the

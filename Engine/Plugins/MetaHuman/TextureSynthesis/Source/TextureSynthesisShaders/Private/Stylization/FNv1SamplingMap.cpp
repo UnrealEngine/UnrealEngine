@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // CPU part of the FNv1 reprojection: asset loading and the sampling map, ported from fnv1_reprojection.py. Every
 // numpy float32 operation is repeated in float32 in the written order; _multiply_add is a double product plus a

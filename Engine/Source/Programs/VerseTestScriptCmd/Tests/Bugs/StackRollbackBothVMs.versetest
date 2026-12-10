@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # The scenario of Bugs/StackRollback.versetest, which runs only on the VerseVM, run on both VMs: a write to a native's
 # stack variable made inside a failed `if` condition is rolled back, so WithStackInt returns its initial 0.

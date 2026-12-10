@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # A class block of a Verse subclass of the test library's native class class_a_interface_a (test_vni.native.verse)
 # that reads the superclass's native fields: a native struct (Elem0, struct_f{Elem0 := 7}), a tuple (Elem1,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The state of a translation to MIR and the pipeline steps that the translation of a material
 // (MaterialTranslator_MIR.cpp) and the translation of a layer root (MaterialLayerTranslation.cpp) share.

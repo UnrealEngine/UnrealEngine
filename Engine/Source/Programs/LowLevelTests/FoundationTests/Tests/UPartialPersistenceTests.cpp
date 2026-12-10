@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Checks for the risks of moving game class members into partials that the regular partial tests don't cover:
 // - player data saved by property name (SaveGame records and level saves, Config settings) must survive the move

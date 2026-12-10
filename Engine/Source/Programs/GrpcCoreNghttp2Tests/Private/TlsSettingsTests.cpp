@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // TLS settings of the socket byte transport, without a TLS listener (an in-process listener test is separate):
 // - the context a handshake uses requires TLS 1.2 or later, disables TLS compression, offers only ECDHE + AEAD

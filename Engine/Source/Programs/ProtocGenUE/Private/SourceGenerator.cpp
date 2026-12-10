@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Emits the .pb.cc for a proto file, matching the FROZEN generated-code shape.
 // For each message: SerializeTo, GetSerializedSize, MergeFrom, plus GetWhich<Name>Case().

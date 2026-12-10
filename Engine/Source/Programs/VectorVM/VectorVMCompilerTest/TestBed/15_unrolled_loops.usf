@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // VectorVM test bed 15: Constant-trip loops
 // [unroll] loops with loop-carried scalar/vector/int accumulators, nested loops, a min/max scan, and the flag

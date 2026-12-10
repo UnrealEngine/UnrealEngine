@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Covers Lore DownloadFiles without a remote: the depot path to (branch, repository path) reverse mapping,
 // the local path and #have to pending base mapping, the paths DownloadFiles refuses, the early [SubmitTool.Lore]

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // A Painter-style lighting layer stack, one thread per texel. The composite lives in linear light (sRGB curve) in a
 // float4 buffer; masks are one float per texel. The generator comes from LightingCommon.ush; the blur,

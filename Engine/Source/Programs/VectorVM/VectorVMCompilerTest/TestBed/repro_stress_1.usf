@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Repro (stress theme) 1: output written from a mad whose addend is literal 0, then reused by add(1, x), is never stored.
 // DXC emits R3 = mad(L[0.5], R5, L[0]); OutputDataFloat(0, 0, R0, R3); R5 = add(L[1], R3); ... The bytecode is correct

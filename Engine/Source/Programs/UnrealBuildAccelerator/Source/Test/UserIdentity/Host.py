@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """Test Linux helper identity against a distinct build-host account database.
 
 The C compiler and preload library are test fixtures, not UBA dependencies.

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Definitions whose types name each other with no ring (ProjectTypeDependenciesQuery).
 # A ring is an error in the Legacy compiler, so none is here.

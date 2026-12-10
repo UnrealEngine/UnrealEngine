@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The internals of the UMSL compiler: the types, symbols and scopes of the language, its builtins and its lexer. They
 // are shared by UMSLCompiler.cpp (the parser), UMSLBuiltins.cpp (the builtins of the language) and UMSLCompletion.cpp

@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Scene Graph data layers.
 # A data layer is a streaming filter (/Verse.org/SceneGraph streaming_filter) with a state that Verse computes: an entity

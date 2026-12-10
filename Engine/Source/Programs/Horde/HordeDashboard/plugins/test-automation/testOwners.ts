@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Returns one of the input references so callers can key React deps on it.
 export function displayOwners(own?: string[], team?: string[]): string[] | undefined {

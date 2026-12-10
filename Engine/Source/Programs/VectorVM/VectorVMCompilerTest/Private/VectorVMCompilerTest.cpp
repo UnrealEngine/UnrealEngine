@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // VectorVMCompilerTest - standalone tool for iterating on the VVM_DXC DXC/SPIR-V
 // compilation pipeline without needing to launch the editor or game.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Codegen-validation bootstrap. Building this target compiles every generated .pb.cc / .grpc.pb.cc,
 // which is the primary validation that protoc-gen-ue handles the synthetic protos. A trivial smoke test

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Null-only OSSv1 Identity login lifecycle cases: what Login, Logout, AutoLogin, GetAuthToken and RevokeAuthToken
 // leave behind on the Null subsystem. The values asserted here are the ones FOnlineIdentityNull produces, so these

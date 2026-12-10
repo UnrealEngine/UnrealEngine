@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // VectorVM test bed 02: Signed integer arithmetic and bit manipulation
 // and/or/xor/not, shifts with masked amounts, min/max/abs/sign, division by values that are

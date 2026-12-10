@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Subchannel pool growth at SETTINGS_MAX_CONCURRENT_STREAMS over the real nghttp2 backend (in-memory
 // byte transport). The server advertises a max of 1 concurrent stream. Once the client learns that, a

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Checks the lane's [OnlineServicesTests <Service>] ExpectedInterfaces list against the service: every listed interface
 // must exist (a missing one fails here, and fails each test that needs it instead of being skipped). Interfaces the

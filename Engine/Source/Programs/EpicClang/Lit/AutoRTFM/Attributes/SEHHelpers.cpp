@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // RUN: clang-cl %windows_options -fautortfm /c -Xclang -emit-llvm -Xclang -disable-llvm-passes /Od /Fo%t_frontend.ll %s
 // RUN: FileCheck %s %filecheck_options --check-prefix=STAMP --input-file=%t_frontend.ll

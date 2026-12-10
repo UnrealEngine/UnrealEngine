@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 """In-node checks of the nDisplay runtime script API (cluster script checks).
 
 Runs inside every node of a local two-node cluster (Node_0 primary, Node_1 secondary) started with

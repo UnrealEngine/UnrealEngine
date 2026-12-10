@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // GOAWAY drain + reconnect over the real nghttp2 backend (in-memory byte transport). After the server
 // sends GOAWAY, the client stops routing NEW streams to that (draining) connection; once it drains it

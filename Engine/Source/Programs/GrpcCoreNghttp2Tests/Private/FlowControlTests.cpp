@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // HTTP/2 flow control and interleaving over the real nghttp2 backend (in-memory harness), in GameThread and
 // TransportThread mode (sections; a mode the process forces off is skipped):

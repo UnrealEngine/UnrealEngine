@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // VectorVM test bed repro_vmops_1: external function value params without the In_ prefix become outputs on VVM_DXC
 // DXC passes every parameter of a [noinline] function by pointer, and HandleExternalCall (VectorVMSpirvToIR.cpp)

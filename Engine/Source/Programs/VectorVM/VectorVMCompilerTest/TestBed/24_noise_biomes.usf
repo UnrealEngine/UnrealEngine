@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // VectorVM test bed 24: Hash-based gradient noise, fbm and domain warping (biome field)
 // One instance per grid sample: 2D gradient noise built from integer lattice hashes (floor -> int, quintic fade,

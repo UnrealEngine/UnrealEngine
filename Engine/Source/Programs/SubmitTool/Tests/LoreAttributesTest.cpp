@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Covers the Lore tag attributes: how a commit message maps to attribute names and values, the
 // SetAttributes requests and retries of FLoreAttributeService against a fake transport, and when the

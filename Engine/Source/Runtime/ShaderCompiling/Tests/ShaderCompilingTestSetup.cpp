@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Starts the process the tests in this folder share: what a shader compile job manager needs, without Engine or an RHI.
 // A test executable built from a target such as an editor starts the process itself, and has room for one global setup only.

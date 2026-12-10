@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Ports of skin_colour.py (DistinctColourPalette, SkinToneMeasurement), assets.py (load_skin_tone_mask) and the
 // scikit-image functions rgb2lab and deltaE_ciede2000 that the app calls. See SkinColor.h.

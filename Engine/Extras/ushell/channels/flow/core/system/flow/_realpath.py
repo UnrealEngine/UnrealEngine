@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # Fallback for Windows folder-mounted volumes not registered with Mount Manager
 # (e.g. EpicVFS <= 0.48.0.0 creates an IO_REPARSE_TAG_MOUNT_POINT without

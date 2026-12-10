@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // CANCEL over the real nghttp2 backend: the client opens a server-stream whose handler never finishes,
 // then calls Cancel(). FNghttp2Stream::Cancel issues an RST_STREAM(CANCEL); the server-side session

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Root-cause tests for CL 54736370 (backed out in 54824401): transactionally safe mutexes that abort and retry the
 // whole transaction nest when they cannot take a lock. Every test holds the mutex from plain (non-transactional)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // VerseTestScriptCmd.cpp on the Legacy compiler copy, driven by this host. Written by Scripts/GenerateLegacyTestScript.py:
 // change that script or the two .inl files next to this file, not this file.

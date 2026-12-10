@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // FTestGrpcServer — a minimal SERVER-side nghttp2 session (nghttp2_session_server_new3 with the
 // FMemory allocator) that plays the gRPC server for the in-memory harness. It reads the

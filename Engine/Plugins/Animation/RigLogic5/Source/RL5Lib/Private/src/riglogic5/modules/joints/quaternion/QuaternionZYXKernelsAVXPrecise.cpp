@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // FPModel::Precise quaternion kernels of the ZYX rotation sequence over the AVX vectors.
 #define TRIMD_TARGET_REGION_AVX

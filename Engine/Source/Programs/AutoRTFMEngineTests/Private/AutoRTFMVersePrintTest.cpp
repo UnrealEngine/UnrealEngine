@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // This test file does not live in "Engine\Source\Runtime\Engine\Private\Tests\AutoRTFM\" like its peers
 // because it requires access to IVersePrintHandler, which is inaccessible from Engine.

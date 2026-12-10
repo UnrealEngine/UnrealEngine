@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // protoc-gen-ue: a protoc compiler plugin that emits Unreal-native (.pb.h / .pb.cc)
 // message code built on the ProtoCore runtime module. Invoked by protoc over

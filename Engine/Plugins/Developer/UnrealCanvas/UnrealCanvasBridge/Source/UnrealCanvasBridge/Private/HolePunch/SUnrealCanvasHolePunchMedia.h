@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Hole-punch native viewer, 2D media tier: a UMediaPlayer drawn into the rect
 // the web canvas tracks, for the view kinds listed in FUnrealCanvasPunchMediaKinds.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Benchmarks for transactional code shapes that the Verse native benchmarks
 // (Engine/Source/Programs/VerseBenchmarkNative) do not cover: standard library

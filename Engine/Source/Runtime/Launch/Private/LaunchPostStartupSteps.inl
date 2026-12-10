@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Part of LaunchLoop.cpp, which programs compile into their own module, so this cannot be a source file of Launch.
 // What FEngineLoop::PreInitPostStartupScreen runs: a step table up to the commandlet, then the commandlet and the end of PreInit.

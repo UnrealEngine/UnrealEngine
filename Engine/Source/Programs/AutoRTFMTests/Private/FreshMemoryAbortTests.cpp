@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Writes to memory allocated in the current transaction must not be logged because undo runs
 // before OnAbort and would clobber open-side changes that OnAbort handlers read. Non-inlined

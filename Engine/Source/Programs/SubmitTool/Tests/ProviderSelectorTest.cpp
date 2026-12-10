@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Covers the provider decision for every launch shape: -provider, Perforce arguments on a root that also
 // holds a Lore marker (a Perforce workspace synced through Lore), the marker alone, and the default; and

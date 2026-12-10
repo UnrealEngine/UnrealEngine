@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The material cook host is RenderCooker's, in a process without Engine: its calls work on a material with no cooked
 // resources, where the default host of RenderAssets asserts. The class default object is used, since a new material

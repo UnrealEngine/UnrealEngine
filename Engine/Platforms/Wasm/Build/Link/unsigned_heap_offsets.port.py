@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 # An emscripten port with no library, passed to every Wasm link (WasmToolChain.cs). It sets CAN_ADDRESS_2GB for a wasm64
 # link lowered to 32-bit memory (-sMEMORY64=2) with a maximum heap over 2 GB, which emscripten sets only for wasm32 and a

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // The filter of the layer stack, split into a per-mesh part and a per-request part. The filter replaces the albedo, in
 // linear light (sRGB curve), by the filtered albedo at the filter opacity; a texel without a normal keeps its albedo and

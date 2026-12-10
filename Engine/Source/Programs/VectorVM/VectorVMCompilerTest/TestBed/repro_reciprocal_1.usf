@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Repro (reciprocal) 1: x / c must stay a guarded divide when |c| <= 1e-8, where the VM returns 0. spirv-opt's
 // instruction simplifier rewrites a division by a constant into a multiplication by its reciprocal (x * 1e9 here);

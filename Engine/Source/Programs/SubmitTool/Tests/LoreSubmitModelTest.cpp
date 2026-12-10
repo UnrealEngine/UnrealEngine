@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Drives FModelInterface's Lore submit end to end with a fake LoreCore backend: the model reads the
 // pending changes, validates, and StartSubmitProcess either refuses before the Submitting state or

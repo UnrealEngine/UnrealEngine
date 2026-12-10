@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // Catch2 global group bootstrap for the ProtoCore wire-compatibility tests.
 // This target does not link the engine or CoreUObject, so the minimal
