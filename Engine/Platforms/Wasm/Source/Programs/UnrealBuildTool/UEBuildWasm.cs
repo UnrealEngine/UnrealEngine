@@ -158,8 +158,9 @@ namespace UnrealBuildTool
 				rules.DynamicallyLoadedModuleNames.Add("WasmPlatformEditor");
 			}
 
-			// The editor can run WebRHI on native Dawn (-PlatformRHI=Wasm), so RHI tests and captures run without a browser
-			if (moduleName == "RHI" && target.Platform == UnrealTargetPlatform.Win64 && target.Type == TargetType.Editor)
+			// The x64 editor can run WebRHI on native Dawn (-PlatformRHI=Wasm), so RHI tests and captures run without a browser.
+			// Dawn ships for x64 only.
+			if (moduleName == "RHI" && target.Platform == UnrealTargetPlatform.Win64 && target.Architecture == UnrealArch.X64 && target.Type == TargetType.Editor)
 			{
 				rules.DynamicallyLoadedModuleNames.Add("WebRHI");
 			}
