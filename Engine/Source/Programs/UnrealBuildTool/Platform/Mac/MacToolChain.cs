@@ -839,58 +839,30 @@ namespace UnrealBuildTool
 
 			FileItem outputFile = FileItem.GetItemByPath(binaryPath);
 
-			// Delete on the local machine
+			// A dSYM bundle left by an earlier build would count as an up-to-date output, since FileItem.Exists is true for folders, and dsymutil can't write over it.
+			// DeleteItems only deletes files, so the folder is deleted here, when the makefile is created.
 			if (Directory.Exists(outputFile.AbsolutePath))
 			{
 				Directory.Delete(outputFile.AbsolutePath, true);
 			}
 
-			// Make the compile action
+			// Xcode's own dsymutil runs under UBA, which opens the link's VFS object paths for it. /usr/bin/dsymutil is an xcode-select shim that UBA can't hook.
 			Action genDebugAction = graph.CreateAction(ActionType.GenerateDebugInfo);
+			genDebugAction.RootPaths = linkEnvironment.RootPaths;
 			genDebugAction.WorkingDirectory = GetMacDevSrcRoot();
-			genDebugAction.CommandPath = BuildHostPlatform.Current.Shell;
+			genDebugAction.CommandPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, "dsymutil");
 
-			// Deletes ay existing file on the building machine. Also, waits 30 seconds, if needed, for the input file to be created in an attempt to work around
-			// a problem where dsymutil would exit with an error saying the input file did not exist.
-			// Note that the source and dest are switched from a copy command
-			string dsymutilPath = "/usr/bin/dsymutil";
-			string universalDsymutilScriptPath = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/GenerateUniversalDSYM.sh").FullName;
-
-			string argumentString = "-c \"";
-			argumentString += String.Format("for i in {{1..30}}; ");
-			argumentString += String.Format("do if [ -f \\\"{0}\\\" ] ; ", machOBinary.AbsolutePath);
-			argumentString += String.Format("then ");
-			argumentString += String.Format("break; ");
-			argumentString += String.Format("else ");
-			argumentString += String.Format("sleep 1; ");
-			argumentString += String.Format("fi; ");
-			argumentString += String.Format("done; ");
-
-			argumentString += String.Format("if [ ! -f \\\"{1}\\\" ] || [ \\\"{0}\\\" -nt \\\"{1}\\\" ] ; ", machOBinary.AbsolutePath, outputFile.AbsolutePath);
-			argumentString += String.Format("then ");
-			argumentString += String.Format("rm -rf \\\"{0}\\\"; ", outputFile.AbsolutePath);
-			// Single-architecture builds need flat dSYMs for BuildGraph storage and timestamp checks.
-			if (linkEnvironment.LinkType == TargetLinkType.Monolithic && linkEnvironment.Architectures.bIsMultiArch)
-			{
-				argumentString += String.Format(" \\\"{0}\\\" \\\"{1}\\\" \\\"{2}\\\"; ",
-					universalDsymutilScriptPath,
-					machOBinary.AbsolutePath,
-					outputFile.AbsolutePath);
-			}
-			else
-			{
-				argumentString += String.Format(" \\\"{0}\\\" -f \\\"{1}\\\" -o \\\"{2}\\\"; ",
-					dsymutilPath,
-					machOBinary.AbsolutePath,
-					outputFile.AbsolutePath);
-			}
-			argumentString += String.Format("fi; ");
-			argumentString += "\"";
-
-			genDebugAction.CommandArguments = argumentString;
+			// Flat dSYMs let BuildGraph store the symbols and timestamp checks recognize the output. The 64-bit fat header keeps a universal monolithic dSYM valid when one architecture's DWARF passes 4 GiB.
+			string fat64Argument = linkEnvironment.LinkType == TargetLinkType.Monolithic && linkEnvironment.Architectures.bIsMultiArch ? "--fat64 " : "";
+			string binaryArgument = NormalizeDefaultCommandLinePath(machOBinary.Location, linkEnvironment.RootPaths);
+			string outputArgument = NormalizeDefaultCommandLinePath(outputFile.Location, linkEnvironment.RootPaths);
+			genDebugAction.CommandArguments = $"{fat64Argument}-f \"{binaryArgument}\" -o \"{outputArgument}\"";
 
 			genDebugAction.PrerequisiteItems.Add(machOBinary);
 			genDebugAction.ProducedItems.Add(outputFile);
+
+			// Deleting the old dSYM first means a failed run leaves no dSYM rather than one that doesn't match the new binary
+			genDebugAction.DeleteItems.Add(outputFile);
 			genDebugAction.CommandDescription = "";
 			genDebugAction.StatusDescription = "Generating " + Path.GetFileName(binaryPath);
 			genDebugAction.CanExecuteRemotely = false;

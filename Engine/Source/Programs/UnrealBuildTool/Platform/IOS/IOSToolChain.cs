@@ -579,56 +579,81 @@ namespace UnrealBuildTool
 		/// Generates debug info for a given executable
 		/// </summary>
 		/// <param name="executable">FileItem describing the executable to generate debug info for</param>
+		/// <param name="linkEnvironment">The link environment of the executable, whose root paths the debug map uses</param>
 		/// <param name="graph">List of actions to be executed. Additional actions will be added to this list.</param>
 		/// <param name="logger">Logger for output</param>
-		private List<FileItem> GenerateDebugInfo(FileItem executable, IActionGraphBuilder graph, ILogger logger)
+		/// <returns>The files the actions produce: first the dSYM, or the DWARF file in a dSYM bundle, then the bundle's zip if there is one</returns>
+		private List<FileItem> GenerateDebugInfo(FileItem executable, LinkEnvironment linkEnvironment, IActionGraphBuilder graph, ILogger logger)
 		{
 			// Make a file item for the source and destination files
 			string fullDestPathRoot = GetdSYMPath(executable);
 
 			FileItem outputFile = FileItem.GetItemByPath(fullDestPathRoot);
-			FileItem zipOutputFile = FileItem.GetItemByPath(fullDestPathRoot + ".zip");
 
-			// Make the compile action
+			// A dSYM bundle left by an earlier build would count as an up-to-date flat dSYM, since FileItem.Exists is true for folders, and dsymutil can't write over it.
+			// DeleteItems only deletes files, so the folder is deleted here. Changing the setting recreates the makefile, so this runs before the next build.
+			if (!ProjectSettings.GenerateDsymBundle && Directory.Exists(fullDestPathRoot))
+			{
+				Directory.Delete(fullDestPathRoot, true);
+			}
+
+			// dsymutil replaces the DWARF file in an existing bundle without touching the bundle folder's timestamp, so a bundle is tracked by its DWARF file
+			FileItem producedItem = ProjectSettings.GenerateDsymBundle ? FileItem.GetItemByPath(Path.Combine(fullDestPathRoot, "Contents", "Resources", "DWARF", executable.Location.GetFileName())) : outputFile;
+
+			// Xcode's own dsymutil runs under UBA, which opens the link's VFS object paths for it. /usr/bin/dsymutil is an xcode-select shim that UBA can't hook.
 			Action genDebugAction = graph.CreateAction(ActionType.GenerateDebugInfo);
-
+			genDebugAction.RootPaths = linkEnvironment.RootPaths;
 			genDebugAction.WorkingDirectory = GetMacDevSrcRoot();
-			genDebugAction.CommandPath = BuildHostPlatform.Current.Shell;
-			string dsymutilPath = "/usr/bin/dsymutil";
-			if (ProjectSettings.GenerateDsymBundle)
-			{
-				genDebugAction.CommandArguments = String.Format("-c \"rm -rf \\\"{2}\\\"; \\\"{0}\\\" \\\"{1}\\\" -o \\\"{2}\\\"; cd \\\"{2}/..\\\"; zip -r -y -1 {3}.zip {3}\"",
-					dsymutilPath,
-					executable.AbsolutePath,
-					outputFile.AbsolutePath,
-					Path.GetFileName(fullDestPathRoot));
-				genDebugAction.ProducedItems.Add(zipOutputFile);
-				logger.LogInformation("Zip file: {File}", zipOutputFile.AbsolutePath);
-			}
-			else
-			{
-				genDebugAction.CommandArguments = String.Format("-c \"rm -rf \\\"{2}\\\"; \\\"{0}\\\" \\\"{1}\\\" -f -o \\\"{2}\\\"\"",
-						dsymutilPath,
-						executable.AbsolutePath,
-						outputFile.AbsolutePath);
-			}
+			genDebugAction.CommandPath = FileReference.Combine(AppleToolChainSettings.ToolchainDir, "dsymutil");
+
+			string binaryArgument = NormalizeCommandLinePath(executable, linkEnvironment.RootPaths);
+			string outputArgument = NormalizeCommandLinePath(outputFile, linkEnvironment.RootPaths);
+			genDebugAction.CommandArguments = ProjectSettings.GenerateDsymBundle ? $"\"{binaryArgument}\" -o \"{outputArgument}\"" : $"\"{binaryArgument}\" -f -o \"{outputArgument}\"";
+
 			genDebugAction.PrerequisiteItems.Add(executable);
-			genDebugAction.ProducedItems.Add(outputFile);
-			genDebugAction.StatusDescription = genDebugAction.CommandArguments;// string.Format("Generating debug info for {0}", Path.GetFileName(Executable.AbsolutePath));
+			genDebugAction.ProducedItems.Add(producedItem);
+
+			// Deleting the old dSYM first means a failed run leaves no dSYM rather than one that doesn't match the new binary. In bundle mode, deleting the dSYM path removes a flat dSYM
+			// left by an earlier build, which would stop UnrealBuildTool creating the bundle's folders, and skips the bundle folder itself.
+			genDebugAction.DeleteItems.Add(outputFile);
+			genDebugAction.DeleteItems.Add(producedItem);
+			genDebugAction.StatusDescription = $"Generating {outputFile.Location.GetFileName()}";
 			genDebugAction.CanExecuteRemotely = false;
 
 			// IOS binaries are always monolithic, and dsymutil can use most of the machine's memory on one
 			genDebugAction.Weight = SystemUtils.GetLogicalProcessorCount();
 
-			return [.. genDebugAction.ProducedItems]; // (ProjectSettings.bGeneratedSYMBundle ? ZipOutputFile : OutputFile);
+			List<FileItem> producedItems = [producedItem];
+			if (ProjectSettings.GenerateDsymBundle)
+			{
+				FileItem zipOutputFile = FileItem.GetItemByPath(fullDestPathRoot + ".zip");
+				string bundleName = outputFile.Location.GetFileName();
+
+				Action zipAction = graph.CreateAction(ActionType.GenerateDebugInfo);
+				zipAction.WorkingDirectory = outputFile.Location.Directory;
+				zipAction.CommandPath = BuildHostPlatform.Current.Shell;
+				zipAction.CommandArguments = $"-c \"zip -r -y -1 \\\"{bundleName}.zip\\\" \\\"{bundleName}\\\"\"";
+				zipAction.PrerequisiteItems.Add(producedItem);
+				zipAction.ProducedItems.Add(zipOutputFile);
+
+				// zip adds to an existing archive, which would keep entries the new bundle no longer has
+				zipAction.DeleteItems.Add(zipOutputFile);
+				zipAction.StatusDescription = $"Zipping {bundleName}";
+				zipAction.CanExecuteRemotely = false;
+
+				producedItems.Add(zipOutputFile);
+				logger.LogInformation("Zip file: {File}", zipOutputFile.AbsolutePath);
+			}
+			return producedItems;
 		}
 
 		/// <summary>
 		/// Generates pseudo pdb info for a given executable
 		/// </summary>
 		/// <param name="executable">FileItem describing the executable to generate debug info for</param>
+		/// <param name="dsymProducedItem">The file the dSYM action produces, which this action waits for</param>
 		/// <param name="graph">List of actions to be executed. Additional actions will be added to this list.</param>
-		public static FileItem GeneratePseudoPDB(FileItem executable, IActionGraphBuilder graph)
+		public static FileItem GeneratePseudoPDB(FileItem executable, FileItem dsymProducedItem, IActionGraphBuilder graph)
 		{
 			// Make a file item for the source and destination files
 			string fulldSYMPathRoot = GetdSYMPath(executable);
@@ -651,7 +676,7 @@ namespace UnrealBuildTool
 					outputFile.AbsolutePath,
 					Path.GetDirectoryName(outputFile.AbsolutePath),
 					dsymFile.AbsolutePath);
-			genDebugAction.PrerequisiteItems.Add(dsymFile);
+			genDebugAction.PrerequisiteItems.Add(dsymProducedItem);
 			genDebugAction.ProducedItems.Add(outputFile);
 			genDebugAction.StatusDescription = genDebugAction.CommandArguments;// string.Format("Generating debug info for {0}", Path.GetFileName(Executable.AbsolutePath));
 			genDebugAction.CanExecuteRemotely = false;
@@ -932,14 +957,14 @@ namespace UnrealBuildTool
 			// For IOS/tvOS, generate the dSYM file if needed or requested
 			if (target!.IOSPlatform.bGeneratedSYM)
 			{
-				List<FileItem> files = GenerateDebugInfo(executable, graph, Logger);
+				List<FileItem> files = GenerateDebugInfo(executable, binaryLinkEnvironment, graph, Logger);
 				foreach (FileItem item in files)
 				{
 					outputFiles.Add(item);
 				}
 				if (ProjectSettings.GenerateCrashReportSymbols)
 				{
-					outputFiles.Add(GeneratePseudoPDB(executable, graph));
+					outputFiles.Add(GeneratePseudoPDB(executable, files[0], graph));
 				}
 			}
 
