@@ -11,11 +11,9 @@
 #include "Internationalization/Text.h"
 #include "Layout/ArrangedChildren.h"
 #include "Styling/AppStyle.h"
-#include "Styling/SlateStyleRegistry.h"
 #include "TedsNavigationContextColumns.h"
 #include "TedsNavigationContextStyle.h"
 #include "DataStorage/Features.h"
-#include "DataStorage/Scope/EditorDataScope.h"
 #include "Elements/Framework/TedsSlateMetaData.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
@@ -75,28 +73,9 @@ TSharedPtr<SWidget> FNavigationContextBarConstructor::CreateWidget(
 {
 	using namespace UE::Editor::DataStorage;
 
-	// A style named by the arguments replaces the default, when its set has one by that name.
-	const FNavigationBarStyle* Style = nullptr;
-	const FMetaDataEntryView StyleSetName = Arguments.FindGeneric(NavigationContext::FMetadataKeys::StyleSet);
-	const FMetaDataEntryView StyleName = Arguments.FindGeneric(NavigationContext::FMetadataKeys::Style);
-	const FString* const* StyleSetString = StyleSetName.TryGetExact<const FString*>();
-	const FString* const* StyleString = StyleName.TryGetExact<const FString*>();
-	if (StyleSetString && StyleString)
-	{
-		if (const ISlateStyle* StyleSet = FSlateStyleRegistry::FindSlateStyle(FName(***StyleSetString)))
-		{
-			const FName Name(***StyleString);
-			if (StyleSet->HasWidgetStyle<FNavigationBarStyle>(Name))
-			{
-				Style = &StyleSet->GetWidgetStyle<FNavigationBarStyle>(Name);
-			}
-		}
-	}
-
 	return SNew(NavigationContext::SNavigationBar)
 		.DataStorage(DataStorage)
-		.Row(TargetRow)
-		.Style(Style);
+		.Row(TargetRow);
 }
 
 FNavigationContextContentConstructor::FNavigationContextContentConstructor()
@@ -752,9 +731,6 @@ TSharedRef<SWidget> SNavigationContent::GetContentForTarget(RowHandle TargetRow)
 	
 	RowHandle WidgetRow = InvalidRowHandle;
 	
-	// Built in the view's scope, so the widget finds the data its context's owner published, without arguments of its own.
-	const Scope::FPushScopeGuard ScopeGuard(ViewRow);
-
 	TSharedPtr<SWidget> NewWidget = DataStorageUi->ConstructWidget(
 		TargetPurpose.Row,
 		IUiProvider::EMatchApproach::LongestMatch,

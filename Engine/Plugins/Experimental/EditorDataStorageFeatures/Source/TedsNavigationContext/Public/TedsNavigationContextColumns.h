@@ -31,12 +31,6 @@ namespace UE::Editor::DataStorage::NavigationContext
 	{
 		/** Provides the view row that is presenting a target */
 		static const inline FName ViewRow = "ViewRow";
-
-		/** For the navigation bar: the name of the Slate style set its style is found in. Needs Style too. */
-		static const inline FName StyleSet = "StyleSet";
-
-		/** For the navigation bar: the name of an FNavigationBarStyle in StyleSet, used instead of the default style. */
-		static const inline FName Style = "Style";
 	};
 	
 	class INavigationViewFactory
@@ -91,13 +85,6 @@ struct FNavigationHistoryColumn : public FEditorDataStorageColumn
 /**
  * Optional per-context configuration, mirroring the TEDS.NavigationContext scope behavior console variables. Anything
  * set here wins over the console variables for this context; anything left unset falls back to them.
- *
- * Can be added to the navigation context row or to any scope the context row is parented to. The closest config with
- * an opinion is used, and a config that leaves the question unset is looked past:
- * - Scope behavior: the closest config setting either the matching internal/external behavior or the default. Within
- *   that config the internal/external behavior beats the default, so a closer default also beats a further specific
- *   behavior.
- * - Breadcrumb scope behavior: the closest config that sets it.
  */
 USTRUCT()
 struct FNavigationContextConfigColumn : public FEditorDataStorageColumn
@@ -118,24 +105,7 @@ struct FNavigationContextConfigColumn : public FEditorDataStorageColumn
 };
 
 /**
- * Names the UToolMenus menu a navigation context's breadcrumbs open when right-clicked. Can be added to the navigation
- * context row or to any scope it's parented to; the closest one naming a menu wins. Without one, or when the named menu
- * isn't registered, the default menu is used.
- * @see UTedsNavigationBreadcrumbMenuContext in TedsNavigationContextMenus.h for the context the menu is generated with.
- */
-USTRUCT()
-struct FNavigationBreadcrumbMenuColumn : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FName MenuName;
-};
-
-/**
  * Holds a target purpose that dependent views can be created from.
- * Unlike the configuration columns, it is read only from the navigation context row itself and isn't inherited
- * through scopes: a context nested under another context's views would otherwise take on that context's purpose.
  */
 USTRUCT()
 struct FNavigationTargetPurposeColumn : public FEditorDataStorageColumn

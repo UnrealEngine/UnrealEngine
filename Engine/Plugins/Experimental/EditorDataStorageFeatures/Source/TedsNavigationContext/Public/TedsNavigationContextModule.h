@@ -31,9 +31,6 @@ namespace UE::Editor::DataStorage::NavigationContext
 		RowHandle ResolveTargetPath(ICoreProvider* DataStorage, const FPathInfo& Info) const;
 
 	private:
-		/** Registers the module's UToolMenus menus once the tool menu system is ready. */
-		void RegisterMenus();
-
 		TArray<TSharedRef<ITargetProvider>> TargetProviders;
 	};
 } // namespace UE::Editor::DataStorage::NavigationContext

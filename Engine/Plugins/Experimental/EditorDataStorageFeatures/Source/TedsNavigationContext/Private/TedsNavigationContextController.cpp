@@ -8,7 +8,6 @@
 #include "TedsNavigationContextFactory.h"
 #include "TedsNavigationContextLinks.h"
 #include "TedsNavigationContextModule.h"
-#include "TedsNavigationContextScopes.h"
 #include "DataStorage/Features.h"
 #include "Elements/Framework/TedsSlateMetaData.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -313,10 +312,6 @@ RowHandle GetViewRelationshipRowForTarget(ICoreProvider* DataStorage, RowHandle 
 	{
 		RelationRow = DataStorage->CreateRelation(RelationType, TargetRow, ContextRow);
 		DataStorage->AddColumn(RelationRow, FNavigationViewTag::StaticStruct());
-
-		// The view is a scope under its context, so what a view widget is built in can find what the context's owner
-		// published for it. @see SNavigationContent::GetContentForTarget
-		DataStorage->SetParentScope(RelationRow, ContextRow);
 	}
 	
 	return RelationRow;
@@ -761,21 +756,17 @@ EScopeBehavior FNavigationController::ResolveScopeBehavior(const FNavigateArgs& 
 		return Args.ScopeBehavior.GetValue();
 	}
 
-	// The closest config with an opinion wins: on the context row, or on a scope above it. Within one config, the specific
-	// behavior beats the default.
-	auto GetSpecific = [bTargetInScope](const FNavigationContextConfigColumn& Config) -> const TOptional<EScopeBehavior>&
+	if (const FNavigationContextConfigColumn* Config = DataStorage->GetColumn<FNavigationContextConfigColumn>(Row))
 	{
-		return bTargetInScope ? Config.InternalScopeBehavior : Config.ExternalScopeBehavior;
-	};
-
-	if (const FNavigationContextConfigColumn* Config = FindScopeColumn<FNavigationContextConfigColumn>(*DataStorage, Row,
-		[&GetSpecific](const FNavigationContextConfigColumn& Candidate)
+		const TOptional<EScopeBehavior>& Specific = bTargetInScope ? Config->InternalScopeBehavior : Config->ExternalScopeBehavior;
+		if (Specific.IsSet())
 		{
-			return GetSpecific(Candidate).IsSet() || Candidate.DefaultScopeBehavior.IsSet();
-		}))
-	{
-		const TOptional<EScopeBehavior>& Specific = GetSpecific(*Config);
-		return Specific.IsSet() ? Specific.GetValue() : Config->DefaultScopeBehavior.GetValue();
+			return Specific.GetValue();
+		}
+		if (Config->DefaultScopeBehavior.IsSet())
+		{
+			return Config->DefaultScopeBehavior.GetValue();
+		}
 	}
 
 	return bTargetInScope ? GetInternalScopeBehavior() : GetExternalScopeBehavior();
@@ -785,10 +776,12 @@ TOptional<EScopeBehavior> FNavigationController::ResolveBreadcrumbScopeBehavior(
 {
 	if (DataStorage)
 	{
-		if (const FNavigationContextConfigColumn* Config = FindScopeColumn<FNavigationContextConfigColumn>(*DataStorage, Row,
-			[](const FNavigationContextConfigColumn& Candidate) { return Candidate.BreadcrumbScopeBehavior.IsSet(); }))
+		if (const FNavigationContextConfigColumn* Config = DataStorage->GetColumn<FNavigationContextConfigColumn>(Row))
 		{
-			return Config->BreadcrumbScopeBehavior;
+			if (Config->BreadcrumbScopeBehavior.IsSet())
+			{
+				return Config->BreadcrumbScopeBehavior;
+			}
 		}
 	}
 

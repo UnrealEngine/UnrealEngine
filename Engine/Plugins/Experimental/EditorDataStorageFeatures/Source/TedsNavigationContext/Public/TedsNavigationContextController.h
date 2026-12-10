@@ -144,8 +144,8 @@ struct FNavigateArgs
 
 	/**
 	 * How the navigation affects the current scope, whether or not the target is already in it.
-	 * Unset uses the closest FNavigationContextConfigColumn with a matching setting, on the context row or a scope above
-	 * it, then GetInternalScopeBehavior() or GetExternalScopeBehavior().
+	 * Unset uses the context's FNavigationContextConfigColumn, then GetInternalScopeBehavior() or
+	 * GetExternalScopeBehavior().
 	 */
 	TOptional<EScopeBehavior> ScopeBehavior;
 };
@@ -216,9 +216,8 @@ public:
 	UE_API RowHandle GoForward();
 	
 	/**
-	 * The behavior a breadcrumb of this context requests when one of its parent path steps is clicked: the closest
-	 * FNavigationContextConfigColumn that sets it, on the context row or a scope above it, then
-	 * GetBreadcrumbScopeBehavior(). Unset requests nothing.
+	 * The behavior a breadcrumb of this context requests when one of its parent path steps is clicked: the context's
+	 * FNavigationContextConfigColumn, then GetBreadcrumbScopeBehavior(). Unset requests nothing.
 	 */
 	UE_API TOptional<EScopeBehavior> ResolveBreadcrumbScopeBehavior() const;
 
