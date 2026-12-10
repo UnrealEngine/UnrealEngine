@@ -148,16 +148,16 @@ void UAjaTimecodeProvider::PostLoad()
 	
 #if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (VideoConfiguration_DEPRECATED.TimecodeFormat != EMediaIOTimecodeFormat::None)
+	// VideoConfiguration_DEPRECATED is never saved, so it only differs from its default in assets saved before 5.1.
+	const FAjaMediaTimecodeConfiguration DefaultVideoConfiguration;
+	if (!(VideoConfiguration_DEPRECATED == DefaultVideoConfiguration))
 	{
 		TimecodeConfiguration.TimecodeFormat = UE::MediaIO::ToAutoDetectableTimecodeFormat(VideoConfiguration_DEPRECATED.TimecodeFormat);
-		VideoConfiguration_DEPRECATED.TimecodeFormat = EMediaIOTimecodeFormat::None;
-	}
-
-	if (VideoConfiguration_DEPRECATED.IsValid())
-	{
-		TimecodeConfiguration.MediaConfiguration = VideoConfiguration_DEPRECATED.MediaConfiguration;
-		VideoConfiguration_DEPRECATED.MediaConfiguration = FMediaIOConfiguration();
+		if (VideoConfiguration_DEPRECATED.MediaConfiguration.IsValid())
+		{
+			TimecodeConfiguration.MediaConfiguration = VideoConfiguration_DEPRECATED.MediaConfiguration;
+		}
+		VideoConfiguration_DEPRECATED = DefaultVideoConfiguration;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
