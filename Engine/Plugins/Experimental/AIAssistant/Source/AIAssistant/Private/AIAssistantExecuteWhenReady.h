@@ -38,7 +38,11 @@ namespace UE::AIAssistant
 		Execute,
 		// The queue was drained without executing (e.g. owner reset or destructed);
 		// the callable should release any resources it captured (such as promises).
-		Cancel
+		Cancel,
+		// SupersedeExecuteWhenReady dropped this callable's group before the owner became
+		// ready; the callable should release what it captured. Reported apart from Cancel so
+		// callers can tell a replaced operation from a shut-down owner.
+		Superseded
 	};
 
 
@@ -61,23 +65,30 @@ namespace UE::AIAssistant
 
 		/**
 		 * Internal type of deferred execution function. The parameter indicates whether the
-		 * callable is running because the owner became ready (Execute) or because the queue
-		 * was drained without executing (Cancel).
+		 * callable is running because the owner became ready (Execute), because the queue
+		 * was drained without executing (Cancel), or because SupersedeExecuteWhenReady
+		 * dropped its group (Superseded).
 		 */
 		using FDeferredExecutionFunction = TUniqueFunction<void(EExecuteWhenReadyResult)>;
+
+		// Group a callable is queued under when the caller names none.
+		static constexpr int32 DefaultGroup = 0;
 
 
 		/**
 		 * To provide any callable that should be executed if/when this class is ready to do so.
 		 * The callable receives an EExecuteWhenReadyResult: Execute when invoked normally
-		 * because the owner became ready, Cancel when invoked as a cancellation (queue drained).
+		 * because the owner became ready, Cancel when invoked as a cancellation (queue drained),
+		 * Superseded when SupersedeExecuteWhenReady dropped it.
 		 * @param Callable Any callable, i.e. a lambda:
 		 *                 [](EExecuteWhenReadyResult Result)->void{..do something..}
+		 * @param Group Group the callable is queued under, so SupersedeExecuteWhenReady can
+		 *              drop one group while the others stay queued.
 		 */
 		template<class CallableType>
-		void ExecuteWhenReady(CallableType&&/*forward ref!*/ Callable)
+		void ExecuteWhenReady(CallableType&&/*forward ref!*/ Callable, int32 Group = DefaultGroup)
 		{
-			Enqueue(FDeferredExecutionFunction(Forward<CallableType>(Callable)));
+			Enqueue(FDeferredExecutionFunction(Forward<CallableType>(Callable)), Group);
 		}
 
 
@@ -103,9 +114,16 @@ namespace UE::AIAssistant
 		AIASSISTANT_API void UpdateExecuteWhenReady();
 
 		/**
-		 * Clear deferred execution functions.
+		 * Clear deferred execution functions, invoking each with Cancel.
 		 */
 		AIASSISTANT_API void ResetExecuteWhenReady();
+
+		/**
+		 * Drop the callables queued under Group, invoking each with Superseded.
+		 * Functions in other groups stay queued in their original order.
+		 * @param Group Group the functions were queued under by ExecuteWhenReady.
+		 */
+		AIASSISTANT_API void SupersedeExecuteWhenReady(int32 Group);
 
 
 		/**
@@ -127,8 +145,16 @@ namespace UE::AIAssistant
 		// Used during access/modification of deferred execution functions.
 		mutable FRWLock DeferredExecutionFunctionRWLock;
 
+		// Deferred function with the group it was queued under.
+		struct FDeferredExecution
+		{
+			FDeferredExecutionFunction Function;
+			int32 Group = DefaultGroup;
+		};
+
 		// Either executes incoming deferred execution function if ready now, or saves it to execute when ready later.
-		AIASSISTANT_API void Enqueue(FDeferredExecutionFunction&& DeferredExecutionFunction);
+		AIASSISTANT_API void Enqueue(
+			FDeferredExecutionFunction&& DeferredExecutionFunction, int32 Group);
 
 		// Move out the queued deferred functions under the lock, then invoke each with Result
 		// after the lock has been released. Invoking under the lock would deadlock if a callable
@@ -136,7 +162,7 @@ namespace UE::AIAssistant
 		AIASSISTANT_API void DrainDeferredFunctions(EExecuteWhenReadyResult Result);
 
 		// Deferred functions to execute in order, when we become ready to execute them.
-		TArray<FDeferredExecutionFunction> DeferredExecutionFunctions;
+		TArray<FDeferredExecution> DeferredExecutionFunctions;
 
 		// Used for custom moves.
 		AIASSISTANT_API void MoveFrom(FExecuteWhenReady& Other) noexcept;

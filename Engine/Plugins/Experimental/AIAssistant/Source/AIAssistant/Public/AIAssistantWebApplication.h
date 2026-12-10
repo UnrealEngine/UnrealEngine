@@ -404,6 +404,10 @@ namespace UE::AIAssistant
 		// Error message used when an operation fails because the web API is unavailable.
 		static const FString WebApplicationShutDownMessage;
 
+		// Error message used when a queued operation on the selected conversation did not run
+		// because a new conversation replaced it (distinct from having been shut down).
+		static const FString WebApplicationSupersededMessage;
+
 		// Error message used when an operation fails because the application has not
 		// finished loading (distinct from having been shut down).
 		static const FString WebApplicationNotLoadedMessage;
@@ -412,7 +416,10 @@ namespace UE::AIAssistant
 		// IMPORTANT: See caveats in WithWebApi() documentation.
 		// NOTE: It's possible that UsingWebApi is never called if ConversationReadyExecutor's
 		// queue is flushed.
+		// ConversationId names the conversation the call acts on; unset means the selected
+		// conversation, and the call is then dropped when a new conversation starts first.
 		void WithWebApiWhenConversationReady(
+			const TOptional<FConversationId>& ConversationId,
 			TFunction<void(FWebApi&)>&& UsingWebApi);
 
 		// Reset the conversation state.

@@ -22,7 +22,11 @@ namespace UE::AIAssistant
 		{
 			UE::TUniqueLock Lock(StateMutex);
 			bConfiguredAgentEnvironment = false;
-			bCreatingConversation = false;
+			if (bCreatingConversation)
+			{
+				bCreatingConversation = false;
+				++ConversationCreationGeneration;
+			}
 		}
 		ResetExecuteWhenReady();
 	}
@@ -55,16 +59,39 @@ namespace UE::AIAssistant
 			bCreatingConversation = bNewCreatingConversation;
 			bCreatingNewConversation = !bPreviousCreatingConversation && bCreatingConversation;
 			bCreatedNewConversation = bPreviousCreatingConversation && !bCreatingConversation;
+			if (bCreatingNewConversation || bCreatedNewConversation)
+			{
+				++ConversationCreationGeneration;
+			}
 		}
 		if (bCreatingNewConversation)
 		{
-			ResetExecuteWhenReady();
+			SupersedeExecuteWhenReady(GroupOf(EConversationTarget::Selected));
 		}
 		if (bCreatedNewConversation)
 		{
 			UpdateExecuteWhenReady();
 		}
 		return bPreviousCreatingConversation;
+	}
+
+	void FConversationReadyExecutor::FailConversationCreation()
+	{
+		{
+			UE::TUniqueLock Lock(StateMutex);
+			if (bCreatingConversation)
+			{
+				bCreatingConversation = false;
+				++ConversationCreationGeneration;
+			}
+		}
+		ResetExecuteWhenReady();
+	}
+
+	uint32 FConversationReadyExecutor::GetConversationCreationGeneration() const
+	{
+		UE::TUniqueLock Lock(StateMutex);
+		return ConversationCreationGeneration;
 	}
 
 	FExecuteWhenReady::EExecuteWhenReadyState FConversationReadyExecutor::GetExecuteWhenReadyState()
@@ -83,18 +110,23 @@ namespace UE::AIAssistant
 			: EExecuteWhenReadyState::Execute;
 	}
 
-	void FConversationReadyExecutor::ClearExecutionQueueIfCreatingConversation()
+	void FConversationReadyExecutor::SupersedeSelectedOperationsIfCreatingConversation(
+		EConversationTarget Target)
 	{
-		bool bShouldReset;
+		if (Target == EConversationTarget::Addressed)
+		{
+			return;
+		}
+		bool bShouldSupersede;
 		{
 			UE::TUniqueLock Lock(StateMutex);
-			bShouldReset = bCreatingConversation;
+			bShouldSupersede = bCreatingConversation;
 		}
-		// ResetExecuteWhenReady invokes each cancellation callback; release StateMutex
-		// before that so callbacks may safely re-enter the executor.
-		if (bShouldReset)
+		// SupersedeExecuteWhenReady invokes each superseded callable; release StateMutex
+		// first so they may re-enter the executor.
+		if (bShouldSupersede)
 		{
-			ResetExecuteWhenReady();
+			SupersedeExecuteWhenReady(GroupOf(EConversationTarget::Selected));
 		}
 	}
 }

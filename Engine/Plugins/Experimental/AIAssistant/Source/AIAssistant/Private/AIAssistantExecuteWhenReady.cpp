@@ -28,7 +28,8 @@ UE::AIAssistant::FExecuteWhenReady& UE::AIAssistant::FExecuteWhenReady::operator
 }
 
 
-void UE::AIAssistant::FExecuteWhenReady::Enqueue(FDeferredExecutionFunction&& DeferredExecutionFunction)
+void UE::AIAssistant::FExecuteWhenReady::Enqueue(
+	FDeferredExecutionFunction&& DeferredExecutionFunction, int32 Group)
 {
 	const EExecuteWhenReadyState State = GetExecuteWhenReadyState();
 	if (State == EExecuteWhenReadyState::Execute)
@@ -43,7 +44,8 @@ void UE::AIAssistant::FExecuteWhenReady::Enqueue(FDeferredExecutionFunction&& De
 	{
 		FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
 
-		DeferredExecutionFunctions.Add(MoveTemp(DeferredExecutionFunction));
+		DeferredExecutionFunctions.Add(
+			FDeferredExecution{MoveTemp(DeferredExecutionFunction), Group});
 	}
 }
 
@@ -68,16 +70,43 @@ void UE::AIAssistant::FExecuteWhenReady::ResetExecuteWhenReady()
 }
 
 
+void UE::AIAssistant::FExecuteWhenReady::SupersedeExecuteWhenReady(int32 Group)
+{
+	TArray<FDeferredExecution> SupersededFunctions;
+	{
+		FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
+		TArray<FDeferredExecution> RemainingFunctions;
+		for (FDeferredExecution& DeferredExecution : DeferredExecutionFunctions)
+		{
+			if (DeferredExecution.Group == Group)
+			{
+				SupersededFunctions.Add(MoveTemp(DeferredExecution));
+			}
+			else
+			{
+				RemainingFunctions.Add(MoveTemp(DeferredExecution));
+			}
+		}
+		DeferredExecutionFunctions = MoveTemp(RemainingFunctions);
+	}
+	// Invoked outside the lock, for the same reason as DrainDeferredFunctions.
+	for (FDeferredExecution& DeferredExecution : SupersededFunctions)
+	{
+		DeferredExecution.Function(EExecuteWhenReadyResult::Superseded);
+	}
+}
+
+
 void UE::AIAssistant::FExecuteWhenReady::DrainDeferredFunctions(EExecuteWhenReadyResult Result)
 {
-	TArray<FDeferredExecutionFunction> Functions;
+	TArray<FDeferredExecution> Functions;
 	{
 		FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
 		Functions = MoveTemp(DeferredExecutionFunctions);
 	}
-	for (FDeferredExecutionFunction& Function : Functions)
+	for (FDeferredExecution& DeferredExecution : Functions)
 	{
-		Function(Result);
+		DeferredExecution.Function(Result);
 	}
 }
 

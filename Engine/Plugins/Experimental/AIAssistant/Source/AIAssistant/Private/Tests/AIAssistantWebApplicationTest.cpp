@@ -335,6 +335,8 @@ namespace UE::AIAssistant
 		using FWebApplication::OnPendingFileDecision;
 		using FWebApplication::OnStopGenerating;
 		using FWebApplication::IsConversationCancelled;
+		using FWebApplication::WebApplicationShutDownMessage;
+		using FWebApplication::WebApplicationSupersededMessage;
 
 		TFuture<TValueOrError<FConversationId, FString>> AddUserMessageToConversation(
 			FAddMessageToConversationOptions&& Options) override {
@@ -6295,6 +6297,190 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				(void)TestEqual(
 					TEXT("CanonicalId"), Result.GetValue().Id, FString(TEXT("canonical-abc")));
 			});
+
+			It(TEXT("sends addressed messages queued while another conversation was created"),
+				[this]
+			{
+				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid()))
+				{
+					return;
+				}
+				TFuture<TValueOrError<void, FString>> Creation =
+					WebApplication->CreateConversation();
+				TestFalse(TEXT("CreationPending"), Creation.IsReady());
+
+				FAddMessageToConversationOptions First = CreateUserMessage();
+				First.ConversationId.Emplace(MakeConversationId(TEXT("conv-a")));
+				First.Message.MessageContent[0].Content.Get<FTextMessageContent>().Text =
+					TEXT("first");
+				FAddMessageToConversationOptions Second = CreateUserMessage();
+				Second.ConversationId.Emplace(MakeConversationId(TEXT("conv-a")));
+				Second.Message.MessageContent[0].Content.Get<FTextMessageContent>().Text =
+					TEXT("second");
+				// Sent once the new conversation exists, they leave it selected.
+				FAddMessageToConversationOptions ExpectedFirst = First;
+				ExpectedFirst.KeepSelection = true;
+				FAddMessageToConversationOptions ExpectedSecond = Second;
+				ExpectedSecond.KeepSelection = true;
+				const FString FirstJson = ExpectedFirst.ToJson(false);
+				const FString SecondJson = ExpectedSecond.ToJson(false);
+
+				TFuture<TValueOrError<FConversationId, FString>> FirstDelivery =
+					WebApplication->AddUserMessageToConversation(MoveTemp(First));
+				TFuture<TValueOrError<FConversationId, FString>> SecondDelivery =
+					WebApplication->AddUserMessageToConversation(MoveTemp(Second));
+				TestFalse(TEXT("FirstWaitsForCreation"), FirstDelivery.IsReady());
+				TestFalse(TEXT("SecondWaitsForCreation"), SecondDelivery.IsReady());
+				TestEqual(
+					TEXT("NothingSentDuringCreation"),
+					WebApi->FindExecutedAsyncFunctions(
+						nullptr, TEXT("addMessageToConversation")).Num(),
+					0);
+
+				if (!TestTrue(
+					TEXT("CreationCompleted"),
+					WebApplicationWithTracker->TestExpectCreateConversation()))
+				{
+					return;
+				}
+				TArray<FFakeWebApi::FExecutedAsyncFunction> Sent =
+					WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation"));
+				if (!TestEqual(TEXT("BothSentAfterCreation"), Sent.Num(), 2))
+				{
+					return;
+				}
+				TestEqual(TEXT("FirstSentFirst"), Sent[0].Arguments, FirstJson);
+				TestEqual(TEXT("SecondSentSecond"), Sent[1].Arguments, SecondJson);
+
+				const FString ConversationIdJson = MakeConversationId(TEXT("conv-a")).ToJson(false);
+				WebApi->CompleteAsyncFunction(Sent[0], ConversationIdJson, false);
+				WebApi->CompleteAsyncFunction(Sent[1], ConversationIdJson, false);
+				if (TestTrue(TEXT("FirstDelivered"), FirstDelivery.IsReady()))
+				{
+					TestTrue(TEXT("FirstHasValue"), FirstDelivery.Get().HasValue());
+				}
+				if (TestTrue(TEXT("SecondDelivered"), SecondDelivery.IsReady()))
+				{
+					TestTrue(TEXT("SecondHasValue"), SecondDelivery.Get().HasValue());
+				}
+			});
+
+			It(TEXT("fails a selected-conversation message superseded while a conversation starts"),
+				[this]
+			{
+				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid()))
+				{
+					return;
+				}
+				TFuture<TValueOrError<void, FString>> Creation =
+					WebApplication->CreateConversation();
+				TestFalse(TEXT("CreationPending"), Creation.IsReady());
+
+				TFuture<TValueOrError<FConversationId, FString>> FirstDelivery =
+					WebApplication->AddUserMessageToConversation(CreateUserMessage());
+				TestFalse(TEXT("FirstWaitsForCreation"), FirstDelivery.IsReady());
+				TFuture<TValueOrError<FConversationId, FString>> SecondDelivery =
+					WebApplication->AddUserMessageToConversation(CreateUserMessage());
+				TestFalse(TEXT("SecondWaitsForCreation"), SecondDelivery.IsReady());
+
+				if (!TestTrue(TEXT("FirstSettled"), FirstDelivery.IsReady()))
+				{
+					return;
+				}
+				const TValueOrError<FConversationId, FString>& FirstResult = FirstDelivery.Get();
+				if (!TestTrue(TEXT("FirstHasError"), FirstResult.HasError()))
+				{
+					return;
+				}
+				TestEqual(
+					TEXT("FirstSuperseded"), FirstResult.GetError(),
+					FSpyWebApplication::WebApplicationSupersededMessage);
+			});
+
+			It(TEXT("keeps a queued prompt when an addressed file list update is queued after it"),
+				[this]
+			{
+				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid()))
+				{
+					return;
+				}
+				TFuture<TValueOrError<void, FString>> Creation =
+					WebApplication->CreateConversation();
+				TestFalse(TEXT("CreationPending"), Creation.IsReady());
+
+				TFuture<TValueOrError<FConversationId, FString>> Prompt =
+					WebApplication->AddUserMessageToConversation(CreateUserMessage());
+				FUpdatePendingFileListOptions FileList;
+				FileList.ConversationId.Emplace(MakeConversationId(TEXT("conv-a")));
+				WebApplication->UpdatePendingFileList(MoveTemp(FileList));
+				TestFalse(TEXT("PromptWaitsForCreation"), Prompt.IsReady());
+
+				if (!TestTrue(
+					TEXT("CreationCompleted"),
+					WebApplicationWithTracker->TestExpectCreateConversation()))
+				{
+					return;
+				}
+				TestEqual(
+					TEXT("PromptSentAfterCreation"),
+					WebApi->FindExecutedAsyncFunctions(
+						nullptr, TEXT("addMessageToConversation")).Num(),
+					1);
+			});
+
+			It(TEXT("cancels addressed messages queued while a conversation fails to start"),
+				[this]
+			{
+				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid()))
+				{
+					return;
+				}
+				TFuture<TValueOrError<void, FString>> Creation =
+					WebApplication->CreateConversation();
+				TestFalse(TEXT("CreationPending"), Creation.IsReady());
+
+				FAddMessageToConversationOptions Addressed = CreateUserMessage();
+				Addressed.ConversationId.Emplace(MakeConversationId(TEXT("conv-a")));
+				TFuture<TValueOrError<FConversationId, FString>> Delivery =
+					WebApplication->AddUserMessageToConversation(MoveTemp(Addressed));
+				TestFalse(TEXT("WaitsForCreation"), Delivery.IsReady());
+
+				const TCHAR* ErrorJson =
+					FSpyWebApplicationWithTracker::ExpectJavaScriptError(*this);
+				if (!TestTrue(
+					TEXT("CreationFailed"),
+					WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("createConversation"), TEXT("{}"), ErrorJson, true)))
+				{
+					return;
+				}
+				TestEqual(
+					TEXT("NothingSentAfterFailedCreation"),
+					WebApi->FindExecutedAsyncFunctions(
+						nullptr, TEXT("addMessageToConversation")).Num(),
+					0);
+				if (!TestTrue(TEXT("DeliverySettled"), Delivery.IsReady()))
+				{
+					return;
+				}
+				TestTrue(TEXT("DeliveryFailed"), Delivery.Get().HasError());
+			});
 		});
 
 		Describe(TEXT("AddUserMessageToConversation before load"), [this]
@@ -6314,6 +6500,41 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (!TestTrue(TEXT("ReadyAfterShutdown"), Future.IsReady())) return;
 				const TValueOrError<FConversationId, FString>& Result = Future.Get();
 				(void)TestTrue(TEXT("HasError"), Result.HasError());
+			});
+
+			It(TEXT("selects the addressed conversation when it waited only for configuration"),
+				[this]
+			{
+				TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> LocalRegistry =
+					UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
+				FSpyWebApplicationWithTracker Local(*this);
+				Local.WebApplication->SetRegistry(LocalRegistry);
+				FAddMessageToConversationOptions Message = CreateUserMessage();
+				Message.ConversationId.Emplace(MakeConversationId(TEXT("conv-a")));
+				const FString ExpectedJson = Message.ToJson(false);
+
+				// Queued once the page is available, before its agent environment is set.
+				Local.NavigateToMainUrl();
+				TFuture<TValueOrError<FConversationId, FString>> Delivery =
+					Local.WebApplication->AddUserMessageToConversation(MoveTemp(Message));
+				TestFalse(TEXT("HeldUntilConfigured"), Delivery.IsReady());
+				if (!TestTrue(TEXT("Initialized"), Local.TestInitialized()))
+				{
+					return;
+				}
+				TSharedPtr<FFakeWebApi> LocalWebApi = Local.GetWebApi();
+				if (!TestTrue(TEXT("HasWebApi"), LocalWebApi.IsValid()))
+				{
+					return;
+				}
+				TArray<FFakeWebApi::FExecutedAsyncFunction> Sent =
+					LocalWebApi->FindExecutedAsyncFunctions(
+						nullptr, TEXT("addMessageToConversation"));
+				if (!TestEqual(TEXT("SentOnce"), Sent.Num(), 1))
+				{
+					return;
+				}
+				TestEqual(TEXT("SelectsConversation"), Sent[0].Arguments, ExpectedJson);
 			});
 		});
 

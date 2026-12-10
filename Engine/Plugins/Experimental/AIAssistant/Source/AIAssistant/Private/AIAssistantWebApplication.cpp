@@ -81,9 +81,26 @@ namespace UE::AIAssistant
 			}
 			return TEXT("Unknown");
 		}
+
+		/**
+		 * Queue target of an operation on ConversationId. An operation on the selected
+		 * conversation is superseded when a conversation starts, because the new one becomes
+		 * selected; an operation naming its conversation still goes there.
+		 * @param ConversationId Conversation the operation names, if any.
+		 * @return Addressed when ConversationId is set, Selected otherwise.
+		 */
+		FConversationReadyExecutor::EConversationTarget ConversationTargetOf(
+			const TOptional<FConversationId>& ConversationId)
+		{
+			return ConversationId.IsSet()
+				? FConversationReadyExecutor::EConversationTarget::Addressed
+				: FConversationReadyExecutor::EConversationTarget::Selected;
+		}
 	}
 
 	const FString FWebApplication::WebApplicationShutDownMessage = TEXT("WebApplication Shut Down");
+	const FString FWebApplication::WebApplicationSupersededMessage =
+		TEXT("Superseded by a new conversation");
 	const FString FWebApplication::WebApplicationNotLoadedMessage =
 		TEXT("WebApplication is not loaded");
 
@@ -467,8 +484,18 @@ namespace UE::AIAssistant
 							UE_LOGF(
 								LogAIAssistant, Display, "Create conversation %s",
 								Result.HasError() ? "failed" : "succeeded");
-							This->ConversationReadyExecutor->SetCreatingConversation(false);
-							(void)This->HandleErrorResult(TEXT("CreateConversation"), Result);
+							// A failure resets the page below. Operations queued during
+							// creation are cancelled rather than sent to that page, while the
+							// reset's own answers to pending tool calls still reach it.
+							if (Result.HasError())
+							{
+								This->ConversationReadyExecutor->FailConversationCreation();
+							}
+							else
+							{
+								This->ConversationReadyExecutor->SetCreatingConversation(false);
+							}
+							This->HandleErrorResult(TEXT("CreateConversation"), Result);
 						}
 						if (Result.HasError())
 						{
@@ -495,9 +522,12 @@ namespace UE::AIAssistant
 		ConversationReadyExecutor->ExecuteWhenReady(
 			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Promise](EExecuteWhenReadyResult Result)
 			{
-				if (Result == EExecuteWhenReadyResult::Cancel)
+				if (Result != EExecuteWhenReadyResult::Execute)
 				{
-					Promise->SetValue(MakeError(WebApplicationShutDownMessage));
+					Promise->SetValue(MakeError(
+						Result == EExecuteWhenReadyResult::Superseded
+							? WebApplicationSupersededMessage
+							: WebApplicationShutDownMessage));
 					return;
 				}
 				TSharedPtr<FWebApplication> This = WeakThis.Pin();
@@ -546,14 +576,23 @@ namespace UE::AIAssistant
 	{
 		UE_LOGF(LogAIAssistant, Verbose, "Add message to conversation, waiting...");
 		auto Promise = MakeShared<TPromise<TValueOrError<FConversationId, FString>>>();
+		const FConversationReadyExecutor::EConversationTarget Target =
+			ConversationTargetOf(Options.ConversationId);
+		const uint32 CreationGenerationWhenQueued =
+			ConversationReadyExecutor->GetConversationCreationGeneration();
 		ConversationReadyExecutor->ExecuteWhenReady(
 			[WeakThis = SharedThis(this).ToWeakPtr(),
 			 Options = MoveTemp(Options),
-			 Promise](EExecuteWhenReadyResult Result) -> void
+			 Promise,
+			 Target,
+			 CreationGenerationWhenQueued](EExecuteWhenReadyResult Result) mutable -> void
 			{
-				if (Result == EExecuteWhenReadyResult::Cancel)
+				if (Result != EExecuteWhenReadyResult::Execute)
 				{
-					Promise->SetValue(MakeError(WebApplicationShutDownMessage));
+					Promise->SetValue(MakeError(
+						Result == EExecuteWhenReadyResult::Superseded
+							? WebApplicationSupersededMessage
+							: WebApplicationShutDownMessage));
 					return;
 				}
 				auto This = WeakThis.Pin();
@@ -564,6 +603,14 @@ namespace UE::AIAssistant
 				{
 					Promise->SetValue(MakeError(WebApplicationShutDownMessage));
 					return;
+				}
+				// A conversation created while this message waited is selected now;
+				// selecting the message's own target would move the user off it.
+				if (Target == FConversationReadyExecutor::EConversationTarget::Addressed
+					&& This->ConversationReadyExecutor->GetConversationCreationGeneration()
+						!= CreationGenerationWhenQueued)
+				{
+					Options.KeepSelection = true;
 				}
 				This->WithWebApiOrFailPromise(Promise,
 					[&Options, Promise](FWebApi& WebApi) -> void
@@ -581,14 +628,17 @@ namespace UE::AIAssistant
 								}
 							});
 					});
-			});
+			},
+			Target);
 		return Promise->GetFuture();
 	}
 
 	void FWebApplication::UpdatePendingFileList(
 		FUpdatePendingFileListOptions&& Options)
 	{
+		const TOptional<FConversationId> ConversationId = Options.ConversationId;
 		WithWebApiWhenConversationReady(
+			ConversationId,
 			[WeakThis = SharedThis(this).ToWeakPtr(),
 			 Options = MoveTemp(Options)](FWebApi& WebApi) -> void
 			{
@@ -2534,16 +2584,21 @@ namespace UE::AIAssistant
 	}
 
 	void FWebApplication::WithWebApiWhenConversationReady(
+		const TOptional<FConversationId>& ConversationId,
 		TFunction<void(FWebApi&)>&& UsingWebApi)
 	{
 		ConversationReadyExecutor->ExecuteWhenReady(
 			[WeakThis = SharedThis(this).ToWeakPtr(),
 			UsingWebApi = MoveTemp(UsingWebApi)](EExecuteWhenReadyResult Result) mutable -> void
 			{
-				if (Result == EExecuteWhenReadyResult::Cancel) return;
+				if (Result != EExecuteWhenReadyResult::Execute)
+				{
+					return;
+				}
 				auto This = WeakThis.Pin();
 				if (This) (void)This->WithWebApi(MoveTemp(UsingWebApi));
-			});
+			},
+			ConversationTargetOf(ConversationId));
 	}
 
 	void FWebApplication::ResetConversationState()
