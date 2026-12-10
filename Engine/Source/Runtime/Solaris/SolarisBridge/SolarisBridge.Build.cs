@@ -8,7 +8,6 @@ public class SolarisBridge : ModuleRules
 	public SolarisBridge( ReadOnlyTargetRules Target ) : base(Target)
 	{
 		bRequiresImplementModule = true;
-		BinariesSubFolder = "NotForLicensees";
 		PublicDependencyModuleNames.AddRange(new string[]{
 			"VerseCompiler",
 			"uLangCore",

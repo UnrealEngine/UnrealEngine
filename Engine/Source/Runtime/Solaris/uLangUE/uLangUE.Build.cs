@@ -7,7 +7,6 @@ public class uLangUE : ModuleRules
 {
 	public uLangUE( ReadOnlyTargetRules Target ) : base(Target)
 	{
-		BinariesSubFolder = "NotForLicensees";
 
 		PublicDependencyModuleNames.AddRange(new string[]{
 			"uLangCore",

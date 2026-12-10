@@ -9,7 +9,6 @@ public class ProtoLem : ModuleRules
 	{
 		IWYUSupport = IWYUSupport.None;
 
-		BinariesSubFolder = "NotForLicensees";
 
 		PrivateIncludePaths.AddRange(
 			new string[] {

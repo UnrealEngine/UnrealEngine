@@ -9,7 +9,6 @@ public class uLangDigests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.NoPCHs;
 		bRequiresImplementModule = false;
-		BinariesSubFolder = "NotForLicensees";
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {

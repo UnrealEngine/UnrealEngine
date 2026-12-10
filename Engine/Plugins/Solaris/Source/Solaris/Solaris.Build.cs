@@ -101,13 +101,6 @@ public class Solaris : ModuleRules
 
 		SetupVerse();
 
-		// uLang is built and placed in Engine/Binaries/<Platform>/NotForLicensees. We need to check this location for runtime depends
-		string EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
-		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
-		{
-			PrivateRuntimeLibraryPaths.Add(Path.Combine(EngineDir, "Restricted/NotForLicensees/Binaries", Target.Platform.ToString()));
-		}
-
 		if (Target.Type == TargetType.Program)
 		{
 			PublicDefinitions.Add("WITH_SOL_REFLECTION=0");

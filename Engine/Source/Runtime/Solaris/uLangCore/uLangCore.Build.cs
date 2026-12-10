@@ -15,7 +15,6 @@ public class uLangCore : ModuleRules
 		FPSemantics = FPSemanticsMode.Precise;
 		PCHUsage = PCHUsageMode.NoPCHs;
 		bRequiresImplementModule = false;
-		BinariesSubFolder = "NotForLicensees";
 
 		string uLangPlatformName = uLangDefaultPlatformName;
 
@@ -77,13 +76,6 @@ public class uLangCore : ModuleRules
 		);
 
 		PrivateDefinitions.Add("UE_AUTORTFM_DO_NOT_INCLUDE_PLATFORM_H=1");
-
-		// uLang is built and placed in Engine/Binaries/<Platform>/NotForLicensees. We want to add this to others that depend on us
-		string EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
-		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
-		{
-			PublicRuntimeLibraryPaths.Add(Path.Combine(EngineDir, "Binaries", Target.Platform.ToString(), "NotForLicensees"));
-		}
 
 		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
