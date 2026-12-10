@@ -7,13 +7,16 @@
 #include "VerseVM/VVMPackageTypes.h"
 #include "uLang/Common/Text/UTF8String.h"
 
+struct FCoreRedirect;
 struct FTopLevelAssetPath;
 
 namespace uLang
 {
 class CAstNode;
 class CDiagnostics;
+class CFunction;
 class CScope;
+class CTypeAlias;
 } // namespace uLang
 
 namespace Verse::Names
@@ -41,4 +44,16 @@ VERSEVMCODEGEN_API FName VerseFuncToUEFName(uLang::CDiagnostics* Diagnostics, co
 
 // This version of the method above will generate an runtime failure if the name is too long
 VERSEVMCODEGEN_API FName VerseFuncToUEFName(const uLang::CUTF8StringView& VerseName);
+
+// If TypeAlias names an interface, appends a property redirect for each declared data member.
+// Names of interface data members depend on the interface's path, resulting in differing names for the alias and its target.
+// See CompileClassFieldInitializer / VClass::BindNativeClass (and FSolClassGenerator::CreateDataProperty for BPVM).
+// Callers gate this with VerseFN::UploadedAtFNVersion::EnableInterfacePropertyRedirects.
+VERSEVMCODEGEN_API void GetInterfaceAliasPropertyRedirects(const uLang::CTypeAlias& TypeAlias, TArray<FCoreRedirect>& OutRedirects);
+
+// If Function is a type function forwarding to an interface, appends a property redirect for each declared data member.
+// Names of interface data members depend on the interface's path, resulting in differing names for the alias and its target.
+// See CompileClassFieldInitializer / VClass::BindNativeClass (and FSolClassGenerator::CreateDataProperty for BPVM).
+// Callers gate this with VerseFN::UploadedAtFNVersion::EnableInterfacePropertyRedirects.
+VERSEVMCODEGEN_API void GetInterfaceForwarderPropertyRedirects(const uLang::CFunction& Function, TArray<FCoreRedirect>& OutRedirects);
 } // namespace Verse::Names
