@@ -334,7 +334,7 @@ bool FMIRUniformsTest::RunTest(const FString& Parameters)
 	const FValueRef Input = Em.TestInput();
 	Em.RootOutput(EntryPointIndex, TEXTVIEW("Partial"), Em.Add(Em.Swizzle(Uniform, MIR::FSwizzleMask::XY()), Input));
 	Em.RootOutput(EntryPointIndex, TEXTVIEW("Whole"), Em.Multiply(OtherUniform, Em.Subscript(Input, 0)));
-	Em.RootOutput(EntryPointIndex, TEXTVIEW("Sample"), Em.TextureSample(Texture, Input, false, {}));
+	Em.RootOutput(EntryPointIndex, TEXTVIEW("Sample"), Em.TextureSample(Texture, Input, {}, {}));
 
 	// A uniform can be of any scalar kind.
 	const FValueRef IntUniform = CoreEm.PrimitiveUniform(MIR::FType::MakeIntScalar());
@@ -438,7 +438,7 @@ bool FMIRUniformTablesTest::RunTest(const FString& Parameters)
 	const FValueRef ProductB = Em.Multiply(UniformB, Em.ConstantFloat(3.0f));
 	Em.RootOutput(EntryPointIndexA, TEXTVIEW("A"), Em.Multiply(SumA, Em.Subscript(Input, 0)));
 	Em.RootOutput(EntryPointIndexB, TEXTVIEW("B"), Em.Add(ProductB, Em.Subscript(Input, 1)));
-	Em.RootOutput(EntryPointIndexB, TEXTVIEW("Sample"), Em.TextureSample(TextureB, Input, false, {}));
+	Em.RootOutput(EntryPointIndexB, TEXTVIEW("Sample"), Em.TextureSample(TextureB, Input, {}, {}));
 
 	MIR::FPrimitiveUniformId DeclaredUniform;
 	Em.RootOutput(EntryPointIndexB, TEXTVIEW("Declared"), Em.Extern<FDeclareUniformTestExtern>({ &DeclaredUniform }));
@@ -594,9 +594,9 @@ bool FMIRUniformTableLayoutsTest::RunTest(const FString& Parameters)
 	const FValueRef Input = Em.TestInput();
 	const FValueRef PackedTextures[] = { CoreEm.TextureUniform(Texture2D, GetMutableDefault<UTexture2D>()), CoreEm.TextureUniform(Texture2D, GetMutableDefault<UTexture2D>()) };
 	const FValueRef PaddedTexture = CoreEm.TextureUniform(Texture2D, GetMutableDefault<UTexture2D>());
-	Em.RootOutput(PackedPixelEntryPointIndex, TEXTVIEW("PackedSample0"), Em.TextureSample(PackedTextures[0], Input, false, {}));
-	Em.RootOutput(PackedPixelEntryPointIndex, TEXTVIEW("PackedSample1"), Em.TextureSample(PackedTextures[1], Input, false, {}));
-	Em.RootOutput(PaddedPixelEntryPointIndex, TEXTVIEW("PaddedSample"), Em.TextureSample(PaddedTexture, Input, false, {}));
+	Em.RootOutput(PackedPixelEntryPointIndex, TEXTVIEW("PackedSample0"), Em.TextureSample(PackedTextures[0], Input, {}, {}));
+	Em.RootOutput(PackedPixelEntryPointIndex, TEXTVIEW("PackedSample1"), Em.TextureSample(PackedTextures[1], Input, {}, {}));
+	Em.RootOutput(PaddedPixelEntryPointIndex, TEXTVIEW("PaddedSample"), Em.TextureSample(PaddedTexture, Input, {}, {}));
 
 	// No entry point reads the last table.
 	const FValueRef UnusedUniform = CoreEm.PrimitiveUniform(Float);

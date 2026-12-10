@@ -255,8 +255,8 @@ namespace UE::MIRLoopTests
 	{
 		const FValueRef Texture = Em.TextureUniform(TEXT("LoopTestTexture"), GetMutableDefault<UTexture2D>(), MIR::FType::MakeTexture2D());
 		const FValueRef Sample = MipLevel.IsValid()
-			? Em.TextureSampleLevel(Texture, TexCoord, MipLevel, false, {})
-			: Em.TextureSample(Texture, TexCoord, false, {});
+			? Em.TextureSampleLevel(Texture, TexCoord, MipLevel, {}, {})
+			: Em.TextureSample(Texture, TexCoord, {}, {});
 		return Em.Subscript(Sample, 0);
 	}
 

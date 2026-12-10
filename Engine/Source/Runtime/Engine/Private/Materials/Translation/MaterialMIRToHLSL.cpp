@@ -996,7 +996,6 @@ struct FEntryPointCodeGen
 			switch (Value->Kind)
 			{
 				case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
-				case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
 				case MIR::VK_TextureUniformRef: LowerTextureUniform(static_cast<const MIR::FTextureUniformRef*>(Value)); break;
 				case MIR::VK_TextureCollectionUniformRef: LowerTextureCollectionUniform(static_cast<const MIR::FTextureCollectionUniformRef*>(Value)); break;
 				case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
@@ -1041,20 +1040,6 @@ struct FEntryPointCodeGen
 				break;
 			}
 		}
-	}
-
-	void LowerBuiltin(const MIR::FBuiltin* ExternalInput)
-	{
-		int32 ExternalInputIndex = (int32)ExternalInput->Id;
-	
-		FStringView Code;
-		switch (ExternalInput->Id)
-		{
-			case MIR::EBuiltin::TextureMipBias: Code = TEXTVIEW("View.MaterialTextureMipBias"); break;
-			case MIR::EBuiltin::TextureDerivativeMultiply: Code = TEXTVIEW("View.MaterialTextureDerivativeMultiply"); break;
-			default: UE_MIR_UNREACHABLE();
-		}
-		Printer << Code;
 	}
 
 	void LowerGetVertexInterpolator(const MIR::FGetVertexInterpolator* GetVertexInterpolator, const TCHAR* Suffix = TEXT(""))

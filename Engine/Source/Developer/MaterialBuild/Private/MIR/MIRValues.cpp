@@ -23,7 +23,6 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_Invalid: return TEXT("Invalid");
 		case VK_AnalysisError: return TEXT("AnalysisError");
 		case VK_Constant: return TEXT("Constant");
-		case VK_Builtin: return TEXT("Builtin");
 		case VK_PrimitiveUniformRef: return TEXT("PrimitiveUniform");
 		case VK_TextureUniformRef: return TEXT("TextureUniform");
 		case VK_TextureCollectionUniformRef: return TEXT("TextureCollectionUniform");
@@ -117,7 +116,6 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_Invalid: return sizeof(FInvalid);
 		case VK_AnalysisError: return sizeof(FAnalysisError);
 		case VK_Constant: return sizeof(FConstant);
-		case VK_Builtin: return sizeof(FBuiltin);
 		case VK_PrimitiveUniformRef: return sizeof(FPrimitiveUniformRef);
 		case VK_TextureUniformRef: return sizeof(FTextureUniformRef);
 		case VK_TextureCollectionUniformRef: return sizeof(FTextureCollectionUniformRef);
@@ -958,16 +956,6 @@ bool ConsumerImposesPrecisionOnOperands(const FValue* Consumer)
 TConstArrayView<FValue*> FNop::GetArguments() const
 {
 	return { reinterpret_cast<FValue* const*>(this + 1), NumArguments };
-}
-
-const TCHAR* LexToString(EBuiltin ID)
-{
-	switch (ID)
-	{
-		case EBuiltin::TextureMipBias: return TEXT("TextureMipBias");
-		case EBuiltin::TextureDerivativeMultiply: return TEXT("TextureDerivativeMultiply");
-		default: UE_MIR_UNREACHABLE();
-	}
 }
 
 FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)

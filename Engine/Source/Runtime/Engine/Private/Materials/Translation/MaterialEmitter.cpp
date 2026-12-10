@@ -2771,6 +2771,19 @@ MIR::FValueRef FMaterialEmitter::TextureGather(MIR::FValueRef Texture, MIR::FVal
 	return MIR::FEmitter::TextureGather(Texture, TexCoord, GatherMode, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
+MIR::FTextureViewMipBias FMaterialEmitter::ViewMipBias()
+{
+	static const FName NAME_MaterialTextureMipBias("MaterialTextureMipBias");
+	static const FName NAME_MaterialTextureDerivativeMultiply("MaterialTextureDerivativeMultiply");
+	return { .Bias = ExternFromMaterialDecl(NAME_MaterialTextureMipBias), .DerivativeScale = ExternFromMaterialDecl(NAME_MaterialTextureDerivativeMultiply) };
+}
+
+// The view mip bias of a regular texture sample, none without an automatic view mip bias.
+static MIR::FTextureViewMipBias GetViewMipBias(FMaterialEmitter& Em, bool bAutomaticViewMipBias)
+{
+	return bAutomaticViewMipBias ? Em.ViewMipBias() : MIR::FTextureViewMipBias{};
+}
+
 MIR::FValueRef FMaterialEmitter::TextureSample(MIR::FValueRef Texture, MIR::FValueRef TexCoord, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
 {
 	if (!Texture || !TexCoord)
@@ -2785,7 +2798,7 @@ MIR::FValueRef FMaterialEmitter::TextureSample(MIR::FValueRef Texture, MIR::FVal
 	{
 		return MaterialTranslation::GTextureKindTranslator->EmitSample(*this, Texture, TexCoord, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureSample(Texture, TexCoord, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
+	return MIR::FEmitter::TextureSample(Texture, TexCoord, GetViewMipBias(*this, bAutomaticViewMipBias), GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::TextureSampleLevel(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipLevel, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
@@ -2802,7 +2815,7 @@ MIR::FValueRef FMaterialEmitter::TextureSampleLevel(MIR::FValueRef Texture, MIR:
 	{
 		return MaterialTranslation::GTextureKindTranslator->EmitSampleLevel(*this, Texture, TexCoord, MipLevel, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureSampleLevel(Texture, TexCoord, MipLevel, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
+	return MIR::FEmitter::TextureSampleLevel(Texture, TexCoord, MipLevel, GetViewMipBias(*this, bAutomaticViewMipBias), GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::TextureSampleBias(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef MipBias, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
@@ -2819,7 +2832,7 @@ MIR::FValueRef FMaterialEmitter::TextureSampleBias(MIR::FValueRef Texture, MIR::
 	{
 		return MaterialTranslation::GTextureKindTranslator->EmitSampleBias(*this, Texture, TexCoord, MipBias, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureSampleBias(Texture, TexCoord, MipBias, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
+	return MIR::FEmitter::TextureSampleBias(Texture, TexCoord, MipBias, GetViewMipBias(*this, bAutomaticViewMipBias), GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::TextureSampleGrad(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::FValueRef TexCoordDdx, MIR::FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback)
@@ -2836,7 +2849,7 @@ MIR::FValueRef FMaterialEmitter::TextureSampleGrad(MIR::FValueRef Texture, MIR::
 	{
 		return MaterialTranslation::GTextureKindTranslator->EmitSampleGrad(*this, Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, Attributes, bEnableFeedback);
 	}
-	return MIR::FEmitter::TextureSampleGrad(Texture, TexCoord, TexCoordDdx, TexCoordDdy, bAutomaticViewMipBias, GetRegularTextureSampleAttributes(*this, Texture, Attributes));
+	return MIR::FEmitter::TextureSampleGrad(Texture, TexCoord, TexCoordDdx, TexCoordDdy, GetViewMipBias(*this, bAutomaticViewMipBias), GetRegularTextureSampleAttributes(*this, Texture, Attributes));
 }
 
 MIR::FValueRef FMaterialEmitter::CustomHLSLTextureInput(MIR::FValueRef Value)

@@ -1565,7 +1565,7 @@ MIR::FValueRef EmitVirtualTextureSample(FMaterialEmitter& Em, MIR::FValueRef Tex
 	MIR::FValueRef Ddx = Em.CastToFloatKind(Em.TryAnalyticalPartialDerivative(TexCoord, MIR::EDerivativeAxis::X));
 	MIR::FValueRef Ddy = Ddx.IsValid() ? Em.CastToFloatKind(Em.TryAnalyticalPartialDerivative(TexCoord, MIR::EDerivativeAxis::Y)) : MIR::FValueRef{};
 	const bool bHasAnalyticDerivatives = Ddy.IsValid();
-	MIR::FValueRef MipBias = bAutomaticViewMipBias ? Em.Builtin(MIR::EBuiltin::TextureMipBias) : MIR::FValueRef{};
+	MIR::FValueRef MipBias = bAutomaticViewMipBias ? Em.ViewMipBias().Bias : MIR::FValueRef{};
 	if (bHasAnalyticDerivatives && MipBias)
 	{
 		const MIR::FValueRef BiasScale = Em.Exponential2(MipBias);
@@ -1601,7 +1601,7 @@ MIR::FValueRef EmitVirtualTextureSampleLevel(FMaterialEmitter& Em, MIR::FValueRe
 
 	// Add view bias only to stages where it is valid.
 	MIR::FValueRef PixelMipLevel = bAutomaticViewMipBias
-		? Em.Add(MipLevel, Em.Builtin(MIR::EBuiltin::TextureMipBias))
+		? Em.Add(MipLevel, Em.ViewMipBias().Bias)
 		: MipLevel;
 	MIR::FValueRef Pixel = EmitVirtualRead(Em, Texture, TexCoord, {}, {}, PixelMipLevel, TMVM_MipLevel, Attributes, bEnableFeedback);
 	if (!bAutomaticViewMipBias)
@@ -1633,7 +1633,7 @@ MIR::FValueRef EmitVirtualTextureSampleBias(FMaterialEmitter& Em, MIR::FValueRef
 	}
 	if (bAutomaticViewMipBias)
 	{
-		MipBias = Em.Add(MipBias, Em.Builtin(MIR::EBuiltin::TextureMipBias));
+		MipBias = Em.Add(MipBias, Em.ViewMipBias().Bias);
 	}
 
 	MIR::FValueRef Ddx = Em.CastToFloatKind(Em.TryAnalyticalPartialDerivative(TexCoord, MIR::EDerivativeAxis::X));
@@ -1670,7 +1670,7 @@ MIR::FValueRef EmitVirtualTextureSampleGrad(FMaterialEmitter& Em, MIR::FValueRef
 	}
 	if (bAutomaticViewMipBias)
 	{
-		const MIR::FValueRef Scale = Em.Builtin(MIR::EBuiltin::TextureDerivativeMultiply);
+		const MIR::FValueRef Scale = Em.ViewMipBias().DerivativeScale;
 		TexCoordDdx = Em.Multiply(TexCoordDdx, Scale);
 		TexCoordDdy = Em.Multiply(TexCoordDdy, Scale);
 	}

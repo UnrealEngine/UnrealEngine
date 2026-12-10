@@ -93,7 +93,6 @@ enum EValueKind
 	VK_Invalid,
 	VK_AnalysisError,
 	VK_Constant,
-	VK_Builtin,
 	VK_PrimitiveUniformRef,
 	VK_TextureUniformRef,
 	VK_TextureCollectionUniformRef,
@@ -512,23 +511,6 @@ struct FConstant : TValue<VK_Constant>
 			check(false && "unexpected type T.");
 		}
 	}
-};
-
-// Enumeration of builtin values.
-enum class EBuiltin
-{
-	TextureMipBias,				// A globally defined bias to the mip index used in texture sampling with automatic view mip bias
-	TextureDerivativeMultiply,	// Used in texture sampling with automatic bip bias to correctly calculate texcoord screen differentials
-};
-
-// Returns the string representation of given builtin.
-UE_API const TCHAR* LexToString(EBuiltin ID);
-
-// It builtin is symbolic value known to the Material IR but provided externally.
-// The actual numerical value is left to the backend, which can resolve it to a constant or any other uniform expression.
-struct FBuiltin : TValue<VK_Builtin>
-{
-	EBuiltin Id;
 };
 
 // A primitive value provided from outside the module when it runs.

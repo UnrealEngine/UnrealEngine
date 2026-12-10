@@ -16,7 +16,7 @@ namespace UE::MaterialBuild::Tests
 TEST_CASE("MaterialBuild::MaterialShaderMapKey::IRTranslationVersionIsStable", "[MaterialBuild][MaterialShaderMapKey]")
 {
 	// Part of the key of every shader map MIR translates: a change here invalidates them.
-	CHECK(GMaterialIRTranslationDDCVersion == FGuid(0xEBE9C1B7, 0x086041D2, 0x88706CF1, 0xB0A6908A));
+	CHECK(GMaterialIRTranslationDDCVersion == FGuid(0x5ED819E7, 0xC42A4D7A, 0x9BF1D96A, 0x418ACF0E));
 }
 
 TEST_CASE("MaterialBuild::MaterialShaderMapKey::RecordedKeyRoundTrips", "[MaterialBuild][MaterialShaderMapKey]")

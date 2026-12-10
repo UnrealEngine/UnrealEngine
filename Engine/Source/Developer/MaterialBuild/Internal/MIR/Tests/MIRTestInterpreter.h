@@ -227,14 +227,6 @@ namespace UE::MIRTests
 				return Read(Default);
 			}
 
-			// Builtins are engine values, e.g. the view's mip bias, which tests have none of, so they read zero.
-			if (Value->IsA(MIR::VK_Builtin))
-			{
-				FComponents Result;
-				Result.Init(0.0, GetNumScalars(Value->Type));
-				return Result;
-			}
-
 			// Preshader and constant instructions don't depend on anything the GPU evaluates, so evaluate them on the spot.
 			const MIR::FInstruction* Instr = MIR::AsInstruction(Value);
 			if (Instr && (IsPreshaderEvaluated(Instr) || Instr->IsConstant()))

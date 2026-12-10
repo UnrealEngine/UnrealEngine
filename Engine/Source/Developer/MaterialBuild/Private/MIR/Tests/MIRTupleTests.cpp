@@ -343,8 +343,8 @@ bool FMIRTupleErrorsTest::RunTest(const FString& Parameters)
 
 	// Texture gradients are spelled in the generated code, where tuples have no type.
 	const FValueRef Texture = Em.TextureUniform(TEXT("TupleTestTexture"), GetMutableDefault<UTexture2D>(), FType::MakeTexture2D());
-	TestTrue(TEXT("Primitive texture gradients"), Em.TextureSampleGrad(Texture, Values.UV, Values.A, Values.C, false, {}).IsNotPoison());
-	TestTrue(TEXT("Tuple as a texture gradient"), Em.TextureSampleGrad(Texture, Values.UV, Tuple, Values.C, false, {}).IsPoison());
+	TestTrue(TEXT("Primitive texture gradients"), Em.TextureSampleGrad(Texture, Values.UV, Values.A, Values.C, {}, {}).IsNotPoison());
+	TestTrue(TEXT("Tuple as a texture gradient"), Em.TextureSampleGrad(Texture, Values.UV, Tuple, Values.C, {}, {}).IsPoison());
 
 	const FType FloatOnly[] = { FType::MakeFloatScalar() };
 	const FType FloatFloat[] = { FType::MakeFloatScalar(), FType::MakeFloatScalar() };

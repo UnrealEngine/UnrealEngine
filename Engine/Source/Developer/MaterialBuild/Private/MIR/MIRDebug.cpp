@@ -159,10 +159,6 @@ static FString BuildValueName(const FValue* Value, const IFrontend* Frontend)
 			default: break;
 		}
 	}
-	else if (const FBuiltin* B = Value->As<FBuiltin>())
-	{
-		Result = LexToString(B->Id);
-	}
 	else if (const FRootOutput* SMO = Value->As<FRootOutput>())
 	{
 		Result = FString(*SMO->Name);
@@ -926,10 +922,6 @@ struct FDebugDumpIRState
 			{
 				UE_MIR_UNREACHABLE();
 			}
-		}
-		else if (const FBuiltin* ExternalInput = Value->As<FBuiltin>())
-		{
-			Out.Appendf(TEXT("[ExternalInput \"%s\"]"), LexToString(Value->As<FBuiltin>()->Id));
 		}
 		else if (const FPrimitiveUniformRef* PrimitiveUniform = Value->As<FPrimitiveUniformRef>())
 		{

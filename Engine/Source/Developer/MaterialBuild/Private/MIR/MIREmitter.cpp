@@ -1176,14 +1176,6 @@ FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
 	return Error;
 }
 
-FValueRef FEmitter::Builtin(EBuiltin Id)
-{
-	FType Type = FType::MakeFloatScalar();
-	FBuiltin Prototype = MakePrototype<FBuiltin>(Type);
-	Prototype.Id = Id;
-	return EmitPrototype(*this, Prototype);
-}
-
 FValueRef FEmitter::PrimitiveUniform(FType Type)
 {
 	// The preshader buffer has no layout for matrices and column vectors.
@@ -4864,12 +4856,12 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 // The view's shared samplers (SSM_Wrap/Clamp_WorldGroupSettings, terrain weightmap) already carry the
 // material texture mip bias baked into their sampler state, so reads that go through them must not also
 // bias mip values or scale derivatives in code, or the bias gets applied twice.
-static bool RequiresManualViewMipBias(bool bAutomaticViewMipBias, ESamplerSourceMode SamplerSourceMode)
+static bool RequiresManualViewMipBias(const FTextureViewMipBias& ViewMipBias, ESamplerSourceMode SamplerSourceMode)
 {
-	return bAutomaticViewMipBias && SamplerSourceMode == SSM_FromTextureAsset;
+	return ViewMipBias.IsSet() && SamplerSourceMode == SSM_FromTextureAsset;
 }
 
-FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, const FTextureViewMipBias& ViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNull(Texture, TexCoord))
 	{
@@ -4902,7 +4894,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	PrototypePixel.SamplerType = SamplerType;
 	PrototypePixel.PrecisionFlags = BaseAttributes.Precision;
-	PrototypePixel.bAutomaticViewMipBias = bAutomaticViewMipBias;
+	PrototypePixel.bAutomaticViewMipBias = ViewMipBias.IsSet();
 
 	FTextureRead PrototypeCompute = PrototypePixel;
 
@@ -4923,22 +4915,21 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	PrototypeVertex.MipValue = ConstantZero(EScalarKind::Float);
 	PrototypeVertex.bAutomaticViewMipBias = false;
 
-	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode))
+	if (RequiresManualViewMipBias(ViewMipBias, BaseAttributes.SamplerSourceMode))
 	{
-		FValueRef ViewMaterialTextureMipBias = Builtin(EBuiltin::TextureMipBias);
 		PrototypePixel.Mode = ETextureReadMode::MipBias;
-		PrototypePixel.MipValue = ViewMaterialTextureMipBias;
+		PrototypePixel.MipValue = ViewMipBias.Bias;
 
 		if (bHasAnalyticDerivatives)
 		{
-			FValueRef Exp2ViewMaterialTextureMipBias = Operator(UO_Exponential2, ViewMaterialTextureMipBias);
-			PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, PrototypeCompute.TexCoordDdx, Exp2ViewMaterialTextureMipBias);
-			PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, PrototypeCompute.TexCoordDdy, Exp2ViewMaterialTextureMipBias);
+			FValueRef DerivativeScale = Exponential2(ViewMipBias.Bias);
+			PrototypeCompute.TexCoordDdx = Multiply(PrototypeCompute.TexCoordDdx, DerivativeScale);
+			PrototypeCompute.TexCoordDdy = Multiply(PrototypeCompute.TexCoordDdy, DerivativeScale);
 		}
 		else
 		{
 			PrototypeCompute.Mode = ETextureReadMode::MipBias;
-			PrototypeCompute.MipValue = ViewMaterialTextureMipBias;
+			PrototypeCompute.MipValue = ViewMipBias.Bias;
 		}
 	}
 
@@ -4950,7 +4941,7 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	return EmitPrototype(*this, StageSwitch);
 }
 
-FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, const FTextureViewMipBias& ViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNull(Texture, TexCoord, MipLevel))
 	{
@@ -4981,11 +4972,11 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	PrototypePixel.SamplerType = SamplerType;
 	PrototypePixel.PrecisionFlags = BaseAttributes.Precision;
-	PrototypePixel.bAutomaticViewMipBias = bAutomaticViewMipBias;
+	PrototypePixel.bAutomaticViewMipBias = ViewMipBias.IsSet();
 
 	// With no view mip bias to apply there is nothing stage dependent about this read, so emit it directly rather than a
 	// StageSwitch whose arms would all be identical.
-	if (!bAutomaticViewMipBias)
+	if (!ViewMipBias.IsSet())
 	{
 		return EmitPrototype(*this, PrototypePixel);
 	}
@@ -4997,9 +4988,9 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	FTextureRead PrototypeVertex = PrototypePixel;
 	PrototypeVertex.bAutomaticViewMipBias = false;
 
-	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode))
+	if (RequiresManualViewMipBias(ViewMipBias, BaseAttributes.SamplerSourceMode))
 	{
-		PrototypePixel.MipValue = Operator(BO_Add, MipLevel, Builtin(EBuiltin::TextureMipBias));
+		PrototypePixel.MipValue = Add(MipLevel, ViewMipBias.Bias);
 	}
 
 	const FValueRef VertexRead = EmitPrototype(*this, PrototypeVertex);
@@ -5013,7 +5004,7 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	return EmitPrototype(*this, StageSwitch);
 }
 
-FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, const FTextureViewMipBias& ViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNull(Texture, TexCoord, MipBias))
 	{
@@ -5036,9 +5027,9 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 	const EMaterialSamplerType SamplerType = ResolveSamplerType(BaseAttributes.SamplerType);
 
-	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode))
+	if (RequiresManualViewMipBias(ViewMipBias, BaseAttributes.SamplerSourceMode))
 	{
-		MipBias = Operator(BO_Add, MipBias, Builtin(EBuiltin::TextureMipBias));
+		MipBias = Add(MipBias, ViewMipBias.Bias);
 	}
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
@@ -5049,7 +5040,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	PrototypePixel.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	PrototypePixel.SamplerType = SamplerType;
 	PrototypePixel.PrecisionFlags = BaseAttributes.Precision;
-	PrototypePixel.bAutomaticViewMipBias = bAutomaticViewMipBias;
+	PrototypePixel.bAutomaticViewMipBias = ViewMipBias.IsSet();
 
 	FTextureRead PrototypeCompute = PrototypePixel;
 
@@ -5060,11 +5051,11 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 
 	if (bHasAnalyticDerivatives)
 	{
-		const FValueRef Exp2MipBias = Operator(UO_Exponential2, MipBias);
+		const FValueRef Exp2MipBias = Exponential2(MipBias);
 		PrototypeCompute.Mode = ETextureReadMode::Derivatives;
 		PrototypeCompute.MipValue = {}; // bias is baked into the scaled derivatives below
-		PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, AnalyticalDdx, Exp2MipBias);
-		PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, AnalyticalDdy, Exp2MipBias);
+		PrototypeCompute.TexCoordDdx = Multiply(AnalyticalDdx, Exp2MipBias);
+		PrototypeCompute.TexCoordDdy = Multiply(AnalyticalDdy, Exp2MipBias);
 	}
 	// else: PrototypeCompute keeps Mode=MipBias and MipValue from the PrototypePixel copy.
 
@@ -5076,7 +5067,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	return EmitPrototype(*this, StageSwitch);
 }
 
-FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
+FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, const FTextureViewMipBias& ViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNull(Texture, TexCoord, TexCoordDdx, TexCoordDdy))
 	{
@@ -5105,13 +5096,13 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	Prototype.SamplerSourceMode = BaseAttributes.SamplerSourceMode;
 	Prototype.SamplerType = SamplerType;
 	Prototype.PrecisionFlags = BaseAttributes.Precision;
-	Prototype.bAutomaticViewMipBias = bAutomaticViewMipBias;
+	Prototype.bAutomaticViewMipBias = ViewMipBias.IsSet();
 
-	if (RequiresManualViewMipBias(bAutomaticViewMipBias, BaseAttributes.SamplerSourceMode))
+	if (RequiresManualViewMipBias(ViewMipBias, BaseAttributes.SamplerSourceMode))
 	{
-		FValueRef ViewMaterialTextureDerivativeMultiply = Builtin(EBuiltin::TextureDerivativeMultiply);
-		Prototype.TexCoordDdx = Operator(BO_Multiply, Prototype.TexCoordDdx, ViewMaterialTextureDerivativeMultiply);
-		Prototype.TexCoordDdy = Operator(BO_Multiply, Prototype.TexCoordDdy, ViewMaterialTextureDerivativeMultiply);
+		const FValueRef DerivativeScale = ViewMipBias.DerivativeScale ? ViewMipBias.DerivativeScale : Exponential2(ViewMipBias.Bias);
+		Prototype.TexCoordDdx = Multiply(Prototype.TexCoordDdx, DerivativeScale);
+		Prototype.TexCoordDdy = Multiply(Prototype.TexCoordDdy, DerivativeScale);
 	}
 
 	FValueRef SampledValue = EmitPrototype(*this, Prototype);
@@ -5477,11 +5468,6 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 	{
 		case VK_AnalysisError:
 			return Value;
-
-		case VK_Builtin:
-		{
-			return E.Cast(E.ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
-		}
 
 		case VK_Composite:
 		{

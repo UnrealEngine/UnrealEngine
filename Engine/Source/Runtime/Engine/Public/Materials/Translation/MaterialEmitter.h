@@ -689,6 +689,9 @@ public:
 	// Returns the sampler type the texture behind a texture value was first declared with, SAMPLERTYPE_MAX if none.
 	UE_API EMaterialSamplerType GetTextureSamplerType(MIR::FValueRef Texture) const;
 
+	// The view mip bias of the texture samples with an automatic view mip bias: the material texture mip bias of the view.
+	[[nodiscard]] UE_API MIR::FTextureViewMipBias ViewMipBias();
+
 	// Raw texture reads of the material texture implementation selected by Texture's type: gather, automatic mip, explicit
 	// mip, mip bias and explicit gradients.
 	[[nodiscard]] UE_API MIR::FValueRef TextureGather(MIR::FValueRef Texture, MIR::FValueRef TexCoord, MIR::ETextureReadMode GatherMode, const MIR::FTextureSampleAttributes& Attributes, bool bEnableFeedback = true);

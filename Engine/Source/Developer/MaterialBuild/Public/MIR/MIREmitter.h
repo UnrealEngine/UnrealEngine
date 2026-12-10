@@ -225,6 +225,19 @@ struct FTextureSampleAttributes
 	bool bPointSample : 1 { false };
 };
 
+// The view mip bias a texture sample adds to its mip selection, whose values the frontend provides; none if Bias is
+// unset. Reads through the view's shared samplers get it from their sampler state instead of in code.
+struct FTextureViewMipBias
+{
+	// The bias added to the mip level (float).
+	FValueRef Bias;
+
+	// The scale of the texture coordinate derivatives equivalent to Bias (float); exp2(Bias) if unset.
+	FValueRef DerivativeScale;
+
+	bool IsSet() const { return Bias.IsValid(); }
+};
+
 struct FEmitterParams
 {
 	// The empty module to emit into. Required.
@@ -496,9 +509,6 @@ public:
 	// on specific stage.
 	[[nodiscard]] UE_API FValueRef AnalysisError(FType Type, FStringView Message);
 
-	// Emits an builtin value of given id and returns it.
-	[[nodiscard]] UE_API FValueRef Builtin(EBuiltin Id);
-
 	// Emits a new primitive uniform, distinct from any other: a scalar or a vector.
 	// The analysis allocates it in the uniform table of the entry points reading it.
 	[[nodiscard]] UE_API FValueRef PrimitiveUniform(FType Type);
@@ -695,27 +705,27 @@ public:
 	// 
 	// @param Texture The texture to sample.
 	// @param TexCoord The UV coordinates at which to sample the texture.
-	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
+	// @param ViewMipBias The view mip bias to add to the mip selection, none if unset.
 	// @param BaseAttributes Base sampling attributes for sampler source and type.
-	[[nodiscard]] UE_API FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
+	[[nodiscard]] UE_API FValueRef TextureSample(FValueRef Texture, FValueRef TexCoord, const FTextureViewMipBias& ViewMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with a manually given mip level.
 	// 
 	// @param Texture The texture to sample.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param MipLevel Which mip level to use for this sample.
-	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
+	// @param ViewMipBias The view mip bias to add to the mip selection, none if unset.
 	// @param BaseAttributes Base sampling attributes for sampler source and type.
-	[[nodiscard]] UE_API FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
+	[[nodiscard]] UE_API FValueRef TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FValueRef MipLevel, const FTextureViewMipBias& ViewMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits a texture sample instruction with bias added to the automatically selected mip level.
 	// 
 	// @param Texture The texture to sample.
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param MipBias The bias to add to the automatically selected mip level.
-	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
+	// @param ViewMipBias The view mip bias to add to the mip selection, none if unset.
 	// @param BaseAttributes Base sampling attributes for sampler source and type.
-	[[nodiscard]] UE_API FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
+	[[nodiscard]] UE_API FValueRef TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FValueRef MipBias, const FTextureViewMipBias& ViewMipBias, const FTextureSampleAttributes& BaseAttributes);
 	
 	// Emits a texture sample instruction using user provided partial derivatives.
 	// 
@@ -723,9 +733,9 @@ public:
 	// @param TexCoord The UV coordinates at which to sample the texture.
 	// @param TexCoordDdx The partial derivative of the texture coordinates along the screen space x axis.
 	// @param TexCoordDdy The partial derivative of the texture coordinates along the screen space y axis.
-	// @param bAddViewMaterialMipBias Whether to add the view material texture mip bias to the mip level.
+	// @param ViewMipBias The view mip bias to add to the mip selection, none if unset.
 	// @param BaseAttributes Base sampling attributes for sampler source and type.
-	[[nodiscard]] UE_API FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, bool bAddViewMaterialMipBias, const FTextureSampleAttributes& BaseAttributes);
+	[[nodiscard]] UE_API FValueRef TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FValueRef TexCoordDdx, FValueRef TexCoordDdy, const FTextureViewMipBias& ViewMipBias, const FTextureSampleAttributes& BaseAttributes);
 
 	// Emits the partial derivative of given value.
 	// This function differentiates the given value with respect to the given axis.
