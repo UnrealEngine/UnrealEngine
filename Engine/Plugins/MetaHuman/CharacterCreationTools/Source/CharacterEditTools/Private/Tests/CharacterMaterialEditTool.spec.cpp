@@ -20,6 +20,7 @@
 #include "Tools/MaterialEditing/CharacterMaterialEditTool.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditDirectMappings.h"
 #include "Tools/MaterialEditing/Mappings/CharacterMaterialEditMapping.h"
+#include "Tools/MaterialEditing/Mappings/CharacterMaterialEditTattooBuilderMappings.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
@@ -825,6 +826,76 @@ bool FCharacterMaterialEditConfigOverlapTest::RunTest(const FString& Parameters)
 	AddDirectConfig(TEXT("Blush"), TEXT("Gloss"));
 	AddExpectedError(TEXT("both write parameter 'Gloss' on 'Face' slot 'Skin'"), EAutomationExpectedErrorFlags::Contains, 1);
 	ConfigSet->LogOverlappingConfigs();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCharacterMaterialEditToolSlotMaterialInstancesTest,
+	"CharacterCreationTools.TattooBuilder.MaterialEdit.SlotMaterialInstances",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCharacterMaterialEditToolSlotMaterialInstancesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::CharacterEditTools::MaterialEditToolTests;
+
+	TStrongObjectPtr<UCharacterMaterialEditConfigSet> ConfigSet = MakeConfigSet();
+	UCharacterMaterialAppearance* Normal = AddAppearance(ConfigSet.Get(), TEXT("Normal"));
+	Normal->bUseTattooBuilder = true;
+	ConfigSet->DefaultAppearance = TEXT("Normal");
+	AddOverrides(ConfigSet.Get(), TEXT("Face"), { MakeOverrideEntry(TEXT("Skin")), MakeOverrideEntry(TEXT("Eyes")) });
+
+	UCharacterMaterialEditConfig* TattooConfig = NewObject<UCharacterMaterialEditConfig>(ConfigSet.Get());
+	UCharacterMaterialEditTattooBuilderMappings* TattooMappings = NewObject<UCharacterMaterialEditTattooBuilderMappings>(TattooConfig);
+	FCharacterMaterialEditTattooBuilderMapping& TattooMapping = TattooMappings->Mappings.AddDefaulted_GetRef();
+	TattooMapping.Appearances.Add(TEXT("Normal"));
+	FCharacterTattooBuilderSurfaceBinding& TattooBinding = TattooMapping.SurfaceBindings.AddDefaulted_GetRef();
+	TattooBinding.Surface = TEXT("Face");
+	TattooBinding.TargetMaterialSlots.Add(MakeFaceSlot(TEXT("Skin")));
+	TattooBinding.Material.ColorTextureParameter = TEXT("TattooColor");
+	TattooConfig->Mappings.Add(TattooMappings);
+	ConfigSet->Configs.Add(TEXT("TattooBuilder"), TattooConfig);
+
+	UMaterialInterface* DefaultMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+	TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>());
+	Mesh->GetMaterials().Add(FSkeletalMaterial(DefaultMaterial, FName(TEXT("Skin"))));
+	Mesh->GetMaterials().Add(FSkeletalMaterial(DefaultMaterial, FName(TEXT("Eyes"))));
+
+	TStrongObjectPtr<UCharacterMaterialEditTool> Tool = MakeTool(ConfigSet.Get());
+	TestTrue(TEXT("Unbound tool has no slot instances"), Tool->GetSlotMaterialInstances(MakeFaceSlot(TEXT("Skin"))).IsEmpty());
+
+	Tool->SetTargetMeshes({ { TEXT("Face"), Mesh.Get() } });
+	const TArray<UMaterialInstanceDynamic*> TattooSkin = Tool->GetSlotMaterialInstances(MakeFaceSlot(TEXT("Skin")));
+	if (TestEqual(TEXT("A tattoo-mapped slot gets a MID even when its appearance leaves the material unchanged"), TattooSkin.Num(), 1))
+	{
+		TestTrue(TEXT("The tattoo MID is installed on the slot"), TattooSkin[0] == Mesh->GetMaterials()[0].MaterialInterface);
+	}
+
+	// Skin inherits parameters (accepts edits), Eyes doesn't.
+	FCharacterMaterialOverrideState State;
+	for (const TCHAR* SlotName : { TEXT("Skin"), TEXT("Eyes") })
+	{
+		FCharacterMaterialOverride& Override = State.Overrides.AddDefaulted_GetRef();
+		Override.Slot = MakeFaceSlot(SlotName);
+		Override.Material = DefaultMaterial;
+	}
+	State.Overrides[0].bInheritParameters = true;
+	Tool->PreviewMaterialOverrides(State);
+
+	const TArray<UMaterialInstanceDynamic*> Skin = Tool->GetSlotMaterialInstances(MakeFaceSlot(TEXT("Skin")));
+	if (TestEqual(TEXT("The editable slot gives its MID"), Skin.Num(), 1))
+	{
+		TestTrue(TEXT("It is the MID on the mesh slot"), Skin[0] == Mesh->GetMaterials()[0].MaterialInterface);
+	}
+	TestNotNull(TEXT("The non-inheriting override is a MID too"), Cast<UMaterialInstanceDynamic>(Mesh->GetMaterials()[1].MaterialInterface));
+	TestTrue(TEXT("A slot whose override does not accept edits gives nothing"), Tool->GetSlotMaterialInstances(MakeFaceSlot(TEXT("Eyes"))).IsEmpty());
+
+	UCharacterMaterialEditOverrideConfig* OverrideConfig = ConfigSet->MaterialOverrides.FindRef(TEXT("Face")).Get();
+	OverrideConfig->Overrides[0].SkipInheritanceParameters.Add(TEXT("TattooColor"));
+	Tool->PreviewMaterialOverrides(State);
+	TestTrue(TEXT("A tattoo binding excluded by the override exposes no writable MID"), Tool->GetSlotMaterialInstances(MakeFaceSlot(TEXT("Skin"))).IsEmpty());
+	TestTrue(TEXT("An unknown slot gives nothing"), Tool->GetSlotMaterialInstances(MakeFaceSlot(TEXT("Teeth"))).IsEmpty());
+
+	Tool->Shutdown();
+	TestTrue(TEXT("A detached tool gives nothing"), Tool->GetSlotMaterialInstances(MakeFaceSlot(TEXT("Skin"))).IsEmpty());
 	return true;
 }
 
