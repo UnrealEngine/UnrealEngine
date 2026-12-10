@@ -218,6 +218,63 @@ public class TargetCompileEnvironmentsTests
 	}
 
 	/// <summary>
+	/// Checks that the toolchain defines hold the machine options of the global and C++ arguments in argument order, with the repeat of -mavx after -mno-avx, and without the -mllvm option, the dependency option -MD and the C machine option
+	/// </summary>
+	[TestMethod]
+	public void CreateToolchainDefinesReturnsFourMachineOptionsInArgumentOrder()
+	{
+		List<string> globalArgs = ["-mavx", "-mllvm -asan-globals=0", "-MD", "-mno-avx"];
+		List<string> cppArgs = ["-mavx", "-march=armv8.2-a+crypto"];
+		List<string> argsForC = ["-mcx16"];
+		CppCompileEnvironment environment = TestStubTargets.CreateGlobalCompileEnvironment();
+
+		ToolchainDefines defines = TargetCompileEnvironments.CreateToolchainDefines(environment, new DefinitionToolChain(globalArgs, cppArgs, argsForC, new TestLogger()));
+
+		List<string> expectedMachineOptions = [globalArgs[0], globalArgs[3], cppArgs[0], cppArgs[1]];
+		List<string> actualMachineOptions = [.. defines.MachineOptions];
+		CollectionAssert.AreEqual(expectedMachineOptions, actualMachineOptions);
+	}
+
+	/// <summary>
+	/// Checks that the toolchain defines of an environment with the architectures arm64 and x64 hold only the architecture definition of arm64
+	/// </summary>
+	[TestMethod]
+	public void CreateToolchainDefinesReturnsOnlyTheArm64DefinitionForArm64AndX64()
+	{
+		CppCompileEnvironment environment = new(UnrealTargetPlatform.Mac, CppConfiguration.Development, new UnrealArchitectures([UnrealArch.Arm64, UnrealArch.X64]), SourceFileMetadataCache.CreateHierarchy(null, new TestLogger()));
+
+		ToolchainDefines defines = TargetCompileEnvironments.CreateToolchainDefines(environment, new ArchitectureToolChain(new TestLogger()));
+
+		List<string> expectedDefinitions = [ArchitectureToolChain.GetDefinition(UnrealArch.Arm64)];
+		List<string> actualDefinitions = [.. defines.Definitions];
+		CollectionAssert.AreEqual(expectedDefinitions, actualDefinitions);
+	}
+
+	/// <summary>
+	/// Toolchain whose global arguments define the single architecture of an environment and echo its definitions, and which throws for an environment with several architectures
+	/// </summary>
+	private sealed class ArchitectureToolChain : TestToolChain
+	{
+		/// <summary>
+		/// Creates the toolchain
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		public ArchitectureToolChain(ILogger logger) : base(logger)
+		{
+		}
+
+		/// <summary>
+		/// Gets the definition of an architecture
+		/// </summary>
+		/// <param name="architecture">The architecture</param>
+		/// <returns>The definition</returns>
+		public static string GetDefinition(UnrealArch architecture) => $"ARCHITECTURE_{architecture}=1";
+
+		/// <inheritdoc/>
+		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment compileEnvironment) => [$"/D{GetDefinition(compileEnvironment.Architectures.SingleArchitecture)}", .. compileEnvironment.Definitions.Select(x => $"/D{x}")];
+	}
+
+	/// <summary>
 	/// Toolchain with fixed global, C++ and C arguments, which also echoes the definitions of an environment in its global arguments
 	/// </summary>
 	private sealed class DefinitionToolChain : TestToolChain

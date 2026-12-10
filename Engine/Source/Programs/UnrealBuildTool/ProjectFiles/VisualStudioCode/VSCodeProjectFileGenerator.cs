@@ -333,15 +333,17 @@ namespace UnrealBuildTool
 			}
 		}
 
-		protected override void AddTargetForIntellisense(UEBuildTarget target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> modules, ILogger logger)
+		/// <inheritdoc/>
+		protected override void AddTargetForIntellisense(TargetModel model, IReadOnlyList<TargetModuleEnvironment> modules, ILogger logger)
 		{
-			base.AddTargetForIntellisense(target, modules, logger);
+			base.AddTargetForIntellisense(model, modules, logger);
 
-			if (!modules.Any())
+			if (modules.Count == 0)
 			{
 				return;
 			}
 
+			UEBuildTarget target = model.Target;
 			bool usingClang = true;
 			FileReference compilerPath;
 			DirectoryReference? sysRootPath = null;
@@ -380,34 +382,10 @@ namespace UnrealBuildTool
 			Dictionary<DirectoryReference, string> moduleDirectoryToCompileCommand = [];
 
 			CppStandardVersion cppStandard = CppStandardVersion.EngineDefault;
-			foreach ((UEBuildModuleCPP module, CppCompileEnvironment moduleCompileEnvironment) in modules)
+			foreach (TargetModuleEnvironment moduleEnvironment in modules)
 			{
-				List<FileReference> forceIncludePaths = [.. moduleCompileEnvironment.ForceIncludeFiles.Select(x => x.Location)];
-				if (moduleCompileEnvironment.PrecompiledHeaderIncludeFilename != null)
-				{
-					forceIncludePaths.Add(moduleCompileEnvironment.PrecompiledHeaderIncludeFilename);
-				}
-
-				StringBuilder commandBuilder = new();
-
-				foreach (FileReference forceIncludeFile in forceIncludePaths)
-				{
-					commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-include" : "/FI", forceIncludeFile.FullName, Environment.NewLine);
-				}
-				foreach (string definition in moduleCompileEnvironment.Definitions)
-				{
-					commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-D" : "/D", definition, Environment.NewLine);
-				}
-				foreach (DirectoryReference includePath in moduleCompileEnvironment.UserIncludePaths)
-				{
-					commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-I" : "/I", includePath, Environment.NewLine);
-				}
-				foreach (DirectoryReference includePath in moduleCompileEnvironment.SystemIncludePaths)
-				{
-					commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-I" : "/I", includePath, Environment.NewLine);
-				}
-
-				moduleDirectoryToCompileCommand.TryAdd(module.ModuleDirectory, commandBuilder.ToString());
+				UEBuildModuleCPP module = moduleEnvironment.Module;
+				moduleDirectoryToCompileCommand.TryAdd(module.ModuleDirectory, GetModuleCompileCommand(moduleEnvironment.CompileEnvironment, model.GetToolchainDefines(moduleEnvironment), usingClang));
 				if (module.Rules.CppStandard != null && module.Rules.CppStandard > cppStandard)
 				{
 					cppStandard = (CppStandardVersion)module.Rules.CppStandard;
@@ -415,6 +393,57 @@ namespace UnrealBuildTool
 			}
 
 			_buildTargets.Add(new BuildTarget(target.TargetName, target.TargetType, target.Platform, target.Configuration, cppStandard, compilerPath, sysRootPath, moduleDirectoryToCompileCommand));
+		}
+
+		/// <summary>
+		/// Gets the compile command of a module: its forced includes with the PCH include last, the toolchain machine options in the clang form only, the toolchain definitions and undefinitions, the module definitions and the include paths, one argument per line
+		/// </summary>
+		/// <param name="moduleCompileEnvironment">The compile environment of the module</param>
+		/// <param name="toolchainDefines">The toolchain defines of the module</param>
+		/// <param name="usingClang">Whether the arguments take the clang form instead of the MSVC form</param>
+		/// <returns>The command text</returns>
+		internal static string GetModuleCompileCommand(CppCompileEnvironment moduleCompileEnvironment, ToolchainDefines toolchainDefines, bool usingClang)
+		{
+			List<FileReference> forceIncludePaths = [.. moduleCompileEnvironment.ForceIncludeFiles.Select(x => x.Location)];
+			if (moduleCompileEnvironment.PrecompiledHeaderIncludeFilename != null)
+			{
+				forceIncludePaths.Add(moduleCompileEnvironment.PrecompiledHeaderIncludeFilename);
+			}
+
+			StringBuilder commandBuilder = new();
+
+			foreach (FileReference forceIncludeFile in forceIncludePaths)
+			{
+				commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-include" : "/FI", forceIncludeFile.FullName, Environment.NewLine);
+			}
+			if (usingClang)
+			{
+				foreach (string machineOption in toolchainDefines.MachineOptions)
+				{
+					commandBuilder.AppendFormat("{0} {1}", machineOption, Environment.NewLine);
+				}
+			}
+			foreach (string definition in toolchainDefines.Definitions)
+			{
+				commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-D" : "/D", definition, Environment.NewLine);
+			}
+			foreach (string undefinition in toolchainDefines.Undefinitions)
+			{
+				commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-U" : "/U", undefinition, Environment.NewLine);
+			}
+			foreach (string definition in moduleCompileEnvironment.Definitions)
+			{
+				commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-D" : "/D", definition, Environment.NewLine);
+			}
+			foreach (DirectoryReference includePath in moduleCompileEnvironment.UserIncludePaths)
+			{
+				commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-I" : "/I", includePath, Environment.NewLine);
+			}
+			foreach (DirectoryReference includePath in moduleCompileEnvironment.SystemIncludePaths)
+			{
+				commandBuilder.AppendFormat("{0} \"{1}\" {2}", usingClang ? "-I" : "/I", includePath, Environment.NewLine);
+			}
+			return commandBuilder.ToString();
 		}
 
 		private class ProjectData

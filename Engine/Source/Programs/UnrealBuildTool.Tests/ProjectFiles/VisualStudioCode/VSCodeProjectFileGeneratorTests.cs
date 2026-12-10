@@ -3,14 +3,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using EpicGames.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using UnrealBuildBase;
+using UnrealBuildTool.Tests.TestUtilities;
 
 namespace UnrealBuildTool.Tests;
 
 /// <summary>
-/// Tests for the scripts and flag arguments that the Visual Studio Code generator takes from the build script resolver for its native tasks
+/// Tests for the scripts and flag arguments that the Visual Studio Code generator takes from the build script resolver for its native tasks, and for the compile commands of its modules
 /// </summary>
 [TestClass]
 public class VSCodeProjectFileGeneratorTests
@@ -65,6 +67,55 @@ public class VSCodeProjectFileGeneratorTests
 		{
 			Assert.ThrowsExactly<ArgumentException>(() => VSCodeProjectFileGenerator.GetNativeTaskCommand(UnrealTargetPlatform.Android, clean), $"clean {clean}");
 		}
+	}
+
+	/// <summary>
+	/// Checks that the MSVC compile command of a module has the toolchain definition ALPHA=1 and the toolchain undefinition BETA, in that order, between its forced include and its module definition GAMMA=1, and not the toolchain machine option -mavx
+	/// </summary>
+	[TestMethod]
+	public void ModuleCompileCommandWithSlashDHasToolchainDefinitionAlphaThenUndefinitionBetaBetweenForcedIncludeAndModuleDefinitionGammaAndNoMachineOptionMavx()
+	{
+		AssertModuleCompileCommand(false, "/FI", "/D", "/U", false);
+	}
+
+	/// <summary>
+	/// Checks that the clang compile command of a module has the toolchain machine option -mavx, the toolchain definition ALPHA=1 and the toolchain undefinition BETA, in that order, between its forced include and its module definition GAMMA=1
+	/// </summary>
+	[TestMethod]
+	public void ModuleCompileCommandWithMinusDHasMachineOptionMavxThenToolchainDefinitionAlphaThenUndefinitionBetaBetweenForcedIncludeAndModuleDefinitionGamma()
+	{
+		AssertModuleCompileCommand(true, "-include", "-D", "-U", true);
+	}
+
+	/// <summary>
+	/// Checks the compile command of a module with one forced include under a test directory, the module definition GAMMA=1, the toolchain machine option -mavx, the toolchain definition ALPHA=1 and the toolchain undefinition BETA
+	/// </summary>
+	/// <param name="usingClang">Whether the command takes the clang form</param>
+	/// <param name="forceIncludeSwitch">The expected switch of a forced include</param>
+	/// <param name="definitionSwitch">The expected switch of a definition</param>
+	/// <param name="undefinitionSwitch">The expected switch of an undefinition</param>
+	/// <param name="hasMachineOption">Whether the command is expected to hold the machine option</param>
+	private static void AssertModuleCompileCommand(bool usingClang, string forceIncludeSwitch, string definitionSwitch, string undefinitionSwitch, bool hasMachineOption)
+	{
+		const string ModuleDefinition = "GAMMA=1";
+		ToolchainDefines toolchainDefines = new(["ALPHA=1"], ["BETA"]) { MachineOptions = ["-mavx"] };
+		using SafeTestDirectory testDirectory = TestDirs.Create();
+		FileReference forceIncludeFile = FileReference.Combine(new DirectoryReference(testDirectory.TemporaryDirectory), "Definitions.h");
+		CppCompileEnvironment compileEnvironment = TestStubTargets.CreateGlobalCompileEnvironment();
+		compileEnvironment.ForceIncludeFiles.Add(FileItem.GetItemByFileReference(forceIncludeFile));
+		compileEnvironment.Definitions.Add(ModuleDefinition);
+
+		string command = VSCodeProjectFileGenerator.GetModuleCompileCommand(compileEnvironment, toolchainDefines, usingClang);
+
+		string[] expectedLines =
+		[
+			$"{forceIncludeSwitch} \"{forceIncludeFile.FullName}\" ",
+			.. hasMachineOption ? [$"{toolchainDefines.MachineOptions[0]} "] : Array.Empty<string>(),
+			$"{definitionSwitch} \"{toolchainDefines.Definitions[0]}\" ",
+			$"{undefinitionSwitch} \"{toolchainDefines.Undefinitions[0]}\" ",
+			$"{definitionSwitch} \"{ModuleDefinition}\" ",
+		];
+		Assert.AreEqual(String.Concat(expectedLines.Select(x => x + Environment.NewLine)), command);
 	}
 
 	/// <summary>

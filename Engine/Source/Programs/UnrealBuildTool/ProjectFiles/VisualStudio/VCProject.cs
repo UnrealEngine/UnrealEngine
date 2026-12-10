@@ -682,6 +682,16 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Gets the undefinition switches for AdditionalOptions in the .vcxproj file
+		/// </summary>
+		/// <param name="undefinitions">The names to undefine</param>
+		/// <returns>A /U switch per name, each with a leading space, or an empty string for no names</returns>
+		internal static string GetUndefinitionOptions(IReadOnlyList<string> undefinitions)
+		{
+			return String.Concat(undefinitions.Select(x => " /U" + MSBuildEscaping.EscapeLiteral(x)));
+		}
+
+		/// <summary>
 		/// Gets compiler switch for specifying in AdditionalOptions in .vcxproj file for coroutines support
 		/// </summary>
 		private string GetEnableCoroutinesArgument()
@@ -1460,12 +1470,14 @@ namespace UnrealBuildTool
 				vcPreprocessorDefinitions.Append(MSBuildEscaping.EscapeLiteral(curDef));
 			}
 
+			string undefinitionOptions = GetUndefinitionOptions(IntelliSensePreprocessorUndefinitions);
 			Func<TargetRules?, string> getAdditionalOptionsString = (TargetRules? targetRules) =>
 			{
-				return String.Format("{0} {1}{2}{3}", GetCppStandardCompileArgument(GetIntelliSenseCppVersion()),
+				return String.Format("{0} {1}{2}{3}{4}", GetCppStandardCompileArgument(GetIntelliSenseCppVersion()),
 					GetEnableCoroutinesArgument(),
 					targetRules != null ? (" " + GetConformanceCompileArguments(targetRules)) : String.Empty,
-					commonAdditionalOptions.Length > 0 ? (" " + commonAdditionalOptions) : String.Empty);
+					commonAdditionalOptions.Length > 0 ? (" " + commonAdditionalOptions) : String.Empty,
+					undefinitionOptions);
 			};
 
 			string defaultAdditionalOptions = getAdditionalOptionsString(defaultRules);

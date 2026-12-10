@@ -84,6 +84,86 @@ public class IntelliSenseMergeConsumerTests
 	}
 
 	/// <summary>
+	/// Checks that the result of a request holds the toolchain defines that the model gives Alpha, and that the merge adds the toolchain definition TOOLCHAIN_ALPHA=1 and the undefinition TOOLCHAIN_BETA to the project file
+	/// </summary>
+	[TestMethod]
+	public void RequestGivesTheModelToolchainDefinesOfAlphaToTheSlotAndMergeAddsToolchainAlphaEquals1AndUndefinitionToolchainBeta()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out _);
+		DefaultProjectFile projectA = CreateDefaultProjectFile(testRootDirectory, "A");
+		Dictionary<FileReference, ProjectFile> moduleToProjectFile = new() { [GetModule(target, "Alpha").RulesFile] = projectA };
+		List<ToolchainDefines> hookToolchainDefines = [];
+		ProjectTargetRequest<IntelliSenseTargetModules>[] requests = [IntelliSenseMergeConsumer.CreateRequest(projectA, TestStubTargets.CreateKey("Target", [], []), moduleToProjectFile, (model, modules) => hookToolchainDefines.Add(model.GetToolchainDefines(modules[0])))];
+		IReadOnlyList<ProjectTargetResult<IntelliSenseTargetModules>> results = Run(CreatePipeline(key => target, logger => new DefiningToolChain(logger)), requests);
+		Assert.IsTrue(results[0].Succeeded, $"{results[0].ConsumerException}");
+
+		IntelliSenseMergeConsumer.Merge(results, new CapturingLogger());
+
+		Assert.AreEqual(1, hookToolchainDefines.Count);
+		Assert.AreSame(hookToolchainDefines[0], results[0].Value?.ToolchainDefines[0]);
+		Assert.AreEqual(DefiningToolChain.Definition, projectA.IntelliSensePreprocessorDefinitions[^1]);
+		List<string> expectedUndefinitions = [DefiningToolChain.Undefinition];
+		CollectionAssert.AreEqual(expectedUndefinitions, projectA.IntelliSensePreprocessorUndefinitions);
+	}
+
+	/// <summary>
+	/// Checks that a result with Gamma, Alpha and Beta adds the toolchain definitions of Alpha, Beta and Gamma after the module definitions of all three, each in intermediate directory order
+	/// </summary>
+	[TestMethod]
+	public void MergeAppendsToolchainDefinitionsOfAlphaBetaGammaAfterEveryModuleDefinitionForModulesGammaAlphaBeta()
+	{
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		string[] moduleNames = ["Gamma", "Alpha", "Beta"];
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, moduleNames)], out _);
+		DefaultProjectFile projectA = CreateDefaultProjectFile(testRootDirectory, "A");
+		List<TargetModuleEnvironment> modules = [.. moduleNames.Select(name => CreateModuleEnvironment(target, name, [GetModuleDefinition(name)]))];
+		List<ToolchainDefines> toolchainDefines = [.. moduleNames.Select(name => new ToolchainDefines([GetToolchainDefinition(name)], []))];
+
+		MergeOneResult(projectA, modules, toolchainDefines);
+
+		string[] sortedNames = ["Alpha", "Beta", "Gamma"];
+		List<string> expected = [.. sortedNames.Select(GetModuleDefinition), .. sortedNames.Select(GetToolchainDefinition)];
+		CollectionAssert.AreEqual(expected, projectA.IntelliSensePreprocessorDefinitions);
+	}
+
+	/// <summary>
+	/// Checks that the merge keeps the module definition SHARED=0 of Alpha and drops the toolchain definition SHARED=1 of Alpha
+	/// </summary>
+	[TestMethod]
+	public void MergeKeepsModuleDefinitionSharedEquals0WhenTheToolchainOfAlphaDefinesSharedEquals1()
+	{
+		const string ModuleDefinition = "SHARED=0";
+		const string ToolchainDefinition = "SHARED=1";
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, ["Alpha"])], out _);
+		DefaultProjectFile projectA = CreateDefaultProjectFile(testRootDirectory, "A");
+
+		MergeOneResult(projectA, [CreateModuleEnvironment(target, "Alpha", [ModuleDefinition])], [new ToolchainDefines([ToolchainDefinition], [])]);
+
+		CollectionAssert.Contains(projectA.IntelliSensePreprocessorDefinitions, ModuleDefinition);
+		CollectionAssert.DoesNotContain(projectA.IntelliSensePreprocessorDefinitions, ToolchainDefinition);
+	}
+
+	/// <summary>
+	/// Checks that the merge adds the undefinition BETA once when the toolchain defines of Alpha and Gamma both undefine it
+	/// </summary>
+	[TestMethod]
+	public void MergeAddsUndefinitionBetaOnceForAlphaAndGammaThatBothUndefineBeta()
+	{
+		const string Undefinition = "BETA";
+		using SafeTestDirectory testRootDirectory = TestDirs.Create();
+		string[] moduleNames = ["Alpha", "Gamma"];
+		UEBuildTarget target = TestStubTargets.CreateStubTarget(new DirectoryReference(testRootDirectory.TemporaryDirectory), [(UEBuildBinaryType.DynamicLinkLibrary, moduleNames)], out _);
+		DefaultProjectFile projectA = CreateDefaultProjectFile(testRootDirectory, "A");
+
+		MergeOneResult(projectA, [.. moduleNames.Select(name => CreateModuleEnvironment(target, name, []))], [.. moduleNames.Select(_ => new ToolchainDefines([], [Undefinition]))]);
+
+		List<string> expected = [Undefinition];
+		CollectionAssert.AreEqual(expected, projectA.IntelliSensePreprocessorUndefinitions);
+	}
+
+	/// <summary>
 	/// Checks that two requests of one key for project files A and B create one target, and that the merge gives Alpha and Gamma to A and Beta to B
 	/// </summary>
 	[TestMethod]
@@ -292,8 +372,9 @@ public class IntelliSenseMergeConsumerTests
 	/// Creates a pipeline with the given Create and a global step that returns a stub environment and a test toolchain, and counts the global steps
 	/// </summary>
 	/// <param name="createTarget">Returns the target of a key</param>
+	/// <param name="createToolChain">Creates the toolchain of the global step, or null for a toolchain without arguments</param>
 	/// <returns>The pipeline</returns>
-	private ProjectTargetPipeline CreatePipeline(Func<TargetKey, UEBuildTarget> createTarget)
+	private ProjectTargetPipeline CreatePipeline(Func<TargetKey, UEBuildTarget> createTarget, Func<ILogger, TestToolChain>? createToolChain = null)
 	{
 		return new(new CommandLineArguments([]))
 		{
@@ -301,10 +382,50 @@ public class IntelliSenseMergeConsumerTests
 			CreateGlobalEnvironment = (target, builder, logger) =>
 			{
 				Interlocked.Increment(ref _globalStepCount);
-				return new(TestStubTargets.CreateGlobalCompileEnvironment(), new TestToolChain(logger));
+				return new(TestStubTargets.CreateGlobalCompileEnvironment(), createToolChain?.Invoke(logger) ?? new TestToolChain(logger));
 			},
 		};
 	}
+
+	/// <summary>
+	/// Merges one result of a request without a module map, with module environments and their toolchain defines
+	/// </summary>
+	/// <param name="projectFile">The project file of the result</param>
+	/// <param name="modules">The module environments of the result</param>
+	/// <param name="toolchainDefines">The toolchain defines of each module environment</param>
+	private static void MergeOneResult(ProjectFile projectFile, IReadOnlyList<TargetModuleEnvironment> modules, IReadOnlyList<ToolchainDefines> toolchainDefines)
+	{
+		ProjectTargetRequest<IntelliSenseTargetModules> request = IntelliSenseMergeConsumer.CreateRequest(projectFile, TestStubTargets.CreateKey("Target", [], []), null, (_, _) => { });
+		IntelliSenseMergeConsumer.Merge([new(request, new(projectFile, modules) { ToolchainDefines = toolchainDefines }, null, null)], new CapturingLogger());
+	}
+
+	/// <summary>
+	/// Creates the environment of a module of the first binary of a target, with a stub compile environment that holds the given definitions
+	/// </summary>
+	/// <param name="target">The target</param>
+	/// <param name="moduleName">The name of the module</param>
+	/// <param name="definitions">The definitions of the compile environment</param>
+	/// <returns>The module environment</returns>
+	private static TargetModuleEnvironment CreateModuleEnvironment(UEBuildTarget target, string moduleName, string[] definitions)
+	{
+		CppCompileEnvironment compileEnvironment = TestStubTargets.CreateGlobalCompileEnvironment();
+		compileEnvironment.Definitions.AddRange(definitions);
+		return new(target.Binaries[0], GetModule(target, moduleName), compileEnvironment);
+	}
+
+	/// <summary>
+	/// Gets the module definition of a module name
+	/// </summary>
+	/// <param name="moduleName">The name of the module</param>
+	/// <returns>The definition</returns>
+	private static string GetModuleDefinition(string moduleName) => $"{moduleName.ToUpperInvariant()}_MODULE=1";
+
+	/// <summary>
+	/// Gets the toolchain definition of a module name
+	/// </summary>
+	/// <param name="moduleName">The name of the module</param>
+	/// <returns>The definition</returns>
+	private static string GetToolchainDefinition(string moduleName) => $"{moduleName.ToUpperInvariant()}_TOOLCHAIN=1";
 
 	/// <summary>
 	/// Runs requests with a new builder and no progress callback
@@ -324,6 +445,17 @@ public class IntelliSenseMergeConsumerTests
 	/// <param name="name">The name of the project file</param>
 	/// <returns>The project file</returns>
 	private static TestProjectFile CreateProjectFile(SafeTestDirectory testRootDirectory, string name)
+	{
+		return new(FileReference.Combine(new DirectoryReference(testRootDirectory.TemporaryDirectory), $"{name}.test"));
+	}
+
+	/// <summary>
+	/// Creates a project file with the merged lists of the ProjectFile defaults in a test directory
+	/// </summary>
+	/// <param name="testRootDirectory">The test directory</param>
+	/// <param name="name">The name of the project file</param>
+	/// <returns>The project file</returns>
+	private static DefaultProjectFile CreateDefaultProjectFile(SafeTestDirectory testRootDirectory, string name)
 	{
 		return new(FileReference.Combine(new DirectoryReference(testRootDirectory.TemporaryDirectory), $"{name}.test"));
 	}
@@ -354,6 +486,37 @@ public class IntelliSenseMergeConsumerTests
 		public override void AddModuleForIntelliSense(UEBuildModuleCPP module, CppCompileEnvironment compileEnvironment)
 		{
 			ModuleNames.Add(module.Name);
+		}
+	}
+
+	/// <summary>
+	/// Project file that overrides nothing, so its merged lists come from the ProjectFile defaults
+	/// </summary>
+	/// <param name="projectFilePath">Path to the project file</param>
+	private sealed class DefaultProjectFile(FileReference projectFilePath) : ProjectFile(projectFilePath, projectFilePath.Directory)
+	{
+	}
+
+	/// <summary>
+	/// Toolchain whose global arguments hold one definition and one undefinition
+	/// </summary>
+	/// <param name="logger">Logger for output</param>
+	private sealed class DefiningToolChain(ILogger logger) : TestToolChain(logger)
+	{
+		/// <summary>
+		/// The definition of the global arguments
+		/// </summary>
+		public const string Definition = "TOOLCHAIN_ALPHA=1";
+
+		/// <summary>
+		/// The undefinition of the global arguments
+		/// </summary>
+		public const string Undefinition = "TOOLCHAIN_BETA";
+
+		/// <inheritdoc/>
+		public override IEnumerable<string> GetGlobalCommandLineArgs(CppCompileEnvironment compileEnvironment)
+		{
+			return [$"/D{Definition}", $"/U{Undefinition}"];
 		}
 	}
 

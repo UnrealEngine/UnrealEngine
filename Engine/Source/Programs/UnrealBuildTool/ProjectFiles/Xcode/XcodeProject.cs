@@ -89,6 +89,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		// union of settings for all modules
 		public HashSet<string> AllDefines = ["__INTELLISENSE__", "MONOLITHIC_BUILD=1"];
+		public HashSet<string> AllUndefines = [];
 		public HashSet<DirectoryReference> SystemIncludePaths = [];
 		public HashSet<DirectoryReference> UserIncludePaths = [];
 
@@ -117,7 +118,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				responseFileContents.AppendJoin(" -include ", ForceIncludeFiles.Select(x => x.Contains(' ', StringComparison.Ordinal) ? $"\"{x}\"" : x));
 			}
 			responseFileContents.Append(" -D");
-			responseFileContents.AppendJoin(" -D", AllDefines);
+			responseFileContents.AppendJoin(" -D", AllDefines.Select(x => x.Contains(' ', StringComparison.Ordinal) ? $"\"{x}\"" : x));
+			if (AllUndefines.Count > 0)
+			{
+				responseFileContents.Append(" -U");
+				responseFileContents.AppendJoin(" -U", AllUndefines.Select(x => x.Contains(' ', StringComparison.Ordinal) ? $"\"{x}\"" : x));
+			}
 
 			if (PCHFile != null)
 			{
@@ -402,6 +408,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		private XcodeProjectFile? _projectFile;
 		private TargetRules? _targetRules;
+		private readonly Dictionary<UEBuildModuleCPP, UnrealBatchedFiles> _moduleToBatch = new(ReferenceEqualityComparer.Instance);
 
 		public static bool SupportsMac => Supports(UnrealTargetPlatform.Mac);
 		public static bool SupportsIOS => Supports(UnrealTargetPlatform.IOS);
@@ -662,6 +669,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 			UnrealBatchedFiles fileBatch = new(this, value.Count + 1, module);
 			value.Add(fileBatch);
+			_moduleToBatch[module] = fileBatch;
 
 			if (compileEnvironment.ForceIncludeFiles.Count == 0)
 			{
@@ -682,6 +690,20 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			fileBatch.EnableRTTI = compileEnvironment.UseRTTI;
 			fileBatch.SystemIncludePaths.UnionWith(compileEnvironment.SystemIncludePaths);
 			fileBatch.UserIncludePaths.UnionWith(compileEnvironment.UserIncludePaths);
+		}
+
+		/// <summary>
+		/// Adds the toolchain defines of a module to the batch of the module
+		/// </summary>
+		/// <param name="module">The module, which has no batch unless AddModuleForIntelliSense added it before</param>
+		/// <param name="toolchainDefines">The toolchain defines of the module</param>
+		public void AddToolchainDefinesForIntelliSense(UEBuildModuleCPP module, ToolchainDefines toolchainDefines)
+		{
+			if (_moduleToBatch.TryGetValue(module, out UnrealBatchedFiles? fileBatch))
+			{
+				fileBatch.AllDefines.UnionWith(toolchainDefines.Definitions);
+				fileBatch.AllUndefines.UnionWith(toolchainDefines.Undefinitions);
+			}
 		}
 
 		private List<UnrealBuildConfig> GetSupportedBuildConfigs(List<UnrealTargetPlatform> platforms, List<UnrealTargetConfiguration> configurations)
@@ -3283,6 +3305,20 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 
 			UnrealData.AddModuleForIntelliSense(module, compileEnvironment);
+		}
+
+		/// <inheritdoc/>
+		public override void AddToolchainDefinesForIntelliSense(UEBuildModuleCPP module, ToolchainDefines toolchainDefines)
+		{
+			ConditionalCreateLegacyProject();
+
+			if (_legacyProjectFile != null)
+			{
+				_legacyProjectFile.AddToolchainDefinesForIntelliSense(module, toolchainDefines);
+				return;
+			}
+
+			UnrealData.AddToolchainDefinesForIntelliSense(module, toolchainDefines);
 		}
 
 		/// <summary>

@@ -90,6 +90,24 @@ public partial class VCProjectFileTests
 	}
 
 	/// <summary>
+	/// Checks that the undefinition options of no names are empty
+	/// </summary>
+	[TestMethod]
+	public void UndefinitionOptionsAreEmptyForNoNames()
+	{
+		Assert.AreEqual(String.Empty, VCProjectFile.GetUndefinitionOptions([]));
+	}
+
+	/// <summary>
+	/// Checks that the undefinition options of ALPHA and BETA are " /UALPHA /UBETA"
+	/// </summary>
+	[TestMethod]
+	public void UndefinitionOptionsAreSpaceSlashUAlphaSpaceSlashUBetaForAlphaAndBeta()
+	{
+		Assert.AreEqual(" /UALPHA /UBETA", VCProjectFile.GetUndefinitionOptions(["ALPHA", "BETA"]));
+	}
+
+	/// <summary>
 	/// Checks that the shared kind is Literal when no configuration has a derivable command line
 	/// </summary>
 	[TestMethod]

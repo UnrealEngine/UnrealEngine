@@ -277,6 +277,23 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Adds the preprocessor definitions and undefinitions that the toolchain adds to the compiler arguments of a module to this project file
+		/// </summary>
+		/// <param name="module">A module that AddModuleForIntelliSense added before</param>
+		/// <param name="toolchainDefines">The toolchain defines of the module</param>
+		public virtual void AddToolchainDefinesForIntelliSense(UEBuildModuleCPP module, ToolchainDefines toolchainDefines)
+		{
+			AddIntelliSensePreprocessorDefinitions([.. toolchainDefines.Definitions]);
+			foreach (string undefinition in toolchainDefines.Undefinitions)
+			{
+				if (_knownIntelliSensePreprocessorUndefinitions.Add(undefinition))
+				{
+					IntelliSensePreprocessorUndefinitions.Add(undefinition);
+				}
+			}
+		}
+
+		/// <summary>
 		/// Adds all of the specified preprocessor definitions to this VCProject's list of preprocessor definitions for all modules in the project
 		/// </summary>
 		/// <param name="newPreprocessorDefinitions">List of preprocessor definitons to add</param>
@@ -534,8 +551,18 @@ namespace UnrealBuildTool
 		public readonly List<string> IntelliSensePreprocessorDefinitions = [];
 
 		/// <summary>
+		/// List of preprocessor undefinitions for the project, as names
+		/// </summary>
+		public readonly List<string> IntelliSensePreprocessorUndefinitions = [];
+
+		/// <summary>
 		/// Set of unique preprocessor definitions
 		/// </summary>
 		private readonly HashSet<string> _knownIntelliSensePreprocessorDefinitions = new(StringComparer.InvariantCultureIgnoreCase);
+
+		/// <summary>
+		/// Set of unique preprocessor undefinitions
+		/// </summary>
+		private readonly HashSet<string> _knownIntelliSensePreprocessorUndefinitions = new(StringComparer.Ordinal);
 	}
 }

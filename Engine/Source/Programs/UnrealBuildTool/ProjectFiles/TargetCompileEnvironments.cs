@@ -171,17 +171,20 @@ internal static class TargetCompileEnvironments
 	}
 
 	/// <summary>
-	/// Creates the preprocessor definitions and undefinitions that the toolchain adds to the global and C++ compiler arguments of a module
+	/// Creates the preprocessor definitions, undefinitions and machine options that the toolchain adds to the global and C++ compiler arguments of a module
 	/// </summary>
 	/// <param name="moduleCompileEnvironment">The module environment, which is not changed</param>
 	/// <param name="toolChain">The toolchain of the target</param>
-	/// <returns>The definitions and undefinitions in argument order, without duplicates and without the definitions of the environment</returns>
+	/// <returns>The definitions, undefinitions and machine options in argument order, the definitions and undefinitions without duplicates and without the definitions of the environment. A multi-architecture environment gives those of its first architecture</returns>
 	public static ToolchainDefines CreateToolchainDefines(CppCompileEnvironment moduleCompileEnvironment, UEToolChain toolChain)
 	{
-		CppCompileEnvironment moduleCompileEnvironmentForArgs = CreateArgumentEnvironment(moduleCompileEnvironment).ForArgs;
+		// The toolchains compile each architecture of a multi-architecture environment separately
+		CppCompileEnvironment architectureCompileEnvironment = moduleCompileEnvironment.Architectures.bIsMultiArch ? new(moduleCompileEnvironment, moduleCompileEnvironment.Architectures.Architectures[0]) : moduleCompileEnvironment;
+		CppCompileEnvironment moduleCompileEnvironmentForArgs = CreateArgumentEnvironment(architectureCompileEnvironment).ForArgs;
 
 		List<string> definitions = [];
 		List<string> undefinitions = [];
+		List<string> machineOptions = [];
 		List<string>? pendingList = null;
 		foreach (string argument in toolChain.GetGlobalCommandLineArgs(moduleCompileEnvironmentForArgs).Concat(toolChain.GetCPPCommandLineArgs(moduleCompileEnvironmentForArgs)))
 		{
@@ -203,6 +206,11 @@ internal static class TargetCompileEnvironments
 				}
 				text = argument.Substring(2);
 			}
+			else if (argument.StartsWith("-m", StringComparison.Ordinal) && !argument.StartsWith("-mllvm", StringComparison.Ordinal))
+			{
+				machineOptions.Add(argument);
+				continue;
+			}
 			else
 			{
 				continue;
@@ -218,7 +226,7 @@ internal static class TargetCompileEnvironments
 				list.Add(text);
 			}
 		}
-		return new(definitions, undefinitions);
+		return new(definitions, undefinitions) { MachineOptions = machineOptions };
 	}
 
 	/// <summary>
@@ -245,8 +253,14 @@ internal static class TargetCompileEnvironments
 }
 
 /// <summary>
-/// Preprocessor definitions and undefinitions that a toolchain adds to the compiler arguments of a module
+/// Preprocessor definitions, undefinitions and machine options that a toolchain adds to the compiler arguments of a module
 /// </summary>
 /// <param name="Definitions">The definitions, as NAME or NAME=VALUE</param>
 /// <param name="Undefinitions">The names of the undefinitions</param>
-internal sealed record ToolchainDefines(IReadOnlyList<string> Definitions, IReadOnlyList<string> Undefinitions);
+internal sealed record ToolchainDefines(IReadOnlyList<string> Definitions, IReadOnlyList<string> Undefinitions)
+{
+	/// <summary>
+	/// The clang machine options (-m), such as -mavx, which enable the target features that some of the definitions announce. -mllvm options are not included
+	/// </summary>
+	public IReadOnlyList<string> MachineOptions { get; init; } = [];
+}

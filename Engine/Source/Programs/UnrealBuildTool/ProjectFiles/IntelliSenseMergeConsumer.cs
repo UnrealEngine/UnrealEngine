@@ -13,7 +13,13 @@ namespace UnrealBuildTool;
 /// </summary>
 /// <param name="ProjectFile">The project file of the request</param>
 /// <param name="Modules">The module environments that the filter of the request accepted, in binary then module order</param>
-internal sealed record IntelliSenseTargetModules(ProjectFile ProjectFile, IReadOnlyList<TargetModuleEnvironment> Modules);
+internal sealed record IntelliSenseTargetModules(ProjectFile ProjectFile, IReadOnlyList<TargetModuleEnvironment> Modules)
+{
+	/// <summary>
+	/// The toolchain defines of each module environment, in the order of <see cref="Modules"/>, or empty when the producer has none
+	/// </summary>
+	public IReadOnlyList<ToolchainDefines> ToolchainDefines { get; init; } = [];
+}
 
 /// <summary>
 /// Creates the IntelliSense requests of a <see cref="ProjectTargetPipeline"/> run and adds the module environments of their results to the project files
@@ -61,7 +67,7 @@ internal static class IntelliSenseMergeConsumer
 		return new(key, moduleFilter, (model, modules) =>
 		{
 			addTarget(model, modules);
-			return new IntelliSenseTargetModules(projectFile, modules);
+			return new IntelliSenseTargetModules(projectFile, modules) { ToolchainDefines = [.. modules.Select(model.GetToolchainDefines)] };
 		});
 	}
 
@@ -88,7 +94,7 @@ internal static class IntelliSenseMergeConsumer
 			}
 		}
 
-		List<(ProjectFile ProjectFile, List<(UEBuildModuleCPP, CppCompileEnvironment)> Modules)> groups = [];
+		List<(ProjectFile ProjectFile, List<(UEBuildModuleCPP, CppCompileEnvironment, ToolchainDefines?)> Modules)> groups = [];
 		Dictionary<ProjectFile, int> projectFileToGroup = new(ReferenceEqualityComparer.Instance);
 		foreach (ProjectTargetResult<IntelliSenseTargetModules> result in results)
 		{
@@ -100,7 +106,7 @@ internal static class IntelliSenseMergeConsumer
 					projectFileToGroup.Add(value.ProjectFile, groupIndex);
 					groups.Add((value.ProjectFile, []));
 				}
-				groups[groupIndex].Modules.AddRange(value.Modules.Select(x => (x.Module, x.CompileEnvironment)));
+				groups[groupIndex].Modules.AddRange(value.Modules.Select((x, index) => (x.Module, x.CompileEnvironment, value.ToolchainDefines.Count > 0 ? value.ToolchainDefines[index] : null)));
 			}
 		}
 
@@ -108,11 +114,18 @@ internal static class IntelliSenseMergeConsumer
 		{
 			// We have to sort this array because there are multiple .build.cs that shares same Source folder (WireInterface among others)
 			// And the source files end up under different module if this list is not sorted.
-			(UEBuildModuleCPP, CppCompileEnvironment)[] moduleAndEnv = [.. group.Modules];
+			(UEBuildModuleCPP, CppCompileEnvironment, ToolchainDefines?)[] moduleAndEnv = [.. group.Modules];
 			Array.Sort(moduleAndEnv, static (a, b) => a.Item1.IntermediateDirectory.CompareTo(b.Item1.IntermediateDirectory));
-			foreach ((UEBuildModuleCPP module, CppCompileEnvironment compileEnv) in moduleAndEnv)
+			foreach ((UEBuildModuleCPP module, CppCompileEnvironment compileEnv, _) in moduleAndEnv)
 			{
 				group.ProjectFile.AddModuleForIntelliSense(module, compileEnv);
+			}
+			foreach ((UEBuildModuleCPP module, _, ToolchainDefines? toolchainDefines) in moduleAndEnv)
+			{
+				if (toolchainDefines != null)
+				{
+					group.ProjectFile.AddToolchainDefinesForIntelliSense(module, toolchainDefines);
+				}
 			}
 		});
 	}
