@@ -391,6 +391,9 @@ public:
 	ENGINE_API virtual void ClearAllCachedCookedPlatformData() override;
 	ENGINE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
+#if WITH_EDITORONLY_DATA
+	static ENGINE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif // WITH_EDITORONLY_DATA
 	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;

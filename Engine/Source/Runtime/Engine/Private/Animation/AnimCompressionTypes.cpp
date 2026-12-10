@@ -22,6 +22,7 @@
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/BulkData.h"
 #include "Serialization/JsonWriter.h"
 #include "UObject/LinkerLoad.h"
 #include "Animation/SkeletonRemapping.h"
@@ -1859,7 +1860,7 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 		// Make sure the entire byte stream was serialized.
 		check(NumBytes == SerializedData.Num());
 
-		bool bUseBulkDataForSave = bCanUseBulkData && NumBytes && bIsCooking && Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles) && Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MemoryMappedAnimation);
+		bool bUseBulkDataForSave = bCanUseBulkData && NumBytes && bIsCooking && UE::BulkData::CanCookMemoryMappedBulkData(Ar.CookingTarget()) && Ar.CookingTarget()->SupportsFeature(ETargetPlatformFeatures::MemoryMappedAnimation);
 
 		bool bSavebUseBulkDataForSave = false;
 		if (!bDDCData)

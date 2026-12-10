@@ -1303,6 +1303,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	ENGINE_API TArray<Audio::FTransformationPtr> CreateTransformations() const;
+	static ENGINE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif // WITH_EDITORONLY_DATA
 	
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;

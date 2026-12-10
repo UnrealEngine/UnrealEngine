@@ -44,7 +44,9 @@ class FLinkerLoad;
 class FOutputDevice;
 class IAsyncReadFileHandle;
 class IAsyncReadRequest;
+class ITargetPlatform;
 class UObject;
+struct FAppendToClassSchemaContext;
 struct FTimespan;
 struct FIoOffsetAndLength;
 namespace UE { namespace Serialization { class FEditorBulkData; } }
@@ -1694,3 +1696,25 @@ COREUOBJECT_API bool ShouldWriteAdditionalMetaData();
 COREUOBJECT_API bool ShouldUseClassPath();
 
 }
+
+namespace UE::BulkData
+{
+
+/**
+ * Returns true if payloads cooked for the target platform may be stored as memory mapped bulk data.
+ * Returns false if the platform does not support memory mapped files, if cook.DisableMemoryMappedBulkData
+ * is set, or in builds without the editor.
+ * Call this instead of checking ETargetPlatformFeatures::MemoryMappedFiles when choosing a cooked payload layout.
+ */
+COREUOBJECT_API bool CanCookMemoryMappedBulkData(const ITargetPlatform* TargetPlatform);
+
+#if WITH_EDITORONLY_DATA
+/**
+ * Appends the bulk data cook settings (currently cook.DisableMemoryMappedBulkData) to a class schema.
+ * Call from AppendToClassSchema in any class that calls CanCookMemoryMappedBulkData while saving,
+ * so that incremental cooks recook every instance of the class when the settings change.
+ */
+COREUOBJECT_API void AppendConfigToClassSchema(FAppendToClassSchemaContext& Context);
+#endif // WITH_EDITORONLY_DATA
+
+} // namespace UE::BulkData

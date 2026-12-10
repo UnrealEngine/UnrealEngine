@@ -11,6 +11,7 @@
 #include "AudioDevice.h"
 #include "Engine/Engine.h"
 #include "Misc/Paths.h"
+#include "Serialization/BulkData.h"
 #include "Serialization/MemoryWriter.h"
 #include "Sound/SoundSourceBus.h"
 #include "Sound/SoundSubmix.h"
@@ -1719,7 +1720,7 @@ void USoundWave::Serialize( FArchive& Ar )
 						ActualFormatsToSave.Add(Format);
 					}
 				}
-				bool bMapped = CookingTarget->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles) && CookingTarget->SupportsFeature(ETargetPlatformFeatures::MemoryMappedAudio);
+				bool bMapped = UE::BulkData::CanCookMemoryMappedBulkData(CookingTarget) && CookingTarget->SupportsFeature(ETargetPlatformFeatures::MemoryMappedAudio);
 
 				GetWorkingSoundWaveData()->CompressedFormatData.Serialize(Ar, this, &ActualFormatsToSave, true, DEFAULT_ALIGNMENT,
 					!bMapped, // inline if not mapped
@@ -3062,6 +3063,16 @@ void USoundWave::RemoveAudioResource()
 	GetWorkingSoundWaveData()->ResourceData.Empty();
 	GetWorkingSoundWaveData()->ResourceMapping.Reset();
 }
+
+#if WITH_EDITORONLY_DATA
+void USoundWave::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	/** Compressed audio is stored as memory mapped bulk data or inline depending on cook.DisableMemoryMappedBulkData. */
+	UE::BulkData::AppendConfigToClassSchema(Context);
+}
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 

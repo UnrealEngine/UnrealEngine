@@ -21,6 +21,10 @@
 #include "UObject/PackageResourceManager.h"
 #include "UObject/PackageResourceIoDispatcherBackend.h"
 
+#if WITH_EDITOR
+#include "Interfaces/ITargetPlatform.h"
+#endif // WITH_EDITOR
+
 /** Whether to track information of how bulk data is being used */
 #define TRACK_BULKDATA_USE 0
 
@@ -70,6 +74,42 @@ FBulkDataCookedIndex FBulkDataCookedIndex::ParseFromPath(FStringView Path)
 
 	return FBulkDataCookedIndex();
 }
+
+//////////////////////////////////////////////////////////////////////////////
+
+namespace UE::BulkData
+{
+
+#if WITH_EDITOR
+static bool GDisableMemoryMappedBulkData = false;
+static FAutoConsoleVariableRef CVarDisableMemoryMappedBulkData(
+	TEXT("cook.DisableMemoryMappedBulkData"),
+	GDisableMemoryMappedBulkData,
+	TEXT("When true, payloads are not cooked for memory mapping, even if the target platform supports memory mapped files. They are cooked as regular bulk data instead."));
+#endif // WITH_EDITOR
+
+bool CanCookMemoryMappedBulkData(const ITargetPlatform* TargetPlatform)
+{
+#if WITH_EDITOR
+	return !GDisableMemoryMappedBulkData && TargetPlatform != nullptr && TargetPlatform->SupportsFeature(ETargetPlatformFeatures::MemoryMappedFiles);
+#else
+	return false;
+#endif // WITH_EDITOR
+}
+
+#if WITH_EDITORONLY_DATA
+void AppendConfigToClassSchema(FAppendToClassSchemaContext& Context)
+{
+#if WITH_EDITOR
+	const uint8 DisableMemoryMappedBulkDataAsByte = GDisableMemoryMappedBulkData ? 1 : 0;
+#else
+	const uint8 DisableMemoryMappedBulkDataAsByte = 0;
+#endif // WITH_EDITOR
+	Context.Update(&DisableMemoryMappedBulkDataAsByte, sizeof(DisableMemoryMappedBulkDataAsByte));
+}
+#endif // WITH_EDITORONLY_DATA
+
+} // namespace UE::BulkData
 
 //////////////////////////////////////////////////////////////////////////////
 

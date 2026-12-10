@@ -67,6 +67,7 @@ LLM_DEFINE_TAG(SequenceData);
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageName.h"
 #include "ProfilingDebugging/CookStats.h"
+#include "Serialization/BulkData.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryHasher.h"
 #include "Misc/DataValidation.h"
@@ -1137,6 +1138,16 @@ private:
 	UAnimSequence* AnimSequence;
 };
 #endif
+
+#if WITH_EDITORONLY_DATA
+void UAnimSequence::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	/** Compressed bone data is stored as memory mapped bulk data or in the export depending on cook.DisableMemoryMappedBulkData. */
+	UE::BulkData::AppendConfigToClassSchema(Context);
+}
+#endif // WITH_EDITORONLY_DATA
 
 void UAnimSequence::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
