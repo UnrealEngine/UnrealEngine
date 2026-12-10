@@ -668,7 +668,9 @@ namespace CascadeConv
 	static TArray<EDistributionVectorLockFlags> GetDistributionLockedAxes(UDistribution* Distribution)
 	{
 		TArray<EDistributionVectorLockFlags> Out;
-		if (UDistributionVectorConstant* DC = Cast<UDistributionVectorConstant>(Distribution)) { Out.Add(DC->LockedAxes); }
+		// A parameter's GetValue remaps each component on its own and never applies the inherited lock.
+		if (Distribution->IsA<UDistributionVectorParameterBase>()) { Out.Add(EDVLF_None); }
+		else if (UDistributionVectorConstant* DC = Cast<UDistributionVectorConstant>(Distribution)) { Out.Add(DC->LockedAxes); }
 		else if (UDistributionVectorUniform* DU = Cast<UDistributionVectorUniform>(Distribution)) { Out.Add(DU->LockedAxes); }
 		else if (UDistributionVectorConstantCurve* DCC = Cast<UDistributionVectorConstantCurve>(Distribution)) { Out.Add(DCC->LockedAxes); }
 		else if (UDistributionVectorUniformCurve* DUC = Cast<UDistributionVectorUniformCurve>(Distribution)) { for (TEnumAsByte<EDistributionVectorLockFlags>& F : DUC->LockedAxes) { Out.Add(F); } }
@@ -802,10 +804,16 @@ namespace CascadeConv
 		if (ValueType == ECascadeConvDistributionValueType::Vector && Options.TargetVectorComponent == EComp::None && Options.bEvaluateLockedAxes)
 		{
 			const TArray<EDistributionVectorLockFlags> LockedAxesList = GetDistributionLockedAxes(Distribution);
+			// The split builds a Vec3; a Vec2 drops Z, so of the pair locks only XY ties its components.
+			const bool bVec2Target = Options.TargetTypeWidth.IsSet() && *Options.TargetTypeWidth == ECascadeConvScriptInputType::Vec2;
 			if (LockedAxesList.Num() == 1)
 			{
 				const EDistributionVectorLockFlags A = LockedAxesList[0];
-				if (A == EDVLF_XY || A == EDVLF_YZ || A == EDVLF_XZ)
+				if (bVec2Target && A == EDVLF_XY)
+				{
+					Options.TargetVectorComponent = EComp::X;
+				}
+				else if (!bVec2Target && (A == EDVLF_XY || A == EDVLF_YZ || A == EDVLF_XZ))
 				{
 					return ConvertLockedAxes(Distribution, Options, A);
 				}
@@ -821,7 +829,11 @@ namespace CascadeConv
 				const EDistributionVectorLockFlags B = LockedAxesList[1];
 				if (A == B)
 				{
-					if (A == EDVLF_XY || A == EDVLF_YZ || A == EDVLF_XZ)
+					if (bVec2Target && A == EDVLF_XY)
+					{
+						Options.TargetVectorComponent = EComp::X;
+					}
+					else if (!bVec2Target && (A == EDVLF_XY || A == EDVLF_YZ || A == EDVLF_XZ))
 					{
 						return ConvertLockedAxes(Distribution, Options, A);
 					}
@@ -1334,7 +1346,7 @@ namespace CascadeConv
 					for (int32 Idx : IndicesB) { KeysB.Add(KeysFromTwoVectors(Curve, Idx)); }
 					UCascadeConvScriptInput* InA = CreateCurveInput(MakeCurveDI(KeysA), Indexer);
 					UCascadeConvScriptInput* InB = CreateCurveInput(MakeCurveDI(KeysB), Indexer);
-					UCascadeConvScriptInput* RR = BuildRangeScript(ECascadeConvScriptInputType::Vec3, InA, InB, UniformCurve->bUseExtremes, O.bEvaluateSpawnOnly);
+					UCascadeConvScriptInput* RR = BuildRangeScript(InA->InputType, InA, InB, UniformCurve->bUseExtremes, O.bEvaluateSpawnOnly);
 					return ExpandValueWidth(RR, Width);
 				}
 

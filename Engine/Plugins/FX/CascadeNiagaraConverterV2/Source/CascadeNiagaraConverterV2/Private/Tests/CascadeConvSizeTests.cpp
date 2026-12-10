@@ -11,6 +11,8 @@
 
 #include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionVectorConstant.h"
+#include "Distributions/DistributionVectorUniform.h"
+#include "Distributions/DistributionVectorUniformCurve.h"
 #include "Misc/AutomationTest.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterHandle.h"
@@ -286,6 +288,121 @@ bool FCascadeConvSizeByLifeThenSizeScaleTest::RunTest(const FString& Parameters)
 
 		CascadeConvMaterialTests::CleanupAssets(Folder);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvLockedRectangleSizeTest, "CascadeConvV2.Size.LockedRectangleSize",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvLockedRectangleSizeTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvSizeTestsPrivate;
+
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+	UParticleSpriteEmitter* Glow = NewObject<UParticleSpriteEmitter>(Source);
+	Glow->SetEmitterName(TEXT("Glow"));
+	Glow->CreateLODLevel(0);
+	UParticleLODLevel* Lod = Glow->GetLODLevel(0);
+	Lod->SpawnModule->Rate.Distribution = MakeFloat(Lod->SpawnModule, 30.0f);
+	Lod->RequiredModule->ScreenAlignment = PSA_Rectangle;
+
+	UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+	Lifetime->Lifetime.Distribution = MakeFloat(Lifetime, 2.0f);
+	UParticleModuleSize* Size = NewObject<UParticleModuleSize>(Source);
+	UDistributionVectorUniform* SizeRange = NewObject<UDistributionVectorUniform>(Size);
+	SizeRange->Min = FVector(1.0, 1.0, 20.0);
+	SizeRange->Max = FVector(5.0, 4.0, 20.0);
+	SizeRange->LockedAxes = EDVLF_XY;
+	Size->StartSize.Distribution = SizeRange;
+	Lod->Modules.Append({ Lifetime, Size });
+	Source->Emitters.Add(Glow);
+
+	// An XZ lock leaves X and Y free, so the uniform curve converts as a plain Vec2 range.
+	UParticleSpriteEmitter* Streak = NewObject<UParticleSpriteEmitter>(Source);
+	Streak->SetEmitterName(TEXT("Streak"));
+	Streak->CreateLODLevel(0);
+	UParticleLODLevel* StreakLod = Streak->GetLODLevel(0);
+	StreakLod->SpawnModule->Rate.Distribution = MakeFloat(StreakLod->SpawnModule, 30.0f);
+	StreakLod->RequiredModule->ScreenAlignment = PSA_Rectangle;
+	UParticleModuleLifetime* StreakLifetime = NewObject<UParticleModuleLifetime>(Source);
+	StreakLifetime->Lifetime.Distribution = MakeFloat(StreakLifetime, 2.0f);
+	UParticleModuleSize* StreakSize = NewObject<UParticleModuleSize>(Source);
+	UDistributionVectorUniformCurve* StreakRange = NewObject<UDistributionVectorUniformCurve>(StreakSize);
+	const int32 KeyIndex = StreakRange->ConstantCurve.AddPoint(0.0f, FTwoVectors(FVector(4.0, 6.0, 9.0), FVector(2.0, 3.0, 9.0)));
+	StreakRange->ConstantCurve.Points[KeyIndex].InterpMode = CIM_Constant;
+	StreakRange->LockedAxes[0] = EDVLF_XZ;
+	StreakRange->LockedAxes[1] = EDVLF_XZ;
+	StreakSize->StartSize.Distribution = StreakRange;
+	StreakLod->Modules.Append({ StreakLifetime, StreakSize });
+	Source->Emitters.Add(Streak);
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_LockedSize"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+	Converted->RequestCompile(false);
+	Converted->WaitForCompilationComplete(true);
+
+	FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+	UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+	Component->SetAllowScalability(false);
+	Component->SetAsset(Converted);
+	Component->SetForceSolo(true);
+	PreviewScene.AddComponent(Component, FTransform::Identity);
+	Component->Activate(true);
+	Component->SetComponentTickEnabled(false);
+
+	TArray<FVector2D> Sizes;
+	TArray<FVector2D> StreakSizes;
+	for (int32 Frame = 0; Frame < 15; ++Frame)
+	{
+		Sizes.Reset();
+		StreakSizes.Reset();
+		UNiagaraSimCache* CapturedCache = nullptr;
+		UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+		if (UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Component, CapturedCache, true, 1.0f / 30.0f) && CapturedCache != nullptr)
+		{
+			CapturedCache->ReadVector2Attribute(Sizes, TEXT("SpriteSize"), TEXT("Glow"));
+			CapturedCache->ReadVector2Attribute(StreakSizes, TEXT("SpriteSize"), TEXT("Streak"));
+		}
+	}
+	PreviewScene.RemoveComponent(Component);
+	Component->DestroyComponent();
+
+	// Cascade draws X from 1..5 and copies it to Y; the Vec2 sprite size must keep that pairing rather than fall back to a default.
+	TestTrue(FString::Printf(TEXT("Glow has live particles (%d)"), Sizes.Num()), Sizes.Num() > 5);
+	double SmallestX = UE_BIG_NUMBER;
+	double LargestX = -UE_BIG_NUMBER;
+	for (int32 Index = 0; Index < Sizes.Num(); ++Index)
+	{
+		const FVector2D& Sample = Sizes[Index];
+		TestTrue(FString::Printf(TEXT("Glow particle %d size (%f, %f) has Y locked to X"), Index, Sample.X, Sample.Y), FMath::IsNearlyEqual(Sample.X, Sample.Y, 0.001));
+		TestTrue(FString::Printf(TEXT("Glow particle %d size X %f is within 1..5"), Index, Sample.X), Sample.X >= 0.999 && Sample.X <= 5.001);
+		SmallestX = FMath::Min(SmallestX, Sample.X);
+		LargestX = FMath::Max(LargestX, Sample.X);
+	}
+	TestTrue(FString::Printf(TEXT("Glow sizes spread over the range (%f..%f)"), SmallestX, LargestX), LargestX - SmallestX > 1.0);
+
+	TestTrue(FString::Printf(TEXT("Streak has live particles (%d)"), StreakSizes.Num()), StreakSizes.Num() > 5);
+	FVector2D SmallestStreak(UE_BIG_NUMBER);
+	FVector2D LargestStreak(-UE_BIG_NUMBER);
+	bool bAnyUntied = false;
+	for (int32 Index = 0; Index < StreakSizes.Num(); ++Index)
+	{
+		const FVector2D& Sample = StreakSizes[Index];
+		TestTrue(FString::Printf(TEXT("Streak particle %d size (%f, %f) is within (2..4, 3..6)"), Index, Sample.X, Sample.Y), Sample.X >= 1.999 && Sample.X <= 4.001 && Sample.Y >= 2.999 && Sample.Y <= 6.001);
+		SmallestStreak = FVector2D::Min(SmallestStreak, Sample);
+		LargestStreak = FVector2D::Max(LargestStreak, Sample);
+		bAnyUntied |= !FMath::IsNearlyEqual(Sample.Y, Sample.X * 1.5, 0.01);
+	}
+	TestTrue(FString::Printf(TEXT("Streak sizes spread over both ranges (%s..%s)"), *SmallestStreak.ToString(), *LargestStreak.ToString()), LargestStreak.X - SmallestStreak.X > 0.5 && LargestStreak.Y - SmallestStreak.Y > 0.75);
+	TestTrue(TEXT("Streak X and Y are drawn independently"), bAnyUntied);
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
 	return true;
 }
 
