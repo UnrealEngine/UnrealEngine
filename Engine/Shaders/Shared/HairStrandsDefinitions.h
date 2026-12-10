@@ -119,7 +119,7 @@
 #define HAIR_SHADING_MODEL_KARIS_2016       0   // legacy raster approximation
 #define HAIR_SHADING_MODEL_DEON_2011_REF    1 	// numerical integration
 #define HAIR_SHADING_MODEL_DEON_2024        2   // far-field approximation, equivalent to PATH_TRACER_HAIR_SHADING_MODEL == 2
-#define HAIR_SHADING_MODEL_DEFAULT			HAIR_SHADING_MODEL_DEON_2024
+#define HAIR_SHADING_MODEL_DEFAULT			HAIR_SHADING_MODEL_KARIS_2016
 
 #ifndef __cplusplus
 // PathTracingHair.ush redefines HAIR_SHADING_MODEL (#undef/#define) right before including HairBsdf.ush, so only the BCSDF follows the path tracer's own selection
