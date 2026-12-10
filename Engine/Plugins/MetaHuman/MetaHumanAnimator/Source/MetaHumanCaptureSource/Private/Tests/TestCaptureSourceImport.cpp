@@ -79,7 +79,12 @@ bool FCaptureSourceImportTest::RunTest(const FString& InTestCommand)
 			TArray<FMetaHumanTakeInfo> AllTakes = SyncSource->Refresh();
 
 			UTEST_NOT_EQUAL("Have valid takes for import", AllTakes.Num(), 0);
-			TArray<FMetaHumanTake> ImportedTakes = SyncSource->GetTakes({ AllTakes[0].Id });
+
+			// Pick the take by number: the order of AllTakes follows the file system's directory order, which differs
+			// between platforms. The size limits are for take 2 (IR_24); take 1 (VL_50) has larger depth images.
+			const FMetaHumanTakeInfo* HMCTake = AllTakes.FindByPredicate([](const FMetaHumanTakeInfo& InTake) { return InTake.TakeNumber == 2; });
+			UTEST_NOT_NULL("Have HMC take 2 for import", HMCTake);
+			TArray<FMetaHumanTake> ImportedTakes = SyncSource->GetTakes({ HMCTake->Id });
 
 			UTEST_NOT_EQUAL("Have imported takes", ImportedTakes.Num(), 0);
 			TArray<FMetaHumanTakeView> TakeViews = ImportedTakes[0].Views;
