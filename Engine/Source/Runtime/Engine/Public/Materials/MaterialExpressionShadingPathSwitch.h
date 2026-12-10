@@ -10,6 +10,7 @@
 #include "MaterialValueType.h"
 #include "Materials/MaterialExpression.h"
 #include "RHIDefinitions.h"
+#include "RHIFeatureLevel.h"
 #include "MaterialExpressionShadingPathSwitch.generated.h"
 
 enum EShaderPlatform : uint16;
