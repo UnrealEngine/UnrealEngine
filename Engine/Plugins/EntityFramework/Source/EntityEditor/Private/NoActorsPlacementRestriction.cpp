@@ -40,6 +40,14 @@ namespace UE::EntityEditor::Private
 		return bCanPlace;
 	}
 
+	// A Scene Graph component class, such as one dragged from a palette, which the PlaceComponentClass drop places as an entity.
+	static bool IsComponentClass(const FAssetData& AssetData)
+	{
+		const UClass* AssetClass = AssetData.GetClass();
+		const UClass* Class = AssetClass && AssetClass->IsChildOf<UClass>() ? Cast<UClass>(AssetData.FastGetAsset(/*bLoad*/ false)) : nullptr;
+		return Class && Class->IsChildOf(verse::component::StaticClass());
+	}
+
 	// With no factory known yet, the placement counts as an actor unless an entity route takes the asset: the callers on
 	// that path can pass asset data without registry tags, which actor factories can't be asked with.
 	static bool PassesNoActorsRestriction(const FAssetData& AssetData, const UObject* Factory, FText& OutReason)
@@ -57,9 +65,11 @@ namespace UE::EntityEditor::Private
 		else
 		{
 			const UPlacementSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UPlacementSubsystem>() : nullptr;
+			const bool bUseDropOperations = UE::Editor::DataStorage::Operations::UseDropOperations();
 			const bool bPlacesEntity = (Subsystem && CanEntityFactoryPlace(*Subsystem, AssetData))
-				|| (UE::Editor::DataStorage::Operations::UseDropOperations() && FAssetComponentHelpers::IsAssetComponentAssetClassPath(AssetData.AssetClassPath)
-					&& FAssetComponentHelpers::FindAssetComponentChildClassForAssetData(AssetData));
+				|| (bUseDropOperations && FAssetComponentHelpers::IsAssetComponentAssetClassPath(AssetData.AssetClassPath)
+					&& FAssetComponentHelpers::FindAssetComponentChildClassForAssetData(AssetData))
+				|| (bUseDropOperations && IsComponentClass(AssetData));
 			bPlacesActor = !bPlacesEntity;
 		}
 

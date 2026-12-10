@@ -28,6 +28,10 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "PackageTools.h"
+#include "HAL/IConsoleManager.h"
+#include "Editor/EditorFeatures.h"
+#include "Operations/DragAndDrop/CVars.h"
+#include "Subsystems/PlacementSubsystem.h"
 #include "Operations/DragAndDrop/ComponentEditUtilities.h"
 #include "RectLightEntityComponent.h"
 #include "SceneGraphUtil.h"
@@ -95,6 +99,7 @@ namespace PlaceComponentClassTests
 		TArray<RowHandle> SourceRowsToRemove;
 		TArray<TUniquePtr<UE::EntityEditor::ComponentEdit::FScopedClassAssetRow>> ClassRows;
 		RowHandle ModeToolsScopeRow = InvalidRowHandle;
+		RowHandle DropScopeRow = InvalidRowHandle;
 		TSharedPtr<FEditorModeTools> ModeTools;
 
 		RowHandle FindOrAddRow(UObject& Object)
@@ -173,6 +178,13 @@ namespace PlaceComponentClassTests
 				return Outcome;
 			}
 
+			// The viewport and the outliner push their editing scope; a test without its own scope gets one
+			TOptional<Scope::FPushScopeGuard> ScopeGuard;
+			if (RowHandle(Scope::GetCurrentScope()) == InvalidRowHandle)
+			{
+				ScopeGuard.Emplace(DropScopeRow);
+			}
+
 			FRowHandleArray InputRows;
 			if (!TestTrue(TEXT("Drop input rows created"), DropSystem->CreateInputRows(InputRows, SourceRows.GetRows(), FindOrAddRow(*Target), /*bAddDescription*/ true)))
 			{
@@ -230,6 +242,7 @@ namespace PlaceComponentClassTests
 			TestNotNull(TEXT("TEDS"), Storage);
 			TestNotNull(TEXT("TEDS compatibility"), Compatibility);
 			TestNotNull(TEXT("Drop operation system"), DropSystem);
+			DropScopeRow = Storage ? Storage->AddScopeRow(TEXT("PlaceComponentClassDrop"), InvalidRowHandle) : InvalidRowHandle;
 			TestContext = MakeUnique<FTestWorld>();
 			World = TestContext->TestWorld;
 			LevelEntity = ALevelEntity::GetOrCreateLevelEntityActor(World->PersistentLevel)->GetLevelEntity();
@@ -260,10 +273,49 @@ namespace PlaceComponentClassTests
 				Storage->RemoveScopeRow(ModeToolsScopeRow);
 			}
 			ModeToolsScopeRow = InvalidRowHandle;
+			if (Storage && DropScopeRow != InvalidRowHandle)
+			{
+				Storage->RemoveScopeRow(DropScopeRow);
+			}
+			DropScopeRow = InvalidRowHandle;
 			ModeTools.Reset();
 			TestContext.Reset();
 			World = nullptr;
 			LevelEntity = nullptr;
+		});
+
+		// The level editor's drops run the placement restrictions on the dragged asset, through ULevelEditorDragDropHandler.
+		Describe("No-actors placement restriction", [this]()
+		{
+			It("lets a component class through while actor authoring is off, and still stops an actor class", [this]()
+			{
+				const UPlacementSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UPlacementSubsystem>() : nullptr;
+				IConsoleVariable* ActorAuthoring = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.Features.ActorAuthoring"));
+				if (!TestNotNull(TEXT("Placement subsystem"), Subsystem) || !TestNotNull(TEXT("Actor authoring cvar"), ActorAuthoring))
+				{
+					return;
+				}
+				if (!Operations::UseDropOperations())
+				{
+					AddInfo(TEXT("Needs DragAndDrop.UseOperations: the entity drops only take component classes with it"));
+					return;
+				}
+				// Set and restored at its current priority, so a higher one can't keep it on and the test leaves none behind
+				const bool bWasEnabled = ActorAuthoring->GetBool();
+				const EConsoleVariableFlags SetBy = EConsoleVariableFlags(ActorAuthoring->GetFlags() & ECVF_SetByMask);
+				ActorAuthoring->Set(false, SetBy);
+				ON_SCOPE_EXIT { ActorAuthoring->Set(bWasEnabled, SetBy); };
+				if (!TestFalse(TEXT("Actor authoring is off"), UE::Editor::Features::IsActorAuthoringEnabled()))
+				{
+					return;
+				}
+
+				FText Reason;
+				TestTrue(TEXT("A component class places an entity"),
+					Subsystem->PassesPlacementRestrictions(FAssetData(verse::spot_light_component::StaticClass()), nullptr, &Reason));
+				TestFalse(TEXT("An actor class still places an actor"),
+					Subsystem->PassesPlacementRestrictions(FAssetData(AActor::StaticClass()), nullptr, &Reason));
+			});
 		});
 
 		// The source row comes from FScopedClassAssetRow, as in the drag of a class out of a content source view.
