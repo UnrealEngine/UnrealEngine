@@ -66,11 +66,13 @@ bool FSceneGraphMassDetachedMeshMatchesLoadedEntityTest::RunTest(const FString& 
 	FEntityMetaDataMeshComponentValues Values;
 	UE::EntityMetaData::Read::ReadLiveMeshComponentValues(*MeshComponent, Values);
 	UTEST_TRUE(TEXT("The values put the mesh in the world"), UE::SceneGraphMass::IsMeshInWorld(Values));
+	FEntityMetaDataMeshComponentCollision Collision;
+	UE::EntityMetaData::Read::ReadLiveMeshComponentCollision(*MeshComponent, Collision);
 	const UStaticMesh* StaticMesh = Cast<UStaticMesh>(MeshComponent->GetUEAsset());
 	UTEST_NOT_NULL(TEXT("The mesh component draws a static mesh"), StaticMesh);
 
 	const TSharedRef<FDetachedMassEntitySharedDesc> Shared = MakeShared<FDetachedMassEntitySharedDesc>();
-	UE::SceneGraphMass::AddMeshToDetachedEntity(Values, *StaticMesh, /*OverrideMaterials*/ {}, *Shared);
+	UE::SceneGraphMass::AddMeshToDetachedEntity(Values, Collision, *StaticMesh, /*OverrideMaterials*/ {}, *Shared);
 	FDetachedMassEntityDesc Desc;
 	Desc.Fragments.Add(FInstancedStruct::Make(FTransformFragment(Fixture.InitialTransform)));
 	Desc.Shared = Shared;
@@ -88,6 +90,8 @@ bool FSceneGraphMassDetachedMeshMatchesLoadedEntityTest::RunTest(const FString& 
 	UTEST_TRUE(TEXT("The visualization fragment is the loaded entity's")
 		, DetachedView.GetConstSharedFragmentDataPtr<FMassVisualizationMeshFragment>() == LoadedView.GetConstSharedFragmentDataPtr<FMassVisualizationMeshFragment>());
 	UTEST_FALSE(TEXT("The authored flag reached the detached entity"), static_cast<bool>(DetachedView.GetConstSharedFragmentData<FMassVisualizationMeshFragment>().CastShadow));
+	// Collidable is on by default and the fragment's CollisionEnabled off: on means the component's value was carried over
+	UTEST_TRUE(TEXT("Collidable reached the detached entity"), static_cast<bool>(DetachedView.GetConstSharedFragmentData<FMassVisualizationMeshFragment>().CollisionEnabled));
 	UTEST_TRUE(TEXT("Neither entity overrides materials, or both do")
 		, (DetachedView.GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>() != nullptr) == (LoadedView.GetConstSharedFragmentDataPtr<FMassOverrideMaterialsFragment>() != nullptr));
 	UTEST_TRUE(TEXT("Both entities are ISM candidates, or neither is")
@@ -111,6 +115,7 @@ bool FSceneGraphMassDetachedMeshOverrideMaterialsTest::RunTest(const FString& Pa
 	UStaticMesh* StaticMesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
 	UMaterial* AssignedMaterial = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
 	const FEntityMetaDataMeshComponentValues Values;
+	const FEntityMetaDataMeshComponentCollision Collision;
 
 	const auto FindOverrideMaterials = [](const FDetachedMassEntitySharedDesc& Desc)
 	{
@@ -123,7 +128,7 @@ bool FSceneGraphMassDetachedMeshOverrideMaterialsTest::RunTest(const FString& Pa
 	// Slot aligned overrides are staged as they are given: a null slot keeps the mesh's own material
 	const TArray<TObjectPtr<UMaterialInterface>> SlotMaterials = {nullptr, AssignedMaterial, nullptr};
 	FDetachedMassEntitySharedDesc Overridden;
-	UE::SceneGraphMass::AddMeshToDetachedEntity(Values, *StaticMesh, SlotMaterials, Overridden);
+	UE::SceneGraphMass::AddMeshToDetachedEntity(Values, Collision, *StaticMesh, SlotMaterials, Overridden);
 	const FInstancedStruct* OverrideMaterials = FindOverrideMaterials(Overridden);
 	UTEST_NOT_NULL(TEXT("Override materials give the detached entity an override materials fragment"), OverrideMaterials);
 	const TArray<TWeakObjectPtr<UMaterialInterface>>& Materials = OverrideMaterials->Get<FMassOverrideMaterialsFragment>().OverrideMaterials;
@@ -134,7 +139,7 @@ bool FSceneGraphMassDetachedMeshOverrideMaterialsTest::RunTest(const FString& Pa
 
 	// No override, no fragment: the detached entity then shares its archetype with the loaded entities that override nothing
 	FDetachedMassEntitySharedDesc NotOverridden;
-	UE::SceneGraphMass::AddMeshToDetachedEntity(Values, *StaticMesh, /*OverrideMaterials*/ {}, NotOverridden);
+	UE::SceneGraphMass::AddMeshToDetachedEntity(Values, Collision, *StaticMesh, /*OverrideMaterials*/ {}, NotOverridden);
 	UTEST_NULL(TEXT("No override materials, no override materials fragment"), FindOverrideMaterials(NotOverridden));
 
 	return true;

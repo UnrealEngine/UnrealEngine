@@ -744,7 +744,7 @@ namespace UE::EntityMetaData
 
 		// What the loaded mesh component stages on its own Mass entity, derived from the same values by the same rules
 		const TSharedRef<UE::SceneGraphAPI::Mass::FDetachedMassEntitySharedDesc> Desc = MakeShared<UE::SceneGraphAPI::Mass::FDetachedMassEntitySharedDesc>();
-		UE::SceneGraphMass::AddMeshToDetachedEntity(Pending.Values, *StaticMesh, OverrideMaterials, *Desc);
+		UE::SceneGraphMass::AddMeshToDetachedEntity(Pending.Values, Pending.Collision, *StaticMesh, OverrideMaterials, *Desc);
 
 		// Like a loaded entity's, the Mass entity of a mesh that collides with something carries the collision settings of its body,
 		// which is set up as FVerseRigidBody sets up a loaded entity's: from the mesh's body setup and the component's Collidable and Queryable

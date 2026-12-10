@@ -9,6 +9,7 @@
 
 class UMaterialInterface;
 class UStaticMesh;
+struct FEntityMetaDataMeshComponentCollision;
 struct FEntityMetaDataMeshComponentValues;
 
 namespace UE::SceneGraphAPI::Mass
@@ -32,11 +33,14 @@ namespace UE::SceneGraphMass
 	 * its typed element, custom primitive data, a render pose, a stats category.
 	 * The composition is this function's own, to keep in step with AddToWorld. The two share what decides the values: the
 	 * UE::SceneGraph::MeshVisualization rules and fragment builder, and the ISM batching eligibility.
+	 * Collision gives the visualization fragment its CollisionEnabled (Collidable, what the collision view modes show); the collision
+	 * settings of the body are the caller's to add.
 	 * OverrideMaterials is slot aligned, as UE::EntityMetaData::Read::BuildMaterialInstances gives it; empty for no override.
 	 * The fragments reference the mesh and the materials weakly: the caller keeps them in memory.
 	 */
-	UE_API void AddMeshToDetachedEntity(const FEntityMetaDataMeshComponentValues& Values, const UStaticMesh& StaticMesh,
-		TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials, UE::SceneGraphAPI::Mass::FDetachedMassEntitySharedDesc& InOutDesc);
+	UE_API void AddMeshToDetachedEntity(const FEntityMetaDataMeshComponentValues& Values, const FEntityMetaDataMeshComponentCollision& Collision,
+		const UStaticMesh& StaticMesh, TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials,
+		UE::SceneGraphAPI::Mass::FDetachedMassEntitySharedDesc& InOutDesc);
 } // UE::SceneGraphMass
 
 #endif // WITH_EDITORONLY_DATA

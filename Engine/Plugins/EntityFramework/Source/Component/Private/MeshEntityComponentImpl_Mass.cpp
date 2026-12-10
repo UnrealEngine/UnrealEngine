@@ -579,8 +579,9 @@ namespace UE::SceneGraphMass
 		return UE::SceneGraph::MeshVisualization::ShouldAddToWorld(Values);
 	}
 
-	void AddMeshToDetachedEntity(const FEntityMetaDataMeshComponentValues& Values, const UStaticMesh& StaticMesh,
-		TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials, UE::SceneGraphAPI::Mass::FDetachedMassEntitySharedDesc& InOutDesc)
+	void AddMeshToDetachedEntity(const FEntityMetaDataMeshComponentValues& Values, const FEntityMetaDataMeshComponentCollision& Collision,
+		const UStaticMesh& StaticMesh, TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials,
+		UE::SceneGraphAPI::Mass::FDetachedMassEntitySharedDesc& InOutDesc)
 	{
 		InOutDesc.ConstSharedFragments.Add(FInstancedStruct::Make(FMassStaticMeshFragment(&StaticMesh)));
 
@@ -588,6 +589,8 @@ namespace UE::SceneGraphMass
 		{
 			FMassVisualizationMeshFragment MeshFragment;
 			UE::SceneGraph::MeshVisualization::BuildMassVisualization(Values, MeshFragment);
+			// Collidable alone, as FMeshEntityComponentImpl_Mass::BuildVisualizationMeshFragment sets it for a loaded mesh
+			MeshFragment.CollisionEnabled = Collision.IsCollidable();
 			InOutDesc.ConstSharedFragments.Add(FInstancedStruct::Make(MeshFragment));
 
 			if (!OverrideMaterials.IsEmpty())
