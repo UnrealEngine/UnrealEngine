@@ -9,9 +9,16 @@
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "NiagaraGraph.h"
+#include "NiagaraNodeAssignment.h"
+#include "NiagaraNodeInput.h"
 #include "NiagaraScriptMergeManager.h"
+#include "NiagaraScriptSource.h"
 #include "NiagaraSystem.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "UObject/StrongObjectPtr.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 
 namespace NiagaraExternalEditSetParametersTests
 {
@@ -135,6 +142,39 @@ void FNiagaraExternalEditSetParametersSpec::Define()
 		if (TestNotNull(TEXT("The input holds a data interface"), Stored))
 		{
 			TestTrue(FString::Printf(TEXT("With the supplied values (%s)"), *Stored->PropertyValues), Stored->PropertyValues.Contains(TEXT("4.5")) && Stored->PropertyValues.Contains(TEXT("6.25")));
+		}
+	});
+
+	It("Sets a supplied object on the new input", [this]()
+	{
+		UMaterialInterface* Material = UMaterial::GetDefaultMaterial(MD_Surface);
+		FNiagaraExt_SetParameterEntry Entry;
+		Entry.Variable.Name = TEXT("Emitter.TestMaterial");
+		Entry.Variable.Type = FNiagaraTypeDefinition(UMaterialInterface::StaticClass());
+		FNiagaraExt_VariableValue_Object& Object = Entry.DefaultValue.InitializeAs<FNiagaraExt_VariableValue_Object>();
+		Object.ObjectClass = UMaterialInterface::StaticClass();
+		Object.Object = Material;
+
+		FNiagaraExt_ModuleTopology Topology;
+		FNiagaraExternalEditContext Context(System.Get());
+		UNiagaraExternalEditUtilities::AddSetParametersModule(ScriptRef(ENiagaraScriptUsage::EmitterSpawnScript), { Entry }, Topology, Context);
+		if (!TestTrue(FString::Printf(TEXT("The module is added (%s)"), *JoinErrors(Context)), Context.Errors.IsEmpty()))
+		{
+			return;
+		}
+		TArray<UNiagaraNodeAssignment*> Assignments;
+		CastChecked<UNiagaraScriptSource>(System->GetEmitterHandle(0).GetEmitterData()->GraphSource)->NodeGraph->GetNodesOfClass<UNiagaraNodeAssignment>(Assignments);
+		UNiagaraNodeAssignment* const* Assignment = Assignments.FindByPredicate([&Entry](UNiagaraNodeAssignment* Candidate) { return Candidate->FindAssignmentTarget(Entry.Variable.Name, Entry.Variable.Type) != INDEX_NONE; });
+		if (!TestNotNull(TEXT("The Set Parameters module is in the graph"), Assignment))
+		{
+			return;
+		}
+		const FNiagaraParameterHandle InputHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(Entry.Variable.Name), *Assignment);
+		const UEdGraphPin* OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(**Assignment, InputHandle);
+		const UNiagaraNodeInput* InputNode = OverridePin != nullptr && OverridePin->LinkedTo.Num() == 1 ? Cast<UNiagaraNodeInput>(OverridePin->LinkedTo[0]->GetOwningNode()) : nullptr;
+		if (TestNotNull(TEXT("The input is overridden by an object input"), InputNode))
+		{
+			TestEqual(TEXT("With the supplied material"), InputNode->GetObjectAsset().Get(), static_cast<UObject*>(Material));
 		}
 	});
 }

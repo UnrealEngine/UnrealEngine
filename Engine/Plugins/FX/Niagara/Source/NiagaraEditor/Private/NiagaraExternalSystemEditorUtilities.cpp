@@ -2697,32 +2697,46 @@ namespace
 	}
 
 	/**
-	 * Copies the data interfaces supplied as defaults into the assignment node's input overrides, which a pin default string cannot carry. Works on the
+	 * Copies the data interfaces and objects supplied as defaults into the assignment node's input overrides, which a pin default string cannot carry. Works on the
 	 * graph, as the stack entries are rebuilt, and finalized, by the system change that follows an add.
 	 */
-	static void ApplySetParameterDataInterfaces(UNiagaraNodeAssignment& AssignmentNode, TConstArrayView<FNiagaraExt_SetParameterEntry> Entries, FNiagaraExternalEditContext& Context)
+	static void ApplySetParameterObjectDefaults(UNiagaraNodeAssignment& AssignmentNode, TConstArrayView<FNiagaraExt_SetParameterEntry> Entries, FNiagaraExternalEditContext& Context)
 	{
 		for (const FNiagaraExt_SetParameterEntry& Entry : Entries)
 		{
-			if (!Entry.Variable.Type.IsDataInterface() || !Entry.DefaultValue.IsValid())
+			const bool bDataInterface = Entry.Variable.Type.IsDataInterface();
+			if ((!bDataInterface && !Entry.Variable.Type.IsUObject()) || !Entry.DefaultValue.IsValid())
 			{
 				continue;
 			}
 			FNiagaraVariant Variant;
 			Entry.DefaultValue.Get(Variant, Context);
-			const UNiagaraDataInterface* Source = Variant.GetMode() == ENiagaraVariantMode::DataInterface ? Cast<UNiagaraDataInterface>(Variant.GetDataInterface()) : nullptr;
-			if (Source == nullptr)
-			{
-				continue;
-			}
 			// The node's input for a target is the target in its Module namespace, e.g. Module.Emitter.Grid.
 			const FNiagaraParameterHandle InputHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(Entry.Variable.Name), &AssignmentNode);
-			UEdGraphPin& OverridePin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(AssignmentNode, InputHandle, Entry.Variable.Type, FGuid(), FGuid());
-			UNiagaraDataInterface* Target = nullptr;
-			FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(OverridePin, Source->GetClass(), InputHandle.GetParameterHandleString().ToString(), Target);
-			if (Target != nullptr)
+			if (bDataInterface)
 			{
-				Source->CopyTo(Target);
+				const UNiagaraDataInterface* Source = Variant.GetMode() == ENiagaraVariantMode::DataInterface ? Cast<UNiagaraDataInterface>(Variant.GetDataInterface()) : nullptr;
+				if (Source == nullptr)
+				{
+					continue;
+				}
+				UEdGraphPin& OverridePin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(AssignmentNode, InputHandle, Entry.Variable.Type, FGuid(), FGuid());
+				UNiagaraDataInterface* Target = nullptr;
+				FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(OverridePin, Source->GetClass(), InputHandle.GetParameterHandleString().ToString(), Target);
+				if (Target != nullptr)
+				{
+					Source->CopyTo(Target);
+				}
+			}
+			else
+			{
+				UObject* Object = Variant.GetMode() == ENiagaraVariantMode::Object ? Variant.GetUObject() : nullptr;
+				if (Object == nullptr)
+				{
+					continue;
+				}
+				UEdGraphPin& OverridePin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(AssignmentNode, InputHandle, Entry.Variable.Type, FGuid(), FGuid());
+				FNiagaraStackGraphUtilities::SetObjectAssetValueForFunctionInput(OverridePin, Entry.Variable.Type.GetClass(), InputHandle.GetParameterHandleString().ToString(), Object);
 			}
 		}
 	}
@@ -2800,7 +2814,7 @@ void UNiagaraExternalEditUtilities::AddSetParametersModule(const FNiagaraExt_Sta
 
 	if (UNiagaraNodeAssignment* AssignmentNode = FNiagaraStackGraphUtilities::AddParameterModuleToStack(ParameterVariables, *TargetOutputNode, TargetIndex, DefaultValues))
 	{
-		ApplySetParameterDataInterfaces(*AssignmentNode, Parameters, Context);
+		ApplySetParameterObjectDefaults(*AssignmentNode, Parameters, Context);
 		ScriptItem->RefreshChildren();
 
 		FPropertyChangedEvent PropertyChangedEvent(nullptr, EPropertyChangeType::ValueSet);
@@ -2877,7 +2891,7 @@ void UNiagaraExternalEditUtilities::AddSetParameterEntry(const FNiagaraExt_Stack
 	// FunctionScript, the script source, the source graph, and every node in that graph before mutating
 	// anything. Nested transactions merge into this outer one, so undo correctly restores all objects.
 	AssignmentNode->AddParameter(FNiagaraVariable(Entry.Variable.Type, Entry.Variable.Name), PinDefault);
-	ApplySetParameterDataInterfaces(*AssignmentNode, MakeArrayView(&Entry, 1), Context);
+	ApplySetParameterObjectDefaults(*AssignmentNode, MakeArrayView(&Entry, 1), Context);
 
 	ScriptItem->RefreshChildren();
 
