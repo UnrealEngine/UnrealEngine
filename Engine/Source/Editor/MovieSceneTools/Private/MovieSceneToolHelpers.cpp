@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneToolHelpers.h"
 #include "ActorForWorldTransforms.h"
 #include "Animation/AnimationSettings.h"
 #include "MovieSceneToolsModule.h"
 #include "MovieScene.h"
+#include "Sequencer/SequencerSwitchBoundaryTracker.h"
 #include "Layout/Margin.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
@@ -55,6 +57,7 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "EntitySystem/MovieSceneSequenceInstance.h"
 #include "IMovieScenePlayer.h"
 #include "TrackEditors/TransformTrackEditor.h"
 #include "Tracks/MovieSceneCinematicShotTrack.h"
@@ -66,6 +69,7 @@
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
 #include "AnimationRecorder.h"
+#include "Algo/StableSort.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ILiveLinkClient.h"
 #include "LiveLinkPresetTypes.h"
@@ -414,7 +418,6 @@ bool MovieSceneToolHelpers::ParseShotName(const FString& InShotName, FString& Sh
 
 	uint32 FirstTakeNumberIndex = INDEX_NONE;
 	uint32 LastTakeNumberIndex = INDEX_NONE;
-	bool bInTakeNumber = false;
 
 	bool bFoundTakeSeparator = false;
 	TOptional<uint32> ParsedTakeNumber;
@@ -422,44 +425,42 @@ bool MovieSceneToolHelpers::ParseShotName(const FString& InShotName, FString& Sh
 
 	for (int32 CharIndex = 0; CharIndex < ShotName.Len(); ++CharIndex)
 	{
-		if (FChar::IsDigit(ShotName[CharIndex]))
+		const bool bIsDigit = FChar::IsDigit(ShotName[CharIndex]);
+
+		if (!bFoundTakeSeparator)
 		{
-			// Find shot number indices
-			if (FirstShotNumberIndex == INDEX_NONE)
+			// The shot number is the run of digits immediately preceding the take separator, so
+			// restart the run after any other character. Without this, a take separator that
+			// differs from a separator already present in the name (eg. a "-" take separator in
+			// "sq050_sh0010") makes the shot number span multiple digit groups and produces a
+			// malformed name. See UE-383821.
+			if (bIsDigit)
 			{
-				bInShotNumber = true;
-				FirstShotNumberIndex = CharIndex;
-			}
-			if (bInShotNumber)
-			{
+				if (!bInShotNumber)
+				{
+					bInShotNumber = true;
+					FirstShotNumberIndex = CharIndex;
+				}
 				LastShotNumberIndex = CharIndex;
 			}
-
-			if (FirstShotNumberIndex != INDEX_NONE && LastShotNumberIndex != INDEX_NONE)
-			{
-				if (bFoundTakeSeparator)
-				{
-					// Find take number indices
-					if (FirstTakeNumberIndex == INDEX_NONE)
-					{
-						bInTakeNumber = true;
-						FirstTakeNumberIndex = CharIndex;
-					}
-					if (bInTakeNumber)
-					{
-						LastTakeNumberIndex = CharIndex;
-					}
-				}
-			}
-		}
-
-		if (FirstShotNumberIndex != INDEX_NONE && LastShotNumberIndex != INDEX_NONE)
-		{
-			if (ShotName[CharIndex] == ProjectSettings->TakeSeparator[0])
+			else if (FirstShotNumberIndex != INDEX_NONE && ShotName[CharIndex] == ProjectSettings->TakeSeparator[0])
 			{
 				bFoundTakeSeparator = true;
 				ShotNumberDigits = LastShotNumberIndex - FirstShotNumberIndex + 1;
 			}
+			else
+			{
+				bInShotNumber = false;
+			}
+		}
+		else if (bIsDigit)
+		{
+			// Find take number indices
+			if (FirstTakeNumberIndex == INDEX_NONE)
+			{
+				FirstTakeNumberIndex = CharIndex;
+			}
+			LastTakeNumberIndex = CharIndex;
 		}
 	}
 
@@ -1271,23 +1272,9 @@ bool ImportFBXPropertyToPropertyTrack(UMovieScene* MovieScene, const FGuid Prope
 	for (auto SourceIt = Source.GetKeyHandleIterator(); SourceIt; ++SourceIt)
 	{
 		FRichCurveKey &Key = Source.GetKey(*SourceIt);
-		float ArriveTangent = Key.ArriveTangent;
-		FKeyHandle PrevKeyHandle = Source.GetPreviousKey(*SourceIt);
-		if (Source.IsKeyHandleValid(PrevKeyHandle))
-		{
-			FRichCurveKey &PrevKey = Source.GetKey(PrevKeyHandle);
-			ArriveTangent = ArriveTangent / (Key.Time - PrevKey.Time);
-
-		}
-		float LeaveTangent = Key.LeaveTangent;
-		FKeyHandle NextKeyHandle = Source.GetNextKey(*SourceIt);
-		if (Source.IsKeyHandleValid(NextKeyHandle))
-		{
-			FRichCurveKey &NextKey = Source.GetKey(NextKeyHandle);
-			LeaveTangent = LeaveTangent / (NextKey.Time - Key.Time);
-		}
-
 		FFrameNumber KeyTime = (Key.Time * FrameRate).RoundToFrame();
+		const float ArriveTangent = Key.ArriveTangent;
+		const float LeaveTangent = Key.LeaveTangent;
 		MovieSceneToolHelpers::SetOrAddKey(ChannelData, KeyTime, Key.Value, ArriveTangent, LeaveTangent,
 				Key.InterpMode, Key.TangentMode, FrameRate, Key.TangentWeightMode,
 				Key.ArriveTangentWeight, Key.LeaveTangentWeight);
@@ -1346,7 +1333,8 @@ bool ImportFBXProperty(FString NodeName, FString AnimatedPropertyName, FGuid Obj
 
 	const UMovieSceneToolsProjectSettings* ProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
 
-	TArrayView<TWeakObjectPtr<>> BoundObjects = Player->FindBoundObjects(ObjectBinding, TemplateID);
+	// Copy the view. GetHandleToObject below clears the cache it points into.
+	const TArray<TWeakObjectPtr<>> BoundObjects(Player->FindBoundObjects(ObjectBinding, TemplateID));
 
 	for (auto FbxSetting : ProjectSettings->FbxSettings)
 	{
@@ -1355,15 +1343,15 @@ bool ImportFBXProperty(FString NodeName, FString AnimatedPropertyName, FGuid Obj
 			continue;
 		}
 
-		for (TWeakObjectPtr<>& WeakObject : BoundObjects)
+		for (const TWeakObjectPtr<>& WeakObject : BoundObjects)
 		{
-			UObject* FoundObject = WeakObject.Get();
+			UObject* const FoundObject = WeakObject.Get();
 
 			if (!FoundObject)
 			{
 				continue;
 			}
-			
+
 			UObject* PropertyOwner = FoundObject;
 			if (!FbxSetting.PropertyPath.ComponentName.IsEmpty())
 			{
@@ -1376,11 +1364,6 @@ bool ImportFBXProperty(FString NodeName, FString AnimatedPropertyName, FGuid Obj
 			}
 		
 			FGuid PropertyOwnerGuid = GetHandleToObject(PropertyOwner, InSequence, Player, TemplateID);
-			if (!PropertyOwnerGuid.IsValid())
-			{
-				continue;
-			}
-
 			if (!PropertyOwnerGuid.IsValid())
 			{
 				continue;
@@ -3096,7 +3079,7 @@ bool ImportFBXTransform(FString NodeName, FGuid ObjectBinding, UnFbx::FFbxCurves
 	{
 		TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
 		TransformSection->SetRowIndex(TransformTrack->GetMaxRowIndex()+1);
-		TransformTrack->AddSection(*TransformSection);
+		TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 		bSectionAdded = true;
 	}
 	else
@@ -3232,6 +3215,7 @@ void MovieSceneToolHelpers::GetCameras( FbxNode* Parent, TArray<FbxCamera*>& Cam
 	}
 }
 
+// Reaches direct children because the engine's own fbx export puts a camera actor's attribute on a child node named after the component, under a node named after the actor, whenever the actor has more than one component to export. See FFbxExporter::ExportActor. The animated tracks go on the actor node, so a binding named after the actor has to be able to find the camera below it.
 FbxCamera* FindCamera( FbxNode* Parent )
 {
 	FbxCamera* Camera = Parent->GetCamera();
@@ -3260,9 +3244,7 @@ FbxNode* RetrieveObjectFromName(const TCHAR* ObjectName, FbxNode* Root)
 		FbxNode* Node = Root->GetChild(ChildIndex);
 		if (Node)
 		{
-			FString NodeName = FString(Node->GetName());
-
-			if ( !FCString::Strcmp(ObjectName,UTF8_TO_TCHAR(Node->GetName())))
+			if (!FCString::Stricmp(ObjectName, UTF8_TO_TCHAR(Node->GetName())))
 			{
 				return Node;
 			}
@@ -3277,32 +3259,56 @@ FbxNode* RetrieveObjectFromName(const TCHAR* ObjectName, FbxNode* Root)
 	return nullptr;
 }
 
-void MovieSceneToolHelpers::CopyCameraProperties(FbxCamera* CameraNode, AActor* InCameraActor)
+/** Derives focal length and field of view from whichever one the FBX camera stores */
+static void GetCameraLensValues(FbxCamera* const InCameraNode, float& OutFocalLength, float& OutFieldOfView)
 {
-	float FieldOfView;
-	float FocalLength;
-
-	if (CameraNode->GetApertureMode() == FbxCamera::eFocalLength)
+	if (InCameraNode->GetApertureMode() == FbxCamera::eFocalLength)
 	{
-		FocalLength = CameraNode->FocalLength.Get();
-		FieldOfView = CameraNode->ComputeFieldOfView(FocalLength);
+		OutFocalLength = InCameraNode->FocalLength.Get();
+		OutFieldOfView = InCameraNode->ComputeFieldOfView(OutFocalLength);
 	}
 	else
 	{
-		FieldOfView = CameraNode->FieldOfView.Get();
-		FocalLength = CameraNode->ComputeFocalLength(FieldOfView);
+		OutFieldOfView = InCameraNode->FieldOfView.Get();
+		OutFocalLength = InCameraNode->ComputeFocalLength(OutFieldOfView);
 	}
+}
+
+void MovieSceneToolHelpers::CopyCameraProperties(FbxCamera* CameraNode, AActor* InCameraActor)
+{
+	if (!CameraNode || !InCameraActor)
+	{
+		return;
+	}
+
+	float FieldOfView;
+	float FocalLength;
+	GetCameraLensValues(CameraNode, FocalLength, FieldOfView);
 
 	float ApertureWidth = CameraNode->GetApertureWidth();
 	float ApertureHeight = CameraNode->GetApertureHeight();
 
 	UCameraComponent* CameraComponent = nullptr;
+	UCineCameraComponent* CineCameraComponent = nullptr;
 
 	if (ACineCameraActor* CineCameraActor = Cast<ACineCameraActor>(InCameraActor))
 	{
-		CameraComponent = CineCameraActor->GetCineCameraComponent();
+		CineCameraComponent = CineCameraActor->GetCineCameraComponent();
+		CameraComponent = CineCameraComponent;
+	}
+	else if (ACameraActor* const CameraActor = Cast<ACameraActor>(InCameraActor))
+	{
+		CameraComponent = CameraActor->GetCameraComponent();
+	}
 
-		UCineCameraComponent* CineCameraComponent = CineCameraActor->GetCineCameraComponent();
+	if (!CameraComponent)
+	{
+		return;
+	}
+
+	// The filmback and the lens limits go on first, since SetFieldOfView below derives the focal length from the sensor and SetCurrentFocalLength clamps to those limits
+	if (CineCameraComponent)
+	{
 		CineCameraComponent->Filmback.SensorWidth = FUnitConversion::Convert(ApertureWidth, EUnit::Inches, EUnit::Millimeters);
 		CineCameraComponent->Filmback.SensorHeight = FUnitConversion::Convert(ApertureHeight, EUnit::Inches, EUnit::Millimeters);
 		CineCameraComponent->FocusSettings.ManualFocusDistance = CameraNode->FocusDistance;
@@ -3314,16 +3320,6 @@ void MovieSceneToolHelpers::CopyCameraProperties(FbxCamera* CameraNode, AActor* 
 		{
 			CineCameraComponent->LensSettings.MaxFocalLength = FocalLength;
 		}
-		CineCameraComponent->CurrentFocalLength = FocalLength;
-	}
-	else if (ACameraActor* CameraActor = Cast<ACameraActor>(InCameraActor))
-	{
-		CameraComponent = CameraActor->GetCameraComponent();
-	}
-
-	if (!CameraComponent)
-	{
-		return;
 	}
 
 	CameraComponent->SetProjectionMode(CameraNode->ProjectionType.Get() == FbxCamera::ePerspective ? ECameraProjectionMode::Perspective : ECameraProjectionMode::Orthographic);
@@ -3332,6 +3328,12 @@ void MovieSceneToolHelpers::CopyCameraProperties(FbxCamera* CameraNode, AActor* 
 	CameraComponent->SetOrthoFarClipPlane(CameraNode->FarPlane.Get());
 	CameraComponent->SetOrthoWidth(CameraNode->OrthoZoom.Get());
 	CameraComponent->SetFieldOfView(FieldOfView);
+
+	// SetFieldOfView derives the focal length from the sensor and squeeze, so a cine camera takes the fbx focal length after it
+	if (CineCameraComponent)
+	{
+		CineCameraComponent->SetCurrentFocalLength(FocalLength);
+	}
 }
 
 FString MovieSceneToolHelpers::GetCameraName(FbxCamera* InCamera)
@@ -3339,82 +3341,270 @@ FString MovieSceneToolHelpers::GetCameraName(FbxCamera* InCamera)
 	FbxNode* CameraNode = InCamera->GetNode();
 	if (CameraNode)
 	{
-		return CameraNode->GetName();
+		return UTF8_TO_TCHAR(CameraNode->GetName());
 	}
 
-	return InCamera->GetName();
+	return UTF8_TO_TCHAR(InCamera->GetName());
 }
 
 
-void MovieSceneToolHelpers::ImportFBXCameraToExisting(UnFbx::FFbxImporter* FbxImporter, UMovieSceneSequence* InSequence, IMovieScenePlayer* Player, FMovieSceneSequenceIDRef TemplateID, TMap<FGuid, FString>& InObjectBindingMap, bool bMatchByNameOnly, bool bNotifySlate)
+/** True when problems should notify the UI */
+static bool ShouldNotifySlate()
 {
-	if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+	return !FApp::IsUnattended() && !GIsRunningUnattendedScript;
+}
+
+/** Logs the outcome and notifies the UI as well when it is watching. The log is unconditional so an unattended import still reports the camera half. */
+static void ReportFbxCameraImport(const FText& InMessage, const SNotificationItem::ECompletionState InState, const bool bInNotifySlate)
+{
+	if (InState == SNotificationItem::CS_Fail)
 	{
-		bNotifySlate = false;
+		UE_LOGF(LogMovieScene, Warning, "Fbx Camera Import: %ls", *InMessage.ToString());
+	}
+	else
+	{
+		UE_LOGF(LogMovieScene, Display, "Fbx Camera Import: %ls", *InMessage.ToString());
 	}
 
-	UMovieScene* MovieScene = InSequence->GetMovieScene();
-
-	for (auto InObjectBinding : InObjectBindingMap)
+	if (!bInNotifySlate)
 	{
-		TArrayView<TWeakObjectPtr<>> BoundObjects = Player->FindBoundObjects(InObjectBinding.Key,TemplateID);
+		return;
+	}
 
-		FString ObjectName = InObjectBinding.Value;
-		FbxCamera* CameraNode = nullptr;
-		FbxNode* Node = RetrieveObjectFromName(*ObjectName, FbxImporter->Scene->GetRootNode());
-		if (Node)
-		{
-			CameraNode = FindCamera(Node);
-		}
+	FNotificationInfo Info(InMessage);
+	Info.ExpireDuration = 5.0f;
+	if (const TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info))
+	{
+		Item->SetCompletionState(InState);
+	}
+}
 
-		if (!CameraNode)
-		{
-			if (bMatchByNameOnly)
-			{
-				if (bNotifySlate)
-				{
-					FNotificationInfo Info(FText::Format(NSLOCTEXT("MovieSceneTools", "NoMatchingCameraError", "Failed to find any matching camera for {0}"), FText::FromString(ObjectName)));
-					Info.ExpireDuration = 5.0f;
-					FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
-				}
-				continue;
-			}
+/** What a binding resolves to, as far as an FBX camera import is concerned */
+enum class EFbxBoundObject : uint8
+{
+	/** Nothing live is bound */
+	None,
+	/** Something live is bound, but no camera actor */
+	LiveNonCamera,
+	/** A live camera actor is bound */
+	LiveCamera,
+};
 
-			CameraNode = FindCamera(FbxImporter->Scene->GetRootNode());
-			if (CameraNode)
-			{
-				if (bNotifySlate)
-				{
-					FString CameraName = GetCameraName(CameraNode);
-					FNotificationInfo Info(FText::Format(NSLOCTEXT("MovieSceneTools", "NoMatchingCameraWarning", "Failed to find any matching camera for {0}. Importing onto first camera from fbx {1}"), FText::FromString(ObjectName), FText::FromString(CameraName)));
-					Info.ExpireDuration = 5.0f;
-					FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_None);
-				}
-			}
-		}
-
-		if (!CameraNode)
+/** What the already resolved objects amount to */
+static EFbxBoundObject FindBoundObjectState(const TArrayView<const TWeakObjectPtr<>> InBoundObjects)
+{
+	EFbxBoundObject State = EFbxBoundObject::None;
+	for (const TWeakObjectPtr<>& WeakObject : InBoundObjects)
+	{
+		const UObject* const Object = WeakObject.Get();
+		if (!Object)
 		{
 			continue;
 		}
 
-		float FieldOfView;
-		float FocalLength;
-
-		if (CameraNode->GetApertureMode() == FbxCamera::eFocalLength)
+		if (Object->IsA<ACameraActor>())
 		{
-			FocalLength = CameraNode->FocalLength.Get();
-			FieldOfView = CameraNode->ComputeFieldOfView(FocalLength);
+			return EFbxBoundObject::LiveCamera;
+		}
+
+		State = EFbxBoundObject::LiveNonCamera;
+	}
+
+	return State;
+}
+
+/** What the binding currently resolves to */
+static EFbxBoundObject FindBoundObjectState(IMovieScenePlayer& InPlayer, const FGuid& InBinding, FMovieSceneSequenceIDRef InTemplateID)
+{
+	return FindBoundObjectState(InPlayer.FindBoundObjects(InBinding, InTemplateID));
+}
+
+/** Every node under InParent, including itself */
+static void GetNodesRecursive(FbxNode* const InParent, TArray<FbxNode*>& OutNodes)
+{
+	OutNodes.Add(InParent);
+
+	const int32 NodeCount = InParent->GetChildCount();
+	for (int32 NodeIndex = 0; NodeIndex < NodeCount; ++NodeIndex)
+	{
+		GetNodesRecursive(InParent->GetChild(NodeIndex), OutNodes);
+	}
+}
+
+/** Whether any of these bindings carries the node's name, which is how a binding claims a node */
+static bool IsNodeNamedByBinding(FbxNode* const InNode, const TMap<FGuid, FString>& InObjectBindingMap)
+{
+	const FString NodeName = UTF8_TO_TCHAR(InNode->GetName());
+	for (const TPair<FGuid, FString>& ObjectBinding : InObjectBindingMap)
+	{
+		if (ObjectBinding.Value == NodeName)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * The binding an fbx node is imported onto when no node carries that binding's name. One binding on its own takes the first node in the file, since that is what disabling match by name only asked for. Otherwise the one binding that no node is named after is paired with the one node that no binding is named after, and only when exactly one of each is left.
+ * A component binding whose parent binding was given with it and also has no node follows that parent rather than counting as a binding of its own.
+ * Both halves of the import ask this so they never choose different pairs. Each half still refuses a pair it cannot use, so a binding can receive the lens values without the tracks or the other way round.
+ *
+ * @param InObjectBindingMap Every binding the import was given, not a filtered subset, since a filtered out binding still claims its name
+ * @param InMovieScene The movie scene holding the binding parents
+ * @param InRootNode The fbx scene root
+ * @param OutBinding The binding to import onto
+ * @param OutNode The node to import from
+ * @return Whether a binding and a node were paired
+ */
+static bool FindLeftoverPairing(const TMap<FGuid, FString>& InObjectBindingMap, UMovieScene* const InMovieScene, FbxNode* const InRootNode, FGuid& OutBinding, FbxNode*& OutNode)
+{
+	// Claimed by name rather than by node, so two nodes sharing a name are both unclaimed and the count below refuses them
+	TSet<FString> ClaimedNodeNames;
+	TSet<FGuid> UnmatchedBindings;
+	for (const TPair<FGuid, FString>& ObjectBinding : InObjectBindingMap)
+	{
+		if (FbxNode* const NamedNode = RetrieveObjectFromName(*ObjectBinding.Value, InRootNode))
+		{
+			ClaimedNodeNames.Add(NamedNode->GetName());
 		}
 		else
 		{
-			FieldOfView = CameraNode->FieldOfView.Get();
-			FocalLength = CameraNode->ComputeFocalLength(FieldOfView);
+			UnmatchedBindings.Add(ObjectBinding.Key);
+		}
+	}
+
+	// A component binding follows its parent when both were given and neither has a node of its name, so it is not an unmatched binding of its own
+	FGuid UnmatchedBinding;
+	int32 NumUnmatchedBindings = 0;
+	for (const FGuid& Binding : UnmatchedBindings)
+	{
+		const FMovieScenePossessable* const Possessable = InMovieScene->FindPossessable(Binding);
+		const FGuid ParentBinding = Possessable ? Possessable->GetParent() : FGuid();
+		if (!ParentBinding.IsValid() || !UnmatchedBindings.Contains(ParentBinding))
+		{
+			UnmatchedBinding = Binding;
+			++NumUnmatchedBindings;
+		}
+	}
+
+	if (NumUnmatchedBindings != 1)
+	{
+		return false;
+	}
+
+	TArray<FbxNode*> AllNodes;
+	GetNodesRecursive(InRootNode, AllNodes);
+	const FString RootNodeName = InRootNode->GetName();
+
+	// A binding on its own, with no node named after anything it was given with, takes the first node in the file whatever it is named, which is what disabling match by name only asked for
+	if (ClaimedNodeNames.IsEmpty())
+	{
+		for (FbxNode* const Node : AllNodes)
+		{
+			const FString NodeName = Node->GetName();
+			if (NodeName != RootNodeName)
+			{
+				OutBinding = UnmatchedBinding;
+				OutNode = Node;
+
+				return true;
+			}
 		}
 
-		for (TWeakObjectPtr<>& WeakObject : BoundObjects)
+		return false;
+	}
+
+	FbxNode* UnclaimedNode = nullptr;
+	int32 NumUnclaimedNodes = 0;
+	for (FbxNode* const Node : AllNodes)
+	{
+		const FString NodeName = Node->GetName();
+		if (NodeName != RootNodeName && !ClaimedNodeNames.Contains(NodeName))
 		{
-			UObject* FoundObject = WeakObject.Get();
+			UnclaimedNode = Node;
+			++NumUnclaimedNodes;
+		}
+	}
+
+	if (NumUnclaimedNodes != 1)
+	{
+		return false;
+	}
+
+	OutBinding = UnmatchedBinding;
+	OutNode = UnclaimedNode;
+
+	return true;
+}
+
+void MovieSceneToolHelpers::ImportFBXCameraToExisting(UnFbx::FFbxImporter* const InFbxImporter
+	, UMovieSceneSequence* const InSequence
+	, IMovieScenePlayer* const InPlayer
+	, FMovieSceneSequenceIDRef InTemplateID
+	, const TMap<FGuid, FString>& InObjectBindingMap
+	, const bool bInMatchByNameOnly
+	, const bool bInNotifySlate)
+{
+	const bool bNotifySlate = bInNotifySlate && ShouldNotifySlate();
+
+	UMovieScene* const MovieScene = InSequence->GetMovieScene();
+	FbxNode* const RootNode = InFbxImporter->Scene->GetRootNode();
+	const TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = InPlayer->GetSharedPlaybackState();
+
+	// The node import asks the same question, so it chooses the same pair, though either half can still refuse it
+	FGuid LeftoverBinding;
+	FbxNode* LeftoverNode = nullptr;
+	const bool bHasLeftoverPairing = !bInMatchByNameOnly && FindLeftoverPairing(InObjectBindingMap, MovieScene, RootNode, LeftoverBinding, LeftoverNode);
+
+	for (const TPair<FGuid, FString>& ObjectBinding : InObjectBindingMap)
+	{
+		const FString& ObjectName = ObjectBinding.Value;
+
+		// Copy the view. GetHandleToObject below clears the cache it points into.
+		const TArray<TWeakObjectPtr<>> BoundObjects(InPlayer->FindBoundObjects(ObjectBinding.Key, InTemplateID));
+
+		// A binding with no live camera receives nothing here, so it is not a failure worth reporting
+		if (FindBoundObjectState(BoundObjects) != EFbxBoundObject::LiveCamera)
+		{
+			continue;
+		}
+
+		FbxNode* const NamedNode = RetrieveObjectFromName(*ObjectName, RootNode);
+		FbxCamera* CameraNode = NamedNode ? FindCamera(NamedNode) : nullptr;
+
+		if (!CameraNode)
+		{
+			if (bHasLeftoverPairing && LeftoverBinding == ObjectBinding.Key)
+			{
+				CameraNode = FindCamera(LeftoverNode);
+
+				// A camera on a child node belongs to the binding named after that child, if there is one
+				FbxNode* const OwningNode = CameraNode ? CameraNode->GetNode() : nullptr;
+				if (OwningNode && OwningNode != LeftoverNode && IsNodeNamedByBinding(OwningNode, InObjectBindingMap))
+				{
+					CameraNode = nullptr;
+				}
+			}
+
+			if (!CameraNode)
+			{
+				ReportFbxCameraImport(FText::Format(NSLOCTEXT("MovieSceneTools", "NoMatchingCameraError", "Failed to find any matching camera for {0}"), FText::FromString(ObjectName)), SNotificationItem::CS_Fail, bNotifySlate);
+				continue;
+			}
+
+			const FString CameraName = GetCameraName(CameraNode);
+			ReportFbxCameraImport(FText::Format(NSLOCTEXT("MovieSceneTools", "NoMatchingCameraWarning", "Failed to find any matching camera for {0}. Importing onto the camera from fbx {1}"), FText::FromString(ObjectName), FText::FromString(CameraName)), SNotificationItem::CS_None, bNotifySlate);
+		}
+
+		float FieldOfView;
+		float FocalLength;
+		GetCameraLensValues(CameraNode, FocalLength, FieldOfView);
+
+		for (const TWeakObjectPtr<>& WeakObject : BoundObjects)
+		{
+			UObject* const FoundObject = WeakObject.Get();
 			if (FoundObject && FoundObject->GetClass()->IsChildOf(ACameraActor::StaticClass()))
 			{
 				CopyCameraProperties(CameraNode, Cast<AActor>(FoundObject));
@@ -3441,8 +3631,7 @@ void MovieSceneToolHelpers::ImportFBXCameraToExisting(UnFbx::FFbxImporter* FbxIm
 				}
 
 				// Set the default value of the current focal length or field of view section
-				//FGuid PropertyOwnerGuid = Player->GetHandleToObject(CameraComponent);
-				FGuid PropertyOwnerGuid = GetHandleToObject(CameraComponent, InSequence, Player, TemplateID);
+				const FGuid PropertyOwnerGuid = GetHandleToObject(CameraComponent, InSequence, InPlayer, InTemplateID);
 
 				if (!PropertyOwnerGuid.IsValid())
 				{
@@ -3450,7 +3639,7 @@ void MovieSceneToolHelpers::ImportFBXCameraToExisting(UnFbx::FFbxImporter* FbxIm
 				}
 
 				// If copying properties to a spawnable object, the template object must be updated
-				MovieSceneHelpers::CopyObjectTemplate(InSequence, InObjectBinding.Key, FoundObject, Player->GetSharedPlaybackState());
+				MovieSceneHelpers::CopyObjectTemplate(InSequence, ObjectBinding.Key, FoundObject, SharedPlaybackState);
 
 				UMovieSceneFloatTrack* FloatTrack = MovieScene->FindTrack<UMovieSceneFloatTrack>(PropertyOwnerGuid, TrackName);
 				if (FloatTrack)
@@ -3479,120 +3668,419 @@ void MovieSceneToolHelpers::ImportFBXCameraToExisting(UnFbx::FFbxImporter* FbxIm
 	}
 }
 
-void ImportFBXCamera(UnFbx::FFbxImporter* FbxImporter, UMovieSceneSequence* InSequence, ISequencer& InSequencer,  TMap<FGuid, FString>& InObjectBindingMap, bool bMatchByNameOnly, bool bCreateCameras)
+/** The top parent of a binding, which is the owning actor when the binding is a component */
+static FGuid FindTopParentBinding(UMovieScene* const InMovieScene, const FGuid& InBinding)
 {
-	bool bNotifySlate = !FApp::IsUnattended() && !GIsRunningUnattendedScript;
+	FGuid BindingGuid = InBinding;
 
-	UMovieScene* MovieScene = InSequence->GetMovieScene();
+	// A corrupt parent chain would otherwise spin forever, and this runs on every binding of every import
+	const int32 MaxDepth = InMovieScene->GetPossessableCount();
+	for (int32 Depth = 0; Depth < MaxDepth; ++Depth)
+	{
+		const FMovieScenePossessable* const Possessable = InMovieScene->FindPossessable(BindingGuid);
+		if (!Possessable)
+		{
+			break;
+		}
+
+		const FGuid ParentGuid = Possessable->GetParent();
+		if (!ParentGuid.IsValid())
+		{
+			break;
+		}
+
+		BindingGuid = ParentGuid;
+	}
+
+	return BindingGuid;
+}
+
+/** The top parent of a binding when that is a spawnable, since a component binding spawns through its owning actor, otherwise an invalid guid */
+static FGuid FindSpawnableParentBinding(UMovieSceneSequence& InSequence
+	, UMovieScene* const InMovieScene
+	, const FGuid& InBinding
+	, const TSharedRef<const UE::MovieScene::FSharedPlaybackState>& InSharedPlaybackState)
+{
+	const FGuid TopParentBinding = FindTopParentBinding(InMovieScene, InBinding);
+	return MovieSceneHelpers::IsBoundToAnySpawnable(&InSequence, TopParentBinding, InSharedPlaybackState) ? TopParentBinding : FGuid();
+}
+
+/**
+ * Spawns the spawnable bindings an FBX import reads that have no spawned object, and destroys them again when the scope ends. Spawnables only have an object while evaluated, so without this the import has nothing to copy onto.
+ *
+ * @param InSequence The sequence being imported into
+ * @param InPlayer The player whose spawn register spawns the objects. The scope does nothing when the player publishes no spawn register capability.
+ * @param InTemplateID Id of the sequence that contains the bindings
+ * @param InObjectBindingMap The bindings the import reads. Component bindings are walked up to their owning actor.
+ */
+struct FScopedFbxImportSpawnables
+{
+	UE_NONCOPYABLE(FScopedFbxImportSpawnables)
+
+	FScopedFbxImportSpawnables(UMovieSceneSequence& InSequence, IMovieScenePlayer& InPlayer, FMovieSceneSequenceIDRef InTemplateID, const TMap<FGuid, FString>& InObjectBindingMap);
+	~FScopedFbxImportSpawnables();
+
+private:
+	TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState;
+	FMovieSceneSpawnRegister& SpawnRegister;
+	FMovieSceneSequenceID TemplateID;
+	TArray<TPair<FGuid, int32>> SpawnedObjects;
+};
+
+/** The bindings named after one FBX camera, split by what each can receive from it */
+struct FFbxCameraTargets
+{
+	/** Live camera actors, which receive the lens values */
+	TArray<FGuid> LiveCameras;
+	/** Live bindings that are not cameras, so they hold the name without receiving lens values */
+	TArray<FGuid> LiveNonCameras;
+	/** Spawnable bindings with no spawned object */
+	TArray<FGuid> Unspawned;
+	/** Bindings with nothing bound, which a live or new camera replaces */
+	TArray<FGuid> Dead;
+
+	/** True when a target that cannot receive the import is in the way, so no camera is created for it. Only meaningful once LiveCameras is known to be empty. */
+	bool IsBlocked() const
+	{
+		return !LiveNonCameras.IsEmpty() || !Unspawned.IsEmpty();
+	}
+
+	/** How many targets are left competing for the camera, with the dead ones gone when a live or new camera took it */
+	int32 NumCompeting(const bool bInDeadRemoved) const
+	{
+		return LiveCameras.Num() + LiveNonCameras.Num() + Unspawned.Num() + (bInDeadRemoved ? 0 : Dead.Num());
+	}
+};
+
+/** An FBX camera the import would give to no binding, and the dead bindings a new camera replaces */
+struct FFbxUnmatchedCamera
+{
+	FbxCamera* Camera = nullptr;
+	FString Name;
+	TArray<FGuid> DeadBindings;
+};
+
+/** Splits the bindings named InName by what each can receive from that FBX camera */
+static FFbxCameraTargets FindCameraTargets(const TMap<FGuid, FString>& InObjectBindingMap, const FString& InName, UMovieSceneSequence& InSequence, IMovieScenePlayer& InPlayer, FMovieSceneSequenceIDRef InTemplateID, const TSharedRef<const UE::MovieScene::FSharedPlaybackState>& InSharedPlaybackState)
+{
+	FFbxCameraTargets Targets;
+	UMovieScene* const MovieScene = InSequence.GetMovieScene();
+	for (const TPair<FGuid, FString>& ObjectBinding : InObjectBindingMap)
+	{
+		if (ObjectBinding.Value != InName)
+		{
+			continue;
+		}
+
+		switch (FindBoundObjectState(InPlayer, ObjectBinding.Key, InTemplateID))
+		{
+		case EFbxBoundObject::LiveCamera:
+			Targets.LiveCameras.Add(ObjectBinding.Key);
+			break;
+
+		case EFbxBoundObject::LiveNonCamera:
+			Targets.LiveNonCameras.Add(ObjectBinding.Key);
+			break;
+
+		case EFbxBoundObject::None:
+			if (FindSpawnableParentBinding(InSequence, MovieScene, ObjectBinding.Key, InSharedPlaybackState).IsValid())
+			{
+				Targets.Unspawned.Add(ObjectBinding.Key);
+			}
+			else
+			{
+				Targets.Dead.Add(ObjectBinding.Key);
+			}
+			break;
+		}
+	}
+
+	return Targets;
+}
+
+/** Warns when more than one binding is left holding an FBX camera's name */
+static void WarnSharedCamera(const int32 InNumBindings, const FString& InName)
+{
+	if (InNumBindings > 1)
+	{
+		// The animation import takes the first binding it finds with the name, which the map's order decides
+		UE_LOGF(LogMovieScene, Warning, "Fbx Camera Import: %d bindings share the name %ls, so which of them receives that camera's transform and property tracks is not determined.", InNumBindings, *InName);
+	}
+}
+
+/** Warns about the targets of one FBX camera that the import cannot fully satisfy. A camera still to be created reports its own outcome instead. */
+static void ReportCameraTargets(UMovieSceneSequence& InSequence, const FFbxCameraTargets& InTargets, const FString& InName)
+{
+	UMovieScene* const MovieScene = InSequence.GetMovieScene();
+	const bool bLiveCamera = !InTargets.LiveCameras.IsEmpty();
+
+	// A live camera receives the import and the dead targets go, otherwise whatever is in the way keeps them
+	if (bLiveCamera)
+	{
+		WarnSharedCamera(InTargets.NumCompeting(true), InName);
+		return;
+	}
+
+	if (InTargets.IsBlocked())
+	{
+		WarnSharedCamera(InTargets.NumCompeting(false), InName);
+	}
+
+	for (const FGuid& Binding : InTargets.LiveNonCameras)
+	{
+		UE_LOGF(LogMovieScene, Warning, "Fbx Camera Import: Binding %ls holds the name %ls but is not a camera, so that camera's lens values are not imported.", *MovieScene->GetObjectDisplayName(Binding).ToString(), *InName);
+	}
+
+	for (const FGuid& Binding : InTargets.Unspawned)
+	{
+		UE_LOGF(LogMovieScene, Warning, "Fbx Camera Import: Spawnable binding %ls holds the name %ls but has no spawned object, so that camera's lens values are not imported.", *MovieScene->GetObjectDisplayName(Binding).ToString(), *InName);
+	}
+}
+
+/** Removes the bindings from the map and returns how many were still there. Two fbx cameras sharing a name carry the same dead bindings, so only the first removes them. */
+static int32 RemoveBindings(TMap<FGuid, FString>& InOutObjectBindingMap, const TArray<FGuid>& InBindings)
+{
+	int32 NumRemoved = 0;
+	for (const FGuid& Binding : InBindings)
+	{
+		NumRemoved += InOutObjectBindingMap.Remove(Binding);
+	}
+
+	return NumRemoved;
+}
+
+FScopedFbxImportSpawnables::FScopedFbxImportSpawnables(UMovieSceneSequence& InSequence, IMovieScenePlayer& InPlayer, FMovieSceneSequenceIDRef InTemplateID, const TMap<FGuid, FString>& InObjectBindingMap)
+	: SharedPlaybackState(InPlayer.GetSharedPlaybackState())
+	, SpawnRegister(InPlayer.GetSpawnRegister())
+	, TemplateID(InTemplateID)
+{
+	// Nothing could resolve what this scope spawned without a spawn register capability
+	if (!SharedPlaybackState->FindCapability<FMovieSceneSpawnRegister>())
+	{
+		return;
+	}
+
+	UMovieScene* const MovieScene = InSequence.GetMovieScene();
+	const FMovieSceneBindingReferences* const BindingReferences = InSequence.GetBindingReferences();
+	for (const TPair<FGuid, FString>& ObjectBinding : InObjectBindingMap)
+	{
+		const FGuid BindingGuid = FindSpawnableParentBinding(InSequence, MovieScene, ObjectBinding.Key, SharedPlaybackState);
+		if (!BindingGuid.IsValid())
+		{
+			continue;
+		}
+
+		// Old style spawnables have one object, custom spawnable bindings have one per reference
+		const int32 NumReferences = BindingReferences ? FMath::Max(1, BindingReferences->GetReferences(BindingGuid).Num()) : 1;
+		for (int32 BindingIndex = 0; BindingIndex < NumReferences; ++BindingIndex)
+		{
+			if (SpawnRegister.FindSpawnedObject(BindingGuid, TemplateID, BindingIndex).IsValid())
+			{
+				continue;
+			}
+
+			if (SpawnRegister.SpawnObject(BindingGuid, *MovieScene, TemplateID, SharedPlaybackState, BindingIndex))
+			{
+				SpawnedObjects.Add(TPair<FGuid, int32>(BindingGuid, BindingIndex));
+			}
+		}
+	}
+}
+
+FScopedFbxImportSpawnables::~FScopedFbxImportSpawnables()
+{
+	// Only the objects this scope spawned go away. Anything already alive belongs to the caller's evaluation.
+	// Destroying one binding at a time instead of by predicate, because that path sets the register's cleaning up guard and invalidates each binding, which the predicate form leaves to the caller.
+	for (const TPair<FGuid, int32>& SpawnedObject : SpawnedObjects)
+	{
+		SpawnRegister.DestroySpawnedObject(SpawnedObject.Key, TemplateID, SharedPlaybackState, SpawnedObject.Value);
+	}
+}
+
+/** Binds new camera actors without a sequencer. Adds the possessable and a camera cut but no default tracks. */
+static TArray<FGuid> BindCameraActors(UMovieSceneSequence& InSequence
+	, IMovieScenePlayer& InPlayer
+	, FMovieSceneSequenceIDRef InTemplateID
+	, const TArray<TWeakObjectPtr<AActor>>& InActors)
+{
+	TArray<FGuid> PossessableGuids;
+
+	UMovieScene* const MovieScene = InSequence.GetMovieScene();
+	if (MovieScene->IsReadOnly())
+	{
+		return PossessableGuids;
+	}
+
+	for (const TWeakObjectPtr<AActor>& WeakActor : InActors)
+	{
+		AActor* const Actor = WeakActor.Get();
+		if (!Actor)
+		{
+			continue;
+		}
+
+		InSequence.Modify();
+
+		const FGuid PossessableGuid = InPlayer.CreateBinding(&InSequence, Actor);
+		if (!PossessableGuid.IsValid())
+		{
+			continue;
+		}
+
+		PossessableGuids.Add(PossessableGuid);
+
+		if (Actor->IsA<ACameraActor>())
+		{
+			MovieSceneToolHelpers::CreateCameraCutSectionForCamera(MovieScene, PossessableGuid, 0);
+		}
+	}
+
+	return PossessableGuids;
+}
+
+void MovieSceneToolHelpers::CreateAndImportFBXCameras(UnFbx::FFbxImporter& InFbxImporter
+	, UWorld* const InWorld
+	, UMovieSceneSequence& InSequence
+	, IMovieScenePlayer& InPlayer
+	, FMovieSceneSequenceIDRef InTemplateID
+	, TMap<FGuid, FString>& InOutObjectBindingMap
+	, const bool bInMatchByNameOnly
+	, const bool bInCreateCameras
+	, ISequencer* const InSequencer)
+{
+	const bool bNotifySlate = ShouldNotifySlate();
 
 	TArray<FbxCamera*> AllCameras;
-	MovieSceneToolHelpers::GetCameras(FbxImporter->Scene->GetRootNode(), AllCameras);
+	GetCameras(InFbxImporter.Scene->GetRootNode(), AllCameras);
 
 	if (AllCameras.Num() == 0)
 	{
 		return;
 	}
 
-	if (bCreateCameras)
+	// A spawnable only has an object while evaluated, so bring them back for the lens values and let them go again
+	const FScopedFbxImportSpawnables ScopedSpawnables(InSequence, InPlayer, InTemplateID, InOutObjectBindingMap);
+
+	// Find the cameras whose name nothing holds. Dead bindings sharing a camera's name leave the map so the live or new camera takes the name.
+	const TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = InPlayer.GetSharedPlaybackState();
+	const bool bCanCreateCameras = bInCreateCameras && InWorld;
+	TArray<FFbxUnmatchedCamera> UnmatchedCameras;
+	for (FbxCamera* const Camera : AllCameras)
 	{
-		UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+		FFbxUnmatchedCamera Unmatched;
+		Unmatched.Camera = Camera;
+		Unmatched.Name = GetCameraName(Camera);
 
-		// Find unmatched cameras
-		TArray<FbxCamera*> UnmatchedCameras;
-		for (auto Camera : AllCameras)
+		FFbxCameraTargets Targets = FindCameraTargets(InOutObjectBindingMap, Unmatched.Name, InSequence, InPlayer, InTemplateID, SharedPlaybackState);
+		const bool bLiveCamera = !Targets.LiveCameras.IsEmpty();
+		ReportCameraTargets(InSequence, Targets, Unmatched.Name);
+
+		// A live camera receives the import, so the dead bindings that would compete with it for the fbx node go
+		if (bLiveCamera)
 		{
-			FString NodeName = MovieSceneToolHelpers::GetCameraName(Camera);
-
-			bool bMatched = false;
-			for (auto InObjectBinding : InObjectBindingMap)
-			{		
-				FString ObjectName = InObjectBinding.Value;
-				if (ObjectName == NodeName)
-				{
-					// Look for a valid bound object, otherwise need to create a new camera and assign this binding to it
-					bool bFoundBoundObject = false;
-					TArrayView<TWeakObjectPtr<>> BoundObjects = InSequencer.FindBoundObjects(InObjectBinding.Key, InSequencer.GetFocusedTemplateID());
-					for (auto BoundObject : BoundObjects)
-					{
-						if (BoundObject.IsValid())
-						{
-							bFoundBoundObject = true;
-							break;
-						}
-					}
-
-					if (!bFoundBoundObject)
-					{
-						if (bNotifySlate)
-						{
-							FNotificationInfo Info(FText::Format(NSLOCTEXT("MovieSceneTools", "NoBoundObjectsError", "Existing binding has no objects. Creating a new camera and binding for {0}"), FText::FromString(ObjectName)));
-							Info.ExpireDuration = 5.0f;
-							FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
-						}
-					}
-				}
-			}
-
-			if (!bMatched)
-			{
-				UnmatchedCameras.Add(Camera);
-			}
+			RemoveBindings(InOutObjectBindingMap, Targets.Dead);
+			continue;
 		}
 
-		// If there are new cameras, clear the object binding map so that we're only assigning values to the newly created cameras
-		if (UnmatchedCameras.Num() != 0)
+		// Only worth reporting when a camera would otherwise have been created for it
+		if (Targets.IsBlocked())
 		{
-			InObjectBindingMap.Reset();
-			bMatchByNameOnly = true;
+			if (bCanCreateCameras)
+			{
+				ReportFbxCameraImport(FText::Format(NSLOCTEXT("MovieSceneTools", "CameraBlockedError", "A binding already named {0} cannot receive that camera, so no camera was created for it"), FText::FromString(Unmatched.Name)), SNotificationItem::CS_Fail, bNotifySlate);
+			}
+
+			continue;
 		}
 
-		// Add any unmatched cameras
-		for (auto UnmatchedCamera : UnmatchedCameras)
+		// With no camera created the dead targets keep their place, and the create loop is not there to report that
+		if (!bCanCreateCameras)
 		{
-			FString CameraName = MovieSceneToolHelpers::GetCameraName(UnmatchedCamera);
+			WarnSharedCamera(Targets.NumCompeting(false), Unmatched.Name);
+		}
 
-			AActor* NewCamera = nullptr;
-			if (UnmatchedCamera->GetApertureMode() == FbxCamera::eFocalLength)
-			{
-				FActorSpawnParameters SpawnParams;
-				NewCamera = World->SpawnActor<ACineCameraActor>(SpawnParams);
-				NewCamera->SetActorLabel(*CameraName);
-			}
-			else
-			{
-				FActorSpawnParameters SpawnParams;
-				NewCamera = World->SpawnActor<ACameraActor>(SpawnParams);
-				NewCamera->SetActorLabel(*CameraName);
-			}
-
-			// Copy camera properties before adding default tracks so that initial camera properties match and can be restored after sequencer finishes
-			MovieSceneToolHelpers::CopyCameraProperties(UnmatchedCamera, NewCamera);
-
-			TArray<TWeakObjectPtr<AActor> > NewCameras;
-			NewCameras.Add(NewCamera);
-			TArray<FGuid> NewCameraGuids = InSequencer.AddActors(NewCameras);
-
-			if (NewCameraGuids.Num())
-			{
-				InObjectBindingMap.Add(NewCameraGuids[0]);
-				InObjectBindingMap[NewCameraGuids[0]] = CameraName;
-			}
+		// Only the create loop and its no world warning read this
+		if (bInCreateCameras)
+		{
+			Unmatched.DeadBindings = MoveTemp(Targets.Dead);
+			UnmatchedCameras.Add(MoveTemp(Unmatched));
 		}
 	}
-	
-	MovieSceneToolHelpers::ImportFBXCameraToExisting(FbxImporter, InSequence, &InSequencer, InSequencer.GetFocusedTemplateID(), InObjectBindingMap, bMatchByNameOnly, true);
+
+	if (!InWorld && !UnmatchedCameras.IsEmpty())
+	{
+		UE_LOGF(LogMovieScene, Warning, "Fbx Camera Import: No world to create cameras in. Importing onto existing bindings only.");
+	}
+
+	if (bCanCreateCameras)
+	{
+		// Spawn and bind each new camera, then let it take over the name. A camera that fails to spawn or bind leaves its dead bindings in the map.
+		for (const FFbxUnmatchedCamera& UnmatchedCamera : UnmatchedCameras)
+		{
+			FbxCamera* const Camera = UnmatchedCamera.Camera;
+			const FString& CameraName = UnmatchedCamera.Name;
+			const TArray<FGuid>& DeadBindings = UnmatchedCamera.DeadBindings;
+
+			UClass* const CameraClass = Camera->GetApertureMode() == FbxCamera::eFocalLength
+				? ACineCameraActor::StaticClass() : ACameraActor::StaticClass();
+			// A recycled actor name is what lets an unrelated binding resolve to this camera, so take one nothing references
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.Name = FActorSpawnUtils::MakeUniqueActorName(InWorld->GetCurrentLevel(), CameraClass, CameraClass->GetFName(), true);
+			AActor* const NewCamera = InWorld->SpawnActor(CameraClass, nullptr, nullptr, SpawnParams);
+			if (!NewCamera)
+			{
+				UE_LOGF(LogMovieScene, Warning, "Fbx Camera Import: Failed to spawn a camera for %ls.", *CameraName);
+				WarnSharedCamera(DeadBindings.Num(), CameraName);
+				continue;
+			}
+
+			NewCamera->SetActorLabel(CameraName);
+
+			// Copy camera properties before adding default tracks so that initial camera properties match and can be restored after sequencer finishes
+			CopyCameraProperties(Camera, NewCamera);
+
+			const TArray<TWeakObjectPtr<AActor>> NewCameras{ NewCamera };
+			const TArray<FGuid> NewCameraGuids = InSequencer ? InSequencer->AddActors(NewCameras) : BindCameraActors(InSequence, InPlayer, InTemplateID, NewCameras);
+			if (NewCameraGuids.Num() == 0 || !NewCameraGuids[0].IsValid())
+			{
+				UE_LOGF(LogMovieScene, Warning, "Fbx Camera Import: Failed to bind the camera created for %ls.", *CameraName);
+				InWorld->EditorDestroyActor(NewCamera, true);
+				WarnSharedCamera(DeadBindings.Num(), CameraName);
+				continue;
+			}
+
+			const int32 NumRemoved = RemoveBindings(InOutObjectBindingMap, DeadBindings);
+			if (NumRemoved > 0)
+			{
+				ReportFbxCameraImport(FText::Format(NSLOCTEXT("MovieSceneTools", "NoBoundObjectsError", "Existing binding has no objects. Creating a new camera and binding for {0}"), FText::FromString(CameraName)), SNotificationItem::CS_None, bNotifySlate);
+			}
+
+			InOutObjectBindingMap.Add(NewCameraGuids[0], CameraName);
+		}
+	}
+
+	// The whole map goes through, since a binding that cannot receive a camera still claims its name. ImportFBXCameraToExisting skips the ones that cannot.
+	ImportFBXCameraToExisting(&InFbxImporter, &InSequence, &InPlayer, InTemplateID, InOutObjectBindingMap, bInMatchByNameOnly, bNotifySlate);
 }
 
-FGuid FindCameraGuid(FbxCamera* Camera, TMap<FGuid, FString>& InObjectBindingMap)
+FGuid FindCameraGuid(FbxCamera* Camera, IMovieScenePlayer& InPlayer, FMovieSceneSequenceIDRef InTemplateID, TMap<FGuid, FString>& InObjectBindingMap)
 {
 	FString CameraName = MovieSceneToolHelpers::GetCameraName(Camera);
 
 	for (auto& Pair : InObjectBindingMap)
 	{
-		if (Pair.Value == CameraName)
+		if (Pair.Value != CameraName)
 		{
-			return Pair.Key;
+			continue;
 		}
+
+		// A binding that shares the name but resolves to something that is not a camera cannot be cut to. Anything unresolved is left in, since it may resolve at playback.
+		if (FindBoundObjectState(InPlayer, Pair.Key, InTemplateID) == EFbxBoundObject::LiveNonCamera)
+		{
+			continue;
+		}
+
+		return Pair.Key;
 	}
 	return FGuid();
 }
@@ -3609,7 +4097,7 @@ UMovieSceneCameraCutTrack* GetCameraCutTrack(UMovieScene* InMovieScene)
 	return CastChecked<UMovieSceneCameraCutTrack>(CameraCutTrack);
 }
 
-void ImportCameraCut(UnFbx::FFbxImporter* FbxImporter, UMovieScene* InMovieScene, TMap<FGuid, FString>& InObjectBindingMap)
+void ImportCameraCut(UnFbx::FFbxImporter* FbxImporter, UMovieScene* InMovieScene, IMovieScenePlayer& InPlayer, FMovieSceneSequenceIDRef InTemplateID, TMap<FGuid, FString>& InObjectBindingMap)
 {
 	// Find a camera switcher
 	FbxCameraSwitcher* CameraSwitcher = FbxImporter->Scene->GlobalCameraSettings().GetCameraSwitcher();
@@ -3645,7 +4133,7 @@ void ImportCameraCut(UnFbx::FFbxImporter* FbxImporter, UMovieScene* InMovieScene
 			int value = (int)key.GetValue() - 1;
 			if (value >= 0 && value < AllCameras.Num())
 			{
-				FGuid CameraGuid = FindCameraGuid(AllCameras[value], InObjectBindingMap);
+				const FGuid CameraGuid = FindCameraGuid(AllCameras[value], InPlayer, InTemplateID, InObjectBindingMap);
 				if (CameraGuid != FGuid())
 				{
 					CameraCutTrack->AddNewCameraCut(UE::MovieScene::FRelativeObjectBindingID(CameraGuid), (key.GetTime().GetSecondDouble() * FrameRate).RoundToFrame());
@@ -3756,13 +4244,16 @@ private:
 			bMatchByNameOnly = false;
 		}
 
-		// Import static cameras first
-		ImportFBXCamera(FbxImporter, Sequence, *Sequencer, ObjectBindingMap, bMatchByNameOnly, bCreateCameras.IsSet() ? bCreateCameras.GetValue() : ImportFBXSettings->bCreateCameras);
+		UObject* const PlaybackContext = Sequencer->GetPlaybackContext();
+		UWorld* const World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+		const FMovieSceneSequenceID TemplateID = Sequencer->GetFocusedTemplateID();
+		const bool bShouldCreateCameras = bCreateCameras.Get(ImportFBXSettings->bCreateCameras);
 
-		UObject* PlaybackContext = Sequencer->GetPlaybackContext();
-		UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
-		bool bValid = MovieSceneToolHelpers::ImportFBXIfReady(World, Sequence, Sequencer, Sequencer->GetFocusedTemplateID(), ObjectBindingMap, ImportFBXSettings, InOutParams, Sequencer);
-	
+		// Import static cameras first, so the node import sees the bindings they were given
+		MovieSceneToolHelpers::CreateAndImportFBXCameras(*FbxImporter, World, *Sequence, *Sequencer, TemplateID, ObjectBindingMap, bMatchByNameOnly, bShouldCreateCameras, Sequencer);
+
+		const bool bValid = MovieSceneToolHelpers::ImportFBXIfReady(World, Sequence, Sequencer, TemplateID, ObjectBindingMap, ImportFBXSettings, bMatchByNameOnly, InOutParams, Sequencer);
+
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 
 		TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(AsShared());
@@ -3837,9 +4328,12 @@ bool ImportFBXOntoControlRigs(UWorld* World, UMovieScene* MovieScene, IMovieScen
 }
 
 bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence* Sequence, IMovieScenePlayer* Player, FMovieSceneSequenceIDRef TemplateID, TMap<FGuid, FString>& ObjectBindingMap, UMovieSceneUserImportFBXSettings* ImportFBXSettings,
-	const FFBXInOutParameters& InParams, ISequencer* Sequencer)
+	const bool bInMatchByNameOnly, const FFBXInOutParameters& InParams, ISequencer* Sequencer)
 {
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
+
+	// A spawnable only has an object while evaluated, and ImportFBXProperty needs one to find each property owner
+	const FScopedFbxImportSpawnables ScopedSpawnables(*Sequence, *Player, TemplateID, ObjectBindingMap);
 
 	UMovieSceneUserImportFBXSettings* CurrentImportFBXSettings = GetMutableDefault<UMovieSceneUserImportFBXSettings>();
 	TArray<uint8> OriginalSettings;
@@ -3862,19 +4356,22 @@ bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence*
 	CurveAPI.GetAllNodeNameArray(AllNodeNames);
 
 	// Import a camera cut track if cams were created, do it after populating curve data ensure only one animation layer, if any
-	ImportCameraCut(FbxImporter, MovieScene, ObjectBindingMap);
+	ImportCameraCut(FbxImporter, MovieScene, *Player, TemplateID, ObjectBindingMap);
 
-	FString RootNodeName = FbxImporter->Scene->GetRootNode()->GetName();
+	FbxNode* const RootNode = FbxImporter->Scene->GetRootNode();
+
+	// Dropped rather than skipped below, so the unmatched warnings at the end do not report the root on every import
+	AllNodeNames.Remove(RootNode->GetName());
+
+	// Asked before the loop below removes anything, so this is the same pair the camera import already chose
+	FGuid LeftoverBinding;
+	FbxNode* LeftoverNode = nullptr;
+	const bool bHasLeftoverPairing = !bInMatchByNameOnly && FindLeftoverPairing(ObjectBindingMap, MovieScene, RootNode, LeftoverBinding, LeftoverNode);
 
 	// First try matching by name
 	for (int32 NodeIndex = 0; NodeIndex < AllNodeNames.Num(); )
 	{
 		FString NodeName = AllNodeNames[NodeIndex];
-		if (RootNodeName == NodeName)
-		{
-			++NodeIndex;
-			continue;
-		}
 
 		bool bFoundMatch = false;
 		for (auto It = ObjectBindingMap.CreateIterator(); It; ++It)
@@ -3899,30 +4396,19 @@ bool MovieSceneToolHelpers::ImportFBXIfReady(UWorld* World, UMovieSceneSequence*
 		++NodeIndex;
 	}
 
-	// Otherwise, get the first available node that hasn't been imported onto yet
-	if (!ImportFBXSettings->bMatchByNameOnly)
+	if (bHasLeftoverPairing)
 	{
-		for (int32 NodeIndex = 0; NodeIndex < AllNodeNames.Num(); )
+		const FString NodeName = LeftoverNode->GetName();
+		// The node has to be one the curve api knows, since it holds no scene at all when the fbx has no animation layer
+		const FString* const BindingName = AllNodeNames.Contains(NodeName) ? ObjectBindingMap.Find(LeftoverBinding) : nullptr;
+
+		if (BindingName)
 		{
-			FString NodeName = AllNodeNames[NodeIndex];
-			if (RootNodeName == NodeName)
-			{
-				++NodeIndex;
-				continue;
-			}
+			UE_LOGF(LogMovieScene, Warning, "Fbx Import: Failed to find any matching node for (%ls). Importing it onto the remaining binding (%ls).", *NodeName, **BindingName);
+			MovieSceneToolHelpers::ImportFBXNode(NodeName, CurveAPI, Sequence, Player, TemplateID, LeftoverBinding, Sequencer);
 
-			auto It = ObjectBindingMap.CreateConstIterator();
-			if (It)
-			{
-				MovieSceneToolHelpers::ImportFBXNode(NodeName, CurveAPI, Sequence, Player, TemplateID, It.Key(), Sequencer);
-
-				UE_LOGF(LogMovieScene, Warning, "Fbx Import: Failed to find any matching node for (%ls). Defaulting to first available (%ls).", *NodeName, *It.Value());
-				ObjectBindingMap.Remove(It.Key());
-				AllNodeNames.RemoveAt(NodeIndex);
-				continue;
-			}
-
-			++NodeIndex;
+			ObjectBindingMap.Remove(LeftoverBinding);
+			AllNodeNames.Remove(NodeName);
 		}
 	}
 
@@ -4139,6 +4625,63 @@ static void TickLiveLink(ILiveLinkClient* LiveLinkClient, TMap<FGuid, ELiveLinkS
 	}
 }
 
+static int32 GetAttachDepth(const USceneComponent* Component)
+{
+	int32 Depth = 0;
+	for (const USceneComponent* Parent = Component->GetAttachParent(); Parent; Parent = Parent->GetAttachParent())
+	{
+		++Depth;
+	}
+	return Depth;
+}
+
+// Gathers the skeletal mesh components that need ticking for the export, ordered so that attach parents come before their children.
+// Parents have to be ticked too, otherwise a world space recording reads a stale parent transform for every frame after the first.
+static void GatherSkelMeshCompsToTick(USkeletalMeshComponent* InSkelMeshComp, bool bEvaluateAllSkeletalMeshComponents, TArray<USkeletalMeshComponent*>& OutSkelMeshComps)
+{
+	OutSkelMeshComps.Reset();
+
+	auto AddActorSkelMeshComps = [&OutSkelMeshComps](const AActor* Actor)
+	{
+		TArray<USkeletalMeshComponent*> ActorSkelMeshComps;
+		Actor->GetComponents(ActorSkelMeshComps, false);
+		for (USkeletalMeshComponent* ActorSkelMeshComp : ActorSkelMeshComps)
+		{
+			OutSkelMeshComps.AddUnique(ActorSkelMeshComp);
+		}
+	};
+
+	OutSkelMeshComps.Add(InSkelMeshComp);
+	if (bEvaluateAllSkeletalMeshComponents)
+	{
+		if (const AActor* Actor = InSkelMeshComp->GetTypedOuter<AActor>())
+		{
+			AddActorSkelMeshComps(Actor);
+		}
+	}
+
+	// The attach chain also crosses actors, which covers attach tracks and attached parent actors.
+	for (USceneComponent* Parent = InSkelMeshComp->GetAttachParent(); Parent; Parent = Parent->GetAttachParent())
+	{
+		if (USkeletalMeshComponent* ParentSkelMeshComp = Cast<USkeletalMeshComponent>(Parent))
+		{
+			OutSkelMeshComps.AddUnique(ParentSkelMeshComp);
+		}
+		if (bEvaluateAllSkeletalMeshComponents)
+		{
+			if (const AActor* ParentActor = Parent->GetTypedOuter<AActor>())
+			{
+				AddActorSkelMeshComps(ParentActor);
+			}
+		}
+	}
+
+	Algo::StableSortBy(OutSkelMeshComps, [](const USkeletalMeshComponent* SkelMeshComp)
+	{
+		return GetAttachDepth(SkelMeshComp);
+	});
+}
+
 static void TickFrame(const FFrameNumber& FrameNumber,float DeltaTime, UMovieScene* MovieScene, UnFbx::FLevelSequenceAnimTrackAdapter& AnimTrackAdapter,
 	const TArray<IMovieSceneToolsAnimationBakeHelper*>& BakeHelpers, const TArray< USkeletalMeshComponent*>& SkelMeshComps, 
 	ILiveLinkClient* LiveLinkClient, TMap<FGuid, ELiveLinkSourceMode>& SourceAndMode)
@@ -4206,17 +4749,13 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 		UE_LOGF(LogMovieScene, Warning, " MovieSceneToolHelpers::BakeToSkelMesh functions require a valid AnimSeqExportOption");
 		return false;
 	}
-	if (ExportOptions->bEvaluateAllSkeletalMeshComponents)
+	GatherSkelMeshCompsToTick(InSkelMeshComp, ExportOptions->bEvaluateAllSkeletalMeshComponents, SkelMeshComps);
+
+	// TickFrame forces LOD 1 on every component, but FAnimRecorderInstance only restores the recorded one.
+	TMap<TWeakObjectPtr<USkeletalMeshComponent>, int32> CachedForcedLODs;
+	for (USkeletalMeshComponent* SkelMeshComp : SkelMeshComps)
 	{
-		AActor* Actor = InSkelMeshComp->GetTypedOuter<AActor>();
-		if (Actor)
-		{
-			Actor->GetComponents(SkelMeshComps, false);
-		}
-	}
-	else
-	{
-		SkelMeshComps.Add(InSkelMeshComp);
+		CachedForcedLODs.Add(SkelMeshComp, SkelMeshComp->GetForcedLOD());
 	}
 	//if we have no allocated bone space transforms something wrong so try to recalc them,only need to do this on the recorded skelmesh
 	if (InSkelMeshComp->GetBoneSpaceTransforms().Num() <= 0)
@@ -4329,6 +4868,14 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 	}
 	EndCallback.ExecuteIfBound();
 
+	for (const TPair<TWeakObjectPtr<USkeletalMeshComponent>, int32>& CachedForcedLOD : CachedForcedLODs)
+	{
+		if (USkeletalMeshComponent* SkelMeshComp = CachedForcedLOD.Key.Get())
+		{
+			SkelMeshComp->SetForcedLOD(CachedForcedLOD.Value);
+		}
+	}
+
 	//now do any sequencer live link cleanup
 	if (LiveLinkClient)
 	{
@@ -4418,6 +4965,65 @@ static FString GetSlateFromMovieSceneSequence(UMovieSceneSequence* MovieSceneSeq
 	return LevelSequence->GetName();
 }
 
+/**
+ * Recovers the timecode the currently evaluated animation is carrying as bone attributes on its root bone.
+ * Returns unset when the evaluated animation carries no timecode.
+ */
+static TOptional<FQualifiedFrameTime> GetEvaluatedSourceTimecode(USkeletalMeshComponent* SkelMeshComp, const FFrameRate& FallbackRate)
+{
+	const UAnimationSettings* AnimationSettings = UAnimationSettings::Get();
+	if (!SkelMeshComp || !AnimationSettings || SkelMeshComp->GetNumBones() == 0)
+	{
+		return {};
+	}
+
+	// Timecode attributes are written to the root bone, see FAnimationRecorder::ProcessRecordedTimes.
+	const FName RootBoneName = SkelMeshComp->GetBoneName(0);
+	const FTimecodeCustomAttributeNameSettings& Names = AnimationSettings->BoneTimecodeCustomAttributeNameSettings;
+
+	int32 Hours = 0;
+	int32 Minutes = 0;
+	int32 Seconds = 0;
+	int32 Frames = 0;
+	if (!SkelMeshComp->GetIntegerAttribute_Ref(RootBoneName, Names.HourAttributeName, Hours) ||
+		!SkelMeshComp->GetIntegerAttribute_Ref(RootBoneName, Names.MinuteAttributeName, Minutes) ||
+		!SkelMeshComp->GetIntegerAttribute_Ref(RootBoneName, Names.SecondAttributeName, Seconds) ||
+		!SkelMeshComp->GetIntegerAttribute_Ref(RootBoneName, Names.FrameAttributeName, Frames))
+	{
+		return {};
+	}
+
+	// The source rate only reaches us as a decimal, so rebuild the rational form and keep it only if it
+	// reproduces that decimal. Assuming every fractional rate is NTSC would snap an unusual one (24.5, say)
+	// onto the nearest NTSC rate instead, which is worse than not recovering it at all.
+	FFrameRate TimecodeRate = FallbackRate;
+	float SourceRate = 0.0f;
+	if (SkelMeshComp->GetFloatAttribute_Ref(RootBoneName, Names.RateAttributeName, SourceRate) && SourceRate > 0.0f)
+	{
+		// Comfortably below the gap between a whole rate and its NTSC counterpart, which is the tightest
+		// pair we have to tell apart, but loose enough for the decimal having been stored as a float.
+		constexpr double RateTolerance = 0.005;
+
+		const int32 NearestWholeRate = FMath::RoundToInt(SourceRate);
+		const FFrameRate WholeRate(NearestWholeRate, 1);
+		const FFrameRate NtscRate(NearestWholeRate * 1000, 1001);
+		if (FMath::IsNearlyEqual(WholeRate.AsDecimal(), SourceRate, RateTolerance))
+		{
+			TimecodeRate = WholeRate;
+		}
+		else if (FMath::IsNearlyEqual(NtscRate.AsDecimal(), SourceRate, RateTolerance))
+		{
+			TimecodeRate = NtscRate;
+		}
+	}
+
+	float SubFrame = 0.0f;
+	SkelMeshComp->GetFloatAttribute_Ref(RootBoneName, Names.SubframeAttributeName, SubFrame);
+
+	const FTimecode SourceTimecode(Hours, Minutes, Seconds, Frames, FTimecode::UseDropFormatTimecode(TimecodeRate));
+	return FQualifiedFrameTime(FFrameTime(SourceTimecode.ToFrameNumber(TimecodeRate), SubFrame), TimecodeRate);
+}
+
 bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FAnimExportSequenceParameters& AESP,
 	USkeletalMeshComponent* SkelMeshComp)
 {
@@ -4429,8 +5035,10 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 
 	FAnimRecorderInstance AnimationRecorder;
 	const FFrameRate SampleRate = ExportOptions->bUseCustomFrameRate ? ExportOptions->CustomFrameRate :  AESP.MovieSceneSequence->GetMovieScene()->GetDisplayRate();
-	// Used by function that retrieves the current timecode 
+	// Used by function that retrieves the current timecode
 	FQualifiedFrameTime CurrentTimecode;
+
+	bool bPreserveSourceTimecode = false;
 
 	// Prefer the rate overriden by the user, otherwise use the project setting.
 	if (ExportOptions->bTimecodeRateOverride)
@@ -4474,16 +5082,21 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			AnimationRecorder.Init(SkelMeshComp, AnimSequence, nullptr, RecordingSettings);
 		});
 
-	FStartAnimationCB StartCallback = FStartAnimationCB::CreateLambda([SkelMeshComp, &AnimationRecorder, &CurrentTimecode, &SampleRate, ExportOptions](FFrameNumber FrameNumber)
+	FStartAnimationCB StartCallback = FStartAnimationCB::CreateLambda([SkelMeshComp, &AnimationRecorder, &CurrentTimecode, &bPreserveSourceTimecode, &SampleRate, ExportOptions](FFrameNumber FrameNumber)
 		{
-			if (ExportOptions->bBakeTimecode)
+			const TOptional<FQualifiedFrameTime> SourceTimecode = GetEvaluatedSourceTimecode(SkelMeshComp, CurrentTimecode.Rate);
+			bPreserveSourceTimecode = SourceTimecode.IsSet();
+
+			if (ExportOptions->bBakeTimecode || bPreserveSourceTimecode)
 			{
 				ensureMsgf(AnimationRecorder.Recorder.IsValid(), TEXT("Unable to bake timecode due to Invalid Recorder."));
 
 				if (AnimationRecorder.Recorder.IsValid())
 				{
 					// Update the time because AnimationRecorder.BeginRecording() will key the first frame.
-					CurrentTimecode.Time = FQualifiedFrameTime(FFrameTime(FrameNumber), SampleRate).ConvertTo(CurrentTimecode.Rate);
+					CurrentTimecode = bPreserveSourceTimecode
+						? SourceTimecode.GetValue()
+						: FQualifiedFrameTime(FQualifiedFrameTime(FFrameTime(FrameNumber), SampleRate).ConvertTo(CurrentTimecode.Rate), CurrentTimecode.Rate);
 
 					AnimationRecorder.Recorder->SetCurrentFrameTimeGetter([&CurrentTimecode]() -> TOptional<FQualifiedFrameTime>
 						{
@@ -4496,10 +5109,19 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			SkelMeshComp->UpdateLODStatus();
 		});
 
-	FTickAnimationCB TickCallback = FTickAnimationCB::CreateLambda([&AnimationRecorder, &CurrentTimecode, SampleRate, ExportOptions](float DeltaTime, FFrameNumber FrameNumber)
+	FTickAnimationCB TickCallback = FTickAnimationCB::CreateLambda([&AnimationRecorder, &CurrentTimecode, &bPreserveSourceTimecode, SampleRate, ExportOptions, SkelMeshComp](float DeltaTime, FFrameNumber FrameNumber)
 		{
 			// Update current timecode, which will be read during AnimationRecorder via the custom current time getter.
-			if (ExportOptions->bBakeTimecode)
+			if (bPreserveSourceTimecode)
+			{
+				// Hold the last known value across any frame the attributes drop out, so a gap in the source
+				// does not splice sequencer time into the middle of a preserved run of timecode.
+				if (const TOptional<FQualifiedFrameTime> SourceTimecode = GetEvaluatedSourceTimecode(SkelMeshComp, CurrentTimecode.Rate))
+				{
+					CurrentTimecode = SourceTimecode.GetValue();
+				}
+			}
+			else if (ExportOptions->bBakeTimecode)
 			{
 				CurrentTimecode.Time = FQualifiedFrameTime(FFrameTime(FrameNumber), SampleRate).ConvertTo(CurrentTimecode.Rate);
 			}
@@ -4507,9 +5129,9 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			AnimationRecorder.Update(DeltaTime);
 		});
 
-	FEndAnimationCB EndCallback = FEndAnimationCB::CreateLambda([&AnimationRecorder, ExportOptions, AnimSequence, SkelMeshComp, AESP]
+	FEndAnimationCB EndCallback = FEndAnimationCB::CreateLambda([&AnimationRecorder, &bPreserveSourceTimecode, ExportOptions, AnimSequence, SkelMeshComp, AESP]
 		{
-			if (ExportOptions->bBakeTimecode)
+			if (ExportOptions->bBakeTimecode || bPreserveSourceTimecode)
 			{
 				FProcessRecordedTimeParams TimeParams;
 				
@@ -4534,7 +5156,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 			AnimationRecorder.FinishRecording(bShowAnimationAssetCreatedToast);
 
 			// Clean up the getter since it references a local variable and AnimationRecorder.Recorder is managed by a shared pointer.
-			if (ExportOptions->bBakeTimecode && AnimationRecorder.Recorder.IsValid())
+			if ((ExportOptions->bBakeTimecode || bPreserveSourceTimecode) && AnimationRecorder.Recorder.IsValid())
 			{
 				AnimationRecorder.Recorder->SetCurrentFrameTimeGetter([]() -> TOptional<FQualifiedFrameTime>
 					{
@@ -4734,7 +5356,7 @@ void FAllSpawnableRestoreState::SaveStateForSpawnable(bool& bInOutWasChanged, TM
 		UMovieSceneSection* NewSection = NewObject<UMovieSceneSection>(BindingLifetimeTrack, UMovieSceneBindingLifetimeSection::StaticClass(), NAME_None, RF_Transactional);
 		check(NewSection);
 		NewSection->SetRange(TRange<FFrameNumber>::All());
-		BindingLifetimeTrack->AddSection(*NewSection);
+		BindingLifetimeTrack->UMovieSceneTrack::AddSection(*NewSection);
 	}
 }
 
@@ -5369,6 +5991,31 @@ static void GetNonSequencerActorWorldTransforms(IMovieScenePlayer* Player, FMovi
 	}
 }
 
+/** True when the root sequence was last evaluated at the time Sequencer's ForceEvaluate evaluates, including its playback warps. */
+static bool IsEvaluatedAtCurrentTime(ISequencer* Sequencer)
+{
+	const UE::MovieScene::FSequenceInstance* RootInstance = Sequencer->GetEvaluationTemplate().GetRootInstance();
+	if (!RootInstance || !RootInstance->HasEverUpdated())
+	{
+		return false;
+	}
+
+	const FQualifiedFrameTime GlobalTime = Sequencer->GetGlobalTime();
+	FMovieSceneEvaluationRange CurrentRange(GlobalTime.Time, GlobalTime.Rate);
+	const FMovieSceneSequenceTransform PlaybackWarpTransform = Sequencer->GetGlobalPlaybackWarpTransform();
+	if (!PlaybackWarpTransform.IsIdentity())
+	{
+		CurrentRange = FMovieSceneEvaluationRange(PlaybackWarpTransform.ComputeTraversedHull(CurrentRange.GetRange()), CurrentRange.GetFrameRate(), CurrentRange.GetDirection());
+	}
+	if (const IMovieScenePlaybackClient* PlaybackClient = Sequencer->GetPlaybackClient())
+	{
+		PlaybackClient->WarpEvaluationRange(CurrentRange);
+	}
+
+	const FMovieSceneContext& LastContext = RootInstance->GetContext();
+	return LastContext.GetFrameRate() == CurrentRange.GetFrameRate() && LastContext.GetTime() == CurrentRange.GetTime();
+}
+
 void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const FActorForWorldTransforms& ActorSelection, const TArray<FFrameNumber>& Frames, TArray<FTransform>& OutWorldTransforms)
 {
 	FMovieSceneSequenceIDRef Template = Sequencer->GetFocusedTemplateID();
@@ -5379,6 +6026,8 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 		if (Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectHandle))
 		{
 			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+			// Puts the scene back at the current time after sampling.
+			Sequencer->ForceEvaluate();
 			return;
 		}
 	}
@@ -5389,17 +6038,23 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 		if (Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectHandle))
 		{
 			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+			Sequencer->ForceEvaluate();
 			return;
 		}
 	}
 	if (bAvoidEvaluates)
 	{
+		if (!IsEvaluatedAtCurrentTime(Sequencer))
+		{
+			Sequencer->ForceEvaluate();
+		}
 		TArray<FFrameNumber> NoFrame; //this will make sure we don't evaluate
 		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, NoFrame, OutWorldTransforms);
 	}
 	else
 	{
 		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+		Sequencer->ForceEvaluate();
 	}
 }
 
@@ -6219,6 +6874,7 @@ bool MovieSceneToolHelpers::AddTransformKeys(
 		WithinRange.SetUpperBoundValue(EndTime);
 		TArray<FFrameNumber> KeyTimes;
 		TArray<FKeyHandle> KeyHandles;
+		const bool bSkipOneTickPairs = IsSwitchBoundaryTickShorterThanFrame(InTransformSection);
 		for (int32 ChannelIndex  =  3; ChannelIndex <=5;  ++ChannelIndex)
 		{
 			KeyTimes.SetNum(0);
@@ -6229,6 +6885,11 @@ bool MovieSceneToolHelpers::AddTransformKeys(
 				ChannelData.GetKeys(WithinRange, &KeyTimes, &KeyHandles);
 				for (int32 KeyIndex = 0; KeyIndex < KeyTimes.Num() - 1; ++KeyIndex)
 				{
+					// Skip winding a key that is only 1 tick after the previous one (start fresh there).
+					if (bSkipOneTickPairs && (KeyTimes[KeyIndex + 1] - KeyTimes[KeyIndex]).Value <= 1)
+					{
+						continue;
+					}
 					const int32 ValueIndex = ChannelData.GetIndex(KeyHandles[KeyIndex]);
 					const int32 NextValueIndex = ChannelData.GetIndex(KeyHandles[KeyIndex + 1]);
 
@@ -6296,16 +6957,23 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 
 	FSlateApplication::Get().DismissAllMenus();
 
-	FQualifiedFrameTime CurrentTime = Sequencer->GetLocalTime();
+	if (ImportAnimSequenceTransforms(Cast<UAnimSequence>(Asset.GetAsset()), TransformTrack, Sequencer->GetLocalTime().Time.FrameNumber))
+	{
+		Sequencer->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::MovieSceneStructureItemAdded );
+	}
+}
 
-	UAnimSequence* AnimSequence = Cast<UAnimSequence>(Asset.GetAsset());
+UMovieScene3DTransformSection* MovieSceneToolHelpers::ImportAnimSequenceTransforms(UAnimSequence* AnimSequence, UMovieScene3DTransformTrack* TransformTrack, FFrameNumber StartFrame)
+{
+	if (!IsValid(TransformTrack) || !TransformTrack->GetTypedOuter<UMovieScene>())
+	{
+		return nullptr;
+	}
 
 	// find object binding to recover any component transforms we need to incorporate (for characters)
 	FTransform InvComponentTransform;
-	UMovieSceneSequence* MovieSceneSequence = Sequencer->GetFocusedMovieSceneSequence();
-	if(MovieSceneSequence)
 	{
-		UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene();
+		UMovieScene* MovieScene = TransformTrack->GetTypedOuter<UMovieScene>();
 		if(MovieScene)
 		{
 			FGuid ObjectBinding;
@@ -6335,7 +7003,7 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 		}
 	}
 
-	if (AnimSequence && AnimSequence->GetDataModel()->GetNumBoneTracks() > 0)
+	if (AnimSequence && AnimSequence->GetDataModel() && AnimSequence->GetDataModel()->GetNumBoneTracks() > 0)
 	{
 		const FScopedTransaction Transaction( NSLOCTEXT( "Sequencer", "ImportAnimSequenceTransforms", "Import Anim Sequence Transforms" ) );
 
@@ -6363,7 +7031,7 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 			DoubleChannels[Index]->SetDefault(1.f);
 		}
 
-		TransformTrack->AddSection(*Section);
+		TransformTrack->UMovieSceneTrack::AddSection(*Section);
 
 		if (Section->TryModify())
 		{
@@ -6413,12 +7081,12 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 
 			FFrameNumber MinKeyTime = (MinTime * TickResolution).RoundToFrame();
 
-			TRange<FFrameNumber> Range = Section->GetRange();
+			TRange<FFrameNumber> Range = TRange<FFrameNumber>::Empty();
 			for(const FTempTransformKey& TempKey : TempKeys)
 			{
 				FFrameNumber KeyTime = (TempKey.Time * TickResolution).RoundToFrame();
 
-				KeyTime = CurrentTime.Time.FrameNumber + (KeyTime - MinKeyTime);
+				KeyTime = StartFrame + (KeyTime - MinKeyTime);
 
 				Range = TRange<FFrameNumber>::Hull(Range, TRange<FFrameNumber>(KeyTime));
 
@@ -6443,10 +7111,11 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 
 			Section->SetRange(Range);
 			Section->SetRowIndex(FindAvailableRowIndex(TransformTrack, Section));
-
-			Sequencer->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::MovieSceneStructureItemAdded );
+			return Section;
 		}
+		TransformTrack->RemoveSection(*Section);
 	}
+	return nullptr;
 }
 
 void MovieSceneToolHelpers::ImportAnimSequenceTransformsEnterPressed(const TSharedRef<ISequencer>& Sequencer, const TArray<FAssetData>& Asset, UMovieScene3DTransformTrack* TransformTrack)

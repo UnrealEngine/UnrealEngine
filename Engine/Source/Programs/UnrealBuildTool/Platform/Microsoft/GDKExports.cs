@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.IO;
@@ -126,6 +127,26 @@ namespace UnrealBuildTool
 			}
 
 			return null;
+		}
+
+		/// <summary>
+		/// Returns whether the GDK supports MSIXVC2 for the given platform
+		/// </summary>
+		public static bool IsMSIXVC2Supported(UnrealTargetPlatform Platform)
+		{
+			// MSIXVC2 packaging is only from April 2026 GDK onwards, only on Windows
+			return Platform.IsInGroup(UnrealPlatformGroup.Windows) && GetGDKVersionNumber() >= 260400;
+		}
+
+		/// <summary>
+		/// Returns whether the installed GDK is in the MSIXVC2 preview window (April 2026 - September 2026), where MSIXVC2
+		/// tooling is split into separate makepkg2.exe/PackageUtil2.exe binaries alongside the regular makepkg.exe/PackageUtil.exe.
+		/// From October 2026 GDK onwards, this functionality is merged back into the standard tool names.
+		/// </summary>
+		public static bool IsMSIXVC2Preview()
+		{
+			int Edition = GetGDKVersionNumber() ?? 0;
+			return Edition >= 260400 && Edition < 261000;
 		}
 
 		/// <summary>

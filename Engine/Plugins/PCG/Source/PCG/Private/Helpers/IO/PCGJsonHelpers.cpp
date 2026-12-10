@@ -1,12 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Helpers/IO/PCGJsonHelpers.h"
 
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/IO/PCGIOHelpers.h"
+#include "Metadata/Accessors/IPCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 #include "Algo/Find.h"
+#include "Algo/Transform.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 
 #include "Serialization/JsonSerializer.h"
@@ -54,10 +60,19 @@ namespace PCG::IO::Json
 			return AccessorCache;
 		}
 
-		TArray<TSharedPtr<FJsonValue>> AttributeToJsonValues(const Accessor::FCacheEntry& Entry)
+		TArray<TSharedPtr<FJsonValue>> AttributeToJsonValues(const Accessor::FCacheEntry& Entry, const int32 StartIndex, const int32 EndIndex)
 		{
 			check(Entry.Accessor.IsValid());
-			return PCGMetadataAttribute::CallbackWithRightType(Entry.Accessor->GetUnderlyingType(), [&Entry]<typename T>(const T&)
+			check(Entry.Keys.IsValid());
+			const int32 NumElements = Entry.Keys->GetNum();
+			const int32 FirstIndex = FMath::Clamp(StartIndex, 0, NumElements);
+			const int32 NumValues = FMath::Clamp(EndIndex, FirstIndex, NumElements) - FirstIndex;
+			if (NumValues == 0)
+			{
+				return {};
+			}
+
+			return PCGMetadataAttribute::CallbackWithRightType(Entry.Accessor->GetUnderlyingType(), [&Entry, FirstIndex, NumValues]<typename T>(const T&)
 			{
 				TArray<TSharedPtr<FJsonValue>> JsonValues;
 
@@ -65,10 +80,14 @@ namespace PCG::IO::Json
 				if constexpr (PCG::Private::MetadataTraits<T>::IsFloatingPoint)
 				{
 					TArray<T> Values;
-					PCGAttributeAccessorHelpers::ExtractAllValues(Entry.Accessor.Get(), Entry.Keys.Get(), Values, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+					Values.SetNum(NumValues);
+					if (!Entry.Accessor->GetRange<T>(Values, FirstIndex, *Entry.Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+					{
+						return JsonValues;
+					}
 
 					JsonValues.Reserve(Values.Num());
-					Algo::Transform(Values, JsonValues, [&Entry](const T& Value)
+					Algo::Transform(Values, JsonValues, [](const T& Value)
 					{
 						return Helpers::ConvertFloatingPointType(Value);
 					});
@@ -76,7 +95,11 @@ namespace PCG::IO::Json
 				else // For everything else, automatically broadcast it to string
 				{
 					TArray<FString> Values;
-					PCGAttributeAccessorHelpers::ExtractAllValues(Entry.Accessor.Get(), Entry.Keys.Get(), Values, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+					Values.SetNum(NumValues);
+					if (!Entry.Accessor->GetRange<FString>(Values, FirstIndex, *Entry.Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+					{
+						return JsonValues;
+					}
 
 					JsonValues.Reserve(Values.Num());
 					Algo::Transform(Values, JsonValues, [](const FString& OutValue)
@@ -89,7 +112,7 @@ namespace PCG::IO::Json
 			});
 		}
 
-		void BuildKeyValuesMap(JsonKeyValuesMap& OutKeyValuesMap, const Accessor::FCache& AccessorCache)
+		void BuildKeyValuesMap(JsonKeyValuesMap& OutKeyValuesMap, const Accessor::FCache& AccessorCache, const int32 StartIndex, const int32 EndIndex)
 		{
 			OutKeyValuesMap.Reset();
 			OutKeyValuesMap.SetNum(AccessorCache.Num());
@@ -101,7 +124,7 @@ namespace PCG::IO::Json
 				FieldName = Entry.Selector.ToString();
 
 				TArray<TSharedPtr<FJsonValue>>& SourceJsonValues = OutKeyValuesMap[CacheIndex].Get<1>();
-				SourceJsonValues = AttributeToJsonValues(Entry);
+				SourceJsonValues = AttributeToJsonValues(Entry, StartIndex, EndIndex);
 			}
 		}
 
@@ -115,7 +138,7 @@ namespace PCG::IO::Json
 			}
 		}
 
-		void AppendSelectionByElement(const TSharedPtr<FJsonObject>& InOutJsonObject, JsonKeyValuesMap& InOutKeyValueMap, const int32 NumElements)
+		void AppendSelectionByElement(const TSharedPtr<FJsonObject>& InOutJsonObject, JsonKeyValuesMap& InOutKeyValueMap, const int32 NumElements, const int32 StartIndex)
 		{
 			if (NumElements <= 0)
 			{
@@ -145,7 +168,9 @@ namespace PCG::IO::Json
 					ElementJsonObject->SetField(Key, MoveTemp(JsonValues[ElementIndex]));
 				}
 
-				InOutJsonObject->SetObjectField(FString::Printf(TEXT("element_%d"), ElementIndex), MoveTemp(ElementJsonObject));
+				// Unique element keys do not benefit from interning and can cause excessive hash collisions in the string pool.
+				const FString ElementKey = FString::Printf(TEXT("element_%d"), StartIndex + ElementIndex);
+				InOutJsonObject->Values.Add(FJsonObject::FStringType(*ElementKey), MakeShared<FJsonValueObject>(MoveTemp(ElementJsonObject)));
 			}
 
 			// The map is no longer valid, so clean it.
@@ -217,7 +242,7 @@ namespace PCG::IO::Json
 			}
 		}
 
-		void AppendSelectionByAttribute(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const FPCGContext* InOptionalContext)
+		void AppendSelectionByAttribute(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const int32 StartIndex, const int32 EndIndex, const FPCGContext* InOptionalContext)
 		{
 			if (!InOutJsonObject || !InData || Selectors.IsEmpty())
 			{
@@ -226,20 +251,16 @@ namespace PCG::IO::Json
 
 			const Accessor::FCache AccessorCache = Private::CreateAccessorCache(InData, Selectors, InOptionalContext);
 			JsonKeyValuesMap KeyValuesMap;
-			Private::BuildKeyValuesMap(KeyValuesMap, AccessorCache);
+			Private::BuildKeyValuesMap(KeyValuesMap, AccessorCache, StartIndex, EndIndex);
 			Private::AppendSelectionByAttribute(InOutJsonObject, KeyValuesMap);
 		}
 
-		void AppendSelectionByElement(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const FPCGContext* InOptionalContext)
+		void AppendSelectionByElement(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const int32 StartIndex, const int32 EndIndex, const FPCGContext* InOptionalContext)
 		{
 			if (!InOutJsonObject || !InData || Selectors.IsEmpty())
 			{
 				return;
 			}
-
-			const Accessor::FCache AccessorCache = Private::CreateAccessorCache(InData, Selectors, InOptionalContext);
-			JsonKeyValuesMap KeyValuesMap;
-			Private::BuildKeyValuesMap(KeyValuesMap, AccessorCache);
 
 			FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(Selectors[0]);
 			const FPCGAttributePropertySelector* MismatchedSelector = Algo::FindByPredicate(Selectors, [InData, &DomainID](const FPCGAttributePropertySelector& InSelector)
@@ -265,7 +286,13 @@ namespace PCG::IO::Json
 				return;
 			}
 
-			Private::AppendSelectionByElement(InOutJsonObject, KeyValuesMap, PCGHelpers::GetNumberOfElements(InData, DomainID));
+			const int32 NumElements = PCGHelpers::GetNumberOfElements(InData, DomainID);
+			const int32 FirstIndex = FMath::Clamp(StartIndex, 0, NumElements);
+			const int32 LastIndex = FMath::Clamp(EndIndex, FirstIndex, NumElements);
+			const Accessor::FCache AccessorCache = Private::CreateAccessorCache(InData, Selectors, InOptionalContext);
+			JsonKeyValuesMap KeyValuesMap;
+			Private::BuildKeyValuesMap(KeyValuesMap, AccessorCache, FirstIndex, LastIndex);
+			Private::AppendSelectionByElement(InOutJsonObject, KeyValuesMap, LastIndex - FirstIndex, FirstIndex);
 		}
 
 		FString ToJsonString(const TSharedPtr<FJsonObject>& JsonObject, const bool bPrettyJson)

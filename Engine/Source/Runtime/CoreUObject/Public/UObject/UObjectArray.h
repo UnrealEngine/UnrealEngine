@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectArray.h: Unreal object array
@@ -27,6 +28,9 @@ namespace Verse
 //	disable packing on ARM64 is we use Ansi allocator as it might use MTE or HWASan which uses top byte of a pointer and this feature will discard that
 #	define UE_ENABLE_FUOBJECT_ITEM_PACKING 0
 #else
+// TODO: remote object id used to live in FUObjectItem but has been moved to UOBjectBase, the !UE_WITH_REMOTE_OBJECT_HANDLE clause can be
+// dropped to allow packing alongside remote handles. Do this as a separate, independently-tested change (it interacts
+// with the WeakObjectPtr ForceReturnObjectHandles temp-item path and the not-thread-safe packed SetObject).
 #	define UE_ENABLE_FUOBJECT_ITEM_PACKING UE_PACK_FUOBJECT_ITEM && !UE_WITH_REMOTE_OBJECT_HANDLE
 #endif
 
@@ -50,14 +54,7 @@ private:
 	// while preserving atomicity of the whole thing so RootFlags+RefCount can be evaluated in a lock-less way.
 	// If we want to add more Flags, we can reduce the size of RefCount to 24 bits to give us more bits for Flags but will require that we convert
 	// EInternalObjectFlags to a 64-bit.
-	union
-	{
-		int64 FlagsAndRefCount;
-#if !UE_WITH_REMOTE_OBJECT_HANDLE
-		// Dummy variable for natvis
-		uint8 RemoteId;
-#endif
-	};
+	int64 FlagsAndRefCount;
 
 #if !UE_ENABLE_FUOBJECT_ITEM_PACKING
 public:
@@ -92,13 +89,6 @@ public:
 	int32 SerialNumber;
 	// UObject Owner Cluster Index
 	int32 ClusterRootIndex;
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-private:
-	// Globally unique id of this object
-	FRemoteObjectId RemoteId;
-public:
-#endif
 
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
 	/** Stat id of this object, 0 if nobody asked for it yet */
@@ -197,13 +187,18 @@ public:
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_FORCEINLINE_HINT void SetRemoteId(FRemoteObjectId Id)
+	// The remote id is stored on the UObject itself; these forward to it for callers that only hold the array item.
+	UE_REWRITE void SetRemoteId(FRemoteObjectId Id)
 	{
-		RemoteId = Id.GetLocalized();
-	}
-	UE_FORCEINLINE_HINT FRemoteObjectId GetRemoteId() const
+		if (UObjectBase* Obj = GetObject())
+		{
+			Obj->SetRemoteId(Id);
+		}
+	}	
+	UE_REWRITE FRemoteObjectId GetRemoteId() const
 	{
-		return RemoteId;
+		UObjectBase* Obj = GetObject();
+		return Obj ? Obj->GetRemoteId() : FRemoteObjectId();
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
@@ -931,7 +926,7 @@ public:
 class FUObjectArray
 {
 	friend class UObject;
-	friend COREUOBJECT_API UObject* StaticAllocateObject(const UClass*, UObject*, FName, EObjectFlags, EInternalObjectFlags, bool, bool*, UPackage*, int32, FRemoteObjectId, class FGCReconstructionGuard*);
+	friend COREUOBJECT_API UObject* StaticAllocateObject(const UClass*, UObject*, FName, EObjectFlags, EInternalObjectFlags, bool, bool*, UPackage*, int32, FRemoteObjectId, class FGCReconstructionGuard*, UObject*);
 
 private:
 	/**
@@ -1383,6 +1378,22 @@ public:
 		}
 
 		/**
+		 * Dereferences the iterator with an ordinary name for clarity in derived classes
+		 *
+		 * @return	the UObject at the iterator
+		 */
+		UE_FORCEINLINE_HINT UObject* GetRawObject() const
+		{
+			FUObjectItem* ObjectItem = GetObject();
+			return ObjectItem ? (UObject*)ObjectItem->GetObject() : nullptr;
+		}
+
+		UE_REWRITE bool IsValid() const
+		{
+			return !!CurrentObject;
+		}
+
+		/**
 		 * Iterator advance
 		 */
 		UE_FORCEINLINE_HINT void operator++()
@@ -1394,14 +1405,14 @@ public:
 		bool operator!=(const TIterator& Rhs) const { return Index != Rhs.Index; }
 
 		/** Conversion to "bool" returning true if the iterator is valid. */
-		UE_FORCEINLINE_HINT explicit operator bool() const
+		UE_REWRITE explicit operator bool() const
 		{ 
-			return !!CurrentObject;
+			return IsValid();
 		}
 		/** inverse of the "bool" operator */
-		UE_FORCEINLINE_HINT bool operator !() const 
+		UE_REWRITE bool operator !() const 
 		{
-			return !(bool)*this;
+			return !IsValid();
 		}
 
 		UE_FORCEINLINE_HINT int32 GetIndex() const
@@ -1414,7 +1425,7 @@ public:
 		/**
 		 * Dereferences the iterator with an ordinary name for clarity in derived classes
 		 *
-		 * @return	the UObject at the iterator
+		 * @return	the FUObjectItem at the iterator
 		 */
 		UE_FORCEINLINE_HINT FUObjectItem* GetObject() const
 		{ 

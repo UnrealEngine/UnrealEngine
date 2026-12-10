@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphExecuteScriptNode.h"
 
@@ -113,4 +114,11 @@ void UMovieGraphExecuteScriptNode::PostEditChangeProperty(FPropertyChangedEvent&
 void UMovieGraphExecuteScriptNode::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
 {
 	InTelemetry->bUsesScripting = true;
+}
+
+bool UMovieGraphExecuteScriptNode::SupportsEditorWorldRendering() const
+{
+	// Scripts are written against the gameplay world PIE provides (a game instance, player, and gameplay lifecycle), and
+	// they can change the editor world in ways the render cannot restore afterward.
+	return false;
 }

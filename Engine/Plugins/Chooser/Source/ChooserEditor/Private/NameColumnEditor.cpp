@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NameColumnEditor.h"
 
@@ -86,6 +87,7 @@ namespace UE::ChooserEditor
 							ENameColumnCellValueComparison& Comparison = NameColumn->RowValues[Row].Comparison;
 							const int32 NextComparison = (static_cast<int32>(Comparison) + 1) % static_cast<int32>(ENameColumnCellValueComparison::Modulus);
 							Comparison = static_cast<ENameColumnCellValueComparison>(NextComparison);
+							Chooser->PostEditChange();
 						}
 						return FReply::Handled();
 					})
@@ -113,6 +115,7 @@ namespace UE::ChooserEditor
 						{
 							NameColumn->RowValues[Row].Value = FName(NewValue.ToString());
 						}
+						Chooser->PostEditChange();
 					})
 			];
 	}

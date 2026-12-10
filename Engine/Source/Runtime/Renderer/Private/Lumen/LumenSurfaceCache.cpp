@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
@@ -264,25 +265,6 @@ void FLumenSceneData::AllocateCardAtlases(FRDGBuilder& GraphBuilder, FLumenScene
 			sizeof(uint32),
 			PageAtlasSizeInTiles.X * PageAtlasSizeInTiles.Y * Lumen::CardTileShadowDownsampleFactorDwords
 		), TEXT("Lumen.TileShadowDownsampleFactorAtlas"));
-
-	if (LumenSceneDirectLighting::UseStochasticLighting(*ViewFamily))
-	{
-		FrameTemporaries.DiffuseLightingAndSecondMomentHistoryAtlas = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(
-				PageAtlasSize,
-				PF_FloatRGBA,
-				FClearValueBinding::Black,
-				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-		), TEXT("Lumen.SceneDirectLighting.DiffuseLightingAndSecondMomentHistory"));
-
-		FrameTemporaries.NumFramesAccumulatedHistoryAtlas = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(
-				PageAtlasSize,
-				PF_G8,
-				FClearValueBinding::Black,
-				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV
-		), TEXT("Lumen.SceneDirectLighting.NumFramesAccumulatedHistory"));
-	}
 }
 
 void FLumenSceneData::AllocateRadiosityCardAtlases(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)
@@ -784,9 +766,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 
 	// Fill lighting for newly captured cards
 	{
-		// Downsampled radiosity atlas copy not implemented yet
-		check(LumenRadiosity::GetAtlasDownsampleFactor() == 1);
-
 		extern int32 GLumenSceneSurfaceCacheResampleLighting;
 		const bool bResample = GLumenSceneSurfaceCacheResampleLighting != 0 && ResampledCardCaptureAtlas.DirectLighting != nullptr;
 		const bool bRadiosityEnabled = LumenRadiosity::IsEnabled(ViewFamily);

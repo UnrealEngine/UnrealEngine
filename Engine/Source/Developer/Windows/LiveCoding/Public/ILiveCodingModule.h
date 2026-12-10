@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,9 +62,25 @@ public:
 	virtual void Compile() = 0;
 	virtual bool Compile(ELiveCodingCompileFlags CompileFlags, ELiveCodingCompileResult* Result) = 0;
 	virtual bool IsCompiling() const = 0;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCompileFinishedDelegate, ELiveCodingCompileResult);
+
+	/** Broadcast once a compile finishes, with its final result, regardless of whether Compile() was
+	 *  called with WaitForCompletion. Any implementation whose Compile() can report a compile as
+	 *  started must broadcast this, or callers relying on it for completion will stall until they
+	 *  time out. Delivered on the game thread. */
+	virtual FOnCompileFinishedDelegate& GetOnCompileFinishedDelegate() = 0;
+
 	virtual void Tick() = 0;
+
+	// Poll before Compile(WaitForCompletion) to avoid blocking on a Broker still doing its initial module load.
+	virtual bool IsReadyForReload() const = 0;
 
 	DECLARE_MULTICAST_DELEGATE(FOnPatchCompleteDelegate);
 	virtual FOnPatchCompleteDelegate& GetOnPatchCompleteDelegate() = 0;
+
+	// Broadcast from Activate(), before any compile happens, so other in-process listeners can react.
+	DECLARE_MULTICAST_DELEGATE(FOnActivatedDelegate);
+	virtual FOnActivatedDelegate& GetOnActivatedDelegate() = 0;
 };
 

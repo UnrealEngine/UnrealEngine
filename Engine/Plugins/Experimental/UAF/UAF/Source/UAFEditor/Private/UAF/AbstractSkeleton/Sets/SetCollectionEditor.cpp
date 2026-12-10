@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Sets/SetCollectionEditor.h"
 
@@ -10,9 +11,9 @@
 
 namespace UE::UAF::Editor
 {
-	void FSetCollectionEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
+	void FSetCollectionEditorToolkit::InitEditor(TNonNullPtr<UAbstractSkeletonSetCollection> InSetCollection)
 	{
-		SetCollection = CastChecked<UAbstractSkeletonSetCollection>(InObjects[0]);
+		SetCollection = InSetCollection.Get();
 
 		const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("AbstractSkeletonSetCollectionEditorToolkit")
 			->AddArea
@@ -26,7 +27,7 @@ namespace UE::UAF::Editor
 				)
 			);
 
-		InitAssetEditor(EToolkitMode::Standalone, {}, "AbstractSkeletonSetCollectionEditorToolkit", Layout, true, true, InObjects);
+		InitAssetEditor(EToolkitMode::Standalone, {}, "AbstractSkeletonSetCollectionEditorToolkit", Layout, true, true, InSetCollection.Get());
 	}
 
 	void FSetCollectionEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)

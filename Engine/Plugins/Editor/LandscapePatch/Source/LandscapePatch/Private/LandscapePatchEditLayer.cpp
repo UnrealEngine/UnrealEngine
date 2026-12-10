@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapePatchEditLayer.h"
 
@@ -102,7 +103,7 @@ void ULandscapePatchEditLayer::NotifyOfPatchRemoval(ULandscapePatchComponent* Pa
 		return;
 	}
 
-	if (!Patch->IsPatchInWorld() && ensure(!PatchToIndex.Contains(Patch)))
+	if (!Patch->IsPatchInWorld() && !PatchToIndex.Contains(Patch))
 	{
 		return;
 	}

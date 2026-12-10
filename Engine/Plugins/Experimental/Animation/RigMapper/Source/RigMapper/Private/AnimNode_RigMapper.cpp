@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNode_RigMapper.h"
 
@@ -7,6 +8,7 @@
 #include "RigMapperDefinition.h"
 #include "Animation/AnimCurveUtils.h"
 #include "Engine/SkeletalMesh.h"
+#include "HAL/PlatformTime.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "RigMapperLog.h"
 
@@ -65,25 +67,63 @@ void FAnimNode_RigMapper::PreUpdate(const UAnimInstance* InAnimInstance)
 	// todo: check against definition property changes? 
 	bool bReInit = false;
 
+	// The mesh can be replaced, or its user data changed, without reinitializing the anim instance, so the user data
+	// is read from the current mesh rather than trusted from the last initialization.
+	const USkeletalMeshComponent* MeshComponent = InAnimInstance ? InAnimInstance->GetSkelMeshComponent() : nullptr;
+	USkeletalMesh* TargetMesh = MeshComponent ? MeshComponent->GetSkeletalMeshAsset() : nullptr;
+	URigMapperDefinitionUserData* CurrentUserData = TargetMesh
+		? Cast<URigMapperDefinitionUserData>(TargetMesh->GetAssetUserDataOfClass(URigMapperDefinitionUserData::StaticClass()))
+		: nullptr;
+	if (CurrentUserData != LoadedUserData)
+	{
+		bReInit = true;
+	}
+
 	// If definitions were loaded from the SKM asset user data, they take priority and are the ones we will check against
 	TArray<TObjectPtr<URigMapperDefinition>>* DefinitionsToCheck = &Definitions;
-	if (LoadedUserData)
+	// Empty user data falls back to the node's definitions, as in InitializeRigMapping.
+	if (CurrentUserData && !CurrentUserData->Definitions.IsEmpty())
 	{
-		DefinitionsToCheck = &LoadedUserData->Definitions;
+		DefinitionsToCheck = &CurrentUserData->Definitions;
 	}
 
 	check(DefinitionsToCheck);
 
+	// Script can repair a rejected definition's properties without advancing its revision, so its content is compared.
+	// Hashing serializes the definition: at most once a second, rather than rebuilding and logging every update.
+	constexpr double FailedContentCheckInterval = 1.0;
+	const double Now = FPlatformTime::Seconds();
+	const bool bCheckFailedContent = !FailedDefinitionContentHashes.IsEmpty() && Now - LastFailedContentCheckTime >= FailedContentCheckInterval;
+	if (bCheckFailedContent)
+	{
+		LastFailedContentCheckTime = Now;
+	}
+
 	// Otherwise, reinit if the definitions are not the same
-	if (DefinitionsToCheck->Num() != LoadedDefinitions.Num())
+	if (!bReInit && DefinitionsToCheck->Num() != LoadedDefinitions.Num())
 	{
 		bReInit = true;
 	}
-	else
+	else if (!bReInit)
 	{
 		for (int32 DefinitionIndex = 0; DefinitionIndex < DefinitionsToCheck->Num(); DefinitionIndex++)
 		{
-			if ((*DefinitionsToCheck)[DefinitionIndex] != LoadedDefinitions[DefinitionIndex] || !(*DefinitionsToCheck)[DefinitionIndex]->WasDefinitionValidated()) // check if individual definition has been changed or editted
+			const URigMapperDefinition* Definition = (*DefinitionsToCheck)[DefinitionIndex];
+			if (Definition != LoadedDefinitions[DefinitionIndex])
+			{
+				bReInit = true;
+				break;
+			}
+			// Every content edit advances the revision, so an edited definition is rebuilt even if it was validated
+			// again before this update.
+			if (!LoadedDefinitionRevisions.IsValidIndex(DefinitionIndex)
+				|| LoadedDefinitionRevisions[DefinitionIndex] != (Definition ? Definition->GetCacheRevision() : 0))
+			{
+				bReInit = true;
+				break;
+			}
+			if (bCheckFailedContent && FailedDefinitionContentHashes.IsValidIndex(DefinitionIndex)
+				&& FailedDefinitionContentHashes[DefinitionIndex] != (Definition ? Definition->ComputeContentHash() : 0))
 			{
 				bReInit = true;
 				break;
@@ -92,7 +132,6 @@ void FAnimNode_RigMapper::PreUpdate(const UAnimInstance* InAnimInstance)
 	}
 	if (bReInit)
 	{
-		USkeletalMesh* TargetMesh = InAnimInstance && InAnimInstance->GetSkelMeshComponent() ? InAnimInstance->GetSkelMeshComponent()->GetSkeletalMeshAsset() : nullptr;
 		InitializeRigMapping(TargetMesh);		
 	}
 	// todo: Allow override of user data (from BP etc...)
@@ -207,6 +246,8 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 	SCOPE_CYCLE_COUNTER(STAT_RigMapperInitialize);
 	
 	TArray<URigMapperDefinition*> DefinitionsToLoad;
+	// Cleared without a mesh too, so PreUpdate, which compares it with the current mesh's, does not reinit every update.
+	LoadedUserData = nullptr;
 
 	// Retrieve the definitions to load and use (either the ones set on the node, or the ones overriden by the SKM asset user data)
 	if (TargetMesh)
@@ -222,12 +263,24 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 		DefinitionsToLoad = Definitions;
 	}
 
+	// The definitions and their revisions are recorded together, even for a rejected set, so both describe the last
+	// attempt; recording only one could match a previous set this attempt replaced.
 	RigMapperProcessor = FRigMapperProcessor(DefinitionsToLoad);
+	LoadedDefinitions = DefinitionsToLoad;
+	LoadedDefinitionRevisions.Reset(DefinitionsToLoad.Num());
+	FailedDefinitionContentHashes.Reset();
+	for (const URigMapperDefinition* Definition : DefinitionsToLoad)
+	{
+		LoadedDefinitionRevisions.Add(Definition ? Definition->GetCacheRevision() : 0);
+	}
 	if (!RigMapperProcessor.IsValid())
 	{
+		for (const URigMapperDefinition* Definition : DefinitionsToLoad)
+		{
+			FailedDefinitionContentHashes.Add(Definition ? Definition->ComputeContentHash() : 0);
+		}
 		return false;
 	}
-	LoadedDefinitions = MoveTemp(DefinitionsToLoad);
 	
 	// Cache a map of curve indices to bulk get current curve values for the current pose
 	const TArray<FName>& InputNames = RigMapperProcessor.GetInputNames();

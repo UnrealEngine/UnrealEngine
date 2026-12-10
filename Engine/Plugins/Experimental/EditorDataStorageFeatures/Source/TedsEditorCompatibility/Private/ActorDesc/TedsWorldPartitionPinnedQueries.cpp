@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsWorldPartitionPinnedQueries.h"
 
 #include "ActorDesc/TedsActorDescColumns.h"
+#include "ActorDesc/TedsActorDescUtils.h"
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -12,6 +14,13 @@
 #include "WorldPartition/WorldPartition.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsWorldPartitionPinnedQueries)
+
+namespace UE::Editor::DataStorage::EditorCompatibility
+{
+	// Mirrors UE::Editor::DataStorage::ActorCompatibility::StandardActorTableName in TedsActorTableNames.h.
+	// Declared locally to avoid a circular dependency on TedsActorCompatibility.
+	const FName StandardActorTableName(TEXT("Editor_StandardActorTable"));
+}
 
 void UActorWorldPartitionPinnedDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
@@ -82,8 +91,9 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorAddWorldPartitio
 					}
 				}
 			})
+		.From(EditorCompatibility::StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FWorldPartitionPinnedColumn>()
 		.Compile()
 	);
@@ -122,6 +132,7 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorDescAddWorldPart
 void UActorWorldPartitionPinnedDataStorageFactory::RegisterWorldToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::UnloadedActor;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -137,7 +148,9 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterWorldToColumnQuery(UE
 					}
 				}
 			})
-		.Where(TColumn<FTypedElementSyncFromWorldTag>() && (TColumn<FTypedElementActorTag>() ||TColumn<FActorDescTag>()))
+		.From(EditorCompatibility::StandardActorTableName)
+		.From(GetActorDescTableName())
+		.Where(TColumn<FTypedElementSyncFromWorldTag>())
 		.Compile()
 	);
 }
@@ -145,6 +158,7 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterWorldToColumnQuery(UE
 void UActorWorldPartitionPinnedDataStorageFactory::RegisterColumnToWorldQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::UnloadedActor;
 
 	// Usually we would be able to call PinActors/UnpinActors via a deferred command, but pinning/unpinning actors ends up creating new actor or actor desc
 	// rows, which in turn fire lots of other observers that also end up pushing command. This gets into a situation where we end up adding new commands
@@ -176,7 +190,9 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterColumnToWorldQuery(UE
 					}
 				}
 			})
-		.Where(TColumn<FTypedElementSyncBackToWorldTag>() && (TColumn<FTypedElementActorTag>() ||TColumn<FActorDescTag>()))
+		.From(EditorCompatibility::StandardActorTableName)
+		.From(GetActorDescTableName())
+		.Where(TColumn<FTypedElementSyncBackToWorldTag>())
 		.Compile()
 	);
 }

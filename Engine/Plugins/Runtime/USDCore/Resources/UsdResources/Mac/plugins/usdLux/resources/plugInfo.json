@@ -256,7 +256,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdLux.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdLux.dylib", 
             "Name": "usdLux", 
             "ResourcePath": "resources", 
             "Root": "..", 

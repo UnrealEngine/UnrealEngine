@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "STmvMediaTranscoder.h"
 
@@ -81,8 +82,8 @@ void STmvMediaTranscoder::Construct(const FArguments& InArgs)
 	GConfig->GetString(*TmvMediaConfigSection, *LastJobItemConfigKey, LastJobItemPath, GEditorPerProjectIni);
 	GConfig->GetString(*TmvMediaConfigSection, *TranscodeListConfigKey, TranscodeListPath, GEditorPerProjectIni);
 
-	// Create a transient transcode list.
-	TranscodeList.Reset(NewObject<UTmvMediaTranscodeList>(GetTransientPackage(), NAME_None));
+	// Create a transient transcode list, transactional like a loaded one so its edits can be undone.
+	TranscodeList.Reset(NewObject<UTmvMediaTranscodeList>(GetTransientPackage(), NAME_None, RF_Public | RF_Transactional));
 	TranscodeListHandle = MakeShared<FTmvMediaTranscodeListHandle>();
 	TranscodeListHandle->SetTranscodeList(TranscodeList.Get());
 
@@ -284,7 +285,7 @@ void STmvMediaTranscoder::OnCreateNewJobList()
 	if (ensureMsgf(TranscodeListHandle, TEXT("Invalid transcode list handle")))
 	{
 		// Create a new transcode list object.
-		TranscodeList.Reset(NewObject<UTmvMediaTranscodeList>(GetTransientPackage(), NAME_None));
+		TranscodeList.Reset(NewObject<UTmvMediaTranscodeList>(GetTransientPackage(), NAME_None, RF_Public | RF_Transactional));
 		TranscodeListHandle->SetTranscodeList(TranscodeList.Get());
 		ResetJobListPath();
 	}

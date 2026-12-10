@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MultiEnumColumnEditor.h"
 #include "EnumColumnEditor.h"
@@ -55,6 +56,7 @@ public:
 							const FScopedTransaction Transaction(LOCTEXT("Edit RHS", "Edit Enum Value"));
 							TransactionObject->Modify(true);
 							OnValueSet.ExecuteIfBound(InEnumValue);
+							TransactionObject->PostEditChange();
 						});
 				}
 			}

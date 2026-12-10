@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Utils/MetaHumanCalibrationUtils.h"
 
@@ -135,14 +136,16 @@ TArray64<uint8> GetGrayscaleImageData(const FString& InFullImagePath)
 		return TArray64<uint8>();
 	}
 
+	// A corrupt or truncated file fails SetCompressed; decoding it anyway asserts in the image wrapper.
 	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat);
-	ImageWrapper->SetCompressed(RawFileData.GetData(), RawFileData.Num());
+	if (!ImageWrapper.IsValid() || !ImageWrapper->SetCompressed(RawFileData.GetData(), RawFileData.Num()))
+	{
+		return TArray64<uint8>();
+	}
 
 	TArray64<uint8> ImageData;
 	static constexpr int32 BitDepth = 8;
-	ImageWrapper->GetRaw(ERGBFormat::Gray, BitDepth, ImageData);
-
-	if (ImageData.IsEmpty())
+	if (!ImageWrapper->GetRaw(ERGBFormat::Gray, BitDepth, ImageData) || ImageData.IsEmpty())
 	{
 		return TArray64<uint8>();
 	}

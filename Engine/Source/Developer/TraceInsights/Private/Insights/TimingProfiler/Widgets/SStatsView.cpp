@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SStatsView.h"
 
@@ -1994,9 +1995,8 @@ void SStatsView::Reset()
 void SStatsView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	// Check if we need to update the list of counters, but not too often.
-	static uint64 NextTimestamp = 0;
 	const uint64 Time = FPlatformTime::Cycles64();
-	if (Time > NextTimestamp)
+	if (Time > NextRebuildTimestamp)
 	{
 		RebuildTree(false);
 
@@ -2005,7 +2005,7 @@ void SStatsView::Tick(const FGeometry& AllottedGeometry, const double InCurrentT
 		// 100000 counters --> check each 5.1s
 		const double WaitTimeSec = 0.1 + StatsNodes.Num() / 20000.0;
 		const uint64 WaitTime = static_cast<uint64>(WaitTimeSec / FPlatformTime::GetSecondsPerCycle64());
-		NextTimestamp = Time + WaitTime;
+		NextRebuildTimestamp = Time + WaitTime;
 	}
 
 	Aggregator->Tick(Session, InCurrentTime, InDeltaTime, [this]() { FinishAggregation(); });

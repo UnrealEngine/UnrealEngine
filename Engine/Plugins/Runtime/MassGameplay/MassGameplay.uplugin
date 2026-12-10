@@ -21,6 +21,10 @@
 			"Type": "Runtime"
 		},
 		{
+			"Name": "MassNetwork",
+			"Type": "Runtime"
+		},
+		{
 			"Name": "MassActors",
 			"Type": "Runtime"
 		},

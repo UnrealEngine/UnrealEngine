@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Components/SceneComponent.h"
 #include "SubobjectDataSubsystem.h"
 
+#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
@@ -183,6 +185,14 @@ protected:
 /////////////////////////////////////////////////////
 // SSubobjectEditorDragDropTree
 
+class SSubobjectEditorDragDropTree;
+
+template <>
+struct TWidgetTypeTraits<SSubobjectEditorDragDropTree>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Implements the specific node type and add drag/drop functionality */
 class SSubobjectEditorDragDropTree : public STreeView<FSubobjectEditorTreeNodePtrType>
 {
@@ -253,6 +263,14 @@ private:
 /////////////////////////////////////////////////////
 // SSubobject_RowWidget
 
+class SSubobject_RowWidget;
+
+template <>
+struct TWidgetTypeTraits<SSubobject_RowWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
 * A row widget that represents a single subobject within the tree. 
 */
@@ -286,11 +304,15 @@ public:
 	FText GetAssetPath() const;
 
 	FText GetNameLabel() const;
+	FSlateColor GetNameLabelColor() const;
+	FSlateFontInfo GetNameLabelFont() const;
 
 	/** Check if this asset is visible from the asset brokerage */
 	EVisibility GetAssetVisibility() const;
 
 	virtual const FSlateBrush* GetIconBrush() const;
+	/** @return Overlay layers to paint on top of the row's base icon */
+	virtual TArray<SLayeredImage::ImageLayer> GetIconOverlay() const;
 
 	FSlateColor GetColorTintForIcon() const;
 
@@ -384,6 +406,7 @@ private:
 	bool OnNameTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage);
 
 	bool IsReadOnly() const;
+	bool IsSelectable() const;
 
 	TWeakPtr<SSubobjectEditor> SubobjectEditor;
 	TSharedPtr<SInlineEditableTextBlock> InlineWidget;
@@ -393,6 +416,12 @@ private:
 
 /////////////////////////////////////////////////////
 // SSubobjectEditor
+
+template <>
+struct TWidgetTypeTraits<SSubobjectEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
 * The base class viewer for subobject editing in Slate. This displays
@@ -767,6 +796,9 @@ protected:
 
 	/** Opens the blueprint editor for the blueprint being viewed by the scseditor */
 	UE_API void OnOpenBlueprintEditor(bool bForceCodeEditing) const;
+
+	/** Browses to the associated blueprint and selects it in the most recently used Content Browser (summoning one if necessary) */
+	UE_API void OnBrowseToBlueprint() const;
 
 	/**
 	 * Spawns a new SWindow giving the user options for creating a new C++ component class.

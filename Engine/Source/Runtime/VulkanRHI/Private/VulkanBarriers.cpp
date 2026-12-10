@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved..
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VulkanRHIPrivate.h"
 #include "VulkanBarriers.h"
@@ -249,6 +250,12 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 			Layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 			return;
 
+		case ERHIAccess::ResolveDst:
+			// There is not more RHICopyToResolveTarget, so this is not handled as CopyDst anymore.
+			// Color resolve targets are written by the render-pass / dynamic-rendering resolve, which runs in the
+			// color attachment output stage and expects VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL 
+			// Intentionally let this go into the RTV case...
+			[[fallthrough]];
 		case ERHIAccess::RTV:
 			StageFlags = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 			AccessFlags = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
@@ -256,13 +263,6 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 			return;
 
 		case ERHIAccess::CopyDest:
-			StageFlags = VK_PIPELINE_STAGE_TRANSFER_BIT;
-			AccessFlags = VK_ACCESS_TRANSFER_WRITE_BIT;
-			Layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-			return;
-
-		case ERHIAccess::ResolveDst:
-			// Used when doing a resolve via RHICopyToResolveTarget. For us, it's the same as CopyDst.
 			StageFlags = VK_PIPELINE_STAGE_TRANSFER_BIT;
 			AccessFlags = VK_ACCESS_TRANSFER_WRITE_BIT;
 			Layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -388,6 +388,10 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 	{
 		StageFlags |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 		AccessFlags |= VK_ACCESS_SHADER_READ_BIT;
+		if ((UsageFlags & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) != 0)
+		{
+			AccessFlags |= VK_ACCESS_UNIFORM_READ_BIT;
+		}
 		// There are cases where we ping-pong images between UAVCompute and SRVCompute. In that case it may be more efficient to leave the image in VK_IMAGE_LAYOUT_GENERAL
 		// (at the very least, it will mean fewer image barriers). There's no good way to detect this though, so it might be better if the high level code just did UAV
 		// to UAV transitions in that case, instead of SRV <-> UAV.
@@ -792,6 +796,7 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 
 		FVulkanBuffer* Buffer = nullptr;
 		FVulkanTexture* Texture = nullptr;
+		FVulkanTexture* ReadbackTexture = nullptr;
 		FRHITransitionInfo::EType UnderlyingType = Info.Type;
 		uint32 UsageFlags = 0;
 
@@ -802,6 +807,7 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 			Texture = ResourceCast(Info.Texture);
 			if (Texture->GetCpuReadbackBuffer())
 			{
+				ReadbackTexture = Texture;
 				Texture = nullptr;
 			}
 			break;
@@ -867,10 +873,10 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 			// Keep this hack around until we know we can always be running with UseDedicatedNonPixelAccess
 			if (!GRHIGlobals.SupportsDedicatedSRVGraphicsNonPixelAccess)
 			{
-				// If not compute, remove vertex pipeline bits as only compute updates vertex buffers
+				// If not compute or transfer, remove vertex pipeline bits as only compute or transfer can update vertex buffers
 				// EXCEPT the special case for SRVGraphicsNonPixel where Vertex needs to be preserved
 				const bool bKeepVertex = Texture && EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsNonPixel) && !EnumHasAnyFlags(ResourceState.AccessAfter, ERHIAccess::SRVGraphicsPixel);
-				if (!bKeepVertex && !VKHasAllFlags(SrcStageMask, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
+				if (!bKeepVertex && !VKHasAnyFlags(SrcStageMask, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT))
 				{
 					DstStageMask &= ~(VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT);
 				}
@@ -885,7 +891,7 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 		}
 
 		// If we're not transitioning across pipes and we don't need to perform layout transitions, we can express memory dependencies through a global memory barrier.
-		if ((Data.SrcPipelines == Data.DstPipelines) && (Texture == nullptr || (SrcLayout == DstLayout)) && GVulkanUseMemoryBarrierOpt)
+		if ((Data.SrcPipelines == Data.DstPipelines) && (Texture == nullptr || (SrcLayout == DstLayout)) && (ReadbackTexture || GVulkanUseMemoryBarrierOpt))
 		{
 			if (OutBarriers.MemoryBarriers.Num() == 0)
 			{

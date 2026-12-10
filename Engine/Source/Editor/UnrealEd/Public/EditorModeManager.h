@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -352,6 +353,9 @@ public:
 	 */
 	UNREALED_API UE::Widget::EWidgetMode GetWidgetMode() const;
 
+	/** Retrieves the stored mode without a temporary override, for saving and restoring it. */
+	UE::Widget::EWidgetMode GetWidgetModeWithoutOverride() const { return WidgetMode; }
+
 
 	/**
 	* Set Scale On The Widget
@@ -691,5 +695,16 @@ private:
 
 	TMap<FName, FTypedElementSelectionSetState> StoredSelectionSets;
 
-	static TAutoConsoleVariable<int32> CVarEnableITFCursorOverrideSupport;
+	void OnActiveViewportChanged(TSharedPtr<IAssetViewport> OldViewport, TSharedPtr<IAssetViewport> NewViewport);
+
+	void InitializeModelessToolsContext();
+	void DeinitializeModelessToolsContext();
+	TObjectPtr<UEdModeInteractiveToolsContext> ModelessToolsContext;
+	TSharedPtr<SWidget> ModelessToolPalette = nullptr;
+	TSharedPtr<SWidget> ModelessQuickSettings = nullptr;
+	TSharedPtr<SWidget> ModelessPropertiesPanel = nullptr;
+
+	void InitializeVisualizer();
+	void DeinitializeVisualizer();
+	TObjectPtr<UEdModeInteractiveToolsContext> VisualizerToolsContext;
 };

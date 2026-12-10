@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -114,14 +115,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = SmoothBrush, meta = (ClampMin = 1, UIMax = 50))
 	int32 Iterations = 1;
 
-	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing and Remeshing in some cases. */
-	UPROPERTY(EditAnywhere, Category = SmoothBrush)
-	bool bPreserveUVFlow = false;
-
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
 	virtual int32 GetIterations() { return Iterations; }
 };
 
@@ -143,14 +139,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush, meta = (ClampMin = 1, UIMax = 50))
 	int32 Iterations = 1;
 
-	/** If true, try to preserve the shape of the UV/3D mapping. This will limit Smoothing and Remeshing in some cases. */
-	UPROPERTY(EditAnywhere, Category = ShiftSmoothBrush)
-	bool bPreserveUVFlow = false;
-
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }
-	virtual bool GetPreserveUVFlow() override { return bPreserveUVFlow; }
 	virtual int32 GetIterations() { return Iterations; }
 };
 
@@ -185,6 +176,7 @@ public:
 		return true;
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;

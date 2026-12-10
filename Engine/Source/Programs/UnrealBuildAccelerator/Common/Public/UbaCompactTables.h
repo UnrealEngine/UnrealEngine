@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,28 @@ namespace uba
 	struct BinaryReader;
 	struct BinaryWriter;
 	struct StringKey;
+
+	#if UBA_FIND_MEM_LEAK
+	struct CompactTableMemoryLeakStats
+	{
+		u64 dataLogicalBytes = 0;
+		u64 dataCommittedBytes = 0;
+		u64 dataReservedBytes = 0;
+		u64 lookupCount = 0;
+		u64 lookupCapacity = 0;
+		u64 lookupAllocatedBytes = 0;
+		u64 lookupCommittedBytes = 0;
+		u64 lookupReservedBytes = 0;
+		u64 secondaryLookupCount = 0;
+		u64 secondaryLookupCapacity = 0;
+		u64 secondaryLookupAllocatedBytes = 0;
+		u64 secondaryLookupCommittedBytes = 0;
+		u64 secondaryLookupReservedBytes = 0;
+		u64 auxiliaryContainerCount = 0;
+		u64 auxiliaryEntryCount = 0;
+		u64 auxiliaryAllocatedBytes = 0;
+	};
+	#endif
 
 	static constexpr u32 PathTableMaxSize = 128*1024*1024; // Max size for string memory
 	static constexpr u32 CasKeyTableMaxSize = 256*1024*1024;
@@ -46,6 +69,10 @@ namespace uba
 
 		u64 GetPathCount() { return m_offsets.Size(); }
 		u64 GetSegmentCount() { return m_segmentOffsets.Size(); }
+
+		#if UBA_FIND_MEM_LEAK
+		void GetMemoryLeakStats(CompactTableMemoryLeakStats& out);
+		#endif
 
 		template<typename Func>
 		bool TraversePaths(const Func& func) const;
@@ -107,10 +134,14 @@ namespace uba
 
 		u64 GetKeyCount() { return m_offsets.Size(); }
 
+		#if UBA_FIND_MEM_LEAK
+		void GetMemoryLeakStats(CompactTableMemoryLeakStats& out);
+		#endif
+
 	private:
 		u32* InternalAdd(const CasKey& casKey, u64 stringOffset, bool& outAdded);
 
-		Futex m_lock;
+		mutable Futex m_lock;
 		MemoryBlock m_casKeyTableMem;
 
 		struct StringAndKey
@@ -152,6 +183,9 @@ namespace uba
 	template<typename Func>
 	void CompactCasKeyTable::TraverseOffsets(const CasKey& casKey, const Func& func) const
 	{
+		SCOPED_FUTEX_READ(m_lock, lock); // excludes Add (hashmap rehash + Value union promotion); traverses can run concurrently
+		if (!m_offsets.IsInitialized()) // the lookup is lazily created by the first Add/ReadMem; a bucket that has never stored anything has none (Find on it is a null deref)
+			return;
 		const Value* valuePtr = m_offsets.Find(casKey);
 		if (!valuePtr)
 			return;

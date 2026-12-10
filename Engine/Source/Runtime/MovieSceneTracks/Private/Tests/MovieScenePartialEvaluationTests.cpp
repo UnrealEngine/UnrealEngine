@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tests/MovieScenePartialEvaluationTests.h"
 #include "Tests/MovieSceneTestDataBuilders.h"
@@ -73,13 +74,17 @@ bool FMovieScenePartialEvaluationTest::RunTest(const FString& Parameters)
 
 	TGuardValue<FEntityManager*> DebugVizGuard(GEntityManagerForDebuggingVisualizers, &Linker->EntityManager);
 
-	struct FLocalPlayer : IMovieScenePlayer
+	// AUTORTFM_ENABLE FLocalPlayer because IMovieScenePlayer is AutoRTFM-enabled.
+	struct AUTORTFM_ENABLE FLocalPlayer : IMovieScenePlayer
 	{
 		FMovieSceneRootEvaluationTemplateInstance Template;
 		virtual FMovieSceneRootEvaluationTemplateInstance& GetEvaluationTemplate() override { return Template; }
 		virtual UMovieSceneEntitySystemLinker* ConstructEntitySystemLinker() override { return TestLinker; }
+		UE_DEPRECATED_OVERRIDE(5.4, "Camera cut management has moved to UMovieSceneCameraCutTrackInstance")
 		virtual void UpdateCameraCut(UObject* CameraObject, const EMovieSceneCameraCutParams& CameraCutParams) override {}
+		UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
 		virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) override {}
+		UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
 		virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const override {}
 		virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override { return EMovieScenePlayerStatus::Playing; }
 		virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) override {}
@@ -173,7 +178,7 @@ bool FMovieScenePartialEvaluationTest::RunTest(const FString& Parameters)
 		Runner->Flush(0.0, ThisFlushState);
 
 		// Remove the sub section and force a garbage collection. This should collect the sub sequence and destroy the instance immediately
-		SubTrack->RemoveSection(*SubSectionA);
+		SubTrack->UMovieSceneTrack::RemoveSection(*SubSectionA);
 		SubTrack->MarkAsChanged();
 		SubTrack->GetEvaluationField(); // Force update of the evaluation field to remove any references (really this should reference sections by weak ptr)
 		SubSectionA = nullptr;
@@ -195,7 +200,7 @@ bool FMovieScenePartialEvaluationTest::RunTest(const FString& Parameters)
 		SubSectionA->SetRowIndex(0);
 		SubSectionA->SetSequence(SubSequenceA.Get());
 
-		SubTrack->AddSection(*SubSectionA);
+		SubTrack->UMovieSceneTrack::AddSection(*SubSectionA);
 
 		FEntityTaskBuilder()
 		.Read(FBuiltInComponentTypes::Get()->InstanceHandle)

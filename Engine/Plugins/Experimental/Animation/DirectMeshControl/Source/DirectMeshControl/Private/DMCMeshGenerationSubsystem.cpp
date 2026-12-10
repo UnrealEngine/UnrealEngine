@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DMCMeshGenerationSubsystem.h"
 
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Editor.h"
+#include "MeshDescriptionToDynamicMesh.h"
 #include "Misc/SecureHash.h"
 #include "Engine/SkeletalMesh.h"
 
@@ -35,11 +38,20 @@ void UDMCMeshGenerationManager::Shutdown()
 	SubSkeletalMeshes.Reset();
 }
 
-const FGroupSubMeshes& UDMCMeshGenerationManager::GetSubMeshes(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3* Mesh, const FName LayerName)
+const FGroupSubMeshes& UDMCMeshGenerationManager::GetSubMeshes(USkeletalMesh* InSkeletalMesh, const FName LayerName)
 {
-	if (!InSkeletalMesh || !Mesh)
+	static FGroupSubMeshes Dummy;
+
+	constexpr int32 LOD = 0;
+	FMeshDescription* MeshDescription = InSkeletalMesh ? InSkeletalMesh->GetMeshDescription(LOD) : nullptr;
+	if (!MeshDescription)
 	{
-		static FGroupSubMeshes Dummy;
+		return Dummy;
+	}
+
+	const TAttributesSet<FTriangleID>& TriAttribsSet = MeshDescription->TriangleAttributes();
+	if (!TriAttribsSet.template HasAttributeOfType<FName>(LayerName))
+	{
 		return Dummy;
 	}
 	
@@ -48,8 +60,25 @@ const FGroupSubMeshes& UDMCMeshGenerationManager::GetSubMeshes(USkeletalMesh* In
 	const uint32 Hash = GetDDCHash(InSkeletalMesh);
 	if (Data.Hash != Hash)
 	{
+		FDynamicMesh3 Mesh;
+		{
+			FMeshDescriptionToDynamicMesh Converter;
+			Converter.bTransformVertexColorsLinearToSRGB = false;
+			Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
+			constexpr bool bWantTangents = false;
+			Converter.Convert(MeshDescription, Mesh, bWantTangents);
+			
+			if (FDynamicMeshAttributeSet* Attributes = Mesh.Attributes())
+			{
+				Attributes->DisableMaterialID();
+				Attributes->DisableBones();
+				Attributes->RemoveAllSkinWeightsAttributes();
+				Attributes->RemoveAllMorphTargetAttributes();
+			}
+		}
+		
 		Data.Hash = Hash;
-		Data.GroupSubMeshes.Rebuild(InSkeletalMesh, Mesh, LayerName);
+		Data.GroupSubMeshes.Rebuild(InSkeletalMesh, &Mesh, LayerName);
 	}
 	else
 	{

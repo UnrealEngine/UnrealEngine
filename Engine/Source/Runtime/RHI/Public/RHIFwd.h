@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -65,6 +66,7 @@ class FRHIGraphicsPipelineState;
 class FRHIMeshShader;
 class FRHIPixelShader;
 class FRHIRasterizerState;
+class FRHIOpacityMicromapArray;
 class FRHIRayTracingGeometry;
 class FRHIRayTracingPipelineState;
 class FRHIRayTracingScene;
@@ -112,6 +114,7 @@ using FGraphicsPipelineStateRHIRef     = TRefCountPtr<FRHIGraphicsPipelineState>
 using FMeshShaderRHIRef                = TRefCountPtr<FRHIMeshShader>;
 using FPixelShaderRHIRef               = TRefCountPtr<FRHIPixelShader>;
 using FRasterizerStateRHIRef           = TRefCountPtr<FRHIRasterizerState>;
+using FOpacityMicromapArrayRHIRef      = TRefCountPtr<FRHIOpacityMicromapArray>;
 using FRayTracingGeometryRHIRef        = TRefCountPtr<FRHIRayTracingGeometry>;
 using FRayTracingPipelineStateRHIRef   = TRefCountPtr<FRHIRayTracingPipelineState>;
 using FRayTracingSceneRHIRef           = TRefCountPtr<FRHIRayTracingScene>;

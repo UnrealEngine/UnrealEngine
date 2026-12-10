@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,6 +56,24 @@ public:
 
 	/** Returns the identifier of the cluster node that owns this viewport. */
 	virtual FString GetClusterNodeId() const = 0;
+
+	/**
+	 * Returns true if this viewport takes part in the current frame:
+	 * it is enabled, its projection policy is initialized, and its view contexts have been created.
+	 * A valid viewport is not necessarily rendered by nDisplay: its image may come from an external renderer
+	 * (e.g. Movie Render Pipeline), media input, another viewport, or a frozen previous frame (see IsReadyToRender()).
+	 * Game thread only. Meaningful after IDisplayClusterViewportManager::BeginNewFrame() for the current frame.
+	 */
+	virtual bool IsValidForCurrentFrame() const = 0;
+
+	/**
+	 * Returns true if nDisplay renders this viewport in the current frame:
+	 * the viewport is valid (see IsValidForCurrentFrame()), its rendering is not skipped, excluded, frozen,
+	 * or replaced by an external source, and a render target is allocated for each of its view contexts.
+	 * Always false in Movie Render Pipeline mode, where MRP renders the viewports itself.
+	 * Game thread only. Meaningful after IDisplayClusterViewportManager::BeginNewFrame() for the current frame.
+	 */
+	virtual bool IsReadyToRender() const = 0;
 
 	/** Get viewport manager configuration interface. */
 	virtual IDisplayClusterViewportConfiguration& GetConfiguration() = 0;
@@ -202,6 +221,9 @@ public:
 	 * @return true if OCIO is configured
 	 */
 	virtual bool GetOCIOConversionSettings(FOpenColorIOColorConversionSettings& OutOCIOConversionSettings) const = 0;
+
+	/** Returns true if a valid OCIO transformation is configured for this viewport. */
+	virtual bool HasValidOpenColorIO() const = 0;
 
 	/**
 	* [const] Get custom postprocess settings for this viewport.

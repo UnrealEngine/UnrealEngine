@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SCineAssemblySchemaWindow.h"
 
@@ -1157,7 +1158,7 @@ void SCineAssemblySchemaWindow::ValidateTemplateSequence()
 			NewSection->SetRange(SubSection->GetRange());
 			NewSection->SetSequence(SubSection->GetSequence());
 			NewSection->Parameters = SubSection->Parameters;
-			NewTrack->AddSection(*NewSection);
+			NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 		}
 
 		// If the original SubTrack belonged to a folder, remove it and add the new SubAssemblyTrack to that folder instead. 

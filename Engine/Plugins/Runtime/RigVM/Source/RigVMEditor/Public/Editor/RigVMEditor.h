@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -183,8 +184,15 @@ public:
 	virtual bool IsRunGraphOnceOn() const = 0;
 	virtual bool CanRunGraphOnce() const = 0;
 
+	virtual bool IsCompilingThroughUI() const = 0;
+
 	virtual bool IsDetailsPanelEditingGlobalOptions() const = 0;
 	virtual bool IsDetailsPanelEditingClassDefaults() const = 0;
+
+	virtual bool HasClassDefaults() const = 0;
+
+	/** Suppresses rebuilds of the details panel - raise this while the details panel itself is driving a change */
+	virtual bool& GetSuspendDetailsPanelRefreshFlag() = 0;
 
 protected:
 	
@@ -277,7 +285,7 @@ public:
 
 	static UE_API FRigVMEditorBase* GetFromAssetEditorInstance(IAssetEditorInstance* Instance);
 	// returns the blueprint being edited
-	UE_DEPRECATED(5.7, "Please use GetRigVMAsset")
+	UE_DEPRECATED_OVERRIDE(5.7, "Please use GetRigVMAsset")
 	UE_API virtual URigVMBlueprint* GetRigVMBlueprint() const override;
 	UE_API virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const override;
 	
@@ -285,6 +293,7 @@ public:
 
 	UE_API void Compile();
 	UE_API bool IsCompilingEnabled() const;
+	virtual bool IsCompilingThroughUI() const override { return bIsCompilingThroughUI; }
 
 	UE_API void DeleteSelectedNodes();
 	UE_API bool CanDeleteNodes() const;
@@ -490,7 +499,7 @@ protected:
 	UE_API void OnCreateComment();
 
 	bool IsDetailsPanelRefreshSuspended() const { return bSuspendDetailsPanelRefresh; }
-	bool& GetSuspendDetailsPanelRefreshFlag() { return bSuspendDetailsPanelRefresh; }
+	virtual bool& GetSuspendDetailsPanelRefreshFlag() override { return bSuspendDetailsPanelRefresh; }
 	UE_API TArray<TWeakObjectPtr<UObject>> GetSelectedObjects() const;
 	UE_API virtual void SetDetailObjects(const TArray<UObject*>& InObjects);
 	UE_API virtual void SetDetailObjects(const TArray<UObject*>& InObjects, bool bChangeUISelectionState);

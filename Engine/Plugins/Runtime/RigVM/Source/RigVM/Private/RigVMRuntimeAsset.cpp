@@ -1,15 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMRuntimeAsset.h"
 
 #include "RigVMHost.h"
+#include "RigVMModule.h"
 #include "RigVMCore/RigVMMemoryStorage.h"
+#include "RigVMCore/RigVMScriptErrors.h"
+#include "StructUtils/PropertyBag.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectHash.h"
 
 #if WITH_EDITOR
+#include "EdGraphSchema_K2.h"
 #include "ScopedTransaction.h"
 #endif
 
@@ -41,10 +46,15 @@ const TArray<FString>& URigVMRuntimeAsset::GetRequiredPlugins(bool bRefresh) con
 	if (bRefresh)
 	{
 		URigVMRuntimeAsset* MutableThis = const_cast<URigVMRuntimeAsset*>(this);
-		MutableThis->GenerateRequiredPluginsData(MutableThis->ExecuteContext);
+		MutableThis->GenerateRequiredPluginsData(true /* filter self references */);
 	}
 
 	return RequiredPlugins;
+}
+
+void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
+{
+	GenerateRequiredPluginsData(true /* filter self references */);
 }
 
 void URigVMRuntimeAsset::PostInitProperties()
@@ -65,9 +75,10 @@ void URigVMRuntimeAsset::Initialize(UClass* InEditorOnlyDataClass)
 #if WITH_EDITORONLY_DATA
 	check(EditorAsset.Get() == nullptr);
 
-	// Intentionally not RF_Public: the editor asset is only reached via the editor-only EditorAsset property.
-	// The cooker harvests every RF_Public object in a package, so a public editor asset (and its default
-	// subobjects, which inherit the flag) would end up in cooked packages referencing UncookedOnly classes.
+	// Intentionally NOT RF_Public: the editor asset is an inner subobject of the runtime asset,
+	// reached only via the WITH_EDITORONLY_DATA-gated EditorAsset UPROPERTY. Without RF_Public,
+	// the cooker has no top-level reachability path to keep it in non-editor cooks, so it cooks
+	// out cleanly together with the UPROPERTY. No callers look it up by external name.
 	const FString EditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
 	EditorAsset = NewObject<UObject>(this, InEditorOnlyDataClass, *EditorAssetName, RF_Transactional);
 #endif
@@ -75,10 +86,12 @@ void URigVMRuntimeAsset::Initialize(UClass* InEditorOnlyDataClass)
 
 void URigVMRuntimeAsset::RemoveInstance(UObject* InInstance)
 {
+	UE::TScopeLock ArchetypeInstancesLock(ArchetypeInstancesMutex);
+
 	ArchetypeInstances.Remove(InInstance);
 }
 
-void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
+void URigVMRuntimeAsset::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
 	RequiredPlugins.Reset();
 	if (VM)
@@ -97,6 +110,16 @@ void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContex
 		if (!PluginName.IsEmpty())
 		{
 			RequiredPlugins.AddUnique(PluginName);
+		}
+	}
+	
+	// Remove self-reference (asset's own containing plugin is not an external dependency)
+	if (bFilterSelfReferences)
+	{
+		const FString OwnPluginName = RigVMTypeUtils::GetPluginName(GetOutermost());
+		if (!OwnPluginName.IsEmpty())
+		{
+			RequiredPlugins.Remove(OwnPluginName);
 		}
 	}
 }
@@ -118,6 +141,12 @@ TScriptInterface<IRigVMRuntimeAssetInterface> IRigVMRuntimeAssetInterface::GetIn
 		Outer = Outer->GetOuter();
 	}
 	return nullptr;
+}
+
+void URigVMRuntimeAsset::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+	GenerateRequiredPluginsData(true /* filter self references */);
 }
 
 void URigVMRuntimeAsset::PostLoad()
@@ -222,6 +251,9 @@ void URigVMRuntimeAsset::MarkInstancesAsGarbage()
 			Instance->MarkAsGarbage();
 		}
 	}
+
+	// Taken here rather than around the whole function because GetArchetypeInstances locks internally.
+	UE::TScopeLock ArchetypeInstancesLock(ArchetypeInstancesMutex);
 	ArchetypeInstances.Empty();
 }
 
@@ -366,6 +398,101 @@ FProperty* URigVMRuntimeAsset::FindGeneratedPropertyByName(const FName& InName)
 
 #if WITH_EDITOR
 
+namespace UE::RigVM::Private
+{
+	// variables live in a property bag, which supports a single array level of a primitive, struct, enum or object type
+	static bool IsSupportedVariableType(const FString& InCPPType, const UObject* InCPPTypeObject)
+	{
+		// IsArrayType only checks the prefix, and FRigVMPropertyDescription verifies the closing bracket
+		const bool bIsArray = RigVMTypeUtils::IsArrayType(InCPPType);
+		if (bIsArray && !InCPPType.EndsWith(TEXT(">")))
+		{
+			return false;
+		}
+
+		const FString BaseCPPType = bIsArray ? RigVMTypeUtils::BaseTypeFromArrayType(InCPPType) : InCPPType;
+		if (BaseCPPType.IsEmpty() || RigVMTypeUtils::IsArrayType(BaseCPPType))
+		{
+			return false;
+		}
+
+		if (InCPPTypeObject)
+		{
+			// mirrors the check in the FRigVMPropertyDescription constructor
+			if (const UClass* Class = Cast<UClass>(InCPPTypeObject))
+			{
+				const bool bIsSupportedInterface = ::RigVMCore::SupportsUInterfaces() && Class->IsChildOf<UInterface>();
+				return bIsSupportedInterface || ::RigVMCore::SupportsUObjects();
+			}
+			return true;
+		}
+
+		// FText is left out, since CheckCPPTypeIntegrity requires a type object for it
+		static const FLazyName* const PrimitiveTypeNames[] = {
+			&RigVMTypeUtils::BoolTypeName,
+			&RigVMTypeUtils::UInt8TypeName,
+			&RigVMTypeUtils::IntTypeName,
+			&RigVMTypeUtils::Int32TypeName,
+			&RigVMTypeUtils::UInt32TypeName,
+			&RigVMTypeUtils::Int64TypeName,
+			&RigVMTypeUtils::UInt64TypeName,
+			&RigVMTypeUtils::FloatTypeName,
+			&RigVMTypeUtils::DoubleTypeName,
+			&RigVMTypeUtils::FNameTypeName,
+			&RigVMTypeUtils::FStringTypeName
+		};
+		const FName BaseCPPTypeName(*BaseCPPType);
+		for (const FLazyName* PrimitiveTypeName : PrimitiveTypeNames)
+		{
+			if (BaseCPPTypeName == PrimitiveTypeName->Resolve())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Returns every metadata key currently on a variable's property.
+	 *
+	 * Capture this before removing a property that is about to be rebuilt, and pass it to
+	 * MakeRebuildDescription.
+	 */
+	TMap<FName, FString> GetVariableMetaData(const FRigVMPropertyBag& InVariables, const FName& InName)
+	{
+		if (const FProperty* Property = InVariables.FindPropertyByName(InName))
+		{
+			if (const TMap<FName, FString>* MetaData = Property->GetMetaDataMap())
+			{
+				return *MetaData;
+			}
+		}
+		return TMap<FName, FString>();
+	}
+
+	/**
+	 * Builds the description used to re-add a variable's property, keeping the metadata the
+	 * description does not author.
+	 *
+	 * Use this in place of PropertyDescriptionFromVariableDescription whenever an existing property
+	 * is being rebuilt: a description authors only a fixed handful of keys, so building one directly
+	 * drops every other key the property held. InPriorMetaData is the property's metadata as
+	 * captured by GetVariableMetaData before its removal.
+	 *
+	 * The description is overlaid last, so it wins on every key it authors. This relies on it
+	 * authoring those keys unconditionally, including the false case - if it ever omitted a false
+	 * flag instead, the stale prior value would survive here and the flag could not be cleared.
+	 */
+	FRigVMPropertyDescription MakeRebuildDescription(const FRigVMGraphVariableDescription& InVariable, TMap<FName, FString> InPriorMetaData)
+	{
+		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(InVariable, true);
+
+		InPriorMetaData.Append(Description.MetaData);
+		Description.MetaData = MoveTemp(InPriorMetaData);
+		return Description;
+	}
+}
+
 bool URigVMRuntimeAsset::RemoveMemberVariable(const FName& InName)
 {
 	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InName);
@@ -403,14 +530,16 @@ bool URigVMRuntimeAsset::RenameMemberVariable(const FName& InOldName, const FNam
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InOldName);
 
-		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InOldName);
+
+		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InNewName);
 		Modify();
-		
+
 		// Renaming the property is not enough since we need to also modify the metadata to account for the change to DisplayName
 		if (Variables.RemovePropertyByName(InOldName) == EPropertyBagAlterationResult::Success)
 		{
 			Variable.Name = InNewName;
-			FRigVMPropertyDescription NewDesc = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+			FRigVMPropertyDescription NewDesc = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 			Variables.AddProperties({NewDesc});
 
 			// Restore original index
@@ -431,23 +560,79 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 	FRigVMGraphVariableDescription Variable = FindAssetVariable(InName);
 	if (!Variable.Name.IsNone())
 	{
+		FString NewCPPType = InCPPType;
+		TObjectPtr<UObject> NewCPPTypeObject = nullptr;
+
+		// scripting passes object paths as well as cpp types, and FixCPPTypeAndObject only resolves cpp types.
+		// build the type from the object directly, since a lookup by its short name could find a different object.
+		const bool bIsArray = RigVMTypeUtils::IsArrayType(InCPPType);
+		const FString InBaseCPPType = bIsArray ? RigVMTypeUtils::BaseTypeFromArrayType(InCPPType) : InCPPType;
+		const bool bIsObjectPath = InBaseCPPType.StartsWith(TEXT("/"));
+		if (bIsObjectPath)
+		{
+			NewCPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(InBaseCPPType);
+			if (NewCPPTypeObject)
+			{
+				NewCPPType = RigVMTypeUtils::CPPTypeFromObject(NewCPPTypeObject);
+				if (bIsArray)
+				{
+					NewCPPType = RigVMTypeUtils::ArrayTypeFromBaseType(NewCPPType);
+				}
+			}
+		}
+		else
+		{
+			// an unresolved type comes back empty from FixCPPTypeAndObject
+			RigVMTypeUtils::FixCPPTypeAndObject(NewCPPType, NewCPPTypeObject);
+		}
+		const FString NewBaseCPPType = RigVMTypeUtils::IsArrayType(NewCPPType) ? RigVMTypeUtils::BaseTypeFromArrayType(NewCPPType) : NewCPPType;
+		if ((bIsObjectPath && NewCPPTypeObject == nullptr) || NewCPPType.IsEmpty() ||
+			(NewCPPTypeObject == nullptr && RigVMTypeUtils::RequiresCPPTypeObject(NewBaseCPPType)))
+		{
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' could not be found."), *InName.ToString(), *InCPPType));
+			return false;
+		}
+
+		// reject types the property bag can't store, as the variable would be removed and not re-added
+		if (!UE::RigVM::Private::IsSupportedVariableType(NewCPPType, NewCPPTypeObject))
+		{
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' is not supported."), *InName.ToString(), *InCPPType));
+			return false;
+		}
+
+		const FRigVMGraphVariableDescription OldVariable = Variable;
+
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		Modify();
-		RemoveMemberVariable(InName);
+		if (!RemoveMemberVariable(InName))
+		{
+			return false;
+		}
 
-		Variable.CPPType = InCPPType;
-		Variable.CPPTypeObject = nullptr;
+		Variable.CPPType = NewCPPType;
+		Variable.CPPTypeObject = NewCPPTypeObject;
 		Variable.CPPTypeObjectPath = NAME_None;
-		RigVMTypeUtils::FixCPPTypeAndObject(Variable.CPPType, Variable.CPPTypeObject);
 		Variable.bPublic = bIsPublic;
 		Variable.bPrivate = bIsReadOnly;
 		Variable.DefaultValue = InDefaultValue;
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		// copied, since the restore below may need the metadata again
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, PriorMetaData);
 
+		const int32 NumVariablesBeforeAdd = Variables.Num();
 		Variables.AddProperties({Description});
+
+		// never lose the variable: if the new type couldn't be added, put the old one back
+		const bool bChanged = Variables.Num() > NumVariablesBeforeAdd;
+		if (!bChanged)
+		{
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' could not be added, the variable was restored."), *InName.ToString(), *InCPPType));
+			Variables.AddProperties({UE::RigVM::Private::MakeRebuildDescription(OldVariable, MoveTemp(PriorMetaData))});
+		}
 
 		// Restore original index
 		if (OriginalIndex != INDEX_NONE)
@@ -455,7 +640,7 @@ bool URigVMRuntimeAsset::ChangeMemberVariableType(const FName& InName, const FSt
 			SetVariableIndex(Variable.Name, OriginalIndex);
 		}
 
-		return true;
+		return bChanged;
 	}
 	return false;
 }
@@ -569,10 +754,12 @@ bool URigVMRuntimeAsset::SetVariableMetadataValue(const FName& InName, const FNa
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Description.MetaData.FindOrAdd(InKey) = InValue;
 
 		Variables.AddProperties({Description});
@@ -596,10 +783,12 @@ bool URigVMRuntimeAsset::RemoveVariableMetadataValue(const FName& InName, const 
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Description.MetaData.Remove(InKey);
 
 		Variables.AddProperties({Description});
@@ -623,11 +812,13 @@ bool URigVMRuntimeAsset::SetVariableExposeOnSpawn(const FName& InName, const boo
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bExposedOnSpawn = bInExposeOnSpawn;
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Variables.AddProperties({Description});
 
 		// Restore original index
@@ -649,11 +840,13 @@ bool URigVMRuntimeAsset::SetVariableExposeToCinematics(const FName& InName, cons
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bExposeToCinematics = bInExposeToCinematics;
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Variables.AddProperties({Description});
 
 		// Restore original index
@@ -675,11 +868,13 @@ bool URigVMRuntimeAsset::SetVariablePrivate(const FName& InName, const bool bInP
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bPrivate = bInPrivate;
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Variables.AddProperties({Description});
 
 		// Restore original index
@@ -701,11 +896,13 @@ bool URigVMRuntimeAsset::SetVariablePublic(const FName& InName, const bool bIsPu
 		// Store original index before removal
 		const int32 OriginalIndex = GetVariableIndex(InName);
 
+		TMap<FName, FString> PriorMetaData = UE::RigVM::Private::GetVariableMetaData(Variables, InName);
+
 		FRigVMAssetVariablesChangeScope VariablesChangeScope(this, Variable.Name);
 		RemoveMemberVariable(InName);
 		Variable.bPublic = bIsPublic;
 
-		FRigVMPropertyDescription Description = RigVMVariableUtils::PropertyDescriptionFromVariableDescription(Variable, true);
+		FRigVMPropertyDescription Description = UE::RigVM::Private::MakeRebuildDescription(Variable, MoveTemp(PriorMetaData));
 		Variables.AddProperties({Description});
 
 		// Restore original index
@@ -721,35 +918,55 @@ bool URigVMRuntimeAsset::SetVariablePublic(const FName& InName, const bool bIsPu
 
 FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue)
 {
-	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.GetName());
-	Modify();
-	
-	TSet<FString> VariableNames;
-	for (int32 i=0; i<Variables.Num(); i++)
-	{
-		const FProperty* Property = Variables.GetProperty(i);
-		if (Property->HasMetaData(FRigVMPropertyDescription::MD_DisplayName))
-		{
-			VariableNames.Add(Property->GetMetaData(FRigVMPropertyDescription::MD_DisplayName));
-		}
-	}
-	
-	FString VariableName = InVariableToCreate.GetName().ToString();
-	FRigVMPropertyDescription::SanitizeName(VariableName, true);
-	int32 Index=1;
-	while (VariableNames.Contains(VariableName))
-	{
-		VariableName = FString::Printf(TEXT("%s_%d"), *InVariableToCreate.GetName().ToString(), Index++);
-		FRigVMPropertyDescription::SanitizeName(VariableName, true);
-	}
-	
 	FString CPPType;
 	UObject* CPPTypeObject = nullptr;
 	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
+	if (!UE::RigVM::Private::IsSupportedVariableType(CPPType, CPPTypeObject))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot create the variable '%s'. The type '%s' is not supported."), *InVariableToCreate.GetName().ToString(), *InVariableToCreate.GetExtendedCPPType().ToString()));
+		return NAME_None;
+	}
+
+	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.GetName());
+	Modify();
+	
+	TSet<FName> ExistingPropertyNames;
+	for (int32 PropertyIndex = 0; PropertyIndex < Variables.Num(); PropertyIndex++)
+	{
+		ExistingPropertyNames.Add(Variables.GetProperty(PropertyIndex)->GetFName());
+	}
+
+	FString VariableName = InVariableToCreate.GetName().ToString();
+	FRigVMPropertyDescription::SanitizeName(VariableName, true);
+
+	FString BaseName = VariableName;
+	int32 SuffixIndex = 1;
+
+	// A name already ending in _<number> counts on from that number, so Var_1 yields Var_2.
+	FString NameBeforeTrailingNumber;
+	FString TrailingNumber;
+	const bool bEndsInNumber = VariableName.Split(TEXT("_"), &NameBeforeTrailingNumber, &TrailingNumber, ESearchCase::CaseSensitive, ESearchDir::FromEnd)
+		&& !NameBeforeTrailingNumber.IsEmpty()
+		&& TrailingNumber.IsNumeric();
+	if (bEndsInNumber)
+	{
+		BaseName = NameBeforeTrailingNumber;
+		SuffixIndex = FCString::Atoi(*TrailingNumber) + 1;
+	}
+
+	// Compare in the bag's name space, so two names differing only by a space cannot land on one property.
+	while (ExistingPropertyNames.Contains(FInstancedPropertyBag::SanitizePropertyName(VariableName)))
+	{
+		VariableName = FString::Printf(TEXT("%s_%d"), *BaseName, SuffixIndex++);
+		FRigVMPropertyDescription::SanitizeName(VariableName, true);
+	}
 
 	FRigVMPropertyDescription Description(*VariableName, CPPType, CPPTypeObject, InDefaultValue, true);
 	Description.Guid = InVariableToCreate.GetGuid();
-	Description.PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance | CPF_Interp;
+	// CPF_Interp is deliberately not set here: it is what drives Expose to Cinematics, and an
+	// external variable carries no such flag. Callers that know the intended value follow this
+	// with SetVariableExposeToCinematics.
+	Description.PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance;
 	if (InVariableToCreate.IsPublic())
 	{
 		Description.PropertyFlags &= ~CPF_DisableEditOnInstance;
@@ -796,6 +1013,9 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 	Variables.AddProperties({Description});
 	if (Variables.Num() == OldNumVariables)
 	{
+		UE_LOGF(LogRigVM, Warning,
+			"AddHostMemberVariableFromExternal: the property bag did not take variable '%ls'.",
+			*VariableName);
 		return NAME_None;
 	}
 
@@ -815,6 +1035,8 @@ void URigVMRuntimeAsset::UpdateSupportedEventNames()
 
 TArray<UObject*> URigVMRuntimeAsset::GetArchetypeInstances(bool bIncludeDerivedClass) const
 {
+	UE::TScopeLock ArchetypeInstancesLock(ArchetypeInstancesMutex);
+
 	ArchetypeInstances = ArchetypeInstances.FilterByPredicate([](TWeakObjectPtr<UObject> Instance)
 		{
 			return Instance.IsValid() && !Instance->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_MirroredGarbage);
@@ -853,9 +1075,23 @@ bool URigVMRuntimeAsset::InitializeInstance(URigVMHost* InInstance)
 		InInstance->DrawContainer = DrawContainer;
 		InInstance->VMRuntimeSettings = RuntimeSettings;
 
+		// UpdateVMSettings() pushes VMRuntimeSettings into the execute context (needed at runtime too) and, under WITH_EDITOR, installs
+		// the LogFunction. Without it the editor context's RuntimeSettings.LogFunction stays uninstalled, so
+		// FRigVMExecuteContext::Log() falls through to a plain UE_LOG and Print/Report messages never become
+		// per-node notes in the editor. UpdateVMSettings() already guards the editor-only work internally.
+		InInstance->UpdateVMSettings();
+
 		// Register only after the instance is fully initialized so concurrent
 		// readers of ArchetypeInstances never observe a partially-bound host.
-		ArchetypeInstances.AddUnique(InInstance);
+		//
+		// ArchetypeInstancesMutex is what makes the registration itself safe. The EvaluateMutex taken at
+		// the top of this function cannot do it: that one belongs to the instance being constructed, so
+		// every thread takes a different, uncontended lock and it orders nothing between separate
+		// instances.
+		{
+			UE::TScopeLock ArchetypeInstancesLock(ArchetypeInstancesMutex);
+			ArchetypeInstances.AddUnique(InInstance);
+		}
 		return true;
 	}
 	return false;

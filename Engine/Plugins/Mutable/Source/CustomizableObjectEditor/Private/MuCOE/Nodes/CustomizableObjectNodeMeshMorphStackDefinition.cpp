@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackDefinition.h"
 
@@ -179,6 +180,18 @@ EEditablePinNameBoxVisibilityPolicy UCustomizableObjectNodeMeshMorphStackDefinit
 EAddPinNodeButtonLocation UCustomizableObjectNodeMeshMorphStackDefinition::GetAddPinButtonNodeSide() const
 {
 	return EAddPinNodeButtonLocation::INPUT;
+}
+
+
+FText UCustomizableObjectNodeMeshMorphStackDefinition::GetAddPinButtonText() const
+{
+	return LOCTEXT("MorphStackDefinitionNode_AddPinButton", "Add Morph Target pin");
+}
+
+
+FText UCustomizableObjectNodeMeshMorphStackDefinition::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("MorphStackDefinitionNode_AddPinButton_Tooltip", "Add a String Pin to set the name of the target mesh morph.");
 }
 
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "TestHarness.h"
@@ -10,7 +11,11 @@
 #include "UAFAssetInstance.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/UAFInstanceVariableData.h"
+#include "Param/ParamType.h"
 #include "UAFTestVars.h"
+#include "UObject/UObjectIterator.h"
+#include "EngineLogs.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -29,8 +34,7 @@ namespace UE::UAF::Tests
 	{
 		static void InitFromStruct(FUAFAssetInstance& InInstance, const UScriptStruct* InStruct)
 		{
-			InInstance.Variables.AddVariablesContainerForStruct(InStruct, InInstance, nullptr);
-			InInstance.Variables.RebuildNameMaps();
+			InInstance.Variables.AddVariablesContainer(InStruct, InInstance, nullptr);
 		}
 	};
 } // namespace UE::UAF::Tests
@@ -87,8 +91,8 @@ namespace
 		Binding.SourceType = EUAFBindingSourceType::Function;
 		FRigVMGraphFunctionHeader DummyHeader;
 		DummyHeader.Name = TEXT("TestFunction");
-		DummyHeader.Variant.Guid = FGuid::NewGuid();
-		Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(DummyHeader, nullptr);
+		DummyHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+		Binding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(DummyHeader, nullptr));
 		return Binding;
 	}
 
@@ -186,6 +190,20 @@ TEST_CASE("FBindableFloat.VariableBindingResolvesValue", "[UAF][unit][MustPass]"
 	REQUIRE(Field.GetValue(&Owner) == 1.5f);
 }
 
+TEST_CASE("FBindableFloat.BoolVariableCoercesToFloat", "[UAF][unit][MustPass]")
+{
+	auto [Owner, Ref] = MakeOwnerAndRef("bBool");
+
+	FBindableFloat Field;
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	REQUIRE(Owner.SetVariable(Ref, true) == EPropertyBagResult::Success);
+	REQUIRE(Field.GetValue(&Owner) == 1.0f);
+
+	REQUIRE(Owner.SetVariable(Ref, false) == EPropertyBagResult::Success);
+	REQUIRE(Field.GetValue(&Owner) == 0.0f);
+}
+
 TEST_CASE("FBindableFloat.SubPropertyVectorXResolvesToFloat", "[UAF][unit][MustPass]")
 {
 	auto [Owner, VectorRef] = MakeOwnerAndRef("VectorVar");
@@ -273,6 +291,17 @@ TEST_CASE("FBindableDouble.VariableBindingResolvesValue", "[UAF][unit][MustPass]
 	REQUIRE(Field.GetValue(&Owner) == 2.718);
 }
 
+TEST_CASE("FBindableDouble.BoolVariableCoercesToDouble", "[UAF][unit][MustPass]")
+{
+	auto [Owner, Ref] = MakeOwnerAndRef("bBool");
+	REQUIRE(Owner.SetVariable(Ref, true) == EPropertyBagResult::Success);
+
+	FBindableDouble Field;
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	REQUIRE(Field.GetValue(&Owner) == 1.0);
+}
+
 TEST_CASE("FBindableDouble.SubPropertyVectorXResolvesToDouble", "[UAF][unit][MustPass]")
 {
 	auto [Owner, VectorRef] = MakeOwnerAndRef("VectorVar");
@@ -319,6 +348,20 @@ TEST_CASE("FBindableInt32.VariableBindingResolvesValue", "[UAF][unit][MustPass]"
 	Field.SetBinding(MakeVariablePropertyBinding(Ref));
 
 	REQUIRE(Field.GetValue(&Owner) == 99);
+}
+
+TEST_CASE("FBindableInt32.BoolVariableCoercesToInt32", "[UAF][unit][MustPass]")
+{
+	auto [Owner, Ref] = MakeOwnerAndRef("bBool");
+
+	FBindableInt32 Field;
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	REQUIRE(Owner.SetVariable(Ref, true) == EPropertyBagResult::Success);
+	REQUIRE(Field.GetValue(&Owner) == 1);
+
+	REQUIRE(Owner.SetVariable(Ref, false) == EPropertyBagResult::Success);
+	REQUIRE(Field.GetValue(&Owner) == 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -410,7 +453,7 @@ TEST_CASE("FBindableEnum.NoBindingReturnsValue", "[UAF][unit][MustPass]")
 TEST_CASE("FBindableEnum.VariableBindingResolvesValue", "[UAF][unit][MustPass]")
 {
 	auto [Owner, Ref] = MakeOwnerAndRef("EnumVar");
-	REQUIRE(Owner.SetVariable(Ref, (uint8)EUAFTestEnum::ValueB) == EPropertyBagResult::Success);
+	REQUIRE(Owner.SetVariable(Ref, EUAFTestEnum::ValueB) == EPropertyBagResult::Success);
 
 	FBindableEnum Field;
 	Field.SetConstantValue((int32)EUAFTestEnum::ValueA);
@@ -441,7 +484,7 @@ TEST_CASE("FBindableEnum.VariableBinding_SmallEnum_DoesNotOverread", "[UAF][unit
 	// Verify the resolved value only reads the 1-byte source and zero-fills the rest,
 	// rather than reading 4 bytes from a 1-byte property (which would overread).
 	auto [Owner, Ref] = MakeOwnerAndRef("EnumVar");
-	REQUIRE(Owner.SetVariable(Ref, (uint8)EUAFTestEnum::ValueC) == EPropertyBagResult::Success);
+	REQUIRE(Owner.SetVariable(Ref, EUAFTestEnum::ValueC) == EPropertyBagResult::Success);
 
 	// Pre-fill ConstantValue with a sentinel that would be visible if upper bytes leak through
 	FBindableEnum Field;
@@ -782,7 +825,9 @@ TEST_CASE("FBindableObject.VariableBindingResolvesObject", "[UAF][unit][MustPass
 
 TEST_CASE("FBindableFloat.FunctionBindingFailure_ReturnsConstantValue_NotZero", "[UAF][unit][MustPass]")
 {
-	// When a Function binding has a valid (non-None) SourceFunction but resolution fails
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
+	// When a Function binding has a valid (non-None) FunctionCall but resolution fails
 	// (e.g. no RigVM component), the result must be ConstantValue — not zero.
 	// This catches the bug where zero-init of Out leaked through on failed resolution.
 	FBindableFloat Field;
@@ -796,8 +841,8 @@ TEST_CASE("FBindableFloat.FunctionBindingFailure_ReturnsConstantValue_NotZero", 
 	// Simplest approach: use FromHeader with a fake header that has a valid GUID.
 	FRigVMGraphFunctionHeader FakeHeader;
 	FakeHeader.Name = TEXT("FakeFunction");
-	FakeHeader.Variant.Guid = FGuid::NewGuid();
-	FuncBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(FakeHeader, nullptr);
+	FakeHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+	FuncBinding.FunctionCall = FUAFFunctionCall(FAnimNextFunctionReference::FromHeader(FakeHeader, nullptr));
 	Field.SetBinding(MoveTemp(FuncBinding));
 
 	REQUIRE(Field.HasBinding());
@@ -816,7 +861,7 @@ TEST_CASE("FBindableBool.FunctionBindingWithNoneRefFallsBack", "[UAF][unit][Must
 	// Function binding with an IsNone reference
 	FUAFPropertyBinding EmptyFunctionBinding;
 	EmptyFunctionBinding.SourceType = EUAFBindingSourceType::Function;
-	// SourceFunction intentionally default-constructed (IsNone() == true)
+	// FunctionCall intentionally default-constructed (IsNone() == true)
 	Field.SetBinding(MoveTemp(EmptyFunctionBinding));
 
 	REQUIRE(Field.HasBinding());
@@ -828,6 +873,8 @@ TEST_CASE("FBindableBool.FunctionBindingWithNoneRefFallsBack", "[UAF][unit][Must
 
 TEST_CASE("FBindableBool.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableBool Field;
 	Field.SetConstantValue(true);
 	Field.SetBinding(MakeFunctionPropertyBinding());
@@ -841,6 +888,8 @@ TEST_CASE("FBindableBool.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][Mus
 
 TEST_CASE("FBindableFloat.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableFloat Field;
 	Field.SetConstantValue(42.0f);
 	Field.SetBinding(MakeFunctionPropertyBinding());
@@ -861,6 +910,8 @@ TEST_CASE("FBindableFloat.FunctionBindingWithNullInstanceFallsBack", "[UAF][unit
 
 TEST_CASE("FBindableEnum.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableEnum Field;
 	Field.SetConstantValue((int32)EUAFTestEnum::ValueB);
 	Field.SetEnumClass(StaticEnum<EUAFTestEnum>());
@@ -872,6 +923,8 @@ TEST_CASE("FBindableEnum.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][Mus
 
 TEST_CASE("FBindableStruct.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableStruct Field;
 	FInstancedStruct Tmp;
 	Tmp.InitializeAs<FVector>(FVector(1.0, 2.0, 3.0));
@@ -887,6 +940,8 @@ TEST_CASE("FBindableStruct.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][M
 
 TEST_CASE("FBindableObject.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
 {
+	FLogScopedVerbosityOverride AnimLogSuppressor(&LogAnimation, ELogVerbosity::Error);
+
 	FBindableObject Field;
 	UObject* TestObj = UObject::StaticClass()->GetDefaultObject();
 	Field.SetConstantValue(TestObj);
@@ -894,5 +949,51 @@ TEST_CASE("FBindableObject.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][M
 
 	FUAFAssetInstance Empty;
 	REQUIRE(Field.GetValue(&Empty) == TestObj);
+}
+
+// ---------------------------------------------------------------------------
+// GetBindableValueType — type-pack coverage
+// ---------------------------------------------------------------------------
+
+TEST_CASE("FBindableValueBase.GetBindableValueType.ResolvesEveryBindableType", "[UAF][unit][MustPass]")
+{
+	// Every concrete FBindableValueBase subclass must resolve to a valid param type. A newly added bindable that is
+	// missing from GetBindableValueType (its compile-time pack, or the polymorphic enum/struct/object handling) fails here.
+	TArray<UScriptStruct*> BindableStructs;
+	for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
+	{
+		if (*StructIt != FBindableValueBase::StaticStruct() && StructIt->IsChildOf(FBindableValueBase::StaticStruct()))
+		{
+			BindableStructs.Add(*StructIt);
+		}
+	}
+	REQUIRE(!BindableStructs.IsEmpty());
+
+	for (UScriptStruct* BindableStruct : BindableStructs)
+	{
+		FInstancedStruct Instance;
+		Instance.InitializeAs(BindableStruct);
+		FBindableValueBase* Bindable = reinterpret_cast<FBindableValueBase*>(Instance.GetMutableMemory());
+		REQUIRE(Bindable != nullptr);
+
+		// The enum/struct/container variants resolve their type from the instance, so give them a concrete type
+		// (mirrors a declaring node setting these in its constructor) before querying.
+		if (BindableStruct == FBindableEnum::StaticStruct())
+		{
+			static_cast<FBindableEnum*>(Bindable)->SetEnumClass(StaticEnum<EUAFTestEnum>());
+		}
+		else if (BindableStruct == FBindableStruct::StaticStruct())
+		{
+			static_cast<FBindableStruct*>(Bindable)->SetStructClass(TBaseStructure<FVector>::Get());
+		}
+		else if (BindableStruct == FBindableContainer::StaticStruct())
+		{
+			*static_cast<FBindableContainer*>(Bindable) = FBindableContainer::Make<TArray<float>>();
+		}
+
+		const FAnimNextParamType ResolvedType = FBindableValueBase::GetBindableValueType(BindableStruct, Bindable);
+		INFO("Bindable struct: " << TCHAR_TO_UTF8(*BindableStruct->GetName()));
+		CHECK(ResolvedType.IsValid());
+	}
 }
 

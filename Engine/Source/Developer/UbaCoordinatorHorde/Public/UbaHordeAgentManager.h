@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Containers/AnsiString.h"
@@ -19,11 +20,15 @@ public:
 
 	UBACOORDINATORHORDE_API void SetTargetCoreCount(uint32 Count);
 
-	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters);
+	// Crypto is null for an unencrypted connection, otherwise the 32 hex character key also passed to UbaAgent as -crypto=
+	using FAddClientCallback = bool(void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto);
 	UBACOORDINATORHORDE_API void SetAddClientCallback(FAddClientCallback* Callback, void* UserData);
 
 	using FUpdateStatusCallback = void(void* UserData, const TCHAR* Status);
 	UBACOORDINATORHORDE_API void SetUpdateStatusCallback(FUpdateStatusCallback* Callback, void* UserData);
+
+	using FLogCallback = void(void* UserData, ELogVerbosity::Type verbosity, const TCHAR* text);
+	UBACOORDINATORHORDE_API void SetLogCallback(FLogCallback* Callback, void* UserData);
 
 	// Returns the number of agents currently handled by this agent manager.
 	UBACOORDINATORHORDE_API int32 GetAgentCount() const;
@@ -45,6 +50,7 @@ private:
 	void RequestAgent();
 	void ThreadAgent(FHordeAgentWrapper& Wrapper);
 	void UpdateStatus(const TCHAR* Status);
+	void Log(ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
 
 	FString WorkingDir;
 	FString BinariesPath;
@@ -77,6 +83,8 @@ private:
 	bool UpdateHadFailTime = false;
 	FUpdateStatusCallback* UpdateStatusCallback = nullptr;
 	void* UpdateStatusUserData = nullptr;
+	FLogCallback* LogCallback = nullptr;
+	void* LogUserData = nullptr;
 
 	FUbaHordeAgentManager(const FUbaHordeAgentManager&) = delete;
 	void operator=(const FUbaHordeAgentManager&) = delete;

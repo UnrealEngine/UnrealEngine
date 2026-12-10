@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ComponentReferenceCustomization.h"
 
@@ -387,12 +388,10 @@ void FComponentReferenceCustomization::SetValue(const FComponentReference& Value
 		if (bIsSoftReference)
 		{
 			FSoftComponentReference SoftValue;
-			if (Value.OtherActor.IsValid())
-			{
-				SoftValue.OtherActor = Value.OtherActor.Get();
-				SoftValue.ComponentProperty = Value.ComponentProperty;
-				SoftValue.PathToComponent = Value.PathToComponent;
-			}
+			SoftValue.OtherActor = Value.OtherActor.Get();
+			SoftValue.ComponentProperty = Value.ComponentProperty;
+			SoftValue.PathToComponent = Value.PathToComponent;
+
 			CastFieldChecked<const FStructProperty>(PropertyHandle->GetProperty())->Struct->ExportText(TextValue, &SoftValue, &SoftValue, nullptr, EPropertyPortFlags::PPF_None, nullptr);
 			ensure(PropertyHandle->SetValueFromFormattedString(TextValue) == FPropertyAccess::Result::Success);
 		}
@@ -428,12 +427,9 @@ FPropertyAccess::Result FComponentReferenceCustomization::GetValue(FComponentRef
 				if (bIsSoftReference)
 				{
 					FSoftComponentReference SoftReference = *reinterpret_cast<const FSoftComponentReference*>(RawPtr);
-					if (SoftReference.OtherActor.IsValid())
-					{
-						ThisReference.OtherActor = SoftReference.OtherActor.Get();
-						ThisReference.ComponentProperty = SoftReference.ComponentProperty;
-						ThisReference.PathToComponent = SoftReference.PathToComponent;
-					}
+					ThisReference.OtherActor = SoftReference.OtherActor.Get();
+					ThisReference.ComponentProperty = SoftReference.ComponentProperty;
+					ThisReference.PathToComponent = SoftReference.PathToComponent;
 				}
 				else
 				{

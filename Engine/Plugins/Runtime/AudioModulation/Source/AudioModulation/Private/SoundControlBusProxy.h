@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AudioDeviceManager.h"
@@ -7,6 +8,7 @@
 #include "SoundModulationParameter.h"
 #include "SoundModulationProxy.h"
 #include "SoundModulationGeneratorProxy.h"
+#include <limits>
 
 
 namespace AudioModulation
@@ -89,7 +91,7 @@ namespace AudioModulation
 		
 		// Cached values
 		float GeneratorValue = 1.0f;
-		float MixValue = NAN;
+		float MixValue = std::numeric_limits<float>::quiet_NaN();
 
 		bool bBypass = false;
 

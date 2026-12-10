@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "InterchangeEditorScriptLibrary.h"
 
 #include "InterchangeAssetImportData.h"
@@ -423,7 +424,10 @@ void UInterchangeEditorScriptLibrary::ResetSceneImportAsset(UInterchangeSceneImp
 #if WITH_EDITOR
 									// Make sure transformation is up to date after registration as its possible LevelInstance actor can get unregistered when editing properties
 									// through Details panel. In this case the ULevelInstanceComponent might not be able to update the ALevelInstanceEditorInstanceActor transform.
-									LevelInstance->GetLevelInstanceComponent()->UpdateEditorInstanceActor();
+									if (ULevelInstanceComponent* LevelInstanceComponent = LevelInstance->GetLevelInstanceComponent())
+									{
+										LevelInstanceComponent->UpdateEditorInstanceActor();
+									}
 #endif
 									if (LevelInstance->CanExitEdit())
 									{

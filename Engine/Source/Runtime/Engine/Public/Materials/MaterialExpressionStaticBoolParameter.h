@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -18,8 +19,16 @@ class UMaterialExpressionStaticBoolParameter : public UMaterialExpressionParamet
 	uint32 DefaultValue:1;
 
 	/**Change Parameter from "static bool" to (dynamic) bool type which enables it to be used with dynamic branching*/
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionStaticBoolParameter, DisplayName="Dynamic")
 	uint32 DynamicBranch:1;
+
+	/** Custom label for the "true" segment in the material instance editor. If empty, displays "True". */
+	UPROPERTY(EditAnywhere, Category=UI)
+	FString TrueLabel;
+
+	/** Custom label for the "false" segment in the material instance editor. If empty, displays "False". */
+	UPROPERTY(EditAnywhere, Category=UI)
+	FString FalseLabel;
 
 public:
 	//~ Begin UMaterialExpression Interface
@@ -28,8 +37,8 @@ public:
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override {return DynamicBranch ? MCT_Bool : MCT_StaticBool;}
-	virtual bool IsStaticExpression() const override { return DynamicBranch == 0; }
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override { return DynamicBranch ? MCT_Bool : MCT_StaticBool; }
+	virtual bool IsStaticExpression() const override { return !DynamicBranch; }
 	virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const override
 	{
 		OutMeta.Value = (bool)DefaultValue;

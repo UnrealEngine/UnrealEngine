@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
@@ -21,9 +22,9 @@
 #include "Logging/LogMacros.h"
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenSceneData.h"
-#include "Lumen/LumenSceneGPUDrivenUpdate.h"
 #include "Lumen/LumenSceneLighting.h"
 #include "Lumen/LumenSparseSpanArray.h"
+#include "Lumen/LumenWorldCache.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShader.h"
@@ -68,6 +69,7 @@
 #include "UniformBuffer.h"
 #include "VolumetricCloudRendering.h"
 #include "SceneViewState.h"
+#include "TextureFallbacksRDG.h"
 
 using namespace LightFunctionAtlas;
 
@@ -160,12 +162,6 @@ static TAutoConsoleVariable<bool> CVarLumenDirectLightingShowLightDrawEvents(
 	TEXT("r.LumenScene.DirectLighting.ShowLightDrawEvents"),
 	false,
 	TEXT("Whether to show standalone light names. If all light names are needed, batching needs to be disabled."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<bool> CVarLumenDirectLightingBuildLightTilesOneGroupPerTile(
-	TEXT("r.LumenScene.DirectLighting.BuildLightTiles.OneGroupPerTile"),
-	true,
-	TEXT("Whether to cull lights to tiles by dispatching one group per tile or one thread per tile."),
 	ECVF_RenderThreadSafe);
 
 uint32 GetLumenLightingStatMode();
@@ -342,35 +338,6 @@ class FSpliceCardPagesIntoTilesCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FSpliceCardPagesIntoTilesCS, "/Engine/Private/Lumen/LumenSceneDirectLightingCulling.usf", "SpliceCardPagesIntoTilesCS", SF_Compute);
 
-class FInitializeCardTileIndirectArgsCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FInitializeCardTileIndirectArgsCS)
-	SHADER_USE_PARAMETER_STRUCT(FInitializeCardTileIndirectArgsCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDispatchCardTilesIndirectArgs)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTileAllocator)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static uint32 GetGroupSize()
-	{
-		return 64;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FInitializeCardTileIndirectArgsCS, "/Engine/Private/Lumen/LumenSceneDirectLightingCulling.usf", "InitializeCardTileIndirectArgsCS", SF_Compute)
-
 void Lumen::SpliceCardPagesIntoTiles(
 	FRDGBuilder& GraphBuilder,
 	const FGlobalShaderMap* GlobalShaderMap,
@@ -383,9 +350,8 @@ void Lumen::SpliceCardPagesIntoTiles(
 	const uint32 MaxLightTilesTilesY = FMath::DivideAndRoundUp<uint32>(CardUpdateContext.UpdateAtlasSize.Y, Lumen::CardTileSize);
 	const uint32 MaxLightTiles = MaxLightTilesTilesX * MaxLightTilesTilesY;
 
-	FRDGBufferRef CardTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.CardTileAllocator"));
+	FRDGBufferRef CardTileAllocator = CardUpdateContext.CardTileAllocator;
 	FRDGBufferRef CardTiles = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxLightTiles), TEXT("Lumen.CardTiles"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CardTileAllocator), 0, ComputePassFlags);
 
 	// Splice card pages into card tiles
 	{
@@ -408,65 +374,10 @@ void Lumen::SpliceCardPagesIntoTiles(
 			FLumenCardUpdateContext::EIndirectArgOffset::ThreadPerTile);
 	}
 
-	// Setup indirect args for card tile processing
-	FRDGBufferRef DispatchCardTilesIndirectArgs = GraphBuilder.CreateBuffer(
-		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((uint32)ELumenDispatchCardTilesIndirectArgsOffset::Num),
-		TEXT("Lumen.DispatchCardTilesIndirectArgs"));
-	{
-		FInitializeCardTileIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitializeCardTileIndirectArgsCS::FParameters>();
-		PassParameters->RWDispatchCardTilesIndirectArgs = GraphBuilder.CreateUAV(DispatchCardTilesIndirectArgs);
-		PassParameters->CardTileAllocator = GraphBuilder.CreateSRV(CardTileAllocator);
-
-		auto ComputeShader = GlobalShaderMap->GetShader<FInitializeCardTileIndirectArgsCS>();
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("InitializeCardTileIndirectArgs"),
-			ComputePassFlags,
-			ComputeShader,
-			PassParameters,
-			FIntVector(1, 1, 1));
-	}
-
 	OutCardTileUpdateContext.CardTileAllocator = CardTileAllocator;
 	OutCardTileUpdateContext.CardTiles = CardTiles;
-	OutCardTileUpdateContext.DispatchCardTilesIndirectArgs = DispatchCardTilesIndirectArgs;
+	OutCardTileUpdateContext.DispatchCardTilesIndirectArgs = CardUpdateContext.DispatchCardTilesIndirectArgs;
 }
-
-class FCalculateCardTileDepthRangesCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FCalculateCardTileDepthRangesCS);
-	SHADER_USE_PARAMETER_STRUCT(FCalculateCardTileDepthRangesCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		RDG_BUFFER_ACCESS(IndirectArgBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardTileDepthRanges)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTileAllocator)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTiles)
-	END_SHADER_PARAMETER_STRUCT()
-
-	using FPermutationDomain = TShaderPermutationDomain<>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-
-	static int32 GetGroupSize()
-	{
-		return Lumen::CardTileSize;
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FCalculateCardTileDepthRangesCS, "/Engine/Private/Lumen/LumenSceneDirectLightingCulling.usf", "CalculateCardTileDepthRangesCS", SF_Compute);
 
 class FBuildLightTilesCS : public FGlobalShader
 {
@@ -485,7 +396,6 @@ class FBuildLightTilesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLightTileOffsetNumPerCardTile)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTileAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTiles)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTileDepthRanges)
 		SHADER_PARAMETER(uint32, CullToCardTileDepthRange)
 		SHADER_PARAMETER(uint32, MaxLightsPerTile)
 		SHADER_PARAMETER(uint32, NumLights)
@@ -498,17 +408,11 @@ class FBuildLightTilesCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FMaxLightSamples : SHADER_PERMUTATION_SPARSE_INT("MAX_LIGHT_SAMPLES", 1, 2, 4, 8, 16, 32);
-	class FOneGroupPerTile : SHADER_PERMUTATION_BOOL("ONE_GROUP_PER_TILE");
 	class FWaveOpWaveSize : SHADER_PERMUTATION_SPARSE_INT("WAVE_OP_WAVE_SIZE", 0, 32, 64);
-	using FPermutationDomain = TShaderPermutationDomain<FMaxLightSamples, FOneGroupPerTile, FWaveOpWaveSize>;
+	using FPermutationDomain = TShaderPermutationDomain<FMaxLightSamples, FWaveOpWaveSize>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		if (!PermutationVector.Get<FOneGroupPerTile>())
-		{
-			PermutationVector.Set<FWaveOpWaveSize>(0);
-		}
-
 		return PermutationVector;
 	}
 
@@ -749,13 +653,16 @@ class FLumenCardBatchDirectLightingCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTiles)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LightTileOffsetNumPerCardTile)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LightTilesPerCardTile)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, IndirectLightingAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWDirectLightingAtlas)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWFinalLightingAtlas)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint4>, RWTileShadowDownsampleFactorAtlas)
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		SHADER_PARAMETER(float, CachedLightingPreExposure)
+		SHADER_PARAMETER(float, DiffuseColorBoost)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FMultiView : SHADER_PERMUTATION_BOOL("HAS_MULTIPLE_VIEWS");
@@ -934,35 +841,6 @@ class FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS : pu
 };
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS, TEXT("/Engine/Private/Lumen/LumenSceneDirectLightingShadowMask.usf"), TEXT("LumenSceneDirectLightingShadowMaskFromLightAttenuationCS"), SF_Compute);
-
-class FInitShadowTraceIndirectArgsCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FInitShadowTraceIndirectArgsCS)
-	SHADER_USE_PARAMETER_STRUCT(FInitShadowTraceIndirectArgsCS, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWShadowTraceIndirectArgs)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ShadowTraceAllocator)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return DoesPlatformSupportLumenGI(Parameters.Platform);
-	}
-
-	static uint32 GetGroupSize()
-	{
-		return 64;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FInitShadowTraceIndirectArgsCS, "/Engine/Private/Lumen/LumenSceneDirectLightingSoftwareRayTracing.usf", "InitShadowTraceIndirectArgsCS", SF_Compute)
 
 class FLumenSceneDirectLightingTraceDistanceFieldShadowsCS : public FGlobalShader
 {
@@ -1208,6 +1086,7 @@ void CullMeshObjectsForLightCards(
 static void RenderDirectLightIntoLumenCardsBatched(
 	FRDGBuilder& GraphBuilder,
 	const TArray<FViewInfo>& Views,
+	const FLumenSceneData& LumenSceneData,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	TRDGUniformBufferRef<FLumenCardScene> LumenCardSceneUniformBuffer,
 	const LumenSceneDirectLighting::FLightDataParameters& LumenLightData,
@@ -1229,10 +1108,13 @@ static void RenderDirectLightIntoLumenCardsBatched(
 	PassParameters->CardTiles = CardTilesSRV;
 	PassParameters->LightTileOffsetNumPerCardTile = LightTileOffsetNumPerCardTileSRV;
 	PassParameters->LightTilesPerCardTile = LightTilesPerCardTileSRV;
+	PassParameters->IndirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
 	PassParameters->RWDirectLightingAtlas = DirectLightingAtlasUAV;
+	PassParameters->RWFinalLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.FinalLightingAtlas);
 	PassParameters->RWTileShadowDownsampleFactorAtlas = GraphBuilder.CreateUAV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32G32B32A32_UINT);
 	PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 	PassParameters->CachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
+	PassParameters->DiffuseColorBoost = 1.0f / FMath::Max(Views[0].FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
 
 	int32 NumViewOrigins = FrameTemporaries.ViewOrigins.Num();
 	for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
@@ -1795,6 +1677,7 @@ static void CullDirectLightingTiles(
 	const LumenSceneDirectLighting::FLightDataParameters& LumenLightData,
 	FLightTileCullContext& CullContext,
 	FLumenCardTileUpdateContext& CardTileUpdateContext,
+	FRDGBufferRef ShadowTraceAllocator,
 	ERDGPassFlags ComputePassFlags)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "CullTiles %d lights", GatheredLights.Num());
@@ -1808,50 +1691,47 @@ static void CullDirectLightingTiles(
 	const uint32 MaxLightsPerTile = FMath::RoundUpToPowerOfTwo(FMath::Clamp(CVarLumenDirectLightingMaxLightsPerTile.GetValueOnRenderThread(), 1, 32));
 	const uint32 MaxCulledCardTiles = MaxLightsPerTile * MaxLightTiles;
 
-	Lumen::SpliceCardPagesIntoTiles(GraphBuilder, GlobalShaderMap, CardUpdateContext, LumenCardSceneUniformBuffer, CardTileUpdateContext, ComputePassFlags);
-
-	const bool bCullToCardTileDepthRange = CVarLumenDirectLightingCullToTileDepthRange.GetValueOnRenderThread() != 0;
-
-	FRDGBufferRef CardTileDepthRanges = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), bCullToCardTileDepthRange ? MaxLightTiles : 1), TEXT("Lumen.CardTileDepthRanges"));
-	FRDGBufferRef CardTileAllocator = CardTileUpdateContext.CardTileAllocator;
-	FRDGBufferRef CardTiles = CardTileUpdateContext.CardTiles;
-	FRDGBufferRef DispatchCardTilesIndirectArgs = CardTileUpdateContext.DispatchCardTilesIndirectArgs;
-
-	// Calculate min and max card tile depth for better light culling
-	if (bCullToCardTileDepthRange)
-	{
-		FCalculateCardTileDepthRangesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCalculateCardTileDepthRangesCS::FParameters>();
-		PassParameters->IndirectArgBuffer = DispatchCardTilesIndirectArgs;
-		PassParameters->View = Views[0].ViewUniformBuffer;
-		PassParameters->LumenCardScene = LumenCardSceneUniformBuffer;
-		PassParameters->RWCardTileDepthRanges = GraphBuilder.CreateUAV(CardTileDepthRanges);
-		PassParameters->CardTileAllocator = GraphBuilder.CreateSRV(CardTileAllocator);
-		PassParameters->CardTiles = GraphBuilder.CreateSRV(CardTiles);
-
-		auto ComputeShader = GlobalShaderMap->GetShader<FCalculateCardTileDepthRangesCS>();
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("CalculateCardTileDepthRanges"),
-			ComputePassFlags,
-			ComputeShader,
-			PassParameters,
-			DispatchCardTilesIndirectArgs,
-			(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile);
-	}
-
 	FRDGBufferRef LightTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.DirectLighting.LightTileAllocator"));
 	FRDGBufferRef LightTiles = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(2 * sizeof(uint32), MaxCulledCardTiles), TEXT("Lumen.DirectLighting.LightTiles"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LightTileAllocator), 0, ComputePassFlags);
 
 	FRDGBufferRef LightTileAllocatorPerLight = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumLightsRoundedUp), TEXT("Lumen.DirectLighting.LightTileAllocatorPerLight"));
 	FRDGBufferRef LightTileOffsetsPerLight = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumLightsRoundedUp), TEXT("Lumen.DirectLighting.LightTileOffsetsPerLight"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LightTileAllocatorPerLight), 0, ComputePassFlags);
-
+	
 	// Used to figure out the offset to store light tiles for each card tile
 	FRDGBufferRef LightTileAllocatorForPerCardTileDispatch = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.DirectLighting.LightTileAllocatorForPerCardTileDispatch"));
 	FRDGBufferRef LightTileOffsetNumPerCardTile = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxLightTiles), TEXT("Lumen.DirectLighting.LightTileOffsetNumPerCardTile"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LightTileAllocatorForPerCardTileDispatch), 0, ComputePassFlags);
+	
+	FRDGBufferRef CompactedLightTileAllocatorPerLight = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumLightsRoundedUp), TEXT("Lumen.DirectLighting.CompactedLightTileAllocatorPerLight"));
+
+	FRDGBufferUAVRef BatchedBarrierBufferUAVs[] =
+	{
+		GraphBuilder.CreateUAV(LightTileAllocator, ERDGUnorderedAccessViewFlags::SkipBarrier),
+		GraphBuilder.CreateUAV(LightTileAllocatorPerLight, ERDGUnorderedAccessViewFlags::SkipBarrier),
+		GraphBuilder.CreateUAV(LightTileAllocatorForPerCardTileDispatch, ERDGUnorderedAccessViewFlags::SkipBarrier),
+		GraphBuilder.CreateUAV(CompactedLightTileAllocatorPerLight, ERDGUnorderedAccessViewFlags::SkipBarrier),
+		ShadowTraceAllocator ? GraphBuilder.CreateUAV(ShadowTraceAllocator, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr,
+	};
+
+	// There will be an indirect arg barrier before SpliceCardPagesIntoTiles so batch aliasing barriers here to avoid multiple barriers
+	AddBarrierPass(GraphBuilder, ComputePassFlags, BatchedBarrierBufferUAVs);
+
+	Lumen::SpliceCardPagesIntoTiles(GraphBuilder, GlobalShaderMap, CardUpdateContext, LumenCardSceneUniformBuffer, CardTileUpdateContext, ComputePassFlags);
+
+	for (int32 UAVIndex = 0; UAVIndex < UE_ARRAY_COUNT(BatchedBarrierBufferUAVs); ++UAVIndex)
+	{
+		FRDGBufferUAVRef BuffferUAV = BatchedBarrierBufferUAVs[UAVIndex];
+
+		if (BuffferUAV)
+		{
+			AddClearUAVPass(GraphBuilder, BuffferUAV, 0, ComputePassFlags);
+		}
+	}
+
+	const bool bCullToCardTileDepthRange = CVarLumenDirectLightingCullToTileDepthRange.GetValueOnRenderThread() != 0;
+
+	FRDGBufferRef CardTileAllocator = CardTileUpdateContext.CardTileAllocator;
+	FRDGBufferRef CardTiles = CardTileUpdateContext.CardTiles;
+	FRDGBufferRef DispatchCardTilesIndirectArgs = CardTileUpdateContext.DispatchCardTilesIndirectArgs;
 
 	// Build a list of light tiles for future processing
 	{
@@ -1867,7 +1747,6 @@ static void CullDirectLightingTiles(
 		PassParameters->RWLightTileOffsetNumPerCardTile = GraphBuilder.CreateUAV(LightTileOffsetNumPerCardTile);
 		PassParameters->CardTileAllocator = GraphBuilder.CreateSRV(CardTileAllocator);
 		PassParameters->CardTiles = GraphBuilder.CreateSRV(CardTiles);
-		PassParameters->CardTileDepthRanges = bCullToCardTileDepthRange ? GraphBuilder.CreateSRV(CardTileDepthRanges) : PassParameters->CardTiles;
 		PassParameters->CullToCardTileDepthRange = bCullToCardTileDepthRange ? 1 : 0;
 		PassParameters->MaxLightsPerTile = MaxLightsPerTile;
 		PassParameters->NumLights = GatheredLights.Num();
@@ -1885,7 +1764,6 @@ static void CullDirectLightingTiles(
 			GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 		}
 
-		const bool bOneGroupPerTile = CVarLumenDirectLightingBuildLightTilesOneGroupPerTile.GetValueOnRenderThread();
 		int32 WaveOpWaveSize = 0;
 
 		if (Lumen::UseWaveOps(Views[0].GetShaderPlatform()))
@@ -1903,7 +1781,6 @@ static void CullDirectLightingTiles(
 
 		FBuildLightTilesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FBuildLightTilesCS::FMaxLightSamples>(MaxLightsPerTile);
-		PermutationVector.Set<FBuildLightTilesCS::FOneGroupPerTile>(bOneGroupPerTile);
 		PermutationVector.Set<FBuildLightTilesCS::FWaveOpWaveSize>(WaveOpWaveSize);
 		PermutationVector = FBuildLightTilesCS::RemapPermutation(PermutationVector);
 
@@ -1911,12 +1788,12 @@ static void CullDirectLightingTiles(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("BuildLightTiles MaxLightsPerTile=%d GroupPerTile=%d", MaxLightsPerTile, bOneGroupPerTile ? 1 : 0),
+			RDG_EVENT_NAME("BuildLightTiles MaxLightsPerTile=%d", MaxLightsPerTile),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			DispatchCardTilesIndirectArgs,
-			bOneGroupPerTile ? (uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile : (uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneThreadPerCardTile);
+			(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile);
 	}
 
 	// Compute prefix sum for card tile array
@@ -1992,8 +1869,6 @@ static void CullDirectLightingTiles(
 	// Compact card tile array
 	{
 		FRDGBufferRef CompactedLightTiles = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(2 * sizeof(uint32), MaxCulledCardTiles), TEXT("Lumen.DirectLighting.CompactedLightTiles"));
-		FRDGBufferRef CompactedLightTileAllocatorPerLight = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumLightsRoundedUp), TEXT("Lumen.DirectLighting.CompactedLightTileAllocatorPerLight"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CompactedLightTileAllocatorPerLight), 0, ComputePassFlags);
 
 		FCompactLightTilesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompactLightTilesCS::FParameters>();
 		PassParameters->IndirectArgBuffer = DispatchLightTilesIndirectArgs;
@@ -2074,7 +1949,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 		bAnyLumenActive |= ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	}
 
-	if (!bAnyLumenActive || CVarLumenLumenSceneDirectLighting.GetValueOnRenderThread() == 0)
+	if (!bAnyLumenActive || CVarLumenLumenSceneDirectLighting.GetValueOnRenderThread() == 0 || LumenWorldCache::IsEnabled(ViewFamily))
 	{
 		return;
 	}
@@ -2089,7 +1964,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 	{
 		SCOPED_NAMED_EVENT_TEXT("GatherLumenLights", FColor::Green);
 
-		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracedDirectLighting(ViewFamily);
+		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracing(ViewFamily);
 		const bool bUseBatchedShadows = CVarLumenDirectLightingBatchShadows.GetValueOnAnyThread() != 0;
 		const bool bUseLightTilesPerLightType = LumenSceneDirectLighting::UseLightTilesPerLightType();
 		constexpr int32 NumLightTypes = (int32)ELumenLightType::MAX;
@@ -2351,7 +2226,7 @@ static void AddLumenSceneDirectLightingStatsPass(
 	PassParameters->UpdateAtlasSize = CardUpdateContext.UpdateAtlasSize;
 	PassParameters->MaxUpdateTiles = CardUpdateContext.MaxUpdateTiles;
 	PassParameters->UpdateFactor = CardUpdateContext.UpdateFactor;
-	PassParameters->bHWRT = Lumen::UseHardwareRayTracedDirectLighting(*View.Family) ? 1u : 0u;
+	PassParameters->bHWRT = Lumen::UseHardwareRayTracing(*View.Family) ? 1u : 0u;
 
 	PassParameters->NumBatchedLights = LightingTaskData->GatheredLights.Num() - LightingTaskData->StandaloneLightIndices.Num();
 	PassParameters->NumStandaloneLights = LightingTaskData->StandaloneLightIndices.Num();
@@ -2381,11 +2256,6 @@ static void AddLumenSceneDirectLightingStatsPass(
 		PassParameters,
 		FIntVector(1,1,1));
 }
-
-///////////////////////////////////////////////////////////////////////////////////////////////////
-
-// Stochastic direct lighting
-#include "LumenSceneDirectLightingStochastic.inl"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -2426,18 +2296,29 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 		LumenLightData.LumenPackedLights = GraphBuilder.CreateSRV(LumenPackedLights);
 		LumenLightData.LumenLightInfluenceSpheres = GraphBuilder.CreateSRV(LumenLightInfluenceSpheres);
 
-		const bool bUseHardwareRayTracedDirectLighting = Lumen::UseHardwareRayTracedDirectLighting(ViewFamily);
+		const bool bUseHardwareRayTracedDirectLighting = Lumen::UseHardwareRayTracing(ViewFamily);
 
-		// Experimental Stochastic lighting path.
-		if (LumenSceneDirectLighting::UseStochasticLighting(ViewFamily))
+		FRDGBufferRef ShadowTraceAllocator = nullptr;
+		if (bUseHardwareRayTracedDirectLighting)
 		{
-			ComputeStochasticLighting(GraphBuilder, Scene, Views[0], FrameTemporaries, LightingTaskData, CardUpdateContext, ComputePassFlags, LumenLightData);
-			return;
+			ShadowTraceAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.DirectLighting.ShadowTraceAllocator"));
 		}
 
 		FLightTileCullContext CullContext;
 		FLumenCardTileUpdateContext CardTileUpdateContext;
-		CullDirectLightingTiles(GraphBuilder, Views, FrameTemporaries, CardUpdateContext, LumenCardSceneUniformBuffer, GatheredLights, LightingTaskData->StandaloneLightIndices, LumenLightData, CullContext, CardTileUpdateContext, ComputePassFlags);
+		CullDirectLightingTiles(
+			GraphBuilder,
+			Views,
+			FrameTemporaries,
+			CardUpdateContext,
+			LumenCardSceneUniformBuffer,
+			GatheredLights,
+			LightingTaskData->StandaloneLightIndices,
+			LumenLightData,
+			CullContext,
+			CardTileUpdateContext,
+			ShadowTraceAllocator,
+			ComputePassFlags);
 
 		// 8 bits per shadow mask texel. But if colored light function atlas is used, then 16bits per shadow mask texel.
 		const uint32 ShadowMaskTilesSizeFactor = GetLightFunctionAtlasFormat() > 0 ? 2 : 1;
@@ -2445,15 +2326,12 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 		FRDGBufferRef ShadowMaskTiles = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ShadowMaskTilesSize), TEXT("Lumen.DirectLighting.ShadowMaskTiles"));
 
 		// 1 uint per packed shadow trace
-		FRDGBufferRef ShadowTraceAllocator = nullptr;
 		FRDGBufferRef ShadowTraces = nullptr;
 		if (bUseHardwareRayTracedDirectLighting)
 		{
 			const uint32 MaxShadowTraces = FMath::Max(Lumen::CardTileSize * Lumen::CardTileSize * CullContext.MaxCulledCardTiles, 1024u);
 
-			ShadowTraceAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Lumen.DirectLighting.ShadowTraceAllocator"));
 			ShadowTraces = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxShadowTraces), TEXT("Lumen.DirectLighting.ShadowTraces"));
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ShadowTraceAllocator), 0, ComputePassFlags);
 		}
 
 		// Compute shadow mask based on light attenuation (IES/LightFunction/Distance fall) to reduce need for shadow tracing done after.
@@ -2498,24 +2376,6 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 			}
 		}
 
-		FRDGBufferRef ShadowTraceIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.DirectLighting.CompactedShadowTraceIndirectArgs"));
-		if (ShadowTraceAllocator)
-		{
-			FInitShadowTraceIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitShadowTraceIndirectArgsCS::FParameters>();
-			PassParameters->RWShadowTraceIndirectArgs = GraphBuilder.CreateUAV(ShadowTraceIndirectArgs);
-			PassParameters->ShadowTraceAllocator = GraphBuilder.CreateSRV(ShadowTraceAllocator);
-
-			auto ComputeShader = Views[0].ShaderMap->GetShader<FInitShadowTraceIndirectArgsCS>();
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("InitShadowTraceIndirectArgs"),
-				ComputePassFlags,
-				ComputeShader,
-				PassParameters,
-				FIntVector(1, 1, 1));
-		}
-
 		// Offscreen shadowing
 		{
 			SCOPED_NAMED_EVENT_TEXT("Offscreen shadows", FColor::Green);
@@ -2541,16 +2401,13 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 
 				if (bUseHardwareRayTracedDirectLighting)
 				{
-					FLumenDirectLightingStochasticData StochasticData;
 					TraceLumenHardwareRayTracedDirectLightingShadows(
 						GraphBuilder,
 						Scene,
 						View,
 						OriginIndex,
 						FrameTemporaries,
-						StochasticData,
 						LumenLightData,
-						ShadowTraceIndirectArgs,
 						ShadowTraceAllocator,
 						ShadowTraces,
 						CullContext.LightTileAllocator,
@@ -2592,6 +2449,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 			RenderDirectLightIntoLumenCardsBatched(
 				GraphBuilder,
 				Views,
+				LumenSceneData,
 				FrameTemporaries,
 				LumenCardSceneUniformBuffer,
 				LumenLightData,
@@ -2604,16 +2462,6 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 				bHasRectLights,
 				ComputePassFlags);
 		}
-
-		// Update Final Lighting
-		Lumen::CombineLumenSceneLighting(
-			Scene,
-			MainView,
-			GraphBuilder,
-			FrameTemporaries,
-			CardUpdateContext,
-			CardTileUpdateContext,
-			ComputePassFlags);
 
 		// Draw direct lighting stats & Lumen cards/tiles
 		if (GetLumenLightingStatMode() == 3)

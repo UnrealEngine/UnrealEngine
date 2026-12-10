@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,7 +15,7 @@ namespace UE::ToolsetRegistry::Internal
 	FRegexPattern MakeNamePattern(const FString& Pattern);
 
 	/// Compile a list of pattern strings into FRegexPattern objects.
-	TArray<FRegexPattern> CompilePatterns(const TArray<FString>& PatternStrings);
+	TOOLSETREGISTRY_API TArray<FRegexPattern> CompilePatterns(const TArray<FString>& PatternStrings);
 
 	/// Returns true if Name passes the given block/allow filters. Block always wins.
 	/// An empty allow-list permits any name that isn't blocked; a non-empty allow-list

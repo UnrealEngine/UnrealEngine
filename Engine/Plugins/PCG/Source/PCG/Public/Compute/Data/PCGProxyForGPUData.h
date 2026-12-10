@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,6 +47,9 @@ public:
 	PCG_API virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override;
 	PCG_API virtual EPCGDataType GetUnderlyingDataType() const override;
 	PCG_API virtual FPCGDataTypeBaseId GetUnderlyingDataTypeId() const override;
+#if !NO_LOGGING
+	PCG_API virtual bool GetDescriptionString(const FPCGDescriptionParams& Params, FString* OutDescription) const override;
+#endif // !NO_LOGGING
 	//~End UPCGData interface
 
 	PCG_API virtual FIntVector4 GetNumElements() const;

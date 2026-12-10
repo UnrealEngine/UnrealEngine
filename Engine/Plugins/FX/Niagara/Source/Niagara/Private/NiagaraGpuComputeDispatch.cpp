@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraGpuComputeDispatch.h"
 
@@ -1034,7 +1035,7 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 		//-OPT: We should allocate all GPU free IDs together since they require a transition
 		if (ComputeContext->MainDataSet->RequiresPersistentIDs())
 		{
-			ComputeContext->MainDataSet->AllocateGPUFreeIDs(ComputeContext->CurrentMaxAllocateInstances_RT + 1, RHICmdList, FeatureLevel, ComputeContext->GetDebugSimName());
+			ComputeContext->MainDataSet->AllocateGPUFreeIDs(ComputeContext->CurrentMaxAllocateInstances_RT + 1, RHICmdList, ShaderPlatform, ComputeContext->GetDebugSimName());
 		}
 
 		// Allocate space for the buffers we need to perform ticking.  In cases of multiple ticks or multiple write stages we need 3 buffers (current rendered and two simulation buffers).
@@ -1175,13 +1176,16 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 	}
 
 	SubstratePublicGlobalUniformParams = UE::FXRenderingUtils::GetSubstratePublicGlobalUniformBuffer(GraphBuilder, SimulationSceneViews);
-	
-	FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
-	for (auto& DataManager : GpuDataManagers)
+
 	{
-		if (DataManager.Value)
+		UE::TScopeLock ScopeLock(ComputeManagerGuard);
+		FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+		for (auto& DataManager : GpuDataManagers)
 		{
-			DataManager.Value->PreTick(Context, TickStage);
+			if (DataManager.Value)
+			{
+				DataManager.Value->PreTick(Context, TickStage);
+			}
 		}
 	}
 
@@ -1294,7 +1298,7 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 
 					for (const TPair<FRHIUnorderedAccessView*, int32>& IDtoIndexBuffer : PreStageIDToIndexInit)
 					{
-						NiagaraFillGPUIntBuffer(RHICmdList, FeatureLevel, IDtoIndexBuffer.Key, IDtoIndexBuffer.Value, INDEX_NONE);
+						NiagaraFillGPUIntBuffer(RHICmdList, ShaderPlatform, IDtoIndexBuffer.Key, IDtoIndexBuffer.Value, INDEX_NONE);
 						IDToIndexTransitions.Emplace(IDtoIndexBuffer.Key, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute);
 					}
 					RHICmdList.Transition(IDToIndexTransitions);
@@ -1426,7 +1430,7 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 					{
 						SCOPED_DRAW_EVENT(RHICmdList, NiagaraGPUComputeClearFreeIDListSizes);
 						RHICmdList.Transition(FRHITransitionInfo(FreeIDListSizesBuffer.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
-						NiagaraFillGPUIntBuffer(RHICmdList, FeatureLevel, FreeIDListSizesBuffer.UAV, FreeIDListSizesBuffer.NumBytes / sizeof(uint32), 0);
+						NiagaraFillGPUIntBuffer(RHICmdList, ShaderPlatform, FreeIDListSizesBuffer.UAV, FreeIDListSizesBuffer.NumBytes / sizeof(uint32), 0);
 					}
 
 					// Update Free IDs
@@ -1443,7 +1447,7 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 						{
 							const FNiagaraGpuFreeIDUpdate& FreeIDUpdateInfo = FreeIDUpdates[iInstance];
 							SCOPED_DRAW_EVENTF(RHICmdList, NiagaraGPUComputeFreeIDsEmitter, TEXT("Update Free ID Buffer - %s"), FreeIDUpdateInfo.ComputeContext->GetDebugSimFName());
-							NiagaraComputeGPUFreeIDs(RHICmdList, FeatureLevel, FreeIDUpdateInfo.IDToIndexSRV, FreeIDUpdateInfo.NumAllocatedIDs, FreeIDUpdateInfo.FreeIDsUAV, FreeIDListSizesBuffer.UAV, iInstance);
+							NiagaraComputeGPUFreeIDs(RHICmdList, ShaderPlatform, FreeIDUpdateInfo.IDToIndexSRV, FreeIDUpdateInfo.NumAllocatedIDs, FreeIDUpdateInfo.FreeIDsUAV, FreeIDListSizesBuffer.UAV, iInstance);
 							TransitionsFreeIDs.Emplace(FreeIDUpdateInfo.FreeIDsUAV, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute);
 						}
 						RHICmdList.EndUAVOverlap(FreeIDListSizesBuffer.UAV);
@@ -1598,6 +1602,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 
 	// Setup our RDG UAV pool access
 	FNiagaraEmptyRDGUAVPoolScopedAccess RDGUAVPoolAccessScope(GetEmptyUAVPool());
+	FNiagaraEmptyUAVPoolScopedAccess UAVPoolAccessScope(GetEmptyUAVPool());
 
 	// Set Parameters
 	const FNiagaraShaderScriptParametersMetadata& NiagaraShaderParametersMetadata = InstanceData.Context->GPUScript_RT->GetScriptParametersMetadata_RT();
@@ -1693,21 +1698,28 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 	}
 
 	// Set Particle Output Buffer
-	if (SimStageData.Destination != nullptr)
 	{
-		DispatchParameters->RWOutputFloat = SimStageData.Destination->GetGPUBufferFloat().UAV;
-		DispatchParameters->RWOutputHalf = SimStageData.Destination->GetGPUBufferHalf().UAV;
-		DispatchParameters->RWOutputInt = SimStageData.Destination->GetGPUBufferInt().UAV;
-		DispatchParameters->RWIDToIndexTable = SimStageData.Destination->GetGPUIDToIndexTable().UAV;
-		DispatchParameters->ComponentBufferSizeWrite = SimStageData.Destination->GetFloatStride() / sizeof(float);
-	}
-	else
-	{
-		DispatchParameters->RWOutputFloat = nullptr;
-		DispatchParameters->RWOutputHalf = nullptr;
-		DispatchParameters->RWOutputInt = nullptr;
-		DispatchParameters->RWIDToIndexTable = nullptr;
-		DispatchParameters->ComponentBufferSizeWrite = 0;
+		FRHIUnorderedAccessView* OutputFloatUAV = nullptr;
+		FRHIUnorderedAccessView* OutputHalfUAV = nullptr;
+		FRHIUnorderedAccessView* OutputIntUAV = nullptr;
+		FRHIUnorderedAccessView* IDToIndexTableUAV = nullptr;
+		if (SimStageData.Destination != nullptr)
+		{
+			OutputFloatUAV = SimStageData.Destination->GetGPUBufferFloat().UAV.GetReference();
+			OutputHalfUAV = SimStageData.Destination->GetGPUBufferHalf().UAV.GetReference();
+			OutputIntUAV = SimStageData.Destination->GetGPUBufferInt().UAV.GetReference();
+			IDToIndexTableUAV = SimStageData.Destination->GetGPUIDToIndexTable().UAV.GetReference();
+			DispatchParameters->ComponentBufferSizeWrite = SimStageData.Destination->GetFloatStride() / sizeof(float);
+		}
+		else
+		{
+			DispatchParameters->ComponentBufferSizeWrite = 0;
+		}
+
+		DispatchParameters->RWOutputFloat = OutputFloatUAV ? OutputFloatUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_FLOAT, ENiagaraEmptyUAVType::Buffer);
+		DispatchParameters->RWOutputHalf = OutputHalfUAV ? OutputHalfUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R16F, ENiagaraEmptyUAVType::Buffer);
+		DispatchParameters->RWOutputInt = OutputIntUAV ? OutputIntUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_SINT, ENiagaraEmptyUAVType::Buffer);
+		DispatchParameters->RWIDToIndexTable = IDToIndexTableUAV ? IDToIndexTableUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_SINT, ENiagaraEmptyUAVType::Buffer);
 	}
 
 	// Set Compute Shader
@@ -2049,12 +2061,15 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 				}
 			}
 			
-			FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
-			for (auto& DataManager : GpuDataManagers)
 			{
-				if (DataManager.Value)
+				UE::TScopeLock ScopeLock(ComputeManagerGuard);
+				FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+				for (auto& DataManager : GpuDataManagers)
 				{
-					DataManager.Value->BeginFrame(Context);
+					if (DataManager.Value)
+					{
+						DataManager.Value->BeginFrame(Context);
+					}
 				}
 			}
 
@@ -2122,6 +2137,9 @@ void FNiagaraGpuComputeDispatch::PostInitViews(FRDGBuilder& GraphBuilder, TConst
 
 BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraGpuComputeDispatchParameters,)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+	// HWRT async traces (issued from EndFrame) bind these RDG buffers through raw RHI SRVs, so they must be declared here or RDG can split a transition across the trace dispatch.
+	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InlineRayTracingBindingData)
 END_SHADER_PARAMETER_STRUCT()
 
 static FNiagaraGpuComputeDispatchParameters *MakeParameters(FRDGBuilder& GraphBuilder, TRDGUniformBufferRef<FSceneUniformParameters> SceneUniformBufferRDG)
@@ -2139,25 +2157,30 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 
 	// If we are during a scene render cache the GDF information for any potential tick flushing
 	// This fixes issues with distance field collisions (for example) where we may be scrubbing backwards and are force to flush to avoid TDRs / RDG pass limits
-	// The alternative to this would be to query the FSceneInterface but we currently do not have a clean way to do this as the GDF clipmaps are built transiently plus the ViewStates do not exist
+	bool bGDFValidForPass = false;
 	if (IsOutsideSceneRenderer() == false)
 	{
 		if (const FGlobalDistanceFieldParameterData* SceneGDFData = UE::FXRenderingUtils::GetGlobalDistanceFieldParameterData(Views))
 		{
 			CachedGDFData.bCacheValid			= true;
-			CachedGDFData.PageAtlasTexture		= SceneGDFData->PageAtlasTexture;
-			CachedGDFData.CoverageAtlasTexture	= SceneGDFData->CoverageAtlasTexture;
-			CachedGDFData.PageObjectGridBuffer	= SceneGDFData->PageObjectGridBuffer;
-			CachedGDFData.PageTableTexture		= SceneGDFData->PageTableTexture;
-			CachedGDFData.MipTexture			= SceneGDFData->MipTexture;
+			CachedGDFData.ViewKey				= Views[0].GetViewKey();
 			CachedGDFData.GDFParameterData		= *SceneGDFData;
 		}
 		else
 		{
 			CachedGDFData						= FCachedDistanceFieldData();
 		}
+		bGDFValidForPass = CachedGDFData.bCacheValid;
 	}
-	TGuardValue<bool> GuardGDFValidForPass(CachedGDFData.bValidForPass, CachedGDFData.bCacheValid);
+	else if (CachedGDFData.bCacheValid)
+	{
+		bGDFValidForPass = UE::FXRenderingUtils::RefreshGlobalDistanceFieldResources(GetSceneInterface(), CachedGDFData.ViewKey, CachedGDFData.GDFParameterData);
+		if (bGDFValidForPass == false)
+		{
+			CachedGDFData					= FCachedDistanceFieldData();
+		}
+	}
+	TGuardValue<bool> GuardGDFValidForPass(CachedGDFData.bValidForPass, bGDFValidForPass);
 
 	// Cache view information which will be used if we have to flush simulation commands in the future
 	if ( bAllowGPUParticleUpdate && Views.IsValidIndex(0) )
@@ -2192,6 +2215,14 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 	}
 	{
 		auto PassParameters = MakeParameters(GraphBuilder, SceneUniformBufferRDG);
+#if RHI_RAYTRACING
+		// Mirrors FNiagaraAsyncGpuTraceProviderHwrt::IsAvailable
+		if (bAllowGPUParticleUpdate && !IsOutsideSceneRenderer() && RequiresRayTracingScene() && Views[0].bIsViewInfo && UE::FXRenderingUtils::RayTracing::HasRayTracingScene(*GetSceneInterface()))
+		{
+			PassParameters->TLAS = UE::FXRenderingUtils::RayTracing::GetRayTracingSceneViewRDG(*GetSceneInterface(), Views[0]);
+			PassParameters->InlineRayTracingBindingData = UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBufferRDG(GraphBuilder, *GetSceneInterface());
+		}
+#endif
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("Niagara::PostRenderFinish"),
 			PassParameters,
@@ -2240,12 +2271,15 @@ void FNiagaraGpuComputeDispatch::PostRenderOpaque(FRDGBuilder& GraphBuilder, TCo
 				}
 			}
 			
-			FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
-			for (auto& DataManager : GpuDataManagers)
 			{
-				if (DataManager.Value)
+				UE::TScopeLock ScopeLock(ComputeManagerGuard);
+				FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
+				for (auto& DataManager : GpuDataManagers)
 				{
-					DataManager.Value->EndFrame(Context);
+					if (DataManager.Value)
+					{
+						DataManager.Value->EndFrame(Context);
+					}
 				}
 			}
 		}
@@ -2399,8 +2433,8 @@ void FNiagaraGpuComputeDispatch::GenerateSortKeys(FRHICommandListImmediate& RHIC
 	SortAndCullPermutationVector.Set<FNiagaraSortKeyGenCS::FEnableCulling>(true);
 	SortAndCullPermutationVector.Set<FNiagaraSortKeyGenCS::FUseWaveOps>(bUseWaveOps);
 
-	TShaderMapRef<FNiagaraSortKeyGenCS> SortKeyGenCS(GetGlobalShaderMap(FeatureLevel), SortPermutationVector);
-	TShaderMapRef<FNiagaraSortKeyGenCS> SortAndCullKeyGenCS(GetGlobalShaderMap(FeatureLevel), SortAndCullPermutationVector);
+	TShaderMapRef<FNiagaraSortKeyGenCS> SortKeyGenCS(GetGlobalShaderMap(ShaderPlatform), SortPermutationVector);
+	TShaderMapRef<FNiagaraSortKeyGenCS> SortAndCullKeyGenCS(GetGlobalShaderMap(ShaderPlatform), SortAndCullPermutationVector);
 
 	FRWBuffer* CulledCountsBuffer = GPUInstanceCounterManager.AcquireCulledCountsBuffer(RHICmdList);
 

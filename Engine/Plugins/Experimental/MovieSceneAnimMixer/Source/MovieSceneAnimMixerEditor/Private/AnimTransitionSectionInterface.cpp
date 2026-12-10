@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimTransitionSectionInterface.h"
 
@@ -450,7 +451,7 @@ void FAnimTransitionSectionInterface::ChangeTransitionType(UClass* NewTransition
 
 	// Remove old transition
 	MixerTrack->Modify();
-	MixerTrack->RemoveSection(*OldTransition);
+	MixerTrack->UMovieSceneTrack::RemoveSection(*OldTransition);
 
 	UMovieSceneAnimTransitionSectionBase* NewTransition = MixerTrack->CreateTransitionSectionOfType(FromSection, ToSection, NewTransitionClass);
 	if (!NewTransition)

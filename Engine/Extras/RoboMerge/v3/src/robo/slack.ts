@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import * as request from '../common/request';
 import { ContextualLogger } from '../common/logger';
@@ -50,7 +51,7 @@ export interface SlackInteractivePayload {
 	type: 'block_actions' | 'view_submission'
 	user: { id: string; name: string }
 	channel?: { id: string }
-	message?: { ts: string }
+	message?: { ts: string; thread_ts?: string }
 	response_url?: string
 	// block_actions
 	actions?: SlackInteractiveAction[]
@@ -329,24 +330,14 @@ export class Slack {
 		return this.post('views.open', {trigger_id: triggerId, view: JSON.stringify(view)}, true)
 	}
 
+	async updateModal(viewId: string, view: any) {
+		return this.post('views.update', {view_id: viewId, view: JSON.stringify(view)}, true)
+	}
+
 	private makeArgs(message: SlackMessage) {
 		const args: {[arg: string]: any} = {}
 
-		// markdown disabled to allow custom links
-		// (seems can't have both a link and a user @ without looking up user ids)
-		const attch: any = {color: message.style || 'good', text: message.text}
-		args.attachments = [attch]
-
-		// Add any explicit attachments
-		if (message.attachments) {
-			args.attachments = args.attachments.concat(message.attachments)
-		}
-
-		// Block Kit blocks are passed at the top level, not inside attachments.
-		// Pass explicitly even when empty so chat.update clears existing blocks.
-		if (message.blocks !== undefined) {
-			args.blocks = message.blocks
-		}
+		const attch: any = {color: message.style || 'good'}
 
 		const SKIP_ATTACHMENT_KEYS = new Set(['style', 'attachments', 'blocks'])
 		const opts = message as unknown as {[key: string]: any}
@@ -355,8 +346,28 @@ export class Slack {
 				args[key] = opts[key]
 			}
 			else if (!SKIP_ATTACHMENT_KEYS.has(key)) {
-				attch[key] = opts[key]
+				const v = opts[key]
+				if (v) {
+					attch[key] = v
+				}
 			}
+		}
+
+		// An attachment with only color (no real content) renders as "No preview available"
+		// on mobile Slack — skip it for blocks-only messages.
+		if (Object.keys(attch).length > 1) {
+			args.attachments = [attch]
+		}
+
+		// Add any explicit attachments
+		if (message.attachments) {
+			args.attachments = (args.attachments || []).concat(message.attachments)
+		}
+
+		// Block Kit blocks are passed at the top level, not inside attachments.
+		// Pass explicitly even when empty so chat.update clears existing blocks.
+		if (message.blocks !== undefined) {
+			args.blocks = message.blocks
 		}
 
 		// parse=client doesn't allow custom links (can't seem to specify it just for main message)

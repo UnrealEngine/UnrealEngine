@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SDetailsView.h"
 
@@ -19,6 +20,7 @@
 #include "PropertyEditorCommands.h"
 #include "PropertyEditorHelpers.h"
 #include "SDetailNameArea.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "Styling/StyleColors.h"
 #include "Templates/UnrealTemplate.h"
 #include "UserInterface/PropertyDetails/PropertyDetailsUtilities.h"
@@ -579,6 +581,8 @@ EVisibility SDetailsView::GetActorNameAreaVisibility() const
 void SDetailsView::ForceRefresh()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SDetailsView::ForceRefresh");
+	
+	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScope(ScopeRow);
 
 	ClearPendingRefreshTimer();
 

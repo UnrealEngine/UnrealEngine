@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,13 +22,17 @@ class AActor;
 struct FAssetData;
 class FLevelEditorViewportClient;
 class SHorizontalBox;
+class UMovieScene;
 class UTickableTransformConstraint;
+struct FMovieSceneChannelMetaData;
 
 namespace UE::Sequencer { struct FAddKeyResult; }
 
 /**
  * Tools for animatable transforms
  */
+class FSequencerSwitchBoundaryTracker;
+
 class F3DTransformTrackEditor
 	: public FKeyframeTrackEditor<UMovieScene3DTransformTrack>, public FEditorUndoClient
 {
@@ -68,7 +73,9 @@ public:
 	virtual void BuildObjectBindingColumnWidgets(TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox, const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding, const UE::Sequencer::FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
 	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindinsg, const UClass* ObjectClass) override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface( UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding ) override;
+	virtual void OnInitialize() override;
 	virtual void OnRelease() override;
+	virtual void Tick(float DeltaTime) override;
 	virtual bool SupportsType( TSubclassOf<UMovieSceneTrack> Type ) const override;
 	virtual void BuildTrackContextMenu( FMenuBuilder& MenuBuilder, UMovieSceneTrack* Track ) override;
 	virtual bool HasTransformKeyBindings() const override { return true; }
@@ -232,4 +239,20 @@ private:
 
 	/** Set of delegate handles we have added delegate's too, need to clear them*/
 	TSet<FDelegateHandle> ConstraintHandlesToClear;
+
+	/** Sections this editor bound constraint delegates on; ClearOutConstraintDelegates unbinds them. */
+	TSet<TWeakObjectPtr<UMovieScene3DTransformSection>> SectionsToClear;
+
+	/** Owns constraint switch-boundary knowledge + edit detection for this track editor (component handles). */
+	TSharedPtr<FSequencerSwitchBoundaryTracker> BoundaryTracker;
+
+	/**
+	 * In-transaction, post-edit signal for direct value edits (curve editor / keyframe spinbox) so the boundary
+	 * tracker can repair constraint boundaries on component transform sections. Mirrors the Control Rig editor.
+	 */
+	void OnChannelChanged(const TArray<FFrameNumber>& Frames, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection);
+	FDelegateHandle OnChannelChangedHandle;
+	FDelegateHandle OnMovieSceneChannelChangedHandle;
+	/** The movie scene OnMovieSceneChannelChangedHandle is bound on. */
+	TWeakObjectPtr<UMovieScene> ChannelChangedMovieScene;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BinkMediaPlayerPrivate.h"
 #include "egttypes.h"
@@ -103,7 +104,7 @@ BINKMEDIAPLAYER_API FBinkTextures* FBinkTextures::CreateCPU(HBINK bink, void* us
 	textures->SetDrawCorners(0, 0, 1, 0, 0, 1);
 	textures->SetSourceRect(0, 0, 1, 1);
 	textures->SetAlphaSettings(1, 0);
-	textures->SetHDRSettings(0, 1.0f, 80);
+	textures->SetHDRSettings(0, 1.0f, 80, EBinkHDRColorConvert::AsStored);
 
 	return textures;
 }
@@ -125,11 +126,12 @@ void FBinkTextures::EnsureGpuTextures()
 	EPixelFormat Format  = PF_R8;
 	ETextureCreateFlags TexFlags = TexCreate_NoTiling;
 
+	// The picture's size, not the padded decode buffers': the clamping samplers then stop at the picture's edge.
 	const FRHITextureCreateDesc YADesc =
-		FRHITextureCreateDesc::Create2D(TEXT("BINK"), YABufferWidth, YABufferHeight, Format)
+		FRHITextureCreateDesc::Create2D(TEXT("BINK"), video_width, video_height, Format)
 		.SetFlags(TexFlags);
 	const FRHITextureCreateDesc ChDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("BINK"), ChBufferWidth, ChBufferHeight, Format)
+		FRHITextureCreateDesc::Create2D(TEXT("BINK"), GetChromaPictureWidth(), GetChromaPictureHeight(), Format)
 		.SetFlags(TexFlags);
 
 	for (int i = 0; i < BINKMAXFRAMEBUFFERS; ++i)
@@ -210,11 +212,11 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 	consts->tex2 = BinkRegisterExternalTexture(BinkGraphBuilder, cBtexture[Idx], TEXT("BinkCb"));
 	consts->tex3 = BinkRegisterExternalTexture(BinkGraphBuilder, hasAPlane ? Atexture[Idx] : Ytexture[Idx], TEXT("BinkA"));
 	consts->tex4 = BinkRegisterExternalTexture(BinkGraphBuilder, hasHPlane ? Htexture[Idx] : Ytexture[Idx], TEXT("BinkH"));
-	consts->samp0 = TStaticSamplerState<SF_Bilinear>::GetRHI();
-	consts->samp1 = TStaticSamplerState<SF_Bilinear>::GetRHI();
-	consts->samp2 = TStaticSamplerState<SF_Bilinear>::GetRHI();
-	consts->samp3 = TStaticSamplerState<SF_Bilinear>::GetRHI();
-	consts->samp4 = TStaticSamplerState<SF_Bilinear>::GetRHI();
+	consts->samp0 = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	consts->samp1 = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	consts->samp2 = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	consts->samp3 = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	consts->samp4 = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	if (draw_type == 3)
 	{
@@ -244,7 +246,8 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 			consts->crc.X = Info.cs0;
 			consts->crc.Y = exposure;
 			consts->crc.Z = out_luma;
-			consts->crc.W = 0;
+			// the color conversion Bink.usf does: 1 = Rec.2020 to Rec.709, -1 = Rec.709 to Rec.2020, 0 = none
+			consts->crc.W = (color_convert == EBinkHDRColorConvert::Rec2020ToRec709) ? 1.0f : ((color_convert == EBinkHDRColorConvert::Rec709ToRec2020) ? -1.0f : 0.0f);
 			consts->cbc.X = Info.cs1;
 			consts->cbc.Y = Info.cs2;
 			consts->cbc.Z = Info.cs3;
@@ -282,10 +285,12 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 	consts->xy_xform1.W = 0.0f;
 
 	{
-		F32 luma_u   = (F32)video_width        / (F32)YABufferWidth;
-		F32 luma_v   = (F32)video_height       / (F32)YABufferHeight;
-		F32 chroma_u = (F32)(video_width  / 2) / (F32)ChBufferWidth;
-		F32 chroma_v = (F32)(video_height / 2) / (F32)ChBufferHeight;
+		// The textures are the picture's size, so the luma coordinates are the source rectangle's own. A chroma
+		// texture is half the picture rounded up: with an odd size its last texel reaches half a texel past the picture.
+		F32 luma_u   = 1.0f;
+		F32 luma_v   = 1.0f;
+		F32 chroma_u = ((F32)video_width  * 0.5f) / (F32)GetChromaPictureWidth();
+		F32 chroma_v = ((F32)video_height * 0.5f) / (F32)GetChromaPictureHeight();
 
 		consts->uv_xform0.X = (u1 - u0) * luma_u;
 		consts->uv_xform0.Y = 0.0f;
@@ -312,7 +317,7 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 	FBinkDrawYCbCrPS::FParameters* ycbcr_params = BinkGraphBuilder.AllocParameters<FBinkDrawYCbCrPS::FParameters>();
 	ycbcr_params->BinkParameters = *consts;
 
-	auto* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	auto* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FBinkDrawVS> DrawVS(ShaderMap);
 
 	FBinkDrawICtCpPS::FPermutationDomain ictcp_pv;
@@ -333,8 +338,9 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 		ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass,
 		[&](FRHICommandListImmediate& RHICmdList)
 		{
-			FUpdateTextureRegion2D region_YAH(0, 0, 0, 0, YABufferWidth, YABufferHeight);
-			FUpdateTextureRegion2D region_Ch(0, 0, 0, 0,  ChBufferWidth,  ChBufferHeight);
+			// The picture's part of each decode buffer: the buffers' rows are their padded width apart (the pitch).
+			FUpdateTextureRegion2D region_YAH(0, 0, 0, 0, (uint32)video_width, (uint32)video_height);
+			FUpdateTextureRegion2D region_Ch(0, 0, 0, 0,  GetChromaPictureWidth(),  GetChromaPictureHeight());
 
 			RHICmdList.UpdateTexture2D(Ytexture[Idx],  0, region_YAH, YABufferWidth, (uint8*)Luma[Idx]);
 			RHICmdList.UpdateTexture2D(cRtexture[Idx], 0, region_Ch,  ChBufferWidth,  (uint8*)cR[Idx]);
@@ -352,6 +358,10 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 			FRHIRenderPassInfo RPInfo(consts->RenderTargets[0].GetTexture()->GetRHI()->GetTexture2D(), MakeRenderTargetActions(RenderTargetLoadAction, ERenderTargetStoreAction::EStore));
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("BinkPass"));
 
+			// Not every RHI resets the viewport at BeginRenderPass (OpenGL keeps the previous pass's), so set it to the whole target.
+			const FIntPoint TargetSize = consts->RenderTargets[0].GetTexture()->Desc.Extent;
+			RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)TargetSize.X, (float)TargetSize.Y, 1.0f);
+
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
@@ -361,11 +371,12 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 			}
 			else if (draw_type == 1)
 			{
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_Zero>::GetRHI();
+				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 			}
 			else
 			{
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_Zero>::GetRHI();
+				// The alpha a blended draw leaves in the target is As + Ad * (1 - As), for straight and premultiplied alike.
+				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 			}
 
 			GraphicsPSOInit.RasterizerState   = TStaticRasterizerState<FM_Solid, CM_None, ERasterizerDepthClipMode::DepthClip, false>::GetRHI();
@@ -424,11 +435,12 @@ BINKMEDIAPLAYER_API void FBinkTextures::SetAlphaSettings(float InAlpha, int32 In
 	draw_flags = InDrawFlags & 0xF0000000;
 }
 
-BINKMEDIAPLAYER_API void FBinkTextures::SetHDRSettings(int32 InTonemap, float InExposure, int32 InOutNits)
+BINKMEDIAPLAYER_API void FBinkTextures::SetHDRSettings(int32 InTonemap, float InExposure, int32 InOutNits, EBinkHDRColorConvert InColorConvert)
 {
 	tonemap  = InTonemap;
 	exposure = InExposure;
 	out_luma = ((F32)InOutNits) / 80.f;
+	color_convert = InColorConvert;
 }
 
 BINKMEDIAPLAYER_API void FBinkTextures::SetRenderTarget(FRHITexture* rt, ERenderTargetLoadAction load_action)

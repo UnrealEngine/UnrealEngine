@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Security.Claims;
 using EpicGames.Horde;
@@ -863,6 +864,197 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual(25, reports[1].CatastrophicFailureRate);
 			Assert.AreEqual(25, reports[1].RedundantErrorRate);
 			Assert.IsNull(reports[1].NotificationLastDate);
+		}
+
+		[TestMethod]
+		public async Task SessionReportTestV2IssueAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			string[] streamIds = new string[] { _mainStreamId.ToString(), _releaseStreamId.ToString() };
+
+			IJob job = CreateJob(_mainStreamId, 105, "Test Build", _graph);
+			IJobStep step = job.Batches[0].Steps[0];
+			IJob job2 = CreateJob(_releaseStreamId, 105, "Test Build", _graph);
+			IJobStep step2 = job2.Batches[0].Steps[0];
+			IJob job3 = CreateJob(_mainStreamId, 106, "Test Build", _graph);
+			IJobStep step3 = job3.Batches[0].Steps[0];
+			IJob job4 = CreateJob(_mainStreamId, 107, "Test Build", _graph);
+			IJobStep step4 = job4.Batches[0].Steps[0];
+
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines5));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			BsonDocument testData2 = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data2 = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData2.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data2.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+
+			await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
+			await TestDataCollectionV2.AddAsync(job2, step2, data.ToArray());
+
+			await TestDataService.TickForTestingAsync();
+
+			GetStreamTestsRequest streamRequest = new GetStreamTestsRequest() { StreamIds = streamIds.ToList() };
+			ActionResult<List<GetTestSessionStreamResponse>> streamResult = await TestDataController.GetTestStreamsV2Async(streamRequest);
+			Assert.IsNotNull(streamResult);
+			Assert.IsNotNull(streamResult.Value);
+			List<GetTestSessionStreamResponse> streams = streamResult.Value;
+			Assert.AreNotEqual(0, streams.Count);
+			Assert.AreEqual(1, streams[0].Tests.Count);
+
+			GetTestsRequest testRequest = new GetTestsRequest() { TestIds = streams[0].Tests.Select(t => t.Id).ToList() };
+			ActionResult<List<GetTestNameResponse>> testnameResult = await TestDataController.GetTestNameRefV2Async(testRequest);
+			Assert.IsNotNull(testnameResult);
+			Assert.IsNotNull(testnameResult.Value);
+			List<GetTestNameResponse> testnames = testnameResult.Value;
+			Assert.AreEqual(1, testnames.Count);
+			string testId = testnames[0].Id;
+
+			GetTestPhasesRequest phaseRequest = new GetTestPhasesRequest() { TestKeys = ["UE.Automation(Group:Editor) Lyra"] };
+			ActionResult<List<GetTestPhaseResponse>> phaseResult = await TestDataController.GetTestPhaseRefFromTestV2Async(phaseRequest);
+			Assert.IsNotNull(phaseResult);
+			Assert.IsNotNull(phaseResult.Value);
+			List<GetTestPhaseResponse> tests = phaseResult.Value;
+			Assert.AreEqual(1, tests.Count);
+			Assert.AreEqual(3, tests[0].Phases.Count);
+			GetPhaseResponse phase = tests[0].Phases.First(i => i.Name == "EditConditionParser.EvaluateBool");
+			string phaseId = phase.Id.ToString();
+
+			GetPhaseSessionsRequest sessionsRequest = new GetPhaseSessionsRequest() { StreamIds = streamIds.ToList(), PhaseIds = [phaseId] };
+			ActionResult<List<GetTestPhaseSessionResponse>> phaseSessionResult = await TestDataController.GetTestPhaseSessionsV2Async(sessionsRequest);
+			Assert.IsNotNull(phaseSessionResult);
+			Assert.IsNotNull(phaseSessionResult.Value);
+			List<GetTestPhaseSessionResponse> sessions = phaseSessionResult.Value;
+			Assert.AreEqual(2, sessions.Count);
+
+			Assert.IsNotNull(sessions[0].ErrorFingerprint);
+			string errorFingerprint = sessions[0].ErrorFingerprint!;
+			Assert.IsNotNull(sessions[0].MetadataId);
+			string metaId = sessions[0].MetadataId;
+
+			PatchTestIssueRequest issuePatchRequest = new PatchTestIssueRequest() { ErrorFingerprints = [errorFingerprint], Phases = [new IssuePhaseOccurenceEntry() { PhaseId = phaseId, TestId = testId }] };
+			ActionResult<PatchTestIssueResponse> issuePatchResult = await TestDataController.LinkTestIssuePhaseAsync(issuePatchRequest);
+			Assert.IsNotNull(issuePatchResult);
+			Assert.IsNotNull(issuePatchResult.Value);
+			Assert.IsNotNull(issuePatchResult.Value.IssueId);
+			string issueId = issuePatchResult.Value.IssueId;
+
+			IssuePhaseOccurenceEntry[] extraPhases = [new IssuePhaseOccurenceEntry() { PhaseId = "69fbac734a1dae70646858f7", TestId = "69fbac734a1dae70617858f7" }, new IssuePhaseOccurenceEntry() { PhaseId = "69fbac734a1dae70646958f7", TestId = "69fbac734a1dae70617858f7" }];
+
+			issuePatchRequest = new PatchTestIssueRequest() { Summary = "A Summary", Notes = "Some notes", ExternalIssueKey = "UE-12345", Phases = extraPhases };
+			issuePatchResult = await TestDataController.LinkTestIssuePhaseAsync(issuePatchRequest, issueId);
+			Assert.IsNotNull(issuePatchResult);
+			Assert.IsNotNull(issuePatchResult.Value);
+			Assert.AreEqual(issueId, issuePatchResult.Value.IssueId);
+
+			ActionResult<List<GetTestIssuesResponse>> issueResult = await TestDataController.GetTestIssuesAsync(DateTime.Now.AddDays(-1), [testId]);
+			Assert.IsNotNull(issueResult);
+			Assert.IsNotNull(issueResult.Value);
+			Assert.AreEqual(1, issueResult.Value.Count);
+			GetTestIssuesResponse issue = issueResult.Value[0];
+			Assert.AreEqual(issueId, issue.Id);
+			Assert.AreEqual("A Summary", issue.Summary);
+			Assert.AreEqual("Some notes", issue.Notes);
+			Assert.AreEqual("UE-12345", issue.ExternalIssueKey);
+			Assert.AreEqual(3, issue.Phases.Count);
+			Assert.IsTrue(issue.Phases.Any(p => p.PhaseId == phaseId && p.TestId == testId));
+			Assert.AreEqual(1, issue.ErrorFingerprints.Length);
+			Assert.AreEqual(errorFingerprint, issue.ErrorFingerprints[0]);
+
+			issuePatchRequest = new PatchTestIssueRequest() { ErrorFingerprints = ["123456"] };
+			issuePatchResult = await TestDataController.LinkTestIssuePhaseAsync(issuePatchRequest, issueId);
+			Assert.IsNotNull(issuePatchResult);
+			Assert.IsNotNull(issuePatchResult.Value);
+			Assert.AreEqual(issueId, issuePatchResult.Value.IssueId);
+
+			issueResult = await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), [testId]);
+			Assert.IsNotNull(issueResult);
+			Assert.IsNotNull(issueResult.Value);
+			Assert.AreEqual(1, issueResult.Value.Count);
+			issue = issueResult.Value[0];
+			Assert.AreEqual(2, issue.ErrorFingerprints.Length);
+			Assert.IsTrue(issue.ErrorFingerprints.Any(e => e == errorFingerprint));
+			Assert.IsTrue(issue.ErrorFingerprints.Any(e => e == "123456"));
+
+			issuePatchResult = await TestDataController.UnlinkTestIssuePhaseAsync(issueId, issuePatchRequest);
+			Assert.IsNotNull(issuePatchResult);
+			Assert.IsNotNull(issuePatchResult.Value);
+			Assert.AreEqual(issueId, issuePatchResult.Value.IssueId);
+
+			issueResult = await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), null, [phaseId]);
+			Assert.IsNotNull(issueResult);
+			Assert.IsNotNull(issueResult.Value);
+			Assert.AreEqual(1, issueResult.Value.Count);
+			issue = issueResult.Value[0];
+			Assert.AreEqual(1, issue.ErrorFingerprints.Length);
+			Assert.IsTrue(issue.ErrorFingerprints.Any(e => e == errorFingerprint));
+			Assert.AreEqual(3, issue.Phases.Count);
+
+			issuePatchRequest = new PatchTestIssueRequest() { Summary = "A Summary", Notes = "Some notes", ExternalIssueKey = "UE-12345", Phases = extraPhases };
+			issuePatchResult = await TestDataController.UnlinkTestIssuePhaseAsync(issueId, issuePatchRequest);
+			Assert.IsNotNull(issuePatchResult);
+			Assert.IsNotNull(issuePatchResult.Value);
+			Assert.AreEqual(issueId, issuePatchResult.Value.IssueId);
+
+			issueResult = await TestDataController.GetTestIssuesAsync(DateTime.UtcNow.AddDays(-1), null, null, [errorFingerprint]);
+			Assert.IsNotNull(issueResult);
+			Assert.IsNotNull(issueResult.Value);
+			Assert.AreEqual(1, issueResult.Value.Count);
+			issue = issueResult.Value[0];
+			Assert.AreEqual(1, issue.ErrorFingerprints.Length);
+			Assert.AreEqual(1, issue.Phases.Count);
+			Assert.IsNull(issue.Summary);
+			Assert.IsNull(issue.Notes);
+			Assert.IsNull(issue.ExternalIssueKey);
+			Assert.IsTrue(issue.Phases.Any(p => p.PhaseId == phaseId && p.TestId == testId));
+
+			ActionResult<List<GetStreamPhaseLatestStateChainResponse>> outcomesResponse = await TestDataController.GetTestPhaseOutcomesCrossStreamAsync(_mainStreamId.ToString(), phaseId, DateTime.UtcNow.AddDays(-1));
+			Assert.IsNotNull(outcomesResponse);
+			Assert.IsNotNull(outcomesResponse.Value);
+			Assert.AreEqual(1, outcomesResponse.Value.Count);
+			GetStreamPhaseLatestStateChainResponse outcome = outcomesResponse.Value[0];
+			Assert.AreEqual(_mainStreamId.ToString(), outcome.StreamId);
+			Assert.AreEqual(phaseId, outcome.PhaseId);
+			Assert.AreEqual(1, outcome.Chain.Count);
+			Assert.AreEqual(TestPhaseOutcome.Failed, outcome.Chain[0].Outcome);
+			Assert.AreEqual(errorFingerprint, outcome.Chain[0].ErrorFingerprint);
+
+			await TestDataCollectionV2.AddAsync(job3, step3, data2.ToArray());
+			await TestDataService.TickForTestingAsync();
+
+			outcomesResponse = await TestDataController.GetTestPhaseOutcomesCrossStreamAsync(_mainStreamId.ToString(), phaseId, DateTime.UtcNow.AddDays(-1));
+			Assert.IsNotNull(outcomesResponse);
+			Assert.IsNotNull(outcomesResponse.Value);
+			Assert.AreEqual(1, outcomesResponse.Value.Count);
+			outcome = outcomesResponse.Value[0];
+			Assert.AreEqual(_mainStreamId.ToString(), outcome.StreamId);
+			Assert.AreEqual(phaseId, outcome.PhaseId);
+			Assert.AreEqual(1, outcome.Chain.Count);
+			Assert.AreEqual(TestPhaseOutcome.Success, outcome.Chain[0].Outcome);
+			Assert.IsNull(outcome.Chain[0].ErrorFingerprint);
+
+			await TestDataCollectionV2.AddAsync(job4, step4, data.ToArray());
+			await TestDataService.TickForTestingAsync();
+
+			outcomesResponse = await TestDataController.GetTestPhaseOutcomesCrossStreamAsync(_mainStreamId.ToString(), phaseId, DateTime.UtcNow.AddDays(-1));
+			Assert.IsNotNull(outcomesResponse);
+			Assert.IsNotNull(outcomesResponse.Value);
+			Assert.AreEqual(1, outcomesResponse.Value.Count);
+			outcome = outcomesResponse.Value[0];
+			Assert.AreEqual(_mainStreamId.ToString(), outcome.StreamId);
+			Assert.AreEqual(phaseId, outcome.PhaseId);
+			Assert.AreEqual(1, outcome.Chain.Count);
+			Assert.AreEqual(TestPhaseOutcome.Failed, outcome.Chain[0].Outcome);
+			Assert.AreEqual(errorFingerprint, outcome.Chain[0].ErrorFingerprint);
 		}
 
 		private readonly string[] _simpleTestDataLines =

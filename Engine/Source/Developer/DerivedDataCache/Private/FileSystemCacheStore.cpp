@@ -11,14 +11,15 @@
 #include "Async/ManualResetEvent.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "Containers/Map.h"
 #include "Containers/StaticBitArray.h"
-#include "DerivedDataBackendInterface.h"
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
 #include "HAL/Event.h"
@@ -35,6 +36,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
@@ -85,6 +87,42 @@ static constexpr int32 GMaxCacheKeyLen =
 
 static const TCHAR* GBucketsDirectoryName = TEXT("Buckets");
 static const TCHAR* GContentDirectoryName = TEXT("Content");
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Speed classes for file system performance.
+ *
+ * Higher values are faster to make comparisons make sense.
+ */
+enum class EFileSystemSpeedClass
+{
+	Unknown,		/* Don't know yet. */
+	Slow,			/* Slow, likely a remote drive. Some benefit but handle with care. */
+	Ok,				/* Ok but not great.  */
+	Fast,			/* Fast but seek times still have an impact. */
+	Local,			/* Little to no impact from seek times and extremely fast reads. */
+};
+
+static const TCHAR* LexToString(EFileSystemSpeedClass SpeedClass)
+{
+	switch (SpeedClass)
+	{
+	case EFileSystemSpeedClass::Unknown:
+		return TEXT("Unknown");
+	case EFileSystemSpeedClass::Slow:
+		return TEXT("Slow");
+	case EFileSystemSpeedClass::Ok:
+		return TEXT("Ok");
+	case EFileSystemSpeedClass::Fast:
+		return TEXT("Fast");
+	case EFileSystemSpeedClass::Local:
+		return TEXT("Local");
+	}
+
+	checkNoEntry();
+	return TEXT("Unknown value! (Update LexToString!)");
+}
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -851,15 +889,18 @@ struct FFileSystemCacheStoreParams
 	/** If true, always update file timestamps on access, even when read-only. */
 	bool bTouch = false;
 
+	/** If true, warn that the FileSystem cache store is deprecated. */
+	bool bDeprecationWarning = true;
+
 	void Parse(const TCHAR* Name, const TCHAR* Config);
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FFileSystemCacheStore final : public ILegacyCacheStore
+class FFileSystemCacheStore final : public ICacheStore
 {
 public:
-	static ILegacyCacheStore* TryCreate(
+	static bool TryCreate(
 		const FFileSystemCacheStoreParams& Params,
 		ICacheStoreOwner& Owner);
 
@@ -903,9 +944,26 @@ private:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	// ILegacyCacheStore
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
+	void PutInternal(
+		TConstArrayView<FCachePutRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutComplete&& OnComplete);
+	void GetInternal(
+		TConstArrayView<FCacheGetRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetComplete&& OnComplete);
+	void PutValueInternal(
+		TConstArrayView<FCachePutValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutValueComplete&& OnComplete);
+	void GetValueInternal(
+		TConstArrayView<FCacheGetValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetValueComplete&& OnComplete);
+	void GetChunksInternal(
+		TConstArrayView<FCacheGetChunkRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetChunkComplete&& OnComplete);
 
 private:
 	[[nodiscard]] FOptionalCacheRecord PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
@@ -978,6 +1036,7 @@ private:
 	FString CachePath;
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	/** If true, this cache store is considered to be remote. */
 	bool		bRemote;
@@ -1021,7 +1080,7 @@ private:
 	float DeactivateAtMs;
 };
 
-ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
+bool FFileSystemCacheStore::TryCreate(
 	const FFileSystemCacheStoreParams& Params,
 	ICacheStoreOwner& Owner)
 {
@@ -1032,12 +1091,12 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 	if (Params.CachePath.IsEmpty())
 	{
 		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because no path is configured.", *Params.CacheName);
-		return nullptr;
+		return false;
 	}
 	else if (Params.CachePath == TEXTVIEW("None"))
 	{
 		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", *Params.CacheName);
-		return nullptr;
+		return false;
 	}
 
 	const auto HasSameCachePath = [&Params](const FFileSystemCacheStore* ActiveStore)
@@ -1053,7 +1112,7 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 		if (TUniqueLock Lock(ActiveStoresMutex); Algo::FindByPredicate(ActiveStores, HasSameCachePath))
 		{
 			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Process has an existing cache store at path %ls, and the duplicate is being ignored.", *Params.CacheName, *Params.CachePath);
-			return nullptr;
+			return false;
 		}
 
 		// Skip creation of the cache store if the remote cache directory does not exist.
@@ -1072,7 +1131,7 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 					TUniqueLock Lock(ActiveStoresMutex);
 					ActiveStores.Add(CacheStore);
 				}
-				return CacheStore;
+				return true;
 			}
 
 			UE_LOGF(LogDerivedDataCache, Warning, "%ls: No read or write access to %ls, or the speed test was abandoned due to slow progress.", *Params.CacheName, *Params.CachePath);
@@ -1089,7 +1148,7 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 	while (bRetryOnFailure); //-V654
 
 	UE_LOGF(LogDerivedDataCache, Warning, "%ls: Path %ls is not available and this cache store will be disabled.", *Params.CacheName, *Params.CachePath);
-	return nullptr;
+	return false;
 }
 
 FFileSystemCacheStore::FFileSystemCacheStore(
@@ -1132,22 +1191,22 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	bDeactivatedForPerformance.store(bLocalDeactivatedForPerformance, std::memory_order_relaxed);
 
 	// classify and report on these times
-	EBackendSpeedClass SpeedClass;
+	EFileSystemSpeedClass SpeedClass;
 	if (SpeedStats.LatencyMS < 1)
 	{
-		SpeedClass = EBackendSpeedClass::Local;
+		SpeedClass = EFileSystemSpeedClass::Local;
 	}
 	else if (SpeedStats.LatencyMS <= Params.ConsiderFastAtMs)
 	{
-		SpeedClass = EBackendSpeedClass::Fast;
+		SpeedClass = EFileSystemSpeedClass::Fast;
 	}
 	else if (SpeedStats.LatencyMS >= Params.ConsiderSlowAtMs)
 	{
-		SpeedClass = EBackendSpeedClass::Slow;
+		SpeedClass = EFileSystemSpeedClass::Slow;
 	}
 	else
 	{
-		SpeedClass = EBackendSpeedClass::Ok;
+		SpeedClass = EFileSystemSpeedClass::Ok;
 	}
 
 	UE_LOGF(LogDerivedDataCache, Display,
@@ -1176,7 +1235,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 		}
 	}
 
-	if (SpeedClass <= EBackendSpeedClass::Slow && !bReadOnly)
+	if (SpeedClass <= EFileSystemSpeedClass::Slow && !bReadOnly)
 	{
 		if (GIsBuildMachine)
 		{
@@ -1268,7 +1327,7 @@ FFileSystemCacheStore::FFileSystemCacheStore(
 	Flags |= Params.bDeleteOnly || bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 	Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::Local;
 
-	StoreOwner.Add({Params.CacheName}, this, Flags);
+	StoreIndex = StoreOwner.Add({Params.CacheName}, this, Flags);
 	if (!Params.bDeleteOnly)
 	{
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("File System"), Params.CacheName, CachePath);
@@ -1533,12 +1592,19 @@ bool FFileSystemCacheStore::RunSpeedTest(
 	return bWriteTestPassed || bReadTestPassed;
 }
 
-void FFileSystemCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
+void FFileSystemCacheStore::Put(
+	const TConstArrayView<FCachePutRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCachePutComplete&& OnComplete)
 {
-	checkNoEntry();
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete)
+		{
+			PutInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
 }
 
-void FFileSystemCacheStore::Put(
+void FFileSystemCacheStore::PutInternal(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCachePutComplete&& OnComplete)
@@ -1584,6 +1650,18 @@ void FFileSystemCacheStore::Get(
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
+		{
+			GetInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::GetInternal(
+	const TConstArrayView<FCacheGetRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetComplete&& OnComplete)
+{
 	for (const FCacheGetRequest& Request : Requests)
 	{
 		EStatus Status = EStatus::Error;
@@ -1618,6 +1696,18 @@ void FFileSystemCacheStore::Get(
 }
 
 void FFileSystemCacheStore::PutValue(
+	const TConstArrayView<FCachePutValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCachePutValueComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCachePutValueComplete&& OnComplete)
+		{
+			PutValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::PutValueInternal(
 	const TConstArrayView<FCachePutValueRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCachePutValueComplete&& OnComplete)
@@ -1657,6 +1747,18 @@ void FFileSystemCacheStore::GetValue(
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
+		{
+			GetValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::GetValueInternal(
+	const TConstArrayView<FCacheGetValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetValueComplete&& OnComplete)
+{
 	for (const FCacheGetValueRequest& Request : Requests)
 	{
 		bool bOk;
@@ -1688,6 +1790,18 @@ void FFileSystemCacheStore::GetValue(
 }
 
 void FFileSystemCacheStore::GetChunks(
+	const TConstArrayView<FCacheGetChunkRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetChunkComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
+		{
+			GetChunksInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FFileSystemCacheStore::GetChunksInternal(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)
@@ -3091,6 +3205,8 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("Touch="), bTouch);
 	bTouch = bTouch || FParse::Param(FCommandLine::Get(), TEXT("DDCTOUCH"));
 
+	FParse::Bool(Config, TEXT("DeprecationWarning="), bDeprecationWarning);
+
 	bSkipSpeedTest = bSkipSpeedTest || FParse::Param(FCommandLine::Get(), TEXT("DDCSkipSpeedTest"));
 
 	bDeleteUnused = !bReadOnly;
@@ -3114,11 +3230,16 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
 }
 
-ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);
+	UE_CLOGFMT(Params.bDeprecationWarning, LogDerivedDataCache, Warning,
+		"{Store}: The FileSystem cache store is deprecated and will be removed in a future release. "
+		"Migrate to Unreal Zen Storage (Type=Zen).", Params.CacheName);
 	return FFileSystemCacheStore::TryCreate(Params, Owner);
 }
+
+static const TCacheStoreFactory<TEXT("FileSystem")> FileSystemFactory(CreateFileSystemCacheStore);
 
 } // UE::DerivedData

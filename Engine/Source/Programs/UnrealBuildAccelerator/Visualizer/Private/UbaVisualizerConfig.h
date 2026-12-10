@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,12 +31,16 @@ namespace uba
 		UBA_VISUALIZER_FLAG(ShowProcessText, true, "Show text in process bars") \
 		UBA_VISUALIZER_FLAG(ShowReadWriteColors, true, "Show colors for read/write times in process bars") \
 		UBA_VISUALIZER_FLAG(ScaleHorizontalWithScrollWheel, false, "Use scroll wheel to scale horizontally") \
-		UBA_VISUALIZER_FLAG(DarkMode, false, "Use dark mode to draw visualizer") \
+		UBA_VISUALIZER_FLAG(DarkMode, true, "Use dark mode to draw visualizer") \
 		UBA_VISUALIZER_FLAG(AutoSaveSettings, true, "Auto save Position/Settings on close") \
 		UBA_VISUALIZER_FLAG(ShowAllTraces, true, "Show all traces started on channel") \
-		UBA_VISUALIZER_FLAG(SortActiveRemoteSessions, true, "Sort active sessions on top") \
+		UBA_VISUALIZER_FLAG(SortActiveRemoteSessions, false, "Sort active sessions on top") \
 		UBA_VISUALIZER_FLAG(AutoScaleHorizontal, true, "Automatically scale horizontally to fit processes") \
 		UBA_VISUALIZER_FLAG(LockTimelineToBottom, true, "Lock timeline to always paint at bottom") \
+		UBA_VISUALIZER_FLAG(CompactView, true, "Compact fleet overview") \
+		UBA_VISUALIZER_FLAG(AutoCollapseDisconnected, true, "Auto-collapse disconnected sessions") \
+		UBA_VISUALIZER_FLAG(CollapseNewHelpers, false, "New helpers start collapsed") \
+		UBA_VISUALIZER_FLAG(AutoShowFirstError, true, "Automatically show first error") \
 
 	struct VisualizerConfig
 	{
@@ -48,15 +53,24 @@ namespace uba
 
 		int x = 100;
 		int y = 100;
-		u32 width = 1500;
-		u32 height = 1500;
+		u32 width = 1500; // DIPs
+		u32 height = 1000; // DIPs
+		bool placementInPixels = false; // false = saved by the DPI-unaware build, x/y are virtualized
+		bool maximized = false; // x/y/width/height stay the restored placement while this is set
 		u32 fontSize = 13;
+		u32 tooltipFontSize = 13;
+		u32 menuFontSize = 13;
 		TString fontName;
 		u32 maxActiveVisible = 5;
 		u32 maxActiveProcessHeight = 16;
-		u32 boxHeight = 12;
+		u32 boxHeight = 2;
+		u32 graphHeight = 24;
 		float horizontalScaleValue = 0.5f;
 		bool useGDI = false;
+		bool ActiveWorkView = false;
+		bool AnimateActiveWork = true;
+		bool FilterCompactView = false;
+		bool ProcessTooltipDetailsExpanded = false;
 
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) bool show##name = defaultValue;
 		UBA_VISUALIZER_FLAGS1
@@ -67,5 +81,6 @@ namespace uba
 		#undef UBA_VISUALIZER_FLAG
 
 		u64 parent = 0;
+		bool hasActiveWorkViewSetting = false;
 	};
 }

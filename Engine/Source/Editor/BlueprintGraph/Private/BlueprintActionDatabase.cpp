@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlueprintActionDatabase.h"
 
@@ -710,7 +711,7 @@ static void BlueprintActionDatabaseImpl::AddClassFunctionActions(UClass const* c
 
 			// If an interface class has specified "CannotGenerateMessageNodes=true" in its metadata, then don't create any message nodes for
 			// this interface class.
-			if (FKismetEditorUtilities::IsClassABlueprintInterface(Class) && !Class->GetBoolMetaData(TEXT("CannotGenerateMessageNodes")))
+			if (FKismetEditorUtilities::IsClassABlueprintInterface(Class) && !Class->GetBoolMetaData(FBlueprintMetadata::MD_CannotGenerateMessageNodes))
 			{
 				// Use the default function name
 				ActionListOut.Add(MakeMessageNodeSpawner(Function));

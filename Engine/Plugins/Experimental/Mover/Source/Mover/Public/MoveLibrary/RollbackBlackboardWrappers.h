@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -72,10 +73,39 @@ public:
 	{
 		if (Blackboard == nullptr)
 		{
-			return false;
+			return nullptr;
 		}
 
 		return Blackboard->TryGetRef_External<EntryT>(ObjName);
+	}
+
+	/** Returns one line per entry naming its type, buffer capacity, whether a value has been committed, and its policies. Empty if there are no entries. */
+	FString GetEntryManifestDebugText() const
+	{
+		return Blackboard ? Blackboard->GetEntryManifestDebugText() : FString();
+	}
+
+	/** Returns the same snapshot as CaptureEntrySnapshot, formatted for logging. Reports that the entry was not found rather than failing. */
+	FString GetEntrySnapshotDebugText(FName EntryName, bool bIncludeAllSlots) const
+	{
+		return Blackboard ? Blackboard->GetEntrySnapshotDebugText(EntryName, bIncludeAllSlots) : FString();
+	}
+
+	/** Fills OutEntries with the same per-entry metadata the manifest text reports, for tools that need to render or filter it themselves. */
+	void GetEntryDebugInfo(TArray<URollbackBlackboard::FEntryDebugInfo>& OutEntries) const
+	{
+		OutEntries.Reset();
+
+		if (Blackboard)
+		{
+			Blackboard->GetEntryDebugInfo(OutEntries);
+		}
+	}
+
+	/** Returns true and fills OutSnapshot with the entry's committed, in-progress and predictive views, plus every buffer slot when bIncludeAllSlots is set. Fails only if the entry is missing. */
+	bool CaptureEntrySnapshot(FName EntryName, bool bIncludeAllSlots, URollbackBlackboard::FEntrySnapshot& OutSnapshot) const
+	{
+		return Blackboard ? Blackboard->CaptureEntrySnapshot(EntryName, bIncludeAllSlots, OutSnapshot) : false;
 	}
 
 private:
@@ -165,7 +195,7 @@ public:
 	{
 		if (Blackboard == nullptr)
 		{
-			return false;
+			return nullptr;
 		}
 
 		if (bInPredictiveMode)
@@ -179,6 +209,18 @@ public:
 	}
 
 	// TODO: Also support a mutable TryGetRef that gives you a writable reference
+
+	/** Returns one line per entry naming its type, buffer capacity, whether a value has been committed, and its policies. Empty if there are no entries. */
+	FString GetEntryManifestDebugText() const
+	{
+		return Blackboard ? Blackboard->GetEntryManifestDebugText() : FString();
+	}
+
+	/** Returns the entry's committed, in-progress and predictive views formatted for logging, plus every buffer slot when bIncludeAllSlots is set. Reports that the entry was not found rather than failing. */
+	FString GetEntrySnapshotDebugText(FName EntryName, bool bIncludeAllSlots) const
+	{
+		return Blackboard ? Blackboard->GetEntrySnapshotDebugText(EntryName, bIncludeAllSlots) : FString();
+	}
 
 private:
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Async/ParkingLot.h"
 
@@ -70,6 +71,8 @@ static struct
 	{
 		return AnsiMalloc(Size, Alignment);
 	}
+	// The callers use the TNoDestroy pointer syntax; never compiled before (every other platform has virtual memory)
+	auto* operator->() { return this; }
 } ParkingLotPermanentAllocator;
 #endif
 
@@ -716,7 +719,7 @@ uint32 FTable::HashAddress(const void* Address)
 	constexpr uint64 A = 0xdc2b17dc9d2fbc29;
 	constexpr uint64 B = 0xcb1014192cb2c5fc;
 	constexpr uint64 C = 0x5b12db9242bd7ce7;
-	const UPTRINT Value = UPTRINT(Address);
+	const uint64 Value = uint64(UPTRINT(Address)); // 64-bit math on wasm32 too
 	return uint32(((A * (Value >> 32)) + (B * (Value & 0xffffffff)) + C) >> 32);
 }
 
@@ -736,10 +739,11 @@ FThreadLocalData::~FThreadLocalData()
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-UE_AUTORTFM_NOAUTORTFM
 FWaitState Wait(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext)
 {
 	using namespace Private;
+
+	AutoRTFM::UnreachableIfClosed();
 
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.
@@ -884,9 +888,10 @@ static void WaitForTime(void* WaitTime, FPlatformManualResetEvent& Event)
 	Event.WaitFor(*(FMonotonicTimeSpan*)WaitTime);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 FWaitState WaitFor(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimeSpan WaitTime)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	check(!WaitTime.IsNaN());
 	return TimedWait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext, WaitForTime, &WaitTime);
 }
@@ -896,17 +901,19 @@ static void WaitUntilTime(void* WaitTime, FPlatformManualResetEvent& Event)
 	Event.WaitUntil(*(FMonotonicTimePoint*)WaitTime);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 FWaitState WaitUntil(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimePoint WaitTime)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	check(!WaitTime.IsNaN());
 	return TimedWait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext, WaitUntilTime, &WaitTime);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void WakeOne(const void* Address, uint64 (*OnWakeState)(void*, FWakeState), void* OnWakeStateContext)
 {
 	using namespace Private;
+
+	AutoRTFM::UnreachableIfClosed();
 
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.
@@ -961,10 +968,11 @@ FWakeState WakeOne(const void* Address)
 	return OutState;
 }
 
-UE_AUTORTFM_NOAUTORTFM
 uint32 WakeMultiple(const void* const Address, const uint32 WakeCount)
 {
 	using namespace Private;
+
+	AutoRTFM::UnreachableIfClosed();
 
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.

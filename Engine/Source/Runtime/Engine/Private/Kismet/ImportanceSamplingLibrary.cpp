@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Kismet/ImportanceSamplingLibrary.h"
 #include "Math/Sobol.h"
@@ -206,7 +207,15 @@ void FImportanceTexture::Initialize(UTexture2D *SourceTexture, TEnumAsByte<EImpo
 
 void FImportanceTexture::ImportanceSample(const FVector2D & Rand, int Samples, float Intensity, FVector2D & SamplePosition, FLinearColor & SampleColor, float & SampleIntensity, float & SampleSize) const
 {
-	if (!Texture.IsValid())
+	// A stale or degenerate distribution produces NaNs below, so reject it up front.
+	// The CDFs are serialized with the struct but the texel cache is not, so a struct that
+	// came back from a package can be inconsistent without Initialize ever being re-run.
+	if (!Texture.IsValid()
+		|| Size.X <= 0 || Size.Y <= 0
+		|| MarginalCDF.Num() != Size.Y + 1
+		|| ConditionalCDF.Num() != (Size.X + 1) * Size.Y
+		|| !FMath::IsFinite(MarginalCDF[Size.Y])
+		|| MarginalCDF[Size.Y] <= 0.f)
 	{
 		return;
 	}
@@ -223,10 +232,23 @@ void FImportanceTexture::ImportanceSample(const FVector2D & Rand, int Samples, f
 	{
 		++YTexel.X;
 	}
+	// The search above pins to index 0 when YRand is exactly 0, which selects a zero weight row
+	// if the texture starts with black rows. Advance to the first row that carries probability,
+	// otherwise the interval below is zero and the division yields NaN.
+	while (YTexel.X + 1 < Size.Y  &&  MarginalCDF[YTexel.X + 1] == MarginalCDF[YTexel.X])
+	{
+		++YTexel.X;
+	}
 	YTexel.Y = YTexel.X + 1;
 
 	// find a column
 	const float *CDFRow = &ConditionalCDF[(Size.X + 1) * YTexel.X];
+	// Marginal and conditional CDFs are serialized separately and may disagree; a non-positive
+	// row total would let the column search run past the end of the row.
+	if (!FMath::IsFinite(CDFRow[Size.X]) || CDFRow[Size.X] <= 0.f)
+	{
+		return;
+	}
 	float XRand = CDFRow[Size.X] * FMath::Frac(Rand.X);	// 0 <= XRand < row total
 	FIntPoint XTexel(0, Size.X);	// range: X=low, Y=high
 	while (XTexel.Y - XTexel.X > BINARY_SEARCH_LIMIT)
@@ -238,13 +260,24 @@ void FImportanceTexture::ImportanceSample(const FVector2D & Rand, int Samples, f
 	{
 		++XTexel.X;
 	}
+	// Same as the row search: skip a zero weight prefix so the interval below is non-degenerate.
+	// The row selected above has a positive total, so this always terminates on a real texel.
+	while (XTexel.X + 1 < Size.X  &&  CDFRow[XTexel.X + 1] == CDFRow[XTexel.X])
+	{
+		++XTexel.X;
+	}
 	XTexel.Y = XTexel.X + 1;
 
 	// Final position
 	FVector2D IntervalStart(CDFRow[XTexel.X], MarginalCDF[YTexel.X]);
 	FVector2D IntervalEnd(CDFRow[XTexel.Y], MarginalCDF[YTexel.Y]);
 	FVector2D Interval = IntervalEnd - IntervalStart;
-	FVector2D TexelRand = (FVector2D(XRand, YRand) - IntervalStart) / Interval;
+
+	// The searches above guarantee a non-zero interval, but a NaN here propagates silently
+	// into content, so fall back to the start of the texel rather than dividing by zero.
+	FVector2D TexelRand(
+		Interval.X > 0.f ? (XRand - IntervalStart.X) / Interval.X : 0.f,
+		Interval.Y > 0.f ? (YRand - IntervalStart.Y) / Interval.Y : 0.f);
 	SamplePosition = (FVector2D(float(XTexel.X), float(YTexel.X)) + TexelRand) / FVector2D(Size);
 
 	// Final scaled probability density, scaled by Jacobian of mapping from unit square to texels (aka texture size) and PDF total normalization

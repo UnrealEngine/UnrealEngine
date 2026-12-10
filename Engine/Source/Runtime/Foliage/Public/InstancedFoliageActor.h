@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -17,6 +18,7 @@
 #include "InstancedFoliageActor.generated.h"
 
 #if WITH_EDITOR
+class UFoliageInstancedStaticMeshComponent;
 class UProceduralFoliageComponent;
 struct FActorPartitionIdentifier;
 #endif
@@ -282,8 +284,20 @@ public:
 
 	void RemoveBaseComponentOnFoliageTypeInstances(UFoliageType* FoliageType);
 
+	/**
+	 * Adds foliage instances of the given type at the given world transforms.
+	 * Components that already hold foliage rebuild their tree asynchronously, so the new instances can take a few frames to render and to be returned by overlap queries.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Foliage", meta = (WorldContext = "WorldContextObject"))
 	static void AddInstances(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms);
+
+	/**
+	 * Same as AddInstances, but rebuilds the tree before returning, so the new instances render and are returned by overlap queries right away.
+	 * If the foliage mesh is still compiling, the tree is only rebuilt once the compilation completes.
+	 * Each call rebuilds the whole tree of the affected components, so pass all transforms in one call rather than calling this in a loop.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Foliage", meta = (WorldContext = "WorldContextObject"))
+	static void AddInstancesAndWait(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms);
 
 	UFUNCTION(BlueprintCallable, Category="Foliage", meta = (WorldContext = "WorldContextObject"))
 	static void RemoveAllInstances(UObject* WorldContextObject, UFoliageType* InFoliageType);
@@ -300,7 +314,15 @@ private:
 	void ClearSelection();
 	void MoveInstancesToNewComponent(UPrimitiveComponent* InOldComponent, UPrimitiveComponent* InNewComponent, TFunctionRef<TArray<int32>(const FFoliageInfo&)> GetInstancesToMoveFunc);
 	bool DeleteInstancesForProceduralFoliageComponentInternal(const FGuid& InProceduralGuid, bool bInRebuildTree, bool bInDeleteAll);
+	static void AddInstancesInternal(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms, bool bInWaitForTreeBuild);
 	
+	/**
+	 * Removes the instances of the foliage type that owns InComponent, for when the component is destroyed outside of the foliage tools (e.g. deleted from the Details panel).
+	 * Without this, the foliage type keeps instances that no longer have a component, which every instance edit and selection code path asserts against.
+	 */
+	void RemoveInstancesForDestroyedComponent(UFoliageInstancedStaticMeshComponent* InComponent);
+	friend class UFoliageInstancedStaticMeshComponent;
+
 	friend class UFoliageEditorSubsystem;
 	FOLIAGE_API bool MoveInstancesForMovedComponent(UActorComponent* InComponent);
 	FOLIAGE_API void UpdateInstancePartitioningForMovedComponent(UActorComponent* InComponent);

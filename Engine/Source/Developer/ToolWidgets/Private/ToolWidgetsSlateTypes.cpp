@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolWidgetsSlateTypes.h"
 
@@ -66,6 +67,11 @@ void FActionButtonStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) co
 	ButtonStyle.GetResources(OutBrushes);
 	ComboButtonStyle.GetResources(OutBrushes);
 	TextBlockStyle.GetResources(OutBrushes);
+
+	if (IconButtonStyle.IsSet())
+	{
+		IconButtonStyle.GetValue().GetResources(OutBrushes);
+	}
 }
 
 const FActionButtonStyle& FActionButtonStyle::GetDefault()

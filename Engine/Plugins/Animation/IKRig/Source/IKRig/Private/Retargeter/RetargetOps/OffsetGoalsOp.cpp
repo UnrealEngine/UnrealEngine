@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/OffsetGoalsOp.h"
 
@@ -186,12 +187,20 @@ void FIKRetargetOffsetGoalsOp::RegenerateChainSettings(const FIKRetargetOpBase* 
 
 FIKRetargetOffsetGoalsOpSettings UIKRetargetOffsetGoalsController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetOffsetGoalsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetOffsetGoalsController::SetSettings(FIKRetargetOffsetGoalsOpSettings InSettings)
 {
-	reinterpret_cast<FIKRetargetOffsetGoalsOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetOffsetGoalsOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR

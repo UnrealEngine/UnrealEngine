@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EaseCurveLibrary.h"
 #include "EaseCurveToolSettings.h"
@@ -371,5 +372,15 @@ void UEaseCurveLibrary::Sort()
 			return InPresetA < InPresetB;
 		});
 }
+
+#if WITH_EDITOR
+void UEaseCurveLibrary::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	// A write through the details panel or a script property set reaches none of the mutators above, so the widgets are told here
+	PresetChangedDelegate.Broadcast();
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

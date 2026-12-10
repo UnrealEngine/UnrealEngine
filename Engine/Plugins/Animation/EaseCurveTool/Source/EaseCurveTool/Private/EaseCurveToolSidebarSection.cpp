@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EaseCurveToolSidebarSection.h"
 #include "EaseCurveTool.h"
@@ -45,7 +46,7 @@ bool FEaseCurveToolSidebarSection::ShouldShowSection() const
 
 		if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 		{
-			if (const TSharedPtr<FEaseCurveTool> ToolInstance = FEaseCurveToolExtender::Get().FindToolInstance(Sequencer.ToSharedRef()))
+			if (const TSharedPtr<FEaseCurveTool> ToolInstance = FEaseCurveToolExtender::FindToolInstance(Sequencer.ToSharedRef()))
 			{
 				return !ToolInstance->IsToolTabVisible();
 			}
@@ -65,7 +66,7 @@ TSharedRef<SWidget> FEaseCurveToolSidebarSection::CreateContentWidget()
 	{
 		if (const TSharedPtr<FEaseCurveTool> Tool = FEaseCurveToolExtender::FindToolInstance(Sequencer.ToSharedRef()))
 		{
-			return Tool->GenerateWidget();
+			return Tool->GenerateWidget(EEaseCurveToolHost::Sidebar);
 		}
 	}
 	return SNullWidget::NullWidget;

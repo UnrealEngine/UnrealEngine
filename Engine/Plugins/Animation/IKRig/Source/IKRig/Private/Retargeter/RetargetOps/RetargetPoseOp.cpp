@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/RetargetPoseOp.h"
 
@@ -59,11 +60,19 @@ const UScriptStruct* FIKRetargetPoseOp::GetType() const
 
 FIKRetargetPoseOpSettings UIKRetargetPoseController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetPoseOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetPoseController::SetSettings(FIKRetargetPoseOpSettings InSettings)
 {
-	reinterpret_cast<FIKRetargetPoseOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPoseOpSettings::StaticStruct(), InSettings);
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/ModelingQuickSettingsWidget.h"
 
@@ -13,7 +14,7 @@
 #include "Styling/StyleColors.h"
 #include "IDetailsView.h"
 #include "MeshTerrainModeStyle.h"
-#include "MeshTerrainModeUtil.h"
+#include "Widgets/MeshTerrainModeUtil.h"
 
 SModelingQuickSettingsWidget::SModelingQuickSettingsWidget()
 {

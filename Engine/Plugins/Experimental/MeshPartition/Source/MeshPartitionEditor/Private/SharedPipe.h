@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -36,9 +37,9 @@ public:
 		check(!HasWork());
 	}
 	
-	bool HasWork()
+	bool HasWork() const
 	{
-		return TaskCount.load(std::memory_order_relaxed) != 0;
+		return TaskCount.load(std::memory_order_acquire) != 0;
 	}
 
 	template<typename TaskBodyType, typename PrerequisitesCollectionType>
@@ -51,39 +52,47 @@ public:
 		UE::Tasks::EExtendedTaskPriority ExtendedPriority = UE::Tasks::EExtendedTaskPriority::None
 	)
 	{
-		TaskCount.fetch_add(1, std::memory_order_relaxed);
+		// One reference for the outer launcher task and one for the inner task
+		TaskCount.fetch_add(2, std::memory_order_relaxed);
 
 		return UE::Tasks::Launch(
 			InDebugName,
 			[this, InDebugName, TaskBody = MoveTemp(TaskBody)]() mutable
 			{
-				UE::TUniqueLock Lock(Mutex);
-
-				TArray<UE::Tasks::FTask> Prereqs;
-				// Reserve space for the active shared tasks plus 1 to avoid reallocating if there is a LastExclusiveTask.
-				Prereqs.Reserve(ActiveSharedTasks.Num() + 1);
-				Prereqs.Append(ActiveSharedTasks);
-
-				if (LastExclusiveTaskInPipe.IsValid())
 				{
-					Prereqs.Emplace(LastExclusiveTaskInPipe);
-				}
+					UE::TUniqueLock Lock(Mutex);
 
-				UE::Tasks::FTask Inner = UE::Tasks::Launch(
-					InDebugName,
-					[this, TaskBody = MoveTemp(TaskBody)]()
+					TArray<UE::Tasks::FTask> Prereqs;
+					// Reserve space for the active shared tasks plus 1 to avoid reallocating if there is a LastExclusiveTask.
+					Prereqs.Reserve(ActiveSharedTasks.Num() + 1);
+					Prereqs.Append(ActiveSharedTasks);
+
+					if (LastExclusiveTaskInPipe.IsValid())
 					{
-						UE_MT_SCOPED_WRITE_ACCESS(AccessDetector);
+						Prereqs.Emplace(LastExclusiveTaskInPipe);
+					}
 
-						Invoke(TaskBody);
-						TaskCount.fetch_sub(1, std::memory_order_relaxed);
-					},
-					Prereqs
-				);
+					UE::Tasks::FTask Inner = UE::Tasks::Launch(
+						InDebugName,
+						[this, TaskBody = MoveTemp(TaskBody)]()
+						{
+							{
+								UE_MT_SCOPED_WRITE_ACCESS(AccessDetector);
+								Invoke(TaskBody);
+							}
 
-				LastExclusiveTaskInPipe = Inner;
+							TaskCount.fetch_sub(1, std::memory_order_release);
+						},
+						Prereqs
+					);
 
-				UE::Tasks::AddNested(Inner);
+					LastExclusiveTaskInPipe = Inner;
+
+					UE::Tasks::AddNested(Inner);
+				} // Unlock Mutex.
+
+				// Release the outer task's reference only after the Mutex is fully unlocked.
+				TaskCount.fetch_sub(1, std::memory_order_release);
 			},
 			Forward<PrerequisitesCollectionType>(Prerequisites),
 			TaskPriority,
@@ -100,48 +109,58 @@ public:
 		UE::Tasks::EExtendedTaskPriority ExtendedPriority = UE::Tasks::EExtendedTaskPriority::None
 	)
 	{
-		TaskCount.fetch_add(1, std::memory_order_relaxed);
+		// One reference for the outer launcher task and one for the inner task.
+		TaskCount.fetch_add(2, std::memory_order_relaxed);
 
 		return UE::Tasks::Launch(
 			InDebugName,
 			[this, InDebugName, TaskBody = MoveTemp(TaskBody)]() mutable
 			{
-				UE::TUniqueLock Lock(Mutex);
-
-				// An event to notify when the Inner task completes is required because there is no stable identifier for the inner task
-				// until after it has launched, by which point we can no longer pass it it's own handle to remove from the list of active tasks
-				// on completion.
-				UE::Tasks::FTaskEvent Finished(TEXT("FinishShared"));
-
-				ActiveSharedTasks.Emplace(Finished);
-
-				TArray<UE::Tasks::FTask> Prereqs;
-
-				if (LastExclusiveTaskInPipe.IsValid())
 				{
-					Prereqs.Emplace(LastExclusiveTaskInPipe);
-				}
+					UE::TUniqueLock Lock(Mutex);
 
-				UE::Tasks::FTask Inner = UE::Tasks::Launch(
-					InDebugName,
-					[this, TaskBody = MoveTemp(TaskBody), Finished]()
+					// An event to notify when the Inner task completes is required because there is no stable identifier for the inner task
+					// until after it has launched, by which point we can no longer pass it it's own handle to remove from the list of active tasks
+					// on completion.
+					UE::Tasks::FTaskEvent Finished(TEXT("FinishShared"));
+
+					ActiveSharedTasks.Emplace(Finished);
+
+					TArray<UE::Tasks::FTask> Prereqs;
+
+					if (LastExclusiveTaskInPipe.IsValid())
 					{
-						UE_MT_SCOPED_READ_ACCESS(AccessDetector);
-						Invoke(TaskBody);
+						Prereqs.Emplace(LastExclusiveTaskInPipe);
+					}
 
-						TaskCount.fetch_sub(1, std::memory_order_relaxed);
+					UE::Tasks::FTask Inner = UE::Tasks::Launch(
+						InDebugName,
+						[this, TaskBody = MoveTemp(TaskBody), Finished]()
+						{
+							{
+								UE_MT_SCOPED_READ_ACCESS(AccessDetector);
+								Invoke(TaskBody);
+							}
 
-						UE::TUniqueLock Lock(Mutex);
-						int32 RemoveCount = ActiveSharedTasks.RemoveSingleSwap(Finished);
-						check(RemoveCount == 1);
-					},
-					Prereqs
-				);
+							{
+								UE::TUniqueLock Lock(Mutex);
+								int32 RemoveCount = ActiveSharedTasks.RemoveSingleSwap(Finished);
+								check(RemoveCount == 1);
+							}
 
-				Finished.AddPrerequisites(Inner);
+							TaskCount.fetch_sub(1, std::memory_order_release);
+						},
+						Prereqs
+					);
 
-				Finished.Trigger();
-				UE::Tasks::AddNested(Finished);
+					Finished.AddPrerequisites(Inner);
+
+					Finished.Trigger();
+					UE::Tasks::AddNested(Finished);
+				} // Unlock Mutex.
+
+				// Release the outer task's reference only after the Mutex is fully unlocked
+				TaskCount.fetch_sub(1, std::memory_order_release);
 			},
 			Forward<PrerequisitesCollectionType>(Prerequisites),
 			TaskPriority,
@@ -167,6 +186,10 @@ private:
 	 */
 	TArray<UE::Tasks::FTask> ActiveSharedTasks;
 	
+	/**
+	 * Number of outstanding references to this pipe held by launched tasks. Each launch holds two references, one for the
+	 * outer launcher task and one for the inner task, and each releases its reference as its final access to `this`.
+	 */
 	std::atomic<uint64> TaskCount = { 0 };
 	
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(AccessDetector);

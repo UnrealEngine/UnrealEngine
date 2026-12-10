@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,9 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 
 	using FRecordingControls::IsRecording;
 	bool IsRecordingLocalSession() const;
+
+	/** @return Whether this debugger is currently recording the session identified by InSessionId (local or remote) */
+	bool IsRecordingSession(const FGuid& InSessionId) const;
 
 	bool CanStartRecordingLocalSession() const;
 

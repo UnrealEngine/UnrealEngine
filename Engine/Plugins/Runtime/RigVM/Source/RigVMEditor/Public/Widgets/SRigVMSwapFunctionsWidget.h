@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -135,9 +136,10 @@ class FRigVMTreeFunctionIdentifierNode : public FRigVMTreeNode
 public:
 	DEFINE_RIGVMTREETOOLKIT_ELEMENT(FRigVMTreeFunctionIdentifierNode, FRigVMTreeNode)
 
-	FRigVMTreeFunctionIdentifierNode(const FRigVMGraphFunctionIdentifier& InIdentifier)
-		: FRigVMTreeNode(InIdentifier.GetLibraryNodePath())
+	FRigVMTreeFunctionIdentifierNode(const FRigVMGraphFunctionIdentifier& InIdentifier, bool bInIsPublic = true)
+		: FRigVMTreeNode(InIdentifier.GetLibraryNodePathString())
 		, Identifier(InIdentifier)
+		, bIsPublic(bInIsPublic)
 	{
 	}
 
@@ -151,8 +153,22 @@ public:
 		return Identifier;
 	}
 
+	// Private functions can only be referenced from within the asset hosting them.
+	bool IsPublic() const
+	{
+		return bIsPublic;
+	}
+
+	void InvalidateTags()
+	{
+		Tags.Reset();
+		bRetrievedTags = false;
+	}
+
 private:
 	FRigVMGraphFunctionIdentifier Identifier;
+	bool bIsPublic = true;
+	mutable bool bRetrievedTags = false;
 };
 
 class FRigVMTreeFunctionIdentifierAssetNode : public FRigVMTreePackageNode
@@ -219,6 +235,18 @@ public:
 	virtual bool Filters(TSharedRef<FRigVMTreeNode>& InNode, const TSharedRef<FRigVMTreeContext>& InContext) override;
 };
 
+/**
+ * Hides private functions hosted by an asset other than the one hosting the source function.
+ * A function reference can only resolve a private function from within its own asset, so
+ * offering one as a swap target would leave the reference unresolvable.
+ */
+class FRigVMTreePrivateFunctionFilter : public FRigVMTreeFilter
+{
+public:
+	DEFINE_RIGVMTREETOOLKIT_ELEMENT(FRigVMTreePrivateFunctionFilter, FRigVMTreeFilter)
+	virtual bool Filters(TSharedRef<FRigVMTreeNode>& InNode, const TSharedRef<FRigVMTreeContext>& InContext) override;
+};
+
 class FRigVMTreeFunctionVariantFilter : public FRigVMTreeFilter
 {
 public:
@@ -239,6 +267,29 @@ private:
 	bool IsFunctionVariantOf(const FRigVMGraphFunctionIdentifier& InIdentifier, const FRigVMGraphFunctionIdentifier& InSourceIdentifier) const;
 	mutable TMap<FString,bool> LibraryNodePathToIsVariant;
 	mutable TMap<FString,TArray<FRigVMGraphFunctionIdentifier>> LibraryNodePathToVariants;
+};
+
+/**
+ * Hides functions carrying a variant tag which marks its subject as invalid - the "Outdated"
+ * tag by default. Such functions cannot be placed from the graph's context menu either, so
+ * offering them as a swap target would let the user opt back into a function they are meant
+ * to be migrating away from.
+ */
+class FRigVMTreeFunctionWithInvalidTagFilter : public FRigVMTreeFilter
+{
+public:
+	DEFINE_RIGVMTREETOOLKIT_ELEMENT(FRigVMTreeFunctionWithInvalidTagFilter, FRigVMTreeFilter);
+	virtual bool CanBeToggledInUI() const override
+	{
+		return true;
+	}
+	virtual bool IsInvertedInUI() const override
+	{
+		return true;
+	}
+	virtual FText GetLabel() const override;
+	virtual FText GetToolTip() const override;
+	virtual bool Filters(TSharedRef<FRigVMTreeNode>& InNode, const TSharedRef<FRigVMTreeContext>& InContext) override;
 };
 
 class FRigVMSwapFunctionTask : public FRigVMTreeTask

@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/Ticker.h"
 #include "Customizations/MathStructCustomizations.h"
+#include "Fonts/SlateFontInfo.h"
+#include "Internationalization/Text.h"
+#include "Types/SlateEnums.h"
 
 class IDetailLayoutBuilder;
 class IDetailPropertyRow;
@@ -12,6 +16,9 @@ class SWidget;
 
 namespace UE::ControlRigEditor
 {
+	/** One entry in the rotation order override dropdown: an explicit euler order, or unset for "Default" (follow rig). */
+	struct FRotationOrderOption;
+
 	namespace Private
 	{
 		/**
@@ -53,6 +60,25 @@ namespace UE::ControlRigEditor
 		/** Makes a widget to display the property name */
 		TSharedRef<SWidget> MakePropertyNameWidget(const TSharedRef<IPropertyHandle>& InStructPropertyHandle) const;
 
+		/** Builds the rotation order override dropdown shown next to the Rotation label. Returns a null widget when the
+		    row is not a rotation, the rotation order feature is disabled, or the control rig is additive. */
+		TSharedRef<SWidget> MakeRotationOrderWidget(const TSharedRef<IPropertyHandle>& InStructPropertyHandle);
+
+		/** Row generator for the rotation order dropdown entries. */
+		TSharedRef<SWidget> OnGenerateRotationOrderOption(TSharedPtr<FRotationOrderOption> InOption) const;
+
+		/** Applies a rotation order override (unset clears it) to every selected control, in a single transaction. */
+		void OnRotationOrderSelectionChanged(TSharedPtr<FRotationOrderOption> InOption, ESelectInfo::Type InSelectInfo);
+
+		/** Label shown on the dropdown button; "Multiple Values" when the selected controls disagree. */
+		FText GetRotationOrderButtonText() const;
+
+		/** Bold when the effective order differs from the rig's authored default, Regular otherwise. */
+		FSlateFontInfo GetRotationOrderButtonFont() const;
+
+		/** Explains whether the order overrides or matches the rig's authored default. */
+		FText GetRotationOrderButtonToolTip() const;
+
 		/** Returns true if this struct is hidden by the filter */
 		bool IsStructPropertyHiddenByFilter(const TSharedRef<IPropertyHandle>& InStructPropertyHandle) const;
 
@@ -85,5 +111,8 @@ namespace UE::ControlRigEditor
 
 		/** The numeric entry box widget */
 		TSharedPtr<SWidget> NumericEntryBox;
+
+		/** The rotation order dropdown options: "Default" followed by each EEulerRotationOrder value. Built once. */
+		TArray<TSharedPtr<FRotationOrderOption>> RotationOrderOptions;
 	};
 }

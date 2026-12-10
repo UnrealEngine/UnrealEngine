@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,6 +61,21 @@ struct FPrimaryAssetRulesCustomOverride
 	/** What to overrides the rules with */
 	UPROPERTY(EditAnywhere, Category = PrimaryAssetRules, meta = (ShowOnlyInnerProperties))
 	FPrimaryAssetRules Rules;
+};
+
+/** A list file of packages to put in one chunk (one long package name per line; '#' starts a comment) */
+USTRUCT()
+struct FPackageChunkListFile
+{
+	GENERATED_BODY()
+
+	/** The chunk (pakchunk<N>) every listed package goes to, instead of the chunks the asset rules give it */
+	UPROPERTY(EditAnywhere, Category = PackageChunkList)
+	int32 ChunkId = INDEX_NONE;
+
+	/** The list file, relative to the project directory (or absolute) */
+	UPROPERTY(EditAnywhere, Category = PackageChunkList)
+	FString File;
 };
 
 /** Settings for the Asset Management framework, which can be used to discover, load, and audit game-specific asset types */
@@ -129,6 +145,14 @@ public:
 	/** Redirect from /game/assetpath to /game/assetpathnew */
 	UPROPERTY(config, EditAnywhere, Category = "Redirects")
 	TArray<FAssetManagerRedirect> AssetPathRedirects;
+
+	/**
+	 * Chunk assignments from list files, applied at cook time in UAssetManager::GetPackageChunkIds: a listed
+	 * package goes to its file's chunk only (a late chunk without project code; the trim skill's trim_usedset.py phases
+	 * writes the list). Empty by default: chunks come from the asset rules as before. Needs bGenerateChunks.
+	 */
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = "Cook")
+	TArray<FPackageChunkListFile> PackageChunkListFiles;
 
 	/** The metadata tags to be transferred to the Asset Registry. */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = "Asset Registry", DisplayName = "Metadata Tags For Asset Registry")

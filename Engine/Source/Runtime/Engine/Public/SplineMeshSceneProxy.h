@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -156,6 +157,7 @@ public:
 #if RHI_RAYTRACING
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 #endif // RHI_RAYTRACING
+	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
 
 private:
@@ -175,6 +177,9 @@ private:
 
 private:
 	TArray<FLODResources> LODResources;
+
+	/** Set when the spline params must be fed to the VF through a uniform buffer rather than GPU Scene instance data */
+	bool bCreateSplineMeshVFPrimitiveShaderParametersUB = false;
 };
 
 /** Scene proxy for SplineMesh instance for Nanite */

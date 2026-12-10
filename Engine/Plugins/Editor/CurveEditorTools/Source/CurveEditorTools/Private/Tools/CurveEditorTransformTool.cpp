@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CurveEditorTransformTool.h"
 #include "CurveEditorToolCommands.h"
@@ -9,6 +10,7 @@
 #include "SCurveEditorView.h"
 #include "SCurveEditorPanel.h"
 #include "CurveModel.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 #include "UObject/StructOnScope.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorTransformTool)
@@ -1013,6 +1015,8 @@ void FCurveEditorTransformTool::OnDrag(const FPointerEvent& InMouseEvent, const 
 				TransformWidget.Position = TransformWidget.StartPosition + MouseDelta;
 			}
 
+			// Publish the co-moving key set so a driven boundary companion is dropped from the writes below - the tracker already relocates it from its switch key.
+			const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
 			for (FKeyData& KeyData : KeysByCurve)
 			{
 				const SCurveEditorView* View = CurveEditor->FindFirstInteractiveView(KeyData.CurveID);
@@ -1091,6 +1095,17 @@ void FCurveEditorTransformTool::OnDrag(const FPointerEvent& InMouseEvent, const 
 	UpdateToolOptions();
 }
 
+TArray<UE::CurveEditor::FKeyMoveEntry> FCurveEditorTransformTool::BuildMoveEntries() const
+{
+	TArray<UE::CurveEditor::FKeyMoveEntry> Entries;
+	Entries.Reserve(KeysByCurve.Num());
+	for (const FKeyData& KeyData : KeysByCurve)
+	{
+		UE::CurveEditor::AppendMoveEntry(Entries, KeyData.CurveID, KeyData.Handles);
+	}
+	return Entries;
+}
+
 void FCurveEditorTransformTool::OnDragEnd()
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
@@ -1099,6 +1114,8 @@ void FCurveEditorTransformTool::OnDragEnd()
 		return;
 	}
 
+	// See the interactive drag: drop driven boundary companions from the final ValueSet writes too, so the commit matches the drag.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
 	for (const FKeyData& KeyData : KeysByCurve)
 	{
 		if (FCurveModel* Curve = CurveEditor->FindCurve(KeyData.CurveID))
@@ -1143,12 +1160,14 @@ void FCurveEditorTransformTool::ScaleFrom(const FVector2D& InPanelSpaceCenter, c
 
 	FVector2D PercentChanged = FVector2D(1.0f, 1.0f) + InChangeAmount; // ie: 5 pixel change on a 100 wide gives you 1.05
 
-	FSlateLayoutTransform ContainerToAbsolute = CurveEditor->GetPanel()->GetViewContainerGeometry().GetAccumulatedLayoutTransform().Inverse();
+	FSlateLayoutTransform ContainerToAbsolute = CurveEditor->GetPanel()->GetViewContainerGeometry().GetAccumulatedLayoutTransform();
 
 	TArray<FKeyPosition> NewKeyPositionScratch;
 
 	// We now know if we need to affect both X and Y, and we know where we're scaling from. Now we can loop through the keys and actually modify their positions.
 	// We perform the scale on both axis (for simplicity) and then read which axis it should effect before assigning it back to the key position.
+	// Publish the co-moving key set so a driven boundary companion is dropped from the writes below - the tracker already relocates it from its switch key.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
 	for (FKeyData& KeyData : KeysByCurve)
 	{
 		const SCurveEditorView* View = CurveEditor->FindFirstInteractiveView(KeyData.CurveID);
@@ -1160,8 +1179,8 @@ void FCurveEditorTransformTool::ScaleFrom(const FVector2D& InPanelSpaceCenter, c
 		FCurveModel* CurveModel = CurveEditor->FindCurve(KeyData.CurveID);
 		check(CurveModel);
 
-		// Compute the curve-space center for transformation by transforming the center from panel space to view space, then to curve space
-		FSlateLayoutTransform OuterToInnerTransform = Concatenate(ContainerToAbsolute, View->GetCachedGeometry().GetAccumulatedLayoutTransform()).Inverse();
+		// Compute the curve-space center for transformation by transforming the center from panel space to view space, then to curve space.
+		FSlateLayoutTransform OuterToInnerTransform = Concatenate(ContainerToAbsolute, View->GetCachedGeometry().GetAccumulatedLayoutTransform().Inverse());
 		FVector2D ViewSpaceCenter = OuterToInnerTransform.TransformPoint(InPanelSpaceCenter);
 
 		FCurveEditorScreenSpace CurveSpace = View->GetCurveSpace(KeyData.CurveID);

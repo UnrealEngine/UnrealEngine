@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/Image.h"
 
@@ -43,11 +44,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedRef<FImage> FImage::CreateAsReference(const TPassthroughObjectPtr<UTexture>& ExternalObject, const FImageDesc& Desc, bool bForceLoad)
+	TManagedRef<FImage> FImage::CreateAsReference(PASSTHROUGH_ID PassthroughId, const UE::Tasks::TTask<TStrongObjectPtr<UTexture>>& PassthroughObject, const FImageDesc& Desc, bool bForceLoad)
 	{
 		TManagedRef<FImage> Result = MakeManaged<FImage>();
-		Result->PassthroughObject = ExternalObject;
-	
+		Result->PassthroughId = PassthroughId;
+		Result->PassthroughObject = PassthroughObject;
+
 		Result->DataStorage.InitVoid(Desc);
 
 		if (bForceLoad)
@@ -213,7 +215,7 @@ namespace UE::Mutable::Private
 
 	bool FImage::IsReference() const
 	{
-		return PassthroughObject.IsValid();
+		return PassthroughId != PASSTHROUGH_ID_INVALID || PassthroughObject.IsValid();
 	}
 
 	bool FImage::IsForceLoad() const
@@ -241,6 +243,19 @@ namespace UE::Mutable::Private
 		}
 
 		return Result;
+	}
+
+	int64 FImage::CalculateLODDataSize(int64 SizeX, int64 SizeY, EImageFormat Format)
+	{
+		const FImageFormatData& FormatData = GetImageFormatData(Format);
+		if (FormatData.PixelsPerBlockX == 0 || FormatData.PixelsPerBlockY == 0)
+		{
+			return 0;
+		}
+
+		return FMath::DivideAndRoundUp<int64>(SizeX, FormatData.PixelsPerBlockX)
+			* FMath::DivideAndRoundUp<int64>(SizeY, FormatData.PixelsPerBlockY)
+			* FormatData.BytesPerBlock;
 	}
 
 

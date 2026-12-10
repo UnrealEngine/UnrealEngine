@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -105,7 +106,7 @@ FAreaLight CreateAreaLight(float Roughness, half3 N, half3 V, FCapsuleLight Caps
 }
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate
-FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FCapsuleLight Capsule, FShadowTerms Shadow, bool bInverseSquared )
+FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, float3 V, FCapsuleLight Capsule, FShadowTerms Shadow, bool bInverseSquared )
 {
 	GBuffer.Roughness = max( GBuffer.Roughness, View.MinRoughness );
 	FAreaLight AreaLight = CreateAreaLight(GBuffer.Roughness, N, V, Capsule, bInverseSquared);

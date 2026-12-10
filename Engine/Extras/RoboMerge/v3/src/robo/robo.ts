@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import * as Sentry from '@sentry/node';
-import { OnUncaughtException, OnUnhandledRejection } from '@sentry/node/dist/integrations';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -13,16 +13,21 @@ import { Mailer } from '../common/mailer';
 import { initializePerforce, PerforceContext } from '../common/perforce';
 import { BuildVersion, VersionReader } from '../common/version';
 import { CertFiles } from '../common/webserver';
+import { migrateBetweenBots, MigrationBot } from './bot-migration';
 import { addBranchGraph, Graph, GraphAPI } from './graph';
 import { AutoBranchUpdater } from './autobranchupdater';
 import { Branch } from './branch-interfaces';
 import { Gate } from './gate';
 import { GraphBot } from './graphbot';
 import { IPC, Message } from './ipc';
+import { answerLogQueriesFrom } from './log-access';
 import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
+import { DEFAULT_SOURCE_TAGS } from './source-tags';
 import { RoboServer } from './roboserver';
+import { SHARED_ARGS } from './shared-args';
 import { SlackSocket } from './slack-socket';
+import { botMacrosOf, findCrossBotMacroCycles } from './targets';
 import { notificationsInit, postToRobomergeAlerts } from './notifications'
 import { setProcessAlertCallback } from '../common/helper'
 import { RoboArgs } from './roboargs'
@@ -35,9 +40,11 @@ import { doDBPersistedMessagesHousekeeping } from './persistedmessages';
 
 // Begin by intializing our logger and version reader
 const roboStartupLogger = new ContextualLogger('Robo Startup')
+const slackSocketLogger = new ContextualLogger('Slack Socket')
 VersionReader.init(roboStartupLogger)
 
 const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
+	...SHARED_ARGS,
 	botname: {
 		match: /^-botname=([a-zA-Z0-9_,]+)$/,
 		parse: (str: string) => str.split(','),
@@ -73,6 +80,22 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		match: /^-bs_root=(.*)$/,
 		env: 'ROBO_BRANCHSPECS_ROOT_PATH',
 		dflt: '//GamePlugins/Main/Programs/RoboMerge/data'
+	},
+
+	// Merge tags robomerge follows but does not write, as JSON (see SourceTagDefinition in
+	// source-tags.ts for the fields). Setting this replaces DEFAULT_SOURCE_TAGS; robomerge's
+	// own #ROBOMERGE-SOURCE is built in and always followed. Pass '[]' to follow only that --
+	// an empty value reads as unset and keeps the defaults.
+	sourceTags: {
+		match: /^-sourceTags=(.*)$/,
+		env: 'ROBO_SOURCE_TAGS',
+		dflt: JSON.stringify(DEFAULT_SOURCE_TAGS)
+	},
+
+	nonBotLogTags: {
+		match: /^-nonBotLogTags=(.*)$/,
+		env: 'ROBO_NON_BOT_LOG_TAGS',
+		dflt: 'admin'
 	},
 
 	branchSpecsWorkspace: {
@@ -120,12 +143,6 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
-	behindLoadBalancer: {
-		match: /^(-behindLoadBalancer)$/,
-		parse: str => str === "false" ? false : true,
-		env: 'ROBO_BEHIND_LOADBALANCER',
-		dflt: false
-	},
 
 	useSlackInDev: {
 		match: /^(-useSlackInDev)$/,
@@ -140,19 +157,8 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: '/vault'
 	},
 
-	devMode: {
-		match: /^(-devMode)$/,
-		parse: str => str === "false" ? false : true,
-		env: 'ROBO_DEV_MODE',
-		dflt: false
-	},
 
-	previewOnly: {
-		match: /^(-previewOnly)$/,
-		parse: str => str === "false" ? false : true,
-		env: 'ROBO_PREVIEW_ONLY',
-		dflt: false
-	},
+
 
 	exclusiveLockOpenedsToRun: {
 		match: /^-exclusiveLockOpenedsToRun=([0-9]+)$/,
@@ -172,6 +178,24 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 20000
 	},
 
+	stompBackoutRestoreMaxFiles: {
+		match: /^-stompBackoutRestoreMaxFiles=([0-9]+)$/,
+		env: 'ROBO_STOMP_BACKOUT_RESTORE_MAX_FILES',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 20000
+	},
+
+	stompVerifyBatchSize: {
+		match: /^-stompVerifyBatchSize=([0-9]+)$/,
+		env: 'ROBO_STOMP_VERIFY_BATCH_SIZE',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 1000
+	},
+
 	maxReconsiderFiles: {
 		match: /^-maxReconsiderFiles=([0-9]+)$/,
 		env: 'ROBO_MAX_RECONSIDER_FILES',
@@ -181,6 +205,15 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: 50000
 	},
 
+	slowMergeNoRetrySeconds: {
+		match: /^-slowMergeNoRetrySeconds=([0-9]+)$/,
+		env: 'ROBO_SLOW_MERGE_NO_RETRY_SECONDS',
+		parse: (str: string) => {
+			return parseInt(str)
+		},
+		dflt: 600
+	},
+
 	runningFunctionalTests: {
 		match: /^(-runningFunctionalTests)$/,
 		parse: str => str === "false" ? false : true,
@@ -188,11 +221,20 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
-	helpPageURL: {
-		match: /^-helpPageURL=(.+)$/,
-		env: 'HELP_PAGE_URL',
-		dflt: '/help'
+	stompBackoutRestoreGloballyDisabled: {
+		match: /^(-stompBackoutRestoreGloballyDisabled)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_STOMP_BACKOUT_RESTORE_GLOBALLY_DISABLED',
+		dflt: false
 	},
+
+	disableIntegrationCollisionSwallow: {
+		match: /^(-disableIntegrationCollisionSwallow)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_DISABLE_INTEGRATION_COLLISION_SWALLOW',
+		dflt: false
+	},
+
 
 	// Sentry environment designation -- use 'PROD' to enable Sentry bug tracking
 	epicEnv: {
@@ -232,6 +274,11 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 	slackAlertChannel: {
 		match: /^-slackAlertChannel=(.+)$/,
 		env: 'ROBO_SLACK_ALERT_CHANNEL',
+		dflt: 'C044ZUSS71S' // #dt-robomerge-alert-ext
+	},
+	slackAdminChannel: {
+		match: /^-slackAdminChannel=(.+)$/,
+		env: 'ROBO_SLACK_ADMIN_CHANNEL',
 		dflt: 'C044ZUSS71S' // #dt-robomerge-alert-ext
 	},
 	mongoDB_URI: {
@@ -317,7 +364,7 @@ if (env === 'prod'
 		release: VersionReader.getShortVersion(),
 		environment: sentryEnv,
 		serverName: args.hostInfo,
-		integrations: [...Sentry.defaultIntegrations, new OnUnhandledRejection(), new OnUncaughtException() ]
+		integrations: [...Sentry.getDefaultIntegrations({}), Sentry.onUnhandledRejectionIntegration(), Sentry.onUncaughtExceptionIntegration() ]
 	})
 }
 
@@ -326,8 +373,8 @@ GraphBot.dataDirectory = args.branchSpecsDirectory;
 export class RoboMerge {
 	readonly roboMergeLogger = new ContextualLogger('RoboMerge')
 	readonly graphBots = new Map<string, GraphBot>()
-	graph: GraphAPI
-	mailer: Mailer
+	graph!: GraphAPI
+	mailer!: Mailer
 	
 	static VERSION : BuildVersion = VersionReader.getBuildVersionObj();
 
@@ -409,7 +456,8 @@ async function _onBranchSpecReloaded(graphBot: GraphBot, logger: ContextualLogge
 			robo.graph.reset(graph)
 		}
 		catch (err) {
-			logger.printException(err, 'Caught error regenerating ubergraph')
+			// not the reloaded bot's logger: the error can name other bots
+			roboStartupLogger.printException(err, 'Caught error regenerating ubergraph')
 		}
 	}
 
@@ -421,26 +469,24 @@ async function init(logger: ContextualLogger) {
 
 	let p4 = PerforceContext.getServerContext(logger)
 
-	let lookupStream = async function(rootPath: string): Promise<string> {
+	let waitForRootPath = async function(rootPath: string): Promise<void> {
 
 		while (true) {
 			try {
 				const stream = await p4.getStreamName(rootPath);
-				if (typeof stream === 'string') {
-					if (await p4.stream(stream)) {
-						return stream
-					}
+				if (typeof stream !== 'string') {
+					// classic depot that exists
+					return
 				}
-				else {
-					logger.warn(stream.message)
-					return ""
+				if (await p4.stream(stream)) {
+					return
 				}
 			}
 			catch (err) {
 			}
 
 			const timeout = 5.0;
-			logger.info(`Will look up stream from ${rootPath} again in ${timeout} sec...`);
+			logger.info(`Will look up ${rootPath} again in ${timeout} sec...`);
 			await _setTimeout(timeout*1000);
 		}
 	}
@@ -461,9 +507,8 @@ async function init(logger: ContextualLogger) {
 			}
 		}
 		if (!args.devMode || workspace.length === 0) {
-			if ((await lookupStream(args.branchSpecsRootPath)).length > 0) {
-				await p4.newBranchSpecWorkspace(autoUpdaterConfig.workspace, args.branchSpecsRootPath)
-			}
+			await waitForRootPath(args.branchSpecsRootPath)
+			await p4.newBranchSpecWorkspace(autoUpdaterConfig.workspace, args.branchSpecsRootPath)
 		}
 
 		// make sure we've got the latest branch specs
@@ -485,19 +530,13 @@ async function init(logger: ContextualLogger) {
 		if (workspace.length === 0) {
 			logger.info(`Cannot find workspace ${args.persistenceBackupWorkspace}, creating a new one.`)
 
-			const workspace = {directory: fs.realpathSync(args.persistenceDir), name: args.persistenceBackupWorkspace}
-			const stream = await lookupStream(args.persistenceBackupPath)
-			if (stream.length > 0) {
-				let roots: string | string[] = '/app/data' // default linux path
-				if (workspace.directory !== roots) {
-					roots = [roots, workspace.directory] // specified directory
-				}
-				const params: any = {
-					AltRoots: roots,
-					Stream: stream
-				}		
-				await p4.newWorkspace(args.persistenceBackupWorkspace, params)
+			const directory = fs.realpathSync(args.persistenceDir)
+			await waitForRootPath(args.persistenceBackupPath)
+			let roots: string | string[] = '/app/data' // default linux path
+			if (directory !== roots) {
+				roots = [roots, directory] // specified directory
 			}
+			await p4.newWorkspaceForPath(args.persistenceBackupWorkspace, args.persistenceBackupPath, { AltRoots: roots })
 		}
 		else if (workspace[0].IsUnloaded) {
 			await p4.reloadWorkspace(args.persistenceBackupWorkspace)
@@ -509,12 +548,39 @@ async function init(logger: ContextualLogger) {
 	_initMailer(logger)
 	await _initGraphBots(logger)
 
+	// Macro loops between bots need every bot's macros, so validation can't see them. Halts
+	// startup like a branchmap validation error.
+	const macroCycles = findCrossBotMacroCycles([...robo.graphBots.values()].map(graphBot => {
+		const branchGraph = graphBot.branchGraph
+		return botMacrosOf(branchGraph.botname, branchGraph.config.aliases, branchGraph.config.macros, branchGraph.branches)
+	}))
+	if (macroCycles.length > 0) {
+		const details = macroCycles.join('\n')
+		await postToRobomergeAlerts('@here Bots\' macros pass changes back and forth for ever.\nHalting service startup.',
+			[{content: details, channels: RoboArgs.slackAlertChannel, filename: 'branchspecerrors.txt'}])
+		throw new Error(details)
+	}
+
+	// Cross-bot state moves, declared by previousBot. Has to run after every bot's
+	// settings are loaded and before initBots creates any NodeBot (so no live Context is
+	// holding a record we are about to change). Startup only - see bot-migration.ts.
+	await _runBotMigrations(logger)
+
 	const graph = new Graph
 	robo.graph = new GraphAPI(graph)
 	for (const graphBot of robo.graphBots.values()) {
 		graphBot.initBots(robo.graph, args.previewOnly)
 		addBranchGraph(graph, graphBot.branchGraph)
 	}
+}
+
+async function _runBotMigrations(logger: ContextualLogger) {
+	// branchmap reloads dry-run the same moves against every bot's live state
+	GraphBot.allBots = () => [...robo.graphBots.values()]
+
+	// migrateBetweenBots handles its own failures, pausing what it could not move
+	const bots: MigrationBot[] = [...robo.graphBots.values()].map(graphBot => graphBot.asMigrationBot())
+	await migrateBetweenBots(bots, logger)
 }
 
 function startBots(logger: ContextualLogger) {
@@ -539,6 +605,8 @@ if (!args.noIPC) {
 			logmsg: message
 		})
 	})
+	// The watchdog keeps the log store, so the viewer also has the watchdog's own lines (web, sign-in).
+	ContextualLogger.setStoreSink(entry => process.send!({ logentry: entry }))
 	process.on('message', async (msg: Message) => {
 		let result: any | null = null
 		try {
@@ -555,9 +623,9 @@ if (!args.noIPC) {
 				statusCode: 500,
 				message: 'Internal server error',
 				error: {
-					name: err.name,
-					message: err.message,
-					stack: err.stack
+					name: (err as Error).name,
+					message: (err as Error).message,
+					stack: (err as Error).stack
 				}
 			}
 		}
@@ -577,7 +645,8 @@ if (!args.noIPC) {
 	})
 }
 else {
-	const sendMessage = (name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => roboStartupLogger.error(`IPC error! ${err.toString()}\n${err.stack}`));
+	const sendMessage = answerLogQueriesFrom(ContextualLogger.store,
+		(name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => roboStartupLogger.error(`IPC error! ${err.toString()}\n${err.stack}`)));
 
 	const ws = new RoboServer(args.externalUrl, sendMessage, () => roboStartupLogger.getLogTail(),
 		() => roboStartupLogger.info('Received: getLastCrash'),
@@ -615,7 +684,9 @@ function shutdown(exitCode: number, logger: ContextualLogger) {
 	// record the exit code
 	let finalExitCode = exitCode || 0;
 
-	robo.stop()
+	if (robo) {
+		robo.stop()
+	}
 
 	// figure out how many stop callbacks to wait for
 	let callCount = 1;
@@ -632,9 +703,11 @@ function shutdown(exitCode: number, logger: ContextualLogger) {
 	}
 
 	// stop all the branch bots
-	for (let graphBot of robo.graphBots.values()) {
-		++callCount;
-		graphBot.stop(callback);
+	if (robo) {
+		for (let graphBot of robo.graphBots.values()) {
+			++callCount;
+			graphBot.stop(callback);
+		}
 	}
 
 	// make sure this gets called at least once (matches starting callCount at 1)
@@ -669,7 +742,7 @@ async function main(logger: ContextualLogger) {
 		}
 	}
 
-	setGlobalAnalytics(new Analytics(args.hostInfo!))
+	setGlobalAnalytics(new Analytics(args.hostInfo!, args.epicDeployment))
 	robo = new RoboMerge;
 	ipc = new IPC(robo);
 
@@ -684,7 +757,7 @@ async function main(logger: ContextualLogger) {
 			sendMessage,
 			botToken: RoboArgs.vault.slackTokens?.bot,
 			slackDomain: args.slackDomain,
-			logger
+			logger: slackSocketLogger
 		})
 		socket.start()
 	}

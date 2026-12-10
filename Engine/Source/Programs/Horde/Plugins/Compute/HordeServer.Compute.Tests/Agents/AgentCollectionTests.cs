@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 extern alias HordeAgent;
 using EpicGames.Horde;
@@ -382,28 +383,31 @@ public class AgentCollectionTests : ComputeTestSetup
 	[TestMethod]
 	public async Task UpdateSession_CapabilityOverridesReplacesExistingPropertyAsync()
 	{
+		const long InitialBytes = 4L << 30;
+		const long OverrideBytes = 12L << 30;
+
 		// Boot with initial WorkingDiskFreeSpace in capabilities
-		List<string> initialProps = [$"{KnownPropertyNames.WorkingDiskFreeSpace}=500"];
+		List<string> initialProps = [KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, InitialBytes)];
 		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
-		Assert.AreEqual(500, agent.GetDiskFreeSpace());
+		Assert.AreEqual(InitialBytes, agent.GetDiskFreeSpace());
 
 		// Update replaces (not duplicates) the property via CapabilityOverrides
-		RpcAgentCapabilities overrides = new([$"{KnownPropertyNames.WorkingDiskFreeSpace}=250"]);
+		RpcAgentCapabilities overrides = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, OverrideBytes)]);
 		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
-		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agent.GetDiskFreeSpace());
 		Assert.HasCount(1, agent.GetPropertyValues(KnownPropertyNames.WorkingDiskFreeSpace));
 
 		// Re-read from DB to verify replacement persisted
 		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
-		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agentFromDb.GetDiskFreeSpace());
 		Assert.HasCount(1, agentFromDb.GetPropertyValues(KnownPropertyNames.WorkingDiskFreeSpace));
 
 		// Update without CapabilityOverrides preserves existing value
 		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { Status = AgentStatus.Ok }));
-		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agent.GetDiskFreeSpace());
 
 		agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
-		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agentFromDb.GetDiskFreeSpace());
 	}
 
 	[TestMethod]
@@ -455,22 +459,25 @@ public class AgentCollectionTests : ComputeTestSetup
 	[TestMethod]
 	public async Task UpdateSession_CapabilityOverridesReplacesMultiPropertiesAsync()
 	{
+		const long InitialBytes = 4L << 30;
+		const long OverrideBytes = 12L << 30;
+
 		// Boot with multiple properties
-		List<string> initialProps = ["OSFamily=Windows", "OsVersion=10.0", $"{KnownPropertyNames.WorkingDiskFreeSpace}=500"];
+		List<string> initialProps = ["OSFamily=Windows", "OsVersion=10.0", KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, InitialBytes)];
 		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
-		Assert.AreEqual(500, agent.GetDiskFreeSpace());
+		Assert.AreEqual(InitialBytes, agent.GetDiskFreeSpace());
 		Assert.HasCount(1, agent.GetPropertyValues("OSFamily"));
 
 		// Override WorkingDiskFreeSpace and OSFamily, leave OsVersion unchanged
-		RpcAgentCapabilities overrides = new([$"{KnownPropertyNames.WorkingDiskFreeSpace}=250", "OSFamily=Linux"]);
+		RpcAgentCapabilities overrides = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, OverrideBytes), "OSFamily=Linux"]);
 		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overrides }));
-		Assert.AreEqual(250, agent.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agent.GetDiskFreeSpace());
 		Assert.AreEqual("Linux", agent.GetPropertyValues("OSFamily").First());
 		Assert.AreEqual("10.0", agent.GetPropertyValues("OsVersion").First());
 
 		// Re-read from DB to verify
 		IAgent? agentFromDb = Deref(await AgentCollection.GetAsync(agent.Id));
-		Assert.AreEqual(250, agentFromDb.GetDiskFreeSpace());
+		Assert.AreEqual(OverrideBytes, agentFromDb.GetDiskFreeSpace());
 		Assert.AreEqual("Linux", agentFromDb.GetPropertyValues("OSFamily").First());
 		Assert.AreEqual("10.0", agentFromDb.GetPropertyValues("OsVersion").First());
 	}
@@ -519,6 +526,46 @@ public class AgentCollectionTests : ComputeTestSetup
 	}
 
 	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesSkipsDbWrite_WhenDiskFreeSpaceWithinSameBucketAsync()
+	{
+		const long BucketBytes = 4L << 30;
+		long bytesA = (5L * BucketBytes) + 1;
+		long bytesB = (5L * BucketBytes) + BucketBytes - 1;
+
+		List<string> initialProps = [KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesA)];
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
+
+		RpcAgentCapabilities overridesA = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesA)]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overridesA }));
+		uint baseline = agent.UpdateIndex;
+
+		RpcAgentCapabilities overridesB = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesB)]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overridesB }));
+
+		Assert.AreEqual(baseline, agent.UpdateIndex);
+	}
+
+	[TestMethod]
+	public async Task UpdateSession_CapabilityOverridesWritesDb_WhenDiskFreeSpaceCrossesBucketBoundaryAsync()
+	{
+		const long BucketBytes = 4L << 30;
+		long bytesA = 5L * BucketBytes;
+		long bytesB = 9L * BucketBytes;
+
+		List<string> initialProps = [KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesA)];
+		IAgent? agent = Deref(await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(initialProps), [], "foo")));
+
+		RpcAgentCapabilities overridesA = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesA)]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overridesA }));
+		uint baseline = agent.UpdateIndex;
+
+		RpcAgentCapabilities overridesB = new([KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, bytesB)]);
+		agent = Deref(await agent.TryUpdateSessionAsync(new UpdateSessionOptions { CapabilityOverrides = overridesB }));
+
+		Assert.AreNotEqual(baseline, agent.UpdateIndex);
+	}
+
+	[TestMethod]
 	public async Task GetChildLeaseIdsAsync()
 	{
 		IAgent? agent = _agent;
@@ -559,6 +606,47 @@ public class AgentCollectionTests : ComputeTestSetup
 		IAgent? agent = await _agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(props), Array.Empty<PoolId>(), "foo"));
 		ToolId actual = agent!.GetSoftwareToolId(new ComputeConfig() { Software = softwareConfig != null ? [softwareConfig] : [] });
 		Assert.AreEqual(expectedToolId, actual.ToString());
+	}
+
+	[TestMethod]
+	public async Task FindAsync_ReturnsNonDeletedAgentAsync()
+	{
+		// _agent is freshly inserted via AddAsync; the Deleted field is absent in BSON
+		// (BsonIgnoreIfDefault on a default-false bool). This is also the legacy-doc case.
+		List<IAgent> agents = await AgentCollection.FindAsync(
+			poolId: null, modifiedAfter: null, property: null, status: null,
+			enabled: null, includeDeleted: false, consistentRead: true,
+			cancellationToken: default).ToListAsync();
+
+		Assert.IsTrue(agents.Any(a => a.Id == _agent.Id));
+	}
+
+	[TestMethod]
+	public async Task FindAsync_ExcludesDeletedAgentAsync()
+	{
+		IAgent? deleted = await _agent.TryDeleteAsync();
+		Assert.IsNotNull(deleted);
+
+		List<IAgent> agents = await AgentCollection.FindAsync(
+			poolId: null, modifiedAfter: null, property: null, status: null,
+			enabled: null, includeDeleted: false, consistentRead: true,
+			cancellationToken: default).ToListAsync();
+
+		Assert.IsFalse(agents.Any(a => a.Id == _agent.Id));
+	}
+
+	[TestMethod]
+	public async Task FindAsync_IncludesDeletedAgent_WhenIncludeDeletedTrueAsync()
+	{
+		IAgent? deleted = await _agent.TryDeleteAsync();
+		Assert.IsNotNull(deleted);
+
+		List<IAgent> agents = await AgentCollection.FindAsync(
+			poolId: null, modifiedAfter: null, property: null, status: null,
+			enabled: null, includeDeleted: true, consistentRead: true,
+			cancellationToken: default).ToListAsync();
+
+		Assert.IsTrue(agents.Any(a => a.Id == _agent.Id));
 	}
 
 	private async Task UpdateAgentAsync()

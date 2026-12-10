@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "SGraphNodeComment.h"
@@ -42,6 +43,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Notifications/SErrorText.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
 class FDragDropEvent;
@@ -194,16 +196,29 @@ void SGraphNodeComment::UpdateGraphNode()
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Center)
 					[
-						SAssignNew(InlineEditableText, SInlineEditableTextBlock)
-						.Style( &CommentStyle )
-						.Text( this, &SGraphNodeComment::GetEditableNodeTitleAsText )
-						.OnVerifyTextChanged(this, &SGraphNodeComment::OnVerifyNameTextChanged)
-						.OnTextCommitted(this, &SGraphNodeComment::OnNameTextCommited)
-						.IsReadOnly( this, &SGraphNodeComment::IsNameReadOnly )
-						.IsSelected( this, &SGraphNodeComment::IsSelectedExclusively )
-						.WrapTextAt( this, &SGraphNodeComment::GetWrapAt )
-						.MultiLine(true)
-						.ModiferKeyForNewLine(EModifierKey::Shift)
+						SNew(SHorizontalBox)
+						+SHorizontalBox::Slot()
+						.FillWidth(1.0f)
+						.VAlign(VAlign_Center)
+						[
+							SAssignNew(InlineEditableText, SInlineEditableTextBlock)
+							.Style( &CommentStyle )
+							.Text( this, &SGraphNodeComment::GetEditableNodeTitleAsText )
+							.OnVerifyTextChanged(this, &SGraphNodeComment::OnVerifyNameTextChanged)
+							.OnTextCommitted(this, &SGraphNodeComment::OnNameTextCommited)
+							.IsReadOnly( this, &SGraphNodeComment::IsNameReadOnly )
+							.IsSelected( this, &SGraphNodeComment::IsSelectedExclusively )
+							.WrapTextAt( this, &SGraphNodeComment::GetWrapAt )
+							.MultiLine(true)
+							.ModiferKeyForNewLine(EModifierKey::Shift)
+						]
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(4.f, 0.f, 0.f, 0.f))
+						[
+							CreateTitleBarAdditionalContent()
+						]
 					]
 				]
 				+SVerticalBox::Slot()
@@ -507,6 +522,11 @@ FSlateColor SGraphNodeComment::GetCommentBubbleColor() const
 		const FLinearColor Color = FLinearColor::White * SCommentNodeDefs::TitleBarColorMultiplier;
 		return FLinearColor(Color.R, Color.G, Color.B);
 	}
+}
+
+TSharedRef<SWidget> SGraphNodeComment::CreateTitleBarAdditionalContent()
+{
+	return SNullWidget::NullWidget;
 }
 
 bool SGraphNodeComment::CanBeSelected(const FVector2f& MousePositionInNode) const

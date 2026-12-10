@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/ScreenPass.ush"
@@ -9,6 +10,7 @@ FScreenTransform SvPositionToInputTextureUV;
 Texture2D Input_Texture;
 SamplerState Input_Sampler;
 
+uint bInvertAlpha;
 uint PremultOp;
 float Fade;
 uint OverrideOutputAlpha;
@@ -31,6 +33,7 @@ void MainPS(
     float4 Color = Input_Texture.SampleLevel(Input_Sampler, TextureUV, 0);
 
 	Color.a = InvertAlpha(Color.a, bInvertedAlpha);
+	Color.a = InvertAlpha(Color.a, bInvertAlpha);
 
 	if(PremultOp == PremultOp_Premultiply)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/ControlRigVariableMappings.h"
 #include "ControlRig.h"
@@ -49,10 +50,24 @@ void SetVariableValue(FRigVMExternalVariable& InVariable, const uint8* InValuePt
 
 } // end namespace AnimNodeLocals
 
+#if WITH_EDITOR
+void FControlRigVariableMappings::FVariableStorageRecord::Record(UControlRig& ControlRig)
+{
+	Struct = ControlRig.GetVariablesStruct();
+	Memory = ControlRig.GetVariablesMemory();
+}
+
+bool FControlRigVariableMappings::FVariableStorageRecord::Matches(UControlRig& ControlRig) const
+{
+	return Struct.Get() == ControlRig.GetVariablesStruct() && Memory == ControlRig.GetVariablesMemory();
+}
+#endif
 
 void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceClass, UObject* TargetInstance,
 	FControlRigAssetStrongReference InTargetClass, const TArray<FName>& InSourcePropertyNames, TArray<FName>& InDestPropertyNames)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigVariableMappings::InitializeProperties);
 	const bool bUseFunctions = AnimNodeLocals::bUseFunctions;
 
 	// Build property lists
@@ -63,10 +78,6 @@ void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceCla
 
 	check(InSourcePropertyNames.Num() == InDestPropertyNames.Num());
 
-	UControlRig* TargetControlRig = Cast<UControlRig>(TargetInstance);
-	URigHierarchy* TargetHierarchy = TargetControlRig ? TargetControlRig->GetHierarchy() : nullptr;
-
-	
 	for (int32 Idx = 0; Idx < InSourcePropertyNames.Num(); ++Idx)
 	{
 		const FName& SourceName = InSourcePropertyNames[Idx];
@@ -74,27 +85,53 @@ void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceCla
 		FProperty* SourceProperty = FindFProperty<FProperty>(InSourceClass, SourceName);
 		SourceProperties.Add(SourceProperty);
 		DestProperties.Add(nullptr);
+	}
 
-		if (bUseFunctions)
+	if (bUseFunctions)
+	{
+		BuildUpdateFunctions(Cast<UControlRig>(TargetInstance), InDestPropertyNames);
+	}
+}
+
+void FControlRigVariableMappings::BuildUpdateFunctions(UControlRig* TargetControlRig, const TArray<FName>& InDestPropertyNames)
+{
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
+
+	UpdateFunctions.Reset(SourceProperties.Num());
+	Variables.Reset();
+
+	URigHierarchy* TargetHierarchy = TargetControlRig ? TargetControlRig->GetHierarchy() : nullptr;
+	if (TargetControlRig == nullptr || TargetHierarchy == nullptr)
+	{
+		return;
+	}
+
+	for (int32 Idx = 0; Idx < SourceProperties.Num(); ++Idx)
+	{
+		FProperty* SourceProperty = SourceProperties[Idx];
+		if (SourceProperty == nullptr)
 		{
-			if (TargetControlRig && TargetHierarchy && SourceProperty)
+			continue;
+		}
+
+		const FName& DestPropertyName = InDestPropertyNames[Idx];
+		if (FRigControlElement* ControlElement = TargetControlRig->FindControl(DestPropertyName))
+		{
+			AddControlFunction(ControlElement, SourceProperty, TargetHierarchy);
+		}
+		else
+		{
+			const FRigVMExternalVariable Variable = TargetControlRig->GetPublicVariableByName(DestPropertyName);
+			if (Variable.IsValid() && !Variable.IsReadOnly())
 			{
-				const FName& DestPropertyName = InDestPropertyNames[Idx];
-				if (FRigControlElement* ControlElement = TargetControlRig->FindControl(DestPropertyName))
-				{
-					AddControlFunction(ControlElement, SourceProperty, TargetHierarchy);
-				}
-				else
-				{
-					const FRigVMExternalVariable Variable = TargetControlRig->GetPublicVariableByName(DestPropertyName);
-					if (Variable.IsValid() && !Variable.IsReadOnly())
-					{
-						AddVariableFunction(Variable, SourceProperty);
-					}
-				}
+				AddVariableFunction(Variable, SourceProperty);
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	UpdateFunctionsStorage.Record(*TargetControlRig);
+#endif
 }
 
 void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceClass
@@ -117,9 +154,18 @@ bool FControlRigVariableMappings::RequiresInitAfterConstruction() const
 
 void FControlRigVariableMappings::InitializeCustomProperties(UControlRig* TargetControlRig, const FCustomPropertyMappings& CustomPropertyMapping)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigVariableMappings::InitializeCustomProperties);
 	const TArray<FCustomPropertyData>& Mappings = CustomPropertyMapping.GetMappings();
 
 	ResetCustomProperties(Mappings.Num());
+
+#if WITH_EDITOR
+	// PropagateCustomInputProperties rebuilds from our own copy, which must not be assigned to itself
+	if (&CustomPropertyMapping != &CustomPropertyMappings)
+	{
+		CustomPropertyMappings = CustomPropertyMapping;
+	}
+#endif
 
 	if (TargetControlRig != nullptr)
 	{
@@ -153,6 +199,10 @@ void FControlRigVariableMappings::InitializeCustomProperties(UControlRig* Target
 				}
 			}
 		}
+
+#if WITH_EDITOR
+		CustomUpdateFunctionsStorage.Record(*TargetControlRig);
+#endif
 	}
 }
 
@@ -184,6 +234,14 @@ void FControlRigVariableMappings::PropagateInputProperties(const UObject* InSour
 
 	if (AnimNodeLocals::bUseFunctions && !UpdateFunctions.IsEmpty())
 	{
+#if WITH_EDITOR
+		// A compile can replace the variable storage of the rig, which the functions point into
+		if (!UpdateFunctionsStorage.Matches(*InTargetControlRig))
+		{
+			BuildUpdateFunctions(InTargetControlRig, InDestPropertyNames);
+		}
+#endif
+
 		Algo::ForEach(UpdateFunctions, [TargetHierarchy, InSourceInstance](const PropertyUpdateFunction& InFunc)
 			{
 				InFunc(TargetHierarchy, InSourceInstance);
@@ -210,6 +268,14 @@ void FControlRigVariableMappings::PropagateCustomInputProperties(UControlRig* In
 
 	if (!CustomUpdateFunctions.IsEmpty())
 	{
+#if WITH_EDITOR
+		// A compile can replace the variable storage of the rig, which the functions point into
+		if (!CustomUpdateFunctionsStorage.Matches(*InTargetControlRig))
+		{
+			InitializeCustomProperties(InTargetControlRig, CustomPropertyMappings);
+		}
+#endif
+
 		Algo::ForEach(CustomUpdateFunctions, [](const CustomPropertyUpdateFunction& InFunc)
 			{
 				InFunc();
@@ -231,6 +297,10 @@ void FControlRigVariableMappings::UpdateCurveInputs(UControlRig* InControlRig, c
 				if (!Variable.IsReadOnly() && Variable.GetExtendedCPPType() == TEXT("float"))
 				{
 					Variable.SetValue<float>(InValue);
+				}
+				else if (!Variable.IsReadOnly() && Variable.GetExtendedCPPType() == TEXT("double"))
+				{
+					Variable.SetValue<double>(InValue);
 				}
 				else
 				{
@@ -254,6 +324,10 @@ void FControlRigVariableMappings::UpdateCurveOutputs(UControlRig* InControlRig, 
 				{
 					return Variable.GetValue<float>();
 				}
+				else if (Variable.GetExtendedCPPType() == TEXT("double"))
+				{
+					return static_cast<float>(Variable.GetValue<double>());
+				}
 				else
 				{
 					UE_LOGF(LogAnimation, Warning, "[%ls] Missing Output Variable [%ls]", *GetNameSafe(InControlRig->GetClass()), *InBulkElement.SourceName.ToString());
@@ -266,6 +340,7 @@ void FControlRigVariableMappings::UpdateCurveOutputs(UControlRig* InControlRig, 
 
 void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject* InSourceInstance, const UControlRig* InTargetControlRig, URigHierarchy* InTargetHierarchy, TArray<FName>& InDestPropertyNames)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FControlRigVariableMappings::PropagateInputPropertiesNoCache);
 	check(SourceProperties.Num() == DestProperties.Num());
 
 	for (int32 PropIdx = 0; PropIdx < SourceProperties.Num(); ++PropIdx)
@@ -278,7 +353,8 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 
 			bool bIsValid = false;
 			FRigControlValue Value;
-			switch (ControlElement->Settings.ControlType)
+			const FControlSettingsTopology& ControlElementSettings = InTargetControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			switch (ControlElementSettings.ControlType)
 			{
 			case ERigControlType::Bool:
 			{
@@ -505,9 +581,11 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 
 void FControlRigVariableMappings::AddControlFunction(FRigControlElement* InControlElement, FProperty* InSourceProperty, URigHierarchy* InTargetHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	using namespace AnimNodeLocals;
 
-	switch (InControlElement->Settings.ControlType)
+	const FControlSettingsTopology& TopologyControlSettings = InTargetHierarchy->GetControlSettingsTopology(InControlElement);
+	switch (TopologyControlSettings.ControlType)
 	{
 		case ERigControlType::Bool:
 		{
@@ -699,6 +777,7 @@ void FControlRigVariableMappings::AddControlFunction(FRigControlElement* InContr
 
 void FControlRigVariableMappings::AddUpdateFunction(PropertyUpdateFunction&& InFunction)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	UpdateFunctions.Add(MoveTemp(InFunction));
 }
 
@@ -709,6 +788,7 @@ void FControlRigVariableMappings::AddCustomUpdateFunction(CustomPropertyUpdateFu
 
 void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	using namespace AnimNodeLocals;
 	
 	const int32 VariableIndex = Variables.Add(InVariable);
@@ -777,11 +857,15 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(InSourceProperty))
 	{
-		return AddUpdateFunction([StructProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
+		// A compile can change the type of the variable. Copying another struct would read or write past it
+		if (StructProperty->Struct == InVariable.GetCPPTypeObject())
 		{
-			const uint8* SrcPtr = StructProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
-			StructProperty->Struct->CopyScriptStruct(Variables[VariableIndex].GetMemory(), SrcPtr, 1);
-		});
+			return AddUpdateFunction([StructProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
+			{
+				const uint8* SrcPtr = StructProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
+				StructProperty->Struct->CopyScriptStruct(Variables[VariableIndex].GetMemory(), SrcPtr, 1);
+			});
+		}
 	}
 	else if(FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
 	{
@@ -837,12 +921,13 @@ void FControlRigVariableMappings::AddCustomControlFunction(FRigControlElement* I
 {
 	using namespace AnimNodeLocals;
 
-	if (!ensure(InControlType == InControlElement->Settings.ControlType))
+	const FControlSettingsTopology& ControlSettings = InTargetHierarchy->GetControlSettingsTopology(InControlElement);
+	if (!ensure(InControlType == ControlSettings.ControlType))
 	{
 		return;
 	}
 
-	switch (InControlElement->Settings.ControlType)
+	switch (ControlSettings.ControlType)
 	{
 		case ERigControlType::Bool:
 		{
@@ -990,10 +1075,14 @@ void FControlRigVariableMappings::AddCustomVariableFunction(const FRigVMExternal
 	}
 	else if (const FStructProperty* StructProperty = CastField<FStructProperty>(InSourceProperty))
 	{
-		AddCustomUpdateFunction([StructProperty, InSourcePropertyMemory, Variable = InVariable]()
-			{
-				StructProperty->Struct->CopyScriptStruct(const_cast<uint8*>(Variable.GetMemory()), InSourcePropertyMemory, 1);
-			});
+		// A compile can change the type of the variable. Copying another struct would read or write past it
+		if (StructProperty->Struct == InVariable.GetCPPTypeObject())
+		{
+			AddCustomUpdateFunction([StructProperty, InSourcePropertyMemory, Variable = InVariable]()
+				{
+					StructProperty->Struct->CopyScriptStruct(const_cast<uint8*>(Variable.GetMemory()), InSourcePropertyMemory, 1);
+				});
+		}
 	}
 	else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
 	{
@@ -1049,6 +1138,7 @@ void FControlRigVariableMappings::CacheCurveMappings(const TMap<FName, FName>& I
 
 void FControlRigVariableMappings::CacheCurveMappings(const TMap<FName, FName>& InMapping, FControlRigVariableMappings::FCurveMappings& InCurveMappings,	URigHierarchy* InHierarchy)
 {
+	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
 	for (auto Iter = InMapping.CreateConstIterator(); Iter; ++Iter)
 	{
 		// we need to have list of variables using pin

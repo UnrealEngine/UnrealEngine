@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,7 @@ enum class EBlackmagicMediaOutputPixelFormat : uint8
 {
 	PF_8BIT_YUV UMETA(DisplayName = "8bit YUV"),
 	PF_10BIT_YUV UMETA(DisplayName = "10bit YUV"),
+	PF_10BIT_RGB_444 UMETA(DisplayName = "10bit RGB 4:4:4"),
 };
 
 UENUM()

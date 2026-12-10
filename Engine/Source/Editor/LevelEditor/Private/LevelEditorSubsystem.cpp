@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelEditorSubsystem.h"
 #include "EditorActorFolders.h"
@@ -7,7 +8,9 @@
 #include "Editor/UnrealEdEngine.h"
 #include "EditorScriptingHelpers.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Engine/Level.h"
 #include "Engine/MapBuildDataRegistry.h"
+#include "Engine/World.h"
 #include "FileHelpers.h"
 #include "IAssetViewport.h"
 #include "LevelEditor.h"
@@ -30,12 +33,207 @@
 #include "LevelEditorInternalTools.h"
 #include "EditorState/EditorStateSubsystem.h"
 #include "LevelEditorCameraEditorState.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Settings/LevelEditorPlaySettings.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/Package.h"
+#include "UObject/Stack.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelEditorSubsystem)
 
 DEFINE_LOG_CATEGORY_STATIC(LevelEditorSubsystem, Log, All);
 
 #define LOCTEXT_NAMESPACE "LevelEditorSubsystem"
+
+namespace UE::LevelEditor::Private
+{
+	FString JoinPackageNames(const TArray<UPackage*>& Packages)
+	{
+		constexpr int32 MaxListedPackages = 10;
+		TArray<FString> PackageNames;
+		for (int32 Index = 0; Index < FMath::Min(Packages.Num(), MaxListedPackages); ++Index)
+		{
+			PackageNames.Add(Packages[Index]->GetName());
+		}
+		if (Packages.Num() > MaxListedPackages)
+		{
+			PackageNames.Add(FString::Printf(TEXT("and %d more"), Packages.Num() - MaxListedPackages));
+		}
+		return FString::Join(PackageNames, TEXT(", "));
+	}
+
+	/**
+	 * Packages of worlds outside the open level that stay loaded through a map transition, following UEditorEngine::Map_Load:
+	 * it doesn't unload newly created worlds, UPackageTools::UnloadPackages skips worlds whose own package is dirty, and a
+	 * world that stays loaded keeps its actors and their packages. Keyed by FObjectKey because saving can garbage collect.
+	 */
+	TSet<FObjectKey> GetPackagesSurvivingMapChange(const UWorld& EditorWorld)
+	{
+		TSet<FObjectKey> SurvivingPackages;
+		for (TObjectIterator<UWorld> WorldIt; WorldIt; ++WorldIt)
+		{
+			UWorld* World = *WorldIt;
+			if (!IsValid(World) || !World->PersistentLevel || EditorWorld.GetLevels().Contains(World->PersistentLevel))
+			{
+				continue;
+			}
+
+			UPackage* WorldPackage = World->GetPackage();
+			if (!WorldPackage->IsDirty() && !WorldPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+			{
+				continue;
+			}
+
+			SurvivingPackages.Add(WorldPackage);
+			if (World->PersistentLevel->MapBuildData)
+			{
+				SurvivingPackages.Add(World->PersistentLevel->MapBuildData->GetPackage());
+			}
+			for (UPackage* ExternalPackage : World->PersistentLevel->GetLoadedExternalObjectPackages())
+			{
+				SurvivingPackages.Add(ExternalPackage);
+			}
+		}
+		return SurvivingPackages;
+	}
+
+	/** Dirty packages of the open level that ListedPackages doesn't include. */
+	TArray<UPackage*> GetUnlistedDirtyOpenLevelPackages(const UWorld& EditorWorld, const TArray<UPackage*>& ListedPackages)
+	{
+		TArray<UPackage*> UnlistedPackages;
+		auto AddIfUnlistedDirty = [&UnlistedPackages, &ListedPackages](UPackage* Package)
+		{
+			// Like GetDirtyWorldPackages, skip actor packages that were never saved and are empty again: nothing in them is lost.
+			const bool bIsEmptyNewPackage = Package->HasAnyPackageFlags(PKG_NewlyCreated) && UPackage::IsEmptyPackage(Package);
+			if (Package->IsDirty() && !bIsEmptyNewPackage && !ListedPackages.Contains(Package))
+			{
+				UnlistedPackages.AddUnique(Package);
+			}
+		};
+
+		for (const ULevel* Level : EditorWorld.GetLevels())
+		{
+			if (!Level)
+			{
+				continue;
+			}
+
+			AddIfUnlistedDirty(Level->GetPackage());
+			if (Level->MapBuildData)
+			{
+				AddIfUnlistedDirty(Level->MapBuildData->GetPackage());
+			}
+			for (UPackage* ExternalPackage : Level->GetLoadedExternalObjectPackages())
+			{
+				AddIfUnlistedDirty(ExternalPackage);
+			}
+		}
+		return UnlistedPackages;
+	}
+
+	/** Raises a script error for script callers; RaiseScriptError does nothing without a script frame, so native callers get a log instead. */
+	void ReportLoadLevelError(const FString& Message)
+	{
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+		}
+		else
+		{
+			UE_LOGF(LevelEditorSubsystem, Error, "%ls", *Message);
+		}
+	}
+
+	/**
+	 * Applies UnsavedChangesPolicy to the unsaved level changes the map transition to ObjectPath would lose. Opening a level
+	 * from the UI prompts the user with the dirty map packages first; scripts get no prompt, so the caller chooses, and the
+	 * same editor code finds and saves them. Returns false, after reporting why, when the level must not be loaded.
+	 */
+	bool HandleUnsavedLevelChanges(const UWorld& EditorWorld, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy, const FString& ObjectPath)
+	{
+		if (UnsavedChangesPolicy == ELevelEditorUnsavedChangesPolicy::Discard)
+		{
+			return true;
+		}
+
+		const TSet<FObjectKey> SurvivingPackages = GetPackagesSurvivingMapChange(EditorWorld);
+		auto IsSurvivingPackage = [&SurvivingPackages](UPackage* Package)
+		{
+			return SurvivingPackages.Contains(Package);
+		};
+
+		TArray<UPackage*> DirtyWorldPackages;
+		FEditorFileUtils::GetDirtyWorldPackages(DirtyWorldPackages, IsSurvivingPackage);
+
+		// GetDirtyWorldPackages leaves out worlds outside the writable folders, like the UI prompt, which doesn't offer to
+		// save them either, but the map transition still loses the changes of the open level.
+		const TArray<UPackage*> UnwritablePackages = GetUnlistedDirtyOpenLevelPackages(EditorWorld, DirtyWorldPackages);
+
+		TArray<UPackage*> AllDirtyPackages = DirtyWorldPackages;
+		AllDirtyPackages.Append(UnwritablePackages);
+		if (AllDirtyPackages.Num() == 0)
+		{
+			return true;
+		}
+
+		if (UnsavedChangesPolicy == ELevelEditorUnsavedChangesPolicy::Fail)
+		{
+			ReportLoadLevelError(FString::Printf(TEXT("LoadLevel: There are unsaved level changes in %s. Save them before loading a level, or load it with UnsavedChangesPolicy (unsaved_changes_policy in Python) set to Save or Discard."),
+				*JoinPackageNames(AllDirtyPackages)));
+			return false;
+		}
+
+		// Checked before saving anything, so a wrong path doesn't save and check out the current level for nothing. Map_Load
+		// also opens a world that only exists in memory.
+		const FString PackageName = FPackageName::ObjectPathToPackageName(ObjectPath);
+		FString TargetFilename;
+		const bool bIsMapOnDisk = FPackageName::DoesPackageExist(PackageName, &TargetFilename)
+			&& FPaths::GetExtension(TargetFilename, /*bIncludeDot*/ true) == FPackageName::GetMapPackageExtension();
+		UPackage* TargetPackage = FindPackage(nullptr, *PackageName);
+		if (!bIsMapOnDisk && !(TargetPackage && UWorld::FindWorldInPackage(TargetPackage)))
+		{
+			ReportLoadLevelError(FString::Printf(TEXT("LoadLevel: %s isn't an existing level, so the unsaved level changes weren't saved."), *PackageName));
+			return false;
+		}
+
+		// Saving a level that was never saved would need a Save As dialog, which scripts can't answer.
+		TArray<UPackage*> UntitledPackages = AllDirtyPackages.FilterByPredicate([](const UPackage* Package)
+		{
+			return FPackageName::IsTempPackage(Package->GetName());
+		});
+		if (UntitledPackages.Num() > 0)
+		{
+			ReportLoadLevelError(FString::Printf(TEXT("LoadLevel: The unsaved level changes in %s can't be saved because the level was never saved. Save it with EditorLoadingAndSavingUtils.save_map first, or load the level with UnsavedChangesPolicy (unsaved_changes_policy in Python) set to Discard."),
+				*JoinPackageNames(UntitledPackages)));
+			return false;
+		}
+
+		if (UnwritablePackages.Num() > 0)
+		{
+			ReportLoadLevelError(FString::Printf(TEXT("LoadLevel: The unsaved level changes in %s can't be saved because their folder isn't writable. Load the level with UnsavedChangesPolicy (unsaved_changes_policy in Python) set to Discard to lose them."),
+				*JoinPackageNames(UnwritablePackages)));
+			return false;
+		}
+
+		FEditorFileUtils::SaveDirtyPackages(/*bPromptUserToSave*/ false, /*bSaveMapPackages*/ true, /*bSaveContentPackages*/ false,
+			/*bFastSave*/ false, /*bNotifyNoPackagesSaved*/ false, /*bCanBeDeclined*/ true, /*bOutPackagesNeededSaving*/ nullptr, IsSurvivingPackage);
+
+		// SaveDirtyPackages only reports a cancelled prompt, not packages that failed to save, and saving can garbage collect
+		// deleted actor packages, so look up what is still dirty instead of reusing the list above.
+		TArray<UPackage*> UnsavedWorldPackages;
+		FEditorFileUtils::GetDirtyWorldPackages(UnsavedWorldPackages, IsSurvivingPackage);
+		if (UnsavedWorldPackages.Num() > 0)
+		{
+			ReportLoadLevelError(FString::Printf(TEXT("LoadLevel: Failed to save the level changes in %s, so the level wasn't loaded. Other changes may have been saved."),
+				*JoinPackageNames(UnsavedWorldPackages)));
+			return false;
+		}
+		return true;
+	}
+}
 
 void ULevelEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -195,10 +393,10 @@ bool ULevelEditorSubsystem::GetExactCameraView(FName ViewportConfigKey)
 
 void ULevelEditorSubsystem::EditorPlaySimulate()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
-	if (ActiveLevelViewport.IsValid())
+	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule ? LevelEditorModule->GetFirstActiveViewport() : nullptr;
+	if (ActiveLevelViewport.IsValid() && GUnrealEd)
 	{
 		FRequestPlaySessionParams SessionParams;
 		SessionParams.WorldType = EPlaySessionWorldType::SimulateInEditor;
@@ -210,9 +408,9 @@ void ULevelEditorSubsystem::EditorPlaySimulate()
 
 void ULevelEditorSubsystem::EditorInvalidateViewports()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveLevelViewport();
+	TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditorModule ? LevelEditorModule->GetFirstActiveLevelViewport() : nullptr;
 	if (ActiveLevelViewport.IsValid())
 	{
 		FLevelEditorViewportClient& LevelViewportClient = ActiveLevelViewport->GetLevelViewportClient();
@@ -264,10 +462,10 @@ bool ULevelEditorSubsystem::EditorGetGameView(FName ViewportConfigKey)
 
 void ULevelEditorSubsystem::EditorRequestBeginPlay()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
-	if (ActiveLevelViewport.IsValid())
+	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule ? LevelEditorModule->GetFirstActiveViewport() : nullptr;
+	if (ActiveLevelViewport.IsValid() && GUnrealEd)
 	{
 		FRequestPlaySessionParams SessionParams;
 		SessionParams.WorldType = EPlaySessionWorldType::PlayInEditor;
@@ -277,22 +475,113 @@ void ULevelEditorSubsystem::EditorRequestBeginPlay()
 	}
 }
 
+ULevelEditorPlaySettings* ULevelEditorSubsystem::GetPlaySettings() const
+{
+	return DuplicateObject(GetDefault<ULevelEditorPlaySettings>(), GetTransientPackage());
+}
+
+void ULevelEditorSubsystem::EditorRequestBeginPlayWithSettings(ULevelEditorPlaySettings* Settings)
+{
+	if (!Settings)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("EditorRequestBeginPlayWithSettings: Settings must not be None."));
+		return;
+	}
+
+	// Python clamps the client count when it is set through set_editor_property, but not when the change notify is turned off.
+	int32 NumClients = 0;
+	Settings->GetPlayNumberOfClients(NumClients);
+	if (NumClients < 1 || NumClients >= MAX_PIE_INSTANCES)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("EditorRequestBeginPlayWithSettings: PlayNumberOfClients must be between 1 and %d, got %d."), MAX_PIE_INSTANCES - 1, NumClients));
+		return;
+	}
+
+	// GetServerPort returns false when the settings don't use the port, such as standalone in separate processes.
+	uint16 ServerPort = 0;
+	if (Settings->GetServerPort(ServerPort) && ServerPort < 1)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("EditorRequestBeginPlayWithSettings: ServerPort must be between 1 and 65535, got 0."));
+		return;
+	}
+
+	if (!GUnrealEd)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("EditorRequestBeginPlayWithSettings: Play In Editor is not available without the level editor."));
+		return;
+	}
+
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+
+	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule ? LevelEditorModule->GetFirstActiveViewport() : nullptr;
+	if (!ActiveLevelViewport.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("EditorRequestBeginPlayWithSettings: There is no active level viewport to play in."));
+		return;
+	}
+
+	// RequestPlaySession duplicates the settings, so later changes to them don't affect this session.
+	FRequestPlaySessionParams SessionParams;
+	SessionParams.WorldType = EPlaySessionWorldType::PlayInEditor;
+	SessionParams.DestinationSlateViewport = ActiveLevelViewport;
+	SessionParams.EditorPlaySettings = Settings;
+
+	GUnrealEd->RequestPlaySession(SessionParams);
+}
+
 void ULevelEditorSubsystem::EditorRequestEndPlay()
 {
-	GUnrealEd->RequestEndPlayMap();
+	if (GUnrealEd)
+	{
+		GUnrealEd->RequestEndPlayMap();
+	}
 }
 
 bool ULevelEditorSubsystem::IsInPlayInEditor() const
 {
-	return GUnrealEd->IsPlayingSessionInEditor();
+	return GUnrealEd && GUnrealEd->IsPlayingSessionInEditor();
+}
+
+bool ULevelEditorSubsystem::IsDedicatedServerProcessReady() const
+{
+	if (!GUnrealEd->HasDedicatedServerProcess())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("IsDedicatedServerProcessReady: No dedicated server process was launched."));
+		return false;
+	}
+
+	const bool bIsReady = GUnrealEd->IsDedicatedServerProcessReady();
+	if (GUnrealEd->IsDedicatedServerProcessRunning())
+	{
+		return bIsReady;
+	}
+
+	FString Error(TEXT("IsDedicatedServerProcessReady: The dedicated server process has exited."));
+	const FString LogFilename = GUnrealEd->GetDedicatedServerProcessLogFilename();
+	if (!LogFilename.IsEmpty())
+	{
+		Error += FString::Printf(TEXT(" Its log file is %s"), *LogFilename);
+	}
+	UKismetSystemLibrary::RaiseScriptError(Error);
+	return false;
+}
+
+FString ULevelEditorSubsystem::GetDedicatedServerProcessLogFilename() const
+{
+	if (!GUnrealEd->HasDedicatedServerProcess())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetDedicatedServerProcessLogFilename: No dedicated server process was launched."));
+		return FString();
+	}
+	return GUnrealEd->GetDedicatedServerProcessLogFilename();
 }
 
 TArray<FName> ULevelEditorSubsystem::GetViewportConfigKeys()
 {
 	TArray<FName> ViewportConfigKeys;
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 	if (LevelEditor.IsValid())
 	{
 		for (TSharedPtr<SLevelViewport> LevelViewport : LevelEditor->GetViewports())
@@ -309,9 +598,9 @@ TArray<FName> ULevelEditorSubsystem::GetViewportConfigKeys()
 
 FName ULevelEditorSubsystem::GetActiveViewportConfigKey()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
 
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 	if (LevelEditor.IsValid())
 	{
 		TSharedPtr<SLevelViewport> ActiveLevelViewport = LevelEditor->GetActiveViewportInterface();
@@ -535,7 +824,7 @@ bool ULevelEditorSubsystem::NewLevelFromTemplate(const FString& AssetPath, const
 	return true;
 }
 
-bool ULevelEditorSubsystem::LoadLevel(const FString& AssetPath)
+bool ULevelEditorSubsystem::LoadLevel(const FString& AssetPath, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -556,6 +845,20 @@ bool ULevelEditorSubsystem::LoadLevel(const FString& AssetPath)
 	if (ObjectPath.IsEmpty())
 	{
 		UE_LOGF(LevelEditorSubsystem, Error, "LoadLevel. Failed to load level: %ls", *FailureReason);
+		return false;
+	}
+
+	// LoadMap refuses it too, but only after the unsaved level changes are saved, and with a dialog that scripts don't see
+	FText LoadedMapErrorMessage;
+	if (!FEditorFileUtils::CanOpenLoadedMap(FPackageName::ObjectPathToPackageName(ObjectPath), LoadedMapErrorMessage))
+	{
+		UE::LevelEditor::Private::ReportLoadLevelError(FString::Printf(TEXT("LoadLevel: %s"), *LoadedMapErrorMessage.ToString()));
+		return false;
+	}
+
+	const UWorld* EditorWorld = UnrealEditorSubsystem->GetEditorWorld();
+	if (EditorWorld && !UE::LevelEditor::Private::HandleUnsavedLevelChanges(*EditorWorld, UnsavedChangesPolicy, ObjectPath))
+	{
 		return false;
 	}
 
@@ -800,8 +1103,8 @@ ULevel* ULevelEditorSubsystem::GetCurrentLevel()
 
 UTypedElementSelectionSet* ULevelEditorSubsystem::GetSelectionSet()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 	if (LevelEditor.IsValid())
 	{
 		return LevelEditor->GetMutableElementSelectionSet();
@@ -862,8 +1165,8 @@ bool ULevelEditorSubsystem::BuildLightMaps(ELightingBuildQuality Quality, bool b
 
 FEditorModeTools* ULevelEditorSubsystem::GetLevelEditorModeManager()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
 	if (LevelEditor.IsValid() && !IsRunningCommandlet())
 	{
 		return &LevelEditor->GetEditorModeManager();

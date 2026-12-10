@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TG_Node.h"
 
@@ -245,7 +246,11 @@ void UTG_Node::Serialize(FArchive& Ar)
 	{
 		UE_LOGF(LogTextureGraph, Verbose, "    %ls Node: NUll Expression???",
 			(Ar.IsSaving() ? TEXT("Saved") : TEXT("Loaded")));
+
+		FGCScopeGuard ScopeGuard;
 		Expression = NewObject<UTG_Expression_Null>(this, UTG_Expression_Null::StaticClass(), NAME_None, RF_Transactional);
+		// Expression is a UPROPERTY, so the object is visible to the GC, can remove the async flag now.
+		Expression->ClearInternalFlags(EInternalObjectFlags::Async);
 	}
 
 	int32 Version = Ar.CustomVer(FTG_CustomVersion::GUID);

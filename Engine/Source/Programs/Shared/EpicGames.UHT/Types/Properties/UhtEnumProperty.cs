@@ -1,20 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
-
 	/// <summary>
 	/// FEnumProperty
 	/// </summary>
@@ -149,6 +146,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
+				case UhtPropertyTextType.VerseFunctionThunkParameterArgType:
 					builder.Append(enumObj.FullyQualifiedSourceName);
 					break;
 
@@ -273,7 +271,7 @@ namespace EpicGames.UHT.Types
 					UnderlyingProperty.AppendText(builder, UhtPropertyTextType.Generic).Append("), ");
 				}
 			}
-			builder.Append($"{ConstInitSingletonRef(context, Enum, true)}, ");
+			builder.Append($"{context.ConstInitSingletonRef(Enum)}, ");
 			return builder;
 		}
 

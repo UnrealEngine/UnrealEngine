@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -50,6 +51,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine(Prefix = "-FromMsBuild", Description = "Format messages for msbuild")]
 		public bool LogFromMsBuild { get; set; } = false;
+
+		[CommandLine(Prefix = "-NoLog", Description = "Disable logging to a file")]
+		public bool NoLog { get; set; } = false;
 
 		/// <summary>
 		/// Whether or not to suppress warnings of missing SDKs from warnings to LogEventType.Log in UEBuildPlatformSDK.cs 

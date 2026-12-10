@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { FunctionalTest, P4Client, P4Util, Stream } from '../framework'
 
 // Tests that ~<branchName> in a #robomerge command shelves at the correct pointinstead of auto-merging
@@ -12,6 +13,11 @@ const streams: Stream[] = [
 ]
 
 export class ManualEdgeMerges extends FunctionalTest {
+	// The ~<branch> syntax lands a shelved CL on testuser1's workspace for each
+	// named target. Pin those workspaces to the edge so the shelf placement goes
+	// through robomerge's edge-aware path (_mergeClViaEdges + _EdgeServerId suffix).
+	getEdgePinnedStreams() { return ['Dev2', 'Dev3', 'Dev1_Plus'] }
+
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())
 		await this.createStreamsAndWorkspaces(streams)
@@ -62,5 +68,5 @@ export class ManualEdgeMerges extends FunctionalTest {
 		]
 	}
 
-	private mainClient: P4Client
+	private mainClient!: P4Client
 }

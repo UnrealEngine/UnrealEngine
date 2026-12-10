@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AudioInsightsTraceProviderBase.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Messages/SoundTraceMessages.h"
+#include "Queries/AudioInsightsQueryTypes.h"
 #include "UObject/NameTypes.h"
 
 /**
@@ -34,6 +38,13 @@ namespace UE::Audio::Insights
 		void SetDashboardTimeoutTime(const double InTimeOutTime) { DashboardTimeoutTime = InTimeOutTime; }
 
 		bool HasCachedPinnedEntries() const { return !PinnedSoundEntries.IsEmpty(); }
+
+		// Latest values of the playing sounds InFilter matches on the device it selects. Sounds that stopped and await their dashboard timeout are left out.
+		TArray<FAudioInsightsSound> Find(const FAudioInsightsSoundFilter& InFilter) const;
+
+		// One series per matched sound and requested parameter, read from the cache. Sounds are matched from the start and alive messages
+		// around the window, so sounds that already stopped are covered.
+		TArray<FAudioInsightsHistorySeries> GetHistory(const FAudioInsightsSoundFilter& InFilter, TConstArrayView<EAudioInsightsSoundParameter> InParameters, const double InStartTime, const double InEndTime) const;
 
 		DECLARE_MULTICAST_DELEGATE(FOnProcessPlotData);
 		FOnProcessPlotData OnProcessPlotData;

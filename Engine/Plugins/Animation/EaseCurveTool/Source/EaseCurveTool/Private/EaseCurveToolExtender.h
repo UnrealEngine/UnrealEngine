@@ -1,17 +1,20 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "Features/IModularFeature.h"
+#include "Containers/Ticker.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Features/IModularFeature.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 
 class FCurveEditor;
 class FExtender;
 class FMenuBuilder;
-class FName;
 class ISequencer;
 class SWidget;
+class UMovieSceneSequence;
 struct EVisibility;
 
 #define UE_API EASECURVETOOL_API
@@ -29,20 +32,27 @@ class FEaseCurveToolExtender : IModularFeature
 public:
 	UE_API static FEaseCurveToolExtender& Get();
 
-	FEaseCurveToolExtender();
 	virtual ~FEaseCurveToolExtender();
 
 	static FName GetModularFeatureName();
 
+	/** Registers the callbacks this extender needs. Kept out of the constructor, because the extender
+	 * is a singleton that outlives a module shutdown and so has to be armed again by the next start. */
+	void Startup();
+
+	/** Stops the callbacks into this module and releases the tool instances while the editor is still up.
+	 * Does nothing once it has run, so the destructor does not reach the modular feature registry or the
+	 * module manager at static destruction time, where neither is guaranteed to still be there. */
+	void Shutdown();
+
 	/**
-	 * Retrieves the unique name for the provided Sequencer instance.
-	 * The tool instance name is based on its associated sequencer settings
-	 * object name. This provides a unique instance name for each Sequencer type.
-	 * @param InSequencer The Sequencer instance for which the name is being retrieved.
-	 * @return The name of the tool instance if available; otherwise, NAME_None.
+	 * Retrieves the id of the Sequencer type the provided Sequencer is, which is the name of the
+	 * settings object it uses. Sequencers of the same type share one settings object, so this does
+	 * not tell one of them from another.
+	 * @param InSequencer The Sequencer for which the id is being retrieved.
+	 * @return The id of the Sequencer type if available, otherwise NAME_None.
 	 */
-	UE_API static FName GetToolInstanceId(const ISequencer& InSequencer);
-	UE_API static FName GetToolInstanceId(const FEaseCurveTool& InTool);
+	UE_API static FName GetSequencerTypeId(const ISequencer& InSequencer);
 
 	UE_API static TSharedPtr<FEaseCurveTool> GetToolInstance(const FName InToolId);
 
@@ -51,14 +61,19 @@ public:
 
 	UE_API static TSharedPtr<FEaseCurveTool> FindToolInstanceByCurveEditor(const TSharedRef<FCurveEditor>& InCurveEditor);
 
+	/** Find the tool instances on the Sequencers focused on the sequence. More than one means a caller naming the sequence
+	 * cannot tell which selection it means. */
+	static TArray<TSharedPtr<FEaseCurveTool>> FindToolInstancesBySequence(const UMovieSceneSequence& InSequence);
+
 	static TSharedRef<SWidget> MakeQuickPresetMenu(const FName InToolId);
 
 protected:
-	struct FEaseCurveToolInstance
+	/** One tool instance and the Sequencer wiring the extender set up for it */
+	struct FEaseCurveToolEntry
 	{
 		FName ToolId;
 
-		TSharedPtr<FEaseCurveTool> Instance;
+		TSharedPtr<FEaseCurveTool> Tool;
 
 		TWeakPtr<ISequencer> WeakSequencer;
 
@@ -67,25 +82,42 @@ protected:
 		TSharedPtr<FExtender> SidebarExtender;
 	};
 
-	FEaseCurveToolInstance* FindOrAddToolInstance_Internal(const TSharedRef<ISequencer>& InSequencer);
+	/** @return The id of the entry for this Sequencer, or NAME_None if one could not be made */
+	FName FindOrAddEntryForSequencer(const TSharedRef<ISequencer>& InSequencer);
+
+	/** @return An id no live tool instance is using, or NAME_None if the Sequencer has no settings */
+	FName MakeToolInstanceId(const ISequencer& InSequencer) const;
+
+	FEaseCurveToolEntry* FindEntryForSequencer(const ISequencer& InSequencer);
+
+	void RemoveStaleEntries();
+
+	/** @return True always, so the ticker keeps running for the lifetime of the extender */
+	bool TickRemoveStaleEntries(const float InDeltaTime);
 
 	void OnSequencerCreated(const TSharedRef<ISequencer> InSequencer);
 	void OnSequencerClosed(const TSharedRef<ISequencer> InSequencer, const FName InToolId);
 
-	static void AddSidebarExtension(FEaseCurveToolInstance& InToolInstance);
-	static void RemoveSidebarExtension(FEaseCurveToolInstance& InToolInstance);
+	static void AddSidebarExtension(FEaseCurveToolEntry& InEntry);
+	static void RemoveSidebarExtension(FEaseCurveToolEntry& InEntry);
+
+	static void RemoveSequencerClosedHandler(FEaseCurveToolEntry& InEntry);
 
 	static void AddSidebarWidget(FMenuBuilder& MenuBuilder, const FName InToolId);
 
 	static EVisibility GetSidebarVisibility(const FName InToolId);
 
 private:
-	static bool bFirstTimeSequencerCreated;
+	/** True between Startup() and Shutdown(), so the teardown the module drives is not run again by the destructor */
+	bool bStarted = false;
 
 	FDelegateHandle SequencerCreatedHandle;
 
-	/** Registered Sequencer types to the tool instances */
-	TMap<FName, FEaseCurveToolInstance> ToolInstances;
+	FTSTicker::FDelegateHandle StaleEntryTickerHandle;
+
+	/** One entry per tool instance, keyed by tool id. An entry whose Sequencer was destroyed is
+	 * held until the next sweep. */
+	TMap<FName, FEaseCurveToolEntry> ToolEntries;
 };
 
 } // namespace UE::EaseCurveTool

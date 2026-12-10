@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -72,10 +73,30 @@ public:
 	virtual bool EnumerateProjectsKnownByEngine(const FString &Identifier, bool bIncludeNativeProjects, TArray<FString> &OutProjectFileNames) override;
 	virtual FString GetDefaultProjectCreationPath() override;
 
+	/**
+	 * Adds the complete engine installs listed in installations.jsonl (the install log of EGL v2).
+	 * Returns false if the file is missing or unsupported.
+	 */
+	static bool ReadEglV2Installations(const FString& FileName, TMap<FString, FString>& OutInstallations);
+
+protected:
+	/** Returns true if EglV2InstallationList has an engine with this identifier at this directory. */
+	bool IsEglV2Installation(const FString& Identifier, const FString& Directory) const;
+
 private:
 	FString CurrentEngineIdentifier;
-	FDateTime LauncherInstallationTimestamp;
+	/** Last recorded modification time of LauncherInstalled.dat (the install list of EGL v1) */
+	FDateTime DatInstallationTimestamp;
+	/** Last recorded modification time of installations.jsonl (the install log of EGL v2) */
+	FDateTime EglV2InstallationTimestamp;
+	/** Last recorded file size of installations.jsonl, or -1 if none is recorded */
+	int64 EglV2InstallationSize = -1;
+	/** Engines of both launchers, merged from DatInstallationList and EglV2InstallationList. For an engine in both lists, the EGL v2 folder is used. */
 	TMap<FString, FString> LauncherInstallationList;
+	/** Engines found in the last successful read of LauncherInstalled.dat */
+	TMap<FString, FString> DatInstallationList;
+	/** Engines found in the last successful read of installations.jsonl */
+	TMap<FString, FString> EglV2InstallationList;
 	TMap<FString, FUProjectDictionary> CachedProjectDictionaries;
 	mutable TMap<FString, TArray<FTargetInfo>> ProjectFileToTargets;
 	bool bInitializedHordeServerUrl = false;
@@ -85,6 +106,7 @@ private:
 	static FString ReadHordeUrlWithoutCache(FString& OutHordeUrlConfigSource);
 
 	void ReadLauncherInstallationList();
+	static FString GetEglV2InstallationFile();
 	void CheckForLauncherEngineInstallation(const FString &AppId, const FString &Identifier, TMap<FString, FString> &OutInstallations);
 	int32 ParseReleaseVersion(const FString &Version);
 

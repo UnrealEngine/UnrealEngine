@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRigVMEditorSelectedDebugObjectWidget.h"
 
@@ -135,12 +136,12 @@ void SRigVMEditorSelectedDebugObjectWidget::Tick( const FGeometry& AllottedGeome
 	}
 }
 
-const FString& SRigVMEditorSelectedDebugObjectWidget::GetNoDebugString() const
+FString SRigVMEditorSelectedDebugObjectWidget::GetNoDebugString() const
 {
 	return NSLOCTEXT("BlueprintEditor", "DebugObjectNothingSelected", "No debug object selected").ToString();
 }
 
-const FString& SRigVMEditorSelectedDebugObjectWidget::GetDebugAllWorldsString() const
+FString SRigVMEditorSelectedDebugObjectWidget::GetDebugAllWorldsString() const
 {
 	return NSLOCTEXT("BlueprintEditor", "DebugWorldNothingSelected", "All Worlds").ToString();
 }

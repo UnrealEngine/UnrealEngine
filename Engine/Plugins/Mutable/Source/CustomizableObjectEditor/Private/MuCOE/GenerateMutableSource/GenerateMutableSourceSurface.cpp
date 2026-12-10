@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 
@@ -6,12 +7,10 @@
 #include "Engine/StaticMesh.h"
 #include "Modules/ModuleManager.h"
 #include "GPUSkinVertexFactory.h"
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
@@ -24,9 +23,12 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeSurfaceSwitch.h"
+#include "MuT/NodeSurfaceConditional.h"
 #include "MuT/NodeSurfaceVariation.h"
 
 
@@ -111,10 +113,22 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 
 		SurfNode->SurfaceGuid = SurfaceGuid;
 
+		// bInitialized, not bOverrideDensities: the latter only means the artist typed the values, and gating on it
+		// would drop the node's own default and leave the section with no densities at all.
+		if (TypedNodeMat->UVChannelData.bInitialized)
+		{
+			SurfNode->UVChannelDensities.bOverrideDensities = TypedNodeMat->UVChannelData.bOverrideDensities;
+
+			for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+			{
+				SurfNode->UVChannelDensities.Densities[UVIndex] = TypedNodeMat->UVChannelData.LocalUVDensities[UVIndex];
+			}
+		}
+
 		GenerationContext.CurrentReferencedMaterial = TStrongObjectPtr(Material);
 
 		// Find reference mesh used to generate the surface metadata for this fragment.
-		if (ConnectedMaterialPin)
+		if (ConnectedMaterialPin)	
 		{
 			//NOTE: This is the same is done in GenerateMutableSourceSurface. 
 			if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false, GenerationContext.MacroNodesStack))
@@ -339,6 +353,47 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 				return Result;
 			}
 		}(); // invoke lambda.
+	}
+
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_MeshSection))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceConditional> ConditionalResult = new UE::Mutable::Private::NodeSurfaceConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("SurfaceConditional_MissingCondition", "Unable to generate Surface conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceSurface(TruePin, GenerationContext);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceSurface(FalsePin, GenerationContext);
+			}
+		}
 	}
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))

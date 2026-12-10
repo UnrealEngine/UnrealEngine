@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Misc/CommandLine.h"
@@ -127,7 +128,7 @@ UDeviceProfileManager& UDeviceProfileManager::Get(bool bFromPostCDOContruct)
 		InitializeSharedSamplerStates();
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
-		FCoreDelegates::GatherDeviceProfileCVars.BindLambda([](const FString& DeviceProfileName) { return UDeviceProfileManager::Get().GatherDeviceProfileCVars(DeviceProfileName, EDeviceProfileMode::DPM_CacheValues); });
+		FCoreDelegates::GatherDeviceProfileCVars.BindLambda([](const FString& DeviceProfileName) { return UDeviceProfileManager::Get().GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_CacheValues }); });
 #endif
 
 		// let any other code that needs the DPManager to run now
@@ -267,7 +268,8 @@ void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTrack
 						bIsFragment ? UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleFragment : UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleDP;
 
 					// get just this DP's cvars, and then update in place
-					TMap<FName, FString> DeviceProfileCVars = DPManager.GatherDeviceProfileCVars(DPName.ToString(), DeviceProfileMode);
+					const FString DPNameString = DPName.ToString();
+					TMap<FName, FString> DeviceProfileCVars = DPManager.GatherDeviceProfileCVars({ &DPNameString, DeviceProfileMode });
 					ConsoleManager.BatchUpdateTag(DPName, DeviceProfileCVars);
 				}
 			}
@@ -364,36 +366,71 @@ static void ExpandScalabilityCVar(FConfigCacheIni* ConfigSystem, const FString& 
 	}
 }
 
-TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FString& DeviceProfileName, EDeviceProfileMode GatherMode)
+#if ALLOW_OTHER_PLATFORM_CONFIG
+
+// Find a DP that may be in another platform's config system - we can't call UDeviceProfileManager::Get().FindProfile() here because it may be
+// too early (GIsEditor may not be set, and it will break texture LOD groups)
+static FConfigCacheIni* FindDeviceProfileConfigSystem(const FString& DeviceProfileName, const TCHAR* SectionSuffix)
 {
+	FString SectionName = DeviceProfileName + SectionSuffix;
+	if (GConfig->GetSection(*SectionName, false, GDeviceProfilesIni))
+	{
+		return GConfig;
+	}
+
+	// if GConfig didn't have it, look in other platform config systems for it. this may hitch blocking on the 
+	// config systems to be loaded, but it should only happen when using another platform's DeviceProfile, which is rare
+	for (auto Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
+	{
+		FConfigCacheIni* PlatformSystem = FConfigCacheIni::ForPlatform(Pair.Key);
+		if (PlatformSystem->GetSection(*SectionName, false, GDeviceProfilesIni))
+		{
+			return PlatformSystem;
+		}
+	}
+
+	return nullptr;
+}
+#endif
+
+TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FGatherCVarsContext& Context)
+{
+	const FString& DeviceProfileName = Context.GetDeviceProfileName();
 	FConfigCacheIni* ConfigSystem = GConfig;
 	// build up cvars into a map
 	TMap<FName, FString> DeviceProfileCVars;
 	TArray<FSelectedFragmentProperties> FragmentsSelected;
 	TSet<FString> FragmentCVarKeys;
 	TArray<FString> SelectedFragmentCVars;
-	bool bSingleSectionMode = GatherMode == EDeviceProfileMode::DPM_SetCVarsForSingleDP || GatherMode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment;
+	bool bSingleSectionMode = Context.Mode == EDeviceProfileMode::DPM_SetCVarsForSingleDP || Context.Mode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment;
+	const TCHAR* SectionSuffix = Context.Mode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment ? TEXT(" DeviceProfileFragment") : TEXT(" DeviceProfile");
 
+	if (Context.ConfigSystem != nullptr)
+	{
+		ConfigSystem = Context.ConfigSystem;
+	}
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	else
+	{
+		// allow for a DP to be in another platform's config system - we can't call UDeviceProfileManager::Get().FindProfile() here because it is
+		// too early (GIsEditor may not be set, and it will break texture LOD groups
+		ConfigSystem = FindDeviceProfileConfigSystem(DeviceProfileName, SectionSuffix);
+		if (ConfigSystem == nullptr)
+		{
+			return DeviceProfileCVars;
+		}
+	}
+#endif
 
 	EPlatformMemorySizeBucket MemBucket = FPlatformMemory::GetMemorySizeBucket();
 	// if caching (for another platform), then we use the DP's PreviewMemoryBucket, instead of querying for it
-	if (GatherMode == EDeviceProfileMode::DPM_CacheValues || GatherMode == EDeviceProfileMode::DPM_CacheValuesIgnoreMatchingRules )
+	if (Context.Mode == EDeviceProfileMode::DPM_CacheValues || Context.Mode == EDeviceProfileMode::DPM_CacheValuesIgnoreMatchingRules )
 	{
 #if ALLOW_OTHER_PLATFORM_CONFIG
-		// caching is not done super early, so we can assume DPs have been found now
+		// @todo: if GetPreviewMemorySizeBucket is not important, we can clean this up a lot
 		UDeviceProfile* Profile = UDeviceProfileManager::Get().FindProfile(DeviceProfileName, true);
-		if (Profile == nullptr)
-		{
-			UE_LOGF(LogDeviceProfileManager, Log, "Unable to find DeviceProfile '%ls' for gathering cvars for caching. Aborting....", *DeviceProfileName);
-			check(Profile);
-			return DeviceProfileCVars;
-		}
-
-		// use the DP's platform's configs, NOT the running platform
-		ConfigSystem = FConfigCacheIni::ForPlatform(*Profile->DeviceType);
-
 		MemBucket = Profile->GetPreviewMemorySizeBucket();
-		if(GatherMode == EDeviceProfileMode::DPM_CacheValues)
+		if(Context.Mode == EDeviceProfileMode::DPM_CacheValues)
 		{
 			FragmentsSelected = FindMatchingFragments(DeviceProfileName, ConfigSystem);
 		}
@@ -407,7 +444,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 		// the very first time, this is called to set cvars, we cache the current device's fragments
 		if (PlatformFragmentsSelected.Num() == 0)
 		{
-			PlatformFragmentsSelected = FindMatchingFragments(DeviceProfileName, GConfig);
+			PlatformFragmentsSelected = FindMatchingFragments(DeviceProfileName, ConfigSystem);
 			if(PlatformFragmentsSelected.Num())
 			{
 				// Store the fragment string:
@@ -454,7 +491,6 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 		}
 	}
 
-	const TCHAR* SectionSuffix = GatherMode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment ? TEXT(" DeviceProfileFragment") : TEXT(" DeviceProfile");
 
 	// For each device profile, starting with the selected and working our way up the BaseProfileName tree,
 	FString BaseDeviceProfileName = DeviceProfileName;
@@ -576,7 +612,8 @@ TMap<FName, TSet<FString>> UDeviceProfileManager::GetAllReferencedDeviceProfileC
 	ConfigSystem = FConfigCacheIni::ForPlatform(*DeviceProfile->DeviceType);
 #endif
 
-	TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars(DeviceProfile->GetName(), EDeviceProfileMode::DPM_CacheValuesIgnoreMatchingRules);
+	const FString DeviceProfileName = DeviceProfile->GetName();
+	TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_CacheValuesIgnoreMatchingRules, ConfigSystem });
 
 	// gather all referenced fragments, note that this just a dumb traverse of the the matched rules so it may contain
 	// fragments that a device cannot ultimately select.
@@ -637,7 +674,8 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 			}
 
 			// get the cvars for the DP or the Fragment
-			TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars(DPName.ToString(), GatherMode);
+			const FString DPNameString = DPName.ToString();
+			TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DPNameString, GatherMode });
 
 			for (const TPair<FName, FString>& Pair : DeviceProfileCVars)
 			{
@@ -660,7 +698,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 	else
 	{
 		// walk over the parent chain, gathering the cvars this DP inherits and contains
-		TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars(DeviceProfileName, EDeviceProfileMode::DPM_SetCVars);
+		TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_SetCVars });
 
 		// reset some global state
 		DeviceProfileScalabilityCVars.Empty();
@@ -975,18 +1013,18 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 
 static void TestProfileForCircularReferences(const FString& ProfileName, const FString& ParentName, const FConfigFile &PlatformConfigFile)
 {
-	TArray<FString> ProfileDependancies;
-	ProfileDependancies.Add(ProfileName);
+	TArray<FString> ProfileDependencies;
+	ProfileDependencies.Add(ProfileName);
 	FString CurrentParent = ParentName;
 	while (!CurrentParent.IsEmpty())
 	{
-		if (ProfileDependancies.FindByPredicate([CurrentParent](const FString& InName) { return InName.Equals(CurrentParent); }))
+		if (ProfileDependencies.FindByPredicate([CurrentParent](const FString& InName) { return InName.Equals(CurrentParent); }))
 		{
 			UE_LOGF(LogDeviceProfileManager, Fatal, "Device Profile %ls has a circular dependency on %ls", *ProfileName, *CurrentParent);
 		}
 		else
 		{
-			ProfileDependancies.Add(CurrentParent);
+			ProfileDependencies.Add(CurrentParent);
 			const FString SectionName = FString::Printf(TEXT("%s %s"), *CurrentParent, *UDeviceProfile::StaticClass()->GetName());
 			CurrentParent.Reset();
 			PlatformConfigFile.GetString(*SectionName, TEXT("BaseProfileName"), CurrentParent);
@@ -1393,8 +1431,9 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 	// walk over all cvars and apply them
 	IConsoleManager::Get().PreviewPlatformCVars(*DeviceProfile->DeviceType, DeviceProfile->GetName(), PreviewModeTag);
 
-	// Gathering the cvars the device profile inherits and contains
-	TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars(DeviceProfile->GetName(), EDeviceProfileMode::DPM_CacheValues);
+	// Gathering the cvars the device profile inherits and contains. Use the previewed platform's config
+	const FString DeviceProfileName = DeviceProfile->GetName();
+	TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_CacheValues, FConfigCacheIni::ForPlatform(FName(*DeviceProfile->DeviceType)) });
 	for (TPair<FName, FString>& Pair : DeviceProfileCVars)
 	{
 		FString CVarKey = Pair.Key.ToString();
@@ -1461,17 +1500,27 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 */
 void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile)
 {
+	// Empty fragments PlatformFragmentsSelected is cleared, so InitializeCVarsForActiveDeviceProfile will re-match.
+	SetOverrideDeviceProfile(DeviceProfile, {});
+}
+
+void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments)
+{
+	if (!ensure(DeviceProfile))
+	{
+		return;
+	}
+
 	// If we're not already overriding record the BaseDeviceProfile
-	if(!BaseDeviceProfile)
+	if (!BaseDeviceProfile)
 	{
 		BaseDeviceProfile = DeviceProfileManagerSingleton->GetActiveProfile();
 	}
-	UE_LOGF(LogDeviceProfileManager, Log, "Overriding DeviceProfile to %ls, base device profile %ls", *DeviceProfile->GetName(), *BaseDeviceProfile->GetName() );
-
-	// reset any fragments, this will cause them to be rematched.
-	PlatformFragmentsSelected.Empty();
+	UE_LOGF(LogDeviceProfileManager, Log, "Overriding DeviceProfile to %ls with %d explicit fragment(s), base device profile %ls", *DeviceProfile->GetName(), Fragments.Num(), *BaseDeviceProfile->GetName());
 	// restore to the pre-DP cvar state:
 	RestorePushedState(PushedSettings);
+	// Pre-seed so InitializeCVarsForActiveDeviceProfile honours these fragments instead of re-matching.
+	PlatformFragmentsSelected = Fragments;
 
 	// activate new one!
 	DeviceProfileManagerSingleton->SetActiveDeviceProfile(DeviceProfile);

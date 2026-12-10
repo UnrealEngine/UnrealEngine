@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -87,6 +88,17 @@ public:
 	CONTROLRIG_API const FControlRigShapeDefinition* GetShapeByName(const FName& InName, bool bUseDefaultIfNotFound = false) const;
 	static CONTROLRIG_API const FControlRigShapeDefinition* GetShapeByName(const FName& InName, const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& InShapeLibraries, const TMap<FString, FString>& InLibraryNameMap, bool bUseDefaultIfNotFound = true);
 	static CONTROLRIG_API const FString GetShapeName(const UControlRigShapeLibrary* InShapeLibrary, bool bUseNameSpace, const TMap<FString, FString>& InLibraryNameMap, const FControlRigShapeDefinition& InShape);
+
+	/**
+	 * Combines the transform of a shape with the transform of the element the shape is placed under.
+	 * Use this rather than multiplying the two transforms: FTransform multiplication combines the two
+	 * scales component wise, which applies a non-uniform parent scale along the shape's own axes
+	 * instead of the parent's.
+	 * @param InShapeTransform The transform of the shape relative to its parent
+	 * @param InParentTransform The transform of the element the shape is placed under
+	 * @return The transform of the shape in the space of the parent's parent
+	 */
+	static CONTROLRIG_API FTransform ComposeShapeTransform(const FTransform& InShapeTransform, const FTransform& InParentTransform);
 
 #if WITH_EDITOR
 

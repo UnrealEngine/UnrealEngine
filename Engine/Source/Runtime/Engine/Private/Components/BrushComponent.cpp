@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	BrushComponent.cpp: Unreal brush component implementation
@@ -44,7 +45,7 @@ public:
 		NumEdges(0)
 	{
 #if WITH_EDITOR
-		if (!InModel->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
+		if (InModel->Polys && !InModel->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
 		{
 			Polys.Append(InModel->Polys->Element);
 			for(int32 PolyIndex = 0;PolyIndex < InModel->Polys->Element.Num();PolyIndex++)
@@ -148,7 +149,7 @@ public:
 		}
 
 #if WITH_EDITORONLY_DATA
-		if (!Component->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
+		if (Component->Brush->Polys && !Component->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
 		{
 			TArray<FPoly> Polys;
 			Polys.Append(Component->Brush->Polys->Element);
@@ -436,6 +437,16 @@ FPrimitiveSceneProxy* UBrushComponent::CreateSceneProxy()
 	
 	if (Brush != NULL)	
 	{
+#if WITH_EDITORONLY_DATA
+		// Cooked packages carry no polygon list, and the model can live in a different package than the component.
+		// Without the list the proxy draws the body setup; the warning names the asset to rebuild.
+		if (Brush->Polys == nullptr && !GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly) && !Brush->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly))
+		{
+			UE_LOGF(LogBrushComponent, Warning, "%ls draws brush model %ls, which has no polygon list (nodes %d)",
+				*GetPathName(), *Brush->GetPathName(), Brush->Nodes.Num());
+		}
+#endif
+
 		// Check to make sure that we want to draw this brushed based on editor settings.
 		ABrush*	Owner = Cast<ABrush>(GetOwner());
 		if(Owner)
@@ -782,8 +793,8 @@ bool UBrushComponent::HasInvertedPolys() const
 
 	const FVector LocalRelativeScale3D = GetRelativeScale3D();
 	const bool bIsMirrored = (LocalRelativeScale3D.X * LocalRelativeScale3D.Y * LocalRelativeScale3D.Z < 0.0f);
-	// Only attempt to fix up brushes with negative scale
-	if (bIsMirrored)
+	// Only attempt to fix up brushes with negative scale, and only with a polygon list to read
+	if (bIsMirrored && Brush && Brush->Polys)
 	{
 		int NumInwardFacingPolys = 0;
 		for (auto& Poly : Brush->Polys->Element)

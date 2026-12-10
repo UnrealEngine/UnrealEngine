@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataflowEngineSceneProxy.h"
 
@@ -310,90 +311,86 @@ void FDataflowEngineSceneProxy::CreateInstancedVertexRenderThreadResources(FRHIC
 	const FDataflowSelectionState& State = DataflowComponent->GetSelectionState();
 	if (State.Mode == FDataflowSelectionState::EMode::DSS_Dataflow_Vertex)
 	{
-		const bool bCanUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform());
-		if (bCanUseGPUScene)
+		GeometryCollection::Facades::FRenderingFacade Facade(*ConstantData);
+		const TManagedArray<FVector3f>& Vertex = Facade.GetVertices();
+		const TManagedArray<int32>& VertexSelection = Facade.GetVertexSelection();
+		const TManagedArray<int32>& GeometrySelection = Facade.GetSelectionState();
+		const TManagedArray<int32>& VertexToGeometryMap = Facade.GetVertexToGeometryIndex();
+
+		NumRenderedVerts = Facade.NumVerticesOnSelectedGeometry();
+		const int32 NumElements = BoxIndicesArray.Num() * 3;
+		const int32 TotalNumElements = NumElements * NumRenderedVerts;
+		constexpr int32 NumTextureCoordinates = 1;
+
+		if (NumRenderedVerts)
 		{
-			GeometryCollection::Facades::FRenderingFacade Facade(*ConstantData);
-			const TManagedArray<FVector3f>& Vertex = Facade.GetVertices();
-			const TManagedArray<int32>& VertexSelection = Facade.GetVertexSelection();
-			const TManagedArray<int32>& GeometrySelection = Facade.GetSelectionState();
-			const TManagedArray<int32>& VertexToGeometryMap = Facade.GetVertexToGeometryIndex();
+			BoxVertexBuffers.PositionVertexBuffer.Init(TotalNumElements);
+			BoxVertexBuffers.StaticMeshVertexBuffer.Init(TotalNumElements, NumTextureCoordinates);
+			BoxVertexBuffers.ColorVertexBuffer.Init(TotalNumElements);
+			BoxIndexBuffer.Indices.SetNumUninitialized(TotalNumElements);
 
-			NumRenderedVerts = Facade.NumVerticesOnSelectedGeometry();
-			const int32 NumElements = BoxIndicesArray.Num() * 3;
-			const int32 TotalNumElements = NumElements * NumRenderedVerts;
-			constexpr int32 NumTextureCoordinates = 1;
-
-			if (NumRenderedVerts)
+			VertexBatchDatas.SetNum(NumRenderedVerts);
+			for (int32 VertIndex = 0, Vdx = 0; VertIndex < Facade.NumVertices(); VertIndex++)
 			{
-				BoxVertexBuffers.PositionVertexBuffer.Init(TotalNumElements);
-				BoxVertexBuffers.StaticMeshVertexBuffer.Init(TotalNumElements, NumTextureCoordinates);
-				BoxVertexBuffers.ColorVertexBuffer.Init(TotalNumElements);
-				BoxIndexBuffer.Indices.SetNumUninitialized(TotalNumElements);
-
-				VertexBatchDatas.SetNum(NumRenderedVerts);
-				for (int32 VertIndex = 0, Vdx = 0; VertIndex < Facade.NumVertices(); VertIndex++)
+				if (GeometrySelection[VertexToGeometryMap[VertIndex]])
 				{
-					if (GeometrySelection[VertexToGeometryMap[VertIndex]])
+					VertexBatchDatas[Vdx].FirstElementIndex = Vdx * NumElements;
+					VertexBatchDatas[Vdx].NumElements = BoxIndicesArray.Num();
+					VertexBatchDatas[Vdx].MinVertexIndex = Vdx * NumElements;
+					VertexBatchDatas[Vdx].MaxVertexIndex = Vdx * NumElements + NumElements - 1;
+					VertexBatchDatas[Vdx].VertexIndex = VertIndex;
+
+					for (int32 Idx = 0; Idx < BoxIndicesArray.Num(); Idx++)
 					{
-						VertexBatchDatas[Vdx].FirstElementIndex = Vdx * NumElements;
-						VertexBatchDatas[Vdx].NumElements = BoxIndicesArray.Num();
-						VertexBatchDatas[Vdx].MinVertexIndex = Vdx * NumElements;
-						VertexBatchDatas[Vdx].MaxVertexIndex = Vdx * NumElements + NumElements - 1;
-						VertexBatchDatas[Vdx].VertexIndex = VertIndex;
+						const int32 BufferIndex = (Vdx * NumElements) + Idx * 3;
 
-						for (int32 Idx = 0; Idx < BoxIndicesArray.Num(); Idx++)
-						{
-							const int32 BufferIndex = (Vdx * NumElements) + Idx * 3;
+						float Scale = 2.0;
+						const auto& P1 = BoxVertexArray[BoxIndicesArray[Idx][0]] * Scale + Vertex[VertIndex];
+						const auto& P2 = BoxVertexArray[BoxIndicesArray[Idx][1]] * Scale + Vertex[VertIndex];
+						const auto& P3 = BoxVertexArray[BoxIndicesArray[Idx][2]] * Scale + Vertex[VertIndex];
 
-							float Scale = 2.0;
-							const auto& P1 = BoxVertexArray[BoxIndicesArray[Idx][0]] * Scale + Vertex[VertIndex];
-							const auto& P2 = BoxVertexArray[BoxIndicesArray[Idx][1]] * Scale + Vertex[VertIndex];
-							const auto& P3 = BoxVertexArray[BoxIndicesArray[Idx][2]] * Scale + Vertex[VertIndex];
+						BoxVertexBuffers.PositionVertexBuffer.VertexPosition(BufferIndex + 0) = P1;
+						BoxVertexBuffers.PositionVertexBuffer.VertexPosition(BufferIndex + 1) = P2;
+						BoxVertexBuffers.PositionVertexBuffer.VertexPosition(BufferIndex + 2) = P3;
 
-							BoxVertexBuffers.PositionVertexBuffer.VertexPosition(BufferIndex + 0) = P1;
-							BoxVertexBuffers.PositionVertexBuffer.VertexPosition(BufferIndex + 1) = P2;
-							BoxVertexBuffers.PositionVertexBuffer.VertexPosition(BufferIndex + 2) = P3;
+						FVector3f Tangent1 = (P2 - P1).GetSafeNormal();
+						FVector3f Tangent2 = (P3 - P2).GetSafeNormal();
+						FVector3f Normal = (Tangent2 ^ Tangent1).GetSafeNormal();
 
-							FVector3f Tangent1 = (P2 - P1).GetSafeNormal();
-							FVector3f Tangent2 = (P3 - P2).GetSafeNormal();
-							FVector3f Normal = (Tangent2 ^ Tangent1).GetSafeNormal();
+						BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(BufferIndex + 0, FVector3f(1, 0, 0), FVector3f(0, 1, 0), Normal);
+						BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(BufferIndex + 1, FVector3f(1, 0, 0), FVector3f(0, 1, 0), Normal);
+						BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(BufferIndex + 2, FVector3f(1, 0, 0), FVector3f(0, 1, 0), Normal);
 
-							BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(BufferIndex + 0, FVector3f(1, 0, 0), FVector3f(0, 1, 0), Normal);
-							BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(BufferIndex + 1, FVector3f(1, 0, 0), FVector3f(0, 1, 0), Normal);
-							BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(BufferIndex + 2, FVector3f(1, 0, 0), FVector3f(0, 1, 0), Normal);
+						BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexUV(BufferIndex + 0, 0, FVector2f(0, 0));
+						BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexUV(BufferIndex + 1, 0, FVector2f(0, 0));
+						BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexUV(BufferIndex + 2, 0, FVector2f(0, 0));
 
-							BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexUV(BufferIndex + 0, 0, FVector2f(0, 0));
-							BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexUV(BufferIndex + 1, 0, FVector2f(0, 0));
-							BoxVertexBuffers.StaticMeshVertexBuffer.SetVertexUV(BufferIndex + 2, 0, FVector2f(0, 0));
+						FColor FaceColor = VertexSelection[VertIndex] ? IDataflowEnginePlugin::SelectionPrimaryColor : IDataflowEnginePlugin::VertexColor;
+						BoxVertexBuffers.ColorVertexBuffer.VertexColor(BufferIndex + 0) = FaceColor;
+						BoxVertexBuffers.ColorVertexBuffer.VertexColor(BufferIndex + 1) = FaceColor;
+						BoxVertexBuffers.ColorVertexBuffer.VertexColor(BufferIndex + 2) = FaceColor;
 
-							FColor FaceColor = VertexSelection[VertIndex] ? IDataflowEnginePlugin::SelectionPrimaryColor : IDataflowEnginePlugin::VertexColor;
-							BoxVertexBuffers.ColorVertexBuffer.VertexColor(BufferIndex + 0) = FaceColor;
-							BoxVertexBuffers.ColorVertexBuffer.VertexColor(BufferIndex + 1) = FaceColor;
-							BoxVertexBuffers.ColorVertexBuffer.VertexColor(BufferIndex + 2) = FaceColor;
-
-							BoxIndexBuffer.Indices[BufferIndex + 0] = BufferIndex + 0;
-							BoxIndexBuffer.Indices[BufferIndex + 1] = BufferIndex + 1;
-							BoxIndexBuffer.Indices[BufferIndex + 2] = BufferIndex + 2;
-						}
-						Vdx++;
+						BoxIndexBuffer.Indices[BufferIndex + 0] = BufferIndex + 0;
+						BoxIndexBuffer.Indices[BufferIndex + 1] = BufferIndex + 1;
+						BoxIndexBuffer.Indices[BufferIndex + 2] = BufferIndex + 2;
 					}
+					Vdx++;
 				}
-
-				BoxVertexBuffers.PositionVertexBuffer.InitResource(RHICmdList);
-				BoxVertexBuffers.StaticMeshVertexBuffer.InitResource(RHICmdList);
-				BoxVertexBuffers.ColorVertexBuffer.InitResource(RHICmdList);
-
-				FLocalVertexFactory::FDataType Data;
-				BoxVertexBuffers.PositionVertexBuffer.BindPositionVertexBuffer(&VertexFactory, Data);
-				BoxVertexBuffers.StaticMeshVertexBuffer.BindTangentVertexBuffer(&VertexFactory, Data);
-				BoxVertexBuffers.StaticMeshVertexBuffer.BindTexCoordVertexBuffer(&VertexFactory, Data);
-				BoxVertexBuffers.ColorVertexBuffer.BindColorVertexBuffer(&VertexFactory, Data);
-				BoxVertexFactory.SetData(RHICmdList, Data);
-
-				BoxVertexFactory.InitResource(RHICmdList);
-				BoxIndexBuffer.InitResource(RHICmdList);
 			}
+
+			BoxVertexBuffers.PositionVertexBuffer.InitResource(RHICmdList);
+			BoxVertexBuffers.StaticMeshVertexBuffer.InitResource(RHICmdList);
+			BoxVertexBuffers.ColorVertexBuffer.InitResource(RHICmdList);
+
+			FLocalVertexFactory::FDataType Data;
+			BoxVertexBuffers.PositionVertexBuffer.BindPositionVertexBuffer(&VertexFactory, Data);
+			BoxVertexBuffers.StaticMeshVertexBuffer.BindTangentVertexBuffer(&VertexFactory, Data);
+			BoxVertexBuffers.StaticMeshVertexBuffer.BindTexCoordVertexBuffer(&VertexFactory, Data);
+			BoxVertexBuffers.ColorVertexBuffer.BindColorVertexBuffer(&VertexFactory, Data);
+			BoxVertexFactory.SetData(RHICmdList, Data);
+
+			BoxVertexFactory.InitResource(RHICmdList);
+			BoxIndexBuffer.InitResource(RHICmdList);
 		}
 	}
 }

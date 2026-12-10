@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EntitySystem/MovieSceneSpawnablesSystem.h"
 #include "EntitySystem/MovieSceneEntitySystemTypes.h"
@@ -9,6 +10,7 @@
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "Evaluation/MovieSceneEvaluationOperand.h"
+#include "CoreGlobals.h"
 
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
@@ -53,6 +55,9 @@ struct FSpawnTrackPreAnimatedTokenProducer : IMovieScenePreAnimatedTokenProducer
 					return;
 				}
 
+				// Like evaluation, restoring state must never transact destroying the spawned object
+				TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
+
 				FMovieSceneSpawnRegister* SpawnRegister = PlaybackState->FindCapability<FMovieSceneSpawnRegister>();
 				if (SpawnRegister && !SpawnRegister->DestroySpawnedObject(OperandToDestroy.ObjectBindingID, OperandToDestroy.SequenceID, PlaybackState.ToSharedRef(), BindingIndexToDestroy))
 				{
@@ -93,6 +98,10 @@ void UMovieSceneSpawnablesSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 	using namespace UE::MovieScene;
 
 	SCOPE_CYCLE_COUNTER(MovieSceneEval_SpawnablesSystem)
+
+	// Spawning and destroying is driven by evaluation, so it must never be transacted. Editor tools evaluate inside their own
+	// transactions (eg, space switch compensation), and undoing those would destroy objects that the spawn register never respawns.
+	TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
 
 	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 	FInstanceRegistry*      InstanceRegistry  = Linker->GetInstanceRegistry();

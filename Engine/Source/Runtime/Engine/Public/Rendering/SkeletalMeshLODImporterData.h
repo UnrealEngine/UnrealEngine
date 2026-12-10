@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "MeshDescription.h"
@@ -76,6 +77,9 @@ namespace SkeletalMeshImportData
 		// Source Material (= texture plus unique flags) index.
 		uint16		MeshMaterialIndex;
 
+		// The source polygon this face belongs to
+		int32		PolygonId;
+		
 		FVector3f	TangentX[3];
 		FVector3f	TangentY[3];
 		FVector3f	TangentZ[3];
@@ -108,11 +112,14 @@ namespace SkeletalMeshImportData
 		// Point to three vertices in the vertex list.
 		uint32   WedgeIndex[3];
 		// Materials can be anything.
-		uint16    MatIndex;
+		uint16   MatIndex;
 		// Second material from exporter (unused)
 		uint8    AuxMatIndex;
 		// 32-bit flag for smoothing groups.
 		uint32   SmoothingGroups;
+		
+		// The source polygon this triangle belongs to
+		int32    PolygonId;
 
 		FVector3f	TangentX[3];
 		FVector3f	TangentY[3];
@@ -122,6 +129,7 @@ namespace SkeletalMeshImportData
 		friend FArchive &operator<<(FArchive& Ar, FTriangle& F)
 		{
 			Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
+			Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 			if (Ar.IsLoading() && Ar.CustomVer(FEditorObjectVersion::GUID) < FEditorObjectVersion::SkeletalMeshSourceDataSupport16bitOfMaterialNumber)
 			{
@@ -136,6 +144,14 @@ namespace SkeletalMeshImportData
 			Ar << F.AuxMatIndex;
 			Ar << F.SmoothingGroups;
 			
+			if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SkeletalMeshPolygonWireframe)
+			{
+				Ar << F.PolygonId;
+			}
+			else if (Ar.IsLoading())
+			{
+				F.PolygonId = INDEX_NONE;
+			}
 			Ar << F.WedgeIndex[0];
 			Ar << F.WedgeIndex[1];
 			Ar << F.WedgeIndex[2];
@@ -151,6 +167,7 @@ namespace SkeletalMeshImportData
 			Ar << F.TangentZ[0];
 			Ar << F.TangentZ[1];
 			Ar << F.TangentZ[2];
+			
 			return Ar;
 		}
 	};
@@ -340,6 +357,7 @@ public:
 	bool bHasVertexColors; // If true there are vertex colors in the imported file
 	bool bHasNormals; // If true there are normals in the imported file
 	bool bHasTangents; // If true there are tangents in the imported file
+	bool bHasPolygons; // If true, the faces all have valid polygonal data.
 
 	// Morph targets imported(i.e. FBX) data. The name is the morph target name
 	TArray<FSkeletalMeshImportData> MorphTargets;
@@ -361,6 +379,7 @@ public:
 		, bHasVertexColors(false)
 		, bHasNormals(false)
 		, bHasTangents(false)
+		, bHasPolygons(false)
 	{
 
 	}
@@ -406,6 +425,8 @@ public:
 		Influences.Empty();
 		PointToRawMap.Empty();
 		MeshInfos.Empty();
+		
+		bHasPolygons = false;
 	}
 
 	static ENGINE_API bool ReplaceSkeletalMeshGeometryImportData(const USkeletalMesh* SkeletalMesh, FSkeletalMeshImportData* ImportData, int32 LodIndex);
@@ -570,7 +591,7 @@ public:
 	ENGINE_API FRawSkeletalMeshBulkData();
 
 	/*Static function helper to serialize an array of Raw source data. */
-	ENGINE_API static void Serialize(FArchive& Ar, TArray<TSharedRef<FRawSkeletalMeshBulkData>>& RawSkeltalMeshBulkDatas, UObject* Owner);
+	ENGINE_API static void Serialize(FArchive& Ar, TArray<TSharedRef<FRawSkeletalMeshBulkData>>& RawSkeletalMeshBulkDatas, UObject* Owner);
 	
 	/** Serialization. */
 	ENGINE_API void Serialize(class FArchive& Ar, class UObject* Owner);

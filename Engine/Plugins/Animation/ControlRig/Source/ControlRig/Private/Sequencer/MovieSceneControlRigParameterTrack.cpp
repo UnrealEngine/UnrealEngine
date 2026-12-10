@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Compilation/MovieSceneCompilerRules.h"
@@ -16,11 +17,17 @@
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "Transform/TransformConstraint.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "ControlRigComponent.h"
 #include "ControlRigObjectBinding.h"
+#include "IControlRigObjectBinding.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #include "Editor.h"
+#include "UnrealEdGlobals.h"
+#include "Misc/App.h"
+#include "Misc/MessageDialog.h"
+#include "TimerManager.h"
 #endif//WITH_EDITOR
 
 #include "Tracks/MovieScene3DTransformTrack.h"
@@ -74,11 +81,8 @@ FColor UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor = FColor(65, 8
 FColor UMovieSceneControlRigParameterTrack::LayeredRigTrackColor = FColor(173, 151, 114);
 
 FControlRotationOrder::FControlRotationOrder()
-	:RotationOrder(EEulerRotationOrder::YZX),
-	bOverrideSetting(false)
-
+	:RotationOrder(EEulerRotationOrder::YZX)
 {
-
 }
 
 UMovieSceneControlRigParameterTrack::UMovieSceneControlRigParameterTrack(const FObjectInitializer& ObjectInitializer)
@@ -137,24 +141,29 @@ void UMovieSceneControlRigParameterTrack::CheckForNameChanges()
 {
 	if (ControlRig && ControlRig->IsModularRig())
 	{
-		TArray<FName> RotationOrderNames;
-		ControlsRotationOrder.GenerateKeyArray(RotationOrderNames);
-		for (const FName& OrderControlName : RotationOrderNames)
+		auto RemapRotationOrderNames = [this](TMap<FName, FControlRotationOrder>& InMap)
 		{
-			if (FControlRotationOrder* RotationOrder = ControlsRotationOrder.Find(OrderControlName))
+			TArray<FName> RotationOrderNames;
+			InMap.GenerateKeyArray(RotationOrderNames);
+			for (const FName& OrderControlName : RotationOrderNames)
 			{
-				if (const FRigControlElement* Control = ControlRig->FindControl(OrderControlName)) //this will find old names also
+				if (FControlRotationOrder* RotationOrder = InMap.Find(OrderControlName))
 				{
-					const FName& ControlName = Control->GetFName();
-					if (ControlName != OrderControlName)
+					if (const FRigControlElement* Control = ControlRig->FindControl(OrderControlName)) //this will find old names also
 					{
-						FControlRotationOrder NewRotationOrder = *RotationOrder;
-						ControlsRotationOrder.Remove(OrderControlName);
-						ControlsRotationOrder.Add(ControlName, NewRotationOrder);
+						const FName& ControlName = Control->GetFName();
+						if (ControlName != OrderControlName)
+						{
+							FControlRotationOrder NewRotationOrder = *RotationOrder;
+							InMap.Remove(OrderControlName);
+							InMap.Add(ControlName, NewRotationOrder);
+						}
 					}
 				}
 			}
-		}
+		};
+		RemapRotationOrderNames(ControlsRotationOrder);
+		RemapRotationOrderNames(ExplicitControlsRotationOrder);
 	}
 }
 
@@ -370,6 +379,7 @@ void UMovieSceneControlRigParameterTrack::RemoveAllConstraints() const
 void UMovieSceneControlRigParameterTrack::RemoveAllAnimationData()
 {
 	RemoveAllConstraints();
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }
@@ -474,7 +484,7 @@ UMovieSceneSection* UMovieSceneControlRigParameterTrack::CreateControlRigSection
 	//Range.SetLowerBoundValue(StartTime);
 	//NewSection->SetRange(Range);
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -631,7 +641,7 @@ UMovieSceneSection* UMovieSceneControlRigParameterTrack::FindOrAddSection(FFrame
 	NewSection->SetFlags(RF_Transactional);
 	NewSection->SetRange(TRange<FFrameNumber>::Inclusive(Time, Time));
 
-	Sections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	bSectionAdded = true;
 
@@ -897,7 +907,11 @@ void UMovieSceneControlRigParameterTrack::BindGameWorldControlRigDelegates(UCont
 		{
 			GameWorldControlRig->OnPreConstruction_AnyThread().AddUObject(this,  &UMovieSceneControlRigParameterTrack::HandleOnPreConstruct_AnyThread);
 		}
-	}	
+		if (!GameWorldControlRig->OnPostConstruction_AnyThread().IsBoundToObject(this))
+		{
+			GameWorldControlRig->OnPostConstruction_AnyThread().AddUObject(this, &UMovieSceneControlRigParameterTrack::HandleOnPostConstructed);
+		}
+	}
 }
 
 void UMovieSceneControlRigParameterTrack::UnbindGameWorldControlRigDelegates(UControlRig* GameWorldControlRig)
@@ -905,6 +919,7 @@ void UMovieSceneControlRigParameterTrack::UnbindGameWorldControlRigDelegates(UCo
 	if (IsValid(GameWorldControlRig))
 	{
 		GameWorldControlRig->OnPreConstruction_AnyThread().RemoveAll(this);
+		GameWorldControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
 	}
 }
 
@@ -913,6 +928,8 @@ void UMovieSceneControlRigParameterTrack::HandleOnPreConstruct_AnyThread(UContro
 	if (IsValid(Subject))
 	{
 		ApplyControlRigSettingsOverrides(Subject);
+		// Rotation order overrides are intentionally applied in PostConstruct, not here: construction resets the
+		// control settings after PreConstruct, and this handler runs on any thread while topology mutation must not.
 	}
 }
 
@@ -945,8 +962,9 @@ void UMovieSceneControlRigParameterTrack::HandleOnPostConstructed_GameThread()
 		}
 		if (SortedControls.Num() > 0) //really set up
 		{
-			TArray<FName> Names = GetControlsWithDifferentRotationOrders();
-			ResetControlsToSettingsRotationOrder(Names);
+			// Keep the sequence in sync with the control rig's authored rotation orders: auto-resync keys where the
+			// authored order changed and there is no explicit override, and reconcile (prompt) where there is one.
+			ReconcileRotationOrdersOnConstruct();
 		}
 	}
 }
@@ -955,8 +973,16 @@ void UMovieSceneControlRigParameterTrack::HandleOnPostConstructed(UControlRig* S
 {
 	if(IsInGameThread())
 	{
-		HandleOnPostConstructed_GameThread();
-
+		if (Subject == ControlRig)
+		{
+			HandleOnPostConstructed_GameThread();
+		}
+		else
+		{
+			// Game-world rig instances share the track's overrides; re-apply them on each reconstruction without
+			// running the main rig's section reconstruct / authored reconcile.
+			ApplyExplicitRotationOrdersToInstance(Subject);
+		}
 	}
 }
 
@@ -1080,6 +1106,12 @@ void UMovieSceneControlRigParameterTrack::RenameParameterName(const FName& OldPa
 			ControlsRotationOrder.Remove(OldParameterName);
 			ControlsRotationOrder.Add(NewParameterName, NewRotationOrder);
 		}
+		if (FControlRotationOrder* RotationOrder = ExplicitControlsRotationOrder.Find(OldParameterName))
+		{
+			FControlRotationOrder NewRotationOrder = *RotationOrder;
+			ExplicitControlsRotationOrder.Remove(OldParameterName);
+			ExplicitControlsRotationOrder.Add(NewParameterName, NewRotationOrder);
+		}
 	}
 }
 
@@ -1107,17 +1139,28 @@ void UMovieSceneControlRigParameterTrack::ReplaceControlRig(UControlRig* NewCont
 
 	CheckForNameChanges();
 
+	// Gathering the controls only pays off for the comparison below, which RecreateChannels makes redundant.
+	TArray<FRigControlElement*> NewControls;
+	if (!RecreateChannels && IsValid(ControlRig))
+	{
+		ControlRig->GetControlsInOrder(NewControls);
+	}
+
 	for (UMovieSceneSection* Section : Sections)
 	{
 		if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
 		{
-			if (RecreateChannels)
+			// The section reads control types from the rig it points at, so point it at the new rig first.
+			CRSection->SetControlRig(NewControlRig);
+
+			// A recompile passes a new rig object built from the same asset, so RecreateChannels can be false
+			// while the control types changed.
+			const bool bControlsChanged = !NewControls.IsEmpty() &&
+				CRSection->IsDifferentThanLastControlsUsedToReconstruct(NewControls);
+
+			if (RecreateChannels || bControlsChanged)
 			{
 				CRSection->RecreateWithThisControlRig(NewControlRig, CRSection->GetBlendType() == EMovieSceneBlendType::Absolute);
-			}
-			else
-			{
-				CRSection->SetControlRig(NewControlRig);
 			}
 		}
 	}
@@ -1134,15 +1177,387 @@ TOptional<EEulerRotationOrder> UMovieSceneControlRigParameterTrack::GetControlRo
 			Order = RotationOrder->RotationOrder;
 		}
 	}
-	else //use setting
+	else //use the authored asset setting
 	{
-		if (ControlRig->GetHierarchy()->GetUsePreferredRotationOrder(ControlElement))
+		// Read the authored order from the rig's default (CDO) hierarchy, NOT the runtime instance: applying an override
+		// clobbers the instance's settings order (and that instance is serialized with the sequence), so the instance
+		// would report the override as the "authored" order. The default hierarchy is never clobbered, so this only
+		// changes when the control rig asset itself changes.
+		UControlRig* DefaultRig = ControlRig->GetClass() ? ControlRig->GetClass()->GetDefaultObject<UControlRig>() : nullptr;
+		URigHierarchy* AuthoredHierarchy = DefaultRig ? DefaultRig->GetHierarchy() : nullptr;
+		if (FRigControlElement* AuthoredElement = DefaultRig ? DefaultRig->FindControl(ControlElement->GetFName()) : nullptr)
 		{
+			if (AuthoredHierarchy->GetUsePreferredRotationOrder(AuthoredElement))
+			{
+				Order = AuthoredHierarchy->GetControlPreferredEulerRotationOrder(AuthoredElement);
+			}
+		}
+		else if (ControlRig->GetHierarchy()->GetUsePreferredRotationOrder(ControlElement))
+		{
+			// Fallback when the default hierarchy has no such control (e.g. some modular rigs): read the instance.
 			Order = ControlRig->GetHierarchy()->GetControlPreferredEulerRotationOrder(ControlElement);
 		}
 	}
 	return Order;
 }
+
+namespace UE::MovieScene::ControlRigParameterTrack
+{
+	// Push a single control's rotation order onto a rig instance so evaluation, keying and the viewport all use it.
+	// A set order writes both the settings order (read by GetControlSpecifiedEulerAngle) and the live order (read by
+	// GetControlQuaternion); an unset order falls the control back to the plain FRotator order. The topology setters
+	// copy-on-write and can invalidate the element pointer, so the element is re-resolved before each call.
+	static void ApplyRotationOrderToInstanceControl(UControlRig* InControlRig, const FName& InControlName, const TOptional<EEulerRotationOrder>& InOrder)
+	{
+		URigHierarchy* Hierarchy = InControlRig ? InControlRig->GetHierarchy() : nullptr;
+		if (!Hierarchy)
+		{
+			return;
+		}
+
+		if (InOrder.IsSet())
+		{
+			// The topology setters copy-on-write and can invalidate the element pointer, so re-resolve before each call.
+			if (FRigControlElement* Element = InControlRig->FindControl(InControlName))
+			{
+				Hierarchy->SetControlSettingsPreferredRotationOrder(Element, InOrder.GetValue());
+			}
+			if (FRigControlElement* Element = InControlRig->FindControl(InControlName))
+			{
+				Hierarchy->SetUsePreferredRotationOrder(Element, true);
+			}
+			if (FRigControlElement* Element = InControlRig->FindControl(InControlName))
+			{
+				Hierarchy->SetControlPreferredRotationOrder(Element, InOrder.GetValue());
+			}
+		}
+		else
+		{
+			if (FRigControlElement* Element = InControlRig->FindControl(InControlName))
+			{
+				Hierarchy->SetUsePreferredRotationOrder(Element, false);
+			}
+		}
+	}
+}
+
+static TAutoConsoleVariable<int32> CVarRotationOrderAuthoredChangeHandling(
+	TEXT("ControlRig.Sequencer.RotationOrderAuthoredChangeHandling"),
+	0,
+	TEXT("How to reconcile a control's explicit sequencer rotation order override when the authored control rig rotation order changes:\n")
+	TEXT("  0: prompt in an interactive editor, otherwise keep the explicit override (default)\n")
+	TEXT("  1: always switch to the authored order\n")
+	TEXT("  2: always keep the explicit override"));
+
+TOptional<EEulerRotationOrder> UMovieSceneControlRigParameterTrack::GetControlEffectiveRotationOrder(const FName& InControlName) const
+{
+	if (const FControlRotationOrder* Explicit = ExplicitControlsRotationOrder.Find(InControlName))
+	{
+		return Explicit->RotationOrder;
+	}
+	if (const FControlRotationOrder* Authored = ControlsRotationOrder.Find(InControlName))
+	{
+		return Authored->RotationOrder;
+	}
+	return TOptional<EEulerRotationOrder>();
+}
+
+void UMovieSceneControlRigParameterTrack::SetAuthoredRotationOrderSnapshot(const FName& InControlName, const TOptional<EEulerRotationOrder>& InOrder)
+{
+	Modify();
+	if (InOrder.IsSet())
+	{
+		FControlRotationOrder& Authored = ControlsRotationOrder.FindOrAdd(InControlName);
+		Authored.RotationOrder = InOrder.GetValue();
+	}
+	else
+	{
+		ControlsRotationOrder.Remove(InControlName);
+	}
+}
+
+void UMovieSceneControlRigParameterTrack::ApplyExplicitRotationOrdersToInstance(UControlRig* InControlRig)
+{
+	// Additive rigs clear bUsePreferredEulerAngles and bypass the preferred euler rotation order path entirely, so an
+	// override could never take effect on one. Non-overridden controls already carry the authored order from construction.
+	if (!IsValid(InControlRig) || InControlRig->IsAdditive() || !InControlRig->GetHierarchy())
+	{
+		return;
+	}
+
+	for (const TPair<FName, FControlRotationOrder>& Pair : ExplicitControlsRotationOrder)
+	{
+		UE::MovieScene::ControlRigParameterTrack::ApplyRotationOrderToInstanceControl(InControlRig, Pair.Key, Pair.Value.RotationOrder);
+	}
+}
+
+void UMovieSceneControlRigParameterTrack::SetControlExplicitRotationOrder(const FName& InControlName, const TOptional<EEulerRotationOrder>& NewOrder, EMovieSceneKeyInterpolation Interpolation)
+{
+	if (!ControlRig || !ControlRig->GetHierarchy())
+	{
+		return;
+	}
+	FRigControlElement* ControlElement = GetControlRig()->FindControl(InControlName);
+	if (!ControlElement)
+	{
+		return;
+	}
+
+	const TOptional<EEulerRotationOrder> CurrentExplicit = GetControlRotationOrderOverride(InControlName);
+	if (CurrentExplicit == NewOrder)
+	{
+		return; // nothing to change
+	}
+
+	const TOptional<EEulerRotationOrder> OldEffective = GetControlEffectiveRotationOrder(InControlName);
+
+	Modify();
+	if (NewOrder.IsSet())
+	{
+		FControlRotationOrder& Entry = ExplicitControlsRotationOrder.FindOrAdd(InControlName);
+		Entry.RotationOrder = NewOrder.GetValue();
+	}
+	else //cleared - the control follows its authored order again
+	{
+		ExplicitControlsRotationOrder.Remove(InControlName);
+	}
+
+	const TOptional<EEulerRotationOrder> NewEffective = GetControlEffectiveRotationOrder(InControlName);
+	if (OldEffective != NewEffective)
+	{
+		for (UMovieSceneSection* Section : Sections)
+		{
+			if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
+			{
+				CRSection->Modify();
+				CRSection->ChangeControlRotationOrder(InControlName, OldEffective, NewEffective, Interpolation);
+			}
+		}
+	}
+
+	// Reflect on the rig instance right away (instance only, never the source asset) so the viewport uses the new order.
+	UE::MovieScene::ControlRigParameterTrack::ApplyRotationOrderToInstanceControl(GetControlRig(), InControlName, NewEffective);
+}
+
+void UMovieSceneControlRigParameterTrack::ReconcileRotationOrdersOnConstruct()
+{
+	if (bReconcilingRotationOrders || !ControlRig || !ControlRig->GetHierarchy())
+	{
+		return;
+	}
+	TGuardValue<bool> ReconcileGuard(bReconcilingRotationOrders, true);
+
+	// Controls whose live authored order differs from our stored snapshot i.e. the authored rig order changed.
+	const TArray<FName> ChangedControls = GetControlsWithDifferentRotationOrders();
+
+	TArray<FName> ConflictControls;
+	for (const FName& Name : ChangedControls)
+	{
+		FRigControlElement* ControlElement = GetControlRig()->FindControl(Name);
+		if (!ControlElement)
+		{
+			continue;
+		}
+
+		const TOptional<EEulerRotationOrder> LiveAuthored = GetControlRotationOrder(ControlElement, /*bCurrent*/false);
+		if (ExplicitControlsRotationOrder.Contains(Name))
+		{
+			// The user set an explicit override; do not silently change it. Leave the snapshot stale so the conflict is
+			// re-detected until it is resolved.
+			ConflictControls.Add(Name);
+		}
+		else if (ControlsRotationOrder.Contains(Name))
+		{
+			// We previously recorded an authored order for this control and the rig's authored order has since changed:
+			// re-bake the keys from the recorded order to the new authored order to preserve the pose.
+			ChangeControlRotationOrder(Name, LiveAuthored);
+		}
+		else
+		{
+			// First time we've seen this control: its keys are already authored in the current order, so only record the
+			// baseline. Re-baking here would wrongly treat the keys as being in plain-FRotator order and pop the pose.
+			SetAuthoredRotationOrderSnapshot(Name, LiveAuthored);
+		}
+	}
+
+	ApplyExplicitRotationOrdersToInstance(ControlRig);
+
+	if (ConflictControls.Num() > 0)
+	{
+		HandleRotationOrderConflicts(ConflictControls);
+	}
+}
+
+void UMovieSceneControlRigParameterTrack::HandleRotationOrderConflicts(const TArray<FName>& InConflictControlNames)
+{
+	const int32 Mode = CVarRotationOrderAuthoredChangeHandling.GetValueOnGameThread();
+	if (Mode == 1) //always switch to authored
+	{
+		ResolveRotationOrderConflicts(InConflictControlNames, /*bUseAuthored*/true);
+		return;
+	}
+	if (Mode == 2) //always keep explicit
+	{
+		ResolveRotationOrderConflicts(InConflictControlNames, /*bUseAuthored*/false);
+		return;
+	}
+
+	// Mode 0: prompt in an interactive editor. Otherwise keep the explicit override untouched and leave the snapshot
+	// stale so a later interactive session can prompt.
+#if WITH_EDITOR
+	if (CanPromptForRotationOrder())
+	{
+		ScheduleRotationOrderConflictPrompt();
+	}
+#endif
+}
+
+void UMovieSceneControlRigParameterTrack::ResolveRotationOrderConflicts(const TArray<FName>& InConflictControlNames, bool bUseAuthored)
+{
+	if (!ControlRig || !ControlRig->GetHierarchy())
+	{
+		return;
+	}
+	for (const FName& Name : InConflictControlNames)
+	{
+		FRigControlElement* ControlElement = GetControlRig()->FindControl(Name);
+		if (!ControlElement)
+		{
+			continue;
+		}
+		const TOptional<EEulerRotationOrder> LiveAuthored = GetControlRotationOrder(ControlElement, /*bCurrent*/false);
+		// Acknowledge the new authored order (before clearing so the effective order picks it up) so the conflict is not
+		// re-detected on the next construction.
+		SetAuthoredRotationOrderSnapshot(Name, LiveAuthored);
+		if (bUseAuthored)
+		{
+			// Clearing the override re-bakes the keys from the override order to the now-current authored order.
+			SetControlExplicitRotationOrder(Name, TOptional<EEulerRotationOrder>());
+		}
+	}
+}
+
+TOptional<EEulerRotationOrder> UMovieSceneControlRigParameterTrack::GetControlRotationOrderOverride(const FName& InControlName) const
+{
+	if (const FControlRotationOrder* RotationOrder = ExplicitControlsRotationOrder.Find(InControlName))
+	{
+		return RotationOrder->RotationOrder;
+	}
+	return TOptional<EEulerRotationOrder>();
+}
+
+TOptional<EEulerRotationOrder> UMovieSceneControlRigParameterTrack::GetControlRotationOrderAssetDefault(const FName& InControlName) const
+{
+	if (const FControlRotationOrder* RotationOrder = ControlsRotationOrder.Find(InControlName))
+	{
+		return RotationOrder->RotationOrder;
+	}
+	return TOptional<EEulerRotationOrder>();
+}
+
+#if WITH_EDITOR
+
+namespace UE::MovieScene::ControlRigParameterTrack
+{
+	static FText RotationOrderToText(const TOptional<EEulerRotationOrder>& InOrder)
+	{
+		if (!InOrder.IsSet())
+		{
+			return NSLOCTEXT("MovieSceneParameterControlRigTrack", "RotationOrderDefaultText", "Default");
+		}
+		return StaticEnum<EEulerRotationOrder>()->GetDisplayNameTextByValue(static_cast<int64>(InOrder.GetValue()));
+	}
+}
+
+bool UMovieSceneControlRigParameterTrack::CanPromptForRotationOrder() const
+{
+	// Interactive editor only: not cook/commandlet/content-worker, not headless/CI, not PIE.
+	return GIsEditor
+		&& !IsRunningCommandlet()
+		&& !FApp::IsUnattended()
+		&& !GIsRunningUnattendedScript
+		&& !GIsAutomationTesting
+		&& GEditor
+		&& !GEditor->IsPlaySessionInProgress();
+}
+
+void UMovieSceneControlRigParameterTrack::ScheduleRotationOrderConflictPrompt()
+{
+	if (!GEditor || !GEditor->IsTimerManagerValid())
+	{
+		return;
+	}
+	// Coalesce repeated reconstructs so only one prompt is ever pending.
+	GEditor->GetTimerManager()->ClearTimer(RotationOrderConflictPromptHandle);
+	RotationOrderConflictPromptHandle = GEditor->GetTimerManager()->SetTimerForNextTick(
+		FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			PromptRotationOrderConflicts();
+		}));
+}
+
+void UMovieSceneControlRigParameterTrack::PromptRotationOrderConflicts()
+{
+	RotationOrderConflictPromptHandle.Invalidate();
+	if (!ControlRig || !ControlRig->GetHierarchy() || !CanPromptForRotationOrder())
+	{
+		return;
+	}
+
+	// Re-scan for controls that still conflict; state may have changed since the prompt was scheduled.
+	TArray<FName> ConflictControls;
+	for (const FName& Name : GetControlsWithDifferentRotationOrders())
+	{
+		if (ExplicitControlsRotationOrder.Contains(Name))
+		{
+			ConflictControls.Add(Name);
+		}
+	}
+	if (ConflictControls.IsEmpty())
+	{
+		return;
+	}
+
+	// Present a single consolidated prompt for all conflicting controls rather than one modal per control.
+	FString ControlList;
+	for (const FName& Name : ConflictControls)
+	{
+		const FRigControlElement* ControlElement = GetControlRig()->FindControl(Name);
+		if (!ControlElement)
+		{
+			continue;
+		}
+		ControlList += FString::Printf(TEXT("\n    %s:  %s  ->  %s"),
+			*Name.ToString(),
+			*UE::MovieScene::ControlRigParameterTrack::RotationOrderToText(GetControlRotationOrderOverride(Name)).ToString(),
+			*UE::MovieScene::ControlRigParameterTrack::RotationOrderToText(GetControlRotationOrder(ControlElement, /*bCurrent*/false)).ToString());
+	}
+
+	const FText Message = FText::Format(
+		LOCTEXT("RotationOrderAuthoredChangedPrompt", "The following control(s) use an explicit rotation order that differs from the Control Rig's newly authored order:\n{0}\n\nUse the authored rotation order for them?"),
+		FText::FromString(ControlList));
+	const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::YesNo, Message,
+		LOCTEXT("RotationOrderAuthoredChangedTitle", "Rotation Order Changed"));
+
+	const FScopedTransaction Transaction(LOCTEXT("ReconcileRotationOrdersTransaction", "Reconcile Rotation Orders"));
+	TGuardValue<bool> ReconcileGuard(bReconcilingRotationOrders, true);
+	for (const FName& Name : ConflictControls)
+	{
+		FRigControlElement* ControlElement = GetControlRig()->FindControl(Name);
+		if (!ControlElement)
+		{
+			continue;
+		}
+		const TOptional<EEulerRotationOrder> LiveAuthored = GetControlRotationOrder(ControlElement, /*bCurrent*/false);
+		// Acknowledge the new authored order either way so the control is not re-prompted next construction.
+		SetAuthoredRotationOrderSnapshot(Name, LiveAuthored);
+		if (Choice == EAppReturnType::Yes)
+		{
+			SetControlExplicitRotationOrder(Name, TOptional<EEulerRotationOrder>());
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 void UMovieSceneControlRigParameterTrack::UpdateControlRigSettingsOverrides(const FInstancedPropertyBag& InNewOverrides)
 {
@@ -1254,18 +1669,16 @@ void UMovieSceneControlRigParameterTrack::ChangeControlRotationOrder(const FName
 	{
 		if (FRigControlElement* ControlElement = GetControlRig()->FindControl(InControlName))
 		{
+			// ControlsRotationOrder is the authored snapshot; this re-bakes keys from the old snapshot order to NewOrder
+			// and records the new authored order. The rig instance already carries the authored order from construction,
+			// so this does not touch the instance (explicit overrides are handled by SetControlExplicitRotationOrder).
 			TOptional<EEulerRotationOrder> Current = GetControlRotationOrder(ControlElement, true);
 			if (Current != NewOrder)
 			{
 				if (NewOrder.IsSet())
 				{
-					FControlRotationOrder& RotationOrder = ControlsRotationOrder.FindOrAdd(ControlElement->GetFName());
+					FControlRotationOrder& RotationOrder = ControlsRotationOrder.FindOrAdd(InControlName);
 					RotationOrder.RotationOrder = NewOrder.GetValue();
-					TOptional<EEulerRotationOrder> Setting = GetControlRotationOrder(ControlElement, false);
-					if (Setting != NewOrder)
-					{
-						RotationOrder.bOverrideSetting = true;
-					}
 				}
 				else //no longer set so just remove
 				{
@@ -1275,7 +1688,7 @@ void UMovieSceneControlRigParameterTrack::ChangeControlRotationOrder(const FName
 				{
 					if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
 					{
-						CRSection->ChangeControlRotationOrder(ControlElement->GetFName(), Current, NewOrder, Interpolation);
+						CRSection->ChangeControlRotationOrder(InControlName, Current, NewOrder, Interpolation);
 					}
 				}
 			}
@@ -1354,7 +1767,8 @@ bool UMovieSceneControlRigParameterTrack::GetFbxCurveDataFromChannelMetadata(con
 	{
 		if (FRigControlElement* Control = GetControlRig()->FindControl(OutCurveData.ControlName))
 		{
-			OutCurveData.ControlType = (FFBXControlRigTypeProxyEnum)(uint8)Control->Settings.ControlType;
+			const FControlSettingsTopology& ControlSettings = GetControlRig()->GetHierarchy()->GetControlSettingsTopology(Control);
+			OutCurveData.ControlType = (FFBXControlRigTypeProxyEnum)(uint8)ControlSettings.ControlType;
 			return true;
 		}
 	}
@@ -1492,6 +1906,8 @@ UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld*
 		{
 			NewGameWorldControlRig->SetIsAdditive(ControlRig->IsAdditive());
 		}
+		// SetIsAdditive toggles bUsePreferredEulerAngles, so apply the rotation order overrides once it is settled.
+		ApplyExplicitRotationOrdersToInstance(NewGameWorldControlRig);
 		GameWorldControlRigs.Add(InWorld, NewGameWorldControlRig);
 	}
 	TObjectPtr<UControlRig> * GameWorldControlRig = GameWorldControlRigs.Find(InWorld);
@@ -1500,6 +1916,33 @@ UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld*
 		return GameWorldControlRig->Get();
 	}
 	return nullptr;
+}
+
+UControlRig* UMovieSceneControlRigParameterTrack::FindEvaluatedGameWorldControlRig(UWorld* InWorld) const
+{
+	const TObjectPtr<UControlRig>* GameWorldControlRig = InWorld ? GameWorldControlRigs.Find(InWorld) : nullptr;
+	UControlRig* Rig = GameWorldControlRig ? GameWorldControlRig->Get() : nullptr;
+	if (!Rig || !IsValid(Rig))
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = Rig->GetObjectBinding();
+	UControlRigComponent* ControlRigComponent = ObjectBinding ? Cast<UControlRigComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+	const UWorld* ComponentWorld = ControlRigComponent ? ControlRigComponent->GetWorld() : nullptr;
+	if (!ControlRigComponent || !ComponentWorld || !ComponentWorld->IsGameWorld())
+	{
+		return Rig;
+	}
+
+	UControlRig* ComponentRig = ControlRigComponent->GetControlRig();
+	if (!ComponentRig)
+	{
+		// The component has no rig of its own; fall back to the already-evaluated Sequencer rig.
+		return Rig;
+	}
+
+	return ComponentRig;
 }
 
 bool UMovieSceneControlRigParameterTrack::IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld) const

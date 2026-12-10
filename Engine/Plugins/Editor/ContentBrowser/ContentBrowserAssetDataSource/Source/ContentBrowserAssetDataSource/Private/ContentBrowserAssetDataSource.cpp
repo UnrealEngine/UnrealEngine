@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ContentBrowserAssetDataSource.h"
 
@@ -93,24 +94,29 @@ enum class EContentBrowserFolderAttributes : uint8
 	HasAssets = 1 << 1,
 
 	/**
-	 * This folder has visible public content that will appear in the Content Browser view.
+	 * This folder, or any of its descendant, contains at least one Public asset.
 	 */
-	HasVisiblePublicContent = 1 << 2,
+	HasPublicContent = 1 << 2,
+
+	/**
+	 * This folder, or any of its descendant, contains at least one EpicInternal asset.
+	 */
+	HasEpicInternalContent = 1 << 3,
 
 	/**
 	 * This folder has source (uncooked) content that will appear in the Content Browser view.
 	 */
-	HasSourceContent = 1 << 3,
+	HasSourceContent = 1 << 4,
 
 	/**
 	 * This folder is inside a plugin.
 	 */
-	IsInPlugin = 1 << 4,
+	IsInPlugin = 1 << 5,
 
 	/**
 	 * This folder has redirector assets that will appear in the Content Browser view if the UI wishes to display them
 	 */
-	HasRedirectors = 1 << 5,
+	HasRedirectors = 1 << 6,
 };
 ENUM_CLASS_FLAGS(EContentBrowserFolderAttributes);
 
@@ -132,8 +138,11 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Builder, EContentBrowserFolde
 			case EContentBrowserFolderAttributes::HasAssets:
 				Builder << TEXTVIEW("HasAssets");
 				break;
-			case EContentBrowserFolderAttributes::HasVisiblePublicContent:
-				Builder << TEXTVIEW("HasVisiblePublicContent");
+			case EContentBrowserFolderAttributes::HasPublicContent:
+				Builder << TEXTVIEW("HasPublicContent");
+				break;
+			case EContentBrowserFolderAttributes::HasEpicInternalContent:
+				Builder << TEXTVIEW("HasEpicInternalContent");
 				break;
 			case EContentBrowserFolderAttributes::HasSourceContent:
 				Builder << TEXTVIEW("HasSourceContent");
@@ -2416,21 +2425,27 @@ bool UContentBrowserAssetDataSource::PrioritizeSearchPath(const FName InPath)
 bool UContentBrowserAssetDataSource::IsFolderVisible(const FName InPath, const EContentBrowserIsFolderVisibleFlags InFlags, const FContentBrowserFolderContentsFilter& InContentsFilter)
 {
 	const TSharedPtr<FPathPermissionList>& ShowPrivateContentPermissionList = IContentBrowserSingleton::Get().GetShowPrivateContentPermissionList();
+	const TSharedPtr<FPathPermissionList>& ShowEpicInternalContentPermissionList = IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList();
 
-	auto IsInternalFolderVisible = [this, &InContentsFilter, &ShowPrivateContentPermissionList](FName InternalFolderPath) {
+	auto IsInternalFolderVisible = [this, &InContentsFilter, &ShowPrivateContentPermissionList, &ShowEpicInternalContentPermissionList](FName InternalFolderPath) {
 		const EContentBrowserFolderAttributes FolderAttributes = GetAssetFolderAttributes(InternalFolderPath);
 		if (EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::AlwaysVisible))
 		{
 			return true;
 		}
 
-		// Hide folders that only contain cooked private content
+		// Hide folders that only contain content the user isn't permitted to see.
 		if (EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasAssets | EContentBrowserFolderAttributes::HasRedirectors))
 		{
-			if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasVisiblePublicContent))
+			if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasPublicContent))
 			{
 				FNameBuilder InternalFolderPathBuilder(InternalFolderPath);
-				if (!ShowPrivateContentPermissionList->PassesStartsWithFilter(InternalFolderPathBuilder))
+				const bool bEpicInternalVisible =
+					EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::HasEpicInternalContent)
+					&& ShowEpicInternalContentPermissionList->PassesStartsWithFilter(InternalFolderPathBuilder);
+				const bool bPrivateVisible = ShowPrivateContentPermissionList->PassesStartsWithFilter(InternalFolderPathBuilder);
+
+				if (!bEpicInternalVisible && !bPrivateVisible)
 				{
 					return false;
 				}
@@ -3625,14 +3640,11 @@ void UContentBrowserAssetDataSource::OnPathPopulated(const FAssetData& InAssetDa
 
 	if (InAssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::EpicInternal)
 	{
-		if (IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList()->PassesStartsWithFilter(FNameBuilder(InAssetData.PackageName)))
-		{
-			FolderAttributes |= EContentBrowserFolderAttributes::HasVisiblePublicContent;
-		}
+		FolderAttributes |= EContentBrowserFolderAttributes::HasEpicInternalContent;
 	}
 	else if (InAssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::Public)
 	{
-		FolderAttributes |= EContentBrowserFolderAttributes::HasVisiblePublicContent;
+		FolderAttributes |= EContentBrowserFolderAttributes::HasPublicContent;
 	}
 
 	OnPathPopulated(FNameBuilder(InAssetData.PackagePath), FolderAttributes);

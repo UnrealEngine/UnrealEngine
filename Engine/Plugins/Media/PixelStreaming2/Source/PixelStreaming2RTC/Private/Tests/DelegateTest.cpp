@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DelegateTest.h"
 
@@ -331,12 +332,6 @@ namespace UE::PixelStreaming2
 			}
 			Player = CreatePlayer(PlayerConfig);
 		}
-		TArray<TSharedPtr<FMockVideoSink>> VideoSinks;
-		VideoSinks.SetNum(Config.NumPlayers);
-		for (int i = 0; i < VideoSinks.Num(); ++i)
-		{
-			VideoSinks[i] = Players[i]->GetVideoSink();
-		}
 
 		const TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
 		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
@@ -390,18 +385,16 @@ namespace UE::PixelStreaming2
 		bool Result = true;
 		if(IsRHIDeviceNVIDIA())
 		{
+			TArray<TSharedRef<IGuardCVarValue>> Guards = {
+            	MakeShared<TGuardCVarValue<FString>>(UPixelStreaming2PluginSettings::CVarEncoderCodec, UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::H264)),
+            	MakeShared<TGuardCVarValue<bool>>(UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs, false),
+				MakeShared<TGuardCVarValue<int32>>(UPixelStreaming2PluginSettings::CVarEncoderMaxSessions, 0)
+        	};
+
 			AddExpectedError(TEXT("No more HW encoders available. Falling back to software encoding"), EAutomationExpectedMessageFlags::MatchType::Exact, 1, false);
-			const int PrevPixelStreamingEncoderMaxSessions = UPixelStreaming2PluginSettings::CVarEncoderMaxSessions.GetValueOnAnyThread();
-			const EVideoCodec PrevCodec = UE::PixelStreaming2::GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
-			UPixelStreaming2PluginSettings::CVarEncoderMaxSessions.AsVariable()->Set(0);
-			UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->Set(*UE::PixelStreaming2::GetCVarStringFromEnum(EVideoCodec::H264));
 			RunDelegateTest<FDelegateNativeTest>({ 1, 1, false });
 
-			// Reset to previous
-			ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([PrevPixelStreamingEncoderMaxSessions, PrevCodec]() { 
-				UPixelStreaming2PluginSettings::CVarEncoderMaxSessions.AsVariable()->Set(PrevPixelStreamingEncoderMaxSessions);
-				UPixelStreaming2PluginSettings::CVarEncoderCodec.AsVariable()->Set(*UE::PixelStreaming2::GetCVarStringFromEnum(PrevCodec));
-			}))
+			ADD_LATENT_AUTOMATION_COMMAND(FReleaseScopedGuards(MoveTemp(Guards)))
 		}
 		else
 		{

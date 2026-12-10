@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ASTOpMaterialSkeletalMeshBreak.h"
 #include "ASTOpMaterialSkeletalMeshObjectBreak.h"
+#include "MuR/ImagePrivate.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/Platform.h"
@@ -19,6 +21,7 @@
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageResize.h"
 #include "MuT/ASTOpMaterialModify.h"
+#include "MuT/ASTOpMaterialToMutable.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeGenerator_FirstPass.h"
@@ -29,9 +32,10 @@
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialSwitch.h"
+#include "MuT/NodeMaterialConditional.h"
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialTable.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialConvert.h"
 #include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeImageFormat.h"
@@ -59,14 +63,10 @@ namespace UE::Mutable::Private
 		FGeneratedMaterialCacheKey Key;
 		Key.Node = InUntypedNode;
 		Key.Options = InOptions;
+		if (TOptional<FMaterialGenerationResult> Found = GeneratedMaterials.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedMaterials.Mutex);
-			FGeneratedMaterialsMap::ValueType* Found = GeneratedMaterials.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -81,6 +81,10 @@ namespace UE::Mutable::Private
 			GenerateMaterial_Switch(InOptions, Result, static_cast<const NodeMaterialSwitch*>(Node));
 			break;
 
+		case Node::EType::MaterialConditional:
+			GenerateMaterial_Conditional(InOptions, Result, static_cast<const NodeMaterialConditional*>(Node));
+			break;
+
 		case Node::EType::MaterialVariation:
 			GenerateMaterial_Variation(InOptions, Result, static_cast<const NodeMaterialVariation*>(Node));
 			break;
@@ -89,8 +93,8 @@ namespace UE::Mutable::Private
 			GenerateMaterial_Table(InOptions, Result, static_cast<const NodeMaterialTable*>(Node));
 			break;
 
-		case Node::EType::MaterialParameter:
-			GenerateMaterial_Parameter(InOptions, Result, static_cast<const NodeMaterialParameter*>(Node));
+		case Node::EType::MaterialConvert:
+			GenerateMaterial_Convert(InOptions, Result, static_cast<const NodeMaterialConvert*>(Node));
 			break;
 
 		case Node::EType::MaterialExternal:
@@ -114,10 +118,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedMaterials.Mutex);
-			GeneratedMaterials.Map.Add(Key, Result);
-		}
+		Result = GeneratedMaterials.FindOrAdd(Key, Result);
 	}
 
 
@@ -125,7 +126,7 @@ namespace UE::Mutable::Private
 	{
 		// Constant Material Resource
 		TManagedPtr<FMaterial> MaterialResource = MakeManaged<FMaterial>();
-		MaterialResource->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(Node->MaterialId);
+		MaterialResource->PassthroughId = Node->MaterialId;
 		MaterialResource->ColorParameters = Node->ColorValues;
 		MaterialResource->ScalarParameters = Node->ScalarValues;
 
@@ -208,6 +209,45 @@ namespace UE::Mutable::Private
 	}
 
 
+	void CodeGenerator::GenerateMaterial_Conditional(const FMaterialGenerationOptions& Options, FMaterialGenerationResult& Result, const NodeMaterialConditional* Node)
+	{
+		Ptr<ASTOpConditional> ConditionalOp = new ASTOpConditional();
+		ConditionalOp->type = EOpType::MI_CONDITIONAL;
+
+		// Condition
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options.GenericOptions, Node->Condition);
+			ConditionalOp->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			ConditionalOp->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+		}
+
+		check(ConditionalOp->condition);
+
+		// Options
+		if (Node->True)
+		{
+			FMaterialGenerationResult OptionResult;
+			GenerateMaterial(Options, OptionResult, Node->True);
+			ConditionalOp->yes = OptionResult.op;
+		}
+
+		if (Node->False)
+		{
+			FMaterialGenerationResult OptionResult;
+			GenerateMaterial(Options, OptionResult, Node->False);
+			ConditionalOp->no = OptionResult.op;
+		}
+
+		Result.op = ConditionalOp;
+	}
+
+
 	void CodeGenerator::GenerateMaterial_Variation(const FMaterialGenerationOptions& Options, FMaterialGenerationResult& Result, const NodeMaterialVariation* Node)
 	{
 		Ptr<ASTOp> LastOp;
@@ -280,7 +320,7 @@ namespace UE::Mutable::Private
 					// TODO(Max): UE-314401
 					// Constant Material Resource
 					TManagedPtr<FMaterial> MaterialResource = MakeManaged<FMaterial>();
-					MaterialResource->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(MaterialId);
+					MaterialResource->PassthroughId = MaterialId;
 
 					// Constant Material Operation
 					Ptr<ASTOpConstantResource> ConstantMaterial = new ASTOpConstantResource();
@@ -297,33 +337,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	void CodeGenerator::GenerateMaterial_Parameter(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& Result, const NodeMaterialParameter* InNode)
+	void CodeGenerator::GenerateMaterial_Convert(const FMaterialGenerationOptions& InOptions, FMaterialGenerationResult& Result, const NodeMaterialConvert* InNode)
 	{
-		{
-			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			if (Ptr<ASTOpParameter>* Found = FirstPass.ParameterNodes.GenericParametersCache.Find(InNode))
-			{
-				Result.op = *Found;
-				return;
-			}
-		}
-			
-		Ptr<ASTOpParameter> MaterialOp = new ASTOpParameter();
-		MaterialOp->Type = EOpType::MI_PARAMETER;
+		FMaterialObjectGenerationResult ObjectResult;
+		GenerateMaterialObject(ObjectResult, InOptions.GenericOptions, InNode->Object);
+		const Ptr<ASTOp> LoadOp = ObjectResult.MaterialObjectOp;
 
-		MaterialOp->Parameter.Name = InNode->Name;
-		bool bParseOk = FGuid::Parse(InNode->UID, MaterialOp->Parameter.UID);
-		check(bParseOk);
-		MaterialOp->Parameter.Type = EParameterType::Material;
-		MaterialOp->Parameter.DefaultValue.Set<FParamMaterialType>(nullptr);
-
-		// Generate the code for the ranges
-		for (const Ptr<NodeRange>& RangeNode : InNode->Ranges)
-		{
-			FRangeGenerationResult RangeResult;
-			GenerateRange(RangeResult, InOptions.GenericOptions, RangeNode);
-			MaterialOp->Ranges.Emplace(MaterialOp.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
-		}
+		Ptr<ASTOpMaterialToMutable> ToMutableOp = new ASTOpMaterialToMutable();
+		ToMutableOp->Object = LoadOp;
 
 		// Generate Image Nodes
 		FImageGenerationResult ImageResult;
@@ -332,19 +353,17 @@ namespace UE::Mutable::Private
 		ImageOptions.RectSize = InOptions.RectSize;
 		ImageOptions.LayoutBlockId = InOptions.LayoutBlockId;
 		ImageOptions.LayoutToApply = InOptions.LayoutToApply;
-		ImageOptions.MaterialParameter = MaterialOp->Parameter;
+		ImageOptions.MaterialObject = LoadOp;
 
 		for (const TPair<FParameterKey, Ptr<NodeImage>>& ImageNode : InNode->ImageParametersToCompile)
 		{
 			GenerateImage(ImageOptions, ImageResult, ImageNode.Value);
 
 			// Store lazy branches
-			MaterialOp->ImageOperations.Add(ImageNode.Key, ASTChild(MaterialOp, ImageResult.op));
+			ToMutableOp->ImageOperations.Add(ImageNode.Key, ASTChild(ToMutableOp, ImageResult.op));
 		}
 
-		Result.op = MaterialOp;
-
-		FirstPass.ParameterNodes.GenericParametersCache.Add(InNode, MaterialOp);
+		Result.op = ToMutableOp;
 	}
 
 	
@@ -444,7 +463,10 @@ namespace UE::Mutable::Private
 		MaterialOp->SlotName = InNode->SlotName;
 		
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions.GenericOptions, nullptr};
-		SkeletalMeshOptions.NumLODs = UINT8_MAX; // TODO GMT For now are generating all LODs. In reality we are only interested in the Material Slots.
+		
+		// Material slots are gathered from the LODs, so all of them are required. The overlay material (no SlotName) is
+		// mesh-level data and requires no LODs.
+		SkeletalMeshOptions.NumLODs = InNode->SlotName.IsNone() ? 0 : UINT8_MAX;
 		
 		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
 		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMesh);
@@ -465,7 +487,6 @@ namespace UE::Mutable::Private
 		ConstantMaterial->Type = EOpType::MI_CONSTANT;
 
 		TManagedPtr<FMaterial> GenerateMaterial = MakeManaged<FMaterial>();
-		GenerateMaterial->PassthroughObject = {};
 
 		// Store the constant material
 		ConstantMaterial->SetValue(GenerateMaterial);
@@ -626,7 +647,7 @@ namespace UE::Mutable::Private
 			else if (ImageLayoutStrategy == CompilerOptions::TextureLayoutStrategy::Pack) //-V547
 			{
 				if (LayoutIndex >= MeshResults.GeneratedLayouts.Num() ||
-					LayoutIndex >= MeshResults.LayoutOps.Num())
+					LayoutIndex >= MeshResults.LayoutOps.Num() )
 				{
 					ErrorLog->Add("Missing layout in object, or its parent.", ELMT_ERROR, ErrorContext);
 				}
@@ -723,12 +744,69 @@ namespace UE::Mutable::Private
 								BlockDesc.m_size[1] = LayoutBlockDesc.BlockPixelsY * RectInCells.size[1];
 							}
 							
+							// The block image is generated at full size, in the block format and converted to the most generic of both if the
+							// layout format differs (as FImageComposeTask does): it must fit 16 bit sides and a 32 bit buffer per LOD. Unknown
+							// formats count as RGBA, and Edit modifiers also need a patch mask of 1 byte per pixel.
+							const EImageFormat BlockFormat = BlockDesc.m_format != EImageFormat::None ? BlockDesc.m_format : EImageFormat::RGBA_UByte;
+							const EImageFormat LayoutImageFormat = LayoutBlockDesc.FinalFormat != EImageFormat::None ? GetUncompressedFormat(LayoutBlockDesc.FinalFormat) : EImageFormat::RGBA_UByte;
+							auto GetBlockBytes = [BlockFormat, LayoutImageFormat](int64 SizeX, int64 SizeY)
+							{
+								int64 Bytes = FMath::Max(SizeX * SizeY, FImage::CalculateLODDataSize(SizeX, SizeY, BlockFormat));
+								if (BlockFormat != LayoutImageFormat)
+								{
+									Bytes = FMath::Max(Bytes, FImage::CalculateLODDataSize(SizeX, SizeY, GetMostGenericFormat(LayoutImageFormat, BlockFormat)));
+								}
+								return Bytes;
+							};
+							auto IsBlockTooLarge = [&GetBlockBytes](int64 SizeX, int64 SizeY)
+							{
+								return SizeX > MAX_uint16 || SizeY > MAX_uint16 || GetBlockBytes(SizeX, SizeY) > MAX_int32;
+							};
+
+							// Multicompose skips the check below: only use it if every block of the layout fits.
+							auto AllBlocksFit = [&]()
+							{
+								if (LayoutBlockDesc.BlockPixelsX > 0 && LayoutBlockDesc.BlockPixelsY > 0)
+								{
+									for (const FLayoutBlock& LayoutBlock : pLayout->Blocks)
+									{
+										if (IsBlockTooLarge(int64(LayoutBlockDesc.BlockPixelsX) * LayoutBlock.Size[0], int64(LayoutBlockDesc.BlockPixelsY) * LayoutBlock.Size[1]))
+										{
+											return false;
+										}
+									}
+								}
+								return true;
+							};
+
 							// TODO: Allow using multi-compose on images with image block modifiers
-							if (CVarAllowMulticompose.GetValueOnAnyThread() && ImageResult.bCanMulticompose && !HasImageBlockModifiers(ImageData.Key, Modifiers, ImageOptions.LODIndex))
+							// AllBlocksFit() goes last so it only scans the layout when multicompose is otherwise possible.
+							if (CVarAllowMulticompose.GetValueOnAnyThread() && ImageResult.bCanMulticompose && !HasImageBlockModifiers(ImageData.Key, Modifiers, ImageOptions.LODIndex) && AllBlocksFit())
 							{
 								// Replace IM_COMPOSE with a IM_MULTICOMPOSE operation.
 								imageAd = GenerateImageMulticompose(imageAd, MeshResults.LayoutOps[LayoutIndex], ImageOptions, pImageNode, pLayout, LayoutBlockDesc);
 								break;
+							}
+
+							if (LayoutBlockDesc.BlockPixelsX > 0 && LayoutBlockDesc.BlockPixelsY > 0)
+							{
+								const int64 BlockSizeX = int64(LayoutBlockDesc.BlockPixelsX) * RectInCells.size[0];
+								const int64 BlockSizeY = int64(LayoutBlockDesc.BlockPixelsY) * RectInCells.size[1];
+								const int64 BlockBytes = GetBlockBytes(BlockSizeX, BlockSizeY);
+
+								if (IsBlockTooLarge(BlockSizeX, BlockSizeY))
+								{
+									// The side error is the same for every image of the layout, so it doesn't name the image and identical messages merge.
+									const FString Block = FString::Printf(TEXT("Layout block at cell (%d, %d)"), RectInCells.min[0], RectInCells.min[1]);
+									const FString Cells = FString::Printf(TEXT("%d x %d cells at %d x %d px per cell is %lld x %lld px"),
+										RectInCells.size[0], RectInCells.size[1], LayoutBlockDesc.BlockPixelsX, LayoutBlockDesc.BlockPixelsY, BlockSizeX, BlockSizeY);
+									const FString Problem = (BlockSizeX > MAX_uint16 || BlockSizeY > MAX_uint16)
+										? FString::Printf(TEXT("%s is too large: %s (max %d px per side)."), *Block, *Cells, MAX_uint16)
+										: FString::Printf(TEXT("%s of %s is too large: %s, %lld bytes (max %d bytes)."), *Block, *ImageData.Key.ParameterName.ToString(), *Cells, BlockBytes, MAX_int32);
+									ErrorLog->Add(Problem + TEXT(" Use fewer cells in the mesh layout, a larger Max Grid Size in the section's UV Packaging Settings, a smaller reference texture or, for legacy layouts, Use Legacy Layouts (Customizable Object Details panel, Compile Options). The block is ignored."),
+										ELMT_ERROR, ErrorContext);
+									continue;
+								}
 							}
 
 							// Even if we force the size afterwards, we need some size hint in some cases, like image projections.

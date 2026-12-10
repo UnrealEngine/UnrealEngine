@@ -1,18 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/PCGSpawnInstancedActors.h"
 
 #include "PCGCommon.h"
-#include "PCGComponent.h"
 #include "PCGContext.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "PCGInstancedActorsResource.h"
+#include "PCGManagedResourceContainer.h"
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include "GameFramework/Actor.h"
 #include "InstancedActorsSubsystem.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Templates/Casts.h"
 
 #define LOCTEXT_NAMESPACE "PCGSpawnInstanceActorsElement"
 
@@ -54,12 +58,14 @@ bool FPCGSpawnInstancedActorsElement::ExecuteInternal(FPCGContext* Context) cons
 
 	TSubclassOf<AActor> ActorSubclass = Settings->ActorClass;
 
-	UWorld* World = Context->ExecutionSource.Get() ? Context->ExecutionSource->GetExecutionState().GetWorld() : nullptr;
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	UWorld* World = ExecutionSource ? ExecutionSource->GetExecutionState().GetWorld() : nullptr;
 	UInstancedActorsSubsystem* IASubsystem = World ? UInstancedActorsSubsystem::Get(World) : nullptr;
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	AActor* TargetActor = Context->GetTypedExecutionTarget<AActor>();
+	FPCGManagedResourceContainerHelper ContainerHelper(ExecutionSource);
 
-	if (!IASubsystem || !SourceComponent)
+	if (!IASubsystem || !ContainerHelper.IsValid() || !TargetActor)
 	{
 		return true;
 	}
@@ -126,7 +132,7 @@ bool FPCGSpawnInstancedActorsElement::ExecuteInternal(FPCGContext* Context) cons
 			TSubclassOf<AActor> CurrentActorClass = bUseActorClassesMap ? ActorClassesMap[ActorClassPaths[Index]] : ActorSubclass;
 			if (CurrentActorClass)
 			{
-				FInstancedActorsInstanceHandle Handle = IASubsystem->InstanceActor(CurrentActorClass, CurrentTransform, SourceComponent->GetOwner()->GetLevel());
+				FInstancedActorsInstanceHandle Handle = IASubsystem->InstanceActor(CurrentActorClass, CurrentTransform, TargetActor->GetLevel());
 
 				if (Handle.IsValid())
 				{
@@ -139,10 +145,10 @@ bool FPCGSpawnInstancedActorsElement::ExecuteInternal(FPCGContext* Context) cons
 	// Finally, if we had valid handles, create a resource and set the handles to it.
 	if (!Handles.IsEmpty())
 	{
-		UPCGInstancedActorsManagedResource* ManagedInstances = FPCGContext::NewObject_AnyThread<UPCGInstancedActorsManagedResource>(Context, SourceComponent);
+		UPCGInstancedActorsManagedResource* ManagedInstances = FPCGContext::NewObject_AnyThread<UPCGInstancedActorsManagedResource>(Context, CastChecked<UObject>(ExecutionSource));
 
-		ManagedInstances->Handles = std::move(Handles);
-		SourceComponent->AddToManagedResources(ManagedInstances);
+		ManagedInstances->Handles = MoveTemp(Handles);
+		ContainerHelper.AddManagedResource(ManagedInstances);
 	}
 #else
 	PCGLog::LogErrorOnGraph(LOCTEXT("InstancedActorsCannotSpawnInNonEditorBuilds", "Instanced actors cannot be spawned in non-editor builds."), Context);

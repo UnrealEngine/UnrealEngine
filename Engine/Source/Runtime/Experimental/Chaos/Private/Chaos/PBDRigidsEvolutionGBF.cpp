@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Collision/SimSweep.h"
 #include "Chaos/Defines.h"
@@ -103,6 +104,9 @@ namespace Chaos
 
 		bool DoFinalProbeNarrowPhase = true;
 		FAutoConsoleVariableRef CVarDoFinalProbeNarrowPhase(TEXT("p.Chaos.Solver.DoFinalProbeNarrowPhase"), DoFinalProbeNarrowPhase, TEXT(""));
+
+		bool bApplyDragBeforeVelocityIntegration = false;
+		FAutoConsoleVariableRef CVarDampBeforeIntegrate(TEXT("p.Chaos.Solver.ApplyDragBeforeVelocityIntegration"), bApplyDragBeforeVelocityIntegration, TEXT("If true, drag application is moved before integrating velocity"));
 
 		// Gets incremented when one of the Inertia Conditioning CVars changes so we can refresh the system.
 		// Uses a change counter rather than a boolean to handle multiple Evolutions (e.g., Client+Server PIE)
@@ -913,25 +917,38 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 						ForceRule(Particle, Dt);
 					}
 
-					//EulerStepVelocityRule.Apply(Particle, Dt);
-					V += Particle.Acceleration() * Dt;
-					W += Particle.AngularAcceleration() * Dt;
+					const FReal LinearDrag = LinearEtherDragOverride >= 0 ? LinearEtherDragOverride : Particle.LinearEtherDrag() * Dt;
+					const FReal LinearMultiplier = FMath::Max(FReal(0), FReal(1) - LinearDrag);
+					const FReal AngularDrag = AngularEtherDragOverride >= 0 ? AngularEtherDragOverride : Particle.AngularEtherDrag() * Dt;
+					const FReal AngularMultiplier = FMath::Max(FReal(0), FReal(1) - AngularDrag);
 
-					//AddImpulsesRule.Apply(Particle, Dt);
-					V += Particle.LinearImpulseVelocity();
-					W += Particle.AngularImpulseVelocity();
+					const FVec3 LinearImpulse = Particle.LinearImpulseVelocity();
+					const FVec3 AngularImpulse = Particle.AngularImpulseVelocity();
 					Particle.LinearImpulseVelocity() = FVec3(0);
 					Particle.AngularImpulseVelocity() = FVec3(0);
 
-					//EtherDragRule.Apply(Particle, Dt);
+					if (CVars::bApplyDragBeforeVelocityIntegration)
+					{
+						V *= LinearMultiplier;
+						W *= AngularMultiplier;
 
-					const FReal LinearDrag = LinearEtherDragOverride >= 0 ? LinearEtherDragOverride : Particle.LinearEtherDrag() * Dt;
-					const FReal LinearMultiplier = FMath::Max(FReal(0), FReal(1) - LinearDrag);
-					V *= LinearMultiplier;
+						V += Particle.Acceleration() * Dt;
+						W += Particle.AngularAcceleration() * Dt;
 
-					const FReal AngularDrag = AngularEtherDragOverride >= 0 ? AngularEtherDragOverride : Particle.AngularEtherDrag() * Dt;
-					const FReal AngularMultiplier = FMath::Max(FReal(0), FReal(1) - AngularDrag);
-					W *= AngularMultiplier;
+						V += LinearImpulse;
+						W += AngularImpulse;
+					}
+					else
+					{
+						V += Particle.Acceleration() * Dt;
+						W += Particle.AngularAcceleration() * Dt;
+
+						V += LinearImpulse;
+						W += AngularImpulse;
+
+						V *= LinearMultiplier;
+						W *= AngularMultiplier;
+					}
 
 					// Apply gyroscopic as a velocity change. This could be applied before the clamps, or after,
 					// but the user might be surprised to see an angular velocity that exceeds the clamp

@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Encoder/ITmvMediaMuxer.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/Optional.h"
 #include "Transcoder/TmvMediaFrameEncoder.h"
 #include "TmvMediaTmvFrameEncoder.generated.h"
 
@@ -26,7 +30,7 @@ public:
 	//~ Begin UTmvMediaFrameEncoder
 	virtual void SetEncoderOptions(const TInstancedStruct<FTmvMediaEncoderOptions>& InOptions) override;
 	virtual const FTmvMediaEncoderOptions* GetEncoderOptions() const override;
-	virtual bool RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo) override;
+	virtual bool RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameSourceInfo& InSourceInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo) override;
 	virtual void ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TUniquePtr<FTmvMediaFrameMips>&& InMips) override;
 	//~ End UTmvMediaFrameEncoder
 
@@ -47,6 +51,15 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTmvMediaContainerTranscodeMuxer> ContainerMuxer;
 
+	/** Track config built from the first frame's size, sent to the container muxer with the first access unit. */
+	TOptional<FTmvMediaMuxerTrackConfig> ContainerTrackConfig;
+
 	/** Whether the track config has been set on the container muxer. */
 	bool bContainerTrackConfigSet = false;
+
+	/** Whether the codec failed to build the track's codec configuration; the stream then sends no access unit. */
+	bool bContainerTrackConfigFailed = false;
+
+	/** Frames come in on several threads; the first ones must not each set the track config. */
+	FCriticalSection ContainerTrackConfigLock;
 };

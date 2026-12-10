@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -82,16 +83,6 @@ struct FFontStyleColumn_Experimental : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	FSlateFontInfo FontInfo;
-};
-
-/**
- * Column added to a widget row to allow systems to store the widget tooltip
- */
-USTRUCT(meta = (DisplayName = "Widget Tooltip"))
-struct FLocalWidgetTooltipColumn_Experimental : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-	TSharedPtr<class IToolTip> Tooltip;
 };
 
 DECLARE_DELEGATE_RetVal(const FSlateBrush*, FOnGetWidgetSlateBrush)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DefaultMovementSet/LayeredMoves/LaunchMove.h"
 #include "MoverComponent.h"
@@ -75,9 +76,9 @@ FLayeredMove_Launch::FLayeredMove_Launch()
 	MixMode = EMoveMixMode::OverrideVelocity;
 }
 
-bool FLayeredMove_Launch::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_Launch::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
-	return GenerateMove_Async(SimState, TimeStep, SimBlackboard, OutProposedMove);
+	return GenerateMove_Async(Params.StartState, Params.TimeStep, Params.SimBlackboard, OutProposedMove);
 }
 
 FLayeredMoveBase* FLayeredMove_Launch::Clone() const

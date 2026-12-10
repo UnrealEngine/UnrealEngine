@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DerivedDataCacheStore.h"
-#include "DerivedDataLegacyCacheStore.h"
-
+#include "DerivedDataPrivate.h"
 #include "Logging/LogMacros.h"
 
 #if WITH_S3_DDC_BACKEND
@@ -16,7 +15,7 @@
 
 #include "Algo/Transform.h"
 #include "Async/ParallelFor.h"
-#include "DerivedDataBackendInterface.h"
+#include "Containers/Map.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataChunk.h"
@@ -32,8 +31,10 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/StringOutputDevice.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -42,6 +43,7 @@
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Tasks/Task.h"
 
 #include "curl/curl.h"
 
@@ -189,7 +191,7 @@ struct IRequestCallback
 /**
  * Backend for a read-only AWS S3 based caching service.
  **/
-class FS3CacheStore final : public ILegacyCacheStore
+class FS3CacheStore final : public ICacheStore
 {
 public:
 	/**
@@ -236,11 +238,20 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	// ILegacyCacheStore
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
-
 private:
+	void GetInternal(
+		TConstArrayView<FCacheGetRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetComplete&& OnComplete);
+	void GetValueInternal(
+		TConstArrayView<FCacheGetValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetValueComplete&& OnComplete);
+	void GetChunksInternal(
+		TConstArrayView<FCacheGetChunkRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetChunkComplete&& OnComplete);
+
 	struct FBundle;
 	struct FBundleEntry;
 	struct FBundleDownload;
@@ -258,6 +269,7 @@ private:
 
 	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
 	TArray<FBundle> Bundles;
 	TUniquePtr<FRequestPool> RequestPool;
@@ -780,7 +792,7 @@ struct FS3CacheStore::FBundleDownload final : IRequestCallback
 	FString BundleUrl;
 	FRequestPool& RequestPool;
 	FFeedbackContext* Context;
-	FGraphEventRef Event;
+	UE::Tasks::FTask Event;
 	int DownloadedBytes;
 
 	FBundleDownload(FCriticalSection& InCriticalSection, FBundle& InBundle, FString InBundleUrl, FRequestPool& InRequestPool, FFeedbackContext* InContext)
@@ -986,7 +998,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 					{
 						FString BundleUrl = LocalManifestPath.IsEmpty() ? BaseUrl + Bundle.ObjectKey : LocalManifestPath / Bundle.Name + TEXT(".gz");
 						TSharedPtr<FBundleDownload> Download(new FBundleDownload(CriticalSection, Bundle, BundleUrl, *RequestPool.Get(), Context));
-						Download->Event = FFunctionGraphTask::CreateAndDispatchWhenReady([Download]() { Download->Execute(); }, TStatId());
+						Download->Event = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Download]() { Download->Execute(); });
 						Downloads.Add(MoveTemp(Download));
 					}
 				}
@@ -1005,7 +1017,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 					{
 						NumBytes += Download->DownloadedBytes;
 						MaxBytes += Download->Bundle.CompressedLength;
-						bComplete &= Download->Event->IsComplete();
+						bComplete &= Download->Event.IsCompleted();
 					}
 					CriticalSection.Unlock();
 
@@ -1023,7 +1035,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 				bEnabled = true;
 
 				constexpr ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::StopStore;
-				StoreOwner.Add({InName}, this, Flags);
+				StoreIndex = StoreOwner.Add({InName}, this, Flags);
 				StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("S3"), InName, BaseUrl);
 			}
 
@@ -1038,11 +1050,6 @@ FS3CacheStore::~FS3CacheStore()
 	{
 		StoreOwner.DestroyStats(StoreStats);
 	}
-}
-
-void FS3CacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
-{
-	checkNoEntry();
 }
 
 bool FS3CacheStore::DownloadManifest(const FRootManifest& RootManifest, FFeedbackContext* Context)
@@ -1672,6 +1679,18 @@ void FS3CacheStore::Get(
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
+		{
+			GetInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FS3CacheStore::GetInternal(
+	const TConstArrayView<FCacheGetRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetComplete&& OnComplete)
+{
 	for (const FCacheGetRequest& Request : Requests)
 	{
 		EStatus Status = EStatus::Error;
@@ -1716,6 +1735,18 @@ void FS3CacheStore::GetValue(
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
+		{
+			GetValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FS3CacheStore::GetValueInternal(
+	const TConstArrayView<FCacheGetValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetValueComplete&& OnComplete)
+{
 	for (const FCacheGetValueRequest& Request : Requests)
 	{
 		bool bOk;
@@ -1745,6 +1776,18 @@ void FS3CacheStore::GetValue(
 }
 
 void FS3CacheStore::GetChunks(
+	const TConstArrayView<FCacheGetChunkRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetChunkComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
+		{
+			GetChunksInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FS3CacheStore::GetChunksInternal(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)
@@ -1846,28 +1889,28 @@ void FS3CacheStore::GetChunks(
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 #if WITH_S3_DDC_BACKEND
 	FString ManifestPath;
 	if (!FParse::Value(Config, TEXT("Manifest="), ManifestPath))
 	{
 		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Manifest'", Name);
-		return nullptr;
+		return false;
 	}
 
 	FString BaseUrl;
 	if (!FParse::Value(Config, TEXT("BaseUrl="), BaseUrl))
 	{
 		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'BaseUrl'", Name);
-		return nullptr;
+		return false;
 	}
 
 	FString Region;
 	if (!FParse::Value(Config, TEXT("Region="), Region))
 	{
 		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Region'", Name);
-		return nullptr;
+		return false;
 	}
 
 	FString CanaryObjectKey;
@@ -1893,20 +1936,23 @@ ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, IC
 	if (CachePath == TEXTVIEW("None"))
 	{
 		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", Name);
-		return nullptr;
+		return false;
 	}
 
 	TUniquePtr<FS3CacheStore> Store(new FS3CacheStore(Name, *ManifestPath, *BaseUrl, *Region, *CanaryObjectKey, *CachePath, Owner));
 	if (!Store->IsUsable())
 	{
-		return nullptr;
+		return false;
 	}
 
-	return Store.Release();
+	(void)Store.Release();
+	return true;
 #else
 	UE_LOGF(LogDerivedDataCache, Log, "S3 backend is not supported on the current platform.");
-	return nullptr;
+	return false;
 #endif
 }
+
+static const TCacheStoreFactory<TEXT("S3")> S3Factory(CreateS3CacheStore);
 
 } // UE::DerivedData

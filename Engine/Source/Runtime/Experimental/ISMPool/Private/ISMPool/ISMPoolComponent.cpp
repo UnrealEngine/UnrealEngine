@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ISMPool/ISMPoolComponent.h"
 
@@ -15,10 +16,8 @@ static void ISMPoolComponent_EnableTicksForPoolManagedComponents(IConsoleVariabl
 	//exclude CDOs & garbage
 	constexpr EObjectFlags ExclusionFlags = RF_ClassDefaultObject;
 	constexpr EInternalObjectFlags InternalExclusionFlags = EInternalObjectFlags::Garbage;
-	
-	constexpr bool bIncludeDerivedClasses = true;
 
-	for (TObjectIterator<UISMPoolComponent> It(ExclusionFlags, bIncludeDerivedClasses, InternalExclusionFlags); It; ++It)
+	for (TObjectIterator<UISMPoolComponent> It(ExclusionFlags, InternalExclusionFlags); It; ++It)
 	{
 		//non-pool managed components don't need their tick re-enabling
 		It->EnableComponentTickIfPoolManagementEnabled();

@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
-#include "UAF/AbstractSkeleton/Labels/ILabelBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FMenuBuilder;
@@ -18,22 +20,22 @@ class UAbstractSkeletonLabelCollection;
 
 namespace UE::UAF::Editor
 {
-	class ILabelsTab;
-
-	class SLabelBinding : public SCompoundWidget, public FSelfRegisteringEditorUndoClient, public ILabelBindingWidget
+	class SLabelBinding : public SCompoundWidget
 	{
+	public:
+		using FLabelHyperlinkClickedDelegate = TDelegate<void(FUAFLabelReference)>;
+		
 		SLATE_BEGIN_ARGS(SLabelBinding) {}
-			SLATE_EVENT(FSimpleDelegate, OnTreeRefreshed)
+			SLATE_EVENT(FLabelHyperlinkClickedDelegate, OnHyperlinkLabel)
 		SLATE_END_ARGS()
 
-	public:
 		struct ITreeItem
 		{
 			virtual ~ITreeItem() = default;
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) = 0;
-			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) = 0;
-			virtual bool GenerateContextMenu(SLabelBinding& SetBindingWidget, FMenuBuilder& Menu) = 0;
-			virtual void OnRemove() = 0;
+			virtual TSharedRef<ITableRow> GenerateRow(TWeakPtr<SLabelBinding> InLabelBindingWidget, const TSharedRef<STableViewBase>& OwnerTable) = 0;
+			virtual bool GenerateContextMenu(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding, FMenuBuilder& Menu) = 0;
+			virtual void OnRemove(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding) = 0;
 		};
 
 		using FTreeItemPtr = TSharedPtr<ITreeItem>;
@@ -42,41 +44,37 @@ namespace UE::UAF::Editor
 		{
 			virtual ~FTreeItem_LabelBinding() override = default;
 			virtual void GetChildren(TArray<FTreeItemPtr>& OutChildren) override;
-			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
-			virtual bool GenerateContextMenu(SLabelBinding& SetBindingWidget, FMenuBuilder& Menu) override;
-			virtual void OnRemove() override;
+			virtual TSharedRef<ITableRow> GenerateRow(TWeakPtr<SLabelBinding> InLabelBindingWidget, const TSharedRef<STableViewBase>& OwnerTable) override;
+			virtual bool GenerateContextMenu(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding, FMenuBuilder& Menu) override;
+			virtual void OnRemove(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding) override;
 
-			FName Label;
-			FName BoneName;
-			TWeakObjectPtr<const UAbstractSkeletonLabelCollection> LabelCollection;
-			TSharedPtr<ILabelsTab> LabelsTabInterface;
+			FAbstractSkeleton_LabelBinding Binding;
 		};
 
 		struct FTreeItem_LabelCollection : public ITreeItem
 		{
 			virtual ~FTreeItem_LabelCollection() override = default;
 			virtual void GetChildren(TArray<FTreeItemPtr>& OutChildren) override;
-			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
-			virtual bool GenerateContextMenu(SLabelBinding& SetBindingWidget, FMenuBuilder& Menu) override;
-			virtual void OnRemove() override;
+			virtual TSharedRef<ITableRow> GenerateRow(TWeakPtr<SLabelBinding> InLabelBindingWidget, const TSharedRef<STableViewBase>& OwnerTable) override;
+			virtual bool GenerateContextMenu(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding, FMenuBuilder& Menu) override;
+			virtual void OnRemove(TNonNullPtr<UAbstractSkeletonLabelBinding> InLabelBinding) override;
 
-			TWeakObjectPtr<const UAbstractSkeletonLabelCollection> LabelCollection;
+			TWeakObjectPtr<UAbstractSkeletonLabelCollection> LabelCollection;
 			TArray<TSharedPtr<FTreeItem_LabelBinding>> LabelBindings;
-			TSharedPtr<ILabelsTab> LabelsTabInterface;
 		};
 
-		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InSetBinding, TSharedPtr<ILabelsTab> InLabelsTabInterface);
+		friend FTreeItem_LabelBinding;
+		friend FTreeItem_LabelCollection;		
 
-		/** FSelfRegisteringEditorUndoClient interface */
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override;
+		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InSetBinding);
 
-		/** ILabelBindingWidget */
-		virtual void ScrollToLabel(const TObjectPtr<const UAbstractSkeletonLabelCollection> InLabelCollection, const FName InLabel) override;
-		virtual void RepopulateTreeData() override;
-		virtual TWeakObjectPtr<UAbstractSkeletonLabelBinding> GetLabelBinding() const override;
+		void ScrollToLabel(const FUAFLabelReference InLabel);
 
 	private:
+		void RepopulateTreeData();
+
+		/** SCompoundWidget */
+		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 		TSharedRef<ITableRow> TreeView_OnGenerateRow(FTreeItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
@@ -97,8 +95,9 @@ namespace UE::UAF::Editor
 
 		void OnRemoveSelected();
 
-		TSharedPtr<ILabelsTab> LabelsTabInterface;
-
+		// Called when the bindings inside the set binding asset we're editing have been modified
+		void HandleBindingsChanged();
+		
 	public:
 		TWeakObjectPtr<UAbstractSkeletonLabelBinding> LabelBinding;
 
@@ -113,6 +112,14 @@ namespace UE::UAF::Editor
 
 		FSimpleDelegate OnTreeRefreshed;
 
+		FLabelHyperlinkClickedDelegate OnHyperlinkLabel;
+
+		FDelegateHandle OnBindingsChangedHandle;
+
 		bool bRepopulating = false;
+
+		bool bTreeDirty = false;
+
+		const UScriptStruct* ActiveDragAttributeType = nullptr;
 	};
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,15 +13,14 @@ namespace UE::Mutable::Private
 {
 	struct FProgram;
 
-	/** Parameter operation. */
+
 	class ASTOpImageFromMaterialParameter final : public ASTOp
 	{
 	public:
+		/** Loaded engine material to read the texture parameter from. */
+		ASTChild MaterialObject;
 
-		FParameterDesc MaterialParameter;
 		FParameterKey ParameterKey;
-
-	public:
 
 		ASTOpImageFromMaterialParameter();
 		ASTOpImageFromMaterialParameter(const ASTOpImageFromMaterialParameter&) = delete;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NNEDenoiserIOProcessBase.h"
 #include "NNEDenoiserLog.h"
@@ -66,7 +67,7 @@ void AddPreOrPostProcess(
 		FMath::DivideAndRoundUp(Size.Y, FDefaultIOProcessConstants::THREAD_GROUP_SIZE),
 		1);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FDefaultIOProcessCS> Shader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserDefaultIOProcess, "NNEDenoiser.DefaultIOProcess");
@@ -125,7 +126,7 @@ void AddReadInputPass(
 		FMath::DivideAndRoundUp(Size.Y, FMappedCopyConstants::THREAD_GROUP_SIZE),
 		1);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FTextureBufferMappedCopyCS> ReadInputShader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserReadInput, "NNEDenoiser.ReadInput");
@@ -174,7 +175,7 @@ void AddWriteOutputPass(
 		FMath::DivideAndRoundUp(Size.Y, FMappedCopyConstants::THREAD_GROUP_SIZE),
 		1);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FBufferTextureMappedCopyCS> WriteOutputShader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserWriteOutput, "NNEDenoiser.WriteOutput");

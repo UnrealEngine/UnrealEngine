@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/TriangleMeshImplicitObject.h"
 #include "Chaos/Collision/ContactPoint.h"
 #include "Chaos/Collision/ContactPointsMiscShapes.h"
@@ -510,6 +511,7 @@ struct FTriangleMeshOverlapVisitorNoMTD<FCapsule>
 template <>
 struct FTriangleMeshOverlapVisitorNoMTD<TImplicitObjectScaled<FCapsule>>
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FTriangleMeshOverlapVisitorNoMTD(const TRigidTransform<FReal, 3>& WorldScaleQueryTM, const TImplicitObjectScaled< FCapsule >& InQueryGeom, FReal InThickness, const FVec3f& InTriMeshScale, const FTriangleMeshImplicitObject* InTriMesh)
 		: Radius(FRealSingle(InQueryGeom.GetRadius()+ InThickness))
 		, TriMesh(InTriMesh)
@@ -521,6 +523,7 @@ struct FTriangleMeshOverlapVisitorNoMTD<TImplicitObjectScaled<FCapsule>>
 		X2 = VectorLoadFloat3(&X2f.X);
 		TriMeshScale = VectorLoadFloat3(&InTriMeshScale.X);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool VisitOverlap(int32 TriIdx)
 	{
@@ -608,6 +611,7 @@ struct FTriangleMeshOverlapVisitorNoMTD<Chaos::FSphere>
 template <>
 struct FTriangleMeshOverlapVisitorNoMTD<TImplicitObjectScaled<Chaos::FSphere>>
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FTriangleMeshOverlapVisitorNoMTD(const TRigidTransform<FReal, 3>& WorldScaleQueryTM, const TImplicitObjectScaled< Chaos::FSphere >& InQueryGeom, FReal InThickness, const FVec3f& InTriMeshScale, const FTriangleMeshImplicitObject* InTriMesh)
 		: Radius(FRealSingle(InQueryGeom.GetRadius() + InThickness))
 		, TriMesh(InTriMesh)
@@ -620,6 +624,7 @@ struct FTriangleMeshOverlapVisitorNoMTD<TImplicitObjectScaled<Chaos::FSphere>>
 		FRealSingle Rf = InQueryGeom.GetRadiusf();
 		ensure(Rf == R);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool VisitOverlap(int32 TriIdx)
 	{

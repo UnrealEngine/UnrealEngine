@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -108,12 +109,22 @@ namespace UnrealBuildTool
 		public CustomBuildSteps? InitSteps;
 
 		/// <summary>
+		/// Steps to execute before cleaning targets in this project
+		/// </summary>
+		public CustomBuildSteps? PreCleanSteps;
+
+		/// <summary>
+		/// Steps to execute after cleaning targets in this project
+		/// </summary>
+		public CustomBuildSteps? PostCleanSteps;
+
+		/// <summary>
 		/// Steps to execute before building targets in this project
 		/// </summary>
 		public CustomBuildSteps? PreBuildSteps;
 
 		/// <summary>
-		/// Steps to execute before building targets in this project
+		/// Steps to execute after building targets in this project
 		/// </summary>
 		public CustomBuildSteps? PostBuildSteps;
 
@@ -201,8 +212,10 @@ namespace UnrealBuildTool
 			// Get the sample name hash
 			RawObject.TryGetUnsignedIntegerField("EpicSampleNameHash", out EpicSampleNameHash);
 
-			// Read the init, pre and post-build steps
+			// Read the init, pre/post-clean and pre/post-build steps
 			CustomBuildSteps.TryRead(RawObject, "InitSteps", out InitSteps);
+			CustomBuildSteps.TryRead(RawObject, "PreCleanSteps", out PreCleanSteps);
+			CustomBuildSteps.TryRead(RawObject, "PostCleanSteps", out PostCleanSteps);
 			CustomBuildSteps.TryRead(RawObject, "PreBuildSteps", out PreBuildSteps);
 			CustomBuildSteps.TryRead(RawObject, "PostBuildSteps", out PostBuildSteps);
 		}
@@ -346,6 +359,8 @@ namespace UnrealBuildTool
 
 			// Write the custom build steps
 			InitSteps?.Write(Writer, "InitSteps");
+			PreCleanSteps?.Write(Writer, "PreCleanSteps");
+			PostCleanSteps?.Write(Writer, "PostCleanSteps");
 			PreBuildSteps?.Write(Writer, "PreBuildSteps");
 			PostBuildSteps?.Write(Writer, "PostBuildSteps");
 		}

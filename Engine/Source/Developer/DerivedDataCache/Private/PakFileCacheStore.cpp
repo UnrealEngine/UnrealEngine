@@ -1,16 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PakFileCacheStore.h"
-
 #include "Algo/Accumulate.h"
 #include "Algo/StableSort.h"
 #include "Algo/Transform.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "Compression/OodleDataCompression.h"
-#include "DerivedDataBackendInterface.h"
+#include "Containers/Map.h"
+#include "DerivedDataCacheStore.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
 #include "HAL/CriticalSection.h"
@@ -19,12 +21,16 @@
 #include "HAL/PlatformFileManager.h"
 #include "HashingArchiveProxy.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/StringOutputDevice.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/CompactBinary.h"
@@ -40,44 +46,96 @@ namespace UE::DerivedData
 {
 
 /**
- * A simple thread safe, pak file based backend.
+ * File-I/O machinery for the pak-style DDC. This is the part of the store that does not
+ * require an ICacheStoreOwner. It can be used directly by SortAndCopy and for transient
+ * merge readers during shutdown.
  */
-class FPakFileCacheStore : public IPakFileCacheStore
+class FPakFileCacheStoreData
 {
 public:
-	FPakFileCacheStore(const TCHAR* InName, const TCHAR* InCachePath, bool bInWriting, ICacheStoreOwner* InOwner = nullptr);
-	~FPakFileCacheStore();
+	using FRequestStats = FCacheStoreRequestStats;
 
-	void Close() final;
+	struct FCacheValue
+	{
+		int64 Offset;
+		int64 Size;
+		uint32 Crc;
 
-	bool IsWritable() const final { return bWriting && !bClosed; }
+		FCacheValue(int64 InOffset, int64 InSize, uint32 InCrc)
+			: Offset(InOffset)
+			, Size(InSize)
+			, Crc(InCrc)
+		{
+		}
+	};
+
+	FPakFileCacheStoreData(const TCHAR* InCachePath, bool bInWriting);
+	~FPakFileCacheStoreData();
+
+	FPakFileCacheStoreData(const FPakFileCacheStoreData&) = delete;
+	FPakFileCacheStoreData& operator=(const FPakFileCacheStoreData&) = delete;
+
+	void Close();
+	bool IsClosed() const { return bClosed; }
+	bool IsWriting() const { return bWriting; }
+	bool IsWritable() const { return bWriting && !bClosed; }
+	const FString& GetCachePath() const { return CachePath; }
 
 	bool CachedDataProbablyExists(const TCHAR* CacheKey);
 	bool GetCachedData(const TCHAR* CacheKey, TArray<uint8>& OutData);
 	void PutCachedData(const TCHAR* CacheKey, TArrayView<const uint8> InData, bool bPutEvenIfExists);
 
-	/**
-	 * Save the cache to disk
-	 * @return	true if file was saved successfully
-	 */
-	bool SaveCache() final;
+	bool LoadCache(const TCHAR* InFilename);
+	bool SaveCache();
 
-	/**
-	 * Load the cache to disk	 * @param	Filename	Filename to load
-	 * @return	true if file was loaded successfully
-	 */
-	bool LoadCache(const TCHAR* InFilename) final;
+	bool SaveFile(FStringView Path, FStringView DebugName, FRequestStats& Stats, TFunctionRef<void (FArchive&)> WriteFunction);
+	FSharedBuffer LoadFile(FStringView Path, FStringView DebugName, FRequestStats& Stats);
+	TUniquePtr<FArchive> OpenFile(FStringBuilderBase& Path, FStringView DebugName, FRequestStats& Stats);
+	bool FileExists(FStringView Path, FRequestStats& Stats);
 
-	/**
-	 * Merges another cache file into this one.
-	 * @return true on success
-	 */
-	void MergeCache(IPakFileCacheStore* OtherPak) final;
-	
-	const FString& GetFilename() const final
+	const TMap<FString, FCacheValue>& GetCacheItems() const { return CacheItems; }
+
+private:
+	FDerivedDataCacheUsageStats UsageStats;
+
+	/** When set to true, we are a pak writer (we don't do reads). */
+	bool bWriting;
+	/** When set to true, we are a pak writer and we saved, so we shouldn't be used anymore. Also, a read cache that failed to open. */
+	bool bClosed;
+	/** Object used for synchronization via scoped read or write locks. */
+	FRWLock SynchronizationObject;
+	/** Set of files that are being written to disk asynchronously. */
+	TMap<FString, FCacheValue> CacheItems;
+	/** File handle of pak. */
+	TUniquePtr<IFileHandle> FileHandle;
+	/** File name of pak. */
+	FString CachePath;
+
+	enum
 	{
-		return CachePath;
-	}
+		/** Magic number to use in header */
+		PakCache_Magic = 0x0c7c0ddc,
+	};
+};
+
+/**
+ * A simple thread safe, pak file based backend.
+ */
+class FPakFileCacheStore : public ICacheStore
+{
+public:
+	FPakFileCacheStore(const TCHAR* InName, const TCHAR* InCachePath, bool bInWriting, ICacheStoreOwner& InOwner);
+	~FPakFileCacheStore();
+
+	void Close();
+
+	bool IsWritable() const { return Data.IsWritable(); }
+
+	bool CachedDataProbablyExists(const TCHAR* CacheKey) { return Data.CachedDataProbablyExists(CacheKey); }
+	bool GetCachedData(const TCHAR* CacheKey, TArray<uint8>& OutData) { return Data.GetCachedData(CacheKey, OutData); }
+	void PutCachedData(const TCHAR* CacheKey, TArrayView<const uint8> InData, bool bPutEvenIfExists) { Data.PutCachedData(CacheKey, InData, bPutEvenIfExists); }
+
+	void PostOwnerWaitForIdle() final;
 
 	// ICacheStore
 
@@ -106,9 +164,36 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final;
 
-	// ILegacyCacheStore
+private:
+	/** Merge the contents of another pak (described by its data layer) into this one. Used during shutdown of a writable pak. */
+	void MergeCache(FPakFileCacheStoreData& OtherData);
 
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
+	/** Read InputFilename, sort the keys, and write a fresh sorted pak to OutputFilename plus a .csv TOC for debugging. */
+	static bool SortAndCopy(const FString& InputFilename, const FString& OutputFilename);
+
+protected:
+	void PutInternal(
+		TConstArrayView<FCachePutRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutComplete&& OnComplete);
+	void PutValueInternal(
+		TConstArrayView<FCachePutValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCachePutValueComplete&& OnComplete);
+
+private:
+	void GetInternal(
+		TConstArrayView<FCacheGetRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetComplete&& OnComplete);
+	void GetValueInternal(
+		TConstArrayView<FCacheGetValueRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetValueComplete&& OnComplete);
+	void GetChunksInternal(
+		TConstArrayView<FCacheGetChunkRequest> Requests,
+		IRequestOwner& Owner,
+		FOnCacheGetChunkComplete&& OnComplete);
 
 private:
 	[[nodiscard]] bool PutCacheRecord(FStringView Name, const FCacheRecord& Record, const FCacheRecordPolicy& Policy, FRequestStats& Stats);
@@ -151,62 +236,29 @@ private:
 		TUniquePtr<FArchive>& OutArchive,
 		FRequestStats& Stats);
 
-	[[nodiscard]] bool SaveFile(FStringView Path, FStringView DebugName, FRequestStats& Stats, TFunctionRef<void (FArchive&)> WriteFunction);
-	[[nodiscard]] FSharedBuffer LoadFile(FStringView Path, FStringView DebugName, FRequestStats& Stats);
-	[[nodiscard]] TUniquePtr<FArchive> OpenFile(FStringBuilderBase& Path, const FStringView DebugName, FRequestStats& Stats);
-	[[nodiscard]] bool FileExists(FStringView Path, FRequestStats& Stats);
-
 private:
-	FDerivedDataCacheUsageStats UsageStats;
-
-	struct FCacheValue
-	{
-		int64 Offset;
-		int64 Size;
-		uint32 Crc;
-		FCacheValue(int64 InOffset, int64 InSize, uint32 InCrc)
-			: Offset(InOffset)
-			, Size(InSize)
-			, Crc(InCrc)
-		{
-		}
-	};
-
-	/** When set to true, we are a pak writer (we don't do reads). */
-	bool bWriting;
-	/** When set to true, we are a pak writer and we saved, so we shouldn't be used anymore. Also, a read cache that failed to open. */
-	bool bClosed;
-	/** Object used for synchronization via scoped read or write locks. */
-	FRWLock SynchronizationObject;
-	/** Set of files that are being written to disk asynchronously. */
-	TMap<FString, FCacheValue> CacheItems;
-	/** File handle of pak. */
-	TUniquePtr<IFileHandle> FileHandle;
-	/** File name of pak. */
+	/** Path to the pak file. For writable paks, data is written to a temporary file and copied here on shutdown. */
 	FString CachePath;
+	FPakFileCacheStoreData Data;
 
 	/** Maximum total size of compressed data stored within a record package with multiple attachments. */
 	uint64 MaxRecordSizeKB = 256;
 	/** Maximum total size of compressed data stored within a value package, or a record package with one attachment. */
 	uint64 MaxValueSizeKB = 1024;
 
-	ICacheStoreOwner* StoreOwner = nullptr;
+	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
+	FCacheStoreIndex StoreIndex;
 
-	enum 
-	{
-		/** Magic number to use in header */
-		PakCache_Magic = 0x0c7c0ddc,
-	};
-
-	friend class IPakFileCacheStore;
+	/** Active pak file cache stores. A writable pak searches this on shutdown to find its paired ReadPak by CachePath. */
+	inline static TArray<FPakFileCacheStore*> Instances;
+	inline static FMutex InstancesMutex;
 };
 
-FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const InCachePath, const bool bInWriting, ICacheStoreOwner* const InOwner)
+FPakFileCacheStoreData::FPakFileCacheStoreData(const TCHAR* InCachePath, const bool bInWriting)
 	: bWriting(bInWriting)
 	, bClosed(false)
 	, CachePath(InCachePath)
-	, StoreOwner(InOwner)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	if (bWriting)
@@ -242,53 +294,129 @@ FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const I
 				*CachePath, FileHandle->Size() / 1024 / 1024);
 		}
 	}
+}
 
-	if (StoreOwner)
+FPakFileCacheStoreData::~FPakFileCacheStoreData()
+{
+	Close();
+}
+
+void FPakFileCacheStoreData::Close()
+{
+	if (bWriting)
 	{
-		const ECacheStoreFlags Flags = ECacheStoreFlags::Local | (bWriting ? ECacheStoreFlags::Store : ECacheStoreFlags::Query | ECacheStoreFlags::StopStore);
-		StoreOwner->Add({InName}, this, Flags);
-		StoreStats = StoreOwner->CreateStats(this, Flags, TEXT("Pak File"), InName, CachePath);
+		SaveCache();
+	}
+	FWriteScopeLock ScopeLock(SynchronizationObject);
+	FileHandle.Reset();
+	CacheItems.Empty();
+	bClosed = true;
+}
+
+FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const InCachePath, const bool bInWriting, ICacheStoreOwner& InOwner)
+	: CachePath(InCachePath)
+	, Data(bInWriting ? *(CachePath + TEXT(".") + FGuid::NewGuid().ToString()) : *CachePath, bInWriting)
+	, StoreOwner(InOwner)
+{
+	const ECacheStoreFlags Flags = ECacheStoreFlags::Local | (bInWriting ? ECacheStoreFlags::Store : ECacheStoreFlags::Query | ECacheStoreFlags::StopStore);
+	StoreIndex = StoreOwner.Add({InName}, this, Flags);
+	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Pak File"), InName, CachePath);
+
+	{
+		TUniqueLock Lock(InstancesMutex);
+		Instances.Add(this);
 	}
 }
 
 FPakFileCacheStore::~FPakFileCacheStore()
 {
+	{
+		TUniqueLock Lock(InstancesMutex);
+		Instances.Remove(this);
+	}
 	Close();
+	StoreOwner.DestroyStats(StoreStats);
 }
 
 void FPakFileCacheStore::Close()
 {
-	if (StoreOwner)
+	Data.Close();
+}
+
+void FPakFileCacheStore::PostOwnerWaitForIdle()
+{
+	if (!StoreOwner.IsShuttingDown() || !Data.IsWritable())
 	{
-		StoreOwner->WaitForIdle();
+		return;
 	}
 
-	if (!bClosed)
+	// Stop the owner routing puts to this store while it is being torn down.
+	StoreOwner.SetFlags(this, ECacheStoreFlags::Local);
+
+	// 1. Apply MergePaks from the command line. Paths are resolved against the destination directory.
+	if (FString MergePaks; FParse::Value(FCommandLine::Get(), TEXT("MergePaks="), MergePaks))
 	{
-		if (bWriting)
+		TArray<FString> MergePakList;
+		MergePaks.ParseIntoArray(MergePakList, TEXT("+"));
+		const FString MergeDir = FPaths::GetPath(CachePath);
+		for (const FString& MergePakName : MergePakList)
 		{
-			SaveCache();
+			FPakFileCacheStoreData MergeData(*FPaths::Combine(MergeDir, *MergePakName), /*bWriting*/ false);
+			if (!MergeData.IsClosed())
+			{
+				MergeCache(MergeData);
+			}
 		}
-		FWriteScopeLock ScopeLock(SynchronizationObject);
-		FileHandle.Reset();
-		CacheItems.Empty();
-		bClosed = true;
 	}
 
-	// Capture and clear the owner before calling RemoveNotSafe because RemoveNotSafe can delete
-	// this cache store. The local variable ensures re-entrancy safety from the destructor.
-	if (ICacheStoreOwner* Owner = StoreOwner)
+	// 2. Find and close the paired ReadPak so the destination file is unlocked before SortAndCopy.
 	{
-		StoreOwner = nullptr;
-		Owner->DestroyStats(StoreStats);
-		StoreStats = nullptr;
-		// RemoveNotSafe can delete this cache store.
-		Owner->RemoveNotSafe(this);
-		// DO NOT ACCESS ANY MEMBERS PAST THIS POINT!
+		TUniqueLock Lock(InstancesMutex);
+		for (FPakFileCacheStore* Instance : Instances)
+		{
+			if (Instance != this && !Instance->Data.IsWritable() && Instance->CachePath == CachePath)
+			{
+				Instance->Close();
+				break;
+			}
+		}
+	}
+
+	// 3. Save and close our own data, which writes the temp file to disk.
+	const FString WriteCachePath = Data.GetCachePath();
+	Data.Close();
+
+	// 4. Replace the destination with the sorted contents of the temp file.
+	IPlatformFile& Platform = FPlatformFileManager::Get().GetPlatformFile();
+	if (!Platform.FileExists(*WriteCachePath))
+	{
+		UE_LOGF(LogDerivedDataCache, Error, "Pak file %ls was not produced?", *WriteCachePath);
+		return;
+	}
+	if (Platform.FileExists(*CachePath))
+	{
+		Platform.SetReadOnly(*CachePath, false);
+		if (!Platform.DeleteFile(*CachePath))
+		{
+			UE_LOGF(LogDerivedDataCache, Error,
+				"Could not delete the pak file %ls to overwrite it with a new one.", *CachePath);
+		}
+	}
+	if (!SortAndCopy(WriteCachePath, CachePath))
+	{
+		UE_LOGF(LogDerivedDataCache, Error, "Couldn't sort pak file (%ls)", *WriteCachePath);
+	}
+	else if (!IFileManager::Get().Delete(*WriteCachePath))
+	{
+		UE_LOGF(LogDerivedDataCache, Error, "Couldn't delete pak file (%ls)", *WriteCachePath);
+	}
+	else
+	{
+		UE_LOGF(LogDerivedDataCache, Display, "Successfully wrote %ls.", *CachePath);
 	}
 }
 
-bool FPakFileCacheStore::CachedDataProbablyExists(const TCHAR* CacheKey)
+bool FPakFileCacheStoreData::CachedDataProbablyExists(const TCHAR* CacheKey)
 {
 	COOK_STAT(auto Timer = UsageStats.TimeProbablyExists());
 	if (bClosed)
@@ -304,7 +432,7 @@ bool FPakFileCacheStore::CachedDataProbablyExists(const TCHAR* CacheKey)
 	return Result;
 }
 
-bool FPakFileCacheStore::GetCachedData(const TCHAR* CacheKey, TArray<uint8>& OutData)
+bool FPakFileCacheStoreData::GetCachedData(const TCHAR* CacheKey, TArray<uint8>& OutData)
 {
 	COOK_STAT(auto Timer = UsageStats.TimeGet());
 	if (bClosed)
@@ -360,17 +488,21 @@ bool FPakFileCacheStore::GetCachedData(const TCHAR* CacheKey, TArray<uint8>& Out
 	return false;
 }
 
-void FPakFileCacheStore::PutCachedData(const TCHAR* CacheKey, TArrayView<const uint8> InData, bool bPutEvenIfExists)
+void FPakFileCacheStoreData::PutCachedData(const TCHAR* CacheKey, TArrayView<const uint8> InData, bool bPutEvenIfExists)
 {
 	COOK_STAT(auto Timer = UsageStats.TimePut());
 	if (bWriting && !bClosed)
 	{
 		FWriteScopeLock ScopeLock(SynchronizationObject);
+		if (!FileHandle)
+		{
+			return;
+		}
+
 		FString Key(CacheKey);
 		TOptional<uint32> Crc;
 		check(InData.Num());
 		check(Key.Len());
-		check(FileHandle);
 
 		if (bPutEvenIfExists)
 		{
@@ -424,10 +556,14 @@ void FPakFileCacheStore::PutCachedData(const TCHAR* CacheKey, TArrayView<const u
 	}
 }
 
-bool FPakFileCacheStore::SaveCache()
+bool FPakFileCacheStoreData::SaveCache()
 {
 	FWriteScopeLock ScopeLock(SynchronizationObject);
-	check(FileHandle);
+	if (!FileHandle)
+	{
+		return false;
+	}
+
 	int64 IndexOffset = FileHandle->Tell();
 	check(IndexOffset >= 0);
 	uint32 NumItems = uint32(CacheItems.Num());
@@ -470,7 +606,7 @@ bool FPakFileCacheStore::SaveCache()
 	return true;
 }
 
-bool FPakFileCacheStore::LoadCache(const TCHAR* InFilename)
+bool FPakFileCacheStoreData::LoadCache(const TCHAR* InFilename)
 {
 	check(FileHandle);
 	int64 FileSize = FileHandle->Size();
@@ -566,13 +702,11 @@ bool FPakFileCacheStore::LoadCache(const TCHAR* InFilename)
 	return true;
 }
 
-void FPakFileCacheStore::MergeCache(IPakFileCacheStore* OtherPakInterface)
+void FPakFileCacheStore::MergeCache(FPakFileCacheStoreData& OtherData)
 {
-	FPakFileCacheStore* OtherPak = static_cast<FPakFileCacheStore*>(OtherPakInterface);
-
 	// Get all the existing keys
 	TArray<FString> KeyNames;
-	OtherPak->CacheItems.GenerateKeyArray(KeyNames);
+	OtherData.GetCacheItems().GenerateKeyArray(KeyNames);
 
 	// Find all the keys to copy
 	TArray<FString> CopyKeyNames;
@@ -590,25 +724,25 @@ void FPakFileCacheStore::MergeCache(IPakFileCacheStore* OtherPakInterface)
 	for(const FString& CopyKeyName : CopyKeyNames)
 	{
 		Buffer.Reset();
-		if(OtherPak->FPakFileCacheStore::GetCachedData(*CopyKeyName, Buffer))
+		if (OtherData.GetCachedData(*CopyKeyName, Buffer))
 		{
-			FPakFileCacheStore::PutCachedData(*CopyKeyName, Buffer, false);
+			Data.PutCachedData(*CopyKeyName, Buffer, false);
 		}
 	}
 }
 
-bool IPakFileCacheStore::SortAndCopy(const FString &InputFilename, const FString &OutputFilename)
+bool FPakFileCacheStore::SortAndCopy(const FString &InputFilename, const FString &OutputFilename)
 {
 	// Open the input and output files
-	FPakFileCacheStore InputPak(TEXT("Input"), *InputFilename, false);
-	if (InputPak.bClosed) return false;
+	FPakFileCacheStoreData InputPak(*InputFilename, /*bWriting*/ false);
+	if (InputPak.IsClosed()) return false;
 
-	FPakFileCacheStore OutputPak(TEXT("Output"), *OutputFilename, true);
-	if (OutputPak.bClosed) return false;
+	FPakFileCacheStoreData OutputPak(*OutputFilename, /*bWriting*/ true);
+	if (OutputPak.IsClosed()) return false;
 
 	// Sort the key names
 	TArray<FString> KeyNames;
-	InputPak.CacheItems.GenerateKeyArray(KeyNames);
+	InputPak.GetCacheItems().GenerateKeyArray(KeyNames);
 	KeyNames.Sort();
 
 	// Copy all the DDC to the new cache
@@ -636,12 +770,19 @@ bool IPakFileCacheStore::SortAndCopy(const FString &InputFilename, const FString
 	return true;
 }
 
-void FPakFileCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
+void FPakFileCacheStore::Put(
+	const TConstArrayView<FCachePutRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCachePutComplete&& OnComplete)
 {
-	checkNoEntry();
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCachePutRequest> Requests, IRequestOwner& Owner, FOnCachePutComplete&& OnComplete)
+		{
+			PutInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
 }
 
-void FPakFileCacheStore::Put(
+void FPakFileCacheStore::PutInternal(
 	const TConstArrayView<FCachePutRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCachePutComplete&& OnComplete)
@@ -662,7 +803,7 @@ void FPakFileCacheStore::Put(
 			if (bOk)
 			{
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
-					*CachePath, *WriteToString<96>(Record.GetKey()), *Request.Name);
+					*Data.GetCachePath(), *WriteToString<96>(Record.GetKey()), *Request.Name);
 			}
 		}
 		RequestStats.Status = bOk ? EStatus::Ok : EStatus::Error;
@@ -675,6 +816,18 @@ void FPakFileCacheStore::Put(
 }
 
 void FPakFileCacheStore::Get(
+	const TConstArrayView<FCacheGetRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetRequest> Requests, IRequestOwner& Owner, FOnCacheGetComplete&& OnComplete)
+		{
+			GetInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::GetInternal(
 	const TConstArrayView<FCacheGetRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetComplete&& OnComplete)
@@ -694,7 +847,7 @@ void FPakFileCacheStore::Get(
 			if ((Record = GetCacheRecord(Request.Name, Request.Key, Request.Policy, Status, RequestStats)))
 			{
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
-					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
+					*Data.GetCachePath(), *WriteToString<96>(Request.Key), *Request.Name);
 			}
 			else
 			{
@@ -716,6 +869,18 @@ void FPakFileCacheStore::PutValue(
 	IRequestOwner& Owner,
 	FOnCachePutValueComplete&& OnComplete)
 {
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCachePutValueRequest> Requests, IRequestOwner& Owner, FOnCachePutValueComplete&& OnComplete)
+		{
+			PutValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::PutValueInternal(
+	const TConstArrayView<FCachePutValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCachePutValueComplete&& OnComplete)
+{
 	for (const FCachePutValueRequest& Request : Requests)
 	{
 		bool bOk;
@@ -731,7 +896,7 @@ void FPakFileCacheStore::PutValue(
 			if (bOk)
 			{
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
-					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
+					*Data.GetCachePath(), *WriteToString<96>(Request.Key), *Request.Name);
 			}
 		}
 		RequestStats.Status = bOk ? EStatus::Ok : EStatus::Error;
@@ -744,6 +909,18 @@ void FPakFileCacheStore::PutValue(
 }
 
 void FPakFileCacheStore::GetValue(
+	const TConstArrayView<FCacheGetValueRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetValueComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetValueRequest> Requests, IRequestOwner& Owner, FOnCacheGetValueComplete&& OnComplete)
+		{
+			GetValueInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::GetValueInternal(
 	const TConstArrayView<FCacheGetValueRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetValueComplete&& OnComplete)
@@ -764,7 +941,7 @@ void FPakFileCacheStore::GetValue(
 			if (bOk)
 			{
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
-					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
+					*Data.GetCachePath(), *WriteToString<96>(Request.Key), *Request.Name);
 			}
 		}
 		RequestStats.AddLogicalRead(Value);
@@ -778,6 +955,18 @@ void FPakFileCacheStore::GetValue(
 }
 
 void FPakFileCacheStore::GetChunks(
+	const TConstArrayView<FCacheGetChunkRequest> Requests,
+	IRequestOwner& Owner,
+	FOnCacheGetChunkComplete&& OnComplete)
+{
+	Private::LaunchRequestsInCacheThreadPool(Requests, Owner, MoveTemp(OnComplete),
+		[this](TConstArrayView<FCacheGetChunkRequest> Requests, IRequestOwner& Owner, FOnCacheGetChunkComplete&& OnComplete)
+		{
+			GetChunksInternal(Requests, Owner, MoveTemp(OnComplete));
+		});
+}
+
+void FPakFileCacheStore::GetChunksInternal(
 	const TConstArrayView<FCacheGetChunkRequest> Requests,
 	IRequestOwner& Owner,
 	FOnCacheGetChunkComplete&& OnComplete)
@@ -850,7 +1039,7 @@ void FPakFileCacheStore::GetChunks(
 				const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
 				RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
-					*CachePath, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
+					*Data.GetCachePath(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 				if (!bExistsOnly)
 				{
 					Buffer = ValueReader.Decompress(RawOffset, RawSize);
@@ -860,7 +1049,7 @@ void FPakFileCacheStore::GetChunks(
 				Status = bRawHashMatches && (bExistsOnly || Buffer.GetSize() == RawSize) ? EStatus::Ok : EStatus::Error;
 				UE_CLOGFMT(!bRawHashMatches, LogDerivedDataCache, Verbose,
 					"{Cache}: Cache miss with mismatched value {Id} received hash {ReceivedHash} when expected hash {RawHash} for {Key} from '{Name}'",
-					CachePath, Request.Id, Value.GetRawHash(), Request.RawHash, Request.Key, Request.Name);
+					Data.GetCachePath(), Request.Id, Value.GetRawHash(), Request.RawHash, Request.Key, Request.Name);
 			}
 		}
 		RequestStats.Status = Status;
@@ -879,7 +1068,7 @@ bool FPakFileCacheStore::PutCacheRecord(
 	const FCacheRecordPolicy& Policy,
 	FRequestStats& Stats)
 {
-	if (!bWriting || bClosed)
+	if (!Data.IsWriting() || Data.IsClosed())
 	{
 		return false;
 	}
@@ -891,7 +1080,7 @@ bool FPakFileCacheStore::PutCacheRecord(
 	if (!EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::StoreLocal))
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%.*ls' due to cache policy",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
@@ -903,7 +1092,7 @@ bool FPakFileCacheStore::PutCacheRecord(
 	bool bSavePackage = bReplaceExisting;
 	if (!bReplaceExisting)
 	{
-		bSavePackage |= !FileExists(Path, Stats);
+		bSavePackage |= !Data.FileExists(Path, Stats);
 	}
 
 	// Serialize the record to a package and remove attachments that will be stored externally.
@@ -925,7 +1114,7 @@ bool FPakFileCacheStore::PutCacheRecord(
 	const auto WritePackage = [&Package](FArchive& Ar) { Package.Save(Ar); };
 	if (bSavePackage)
 	{
-		if (!SaveFile(Path, Name, Stats, WritePackage))
+		if (!Data.SaveFile(Path, Name, Stats, WritePackage))
 		{
 			return false;
 		}
@@ -946,11 +1135,11 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 	const FCacheRecordPolicy& Policy,
 	FRequestStats& Stats)
 {
-	if (bClosed)
+	if (Data.IsClosed())
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose,
 			"%ls: Skipped get of %ls from '%.*ls' because this cache store is not available",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
 
@@ -958,7 +1147,7 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 	if (!EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::QueryLocal))
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%.*ls' due to cache policy",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
 
@@ -966,11 +1155,11 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 	FPathViews::Append(Path, TEXT("Buckets"), Key);
 
 	// Request the record from storage.
-	FSharedBuffer Buffer = LoadFile(Path, Name, Stats);
+	FSharedBuffer Buffer = Data.LoadFile(Path, Name, Stats);
 	if (Buffer.IsNull())
 	{
 		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing record for %ls from '%.*ls'",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
 
@@ -978,7 +1167,7 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 	if (ValidateCompactBinaryPackage(Buffer, ECbValidateMode::Default | ECbValidateMode::Package) != ECbValidateError::None)
 	{
 		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%.*ls'",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
 
@@ -989,14 +1178,14 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 		if (FCbFieldIterator It = FCbFieldIterator::MakeRange(Buffer); !Package.TryLoad(It))
 		{
 			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with package load failure for %ls from '%.*ls'",
-				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+				*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
 		Record = FCacheRecord::Load(Package);
 		if (Record.IsNull())
 		{
 			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with record load failure for %ls from '%.*ls'",
-				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+				*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
 	}
@@ -1059,7 +1248,7 @@ bool FPakFileCacheStore::PutCacheValue(
 	const ECachePolicy Policy,
 	FRequestStats& Stats)
 {
-	if (!bWriting || bClosed)
+	if (!Data.IsWriting() || Data.IsClosed())
 	{
 		return false;
 	}
@@ -1068,7 +1257,7 @@ bool FPakFileCacheStore::PutCacheValue(
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::StoreLocal))
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%.*ls' due to cache policy",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
@@ -1079,7 +1268,7 @@ bool FPakFileCacheStore::PutCacheValue(
 	const bool bReplaceExisting = !EnumHasAnyFlags(Policy, ECachePolicy::QueryLocal);
 	if (!bReplaceExisting)
 	{
-		bValueExists = FileExists(Path, Stats);
+		bValueExists = Data.FileExists(Path, Stats);
 	}
 
 	// Save the value to a package and save the data to external content.
@@ -1098,7 +1287,7 @@ bool FPakFileCacheStore::PutCacheValue(
 			if (!GetCacheContentExists(Key, Value.GetRawHash(), Stats))
 			{
 				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Failed due to missing data for put of %ls from '%.*ls'",
-					*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+					*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 				return false;
 			}
 		}
@@ -1113,7 +1302,7 @@ bool FPakFileCacheStore::PutCacheValue(
 
 		// Save the value package to storage.
 		const auto WritePackage = [&Package](FArchive& Ar) { Package.Save(Ar); };
-		if (!SaveFile(Path, Name, Stats, WritePackage))
+		if (!Data.SaveFile(Path, Name, Stats, WritePackage))
 		{
 			return false;
 		}
@@ -1129,11 +1318,11 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	FValue& OutValue,
 	FRequestStats& Stats)
 {
-	if (bClosed)
+	if (Data.IsClosed())
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose,
 			"%ls: Skipped get of %ls from '%.*ls' because this cache store is not available",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
@@ -1141,7 +1330,7 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::QueryLocal))
 	{
 		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%.*ls' due to cache policy",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
@@ -1149,18 +1338,18 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	FPathViews::Append(Path, TEXT("Buckets"), Key);
 
 	// Request the value package from storage.
-	FSharedBuffer Buffer = LoadFile(Path, Name, Stats);
+	FSharedBuffer Buffer = Data.LoadFile(Path, Name, Stats);
 	if (Buffer.IsNull())
 	{
 		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing value for %ls from '%.*ls'",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
 	if (ValidateCompactBinary(Buffer, ECbValidateMode::Default | ECbValidateMode::Package) != ECbValidateError::None)
 	{
 		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%.*ls'",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
@@ -1168,7 +1357,7 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	if (FCbFieldIterator It = FCbFieldIterator::MakeRange(Buffer); !Package.TryLoad(It))
 	{
 		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with package load failure for %ls from '%.*ls'",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
@@ -1178,7 +1367,7 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	if (RawHash.IsZero() || RawSize == MAX_uint64)
 	{
 		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid value for %ls from '%.*ls'",
-			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
+			*Data.GetCachePath(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
@@ -1202,9 +1391,9 @@ bool FPakFileCacheStore::PutCacheContent(const FStringView Name, const FCompress
 	const FIoHash& RawHash = Content.GetRawHash();
 	TStringBuilder<256> Path;
 	FPathViews::Append(Path, TEXT("Content"), RawHash);
-	if (!FileExists(Path, Stats))
+	if (!Data.FileExists(Path, Stats))
 	{
-		if (!SaveFile(Path, Name, Stats, [&Content](FArchive& Ar) { Content.Save(Ar); }))
+		if (!Data.SaveFile(Path, Name, Stats, [&Content](FArchive& Ar) { Content.Save(Ar); }))
 		{
 			return false;
 		}
@@ -1217,7 +1406,7 @@ bool FPakFileCacheStore::GetCacheContentExists(const FCacheKey& Key, const FIoHa
 {
 	TStringBuilder<256> Path;
 	FPathViews::Append(Path, TEXT("Buckets"), Key);
-	return FileExists(Path, Stats);
+	return Data.FileExists(Path, Stats);
 }
 
 bool FPakFileCacheStore::GetCacheContent(
@@ -1247,7 +1436,7 @@ bool FPakFileCacheStore::GetCacheContent(
 	FPathViews::Append(Path, TEXT("Content"), RawHash);
 	if (EnumHasAnyFlags(Policy, ECachePolicy::SkipData))
 	{
-		if (FileExists(Path, Stats))
+		if (Data.FileExists(Path, Stats))
 		{
 			OutValue = Value;
 			return true;
@@ -1255,7 +1444,7 @@ bool FPakFileCacheStore::GetCacheContent(
 	}
 	else
 	{
-		if (FSharedBuffer CompressedData = LoadFile(Path, Name, Stats))
+		if (FSharedBuffer CompressedData = Data.LoadFile(Path, Name, Stats))
 		{
 			if (FCompressedBuffer CompressedBuffer = FCompressedBuffer::FromCompressed(MoveTemp(CompressedData));
 				CompressedBuffer && CompressedBuffer.GetRawHash() == RawHash)
@@ -1265,7 +1454,7 @@ bool FPakFileCacheStore::GetCacheContent(
 			}
 			UE_LOGF(LogDerivedDataCache, Display,
 				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
-				*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash),
+				*Data.GetCachePath(), *WriteToString<16>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return false;
 		}
@@ -1273,7 +1462,7 @@ bool FPakFileCacheStore::GetCacheContent(
 
 	UE_LOGF(LogDerivedDataCache, Verbose,
 		"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
-		*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
+		*Data.GetCachePath(), *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
 		Name.Len(), Name.GetData());
 	return false;
 }
@@ -1329,14 +1518,14 @@ void FPakFileCacheStore::GetCacheContent(
 	FPathViews::Append(Path, TEXT("Content"), RawHash);
 	if (EnumHasAllFlags(Policy, ECachePolicy::SkipData))
 	{
-		if (FileExists(Path, Stats))
+		if (Data.FileExists(Path, Stats))
 		{
 			return;
 		}
 	}
 	else
 	{
-		OutArchive = OpenFile(Path, Name, Stats);
+		OutArchive = Data.OpenFile(Path, Name, Stats);
 		if (OutArchive)
 		{
 			OutArchive.Reset(new FStatsArchive(*OutArchive.Release(), Stats));
@@ -1347,7 +1536,7 @@ void FPakFileCacheStore::GetCacheContent(
 			}
 			UE_LOGF(LogDerivedDataCache, Display,
 				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
-				*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash),
+				*Data.GetCachePath(), *WriteToString<16>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			Reader.ResetSource();
 			OutArchive.Reset();
@@ -1357,7 +1546,7 @@ void FPakFileCacheStore::GetCacheContent(
 
 	UE_LOGF(LogDerivedDataCache, Verbose,
 		"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
-		*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
+		*Data.GetCachePath(), *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
 		Name.Len(), Name.GetData());
 }
 
@@ -1445,14 +1634,18 @@ private:
 	FStringView Path;
 };
 
-bool FPakFileCacheStore::SaveFile(
+bool FPakFileCacheStoreData::SaveFile(
 	const FStringView Path,
 	const FStringView DebugName,
 	FRequestStats& Stats,
 	TFunctionRef<void (FArchive&)> WriteFunction)
 {
 	FWriteScopeLock ScopeLock(SynchronizationObject);
-	check(FileHandle);
+	if (!FileHandle)
+	{
+		return false;
+	}
+
 	if (const int64 Offset = FileHandle->Tell(); Offset >= 0)
 	{
 		FPakWriterArchive Ar(*FileHandle, CachePath);
@@ -1471,7 +1664,7 @@ bool FPakFileCacheStore::SaveFile(
 	return false;
 }
 
-FSharedBuffer FPakFileCacheStore::LoadFile(const FStringView Path, const FStringView DebugName, FRequestStats& Stats)
+FSharedBuffer FPakFileCacheStoreData::LoadFile(const FStringView Path, const FStringView DebugName, FRequestStats& Stats)
 {
 	FWriteScopeLock ScopeLock(SynchronizationObject);
 	if (const FCacheValue* Item = CacheItems.FindByHash(GetTypeHash(Path), Path))
@@ -1513,7 +1706,7 @@ FSharedBuffer FPakFileCacheStore::LoadFile(const FStringView Path, const FString
 	return FSharedBuffer();
 }
 
-TUniquePtr<FArchive> FPakFileCacheStore::OpenFile(FStringBuilderBase& Path, const FStringView DebugName, FRequestStats& Stats)
+TUniquePtr<FArchive> FPakFileCacheStoreData::OpenFile(FStringBuilderBase& Path, const FStringView DebugName, FRequestStats& Stats)
 {
 	const FMonotonicTimePoint StartTime = FMonotonicTimePoint::Now();
 	ON_SCOPE_EXIT { Stats.AddLatency(FMonotonicTimePoint::Now() - StartTime); };
@@ -1532,7 +1725,7 @@ TUniquePtr<FArchive> FPakFileCacheStore::OpenFile(FStringBuilderBase& Path, cons
 	return nullptr;
 }
 
-bool FPakFileCacheStore::FileExists(const FStringView Path, FRequestStats& Stats)
+bool FPakFileCacheStoreData::FileExists(const FStringView Path, FRequestStats& Stats)
 {
 	FReadScopeLock ScopeLock(SynchronizationObject);
 	const uint32 PathHash = GetTypeHash(Path);
@@ -1579,11 +1772,7 @@ void FCompressedPakFileCacheStore::Put(
 				}
 				Request.Record = Builder.Build();
 			}
-			Private::LaunchTaskInCacheThreadPool(Owner,
-				[this, &Owner, Requests = MoveTemp(Requests), OnComplete = MoveTemp(OnComplete)]() mutable
-				{
-					FPakFileCacheStore::Put(Requests, Owner, MoveTemp(OnComplete));
-				});
+			FPakFileCacheStore::Put(Requests, Owner, MoveTemp(OnComplete));
 		});
 }
 
@@ -1599,11 +1788,7 @@ void FCompressedPakFileCacheStore::PutValue(
 			{
 				Request.Value = Compress(Request.Value);
 			}
-			Private::LaunchTaskInCacheThreadPool(Owner,
-				[this, &Owner, Requests = MoveTemp(Requests), OnComplete = MoveTemp(OnComplete)]() mutable
-				{
-					FPakFileCacheStore::PutValue(Requests, Owner, MoveTemp(OnComplete));
-				});
+			FPakFileCacheStore::PutValue(Requests, Owner, MoveTemp(OnComplete));
 		});
 }
 
@@ -1624,12 +1809,7 @@ FValue FCompressedPakFileCacheStore::Compress(const FValue& Value)
 	return FValue(FCompressedBuffer::Compress(Data, RequiredCompressor, MinRequiredCompressionLevel, BlockSize));
 }
 
-IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* CachePath, bool bWriting, bool bCompressed, ICacheStoreOwner& Owner)
-{
-	return bCompressed ? new FCompressedPakFileCacheStore(Name, CachePath, bWriting, &Owner) : new FPakFileCacheStore(Name, CachePath, bWriting, &Owner);
-}
-
-ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
+bool CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FString NodeType;
 	FParse::Value(Config, TEXT("Type="), NodeType);
@@ -1639,7 +1819,7 @@ ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Confi
 	if (!FParse::Value(Config, TEXT("Filename="), Filename))
 	{
 		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Pak cache Filename not found, will not use a pak cache."), Name);
-		return nullptr;
+		return false;
 	}
 
 	bool bCompressed = false;
@@ -1647,19 +1827,27 @@ ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Confi
 
 	if (bWriting)
 	{
-		FGuid TempGuid = FGuid::NewGuid();
-		FString WriteFilename = Filename + TEXT(".") + TempGuid.ToString();
-		return CreatePakFileCacheStore(Name, *WriteFilename, /*bWriting*/ true, bCompressed, Owner);
+		if (bCompressed)
+		{
+			new FCompressedPakFileCacheStore(Name, *Filename, /*bWriting*/ true, Owner);
+			return true;
+		}
+		new FPakFileCacheStore(Name, *Filename, /*bWriting*/ true, Owner);
+		return true;
 	}
 	else
 	{
 		if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*Filename))
 		{
 			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Pak cache file %s not found, will not use a pak cache."), Name, *Filename);
-			return nullptr;
+			return false;
 		}
-		return CreatePakFileCacheStore(Name, *Filename, /*bWriting*/ false, bCompressed, Owner);
+		new FPakFileCacheStore(Name, *Filename, /*bWriting*/ false, Owner);
+		return true;
 	}
 }
+
+static const TCacheStoreFactory<TEXT("ReadPak")> ReadPakFactory(CreatePakFileCacheStore);
+static const TCacheStoreFactory<TEXT("WritePak")> WritePakFactory(CreatePakFileCacheStore);
 
 } // UE::DerivedData

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubsonicEventCollectionEditor.h"
 
@@ -89,10 +90,10 @@ namespace UE::Subsonic::Editor
 
 		const FSlateBrush& GetSlateBrushSafe(FName InName)
 		{
-			const ISlateStyle* MetaSoundStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
-			if (ensureMsgf(MetaSoundStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+			const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+			if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
 			{
-				const FSlateBrush* Brush = MetaSoundStyle->GetBrush(InName);
+				const FSlateBrush* Brush = SubsonicStyle->GetBrush(InName);
 				if (ensureMsgf(Brush, TEXT("Missing brush '%s'"), *InName.ToString()))
 				{
 					return *Brush;
@@ -967,7 +968,7 @@ namespace UE::Subsonic::Editor
 				// it can be rolled back. The lambda is intentionally fire-and-forget with
 				// no captures from the surrounding stack, so no lifetime concerns arise.
 				// bCanRedo is false because the reverted parameter change left stale bindings
-				// that were declined — re-applying it would reintroduce the same stale state.
+				// that were declined -- re-applying it would reintroduce the same stale state.
 				if (OutResponse == EStaleBindingResponse::Revert)
 				{
 					FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::UndoParameterTransaction"), 0.0f, [](float)
@@ -1475,7 +1476,7 @@ namespace UE::Subsonic::Editor
 
 		if (PreviewExecutor.IsValid())
 		{
-			PreviewExecutor->GetExecutor().ExecuteEvent(EventHandle.EventName);
+			PreviewExecutor->GetExecutor().ExecuteEvent(EventHandle.EventName, { });
 
 			// Record Lerp start time for the play button green Lerp animation
 			EventExecuteLerpTimes.Add(EventHandle.EventName, FSlateApplication::Get().GetCurrentTime());
@@ -1515,11 +1516,6 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace UE::Subsonic::Core;
 
-		if (EventTreeInspectorView.IsValid())
-		{
-			EventTreeInspectorView->ForceRefresh();
-		}
-
 		if (!PreviewExecutor.IsValid() || !TreeDetailsView.IsValid() || TreeDetailsView->ActionIndex < 0)
 		{
 			return;
@@ -1532,7 +1528,8 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FCollectionHandle CollectionHandle = Collection->GetHandle();
-		const FActionHandle ActionHandle = {
+		const FActionHandle ActionHandle =
+		{
 			.Event = { .Collection = CollectionHandle, .EventName = TreeDetailsView->Event },
 			.Index = TreeDetailsView->ActionIndex
 		};
@@ -1558,16 +1555,16 @@ namespace UE::Subsonic::Editor
 
 		switch (PlayAction->Scope)
 		{
-		case ESubsonicExecutionScope::Global:
-			Subscriber->SetAuthoredParameters(PlayAction->Name, PlayAction->Parameters);
-			break;
+			case ESubsonicExecutionScope::Global:
+				Subscriber->SetParameters(PlayAction->Name, PlayAction->Context.SourceParameters);
+				break;
 
-		case ESubsonicExecutionScope::Executor:
-			Subscriber->SetAuthoredParameters(ScopeKey, PlayAction->Name, PlayAction->Parameters);
-			break;
+			case ESubsonicExecutionScope::Executor:
+				Subscriber->SetParameters(ScopeKey, PlayAction->Name, PlayAction->Context.SourceParameters);
+				break;
 
-		default:
-			checkNoEntry();
+			default:
+				checkNoEntry();
 		}
 	}
 
@@ -1603,7 +1600,7 @@ namespace UE::Subsonic::Editor
 						{
 							if (Pair.Value.GetAutoAudition())
 							{
-								PreviewExecutor->GetExecutor().ExecuteEvent(Pair.Key.GetTagName());
+								PreviewExecutor->GetExecutor().ExecuteEvent(Pair.Key.GetTagName(), { });
 								EventExecuteLerpTimes.Add(Pair.Key.GetTagName(), LerpTime);
 							}
 						}

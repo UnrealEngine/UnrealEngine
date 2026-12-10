@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "DetailPoseModel.h"
 #include "DetailPoseModelVizSettings.h"
 #include "DetailPoseModelInstance.h"
@@ -51,6 +52,17 @@ UMLDeformerInputInfo* UDetailPoseModel::CreateInputInfo()
 	return NewObject<UDetailPoseModelInputInfo>(this, NAME_None, RF_Transactional);
 }
 
+#if WITH_EDITOR
+bool UDetailPoseModel::IsSettingActive(FName PropertyName) const
+{
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDetailPoseModel, RBFRange))
+	{
+		return GetUseRBFBlending();
+	}
+	return Super::IsSettingActive(PropertyName);
+}
+#endif
+
 #if WITH_EDITORONLY_DATA
 	UAnimSequence* UDetailPoseModel::GetDetailPosesAnimSequence() const
 	{ 
@@ -58,8 +70,33 @@ UMLDeformerInputInfo* UDetailPoseModel::CreateInputInfo()
 	}
 
 	UGeometryCache* UDetailPoseModel::GetDetailPosesGeomCache() const
-	{ 
+	{
 		return DetailPosesGeomCache.LoadSynchronous();
+	}
+
+	FName UDetailPoseModel::GetDetailPosesAnimSequencePropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, DetailPosesAnimSequence);
+	}
+
+	FName UDetailPoseModel::GetDetailPosesGeomCachePropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, DetailPosesGeomCache);
+	}
+
+	FName UDetailPoseModel::GetBlendSpeedPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, BlendSpeed);
+	}
+
+	FName UDetailPoseModel::GetUseRBFBlendingPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, bUseRBF);
+	}
+
+	FName UDetailPoseModel::GetRBFRangePropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, RBFRange);
 	}
 #endif
 
@@ -71,12 +108,12 @@ void UDetailPoseModel::Serialize(FArchive& Archive)
 	if (Archive.IsSaving() && GetInputInfo() && !GetMorphTargetDeltas().IsEmpty())
 	{
 		const UDetailPoseModelInputInfo* DetailPoseModelInputInfo = Cast<UDetailPoseModelInputInfo>(GetInputInfo());
-		check(DetailPoseModelInputInfo);
-		const int32 NumVertices = DetailPoseModelInputInfo->GetNumBaseMeshVertices();
-		if (NumVertices > 0)
+		const int32 NumVertices = DetailPoseModelInputInfo ? DetailPoseModelInputInfo->GetNumBaseMeshVertices() : 0;
+		const int64 NumMorphTargets = DetailPoseModelInputInfo ? int64(DetailPoseModelInputInfo->GetNumGlobalMorphTargets()) + 1 : 0;
+		const int64 NumDeltas = int64(NumVertices) * NumMorphTargets;
+		if (NumVertices > 0 && NumMorphTargets > 0 && NumDeltas <= GetMorphTargetDeltas().Num())
 		{
-			const int32 NumMorphTargets = DetailPoseModelInputInfo->GetNumGlobalMorphTargets() + 1; // +1 for the means.
-			const TConstArrayView<FVector3f> MorphDeltasWithoutDetailPoses(GetMorphTargetDeltas().GetData(), NumVertices * NumMorphTargets);
+			const TConstArrayView<FVector3f> MorphDeltasWithoutDetailPoses(GetMorphTargetDeltas().GetData(), static_cast<int32>(NumDeltas));
 			TArray<FVector3f> StrippedDeltas(MorphDeltasWithoutDetailPoses);
 			DeltasBackup = GetMorphTargetDeltas();
 			SetMorphTargetDeltas(StrippedDeltas);

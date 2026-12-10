@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
 * Control Rig Edit Mode Toolkit
@@ -14,6 +15,7 @@
 #include "EditorModeManager.h"
 #include "EditMode/SControlRigEditModeTools.h"
 #include "EditMode/ControlRigEditMode.h"
+#include "EditMode/ConstraintVisualization/ConstraintVisualizationManager.h"
 #include "Modules/ModuleManager.h"
 #include "EditMode/SControlRigBaseListWidget.h"
 #include "EditMode/SControlRigSnapper.h"
@@ -33,6 +35,9 @@
 #include "Tools/MotionTrailOptions.h"
 #include "UObject/WeakObjectPtr.h"
 #include "ISequencer.h"
+#include "IControlRigEditorModule.h"
+#include "Toolkits/AssetEditorToolkit.h"
+#include "Framework/MultiBox/MultiBoxExtender.h"
 
 
 class SAnimDetailsView;
@@ -74,6 +79,7 @@ TSharedPtr<SControlRigOutliner> FControlRigEditModeToolkit::Outliner = nullptr;
 FControlRigEditModeToolkit::FControlRigEditModeToolkit(FControlRigEditMode& InEditMode)
 	: EditMode(InEditMode)
 	, SelectionViewModel(MakeShared<UE::ControlRigEditor::FRigSelectionViewModel>())
+	, ConstraintVisualizationManager(MakeUnique<UE::ControlRigEditor::FConstraintVisualizationManager>())
 {}
 
 FControlRigEditModeToolkit::~FControlRigEditModeToolkit()
@@ -129,18 +135,6 @@ void FControlRigEditModeToolkit::BuildToolPalette(FName PaletteName, class FTool
 	}
 }
 
-void FControlRigEditModeToolkit::TryToggleToolkitUI(const FName InName)
-{
-	if (IsToolkitUIActive(InName))
-	{
-		TryCloseToolkitUI(InName);
-	}
-	else
-	{
-		TryInvokeToolkitUI(InName);
-	}
-}
-
 namespace UE::ControlRigEditor::ToolkitDetail
 {
 /**
@@ -188,6 +182,34 @@ static TOptional<FName> GetTabIdForUI(const FName InName)
 
 	return {};
 }
+}
+
+void FControlRigEditModeToolkit::TryToggleToolkitUI(const FName InName)
+{
+	// If the tab is docked to a sidebar, toggle its drawer (expand/collapse) rather than
+	// opening/closing the tab. When the tab is not in a sidebar, fall back to the regular
+	// open/close behaviour.
+	const TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
+	const TOptional<FName> TabName = UE::ControlRigEditor::ToolkitDetail::GetTabIdForUI(InName);
+	if (ModeUILayerPtr && TabName)
+	{
+		const TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
+		const TSharedPtr<SDockTab> LiveTab = TabManager.IsValid() ? TabManager->FindExistingLiveTab(FTabId(*TabName)) : nullptr;
+		if (LiveTab.IsValid() && LiveTab->IsInSidebar())
+		{
+			TabManager->TryToggleSidebarTab(FTabId(*TabName));
+			return;
+		}
+	}
+
+	if (IsToolkitUIActive(InName))
+	{
+		TryCloseToolkitUI(InName);
+	}
+	else
+	{
+		TryInvokeToolkitUI(InName);
+	}
 }
 
 void FControlRigEditModeToolkit::TryInvokeToolkitUI(const FName InName)
@@ -273,6 +295,16 @@ bool FControlRigEditModeToolkit::IsToolkitUIActive(const FName InName) const
 void FControlRigEditModeToolkit::OnControlsChanged(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs) const
 {
 	SelectionViewModel->SetControls(InControlRigs);
+}
+
+void FControlRigEditModeToolkit::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) const
+{
+	ConstraintVisualizationManager->Render(View, Viewport, PDI);
+}
+
+bool FControlRigEditModeToolkit::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) const
+{
+	return ConstraintVisualizationManager->HandleClick(InViewportClient, HitProxy, Click);
 }
 
 FText FControlRigEditModeToolkit::GetActiveToolDisplayName() const
@@ -465,7 +497,7 @@ void FControlRigEditModeToolkit::InvokeUI()
 
 	checkf(WorkspaceMenuCategory, TEXT("WorkspaceMenuCategory should have been set in RequestModeUITabs by now."))
 	ConstrainToolsManager = MakeUnique<UE::ControlRigEditor::FConstrainToolsManager>(
-		ModeUILayerPtr->GetTabManager().ToSharedRef(), GetWorkspaceMenuCategory(), GetToolkitCommands(), EditMode, SelectionViewModel
+		ModeUILayerPtr->GetTabManager().ToSharedRef(), GetWorkspaceMenuCategory(), GetToolkitCommands(), EditMode, SelectionViewModel, *ConstraintVisualizationManager
 		);
 	
 	const FControlRigUIRestoreStates& RestoreStates = UControlRigEditModeSettings::Get()->LastUIStates;
@@ -714,9 +746,9 @@ void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
 #if SELECTION_SETS_AS_TAB
 	InToolBarBuilder.AddToolBarButton(
 		FUIAction(
-			FExecuteAction::CreateRaw(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::SelectionSetsTabName),
+			FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::SelectionSetsTabName),
 			FCanExecuteAction(),
-			FIsActionChecked::CreateRaw(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsTabName)
+			FIsActionChecked::CreateSP(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsTabName)
 		),
 		NAME_None,
 		LOCTEXT("Sets", "Sets"),
@@ -727,9 +759,9 @@ void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
 #else
 	InToolBarBuilder.AddToolBarButton(
 		FUIAction(
-			FExecuteAction::CreateRaw(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::SelectionSetsOverlayName),
+			FExecuteAction::CreateSP(this, &FControlRigEditModeToolkit::TryToggleToolkitUI, FControlRigEditModeToolkit::SelectionSetsOverlayName),
 			FCanExecuteAction(),
-			FIsActionChecked::CreateRaw(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsOverlayName)
+			FIsActionChecked::CreateSP(this, &FControlRigEditModeToolkit::IsToolkitUIActive, FControlRigEditModeToolkit::SelectionSetsOverlayName)
 		),
 		NAME_None,
 		LOCTEXT("Sets", "Sets"),
@@ -764,6 +796,7 @@ void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
 		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.AnimLayers")),
 		EUserInterfaceActionType::ToggleButton
 	);
+
 	//Pivot
 	/** like motion trail leaving it in around for a bi
 	ToolBarBuilder.AddToolBarButton(

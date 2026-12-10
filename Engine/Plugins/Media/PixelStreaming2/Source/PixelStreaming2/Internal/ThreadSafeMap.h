@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -216,7 +217,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			FScopeLock Lock(&Mutex);
 
-			return static_cast<Super*>(this)->FindChecked(Key);
+			return static_cast<const Super*>(this)->FindChecked(Key);
 		}
 
 		// Note: Do not call a map method inside a visitor or you will deadlock

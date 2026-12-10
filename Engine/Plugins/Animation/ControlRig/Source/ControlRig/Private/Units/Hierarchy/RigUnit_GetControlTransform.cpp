@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Units/Hierarchy/RigUnit_GetControlTransform.h"
 #include "Units/RigUnitContext.h"
@@ -113,8 +114,8 @@ FRigUnit_GetControlVector_Execute()
 					break;
 				}
 			}
-
-			const ERigControlType ControlType = Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex)->Settings.ControlType;
+			const FControlSettingsTopology& ControlElementSettings = Hierarchy->GetControlSettingsTopology(Hierarchy->GetChecked<FRigControlElement>(CachedControlIndex));
+			const ERigControlType ControlType = ControlElementSettings.ControlType;
 			
 			if(ControlType == ERigControlType::Position)
 			{

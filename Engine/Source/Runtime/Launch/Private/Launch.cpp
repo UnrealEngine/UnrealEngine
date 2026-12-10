@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
+#include "Misc/RunResult.h" // UE 5.9: the run result records the exit code
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
@@ -35,7 +38,7 @@ extern "C" int test_main(int argc, char ** argp)
 /** 
  * PreInits the engine loop 
  */
-int32 EnginePreInit( const TCHAR* CmdLine )
+AUTORTFM_DISABLE int32 EnginePreInit( const TCHAR* CmdLine )
 {
 	int32 ErrorLevel = GEngineLoop.PreInit( CmdLine );
 
@@ -45,7 +48,7 @@ int32 EnginePreInit( const TCHAR* CmdLine )
 /** 
  * Inits the engine loop 
  */
-int32 EngineInit()
+AUTORTFM_DISABLE int32 EngineInit()
 {
 	int32 ErrorLevel = GEngineLoop.Init();
 
@@ -55,7 +58,7 @@ int32 EngineInit()
 /** 
  * Ticks the engine loop 
  */
-LAUNCH_API void EngineTick( void )
+AUTORTFM_DISABLE LAUNCH_API void EngineTick( void )
 {
 	GEngineLoop.Tick();
 }
@@ -63,7 +66,7 @@ LAUNCH_API void EngineTick( void )
 /**
  * Shuts down the engine
  */
-LAUNCH_API void EngineExit( void )
+AUTORTFM_DISABLE LAUNCH_API void EngineExit( void )
 {
 	// Make sure this is set
 	RequestEngineExit(TEXT("EngineExit() was called"));
@@ -84,7 +87,7 @@ void LaunchStaticShutdownAfterError()
  * Static guarded main function. Rolled into own function so we can have error handling for debug/ release builds depending
  * on whether a debugger is attached or not.
  */
-int32 GuardedMain( const TCHAR* CmdLine )
+AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 {
 	FTrackedActivity::GetEngineActivity().Update(TEXT("Starting"), FTrackedActivity::ELight::Yellow);
 
@@ -117,6 +120,17 @@ int32 GuardedMain( const TCHAR* CmdLine )
 
 	BootTimingPoint("DefaultMain");
 
+	// run the editor binaries in UnrealConsole mode - a custom boot path that is very fast and can perform a lot of
+	// asset operations without the expense of booting the world. Editor-only: the curated boot hands off to the
+	// UnrealEd-coupled UnrealConsoleRuntime plugin, so RunUnrealConsoleBoot is compiled only under WITH_EDITOR.
+#if WITH_EDITOR
+	if (FParse::Param(CmdLine, TEXT("unrealconsole")))
+	{
+		extern int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine);
+		return RunUnrealConsoleBoot(CmdLine);
+	}
+#endif
+
 	// Super early init code. DO NOT MOVE THIS ANYWHERE ELSE!
 	FCoreDelegates::GetPreMainInitDelegate().Broadcast();
 
@@ -148,6 +162,10 @@ int32 GuardedMain( const TCHAR* CmdLine )
 	// exit if PreInit failed.
 	if ( ErrorLevel != 0 || IsEngineExitRequested() )
 	{
+		if (ErrorLevel != 0)
+		{
+			UE::RunResult::NoteExitRequest(ErrorLevel, TEXT("GuardedMain: EnginePreInit or the commandlet")); // UE 5.9: a commandlet's ErrorLevel reaches the run result
+		}
 		return ErrorLevel;
 	}
 
@@ -201,6 +219,10 @@ int32 GuardedMain( const TCHAR* CmdLine )
 		EditorExit();
 	}
 #endif
+	if (ErrorLevel != 0)
+	{
+		UE::RunResult::NoteExitRequest(ErrorLevel, TEXT("GuardedMain")); // UE 5.9: the exit code reaches the run result
+	}
 	return ErrorLevel;
 }
 

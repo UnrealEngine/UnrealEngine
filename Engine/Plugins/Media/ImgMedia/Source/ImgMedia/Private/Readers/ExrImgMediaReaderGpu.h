@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -70,13 +71,28 @@ public:
 	//~ FExrImgMediaReader interface
 	virtual bool GetFrameInfo(const FString& ImagePath, FImgMediaFrameInfo& OutInfo) override;
 	virtual bool ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
-	
+	virtual FString GetDecoderName() const override
+	{
+		return IsReadingOnGpu() ? FString(TEXT("OpenExr-Gpu")) : FExrImgMediaReader::GetDecoderName();
+	}
+	virtual FString GetFormatName(const FString& InFrameFormatName, const FString& InFrameCompressionName) const override
+	{
+		// The GPU path only reads uncompressed files, so the compression is left out.
+		return IsReadingOnGpu() ? FString(TEXT("EXR GPU")) : FExrImgMediaReader::GetFormatName(InFrameFormatName, InFrameCompressionName);
+	}
+
 	/**
 	* For performance reasons we want to pre-allocate structured buffers to at least the number of concurrent frames.
 	*/
 	virtual void PreAllocateMemoryPool(int32 NumFrames, const FImgMediaFrameInfo& FrameInfo) override;
 
 protected:
+
+	/** False when frames go through the CPU reader: a layer is selected, or this reader fell back to the CPU. */
+	bool IsReadingOnGpu() const
+	{
+		return LayerName.IsEmpty() && !bFallBackToCPU.load(std::memory_order_acquire);
+	}
 
 	/** 
 	 * This function reads file in 16 MB chunks and if it detects that
@@ -169,9 +185,6 @@ struct FSampleConverterParameters
 
 	/** Pixel stride in bytes. I.e. 2 bytes per pixel x 3 channels = 6. */
 	int32 PixelSize;
-
-	/** Indicates if mips stored in individual files.*/
-	bool bMipsInSeparateFiles;
 
 	/** A lower quality mip will be upscaled if value is 0 or above. At 0 highest quality mip will always be read fully. */
 	int32 UpscaleMip = -1;

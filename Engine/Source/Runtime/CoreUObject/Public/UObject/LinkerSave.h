@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -190,7 +191,7 @@ public:
 	 * Query the temporary SaveContext for the saveable state of an object, if any.
 	 * Returns false if no save context is available
 	 */
-	UE_INTERNAL COREUOBJECT_API bool IsUnsaveable(TObjectPtr<UObject> Object) const;
+	bool IsUnsaveable(TObjectPtr<UObject> Object) const;
 
 	/** Returns the appropriate name index for the source name, or INDEX_NONE if not found in NameIndices */
 	int32 MapName( FNameEntryId Name) const;

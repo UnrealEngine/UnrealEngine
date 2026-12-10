@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -289,11 +290,12 @@ public:
 
 	/* Get the settings for the specified goal.
 	 * @param InGoalName the name of the goal to get settings for
-	 * @return FIKRigFBIKGoalSettings struct (empty if the specified goal does not belong to this solver) */
+	 * @return FIKRigFBIKGoalSettings struct. Raises a script error, and returns an empty struct, if the goal is not connected to this solver. */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
 	UE_API FIKRigFBIKGoalSettings GetGoalSettings(const FName InGoalName);
 
 	/* Set the settings for the specified goal.
+	 * Raises a script error, and changes nothing, if the goal has no settings on this solver (connect it with the IK Rig controller's ConnectGoalToSolver()).
 	 * @param InGoalName: the name of the goal to assign the settings to.
 	 * @param InSettings: a custom struct type with all the settings for an FBIK goal */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
@@ -302,11 +304,13 @@ public:
 	/* Get the settings associated with a particular bone.
 	 * Note that you must AddBoneSettings() using the IK Rig controller before a bone will have settings on it.
 	 * @param InBoneName the name of the bone to get settings for
-	 * @return FIKRigFBIKBoneSettings struct holding all the settings for the specified bone (or empty if the bone did not have settings) */
+	 * @return FIKRigFBIKBoneSettings struct holding all the settings for the specified bone. Raises a script error, and returns an empty struct
+	 *         for the bone, if the bone has no settings on this solver (add them with the IK Rig controller's AddBoneSetting). */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
 	UE_API FIKRigFBIKBoneSettings GetBoneSettings(const FName InBoneName);
 
-	/* Apply settings to a given bone
+	/* Apply settings to a given bone.
+	 * Raises a script error, and changes nothing, if the bone has no settings on this solver (add them with the IK Rig controller's AddBoneSetting()).
 	 * @param InBoneName the name of the bone to apply the settings to
 	 * @param InSettings a FIKRigFBIKBoneSettings struct containing the settings */
 	UFUNCTION(BlueprintCallable, Category = IKRig)

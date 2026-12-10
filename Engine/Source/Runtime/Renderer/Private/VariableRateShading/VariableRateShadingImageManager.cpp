@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VariableRateShadingImageManager.h"
 #include "FoveatedImageGenerator.h"
@@ -323,7 +324,7 @@ void FVariableRateShadingImageManager::ReleaseRHI()
 bool FVariableRateShadingImageManager::IsPipelineVRSEnabled() const
 {
 	// This GRHI should be forced to false in DynamicRHI::Init() if r.VRS.Support=0 or bSupportsVariableRateShading=false in the platform's DDPI
-	return GRHISupportsPipelineVariableRateShading && CVarEnableVRS.GetValueOnRenderThread() != 0;
+	return GRHISupportsPipelineVariableRateShading && CVarEnableVRS.GetValueOnAnyThread() != 0;
 }
 
 bool FVariableRateShadingImageManager::IsAttachmentVRSEnabled() const
@@ -742,7 +743,7 @@ FRDGTextureRef FVariableRateShadingImageManager::CombineShadingRateImages(FRDGBu
 		FCombineShadingRateTexturesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FFragmentDensityMap>(GRHIVariableRateShadingImageDataType == VRSImage_Fractional);
 
-		TShaderMapRef<FCombineShadingRateTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+		TShaderMapRef<FCombineShadingRateTexturesCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 		FCombineShadingRateTexturesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCombineShadingRateTexturesCS::FParameters>();
 		PassParameters->SourceTexture0 = Sources[0];

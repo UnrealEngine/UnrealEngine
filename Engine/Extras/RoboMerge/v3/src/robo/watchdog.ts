@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import * as Sentry from '@sentry/node';
-import { OnUncaughtException, OnUnhandledRejection } from '@sentry/node/dist/integrations';
 import { ChildProcess, fork, ForkOptions, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -9,9 +9,13 @@ import { Analytics } from '../common/analytics';
 import { Arg, readProcessArgs } from '../common/args';
 import { closeSentry } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
+import { initializePerforce } from '../common/perforce';
 import { VersionReader } from '../common/version';
+import { configDirIsDepotPath } from './config-loader';
+import { answerLogQueriesFrom } from './log-access';
 import { branchesRequests, RoboServer } from './roboserver';
 import { Session } from './session';
+import { Vault } from './vault';
 
 const tlsKeyFilename = 'rm-2022-05.key'
 
@@ -107,7 +111,7 @@ if (env === 'prod'
 		release: VersionReader.getShortVersion(),
 		environment: sentryEnv,
 		serverName: args.hostInfo,
-		integrations: [...Sentry.defaultIntegrations, new OnUnhandledRejection(), new OnUncaughtException() ]
+		integrations: [...Sentry.getDefaultIntegrations({}), Sentry.onUnhandledRejectionIntegration(), Sentry.onUncaughtExceptionIntegration() ]
 	});
 }
 
@@ -130,7 +134,7 @@ class Watchdog {
 	constructor() {
 		// expose a webserver that can be used to check status
 		this.statusServer = new RoboServer(args.externalUrl,
-			(name: string, args?: any[]) => this.sendMessage(name, args), 
+			answerLogQueriesFrom(ContextualLogger.store, (name: string, args?: any[]) => this.sendMessage(name, args)),
 			() => this.watchdogLogger.getLogTail(), () => this.getLastCrash(), () => this.stopBot(), () => this.startBot(), args.behindLoadBalancer
 		)
 
@@ -138,19 +142,47 @@ class Watchdog {
 		this.respawnTimer = null
 		this.memUsageTimer = setInterval(() => {
 			if (this.analytics) {
-				spawn('du', ['-s', '/src']).stdout.on('data', data => {
-					const match = data.toString().match(/(\d+)/)
-					if (match) {
-						const sizeBytes = parseInt(match[1])
-						if (!isNaN(sizeBytes)) {
-							this.analytics.reportDiskUsage('watchdog', sizeBytes)
-						}
-					}
-				})
+				this.reportSrcDiskUsage()
 				this.analytics.reportMemoryUsage('watchdog', process.memoryUsage().heapUsed)
 				this.analytics.reportBranchesRequests(branchesRequests)
 			}
-		}, MEM_USAGE_INTERVAL_SECONDS * 1000) 
+		}, MEM_USAGE_INTERVAL_SECONDS * 1000)
+	}
+
+	/** Report disk usage for /src, where the Perforce workspaces live.
+	 *  Uses df rather than du, which would have to walk every file in every workspace.
+	 */
+	private reportSrcDiskUsage() {
+		// -k forces 1024-byte blocks so the numbers don't depend on the environment
+		const df = spawn('df', ['-Pk', '/src'])
+
+		let output = ''
+		df.stdout.on('data', data => { output += data.toString() })
+
+		df.on('error', err =>
+			this.watchdogLogger.printException(err, 'Failed to run df for /src disk usage')
+		)
+
+		df.on('close', () => {
+			// Columns are: filesystem, blocks, used, available, capacity, mountpoint. Indexed from
+			// the right, since a filesystem name can contain spaces but the trailing columns can't.
+			const line = output.split('\n').find(l => l.trimEnd().endsWith(' /src'))
+			const cols = line ? line.trim().split(/\s+/) : []
+			if (cols.length < 6) {
+				this.watchdogLogger.warn(`Could not parse df output for /src: ${output}`)
+				return
+			}
+
+			const usedKib = parseInt(cols[cols.length - 4])
+			const availableKib = parseInt(cols[cols.length - 3])
+			if (isNaN(usedKib) || isNaN(availableKib)) {
+				this.watchdogLogger.warn(`Could not parse df sizes for /src: ${output}`)
+				return
+			}
+
+			this.analytics.reportDiskUsage('src', usedKib * 1024)
+			this.analytics.reportDiskFree('src', availableKib * 1024)
+		})
 	}
 
 	getLastCrash() {
@@ -321,6 +353,10 @@ class Watchdog {
 				this.watchdogLogger.addToTail(msg.logmsg)
 				return
 			}
+			if (msg.logentry) {
+				ContextualLogger.store.add(msg.logentry)
+				return
+			}
 
 			let callback = this.cbMap.get(msg.cbid)
 			if (callback !== undefined) {
@@ -399,7 +435,7 @@ class Watchdog {
 		}, 3000);
 	}
 
-	private analytics: Analytics
+	private analytics!: Analytics
 
 	private respawnTimer: ReturnType<typeof setTimeout> | null = null
 	private memUsageTimer: ReturnType<typeof setTimeout>
@@ -415,4 +451,17 @@ async function onSignal(sig: NodeJS.Signals) {
 process.on('SIGINT', onSignal)
 process.on('SIGTERM', onSignal) // docker stop sends SIGTERM
 
-watchdog.startServer()
+async function bootstrapWatchdog() {
+	try {
+		if (configDirIsDepotPath()) {
+			const vault = new Vault(Session.VAULT_PATH, watchdogStartupLogger)
+			await initializePerforce(watchdogStartupLogger, vault, false)
+		}
+		await Session.ensureLdapConfig(watchdogStartupLogger)
+	}
+	catch (err) {
+		watchdogStartupLogger.printException(err, 'Failed to load auth config at startup; will retry on first login')
+	}
+	watchdog.startServer()
+}
+bootstrapWatchdog()

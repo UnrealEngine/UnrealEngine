@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import * as Sentry from '@sentry/node';
 import { createTransport } from 'nodemailer';
@@ -103,9 +104,9 @@ export interface MailParamValue {
 export type MailParams = {[key: string]: string | MailParamValue}
 
 export class Mailer {
-	transport: Mail;
-	readonly templates : Map<string, string>
-	analytics: Analytics | null;
+	transport?: ReturnType<typeof createTransport>;
+	readonly templates!: Map<string, string>
+	analytics: Analytics | null = null;
 	private readonly mailerLogger = new ContextualLogger('Mailer')
 
 	constructor(analytics: Analytics, parentLogger: ContextualLogger, mailDisabled: boolean) {

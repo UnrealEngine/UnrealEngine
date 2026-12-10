@@ -1,9 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Filters/Filters/NavigationToolFilterBase.h"
 #include "Filters/NavigationToolFilterData.h"
+#include "Templates/Function.h"
+
+struct FMovieSceneMarkedFrame;
 
 namespace UE::SequenceNavigator
 {
@@ -12,6 +16,9 @@ class FNavigationToolFilter_Marks : public FNavigationToolFilter
 {
 public:
 	static FString StaticName() { return TEXT("Marks"); }
+
+	static bool ContainsMarkedFrameMatching(const FNavigationToolViewModelPtr& InItem
+		, const TFunctionRef<bool(const FMovieSceneMarkedFrame&)> InPredicate);
 
 	FNavigationToolFilter_Marks(INavigationToolFilterBar& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
 

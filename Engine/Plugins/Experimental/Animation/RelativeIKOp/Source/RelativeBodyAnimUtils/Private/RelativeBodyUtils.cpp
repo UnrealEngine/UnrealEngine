@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RelativeBodyUtils.h"
 
@@ -6,51 +7,6 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-
-FVector3f FRelativeBodyPhysicsUtils::CalcReferenceShapeScale3D(FKShapeElem* ShapeElem)
-{
-	FVector3f ElementScale3D = FVector3f::One();
-	switch (ShapeElem->GetShapeType())
-	{
-	case EAggCollisionShape::Sphere:
-		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			ElementScale3D = FVector3f(SphereElem->Radius);
-			break;
-		}
-
-	case EAggCollisionShape::Box:
-		{
-			FKBoxElem* BoxElem = static_cast<FKBoxElem*>(ShapeElem);
-			ElementScale3D = FVector3f(BoxElem->X, BoxElem->Y, BoxElem->Z);
-			break;
-		}
-
-	case EAggCollisionShape::Sphyl:
-		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			ElementScale3D.X = CapsuleElem->Radius;
-			ElementScale3D.Y = CapsuleElem->Radius;
-			ElementScale3D.Z = CapsuleElem->Length * 0.5f + CapsuleElem->Radius;
-			break;
-		}
-
-	case EAggCollisionShape::Convex:
-		{
-			// UE_LOGF(LogAnimation, Warning, "Unsupported: Shape is a Convex");
-			break;
-		}
-	default:
-		{
-			// UE_LOGF(LogPhysicalIKRetargeter, Warning, "Unknown or unsupported shape type");
-			break;
-		}
-	}
-	ensure(!FMath::IsNearlyZero(ElementScale3D.X) && !FMath::IsNearlyZero(ElementScale3D.Y) && !FMath::IsNearlyZero(ElementScale3D.Z));
-	
-	return ElementScale3D;
-}
-
 
 FName FRelativeBodyAnimUtils::FindParentBodyBoneName(const FName BoneName, const FReferenceSkeleton& RefSkeleton, const UPhysicsAsset* PhysicsAsset)
 {
@@ -105,10 +61,10 @@ void FRelativeBodyAnimUtils::GetRefGlobalPos(TArray<FTransform>& GlobalRefPose, 
 	}
 }
 
-void FRelativeBodyAnimUtils::GetRefPoseToLocalMatrices(TArray<FMatrix44f>& OutRefToLocals, TObjectPtr<USkeletalMesh> SkeletalMeshAsset, int32 LODIndex, const TArray<FTransform>& RetargetGlobalPose)
+void FRelativeBodyAnimUtils::BuildRefPoseSkinMatrices(TArray<FMatrix44f>& OutRefToPose, TObjectPtr<USkeletalMesh> SkeletalMeshAsset, int32 LODIndex, const TArray<FTransform>& RetargetGlobalPose)
 {
 	const TArray<FMatrix44f>& RefBasesInvMatrix = SkeletalMeshAsset->GetRefBasesInvMatrix();
-	OutRefToLocals.Init(FMatrix44f::Identity, RefBasesInvMatrix.Num());
+	OutRefToPose.Init(FMatrix44f::Identity, RefBasesInvMatrix.Num());
 
 	const FSkeletalMeshLODRenderData& LOD = SkeletalMeshAsset->GetResourceForRendering()->LODRenderData[LODIndex];
 	const TArray<FBoneIndexType>* RequiredBoneSets[3] = { &LOD.ActiveBoneIndices, nullptr, NULL };
@@ -120,39 +76,18 @@ void FRelativeBodyAnimUtils::GetRefPoseToLocalMatrices(TArray<FMatrix44f>& OutRe
 			const int32 ThisBoneIndex = RequiredBoneIndices[BoneIndex];
 			if (RefBasesInvMatrix.IsValidIndex(ThisBoneIndex))
 			{
-				OutRefToLocals[ThisBoneIndex] = FMatrix44f::Identity;
+				OutRefToPose[ThisBoneIndex] = FMatrix44f::Identity;
 				if (RetargetGlobalPose.IsValidIndex(ThisBoneIndex))
 				{
-					OutRefToLocals[ThisBoneIndex] = static_cast<FMatrix44f>(RetargetGlobalPose[ThisBoneIndex].ToMatrixWithScale());
+					OutRefToPose[ThisBoneIndex] = static_cast<FMatrix44f>(RetargetGlobalPose[ThisBoneIndex].ToMatrixWithScale());
 				}
 			}
 		}
 	}
 
-	for (int32 ThisBoneIndex = 0; ThisBoneIndex < OutRefToLocals.Num(); ++ThisBoneIndex)
+	for (int32 ThisBoneIndex = 0; ThisBoneIndex < OutRefToPose.Num(); ++ThisBoneIndex)
 	{
-		OutRefToLocals[ThisBoneIndex] = RefBasesInvMatrix[ThisBoneIndex] * OutRefToLocals[ThisBoneIndex];
+		OutRefToPose[ThisBoneIndex] = RefBasesInvMatrix[ThisBoneIndex] * OutRefToPose[ThisBoneIndex];
 	}
 }
 
-FVector3f FRelativeBodyAnimUtils::CalcVertLocationInUnitBody(const FVector3f& RefPoint, const FName BodyBoneName, const FReferenceSkeleton& SourceRefSkeleton,  const TArray<FMatrix44f>& CacheToLocals, const TArray<FTransform>& SourceGlobalPose, UPhysicsAsset* SourcePhysicsAsset)
-{
-	int32 SourceBodyIdx = SourcePhysicsAsset->FindBodyIndex(BodyBoneName);
-	FName SourceBodyBoneName = BodyBoneName;
-	if (SourceBodyIdx == INDEX_NONE)
-	{
-		SourceBodyBoneName = FindParentBodyBoneName(BodyBoneName, SourceRefSkeleton, SourcePhysicsAsset);
-		SourceBodyIdx = SourcePhysicsAsset->FindBodyIndex(SourceBodyBoneName);
-	}
-	int32 SourceBoneIndex = SourceRefSkeleton.FindBoneIndex(SourceBodyBoneName);
-	FKShapeElem* ShapeElem = SourcePhysicsAsset->SkeletalBodySetups[SourceBodyIdx]->AggGeom.GetElement(0);
-	FTransform3f SourceBoneTransform(SourceGlobalPose[SourceBoneIndex]);
-	FTransform3f SourceBodyTransform(ShapeElem->GetTransform());
-	FVector3f ElementScale3D = FRelativeBodyPhysicsUtils::CalcReferenceShapeScale3D(ShapeElem);
-
-	FTransform3f CacheToLocalsTransform(CacheToLocals[SourceBoneIndex]);
-	FVector3f SourcePoint = (SourceBodyTransform * SourceBoneTransform).InverseTransformPosition(
-																			CacheToLocalsTransform.InverseTransformPosition(RefPoint));
-	SourcePoint = SourcePoint / ElementScale3D;
-	return SourcePoint;
-}

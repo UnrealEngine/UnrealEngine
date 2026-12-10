@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Commandlets/CookGlobalShadersCommandlet.h"
 #include "Engine/Engine.h"
@@ -31,9 +32,21 @@ bool UCookGlobalShadersDeviceHelperStaged::CopyFilesToDevice(class ITargetDevice
 	{
 		FString LocalFile = FileToCopy.Key;
 		FString RemoteFile = FPaths::Combine(StagedBuildPath, FileToCopy.Value);
-		bSuccess &= PlatformFile.CopyFile(*RemoteFile, *LocalFile);
 
-		UE_LOGF(LogCookGlobalShaders, Warning, "%ls -> %ls", *LocalFile, *RemoteFile);
+		// CopyFile does not create the destination directory tree.
+		PlatformFile.CreateDirectoryTree(*FPaths::GetPath(RemoteFile));
+
+		const bool bThisCopy = PlatformFile.CopyFile(*RemoteFile, *LocalFile);
+		bSuccess &= bThisCopy;
+
+		if (bThisCopy)
+		{
+			UE_LOGF(LogCookGlobalShaders, Display, "Staged global shaders: %ls -> %ls", *LocalFile, *RemoteFile);
+		}
+		else
+		{
+			UE_LOGF(LogCookGlobalShaders, Error, "Failed to stage global shaders: %ls -> %ls", *LocalFile, *RemoteFile);
+		}
 	}
 	return bSuccess;
 }
@@ -43,8 +56,7 @@ void UCookGlobalShadersCommandlet::CookGlobalShaders() const
 	// Cook shaders
 	UE_LOGF(LogCookGlobalShaders, Log, "Cooking Global Shaders...");
 	FString OutputDir = FPaths::ProjectSavedDir() / TEXT("CookGlobalShaders") / PlatformName;
-	TArray<uint8> OutGlobalShaderMap;
-	FShaderRecompileData Arguments(PlatformName, SP_NumPlatforms, ODSCRecompileCommand::Global, nullptr, nullptr, &OutGlobalShaderMap);
+	FShaderRecompileData Arguments(PlatformName, SP_NumPlatforms, ODSCRecompileCommand::Global, nullptr, nullptr, nullptr);
 	RecompileShadersForRemote(Arguments, OutputDir);
 
 	// Build list of files to copy
@@ -242,7 +254,8 @@ int32 UCookGlobalShadersCommandlet::Main(const FString& Params)
 	}
 
 	bDeployToDevice = Switches.Contains(TEXT("deploy")) || ParamVals.Contains(TEXT("deploy"));
-	bCopyToStaged = Switches.Contains(TEXT("stage"));
+	// Accept both -stage and -stage=<path>.
+	bCopyToStaged = Switches.Contains(TEXT("stage")) || ParamVals.Contains(TEXT("stage"));
 	bExecuteReload = Switches.Contains(TEXT("reload"));
 
 	if (ParamVals.Contains(TEXT("deploy")))

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,9 +42,11 @@ struct FEditorCrashTimeColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
+	/** Time of the crash in UTC. */
 	UPROPERTY()
 	FDateTime TimeOfCrash;
 
+	/** Local-time text rendering of TimeOfCrash, used by compact widgets and the Searchable filter. */
 	UPROPERTY(meta = (Searchable))
 	FText TimeOfCrashString;
 };

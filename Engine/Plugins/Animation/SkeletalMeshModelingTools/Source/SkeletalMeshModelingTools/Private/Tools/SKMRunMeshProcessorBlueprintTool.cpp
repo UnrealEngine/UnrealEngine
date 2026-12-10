@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/SKMRunMeshProcessorBlueprintTool.h"
 
@@ -112,6 +113,12 @@ void USkeletalMeshRunMeshProcessorBlueprintTool::Setup()
 
 	Settings = NewObject<USkeletalMeshRunMeshProcessorBlueprintToolProperties>(this);
 	Settings->RestoreProperties(this);
+	Settings->ProcessorBlueprintClass = Settings->LastProcessorBlueprintClass.TryLoadClass<UEditorDynamicMeshProcessorBlueprint>();
+	if (!Settings->ProcessorBlueprintClass && !Settings->LastProcessorBlueprintClass.IsNull())
+	{
+		Settings->LastProcessorBlueprintClass.Reset();
+		Settings->SaveConfig();
+	}
 	AddToolPropertySource(Settings);
 
 	EditorContext = GetToolManager()
@@ -163,7 +170,9 @@ void USkeletalMeshRunMeshProcessorBlueprintTool::Shutdown(EToolShutdownType Shut
 {
 	if (Settings)
 	{
+		Settings->LastProcessorBlueprintClass = Settings->ProcessorBlueprintClass.Get();
 		Settings->SaveProperties(this);
+		Settings->SaveConfig();
 	}
 
 	UnsubscribeFromBlueprintCompile();

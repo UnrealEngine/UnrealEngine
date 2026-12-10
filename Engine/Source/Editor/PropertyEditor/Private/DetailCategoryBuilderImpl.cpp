@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DetailCategoryBuilderImpl.h"
 
@@ -830,6 +831,37 @@ void FDetailCategoryImpl::RemoveTickableNode(FDetailTreeNode& TickableNode)
 	}
 }
 
+/**
+ * Builds the key a node's expansion state is stored under.
+ *
+ * A node's name is its property's FName, which every element of a container shares, so a key built
+ * from the name alone is the same for all of them. Append the container index chain - outermost
+ * first - to keep the elements distinct.
+ */
+static FString MakeExpansionStateKey(const FString& InCategoryPathName, const FDetailTreeNode& InTreeNode)
+{
+	TStringBuilder<128> Key;
+	Key.Append(InCategoryPathName);
+	Key.AppendChar(TEXT('.'));
+	InTreeNode.GetNodeName().AppendString(Key);
+
+	TArray<int32, TInlineAllocator<4>> ContainerIndices;
+	for (const FPropertyNode* Node = InTreeNode.GetPropertyNode().Get(); Node != nullptr; Node = Node->GetParentNode())
+	{
+		if (Node->GetArrayIndex() != INDEX_NONE)
+		{
+			ContainerIndices.Add(Node->GetArrayIndex());
+		}
+	}
+
+	for (int32 Index = ContainerIndices.Num() - 1; Index >= 0; --Index)
+	{
+		Key.Appendf(TEXT("[%d]"), ContainerIndices[Index]);
+	}
+
+	return FString(Key);
+}
+
 void FDetailCategoryImpl::SaveExpansionState(FDetailTreeNode& InTreeNode)
 {
 	TSharedPtr<FDetailLayoutBuilderImpl> ParentLayout = GetParentLayoutImpl();
@@ -837,11 +869,7 @@ void FDetailCategoryImpl::SaveExpansionState(FDetailTreeNode& InTreeNode)
 	{
 		bool bIsExpanded = InTreeNode.ShouldBeExpanded();
 
-		FString Key = CategoryPathName;
-		Key += TEXT(".");
-		Key += InTreeNode.GetNodeName().ToString();
-
-		ParentLayout->SaveExpansionState(Key, bIsExpanded);
+		ParentLayout->SaveExpansionState(MakeExpansionStateKey(CategoryPathName, InTreeNode), bIsExpanded);
 	}
 }
 
@@ -850,11 +878,7 @@ bool FDetailCategoryImpl::GetSavedExpansionState(FDetailTreeNode& InTreeNode) co
 	TSharedPtr<FDetailLayoutBuilderImpl> ParentLayout = GetParentLayoutImpl();
 	if (ParentLayout.IsValid())
 	{
-		FString Key = CategoryPathName;
-		Key += TEXT(".");
-		Key += InTreeNode.GetNodeName().ToString();
-
-		return ParentLayout->GetSavedExpansionState(Key);
+		return ParentLayout->GetSavedExpansionState(MakeExpansionStateKey(CategoryPathName, InTreeNode));
 	}
 
 	return false;

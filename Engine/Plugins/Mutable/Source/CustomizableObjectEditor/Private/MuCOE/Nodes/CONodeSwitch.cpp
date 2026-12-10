@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CONodeSwitch.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
@@ -112,6 +114,22 @@ void UCONodeSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersi
 		}
 	}
 	
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		if (PinType == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+		{
+			PinType = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+
+			for (UEdGraphPin* Pin : Pins)
+			{
+				if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+				{
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+				}
+			}
+		}
+	}
+
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughParameter)
 	{
 		const FString PinPrefix = UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()).ToString() + " ";
@@ -150,6 +168,15 @@ void UCONodeSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersi
 			{
 				ElementPin->bOrphanedPin = true;
 			}
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughTexturePinsAsObjects)
+	{
+		// The pins are converted by UCustomizableObjectNode.
+		if (PinType == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
+		{
+			PinType = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
 		}
 	}
 }

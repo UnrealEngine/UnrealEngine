@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,6 +59,20 @@ namespace UE::DataflowAssetDefinitionHelpers
 		const FString* DataflowTemplatePath,
 		bool bEmbedDataflow,
 		const TCHAR* AssetPrefix);
+
+	// Create a new asset derived from SourceAsset in NewPackage/NewAssetName.
+	// SourceAsset must be the reference asset of its attached Dataflow; the derived asset
+	// shares the same Dataflow graph but is not the reference asset, so the graph is read-only
+	// and only variable overrides are editable on the derived asset.
+	// Non-interactive: the caller is responsible for building the package (see the "Create a
+	// derived asset..." content-browser action for the Save-As dialog wrapper).
+	// @return The newly created asset, or nullptr on failure.
+	DATAFLOWEDITOR_API UObject* CreateDerivedAsset(const UObject* SourceAsset, UPackage* NewPackage, FName NewAssetName);
+
+	// Promote Asset to be the reference asset of the Dataflow it currently has assigned.
+	// The Dataflow package is marked dirty. Idempotent when Asset is already the reference.
+	// @return true if the reference was assigned; false if Asset has no Dataflow assigned.
+	DATAFLOWEDITOR_API bool SetAsDataflowReferenceAsset(UObject* Asset);
 }
 
 struct FDataflowInput;
@@ -82,6 +97,13 @@ struct FDataflowNodeData
 
 	UPROPERTY()
 	FVector2D Position = FVector2D::ZeroVector;
+
+	/** Optional extras payload 
+	* Nodes can provide a binary payload for properties that may not be text serializable
+	* This binary payload is then compressed and based64 encoded and with the rest of the node text serialized properties
+	*/
+	UPROPERTY()
+	FString ExtrasBase64;
 };
 
 USTRUCT()

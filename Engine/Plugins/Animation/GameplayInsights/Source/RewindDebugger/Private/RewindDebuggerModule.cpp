@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RewindDebuggerModule.h"
 #include "AnimInstanceHelpers.h"
@@ -143,7 +144,8 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::StepBackward), 
 							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanScrub),
 							FIsActionChecked(),
-							FIsActionButtonVisible());
+							FIsActionButtonVisible(),
+							EUIActionRepeatMode::RepeatEnabled);
 
 
 	CommandList->MapAction(Commands.FirstFrame,
@@ -162,7 +164,8 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::StepForward), 
 							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanScrub),
 							FIsActionChecked(),
-							FIsActionButtonVisible());
+							FIsActionButtonVisible(),
+							EUIActionRepeatMode::RepeatEnabled);
 
 	CommandList->MapAction(Commands.AutoEject,
 							FExecuteAction::CreateLambda([DebuggerInstance]() { DebuggerInstance->SetShouldAutoEject(!DebuggerInstance->ShouldAutoEject()); }),
@@ -313,6 +316,7 @@ void FRewindDebuggerModule::StartupModule()
 void FRewindDebuggerModule::ShutdownModule()
 {
 	RewindDebuggerAnimationExtension.Shutdown();
+	RewindDebuggerCameraExtension.Shutdown();
 
 	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{

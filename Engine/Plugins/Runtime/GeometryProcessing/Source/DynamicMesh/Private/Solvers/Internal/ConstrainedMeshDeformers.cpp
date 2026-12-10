@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ConstrainedMeshDeformers.h"
 #include "MatrixSolver.h"
@@ -62,7 +63,7 @@ bool FConstrainedMeshDeformer::Deform(TArray<FVector3d>& PositionBuffer)
 	UpdateWithPostFixConstraints(SolutionVector);
 
 	// Allocate Position Buffer for random access writes
-	int32 MaxVtxId = VtxLinearization.ToId().Num();
+	int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 	PositionBuffer.Empty(MaxVtxId);
 	PositionBuffer.AddUninitialized(MaxVtxId);
 
@@ -160,7 +161,7 @@ bool FSoftMeshDeformer::Deform(TArray<FVector3d>& PositionBuffer)
 	}
 
 	// Allocate Position Buffer for random access writes
-	int32 MaxVtxId = VtxLinearization.ToId().Num();
+	int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 	PositionBuffer.Empty(MaxVtxId);
 	PositionBuffer.AddUninitialized(MaxVtxId);
 

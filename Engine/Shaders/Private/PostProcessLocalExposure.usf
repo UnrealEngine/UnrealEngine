@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define EYE_ADAPTATION_LOOSE_PARAMETERS 1
 
@@ -45,7 +46,7 @@ void ApplyLocalExposureCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 	if (all(OutputPixelPos < Output_ViewportMax))
 	{
-		const float2 UV = (DispatchThreadId + 0.5f) * Output_ExtentInverse;
+		const float2 UV = (DispatchThreadId + 0.5f) * Output_ViewportSizeInverse;
 
 		float2 ExposureScaleMiddleGrey = EyeAdaptationBuffer[0].xw;
 		float ExposureScale = ExposureScaleMiddleGrey.x;

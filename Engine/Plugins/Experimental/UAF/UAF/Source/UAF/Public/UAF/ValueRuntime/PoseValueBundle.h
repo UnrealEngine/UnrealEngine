@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/Attributes/UAFTranslationRetargetMode.h"
+
+#define UE_API UAF_API
 
 namespace UE::UAF
 {
@@ -14,16 +18,46 @@ namespace UE::UAF
 	 *
 	 * This class is not meant to be constructed directly. It adds no data members and
 	 * FValueBundle has no v-table, so it can be safely reinterpret-cast from any FValueBundle
-	 * regardless of allocator (stack or heap). Use the static From(), AsMutable(), or AsConst()
-	 * helpers to obtain a FPoseValueBundle reference from an existing FValueBundle.
+	 * regardless of allocator (stack or heap). Use the static From(), AsMutable(), TryAsMutable() or
+	 * AsConst() helpers to obtain a FPoseValueBundle reference from an existing FValueBundle.
 	 */
 	class FPoseValueBundle : public FValueBundle
 	{
 	public:
 		// A helper which forwards the arguments to FValueBundle
-		FPoseValueBundle(const FAttributeNamedSetPtr& NamedSet, FReallocFun ReallocFun);
+		FPoseValueBundle(const FNamedSetSchema& NamedSet, FReallocFun ReallocFun);
 
 		using FValueBundle::operator=;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FPoseValueBundle;
+
+		explicit FPoseValueBundle(FIntrusiveUnsetOptionalState Tag)
+			: FValueBundle(Tag)
+		{
+		}
+
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+		{
+			return FValueBundle::operator==(Tag);
+		}
+
+		// Struct for various pose init options.
+		struct FInitParams
+		{
+			EBoneTransformType TransformType = DEFAULT_BONE_TRANSFORM_TYPE;
+
+			// Support designated initializers while also compiling on unix via named constructor
+			static FInitParams Default() { return FInitParams(); }
+		};
+
+		// Sets the space our values live in and default initializes this pose
+		// For local/component space, we initialize with the reference pose
+		// For additive space, we initialize with the additive identity
+		// Other spaces initialize to their identity
+		// For bone transforms, the specified format is used
+		// Note that only bound values are default initialized, unbound values are left unchanged
+		UE_API void InitPoseWithValueSpace(FValueSpace ValueSpace, FInitParams InitParams = FInitParams::Default());
 
 		// -------------------------------------------------------------------
 		//  Typed accessors for common pose data
@@ -34,7 +68,7 @@ namespace UE::UAF
 		 *
 		 * Example: Read/write a single bone by index
 		 * @code
-		 *   TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose->FindBoneTransforms();
+		 *   TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose.FindBoneTransforms();
 		 *
 		 *   // Read
 		 *   FTransform CurrentTransform = (*BoneTransforms)[Mapping.BoneIndex].Value;
@@ -45,9 +79,9 @@ namespace UE::UAF
 		 *
 		 * Example: Look up a bone by name
 		 * @code
-		 *   TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose->FindBoneTransforms();
-		 *   FAttributeTypedSetPtr BoneTypedSet = BoneTransforms->GetTypedSet();
-		 *   FAttributeSetIndex HeadIndex = BoneTypedSet->FindIndex(FName("head"));
+		 *   TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose.FindBoneTransforms();
+		 *   const FTypedSetSchema& BoneTypedSet = BoneTransforms->GetTypedSet();
+		 *   FAttributeSetIndex HeadIndex = BoneTypedSet.FindIndex(FName("head"));
 		 *   if (HeadIndex.IsValid())
 		 *   {
 		 *       FTransform HeadTransform = (*BoneTransforms)[HeadIndex].Value;
@@ -56,7 +90,7 @@ namespace UE::UAF
 		 *
 		 * Example: Iterate through all bones:
 		 * @code
-		 *   TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose->FindBoneTransforms();
+		 *   TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose.FindBoneTransforms();
 		 *   const int32 NumBones = BoneTransforms->Num();
 		 *   FBoneTransformAnimationAttribute* BoneData = BoneTransforms->GetData();
 		 *   for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
@@ -75,9 +109,9 @@ namespace UE::UAF
 		 *
 		 * Example: Read/write a curve by name
 		 * @code
-		 *   TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose->FindFloatCurves();
-		 *   FAttributeTypedSetPtr FloatTypedSet = FloatCurves->GetTypedSet();
-		 *   FAttributeSetIndex Index = FloatTypedSet->FindIndex(FName("smile_left"));
+		 *   TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose.FindFloatCurves();
+		 *   const FTypedSetSchema& FloatTypedSet = FloatCurves->GetTypedSet();
+		 *   FAttributeSetIndex Index = FloatTypedSet.FindIndex(FName("smile_left"));
 		 *   if (Index.IsValid())
 		 *   {
 		 *       float Value = (*FloatCurves)[Index].Value;        // Read
@@ -87,7 +121,7 @@ namespace UE::UAF
 		 *
 		 * Example: Iterate all curves and scale them:
 		 * @code
-		 *   TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose->FindFloatCurves();
+		 *   TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose.FindFloatCurves();
 		 *   const int32 NumCurves = FloatCurves->Num();
 		 *   FFloatAnimationAttribute* CurveData = FloatCurves->GetData();
 		 *   for (int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
@@ -113,6 +147,13 @@ namespace UE::UAF
 		 */
 		[[nodiscard]] bool HasFloatCurves() const;
 
+		/**
+		 * Returns the per-bone translation retarget modes (baked into the named set's defaults), indexed by the
+		 * bone typed set's FAttributeSetIndex.
+		 * Fetch this once and index it, rather than querying per bone.
+		 */
+		[[nodiscard]] TConstArrayView<EUAFTranslationRetargetMode> GetRetargetModes() const;
+
 		// -------------------------------------------------------------------
 		//  Cast helpers
 		// -------------------------------------------------------------------
@@ -127,23 +168,43 @@ namespace UE::UAF
 		[[nodiscard]] static const FPoseValueBundle& From(const FValueBundle& Bundle);
 
 		/**
-		 * Cast a CoW reference to a mutable FPoseValueBundle, returning nullptr if the bundle is empty.
-		 * Checks mutability internally so the caller doesn't have to.
+		 * Cast a CoW reference to a mutable FPoseValueBundle. Upgrades the reference internally so the
+		 * caller doesn't have to, which performs a Copy-on-Write if it was immutable and non-owning.
+		 * Never returns null; an empty bundle is still a valid bundle.
+		 *
+		 * Prefer validating through AsConst() and calling this at the point of first write, so that a
+		 * code path which bails out early does not pay for a copy it never uses. Use TryAsMutable()
+		 * when the copy cost is not acceptable at all.
 		 *
 		 * Typical usage:
 		 * @code
 		 *   FValueBundleCoWRef InputRef = Evaluator.GetEvaluationStack().Pop();
-		 *   FPoseValueBundle* Pose = FPoseValueBundle::AsMutable(InputRef);
+		 *   FPoseValueBundle& Pose = FPoseValueBundle::AsMutable(InputRef);
 		 * @endcode
 		 */
 		template<typename CoWRefType>
-		[[nodiscard]] static FPoseValueBundle* AsMutable(CoWRefType& Ref);
+		[[nodiscard]] static FPoseValueBundle& AsMutable(CoWRefType& Ref);
 
 		/**
-		 * Cast a CoW reference to a const FPoseValueBundle, returning nullptr if the bundle is empty.
+		 * Cast a CoW reference to a mutable FPoseValueBundle only if it is already mutable, returning
+		 * nullptr otherwise. Never copies and never upgrades the reference.
 		 */
 		template<typename CoWRefType>
-		[[nodiscard]] static const FPoseValueBundle* AsConst(const CoWRefType& Ref);
+		[[nodiscard]] static FPoseValueBundle* TryAsMutable(CoWRefType& Ref);
+
+		/**
+		 * Cast a CoW reference to a const FPoseValueBundle. Never returns null.
+		 */
+		template<typename CoWRefType>
+		[[nodiscard]] static const FPoseValueBundle& AsConst(const CoWRefType& Ref);
+
+		/**
+		 * Disallowed for rvalue references: the returned bundle lives in the reference, so a temporary would
+		 * take it back down with it at the end of the full expression.
+		 * AsMutable() and TryAsMutable() bind lvalues only and so cannot be reached this way.
+		 */
+		template<typename CoWRefType>
+		static const FPoseValueBundle& AsConst(const CoWRefType&& Ref) = delete;
 	};
 
 	static_assert(sizeof(FPoseValueBundle) == sizeof(FValueBundle), "Types must have the same size to allow casting usage in From(..)");
@@ -152,26 +213,50 @@ namespace UE::UAF
 	class FPoseValueBundleHeap : public FPoseValueBundle
 	{
 	public:
-		// Constructs an empty pose bundle
-		FPoseValueBundleHeap();
+		FPoseValueBundleHeap() = delete;
 
 		// Constructs an empty pose bundle based on the specified named set
-		explicit FPoseValueBundleHeap(const FAttributeNamedSetPtr& NamedSet);
+		explicit FPoseValueBundleHeap(const FNamedSetSchema& NamedSet);
 
 		using FPoseValueBundle::operator=;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FPoseValueBundleHeap;
+
+		explicit FPoseValueBundleHeap(FIntrusiveUnsetOptionalState Tag)
+			: FPoseValueBundle(Tag)
+		{
+		}
+
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+		{
+			return FPoseValueBundle::operator==(Tag);
+		}
 	};
 
 	// A Mem-Stack allocated pose value bundle
 	class FPoseValueBundleStack : public FPoseValueBundle
 	{
 	public:
-		// Constructs an empty pose bundle
-		FPoseValueBundleStack();
+		FPoseValueBundleStack() = delete;
 
 		// Constructs an empty pose bundle based on the specified named set
-		explicit FPoseValueBundleStack(const FAttributeNamedSetPtr& NamedSet);
+		explicit FPoseValueBundleStack(const FNamedSetSchema& NamedSet);
 
 		using FPoseValueBundle::operator=;
+
+		constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+		using IntrusiveUnsetOptionalStateType = FPoseValueBundleStack;
+
+		explicit FPoseValueBundleStack(FIntrusiveUnsetOptionalState Tag)
+			: FPoseValueBundle(Tag)
+		{
+		}
+
+		[[nodiscard]] bool operator==(FIntrusiveUnsetOptionalState Tag) const
+		{
+			return FPoseValueBundle::operator==(Tag);
+		}
 	};
 
 	using FPoseValueBundlePtr = TSharedPtr<FPoseValueBundle, ESPMode::ThreadSafe>;
@@ -179,7 +264,7 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline FPoseValueBundle::FPoseValueBundle(const FAttributeNamedSetPtr& InNamedSet, FReallocFun InReallocFun)
+	inline FPoseValueBundle::FPoseValueBundle(const FNamedSetSchema& InNamedSet, FReallocFun InReallocFun)
 		: FValueBundle(InNamedSet, InReallocFun)
 	{
 	}
@@ -218,6 +303,11 @@ namespace UE::UAF
 		return FindFloatCurves() != nullptr;
 	}
 
+	inline TConstArrayView<EUAFTranslationRetargetMode> FPoseValueBundle::GetRetargetModes() const
+	{
+		return GetNamedSet().GetDefaultRetargetModes();
+	}
+
 	inline FPoseValueBundle& FPoseValueBundle::From(FValueBundle& Bundle)
 	{
 		return static_cast<FPoseValueBundle&>(Bundle);
@@ -229,35 +319,37 @@ namespace UE::UAF
 	}
 
 	template<typename CoWRefType>
-	inline FPoseValueBundle* FPoseValueBundle::AsMutable(CoWRefType& Ref)
+	inline FPoseValueBundle& FPoseValueBundle::AsMutable(CoWRefType& Ref)
 	{
-		check(Ref.IsMutable());
-		return &From(Ref.GetMutable());
+		return From(Ref.GetMutable());
 	}
 
 	template<typename CoWRefType>
-	inline const FPoseValueBundle* FPoseValueBundle::AsConst(const CoWRefType& Ref)
+	inline FPoseValueBundle* FPoseValueBundle::TryAsMutable(CoWRefType& Ref)
 	{
-		return &From(Ref.Get());
+		FValueBundle* Bundle = Ref.TryGetMutable();
+		return Bundle != nullptr ? &From(*Bundle) : nullptr;
 	}
 
-	inline FPoseValueBundleHeap::FPoseValueBundleHeap()
-		: FPoseValueBundle(nullptr, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
+	template<typename CoWRefType>
+	inline const FPoseValueBundle& FPoseValueBundle::AsConst(const CoWRefType& Ref)
 	{
+		return From(Ref.Get());
 	}
 
-	inline FPoseValueBundleHeap::FPoseValueBundleHeap(const FAttributeNamedSetPtr& NamedSet)
+	inline FPoseValueBundleHeap::FPoseValueBundleHeap(const FNamedSetSchema& NamedSet)
 		: FPoseValueBundle(NamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
 	{
 	}
 
-	inline FPoseValueBundleStack::FPoseValueBundleStack()
-		: FPoseValueBundle(nullptr, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
-	{
-	}
-
-	inline FPoseValueBundleStack::FPoseValueBundleStack(const FAttributeNamedSetPtr& NamedSet)
+	inline FPoseValueBundleStack::FPoseValueBundleStack(const FNamedSetSchema& NamedSet)
 		: FPoseValueBundle(NamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
 	{
 	}
+
+	static_assert(sizeof(TOptional<FPoseValueBundle>) == sizeof(FPoseValueBundle));
+	static_assert(sizeof(TOptional<FPoseValueBundleHeap>) == sizeof(FPoseValueBundleHeap));
+	static_assert(sizeof(TOptional<FPoseValueBundleStack>) == sizeof(FPoseValueBundleStack));
 } // namespace UE::UAF
+
+#undef UE_API

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@ class SDockTab;
 class FSpawnTabArgs;
 
 /**
- * Struct Viewer module
+ * Render Resource Viewer module
  */
 class FRenderResourceViewerModule : public IModuleInterface
 {
@@ -25,6 +26,12 @@ public:
 	 * Called before the module is unloaded, right before the module object is destroyed.
 	 */
 	virtual void ShutdownModule() override;
+
+	/**
+	 * Opens Render Resource Viewer and loads the specified RHI resource snapshot file. Returns true on success,
+	 * or false on error (and populates OutError with the error reason).
+	 */
+	RENDERRESOURCEVIEWER_API bool OpenSnapshotFile(const FString& Filename, FString* OutError = nullptr);
 
 private:
 	TSharedRef<SDockTab> CreateTab(const FSpawnTabArgs& Args);

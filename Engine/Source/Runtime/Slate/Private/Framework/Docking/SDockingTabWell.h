@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -67,6 +68,9 @@ public:
 
 	/** Gets the currently active tab (or the currently dragged tab), or a null pointer if no tab is active. */
 	TSharedPtr<SDockTab> GetForegroundTab() const;
+
+	/** Broadcasts when the foreground tab of this well changes (new foreground tab, previous foreground tab). */
+	FOnActiveTabChanged OnForegroundTabChanged;
 
 	/** Gets the index of the currently active tab, or INDEX_NONE if no tab is active or a tab is being dragged. */
 	int32 GetForegroundTabIndex() const;

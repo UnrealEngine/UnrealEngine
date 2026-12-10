@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,6 +29,7 @@
 #define UE_API RIGVMDEVELOPER_API
 
 class URigVMActionStack;
+class URigVMDispatchNode;
 class IRigVMClientHost;
 struct FRigVMGraphFunctionArgument;
 struct FRigVMGraphFunctionHeader;
@@ -528,6 +530,9 @@ public:
 	// Adds a template node to the graph.
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API URigVMTemplateNode* AddTemplateNode(const FName& InNotation, const FVector2D& InPosition = FVector2D::ZeroVector, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+
+	// Adds a template node to the graph, using known argument type(s), preventing full pin type resolution.
+	UE_API URigVMTemplateNode* AddTemplateNodeWithTypes(const FName& InNotation, const TMap<FName, TRigVMTypeIndex>& InArgumentTypes, const FVector2D& InPosition = FVector2D::ZeroVector, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
 	// Returns all registered unit structs
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
@@ -1032,9 +1037,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API bool PromotePinToVariable(const FString& InPinPath, bool bCreateVariableNode, const FVector2D& InNodePosition = FVector2D::ZeroVector, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 	
+	// Promotes a pin to a variable and outputs the name of the variable the pin was promoted to
+	UE_API bool PromotePinToVariable(const FString& InPinPath, bool bCreateVariableNode, const FVector2D& InNodePosition, bool bSetupUndoRedo, bool bPrintPythonCommand, FName& OutVariableName);
+
 	// Promotes a pin to a local variable
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API bool PromotePinToLocalVariable(const FString& InPinPath, bool bCreateVariableNode, const FVector2D& InNodePosition = FVector2D::ZeroVector, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+
+	// Promotes a pin to a local variable and outputs the name of the variable the pin was promoted to 
+	UE_API bool PromotePinToLocalVariable(const FString& InPinPath, bool bCreateVariableNode, const FVector2D& InNodePosition, bool bSetupUndoRedo, bool bPrintPythonCommand, FName& OutVariableName);
 
 	// Adds a link to the graph.
 	// This causes a LinkAdded modified event.
@@ -1075,12 +1086,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API bool MarkExposedPinAsInputVariable(const FName& InPinName, bool bDefinedAsExternalVariable, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 	
+	// Convenience finder for callers holding a host path + name rather than an identifier.
 	UFUNCTION(BlueprintPure, Category = RigVMController)
 	UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeaderByName(FString InHostPath, FName InFunctionName) const;
 
 	UFUNCTION(BlueprintPure, Category = RigVMController)
 	UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeader(FRigVMGraphFunctionIdentifier InFunctionIdentifier) const;
 
+	// Convenience finder for callers holding a host path + name; returns the resolved header's identifier.
 	UFUNCTION(BlueprintPure, Category = RigVMController)
 	UE_API FRigVMGraphFunctionIdentifier FindGraphFunctionIdentifier(FString InHostPath, FName InFunctionName) const;
 
@@ -1259,6 +1272,9 @@ public:
 		TArray<int32> PreviousPinsToRemove;
 		TArray<int32> PreviousPinsToOrphan;
 		TArray<int32> PreviousPinsToUpdate;
+		// Root pins matched old->new by stable argument Guid and reconciled as an in-place rename
+		// (preserving links, default value, expansion) rather than remove+add. { prev index, new index }.
+		TArray<TPair<int32, int32>> RenamedRootPins;
 		bool bSetupOrphanPinsForThisNode = false;
 		bool bFollowCoreRedirectors = false;
 		bool bRequirePinStates = false;
@@ -1278,6 +1294,10 @@ public:
 	UE_API bool CorrectExecutePinsOnNode(URigVMNode* InOutNode);
 
 	UE_API void RepopulatePinsOnNode(URigVMNode* InNode, bool bFollowCoreRedirectors = true, bool bSetupOrphanedPins = false, bool bRecreateLinks = false);
+
+	// Renames a root pin in place, preserving its links and UObject identity. Returns true on success.
+	UE_API bool RenameRootPinPreservingLinks(URigVMPin* InPin, const FName& InNewName);
+
 	UE_API bool GenerateNewPinInfos(const FRigVMRegistry& Registry, URigVMNode* InNode, const FRigVMPinInfoArray& PreviousPinInfos, FRigVMPinInfoArray& NewPinInfos, const bool bSetupOrphanPinsForThisNode);
 	UE_API void GenerateRepopulatePinLists(const FRigVMRegistry& Registry, FRepopulatePinsNodeData& NodeData);
 	UE_API void RepopulatePinsOnNode(const FRigVMRegistry& Registry, const FRepopulatePinsNodeData& NodeData);
@@ -1363,6 +1383,25 @@ private:
 	UE_API FName AddExposedPin_Internal(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, bool bIsInputVariable, bool bAllowExecutePinManagement);
 	UE_API bool RemoveExposedPin_Internal(const FName& InPinName, bool bSetupUndoRedo, bool bPrintPythonCommand, bool bAllowExecutePinManagement);
 	UE_API bool ChangeExposedPinType_Internal(const FName& InPinName, const FString& InCPPType, const FName& InCPPTypeObjectPath, bool& bSetupUndoRedo, bool bSetupOrphanPins, bool bPrintPythonCommand, bool bAllowExecutePinManagement);
+	UE_API void MoveExecutePinToFront(URigVMLibraryNode* InLibraryNode, bool bSetupUndoRedo);
+
+	FString GetControllerByNamePythonExpression() const;
+
+	/** Generates the commands of this graph. */
+	TArray<FString> GeneratePythonCommands(
+		const FString& InControllerExpression,
+		const TMap<const URigVMGraph*, FString>& InLibraryFunctionNames) const;
+
+	/** Generates the commands that add Node to this graph. A collapse graph absent from InLibraryFunctionNames is looked up by its sanitized graph name. */
+	TArray<FString> GetAddNodePythonCommands(
+		URigVMNode* Node,
+		const FString& InControllerExpression,
+		const TMap<const URigVMGraph*, FString>& InLibraryFunctionNames) const;
+
+	TArray<FString> GetAddTraitPythonCommands(
+		URigVMNode* Node,
+		const FName& TraitName,
+		const FString& InControllerExpression) const;
 
 	UPROPERTY(BlueprintReadOnly, Category = RigVMController, meta = (ScriptName = "ModifiedEvent", AllowPrivateAccess = "true"))
 	FRigVMGraphModifiedDynamicEvent ModifiedEventDynamic;
@@ -1388,7 +1427,7 @@ private:
 	UE_API bool BindPinToVariable(URigVMPin* InPin, const FString& InNewBoundVariablePath, bool bSetupUndoRedo, const FString& InVariableNodeName = FString());
 	UE_API bool UnbindPinFromVariable(URigVMPin* InPin, bool bSetupUndoRedo);
 	UE_API bool MakeBindingsFromVariableNode(URigVMVariableNode* InNode, bool bSetupUndoRedo);
-	UE_API bool PromotePinToVariable(URigVMPin* InPin, bool bCreateLocalVariable, bool bCreateVariableNode, const FVector2D& InNodePosition, bool bSetupUndoRedo);
+	UE_API bool PromotePinToVariable(URigVMPin* InPin, bool bCreateLocalVariable, bool bCreateVariableNode, const FVector2D& InNodePosition, bool bSetupUndoRedo, FName* OutVariableName = nullptr);
 	UE_API URigVMInjectionInfo* InjectNodeIntoPin(const FString& InPinPath, bool bAsInput, const FName& InInputPinName, const FName& InOutputPinName, bool bSetupUndoRedo = true);
 	UE_API URigVMInjectionInfo* InjectNodeIntoPin(URigVMPin* InPin, bool bAsInput, const FName& InInputPinName, const FName& InOutputPinName, bool bSetupUndoRedo = true);
 	UE_API URigVMNode* EjectNodeFromPin(URigVMPin* InPin, bool bSetupUndoRedo = true, bool bPrintPythonCommands = false);
@@ -1504,12 +1543,32 @@ private:
 	
 	UE_API TArray<FRigVMExternalVariable> GetAllVariables(const bool bIncludeInputArguments = false) const;
 
-	UE_API void RefreshFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, bool bSetupUndoRedo, bool bLoadIfNecessary);
+	// Rebuild every reference node's pin layout from the current function header. bSetupOrphanPins:
+	// when true, a pin whose argument was retyped/removed is preserved as an orphan (keeping its links);
+	// when false (default), rebuilt without orphaning.
+	UE_API void RefreshFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, bool bSetupUndoRedo, bool bLoadIfNecessary, bool bSetupOrphanPins = false);
 	UE_API void PropagateNotificationToFunctionReferences(const URigVMLibraryNode* InFunctionDefinition, ERigVMGraphNotifType InNotifType, UObject* InSubject, bool bLoadIfNecessary);
 	
 	// Mirror of the cross-graph pin layout propagation in ChangeExposedPinType_Internal —
 	// not on the action stack on its own, so FRigVMChangePinTypeAction::Undo/Redo replays it.
 	UE_API void PropagateExposedPinTypeChangeToReferencesAndInterface(const URigVMLibraryNode* InFunctionDefinition, bool bSetupOrphanPins);
+
+	// The input variable pin a public function exposes for an asset variable of this name, or nullptr.
+	// Only meaningful on a function's contained graph - PatchExternalVariablesToArguments adds one such
+	// pin per external variable the function reads, and every reference remaps the variable through it.
+	UE_API URigVMPin* FindInputVariablePinOnFunction(const FName& InVariableName) const;
+
+	// The counterpart of PatchExternalVariablesToArguments, which only ever adds input variable pins: on a public
+	// function's own graph, removes the pins generated for the given variables once nothing in the function reads
+	// them anymore. RemoveNodes passes only the variables of the variable nodes it removes, so a function that stops
+	// reading a variable through a bound pin, a collapse node or a call keeps the pin. References in other assets
+	// drop the pin, and with it their remapping, on their next refresh.
+	UE_API void RemoveUnreadInputVariablePins(const TSet<FName>& InVariableNames, bool bSetupUndoRedo);
+
+	// The name a variable node in this graph spells for a given asset variable. The asset already carries
+	// the new name by the time OnExternalVariableRenamed / OnExternalVariableRemoved run, so the graph is
+	// the only place the pre-edit spelling survives.
+	UE_API FName FindVariableNameInGraphByGuid(const FGuid& InVarGuid) const;
 
 public:
 	
@@ -1598,6 +1657,9 @@ public:
 
 	UE_API URigVMNode* ConvertRerouteNodeToDispatch(URigVMRerouteNode* InRerouteNode, const FName& InTemplateNotation, bool bSetupUndoRedo, bool bPrintPythonCommand);
 
+	// Resolves any (sub)pins referencing user defined structs (or their properties) to their current state
+	UE_API void RefreshUserDefinedStructPinNames();
+
 protected:
 
 	UE_API IRigVMClientHost* GetClientHost_Internal(const URigVMGraph* InGraph) const;
@@ -1608,6 +1670,9 @@ protected:
 	UE_API FRigVMClientPatchResult PatchRerouteNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchUnitNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchDispatchNodesOnLoad();
+	// Re-derives a fully resolved dispatch node's function from its pins when its stored name resolves to another
+	// user-defined type. Returns true when the node changed.
+	UE_API bool ResolveDispatchNodeFromPins(URigVMDispatchNode* InDispatchNode);
 	UE_API FRigVMClientPatchResult PatchBranchNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchIfSelectNodesOnLoad();
 	UE_API FRigVMClientPatchResult PatchArrayNodesOnLoad();
@@ -1621,9 +1686,9 @@ protected:
 	UE_API FRigVMClientPatchResult PatchUserDefinedStructPinNames();
 	UE_API FRigVMClientPatchResult PatchLocalVariableTypes();
 	UE_API FRigVMClientPatchResult PatchPinGuidInCollapseNodes();
-	UE_API FRigVMClientPatchResult PatchExternalVariablesToArguments(bool bInSetupUndoRedo=false);
+	UE_API FRigVMClientPatchResult PatchExternalVariablesToArguments(bool bInSetupUndoRedo=false, bool bInBindCallInputVariables=false);
 
-	UE_API ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const;
+	UE_API ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, FStringView InDefaultValue) const;
 
 	template<typename T>
 	static void SortGraphElementsByGraphDepth(TArray<T*>& InOutElements, bool bReverse = false)
@@ -1703,7 +1768,7 @@ private:
 	bool bAllowPrivateFunctions;
 	bool bSuspendASTLinkChecks;
 	TOptional<ERigVMPinDefaultValueType> OptionalDefaultValueType;
-
+	
 	// temporary maps used for pin redirection
 	// only valid between Detach & ReattachLinksToPinObjects
 	TMap<FString, FString> InputPinRedirectors;
@@ -1754,13 +1819,30 @@ public:
 	
 	bool bSuspendTemplateComputation;
 
+	static UE_API FName ConstantPinMetadataTag;
+	static UE_API FName ExternalVariablePinMetadataTag;
+	static UE_API FName CustomWidgetPinMetadataTag;
 private:
 
 #if WITH_EDITOR
 	bool bRegisterTemplateNodeUsage;
+
+	bool bCacheExternalVariables;
+	mutable bool bCachedExternalVariablesIncludeInputArguments;
+	mutable TOptional<TArray<FRigVMExternalVariable>> CachedExternalVariables;
+	
+	bool bCacheAllEventNames;
+	mutable TOptional<TArray<FName>> CachedAllEventNames;
 #endif
 
 	bool bEnableSchemaRemoveNodeCheck;
+
+	// Set while removing an unbound variable node, which must not cost the function its input variable pin.
+	bool bKeepInputVariablePinsOnNodeRemoval;
+
+	// Set while undoing the addition of an input variable pin. The variable nodes reading the variable predate the
+	// pin and are undone by their own actions, so RemoveExposedPin must leave them in place.
+	bool bKeepVariableNodesOnExposedPinRemoval;
 
 	int32 UpdateGraphSectionsBracket;
 
@@ -1778,10 +1860,13 @@ private:
 	friend struct FRigVMEjectNodeFromPinAction;
 	friend struct FRigVMChangeNodePinCategoriesAction;
 	friend struct FRigVMSetPinCategoryAction;
+	friend struct FRigVMAddExposedPinAction;
 	friend class FRigVMParserAST;
 	friend class FRigVMControllerCompileBracketScope;
 	friend struct FRigVMPinInfoArray;
 	friend class FRigVMControllerNotifGuard;
+	friend class FRigVMControllerExternalVariablesGuard;
+	friend class FRigVMControllerAllEventNamesGuard;
 	friend class FRigVMDefaultValueTypeGuard;
 	friend class FRigVMControllerASTLinkCheckGuard;
 	friend struct FRigVMClient;
@@ -1813,6 +1898,60 @@ private:
 	URigVMController* Controller;
 	bool bPreviousSuspendNotifications;
 };
+
+#if WITH_EDITOR
+// Caches URigVMController::GetAllVariables()'s result for the guard's lifetime. Only safe to use around code that doesn't declare/remove local or input variables on the controller's graph, and doesn't change what the external-variables delegate would return.
+class FRigVMControllerExternalVariablesGuard
+{
+public:
+
+	FRigVMControllerExternalVariablesGuard(URigVMController* InController, bool bInCacheExternalVariables = true)
+		: Controller(InController)
+	{
+		bPreviousCacheExternalVariables = Controller->bCacheExternalVariables;
+		Controller->bCacheExternalVariables = bInCacheExternalVariables;
+	}
+
+	~FRigVMControllerExternalVariablesGuard()
+	{
+		Controller->bCacheExternalVariables = bPreviousCacheExternalVariables;
+		if (!Controller->bCacheExternalVariables)
+		{
+			Controller->CachedExternalVariables.Reset();
+		}
+	}
+
+private:
+	URigVMController* Controller;
+	bool bPreviousCacheExternalVariables;
+};
+
+// Snapshots URigVMController::GetAllEventNames()'s for the guard's lifetime. Only safe when no event added/removed in scope changes the answer the caller's checks need
+class FRigVMControllerAllEventNamesGuard
+{
+public:
+
+	FRigVMControllerAllEventNamesGuard(URigVMController* InController, bool bInCacheAllEventNames = true)
+		: Controller(InController)
+	{
+		bPreviousCacheAllEventNames = Controller->bCacheAllEventNames;
+		Controller->bCacheAllEventNames = bInCacheAllEventNames;
+	}
+
+	~FRigVMControllerAllEventNamesGuard()
+	{
+		Controller->bCacheAllEventNames = bPreviousCacheAllEventNames;
+		if (!Controller->bCacheAllEventNames)
+		{
+			Controller->CachedAllEventNames.Reset();
+		}
+	}
+
+private:
+	URigVMController* Controller;
+	bool bPreviousCacheAllEventNames;
+};
+#endif
 
 class FRigVMDefaultValueTypeGuard
 {

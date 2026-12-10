@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraRendererSprites.h"
+#include "FXRenderingUtils.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -17,7 +19,7 @@
 #include "NiagaraSortingGPU.h"
 #include "NiagaraStats.h"
 #include "NiagaraSystemInstance.h"
-#include "ParticleResources.h"
+#include "ParticleSharedResources.h"
 #include "RayTracingInstance.h"
 #include "RenderGraphBuilder.h"
 
@@ -201,7 +203,6 @@ void FNiagaraRendererSprites::ReleaseRenderThreadResources()
 	if (IsRayTracingAllowed())
 	{
 		RayTracingGeometry.ReleaseResource();
-		RayTracingDynamicVertexBuffer.Release();
 	}
 #endif
 }
@@ -262,9 +263,9 @@ void FNiagaraRendererSprites::PrepareParticleSpriteRenderData(FRHICommandListBas
 		!ParticleSpriteRenderData.bCanCastTranslucentShadows &&
 		ViewFamilySupportLowLatencyTranslucency(ViewFamily);
 
-	if (bLowLatencyTranslucencyEnabled && SceneProxy->ShouldRenderCustomDepth())
+	if (bLowLatencyTranslucencyEnabled)
 	{
-		bLowLatencyTranslucencyEnabled &= !Material.IsTranslucencyWritingCustomDepth();
+		bLowLatencyTranslucencyEnabled &= !UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(ViewFamily, *SceneProxy, Material);
 	}
 
 	ParticleSpriteRenderData.SourceParticleData = ParticleSpriteRenderData.DynamicDataSprites->GetParticleDataToRender(RHICmdList, bLowLatencyTranslucencyEnabled);
@@ -1186,9 +1187,6 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
 		RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
-		// Use the internal vertex buffer only when initialized otherwise used the shared vertex buffer - needs to be updated every frame
-		FRWBuffer* VertexBuffer = RayTracingDynamicVertexBuffer.NumBytes > 0 ? &RayTracingDynamicVertexBuffer : nullptr;
-
 		// Different numbers of cutout vertices correspond to different index buffers
 		// For 8 verts, use GSixTriangleParticleIndexBuffer
 		// For 4 verts cutout geometry and normal particle geometry, use the typical 6 indices
@@ -1203,7 +1201,7 @@ void FNiagaraRendererSprites::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			UpdateParams.VertexBufferSize = NumVerticesPerInstance * NumInstances * (uint32)sizeof(FVector3f);
 			UpdateParams.NumTriangles = NumTrianglesPerInstance * NumInstances;
 			UpdateParams.Geometry = &RayTracingGeometry;
-			UpdateParams.Buffer = VertexBuffer;
+			UpdateParams.Buffer = nullptr; // use the shared vertex buffer
 			UpdateParams.bApplyWorldPositionOffset = true;
 
 			Collector.AddRayTracingGeometryUpdate(FirstActiveViewIndex, MoveTemp(UpdateParams));

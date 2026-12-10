@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneMediaPlayerSectionRecorder.h"
 
@@ -104,7 +105,7 @@ void FMovieSceneMediaPlayerSectionRecorder::FinalizeSection(float CurrentTime)
 		FFrameNumber EndFrame = (TrackInfo.RecordingEndTime * TickResolution).FloorToFrame();
 		MovieSceneSection->SetRange(TRange<FFrameNumber>::Inclusive(StartFrame, EndFrame));
 
-		MovieSceneTrack->AddSection(*MovieSceneSection);
+		MovieSceneTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 	}
 
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,9 +7,12 @@
 #include "PropertyBindingBinding.generated.h"
 
 /**
- * Representation of a property binding
+ * Representation of a property binding.
+ *
+ * Subclasses override GetSourceDataHandleStruct() to expose the consumer-specific source-data-handle struct
+ * (StateTree, Mass, ...). The base implementation returns an empty view.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPropertyBindingBinding
 {
 	GENERATED_BODY()
@@ -98,7 +102,8 @@ struct FPropertyBindingBinding
 		return TargetPropertyPath;
 	}
 
-	virtual FConstStructView GetSourceDataHandleStruct() const PURE_VIRTUAL(FPropertyBindingBinding::GetSourceDataHandle, return {};);
+	/** Subclasses override to return their consumer-specific source-data-handle struct. */
+	virtual FConstStructView GetSourceDataHandleStruct() const { return {}; }
 
 #if WITH_EDITOR
 	FConstStructView GetPropertyFunctionNode() const
@@ -115,12 +120,12 @@ struct FPropertyBindingBinding
 	PROPERTYBINDINGUTILS_API FString ToString() const;
 
 protected:
-	/** Source property path of the binding */
-	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	/** Source property path of the binding. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bindings")
 	FPropertyBindingPath SourcePropertyPath;
 
-	/** Target property path of the binding */
-	UPROPERTY(VisibleAnywhere, Category = "Bindings")
+	/** Target property path of the binding. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bindings")
 	FPropertyBindingPath TargetPropertyPath;
 
 #if WITH_EDITORONLY_DATA
@@ -130,15 +135,6 @@ protected:
 #endif // WITH_EDITORONLY_DATA
 };
 
-template<>
-struct TStructOpsTypeTraits<FPropertyBindingBinding> :
-	TStructOpsTypeTraitsBase2<FPropertyBindingBinding>
-{
-	enum
-	{
-		WithPureVirtual = true,
-	};
-};
 
 namespace UE::PropertyBinding
 {

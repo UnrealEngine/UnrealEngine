@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraParameterMapHistory.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "NiagaraGraph.h"
@@ -299,7 +302,7 @@ void FNiagaraStackGraphUtilities::GetOrderedModuleNodes(UNiagaraNodeOutput& Outp
 	while (PreviousNode != nullptr)
 	{
 		UEdGraphPin* PreviousNodeInputPin = FNiagaraStackGraphUtilities::GetParameterMapInputPin(*PreviousNode);
-		if (PreviousNodeInputPin != nullptr && PreviousNodeInputPin->LinkedTo.Num() == 1)
+		if (PreviousNodeInputPin != nullptr && PreviousNodeInputPin->LinkedTo.Num() == 1 && PreviousNodeInputPin->LinkedTo[0] != nullptr)
 		{
 			UNiagaraNode* CurrentNode = Cast<UNiagaraNode>(PreviousNodeInputPin->LinkedTo[0]->GetOwningNode());
 			UNiagaraNodeFunctionCall* ModuleNode = Cast<UNiagaraNodeFunctionCall>(CurrentNode);
@@ -604,7 +607,7 @@ UNiagaraNodeInput* FNiagaraStackGraphUtilities::GetEmitterInputNodeForStackNode(
 	while (PreviousNode != nullptr)
 	{
 		UEdGraphPin* PreviousNodeInputPin = FNiagaraStackGraphUtilities::GetParameterMapInputPin(*PreviousNode);
-		if (PreviousNodeInputPin != nullptr && PreviousNodeInputPin->LinkedTo.Num() == 1)
+		if (PreviousNodeInputPin != nullptr && PreviousNodeInputPin->LinkedTo.Num() == 1 && PreviousNodeInputPin->LinkedTo[0] != nullptr)
 		{
 			UNiagaraNode* CurrentNode = Cast<UNiagaraNode>(PreviousNodeInputPin->LinkedTo[0]->GetOwningNode());
 			UNiagaraNodeInput* InputNode = Cast<UNiagaraNodeInput>(CurrentNode);
@@ -1005,11 +1008,15 @@ void InitializeStackFunctionInputsInternal(TSharedRef<FNiagaraSystemViewModel> S
 
 void FNiagaraStackGraphUtilities::InitializeStackFunctionInputs(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel, UNiagaraStackEditorData& StackEditorData, UNiagaraNodeFunctionCall& ModuleNode, UNiagaraNodeFunctionCall& InputFunctionCallNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackGraphUtilities::InitializeStackFunctionInputs, NiagaraChannel);
+
 	InitializeStackFunctionInputsInternal(SystemViewModel, EmitterViewModel, StackEditorData, ModuleNode, InputFunctionCallNode, FInputSelector());
 }
 
 void FNiagaraStackGraphUtilities::InitializeStackFunctionInput(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel, UNiagaraStackEditorData& StackEditorData, UNiagaraNodeFunctionCall& ModuleNode, UNiagaraNodeFunctionCall& InputFunctionCallNode, FName InputName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackGraphUtilities::InitializeStackFunctionInput, NiagaraChannel);
+
 	FInputSelector InputSelector;
 	InputSelector.BindLambda([&InputName](UNiagaraStackFunctionInput* Input)
 	{
@@ -2678,7 +2685,10 @@ void GetAllNodesForModule(UNiagaraNodeFunctionCall& ModuleFunctionCall, TArray<U
 	FNiagaraStackGraphUtilities::GetStackNodeGroups(ModuleFunctionCall, StackNodeGroups);
 
 	int32 ThisGroupIndex = StackNodeGroups.IndexOfByPredicate([&](const FNiagaraStackGraphUtilities::FStackNodeGroup& Group) { return Group.EndNode == &ModuleFunctionCall; });
-	checkf(ThisGroupIndex > 0 && ThisGroupIndex < StackNodeGroups.Num() - 1, TEXT("Stack graph is invalid"));
+	if (!ensureMsgf(StackNodeGroups.IsValidIndex(ThisGroupIndex), TEXT("Stack graph is invalid for %s"), *ModuleFunctionCall.GetPathName()))
+	{
+		return;
+	}
 
 	TArray<UNiagaraNode*> AllGroupNodes;
 	StackNodeGroups[ThisGroupIndex].GetAllNodesInGroup(ModuleNodes);
@@ -2688,6 +2698,11 @@ TOptional<bool> FNiagaraStackGraphUtilities::GetModuleIsEnabled(UNiagaraNodeFunc
 {
 	TArray<UNiagaraNode*> AllModuleNodes;
 	GetAllNodesForModule(FunctionCallNode, AllModuleNodes);
+	if (AllModuleNodes.IsEmpty())
+	{
+		return TOptional<bool>();
+	}
+
 	bool bIsEnabled = AllModuleNodes[0]->IsNodeEnabled();
 	for (int32 i = 1; i < AllModuleNodes.Num(); i++)
 	{
@@ -2701,9 +2716,14 @@ TOptional<bool> FNiagaraStackGraphUtilities::GetModuleIsEnabled(UNiagaraNodeFunc
 
 void FNiagaraStackGraphUtilities::SetModuleIsEnabled(UNiagaraNodeFunctionCall& FunctionCallNode, bool bIsEnabled)
 {
-	FunctionCallNode.Modify();
 	TArray<UNiagaraNode*> ModuleNodes;
 	GetAllNodesForModule(FunctionCallNode, ModuleNodes);
+	if (ModuleNodes.IsEmpty())
+	{
+		return;
+	}
+
+	FunctionCallNode.Modify();
 	for (UNiagaraNode* ModuleNode : ModuleNodes)
 	{
 		ModuleNode->Modify();

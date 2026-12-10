@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,7 +10,6 @@ class FObjectPostSaveContext;
 class IDetailCategoryBuilder;
 class IDetailLayoutBuilder;
 class UMovieGraphConfig;
-class UMoviePipelineBasicConfig;
 class UMoviePipelineExecutorJob;
 class UMoviePipelineExecutorShot;
 class UPackage;
@@ -43,12 +43,6 @@ private:
 
 	/** Adds the Configuration mode row (segmented control + mode-dependent sub-widget) for primary jobs. */
 	void AddConfigurationModeRow(IDetailCategoryBuilder& InCategory);
-
-	/** Adds the Output category with output type buttons, gear menu, and per-property override toggles. */
-	void AddBasicConfigOutputTypeProperties(IDetailLayoutBuilder& InDetailBuilder, UMoviePipelineBasicConfig* InActiveConfig, bool bIsShot);
-
-	/** Adds the Rendering category with renderer toggles and per-renderer sub-groups. */
-	void AddBasicConfigRenderingProperties(IDetailLayoutBuilder& InDetailBuilder, UMoviePipelineBasicConfig* InActiveConfig, bool bIsShot);
 
 	/** The details builder associated with the customization. */
 	IDetailLayoutBuilder* DetailBuilder = nullptr;

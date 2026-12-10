@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -31,5 +32,8 @@ public class ReplicationSystemLowLevelTestsTarget : TestTargetRules
 		// Load time profiling brings object construction to a crawl.
 		GlobalDefinitions.Add("LOADTIMEPROFILERTRACE_ENABLED=0");
 		GlobalDefinitions.Add("UE_WITH_REMOTE_OBJECT_HANDLE=0");
+
+		// Required by TestGarbageObjectPtrReference
+		bWithGCBarrier = true;
 	}
 }

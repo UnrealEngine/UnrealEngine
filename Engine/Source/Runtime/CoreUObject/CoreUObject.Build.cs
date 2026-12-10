@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Linq;
 using UnrealBuildTool;
@@ -56,6 +57,15 @@ public class CoreUObject : ModuleRules
 		else
 		{
 			PublicDefinitions.Add("WITH_VERSE_COMPILER=0");
+		}
+
+		if (Target.bWithGCBarrier)
+		{
+			PublicDefinitions.Add("UE_WITH_GC_BARRIER=1");
+		}
+		else
+		{
+			PublicDefinitions.Add("UE_WITH_GC_BARRIER=0");
 		}
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

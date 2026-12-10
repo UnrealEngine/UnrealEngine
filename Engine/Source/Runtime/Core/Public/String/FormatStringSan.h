@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include <type_traits>
 #include "CoreTypes.h"
-#include "Templates/Requires.h"
+#include "Concepts/UnscopedEnum.h"
 #include "Templates/Identity.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Traits/IsCharType.h"
-#include "Traits/IsTEnumAsByte.h"
 #include "Traits/IsTString.h"
 #include "Containers/ContainersFwd.h"
 
@@ -76,7 +76,7 @@ namespace UE::Core::Private
 		inline constexpr bool TIsFloatOrDouble_V = std::is_same_v<float, T> || std::is_same_v<double, T>;
 
 		template <typename T>
-		inline constexpr bool TIsIntegralEnum_V = std::is_enum_v<T> || TIsTEnumAsByte_V<T>;
+		inline constexpr bool TIsIntegralEnum_V = UE::CUnscopedEnum<T>;
 
 		template <typename CharType, typename...>
 		struct TCheckFormatString;
@@ -120,6 +120,10 @@ namespace UE::Core::Private
 				if constexpr (!(std::is_integral_v<Arg> || TIsIntegralEnum_V<Arg>))
 				{
 					return {EFormatStringSanStatus::DynamicLengthSpecNeedsIntegerArg, CurArgPos};
+				}
+				else if (sizeof(Arg) > sizeof(int))
+				{
+					return {EFormatStringSanStatus::DynamicLengthSpecNeedsSmallerIntegerArg, CurArgPos};
 				}
 				else
 				{
@@ -311,6 +315,10 @@ namespace UE::Core::Private
 					{
 						return {EFormatStringSanStatus::DNeedsIntegerArg, CurArgPos};
 					}
+					else if (sizeof(Arg) > sizeof(int))
+					{
+						return {EFormatStringSanStatus::DNeedsSmallerIntegerArg, CurArgPos};
+					}
 					else
 					{
 						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 1);
@@ -323,6 +331,10 @@ namespace UE::Core::Private
 					else if constexpr (!(TIsIntegralEnum_V<Arg> || std::is_integral_v<Arg>))
 					{
 						return {EFormatStringSanStatus::ZNeedsIntegerArg, CurArgPos};
+					}
+					else if (sizeof(Arg) != sizeof(size_t))
+					{
+						return {EFormatStringSanStatus::ZNeedsLargerIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -350,6 +362,10 @@ namespace UE::Core::Private
 					{
 						return {EFormatStringSanStatus::I64NeedsIntegerArg, CurArgPos};
 					}
+					else if (sizeof(Arg) != sizeof(int64))
+					{
+						return {EFormatStringSanStatus::I64NeedsLargerIntegerArg, CurArgPos};
+					}
 					else
 					{
 						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 4);
@@ -361,6 +377,10 @@ namespace UE::Core::Private
 						if constexpr (!(TIsIntegralEnum_V<Arg> || std::is_integral_v<Arg>))
 						{
 							return {EFormatStringSanStatus::LNeedsIntegerArg, CurArgPos};
+						}
+						else if (sizeof(Arg) > sizeof(long))
+						{
+							return {EFormatStringSanStatus::LNeedsSmallerIntegerArg, CurArgPos};
 						}
 						else
 						{
@@ -390,6 +410,10 @@ namespace UE::Core::Private
 					{
 						return {EFormatStringSanStatus::LLNeedsIntegerArg, CurArgPos};
 					}
+					else if (sizeof(Arg) != sizeof(long long))
+					{
+						return {EFormatStringSanStatus::LLNeedsLargerIntegerArg, CurArgPos};
+					}
 					else
 					{
 						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 3);
@@ -402,7 +426,14 @@ namespace UE::Core::Private
 						{
 							return {EFormatStringSanStatus::HNeedsIntegerArg, CurArgPos};
 						}
+						else if (sizeof(Arg) > sizeof(int))
+						{
+							return {EFormatStringSanStatus::HNeedsSmallerIntegerArg, CurArgPos};
+						}
+						else
+						{
 						return TCheckFormatString<CharType, Args...>::Check(false, CurArgPos + 1, Fmt + 2);
+					}
 					}
 					else if (Fmt[1] != (CharType)'h')
 					{
@@ -415,6 +446,10 @@ namespace UE::Core::Private
 					else if constexpr (!(TIsIntegralEnum_V<Arg> || std::is_integral_v<Arg>))
 					{
 						return {EFormatStringSanStatus::HHNeedsIntegerArg, CurArgPos};
+					}
+					else if (sizeof(Arg) > sizeof(int))
+					{
+						return {EFormatStringSanStatus::HHNeedsSmallerIntegerArg, CurArgPos};
 					}
 					else
 					{
@@ -527,3 +562,8 @@ namespace UE::Core
 	template <typename FmtType, typename... ArgTypes>
 	using TCheckedFormatString = ::UE::Core::Private::FormatStringSan::TCheckedFormatStringPrivate<FmtType, TIdentity_T<ArgTypes>...>;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Templates/Requires.h"
+#include "Traits/IsTEnumAsByte.h"
+#endif

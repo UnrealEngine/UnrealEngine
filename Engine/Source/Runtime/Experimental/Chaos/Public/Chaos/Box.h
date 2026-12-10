@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Templates/UnrealTemplate.h"
@@ -101,6 +102,7 @@ namespace Chaos
 			return Chaos::FImplicitObjectPtr(new TBox<T, d>(AABB.Min() * Scale, AABB.Max() * Scale, Margin * Scale.Min()));
 		}
 
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 		virtual FReal GetRadius() const override
 		{
 			return 0.0f;

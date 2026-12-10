@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/OverridableManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/PropertyNames.h"
+#include "UObject/UObjectDebugHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OverridableManager)
 
@@ -20,6 +22,9 @@ void FOverridableManager::Create()
 	if (!OverridableManager)
 	{
 		OverridableManager = new FOverridableManager();
+#if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
+		FUObjectDebugHelpers::RegisterOverridableManager(OverridableManager);
+#endif // !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
 	}
 }
 
@@ -388,12 +393,21 @@ void FOverridableManager::NotifyPropertyChange(const EPropertyNotificationType N
 #endif // WITH_EDITORONLY_DATA
 }
 
-EOverriddenPropertyOperation FOverridableManager::GetOverriddenPropertyOperation(TNotNull<UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation)
+EOverriddenPropertyOperation FOverridableManager::GetOverriddenPropertyOperation(TNotNull<const UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const FOverriddenPropertyNode** OutEndNode)
 {
+	if (bOutInheritedOperation)
+	{
+		*bOutInheritedOperation = false;
+	}
+	if (OutEndNode)
+	{
+		*OutEndNode = nullptr;
+	}
+
 #if WITH_EDITORONLY_DATA
 	if (const FOverriddenPropertySet* ThisObjectOverriddenProperties = Find(Object))
 	{
-		return ThisObjectOverriddenProperties->GetOverriddenPropertyOperation(PropertyIterator, bOutInheritedOperation);
+		return ThisObjectOverriddenProperties->GetOverriddenPropertyOperation(PropertyIterator, bOutInheritedOperation, OutEndNode);
 	}
 #endif // WITH_EDITORONLY_DATA
 	return EOverriddenPropertyOperation::None;

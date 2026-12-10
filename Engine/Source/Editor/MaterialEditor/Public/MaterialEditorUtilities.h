@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
 #include "EdGraph/EdGraphNode.h"
+#include "MaterialEditorActions.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
@@ -157,6 +159,12 @@ public:
 	/** Gets the number of selected nodes on this graph */
 	static UE_API int32 GetNumberOfSelectedNodes(const class UEdGraph* Graph);
 
+	/** Gets the set of selected node objects on this graph. */
+	static UE_API TSet<UObject*> GetSelectedNodes(const class UEdGraph* Graph);
+
+	/** Returns true if the given material expression can be converted to the specified target via the convert commands. */
+	static UE_API bool CanConvertExpression(const UMaterialExpression* Expression, EMaterialEditorConvertTarget Target);
+
 	/**
 	 * Get all actions for placing material expressions
 	 *
@@ -260,6 +268,16 @@ public:
 	 * necessitates a refresh.  A redraw is useful when debug settings change that may affect post process material viewports.
 	 */
 	static UE_API void RefreshPostProcessPreviewMaterials(UMaterialInterface* ExcludeMaterialInterface, bool bRedrawOnly = false);
+
+	/**
+	 * Prepares the given Material Function expressions to be used for previewing.
+	 */
+	static UE_API void SetupMFExpressionsForPreview(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, TObjectPtr<UMaterial> ParentMaterial);
+
+	/**
+	 *  Returns the expression that should be currently previewed or nullptr if none available.
+	 */
+	static UE_API class UMaterialExpressionFunctionOutput* GetCurrentMFPreviewOutput(TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions);
 
 private:
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanPipeline.cpp: Vulkan device RHI implementation.
@@ -234,7 +235,7 @@ FVulkanPipeline::~FVulkanPipeline()
 #endif	
 	if (Pipeline != VK_NULL_HANDLE)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Pipeline, Pipeline);
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, Pipeline);
 		Pipeline = VK_NULL_HANDLE;
 	}
 	/* we do NOT own Layout !*/
@@ -1227,7 +1228,6 @@ FArchive& operator << (FArchive& Ar, FGfxPipelineDesc::FRenderTargets& RTs)
 FArchive& operator << (FArchive& Ar, FGfxPipelineDesc& Entry)
 {
 	// Modify VERSION if serialization changes
-	Ar << Entry.VertexInputKey;
 	Ar << Entry.RasterizationSamples;
 	Ar << Entry.Topology;
 
@@ -1237,6 +1237,7 @@ FArchive& operator << (FArchive& Ar, FGfxPipelineDesc& Entry)
 
 	Ar << Entry.VertexBindings;
 	Ar << Entry.VertexAttributes;
+	Ar << Entry.VertexStreamMask;
 	Ar << Entry.Rasterizer;
 
 	Ar << Entry.DepthStencil;
@@ -1566,7 +1567,8 @@ void FVulkanPipelineStateCacheManager::CreateEmptyFragmentStageLibrary()
 		ZeroVulkanStruct(ModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
 		ZeroVulkanStruct(ShaderStageCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
 
-		FVulkanPixelShader* PixelShader = ResourceCast(TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)).GetPixelShader());
+		FVulkanPixelShader* PixelShader = ResourceCast(TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIShaderPlatform)).GetPixelShader());
+
 		SpirvCode = PixelShader->GetSpirvCode().GetCodeView();
 		PixelShader->GetEntryPoint(EntryPoint, 24);
 
@@ -1787,7 +1789,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	const FGfxPipelineDesc* GfxEntry = &PSO->Desc;
 	if (Shaders[ShaderStage::Pixel] == nullptr && !FVulkanPlatform::SupportsNullPixelShader())
 	{
-		Shaders[ShaderStage::Pixel] = ResourceCast(TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIFeatureLevel)).GetPixelShader());
+		Shaders[ShaderStage::Pixel] = ResourceCast(TShaderMapRef<FNULLPS>(GetGlobalShaderMap(GMaxRHIShaderPlatform)).GetPixelShader());
 	}
 
 	TRefCountPtr<FVulkanShaderModule> ShaderModules[ShaderStage::NumGraphicsStages];
@@ -2560,6 +2562,8 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 		{
 			OutGfxEntry->VertexAttributes[Index].ReadFrom(VBInfo.pVertexAttributeDescriptions[Index]);
 		}
+
+		OutGfxEntry->VertexStreamMask = VertexInputState.GetBindingsMask();
 	}
 
 	const TArray<FVulkanDescriptorSetsLayout::FSetLayout>& Layouts = DescriptorSetLayoutInfo.GetLayouts();
@@ -3363,23 +3367,30 @@ void FVulkanPipelineStateCacheManager::LRUAdd(FVulkanGraphicsPipelineState* PSO)
 
 void FVulkanPipelineStateCacheManager::LRUTouch(FVulkanGraphicsPipelineState* PSO)
 {
-	FScopeLock Lock(&LRUCS);
-	check(!bUseLRU || ((PSO->GetVulkanPipeline() == 0) == (PSO->LRUNode == 0)));
-
-	if(PSO->LRUNode)
 	{
-		check(PSO->GetVulkanPipeline());
-		if(PSO->LRUNode != LRU.GetHead())
+		FScopeLock Lock(&LRUCS);
+		check(!bUseLRU || ((PSO->GetVulkanPipeline() == 0) == (PSO->LRUNode == 0)));
+		if (PSO->LRUNode) 
 		{
-			LRU.RemoveNode(PSO->LRUNode, false);
-			LRU.AddHead(PSO->LRUNode);
+			check(PSO->GetVulkanPipeline());
+			if (PSO->LRUFrame != GFrameNumberRenderThread && PSO->LRUNode != LRU.GetHead()) // no need to do the touch multiple times per frame.
+			{
+				LRU.RemoveNode(PSO->LRUNode, false);
+				LRU.AddHead(PSO->LRUNode);
+			}
+			PSO->LRUFrame = GFrameNumberRenderThread;
+			return;
 		}
-		PSO->LRUFrame = GFrameNumberRenderThread;
 	}
-	else
+	
+
 	{
+		// lru cold, we must create the PSO, this may involve retiring an old PSO so we must hold both locks in the correct order (gfxpso->lrucs)
+		FScopeLock MapLock(&GraphicsPSOLockedCS);
+		FScopeLock LRULock(&LRUCS);
+
 		PSO->LRUFrame = GFrameNumberRenderThread;
-		if(!PSO->GetVulkanPipeline())
+		if(!PSO->LRUNode && !PSO->GetVulkanPipeline())
 		{
 			// Create the pipeline
 			double BeginTime = FPlatformTime::Seconds();
@@ -3423,7 +3434,7 @@ void FVulkanGraphicsPipelineState::DeleteVkPipeline(bool bImmediate)
 		}
 		else
 		{
-			Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Pipeline, VulkanPipeline);
+			Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, VulkanPipeline);
 		}
 		VulkanPipeline = VK_NULL_HANDLE;
 	}

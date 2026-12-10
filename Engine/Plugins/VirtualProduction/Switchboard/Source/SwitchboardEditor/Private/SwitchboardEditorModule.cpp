@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SwitchboardEditorModule.h"
 
@@ -152,12 +153,31 @@ void FSwitchboardEditorModule::ShutdownModule()
 
 bool FSwitchboardEditorModule::LaunchSwitchboard(const FString& Arguments)
 {
+	const FString VirtualEnvironmentPath = GetDefault<USwitchboardEditorSettings>()->VirtualEnvironmentPath.Path;
 	const FString ScriptArgs = FString::Printf(TEXT("\"%s\" %s"),
-		*GetDefault<USwitchboardEditorSettings>()->VirtualEnvironmentPath.Path,
+		*VirtualEnvironmentPath,
 		*Arguments
 	);
 
-	return RunProcess(GetSbExePath(), ScriptArgs);
+	uint32 ScriptProcessId = 0;
+	if (!RunProcess(GetSbExePath(), ScriptArgs, &ScriptProcessId))
+	{
+		return false;
+	}
+
+	LaunchedSwitchboards.Add({ ScriptProcessId, GetSbInterpreterPath(VirtualEnvironmentPath) });
+	return true;
+}
+
+FString FSwitchboardEditorModule::GetSbInterpreterPath(const FString& VirtualEnvironmentPath)
+{
+	return UE::Switchboard::Private::ConcatPaths(VirtualEnvironmentPath,
+#if PLATFORM_WINDOWS
+		TEXT("Scripts"), TEXT("pythonw.exe")
+#else
+		TEXT("bin"), TEXT("python3")
+#endif
+	);
 }
 
 bool FSwitchboardEditorModule::CompileSwitchboardListener() const
@@ -197,7 +217,14 @@ bool FSwitchboardEditorModule::LaunchListener()
 	const FString ListenerPath = GetDefault<USwitchboardEditorSettings>()->GetListenerPlatformPath();
 	const FString ListenerArgs = GetDefault<USwitchboardEditorSettings>()->ListenerCommandlineArguments;
 
-	return RunProcess(ListenerPath, ListenerArgs);
+	uint32 ListenerProcessId = 0;
+	if (!RunProcess(ListenerPath, ListenerArgs, &ListenerProcessId))
+	{
+		return false;
+	}
+
+	LaunchedListeners.Add({ ListenerProcessId, ListenerPath });
+	return true;
 }
 
 bool FSwitchboardEditorModule::CreateNewConfig(const FSwitchboardNewConfigUserOptions& NewConfigUserOptions)
@@ -276,12 +303,11 @@ bool FSwitchboardEditorModule::CreateNewConfig(const FSwitchboardNewConfigUserOp
 	return LaunchSwitchboard(Arguments);
 }
 
-bool FSwitchboardEditorModule::RunProcess(const FString& InExe, const FString& InArgs)
+bool FSwitchboardEditorModule::RunProcess(const FString& InExe, const FString& InArgs, uint32* OutProcessId)
 {
 	const bool bLaunchDetached = false;
 	const bool bLaunchHidden = false;
 	const bool bLaunchReallyHidden = false;
-	uint32* OutProcessId = nullptr;
 	const int32 PriorityModifier = 0;
 	const TCHAR* WorkingDirectory = nullptr;
 	void* PipeWriteChild = nullptr;

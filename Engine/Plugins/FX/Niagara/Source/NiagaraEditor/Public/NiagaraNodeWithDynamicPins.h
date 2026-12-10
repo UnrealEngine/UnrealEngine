@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,8 +52,11 @@ public:
 	/** Convenience method to determine whether this Node is a Map Get or Map Set when adding a parameter through the parameter panel. */
 	virtual EEdGraphPinDirection GetPinDirectionForNewParameters() { return EEdGraphPinDirection::EGPD_MAX; };
 
-	/** Virtual functions to allow for custom actions in Add Pin menus. */
-	virtual void CollectAddPinActions(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin)const {}
+	/**
+	Virtual functions to allow for custom actions in Add Pin menus.
+	Return true to add the default types, false to only allows those that were part of this function
+	*/
+	virtual bool CollectAddPinActions(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin) const { return true; }
 
 protected:
 	virtual bool AllowDynamicPins() const { return true; }

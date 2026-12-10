@@ -1,17 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewportInteractions/SKMModelingToolsGeometryDoubleClickSelection.h"
 
-#include "Commands/ModifyGeometrySelectionCommand.h"
-#include "Components/PrimitiveComponent.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "Selection/GeometrySelectionManager.h"
-#include "Selections/GeometrySelection.h"
-#include "ToolContextInterfaces.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
-
-#define LOCTEXT_NAMESPACE "SKMModelingToolsGeometryDoubleClickSelection"
 
 TOptional<FInputCapturePriority> USkeletalMeshModelingToolsGeometryDoubleClickBehavior::GetCapturePriority(
 	UE::Editor::ViewportInteractions::EInputStage Stage,
@@ -61,85 +56,31 @@ void USkeletalMeshModelingToolsGeometryDoubleClickSelection::OnClickUp(const FIn
 		return;
 	}
 
-	const bool bShift = IsShiftDown();
-	const bool bCtrl  = IsCtrlDown();
-
-	IToolsContextTransactionsAPI* TransactionsAPI = SelectionManager->GetTransactionsAPI();
-
-	if (bCtrl)
+	// Same gestures as UDynamicMeshElementSelectionMechanic, which handles element selection inside tools
+	using namespace UE::Geometry;
+	FGeometrySelectionUpdateConfig IslandConfig;
+	IslandConfig.ChangeType = EGeometrySelectionChangeType::Replace;
+	if (IsCtrlDown())
 	{
-		UPrimitiveComponent* const EditingComponent = GetEditingComponent ? GetEditingComponent() : nullptr;
-		if (!EditingComponent)
+		IslandConfig.ChangeType = EGeometrySelectionChangeType::Remove;
+	}
+	else if (IsShiftDown())
+	{
+		// The first click of the double-click selected the last clicked element
+		FGeometrySelectionUpdateResult LoopResult;
+		SelectionManager->UpdateSelectionViaLoop(LoopResult);
+		if (LoopResult.bSelectionModified)
 		{
 			return;
 		}
-
-		UE::Geometry::FGeometrySelection PriorSelection;
-		SelectionManager->GetSelectionForComponent(EditingComponent, PriorSelection);
-
-		if (TransactionsAPI)
-		{
-			TransactionsAPI->BeginUndoTransaction(LOCTEXT("RemoveConnectedIslandTransaction", "Remove Connected Island"));
-		}
-
-		UE::Geometry::FGeometrySelectionUpdateConfig ReplaceConfig;
-		ReplaceConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Replace;
-		UE::Geometry::FGeometrySelectionUpdateResult Result;
-		SelectionManager->UpdateSelectionViaRaycast(InClickPos.WorldRay, ReplaceConfig, Result);
-
-		UModifyGeometrySelectionCommand_ExpandToConnected* ExpandCommand =
-			NewObject<UModifyGeometrySelectionCommand_ExpandToConnected>(SelectionManager.Get());
-		SelectionManager->ExecuteSelectionCommand(ExpandCommand);
-
-		UE::Geometry::FGeometrySelection IslandSelection;
-		SelectionManager->GetSelectionForComponent(EditingComponent, IslandSelection);
-
-		UE::Geometry::FGeometrySelection FinalSelection = PriorSelection;
-		for (uint64 IslandElement : IslandSelection.Selection)
-		{
-			FinalSelection.Selection.Remove(IslandElement);
-		}
-		SelectionManager->SetSelectionForComponent(EditingComponent, FinalSelection);
-
-		if (TransactionsAPI)
-		{
-			TransactionsAPI->EndUndoTransaction();
-		}
-		return;
+		IslandConfig.ChangeType = EGeometrySelectionChangeType::Add;
 	}
 
-	UE::Geometry::FGeometrySelectionUpdateConfig UpdateConfig;
-	UpdateConfig.ChangeType = bShift
-		? UE::Geometry::EGeometrySelectionChangeType::Add
-		: UE::Geometry::EGeometrySelectionChangeType::Replace;
-
-	if (TransactionsAPI)
-	{
-		TransactionsAPI->BeginUndoTransaction(
-			bShift
-				? LOCTEXT("AddConnectedIslandTransaction", "Add Connected Island")
-				: LOCTEXT("SelectConnectedIslandTransaction", "Select Connected Island"));
-	}
-
-	UE::Geometry::FGeometrySelectionUpdateResult Result;
-	SelectionManager->UpdateSelectionViaRaycast(InClickPos.WorldRay, UpdateConfig, Result);
-
-	UModifyGeometrySelectionCommand_ExpandToConnected* ExpandCommand =
-		NewObject<UModifyGeometrySelectionCommand_ExpandToConnected>(SelectionManager.Get());
-	SelectionManager->ExecuteSelectionCommand(ExpandCommand);
-
-	if (TransactionsAPI)
-	{
-		TransactionsAPI->EndUndoTransaction();
-	}
+	FGeometrySelectionUpdateResult IslandResult;
+	SelectionManager->UpdateSelectionViaIslandRaycast(InClickPos, IslandConfig, IslandResult);
 }
 
-void USkeletalMeshModelingToolsGeometryDoubleClickSelection::BindSelection(
-	UGeometrySelectionManager* InSelectionManager,
-	TFunction<UPrimitiveComponent*()> InGetEditingComponent)
+void USkeletalMeshModelingToolsGeometryDoubleClickSelection::BindSelectionManager(UGeometrySelectionManager* InSelectionManager)
 {
 	SelectionManager = InSelectionManager;
-	GetEditingComponent = MoveTemp(InGetEditingComponent);
 }
-
-#undef LOCTEXT_NAMESPACE

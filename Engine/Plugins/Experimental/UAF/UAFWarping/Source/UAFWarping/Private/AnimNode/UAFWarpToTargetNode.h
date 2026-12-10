@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
+#include "Module/UAFMeshTransformComponent.h"
+#include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 
 #include "UAFWarpToTargetNode.generated.h"
 
@@ -23,32 +26,25 @@ struct FUAFWarpToTargetPostAnimOp : public FUAFAnimOp
 
 	virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
-	TWeakObjectPtr<const UObject> HostObject;
-
 	FTransform RootBoneTransform = FTransform::Identity;
 	FTransform TargetRootBoneTransform = FTransform::Identity;
 };
 
 USTRUCT(DisplayName = "Warp To Target")
-struct FUAFWarpToTargetData : public FUAFModifierAnimNodeData
+struct FUAFWarpToTargetNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	// @TODO Temp / try to remove this. Shouldn't have to feed as argument
-	// Last root bone transform sampled
-	UPROPERTY(EditAnywhere, Category = Evaluation)
-	FBindableTransform RootBoneTransform;
-
-	UPROPERTY(EditAnywhere, Category = Evaluation)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableTransform TargetRootBoneTransform;
 
 	// FUAFAnimNodeData impl
 	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 };
 
-struct FUAFWarpToTargetNode : FUAFModifierAnimNode
+struct FUAFWarpToTargetNode : FUAFModifierAnimNode, IUAFNodeComponentCaches<FUAFMeshTransformComponent>
 {
-	FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, const FUAFWarpToTargetData& InData);
+	FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, const FUAFWarpToTargetNodeDesc& InData);
 
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
@@ -58,7 +54,7 @@ struct FUAFWarpToTargetNode : FUAFModifierAnimNode
 #endif
 private:
 	FUAFWarpToTargetPostAnimOp PostAnimOp;
-	const FUAFWarpToTargetData* Data = nullptr;
+	const FUAFWarpToTargetNodeDesc& Data;
 };
 
 } // namespace UE::UAF

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Shader.cpp: Shader implementation.
@@ -18,6 +19,7 @@
 #include "ShaderSerialization.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "VertexFactory.h"
+#include "Serialization/MemoryWriter.h"
 
 static EShaderPermutationFlags GetCurrentShaderPermutationFlags()
 {
@@ -280,7 +282,7 @@ void FShaderMapBase::UnfreezeContent()
 
 #define CHECK_SHADERMAP_DEPENDENCIES (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
-bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
+bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedShaderMapContentHash)
 {
 	FArchive& Ar = Ctx.GetMainArchive();
 	LLM_SCOPE(ELLMTag::Shaders);
@@ -303,6 +305,15 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 
 			FMemoryImageResult MemoryImageResult;
 			MemoryImage.Flatten(MemoryImageResult, true);
+
+			if (OutCookedShaderMapContentHash && Ar.IsCooking())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapBase::ComputeCookedShaderMapContentHash);
+
+				TMemoryHasher<FXxHash64Builder, FXxHash64> Hasher;
+				MemoryImageResult.SaveToArchive(Hasher);
+				*OutCookedShaderMapContentHash = Hasher.Finalize().Hash;
+			}
 
 			MemoryImageResult.SaveToArchive(Ar);
 		}
@@ -507,7 +518,11 @@ static uint16 MakeShaderHash(const FHashedName& TypeName, int32 PermutationId)
 }
 
 FShaderMapContent::FShaderMapContent(EShaderPlatform InPlatform)
-	: ShaderHash(128u), ShaderPlatformName(FDataDrivenShaderPlatformInfo::GetName(InPlatform))
+	: ShaderHash(128u)
+	, ShaderPlatformName(FDataDrivenShaderPlatformInfo::GetName(InPlatform))
+#if WITH_EDITORONLY_DATA
+	, bSorted(false)
+#endif // WITH_EDITORONLY_DATA
 {}
 
 FShaderMapContent::~FShaderMapContent()
@@ -603,12 +618,10 @@ FShaderPipeline* FShaderMapContent::FindOrAddShaderPipeline(FShaderPipeline* Pip
 	return Pipeline;
 }
 
-/**
- * Removes the shader of the given type from the shader map
- * @param Type Shader type to remove the entry for
- */
-void FShaderMapContent::RemoveShaderTypePermutaion(const FHashedName& TypeName, int32 PermutationId)
+TSet<FShaderHash> FShaderMapContent::RemoveShaderTypePermutation(const FHashedName& TypeName, int32 PermutationId)
 {
+	TSet<FShaderHash> RemovedShaders;
+
 	const uint16 Hash = MakeShaderHash(TypeName, PermutationId);
 
 	for (uint32 Index = ShaderHash.First(Hash); ShaderHash.IsValid(Index); Index = ShaderHash.Next(Index))
@@ -616,6 +629,7 @@ void FShaderMapContent::RemoveShaderTypePermutaion(const FHashedName& TypeName, 
 		FShader* Shader = Shaders[Index].GetChecked();
 		if (ShaderTypes[Index] == TypeName && ShaderPermutations[Index] == PermutationId)
 		{
+			RemovedShaders.Add(Shader->GetOutputHash());
 			DeleteObjectFromLayout(Shader);
 
 			// Replace the shader we're removing with the last shader in the list
@@ -640,6 +654,8 @@ void FShaderMapContent::RemoveShaderTypePermutaion(const FHashedName& TypeName, 
 			break;
 		}
 	}
+
+	return RemovedShaders;
 }
 
 void FShaderMapContent::RemoveShaderPipelineType(const FShaderPipelineType* ShaderPipelineType)
@@ -965,20 +981,17 @@ struct FSortedShaderEntry
 	}
 };
 
-void FShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
+void FShaderMapContent::Finalize(FShaderMapResourceCode* Code)
 {
 	check(Code);
 
-	for (FShader* Shader : Shaders)
-	{
-		Shader->Finalize(Code);
-	}
+	// Finalize should be called after sorting, so shaders are sorted when their ResourceIndex is assigned
+	SortShaders();
+	FinalizeShaders(Code);
+}
 
-	for (FShaderPipeline* Pipeline : ShaderPipelines)
-	{
-		Pipeline->Finalize(Code);
-	}
-
+void FShaderMapContent::SortShaders() 
+{
 	// Sort the shaders by type/permutation, so they are consistently ordered
 	TArray<FSortedShaderEntry> SortedEntries;
 	SortedEntries.Empty(Shaders.Num());
@@ -1012,6 +1025,29 @@ void FShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
 
 	Shaders = MoveTemp(NewShaders);
 	ShaderHash = MoveTemp(NewShaderHash);
+
+#if WITH_EDITORONLY_DATA
+	bSorted = true;
+#endif
+}
+
+
+void FShaderMapContent::FinalizeShaders(FShaderMapResourceCode* Code)
+{
+	check(Code);
+#if WITH_EDITORONLY_DATA
+	checkf(bSorted, TEXT("Finalize called on unsorted ShaderMap content. This can lead to invalid ResourceIndex values."));
+#endif
+
+	for (FShader* Shader : Shaders)
+	{
+		Shader->Finalize(Code);
+	}
+
+	for (FShaderPipeline* Pipeline : ShaderPipelines)
+	{
+		Pipeline->Finalize(Code);
+	}
 }
 
 void FShaderMapContent::Empty()

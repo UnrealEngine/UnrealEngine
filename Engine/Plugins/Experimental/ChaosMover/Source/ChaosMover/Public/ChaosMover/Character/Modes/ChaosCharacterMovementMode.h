@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,8 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 
 #include "ChaosCharacterMovementMode.generated.h"
+
+#define UE_API CHAOSMOVER_API
 
 namespace Chaos
 {
@@ -21,73 +24,58 @@ enum class ECharacterMoverFrictionOverrideMode : uint8
 };
 
 /**
- * Base class for all Chaos character movement modes
+ * Base class for non-composite character movement modes.
+ *
+ * Implements IChaosCharacterFloorInterface, IChaosCharacterOrientationInterface,
+ * IChaosCharacterConstraintInterface, and IChaosMotionParametersInterface directly
+ * on the mode. Simulation behaviors (floor sweep, constraint, velocity reconciliation)
+ * trigger automatically via the behavior registry when this mode is active.
  */
 UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class UChaosCharacterMovementMode :	public UChaosMovementMode,
-									public IChaosCharacterMovementModeInterface,
-									public IChaosCharacterConstraintMovementModeInterface,
-									public IChaosPreSimulationTickInterface,
-									public IChaosPostSimulationTickInterface
+class UChaosCharacterMovementMode
+	: public UChaosMovementMode
+	, public IChaosCharacterFloorInterface
+	, public IChaosCharacterOrientationInterface
+	, public IChaosCharacterConstraintInterface
+	, public IChaosMotionParametersInterface
 {
 	GENERATED_BODY()
 
 public:
-	CHAOSMOVER_API UChaosCharacterMovementMode(const FObjectInitializer& ObjectInitializer);
+	UE_API UChaosCharacterMovementMode(const FObjectInitializer& ObjectInitializer);
 
-	CHAOSMOVER_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
 
-	// IChaosPreSimulationTickInterface
-	CHAOSMOVER_API virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) override;
+	UE_API virtual void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const override;
 
-	// IChaosPostSimulationTickInterface
-	CHAOSMOVER_API virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) override;
+	// IChaosCharacterFloorInterface
+	virtual float GetExpectedFloorDistance() const override { return TargetHeight; }
+	virtual float GetGroundQueryRadius() const override { return QueryRadius; }
+	UE_API virtual float GetMaxWalkSlopeCosine() const override;
 
-	// IChaosCharacterConstraintMovementModeInterface
-	virtual bool ShouldEnableConstraint() const override
-	{
-		return true;
-	}
+	// IChaosCharacterOrientationInterface
+	virtual bool ShouldCharacterRemainUpright() const override { return bShouldCharacterRemainUpright; }
+	virtual void SetShouldCharacterRemainUpright(bool bInValue) override { bShouldCharacterRemainUpright = bInValue; }
 
-	CHAOSMOVER_API virtual void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const override;
+	// IChaosCharacterConstraintInterface
+	virtual bool ShouldEnableConstraint() const override { return true; }
+	UE_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
+	virtual float GetTargetHeight() const override { return TargetHeight; }
 
-	CHAOSMOVER_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
-
-	// IChaosCharacterMovementModeInterface
-	virtual float GetTargetHeight() const override
-	{
-		return TargetHeight;
-	}
-
-	virtual float GetGroundQueryRadius() const override
-	{
-		return QueryRadius;
-	}
-
-	CHAOSMOVER_API virtual float GetMaxWalkSlopeCosine() const override;
-
-	virtual bool ShouldCharacterRemainUpright() const override
-	{
-		return bShouldCharacterRemainUpright;
-	}
-
-	CHAOSMOVER_API virtual float GetMaxSpeed() const override;
-	CHAOSMOVER_API virtual void OverrideMaxSpeed(float Value) override;
-	CHAOSMOVER_API virtual void ClearMaxSpeedOverride() override;
-
-	CHAOSMOVER_API virtual float GetAcceleration() const override;
-	CHAOSMOVER_API virtual void OverrideAcceleration(float Value) override;
-	CHAOSMOVER_API virtual void ClearAccelerationOverride() override;
-
-	// Updates the floor result in the blackboard
-	CHAOSMOVER_API virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const override;
+	// IChaosMotionParametersInterface
+	UE_API virtual float GetMaxSpeed() const override;
+	UE_API virtual void OverrideMaxSpeed(float Value) override;
+	UE_API virtual void ClearMaxSpeedOverride() override;
+	UE_API virtual float GetAcceleration() const override;
+	UE_API virtual void OverrideAcceleration(float Value) override;
+	UE_API virtual void ClearAccelerationOverride() override;
 
 protected:
-	CHAOSMOVER_API void SetTargetHeightOverride(float InTargetHeight);
-	CHAOSMOVER_API void ClearTargetHeightOverride();
+	UE_API void SetTargetHeightOverride(float InTargetHeight);
+	UE_API void ClearTargetHeightOverride();
 
-	CHAOSMOVER_API void SetQueryRadiusOverride(float InQueryRadius);
-	CHAOSMOVER_API void ClearQueryRadiusOverride();
+	UE_API void SetQueryRadiusOverride(float InQueryRadius);
+	UE_API void ClearQueryRadiusOverride();
 
 	TWeakObjectPtr<const class USharedChaosCharacterMovementSettings> SharedSettingsWeakPtr;
 
@@ -108,8 +96,8 @@ protected:
 	bool bShouldCharacterRemainUpright = true;
 
 	/**
-	 * Optional override target height for the character (the desired distance from the center of the capsule to the floor).
-	 * If left blank, the -Z offset of the owning character's skeletal mesh comp will be used automatically.
+	 * Optional override for target height (the desired distance from the capsule center to the floor).
+	 * If unset, the -Z offset of the owning character's skeletal mesh comp is used automatically.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Constraint Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
 	TOptional<float> TargetHeightOverride;
@@ -129,3 +117,5 @@ private:
 	TOptional<float> MaxSpeedOverride;
 	TOptional<float> AccelerationOverride;
 };
+
+#undef UE_API

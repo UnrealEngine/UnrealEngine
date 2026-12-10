@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -81,8 +82,16 @@ concept CAllowsIsLockShared = requires(MutexType& M)
 template <typename LockType>
 struct TTransactionallySafeMutex
 {
-	TTransactionallySafeMutex() : State(UE::Private::TransactionallySafeMutexPool::New<FState>())
+	TTransactionallySafeMutex()
 	{
+		if constexpr (sizeof(FState) <= UE::Private::TransactionallySafeMutexPool::PooledObjectSize)
+		{
+			State = UE::Private::TransactionallySafeMutexPool::New<FState>();
+		}
+		else
+		{
+			State = new FState();
+		}
 	}
 
 	~TTransactionallySafeMutex()
@@ -216,48 +225,27 @@ private:
 
 	void LockWithinTransaction()
 	{
-		if (AutoRTFM::IsClosed())
-		{
-			// We explicitly extend the lifetime of `State` here, in case `this` lives on the
-			// stack and ends up being overwritten before the on-abort is hit.
-			State->Acquire();
-
-			UE_AUTORTFM_OPEN
-			{
-				State->LockTransactionalLock();
-			};
-
-			UE_AUTORTFM_ONABORT(State = this->State)
-			{
-				State->UnlockTransactionalLock();
-			};
-
-			State->ReleaseOnCommit();
-		}
-		else
+		UE_AUTORTFM_OPEN
 		{
 			State->LockTransactionalLock();
-		}
+		};
+
+		// We explicitly extend the lifetime of `State` here, in case `this` lives on the
+		// stack and ends up being overwritten before the on-abort is hit.
+		UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
+		{
+			State->UnlockTransactionalLock();
+		};
 	}
 
 	void UnlockWithinTransaction()
 	{
-		if (AutoRTFM::IsClosed())
-		{
-			// We explicitly extend the lifetime of `State` here, in case `this` lives on the
-			// stack and ends up being overwritten before the on-commit is hit.
-			State->Acquire();
-
-			UE_AUTORTFM_ONCOMMIT(State = this->State)
-			{
-				State->UnlockTransactionalLock();
-				State->ReleaseImmediately();
-			};
-		}
-		else
+		// We explicitly extend the lifetime of `State` here, in case `this` lives on the
+		// stack and ends up being overwritten before the on-commit is hit.
+		UE_AUTORTFM_ONCOMMIT(State = FCaptureWithReference(this->State))
 		{
 			State->UnlockTransactionalLock();
-		}
+		};
 	}
 
 	[[nodiscard]] bool TryLockWithinTransaction()
@@ -284,14 +272,10 @@ private:
 			// anything with the count or lock.
 			if (LockTaken)
 			{
-				State->Acquire();
-
-				UE_AUTORTFM_ONABORT(State = this->State)
+				UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
 				{
 					State->UnlockTransactionalLock();
 				};
-
-				State->ReleaseOnCommit();
 			}
 		}
 
@@ -305,11 +289,14 @@ private:
 		uint32 RefCount = 1;
 
 		FState() = default;
-		~FState()
+
+		AUTORTFM_DISABLE ~FState()
 		{
 			checkSlow(RefCount == 0);
 			ensure(0 == TransactionalLockCount);
 		}
+
+		UE_NONCOPYABLE(FState)
 
 		AUTORTFM_DISABLE void LockTransactionalLock()
 		{
@@ -356,10 +343,81 @@ private:
 			RefCount -= 1;
 			if (RefCount == 0)
 			{
-				UE::Private::TransactionallySafeMutexPool::Delete(this);
+				if constexpr (sizeof(FState) <= UE::Private::TransactionallySafeMutexPool::PooledObjectSize)
+				{
+					UE::Private::TransactionallySafeMutexPool::Delete(this);
+				}
+				else
+				{
+					delete this;
+				}
 			}
 		}
+
+		// Helper class to allow lambda captures to directly manage state refcounts.
+		struct AUTORTFM_OPEN FCaptureWithReference final
+		{
+			FCaptureWithReference(FState* InState) : State(InState)
+			{
+				State->Acquire();
+			}
+			~FCaptureWithReference()
+			{
+				if (State)
+				{
+					State->ReleaseImmediately();
+				}
+			}
+			FCaptureWithReference(FCaptureWithReference&& Other)
+			{
+				// Move semantics: clear the other State to prevent double-release.
+				State = Other.State;
+				Other.State = nullptr;
+			}
+			FCaptureWithReference& operator=(FCaptureWithReference&& Other)
+			{
+				if (LIKELY(State != Other.State))
+				{
+					if (UNLIKELY(State))
+					{
+						State->ReleaseImmediately();
+					}
+					State = Other.State;
+					Other.State = nullptr;
+				}
+				return *this;
+			}
+			FCaptureWithReference(const FCaptureWithReference& Other)
+			{
+				// Copy semantics: an extra reference now exists.
+				if (LIKELY(Other.State))
+				{
+					Other.State->Acquire();
+				}
+				State = Other.State;
+			}
+			FCaptureWithReference& operator=(const FCaptureWithReference& Other)
+			{
+				if (LIKELY(Other.State))
+				{
+					Other.State->Acquire();
+				}
+				if (UNLIKELY(State))
+				{
+					State->ReleaseImmediately();
+				}
+				State = Other.State;
+				return *this;
+			}
+			UE_REWRITE FState* operator->()
+			{
+				return State;
+			}
+			FState* State = nullptr;
+		};
 	};
+
+	using FCaptureWithReference = typename FState::FCaptureWithReference;
 
 	FState* State = nullptr;
 };

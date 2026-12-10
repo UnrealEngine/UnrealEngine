@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/PCGGraphCompiler.h"
 
@@ -345,7 +346,11 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 					check(InboundEdge->OutputPin == InputPin);
 					if (FPCGTaskId* InboundId = IdMapping.Find(InboundEdge->InputPin->Node))
 					{
-						Task.Inputs.Emplace(*InboundId, InboundEdge->InputPin->Properties, InputPin->Properties, !bIsDatalessPin);
+						FPCGGraphTaskInput& TaskInput = Task.Inputs.Emplace_GetRef(*InboundId, InboundEdge->InputPin->Properties, InputPin->Properties, !bIsDatalessPin);
+						
+						// Verify if the input can be stolen or not
+						const UPCGSettings* NodeSettings = InboundEdge->InputPin->Node ? InboundEdge->InputPin->Node->GetSettings() : nullptr;
+						TaskInput.bIsUsedMultipleTimes = NodeSettings && !NodeSettings->CanStealOutputData();
 					}
 					else
 					{
@@ -1497,7 +1502,7 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 				// By definition, if we cross a boundary, then an input will be used multiple times.
 				const FPCGGraphTask* InputTask = CompiledTasks.IsValidIndex(TaskInput.TaskId) ? &CompiledTasks[TaskInput.TaskId] : nullptr;
 				const bool bCrossBoundaries = InputTask && InputTask->IsGridLinkage();
-				TaskInput.bIsUsedMultipleTimes = bCrossBoundaries;
+				TaskInput.bIsUsedMultipleTimes |= bCrossBoundaries;
 				SeenInputs.Emplace(std::move(InputOrigin));
 			}
 		}

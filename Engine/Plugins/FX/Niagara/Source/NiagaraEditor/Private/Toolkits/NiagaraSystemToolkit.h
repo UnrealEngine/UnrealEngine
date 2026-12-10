@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -127,7 +128,9 @@ public:
 
 	bool HasSystem() const { return SystemToolkitMode == ESystemToolkitMode::System && System != nullptr; }
 
-	FAssetData GetEditedAsset() const; 
+	UNiagaraSystem* GetSystem() const { return System; }
+
+	FAssetData GetEditedAsset() const;
 
 	const TArray<UObject*>& GetObjectsBeingEdited() const;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Frame/MainFrameActions.h"
@@ -91,7 +92,8 @@ FMainFrameCommands::FMainFrameCommands()
 void FMainFrameCommands::RegisterCommands()
 {
 	// Some commands cannot be processed in a commandlet or if the editor is started without a project
-	if ( !IsRunningCommandlet() && FApp::HasProjectName() && !IsRunningDedicatedServer())
+	// The check is about the Slate application, not commandlets: UnrealConsole runs editor code with neither
+	if ( FSlateApplication::IsInitialized() && FApp::HasProjectName() && !IsRunningDedicatedServer())
 	{
 		// The global action list was created at static initialization time. Create a handler for otherwise unhandled keyboard input to route key commands through this list.
 		FSlateApplication::Get().SetUnhandledKeyDownEventHandler( FOnKeyEvent::CreateStatic( &FMainFrameActionCallbacks::OnUnhandledKeyDownEvent ) );

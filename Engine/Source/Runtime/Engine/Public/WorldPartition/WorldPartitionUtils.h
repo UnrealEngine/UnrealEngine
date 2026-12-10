@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,6 +12,7 @@
 #include "Memory/MemoryView.h"
 
 class UWorld;
+class FText;
 class UWorldPartition;
 class IWorldPartitionCell;
 class FWorldPartitionCookPackageContext;
@@ -32,7 +34,11 @@ struct FWorldPartitionUtils
 		ENGINE_API FSimulateCookedSession(UWorld* InWorld, const FSimulateCookSessionParams& Params = FSimulateCookSessionParams());
 		ENGINE_API ~FSimulateCookedSession();
 
-		bool IsValid() const { return !!CookContext; }
+		/** Whether the cook simulation ran and gathered the packages to cook. */
+		bool IsValid() const { return bSimulationSucceeded; }
+
+		/** Returns whether a cook of the World Partition can be simulated, with the reason when it can't. */
+		static ENGINE_API bool CanSimulateCook(const UWorldPartition* InWorldPartition, FText& OutReason);
 		ENGINE_API bool ForEachStreamingCells(TFunctionRef<void(const IWorldPartitionCell*)> Func);
 		ENGINE_API bool GetIntersectingCells(const TArray<FWorldPartitionStreamingQuerySource>& InSources, TArray<const IWorldPartitionCell*>& OutCells);
 
@@ -42,6 +48,7 @@ struct FWorldPartitionUtils
 		TArray<TObjectPtr<URuntimeHashExternalStreamingObjectBase>> InjectedStreamingObjects;
 		FWorldPartitionCookPackageContext* CookContext;
 		TWeakObjectPtr<UWorldPartition> WorldPartition;
+		bool bSimulationSucceeded = false;
 	};
 };
 

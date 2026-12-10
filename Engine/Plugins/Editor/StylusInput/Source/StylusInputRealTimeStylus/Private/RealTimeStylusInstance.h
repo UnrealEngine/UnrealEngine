@@ -1,9 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include <StylusInput.h>
 #include <Templates/UniquePtr.h>
+#include <atomic>
 
 #include <Windows/AllowWindowsPlatformTypes.h>
 	#include <Microsoft/COMPointer.h>
@@ -42,6 +44,9 @@ namespace UE::StylusInput::RealTimeStylus
 
 		virtual bool WasInitializedSuccessfully() const override;
 
+		void MarkReleased() { bIsReleased = true; }
+		bool IsReleased() const { return bIsReleased; }
+
 	private:
 		void EnablePlugin(EEventHandlerThread EventHandlerThread, IStylusInputEventHandler* EventHandler);
 		void DisablePlugin(EEventHandlerThread EventHandlerThread);
@@ -64,5 +69,6 @@ namespace UE::StylusInput::RealTimeStylus
 		FStylusInfoThreadSafeContainer StylusInfos;
 
 		bool bWasInitializedSuccessfully = true;
+		std::atomic<bool> bIsReleased = false;
 	};
 }

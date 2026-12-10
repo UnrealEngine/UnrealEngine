@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -46,8 +47,7 @@ public:
     virtual FString GetValueTypeName() const override { return InternalSpline.GetValueTypeName(); }
     virtual FString GetImplementationName() const override { return InternalSpline.GetImplementationName(); }
     virtual FInterval1f GetParameterSpace() const override { return InternalSpline.GetParameterSpace(); }
-    virtual void SetClosedLoop(bool bClosed) override { InternalSpline.SetClosedLoop(bClosed); }
-    virtual bool IsClosedLoop() const override { return InternalSpline.IsClosedLoop(); }
+    virtual TArray<float> GetClosingSegmentParameterizations() const override { return InternalSpline.GetClosingSegmentParameterizations(); }
 
     // TSplineInterface Forwarding
 

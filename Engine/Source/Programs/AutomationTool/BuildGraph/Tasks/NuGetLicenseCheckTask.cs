@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -27,6 +28,14 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter]
 		public string BaseDir { get; set; }
+
+		/// <summary>
+		/// Optional project or solution file to enumerate packages from. When set, passed as the first argument to 'dotnet list package'
+		/// so the enumeration targets that file explicitly instead of relying on cwd auto-detection. Use this when BaseDir contains
+		/// multiple project/solution files (e.g. a .csproj sitting next to a .slnx) and you want to scope the license check to one.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string Project { get; set; }
 
 		/// <summary>
 		/// Specifies a list of packages to ignore for version checks, separated by semicolons. Optional version number may be specified with 'name@version' syntax.
@@ -161,7 +170,10 @@ namespace AutomationTool.Tasks
 
 			const string UnknownPrefix = "Unknown-";
 
-			IProcessResult packageListOutput = await ExecuteAsync(dotNetPath.FullName, "list package --include-transitive", workingDir: _parameters.BaseDir, logOutput: false);
+			string listArguments = String.IsNullOrEmpty(_parameters.Project)
+				? "list package --include-transitive"
+				: $"list \"{_parameters.Project}\" package --include-transitive";
+			IProcessResult packageListOutput = await ExecuteAsync(dotNetPath.FullName, listArguments, workingDir: _parameters.BaseDir, logOutput: false);
 			if (packageListOutput.ExitCode != 0)
 			{
 				throw new AutomationException("DotNet terminated with an exit code indicating an error ({0})", packageListOutput.ExitCode);

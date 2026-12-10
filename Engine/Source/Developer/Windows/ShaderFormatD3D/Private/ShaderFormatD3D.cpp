@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ShaderFormatD3D.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderPreprocessor.h"
 #include "ShaderPreprocessTypes.h"
-#include "ShaderSymbolExport.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
@@ -26,15 +26,9 @@ static const FGuid UE_SHADER_PCD3D_SM6_VER    = FGuid("123ac6e6-a0a2-4a5f-b8be-4
 static const FGuid UE_SHADER_PCD3D_SM5_VER    = FGuid("F30C5AFA-77F7-48DE-8CC1-A075F179443C");
 static const FGuid UE_SHADER_PCD3D_ES3_1_VER  = FGuid("952939D9-1156-4347-97E9-9FFEA1A9FE14");
 
-class FShaderFormatD3D : public UE::ShaderCompilerCommon::FBaseShaderFormat 
+class FShaderFormatD3D : public UE::ShaderCompilerCommon::FBaseShaderFormat
 {
 	uint32 DxcVersionHash = 0;
-
-#if WITH_ENGINE
-	mutable FShaderSymbolExport ShaderSymbolExportSM6{ NAME_PCD3D_SM6 };
-	mutable FShaderSymbolExport ShaderSymbolExportSM5{ NAME_PCD3D_SM5 };
-	mutable FShaderSymbolExport ShaderSymbolExportES31{ NAME_PCD3D_ES3_1 };
-#endif
 
 public:
 
@@ -149,40 +143,6 @@ public:
 		return ED3DShaderModel::SM5_0;
 	}
 
-#if WITH_ENGINE
-	virtual void NotifyShaderCompiled(const FCompressedBuffer& SymbolData, FName Format, const FString& DebugInfo) const override
-	{
-		if (Format == NAME_PCD3D_SM6)
-		{
-			ShaderSymbolExportSM6.NotifyShaderCompiled<FD3DShaderDebugData>(SymbolData, DebugInfo);
-		}
-		else if (Format == NAME_PCD3D_SM5)
-		{
-			ShaderSymbolExportSM5.NotifyShaderCompiled<FD3DShaderDebugData>(SymbolData, DebugInfo);
-		}
-		else if (Format == NAME_PCD3D_ES3_1)
-		{
-			ShaderSymbolExportES31.NotifyShaderCompiled<FD3DShaderDebugData>(SymbolData, DebugInfo);
-		}
-	}
-
-	virtual void NotifyShaderCompilersShutdown(FName Format) const override
-	{
-		if (Format == NAME_PCD3D_SM6)
-		{
-			ShaderSymbolExportSM6.NotifyShaderCompilersShutdown();
-		}
-		else if (Format == NAME_PCD3D_SM5)
-		{
-			ShaderSymbolExportSM5.NotifyShaderCompilersShutdown();
-		}
-		else if (Format == NAME_PCD3D_ES3_1)
-		{
-			ShaderSymbolExportES31.NotifyShaderCompilersShutdown();
-		}
-	}
-#endif
-
 	virtual void CompilePreprocessedShader(
 		const FShaderCompilerInput& Input, 
 		const FShaderPreprocessOutput& PreprocessOutput, 
@@ -270,6 +230,14 @@ public:
 		if (Input.Environment.FullPrecisionInPS || (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->FullPrecisionInPS))
 		{
 			Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
+		}
+
+		// Enable relaxed precision define when targeting a mobile preview platform, so "half" types alias to "min16float" instead of "float".
+		if (Input.ShaderFormat == NAME_PCD3D_ES3_1
+			&& (Input.Environment.CompilerFlags.Contains(CFLAG_UseHalfFloatPrecision)
+				|| (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->CompilerFlags.Contains(CFLAG_UseHalfFloatPrecision))))
+		{
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_RELAXED_PRECISION"), 1);
 		}
 	}
 

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialExpressionContrast.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionContrast)
 
@@ -41,6 +43,18 @@ int32 UMaterialExpressionMaterialXContrast::Compile(FMaterialCompiler* Compiler,
 	int32 IndexAdd = Compiler->Add(IndexMul, IndexPivot);
 
 	return IndexAdd;
+}
+
+void UMaterialExpressionMaterialXContrast::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef InputValue = Em.Input(&Input);
+	MIR::FValueRef AmountValue = Em.InputDefaultFloat(&Amount, ConstAmount);
+	MIR::FValueRef PivotValue = Em.InputDefaultFloat(&Pivot, ConstPivot);
+
+	// (Input - Pivot) * Amount + Pivot
+	MIR::FValueRef SubValue = Em.Subtract(InputValue, PivotValue);
+	MIR::FValueRef MulValue = Em.Multiply(SubValue, AmountValue);
+	Em.Output(0, Em.Add(MulValue, PivotValue));
 }
 
 void UMaterialExpressionMaterialXContrast::GetCaption(TArray<FString>& OutCaptions) const

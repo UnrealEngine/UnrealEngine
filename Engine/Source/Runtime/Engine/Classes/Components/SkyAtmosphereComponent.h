@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -276,6 +277,19 @@ public:
 	FGuid GetStaticLightingBuiltGuid() const { return bStaticLightingBuiltGUID; }
 
 	void GetOverrideLightStatus(bool* OverrideAtmosphericLight, FVector* OverrideAtmosphericLightDirection) const;
+
+	/**
+	 * The transmittance and multi-scattering LUTs supplied ready-made, for an atmosphere that never changes. Both are 2D float
+	 * textures at the LUTs' resolution (r.SkyAtmosphere.TransmittanceLUT.Width x Height, r.SkyAtmosphere.MultiScatteringLUT.Width x
+	 * Height), sampled bilinearly. While r.SkyAtmosphere.UseCookedLUTs is 1 when the render state is created, the renderer samples
+	 * them and never runs RenderTransmittanceLutCS or RenderMultiScatteredLuminanceLutCS for this atmosphere. Null textures clear it.
+	 */
+	ENGINE_API void SetCookedLUTs(class UTexture2D* InTransmittanceLut, class UTexture2D* InMultiScatteredLuminanceLut);
+
+	UPROPERTY(transient)
+	TObjectPtr<class UTexture2D> CookedTransmittanceLut;
+	UPROPERTY(transient)
+	TObjectPtr<class UTexture2D> CookedMultiScatteredLuminanceLut;
 
 private:
 

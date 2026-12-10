@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraStackFunctionInputBinder.h"
 #include "NiagaraScript.h"
@@ -253,7 +254,16 @@ TArray<uint8> FNiagaraStackFunctionInputBinder::GetData() const
 	{
 		const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
 		UEdGraphPin* ValuePin = OverridePin != nullptr ? OverridePin : DefaultPin;
-		FMemory::Memcpy(Data.GetData(), Schema->PinToNiagaraVariable(ValuePin, true).GetData(), InputType.GetSize());
+		FNiagaraVariable PinVariable = Schema->PinToNiagaraVariable(ValuePin, true);
+		if (PinVariable.GetData() != nullptr)
+		{
+			FMemory::Memcpy(Data.GetData(), PinVariable.GetData(), InputType.GetSize());
+		}
+		else
+		{
+			UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraStackFunctionInputBinder::GetData - PinToNiagaraVariable returned null data for input '%s'"), *InputName.ToString());
+			FMemory::Memzero(Data.GetData(), InputType.GetSize());
+		}
 	}
 	return Data;
 }

@@ -1,13 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigOverride.h"
 #include "ControlRig.h"
-#include "ControlRigAssetReference.h"
-#include "ModularRigModel.h"
 #include "RigVMCore/RigVMMemoryCommon.h"
 #include "ControlRigObjectVersion.h"
-#include "Serialization/ArchiveSerializedPropertyChain.h"
-#include "UObject/Package.h"
 
 #if WITH_EDITOR
 #include "PropertyPath.h"
@@ -15,20 +12,46 @@
 #include "Misc/TransactionObjectEvent.h"
 #include "UObject/CoreRedirects.h"
 #endif
+#include "ControlRigAssetReference.h"
+#include "ModularRigModel.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
+#include "StructUtils/PropertyBag.h"
+#include "UObject/Linker.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigOverride)
 
-namespace UE::ControlRig::Private
+namespace
 {
-	/** Module owning the overrides currently being loaded, if any. */
-	thread_local const FControlRigAssetSoftReference* GModuleBeingSerialized = nullptr;
+	// An instanced property bag keeps its properties in separately allocated storage described by a
+	// UPropertyBag built from whatever that instance holds - the static type names neither. So both the
+	// path resolver and the memory walk have to step through the instance rather than add an offset.
+	bool IsInstancedPropertyBagProperty(const FProperty* InProperty)
+	{
+		const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty);
+		return StructProperty && StructProperty->Struct &&
+			StructProperty->Struct->IsChildOf(FInstancedPropertyBag::StaticStruct());
+	}
 
-	/**
-	 * Recovers the module reference owning a container part way through loading.
-	 * The reflected offset inverts the arithmetic the serializer used to reach the container.
-	 */
-	static const FRigModuleReference* FindOwningModuleReference(const FArchive& Ar, const FControlRigOverrideContainer* InContainer)
+	// InOutMemory points at the bag on the way in and at its property storage on the way out. Returns
+	// the bag's struct, or nullptr if the bag has no properties yet.
+	const UStruct* StepIntoInstancedPropertyBag(const void*& InOutMemory)
+	{
+		const FInstancedPropertyBag* PropertyBag = static_cast<const FInstancedPropertyBag*>(InOutMemory);
+		if (PropertyBag == nullptr)
+		{
+			return nullptr;
+		}
+
+		InOutMemory = PropertyBag->GetValue().GetMemory();
+		return PropertyBag->GetPropertyBagStruct();
+	}
+
+	// Recovers the module reference owning a container part way through loading, by inverting the
+	// arithmetic the serializer used to reach the container. A container has no other route back to its
+	// owning instance mid-serialize.
+	const FRigModuleReference* FindOwningModuleReference(const FArchive& Ar, const FControlRigOverrideContainer* InContainer)
 	{
 		const FArchiveSerializedPropertyChain* Chain = Ar.GetSerializedPropertyChain();
 		if (Chain == nullptr || Chain->GetNumProperties() == 0)
@@ -47,12 +70,36 @@ namespace UE::ControlRig::Private
 		const uint8* ContainerAddress = reinterpret_cast<const uint8*>(InContainer);
 		return reinterpret_cast<const FRigModuleReference*>(ContainerAddress - ContainerProperty->GetOffset_ForInternal());
 	}
+
+	// Supplies the variables struct of the module owning a container, for overrides recorded against that
+	// module's property bag.
+	const UStruct* LoadModuleVariablesStruct(const FArchive& Ar, const FControlRigOverrideContainer* InContainer)
+	{
+		const FRigModuleReference* Module = FindOwningModuleReference(Ar, InContainer);
+		if (Module == nullptr)
+		{
+			return nullptr;
+		}
+
+		// Forced because loading a package counts as async loading, where the unforced fallback declines to load.
+		constexpr bool bForceLoad = true;
+		const FControlRigAssetStrongReference Asset = Module->GetModuleAsset(bForceLoad);
+		if (UObject* AssetObject = Asset.Get())
+		{
+			// Mid-serialize the import is only guaranteed to exist - under a nested load Serialize and
+			// PostLoad can both still be pending, leaving the property bag unpopulated.
+			AssetObject->ConditionalPreload();
+			AssetObject->ConditionalPostLoad();
+		}
+
+		return Asset.GetVariablesStruct();
+	}
 }
 
 TAutoConsoleVariable<bool> CVarControlRigEnableOverrides(TEXT("ControlRig.Overrides"), false, TEXT("Enables overrides for use in Control Rig"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 {
-	for (TObjectIterator<UControlRigOverrideAsset> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UControlRigOverrideAsset> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		UControlRigOverrideAsset* Override = *It;
 		if(IsValid(Override))
@@ -74,7 +121,8 @@ FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const 
 	ensure(InOwnerStruct);
 	ensureMsgf(InPath.Contains(TEXT(".")) == false, TEXT("Paths for overrides should use the -> separator."));
 
-	if(SetPropertiesFromPath(InPath, InOwnerStruct))
+	// The subject doubles as the owner memory: it is the memory the path is about to be walked against.
+	if(SetPropertiesFromPath(InPath, InOwnerStruct, InSubjectPtr))
 	{
 		if(InSubjectPtr)
 		{
@@ -83,12 +131,12 @@ FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const 
 	}
 }
 
-FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction)
+FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InOwnerMemory, const FString& InValueAsString, const FName& InSubjectKey, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction)
 	: SubjectKey(InSubjectKey)
 	, Hash(0)
 	, DataPropertyHash(0)
 {
-	if(SetPropertiesFromPath(InPath, InOwnerStruct))
+	if(SetPropertiesFromPath(InPath, InOwnerStruct, InOwnerMemory))
 	{
 		SetFromString(InValueAsString, InReportFunction);
 	}
@@ -111,6 +159,7 @@ FControlRigOverrideValue& FControlRigOverrideValue::operator=(const FControlRigO
 	SubjectKey = InOther.SubjectKey;
 	CachedStringValue = InOther.CachedStringValue;
 	Properties = InOther.Properties;
+	OwnerObject = InOther.OwnerObject;
 	Hash = InOther.Hash;
 
 	if(GetLeafProperty() && InOther.IsDataValid())
@@ -126,9 +175,64 @@ FControlRigOverrideValue& FControlRigOverrideValue::operator=(const FControlRigO
 	return *this;
 }
 
+// Remaps pre-RigHierarchyTopology override paths that were rooted on the deprecated FRigControlSettings field.
+// Topology fields (DisplayName, bShapeVisible) move to FControlSettingsTopology via TopologyControlSettings.
+// Shape data fields (ShapeName, ShapeColor, ShapeTransform) move to FRigControlShapeData and the owner struct is updated.
+static void MigrateDeprecatedSettingsPath(TOptional<FString>& InOutPath, UStruct*& InOutOwnerStruct)
+{
+	if (!InOutPath.IsSet() || InOutOwnerStruct != FRigControlElement::StaticStruct())
+	{
+		return;
+	}
+
+	FString& Path = InOutPath.GetValue();
+
+	static const FString OldDisplayName     = TEXT("Settings->DisplayName");
+	static const FString OldShapeVisible    = TEXT("Settings->bShapeVisible");
+	static const FString OldShapeName       = TEXT("Settings->ShapeName");
+	static const FString OldShapeColor      = TEXT("Settings->ShapeColor");
+	static const FString OldShapeTransform  = TEXT("Settings->ShapeTransform");
+	static const FString OldSettingsPrefix  = TEXT("Settings->");
+
+	if (Path == OldDisplayName)
+	{
+		Path = TEXT("TopologyControlSettings->DisplayName");
+	}
+	else if (Path == OldShapeVisible)
+	{
+		Path = TEXT("TopologyControlSettings->bShapeVisible");
+	}
+	else if (Path == OldShapeName)
+	{
+		Path = TEXT("ShapeName");
+		InOutOwnerStruct = FRigControlShapeData::StaticStruct();
+	}
+	else if (Path == OldShapeColor)
+	{
+		Path = TEXT("ShapeColor");
+		InOutOwnerStruct = FRigControlShapeData::StaticStruct();
+	}
+	else if (Path.StartsWith(OldShapeTransform))
+	{
+		// Handles "Settings->ShapeTransform" and "Settings->ShapeTransform->Rotation"
+		Path.RightChopInline(OldSettingsPrefix.Len());
+		InOutOwnerStruct = FRigControlShapeData::StaticStruct();
+	}
+}
+
 bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 {
-	UStruct* OwnerStruct = nullptr;
+	static const auto NoLegacyBagOwner = []() -> const UStruct* { return nullptr; };
+	static const auto NoOwningModule = []() -> FString { return FString(); };
+	return Serialize(Ar, NoLegacyBagOwner, NoOwningModule);
+}
+
+bool FControlRigOverrideValue::Serialize(FArchive& Ar, TFunctionRef<const UStruct*()> InResolveLegacyBagOwner, TFunctionRef<FString()> InGetOwningModuleName)
+{
+	// What the path is rooted on: usually a UStruct, but an instance when the path steps through a
+	// property bag, whose layout only that instance knows. Saving needs nothing more than this; loading
+	// also needs it as a type plus memory, derived in the loading branch below.
+	UObject* Owner = nullptr;
 	bool bStoresOnlyPathAndLeafProperty = true;
 	
 	if(Ar.IsLoading())
@@ -138,9 +242,14 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 	}
 	else
 	{
-		if (const FProperty* RootProperty = GetRootProperty())
+		Owner = const_cast<UObject*>(OwnerObject.Get());
+		if (Owner == nullptr)
 		{
-			OwnerStruct = RootProperty->GetOwnerStruct();
+			// Values with no recorded owner, or whose owner has been collected, serialize as before.
+			if (const FProperty* RootProperty = GetRootProperty())
+			{
+				Owner = RootProperty->GetOwnerStruct();
+			}
 		}
 	}
 
@@ -150,55 +259,149 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 
 	bool bEncounteredError = false;
 
-	auto ReportError = [&OwnerStruct, &bEncounteredError](const FString& InPath, const FString& InMessage)
+	// The owner is null in precisely the cases worth chasing, which leaves a log naming no asset at all.
+	// Lead with the package the archive is loading so the rig holding the override can be found.
+	auto BuildContext = [&Ar, &Owner]() -> FString
 	{
-		if (OwnerStruct)
+		FString Context;
+		if (const FLinker* Linker = Ar.GetLinker())
 		{
-			UE_LOGF(LogControlRig, Error, "[%ls] Error when loading override for path '%ls': '%ls'", *OwnerStruct->GetPathName(), *InPath, *InMessage);
+			if (Linker->LinkerRoot)
+			{
+				Context = FString::Printf(TEXT("[%s] "), *Linker->LinkerRoot->GetName());
+			}
+		}
+		if (Context.IsEmpty())
+		{
+			Context = FString::Printf(TEXT("[%s] "), *Ar.GetArchiveName());
+		}
+		if (Owner)
+		{
+			Context += FString::Printf(TEXT("[%s] "), *Owner->GetPathName());
+		}
+		return Context;
+	};
+
+	auto ReportError = [&BuildContext, &bEncounteredError](const FString& InPath, const FString& InMessage)
+	{
+		UE_LOGF(LogControlRig, Error, "%lsError when loading override for path '%ls': '%ls'", *BuildContext(), *InPath, *InMessage);
+		bEncounteredError = true;
+	};
+
+	// An override the container is about to drop. Reported at Warning, not Error: the record is already
+	// unusable in content that predates the owner being promoted to an import, so this is pre-existing
+	// content debt rather than a fault in the load. Erroring here fails a cook on data that was silently
+	// discarded long before anything reported it.
+	//
+	// Names the module and rig, and separates an owner that never resolved from a path missing on it.
+	auto ReportDroppedOverride = [&BuildContext, &InGetOwningModuleName, &bEncounteredError](const FString& InPath, const FString& InReason)
+	{
+		const FString Message = FString::Printf(TEXT("%lsDropped override '%ls'%ls: %ls."),
+			*BuildContext(), *InPath, *InGetOwningModuleName(), *InReason);
+
+		// Warning where someone can act on it, Display in a cook where nobody can: the content is already
+		// unusable either way, and a cook must not be gated on debt it has no means of repairing.
+		if (IsRunningCookCommandlet())
+		{
+			UE_LOGF(LogControlRig, Display, "%ls", *Message);
 		}
 		else
 		{
-			UE_LOGF(LogControlRig, Error, "Error when loading override for path '%ls': '%ls'", *InPath, *InMessage);
+			UE_LOGF(LogControlRig, Warning, "%ls", *Message);
 		}
+
 		bEncounteredError = true;
 	};
 
 	if(Ar.IsLoading())
 	{
+		// Resolving a path needs the owner as a type, plus - when the type cannot describe the whole path
+		// - the memory to read the rest of it from.
+		UStruct* OwnerStruct = nullptr;
+		const void* OwnerMemory = nullptr;
+
+		// Kept for the drop diagnostic: once resolution fails there is no object left to name.
+		FString RecordedOwnerPath;
+
+		auto DeriveOwnerStructAndMemory = [&Owner, &OwnerStruct, &OwnerMemory]()
+		{
+			// A UStruct owner is the type itself and has no memory to walk; anything else is an instance, so it
+			// supplies the memory and its class supplies the type. Re-run whenever Owner changes.
+			OwnerStruct = Cast<UStruct>(Owner);
+			OwnerMemory = OwnerStruct ? nullptr : Owner;
+			if (OwnerStruct == nullptr && Owner)
+			{
+				OwnerStruct = Owner->GetClass();
+			}
+		};
+
 		TOptional<FString> TempPath;
 
 		if (bStoresOnlyPathAndLeafProperty)
 		{
 			FSoftObjectPath OwnerStructPath;
-			Ar << OwnerStructPath;
-			OwnerStructPath.FixupCoreRedirects();
-			OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
-			Ar << TempPath;
 
-			// A transient bag cannot be loaded, and its name changes whenever the module's variables do.
-			const bool bOwnerIsTransient = OwnerStructPath.GetLongPackageFName() == GetTransientPackage()->GetFName();
-
-			if (!bOwnerIsTransient && (!OwnerStruct || !UE::IsSavingPackage()))
+			// Owners that were transient at save time (e.g. the runtime-generated UPropertyBag backing the
+			// FRigVMPropertyBag 'Variables' property on URigVMRuntimeAsset - a modular rig module's config
+			// variables) are stored as a plain path string rather than as an FSoftObjectPath, to avoid
+			// recording a /Engine/Transient reference (see the saving branch below). Reconstruct the
+			// FSoftObjectPath locally (not from a serialized object reference) and resolve it in-memory, so
+			// resolution behaves exactly as before.
+			bool bOwnerStructIsTransient = false;
+			if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::OverridesStoreTransientOwnerStructByName)
 			{
-				StaticLoadObject(UObject::StaticClass(), nullptr, *OwnerStructPath.ToString());
-				OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
+				Ar << bOwnerStructIsTransient;
 			}
-			if (!OwnerStruct && bOwnerIsTransient)
+
+			if (bOwnerStructIsTransient)
 			{
-				// Match by name against the variables the module has now.
-				if (const FControlRigAssetSoftReference* Module = UE::ControlRig::Private::GModuleBeingSerialized)
+				FString OwnerStructPathString;
+				Ar << OwnerStructPathString;
+				OwnerStructPath = FSoftObjectPath(OwnerStructPathString);
+			}
+			else
+			{
+				Ar << OwnerStructPath;
+			}
+
+			OwnerStructPath.FixupCoreRedirects();
+			RecordedOwnerPath = OwnerStructPath.ToString();
+			// Deliberately resolve without loading. Only a rig asset's own exports get their override
+			// owners promoted to imports, so a rig embedded in another asset reaches here with its module
+			// still on disk and this returns null - see the drop report below. Loading it here is not the
+			// answer: that is the synchronous-load-from-Serialize pattern UE-381080 removed.
+			Owner = OwnerStructPath.ResolveObject();
+
+			// An owner instance may exist but not be serialized yet (uncooked packages have no preload
+			// dependencies), leaving its property bag empty so the path cannot resolve.
+			if (Owner && !Owner->IsA<UStruct>() && Owner->HasAnyFlags(RF_NeedLoad))
+			{
+				Ar.Preload(Owner);
+			}
+
+			// A transient owner is a rig module's property bag: it cannot be loaded, and its name embeds a
+			// hash of the variable layout, so it stops resolving the moment a variable changes. Fall back
+			// to whatever bag the module holds now and match the path against it by name. Deliberately
+			// limited to that case - a non-transient owner is on disk, and loading it here is UE-381080.
+			if (Owner == nullptr &&
+				(bOwnerStructIsTransient || OwnerStructPath.GetLongPackageFName() == GetTransientPackage()->GetFName()))
+			{
+				Owner = const_cast<UStruct*>(InResolveLegacyBagOwner());
+				if (Owner)
 				{
-					OwnerStruct = Module->LoadStrongReference(/*bForceLoad=*/true).GetVariablesStruct();
-					if (OwnerStruct)
-					{
-						UE_LOGF(LogControlRig, Verbose, "Recovered override for path '%ls' against '%ls'. The owner stored with it, '%ls', no longer exists.",
-							*TempPath.Get(TEXT("Unknown path")), *OwnerStruct->GetPathName(), *OwnerStructPath.ToString());
-					}
+					// The names can match and still be different objects: a bag is re-interned per session
+					// under a name derived from the same descriptors.
+					UE_LOGF(LogControlRig, Verbose, "Recovered an override against the module's current variables ('%ls'); the owner recorded with it ('%ls') could not be resolved.",
+						*Owner->GetPathName(), *RecordedOwnerPath);
 				}
 			}
-			if (!OwnerStruct)
+
+			DeriveOwnerStructAndMemory();
+			Ar << TempPath;
+
+			if(!OwnerStruct || !SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct, OwnerMemory))
 			{
-				ReportError(TempPath.Get(TEXT("Cannot resolve owner.")), OwnerStructPath.ToString());
+				Reset();
 			}
 		}
 		else
@@ -220,7 +423,8 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 				{
 					if (Index == 0)
 					{
-						OwnerStruct = Info.Property.Get()->GetOwnerStruct();
+						Owner = Info.Property.Get()->GetOwnerStruct();
+						DeriveOwnerStructAndMemory();
 					}
 					TempProperties.Add(Info);
 					NumValidProperties++;
@@ -239,16 +443,52 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 
 		SerializedPath = TempPath;
 
-		if(!OwnerStruct || !SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct))
+		if (Ar.CustomVer(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigHierarchyTopology)
+		{
+			MigrateDeprecatedSettingsPath(TempPath, OwnerStruct);
+		}
+
+		// The container drops a value that does not resolve. Say so rather than discarding it in silence:
+		// quietly vanishing overrides are the symptom this whole path exists to prevent. An owner that
+		// never resolved is worth separating from a path that genuinely does not fit the owner - the first
+		// is a load-order problem, the second is stale data.
+		if(!OwnerStruct)
 		{
 			Reset();
-			ReportError(TempPath.Get(TEXT("Unknown path")), TEXT("Path is not valid."));
+			const FString OwnerDescription = RecordedOwnerPath.IsEmpty() ? FString(TEXT("<unrecorded>")) : RecordedOwnerPath;
+			// Reason phrase first, paths last: it keeps the phrase adjacent to the override path so a test
+			// can assert both in one contiguous match.
+			ReportDroppedOverride(TempPath.Get(TEXT("Unknown path")),
+				FString::Printf(TEXT("owner could not be resolved - it is not loaded at this point in serialization. Recorded owner: '%ls'"), *OwnerDescription));
+		}
+		else if(!SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct, OwnerMemory))
+		{
+			Reset();
+			ReportDroppedOverride(TempPath.Get(TEXT("Unknown path")),
+				FString::Printf(TEXT("path is not valid for its owner struct. Owner: '%ls'"), *OwnerStruct->GetPathName()));
 		}
 	}
 	else
 	{
-		FSoftObjectPath OwnerStructPath = OwnerStruct;
-		Ar << OwnerStructPath;
+		// A transient owner is written as a plain string rather than an FSoftObjectPath. Overrides
+		// written today are rooted on real on-disk owners, but older ones are rooted on the
+		// runtime-generated UPropertyBag in /Engine/Transient: recording that as an FSoftObjectPath both
+		// fails exposed-content validation in UEFN and is meaningless to persist, since the bag is
+		// re-interned by descriptor hash every session. A plain string is not harvested as a package
+		// reference and is re-resolved in-memory on load.
+		bool bOwnerStructIsTransient = Owner && (Owner->HasAnyFlags(RF_Transient) || Owner->IsInPackage(GetTransientPackage()));
+		Ar << bOwnerStructIsTransient;
+		if (bOwnerStructIsTransient && Owner)
+		{
+			// Owner is guaranteed non-null here (bOwnerStructIsTransient requires it above).
+			FString OwnerStructPathString = Owner->GetPathName();
+			Ar << OwnerStructPathString;
+		}
+		else
+		{
+			FSoftObjectPath OwnerStructPath = Owner;
+			Ar << OwnerStructPath;
+		}
 		Ar << Path;
 	}
 
@@ -335,10 +575,13 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 	{
 		if(const FProperty* LeafProperty = GetLeafProperty())
 		{
+			// Allocate first so DataPropertyHash is computed before we serialize it.
+			// Capturing DataPropertyHash before this call would write 0 for un-initialized
+			// overrides, causing a hash mismatch on load and silently skipping the payload.
+			void *DataPtr = AllocateDataIfRequired();
 			uint32 PropertyHash = DataPropertyHash;
 			Ar << PropertyHash;
-			
-			void *DataPtr = AllocateDataIfRequired();
+
 			LeafProperty->SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), DataPtr, nullptr);
 		}
 		
@@ -347,6 +590,24 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		Ar.Seek(ArchivePositionBeforeData);
 		Ar << DataToSkip;
 		Ar.Seek(ArchivePositionAfterData);
+
+		// The on-disk payload only stores the owner as a soft path (above). During reference collection
+		// emit it as a hard reference instead, so the save harvester records it as a hard import and the
+		// inline ResolveObject() above finds it already loaded. Reference collectors don't persist data,
+		// so the serialized format is unchanged.
+		if (Ar.IsObjectReferenceCollector() && Owner)
+		{
+			// Only harvest a real on-disk object. A transient or non-public owner is written soft-only
+			// above and must not become an import-table entry: that fails VerifyImportInner on load.
+			const bool bOwnerIsTransient =
+				Owner->HasAnyFlags(RF_Transient) || Owner->IsInPackage(GetTransientPackage());
+
+			if (!bOwnerIsTransient &&
+				Owner->HasAnyFlags(RF_Public))
+			{
+				Ar << Owner;
+			}
+		}
 	}
 
 	return true;
@@ -500,6 +761,7 @@ void FControlRigOverrideValue::Reset()
 	FreeDataIfRequired();
 	CachedStringValue.Reset();
 	Properties.Reset();
+	OwnerObject.Reset();
 	Hash = 0;
 	SerializedPath.Reset();
 }
@@ -527,7 +789,12 @@ const FString& FControlRigOverrideValue::GetSerializedPath() const
 
 uint8* FControlRigOverrideValue::SubjectPtrToValuePtr(const void* InSubjectPtr, bool bResizeArrays) const
 {
-	if(Properties.IsEmpty())
+	return PropertiesToValuePtr(Properties, InSubjectPtr, bResizeArrays);
+}
+
+uint8* FControlRigOverrideValue::PropertiesToValuePtr(const TArray<FPropertyInfo>& InProperties, const void* InSubjectPtr, bool bResizeArrays)
+{
+	if(InProperties.IsEmpty())
 	{
 		return nullptr;
 	}
@@ -538,9 +805,11 @@ uint8* FControlRigOverrideValue::SubjectPtrToValuePtr(const void* InSubjectPtr, 
 	}
 
 	void* ValuePtr = const_cast<void*>(InSubjectPtr);
-	
-	for (const FPropertyInfo& Info : Properties)
+
+	const int32 NumProperties = InProperties.Num();
+	for (int32 Index = 0; Index < NumProperties; Index++)
 	{
+		const FPropertyInfo& Info = InProperties[Index];
 		const FProperty* Property = Info.Property.Get();
 		if (!Property)
 		{
@@ -582,9 +851,47 @@ uint8* FControlRigOverrideValue::SubjectPtrToValuePtr(const void* InSubjectPtr, 
 		}
 
 		ValuePtr = Property->ContainerPtrToValuePtr<void*>(ValuePtr);
+
+		// The bag's properties live in its own allocation, not inline, so the next step starts there.
+		// Only step in when there is a next step: a path may legitimately end on the bag itself.
+		if(Index + 1 < NumProperties && IsInstancedPropertyBagProperty(Property))
+		{
+			const void* BagMemory = ValuePtr;
+			StepIntoInstancedPropertyBag(BagMemory);
+			if(BagMemory == nullptr)
+			{
+				return nullptr;
+			}
+			ValuePtr = const_cast<void*>(BagMemory);
+		}
 	}
 
 	return static_cast<uint8*>(ValuePtr);
+}
+
+bool FControlRigOverrideValue::PropertiesCrossInstancedPropertyBag(const TArray<FPropertyInfo>& InProperties)
+{
+	const int32 NumProperties = InProperties.Num();
+	for (int32 Index = 0; Index + 1 < NumProperties; Index++)
+	{
+		if(IsInstancedPropertyBagProperty(InProperties[Index].Property.Get()))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FControlRigOverrideValue::PropertiesLeaveSubjectMemory(const TArray<FPropertyInfo>& InProperties)
+{
+	for (const FPropertyInfo& Info : InProperties)
+	{
+		if(Info.ArrayIndex != INDEX_NONE)
+		{
+			return true;
+		}
+	}
+	return PropertiesCrossInstancedPropertyBag(InProperties);
 }
 
 const FProperty* FControlRigOverrideValue::GetRootProperty() const
@@ -652,12 +959,17 @@ uint32 GetTypeHash(const FControlRigOverrideValue& InOverride)
 
 void FControlRigOverrideValue::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
-	if(const FProperty* RootProperty = GetRootProperty())
+	if (UObject* Owner = const_cast<UObject*>(OwnerObject.Get()))
 	{
-		if (UStruct* OwnerStruct = RootProperty->GetOwnerStruct())
+		// Same guard as Serialize()'s reference-collector branch: only hand the collector a real, public
+		// on-disk object, so a transient or private owner never becomes an import-table entry.
+		const bool bOwnerIsTransient =
+			Owner->HasAnyFlags(RF_Transient) || Owner->IsInPackage(GetTransientPackage());
+
+		if (!bOwnerIsTransient && Owner->HasAnyFlags(RF_Public))
 		{
-			TObjectPtr<UObject> OwnerStructObj = OwnerStruct;
-			Collector.AddReferencedObject(OwnerStructObj);
+			TObjectPtr<UObject> OwnerObj = Owner;
+			Collector.AddReferencedObject(OwnerObj);
 		}
 	}
 	
@@ -721,11 +1033,16 @@ void FControlRigOverrideValue::AddStructReferencedObjects(FReferenceCollector& C
 
 void FControlRigOverrideValue::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
-	if(const FProperty* RootProperty = GetRootProperty())
+	if (UObject* Owner = const_cast<UObject*>(OwnerObject.Get()))
 	{
-		if (UStruct* OwnerStruct = RootProperty->GetOwnerStruct())
+		// Same gate as Serialize()'s collector branch: a transient or private owner is resolved in-memory
+		// on load rather than preloaded through the linker.
+		const bool bOwnerIsTransient =
+			Owner->HasAnyFlags(RF_Transient) || Owner->IsInPackage(GetTransientPackage());
+
+		if (!bOwnerIsTransient && Owner->HasAnyFlags(RF_Public))
 		{
-			OutDeps.Add(OwnerStruct);
+			OutDeps.Add(Owner);
 		}
 	}
 }
@@ -738,14 +1055,19 @@ const FProperty* FControlRigOverrideValue::GetLeafProperty() const
 
 FProperty* FControlRigOverrideValue::GetLeafProperty()
 {
-	if(Properties.IsEmpty())
+	return GetLeafProperty(Properties);
+}
+
+FProperty* FControlRigOverrideValue::GetLeafProperty(const TArray<FPropertyInfo>& InProperties)
+{
+	if(InProperties.IsEmpty())
 	{
 		return nullptr;
 	}
-	
-	if(FProperty* LeafProperty = Properties.Last().Property.Get())
+
+	if(FProperty* LeafProperty = InProperties.Last().Property.Get())
 	{
-		const int32& ArrayIndex = Properties.Last().ArrayIndex;
+		const int32& ArrayIndex = InProperties.Last().ArrayIndex;
 		if(ArrayIndex != INDEX_NONE)
 		{
 			if(FArrayProperty* ArrayProperty = CastField<FArrayProperty>(LeafProperty))
@@ -819,62 +1141,86 @@ const void* FControlRigOverrideValue::GetData() const
 	return DataArray.GetData();
 }
 
-bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct)
+bool FControlRigOverrideValue::ParsePath(const FString& InPath, const UStruct* InOwnerStruct, const void* InOwnerMemory, TArray<FPropertyInfo>& OutProperties, bool& bOutWasRedirected)
 {
+	OutProperties.Reset();
+
 	if (InPath.IsEmpty() || InOwnerStruct == nullptr)
 	{
-		Path.Reset();
-		SerializedPath.Reset();
 		return false;
 	}
-	
-	Path = InPath;
 
 	FString PropertyNameString;
 	FString ArrayIndexString;
 	bool bIsParsingPropertyName = true;
 	const UStruct* OwnerStruct = InOwnerStruct;
-	bool bWasDirected = false;
+	const void* OwnerMemory = InOwnerMemory;
 
-	auto ProcessPropertyName = [this, &PropertyNameString, &OwnerStruct, &bWasDirected]() -> bool
+	auto ProcessPropertyName = [&OutProperties, &PropertyNameString, &OwnerStruct, &OwnerMemory, &bOutWasRedirected]() -> bool
 	{
 		FString StringToProcess;
 		Swap(StringToProcess, PropertyNameString);
 		if(!StringToProcess.IsEmpty())
 		{
-			if(FProperty* Property = FindProperty(OwnerStruct, StringToProcess, bWasDirected))
+			if(FProperty* Property = FindProperty(OwnerStruct, StringToProcess, bOutWasRedirected))
 			{
 				FProperty* PropertyForPath = Property;
-				
-				if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+
+				const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
+				if(ArrayProperty)
 				{
 					Property = ArrayProperty->Inner;
 
-					if(Properties.IsEmpty())
+					if(OutProperties.IsEmpty())
 					{
 						PropertyForPath = Property;
 					}
 				}
-				if(const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+
+				// Advance the memory cursor alongside the type cursor, so a later step onto a property bag
+				// has an instance to read the layout from. Array elements are not followed: the index is
+				// parsed after this point, so the element address is not known yet.
+				if(const FStructProperty* StructProperty = ArrayProperty ? nullptr : CastField<FStructProperty>(Property))
 				{
-					OwnerStruct = StructProperty->Struct;
+					if(OwnerMemory)
+					{
+						OwnerMemory = StructProperty->ContainerPtrToValuePtr<void>(OwnerMemory);
+					}
+
+					if(IsInstancedPropertyBagProperty(StructProperty))
+					{
+						OwnerStruct = OwnerMemory ? StepIntoInstancedPropertyBag(OwnerMemory) : nullptr;
+					}
+					else
+					{
+						OwnerStruct = StructProperty->Struct;
+					}
+				}
+				else
+				{
+					OwnerMemory = nullptr;
+
+					if(const FStructProperty* ArrayElementStruct = CastField<FStructProperty>(Property))
+					{
+						OwnerStruct = ArrayElementStruct->Struct;
+					}
 				}
 
-				Properties.Add({PropertyForPath, INDEX_NONE});
+				OutProperties.Add({PropertyForPath, INDEX_NONE});
 
 				return true;
 			}
 		}
 		return false;
 	};
-	
-	auto ProcessArrayIndex = [this, &ArrayIndexString]() -> bool
+
+	auto ProcessArrayIndex = [&OutProperties, &ArrayIndexString]() -> bool
 	{
 		FString StringToProcess;
 		Swap(StringToProcess, ArrayIndexString);
 		if(!StringToProcess.IsEmpty())
 		{
-			Properties.Last().ArrayIndex = FCString::Atoi(*StringToProcess);
+			OutProperties.Last().ArrayIndex = FCString::Atoi(*StringToProcess);
 			return true;
 		}
 		return false;
@@ -891,7 +1237,6 @@ bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, cons
 		{
 			if(!ProcessPropertyName())
 			{
-				Reset();
 				return false;
 			}
 			bIsParsingPropertyName = false;
@@ -904,7 +1249,6 @@ bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, cons
 		{
 			if(!ProcessArrayIndex())
 			{
-				Reset();
 				return false;
 			}
 			CharIndex++;
@@ -920,7 +1264,6 @@ bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, cons
 			{
 				if(!ProcessPropertyName())
 				{
-					Reset();
 					return false;
 				}
 			}
@@ -942,10 +1285,29 @@ bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, cons
 
 	if(!PropertyNameString.IsEmpty() && !ProcessPropertyName())
 	{
-		Reset();
 		return false;
 	}
 	if(!ArrayIndexString.IsEmpty() && !ProcessArrayIndex())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct, const void* InOwnerMemory)
+{
+	if (InPath.IsEmpty() || InOwnerStruct == nullptr)
+	{
+		Path.Reset();
+		SerializedPath.Reset();
+		return false;
+	}
+
+	Path = InPath;
+
+	bool bWasDirected = false;
+	if (!ParsePath(InPath, InOwnerStruct, InOwnerMemory, Properties, bWasDirected))
 	{
 		Reset();
 		return false;
@@ -955,7 +1317,15 @@ bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, cons
 	{
 		Path = GetPathFromProperties();
 	}
-	
+
+	// Remember what the path is rooted on so serialization can find that root again. Only a path that
+	// steps through a property bag needs the instance; anything the type can describe keeps the struct.
+	OwnerObject = InOwnerStruct;
+	if (InOwnerMemory && InOwnerStruct->IsA<UClass>() && PropertiesCrossInstancedPropertyBag(Properties))
+	{
+		OwnerObject = static_cast<const UObject*>(InOwnerMemory);
+	}
+
 	return true;
 }
 
@@ -1281,23 +1651,83 @@ bool FControlRigOverrideValue::IdenticalValueInSubject(const void* InSubjectPtr)
 	return IdenticalValue(SubjectPtrToValuePtr(InSubjectPtr, false));
 }
 
+TArray<FControlRigOverrideValue::FPropertyInfo> FControlRigOverrideValue::GetPropertiesForSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct) const
+{
+	const FProperty* RootProperty = GetRootProperty();
+	if(RootProperty == nullptr)
+	{
+		return {};
+	}
+
+	// No subject struct means the caller is not asking to be checked against one.
+	if(InSubjectStruct == nullptr)
+	{
+		return Properties;
+	}
+
+	const UStruct* RootOwnerStruct = RootProperty->GetOwnerStruct();
+	if(RootOwnerStruct == InSubjectStruct || (RootOwnerStruct && InSubjectStruct->IsChildOf(RootOwnerStruct)))
+	{
+		return Properties;
+	}
+
+	TArray<FPropertyInfo> RebasedProperties;
+	bool bWasRedirected = false;
+	if(!ParsePath(GetPath(), InSubjectStruct, InSubjectPtr, RebasedProperties, bWasRedirected))
+	{
+		return {};
+	}
+
+	// Resolving on the subject only proves the path exists there. Require a matching leaf type before
+	// letting this override's bytes near it.
+	if(GetPropertyHash(GetLeafProperty(RebasedProperties)) != GetPropertyHash(GetLeafProperty()))
+	{
+		return {};
+	}
+
+	return RebasedProperties;
+}
+
 bool FControlRigOverrideValue::CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct) const
 {
-	if(InSubjectStruct)
+	const TArray<FPropertyInfo> PropertiesForSubject = GetPropertiesForSubject(InSubjectPtr, InSubjectStruct);
+	if(PropertiesForSubject.IsEmpty())
 	{
-		if(const FProperty* RootProperty = GetRootProperty())
-		{
-			if(RootProperty->GetOwnerStruct() != InSubjectStruct)
-			{
-				return false;
-			}
-		}
+		return false;
 	}
 
 	if(const void* SourcePtr = GetData())
 	{
-		if(void* DestPtr = SubjectPtrToValuePtr(InSubjectPtr, true))
+		if(void* DestPtr = PropertiesToValuePtr(PropertiesForSubject, InSubjectPtr, true))
 		{
+			// Cached override offsets may have been authored against a larger class layout than the
+			// partially-loaded module class present here, so the computed dest can overrun the subject
+			// and stomp the heap in CopyValue. Reject struct-relative dests that run past the struct.
+			// (A dest in a heap array element or a property bag's storage legitimately lands outside.)
+			if(InSubjectStruct != nullptr)
+			{
+				const bool bDestIsStructRelative = !PropertiesLeaveSubjectMemory(PropertiesForSubject);
+
+				if(bDestIsStructRelative)
+				{
+					if(const FProperty* LeafProperty = GetLeafProperty())
+					{
+						const int64 Offset = static_cast<const uint8*>(DestPtr) - static_cast<const uint8*>(InSubjectPtr);
+						const int64 StructSize = InSubjectStruct->GetStructureSize();
+						const int64 LeafSize = LeafProperty->GetSize();
+						if(Offset < 0 || Offset + LeafSize > StructSize)
+						{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+							UE_LOGF(LogControlRig, Warning,
+								"FControlRigOverrideValue::CopyToSubject skipped out-of-bounds copy: path=%ls struct=%ls structSize=%lld offset=%lld leafSize=%lld",
+								*GetPath(), *InSubjectStruct->GetName(), StructSize, Offset, LeafSize);
+#endif
+							return false;
+						}
+					}
+				}
+			}
+
 			CopyValue(DestPtr, SourcePtr);
 			return true;
 		}
@@ -1308,15 +1738,10 @@ bool FControlRigOverrideValue::CopyToSubject(void* InSubjectPtr, const UStruct* 
 
 bool FControlRigOverrideValue::SetFromSubject(const void* InSubjectPtr, const UStruct* InSubjectStruct)
 {
-	if(InSubjectStruct)
+	const TArray<FPropertyInfo> PropertiesForSubject = GetPropertiesForSubject(InSubjectPtr, InSubjectStruct);
+	if(PropertiesForSubject.IsEmpty())
 	{
-		if(const FProperty* RootProperty = GetRootProperty())
-		{
-			if(RootProperty->GetOwnerStruct() != InSubjectStruct)
-			{
-				return false;
-			}
-		}
+		return false;
 	}
 	
 	if(const FProperty* LeafProperty = GetLeafProperty())
@@ -1324,7 +1749,7 @@ bool FControlRigOverrideValue::SetFromSubject(const void* InSubjectPtr, const US
 		void* DestPtr = AllocateDataIfRequired();
 		if(InSubjectPtr && DestPtr)
 		{
-			if(const void* SourcePtr = SubjectPtrToValuePtr(InSubjectPtr, false))
+			if(const void* SourcePtr = PropertiesToValuePtr(PropertiesForSubject, InSubjectPtr, false))
 			{
 				FString ValueAsString;
 				CopyValue(DestPtr, SourcePtr);
@@ -1677,27 +2102,6 @@ bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
 
-	// The variables the values below resolve against only exist once the module itself is loaded.
-	const FRigModuleReference* OwnerModule = Ar.IsLoading()
-		? UE::ControlRig::Private::FindOwningModuleReference(Ar, this)
-		: nullptr;
-	if (OwnerModule)
-	{
-		// Loading a package counts as async loading, where the unforced path declines to load.
-		if (UObject* LoadedAsset = OwnerModule->ControlRigAssetReference.LoadStrongReference(/*bForceLoad=*/true).Get())
-		{
-			// A forced load mid-serialize only guarantees the export exists - Serialize() and PostLoad()
-			// may both still be pending if we're reentering here from a nested/circular load. Force both,
-			// in order, so property bags (e.g. module variables) are actually populated below.
-			LoadedAsset->ConditionalPreload();
-			LoadedAsset->ConditionalPostLoad();
-		}
-	}
-
-	TGuardValue<const FControlRigAssetSoftReference*> ModuleBeingSerializedGuard(
-		UE::ControlRig::Private::GModuleBeingSerialized,
-		OwnerModule ? &OwnerModule->ControlRigAssetReference : nullptr);
-
 	if (!Ar.IsLoading())
 	{
 		Values.RemoveAll([](const FControlRigOverrideValue& Value) -> bool {
@@ -1723,9 +2127,54 @@ bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 			Values.AddDefaulted(NumValues);
 		}
 		
+		// Resolved on first use, and only by an override recorded against the module's property bag, so a
+		// container without one never looks the module up or loads it. A failed resolve is cached too,
+		// otherwise a container whose module will not load retries the forced load once per value.
+		const UStruct* LegacyBagOwner = nullptr;
+		bool bLegacyBagOwnerResolved = false;
+		auto ResolveLegacyBagOwner = [&Ar, this, &LegacyBagOwner, &bLegacyBagOwnerResolved]() -> const UStruct*
+		{
+			if (!bLegacyBagOwnerResolved)
+			{
+				bLegacyBagOwnerResolved = true;
+				LegacyBagOwner = LoadModuleVariablesStruct(Ar, this);
+			}
+			return LegacyBagOwner;
+		};
+
+		// Names the module and rig holding a value that has to be dropped; the value records neither.
+		// Called only on that path, and unlike the resolver above never loads anything.
+		auto GetOwningModuleName = [&Ar, this]() -> FString
+		{
+			const FRigModuleReference* Module = FindOwningModuleReference(Ar, this);
+			if (Module == nullptr)
+			{
+				return FString();
+			}
+
+			FString Description = FString::Printf(TEXT(" on module '%ls'"), *Module->GetName());
+			if (const FModularRigModel* Model = Module->GetModel())
+			{
+				// The rig the model belongs to. Not set until FModularRigModel::PatchModelsOnLoad has run,
+				// which is after this, so an embedded rig is named only once it has a host.
+				if (const UObject* ModelHost = Model->GetOuter())
+				{
+					Description += FString::Printf(TEXT(" of modular rig '%ls'"), *ModelHost->GetPathName());
+				}
+			}
+			// Worth contrasting with the owner struct in the message: an override left behind by a module
+			// upgrade names the old asset while the module names the new one. This and the model above
+			// are both set by PatchModelsOnLoad, which runs later, so on load they are often unknown.
+			const FString ModuleAssetPath = Module->GetModuleAssetPath().ToString();
+			Description += ModuleAssetPath.IsEmpty()
+				? FString(TEXT(" (module asset not resolved yet)"))
+				: FString::Printf(TEXT(" (module asset '%ls')"), *ModuleAssetPath);
+			return Description;
+		};
+
 		for (int32 Index = 0; Index < NumValues; ++Index)
 		{
-			Values[Index].Serialize(Ar);
+			Values[Index].Serialize(Ar, ResolveLegacyBagOwner, GetOwningModuleName);
 		}
 	}
 	
@@ -1775,7 +2224,7 @@ void UControlRigOverrideAsset::PostTransacted(const FTransactionObjectEvent& Tra
 
 	if(TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
 	{
-		for (TObjectIterator<UControlRig> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UControlRig> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UControlRig* ControlRig = *It;
 			if(IsValid(ControlRig))
@@ -1931,9 +2380,20 @@ TSharedPtr<FPropertyPath> FControlRigOverrideValue::ToPropertyPath() const
 	
 	TSharedPtr<FPropertyPath> PropertyPath = FPropertyPath::CreateEmpty();
 
-	for(const FPropertyInfo& PropertyInfo : Properties)
+	// Start after the last hop into a property bag: details panels address a rig's variables directly,
+	// so the step an override takes to reach them from the asset has no counterpart there.
+	int32 FirstIndex = 0;
+	for(int32 Index = 0; Index + 1 < Properties.Num(); Index++)
 	{
-		PropertyPath->AddProperty({PropertyInfo.Property, PropertyInfo.ArrayIndex});
+		if(IsInstancedPropertyBagProperty(Properties[Index].Property.Get()))
+		{
+			FirstIndex = Index + 1;
+		}
+	}
+
+	for(int32 Index = FirstIndex; Index < Properties.Num(); Index++)
+	{
+		PropertyPath->AddProperty({Properties[Index].Property, Properties[Index].ArrayIndex});
 	}
 
 	return PropertyPath;

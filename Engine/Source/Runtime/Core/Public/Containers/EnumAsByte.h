@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/EnumAsByteFwd.h"
 #include "Templates/IsPODType.h"
 #include "Templates/TypeHash.h"
 
@@ -17,11 +19,9 @@
  *			{ One, Two };
  *		}
  */
-template <class InEnumType>
+template <UE::CUnscopedEnum InEnumType>
 class TEnumAsByte
 {
-	static_assert(std::is_enum_v<InEnumType> && std::is_convertible_v<InEnumType, int>, "TEnumAsByte is not intended for use with enum classes - please derive your enum class from uint8 instead.");
-
 public:
 	using EnumType = InEnumType;
 
@@ -122,5 +122,11 @@ template<class T>
 	return GetTypeHash((uint8)Enum.GetValue());
 }
 
+// Converts an enumerator value to the same value in its underlying type.
+template <UE::CUnscopedEnum Enum>
+[[nodiscard]] UE_NODEBUG constexpr auto EnumToUnderlyingType(TEnumAsByte<Enum> E)
+{
+	return (__underlying_type(Enum))E.GetValue();
+}
 
 template<class T> struct TIsPODType<TEnumAsByte<T>> { enum { Value = true }; };

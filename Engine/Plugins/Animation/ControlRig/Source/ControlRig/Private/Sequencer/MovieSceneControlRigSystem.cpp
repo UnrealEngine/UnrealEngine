@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
@@ -285,7 +286,8 @@ private:
 	{
 		FEulerTransform EulerTransform;
 
-		switch (Control->Settings.ControlType)
+		const FControlSettingsTopology& TopologyControlSettings = Rig->GetHierarchy()->GetControlSettingsTopology(Control);
+		switch (TopologyControlSettings.ControlType)
 		{
 			case ERigControlType::Transform:
 			{
@@ -658,9 +660,9 @@ struct FInitialControlRigParameterValueMutation : IMovieSceneEntityMutation
 				UControlRig* Rig = AccumulatedValues->FindControlRig(AccumulatorEntryIndices[Index]);
 				if (FRigControlElement* ControlElement = Rig->FindControl(ParameterNames[Index]))
 				{
-					switch (ControlElement->Settings.ControlType)
+					const FControlSettingsTopology& TopologyControlSettings = Rig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+					switch (TopologyControlSettings.ControlType)
 					{
-
 						case ERigControlType::Transform:
 						{
 							const FTransform Val = Rig->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FTransform_Float>().ToTransform();
@@ -780,7 +782,8 @@ FPreAnimatedControlRigState FPreAnimatedControlRigTraits::CachePreAnimatedValue(
 	check(ControlRig);
 
 	FPreAnimatedControlRigState State;
-	USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject());
+	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+	USkeletalMeshComponent* SkeletalMeshComponent = ObjectBinding ? Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()) : nullptr;
 	if (SkeletalMeshComponent)
 	{
 		State.SetSkelMesh(SkeletalMeshComponent);
@@ -792,6 +795,9 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 {
 	if (UControlRig* ControlRig = Cast<UControlRig>(InObject.ResolveObjectPtr()))
 	{
+		// A rig instance replaced by recompile, undo or reload may never have been bound
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+
 		// When the anim mixer is the pose producer it owns the anim instance and skel-mesh restore,
 		// so skip the evaluate / sequencer-instance unbind / skel-mesh tick path.
 		if (!State.bAnimMixerPoseProducer)
@@ -802,7 +808,7 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 			FControlRigBindingHelper::UnBindFromSequencerInstance(ControlRig);
 
 			//do a tick and restore skel mesh
-			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+			if (USkeletalMeshComponent* SkeletalMeshComponent = ObjectBinding ? Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()) : nullptr)
 			{
 				// If the skel mesh comp owner has been removed from the world, no need to restore anything
 				if (SkeletalMeshComponent->IsRegistered())
@@ -831,9 +837,9 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 		}
 
 		//only unbind if not a component
-		if (Cast<UControlRigComponent>(ControlRig->GetObjectBinding()->GetBoundObject()) == nullptr)
+		if (ObjectBinding && Cast<UControlRigComponent>(ObjectBinding->GetBoundObject()) == nullptr)
 		{
-			ControlRig->GetObjectBinding()->UnbindFromObject();
+			ObjectBinding->UnbindFromObject();
 		}
 	}
 }
@@ -1118,7 +1124,8 @@ struct FEvaluateBaseControlRigs
 		InOutBaseEvalData.WarpedTime = InOutBaseEvalData.Section->RemapTime(EvalTime);
 		const FFrameRate TickResolution = InOutBaseEvalData.Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
 		float EvalTimeSeconds = TickResolution.AsSeconds(InOutBaseEvalData.WarpedTime);
-		UObject* BoundObject = ControlRig->GetObjectBinding()->GetBoundObject();
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+		UObject* BoundObject = ObjectBinding ? ObjectBinding->GetBoundObject() : nullptr;
 		if (!BoundObject)
 		{
 			return;
@@ -1129,11 +1136,16 @@ struct FEvaluateBaseControlRigs
 			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
 			{
 				UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
-				if (!AnimInstance && !InOutBaseEvalData.bAnimMixerPoseProducer)
+
+				// Rebind when the layer instance is missing, or present but no longer tracking this
+				// rig: disabling a skeletal animation track on the same mesh reinitializes the
+				// shared anim instance and drops our track.
+				const bool bNeedsRebind =
+					!AnimInstance ||
+					!AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID()) ||
+					ControlRig->NeedsInstanceInitialization();
+				if (bNeedsRebind && !InOutBaseEvalData.bAnimMixerPoseProducer)
 				{
-					// The ControlRigLayerInstance may have been destroyed by pre-animated state
-					// restoration during PostInstantiation (e.g. when skeletal animation entities
-					// are unlinked after a BakeToControlRig operation). Re-bind to recreate it.
 					FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
 					AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
 				}
@@ -1206,13 +1218,7 @@ struct FEvaluateBaseControlRigs
 				if (TransformConstraint && Value && TransformableHandleUtils::SkipTicking())
 				{
 					MarkRigForEvaluationIfAdditive();
-					
-					if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
-					{
-						constexpr bool bRecursive = true;
-						USceneComponent* ParentComponent = TransformableHandleUtils::GetTarget<USceneComponent>(TransformConstraint->ParentTRSHandle);
-						TransformableHandleUtils::MarkComponentForEvaluation(ParentComponent, bRecursive);
-					}
+					TransformableHandleUtils::MarkParentForEvaluation(TransformConstraint->ParentTRSHandle);
 				}
 			}
 		}
@@ -2201,7 +2207,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	}
 
 	if (ControlRig->GetObjectBinding()->GetBoundObject() != FControlRigObjectBinding::GetBindableObject(BoundObject))
-	{ 
+	{
 		ControlRig->GetObjectBinding()->BindToObject(BoundObject);
 
 		TArray<FName> SelectedControls = ControlRig->CurrentControlSelection();
@@ -2297,7 +2303,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	{
 		bWasCreated = FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
 	}
-	
+
 	this->AccumulatedValues.InitializeRig(Track, ControlRig);
 
 #if WITH_EDITOR

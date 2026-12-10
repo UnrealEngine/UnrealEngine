@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassVisualizationComponent.h"
 #include "CoreGlobals.h"
@@ -26,6 +27,140 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("VisualizationComp Instances Added"), STAT_Mass_
 //---------------------------------------------------------------
 // UMassVisualizationComponent
 //---------------------------------------------------------------
+
+/** Applies animation batch data (AutoPlay, BlendSpace, and Manual layers) to a single ASTPDI track.
+ *  Shared by the update and add paths in EndVisualChanges(). Returns the desired anim index for this entity,
+ *  or the raw AutoPlay sequence index if the ASTPDI track could not be resolved. */
+static int32 ApplyAnimationBatchData(
+	UAnimSequenceTransformProviderDataInstance& ASTPDI,
+	FMassInstancedSkinnedMeshComponentSharedData::FEntityToTrackIdMap& TrackMap,
+	const FMassEntityHandle EntityHandle,
+	const FAnimSequenceTrackAutoPlayData& AutoPlayData,
+	TConstArrayView<FMassBlendSpaceLayerData> BlendSpaceLayers,
+	TConstArrayView<FMassManualLayerData> ManualLayers,
+	Experimental::TRobinHoodHashMap<FMassEntityHandle, FMassSkinnedMeshResolvedAnimState>& ResolvedAnimStates)
+{
+	bool bAlreadyPresent = false;
+	Experimental::FHashElementId TrackElementId = TrackMap.FindOrAddId(EntityHandle, 0, bAlreadyPresent);
+	int32 TrackId = INDEX_NONE;
+	if (bAlreadyPresent)
+	{
+		TrackId = TrackMap.GetByElementId(TrackElementId).Value;
+		if (ASTPDI.GetSequenceIndex(TrackId, 0) != AutoPlayData.SequenceIndex)
+		{
+			ASTPDI.SetAutoPlayData(TrackId, 0, AutoPlayData);
+		}
+	}
+	else
+	{
+		TrackId = TrackMap.GetByElementId(TrackElementId).Value = ASTPDI.AllocateTrack();
+		ASTPDI.SetAutoPlayData(TrackId, 0, AutoPlayData);
+	}
+
+	// @todo: Better handling for Dirtied layers, currently needed to dirty Track 0 if there are any updates to a layer, 
+	// ideally we can drive this with an updated data flag or not need to mark render dirty for updated position data
+	bool bLayersDirtied = !BlendSpaceLayers.IsEmpty() || !ManualLayers.IsEmpty();
+	
+	// Build a bitmask of layer indices currently provided by this entity. LayerIndex is uint8 so 32 bits covers all practical values.
+	uint32 ProvidedLayerMask = 0;
+
+#if !UE_BUILD_SHIPPING
+	TArray<uint8> UsedLayers;
+#endif
+
+	// BlendSpace layers
+	for (const FMassBlendSpaceLayerData& LayerEntry : BlendSpaceLayers)
+	{
+		checkf(LayerEntry.LayerIndex < 32, TEXT("BlendSpace LayerIndex %u exceeds 32-bit mask limit"), LayerEntry.LayerIndex);
+		checkf(LayerEntry.LayerIndex > 0, TEXT("BlendSpace LayerIndex %u Must be non-zero positive integer (Layer 0 Reserved for AutoPlayData)"), LayerEntry.LayerIndex);
+
+#if !UE_BUILD_SHIPPING
+		checkf(!UsedLayers.Contains(LayerEntry.LayerIndex), TEXT("BlendSpace LayerIndex %u Collision, Validate ISKM Layering Setup"), LayerEntry.LayerIndex);
+		UsedLayers.Add(LayerEntry.LayerIndex);
+#endif
+
+		ProvidedLayerMask |= (1u << LayerEntry.LayerIndex);
+
+		const int32 LayerIndex = LayerEntry.LayerIndex;
+		if (!bAlreadyPresent || ASTPDI.GetBlendSpaceIndex(TrackId, LayerIndex) != LayerEntry.Data.BlendSpaceIndex)
+		{
+			ASTPDI.SetBlendSpaceData(TrackId, LayerIndex, LayerEntry.Data);
+		}
+		else
+		{
+			EAnimSequenceTrackMode TrackMode = ASTPDI.GetTrackMode(TrackId, LayerIndex);
+			if (ensureMsgf((TrackMode == EAnimSequenceTrackMode::BlendSpace), TEXT("Invalid Blendspace Track Data for LayerIndex %u "), LayerEntry.LayerIndex))
+			{
+				ASTPDI.SetBlendSpacePosition(TrackId, LayerIndex, LayerEntry.Data.BlendPosition);
+			}
+		}
+	}
+
+	// Manual layers
+	for (const FMassManualLayerData& LayerEntry : ManualLayers)
+	{
+		checkf(LayerEntry.LayerIndex < 32, TEXT("Manual LayerIndex %u exceeds 32-bit mask limit"), LayerEntry.LayerIndex);
+		checkf(LayerEntry.LayerIndex > 0, TEXT("BlendSpace LayerIndex %u Must be non-zero positive integer (Layer 0 Reserved for AutoPlayData)"), LayerEntry.LayerIndex);
+
+#if !UE_BUILD_SHIPPING
+		checkf(!UsedLayers.Contains(LayerEntry.LayerIndex), TEXT("Manual LayerIndex %u Collision, Validate ISKM Layering Setup"), LayerEntry.LayerIndex);
+		UsedLayers.Add(LayerEntry.LayerIndex);
+#endif
+		ProvidedLayerMask |= (1u << LayerEntry.LayerIndex);
+
+		const int32 LayerIndex = LayerEntry.LayerIndex;
+		if (!bAlreadyPresent || ASTPDI.GetSequenceIndex(TrackId, LayerIndex) != LayerEntry.Data.SequenceIndex)
+		{
+			ASTPDI.SetManualData(TrackId, LayerIndex, LayerEntry.Data);
+		}
+		else
+		{
+			EAnimSequenceTrackMode TrackMode = ASTPDI.GetTrackMode(TrackId, LayerIndex);
+			if (ensureMsgf((TrackMode == EAnimSequenceTrackMode::Manual), TEXT("Invalid Manual Track Data for LayerIndex %u "), LayerEntry.LayerIndex))
+			{
+				ASTPDI.SetManualPosition(TrackId, LayerIndex, LayerEntry.Data.Position);
+			}
+		}
+	}
+
+	// Zero weight on any non-AutoPlay layer that this entity no longer provides.
+	const int32 NumLayers = FMath::Min(ASTPDI.GetNumLayers(), 32);
+	for (int32 LayerIndex = 1; LayerIndex < NumLayers; ++LayerIndex)
+	{
+		if (ProvidedLayerMask & (1u << LayerIndex))
+		{
+			continue;
+		}
+
+		if (ASTPDI.GetTrackMode(TrackId, LayerIndex) != EAnimSequenceTrackMode::AutoPlay)
+		{
+			ASTPDI.SetLayerWeight(TrackId, LayerIndex, 0.0f);
+			bLayersDirtied = true;
+		}
+	}
+
+	// TEMP - Layer 0 must be dirtied when BlendSpace or Manual layers are updated so the
+	// ASTPD re-evaluates all layers in FAnimSequenceTransformProvider::ProvideTransforms 
+	if (bLayersDirtied)
+	{
+		ASTPDI.DirtyTrackLayer(TrackId, 0);
+	}
+
+	// Readback resolved animation state for UAF handoff
+	const TArray<FAnimSequenceTransformProviderSequence>& Sequences = ASTPDI.GetSequences();
+	const int32 ResolvedSequenceIndex = ASTPDI.GetSequenceIndex(TrackId, 0);
+	FMassSkinnedMeshResolvedAnimState State = {
+		.SequenceIndex = ResolvedSequenceIndex,
+		.Position = ASTPDI.GetPosition(TrackId, 0).TargetPosition,
+		.PlayRate = ASTPDI.GetPlayRate(TrackId, 0),
+		.AnimSequence = Sequences.IsValidIndex(ResolvedSequenceIndex) ? Sequences[ResolvedSequenceIndex].Sequence.Get() : nullptr
+	};
+	bool bAnimStatePresent = false;
+	Experimental::FHashElementId AnimStateElementId = ResolvedAnimStates.FindOrAddId(EntityHandle, FMassSkinnedMeshResolvedAnimState(), bAnimStatePresent);
+	ResolvedAnimStates.GetByElementId(AnimStateElementId).Value = State;
+
+	return TrackId;
+}
 
 namespace UE::Mass::Representation
 {
@@ -167,26 +302,43 @@ const FMassISMCSharedData* UMassVisualizationComponent::GetISMCSharedDataForInst
 void UMassVisualizationComponent::RemoveVisualDesc(const FStaticMeshInstanceVisualizationDescHandle VisualizationHandle)
 {
 	UE_MT_SCOPED_WRITE_ACCESS(InstancedStaticMeshInfosDetector);
-	
-	if (ensure(InstancedStaticMeshInfos.IsValidIndex(VisualizationHandle.ToIndex()))
-		&& ensureMsgf(InstancedStaticMeshInfos[VisualizationHandle.ToIndex()].IsValid(), TEXT("Trying to remove visualization data that has already been cleaned")))
+
+	if (!ensure(InstancedStaticMeshInfos.IsValidIndex(VisualizationHandle.ToIndex())))
 	{
-		for (TObjectPtr<UInstancedStaticMeshComponent>& ISMComponent : InstancedStaticMeshInfos[VisualizationHandle.ToIndex()].InstancedStaticMeshComponents)
+		return;
+	}
+
+	FMassInstancedStaticMeshInfo& Info = InstancedStaticMeshInfos[VisualizationHandle.ToIndex()];
+	if (Info.IsValid())
+	{
+		for (TWeakObjectPtr<UInstancedStaticMeshComponent>& ISMComponent : InstancedStaticMeshInfos[VisualizationHandle.ToIndex()].InstancedStaticMeshComponents)
 		{
-			const bool bValidKey = ISMComponentMap.Contains(ISMComponent);
-			checkf(bValidKey, TEXT("Failed to find ISMC in ISMComponentMap, path: %s"), *ISMComponent.GetPathName());
+			if (!ISMComponent.IsValid())
+			{
+				// Component was already GC'd - skip cleanup for this entry
+				continue;
+			}
+
+			const bool bValidKey = ISMComponentMap.Contains(ISMComponent.Get());
+			checkf(bValidKey, TEXT("Failed to find ISMC in ISMComponentMap, path: %s"), *ISMComponent->GetPathName());
 			if (bValidKey)
 			{
-				const FStaticMeshInstanceVisualizationDescHandle StoredVisualizationDescHandle = ISMComponentMap.FindAndRemoveChecked(ISMComponent);
+				const FStaticMeshInstanceVisualizationDescHandle StoredVisualizationDescHandle = ISMComponentMap.FindAndRemoveChecked(ISMComponent.Get());
 				ensure(StoredVisualizationDescHandle == VisualizationHandle);
 			}
-		
-			ISMCSharedData.Remove(ISMComponent);
+
+			ISMCSharedData.Remove(ISMComponent.Get());
 		}
-		
-		InstancedStaticMeshInfos[VisualizationHandle.ToIndex()].Reset();
-		InstancedStaticMeshInfosFreeIndices.Add(VisualizationHandle);
 	}
+	else
+	{
+		ensureMsgf(Info.GetDesc().Meshes.Num() == 0, TEXT("Trying to remove visualization data that has already been cleaned"));
+	}
+
+	// Always Reset - even if !IsValid() (components not constructed), the Desc can still hold
+	// strong TObjectPtr refs to GFP-owned assets that must be released.
+	Info.Reset();
+	InstancedStaticMeshInfosFreeIndices.Add(VisualizationHandle);
 }
 
 void UMassVisualizationComponent::ConstructStaticMeshComponents()
@@ -382,18 +534,24 @@ void UMassVisualizationComponent::DirtyVisuals()
 	UE_MT_SCOPED_WRITE_ACCESS(InstancedStaticMeshInfosDetector);
 	for (FMassInstancedStaticMeshInfo& Info : InstancedStaticMeshInfos)
 	{
-		for (UInstancedStaticMeshComponent* InstancedStaticMeshComponent : Info.InstancedStaticMeshComponents)
+		for (TWeakObjectPtr<UInstancedStaticMeshComponent> InstancedStaticMeshComponent : Info.InstancedStaticMeshComponents)
 		{
-			InstancedStaticMeshComponent->MarkRenderStateDirty();
+			if (InstancedStaticMeshComponent.IsValid())
+			{
+				InstancedStaticMeshComponent->MarkRenderStateDirty();
+			}
 		}
 	}
 
 	UE_MT_SCOPED_WRITE_ACCESS(InstancedSkinnedMeshInfosDetector);
 	for (FMassInstancedSkinnedMeshInfo& Info : InstancedSkinnedMeshInfos)
 	{
-		for (UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent : Info.InstancedSkinnedMeshComponents)
+		for (TWeakObjectPtr<UInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponent : Info.InstancedSkinnedMeshComponents)
 		{
-			InstancedSkinnedMeshComponent->MarkRenderStateDirty();
+			if (InstancedSkinnedMeshComponent.IsValid())
+			{
+				InstancedSkinnedMeshComponent->MarkRenderStateDirty();
+			}
 		}
 	}
 }
@@ -680,6 +838,7 @@ void UMassVisualizationComponent::EndVisualChanges()
 		FMassInstancedSkinnedMeshComponentSharedData& SharedData = *It;
 
 		UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = SharedData.GetMutableInstancedSkinnedMeshComponent();
+
 		// @todo need to check validity this way since Mass used to rely on the assumption that all the ISM components used were
 		// under its control. That's no longer the case, but the system has not been updated to take that into consideration.
 		// This is a temporary fix. 
@@ -692,6 +851,8 @@ void UMassVisualizationComponent::EndVisualChanges()
 			}
 			else
 			{
+				UAnimSequenceTransformProviderDataInstance* ASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent->GetTransformProvider());
+
 				// Process all removes.
 				ProcessRemovesForComponent(*InstancedSkinnedMeshComponent, SharedData);
 
@@ -715,7 +876,10 @@ void UMassVisualizationComponent::EndVisualChanges()
 
 					TConstArrayView<FTransform> PrevInstanceTransforms = SharedData.GetMeshInstancePrevTransforms();
 					TConstArrayView<FTransform> InstanceTransforms = SharedData.GetMeshInstanceTransformsArray();
-					TConstArrayView<FAnimSequenceTrackAutoPlayData> InstanceAnimationData = SharedData.GetMeshInstanceAnimationData();
+					TConstArrayView<FAnimSequenceTrackAutoPlayData> InstanceAutoplayData = SharedData.GetMeshInstanceAutoPlayData();
+					TConstArrayView<TArray<FMassBlendSpaceLayerData, TInlineAllocator<1>>> InstanceBlendSpaceLayers = SharedData.GetMeshInstanceBlendSpaceLayers();
+					TConstArrayView<TArray<FMassManualLayerData, TInlineAllocator<1>>> InstanceManualLayers = SharedData.GetMeshInstanceManualLayers();
+
 					TConstArrayView<float> CustomDataFloats = SharedData.GetMeshInstanceCustomFloats();
 
 					struct FAddItem
@@ -751,49 +915,25 @@ void UMassVisualizationComponent::EndVisualChanges()
 							{
 								InstancedSkinnedMeshComponent->SetInstancePrevTransform(Id, PrevInstanceTransforms[IDIndex]);
 							}
-							if (InstanceAnimationData.IsValidIndex(IDIndex))
+							if (InstanceAutoplayData.IsValidIndex(IDIndex))
 							{
-								int DesiredAnimIndex = -1;
-								int CurrentAnimIndex = -1;
-								if (UAnimSequenceTransformProviderDataInstance* ASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent->GetTransformProvider()))
+								int32 DesiredAnimIndex = -1;
+								int32 CurrentAnimIndex = -1;
+								if (ASTPDI)
 								{
-									bool bAlreadyPresent = false;
-									auto TrackElementId = TrackMap.FindOrAddId(EntityHandlesWithPendingUpdates[IDIndex], 0, bAlreadyPresent);
-									int32 TrackId = INDEX_NONE;
-									if (bAlreadyPresent)
-									{
-										TrackId = TrackMap.GetByElementId(TrackElementId).Value;
-										if (ASTPDI->GetSequenceIndex(TrackId, 0) != InstanceAnimationData[IDIndex].SequenceIndex)
-										{
-											ASTPDI->SetAutoPlayData(TrackId, 0, InstanceAnimationData[IDIndex]);
-										}
-									}
-									else
-									{
-										TrackId = TrackMap.GetByElementId(TrackElementId).Value = ASTPDI->AllocateTrack();
-										ASTPDI->SetAutoPlayData(TrackId, 0, InstanceAnimationData[IDIndex]);
-									}
-							
-									// Readback resolved animation state for UAF handoff
-									const TArray<FAnimSequenceTransformProviderSequence>& Sequences = ASTPDI->GetSequences();
-									FMassSkinnedMeshResolvedAnimState State = {
-										.SequenceIndex = ASTPDI->GetSequenceIndex(TrackId, 0),
-										.Position = ASTPDI->GetPosition(TrackId, 0).TargetPosition,
-										.PlayRate = ASTPDI->GetPlayRate(TrackId, 0),
-										.AnimSequence = Sequences.IsValidIndex(State.SequenceIndex) ? Sequences[State.SequenceIndex].Sequence.Get() : nullptr
-									};
-									bool bAnimStatePresent = false;
-									auto AnimStateElementId = ResolvedAnimStates.FindOrAddId(EntityHandlesWithPendingUpdates[IDIndex], FMassSkinnedMeshResolvedAnimState(), bAnimStatePresent);
-									ResolvedAnimStates.GetByElementId(AnimStateElementId).Value = State;
-							
-									// Set the anim index on the instance to be the trackId
-									DesiredAnimIndex = TrackId;
+									DesiredAnimIndex = ApplyAnimationBatchData(
+									*ASTPDI, TrackMap,
+									EntityHandlesWithPendingUpdates[IDIndex],
+									InstanceAutoplayData[IDIndex],
+									InstanceBlendSpaceLayers[IDIndex],
+									InstanceManualLayers[IDIndex],
+									ResolvedAnimStates);
 								}
 								else
 								{
-									DesiredAnimIndex = InstanceAnimationData[IDIndex].SequenceIndex;
+									DesiredAnimIndex = InstanceAutoplayData[IDIndex].SequenceIndex;
 								}
-							
+
 								if (InstancedSkinnedMeshComponent->GetInstanceAnimationIndex(Id,CurrentAnimIndex) && CurrentAnimIndex != DesiredAnimIndex)
 								{
 									InstancedSkinnedMeshComponent->SetInstanceAnimationIndex(Id, DesiredAnimIndex);
@@ -841,50 +981,26 @@ void UMassVisualizationComponent::EndVisualChanges()
 						{
 							InstancedSkinnedMeshComponent->SetCustomData(Id, MakeArrayView(CustomDataFloats.GetData() + AddItem.IDIndex * NumCustomDataFloats, NumCustomDataFloats));
 						}
-						if (InstanceAnimationData.IsValidIndex(AddItem.IDIndex))
+						if (InstanceAutoplayData.IsValidIndex(AddItem.IDIndex))
 						{
-							int DesiredAnimIndex = -1;
-							int CurrentAnimIndex = -1;
-							auto EntityHandle = SharedIdMap.GetByElementId(AddItem.ElementId).Key;
-							if (UAnimSequenceTransformProviderDataInstance* ASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent->GetTransformProvider()))
+							int32 DesiredAnimIndex = -1;
+							int32 CurrentAnimIndex = -1;
+							const FMassEntityHandle EntityHandle = SharedIdMap.GetByElementId(AddItem.ElementId).Key;
+							if (ASTPDI)
 							{
-								bool bAlreadyPresent = false;
-								auto TrackElementId = TrackMap.FindOrAddId(EntityHandle, 0, bAlreadyPresent);
-								int32 TrackId = INDEX_NONE;
-								if (bAlreadyPresent)
-								{
-									TrackId = TrackMap.GetByElementId(TrackElementId).Value;
-									if (ASTPDI->GetSequenceIndex(TrackId, 0) != InstanceAnimationData[AddItem.IDIndex].SequenceIndex)
-									{
-										ASTPDI->SetAutoPlayData(TrackId, 0, InstanceAnimationData[AddItem.IDIndex]);
-									}
-								}
-								else
-								{
-									TrackId = TrackMap.GetByElementId(TrackElementId).Value = ASTPDI->AllocateTrack();
-									ASTPDI->SetAutoPlayData(TrackId, 0, InstanceAnimationData[AddItem.IDIndex]);
-								}
-						
-								// Readback resolved animation state for UAF handoff
-								const TArray<FAnimSequenceTransformProviderSequence>& Sequences = ASTPDI->GetSequences();
-								FMassSkinnedMeshResolvedAnimState State = {
-									.SequenceIndex = ASTPDI->GetSequenceIndex(TrackId, 0),
-									.Position = ASTPDI->GetPosition(TrackId, 0).TargetPosition,
-									.PlayRate = ASTPDI->GetPlayRate(TrackId, 0),
-									.AnimSequence = Sequences.IsValidIndex(State.SequenceIndex) ? Sequences[State.SequenceIndex].Sequence.Get() : nullptr
-								};
-								bool bAnimStatePresent = false;
-								auto AnimStateElementId = ResolvedAnimStates.FindOrAddId(EntityHandlesWithPendingUpdates[AddItem.IDIndex], FMassSkinnedMeshResolvedAnimState(), bAnimStatePresent);
-								ResolvedAnimStates.GetByElementId(AnimStateElementId).Value = State;
-						
-								// Set the anim index on the instance to be the trackId
-								DesiredAnimIndex = TrackId;
+								DesiredAnimIndex = ApplyAnimationBatchData(
+								*ASTPDI, TrackMap,
+								EntityHandle,
+								InstanceAutoplayData[AddItem.IDIndex],
+								InstanceBlendSpaceLayers[AddItem.IDIndex],
+								InstanceManualLayers[AddItem.IDIndex],
+								ResolvedAnimStates);
 							}
 							else
 							{
-								DesiredAnimIndex = InstanceAnimationData[AddItem.IDIndex].SequenceIndex;
+								DesiredAnimIndex = InstanceAutoplayData[AddItem.IDIndex].SequenceIndex;
 							}
-						
+
 							if (InstancedSkinnedMeshComponent->GetInstanceAnimationIndex(Id,CurrentAnimIndex) && CurrentAnimIndex != DesiredAnimIndex)
 							{
 								InstancedSkinnedMeshComponent->SetInstanceAnimationIndex(Id, DesiredAnimIndex);
@@ -1009,13 +1125,16 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrA
 		{
 			for (const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc : Desc.Meshes)
 			{
-				if (MeshDesc.Asset && MeshDesc.InstancedSkinnedMeshComponentClass)
+				if (MeshDesc.Asset != nullptr && MeshDesc.InstancedSkinnedMeshComponentClass)
 				{
 					// if we've already encountered MeshDesc in the past MeshDescToInstancedSkinnedMeshComponentMap already contains information
 					// about actual Instanced Mesh Component used to represent it, and at the same time indicates the SharedData data
 					// tied to it. Regardless we need to process all MeshDesc instances here so that we have all the 
 					// data ready when InstancedSkinnedMeshComponentsRequiringConstructing gets processed next time
 					// UMassVisualizationComponent::ConstructSkinnedMeshComponents gets called.
+					// @todo: MeshDescToInstancedSkinnedMeshComponentMap is keyed on raw uint32 hash, so hash collisions
+					// will silently merge two different descs under one key regardless of operator==. Rekey on the
+					// MeshDesc itself (or a handle) in a follow-up CL to eliminate this risk.
 					MeshDescToInstancedSkinnedMeshComponentMap.FindOrAdd(GetTypeHash(MeshDesc), FInstancedSkinnedMeshComponentSharedDataKey());
 				}
 			}
@@ -1102,25 +1221,43 @@ void UMassVisualizationComponent::RemoveSkinnedMeshInstanceVisualDesc(const FSki
 {
 	UE_MT_SCOPED_WRITE_ACCESS(InstancedSkinnedMeshInfosDetector);
 
-	if (ensure(InstancedSkinnedMeshInfos.IsValidIndex(VisualizationHandle.ToIndex()))
-		&& ensureMsgf(InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].IsValid(), TEXT("Trying to remove visualization data that has already been cleaned")))
+	if (!ensure(InstancedSkinnedMeshInfos.IsValidIndex(VisualizationHandle.ToIndex())))
 	{
-		for (TObjectPtr<UInstancedSkinnedMeshComponent>& InstancedSkinnedMeshComponent : InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].InstancedSkinnedMeshComponents)
+		return;
+	}
+
+	FMassInstancedSkinnedMeshInfo& Info = InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()];
+
+	if (Info.IsValid())
+	{
+		for (TWeakObjectPtr<UInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponent : InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].InstancedSkinnedMeshComponents)
 		{
-			const bool bValidKey = InstancedSkinnedMeshComponentMap.Contains(InstancedSkinnedMeshComponent);
-			checkf(bValidKey, TEXT("Failed to find Instanced Mesh in InstancedSkinnedMeshComponentMap, path: %s"), *InstancedSkinnedMeshComponent.GetPathName());
+			if (!InstancedSkinnedMeshComponent.IsValid())
+			{
+				// Component was already GC'd - skip cleanup for this entry
+				continue;
+			}
+
+			const bool bValidKey = InstancedSkinnedMeshComponentMap.Contains(InstancedSkinnedMeshComponent.Get());
+			checkf(bValidKey, TEXT("Failed to find Instanced Mesh in InstancedSkinnedMeshComponentMap, path: %s"), *InstancedSkinnedMeshComponent->GetPathName());
 			if (bValidKey)
 			{
-				const FSkinnedMeshInstanceVisualizationDescHandle StoredVisualizationDescHandle = InstancedSkinnedMeshComponentMap.FindAndRemoveChecked(InstancedSkinnedMeshComponent);
+				const FSkinnedMeshInstanceVisualizationDescHandle StoredVisualizationDescHandle = InstancedSkinnedMeshComponentMap.FindAndRemoveChecked(InstancedSkinnedMeshComponent.Get());
 				ensure(StoredVisualizationDescHandle == VisualizationHandle);
 			}
 
-			InstancedSkinnedMeshComponentSharedData.Remove(InstancedSkinnedMeshComponent);
+			InstancedSkinnedMeshComponentSharedData.Remove(InstancedSkinnedMeshComponent.Get());
 		}
-
-		InstancedSkinnedMeshInfos[VisualizationHandle.ToIndex()].Reset();
-		InstancedSkinnedMeshInfosFreeIndices.Add(VisualizationHandle);
 	}
+	else 
+	{
+		ensureMsgf(Info.GetDesc().Meshes.Num() == 0, TEXT("Trying to remove visualization data that has already been cleaned"));
+	}
+
+	// Always Reset - even if !IsValid() (components not constructed), the Desc can still hold
+	// strong TObjectPtr refs to GFP-owned assets that must be released.
+	Info.Reset();
+	InstancedSkinnedMeshInfosFreeIndices.Add(VisualizationHandle);
 }
 
 void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData)
@@ -1129,6 +1266,8 @@ void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMe
 	{
 		FMassInstancedSkinnedMeshComponentSharedData::FEntityToPrimitiveIdMap& SharedIdMap = SharedData.GetMutableEntityToPrimitiveIdMap();
 		FMassInstancedSkinnedMeshComponentSharedData::FEntityToTrackIdMap& SharedTrackMap = SharedData.GetMutableEntityToTrackMap();
+
+		UAnimSequenceTransformProviderDataInstance* ASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent.GetTransformProvider());
 
 		INC_DWORD_STAT_BY(STAT_Mass_VisualizationComponent_InstancesRemovedNum, SharedData.GetEntitiesRequiringRemoval().Num());
 
@@ -1151,7 +1290,7 @@ void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMe
 			Experimental::FHashElementId TrackElementId = SharedTrackMap.FindId(MassInstanceId);
 			if (TrackElementId.IsValid())
 			{
-				if (UAnimSequenceTransformProviderDataInstance* ASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent.GetTransformProvider()))
+				if (ASTPDI)
 				{
 					ASTPDI->DeallocateTrack(SharedTrackMap.GetByElementId(TrackElementId).Value);
 				}
@@ -1241,7 +1380,10 @@ void UMassVisualizationComponent::HandleChangesWithExternalIDTrackingForComponen
 			for (int32 EntityHandleIndex = 0; EntityHandleIndex < EntityHandles.Num(); ++EntityHandleIndex, ++EntityHandleToUpdateIndex)
 			{
 				SharedIdMap.GetByElementId(ElementIds[EntityHandleIndex]).Value = NewIds[EntityHandleIndex];	
-				
+
+				ensureMsgf(SharedData.GetMeshInstanceBlendSpaceLayers()[EntityHandleIndex].Num() == 0, TEXT("Entity Requiring External Instance ID Tracking contains Unsupported BlendSpace Layer Data"));
+				ensureMsgf(SharedData.GetMeshInstanceManualLayers()[EntityHandleIndex].Num() == 0, TEXT("Entity Requiring External Instance ID Tracking contains Unsupported Manual Layer Data"));
+
 				if (!CustomFloatData.IsEmpty())
 				{
 					InstancedSkinnedMeshComponent.SetCustomData(NewIds[EntityHandleIndex], MakeArrayView(CustomFloatData.GetData() + EntityHandleIndex * NumCustomDataFloatsPerInstance, NumCustomDataFloatsPerInstance));
@@ -1457,7 +1599,7 @@ void FMassLODInstancedSkinnedMeshSignificanceRange::AddBatchedTransform(const FM
 	}
 }
 
-void FMassLODInstancedSkinnedMeshSignificanceRange::AddBatchedAnimationData(const FMassEntityHandle EntityHandle, FAnimSequenceTrackAutoPlayData AnimationData, TConstArrayView<FInstancedSkinnedMeshComponentSharedDataKey> ExcludeMeshRefs)
+void FMassLODInstancedSkinnedMeshSignificanceRange::AddBatchedAnimationData(const FMassEntityHandle EntityHandle, const FMassInstancedAnimationBatchData& AnimationData, TConstArrayView<FInstancedSkinnedMeshComponentSharedDataKey> ExcludeMeshRefs)
 {
 	check(InstancedSkinnedMeshSharedDataPtr);
 	for (int32 MeshIndex = 0; MeshIndex < SkinnedMeshComponentRefs.Num(); ++MeshIndex)
@@ -1469,7 +1611,9 @@ void FMassLODInstancedSkinnedMeshSignificanceRange::AddBatchedAnimationData(cons
 
 		if (FMassInstancedSkinnedMeshComponentSharedData* SharedData = InstancedSkinnedMeshSharedDataPtr->GetAndMarkDirty(SkinnedMeshComponentRefs[MeshIndex]))
 		{
-			SharedData->MeshInstanceAnimationData.Add(AnimationData);
+			SharedData->MeshInstanceAutoPlayData.Add(AnimationData.AutoPlayData);
+			SharedData->MeshInstanceBlendSpaceLayers.Add(AnimationData.BlendSpaceLayers);
+			SharedData->MeshInstanceManualLayers.Add(AnimationData.ManualLayers);
 		}
 	}
 }

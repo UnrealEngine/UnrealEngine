@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Materials/MaterialExpressionLandscapeLayerSample.h"
+
 #include "Engine/Engine.h"
 #include "Engine/Texture.h"
 #include "EngineGlobals.h"
+#include "LandscapeUtilsPrivate.h"
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
-#include "LandscapeUtilsPrivate.h"
+#include "Materials/MIR/MIREmitter.h"
+#include "Materials/MIR/MIRTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionLandscapeLayerSample)
 
@@ -49,6 +53,20 @@ int32 UMaterialExpressionLandscapeLayerSample::Compile(class FMaterialCompiler* 
 	{
 		return WeightCode;
 	}
+}
+
+void UMaterialExpressionLandscapeLayerSample::Build(MIR::FEmitter& Em)
+{
+	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
+
+	MIR::FValueRef WeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, ParameterName, Em.ConstantFloat(PreviewWeight), bTextureArrayEnabled);
+	if (!WeightRef.IsValid())
+	{
+		// Layer is not used in this component. Sample a value of 0.
+		WeightRef = Em.ConstantZero(MIR::EScalarKind::Float);
+	}
+
+	Em.Output(0, WeightRef);
 }
 
 #endif // WITH_EDITOR

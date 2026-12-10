@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/ConstraintBaker.h"
 
@@ -15,6 +16,8 @@
 #include "Constraints/TransformConstraintChannelInterface.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "ControlRigSpaceChannelEditors.h"
+#include "Constraints/ControlRigTransformableHandle.h"
 
 #define LOCTEXT_NAMESPACE "ConstraintBaker"
 
@@ -340,7 +343,66 @@ void FConstraintBaker::Bake(UWorld* InWorld,
 			TransformsToCompensate = MoveTemp(EvaluatorForCompensation.ChildLocals);
 		}
 	}
-	
+
+	// Tangent Compensation: capture per-frame User/Break tangents + per-frame old/new parent transforms BEFORE keys are modified (trimmed in lockstep with FramesToBake below).
+	TArray<TArray<FMovieSceneConstraintTangentCacheEntry>> TangentsPerFrame;
+	TArray<FTransform> OldParentGlobals = Evaluator.OldParentGlobals;
+	TArray<FTransform> NewParentGlobals = Evaluator.SpaceGlobals;
+
+	// Control-type channel info (ControlRig/float arm only; resolved once).
+	int32 ControlChannelIndex = 0;
+	int32 NumControlChannels  = 0;
+	ERigControlType ControlType = ERigControlType::Bool;
+
+	const bool bDoTangentCompensation =
+		(FloatTransformChannels.Num() > 0 || DoubleTransformChannels.Num() > 0)
+		&& FramesToBake.Num() == OldParentGlobals.Num()
+		&& FramesToBake.Num() == NewParentGlobals.Num();
+
+	if (bDoTangentCompensation)
+	{
+		UMovieSceneSection* TangentSection = ConstraintSections.ChildTransformSection;
+		TangentsPerFrame.SetNum(FramesToBake.Num());
+
+		if (DoubleTransformChannels.Num() > 0)
+		{
+			// Component layout is fixed: translation 0/1/2, rotation 3/4/5, scale 6/7/8.
+			static constexpr int32 ChannelIndex = 0, NumChannels = 9;
+			for (int32 FrameIdx = 0; FrameIdx < FramesToBake.Num(); ++FrameIdx)
+			{
+				EvaluateTangentAtThisTime<FMovieSceneDoubleChannel>(
+					ChannelIndex, NumChannels, TangentSection, FramesToBake[FrameIdx], TangentsPerFrame[FrameIdx]);
+			}
+		}
+		else // ControlRig control arm: channels and offsets depend on the control type.
+		{
+			const UTransformableControlHandle* ControlHandle = Cast<UTransformableControlHandle>(Handle);
+			UControlRig* ControlRig = ControlHandle ? ControlHandle->ControlRig.Get() : nullptr;
+			UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(TangentSection);
+			if (ControlRig && CRSection)
+			{
+				FChannelMapInfo* pChannelIndex = nullptr;
+				FRigControlElement* ControlElement = nullptr;
+				Tie(ControlElement, pChannelIndex) = FControlRigSpaceChannelHelpers::GetControlAndChannelInfo(
+					ControlRig, CRSection, ControlHandle->ControlName);
+				if (pChannelIndex && ControlElement)
+				{
+					ControlType         = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement).ControlType;
+					NumControlChannels  = FControlRigSpaceChannelHelpers::GetNumFloatChannels(ControlType);
+					ControlChannelIndex = pChannelIndex->ChannelIndex;
+					if (NumControlChannels > 0)
+					{
+						for (int32 FrameIdx = 0; FrameIdx < FramesToBake.Num(); ++FrameIdx)
+						{
+							EvaluateTangentAtThisTime<FMovieSceneFloatChannel>(
+								ControlChannelIndex, NumControlChannels, TangentSection, FramesToBake[FrameIdx], TangentsPerFrame[FrameIdx]);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	ConstraintSections.ConstraintSection->Modify();
 
 	// disable constraint and delete extra transform keys
@@ -378,6 +440,10 @@ void FConstraintBaker::Bake(UWorld* InWorld,
 			{
 				FramesToBake.RemoveAt(RemoveIndex);
 				Transforms.RemoveAt(RemoveIndex);
+				// Keep the tangent caches and per-frame parent snapshots index-aligned with FramesToBake.
+				if (TangentsPerFrame.IsValidIndex(RemoveIndex)) TangentsPerFrame.RemoveAt(RemoveIndex);
+				if (OldParentGlobals.IsValidIndex(RemoveIndex)) OldParentGlobals.RemoveAt(RemoveIndex);
+				if (NewParentGlobals.IsValidIndex(RemoveIndex)) NewParentGlobals.RemoveAt(RemoveIndex);
 			}
 		}
 	}
@@ -400,6 +466,111 @@ void FConstraintBaker::Bake(UWorld* InWorld,
 	// now bake to channel curves
 	const EMovieSceneTransformChannel Channels = InConstraint->GetChannelsToKey();
 	ConstraintSections.Interface->AddHandleTransformKeys(InSequencer, Handle, FramesToBake, Transforms, Channels);
+
+	// Tangent Compensation: restore the captured User/Break tangents onto the baked keys and re-route them old->world->new parent, once per frame (parents vary per frame).
+	if (bDoTangentCompensation && FramesToBake.Num() == TangentsPerFrame.Num()
+		&& FramesToBake.Num() == OldParentGlobals.Num() && FramesToBake.Num() == NewParentGlobals.Num())
+	{
+		UMovieSceneSection* TangentSection = ConstraintSections.ChildTransformSection;
+
+		for (int32 FrameIdx = 0; FrameIdx < FramesToBake.Num(); ++FrameIdx)
+		{
+			const FFrameNumber SingleFrame[1] = { FramesToBake[FrameIdx] };
+			const TArray<FMovieSceneConstraintTangentCacheEntry> SingleCache[1] = { TangentsPerFrame[FrameIdx] };
+			const TArrayView<const FFrameNumber> FrameView(SingleFrame, 1);
+			const TArrayView<const TArray<FMovieSceneConstraintTangentCacheEntry>> CacheView(SingleCache, 1);
+
+			const FTransform& OldParentToWorld = OldParentGlobals[FrameIdx];
+			// NewParentGlobals already equals OldParent for non-reparented frames (set in ComputeLocalTransformsForBaking), so no identity sentinel is needed.
+			const FTransform& NewParentToWorld = NewParentGlobals[FrameIdx];
+
+			if (DoubleTransformChannels.Num() > 0)
+			{
+				static constexpr int32 ChannelIndex = 0, NumChannels = 9;
+				SetTangentsAtThisTime<FMovieSceneDoubleChannel>(
+					ChannelIndex, NumChannels, TangentSection, SingleFrame[0], TangentsPerFrame[FrameIdx]);
+
+				UE::MovieScene::TangentCompensation::CompensateTranslationTangents<FMovieSceneDoubleChannel>(
+					TangentSection, ChannelIndex, FrameView, CacheView, OldParentToWorld, NewParentToWorld);
+				UE::MovieScene::TangentCompensation::CompensateRotationTangents<FMovieSceneDoubleChannel>(
+					TangentSection, ChannelIndex + 3, /*RotationCacheStartIndex=*/3, FrameView, CacheView, OldParentToWorld, NewParentToWorld);
+			}
+			else if (NumControlChannels > 0) //-V547 set in the nested ControlRig capture block above (reachable for control-rig control constraints); PVS can't track it across this function.
+			{
+				SetTangentsAtThisTime<FMovieSceneFloatChannel>(
+					ControlChannelIndex, NumControlChannels, TangentSection, SingleFrame[0], TangentsPerFrame[FrameIdx]);
+
+				const int32 TranslationOffset = FControlRigSpaceChannelHelpers::GetTranslationChannelOffset(ControlType);
+				if (TranslationOffset != INDEX_NONE)
+				{
+					UE::MovieScene::TangentCompensation::CompensateTranslationTangents<FMovieSceneFloatChannel>(
+						TangentSection, ControlChannelIndex + TranslationOffset, FrameView, CacheView, OldParentToWorld, NewParentToWorld);
+				}
+
+				const int32 RotationOffset = FControlRigSpaceChannelHelpers::GetRotationChannelOffset(ControlType);
+				if (RotationOffset != INDEX_NONE)
+				{
+					UE::MovieScene::TangentCompensation::CompensateRotationTangents<FMovieSceneFloatChannel>(
+						TangentSection, ControlChannelIndex + RotationOffset, RotationOffset, FrameView, CacheView, OldParentToWorld, NewParentToWorld);
+				}
+			}
+		}
+	}
+
+	// Tangent Compensation: wind the baked Euler rotation values (no +-360 jumps) + AutoSetTangents over the full range; preserves the compensated User/Break tangents. Mirrors the space-switch bake path.
+	if (bDoTangentCompensation && !FramesToBake.IsEmpty())
+	{
+		if (UMovieSceneSection* TangentSection = ConstraintSections.ChildTransformSection)
+		{
+			const FFrameNumber FirstFrame = FramesToBake[0];
+			const FFrameNumber LastFrame  = FramesToBake.Last();
+
+			if (DoubleTransformChannels.Num() > 0)
+			{
+				// 3D-transform section: rotation is double channels 3/4/5. Wind in-range keys pairwise, then recompute Auto tangents.
+				const TArrayView<FMovieSceneDoubleChannel*> DoubleChannels =
+					TangentSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+				const TRange<FFrameNumber> WindRange(FirstFrame, LastFrame);
+				TArray<FFrameNumber> KeyTimes;
+				TArray<FKeyHandle> KeyHandles;
+				for (int32 RotChannel = 3; RotChannel <= 5; ++RotChannel)
+				{
+					if (!DoubleChannels.IsValidIndex(RotChannel) || DoubleChannels[RotChannel] == nullptr)
+					{
+						continue;
+					}
+					KeyTimes.Reset();
+					KeyHandles.Reset();
+					TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = DoubleChannels[RotChannel]->GetData();
+					ChannelData.GetKeys(WindRange, &KeyTimes, &KeyHandles);
+					TArrayView<FMovieSceneDoubleValue> Values = ChannelData.GetValues();
+					for (int32 KeyIndex = 0; KeyIndex + 1 < KeyTimes.Num(); ++KeyIndex)
+					{
+						const int32 ValueIndex     = ChannelData.GetIndex(KeyHandles[KeyIndex]);
+						const int32 NextValueIndex = ChannelData.GetIndex(KeyHandles[KeyIndex + 1]);
+						if (!Values.IsValidIndex(ValueIndex) || !Values.IsValidIndex(NextValueIndex))
+						{
+							continue;
+						}
+						double Value     = Values[ValueIndex].Value;
+						double NextValue = Values[NextValueIndex].Value;
+						FMath::WindRelativeAnglesDegrees(Value, NextValue);
+						Values[NextValueIndex].Value = NextValue;
+					}
+					DoubleChannels[RotChannel]->AutoSetTangents();
+				}
+			}
+			else if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(TangentSection))
+			{
+				if (const UTransformableControlHandle* ControlHandle = Cast<UTransformableControlHandle>(Handle))
+				{
+					// FixRotationWinding early-outs for non-rotation control types and preserves
+					// User/Break tangents (its AutoSetTangents only touches Auto keys).
+					CRSection->FixRotationWinding(ControlHandle->ControlName, FirstFrame, LastFrame);
+				}
+			}
+		}
+	}
 
 	// reduce keys
 	if (InSettings.IsSet() && InSettings->BakingKeySettings != EBakingKeySettings::KeysOnly && InSettings->bReduceKeys)

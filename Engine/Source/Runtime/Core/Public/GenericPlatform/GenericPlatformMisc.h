@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/StringFwd.h"
 #include "CoreFwd.h"
 #include "CoreTypes.h"
@@ -205,10 +207,10 @@ enum class EDeviceScreenOrientation : uint8
 	/** The orientation is portrait with the home button at the top */
 	PortraitUpsideDown,
 
-	/** The orientation is landscape with the home button at the right side */
+	/** The orientation is landscape with the home button at the left side */
 	LandscapeLeft,
 
-	/** The orientation is landscape with the home button at the left side */
+	/** The orientation is landscape with the home button at the right side */
 	LandscapeRight,
 
 	/** The orientation is as if place on a desk with the screen upward */
@@ -826,6 +828,11 @@ struct FGenericPlatformMisc
 	static CORE_API bool GetDiskTotalAndFreeSpace( const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes );
 
 	/**
+	 * Requests that the platform display a native store review prompt. No-op on platforms without a store-review API.
+	 */
+	static CORE_API void RequestStoreReview();
+
+	/**
 	 * Gets Page Fault stats covering the lifetime of the process
 	 *
 	 * @param OutStats	Outputs the page fault stats
@@ -1197,6 +1204,13 @@ public:
 	}
 
 	/**
+	 * Checks if platform wants to allow an input thread on current device (note: does not imply it will, only if okay given other criteria met)
+	 *
+	 * @return true if allowed, false if shouldn't use a separate input thread
+	 */
+	static CORE_API bool AllowInputThread();
+
+	/**
 	 * Checks if platform wants to allow the thread heartbeat hang detection
 	 *
 	 * @return true if allows, false if shouldn't allow thread heartbeat hang detection
@@ -1478,9 +1492,9 @@ public:
 	 * @return ensure is allowed
 	 */
 #if DO_ENSURE
-	static CORE_API bool IsEnsureAllowed();
+	AUTORTFM_OPEN static CORE_API bool IsEnsureAllowed();
 #else
-	static bool IsEnsureAllowed() { return true; }
+	AUTORTFM_OPEN static bool IsEnsureAllowed() { return true; }
 #endif // DO_ENSURE
 
 	/**
@@ -1726,6 +1740,15 @@ public:
 	static void EnsureNetworkIfNecessary()	{}
 
 	/**
+	 * Returns whether the platform supports high resolution screenshots for automation.
+	 * Mobile devices have variable screen resolutions across hardware, so they use the high res screenshot API to produce fixed resolution screenshots for comparison.
+	 */
+	static bool SupportsAutomationHighResScreenshot()
+	{
+		return true;
+	}
+
+	/**
 	 * Returns whether the platform has variable hardware (configurable/upgradeable system).
 	 */
 	static bool HasVariableHardware()
@@ -1874,6 +1897,11 @@ public:
 	static CORE_API void UnregisterForRemoteNotifications();
 
 	/**
+    * Requests badge count update on the user's device.
+    */
+	static CORE_API void SetBadgeCount(int32 Count);
+
+	/**
 	* Register an audio focus change listener
 	*/
 	static CORE_API FDelegateHandle RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback);
@@ -2003,6 +2031,15 @@ public:
 	FORCEINLINE static bool SupportsBackbufferSampling()
 	{
 		return true;
+	}
+
+	/**
+	 * The frame rate limit to use when the game's settings set none (UGameUserSettings FrameRateLimit 0), for example the display's
+	 * refresh rate on a platform that knows it and is not paced by it. 0: none (the game runs unlimited, as before).
+	 */
+	FORCEINLINE static float GetDefaultFrameRateLimit()
+	{
+		return 0.0f;
 	}
 
 	/**

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetDataGatherer.h"
 #include "AssetDataGathererPrivate.h"
@@ -538,6 +539,47 @@ void CleanupOrphanedCacheFiles(const FString& CacheBaseFilename, ECacheCleanupCo
 	}
 }
 
+int32 FGatherSettings::CalculateCacheShardCount(int32 NumAssets, int64 NumTagCharacters, int32 NumCores)
+{
+	const int64 ShardsByAssets = FMath::Min<int64>(FMath::DivideAndRoundUp<int64>(NumAssets, CacheShardAssetCount), FMath::Max(NumCores, 1));
+	const int64 ShardsByTags = FMath::DivideAndRoundUp<int64>(NumTagCharacters, CacheShardTagCharacters);
+	const int64 Shards = FMath::Clamp<int64>(FMath::Max(ShardsByAssets, ShardsByTags), 1, MaxCacheShards);
+	return static_cast<int32>(FMath::RoundUpToPowerOfTwo64(static_cast<uint64>(Shards)));
+}
+
+int32 FGatherSettings::GrowCacheShardCountForBuckets(int32 CacheShards, TConstArrayView<int64> BucketTagCharacters, int64& OutMaxShardTagCharacters)
+{
+	check(BucketTagCharacters.Num() == MaxCacheShards && CacheShards > 0 && CacheShards <= MaxCacheShards && FMath::IsPowerOfTwo(CacheShards));
+
+	// Doubling never splits a bucket, so a bucket heavier than the budget is the best any count can do.
+	int64 Target = CacheShardTagCharacters;
+	for (int64 Characters : BucketTagCharacters)
+	{
+		Target = FMath::Max(Target, Characters);
+	}
+
+	TArray<int64> ShardTagCharacters;
+	for (;;)
+	{
+		ShardTagCharacters.Reset();
+		ShardTagCharacters.AddZeroed(CacheShards);
+		for (int32 Bucket = 0; Bucket < MaxCacheShards; ++Bucket)
+		{
+			ShardTagCharacters[Bucket & (CacheShards - 1)] += BucketTagCharacters[Bucket];
+		}
+		OutMaxShardTagCharacters = 0;
+		for (int64 Characters : ShardTagCharacters)
+		{
+			OutMaxShardTagCharacters = FMath::Max(OutMaxShardTagCharacters, Characters);
+		}
+		if (OutMaxShardTagCharacters <= Target || CacheShards >= MaxCacheShards)
+		{
+			return CacheShards;
+		}
+		CacheShards *= 2;
+	}
+}
+
 TArray<FString> FGatherSettings::FindShardedCacheFiles() const
 {
 	const FString Directory = FPaths::GetPath(GetCacheBaseFilename());
@@ -659,6 +701,7 @@ void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName, FDis
 FCachePayload SerializeCacheLoad(FAssetRegistryReader& Ar);
 TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> CacheFilenames, bool bCacheWriteEnabled);
 void DeleteCacheFilesWithinLock();
+FAssetRegistryWriterOptions GetGathererCacheWriterOptions();
 
 /** InOutResult = Value, but without shrinking the string to fit. */
 void AssignStringWithoutShrinking(FString& InOutResult, FStringView Value)
@@ -4019,6 +4062,7 @@ public:
 	TArray<FCachePayload> Consume()
 	{
 		check(bInitialized);
+		FScopeLock ConsumeScope(&ConsumeLock);
 		if (bConsumedGatherCache)
 		{
 			return {};
@@ -4032,6 +4076,7 @@ public:
 	TUniquePtr<FAssetDataDiscovery> ConsumeDiscovery()
 	{
 		check(bInitialized);
+		FScopeLock ConsumeScope(&ConsumeLock);
 		if (bConsumedDiscoveryCache)
 		{
 			return nullptr;
@@ -4069,7 +4114,35 @@ private:
 				PreloadReady = Async(EAsyncExecution::TaskGraph, [this, CachePaths=MoveTemp(CachePaths)]() { LoadAsync(CachePaths); });
 			}
 		}
+		if (Discovery || PreloadReady.IsValid())
+		{
+			FCoreDelegates::OnPreExit.AddRaw(this, &FPreloader::ReleaseUnconsumed);
+		}
 		bInitialized = true;
+	}
+
+	// A host that never runs a full asset search never consumes the preload. Release it while the task
+	// graph and the event pool behind PreloadReady still exist; the destructor runs after main, too late.
+	// Runs on the game thread while the gatherer thread may be consuming, so it takes the same lock.
+	void ReleaseUnconsumed()
+	{
+		FCoreDelegates::OnPreExit.RemoveAll(this);
+
+		FScopeLock ConsumeScope(&ConsumeLock);
+		// Only the future goes: a search may have started without reaching Consume yet, and it needs the payloads.
+		// Handing it an empty result would read as "no cache" and its next save would replace the whole on-disk
+		// cache with a partial one. A later Consume's Wait on the reset future returns at once.
+		if (PreloadReady.IsValid())
+		{
+			PreloadReady.Wait();
+			PreloadReady.Reset();
+		}
+		// A late ConsumeDiscovery getting nothing just makes the gatherer create its own discovery
+		if (!bConsumedDiscoveryCache)
+		{
+			bConsumedDiscoveryCache = true;
+			Discovery.Reset();
+		}
 	}
 
 	void LoadAsync(const TArray<FString>& Paths)
@@ -4082,6 +4155,7 @@ private:
 	TFuture<void> PreloadReady;
 	TArray<FCachePayload> GatherCachePayloads;
 	TUniquePtr<UE::AssetDataGather::Private::FAssetDataDiscovery> Discovery;
+	FCriticalSection ConsumeLock;
 	bool bInitialized = false;
 	bool bConsumedGatherCache = false;
 	bool bConsumedDiscoveryCache = false;
@@ -4232,7 +4306,35 @@ void FAssetDataGatherer::OnInitialSearchCompleted()
 		Discovery->OnInitialSearchCompleted();
 	}
 
-	RequestAsyncCacheSave();
+	// Skip the save when nothing was parsed since last save, reducing time and memory footprint in a common case on user machines. 
+	// Trade-off: a workspace that only ever loses entries (e.g. swap from a big project to a small one with no new content) won't prune
+	// stale entries from disk until the next gather reads something new.
+	int32 LocalNumUncached;
+	int32 LocalLastSaveNumUncached;
+	int32 LocalNumCached;
+	{
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		LocalNumUncached = NumUncachedAssetFiles;
+		LocalLastSaveNumUncached = LastCacheSaveNumUncachedAssetFiles;
+		LocalNumCached = NumCachedAssetFiles;
+	}
+	const int32 NumNewlyParsed = LocalNumUncached - LocalLastSaveNumUncached;
+	if (NumNewlyParsed > 0)
+	{
+		UE_LOGF(LogAssetRegistry, Display,
+			"OnInitialSearchCompleted: requesting cache save: %d package(s) were parsed from disk since the last save "
+			"(NumCachedAssetFiles=%d, NumUncachedAssetFiles=%d, LastCacheSaveNumUncachedAssetFiles=%d) -- the on-disk cache is stale and needs rewriting.",
+			NumNewlyParsed, LocalNumCached, LocalNumUncached, LocalLastSaveNumUncached);
+		RequestAsyncCacheSave();
+	}
+	else
+	{
+		UE_LOGF(LogAssetRegistry, Display,
+			"OnInitialSearchCompleted: skipping cache save: no packages were parsed from disk since the last save "
+			"(NumCachedAssetFiles=%d, NumUncachedAssetFiles=%d, LastCacheSaveNumUncachedAssetFiles=%d) -- the on-disk cache already matches the in-memory state.",
+			LocalNumCached, LocalNumUncached, LocalLastSaveNumUncached);
+	}
+
 	bIsInitialSearchCompleted.store(true, std::memory_order_relaxed);
 	FileReadScheduler->FreeReadTaskLoaders();
 }
@@ -4433,27 +4535,67 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 	using namespace UE::AssetDataGather::Private;
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("Save Cache")
 	
-	const int32 MaxShards = FPlatformMisc::NumberOfCores();
-	constexpr int32 CacheShardAssetCount = FGatherSettings::CacheShardAssetCount;
-	const int32 CacheShards = FMath::RoundUpToPowerOfTwo(FMath::Min((AssetsToSave.Num() + CacheShardAssetCount-1) / CacheShardAssetCount, MaxShards));
-	const int32 ShardMask = CacheShards - 1;
 	std::atomic<int64> TotalCacheSize{0};
 	bool bSuccess = true;
 	FString CorruptTagText;
 	bool bCorruptTagDetected = false;
 
-	TArray<TArray<TPair<FName, FDiskCachedAssetData*>>> DataPerShard;
+	// Packages are assigned to shards by a hash of their name, so the shard count is a power of two and a package's
+	// bucket (the low hash bits) decides its shard for any count up to MaxCacheShards.
+	constexpr uint16 SkippedPackage = MAX_uint16;
+	TArray<uint16> PackageBuckets;
+	PackageBuckets.Reserve(AssetsToSave.Num());
+	TArray<int64> BucketTagCharacters;
+	BucketTagCharacters.AddZeroed(FGatherSettings::MaxCacheShards);
+	int64 NumTagCharacters = 0;
 	{
-		// Hash package names by string rather than by name id so that cache shard is maintained across runs in case of interruption
-		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Build Shards")
-		DataPerShard.AddDefaulted(CacheShards);
-		for (TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData : DataPerShard)
-		{
-			ShardData.Reserve(AssetsToSave.Num() / CacheShards);	
-		}
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Measure Tags")
 		TStringBuilder<256> Buffer;
 		for (const TPair<FName, FDiskCachedAssetData*>& Entry : AssetsToSave)
 		{
+			int64 PackageTagCharacters = 0;
+			for (const FAssetData& AssetData : Entry.Value->AssetDataList)
+			{
+				for (const TPair<FName, FAssetTagValueRef>& TagAndValue : AssetData.TagsAndValues)
+				{
+					const FString StorageString = TagAndValue.Value.GetStorageString();
+					PackageTagCharacters += StorageString.Len() + 1;
+					// UE-372209: Work-around a not-yet-diagnosed AssetRegistry corruption bug that is allowing empty strings
+					// to be present in some AssetRegistry tag values. Delete the old cache and skip saving the cache if that
+					// has occurred; we don't know the extent of the corruption.
+					if (StorageString.IsEmpty())
+					{
+						bCorruptTagDetected = true;
+						CorruptTagText = FString::Printf(
+							TEXT("AssetRegistry corruption detected: the TagValue on an AssetData is empty string, which is invalid. ")
+							TEXT("The existing cache will be deleted and the new cache save will be skipped.")
+							TEXT("\n\tAsset: '%s'")
+							TEXT("\n\tKey: '%s', Value: '%s', IsSet: %s, IsFixed: %s"),
+							*AssetData.ToSoftObjectPath().ToString(), *TagAndValue.Key.ToString(), *StorageString,
+							*LexToString(TagAndValue.Value.IsSet()), *LexToString(TagAndValue.Value.IsFixed()));
+						break;
+					}
+				}
+				if (bCorruptTagDetected)
+				{
+					break;
+				}
+			}
+			if (bCorruptTagDetected)
+			{
+				break;
+			}
+			if (PackageTagCharacters > FGatherSettings::CacheShardTagCharacters)
+			{
+				// A package cannot be split across shards; the cache is optional, so leave it out rather than overflow.
+				UE_LOGF(LogAssetRegistry, Warning,
+					"Package %ls has %lld characters of asset registry tags, more than a cache shard holds; it is left out of the cache and will be read from disk on every start.",
+					*WriteToString<256>(Entry.Key), PackageTagCharacters);
+				PackageBuckets.Add(SkippedPackage);
+				continue;
+			}
+
+			// Hash package names by string rather than by name id so that cache shard is maintained across runs in case of interruption
 			Buffer.Reset();
 			Buffer << Entry.Key;
 			// Force to lower case to maintain ordering across runs where fname casing changes because of load order
@@ -4462,34 +4604,43 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 			{
 				Buffer.GetData()[i] = FChar::ToLower(Buffer.GetData()[i]);
 			}
-			uint64 Hash = CityHash64((const char*)Buffer.GetData(), Buffer.Len() * sizeof(TCHAR));
-			int32 Index = (Hash & ShardMask);
-			DataPerShard[Index].Add(Entry);
-			// UE-372209: Work-around a not-yet-diagnosed AssetRegistry corruption bug that is allowing empty strings
-			// to be present in some AssetRegistry tag values. Delete the old cache and skip saving the cache if that
-			// has occurred; we don't know the extent of the corruption.
-			for (const FAssetData& AssetData : Entry.Value->AssetDataList)
-			{
-				if (bCorruptTagDetected)
-				{
-					break;
-				}
+			const uint64 Hash = CityHash64((const char*)Buffer.GetData(), Buffer.Len() * sizeof(TCHAR));
+			const uint16 Bucket = static_cast<uint16>(Hash & (FGatherSettings::MaxCacheShards - 1));
+			PackageBuckets.Add(Bucket);
+			BucketTagCharacters[Bucket] += PackageTagCharacters;
+			NumTagCharacters += PackageTagCharacters;
+		}
+	}
 
-				for (const TPair<FName, FAssetTagValueRef>& TagAndValue : AssetData.TagsAndValues)
-				{
-					if (TagAndValue.Value.GetStorageString().IsEmpty())
-					{
-						bCorruptTagDetected = true;
-						CorruptTagText = FString::Printf(
-							TEXT("AssetRegistry corruption detected: the TagValue on an AssetData is empty string, which is invalid. ")
-							TEXT("The existing cache will be deleted and the new cache save will be skipped.")
-							TEXT("\n\tAsset: '%s'")
-							TEXT("\n\tKey: '%s', Value: '%s', IsSet: %s, IsFixed: %s"),
-							*AssetData.ToSoftObjectPath().ToString(), *TagAndValue.Key.ToString(), *TagAndValue.Value.GetStorageString(),
-							*LexToString(TagAndValue.Value.IsSet()), *LexToString(TagAndValue.Value.IsFixed()));
-						break;
-					}
-				}
+	int64 MaxShardTagCharacters = 0;
+	const int32 CacheShards = FGatherSettings::GrowCacheShardCountForBuckets(
+		FGatherSettings::CalculateCacheShardCount(AssetsToSave.Num(), NumTagCharacters, FPlatformMisc::NumberOfCores()),
+		BucketTagCharacters, MaxShardTagCharacters);
+	const int32 ShardMask = CacheShards - 1;
+
+	// Packages that collide in one hash bucket cannot be separated by any shard count. The cache is optional; skip it rather than overflow.
+	const bool bShardTooLarge = MaxShardTagCharacters > MAX_int32;
+	if (bShardTooLarge)
+	{
+		UE_LOGF(LogAssetRegistry, Warning,
+			"Packages hashing to one asset registry cache bucket carry %lld characters of tags between them, more than a cache shard can serialize; the cache is not written.",
+			MaxShardTagCharacters);
+	}
+
+	TArray<TArray<TPair<FName, FDiskCachedAssetData*>>> DataPerShard;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Build Shards")
+		DataPerShard.AddDefaulted(CacheShards);
+		for (TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData : DataPerShard)
+		{
+			ShardData.Reserve(AssetsToSave.Num() / CacheShards);
+		}
+		// PackageBuckets is shorter than AssetsToSave when the measuring pass stopped on corruption; the save is skipped below.
+		for (int32 Index = 0; Index < PackageBuckets.Num(); ++Index)
+		{
+			if (PackageBuckets[Index] != SkippedPackage)
+			{
+				DataPerShard[PackageBuckets[Index] & ShardMask].Add(AssetsToSave[Index]);
 			}
 		}
 	}
@@ -4525,7 +4676,11 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 	else
 #endif
 	{
-		if (ensureMsgf(!bCorruptTagDetected, TEXT("%s"), *CorruptTagText))
+		if (bShardTooLarge)
+		{
+			// Nothing to write; the previous cache stays valid.
+		}
+		else if (ensureMsgf(!bCorruptTagDetected, TEXT("%s"), *CorruptTagText))
 		{
 			IFileManager::Get().MakeDirectory(*GGatherSettings.GetCacheDirectory(), true);
 
@@ -4551,8 +4706,9 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 				}
 			}, EParallelForFlags::BackgroundPriority);
 
-			UE_LOGF(LogAssetRegistry, Display, "Asset registry cache written as %.1f MiB to %ls_*.ref",
-				static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
+			UE_LOGF(LogAssetRegistry, Display, "Asset registry cache written as %.1f MiB to %ls_*.ref (%d shards for %d assets with %lld tag characters, heaviest shard %lld)",
+				static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename(),
+				CacheShards, AssetsToSave.Num(), NumTagCharacters, MaxShardTagCharacters);
 
 			// Delete any excess .ref files if the number of shards was reduced
 			{
@@ -5680,7 +5836,7 @@ int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, co
 			{
 				// We might be able to reduce load time by using AssetRegistry::SerializationOptions
 				// to save certain common tags as FName.
-				FAssetRegistryWriter Ar(FAssetRegistryWriterOptions(), FileArHash);
+				FAssetRegistryWriter Ar(UE::AssetDataGather::Private::GetGathererCacheWriterOptions(), FileArHash);
 				UE::AssetDataGather::Private::SerializeCacheSave(Ar, AssetsToSave);
 			}
 	#else		
@@ -5706,6 +5862,19 @@ int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, co
 
 namespace UE::AssetDataGather::Private
 {
+
+FAssetRegistryWriterOptions GetGathererCacheWriterOptions()
+{
+	FAssetRegistryWriterOptions Options;
+	int32 WriterChunkSizeKB = 0;
+	if (GConfig &&
+		GConfig->GetInt(TEXT("AssetRegistry"), TEXT("WriterChunkSizeKB"), WriterChunkSizeKB, GEngineIni) &&
+		WriterChunkSizeKB > 0)
+	{
+		Options.SetChunkSizeBytes(static_cast<int64>(WriterChunkSizeKB) * 1024);
+	}
+	return Options;
+}
 
 void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
 {
@@ -6930,7 +7099,7 @@ bool FCacheRefFileLifecycleTest::RunTest(const FString& Parameters)
 			uint64 Version = FGatherSettings::CurrentVersion;
 			HashAr << Version;
 			{
-				FAssetRegistryWriter Writer(FAssetRegistryWriterOptions(), HashAr);
+				FAssetRegistryWriter Writer(UE::AssetDataGather::Private::GetGathererCacheWriterOptions(), HashAr);
 				UE::AssetDataGather::Private::SerializeCacheSave(Writer, Assets);
 			}
 			FBlake3Hash Hash = HashAr.GetHash();
@@ -7008,6 +7177,61 @@ bool FCacheRefFileLifecycleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Step 7: Binary A deleted (orphan)"), IFileManager::Get().FileExists(*BinaryPathA));
 	TestFalse(TEXT("Step 7: Binary B deleted (orphan)"), IFileManager::Get().FileExists(*BinaryPathB));
 	TestEqual(TEXT("Step 7: .ref points to C"), ReadCacheRefFile(RefPath), FPaths::GetCleanFilename(BinaryPathC));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCacheShardCountTest,
+	"System.AssetRegistry.CacheShardCount",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter);
+
+bool FCacheShardCountTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AssetDataGather::Private;
+	constexpr int32 AssetsPerShard = FGatherSettings::CacheShardAssetCount;
+	constexpr int64 CharsPerShard = FGatherSettings::CacheShardTagCharacters;
+
+	TestEqual(TEXT("Nothing to save"), FGatherSettings::CalculateCacheShardCount(0, 0, 16), 1);
+	TestEqual(TEXT("Small project"), FGatherSettings::CalculateCacheShardCount(1000, 1000 * 1000, 32), 1);
+	TestEqual(TEXT("Asset count rounds up to a power of two"), FGatherSettings::CalculateCacheShardCount(15 * AssetsPerShard + 1, CharsPerShard, 32), 16);
+	TestEqual(TEXT("Asset count is capped by cores"), FGatherSettings::CalculateCacheShardCount(15 * AssetsPerShard + 1, CharsPerShard, 2), 2);
+	TestEqual(TEXT("Tag size is not capped by cores"), FGatherSettings::CalculateCacheShardCount(15 * AssetsPerShard + 1, 10 * CharsPerShard, 2), 16);
+	TestEqual(TEXT("Few assets with large tags"), FGatherSettings::CalculateCacheShardCount(40000, (int64(2300) << 20), 16), 4);
+	TestEqual(TEXT("Exactly one shard of tags"), FGatherSettings::CalculateCacheShardCount(1, CharsPerShard, 16), 1);
+	TestEqual(TEXT("One character past a shard"), FGatherSettings::CalculateCacheShardCount(1, CharsPerShard + 1, 16), 2);
+	TestEqual(TEXT("No cores reported"), FGatherSettings::CalculateCacheShardCount(AssetsPerShard + 1, 0, 0), 1);
+	TestEqual(TEXT("Capped at MaxCacheShards"), FGatherSettings::CalculateCacheShardCount(0, 5000 * CharsPerShard, 16), FGatherSettings::MaxCacheShards);
+
+	TArray<int64> Buckets;
+	Buckets.AddZeroed(FGatherSettings::MaxCacheShards);
+	int64 MaxShard = -1;
+
+	TestEqual(TEXT("Empty buckets keep the count"), FGatherSettings::GrowCacheShardCountForBuckets(4, Buckets, MaxShard), 4);
+	TestEqual(TEXT("Empty buckets have no weight"), MaxShard, int64(0));
+
+	// Even spread at the budget: the count is already right.
+	for (int64& Bucket : Buckets)
+	{
+		Bucket = CharsPerShard / 256;
+	}
+	TestEqual(TEXT("Even spread keeps the count"), FGatherSettings::GrowCacheShardCountForBuckets(4, Buckets, MaxShard), 4);
+	TestEqual(TEXT("Even spread weight"), MaxShard, CharsPerShard);
+
+	// Two heavy buckets that collide under a single shard but separate under two.
+	for (int64& Bucket : Buckets)
+	{
+		Bucket = 0;
+	}
+	Buckets[0] = CharsPerShard * 3 / 4;
+	Buckets[1] = CharsPerShard * 3 / 4;
+	TestEqual(TEXT("Collision doubles the count"), FGatherSettings::GrowCacheShardCountForBuckets(1, Buckets, MaxShard), 2);
+	TestEqual(TEXT("Collision resolved weight"), MaxShard, CharsPerShard * 3 / 4);
+
+	// One bucket over budget: no count helps, so the input count stands and the weight is reported.
+	Buckets[1] = 0;
+	Buckets[0] = CharsPerShard * 3;
+	TestEqual(TEXT("Indivisible bucket keeps the count"), FGatherSettings::GrowCacheShardCountForBuckets(2, Buckets, MaxShard), 2);
+	TestEqual(TEXT("Indivisible bucket weight"), MaxShard, CharsPerShard * 3);
 
 	return true;
 }

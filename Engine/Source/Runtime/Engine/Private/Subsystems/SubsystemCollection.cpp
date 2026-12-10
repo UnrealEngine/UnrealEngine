@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Subsystems/SubsystemCollection.h"
 
@@ -37,6 +38,7 @@ private:
 FDelegateHandle FSubsystemModuleWatcher::ModulesChangedHandle;
 static TArray<FSubsystemCollectionBase*> GlobalSubsystemCollections;
 static TMap<FName, TArray<UClass*>> GlobalDynamicSystemModuleMap;
+static bool GRequireLoadedModuleForAllSubsystems = false;
 
 struct FSubsystemCollectionInitialization
 {
@@ -255,6 +257,24 @@ void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 		else
 		{
 			GetDerivedClasses(BaseType, SubsystemClasses, true);
+
+			// 59589797 re-derived for 5.8's model (UE59: 5.8 has UDynamicSubsystem, not 56897590's per-module
+			// lifetime): with SetRequireLoadedModuleForAllSubsystems, a non-dynamic subsystem (world, game instance,
+			// local player) is only created when its owning module has started. Unlike upstream, one whose module starts later
+			// is not added to existing collections. Off by default.
+			if (GRequireLoadedModuleForAllSubsystems)
+			{
+				SubsystemClasses.RemoveAll([](UClass* SubsystemClass)
+				{
+					// Only native classes live in a module's /Script package (Blueprint subsystems are kept)
+					if (!SubsystemClass->HasAnyClassFlags(CLASS_Native))
+					{
+						return false;
+					}
+					const FName ModuleName = FPackageName::GetShortFName(SubsystemClass->GetOutermost()->GetFName());
+					return !FModuleManager::Get().IsModuleLoaded(ModuleName);
+				});
+			}
 		}
 
 		AddAndInitializeSubsystems(SubsystemClasses);
@@ -345,12 +365,15 @@ void FSubsystemCollectionBase::Deinitialize()
 		UE_CLOGF(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal, "FSubsystemCollectionBase::Deinitialize called while iterating subsystems of type %ls", *Pair.Key->GetPathName());
 	}
 
+	// Iterate on a copy in case subsystems end up trying to remove other subsystems during deinitialize
+	const TMap<TObjectPtr<UClass>, TObjectPtr<USubsystem>> OldSubsystemMap = SubsystemMap;
+
 	// Deinit and clean up existing systems
-	for (auto Iter = SubsystemMap.CreateIterator(); Iter; ++Iter)
+	for (const TPair<TObjectPtr<UClass>, TObjectPtr<USubsystem>>& Iter : OldSubsystemMap)
 	{
-		UClass* KeyClass = Iter.Key();
-		USubsystem* Subsystem = Iter.Value();
-		if (IsValid(Subsystem) && Subsystem->GetClass() == KeyClass)
+		UClass* KeyClass = Iter.Key;
+		USubsystem* Subsystem = Iter.Value;
+		if (IsValid(Subsystem) && Subsystem->GetClass() == KeyClass && Subsystem->InternalOwningSubsystem != nullptr)
 		{
 			Subsystem->Deinitialize();
 			Subsystem->InternalOwningSubsystem = nullptr;
@@ -462,14 +485,16 @@ void FSubsystemCollectionBase::AddAndInitializeSubsystems(TConstArrayView<UClass
 	{
 		// Only mark ourselves as populating now - some subsystems call GetSubsystem in their ShouldCreateSubsystem 
 		TGuardValue PopulatingGuard(Initialization, &LocalInitialization);
-		for (TPair<UClass*, UClass*> Pair : LocalInitialization.ClassMap)
+
+		// Use TIterator to allow re-entrant addition to classmap while iterating it
+		for (TMap<UClass*, UClass*>::TIterator Iter = LocalInitialization.ClassMap.CreateIterator(); Iter; ++Iter)
 		{
 			// Only initialize the requested classes, other keys are for finding via the inheritence hierarchy 
 			// with re-entrant calls to GetSubsystem
 			// Skip creation if we created the subsystem re-entrantly
-			if (Pair.Key == Pair.Value && !SubsystemMap.Contains(Pair.Key))
+			if (Iter->Key == Iter->Value && !SubsystemMap.Contains(Iter->Key))
 			{
-				AddAndInitializeValidatedSubsystem(Pair.Key);
+				AddAndInitializeValidatedSubsystem(Iter->Key);
 			}
 		}
 	}
@@ -581,6 +606,12 @@ void FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem(USubsystem* Subsys
 	{
 		SubsystemArrayMap.Remove(ClassToRemove);
 	}
+}
+
+void FSubsystemCollectionBase::SetRequireLoadedModuleForAllSubsystems(bool bRequire)
+{
+	check(IsInGameThread());
+	GRequireLoadedModuleForAllSubsystems = bRequire;
 }
 
 void FSubsystemCollectionBase::ActivateExternalSubsystem(UClass* SubsystemClass)

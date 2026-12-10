@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaClock.h"
 
@@ -16,8 +17,14 @@ FMediaClock::FMediaClock()
 { }
 
 
-/* FMediaClock interface
+/* IMediaClockDriver interface
  *****************************************************************************/
+
+TSharedRef<IMediaClock, ESPMode::ThreadSafe> FMediaClock::GetClock()
+{
+	return AsShared();
+}
+
 
 void FMediaClock::TickFetch()
 {
@@ -99,7 +106,7 @@ void FMediaClock::TickRender()
 }
 
 
-void FMediaClock::UpdateTimecode(const FTimespan NewTimecode, bool NewTimecodeLocked)
+void FMediaClock::UpdateTimecode(FTimespan NewTimecode, bool bNewTimecodeLocked)
 {
 	if (Timecode == FTimespan::MinValue())
 	{
@@ -111,7 +118,7 @@ void FMediaClock::UpdateTimecode(const FTimespan NewTimecode, bool NewTimecodeLo
 	}
 
 	Timecode = NewTimecode;
-	TimecodeLocked = NewTimecodeLocked;
+	TimecodeLocked = bNewTimecodeLocked;
 }
 
 

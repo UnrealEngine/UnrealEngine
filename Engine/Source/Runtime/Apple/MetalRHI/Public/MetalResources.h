@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalResources.h: Metal resource RHI definitions..
@@ -648,6 +649,7 @@ private:
 
 class FMetalShaderLibrary;
 class FMetalGraphicsPipelineState;
+class FMetalComputePipelineState;
 class FMetalVertexDeclaration;
 class FMetalVertexShader;
 class FMetalGeometryShader;
@@ -741,6 +743,11 @@ template<>
 struct TMetalResourceTraits<FRHIGraphicsPipelineState>
 {
 	typedef FMetalGraphicsPipelineState TConcreteType;
+};
+template<>
+struct TMetalResourceTraits<FRHIComputePipelineState>
+{
+	typedef FMetalComputePipelineState TConcreteType;
 };
 template<>
 struct TMetalResourceTraits<FRHIGPUFence>

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,12 @@ public:
 	virtual void Tick(const float InDeltaTime) = 0;
 
 	virtual const TCHAR* GetType() const = 0;
+
+	/**
+	 * Called by the role with the remote peer's HelloV2 key/value pairs. Fires once when the role parses
+	 * HelloV2 and once per channel at creation time so order-of-arrival doesn't matter. Default is a no-op.
+	 */
+	virtual void OnRemoteCapabilitiesUpdated(const TMap<FString, FString>& /*Pairs*/) {}
 };
 
 class IRemoteSessionChannelFactoryWorker

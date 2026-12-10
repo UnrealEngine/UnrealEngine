@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,21 +30,23 @@
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMaterialConstant.h"
-#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeExternal.h"
 #include "MuT/Table.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
+#include "MuT/NodeBool.h"
 #include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshObjectParameter.h"
+#include "MuT/NodeAnimClassParameter.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Tasks/Task.h"
 
+
 class UCONodeComponentSkeletalMesh;
-class UCustomizableObjectNodeGroupProjectorParameter;
 class UCONodeSkeletalMeshSection;
 class UCONodeSwitch;
 class UCustomizableObjectNodeModifierClipWithMesh;
@@ -65,10 +68,8 @@ class UMaterialInterface;
 class UObject;
 class UPhysicsAsset;
 class UTexture2D;
-struct FAnimBpOverridePhysicsAssetsInfo;
 struct FMutableGraphGenerationContext;
 struct FMutableParameterData;
-struct FMutableRefSkeletalMeshData;
 struct FMorphTargetVertexData;
 enum class EPinMode;
 enum class ETableCompilationFilterOperationType : uint8;
@@ -254,7 +255,7 @@ uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key);
 
 struct FSourceSkeletalMeshObjectOptions
 {
-	USkeletalMesh* ReferenceSkeletalMesh = nullptr;
+	bool bNeedsCast = false;
 	
 	bool operator==(const FSourceSkeletalMeshObjectOptions& Other) const = default;
 };
@@ -420,28 +421,6 @@ inline uint32 GetTypeHash(const FGeneratedImagePropertiesKey& Key)
 	return GuidHash;
 }
 
-struct FPoseBoneData
-{
-	TArray<FName> ArrayBoneName;
-	TArray<FTransform> ArrayTransform;
-};
-
-struct FGroupProjectorTempData
-{
-	class UCustomizableObjectNodeGroupProjectorParameter* CustomizableObjectNodeGroupProjectorParameter;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeProjectorParameter> NodeProjectorParameterPtr;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> NodeImagePtr;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeRange> NodeRange;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter> NodeOpacityParameter;
-
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter> PoseOptionsParameter;
-	TArray<FPoseBoneData> PoseBoneDataArray;
-
-	bool bAlternateResStateNameWarningDisplayed = false; // Used to display this warning only once
-
-	int32 TextureSize = 512;
-};
-
 
 struct FGroupNodeIdsTempData
 {
@@ -459,18 +438,6 @@ struct FGroupNodeIdsTempData
 	{
 		return OldGroupNodeId == Other.OldGroupNodeId;
 	}
-};
-
-
-/** Struct used to store info specific to each component during compilation */
-struct FSkeletalMeshComponentInfo
-{
-	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
-	
-	// Each component must have a reference SkeletalMesh with a valid Skeleton
-	TStrongObjectPtr<USkeletalMesh> RefSkeletalMesh;
-	
-	UCONodeComponentSkeletalMesh* Node = nullptr;
 };
 
 
@@ -527,17 +494,6 @@ private:
 
 
 
-struct FGeneratedGroupProjectorsKey
-{
-	UCustomizableObjectNodeGroupProjectorParameter* Node = nullptr;
-	UE::Mutable::Private::FComponentId CurrentComponent;
-
-	bool operator==(const FGeneratedGroupProjectorsKey&) const = default;
-};
-
-uint32 GetTypeHash(const FGeneratedGroupProjectorsKey& Key);
-
-
 /** This structure stores the information that is used during the CustomizableObject compilation. 
 * This includes graph generation, core compilation and data storage.
 * This context should have nothing to do with CO-level nodes.
@@ -557,16 +513,9 @@ struct FMutableCompilationContext
 	/** Stores the physics assets gathered from the SkeletalMesh nodes during compilation, to be used in mesh generation in-game */
 	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
 
-	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysicsAssetsInfo;
-
-	
-	/** Only Mesh Components (no passthrough). */
-	TArray<FSkeletalMeshComponentInfo> ComponentInfos;
-
 	UE::Mutable::Private::FPassthroughObjectFactory PassthroughObjectFactory;
 
 private:
-
 	/** Non-owned reference to the compiler object */
 	TWeakPtr<FCustomizableObjectCompiler> WeakCompiler;
 
@@ -580,12 +529,6 @@ public:
 	/** Message logging */
 	void Log(const FText& Message, const TArray<const UObject*>& UObject, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
 	void Log(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
-
-	/** Component access (for Mesh components only). */
-	FSkeletalMeshComponentInfo* GetComponentInfo(const UCONodeComponentSkeletalMesh* NodeComponentMesh);
-
-	FSkeletalMeshComponentInfo* GetComponentInfo(UE::Mutable::Private::FComponentId ComponentName);
-
 };
 
 
@@ -661,8 +604,6 @@ struct FMutableGraphGenerationContext
 	// Cache of generated Node Tables
 	TMap<FGeneratedMutableDataTableKey, FGeneratedDataTablesData> GeneratedTables;
 
-	TMap<FGeneratedGroupProjectorsKey, FGroupProjectorTempData> GeneratedGroupProjectors;
-
 	/** Key is the Node Uid and the parameter name. */
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>> GeneratedScalarParameters;
 
@@ -676,7 +617,13 @@ struct FMutableGraphGenerationContext
 	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObjectParameter>> GeneratedSkeletalMeshParameters;
 
 	/** Key is the Node Uid and the parameter name. */
-	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> GeneratedMaterialParameters;
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialObjectParameter>> GeneratedMaterialParameters;
+	
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeAnimClassParameter>> GeneratedAnimClassParameters;
+
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBoolParameter>> GeneratedBoolParameters;
 	
 	struct FGeneratedCompositeDataTablesData
 	{
@@ -751,10 +698,6 @@ struct FMutableGraphGenerationContext
 			*/
 			const UCustomizableObjectNode* SkeletalMeshNode = nullptr;
 
-			FGameplayTagContainer GameplayTags;
-			FName AnimBPSlotName;
-			TSoftClassPtr<UAnimInstance> AnimInstance;
-
 			bool operator==(const FKey& OtherKey) const = default;
 		};
 
@@ -785,10 +728,6 @@ struct FMutableGraphGenerationContext
 
 	// Stack of Layout generation flags. The last one is the currently valid.
 	TArray<FLayoutGenerationFlags> LayoutGenerationFlags;
-
-	/** Stack of Group Projector nodes. Each time a Group Object node is visited, a set of Group Projector nodes get pushed
-	 * When a Mesh Section node is found, it will compile all Group Projector nodes in the stack. */
-	TArray<TArray<UCustomizableObjectNodeGroupProjectorParameter*>> CurrentGroupProjectors;
 
 	/** Message logging */
 	FString GetObjectName() const;
@@ -828,8 +767,9 @@ struct FMutableGraphGenerationContext
 	
 	/** Only compiled components. All component types. Index is the ComponentId. */
 	TArray<FName> ComponentNames;
+	TArray<const UCONodeComponentSkeletalMesh*> ComponentIds;
 	
-	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
+	TMap<FName, TObjectPtr<USkeletalMesh>> ReferenceSkeletalMeshes;
 	
 	TMap<FGeneratedImagePropertiesKey, FGeneratedImageProperties> ImageProperties;
 	TArray<const UCustomizableObjectNode*> NoNameNodeObjectArray;
@@ -851,8 +791,6 @@ struct FMutableGraphGenerationContext
 	/** If this is set, we are generating materials for a "passthrough" component, with a fixed mesh. */
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> ComponentMeshOverride;
 
-	const uint8 MaxNumLODs = 16; // Ceiling. Core will discard unnecessary ones. 
-	
 	bool bPartialCompilation = false;
 
 	// Stores external graph root nodes to be added to the specified group nodes
@@ -919,8 +857,10 @@ struct FMutableGraphGenerationContext
 	// TODO GMT Get Default Values from Core. We only need compiled ones
 	TMap<FString, TObjectPtr<UTexture>> TextureParameterDefaultValues;
 	TMap<FString, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
+	TMap<FString, TSubclassOf<UAnimInstance>> AnimClassParameterDefaultValues;
 	TMap<FString, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 	TMap<FString, FInstancedStruct> ExternalTypeParameterDefaultValues;
+	TMap<FString, TInstancedStruct<FCustomizableObjectPrimitive>> PrimitiveParameterDefaultValues;
 
 	TMap<FString, TObjectPtr<const UScriptStruct>> ExternalTypeParameterTypes;
 	
@@ -987,10 +927,6 @@ namespace GenerateMutableSourcePrivate
 
 //
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSource(const class UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
-
-/** Populate an array with all the information related to the reference skeletal meshes we might need in-game to generate instances */
-void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& GenerationContext);
-
 
 void CheckNode(const UEdGraphPin& Pin, const FMutableGraphGenerationContext& GenerationContext);
 

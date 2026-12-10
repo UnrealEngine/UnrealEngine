@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,6 +65,10 @@ private:
 	// user sign in/out callback
 	XTaskQueueRegistrationToken UserChangeCallbackToken;
 	UE_API void OnUserChange(XUserLocalId UserLocalId, XUserChangeEvent Event);
+
+	// resume from suspend callback - the providers expire while suspended, so close and recreate them
+	FDelegateHandle ResumeHandle;
+	UE_API void OnApplicationResumed();
 
 	// get the final blob and container names
 	static UE_API void GetContainerAndBlobNames( FString& OutContainerName, FString& OutBlobName, const FString& InSaveName );

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UObjectGlobals.cpp: Unreal object global data and functions
@@ -97,6 +98,7 @@
 #include "VerseVM/VBPVMDynamicProperty.h"
 #endif
 #include "UObject/VerseValueProperty.h"
+#include "UObject/UObjectPrivate.h"
 
 DEFINE_LOG_CATEGORY(LogUObjectGlobals);
 
@@ -216,6 +218,10 @@ FCoreUObjectDelegates::FOnObjectPreSave FCoreUObjectDelegates::OnObjectPreSave;
 #if WITH_EDITOR || UE_ENABLE_ASSET_READ_LOGGER
 FCoreUObjectDelegates::FOnEndLoadPackage FCoreUObjectDelegates::OnEndLoadPackage;
 #endif // WITH_EDITOR || UE_ENABLE_ASSET_READ_LOGGER
+
+#if WITH_EDITOR
+FCoreUObjectDelegates::FOnImportScriptPackage FCoreUObjectDelegates::OnImportScriptPackage;
+#endif // WITH_EDITOR
 
 // This map holds raw UClass pointers. It is the responsibility of the callers
 // of Register/UnregisterHotfixableAssetClass to keep these pointers alive.
@@ -2624,13 +2630,12 @@ FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseNam
 
 	CSV_SCOPED_TIMING_STAT(UObject, MakeUniqueObjectName);
 	check(Class);
-	const FName BaseName = InBaseName.IsNone() ?
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		UE::RemoteObject::Private::GetServerBaseNameForUniqueName(Class)
+	const FName BaseName =
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+		UE::RemoteObject::Private::GetServerBaseNameForUniqueName(InBaseName.IsNone() ? Class->GetFName() : InBaseName);
 #else
-		Class->GetFName()
+		InBaseName.IsNone() ? Class->GetFName() : InBaseName;
 #endif
-		: InBaseName;
 
 	const FName ClassPathName = InBaseName.IsNone() ? *Class->GetPathName() : InBaseName;
 
@@ -3398,7 +3403,7 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 namespace
 {
-	FORCENOINLINE void TryGetRemoteObjectOverrides(FName InName, UObject* InOuter, int32& InOutSerialNumber, FRemoteObjectId& InOutRemoteId)
+	FORCENOINLINE UE::RemoteObject::Serialization::FRemoteObjectConstructionParams* TryGetRemoteObjectOverrides(FName InName, UObject* InOuter, int32& InOutSerialNumber, FRemoteObjectId& InOutRemoteId)
 	{
 		using namespace UE::RemoteObject::Serialization;
 
@@ -3409,7 +3414,7 @@ namespace
 			// it gets the right RemoteId and SerialNumber at the time of its construction because its owner constructor may be reading the id and/or 
 			// creating a weak pointer to the subobject (if not the owner directly maybe some code that gets called from the owner's constructor)
 
-			if (const FRemoteObjectConstructionParams* ConstructionOverrides = OverridesStack.Find(InName, InOuter))
+			if (FRemoteObjectConstructionParams* ConstructionOverrides = OverridesStack.Find(InName, InOuter))
 			{
 				if (ConstructionOverrides->SerialNumber != 0)
 				{
@@ -3421,8 +3426,10 @@ namespace
 					checkf(!InOutRemoteId.IsValid() || InOutRemoteId == ConstructionOverrides->RemoteId, TEXT("Attempting to override valid RemoteId of %s.%s (%s -> %s)"), *GetPathNameSafe(InOuter), *InName.ToString(), *InOutRemoteId.ToString(), *ConstructionOverrides->RemoteId.ToString());
 					InOutRemoteId = ConstructionOverrides->RemoteId;
 				}
+				return ConstructionOverrides;
 			}
 		}
+		return nullptr;
 	}
 }
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
@@ -3440,7 +3447,8 @@ UObject* StaticAllocateObject
 	UPackage* ExternalPackage,
 	int32 SerialNumber,
 	FRemoteObjectId RemoteId,
-	FGCReconstructionGuard* GCGuard)
+	FGCReconstructionGuard* GCGuard,
+	UObject* InTemplate)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_StaticAllocateObject);
@@ -3555,7 +3563,7 @@ UObject* StaticAllocateObject
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	FRemoteObjectId OldRemoteId;
 
-	TryGetRemoteObjectOverrides(InName, InOuter, SerialNumber, RemoteId);
+	UE::RemoteObject::Serialization::FRemoteObjectConstructionParams* RemoteObjectOverrides = TryGetRemoteObjectOverrides(InName, InOuter, SerialNumber, RemoteId);
 #endif
 
 	if( Obj == nullptr )
@@ -3759,6 +3767,22 @@ UObject* StaticAllocateObject
 			*InClass->GetPathName(), *GetPathNameSafe(InOuter), *InName.ToString(), OldSerialNumber, SerialNumber);
 		checkf(!OldRemoteId.IsValid() || !RemoteId.IsValid() || OldRemoteId == RemoteId, TEXT("Attempting to change a new object's (%s %s.%s) remote id (%s -> %s)"),
 			*InClass->GetPathName(), *GetPathNameSafe(InOuter), *InName.ToString(), *OldRemoteId.ToString(), *RemoteId.ToString());
+		
+		// The main purpose of propagating the RF_MigratingAsset flag is to make sure that subobjects of MigratingAssets or simply objects
+		// constructed by migrating assets when loading have a non-asset remote id assigned to them. That's why it's ok to propagate the flag
+		// only when loading (but it's mostly to avoid calling GetArchetypeFromRequiredInfo too often)
+		if (bIsAsyncLoading)
+		{
+			// The reason why we try to find the template here is that InName may not be set before calling StaticAllocateObject
+			if (!InTemplate && !(InFlags & (RF_MigratingAsset | RF_ClassDefaultObject | RF_ArchetypeObject)) && InClass->GetDefaultObject(false))
+			{
+				InTemplate = UObject::GetArchetypeFromRequiredInfo(InClass, InOuter, InName, InFlags);
+			}
+			if (InTemplate)
+			{
+				InFlags |= (InTemplate->GetFlags() & RF_MigratingAsset);
+			}
+		}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 		UE_AUTORTFM_OPEN_NO_VALIDATION
@@ -3833,6 +3857,15 @@ UObject* StaticAllocateObject
 	{
 		*bOutRecycledSubobject = bSubObject;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (RemoteObjectOverrides)
+	{
+		checkf(!bSubObject, TEXT("Subobject recycling should be disabled when constructing remote objects"));
+		checkf(!RemoteObjectOverrides->ConstructedObject, TEXT("%s was already constructed"), *RemoteObjectOverrides->ConstructedObject->GetPathName());
+		RemoteObjectOverrides->ConstructedObject = Obj;
+	}
+#endif
 	
 	return Obj;
 }
@@ -3870,11 +3903,10 @@ void UObject::PostInitProperties()
 
 // Construct the UObject in the open with AutoRTFM sanitizer disabled as UObjects can be 
 // reconstructed, and the re-initialization of the object can upset the AutoRTFM sanitizer.
-UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 UObject::UObject()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(this).IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
+	checkf(GetRemoteId().IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	EnsureNotRetrievingVTablePtr();
@@ -3889,11 +3921,10 @@ UObject::UObject()
 
 // Construct the UObject in the open with AutoRTFM sanitizer disabled as UObjects can be 
 // reconstructed, and the re-initialization of the object can upset the AutoRTFM sanitizer.
-UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 UObject::UObject(const FObjectInitializer& ObjectInitializer)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(this).IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
+	checkf(GetRemoteId().IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	EnsureNotRetrievingVTablePtr();
@@ -4833,8 +4864,12 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 			(InName != NAME_None && (Params.bAssumeTemplateIsArchetype || InTemplate == UObject::GetArchetypeFromRequiredInfo(InClass, InOuter, InName, InFlags)))
 			);
 
-	const bool bCanRecycleSubobjects = bIsNativeFromCDO && (!(InFlags & RF_DefaultSubObject) || !FUObjectThreadContext::Get().IsInConstructor);
-
+	const bool bCanRecycleSubobjects = bIsNativeFromCDO && (!(InFlags & RF_DefaultSubObject) || !FUObjectThreadContext::Get().IsInConstructor)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// No subobject recycling when constructing remote objects during migration
+		&& UE::RemoteObject::Serialization::FRemoteObjectConstructionOverridesStack::Get().IsEmpty()
+#endif
+		;
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	RemoteId = Params.RemoteId;
@@ -4842,7 +4877,7 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 
 	FGCReconstructionGuard GCGuard;
 	bool bRecycledSubobject = false;	
-	Result = StaticAllocateObject(InClass, InOuter, InName, InFlags, Params.InternalSetFlags, bCanRecycleSubobjects, &bRecycledSubobject, Params.ExternalPackage, SerialNumber, RemoteId, &GCGuard);
+	Result = StaticAllocateObject(InClass, InOuter, InName, InFlags, Params.InternalSetFlags, bCanRecycleSubobjects, &bRecycledSubobject, Params.ExternalPackage, SerialNumber, RemoteId, &GCGuard, InTemplate);
 	check(Result != nullptr);
 	// Don't call the constructor on recycled subobjects, they haven't been destroyed.
 	if (!bRecycledSubobject)
@@ -6060,23 +6095,14 @@ void UE::Core::Private::RecordAssetLog(
 	Writer.EndObject();
 
 	FLogRecord Record;
-	Record.SetUtf8Format(UTF8TEXT("[AssetLog] {Asset}: {Message}"));
+	Record.SetFormat(UTF8TEXT("[AssetLog] {Asset}: {Message}"));
 	Record.SetFields(Writer.Save().AsObject());
 	Record.SetFile(File);
 	Record.SetLine(Line);
 	Record.SetCategory(CategoryName);
 	Record.SetVerbosity(Verbosity);
 	Record.SetTime(FLogTime::Now());
-
-	switch (Verbosity)
-	{
-	case ELogVerbosity::Error:
-	case ELogVerbosity::Warning:
-	case ELogVerbosity::Display:
-		return GWarn->SerializeRecord(Record);
-	default:
-		return GLog->SerializeRecord(Record);
-	}
+	DispatchDynamicLogRecord(Record);
 }
 
 /**
@@ -6591,18 +6617,19 @@ namespace UECodeGen_Private
 			return;
 		}
 
-		UObject* FoundPackage = StaticFindObjectFast(UPackage::StaticClass(), nullptr, FName(UTF8_TO_TCHAR(Params.NameUTF8)), EFindObjectFlags::None);
-
-#if USE_PER_MODULE_UOBJECT_BOOTSTRAP
-		if (!FoundPackage)
+		const FUtf8StringView PackageNameUTF8((const UTF8CHAR*)Params.NameUTF8);
+		const auto PackageNameConversion = StrCast<TCHAR>(PackageNameUTF8.GetData(), PackageNameUTF8.Len());
+		const FStringView PackageName(PackageNameConversion.Get(), PackageNameConversion.Length());
+		UObject* FoundPackage = StaticFindObjectFast(UPackage::StaticClass(), nullptr, FName(PackageName), EFindObjectFlags::None);
+#if UE_WITH_DELAY_REGISTERED_MODULES
+		if (!FoundPackage && UE::CoreUObject::Private::IsCompiledInPackageOfLinkedModule(PackageName))
 		{
-			UE_LOGF(LogUObjectGlobals, Log, "Creating package on the fly %ls", UTF8_TO_TCHAR(Params.NameUTF8));
-			ProcessNewlyLoadedUObjects(FName(UTF8_TO_TCHAR(Params.NameUTF8)), false);
-			FoundPackage = CreatePackage(UTF8_TO_TCHAR(Params.NameUTF8));
+			// A delayed package is created by its registration, which hasn't run when one of its types is built first.
+			// CreatePackage takes a null-terminated name.
+			FoundPackage = CreatePackage(*FString(PackageName));
 		}
 #endif
-
-		checkf(FoundPackage, TEXT("Code not found for generated code (package %s)."), UTF8_TO_TCHAR(Params.NameUTF8));
+		checkf(FoundPackage, TEXT("Code not found for generated code (package %.*s)."), PackageName.Len(), PackageName.GetData());
 
 		UPackage* NewPackage = CastChecked<UPackage>(FoundPackage);
 		OutPackage = NewPackage;

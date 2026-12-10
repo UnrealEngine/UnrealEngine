@@ -1,10 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
-#define DISTANCE_FIELD_IN_VIEW_UB 1
 #include "../BlueNoise.ush"
-#include "../DistanceField/GlobalDistanceFieldShared.ush"
-#include "../DistanceField/GlobalDistanceFieldUtils.ush"
 #include "MegaLights.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsVolume.ush"
@@ -128,70 +126,6 @@ void VolumeCompactLightSampleTracesCS(
 		}
 	}
 	#endif
-}
-
-#endif
-
-RWTexture3D<uint> RWVolumeLightSamples;
-
-Buffer<uint> CompactedTraceTexelData;
-Buffer<uint> CompactedTraceTexelAllocator;
-
-#ifdef VolumeSoftwareRayTraceLightSamplesCS
-
-[numthreads(THREADGROUP_SIZE, 1, 1)]
-void VolumeSoftwareRayTraceLightSamplesCS(
-	uint3 GroupId : SV_GroupID,
-	uint3 GroupThreadId : SV_GroupThreadID,
-	uint3 DispatchThreadId : SV_DispatchThreadID)
-{
-	uint TraceTexelIndex = DispatchThreadId.x;
-
-	if (TraceTexelIndex < CompactedTraceTexelAllocator[0])
-	{
-		const uint3 SampleCoord = UnpackTraceVoxel(CompactedTraceTexelData[TraceTexelIndex]);
-		const uint3 DownsampledVolumeCoord = SampleCoordToDownsampledVolumeCoord(SampleCoord);
-		const uint3 VolumeCoord = DownsampledVolumeCoordToVolumeCoord(DownsampledVolumeCoord);
-
-		FDebugContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.5, 0.5));
-
-		float SceneDepth;
-		float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(VolumeCoord, VolumeFrameJitterOffset, SceneDepth);
-
-		FLightSample LightSample = UnpackLightSample(RWVolumeLightSamples[SampleCoord]);
-		const float2 LightSampleUV = BlueNoiseVec2(VolumeCoordToNoiseCoord(SampleCoord), MegaLightsStateFrameIndex);
-		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleUV);
-
-		FGlobalSDFTraceInput TraceInput = SetupGlobalSDFTraceInput(TranslatedWorldPosition, LightSampleTrace.Direction, 0.0f, LightSampleTrace.Distance, 1.0f, 1.0f);
-
-		// #ml_todo: setup bias
-		TraceInput.VoxelSizeRelativeBias = 0.5f;
-		TraceInput.VoxelSizeRelativeRayEndBias = 0.5f;
-		TraceInput.DitherScreenCoord = VolumeCoordToNoiseCoord(SampleCoord);
-
-		FGlobalSDFTraceResult SDFResult = RayTraceGlobalDistanceField(TraceInput);
-
-		const bool bHit = GlobalSDFTraceResultIsHit(SDFResult);
-		if (bHit)
-		{
-			LightSample.bVisible = false;
-			RWVolumeLightSamples[SampleCoord] = PackLightSample(LightSample);
-		}
-
-		#if DEBUG_MODE
-		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
-		{
-			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
-			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
-
-			float3 RayStart = TraceInput.TranslatedWorldRayStart + TraceInput.WorldRayDirection * TraceInput.MinTraceDistance;
-			float3 RayEnd = TraceInput.TranslatedWorldRayStart + TraceInput.WorldRayDirection * (bHit ? SDFResult.HitTime : TraceInput.MaxTraceDistance);
-			float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
-
-			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
-		}
-		#endif
-	}
 }
 
 #endif

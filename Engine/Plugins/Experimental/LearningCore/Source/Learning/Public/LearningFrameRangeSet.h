@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -236,6 +237,12 @@ namespace UE::Learning
 		/** Creates a new frame range set with both the start and the end of all ranges trimmed by the given numbers of frames */
 		UE_API void Trim(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimStartFrameNum, const int32 TrimEndFrameNum);
 
+		/** Creates a new frame range set containing only those ranges which are shorter than the given number of frames */
+		UE_API void ShorterThan(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 FrameNum);
+
+		/** Creates a new frame range set containing only those ranges which are longer than the given number of frames */
+		UE_API void LongerThan(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 FrameNum);
+
 		/** Creates a new frame range set with the start of all ranges padded by the given number of frames */
 		UE_API void PadStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 PadFrameNum);
 
@@ -257,8 +264,22 @@ namespace UE::Learning
 		/** Create a frame set from all of the range ends of a given frame range set */
 		UE_API void MakeFrameSetFromRangeEnds(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
 
+		/** Create a frame set from all of the range centers of a given frame range set */
+		UE_API void MakeFrameSetFromRangeCenters(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet);
+
 		/** Create a frame set from a given frame range set, sampling frames at a regular interval */
 		UE_API void MakeFrameSetFromRangeInterval(FFrameSet& OutFrameSet, const FFrameRangeSet& FrameRangeSet, const int32 IntervalFrames = 10);
+
+		/**
+		 * Create a frame set from a given frame range set by sampling the given number of frames uniformly at random
+		 * from all of the frames covered by the ranges. The number of frames sampled is clamped to the total number
+		 * of frames in the frame range set.
+		 */
+		UE_API void MakeFrameSetFromRandomFrames(
+			FFrameSet& OutFrameSet,
+			const FFrameRangeSet& FrameRangeSet,
+			const int32 FrameNum,
+			uint32& State);
 
 		/** Trim a frame range set to just the period of time before the first occurrence of a frame from a given frame set */
 		UE_API void RangesBeforeFrameSet(FFrameRangeSet& OutFrameRangeSet, const FFrameRangeSet& FrameRangeSet, const FFrameSet& FrameSet);

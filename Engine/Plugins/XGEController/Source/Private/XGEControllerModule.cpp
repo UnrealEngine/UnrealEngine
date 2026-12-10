@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "XGEControllerModule.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
@@ -493,8 +494,10 @@ void FXGEControllerModule::WriteOutThreadProc()
 				Writer << Task->ID;
 				Writer << Task->CommandData.Command;
 
-				// XGE only prepends its own sentinel flag. Workers that don't care about -xge_int should ignore it.
-				FString WorkerParameters = FString::Printf(TEXT("-xge_int %s"), *Task->CommandData.ExtraCommandArgs);
+				// Append XGE's sentinel flag to the end. ExtraCommandArgs starts with positional
+				// arguments consumed by the worker by index; flags must trail to keep that
+				// prefix intact. See FTaskCommandData::ExtraCommandArgs.
+				FString WorkerParameters = FString::Printf(TEXT("%s -xge_int"), *Task->CommandData.ExtraCommandArgs);
 
 				Writer << WorkerParameters;
 				*reinterpret_cast<uint32*>(WriteBuffer.GetData()) = WriteBuffer.Num() - sizeof(uint32);

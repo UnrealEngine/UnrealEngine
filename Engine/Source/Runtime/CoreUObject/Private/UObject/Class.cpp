@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/Class.h"
 #include "HAL/ThreadSafeBool.h"
@@ -59,6 +60,7 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Serialization/LoadTimeTracePrivate.h"
+#include "Serialization/SerializationHooksInternal.h"
 #include "Serialization/UnversionedPropertySerialization.h"
 #include "Serialization/UnversionedPropertySerializationTest.h"
 #include "UObject/CoreObjectVersion.h"
@@ -81,6 +83,7 @@
 #include "Misc/UObjectTestUtils.h"
 #include "UObject/UObjectConstructInternal.h"
 #include "UObject/RegisterCompiledInObjects.h"
+#include "UObject/UObjectPrivate.h"
 
 // This flag enables some expensive class tree validation that is meant to catch mutations of
 // the class tree outside of SetSuperStruct. It has been disabled because loading blueprints
@@ -91,6 +94,12 @@
 
 DEFINE_LOG_CATEGORY(LogScriptSerialization);
 DEFINE_LOG_CATEGORY(LogClass);
+
+#if CPUPROFILERTRACE_ENABLED
+// UE 5.9: one named cpu scope per class default object (start-up cost by class). Off unless the channel
+// is asked for: -trace=cpu,cdotime
+UE_TRACE_CHANNEL_DEFINE(CdoTimeChannel, "Adds a cpu timing event named after the class around each class default object's creation.");
+#endif
 
 LLM_DEFINE_TAG(UObject_UClass);
 
@@ -2255,11 +2264,19 @@ void UStruct::SerializeProperties(FArchive& Ar)
 			Prop->Serialize(Ar);
 			LoadedProperties.Add(Prop);
 		}
-		for (int32 PropertyIndex = LoadedProperties.Num() - 1; PropertyIndex >= 0; --PropertyIndex)
+		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		if (SerializeContext && SerializeContext->LoadSerializedProperties.IsSet())
 		{
-			FField* Prop = LoadedProperties[PropertyIndex];
-			Prop->Next = ChildProperties;
-			ChildProperties = Prop;
+			SerializeContext->LoadSerializedProperties(LoadedProperties);
+		}
+		else
+		{
+			for (int32 PropertyIndex = LoadedProperties.Num() - 1; PropertyIndex >= 0; --PropertyIndex)
+			{
+				FField* Prop = LoadedProperties[PropertyIndex];
+				Prop->Next = ChildProperties;
+				ChildProperties = Prop;
+			}
 		}
 	}
 	else
@@ -2291,28 +2308,39 @@ void UStruct::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-#if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
-	UStruct* SuperStructBefore = GetSuperStruct();
-#endif
-
-	Ar << SuperStruct;
-
-#if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
-	if (Ar.IsLoading())
-	{
-		this->ReinitializeBaseChainArray();
-	}
-	// Handle that fact that FArchive takes UObject*s by reference, and archives can just blat
-	// over our SuperStruct with impunity.
-	else if (SuperStructBefore)
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
 	{
 		UStruct* SuperStructAfter = GetSuperStruct();
-		if (SuperStructBefore != SuperStructAfter)
+		Ar << SuperStructAfter;
+		checkf(SuperStructAfter == GetSuperStruct(), TEXT("The super struct for a const init structure can not be changed %s"), *GetPathName());
+	}
+	else
+#endif
+	{
+#if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
+		UStruct* SuperStructBefore = GetSuperStruct();
+#endif
+
+		Ar << SuperStruct;
+
+#if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
+		if (Ar.IsLoading())
 		{
 			this->ReinitializeBaseChainArray();
 		}
-	}
+		// Handle that fact that FArchive takes UObject*s by reference, and archives can just blat
+		// over our SuperStruct with impunity.
+		else if (SuperStructBefore)
+		{
+			UStruct* SuperStructAfter = GetSuperStruct();
+			if (SuperStructBefore != SuperStructAfter)
+			{
+				this->ReinitializeBaseChainArray();
+			}
+		}
 #endif
+	}
 
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
 	Ar.UsingCustomVersion(FCoreObjectVersion::GUID);
@@ -2392,7 +2420,8 @@ void UStruct::Serialize(FArchive& Ar)
 		if (!dynamic_cast<UClass*>(this) && !(Ar.GetPortFlags() & PPF_Duplicate)) // classes are linked in the UClass serializer, which just called me
 		{
 			// Link the properties.
-			Link(Ar, true);
+			FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+			Link(Ar, !SerializeContext || SerializeContext->RelinkExistingProperties());
 		}
 	}
 	else
@@ -2540,6 +2569,13 @@ void UStruct::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collect
 
 void UStruct::SetSuperStruct(UStruct* NewSuperStruct)
 {
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		checkf(SuperStruct == NewSuperStruct, TEXT("The super struct for a const init structure can not be changed %s"), *GetPathName());
+		return;
+	}
+#endif
 	SuperStruct = NewSuperStruct;
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 	this->ReinitializeBaseChainArray();
@@ -2704,6 +2740,9 @@ void UStruct::InstanceSubobjectTemplates(TNotNull<void*> Data, const void* Defau
 {
 	const FObjectInitializer* ObjInitializer = FUObjectThreadContext::Get().TopInitializer();
 
+	// We might have to consider overrides.
+	EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(Owner) : EOverriddenPropertyOperation::None;
+	
 	// Dynamic instancing allows the instance graph to infer when to instance subobjects instead of requiring the
 	// explicit 'CPF_InstancedReference' flag. This also means the code below intentionally visits all properties
 	// in the reflink chain as a result, unless they are otherwise explicitly excluded through the instance graph.
@@ -2723,7 +2762,15 @@ void UStruct::InstanceSubobjectTemplates(TNotNull<void*> Data, const void* Defau
 
 		if (bPropertySupportsInstancing && !bPropertyInExclusionList)
 		{
-			Property->InstanceSubobjects(Property->ContainerPtrToValuePtr<uint8>(Data), Property->ContainerPtrToValuePtrForDefaults<uint8>(DefaultStruct, DefaultData), Owner, InstanceGraph);
+			void* Value = Property->ContainerPtrToValuePtr<uint8>(Data);
+			const void* DefaultValue = nullptr;
+			if (DefaultData && OverrideOperation != EOverriddenPropertyOperation::Replace)
+			{
+				DefaultValue = Property->ContainerPtrToValuePtrForDefaults<uint8>(DefaultStruct, DefaultData);
+			}
+			
+			FOverridablePropertyPathScope PropertyPathScope(Property);
+			Property->InstanceSubobjects(Value, DefaultValue, Owner, InstanceGraph);
 		}
 	}
 }
@@ -3320,7 +3367,8 @@ void UScriptStruct::Serialize( FArchive& Ar )
 	uint32 SavedStructFlags = NonComputedStructFlags;
 	Ar << SavedStructFlags;
 
-	if (Ar.IsLoading())
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+	if ((!SerializeContext || SerializeContext->AllowCppStructOpsChange()) && Ar.IsLoading())
 	{
 		StructFlags = EStructFlags(SavedStructFlags);
 
@@ -3563,7 +3611,7 @@ void UScriptStruct::ExportText(FString& ValueStr, TNotNull<const void*> Value, c
 			for (int32 Index = 0; Index < It->ArrayDim; Index++)
 			{
 				const bool bStaticArray = It->ArrayDim > 1;
-				FOverridableTextPortPropertyPathScope ScopePath(*It, bStaticArray ? Index : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
+				FOverridablePropertyPathScope ScopePath(*It, bStaticArray ? Index : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
 
 				if (It->ExportText_InContainer(Index, InnerValue, Value, Defaults, OwnerObject, PPF_Delimited | PortFlags, ExportRootScope))
 				{
@@ -5046,10 +5094,20 @@ UObject* UClass::CreateDefaultObject()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if ( ClassDefaultObject == NULL )
 	{
+#if CPUPROFILERTRACE_ENABLED
+		// UE 5.9: an FName, so no string is built while the channel is off
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL(GetFName(), CdoTimeChannel);
+#endif
 #if UE_WITH_CONSTINIT_UOBJECT
 		checkfSlow(!HasAnyFlags(RF_NeedInitialization), TEXT("Class %s trying to create its default object when it still needs initialization"), *GetPathName());
 #endif // UE_WITH_CONSTINIT_UOBJECT
 		ensureMsgf(!bLayoutChanging, TEXT("Class named %s creating its CDO while changing its layout"), *GetName());
+
+#if !UE_WITH_CONSTINIT_UOBJECT
+		// UE 5.9: a class that a UHT type deny list left unregistered (which ReportDeniedTypeUsed recorded) stops the run here,
+		// before an object of it exists
+		ReportDeniedTypeInstantiated(this);
+#endif
 
 		UClass* ParentClass = GetSuperClass();
 		UObject* ParentDefaultObject = NULL;
@@ -5158,17 +5216,9 @@ FName UClass::GetDefaultObjectName() const
 //
 // Register the native class.
 //
-void UClass::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	, FRemoteObjectId RemoteId
-#endif
-)
+void UClass::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name)
 {
-	Super::DeferredRegister(UClassStaticClass, PackageName, Name
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, RemoteId
-#endif
-	);
+	Super::DeferredRegister(UClassStaticClass, PackageName, Name);
 
 	// Propagate inherited flags.
 	UClass* SuperClass = GetSuperClass();
@@ -5710,6 +5760,20 @@ void UClass::SetUpRuntimeReplicationData()
 void UClass::InternalCreateDefaultObjectWrapper() const
 {
 	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_CreateDefaultObject);
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	// A native class whose module's types are delayed was only allocated, by code reaching it before the module
+	// loaded (in a monolithic build, static registration code of a module that never starts can). Registered as an
+	// object first, which gives it its package. Native classes that no registration constructs are left as they are,
+	// since their module isn't delayed.
+	if (UE::CoreUObject::Private::IsDelayingCompiledInTypes() && HasAnyClassFlags(CLASS_Native) && !HasAnyClassFlags(CLASS_Constructed))
+	{
+		UObjectForceRegistration(const_cast<UClass*>(this));
+		if (UE::CoreUObject::Private::RegisterDelayedCompiledInTypes(GetOutermost()->GetFName()) && GetDefaultObject(false))
+		{
+			return;
+		}
+	}
+#endif
 	const_cast<UClass*>(this)->CreateDefaultObject();
 }
 
@@ -5770,10 +5834,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UClass::PostLoadDefaultObject(UObject* Object)
 {
 	Object->PostLoad();
-#if UE_WITH_IMMUTABLE_CDO
-	// Construct the immutable version of the CDO immediately after the CDO has been loaded
-	GetImmutableDefaultObject();
-#endif
 }
 /**
 * Helper function for determining if the given class is compatible with structured archive serialization
@@ -5837,6 +5897,13 @@ FTopLevelAssetPath UClass::GetReinstancedClassPathName() const
 
 void UClass::SetSuperStruct(UStruct* NewSuperStruct)
 {
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		checkf(GetSuperStruct() == NewSuperStruct, TEXT("The super struct for a const init class can not be changed %s"), *GetPathName());
+		return;
+	}
+#endif
 	UnhashObject(this);
 	ClearFunctionMapsCaches();
 	Super::SetSuperStruct(NewSuperStruct);
@@ -5897,7 +5964,7 @@ struct FPropertyValueFlagsAnnotation
 using FPropertyValueFlagsAnnotationStore = FUObjectAnnotationSparse<FPropertyValueFlagsAnnotation, /*bAutoRemove*/ true>;
 
 template <EPropertyValueFlags Flags>
-UE_AUTORTFM_ALWAYS_OPEN FPropertyValueFlagsAnnotationStore& GetPropertyValueFlagsAnnotations()
+AUTORTFM_OPEN FPropertyValueFlagsAnnotationStore& GetPropertyValueFlagsAnnotations()
 {
 	static FPropertyValueFlagsAnnotationStore Annotations;
 	return Annotations;
@@ -6101,7 +6168,8 @@ void UClass::Serialize( FArchive& Ar )
 
 	if (Ar.IsLoading() && !(Ar.GetPortFlags() & PPF_Duplicate))
 	{
-		Link(Ar, true);
+		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		Link(Ar, !SerializeContext || SerializeContext->RelinkExistingProperties());
 	}
 
 	if(Ar.IsLoading())
@@ -6316,6 +6384,7 @@ void UClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot S
 	    // class default objects do not always have a vtable when saved
 		// so use script serialization as opposed to native serialization to
 	    // guarantee that all property data is loaded into the correct location
+		UE_SERIALIZE_INTERNAL(PROPERTIES, .Object=Object, .Archive=&UnderlyingArchive)
 	    SerializeTaggedProperties(Slot, (uint8*)Object, GetSuperClass(), (uint8*)Object->GetArchetype());
 	}
 	else if (UnderlyingArchive.GetPortFlags() != 0 )
@@ -7119,6 +7188,11 @@ void UClass::AssembleReferenceTokenStreams()
 	// Iterate over all class objects and force the default objects to be created. Additionally also
 	// assembles the token reference stream at this point. This is required for class objects that are
 	// not taken into account for garbage collection but have instances that are.
+
+	// pull a non-changing check out of the loop (GExitPurge is tempting to move out also, but it _could_
+	// change during the loop
+	const bool bPreCreateDefaultObjects = GetPreCreateCompiledInClassDefaultObjects();
+
 	for (FRawObjectIterator It(false); It; ++It) // GetDefaultObject can create a new class, that need to be handled as well, so we cannot use TObjectIterator
 	{
 		if (UClass* Class = Cast<UClass>((UObject*)(It->GetObject())))
@@ -7128,13 +7202,26 @@ void UClass::AssembleReferenceTokenStreams()
 			//
 			// Keep from handling script generated classes here, as those systems handle CDO
 			// instantiation themselves.
-			if (!GExitPurge && !Class->HasAnyFlags(RF_BeingRegenerated))
+			//
+			// if PreCreateCompiledInClassDefaultObjects is false, don't force create the CDO here, it will only
+			// be created when needed. the CDO isn't needed to assemble the token stream.
+			if (bPreCreateDefaultObjects && !GExitPurge && !Class->HasAnyFlags(RF_BeingRegenerated))
 			{
 				Class->GetDefaultObject(); // Force the default object to be constructed if it isn't already
 			}
 			// Assemble reference token stream for garbage collection/ RTGC.
 			if (!Class->HasAnyFlags(RF_ClassDefaultObject) && !Class->HasAnyClassFlags(CLASS_TokenStreamAssembled))
 			{
+#if UE_WITH_DELAY_REGISTERED_MODULES
+				// A native class of a module whose types are delayed is only allocated: it has no properties yet, and
+				// building its token stream now would trip the check in its later construction. It gets one when its
+				// module registers. Other native classes without CLASS_Constructed (intrinsic ones, or loaded ones that
+				// have a native counterpart) are built here as before.
+				if (UE::CoreUObject::Private::IsAllocatedClassOfDelayedModule(Class))
+				{
+					continue;
+				}
+#endif
 				Class->AssembleReferenceTokenStream();
 			}
 		}
@@ -8075,6 +8162,12 @@ UScriptStruct* TBaseStructure<FPolyglotTextData>::Get()
 UScriptStruct* TBaseStructure<FDateTime>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("DateTime"));
+	return ScriptStruct;
+}
+
+UScriptStruct* TBaseStructure<FVariant>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("Variant"));
 	return ScriptStruct;
 }
 

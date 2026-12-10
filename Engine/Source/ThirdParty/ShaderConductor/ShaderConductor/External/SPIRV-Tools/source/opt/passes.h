@@ -62,6 +62,9 @@
 #include "source/opt/fused_multiply_add_pass.h"
 // UE Change End: Implement a fused-multiply-add pass to reduce the possibility
 // of re-association.
+// UE Change Begin: Store a null value into every fragment output the shader declares but never writes
+#include "source/opt/patch_missing_fragment_outputs_pass.h"
+// UE Change End
 #include "source/opt/graphics_robust_access_pass.h"
 #include "source/opt/if_conversion.h"
 #include "source/opt/inline_exhaustive_pass.h"
@@ -69,6 +72,7 @@
 #include "source/opt/interface_var_sroa.h"
 #include "source/opt/interp_fixup_pass.h"
 #include "source/opt/invocation_interlock_placement_pass.h"
+#include "source/opt/legalize_multidim_array_pass.h"
 #include "source/opt/licm_pass.h"
 #include "source/opt/local_access_chain_convert_pass.h"
 #include "source/opt/local_redundancy_elimination.h"
@@ -83,6 +87,12 @@
 #include "source/opt/modify_maximal_reconvergence.h"
 #include "source/opt/null_pass.h"
 #include "source/opt/opextinst_forward_ref_fixup_pass.h"
+// UE Change Begin: Fix invalid OpStore to an object of type OpTypeImage
+#include "source/opt/fix_image_texel_pointer.h"
+// UE Change End: Fix invalid OpStore to an object of type OpTypeImage
+// UE Change Begin: Fix invalid OpPhi of OpTypeImage
+#include "source/opt/fix_image_phi.h"
+// UE Change End: Fix invalid OpPhi of OpTypeImage
 #include "source/opt/private_to_local_pass.h"
 #include "source/opt/reduce_load_size.h"
 #include "source/opt/redundancy_elimination.h"

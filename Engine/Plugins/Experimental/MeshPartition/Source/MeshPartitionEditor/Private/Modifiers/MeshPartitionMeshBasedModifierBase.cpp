@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Modifiers/MeshPartitionMeshBasedModifierBase.h"
 #include "MeshPartitionModifierUtils.h"
@@ -269,11 +270,15 @@ bool UMeshBasedModifierBase::SetMeshComponent(UDynamicMeshComponent* DynamicMesh
 	AActor* ComponentOwner = DynamicMeshComponent->GetOwner();
 	ComponentReference.OtherActor = GetOwner() == ComponentOwner ? nullptr : ComponentOwner;
 	ComponentReference.PathToComponent = DynamicMeshComponent->GetPathName(ComponentOwner);
-	ComponentReference.OverrideComponent = DynamicMeshComponent;
 	MeshComponent = ComponentReference;
 	UpdateMeshInstance();
 	OnChanged(ComputeBounds(), EChangeType::StateChange);
 	return true;
+}
+
+UDynamicMeshComponent* UMeshBasedModifierBase::GetMeshComponent() const
+{
+	return Cast<UDynamicMeshComponent>(MeshComponent.GetComponent(GetOwner()));
 }
 
 void UMeshBasedModifierBase::SetMeshSourceMode(const MeshPartition::EModifierMeshSourceMode InModifierMeshSourceMode)

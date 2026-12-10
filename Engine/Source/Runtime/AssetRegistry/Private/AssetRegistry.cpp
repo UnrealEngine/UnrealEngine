@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AssetRegistry.h"
 
@@ -682,7 +683,7 @@ void FAssetRegistryImpl::Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock&
 	GatherStatus = Impl::EGatherStatus::TickActiveGatherActive;
 	PerformanceMode = Impl::EPerformanceMode::MostlyStatic;
 
-	bSearchAllAssets = false;
+	bSearchAllAssets.store(false, std::memory_order_relaxed);
 #if NO_LOGGING
 	bVerboseLogging = false;
 #else
@@ -1695,8 +1696,11 @@ void UAssetRegistryImpl::OnFEngineLoopInitCompleteSearchAllAssets()
 void UAssetRegistryImpl::OnAssetDependencyGathererRegistered()
 {
 	LLM_SCOPE(ELLMTag::AssetRegistry);
-	UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-	GuardedData.OnAssetDependencyGathererRegistered();
+	// Don't take the interface lock here. This runs from a gatherer's static-init ctor under the loader
+	// lock (glibc-specific in dlopen, so Linux-specific); taking the interface write lock deadlocks against the background gather thread, which
+	// holds the interface lock and needs the same loader lock for first-touch thread_local init. The handler
+	// only sets the atomic advisory dirty flag, which needs no lock.
+	GuardedData.MarkRegisteredDependencyGathererClassesDirty();
 }
 #endif
 
@@ -1898,6 +1902,13 @@ void UAssetRegistryImpl::SearchAllAssets(bool bSynchronousSearch)
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UAssetRegistryImpl::SearchAllAssets");
 	using namespace UE::AssetRegistry::Impl;
 
+	// Fast-path: if SearchAllAssets has already been initiated and the caller doesn't require
+	// synchronous completion, return without acquiring InterfaceLock.
+	if (!bSynchronousSearch && GuardedData.IsSearchAllAssets())
+	{
+		return;
+	}
+
 	if (bSynchronousSearch)
 	{
 		// Ensure any ongoing async scan finishes fully first
@@ -1929,7 +1940,7 @@ void UAssetRegistryImpl::SearchAllAssets(bool bSynchronousSearch)
 
 bool UAssetRegistryImpl::IsSearchAllAssets() const
 {
-	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
+	// IsSearchAllAssets reads an atomic flag, so it doesn't need to acquire InterfaceLock.
 	return GuardedData.IsSearchAllAssets();
 }
 
@@ -1981,7 +1992,7 @@ void FAssetRegistryImpl::SearchAllAssets(Impl::FEventContext& EventContext,
 		Gatherer.AddMountPoint(MountLocalPath, PackagePath);
 		Gatherer.SetIsOnAllowList(MountLocalPath, true);
 	}
-	bSearchAllAssets = true; // Mark that future mounts and directories should be scanned
+	bSearchAllAssets.store(true, std::memory_order_relaxed); // Mark that future mounts and directories should be scanned.
 
 	if (bSynchronousSearch)
 	{
@@ -2942,7 +2953,24 @@ bool UAssetRegistryImpl::EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)
 		}
 	}
 
-	if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel))
+	if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::OnlyInMemoryAssets))
+	{
+		checkf(!EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::OnlyOnDiskAssets), TEXT("EEnumerateAssetsFlags::OnlyInMemoryAssets and EEnumerateAssetsFlags::OnlyOnDiskAssets can't be used at the same time"));
+		return true;
+	}
+
+	if (EnumHasAllFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel | EEnumerateAssetsFlags::NonReentrant))
+	{
+		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
+		GuardedData.EnumerateAllDiskAssets(PackageNamesToSkip,
+			[&Callback](const FAssetData& AssetData)
+			{
+				return Callback(AssetData);
+			}, 
+			InEnumerateFlags
+		);
+	}
+	else if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel))
 	{
 		// We have to call the callback on a copy rather than a reference since the callback may reenter the lock
 		TMpscQueue<FAssetData> OnDiskAssetDatasQueue;
@@ -7582,7 +7610,7 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 	// Don't bother registering dependencies on these packages, every package in the game will depend on them
 	static TArray<FName> ScriptPackagesToSkip = TArray<FName>{
 		GetScriptPackageNameCoreUObject(),
-		GetScriptPackageNameEngine(),
+		NAME_EnginePackage,
 		GetScriptPackageNameBlueprintGraph(),
 		GetScriptPackageNameUnrealEd(),
 	};
@@ -9150,7 +9178,7 @@ void FAssetRegistryImpl::OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, 
 		// Content roots always exist
 		AddPath(EventContext, UE::String::RemoveFromEnd(FStringView(AssetPathWithTrailingSlash), TEXTVIEW("/")));
 
-		if (GlobalGatherer.IsValid() && bSearchAllAssets)
+		if (GlobalGatherer.IsValid() && IsSearchAllAssets())
 		{
 			if (GlobalGatherer->IsSynchronous())
 			{
@@ -10546,6 +10574,7 @@ void FEventContext::Clear()
 	ProgressUpdateData.Reset();
 	PathEvents.Empty();
 	AssetEvents.Empty();
+	VerseEvents.Empty();
 	RequiredLoads.Empty();
 	BlockedFiles.Empty();
 }
@@ -10558,6 +10587,7 @@ bool FEventContext::IsEmpty() const
 		!ProgressUpdateData.IsSet() &&
 		PathEvents.Num() == 0 &&
 		AssetEvents.Num() == 0 &&
+		VerseEvents.Num() == 0 &&
 		RequiredLoads.Num() == 0 &&
 		BlockedFiles.Num() == 0;
 }
@@ -10580,6 +10610,7 @@ void FEventContext::Append(FEventContext&& Other)
 	}
 	PathEvents.Append(MoveTemp(Other.PathEvents));
 	AssetEvents.Append(MoveTemp(Other.AssetEvents));
+	VerseEvents.Append(MoveTemp(Other.VerseEvents));
 	RequiredLoads.Append(MoveTemp(Other.RequiredLoads));
 	BlockedFiles.Append(MoveTemp(Other.BlockedFiles));
 }
@@ -10873,10 +10904,10 @@ void UAssetRegistryImpl::Broadcast(UE::AssetRegistry::Impl::FEventContext& Event
 		if (bLocalFileLoadedEventBroadcast)
 		{
 			double BroadcastTimeStart = FPlatformTime::Seconds();
-			UE_LOGF(LogAssetRegistry, Display, "Starting OnFilesLoaded.Broadcast");
+			UE_LOGF(LogAssetRegistry, Log, "Starting OnFilesLoaded.Broadcast");
 			FileLoadedEvent.Broadcast();
 			ScanEndedEvent.Broadcast();
-			UE_LOGF(LogAssetRegistry, Display, "Completed OnFilesLoaded.Broadcast: %.3fs",
+			UE_LOGF(LogAssetRegistry, Log, "Completed OnFilesLoaded.Broadcast: %.3fs",
 				FPlatformTime::Seconds() - BroadcastTimeStart);
 			EventContext.bHasSentFileLoadedEventBroadcast = true;
 			EventContext.bFileLoadedEventBroadcast = false;

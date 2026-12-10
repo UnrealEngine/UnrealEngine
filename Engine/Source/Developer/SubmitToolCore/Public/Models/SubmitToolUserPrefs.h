@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,9 @@ struct FSubmitToolUserPrefs
 
 	UPROPERTY()
 	bool bOpenJiraOnSubmit = true;
+
+	UPROPERTY()
+	bool bOpenTrackCL = false;
 	
 	UPROPERTY()
 	bool bExpandFilesInCL = false;
@@ -31,7 +35,7 @@ struct FSubmitToolUserPrefs
 	bool bAutoUpdatePreflight = false;
 	
 	UPROPERTY()
-	bool bAutoCreateShelf = false;
+	bool bAutoShelfCreate = true;
 	
 	UPROPERTY()
 	bool bAutoStompShelf = false;

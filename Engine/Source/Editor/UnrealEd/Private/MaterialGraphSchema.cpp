@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialGraphSchema.cpp
@@ -247,8 +248,7 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewNamedRerouteUsage::PerformAction(cla
 	if (NewExpression)
 	{
 		auto* Usage = CastChecked<UMaterialExpressionNamedRerouteUsage>(NewExpression);
-		Usage->Declaration = Declaration;
-		Usage->DeclarationGuid = Declaration->VariableGuid;
+		Usage->SetDeclaration(Declaration);
 		NewExpression->GraphNode->AutowireNewNode(FromPin);
 		return NewExpression->GraphNode;
 	}
@@ -285,6 +285,7 @@ const FName UMaterialGraphSchema::PSC_Int(TEXT("int"));
 const FName UMaterialGraphSchema::PSC_Byte(TEXT("byte"));
 const FName UMaterialGraphSchema::PSC_Bool(TEXT("bool"));
 const FName UMaterialGraphSchema::PSC_Float(TEXT("float"));
+const FName UMaterialGraphSchema::PSC_Name(TEXT("name"));
 const FName UMaterialGraphSchema::PSC_Vector4(TEXT("vector4"));
 
 const FName UMaterialGraphSchema::PN_Execute("execute");
@@ -454,6 +455,58 @@ void UMaterialGraphSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCont
 		// add menu items to expression output for material connection
 		if ( InGraphPin->Direction == EGPD_Output )
 		{
+			if (InGraphPin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+			{
+				if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(InGraphPin->GetOwningNodeUnchecked()))
+				{
+					int32 NonExecOutputCount = 0;
+					int32 ThisPinPosition = INDEX_NONE;
+					for (const UEdGraphPin* Pin : GraphNode->Pins)
+					{
+						if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+						{
+							if (Pin == InGraphPin)
+							{
+								ThisPinPosition = NonExecOutputCount;
+							}
+							++NonExecOutputCount;
+						}
+					}
+
+					if (NonExecOutputCount > 1 && ThisPinPosition != INDEX_NONE && GraphNode->PreviewOutputIndex != ThisPinPosition)
+					{
+						TWeakObjectPtr<UMaterialGraphNode> WeakNode(GraphNode);
+						const int32 CapturedIndex = ThisPinPosition;
+						FToolMenuSection& PreviewSection = Menu->AddSection("MaterialEditorMenuPreviewPin");
+						PreviewSection.AddMenuEntry(
+							"SetAsPreviewPin",
+							LOCTEXT("SetAsPreviewPin", "Set as preview pin"),
+							LOCTEXT("SetAsPreviewPinTooltip", "Use this output as the source for the node preview"),
+							FSlateIcon(),
+							FUIAction(FExecuteAction::CreateLambda(
+								[WeakNode, CapturedIndex]()
+								{
+									if (WeakNode.IsValid())
+									{
+										WeakNode->PreviewOutputIndex = CapturedIndex;
+										if (WeakNode->MaterialExpression)
+										{
+											WeakNode->MaterialExpression->bNeedToUpdatePreview = true;
+										}
+										WeakNode->InvalidatePreviewMaterialDelegate.ExecuteIfBound();
+										GetDefault<UMaterialGraphSchema>()->ForceVisualizationCacheClear();
+										if (WeakNode->bIsPreviewExpression)
+										{
+											FMaterialEditorUtilities::UpdateMaterialAfterGraphChange(WeakNode->GetGraph());
+										}
+									}
+								})
+							)
+						);
+					}
+				}
+			}
+
 			{
 				FToolMenuSection& Section = Menu->AddSection("MaterialEditorMenuConnector2");
 				// If we are editing a material function, display options to connect to function outputs
@@ -615,7 +668,7 @@ bool UMaterialGraphSchema::TryCreateConnection(UEdGraphPin* A, UEdGraphPin* B) c
 	return bModified;
 }
 
-FLinearColor UMaterialGraphSchema::GetColorForConnectionType(UE::Shader::EValueType ConnectionType)
+FLinearColor UMaterialGraphSchema::GetColorForConnectionType(UE::Shader::EValueType ConnectionType, bool bIsHalf)
 {
 	using namespace UE::Shader;
 	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
@@ -633,17 +686,20 @@ FLinearColor UMaterialGraphSchema::GetColorForConnectionType(UE::Shader::EValueT
 	}
 	else
 	{
+		// Note that besides getting a pin/wire color, primitive types also get a name description from GetPinPrimitiveTypeShortName,
+		// implemented in MaterialGraphConnectionDrawingPolicy.cpp.  If this logic changes, consider whether a corresponding change
+		// is needed there.
 		const FValueTypeDescription TypeDesc = GetValueTypeDescription(ConnectionType);
 		if (TypeDesc.ComponentType == EValueComponentType::Float ||
 			TypeDesc.ComponentType == EValueComponentType::Numeric)
 		{
 			if (TypeDesc.NumComponents == 1)
 			{
-				return Settings->FloatPinTypeColor;
+				return bIsHalf ? Settings->HalfFloatPinTypeColor : Settings->FloatPinTypeColor;
 			}
 			else
 			{
-				return Settings->VectorPinTypeColor;
+				return bIsHalf ? Settings->HalfVectorPinTypeColor : Settings->VectorPinTypeColor;
 			}
 		}
 		else if (TypeDesc.ComponentType == EValueComponentType::Double)
@@ -711,7 +767,7 @@ FLinearColor UMaterialGraphSchema::GetPinColor(const UEdGraphPin* InPin) const
 	{
 		if (const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(InPin->PinType.PinSubCategoryObject.Get()))
 		{
-			return GetColorForConnectionType(ValueTypeObj->ValueType);
+			return GetColorForConnectionType(ValueTypeObj->ValueType, ValueTypeObj->bIsHalf);
 		}
 		return GetPinTypeColor(InPin->PinType);
 	}

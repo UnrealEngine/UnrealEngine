@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "DataTypes/PVData.h"
@@ -12,6 +13,7 @@ class UMeshComponent;
 class FFoliageFacade;
 class AActor;
 struct FAssetData;
+struct FPCGContext;
 struct FPVExportParams;
 
 namespace PV::Utilities
@@ -29,6 +31,17 @@ namespace PV::Utilities
 	FLinearColor PROCEDURALVEGETATION_API GetRandomHueColor(float Alpha);
 
 	bool PROCEDURALVEGETATION_API IsValidGrowthData(const FManagedArrayCollection& Collection);
+
+	/**
+	 * Gives a node input whose branch structure can be grown and meshed. Returns Collection when it is valid. Otherwise copies it into
+	 * OutRepaired, removes the broken branches with FTreeFacade::RemoveDegenerateBranches, logs a warning on the node and returns OutRepaired.
+	 * @param Collection   Input growth data.
+	 * @param bKeepSeeds   Keeps a 1-point trunk without child branches, which the Grower grows a plant from.
+	 * @param OutRepaired  Storage for the repaired copy. It must outlive the returned reference.
+	 * @param Context      Node context the warning is logged on.
+	 */
+	PROCEDURALVEGETATION_API const FManagedArrayCollection& RepairBranchStructure(const FManagedArrayCollection& Collection, const bool bKeepSeeds,
+		FManagedArrayCollection& OutRepaired, const FPCGContext* Context);
 
 	template <typename T>
 	TArray<T> LerpArrayElements(const TArray<T>& InArray1, const TArray<T>& InArray2, const float Alpha);

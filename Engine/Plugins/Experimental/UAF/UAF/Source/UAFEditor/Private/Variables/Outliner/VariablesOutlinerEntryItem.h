@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "ISceneOutlinerTreeItem.h"
 #include "Common/Outliner/OutlinerEntryItem.h"
+#include "Variables/UAFVariableScope.h"
 
 class UUAFSharedVariablesEntry;
 class UAnimNextVariableEntry;
@@ -31,6 +33,7 @@ struct FVariablesOutlinerEntryItem : FOutlinerEntryItem
 	virtual FString GetDisplayString() const override;
 	virtual bool CanInteract() const override { return true; }
 	virtual FString GetPackageName() const override;
+	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	// End ISceneOutlinerTreeItem overrides
 
 	// Renames the item to the specified name
@@ -39,11 +42,24 @@ struct FVariablesOutlinerEntryItem : FOutlinerEntryItem
 	// Validates the new item name
 	virtual bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const override;
 
-	virtual void SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const override;
-	virtual EAnimNextExportAccessSpecifier GetAccessSpecifier() const override;
-	virtual bool CanSetAccessSpecifier() const override;
 	virtual FStringView GetCategoryPath() const override;
 	virtual bool IsReadOnly() const override;
+	virtual FName GetEntryName() const override;
+	virtual FGuid GetEntryGuid() const override;
+
+	// Scope (Input/Internal/Local) accessors backing the variables scope column.
+	EUAFVariableScope GetVariableScope() const;
+	void SetVariableScope(EUAFVariableScope InScope) const;
+
+	// Scopes the owning asset class permits declaring. Empty if the owning asset
+	// cannot be resolved.
+	TConstArrayView<EUAFVariableScope> GetAllowedScopes() const;
+
+	// Reason some scopes are disabled in the picker, empty when all can be chosen
+	FText GetScopeRestrictionTooltip() const;
+
+	// True if the scope may be changed on this item (editable, and more than one choice)
+	bool CanSetVariableScope() const;
 
 	bool HasStructOwner() const { return bStructOwner; }
 

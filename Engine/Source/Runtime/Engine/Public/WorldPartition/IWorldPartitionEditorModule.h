@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -6,6 +7,7 @@
 #include "Templates/SubclassOf.h"
 
 class UWorldPartitionBuilder;
+struct FWorldPartitionCheckMessage;
 
 /**
  * The module holding all of the UI related pieces for WorldPartition
@@ -28,6 +30,12 @@ public:
 		UWorld* World = nullptr;
 		FString ExtraArgs;
 		FText OperationDescription;
+
+		/** Runs without prompts or message boxes, for scripts: unsaved packages fail the run instead of being saved, and a failure is reported through OutFailureReason. */
+		bool bUnattended = false;
+
+		/** Receives why the run didn't complete, when set. */
+		FText* OutFailureReason = nullptr;
 	};
 
 	virtual bool RunBuilder(TSubclassOf<UWorldPartitionBuilder> BuilderClass, UWorld* InWorld);
@@ -74,6 +82,9 @@ public:
 
 	/** Returns if the partitioned world contains errors. */
 	virtual bool HasErrors(UWorld* World) const = 0;
+
+	/** Returns the errors detected in the world with the text GetErrorsText gives them, with one message per invalid actor file, until RepairErrors forgets them. */
+	virtual TArray<FWorldPartitionCheckMessage> GetErrors(UWorld* World) const = 0;
 
 	/** Repairs detected errors in the partitioned world. */
 	virtual void RepairErrors(UWorld* World) = 0;

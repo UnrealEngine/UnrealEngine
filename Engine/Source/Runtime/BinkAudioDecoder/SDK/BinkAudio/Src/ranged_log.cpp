@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // In order to avoid potential consistency issues between libms we have this narrow-range log function
 // as we only use it in one place inside binkace and we only use it within a small range.

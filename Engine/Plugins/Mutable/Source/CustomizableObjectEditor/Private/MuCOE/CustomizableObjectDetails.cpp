@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectDetails.h"
 
@@ -41,7 +42,6 @@ void FCustomizableObjectDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 		DetailBuilder.HideProperty("bEnable16BitBoneWeights");
 		DetailBuilder.HideProperty("bEnableAltSkinWeightProfiles");
 		DetailBuilder.HideProperty("bEnablePhysicsAssetMerge");
-		DetailBuilder.HideProperty("bEnableAnimBpPhysicsAssetsManipulation");
 		DetailBuilder.HideProperty("bDisableTableMaterialsParentCheck");
 		DetailBuilder.HideProperty("bEnableMeshCache");
 		DetailBuilder.HideProperty("bEnableUseRefSkeletalMeshAsPlaceholder");

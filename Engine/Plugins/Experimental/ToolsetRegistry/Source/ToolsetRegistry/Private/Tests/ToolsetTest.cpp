@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolsetRegistry/Toolset.h"
 
@@ -15,7 +16,7 @@ namespace UE::ToolsetRegistry
 {
 	BEGIN_DEFINE_SPEC(
 		FToolsetSpec,
-		"AI.ToolsetRegistry.Toolset",
+		"AIAssistant.ToolsetRegistry.Toolset",
 		ToolsetRegistryTest::Flags)
 		TSharedPtr<FFakeToolset> Toolset;
 	END_DEFINE_SPEC(FToolsetSpec)
@@ -133,11 +134,11 @@ namespace UE::ToolsetRegistry
 
 				It("excludes blocked tool from schema", [this]()
 				{
-					FString Schema = Toolset->GetJsonSchema();
+					const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
 					TestFalse(TEXT("BlockedTool_Absent"),
-						Schema.Contains(TEXT("\"name\":\"Fake.SomeTool\"")));
+						ToolNames.Contains(TEXT("Fake.SomeTool")));
 					TestTrue(TEXT("NonBlockedTool_Present"),
-						Schema.Contains(TEXT("\"name\":\"Fake.AnotherTool\"")));
+						ToolNames.Contains(TEXT("Fake.AnotherTool")));
 					TestFalse(TEXT("BlockedTool_IsToolEnabled"),
 						Toolset->IsToolEnabled(TEXT("Fake.SomeTool")));
 					TestTrue(TEXT("NonBlockedTool_IsToolEnabled"),
@@ -175,11 +176,11 @@ namespace UE::ToolsetRegistry
 
 				It("excludes non-allowed tools from schema", [this]()
 				{
-					FString Schema = Toolset->GetJsonSchema();
+					const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
 					TestTrue(TEXT("AllowedTool_Present"),
-						Schema.Contains(TEXT("\"name\":\"Fake.SomeTool\"")));
+						ToolNames.Contains(TEXT("Fake.SomeTool")));
 					TestFalse(TEXT("NonAllowedTool_Absent"),
-						Schema.Contains(TEXT("\"name\":\"Fake.AnotherTool\"")));
+						ToolNames.Contains(TEXT("Fake.AnotherTool")));
 					TestTrue(TEXT("AllowedTool_IsToolEnabled"),
 						Toolset->IsToolEnabled(TEXT("Fake.SomeTool")));
 					TestFalse(TEXT("NonAllowedTool_IsToolEnabled"),
@@ -211,7 +212,7 @@ namespace UE::ToolsetRegistry
 				It("excludes tool from schema when both blocked and allowed", [this]()
 				{
 					TestFalse(TEXT("BlockedAndAllowed_Absent"),
-						Toolset->GetJsonSchema().Contains(TEXT("\"name\":\"Fake.SomeTool\"")));
+						Toolset->GetJsonSchema().ListToolNames().Contains(TEXT("Fake.SomeTool")));
 					TestFalse(TEXT("BlockedAndAllowed_IsToolEnabled"),
 						Toolset->IsToolEnabled(TEXT("Fake.SomeTool")));
 				});
@@ -233,11 +234,11 @@ namespace UE::ToolsetRegistry
 
 			It("excludes regex-matched tool from schema", [this]()
 			{
-				FString Schema = Toolset->GetJsonSchema();
+				const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
 				TestFalse(TEXT("RegexBlocked_Absent"),
-					Schema.Contains(TEXT("\"name\":\"Fake.SomeTool\"")));
+					ToolNames.Contains(TEXT("Fake.SomeTool")));
 				TestTrue(TEXT("RegexNonBlocked_Present"),
-					Schema.Contains(TEXT("\"name\":\"Fake.AnotherTool\"")));
+					ToolNames.Contains(TEXT("Fake.AnotherTool")));
 				TestFalse(TEXT("RegexBlocked_IsToolEnabled"),
 					Toolset->IsToolEnabled(TEXT("Fake.SomeTool")));
 				TestTrue(TEXT("RegexNonBlocked_IsToolEnabled"),
@@ -268,11 +269,11 @@ namespace UE::ToolsetRegistry
 
 			It("excludes non-matched tools from schema", [this]()
 			{
-				FString Schema = Toolset->GetJsonSchema();
+				const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
 				TestTrue(TEXT("RegexAllowed_Present"),
-					Schema.Contains(TEXT("\"name\":\"Fake.SomeTool\"")));
+					ToolNames.Contains(TEXT("Fake.SomeTool")));
 				TestFalse(TEXT("RegexNonAllowed_Absent"),
-					Schema.Contains(TEXT("\"name\":\"Fake.AnotherTool\"")));
+					ToolNames.Contains(TEXT("Fake.AnotherTool")));
 				TestTrue(TEXT("RegexAllowed_IsToolEnabled"),
 					Toolset->IsToolEnabled(TEXT("Fake.SomeTool")));
 				TestFalse(TEXT("RegexNonAllowed_IsToolEnabled"),

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionEditorUtils.h"
 
@@ -345,6 +346,12 @@ namespace UE::MeshPartition::EditorUtils
 			StaticMesh->GetNaniteSettings().FallbackTarget = InParams.NaniteFallbackTarget;
 			StaticMesh->GetNaniteSettings().FallbackPercentTriangles = InParams.NaniteFallbackPercentTriangles;
 			StaticMesh->GetNaniteSettings().FallbackRelativeError = InParams.NaniteFallbackRelativeError;
+	
+			FMeshRayTracingProxySettings& RayTracingProxySettings = StaticMesh->GetRayTracingProxySettings();
+			RayTracingProxySettings.bEnabled = InParams.bEnableRayTracingProxy;
+			RayTracingProxySettings.FallbackTarget = InParams.RayTracingFallbackTarget;
+			RayTracingProxySettings.FallbackRelativeError = InParams.RayTracingFallbackRelativeError;
+			RayTracingProxySettings.FallbackPercentTriangles = InParams.RayTracingFallbackPercentTriangles;
 		}
 
 		StaticMesh->bSupportRayTracing = true;

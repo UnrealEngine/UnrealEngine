@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAFAssetDataPropertyCustomization.h"
 
@@ -107,7 +108,8 @@ bool FUAFAssetDataPropertyCustomization::ValidateAssetDataForDrop(UScriptStruct*
 	TArray<UClass*> AllowedClasses = UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses(BaseAssetType);
 	const UClass* CandidateClass = Object->GetClass();
 
-	return AllowedClasses.ContainsByPredicate([CandidateClass](const UClass* Class) -> bool
+	// The class can also refuse an asset, for example an anim tree that needs an input pose
+	return UE::UAF::FAssetDataFactory::IsAssetAllowed(AssetData) && AllowedClasses.ContainsByPredicate([CandidateClass](const UClass* Class) -> bool
 	{
 		return CandidateClass->IsChildOf(Class);
 	});

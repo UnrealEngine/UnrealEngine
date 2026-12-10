@@ -1,6 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
+
+#if EXTINCTION_SPLAT
+#include "/Engine/Shared/AVBOITDefinitions.h"	// AVBOIT_SPLAT_COVERAGE
+#endif
+
+// Conservative raster for the AVBOIT coverage splat.
+#define NANITE_EXTINCTION_SPLAT_COVERAGE (EXTINCTION_SPLAT && AVBOIT_SPLAT_COVERAGE)
 
 struct FRasterTri
 {
@@ -24,6 +32,17 @@ struct FRasterTri
 	bool	bIsValid;
 	bool	bBackFace;
 };
+
+#if NANITE_EXTINCTION_SPLAT_COVERAGE
+// Half-pixel (L1) edge offsets SetupTriangle adds to C0/C1/C2 for the conservative AVBOIT splat.
+float3 GetExtinctionSplatEdgeOffsets( FRasterTri Tri )
+{
+	return 0.5f * float3(
+		abs( Tri.Edge12.x ) + abs( Tri.Edge12.y ),
+		abs( Tri.Edge20.x ) + abs( Tri.Edge20.y ),
+		abs( Tri.Edge01.x ) + abs( Tri.Edge01.y ) );
+}
+#endif
 
 template< uint SubpixelSamples, bool bBackFaceCull >
 FRasterTri SetupTriangle( int4 ScissorRect, float4 Verts[3] )
@@ -61,9 +80,15 @@ FRasterTri SetupTriangle( int4 ScissorRect, float4 Verts[3] )
 	const float2 MinSubpixel = min3( Vert0, Vert1, Vert2 );
 	const float2 MaxSubpixel = max3( Vert0, Vert1, Vert2 );
 
+#if NANITE_EXTINCTION_SPLAT_COVERAGE
+	// Conservative: every pixel the triangle overlaps.
+	Tri.MinPixel = (int2)floor( MinSubpixel * (1.0 / SubpixelSamples) );
+	Tri.MaxPixel = (int2)ceil( MaxSubpixel * (1.0 / SubpixelSamples) ) - 1;	// inclusive!
+#else
 	// Round to nearest pixel
 	Tri.MinPixel = (int2)floor( ( MinSubpixel + (SubpixelSamples / 2) - 1 ) * (1.0 / SubpixelSamples) );
 	Tri.MaxPixel = (int2)floor( ( MaxSubpixel - (SubpixelSamples / 2) - 1 ) * (1.0 / SubpixelSamples) );	// inclusive!
+#endif
 
 	// Scissor
 	Tri.MinPixel = max( Tri.MinPixel, ScissorRect.xy );
@@ -116,6 +141,14 @@ FRasterTri SetupTriangle( int4 ScissorRect, float4 Verts[3] )
 	Tri.C0 *= (1.0f / SubpixelSamples);
 	Tri.C1 *= (1.0f / SubpixelSamples);
 	Tri.C2 *= (1.0f / SubpixelSamples);
+#endif
+
+#if NANITE_EXTINCTION_SPLAT_COVERAGE
+	// Push edges out by half a pixel so the inside test accepts every overlapped pixel.
+	const float3 EdgeOffsets = GetExtinctionSplatEdgeOffsets( Tri );
+	Tri.C0 += EdgeOffsets.x;
+	Tri.C1 += EdgeOffsets.y;
+	Tri.C2 += EdgeOffsets.z;
 #endif
 
 	Tri.Barycentrics_dx = float3( -Tri.Edge12.y, -Tri.Edge20.y, -Tri.Edge01.y ) * ScaleToUnit;

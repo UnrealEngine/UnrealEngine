@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshPartitionEditorSubsystem.h"
 
@@ -15,6 +16,7 @@
 #include "WorldPartition/WorldPartition.h" // UWorldPartition
 #include "Misc/MessageDialog.h" // FMessageDialog
 #include "Dialogs/Dialogs.h" // FSuppressableWarningDialog
+#include "Features/IModularFeatures.h" // IModularFeatures
 #include "MeshPartitionPreviewSection.h"
 #include "Components/StaticMeshComponent.h"
 #include "MeshPartitionEditorComponent.h"
@@ -111,10 +113,9 @@ void UMeshPartitionEditorSubsystem::Initialize(FSubsystemCollectionBase& InColle
 	if (bIsTickable)
 	{
 		MeshPartition::IMeshPartitionCompilerInterface::RegisterMegaMeshCompiler(this);
+		IModularFeatures::Get().RegisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), this);
 
 		FEditorDelegates::StartPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::OnStartPIE);
-		FEditorDelegates::PostPIEStarted.AddUObject(this, &UMeshPartitionEditorSubsystem::OnPostPIEStarted);
-
 		FEditorDelegates::EndPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::EndPIE);
 		FEditorDelegates::ShutdownPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::ShutdownPIE);
 		FEditorDelegates::CancelPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::CancelPIE);
@@ -147,6 +148,7 @@ void UMeshPartitionEditorSubsystem::Deinitialize()
 #endif // WITH_EDITOR
 
 		MeshPartition::IMeshPartitionCompilerInterface::UnregisterMegaMeshCompiler(this);
+		IModularFeatures::Get().UnregisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), this);
 	}
 	InteractiveSectionBuildNotification.Reset();
 	PreviewSectionBuildNotification.Reset();
@@ -362,7 +364,7 @@ void UMeshPartitionEditorSubsystem::OnShutdownEditorGameWorldForPIE(UWorldPartit
 		UE_LOGF(LogMegaMeshEditor, Verbose, "OnShutdownEditorGameWorldForPIE -- Removed %d placeholders", RemovedCount);
 	}
 
-	// this should be cleared already by OnPostPIEStarted, but just in case
+	// this should be cleared already by EndPIE/ShutdownPIE/CancelPIE, but just in case
 	bCancelPIE = false;
 
 	// NOTE: we don't clear the PIE world updater here because this is called after the first PIE world is exited,
@@ -409,15 +411,13 @@ void UMeshPartitionEditorSubsystem::OnStartPIE(const bool bIsSimulating)
 	}
 }
 
-// this is called when PIE starts
-void UMeshPartitionEditorSubsystem::OnPostPIEStarted(const bool bIsSimulating)
+TValueOrError<bool, FText> UMeshPartitionEditorSubsystem::IsPIEAuthorizedInternal(bool bIsSimulateInEditor) const
 {
 	if (bCancelPIE)
 	{
-		bCancelPIE = true;
-		GEditor->RequestEndPlayMap();
-		return;
+		return MakeError(NSLOCTEXT("MeshPartitionEditor", "PIECancelled", "Cancelled due to unsaved Mesh Partition changes."));
 	}
+	return MakeValue(true);
 }
 
 void UMeshPartitionEditorSubsystem::EndPIE(const bool bIsSimulating)

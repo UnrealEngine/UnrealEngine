@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InterchangeGenericAssetsPipeline.h"
 
@@ -30,7 +31,8 @@
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangePythonPipelineBase.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
+#include "InterchangeSceneNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
@@ -283,7 +285,7 @@ void UInterchangeGenericAssetsPipeline::FilterPropertiesFromTranslatedData(UInte
 					}
 					else
 					{
-						MeshNode->IsSkinnedMesh() ? RawSkeletalMesh++ : RawStaticMesh++;
+						MeshNode->IsSkinned() ? RawSkeletalMesh++ : RawStaticMesh++;
 					}
 				});
 		}
@@ -668,19 +670,19 @@ void UInterchangeGenericAssetsPipeline::InternalRecursiveFillJointsFromReference
 
 void UInterchangeGenericAssetsPipeline::InternalRecursiveFillJointsFromNodeContainer(TSharedPtr<FSkeletonJoint> ParentJoint, TMap<FString, TSharedPtr<FSkeletonJoint>>& Joints, const FString& JoinUid, const UInterchangeBaseNodeContainer* BaseNodeContainer, const bool bConvertStaticToSkeletalActive)
 {
-	const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(JoinUid));
-	if (!ensure(SceneNode))
+	const UInterchangeTransformNode* TransformNode = Cast<UInterchangeTransformNode>(BaseNodeContainer->GetNode(JoinUid));
+	if (!ensure(TransformNode))
 	{
 		return;
 	}
 
-	//If we are not converting static to skeleton then we should only accept UInterchangeJointNodes
-	if (!bConvertStaticToSkeletalActive && !SceneNode->IsA(UInterchangeJointNode::StaticClass()))
+	//If we are not converting static to skeleton then we should only accept UInterchangeBoneNodes
+	if (!bConvertStaticToSkeletalActive && !TransformNode->IsA(UInterchangeBoneNode::StaticClass()))
 	{
 		return;
 	}
 
-	const FString ImportBoneName = SceneNode->GetDisplayLabel();
+	const FString ImportBoneName = TransformNode->GetDisplayLabel();
 	//We should not have any name collision
 	if (Joints.Contains(ImportBoneName))
 	{
@@ -969,7 +971,7 @@ void UInterchangeGenericAssetsPipeline::CreateSkeletonConflict(USkeleton* Specif
 			return;
 		}
 
-		const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(TransientBaseNodeContainer->GetNode(RootJointNodeId));
+		const UInterchangeTransformNode* RootJointNode = Cast<UInterchangeTransformNode>(TransientBaseNodeContainer->GetNode(RootJointNodeId));
 		if (!RootJointNode)
 		{
 			return;

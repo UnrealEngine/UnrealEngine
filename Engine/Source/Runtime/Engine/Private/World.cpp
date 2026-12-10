@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	World.cpp: UWorld implementation
@@ -12,11 +13,12 @@
 #include "Engine/PawnIterator.h"
 #include "Engine/GameViewportClient.h"
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Engine/PendingNetGame.h"
 #include "Misc/Paths.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "Logging/LogScopedVerbosityOverride.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXSystemComponent.h"
 #include "StateStreamManager.h"
 #include "Stats/StatsMisc.h"
 #include "Misc/ScopedSlowTask.h"
@@ -882,6 +884,7 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 	}
 
 	IsInBlockTillLevelStreamingCompleted = 0;
+	IsInUpdateLevelStreaming = 0;
 	BlockTillLevelStreamingCompletedEpoch = 0;
 }
 
@@ -961,7 +964,6 @@ void UWorld::Serialize( FArchive& Ar )
 
 		Ar << PhysicsField;
 
-		Ar << MyParticleEventManager;
 		Ar << GameState;
 		Ar << AuthorityGameMode;
 		Ar << NetworkManager;
@@ -1033,7 +1035,6 @@ void UWorld::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 			Collector.AddReferencedObject(LineBatcher, This);
 		}
 		Collector.AddReferencedObject( This->PhysicsField, This);
-		Collector.AddReferencedObject( This->MyParticleEventManager, This );
 		Collector.AddReferencedObject( This->GameState, This );
 		Collector.AddReferencedObject( This->AuthorityGameMode, This );
 		Collector.AddReferencedObject( This->NetworkManager, This );
@@ -2238,7 +2239,8 @@ void UWorld::RepairWorldSettings()
 
 	// If for some reason we don't have a valid WorldSettings object go ahead and spawn one to avoid crashing.
 	// This will generally happen if a map is being moved from a different project.
-	if (ExistingWorldSettings == nullptr || ExistingWorldSettings->GetClass() != GEngine->WorldSettingsClass)
+	// Without GEngine (minimal headless hosts) there is no WorldSettingsClass to compare against or spawn.
+	if (GEngine && (ExistingWorldSettings == nullptr || ExistingWorldSettings->GetClass() != GEngine->WorldSettingsClass))
 	{
 		// Rename invalid WorldSettings to avoid name collisions
 		if (ExistingWorldSettings)
@@ -4159,7 +4161,7 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 	// except if LevelStreaming.AllowIncrementalRemovalWhilePendingVisibility is true.
 	const bool bIsCandidateForRemoval = ULevelStreaming::AllowIncrementalRemovalWhilePendingVisibility() ? true : !bAllowIncrementalRemoval;
 	
-	// To be removed from the world a world must be visible and not pending being made visible (this may be redundent, but for safety)
+	// To be removed from the world a world must be visible and not pending being made visible (this may be redundant, but for safety)
 	if ( (!HasAnyLevelMakingVisible() || (bIsCandidateForRemoval && !IsLevelMakingVisible(Level))) && (Level->bIsVisible || Level->bIsBeingRemoved) )
 	{
 		double StartTime = FPlatformTime::Seconds();
@@ -5031,6 +5033,8 @@ void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalT
 	static bool bIsReentrant = false;
 	UE_CLOGF(bIsReentrant, LogWorld, Fatal, "Attempted to call UWorld::UpdateLevelStreaming while already inside UWorld::UpdateLevelStreaming.");
 	TGuardValue<bool> ReentrantGuard(bIsReentrant, true);
+
+	TScopeCounter<uint32> IsInUpdateLevelStreamingCounter(IsInUpdateLevelStreaming);
 
 	// Reset counters
 	GAddToWorldTimeCumul = 0.0;
@@ -6468,8 +6472,6 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 			}
 		}
 	}
-
-	PSCPool.Cleanup(this);
 
 	if (bCleanupResources)
 	{
@@ -7990,6 +7992,21 @@ bool UWorld::Listen( FURL& InURL )
 	}
 
 	NextSwitchCountdown = NetDriver->ServerTravelPause;
+
+#if WITH_EDITOR
+	// The play session that launched this process as its dedicated server waits for this file.
+	FString ReadyFilename;
+	if (FParse::Value(FCommandLine::Get(), TEXT("PIEServerReadyFile="), ReadyFilename))
+	{
+		// Moved into place, so that the play session never reads a partly written port.
+		const FString TempFilename = ReadyFilename + TEXT(".tmp");
+		if (!FFileHelper::SaveStringToFile(FString::FromInt(InURL.Port), *TempFilename) || !IFileManager::Get().Move(*ReadyFilename, *TempFilename))
+		{
+			UE_LOGF(LogWorld, Warning, "Failed to write the play session ready file %ls", *ReadyFilename);
+		}
+	}
+#endif
+
 	return true;
 #else
 	return false;
@@ -10698,6 +10715,11 @@ static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector Vi
 {
 	const FPostProcessVolumeProperties VolumeProperties = Volume->GetProperties();
 	if (!VolumeProperties.bIsEnabled)
+	{
+		return;
+	}
+
+	if (!Volume->IsRelevantForView(SceneView))
 	{
 		return;
 	}

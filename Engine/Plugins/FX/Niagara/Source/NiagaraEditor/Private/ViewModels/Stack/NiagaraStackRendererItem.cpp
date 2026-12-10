@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "ViewModels/Stack/NiagaraStackRenderersOwner.h"
 #include "NiagaraEmitter.h"
@@ -44,6 +48,8 @@ UNiagaraStackRendererItem::UNiagaraStackRendererItem()
 
 void UNiagaraStackRendererItem::Initialize(FRequiredEntryData InRequiredEntryData, TSharedPtr<INiagaraStackRenderersOwner> InRenderersOwner, UNiagaraRendererProperties* InRendererProperties)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRendererItem::Initialize, NiagaraChannel);
+
 	checkf(RendererProperties.IsValid() == false, TEXT("Can not initialize more than once."));
 	Super::Initialize(InRequiredEntryData, FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*InRendererProperties));
 	RenderersOwner = InRenderersOwner;
@@ -53,6 +59,8 @@ void UNiagaraStackRendererItem::Initialize(FRequiredEntryData InRequiredEntryDat
 
 void UNiagaraStackRendererItem::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRendererItem::FinalizeInternal, NiagaraChannel);
+
 	if (RendererProperties.IsValid())
 	{
 		RendererProperties->OnChanged().RemoveAll(this);
@@ -105,9 +113,14 @@ const UNiagaraStackRendererItem::FCollectedUsageData& UNiagaraStackRendererItem:
 	return CachedCollectedUsageData.GetValue();
 }
 
+bool UNiagaraStackRendererItem::CanDrag() const
+{
+	return RendererProperties.IsValid();
+}
+
 bool UNiagaraStackRendererItem::CanMoveRendererUp() const
 {
-	if (HasBaseRenderer() || RendererProperties.IsValid() == false)
+	if (RendererProperties.IsValid() == false)
 	{
 		return false;
 	}
@@ -115,7 +128,8 @@ bool UNiagaraStackRendererItem::CanMoveRendererUp() const
 	{
 		TArray<UNiagaraRendererProperties*> Renderers;
 		RenderersOwner->GetRenderers(Renderers);
-		return Renderers.IndexOfByKey(RendererProperties.Get()) > 0;
+		const int32 CurrentIndex = Renderers.IndexOfByKey(RendererProperties.Get());
+		return CurrentIndex != INDEX_NONE && RenderersOwner->CanMoveRenderer(RendererProperties.Get(), CurrentIndex - 1, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 	return false;
 }
@@ -133,13 +147,13 @@ void UNiagaraStackRendererItem::MoveRendererUp() const
 		TArray<UNiagaraRendererProperties*> Renderers;
 		RenderersOwner->GetRenderers(Renderers);
 		int32 CurrentIndex = Renderers.IndexOfByKey(RendererProperties.Get());
-		RenderersOwner->MoveRenderer(RendererProperties.Get(), CurrentIndex - 1);
+		RenderersOwner->MoveRenderer(RendererProperties.Get(), CurrentIndex - 1, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 }
 
 bool UNiagaraStackRendererItem::CanMoveRendererDown() const
 {
-	if (HasBaseRenderer() || RendererProperties.IsValid() == false)
+	if (RendererProperties.IsValid() == false)
 	{
 		return false;
 	}
@@ -147,7 +161,8 @@ bool UNiagaraStackRendererItem::CanMoveRendererDown() const
 	{
 		TArray<UNiagaraRendererProperties*> Renderers;
 		RenderersOwner->GetRenderers(Renderers);
-		return Renderers.IndexOfByKey(RendererProperties.Get()) < Renderers.Num() - 1;
+		const int32 CurrentIndex = Renderers.IndexOfByKey(RendererProperties.Get());
+		return CurrentIndex != INDEX_NONE && RenderersOwner->CanMoveRenderer(RendererProperties.Get(), CurrentIndex + 1, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 	return false;
 }
@@ -165,7 +180,7 @@ void UNiagaraStackRendererItem::MoveRendererDown() const
 		TArray<UNiagaraRendererProperties*> Renderers;
 		RenderersOwner->GetRenderers(Renderers);
 		int32 CurrentIndex = Renderers.IndexOfByKey(RendererProperties.Get());
-		RenderersOwner->MoveRenderer(RendererProperties.Get(), CurrentIndex + 1);
+		RenderersOwner->MoveRenderer(RendererProperties.Get(), CurrentIndex + 1, GetSystemViewModel()->GetIsForDataProcessingOnly());
 	}
 }
 
@@ -519,6 +534,8 @@ const FSlateBrush* UNiagaraStackRendererItem::GetIconBrush() const
 
 void UNiagaraStackRendererItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRendererItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (RendererObject == nullptr)
 	{
 		RendererObject = NewObject<UNiagaraStackObject>(this);
@@ -583,6 +600,8 @@ void UNiagaraStackRendererItem::ProcessRendererIssues(const TArray<FNiagaraRende
 
 void UNiagaraStackRendererItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackRendererItem::RefreshIssues, NiagaraChannel);
+
 	if (!GetIsEnabled())
 	{
 		NewIssues.Empty();

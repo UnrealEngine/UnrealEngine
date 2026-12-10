@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -23,6 +24,8 @@ class URetargetChainSettings;
 class UIKRigDefinition;
 class UIKRetargeter;
 class USkeletalMesh;
+class UPoseAsset;
+class UAnimSequence;
 class UIKRigStructViewer;
 
 struct FEdGraphPinType;
@@ -33,6 +36,64 @@ enum class ERetargetStructViewerMode : uint8
 {
 	Settings,
 	OverrideSets
+};
+// A type of retarget op that can be added to the stack, as listed by UIKRetargeterController::GetRetargetOpTypes()
+USTRUCT(BlueprintType)
+struct FIKRetargetOpTypeInfo
+{
+	GENERATED_BODY()
+
+	// the full path of the op's UStruct type, the form AddRetargetOp() takes, for example "/Script/IKRig.IKRetargetPinBoneOp"
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	FString OpType;
+
+	// the name a new op of this type is given in the stack, for example "Pin Bones"
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	FName DefaultName = NAME_None;
+
+	// the type of op that an op of this type must be parented to (in the form of OpType), or empty if it goes at the top level of the stack
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	FString ParentOpType;
+
+	// true if the stack can only hold one op of this type
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	bool bIsSingleton = false;
+
+	// true if other ops can be parented to an op of this type
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	bool bCanHaveChildOps = false;
+};
+
+// What UIKRetargeterController::ValidateRetargeter() found when it set the retargeter up to run between two skeletal meshes.
+USTRUCT(BlueprintType)
+struct FIKRetargeterValidationReport
+{
+	GENERATED_BODY()
+
+	// true if retargeting between the meshes would do something: the retargeter was set up and at least one enabled op is ready to run
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	bool bIsReady = false;
+
+	// the skeletal mesh animation would be retargeted from (null if there was none)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TObjectPtr<USkeletalMesh> SourceSkeletalMesh = nullptr;
+
+	// the skeletal mesh animation would be retargeted to (null if there was none)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TObjectPtr<USkeletalMesh> TargetSkeletalMesh = nullptr;
+
+	// the enabled ops that would not run with these meshes, in stack order: they could not be set up, or the op they are parented to is
+	// disabled or could not be set up
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TArray<FName> OpsThatCannotRun;
+
+	// errors from setting the retargeter up (a missing mesh, or an op that cannot run), and why it is not ready when it is not
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TArray<FString> Errors;
+
+	// warnings from setting the retargeter up: problems that leave part of it without effect
+	UPROPERTY(BlueprintReadOnly, Category = "IK Retarget")
+	TArray<FString> Warnings;
 };
 
 // A stateless singleton (1-per-asset) class used to make modifications to a UIKRetargeter asset.
@@ -71,6 +132,15 @@ public:
 	static UE_API UIKRetargeterController* GetController(const UIKRetargeter* InRetargeterAsset);
 	
 	/** Set the IK Rig to use as the source or target (to copy animation FROM/TO)
+	 * The ops that use their own target IK Rig keep it. In the editor, setting the IK Rig asks whether to assign it to all ops; a call from a script
+	 * does not ask, so call AssignIKRigToAllOps to do that.
+	 * Raises a script error, and changes nothing, if the editor's asset reference filter does not let this retargeter reference the IK Rig (the
+	 * asset pickers in the editor would not offer it). Passing None, or the IK Rig the retargeter already has, is always allowed. The filter can
+	 * only be asked on the game thread, so called on another thread while a filter is bound, it raises and changes nothing.
+	 * The IK Rig's preview mesh is copied to the retargeter, unless the filter does not let the retargeter reference the mesh: then the IK Rig is
+	 * still set, the retargeter keeps showing the preview mesh it showed (storing it as its own preview mesh if it came from the previous IK
+	 * Rig), and a warning naming the mesh and the reason is logged (no script error is raised). If it showed none, no preview mesh is set.
+	 * Raises a script error, and changes nothing, if the IK Rig or its preview mesh is not available.
 	 * @param SourceOrTarget an enum specifying either "Source" or "Target"
 	 * @param the IK Rig asset to apply as either the "Source" (to copy FROM) or "Target" (to copy TO)*/
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe, DisplayName = "Set IK Rig"))
@@ -88,6 +158,10 @@ public:
 	UE_API TArray<UIKRigDefinition*> GetAllTargetIKRigs() const;
 
 	/** Set the preview skeletal mesh for either source or target
+	* Raises a script error, and changes nothing, if the editor's asset reference filter does not let this retargeter reference the mesh (the
+	* asset pickers in the editor would not offer it), or, while a filter is bound, if called on another thread than the game thread.
+	* Passing None, or the preview mesh the retargeter already stores, is always allowed.
+	* It also raises, and changes nothing, if the mesh is not available.
 	* @param SourceOrTarget an enum specifying either "Source" or "Target"
 	* @param InPreviewMesh a skeletal mesh asset to use as the preview mesh in the retarget editor (may be used on other meshes at runtime) */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
@@ -99,11 +173,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API USkeletalMesh* GetPreviewMesh(const ERetargetSourceOrTarget SourceOrTarget) const;
 
+	/** Check whether the retargeter can retarget between two skeletal meshes, and if not why, by setting it up the way the IK Retarget editor,
+	 * the animation nodes and the batch retarget do. The report has the errors and warnings that setup logs (the ones the IK Retarget editor
+	 * shows in its output log), the enabled ops that could not be set up, and whether any enabled op is ready to run. An op whose type no longer
+	 * exists, or an IK Rig that a Run IK Rig op runs with a solver whose type no longer exists, is an error, and the retargeter is not
+	 * set up while there is one. It checks the asset's
+	 * own settings: override sets that a caller applies at runtime are not taken into account. Problems with the retargeter are returned in
+	 * the report and raise no script error. The asset is not changed.
+	 * It raises a script error, and returns a report that is not ready and has the reason as its error, if an asset the check would read is not
+	 * available: the meshes, the retargeter's IK Rigs and their preview meshes, or the IK Rig of an op.
+	 * @param SourceMesh the mesh to retarget from; if null, the source preview mesh (see GetPreviewMesh())
+	 * @param TargetMesh the mesh to retarget to; if null, the target preview mesh (see GetPreviewMesh())
+	 * @return what the check found */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FIKRetargeterValidationReport ValidateRetargeter(USkeletalMesh* SourceMesh = nullptr, USkeletalMesh* TargetMesh = nullptr) const;
+
 	//
 	// RETARGET OPS PUBLIC/SCRIPTING API
 	//
 
-	/** Add a new retarget op of the given type to the bottom of the stack. Returns the stack index.
+	/** Add a new retarget op of the given type to the bottom of the stack. Returns the stack index, or -1 if the op was not added.
+	 * A type that is not found, is not a retarget op, or is abstract also raises a script error.
+	 * So does an op that runs under a parent op (ie Retarget IK Goals under Run IK Rig) when the stack has no op of that parent type: add the parent op first.
+	 * So does a second op of a type the stack holds only one of (a singleton, such as Remap Curves), with an error that says so.
 	 * @param InIKRetargetOpType: the full package path of the UStruct type, ie /Script/IKRig.IKRetargetPinBoneOp */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	UE_API int32 AddRetargetOp(const FString InIKRetargetOpType) const;
@@ -129,7 +221,7 @@ public:
 	
 	/** Get the name of the op at the given index in the stack.
 	 * @param InOpIndex the index of the op to get the name of
-	 * @return the name of the op or None if the index was invalid */
+	 * @return the name of the op. Raises a script error, and returns None, if there is no op at the index. */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API FName GetOpName(const int32 InOpIndex) const ;
 
@@ -143,7 +235,7 @@ public:
 	
 	/** Get the name of the parent op for the given op.
 	 * @param InOpName the name of the op to get the parent of
-	 * @return the name of the parent op or None if the op was not found or did not have a parent */
+	 * @return the name of the parent op, or None if the op has no parent. Raises a script error, and returns None, if there is no op with that name. */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API FName GetParentOpByName(const FName InOpName) const ;
 
@@ -168,6 +260,10 @@ public:
 
 	/** Force all ops to use the assigned IK Rig and update their chain mappings.
 	 * NOTE: some ops may not reference an IK Rig at all; the exact behavior is op-dependent
+	 * Raises a script error, and changes nothing, if the editor's asset reference filter does not let this retargeter reference the IK Rig from
+	 * an op that it would change, or, while a filter is bound, if that check would have to run on another thread than the game thread. Ops
+	 * that already have the IK Rig, and None, are not checked.
+	 * It also raises, and changes nothing, if the IK Rig is not available.
 	 * @param InSourceOrTarget whether to assign the provided IK Rig as a source or target IK Rig
 	 * @param InIKRig the IK Rig asset to assign */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
@@ -184,8 +280,10 @@ public:
 
 	/** Move the retarget op at the given index to the target index.
 	 * NOTE: due to constraints on execution order, the actual index may differ from what is requested
+	 * Raises a script error, returns false and leaves the stack unchanged if either index is outside the stack.
 	 * @InOpToMoveIndex the index of the op to be moved
-	 * @InTargetIndex the index where the op should be moved to */ 
+	 * @InTargetIndex the index where the op should be moved to
+	 * @return true if the op was moved */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	UE_API bool MoveRetargetOpInStack(int32 InOpToMoveIndex, int32 InTargetIndex) const;
 
@@ -209,11 +307,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API UIKRetargetOpControllerBase* GetOpController(int32 InOpIndex);
 
+	/** Get the types of op that can be added to the stack (the ones the editor's add op menu offers), sorted by type.
+	 * Each one says which op it must be parented to and whether the stack can hold more than one. Abstract and deprecated op types are not listed.
+	 * @return the op types */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FIKRetargetOpTypeInfo> GetRetargetOpTypes() const;
+
+	/** Get the type of the op with the given name, as the full path of its UStruct type (the form AddRetargetOp() takes).
+	 * Raises a script error, and returns an empty string, if there is no op with that name.
+	 * @param InOpName the name of the op
+	 * @return the type of the op */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FString GetOpTypeByName(const FName InOpName) const;
+
+	/** Get the names of the ops that are parented to the op with the given name, in stack order (empty if it has none).
+	 * Raises a script error, and returns an empty list, if there is no op with that name.
+	 * @param InOpName the name of the parent op
+	 * @return the names of its child ops */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetChildOpsByName(const FName InOpName) const;
+
 	//
 	// RETARGET OPS C++ ONLY API
 	//
 	
-	// add a new retarget op to the stack
+	// add a new retarget op to the stack. An op that needs a parent op is refused (returns -1) unless InParentOpName names one of the right type,
+	// or, with no name, the stack has an op of that type to parent it to.
 	UE_API int32 AddRetargetOp(const UScriptStruct* InRetargetOpType, const FName InParentOpName = NAME_None) const;
 
 	// Gather up all the ops that are children of this op
@@ -279,6 +398,8 @@ public:
 	//
 	
 	/** Use string comparision to find "best" Source chain to map to each Target chain or clear the mappings
+	 * Raises a script error and changes nothing if no op in the stack has a chain map (call AddDefaultOps, or add an op that maps chains),
+	 * or if InOpName names an op that does not exist or has no chain map.
 	 * @param AutoMapType an enum specifying the type of mapping to perform (ie, Exact, Fuzzy or Clear)
 	 * @param bForceRemap if false, will only remap those mappings that unset/None
 	 * @param InOpName if specified, will auto-map only the chain mapping in the specified op, otherwise applies to all ops*/
@@ -313,6 +434,19 @@ public:
 	 * @return the IK Rig assset associated with this op */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API const UIKRigDefinition* GetTargetIKRigForOp(const FName InOpName) const;
+
+	/** Get the names of the ops that have a chain map (a mapping from target chains to source chains), in stack order.
+	 * @return the names of the ops with a chain map */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetOpsWithChainMaps() const;
+
+	/** Get the chain map of the given op: each target chain mapped to the source chain it copies animation from (None if it is not mapped),
+	 * from the root to the tip of the target IK Rig, as the editor lists them.
+	 * Raises a script error, and returns an empty map, if there is no op with that name or it has no chain map, or if InOpName is None and no op has one.
+	 * @param InOpName the op to read the chain map of; if None, the first op in the stack that has one
+	 * @return the source chain for each target chain */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TMap<FName, FName> GetChainMap(const FName InOpName=NAME_None) const;
 
 	//
 	// RETARGET CHAIN MAPPING C++ ONLY API
@@ -388,14 +522,21 @@ public:
 	UE_API FName GetCurrentRetargetPoseName(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Get access to array of retarget poses.
+	 * In Python (and Blueprint) this returns a copy: changing it does not change the retargeter. Read a pose with
+	 * GetRetargetPoseBoneRotationOffsets() and GetRetargetPoseRootOffset(), and change it with SetRetargetPoseBoneRotationOffset() and
+	 * SetRetargetPoseRootOffset().
 	 * @param SourceOrTarget Specifies whether to retrieve poses from the source or target skeleton
-	 * @return A reference to the map of retarget pose names to their pose data */
+	 * @return The map of retarget pose names to their pose data (a reference in C++) */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	UE_API TMap<FName, FIKRetargetPose>& GetRetargetPoses(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Get the current retarget pose.
+	 * Raises a script error if the asset's current pose name no longer matches a pose. The asset is repaired to use the default pose first.
+	 * In Python (and Blueprint) this returns a copy: changing it does not change the retargeter. Change the current pose with
+	 * SetRotationOffsetForRetargetPoseBone() and SetRootOffsetInRetargetPose(), or any pose with SetRetargetPoseBoneRotationOffset() and
+	 * SetRetargetPoseRootOffset().
 	 * @param SourceOrTarget Specifies whether to retrieve the pose from the source or target skeleton
-	 * @return A reference to the current retarget pose data */
+	 * @return The current retarget pose data (a reference in C++) */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	UE_API FIKRetargetPose& GetCurrentRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const;
 
@@ -433,6 +574,7 @@ public:
 	UE_API FVector GetRootOffsetInRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Automatically align all bones in mapped chains and store in the current retarget pose.
+	 * Raises a script error, and leaves the current retarget pose unchanged, if the retargeter cannot be initialized with its source and target meshes or has no mapped chains.
 	 * @param SourceOrTarget Specifies whether to align bones in the source or target skeleton
 	 * @param Method The method to use for automatic alignment (defaults to ChainToChain) */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
@@ -446,10 +588,92 @@ public:
 	UE_API void AutoAlignBones(const TArray<FName>& BonesToAlign, const ERetargetAutoAlignMethod Method, ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Moves the entire skeleton vertically until the specified bone is the same height off the ground as in the reference pose.
+	 * Raises a script error, and leaves the current retarget pose unchanged, if the skeleton has no bone with that name.
 	 * @param ReferenceBone The name of the bone to use as a reference for ground snapping
 	 * @param SourceOrTarget Specifies whether the skeleton belongs to the source or target */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API void SnapBoneToGround(FName ReferenceBone, ERetargetSourceOrTarget SourceOrTarget);
+
+	/** Get all the bone rotation offsets stored in a retarget pose. This reads any pose by name, not only the current one.
+	 * A bone that is not in the map has no offset. Use GetRetargetPoses() to list the pose names.
+	 * Raises a script error, and returns an empty map, if there is no pose with that name.
+	 * @param PoseName The name of the retarget pose to read
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @return The local-space rotation offset of each bone that has one */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TMap<FName, FQuat> GetRetargetPoseBoneRotationOffsets(const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Get the translation offset on the retarget pelvis bone stored in a retarget pose. This reads any pose by name, not only the current one.
+	 * Raises a script error, and returns a zero vector, if there is no pose with that name.
+	 * @param PoseName The name of the retarget pose to read
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @return The global-space translation offset of the pelvis bone */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FVector GetRetargetPoseRootOffset(const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Set the rotation offset of a bone in a retarget pose. This changes any pose by name, not only the current one, and can be undone.
+	 * Raises a script error, and changes nothing, if there is no pose with that name on that side, BoneName is None, or the side's preview mesh
+	 * has no bone with that name.
+	 * @param PoseName The name of the retarget pose to change
+	 * @param BoneName The name of the bone
+	 * @param RotationOffset The local-space rotation offset of the bone (identity for no offset)
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @return True if the offset was set */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetRetargetPoseBoneRotationOffset(const FName PoseName, const FName BoneName, const FQuat& RotationOffset, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Set the translation offset on the retarget pelvis bone in a retarget pose. This changes any pose by name, not only the current one, and
+	 * can be undone.
+	 * Raises a script error, and changes nothing, if there is no pose with that name on that side.
+	 * @param PoseName The name of the retarget pose to change
+	 * @param TranslationOffset The global-space translation offset of the pelvis bone
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @return True if the offset was set */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetRetargetPoseRootOffset(const FName PoseName, const FVector& TranslationOffset, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Create a retarget pose from a pose in a Pose Asset, the same way the retarget editor's Import Retarget Pose does, and make it the current pose.
+	 * Each bone whose rotation differs from the preview mesh's reference pose gets a rotation offset, and the pelvis gets the translation offset.
+	 * Raises a script error, and creates nothing, if the Pose Asset is missing, has no pose with that name or uses a skeleton that is not
+	 * compatible with the preview mesh's, or if that side has no preview mesh or no IK Rig (which names the pelvis). It also raises, and creates
+	 * nothing, if the Pose Asset is not available.
+	 * @param PoseAsset The Pose Asset to read the pose from
+	 * @param PoseName The name of the pose in the Pose Asset
+	 * @param SourceOrTarget Specifies whether to create the pose for the source or target skeleton
+	 * @param NewRetargetPoseName The name of the new retarget pose (made unique); if None, the Pose Asset's name, as in the editor
+	 * @return The name of the new retarget pose, or None if nothing was imported */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName ImportRetargetPoseFromPoseAsset(UPoseAsset* PoseAsset, const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget, const FName NewRetargetPoseName = NAME_None) const;
+
+	/** Create a retarget pose from a frame of an animation sequence, the same way the retarget editor's Import Retarget Pose from Sequence does,
+	 * and make it the current pose. The frame is evaluated on the preview mesh; each bone whose rotation differs from the reference pose gets a
+	 * rotation offset, and the pelvis gets the translation offset.
+	 * Raises a script error, and creates nothing, if the sequence is missing, has no frames, does not have that frame or uses a skeleton that is
+	 * not compatible with the preview mesh's, or if that side has no preview mesh. It also raises, and creates nothing, if the sequence is not
+	 * available.
+	 * @param Sequence The animation sequence to read the pose from
+	 * @param Frame The frame to read, from 0 to the number of frames minus one
+	 * @param SourceOrTarget Specifies whether to create the pose for the source or target skeleton
+	 * @param NewRetargetPoseName The name of the new retarget pose (made unique); if None, ImportedRetargetPose, as in the editor
+	 * @return The name of the new retarget pose, or None if nothing was imported */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName ImportRetargetPoseFromAnimSequence(UAnimSequence* Sequence, const int32 Frame, const ERetargetSourceOrTarget SourceOrTarget, const FName NewRetargetPoseName = NAME_None) const;
+
+	/** Create a Pose Asset holding a retarget pose, like the retarget editor's Export Retarget Pose. The asset is created in memory and not saved,
+	 * as in the editor; save it with the editor asset library. It uses the preview mesh's skeleton and holds one pose with a unique name (read it
+	 * with the Pose Asset's get_pose_names). The pose is the preview mesh's reference pose with the retarget pose's offsets applied as the retargeter
+	 * applies them, except that bone scales are kept (the retargeter's own pose drops them). ImportRetargetPoseFromPoseAsset gives the same
+	 * retarget pose back for offsets of 0.05 degrees or more on the pelvis and the bones below it; an offset on a bone above the pelvis comes back
+	 * folded into the pelvis offset.
+	 * Raises a script error, and creates nothing, if there is no retarget pose with that name, that side has no preview mesh, the asset path is
+	 * not a valid long package path (for example /Game/Poses/PA_RetargetPose), the folder is not writable or not available, or an asset already
+	 * exists there.
+	 * @param RetargetPoseName The name of the retarget pose to export
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @param AssetPath The long package path of the new Pose Asset, or its virtual path as the Content Browser shows it
+	 * @return The new Pose Asset, or None if nothing was exported */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API UPoseAsset* ExportRetargetPoseToPoseAsset(const FName RetargetPoseName, const ERetargetSourceOrTarget SourceOrTarget, const FString& AssetPath) const;
 
 	//
 	// RETARGET POSE C++ ONLY API
@@ -512,6 +736,164 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API FName GetParentOverrideSet(FName InOverrideSetName);
 
+	/** Get the names of all the override sets in the retargeter. Use GetParentOverrideSet() to read how they are nested.
+	* @return The names of the override sets. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetOverrideSetNames() const;
+
+	/** Set the given override set to be active by default (unless otherwise overridden by the user).
+	* Raises a script error, and returns false, if there is no override set with that name.
+	* @return True if the override set was found and modified, false otherwise. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetOverrideSetActiveByDefault(const FName InOverrideSetName, const bool bActiveByDefault) const;
+
+	/** Get if the given override set is configured to be active by default.
+	* Raises a script error, and returns false, if there is no override set with that name.
+	* @return True if the override set was found and is active by default, false otherwise. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool GetOverrideSetActiveByDefault(const FName InOverrideSetName) const;
+
+	/** Get the paths of the properties of the given op that can be overridden, in the form AddPropertyOverrideToOp() takes. A path names a setting
+	* of the op ("TranslationAlpha"), or a setting inside an array entry ("ChainsToRetarget[2]->RotationAlpha" for one chain of the op).
+	* NOTE: a path into an array names the entry by its index, so the override applies to whichever chain is at that index: reordering the chains
+	* or assigning a different IK Rig can make it apply to a different chain.
+	* Raises a script error, and returns an empty list, if there is no op with that name.
+	* @param InOpName The name of the op.
+	* @return The property paths that can be overridden. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FString> GetOverridablePropertyPaths(const FName InOpName) const;
+
+	/** Get the names of the ops that have property overrides in the given override set.
+	* Raises a script error, and returns an empty list, if there is no override set with that name.
+	* @param InOverrideSetName The name of the override set.
+	* @return The names of the ops with overrides in the set. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetOpsWithOverrides(const FName InOverrideSetName) const;
+
+	/** Get the paths of the properties of the given op that are overridden in the given override set (empty if the op has no overrides in it).
+	* Raises a script error, and returns an empty list, if there is no override set with that name.
+	* @param InOverrideSetName The name of the override set.
+	* @param InOpName The name of the op.
+	* @return The overridden property paths. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FString> GetPropertyOverridePaths(const FName InOverrideSetName, const FName InOpName) const;
+
+	/** Add a property override for a specific op within a specific override set. The override takes the op's current value for the property;
+	* adding an override that already exists sets it to that value again.
+	* Raises a script error, and returns false, if there is no override set or op with that name, or the op has no property at that path that can
+	* be overridden (see GetOverridablePropertyPaths()). */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool AddPropertyOverrideToOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
+
+	/** Remove a given property override for a specific op within a specific override set.
+	* Raises a script error, and returns false, if there is no override set with that name or it has no override of that property on that op. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool RemovePropertyOverrideFromOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
+
+	/** Remove all property overrides from all ops stored in the given override set.
+	* Raises a script error, and returns false, if there is no override set with that name. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool RemoveAllPropertyOverridesFromSet(const FName InOverrideSetName) const;
+
+	/** Returns true if the given override set has an override for the given property on the given op.
+	* Raises a script error, and returns false, if there is no override set with that name. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool HasPropertyOverride(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
+
+	/** Get the value of a property override as text, in the form the property's type is written in (for example "0.5", "True" or
+	* "(X=0.000000,Y=0.000000,Z=10.000000)"). A curve-bound override uses this value where the curve is missing; a variable-bound override
+	* uses the variable instead.
+	* Raises a script error, and returns an empty string, if the override set does not exist or has no override of that property on that op.
+	* @param InOverrideSetName The name of the override set.
+	* @param InOpName The name of the op.
+	* @param InPropertyPath The path of the overridden property.
+	* @return The value of the override. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FString GetPropertyOverrideValue(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
+
+	/** Set the value of a property override from text, in the form GetPropertyOverrideValue() returns.
+	* Raises a script error, and changes nothing, if the override set does not exist or has no override of that property on that op, or the text
+	* is not a value of the property's type. It also raises, and changes nothing, if the text holds an asset reference (directly, or nested in a
+	* struct, array, set or map), other than the one in the same place in the override's value, that the editor's asset reference filter does
+	* not let this retargeter reference. A soft reference is judged by its path, without loading the asset, even when no asset is there.
+	* It also raises, and changes nothing, if the text names an asset that is not available;
+	* the paths in the text are judged before the text is read, so such an asset is not loaded.
+	* @param InOverrideSetName The name of the override set.
+	* @param InOpName The name of the op.
+	* @param InPropertyPath The path of the overridden property.
+	* @param InValue The new value as text.
+	* @return True if the value was set. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetPropertyOverrideValue(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath, const FString& InValue) const;
+
+	/** Bind a property override to a curve, so that while the retargeter runs the curve's value drives the property. This removes a variable binding.
+	* Where the curve is missing, the override's stored value is used (see GetPropertyOverrideValue()).
+	* Raises a script error, and returns false, if the override set does not exist or has no override of that property on that op, or the property is
+	* not numeric.
+	* @param InCurveName The name of the curve to bind. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool BindPropertyOverrideToCurve(
+		const FName& InCurveName,
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Bind the given variable to the given property override. This removes a curve binding.
+	* Raises a script error, and returns false, if the override set does not exist or has no override of that property on that op, there is no variable
+	* with that name, or the variable's type cannot be bound to the property's type.
+	* @param InVariableName The name of the variable to bind. Use NAME_None to unbind.
+	* @param InOverrideSetName The name of the override set containing the op.
+	* @param InOpName The name of the specific retarget op containing the property.
+	* @param InPropertyPath The leaf property path within the op settings.
+	* @return true if the binding was successful, false otherwise
+	*/
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool BindPropertyOverrideToVariable(
+		const FName InVariableName,
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Clear all bindings on the given property override.
+	* Raises a script error, and returns false, if the override set does not exist or has no override of that property on that op.
+	* An override that is not bound returns false without raising.
+	* @param InOverrideSetName The name of the override set containing the op.
+	* @param InOpName The name of the specific retarget op containing the property.
+	* @param InPropertyPath The leaf property path within the op settings.
+	* @return true if the binding was found and cleared, false otherwise
+	*/
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool ClearPropertyOverrideBinding(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Get the name of the curve bound to the given property override.
+	 * Raises a script error, and returns None, if the override set does not exist or has no override of that property on that op.
+	 * @param InOverrideSetName The name of the override set.
+	 * @param InOpName The name of the operation.
+	 * @param InPropertyPath The specific property path to check.
+	 * @return The name of the bound curve, or NAME_None if it is not bound to a curve.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName GetCurveBoundToPropertyOverride(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Get the name of the variable bound to the given property override.
+	 * Raises a script error, and returns None, if the override set does not exist or has no override of that property on that op.
+	 * @param InOverrideSetName The name of the override set.
+	 * @param InOpName The name of the operation.
+	 * @param InPropertyPath The specific property path to check.
+	 * @return The name of the bound variable, or NAME_None if it is not bound to a variable.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName GetVariableBoundToPropertyOverride(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
 	//
 	// RETARGET OVERRIDES C++ ONLY API
 	//
@@ -554,37 +936,6 @@ public:
 		const FStructOnScope& InNewValue,
 		const bool bShouldTransact=true) const;
 
-	/** Bind a property override to a curve. */
-	UE_API bool BindPropertyOverrideToCurve(
-		const FName& InCurveName,
-		const FName InOverrideSetName,
-		const FName InOpName,
-		const FString& InPropertyPath) const;
-
-	/** * Bind the given variable to the given property override.
-	* @param InVariableName The name of the variable to bind. Use NAME_None to unbind.
-	* @param InOverrideSetName The name of the override set containing the op.
-	* @param InOpName The name of the specific retarget op containing the property.
-	* @param InPropertyPath The leaf property path within the op settings.
-	* @return true if the binding was successful, false otherwise
-	*/
-	UE_API bool BindPropertyOverrideToVariable(
-		const FName InVariableName,
-		const FName InOverrideSetName,
-		const FName InOpName,
-		const FString& InPropertyPath) const;
-
-	/** * Clear all bindings on the given property override.
-	* @param InOverrideSetName The name of the override set containing the op.
-	* @param InOpName The name of the specific retarget op containing the property.
-	* @param InPropertyPath The leaf property path within the op settings.
-	* @return true if the binding was found and cleared, false otherwise
-	*/
-	UE_API bool ClearPropertyOverrideBinding(
-		const FName InOverrideSetName,
-		const FName InOpName,
-		const FString& InPropertyPath) const;
-
 	/** Check if this property override is compatible with curve binding (is a numeric type).
 	* @param InOpName The name of the specific retarget op containing the property.
 	* @param InPropertyPath The leaf property path within the op settings.
@@ -594,37 +945,129 @@ public:
 		const FName InOpName,
 		const FString& InPropertyPath) const;
 	
-	/** Add a property override for a specific op within a specific override set. */
-	UE_API bool AddPropertyOverrideToOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
 	/** Add a property override for all properties within the given op. */
 	UE_API bool OverrideAllProperties(const FName InOverrideSetName, const FName InOpName) const;
 
 	/** Add a property override for all edited properties within the given op (properties not at their default value). */
 	UE_API bool OverrideAllEditedProperties(const FName InOverrideSetName, const FName InOpName) const;
 
-	/** Remove a given property override for a specific op within a specific override set. */
-	UE_API bool RemovePropertyOverrideFromOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
-	/** Remove all property overrides from all ops stored in the given override set. */
-	UE_API bool RemoveAllPropertyOverridesFromSet(const FName InOverrideSetName) const;
-
-	/** Set the given override set to be active by default (unless otherwise overridden by the user).
-	 * @return True if the override set was found and modified, false otherwise. */
-	UE_API bool SetOverrideSetActiveByDefault(const FName InOverrideSetName, const bool bActiveByDefault) const;
-
-	/** Get if the given override set is configured to be active by default.
-	 * @return True if the override set was found and is active by default, false otherwise. */
-	UE_API bool GetOverrideSetActiveByDefault(const FName InOverrideSetName) const;
-
-	/** Returns true if the given override set has an override for the given property on the given op. */
-	UE_API bool HasPropertyOverride(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
 	/** Returns the name of the given override set. */
 	UE_API FName GetOverrideSetName(const FRetargetOverrideSet* InOverrideSet) const;
 
 	/** Helper to get an FProperty* for a given property override */
 	FProperty* GetPropertyForOverride(const FName InOpName, const FString& InPropertyPath) const;
+
+	//
+	// VARIABLES PUBLIC/SCRIPTING API
+	//
+
+	/** Get the names of all the variables in this retarget asset.
+	 * @return The names of the variables. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API TArray<FName> GetVariableNames() const;
+
+	/** * Adds a new variable to the retargeter's variable container (defaults to float type)
+	 * @param InVariableName The desired name for the new variable (if Name_None, a default name is created)
+	 * @return The actual name assigned to the variable (may be suffixed if a name collision occurred).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FName AddNewVariable(const FName InVariableName) const;
+
+	/** * Deletes a variable from the retargeter and clears any associated property bindings.
+	 * Raises a script error, and returns false, if there is no variable with that name.
+	 * @param InVariableName The name of the variable to remove.
+	 * @return True if the variable was found and successfully removed.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool DeleteVariable(const FName InVariableName) const;
+
+	/** * Renames an existing variable and updates all internal property bindings to reflect the new name.
+	 * Invalid characters in the new name are replaced with underscores, as they are when a name is typed in the Variables tab ("My Var" becomes
+	 * "My_Var"); use GetVariableNames() to read the result.
+	 * Raises a script error, and changes nothing, if there is no variable with that name, or the new name is None, is taken, or only changes the
+	 * case of the old one (variable names ignore case).
+	 * @param InVariableName The current name of the variable.
+	 * @param InNewName The new name to assign to the variable.
+	 * @return True if the rename was successful.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool RenameVariable(const FName InVariableName, const FName InNewName) const;
+
+	/** * Check if a variable with the given name exists in this asset.
+	 * @param InVariableName The name to check.
+	 * @return True if the variable exists in the property bag.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool GetVariableExists(const FName InVariableName) const;
+
+	/** Get the type of a variable.
+	 * Raises a script error, and returns None, if there is no variable with that name.
+	 * @param InVariableName The name of the variable.
+	 * @return The type of the variable. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API EPropertyBagPropertyType GetVariableValueType(const FName InVariableName) const;
+
+	/** Get the enum, struct or class that completes the type of a variable whose type is Enum, Struct, Object, SoftObject, Class or SoftClass
+	 * (null for the other types).
+	 * Raises a script error, and returns null, if there is no variable with that name.
+	 * @param InVariableName The name of the variable.
+	 * @return The enum, struct or class of the variable's type. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API UObject* GetVariableValueTypeObject(const FName InVariableName) const;
+
+	/** Change the type of a variable, as picking a type in the Variables tab does. Bindings to properties of a type the variable can no longer bind to
+	 * are removed.
+	 * Raises a script error, and changes nothing, if there is no variable with that name, InValueType is None, or InValueTypeObject does not suit the
+	 * type: Enum takes an enum, Struct a struct, Object, SoftObject, Class and SoftClass a class, and the other types take none. It also raises,
+	 * and changes nothing, if the editor's asset reference filter does not let this retargeter reference InValueTypeObject; the type object the
+	 * variable already has is not checked again. It raises too, and changes nothing, if InValueTypeObject is an asset (a user defined enum or
+	 * struct, or a Blueprint class) that is not available.
+	 * @param InVariableName The name of the variable.
+	 * @param InValueType The new type.
+	 * @param InValueTypeObject The enum, struct or class that completes the type, if it needs one.
+	 * @return True if the type was changed. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetVariableValueType(const FName InVariableName, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject = nullptr) const;
+
+	/** Make a variable hold one value, an array, a set or a map of values of its type, as the container picker in the Variables tab does. The
+	 * variable keeps its value type; a map's values are of that type, and its keys of InMapKeyType. Bindings to properties of a type the variable
+	 * can no longer bind to are removed. SetVariableValueType() makes the variable hold one value again, so set the value type first.
+	 * Raises a script error, and changes nothing, if there is no variable with that name, InContainerType is not a container type, a set's value
+	 * type or a map's key type cannot be hashed (Bool, Text, and structs without a hash), InMapKeyType is not a type, InMapKeyTypeObject does not
+	 * suit InMapKeyType (as for SetVariableValueType()), or InMapKeyTypeObject is given for a container that is not a map. It also raises, and
+	 * changes nothing, if InMapKeyTypeObject is not available, or the editor's asset reference filter does not
+	 * let this retargeter reference it.
+	 * @param InVariableName The name of the variable.
+	 * @param InContainerType None for one value, Array, Set or Map.
+	 * @param InMapKeyType The type of a map's keys (Name unless given). Only a map has keys, so the other containers do not use it.
+	 * @param InMapKeyTypeObject The enum, struct or class that completes a map's key type, if it needs one.
+	 * @return True if the variable holds the container. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetVariableContainerType(
+		const FName InVariableName,
+		const EPropertyBagContainerType InContainerType,
+		const EPropertyBagPropertyType InMapKeyType = EPropertyBagPropertyType::Name,
+		UObject* InMapKeyTypeObject = nullptr) const;
+
+	/** Get the default value of a variable as text, in the form its type is written in (for example "0.500000" or "True").
+	 * Raises a script error, and returns an empty string, if there is no variable with that name.
+	 * @param InVariableName The name of the variable.
+	 * @return The default value. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API FString GetVariableDefaultValue(const FName InVariableName) const;
+
+	/** Set the default value of a variable from text, in the form GetVariableDefaultValue() returns.
+	 * Raises a script error, and changes nothing, if there is no variable with that name or the text is not a value of the variable's type.
+	 * It also raises, and changes nothing, if the text holds an asset reference (directly, or nested in a struct, array, set or map), other than
+	 * the one in the same place in the variable's value, that the editor's asset reference filter does not let this retargeter reference. A soft
+	 * reference is judged by its path, without loading the asset, even when no asset is there.
+	 * It also raises, and changes nothing, if the text names an asset that is not available;
+	 * the paths in the text are judged before the text is read, so such an asset is not loaded.
+	 * @param InVariableName The name of the variable.
+	 * @param InValue The new default value as text.
+	 * @return True if the value was set. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetVariableDefaultValue(const FName InVariableName, const FString& InValue) const;
 
 	//
 	// VARIABLES C++ ONLY API
@@ -647,28 +1090,6 @@ public:
 	 */
 	UE_API static bool IsPropertyCompatibleForBinding(const FProperty* Source, const FProperty* Target);
 
-	/** * Get the name of the variable bound to the given property override. 
-	 * @param InOverrideSetName The name of the override set.
-	 * @param InOpName The name of the operation.
-	 * @param InPropertyPath The specific property path to check.
-	 * @return The name of the bound variable, or NAME_None if no binding exists.
-	 */
-	UE_API FName GetVariableBoundToPropertyOverride(
-	    const FName InOverrideSetName,
-	    const FName InOpName,
-	    const FString& InPropertyPath) const;
-
-	/** * Get the name of the curve bound to the given property override. 
-	 * @param InOverrideSetName The name of the override set.
-	 * @param InOpName The name of the operation.
-	 * @param InPropertyPath The specific property path to check.
-	 * @return The name of the bound curve, or NAME_None if no binding exists.
-	 */
-	UE_API FName GetCurveBoundToPropertyOverride(
-		const FName InOverrideSetName,
-		const FName InOpName,
-		const FString& InPropertyPath) const;
-
 	/** Get if the property override is bound to anything (curve or variable).
 	 * @param InOverrideSetName The name of the override set.
 	 * @param InOpName The name of the operation.
@@ -680,37 +1101,12 @@ public:
 		const FName InOpName,
 		const FString& InPropertyPath) const;
 
-	/** * Adds a new variable to the retargeter's variable container (defaults to float type)
-	 * @param InVariableName The desired name for the new variable (if Name_None, a default name is created)
-	 * @return The actual name assigned to the variable (may be suffixed if a name collision occurred).
-	 */
-	UE_API FName AddNewVariable(const FName InVariableName) const;
-
-	/** * Deletes a variable from the retargeter and clears any associated property bindings.
-	 * @param InVariableName The name of the variable to remove.
-	 * @return True if the variable was found and successfully removed.
-	 */
-	UE_API bool DeleteVariable(const FName InVariableName) const;
-
-	/** * Renames an existing variable and updates all internal property bindings to reflect the new name.
-	 * @param InVariableName The current name of the variable.
-	 * @param InNewName The new name to assign to the variable.
-	 * @return True if the rename was successful.
-	 */
-	UE_API bool RenameVariable(const FName InVariableName, const FName InNewName) const;
-
 	/** * Changes the underlying data type of a variable. This may clear existing bindings if types become incompatible.
 	 * @param InVariableName The name of the variable to modify.
 	 * @param NewPinType The new type definition (float, bool, etc.) via a Graph Pin Type.
 	 * @return True if the type was successfully changed.
 	 */
 	UE_API bool SetVariableType(const FName InVariableName, const FEdGraphPinType& NewPinType) const;
-
-	/** * Check if a variable with the given name exists in this asset.
-	 * @param InVariableName The name to check.
-	 * @return True if the variable exists in the property bag.
-	 */
-	UE_API bool GetVariableExists(const FName InVariableName) const;
 
 	/** * Helper to iterate every PropertyOverride in the asset.
 	 * @param Visitor A lambda or function to execute for every override found in the asset.
@@ -721,6 +1117,9 @@ private:
 
 	/** Controller functions call this anytime the override sets are modified */
 	void PostEditOverrideSets() const;
+
+	/** Gives a variable a new property description (its type), and removes the bindings it can no longer serve. Used by both ways of setting the type. */
+	bool ApplyVariablePropertyDesc(const FName InVariableName, const FPropertyBagPropertyDesc& InNewDesc) const;
 	
 	// Remove bones from retarget poses that are no longer in skeleton 
 	UE_API void CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const;
@@ -735,38 +1134,45 @@ public:
 	UE_DEPRECATED(5.6, "Chain mappings are stored on individual ops. Use the version that takes an op name. ")
 	const FRetargetChainMapping& GetChainMapping() const;
 	
-	// Get a copy of the retarget root settings for this asset.
 	UE_DEPRECATED(5.6, "Root settings are now accessed through the Pelvis Motion Op controller.")
+	// Deprecated: raises a script error and returns the legacy root settings, which have no effect on the retargeter.
+	// Use the Pelvis Motion op controller instead: GetOpController(OpIndex), then GetSettings().
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API FTargetRootSettings GetRootSettings() const;
-	
-	// Set the retarget root settings for this asset.
+
 	UE_DEPRECATED(5.6, "Root settings are now accessed through the Pelvis Motion Op controller.")
+	// Deprecated: raises a script error and changes nothing.
+	// Use the Pelvis Motion op controller instead: GetOpController(OpIndex), then SetSettings(Settings).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API void SetRootSettings(const FTargetRootSettings& RootSettings) const;
 
-	// Get a copy of the global settings for this asset.
 	UE_DEPRECATED(5.6, "Global settings are now accessed through Op controllers that perform the same duties.")
+	// Deprecated: raises a script error and returns the legacy global settings, which have no effect on the retargeter.
+	// Use the controllers of the ops that replaced them instead: GetOpController(OpIndex), and SetRetargetOpEnabled(OpIndex, bIsEnabled).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API FRetargetGlobalSettings GetGlobalSettings() const;
 
-	// Get a copy of the global settings for this asset.
 	UE_DEPRECATED(5.6, "Global settings are now accessed through Op controllers that perform the same duties.")
+	// Deprecated: raises a script error and changes nothing.
+	// Use the controllers of the ops that replaced them instead: GetOpController(OpIndex), and SetRetargetOpEnabled(OpIndex, bIsEnabled).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API void SetGlobalSettings(const FRetargetGlobalSettings& GlobalSettings) const;
 
-	// Get a copy of the settings for the target chain by name.
 	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	// Deprecated: raises a script error and returns the legacy chain settings, which have no effect on the retargeter.
+	// Use the controller of the op that works on the chain instead: GetOpController(OpIndex).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API FTargetChainSettings GetRetargetChainSettings(const FName& TargetChainName) const;
 
-	// Set the settings for the target chain by name. Returns true if the chain settings were applied, false otherwise.
 	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	// Deprecated: raises a script error, changes nothing and returns false.
+	// Use the controller of the op that works on the chain instead: GetOpController(OpIndex).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API bool SetRetargetChainSettings(const FName& TargetChainName, const FTargetChainSettings& Settings) const;
 
-	// Get read-only access to the list of settings for each target chain
 	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	// Deprecated: raises a script error and returns the legacy chain settings, which have no effect on the retargeter.
+	// Use the controller of the op that works on the chain instead: GetOpController(OpIndex).
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	UE_API const TArray<URetargetChainSettings*>& GetAllChainSettings() const;
 
@@ -868,6 +1274,12 @@ struct FScopedReinitializeIKRetargeter
 	{
 		if (--Controller->ReinitializeScopeCounter == 0)
 		{
+			// processors re-initialize when the asset's version changes; an open retarget editor bumps it too, but a script edit with no editor
+			// open has only this, so without it every processor that already ran (the auto-align helper, anim nodes in the level) keeps the old setup
+			if (Controller->Asset)
+			{
+				Controller->Asset->IncrementVersion();
+			}
 			Controller->RetargeterNeedsInitialized.Broadcast();
 
 			if (RefreshMode == ERetargetRefreshMode::ProcessorAndOpStack)

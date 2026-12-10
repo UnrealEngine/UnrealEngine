@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearchColumnEditor.h"
 #include "Animation/AnimationAsset.h"
@@ -183,11 +184,14 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 								MenuBuilder.AddMenuEntry(FText::FromString(Database->GetName()), LOCTEXT("AddExistingObjectTooltip", "Add a reference to this existing Database."), FSlateIcon(),
 									FUIAction(FExecuteAction::CreateLambda([Button, Chooser, PoseSearchColumn, Database, RowIndex]()
 										{
-											const FScopedTransaction Transaction(LOCTEXT("Set Database", "Set Database"));
-											Chooser->Modify();
-											Button->SetIsOpen(false);
-											PoseSearchColumn->SwitchDatabase(Database, RowIndex);
-											Chooser->PostEditChange();
+											if (Database != PoseSearchColumn->GetDatabase(RowIndex))
+											{
+												const FScopedTransaction Transaction(LOCTEXT("Set Database", "Set Database"));
+												Chooser->Modify();
+												Button->SetIsOpen(false);
+												PoseSearchColumn->SwitchDatabase(Database, RowIndex);
+												Chooser->PostEditChange();
+											}
 										})));
 							}
 						}

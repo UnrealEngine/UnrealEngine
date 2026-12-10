@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,6 +36,8 @@ namespace UE::Jni
 		inline static TMember<FGameActivity*, FGameControllerManager*> gameControllerManager;
 
 		inline static TMember<FGameActivity*, jboolean ()> createGameControllerManager;
+
+		inline static TMember<FGameActivity*, void ()> initGestureManager;
 #endif
 
 		static void JNICALL nativeHandleNewIntentData(JNIEnv* env, jobject thiz, jstring JavaIntent);
@@ -80,7 +83,8 @@ namespace UE::Jni
 		static constexpr FMember Members[]
 		{
 			UE_JNI_MEMBER(gameControllerManager),
-			UE_JNI_MEMBER(createGameControllerManager)
+			UE_JNI_MEMBER(createGameControllerManager),
+			UE_JNI_MEMBER(initGestureManager)
 		};
 #endif
 		

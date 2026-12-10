@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutoRTFM/Testing.h"
 #include "AutoRTFMTestUtils.h"
@@ -289,7 +290,7 @@ AUTORTFM_OPEN static void OpenCallDisableThenThrow(int* WriteTarget, bool* Obser
 	DisableThenThrow(WriteTarget, ObservedIsClosed);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN static void AssignIntPointer(int* Pointer, int Value)
+AUTORTFM_OPEN static void AssignIntPointer(int* Pointer, int Value)
 {
 	*Pointer = Value;
 }
@@ -412,7 +413,7 @@ TEST_CASE("Exceptions.Sanitizer")
 
 	SECTION("Sanitizer re-enabled after exception through open_no_sanitize")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 		int I = 0;
 
 		AutoRTFM::Transact([&]

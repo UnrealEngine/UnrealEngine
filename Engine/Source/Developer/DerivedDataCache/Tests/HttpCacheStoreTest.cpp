@@ -7,7 +7,8 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheRecord.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStore.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataValue.h"
 #include "DerivedDataValueId.h"
@@ -26,7 +27,7 @@
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* GetAnyHttpCacheStore(
+ICacheStore* GetAnyHttpCacheStore(
 	FString& OutDomain,
 	FString& OutAccessToken,
 	FString& OutNamespace);

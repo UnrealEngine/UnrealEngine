@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -129,7 +130,7 @@ struct FIoFileBlockLink
 	uint32				FileBlockCount = 0;
 	FIoFileBlockLink*	NextLink = nullptr;
 };
-static_assert(sizeof(FIoFileBlockLink) == 32);
+static_assert(sizeof(FIoFileBlockLink) == 24 + sizeof(void*) + (sizeof(void*) == 8 ? 0 : 0)); // 28 bytes on wasm32
 using FIoFileBlockLinkAllocator = TSingleThreadedSlabAllocator<FIoFileBlockLink, 128>;
 
 ////////////////////////////////////////////////////////////////////////////////

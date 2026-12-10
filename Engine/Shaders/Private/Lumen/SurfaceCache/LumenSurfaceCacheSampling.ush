@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -71,7 +72,6 @@ struct FLumenCardSample
 	uint CardPageIndex;
 	float2 PhysicalAtlasUV;
 	float4 TexelBilinearWeights;
-	float2 IndirectLightingPhysicalAtlasUV;
 	uint2 PackedFeedback;
 	uint2 CardTileAtlasCoord;
 	bool bValid;
@@ -147,11 +147,6 @@ FLumenCardSample ComputeSurfaceCacheSample(FLumenCardData Card, uint CardIndex, 
 
 	float2 PhysicalAtlasUV = (CoordInPage + AtlasBias) * LumenCardScene.InvPhysicalAtlasSize;
 	uint2 CardTileAtlasCoord = (CoordInPage + AtlasBias) / CARD_TILE_SIZE;
-	
-	// Indirect lighting can be sampled from a downsampled atlas
-	//float ILFactor = LumenCardScene.IndirectLightingAtlasDownsampleFactor;
-	//float2 IndirectLightingPhysicalAtlasUV = (PageUV * (AtlasScale / ILFactor - 1.0f) + AtlasBias / ILFactor + 0.5f) * ILFactor * LumenCardScene.InvPhysicalAtlasSize;
-	float2 IndirectLightingPhysicalAtlasUV = PhysicalAtlasUV;
 
 	// Compute packed feedback buffer value
 	uint2 PackedFeedback = 0;
@@ -182,7 +177,6 @@ FLumenCardSample ComputeSurfaceCacheSample(FLumenCardData Card, uint CardIndex, 
 	CardSample.CardPageIndex = CardPageIndex;
 	CardSample.PhysicalAtlasUV = PhysicalAtlasUV;
 	CardSample.TexelBilinearWeights = TexelBilinearWeights;
-	CardSample.IndirectLightingPhysicalAtlasUV = IndirectLightingPhysicalAtlasUV;
 	CardSample.bValid = ResLevelXY.x > 0;
 	CardSample.PackedFeedback = PackedFeedback;
 	CardSample.CardTileAtlasCoord = CardTileAtlasCoord;
@@ -310,7 +304,7 @@ void SampleLumenCard(
 							TexelWeights /= TexelWeightSum;
 
 							float3 DirectLighting = SampleSurfaceCacheAtlas(DirectLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
-							float3 IndirectLighting = SampleSurfaceCacheAtlas(IndirectLightingAtlas, CardSample.IndirectLightingPhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
+							float3 IndirectLighting = SampleSurfaceCacheAtlas(IndirectLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
 							float3 FinalLighting = SampleSurfaceCacheAtlas(FinalLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
 
 							// Debug visualization

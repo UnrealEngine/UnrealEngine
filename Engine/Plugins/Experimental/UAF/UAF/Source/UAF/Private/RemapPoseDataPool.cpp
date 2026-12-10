@@ -1,10 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RemapPoseDataPool.h"
 #include "ReferencePose.h"
+#include "Async/SharedLock.h"
+#include "Async/UniqueLock.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 namespace UE::UAF
 {
+
+FRemapPoseDataPool::FRefPoseKey::FRefPoseKey(const FReferencePose& InRefPose)
+	: RefPose(&InRefPose)
+	, SkeletalMeshComponent(InRefPose.SkeletalMeshComponent.GetEvenIfUnreachable())
+	, SkeletalMesh(InRefPose.SkeletalMesh.GetEvenIfUnreachable())
+{
+}
+
+bool FRemapPoseDataPool::FRefPoseKey::IsStale() const
+{
+	const bool bHadComponent = SkeletalMeshComponent != TObjectKey<const USkeletalMeshComponent>();
+	return SkeletalMesh.ResolveObjectPtr() == nullptr
+		|| (bHadComponent && SkeletalMeshComponent.ResolveObjectPtr() == nullptr);
+}
 
 FRemapPoseDataPool& FRemapPoseDataPool::Get()
 {
@@ -14,11 +33,11 @@ FRemapPoseDataPool& FRemapPoseDataPool::Get()
 
 const FRemapPoseData& FRemapPoseDataPool::GetRemapData(const FReferencePose& InSourceRefPose, const FReferencePose& InTargetRefPose)
 {
-	const FRefPosePair Key{ &InSourceRefPose, &InTargetRefPose };
+	const FRefPosePair Key{ FRefPoseKey(InSourceRefPose), FRefPoseKey(InTargetRefPose) };
 
-	// Fast path: Read lock for lookup (concurrent, no contention).
+	// Fast path: shared lock for lookup (concurrent, no contention).
 	{
-		FRWScopeLock ReadLock(PoolLock, SLT_ReadOnly);
+		UE::TSharedLock ReadLock(PoolLock);
 		if (TUniquePtr<FRemapPoseData>* Found = Pool.Find(Key))
 		{
 			FRemapPoseData& Entry = **Found;
@@ -30,11 +49,11 @@ const FRemapPoseData& FRemapPoseDataPool::GetRemapData(const FReferencePose& InS
 		}
 	}
 
-	// Slow path: Write lock for creation or reinit.
+	// Slow path: exclusive lock for creation or reinit.
 	// If multiple threads race here with the same key, the first one creates/reinits
 	// and subsequent ones find the existing entry with ShouldReinit() == false.
 	{
-		FRWScopeLock WriteLock(PoolLock, SLT_Write);
+		UE::TUniqueLock WriteLock(PoolLock);
 		TUniquePtr<FRemapPoseData>& Entry = Pool.FindOrAdd(Key);
 		if (!Entry)
 		{
@@ -52,11 +71,12 @@ const FRemapPoseData& FRemapPoseDataPool::GetRemapData(const FReferencePose& InS
 
 void FRemapPoseDataPool::GarbageCollect()
 {
-	FRWScopeLock WriteLock(PoolLock, SLT_Write);
+	UE::TUniqueLock WriteLock(PoolLock);
 	for (auto It = Pool.CreateIterator(); It; ++It)
 	{
+		// Use object keys only. The poses may already have been freed.
 		const FRefPosePair& Key = It.Key();
-		if (!Key.Source->SkeletalMesh.IsValid() || !Key.Target->SkeletalMesh.IsValid())
+		if (Key.Source.IsStale() || Key.Target.IsStale())
 		{
 			It.RemoveCurrent();
 		}

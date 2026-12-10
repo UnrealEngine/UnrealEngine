@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialShader.h"
 
+#include "Async/ManualResetEvent.h"
+#include "HAL/PlatformProcess.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "RenderUtils.h"
@@ -31,6 +34,7 @@
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Materials/Material.h"
 #include "HLSLMaterialTranslator.h"
+#include "MaterialTranslator.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
 #include "PSOPrecacheValidation.h"
@@ -137,6 +141,9 @@ FString GetShadingModelString(EMaterialShadingModel ShadingModel)
 	return ShadingModelName;
 }
 
+template<typename RegisteredType>
+static bool IsMissingLateType(const FMaterialShaderMapId& ShaderMapId, const RegisteredType* Type);
+
 /** Helpers class to identify and remove shader types that are going to be used by the pipelines. 
     Standalone shaders of that type should no longer be required, but removing them from the shadermap layout is a bigger endeavour */
 class FPipelinedShaderFilter
@@ -146,13 +153,14 @@ class FPipelinedShaderFilter
 
 public:
 
-	FPipelinedShaderFilter(EShaderPlatform ShaderPlatform, TArray<FShaderPipelineType*> Pipelines)
+	FPipelinedShaderFilter(EShaderPlatform ShaderPlatform, TArray<FShaderPipelineType*> Pipelines, const FMaterialShaderMapId& ShaderMapId)
 	{
 		if (ExcludeNonPipelinedShaderTypes(ShaderPlatform))
 		{
 			for (FShaderPipelineType* Pipeline : Pipelines)
 			{
-				if (Pipeline->ShouldOptimizeUnusedOutputs(ShaderPlatform))
+				// A late pipeline the id lacks is not compiled into this map, so its stages stay standalone.
+				if (Pipeline->ShouldOptimizeUnusedOutputs(ShaderPlatform) && !IsMissingLateType(ShaderMapId, Pipeline))
 				{
 					PipelinedShaderTypes.Append(Pipeline->GetStages());
 				}
@@ -263,6 +271,13 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 		KeyGen.AppendSeparator();
 		KeyGen.Append(GetTargetPlatformManagerRef().ShaderFormatVersion(Format));
 		KeyGen.AppendSeparator();
+		// UE 5.9: web shader platforms take a new key for material translation and shader map entries, so none cached while the
+		// removed per-material web mobile fog setting existed is reused (that setting was not part of any key)
+		if (IsWebGPUShaderPlatform(Platform))
+		{
+			KeyGen.Append(TEXTVIEW("WebMobileFogRemoved"));
+			KeyGen.AppendSeparator();
+		}
 
 		if (Context.HasAllFlags(EMaterialKeyInclude::Globals))
 		{
@@ -314,6 +329,11 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 		}
 		FShaderCompileUtilities::AppendGBufferDDCKey(Platform, KeyGen);
 		FHLSLMaterialTranslator::AppendVersion(KeyGen, Platform);
+
+		if (ShaderMapId.bUsingNewHLSLGenerator)
+		{
+			AppendMaterialIRTranslationVersion(KeyGen, Platform);
+		}
 	}
 }
 
@@ -806,7 +826,10 @@ void FStaticTerrainLayerWeightParameter::Append(FShaderKeyGenerator& KeyGen) con
 	KeyGen.Append(WeightmapIndex);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FStaticParameterSet::FStaticParameterSet(const FStaticParameterSet& InValue) = default;
+FStaticParameterSet::~FStaticParameterSet() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FStaticParameterSet& FStaticParameterSet::operator=(const FStaticParameterSet& InValue)
 {
@@ -1155,7 +1178,7 @@ void FSubstrateCompilationConfig::Serialize(FArchive& Ar)
 }
 #endif
 
-void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
+void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 InCookedShaderMapContentHash)
 {
 	SCOPED_LOADTIMER(FMaterialShaderMapId_Serialize);
 
@@ -1290,6 +1313,7 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 		{
 			Ar << bUsingNewHLSLGenerator;
 			Ar << PreferredShaderCodeFormat;
+			Ar << bSimplifiedRayTracingMaterial;
 			Ar << ExternalCodeReferencesHash;
 			Ar << BaseMaterialPathHash;
 		}
@@ -1297,6 +1321,7 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 		{
 			bUsingNewHLSLGenerator = false;
 			PreferredShaderCodeFormat = NAME_None;
+			bSimplifiedRayTracingMaterial = false;
 			ExternalCodeReferencesHash = 0u;
 			BaseMaterialPathHash = 0u;
 		}
@@ -1310,17 +1335,23 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 	{
 		if (bIsSavingCooked)
 		{
-			// Saving cooked data, this should be valid
-			CookedShaderMapIdHash = GetMaterialHash();
-			checkf(CookedShaderMapIdHash != 0u, TEXT("Tried to save an invalid shadermap id hash during cook"));
+			checkf(InCookedShaderMapContentHash != 0u, TEXT("Invalid InCookedShaderMapContentHash has been given during cook."));
+			
+			FXxHash64Builder Hasher;
+			Hasher.Update(&InCookedShaderMapContentHash, sizeof(InCookedShaderMapContentHash));
+			Hasher.Update((uint8*)&QualityLevel, sizeof(QualityLevel));
+			Hasher.Update((uint8*)&FeatureLevel, sizeof(FeatureLevel));
+			LayoutParams.UpdateHash(Hasher);
+
+			CookedShaderMapContentHash = Hasher.Finalize().Hash;
 		}
 		
-		Ar << CookedShaderMapIdHash;
+		Ar << CookedShaderMapContentHash;
 	}
 #else
 	// Cooked so can assume this is valid
-	Ar << CookedShaderMapIdHash;
-	checkf(CookedShaderMapIdHash != 0u, TEXT("Loaded an invalid cooked shadermap id hash"));
+	Ar << CookedShaderMapContentHash;
+	checkf(CookedShaderMapContentHash != 0u, TEXT("Loaded an invalid cooked shadermap id hash"));
 #endif // WITH_EDITOR
 
 	if (!bIsLegacyPackage)
@@ -1402,6 +1433,8 @@ uint64 FMaterialShaderMapId::GetMaterialHash(bool bWithStaticParameters) const
 
 	HashState.Update((const uint8*)&bUsingNewHLSLGenerator, sizeof(bUsingNewHLSLGenerator));
 
+	HashState.Update((const uint8*)&bSimplifiedRayTracingMaterial, sizeof(bSimplifiedRayTracingMaterial));
+
 	if (PreferredShaderCodeFormat != NAME_None)
 	{
 		const FString PreferredShaderCodeFormatString = PreferredShaderCodeFormat.ToString();
@@ -1443,6 +1476,11 @@ bool FMaterialShaderMapId::Equals(const FMaterialShaderMapId& ReferenceSet, bool
 		return false;
 	}
 
+	if (bSimplifiedRayTracingMaterial != ReferenceSet.bSimplifiedRayTracingMaterial)
+	{
+		return false;
+	}
+
 	if (SubstrateCompilationConfig != ReferenceSet.SubstrateCompilationConfig)
 	{
 		return false;
@@ -1458,7 +1496,7 @@ bool FMaterialShaderMapId::Equals(const FMaterialShaderMapId& ReferenceSet, bool
 	else
 #endif
 	{
-		if (CookedShaderMapIdHash != ReferenceSet.CookedShaderMapIdHash)
+		if (RuntimeShaderMapIdHash != ReferenceSet.RuntimeShaderMapIdHash)
 		{
 			return false;
 		}
@@ -1661,8 +1699,6 @@ void FMaterialShaderMapId::UpdateFromParameterSet(const FStaticParameterSet& Sta
 	}
 }	
 
-uint32 GetTypeHash(FPlatformTypeLayoutParameters Params) { return HashCombine(Params.Flags, Params.MaxFieldAlignment); }
-
 void FMaterialShaderMapId::AppendStaticParameters(FShaderKeyGenerator& KeyGen) const
 {
 	for (const FStaticSwitchParameter& StaticSwitchParameter : StaticSwitchParameters)
@@ -1787,6 +1823,7 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 			MakeArrayView(ShaderPipelineTypeDependencies),
 			MakeArrayView(VertexFactoryTypeDependencies),
 			LayoutParams,
+			Context.GetShaderPlatform(),
 			Context.HasAllFlags(EMaterialKeyInclude::SourceAndMaterialState));
 	}
 
@@ -1802,6 +1839,7 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 	}
 
 	Context.RecordAndEmit("bUsingNewHLSLGenerator", bUsingNewHLSLGenerator);
+	Context.RecordAndEmit("bSimplifiedRayTracingMaterial", bSimplifiedRayTracingMaterial);
 
 	if (PreferredShaderCodeFormat != NAME_None)
 	{
@@ -2201,7 +2239,7 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 						{
 							if (Response.Status == EStatus::Ok)
 							{
-								Result->LoadContext.ReadFromRecord(Response.Record, /* bIsPersisent */ true);
+								Result->LoadContext.ReadFromRecord(Response.Record);
 							}
 
 							// This callback might hold the last reference to Result, which owns RequestOwner, so
@@ -2230,11 +2268,11 @@ void FMaterialShaderMap::SaveToDerivedDataCache(const FConservativeShaderParamet
 	using namespace UE::DerivedData;
 	FCacheKey Key = GetMaterialShaderMapKey(DataKey);
 
-	UE::FSharedString RequestName = GetMaterialShaderMapName(GetMaterialPath(), ShaderMapId, GetShaderPlatform());
+	UE::FSharedString RequestName = GetMaterialShaderMapName(GetFriendlyName(), ShaderMapId, GetShaderPlatform());
 	UE_LOGF(LogMaterial, Verbose, "Saved shaders for %ls to DDC (key hash: %ls)", *RequestName, *LexToString(Key.Hash));
 	UE_LOGF(LogMaterial, VeryVerbose, "Full DDC data key for %ls: %ls", *RequestName, *DataKey);
 
-	if (!CVarMaterialShaderMapDump->GetString().IsEmpty() && CVarMaterialShaderMapDump->GetString() == GetMaterialPath())
+	if (!CVarMaterialShaderMapDump->GetString().IsEmpty() && CVarMaterialShaderMapDump->GetString() == GetFriendlyName())
 	{
 		TStringBuilder<256> Path;
 		FPathViews::Append(Path, FPaths::ProjectSavedDir(), TEXT("MaterialShaderMaps"), TEXT(""));
@@ -2405,7 +2443,7 @@ void FMaterialShaderMap::LoadForRemoteRecompile(FArchive& Ar, EShaderPlatform Sh
 	}
 }
 
-void FMaterialShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
+void FMaterialShaderMapContent::Finalize(FShaderMapResourceCode* Code)
 {
 	FShaderHashBuilder Hasher;
 	FShaderMapContent::Finalize(Code);
@@ -2419,6 +2457,49 @@ void FMaterialShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
 
 	ShaderContentHash = Hasher.Finalize();
 }
+
+template<typename RegisteredType>
+static bool IsMissingLateType(const FMaterialShaderMapId& ShaderMapId, const RegisteredType* Type)
+{
+#if WITH_EDITOR
+	// A cooked id lists no dependencies, and a cooked map cannot be recompiled.
+	if (!GAllowLateShaderRegistration || !Type || ShaderMapId.IsCookedId())
+	{
+		return false;
+	}
+	// The late-type checks scan short arrays; the id checks scan all of its dependencies.
+	if constexpr (std::is_same_v<RegisteredType, FVertexFactoryType>)
+	{
+		return IsLateRegisteredVertexFactoryType(Type) && !ShaderMapId.ContainsVertexFactoryType(Type);
+	}
+	else if constexpr (std::is_same_v<RegisteredType, FShaderPipelineType>)
+	{
+		return IsLateRegisteredShaderPipelineType(Type) && !ShaderMapId.ContainsShaderPipelineType(Type);
+	}
+	else
+	{
+		return IsLateRegisteredShaderType(Type) && !ShaderMapId.ContainsShaderType(Type, kUniqueShaderPermutationId);
+	}
+#else
+	return false;
+#endif
+}
+
+template<typename RegisteredType>
+bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId& ShaderMapId, const FMaterial* Material, const RegisteredType* Type)
+{
+	if (!IsMissingLateType(ShaderMapId, Type))
+	{
+		return false;
+	}
+#if WITH_EDITOR
+	QueueLateShaderMaterialRecompile(Material);
+#endif
+	return true;
+}
+template bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId&, const FMaterial*, const FShaderType*);
+template bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId&, const FMaterial*, const FShaderPipelineType*);
+template bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId&, const FMaterial*, const FVertexFactoryType*);
 
 #if WITH_EDITOR
 
@@ -2548,7 +2629,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 
 		// Do not submit jobs for the shader types that are included in some pipeline stages if that pipeline is optimzing unused outputs.
 		// In such a case, these shaders should not be used runtime anymore
-		FPipelinedShaderFilter PipelinedShaderFilter(ShaderPlatform, MeshLayout.ShaderPipelines);
+		FPipelinedShaderFilter PipelinedShaderFilter(ShaderPlatform, MeshLayout.ShaderPipelines, ShaderMapId);
 
 		// Iterate over all mesh material shader types.
 		TMap<TShaderTypePermutation<const FShaderType>, FShaderCompileJob*> SharedShaderJobs;
@@ -2560,9 +2641,15 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 				continue;
 			}
 
+			if (QueueRecompileIfMissingLateType(ShaderMapId, Material, MeshLayout.VertexFactoryType) || QueueRecompileIfMissingLateType(ShaderMapId, Material, ShaderType))
+			{
+				continue;
+			}
+
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
 			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s is missing expected vertex factory type %s. Parameters Differences:\n%s"),
 				GetFriendlyName(), *Material->GetAssetPath().ToString(), MeshLayout.VertexFactoryType->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
+
 			checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s is missing expected shader type %s. Parameters Differences:\n%s"),
 				GetFriendlyName(), *Material->GetAssetPath().ToString(), ShaderType->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
 
@@ -2598,6 +2685,11 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 
 			auto& StageTypes = Pipeline->GetStages();
 
+			if (QueueRecompileIfMissingLateType(ShaderMapId, Material, MeshLayout.VertexFactoryType) || QueueRecompileIfMissingLateType(ShaderMapId, Material, Pipeline))
+			{
+				continue;
+			}
+
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
 			checkf(ShaderMapId.ContainsShaderPipelineType(Pipeline), TEXT("Material shader map %s from material %s missing expected pipeline type %s. Parameters Differences:\n%s"),
 				GetFriendlyName(), *Material->GetAssetPath().ToString(), Pipeline->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
@@ -2615,7 +2707,6 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 					checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s missing expected shader type %s. Parameters Differences:\n%s"),
 						GetFriendlyName(), *Material->GetAssetPath().ToString(), ShaderType->GetName(), *DescribeCompilationShaderParametersDifferences(Material, MaterialParameters));
 				}
-
 
 				// Make a pipeline job with all the stages
 				FMeshMaterialShaderType::BeginCompileShaderPipeline(InPriority,
@@ -2659,7 +2750,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 
 	// Do not submit jobs for the shader types that are included in some pipeline stages if that pipeline is optimzing unused outputs.
 	// In such a case, these shaders should not be used runtime anymore
-	FPipelinedShaderFilter PipelinedShaderFilter(ShaderPlatform, Layout.ShaderPipelines);
+	FPipelinedShaderFilter PipelinedShaderFilter(ShaderPlatform, Layout.ShaderPipelines, ShaderMapId);
 
 	// Iterate over all material shader types.
 	TMap<TShaderTypePermutation<const FShaderType>, FShaderCompileJob*> SharedShaderJobs;
@@ -2667,6 +2758,11 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 	{
 		FMaterialShaderType* ShaderType = static_cast<FMaterialShaderType*>(Shader.ShaderType);
 		if (!Material->ShouldCache(ShaderType, nullptr))
+		{
+			continue;
+		}
+
+		if (QueueRecompileIfMissingLateType(ShaderMapId, Material, ShaderType))
 		{
 			continue;
 		}
@@ -2708,6 +2804,11 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 			}
 
 			auto& StageTypes = Pipeline->GetStages();
+
+			if (QueueRecompileIfMissingLateType(ShaderMapId, Material, Pipeline))
+			{
+				continue;
+			}
 
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
 			checkf(ShaderMapId.ContainsShaderPipelineType(Pipeline), TEXT("Material shader map %s from material %s missing expected pipeline type %s. Parameters Differences:\n%s"),
@@ -2812,7 +2913,6 @@ void FMaterialShaderMap::Compile(
 	// Store the material name for debugging purposes.
 	// Note: Material instances with static parameters will have the same FriendlyName for their shader maps!
 	NewContent->FriendlyName = Material->GetFriendlyName();
-	NewContent->MaterialPath = Material->GetAssetPath().ToString();
 
 	// Log debug information about the material being compiled.
 	const FString MaterialUsage = Material->GetMaterialUsageDescription();
@@ -2962,6 +3062,23 @@ static FHashedName GetPreprocessedSourceKey(const FVertexFactoryType* VertexFact
 	}
 }
 
+/**
+ * Adds the code of a finished job to the map's code if the job's shader is in the map.
+ * A map can receive several results for one shader and keeps the first. In the exceptional case that the code
+ * of a later result differs from an already present one, we do not add it and just log it.
+ */
+static void AddShaderCode(FShaderMapResourceCode& Code, const FShaderCompileJob& Job, const FShader& KeptShader, const TCHAR* ShaderMapName)
+{
+	if (KeptShader.GetOutputHash() == Job.Output.OutputHash)
+	{
+		Code.AddShaderCompilerOutput(Job.Output, Job.Key, Job.Input.GenerateDebugInfo());
+	}
+	else
+	{
+		UE_LOGF(LogMaterial, Log, "%ls: discarded a compile result for %ls whose code differs from the shader the map already has", ShaderMapName, *Job.Key.ToString());
+	}
+}
+
 FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompileJob* SingleJob, const FShaderPipelineType* ShaderPipeline, uint64 MaterialShaderMapHash)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::ProcessCompilationResultsForSingleJob);
@@ -2973,8 +3090,6 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 		*CurrentJob.Input.ShaderName,
 		*LexToString(CurrentJob.Input.Target.GetPlatform()),
 		*LexToString(GetShaderPlatform()));
-
-	GetResourceCode()->AddShaderCompilerOutput(CurrentJob.Output, CurrentJob.Key, SingleJob->Input.GenerateDebugInfo());
 
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	CompileTime += SingleJob->Output.CompileTime;
@@ -3009,6 +3124,12 @@ FShader* FMaterialShaderMap::ProcessCompilationResultsForSingleJob(FShaderCompil
 			//check(!GetContent()->HasShader(MaterialShaderType, CurrentJob.PermutationId));
 			Shader = GetMutableContent()->FindOrAddShader(MaterialShaderType->GetHashedName(), CurrentJob.Key.PermutationId, Shader);
 		}
+	}
+
+	// A pipeline stage's code is added by the caller, once the pipeline has kept or discarded the stage.
+	if (!ShaderPipeline)
+	{
+		AddShaderCode(*GetResourceCode(), CurrentJob, *Shader, GetFriendlyName());
 	}
 
 	// add shader source
@@ -3115,6 +3236,7 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 				SingleJob = CurrentJob.StageJobs[Index]->GetSingleShaderJob();
 				FShader* Shader = ProcessCompilationResultsForSingleJob(SingleJob, PipelineJob->Key.ShaderPipeline, MaterialShaderMapHash);
 				Shader = ShaderPipeline->FindOrAddShader(Shader, SingleJob->Key.PermutationId);
+				AddShaderCode(*GetResourceCode(), *SingleJob, *Shader, GetFriendlyName());
 				check(VertexFactoryType == CurrentJob.StageJobs[Index]->GetSingleShaderJob()->Key.VFType);
 			}
 			ShaderPipeline->Validate(CurrentJob.Key.ShaderPipeline);
@@ -3163,37 +3285,77 @@ private:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMapLayoutCache::FindOrCreateLayout);
 
-		FMaterialShaderMapLayout* Layout = nullptr;
+		FLayoutEntry* Entry = nullptr;
 		{
 			FReadScopeLock Locker(LayoutLock);
-			Layout = FindLayout(ParameterHash);
+			Entry = FindEntry(ParameterHash);
 		}
 
-		if (!Layout)
+		if (!Entry && !GAllowLateShaderRegistration)
 		{
+			// UE 5.9: 5.8's order unless late shader registration is on: build the layout inside the write lock,
+			// so CreateLayout never runs concurrently with itself and never waits on another thread's build
 			FWriteScopeLock Locker(LayoutLock);
-			// Need to check for existing index again once we've taken the write-lock
-			// TODO maybe better to create the layout without any lock, then discard if another thread created the same layout
-			Layout = FindLayout(ParameterHash);
-			if (!Layout)
+			Entry = FindEntry(ParameterHash);
+			if (!Entry)
 			{
-				Layout = new FMaterialShaderMapLayout();
-				CreateLayout(*Layout, Platform, Flags, MaterialParameters);
-				Layout->Platform = Platform;
+				Entry = new FLayoutEntry();
+				CreateLayout(Entry->Layout, Platform, Flags, MaterialParameters);
+				Entry->Layout.Platform = Platform;
+				Entry->BuiltEvent.Notify();
 
-				const int32 Index = ShaderMapLayouts.Add(TUniquePtr<FMaterialShaderMapLayout>(Layout));
+				const int32 Index = ShaderMapLayouts.Add(TUniquePtr<FLayoutEntry>(Entry));
 				MaterialParameterHashes.Add(ParameterHash);
 				ShaderMapHashTable.Add(ParameterHash, Index);
 
 				check(MaterialParameterHashes.Num() == ShaderMapLayouts.Num());
 			}
+			return &Entry->Layout;
 		}
 
-		check(Layout);
-		return Layout;
+		if (!Entry)
+		{
+			bool bCreatedEntry = false;
+			{
+				FWriteScopeLock Locker(LayoutLock);
+				// Need to check for existing index again once we've taken the write-lock
+				Entry = FindEntry(ParameterHash);
+				if (!Entry)
+				{
+					Entry = new FLayoutEntry();
+
+					const int32 Index = ShaderMapLayouts.Add(TUniquePtr<FLayoutEntry>(Entry));
+					MaterialParameterHashes.Add(ParameterHash);
+					ShaderMapHashTable.Add(ParameterHash, Index);
+
+					check(MaterialParameterHashes.Num() == ShaderMapLayouts.Num());
+					bCreatedEntry = true;
+				}
+			}
+
+			if (bCreatedEntry)
+			{
+				// Build outside of LayoutLock so layouts for different parameters can be built concurrently (e.g. by the
+				// cooker's parallel incremental key computation); only threads that need this same layout wait for it.
+				CreateLayout(Entry->Layout, Platform, Flags, MaterialParameters);
+				Entry->Layout.Platform = Platform;
+				Entry->BuiltEvent.Notify();
+				return &Entry->Layout;
+			}
+		}
+
+		check(Entry);
+		Entry->BuiltEvent.Wait();
+		return &Entry->Layout;
 	}
 
-	FMaterialShaderMapLayout* FindLayout(uint64 ParameterHash)
+	struct FLayoutEntry
+	{
+		FMaterialShaderMapLayout Layout;
+		UE::FManualResetEvent BuiltEvent;
+	};
+
+	FLayoutEntry* FindEntry(uint64 ParameterHash)
 	{
 		for (int32 Index = ShaderMapHashTable.First(ParameterHash); ShaderMapHashTable.IsValid(Index); Index = ShaderMapHashTable.Next(Index))
 		{
@@ -3339,16 +3501,54 @@ private:
 #endif
 	}
 
-	TArray<TUniquePtr<FMaterialShaderMapLayout>> ShaderMapLayouts;
+#if WITH_EDITOR
+public:
+	// Callers on other threads may still be reading a layout they acquired, so retire them rather than free them.
+	void RetireAllLayouts()
+	{
+		FWriteScopeLock Locker(LayoutLock);
+		for (TUniquePtr<FLayoutEntry>& Entry : ShaderMapLayouts)
+		{
+			RetiredLayouts.Add(MoveTemp(Entry));
+		}
+		ShaderMapLayouts.Reset();
+		MaterialParameterHashes.Reset();
+		ShaderMapHashTable.Clear();
+	}
+
+	int32 GetNumRetiredLayouts()
+	{
+		FReadScopeLock Locker(LayoutLock);
+		return RetiredLayouts.Num();
+	}
+#endif // WITH_EDITOR
+
+private:
+	TArray<TUniquePtr<FLayoutEntry>> ShaderMapLayouts;
 	TArray<uint64> MaterialParameterHashes;
 	FHashTable ShaderMapHashTable;
 	FRWLock LayoutLock;
+#if WITH_EDITOR
+	TArray<TUniquePtr<FLayoutEntry>> RetiredLayouts;
+#endif
 };
 
 const FMaterialShaderMapLayout& AcquireMaterialShaderMapLayout(EShaderPlatform Platform, EShaderPermutationFlags Flags, const FMaterialShaderParameters& MaterialParameters)
 {
 	return FMaterialShaderMapLayoutCache::Get().AcquireLayout(Platform, Flags, MaterialParameters);
 }
+
+#if WITH_EDITOR
+void RetireMaterialShaderMapLayouts()
+{
+	FMaterialShaderMapLayoutCache::Get().RetireAllLayouts();
+}
+
+int32 GetNumRetiredMaterialShaderMapLayouts()
+{
+	return FMaterialShaderMapLayoutCache::Get().GetNumRetiredLayouts();
+}
+#endif
 
 bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 {
@@ -3370,15 +3570,17 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 
 	// If our hash doesn't match the cached layout hash, shader map may still be complete
 	// This can happen if FMaterial::ShouldCache is set to return false for any shaders that are included in the cached layout
+	// It is also complete without late types it lacks; a draw that needs one queues a recompile (TryGetShaders).
 
 	{
 		// exclude shaders that are going to be uniquely used by the pipelines
-		FPipelinedShaderFilter PipelinedShaderFilter(Platform, Layout.ShaderPipelines);
+		FPipelinedShaderFilter PipelinedShaderFilter(Platform, Layout.ShaderPipelines, ShaderMapId);
 		for (const FShaderLayoutEntry& Shader : Layout.Shaders)
 		{
 			if (!LocalContent->HasShader(Shader.ShaderType, Shader.PermutationId))
 			{
-				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && Material->ShouldCache(Shader.ShaderType, nullptr))
+				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && Material->ShouldCache(Shader.ShaderType, nullptr)
+					&& !IsMissingLateType(ShaderMapId, Shader.ShaderType))
 				{
 					if (!bSilent)
 					{
@@ -3394,7 +3596,7 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 	{
 		if (!LocalContent->HasShaderPipeline(Pipeline))
 		{
-			if (Material->ShouldCachePipeline(Pipeline, nullptr))
+			if (Material->ShouldCachePipeline(Pipeline, nullptr) && !IsMissingLateType(ShaderMapId, Pipeline))
 			{
 				if (!bSilent)
 				{
@@ -3407,14 +3609,15 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 
 	for (const FMeshMaterialShaderMapLayout& MeshLayout : Layout.MeshShaderMaps)
 	{
-		FPipelinedShaderFilter PipelinedShaderFilter(Platform, MeshLayout.ShaderPipelines);
+		FPipelinedShaderFilter PipelinedShaderFilter(Platform, MeshLayout.ShaderPipelines, ShaderMapId);
 		const FMeshMaterialShaderMap* MeshShaderMap = LocalContent->GetMeshShaderMap(MeshLayout.VertexFactoryType->GetHashedName());
 
 		for (const FShaderLayoutEntry& Shader : MeshLayout.Shaders)
 		{
 			if (Material->ShouldCache(Shader.ShaderType, MeshLayout.VertexFactoryType))
 			{
-				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && (!MeshShaderMap || !MeshShaderMap->HasShader(Shader.ShaderType, Shader.PermutationId)))
+				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && (!MeshShaderMap || !MeshShaderMap->HasShader(Shader.ShaderType, Shader.PermutationId))
+					&& !IsMissingLateType(ShaderMapId, MeshLayout.VertexFactoryType) && !IsMissingLateType(ShaderMapId, Shader.ShaderType))
 				{
 					if (!bSilent)
 					{
@@ -3436,7 +3639,8 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 		{
 			if (!MeshShaderMap || !MeshShaderMap->HasShaderPipeline(Pipeline))
 			{
-				if (Material->ShouldCachePipeline(Pipeline, MeshLayout.VertexFactoryType))
+				if (Material->ShouldCachePipeline(Pipeline, MeshLayout.VertexFactoryType)
+					&& !IsMissingLateType(ShaderMapId, MeshLayout.VertexFactoryType) && !IsMissingLateType(ShaderMapId, Pipeline))
 				{
 					if (!bSilent)
 					{
@@ -3563,9 +3767,9 @@ void FMaterialShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& Out
 {
 	uint64 MaterialShaderMapHash;
 #if WITH_EDITOR
-	MaterialShaderMapHash = ShaderMapId.IsCookedId() ? ShaderMapId.CookedShaderMapIdHash : ShaderMapId.GetMaterialHash();
+	MaterialShaderMapHash = ShaderMapId.IsCookedId() ? ShaderMapId.RuntimeShaderMapIdHash : ShaderMapId.GetMaterialHash();
 #else
-	MaterialShaderMapHash = ShaderMapId.CookedShaderMapIdHash;
+	MaterialShaderMapHash = ShaderMapId.RuntimeShaderMapIdHash;
 #endif
 
 	GetContent()->GetShaderList(*this, MaterialShaderMapHash, OutShaders);
@@ -3759,6 +3963,9 @@ FMaterialShaderMap::FMaterialShaderMap() :
 #if WITH_ODSC
 	, bIsFromODSC(false)
 #endif
+#if WITH_EDITOR
+	, bIsFromMaterialStats(false)
+#endif
 {
 	checkSlow(IsInGameThread() || IsAsyncLoading());
 #if ALLOW_SHADERMAP_DEBUG_DATA
@@ -3778,12 +3985,8 @@ FMaterialShaderMap::~FMaterialShaderMap()
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	if(GShaderCompilerStats != 0 && GetContent())
 	{
-		FString Path = GetMaterialPath();
-		if (Path.IsEmpty())
-		{
-			Path = GetFriendlyName();
-		}
-		GShaderCompilerStats->RegisterCookedShaders(GetShaderNum(), CompileTime, GetShaderPlatform(), Path, GetDebugDescription());
+		FString Name = GetFriendlyName();
+		GShaderCompilerStats->RegisterCookedShaders(GetShaderNum(), CompileTime, GetShaderPlatform(), Name, GetDebugDescription());
 	}
 	{
 		FScopeLock AllMatSMAccess(&AllMaterialShaderMapsGuard);
@@ -3818,7 +4021,7 @@ FMaterialShaderMap* FMaterialShaderMap::AcquireFinalizedClone()
 	checkSlow(IsInGameThread());
 
 	const FMaterialShaderMapContent* LocalContent = GetContent();
-	const FShaderMapResourceCode* LocalCode = GetResourceCode();
+	FShaderMapResourceCode* LocalCode = GetResourceCode();
 
 	checkf(LocalContent, TEXT("Can't clone shader map %s"), GetFriendlyName());
 	checkf(LocalCode, TEXT("Can't clone shader map %s"), GetFriendlyName());
@@ -3862,8 +4065,21 @@ bool FMaterialShaderMap::Serialize(FShaderSerializeContext& Ctx)
 	// Backwards compatibility therefore will not work based on the version of Ar
 	// Instead, just bump MATERIALSHADERMAP_DERIVEDDATA_VER
 	FArchive& Ar = Ctx.GetMainArchive();
-	ShaderMapId.Serialize(Ar, Ctx.bLoadingCooked);
-	bool bSerialized = Super::Serialize(Ctx);
+
+	uint64 CookedShaderMapContentHash = 0;
+	bool bSerialized = Super::Serialize(Ctx, &CookedShaderMapContentHash);
+	ShaderMapId.Serialize(Ar, Ctx.bLoadingCooked, CookedShaderMapContentHash);
+
+	if (Ar.IsLoading() && bSerialized)
+	{
+		// Build runtime hash from ShaderMap Content hash + Shader Bytecode hash
+		const FShaderMapResource* ShaderMapResource = GetResource();
+		check(ShaderMapResource);
+
+		const FShaderHash ResourceHash = ShaderMapResource->GetShaderMapHash();
+		ShaderMapId.RuntimeShaderMapIdHash = ShaderMapId.CookedShaderMapContentHash + ResourceHash.Hash;
+	}
+
 #if STATS || CSV_PROFILER_STATS
 	// This is an unsavory hack to repair STAT_Shaders_NumShadersLoaded not being calculated right in the superclass because the Content class isn't allowed to have virtual functions atm.
 	// A better way is tracked in UE-127112
@@ -3904,7 +4120,6 @@ uint32 FMaterialShaderMap::GetMaxTextureSamplers() const
 
 FMaterialShaderMapContent::~FMaterialShaderMapContent()
 {
-	int a = 0;
 }
 
 const FMeshMaterialShaderMap* FMaterialShaderMapContent::GetMeshShaderMap(const FHashedName& VertexFactoryTypeName) const

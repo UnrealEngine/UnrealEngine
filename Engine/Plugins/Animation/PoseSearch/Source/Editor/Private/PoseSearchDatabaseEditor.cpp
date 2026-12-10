@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearchDatabaseEditor.h"
 #include "AdvancedPreviewSceneModule.h"
@@ -17,6 +18,7 @@
 #include "PoseSearchDatabaseViewModel.h"
 #include "PoseSearchEditor.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
 #include "SPoseSearchDatabaseViewport.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Styling/AppStyle.h"
@@ -228,6 +230,12 @@ namespace UE::PoseSearch
 
 				DatabaseAsset->UnregisterOnSynchronizeWithExternalDependencies(this);
 				DatabaseAsset->RegisterOnSynchronizeWithExternalDependencies(UPoseSearchDatabase::FOnDerivedDataRebuild::CreateSP(this, &FDatabaseEditor::RefreshEditor));
+				
+				if (OnObjectTransactedHandle.IsValid())
+				{
+					FCoreUObjectDelegates::OnObjectTransacted.Remove(OnObjectTransactedHandle);
+				}
+				OnObjectTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddSP(this, &FDatabaseEditor::OnObjectTransacted);
 			}
 		}
 
@@ -340,6 +348,12 @@ namespace UE::PoseSearch
 				DatabaseAsset->UnregisterOnDerivedDataRebuild(this);
 				DatabaseAsset->UnregisterOnSynchronizeWithExternalDependencies(this);
 			}
+		}
+
+		if (OnObjectTransactedHandle.IsValid())
+		{
+			FCoreUObjectDelegates::OnObjectTransacted.Remove(OnObjectTransactedHandle);
+			OnObjectTransactedHandle.Reset();
 		}
 	}
 
@@ -563,6 +577,8 @@ namespace UE::PoseSearch
 		{
 			if (IsValid(Database))
 			{
+				const FScopedTransaction Transaction(LOCTEXT("ChangingSelectionProperties", "Changing Selection Properties"));
+
 				bool bModified = false;
 				for (TWeakObjectPtr<UObject>& SelectedReflectionPtr : SelectionWidget.SelectedReflections)
 				{
@@ -707,6 +723,45 @@ namespace UE::PoseSearch
 	void FDatabaseEditor::RefreshEditor()
 	{
 		AssetTreeWidget->RefreshTreeView(false, true);
+	}
+
+	void FDatabaseEditor::OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionObjectEvent)
+	{
+		if (!Object || !AssetTreeWidget.IsValid())
+		{
+			return;
+		}
+
+		const UPoseSearchDatabase* Database = GetPoseSearchDatabase();
+		if (!Database)
+		{
+			return;
+		}
+
+		if (Object == Database)
+		{
+			RefreshEditor();
+			return;
+		}
+
+		const UObject* DatabaseOuter = GetNonPackageOuter(Database);
+		if (!DatabaseOuter)
+		{
+			return;
+		}
+
+		if (Object == DatabaseOuter)
+		{
+			RefreshEditor();
+			return;
+		}
+
+		const UObject* ObjectOuter = GetNonPackageOuter(Object);
+		if (ObjectOuter == DatabaseOuter)
+		{
+			RefreshEditor();
+			return;
+		}
 	}
 }
 

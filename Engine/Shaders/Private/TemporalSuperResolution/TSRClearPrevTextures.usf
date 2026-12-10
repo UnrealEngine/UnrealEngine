@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TSRClosestOccluder.ush"
 
@@ -12,7 +13,11 @@
 
 //------------------------------------------------------- PARAMETERS
 
+#if TSR_PREV_ATOMICS_IN_BUFFER
+RWStructuredBuffer<uint> PrevAtomicBufferOutput;
+#else
 RWTexture2DArray<uint> PrevAtomicOutput;
+#endif
 
 
 //------------------------------------------------------- ENTRY POINT
@@ -36,10 +41,21 @@ void ClearPrevTexturesCS(
 
 			InputPixelPos.x = select(all(InputPixelPos < InputInfo_ViewportMax), InputPixelPos.x, uint(~0));
 
+			#if TSR_PREV_ATOMICS_IN_BUFFER
+			if (IsPrevAtomicBufferPixel(InputPixelPos))
+			{
+				PrevAtomicBufferOutput[PrevAtomicBufferIndex(InputPixelPos, 0)] = 0;
+
+				#if CONFIG_SUPPORT_ORTHO_VIEW
+					PrevAtomicBufferOutput[PrevAtomicBufferIndex(InputPixelPos, 1)] = 0;
+				#endif
+			}
+			#else
 			PrevAtomicOutput[uint3(InputPixelPos, 0)] = 0;
 			
 			#if CONFIG_SUPPORT_ORTHO_VIEW
 				PrevAtomicOutput[uint3(InputPixelPos, 1)] = 0;
+			#endif
 			#endif
 		}
 	}

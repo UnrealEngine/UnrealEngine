@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Core.h"
@@ -8,6 +9,13 @@
 #include "Chaos/HierarchicalSpatialHash.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Templates/PimplPtr.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
+struct FDeformableDebugDrawMesh;
 
 // This does initialization for PBDCollisionSpringConstraints and PBDTriangleMeshIntersections, 
 // including intersection detection and global intersection analysis
@@ -389,6 +397,12 @@ public:
 	bool GetCollidableSubMeshDirty() const { return bCollidableSubMeshDirty; }
 
 	const FTriangleSubMesh& GetCollidableSubMesh() const { return CollidableSubMesh; }
+
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDrawKinematicColliderWired(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+	CHAOS_API void AppendKinematicColliderShaded(const FSolverParticlesRange& Particles, FDeformableDebugDrawMesh& OutMesh, const FDeformableDebugDrawParams& Params) const;
+	CHAOS_API void DebugDrawSelfIntersection(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 	UE_DEPRECATED(5.4, "Use GetDynamicSpatialHash or GetKinematicColliderSpatialHash")
 	const FTriangleMesh::TSpatialHashType<FSolverReal>& GetSpatialHash() const { return DynamicSubMeshSpatialHash; }
 	const FTriangleMesh::TSpatialHashType<FSolverReal>& GetDynamicSpatialHash() const { return DynamicSubMeshSpatialHash; }

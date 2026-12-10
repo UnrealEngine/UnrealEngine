@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OpenCVLensDistortionParameters.h"
 
@@ -105,7 +106,7 @@ static void DrawUVDisplacementToRenderTargetFromPreComputedDisplacementMap_Rende
 																			, const FTextureResource* PreComputedDisplacementMap
 																			, const FName& TextureRenderTargetName
 																			, FTextureRenderTargetResource* OutTextureRenderTargetResource
-																			, ERHIFeatureLevel::Type FeatureLevel)
+																			, EShaderPlatform ShaderPlatform)
 {
 #if WITH_OPENCV
 	check(IsInRenderingThread());
@@ -123,7 +124,7 @@ static void DrawUVDisplacementToRenderTargetFromPreComputedDisplacementMap_Rende
 		RHICmdList.SetViewport(0, 0, 0.f, DisplacementMapResolution.X, DisplacementMapResolution.Y, 1.f);
 
 		// Get shaders.
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 		TShaderMapRef< FLensDistortionDisplacementMapGenerationVS > VertexShader(GlobalShaderMap);
 		TShaderMapRef< FLensDistortionDisplacementMapGenerationPS > PixelShader(GlobalShaderMap);
 
@@ -173,13 +174,13 @@ void FOpenCVLensDistortionParameters::DrawDisplacementMapToRenderTarget(UWorld* 
 	const FName TextureRenderTargetName = InOutputRenderTarget->GetFName();
 	FTextureRenderTargetResource* TextureRenderTargetResource = InOutputRenderTarget->GameThread_GetRenderTargetResource();
 	const FTextureResource* PreComputedMapResource = InPreComputedUndistortDisplacementMap->GetResource();
-	ERHIFeatureLevel::Type FeatureLevel = InWorld->Scene->GetFeatureLevel();
+	EShaderPlatform ShaderPlatform = InWorld->Scene->GetShaderPlatform();
 
 	ENQUEUE_RENDER_COMMAND(CaptureCommand)
 	(
-		[PreComputedMapResource, TextureRenderTargetResource, TextureRenderTargetName, FeatureLevel](FRHICommandListImmediate& RHICmdList)
+		[PreComputedMapResource, TextureRenderTargetResource, TextureRenderTargetName, ShaderPlatform](FRHICommandListImmediate& RHICmdList)
 		{
-			DrawUVDisplacementToRenderTargetFromPreComputedDisplacementMap_RenderThread(RHICmdList, PreComputedMapResource, TextureRenderTargetName,	TextureRenderTargetResource, FeatureLevel);
+			DrawUVDisplacementToRenderTargetFromPreComputedDisplacementMap_RenderThread(RHICmdList, PreComputedMapResource, TextureRenderTargetName,	TextureRenderTargetResource, ShaderPlatform);
 		}
 	);
 #endif

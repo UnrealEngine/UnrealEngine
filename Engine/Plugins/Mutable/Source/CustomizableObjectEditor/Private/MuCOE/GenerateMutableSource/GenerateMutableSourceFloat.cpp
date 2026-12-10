@@ -1,15 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 
 #include "GenerateMutableSourceExternal.h"
+#include "GenerateMutableSourceSkeletalMesh.h"
+#include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "Curves/CurveFloat.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveVector.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
-#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
@@ -29,11 +30,18 @@
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarCurve.h"
 #include "MuT/NodeScalarSwitch.h"
+#include "MuT/NodeScalarConditional.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshBreak_V2.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshObjectBreak.h"
 #include "MuT/NodeScalarTable.h"
 #include "MuT/NodeScalarVariation.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
 #include "MuT/NodeScalarExternal.h"
 #include "MuT/NodeScalarMaterialBreak.h"
+#include "MuT/NodeScalarSkeletalMeshBreak.h"
+#include "MuT/NodeScalarSkeletalMeshObjectBreak.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -84,8 +92,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		ScalarNode->DefaultValue = FloatParameterNode->DefaultValue;
 
 		GenerationContext.ParameterUIDataMap.Add(FloatParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			FloatParameterNode->ParamUIMetadata,
-			EMutableParameterType::Float));
+			FloatParameterNode->ParamUIMetadata));
 	}
 
 	else if (const UCustomizableObjectNodeEnumParameter* EnumParamNode = Cast<UCustomizableObjectNodeEnumParameter>(Node))
@@ -101,7 +108,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		EnumParameterNode->Options.SetNum(NumSelectors);
 		EnumParameterNode->DefaultValue = DefaultValue;
 
-		FMutableParameterData ParameterUIData(EnumParamNode->ParamUIMetadata, EMutableParameterType::Int);
+		FMutableParameterData ParameterUIData(EnumParamNode->ParamUIMetadata);
 		ParameterUIData.IntegerParameterGroupType = ECustomizableObjectGroupType::COGT_ONE;
 
 		for (int SelectorIndex = 0; SelectorIndex < NumSelectors; ++SelectorIndex)
@@ -191,6 +198,47 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		}(); // invoke lambda.
 	}
 
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Float))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarConditional> ConditionalResult = new UE::Mutable::Private::NodeScalarConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("FloatConditional_MissingCondition", "Unable to generate Float conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceFloat(TruePin, GenerationContext);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceFloat(FalsePin, GenerationContext);
+			}
+		}
+	}
+
 	else if (const UCustomizableObjectNodeCurve* TypedNodeCurve = Cast<UCustomizableObjectNodeCurve>(Node))
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarCurve> CurveNode = new UE::Mutable::Private::NodeScalarCurve();
@@ -275,41 +323,73 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 
 	else if (const UCustomizableObjectNodeFloatArithmeticOp* TypedNodeFloatArith = Cast<UCustomizableObjectNodeFloatArithmeticOp>(Node))
 	{
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarArithmeticOperation> OpNode = new UE::Mutable::Private::NodeScalarArithmeticOperation();
-		Result = OpNode;
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFloatArith->XPin()))
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> XNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			OpNode->A = XNode;
-		}
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFloatArith->YPin()))
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> YNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-			OpNode->B = YNode;
-		}
+		UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_ADD;
 
 		switch (TypedNodeFloatArith->Operation)
 		{
 		case EFloatArithmeticOperation::E_Add:
-			OpNode->Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_ADD;
+			Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_ADD;
 			break;
 
 		case EFloatArithmeticOperation::E_Sub:
-			OpNode->Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_SUBTRACT;
+			Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_SUBTRACT;
 			break;
 
 		case EFloatArithmeticOperation::E_Mul:
-			OpNode->Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_MULTIPLY;
+			Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_MULTIPLY;
 			break;
 
 		case EFloatArithmeticOperation::E_Div:
-			OpNode->Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_DIVIDE;
+			Operation = UE::Mutable::Private::NodeScalarArithmeticOperation::EOperation::AO_DIVIDE;
 			break;
 
 		default:
 			unimplemented();
+		}
+
+		// Cache the pins connected to the node input float pins
+		TArray<UEdGraphPin*> ConnectedOutputPins;
+		for (const FEdGraphPinReference& InputFloatPin : TypedNodeFloatArith->InputFloatPinReferences)
+		{
+			const UEdGraphPin* InputFloatPinPointer = InputFloatPin.Get();
+			check(InputFloatPinPointer);
+
+			if (UEdGraphPin* ConnectedPin = FollowInputPin(*InputFloatPinPointer))
+			{
+				ConnectedOutputPins.Add(ConnectedPin);
+			}
+		}
+
+		if (ConnectedOutputPins.Num() < 2)
+		{
+			GenerationContext.Log(LOCTEXT("NodeFloatArithmeticOp_InsufficientAmountOfConnections", "The node needs to have at least two connected nodes to function."), Node, EMessageSeverity::Error);
+		}
+		else
+		{
+			// Generated tree structure if 3 connected output pins are found where A, B and C are the resulting nodes of the evaluation of those pins
+			//				OP
+			//			OP		C
+			//		A		B
+			// Leaf A will always be the one that gets expanded in the form of a tree.
+			// The tree grows to the left because the node applies the operation from the first pin to the last pin.
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> AccumulatedNode = GenerateMutableSourceFloat(ConnectedOutputPins[0], GenerationContext);
+
+			for (int32 PinIndex = 1; PinIndex < ConnectedOutputPins.Num(); ++PinIndex)
+			{
+				// The already accumulated result becomes the A operand of a new node, and the new pin becomes the B operand
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarArithmeticOperation> OpNode = new UE::Mutable::Private::NodeScalarArithmeticOperation();
+				OpNode->Operation = Operation;
+				OpNode->A = AccumulatedNode;
+				OpNode->B = GenerateMutableSourceFloat(ConnectedOutputPins[PinIndex], GenerationContext);
+
+				// Only the last node of the chain gets the context from the caller, so set it here too.
+				// The core reports the missing operands of every node of the chain, and needs the context to point at this node.
+				OpNode->SetMessageContext(Node);
+
+				AccumulatedNode = OpNode;
+			}
+
+			Result = AccumulatedNode;
 		}
 	}
 
@@ -452,6 +532,46 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		else
 		{
 			GenerationContext.Log(LOCTEXT("MaterialBreakPinError", "Material Break Nodes must be linked to an input Material Node."), Node);
+		}
+	}
+
+	else if (const UCONodeSkeletalMeshBreak_V2* TypedSkeletalMeshBreakNode = Cast<UCONodeSkeletalMeshBreak_V2>(Node))
+	{
+		check(Pin == TypedSkeletalMeshBreakNode->OverlayMaterialMaxDrawDistancePin.Get());
+		
+		if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshBreakNode->InputPassthroughMesh.Get()))
+		{
+			// Overlay Material Max draw distance
+				
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarSkeletalMeshBreak> OverlayMaterialFromMeshNode = new UE::Mutable::Private::NodeScalarSkeletalMeshBreak();
+			FSourceSkeletalMeshOptions Options;
+			Options.NumLODs = 0; // Mesh-level data, no LODs required.
+			OverlayMaterialFromMeshNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(ConnectedMeshPin, GenerationContext, Options);
+				
+			Result = OverlayMaterialFromMeshNode;
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("SkeletalMeshBreakPinError", "Skeletal Mesh Break Nodes must be linked to an input Skeletal Mesh Node."), Node);
+		}
+	}
+
+	else if (const UCONodeSkeletalMeshObjectBreak* TypedSkeletalMeshObjectBreakNode = Cast<UCONodeSkeletalMeshObjectBreak>(Node))
+	{
+		check(Pin == TypedSkeletalMeshObjectBreakNode->OverlayMaterialMaxDrawDistancePin.Get());
+
+		if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshObjectBreakNode->InputPassthroughMesh.Get()))
+		{
+			// Overlay Material Max draw distance
+
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarSkeletalMeshObjectBreak> OverlayMaterialMaxDrawDistanceNode = new UE::Mutable::Private::NodeScalarSkeletalMeshObjectBreak();
+			OverlayMaterialMaxDrawDistanceNode->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedMeshPin, GenerationContext, {});
+
+			Result = OverlayMaterialMaxDrawDistanceNode;
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("SkeletalMeshObjectBreakPinError", "Skeletal Mesh Object Break Nodes must be linked to an input Skeletal Mesh Object Node."), Node);
 		}
 	}
 

@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/RigVMMinimalEnvironment.h"
 #include "RigVMBlueprintLegacy.h"
+#include "RigVMRuntimeAsset.h"
+#include "AssetRegistry/AssetData.h"
+#include "EdGraph/RigVMEdGraphSchema.h"
 #include "Editor/RigVMEditorTools.h"
 
 #define LOCTEXT_NAMESPACE "RigVMMinimalEnvironment"
@@ -43,6 +47,30 @@ void FRigVMMinimalEnvironment::InitGraphData(UObject* InOuter)
 	
 	EdGraphClass = URigVMEdGraph::StaticClass();
 	EdGraphNodeClass = URigVMEdGraphNode::StaticClass();
+
+	CreateEdGraph();
+}
+
+void FRigVMMinimalEnvironment::CreateEdGraph()
+{
+	EdGraph = TStrongObjectPtr<URigVMEdGraph>(NewObject<URigVMEdGraph>(ModelGraph.Get(), EdGraphClass));
+	EdGraph->ModelNodePath = ModelGraph->GetNodePath();
+
+	EdGraph->Schema = URigVMEdGraphSchema::StaticClass();
+}
+
+void FRigVMMinimalEnvironment::CreateEdGraphNode()
+{
+	URigVMNode* MyModelNode = GetNode();
+	URigVMEdGraph* MyEdGraph = GetEdGraph();
+	if(MyModelNode == nullptr || MyEdGraph == nullptr)
+	{
+		return;
+	}
+
+	EdGraphNode = NewObject<URigVMEdGraphNode>(MyEdGraph, EdGraphNodeClass);
+	EdGraphNode->SyncGraphNodeNameWithModelNodeName(MyModelNode);
+	MyEdGraph->Nodes.Add(EdGraphNode.Get());
 }
 
 URigVMGraph* FRigVMMinimalEnvironment::GetModel() const
@@ -79,12 +107,7 @@ void FRigVMMinimalEnvironment::SetNode(URigVMNode* InModelNode)
 
 	if(GetEdGraphNode() == nullptr)
 	{
-		if(URigVMEdGraph* MyEdGraph = GetEdGraph())
-		{
-			EdGraphNode = NewObject<URigVMEdGraphNode>(MyEdGraph, EdGraphNodeClass);
-			EdGraphNode->SyncGraphNodeNameWithModelNodeName(InModelNode);
-			MyEdGraph->Nodes.Add(EdGraphNode.Get());
-		}
+		CreateEdGraphNode();
 	}
 
 	HandleModified(ERigVMGraphNotifType::NodeAdded, GetModel(), GetNode());
@@ -188,19 +211,10 @@ void FRigVMMinimalEnvironment::SetFunctionNode(const FRigVMGraphFunctionIdentifi
 	const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(InIdentifier);
 	if(Header.IsValid())
 	{
-		const FAssetData AssetData = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(Header.LibraryPointer.GetLibraryNodePath(), true);
+		const FAssetData AssetData = UE::RigVM::Editor::Tools::FindAssetFromAnyPath(Header.LibraryPointer.GetLibraryNodePathString(), true);
 		if(AssetData.IsValid())
 		{
-			if(const UClass* Class = AssetData.GetClass())
-			{
-				if(Class->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
-				{
-					if (const URigVMNode* Node = GetNode())
-					{
-						SetSchemata(Node->GetImplementingOuter<IRigVMAssetInterface>());
-					}
-				}
-			}
+			SetSchemata(AssetData);
 		}
 
 		if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(GetNode()))
@@ -229,6 +243,46 @@ URigVMEdGraphNode* FRigVMMinimalEnvironment::GetEdGraphNode() const
 	return nullptr;
 }
 
+void FRigVMMinimalEnvironment::SetSchemata(const FAssetData& InAssetData)
+{
+	// a loaded asset is the only thing which can hand us the client host of a runtime asset, since
+	// that host lives on the editor only data rather than on the asset itself
+	if(const UObject* AssetObject = InAssetData.FastGetAsset(false))
+	{
+		if(const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(AssetObject))
+		{
+			SetSchemata(ClientHost, AssetObject);
+			return;
+		}
+
+		if(TScriptInterface<const IRigVMRuntimeAssetInterface> RuntimeAsset = AssetObject)
+		{
+			if(const UObject* EditorOnlyData = RuntimeAsset->GetEditorOnlyData())
+			{
+				if(const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(EditorOnlyData))
+				{
+					SetSchemata(ClientHost, EditorOnlyData);
+					return;
+				}
+			}
+		}
+	}
+
+	// the ed graph classes are a property of the asset type, so an unloaded asset can still be
+	// served from its class default object
+	if(const UClass* Class = InAssetData.GetClass())
+	{
+		if(Class->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
+		{
+			const UObject* DefaultObject = Class->GetDefaultObject(false);
+			if(const IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(DefaultObject))
+			{
+				SetSchemata(ClientHost, DefaultObject);
+			}
+		}
+	}
+}
+
 void FRigVMMinimalEnvironment::SetSchemata(const IRigVMAssetInterface* InAssetInterface)
 {
 	if (!InAssetInterface)
@@ -252,12 +306,12 @@ void FRigVMMinimalEnvironment::SetSchemata(const IRigVMClientHost* InRigVMClient
 	EdGraphClass = InRigVMClientHost->GetRigVMEdGraphClass();
 	EdGraphNodeClass = InRigVMClientHost->GetRigVMEdGraphNodeClass();
 	
-	if(!EdGraph.IsValid() || EdGraph->GetClass() != EdGraphClass)
+	const bool bRecreateEdGraph = !EdGraph.IsValid() || EdGraph->GetClass() != EdGraphClass;
+	if(bRecreateEdGraph)
 	{
-		EdGraph = TStrongObjectPtr<URigVMEdGraph>(NewObject<URigVMEdGraph>(ModelGraph.Get(), EdGraphClass));
-		EdGraph->ModelNodePath = ModelGraph->GetNodePath();
+		CreateEdGraph();
 	}
-	
+
 	ModelController->SetSchemaClass(InRigVMClientHost->GetRigVMSchemaClass());
 	ModelGraph->SetSchemaClass(InRigVMClientHost->GetRigVMSchemaClass());
 	if (InAssetObject)
@@ -267,6 +321,13 @@ void FRigVMMinimalEnvironment::SetSchemata(const IRigVMClientHost* InRigVMClient
 	else
 	{
 		EdGraph->Schema = InRigVMClientHost->GetRigVMEdGraphSchemaClass();
+	}
+
+	if(bRecreateEdGraph)
+	{
+		EdGraphNode.Reset();
+		CreateEdGraphNode();
+		HandleModified(ERigVMGraphNotifType::NodeAdded, GetModel(), GetNode());
 	}
 }
 

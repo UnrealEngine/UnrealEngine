@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DriverSequence.h"
 #include "IStepExecutor.h"
@@ -1053,6 +1054,26 @@ private:
 		}
 	}
 
+	void InternalReassertCursorPosition(const TSharedRef<IApplicationElement>& Element, int32 RetryCount)
+	{
+		const FVector2D CursorPosition = Application->Cursor->GetPosition();
+		const FVector2D ElementPosition = Element->GetAbsolutePosition();
+		const FVector2D ElementSize = Element->GetSize();
+
+		const FSlateRect ElementRect(ElementPosition, ElementPosition + ElementSize);
+
+		// Re-centre on the element only once it has moved off the cursor. While the cursor is still inside the element,
+		// leave it where it is: a cursor-driven press (By::Cursor() following MoveToPosition, MoveByOffset, or
+		// MoveToElement with offsets) means that exact point, and the element may be a large panel or viewport whose
+		// centre sits over an entirely different child.
+		const FVector2D BasePosition = ElementRect.ContainsPoint(CursorPosition) ? CursorPosition : ElementPosition + (ElementSize / 2);
+
+		const int32 Jitter = (RetryCount % 2 == 0) ? 1 : -1;
+
+		Application->Cursor->SetPosition(BasePosition.X + Jitter, BasePosition.Y + Jitter);
+		Application->GetRealMessageHandler()->OnMouseMove();
+	}
+
 	void InternalClick(const TSharedPtr<IElementLocator, ESPMode::ThreadSafe>& ElementLocator, EMouseButtons::Type MouseButton)
 	{
 		InternalPress(ElementLocator, MouseButton);
@@ -1064,7 +1085,7 @@ private:
 		InternalActivateWindow(ElementLocator);
 
 		// Send mouse down event
-		StepsExecutor->Add([this, ElementLocator, MouseButton](const FTimespan& TotalProcessTime) -> FStepResult {
+		StepsExecutor->Add([this, ElementLocator, MouseButton, RetryCount = 0](const FTimespan& TotalProcessTime) mutable -> FStepResult {
 			TSharedPtr<IApplicationElement> Element;
 			FStepResult Result = FActionSequenceExtensions::LocateVisibleInteractableElement(AsyncDriver, ElementLocator, TotalProcessTime, Element);
 
@@ -1080,6 +1101,8 @@ private:
 					FAutomationDriverLogging::CannotClickUnhoveredElement(ElementLocator);
 					return FStep::Failed();
 				}
+
+				InternalReassertCursorPosition(Element.ToSharedRef(), RetryCount++);
 
 				return FStep::Wait(1);
 			}
@@ -1221,7 +1244,7 @@ private:
 		InternalActivateWindow(ElementLocator);
 
 		// Send mouse down event
-		StepsExecutor->Add([this, ElementLocator, MouseButton](const FTimespan& TotalProcessTime) -> FStepResult {
+		StepsExecutor->Add([this, ElementLocator, MouseButton, RetryCount = 0](const FTimespan& TotalProcessTime) mutable -> FStepResult {
 			TSharedPtr<IApplicationElement> Element;
 			FStepResult Result = FActionSequenceExtensions::LocateVisibleInteractableElement(AsyncDriver, ElementLocator, TotalProcessTime, Element);
 
@@ -1237,6 +1260,8 @@ private:
 					FAutomationDriverLogging::CannotClickUnhoveredElement(ElementLocator);
 					return FStep::Failed();
 				}
+
+				InternalReassertCursorPosition(Element.ToSharedRef(), RetryCount++);
 
 				return FStep::Wait(1);
 			}

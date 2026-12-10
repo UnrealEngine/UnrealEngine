@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRigVMEditorGraphExplorer.h"
 
@@ -233,6 +234,9 @@ void SRigVMEditorGraphExplorer::Construct(const FArguments& InArgs, TWeakPtr<IRi
 		Editor->OnRefresh().AddSP(this, &SRigVMEditorGraphExplorer::Refresh);
 		Editor->GetKeyDownDelegate().BindSP(this, &SRigVMEditorGraphExplorer::OnKeyDown);
 
+		// Enter rename mode on the new row whenever a pin is promoted to a variable in this asset.
+		FRigVMEdGraphSchemaAction_PromoteToVariable::OnPinPromotedToVariable.AddSP(this, &SRigVMEditorGraphExplorer::HandlePinPromotedToVariable);
+
 		// Acquire a registry for function and variable nodes
 		if (const TScriptInterface<IRigVMEditorAssetInterface> AssetInterface = Editor->GetRigVMAssetInterface())
 		{
@@ -255,6 +259,29 @@ void SRigVMEditorGraphExplorer::Tick(const FGeometry& InAllottedGeometry, const 
 	{
 		TreeView->RefreshTreeView(true);
 		bNeedsRefresh = false;
+	}
+
+	if (PendingRenameKey.IsSet())
+	{
+		const FRigVMExplorerElementKey RenameKey = PendingRenameKey.GetValue();
+		PendingRenameKey.Reset();
+
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis = AsWeak(), this, RenameKey]()
+			{
+				if (WeakThis.IsValid())
+				{
+					const TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Element = TreeView->FindElement(RenameKey);
+					if (Element.IsValid())
+					{
+						TreeView->ClearSelection();
+						TreeView->SetItemSelection(Element, true, ESelectInfo::Direct);
+						TreeView->RequestScrollIntoView(Element);
+
+						Element->RequestRename();
+					}
+				}
+			}
+		));
 	}
 }
 
@@ -288,6 +315,14 @@ ERigVMExplorerElementType::Type SRigVMEditorGraphExplorer::GetSelectedType() con
 void SRigVMEditorGraphExplorer::ClearSelection()
 {
 	TreeView->ClearSelection();
+}
+
+void SRigVMEditorGraphExplorer::SelectElementAfterRefresh(const FRigVMExplorerElementKey& InKey)
+{
+	if (TreeView.IsValid())
+	{
+		TreeView->PendingSelectionKey = InKey;
+	}
 }
 
 void SRigVMEditorGraphExplorer::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
@@ -324,6 +359,28 @@ void SRigVMEditorGraphExplorer::HandleGraphModifiedEvent(ERigVMGraphNotifType In
 				break;
 			}
 	}
+}
+
+void SRigVMEditorGraphExplorer::HandlePinPromotedToVariable(UObject* InAsset, const FName& InVariableName, bool bInIsLocal)
+{
+	const TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor.IsValid())
+	{
+		return;
+	}
+
+	// Only handle variables within this asset
+	if (Editor->GetRigVMAssetInterface().GetObject() != InAsset)
+	{
+		return;
+	}
+
+	const ERigVMExplorerElementType::Type ElementType = bInIsLocal
+		? ERigVMExplorerElementType::LocalVariable
+		: ERigVMExplorerElementType::Variable;
+	PendingRenameKey = FRigVMExplorerElementKey(ElementType, InVariableName.ToString());
+
+	Refresh();
 }
 
 FReply SRigVMEditorGraphExplorer::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -852,10 +909,6 @@ FText SRigVMEditorGraphExplorer::GetGraphTooltip(const FString& InGraphPath) con
 		if (UEdGraph* EdGraph = Asset->GetEdGraph(Graph))
 		{
 			EdSchema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
-		}
-		else
-		{
-			ensure(false);
 		}
 
 		Tooltip = DisplayInfo.Tooltip;
@@ -1420,35 +1473,30 @@ FReply SRigVMEditorGraphExplorer::OnDragDetected(const FGeometry& MyGeometry, co
 	return FReply::Unhandled();
 }
 
-void SRigVMEditorGraphExplorer::OnCopy()
+FString SRigVMEditorGraphExplorer::GetElementCopyText(const FRigVMExplorerElementKey& InKey) const
 {
 	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
-		return;
-	}
-	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
-	if (Selection.Num() != 1)
-	{
-		return;
-	}
-
-	if (Selection[0].Type != ERigVMExplorerElementType::Function && Selection[0].Type != ERigVMExplorerElementType::Variable && Selection[0].Type != ERigVMExplorerElementType::LocalVariable)
-	{
-		return;
+		return FString();
 	}
 
 	FString OutputString;
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 	FRigVMEditorAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
+	if (!Blueprint ||
+		!Schema)
+	{
+		return {};
+	}
 
-	switch (Selection[0].Type)
+	switch (InKey.Type)
 	{
 		case ERigVMExplorerElementType::Function:
 		{
 			if (URigVMFunctionLibrary* FunctionLibrary = Blueprint->GetLocalFunctionLibrary())
 			{
-				if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*Selection[0].Name))
+				if (const URigVMLibraryNode* FunctionNode = FunctionLibrary->FindFunction(*InKey.Name))
 				{
 					if (UEdGraph* EdGraph = Editor->GetRigVMAssetInterface()->GetEdGraph(FunctionNode->GetContainedGraph()))
 					{
@@ -1460,7 +1508,7 @@ void SRigVMEditorGraphExplorer::OnCopy()
 		}
 		case ERigVMExplorerElementType::Variable:
 		{
-			OutputString = Blueprint->OnCopyVariable(*Selection[0].Name);
+			OutputString = Blueprint->OnCopyVariable(*InKey.Name);
 			break;
 		}
 		case ERigVMExplorerElementType::LocalVariable:
@@ -1473,7 +1521,7 @@ void SRigVMEditorGraphExplorer::OnCopy()
 					Schema->GetLocalVariables(FocusedGraph, LocalVariables);
 					for (const FBPVariableDescription& VariableDescription : LocalVariables)
 					{
-						if (VariableDescription.VarName == *Selection[0].Name)
+						if (VariableDescription.VarName == *InKey.Name)
 						{
 							FBPVariableDescription::StaticStruct()->ExportText(OutputString, &VariableDescription, &VariableDescription, nullptr, 0, nullptr, false);
 							OutputString = TEXT("BPVar") + OutputString;
@@ -1485,11 +1533,27 @@ void SRigVMEditorGraphExplorer::OnCopy()
 			break;
 		}
 	}
-	
 
+	return OutputString;
+}
+
+void SRigVMEditorGraphExplorer::OnCopy()
+{
+	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
+	if (Selection.Num() != 1)
+	{
+		return;
+	}
+
+	if (Selection[0].Type != ERigVMExplorerElementType::Function && Selection[0].Type != ERigVMExplorerElementType::Variable && Selection[0].Type != ERigVMExplorerElementType::LocalVariable)
+	{
+		return;
+	}
+
+	const FString OutputString = GetElementCopyText(Selection[0]);
 	if (!OutputString.IsEmpty())
 	{
-		FPlatformApplicationMisc::ClipboardCopy(OutputString.GetCharArray().GetData());
+		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
 	}
 }
 
@@ -1519,8 +1583,49 @@ bool SRigVMEditorGraphExplorer::CanCut() const
 
 void SRigVMEditorGraphExplorer::OnDuplicate()
 {
-	OnCopy();
-	OnPasteGeneric();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
+	if (!Editor)
+	{
+		return;
+	}
+
+	TArray<FRigVMExplorerElementKey> Selection = TreeView->GetSelectedKeys();
+	if (Selection.Num() != 1)
+	{
+		return;
+	}
+
+	const FString ElementText = GetElementCopyText(Selection[0]);
+	if (ElementText.IsEmpty())
+	{
+		return;
+	}
+
+	const FRigVMEditorAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
+	if (!Blueprint)
+	{
+		return;
+	}
+
+	switch (Selection[0].Type)
+	{
+		case ERigVMExplorerElementType::Function:
+		{
+			Blueprint->TryImportGraphFromText(ElementText);
+			break;
+		}
+		case ERigVMExplorerElementType::Variable:
+		{
+			Blueprint->OnPasteVariable(ElementText);
+			Refresh();
+			break;
+		}
+		case ERigVMExplorerElementType::LocalVariable:
+		{
+			PasteLocalVariableFromText(ElementText);
+			break;
+		}
+	}
 }
 
 bool SRigVMEditorGraphExplorer::CanDuplicate() const
@@ -1649,7 +1754,7 @@ bool SRigVMEditorGraphExplorer::CanPasteVariable() const
 	{
 		FBPVariableDescription Description;
 		FStringOutputDevice Errors;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(TEXT("BPVar"));
+		const TCHAR* Import = *ClipboardText + FCString::Strlen(TEXT("BPVar"));
 		FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, 0, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 
 		return Errors.IsEmpty();
@@ -1660,7 +1765,7 @@ bool SRigVMEditorGraphExplorer::CanPasteVariable() const
 		FRigVMGraphVariableDescription Description;
 
 		FStringOutputDevice Errors;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(TEXT("RigVMVar"));
+		const TCHAR* Import = *ClipboardText + FCString::Strlen(TEXT("RigVMVar"));
 		FRigVMGraphVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, 0, &Errors, FRigVMGraphVariableDescription::StaticStruct()->GetName());
 
 		return Errors.IsEmpty();
@@ -1669,28 +1774,32 @@ bool SRigVMEditorGraphExplorer::CanPasteVariable() const
 	return false;
 }
 
-void SRigVMEditorGraphExplorer::OnPasteLocalVariable()
+void SRigVMEditorGraphExplorer::PasteLocalVariableFromText(const FString& InText)
 {
 	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
 	}
-	FRigVMEditorAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
 	
-	FString ClipboardText;
-	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
-	if (!ensure(ClipboardText.StartsWith(TEXT("BPVar"), ESearchCase::CaseSensitive) ||
-							ClipboardText.StartsWith(TEXT("RigVMVar"), ESearchCase::CaseSensitive)))
+	const FRigVMEditorAssetInterfacePtr Blueprint = Editor->GetRigVMAssetInterface();
+	if (!Blueprint)
 	{
 		return;
 	}
 
-	if (ClipboardText.StartsWith(TEXT("BPVar"), ESearchCase::CaseSensitive))
+
+	if (!ensure(InText.StartsWith(TEXT("BPVar"), ESearchCase::CaseSensitive) ||
+							InText.StartsWith(TEXT("RigVMVar"), ESearchCase::CaseSensitive)))
+	{
+		return;
+	}
+
+	if (InText.StartsWith(TEXT("BPVar"), ESearchCase::CaseSensitive))
 	{
 		FStringOutputDevice Errors;
 		FBPVariableDescription Description;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(TEXT("BPVar"));
+		const TCHAR* Import = *InText + FCString::Strlen(TEXT("BPVar"));
 		FBPVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, PPF_None, &Errors, FBPVariableDescription::StaticStruct()->GetName());
 		if (Errors.IsEmpty())
 		{
@@ -1702,7 +1811,7 @@ void SRigVMEditorGraphExplorer::OnPasteLocalVariable()
 	{
 		FStringOutputDevice Errors;
 		FRigVMGraphVariableDescription Description;
-		const TCHAR* Import = ClipboardText.GetCharArray().GetData() + FCString::Strlen(TEXT("RigVMVar"));
+		const TCHAR* Import = *InText + FCString::Strlen(TEXT("RigVMVar"));
 		FRigVMGraphVariableDescription::StaticStruct()->ImportText(Import, &Description, nullptr, PPF_None, &Errors, FRigVMGraphVariableDescription::StaticStruct()->GetName());
 		if (Errors.IsEmpty())
 		{
@@ -1716,6 +1825,13 @@ void SRigVMEditorGraphExplorer::OnPasteLocalVariable()
 			Refresh();
 		}
 	}
+}
+
+void SRigVMEditorGraphExplorer::OnPasteLocalVariable()
+{
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	PasteLocalVariableFromText(ClipboardText);
 }
 
 bool SRigVMEditorGraphExplorer::CanPasteLocalVariable() const

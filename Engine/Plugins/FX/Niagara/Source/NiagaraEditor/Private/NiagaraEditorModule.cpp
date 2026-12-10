@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraEditorModule.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -62,6 +63,7 @@
 #include "DataInterface/NiagaraDataInterfaceDataChannelRead.h"
 #include "DataInterface/NiagaraDataInterfaceDataChannelWrite.h"
 #include "DataInterface/NiagaraDataInterfaceDataTable.h"
+#include "DataInterface/NiagaraDataInterfaceRibbon.h"
 #include "DataInterface/NiagaraDataInterfaceDynamicMesh.h"
 #include "DataInterface/NiagaraDataInterfaceMemoryBuffer.h"
 #include "DataInterface/NiagaraDataInterfaceSimpleCounter.h"
@@ -166,6 +168,9 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "ViewModels/NiagaraSystemScalabilityViewModel.h"
 #include "Containers/Ticker.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "Distributions/Distribution.h"
@@ -1057,7 +1062,7 @@ void ExecuteInvalidateNiagaraCachedScripts(const TArray< FString >& Args)
 		}
 		else if (SourceControlState->IsCheckedOutOther())
 		{
-			UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is already checked out by someone else\n(Unreal revision control needs to be fixed to allow multiple checkout.)");
+			UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is already checked out by someone else\n(Lore needs to be fixed to allow multiple checkout.)");
 			return;
 		}
 		else if (SourceControlState->IsDeleted())
@@ -1170,10 +1175,6 @@ void FNiagaraEditorModule::OnPreExit()
 	
 	INiagaraDataInterfaceNodeActionProvider::Unregister<UNiagaraDataInterfaceDataChannelWrite>();
 	INiagaraDataInterfaceNodeActionProvider::Unregister<UNiagaraDataInterfaceDataChannelRead>();
-
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-	AssetRegistry.OnFilesLoaded().Remove(AssetRegistryOnLoadCompleteHandle);
 
 	TempPackage->RemoveFromRoot();
 	TempPackage = nullptr;
@@ -1728,6 +1729,7 @@ void FNiagaraEditorModule::StartupModule()
 	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataChannelWrite, FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite>();
 	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataChannelRead, FNiagaraDataInterfaceNodeActionProvider_DataChannelRead>();
 	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataTable, FNiagaraDataInterfaceNodeActionProvider_DataTable>();
+	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceRibbon, FNiagaraDataInterfaceNodeActionProvider_Ribbon>();
 
 	FAssetCompilingManager::Get().RegisterManager(&FNiagaraSystemCompilingManager::Get());
 	ILevelSequenceModule& LevelSequenceModule = FModuleManager::LoadModuleChecked<ILevelSequenceModule>("LevelSequence");
@@ -1949,10 +1951,6 @@ void FNiagaraEditorModule::OnPostEngineInit()
 	Debugger->Init();
 	SNiagaraDebugger::RegisterTabSpawner();
 #endif
-
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-	AssetRegistryOnLoadCompleteHandle = AssetRegistry.OnFilesLoaded().AddRaw(this, &FNiagaraEditorModule::OnAssetRegistryLoadComplete);
 }
 
 void FNiagaraEditorModule::OnDeviceProfileManagerUpdated()
@@ -1971,6 +1969,24 @@ void FNiagaraEditorModule::OnPreviewPlatformChanged(EShaderPlatform NewShaderPla
 		UNiagaraSystem* System = *It;
 		check(System);
 		System->UpdateScalability();
+	}
+
+	// Resolve the ITargetPlatform for the new preview platform and propagate to any open
+	// scalability view models that have cook-pruning preview enabled.
+	FName PreviewPlatformName;
+	const ITargetPlatform* PreviewTargetPlatform = nullptr;
+	if (GEditor && GEditor->GetPreviewPlatformName(PreviewPlatformName) && !PreviewPlatformName.IsNone())
+	{
+		PreviewTargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PreviewPlatformName.ToString());
+	}
+
+	for (TObjectIterator<UNiagaraSystemScalabilityViewModel> It; It; ++It)
+	{
+		UNiagaraSystemScalabilityViewModel* ScalabilityVM = *It;
+		if (ScalabilityVM && ScalabilityVM->IsValid())
+		{
+			ScalabilityVM->OnGlobalPreviewPlatformChanged(PreviewTargetPlatform);
+		}
 	}
 }
 
@@ -2437,7 +2453,7 @@ void FNiagaraEditorModule::RegisterSettings()
 	if (SettingsModule != nullptr)
 	{
 		SequencerSettings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(TEXT("NiagaraSequenceEditor"));
-		SequencerSettings->SetStopPlayingWhenJumpingToStartOrEnd(true);
+		SequencerSettings->SetStopPlaybackOnScrubOrJump(true);
 
 		SettingsModule->RegisterSettings("Editor", "ContentEditors", "NiagaraSequenceEditor",
 			LOCTEXT("NiagaraSequenceEditorSettingsName", "Niagara Sequence Editor"),
@@ -2700,33 +2716,6 @@ void FNiagaraEditorModule::RegisterDefaultStackObjectCustomizations()
 {
 	StackObjectCustomizationRegistry.RegisterStackObjectCustomization(*UNiagaraStatelessModule_DynamicMaterialParameters::StaticClass(),
 		FNiagaraStackObjectCustomizationRegistry::FOnGetStackObjectCustomizationInstance::CreateStatic(&FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::MakeInstance));
-}
-
-void FNiagaraEditorModule::OnAssetRegistryLoadComplete()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FNiagaraEditorModule::OnAssetRegistryLoadComplete);
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-	AssetRegistry.OnFilesLoaded().Remove(AssetRegistryOnLoadCompleteHandle);
-
-	check(AssetRegistry.IsLoadingAssets() == false);
-	// NDC is only for when running in the Editor with UI
-	if (!IsRunningCookCommandlet())
-	{
-		IAssetTools& AssetTools = IAssetTools::Get();
-
-		//Ensure All Data Channel Assets are loaded and available for use in editor.
-		TArray<FAssetData> AllDataChannels;
-		AssetRegistry.GetAssetsByClass(UNiagaraDataChannelAsset::StaticClass()->GetClassPathName(), AllDataChannels);
-		for (const FAssetData& DataChannelAsset : AllDataChannels)
-		{
-			if (AssetTools.IsAssetVisible(DataChannelAsset, true))
-			{
-				DataChannelAsset.GetAsset();
-			}
-		}
-	}
 }
 
 void FNiagaraEditorModule::OnAssetsPreDelete(const TArray<UObject*>& Objects)

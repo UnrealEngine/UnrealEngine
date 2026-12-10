@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMDeveloperTypeUtils.h"
 
@@ -208,7 +209,7 @@ FEdGraphPinType RigVMTypeUtils::PinTypeFromRigVMVariableDescription(
 	return PinType;
 }
 
-FEdGraphPinType RigVMTypeUtils::SubPinType(const FEdGraphPinType& InPinType, const FString& InSegmentPath)
+FEdGraphPinType RigVMTypeUtils::SubPinType(const FEdGraphPinType& InPinType, FStringView InSegmentPath)
 {
 	FEdGraphPinType Result;
 	if (InSegmentPath.IsEmpty())
@@ -221,13 +222,13 @@ FEdGraphPinType RigVMTypeUtils::SubPinType(const FEdGraphPinType& InPinType, con
 		if (UStruct* Struct = Cast<UStruct>(InPinType.PinSubCategoryObject))
 		{
 			int32 PartIndex = 0; 
-			TArray<FString> Parts;
+			TArray<FStringView> Parts;
 			if (!URigVMPin::SplitPinPath(InSegmentPath, Parts))
 			{
 				Parts.Add(InSegmentPath);
 			}
 			
-			FProperty* Property = Struct->FindPropertyByName(*Parts[PartIndex++]);
+			FProperty* Property = Struct->FindPropertyByName(FName(Parts[PartIndex++]));
 			while (PartIndex < Parts.Num() && Property != nullptr)
 			{
 				if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
@@ -240,7 +241,7 @@ FEdGraphPinType RigVMTypeUtils::SubPinType(const FEdGraphPinType& InPinType, con
 				if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 				{
 					Struct = StructProperty->Struct;
-					Property = Struct->FindPropertyByName(*Parts[PartIndex++]);
+					Property = Struct->FindPropertyByName(FName(Parts[PartIndex++]));
 					continue;
 				}
 
@@ -378,7 +379,7 @@ bool RigVMTypeUtils::CPPTypeFromPinType(const FEdGraphPinType& InPinType, FStrin
 	{
 		if (UEnum* Enum = Cast<UEnum>(InPinType.PinSubCategoryObject))
 		{
-			OutCPPType = Prefix + Enum->GetFName().ToString() + Suffix;
+			OutCPPType = Prefix + CPPTypeFromEnum(Enum) + Suffix;
 			*OutCPPTypeObject = Enum;
 		}
 		else
@@ -456,15 +457,15 @@ bool RigVMTypeUtils::AreCompatible(const FName& InCPPTypeA, UObject* InCPPTypeOb
 	return AreCompatible(PinTypeFromCPPType(InCPPTypeA, InCPPTypeObjectA), PinTypeFromCPPType(InCPPTypeB, InCPPTypeObjectB));
 }
 
-bool RigVMTypeUtils::AreCompatible(const FRigVMExternalVariable& InTypeA, const FRigVMExternalVariable& InTypeB, const FString& InSegmentPathA, const FString& InSegmentPathB)
+bool RigVMTypeUtils::AreCompatible(const FRigVMExternalVariable& InTypeA, const FRigVMExternalVariable& InTypeB, FStringView InSegmentPathA, const FStringView InSegmentPathB)
 {
 	return AreCompatible(PinTypeFromExternalVariable(InTypeA), PinTypeFromExternalVariable(InTypeB), InSegmentPathA, InSegmentPathB);
 }
 
-bool RigVMTypeUtils::AreCompatible(const FEdGraphPinType& InTypeA, const FEdGraphPinType& InTypeB, const FString& InSegmentPathA, const FString& InSegmentPathB)
+bool RigVMTypeUtils::AreCompatible(const FEdGraphPinType& InTypeA, const FEdGraphPinType& InTypeB, FStringView InSegmentPathA, FStringView InSegmentPathB)
 {
-	FEdGraphPinType SubPinTypeA = SubPinType(InTypeA, InSegmentPathA);
-	FEdGraphPinType SubPinTypeB = SubPinType(InTypeB, InSegmentPathB);
+	const FEdGraphPinType SubPinTypeA = SubPinType(InTypeA, InSegmentPathA);
+	const FEdGraphPinType SubPinTypeB = SubPinType(InTypeB, InSegmentPathB);
 
 	// We allow connections between floats and doubles, while EdGraphSchema_K2 does not
 	// Every other case is evaluated by UEdGraphSchema_K2::ArePinTypesCompatible

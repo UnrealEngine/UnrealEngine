@@ -10,25 +10,22 @@
 #include "DerivedDataCacheKeyFilter.h"
 #include "DerivedDataCacheMethod.h"
 #include "DerivedDataCachePrivate.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStore.h"
+#include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataSerialization.h"
 #include "DerivedDataValue.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/StructuredLog.h"
-#include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Optional.h"
-#include "Misc/Parse.h"
-#include "Misc/Zip.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
-#include "String/Find.h"
 #include "Tasks/Pipe.h"
 #include "Tasks/Task.h"
 #include "Templates/Invoke.h"
@@ -36,17 +33,42 @@
 namespace UE::DerivedData
 {
 
-static constexpr uint64 GCacheReplayCompressionBlockSize = 256 * 1024;
-
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FCacheStoreReplayWriter final : public ICacheReplayWriter
 {
 public:
 	explicit FCacheStoreReplayWriter(const TCHAR* Path, uint64 CompressionBlockSize)
+		: ReplayPath(Path)
 	{
-		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(Path, FILEWRITE_NoFail));
+	#if WITH_EDITOR
+		if (const int32 WorkerId = UE::GetMultiprocessId())
+		{
+			// Workers write to their own file that the main process merges when its writer is destroyed.
+			ReplayPath.Appendf(TEXT(".worker%d.tmp"), WorkerId);
+		}
+		else
+		{
+			WorkerCreatedHandle = FCoreDelegates::OnMultiprocessWorkerCreated.AddRaw(this, &FCacheStoreReplayWriter::WorkerCreated);
+			WorkerDetachedHandle = FCoreDelegates::OnMultiprocessWorkerDetached.AddRaw(this, &FCacheStoreReplayWriter::WorkerDetached);
+		}
+	#endif // WITH_EDITOR
+
+		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*ReplayPath, FILEWRITE_NoFail));
 		Writer = CreateReplayArchiveWriter(MoveTemp(Ar), CompressionBlockSize);
+		UE_LOGFMT(LogDerivedDataCache, Display, "Replay: Saving cache replay to '{ReplayPath}'", ReplayPath);
+	}
+
+	~FCacheStoreReplayWriter() final
+	{
+	#if WITH_EDITOR
+		if (!UE::GetMultiprocessId())
+		{
+			FCoreDelegates::OnMultiprocessWorkerDetached.Remove(WorkerDetachedHandle);
+			FCoreDelegates::OnMultiprocessWorkerCreated.Remove(WorkerCreatedHandle);
+			MergeWorkerReplays();
+		}
+	#endif // WITH_EDITOR
 	}
 
 private:
@@ -62,86 +84,54 @@ private:
 		Writer->SerializeBatch(Batch);
 	}
 
-	TUniquePtr<ICacheReplayWriter> Writer;
-};
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FCacheStoreReplay final : public ILegacyCacheStore
-{
-public:
-	FCacheStoreReplay(
-		ILegacyCacheStore* InnerCache,
-		FCacheKeyFilter KeyFilter,
-		FCacheMethodFilter MethodFilter,
-		FString&& ReplayPath,
-		uint64 CompressionBlockSize = 0);
-
-	~FCacheStoreReplay();
-
-	void Put(
-		TConstArrayView<FCachePutRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCachePutComplete&& OnComplete) final;
-	void Get(
-		TConstArrayView<FCacheGetRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetComplete&& OnComplete) final;
-	void PutValue(
-		TConstArrayView<FCachePutValueRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCachePutValueComplete&& OnComplete) final;
-	void GetValue(
-		TConstArrayView<FCacheGetValueRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetValueComplete&& OnComplete) final;
-	void GetChunks(
-		TConstArrayView<FCacheGetChunkRequest> Requests,
-		IRequestOwner& Owner,
-		FOnCacheGetChunkComplete&& OnComplete) final;
-
-	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
-	{
-		InnerCache->LegacyStats(OutNode);
-	}
-
-	void SetReader(FCacheReplayReader&& Reader)
-	{
-		ReplayReader = MoveTemp(Reader);
-	}
-
-	ICacheStore* GetInnerCache() const
-	{
-		return InnerCache;
-	}
-
-	template <typename RequestType>
-	void SerializeRequests(
-		TConstArrayView<RequestType> Requests,
-		TConstArrayView<TCacheResponseFor<RequestType>> Responses,
-		ECacheMethod Method,
-		EPriority Priority);
-
-private:
-	void WriteBinaryToArchive(const FCompositeBuffer& RawBinary);
-	void WriteToArchive(FCbWriter& Writer);
-	void FlushToArchive();
-
-	ILegacyCacheStore* InnerCache;
-	FCacheKeyFilter KeyFilter;
-	FCacheMethodFilter MethodFilter;
-	FString ReplayPath;
-	TUniquePtr<FCacheStoreReplayWriter> ReplayWriter;
-	TOptional<FCacheReplayReader> ReplayReader;
-
 #if WITH_EDITOR
-private:
 	// Support for multi-process replay merging.
 
-	void WorkerCreated(const FMultiprocessCreatedContext& Context);
-	void WorkerDetached(const FMultiprocessDetachedContext& Context);
-	void MergeWorkerReplays();
+	void WorkerCreated(const FMultiprocessCreatedContext& Context)
+	{
+		WorkerIdToState.FindOrAdd(Context.Id) = true;
+	}
 
+	void WorkerDetached(const FMultiprocessDetachedContext& Context)
+	{
+		if (!Context.bAbnormalDetach)
+		{
+			WorkerIdToState.FindOrAdd(Context.Id) = false;
+		}
+	}
+
+	void MergeWorkerReplays()
+	{
+		if (WorkerIdToState.IsEmpty())
+		{
+			return;
+		}
+		FCacheReplayForwardingReader ForwardReplay(*this);
+		for (const TPair<int32, bool> Worker : WorkerIdToState)
+		{
+			const int32 WorkerId = Worker.Key;
+			FString WorkerReplayPath = ReplayPath;
+			WorkerReplayPath.Appendf(TEXT(".worker%d.tmp"), WorkerId);
+			if (Worker.Value)
+			{
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"Replay: Skipped replay file '%ls' because its worker has not detached.", *WorkerReplayPath);
+				continue;
+			}
+			if (ReadReplayFromFile(ForwardReplay, *WorkerReplayPath))
+			{
+				IFileManager::Get().Delete(*WorkerReplayPath);
+				UE_LOGF(LogDerivedDataCache, Display,
+					"Replay: Merged replay file '%ls' from a worker process.", *WorkerReplayPath);
+			}
+		}
+	}
+#endif // WITH_EDITOR
+
+	FString ReplayPath;
+	TUniquePtr<ICacheReplayWriter> Writer;
+
+#if WITH_EDITOR
 	FDelegateHandle WorkerCreatedHandle;
 	FDelegateHandle WorkerDetachedHandle;
 	/** Value tracks whether the worker is attached. */
@@ -149,239 +139,10 @@ private:
 #endif // WITH_EDITOR
 };
 
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-template <typename RequestType>
-struct TCacheStoreReplayBatch
+TNotNull<TUniquePtr<ICacheReplayWriter>> CreateReplayFileWriter(const TCHAR* Path, uint64 CompressionBlockSize)
 {
-	using FRequest = RequestType;
-	using FResponse = TCacheResponseFor<FRequest>;
-	using FOnComplete = TCacheOnCompleteFor<FRequest>;
-
-	ICacheReplayWriter& ReplayWriter;
-	const FCacheKeyFilter& KeyFilter;
-	const TArray<FRequest> Requests;
-	TArray<FResponse> Responses;
-	FOnComplete OnComplete;
-	std::atomic<int32> ActiveRequests;
-	EPriority Priority;
-
-	explicit TCacheStoreReplayBatch(
-		ICacheStore& InCacheStore,
-		ICacheReplayWriter& InReplayWriter,
-		const FCacheKeyFilter& InKeyFilter,
-		TConstArrayView<FRequest> InRequests,
-		IRequestOwner& Owner,
-		FOnComplete&& InOnComplete)
-		: ReplayWriter(InReplayWriter)
-		, KeyFilter(InKeyFilter)
-		, Requests(InRequests)
-		, OnComplete(MoveTemp(InOnComplete))
-		, ActiveRequests(Requests.Num())
-		, Priority(Owner.GetPriority())
-	{
-		Responses.SetNumUninitialized(ActiveRequests);
-
-		TArray<FRequest, TInlineAllocator<16>> ModifiedRequests(Requests);
-		int32 Index = 0;
-		for (FRequest& Request : ModifiedRequests)
-		{
-			Request.UserData = Index++;
-		}
-
-		(InCacheStore.*CacheStoreFunctionFor<FRequest>)(ModifiedRequests, Owner, [this](FResponse&& Response)
-		{
-			const int32 Index = int32(Response.UserData);
-			Response.UserData = Requests[Index].UserData;
-			new(&Responses[Index]) FResponse(Response);
-
-			OnComplete(MoveTemp(Response));
-
-			if (ActiveRequests.fetch_sub(1, std::memory_order_acq_rel) == 1)
-			{
-				TArray<FRequest, TInlineAllocator<16>> ReplayRequests;
-				TArray<FResponse, TInlineAllocator<16>> ReplayResponses;
-				for (const auto& Pair : Zip(Requests, Responses))
-				{
-					if (KeyFilter.IsMatch(GetCacheKey(Pair.template Get<0>())))
-					{
-						ReplayRequests.Add(Pair.template Get<0>());
-						ReplayResponses.Add(Pair.template Get<1>());
-					}
-				}
-				ReplayWriter.Write(ReplayRequests, ReplayResponses, Priority);
-				delete this;
-			}
-		});
-	}
-};
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FCacheStoreReplay::FCacheStoreReplay(
-	ILegacyCacheStore* InInnerCache,
-	FCacheKeyFilter InKeyFilter,
-	FCacheMethodFilter InMethodFilter,
-	FString&& InReplayPath,
-	uint64 CompressionBlockSize)
-	: InnerCache(InInnerCache)
-	, KeyFilter(MoveTemp(InKeyFilter))
-	, MethodFilter(MoveTemp(InMethodFilter))
-	, ReplayPath(MoveTemp(InReplayPath))
-{
-	if (!ReplayPath.IsEmpty())
-	{
-	#if WITH_EDITOR
-		if (const int32 WorkerId = UE::GetMultiprocessId())
-		{
-			ReplayPath.Appendf(TEXT(".worker%d.tmp"), WorkerId);
-		}
-		else
-		{
-			FCoreDelegates::OnMultiprocessWorkerCreated.AddRaw(this, &FCacheStoreReplay::WorkerCreated);
-			FCoreDelegates::OnMultiprocessWorkerDetached.AddRaw(this, &FCacheStoreReplay::WorkerDetached);
-		}
-	#endif // WITH_EDITOR
-		ReplayWriter = MakeUnique<FCacheStoreReplayWriter>(*ReplayPath, CompressionBlockSize);
-		UE_LOGFMT(LogDerivedDataCache, Display, "Replay: Saving cache replay to '{ReplayPath}'", ReplayPath);
-	}
+	return MakeUnique<FCacheStoreReplayWriter>(Path, CompressionBlockSize);
 }
-
-FCacheStoreReplay::~FCacheStoreReplay()
-{
-	delete InnerCache;
-	
-#if WITH_EDITOR
-	if (!UE::GetMultiprocessId())
-	{
-		FCoreDelegates::OnMultiprocessWorkerDetached.Remove(WorkerDetachedHandle);
-		FCoreDelegates::OnMultiprocessWorkerCreated.Remove(WorkerCreatedHandle);
-		MergeWorkerReplays();
-	}
-#endif // WITH_EDITOR
-}
-
-void FCacheStoreReplay::Put(
-	const TConstArrayView<FCachePutRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCachePutComplete&& OnComplete)
-{
-	const auto IsKeyMatch = [this](const FCachePutRequest& Request) { return KeyFilter.IsMatch(Request.Record.GetKey()); };
-	if (ReplayWriter && MethodFilter.IsMatch(ECacheMethod::Put) && Algo::AnyOf(Requests, IsKeyMatch))
-	{
-		new TCacheStoreReplayBatch(*InnerCache, *ReplayWriter, KeyFilter, Requests, Owner, MoveTemp(OnComplete));
-	}
-	else
-	{
-		InnerCache->Put(Requests, Owner, MoveTemp(OnComplete));
-	}
-}
-
-void FCacheStoreReplay::Get(
-	const TConstArrayView<FCacheGetRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCacheGetComplete&& OnComplete)
-{
-	const auto IsKeyMatch = [this](const FCacheGetRequest& Request) { return KeyFilter.IsMatch(Request.Key); };
-	if (ReplayWriter && MethodFilter.IsMatch(ECacheMethod::Get) && Algo::AnyOf(Requests, IsKeyMatch))
-	{
-		new TCacheStoreReplayBatch(*InnerCache, *ReplayWriter, KeyFilter, Requests, Owner, MoveTemp(OnComplete));
-	}
-	else
-	{
-		InnerCache->Get(Requests, Owner, MoveTemp(OnComplete));
-	}
-}
-
-void FCacheStoreReplay::PutValue(
-	const TConstArrayView<FCachePutValueRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCachePutValueComplete&& OnComplete)
-{
-	const auto IsKeyMatch = [this](const FCachePutValueRequest& Request) { return KeyFilter.IsMatch(Request.Key); };
-	if (ReplayWriter && MethodFilter.IsMatch(ECacheMethod::PutValue) && Algo::AnyOf(Requests, IsKeyMatch))
-	{
-		new TCacheStoreReplayBatch(*InnerCache, *ReplayWriter, KeyFilter, Requests, Owner, MoveTemp(OnComplete));
-	}
-	else
-	{
-		InnerCache->PutValue(Requests, Owner, MoveTemp(OnComplete));
-	}
-}
-
-void FCacheStoreReplay::GetValue(
-	const TConstArrayView<FCacheGetValueRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCacheGetValueComplete&& OnComplete)
-{
-	const auto IsKeyMatch = [this](const FCacheGetValueRequest& Request) { return KeyFilter.IsMatch(Request.Key); };
-	if (ReplayWriter && MethodFilter.IsMatch(ECacheMethod::GetValue) && Algo::AnyOf(Requests, IsKeyMatch))
-	{
-		new TCacheStoreReplayBatch(*InnerCache, *ReplayWriter, KeyFilter, Requests, Owner, MoveTemp(OnComplete));
-	}
-	else
-	{
-		InnerCache->GetValue(Requests, Owner, MoveTemp(OnComplete));
-	}
-}
-
-void FCacheStoreReplay::GetChunks(
-	const TConstArrayView<FCacheGetChunkRequest> Requests,
-	IRequestOwner& Owner,
-	FOnCacheGetChunkComplete&& OnComplete)
-{
-	const auto IsKeyMatch = [this](const FCacheGetChunkRequest& Request) { return KeyFilter.IsMatch(Request.Key); };
-	if (ReplayWriter && MethodFilter.IsMatch(ECacheMethod::GetChunks) && Algo::AnyOf(Requests, IsKeyMatch))
-	{
-		new TCacheStoreReplayBatch(*InnerCache, *ReplayWriter, KeyFilter, Requests, Owner, MoveTemp(OnComplete));
-	}
-	else
-	{
-		InnerCache->GetChunks(Requests, Owner, MoveTemp(OnComplete));
-	}
-}
-
-#if WITH_EDITOR
-void FCacheStoreReplay::WorkerCreated(const FMultiprocessCreatedContext& Context)
-{
-	WorkerIdToState.FindOrAdd(Context.Id) = true;
-}
-
-void FCacheStoreReplay::WorkerDetached(const FMultiprocessDetachedContext& Context)
-{
-	if (!Context.bAbnormalDetach)
-	{
-		WorkerIdToState.FindOrAdd(Context.Id) = false;
-	}
-}
-
-void FCacheStoreReplay::MergeWorkerReplays()
-{
-	if (WorkerIdToState.IsEmpty())
-	{
-		return;
-	}
-	FCacheReplayForwardingReader ForwardReplay(*ReplayWriter);
-	for (const TPair<int32, bool> Worker : WorkerIdToState)
-	{
-		const int32 WorkerId = Worker.Key;
-		FString WorkerReplayPath = ReplayPath;
-		WorkerReplayPath.Appendf(TEXT(".worker%d.tmp"), WorkerId);
-		if (Worker.Value)
-		{
-			UE_LOGF(LogDerivedDataCache, Warning,
-				"Replay: Skipped replay file '%ls' because its worker has not detached.", *WorkerReplayPath);
-			continue;
-		}
-		if (ReadReplayFromFile(ForwardReplay, *WorkerReplayPath))
-		{
-			IFileManager::Get().Delete(*WorkerReplayPath);
-			UE_LOGF(LogDerivedDataCache, Display,
-				"Replay: Merged replay file '%ls' from a worker process.", *WorkerReplayPath);
-		}
-	}
-}
-#endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -635,7 +396,7 @@ void FCacheReplayArchiveWriter::FlushCompressedBinaryToArchive()
 	}
 }
 
-TUniquePtr<ICacheReplayWriter> CreateReplayArchiveWriter(TNotNull<TUniquePtr<FArchive>> Ar, uint64 CompressionBlockSize)
+TNotNull<TUniquePtr<ICacheReplayWriter>> CreateReplayArchiveWriter(TNotNull<TUniquePtr<FArchive>> Ar, uint64 CompressionBlockSize)
 {
 	return MakeUnique<FCacheReplayArchiveWriter>(MoveTemp(Ar), CompressionBlockSize);
 }
@@ -818,7 +579,7 @@ public:
 	static_assert(uint8(EPriority::Highest) == 4);
 	static_assert(uint8(EPriority::Blocking) == 5);
 
-	ILegacyCacheStore* TargetCache = nullptr;
+	ICache* TargetCache = nullptr;
 	FCacheKeyFilter KeyFilter;
 	FCacheMethodFilter MethodFilter;
 	ECachePolicy PolicyFlagsToAdd = ECachePolicy::None;
@@ -950,7 +711,7 @@ bool FCacheReplayReader::FState::DispatchRequests(const TConstArrayView<RequestT
 		{
 			// Owners with non-blocking priority can execute the request directly because it will be async.
 			FRequestBarrier Barrier(Owner);
-			Invoke(CacheStoreFunctionFor<RequestType>, TargetCache, FilteredRequests, Owner, [](TCacheResponseFor<RequestType>&&){});
+			Invoke(CacheFunctionFor<RequestType>, TargetCache, FilteredRequests, Owner, [](TCacheResponseFor<RequestType>&&){});
 		}
 		else
 		{
@@ -958,7 +719,7 @@ bool FCacheReplayReader::FState::DispatchRequests(const TConstArrayView<RequestT
 			BlockingTasks.Add(Tasks::Launch(TEXT("CacheReplayTask"), [this, Requests = MoveTemp(FilteredRequests)]
 			{
 				FRequestOwner BlockingOwner(EPriority::Blocking);
-				Invoke(CacheStoreFunctionFor<RequestType>, TargetCache, Requests, BlockingOwner, [](TCacheResponseFor<RequestType>&&){});
+				Invoke(CacheFunctionFor<RequestType>, TargetCache, Requests, BlockingOwner, [](TCacheResponseFor<RequestType>&&){});
 				BlockingOwner.Wait();
 			}));
 		}
@@ -1018,7 +779,7 @@ bool FCacheReplayReader::FState::ReadFromObject(const FCbObjectView Object)
 	return SerializeBatch(Object);
 }
 
-FCacheReplayReader::FCacheReplayReader(ILegacyCacheStore* const TargetCache)
+FCacheReplayReader::FCacheReplayReader(ICache* const TargetCache)
 	: State(MakePimpl<FState>())
 {
 	State->TargetCache = TargetCache;
@@ -1077,137 +838,6 @@ void FCacheReplayReader::SetPriorityOverride(EPriority Priority)
 	{
 		Owner.SetPriority(Priority);
 	}
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-static FCacheMethodFilter ParseReplayMethodFilter(const TCHAR* const CommandLine)
-{
-	FCacheMethodFilter MethodFilter;
-	FString MethodNames;
-	if (FParse::Value(CommandLine, TEXT("-DDC-ReplayMethods="), MethodNames))
-	{
-		MethodFilter = FCacheMethodFilter::Parse(MethodNames);
-	}
-	return MethodFilter;
-}
-
-static FCacheKeyFilter ParseReplayKeyFilter(const TCHAR* const CommandLine)
-{
-	const bool bDefaultMatch =
-		String::FindFirst(CommandLine, TEXT("-DDC-ReplayTypes="), ESearchCase::IgnoreCase) == INDEX_NONE &&
-		String::FindFirst(CommandLine, TEXT("-DDC-ReplayKeys="), ESearchCase::IgnoreCase) == INDEX_NONE;
-	float DefaultRate = bDefaultMatch ? 100.0f : 0.0f;
-	FParse::Value(CommandLine, TEXT("-DDC-ReplayRate="), DefaultRate);
-
-	FCacheKeyFilter KeyFilter = FCacheKeyFilter::Parse(CommandLine, TEXT("-DDC-ReplayTypes="), TEXT("-DDC-ReplayKeys="), DefaultRate);
-
-	uint32 Salt;
-	if (FParse::Value(CommandLine, TEXT("-DDC-ReplaySalt="), Salt))
-	{
-		if (Salt == 0)
-		{
-			UE_LOGF(LogDerivedDataCache, Warning,
-				"Replay: Ignoring salt of 0. The salt must be a positive integer.");
-		}
-		else
-		{
-			KeyFilter.SetSalt(Salt);
-		}
-	}
-
-	UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
-		"Replay: Using salt -DDC-ReplaySalt=%u to filter cache keys to replay.", KeyFilter.GetSalt());
-
-	return KeyFilter;
-}
-
-static void ParseReplayPolicyTransform(const TCHAR* const CommandLine, FCacheReplayReader& Reader)
-{
-	ECachePolicy FlagsToAdd = ECachePolicy::None;
-	FString FlagNamesToAdd;
-	if (FParse::Value(CommandLine, TEXT("-DDC-ReplayLoadAddPolicy="), FlagNamesToAdd))
-	{
-		TryLexFromString(FlagsToAdd, FlagNamesToAdd);
-	}
-
-	ECachePolicy FlagsToRemove = ECachePolicy::None;
-	FString FlagNamesToRemove;
-	if (FParse::Value(CommandLine, TEXT("-DDC-ReplayLoadRemovePolicy="), FlagNamesToRemove))
-	{
-		TryLexFromString(FlagsToRemove, FlagNamesToRemove);
-	}
-
-	Reader.SetPolicyTransform(FlagsToAdd, FlagsToRemove);
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner& Owner)
-{
-	const TCHAR* const CommandLine = FCommandLine::Get();
-	const bool bHasReplayLoad = String::FindFirst(CommandLine, TEXT("-DDC-ReplayLoad=")) != INDEX_NONE;
-
-	FString ReplaySavePath;
-	if (!FParse::Value(CommandLine, TEXT("-DDC-ReplaySave="), ReplaySavePath) && !bHasReplayLoad)
-	{
-		return nullptr;
-	}
-
-	ILegacyCacheStore* ReplayTarget = InnerCache;
-	FCacheStoreReplay* ReplayStore = nullptr;
-
-	const FCacheKeyFilter KeyFilter = ParseReplayKeyFilter(CommandLine);
-	const FCacheMethodFilter MethodFilter = ParseReplayMethodFilter(CommandLine);
-
-	if (!ReplaySavePath.IsEmpty())
-	{
-		// Create the replay cache store to save requests that pass the filters.
-		const uint64 BlockSize = FParse::Param(CommandLine, TEXT("DDC-ReplayNoCompress")) ? 0 : GCacheReplayCompressionBlockSize;
-		ReplayTarget = ReplayStore = new FCacheStoreReplay(InnerCache, KeyFilter, MethodFilter, MoveTemp(ReplaySavePath), BlockSize);
-	}
-	else
-	{
-		// Create a replay store to own the reader without saving a new replay.
-		ReplayStore = new FCacheStoreReplay(InnerCache, {}, {}, {}, {});
-	}
-
-	// Load every cache replay file that was requested on the command line.
-	if (bHasReplayLoad)
-	{
-		FCacheReplayReader Reader(ReplayTarget);
-		Reader.SetKeyFilter(KeyFilter);
-		Reader.SetMethodFilter(MethodFilter);
-		ParseReplayPolicyTransform(CommandLine, Reader);
-
-		EPriority ReplayLoadPriority = EPriority::Lowest;
-		FString ReplayLoadPriorityName;
-		if (FParse::Value(CommandLine, TEXT("-DDC-ReplayLoadPriority="), ReplayLoadPriorityName) &&
-			TryLexFromString(ReplayLoadPriority, ReplayLoadPriorityName))
-		{
-			Reader.SetPriorityOverride(ReplayLoadPriority);
-		}
-
-		const TCHAR* Tokens = CommandLine;
-		for (FString Token; FParse::Token(Tokens, Token, /*UseEscape*/ false);)
-		{
-			FString ReplayLoadPath;
-			if (FParse::Value(*Token, TEXT("-DDC-ReplayLoad="), ReplayLoadPath))
-			{
-				UE_LOGF(LogDerivedDataCache, Display, "Replay: Loading cache replay from '%ls'", *ReplayLoadPath);
-				Reader.ReadFromFileAsync(*ReplayLoadPath, Owner);
-			}
-		}
-
-		if (FParse::Param(CommandLine, TEXT("DDC-ReplayLoadSync")))
-		{
-			Reader.WaitForAsyncReads();
-		}
-
-		ReplayStore->SetReader(MoveTemp(Reader));
-	}
-
-	return ReplayStore;
 }
 
 } // UE::DerivedData

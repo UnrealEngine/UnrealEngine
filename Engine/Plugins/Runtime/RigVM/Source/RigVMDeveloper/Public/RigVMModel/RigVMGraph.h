@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,6 +39,10 @@ public:
 	UE_API URigVMGraph();
 
 	UE_API virtual void PostLoad() override;
+
+#if WITH_EDITOR
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+#endif
 
 	// Returns all of the Nodes within this Graph.
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
@@ -161,7 +166,7 @@ public:
 
 	// Returns the schema class used by this graph
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
-	TSubclassOf<URigVMSchema> GetSchemaClass() const { return SchemaClass; }
+	UE_API TSubclassOf<URigVMSchema> GetSchemaClass() const;
 
 	// Sets the schema class on the graph
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
@@ -181,6 +186,9 @@ public:
 	
 	UE_API TSharedPtr<FRigVMParserAST> GetDiagnosticsAST(bool bForceRefresh = false, TArray<URigVMLink*> InLinksToSkip = TArray<URigVMLink*>());
 	UE_API TSharedPtr<FRigVMParserAST> GetRuntimeAST(const FRigVMParserASTSettings& InSettings = FRigVMParserASTSettings::Optimized(), bool bForceRefresh = false);
+
+	/** The already-built runtime AST, or null - unlike GetRuntimeAST this never builds one, so it is safe mid-edit. */
+	TSharedPtr<FRigVMParserAST> GetCachedRuntimeAST() const { return RuntimeAST; }
 	UE_API void ClearAST(bool bClearDiagnostics = true, bool bClearRuntime = true);
 
 	UE_API virtual uint32 GetStructureHash() const;
@@ -225,6 +233,7 @@ private:
 #if WITH_EDITOR
 	TArray<TSharedPtr<FString>> VariableNames;
 	TArray<TSharedPtr<FString>> ParameterNames;
+	mutable TSet<FName> NodeNames;
 #endif
 
 	UPROPERTY()

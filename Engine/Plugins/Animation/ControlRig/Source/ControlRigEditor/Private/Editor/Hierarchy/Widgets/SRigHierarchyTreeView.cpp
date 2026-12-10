@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SRigHierarchyTreeView.h"
 
@@ -56,6 +57,7 @@ void SRigHierarchyTreeView::Construct(const FArguments& InArgs, const FName& InV
 	SuperArgs.OnMouseButtonClick(Delegates.OnMouseButtonClick);
 	SuperArgs.OnMouseButtonDoubleClick(Delegates.OnMouseButtonDoubleClick);
 	SuperArgs.OnSetExpansionRecursive(Delegates.OnSetExpansionRecursive);
+	SuperArgs.OnIsSelectableOrNavigable(this, &SRigHierarchyTreeView::IsElementSelectable);
 	SuperArgs.HighlightParentNodesForSelection(true);
 	SuperArgs.AllowInvisibleItemSelection(true);  //without this we deselect everything when we filter or we collapse
 	
@@ -179,7 +181,8 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 		{
 			if(const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(InKey.GetElement()))
 			{
-				if(ControlElement->Settings.bIsTransientControl)
+				const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+				if(ControlSettings.bIsTransientControl)
 				{
 					return false;
 				}
@@ -190,11 +193,10 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 	const FRigHierarchyTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 	const bool bSupportsRename = Delegates.OnRenameElement.IsBound();
 
-	const FString FilteredString = Settings.FilterText.ToString();
 	bool bAnyFilteredOut = Delegates.OnRigTreeIsItemVisible.IsBound();
 	if (!bAnyFilteredOut)
 	{
-		bAnyFilteredOut = !FilteredString.IsEmpty() && InKey.IsValid();
+		bAnyFilteredOut = !Settings.FilterText.IsEmpty() && InKey.IsValid();
 	}
 
 	if (!bAnyFilteredOut)
@@ -247,8 +249,8 @@ bool SRigHierarchyTreeView::AddElement(FRigHierarchyKey InKey, FRigHierarchyKey 
 			return FRigHierarchyKey();
 		};
 		
-		FString FilteredStringUnderScores = FilteredString.Replace(TEXT(" "), TEXT("_"));
-		if (!bIsFilteredOut && (InKey.GetName().Contains(FilteredString) || InKey.GetName().Contains(FilteredStringUnderScores)))
+		TextFilter.SetFilterText(Settings.FilterText);
+		if (!bIsFilteredOut && TextFilter.TestTextFilter(FBasicStringFilterExpressionContext(InKey.GetName())))
 		{
 			TSharedPtr<FRigHierarchyTreeElement> NewItem = MakeShared<FRigHierarchyTreeElement>(InKey, SharedThis(this), bSupportsRename, ERigTreeFilterResult::Shown);
 			ElementMap.Add(InKey, NewItem);
@@ -424,9 +426,12 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 						}
 					}
 
-					if (FRigBaseElement* Parent = Hierarchy->GetActiveParent(InElement))
+					// Use the key overload so GetActiveParent resolves through Hierarchy's own
+					// storage — InElement may belong to a different hierarchy (blueprint vs preview rig).
+					const FRigElementKey ActiveParentKey = Hierarchy->GetActiveParent(InElement->GetKey(), false);
+					if (ActiveParentKey.IsValid())
 					{
-						ParentKey = Parent->GetKey();
+						ParentKey = ActiveParentKey;
 					}
 					
 					return ParentKey;
@@ -462,9 +467,14 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 		}
 	}
 
-	for (int32 ComponentIndex = 0; ComponentIndex < InElement->NumComponents(); ComponentIndex++)
+	if (Hierarchy)
 	{
-		AddComponent(InElement->GetComponent(ComponentIndex));
+		const FRigHierarchyStorage& HierarchyStorage = Hierarchy->GetRigHierarchyStorage();
+		const int32 NumElementComponents = Hierarchy->NumComponents(InElement);
+		for(int32 ComponentIndex = 0; ComponentIndex < NumElementComponents; ComponentIndex++)
+		{
+			AddComponent(Hierarchy->GetComponent(InElement, ComponentIndex));
+		}
 	}
 
 	return true;
@@ -944,6 +954,16 @@ TArray<FRigHierarchyKey> SRigHierarchyTreeView::GetSelectedKeys() const
 	return Keys;
 }
 
+bool SRigHierarchyTreeView::IsElementSelectable(TSharedPtr<FRigHierarchyTreeElement> InElement) const
+{
+	if (!InElement.IsValid() || !Delegates.OnRigTreeIsItemVisible.IsBound())
+	{
+		return true;
+	}
+
+	return InElement->FilterResult == ERigTreeFilterResult::Shown;
+}
+
 const TSharedPtr<FRigHierarchyTreeElement>* SRigHierarchyTreeView::FindItemAtPosition(FVector2D InScreenSpacePosition) const
 {
 	if (ItemsPanel.IsValid() && SListView<TSharedPtr<FRigHierarchyTreeElement>>::HasValidItemsSource())
@@ -1082,11 +1102,13 @@ TPair<const FSlateBrush*, FSlateColor> SRigHierarchyItem::GetBrushForElementType
 			{
 				if(const FRigControlElement* Control = InHierarchy->Find<FRigControlElement>(InKey.GetElement()))
 				{
+					const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(Control);
 					FLinearColor ShapeColor = FLinearColor::White;
 					
-					if(Control->Settings.SupportsShape())
+					if(ControlSettings.SupportsShape())
 					{
-						if(Control->Settings.AnimationType == ERigControlAnimationType::ProxyControl)
+						const FRigControlShapeData& ControlShapeData = InHierarchy->GetControlSettingsShapeData(Control);
+						if(ControlSettings.AnimationType == ERigControlAnimationType::ProxyControl)
 						{
 							Brush = ProxyControlBrush;
 						}
@@ -1094,13 +1116,13 @@ TPair<const FSlateBrush*, FSlateColor> SRigHierarchyItem::GetBrushForElementType
 						{
 							Brush = ControlBrush;
 						}
-						ShapeColor = Control->Settings.ShapeColor;
+						ShapeColor = ControlShapeData.ShapeColor;
 					}
 					else
 					{
 						static const FLazyName TypeIcon(TEXT("Kismet.VariableList.TypeIcon"));
 						Brush = FAppStyle::GetBrush(TypeIcon);
-						ShapeColor = GetColorForControlType(Control->Settings.ControlType, Control->Settings.ControlEnum);
+						ShapeColor = GetColorForControlType(ControlSettings.ControlType, ControlSettings.ControlEnum);
 					}
 					
 					// ensure the alpha is always visible

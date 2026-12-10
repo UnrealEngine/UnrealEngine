@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -85,10 +86,15 @@ enum class EAnimDatabaseTransformMode : uint8
 //--------------------------------------------------
 
 /** Class containing all the UAnimDatabase Editor window viewport settings */
-UCLASS()
+UCLASS(BlueprintType)
 class UAnimDatabaseViewportSettings : public UObject
 {
 	GENERATED_BODY()
+
+public:
+
+	/** These objects only exist as editor-only default subobjects, so they must be stripped when cooking */
+	virtual bool IsEditorOnly() const override { return true; }
 
 #if WITH_EDITORONLY_DATA
 
@@ -183,11 +189,15 @@ public:
 public:
 
 	/** Re-orients all ranges so that they start at the scene origin rather than wherever they started in the source data */
-	UPROPERTY(EditAnywhere, Category = "Ranges")
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "!bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bRangesStartAtOrigin = true;
 
+	/** Re-orients all ranges so that they end at the scene origin rather than wherever they ended in the source data */
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "!bRangesStartAtOrigin", HideEditConditionToggle))
+	bool bRangesEndAtOrigin = false;
+
 	/** Offset different ranges away from origin so they can be viewed together */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin || bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bOffsetRanges = true;
 
 	/** Spacing to use for offsetting ranges */
@@ -203,11 +213,11 @@ public:
 	bool bAccumulateRootMotion = false;
 
 	/** Remove root translation when display ranges */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin || bRangesEndAtOrigin", HideEditConditionToggle))
 	bool bDisableRootTranslation = false;
 
 	/** Remove root rotation when display ranges */
-	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "bRangesStartAtOrigin && bDisableRootTranslation", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Ranges", meta = (EditCondition = "(bRangesStartAtOrigin || bRangesEndAtOrigin) && bDisableRootTranslation", HideEditConditionToggle))
 	bool bDisableRootRotation = false;
 
 	/** If to draw the colored range identifier over the character to show which range in the query the animation is from */
@@ -298,12 +308,15 @@ enum class EAnimDatabaseFunctionQueryRanges : uint8
  * This class is used for displaying the query window in the UAnimDatabase UI.
  * The query window is implemented as a details customization of this class.
  */
-UCLASS()
+UCLASS(BlueprintType)
 class UAnimDatabaseQuery : public UObject
 {
 	GENERATED_BODY()
 
 public:
+
+	/** These objects only exist as editor-only default subobjects, so they must be stripped when cooking */
+	virtual bool IsEditorOnly() const override { return true; }
 
 #if WITH_EDITOR
 
@@ -469,7 +482,7 @@ DECLARE_MULTICAST_DELEGATE(FAnimDatabaseOnSkeletonChanged);
  * The number of "Sequences" in this database (as returned by GetSequenceNum()) will be two times the number of entries in "Entries" when the mirror
  * data table is present and valid, otherwise it will be the same as the number of entries.
  */
-UCLASS(MinimalAPI, BlueprintType, Category = "Animation", meta = (DisplayName = "Animation Database"))
+UCLASS(MinimalAPI, BlueprintType, Category = "Animation", meta = (DisplayName = "Animation Database"), HideCategories = (Settings, Query))
 class UAnimDatabase : public UDataAsset
 {
 	GENERATED_BODY()
@@ -813,21 +826,41 @@ public:
 		const UE::Learning::FIndexSet BoneIndices,
 		const TLearningArrayView<1, const FAnimDatabaseFrameAttribute> FrameAttributes = {}) const;
 
+#if WITH_EDITORONLY_DATA
+
 public:
 
 	/** Editor-only object containing the viewport settings for the editor window */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, EditAnywhere, Category = "Settings")
 	TObjectPtr<UAnimDatabaseViewportSettings> ViewportSettings;
 
 	/** Editor-only object containing the query state for the editor window */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, EditAnywhere, Category = "Query")
 	TObjectPtr<UAnimDatabaseQuery> Query;
+
+#endif
+};
+
+//--------------------------------------------------
+
+/** Anim notify state used to annotate a section of an animation with a string (or strings). */
+UCLASS(MinimalAPI, meta = (DisplayName = "Anim Database String Annotation"))
+class UAnimNotifyState_AnimDatabaseStringAnnotation : public UAnimNotifyState
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Annotation")
+	TArray<FString> Annotations;
+
+	UE_API virtual FString GetNotifyName_Implementation() const override;
 };
 
 //--------------------------------------------------
 
 /** Class that can be implemented to perform an operation on an animation database */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseFunction : public UObject
 {
 	GENERATED_BODY()
@@ -855,6 +888,10 @@ class UAnimDatabaseLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
+	/** Makes a python class exposed to AnimDatabase and related systems by setting the appropriate class flags */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
+	static UE_API void ExposePythonClass(UClass* Class);
+
 public:
 
 	/** Gets all the AnimNotify classes present in a given AnimSequence */
@@ -872,6 +909,15 @@ public:
 	/** Gets the times and durations of each AnimNotifyState of the given class, in the given sequence */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
 	static UE_API void GetAnimSequenceAnimNotifyStateTimesAndDurations(TArray<float>& OutTimes, TArray<float>& OutDurations, const TSubclassOf<UAnimNotifyState>& Class, UAnimSequence* AnimSequence);
+
+	/** Creates a new AnimSequence using the given FPoseDataConstView */
+	static UE_API UAnimSequence* CreateAnimSequenceFromPoseData(
+		const FDirectoryPath& Path,
+		const FString& AssetName,
+		const UE::AnimDatabase::FPoseDataConstView& PoseData,
+		USkeleton* Skeleton,
+		const FFrameRate& FrameRate = FFrameRate(60, 1),
+		const bool bShouldTransact = false);
 
 	/** Sets the pose data on a sequence using the given FPoseDataConstView */
 	static UE_API void SetAnimSequencePoseData(
@@ -901,11 +947,41 @@ public:
 	static UE_API void EnableRootMotionAndForceRootLockOnSequences(const TArray<UAnimSequence*>& Sequences);
 	static UE_API void EnableRootMotionAndForceRootLockOnSequencesArrayView(TConstArrayView<UAnimSequence*> Sequences);
 
+	/** Remove the given curves from the sequence */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void RemoveCurveFromSequence(UAnimSequence* AnimSequence, const FName& Curve, const bool bShouldTransact = false);
+
+	/** Remove the given curves from the sequence */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void RemoveCurvesFromSequence(UAnimSequence* AnimSequence, const TArray<FName>& CurveNames, const bool bShouldTransact = false);
+
+	/** Remove the given curves from the given sequences */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void RemoveCurvesFromSequences(const TArray<UAnimSequence*>& Sequences, const TArray<FName>& CurveNames, const bool bShouldTransact = false);
+	static UE_API void RemoveCurvesFromSequencesArrayView(const TArrayView<UAnimSequence* const> Sequences, const TArrayView<const FName> CurveNames, const bool bShouldTransact = false);
+
 public:
 
 	/** Removes all AnimNotifies and AnimNotifyStates from the given frame ranges */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseRemoveNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
+	static UE_API void DatabaseRemoveNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact = false);
+
+	/**
+	 * Removes every notify track which has nothing on it from the animations in the given frame ranges.
+	 *
+	 * A track counts as empty when it has no AnimNotify, AnimNotifyState or sync marker on it, which is all a
+	 * notify track can hold. Notify tracks belong to the whole animation rather than to a range of it, so the
+	 * frame ranges only choose which animations are looked at, not which part of them.
+	 *
+	 * The tracks which remain are re-numbered and every notify and sync marker is pointed at the new index of
+	 * its track. Animations are always left with at least one track, since the editor expects there to be one.
+	 *
+	 * @param Database				Database whose animations should have their empty tracks removed
+	 * @param FrameRanges			Frame ranges selecting which animations to remove empty tracks from
+	 * @param bShouldTransact		If the removal should be undo-able. Every animation is undone in one step.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveEmptyTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact = false);
 
 	/** Exports all AnimNotifies and AnimNotifyStates as JSON */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
@@ -913,7 +989,62 @@ public:
 
 	/** Imports AnimNotifies and AnimNotifyStates from a JSON file */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
-	static UE_API void DatabaseImportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path);
+	static UE_API void DatabaseImportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const bool bShouldTransact = false);
+
+public:
+
+	/**
+	 * Finds the annotations of every string annotation notify state of the given class in the given frame ranges
+	 * of the database. Duplicate and empty annotations are omitted.
+	 *
+	 * @param OutAnnotations		Annotations found
+	 * @param Database				Database to search
+	 * @param FrameRanges			Frame ranges in the database to search
+	 * @param AnnotationClass		Class of annotation notify state to look for
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
+	static UE_API void FindAllStringAnnotations(TArray<FString>& OutAnnotations, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/**
+	 * Finds every string annotation notify state of the given class in the given frame ranges of the database.
+	 * Duplicates are omitted, which can happen when the same animation is covered by more than one range.
+	 *
+	 * @param OutAnnotationNotifies	Annotation notify states found
+	 * @param Database				Database to search
+	 * @param FrameRanges			Frame ranges in the database to search
+	 * @param AnnotationClass		Class of annotation notify state to look for
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DeterminesOutputType = "AnnotationClass", DynamicOutputParam = "OutAnnotationNotifies"))
+	static UE_API void FindAllStringAnnotationNotifies(TArray<UAnimNotifyState_AnimDatabaseStringAnnotation*>& OutAnnotationNotifies, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/**
+	 * Exports every string annotation notify state of the given class in the given frame ranges of the database
+	 * as JSON.
+	 *
+	 * @param Database				Database to export the annotations of
+	 * @param FrameRanges			Frame ranges in the database to export the annotations of
+	 * @param Path					File to write the JSON to
+	 * @param AnnotationClass		Class of annotation notify state to export
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
+	static UE_API void DatabaseExportStringAnnotations(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/**
+	 * Imports annotations from a JSON file written by DatabaseExportStringAnnotations, adding them to the
+	 * animations of the database as notify states of the given class.
+	 *
+	 * Annotations are added rather than replacing what is already on the animations, and only those which fall
+	 * inside the given frame ranges are imported. Entries whose sequence cannot be found in the database are
+	 * skipped with a warning.
+	 *
+	 * @param Database				Database to import the annotations into
+	 * @param FrameRanges			Frame ranges in the database to import annotations for
+	 * @param Path					File to read the JSON from
+	 * @param AnnotationClass		Class of annotation notify state to create for each imported annotation
+	 * @param bShouldTransact		If the import should be undo-able. The whole import is undone in one step.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
+	static UE_API void DatabaseImportStringAnnotations(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass, const bool bShouldTransact = false);
 
 public:
 
@@ -928,6 +1059,21 @@ public:
 	/** Exports the given frame ranges in the database as AnimSequences into the provided path */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath))
 	static UE_API void DatabaseExportAsAnimSequences(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FDirectoryPath& Path, const FString& AssetNameFormatString, const bool bExportMirrored, const bool bShouldTransact = false);
+
+	/**
+	 * Stitches the given frame ranges together into a single new AnimSequence which is the concatenation of all of the animation data of the input
+	 * ranges.
+	 *
+	 * The provided FrameRanges are stitched together in the order they appear in the array, and within each entry in the order the ranges appear in
+	 * the frame range set (i.e. by database entry, then by range within that entry).
+	 *
+	 * The root motion of each range is accumulated so that each range continues on from where the previous range ended, producing a continuous root
+	 * trajectory. The pose discontinuity (when bRemovePoseDiscontinuities is set) and the root motion discontinuity (when
+	 * bRemoveRootDiscontinuities is set) at each stitch are smoothed away using inertialization over the given BlendDuration.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath))
+	static UE_API void DatabaseStitchRanges(UAnimDatabase* Database, const TArray<FAnimDatabaseFrameRanges>& FrameRanges, const FDirectoryPath& Path, const FString& AssetName, const bool bRemoveRootDiscontinuities = true, const bool bRemovePoseDiscontinuities = true, const float BlendDuration = 0.25f, const bool bAddToDatabase = true, const bool bShouldTransact = false);
+	static UE_API void DatabaseStitchRangesFromArrayView(UAnimDatabase* Database, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges, const FDirectoryPath& Path, const FString& AssetName, const bool bRemoveRootDiscontinuities = true, const bool bRemovePoseDiscontinuities = true, const float BlendDuration = 0.25f, const bool bAddToDatabase = true, const bool bShouldTransact = false);
 
 	/** Exports the root motion of given frame ranges in the database as a JSON file */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
@@ -1049,11 +1195,19 @@ public:
 	static UE_API void DatabaseStripUnusedBoneTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact = false);
 
 	/** Uses the provided function to modify the database pose data */
-	static UE_API void DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact = false);
+	static UE_API void DatabaseModifyPoseData(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const TArrayView<const FName> AttributeNames, const TFunctionRef<void(const UE::AnimDatabase::FPoseDataView& InOutPoseData)> Function, const bool bShouldTransact = false);
 
 	/** Makes the given ranges looped in the database */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseMakeLooped(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const float StartEndRatio, const float BlendInTime, const float BlendOutTime, const bool bShouldTransact = false);
+
+	/** Adds a decaying offset to the given ranges so that the end of each range hits the pose of TargetSequence at TargetSequenceTime, blended in over BlendTime */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseBlendToPose(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* TargetSequence, const float TargetSequenceTime, const float BlendTime, const bool bShouldTransact = false);
+
+	/** Adds a decaying offset to the given ranges so that the start of each range hits the pose of TargetSequence at TargetSequenceTime, blended out over BlendTime */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseBlendFromPose(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* TargetSequence, const float TargetSequenceTime, const float BlendTime, const bool bShouldTransact = false);
 
 	/** Patches the given ranges for the provided bones with a simple interpolation */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
@@ -1066,6 +1220,10 @@ public:
 	/** Removes foot ground penetration in the database */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseRemoveFootGroundPenetration(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName LeftToeBone, const FName RightToeBone, const float ToeBoneLength, const float PelvisHeightAdjustment = -1.0f, const FVector LeftKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector RightKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector LeftToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const FVector RightToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const bool bShouldTransact = false);
+
+	/** Removes foot sliding in the database */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveFootSliding(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseFrameRanges& LeftContactRanges, const FAnimDatabaseFrameRanges& RightContactRanges, const FName LeftToeBone, const FName RightToeBone, const float ToeBoneLength, const float PelvisHeightAdjustment = -1.0f, const FVector LeftKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector RightKneeSideVector = FVector(0.0f, 0.0f, +1.0f), const FVector LeftToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const FVector RightToeForwardVector = FVector(-1.0f, 0.0f, 0.0f), const int32 Iterations = 10000, const float Stiffness = 0.25f, const bool bShouldTransact = false);
 
 private:
 
@@ -1202,9 +1360,78 @@ public:
 #endif
 };
 
+/** Function for exporting the string annotations on the given animations as JSON  */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (DisplayName = "Export Annotations Function"))
+class UAnimDatabaseFunction_ExportAnnotations : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Directory to export the annotations to. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (RelativePath))
+	FDirectoryPath ExportDirectory;
+
+	/** File to export annotations as. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString FileName = TEXT("Annotations.json");
+
+	/** Class of annotation notify state to export. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass = UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass();
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for importing string annotations onto the given animations from JSON  */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (DisplayName = "Import Annotations Function"))
+class UAnimDatabaseFunction_ImportAnnotations : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** File to import annotations from. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (RelativePath))
+	FFilePath ImportPath;
+
+	/** Class of annotation notify state to create for each imported annotation. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass = UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass();
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 /** Function for removing AnimNotifies and AnimNotifyStates from the given animations  */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Notifies Function"))
 class UAnimDatabaseFunction_RemoveNotifies : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for removing the notify tracks which have no notifies or sync markers on them  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Empty Tracks Function"))
+class UAnimDatabaseFunction_RemoveEmptyTracks : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
 
@@ -1353,7 +1580,7 @@ public:
 #endif
 };
 
-/** Function for computing the root transform using a fixed offset from the pelvis  */
+/** Function for computing the root transform using a fixed offset from the pelvis */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Root from Pelvis"))
 class UAnimDatabaseFunction_SetRootFromPelvis : public UAnimDatabaseFunction
 {
@@ -1378,6 +1605,14 @@ public:
 	/** If to apply the offset in the local space of the pelvis or the world space */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bApplyInLocalSpace = true;
+
+	/** If to project the root onto the floor */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bProjectOntoFloor = false;
+
+	/** If to use just the first frame pelvis transform */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bUseFirstFrame = false;
 
 #endif
 
@@ -1471,6 +1706,58 @@ public:
 #endif
 };
 
+/** Function for stitching ranges together into a single AnimSequence  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Stitch Ranges Function"))
+class UAnimDatabaseFunction_StitchRanges : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/**
+	 * The frame ranges to stitch together, in order. Each entry produces a set of ranges which are concatenated together to form the stitched
+	 * sequence. The frame ranges passed in as input to the function are ignored in favor of these.
+	 */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TArray<TObjectPtr<UAnimDatabaseFrameRangesFunction>> FrameRanges;
+
+	/** Directory in which to create the stitched AnimSequence */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FDirectoryPath ExportDirectory;
+
+	/** Name of the stitched AnimSequence asset to create */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString AssetName = TEXT("StitchedAnimation");
+
+	/** If to remove the root motion discontinuity at each stitch using inertialization */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bRemoveRootDiscontinuities = true;
+
+	/** If to remove the pose discontinuity at each stitch using inertialization */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bRemovePoseDiscontinuities = true;
+
+	/** Duration in seconds over which to blend out the discontinuity at each stitch using inertialization */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0", EditCondition = "bRemoveRootDiscontinuities || bRemovePoseDiscontinuities", HideEditConditionToggle))
+	float BlendDuration = 0.25f;
+
+	/** Adds the new AnimSequence to the database if not included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bAddToDatabase = true;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 /** Function for exporting root motion from the given animations  */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export Root Motion Function"))
 class UAnimDatabaseFunction_ExportRootMotion : public UAnimDatabaseFunction
@@ -1518,6 +1805,72 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s"))
 	float BlendOutTime = 1.0f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for blending the end of ranges so that they hit a target pose taken from a given Anim Sequence at a given time */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Blend To Pose Function"))
+class UAnimDatabaseFunction_BlendToPose : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** The Anim Sequence containing the target pose. Must be present in the database. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> Sequence;
+
+	/** The time in seconds within Sequence at which to sample the target pose. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0"))
+	float AnimSequenceTime = 0.0f;
+
+	/** The time in seconds over which the offset that hits the target pose is blended in towards the end of the range. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0"))
+	float BlendTime = 0.5f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for blending the start of ranges so that they hit a target pose taken from a given Anim Sequence at a given time */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Blend From Pose Function"))
+class UAnimDatabaseFunction_BlendFromPose : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** The Anim Sequence containing the target pose. Must be present in the database. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> Sequence;
+
+	/** The time in seconds within Sequence at which to sample the target pose. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0"))
+	float AnimSequenceTime = 0.0f;
+
+	/** The time in seconds over which the offset that hits the target pose is blended out from the start of the range. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "0.0", UIMin = "0.0"))
+	float BlendTime = 0.5f;
 
 #endif
 
@@ -1760,6 +2113,21 @@ public:
 	bool bSparseKeys = true;
 
 #endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Removes all curve data from the given ranges  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove All Curves Function"))
+class UAnimDatabaseFunction_RemoveAllCurves : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
 
 #if WITH_EDITOR
 
@@ -2299,6 +2667,108 @@ public:
 #endif
 };
 
+/** Function to remove foot sliding */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Foot Sliding Function"))
+class UAnimDatabaseFunction_RemoveFootSliding : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Frame ranges during which the left foot is in contact with the ground */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> LeftContactRanges;
+
+	/** Frame ranges during which the right foot is in contact with the ground */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> RightContactRanges;
+
+	/** Name of the left toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName LeftToeBone = TEXT("ball_l");
+
+	/** Name of the right toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RightToeBone = TEXT("ball_r");
+
+	/** Length of the toe joint */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float ToeBoneLength = 7.0f;
+
+	/** Side Vector of the Left Knee */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LeftKneeSideVector = FVector(0.0f, 0.0f, +1.0f);
+
+	/** Side Vector of the Right Knee */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector RightKneeSideVector = FVector(0.0f, 0.0f, +1.0f);
+
+	/** Forward Vector of the Left Toe */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector LeftToeForwardVector = FVector(-1.0f, 0.0f, 0.0f);
+
+	/** Forward Vector of the Right Toe */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector RightToeForwardVector = FVector(-1.0f, 0.0f, 0.0f);
+
+	/** Adjustment to apply to the pelvis height */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float PelvisHeightAdjustment = 0.0f;
+
+	/** Number of iterations to apply. Increase this if foot sliding is not being entirely removed. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (UIMin = "0", ClampMin = "0"))
+	int32 Iterations = 10000;
+
+	/** How strongly to apply the constraints. Increasing this will reduce the number of iterations required but may reduce the pose quality. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (UIMin = "0", ClampMin = "0"))
+	float Stiffness = 0.25f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function to scale the root motion of the animation by independent linear and angular factors */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Scale Root Motion Function"))
+class UAnimDatabaseFunction_ScaleRootMotion : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Name of the root bone */
+	UPROPERTY(EditAnywhere, Category = "Bones")
+	FName RootBone = TEXT("root");
+
+	/** Scale applied to the root linear velocity before re-integrating root motion */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float LinearVelocityScale = 1.0f;
+
+	/** Scale applied to the root angular velocity before re-integrating root motion */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float AngularVelocityScale = 1.0f;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 /** Computes various statistics about the provided ranges */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Statistics Function"))
 class UAnimDatabaseFunction_Statistics : public UAnimDatabaseFunction
@@ -2443,7 +2913,7 @@ public:
 struct FDebugDrawer;
 
 /** Class that can be implemented to perform custom debug draw functionality */
-UCLASS(Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseDebugDraw : public UObject
 {
 	GENERATED_BODY()
@@ -2478,7 +2948,7 @@ public:
 };
 
 /** Debug Draw class for drawing attributes */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Attributes Debug Draw"))
 class UAnimDatabaseDebugDraw_Attributes : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2555,6 +3025,76 @@ protected:
 
 	/** Right contact curve attribute */
 	FAnimDatabaseFrameAttribute RightContactCurve;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) override;
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FDebugDrawer& CanvasDrawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 CharacterIdx,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
+
+#endif
+};
+
+
+/** Debug Draw class for visualizing foot sliding */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Foot Sliding Debug Draw"))
+class UAnimDatabaseDebugDraw_FootSliding : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Name of the left toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName LeftToeBoneName = TEXT("ball_l");
+
+	/** Name of the right toe bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RightToeBoneName = TEXT("ball_r");
+
+	/** Frame ranges during which the left foot is in contact with the ground */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> LeftContactRanges;
+
+	/** Frame ranges during which the right foot is in contact with the ground */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> RightContactRanges;
+
+	/** Radius for the circle to display to show contacts */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float ContactCircleRadius = 15.0f;
+
+protected:
+
+	/** Left contact ranges attribute */
+	FAnimDatabaseFrameRanges LeftContactRangesAttribute;
+
+	/** Right contact ranges attribute */
+	FAnimDatabaseFrameRanges RightContactRangesAttribute;
+
+	/** Left toe location attribute */
+	FAnimDatabaseFrameAttribute LeftToeLocation;
+
+	/** Right toe location attribute */
+	FAnimDatabaseFrameAttribute RightToeLocation;
 
 #endif
 

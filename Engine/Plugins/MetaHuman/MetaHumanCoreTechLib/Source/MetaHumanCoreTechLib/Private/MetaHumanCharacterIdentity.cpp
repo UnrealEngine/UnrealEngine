@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanCharacterBodyIdentity.h"
@@ -77,22 +78,33 @@ int32 FMetaHumanCharacterIdentity::GetNumLOD0MeshVertices(EHeadFitToTargetMeshes
 	return static_cast<int32>(NumVertices);
 }
 
+TConstArrayView<TPair<int32, float>> FMetaHumanCharacterIdentity::GetNeckFalloffMask() const
+{
+	static_assert(sizeof(TPair<int32, float>) == sizeof(std::pair<int, float>));
+
+	check(Impl->MHCAPI);
+
+	const std::vector<std::pair<int, float>>& NeckFalloffMask = Impl->MHCAPI->GetNeckFalloffMask();
+
+	return MakeConstArrayView<TPair<int, float>>((TPair<int, float>*) NeckFalloffMask.data(), NeckFalloffMask.size());
+}
+
 const coretechlib::titan::api::MetaHumanCreatorAPI* FMetaHumanCharacterIdentity::GetMHCAPIPtr() const
 {
 	check(Impl->MHCAPI);
 	return Impl->MHCAPI.get();
 }
 
-bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
+bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InCombinedHeadBodyDNAPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 
 	InDNAAsset->RestoreLegacyUEMHCCompatibility();
 	dna::Reader* BinaryDnaReader = InDNAAsset->GetDNAReader()->Unwrap();
 	
-	return Init(InMHCDataPath, InBodyMHCDataPath, BinaryDnaReader, InDNAAssetOrient);
+	return Init(InMHCDataPath, InCombinedHeadBodyDNAPath, BinaryDnaReader, InDNAAssetOrient);
 }
 
-bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient)
+bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InCombinedHeadBodyDNAPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 
 #if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
@@ -101,17 +113,15 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FStri
 	// define which conversion is needed to render properly in UE
 	Impl->InputDatabaseOrient = InDNAAssetOrient;
 
-	Impl->InternalDnaReader = InDNAReader;	
+	Impl->InternalDnaReader = InDNAReader;
 
-	// Load combined head and body dna
-	const FString CombinedDnaPath = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
 	TArray<uint8> DNADataAsBuffer;
-	if (!FFileHelper::LoadFileToArray(DNADataAsBuffer, *CombinedDnaPath))
+	if (!FFileHelper::LoadFileToArray(DNADataAsBuffer, *InCombinedHeadBodyDNAPath))
 	{
 		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to load the combined DNA data");
 		return false;
-		
 	}
+
 	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::Geometry);
 
 	int MaxThreads = -1;
@@ -175,6 +185,82 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::CopyBodyJointsToFace(dna::Re
 	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
 }
 
+TSharedPtr<class IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceJoints(const TMap<FName, FTransform>& InJoints, TNotNull<dna::Reader*> InFaceDnaReader) const
+{
+	check(Impl->MHCAPI);
+
+	const uint16 NumJoints = InFaceDnaReader->getJointCount();
+
+	// Read the current neutral joint translations and rotations from the face DNA
+	TArray<dna::Vector3> Translations;
+	TArray<dna::Vector3> Rotations;
+	Translations.SetNum(NumJoints);
+	Rotations.SetNum(NumJoints);
+
+	for (uint16 JointIndex = 0; JointIndex < NumJoints; ++JointIndex)
+	{
+		Translations[JointIndex] = InFaceDnaReader->getNeutralJointTranslation(JointIndex);
+		Rotations[JointIndex] = InFaceDnaReader->getNeutralJointRotation(JointIndex);
+	}
+
+	// Update joints that exist in both the face DNA and the input map
+	for (uint16 JointIndex = 0; JointIndex < NumJoints; ++JointIndex)
+	{
+		const FString JointName = UTF8_TO_TCHAR(InFaceDnaReader->getJointName(JointIndex).c_str());
+
+		if (const FTransform* FoundTransform = InJoints.Find(*JointName))
+		{
+			// Extract local translation
+			const FVector Translation = FoundTransform->GetTranslation();
+
+			// Extract local rotation as euler XYZ in degrees
+			// DNA stores euler angles in XYZ order (in degrees)
+			const FRotator Rotator = FoundTransform->GetRotation().Rotator();
+
+			dna::Vector3 Trans  =
+			{
+				(float) Translation.X,
+				(float) Translation.Y,
+				(float) Translation.Z
+			};
+
+			// FRotator: Roll=X, Pitch=Y, Yaw=Z
+			dna::Vector3 Rot =
+			{
+				(float) Rotator.Roll,
+				(float) Rotator.Pitch,
+				(float) Rotator.Yaw
+			};
+
+			// Convert from UE coordinate space to DNA coordinate space
+			if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Z_UP)
+			{
+				// Z_UP DNA differs from UE by a Y-axis sign flip on the translation and on the Y (pitch) Euler component.
+				Trans.y = -Trans.y;
+				Rot.y = -Rot.y;
+			}
+
+			Translations[JointIndex] = Trans;
+			Rotations[JointIndex] = Rot;
+		}
+	}
+
+	// Write the updated joint transforms to a new DNA stream
+	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
+	DnaWriter->setFrom(InFaceDnaReader);
+
+	DnaWriter->setNeutralJointTranslations(Translations.GetData(), NumJoints);
+	DnaWriter->setNeutralJointRotations(Rotations.GetData(), NumJoints);
+
+	DnaWriter->write();
+
+	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
+	StateDnaReader->read();
+
+	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
+}
+
 TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const
 {
 	check(Impl->MHCAPI);
@@ -223,6 +309,55 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBod
 	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
 
 }
+
+TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeights(const TMap<int32, TMap<FName, float>>& InSkinWeights, dna::Reader* InFaceDnaReader) const
+{
+	check(Impl->MHCAPI);
+
+	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
+	DnaWriter->setFrom(InFaceDnaReader);
+
+	TArray<FName> JointNames;
+	for (uint16 JointIndex = 0; JointIndex < InFaceDnaReader->getJointCount(); ++JointIndex)
+	{
+		const std::string JointName = InFaceDnaReader->getJointName(JointIndex).c_str();
+		JointNames.Add(UTF8_TO_TCHAR(JointName.c_str()));
+	}
+
+	for (const TPair<int32, TMap<FName, float>>& VertexWeights : InSkinWeights)
+	{
+		const int32 VertexID = VertexWeights.Key;
+		const TMap<FName, float>& SkinWeights = VertexWeights.Value;
+
+		TArray<uint16> Indices;
+		TArray<float> Weights;
+
+		Indices.Reserve(SkinWeights.Num());
+		Weights.Reserve(SkinWeights.Num());
+
+		for (const TPair<FName, float>& BoneWeight : SkinWeights)
+		{
+			const FName BoneName = BoneWeight.Key;
+			const float Weight = BoneWeight.Value;
+			const int32 BoneIndex = JointNames.IndexOfByKey(BoneName);
+
+			Indices.Add((uint16) BoneIndex);
+			Weights.Add(Weight);
+		}
+
+		DnaWriter->setSkinWeightsJointIndices(0, VertexID, Indices.GetData(), Indices.Num());
+		DnaWriter->setSkinWeightsValues(0, VertexID, Weights.GetData(), Weights.Num());
+	}
+
+	DnaWriter->write();
+
+	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
+	StateDnaReader->read();
+
+	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release(), FDNAConfig::Legacy());
+}
+
 FMetaHumanCharacterIdentity::FSettings::FSettings() 
 {
 	Impl = MakePimpl<FImpl>();
@@ -283,6 +418,14 @@ void FMetaHumanCharacterIdentity::FSettings::SetHighFrequencyIteration(int32 InH
 	check(Impl->MHCSettings);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
 	NewMHCSettings->SetHFIterations(static_cast<int32>(InHighFrequencyScale));
+	Impl->MHCSettings = NewMHCSettings;
+}
+
+void FMetaHumanCharacterIdentity::FSettings::LockBodyFaceState(bool bInLockBodyFaceState)
+{
+	check(Impl->MHCSettings);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
+	NewMHCSettings->SetLockBodyFaceState(bInLockBodyFaceState);
 	Impl->MHCSettings = NewMHCSettings;
 }
 
@@ -723,6 +866,15 @@ void FMetaHumanCharacterIdentity::FState::Reset()
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
 	ensure(NewMHCState->Reset());
+	Impl->MHCState = NewMHCState;
+	Impl->CachedEvaluatedState.Reset();
+}
+
+void FMetaHumanCharacterIdentity::FState::AdaptNeck()
+{
+	check(Impl->MHCState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	NewMHCState->AdaptNeck();
 	Impl->MHCState = NewMHCState;
 	Impl->CachedEvaluatedState.Reset();
 }

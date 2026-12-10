@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -686,6 +687,10 @@ public:
 
 	/** Constructs a class picker widget for reparenting the specified blueprint(s) */
 	static UNREALED_API TSharedRef<SWidget> ConstructBlueprintParentClassPicker( const TArray< UBlueprint* >& Blueprints, const FOnClassPicked& OnPicked);
+
+	/** Returns true if NewParentClass is a valid parent to reparent the given Blueprint to. Shares its
+	 *  filtering with ConstructBlueprintParentClassPicker, so the two cannot disagree. */
+	static UNREALED_API bool IsValidBlueprintReparentTarget( const UBlueprint* Blueprint, const UClass* NewParentClass );
 
 	/** Try to open reparent menu for specified blueprint */
 	static UNREALED_API void OpenReparentBlueprintMenu( UBlueprint* Blueprint, const TSharedRef<SWidget>& ParentContent, const FOnClassPicked& OnPicked);

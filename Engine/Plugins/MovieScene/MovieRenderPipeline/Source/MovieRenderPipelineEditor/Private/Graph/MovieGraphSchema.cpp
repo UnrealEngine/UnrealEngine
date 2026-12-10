@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieGraphSchema.h"
 
+#include "Algo/AnyOf.h"
 #include "EdGraphSchema_K2.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
+#include "Graph/Nodes/MovieGraphOperatorNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
@@ -55,6 +58,33 @@ const FText FMovieGraphSchemaAction::GlobalVariablesCategory = LOCTEXT("GlobalVa
 
 namespace UE::MovieGraph::Private
 {
+	/** Determines whether an operator offered by the creation menu can wire to the dragged pin. */
+	bool CanConnectOperatorToPin(const UMovieGraphOperatorNode* InOperator, const UMovieGraphPin* InPin, const EEdGraphPinDirection InDirection)
+	{
+		if (InPin->Properties.bIsBranch)
+		{
+			return false;
+		}
+
+		if (InPin->Properties.bIsWildcard)
+		{
+			return true;
+		}
+
+		// The new node adopts the pin's type before its editor pins are created (see FMovieGraphSchemaAction_NewNode::PerformAction())
+		if (InOperator->CanAdoptPinType(InPin))
+		{
+			return true;
+		}
+
+		const TArray<FMovieGraphPinProperties> OperatorPins = (InDirection == EGPD_Input)
+			? InOperator->GetOutputPinProperties() : InOperator->GetInputPinProperties();
+		return Algo::AnyOf(OperatorPins, [InPin](const FMovieGraphPinProperties& Properties)
+		{
+			return !Properties.bIsBranch && (Properties.Type == InPin->Properties.Type) && (Properties.TypeObject == InPin->Properties.TypeObject);
+		});
+	}
+
 	UMovieGraphNode* GetGraphNodeFromEdPin(const UEdGraphPin* InPin)
 	{
 		if (!InPin)
@@ -381,19 +411,17 @@ void UMovieGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& Context
 	for (UClass* PipelineNodeClass : MoviePipelineNodeClasses)
 	{
 		const UMovieGraphNode* PipelineNode = PipelineNodeClass->GetDefaultObject<UMovieGraphNode>();
+		if (!PipelineNode->CanBeAddedByUser())
+		{
+			continue;
+		}
+
 		if (PipelineNodeClass == UMovieGraphVariableNode::StaticClass())
 		{
 			// Add variable actions separately
 			continue;
 		}
 		
-		if (PipelineNodeClass == UMovieGraphInputNode::StaticClass() ||
-			PipelineNodeClass == UMovieGraphOutputNode::StaticClass())
-		{
-			// Can't place Input and Output nodes manually.
-			continue;
-		}
-
 		// Determine if this node type can be created in the branch that FromPin is in. FromPin is non-null if the node is being created and connected
 		// to an existing pin in one step (ie, the user is currently creating a connection).
 		bool bCanAppearInMenu = true;
@@ -431,6 +459,11 @@ void UMovieGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& Context
 				if (PipelineNodeClass == UMovieGraphRerouteNode::StaticClass())
 				{
 					bCanAppearInMenu = true;
+				}
+				else if (PipelineNodeClass->IsChildOf<UMovieGraphOperatorNode>())
+				{
+					bCanAppearInMenu = (ContextMenuBuilder.FromPin->PinType.ContainerType == EPinContainerType::None)
+						&& UE::MovieGraph::Private::CanConnectOperatorToPin(CastChecked<UMovieGraphOperatorNode>(PipelineNode), FromGraphPin, ContextMenuBuilder.FromPin->Direction);
 				}
 				else
 				{
@@ -531,6 +564,9 @@ bool UMovieGraphSchema::TryCreateConnection(UEdGraphPin* InA, UEdGraphPin* InB) 
 		//{
 		//	RuntimeNodeB->ReconstructNode();
 		//}
+
+		// Node titles can describe their connections (eg, an operator shows a connected input by name instead of its value)
+		ForceVisualizationCacheClear();
 	}
 
 	return bModified;
@@ -564,6 +600,8 @@ void UMovieGraphSchema::BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNot
 	{
 		RuntimeGraph->RemoveOutboundEdges(RuntimeNode, TargetPin.PinName);
 	}
+
+	ForceVisualizationCacheClear();
 }
 
 void UMovieGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const
@@ -590,6 +628,8 @@ void UMovieGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* 
 	check(RuntimeGraph);
 
 	RuntimeGraph->RemoveLabeledEdge(SourceRuntimeNode, SourcePin->PinName, TargetRuntimeNode, TargetPin->PinName);
+
+	ForceVisualizationCacheClear();
 }
 
 FLinearColor UMovieGraphSchema::GetTypeColor(const FName& InPinCategory, const FName& InPinSubCategory)
@@ -789,6 +829,12 @@ UEdGraphNode* FMovieGraphSchemaAction_NewNode::PerformAction(UEdGraph* ParentGra
 
 	UMovieGraphNode* RuntimeNode = RuntimeGraph->ConstructRuntimeNode<UMovieGraphNode>(NodeClass);
 
+	// Nodes whose pin types can change adopt the dragged pin's type before their editor pins are created, so they can be autowired below
+	if (const UMovieGraphPin* FromGraphPin = FromPin ? UE::MovieGraph::Private::GetGraphPinFromEdPin(FromPin) : nullptr)
+	{
+		RuntimeNode->AdoptPinType(FromGraphPin);
+	}
+
 	// Now create the editor graph node
 	FGraphNodeCreator<UMoviePipelineEdGraphNode> NodeCreator(*ParentGraph);
 
@@ -862,6 +908,12 @@ UEdGraphNode* FMovieGraphSchemaAction_NewVariableNode::PerformAction(UEdGraph* P
 
 UEdGraphNode* FMovieGraphSchemaAction_NewComment::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
+	UMoviePipelineEdGraph* EdGraph = Cast<UMoviePipelineEdGraph>(ParentGraph);
+	if (!EdGraph)
+	{
+		return nullptr;
+	}
+
 	UEdGraphNode_Comment* CommentTemplate = NewObject<UEdGraphNode_Comment>();
 
 	const TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(ParentGraph);
@@ -874,11 +926,8 @@ UEdGraphNode* FMovieGraphSchemaAction_NewComment::PerformAction(UEdGraph* Parent
 		SpawnLocation.X = CommentTemplate->NodePosX;
 		SpawnLocation.Y = CommentTemplate->NodePosY;
 	}
-	
-	const FScopedTransaction Transaction(LOCTEXT("GraphEditor_NewCommentNode", "Add New Comment Node"));
-	ParentGraph->Modify();
-	
-	return FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(ParentGraph, CommentTemplate, SpawnLocation, bSelectNewNode);;
+
+	return EdGraph->AddCommentNode(CommentTemplate, SpawnLocation, bSelectNewNode);
 }
 
 #undef LOCTEXT_NAMESPACE // "MoviePipelineGraphSchema"

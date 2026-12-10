@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -63,10 +64,6 @@ struct FTypedElementClassDefaultObjectTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-/**
- * Tag to identify a row with an actor. If there's a FTypedElementUObjectColumn, the stored object will be
- * an actor if this tag is present.
- */
 USTRUCT(meta = (DisplayName = "Actor"))
 struct FTypedElementActorTag final : public FEditorDataStorageTag
 {

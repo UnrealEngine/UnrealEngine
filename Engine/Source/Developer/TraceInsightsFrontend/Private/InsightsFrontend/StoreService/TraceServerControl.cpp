@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InsightsFrontend/StoreService/TraceServerControl.h"
 
@@ -6,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "SlateOptMacros.h"
+#include "Tasks/Task.h"
 
 // TraceAnalysis
 #include "Trace/StoreClient.h"
@@ -164,7 +166,7 @@ bool FTraceServerControl::ChangeState(EState Expected, EState ChangeTo, uint32 A
 
 void FTraceServerControl::TriggerStatusUpdate()
 {
-	FGraphEventRef CheckStatusTask = FFunctionGraphTask::CreateAndDispatchWhenReady([this]
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 	{
 		if (bIsCancelRequested)
 		{
@@ -241,7 +243,7 @@ void FTraceServerControl::ResetStatus()
 
 void FTraceServerControl::OnStart_Clicked()
 {
-	FGraphEventRef CommandTask = FFunctionGraphTask::CreateAndDispatchWhenReady([this]
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 	{
 		if (bIsCancelRequested)
 		{
@@ -295,7 +297,7 @@ void FTraceServerControl::OnStart_Clicked()
 
 void FTraceServerControl::OnStop_Clicked()
 {
-	FGraphEventRef CommandTask = FFunctionGraphTask::CreateAndDispatchWhenReady([this]
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 	{
 		if (bIsCancelRequested)
 		{
@@ -323,7 +325,7 @@ void FTraceServerControl::OnStop_Clicked()
 
 void FTraceServerControl::OnSponsored_Changed()
 {
-	FGraphEventRef CommandTask = FFunctionGraphTask::CreateAndDispatchWhenReady([this]
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 	{
 		if (bIsCancelRequested)
 		{

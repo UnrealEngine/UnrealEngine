@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,6 +32,7 @@
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "PrimitiveViewRelevance.h"
 #include "RenderUtils.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "NaniteDefinitions.h"
 #include "MeshPassProcessor.h"
 #include "ShaderCompilerCore.h"
@@ -296,9 +298,6 @@ public:
 	int32 PickingBufferNumPending = 0;
 	TArray<TUniquePtr<FRHIGPUBufferReadback>> PickingBuffers;
 
-	TRefCountPtr<FRDGPooledBuffer>	CandidateNodesBuffer;
-	TRefCountPtr<FRDGPooledBuffer>	ClusterBatchesBuffer;
-
 	uint32 NumShadingGroups = 0;
 
 public:
@@ -308,12 +307,13 @@ public:
 	void Update(FRDGBuilder& GraphBuilder); // Called once per frame before any Nanite rendering has occurred.
 
 	static uint32 GetMaxCandidateClusters();
-	static uint32 GetMaxClusterBatches();
 	static uint32 GetMaxVisibleClusters();
 	static uint32 GetMaxNodes();
 	static uint32 GetMaxCandidatePatches();
 	static uint32 GetMaxVisiblePatches();
 	static uint32 GetMaxVisibleAssemblyParts();
+
+	static uint32 GetNodeCullAdaptiveFanoutGroupBudget();
 
 	static float GetCurveSubdivisionThreshold();
 	static uint32 GetCurveSubdivisionMaxSegments();
@@ -444,6 +444,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 
@@ -481,7 +482,13 @@ public:
 
 	static bool IsPixelProgrammable(const FMaterialShaderParameters& MaterialParameters)
 	{
-		return MaterialParameters.bIsMasked || MaterialParameters.bHasPixelDepthOffsetConnected;
+		// Translucent shadow casters clip on opacity in depth only passes, so they need the programmable pixel path.
+		const bool bTranslucentShadowCaster =
+			NaniteTranslucencySupported() &&
+			MaterialParameters.bShouldCastDynamicShadows &&
+			IsTranslucentOnlyBlendMode(MaterialParameters);
+
+		return MaterialParameters.bIsMasked || MaterialParameters.bHasPixelDepthOffsetConnected || bTranslucentShadowCaster;
 	}
 
 	static bool IsPixelProgrammable(uint32 MaterialBitFlags)
@@ -572,6 +579,7 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 
 		// Force shader model 6.0+
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
@@ -598,9 +606,14 @@ public:
 		
 		// Use the spline mesh texture when possible for performance
 		OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
+	
+		const bool bNeedsAssemblyTransforms = NaniteAssembliesSupported() && (Parameters.MaterialParameters.bIsUsedWithNaniteAssemblies || Parameters.MaterialParameters.bIsDefaultMaterial);
+		OutEnvironment.SetDefine(TEXT("NANITE_USE_ASSEMBLY_TRANSFORMS"), bNeedsAssemblyTransforms ? 1 : 0);
 
 		const bool bBindless =	UseNaniteBindlessRasterization(Parameters.Platform) &&
-								(FShaderPlatformConfig::GetEnableNaniteBindlessPixelProgrammable(Parameters.Platform) || !IsPixelProgrammable(Parameters.MaterialParameters));
+								!Parameters.MaterialParameters.bIsTessellationEnabled &&	// Currently unsafe because material indices can be divergent during PatchRasterize setup
+								!IsPixelProgrammable(Parameters.MaterialParameters);		// Currently unsafe because material indices can be divergent during HW pixel shading
+								//(FShaderPlatformConfig::GetEnableNaniteBindlessPixelProgrammable(Parameters.Platform) || !IsPixelProgrammable(Parameters.MaterialParameters));
 		
 		OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), bBindless);
 	}
@@ -702,7 +715,8 @@ struct FNaniteRasterMaterialCacheKey
 			uint32 bIsDisplacementFallback		: 1;
 			uint32 bUseWorkGraphSW				: 1;
 			uint32 bUseWorkGraphHW				: 1;
-			uint32 Unused						: 11;
+			uint32 bExtinctionSplat				: 1;
+			uint32 Unused						: 10;
 		};
 
 		uint32 Packed = 0;
@@ -750,6 +764,13 @@ struct FNaniteRasterMaterialCache
 	TOptional<uint32> MaterialBitFlags;
 	TOptional<FDisplacementScaling> DisplacementScaling;
 	TOptional<FDisplacementFadeRange> DisplacementFadeRange;
+
+	// AVBOIT: whether ClusterComputeShader is the EXTINCTION_SPLAT permutation (only ever fetched from a real
+	// translucent material - the default/fixed material never compiles it).
+	bool bExtinctionSplatShader = false;
+
+	// Material sets Cast Dynamic Shadow as Masked, so a translucent bin still casts shadows.
+	bool bCastsShadowAsMasked = false;
 
 	bool bFinalized = false;
 };
@@ -838,6 +859,13 @@ public:
 		return FNaniteRasterBinIndexTranslator(GetRegularBinCount());
 	}
 
+	// Nanite translucency produces no mesh draw commands, so the front layer pass, which keys off its mesh pass
+	// being present, needs this to tell whether the scene has any Nanite geometry that reaches the front layer.
+	inline bool HasFrontLayerTranslucentBins() const
+	{
+		return FrontLayerBinCount > 0;
+	}
+
 	/**
 	 * These "Custom Pass" methods allow for a rasterization pass that renders a subset of the objects in the mesh pass that
 	 * registered these pipelines, and aims to exclude rasterizing unused bins for performance (e.g. Custom Depth pass).
@@ -852,6 +880,7 @@ private:
 	TArray<uint32> CustomPassRefCounts;
 	TArray<uint32> PerPixelEvalCustomPassRefCounts;
 	FNaniteRasterPipelineMap PipelineMap;
+	uint32 FrontLayerBinCount = 0;
 
 	struct FFixedFunctionBin
 	{
@@ -860,6 +889,11 @@ private:
 	};
 
 	TArray<FFixedFunctionBin, TInlineAllocator<6u>> FixedFunctionBins;
+
+	// UE-306466: set while ReleaseFixedFunctionBins() is intentionally unregistering the FF bins
+	// during teardown. The Unregister-side ensure uses this to avoid false-positiving on the
+	// legitimate teardown path (the only sanctioned way to drive an FF entry's refcount to zero).
+	bool bReleasingFixedFunctionBins = false;
 };
 
 struct FNaniteShadingBin

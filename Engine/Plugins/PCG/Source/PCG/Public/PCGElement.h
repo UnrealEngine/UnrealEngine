@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -204,7 +205,7 @@ public:
 	UE_API bool ConvertInputsIfNeeded(FPCGContext* Context) const;
 
 	/** Which phase to apply the data overrides to the internal data. */
-	UE_API virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
+	virtual EPCGDataOverridePhase GetDataOverridePhase() const { return EPCGDataOverridePhase::PostExecute; }
 
 protected:
 	/** This function is called at the beginning of an execution. Will be called until it returns true. */

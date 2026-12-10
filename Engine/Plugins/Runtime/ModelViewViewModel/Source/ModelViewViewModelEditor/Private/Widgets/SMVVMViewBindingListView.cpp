@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SMVVMViewBindingListView.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "BlueprintEditor.h"
+#include "CoreGlobals.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 
 #include "Framework/MVVMRowHelper.h"
@@ -144,15 +147,22 @@ namespace Private
 					const bool bEntryHasMatchingLink = (FilterMode.GetValue() == SBindingsList::EFilterMode::Viewmodel && EntryPtr->GetHasPathToViewModel()) ||
 													   (FilterMode.GetValue() == SBindingsList::EFilterMode::Verse && EntryPtr->GetHasPathToVerseVariable());
 
+					// Arguments of a nested conversion function are grandchildren (or deeper) of the binding entry.
 					bool bChildHasLink = false;
 					bool bChildHasMatchingLink = false;
-					for (TSharedPtr<FBindingEntry> ChildEntry : EntryPtr->GetAllChildren())
+					auto VisitChildren = [&bChildHasLink, &bChildHasMatchingLink, &FilterMode](const FBindingEntry* ParentEntry, const auto& Self) -> void
 					{
-						bChildHasLink |= ChildEntry->GetHasPathToVerseVariable() || ChildEntry->GetHasPathToViewModel();
+						for (const TSharedPtr<FBindingEntry>& ChildEntry : ParentEntry->GetAllChildren())
+						{
+							bChildHasLink |= ChildEntry->GetHasPathToVerseVariable() || ChildEntry->GetHasPathToViewModel();
 
-						bChildHasMatchingLink |= (FilterMode.GetValue() == SBindingsList::EFilterMode::Viewmodel && ChildEntry->GetHasPathToViewModel()) ||
-												 (FilterMode.GetValue() == SBindingsList::EFilterMode::Verse && ChildEntry->GetHasPathToVerseVariable());
-					}
+							bChildHasMatchingLink |= (FilterMode.GetValue() == SBindingsList::EFilterMode::Viewmodel && ChildEntry->GetHasPathToViewModel()) ||
+													 (FilterMode.GetValue() == SBindingsList::EFilterMode::Verse && ChildEntry->GetHasPathToVerseVariable());
+
+							Self(ChildEntry.Get(), Self);
+						}
+					};
+					VisitChildren(EntryPtr, VisitChildren);
 
 					// Keep entries that are not linked to any field, or if they are linked, keep any that have at least one link we want.
 					// An entry that is not tied to a viewmodel or a verse field will always be kept, and an entry that is linked to both will also always be kept, so they will be displayed whatever the filter mode is.
@@ -377,6 +387,32 @@ void SBindingsList::ConditionParametersRegenerate(UMVVMBlueprintViewCondition* C
 
 void SBindingsList::Refresh()
 {
+	if (GIsTransacting)
+	{
+		AllRootGroups.Reset();
+		FilteredRootGroups.Reset();
+
+		if (!RefreshAfterTransactionHandle.IsValid())
+		{
+			RefreshAfterTransactionHandle = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SBindingsList::RefreshAfterTransaction));
+		}
+		return;
+	}
+
+	// Graph building can add auto-conversion nodes in their own transaction, clearing redo; nest them in one we cancel.
+	TOptional<FScopedTransaction> GraphBuildTransaction;
+	if (GUndo == nullptr)
+	{
+		GraphBuildTransaction.Emplace(LOCTEXT("RefreshBindings", "Refresh Bindings"));
+	}
+	ON_SCOPE_EXIT
+	{
+		if (GraphBuildTransaction.IsSet())
+		{
+			GraphBuildTransaction->Cancel();
+		}
+	};
+
 	struct FPreviousGroup
 	{
 		TSharedPtr<FBindingEntry> Group;
@@ -514,15 +550,26 @@ void SBindingsList::Refresh()
 					GroupName = ViewModelContext->GetViewModelName();
 					GroupViewModelId = ViewModelContext->GetViewModelId();
 				}
+				else if (UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+				{
+					if (UMVVMBlueprintView* ParentView = EditorSubsystem->GetViewInHierarchy(WidgetBlueprint, Binding.DestinationPath.GetViewModelId()))
+					{
+						if (const FMVVMBlueprintViewModelContext* ParentViewModelContext = ParentView->FindViewModel(Binding.DestinationPath.GetViewModelId()))
+						{
+							GroupName = ParentViewModelContext->GetViewModelName();
+							GroupViewModelId = ParentViewModelContext->GetViewModelId();
+						}
+					}
+				}
 				break;
 			}
 
-			// Find the group entry
-			FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
-			TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
+		// Find the group entry
+		FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
+		TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
 
-			// Create/Find the child entry
-			TSharedPtr<FBindingEntry> BindingEntry;
+		// Create/Find the child entry
+		TSharedPtr<FBindingEntry> BindingEntry;
 			FGuid BindingId = Binding.BindingId;
 			{
 				if (PreviousGroupEntry)
@@ -555,15 +602,26 @@ void SBindingsList::Refresh()
 				// Make sure the graph is up to date
 				ConversionFunction->GetOrCreateWrapperGraph(MVVMExtensionPtr->GetWidgetBlueprint());
 
+				// Parents before children: a compile keeps orphaned pins ahead of the ones it adds back. The sort is stable, so siblings keep their order.
+				TArray<const FMVVMBlueprintPin*, TInlineAllocator<16>> SortedPins;
 				for (const FMVVMBlueprintPin& Pin : ConversionFunction->GetPins())
 				{
+					SortedPins.Add(&Pin);
+				}
+				SortedPins.StableSort([](const FMVVMBlueprintPin& A, const FMVVMBlueprintPin& B) { return A.GetId().GetNames().Num() < B.GetId().GetNames().Num(); });
+
+				TArray<TSharedPtr<FBindingEntry>, TInlineAllocator<8>> ArgumentEntries;
+				for (const FMVVMBlueprintPin* SortedPin : SortedPins)
+				{
+					const FMVVMBlueprintPin& Pin = *SortedPin;
 					UEdGraphPin* GraphPin = ConversionFunction->GetOrCreateGraphPin(MVVMExtensionPtr->GetWidgetBlueprint(), Pin.GetId());
 					if (GraphPin && GraphPin->bHidden)
 					{
 						continue;
 					}
 
-					FEdGraphPinType PinType = GraphPin ? GraphPin->PinType : FEdGraphPinType();
+					// A failed nested function leaves its pin orphaned but typed; untyped, its row is rebuilt once repaired.
+					FEdGraphPinType PinType = GraphPin && Pin.GetStatus() != EMVVMBlueprintPinStatus::Orphaned ? GraphPin->PinType : FEdGraphPinType();
 					TSharedPtr<FBindingEntry> ArgumentEntry;
 					if (PreviousGroupEntry)
 					{
@@ -587,7 +645,14 @@ void SBindingsList::Refresh()
 					}
 
 					UpdateEntryPathInfo(ArgumentEntry, Pin.GetPath());
-					BindingEntry->AddChild(ArgumentEntry);
+
+					// Arguments of a nested conversion function go under the argument they feed.
+					const TSharedPtr<FBindingEntry>* ParentArgumentEntry = ArgumentEntries.FindByPredicate([&Pin](const TSharedPtr<FBindingEntry>& Other)
+						{
+							return Pin.GetId().IsDirectChildOf(Other->GetBindingParameterId());
+						});
+					(ParentArgumentEntry ? *ParentArgumentEntry : BindingEntry)->AddChild(ArgumentEntry);
+					ArgumentEntries.Add(ArgumentEntry);
 				}
 			}
 		}
@@ -618,15 +683,26 @@ void SBindingsList::Refresh()
 					GroupName = ViewModelContext->GetViewModelName();
 					GroupViewModelId = ViewModelContext->GetViewModelId();
 				}
+				else if (UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+				{
+					if (UMVVMBlueprintView* ParentView = EditorSubsystem->GetViewInHierarchy(WidgetBlueprint, Event->GetEventPath().GetViewModelId()))
+					{
+						if (const FMVVMBlueprintViewModelContext* ParentViewModelContext = ParentView->FindViewModel(Event->GetEventPath().GetViewModelId()))
+						{
+							GroupName = ParentViewModelContext->GetViewModelName();
+							GroupViewModelId = ParentViewModelContext->GetViewModelId();
+						}
+					}
+				}
 				break;
 			}
 
-			// Find the group entry
-			FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
-			TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
+		// Find the group entry
+		FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
+		TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
 
-			// Create/Find the child entry
-			TSharedPtr<FBindingEntry> EventEntry;
+		// Create/Find the child entry
+		TSharedPtr<FBindingEntry> EventEntry;
 			{
 				if (PreviousGroupEntry)
 				{
@@ -700,8 +776,20 @@ void SBindingsList::Refresh()
 				continue;
 			}
 
+			const FMVVMBlueprintPropertyPath& DestinationPath = Condition->GetDestinationPath();
+			bool bHasValidDestination = DestinationPath.IsValid();
+			if (bHasValidDestination)
+			{
+				const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
+				bHasValidDestination = !DestinationFields.IsEmpty()
+					&& !DestinationFields.ContainsByPredicate([](const UE::MVVM::FMVVMConstFieldVariant& Field) { return Field.IsEmpty(); });
+			}
+
 			// Make sure the graph is up to date
-			Condition->GetOrCreateWrapperGraph();
+			if (bHasValidDestination)
+			{
+				Condition->GetOrCreateWrapperGraph();
+			}
 
 			// Find the group entry
 			FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
@@ -735,6 +823,11 @@ void SBindingsList::Refresh()
 
 			// Register to any modifications made by the graph
 			RegisterWrapperGraphModified(Condition, ConditionEntry);
+
+			if (!bHasValidDestination || Condition->GetWrapperDestinationNode() == nullptr)
+			{
+				continue;
+			}
 
 			// Create/Find entries for function parameters
 			for (const FMVVMBlueprintPin& Pin : Condition->GetPins())
@@ -792,6 +885,13 @@ void SBindingsList::Refresh()
 			Private::ExpandAll(TreeView, Entry);
 		}
 	}
+}
+
+EActiveTimerReturnType SBindingsList::RefreshAfterTransaction(double InCurrentTime, float InDeltaTime)
+{
+	RefreshAfterTransactionHandle.Reset();
+	ForceRefresh();
+	return EActiveTimerReturnType::Stop;
 }
 
 void SBindingsList::ForceRefresh()

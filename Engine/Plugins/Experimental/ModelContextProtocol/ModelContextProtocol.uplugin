@@ -15,7 +15,7 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
-	"EnabledByDefault": false,
+	"EnabledByDefault": true,
 	"Modules": [
 		{
 			"Name": "ModelContextProtocol",
@@ -50,8 +50,9 @@
 	],
 	"Plugins": [
 		{
-			"Name": "EngineAssetDefinitions",
-			"Enabled": true
+			"Name": "PlatformCrypto",
+			"Enabled": true,
+			"PlatformAllowList": ["Android", "IOS", "Mac", "Win64", "Linux", "LinuxArm64"]
 		},
 		{
 			"Name": "ToolsetRegistry",

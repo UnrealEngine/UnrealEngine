@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools LLC
+// (C)2026 Epic Games, Inc. All rights reserved
 //   Licenced under the Unreal Engine EULA 
 
 #include "BinkMediaPlayer.h"
@@ -8,8 +8,10 @@
 #include "BinkMovieStreamer.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/Culture.h"
@@ -63,6 +65,9 @@ UBinkMediaPlayer::UBinkMediaPlayer( const FObjectInitializer& ObjectInitializer 
 	, Looping(true)
 	, StartImmediately(true)
 	, DelayedOpen(true)
+	, PrimeFirstFrame(false)
+	, DuplicateIfLoaded(false)
+	, bHDRColorsAreRec709(false)
 	, BinkDestinationUpperLeft(0,0)
 	, BinkDestinationLowerRight(1,1)
 	, BinkBufferMode(BMASM_Bink_Stream)
@@ -78,7 +83,6 @@ UBinkMediaPlayer::UBinkMediaPlayer( const FObjectInitializer& ObjectInitializer 
 	, CurrentLayerDepth()
     , bnk()
     , bink_textures()
-    , paused()
     , reached_end()
 {
 }
@@ -114,7 +118,7 @@ float UBinkMediaPlayer::GetRate() const
 	{
 		BINKHLINFO info = {};
 		BinkHLGetInfo(bnk, &info);
-		return info.PlaybackState == 0 && !paused ? 1 : 0;
+		return info.PlaybackState == 0 ? 1 : 0;
 	}
 	return 0; 
 }
@@ -151,7 +155,7 @@ bool UBinkMediaPlayer::IsPaused() const
 	{
 		BINKHLINFO info = {};
 		BinkHLGetInfo(bnk, &info);
-		return info.PlaybackState == 1 || paused;
+		return info.PlaybackState == 1;
 	}
 	return false;
 }
@@ -162,7 +166,7 @@ bool UBinkMediaPlayer::IsPlaying() const
 	{
 		BINKHLINFO info = {};
 		BinkHLGetInfo(bnk, &info);
-		return info.PlaybackState == 0 && !paused;
+		return info.PlaybackState == 0;
 	}
 	return false;
 }
@@ -208,14 +212,19 @@ bool UBinkMediaPlayer::SetLooping( bool InLooping )
 
 bool UBinkMediaPlayer::SetRate( float Rate ) 
 { 
+	// A play or pause request ends the first-frame priming; a rate this player doesn't support changes nothing.
+	if (Rate == 0 || Rate == 1)
+	{
+		bPrimingFirstFrame = false;
+	}
+
 	if(bnk) 
 	{
 		BINKHLINFO info = {};
 		BinkHLGetInfo(bnk, &info);
-		if ((info.PlaybackState == 1 || paused) && Rate == 1) 
+		if (info.PlaybackState == 1 && Rate == 1) 
 		{
 			BinkHLPause(bnk, 0);
-			paused      = false;
 			reached_end = false;
 			return true;
 		} 
@@ -224,14 +233,12 @@ bool UBinkMediaPlayer::SetRate( float Rate )
 			// Rewind to start after reaching end
 			BinkHLGoto(bnk, 1, 4);
 			BinkHLPause(bnk, 0);
-			paused      = false;
 			reached_end = false;
 			return true;
 		} 
 		else if (info.PlaybackState == 0 && Rate == 0) 
 		{
 			BinkHLPause(bnk, 1);
-			paused = true;
 			OnPlaybackSuspended.Broadcast();
 			return true;
 		}
@@ -327,27 +334,20 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 		FString MoviePath = Url;
 		FPaths::NormalizeFilename(MoviePath);
 
-		if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*MoviePath))
+		if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*MoviePath, /*bAllowAssets*/ true))
 		{
 			UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! File doesn't exist. URL :%ls File :%ls", *Url, *MoviePath);
 			return false;
 		}
 
-		int64 FileOffset      = IAndroidPlatformFile::GetPlatformPhysical().FileStartOffset(*MoviePath);
-		FString FileRootPath  = IAndroidPlatformFile::GetPlatformPhysical().FileRootPath(*MoviePath);
-
-		if (IAndroidPlatformFile::GetPlatformPhysical().IsAsset(*MoviePath)) 
+		FString MovieFilePath;
+		int64 MovieFileOffset = 0;
+		if (!BinkGetAndroidMovieFile(MoviePath, MovieFilePath, MovieFileOffset))
 		{
-			FString APKPath = BinkGetAndroidAPKPath();
-			if (!APKPath.IsEmpty())
-			{
-				bnk = BinkHLOpen(TCHAR_TO_UTF8(*APKPath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, (U64)FileOffset);
-			}
+			UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! Could not resolve a readable file for %ls.", *MoviePath);
+			return false;
 		}
-		else 
-		{
-			bnk = BinkHLOpen(TCHAR_TO_UTF8(*FileRootPath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, (U64)FileOffset);
-		}
+		bnk = BinkHLOpen(TCHAR_TO_UTF8(*MovieFilePath), (U32)BinkSoundTrack, (U32)BinkSoundTrackStart, (U32)BinkBufferMode, (U64)MovieFileOffset);
 #else
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*Url)) 
 		{
@@ -365,16 +365,21 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 		// Create CPU-side decode buffers immediately on the game thread.
 		// GPU textures are created lazily on the render thread on first Draw_textures call.
 		bink_textures = FBinkTextures::CreateCPU(bnk, nullptr);
+
+		if (!bink_textures)
+		{
+			UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed to create CPU decode buffers. URL: %ls", *Url);
+
+			// Closed while the lock is still held: no decode can reach a movie that has no picture buffers.
+			BinkClose(bnk);
+			bnk = nullptr;
+			return false;
+		}
 	}
 
-	if (!bink_textures)
-	{
-		UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed to create CPU decode buffers. URL: %ls", *Url);
-		BinkCloseOnRenderThread(bnk, bink_textures);
-		return false;
-	}
+	// Listed so a player with DuplicateIfLoaded can share this movie; the listing changes nothing for this player.
+	BinkRegisterFilenameToBinkHandle(FPaths::GetCleanFilename(Url), bnk, bink_textures);
 
-	paused      = false;
 	reached_end = false;
 	CurrentHasSubtitles = 0;
 
@@ -416,6 +421,21 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 
 void UBinkMediaPlayer::Close() 
 {
+	// A Close called while this one is still running (for example a pre-close callback that calls Stop) returns here instead of recursing.
+	if (bClosing)
+	{
+		return;
+	}
+
+	TGuardValue<bool> ClosingGuard(bClosing, true);
+
+	// Opt-in behavior, gated on SetPreCloseCallback: anything still using this video lets go of it before it is released below. Runs a copy so the callback may clear or replace itself, and only when a movie is open.
+	if (PreCloseCallback && bnk)
+	{
+		TFunction<void(UBinkMediaPlayer& Player)> Callback = PreCloseCallback;
+		Callback(*this);
+	}
+
 	SetTickableTickType(ETickableTickType::Never);
 	if(bnk) 
 	{
@@ -428,6 +448,7 @@ void UBinkMediaPlayer::Close()
 
 		BinkCloseOnRenderThread(bnk, bink_textures);
 	}
+	bIsDuplicate = false;
 	CurrentUrl = FString();
 	HandleMediaPlayerMediaClosed();
 }
@@ -450,8 +471,33 @@ void UBinkMediaPlayer::InitializePlayer()
 
 		bool OpenedSuccessfully = false;
 
+		// Opt-in behavior, gated on DuplicateIfLoaded: shares the movie with this file name if it is already open instead of opening it again; players without it open their own copy.
+		if (DuplicateIfLoaded)
+		{
+			OpenedSuccessfully = OpenDuplicate(FPaths::GetCleanFilename(URL));
+			UE_LOGF(LogBinkMoviePlayer, Verbose, "Duplicate open of [%ls]: shared=%d player=[%ls]", *FPaths::GetCleanFilename(URL), OpenedSuccessfully ? 1 : 0, *GetName());
+		}
+
 		FString FullUrl = FPaths::ConvertRelativePathToFull(FPaths::IsRelative(URL) ? BINKCONTENTPATH / URL : URL);
-		OpenedSuccessfully = Open(FullUrl);
+
+		if (!OpenedSuccessfully)
+		{
+			OpenedSuccessfully = Open(FullUrl);
+		}
+
+		// Retries only after the open failed and only with paths a game supplied through BinkMediaSetFilenameRetryOnFailure; with no callback set nothing is retried.
+		for (int32 RetryIndex = 0; !OpenedSuccessfully; ++RetryIndex)
+		{
+			const FString RetryUrl = BinkGetRetryMoviePath(FullUrl, RetryIndex);
+
+			if (RetryUrl.IsEmpty())
+			{
+				break;
+			}
+
+			OpenedSuccessfully = Open(RetryUrl);
+		}
+
 		if (!OpenedSuccessfully) 
 		{
 			FString cookpath = BinkUE4CookOnTheFlyPath(FPaths::ConvertRelativePathToFull(BINKCONTENTPATH), *URL);
@@ -469,8 +515,38 @@ void UBinkMediaPlayer::InitializePlayer()
 		}
 	}
 
+	// A duplicate shows the same playback as the movie's other users, so opening it never changes that playback's looping, play or pause; only explicit calls on any of its players do.
+	if (bIsDuplicate)
+	{
+		return;
+	}
+
 	SetLooping(Looping);
-	SetRate(StartImmediately ? 1 : 0);
+
+	// Bink only decodes players that are playing, so leave it playing until Tick sees the first frame.
+	bPrimingFirstFrame = bnk && !StartImmediately && PrimeFirstFrame;
+
+	if (!bPrimingFirstFrame)
+	{
+		SetRate(StartImmediately ? 1 : 0);
+	}
+}
+
+bool UBinkMediaPlayer::OpenDuplicate(const FString& FileName)
+{
+	if (!BinkFindByFileName(FileName, bnk, bink_textures))
+	{
+		return false;
+	}
+
+	bIsDuplicate = true;
+	bPrimingFirstFrame = false;
+	reached_end = false;
+	CurrentHasSubtitles = 0;
+
+	SetTickableTickType(ETickableTickType::Conditional);
+	HandleMediaPlayerMediaOpened(URL);
+	return true;
 }
 
 void UBinkMediaPlayer::HandleMediaPlayerMediaClosed() 
@@ -487,6 +563,23 @@ void UBinkMediaPlayer::HandleMediaPlayerMediaOpened( FString OpenedUrl )
 
 void UBinkMediaPlayer::Tick(float DeltaTime) 
 {
+	if (bPrimingFirstFrame && bnk)
+	{
+		BINKHLINFO PrimeInfo = {};
+		BinkHLGetInfo(bnk, &PrimeInfo);
+
+		if (PrimeInfo.TextureDrawFrame >= 1)
+		{
+			SetRate(0);
+		}
+	}
+
+	// Players sharing one movie each fire the end event once per time it ends, whichever player restarted it.
+	if (IsPlaying() || IsGotoing())
+	{
+		reached_end = false;
+	}
+
 	// Fire the reached-end event once when playback stops at the end
 	if (bnk && !reached_end && !IsPlaying() && !IsGotoing() && !IsPaused() && !IsLooping()) 
 	{
@@ -576,9 +669,18 @@ void UBinkMediaPlayer::UpdateTexture(const UTexture *tex, FRHICommandListImmedia
 	// (from the DrawBinks render command which executes before UpdateDeferredResource).
 	S32 draw_flags = srgb_decode ? (S32)0x80000000 : 0;
 
+	// A shared movie's pictures are also drawn by its other users with their own settings, so these settings and this draw happen together; players that share nothing take no lock.
+	TOptional<FScopeLock> SharedDrawLock;
+
+	if (bIsDuplicate)
+	{
+		SharedDrawLock.Emplace(&GBinkHLProcessLock);
+	}
+
 	bink_textures->SetRenderTarget(ref.GetReference(), ERenderTargetLoadAction::EClear);
 
-	bink_textures->SetHDRSettings(tonemap, 1.0f, output_nits);
+	// the texture drawn into is in the engine's working color space: a Rec.709 target
+	bink_textures->SetHDRSettings(tonemap, 1.0f, output_nits, BinkGetHDRColorConvert(false, bHDRColorsAreRec709 != 0));
 	bink_textures->SetAlphaSettings(alpha, draw_flags);
 	bink_textures->SetDrawPosition(
 		(float)BinkDestinationUpperLeft.X,  (float)BinkDestinationUpperLeft.Y,
@@ -630,6 +732,57 @@ void UBinkMediaPlayer::Draw(UTexture *texture, bool tonemap, int out_nits, float
 	{ 
 		parms.player->UpdateTexture(parms.tex, RHICmdList, parms.ref, parms.native, parms.width, parms.height, false, parms.tonemap, parms.out_nits, parms.alpha, parms.srgb_decode, parms.hdr);
 	});
+}
+
+void UBinkMediaPlayer::GetInfo(FBinkMediaPlayerInfo& OutInfo) const
+{
+	static_assert(sizeof(FBinkMediaPlayerInfo) == sizeof(BINKHLINFO), "FBinkMediaPlayerInfo must match BINKHLINFO.");
+
+	OutInfo = {};
+
+	if (bnk)
+	{
+		BINKHLINFO Info = {};
+		BinkHLGetInfo(bnk, &Info);
+		FMemory::Memcpy(&OutInfo, &Info, sizeof(Info));
+	}
+}
+
+void UBinkMediaPlayer::GotoFrame(uint32 Frame, uint32 MaxFramesPerProcess)
+{
+	if (bnk)
+	{
+		BinkHLGoto(bnk, Frame, MaxFramesPerProcess);
+	}
+}
+
+void UBinkMediaPlayer::Pause(bool bPaused)
+{
+	// An explicit pause or resume ends the first-frame priming, or the next Tick would pause the movie again.
+	bPrimingFirstFrame = false;
+
+	if (bnk)
+	{
+		BinkHLPause(bnk, bPaused ? 1 : 0);
+	}
+}
+
+void UBinkMediaPlayer::SetUserData(int32 Slot, void* Data)
+{
+	if (Slot >= 0 && Slot < NumUserDataSlots)
+	{
+		UserData[Slot] = Data;
+	}
+}
+
+void* UBinkMediaPlayer::GetUserData(int32 Slot) const
+{
+	return (Slot >= 0 && Slot < NumUserDataSlots) ? UserData[Slot] : nullptr;
+}
+
+void UBinkMediaPlayer::SetPreCloseCallback(TFunction<void(UBinkMediaPlayer& Player)> Callback)
+{
+	PreCloseCallback = MoveTemp(Callback);
 }
 
 FIntPoint UBinkMediaPlayer::GetDimensions() const

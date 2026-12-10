@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include <cstddef>
@@ -77,19 +78,22 @@ namespace UE::AIAssistant
 	// * LexFromString(EnumType& OutputValue, const TCHAR* String)
 	//   to convert from a string to a value.
 	// * FString LexToString(EnumType Value) to convert from an enum value to string.
-	#define UE_ENUM_METADATA_DECLARE(EnumType, EnumDescriptionMacro)                        \
+	#define UE_ENUM_METADATA_DECLARE_EXPORTED(ExportMacro, EnumType, EnumDescriptionMacro)  \
 		/* Number of members of EnumType */                                                 \
-		extern const uint32 EnumType##Count;                                           \
+		extern ExportMacro const uint32 EnumType##Count;                                     \
 		                                                                                    \
 		/* Description of each member of EnumType */                                        \
-		extern const UE_ENUM_VALUE_DESCRIPTION_TYPE(EnumType, EnumDescriptionMacro)         \
+		extern ExportMacro const UE_ENUM_VALUE_DESCRIPTION_TYPE(EnumType, EnumDescriptionMacro) \
 			EnumType##Descriptions;                                                         \
 		                                                                                    \
 		/* Convert from a string to an EnumType's member value. */                          \
-		void LexFromString(EnumType& OutputValue, const TCHAR* String);                     \
+		ExportMacro void LexFromString(EnumType& OutputValue, const TCHAR* String);         \
 		                                                                                    \
 		/* Convert from an EnumType's member value to a string. */                          \
-		FString LexToString(EnumType Value);
+		ExportMacro FString LexToString(EnumType Value);
+
+	#define UE_ENUM_METADATA_DECLARE(EnumType, EnumDescriptionMacro) \
+		UE_ENUM_METADATA_DECLARE_EXPORTED(, EnumType, EnumDescriptionMacro)
 
 	// Defines metadata for an enum in the current namespace. (use in a source file)
 	#define UE_ENUM_METADATA_DEFINE(EnumType, EnumDescriptionMacro)                         \

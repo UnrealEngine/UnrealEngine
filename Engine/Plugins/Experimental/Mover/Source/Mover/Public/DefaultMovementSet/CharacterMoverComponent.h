@@ -1,10 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "MoverComponent.h"
 #include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
+#include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "MovementModifiers/StanceModifier.h"
+#include "DefaultMovementSet/MovementModifiers/InstancedStanceModifier.h"
 #include "CharacterMoverComponent.generated.h"
 
 #define UE_API MOVER_API
@@ -32,6 +35,7 @@ public:
 	UE_API UCharacterMoverComponent();
 	
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void OnPreSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData) override;
 
 
 	// Returns whether this component is tasked with handling jump input or not
@@ -90,11 +94,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	UE_API virtual bool CanCrouch();
 	
-	// Perform crouch on actor
+	// Perform crouch on actor. Note this only sets the local crouch intent, which needs to be replicated or sent in the input cmd. 
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	UE_API virtual void Crouch();
 
-	// Perform uncrouch on actor
+	// Perform uncrouch on actor. Same networking requirements as Crouch.
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	UE_API virtual void UnCrouch();
 
@@ -105,8 +109,14 @@ public:
 	// Broadcast when this actor changes stances.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnStanceChanged OnStanceChanged;
+
+	// Broadcast on the game thread after this actor lands on a valid surface, exposing post-landed movement mode name and floor hit result
+	UPROPERTY(BlueprintAssignable, Category = Mover)
+	FMover_OnLanded OnLanded;
 	
 protected:
+	UE_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) override;
+
 	UFUNCTION()
 	UE_API virtual void OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd);
 
@@ -118,7 +128,7 @@ protected:
 	UE_API virtual void UpdateSyncedMontageState(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 	// ID used to keep track of the modifier responsible for crouching
-	FMovementModifierHandle StanceModifierHandle;
+	FMoverInstanceHandle StanceModifierHandle;
 
 	/** If true, try to crouch (or keep crouching) on next update. If false, try to stop crouching on next update. */
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Mover|Crouch")
@@ -135,6 +145,10 @@ protected:
 	/** Current state of replicated montage playback from an active movement mechanism (layered move, etc.) */
 	UPROPERTY(Transient)
 	FMoverAnimMontageState SyncedMontageState;
+
+private:
+	// Last stance reported by OnStanceChanged. A simulated proxy reports replicated stance changes against it.
+	EStanceMode LastReportedStance = EStanceMode::Invalid;
 };
 
 #undef UE_API

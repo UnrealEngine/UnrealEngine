@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -167,6 +168,9 @@ class SCurveEditorPanel : public SCompoundWidget
 	 */
 	UE_API void RemoveCurveFromViews(FCurveModelID InCurveID);
 
+	/** Sets the View Mode for the UI to the specified mode. This will destroy and re-create all views, but leave additional pinned views unmodified. */
+	UE_API void SetViewMode(const ECurveEditorViewID InViewMode);
+
 	/** Get the last set View Mode for this UI. Utility function for the UI. */
 	ECurveEditorViewID GetViewMode() const { return DefaultViewID; }
 
@@ -216,7 +220,7 @@ private:
 
 private:
 	
-	UE_API TSharedRef<SWidget> MakeToolsComboMenu(TSharedPtr<FExtender> InExtender);
+	UE_API TSharedRef<SWidget> MakeToolsComboMenu(TSharedPtr<FExtender> InBaseExtender);
 	UE_API FText GetCurrentToolLabel() const;
 	UE_API FText GetCurrentToolDescription() const;
 	UE_API FSlateIcon GetCurrentToolIcon() const;
@@ -246,6 +250,9 @@ private:
 	};
 	UE_API ETangentModeComboState DetermineTangentMode() const;
 	
+	/** Returns the locked or the unlocked icon, following the broken tangent lock. */
+	UE_API FSlateIcon GetLockBrokenTangentsAngleIcon() const;
+
 private:
 
 	/**
@@ -257,10 +264,18 @@ private:
 	UE_API void UpdateTime();
 	UE_API void UpdateEditBox();
 
+	/** Increments KeyDataSerialNumber when InCurveModelID holds a selected key. */
+	void MarkKeyDataChanged(const FCurveModelID& InCurveModelID);
+
+	uint32 GetKeyDataSerialNumber() const
+	{
+		return KeyDataSerialNumber;
+	}
+
 	/** Creates the drop-down list you see when changing Curve View options. */
-	UE_API TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InExtender);
+	UE_API TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InBaseExtender);
 	/** Creates the drop-down for changing curves on a whole. */
-	UE_API TSharedRef<SWidget> MakeCurvesMenu(TSharedPtr<FExtender> InExtender);
+	UE_API TSharedRef<SWidget> MakeCurvesMenu(TSharedPtr<FExtender> InBaseExtender);
 	UE_API void AddPreInfinityToMenu(FMenuBuilder& InMenuBuilder);
 	UE_API void AddPostInfinityToMenu(FMenuBuilder& InMenuBuilder);
 	UE_API FSlateIcon GetCurveExtrapolationPreIcon() const;
@@ -391,10 +406,10 @@ private:
 	/** Cached serial number from the curve editor selection. Used to update edit UIs when the selection changes. */
 	uint32 CachedSelectionSerialNumber;
 
-private:
+	/** Increments whenever a curve that holds a selected key changes. */
+	uint32 KeyDataSerialNumber = 0;
 
-	/** Sets the View Mode for the UI to the specified mode. This will destroy and re-create all views, but leave additional pinned views unmodified. */
-	UE_API void SetViewMode(const ECurveEditorViewID NewViewMode);
+private:
 
 	/** Compare if our current view mode matches the specified one. Utility function for the UI. */
 	UE_API bool CompareViewMode(const ECurveEditorViewID InViewMode) const;

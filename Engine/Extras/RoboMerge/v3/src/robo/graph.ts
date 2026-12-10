@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { matchPrefix, setDefault, sortBy } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
@@ -16,8 +17,17 @@ type Success = 'failed' | 'succeeded'
 
 // deliberately not much in here - assuming stream for the moment
 export class Node {
-	constructor(public stream: Stream, public serverID?: string) // of form //x[/x]*
+	// `stream` is the branch rootPath minus '/...', so for a streamSubpath node it includes
+	// the subpath. `streamRoot` is the branch's actual stream, which is what a merge maps by
+	// (integrate -S/-P, and transfer()); it is undefined for classic-depot nodes defined by
+	// rootPath, where the rootPath is the mapping root.
+	constructor(public stream: Stream, public serverID?: string, public streamRoot?: string) // of form //x[/x]*
 	{}
+
+	// Prefix a merge maps this node's files by, at any stream depth.
+	get mergeRoot(): string {
+		return this.streamRoot || this.stream
+	}
 
 	offerDebugName(name: string) {
 		this._debugName = this._debugName || name
@@ -127,7 +137,8 @@ export class Graph {
 	findOrCreateStreamNode(depotPath: string | Branch) {
 		const branchId = makeBranchId(depotPath)
 		const server = (depotPath as Branch).config?.streamServer
-		return setDefault(this.streamNodes, branchId, new Node(branchId, server))
+		const streamRoot = (depotPath as Branch).stream
+		return setDefault(this.streamNodes, branchId, new Node(branchId, server, streamRoot))
 	}
 
 	findNodeForStream(depotPath: string | Branch, partialMatchPath?: string) {
@@ -379,9 +390,9 @@ export class Graph {
 export function addBranchGraph(graph: Graph, branchGraph: BranchGraphInterface) {
 
 	graph.branchGraphAliases  = new Map([
-		[branchGraph.botname.toUpperCase(), branchGraph],
+		...(branchGraph.config.aliases.map(s => [s.toUpperCase(), branchGraph]) as [[string, BranchGraphInterface]]),
 		...graph.branchGraphAliases.entries(),
-		...(branchGraph.config.aliases.map(s => [s.toUpperCase(), branchGraph]) as [[string, BranchGraphInterface]])
+		[branchGraph.botname.toUpperCase(), branchGraph]
 	])
 
 	const botname = branchGraph.botname as BotName
@@ -874,7 +885,7 @@ export class Trace {
 
 		// will have to check if the source node is served by multiple bots, and if so, calculate targets for each of them
 		// for now, just pick one
-		const arbitraryEdge = outEdges.values().next().value
+		const arbitraryEdge = outEdges.values().next().value!
 		const botname = arbitraryEdge.bot
 		const isDefaultBot = arbitraryEdge.flags.has('general')
 

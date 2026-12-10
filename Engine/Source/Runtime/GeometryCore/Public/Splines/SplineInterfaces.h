@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,8 +44,14 @@ public:
     virtual FString GetValueTypeName() const = 0;
     virtual FString GetImplementationName() const = 0;
     virtual FInterval1f GetParameterSpace() const = 0;
-    virtual void SetClosedLoop(bool bClosed) = 0;
-    virtual bool IsClosedLoop() const = 0;
+
+    /**
+     * Returns the parametric lengths of this spline's closing segments, in order. Empty when
+     * the spline is open (including types with no cyclic-domain concept). Most closable splines
+     * have one closing segment; some (e.g. closed B-splines) may have more than one.
+     */
+    virtual TArray<float> GetClosingSegmentParameterizations() const { return TArray<float>(); }
+
     /**
      * Gets the type ID for this spline instance
      * @return Type ID that uniquely identifies this spline class/value type combination

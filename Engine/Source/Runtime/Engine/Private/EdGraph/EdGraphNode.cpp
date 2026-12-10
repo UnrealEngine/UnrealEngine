@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EdGraph/EdGraphNode.h"
 
@@ -873,6 +874,14 @@ FText UEdGraphNode::GetPinDisplayName(const UEdGraphPin* Pin) const
 int32 UEdGraphNode::GetPinIndex(UEdGraphPin* Pin) const
 {
 	return Pins.Find(Pin);
+}
+
+void UEdGraphNode::OnAdvancedViewToggled(bool bInAdvancedViewVisible)
+{
+	if (AdvancedPinDisplay != ENodeAdvancedPins::NoPins)
+	{
+		AdvancedPinDisplay = bInAdvancedViewVisible ? ENodeAdvancedPins::Shown : ENodeAdvancedPins::Hidden;
+	}
 }
 
 bool UEdGraphNode::ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const

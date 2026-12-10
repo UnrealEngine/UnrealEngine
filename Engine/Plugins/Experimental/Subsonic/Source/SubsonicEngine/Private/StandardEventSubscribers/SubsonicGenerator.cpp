@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubsonicGenerator.h"
 
@@ -13,9 +14,50 @@
 
 namespace UE::Subsonic
 {
+	namespace GeneratorPrivate
+	{
+		FName BagDescToMetaSoundInputName(FName BagDescName)
+		{
+			FString NameStr = BagDescName.ToString();
+			NameStr.ReplaceCharInline(TCHAR('_'), TCHAR('.'));
+			return *NameStr;
+		}
+
+		template <typename DataType>
+		bool HasMetaSoundInput(Metasound::FMetasoundGenerator& MSGen, FName Name)
+		{
+			const FName InputName = BagDescToMetaSoundInputName(Name);
+			return MSGen.GetInputWriteReference<DataType>(InputName).IsSet();
+		}
+
+		bool TryGetBagFloat(const FInstancedPropertyBag& InBag, const FPropertyBagPropertyDesc& Desc, float& OutValue)
+		{
+			if (Desc.ValueType == EPropertyBagPropertyType::Float)
+			{
+				TValueOrError<float, EPropertyBagResult> Result = InBag.GetValueFloat(Desc);
+				if (Result.HasValue())
+				{
+					OutValue = Result.GetValue();
+					return true;
+				}
+			}
+			else if (Desc.ValueType == EPropertyBagPropertyType::Double)
+			{
+				TValueOrError<double, EPropertyBagResult> Result = InBag.GetValueDouble(Desc);
+				if (Result.HasValue())
+				{
+					OutValue = static_cast<float>(Result.GetValue());
+					return true;
+				}
+			}
+			return false;
+		}
+	} // namespace GeneratorPrivate
+
 	const TMap<FName, FSubsonicGenerator::FBuiltInParamHandler>& FSubsonicGenerator::GetBuiltInParams()
 	{
-		static const TMap<FName, FBuiltInParamHandler> Map = {
+		static const TMap<FName, FBuiltInParamHandler> Map =
+		{
 			{ BuiltInParameters::Volume,         &FSubsonicGenerator::SetVolume },
 			{ BuiltInParameters::PitchShift,     &FSubsonicGenerator::SetPitchShift },
 			{ BuiltInParameters::HighpassCutoff, &FSubsonicGenerator::SetHighpassCutoff },
@@ -85,135 +127,67 @@ namespace UE::Subsonic
 		Resampler->SetFrameRatio(1.0f);
 	}
 
-	bool FSubsonicGenerator::TryGetFloat(const FSubsonicParameterStore& Store, const FPropertyBagPropertyDesc& Desc, float& OutValue)
+	void FSubsonicGenerator::ApplyParameters(const FGeneratorSourceParameterStore& Store)
 	{
-		if (Desc.ValueType == EPropertyBagPropertyType::Float)
+		const UPropertyBag* BagStruct = Store.Parameters.GetPropertyBagStruct();
+		if (!BagStruct)
 		{
-			TValueOrError<float, EPropertyBagResult> Result = Store.Bag.GetValueFloat(Desc);
-			if (Result.HasValue())
+			return;
+		}
+
+		// Defer until the graph is ready (matters only for MetaSound paths; the wave path sets
+		// bGraphReady=true in its constructor). Once ready, OnGenerateAudio drains DeferredParams.
+		if (!bGraphReady.load(std::memory_order_acquire))
+		{
+			DeferredParams = MakeShared<FGeneratorSourceParameterStore>(Store);
+			return;
+		}
+
+		const TMap<FName, FBuiltInParamHandler>& BuiltInParams = GetBuiltInParams();
+
+		// The bag arrives pre-filtered by FInstanceSources::ApplyParameters: it only contains
+		// built-in DSP names that the MetaSound graph (if any) does NOT also expose. Anything
+		// else flowed through the parameter transmitter instead.
+		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+		{
+			float FloatValue = 0.0f;
+			if (!GeneratorPrivate::TryGetBagFloat(Store.Parameters, Desc, FloatValue))
 			{
-				OutValue = Result.GetValue();
-				return true;
+				continue;
+			}
+
+			if (const FBuiltInParamHandler* Handler = BuiltInParams.Find(Desc.Name))
+			{
+				(this->**Handler)(FloatValue);
 			}
 		}
-		else if (Desc.ValueType == EPropertyBagPropertyType::Double)
-		{
-			TValueOrError<double, EPropertyBagResult> Result = Store.Bag.GetValueDouble(Desc);
-			if (Result.HasValue())
-			{
-				OutValue = static_cast<float>(Result.GetValue());
-				return true;
-			}
-		}
-		return false;
 	}
 
-	bool FSubsonicGenerator::HasMetaSoundInput(FName Name) const
+	bool FSubsonicGenerator::HasGraphInput(FName Name) const
 	{
 		TSharedPtr<Metasound::FMetasoundGenerator, ESPMode::ThreadSafe> MSGen = MetaSoundGeneratorWeak.Pin();
 		if (!MSGen.IsValid())
 		{
 			return false;
 		}
-		return MSGen->GetInputWriteReference<float>(Name).IsSet();
-	}
 
-	void FSubsonicGenerator::ForwardToMetaSound(
-		Metasound::FMetasoundGenerator& MSGen,
-		const FSubsonicParameterStore& Store,
-		const FPropertyBagPropertyDesc& Desc)
-	{
-		switch (Desc.ValueType)
-		{
-		case EPropertyBagPropertyType::Float:
-		{
-			TValueOrError<float, EPropertyBagResult> Result = Store.Bag.GetValueFloat(Desc);
-			if (Result.HasValue())
-			{
-				MSGen.SetInputValue<float>(Desc.Name, Result.GetValue());
-			}
-			break;
-		}
-		case EPropertyBagPropertyType::Double:
-		{
-			TValueOrError<double, EPropertyBagResult> Result = Store.Bag.GetValueDouble(Desc);
-			if (Result.HasValue())
-			{
-				MSGen.SetInputValue<float>(Desc.Name, static_cast<float>(Result.GetValue()));
-			}
-			break;
-		}
-		case EPropertyBagPropertyType::Bool:
-		{
-			TValueOrError<bool, EPropertyBagResult> Result = Store.Bag.GetValueBool(Desc);
-			if (Result.HasValue())
-			{
-				MSGen.SetInputValue<bool>(Desc.Name, Result.GetValue());
-			}
-			break;
-		}
-		case EPropertyBagPropertyType::Int32:
-		{
-			TValueOrError<int32, EPropertyBagResult> Result = Store.Bag.GetValueInt32(Desc);
-			if (Result.HasValue())
-			{
-				MSGen.SetInputValue<int32>(Desc.Name, Result.GetValue());
-			}
-			break;
-		}
-		default:
-			break;
-		}
-	}
-
-	void FSubsonicGenerator::ApplyParameters(const FSubsonicParameterStore& Store)
-	{
-		const UPropertyBag* BagStruct = Store.Bag.GetPropertyBagStruct();
-		if (!BagStruct)
-		{
-			return;
-		}
-
-		// If the MetaSound graph isn't ready yet, defer the entire store.
+		// MetaSound input vertex names are derived from bag-descriptor names by
+		// reversing the sanitization done at bind time: GeneratorPrivate::BagDescToMetaSoundInputName
+		// (called via HasMetaSoundInput) replaces underscores with dots so e.g. the
+		// bag-side name "Subsonic_GraphInput_Volume" probes the MetaSound input
+		// "Subsonic.GraphInput.Volume". The generator's input map is populated
+		// post-graph-ready; before that, return false so the bag-split logic routes
+		// the entry to DSP handlers (which is the safer default for built-in names
+		// like "Volume").
 		if (!bGraphReady.load(std::memory_order_acquire))
 		{
-			DeferredParams = MakeShared<FSubsonicParameterStore>(Store);
-			return;
+			return false;
 		}
 
-		TSharedPtr<Metasound::FMetasoundGenerator, ESPMode::ThreadSafe> MSGen = MetaSoundGeneratorWeak.Pin();
-		const TMap<FName, FBuiltInParamHandler>& BuiltInParams = GetBuiltInParams();
-
-		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
-		{
-			// Try to extract as float (covers float and double bag types).
-			float FloatValue = 0.0f;
-			if (!TryGetFloat(Store, Desc, FloatValue))
-			{
-				// Non-float type (bool, int32, etc.) -forward to MetaSound only.
-				if (MSGen.IsValid())
-				{
-					ForwardToMetaSound(*MSGen, Store, Desc);
-				}
-				continue;
-			}
-
-			// If MetaSound has a matching input, send it there and skip the built-in handler.
-			if (MSGen.IsValid() && HasMetaSoundInput(Desc.Name))
-			{
-				MSGen->SetInputValue<float>(Desc.Name, FloatValue);
-				continue;
-			}
-
-			// Check if this is a built-in parameter with a dedicated DSP handler.
-			if (const FBuiltInParamHandler* Handler = BuiltInParams.Find(Desc.Name))
-			{
-				(this->**Handler)(FloatValue);
-				continue;
-			}
-
-			// Unknown float param with no MetaSound input -ignore.
-		}
+		// Probe for a float input first (covers the built-in DSP names today). Other types
+		// can be added if a MetaSound graph ever overrides one of those names with a non-float
+		// input - not currently expected.
+		return GeneratorPrivate::HasMetaSoundInput<float>(*MSGen, Name);
 	}
 
 	void FSubsonicGenerator::SetVolume(float dB)
@@ -266,16 +240,16 @@ namespace UE::Subsonic
 		}
 	}
 
-	void FSubsonicGenerator::SetSource(Audio::IAudioMixerGeneratorSource* InSource)
+	void FSubsonicGenerator::SetSource(TWeakPtr<Audio::IAudioMixerGeneratorSource> InSource)
 	{
 		Source = InSource;
 	}
 
 	void FSubsonicGenerator::Play()
 	{
-		if (Source)
+		if (TSharedPtr<Audio::IAudioMixerGeneratorSource> SourcePtr = Source.Pin())
 		{
-			Source->Play();
+			SourcePtr->Play();
 		}
 	}
 
@@ -288,20 +262,20 @@ namespace UE::Subsonic
 
 		if (FadeOutTimeSec > 0.0f)
 		{
-			// Begin fade -OnGenerateAudio will null Source when fade completes.
+			// Begin fade - OnGenerateAudio will null Source when fade completes.
 			FadeGainDelta = 1.0f / (FadeOutTimeSec * SampleRate);
 			return;
 		}
 
 		// Immediate stop.
-		if (Source)
+		if (TSharedPtr<Audio::IAudioMixerGeneratorSource> SourcePtr = Source.Pin())
 		{
-			Source->Stop();
-			Source = nullptr;
+			SourcePtr->Stop();
+			Source.Reset();
 		}
 	}
 
-	Audio::IAudioMixerGeneratorSource* FSubsonicGenerator::GetSource() const
+	TWeakPtr<Audio::IAudioMixerGeneratorSource> FSubsonicGenerator::GetSource() const
 	{
 		return Source;
 	}
@@ -309,10 +283,13 @@ namespace UE::Subsonic
 	int32 FSubsonicGenerator::OnGenerateAudio(float* OutAudio, int32 InNumSamples)
 	{
 		// Apply deferred params once graph becomes ready.
-		if (DeferredParams && bGraphReady.load(std::memory_order_acquire))
+		if (bGraphReady.load(std::memory_order_acquire))
 		{
-			ApplyParameters(*DeferredParams);
-			DeferredParams.Reset();
+			if (DeferredParams)
+			{
+				ApplyParameters(*DeferredParams);
+				DeferredParams.Reset();
+			}
 		}
 
 		const int32 NumChannels = InnerGenerator->GetNumChannels();
@@ -320,7 +297,7 @@ namespace UE::Subsonic
 
 		int32 Result = 0;
 
-		// Signal chain: InnerGenerator ->[Resample/PitchShift] ->[Highpass] ->[Lowpass] ->Volume ->Output
+		// Signal chain: InnerGenerator -> [Resample/PitchShift] -> [Highpass] -> [Lowpass] -> Volume -> Output
 		if (bPitchShiftActive)
 		{
 			// Pitch shift active: generate more/fewer inner samples, then resample to output size.
@@ -385,10 +362,13 @@ namespace UE::Subsonic
 
 		// When the generator is done (fade finished or inner generator ended),
 		// stop the source and null the pointer so the subscriber knows to clean up.
-		if (Source && IsFinished())
+		if (IsFinished())
 		{
-			Source->Stop();
-			Source = nullptr;
+			if (TSharedPtr<Audio::IAudioMixerGeneratorSource> SourcePtr = Source.Pin())
+			{
+				SourcePtr->Stop();
+				Source.Reset();
+			}
 		}
 
 		return Result;

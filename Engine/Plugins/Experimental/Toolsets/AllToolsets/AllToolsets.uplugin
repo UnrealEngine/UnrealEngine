@@ -8,8 +8,12 @@
 	"EditorOnly": true,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
-	"EnabledByDefault": false,
+	"EnabledByDefault": true,
 	"Plugins": [
+		{
+			"Name": "AgentPluginToolset",
+			"Enabled": true
+		},
 		{
 			"Name": "AIModuleToolset",
 			"Enabled": true
@@ -19,7 +23,31 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AnimBlueprintToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "AutomationTestToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "BlueprintToolsets",
+			"Enabled": true
+		},
+		{
+			"Name": "SceneCaptureToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "ChaosClothAssetToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "CheatsToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "CommonUIToolset",
 			"Enabled": true
 		},
 		{
@@ -43,6 +71,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "FileSystemToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "GameFeaturesToolset",
 			"Enabled": true
 		},
@@ -55,7 +87,41 @@
 			"Enabled": true
 		},
 		{
+			"Name": "InputToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "LiveCodingToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "MCPClientToolset",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
+			"Name": "MediaToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaSoundToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "MutableAgentSkills",
+			"Enabled": true
+		},
+		{
+			"Name": "MVVMToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "MovieRenderPipelineToolset",
+			"Enabled": true,
+			"Optional": true
+		},
+		{
+			"Name": "NavMeshToolset",
 			"Enabled": true
 		},
 		{
@@ -67,6 +133,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "PerfToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "PhysicsToolsets",
 			"Enabled": true
 		},
@@ -75,7 +145,17 @@
 			"Enabled": true
 		},
 		{
-			"Name": "SemanticSearchToolset",
+			"Name": "RewindDebuggerToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "ShellToolset",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ],
+			"TargetAllowList": [ "Editor", "Program" ]
+		},
+		{
+			"Name": "SlateDebugger",
 			"Enabled": true
 		},
 		{
@@ -87,7 +167,19 @@
 			"Enabled": true
 		},
 		{
-			"Name": "UMGToolSet",
+			"Name": "TextureGraphToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "WidgetExecutor",
+			"Enabled": true
+		},
+		{
+			"Name": "WidgetFinder",
+			"Enabled": true
+		},
+		{
+			"Name": "WidgetStaticAnalysisToolset",
 			"Enabled": true
 		},
 		{

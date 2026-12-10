@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transcoder/TmvMediaFrameConverter.h"
 
@@ -9,6 +10,7 @@
 #include "SampleConverter/TmvMediaFrameMipImageBuffer.h"
 #include "SampleConverter/TmvMediaFrameMipMemoryBuffer.h"
 #include "TmvMediaLog.h"
+#include "Transcoder/TmvMediaFrameConvert.h"
 #include "Transcoder/TmvMediaFrameEncoder.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
@@ -189,54 +191,59 @@ namespace UE::TmvMedia::FrameConverter
 	// For profiling and validation tests.
 #define TMV_MEDIA_USE_VECTOR_PATH 1
 
+	/** Converts one linear RGBA pixel to YUVA with the encoder's transfer function. Alpha is passed through. */
+	template<typename EncoderType>
+	FORCEINLINE FLinearColor ConvertPixelToYuv(FLinearColor RGBA, const FMatrix44f& RGB2YUVMatrix, bool bApplyPreScale, float LinearPreScale)
+	{
+		const float A = RGBA.A;
+
+#if TMV_MEDIA_USE_VECTOR_PATH
+		VectorRegister4Float vRGBA = VectorLoad(&RGBA.R);
+		if (bApplyPreScale)
+		{
+			// Scale UE scene-linear input into the encoder's native linear space
+			// (e.g. nits for PQ, BT.2100 scene-linear for HLG) before the transfer function.
+			vRGBA = VectorMultiply(vRGBA, VectorSetFloat1(LinearPreScale));
+		}
+		VectorRegister4Float vRGBAEnc = VectorMax(EncoderType::EncodeVector(vRGBA), VectorZeroFloat());
+		VectorRegister4Float vYUVA = VectorMax(VectorTransformVector(VectorSet_W1(vRGBAEnc), &RGB2YUVMatrix), VectorZeroFloat());
+		vYUVA = VectorMergeVecXYZ_VecW(vYUVA, vRGBAEnc);	// Set encoded alpha back in W of the vector.
+
+		FLinearColor YUVA;
+		VectorStore(vYUVA, &YUVA.R);
+#else
+		if (bApplyPreScale)
+		{
+			RGBA.R *= LinearPreScale;
+			RGBA.G *= LinearPreScale;
+			RGBA.B *= LinearPreScale;
+		}
+
+		// Apply gamma prior to conversion (we need to know the encoder's transfer function curve here)
+		RGBA.R = FMath::Max(EncoderType::Encode(RGBA.R), 0.0f);
+		RGBA.G = FMath::Max(EncoderType::Encode(RGBA.G), 0.0f);
+		RGBA.B = FMath::Max(EncoderType::Encode(RGBA.B), 0.0f);
+		RGBA.A = 1.0f;
+
+		FLinearColor YUVA = RGB2YUVMatrix.TransformFVector4(*((FVector4f*)&RGBA));
+		YUVA.G = FMath::Max(YUVA.G, 0.0f);
+		YUVA.B = FMath::Max(YUVA.B, 0.0f);
+#endif
+
+		YUVA.A = A;
+		return YUVA;
+	}
+
 	template<typename EncoderType>
 	void ConvertYUVInPlaceImpl(FImageView& InImage, const FMatrix44f& RGB2YUVMatrix, float LinearPreScale)
 	{
 		const bool bApplyPreScale = !FMath::IsNearlyEqual(LinearPreScale, 1.0f);
-		const VectorRegister4Float vPreScale = VectorSetFloat1(LinearPreScale);
 		for (int32 PixY = 0; PixY < InImage.SizeY; ++PixY)
 		{
 			FFloat16Color* Row = static_cast<FFloat16Color*>(InImage.GetPixelPointer(0, PixY));
 			for (int32 PixX = 0; PixX < InImage.SizeX; ++PixX)
 			{
-				FLinearColor RGBA = Row[PixX].GetFloats();
-				const float A = RGBA.A;
-
-#if TMV_MEDIA_USE_VECTOR_PATH
-				VectorRegister4Float vRGBA = VectorLoad(&RGBA.R);
-				if (bApplyPreScale)
-				{
-					// Scale UE scene-linear input into the encoder's native linear space
-					// (e.g. nits for PQ, BT.2100 scene-linear for HLG) before the transfer function.
-					vRGBA = VectorMultiply(vRGBA, vPreScale);
-				}
-				VectorRegister4Float vRGBAEnc = VectorMax(EncoderType::EncodeVector(vRGBA), VectorZeroFloat());
-				VectorRegister4Float vYUVA = VectorMax(VectorTransformVector(VectorSet_W1(vRGBAEnc), &RGB2YUVMatrix), VectorZeroFloat());
-				vYUVA = VectorMergeVecXYZ_VecW(vYUVA, vRGBAEnc);	// Set encoded alpha back in W of the vector.
-
-				FLinearColor YUVA;
-				VectorStore(vYUVA, &YUVA.R);
-#else
-				if (bApplyPreScale)
-				{
-					RGBA.R *= LinearPreScale;
-					RGBA.G *= LinearPreScale;
-					RGBA.B *= LinearPreScale;
-				}
-
-				// Apply gamma prior to conversion (we need to know the encoder's transfer function curve here)
-				RGBA.R = FMath::Max(EncoderType::Encode(RGBA.R), 0.0f);
-				RGBA.G = FMath::Max(EncoderType::Encode(RGBA.G), 0.0f);
-				RGBA.B = FMath::Max(EncoderType::Encode(RGBA.B), 0.0f);
-				RGBA.A = 1.0f;
-
-				FLinearColor YUVA = RGB2YUVMatrix.TransformFVector4(*((FVector4f*)&RGBA));
-				YUVA.G = FMath::Max(YUVA.G, 0.0f);
-				YUVA.B = FMath::Max(YUVA.B, 0.0f);
-#endif
-
-				YUVA.A = A;
-				Row[PixX] = FFloat16Color(YUVA);
+				Row[PixX] = FFloat16Color(ConvertPixelToYuv<EncoderType>(Row[PixX].GetFloats(), RGB2YUVMatrix, bApplyPreScale, LinearPreScale));
 			}
 		}
 	}
@@ -256,7 +263,20 @@ namespace UE::TmvMedia::FrameConverter
 		ConvertYUVInPlaceParallelForImpl<EncoderType>(InImage, InRGB2YUVMatrix, InLinearPreScale);
 	}
 
-	void ConvertYuvInPlace(FImageView& InImage, const FTmvMediaFrameMipInfo& MipInfo)
+	/** Quantizes a normalized value to an integer component, rounding to nearest and clamping to [0, InBitScale]. */
+	template<typename IntType>
+	FORCEINLINE IntType QuantizeComponent(float InValue, float InBitScale)
+	{
+		// Clamped before rounding: a bright HDR value scaled to 16 bits doesn't fit an int32.
+		return static_cast<IntType>(FMath::RoundToInt(FMath::Clamp(InValue * InBitScale, 0.0f, InBitScale)));
+	}
+
+	/**
+	 * Calls InFunc(Encoder, Rgb2YuvMatrix, LinearPreScale) with an instance of the encoder type matching the mip's
+	 * transfer function, and the yuv matrix (transposed, for VectorTransformVector) of the mip's color info.
+	 */
+	template<typename FuncType>
+	void DispatchYuvConversion(const FTmvMediaFrameMipInfo& MipInfo, FuncType&& InFunc)
 	{
 		// Compute the yuv conversion matrix.
 		FMatrix44f Rgb2YuvMatrix;
@@ -280,30 +300,170 @@ namespace UE::TmvMedia::FrameConverter
 		switch (MipInfo.ColorInfo.Encoding)
 		{
 		case Color::EEncoding::sRGB:
-			ConvertYUVInPlace<FSRGBEncoder>(InImage, Rgb2YuvMatrix);
+			InFunc(FSRGBEncoder(), Rgb2YuvMatrix, 1.0f);
 			break;
 
 		case Color::EEncoding::Gamma22:
-			ConvertYUVInPlace<FGamma22Encoder>(InImage, Rgb2YuvMatrix);
+			InFunc(FGamma22Encoder(), Rgb2YuvMatrix, 1.0f);
 			break;
 
 		case Color::EEncoding::ST2084:
-			ConvertYUVInPlace<FSt2084Encoder>(InImage, Rgb2YuvMatrix, LinearPreScale);
+			InFunc(FSt2084Encoder(), Rgb2YuvMatrix, LinearPreScale);
 			break;
 
 		case Color::EEncoding::SLog3:
-			ConvertYUVInPlace<FSLog3Encoder>(InImage, Rgb2YuvMatrix);
+			InFunc(FSLog3Encoder(), Rgb2YuvMatrix, 1.0f);
 			break;
 
 		case Color::EEncoding::HLG:
-			ConvertYUVInPlace<FHLGEncoder>(InImage, Rgb2YuvMatrix, LinearPreScale);
+			InFunc(FHLGEncoder(), Rgb2YuvMatrix, LinearPreScale);
 			break;
 
 		default:
 			// remain linear.
-			ConvertYUVInPlace<FLinearEncoder>(InImage, Rgb2YuvMatrix);
+			InFunc(FLinearEncoder(), Rgb2YuvMatrix, 1.0f);
 			break;
 		}
+	}
+
+	void ConvertYuvInPlace(FImageView& InImage, const FTmvMediaFrameMipInfo& MipInfo)
+	{
+		DispatchYuvConversion(MipInfo, [&InImage](auto InEncoder, const FMatrix44f& InRgb2YuvMatrix, float InLinearPreScale)
+		{
+			ConvertYUVInPlace<decltype(InEncoder)>(InImage, InRgb2YuvMatrix, InLinearPreScale);
+		});
+	}
+
+	/** Where one component of the output frame is written. */
+	struct FComponentDestination
+	{
+		uint8* PlaneBuffer = nullptr;
+		SIZE_T Stride = 0;
+		int32 ComponentIndex = 0;
+		int32 ComponentIndexInPlane = 0;
+		int32 NumComponentsInPlane = 0;
+		int32 Width = 0;
+		int32 Height = 0;
+		int32 WidthRatio = 1;
+		int32 HeightRatio = 1;
+		float BitScale = 0.0f;
+		bool bIs8Bit = false;
+	};
+
+	/**
+	 * Gets where each component of an integer output frame is written. Returns false if a component has no valid plane
+	 * or a plane is not 8 to 16-bit integer.
+	 */
+	bool GetIntegerComponentDestinations(const FImageView& InImage, FTmvMediaFrameMipBuffer* InMipBuffer, TArray<FComponentDestination, TInlineAllocator<4>>& OutDestinations)
+	{
+		const FTmvMediaFrameMipInfo& MipInfo = InMipBuffer->GetMipInfoRef();
+		for (int32 ComponentIndex = 0; ComponentIndex < MipInfo.NumComponents; ++ComponentIndex)
+		{
+			int32 ComponentIndexInPlane = 0;
+			const int32 PlaneIndex = MipInfo.GetPlaneIndexForComponent(ComponentIndex, &ComponentIndexInPlane);
+			if (!MipInfo.Planes.IsValidIndex(PlaneIndex))
+			{
+				return false;
+			}
+
+			const FTmvMediaFramePlaneInfo& PlaneInfo = MipInfo.Planes[PlaneIndex];
+			if (PlaneInfo.Type != ETmvMediaFrameComponentType::Int || PlaneInfo.BitDepth < 8 || PlaneInfo.BitDepth > 16
+				|| PlaneInfo.Width == 0 || PlaneInfo.Height == 0)
+			{
+				return false;
+			}
+
+			FComponentDestination& Destination = OutDestinations.AddDefaulted_GetRef();
+			Destination.PlaneBuffer = static_cast<uint8*>(InMipBuffer->GetPlaneBufferForComponent(ComponentIndex));
+			Destination.Stride = PlaneInfo.Stride;
+			Destination.ComponentIndex = ComponentIndex;
+			Destination.ComponentIndexInPlane = ComponentIndexInPlane;
+			Destination.NumComponentsInPlane = PlaneInfo.NumComponents;
+			Destination.Width = static_cast<int32>(PlaneInfo.Width);
+			Destination.Height = static_cast<int32>(PlaneInfo.Height);
+			Destination.WidthRatio = FMath::Max(InImage.SizeX / Destination.Width, 1);
+			Destination.HeightRatio = FMath::Max(InImage.SizeY / Destination.Height, 1);
+			Destination.BitScale = static_cast<float>((1 << PlaneInfo.BitDepth) - 1);
+			Destination.bIs8Bit = PlaneInfo.BitDepth == 8;
+		}
+		return true;
+	}
+
+	/**
+	 * Converts a RGBA16F image to YUVA and writes it straight to the integer output planes, keeping each pixel in float32
+	 * until it is rounded to the plane's bit depth. Like FastSwizzle, subsampled planes skip pixels rather than average them.
+	 */
+	template<typename EncoderType>
+	void ConvertYuvToPlanesImpl(const FImageView& InImage, TConstArrayView<FComponentDestination> InDestinations, const FMatrix44f& InRgb2YuvMatrix, float InLinearPreScale)
+	{
+		const bool bApplyPreScale = !FMath::IsNearlyEqual(InLinearPreScale, 1.0f);
+		FImageCore::ImageParallelFor(TEXT("TmvMediaFrameConverter::ConvertYuvToPlanes"), InImage,
+			[&InDestinations, &InRgb2YuvMatrix, bApplyPreScale, InLinearPreScale](FImageView& InImagePart, int64 InStartY)
+		{
+			// The row each destination writes this source row to, or null if it skips the row.
+			TArray<uint8*, TInlineAllocator<4>> DstRows;
+			DstRows.SetNumUninitialized(InDestinations.Num());
+			for (int32 PartY = 0; PartY < InImagePart.SizeY; ++PartY)
+			{
+				const int64 SrcY = InStartY + PartY;
+				for (int32 Index = 0; Index < InDestinations.Num(); ++Index)
+				{
+					const FComponentDestination& Destination = InDestinations[Index];
+					const int64 DstY = SrcY / Destination.HeightRatio;
+					DstRows[Index] = SrcY % Destination.HeightRatio == 0 && DstY < Destination.Height ? Destination.PlaneBuffer + DstY * Destination.Stride : nullptr;
+				}
+
+				const FFloat16Color* SrcRow = static_cast<const FFloat16Color*>(InImagePart.GetPixelPointer(0, PartY));
+				for (int32 SrcX = 0; SrcX < InImagePart.SizeX; ++SrcX)
+				{
+					const FLinearColor YUVA = ConvertPixelToYuv<EncoderType>(SrcRow[SrcX].GetFloats(), InRgb2YuvMatrix, bApplyPreScale, InLinearPreScale);
+					for (int32 Index = 0; Index < InDestinations.Num(); ++Index)
+					{
+						const FComponentDestination& Destination = InDestinations[Index];
+						uint8* DstRow = DstRows[Index];
+						if (!DstRow || (Destination.WidthRatio > 1 && SrcX % Destination.WidthRatio != 0))
+						{
+							continue;
+						}
+						const int32 DstX = Destination.WidthRatio > 1 ? SrcX / Destination.WidthRatio : SrcX;
+						if (DstX >= Destination.Width)
+						{
+							continue;
+						}
+
+						const int64 DstIndex = static_cast<int64>(DstX) * Destination.NumComponentsInPlane + Destination.ComponentIndexInPlane;
+						const float Value = YUVA.Component(Destination.ComponentIndex);
+						if (Destination.bIs8Bit)
+						{
+							DstRow[DstIndex] = QuantizeComponent<uint8>(Value, Destination.BitScale);
+						}
+						else
+						{
+							reinterpret_cast<uint16*>(DstRow)[DstIndex] = QuantizeComponent<uint16>(Value, Destination.BitScale);
+						}
+					}
+				}
+			}
+		});
+	}
+
+	/**
+	 * Converts a RGBA16F image to YUVA in integer output planes without an intermediate frame. Returns false, writing
+	 * nothing, if the output has a plane that is not 8 to 16-bit integer.
+	 */
+	bool ConvertYuvToPlanes(const FImageView& InImage, FTmvMediaFrameMipBuffer* OutMipBuffer)
+	{
+		TArray<FComponentDestination, TInlineAllocator<4>> Destinations;
+		if (!GetIntegerComponentDestinations(InImage, OutMipBuffer, Destinations))
+		{
+			return false;
+		}
+
+		DispatchYuvConversion(OutMipBuffer->GetMipInfoRef(), [&InImage, &Destinations](auto InEncoder, const FMatrix44f& InRgb2YuvMatrix, float InLinearPreScale)
+		{
+			ConvertYuvToPlanesImpl<decltype(InEncoder)>(InImage, Destinations, InRgb2YuvMatrix, InLinearPreScale);
+		});
+		return true;
 	}
 
 	// This version is using average subsampling, i.e. it will downsample using mean filtering.
@@ -368,7 +528,7 @@ namespace UE::TmvMedia::FrameConverter
 				for (int32 DstX = 0; DstX < PlaneWidth; ++DstX)
 				{
 					float SrcValue = SrcRow[DstX].Component(ComponentIndex);
-					DstRow[DstX * PlaneNumComponents + ComponentIndexInPlane] = static_cast<uint16>(SrcValue * BitScale);
+					DstRow[DstX * PlaneNumComponents + ComponentIndexInPlane] = QuantizeComponent<uint16>(SrcValue, BitScale);
 				}
 			}
 		}
@@ -428,14 +588,14 @@ namespace UE::TmvMedia::FrameConverter
 	void SwizzleComponent(const FFloat16Color& InColor, int32 InComponentIndex, float InBitScale, uint32 InBitShift, uint8& OutValue)
 	{
 		const float FloatValue = InColor.GetFloats().Component(InComponentIndex);
-		OutValue = static_cast<uint8>(FloatValue * InBitScale);
+		OutValue = QuantizeComponent<uint8>(FloatValue, InBitScale);
 	}
 
 	// Float16 -> int16
 	void SwizzleComponent(const FFloat16Color& InColor, int32 InComponentIndex, float InBitScale, uint32 InBitShift, uint16& OutValue)
 	{
 		const float FloatValue = InColor.GetFloats().Component(InComponentIndex);
-		OutValue = static_cast<uint16>(FloatValue * InBitScale);
+		OutValue = QuantizeComponent<uint16>(FloatValue, InBitScale);
 	}
 
 	// Float16 -> Float16
@@ -450,14 +610,14 @@ namespace UE::TmvMedia::FrameConverter
 	void SwizzleComponent(const FLinearColor& InColor, int32 InComponentIndex, float InBitScale, uint32 InBitShift, uint8& OutValue)
 	{
 		const float FloatValue = InColor.Component(InComponentIndex);
-		OutValue = static_cast<uint8>(FloatValue * InBitScale);
+		OutValue = QuantizeComponent<uint8>(FloatValue, InBitScale);
 	}
 	
 	// Float32 -> int16
 	void SwizzleComponent(const FLinearColor& InColor, int32 InComponentIndex, float InBitScale, uint32 InBitShift, uint16& OutValue)
 	{
 		const float FloatValue = InColor.Component(InComponentIndex);
-		OutValue = static_cast<uint16>(FloatValue * InBitScale);
+		OutValue = QuantizeComponent<uint16>(FloatValue, InBitScale);
 	}
 	
 	// Float32 -> Float16
@@ -599,6 +759,16 @@ namespace UE::TmvMedia::FrameConverter
 				return false;
 			}
 
+			// Integer planes are written straight from float32: a half-float intermediate holds only 11 significant
+			// bits, which loses the lowest bit of 12-bit codes above mid-scale.
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FrameConverter::ConvertMip::YUVToPlanes);
+				if (ConvertYuvToPlanes(*InSourceImage, OutMipBuffer))
+				{
+					return true;
+				}
+			}
+
 			TRACE_CPUPROFILER_EVENT_SCOPE(FrameConverter::ConvertMip::YUV);
 			ConvertYuvInPlace(*InSourceImage, MipInfo);
 		}
@@ -613,13 +783,6 @@ namespace UE::TmvMedia::FrameConverter
 		return true;
 	}
 
-	/**
-	 * Top level mip buffer conversion function.
-	 * This still under construction. Not all possible conversions are supported and
-	 * this also combines with the gpu conversion the frame producer can do prior to this.
-	 * The minimum support has been done for use cases and optimized up to "good enough" (not realtime) speed i.e. up to
-	 * a point where the cpu encoder is the main bottleneck.
-	 */
 	bool Convert(FTmvMediaFrameMipBuffer* InMipBuffer, FTmvMediaFrameMipBuffer* OutMipBuffer)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FrameConverter::ConvertMip);
@@ -723,7 +886,7 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FrameConverter::RequestMipInfos);
-		if (!FrameEncoder->RequestMipInfos(InParentJob, InMips->TimeInfo, MipInfo, EncoderFrameMipInfo))
+		if (!FrameEncoder->RequestMipInfos(InParentJob, InMips->TimeInfo, InMips->SourceInfo, MipInfo, EncoderFrameMipInfo))
 		{
 			return;
 		}

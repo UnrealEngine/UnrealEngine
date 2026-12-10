@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlayerCore.h"
 #include "Player/Manifest.h"
@@ -779,6 +780,16 @@ IManifest::FResult FManifestMKVInternal::FTimelineAssetMKV::GetStartingSegment(T
 			IParserMKV::ICueIterator::ESearchMode SearchMode =
 				SearchType == ESearchType::After  || SearchType == ESearchType::StrictlyAfter  ? IParserMKV::ICueIterator::ESearchMode::After  :
 				SearchType == ESearchType::Before || SearchType == ESearchType::StrictlyBefore ? IParserMKV::ICueIterator::ESearchMode::Before : IParserMKV::ICueIterator::ESearchMode::Closest;
+
+			// A frame accurate seek presents from the requested time, so it has to start decoding at a
+			// keyframe at or before it. The closest one can be after it, and then the requested frame is
+			// never decoded and that later keyframe is shown instead.
+			const bool bNarrowedToBefore = bFrameAccurateSearch && SearchMode == IParserMKV::ICueIterator::ESearchMode::Closest;
+			if (bNarrowedToBefore)
+			{
+				SearchMode = IParserMKV::ICueIterator::ESearchMode::Before;
+			}
+
 			UEMediaError Error;
 			FTimeValue firstTimestamp;
 			int64 firstByteOffset = 0;
@@ -792,6 +803,14 @@ IManifest::FResult FManifestMKVInternal::FTimelineAssetMKV::GetStartingSegment(T
 			else
 			{
 				Error = TrackIt->StartAtTime(StartPosition.Time, SearchMode);
+
+				// No keyframe at or before the requested time: it is ahead of the first one (codec delay, or a
+				// file cut from a longer stream). Start at the first keyframe, as the Closest search did.
+				if (Error == UEMEDIA_ERROR_INSUFFICIENT_DATA && bNarrowedToBefore)
+				{
+					Error = TrackIt->StartAtTime(StartPosition.Time, IParserMKV::ICueIterator::ESearchMode::Closest);
+				}
+
 				firstTimestamp = Error == UEMEDIA_ERROR_OK ? TrackIt->GetTimestamp() : StreamDuration;
 			}
 			if (Error == UEMEDIA_ERROR_OK || Error == UEMEDIA_ERROR_END_OF_STREAM)

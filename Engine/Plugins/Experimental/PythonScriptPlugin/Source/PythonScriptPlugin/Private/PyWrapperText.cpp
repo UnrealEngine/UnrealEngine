@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyWrapperText.h"
 #include "PyWrapperTypeRegistry.h"
@@ -63,7 +64,10 @@ bool ExtractFormatArguments(FPyWrapperText* InSelf, PyObject* InObj, const int32
 	if (!bIsStringType && PyUtil::HasLength(InObj))
 	{
 		const Py_ssize_t SequenceLen = PyObject_Length(InObj);
-		check(SequenceLen != -1);
+		if (SequenceLen == -1)
+		{
+			return false;
+		}
 
 		FPyObjectPtr PyObjIter = FPyObjectPtr::StealReference(PyObject_GetIter(InObj));
 		if (PyObjIter)
@@ -152,7 +156,7 @@ void FPyWrapperText::InitValue(FPyWrapperText* InSelf, const FText InValue)
 
 void FPyWrapperText::DeinitValue(FPyWrapperText* InSelf)
 {
-	FPyWrapperTextFactory::Get().UnmapInstance(InSelf->Value, Py_TYPE(InSelf));
+	FPyWrapperTextFactory::Get().UnmapInstance(InSelf->Value, InSelf);
 	Super::DeinitValue(InSelf);
 }
 
@@ -160,7 +164,7 @@ FPyWrapperText* FPyWrapperText::CastPyObject(PyObject* InPyObject, FPyConversion
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperTextType) == 1)
+	if (PyObject_TypeCheck(InPyObject, &PyWrapperTextType))
 	{
 		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
 
@@ -175,7 +179,7 @@ FPyWrapperText* FPyWrapperText::CastPyObject(PyObject* InPyObject, PyTypeObject*
 {
 	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
 
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperTextType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperTextType) == 1))
+	if (PyObject_TypeCheck(InPyObject, InType) && (InType == &PyWrapperTextType || PyObject_TypeCheck(InPyObject, &PyWrapperTextType)))
 	{
 		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
 
@@ -450,7 +454,7 @@ PyTypeObject InitializePyWrapperTextType()
 		{ "is_empty", PyCFunctionCast(&FMethods::IsEmpty), METH_NOARGS, "is_empty(self) -> bool -- is this Unreal text empty?" },
 		{ "is_empty_or_whitespace", PyCFunctionCast(&FMethods::IsEmptyOrWhitespace), METH_NOARGS, "is_empty_or_whitespace(self) -> bool -- is this Unreal text empty or only whitespace?" },
 		{ "is_transient", PyCFunctionCast(&FMethods::IsTransient), METH_NOARGS, "is_transient(self) -> bool -- is this Unreal text transient?" },
-		{ "is_culture_invariant", PyCFunctionCast(&FMethods::IsEmptyOrWhitespace), METH_NOARGS, "is_culture_invariant(self) -> bool -- is this Unreal text culture invariant?" },
+		{ "is_culture_invariant", PyCFunctionCast(&FMethods::IsCultureInvariant), METH_NOARGS, "is_culture_invariant(self) -> bool -- is this Unreal text culture invariant?" },
 		{ "is_from_string_table", PyCFunctionCast(&FMethods::IsFromStringTable), METH_NOARGS, "is_from_string_table(self) -> bool -- is this Unreal text referencing a string table entry?" },
 		{ "to_lower", PyCFunctionCast(&FMethods::ToLower), METH_NOARGS, "to_lower(self) -> Text -- convert this Unreal text to lowercase in a culture correct way" },
 		{ "to_upper", PyCFunctionCast(&FMethods::ToUpper), METH_NOARGS, "to_upper(self) -> Text -- convert this Unreal text to uppercase in a culture correct way" },

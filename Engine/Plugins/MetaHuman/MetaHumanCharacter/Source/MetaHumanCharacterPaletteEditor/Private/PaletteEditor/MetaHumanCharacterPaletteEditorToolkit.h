@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,9 +17,16 @@ enum class EMetaHumanCharacterAssemblyResult : uint8;
 struct FMetaHumanCharacterPaletteItem;
 class FPreviewScene;
 class IDetailsView;
+class IPropertyHandle;
 class UMetaHumanCharacterPaletteAssetEditor;
 class UMetaHumanCharacterPaletteItemWrapper;
 class UMetaHumanCollection;
+class UMetaHumanCollectionPipeline;
+class UMetaHumanCollectionEditingSession;
+class UMetaHumanCollectionSessionHandle;
+class UMetaHumanEditingSessionBase;
+class UMetaHumanInstanceEditingSession;
+class UMetaHumanInstanceSessionHandle;
 class SCollectionItemTileView;
 
 USTRUCT()
@@ -57,6 +65,35 @@ class FMetaHumanCharacterPaletteEditorToolkit : public FBaseAssetToolkit
 {
 public:
 	FMetaHumanCharacterPaletteEditorToolkit(UMetaHumanCharacterPaletteAssetEditor* InOwningAssetEditor);
+	virtual ~FMetaHumanCharacterPaletteEditorToolkit() override;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	enum class EDetailsPanelForTesting : uint8
+	{
+		Asset,
+		Item
+	};
+
+	/** Returns the panel's handle for the named property, so tests can read and edit it as a user would. */
+	TSharedPtr<IPropertyHandle> FindDetailsPropertyHandleForTesting(EDetailsPanelForTesting Panel, FName PropertyName, const UStruct* OwnerStruct = nullptr) const;
+	UObject* GetDetailsObjectForTesting() const;
+	SCollectionItemTileView* GetItemsViewForTesting() const
+	{
+		return PartsViewWidget.Get();
+	}
+	bool DoesPreviewNeedBuildForTesting() const
+	{
+		return bPreviewCollectionNeedsBuild;
+	}
+	AActor* GetPreviewActorForTesting() const;
+	FText GetViewportOverlayTextForTesting() const;
+	FMetaHumanPaletteItemKey GetSelectedItemKeyForTesting() const;
+	void RefreshSharedCollectionPresentationForTesting();
+	bool ActivateItemForTesting(const FMetaHumanPaletteItemKey& ItemKey);
+	void ClearSlotSelectionForTesting(FName SlotName);
+	void CompleteDeferredSelectionsForTesting();
+	void EditInstanceParametersForTesting(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& Parameters);
+#endif
 
 protected:
 	// Begin FBaseAssetToolkit interface
@@ -82,6 +119,19 @@ private:
 	void OnFinishedChangingItemProperties(const FPropertyChangedEvent& Event);
 	void OnFinishedChangingInstanceParameters(const FPropertyChangedEvent& Event);
 	void OnCollectionModified();
+	void OnDeferredInstanceSelectionModified();
+	/** Records an edit already made to PreviewInstance in whichever session owns it. */
+	void MarkSessionInstanceEdited();
+	void OnSharedCollectionSessionChanged();
+	void OnSharedCollectionBuildInvalidated();
+	void OnSharedCollectionInstanceChanged();
+	void OnSharedCollectionItemKeyChanged(const FMetaHumanPaletteItemKey& OldKey, const FMetaHumanPaletteItemKey& NewKey);
+	void OnSharedCollectionChangesApplied(bool bStagedCollectionReplaced);
+	void OnSharedCollectionDirectSettingsChanged();
+	void OnSharedInstanceSessionChanged();
+	void OnSharedInstanceChangesApplied();
+	void RefreshSharedCollectionPresentation();
+	void ScheduleSharedCollectionRefresh();
 	void OnFinishedChangingCollectionProperties(const FPropertyChangedEvent& Event);
 	
 	void ToggleAutoBuildForPreview();
@@ -108,8 +158,19 @@ private:
 
 	void ClearBuildCache();
 
+	UMetaHumanEditingSessionBase* GetEditingSession() const;
+
+	/** Describes script clients working on, or with changes waiting in, the session. Empty if there are none. */
+	FText GetScriptClientsBannerText() const;
+	bool HasActiveScriptClientsWithChanges() const;
+	void DismissScriptClients();
+
 	void UpdatePreview();
+	void ShowPreviewFailure(const FText& Message);
+	void DestroyPreviewActor();
 	void OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status);
+	void ClearInstanceParameterDetails();
+	void RefreshInstanceParameterDisplayNames();
 
 	UMetaHumanCharacterPaletteAssetEditor* GetMutableCharacterEditor();
 	const UMetaHumanCharacterPaletteAssetEditor* GetCharacterEditor() const;
@@ -138,11 +199,21 @@ private:
 	TStrongObjectPtr<UMetaHumanCharacterPaletteItemWrapper> ItemWrapper;
 	TStrongObjectPtr<UMetaHumanPaletteEditorCollectionInstanceParameters> InstanceParameterWrapper;
 
+	// Interactive handles keep the sessions alive during normal editor use.
+	TStrongObjectPtr<UMetaHumanCollectionSessionHandle> CollectionSessionHandle;
+	TStrongObjectPtr<UMetaHumanInstanceSessionHandle> InstanceSessionHandle;
+	TStrongObjectPtr<UMetaHumanCollectionEditingSession> CollectionEditingSession;
+	TStrongObjectPtr<UMetaHumanInstanceEditingSession> InstanceEditingSession;
 	TStrongObjectPtr<UMetaHumanCollection> PreviewCollection;
 	TStrongObjectPtr<UMetaHumanInstance> PreviewInstance;
 
+	bool bSharedCollectionRefreshScheduled = false;
+	bool bSharedCollectionItemsNeedRefresh = false;
+	bool bSharedCollectionRefreshPreserveSelection = false;
+	bool bSharedCollectionDetailsNeedRefresh = false;
+	bool bSharedPreviewNeedsRefresh = false;
+	bool bApplyingSharedSession = false;
+	TWeakObjectPtr<UMetaHumanCollectionPipeline> LastPresentedPipeline;
 	bool bPreviewCollectionNeedsBuild = false;
-	bool bCollectionHasUnappliedEdits = false;
-	bool bInstanceHasUnappliedEdits = false;
 	bool bShouldAutoApplyInstanceEdits = true;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "DataStorage/Handles.h"
@@ -13,12 +14,12 @@ namespace UE::Editor::DataStorage
 	namespace Debug
 	{
 		enum class EQueryEditorTabs;
-		
+
 		class STedsDebugger : public SCompoundWidget
 		{
 		public:
 
-			SLATE_BEGIN_ARGS(STedsDebugger) 
+			SLATE_BEGIN_ARGS(STedsDebugger)
 			{
 			}
 			SLATE_END_ARGS()
@@ -35,6 +36,9 @@ namespace UE::Editor::DataStorage
 			* @param ConstructUnderWindow The window in which this widget is being constructed.
 			*/
 			void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
+
+			void NavigateToRowHandle(RowHandle Row);
+
 		private:
 			QueryEditor::FTedsQueryEditorModel* FindQueryEditorModel(const EQueryEditorTabs QueryTabIdentifier);
 			static FName GetQueryTabName(const EQueryEditorTabs QueryTabIdentifier);
@@ -43,6 +47,7 @@ namespace UE::Editor::DataStorage
 			TSharedRef<SDockTab> SpawnTableTab(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnDiscoverTab(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnContextHierarchyTab(const FSpawnTabArgs& Args);
+			TSharedRef<SDockTab> SpawnBuildingBlocksTab(const FSpawnTabArgs& Args);
 			void FillWindowMenu( FMenuBuilder& MenuBuilder);
 
 			void RegisterTabSpawners();
@@ -51,9 +56,6 @@ namespace UE::Editor::DataStorage
 	
 			// Holds the tab manager that manages the front-end's tabs.
 			TSharedPtr<FTabManager> TabManager;
-
-			// Table Viewer
-			QueryHandle TableViewerQuery;
 
 			static constexpr int32 MaxQueryEditorTabs = 4;
 			TArray<TUniquePtr<QueryEditor::FTedsQueryEditorModel>, TInlineAllocator<MaxQueryEditorTabs>> Models;

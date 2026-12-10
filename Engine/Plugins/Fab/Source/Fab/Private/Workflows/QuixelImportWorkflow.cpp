@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "QuixelImportWorkflow.h"
 
@@ -367,5 +368,7 @@ void FQuixelImportWorkflow::ImportContent(const TArray<FString>& SourceFiles)
 	else
 	{
 		FAB_LOG_ERROR("Invalid Quixel asset type: %s", *SubType);
+		ExpireImportNotification(false);
+		CancelWorkflow();
 	}
 }

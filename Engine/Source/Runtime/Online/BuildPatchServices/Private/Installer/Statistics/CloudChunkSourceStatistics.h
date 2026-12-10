@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Installer/CloudChunkSource.h"
@@ -17,7 +18,9 @@ namespace BuildPatchServices
 	{
 	public:
 		/**
-		 * @return the number of bytes that the installation required from cloud sources.
+		 * @return the number of bytes that the installation requires from cloud sources.
+		 *         Returns 0 until the first file begins construction (brief resume window);
+		 *         do not interpret an initial 0 as "nothing to download".
 		 */
 		virtual uint64 GetRequiredDownloadSize() const = 0;
 
@@ -65,6 +68,11 @@ namespace BuildPatchServices
 		 * @return the avg number of download requests.
 		 */
 		virtual uint32 GetAvgRequestCount() const = 0;
+
+		/**
+		 * @return the peak spread between oldest and newest in-flight download.
+		 */
+		virtual int32 GetPeakDownloadSpread() const = 0;
 
 		/**
 		 *  @return the A/B Experiment if applicable

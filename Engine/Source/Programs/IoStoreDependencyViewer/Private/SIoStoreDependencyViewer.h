@@ -1,63 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IoStoreConfigHelpers.h"
+#include "IoStoreLoader.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/SListView.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoChunkId.h"
-#include "IO/IoDispatcher.h"
-#include "IO/IoContainerHeader.h"
-#include "IO/OnDemandToc.h"
-#include "Misc/AES.h"
 
 class ITableRow;
+class SMultiLineEditableText;
 class STableViewBase;
 class STextBlock;
 class SSearchBox;
+class SCheckBox;
 class SDependencyGraphPanel;
-class FIoContainerMetaReader;
+class SSearchSummaryPanel;
+class FContainerLoadingProgress;
 template <typename OptionType> class SComboBox;
-
-/** Represents a dependency relationship */
-struct FAssetDependency
-{
-	FPackageId PackageId;
-	FString PackageName;
-	bool bIsSoftReference = false; // false = hard, true = soft
-
-	FAssetDependency() = default;
-	FAssetDependency(FPackageId InId, bool bSoft) : PackageId(InId), bIsSoftReference(bSoft) {}
-};
-
-/** Represents a chunk/asset in the container */
-struct FIoStoreAssetInfo
-{
-	FIoChunkId ChunkId;
-	FPackageId PackageId;
-	FString FileName;
-	FString PackageName;
-	FString ContainerName;
-	uint64 Size = 0;
-	uint64 CompressedSize = 0;
-	bool bIsCompressed = false;
-	TArray<FAssetDependency> HardDependencies;
-	TArray<FAssetDependency> SoftDependencies;
-	TArray<FString> Tags;
-	int32 PartitionIndex = 0;
-
-	FIoStoreAssetInfo() = default;
-};
-
 
 /**
  * IoStore Dependency Viewer Widget
- * Loads and displays IoStore container files (.utoc, .uondemandtoc)
+ * Loads and displays IoStore container files (.utoc, .uondemandtoc).
+ * Thin Slate consumer of FIoStoreLoader — widget owns UI state, loader owns data + loading ops.
  */
 class SIoStoreDependencyViewer : public SCompoundWidget
 {
+	friend class FIoStoreScriptRunner;
+
 public:
 	SLATE_BEGIN_ARGS(SIoStoreDependencyViewer) {}
 		SLATE_ARGUMENT(FString, InitialPath)
@@ -66,6 +40,47 @@ public:
 	void Construct(const FArguments& InArgs);
 	virtual ~SIoStoreDependencyViewer();
 
+	/** Load IoStore containers from a local directory (async). Shows progress dialog. */
+	bool LoadFromDirectory(const FString& DirectoryPath);
+
+	/** Access to the underlying loader */
+	TSharedPtr<FIoStoreLoader> GetLoader() const { return Loader; }
+
+	// ========================================================================
+	// Async API driven by script runner / user button clicks
+	// ========================================================================
+
+	/** Start loading a cloud build. Returns true if started, false if another op is in progress. */
+	bool BeginLoadCloudBuild(const IoStoreConfig::FCloudBuildConfig& Config);
+
+	/** Start loading from a directory. */
+	bool BeginLoadFromDirectory(const FString& DirectoryPath);
+
+	/** Start exporting all assets to JSON. */
+	bool BeginExportAssetsToJson(const FString& OutputPath);
+
+	/** Start exporting deps to JSON. */
+	bool BeginExportDepsToJson(const FString& OutputPath, const FString& RootPackage = FString(), int32 Depth = -1);
+
+	/** Set search filter text (for script-based asset selection) */
+	void SelectAsset(const FString& AssetName);
+
+	/** Block until any in-flight background task completes. Call before destroying the widget. */
+	void WaitForBackgroundTask();
+
+	/** Check if an async operation (loading or exporting) is in progress. */
+	bool IsOperationInProgress() const;
+
+	/** Clears all data and UI state */
+	void ClearAllData();
+
+	/**
+	 * Automation mode: auto-close the progress dialog after loading completes.
+	 * Set true when driving the widget from FIoStoreScriptRunner.
+	 */
+	void SetAutoCloseProgressDialogs(bool bAutoClose) { bAutoCloseProgressDialogs = bAutoClose; }
+	bool GetAutoCloseProgressDialogs() const { return bAutoCloseProgressDialogs; }
+
 private:
 	// Menu actions
 	FReply OnLoadDirectoryClicked();
@@ -73,15 +88,6 @@ private:
 	FReply OnClearClicked();
 	FReply OnCloudDownloadClicked();
 	FReply OnLoadCloudBuildClicked();
-
-	// Loading functions
-	void ClearAllData(); // Clears all data and UI state
-	bool LoadFromDirectory(const FString& DirectoryPath);
-	bool LoadAllContainersWithProgress(const FString& DirectoryPath);
-	bool LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
-	bool LoadMetaData(const FString& DirectoryPath);
-	void ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName);
-	void ResolveDependencyNames();
 
 	// Asset list callbacks
 	TSharedRef<ITableRow> OnGenerateRowForAssetList(TSharedPtr<FIoStoreAssetInfo> AssetInfo, const TSharedRef<STableViewBase>& OwnerTable);
@@ -118,6 +124,17 @@ private:
 	bool CanNavigateForward() const;
 	void NavigateToAsset(TSharedPtr<FIoStoreAssetInfo> Asset, bool bAddToHistory);
 
+	// File menu
+	void MakeFileMenu(FMenuBuilder& MenuBuilder);
+	void OnExportAssetsJsonClicked();
+	void OnExportDepsJsonClicked();
+	void OnExportDepsSubgraphJsonClicked();
+
+	// Async operation management
+	void PollAsyncOperation();        // Called by active timer on main thread
+	void FinalizeAsyncLoad();         // Called on main thread when background loading completes
+	void FinalizeAsyncExport();       // Called on main thread when background export completes
+
 	// Context menu handlers
 	TSharedPtr<SWidget> OnReferencersContextMenuOpening();
 	TSharedPtr<SWidget> OnHardDepsContextMenuOpening();
@@ -126,32 +143,33 @@ private:
 	void CopyHardDepsToClipboard();
 	void CopySoftDepsToClipboard();
 
-	// Helper functions
-	TSharedPtr<FIoStoreAssetInfo> FindAssetByPackageId(const FPackageId& PackageId);
-	TSharedPtr<FIoStoreAssetInfo> FindAssetByChunkId(const FIoChunkId& ChunkId);
-	FString FindDirectoryWithTocFiles(const FString& RootDirectory);
+	/** Register the active timer that polls Loader->PollProgress() from the main thread. */
+	void StartProgressPolling();
 
 	// UI state
 	TSharedPtr<SListView<TSharedPtr<FIoStoreAssetInfo>>> AssetListView;
+	TSharedPtr<SSearchSummaryPanel> SearchSummaryPanel;
 	TSharedPtr<SListView<TSharedPtr<FAssetDependency>>> HardDependenciesListView;
 	TSharedPtr<SListView<TSharedPtr<FAssetDependency>>> SoftDependenciesListView;
 	TSharedPtr<SListView<TSharedPtr<FAssetDependency>>> ReferencersListView;
 	TSharedPtr<STextBlock> StatusText;
-	TSharedPtr<STextBlock> AssetInfoText;
+	TSharedPtr<SMultiLineEditableText> AssetInfoText;
 	TSharedPtr<SDependencyGraphPanel> GraphPanel;
 	TSharedPtr<SSearchBox> SearchBox;
+	// Opt-in toggle so a query like "BR" doesn't accidentally pick up every
+	// asset tagged BR_CORE when the user actually meant the filename.
+	TSharedPtr<SCheckBox> SearchIncludeTagsCheckBox;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> GraphViewModeComboBox;
 	TArray<TSharedPtr<FString>> GraphViewModeOptions;
 
-	// Data
-	TArray<TSharedPtr<FIoStoreAssetInfo>> AllAssets;
+	// Loader — owns all data and loading/export operations
+	TSharedPtr<FIoStoreLoader> Loader;
+
+	// UI-owned filtered views + selection state (widget's responsibility)
 	TArray<TSharedPtr<FIoStoreAssetInfo>> FilteredAssets;
 	TArray<TSharedPtr<FAssetDependency>> CurrentHardDependencies;
 	TArray<TSharedPtr<FAssetDependency>> CurrentSoftDependencies;
 	TArray<TSharedPtr<FAssetDependency>> CurrentReferencers;
-	TMap<FIoChunkId, TSharedPtr<FIoStoreAssetInfo>> ChunkIdToAsset;
-	TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>> PackageIdToAsset;
-	TMap<FPackageId, TArray<FAssetDependency>> PackageIdToReferencers; // Reverse dependency map
 	TSharedPtr<FIoStoreAssetInfo> CurrentSelectedAsset;
 
 	// Navigation history for back/forward
@@ -159,12 +177,10 @@ private:
 	int32 NavigationHistoryIndex = -1;
 	bool bIsNavigating = false;  // Prevent adding to history during navigation
 
-	// Shared data lock for parallel container loading
-	FCriticalSection SharedDataLock;  // Protects AllAssets, ChunkIdToAsset, PackageIdToAsset, PackageIdToReferencers
-
 	// Search state
 	FString CurrentSearchText;
 	int32 SearchMode = 0; // 0=Name, 1=ChunkId, 2=Tags
+	bool bSearchIncludeTags = false;
 
 	// Graph view mode
 	enum class EGraphViewMode
@@ -179,48 +195,15 @@ private:
 	int32 CurrentTreeDepth = 1;
 	int32 CurrentReferencerDepth = 0;
 
-	// IoStore data
-	TArray<TUniquePtr<FIoStoreReader>> IoStoreReaders; // Legacy - keeping for now
-	TArray<TSharedPtr<class FIoStoreReaderAdapter>> IoStoreAdapters; // New adapter-based readers
-	TSharedPtr<FIoContainerMetaReader> MetaReader;
+	// Slate progress dialog for async load (lives in widget — observes loader via PollProgress)
+	TSharedPtr<FContainerLoadingProgress> ActiveProgressDialog;
+	FString PendingExportPath;
 
-	// Cloud build parameters (for partial downloads)
-	bool bUsePartialDownloads = false;
-	FString ZenExePath;
-	FString OidcExePath;
-	FString CloudNamespace;
-	FString CloudBucket;
-	FString CloudBuildId;
-	FString CloudProxyUrl;
-	FString BaseDownloadDirectory; // Where UTOCs are stored
+	// Set when a progress-polling active timer is registered (so we don't register twice)
+	bool bProgressTimerActive = false;
 
-	// Current loaded build info (for status display)
-	FString LoadedBuildSource; // Path or cloud build info
+	// Automation mode: auto-close progress dialogs on load completion (set by FIoStoreScriptRunner)
+	bool bAutoCloseProgressDialogs = false;
 
 	static constexpr int32 MaxTreeDepth = 10;
-
-public:
-	/**
-	 * Configure cloud build parameters for partial downloads
-	 * Call this before LoadFromDirectory if using partial downloads
-	 */
-	void SetCloudBuildParameters(
-		const FString& InZenExePath,
-		const FString& InOidcExePath,
-		const FString& InNamespace,
-		const FString& InBucket,
-		const FString& InBuildId,
-		const FString& InProxyUrl,
-		const FString& InBaseDownloadDirectory,
-		bool bInUsePartialDownloads)
-	{
-		ZenExePath = InZenExePath;
-		OidcExePath = InOidcExePath;
-		CloudNamespace = InNamespace;
-		CloudBucket = InBucket;
-		CloudBuildId = InBuildId;
-		CloudProxyUrl = InProxyUrl;
-		BaseDownloadDirectory = InBaseDownloadDirectory;
-		bUsePartialDownloads = bInUsePartialDownloads;
-	}
 };

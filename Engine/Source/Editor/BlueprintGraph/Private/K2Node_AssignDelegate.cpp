@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_AssignDelegate.h"
 
@@ -66,7 +67,7 @@ FText UK2Node_AssignDelegate::GetMenuCategory() const
 	FText MenuCategory = FEditorCategoryUtils::GetCommonCategory(FCommonEditorCategory::Delegates);
 	if (FProperty* Property = GetProperty())
 	{
-		MenuCategory = FText::FromString(FObjectEditorUtils::GetCategory(Property));
+		MenuCategory = FObjectEditorUtils::GetCategoryText(Property);
 	}
 	return MenuCategory;
 }

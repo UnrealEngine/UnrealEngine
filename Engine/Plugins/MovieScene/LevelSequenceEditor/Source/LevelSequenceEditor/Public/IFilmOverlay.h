@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,9 @@
 /** Abstract base class that defines how an overlay should be drawn over the viewport */
 struct IFilmOverlay
 {
+	/** The tint a Cinematic Viewport's composition overlays start with */
+	inline static const FLinearColor DefaultTint = FLinearColor(1.f, 1.f, 1.f, .5f);
+
 	IFilmOverlay()
 		: Tint(FLinearColor::White) 
 		, bEnabled(false) {}

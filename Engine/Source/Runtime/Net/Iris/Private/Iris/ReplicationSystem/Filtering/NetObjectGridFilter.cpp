@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Iris/ReplicationSystem/Filtering/NetObjectGridFilter.h"
 #include "Iris/ReplicationSystem/RepTag.h"
@@ -53,6 +54,11 @@ void UNetObjectGridFilter::AddConnection(uint32 ConnectionId)
 void UNetObjectGridFilter::RemoveConnection(uint32 ConnectionId)
 {
 	PerConnectionInfos[ConnectionId] = {};
+}
+
+bool UNetObjectGridFilter::HasFilterProfile(FName ProfileName) const
+{
+	return Config && Config->FilterProfiles.FindByKey(ProfileName) != nullptr;
 }
 
 uint16 UNetObjectGridFilter::GetFrameCountBeforeCulling(FName ProfileName) const
@@ -391,6 +397,14 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 
 			// Add object to new cells.
 			{
+#if !UE_BUILD_SHIPPING
+				// Temporarily cache the state for debugging purposes.
+				DebugUpdateCellInfo.NewCellBox = NewCellBox;
+				DebugUpdateCellInfo.PrevCellBox = PrevCellBox;
+				DebugUpdateCellInfo.ObjectPosition = PerObjectInfo.Position;
+				DebugUpdateCellInfo.ObjectCullDistance = PerObjectInfo.GetCullDistance();
+#endif
+
 				FCellCoord Coord;
 				for (int32 X = NewCellBox.MinX, EndX = NewCellBox.MaxX + 1; X < EndX; ++X)
 				{
@@ -399,13 +413,11 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 					{
 						Coord.Y = Y;
 
-						// Temporarily cache the function state for debugging purposes.
+#if !UE_BUILD_SHIPPING
+						// Temporarily cache the state for debugging purposes.
 						DebugUpdateCellInfo.Coord = Coord;
-						DebugUpdateCellInfo.NewCellBox = NewCellBox;
-						DebugUpdateCellInfo.PrevCellBox = PrevCellBox;
 						DebugUpdateCellInfo.CellsSize = Cells.Num();
-						DebugUpdateCellInfo.ObjectPosition = PerObjectInfo.Position;
-						DebugUpdateCellInfo.ObjectCullDistance = PerObjectInfo.GetCullDistance();
+#endif
 
 						FCellObjects& Cell = Cells.FindOrAdd(Coord);
 						Cell.ObjectIndices.Add(ObjectIndex);
@@ -453,6 +465,14 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 
 			// Add object to new cells.
 			{
+#if !UE_BUILD_SHIPPING
+				// Temporarily cache the state for debugging purposes.
+				DebugUpdateCellInfo.NewCellBox = NewCellBox;
+				DebugUpdateCellInfo.PrevCellBox = PrevCellBox;
+				DebugUpdateCellInfo.ObjectPosition = PerObjectInfo.Position;
+				DebugUpdateCellInfo.ObjectCullDistance = PerObjectInfo.GetCullDistance();
+#endif
+
 				FCellCoord Coord;
 				for (int32 X = NewCellBox.MinX, EndX = NewCellBox.MaxX + 1; X < EndX; ++X)
 				{
@@ -466,13 +486,11 @@ void UNetObjectGridFilter::UpdateCellInfoForObject(const FObjectLocationInfo& Ob
 							continue;
 						}
 
-						// Temporarily cache the function state for debugging purposes.
+#if !UE_BUILD_SHIPPING
+						// Temporarily cache the state for debugging purposes.
 						DebugUpdateCellInfo.Coord = Coord;
-						DebugUpdateCellInfo.NewCellBox = NewCellBox;
-						DebugUpdateCellInfo.PrevCellBox = PrevCellBox;
 						DebugUpdateCellInfo.CellsSize = Cells.Num();
-						DebugUpdateCellInfo.ObjectPosition = PerObjectInfo.Position;
-						DebugUpdateCellInfo.ObjectCullDistance = PerObjectInfo.GetCullDistance();
+#endif
 
 						FCellObjects& Cell = Cells.FindOrAdd(Coord);
 						Cell.ObjectIndices.Add(ObjectIndex);
@@ -490,16 +508,16 @@ void UNetObjectGridFilter::UpdatePositionAndCullDistance(const UNetObjectGridFil
 
 void UNetObjectGridFilter::CalculateCellBox(const UNetObjectGridFilter::FPerObjectInfo& PerObjectInfo, UNetObjectGridFilter::FCellBox& OutCellBox)
 {
-	// Clamp culldistance to sane value if MaxNetCullDistance is set.
-	const double CullDistance = FMath::Min(FMath::Max(PerObjectInfo.GetCullDistance(), MaxNetCullDistance), PerObjectInfo.GetCullDistance());
-	const FVector Position = PerObjectInfo.Position;
+	// Clamp culldistance if MaxNetCullDistance is set.
+	const double CullDistance = (MaxNetCullDistance > 0 ? FMath::Min(PerObjectInfo.GetCullDistance(), MaxNetCullDistance) : PerObjectInfo.GetCullDistance());
 
+	const FVector Position = PerObjectInfo.Position;
 	ensureMsgf(!Position.ContainsNaN(), TEXT("Calculating grid cell box based off a position with a NaN for object: %s"), ToCStr(GetNetRefIndexManager().PrintObjectFromIndex(PerObjectInfo.ObjectIndex)));
 
 	FVector MinPosition = Position - CullDistance;
 	FVector MaxPosition = Position + CullDistance;
 
-	// Clamp cells to the worldsize.
+	// Clamp cells to the world size.
 	MinPosition = MinPosition.ComponentMax(MinWorldPos);
 	MaxPosition = MaxPosition.ComponentMin(MaxWorldPos);
 
@@ -531,12 +549,12 @@ void UNetObjectGridFilter::CalculateCellCoord(UNetObjectGridFilter::FCellCoord& 
 
 bool UNetObjectGridFilter::AreCellsDisjoint(const UNetObjectGridFilter::FCellBox& A, const UNetObjectGridFilter::FCellBox& B)
 {
-	return (A.MinX > B.MaxX) | (A.MaxX < B.MinX) | (A.MinY > B.MaxY) | (A.MaxY < B.MinY);
+	return (A.MinX > B.MaxX) || (A.MaxX < B.MinX) || (A.MinY > B.MaxY) || (A.MaxY < B.MinY);
 }
 
 bool UNetObjectGridFilter::DoesCellContainCoord(const UNetObjectGridFilter::FCellBox& Cell, const UNetObjectGridFilter::FCellCoord& Coord)
 {
-	return (Coord.X >= Cell.MinX) & (Coord.X <= Cell.MaxX) & (Coord.Y >= Cell.MinY) & (Coord.Y <= Cell.MaxY);
+	return (Coord.X >= Cell.MinX) && (Coord.X <= Cell.MaxX) && (Coord.Y >= Cell.MinY) && (Coord.Y <= Cell.MaxY);
 }
 
 FString UNetObjectGridFilter::PrintDebugInfoForObject(const FDebugInfoParams& Params, uint32 ObjectIndex) const

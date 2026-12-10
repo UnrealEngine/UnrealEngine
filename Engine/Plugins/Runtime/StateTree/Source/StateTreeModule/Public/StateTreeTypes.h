@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -56,7 +57,7 @@ namespace UE::StateTree
 		extern const STATETREEMODULE_API FColor DarkBronze;
 	} // Colors
 
-	UENUM()
+	UENUM(meta = (PythonType))
 	enum class EComparisonOperator : uint8
 	{
 		Less,
@@ -133,7 +134,7 @@ enum class EStateTreeStateSelectionRules : uint32
 ENUM_CLASS_FLAGS(EStateTreeStateSelectionRules);
 
 /** Operand in an expression */
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreeExpressionOperand : uint8
 {
 	/** Copy result */
@@ -650,10 +651,10 @@ struct FCompactEventDesc
 };
 
 /**
- * Additional rules for if state was changed or sustained per transition. 
+ * Additional rules for if state was changed or sustained per transition.
  * This is exposed to designers as "Reactivation" w/ "Override" & "Denied" options.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreeTransitionChangeTypeRules : uint8
 {
 	ForceChanged,
@@ -701,6 +702,10 @@ struct FCompactStateTransition
 	/** Delegate dispatcher the transition is waiting for. */
 	UPROPERTY()
 	FStateTreeDelegateDispatcher RequiredDelegateDispatcher;
+
+	/** Authored payloads (FStateTreeTransitionPayloadBase) delivered in FStateTreeTransitionResult::Payloads when the transition is taken. */
+	UPROPERTY()
+	TArray<FInstancedStruct> Payloads;
 
 	/** The amount of memory used by the condition when it uses the evaluation scope data type. */
 	UE::StateTree::InstanceData::FEvaluationScopeMemoryRequirement ConditionEvaluationScopeMemoryRequirement;
@@ -916,6 +921,13 @@ struct FCompactStateTreeState
 	UPROPERTY()
 	uint8 CompletionTasksMaskBitsOffset = 0;
 
+	/**
+	 * Number of bits used by the completion mask. Includes the tasks and the state itself.
+	 * When no tasks are considered for completion, the state needs an extra bit to mark itself as completed.
+	 */
+	UPROPERTY()
+	uint8 CompletionTasksNumberOfBits = 0;
+
 	/** How the tasks control the completion of the state. */
 	UPROPERTY()
 	EStateTreeTaskCompletionType CompletionTasksControl = EStateTreeTaskCompletionType::Any;
@@ -1087,7 +1099,7 @@ private:
 	FInstancedStruct InstancedParameters;
 };
 
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreeExternalDataRequirement : uint8
 {
 	Required,	// StateTree cannot be executed if the data is not present.
@@ -1095,7 +1107,7 @@ enum class EStateTreeExternalDataRequirement : uint8
 };
 
 
-UENUM()
+UENUM(BlueprintType)
 enum class EStateTreePropertyUsage : uint8
 {
 	Invalid,
@@ -1352,7 +1364,7 @@ struct TStructOpsTypeTraits<FStateTreeStateLink> : public TStructOpsTypeTraitsBa
  * The type defined default values.
  * ex: struct { int32 A = 3; };
  * This is not appropriate for element types that require non-trivial copy constructor/assignment  or non-trivial move constructor/assignment.
- * ex: struct { TObjectPtr<UObject> A; }; // No. TObjectPtr has a non-trivial copy constructor when UE_OBJECT_PTR_GC_BARRIER is enabled.
+ * ex: struct { TObjectPtr<UObject> A; }; // No. TObjectPtr has a non-trivial copy constructor when UE_WITH_GC_BARRIER is enabled.
  */
 #define UE_STATETREE_CONSTRUCTED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type) \
 template <> struct TIsPODType<Type> { enum { Value = true }; }; \

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeGrassMapsBuilder.h"
 #include "Misc/ScopedSlowTask.h"
@@ -780,11 +781,7 @@ bool FLandscapeGrassMapsBuilder::CanCurrentlyRender() const
 {
 	if (FApp::CanEverRender())
 	{
-		check(World && World->Scene);
-		// GPU scene is required by landscape fixed grid vertex factory
-		EShaderPlatform ShaderPlatform = World->Scene->GetShaderPlatform();
-		ERHIFeatureLevel::Type FeatureLevel = World->GetFeatureLevel();
-		return UseGPUScene(ShaderPlatform);
+		return true;
 	}
 	return false;
 }
@@ -1151,7 +1148,7 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 					UE_LOGF(LogGrass, Warning, "Unexpected content change while generating grass maps synchronously (Component:%p %p %ls Ticks:%d WorldType:%d OldHash:%x NewHash:%x StateHash:%x NumElems:%d)",
 						Component, State->Component, *Component->GetPathName(),
 						State->TickCount,
-						World->WorldType, Component->GrassData->GenerationHash, CurrentGrassMapGenHash, State->GrassMapGenerationHash,
+						EnumToUnderlyingType(World->WorldType), Component->GrassData->GenerationHash, CurrentGrassMapGenHash, State->GrassMapGenerationHash,
 						Component->GrassData->NumElements);
 
 					UE_LOGF(LogGrass, Warning, "  GrassBuilder State: Pend:%d (Heap:%d) Strm:%d Rend:%d Fetch:%d Pop:%d NR:%d Total:%d",

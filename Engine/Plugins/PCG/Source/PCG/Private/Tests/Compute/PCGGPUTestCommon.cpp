@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 
@@ -93,6 +94,12 @@ FPCGGPUGraphTestRunner::FPCGGPUGraphTestRunner(const FPCGGPUGraphTestRunnerConfi
 	TestPCGComponent->SetIsPartitioned(false);
 
 	Graph = NewObject<UPCGGraph>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	// Suppress graph change notifications while the test builds the graph to avoid recompiling the graph on each edit.
+	if (InConfig.bDisableGraphChangeNotifications)
+	{
+		Graph->DisableNotificationsForEditor();
+	}
 }
 
 FPCGGPUGraphTestRunner::~FPCGGPUGraphTestRunner()
@@ -140,6 +147,12 @@ FPCGGPUGraphTestRunner::~FPCGGPUGraphTestRunner()
 bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params, TArray<FPCGDataCollection>& OutNodeData)
 {
 	check(Params.Test);
+
+	// Graph construction is done; resume notifications so the coalesced graph change is broadcast and the graph is compiled exactly once before we run it.
+	if (Graph->AreNotificationsForEditorDisabled())
+	{
+		Graph->EnableNotificationsForEditor();
+	}
 
 	TestPCGComponent->SetGraph(Graph);
 

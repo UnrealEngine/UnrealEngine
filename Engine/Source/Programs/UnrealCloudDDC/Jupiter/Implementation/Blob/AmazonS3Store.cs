@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Buffers;
@@ -38,16 +39,18 @@ namespace Jupiter.Implementation
 		private readonly Lock _blobIndexLock = new Lock();
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly ILogger<AmazonS3Store> _logger;
+		private readonly S3StorageBackendFactory _storageFactory;
 		private readonly IServiceProvider _provider;
 		private readonly S3Settings _settings;
 		private readonly JupiterSettings _jupiterSettings;
 		private readonly ConcurrentDictionary<string, AmazonStorageBackend> _backends = new ConcurrentDictionary<string, AmazonStorageBackend>();
 
-		public AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, IServiceProvider provider)
+		public AmazonS3Store(IAmazonS3 amazonS3, IOptionsMonitor<S3Settings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, INamespacePolicyResolver namespacePolicyResolver, ILogger<AmazonS3Store> logger, S3StorageBackendFactory storageFactory, IServiceProvider provider)
 		{
 			_amazonS3 = amazonS3;
 			_namespacePolicyResolver = namespacePolicyResolver;
 			_logger = logger;
+			_storageFactory = storageFactory;
 			_provider = provider;
 			_settings = settings.CurrentValue;
 			_jupiterSettings = jupiterSettings.CurrentValue;
@@ -84,7 +87,7 @@ namespace Jupiter.Implementation
 				throw new Exception($"Unable to determine bucket name for keyspace {keyspace}");
 			}
 
-			return _backends.GetOrAdd($"{keyspace}:{region}", x => ActivatorUtilities.CreateInstance<AmazonStorageBackend>(_provider, bucketName));
+			return _backends.GetOrAdd($"{keyspace}:{region}", x => _storageFactory.CreateStorageBackend(bucketName));
 		}
 
 		public async Task<Uri?> GetObjectByRedirectAsync(NamespaceId ns, BlobId identifier, CancellationToken cancellationToken = default)
@@ -354,13 +357,26 @@ namespace Jupiter.Implementation
 
 		public async Task PutFileAsync(KeyspaceId keyspaceId, FileInfo localPath, string remotePath, CancellationToken cancellationToken)
 		{
-			await using Stream s = localPath.OpenRead();
+			await using Stream s = localPath.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
 			await GetBackend(keyspaceId).WriteAsync(remotePath, s, cancellationToken);
 		}
 
 		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			if (!_settings.SiteBucketsPerStoragePool.TryGetValue(_jupiterSettings.CurrentSite, out Dictionary<string, string>? bucketsPerStoragePool))
+			bool bucketsFound = false;
+			List<KeyValuePair<string, string>> bucketsPerStoragePool = new List<KeyValuePair<string, string>>();
+
+			foreach (KeyValuePair<string, Dictionary<string, string>> siteBucket in _settings.SiteBucketsPerStoragePool)
+			{
+				string keyspace = siteBucket.Key;
+				if (siteBucket.Value.TryGetValue(_jupiterSettings.CurrentSite, out string? bucket))
+				{
+					bucketsPerStoragePool.Add(new KeyValuePair<string, string>(keyspace, bucket));
+					bucketsFound = true;
+				}
+			}
+
+			if (!bucketsFound)
 			{
 				throw new Exception($"Site buckets per storage pool not configured for site {_jupiterSettings.CurrentSite}");
 			}
@@ -407,12 +423,43 @@ namespace Jupiter.Implementation
 						string foundKeyspace = components[2];
 						string prefix = components[3];
 
-						if (!string.Equals(foundKeyspace, keyspace, StringComparison.OrdinalIgnoreCase))
+						// if the keyspace matches the storage pool 
+						bool keyspaceIsConfiguredStoragePool = string.Equals(foundKeyspace, keyspace, StringComparison.OrdinalIgnoreCase);
+						bool keyspaceWasNamespace = false;
+
+						if (!keyspaceIsConfiguredStoragePool)
 						{
+							// the keyspace was not a storage pool so we attempt to check if it could be a namespace
+							try
+							{
+								// try using the keyspace as a namespace to see if this namespace is configured to use the storage pool we are currently processing
+								NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(new NamespaceId(foundKeyspace));
+
+								string expectedStoragePoolName = string.IsNullOrEmpty(policy.StoragePool) ? NamespacePolicy.DefaultStoragePoolName : policy.StoragePool;
+								if (string.Equals(expectedStoragePoolName, keyspace, StringComparison.OrdinalIgnoreCase))
+								{
+									keyspaceWasNamespace = true;
+								}
+							}
+							catch (ArgumentException)
+							{
+								// invalid format for a namespace, must be something else
+								keyspaceWasNamespace = false;
+							}
+							catch (NamespaceNotFoundException)
+							{
+								// this was not a namespace that was configured for us to use, we ignore it as its likely something else
+								keyspaceWasNamespace = false;
+							}
+						}
+
+						if (!keyspaceWasNamespace && !keyspaceIsConfiguredStoragePool)
+						{
+							// this is not a valid keyspace for this storage pool
 							continue;
 						}
 
-						if (foundPrefixes.TryGetValue(keyspace, out HashSet<string>? set))
+						if (foundPrefixes.TryGetValue(foundKeyspace, out HashSet<string>? set))
 						{
 							if (set.Add(prefix))
 							{
@@ -421,7 +468,7 @@ namespace Jupiter.Implementation
 						}
 						else
 						{
-							foundPrefixes.Add(keyspace, new HashSet<string> {prefix});
+							foundPrefixes.Add(foundKeyspace, new HashSet<string> {prefix});
 							yield return (new KeyspaceId(foundKeyspace), prefix);
 						}
 					}
@@ -535,6 +582,19 @@ namespace Jupiter.Implementation
 		}
 
 		#endregion
+	}
+
+	public class S3StorageBackendFactory(
+		IAmazonS3 amazonS3,
+		IOptionsMonitor<S3Settings> settings,
+		Tracer tracer,
+		ILogger<AmazonStorageBackend> logger,
+		BufferedPayloadFactory payloadFactory)
+	{
+		public AmazonStorageBackend CreateStorageBackend(string bucketName)
+		{
+			return new AmazonStorageBackend(amazonS3, bucketName, settings, tracer, logger, payloadFactory);
+		}
 	}
 
 	public class AmazonStorageBackend : IStorageBackend

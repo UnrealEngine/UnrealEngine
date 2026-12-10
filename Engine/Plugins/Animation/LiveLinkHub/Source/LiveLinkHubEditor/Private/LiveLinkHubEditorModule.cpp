@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LiveLinkHubEditorModule.h"
 
@@ -79,19 +80,18 @@ void FLiveLinkHubEditorModule::RegisterLiveLinkHubStatusBar()
 
 	FToolMenuSection& LiveLinkHubSection = Menu->AddSection(TEXT("LiveLinkHub"), FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
 
-	LiveLinkHubSection.AddEntry(
-		FToolMenuEntry::InitWidget(TEXT("LiveLinkHubStatusBar"), CreateLiveLinkHubWidget(), FText::GetEmpty(), true, false)
-	);
+	LiveLinkHubSection.AddDynamicEntry(TEXT("LiveLinkHubStatusBar"), FNewToolMenuSectionDelegate::CreateLambda(
+		[](FToolMenuSection& InSection)
+		{
+			InSection.AddEntry(
+				FToolMenuEntry::InitWidget(TEXT("LiveLinkHubStatusBar"), SNew(SLiveLinkHubEditorStatusBar), FText::GetEmpty(), true, false)
+			);
+		}));
 }
 
 void FLiveLinkHubEditorModule::UnregisterLiveLinkHubStatusBar()
 {
 	UToolMenus::UnregisterOwner(this);
-}
-
-TSharedRef<SWidget> FLiveLinkHubEditorModule::CreateLiveLinkHubWidget()
-{
-	return SNew(SLiveLinkHubEditorStatusBar);
 }
 
 IMPLEMENT_MODULE(FLiveLinkHubEditorModule, LiveLinkHubEditor);

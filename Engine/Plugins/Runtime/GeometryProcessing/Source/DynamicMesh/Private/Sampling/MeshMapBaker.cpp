@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sampling/MeshMapBaker.h"
 #include "Sampling/MeshBakerCommon.h"
@@ -706,7 +707,7 @@ void FMeshMapBaker::Bake()
 				Tie(GutterPixelTo, GutterPixelFrom) = GutterTexelsPerTile[TileIdx][GutterIdx];
 				for (int32 Idx = 0; Idx < NumResults; Idx++)
 				{
-					BakeResults[Idx]->CopyPixel(GutterPixelFrom, GutterPixelTo);
+					BakeResults[Idx]->CopyPixel(GutterPixelFrom, GutterPixelTo); //-V614
 				}
 			}
 
@@ -726,7 +727,7 @@ void FMeshMapBaker::Bake()
 						int64 BorderPixelTo;
 						int64 BorderPixelFrom;
 						Tie(BorderPixelTo, BorderPixelFrom) = BorderTexelsPerTile[TileIdx][BorderIdx];
-						BakeResults[ResultIdx]->CopyPixel(BorderPixelFrom, BorderPixelTo);
+						BakeResults[ResultIdx]->CopyPixel(BorderPixelFrom, BorderPixelTo); //-V614
 					}
 				}
 			}
@@ -997,7 +998,7 @@ void FMeshMapBaker::ComputeUVCharts(const FDynamicMesh3& Mesh, TArray<int32>& Me
 	{
 		FMeshConnectedComponents UVComponents(&Mesh);
 		UVComponents.FindConnectedTriangles([UVOverlay](int32 Triangle0, int32 Triangle1) {
-			return UVOverlay ? UVOverlay->AreTrianglesConnected(Triangle0, Triangle1) : false;
+			return UVOverlay->AreTrianglesConnected(Triangle0, Triangle1);
 		});
 		const int32 NumComponents = UVComponents.Num();
 		for (int32 ComponentId = 0; ComponentId < NumComponents; ++ComponentId)

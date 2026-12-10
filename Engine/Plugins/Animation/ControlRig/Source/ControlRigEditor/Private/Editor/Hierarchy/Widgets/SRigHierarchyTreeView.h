@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Editor/Hierarchy/RigHierarchyTreeDelegates.h"
 #include "Editor/Hierarchy/RigHierarchyTreePersistentStateDelegates.h"
 #include "Layout/Geometry.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "Widgets/Views/STreeView.h"
 
 class FRigHierarchyTreeElement;
@@ -112,6 +114,9 @@ public:
 	const TArray<TSharedPtr<FRigHierarchyTreeElement>>& GetRootElements() const { return RootElements; }
 	FRigHierarchyTreeDelegates& GetRigTreeDelegates() { return Delegates; }
 
+	/** Returns true if the element can be selected. */
+	bool IsElementSelectable(TSharedPtr<FRigHierarchyTreeElement> InElement) const;
+
 	/** Given a position, return the item under that position. If nothing is there, return null. */
 	const TSharedPtr<FRigHierarchyTreeElement>* FindItemAtPosition(FVector2D InScreenSpacePosition) const;
 
@@ -142,6 +147,8 @@ private:
 	TMap<FRigHierarchyKey, FRigHierarchyKey> ParentMap;
 
 	FRigHierarchyTreeDelegates Delegates;
+
+	FTextFilterExpressionEvaluator TextFilter = FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString);
 
 	bool bAutoScrollEnabled;
 	FVector2D LastMousePosition;

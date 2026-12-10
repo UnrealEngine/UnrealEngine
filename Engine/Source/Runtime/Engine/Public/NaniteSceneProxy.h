@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,8 +34,7 @@ class FStaticMeshSectionArray;
 struct FStaticMeshSceneProxyDesc;
 struct FInstancedStaticMeshSceneProxyDesc;
 struct FSkinnedMeshSceneProxyDesc;
-class FRawStaticIndexBuffer;
-struct FAdditionalStaticMeshIndexBuffers;
+struct FRayTracingWPOInputs;
 
 namespace Nanite
 {
@@ -70,6 +70,7 @@ struct FMaterialAudit
 	UMaterialInterface* FallbackMaterial;
 	uint8 bHasAnyError : 1;
 	uint8 bHasMasked : 1;
+	uint8 bHasTranslucent : 1;
 	uint8 bHasSky : 1;
 	uint8 bCompatibleWithLumenCardSharing : 1;
 
@@ -77,13 +78,15 @@ struct FMaterialAudit
 		: FallbackMaterial(nullptr)
 		, bHasAnyError(false)
 		, bHasMasked(false)
+		, bHasTranslucent(false)
 		, bHasSky(false)
 		, bCompatibleWithLumenCardSharing(false)
 	{}
 
-	inline bool IsValid(bool bAllowMasked) const
+	// bAllowTranslucent defaults on: callers outside the engine opt in, they don't get gated silently.
+	inline bool IsValid(bool bAllowMasked, bool bAllowTranslucent = true) const
 	{
-		return !bHasAnyError && !bHasSky && (bAllowMasked || !bHasMasked);
+		return !bHasAnyError && !bHasSky && (bAllowMasked || !bHasMasked) && (bAllowTranslucent || !bHasTranslucent);
 	}
 
 	inline UMaterialInterface* GetMaterial(int32 MaterialIndex) const
@@ -161,6 +164,9 @@ ENGINE_API bool IsSupportedShadingModel(FMaterialShadingModelField ShadingModelF
 
 ENGINE_API bool IsMaskingAllowed(UWorld* World, bool bForceNaniteForMasked);
 
+/** Runtime switch (r.Nanite.AllowTranslucentMaterials) for whether meshes with translucent sections may render using Nanite. */
+ENGINE_API bool IsTranslucencyAllowed();
+
 enum EProxyRenderMode
 {
 	Allow,				//!< Fall back to rendering Nanite proxy meshes if Nanite is unsupported. (default)
@@ -181,8 +187,10 @@ struct FResourceMeshInfo
 	uint32 NumCurves = 0;
 	uint32 NumMaterials = 0;
 	uint32 NumSegments = 0;
+	uint32 NumAssemblyTransforms = 0;
 
 	uint32 NumResidentClusters = 0;
+	uint32 MaxRayTracingCutClusters = 0;
 
 	bool bAssembly = false;
 
@@ -378,6 +386,15 @@ public:
 	{
 		return MaterialSections;
 	}
+
+#if WITH_EDITORONLY_DATA
+	inline bool HasSelectedMaterialSections() const
+	{
+		return MaterialSections.ContainsByPredicate([](const FMaterialSection& Sec) {
+			return Sec.bSelected;
+		});
+	}
+#endif
 
 	inline TArray<FMaterialSection>& GetMaterialSections()
 	{
@@ -580,6 +597,10 @@ protected:
 	
 	ENGINE_API virtual void OnEvaluateWorldPositionOffsetChanged_RenderThread() override;
 
+#if RHI_RAYTRACING
+	FRayTracingWPOInputs GetRayTracingWPOInputs(bool bEvaluateWorldPositionOffsetInRayTracing) const;
+#endif
+
 	class FMeshInfo : public FLightCacheInterface
 	{
 	public:
@@ -646,8 +667,6 @@ protected:
 	bool bSupportRayTracing : 1 = false;
 	bool bHasRayTracingRepresentation : 1 = false;
 	bool bDynamicRayTracingGeometry : 1 = false;
-
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy; 
@@ -733,16 +752,6 @@ protected:
 		);
 	};
 
-	/** Configures mesh batch vertex / index state. Returns the number of primitives used in the element. */
-	uint32 SetMeshElementGeometrySource(
-		const FStaticMeshSection& Section,
-		const FFallbackLODInfo::FSectionInfo& SectionInfo,
-		const FRawStaticIndexBuffer& IndexBuffer,
-		const FAdditionalStaticMeshIndexBuffers* AdditionalIndexBuffers,
-		const ::FVertexFactory* VertexFactory,
-		bool bWireframe,
-		bool bUseReversedIndices,
-		FMeshBatch& OutMeshElement) const;
 #endif
 
 #if RHI_RAYTRACING
@@ -858,9 +867,20 @@ protected:
 	FCardRepresentationData* CardRepresentationData = nullptr;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
+
+	struct FSkinnedFallbackLODInfo
+	{
+		struct FSectionInfo
+		{
+			const FMaterialRenderProxy* MaterialProxy = nullptr;
+		};
+
+		TArray<FSectionInfo, TInlineAllocator<1>> Sections;
+	};
+
+	TArray<FSkinnedFallbackLODInfo> RayTracingFallbackLODs;
 #endif
 
 	uint32 NaniteResourceID = INDEX_NONE;

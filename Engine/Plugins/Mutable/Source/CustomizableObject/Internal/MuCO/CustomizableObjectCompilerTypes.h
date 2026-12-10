@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,10 +63,7 @@ struct FCompilationOptions
 
 	// Determines if the max grid size is determined solely by the Skeletal Mesh noded or if the Mesh Section and Material Modify nodes can alter it.
 	bool bUseLegacyLayouts = false;
-	
-	// Used to enable AnimBp override physics mainipualtion.  
-	bool bAnimBpPhysicsManipulationEnabled = false;
-	
+
 	/** Force a very big number on the mips to skip during compilation. Useful to debug special cooks of the data. */
 	bool bForceLargeLODBias = false;
 	int32 DebugBias = 0;
@@ -87,6 +85,11 @@ struct FCompilationOptions
 	 * This option does not modify the DDC Key. 
 	 */
 	bool bStoreCompiledDataInDDC = false;
+
+	/**
+	 * Determines if the compilation of the CO was to be able to later perform the baking of a COI
+	 */
+	bool bIsForBaking = false;
 	
 	/** Stores the only option of an Int Param that should be compiled. */
 	TMap<FString, FString> ParamNamesToSelectedOptions;

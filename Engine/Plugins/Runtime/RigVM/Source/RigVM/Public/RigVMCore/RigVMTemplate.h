@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -227,6 +228,9 @@ struct FRigVMTemplateArgument
 	// returns the flat list of types (including duplicates) of this argument
 	RIGVM_API void GetAllTypes(TArray<TRigVMTypeIndex>& OutTypes) const;
 	RIGVM_API void GetAllTypes_NoLock(TArray<TRigVMTypeIndex>& OutTypes, const FRigVMRegistryHandle& InRegistry) const;
+
+	// returns the list of categories this argument supports (or an empty array)
+	const TArray<ETypeCategory>& GetTypeCategories() const { return TypeCategories; }
 
 	RIGVM_API TRigVMTypeIndex GetTypeIndex(const int32 InIndex) const;
 	RIGVM_API TRigVMTypeIndex GetTypeIndex_NoLock(const int32 InIndex, const FRigVMRegistryHandle& InRegistry) const;
@@ -619,6 +623,10 @@ private:
 	static FLinearColor GetColorFromMetadata(FString InMetadata);
 
 	void UpdateTypesIndicesToPermutationIndices(int32 InPermutationIndex, const FRigVMRegistryHandle& InRegistry);
+
+	// Moves the cached permutation functions to the indices their types resolve to now: a type added to one
+	// category shifts the indices of every category after it.
+	void RemapCachedPermutations_NoLock(FRigVMRegistryHandle& InRegistry);
 	void InvalidateHash() { Hash = UINT32_MAX; }
 	RIGVM_API const TArray<FRigVMExecuteArgument>& GetExecuteArguments(const FRigVMDispatchContext& InContext) const;
 	RIGVM_API const TArray<FRigVMExecuteArgument>& GetExecuteArguments_NoLock(const FRigVMDispatchContext& InContext, const FRigVMRegistryHandle& InRegistry) const;

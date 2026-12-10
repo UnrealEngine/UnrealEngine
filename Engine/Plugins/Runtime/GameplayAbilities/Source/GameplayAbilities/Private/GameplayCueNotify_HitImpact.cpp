@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayCueNotify_HitImpact.h"
+#include "CascadeFunctionLibrary.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameplayCueManager.h"
 #include "AbilitySystemGlobals.h"
@@ -33,7 +35,7 @@ void UGameplayCueNotify_HitImpact::HandleGameplayCue(AActor* Self, EGameplayCueE
 		const FHitResult* HitResult = Parameters.EffectContext.GetHitResult();
 		if (HitResult)
 		{
-			UGameplayStatics::SpawnEmitterAtLocation(WorldContextObject, ParticleSystem, HitResult->ImpactPoint, HitResult->ImpactNormal.Rotation(), true);
+			UCascadeFunctionLibrary::SpawnEmitterAtLocation(WorldContextObject, ParticleSystem, HitResult->ImpactPoint, HitResult->ImpactNormal.Rotation(), true);
 		}
 		else
 		{
@@ -49,7 +51,7 @@ void UGameplayCueNotify_HitImpact::HandleGameplayCue(AActor* Self, EGameplayCueE
 				Location = Parameters.Location;
 				Rotation = Parameters.Normal.Rotation();
 			}
-			UGameplayStatics::SpawnEmitterAtLocation(WorldContextObject, ParticleSystem, Location, Rotation, true);
+			UCascadeFunctionLibrary::SpawnEmitterAtLocation(WorldContextObject, ParticleSystem, Location, Rotation, true);
 		}
 	}
 }

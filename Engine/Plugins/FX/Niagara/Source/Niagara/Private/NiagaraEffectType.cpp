@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "NiagaraEffectType.h"
 #include "AssetRegistry/AssetData.h"
 #include "Engine/World.h"
@@ -322,7 +323,7 @@ void UNiagaraSignificanceHandlerDistance::CalculateSignificance(TConstArrayView<
 				LODDistance = Controller->GetLODDistance();
 			}
 
-			State.Significance = 1.0f / LODDistance;
+			State.Significance = LODDistance > 0.0f ? 1.0f / LODDistance : 0.0f;
 		}
 
 		if (AddIndex)
@@ -353,7 +354,8 @@ void UNiagaraSignificanceHandlerAge::CalculateSignificance(TConstArrayView<UNiag
 
 			if (FNiagaraSystemInstanceControllerConstPtr Controller = Component->GetSystemInstanceController())
 			{
-				State.Significance = 1.0f / Controller->GetAge();//Newer Systems are higher significance.
+				const float Age = Controller->GetAge();
+				State.Significance = Age > 0.0f ? 1.0f / Age : 0.0f;
 			}
 		}
 

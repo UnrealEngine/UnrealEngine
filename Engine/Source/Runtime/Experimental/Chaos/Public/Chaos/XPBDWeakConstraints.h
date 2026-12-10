@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/PBDSpringConstraintsBase.h"
@@ -14,6 +15,13 @@
 #include "Chaos/GraphColoring.h"
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/SoftsSolverParticlesRange.h"
+
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
+struct FDeformableDebugDrawFilter;
 
 //DECLARE_CYCLE_STAT(TEXT("Chaos XPBD Corotated Constraint"), STAT_ChaosXPBDCorotated, STATGROUP_Chaos);
 //DECLARE_CYCLE_STAT(TEXT("Chaos XPBD Corotated Constraint Polar Compute"), STAT_ChaosXPBDCorotatedPolar, STATGROUP_Chaos);
@@ -46,6 +54,7 @@ namespace Chaos::Softs
 			const TArray<FSolverReal>& InStiffness
 		);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CHAOS_API FXPBDWeightedSpringConstraints(
 			const FSolverParticles& InParticles,
 			const TArray<TArray<int32>>& InIndices,
@@ -53,7 +62,7 @@ namespace Chaos::Softs
 			const TArray<FSolverReal>& InStiffness,
 			const TArray<TArray<int32>>& InSecondIndices,
 			const TArray<TArray<FSolverReal>>& InSecondWeights,
-			const FDeformableXPBDWeightedSpringConstraintParams& InParams
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams()
 		);
 
 		CHAOS_API FXPBDWeightedSpringConstraints(
@@ -64,8 +73,9 @@ namespace Chaos::Softs
 			const TArray<FSolverReal>& InStiffness,
 			const TArray<TArray<int32>>& InSecondIndices,
 			const TArray<TArray<FSolverReal>>& InSecondWeights,
-			const FDeformableXPBDWeightedSpringConstraintParams& InParams
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams()
 		);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Range-based constructors
 		CHAOS_API FXPBDWeightedSpringConstraints(
@@ -75,6 +85,7 @@ namespace Chaos::Softs
 			const TArray<FSolverReal>& InStiffness
 		);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CHAOS_API FXPBDWeightedSpringConstraints(
 			const FSolverParticlesRange& InParticlesRange,
 			const TArray<TArray<int32>>& InIndices,
@@ -82,7 +93,7 @@ namespace Chaos::Softs
 			const TArray<FSolverReal>& InStiffness,
 			const TArray<TArray<int32>>& InSecondIndices,
 			const TArray<TArray<FSolverReal>>& InSecondWeights,
-			const FDeformableXPBDWeightedSpringConstraintParams& InParams
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams()
 		);
 
 		CHAOS_API FXPBDWeightedSpringConstraints(
@@ -93,8 +104,9 @@ namespace Chaos::Softs
 			const TArray<FSolverReal>& InStiffness,
 			const TArray<TArray<int32>>& InSecondIndices,
 			const TArray<TArray<FSolverReal>>& InSecondWeights,
-			const FDeformableXPBDWeightedSpringConstraintParams& InParams
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams = FDeformableXPBDWeightedSpringConstraintParams()
 		);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		virtual ~FXPBDWeightedSpringConstraints() = default;
 
@@ -123,6 +135,15 @@ namespace Chaos::Softs
 		{
 			Constraints = MoveTemp(InTargets);
 		}
+
+
+#if CHAOS_DEBUG_DRAW
+		/** Cross-asset binding draw. Params.Filter is source-side; TargetFilter is target-side (same layout, resolved per target softbody). */
+		CHAOS_API void DebugDraw(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params, const FDeformableDebugDrawFilter& TargetFilter) const;
+
+		/** Single softbody overload: source and target are the same particles; target filter mirrors Params.Filter. */
+		CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
 
 
 		CHAOS_API void VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles,
@@ -156,16 +177,8 @@ namespace Chaos::Softs
 
 		void ApplySingleConstraintBetweenParticles(FSolverParticlesRange& Particles, FSolverParticlesRange& SecondParticles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverReal Tol = UE_KINDA_SMALL_NUMBER) const;
 
-		void VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const;
-
-		void VisualizeAllBindings(const FSolverParticlesRange& InParticles,
-			const TFunctionRef<void(const FVector& Pos0, const FVector& Pos1, const FLinearColor& Color)>& DrawLine,
-			const TFunctionRef<void(const FVector& Pos, const FLinearColor& Color)>& DrawPoint) const;
-
 		TArray<TArray<int32>> ConstraintsPerColor;
 		mutable TArray<FSolverReal> LambdaArray;
-		bool VisualizeBindings = false;
-		FDeformableXPBDWeightedSpringConstraintParams DebugDrawParams;
 	};
 
 	using FDeformableXPBDWeakConstraintParams = FDeformableXPBDWeightedSpringConstraintParams;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -85,13 +86,20 @@ struct FDataLayerInstanceNames
 	TArray<FName>::RangedForReverseIteratorType      rend() { return DataLayers.rend(); }
 	TArray<FName>::RangedForConstReverseIteratorType rend() const { return DataLayers.rend(); }
 
-	TArrayView<const FName> GetNonExternalDataLayers() const
+	TArrayView<FName> GetNonExternalDataLayers()
 	{
-		static TArray<FName> EmptyArray;
 		check(!bIsFirstDataLayerExternal || !DataLayers.IsEmpty());
 		const int32 Offset = bIsFirstDataLayerExternal ? 1 : 0;
 		const int32 NonExternalDataLayersCount = DataLayers.Num() - Offset;
-		return NonExternalDataLayersCount > 0 ? MakeArrayView(&DataLayers[Offset], NonExternalDataLayersCount) : EmptyArray;
+		return NonExternalDataLayersCount > 0 ? MakeArrayView(&DataLayers[Offset], NonExternalDataLayersCount) : TArrayView<FName>();
+	}
+
+	TArrayView<const FName> GetNonExternalDataLayers() const
+	{
+		check(!bIsFirstDataLayerExternal || !DataLayers.IsEmpty());
+		const int32 Offset = bIsFirstDataLayerExternal ? 1 : 0;
+		const int32 NonExternalDataLayersCount = DataLayers.Num() - Offset;
+		return NonExternalDataLayersCount > 0 ? MakeArrayView(&DataLayers[Offset], NonExternalDataLayersCount) : TArrayView<const FName>();
 	}
 
 	int32 Num() const { return DataLayers.Num(); }

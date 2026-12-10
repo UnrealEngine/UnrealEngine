@@ -2,6 +2,7 @@
 
 rem ## Unreal Engine AutomationTool setup script
 rem ## Copyright Epic Games, Inc. All Rights Reserved.
+rem ## Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 rem ##
 rem ## This script is expecting to exist in the Engine/Build/BatchFiles directory.  It will not work correctly
 rem ## if you copy it to a different location and run it.
@@ -66,8 +67,7 @@ rem ## check for force precompiled
 if not "%ForcePrecompiledUAT%"=="" goto RunPrecompiled
 
 rem ## check if the UAT projects are present. if not, we'll just use the precompiled ones.
-if not exist Source\Programs\AutomationTool\AutomationTool.csproj goto RunPrecompiled
-if not exist Source\Programs\AutomationToolLauncher\AutomationToolLauncher.csproj goto RunPrecompiled
+if not exist Source\Programs\AutomationTool\AutomationTool\AutomationTool.csproj goto RunPrecompiled
 
 call "%SCRIPT_DIR%BuildUAT.bat" %MSBUILD_LOGLEVEL% %FORCECOMPILE_UAT%
 if errorlevel 1 goto Error_UATCompileFailed

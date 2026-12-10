@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,6 +41,7 @@ namespace UE::Mutable::Private
 			MeshMorph,
 			MeshMakeMorph,
 			MeshSwitch,
+			MeshConditional,
 			MeshFragment,
 			MeshTransform,
 			MeshClipMorphPlane,
@@ -74,7 +76,6 @@ namespace UE::Mutable::Private
 			ImageConditional,
 			ImageFormat,
 			ImageConform,
-			ImageMultiLayer,
 			ImageInvert,
 			ImageVariation,
 			ImageNormalComposite,
@@ -82,15 +83,23 @@ namespace UE::Mutable::Private
 			ImageFromMaterialParameter,
 			ImageExternal,
 			ImageConvert,
+			ImageToMutable,
 
 			ImageObject,
 			ImageObjectParameter, 
+			ImageObjectReference,
+			ImageObjectSwitch,
+			ImageObjectConditional,
 			
 			Bool,
 			BoolConstant,
 			BoolParameter,
 			BoolNot,
 			BoolAnd,
+			BoolOr,
+			BoolIsSkeletalMeshObjectNull,
+			BoolIsImageObjectNull,
+			BoolIsMaterialObjectNull,
 
 			Color,
 			ColorConstant,
@@ -101,6 +110,7 @@ namespace UE::Mutable::Private
 			ColorFromScalars,
 			ColorArithmeticOperation,
 			ColorSwitch,
+			ColorConditional,
 			ColorVariation,
 			ColorLinearToSRGB,
 			ColorExternal,
@@ -111,10 +121,13 @@ namespace UE::Mutable::Private
 			ScalarEnumParameter,
 			ScalarCurve,
 			ScalarSwitch,
+			ScalarConditional,
 			ScalarArithmeticOperation,
 			ScalarVariation,
 			ScalarTable,
 			ScalarExternal,
+			ScalarSkeletalMeshBreak,
+			ScalarSkeletalMeshObjectBreak,
 
 			String,
 			StringConstant,
@@ -123,9 +136,8 @@ namespace UE::Mutable::Private
 			Projector,
 			ProjectorConstant,
 			ProjectorParameter,
-
-			Range,
-			RangeFromScalar,
+			ProjectorConditional,
+			ProjectorSwitch,
 
 			Layout,
 
@@ -135,6 +147,7 @@ namespace UE::Mutable::Private
 			Surface,
 			SurfaceNew,
 			SurfaceSwitch,
+			SurfaceConditional,
 			SurfaceVariation,
 
 			LOD,
@@ -147,19 +160,39 @@ namespace UE::Mutable::Private
 			SkeletalMeshMorph,
 			SkeletalMeshReshape,
 			SkeletalMeshSwitch,
+			SkeletalMeshConditional,
 			SkeletalMeshVariation,
 			SkeletalMeshTransform,
 			SkeletalMeshTransformWithBone,
 			SkeletalMeshClipWithSkeletalMesh,
+			SkeletalMeshClipWithPrimitive,
+			SkeletalMeshClampLODs,
+			SkeletalMeshCollapseMeshSections,
+			SkeletalMeshRemapUVs,
+			SkeletalMeshBakeSkinWeightProfile,
 
 			SkeletalMeshObject,
+			SkeletalMeshObjectCast,
 			SkeletalMeshObjectConvert,
 			SkeletalMeshObjectParameter,
+			SkeletalMeshObjectReference,
 			SkeletalMeshObjectSwitch,
+			SkeletalMeshObjectConditional,
 			
+			AnimClass,
+			AnimClassConstant,
+			AnimClassParameter,
+			AnimClassLink,
+			AnimClassSwitch,
+			AnimClassConditional,
+			AnimClassVariation,
+			AnimClassSkeletalMeshBreak,
+			AnimClassSkeletalMeshObjectBreak,
+
 			Component,
 			ComponentNew,
 			ComponentSwitch,
+			ComponentConditional,
 			ComponentVariation,
 
 			Object,
@@ -182,31 +215,50 @@ namespace UE::Mutable::Private
 			ExternalOperation,
 			ExternalParameter,
 			ExternalSwitch,
+			ExternalConditional,
 			
 			ExtensionData,
 			ExtensionDataConstant,
 			ExtensionDataSwitch,
+			ExtensionDataConditional,
 			ExtensionDataVariation,
 
 			Matrix,
 			MatrixConstant,
 			MatrixParameter,
+			MatrixConditional,
+			MatrixSwitch,
 
 			Material,
 			MaterialConstant,
 			MaterialTable,
 			MaterialSwitch,
+			MaterialConditional,
 			MaterialVariation,
-			MaterialParameter,
+			MaterialConvert,
 			MaterialExternal,
 			MaterialSkeletalMeshObjectBreak,
 			MaterialSkeletalMeshBreak,
 			MaterialModify,
-			
+
+			MaterialObject,
+			MaterialObjectParameter,
+			MaterialObjectReference,
+			MaterialObjectSwitch,
+			MaterialObjectConditional,
+
 			ImageMaterialBreak,
 			ScalarMaterialBreak,
 			ColorMaterialBreak,
-			
+
+			Primitive,
+			PrimitiveConstant,
+			PrimitiveParameter,
+			PrimitiveBuildExpr,
+			PrimitiveConditional,
+			PrimitiveSwitch,
+			PrimitiveTransform,
+
 			Count
 		};
 

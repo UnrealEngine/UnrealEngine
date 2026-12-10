@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackInstances/MovieSceneCameraCutEditorHandler.h"
 #include "Engine/EngineTypes.h"
@@ -86,6 +87,7 @@ void FPreAnimatedCameraCutEditorTraits::RestorePreAnimatedValue(
 
 	InKey->SetCinematicActorLock(nullptr);
 	InKey->bLockedCameraView = false;
+	InKey->RemoveCameraRoll();
 	InKey->UpdateViewForLockedActor();
 	InKey->Invalidate();
 }
@@ -454,6 +456,7 @@ void FCameraCutEditorHandler::ReleaseCameraCutForViewport(
 	// Actually release control.
 	ViewportClient.SetCinematicActorLock(nullptr);
 	ViewportClient.bLockedCameraView = false;
+	ViewportClient.RemoveCameraRoll();
 	ViewportClient.UpdateViewForLockedActor();
 	ViewportClient.Invalidate();
 }

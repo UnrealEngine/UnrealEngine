@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "EditMode/SCurveControlContainer.h"
@@ -299,12 +300,14 @@ void SCurveControlContainer::SetCurveValue(const FName& CurveName, float CurveVa
 {
 	if (ControlRig.IsValid())
 	{
-		FRigControlElement* ControlElement = ControlRig->FindControl(CurveName);
-		if (ControlElement && ControlElement->Settings.ControlType == ERigControlType::Float)
+		if (FRigControlElement* ControlElement = ControlRig->FindControl(CurveName))
 		{
-			ControlRig->SetControlValue<float>(CurveName, CurveValue,true, EControlRigSetKey::Always);
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			if (ControlElementSettings.ControlType == ERigControlType::Float)
+			{
+				ControlRig->SetControlValue<float>(CurveName, CurveValue,true, EControlRigSetKey::Always);
+			}
 		}
-
 	}
 }
 

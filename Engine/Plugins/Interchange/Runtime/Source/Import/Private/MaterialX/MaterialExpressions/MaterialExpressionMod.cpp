@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MaterialExpressionMod.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionMod)
 
@@ -36,6 +38,15 @@ int32 UMaterialExpressionMaterialXMod::Compile(FMaterialCompiler* Compiler, int3
 	int32 Y = B.GetTracedInput().Expression ? B.Compile(Compiler) : Compiler->Constant(ConstB);
 
 	return Compiler->Sub(X, Compiler->Mul(Y, Compiler->Floor(Compiler->Div(X, Y))));
+}
+
+void UMaterialExpressionMaterialXMod::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef X = Em.Input(&A);
+	MIR::FValueRef Y = Em.InputDefaultFloat(&B, ConstB);
+
+	// x - y * floor(x / y)
+	Em.Output(0, Em.Subtract(X, Em.Multiply(Y, Em.Floor(Em.Divide(X, Y)))));
 }
 
 void UMaterialExpressionMaterialXMod::GetCaption(TArray<FString>& OutCaptions) const

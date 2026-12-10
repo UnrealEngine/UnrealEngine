@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -186,6 +187,9 @@ public:
 
 	/** Get the source control status as a series of key value pairs */
 	virtual TMap<EStatus, FString> GetStatus() const = 0;
+
+	/** Get the source control status as a series of key value pairs, with a path to report the status of */
+	virtual TMap<EStatus, FString> GetStatus(const FString& InPath) const { return GetStatus(); }
 
 	/** Quick check if source control is enabled. Specifically, it returns true if a source control provider is set (regardless of whether the provider is available) and false if no provider is set. So all providers except the stub defaultSourceProvider will return true. */
 	virtual bool IsEnabled() const = 0;

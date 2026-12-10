@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,6 +27,18 @@ struct FPyWrapperArray : public FPyWrapperBase
 	/** Wrapped array instance */
 	void* ArrayInstance;
 
+	/** True if this wrapper owns the memory of ArrayInstance (a copy, which may still have an owner to use for edit permissions), or false if it references memory belonging to the owner */
+	bool bOwnsArrayInstance;
+
+	/** Number of element editors that currently exist for this instance, which prevent it being re-initialized as they rely on its current property and instance */
+	int32 ElementEditorCount;
+
+	/** Number of buffer views (eg, memoryview or numpy arrays) that currently exist for this instance. They point at its current allocation, so it can't be resized or re-initialized while any exist. */
+	int32 BufferExportCount;
+
+	/** Number of script values currently being converted for this instance (eg, a value to append). Script run by those conversions can't resize or re-initialize it. */
+	int32 ConversionCount;
+
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperArray* New(PyTypeObject* InType);
 
@@ -41,8 +54,14 @@ struct FPyWrapperArray : public FPyWrapperBase
 	/** Deinitialize this wrapper instance (called via Init and Free to restore the instance to its New state) */
 	static void Deinit(FPyWrapperArray* InSelf);
 
+	/** Destroy any owned array instance and invalidate this wrapper (so ValidateInternalState fails), without releasing any Python references (so is safe to call while the reference collector is iterating the wrapped instances) */
+	static void InvalidateOwnedInstance(FPyWrapperArray* InSelf);
+
 	/** Called to validate the internal state of this wrapper instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
 	static bool ValidateInternalState(FPyWrapperArray* InSelf);
+
+	/** Called right before any operation that may reallocate or re-initialize the wrapped array instance (will set an error state on failure). Call it after any conversion, as converting can run script that creates a view. */
+	static bool ValidateCanReallocate(FPyWrapperArray* InSelf);
 
 	/** Cast the given Python object to this wrapped type (returns a new reference) */
 	static FPyWrapperArray* CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult = nullptr);
@@ -53,8 +72,12 @@ struct FPyWrapperArray : public FPyWrapperBase
 	/** Get the length of this container (equivalent to 'len(x)' in Python) */
 	static Py_ssize_t Len(FPyWrapperArray* InSelf);
 
-	/** Get the item at index N (equivalent to 'x[N]' in Python, returns new reference) */
-	static PyObject* GetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex);
+	/**
+	 * Get the item at index N (equivalent to 'x[N]' in Python, returns new reference).
+	 * The item is always a copy, but if bInSetOwner is true then it will have this array as its owner, so that edits to it are validated against the owner of this array.
+	 * The owner must be reset by the caller (via PyUtil::ResetCopyOwner) once it is done with the item, as the copy has no link to the element it was copied from.
+	 */
+	static PyObject* GetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, const bool bInSetOwner = false);
 
 	/** Set the item at index N (equivalent to 'x[N] = v' in Python) */
 	static int SetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObject* InValue);
@@ -84,7 +107,7 @@ struct FPyWrapperArray : public FPyWrapperBase
 	static Py_ssize_t Count(FPyWrapperArray* InSelf, PyObject* InValue);
 
 	/** Get the index of the first the given value appears in this container (equivalent to 'x.index(v)' in Python) */
-	static Py_ssize_t Index(FPyWrapperArray* InSelf, PyObject* InValue, Py_ssize_t InStartIndex = 0, Py_ssize_t InStopIndex = INDEX_NONE);
+	static Py_ssize_t Index(FPyWrapperArray* InSelf, PyObject* InValue, Py_ssize_t InStartIndex = 0, Py_ssize_t InStopIndex = MAX_int32);
 
 	/** Insert the given value into this container at the given index (equivalent to 'x.insert(i, v)' in Python) */
 	static int Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObject* InValue);

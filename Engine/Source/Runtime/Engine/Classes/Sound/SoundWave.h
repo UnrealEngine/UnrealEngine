@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,6 +36,7 @@
 #include "IAudioProxyInitializer.h"
 #include "IWaveformTransformation.h"
 #include "ISoundWaveCloudStreaming.h"
+#include "Tasks/Task.h"
 #include "Templates/DontCopy.h"
 #include "SoundWave.generated.h"
 
@@ -535,6 +537,12 @@ private:
 	
 #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 	TSharedRef<FSoundWaveData> WorkingSoundWaveData = MakeShared<FSoundWaveData>();
+
+	/**
+	 * Replaces WorkingSoundWaveData. Use this instead of assigning it directly: any async platform data
+	 * cache still running on the outgoing data reads this wave's RawData, and is finished here first.
+	 */
+	void SetWorkingSoundWaveData(TSharedRef<FSoundWaveData> InNewData);
 #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 public:
@@ -542,7 +550,7 @@ public:
 	using FSoundWaveClientPtr = ISoundWaveClient*;
 
 #if WITH_EDITORONLY_DATA
-	/** Specify a sound to use for the baked analysis. Will default to this USoundWave if not set. */
+	/** Specify a sound to use for the baked analysis (bEnableBakedFFTAnalysis, bEnableAmplitudeEnvelopeAnalysis). Will default to this USoundWave if not set. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
 	TObjectPtr<USoundWave> OverrideSoundToUseForAnalysis;
 
@@ -553,39 +561,45 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
 	uint8 TreatFileAsLoopingForAnalysis : 1;
 
-	/** Whether or not to enable cook-time baked FFT analysis. */
+	/**
+	 * Whether to bake a spectrum of this wave into the asset, for gameplay to read while it plays (UAudioComponent::GetCookedFFTData).
+	 * To measure a sound's spectrum, use UConstantQNRT instead.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT")
 	uint8 bEnableBakedFFTAnalysis : 1;
 
-	/** Whether or not to enable cook-time amplitude envelope analysis. */
+	/**
+	 * Whether to bake an amplitude envelope of this wave into the asset, for gameplay to read while it plays (UAudioComponent::GetCookedEnvelopeData).
+	 * To measure a sound's level over time, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve instead.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope")
 	uint8 bEnableAmplitudeEnvelopeAnalysis : 1;
 
-	/** The FFT window size to use for fft analysis. */
+	/** The FFT window size of the baked FFT analysis. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
 	ESoundWaveFFTSize FFTSize;
 
-	/** How many audio frames analyze at a time. */
+	/** How many audio frames the baked FFT analysis measures at a time. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "512", UIMin = "512"))
 	int32 FFTAnalysisFrameSize;
 
-	/** Attack time in milliseconds of the spectral envelope follower. */
+	/** Attack time in milliseconds of the baked FFT analysis' spectral envelope follower. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 FFTAnalysisAttackTime;
 
-	/** Release time in milliseconds of the spectral envelope follower. */
+	/** Release time in milliseconds of the baked FFT analysis' spectral envelope follower. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 FFTAnalysisReleaseTime;
 
-	/** How many audio frames to average a new envelope value. Larger values use less memory for audio envelope data but will result in lower envelope accuracy. */
+	/** How many audio frames the baked envelope averages for each value. Larger values use less memory for audio envelope data but will result in lower envelope accuracy. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "512", UIMin = "512"))
 	int32 EnvelopeFollowerFrameSize;
 
-	/** The attack time in milliseconds. Describes how quickly the envelope analyzer responds to increasing amplitudes. */
+	/** The baked envelope's attack time in milliseconds. Describes how quickly the envelope analyzer responds to increasing amplitudes. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerAttackTime;
 
-	/** The release time in milliseconds. Describes how quickly the envelope analyzer responds to decreasing amplitudes. */
+	/** The baked envelope's release time in milliseconds. Describes how quickly the envelope analyzer responds to decreasing amplitudes. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerReleaseTime;
 #endif // WITH_EDITORONLY_DATA
@@ -594,15 +608,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation")
 	FSoundModulationDefaultRoutingSettings ModulationSettings;
 
-	/** The frequencies (in hz) to analyze when doing baked FFT analysis. */
+	/** The frequencies (in Hz) the baked FFT analysis measures. To measure a spectrum yourself, see bEnableBakedFFTAnalysis. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
 	TArray<float> FrequenciesToAnalyze;
 
-	/** The cooked spectral time data. */
+	/** The spectrum baked by bEnableBakedFFTAnalysis. */
 	UPROPERTY()
 	TArray<FSoundWaveSpectralTimeData> CookedSpectralTimeData;
 
-	/** The cooked cooked envelope data. */
+	/** The envelope baked by bEnableAmplitudeEnvelopeAnalysis. */
 	UPROPERTY()
 	TArray<FSoundWaveEnvelopeTimeData> CookedEnvelopeTimeData;
 
@@ -1123,10 +1137,33 @@ public:
 
 	/** FByteBulkData doesn't currently support read-only access from multiple threads, so we limit access to RawData with a critical section on cook. */
 	mutable FCriticalSection RawDataCriticalSection;
-
 #endif // WITH_EDITORONLY_DATA
+
+protected:
+	/** Begins asynchronous fetches of the compressed audio for the formats that the active target platforms use; a no-op outside the editor. */
+	void BeginGetCompressedDataForActivePlatforms();
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Completes the asynchronous resolve of a legacy placeholder raw-audio payload id into the hash of
+	 * the payload, which must not happen on the game thread; see IsRawPayloadIdReady.
+	 */
+	UE::Tasks::FTask RawPayloadIdResolveTask;
+
+	bool IsRawPayloadIdReady();
+
+	/**
+	 * Begins the streamed or compressed audio build for a target platform. Split from
+	 * BeginCacheForCookedPlatformData so that the deferred re-entry from
+	 * IsCachedCookedPlatformDataLoaded can perform the begin without repeating the
+	 * Super::BeginCacheForCookedPlatformData call, which must run exactly once per external begin.
+	 */
+	void BeginCacheForCookedPlatformDataInternal(const ITargetPlatform* TargetPlatform);
+#endif // WITH_EDITORONLY_DATA
+
+public:
 	/** cooked streaming platform data for this sound */
-	TSortedMap<FString, FStreamedAudioPlatformData*> CookedPlatformData;
+	TMap<FName, TSharedPtr<FStreamedAudioPlatformData>> CookedPlatformData;
 
 	//~ Begin UObject Interface.
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
@@ -1163,7 +1200,24 @@ public:
 	ENGINE_API bool IsAsyncWorkComplete() const;
 
 	ENGINE_API void PostImport();
-	
+
+	/**
+	 * If this Wave is a localized package and has no subtitle AssetUserData of its own, copies the subtitle reference
+	 * from its default-language source Wave. Localized Waves are imported independently and don't carry the source's
+	 * AssetUserData, which would otherwise drop their subtitles. Safe to call on non-localized Waves (does nothing).
+	 *
+	 * @return true if a subtitle reference was copied onto this Wave.
+	 */
+	ENGINE_API bool CopyLocalizedSubtitleUserDataFromSource();
+
+	/**
+	 * If this Wave is a source (non-localized) Wave, pushes its current subtitle reference out to its localized variants
+	 * so they stay in sync: each variant is repointed at the referenced USubtitleAsset, or has its reference removed when
+	 * this Wave has none. The inverse of CopyLocalizedSubtitleUserDataFromSource. Variants already in sync are not loaded;
+	 * changed variants are marked dirty. Does nothing on localized Waves. Editor-only; called from PostEditChangeProperty.
+	 */
+	ENGINE_API void PropagateSubtitleReferenceToLocalizedVariants();
+
 	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 
@@ -1185,7 +1239,7 @@ public:
 	ENGINE_API virtual FName GetExporterName() override;
 	ENGINE_API virtual FString GetDesc() override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	//~ End UObject Interface.
 
@@ -1374,6 +1428,7 @@ private:
 public:
 
 #if WITH_EDITOR
+	/** Logs the baked spectrum and envelope, as au.DumpBakedAnalysisData does. */
 	ENGINE_API void LogBakedData();
 
 	/** Returns if an async task for a certain platform has finished. */

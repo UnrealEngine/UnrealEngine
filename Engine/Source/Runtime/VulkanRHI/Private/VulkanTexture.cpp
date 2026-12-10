@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanTexture.cpp: Vulkan texture RHI implementation.
@@ -177,7 +178,7 @@ static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bI
 	case ERHIAccess::ShadingRateSource:	return ChooseVRSLayout();
 	}
 
-	checkf(false, TEXT("Invalid initial access %d"), RHIAccess);
+	checkf(false, TEXT("Invalid initial access %d"), EnumToUnderlyingType(RHIAccess));
 	return VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
@@ -711,7 +712,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 	{
 		check(Image != VK_NULL_HANDLE);
 		InDevice.NotifyDeletedImage(Image, bRenderTarget);
-		InDevice.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Image, Image);
+		InDevice.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Image, Image);
 
 		if (GVulkanLogDefrag)
 		{
@@ -729,14 +730,14 @@ void FVulkanTexture::DestroySurface()
 
 	if (CpuReadbackBuffer)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, CpuReadbackBuffer->Buffer);
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, CpuReadbackBuffer->Buffer);
 		Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
 		delete CpuReadbackBuffer;
 
 	}
 	else if (bIsLocalOwner || bHasExternalOwner)
 	{
-		const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
+		const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable | TexCreate_Foveation);
 		Device->NotifyDeletedImage(Image, bRenderTarget);
 
 		if (bIsLocalOwner)
@@ -749,7 +750,7 @@ void FVulkanTexture::DestroySurface()
 
 			if (Image != VK_NULL_HANDLE)
 			{
-				Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Image, Image);
+				Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Image, Image);
 
 				if (ReservedResourceData)
 				{
@@ -2625,10 +2626,10 @@ void FVulkanCommandListContext::RHICopyTexture(FRHITexture* SourceTexture, FRHIT
 		FIntVector Size = CopyInfo.Size;
 		if (Size == FIntVector::ZeroValue)
 		{
-			ensure(SourceXYZ.X <= DestXYZ.X && SourceXYZ.Y <= DestXYZ.Y);
 			Size.X = FMath::Max<uint32>(1u, SourceXYZ.X >> CopyInfo.SourceMipIndex);
 			Size.Y = FMath::Max<uint32>(1u, SourceXYZ.Y >> CopyInfo.SourceMipIndex);
 			Size.Z = FMath::Max<uint32>(1u, SourceXYZ.Z >> CopyInfo.SourceMipIndex);
+			ensure(Size.X <= DestXYZ.X && Size.Y <= DestXYZ.Y);
 		}
 		VkBufferImageCopy CopyRegion[MAX_TEXTURE_MIP_COUNT];
 		FMemory::Memzero(CopyRegion);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 =============================================================================*/
@@ -416,6 +417,27 @@ TArray<FSubLevelStatus> GetSubLevelsStatus( UWorld* World, bool SortByActorCount
 			LevelStatus.LevelLabel = WorldPartitionCell->GetDebugName();
 		}
 
+		for (const AActor* Actor : World->PersistentLevel->Actors)
+		{
+			if (Actor && !Actor->HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
+			{
+				const UClass* ParentNativeClass = GetParentNativeClass(Actor->GetClass());
+				FName NativeClassName = ParentNativeClass ? ParentNativeClass->GetFName() : NAME_None;
+
+				FName ActorClassName = Actor->GetClass()->GetFName();
+				FSubLevelActorDetails& ActorDetails = LevelStatus.ActorMapToCount.FindOrAdd(ActorClassName);
+				ActorDetails.Count++;
+				ActorDetails.NativeClassName = NativeClassName;
+			}
+		}
+
+		if (SortByActorCount)
+		{
+			LevelStatus.ActorMapToCount.ValueSort([](const FSubLevelActorDetails& A, const FSubLevelActorDetails& B) {
+				return A.Count > B.Count;
+				});
+		}
+
 		Result.Add(LevelStatus);
 	}
 
@@ -474,13 +496,13 @@ TArray<FSubLevelStatus> GetSubLevelsStatus( UWorld* World, bool SortByActorCount
 						ActorDetails.NativeClassName = NativeClassName;
 					}
 				}
-			}
 
-			if (SortByActorCount)
-			{
-				LevelStatus.ActorMapToCount.ValueSort([](const FSubLevelActorDetails& A, const FSubLevelActorDetails& B) {
-					return A.Count > B.Count;
-				});
+				if (SortByActorCount)
+				{
+					LevelStatus.ActorMapToCount.ValueSort([](const FSubLevelActorDetails& A, const FSubLevelActorDetails& B) {
+						return A.Count > B.Count;
+						});
+				}
 			}
 
 			Result.Add(LevelStatus);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * Abstract base class of animation assets that can be played back and evaluated to produce a pose.
@@ -1061,6 +1062,9 @@ public:
 	virtual float GetPlayLength() const { return 0.f; };
 
 	ENGINE_API void SetSkeleton(USkeleton* NewSkeleton);
+#if WITH_EDITOR
+	ENGINE_API virtual void PostInitProperties() override;
+#endif
 	ENGINE_API virtual void PostLoad() override;
 
 	/** Validate our stored data against our skeleton and update accordingly */

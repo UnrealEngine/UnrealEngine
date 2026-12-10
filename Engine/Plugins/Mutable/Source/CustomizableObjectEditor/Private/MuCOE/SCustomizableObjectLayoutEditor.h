@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -90,6 +91,7 @@ public:
 	*/
 	void SetUVsOverride(UCustomizableObjectLayout* UVOverrideLayout);
 
+	/** @param Layout Null for the layout of the selected mesh section and UV channel, if any. */
 	void UpdateLayout(UCustomizableObjectLayout* Layout);
 
 private:
@@ -114,6 +116,16 @@ private:
 	TArray<TSharedPtr<FString>> MaxLayoutGridSizes;
 
 	TSharedPtr<FString> NothingSelectedString;
+
+	/**
+	 * The layout a layout editor displays, null when it displays none: kept while the details panel rebuilds the editor
+	 * (e.g. after an undo), so that the same layout stays shown. Editor UI state only.
+	 */
+	static TWeakObjectPtr<UCustomizableObjectLayout> DisplayedLayout;
+
+	/** Items the mesh section and UV channel combo boxes start with: those of DisplayedLayout if it is one of the node's, or none and UV channel 0. */
+	TSharedPtr<FString> InitialMeshSection;
+	TSharedPtr<FString> InitialUVChannel;
 
 	struct FAutoBlocksStrategyOption
 	{

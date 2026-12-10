@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DrawDebugLibrary.h"
 
+#include "Containers/StaticArray.h"
 #include "Animation/TrajectoryTypes.h"
 #include "PrimitiveDrawInterface.h"
 #include "SkeletalDebugRendering.h"
@@ -762,9 +764,19 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 
 	if (PDI && IsInGameThread())
 	{
-		for (int32 Idx = 0; Idx < Num; Idx++)
+		if (bDepthTest)
 		{
-			PDI->DrawPoint(Locations[Idx], Color, Thickness, bDepthTest ? SDPG_World : SDPG_Foreground);
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				PDI->DrawTranslucentLine(Locations[Idx], Locations[Idx], Color, SDPG_World, FMath::Max(Thickness, 0.0f), 0.0f, Thickness <= 0.0f);
+			}
+		}
+		else
+		{
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				PDI->DrawTranslucentLine(Locations[Idx], Locations[Idx], Color, Thickness == 0.0f ? SDPG_Foreground : SDPG_World, Thickness, Thickness == 0.0f ? 1.0f : UE_MAX_FLT);
+			}
 		}
 	}
 
@@ -817,8 +829,7 @@ void FDebugDrawer::DrawPoints(const TArrayView<const FVector> Locations, const F
 #if ENABLE_VISUAL_LOG
 	if (VisualLoggerObject)
 	{
-		FVisualLogEntry* CurrentEntry = nullptr;
-		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+		if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity))
 		{
 			if (Thickness == 0.0f)
 			{
@@ -948,8 +959,7 @@ void FDebugDrawer::DrawLines(const TArrayView<const TPair<FVector, FVector>> Seg
 #if ENABLE_VISUAL_LOG
 	if (VisualLoggerObject)
 	{
-		FVisualLogEntry* CurrentEntry = nullptr;
-		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+		if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity))
 		{
 			const uint16 IntegerThickness = Thickness == 0.0f ? 0 : FMath::CeilToInt(FMath::Max(2.0f * Thickness, 0.0f));
 			FVisualLogShapeElement Element(TEXT(""), Color.ToFColor(false), IntegerThickness, VisualLoggerCategory);
@@ -996,8 +1006,7 @@ void FDebugDrawer::VisualLoggerLogString(const FStringView String, const FLinear
 #if ENABLE_VISUAL_LOG
 	if (VisualLoggerObject)
 	{
-		FVisualLogEntry* CurrentEntry = nullptr;
-		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+		if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity))
 		{
 			CurrentEntry->LogLines.Add(FVisualLogLine(VisualLoggerCategory, VisualLoggerVerbosity, FString(String)));
 		}
@@ -1010,8 +1019,7 @@ void FDebugDrawer::VisualLoggerDrawString(const FStringView String, const FVecto
 #if ENABLE_VISUAL_LOG
 	if (VisualLoggerObject)
 	{
-		FVisualLogEntry* CurrentEntry = nullptr;
-		if (FVisualLogger::CheckVisualLogInputInternal(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity, /*OutWorld=*/ nullptr, &CurrentEntry))
+		if (FVisualLogEntry* CurrentEntry = FVisualLogger::GetEntryToWrite(VisualLoggerObject, VisualLoggerCategory, VisualLoggerVerbosity))
 		{
 			FVisualLogShapeElement Element(FString(String), Color.ToFColor(false), 0, VisualLoggerCategory);
 			Element.Type = EVisualLoggerShapeElement::SinglePoint;
@@ -1163,7 +1171,7 @@ void UDrawDebugLibrary::DrawDebugCanvasName(const FDebugDrawer& Drawer, const FV
 
 void UDrawDebugLibrary::MakeLinearlySpacedFloatArray(TArray<float>& OutValues, const float Start, const float Stop, const int32 Num)
 {
-	OutValues.SetNumUninitialized(Num);
+	OutValues.SetNumUninitialized(FMath::Max(Num, 0));
 	MakeLinearlySpacedFloatArrayView(OutValues, Start, Stop);
 }
 
@@ -1617,13 +1625,15 @@ void UDrawDebugLibrary::DrawDebugConeLookAt(const FDebugDrawer& Drawer, const FV
 
 void UDrawDebugLibrary::DrawDebugArc(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const int32 Segments)
 {
-	TArray<TPair<FVector, FVector>, TInlineAllocator<17>> LineSegments;
-	LineSegments.Reserve(Segments);
+	const int32 Num = FMath::Max(Segments, 1);
 
-	for (int32 SegmentIdx = 0; SegmentIdx < Segments; SegmentIdx++)
+	TArray<TPair<FVector, FVector>, TInlineAllocator<17>> LineSegments;
+	LineSegments.Reserve(Num);
+
+	for (int32 SegmentIdx = 0; SegmentIdx < Num; SegmentIdx++)
 	{
-		const float Angle0 = (((float)SegmentIdx + 0) / Segments) * FMath::DegreesToRadians(Angle);
-		const float Angle1 = (((float)SegmentIdx + 1) / Segments) * FMath::DegreesToRadians(Angle);
+		const float Angle0 = (((float)SegmentIdx + 0) / Num) * FMath::DegreesToRadians(Angle);
+		const float Angle1 = (((float)SegmentIdx + 1) / Num) * FMath::DegreesToRadians(Angle);
 		const FVector Location0 = Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(Angle0), FMath::Sin(Angle0), 0.0f));
 		const FVector Location1 = Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(Angle1), FMath::Sin(Angle1), 0.0f));
 		LineSegments.Add({ Location0, Location1 });
@@ -1750,6 +1760,136 @@ void UDrawDebugLibrary::DrawDebugCheckMark(const FDebugDrawer& Drawer, const FVe
 			{ P0, P1 },
 			{ P1, P2 },
 		}, LineStyle, bDepthTest);
+}
+
+namespace
+{
+	// Centered outline in centimeters, with its longitudinal axis along +X and the big toe on +Y.
+	// The closing edge is implicit.
+	const FVector2D FootOutline[] = {
+		FVector2D(13.7379, 3.4180),
+		FVector2D(13.8394, 3.9891),
+		FVector2D(13.8140, 4.5389),
+		FVector2D(13.6714, 5.0512),
+		FVector2D(13.4211, 5.5100),
+		FVector2D(13.0725, 5.8992),
+		FVector2D(12.6352, 6.2026),
+		FVector2D(12.1183, 6.4041),
+		FVector2D(11.5317, 6.4876),
+		FVector2D(10.7179, 6.3830),
+		FVector2D(9.9502, 6.0988),
+		FVector2D(8.6990, 5.4746),
+		FVector2D(8.1848, 5.8020),
+		FVector2D(7.6355, 6.0390),
+		FVector2D(7.0564, 6.1831),
+		FVector2D(6.4527, 6.2318),
+		FVector2D(5.8294, 6.1827),
+		FVector2D(5.1920, 6.0332),
+		FVector2D(4.5455, 5.7808),
+		FVector2D(3.8951, 5.4229),
+		FVector2D(2.1578, 4.4903),
+		FVector2D(0.5329, 3.8636),
+		FVector2D(-0.2749, 3.6808),
+		FVector2D(-1.0996, 3.5935),
+		FVector2D(-1.9564, 3.6081),
+		FVector2D(-2.8603, 3.7308),
+		FVector2D(-4.5924, 4.1868),
+		FVector2D(-6.2186, 4.7288),
+		FVector2D(-7.8662, 5.1869),
+		FVector2D(-8.7377, 5.3315),
+		FVector2D(-9.6622, 5.3917),
+		FVector2D(-10.8695, 5.3249),
+		FVector2D(-11.9688, 5.0901),
+		FVector2D(-12.9452, 4.6956),
+		FVector2D(-13.7839, 4.1496),
+		FVector2D(-14.4698, 3.4606),
+		FVector2D(-14.9881, 2.6369),
+		FVector2D(-15.3240, 1.6867),
+		FVector2D(-15.4625, 0.6185),
+		FVector2D(-15.3823, -0.4751),
+		FVector2D(-15.0844, -1.4629),
+		FVector2D(-14.5882, -2.3349),
+		FVector2D(-13.9134, -3.0810),
+		FVector2D(-13.0798, -3.6915),
+		FVector2D(-12.1068, -4.1561),
+		FVector2D(-11.0140, -4.4650),
+		FVector2D(-9.8212, -4.6082),
+		FVector2D(-7.8910, -4.6217),
+		FVector2D(-6.0799, -4.5425),
+		FVector2D(-4.2883, -4.4907),
+		FVector2D(-2.4170, -4.5869),
+		FVector2D(-1.1791, -4.7932),
+		FVector2D(0.0000, -5.0867),
+		FVector2D(2.2226, -5.8057),
+		FVector2D(4.3339, -6.4838),
+		FVector2D(5.3738, -6.7261),
+		FVector2D(6.4170, -6.8608),
+		FVector2D(6.7956, -7.2797),
+		FVector2D(7.3157, -7.5201),
+		FVector2D(7.9083, -7.5471),
+		FVector2D(8.5036, -7.3254),
+		FVector2D(8.9505, -6.9015),
+		FVector2D(9.1514, -6.3951),
+		FVector2D(9.1181, -5.8813),
+		FVector2D(8.8622, -5.4356),
+		FVector2D(9.5382, -5.6637),
+		FVector2D(10.1942, -5.6331),
+		FVector2D(10.7643, -5.3467),
+		FVector2D(11.1826, -4.8070),
+		FVector2D(11.3523, -4.1760),
+		FVector2D(11.2580, -3.5838),
+		FVector2D(10.9542, -3.0976),
+		FVector2D(10.4948, -2.7848),
+		FVector2D(11.3166, -2.9267),
+		FVector2D(12.0392, -2.7887),
+		FVector2D(12.6103, -2.3929),
+		FVector2D(12.9777, -1.7610),
+		FVector2D(13.0485, -1.0355),
+		FVector2D(12.8072, -0.3989),
+		FVector2D(12.3165, 0.0673),
+		FVector2D(11.6401, 0.2813),
+		FVector2D(12.4824, 0.2998),
+		FVector2D(13.1691, 0.5904),
+		FVector2D(13.6275, 1.0851),
+		FVector2D(13.7486, 1.3877),
+		FVector2D(13.7854, 1.7157),
+		FVector2D(13.6138, 2.2838),
+		FVector2D(13.2010, 2.6342),
+		FVector2D(13.1175, 2.6539),
+		FVector2D(13.1518, 2.6607),
+		FVector2D(13.5077, 2.9483),
+	};
+
+}
+
+TConstArrayView<FVector2D> UDrawDebugLibrary::GetDebugFootOutline()
+{
+	return FootOutline;
+}
+
+void UDrawDebugLibrary::DrawDebugFoot(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Scale, const bool bMirror)
+{
+
+	// Mirroring flips the outline across the +X axis so the big toe moves to the other side.
+	const double YSign = bMirror ? -1.0 : 1.0;
+	constexpr int32 NumPoints = UE_ARRAY_COUNT(FootOutline);
+
+	// Build the closed loop into a fixed size stack array. A closed loop has one segment per point, so
+	// the segment count equals the point count.
+	TStaticArray<TPair<FVector, FVector>, NumPoints> Segments;
+	const FVector FirstPoint = Location + Rotation.RotateVector(FVector(FootOutline[0].X, FootOutline[0].Y * YSign, 0.0) * Scale);
+	FVector PreviousPoint = FirstPoint;
+	for (int32 PointIndex = 1; PointIndex < NumPoints; ++PointIndex)
+	{
+		const FVector NextPoint = Location + Rotation.RotateVector(FVector(FootOutline[PointIndex].X, FootOutline[PointIndex].Y * YSign, 0.0) * Scale);
+		Segments[PointIndex - 1] = { PreviousPoint, NextPoint };
+		PreviousPoint = NextPoint;
+	}
+
+	// Close the loop back to the first outline point.
+	Segments[NumPoints - 1] = { PreviousPoint, FirstPoint };
+
+	DrawDebugLinesPairsArrayView(Drawer, Segments, LineStyle, bDepthTest);
 }
 
 void UDrawDebugLibrary::DrawDebugCheckBox(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float HalfLength, const bool bChecked, const float TickRatio)
@@ -1905,13 +2045,15 @@ void UDrawDebugLibrary::DrawDebugSphere(
 
 void UDrawDebugLibrary::DrawDebugSimpleSphere(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const int32 Segments)
 {
-	TArray<TPair<FVector, FVector>, TInlineAllocator<39>> LineSegments;
-	LineSegments.Reserve(Segments*3);
+	const int32 SegmentNum = FMath::Max(Segments, 3);
 
-	for (int32 SegmentIdx = 0; SegmentIdx < Segments; SegmentIdx++)
+	TArray<TPair<FVector, FVector>, TInlineAllocator<39>> LineSegments;
+	LineSegments.Reserve(SegmentNum * 3);
+
+	for (int32 SegmentIdx = 0; SegmentIdx < SegmentNum; SegmentIdx++)
 	{
-		const float Angle0 = (((float)SegmentIdx + 0) / Segments) * UE_TWO_PI;
-		const float Angle1 = (((float)SegmentIdx + 1) / Segments) * UE_TWO_PI;
+		const float Angle0 = (((float)SegmentIdx + 0) / SegmentNum) * UE_TWO_PI;
+		const float Angle1 = (((float)SegmentIdx + 1) / SegmentNum) * UE_TWO_PI;
 		const FVector X0 = Location + Rotation.RotateVector(Radius * FVector(0.0f, FMath::Cos(Angle0), FMath::Sin(Angle0)));
 		const FVector X1 = Location + Rotation.RotateVector(Radius * FVector(0.0f, FMath::Cos(Angle1), FMath::Sin(Angle1)));
 		const FVector Y0 = Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(Angle0), 0.0f, FMath::Sin(Angle0)));
@@ -2221,8 +2363,11 @@ void UDrawDebugLibrary::DrawDebugCircleArrow(const FDebugDrawer& Drawer, const F
 
 void UDrawDebugLibrary::DrawDebugArcArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FDrawDebugLineStyle& LineStyle , const bool bDepthTest, const float Radius, const int32 Segments, const FDrawDebugArrowSettings& Settings)
 {
-	const float AngleStartOffset = Settings.bArrowLineEndsAtStartHead ? FMath::Min(Settings.ArrowHeadStartSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(Angle) / 2.0f) : 0.0f;
-	const float AngleEndOffset = Settings.bArrowLineEndsAtEndHead ? FMath::Min(Settings.ArrowHeadEndSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(Angle) / 2.0f) : 0.0f;
+	// Negative angles draw the arc clockwise, so the offsets and the directions of the arrow heads are flipped
+
+	const float AngleSign = Angle < 0.0f ? -1.0f : 1.0f;
+	const float AngleStartOffset = Settings.bArrowLineEndsAtStartHead ? AngleSign * FMath::Min(Settings.ArrowHeadStartSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(FMath::Abs(Angle)) / 2.0f) : 0.0f;
+	const float AngleEndOffset = Settings.bArrowLineEndsAtEndHead ? AngleSign * FMath::Min(Settings.ArrowHeadEndSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(FMath::Abs(Angle)) / 2.0f) : 0.0f;
 	const FRotator ArcRotation = (Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, AngleStartOffset))).Rotator();
 
 	DrawDebugArc(Drawer, Location, ArcRotation, Angle - FMath::RadiansToDegrees(AngleStartOffset) - FMath::RadiansToDegrees(AngleEndOffset), LineStyle, bDepthTest, Radius, Segments);
@@ -2232,7 +2377,7 @@ void UDrawDebugLibrary::DrawDebugArcArrow(const FDebugDrawer& Drawer, const FVec
 		DrawDebugArrowHead(
 			Drawer,
 			Location + Rotation.RotateVector(Radius * FVector::ForwardVector),
-			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, UE_PI / 2.0f))).Rotator(),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, AngleSign * UE_PI / 2.0f))).Rotator(),
 			LineStyle,
 			bDepthTest,
 			Settings.ArrowHeadStartType,
@@ -2244,7 +2389,7 @@ void UDrawDebugLibrary::DrawDebugArcArrow(const FDebugDrawer& Drawer, const FVec
 		DrawDebugArrowHead(
 			Drawer,
 			Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)), 0.0f)),
-			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, FMath::DegreesToRadians(Angle) - UE_PI / 2.0f))).Rotator(),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, FMath::DegreesToRadians(Angle) - AngleSign * UE_PI / 2.0f))).Rotator(),
 			LineStyle,
 			bDepthTest,
 			Settings.ArrowHeadEndType,
@@ -2261,10 +2406,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineStart(const FDebugDrawer& Drawe
 
 	if (bMonotonic)
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicMonoStart(V0, V1, V2, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicMonoStart(V0, V1, V2, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2272,10 +2417,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineStart(const FDebugDrawer& Drawe
 	}
 	else
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicStart(V0, V1, V2, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicStart(V0, V1, V2, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2294,10 +2439,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineEnd(const FDebugDrawer& Drawer,
 
 	if (bMonotonic)
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicMonoEnd(V0, V1, V2, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicMonoEnd(V0, V1, V2, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2305,10 +2450,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineEnd(const FDebugDrawer& Drawer,
 	}
 	else
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicEnd(V0, V1, V2, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicEnd(V0, V1, V2, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2327,10 +2472,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineSection(const FDebugDrawer& Dra
 
 	if (bMonotonic)
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubicMono(V0, V1, V2, V3, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubicMono(V0, V1, V2, V3, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2338,10 +2483,10 @@ void UDrawDebugLibrary::DrawDebugCatmullRomSplineSection(const FDebugDrawer& Dra
 	}
 	else
 	{
-		for (int32 Idx = 0; Idx < Segments - 1; Idx++)
+		for (int32 Idx = 0; Idx < SegmentNum - 1; Idx++)
 		{
-			const float Alpha0 = ((float)(Idx + 0)) / (Segments - 1);
-			const float Alpha1 = ((float)(Idx + 1)) / (Segments - 1);
+			const float Alpha0 = ((float)(Idx + 0)) / (SegmentNum - 1);
+			const float Alpha1 = ((float)(Idx + 1)) / (SegmentNum - 1);
 			const FVector Location0 = UE::DrawDebugLibrary::Private::InterpolateCubic(V0, V1, V2, V3, Alpha0);
 			const FVector Location1 = UE::DrawDebugLibrary::Private::InterpolateCubic(V0, V1, V2, V3, Alpha1);
 			LineSegments.Add({ Location0, Location1 });
@@ -2708,7 +2853,7 @@ void UDrawDebugLibrary::DrawDebugTrajectoryFromArrayViews(const FDebugDrawer& Dr
 	}
 }
 
-void UDrawDebugLibrary::DrawDebugTransformTrajectory(const FDebugDrawer& Drawer, const FTransformTrajectory& TransformTrajectory, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const float VerticalOffset)
+void UDrawDebugLibrary::DrawDebugTransformTrajectory(const FDebugDrawer& Drawer, const FTransformTrajectory& TransformTrajectory, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const float VerticalOffset, const bool bDrawTimes)
 {
 
 	FTransformTrajectorySample TimeZeroSample = TransformTrajectory.GetSampleAtTime(0.0f);
@@ -2721,7 +2866,11 @@ void UDrawDebugLibrary::DrawDebugTransformTrajectory(const FDebugDrawer& Drawer,
 		const FQuat Rotation = TransformTrajectory.Samples[SampleIdx].Facing;
 
 		DrawDebugRotation(Drawer, Location, Rotation.Rotator(), LineStyle, bDepthTest, Radius);
-		DrawDebugString(Drawer, FString::Printf(TEXT("%5.2f"), TransformTrajectory.Samples[SampleIdx].TimeInSeconds), Location + FVector(0.0f, 0.0, 10.0f), FRotator::ZeroRotator, LineStyle);
+
+		if (bDrawTimes)
+		{
+			DrawDebugString(Drawer, FString::Printf(TEXT("%5.2f"), TransformTrajectory.Samples[SampleIdx].TimeInSeconds), Location + FVector(0.0f, 0.0, 10.0f), FRotator::ZeroRotator, LineStyle);
+		}
 
 		if (SampleIdx > 0)
 		{
@@ -2921,6 +3070,110 @@ void UDrawDebugLibrary::DrawDebugBoneLink(const FDebugDrawer& Drawer, const FVec
 	}
 }
 
+void UDrawDebugLibrary::DrawDebugSwingLimit(
+	const FDebugDrawer& Drawer,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const float AngleLimit0,
+	const float AngleLimit1,
+	const float OffsetAngle0,
+	const float OffsetAngle1,
+	const float LimitOrientation,
+	const FDrawDebugLineStyle& LineStyle,
+	const bool bDepthTest,
+	const float Length,
+	const int32 Segments,
+	const int32 SpokeNum)
+{
+	const int32 Num = Segments < 3 ? 3 : Segments;
+	const int32 Spokes = FMath::Clamp(SpokeNum, 0, Num);
+	const FQuat Frame = Rotation.Quaternion();
+
+	float OrientationSin, OrientationCos;
+	FMath::SinCos(&OrientationSin, &OrientationCos, FMath::DegreesToRadians(LimitOrientation));
+
+	TArray<TPair<FVector, FVector>, TInlineAllocator<48 + 8>> LineSegments;
+	LineSegments.Reserve(Num + Spokes);
+
+	// Boundary segments. Each boundary point is the direction of the local X axis after being swung by the swing at the given angle around
+	// the ellipse. Segment i starts at boundary point i, and the last segment ends back at the first point.
+
+	FVector PrevPoint = FVector::ZeroVector;
+
+	for (int32 PointIdx = 0; PointIdx <= Num; PointIdx++)
+	{
+		float Angle = Num <= 0 ? 0.0f : UE_TWO_PI * (float)(PointIdx % Num) / (float)Num;
+		float AngleSin, AngleCos;
+		FMath::SinCos(&AngleSin, &AngleCos, Angle);
+
+		const float EllipseX = AngleLimit0 * AngleCos;
+		const float EllipseY = AngleLimit1 * AngleSin;
+
+		const FVector RotationVector(
+			0.0f,
+			FMath::DegreesToRadians(OffsetAngle0 + OrientationCos * EllipseX - OrientationSin * EllipseY),
+			FMath::DegreesToRadians(OffsetAngle1 + OrientationSin * EllipseX + OrientationCos * EllipseY));
+
+		const FVector Point = Location + Frame.RotateVector(FQuat::MakeFromRotationVector(RotationVector).RotateVector(FVector::ForwardVector)) * Length;
+
+		if (PointIdx > 0)
+		{
+			LineSegments.Add({ PrevPoint, Point });
+		}
+
+		PrevPoint = Point;
+	}
+
+	// Spokes from the location to evenly spaced points on the boundary, taken from the start of the boundary segments
+
+	for (int32 SpokeIdx = 0; SpokeIdx < Spokes; SpokeIdx++)
+	{
+		LineSegments.Add({ Location, LineSegments[(SpokeIdx * Num) / Spokes].Key });
+	}
+
+	DrawDebugLinesPairsArrayView(Drawer, LineSegments, LineStyle, bDepthTest);
+}
+
+void UDrawDebugLibrary::DrawDebugTwistLimit(
+	const FDebugDrawer& Drawer,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const float MinAngle,
+	const float MaxAngle,
+	const FDrawDebugLineStyle& LineStyle,
+	const bool bDepthTest,
+	const float Radius,
+	const int32 Segments,
+	const FDrawDebugArrowSettings& Settings)
+{
+	float MinSin, MinCos;
+	FMath::SinCos(&MinSin, &MinCos, FMath::DegreesToRadians(MinAngle));
+
+	// The arc is drawn in its local XY plane starting from its local X axis, so we rotate it to lie in the local YZ plane of the limit, starting
+	// at the minimum angle. The local Z axis of the arc becomes the local X axis (twist axis) of the limit.
+
+	const FVector ArcX(0.0f, MinCos, MinSin);
+	const FVector ArcY(0.0f, -MinSin, MinCos);
+	const FVector ArcZ(1.0f, 0.0f, 0.0f);
+	const FQuat Frame = Rotation.Quaternion();
+	const FQuat ArcFrame = Frame * FQuat(FMatrix(ArcX, ArcY, ArcZ, FVector::ZeroVector));
+
+	DrawDebugArcArrow(Drawer, Location, ArcFrame.Rotator(), MaxAngle - MinAngle, LineStyle, bDepthTest, Radius, Segments, Settings);
+
+	// Lines from the location to each end of the arc
+
+	float MaxSin, MaxCos;
+	FMath::SinCos(&MaxSin, &MaxCos, FMath::DegreesToRadians(MaxAngle));
+
+	const TPair<FVector, FVector> EndSegments[] =
+	{
+		{ Location, Location + Frame.RotateVector(FVector(0.0f, MinCos, MinSin)) * Radius },
+		{ Location, Location + Frame.RotateVector(FVector(0.0f, MaxCos, MaxSin)) * Radius },
+	};
+
+	DrawDebugLinesPairsArrayView(Drawer, EndSegments, LineStyle, bDepthTest);
+}
+
 void UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(
 	const FDebugDrawer& Drawer,
 	const USkinnedMeshComponent* SkinnedMeshComponent,
@@ -2951,9 +3204,12 @@ void UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(
 			const FName ParentName = SkinnedMeshComponent->GetParentBone(BoneName);
 			if (ParentName != NAME_None)
 			{
-				const FVector ParentLocation = SkinnedMeshComponent->GetBoneLocation(ParentName, EBoneSpaces::WorldSpace);
+				if (Settings.bDrawRootLinks || SkinnedMeshComponent->GetParentBone(ParentName) != NAME_None)
+				{
+					const FVector ParentLocation = SkinnedMeshComponent->GetBoneLocation(ParentName, EBoneSpaces::WorldSpace);
 
-				LineSegments.Add({ BoneLocation, ParentLocation });
+					LineSegments.Add({ BoneLocation, ParentLocation });
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootTransform.GetLocation() - BoneLocation).IsNearlyZero())
 			{
@@ -2975,9 +3231,12 @@ void UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(
 			const FName ParentName = SkinnedMeshComponent->GetParentBone(BoneName);
 			if (ParentName != NAME_None)
 			{
-				const FTransform ParentTransform = SkinnedMeshComponent->GetBoneTransform(ParentName, ERelativeTransformSpace::RTS_World);
+				if (Settings.bDrawRootLinks || SkinnedMeshComponent->GetParentBone(ParentName) != NAME_None)
+				{
+					const FTransform ParentTransform = SkinnedMeshComponent->GetBoneTransform(ParentName, ERelativeTransformSpace::RTS_World);
 
-				DrawDebugBoneLink(Drawer, BoneTransform.GetLocation(), ParentTransform.GetLocation(), ParentTransform.GetRotation().Rotator(), Color, bDepthTest, Settings.BoneRadius);
+					DrawDebugBoneLink(Drawer, BoneTransform.GetLocation(), ParentTransform.GetLocation(), ParentTransform.GetRotation().Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootTransform.GetLocation() - BoneTransform.GetLocation()).IsNearlyZero())
 			{
@@ -3015,7 +3274,10 @@ void UDrawDebugLibrary::DrawDebugSkeletonArrayView(
 
 			if (ParentIdx != INDEX_NONE)
 			{
-				LineSegments.Add({ BoneLocations[BoneIdx], BoneLocations[ParentIdx] });
+				if (Settings.bDrawRootLinks || BoneParents[ParentIdx] != INDEX_NONE)
+				{
+					LineSegments.Add({ BoneLocations[BoneIdx], BoneLocations[ParentIdx] });
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootLocation - BoneLocations[BoneIdx]).IsNearlyZero())
 			{
@@ -3036,7 +3298,10 @@ void UDrawDebugLibrary::DrawDebugSkeletonArrayView(
 
 			if (ParentIdx != INDEX_NONE)
 			{
-				DrawDebugBoneLink(Drawer, BoneLocations[BoneIdx], BoneLocations[ParentIdx], (FRotator)BoneRotations[ParentIdx].Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				if (Settings.bDrawRootLinks || BoneParents[ParentIdx] != INDEX_NONE)
+				{
+					DrawDebugBoneLink(Drawer, BoneLocations[BoneIdx], BoneLocations[ParentIdx], (FRotator)BoneRotations[ParentIdx].Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootLocation - BoneLocations[BoneIdx]).IsNearlyZero())
 			{
@@ -3079,8 +3344,7 @@ void UDrawDebugLibrary::DrawDebugRangeTrajectoryArrayView(
 	const bool bDepthTest,
 	const FVector& ForwardVector,
 	const bool bDrawOrientations,
-	const bool bDrawStartingAtOrigin,
-	const FVector& OriginOffset)
+	const FTransform& RangeOffset)
 {
 	const int32 FrameNum = TrajectoryLocations.Num();
 	if (FrameNum == 0) { return; }
@@ -3105,11 +3369,7 @@ void UDrawDebugLibrary::DrawDebugRangeTrajectoryArrayView(
 
 	for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 	{
-		FVector CurrLocation = TrajectoryLocations[FrameIdx];
-		if (bDrawStartingAtOrigin)
-		{
-			CurrLocation = OriginOffset + ((FQuat)TrajectoryRotations[0]).GetNormalized().UnrotateVector(CurrLocation - TrajectoryLocations[0]);
-		}
+		const FVector CurrLocation = RangeOffset.TransformPosition(TrajectoryLocations[FrameIdx]);
 
 		const bool bFirstOrLastPoint = FrameIdx == 0 || FrameIdx == FrameNum - 1;
 
@@ -3126,11 +3386,7 @@ void UDrawDebugLibrary::DrawDebugRangeTrajectoryArrayView(
 		{
 			if (bFirstOrLastPoint || (FrameIdx % 3 == 0))
 			{
-				FVector CurrDirection = ((FQuat)TrajectoryRotations[FrameIdx]).GetNormalized().RotateVector(ForwardVector);
-				if (bDrawStartingAtOrigin)
-				{
-					CurrDirection = ((FQuat)TrajectoryRotations[0]).GetNormalized().UnrotateVector(CurrDirection);
-				}
+				const FVector CurrDirection = RangeOffset.TransformVector(((FQuat)TrajectoryRotations[FrameIdx]).GetNormalized().RotateVector(ForwardVector));
 
 				DrawDebugFlatArrow(
 					Drawer,
@@ -3144,11 +3400,7 @@ void UDrawDebugLibrary::DrawDebugRangeTrajectoryArrayView(
 
 		if (FrameIdx < FrameNum - 1)
 		{
-			FVector NextLocation = TrajectoryLocations[FrameIdx + 1];
-			if (bDrawStartingAtOrigin)
-			{
-				NextLocation = OriginOffset + ((FQuat)TrajectoryRotations[0]).GetNormalized().UnrotateVector(NextLocation - TrajectoryLocations[0]);
-			}
+			const FVector NextLocation = RangeOffset.TransformPosition(TrajectoryLocations[FrameIdx + 1]);
 
 			LineSegments.Add({ CurrLocation, NextLocation });
 		}
@@ -3659,7 +3911,7 @@ void UDrawDebugLibrary::DrawDebugGraphLineArrayView(
 	const int32 PointNum = FMath::Min(Xvalues.Num(), Yvalues.Num());
 
 	TArray<TPair<FVector, FVector>> LineSegments;
-	LineSegments.Reserve(PointNum - 1);
+	LineSegments.Reserve(FMath::Max(PointNum - 1, 0));
 
 	const float XScale = FMath::Max(Xmax - Xmin, UE_SMALL_NUMBER);
 	const float YScale = FMath::Max(Ymax - Ymin, UE_SMALL_NUMBER);

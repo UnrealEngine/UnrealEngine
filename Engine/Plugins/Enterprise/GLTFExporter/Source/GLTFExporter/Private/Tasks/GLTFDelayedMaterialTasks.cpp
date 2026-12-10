@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tasks/GLTFDelayedMaterialTasks.h"
 #include "Utilities/GLTFCoreUtilities.h"
@@ -17,6 +18,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "RenderUtils.h"
 #include "RHIShaderPlatform.h"
 
 namespace
@@ -77,7 +79,7 @@ void FGLTFDelayedMaterialTask::Process()
 		return;
 	}
 
-	JsonMaterial->Name = GetMaterialName();
+	JsonMaterial->Name = Material->GetName();
 	JsonMaterial->DoubleSided = Material->IsTwoSided();
 	ConvertAlphaMode(JsonMaterial->AlphaMode);
 
@@ -109,6 +111,11 @@ void FGLTFDelayedMaterialTask::Process()
 		GetProxyParameters(*JsonMaterial);
 		return;
 	}
+
+	// Past this point the material may be baked, and baking can be mesh specific, so the name needs to be
+	// disambiguated per mesh to stay consistent with the baked texture names. All paths that return before
+	// here export the material as-is and must keep the plain material name.
+	JsonMaterial->Name = GetMaterialName();
 
 #if WITH_EDITOR
 	{
@@ -606,6 +613,13 @@ void FGLTFDelayedMaterialTask::ConvertAlphaMode(EGLTFJsonAlphaMode& OutAlphaMode
 }
 
 #if WITH_EDITOR
+
+bool FGLTFDelayedMaterialTask::IsMaterialUsingSubstrate() const
+{
+	const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
+	const bool bHasFrontMaterialConnected = Material->GetMaterial()->HasSubstrateFrontMaterialConnected();
+	return bIsSubstrate && bHasFrontMaterialConnected;
+}
 
 bool FGLTFDelayedMaterialTask::TryGetBaseColorAndOpacity(FGLTFJsonPBRMetallicRoughness& OutPBRParams, const FMaterialPropertyEx& BaseColorProperty, const FMaterialPropertyEx& OpacityProperty)
 {
@@ -1287,6 +1301,11 @@ bool FGLTFDelayedMaterialTask::TryGetConstantColor(FGLTFJsonColor4& OutValue, co
 
 bool FGLTFDelayedMaterialTask::TryGetConstantColor(FLinearColor& OutValue, const FMaterialPropertyEx& Property) const
 {
+	if (IsMaterialUsingSubstrate())
+	{
+		return false;
+	}
+
 	const bool bUseMaterialAttributes = Material->GetMaterial()->bUseMaterialAttributes;
 	if (bUseMaterialAttributes)
 	{
@@ -1394,6 +1413,11 @@ bool FGLTFDelayedMaterialTask::TryGetConstantColor(FLinearColor& OutValue, const
 
 bool FGLTFDelayedMaterialTask::TryGetConstantScalar(float& OutValue, const FMaterialPropertyEx& Property) const
 {
+	if (IsMaterialUsingSubstrate())
+	{
+		return false;
+	}
+
 	const bool bUseMaterialAttributes = Material->GetMaterial()->bUseMaterialAttributes;
 	if (bUseMaterialAttributes)
 	{
@@ -1512,6 +1536,11 @@ bool FGLTFDelayedMaterialTask::TryGetSourceTexture(FGLTFJsonTextureInfo& OutTexI
 
 bool FGLTFDelayedMaterialTask::TryGetSourceTexture(const UTexture2D*& OutTexture, int32& OutTexCoord, FGLTFJsonTextureTransform& OutTransform, const FMaterialPropertyEx& Property, const TArray<FLinearColor>& AllowedMasks) const
 {
+	if (IsMaterialUsingSubstrate())
+	{
+		return false;
+	}
+
 	if (Builder.ExportOptions->TextureImageFormat == EGLTFTextureImageFormat::None)
 	{
 		return false;
@@ -2103,11 +2132,10 @@ void FGLTFDelayedMaterialTask::CombinePixels(const TArray<FColor>& FirstPixels, 
 
 bool FGLTFDelayedMaterialTask::HandleGLTFImported(const EMaterialShadingModel& UEMaterialShadingModel)
 {
-	if (!Builder.ExportOptions->bExportUnlitMaterials)
-	{
-		return false;
-	}
-
+	// NOTE: shading model export options (bExportUnlitMaterials and friends) are applied below via
+	// ApplyExportOptionsToShadingModel, which handles each shading model individually. They must not
+	// gate the round-trip itself, otherwise disabling a single shading model forces every glTF imported
+	// material to be baked instead.
 	FGLTFImportMaterialMatchMakingHelper GLTFImportedProcesser(Builder, Material, *JsonMaterial);
 
 	if (!GLTFImportedProcesser.bIsGLTFImportedMaterial)

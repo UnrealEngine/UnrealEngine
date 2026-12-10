@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "KeyParams.h"
 #include "MovieSceneTimeUnit.h"
+#include "SequencerScriptingAccess.h"
 
 #include "MovieSceneScriptingFloat.generated.h"
 
@@ -25,131 +27,131 @@ class UMovieSceneScriptingFloatKey : public UMovieSceneScriptingKey
 	GENERATED_BODY()
 public:
 	/**
-	* Gets the time for this key from the owning channel.
-	* @param TimeUnit	Should the time be returned in Display Rate frames (possibly with a sub-frame value) or in Tick Resolution with no sub-frame values?
-	* @return			The time of this key which combines both the frame number and the sub-frame it is on. Sub-frame will be zero if you request Tick Resolution.
-	*/
+	 * Gets the time for this key from the owning channel.
+	 * @param TimeUnit	Should the time be returned in Display Rate frames (possibly with a sub-frame value) or in Tick Resolution with no sub-frame values?
+	 * @return			The time of this key which combines both the frame number and the sub-frame it is on. Sub-frame will be zero if you request Tick Resolution.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Time (Float)"))
 	virtual FFrameTime GetTime(EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) const override PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetTime, return FFrameTime(););
 	
 	/**
-	* Sets the time for this key in the owning channel. Will replace any key that already exists at that frame number in this channel.
-	* @param NewFrameNumber	What frame should this key be moved to? This should be in the time unit specified by TimeUnit.
-	* @param SubFrame		If using Display Rate time, what is the sub-frame this should go to? Clamped [0-1), and ignored with when TimeUnit is set to Tick Resolution.
-	* @param TimeUnit		Should the NewFrameNumber be interpreted as Display Rate frames or in Tick Resolution?
-	*/
+	 * Sets the time for this key in the owning channel. Will replace any key that already exists at that frame number in this channel.
+	 * @param NewFrameNumber	What frame should this key be moved to? This should be in the time unit specified by TimeUnit.
+	 * @param SubFrame		If using Display Rate time, what is the sub-frame this should go to? Clamped [0-1), and ignored with when TimeUnit is set to Tick Resolution.
+	 * @param TimeUnit		Should the NewFrameNumber be interpreted as Display Rate frames or in Tick Resolution?
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Time (Float)"))
 	virtual void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetTime);
 
 	/**
-	* Gets the value for this key from the owning channel.
-	* @return	The float value this key represents.
-	*/
+	 * Gets the value for this key from the owning channel.
+	 * @return	The float value this key represents.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Value (Float)"))
 	virtual float GetValue() const PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetValue, return 0;);
 
 	/**
-	* Sets the value for this key, reflecting it in the owning channel.
-	* @param InNewValue	The new float value for this key.
-	*/
+	 * Sets the value for this key, reflecting it in the owning channel.
+	 * @param InNewValue	The new float value for this key.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Value (Float)"))
 	virtual void SetValue(float InNewValue) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetValue);
 
 	/**
-	* Gets the interpolation mode for this key from the owning channel.
-	* @return	Interpolation mode this key uses to interpolate between this key and the next.
-	*/
+	 * Gets the interpolation mode for this key from the owning channel.
+	 * @return	Interpolation mode this key uses to interpolate between this key and the next.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual ERichCurveInterpMode GetInterpolationMode() const PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetInterpolationMode, return ERichCurveInterpMode::RCIM_None;);
 
 	/**
-	* Sets the interpolation mode for this key, reflecting it in the owning channel.
-	* @param InNewValue	Interpolation mode this key should use to interpolate between this key and the next.
-	*/
+	 * Sets the interpolation mode for this key, reflecting it in the owning channel.
+	 * @param InNewValue	Interpolation mode this key should use to interpolate between this key and the next.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual void SetInterpolationMode(ERichCurveInterpMode InNewValue) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetInterpolationMode);
 
 	/**
-	* Gets the tangent mode for this key from the owning channel.
-	* @return	Tangent mode that this key is using specifying which tangent values are respected when evaluating.
-	*/
+	 * Gets the tangent mode for this key from the owning channel.
+	 * @return	Tangent mode that this key is using specifying which tangent values are respected when evaluating.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual ERichCurveTangentMode GetTangentMode() const PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetTangentMode, return ERichCurveTangentMode::RCTM_None;);
 
 	/**
-	* Sets the tangent mode for this key, reflecting it in the owning channel.
-	* @param InNewValue	Tangent mode that this key should use to specify which tangent values are respected when evaluating. See ERichCurveTangentMode for more details.
-	*/
+	 * Sets the tangent mode for this key, reflecting it in the owning channel.
+	 * @param InNewValue	Tangent mode that this key should use to specify which tangent values are respected when evaluating. See ERichCurveTangentMode for more details.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual void SetTangentMode(ERichCurveTangentMode InNewValue) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetTangentMode);
 
 	/**
-	* If Interpolation Mode is RCIM_Cubic, the arriving tangent at this key
-	* @return Arrival Tangent value. Represents the geometric tangents in the form of "tan(y/x)" where y is the key's value and x is the seconds (both relative to key)
-	*/
+	 * If Interpolation Mode is RCIM_Cubic, the arriving tangent at this key
+	 * @return Arrival Tangent value. Represents the geometric tangents in the form of "tan(y/x)" where y is the key's value and x is the seconds (both relative to key)
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual float GetArriveTangent() const PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetArriveTangent, return 0;);
 
 	/**
-	* If Interpolation Mode is RCIM_Cubic, the arriving tangent at this key.
-	* @param InNewValue	Represents the geometric tangents in the form of "tan(y/x)" where y is the key's value and x is the seconds (both relative to key)
-	*/
+	 * If Interpolation Mode is RCIM_Cubic, the arriving tangent at this key.
+	 * @param InNewValue	Represents the geometric tangents in the form of "tan(y/x)" where y is the key's value and x is the seconds (both relative to key)
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual void SetArriveTangent(float InNewValue) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetArriveTangent);
 
 	/**
-	* If Interpolation Mode is RCIM_Cubic, the leaving tangent at this key
-	* @return Leaving Tangent value. Represents the geometric tangents in the form of "tan(y/x)" where y is the key's value and x is the seconds (both relative to key)
-	*/
+	 * If Interpolation Mode is RCIM_Cubic, the leaving tangent at this key
+	 * @return Leaving Tangent value. Represents the geometric tangents in the form of "tan(y/x)" where y is the key's value and x is the seconds (both relative to key)
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual float GetLeaveTangent() const PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetLeaveTangent, return 0;);
 
 	/**
-	* If Interpolation Mode is RCIM_Cubic, the leaving tangent at this key.
-	* @param InNewValue	Represents the geometric tangents in the form of "tan(y/x)" where y is the key's value and x is the seconds (both relative to key)
-	*/
+	 * If Interpolation Mode is RCIM_Cubic, the leaving tangent at this key.
+	 * @param InNewValue	Represents the geometric tangents in the form of "tan(y/x)" where y is the key's value and x is the seconds (both relative to key)
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual void SetLeaveTangent(float InNewValue) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetLeaveTangent);
 
 	/**
-	* If Interpolation Mode is RCIM_Cubic, the tangent weight mode at this key
-	* @return Tangent Weight Mode. See ERichCurveTangentWeightMode for more detail on what each mode does.
-	*/
+	 * If Interpolation Mode is RCIM_Cubic, the tangent weight mode at this key
+	 * @return Tangent Weight Mode. See ERichCurveTangentWeightMode for more detail on what each mode does.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual ERichCurveTangentWeightMode GetTangentWeightMode() const PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetTangentWeightMode, return ERichCurveTangentWeightMode::RCTWM_WeightedNone;);
 
 	/**
-	* If Interpolation Mode is RCIM_Cubic, the tangent weight mode at this key.
-	* @param InNewValue	Specifies which tangent weights should be respected when evaluating the key. 
-	*/
+	 * If Interpolation Mode is RCIM_Cubic, the tangent weight mode at this key.
+	 * @param InNewValue	Specifies which tangent weights should be respected when evaluating the key.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual void SetTangentWeightMode(ERichCurveTangentWeightMode InNewValue) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetTangentWeightMode);
 
 	/**
-	* If Tangent Weight Mode is RCTWM_WeightedArrive or RCTWM_WeightedBoth, the weight of the arriving tangent on the left side.
-	* @return Tangent Weight. Represents the length of the hypotenuse in the form of "sqrt(x*x+y*y)" using the same definitions for x and y as tangents.
-	*/
+	 * If Tangent Weight Mode is RCTWM_WeightedArrive or RCTWM_WeightedBoth, the weight of the arriving tangent on the left side.
+	 * @return Tangent Weight. Represents the length of the hypotenuse in the form of "sqrt(x*x+y*y)" using the same definitions for x and y as tangents.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual float GetArriveTangentWeight() const PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetArriveTangentWeight, return 0;);
 
 	/**
-	* If Tangent Weight Mode is RCTWM_WeightedArrive or RCTWM_WeightedBoth, the weight of the arriving tangent on the left side.
-	* @param InNewValue	Specifies the new arriving tangent weight. Represents the length of the hypotenuse in the form of "sqrt(x*x+y*y)" using the same definitions for x and y as tangents.
-	*/
+	 * If Tangent Weight Mode is RCTWM_WeightedArrive or RCTWM_WeightedBoth, the weight of the arriving tangent on the left side.
+	 * @param InNewValue	Specifies the new arriving tangent weight. Represents the length of the hypotenuse in the form of "sqrt(x*x+y*y)" using the same definitions for x and y as tangents.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual void SetArriveTangentWeight(float InNewValue) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetArriveTangentWeight);
 
 	/**
-	* If Tangent Weight Mode is RCTWM_WeightedLeave or RCTWM_WeightedBoth, the weight of the leaving tangent on the right side.
-	* @return Tangent Weight. Represents the length of the hypotenuse in the form of "sqrt(x*x+y*y)" using the same definitions for x and y as tangents.
-	*/
+	 * If Tangent Weight Mode is RCTWM_WeightedLeave or RCTWM_WeightedBoth, the weight of the leaving tangent on the right side.
+	 * @return Tangent Weight. Represents the length of the hypotenuse in the form of "sqrt(x*x+y*y)" using the same definitions for x and y as tangents.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual float GetLeaveTangentWeight() const PURE_VIRTUAL(UMovieSceneScriptingFloatKey::GetLeaveTangentWeight, return 0;);
 
 	/**
-	* If Tangent Weight Mode is RCTWM_WeightedLeave or RCTWM_WeightedBoth, the weight of the leaving tangent on the right side.
-	* @param InNewValue	Specifies the new leaving tangent weight. Represents the length of the hypotenuse in the form of "sqrt(x*x+y*y)" using the same definitions for x and y as tangents.
-	*/
+	 * If Tangent Weight Mode is RCTWM_WeightedLeave or RCTWM_WeightedBoth, the weight of the leaving tangent on the right side.
+	 * @param InNewValue	Specifies the new leaving tangent weight. Represents the length of the hypotenuse in the form of "sqrt(x*x+y*y)" using the same definitions for x and y as tangents.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	virtual void SetLeaveTangentWeight(float InNewValue) PURE_VIRTUAL(UMovieSceneScriptingFloatKey::SetLeaveTangentWeight);
 };
@@ -165,6 +167,10 @@ public:
 	}
 	virtual void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame);
 	}
 	virtual float GetValue() const override
@@ -173,6 +179,10 @@ public:
 	}
 	virtual void SetValue(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.Value = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -183,6 +193,10 @@ public:
 	}
 	virtual void SetInterpolationMode(ERichCurveInterpMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.InterpMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -193,6 +207,10 @@ public:
 	}
 	virtual void SetTangentMode(ERichCurveTangentMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.TangentMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -203,6 +221,10 @@ public:
 	}
 	virtual void SetArriveTangent(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangent = InNewValue;
@@ -214,6 +236,10 @@ public:
 	}
 	virtual void SetLeaveTangent(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangent = InNewValue;
@@ -225,6 +251,10 @@ public:
 	}
 	virtual void SetTangentWeightMode(ERichCurveTangentWeightMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.TangentWeightMode = InNewValue;
@@ -236,6 +266,10 @@ public:
 	}
 	virtual void SetArriveTangentWeight(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangentWeight = InNewValue;
@@ -247,6 +281,10 @@ public:
 	}
 	virtual void SetLeaveTangentWeight(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangentWeight = InNewValue;
@@ -265,6 +303,10 @@ public:
 	}
 	virtual void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame);
 	}
 	virtual float GetValue() const override
@@ -273,6 +315,10 @@ public:
 	}
 	virtual void SetValue(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.Value = (double)InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -283,6 +329,10 @@ public:
 	}
 	virtual void SetInterpolationMode(ERichCurveInterpMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.InterpMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -293,6 +343,10 @@ public:
 	}
 	virtual void SetTangentMode(ERichCurveTangentMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistValue = GetValueFromChannel(KeyHandle);
 		ExistValue.TangentMode = InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, ExistValue);
@@ -303,6 +357,10 @@ public:
 	}
 	virtual void SetArriveTangent(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangent = InNewValue;
@@ -314,6 +372,10 @@ public:
 	}
 	virtual void SetLeaveTangent(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangent = InNewValue;
@@ -325,6 +387,10 @@ public:
 	}
 	virtual void SetTangentWeightMode(ERichCurveTangentWeightMode InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.TangentWeightMode = InNewValue;
@@ -336,6 +402,10 @@ public:
 	}
 	virtual void SetArriveTangentWeight(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.ArriveTangentWeight = InNewValue;
@@ -347,6 +417,10 @@ public:
 	}
 	virtual void SetLeaveTangentWeight(float InNewValue) override
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneDoubleValue ExistKeyValue = GetValueFromChannel(KeyHandle);
 		FMovieSceneTangentData& ExistTangentData = ExistKeyValue.Tangent;
 		ExistTangentData.LeaveTangentWeight = InNewValue;
@@ -363,18 +437,28 @@ class UMovieSceneScriptingFloatChannel : public UMovieSceneScriptingChannel
 	using DoubleImpl = TMovieSceneScriptingChannel<FMovieSceneDoubleChannel, UMovieSceneScriptingDoubleAsFloatKey, double>;
 
 public:
+	/** Checks the owning sequence and section, raising on failure; bRequireWritable also rejects read-only owners. */
+	bool CheckScriptingAccess(bool bRequireWritable) const
+	{
+		return UE::SequencerScripting::CheckScriptingChannelAccess(OwningSequence.Get(), OwningSection.Get(), bRequireWritable);
+	}
+
 	/**
-	* Add a key to this channel. This initializes a new key and returns a reference to it.
-	* @param	InTime			The frame this key should go on. Respects TimeUnit to determine if it is a display rate frame or a tick resolution frame.
-	* @param	NewValue		The value that this key should be created with.
-	* @param	SubFrame		Optional [0-1) clamped sub-frame to put this key on. Ignored if TimeUnit is set to Tick Resolution.
-	* @param	TimeUnit 		Is the specified InTime in Display Rate frames or Tick Resolution.
-	* @param	InInterpolation	Interpolation method the key should use.
-	* @return	The key that was created with the specified values at the specified time.
-	*/
+	 * Add a key to this channel. This initializes a new key and returns a reference to it.
+	 * @param	InTime			The frame this key should go on. Respects TimeUnit to determine if it is a display rate frame or a tick resolution frame.
+	 * @param	NewValue		The value that this key should be created with.
+	 * @param	SubFrame		Optional [0-1) clamped sub-frame to put this key on. Ignored if TimeUnit is set to Tick Resolution.
+	 * @param	TimeUnit 		Is the specified InTime in Display Rate frames or Tick Resolution.
+	 * @param	InInterpolation	Interpolation method the key should use.
+	 * @return	The key that was created with the specified values at the specified time.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Add Key (Float)"))
 	UMovieSceneScriptingFloatKey* AddKey(const FFrameNumber& InTime, float NewValue, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate, EMovieSceneKeyInterpolation InInterpolation = EMovieSceneKeyInterpolation::Auto)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return nullptr;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::AddKeyInChannel(FloatChannelHandle, OwningSequence, OwningSection, InTime, NewValue, SubFrame, TimeUnit, InInterpolation);
@@ -387,11 +471,15 @@ public:
 	}
 
 	/**
-	* Removes the specified key. Does nothing if the key is not specified or the key belongs to another channel.
-	*/
+	 * Removes the specified key. Raises a script error if the channel is not writable or the key belongs to another channel; a null key does nothing.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Key (Float)"))
 	virtual void RemoveKey(UMovieSceneScriptingKey* Key)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			FloatImpl::RemoveKeyFromChannel(FloatChannelHandle, Key);
@@ -403,13 +491,17 @@ public:
 	}
 
 	/**
-	* Gets all of the keys in this channel.
-	* @return	An array of UMovieSceneScriptingFloatKey's contained by this channel.
-	*			Returns all keys even if clipped by the owning section's boundaries or outside of the current sequence play range.
-	*/
+	 * Gets all of the keys in this channel.
+	 * @return	An array of UMovieSceneScriptingFloatKey's contained by this channel.
+	 *			Returns all keys even if clipped by the owning section's boundaries or outside of the current sequence play range.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys (Float)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeys() const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::GetKeysInChannel(FloatChannelHandle, OwningSequence, OwningSection);
@@ -421,14 +513,18 @@ public:
 	}
 
 	/**
-	* Gets the keys in this channel specified by the specific index
-	* @Indices  The indices from which to get the keys from
-	* @return	An array of UMovieSceneScriptingKey's contained by this channel.
-	*			Returns all keys specified by the indices, even if out of range.
-	*/
+	 * Gets the keys in this channel specified by the specific index
+	 * @Indices  The indices from which to get the keys from
+	 * @return	An array of UMovieSceneScriptingKey's contained by this channel.
+	 *			Returns all keys specified by the indices, even if out of range.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys By Index (Float)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeysByIndex(const TArray<int32>& Indices) const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::GetKeysInChannelByIndex(FloatChannelHandle, OwningSequence, OwningSection, Indices);
@@ -440,11 +536,14 @@ public:
 	}
 
 	/**
-	* Returns number of keys in this channel.
-	*/
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Num Keys (Float)"))
-	int32 GetNumKeys() const
+	 * Returns number of keys in this channel.
+	 */
+	virtual int32 GetNumKeys() const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return 0;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatChannelHandle.Get()->GetNumKeys();
@@ -460,13 +559,17 @@ public:
 	}
 
 	/**
-	* Gets baked keys in this channel.
-	* @return	An array of float's contained by this channel.
-	*			Returns baked keys in the specified range.
-	*/
+	 * Gets baked keys in this channel.
+	 * @return	An array of float's contained by this channel.
+	 *			Returns baked keys in the specified range.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Evaluate Keys (Float)"))
 	TArray<float> EvaluateKeys(FSequencerScriptingRange Range, FFrameRate FrameRate) const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::EvaluateKeysInChannel(FloatChannelHandle, OwningSequence, Range, FrameRate);
@@ -482,13 +585,17 @@ public:
 	}
 
 	/**
-	* Compute the effective range of this channel, for example, the extents of its key times
-	*
-	* @return A range that represents the greatest range of times occupied by this channel, in the sequence's frame resolution
-	*/
+	 * Compute the effective range of this channel, for example, the extents of its key times
+	 *
+	 * @return A range that represents the greatest range of times occupied by this channel, in the sequence's frame resolution
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Compute Effective Range (Float)"))
 	FSequencerScriptingRange ComputeEffectiveRange() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::ComputeEffectiveRangeInChannel(FloatChannelHandle, OwningSequence);
@@ -500,11 +607,15 @@ public:
 	}
 
 	/**
-	* @return Gets the Pre-infinity extrapolation state. See ERichCurveExtrapolation for more detail.
-	*/
+	 * @return Gets the Pre-infinity extrapolation state. See ERichCurveExtrapolation for more detail.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	ERichCurveExtrapolation GetPreInfinityExtrapolation() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return ERichCurveExtrapolation::RCCE_None;
+		}
 		FMovieSceneFloatChannel* FloatChannel = FloatChannelHandle.Get();
 		if (FloatChannel)
 		{
@@ -522,15 +633,20 @@ public:
 	}
 
 	/**
-	* Sets the Pre-infinity extrapolation state. See ERichCurveExtrapolation for more detail.
-	* @param InExtrapolation The new extrapolation mode this key should use for evaluating before this key.
-	*/
+	 * Sets the Pre-infinity extrapolation state. See ERichCurveExtrapolation for more detail.
+	 * @param InExtrapolation The new extrapolation mode this key should use for evaluating before this key.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetPreInfinityExtrapolation(ERichCurveExtrapolation InExtrapolation)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatChannel* FloatChannel = FloatChannelHandle.Get();
 		if (FloatChannel)
 		{
+			OwningSection->Modify();
 			FloatChannel->PreInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -538,6 +654,7 @@ public:
 		FMovieSceneDoubleChannel* DoubleChannel = DoubleChannelHandle.Get();
 		if (DoubleChannel)
 		{
+			OwningSection->Modify();
 			DoubleChannel->PreInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -546,11 +663,15 @@ public:
 	}
 
 	/**
-	* @return Gets the Post-infinity extrapolation state. See ERichCurveExtrapolation for more detail.
-	*/
+	 * @return Gets the Post-infinity extrapolation state. See ERichCurveExtrapolation for more detail.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	ERichCurveExtrapolation GetPostInfinityExtrapolation() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return ERichCurveExtrapolation::RCCE_None;
+		}
 		FMovieSceneFloatChannel* FloatChannel = FloatChannelHandle.Get();
 		if (FloatChannel)
 		{
@@ -568,15 +689,20 @@ public:
 	}
 
 	/**
-	* Sets the Post-infinity extrapolation state. See ERichCurveExtrapolation for more detail.
-	* @param InExtrapolation The new extrapolation mode this key should use for evaluating after this key.
-	*/
+	 * Sets the Post-infinity extrapolation state. See ERichCurveExtrapolation for more detail.
+	 * @param InExtrapolation The new extrapolation mode this key should use for evaluating after this key.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys")
 	void SetPostInfinityExtrapolation(ERichCurveExtrapolation InExtrapolation)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		FMovieSceneFloatChannel* FloatChannel = FloatChannelHandle.Get();
 		if (FloatChannel)
 		{
+			OwningSection->Modify();
 			FloatChannel->PostInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -584,6 +710,7 @@ public:
 		FMovieSceneDoubleChannel* DoubleChannel = DoubleChannelHandle.Get();
 		if (DoubleChannel)
 		{
+			OwningSection->Modify();
 			DoubleChannel->PostInfinityExtrap = InExtrapolation;
 			return;
 		}
@@ -592,12 +719,16 @@ public:
 	}
 
 	/**
-	* Set this channel's default value that should be used when no keys are present.
-	* Sets bHasDefaultValue to true automatically.
-	*/
+	 * Set this channel's default value that should be used when no keys are present.
+	 * Sets bHasDefaultValue to true automatically.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Default (Float)"))
 	void SetDefault(float InDefaultValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			FloatImpl::SetDefaultInChannel(FloatChannelHandle, OwningSequence, OwningSection, InDefaultValue);
@@ -610,12 +741,16 @@ public:
 	}
 
 	/**
-	* Get this channel's default value that will be used when no keys are present. Only a valid
-	* value when HasDefault() returns true.
-	*/
+	 * Get this channel's default value that will be used when no keys are present. Only a valid
+	 * value when HasDefault() returns true.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Default (Float)"))
 	float GetDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return 0.f;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			TOptional<float> DefaultValue = FloatImpl::GetDefaultFromChannel(FloatChannelHandle);
@@ -629,11 +764,15 @@ public:
 	}
 
 	/**
-	* Remove this channel's default value causing the channel to have no effect where no keys are present
-	*/
+	 * Remove this channel's default value causing the channel to have no effect where no keys are present
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Default (Float)"))
 	void RemoveDefault()
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			FloatImpl::RemoveDefaultFromChannel(FloatChannelHandle, OwningSequence, OwningSection);
@@ -645,11 +784,15 @@ public:
 	}
 
 	/**
-	* @return Does this channel have a default value set?
-	*/
+	 * @return Does this channel have a default value set?
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Has Default (Float)"))
 	bool HasDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return false;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			return FloatImpl::GetDefaultFromChannel(FloatChannelHandle).IsSet();
@@ -658,6 +801,64 @@ public:
 		{
 			return DoubleImpl::GetDefaultFromChannel(DoubleChannelHandle).IsSet();
 		}
+	}
+
+	/**
+	 * Set whether this channel's curve is drawn in the Sequencer track area, the Show Curve entry under Display in the section menu.
+	 * The Curve Editor's own curve visibility is separate.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	void SetShowCurve(const bool bInShowCurve)
+	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
+
+#if WITH_EDITORONLY_DATA
+		if (FMovieSceneFloatChannel* const FloatChannel = FloatChannelHandle.Get())
+		{
+			OwningSection->Modify();
+			FloatChannel->SetShowCurve(bInShowCurve);
+			return;
+		}
+		if (FMovieSceneDoubleChannel* const DoubleChannel = DoubleChannelHandle.Get())
+		{
+			OwningSection->Modify();
+			DoubleChannel->SetShowCurve(bInShowCurve);
+			return;
+		}
+
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Invalid ChannelHandle for MovieSceneScriptingChannel, failed to set show curve."));
+#endif
+	}
+
+	/**
+	 * @return Whether this channel's curve is drawn in the Sequencer track area, the Show Curve entry under Display in the section menu.
+	 *         The Curve Editor's own curve visibility is separate.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	bool GetShowCurve() const
+	{
+		if (!CheckScriptingAccess(false))
+		{
+			return false;
+		}
+
+#if WITH_EDITORONLY_DATA
+		if (const FMovieSceneFloatChannel* const FloatChannel = FloatChannelHandle.Get())
+		{
+			return FloatChannel->GetShowCurve();
+		}
+		if (const FMovieSceneDoubleChannel* const DoubleChannel = DoubleChannelHandle.Get())
+		{
+			return DoubleChannel->GetShowCurve();
+		}
+
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Invalid ChannelHandle for MovieSceneScriptingChannel, failed to get show curve."));
+#endif
+
+		return false;
 	}
 
 	/**
@@ -672,6 +873,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Transform (Float)"))
 	void Transform(FFrameNumber OffsetFrame, double Scale, FFrameNumber PivotFrame, FSequencerScriptingRange ScriptingRange, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		if (FloatChannelHandle.Get())
 		{
 			FloatImpl::TransformKeysInChannel(FloatChannelHandle, OwningSequence, OwningSection, OffsetFrame, Scale, PivotFrame, ScriptingRange, TimeUnit);

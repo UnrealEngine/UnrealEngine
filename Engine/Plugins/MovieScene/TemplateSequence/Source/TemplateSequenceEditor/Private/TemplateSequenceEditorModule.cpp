@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CameraAnimationSequence.h"
 #include "Customizations/CameraAnimationSequenceCustomization.h"
@@ -7,10 +8,13 @@
 #include "ISequencerModule.h"
 #include "ISettingsModule.h"
 #include "Misc/MovieSceneSequenceEditor_TemplateSequence.h"
+#include "Misc/Optional.h"
 #include "Misc/TemplateSequenceEditorSettings.h"
 #include "Modules/ModuleManager.h"
 #include "SequencerSettings.h"
 #include "Styles/TemplateSequenceEditorStyle.h"
+#include "TemplateSequenceEditorSubsystem.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "TrackEditors/TemplateSequenceTrackEditor.h"
 
 #define LOCTEXT_NAMESPACE "TemplateSequenceEditor"
@@ -28,6 +32,8 @@ public:
 
 	virtual void StartupModule() override
 	{
+		EditorSubsystemToolsetRegistration.Emplace(UTemplateSequenceEditorSubsystem::StaticClass());
+
 		RegisterSettings();
 		RegisterSequenceEditor();
 		RegisterTrackEditors();
@@ -36,6 +42,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		EditorSubsystemToolsetRegistration.Reset();
+
 		UnregisterSequenceCustomizations();
 		UnregisterTrackEditors();
 		UnregisterSequenceEditor();
@@ -149,6 +157,8 @@ private:
 	FDelegateHandle TemplateSequenceTrackCreateEditorHandle;
 
 	TObjectPtr<USequencerSettings> Settings;
+
+	TOptional<UE::Toolset::FToolsetRegistration> EditorSubsystemToolsetRegistration;
 };
 
 IMPLEMENT_MODULE(FTemplateSequenceEditorModule, TemplateSequenceEditor);

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CommonUserWidget.h"
 #include "CommonInputActionDomain.h"
+#include "GameplayTagContainer.h"
 #include "CommonActivatableWidget.generated.h"
 
 #define UE_API COMMONUI_API
@@ -113,7 +115,16 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FActivatableWidgetRebuildEvent, UCommonActivatableWidget&);
 	static UE_API FActivatableWidgetRebuildEvent OnRebuilding;
-	
+
+#if WITH_EDITOR
+	/**
+	 * Global (all-instances) activation hook for debug tooling.
+	 * Broadcast whenever any activatable widget's active state commits.
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnActivationChangedGlobal, UCommonActivatableWidget& /*Widget*/, bool /*bIsActivated*/);
+	static UE_API FOnActivationChangedGlobal OnAnyActivationChanged;
+#endif // WITH_EDITOR
+
 	FSimpleMulticastDelegate& OnSlateReleased() const { return OnSlateReleasedEvent; }
 
 	FSimpleMulticastDelegate& OnRequestRefreshFocus() const { return OnRequestRefreshFocusEvent; }
@@ -174,6 +185,8 @@ protected:
 	UE_API virtual void NativeOnDeactivated();
 	UE_API virtual void DeactivateMappingContext();
 
+	UE_API virtual void UpdateInputModeTags();
+
 	/** 
 	 * Override in BP implementations to provide custom behavior when receiving a back action 
 	 * Note: Only called if native code in the base class hasn't handled it in NativeOnHandleBackAction 
@@ -233,6 +246,14 @@ protected:
 	/** Enhanced Input priority. Higher priority input mappings will be prioritized over mappings with a lower priority. */
 	UPROPERTY(EditAnywhere, Category="Input", meta = (EditCondition = "CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled", EditConditionHides))
 	int32 InputMappingPriority = 0;
+
+	/** Optional tags to add to the current input mode tag container on activation & remove on deactivation. */
+	UPROPERTY(EditAnywhere, Category="Input", meta = (EditCondition = "CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled", EditConditionHides))
+	FGameplayTagContainer InputModeTagsToAdd;
+
+	/** Optional tags to remove from the current input mode tag container on activation & add on deactivation. */
+	UPROPERTY(EditAnywhere, Category="Input", meta = (EditCondition = "CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled", EditConditionHides))
+	FGameplayTagContainer InputModeTagsToRemove;
 
 	/**
 	 * Enable to override the inherited ActionDomain from owning CommonActivatableWidget.

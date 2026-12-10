@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "UObject/Class.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Containers/ArrayView.h"
+#include "Containers/BitArray.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Containers/StridedView.h"
 #include "Containers/UnrealString.h"
@@ -31,6 +33,12 @@ struct FMassChunkProcessingQueueParams;
 using FMassEntityExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/, int32 /*EntityIndex*/) >;
 using FMassExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/) >;
 using FMassChunkConditionFunction = TFunction< bool(const FMassExecutionContext& /*ExecutionContext*/) >;
+/** Per-entity filter evaluated in batch. Called once per subrange with entity handles and a pre-initialized (all false)
+ *  bit array. The implementer sets bits for entities to include: OutPasses[i] = true. Bits left unset exclude the entity.
+ *  Word-aligned storage enables fast scanning via CountTrailingZeros to skip blocks of excluded entities.
+ *  Uses TInlineAllocator<16> for 512 entities inline (covers most chunk sizes without heap allocation). */
+using FMassEntityFilterBitArray = TBitArray< TInlineAllocator<16> >;
+using FMassEntityFilterFunction = TFunction< void(TConstArrayView<FMassEntityHandle> /*Entities*/, FMassEntityFilterBitArray& /*OutPasses*/) >;
 using FMassQueueChunkFunction = TFunction< void(FMassChunkProcessingQueueParams&&) >;
 
 //-----------------------------------------------------------------------------
@@ -84,7 +92,7 @@ private:
 	 * This value indicates whether the target archetype had its entities moved around since the handle creations.
 	 * The information is useful in a couple of scenarios (like making sure an entity collection is up to date),
 	 * but in most cases the users should not concern themselves with this value.
-	 * Note that the value is not used as part of hash calculation, it's effectively transient. 
+	 * Note that the value is not used as part of hash calculation, it's effectively transient.
 	 */
 	uint32 HandleVersion = 0;
 };
@@ -96,19 +104,19 @@ private:
  *  entity chunks. The goal is to have the user create an instance of this struct once and run through a bunch of
  *  systems. The runtime code usually uses FMassArchetypeChunkIterator to iterate on the chunk collection.
  */
-struct FMassArchetypeEntityCollection 
+struct FMassArchetypeEntityCollection
 {
 public:
 	struct FArchetypeEntityRange
 	{
 		int32 ChunkIndex = INDEX_NONE;
-		 /** 
+		 /**
 		  * The index of the first entity within the specified chunk that starts this subchunk.
 		  */
 		int32 SubchunkStart = 0;
-		/** 
+		/**
 		 * The number of entities in this subchunk.
-		 * If Length is 0 or negative, it indicates that the range covers all remaining entities 
+		 * If Length is 0 or negative, it indicates that the range covers all remaining entities
 		 * in the chunk starting from SubchunkStart.
 		 */
 		int32 Length = 0;
@@ -163,7 +171,7 @@ public:
 	{
 		NoDuplicates,	// indicates that the caller guarantees there are no duplicates in the input Entities collection
 						// note that in no-shipping builds a `check` will fail if duplicates are present.
-		FoldDuplicates,	// indicates that it's possible that Entities contains duplicates. The input Entities collection 
+		FoldDuplicates,	// indicates that it's possible that Entities contains duplicates. The input Entities collection
 						// will be processed and duplicates will be removed.
 	};
 
@@ -202,8 +210,8 @@ public:
 	UE_DEPRECATED(5.6, "This function is deprecated. Use !IsEmpty() instead.")
 	bool IsSet() const;
 
-	void Reset() 
-	{ 
+	void Reset()
+	{
 		Archetype = FMassArchetypeVersionedHandle();
 		Ranges.Reset();
 	}
@@ -269,6 +277,10 @@ struct FMassArchetypeEntityCollectionWithPayload
 	{
 		return PayloadSlice;
 	}
+	FMassGenericPayloadViewSlice& GetPayload()
+	{
+		return PayloadSlice;
+	}
 
 private:
 	FMassArchetypeEntityCollectionWithPayload(const FMassArchetypeHandle& InArchetype, TStridedView<const int32> TrueIndices, FMassGenericPayloadViewSlice&& Payload);
@@ -321,7 +333,7 @@ public:
 //-----------------------------------------------------------------------------
 // FMassRawEntityInChunkData
 //-----------------------------------------------------------------------------
-struct FMassRawEntityInChunkData 
+struct FMassRawEntityInChunkData
 {
 	FMassRawEntityInChunkData() = default;
 	FMassRawEntityInChunkData(uint8* InChunkRawMemory, const int32 InIndexWithinChunk);
@@ -338,9 +350,9 @@ struct FMassRawEntityInChunkData
 //-----------------------------------------------------------------------------
 /**
  * This is an extension of FMassRawEntityInChunkData that provides additional safety features.
- * It can be used to detect that the underlying data has changed. 
+ * It can be used to detect that the underlying data has changed.
  */
-struct FMassEntityInChunkDataHandle : FMassRawEntityInChunkData 
+struct FMassEntityInChunkDataHandle : FMassRawEntityInChunkData
 {
 	FMassEntityInChunkDataHandle() = default;
 	FMassEntityInChunkDataHandle(FMassEntityInChunkDataHandle&&) = default;
@@ -379,6 +391,23 @@ struct FMassQueryRequirementIndicesMapping
 	}
 };
 
+/** Bundles chunk-level and entity-level filtering for query execution.
+ *  ChunkCondition gates entire chunks. EntityFilter gates individual entities within passing chunks. */
+struct FMassQueryExecutionFilter
+{
+	FMassChunkConditionFunction ChunkCondition;
+	FMassEntityFilterFunction EntityFilter;
+
+	bool HasChunkCondition() const
+	{
+		return bool(ChunkCondition);
+	}
+	bool HasEntityFilter() const
+	{
+		return bool(EntityFilter);
+	}
+};
+
 struct FMassChunkProcessingQueueParams
 {
 	FMassExecutionContext* SourceContext = nullptr;
@@ -386,7 +415,7 @@ struct FMassChunkProcessingQueueParams
 	FMassArchetypeData* Archetype = nullptr;
 	const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange;
 	const FMassExecuteFunction* ExecuteFunction = nullptr;
-	const FMassChunkConditionFunction* ChunkCondition = nullptr;
+	const FMassQueryExecutionFilter* Filter = nullptr;
 	const FMassQueryRequirementIndicesMapping* RequirementMapping = nullptr;
 	bool bParallelExecution = false;
 };
@@ -399,13 +428,13 @@ inline bool FMassArchetypeVersionedHandle::IsValid() const
 	return ArchetypeHandle.IsValid();
 }
 
-inline bool FMassArchetypeVersionedHandle::operator==(const FMassArchetypeVersionedHandle& Other) const 
-{ 
-	return ArchetypeHandle == Other.ArchetypeHandle && HandleVersion == Other.HandleVersion; 
+inline bool FMassArchetypeVersionedHandle::operator==(const FMassArchetypeVersionedHandle& Other) const
+{
+	return ArchetypeHandle == Other.ArchetypeHandle && HandleVersion == Other.HandleVersion;
 }
 
-inline bool FMassArchetypeVersionedHandle::operator!=(const FMassArchetypeVersionedHandle& Other) const 
-{ 
+inline bool FMassArchetypeVersionedHandle::operator!=(const FMassArchetypeVersionedHandle& Other) const
+{
 	return !(*this == Other);
 }
 
@@ -437,7 +466,7 @@ inline void FMassArchetypeHandle::Reset()
 inline FMassArchetypeHandle::FMassArchetypeHandle(const TSharedPtr<FMassArchetypeData>& InDataPtr)
 	: DataPtr(InDataPtr)
 {
-	
+
 }
 
 inline FMassArchetypeEntityCollection::FConstEntityRangeArrayView FMassArchetypeEntityCollection::GetRanges() const
@@ -537,4 +566,4 @@ inline int32 FMassEntityInChunkDataHandle::GetAbsoluteIndex(const int32 NumEntit
 	return ChunkIndex * NumEntitiesPerChunk + IndexWithinChunk;
 }
 
-#undef UE_API 
+#undef UE_API

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackEmitterSettingsGroup.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "ViewModels/Stack/NiagaraStackSummaryViewInputCollection.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -29,6 +33,8 @@
 
 void UNiagaraStackEmitterPropertiesItem::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterPropertiesItem::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, TEXT("EmitterProperties"));
 	EmitterWeakPtr = GetEmitterViewModel()->GetEmitter().ToWeakPtr();
 	//-TODO:Stateless:
@@ -41,6 +47,8 @@ void UNiagaraStackEmitterPropertiesItem::Initialize(FRequiredEntryData InRequire
 
 void UNiagaraStackEmitterPropertiesItem::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterPropertiesItem::FinalizeInternal, NiagaraChannel);
+
 	if (EmitterWeakPtr.IsValid())
 	{
 		EmitterWeakPtr.Emitter->OnPropertiesChanged().RemoveAll(this);
@@ -118,6 +126,8 @@ const FSlateBrush* UNiagaraStackEmitterPropertiesItem::GetIconBrush() const
 
 void UNiagaraStackEmitterPropertiesItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterPropertiesItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (EmitterObject == nullptr)
 	{
 		EmitterObject = NewObject<UNiagaraStackObject>(this);
@@ -148,6 +158,8 @@ UNiagaraStackEntry::FStackIssueFixDelegate UNiagaraStackEmitterPropertiesItem::G
 
 void UNiagaraStackEmitterPropertiesItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterPropertiesItem::RefreshIssues, NiagaraChannel);
+
 	FNiagaraStackGraphUtilities::CheckForDeprecatedEmitterVersion(GetEmitterViewModel(), GetStackEditorDataKey(), GetUpgradeVersionFix(), NewIssues);
 	
 	FVersionedNiagaraEmitterData* ActualEmitterData = GetEmitterViewModel()->GetEmitter().GetEmitterData();
@@ -327,6 +339,8 @@ void UNiagaraStackEmitterPropertiesItem::EmitterPropertiesChanged()
 
 void UNiagaraStackEmitterSummaryItem::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterSummaryItem::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, TEXT("EmitterParameters"));
 	Emitter = GetEmitterViewModel()->GetEmitter().ToWeakPtr();
 }
@@ -348,6 +362,8 @@ FText UNiagaraStackEmitterSummaryItem::GetIconText() const
 
 void UNiagaraStackEmitterSummaryItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterSummaryItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (SummaryViewCollection == nullptr)
 	{
 		SummaryViewCollection = NewObject<UNiagaraStackSummaryViewCollection>(this);
@@ -415,6 +431,8 @@ UNiagaraStackEmitterSummaryGroup::UNiagaraStackEmitterSummaryGroup()
 
 void UNiagaraStackEmitterSummaryGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterSummaryGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	if (SummaryItem == nullptr)
 	{
 		SummaryItem = NewObject<UNiagaraStackEmitterSummaryItem>(this);

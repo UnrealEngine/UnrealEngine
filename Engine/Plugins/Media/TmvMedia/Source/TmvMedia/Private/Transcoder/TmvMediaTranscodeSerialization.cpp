@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transcoder/TmvMediaTranscodeSerialization.h"
 
 #include "Encoder/TmvMediaEncoderOptions.h"
 #include "JsonObjectConverter.h"
+#include "Misc/FileHelper.h"
 #include "StructUtils/InstancedStruct.h"
 #include "TmvMediaLog.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
@@ -40,6 +42,72 @@ namespace UE::TmvMedia::TranscodeSerialization
 		return TEXT("");
 	}
 	
+	/**
+	 * Reads the rest of the archive as text: UTF-8 (so ASCII) with or without a byte order mark, UTF-16 with one,
+	 * or UTF-16LE without one, the format earlier versions save. Json text starts with an ASCII character, so that
+	 * format is the one with a zero second byte.
+	 */
+	bool ReadJsonText(FArchive& InArchive, FString& OutText)
+	{
+		const int64 Size = InArchive.TotalSize() - InArchive.Tell();
+		if (Size < 0 || Size > MAX_int32)
+		{
+			return false;
+		}
+
+		TArray<uint8> Bytes;
+		Bytes.SetNumUninitialized(static_cast<int32>(Size));
+		InArchive.Serialize(Bytes.GetData(), Size);
+		if (InArchive.IsError())
+		{
+			return false;
+		}
+
+		if (Bytes.Num() >= 2 && Bytes.Num() % 2 == 0 && Bytes[0] != 0 && Bytes[1] == 0)
+		{
+			OutText = FString::ConstructFromPtrSize(reinterpret_cast<const UTF16CHAR*>(Bytes.GetData()), Bytes.Num() / 2);
+			return true;
+		}
+
+		FFileHelper::BufferToString(OutText, Bytes.GetData(), Bytes.Num());
+		return true;
+	}
+
+	/**
+	 * Writes the json as UTF-8. The text is converted in one pass: TJsonWriter<UTF8CHAR> converts long strings in runs,
+	 * and a run boundary can split a surrogate pair.
+	 */
+	bool WriteJsonAsUtf8(FArchive& InArchive, const TSharedRef<FJsonObject>& InJsonRoot)
+	{
+		FString JsonText;
+		if (!FJsonSerializer::Serialize(InJsonRoot, TJsonWriterFactory<>::Create(&JsonText)))
+		{
+			return false;
+		}
+
+		const auto Utf8Text = StringCast<UTF8CHAR>(*JsonText, JsonText.Len());
+		InArchive.Serialize(const_cast<UTF8CHAR*>(Utf8Text.Get()), Utf8Text.Length() * sizeof(UTF8CHAR));
+		return !InArchive.IsError();
+	}
+
+	bool ParseJsonObject(FArchive& InArchive, TSharedPtr<FJsonObject>& OutJsonRoot)
+	{
+		FString JsonText;
+		if (!ReadJsonText(InArchive, JsonText))
+		{
+			UE_LOGF(LogTmvMedia, Error, "Couldn't read json data.");
+			return false;
+		}
+
+		const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(MoveTemp(JsonText));
+		if (!FJsonSerializer::Deserialize(JsonReader, OutJsonRoot) || !OutJsonRoot.IsValid())
+		{
+			UE_LOGF(LogTmvMedia, Error, "Couldn't parse json data.");
+			return false;
+		}
+		return true;
+	}
+
 	bool SerializeTranscodeJobSettingsToJson(
 		FArchive& InArchive,
 		const FTmvMediaTranscodeJobSettings* InJobSettings,
@@ -83,8 +151,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		JsonRoot->SetStringField(TEXT("EncoderOptionsStruct"), EncoderOptionsStructPath.ToString());
 		JsonRoot->SetObjectField(TEXT("EncoderOptions"), JsonEncoderOptions);
 
-		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&InArchive);
-		if (!FJsonSerializer::Serialize(JsonRoot.ToSharedRef(), Writer))
+		if (!WriteJsonAsUtf8(InArchive, JsonRoot.ToSharedRef()))
 		{
 			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode Job Settings: Failed to write json string");
 			return false;
@@ -105,11 +172,9 @@ namespace UE::TmvMedia::TranscodeSerialization
 
 		using namespace SerializationUtils;
 
-		TSharedPtr<FJsonObject> JsonRoot = MakeShared<FJsonObject>();
-		const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(&InArchive);
-		if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot) || !JsonRoot.IsValid())
+		TSharedPtr<FJsonObject> JsonRoot;
+		if (!ParseJsonObject(InArchive, JsonRoot))
 		{
-			UE_LOGF(LogTmvMedia, Error, "Couldn't parse json data.");
 			return false;
 		}
 		
@@ -186,8 +251,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		JsonRoot->SetStringField(TEXT("TmvMediaTranscodeListFileVersion"), TEXT("1.0"));
 		JsonRoot->SetObjectField(TEXT("TranscodeList"), TranscodeListJson);
 
-		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&InArchive);
-		if (!FJsonSerializer::Serialize(JsonRoot.ToSharedRef(), Writer))
+		if (!WriteJsonAsUtf8(InArchive, JsonRoot.ToSharedRef()))
 		{
 			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode List: Failed to write json string");
 			return false;
@@ -201,11 +265,9 @@ namespace UE::TmvMedia::TranscodeSerialization
 	{
 		using namespace SerializationUtils;
 
-		TSharedPtr<FJsonObject> JsonRoot = MakeShared<FJsonObject>();
-		const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(&InArchive);
-		if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot) || !JsonRoot.IsValid())
+		TSharedPtr<FJsonObject> JsonRoot;
+		if (!ParseJsonObject(InArchive, JsonRoot))
 		{
-			UE_LOGF(LogTmvMedia, Error, "Couldn't parse json data.");
 			return false;
 		}
 		
@@ -271,11 +333,9 @@ namespace UE::TmvMedia::TranscodeSerialization
 	{
 		using namespace SerializationUtils;
 
-		TSharedPtr<FJsonObject> JsonRoot = MakeShared<FJsonObject>();
-		const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(&InArchive);
-		if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot) || !JsonRoot.IsValid())
+		TSharedPtr<FJsonObject> JsonRoot;
+		if (!ParseJsonObject(InArchive, JsonRoot))
 		{
-			UE_LOGF(LogTmvMedia, Error, "Couldn't parse json data.");
 			return false;
 		}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	HairStrandsInterface.h: Hair manager implementation.
@@ -397,7 +398,10 @@ bool IsHairVisibilityComputeRasterForwardEnabled(EShaderPlatform InPlatform)
 
 bool IsHairVisibilityComputeRasterContinuousLODEnabled()
 {
-	return IsHairStrandContinuousDecimationReorderingEnabled() && IsHairVisibilityComputeRasterEnabled() && (CVarHairStrandsVisibilityComputeRaster_ContinuousLOD.GetValueOnAnyThread() > 0);
+	// (continuous LOD needs the compute raster visibility path, which a platform without texture atomics never takes:
+	// GetHairVisibilityRenderMode uses MSAA visibility there)
+	return IsHairStrandContinuousDecimationReorderingEnabled() && IsHairVisibilityComputeRasterEnabled() && (CVarHairStrandsVisibilityComputeRaster_ContinuousLOD.GetValueOnAnyThread() > 0)
+		&& FDataDrivenShaderPlatformInfo::GetSupportsTextureAtomics(GMaxRHIShaderPlatform);
 }
 
 uint32 FHairGroupPublicData::GetActiveStrandsPointCount(bool bPrevious) const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UfbxAnimation.h"
 #include "UfbxParser.h"
@@ -136,6 +137,31 @@ namespace UE::Interchange::Private
 		{
 			FString TrackNodeUid = TEXT("\\SkeletalAnimation\\") + JointUid + TEXT("\\") + FString::FromInt(AnimationIndex);
 			return TrackNodeUid;
+		}
+
+		FString GetChannelNameForUfbxProperty(ufbx_prop_type PropType, int32 ChannelIdx)
+		{
+			static const TCHAR* const XYZ[]  = { TEXT("X"), TEXT("Y"), TEXT("Z") };
+			static const TCHAR* const RGB[]  = { TEXT("R"), TEXT("G"), TEXT("B") };
+			static const TCHAR* const RGBA[] = { TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A") };
+			switch (PropType)
+			{
+			case UFBX_PROP_VECTOR:
+			case UFBX_PROP_TRANSLATION:
+			case UFBX_PROP_ROTATION:
+			case UFBX_PROP_SCALING:
+				if (ChannelIdx >= 0 && ChannelIdx < 3) { return FString(XYZ[ChannelIdx]); }
+				break;
+			case UFBX_PROP_COLOR:
+				if (ChannelIdx >= 0 && ChannelIdx < 3) { return FString(RGB[ChannelIdx]); }
+				break;
+			case UFBX_PROP_COLOR_WITH_ALPHA:
+				if (ChannelIdx >= 0 && ChannelIdx < 4) { return FString(RGBA[ChannelIdx]); }
+				break;
+			default:
+				break;
+			}
+			return FString();
 		}
 
 		template<typename T>
@@ -344,47 +370,56 @@ namespace UE::Interchange::Private
 
 	bool FUfbxAnimation::FetchPropertyAnimationCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeCurve>& OutCurves)
 	{
+		int32 ChannelIdx = 0;
 		for (const ufbx_anim_curve* Curve : Animation.AnimValue->curves)
 		{
 			if (Curve)
 			{
-				AnimUtils::ConvertCurve(*Curve, 1.f, OutCurves.AddDefaulted_GetRef().Keys);
+				FInterchangeCurve& NewCurve = OutCurves.AddDefaulted_GetRef();
+				AnimUtils::ConvertCurve(*Curve, 1.f, NewCurve.Keys);
+				// GetChannelNameForUfbxProperty returns empty for scalar property types (UFBX_PROP_NUMBER, etc.),
+				// so single-channel properties leave ChannelName empty and the factory falls back to the parent
+				// curve name. Multi-channel properties (UFBX_PROP_VECTOR / COLOR / ...) carry "X" / "Y" / "Z" /
+				// "R" / "G" / "B" preserved even when only one channel of the property was actually keyed.
+				NewCurve.ChannelName = AnimUtils::GetChannelNameForUfbxProperty(Animation.Prop->type, ChannelIdx);
 			}
+			++ChannelIdx;
 		}
 		return true;
 	}
 
 	bool FUfbxAnimation::FetchPropertyAnimationStepCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeStepCurve>& OutCurves)
 	{
+		int32 ChannelIdx = 0;
 		for (const ufbx_anim_curve* Curve : Animation.AnimValue->curves)
 		{
 			if (Curve)
 			{
-				
-
+				FInterchangeStepCurve* DestinationCurve = nullptr;
 				switch (Animation.Prop->type)
 				{
 				case UFBX_PROP_BOOLEAN:
-					{
-						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
-						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.BooleanKeyValues);
-					}
-					break;
 				case UFBX_PROP_INTEGER:
 					{
-						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
-						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.IntegerKeyValues);
+						// UE's typed animation attribute system has no Bool variant; promote BOOLEAN to int32 so the
+						// factory's IntegerKeyValues branch produces a FIntegerAnimationAttribute.
+						DestinationCurve = &OutCurves.AddDefaulted_GetRef();
+						AnimUtils::ConvertStepCurveKeyframes<int32>(*Curve, DestinationCurve->KeyTimes, DestinationCurve->IntegerKeyValues);
 					}
 					break;
 				case UFBX_PROP_NUMBER:
 					{
-						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
-						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.FloatKeyValues);
+						DestinationCurve = &OutCurves.AddDefaulted_GetRef();
+						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve->KeyTimes, DestinationCurve->FloatKeyValues);
 					}
 					break;
 				}
-
+				if (DestinationCurve)
+				{
+					DestinationCurve->ChannelName = AnimUtils::GetChannelNameForUfbxProperty(Animation.Prop->type, ChannelIdx);
+				}
 			}
+			++ChannelIdx;
 		}
 		return true;
 	}
@@ -546,7 +581,7 @@ namespace UE::Interchange::Private
 							{
 								const UInterchangeMeshNode* MeshNode = *MeshNodeFound;
 
-								if (MeshNode->IsSkinnedMesh())
+								if (MeshNode->IsSkinned())
 								{
 									for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
 									{
@@ -649,29 +684,32 @@ namespace UE::Interchange::Private
 
 					if (UsedChannels != 0)
 					{
-						if (UInterchangeSceneNode** Found = Parser.ElementIdToSceneNode.Find(Node->element_id))
+						if (UInterchangeTransformNode** Found = Parser.ElementIdToUnrealNode.Find(Node->element_id))
 						{
-							UInterchangeSceneNode* SceneNode = *Found; 
+							UInterchangeTransformNode* TransformNode = *Found;
 
-							const FString PayloadKeySuffix = FString::Printf(TEXT("_RigidAnimationPayloadKey_%d"), AnimStackIndex);
-							const FString PayloadKey = Parser.GetNodeUid(*Node) + PayloadKeySuffix;
-							if (ensure(!Parser.PayloadContexts.Contains(PayloadKey)))
+							if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(TransformNode))
 							{
-								Parser.PayloadContexts.Add(PayloadKey, RigidAnimationPayloadContext);
+								const FString PayloadKeySuffix = FString::Printf(TEXT("_RigidAnimationPayloadKey_%d"), AnimStackIndex);
+								const FString PayloadKey = Parser.GetNodeUid(*Node) + PayloadKeySuffix;
+								if (ensure(!Parser.PayloadContexts.Contains(PayloadKey)))
+								{
+									Parser.PayloadContexts.Add(PayloadKey, RigidAnimationPayloadContext);
 
-								UInterchangeTransformAnimationTrackNode* TransformAnimTrackNode = NewObject< UInterchangeTransformAnimationTrackNode >(&NodeContainer);
+									UInterchangeTransformAnimationTrackNode* TransformAnimTrackNode = NewObject< UInterchangeTransformAnimationTrackNode >(&NodeContainer);
 
-								const FString TransformAnimTrackNodeName = FString::Printf(TEXT("%s"), *SceneNode->GetDisplayLabel());
-								const FString TransformAnimTrackNodeUid = TEXT("\\AnimationTrack\\") + TransformAnimTrackNodeName;
+									const FString TransformAnimTrackNodeName = FString::Printf(TEXT("%s"), *SceneNode->GetDisplayLabel());
+									const FString TransformAnimTrackNodeUid = TEXT("\\AnimationTrack\\") + TransformAnimTrackNodeName;
 
-								NodeContainer.SetupNode(TransformAnimTrackNode, TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
-								TransformAnimTrackNode->SetCustomActorDependencyUid(*SceneNode->GetUniqueID());
-								TransformAnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey, EInterchangeAnimationPayLoadType::CURVE);
-								TransformAnimTrackNode->SetCustomUsedChannels(UsedChannels);
+									NodeContainer.SetupNode(TransformAnimTrackNode, TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+									TransformAnimTrackNode->SetCustomActorDependencyUid(*SceneNode->GetUniqueID());
+									TransformAnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey, EInterchangeAnimationPayLoadType::CURVE);
+									TransformAnimTrackNode->SetCustomUsedChannels(UsedChannels);
+								}
+
+								// #ufbx_todo: UE::Interchange::Private::ProcessCustomAttributes
+								// ProcessCustomAttributes(Parser, Node, TransformAnimTrackNode);
 							}
-
-							// #ufbx_todo: UE::Interchange::Private::ProcessCustomAttributes
-							// ProcessCustomAttributes(Parser, Node, TransformAnimTrackNode);
 						}
 					}
 
@@ -689,9 +727,9 @@ namespace UE::Interchange::Private
 		if (AnimTrackNodeUids.Num() > 0)
 		{
 			FString Name;
-			if (UInterchangeSceneNode** RootSceneNodeFound = Parser.ElementIdToSceneNode.Find(Parser.Scene->root_node->element_id))
+			if (UInterchangeTransformNode** RootSceneNodeFound = Parser.ElementIdToUnrealNode.Find(Parser.Scene->root_node->element_id))
 			{
-				UInterchangeSceneNode* RootSceneNode = *RootSceneNodeFound;
+				UInterchangeTransformNode* RootSceneNode = *RootSceneNodeFound;
 				Name = RootSceneNode->GetName();
 			}
 

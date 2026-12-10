@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerEditorToolkit.h"
 #include "IDetailsView.h"
@@ -34,6 +35,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/MessageDialog.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerEditorToolkit"
 
@@ -168,7 +170,6 @@ namespace UE::MLDeformer
 	void FMLDeformerEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 	{
 		WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_MLDeformerEditor", "ML Deformer Editor"));
-		auto WorkspaceMenuCategoryRef = WorkspaceMenuCategory.ToSharedRef();
 
 		FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	}
@@ -458,11 +459,22 @@ namespace UE::MLDeformer
 		// Train the model, which executes the Python code's "train" function.
 		const double StartTime = FPlatformTime::Seconds();
 		const ETrainingResult TrainingResult = ActiveModel->Train();
+		TSharedPtr<FMLDeformerTrainingControl> Control = ActiveModel->GetTrainingControl();
+		if (Control)
+		{
+			Control->TrainerResult = static_cast<int32>(TrainingResult);
+		}
 		const double TrainingDuration = FPlatformTime::Seconds() - StartTime;
 		bool bUsePartiallyTrained = true;	// Will get modified by the HandleTrainingResult function below.
 		bool bSuccess = true;
 		const bool bMarkDirty = HandleTrainingResult(TrainingResult, TrainingDuration, bUsePartiallyTrained, bSuppressDialogs, bSuccess);
 		ActiveModel->OnPostTraining(TrainingResult, bUsePartiallyTrained);
+		if (Control)
+		{
+			Control->bOutputCommitted = bSuccess &&
+				(TrainingResult == ETrainingResult::Success ||
+				(TrainingResult == ETrainingResult::Aborted && bUsePartiallyTrained));
+		}
 
 		const bool NeedsResamplingBackup = ActiveModel->GetResamplingInputOutputsNeeded();
 		ActiveModel->SetResamplingInputOutputsNeeded(NeedsResamplingBackup);
@@ -717,7 +729,9 @@ namespace UE::MLDeformer
 			{
 				ActiveModel->SetResamplingInputOutputsNeeded(false);
 
-				EAppReturnType::Type ReturnType = EAppReturnType::No;	// When we suppress dialogs, do not use the the partially trained network on abort.
+				const TSharedPtr<FMLDeformerTrainingControl> Control = ActiveModel->GetTrainingControl();
+				EAppReturnType::Type ReturnType = Control && Control->Policy == EMLDeformerTrainingCancellationPolicy::KeepUsable ?
+					EAppReturnType::Yes : EAppReturnType::No;
 				if (!bSuppressDialogs)
 				{
 					ReturnType = FMessageDialog::Open(
@@ -730,6 +744,7 @@ namespace UE::MLDeformer
 				{
 					if (!ActiveModel->LoadTrainedNetwork())
 					{
+						bOutUsePartiallyTrained = false;
 						ShowNotification(LOCTEXT("TrainingOnnxLoadFailedPartial", "Training partially completed, but resulting network couldn't be loaded!"), SNotificationItem::ECompletionState::CS_Fail, true);
 					}
 					else
@@ -737,15 +752,16 @@ namespace UE::MLDeformer
 						ShowNotification(LOCTEXT("PartialTrainingSuccess", "Training partially completed!"), SNotificationItem::ECompletionState::CS_Success, true);
 						ActiveModel->InitInputInfo(ActiveModel->GetModel()->GetInputInfo());
 						bMarkDirty = true;
+						bOutSuccess = true;
 					}
 				}
 				else
 				{
 					bOutUsePartiallyTrained = false;
+					bOutSuccess = true;
 					ShowNotification(LOCTEXT("TrainingAborted", "Training aborted!"), SNotificationItem::ECompletionState::CS_None, true);
 				}
 
-				bOutSuccess = true;
 			}
 			break;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "DNACommon.h"
@@ -97,7 +98,7 @@ public:
 	 * @param PayloadKey - The key to retrieve the a particular payload contain into the specified source data.
 	 * @return a PayloadData containing the imported data. The TOptional will not be set if there is an error.
 	 */
-	UE_DEPRECATED(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
+	UE_DEPRECATED_OVERRIDE(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
 	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const FTransform& MeshGlobalTransform) const override
 	{
 		using namespace UE::Interchange;
@@ -113,7 +114,7 @@ private:
 	mutable TSharedPtr<IDNAReader> DNAReader;
 	mutable TMap<FString, TSharedPtr<FDnaPayloadContextBase>> PayloadContexts;
 
-	/** Returns a string containing joint heirarchy as expected by the Interchange system */
+	/** Returns a string containing joint hierarchy as expected by the Interchange system */
 	UE_API FString GetJointHierarchyName(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;
 
 	/** Add the hard-coded joints that are missing in the DNA file but is expected by the import */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchInteractionIsland.h"
 #include "Animation/AnimClassInterface.h"
@@ -298,7 +299,7 @@ static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, 
 		TickFunction.AddPrerequisite(TargetObject, TargetTickFunction);
 
 #if ENABLE_ANIM_DEBUG
-		if (TickFunction.bCanEverTick && !TickFunction.GetPrerequisites().Contains(FTickPrerequisite(TargetObject, TargetTickFunction)))
+		if (TickFunction.bCanEverTick && TargetTickFunction.bCanEverTick && !TickFunction.GetPrerequisites().Contains(FTickPrerequisite(TargetObject, TargetTickFunction)))
 		{
 			UE_LOGF(LogPoseSearch, Error, "UE::PoseSearch::AddPrerequisite, Failed to add prerequisite from [%ls] to [%ls, %ls]!", *TickFunction.DiagnosticMessage(), *TargetObject->GetName(), *TargetTickFunction.DiagnosticMessage());
 		}
@@ -1829,7 +1830,11 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 		check(SearchIndexAsset);
 
 		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
-		check(DatabaseAnimationAssetBase);
+		if (!ensure(DatabaseAnimationAssetBase))
+		{
+			Result = FPoseSearchBlueprintResult();
+			return false;
+		}
 
 		Result.SelectedAnim = DatabaseAnimationAssetBase->GetAnimationAsset();
 		Result.SelectedTime = SearchResult->GetAssetTime();

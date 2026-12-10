@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "RigMapperDefinitionEditorGraphSchema.h"
@@ -7,6 +8,7 @@
 #include "RigMapperDefinition.h"
 #include "RigMapperDefinitionEditorGraphNode.h"
 #include "RigMapperDefinitionEditorGraph.h"
+#include "RigMapperGraphEditService.h"
 #include "SRigMapperDefinitionGraphEditorNode.h"
 #include "ToolMenu.h"
 #include "ScopedTransaction.h"
@@ -18,6 +20,17 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraphSchema)
 
 #define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorGraphSchema"
+
+namespace UE::RigMapper::GraphSchema::Private
+{
+	/** Evaluation recurses through feature links, so a link that closes a loop would overflow the stack. */
+	static bool WouldLinkCreateCycle(const UEdGraphPin* InOutputPin, const UEdGraphPin* InInputPin)
+	{
+		const URigMapperDefinitionEditorGraphNode* SourceNode = Cast<URigMapperDefinitionEditorGraphNode>(InOutputPin->GetOwningNode());
+		const URigMapperDefinitionEditorGraphNode* TargetNode = Cast<URigMapperDefinitionEditorGraphNode>(InInputPin->GetOwningNode());
+		return SourceNode && TargetNode && FRigMapperGraphEditService::WouldCreateCycle(*SourceNode, *TargetNode);
+	}
+}
 
 FSchemaAction_SpawnRigMapperNode::FSchemaAction_SpawnRigMapperNode() :
 	FEdGraphSchemaAction(),
@@ -183,6 +196,15 @@ UEdGraphPin* URigMapperDefinitionEditorGraphSchema::DropPinOnNode(UEdGraphNode* 
 	{
 		if (URigMapperDefinitionEditorGraphNode* GraphNode = Cast<URigMapperDefinitionEditorGraphNode>(InTargetNode))
 		{
+			// The pin and the model link are created here, before TryCreateConnection runs its loop check.
+			// A loop must be refused now, or the rejected connection would leave a hidden model dependency.
+			URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(GraphNode->GetGraph());
+			const URigMapperDefinitionEditorGraphNode* SourceNode = Graph ? Graph->FindFeatureNodeByName(PinBeingDroppedNodeName) : nullptr;
+			if (SourceNode && FRigMapperGraphEditService::WouldCreateCycle(*SourceNode, *GraphNode))
+			{
+				PinBeingDroppedNodeName = TEXT("");
+				return nullptr;
+			}
 			NewPin = GraphNode->CreateInputPin();
 			GraphNode->AddNewInputLink(PinBeingDroppedNodeName);
 		}
@@ -262,12 +284,12 @@ const FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanCreateCon
 		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("RigMapperDefinitionEditor_ConnectionIncompatible", "Directions are not compatible"));
 	}
 
-	// Check for new and existing loops
+	if (UE::RigMapper::GraphSchema::Private::WouldLinkCreateCycle(OutputPin, InputPin))
+	{
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("RigMapperDefinitionEditor_ConnectionLoop", "Connection would create a loop"));
+	}
+
 	FText ResponseMessage;
-	//if (ConnectionCausesLoop(InputPin, OutputPin))
-	//{
-	//	ResponseMessage = LOCTEXT("ConnectionLoop", "Connection could cause loop");
-	//}
 
 	// For non-exec pins, break existing connections on inputs only - multiple output connections are acceptable
 	if (InputPin->LinkedTo.Num() > 0)
@@ -361,6 +383,11 @@ bool URigMapperDefinitionEditorGraphSchema::IsConnectionRelinkingAllowed(UEdGrap
 
 const FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanRelinkConnectionToPin(const UEdGraphPin* OldSourcePin, const UEdGraphPin* TargetPinCandidate) const
 {
+	if (OldSourcePin && TargetPinCandidate && OldSourcePin->Direction == EGPD_Output && TargetPinCandidate->Direction == EGPD_Input
+		&& UE::RigMapper::GraphSchema::Private::WouldLinkCreateCycle(OldSourcePin, TargetPinCandidate))
+	{
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("RigMapperDefinitionEditor_RelinkLoop", "Connection would create a loop"));
+	}
 	return FPinConnectionResponse(CONNECT_RESPONSE_MAKE, TEXT(""));
 }
 
@@ -456,53 +483,106 @@ URigMapperCommentNode* URigMapperDefinitionEditorGraphSchema::CreateCommentNode(
 	}
 	else
 	{
-		// Get the live graph panel so we can query actual rendered widget sizes
-		SGraphPanel* GraphPanel = nullptr;
-		if (TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(InParentGraph))
-		{
-			GraphPanel = GraphEditor->GetGraphPanel();
-		}
-
-		FSlateRect Bounds(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
-		for (UEdGraphNode* Node : NodesToEnclose)
-		{
-			const float NodeX = static_cast<float>(Node->NodePosX);
-			const float NodeY = static_cast<float>(Node->NodePosY);
-
-			// Prefer the actual rendered size from the Slate widget; fall back to the node's stored size
-			FVector2D NodeSize(
-				FMath::Max(Node->NodeWidth, 100),
-				FMath::Max(Node->NodeHeight, 50));
-
-			if (GraphPanel)
-			{
-				if (TSharedPtr<SGraphNode> NodeWidget = GraphPanel->GetNodeWidgetFromGuid(Node->NodeGuid))
-				{
-					const FVector2D DesiredSize = NodeWidget->GetDesiredSize();
-					if (DesiredSize.X > 0.0f && DesiredSize.Y > 0.0f)
-					{
-						NodeSize = DesiredSize;
-					}
-				}
-			}
-
-			Bounds.Left = FMath::Min(Bounds.Left, NodeX);
-			Bounds.Top = FMath::Min(Bounds.Top, NodeY);
-			Bounds.Right = FMath::Max(Bounds.Right, NodeX + static_cast<float>(NodeSize.X));
-			Bounds.Bottom = FMath::Max(Bounds.Bottom, NodeY + static_cast<float>(NodeSize.Y));
-		}
-
-		constexpr float HorizontalPadding = 30.0f;
-		constexpr float VerticalPadding = 30.0f;
-		constexpr float TitleBarHeight = 35.0f;
-
-		CommentNode->NodePosX = static_cast<int32>(Bounds.Left - HorizontalPadding);
-		CommentNode->NodePosY = static_cast<int32>(Bounds.Top - VerticalPadding - TitleBarHeight);
-		CommentNode->NodeWidth = static_cast<int32>((Bounds.Right - Bounds.Left) + HorizontalPadding * 2.0f);
-		CommentNode->NodeHeight = static_cast<int32>((Bounds.Bottom - Bounds.Top) + VerticalPadding * 2.0f + TitleBarHeight);
+		FitCommentAroundNodes(CommentNode, NodesToEnclose);
 	}
 
 	return CommentNode;
+}
+
+void URigMapperDefinitionEditorGraphSchema::FitCommentAroundNodes(UEdGraphNode_Comment* InCommentNode, const TArray<UEdGraphNode*>& InNodes)
+{
+	if (!InCommentNode || InNodes.IsEmpty())
+	{
+		return;
+	}
+
+	FSlateRect Bounds(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+	for (UEdGraphNode* Node : InNodes)
+	{
+		const float NodeX = static_cast<float>(Node->NodePosX);
+		const float NodeY = static_cast<float>(Node->NodePosY);
+		const FVector2D NodeSize = GetNodeSize(*Node);
+		// Kept with the node, so the box still encloses it when its size is read without a widget, as after a reload.
+		if (URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
+		{
+			RigMapperNode->SetDimensions(NodeSize);
+		}
+
+		Bounds.Left = FMath::Min(Bounds.Left, NodeX);
+		Bounds.Top = FMath::Min(Bounds.Top, NodeY);
+		Bounds.Right = FMath::Max(Bounds.Right, NodeX + static_cast<float>(NodeSize.X));
+		Bounds.Bottom = FMath::Max(Bounds.Bottom, NodeY + static_cast<float>(NodeSize.Y));
+	}
+
+	constexpr float HorizontalPadding = 30.0f;
+	constexpr float VerticalPadding = 30.0f;
+	constexpr float TitleBarHeight = 35.0f;
+
+	InCommentNode->NodePosX = static_cast<int32>(Bounds.Left - HorizontalPadding);
+	InCommentNode->NodePosY = static_cast<int32>(Bounds.Top - VerticalPadding - TitleBarHeight);
+	InCommentNode->NodeWidth = static_cast<int32>((Bounds.Right - Bounds.Left) + HorizontalPadding * 2.0f);
+	InCommentNode->NodeHeight = static_cast<int32>((Bounds.Bottom - Bounds.Top) + VerticalPadding * 2.0f + TitleBarHeight);
+
+	// SGraphNodeComment reads the node's size only when constructed, so a live widget would keep drawing, and moving,
+	// the old box. A generic graph change makes the panel recreate its widgets; it is not a definition edit.
+	const TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(InCommentNode->GetGraph());
+	SGraphPanel* GraphPanel = GraphEditor.IsValid() ? GraphEditor->GetGraphPanel() : nullptr;
+	if (GraphPanel && GraphPanel->GetNodeWidgetFromGuid(InCommentNode->NodeGuid).IsValid())
+	{
+		// Until the panel recreates them, node sizes fall back to Dimensions; keep those at the measured sizes so
+		// membership checks made meanwhile agree with what the widgets show.
+		for (UEdGraphNode* Node : InCommentNode->GetGraph()->Nodes)
+		{
+			URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node);
+			if (RigMapperNode && GraphPanel->GetNodeWidgetFromGuid(RigMapperNode->NodeGuid).IsValid())
+			{
+				RigMapperNode->SetDimensions(GetNodeSize(*RigMapperNode));
+			}
+		}
+		InCommentNode->GetGraph()->NotifyGraphChanged();
+	}
+}
+
+
+FVector2D URigMapperDefinitionEditorGraphSchema::GetNodeSize(const UEdGraphNode& InNode)
+{
+	// Prefer the actual rendered size from the Slate widget; fall back to the node's stored size.
+	// RigMapper nodes keep their size in Dimensions rather than NodeWidth/NodeHeight.
+	FVector2D NodeSize(FMath::Max(InNode.NodeWidth, 100), FMath::Max(InNode.NodeHeight, 50));
+	if (const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(&InNode))
+	{
+		NodeSize = RigMapperNode->GetDimensions();
+	}
+	const TSharedPtr<SGraphEditor> GraphEditor = SGraphEditor::FindGraphEditorForGraph(InNode.GetGraph());
+	SGraphPanel* GraphPanel = GraphEditor.IsValid() ? GraphEditor->GetGraphPanel() : nullptr;
+	if (GraphPanel)
+	{
+		if (const TSharedPtr<SGraphNode> NodeWidget = GraphPanel->GetNodeWidgetFromGuid(InNode.NodeGuid))
+		{
+			const FVector2D DesiredSize = NodeWidget->GetDesiredSize();
+			if (DesiredSize.X > 0.0f && DesiredSize.Y > 0.0f)
+			{
+				NodeSize = DesiredSize;
+			}
+		}
+	}
+	return NodeSize;
+}
+
+bool URigMapperDefinitionEditorGraphSchema::IsNodeUnderComment(const UEdGraphNode_Comment& InComment, const UEdGraphNode& InNode)
+{
+	// The graph editor's rule (SGraphNodeComment::IsNodeUnderComment), which picks the nodes a dragged comment moves.
+	return IsRectUnderComment(InComment, InNode, GetNodeSize(InNode));
+}
+
+bool URigMapperDefinitionEditorGraphSchema::IsRectUnderComment(const UEdGraphNode_Comment& InComment, const UEdGraphNode& InNode,
+	const FVector2D& InNodeSize)
+{
+	const FSlateRect CommentRect(InComment.NodePosX, InComment.NodePosY,
+		InComment.NodePosX + InComment.NodeWidth, InComment.NodePosY + InComment.NodeHeight);
+	const FSlateRect NodeRect(InNode.NodePosX, InNode.NodePosY,
+		static_cast<float>(InNode.NodePosX + InNodeSize.X), static_cast<float>(InNode.NodePosY + InNodeSize.Y));
+	return FSlateRect::IsRectangleContained(CommentRect, NodeRect);
 }
 
 #undef LOCTEXT_NAMESPACE

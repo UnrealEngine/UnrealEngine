@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -99,6 +100,7 @@ public:
 	virtual TArray<FMediaIOOutputConfiguration> GetOutputConfigurations() const override;
 	virtual TArray<FMediaIOVideoTimecodeConfiguration> GetTimecodeConfigurations() const override;
 
+	virtual bool IsSameDevice(const FMediaIODevice& InDevice, const FMediaIODevice& InOtherDevice) const override;
 
 	virtual FMediaIOConfiguration GetDefaultConfiguration() const override { return GetDefault()->GetDefaultConfiguration(); }
 	virtual FMediaIOMode GetDefaultMode() const override { return GetDefault()->GetDefaultMode(); }
@@ -107,6 +109,7 @@ public:
 	virtual FMediaIOVideoTimecodeConfiguration GetDefaultTimecodeConfiguration() const override { return GetDefault()->GetDefaultTimecodeConfiguration(); }
 
 #if WITH_EDITOR
+	virtual FText GetDeviceTooltip(const FMediaIODevice& InDevice) const override;
 	virtual bool ShowInputTransportInSelector() const override { return GetDefault()->ShowInputTransportInSelector(); }
 	virtual bool ShowOutputTransportInSelector() const override { return GetDefault()->ShowOutputTransportInSelector(); }
 	virtual bool ShowInputKeyInSelector() const override { return GetDefault()->ShowInputKeyInSelector(); }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartitionChangelistValidator.h"
 #include "AssetRegistry/ARFilter.h"
@@ -267,6 +268,7 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 			.SetEnableStreaming(!ULevel::GetIsStreamingDisabledFromPackage(MapPath.GetPackageName()));
 
 		Params.ActorDescContainerInstanceCollection = &ContainersToValidate;
+		UE_LOGF(LogContentValidation, Display, "ValidateActorsAndDataLayersFromChangeList checking for errors in map '%ls'.", *MapPath.GetPackageName().ToString());
 		UWorldPartition::CheckForErrors(Params);
 
 		for (UActorDescContainerInstance* ContainerToUninit : ContainersToUninit)

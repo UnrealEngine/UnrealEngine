@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/Docking/SDockingTabStack.h"
 #include "Algo/AllOf.h"
@@ -9,6 +10,7 @@
 #include "Layout/WidgetPath.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -17,6 +19,8 @@
 #include "Framework/Docking/FDockingDragOperation.h"
 #include "Framework/Docking/TabCommands.h"
 #include "Framework/Docking/STabDrawer.h"
+#include "Framework/Docking/SDockingArea.h"
+#include "Framework/Docking/SPanelDrawerArea.h"
 #include "Brushes/SlateColorBrush.h"
 
 #define LOCTEXT_NAMESPACE "DockTabStack"
@@ -24,7 +28,6 @@
 
 static const FVector2D ContextButtonTargetSize(24,24);
 static const float TriggerAreaFraction = 0.24f;
-
 
 /**
  * Like a missing widget, but says it's a document area
@@ -185,7 +188,7 @@ void SDockingTabStack::Construct( const FArguments& InArgs, const TSharedRef<FTa
 				.IsEnabled(this, &SDockingTabStack::IsContentEnabled)
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("EmptyTabMessage", "Empty Tab!"))
+						.Text(LOCTEXT("EmptyTabMessage", "Empty Tab!"))
 				]
 			]
 
@@ -446,15 +449,26 @@ void SDockingTabStack::BringToFront( const TSharedRef<SDockTab>& TabToBringToFro
 	TabWell->BringTabToFront(TabToBringToFront);
 }
 
+FDelegateHandle SDockingTabStack::OnForegroundTabChanged_Subscribe(FOnActiveTabChanged::FDelegate&& Delegate)
+{
+	return TabWell->OnForegroundTabChanged.Add(MoveTemp(Delegate));
+}
+
+void SDockingTabStack::OnForegroundTabChanged_Unsubscribe(FDelegateHandle Handle)
+{
+	TabWell->OnForegroundTabChanged.Remove(Handle);
+}
+
 void SDockingTabStack::SetNodeContent(const TSharedRef<SWidget>& InContent, const FDockingStackOptionalContent& OptionalContent)
 {
 	ContentSlot->SetContent(InContent);
+	
 	(*InlineContentAreaLeft)[OptionalContent.ContentLeft];
 	(*InlineContentAreaRight)[OptionalContent.ContentRight];
 
-	if(TabWell->GetForegroundTab())
+	if(const TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab())
 	{
-		if (TSharedPtr<SWindow> ParentWindow = TabWell->GetForegroundTab()->GetParentWindow())
+		if (TSharedPtr<SWindow> ParentWindow = ForegroundTab->GetParentWindow())
 		{
 			ParentWindow->GetTitleBar()->UpdateBackgroundContent(OptionalContent.TitleBarContentRight);
 		}
@@ -497,8 +511,26 @@ void SDockingTabStack::OnDragLeave( const FDragDropEvent& DragDropEvent )
 
 FReply SDockingTabStack::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
-	if (DragDropEvent.GetOperationAs<FDockingDragOperation>().IsValid())
+	TSharedPtr<FDockingDragOperation> DragDropOperation = DragDropEvent.GetOperationAs<FDockingDragOperation>();
+	if (DragDropOperation.IsValid())
 	{
+		// A drop can land before the drop-zone overlay it was aimed at (SDockingCross) becomes
+		// hittable, which silently floats the tab instead of docking it. CanDockInNode is not
+		// redundant here, normally that overlay only exists because the dock was already allowed.
+		if (DragDropOperation->CanDockInNode(SharedThis(this), FDockingDragOperation::DockingViaTarget))
+		{
+			const FGeometry OverlayGeometry = this->FindChildGeometry(MyGeometry, OverlayManagement.ContentAreaOverlay.ToSharedRef());
+			if (OverlayGeometry.IsUnderLocation(DragDropEvent.GetScreenSpacePosition()))
+			{
+				SDockingNode::RelativeDirection DockDirection = SDockingNode::Center;
+				if (SDockingCross::ComputeDropZone(OverlayGeometry, DragDropEvent, DockDirection))
+				{
+					// OnUserAttemptingDock hides the overlay for us.
+					return OnUserAttemptingDock(DockDirection, DragDropEvent);
+				}
+			}
+		}
+
 		HideCross();
 	}
 
@@ -960,6 +992,9 @@ void SDockingTabStack::ClearReservedSpace()
 
 void SDockingTabStack::ReserveSpaceForWindowChrome(EChromeElement Element, bool bIncludePaddingForMenuBar, bool bOnlyMinorTabs)
 {
+	// Deliberately keeps its own padding values rather than sharing GetWindowMarginForChromes: that one folds the icon
+	// and controls into a single margin with retuned values, while this reserves one element at a time. Callers still on
+	// this path keep their pre-5.9 spacing until it is removed, so the two are expected to differ.
 	FMargin ControlsPadding;
 	FMargin IconPadding;
 
@@ -997,18 +1032,120 @@ void SDockingTabStack::ReserveSpaceForWindowChrome(EChromeElement Element, bool 
 	const FMargin CurrentPadding = TitleBarSlot->GetPadding();
 	switch (Element)
 	{
-		case EChromeElement::Controls:
-			TitleBarSlot->SetPadding(CurrentPadding + ControlsPadding);
-			break;
+	case EChromeElement::Controls:
+		TitleBarSlot->SetPadding(CurrentPadding + ControlsPadding);
+		break;
 
-		case EChromeElement::Icon:
-			TitleBarSlot->SetPadding(CurrentPadding + IconPadding);
-			break;
+	case EChromeElement::Icon:
+		TitleBarSlot->SetPadding(CurrentPadding + IconPadding);
+		break;
 
-		default:
-			ensure(false);
-			break;
+	default:
+		ensureMsgf(false, TEXT("Unhandled EChromeElement %d; no space was reserved for it, so window chrome may overlap this stack's tabs."), static_cast<int32>(Element));
+		break;
 	}
+}
+
+void SDockingTabStack::ReserveSpaceForWindowChromes(TArrayView<const TSharedRef<SDockingTabStack>> InTopDockingTabStacks, bool bIncludePaddingForMenuBar, bool bOnlyMinorTabs, TFunction<FMargin()> GetExistingAreaMargin)
+{
+	const FMargin ChromesMargin = GetWindowMarginForChromes(bIncludePaddingForMenuBar, bOnlyMinorTabs);
+
+	TArray<TWeakPtr<SDockingTabStack>> WeakTopDockingTabStacks;
+	WeakTopDockingTabStacks.Reserve(InTopDockingTabStacks.Num());
+	for (const TSharedRef<SDockingTabStack>& TabStack : InTopDockingTabStacks)
+	{
+		WeakTopDockingTabStacks.Add(TabStack);
+	}
+
+	// Per-stack margin computation: start with the full chrome avoidance margin, deduct whatever
+	// margin the area already provides through other means, then "credit" the cumulative width of
+	// every sibling at the top row that sits between this stack and the corresponding window edge —
+	// those siblings already provide that much clearance from the icon (Left) or controls (Right).
+	auto ComputeTabStackMargin = [InWeakTopDockingTabStacks = MoveTemp(WeakTopDockingTabStacks),
+									InGetExistingAreaMargin = MoveTemp(GetExistingAreaMargin),
+									ChromesMargin](int32 Index) -> FMargin
+		{
+			FMargin ComputedMargins = ChromesMargin - InGetExistingAreaMargin();
+
+			for (int32 LeftIndex = Index - 1; LeftIndex >= 0; --LeftIndex)
+			{
+				if (TSharedPtr<SDockingTabStack> TabStack = InWeakTopDockingTabStacks[LeftIndex].Pin())
+				{
+					// Each sibling also contributes the splitter handle that separates it from the next stack.
+					ComputedMargins.Left -= TabStack->GetCachedGeometry().GetLocalSize().X + SDockingSplitter::PhysicalSplitterHandleSize;
+					if (ComputedMargins.Left <= 0.f)
+					{
+						break;
+					}
+				}
+			}
+
+			for (int32 RightIndex = Index + 1; RightIndex < InWeakTopDockingTabStacks.Num(); ++RightIndex)
+			{
+				if (TSharedPtr<SDockingTabStack> TabStack = InWeakTopDockingTabStacks[RightIndex].Pin())
+				{
+					ComputedMargins.Right -= TabStack->GetCachedGeometry().GetLocalSize().X + SDockingSplitter::PhysicalSplitterHandleSize;
+					if (ComputedMargins.Right <= 0.f)
+					{
+						break;
+					}
+				}
+			}
+
+			ComputedMargins.Left   = FMath::Max(0.f, ComputedMargins.Left);
+			ComputedMargins.Right  = FMath::Max(0.f, ComputedMargins.Right);
+			ComputedMargins.Top    = FMath::Max(0.f, ComputedMargins.Top);
+			ComputedMargins.Bottom = FMath::Max(0.f, ComputedMargins.Bottom);
+			return ComputedMargins;
+		};
+
+	// Install ComputeTabStackMargin(Index) as the TitleBarSlot padding attribute on each stack so
+	// the per-side reservation re-evaluates every frame and tracks live sibling geometry changes.
+	// This replaces any padding a prior ReserveSpaceForWindowChrome call installed on the slot.
+	for (int32 Index = 0; Index < InTopDockingTabStacks.Num(); ++Index)
+	{
+		const TSharedRef<SDockingTabStack>& TabStack = InTopDockingTabStacks[Index];
+		TabStack->bShowingTitleBarArea = true;
+		TabStack->TitleBarSlot->SetPadding(TAttribute<FMargin>::CreateLambda(
+			[ComputeTabStackMargin, Index]()
+			{
+				return ComputeTabStackMargin(Index);
+			}));
+	}
+}
+
+FMargin SDockingTabStack::GetWindowMarginForChromes(bool bIncludePaddingForMenuBar, bool bOnlyMinorTabs)
+{
+	FMargin ChromesMargin(0.f);
+#if PLATFORM_MAC
+	if (bIncludePaddingForMenuBar)
+	{
+		static const float TopPaddingForTrafficLightsAndMenuBar = 30.0f;
+		// Always add padding on top, because on the Mac there is always either a main menu bar or the "traffic light" buttons (close, minimize, and maximize) above controls.
+		// Always add padding to the left, because on the Mac there's no Unreal icon to the left of controls, only the window edge, so we need some space.
+		ChromesMargin = FMargin(8.0f, TopPaddingForTrafficLightsAndMenuBar, 0, 0);
+	}
+	else
+	{
+		// Without a main menu bar in the title bar, we just need to pad on the left to avoid overlapping with the "traffic light" buttons (close, minimize, and maximize).
+		ChromesMargin = FMargin(67.0f, 0, 0, 0);
+	}
+#else
+	static const float TopPaddingForMenuBar = 25.0f;
+
+	static const float LeftPaddingForIcon = FSlateApplication::Get().GetAppIcon()->GetImageSize().X;
+	if (bIncludePaddingForMenuBar)
+	{
+		// If we are including top padding for the menu bar we do not need to pad the outer sides since we will be below the left icon and the right controls.
+		ChromesMargin = FMargin(LeftPaddingForIcon + 20.f, TopPaddingForMenuBar, 0.f, 0.f);
+	}
+	else
+	{
+		ChromesMargin = FMargin(33.f, bOnlyMinorTabs ? 7.f : 2.f, 128.f, 0.f);
+	}
+#endif
+
+	return ChromesMargin;
 }
 
 TSharedRef< SDockingTabStack > SDockingTabStack::CreateNewTabStackBySplitting( const SDockingNode::RelativeDirection Direction )
@@ -1028,6 +1165,48 @@ TSharedRef< SDockingTabStack > SDockingTabStack::CreateNewTabStackBySplitting( c
 void SDockingTabStack::SetParentNode( TSharedRef<class SDockingSplitter> InParent )
 {
 	SDockingNode::SetParentNode(InParent);
+
+	if (IsUsingGlobalTabManager())
+	{
+		if (TSharedPtr<SDockingArea> DockArea = GetDockArea())
+		{
+			if (TSharedPtr<SWindow> ParentWindow = DockArea->GetParentWindow())
+			{
+				// SetParentNode runs on every re-parent (dock/undock, splitter collapse, re-dock). Only
+				// (re)wrap when we haven't wrapped yet, or the stack moved to a different window - otherwise
+				// we'd stack a fresh SPanelDrawerArea on top of the previous one in the overlay each time.
+				const bool bAlreadyWrappedForWindow =
+					InstalledPanelDrawer.IsValid() && InstalledPanelDrawerWindow.HasSameObject(ParentWindow.Get());
+
+				if (!bAlreadyWrappedForWindow)
+				{
+					// Build the replacement before touching the overlay: the drawer installed previously holds
+					// ContentSlot inside its own subtree, so detaching it and then failing to build a new one would
+					// leave the stack with no content at all. RestorePanelDrawer returns null when the window has
+					// no docking area registered yet.
+					if (TSharedPtr<SWidget> PanelDrawer = DockArea->GetTabManager()->GetPrivateApi().RestorePanelDrawer(ContentSlot.ToSharedRef(), ParentWindow.ToSharedRef()))
+					{
+						if (TSharedPtr<SWidget> PreviousDrawer = InstalledPanelDrawer.Pin())
+						{
+							OverlayManagement.ContentAreaOverlay->RemoveSlot(PreviousDrawer.ToSharedRef());
+							InstalledPanelDrawer.Reset();
+						}
+
+						// First wrap: ContentSlot is still the direct overlay slot. Later wraps: it lived inside the
+						// drawer removed just above, so this RemoveSlot is a harmless no-op.
+						OverlayManagement.ContentAreaOverlay->RemoveSlot(ContentSlot.ToSharedRef());
+						OverlayManagement.ContentAreaOverlay->AddSlot(0)
+							[
+								PanelDrawer.ToSharedRef()
+							];
+
+						InstalledPanelDrawer = PanelDrawer;
+						InstalledPanelDrawerWindow = ParentWindow;
+					}
+				}
+			}
+		}
+	}
 
 	TitleBarSlot->AttachWidget(TitleBarContent.ToSharedRef());
 }
@@ -1169,12 +1348,19 @@ bool SDockingTabStack::CanHideTabWell() const
 
 	if (ParentNode && !ParentNode->GetAllChildTabs().IsEmpty())
 	{
-		// Is target tab located at the upper and left most among tabs in the parent window(as first child). Unreal icon will overlap golden triangle(unhide button) when the tab is the first child of the window.
-		const bool bIsUpperLeftmostTab = (FGlobalTabmanager::Get()->GetActiveTab() == ParentNode->GetAllChildTabs()[0]);
-		// Is target tab in the Floating Window. Unreal icon will overlap when the tab is in the floating window(without menu)
-		const bool bIsInFloatingWindow = ParentNode->GetDockArea()->GetParentWindow().IsValid();
+		// GetDockArea() can be transiently null while the node is being re-parented or torn down.
+		const TSharedPtr<SDockingArea> DockArea = ParentNode->GetDockArea();
+		if (!DockArea.IsValid())
+		{
+			return false;
+		}
 
-		return GetNumTabs() == 1 && FGlobalTabmanager::Get()->CanSetAsActiveTab(GetTabs()[0]) && !(bIsUpperLeftmostTab && bIsInFloatingWindow);
+		// Is this tab stack in the top row of the docking area. The window chrome (icon and controls) can overlap the golden triangle (unhide button) for stacks along the top of the window.
+		const bool bIsInTopRowOfTabStack = DockArea->IsTabStackAtTopOfArea(SharedThis(this));
+		// Is target tab in the Floating Window. Unreal icon will overlap when the tab is in the floating window(without menu)
+		const bool bIsInFloatingWindow = DockArea->GetParentWindow().IsValid();
+
+		return GetNumTabs() == 1 && FGlobalTabmanager::Get()->CanSetAsActiveTab(GetTabs()[0]) && !(bIsInTopRowOfTabStack && bIsInFloatingWindow);
 	}
 
 	/* in the case where there are no parent splitter or child tabs, it is invalid to hide the tab well.
@@ -1383,6 +1569,17 @@ void SDockingTabStack::SetTabWellHidden( bool bShouldHideTabWell )
 bool SDockingTabStack::IsTabWellHidden() const
 {
 	return ShowHideTabWell.IsInReverse();
+}
+
+bool SDockingTabStack::IsUsingGlobalTabManager() const
+{
+	TSharedPtr<const SDockingArea> DockArea = GetDockArea();
+	return DockArea.IsValid() && DockArea->GetTabManager() == FGlobalTabmanager::Get();
+}
+
+void SDockingTabStack::RefreshForegroundTabContent()
+{
+	TabWell->RefreshParentContent();
 }
 
 FVector2D SDockingTabStack::GetTabWellScale() const

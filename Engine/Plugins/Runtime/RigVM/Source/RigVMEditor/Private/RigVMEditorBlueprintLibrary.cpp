@@ -1,8 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMEditorBlueprintLibrary.h"
 #include "RigVMDeveloperModule.h"
+#include "RigVMEditorAsset.h"
+#include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
+#include "RigVMRuntimeAsset.h"
+#include "RigVMModel/RigVMController.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/UObjectIterator.h"
 #include "ImageUtils.h"
@@ -12,12 +19,223 @@
 #include "RenderingThread.h"
 #include "Misc/FileHelper.h"
 #include "HAL/IConsoleManager.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "Editor/RigVMMinimalEnvironment.h"
 #include "Widgets/SRigVMGraphNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEditorBlueprintLibrary)
 
 #define LOCTEXT_NAMESPACE "RigVMEditorBlueprintLibrary"
+
+namespace UE::RigVMEditor::Private
+{
+	/** Raises a script error that names InFunctionName and InFilterName as unbound, or fires an ensure without a script frame. */
+	void RaiseUnboundFilterError(const TCHAR* InFunctionName, const TCHAR* InFilterName)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(
+			TEXT("%s: The %s is unbound. Bind a function to it."),
+			InFunctionName,
+			InFilterName));
+	}
+
+	/** Returns a native filter that executes InAssetDataFilter. InAssetDataFilter must be bound. */
+	FRigVMAssetDataFilter MakeAssetDataFilter(const FRigVMAssetDataFilterDynamic& InAssetDataFilter)
+	{
+		return FRigVMAssetDataFilter::CreateLambda(
+			[InAssetDataFilter](const FAssetData& AssetData) -> bool
+			{
+				return InAssetDataFilter.Execute(AssetData);
+			});
+	}
+
+	/** Returns a native filter that executes InBlueprintFilter. InBlueprintFilter must be bound. */
+	FRigVMBlueprintFilter MakeBlueprintFilter(const FRigVMBlueprintFilterDynamic& InBlueprintFilter)
+	{
+		return FRigVMBlueprintFilter::CreateLambda(
+			[InBlueprintFilter](
+				const URigVMBlueprint* Blueprint,
+				const TArray<FRigVMBlueprintLoadLogEntry>& LogEntries) -> bool
+			{
+				return InBlueprintFilter.Execute(Blueprint, LogEntries);
+			});
+	}
+
+	/** Returns a native filter that executes InNodeFilter. InNodeFilter must be bound. */
+	FRigVMNodeFilter MakeNodeFilter(const FRigVMNodeFilterDynamic& InNodeFilter)
+	{
+		return FRigVMNodeFilter::CreateLambda(
+			[InNodeFilter](const URigVMBlueprint* Blueprint, const URigVMNode* Node) -> bool
+			{
+				return InNodeFilter.Execute(Blueprint, Node);
+			});
+	}
+
+	/**
+	 * Records the script messages that the filters it executes raise, and passes them to the active script exception handler on destruction.
+	 * Stops executing filters after a filter raised a script error, so a filter loop ends at the first error.
+	 */
+	class FScopedFilterScriptMessages
+	{
+	public:
+		FScopedFilterScriptMessages() = default;
+		~FScopedFilterScriptMessages();
+
+		FScopedFilterScriptMessages(const FScopedFilterScriptMessages&) = delete;
+		FScopedFilterScriptMessages& operator=(const FScopedFilterScriptMessages&) = delete;
+		FScopedFilterScriptMessages(FScopedFilterScriptMessages&&) = delete;
+		FScopedFilterScriptMessages& operator=(FScopedFilterScriptMessages&&) = delete;
+
+		/** Returns true if a filter raised a script error. */
+		bool HasError() const
+		{
+			return bHasError;
+		}
+
+		/** Executes InFilter with InArgs. Returns false when InFilter raises a script error, and without executing InFilter after an error. */
+		template<typename FilterType, typename... ArgTypes>
+		bool Execute(const FilterType& InFilter, ArgTypes&&... InArgs)
+		{
+			if (bHasError)
+			{
+				return false;
+			}
+
+			const auto RecordFilterMessage = [this](
+				ELogVerbosity::Type InVerbosity,
+				const TCHAR* InMessage,
+				const TCHAR* InStackMessage)
+			{
+				RecordMessage(InVerbosity, InMessage, InStackMessage);
+			};
+			FScopedScriptExceptionHandler ScriptExceptionHandler(RecordFilterMessage);
+			const bool bFilterPassed = InFilter.Execute(Forward<ArgTypes>(InArgs)...);
+
+			return bFilterPassed && !bHasError;
+		}
+
+	private:
+		struct FScriptMessage
+		{
+			ELogVerbosity::Type Verbosity = ELogVerbosity::Error;
+			FString Message;
+			FString StackMessage;
+		};
+
+		void RecordMessage(
+			ELogVerbosity::Type InVerbosity,
+			const TCHAR* InMessage,
+			const TCHAR* InStackMessage);
+
+		/** The script messages in the order the filters raised them */
+		TArray<FScriptMessage> ScriptMessages;
+
+		bool bHasError = false;
+	};
+
+	FScopedFilterScriptMessages::~FScopedFilterScriptMessages()
+	{
+		for (const FScriptMessage& ScriptMessage : ScriptMessages)
+		{
+			FScriptExceptionHandler::Get().HandleException(
+				ScriptMessage.Verbosity,
+				*ScriptMessage.Message,
+				*ScriptMessage.StackMessage);
+		}
+	}
+
+	void FScopedFilterScriptMessages::RecordMessage(
+		ELogVerbosity::Type InVerbosity,
+		const TCHAR* InMessage,
+		const TCHAR* InStackMessage)
+	{
+		FScriptMessage& ScriptMessage = ScriptMessages.AddDefaulted_GetRef();
+		ScriptMessage.Verbosity = InVerbosity;
+		ScriptMessage.Message = InMessage ? InMessage : TEXT("");
+		ScriptMessage.StackMessage = InStackMessage ? InStackMessage : TEXT("");
+
+		const bool bIsError = InVerbosity == ELogVerbosity::Error || InVerbosity == ELogVerbosity::Fatal;
+		if (bIsError)
+		{
+			bHasError = true;
+		}
+	}
+
+	/**
+	 * Returns the assets of InClass that InAssetDataFilter passes, or every asset of InClass while InAssetDataFilter is unbound.
+	 *
+	 * Stops filtering at the first script error InAssetDataFilter raises, and returns the assets it passed before the error.
+	 */
+	TArray<FAssetData> GetAssetsWithFilter(
+		UClass* InClass,
+		const FRigVMAssetDataFilter& InAssetDataFilter,
+		FScopedFilterScriptMessages& OutFilterScriptMessages)
+	{
+		FARFilter Filter;
+		if(InClass == nullptr)
+		{
+			for (TObjectIterator<UClass> It; It; ++It)
+			{
+				UClass* Class = *It;
+
+				// Skip abstract and non-blueprintable classes if needed
+				if (Class->HasAnyClassFlags(CLASS_Abstract))
+				{
+					continue;
+				}
+
+				if (Class->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
+				{
+					Filter.ClassPaths.Add(Class->GetClassPathName());
+				}
+				else if (Class->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
+				{
+					Filter.ClassPaths.Add(Class->GetClassPathName());
+				}
+				else if (Class->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
+				{
+					Filter.ClassPaths.Add(Class->GetClassPathName());
+				}
+			}
+		}
+		else
+		{
+			if (!InClass->IsChildOf(URigVMBlueprint::StaticClass()) &&
+				!InClass->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
+			{
+				return TArray<FAssetData>();
+			}
+
+			Filter.ClassPaths.Add(InClass->GetClassPathName());
+		}
+
+
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+		// Collect a full list of assets with the specified class
+		TArray<FAssetData> AssetDataList;
+		AssetRegistryModule.Get().GetAssets(Filter, AssetDataList);
+
+		if(InAssetDataFilter.IsBound())
+		{
+			TArray<FAssetData> FilteredAssetDataList;
+			for(const FAssetData& AssetData : AssetDataList)
+			{
+				if(OutFilterScriptMessages.Execute(InAssetDataFilter, AssetData))
+				{
+					FilteredAssetDataList.Add(AssetData);
+				}
+				else if (OutFilterScriptMessages.HasError())
+				{
+					break;
+				}
+			}
+			Swap(FilteredAssetDataList, AssetDataList);
+		}
+
+		return AssetDataList;
+	}
+}
 
 void URigVMEditorBlueprintLibrary::RecompileVM(URigVMBlueprint* InBlueprint)
 {
@@ -46,22 +264,36 @@ void URigVMEditorBlueprintLibrary::RequestAutoVMRecompilation(URigVMBlueprint* I
 	InBlueprint->RequestAutoVMRecompilation();
 }
 
-URigVMGraph* URigVMEditorBlueprintLibrary::GetModel(URigVMBlueprint* InBlueprint)
+namespace UE::RigVMEditor::Private
 {
-	if(InBlueprint == nullptr)
+	IRigVMEditorAssetInterface* FindEditorAsset(UObject* InAsset)
 	{
-		return nullptr;
+		// A Blueprint Independent rig from the Content Browser or an asset picker is the runtime asset, and a Blueprint rig
+		// can arrive as its generated class; in both cases the graph lives in the editor asset.
+		if (IRigVMRuntimeAssetInterface* RuntimeAsset = Cast<IRigVMRuntimeAssetInterface>(InAsset))
+		{
+			return Cast<IRigVMEditorAssetInterface>(RuntimeAsset->GetEditorOnlyData());
+		}
+		return Cast<IRigVMEditorAssetInterface>(InAsset);
 	}
-	return InBlueprint->GetDefaultModel();
 }
 
-URigVMController* URigVMEditorBlueprintLibrary::GetController(URigVMBlueprint* InBlueprint)
+URigVMGraph* URigVMEditorBlueprintLibrary::GetModel(UObject* InBlueprint)
 {
-	if(InBlueprint == nullptr)
+	if (const IRigVMEditorAssetInterface* EditorAsset = UE::RigVMEditor::Private::FindEditorAsset(InBlueprint))
 	{
-		return nullptr;
+		return EditorAsset->GetDefaultModel();
 	}
-	return InBlueprint->GetController();
+	return nullptr;
+}
+
+URigVMController* URigVMEditorBlueprintLibrary::GetController(UObject* InBlueprint)
+{
+	if (const IRigVMEditorAssetInterface* EditorAsset = UE::RigVMEditor::Private::FindEditorAsset(InBlueprint))
+	{
+		return EditorAsset->GetController();
+	}
+	return nullptr;
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssets()
@@ -77,35 +309,51 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsByClass(TSubcla
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithBlueprintFilter_ForBlueprint(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMBlueprintFilterDynamic InBlueprintFilter)
 {
-	return LoadAssetsWithAssetDataAndBlueprintFilters(InClass, FRigVMAssetDataFilter(), FRigVMBlueprintFilter::CreateLambda(
-		[InBlueprintFilter](const URigVMBlueprint* Blueprint, const TArray<FRigVMBlueprintLoadLogEntry>& LogEntries) -> bool
-		{
-			return InBlueprintFilter.Execute(Blueprint, LogEntries);
-		})
-	);
+	if (!InBlueprintFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithBlueprintFilter"),
+			TEXT("blueprint filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithAssetDataAndBlueprintFilters(
+		InClass,
+		FRigVMAssetDataFilter(),
+		UE::RigVMEditor::Private::MakeBlueprintFilter(InBlueprintFilter));
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataFilter_ForBlueprint(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMAssetDataFilterDynamic InAssetDataFilter)
 {
-	return LoadAssetsWithAssetDataAndBlueprintFilters(InClass, FRigVMAssetDataFilter::CreateLambda(
-		[InAssetDataFilter](const FAssetData& AssetData) -> bool
-		{
-			return InAssetDataFilter.Execute(AssetData);
-		}),
-		FRigVMBlueprintFilter()
-	);
+	if (!InAssetDataFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataFilter"),
+			TEXT("asset data filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithAssetDataAndBlueprintFilters(
+		InClass,
+		UE::RigVMEditor::Private::MakeAssetDataFilter(InAssetDataFilter),
+		FRigVMBlueprintFilter());
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithNodeFilter_ForBlueprint(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMNodeFilterDynamic InNodeFilter)
 {
-	return LoadAssetsWithNodeFilter(InClass, FRigVMNodeFilter::CreateLambda(
-		[InNodeFilter](const URigVMBlueprint* Blueprint, const URigVMNode* Node) -> bool
-		{
-			return InNodeFilter.Execute(Blueprint, Node);
-		})
-	);
+	if (!InNodeFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithNodeFilter"),
+			TEXT("node filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithNodeFilter(
+		InClass,
+		UE::RigVMEditor::Private::MakeNodeFilter(InNodeFilter));
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithNodeFilter(
@@ -120,20 +368,26 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 	FRigVMAssetDataFilterDynamic InAssetDataFilter,
 	FRigVMBlueprintFilterDynamic InBlueprintFilter)
 {
-	return LoadAssetsWithAssetDataAndBlueprintFilters(InClass,
-		FRigVMAssetDataFilter::CreateLambda(
-		[InAssetDataFilter](const FAssetData& AssetData) -> bool
-			{
-				return InAssetDataFilter.Execute(AssetData);
-			}
-		),
-		FRigVMBlueprintFilter::CreateLambda(
-		[InBlueprintFilter](const URigVMBlueprint* Blueprint, const TArray<FRigVMBlueprintLoadLogEntry>& LogEntries) -> bool
-			{
-				return InBlueprintFilter.Execute(Blueprint, LogEntries);
-			}
-		)
-	);
+	if (!InAssetDataFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataAndBlueprintFilters"),
+			TEXT("asset data filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	if (!InBlueprintFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataAndBlueprintFilters"),
+			TEXT("blueprint filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithAssetDataAndBlueprintFilters(
+		InClass,
+		UE::RigVMEditor::Private::MakeAssetDataFilter(InAssetDataFilter),
+		UE::RigVMEditor::Private::MakeBlueprintFilter(InBlueprintFilter));
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAndBlueprintFilters(
@@ -142,7 +396,8 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 	FRigVMBlueprintFilter InBlueprintFilter
 )
 {
-	TArray<FAssetData> AssetDataList = GetAssetsWithFilter(InClass, InAssetDataFilter);
+	UE::RigVMEditor::Private::FScopedFilterScriptMessages FilterScriptMessages;
+	TArray<FAssetData> AssetDataList = UE::RigVMEditor::Private::GetAssetsWithFilter(InClass, InAssetDataFilter, FilterScriptMessages);
 
 	const int32 NumAssets = AssetDataList.Num();
 
@@ -154,7 +409,8 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 
 		for(int32 Index = 0; Index < NumAssets; Index++)
 		{
-			if (LoadAssetsTask.ShouldCancel())
+			const bool bShouldStop = LoadAssetsTask.ShouldCancel() || FilterScriptMessages.HasError();
+			if (bShouldStop)
 			{
 				break;
 			}
@@ -162,8 +418,8 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 			const FAssetData& AssetData = AssetDataList[Index];
 			LoadAssetsTask.EnterProgressFrame(1, FText::FromName(AssetData.PackageName));		
 
-			static constexpr TCHAR Format[] = TEXT("[%d/%d]: %s -> %s");
-			UE_LOG(LogRigVM, Display, Format, Index, NumAssets, *AssetData.AssetName.ToString(), *AssetData.PackageName.ToString())
+			static constexpr ANSICHAR Format[] = "[%d/%d]: %ls -> %ls";
+			UE_LOGF(LogRigVM, Display, Format, Index, NumAssets, *AssetData.AssetName.ToString(), *AssetData.PackageName.ToString())
 
 			// completely ignore exceptions during this scope
 			FScopedScriptExceptionHandler ScopedScriptExceptionHandler([](ELogVerbosity::Type Verbosity, const TCHAR* ErrorMessage, const TCHAR* StackMessage)
@@ -222,7 +478,7 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 			{
 				if(InBlueprintFilter.IsBound())
 				{
-					if(InBlueprintFilter.Execute(Blueprint, LogEntries))
+					if(FilterScriptMessages.Execute(InBlueprintFilter, Blueprint, LogEntries))
 					{
 						LoadedAssets.Add(Blueprint);
 					}
@@ -250,23 +506,40 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMAssetDataFilterDynamic InAssetDataFilter,
 	FRigVMNodeFilterDynamic InNodeFilter)
 {
-	return LoadAssetsWithAssetDataAndNodeFilters(InClass,
-		FRigVMAssetDataFilter::CreateLambda(
-		[InAssetDataFilter](const FAssetData& AssetData) -> bool
-		{
-			return InAssetDataFilter.Execute(AssetData);
-		}),
-		FRigVMNodeFilter::CreateLambda(
-		[InNodeFilter](const URigVMBlueprint* Blueprint, const URigVMNode* Node) -> bool
-		{
-			return InNodeFilter.Execute(Blueprint, Node);
-		})
-	);
+	if (!InAssetDataFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataAndNodeFilters"),
+			TEXT("asset data filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	if (!InNodeFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("LoadAssetsWithAssetDataAndNodeFilters"),
+			TEXT("node filter"));
+		return TArray<URigVMBlueprint*>();
+	}
+
+	return LoadAssetsWithAssetDataAndNodeFilters(
+		InClass,
+		UE::RigVMEditor::Private::MakeAssetDataFilter(InAssetDataFilter),
+		UE::RigVMEditor::Private::MakeNodeFilter(InNodeFilter));
 }
 
 TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAndNodeFilters(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMAssetDataFilter InAssetDataFilter, FRigVMNodeFilter InNodeFilter)
 {
+	// When InNodeFilter is unbound, pass an unbound blueprint filter, so every loaded blueprint is kept
+	if (!InNodeFilter.IsBound())
+	{
+		return LoadAssetsWithAssetDataAndBlueprintFilters(
+			InClass,
+			InAssetDataFilter,
+			FRigVMBlueprintFilter());
+	}
+
 	return LoadAssetsWithAssetDataAndBlueprintFilters(InClass, InAssetDataFilter, FRigVMBlueprintFilter::CreateLambda(
 		[InNodeFilter](const URigVMBlueprint* Blueprint, const TArray<FRigVMBlueprintLoadLogEntry>& LogEntries) -> bool
 		{
@@ -276,15 +549,20 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 			{
 				NumNodes += Model->GetNodes().Num();
 			}
+			UE::RigVMEditor::Private::FScopedFilterScriptMessages NodeFilterScriptMessages;
 			FScopedSlowTask FilterNodesTask(static_cast<float>(NumNodes), LOCTEXT("FilteringNodes", "Filtering Nodes"));
 			for(const URigVMGraph* Model : Models)
 			{
 				for(const URigVMNode* Node : Model->GetNodes())
 				{
 					FilterNodesTask.EnterProgressFrame(1);		
-					if(InNodeFilter.Execute(Blueprint, Node))
+					if(NodeFilterScriptMessages.Execute(InNodeFilter, Blueprint, Node))
 					{
 						return true;
+					}
+					if (NodeFilterScriptMessages.HasError())
+					{
+						return false;
 					}
 				}
 			}
@@ -296,77 +574,156 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter_ForBlueprint(
 	TSubclassOf<URigVMBlueprint> InClass, FRigVMAssetDataFilterDynamic InAssetDataFilter)
 {
-	return GetAssetsWithFilter(InClass, FRigVMAssetDataFilter::CreateLambda(
-		[InAssetDataFilter](const FAssetData& AssetData) -> bool
-		{
-			return InAssetDataFilter.Execute(AssetData);
-		})
-	);
+	if (!InAssetDataFilter.IsBound())
+	{
+		UE::RigVMEditor::Private::RaiseUnboundFilterError(
+			TEXT("GetAssetsWithFilter"),
+			TEXT("asset data filter"));
+		return TArray<FAssetData>();
+	}
+
+	return GetAssetsWithFilter(
+		InClass,
+		UE::RigVMEditor::Private::MakeAssetDataFilter(InAssetDataFilter));
 }
 
 TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 		UClass* InClass,
 		FRigVMAssetDataFilter InAssetDataFilter)
 {
-	FARFilter Filter;
-	if(InClass == nullptr)
+	UE::RigVMEditor::Private::FScopedFilterScriptMessages FilterScriptMessages;
+	return UE::RigVMEditor::Private::GetAssetsWithFilter(InClass, InAssetDataFilter, FilterScriptMessages);
+}
+
+TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UObject* InAsset, const FString& InNewPackagePath)
+{
+	// Use the editor asset of a runtime asset, so both asset types generate the same script
+	IRigVMEditorAssetInterface* EditorAsset = UE::RigVMEditor::Private::FindEditorAsset(InAsset);
+	if (!EditorAsset)
 	{
-		for (TObjectIterator<UClass> It; It; ++It)
-		{
-			UClass* Class = *It;
+		const FString ErrorMessage = InAsset ?
+			FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' is neither an editor asset nor a runtime asset that holds one."), *InAsset->GetPathName()) :
+			FString(TEXT("GeneratePythonCommandsFromAsset: the asset is null."));
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(ErrorMessage);
 
-			// Skip abstract and non-blueprintable classes if needed
-			if (Class->HasAnyClassFlags(CLASS_Abstract))
-			{
-				continue;
-			}
-
-			if (Class->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
-			{
-				Filter.ClassPaths.Add(Class->GetClassPathName());
-			}
-			else if (Class->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
-			{
-				Filter.ClassPaths.Add(Class->GetClassPathName());
-			}
-			else if (Class->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
-			{
-				Filter.ClassPaths.Add(Class->GetClassPathName());
-			}
-		}
+		return TArray<FString>();
 	}
-	else
+	const UObject* EditorAssetObject = EditorAsset->GetObject();
+
+	static constexpr TCHAR AutoVMRecompileVariableName[] = TEXT("auto_vm_recompile");
+	static constexpr TCHAR VariablesBeforeScriptVariableName[] = TEXT("variables_before_script");
+	static constexpr TCHAR RestoreVariablesFunctionName[] = TEXT("restore_variables_before_script");
+	static constexpr TCHAR ScriptVariablesExpression[] = TEXT("(lambda: None).__builtins__['locals']()");
+	const TCHAR* AssetVariableName = RigVMPythonUtils::ScriptVariableNames::Asset;
+	const UClass* AssetClass = EditorAssetObject->GetClass();
+	const FString SetAutoVMRecompilePythonName = UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, SetAutoVMRecompile);
+
+	constexpr bool bCreateAsset = true;
+	const TArray<FString> ContextCommands = EditorAsset->GeneratePythonContextCommands(InNewPackagePath, bCreateAsset);
+
+	// Refuse an asset type without context commands, so the script never uses the asset variable without defining it
+	if (ContextCommands.IsEmpty())
 	{
-		if (!InClass->IsChildOf(URigVMBlueprint::StaticClass()) &&
-			!InClass->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
-		{
-			return TArray<FAssetData>();
-		}
-		
-		Filter.ClassPaths.Add(InClass->GetClassPathName());
-	}
-
-
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
-	// Collect a full list of assets with the specified class
-	TArray<FAssetData> AssetDataList;
-	AssetRegistryModule.Get().GetAssets(Filter, AssetDataList);
-
-	if(InAssetDataFilter.IsBound())
-	{
-		TArray<FAssetData> FilteredAssetDataList;
-		for(const FAssetData& AssetData : AssetDataList)
-		{
-			if(InAssetDataFilter.Execute(AssetData))
-			{
-				FilteredAssetDataList.Add(AssetData);
-			}			
-		}
-		Swap(FilteredAssetDataList, AssetDataList);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GeneratePythonCommandsFromAsset: '%s' does not support Python script generation."), *EditorAssetObject->GetPathName()));
+		return TArray<FString>();
 	}
 
-	return AssetDataList;
+	static constexpr int32 PythonIndentWidth = 4;
+	TArray<FString> Commands;
+	const auto AddIndentedCommand = [&Commands](const int32 InIndentDepth, const FString& InCommand)
+	{
+		const FString Indent = FString::ChrN(InIndentDepth * PythonIndentWidth, TEXT(' '));
+		Commands.Add(Indent + InCommand.Replace(TEXT("\n"), *(TEXT("\n") + Indent)));
+	};
+
+	// Copy the variables before the first command, and restore them in the outer finally block, so a variable of the script doesn't hold the asset after the script ends, also after an exception.
+	// When the script runs with a separate locals dict, its variables are stored there, so read the variables with the locals builtin.
+	// Read locals from the __builtins__ of a lambda, so a console variable named locals can't replace it.
+	// The copy and the restore don't look up another builtin name, so a console variable named like a builtin, such as dict or __import__, can't replace one.
+	Commands.Add(FString::Printf(TEXT("%s = {**%s}"), VariablesBeforeScriptVariableName, ScriptVariablesExpression));
+	Commands.Add(TEXT("try:"));
+	for (const FString& ContextCommand : ContextCommands)
+	{
+		AddIndentedCommand(1, ContextCommand);
+	}
+
+	// Turn auto recompile off around the asset's commands, so the VM compiles once after the last command
+	AddIndentedCommand(1, FString::Printf(TEXT("%s = %s.%s()"),
+		AutoVMRecompileVariableName,
+		AssetVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetAutoVMRecompile)));
+	AddIndentedCommand(1, FString::Printf(TEXT("%s.%s(False)"), AssetVariableName, *SetAutoVMRecompilePythonName));
+
+	// Record the changes of every command in one transaction, which the finally block below cancels, so the undo history doesn't hold the new asset
+	static constexpr TCHAR TransactionIndexVariableName[] = TEXT("transaction_index");
+	const FString SystemLibraryPythonName = RigVMPythonUtils::ClassToPythonName(UKismetSystemLibrary::StaticClass());
+	AddIndentedCommand(1, FString::Printf(TEXT("%s = %s.%s('', '%s', %s)"),
+		TransactionIndexVariableName,
+		*SystemLibraryPythonName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, BeginTransaction),
+		*InNewPackagePath,
+		AssetVariableName));
+
+	const TCHAR* LibraryControllerVariableName = RigVMPythonUtils::ScriptVariableNames::LibraryController;
+	AddIndentedCommand(1, FString::Printf(TEXT("%s.%s('%s')"),
+		LibraryControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, OpenUndoBracket),
+		*InNewPackagePath));
+
+	// Run the asset's commands in a try block, and close the undo bracket, cancel the transaction and restore auto recompile in its finally block, so these also run after an exception in a command
+	AddIndentedCommand(1, TEXT("try:"));
+
+	const TArray<FString> AssetCommands = EditorAsset->GeneratePythonCommands();
+	for (const FString& AssetCommand : AssetCommands)
+	{
+		AddIndentedCommand(2, AssetCommand);
+	}
+
+	// When the asset has no commands, add a pass statement, so the try block is valid Python
+	if (AssetCommands.IsEmpty())
+	{
+		AddIndentedCommand(2, TEXT("pass"));
+	}
+
+	AddIndentedCommand(1, TEXT("finally:"));
+	AddIndentedCommand(2, FString::Printf(TEXT("%s.%s()"),
+		LibraryControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, CloseUndoBracket)));
+
+	// Cancel the transaction when the script began it, which keeps the changes and removes the transaction from the undo history.
+	// When the script runs inside another transaction, its index is above 0 and canceling would remove that transaction too, so end it instead.
+	AddIndentedCommand(2, FString::Printf(TEXT("if %s == 0:"), TransactionIndexVariableName));
+	AddIndentedCommand(3, FString::Printf(TEXT("%s.%s(%s)"),
+		*SystemLibraryPythonName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, CancelTransaction),
+		TransactionIndexVariableName));
+	AddIndentedCommand(2, FString::Printf(TEXT("elif %s > 0:"), TransactionIndexVariableName));
+	AddIndentedCommand(3, FString::Printf(TEXT("%s.%s()"),
+		*SystemLibraryPythonName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, EndTransaction)));
+	AddIndentedCommand(2, FString::Printf(TEXT("%s.%s(%s)"),
+		AssetVariableName,
+		*SetAutoVMRecompilePythonName,
+		AutoVMRecompileVariableName));
+
+	AddIndentedCommand(1, FString::Printf(TEXT("%s.%s()"),
+		AssetVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, RecompileVMIfRequired)));
+
+	// Remove each variable the script added, then restore each one it overwrote, so the scope the script ran in holds what it held before.
+	// The function reads the scope and the copy from default arguments, which are evaluated once where the function is defined.
+	// So a copy of the same name from before the script doesn't break the restore.
+	Commands.Add(TEXT("finally:"));
+	AddIndentedCommand(1, FString::Printf(TEXT("def %s(script_variables=%s, variables_before=%s):"),
+		RestoreVariablesFunctionName,
+		ScriptVariablesExpression,
+		VariablesBeforeScriptVariableName));
+	AddIndentedCommand(2, TEXT("for name in {*script_variables}.difference(variables_before):"));
+	AddIndentedCommand(3, TEXT("del script_variables[name]"));
+	AddIndentedCommand(2, TEXT("script_variables.update(variables_before)"));
+	AddIndentedCommand(1, FString::Printf(TEXT("%s()"), RestoreVariablesFunctionName));
+
+	return Commands;
 }
 
 FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG

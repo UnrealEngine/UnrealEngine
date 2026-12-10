@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,11 +45,11 @@ struct FAvaGizmoComponentPrimitiveValues
 	UPROPERTY()
 	bool bAffectDistanceFieldLighting = true;
 
-	/** Controls whether the primitive should influence indirect lighting. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays. */
 	UPROPERTY()
 	bool bAffectDynamicIndirectLighting = true;
 
-	/** Controls whether the primitive should affect indirect lighting when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
 	UPROPERTY()
 	bool bAffectIndirectLightingWhileHidden = true;
 

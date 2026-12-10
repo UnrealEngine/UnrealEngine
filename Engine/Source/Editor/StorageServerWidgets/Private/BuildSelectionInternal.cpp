@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuildSelectionInternal.h"
 #include "Misc/Paths.h"
+
+DEFINE_LOG_CATEGORY(LogBuildSelection);
 
 namespace UE::BuildSelection::Internal
 {
@@ -49,4 +52,4 @@ bool ReadSetting(const FStringView InKeyName, FString& OutValue)
 	return ReadSetting(TEXT(""), InKeyName, OutValue);
 }
 
-} // namespace UE::Zen::Build
+} // namespace UE::BuildSelection::Internal

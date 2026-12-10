@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRigVMExecutionStackView.h"
 #include "Widgets/Layout/SBorder.h"
@@ -13,6 +14,7 @@
 #include "RigVMBlueprintGeneratedClass.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "DetailLayoutBuilder.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -137,6 +139,11 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 			InStackEntry->EntryType == ERigStackEntry::Callable
 		) ? EVisibility::Visible : EVisibility::Collapsed;
 
+	// Collapsed rather than tinted when interpreted: unlike the Module Hierarchy's dedicated
+	// column, this shares a row with the label, so a bolt on every instruction would be noise.
+	const EVisibility NativizedVisibility =
+		InStackEntry->bIsNativized ? EVisibility::Visible : EVisibility::Collapsed;
+
 	STableRow<TSharedPtr<FRigStackEntry>>::Construct(
 		STableRow<TSharedPtr<FRigStackEntry>>::FArguments()
 		.Content()
@@ -168,7 +175,21 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 					SNew(SImage)
 					.Image(Icon)
 				]
-				
+
+				+ SHorizontalBox::Slot()
+				.MaxWidth(16.f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+					.Visibility(NativizedVisibility)
+					.Image(FAppStyle::Get().GetBrush("Icons.Event"))
+					.ColorAndOpacity(FStyleColors::AccentYellow)
+					.DesiredSizeOverride(FVector2D(16, 16))
+					.ToolTipText(LOCTEXT("NativizedInstructionTooltip", "This instruction runs nativized C++ rather than the bytecode VM."))
+				]
+
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.f)
 				.AutoWidth()
@@ -384,7 +405,6 @@ void SRigVMExecutionStackView::OnSelectionChanged(TSharedPtr<FRigStackEntry> Sel
 	{
 		if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.GetWeakObjectPtr().Pin())
 		{
-			IRigVMEditorAssetInterface* RigVMBlueprint = WeakRigVMBlueprint.Get();
 			URigVMHost* Host = PreviouslyDebuggedHost.Get();
 			if (Host == nullptr || Host->GetVM() == nullptr)
 			{
@@ -424,7 +444,13 @@ void SRigVMExecutionStackView::OnSelectionChanged(TSharedPtr<FRigStackEntry> Sel
 
 			for (const TPair< URigVMGraph*, TArray<FName> >& Pair : SelectedNodesPerGraph)
 			{
-				RigVMBlueprint->GetOrCreateController(Pair.Key)->SetNodeSelection(Pair.Value);
+				// Select through the asset that holds the graph, so a node of a function from another asset is selected in that asset.
+				IRigVMEditorAssetInterface* GraphAsset = Pair.Key->GetImplementingOuter<IRigVMEditorAssetInterface>();
+				URigVMController* Controller = GraphAsset ? GraphAsset->GetOrCreateController(Pair.Key) : nullptr;
+				if (Controller)
+				{
+					Controller->SetNodeSelection(Pair.Value);
+				}
 			}
 		}
 	}
@@ -848,7 +874,10 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 
 		for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 		{
-			TSharedPtr<FRigStackEntry>& NewEntry = InstructionToEntry.FindChecked(InstructionIndex); 
+			TSharedPtr<FRigStackEntry>& NewEntry = InstructionToEntry.FindChecked(InstructionIndex);
+			// Both label modes above funnel through here, so the flag is set once for either.
+			NewEntry->bIsNativized = URigVMHost::IsNativizationEnabled() && InVM && InVM->IsNativizedInstruction(InstructionIndex);
+
 			if (BlockIndexPerInstruction[InstructionIndex] != INDEX_NONE)
 			{
 				BlockToEntry.FindChecked(Blocks[BlockIndexPerInstruction[InstructionIndex]])->Children.Add(NewEntry);
@@ -1223,6 +1252,11 @@ void SRigVMExecutionStackView::HandleFocusOnSelectedGraphNode()
 
 void SRigVMExecutionStackView::HandleGoToInstruction()
 {
+	if (InstructionToEntry.IsEmpty())
+	{
+		return;
+	}
+
 	// figure out the current instruction's index
 	int32 Index = 0;
 	TArray<TSharedPtr<FRigStackEntry>> SelectedItems = TreeView->GetSelectedItems();
@@ -1233,16 +1267,19 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 			Index = SelectedItems[0]->SubjectIndex;
 		}
 	}
-	
+
 	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
-	
+
 	SWindow::FArguments WindowArguments;
 	WindowArguments.ScreenPosition(MouseCursorLocation);
 	WindowArguments.AutoCenter(EAutoCenter::None);
 	WindowArguments.FocusWhenFirstShown(true);
 
 	TSharedPtr<SNumericEntryBox<int32>> NumericBox;
-	const TSharedRef<SCustomDialog> OptionsDialog = SNew(SCustomDialog)
+	TSharedPtr<SCustomDialog> OptionsDialog;
+	bool bConfirmed = false;
+
+	SAssignNew(OptionsDialog, SCustomDialog)
 	.Title(FText(LOCTEXT("GoToInstructionDialog", "Go to...")))
 	.WindowArguments(WindowArguments)
 	.Content()
@@ -1255,29 +1292,77 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 		[
 			SAssignNew(NumericBox, SNumericEntryBox<int32>)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.Value(Index)
+			.Value_Lambda([&Index]()
+			{
+				return TOptional<int32>(Index);
+			})
 			.MinDesiredValueWidth(250)
 			.MinValue(0)
-			.MaxValue(RootEntries.Num() - 1)
-			.OnValueChanged_Lambda([&Index](const int32& InIndex)
+			.MaxValue(InstructionToEntry.Num() - 1)
+			.OnValueChanged_Lambda([&Index](int32 InIndex)
 			{
 				Index = InIndex;
+			})
+			.OnValueCommitted_Lambda([&Index, &bConfirmed, &OptionsDialog](int32 InIndex, ETextCommit::Type InCommitType)
+			{
+				Index = InIndex;
+
+				if (InCommitType == ETextCommit::OnEnter && OptionsDialog.IsValid())
+				{
+					bConfirmed = true;
+					OptionsDialog->RequestDestroyWindow();
+				}
 			})
 			.IsEnabled(true)
 		]
 	]
 	.Buttons({
-		SCustomDialog::FButton(LOCTEXT("OK", "OK")),
-		SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
+		SCustomDialog::FButton(LOCTEXT("OK", "OK"), FSimpleDelegate(), SCustomDialog::EButtonRole::Confirm),
+		SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"), FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel)
 	});
+
+	OptionsDialog->SetGetWidgetToFocusOnActivate(FGetFocusWidget::CreateLambda([NumericBox]() -> TSharedPtr<SWidget>
+	{
+		return NumericBox;
+	}));
 
 	if(OptionsDialog->ShowModal() == 0)
 	{
-		if (const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(Index))
+		bConfirmed = true;
+	}
+
+	if(!bConfirmed)
+	{
+		return;
+	}
+
+	Index = FMath::Clamp(Index, 0, InstructionToEntry.Num() - 1);
+
+	if (const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(Index))
+	{
+		ExpandParentEntries(*EntryPtr);
+		TreeView->SetSelection(*EntryPtr);
+		TreeView->RequestScrollIntoView(*EntryPtr);
+	}
+}
+
+void SRigVMExecutionStackView::ExpandParentEntries(const TSharedPtr<FRigStackEntry>& InEntry)
+{
+	TMap<TSharedPtr<FRigStackEntry>, TSharedPtr<FRigStackEntry>> EntryToParent;
+	EntryToParent.Reserve(AllEntries.Num());
+	for (const TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+	{
+		for (const TSharedPtr<FRigStackEntry>& Child : Entry->Children)
 		{
-			TreeView->SetSelection(*EntryPtr);
-			TreeView->SetScrollOffset(static_cast<float>(FMath::Max(Index-5, 0)));
+			EntryToParent.Add(Child, Entry);
 		}
+	}
+
+	TSharedPtr<FRigStackEntry> Parent = EntryToParent.FindRef(InEntry);
+	for (int32 Depth = 0; Parent.IsValid() && Depth < AllEntries.Num(); Depth++)
+	{
+		TreeView->SetItemExpansion(Parent, true);
+		Parent = EntryToParent.FindRef(Parent);
 	}
 }
 
@@ -1586,40 +1671,44 @@ void SRigVMExecutionStackView::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 
 void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, const FName& InEventName)
 {
-	auto HandleHostInitializedEventLambda = [this, InHost, InEventName]
+	TWeakObjectPtr<URigVMHost> WeakHost(InHost);
+	auto HandleHostInitializedEventLambda = [this, WeakHost, InEventName]
 	{
-		TGuardValue<bool> SuspendControllerSelection(bSuspendControllerSelection, true);
-
-		RefreshTreeView(InHost->GetVM(), &InHost->GetRigVMExtendedExecuteContext(), true);
-		OnSelectionChanged(TSharedPtr<FRigStackEntry>(), ESelectInfo::Direct);
-
-		for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+		if (TStrongObjectPtr<URigVMHost> Host = WeakHost.Pin())
 		{
-			for (TSharedPtr<FRigStackEntry>& Child : Entry->Children)
+			TGuardValue<bool> SuspendControllerSelection(bSuspendControllerSelection, true);
+
+			RefreshTreeView(Host->GetVM(), &Host->GetRigVMExtendedExecuteContext(), true);
+			OnSelectionChanged(TSharedPtr<FRigStackEntry>(), ESelectInfo::Direct);
+
+			for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 			{
-				if (Child->EntryType == ERigStackEntry::Warning || Child->EntryType == ERigStackEntry::Error || Child->EntryType == ERigStackEntry::Info)
+				for (TSharedPtr<FRigStackEntry>& Child : Entry->Children)
 				{
-					TreeView->SetItemExpansion(Entry, true);
-					break;
+					if (Child->EntryType == ERigStackEntry::Warning || Child->EntryType == ERigStackEntry::Error || Child->EntryType == ERigStackEntry::Info)
+					{
+						TreeView->SetItemExpansion(Entry, true);
+						break;
+					}
 				}
 			}
-		}
 
-		if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
-		{
-			InHost->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
-			OnHostInitializedHandle.Reset();
-
-			if (FRigVMEditorAssetInterfacePtr RigBlueprint = Editor->GetRigVMAssetInterface())
+			if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 			{
-				TArray<URigVMGraph*> Models = RigBlueprint->GetAllModels();
-				for (URigVMGraph* Model : Models)
+				Host->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
+				OnHostInitializedHandle.Reset();
+
+				if (FRigVMEditorAssetInterfacePtr RigBlueprint = Editor->GetRigVMAssetInterface())
 				{
-					for (URigVMNode* ModelNode : Model->GetNodes())
+					TArray<URigVMGraph*> Models = RigBlueprint->GetAllModels();
+					for (URigVMGraph* Model : Models)
 					{
-						if (ModelNode->IsSelected())
+						for (URigVMNode* ModelNode : Model->GetNodes())
 						{
-							HandleModifiedEvent(ERigVMGraphNotifType::NodeSelected, Model, ModelNode);
+							if (ModelNode->IsSelected())
+							{
+								HandleModifiedEvent(ERigVMGraphNotifType::NodeSelected, Model, ModelNode);
+							}
 						}
 					}
 				}
@@ -1639,84 +1728,88 @@ void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, co
 
 void SRigVMExecutionStackView::HandleHostExecutedEvent(URigVMHost* InHost, const FName& InEventName)
 {
-	auto HandleHostExecutedEventLambda = [this, InHost, InEventName]()
+	TWeakObjectPtr<URigVMHost> WeakHost(InHost);
+	auto HandleHostExecutedEventLambda = [this, WeakHost, InEventName]()
 	{
-		for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+		if (TStrongObjectPtr<URigVMHost> Host = WeakHost.Pin())
 		{
-			Entry->ShowAsFadedOut.Reset();
-			Entry->VisitedCountText.Reset();
-			Entry->DurationText.Reset();
-		}
-
-		if (WeakRigVMBlueprint.IsValid())
-		{
-			IRigVMEditorAssetInterface* Blueprint = WeakRigVMBlueprint.Get();
-			check(Blueprint);
-			
-			if(Blueprint->GetRigGraphDisplaySettings().bShowNodeRunCounts)
+			for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 			{
-				if(URigVM* VM = InHost->GetVM())
+				Entry->ShowAsFadedOut.Reset();
+				Entry->VisitedCountText.Reset();
+				Entry->DurationText.Reset();
+			}
+
+			if (WeakRigVMBlueprint.IsValid())
+			{
+				IRigVMEditorAssetInterface* Blueprint = WeakRigVMBlueprint.Get();
+				check(Blueprint);
+			
+				if(Blueprint->GetRigGraphDisplaySettings().bShowNodeRunCounts)
 				{
-					for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+					if(URigVM* VM = Host->GetVM())
 					{
-						if(Entry->EntryType == ERigStackEntry::Instruction)
+						for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 						{
-							const int32 Count = VM->GetInstructionVisitedCount(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
-							if(Count > 0)
+							if(Entry->EntryType == ERigStackEntry::Instruction)
 							{
-								Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
+								const int32 Count = VM->GetInstructionVisitedCount(Host->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+								if(Count > 0)
+								{
+									Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
+								}
+								else
+								{
+									Entry->ShowAsFadedOut = true;
+								}
 							}
-							else
+							else if(Entry->EntryType == ERigStackEntry::Callable)
 							{
-								Entry->ShowAsFadedOut = true;
-							}
-						}
-						else if(Entry->EntryType == ERigStackEntry::Callable)
-						{
-							const int32 Count = VM->GetCallableVisitedCount(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
-							if(Count > 0)
-							{
-								Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
-							}
-							else
-							{
-								Entry->ShowAsFadedOut = true;
+								const int32 Count = VM->GetCallableVisitedCount(Host->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+								if(Count > 0)
+								{
+									Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
+								}
+								else
+								{
+									Entry->ShowAsFadedOut = true;
+								}
 							}
 						}
 					}
 				}
-			}
 
-			if(Blueprint->GetVMRuntimeSettings().bEnableProfiling)
-			{
-				if(URigVM* VM = InHost->GetVM())
+				if(Blueprint->GetVMRuntimeSettings().bEnableProfiling)
 				{
-					for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+					if(URigVM* VM = Host->GetVM())
 					{
-						if(Entry->EntryType == ERigStackEntry::Instruction)
+						for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 						{
-							const double CurrentMicroSeconds = VM->GetInstructionMicroSeconds(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
-							Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
-							if(Entry->MicroSeconds > 0.0)
+							if(Entry->EntryType == ERigStackEntry::Instruction)
 							{
-								Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
+								const double CurrentMicroSeconds = VM->GetInstructionMicroSeconds(Host->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+								Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
+								if(Entry->MicroSeconds > 0.0)
+								{
+									Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
+								}
+								else
+								{
+									Entry->ShowAsFadedOut = true;
+								}
 							}
-							else
+							else if(Entry->EntryType == ERigStackEntry::Callable)
 							{
-								Entry->ShowAsFadedOut = true;
-							}
-						}
-						else if(Entry->EntryType == ERigStackEntry::Callable)
-						{
-							const double CurrentMicroSeconds = VM->GetCallableMicroSeconds(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
-							Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
-							if(Entry->MicroSeconds > 0.0)
-							{
-								Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
-							}
-							else
-							{
-								Entry->ShowAsFadedOut = true;
+								const double CurrentMicroSeconds = VM->GetCallableMicroSeconds(Host->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+								Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
+								if(Entry->MicroSeconds > 0.0)
+								{
+									Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
+								}
+								else
+								{
+									Entry->ShowAsFadedOut = true;
+								}
 							}
 						}
 					}
@@ -1778,7 +1871,7 @@ void SRigVMExecutionStackView::HandleItemMouseDoubleClick(TSharedPtr<FRigStackEn
 						const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeaderFromHash(Callable->Name.ToString());
 						if (Header.IsValid())
 						{
-							if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
+							if (URigVMLibraryNode* LibraryNode = Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
 							{
 								Subject = LibraryNode->GetEntryNode();
 							}

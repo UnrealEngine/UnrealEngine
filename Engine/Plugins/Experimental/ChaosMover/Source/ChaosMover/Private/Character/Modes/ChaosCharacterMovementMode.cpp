@@ -1,22 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/Character/Modes/ChaosCharacterMovementMode.h"
 
-#include "Character/ChaosCharacterSimUtils.h"
 #include "Chaos/Character/CharacterGroundConstraintSettings.h"
 #include "Chaos/ContactModification.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
-#include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Math/UnitConversion.h"
-#include "MoveLibrary/FloorQueryUtils.h"
-#include "MoveLibrary/MovementUtils.h"
-#include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterMovementMode)
@@ -90,22 +86,8 @@ void UChaosCharacterMovementMode::ClearQueryRadiusOverride()
 			return;
 		}
 	}
-	
+
 	QueryRadius = GetDefault<UChaosCharacterMovementMode>(GetClass())->QueryRadius;
-}
-
-void UChaosCharacterMovementMode::PreSimulationTick_Async(FChaosMoverPreSimContext& Context)
-{
-	UE::ChaosMover::ProcessCharacterInputs(Context);
-	UE::ChaosMover::UpdateCurrentFloor(Context, *this);
-}
-
-void UChaosCharacterMovementMode::PostSimulationTick_Async(FChaosMoverPostSimContext& Context)
-{
-	check(Simulation);
-	UE::ChaosMover::ReconcileParticleVelocity(Context, this);
-	UE::ChaosMover::ApplyGroundAndWaterResults(Context, this);
-	UE::ChaosMover::ConfigureCharacterGroundConstraint(Context, this, this);
 }
 
 void UChaosCharacterMovementMode::UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const
@@ -132,7 +114,7 @@ float UChaosCharacterMovementMode::GetMaxSpeed() const
 	{
 		return MaxSpeedOverride.GetValue();
 	}
-	else if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
+	if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
 	{
 		return SharedSettingsStrongPtr->MaxSpeed;
 	}
@@ -157,11 +139,11 @@ float UChaosCharacterMovementMode::GetAcceleration() const
 	{
 		return AccelerationOverride.GetValue();
 	}
-	else if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
+	if (TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin())
 	{
 		return SharedSettingsStrongPtr->Acceleration;
 	}
-	
+
 	UE_LOGF(LogChaosMover, Warning, "Invalid acceleration on ChaosCharacterMoverComponent");
 	return 0.0f;
 }
@@ -187,15 +169,7 @@ void UChaosCharacterMovementMode::ModifyContacts(const FMoverTimeStep& TimeStep,
 
 	check(Simulation);
 
-	// Get the updated (character) particle
-	Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
-	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
-	if (SimInputs)
-	{
-		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
-	}
-
+	Chaos::FGeometryParticleHandle* UpdatedParticle = Simulation->GetControlledParticle();
 	if (!UpdatedParticle)
 	{
 		return;
@@ -216,11 +190,10 @@ void UChaosCharacterMovementMode::ModifyContacts(const FMoverTimeStep& TimeStep,
 			if (CharacterInputs)
 			{
 				constexpr float MinInput = 0.1f;
-				bOverrideToZero = CharacterInputs->GetMoveInput().SizeSquared() > MinInput* MinInput;
+				bOverrideToZero = CharacterInputs->GetMoveInput().SizeSquared() > MinInput * MinInput;
 			}
 			break;
 		}
-			
 		default:
 			break;
 		}
@@ -230,60 +203,5 @@ void UChaosCharacterMovementMode::ModifyContacts(const FMoverTimeStep& TimeStep,
 			PairModifier.ModifyStaticFriction(0.0f);
 			PairModifier.ModifyDynamicFriction(0.0f);
 		}
-	}
-}
-
-void UChaosCharacterMovementMode::UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const
-{
-	check(Simulation);
-
-	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
-	if (!SimBlackboard)
-	{
-		return;
-	}
-
-	bool bFloorCheckSucceeded = false;
-
-	if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
-	{
-		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		if (const Chaos::FPBDRigidParticleHandle* UpdatedParticle = ReadInterface.GetRigidParticle(SimInputs->PhysicsObject))
-		{
-			FFloorCheckResult FloorResult;
-			FWaterCheckResult WaterResult;
-
-			const float DeltaSeconds = TimeStep.StepMs * 0.001f;
-			const FVector VelocityWithGravity = UpdatedParticle->GetV() + UMovementUtils::ComputeVelocityFromGravity(SimInputs->Gravity, DeltaSeconds);
-
-			UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
-				.ResponseParams = SimInputs->CollisionResponseParams,
-				.QueryParams = SimInputs->CollisionQueryParams,
-				.Location = UpdatedParticle->GetX(),
-				.DeltaPos = VelocityWithGravity * DeltaSeconds,
-				.UpDir = SimInputs->UpDir,
-				.World = SimInputs->World,
-				.QueryDistance = 1.5f * GetTargetHeight(),
-				.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(SimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
-				.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
-				.TargetHeight = GetTargetHeight(),
-				.CollisionChannel = SimInputs->CollisionChannel
-			};
-
-			UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
-
-			SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-			SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
-			SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
-
-			bFloorCheckSucceeded = true;
-		}
-	}
-
-	if (!bFloorCheckSucceeded)
-	{
-		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
-		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
-		SimBlackboard->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
 	}
 }

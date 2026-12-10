@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,7 +16,7 @@ namespace UE::Mass::ObserverManager
 
 /**
  * Instances of the type will be fed into FMassRuntimePipeline.AuxData and at execution time will
- * be available to observer processors via FMassExecutionContext.GetAuxData() 
+ * be available to observer processors via FMassExecutionContext.GetAuxData()
  */
 USTRUCT()
 struct FMassObserverExecutionContext
@@ -25,7 +26,7 @@ struct FMassObserverExecutionContext
 	FMassObserverExecutionContext() = default;
 	FMassObserverExecutionContext(const EMassObservedOperation InOperation, const TArrayView<const UScriptStruct*> InTypesInOperation)
 		: Operation(InOperation), TypesInOperation(InTypesInOperation)
-	{	
+	{
 	}
 
 	EMassObservedOperation GetOperationType() const

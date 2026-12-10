@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Windows/WindowsWindow.h"
 
@@ -350,6 +351,13 @@ HWND FWindowsWindow::GetHWnd() const
 void FWindowsWindow::OnTransparencySupportChanged(EWindowTransparency NewTransparency)
 {
 #if ALPHA_BLENDED_WINDOWS
+	// WM_DWMCOMPOSITIONCHANGED is deferred, so it can be processed after Destroy() has released the
+	// native window. There is nothing left to update in that case.
+	if (HWnd == nullptr || !::IsWindow(HWnd))
+	{
+		return;
+	}
+
 	if ( Definition->TransparencySupport == EWindowTransparency::PerPixel )
 	{
 		const auto Style = GetWindowLong( HWnd, GWL_EXSTYLE );
@@ -359,7 +367,13 @@ void FWindowsWindow::OnTransparencySupportChanged(EWindowTransparency NewTranspa
 			SetWindowLong( HWnd, GWL_EXSTYLE, Style | WS_EX_COMPOSITED );
 
 			MARGINS Margins = {-1};
-			verify(SUCCEEDED(::DwmExtendFrameIntoClientArea(HWnd, &Margins)));
+			// This can legitimately fail while composition is changing (e.g. a hybrid GPU switch, display sleep/unlock or a Remote Desktop session),
+			// so it must not be fatal.
+			const HRESULT Result = ::DwmExtendFrameIntoClientArea(HWnd, &Margins);
+			if (FAILED(Result))
+			{
+				UE_LOGF(LogWindows, Warning, "DwmExtendFrameIntoClientArea failed with HRESULT 0x%08x", static_cast<uint32>(Result));
+			}
 		}
 		else
 		{

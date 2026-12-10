@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OutputChannel.h"
 
 #include "GPUTextureTransfer.h"
 #include "RenderingThread.h"
 #include "SSE2MemCpy.h"
+#include <algorithm>
 #include <stdlib.h>
 
 DECLARE_FLOAT_COUNTER_STAT(TEXT("AJA Audio Delay (s)"), STAT_AjaMediaCapture_Audio_Delay, STATGROUP_Media);
@@ -552,6 +554,11 @@ namespace AJA
 
 		bool OutputChannelThread::SetAncillaryFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* InAncillaryBuffer, uint32_t InAncillaryBufferSize)
 		{
+			if (!Device || !Device->GetCard())
+			{
+				return false;
+			}
+
 			const bool bIsProgressive = ::IsProgressivePicture(VideoFormat) || Options.bOutputInterlaceAsProgressive;
 
 			if (!UseAncillary())
@@ -612,6 +619,11 @@ namespace AJA
 
 		bool OutputChannelThread::SetAudioFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* InAudioBuffer, uint32_t InAudioBufferSize)
 		{
+			if (!Device || !Device->GetCard())
+			{
+				return false;
+			}
+
 			if (!UseAudio())
 			{
 				return false;
@@ -647,6 +659,11 @@ namespace AJA
 
 		bool OutputChannelThread::SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* InVideoBuffer, uint32_t InVideoBufferSize)
 		{
+			if (!Device || !Device->GetCard())
+			{
+				return false;
+			}
+
 			const bool bIsProgressive = ::IsProgressivePicture(VideoFormat) || Options.bOutputInterlaceAsProgressive;
 
 			if (!UseVideo())
@@ -728,6 +745,11 @@ namespace AJA
 
 		bool OutputChannelThread::SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, FRHITexture* RHITexture)
 		{
+			if (!Device || !Device->GetCard())
+			{
+				return false;
+			}
+
 			const bool bIsProgressive = ::IsProgressivePicture(VideoFormat) || Options.bOutputInterlaceAsProgressive;
 
 			if (!bIsProgressive)
@@ -754,12 +776,28 @@ namespace AJA
 			}
 
 
+			if (!bDMABuffersRegistered)
+			{
+				// The device thread allocates the frame buffers under FrameLock when it configures the video, which can be after the first frames arrive.
+				// All the buffers are registered at once, before any frame is output.
+				bool bBuffersAllocated = false;
+				{
+					AJAAutoLock AutoLock(&FrameLock);
+					bBuffersAllocated = std::all_of(AllFrames.cbegin(), AllFrames.cend(), [](const Frame* InFrame) { return InFrame->VideoBuffer != nullptr; });
+				}
+				if (!bBuffersAllocated)
+				{
+					UE_LOGF(LogAjaCore, Error, "SetVideoFrameData: Can't set the video. The buffer is invalid or the buffer size is not the same as the AJA Video Format for output channel %d on device %s.\n", uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					return false;
+				}
+			}
+
 			Frame* AvailableWritingFrame = FetchAvailableWritingFrame(InFrameData);
 			if (!AvailableWritingFrame)
 			{
 				return false;
 			}
-			 
+
 			// Todo jroy: Verify if Width needs to be fixed, by using the GPUTextureTransfer register struct directly, same for pixel format.
 			const ULWord Stride = FormatDescriptor.GetBytesPerRow();
 			ULWord Width = Stride / 4;
@@ -782,7 +820,12 @@ namespace AJA
 					Args.Stride = Stride;
 					Args.Buffer = IttFrame->VideoBuffer;
 
-					if (GetOptions().PixelFormat == EPixelFormat::PF_8BIT_YCBCR || GetOptions().PixelFormat == EPixelFormat::PF_8BIT_ARGB
+					if (GetOptions().bRGB444Signal)
+					{
+						// Matches the one-uint-per-pixel texture the RGB 4:4:4 capture registers.
+						Args.PixelFormat = UE::GPUTextureTransfer::EPixelFormat::PF_R32_UINT;
+					}
+					else if (GetOptions().PixelFormat == EPixelFormat::PF_8BIT_YCBCR || GetOptions().PixelFormat == EPixelFormat::PF_8BIT_ARGB
 						|| GetOptions().PixelFormat == EPixelFormat::PF_10BIT_RGB) // 10 Bit RGB should be considered as 8 bit as far as GPUDirect is concerned.
 					{
 

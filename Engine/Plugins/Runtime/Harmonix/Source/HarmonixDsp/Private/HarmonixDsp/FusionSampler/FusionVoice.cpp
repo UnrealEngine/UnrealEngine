@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "HarmonixDsp/FusionSampler/FusionVoice.h"
 #include "HarmonixDsp/FusionSampler/FusionSampler.h"
 #include "HarmonixDsp/FusionSampler/FusionVoicePool.h"
@@ -197,10 +198,17 @@ void FFusionVoice::Kill()
 
 	RelinquishHandler = nullptr;
 
-	if (VoicePool && PitchShifter)
+	if (PitchShifter)
 	{
-		VoicePool->ReleaseShifter(PitchShifter);
+		TSharedPtr<const FSoundWaveData> NullSoundWaveData;	// can't pass nullptr directly, ambiguity with the deprecated overload of SetSampleSourceReset
+		PitchShifter->SetSampleSourceReset(NullSoundWaveData, nullptr, nullptr);
+
+		if (VoicePool)
+		{
+			VoicePool->ReleaseShifter(PitchShifter);
+		}
 	}
+
 	PitchShifter = nullptr;
 
 	AdsrVolume.Kill();

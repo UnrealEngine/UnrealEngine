@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PropertyValue.h"
 
@@ -19,6 +20,12 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "PropertyValue"
+
+// Recorded values of float properties that are double properties now (Blueprint float variables became double precision),
+// and the reverse, are converted when the property resolves. 0 keeps the previous behaviour.
+#ifndef UE59_VARIANT_NUMERIC_RECORDED_SIZES
+#define UE59_VARIANT_NUMERIC_RECORDED_SIZES 1
+#endif
 
 DEFINE_LOG_CATEGORY(LogVariantContent);
 
@@ -103,6 +110,57 @@ namespace UE
 					}
 				}
 			}
+
+#if UE59_VARIANT_NUMERIC_RECORDED_SIZES
+			// The same upgrade for a value recorded for a float property that is a double property now, or the reverse (a
+			// Blueprint float variable recorded before Blueprint floats became doubles holds 4 bytes and names FFloatProperty).
+			// Copying the old bytes would put the float's bits in the low half of the double: a denormal, so a recorded 10.0
+			// applied as 0. Keyed on the recorded leaf property class, never on the byte count alone (an integer of the same
+			// size is not converted), and the class follows the property in the same step, so a value converts only once.
+			void UpdateRecordedNumericValueIfNeeded( const FProperty* LeafProperty, FFieldClass*& LeafPropertyClass, TArray<uint8>& ValueBytes, bool bHasRecordedData )
+			{
+				if ( LeafProperty == nullptr || LeafPropertyClass == LeafProperty->GetClass() )
+				{
+					return;
+				}
+
+				const bool bRecordedFloat = LeafPropertyClass == FFloatProperty::StaticClass();
+				const bool bRecordedDouble = LeafPropertyClass == FDoubleProperty::StaticClass();
+				if ( !( bRecordedFloat || bRecordedDouble ) || !( LeafProperty->IsA<FFloatProperty>() || LeafProperty->IsA<FDoubleProperty>() ) )
+				{
+					return;
+				}
+
+				if ( bHasRecordedData )
+				{
+					// 8 bytes under FFloatProperty: either a float that an older GetRecordedData padded to the double's size with
+					// zeros (and that was saved like that), or a double recorded again from the double property. A padded float
+					// has a zero upper half; a double with a zero upper half (sign, exponent) is below 1e-300, so it reads the
+					// same as 0. Drop only that padding; a full double stays as it is and is relabeled below
+					if ( bRecordedFloat && ValueBytes.Num() == sizeof( double ) )
+					{
+						uint32 UpperHalf = 0;
+						FMemory::Memcpy( &UpperHalf, ValueBytes.GetData() + sizeof( float ), sizeof( UpperHalf ) );
+						if ( UpperHalf == 0 )
+						{
+							ValueBytes.SetNum( sizeof( float ) );
+						}
+					}
+
+					if ( bRecordedFloat && ValueBytes.Num() == sizeof( float ) )
+					{
+						ConvertRecordedValueSizes<float, double>( sizeof( double ), ValueBytes );
+					}
+					else if ( bRecordedDouble && ValueBytes.Num() == sizeof( double ) )
+					{
+						ConvertRecordedValueSizes<double, float>( sizeof( float ), ValueBytes );
+					}
+				}
+
+				// The setter lookup and the typed getters then decode the bytes as the property's type
+				LeafPropertyClass = LeafProperty->GetClass();
+			}
+#endif
 		}
 	}
 }
@@ -540,6 +598,17 @@ bool UPropertyValue::Resolve(UObject* Object)
 	{
 		LeafPropertyClass = LeafProperty->GetClass();
 	}
+#if UE59_VARIANT_NUMERIC_RECORDED_SIZES
+	// A float property recorded before it became a double property (or the reverse): convert the recorded bytes and take the
+	// property's class, so the setter lookup below matches its parameter. Resolve runs again before every apply with the
+	// property it has just found, so a recording replaced later (an undo, a copy from an older value) is converted then.
+	// Never while resolving a class default object or an archetype (GetDefaultValue): an object reference on the path can
+	// lead to an object of another class there, so only the bound object decides the recorded type
+	else if (!Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	{
+		UE::PropertyValue::Private::UpdateRecordedNumericValueIfNeeded( LeafProperty, LeafPropertyClass, ValueBytes, bHasRecordedData );
+	}
+#endif
 
 	if (ParentContainerClass)
 	{

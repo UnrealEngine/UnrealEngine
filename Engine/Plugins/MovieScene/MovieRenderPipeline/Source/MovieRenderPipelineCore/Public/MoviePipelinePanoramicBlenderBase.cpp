@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MoviePipelinePanoramicBlenderBase.h"
 #include "Math/PerspectiveMatrix.h"
 #include "HAL/UnrealMemory.h"
@@ -242,13 +243,19 @@ void FMoviePipelinePanoramicBlenderBase::BlendSample_AnyThread(TUniquePtr<FImage
 
 			// Now construct a projection matrix representing the sample matching the original perspective it was taken from.
 			const FMatrix SampleProjectionMatrix = FReversedZPerspectiveMatrix(FMath::DegreesToRadians(SampleHalfHorizontalFoVDegrees), SampleSize.X, SampleSize.Y, Pane.NearClippingPlane);
+			// The total horizontal arc the map covers (360 for a full sphere, less for a partial pano such as 180).
+			// A full circle wraps horizontally; a partial arc does not (see the bound clamping below).
+			const double HorizontalCoverage = Pane.HorizontalCoverageDegrees;
+			const double HalfHorizontalCoverage = HorizontalCoverage * 0.5;
+			const bool bIsFullCircle = HorizontalCoverage >= 360.0 - KINDA_SMALL_NUMBER;
+
 			// For our given output size, figure out how many degrees each pixel represents.
-			const double EquiRectMapThetaStep = 360.0 / (double)OutputEquirectangularMapSize.X;
+			const double EquiRectMapThetaStep = HorizontalCoverage / (double)OutputEquirectangularMapSize.X;
 			const double EquiRectMapPhiStep = 180.0 / (double)OutputEquirectangularMapSize.Y;
 
 			// Compute the index bounds in the equirectangular map corresponding to the sample bounds, so we don't loop over unnecessary pixels.
 			// This is approximated according to the weighting function for blending too.
-			// This assumes that the origin of the equirectangular map (0,0) has a yaw/pitch equal to -180/-90.
+			// This assumes that the origin of the equirectangular map (0,0) has a yaw/pitch equal to -HalfHorizontalCoverage/-90 (-180/-90 for a full sphere).
 			// Phi evolves in the opposite direction of Y (Y's origin is up-left)
 			// Pitch is clamped, because there is no vertical wrapping in the map
 			// Yaw is not clamped, because horizontal wrapping is possible. 
@@ -258,8 +265,17 @@ void FMoviePipelinePanoramicBlenderBase::BlendSample_AnyThread(TUniquePtr<FImage
 			// 12287 instead of the 12288). These slight errors in the bounds can lead to seams in the blended result.
 			const double SampleYawMin = SampleRotation.Yaw - SampleHalfHorizontalFoVDegrees;
 			const double SampleYawMax = SampleRotation.Yaw + SampleHalfHorizontalFoVDegrees;
-			const int32 PixelIndexHorzMinBound = FMath::FloorToInt(((SampleYawMin)+180.0) / EquiRectMapThetaStep);
-			const int32 PixelIndexHorzMaxBound = FMath::FloorToInt(((SampleYawMax)+180.0) / EquiRectMapThetaStep);
+			int32 PixelIndexHorzMinBound = FMath::FloorToInt(((SampleYawMin) + HalfHorizontalCoverage) / EquiRectMapThetaStep);
+			int32 PixelIndexHorzMaxBound = FMath::FloorToInt(((SampleYawMax) + HalfHorizontalCoverage) / EquiRectMapThetaStep);
+
+			// A partial arc (e.g. 180) does not wrap, so clamp the horizontal bounds into the map exactly as the vertical
+			// bounds are clamped below. This crops panes that straddle the arc edges instead of letting them bleed onto the
+			// opposite side, and keeps the eval-time horizontal wrap (the modulo further down) a no-op for these samples.
+			if (!bIsFullCircle)
+			{
+				PixelIndexHorzMinBound = FMath::Clamp(PixelIndexHorzMinBound, 0, OutputEquirectangularMapSize.X);
+				PixelIndexHorzMaxBound = FMath::Clamp(PixelIndexHorzMaxBound, 0, OutputEquirectangularMapSize.X);
+			}
 
 			const float SamplePitchMin = FMath::Max(SampleRotation.Pitch - SampleHalfVerticalFoVDegrees, -90.f); // Clamped to [-90, 90]
 			const float SamplePitchMax = FMath::Min(SampleRotation.Pitch + SampleHalfVerticalFoVDegrees, 90.f); // Clamped to [-90, 90]
@@ -333,6 +349,7 @@ void FMoviePipelinePanoramicBlenderBase::BlendSample_AnyThread(TUniquePtr<FImage
 					PixelIndexVertMinBound, 
 					PixelIndexHorzMinBound,
 					EquiRectMapThetaStep,
+					HalfHorizontalCoverage,
 					EquiRectMapPhiStep,
 					SampleDirectionOnPhi,
 					SampleDirectionOnTheta,
@@ -358,9 +375,9 @@ void FMoviePipelinePanoramicBlenderBase::BlendSample_AnyThread(TUniquePtr<FImage
 						const int32 OutputPixelY = Y;
 
 						// Get the spherical coordinates (Theta and Phi) corresponding to the X and Y of the equirectangular map coordinates, converted to
-						// [-180, 180] and [-90, 90] coordinate space respectively. The half pixel offset is used to make the center of a pixel be considered
+						// horizontal [-HalfHorizontalCoverage, HalfHorizontalCoverage] (e.g. +/-180 at 360, +/-90 at 180) and vertical [-90, 90] respectively. The half pixel offset is used to make the center of a pixel be considered
 						// that coordinate, and Phi increments in the opposite direction of Y.
-						const float Theta = EquiRectMapThetaStep * (((float)OutputPixelX) + 0.5f) - 180.f;
+						const float Theta = EquiRectMapThetaStep * (((float)OutputPixelX) + 0.5f) - (float)HalfHorizontalCoverage;
 						const float Phi = EquiRectMapPhiStep * (((float)OutputEquirectangularMapSize.Y - OutputPixelY) + 0.5f) - 90.f;
 						// Now convert the spherical coordinates into an actual direction (on the output map)
 						const float ThetaDeg = FMath::DegreesToRadians(Theta);

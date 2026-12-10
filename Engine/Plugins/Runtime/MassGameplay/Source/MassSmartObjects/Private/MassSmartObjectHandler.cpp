@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassSmartObjectHandler.h"
 #include "MassSmartObjectBehaviorDefinition.h"
@@ -52,7 +53,7 @@ namespace UE::Mass::SmartObject
 			const FMassBehaviorEntityContext Context(FMassEntityView(*EntityManager, Payload.Entity), *SmartObjectSubsystem);
 
 			StopInteraction(EntityManager->Defer(), Context, ClaimHandle, EMassSmartObjectInteractionStatus::Aborted);
-			if (EntityManager->IsProcessing() == false)
+			if (EntityManager->RequiresDeferredCommands() == false)
 			{
 				EntityManager->FlushCommands();
 			}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioInsightsModule.h"
 
 #include "AudioInsightsDashboardAssetCommands.h"
@@ -9,6 +10,7 @@
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/TabManager.h"
 #include "Modules/ModuleManager.h"
+#include "Providers/BookmarkTraceProvider.h"
 #include "Templates/SharedPointer.h"
 #include "TraceServices/ModuleService.h"
 #include "UObject/NameTypes.h"
@@ -71,6 +73,9 @@ namespace UE::Audio::Insights
 
 			CacheManager = MakeUnique<FAudioInsightsCacheManager>();
 			AudioInsightsTimingViewExtender.BindToCacheManager(*CacheManager);
+
+			// Receives Misc/Bookmark trace events and caches Audio Insights bookmarks for snapshot inclusion
+			TraceModule->AddTraceProvider(MakeShared<FBookmarkTraceProvider>());
 
 #if !WITH_EDITOR
 			IModularFeatures::Get().RegisterModularFeature(UE::Insights::Timing::TimingViewExtenderFeatureName, &AudioInsightsTimingViewExtender);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utilities/ElectraBitstream.h"
@@ -844,6 +845,7 @@ namespace ElectraDecodersUtil
 					int32 RefRpsIdx = stRpsIdx - 1 - (int32)delta_idx_minus1;
 					RANGE_CHECK_FAILURE(RefRpsIdx >= 0 && RefRpsIdx < stRpsIdx, TEXT("delta_idx_minus1"));
 					const FStRefPicSet& RefPicSet = InReferencePicSetList[RefRpsIdx];
+					RANGE_CHECK_FAILURE(RefPicSet.NumDeltaPocs() <= UE_ARRAY_COUNT(RefPicSet.delta_poc), TEXT("NumDeltaPocs"));
 					NumDeltaPocsInSliceReferencedSet = bParseFromSliceHeader ? RefPicSet.NumDeltaPocs() : 0;
 
 					delta_rps_sign = br.GetBits(1);
@@ -853,12 +855,19 @@ namespace ElectraDecodersUtil
 					uint32 k=0, k0=0;
 					for(uint32 i=0, iMax=RefPicSet.NumDeltaPocs(); i<=iMax; ++i)
 					{
-						used_by_curr_pic_flag[k] = br.GetBits(1);
-						raw_values.use_delta_flag[i] = !used_by_curr_pic_flag[k] ? br.GetBits(1) : 1;
-						if (used_by_curr_pic_flag[k] != 0 || raw_values.use_delta_flag[i] != 0)
+						raw_values.used_by_curr_pic_flag[i] = br.GetBits(1);
+						raw_values.use_delta_flag[i] = !raw_values.used_by_curr_pic_flag[i] ? br.GetBits(1) : 1;
+						if (raw_values.use_delta_flag[i] != 0)
 						{
 							int32 deltaPOC = delta_rps + (i<iMax ? RefPicSet.GetDeltaPOC(i) : 0);
+							// Zero deltas do not belong to either derived short-term reference list.
+							if (deltaPOC == 0)
+							{
+								continue;
+							}
+							RANGE_CHECK_FAILURE(k < UE_ARRAY_COUNT(delta_poc), TEXT("NumDeltaPocs"));
 							delta_poc[k] = deltaPOC;
+							used_by_curr_pic_flag[k] = raw_values.used_by_curr_pic_flag[i];
 							if (deltaPOC < 0)
 							{
 								++k0;
@@ -998,6 +1007,15 @@ namespace ElectraDecodersUtil
 					vps.vps_max_num_reorder_pics[i] = br.ue_v();
 					vps.vps_max_latency_increase_plus1[i] = br.ue_v();
 				}
+				if (!vps.vps_sub_layer_ordering_info_present_flag)
+				{
+					for(uint32 i=0; i<vps.vps_max_sub_layers_minus1; ++i)
+					{
+						vps.vps_max_dec_pic_buffering_minus1[i] = vps.vps_max_dec_pic_buffering_minus1[vps.vps_max_sub_layers_minus1];
+						vps.vps_max_num_reorder_pics[i] = vps.vps_max_num_reorder_pics[vps.vps_max_sub_layers_minus1];
+						vps.vps_max_latency_increase_plus1[i] = vps.vps_max_latency_increase_plus1[vps.vps_max_sub_layers_minus1];
+					}
+				}
 				vps.vps_max_layer_id = br.GetBits(6);
 				vps.vps_num_layer_sets_minus1 = br.ue_v();
 				RANGE_CHECK_FAILURE(vps.vps_num_layer_sets_minus1 <= 1023, TEXT("vps_num_layer_sets_minus1"));
@@ -1036,6 +1054,12 @@ namespace ElectraDecodersUtil
 						else
 						{
 							vps.ListOf_hrd_parameters[i].cprms_present_flag = br.GetBits(1);
+						}
+						if (!vps.ListOf_hrd_parameters[i].cprms_present_flag)
+						{
+							// Inherit common parameters, but parse fresh sublayer data for this entry.
+							vps.ListOf_hrd_parameters[i].hrd_parameter = vps.ListOf_hrd_parameters[i-1].hrd_parameter;
+							vps.ListOf_hrd_parameters[i].hrd_parameter.SubLayers.Empty();
 						}
 						if (!vps.ListOf_hrd_parameters[i].hrd_parameter.Parse(br, !!vps.ListOf_hrd_parameters[i].cprms_present_flag, vps.vps_max_sub_layers_minus1))
 						{
@@ -1383,7 +1407,9 @@ namespace ElectraDecodersUtil
 				pps.num_ref_idx_l1_default_active_minus1 = br.ue_v();
 				RANGE_CHECK_FAILURE(pps.num_ref_idx_l1_default_active_minus1 <= 14, TEXT("num_ref_idx_l1_default_active_minus1"));
 				pps.init_qp_minus26 = br.se_v();
-				RANGE_CHECK_FAILURE(pps.init_qp_minus26 >= -26 && pps.init_qp_minus26 <= 25, TEXT("init_qp_minus26"));
+				// The referenced SPS may arrive or be replaced before this PPS is activated.
+				// Check the full supported bit-depth range here and the exact bound at slice parsing.
+				RANGE_CHECK_FAILURE(pps.init_qp_minus26 >= -(26 + 6 * 8) && pps.init_qp_minus26 <= 25, TEXT("init_qp_minus26"));
 				pps.constrained_intra_pred_flag = br.GetBits(1);
 				pps.transform_skip_enabled_flag = br.GetBits(1);
 				pps.cu_qp_delta_enabled_flag = br.GetBits(1);
@@ -1650,6 +1676,8 @@ namespace ElectraDecodersUtil
 					return false;
 				}
 				const FSequenceParameterSet& sps = *spsPtr;
+				const int32 QpBdOffsetY = 6 * (int32)sps.bit_depth_luma_minus8;
+				RANGE_CHECK_FAILURE(pps.init_qp_minus26 >= -(26 + QpBdOffsetY) && pps.init_qp_minus26 <= 25, TEXT("init_qp_minus26"));
 
 				// Setup convenience values
 				OutSlice.NumBitsForPOCValues = sps.log2_max_pic_order_cnt_lsb_minus4 + 4;
@@ -1736,22 +1764,19 @@ namespace ElectraDecodersUtil
 						if (sps.long_term_ref_pics_present_flag)
 						{
 							const uint32 NumBits = FMath::CeilLogTwo(sps.num_long_term_ref_pics_sps);
-							if (sps.num_long_term_ref_pics_sps > 0)
-							{
-								OutSlice.num_long_term_sps = br.ue_v();
-								RANGE_CHECK_FAILURE(OutSlice.num_long_term_sps <= sps.num_long_term_ref_pics_sps, TEXT("num_long_term_sps"));
-							}
+							OutSlice.num_long_term_sps = sps.num_long_term_ref_pics_sps > 0 ? br.ue_v() : 0;
+							RANGE_CHECK_FAILURE(OutSlice.num_long_term_sps <= sps.num_long_term_ref_pics_sps, TEXT("num_long_term_sps"));
 							OutSlice.num_long_term_pics = br.ue_v();
 							OutSlice.long_term_ref.SetNum(OutSlice.num_long_term_sps + OutSlice.num_long_term_pics);
 							for(uint32 i=0; i<OutSlice.num_long_term_sps + OutSlice.num_long_term_pics; ++i)
 							{
 								if (i < OutSlice.num_long_term_sps)
 								{
-									if (sps.num_long_term_ref_pics_sps > 1)
-									{
-										OutSlice.long_term_ref[i].lt_idx_sps = br.GetBits(NumBits);
-										RANGE_CHECK_FAILURE(OutSlice.long_term_ref[i].lt_idx_sps <= sps.num_long_term_ref_pics_sps, TEXT("lt_idx_sps"));
-									}
+									OutSlice.long_term_ref[i].lt_idx_sps = sps.num_long_term_ref_pics_sps > 1 ? br.GetBits(NumBits) : 0;
+									RANGE_CHECK_FAILURE(OutSlice.long_term_ref[i].lt_idx_sps < sps.num_long_term_ref_pics_sps, TEXT("lt_idx_sps"));
+									const auto& SPSLongTermRef = sps.long_term_ref_pics[OutSlice.long_term_ref[i].lt_idx_sps];
+									OutSlice.long_term_ref[i].poc_lsb_lt = SPSLongTermRef.lt_ref_pic_poc_lsb_sps;
+									OutSlice.long_term_ref[i].used_by_curr_pic_lt_flag = SPSLongTermRef.used_by_curr_pic_lt_sps_flag;
 								}
 								else
 								{
@@ -1882,19 +1907,17 @@ namespace ElectraDecodersUtil
 							OutSlice.pred_weight_table.delta_chroma_log2_weight_denom = sps.ChromaArrayType != 0 ? br.se_v() : 0;
 							const int32 ChromaLog2WeightDenom = (int32)OutSlice.pred_weight_table.luma_log2_weight_denom + OutSlice.pred_weight_table.delta_chroma_log2_weight_denom;
 							RANGE_CHECK_FAILURE(ChromaLog2WeightDenom >= 0 && ChromaLog2WeightDenom <= 7, TEXT("luma_log2_weight_denom + delta_chroma_log2_weight_denom"));
-							const int32 default_delta_luma_weight_lX = 1 << OutSlice.pred_weight_table.luma_log2_weight_denom;
-							const int32 default_delta_chroma_weight_lX = 1 << ChromaLog2WeightDenom;
 							for(uint32 nList=0, nListMax=OutSlice.slice_type==0/*B*/?2:1; nList<nListMax; ++nList)
 							{
 								uint32 num_ref_idx_lX_active_minus1 = nList == 0 ? OutSlice.num_ref_idx_l0_active_minus1 : OutSlice.num_ref_idx_l1_active_minus1;
 
-								// Set calculated default values.
+								// Represent inferred default weights with zero deltas.
 								for(uint32 i=0; i<=num_ref_idx_lX_active_minus1; ++i)
 								{
-									OutSlice.pred_weight_table.delta_luma_weight_lX[nList][i] = default_delta_luma_weight_lX;
+									OutSlice.pred_weight_table.delta_luma_weight_lX[nList][i] = 0;
 									for(uint32 j=0; j<2; ++j)
 									{
-										OutSlice.pred_weight_table.delta_chroma_weight_lX[nList][i][j] = default_delta_chroma_weight_lX;
+										OutSlice.pred_weight_table.delta_chroma_weight_lX[nList][i][j] = 0;
 									}
 								}
 

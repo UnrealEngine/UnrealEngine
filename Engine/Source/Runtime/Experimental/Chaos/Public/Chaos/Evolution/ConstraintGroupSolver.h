@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Core.h"
@@ -150,6 +151,14 @@ namespace Chaos
 			CHAOS_API TArray<UE::Tasks::FTask> ApplyConstraintsParallelTasks(const FReal Dt);
 
 			/**
+			 * fused-wave solve (p.Chaos.Solver.PartitionManager.FusedWaves): the same solve as ApplyConstraintsParallelTasks (the
+			 * same ranges in the same wave order), run synchronously by the calling thread and helper tasks that claim the units of
+			 * each wave from atomic counters and wait for the wave to close by spinning, instead of one task-graph task per unit
+			 * chained by prerequisites. Exact.
+			*/
+			CHAOS_API void ApplyConstraintsFusedWaves(const FReal Dt);
+
+			/**
 			 * Push results from all solver bodies back to their respective particles.
 			*/
 			CHAOS_API void ScatterBodies(const FReal Dt);
@@ -217,6 +226,20 @@ namespace Chaos
 			// Parallelized solve only
 			int32 MaxSerialBatches;
 			TArray<TArray<UE::Tasks::FTask>> ConstraintSolvePrerequisites;
+
+			// fused-wave solve: the fused-wave schedule (rebuilt per solve; the arrays keep their allocation)
+			enum class EFusedUnitKind : uint8 { PreApplyPosition, ApplyPosition, SetImplicitVelocity, PreApplyVelocity, ApplyVelocity, ApplyCorrections, PreApplyProjection, ApplyProjection };
+			struct FFusedUnit { EFusedUnitKind Kind; int32 ContainerIndex; int32 It; int32 NumIts; int32 Begin; int32 End; };
+			struct FFusedWave { int32 FirstUnit; int32 NumUnits; };
+			TArray<FFusedUnit> FusedUnits;
+			TArray<FFusedWave> FusedWaves;
+			TArray<int32> FusedClaimed;   // per wave: units claimed (may exceed the wave's units; over-claims are harmless)
+			TArray<int32> FusedDone;      // per wave: units finished
+			volatile int32 FusedWaveIndex = 0; // the open wave; FusedWaves.Num() once the schedule is complete
+			FReal FusedDt = 0;
+			void BuildFusedSchedule(const FReal Dt);
+			void FusedExecute(const FFusedUnit& Unit);
+			void FusedParticipate();
 
 			FIterationSettings Iterations;
 

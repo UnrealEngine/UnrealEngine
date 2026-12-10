@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRowDetailsNavigator.h"
 #include "Widgets/SRowDetails.h"
@@ -10,6 +11,8 @@ namespace UE::Editor::DataStorage
 
 void SRowDetailsNavigator::Construct(const FArguments& InArgs)
 {
+	DataMetaData = InArgs._DataMetaData;
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -36,14 +39,7 @@ void SRowDetailsNavigator::Construct(const FArguments& InArgs)
 void SRowDetailsNavigator::SetRow(RowHandle Row)
 {
 	TruncateStack(0);
-
-	TSharedRef<SRowDetails> Panel = CreatePanel();
-	PanelStack.Add(Panel);
-	PanelSwitcher->AddSlot()[Panel];
-	PanelSwitcher->SetActiveWidgetIndex(0);
-
-	Panel->SetRow(Row);
-	Breadcrumbs->PushCrumb(FText::FromString(FString::Printf(TEXT("Row %llu"), Row)), Row);
+	NavigateTo(Row);
 }
 
 void SRowDetailsNavigator::ClearRow()
@@ -80,6 +76,7 @@ void SRowDetailsNavigator::OnBreadcrumbClicked(const RowHandle& Row)
 TSharedRef<SRowDetails> SRowDetailsNavigator::CreatePanel()
 {
 	return SNew(SRowDetails)
+		.DataMetaData(DataMetaData)
 		.OnRelatedRowSelected_Lambda([this](RowHandle RelatedRow)
 		{
 			NavigateTo(RelatedRow);

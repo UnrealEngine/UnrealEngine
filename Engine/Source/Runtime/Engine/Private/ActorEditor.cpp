@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/Level.h"
 #include "RenderingThread.h"
@@ -157,6 +158,7 @@ void AActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 
 	FProperty* MemberPropertyThatChanged = PropertyChangedEvent.MemberProperty;
 	const FName MemberPropertyName = MemberPropertyThatChanged != NULL ? MemberPropertyThatChanged->GetFName() : NAME_None;
+	const bool bIsUndoRedoOrBulkEdit = (MemberPropertyName == NAME_None);
 
 	if (IsPropertyChangedAffectingDataLayers(PropertyChangedEvent))
 	{
@@ -248,20 +250,25 @@ void AActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		GEngine->BroadcastOnActorMoved( this );
 	}
 
-	if (MemberPropertyName == Name_MigratingAsset)
+	if (MemberPropertyName == Name_MigratingAsset || bIsUndoRedoOrBulkEdit)
 	{
-		if (bMigratingAsset)
-		{
-			SetFlags(RF_MigratingAsset);
-		}
-		else
-		{
-			ClearFlags(RF_MigratingAsset);
-		}
+		SyncMigratingAssetFlag();
 	}
 
 	FEditorSupportDelegates::UpdateUI.Broadcast();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void AActor::SyncMigratingAssetFlag()
+{
+	if (bMigratingAsset && !HasAnyFlags(RF_MigratingAsset))
+	{
+		SetFlags(RF_MigratingAsset);
+	}
+	else if (!bMigratingAsset && HasAnyFlags(RF_MigratingAsset))
+	{
+		ClearFlags(RF_MigratingAsset);
+	}
 }
 
 void AActor::PostEditMove(bool bFinished)
@@ -1599,7 +1606,19 @@ void AActor::EditorReplacedActor(AActor* OldActor)
 	}
 
 	SetActorLabel(OldActor->GetActorLabel());
-	Tags = OldActor->Tags;
+	TSet<FName> SeenTags(Tags); // avoid introducing duplicate tags by seeding with current tags
+	const UObject* OldActorDefaults = OldActor->GetClass()->GetDefaultObject(false);
+	if(!OldActorDefaults || OldActor->Tags != CastChecked<AActor>(OldActorDefaults)->Tags)
+	{
+		for (const FName& Tag : OldActor->Tags)
+		{
+			if (!SeenTags.Contains(Tag))
+			{
+				Tags.Add(Tag);
+				SeenTags.Add(Tag);
+			}
+		}
+	}
 	
 	SetFolderPath(OldActor->GetFolderPath());
 	

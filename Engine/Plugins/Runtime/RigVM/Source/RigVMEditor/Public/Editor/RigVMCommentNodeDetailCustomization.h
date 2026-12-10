@@ -1,27 +1,28 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "IDetailCustomization.h"
-#include "IPropertyTypeCustomization.h"
-#include "RigVMHost.h"
-#include "RigVMEditorAsset.h"
-#include "Styling/SlateTypes.h"
-#include "IPropertyUtilities.h"
+#include "UObject/WeakObjectPtr.h"
+#include "Types/SlateEnums.h"
 
 #define UE_API RIGVMEDITOR_API
 
-class IRigVMEditor;
-class IPropertyHandle;
+class UEdGraphNode_Comment;
 
+/**
+ * Provides the Comment Text row for a comment node's details panel. All of the
+ * remaining comment settings (color, font size, bubble, move mode, details) are
+ * built by the property system from UEdGraphNode_Comment's reflection data.
+ */
 class FRigVMCommentNodeDetailCustomization : public IDetailCustomization
 {
 	FRigVMCommentNodeDetailCustomization()
-	: BlueprintBeingCustomized(nullptr)
 	{}
 
-	
+
 public:
 
 	// Makes a new instance of this detail layout class for a specific detail view requesting it
@@ -35,34 +36,20 @@ public:
 
 private:
 
-	FRigVMEditorAssetInterfacePtr BlueprintBeingCustomized;
-	mutable TArray<TWeakObjectPtr<URigVMCommentNode>> ObjectsBeingCustomized;
-	
+	mutable TArray<TWeakObjectPtr<UEdGraphNode_Comment>> ObjectsBeingCustomized;
+
 	UE_API void CleanupInvalidObjects() const;
 
-	UE_API void GetValuesFromNode(TWeakObjectPtr<URigVMCommentNode> Node);
-	UE_API void SetValues(TWeakObjectPtr<URigVMCommentNode> Node);
-	
+	/** Returns false if there's nothing selected or the selected nodes don't all share the same comment text. */
+	UE_API bool GetSharedText(FString& OutText) const;
+
 	UE_API FText GetText() const;
 	UE_API void SetText(const FText& InNewText, ETextCommit::Type InCommitType);
 
-	UE_API FLinearColor GetColor() const;
-	UE_API FReply OnChooseColor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-	UE_API void OnColorPicked(FLinearColor LinearColor);
-
-	UE_API ECheckBoxState IsShowingBubbleEnabled() const;
-	UE_API void OnShowingBubbleStateChanged(ECheckBoxState InValue);
-
-	UE_API ECheckBoxState IsColorBubbleEnabled() const;
-	UE_API void OnColorBubbleStateChanged(ECheckBoxState InValue);
-
-	UE_API TOptional<int> GetFontSize() const;
-	UE_API void OnFontSizeChanged(int32 InValue, ETextCommit::Type Arg);
-	
-	FString CommentText;
-	bool bShowingBubble;
-	bool bBubbleColorEnabled;
-	int32 FontSize;
+	UE_API void OnCopyText() const;
+	UE_API bool CanCopyText() const;
+	UE_API void OnPasteText();
+	UE_API bool CanPasteText() const;
 };
 
 

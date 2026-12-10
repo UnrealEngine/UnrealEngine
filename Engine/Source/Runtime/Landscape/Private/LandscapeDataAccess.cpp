@@ -1,10 +1,188 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeDataAccess.h"
 #include "LandscapeComponent.h"
+#include "LandscapePrivate.h"
+#include "LandscapeProxy.h"
 
 #if WITH_EDITOR
 
+namespace UE::Landscape::Private
+{
+	static bool IsTextureSourceReadable(UTexture2D* InTexture)
+	{
+		// A missing or undecodable payload fails for every mip, so mip 0 stands for the chain. A payload truncated after mip 0 isn't handled.
+		if (InTexture->Source.LockMipReadOnly(0) == nullptr)
+		{
+			return false;
+		}
+		InTexture->Source.UnlockMip(0);
+		return true;
+	}
+
+	static TArray64<uint8> MakeDefaultData(const UTexture2D* InTexture, int64 InNumBytes)
+	{
+		TArray64<uint8> Data;
+		Data.AddZeroed(InNumBytes);
+		if ((InTexture->LODGroup == TEXTUREGROUP_Terrain_Heightmap) && (InTexture->Source.GetFormat() == TSF_BGRA8))
+		{
+			TArrayView64<FColor> Texels(reinterpret_cast<FColor*>(Data.GetData()), Data.Num() / sizeof(FColor));
+			for (FColor& Texel : Texels)
+			{
+				Texel = LandscapeDataAccess::GetDefaultPackedHeightColor();
+			}
+		}
+		return Data;
+	}
+
+	static TArray64<uint8> MakeDefaultMipChain(const UTexture2D* InTexture)
+	{
+		int64 NumBytes = 0;
+		for (int32 MipIndex = 0; MipIndex < InTexture->Source.GetNumMips(); ++MipIndex)
+		{
+			NumBytes += InTexture->Source.CalcMipSize(MipIndex);
+		}
+		return MakeDefaultData(InTexture, NumBytes);
+	}
+
+	bool ResetTextureSourceIfUnreadable(UTexture2D* InTexture, EUnreadableTextureSourceReset InResetMode)
+	{
+		// Replacing a source and waiting for its build is game thread only (see FTextureSource::LockMipInternal), and so is the proxy's reaction to it
+		check(IsInGameThread());
+
+		FTextureSource& Source = InTexture->Source;
+		if ((Source.GetSizeX() <= 0) || (Source.GetSizeY() <= 0) || (Source.GetNumMips() <= 0) || (Source.GetFormat() == TSF_Invalid))
+		{
+			UE_LOGF(LogLandscape, Error, "Landscape texture '%ls' has no source data, and no dimensions to reset it with.", *InTexture->GetPathName());
+			return false;
+		}
+
+		// No texture build may read the source while it is probed and replaced
+		InTexture->BlockOnAnyAsyncBuild();
+		if (IsTextureSourceReadable(InTexture))
+		{
+			return false;
+		}
+
+		const TArray64<uint8> DefaultData = MakeDefaultMipChain(InTexture);
+		Source.Init(Source.GetSizeX(), Source.GetSizeY(), Source.GetNumSlices(), Source.GetNumMips(), Source.GetFormat(), DefaultData.GetData());
+
+		const bool bHasRebuiltResource = (InResetMode == EUnreadableTextureSourceReset::RebuildResource);
+		if (bHasRebuiltResource)
+		{
+			// The old resource was built from the DDC, or never built. The wait keeps a caller that reads or writes the source next from doing so
+			// while the build reads it.
+			InTexture->UpdateResource();
+			InTexture->BlockOnAnyAsyncBuild();
+		}
+
+		// The owning proxy forgets what its readback wrote to the texture, updates the components using it and reports the reset
+		if (ALandscapeProxy* Proxy = InTexture->GetTypedOuter<ALandscapeProxy>())
+		{
+			Proxy->OnTextureSourceReset(InTexture, bHasRebuiltResource);
+		}
+		else
+		{
+			UE_LOGF(LogLandscape, Warning, "Landscape texture '%ls' has source data that cannot be decoded (corrupt or missing payload). It was reset to default data.", *InTexture->GetPathName());
+		}
+		return true;
+	}
+
+	void ReadTextureSourceMip(UTexture2D* InTexture, int32 InMipIndex, TArray64<uint8>& OutMipData, EUnreadableTextureSourceReset InResetMode)
+	{
+		// Game thread or parallel game thread only. Any other thread has no guarantee that game thread code isn't replacing or unloading the
+		// source it reads (see FLandscapeComponentDataInterfaceBase).
+		check(IsInGameThread() || IsInParallelGameThread());
+
+		if (InTexture->Source.GetMipData(OutMipData, InMipIndex))
+		{
+			return;
+		}
+
+		if (IsInGameThread())
+		{
+			// Known race, accepted: the thread that calls a ParallelFor runs iterations too, so a game thread iteration can reset the source here
+			// (FTextureSource::Init isn't synchronized) while a worker iteration still reads it, e.g. the PCG landscape cache build. It takes an
+			// unreadable payload on a texture shared by both iterations, which crashed every reader before this reset existed. Closing it means
+			// a lock on the source or a reset pass on the game thread before the ParallelFor.
+			ResetTextureSourceIfUnreadable(InTexture, InResetMode);
+			verifyf(InTexture->Source.GetMipData(OutMipData, InMipIndex), TEXT("Failed to read mip %d of landscape texture '%s'"), InMipIndex, *InTexture->GetPathName());
+		}
+		else
+		{
+			// Only the game thread can reset the source, since it has to wait for the texture build. A parallel game thread worker (e.g. the PCG
+			// landscape cache's ParallelFor) gets default data and leaves the source to the next game thread reader
+			OutMipData = MakeDefaultData(InTexture, InTexture->Source.CalcMipSize(InMipIndex));
+		}
+	}
+
+	FTextureSource::FMipData ReadTextureSourceMips(UTexture2D* InTexture)
+	{
+		// FMipData can't be reassigned, hence the two reads
+		{
+			FTextureSource::FMipData MipData = InTexture->Source.GetMipData(nullptr);
+			if (MipData.IsValid())
+			{
+				return MipData;
+			}
+		}
+		ResetTextureSourceIfUnreadable(InTexture);
+		FTextureSource::FMipData MipData = InTexture->Source.GetMipData(nullptr);
+		checkf(MipData.IsValid(), TEXT("Failed to read the mips of landscape texture '%s'"), *InTexture->GetPathName());
+		return MipData;
+	}
+
+	uint8* LockTextureSourceMip(UTexture2D* InTexture, int32 InMipIndex)
+	{
+		uint8* MipData = InTexture->Source.LockMip(InMipIndex);
+		if (MipData == nullptr)
+		{
+			ResetTextureSourceIfUnreadable(InTexture);
+			MipData = InTexture->Source.LockMip(InMipIndex);
+		}
+		checkf(MipData != nullptr, TEXT("Failed to lock mip %d of landscape texture '%s'"), InMipIndex, *InTexture->GetPathName());
+		return MipData;
+	}
+
+	const uint8* LockTextureSourceMipReadOnly(UTexture2D* InTexture, int32 InMipIndex, EUnreadableTextureSourceReset InResetMode, bool* bOutWasReset)
+	{
+		bool bWasReset = false;
+		const uint8* MipData = InTexture->Source.LockMipReadOnly(InMipIndex);
+		if (MipData == nullptr)
+		{
+			bWasReset = ResetTextureSourceIfUnreadable(InTexture, InResetMode);
+			MipData = InTexture->Source.LockMipReadOnly(InMipIndex);
+		}
+		checkf(MipData != nullptr, TEXT("Failed to lock mip %d of landscape texture '%s'"), InMipIndex, *InTexture->GetPathName());
+		if (bOutWasReset != nullptr)
+		{
+			*bOutWasReset = bWasReset;
+		}
+		return MipData;
+	}
+}
+
+void* FLandscapeDataInterface::LockMipOrResetSource(UTexture2D* Texture, int32 MipLevel)
+{
+	check(MipLevel < Texture->Source.GetNumMips());
+
+	TArray<FLockedMipDataInfo>* MipInfo = LockedMipInfoMap.Find(Texture);
+	if (MipInfo == nullptr)
+	{
+		MipInfo = &LockedMipInfoMap.Add(Texture);
+		MipInfo->AddDefaulted(Texture->Source.GetNumMips());
+	}
+
+	FLockedMipDataInfo& LockedMipInfo = (*MipInfo)[MipLevel];
+	if (LockedMipInfo.MipData.Num() == 0)
+	{
+		UE::Landscape::Private::ReadTextureSourceMip(Texture, MipLevel, LockedMipInfo.MipData);
+	}
+	LockedMipInfo.LockCount++;
+
+	return LockedMipInfo.MipData.GetData();
+}
 
 FLandscapeComponentDataInterfaceBase::FLandscapeComponentDataInterfaceBase(ULandscapeComponent* InComponent, int32 InMipLevel, bool bInWorkOnEditingLayer)
 	: MipLevel(InMipLevel)
@@ -34,7 +212,7 @@ FLandscapeComponentDataInterface::FLandscapeComponentDataInterface(ULandscapeCom
 	UTexture2D* HeightMapTexture = InComponent->GetHeightmap(bWorkOnEditingLayer);
 	if (MipLevel < HeightMapTexture->Source.GetNumMips())
 	{
-		HeightMipData = (FColor*)DataInterface.LockMip(HeightMapTexture, MipLevel);
+		HeightMipData = (FColor*)DataInterface.LockMipOrResetSource(HeightMapTexture, MipLevel);
 	}
 }
 
@@ -114,7 +292,7 @@ bool FLandscapeComponentDataInterface::GetWeightmapTextureData(ULandscapeLayerIn
 	OutData.AddUninitialized(FMath::Square(WeightmapSize));
 
 	// DataInterface Lock is a LockMipReadOnly on the texture
-	const FColor* WeightMipData = (const FColor*)DataInterface.LockMip(ComponentWeightmapTextures[ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureIndex], MipLevel);
+	const FColor* WeightMipData = (const FColor*)DataInterface.LockMipOrResetSource(ComponentWeightmapTextures[ComponentWeightmapLayerAllocations[LayerIdx].WeightmapTextureIndex], MipLevel);
 
 	// Channel remapping
 	int32 ChannelOffsets[4] = { (int32)STRUCT_OFFSET(FColor, R), (int32)STRUCT_OFFSET(FColor, G), (int32)STRUCT_OFFSET(FColor, B), (int32)STRUCT_OFFSET(FColor, A) };

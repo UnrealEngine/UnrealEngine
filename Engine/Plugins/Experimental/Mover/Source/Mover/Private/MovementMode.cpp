@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovementMode.h"
 #include "MovementModeTransition.h"
@@ -103,7 +104,7 @@ void UBaseMovementMode::SimulationTick_Implementation(const FSimulationTickParam
 
 UMoverComponent* UBaseMovementMode::K2_GetMoverComponent() const
 {
-	return Cast<UMoverComponent>(GetOuter());
+	return GetTypedOuter<UMoverComponent>();
 }
 
 #if WITH_EDITOR

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LayerStackItemDetails.h"
 
@@ -66,6 +67,17 @@ namespace UE::UAF::LayeringEditor
 	const FSlateBrush* ULayerStackLayerItemDetails::GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const
 	{
 		return FUAFLayeringStyle::Get().GetBrush(TEXT("ClassIcon.UAFLayer"));
+	}
+
+	int32 ULayerStackLayerItemDetails::GetSortPriority(const FWorkspaceOutlinerItemExport& Export) const
+	{
+		const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
+		if (Data.IsValid() && Data.GetScriptStruct() == FUAFLayerStackLayerOutlinerData::StaticStruct())
+		{
+			return Data.Get<FUAFLayerStackLayerOutlinerData>().LayerIndex;
+		}
+
+		return IWorkspaceOutlinerItemDetails::GetSortPriority(Export);
 	}
 	
 	bool ULayerStackLayerItemDetails::HandleSelected(const FToolMenuContext& ToolMenuContext) const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusDataInterfaceAnimAttribute.h"
 
@@ -93,7 +94,7 @@ void UOptimusAnimAttributeDataInterface::PostEditChangeChainProperty(FPropertyCh
 	
 	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
 	{
-		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeArray, InnerArray));
+		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(FOptimusAnimAttributeArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusAnimAttributeArray, InnerArray)));
 		
 		bool bHasAttributeIdChanged =
 			(PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeDescription, Name)) ||
@@ -148,7 +149,7 @@ void UOptimusAnimAttributeDataInterface::PostEditChangeChainProperty(FPropertyCh
 		{
 			if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeArray, InnerArray))
 			{
-				const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeArray, InnerArray));
+				const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(FOptimusAnimAttributeArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusAnimAttributeArray, InnerArray)));
 				FOptimusAnimAttributeDescription& Attribute = AttributeArray[ChangedIndex];
 			
 				// Default to a float attribute
@@ -160,7 +161,7 @@ void UOptimusAnimAttributeDataInterface::PostEditChangeChainProperty(FPropertyCh
 		{
 			if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeArray, InnerArray))
 			{	
-				const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeArray, InnerArray));
+				const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(FOptimusAnimAttributeArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusAnimAttributeArray, InnerArray)));
 				FOptimusAnimAttributeDescription& Attribute = AttributeArray[ChangedIndex];
 			
 				Attribute.Name = GetUnusedAttributeName(Attribute.Name);

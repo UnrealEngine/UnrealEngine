@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Movement.cpp: Character movement implementation
@@ -397,6 +398,13 @@ namespace CharacterMovementCVars
 		TEXT("If true, when we have a valid floor result, but no PrimitiveComponent, try to keep the CurrentFloorValid if possible."),
 		ECVF_Default);
 
+	static bool bUseMovementBaseObjectOwnerForIgnoreActor = true;
+	FAutoConsoleVariableRef CVarUseMovementBaseObjectOwnerForIgnoreActor(
+		TEXT("p.UseMovementBaseObjectOwnerForIgnoreActor"),
+		bUseMovementBaseObjectOwnerForIgnoreActor,
+		TEXT("If true, we will use GetMovementBaseObjectOwner to get the movement base owner and cast that to an actor rather than using the attachment root of the movement base when ignoring the owning actor of a movement base. Note: This is some extra safety for a bug workaround. There are no anticipated cases where this should be turned off."),
+		ECVF_Default);
+	
 #if CSV_PROFILER_STATS
 	bool bClientRecordMovePackedRpcStatsToCsv = false;
 	FAutoConsoleVariableRef CVarClientRecordMovePackedRpcStatsToCsv(
@@ -1598,6 +1606,7 @@ void UCharacterMovementComponent::Serialize(FArchive& Archive)
 		bNeedsSweepWhileWalkingUpdate = true;
 	}
 	
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Archive.IsMigratingRemoteObjects())
 	{
 		bool bHasServerPredictionData = false;
@@ -1623,6 +1632,7 @@ void UCharacterMovementComponent::Serialize(FArchive& Archive)
 			ServerPredictionData->Serialize(Archive);
 		}
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 }
 
 void UCharacterMovementComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -2642,18 +2652,27 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 		}
 		else
 		{
-			// Set MovementBase's root actor as ignored when moving the character primitive component, 
-			// only perform if bDeferUpdateBasedMovement is true since this means the MovementBase is simulating physics
-			const bool bIgnoreBaseActor = bDeferUpdateBasedMovement && bBasedMovementIgnorePhysicsBase;
+			// Set MovementBase's root actor (and everything attached to it) as ignored when moving the character primitive component.
+			// bBasedMovementIgnorePhysicsBase only takes effect when the base is simulating physics (bDeferUpdateBasedMovement);
+			// bIgnoreBaseAttachedActors generalizes the same behavior to kinematic bases (e.g. SetActorLocation-driven platforms)
+			// so that child actors attached to the base do not collide with the character during based movement.
+			const bool bIgnoreBaseActor = (bDeferUpdateBasedMovement && bBasedMovementIgnorePhysicsBase) || bBasedMovementIgnoreAttachedActors;
 			AActor* MovementBaseRootActor = nullptr;
 			if (bIgnoreBaseActor)
 			{
 				if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
 				{
-					MovementBaseRootActor = Cast<AActor>(MovementBaseInterfaceData->GetBodyInstanceOwner()->GetPhysicsOwnerAttachmentRoot());
+					if (CharacterMovementCVars::bUseMovementBaseObjectOwnerForIgnoreActor)
+					{
+						MovementBaseRootActor = Cast<AActor>(MovementBaseInterfaceData->GetMovementBaseObjectOwner());
+					}
+					else
+					{
+						MovementBaseRootActor = Cast<AActor>(MovementBaseInterfaceData->GetBodyInstanceOwner()->GetPhysicsOwnerAttachmentRoot());
+					}
 				}
 				UpdatedPrimitive->IgnoreActorWhenMoving(MovementBaseRootActor, true);
-				MoveComponentFlags |= MOVECOMP_CheckBlockingRootActorInIgnoreList; // Hit actors during MoveUpdatedComponent will have their root actor compared with the ignored actors array 
+				MoveComponentFlags |= MOVECOMP_CheckBlockingRootActorInIgnoreList; // Hit actors during MoveUpdatedComponent will have their root actor compared with the ignored actors array
 			}
 
 			// hack - transforms between local and world space introducing slight error FIXMESTEVE - discuss with engine team: just skip the transforms if no rotation?
@@ -9968,6 +9987,7 @@ void UCharacterMovementComponent::ServerMove_PerformMovement(const FCharacterNet
 {
 	SCOPE_CYCLE_COUNTER(STAT_CharacterMovementServerMove);
 	CSV_SCOPED_TIMING_STAT(CharacterMovement, CharacterMovementServerMove);
+	CSV_CUSTOM_STAT(CharacterMovement, ServerMoveCount, 1, ECsvCustomStatOp::Accumulate);
 
 	if (!HasValidData() || !IsActive())
 	{
@@ -12644,6 +12664,7 @@ float FNetworkPredictionData_Server_Character::GetBaseServerMoveDeltaTime(float 
 
 void FNetworkPredictionData_Server_Character::Serialize(FArchive& Archive)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Archive.IsMigratingRemoteObjects())
 	{
 		FNetworkPredictionData_Server::Serialize(Archive);
@@ -12668,6 +12689,7 @@ void FNetworkPredictionData_Server_Character::Serialize(FArchive& Archive)
 		Archive << TimeDiscrepancyAccumulatedClientDeltasSinceLastServerTick;
 		Archive << WorldCreationTime;
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 };
 
 

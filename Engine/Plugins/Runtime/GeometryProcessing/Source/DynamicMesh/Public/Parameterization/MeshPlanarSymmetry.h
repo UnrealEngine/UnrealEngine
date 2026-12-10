@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -80,6 +81,14 @@ public:
 	 * @return the input Frame mirrored to the "positive" side (unchanged if it is already on the positive side)
 	 */
 	UE_API FFrame3d GetPositiveSideFrame(FFrame3d FromFrame) const;
+
+	/**
+	 * @return the Symmetry plane/frame; its Z axis is the plane normal and points to the "positive" side
+	 */
+	const FFrame3d& GetSymmetryFrame() const
+	{
+		return SymmetryFrame;
+	}
 
 
 	/**

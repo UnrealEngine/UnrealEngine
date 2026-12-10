@@ -1,14 +1,64 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Quartz/AudioMixerClockHandle.h"
+#include "Quartz/QuartzClockHandleErrors.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "AudioDevice.h"
 #include "AudioMixerDevice.h"
 #include "Engine/GameInstance.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerClockHandle)
 
 
+
+static bool bRaiseClockHandleScriptErrorsCVar = true;
+FAutoConsoleVariableRef CVarRaiseClockHandleScriptErrors(
+	TEXT("au.Quartz.RaiseClockHandleScriptErrors"),
+	bRaiseClockHandleScriptErrorsCVar,
+	TEXT("If true, Quartz clock handle commands and PlayQuantized raise a script error when their clock no longer exists. If false, they only log a warning."),
+	ECVF_Default);
+
+bool UE::Audio::Quartz::ShouldRaiseClockHandleScriptErrors()
+{
+	return bRaiseClockHandleScriptErrorsCVar;
+}
+
+namespace UE::Audio::QuartzClockHandlePrivate
+{
+	// The compiler gives a full signature; scripts only need the qualified name.
+	static FString GetCallerName(const UE::FSourceLocation& Location)
+	{
+		FString Name(Location.GetFunctionName());
+		int32 Index = INDEX_NONE;
+		if (Name.FindChar(TEXT('('), Index))
+		{
+			Name.LeftInline(Index);
+		}
+		if (Name.FindLastChar(TEXT(' '), Index))
+		{
+			Name.RightChopInline(Index + 1);
+		}
+		Name.TrimCharInline(TEXT('*'), nullptr);
+		Name.TrimCharInline(TEXT('&'), nullptr);
+		return Name;
+	}
+
+	// Always logs; also raises when called from script, unless au.Quartz.RaiseClockHandleScriptErrors is off.
+	static void RaiseClockUnreachable(const UE::FSourceLocation& Location, FName ClockName)
+	{
+		const FString Message = ClockName.IsNone()
+			? FString::Printf(TEXT("%s: this clock handle isn't connected to a clock"), *GetCallerName(Location))
+			: FString::Printf(TEXT("%s: the clock '%s' no longer exists"), *GetCallerName(Location), *ClockName.ToString());
+		UE_LOGF(LogAudioQuartz, Warning, "%ls", *Message);
+		if (UE::Audio::Quartz::ShouldRaiseClockHandleScriptErrors())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+		}
+	}
+}
 
 // Clock Handle implementation
 UQuartzClockHandle::UQuartzClockHandle()
@@ -32,29 +82,39 @@ bool UQuartzClockHandle::ShouldUnsubscribe()
 	return !RawHandle.IsValid();
 }
 
+bool UQuartzClockHandle::SendCommandOrRaise(TFunction<void(Audio::FQuartzClock*)> InCommand, UE::FSourceLocation Location)
+{
+	if (!RawHandle.SendCommandToClock(MoveTemp(InCommand)))
+	{
+		UE::Audio::QuartzClockHandlePrivate::RaiseClockUnreachable(Location, CurrentClockId);
+		return false;
+	}
+	return true;
+}
+
 void UQuartzClockHandle::StartClock(const UObject* WorldContextObject, UQuartzClockHandle*& ClockHandle)
 {
 	ClockHandle = this;
-	ResumeClock(WorldContextObject, ClockHandle);
+	SendCommandOrRaise([](Audio::FQuartzClock* InClock) { InClock->Resume(); });
 }
 
 void UQuartzClockHandle::StopClock(const UObject* WorldContextObject, bool bCancelPendingEvents, UQuartzClockHandle*& ClockHandle)
 {
 	ClockHandle = this;
-	RawHandle.SendCommandToClock([bCancelPendingEvents](Audio::FQuartzClock* InClock) { InClock->Stop(bCancelPendingEvents); });
+	SendCommandOrRaise([bCancelPendingEvents](Audio::FQuartzClock* InClock) { InClock->Stop(bCancelPendingEvents); });
 }
 
 void UQuartzClockHandle::PauseClock(const UObject* WorldContextObject, UQuartzClockHandle*& ClockHandle)
 {
 	ClockHandle = this;
-	RawHandle.SendCommandToClock([](Audio::FQuartzClock* InClock) { InClock->Pause(); });
+	SendCommandOrRaise([](Audio::FQuartzClock* InClock) { InClock->Pause(); });
 }
 
 // Begin BP interface
 void UQuartzClockHandle::ResumeClock(const UObject* WorldContextObject, UQuartzClockHandle*& ClockHandle)
 {
 	ClockHandle = this;
-	RawHandle.SendCommandToClock([](Audio::FQuartzClock* InClock) { InClock->Resume(); });
+	SendCommandOrRaise([](Audio::FQuartzClock* InClock) { InClock->Resume(); });
 }
 
 void UQuartzClockHandle::QueueQuantizedSound(const UObject* WorldContextObject, UQuartzClockHandle*& InClockHandle, const FAudioComponentCommandInfo& InAudioComponentData, const FOnQuartzCommandEventBP& InDelegate, const FQuartzQuantizationBoundary& InTargetBoundary)
@@ -73,21 +133,21 @@ void UQuartzClockHandle::QueueQuantizedSound(const UObject* WorldContextObject, 
 	CommandInitInfo.QuantizedCommandPtr.Reset();
 	CommandInitInfo.QuantizedCommandPtr = QueueCommandPtr;
 
-	RawHandle.SendCommandToClock([CommandInitInfo](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(CommandInitInfo); });
+	SendCommandOrRaise([CommandInitInfo](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(CommandInitInfo); });
 }
 
 // deprecated: use ResetTransportQuantized
 void UQuartzClockHandle::ResetTransport(const UObject* WorldContextObject, const FOnQuartzCommandEventBP& InDelegate)
 {
 	Audio::FQuartzQuantizedRequestData Data(UQuartzSubsystem::CreateRequestDataForTransportReset(this, FQuartzQuantizationBoundary(EQuartzCommandQuantization::Bar), InDelegate));
-	RawHandle.SendCommandToClock([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
+	SendCommandOrRaise([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
 }
 
 void UQuartzClockHandle::ResetTransportQuantized(const UObject* WorldContextObject, FQuartzQuantizationBoundary InQuantizationBoundary, const FOnQuartzCommandEventBP& InDelegate, UQuartzClockHandle*& ClockHandle)
 {
 	ClockHandle = this;
 	Audio::FQuartzQuantizedRequestData Data(UQuartzSubsystem::CreateRequestDataForTransportReset(this, InQuantizationBoundary, InDelegate));
-	RawHandle.SendCommandToClock([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
+	SendCommandOrRaise([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
 }
 
 
@@ -100,7 +160,7 @@ bool UQuartzClockHandle::IsClockRunning(const UObject* WorldContextObject)
 void UQuartzClockHandle::NotifyOnQuantizationBoundary(const UObject* WorldContextObject, FQuartzQuantizationBoundary InQuantizationBoundary, const FOnQuartzCommandEventBP& InDelegate, float OffsetInMilliseconds)
 {
 	Audio::FQuartzQuantizedRequestData Data(UQuartzSubsystem::CreateRequestDataForQuantizedNotify(this, InQuantizationBoundary, InDelegate, OffsetInMilliseconds));
-	RawHandle.SendCommandToClock([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
+	SendCommandOrRaise([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
 }
 
 float UQuartzClockHandle::GetDurationOfQuantizationTypeInSeconds(const UObject* WorldContextObject, const EQuartzCommandQuantization& QuantizationType, float Multiplier)
@@ -127,7 +187,7 @@ void UQuartzClockHandle::StartOtherClock(const UObject* WorldContextObject, FNam
 	}
 
 	Audio::FQuartzQuantizedRequestData Data(UQuartzSubsystem::CreateRequestDataForStartOtherClock(this, OtherClockName, InQuantizationBoundary, InDelegate));
-	RawHandle.SendCommandToClock([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
+	SendCommandOrRaise([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
 }
 
 // todo: Move the bulk of these functions to FQuartzTickableObject once lightweight clock handles are spun up.
@@ -141,29 +201,34 @@ void UQuartzClockHandle::SubscribeToQuantizationEvent(const UObject* WorldContex
 		return;
 	}
 
-	AddMetronomeBpDelegate(InQuantizationBoundary, OnQuantizationEvent);
-
 	auto Subscriber = GetQuartzSubscriber();
-	RawHandle.SendCommandToClock([Subscriber, InQuantizationBoundary](Audio::FQuartzClock* InClock) { InClock->SubscribeToTimeDivision(Subscriber, InQuantizationBoundary); });
+	if (SendCommandOrRaise([Subscriber, InQuantizationBoundary](Audio::FQuartzClock* InClock) { InClock->SubscribeToTimeDivision(Subscriber, InQuantizationBoundary); }))
+	{
+		AddMetronomeBpDelegate(InQuantizationBoundary, OnQuantizationEvent);
+	}
 }
 
 void UQuartzClockHandle::SubscribeToAllQuantizationEvents(const UObject* WorldContextObject, const FOnQuartzMetronomeEventBP& OnQuantizationEvent, UQuartzClockHandle*& ClockHandle)
 {
 	ClockHandle = this;
 
+	auto Subscriber = GetQuartzSubscriber();
+	if (!SendCommandOrRaise([Subscriber](Audio::FQuartzClock* InClock) { InClock->SubscribeToAllTimeDivisions(Subscriber); }))
+	{
+		return;
+	}
+
 	for (int32 i = 0; i < static_cast<int32>(EQuartzCommandQuantization::Count) - 1; ++i)
 	{
 		AddMetronomeBpDelegate(static_cast<EQuartzCommandQuantization>(i), OnQuantizationEvent);
 	}
-
-	auto Subscriber = GetQuartzSubscriber();
-	RawHandle.SendCommandToClock([Subscriber](Audio::FQuartzClock* InClock) { InClock->SubscribeToAllTimeDivisions(Subscriber); });
 }
 
 void UQuartzClockHandle::UnsubscribeFromTimeDivision(const UObject* WorldContextObject, EQuartzCommandQuantization InQuantizationBoundary, UQuartzClockHandle*& ClockHandle)
 {
 	ClockHandle = this;
 
+	// Unsubscribing from a deleted clock is cleanup, not an error.
 	auto Subscriber = GetQuartzSubscriber();
 	RawHandle.SendCommandToClock([Subscriber, InQuantizationBoundary](Audio::FQuartzClock* InClock) { InClock->UnsubscribeFromTimeDivision(Subscriber, InQuantizationBoundary); });
 }
@@ -172,6 +237,7 @@ void UQuartzClockHandle::UnsubscribeFromAllTimeDivisions(const UObject* WorldCon
 {
 	ClockHandle = this;
 
+	// Unsubscribing from a deleted clock is cleanup, not an error.
 	auto Subscriber = GetQuartzSubscriber();
 	RawHandle.SendCommandToClock([Subscriber](Audio::FQuartzClock* InClock) { InClock->UnsubscribeFromAllTimeDivisions(Subscriber); });
 }
@@ -247,10 +313,10 @@ void UQuartzClockHandle::SetBeatsPerMinute(const UObject* WorldContextObject, co
 	SetTickRateInternal(InQuantizationBoundary, InDelegate, TickRate);
 }
 
-void UQuartzClockHandle::SetTickRateInternal(const FQuartzQuantizationBoundary& InQuantizationBoundary, const FOnQuartzCommandEventBP& InDelegate, const Audio::FQuartzClockTickRate& NewTickRate)
+void UQuartzClockHandle::SetTickRateInternal(const FQuartzQuantizationBoundary& InQuantizationBoundary, const FOnQuartzCommandEventBP& InDelegate, const Audio::FQuartzClockTickRate& NewTickRate, UE::FSourceLocation Location)
 {
 	Audio::FQuartzQuantizedRequestData Data(UQuartzSubsystem::CreateRequestDataForTickRateChange(this, InDelegate, NewTickRate, InQuantizationBoundary));
-	RawHandle.SendCommandToClock([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); });
+	SendCommandOrRaise([Data](Audio::FQuartzClock* InClock) mutable { InClock->AddQuantizedCommand(Data); }, Location);
 }
 
 // Metronome getters

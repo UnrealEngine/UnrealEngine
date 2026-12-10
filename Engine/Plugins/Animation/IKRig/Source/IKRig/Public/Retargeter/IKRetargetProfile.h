@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,6 +52,8 @@ struct FRetargetOpProfile
 	void CopyFromOtherOpProfile(const FRetargetOpProfile& OtherOpProfile);
 
 	/** * Helper utility for operations to instantiate and retrieve their associated controller.
+	 * This is the settings' own controller: it is never copied with them, so a copy of this profile gets its own, and when these settings are
+	 * destroyed it refuses every call instead of reading freed memory.
 	 * @param Outer             The UObject that will own the newly created controller.
 	 * @return A pointer to the existing or newly created controller base.
 	 */
@@ -68,10 +71,6 @@ struct FRetargetOpProfile
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Retarget Op Profile", meta = (ExcludeBaseStruct, BaseStruct = "/Script/IKRig.IKRetargetOpSettingsBase"))
 	FInstancedStruct SettingsToApply;
-	
-private:
-	/** the controller used to edit these op settings by script/blueprint (lazy instantiated when needed) */
-	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
 };
 
 /** A collection of FRetargetOpProfiles that can be applied at runtime to override settings for one or more ops. */
@@ -188,7 +187,7 @@ public:
 	//
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class URetargetProfileLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
@@ -196,10 +195,19 @@ class URetargetProfileLibrary : public UBlueprintFunctionLibrary
 public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Retarget Profile")
-	static FRetargetProfile CopyRetargetProfileFromRetargetAsset(const UIKRetargeter* InRetargetAsset);
+	static UE_API FRetargetProfile CopyRetargetProfileFromRetargetAsset(const UIKRetargeter* InRetargetAsset);
 	
+	/** Get the controller that edits the settings of one op in a retarget profile.
+	 * The controller edits the profile it was given. In a Blueprint that is the profile variable passed in, so use the controller while that
+	 * variable exists, and get it again after setting the variable to another profile (setting it replaces the settings the controller edited,
+	 * and the old controller then refuses every call with a script error). From Python the profile is passed as a copy that is gone when the call returns (the profile comes back in the result),
+	 * so the controller of an IK Rig plugin op refuses every call with a script error; edit the op profile's settings_to_apply instead
+	 * (get_value, change the settings, set_value).
+	 * @param InRetargetProfile the profile holding the op settings
+	 * @param InRetargetOpName the name of the op the settings apply to
+	 * @return the controller, or None if the profile has no settings for an op with that name */
 	UFUNCTION(BlueprintPure, Category = "Retarget Profile")
-	static UIKRetargetOpControllerBase* GetOpControllerFromRetargetProfile(UPARAM(ref) FRetargetProfile& InRetargetProfile, const FName InRetargetOpName);
+	static UE_API UIKRetargetOpControllerBase* GetOpControllerFromRetargetProfile(UPARAM(ref) FRetargetProfile& InRetargetProfile, const FName InRetargetOpName);
 };
 
 #undef UE_API

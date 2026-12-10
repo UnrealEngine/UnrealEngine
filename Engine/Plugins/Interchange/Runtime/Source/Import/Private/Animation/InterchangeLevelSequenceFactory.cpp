@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/InterchangeLevelSequenceFactory.h"
 
@@ -247,7 +248,20 @@ namespace UE::Interchange::Private
 			}
 		}
 
-		LevelSequence.MovieScene->SetPlaybackRange(PlaybackRange.IsEmpty() ? TRange<FFrameNumber>(0, 1) : PlaybackRange);
+		if (PlaybackRange.IsEmpty())
+		{
+			// No track contributed a range (e.g. every track was dropped during population). A single-tick range
+			// makes the Sequencer collapse the view to a near-zero duration, which produces out-of-range Slate
+			// vertex sizes (ensureMsgf on PixelSize) when the asset is opened. Fall back to a single display frame
+			// (the smallest valid, non-degenerate range) so an empty sequence still opens cleanly.
+			const FFrameNumber OneFrame = FFrameRate::TransformTime(1, LevelSequence.MovieScene->GetDisplayRate(), LevelSequence.MovieScene->GetTickResolution()).RoundToFrame();
+			LevelSequence.MovieScene->SetPlaybackRange(TRange<FFrameNumber>(0, OneFrame));
+			UE_LOGF(LogInterchangeImport, Warning, "Level sequence %ls imported with no animated tracks; using a single-frame playback range.", *FactoryNode.GetDisplayLabel());
+		}
+		else
+		{
+			LevelSequence.MovieScene->SetPlaybackRange(PlaybackRange);
+		}
 		LevelSequence.MovieScene->SetEvaluationType(EMovieSceneEvaluationType::FrameLocked);
 	}
 

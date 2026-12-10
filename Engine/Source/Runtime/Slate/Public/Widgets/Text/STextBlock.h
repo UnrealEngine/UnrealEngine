@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #pragma once
 
@@ -312,6 +313,9 @@ public:
 
 	/** Gets the current min desired width */
 	SLATE_API float GetMinDesiredWidth() const;
+
+	/** Gets whether AutoWrapText is true */
+	SLATE_API bool GetAutoWrapText() const;
 
 private:
 	/** Get the computed text style to use with the text marshaller */

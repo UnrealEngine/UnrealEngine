@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCO/CustomizableObjectMipDataProvider.h"
 
@@ -6,11 +7,9 @@
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
-#include "MuCO/MutableStreamRequest.h"
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuR/Model.h"
 #include "MuR/Operations.h"
-#include "MuR/ProgramCache.h"
 #include "TextureResource.h"
 
 #include "Containers/Ticker.h"
@@ -31,14 +30,6 @@ UMutableTextureMipDataProviderFactory::UMutableTextureMipDataProviderFactory(con
 {
 
 }
-
-bool bPrefetchHighQualityMips = true;
-static FAutoConsoleVariableRef CVarEnablePrefetchHighQualityMips(
-	TEXT("mutable.EnablePrefetchHighQualityMips"),
-	bPrefetchHighQualityMips,
-	TEXT("If true, prefetch the data of high-quality mips to ensure it is available during the Mip generation task."),
-	ECVF_Default);
-
 
 FMutableTextureMipDataProvider::FMutableTextureMipDataProvider(const UTexture* Texture, UCustomizableObjectInstance* InCustomizableObjectInstance, const FMutableImageReference& InImageRef)
 	: FTextureMipDataProvider(Texture, ETickState::Init, ETickThread::Async),
@@ -150,39 +141,46 @@ namespace Impl
 
 					const UE::Mutable::Private::FGetImageResult Result = GetImageTask.GetResult();
 						
-					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ResultImage = Result.MutableImage;
-					check(ResultImage);
-
-					const int32 FullMipCount = ResultImage->GetMipmapCount(ResultImage->GetSizeX(), ResultImage->GetSizeY());
-					const int32 RealMipCount = ResultImage->GetLODCount();
-
-					// Did we fail to generate the entire mipchain (if we have mips at all)?
-					if (bool bForceMipChain = (RealMipCount != 1) && (RealMipCount != FullMipCount))
+					if (!Result.bWasOperationSuccessful)
 					{
-						MUTABLE_CPUPROFILER_SCOPE(GetImage_MipFix);
+						OperationData->bGenerationFailed = true;
+					}
+					else
+					{
+						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ResultImage = Result.MutableImage;
+						check(ResultImage);
 
-						UE_LOGF(LogMutable, Warning, "Mutable generated an incomplete mip chain for image.");
+						const int32 FullMipCount = ResultImage->GetMipmapCount(ResultImage->GetSizeX(), ResultImage->GetSizeY());
+						const int32 RealMipCount = ResultImage->GetLODCount();
 
-						// Force the right number of mips. The missing data will be black.
-						UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> NewImage = 
-								UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
-
-						// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
-						check(!NewImage->DataStorage.IsEmpty());
-
-						for (int32 L = 0; L < RealMipCount; ++L)
+						// Did we fail to generate the entire mipchain (if we have mips at all)?
+						if (bool bForceMipChain = (RealMipCount != 1) && (RealMipCount != FullMipCount))
 						{
-							TArrayView<uint8> DestView = NewImage->DataStorage.GetLOD(L);
-							TArrayView<const uint8> SrcView = ResultImage->DataStorage.GetLOD(L);
+							MUTABLE_CPUPROFILER_SCOPE(GetImage_MipFix);
 
-							check(DestView.Num() == SrcView.Num());
-							FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());
+							UE_LOGF(LogMutable, Warning, "Mutable generated an incomplete mip chain for image.");
+
+							// Force the right number of mips. The missing data will be black.
+							UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> NewImage = 
+									UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
+
+							// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
+							check(!NewImage->DataStorage.IsEmpty());
+
+							for (int32 L = 0; L < RealMipCount; ++L)
+							{
+								TArrayView<uint8> DestView = NewImage->DataStorage.GetLOD(L);
+								TArrayView<const uint8> SrcView = ResultImage->DataStorage.GetLOD(L);
+
+								check(DestView.Num() == SrcView.Num());
+								FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());
+							}
+
+							ResultImage = NewImage;
 						}
 
-						ResultImage = NewImage;
+						OperationData->Result = ResultImage;
 					}
-
-					OperationData->Result = ResultImage;
 
 					// End update
 					{
@@ -269,9 +267,6 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 	// Maximum value to skip, will be minimized by the first mip level requested
 	int32 MipsToSkip = 256;
 
-	uint32 AllocatedMemorySize = 0;
-	uint8* AllocatedMemory = nullptr;
-
 	for (int32 MipIndex = StartingMipIndex; MipIndex < CurrentFirstLODIdx; ++MipIndex)
 	{
 		check(Context.MipsView.IsValidIndex(MipIndex) && MipInfos.IsValidIndex(MipIndex));
@@ -300,13 +295,6 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 
 			const uint64 MipDataSize = MipInfo.DataSize > 0 ? MipInfo.DataSize : GPixelFormats[MipInfo.Format].Get2DTextureMipSizeInBytes(MipInfo.SizeX, MipInfo.SizeY, 0);
 
-			// Allocated memory used to prefetch
-			if (MipDataSize > AllocatedMemorySize)
-			{
-				AllocatedMemorySize = MipDataSize;
-				AllocatedMemory = reinterpret_cast<uint8*>(MipInfo.DestData);
-			}
-
 			OperationData->Levels.Add({ MipIndex + LODBias, Dest, (int32)MipInfo.SizeX, (int32)MipInfo.SizeY, (int32)MipDataSize, MipInfo.Format });
 			MipsToSkip = FMath::Min(MipsToSkip, MipIndex + LODBias);
 		}
@@ -325,108 +313,17 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 		// but that won't do anything because the tick would not try to acquire the lock since it is already locked.
 		check(OperationData->Counter);
 		check(OperationData->Counter->GetValue() == 0);
-		OperationData->Counter->Increment(); // Prefetch task 
 		OperationData->Counter->Increment(); // MipUpdate task
 
-		MUTABLE_CPUPROFILER_SCOPE(ImagePrefetch);
-		const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = OperationData->UpdateContext->ModelStreamableBulkData;
-		
-		PrefetchRequest = MakeUnique<FMutableStreamRequest>(ModelStreamableBulkData);
-
-		if (bPrefetchHighQualityMips)
+		UCustomizableObjectSystemPrivate* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
+		if (CustomizableObjectSystem)
 		{
-			TArray<int32> RomsToPrefetch;
-
-			uint32 MaxBlockSize = 0;
-
-			TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = UpdateContext->LiveInstance->Model;
-			check(Model);
-
-			if (!OperationData->Levels.IsEmpty())
-			{
-				const int32 LODIndex = OperationData->Levels[0].MipLevel;
-
-				for (int32 ImageToLoadIndex : ImageRef.ConstantImagesNeededToGenerate)
-				{
-					const int32 RomId = Model->GetProgram().GetConstantImageRomId(ImageToLoadIndex, LODIndex);
-
-					if (RomId >= 0 && Model->GetProgram().IsRomHighRes(RomId))
-					{
-						FMutableStreamableBlock& Block = ModelStreamableBulkData->ModelStreamables[RomId];
-						if (!Block.IsPrefetched)
-						{
-							Block.IsPrefetched = true;
-
-							MaxBlockSize = FMath::Max(MaxBlockSize, Model->GetProgram().GetRomSize(RomId));
-							RomsToPrefetch.Add(RomId);
-						}
-					}
-				}
-			}
-
-			if (AllocatedMemorySize < MaxBlockSize)
-			{
-				OperationData->AllocatedMemory.SetNum(MaxBlockSize);
-				AllocatedMemory = OperationData->AllocatedMemory.GetData();
-			}
-
-			for (int32 RomId : RomsToPrefetch)
-			{
-				const FMutableStreamableBlock& Block = ModelStreamableBulkData->ModelStreamables[RomId];
-				PrefetchRequest->AddBlock(
-					ModelStreamableBulkData->ModelStreamables[RomId],
-					UE::Mutable::Private::EStreamableDataType::Model,
-					(uint16)UE::Mutable::Private::EDataType::Image,
-					TArrayView<uint8>(AllocatedMemory, Model->GetProgram().GetRomSize(RomId)));
-			}
-		}
-
-		UE::Tasks::FTask StreamTask = PrefetchRequest->Stream();
-
-		UE::Tasks::TTask PrefetchTask = UE::Tasks::Launch(TEXT("MutableImagePrefetchTask"),
+			CustomizableObjectSystem->MutableTaskGraph->AddImageStreamingTask(TEXT("Mutable_MipUpdate"),
 			[OperationData = this->OperationData]()
 			{
-				MUTABLE_CPUPROFILER_SCOPE(ImagePrefetchTask);
-
-				OperationData->AllocatedMemory.Empty();
-
-				FScopeLock Lock(&OperationData->CounterTaskLock);
-
-				// Decrement counter after completing the prefetch task.
-				OperationData->Counter->Decrement();
-
-				if (OperationData->bIsCancelled)
-				{
-					check(OperationData->Counter->GetValue() == 0);
-					return;
-				}
-
-				UCustomizableObjectSystemPrivate* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate();
-				if (CustomizableObjectSystem)
-				{
-					if (CVarEnableParallelUpdates.GetValueOnAnyThread())
-					{
-						CustomizableObjectSystem->MutableTaskGraph.AddImageStreamingTask(
-							TEXT("Mutable_MipUpdate"),
-							[OperationData = OperationData]()
-							{
-								Impl::Task_Mutable_UpdateImage(OperationData);
-							});
-					}
-					else
-					{
-						OperationData->MutableTaskId = CustomizableObjectSystem->MutableTaskGraph.AddMutableThreadTaskLowPriority(
-							TEXT("Mutable_MipUpdate"),
-							[OperationData = OperationData]()
-							{
-								Impl::Task_Mutable_UpdateImage(OperationData);
-							});
-					}
-				}
-			},
-			StreamTask,
-			UE::Tasks::ETaskPriority::Inherit,
-			UE::Tasks::EExtendedTaskPriority::Inline);
+				Impl::Task_Mutable_UpdateImage(OperationData);
+			});
+		}
 
 		AdvanceTo(ETickState::PollMips, ETickThread::Async);
 	}
@@ -462,14 +359,37 @@ bool FMutableTextureMipDataProvider::PollMips(const FTextureUpdateSyncOptions& S
 		AdvanceTo(ETickState::CleanUp, ETickThread::Async);
 		return false;
 	}
-	
+
+	if (OperationData && OperationData->bGenerationFailed)
+	{
+		UE_LOGF(LogMutable, Warning, "Failed to generate the mips of a Mutable image, its data may not be available. Cancelling the mip update.");
+
+		// The streamer would request the same mips again. All the requested mips are generated by a single operation, so it is unknown
+		// which one failed. Stop the streamer from requesting the most detailed one until the texture is regenerated. If the next
+		// request fails too, the next mip is excluded.
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakTexture = WeakTexture, FailedMipIdx = PendingFirstLODIdx]()
+		{
+			if (const UTexture* StreamedTexture = WeakTexture.Get())
+			{
+				// The streaming state is not writable from outside the engine. The accessor returns the texture's own mutable member.
+				FStreamableRenderResourceState& State = const_cast<FStreamableRenderResourceState&>(StreamedTexture->GetStreamableResourceState());
+				const int32 NumMipsLessDetailedThanFailed = State.MaxNumLODs - FailedMipIdx - 1;
+				State.NumNonOptionalLODs = static_cast<uint8>(FMath::Max<int32>(FMath::Min<int32>(State.NumNonOptionalLODs, NumMipsLessDetailedThanFailed), State.NumResidentLODs));
+			}
+		});
+
+		OperationData = nullptr;
+		AdvanceTo(ETickState::CleanUp, ETickThread::Async);
+		return false;
+	}
+
 	if (OperationData && OperationData->Levels.Num())
 	{
 		// The counter must be zero meaning the Mutable image operation has finished
 		check(SyncOptions.Counter->GetValue() == 0);
 
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Image = OperationData->Result;
-		
+
 		int32 ImageLODCount = 0;
 		if (Image)
 		{
@@ -562,11 +482,6 @@ void FMutableTextureMipDataProvider::AbortPollMips()
 
 void FMutableTextureMipDataProvider::CancelAsyncTasks()
 {
-	if (PrefetchRequest)
-	{
-		PrefetchRequest->Cancel();
-	}
-
 	if (OperationData.IsValid())
 	{
 		// The Counter could be read in parallel from Task_Mutable_UpdateImage, so lock
@@ -575,15 +490,11 @@ void FMutableTextureMipDataProvider::CancelAsyncTasks()
 		{
 			OperationData->bIsCancelled = true;
 
-			// Decrement counter. Do not set the value to zero since we must wait for the PrefetchTask to complete
+			// Decrement the counter held for the MipUpdate task, which will not decrement it once cancelled.
 			if (OperationData->Counter->GetValue() > 0)
 			{
 				OperationData->Counter->Decrement();
 			}
-		}
-		if (UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance())
-		{
-			System->GetPrivate()->MutableTaskGraph.CancelMutableThreadTaskLowPriority(OperationData->MutableTaskId);
 		}
 	}
 }

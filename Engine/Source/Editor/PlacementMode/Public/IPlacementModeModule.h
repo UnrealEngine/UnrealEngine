@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -491,9 +492,17 @@ public:
 	virtual void GetItemsWithNamesForCategory( FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems, const TArray<FName>& ItemNames ) const = 0;
 
 	/**
-	 * Instruct the category associated with the specified unique handle that it should regenerate its items
+	 * Instruct the category associated with the specified unique handle that it should regenerate its items.
+	 *
+	 * By default the regeneration is coalesced while a slow task (plugin unload, game-feature transitions,
+	 * bulk asset operations, etc.) is running and is performed once when the slow task ends. Pass
+	 * bSynchronous=true if the caller intends to read items via GetItemsForCategory (or otherwise observe
+	 * Category state) Immediately after and cannot tolerate stale data. The synchronous path bypasses
+	 * the slow-task gate and does the work immediately, at the cost of repeating it for every invalidating
+	 * event.
 	 *
 	 * @param Category		The unique handle of the category to get items for
+	 * @param bSynchronous	If true, perform the refresh immediately even during a slow task.
 	 */
-	virtual void RegenerateItemsForCategory(FName Category) = 0;
+	virtual void RegenerateItemsForCategory(FName Category, bool bSynchronous = false) = 0;
 };

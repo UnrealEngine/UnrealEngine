@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "GameplayTagQueryColumn.h"
 
 #include "ChooserIndexArray.h"
@@ -27,21 +28,21 @@ bool FGameplayTagQueryColumn::TestRow(int32 RowIndex, const FGameplayTagContaine
 
 void FGameplayTagQueryColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut) const
 {
-	const FGameplayTagContainer* Result = nullptr;
+	FGameplayTagContainer Result;
 	if (InputValue.IsValid() && InputValue.Get<FChooserParameterGameplayTagBase>().GetValue(Context,Result))
 	{
-		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result->ToString());
+		TRACE_CHOOSER_VALUE(Context, ToCStr(InputValue.Get<FChooserParameterBase>().GetDebugName()), Result.ToString());
 
 #if WITH_EDITOR
 		if (Context.DebuggingInfo.bCurrentDebugTarget)
 		{
-			TestValue = *Result;
+			TestValue = Result;
 		}
 #endif
 
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
-			if (TestRow(IndexData.Index, *Result))
+			if (TestRow(IndexData.Index, Result))
 			{
 				IndexListOut.Push(IndexData);
 			}

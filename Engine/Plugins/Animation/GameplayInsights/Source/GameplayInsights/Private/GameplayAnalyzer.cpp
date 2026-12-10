@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayAnalyzer.h"
 
@@ -69,10 +70,11 @@ bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 	}
 	case RouteId_Type:
 	{
-		FString TypeName, TypePathName;
+		FString TypeName, TypePathName, TypeDisplayName;
 		if (EventData.GetString("Name", TypeName))
 		{
 			EventData.GetString("Path", TypePathName);
+			EventData.GetString("DisplayName", TypeDisplayName);
 		}
 		else
 		{
@@ -84,7 +86,7 @@ bool FGameplayAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 
 		uint64 Id = EventData.GetValue<uint64>("Id");
 		uint64 SuperId = EventData.GetValue<uint64>("SuperId");
-		GameplayProvider.AppendClass(Id, SuperId, *TypeName, *TypePathName);
+		GameplayProvider.AppendClass(Id, SuperId, *TypeName, *TypePathName, *TypeDisplayName);
 		break;
 	}
 	case RouteId_Object:

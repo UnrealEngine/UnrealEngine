@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassAgentSubsystem.h"
 #include "MassCommandBuffer.h"
@@ -12,9 +13,8 @@
 #include "MassEntityTemplateRegistry.h"
 #include "VisualLogger/VisualLogger.h"
 #include "MassEntityView.h"
-#include "MassReplicationSubsystem.h"
-#include "Engine/NetDriver.h"
-#include "MassEntityUtils.h"
+#include "MassNetworkSubsystem.h"
+#include "MassNetTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassAgentSubsystem)
 
@@ -44,10 +44,7 @@ void UMassAgentSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// making sure UMassSimulationSubsystem gets created before the MassAgentSubsystem
 	Collection.InitializeDependency<UMassSimulationSubsystem>();
 	Collection.InitializeDependency<UMassSpawnerSubsystem>();
-#if UE_REPLICATION_COMPILE_CLIENT_CODE
-	Collection.InitializeDependency<UMassReplicationSubsystem>();
-#endif // UE_REPLICATION_COMPILE_CLIENT_CODE
-	
+
 	UWorld* World = GetWorld();
 	check(World);
 
@@ -59,11 +56,16 @@ void UMassAgentSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	SimulationSystem->GetOnProcessingPhaseStarted(EMassProcessingPhase::PrePhysics).AddUObject(this, &UMassAgentSubsystem::OnProcessingPhaseStarted, EMassProcessingPhase::PrePhysics);
 
 #if UE_REPLICATION_COMPILE_CLIENT_CODE
-	ReplicationSubsystem = UWorld::GetSubsystem<UMassReplicationSubsystem>(World);
-	check(ReplicationSubsystem);
-
-	ReplicationSubsystem->GetOnMassAgentAdded().AddUObject(this, &UMassAgentSubsystem::OnMassAgentAddedToReplication);
-	ReplicationSubsystem->GetOnRemovingMassAgent().AddUObject(this, &UMassAgentSubsystem::OnMassAgentRemovedFromReplication);
+	// depend on the neutral coordinator instead of UMassReplicationSubsystem.
+	// Either MassReplication or MassIrisReplication's UMassNetClientSubsystem (or both) register
+	// with this on their own Initialize and provide the NetID -> Entity resolution.
+	NetworkSubsystem = Collection.InitializeDependency<UMassNetworkSubsystem>();
+	check(NetworkSubsystem || (World->IsGameWorld() == false));
+	if (NetworkSubsystem)
+	{
+		NetworkSubsystem->OnEntityBound.AddUObject(this, &UMassAgentSubsystem::OnMassAgentAddedToReplication);
+		NetworkSubsystem->OnEntityUnbound.AddUObject(this, &UMassAgentSubsystem::OnMassAgentRemovedFromReplication);
+	}
 #endif // UE_REPLICATION_COMPILE_CLIENT_CODE
 }
 
@@ -197,10 +199,11 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 			{
 				const FMassEntityHandle Entity = AgentComp.GetEntityHandle();
 
-			    // remove fragments that have been added for the puppet agent
-			    if (EntityManager->IsProcessing())
-			    {
-				    // need to request via command buffer since we can't move entities while processing is happening
+				// remove fragments that have been added for the puppet agent
+				if (EntityManager->RequiresDeferredCommands() || EntityManager->GetObserverManager().IsLocked())
+				{
+					// need to request via command buffer since we can't move entities while processing is happening,
+					// nor while observers are locked (e.g. game-thread code running while a parallel processing phase is in flight)
 					FMassArchetypeCompositionDescriptor Composition = AgentComp.GetPuppetSpecificAddition();
 					EntityManager->Defer().PushCommand<FMassDeferredRemoveCommand>([Entity, Composition](FMassEntityManager& InOutEntityManager)
 						{
@@ -210,11 +213,11 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 							}
 							InOutEntityManager.RemoveCompositionFromEntity(Entity, Composition);
 						});
-			    }
-			    else
-			    {
+				}
+				else
+				{
 					EntityManager->RemoveCompositionFromEntity(Entity, AgentComp.GetPuppetSpecificAddition());
-			    }
+				}
 			}
 			AgentComp.PuppetUnregistrationDone();
 		}
@@ -238,9 +241,10 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 			AgentComp.ClearEntityHandle();
 
 			// Destroy the entity
-			if (EntityManager->IsProcessing())
+			if (EntityManager->RequiresDeferredCommands() || EntityManager->GetObserverManager().IsLocked())
 			{
-				// need to request via command buffer since we can't move entities while processing is happening
+				// need to request via command buffer since we can't move entities while processing is happening,
+				// nor while observers are locked (e.g. game-thread code running while a parallel processing phase is in flight)
 				EntityManager->Defer().DestroyEntity(Entity);
 			}
 			else if (ensure(EntityTemplate))
@@ -411,11 +415,17 @@ void UMassAgentSubsystem::NotifyMassAgentComponentReplicated(UMassAgentComponent
 	UWorld* World = GetWorld();
 	if (World && ensureMsgf(World->IsNetMode(NM_Client), TEXT("%s: Expecting to only be called in network game on the client"), ANSI_TO_TCHAR(__FUNCTION__)))
 	{
-		check(ReplicationSubsystem);
+		check(NetworkSubsystem);
 		check(AgentComp.GetNetID().IsValid());
-		check(!ReplicatedAgentComponents.Find(AgentComp.GetNetID()));
-		ReplicatedAgentComponents.Add(AgentComp.GetNetID(), &AgentComp);
-		const FMassEntityHandle Entity = ReplicationSubsystem->FindEntity(AgentComp.GetNetID());
+		// Handle re-relevancy: actor may come back with same NetID after going out of scope.
+		// The original check() would crash; we skip the duplicate Add instead.
+		if (!ReplicatedAgentComponents.Find(AgentComp.GetNetID()))
+		{
+			ReplicatedAgentComponents.Add(AgentComp.GetNetID(), &AgentComp);
+		}
+		// aggregator-of-providers lookup. First-hit-wins across registered
+		// IMassNetEntityProvider implementations.
+		const FMassEntityHandle Entity = NetworkSubsystem->FindEntityByNetID(AgentComp.GetNetID());
 
 		// If not found, the NotifyMassAgentAddedToReplication will link it later once replicated.
 		if (Entity.IsSet())

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #define UE_API UAFANIMGRAPH_API
 
 struct FAnimNextGraphEvaluatorExecuteDefinition;
+struct FRigVMRegistry_NoLock;
 
 /**
  * Animation graph evaluator
@@ -30,6 +32,10 @@ struct FRigUnit_AnimNextGraphEvaluator : public FRigUnit_AnimNextBase
 	// The graph evaluator entry point is dynamically registered because it can have any number of latent pins with their own name/type
 	// RigVM requires a mapping between argument list and method name and so we register things manually
 	static UE_API void RegisterExecuteMethod(const FAnimNextGraphEvaluatorExecuteDefinition& ExecuteDefinition);
+
+	// Makes sure InRegistry has a valid entry for the execute method, registering it if missing and repairing entries with a null function pointer.
+	// Used for a VM's localized registry, which may reference the dynamically registered method without a function pointer after loading cooked data.
+	static UE_API void EnsureExecuteMethodInRegistry(const FAnimNextGraphEvaluatorExecuteDefinition& ExecuteDefinition, FRigVMRegistry_NoLock& InRegistry);
 
 	// Returns an existing execute method, if found. Otherwise, nullptr is returned.
 	static UE_API const FAnimNextGraphEvaluatorExecuteDefinition* FindExecuteMethod(uint32 ExecuteMethodHash);

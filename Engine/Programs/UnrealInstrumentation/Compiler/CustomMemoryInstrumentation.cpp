@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "llvm/Transforms/Instrumentation/CustomMemoryInstrumentation.h"
 #include "llvm/ADT/SmallSet.h"
@@ -99,6 +100,50 @@ SmallVector<std::pair<Regex *, AtomicCallSite>> MSVCAtomicCallSites = {
 
 uint32_t GetRealNumCallOperands(CallInst *Call) {
   return Call->getNumOperands() - 1;
+}
+
+// `MSVCStdAtomicImplicitLoadRegex` is `.*std::atomic<.*>::operator .*\(void\).*`
+// which is too permissive: the greedy `.*` inside `<.*>` jumps across the
+// function parameter list when a captureless lambda's MSVC-mangled conversion
+// operator is nested inside a function whose own template arguments mention
+// `std::atomic<X>`. The demangled name then looks like
+//   `FooBar<...,std::atomic<X> &>(std::atomic<X> &)'::`1'::<lambda_1>::operator auto (...)(void)const`
+// and the regex's `<.*>` matches all the way out to `<lambda_1>::operator`,
+// classifying the lambda's conversion operator as a `std::atomic<X>::operator T(void)`
+// atomic implicit load. The pass then rewrites the call to
+// `__Instrument_AtomicLoad_int64(this, mo)` — but `this` for a captureless
+// lambda is a 1-byte stack alloca for the empty closure, so the 8-byte load
+// reads 7 bytes past the closure into the stack canary and returns garbage.
+// At the call site the garbage is stored as the lambda's function-pointer
+// value, producing kernel-space pointers like 0xFFFFFFFFFE000000.
+//
+// Validate by walking brackets after the matched `std::atomic<` to find its
+// real closing `>` and checking that `::operator ` immediately follows. This
+// rejects misfires whose `>::operator ` belongs to a downstream nested type
+// rather than to `std::atomic` itself.
+bool IsRealStdAtomicImplicitLoad(StringRef DemangledName) {
+  StringRef Needle = "std::atomic<";
+  size_t Pos = DemangledName.find(Needle);
+  while (Pos != StringRef::npos) {
+    size_t i = Pos + Needle.size();
+    int Depth = 1;
+    for (; i < DemangledName.size() && Depth > 0; ++i) {
+      char C = DemangledName[i];
+      if (C == '<') {
+        ++Depth;
+      } else if (C == '>') {
+        --Depth;
+      }
+    }
+    if (Depth == 0) {
+      // i now points just past the matching '>'.
+      if (DemangledName.substr(i).starts_with("::operator ")) {
+        return true;
+      }
+    }
+    Pos = DemangledName.find(Needle, Pos + Needle.size());
+  }
+  return false;
 }
 
 // std::atomic_ref<T> instantiates the same _Atomic_storage / _Atomic_integral /
@@ -623,6 +668,17 @@ bool CustomMemoryInstrumentationPass::instrumentMSVCStandardLib(Module &M) {
 
           for (auto &[FunctionNameRegex, CallSite] : MSVCAtomicCallSites) {
             if (FunctionNameRegex->match(DemangledName)) {
+              // MSVCStdAtomicImplicitLoadRegex is too permissive — its greedy
+              // `<.*>::operator` part can match a captureless lambda's
+              // conversion operator whose enclosing function template
+              // mentions std::atomic in its parameter types. Validate that
+              // the matched `>::operator` immediately follows the closing
+              // `>` of `std::atomic<...>` itself; otherwise skip.
+              // See IsRealStdAtomicImplicitLoad above for the full story.
+              if (FunctionNameRegex == &MSVCStdAtomicImplicitLoadRegex &&
+                  !IsRealStdAtomicImplicitLoad(DemangledName)) {
+                continue;
+              }
               Insts.push_back({&CallSite, Call});
             }
           }

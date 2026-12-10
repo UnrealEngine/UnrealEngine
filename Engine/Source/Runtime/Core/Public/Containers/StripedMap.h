@@ -1,47 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreTypes.h"
 
 #include "Containers/Map.h"
-#include "Async/SharedLock.h"
-#include "Async/SharedMutex.h"
-#include "Async/UniqueLock.h"
-#include "HAL/PlatformTLS.h"
-#include "Misc/TransactionallySafeRWLock.h"
-#include "Misc/ScopeRWLock.h"
+#include "Containers/StripedContainerBase.h"
 
-/**
- * This locking policy uses FSharedMutex which is lightweight and doesn't consume any OS resources.
- **/
-struct FSharedMutexStripedMapLockingPolicy
-{
-	typedef UE::FSharedMutex                  MutexType;
-	typedef UE::TUniqueLock<UE::FSharedMutex> ExclusiveLockType;
-	typedef UE::TSharedLock<UE::FSharedMutex> SharedLockType;
-};
-
-/**
- * This locking policy uses a FTransactionallySafeRWLock which supports AutoRTFM but is backed by a RWLock which consumes OS resources.
- **/
-struct FTransactionallySafeStripedMapLockingPolicy
-{
-	typedef FTransactionallySafeRWLock        MutexType;
-	typedef UE::TWriteScopeLock<MutexType>    ExclusiveLockType;
-	typedef UE::TReadScopeLock<MutexType>     SharedLockType;
-};
-
-// Use FTransactionallySafeRWLock by default for now because there is no transactionally-safe
-// FSharedMutex and a bug in FSharedMutex is currently causing deadlocks.
-typedef FTransactionallySafeStripedMapLockingPolicy FDefaultStripedMapLockingPolicy;
+/** Back-compat aliases for the previously map-specific locking policy names. **/
+using FSharedMutexStripedMapLockingPolicy        = FSharedMutexStripedLockingPolicy;
+using FTransactionallySafeStripedMapLockingPolicy = FTransactionallySafeStripedLockingPolicy;
+using FDefaultStripedMapLockingPolicy             = FDefaultStripedLockingPolicy;
 
 /**
  * The base class of striped maps which is a wrapper that adds thread-safety and contention reduction over regular maps.
- * 
- * The interface is slightly modified compared to regular maps to avoid some thread-safety issues that would arise if we 
+ *
+ * The interface is slightly modified compared to regular maps to avoid some thread-safety issues that would arise if we
  * returned pointers or reference to memory inside the map after the lock on a bucket had been released.
- * 
+ *
  * The ByHash() functions are somewhat dangerous but particularly useful in two scenarios:
  * -- Heterogeneous lookup to avoid creating expensive keys like FString when looking up by const TCHAR*.
  *	  You must ensure the hash is calculated in the same way as ElementType is hashed.
@@ -49,15 +26,15 @@ typedef FTransactionallySafeStripedMapLockingPolicy FDefaultStripedMapLockingPol
  *    to avoid bugs when the ElementType hash function is changed.
  * -- Reducing contention around hash tables protected by a lock.
  *    This class manage this automatically so you don't have to work with ByHash function in this case.
- * 
+ *
  **/
 template <int32 BucketCount, typename BaseMapType, typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs, typename LockingPolicy>
-class TStripedMapBase
+class TStripedMapBase : public UE::Private::TStripedContainerBase<BucketCount, BaseMapType, KeyFuncs, LockingPolicy>
 {
-	static_assert(BucketCount > 0, "The BucketCount needs to be at least 1");
+	using Super = UE::Private::TStripedContainerBase<BucketCount, BaseMapType, KeyFuncs, LockingPolicy>;
 public:
 	typedef BaseMapType                       MapType;
-	typedef typename BaseMapType::KeyInitType KeyInitType;
+	typedef typename Super::KeyInitType       KeyInitType;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "KeyConstPointerType is deprecated - use KeyInitType instead.")
 	typedef typename BaseMapType::KeyConstPointerType KeyConstPointerType;
@@ -65,204 +42,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	typedef KeyFuncs                          KeyFuncsType;
 
 protected:
-	struct FDebuggableMutex
-	{
-		typename LockingPolicy::MutexType Mutex;
-		uint32 ExclusiveLockOwnerThreadId   = 0;
-		std::atomic<uint32> SharedLockCount = 0;
-	};
+	using typename Super::ExclusiveLockType;
+	using typename Super::SharedLockType;
+	using typename Super::FBucket;
 
-	struct FDebuggableSharedLock
-	{
-		FDebuggableMutex& DebuggableMutex;
-		typename LockingPolicy::SharedLockType InnerLock;
-		FDebuggableSharedLock(FDebuggableMutex& InDebuggableMutex)
-			: DebuggableMutex(InDebuggableMutex)
-			, InnerLock(InDebuggableMutex.Mutex)
-		{
-			check(DebuggableMutex.ExclusiveLockOwnerThreadId == 0);
-			DebuggableMutex.SharedLockCount++;
-		}
-
-		~FDebuggableSharedLock()
-		{
-			DebuggableMutex.SharedLockCount--;
-		}
-	};
-
-	struct FDebuggableExclusiveLock
-	{
-		FDebuggableMutex& DebuggableMutex;
-		typename LockingPolicy::ExclusiveLockType InnerLock;
-		FDebuggableExclusiveLock(FDebuggableMutex& InDebuggableMutex)
-			: DebuggableMutex(InDebuggableMutex)
-			, InnerLock(InDebuggableMutex.Mutex)
-		{
-			check(DebuggableMutex.ExclusiveLockOwnerThreadId == 0);
-			DebuggableMutex.ExclusiveLockOwnerThreadId = FPlatformTLS::GetCurrentThreadId();
-		}
-
-		~FDebuggableExclusiveLock()
-		{
-			DebuggableMutex.ExclusiveLockOwnerThreadId = 0;
-		}
-	};
-
-#define WITH_STRIPEDMAP_DEBUGGABLE_MUTEX 0
-#if WITH_STRIPEDMAP_DEBUGGABLE_MUTEX
-	typedef FDebuggableMutex                          MutexType;
-	typedef FDebuggableExclusiveLock                  ExclusiveLockType;
-	typedef FDebuggableSharedLock                     SharedLockType;
-#else
-	typedef typename LockingPolicy::MutexType         MutexType;
-	typedef typename LockingPolicy::ExclusiveLockType ExclusiveLockType;
-	typedef typename LockingPolicy::SharedLockType    SharedLockType;
-#endif
-#undef WITH_STRIPEDMAP_DEBUGGABLE_MUTEX
-
-	struct FBucket
-	{
-		mutable MutexType Lock;
-		MapType           Map;
-	} Buckets[BucketCount];
-
-	uint32 GetBucketIndex(uint32 Hash) const
-	{
-		if constexpr (BucketCount == 1)
-		{
-			return 0;
-		}
-		else
-		{
-			return Hash % BucketCount;
-		}
-	}
-
-	template <typename FunctionType>
-	decltype(auto) ApplyUnlockedByHash(uint32 InHash, FunctionType&& InFunction)
-	{
-		return InFunction(InHash, Buckets[GetBucketIndex(InHash)]);
-	}
-
-	template <typename FunctionType>
-	decltype(auto) ApplyUnlocked(KeyInitType InKey, FunctionType&& InFunction)
-	{
-		return ApplyUnlockedByHash(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
-	}
-
-	template <typename LockType, typename FunctionType>
-	decltype(auto) ApplyByHash(uint32 InHash, FunctionType&& InFunction) const
-	{
-		const FBucket& Bucket = Buckets[GetBucketIndex(InHash)];
-
-		LockType ScopeLock(Bucket.Lock);
-		return InFunction(InHash, Bucket.Map);
-	}
-
-	template <typename LockType, typename FunctionType>
-	decltype(auto) Apply(KeyInitType InKey, FunctionType&& InFunction) const
-	{
-		return ApplyByHash<LockType>(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
-	}
-
-	template <typename LockType, typename FunctionType>
-	decltype(auto) ApplyByHash(uint32 InHash, FunctionType&& InFunction)
-	{
-		FBucket& Bucket = Buckets[GetBucketIndex(InHash)];
-
-		LockType ScopeLock(Bucket.Lock);
-		return InFunction(InHash, Bucket.Map);
-	}
-
-	template <typename LockType, typename FunctionType>
-	decltype(auto) Apply(KeyInitType InKey, FunctionType&& InFunction)
-	{
-		return ApplyByHash<LockType>(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
-	}
-
-	template <typename FunctionType>
-	decltype(auto) Write(KeyInitType InKey, FunctionType&& InFunction)
-	{
-		return Apply<ExclusiveLockType>(InKey, Forward<FunctionType>(InFunction));
-	}
-
-	template <typename FunctionType>
-	decltype(auto) WriteByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction)
-	{
-		return ApplyByHash<ExclusiveLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
-	}
-
-	template <typename FunctionType>
-	decltype(auto) Read(KeyInitType InKey, FunctionType&& InFunction)
-	{
-		return Apply<SharedLockType>(InKey, Forward<FunctionType>(InFunction));
-	}
-
-	template <typename FunctionType>
-	decltype(auto) ReadByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction)
-	{
-		return ApplyByHash<SharedLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
-	}
-
-	template <typename FunctionType>
-	decltype(auto) Read(KeyInitType InKey, FunctionType&& InFunction) const
-	{
-		return Apply<SharedLockType>(InKey, Forward<FunctionType>(InFunction));
-	}
-
-	template <typename FunctionType>
-	decltype(auto) ReadByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction) const
-	{
-		return ApplyByHash<SharedLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
-	}
-
-	template <typename FunctionType>
-	void ForEachMap(FunctionType&& InFunction)
-	{
-		for (FBucket& Bucket : Buckets)
-		{
-			ExclusiveLockType ScopeLock(Bucket.Lock);
-			InFunction(Bucket.Map);
-		}
-	}
-
-	template <typename FunctionType>
-	void ParallelForEachMap(FunctionType&& InFunction)
-	{
-		ParallelFor(
-			BucketCount,
-			[this, &InFunction](int32 BucketIndex)
-			{
-				FBucket& Bucket = Buckets[BucketIndex];
-				ExclusiveLockType ScopeLock(Bucket.Lock);
-				InFunction(Bucket.Map);
-			}
-		);
-	}
-
-	template <typename FunctionType>
-	void ForEachMap(FunctionType&& InFunction) const
-	{
-		for (const FBucket& Bucket : Buckets)
-		{
-			SharedLockType ScopeLock(Bucket.Lock);
-			InFunction(Bucket.Map);
-		}
-	}
-
-	template <typename FunctionType>
-	void ParallelForEachMap(FunctionType&& InFunction) const
-	{
-		ParallelFor(
-			BucketCount,
-			[this, &InFunction](int32 BucketIndex)
-			{
-				const FBucket& Bucket = Buckets[BucketIndex];
-				SharedLockType ScopeLock(Bucket.Lock);
-				InFunction(Bucket.Map);
-			}
-		);
-	}
+	using Super::ApplyUnlocked;
+	using Super::Read;
+	using Super::Write;
+	using Super::WriteByHash;
+	using Super::ForEachContainer;
+	using Super::ParallelForEachContainer;
 
 public:
 	/**
@@ -282,7 +71,7 @@ public:
 				{
 					return *Result;
 				}
-				
+
 				return ValueType();
 			}
 		);
@@ -290,10 +79,10 @@ public:
 
 	/**
 	 * Calls a function when the value is found while holding a lock on the map.
-	 * 
+	 *
 	 *   Best for more complex types that you don't want to wrap under TSharedPtr
 	 *   and where returning a copy would be wasteful.
-	 * 
+	 *
 	 * @param InKey       The key to look for.
 	 * @param InFunction  The function to call on the value (if found).
 	 * @return true if the map contains the key and a value was found.
@@ -359,7 +148,7 @@ public:
 	template <typename InitKeyType = KeyType, typename InitValueType = ValueType>
 	void Emplace(InitKeyType&& InKey, InitValueType&& InValue)
 	{
-		return Write(InKey, [&InKey, &InValue](uint32 Hash, MapType& Map) 
+		return Write(InKey, [&InKey, &InValue](uint32 Hash, MapType& Map)
 			{
 				Map.EmplaceByHash(Hash, Forward<InitKeyType>(InKey), Forward<InitValueType>(InValue));
 			}
@@ -375,8 +164,8 @@ public:
 	void Add(const KeyType& InKey, const ValueType& InValue)
 	{
 		return Emplace(InKey, InValue);
-	}													   
-				
+	}
+
 	/**
 	 * Set the value associated with a key.
 	 *
@@ -384,10 +173,10 @@ public:
 	 * @param InValue The value to associate with the key.
 	 */
 	void Add(const KeyType& InKey, ValueType&& InValue)
-	{													   
+	{
 		return Emplace(InKey, MoveTempIfPossible(InValue));
-	}													   
-	
+	}
+
 	/**
 	 * Set the value associated with a key.
 	 *
@@ -395,7 +184,7 @@ public:
 	 * @param InValue The value to associate with the key.
 	 */
 	void Add(KeyType&& InKey, const ValueType& InValue)
-	{													   
+	{
 		return Emplace(MoveTempIfPossible(InKey), InValue);
 	}
 
@@ -406,7 +195,7 @@ public:
 	 * @param InValue The value to associate with the key.
 	 */
 	void Add(KeyType&& InKey, ValueType&& InValue)
-	{													   
+	{
 		return Emplace(MoveTempIfPossible(InKey), MoveTempIfPossible(InValue));
 	}
 
@@ -425,7 +214,7 @@ public:
 			{
 				{
 					SharedLockType ScopeLock(Bucket.Lock);
-					const ValueType* Result = Bucket.Map.FindByHash(Hash, InKey);
+					const ValueType* Result = Bucket.Container.FindByHash(Hash, InKey);
 					if (Result)
 					{
 						return *Result;
@@ -433,13 +222,13 @@ public:
 				}
 
 				ExclusiveLockType ScopeLock(Bucket.Lock);
-				ValueType* Result = Bucket.Map.FindByHash(Hash, InKey);
+				ValueType* Result = Bucket.Container.FindByHash(Hash, InKey);
 				if (Result)
 				{
 					return *Result;
 				}
 
-				return Bucket.Map.AddByHash(Hash, InKey, InProduceFunction());
+				return Bucket.Container.AddByHash(Hash, InKey, InProduceFunction());
 			});
 	}
 
@@ -458,7 +247,7 @@ public:
 			{
 				{
 					SharedLockType ScopeLock(Bucket.Lock);
-					const ValueType* Result = Bucket.Map.FindByHash(Hash, InKey);
+					const ValueType* Result = Bucket.Container.FindByHash(Hash, InKey);
 					if (Result)
 					{
 						InApplyFunction(*Result);
@@ -467,14 +256,14 @@ public:
 				}
 
 				ExclusiveLockType ScopeLock(Bucket.Lock);
-				ValueType* Result = Bucket.Map.FindByHash(Hash, InKey);
+				ValueType* Result = Bucket.Container.FindByHash(Hash, InKey);
 				if (Result)
 				{
 					InApplyFunction(*Result);
 					return;
 				}
 
-				InApplyFunction(Bucket.Map.AddByHash(Hash, InKey, InProduceFunction()));
+				InApplyFunction(Bucket.Container.AddByHash(Hash, InKey, InProduceFunction()));
 			});
 	}
 
@@ -494,7 +283,7 @@ public:
 			{
 				{
 					SharedLockType ScopeLock(Bucket.Lock);
-					const ValueType* Result = Bucket.Map.FindByHash(Hash, InKey);
+					const ValueType* Result = Bucket.Container.FindByHash(Hash, InKey);
 					if (Result)
 					{
 						InApplyFunction(*Result);
@@ -503,7 +292,7 @@ public:
 				}
 
 				ExclusiveLockType ScopeLock(Bucket.Lock);
-				const ValueType* Result = Bucket.Map.FindByHash(Hash, InKey);
+				const ValueType* Result = Bucket.Container.FindByHash(Hash, InKey);
 				if (Result)
 				{
 					InApplyFunction(*Result);
@@ -513,7 +302,7 @@ public:
 				ValueType Value;
 				if (InTryProduceFunction(Value))
 				{
-					InApplyFunction(Bucket.Map.AddByHash(Hash, InKey, MoveTemp(Value)));
+					InApplyFunction(Bucket.Container.AddByHash(Hash, InKey, MoveTemp(Value)));
 					return true;
 				}
 
@@ -586,7 +375,7 @@ public:
 	{
 		return Write(InKey, [&InKey](uint32 Hash, MapType& Map) { return Map.RemoveByHash(Hash, InKey); });
 	}
-	
+
 	/** See Remove() and class documentation section on ByHash() functions */
 	int32 RemoveByHash(uint32 InKeyHash, KeyInitType InKey)
 	{
@@ -617,59 +406,9 @@ public:
 			});
 	}
 
-	/**
-	 * Removes all elements where the predicate returns true.
-	 *
-	 * @param InPredicate  The predicate to call to determine if a pair should be removed.
-	 * @return The number of pairs that were removed.
-	 */
-	template <typename PredicateType>
-	int32 RemoveIf(PredicateType&& InPredicate)
-	{
-		int32 RemovedCount = 0;
-		ForEachMap(
-			[&RemovedCount, &InPredicate](MapType& Map)
-			{
-				for (auto It = Map.CreateIterator(); It; ++It)
-				{
-					if (InPredicate(*It))
-					{
-						It.RemoveCurrent();
-						RemovedCount++;
-					}
-				}
-			}
-		);
-		return RemovedCount;
-	}
-
-	/**
-	 * Removes all elements where the predicate returns true.
-	 *
-	 * @param InPredicate  A thread-safe predicate to call to determine if a pair should be removed.
-	 * @return The number of pairs that were removed.
-	 */
-	template <typename PredicateType>
-	int32 ParallelRemoveIf(PredicateType&& InPredicate)
-	{
-		std::atomic<int32> RemovedCount = 0;
-		ParallelForEachMap(
-			[&RemovedCount, &InPredicate](MapType& Map)
-			{
-				int32 LocalRemoveCount = 0;
-				for (auto It = Map.CreateIterator(); It; ++It)
-				{
-					if (InPredicate(*It))
-					{
-						It.RemoveCurrent();
-						LocalRemoveCount++;
-					}
-				}
-				RemovedCount += LocalRemoveCount;
-			}
-		);
-		return RemovedCount.load();
-	}
+	// Inherit the predicate-only RemoveIf / ParallelRemoveIf overloads from the shared base.
+	using Super::RemoveIf;
+	using Super::ParallelRemoveIf;
 
 	/**
 	 * Remove the pair with the specified key and copies the value
@@ -681,9 +420,9 @@ public:
 	 */
 	bool RemoveAndCopyValue(KeyInitType InKey, ValueType& OutRemovedValue)
 	{
-		return Write(InKey, [&InKey, &OutRemovedValue](uint32 Hash, MapType& Map) 
+		return Write(InKey, [&InKey, &OutRemovedValue](uint32 Hash, MapType& Map)
 			{
-				return Map.RemoveAndCopyValueByHash(Hash, InKey, OutRemovedValue); 
+				return Map.RemoveAndCopyValueByHash(Hash, InKey, OutRemovedValue);
 			});
 	}
 
@@ -699,178 +438,7 @@ public:
 	{
 		return Write(InKey, [&InKey](uint32 Hash, MapType& Map)
 			{
-				return Map.FindAndRemoveChecked(InKey); 
-			}
-		);
-	}
-
-	/** Removes all elements from the map. */
-	void Empty()
-	{
-		ForEachMap(
-			[](MapType& Map)
-			{
-				Map.Empty();
-			}
-		);
-	}
-
-	/** Efficiently empties out the map but preserves all allocations and capacities */
-	void Reset()
-	{
-		ForEachMap(
-			[](MapType& Map)
-			{
-				Map.Reset();
-			}
-		);
-	}
-
-	/** Shrinks the pair set to avoid slack. */
-	void Shrink()
-	{
-		ForEachMap(
-			[](MapType& Map)
-			{
-				Map.Shrink();
-			}
-		);
-	}
-
-	/** Compacts the pair set to remove holes */
-	void Compact()
-	{
-		ForEachMap(
-			[](MapType& Map)
-			{
-				Map.Compact();
-			}
-		);
-	}
-
-	/** @return The number of elements in the map. */
-	[[nodiscard]] int32 Num() const
-	{
-		int32 Count = 0;
-		ForEachMap(
-			[&Count](const MapType& Map)
-			{
-				Count += Map.Num();
-			}
-		);
-
-		return Count;
-	}
-
-	/**
-	 * Helper function to return the amount of memory allocated by this
-	 * container.
-	 * Only returns the size of allocations made directly by the container, not the elements themselves.
-	 *
-	 * @returns Number of bytes allocated by this container.
-	 */
-	[[nodiscard]] SIZE_T GetAllocatedSize() const
-	{
-		SIZE_T Total = 0;
-		ForEachMap(
-			[&Total](const MapType& Map)
-			{
-				Total += Map.GetAllocatedSize();
-			}
-		);
-
-		return Total;
-	}
-
-	/**
-	 * Reserves memory such that the map can contain at least Number elements. The reserved memory is distributed across stripes.
-	 *
-	 * @param Number The number of elements that the map should be able to contain after allocation.
-	 * @see Shrink
-	 */
-	void Reserve(int32 Number)
-	{
-		int32 NumberPerMap = Number / BucketCount;
-		ForEachMap(
-			[NumberPerMap](MapType& Map)
-			{
-				Map.Reserve(NumberPerMap);
-			}
-		);
-	}
-
-	/**
-	 * Calls a function on all elements of the map with exclusive access (elements can be modified).
-	 *
-	 * @param InFunction The callback to run on each Pair of the map.
-	 */
-	template <typename FunctionType>
-	void ForEach(FunctionType&& InFunction)
-	{
-		ForEachMap(
-			[&InFunction](MapType& Map)
-			{
-				for (auto& Item : Map)
-				{
-					InFunction(Item);
-				}
-			}
-		);
-	}
-
-	/**
-	 * Calls a function on all elements of the map with exclusive access (elements can be modified).
-	 *
-	 * @param InFunction A thread-safe callback to run on each Pair of the map.
-	 */
-	template <typename FunctionType>
-	void ParallelForEach(FunctionType&& InFunction)
-	{
-		ParallelForEachMap(
-			[&InFunction](MapType& Map)
-			{
-				for (auto& Item : Map)
-				{
-					InFunction(Item);
-				}
-			}
-		);
-	}
-
-	/**
-	 * Calls a function on all elements of the map with shared access (elements can only be read).
-	 *
-	 * @param InFunction The callback to run on each Pair of the map.
-	 */
-	template <typename FunctionType>
-	void ForEach(FunctionType&& InFunction) const
-	{
-		ForEachMap(
-			[&InFunction](const MapType& Map)
-			{
-				for (const auto& Item : Map)
-				{
-					InFunction(Item);
-				}
-			}
-		);
-	}
-
-	/**
-	 * Calls a function on all elements of the map with shared access (elements can only be read).
-	 *
-	 * @param InFunction A thread-safe callback to run on each Pair of the map.
-	 */
-	template <typename FunctionType>
-	void ParallelForEach(FunctionType&& InFunction) const
-	{
-		ParallelForEachMap(
-			[&InFunction](const MapType& Map)
-			{
-				for (const auto& Item : Map)
-				{
-					InFunction(Item);
-				}
+				return Map.FindAndRemoveChecked(InKey);
 			}
 		);
 	}
@@ -886,7 +454,7 @@ public:
 	{
 		OutKeys.Reset();
 		TSet<KeyType> VisitedKeys;
-		ForEach(
+		Super::ForEach(
 			[&OutKeys, &VisitedKeys](const auto& Pair)
 			{
 				if (!VisitedKeys.Contains(Pair.Key))
@@ -904,12 +472,12 @@ public:
  * A wrapper over a TMap class with additional thread-safety guarantees and contention reduction.
  **/
 template <
-	int32 BucketCount, 
-	typename KeyType, 
-	typename ValueType, 
-	typename SetAllocator = FDefaultSetAllocator, 
-	typename KeyFuncs = TDefaultMapHashableKeyFuncs<KeyType, ValueType, false>, 
-	typename LockingPolicy = FDefaultStripedMapLockingPolicy
+	int32 BucketCount,
+	typename KeyType,
+	typename ValueType,
+	typename SetAllocator = FDefaultSetAllocator,
+	typename KeyFuncs = TDefaultMapHashableKeyFuncs<KeyType, ValueType, false>,
+	typename LockingPolicy = FDefaultStripedLockingPolicy
 >
 class TStripedMap : public TStripedMapBase<BucketCount, TMap<KeyType, ValueType, SetAllocator, KeyFuncs>, KeyType, ValueType, SetAllocator, KeyFuncs, LockingPolicy>
 {
@@ -921,12 +489,12 @@ public:
  * A wrapper over a TMultiMap class with additional thread-safety guarantees and contention reduction.
  **/
 template <
-	int32 BucketCount, 
-	typename KeyType, 
-	typename ValueType, 
-	typename SetAllocator = FDefaultSetAllocator, 
-	typename KeyFuncs = TDefaultMapHashableKeyFuncs<KeyType, ValueType, true>, 
-	typename LockingPolicy = FDefaultStripedMapLockingPolicy
+	int32 BucketCount,
+	typename KeyType,
+	typename ValueType,
+	typename SetAllocator = FDefaultSetAllocator,
+	typename KeyFuncs = TDefaultMapHashableKeyFuncs<KeyType, ValueType, true>,
+	typename LockingPolicy = FDefaultStripedLockingPolicy
 >
 class TStripedMultiMap : public TStripedMapBase<BucketCount, TMultiMap<KeyType, ValueType, SetAllocator, KeyFuncs>, KeyType, ValueType, SetAllocator, KeyFuncs, LockingPolicy>
 {

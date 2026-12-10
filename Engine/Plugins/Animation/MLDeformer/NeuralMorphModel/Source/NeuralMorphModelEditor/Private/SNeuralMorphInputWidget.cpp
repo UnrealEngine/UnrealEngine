@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SNeuralMorphInputWidget.h"
 #include "NeuralMorphEditorModel.h"
@@ -734,7 +735,8 @@ namespace UE::NeuralMorphModel
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
 		const UNeuralMorphInputInfo* InputInfo = Cast<const UNeuralMorphInputInfo>(NeuralEditorModel->GetEditorInputInfo());
 
-		const FName GroupName = Element->IsGroup() ? Element->Name : Element->ParentGroup.Pin()->Name;
+		const TSharedPtr<FNeuralMorphBoneGroupsTreeElement> ParentGroup = Element->ParentGroup.Pin();
+		const FName GroupName = Element->IsGroup() ? Element->Name : (ParentGroup ? ParentGroup->Name : NAME_None);
 		int32 MaskVizItemIndex = INDEX_NONE;
 		if (GroupName.IsValid() && !GroupName.IsNone())
 		{
@@ -765,7 +767,8 @@ namespace UE::NeuralMorphModel
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
 		UNeuralMorphInputInfo* InputInfo = Cast<UNeuralMorphInputInfo>(NeuralEditorModel->GetEditorInputInfo());
 
-		const FName GroupName = Element->IsGroup() ? Element->Name : Element->ParentGroup.Pin()->Name;
+		const TSharedPtr<FNeuralMorphCurveGroupsTreeElement> ParentGroup = Element->ParentGroup.Pin();
+		const FName GroupName = Element->IsGroup() ? Element->Name : (ParentGroup ? ParentGroup->Name : NAME_None);
 		int32 MaskVizItemIndex = INDEX_NONE;
 		if (GroupName.IsValid() && !GroupName.IsNone())
 		{

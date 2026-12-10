@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,7 @@
 class AWorldSettings;
 class IAnimBankTransformProvider;
 class IAnimSequenceTransformProvider;
+class ISkinningSceneExtension;
 class IAnimRuntimeTransformProvider;
 class FArchive;
 class FFloat16Color;
@@ -75,6 +77,8 @@ struct FPrimitiveSceneDesc;
 struct FInstancedStaticMeshSceneDesc;
 struct FLightSceneDesc;
 struct FPrimitiveUniformShaderParametersBuilder;
+class FScenePrimitiveDataEngine;
+struct FShadowDepthCaptureView;
 
 enum EBasePassDrawListType
 {
@@ -365,6 +369,10 @@ public:
 
 	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) = 0;
 
+	/** Game-thread entry that enqueues a render command writing the CSM shadow-depth freeze override. Default no-op for non-FScene implementations. */
+	virtual void SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View) {}
+	virtual void ClearShadowDepthCaptureView(ULightComponent* Light) {}
+
 	/** Sets the precomputed visibility handler for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVisibility(const class FPrecomputedVisibilityHandler* PrecomputedVisibilityHandler) {}
 
@@ -418,6 +426,23 @@ public:
 	virtual bool HasAnyLocalFogVolume() const = 0;
 
 	/**
+	 * Adds a new ambient lighting volume component to the scene
+	 *
+	 * @param VolumeProxy - ambient lighting volume proxy to add
+	 */
+	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) = 0;
+	/**
+	 * Removes a ambient lighting volume component from the scene
+	 *
+	 * @param VolumeProxy - ambient lighting volume proxy to remove
+	 */
+	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) = 0;
+	/**
+	 * @return True if there are any ambient lighting volume potentially enabled in the scene
+	 */
+	virtual bool HasAnyAmbientLightingVolume() const = 0;
+
+	/**
 	 * Adds the unique volumetric cloud component to the scene
 	 *
 	 * @param SkyAtmosphereSceneProxy - the sky atmosphere proxy
@@ -441,6 +466,7 @@ public:
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() = 0;
 	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() = 0;
 	virtual IAnimSequenceTransformProvider* GetAnimSequenceTransformProvider() = 0;
+	virtual ISkinningSceneExtension* GetSkinningSceneExtension() = 0;
 
 	/**
 	 * Adds the unique volumetric cloud component to the scene
@@ -674,6 +700,9 @@ public:
 		return nullptr;
 	}
 
+	/** Store of shared uniform buffers for material parameter collections instanced in this scene. */
+	virtual class FMaterialParameterCollectionBufferStore* GetParameterCollectionBufferStore() const { return nullptr; }
+
 	/**
 	 * Gets the compute work scheduler objects associated with the scene.
 	 */
@@ -812,7 +841,17 @@ public:
 	/** Enqueues a new custom render pass to execute the next time this scene is rendered by ANY scene renderer. It will be immediately removed from the scene afterwards. */
 	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput) { return false; }
 
+	/**
+	 * Read-only access to the "Engine" Scene primitive data to allow backwards compatible reading of primitive data in modules other than Renderer.
+	 */
+	const FScenePrimitiveDataEngine& GetPrimitiveData() const { check(ScenePrimitiveDataEngineImpl); return *ScenePrimitiveDataEngineImpl; }
+
 protected:
+	/**
+	 * Note: the InScenePrimitiveDataEngineImpl must have a lifetime that is >= that of the scene interface (intended use is a derived member in e.g., FScene).
+	 */
+	ENGINE_API void InitializeScenePrimitiveDataEngineImpl(const FScenePrimitiveDataEngine* InScenePrimitiveDataEngineImpl);
+
 	virtual ~FSceneInterface() = default;
 
 	/** This scene's feature level */
@@ -822,4 +861,8 @@ protected:
 	EShaderPlatform ShaderPlatform;
 
 	friend class FSceneViewStateReference;
+
+private:
+	// Abstract implementation, internal to the renderer 
+	const FScenePrimitiveDataEngine* ScenePrimitiveDataEngineImpl = nullptr;
 };

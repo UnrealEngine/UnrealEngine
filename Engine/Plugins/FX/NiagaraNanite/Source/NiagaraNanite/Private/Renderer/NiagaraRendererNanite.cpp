@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraRendererNanite.h"
 
@@ -233,7 +234,7 @@ namespace NiagaraRendererNaniteLocal
 			Parameters->SimulationLWCTile			= SimulationLWCTile;
 			Parameters->PrimitiveId					= GpuSceneParams.PersistentPrimitiveId;
 
-			TShaderMapRef<FNiagaraNaniteGPUSceneCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FNiagaraNaniteGPUSceneCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("NiagaraNanite"),

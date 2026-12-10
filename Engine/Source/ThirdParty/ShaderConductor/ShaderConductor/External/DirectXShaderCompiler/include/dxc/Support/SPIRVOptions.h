@@ -20,6 +20,8 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Option/ArgList.h"
 
+#include <optional>
+
 namespace clang {
 namespace spirv {
 
@@ -37,42 +39,42 @@ enum class SpirvLayoutRule {
 
 struct SpirvCodeGenOptions {
   /// Disable legalization and optimization and emit raw SPIR-V
-  bool codeGenHighLevel;
-  bool debugInfoFile;
-  bool debugInfoLine;
-  bool debugInfoSource;
-  bool debugInfoTool;
-  bool debugInfoRich;
+  bool codeGenHighLevel = false;
+  bool debugInfoFile = false;
+  bool debugInfoLine = false;
+  bool debugInfoSource = false;
+  bool debugInfoTool = false;
+  bool debugInfoRich = false;
   /// Use NonSemantic.Vulkan.DebugInfo.100 debug info instead of
   /// OpenCL.DebugInfo.100
-  bool debugInfoVulkan;
-  bool defaultRowMajor;
-  bool disableValidation;
-  bool enable16BitTypes;
-  bool finiteMathOnly;
-  bool enableReflect;
+  bool debugInfoVulkan = false;
+  bool defaultRowMajor = false;
+  bool disableValidation = false;
+  bool enable16BitTypes = false;
+  bool finiteMathOnly = false;
+  bool enableReflect = false;
   // UE Change Begin: Add 'fused-multiply-add' pass to emulate invariant
   // qualifier for older versions of Metal.
-  bool enableFMAPass;
+  bool enableFMAPass = false;
   // UE Change End: Add 'fused-multiply-add' pass to emulate invariant
   // UE Change Begin: Allow to disable scalar block layout
   bool disableScalarBlockLayout;
   // UE Change End: Allow to disable scalar block layout
   // qualifier for older versions of Metal.
-  bool invertY; // Additive inverse
-  bool invertW; // Multiplicative inverse
-  bool noWarnEmulatedFeatures;
-  bool noWarnIgnoredFeatures;
-  bool preserveBindings;
-  bool preserveInterface;
-  bool useDxLayout;
-  bool useGlLayout;
-  bool useLegacyBufferMatrixOrder;
-  bool useScalarLayout;
+  bool invertY = false; // Additive inverse
+  bool invertW = false; // Multiplicative inverse
+  bool noWarnEmulatedFeatures = false;
+  bool noWarnIgnoredFeatures = false;
+  bool preserveBindings = false;
+  bool preserveInterface = false;
+  bool useDxLayout = false;
+  bool useGlLayout = false;
+  bool useLegacyBufferMatrixOrder = false;
+  bool useScalarLayout = false;
   // UE Change Begin: Use custom layout rules for UE5.
-  bool ue5Layout;
+  bool ue5Layout = false;
   // UE Change End: Use custom layout rules for UE5.
-  // UE Change Begin: Force subpass OpTypeImage depth flag to be set to 0
+    // UE Change Begin: Force subpass OpTypeImage depth flag to be set to 0
   bool forceSubpassImageDepthFalse;
   // UE Change End: Force subpass OpTypeImage depth flag to be set to 0
   // UE Change Begin: Allow preserving unused inputs in shaders, used for OpenGL to match input/outputs
@@ -84,12 +86,17 @@ struct SpirvCodeGenOptions {
   // UE Change Begin: Allow precise semantic outputs 
   bool supportPreciseOutputs;
   // UE Change End: Allow precise semantic outputs 
-  bool flattenResourceArrays;
-  bool reduceLoadSize;
-  bool autoShiftBindings;
-  bool supportNonzeroBaseInstance;
-  bool fixFuncCallArguments;
-  bool allowRWStructuredBufferArrays;
+  bool flattenResourceArrays = false;
+  bool reduceLoadSize = false;
+  bool autoShiftBindings = false;
+  bool supportNonzeroBaseInstance = false;
+  bool supportNonzeroBaseVertex = false;
+  bool fixFuncCallArguments = false;
+  bool enableMaximalReconvergence = false;
+  bool useVulkanMemoryModel = false;
+  bool useUnknownImageFormat = false;
+  bool useDescriptorHeap = false;
+  bool IEEEStrict = false;
   /// Maximum length in words for the OpString literal containing the shader
   /// source for DebugSource and DebugSourceContinued. If the source code length
   /// is larger than this number, we will use DebugSourceContinued instructions
@@ -98,13 +105,14 @@ struct SpirvCodeGenOptions {
   /// limitation of a single SPIR-V instruction size (0xFFFF) - 2 operand words
   /// for OpString. Currently a smaller value is only used to test
   /// DebugSourceContinued generation.
-  uint32_t debugSourceLen;
-  SpirvLayoutRule cBufferLayoutRule;
-  SpirvLayoutRule sBufferLayoutRule;
-  SpirvLayoutRule tBufferLayoutRule;
-  SpirvLayoutRule ampPayloadLayoutRule;
+  uint32_t debugSourceLen = 0;
+  SpirvLayoutRule cBufferLayoutRule = SpirvLayoutRule::Void;
+  SpirvLayoutRule sBufferLayoutRule = SpirvLayoutRule::Void;
+  SpirvLayoutRule tBufferLayoutRule = SpirvLayoutRule::Void;
+  SpirvLayoutRule ampPayloadLayoutRule = SpirvLayoutRule::Void;
   llvm::StringRef stageIoOrder;
   llvm::StringRef targetEnv;
+  uint32_t maxId = 0;
   llvm::SmallVector<int32_t, 4> bShift;
   llvm::SmallVector<int32_t, 4> sShift;
   llvm::SmallVector<int32_t, 4> tShift;
@@ -114,14 +122,29 @@ struct SpirvCodeGenOptions {
   std::vector<std::string> bindRegister;
   std::vector<std::string> bindGlobals;
   std::string entrypointName;
+  std::string floatDenormalMode; // OPT_denorm
 
-  bool signaturePacking; ///< Whether signature packing is enabled or not
+  // User-defined bindings/set numbers for resource/sampler/counter heaps.
+  struct BindingInfo {
+    size_t binding;
+    size_t set;
+  };
+  std::optional<BindingInfo> resourceHeapBinding;
+  std::optional<BindingInfo> samplerHeapBinding;
+  std::optional<BindingInfo> counterHeapBinding;
 
-  bool printAll; // Dump SPIR-V module before each pass and after the last one.
+  bool signaturePacking =
+      false; ///< Whether signature packing is enabled or not
+
+  bool printAll =
+      false; // Dump SPIR-V module before each pass and after the last one.
 
   // String representation of all command line options and input file.
   std::string clOptions;
   std::string inputFile;
+
+  // String representation of original source
+  std::string origSource;
 };
 
 } // namespace spirv

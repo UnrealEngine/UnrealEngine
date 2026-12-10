@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PackageAutoSaver.h"
 
@@ -40,6 +41,7 @@
 #include "AssetCompilingManager.h"
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
+#include "GenericPlatform/ITextInputMethodSystem.h"
 
 namespace PackageAutoSaver
 {
@@ -249,6 +251,13 @@ void FPackageAutoSaver::ResumeAutoSave()
 
 bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 {
+	EAutosaveContentPackagesResult::Type Result = AttemptAutoSaveEx(bForceAutoSave);
+
+	return Result == EAutosaveContentPackagesResult::Success;
+}
+
+EAutosaveContentPackagesResult::Type FPackageAutoSaver::AttemptAutoSaveEx(bool bForceAutoSave)
+{
 	const UEditorLoadingSavingSettings* LoadingSavingSettings = GetDefault<UEditorLoadingSavingSettings>();
 	FUnrealEdMisc& UnrealEdMisc = FUnrealEdMisc::Get();
 
@@ -267,6 +276,16 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 		for (UPackage* Pkg : DirtyPackages)
 		{
 			UpdateDirtyListsForPackage(Pkg);
+		}
+
+		// Re-evaluate any packages still pending a manual auto-save after the sync reset
+		for (const TWeakObjectPtr<UPackage>& WeakPkg : ManualAutoSavePendingPackages)
+		{
+			if (UPackage* Pkg = WeakPkg.Get())
+			{
+				const bool bManualAutoSave = true;
+				UpdateDirtyListsForPackage(Pkg, bManualAutoSave);
+			}
 		}
 
 		// Remove any clean package from the user-restore list
@@ -303,7 +322,7 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 	// Don't auto-save if disabled or if it is not yet time to auto-save.
 	const bool bTimeToAutosave = bForceAutoSave || (!IsAutoSaveSuspended() && LoadingSavingSettings->bAutoSaveEnable && AutoSaveCount >= LoadingSavingSettings->AutoSaveTimeMinutes * 60.0f);
 	bool bAutosaveHandled = false;
-	bool bDidAutoSaveSuccessfully = false;
+	EAutosaveContentPackagesResult::Type Result = EAutosaveContentPackagesResult::NothingToDo;
 
 	if (bTimeToAutosave)
 	{
@@ -314,7 +333,7 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 		if(!bNeedsAutoSave)
 		{
 			ResetAutoSaveTimer();
-			return false;
+			return EAutosaveContentPackagesResult::NothingToDo;
 		}
 
 		// Don't auto-save during interpolation editing, if there's another slow task
@@ -472,8 +491,13 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 								TSet<FString> EmptyPackageFilenames;
 								for (UPackage* Pkg : PackagesToSave)
 								{
-									// This is processed at the end of the frame, so we can populate it before we run the save
-									PackagesToMakeDirtyIfManagedByAutoSave.Add(Pkg->GetFName());
+									// This is processed at the end of the frame, so we can populate it before we run the save.
+									// Skip clean packages being force-saved: the UCL re-dirty would falsely change
+									// their perceived dirty state even though the user never edited them.
+									if (!ManualAutoSavePendingPackages.Contains(Pkg) || Pkg->IsDirty())
+									{
+										PackagesToMakeDirtyIfManagedByAutoSave.Add(Pkg->GetFName());
+									}
 
 									FString PackageFilename;
 									if (FPackageName::TryConvertLongPackageNameToFilename(FNameBuilder(Pkg->GetFName()).ToView(), PackageFilename, Pkg->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension()))
@@ -608,7 +632,9 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 			const bool bSuccess = (MapsSaveResults != EAutosaveContentPackagesResult::Failure && AssetsSaveResults != EAutosaveContentPackagesResult::Failure && !bNothingToDo);
 			const bool bFailure = (MapsSaveResults == EAutosaveContentPackagesResult::Failure || AssetsSaveResults == EAutosaveContentPackagesResult::Failure);
 
-			bDidAutoSaveSuccessfully = bSuccess;
+			Result = bSuccess ? EAutosaveContentPackagesResult::Success :
+				bNothingToDo ? EAutosaveContentPackagesResult::NothingToDo :
+				EAutosaveContentPackagesResult::Failure;
 
 			// Auto-saved, so close any warning notifications.
 			CloseAutoSaveNotification(
@@ -656,7 +682,7 @@ bool FPackageAutoSaver::AttemptAutoSave(const bool bForceAutoSave)
 		UpdateAutoSaveNotification();
 	}
 
-	return bDidAutoSaveSuccessfully;
+	return Result;
 }
 
 void FPackageAutoSaver::LoadRestoreFile()
@@ -711,6 +737,31 @@ void FPackageAutoSaver::OnPackagesDeleted(const TArray<UPackage*>& DeletedPackag
 			bNeedRestoreFileUpdate = true;
 		}
 	}
+}
+
+EAutosaveContentPackagesResult::Type FPackageAutoSaver::ForceManualAutoSave(TArrayView<UPackage*> Packages)
+{
+	for (UPackage* Pkg : Packages)
+	{
+		if (IsValid(Pkg))
+		{
+			if (Pkg->IsDirty())
+			{
+				PackagesPendingUpdate.Add(Pkg);
+			}
+			else
+			{
+				ManualAutoSavePendingPackages.Add(Pkg);
+				const bool bManualAutoSave = true;
+				UpdateDirtyListsForPackage(Pkg, bManualAutoSave);
+			}
+		}
+	}
+
+	const bool bForceAutoSave = true;
+	const EAutosaveContentPackagesResult::Type Result = AttemptAutoSaveEx(bForceAutoSave);
+	ManualAutoSavePendingPackages.Empty();
+	return Result;
 }
 
 void FPackageAutoSaver::OnPackageDirtyStateUpdated(UPackage* Pkg)
@@ -1114,9 +1165,14 @@ void FPackageAutoSaver::OnPackagesInteractivelyDiscarded(const TArray<UPackage*>
 			}
 		}
 	}
+
+	for (UPackage* Pkg : Packages)
+	{
+		ManualAutoSavePendingPackages.Remove(Pkg);
+	}
 }
 
-void FPackageAutoSaver::UpdateDirtyListsForPackage(UPackage* Pkg)
+void FPackageAutoSaver::UpdateDirtyListsForPackage(UPackage* Pkg, bool bManualAutoSave)
 {
 	const UPackage* TransientPackage = GetTransientPackage();
 
@@ -1132,10 +1188,12 @@ void FPackageAutoSaver::UpdateDirtyListsForPackage(UPackage* Pkg)
 		return;
 	}
 
-	if ( Pkg->IsDirty() )
+	if (Pkg->IsDirty() || bManualAutoSave)
 	{
-		// Add the package to the user-restore list
-		if (!DirtyPackagesForUserSave.Contains(Pkg))
+		// Add to user-restore list only if the package is genuinely dirty.
+		// Force-requested packages that are not natively dirty should not appear in crash recovery
+		// (they have no user-authored changes that need protection).
+		if (Pkg->IsDirty() && !DirtyPackagesForUserSave.Contains(Pkg))
 		{
 			DirtyPackagesForUserSave.Add(Pkg);
 			bNeedRestoreFileUpdate = true;
@@ -1196,6 +1254,9 @@ bool FPackageAutoSaver::CanAutoSave(const bool bForceAutoSave) const
 	const bool bIsVREditorActive = IVREditorModule::Get().IsVREditorEnabled();	// @todo vreditor: Eventually we should support this while in VR (modal VR progress, with sufficient early warning)
 	const bool bIsInterchangeActive = UInterchangeManager::GetInterchangeManager().IsInterchangeActive();
 
+	const ITextInputMethodSystem* TextInputMethodSystem = FSlateApplication::Get().GetTextInputMethodSystem();
+	const bool bIsEditingText = TextInputMethodSystem ? TextInputMethodSystem->HasActiveContext() : false;
+
 	bool bIsSequencerPlaying = false;
 	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
 	{
@@ -1221,6 +1282,7 @@ bool FPackageAutoSaver::CanAutoSave(const bool bForceAutoSave) const
 		&& !bIsVREditorActive
 		&& !bIsSequencerPlaying
 		&& !bIsInterchangeActive
+		&& !bIsEditingText
 		&& bActiveModesAllowAutoSave;
 }
 
@@ -1457,6 +1519,15 @@ void FPackageAutoSaver::ClearStalePointers()
 			It.RemoveCurrent();
 		}
 	}
+
+	for (auto It = ManualAutoSavePendingPackages.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
 }
 
 

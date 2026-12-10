@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Collections.Generic;
+using EpicGames.Core;
 using UnrealBuildTool;
 
 public class Python3 : ModuleRules
@@ -10,6 +11,9 @@ public class Python3 : ModuleRules
 	public Python3(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
+
+		// Changing the checked-in Python versions or defaults has to rebuild everything that uses Python
+		ExternalDependencies.Add(Python3Versions.GetDataFile(Target));
 
 		// if the target doesn't want python support, disable it in C++ via define and do nothing else
 		// we could check this at a higher level and not even include this module, but the code is already setup to
@@ -77,6 +81,12 @@ public class Python3 : ModuleRules
 					}
 				}
 				EngineRelativePythonRoot = Path.Combine("{ENGINE_DIR}", EngineRelativePythonRoot); // Can't use $(EngineDir) as the placeholder here as UBT is eating it
+
+				// The version data and its helpers, so tools in an installed or staged engine find this Python the same way the
+				// source tree does (UBT's EnginePythonLocation, PythonVersions.bat, python_versions.sh) rather than by a hard-coded folder
+				RuntimeDependencies.Add("$(EngineDir)/Source/ThirdParty/Python3/PythonVersions.txt", StagedFileType.NonUFS);
+				RuntimeDependencies.Add("$(EngineDir)/Source/ThirdParty/Python3/PythonVersions.bat", StagedFileType.NonUFS);
+				RuntimeDependencies.Add("$(EngineDir)/Source/ThirdParty/Python3/python_versions.sh", StagedFileType.NonUFS);
 			}
 
 			PublicDefinitions.Add("WITH_PYTHON=1");
@@ -108,26 +118,21 @@ public class Python3 : ModuleRules
 	/// </returns>
 	private List<PythonSDKPaths> GetPotentialPythonSDKs(ReadOnlyTargetRules Target)
 	{
-		var EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
-
-		// The Python SDK shipped with the Engine.
-		var PythonBinaryTPSDir = Path.Combine(EngineDir, "Binaries", "ThirdParty", "Python3");
-		var PythonSourceTPSDir = Path.Combine(EngineDir, "Source", "ThirdParty", "Python3");
+		// The Python SDK shipped with the Engine, at the version PythonVersions.txt selects for this platform.
+		var Python = Python3Versions.Select(Target);
 
 		var PotentialSDKs = new List<PythonSDKPaths>();
 
 		// todo: This isn't correct for cross-compilation, we need to consider the host platform too
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			var PlatformDir = (Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : "Win64";
-
 			PotentialSDKs.AddRange(
 				new PythonSDKPaths[] {
-					new PythonSDKPaths(Path.Combine(PythonBinaryTPSDir, PlatformDir), new List<string>() { Path.Combine(PythonSourceTPSDir, PlatformDir, "include") }, new List<string>() { Path.Combine(PythonSourceTPSDir, PlatformDir, "libs", "python311.lib") }),
+					new PythonSDKPaths(Python.BinaryDir, new List<string>() { Path.Combine(Python.SourceDir, "include") }, new List<string>() { Python.WindowsImportLib }),
 
 					// If you uncomment/add a discovery path here, ensure to discover the 64-bit version of Python. As of Python 3.9.7, the 32-bit version still available on Windows (and will crash the engine if used). To avoid editing this file, use UE_PYTHON_DIR environment variable.
-					//DiscoverPythonSDK("C:/Program Files/Python311"),
-					//DiscoverPythonSDK("C:/Python311"),
+					//DiscoverPythonSDK("C:/Program Files/Python313"),
+					//DiscoverPythonSDK("C:/Python313"),
 				}
 			);
 		}
@@ -136,12 +141,12 @@ public class Python3 : ModuleRules
 			PotentialSDKs.AddRange(
 				new PythonSDKPaths[] {
 					new PythonSDKPaths(
-						Path.Combine(PythonBinaryTPSDir, "Mac"),
+						Python.BinaryDir,
 						new List<string>() {
-							Path.Combine(PythonSourceTPSDir, "Mac", "include")
+							Path.Combine(Python.SourceDir, "include")
 						},
 						new List<string>() {
-							Path.Combine(PythonBinaryTPSDir, "Mac", "lib", "libpython3.11.dylib")
+							Python.MacDylib
 						}),
 				}
 			);
@@ -150,16 +155,14 @@ public class Python3 : ModuleRules
 		{
 			if (Target.Architecture == UnrealArch.X64)
 			{
-				var PlatformDir = Target.Platform.ToString();
-		
 				PotentialSDKs.AddRange(
 					new PythonSDKPaths[] {
 						new PythonSDKPaths(
-							Path.Combine(PythonBinaryTPSDir, PlatformDir),
+							Python.BinaryDir,
 							new List<string>() {
-								Path.Combine(PythonSourceTPSDir, PlatformDir, "include")
+								Path.Combine(Python.SourceDir, "include")
 							},
-							new List<string>() { Path.Combine(PythonSourceTPSDir, PlatformDir, "lib", "libpython3.11.a") }),
+							new List<string>() { Python.LinuxStaticLib }),
 				});
 				PublicSystemLibraries.Add("util");	// part of libc
 			}
@@ -170,9 +173,11 @@ public class Python3 : ModuleRules
 	
 	private void AppendPythonRuntimeDependencies(ReadOnlyTargetRules Target, bool IsEnginePython)
 	{
+		var Python = Python3Versions.Select(Target);
+
 		if (Target.Platform == UnrealTargetPlatform.Linux && IsEnginePython)
 		{
-			RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/Python3/Linux/lib/libpython3.11.so.1.0");
+			RuntimeDependencies.Add(Python.LinuxSharedLib + ".1.0");
 		}
 
 		// Copy python dll alongside the target in monolithic builds. We statically link a python stub that triggers the dll
@@ -182,11 +187,11 @@ public class Python3 : ModuleRules
 		{
 			if (Target.Architecture == UnrealArch.Arm64)
 			{
-				RuntimeDependencies.Add("$(TargetOutputDir)/arm64/python311.dll", "$(EngineDir)/Binaries/ThirdParty/Python3/WinArm64/python311.dll", StagedFileType.NonUFS);
+				RuntimeDependencies.Add("$(TargetOutputDir)/arm64/" + Python.WindowsDll, Path.Combine(Python.BinaryDir, Python.WindowsDll), StagedFileType.NonUFS);
 			}
 			else
 			{
-				RuntimeDependencies.Add("$(TargetOutputDir)/python311.dll", "$(EngineDir)/Binaries/ThirdParty/Python3/Win64/python311.dll", StagedFileType.NonUFS);
+				RuntimeDependencies.Add("$(TargetOutputDir)/" + Python.WindowsDll, Path.Combine(Python.BinaryDir, Python.WindowsDll), StagedFileType.NonUFS);
 			}
 		}
 	}
@@ -226,22 +231,24 @@ public class Python3 : ModuleRules
 		// Work out the lib path
 		if (PythonRoot != null)
 		{
+			// A user-provided SDK is expected to match the version PythonVersions.txt selects for this platform
+			var Python = Python3Versions.Select(Target);
 			string LibFolder = null;
 			string LibNamePattern = null;
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
 				LibFolder = "libs";
-				LibNamePattern = "python311.lib";
+				LibNamePattern = Path.GetFileName(Python.WindowsImportLib);
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{
 				LibFolder = "lib";
-				LibNamePattern = "libpython3.11.dylib";
+				LibNamePattern = Path.GetFileName(Python.MacDylib);
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Linux)
 			{
 				LibFolder = "lib";
-				LibNamePattern = "libpython3.11.so";
+				LibNamePattern = Path.GetFileName(Python.LinuxSharedLib);
 			}
 
 			if (LibFolder != null && LibNamePattern != null)
@@ -289,4 +296,119 @@ public class Python3 : ModuleRules
 		public List<string> PythonIncludePaths;
 		public List<string> PythonLibs;
 	};
+}
+
+/// <summary>
+/// The Python versions checked into the engine, read from PythonVersions.txt next to this file. Other modules and the
+/// build scripts get Python paths from here (PythonVersions.bat and python_versions.sh follow the same rule), so the
+/// version and its location are written down in one place. CheckPythonVersions.py checks they agree with the tree.
+/// </summary>
+public static class Python3Versions
+{
+	/// <summary>One version of Python for one platform: where it lives and what its files are called.</summary>
+	public sealed class Selection
+	{
+		/// <summary>Major.minor, e.g. "3.13"</summary>
+		public string Version;
+		/// <summary>Version without the dot, e.g. "313"</summary>
+		public string Tag;
+		/// <summary>Folder under Python3 that holds the platform folder; "." is the unversioned folder</summary>
+		public string Dir;
+		/// <summary>"versioned" (engine code links python3XY) or "stable" (engine code links python3)</summary>
+		public string Abi;
+		/// <summary>Win64, WinArm64, Mac or Linux</summary>
+		public string Platform;
+		/// <summary>Engine/Binaries/ThirdParty/Python3/[Dir/]Platform: the runtime</summary>
+		public string BinaryDir;
+		/// <summary>Engine/Source/ThirdParty/Python3/[Dir/]Platform: headers and libraries</summary>
+		public string SourceDir;
+
+		public bool bStableAbi => Abi == "stable";
+		public string WindowsImportLib => Path.Combine(SourceDir, "libs", "python" + Tag + ".lib");
+		public string WindowsStableImportLib => Path.Combine(SourceDir, "libs", "python3.lib");
+		public string WindowsDll => "python" + Tag + ".dll";
+		public string MacDylib => Path.Combine(BinaryDir, "lib", "libpython" + Version + ".dylib");
+		public string LinuxStaticLib => Path.Combine(SourceDir, "lib", "libpython" + Version + ".a");
+		public string LinuxSharedLib => Path.Combine(BinaryDir, "lib", "libpython" + Version + ".so");
+		public string UnixExecutableName => "python" + Version;
+	}
+
+	public static string GetDataFile(ReadOnlyTargetRules Target)
+	{
+		return Path.Combine(Path.GetFullPath(Target.RelativeEnginePath), "Source", "ThirdParty", "Python3", "PythonVersions.txt");
+	}
+
+	/// <summary>The Python3 platform folder name for a target: Win64, WinArm64, Mac, or the Unix platform name</summary>
+	public static string GetPlatformName(ReadOnlyTargetRules Target)
+	{
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			return (Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : "Win64";
+		}
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			return "Mac";
+		}
+		return Target.Platform.ToString();
+	}
+
+	/// <summary>
+	/// Selects the Python version for a target: the given version, else [Python3] Version= in the engine's Engine.ini
+	/// hierarchy, else DEFAULT_[platform], else DEFAULT from PythonVersions.txt.
+	/// </summary>
+	public static Selection Select(ReadOnlyTargetRules Target, string Version = null)
+	{
+		string DataFile = GetDataFile(Target);
+		if (!File.Exists(DataFile))
+		{
+			throw new BuildException("Python versions file '{0}' is missing.", DataFile);
+		}
+
+		Dictionary<string, string> Values = new Dictionary<string, string>();
+		foreach (string RawLine in File.ReadAllLines(DataFile))
+		{
+			string Line = RawLine.Trim();
+			int EqualsIndex = Line.IndexOf('=');
+			if (Line.Length == 0 || Line.StartsWith("#") || EqualsIndex <= 0)
+			{
+				continue;
+			}
+			Values[Line.Substring(0, EqualsIndex)] = Line.Substring(EqualsIndex + 1);
+		}
+
+		string Platform = GetPlatformName(Target);
+		if (String.IsNullOrEmpty(Version))
+		{
+			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, (DirectoryReference)null, Target.Platform);
+			EngineIni.GetString("Python3", "Version", out Version);
+		}
+		if (String.IsNullOrEmpty(Version) && !Values.TryGetValue("DEFAULT_" + Platform, out Version))
+		{
+			Values.TryGetValue("DEFAULT", out Version);
+		}
+
+		string Dir;
+		if (String.IsNullOrEmpty(Version) || !Values.TryGetValue("DIR_" + Version, out Dir))
+		{
+			throw new BuildException("Python '{0}' isn't listed in '{1}'. Add a DIR_{0} line first.", Version, DataFile);
+		}
+		string Abi;
+		if (!Values.TryGetValue("ABI_" + Version, out Abi))
+		{
+			Abi = "versioned";
+		}
+
+		string EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
+		string SubDir = (Dir == ".") ? Platform : Path.Combine(Dir, Platform);
+
+		Selection Result = new Selection();
+		Result.Version = Version;
+		Result.Tag = Version.Replace(".", "");
+		Result.Dir = Dir;
+		Result.Abi = Abi;
+		Result.Platform = Platform;
+		Result.BinaryDir = Path.Combine(EngineDir, "Binaries", "ThirdParty", "Python3", SubDir);
+		Result.SourceDir = Path.Combine(EngineDir, "Source", "ThirdParty", "Python3", SubDir);
+		return Result;
+	}
 }

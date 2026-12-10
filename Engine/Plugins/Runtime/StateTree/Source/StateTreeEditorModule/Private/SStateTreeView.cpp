@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SStateTreeView.h"
 #include "Debugger/StateTreeDebuggerTypes.h"
@@ -21,12 +22,6 @@
 #include "IDetailCustomization.h"
 #include "IDetailsView.h"
 #include "PropertyEditorModule.h"
-
-// @TODO: Dependency onto state centric to enable view toggling. 
-// Long term plan is to have this in a separate tab.
-#include "StateCentricView/StateCentricViewSettings.h"
-#include "StateCentricView/View/SStateCentricToolbar.h"
-#include "StateCentricView/View/SStateCentricViewMainStateNode.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -87,6 +82,7 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 		.OnGetChildren(this, &SStateTreeView::HandleGetChildren)
 		.TreeItemsSource(&Subtrees)
 		.OnSelectionChanged(this, &SStateTreeView::HandleTreeSelectionChanged)
+		.OnMouseButtonDoubleClick(this, &SStateTreeView::HandleTreeItemDoubleClicked)
 		.OnExpansionChanged(this, &SStateTreeView::HandleTreeExpansionChanged)
 		.OnContextMenuOpening(this, &SStateTreeView::HandleContextMenuOpening)
 		.AllowOverscroll(EAllowOverscroll::Yes)
@@ -174,56 +170,10 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 			HorizontalScrollBar
 		];
 
-	if (!UStateCentricViewSettings::Get().IsStateCentricViewEnabled())
-	{
-		// No state centric view, only tree view
-		ChildSlot
-		[
-			StateTreeView
-		];
-	}
-	else
-	{
-		// @TODO: Wrap main state centric view with something that accepts a null state
-		UStateTreeState* StateCentricViewState = StateTreeViewModel->GetViewState();
-		ensure(StateCentricViewState);
-		ChildSlot
-		[
-			SNew(SSplitter)
-			+ SSplitter::Slot()
-			.Value(0.15f)
-			[
-				StateTreeView
-			]
-			+SSplitter::Slot()
-			.Value(0.85f)
-			[
-				SNew(SSplitter)
-				.Orientation(EOrientation::Orient_Vertical)
-				+ SSplitter::Slot()
-				.SizeRule(SSplitter::ESizeRule::SizeToContent)
-				[
-					SNew(UE::StateTree::Editor::StateCentricView::SStateCentricToolbar, InStateTreeViewModel)
-				]
-				+ SSplitter::Slot()
-				.Value(1.0f)
-				[
-					SNew(SScrollBox)
-					.Orientation(Orient_Vertical)
-					+ SScrollBox::Slot()
-					.FillSize(1.0f)
-					[
-						SNew(SBorder)
-						.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-						.Padding(FMargin(2.0, 4.0))
-						[
-							SNew(UE::StateTree::Editor::StateCentricView::SStateCentricViewMainStateNode, InStateTreeViewModel, StateCentricViewState)
-						]
-					]
-				]
-			]
-		];
-	}
+	ChildSlot
+	[
+		StateTreeView
+	];
 
 	UpdateTree(true);
 
@@ -587,9 +537,39 @@ void SStateTreeView::HandleTreeSelectionChanged(TWeakObjectPtr<UStateTreeState> 
 
 	TArray<TWeakObjectPtr<UStateTreeState>> SelectedItems = TreeView->GetSelectedItems();
 
+	FStateTreeViewModel::FSelectInfo SelectionInfo;
+	bool bInputIsMultiSelecting = 
+		SelectionType == ESelectInfo::OnMouseClick &&
+		(FSlateApplication::Get().GetModifierKeys().IsControlDown() || FSlateApplication::Get().GetModifierKeys().IsShiftDown());
+	SelectionInfo.bIsMultiSelecting = bInputIsMultiSelecting || SelectedItems.Num() > 1;
+
+	if (SelectionType == ESelectInfo::OnMouseClick && SelectedItems.Num() > 0)
+	{
+		// @TODO: Revisit this drag detection if we ever get multiple row types.
+		// The TreeView Widget updates selected state before we commit it. Use this to peek at dragged state.
+		if (UStateTreeState* DeferredSelectedState = SelectedItems.Last().Get())
+		{
+			if (TSharedPtr<SStateTreeViewRow> Row = StaticCastSharedPtr<SStateTreeViewRow>(TreeView->WidgetFromItem(DeferredSelectedState)))
+			{
+				SelectionInfo.bIsDragSelecting = Row->DragWasDetected();
+			}
+		}
+	}
+
 	bUpdatingSelection = true;
-	StateTreeViewModel->SetSelection(SelectedItems);
+	StateTreeViewModel->SetSelection(SelectedItems, SelectionInfo);
 	bUpdatingSelection = false;
+}
+
+void SStateTreeView::HandleTreeItemDoubleClicked(TWeakObjectPtr<UStateTreeState> InItem)
+{
+	if (!StateTreeViewModel)
+	{
+		return;
+	}
+
+	// We update the view state on double click
+	StateTreeViewModel->SetViewState(StateTreeViewModel->GetLastSelectedState());
 }
 
 void SStateTreeView::HandleTreeExpansionChanged(TWeakObjectPtr<UStateTreeState> InSelectedItem, bool bExpanded)

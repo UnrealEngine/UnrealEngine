@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Modified version of Recast/Detour's source file
 
 //
@@ -55,6 +56,9 @@ public:
 	void clear();
 	dtNode* getNode(dtPolyRef id);
 	dtNode* findNode(dtPolyRef id);
+	//@UE BEGIN
+	NAVMESH_API const dtNode* findNode(dtPolyRef id) const;
+	//@UE END
 
 	inline unsigned int getNodeIdx(const dtNode* node) const
 	{

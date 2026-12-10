@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayMediaEncoder.h"
 #include "Engine/GameEngine.h"
@@ -650,6 +651,11 @@ void FGameplayMediaEncoder::ProcessVideoFrame(const FTextureRHIRef& FrameBuffer)
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	AVEncoder::FVideoEncoder::FEncodeOptions EncodeOptions;
+	if (NumCapturedFrames == 0)
+	{
+		// Force the first frame to be a key frame, to ensure that we start with a decodable frame
+		EncodeOptions.bForceKeyFrame = true;
+	}
 	VideoEncoder->Encode(InputFrame, EncodeOptions);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -820,7 +826,7 @@ void FGameplayMediaEncoder::CopyTexture(const FTextureRHIRef& SourceTexture, FTe
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
 			// New engine version...
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 			TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
 

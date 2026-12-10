@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlendProfileAssetDefinition.h"
 
@@ -31,8 +32,11 @@ EAssetCommandResult UAssetDefinition_UAFBlendProfile::OpenAssets(const FAssetOpe
 {
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
-		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		MakeShared<UE::UAF::FBlendProfileEditorToolkit>()->InitEditor(Assets);
+		// The toolkit can edit only one asset.
+		for (UUAFBlendProfile* BlendProfile : OpenArgs.LoadObjects<UUAFBlendProfile>())
+		{
+			MakeShared<UE::UAF::FBlendProfileEditorToolkit>()->InitEditor(BlendProfile);
+		}
 	}
 
 	return EAssetCommandResult::Handled;

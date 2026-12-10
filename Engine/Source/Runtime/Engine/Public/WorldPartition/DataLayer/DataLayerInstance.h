@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -111,6 +112,36 @@ public:
 	ENGINE_API virtual bool CanUserRemoveActors(FText* OutReason = nullptr) const;
 	ENGINE_API virtual bool CanAddActor(AActor* Actor, FText* OutReason = nullptr) const;
 	ENGINE_API virtual bool CanRemoveActor(AActor* Actor, FText* OutReason = nullptr) const;
+
+	// Script and Blueprint access to the checks above
+	/** Outputs whether the data layer instance can't be edited, and why when it can't. Python returns both as a tuple. */
+	UFUNCTION(Category = "Data Layer|Editor", BlueprintCallable, meta = (DisplayName = "Is Read Only", ScriptName = "IsReadOnly"))
+	ENGINE_API void K2_IsReadOnly(bool& bOutIsReadOnly, FText& OutReason) const;
+
+	/**
+	 * Outputs whether the data layer instance can be parented to InParent, and why when it can't.
+	 * Passing the current parent (or none for a top-level data layer) is refused since nothing would change.
+	 * A descendant of this data layer is accepted: setting the parent then detaches that descendant from its own parent first.
+	 */
+	UFUNCTION(Category = "Data Layer|Editor", BlueprintCallable, meta = (DisplayName = "Can Be Child Of", ScriptName = "CanBeChildOf"))
+	ENGINE_API void K2_CanBeChildOf(const UDataLayerInstance* InParent, bool& bOutCanBeChildOf, FText& OutReason) const;
+
+	/** Outputs whether users can add actors to the data layer instance, and why when they can't. */
+	UFUNCTION(Category = "Data Layer|Editor", BlueprintCallable, meta = (DisplayName = "Can User Add Actors", ScriptName = "CanUserAddActors"))
+	ENGINE_API void K2_CanUserAddActors(bool& bOutCanUserAddActors, FText& OutReason) const;
+
+	/** Outputs whether users can remove actors from the data layer instance, and why when they can't. */
+	UFUNCTION(Category = "Data Layer|Editor", BlueprintCallable, meta = (DisplayName = "Can User Remove Actors", ScriptName = "CanUserRemoveActors"))
+	ENGINE_API void K2_CanUserRemoveActors(bool& bOutCanUserRemoveActors, FText& OutReason) const;
+
+	/** Outputs whether Actor can be added to the data layer instance, and why when it can't. */
+	UFUNCTION(Category = "Data Layer|Editor", BlueprintCallable, meta = (DisplayName = "Can Add Actor", ScriptName = "CanAddActor"))
+	ENGINE_API void K2_CanAddActor(AActor* Actor, bool& bOutCanAddActor, FText& OutReason) const;
+
+	/** Outputs whether Actor can be removed from the data layer instance, and why when it can't. */
+	UFUNCTION(Category = "Data Layer|Editor", BlueprintCallable, meta = (DisplayName = "Can Remove Actor", ScriptName = "CanRemoveActor"))
+	ENGINE_API void K2_CanRemoveActor(AActor* Actor, bool& bOutCanRemoveActor, FText& OutReason) const;
+
 	ENGINE_API virtual bool CanBeInActorEditorContext() const;
 	virtual bool CanBeRemoved() const { return true; }
 	virtual bool CanEditDataLayerShortName() const { return false; }
@@ -177,6 +208,14 @@ public:
 	const UDataLayerInstance* GetParent() const { return Parent; }
 	UDataLayerInstance* GetParent() { return Parent; }
 
+	/** Returns the parent data layer instance, or none for a top-level one. */
+	UFUNCTION(Category = "Data Layer", BlueprintCallable, meta = (DisplayName = "Get Parent", ScriptName = "GetParent"))
+	UDataLayerInstance* K2_GetParent() const { return Parent; }
+
+	/** Returns the direct child data layer instances. */
+	UFUNCTION(Category = "Data Layer", BlueprintCallable, meta = (DisplayName = "Get Children", ScriptName = "GetChildren"))
+	TArray<UDataLayerInstance*> K2_GetChildren() const { return ObjectPtrDecay(Children); }
+
 	virtual bool CanEditInitialRuntimeState() const { return IsRuntime(); }
 	ENGINE_API EDataLayerRuntimeState GetRuntimeState() const;
 	ENGINE_API EDataLayerRuntimeState GetEffectiveRuntimeState() const;
@@ -237,6 +276,15 @@ protected:
 	/** Initial runtime state of this data layer instance. Only supported if it's runtime and not client/server only. */
 	UPROPERTY(Category = "Runtime", EditAnywhere)
 	EDataLayerRuntimeState InitialRuntimeState;
+
+	/**
+	 * Optional name of a console variable used to override Initial Runtime State when this data layer instance is loaded.
+	 * The console variable's integer value maps to the runtime state: 0 = Unloaded, 1 = Loaded, 2 = Activated.
+	 * Any other value, or an unknown console variable, leaves Initial Runtime State unchanged.
+	 * Leave as None to disable the override.
+	 */
+	UPROPERTY(Category = "Runtime|Advanced", EditAnywhere)
+	FName InitialRuntimeStateOverrideCVarName = NAME_None;
 
 private:
 

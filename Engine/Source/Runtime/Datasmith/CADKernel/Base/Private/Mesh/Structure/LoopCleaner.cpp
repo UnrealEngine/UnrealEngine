@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Mesh/Structure/LoopCleaner.h"
 
@@ -7,6 +8,7 @@
 #include "Mesh/Meshers/IsoTriangulator/IsoSegment.h"
 #include "Mesh/Structure/Grid.h"
 #include "Topo/TopologicalFace.h"
+#include <limits>
 
 #ifdef CADKERNEL_DEV
 #include "Mesh/Meshers/MesherReport.h"
@@ -1676,15 +1678,15 @@ bool FLoopCleaner::RemoveSubLoop(FLoopNode* StartNode, FLoopNode* EndNode)
 	return true;
 }
 
-void FLoopCleaner::MoveNode(FLoopNode& NodeToMove, FVector2d& NewPostion)
+void FLoopCleaner::MoveNode(FLoopNode& NodeToMove, FVector2d& NewPosition)
 {
 	const FVector2d& PointToMove = NodeToMove.Get2DPoint(EGridSpace::UniformScaled, Grid);
 
-	FVector2d ProjectedDirection = NewPostion - PointToMove;
+	FVector2d ProjectedDirection = NewPosition - PointToMove;
 	ProjectedDirection.Normalize();
 	ProjectedDirection *= Tolerances.GeometricTolerance;
 
-	FVector2d NewCoordinate = NewPostion + ProjectedDirection;
+	FVector2d NewCoordinate = NewPosition + ProjectedDirection;
 
 	FLoopNode& PreviousNode = NodeToMove.GetPreviousNode();
 	FLoopNode& NextNode = NodeToMove.GetNextNode();
@@ -1708,7 +1710,7 @@ void FLoopCleaner::MoveNode(FLoopNode& NodeToMove, FVector2d& NewPostion)
 		}
 		{
 			F3DDebugSession _(TEXT("Projected Point"));
-			DisplayPoint(NewPostion, EVisuProperty::GreenPoint);
+			DisplayPoint(NewPosition, EVisuProperty::GreenPoint);
 		}
 		{
 			F3DDebugSession _(TEXT("New Position"));
@@ -2160,10 +2162,10 @@ bool FLoopCleaner::RemoveNodeOfLoop(FLoopNode& NodeToRemove)
 
 void FLoopCleaner::FindBestLoopExtremity()
 {
-	double UMin = HUGE_VAL;
-	double UMax = -HUGE_VAL;
-	double VMin = HUGE_VAL;
-	double VMax = -HUGE_VAL;
+	double UMin = std::numeric_limits<double>::infinity();
+	double UMax = -std::numeric_limits<double>::infinity();
+	double VMin = std::numeric_limits<double>::infinity();
+	double VMax = -std::numeric_limits<double>::infinity();
 
 	FLoopNode* ExtremityNodes[4] = { nullptr, nullptr, nullptr, nullptr };
 
@@ -2212,10 +2214,10 @@ void FLoopCleaner::FindBestLoopExtremity()
 		}
 
 		// init for next loop
-		UMin = HUGE_VAL;
-		UMax = -HUGE_VAL;
-		VMin = HUGE_VAL;
-		VMax = -HUGE_VAL;
+		UMin = std::numeric_limits<double>::infinity();
+		UMax = -std::numeric_limits<double>::infinity();
+		VMin = std::numeric_limits<double>::infinity();
+		VMax = -std::numeric_limits<double>::infinity();
 
 		for (FLoopNode*& Node : ExtremityNodes)
 		{
@@ -2291,10 +2293,10 @@ bool FLoopCleaner::CheckMainLoopConsistency()
 EOrientation FLoopCleaner::GetLoopOrientation(const FLoopNode* StartNode)
 {
 	using namespace IsoTriangulatorImpl;
-	double UMin = HUGE_VAL;
-	double UMax = -HUGE_VAL;
-	double VMin = HUGE_VAL;
-	double VMax = -HUGE_VAL;
+	double UMin = std::numeric_limits<double>::infinity();
+	double UMax = -std::numeric_limits<double>::infinity();
+	double VMin = std::numeric_limits<double>::infinity();
+	double VMax = -std::numeric_limits<double>::infinity();
 
 	const FLoopNode* ExtremityNodes[4] = { nullptr, nullptr, nullptr, nullptr };
 

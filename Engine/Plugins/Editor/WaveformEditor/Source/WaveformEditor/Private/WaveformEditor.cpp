@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaveformEditor.h"
 
@@ -2012,13 +2013,14 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 		return;
 	}
 	
-	const int64 StartSample = FMath::RoundToInt64(TransformationChainConfig.StartTime * SampleRate * TransformationChainConfig.NumChannels);
-	const int64 EndSample = FMath::RoundToInt64(TransformationChainConfig.EndTime * SampleRate * TransformationChainConfig.NumChannels);
+	// Whole frames, so each channel stays on its own speaker. The trim keeps its end frame.
+	const int64 StartSample = FMath::RoundToInt64(TransformationChainConfig.StartTime * SampleRate) * TransformationChainConfig.NumChannels;
+	const int64 EndSample = (FMath::RoundToInt64(TransformationChainConfig.EndTime * SampleRate) + 1) * TransformationChainConfig.NumChannels;
 
 	const Audio::FAlignedFloatBuffer AudioBuffer(TransformedPCMData.GetData() + StartSample, FMath::Clamp(EndSample - StartSample, 0, TransformedPCMData.Num() - StartSample));
 
 	const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(AudioBuffer);
-	const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, SampleRate, TransformationChainConfig.NumChannels);
+	const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, SampleRate, TransformationChainConfig.NumChannels, WaveformAnalysis::GetLoudnessChannelWeights(*SoundWave, WaveformView.DataProvider->GetImportedChannelOrder()));
 
 	SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
 

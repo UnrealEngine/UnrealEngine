@@ -1,9 +1,72 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VerseVM/VVMCustomAttributeHandler.h"
 
 namespace Verse
 {
+
+FString CAttributeValue::GetName() const
+{
+	checkf(false, TEXT("Attempt to get attribute value name from a type that doesn't support it"));
+	return {};
+}
+
+TOptional<FString> CAttributeLogicValue::ToString() const
+{
+	return FString(Value ? "true" : "false");
+}
+
+TOptional<FString> CAttributeIntValue::ToString() const
+{
+	return FString::Printf(TEXT("%lld"), Value);
+}
+
+TOptional<FString> CAttributeFloatValue::ToString() const
+{
+	return FString::Printf(TEXT("%lf"), Value);
+}
+
+FString CAttributeTypeValue::GetName() const
+{
+	return TypeName;
+}
+
+TOptional<FString> CAttributeTypeValue::ToString() const
+{
+	return {};
+}
+
+FString CAttributeClassValue::GetName() const
+{
+	return ClassType->TypeName;
+}
+
+TOptional<FString> CAttributeClassValue::ToString() const
+{
+	// These attributes should have at most one field, which is a string.
+	if (Value.Num() != 1)
+	{
+		return {};
+	}
+
+	const CAttributeValueMap::ElementType& Pair = *Value.begin();
+	if (Pair.Value->Type != EAttributeValueType::String)
+	{
+		return {};
+	}
+	return static_cast<CAttributeStringValue&>(*Pair.Value).Value;
+}
+
+TOptional<FString> CAttributeArrayValue::ToString() const
+{
+	return {};
+}
+
+TOptional<FString> CAttributeStringValue::ToString() const
+{
+	return Value;
+}
 
 TMap<FName, ICustomAttributeHandler*> ICustomAttributeHandler::AttributeHandlers;
 

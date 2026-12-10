@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieGraphValueContainer.h"
 
@@ -50,6 +51,19 @@ FName UMovieGraphValueContainer::GetPropertyName() const
 {
 	return PropertyName;
 }
+
+#if WITH_EDITOR
+bool UMovieGraphValueContainer::Modify(bool bAlwaysMarkDirty)
+{
+	bool bSavedToTransactionBuffer = Super::Modify(bAlwaysMarkDirty);
+	if (MultiValueContainer)
+	{
+		bSavedToTransactionBuffer |= MultiValueContainer->Modify(bAlwaysMarkDirty);
+	}
+
+	return bSavedToTransactionBuffer;
+}
+#endif
 
 void UMovieGraphValueContainer::PostLoad()
 {

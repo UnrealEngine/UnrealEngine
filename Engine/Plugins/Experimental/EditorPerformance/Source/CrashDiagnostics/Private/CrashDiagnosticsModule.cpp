@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CrashDiagnosticsModule.h"
 
@@ -164,7 +165,7 @@ void FCrashDiagnosticsModule::AddCrashesToDataStorage(UE::Editor::DataStorage::I
 			DataStorage.AddColumn<FEditorCrashGUIDColumn>(Row, { .CrashGUID = Crash->CrashGUID });
 			DataStorage.AddColumn<FEditorCrashTimeColumn>(Row, {
 				.TimeOfCrash = CrashTime,
-				.TimeOfCrashString = FText::AsDateTime(CrashTime, EDateTimeStyle::Default, EDateTimeStyle::Default, FText::GetInvariantTimeZone())
+				.TimeOfCrashString = FText::AsDateTime(CrashTime)
 			});
 			DataStorage.AddColumn<FEditorCrashTypeColumn>(Row, { .CrashType = Crash->CrashType });
 			if (FString ErrorMessage = Crash->ErrorMessage.AsString().TrimStartAndEnd(); !ErrorMessage.IsEmpty())

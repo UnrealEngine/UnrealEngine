@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/MovementRecord.h"
@@ -12,6 +13,13 @@
 #include "MoverComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovementUtils)
+
+FMovingComponentSet UMovementUtils::GetMovingComponentSet(const FMoverSimContext& SimContext)
+{
+	FMovingComponentSet MovingComps;
+	MovingComps.SetFrom(Cast<UMoverComponent>(SimContext.SimulationOwner));
+	return MovingComps;
+}
 
 namespace UE::MoverUtils
 {

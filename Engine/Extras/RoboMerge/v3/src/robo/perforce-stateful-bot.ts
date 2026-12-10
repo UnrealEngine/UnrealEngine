@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-import { ContextualLogger, NpmLogLevel } from "../common/logger";
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+import { ContextualLogger, NpmLogLevel, sanitizeError } from "../common/logger";
 import { Change, PerforceContext } from "../common/perforce";
 import { BotIPC, ReconsiderArgs } from "./bot-interfaces";
 import { BlockagePauseInfo, BlockagePauseInfoMinimal } from "./status-types";
@@ -8,7 +9,7 @@ import { Context } from "./settings";
 import { PauseState } from "./state-interfaces";
 
 export abstract class PerforceStatefulBot implements BotIPC {
-	protected p4: PerforceContext
+	protected p4!: PerforceContext
 	abstract branch: Branch
 	private _lastClProcessed: number
 
@@ -47,7 +48,7 @@ export abstract class PerforceStatefulBot implements BotIPC {
 	
 	block(blockageInfo: BlockagePauseInfoMinimal, pauseDurationSeconds?: number) {
 		if (blockageInfo.change) {
-			this.lastBlockage = blockageInfo.change 
+			this.lastBlockage = blockageInfo.change
 		}
 
 		if (this.isBlocked) {
@@ -58,7 +59,7 @@ export abstract class PerforceStatefulBot implements BotIPC {
 		this.pauseState.block(blockageInfo, pauseDurationSeconds)
 
 		const info = this.pauseState.infoStr.replace(/\n/g, ' / ')
-		this.logger.info(`Blocking ${this.fullName}. ${info}. Ends ${(blockageInfo as BlockagePauseInfo).endsAt || 'never'}`)
+		this.logger.info(sanitizeError(`Blocking ${this.fullName}. ${info}. Ends ${(blockageInfo as BlockagePauseInfo).endsAt || 'never'}`))
 	}
 	unblock(reason: string) {
 		if (!this.isBlocked) {
@@ -151,15 +152,17 @@ export abstract class PerforceStatefulBot implements BotIPC {
 		bot.lastCl = change.change;
 	}
 
-	abstract forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock: boolean, isSkip?: boolean): number;
+	abstract forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock: boolean, isSkip?: boolean, skipReasonCode?: string): number;
 	abstract setGateCl(value: number, culprit: string, reason: string): Promise<number | null>;
+	abstract setTemporaryGate(value: number, culprit: string, reason: string): Promise<number | null>;
+	abstract clearTemporaryGate(culprit: string, reason: string): void;
 
 	async _getChange(changeCl: number) : Promise<Change | string> {
 		try {
 			return await this.p4.getChange(changeCl)
 		}
 		catch (err) {
-			return err.toString()
+			return String(err)
 		}
 	}
 

@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Encoder/TmvMediaCodecConfiguration.h"
 #include "Misc/FrameRate.h"
 #include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
 #include "TmvMediaFrameInfo.h"
+#include "TmvMediaFrameSourceInfo.h"
 
 class FArchive;
 class FString;
@@ -112,6 +115,9 @@ struct FTmvMediaEncoderMipInfo
 	 *  Note: Not all encoders can save all the color space info (if any at all).
 	 */
 	FTmvMediaFrameColorInfo ColorInfo;
+
+	/** Where the frame was read from. Encoders may read properties of the source file that the decoded frame doesn't carry. */
+	FTmvMediaFrameSourceInfo SourceInfo;
 };
 
 /**
@@ -144,6 +150,7 @@ public:
 	 * Encode the given mip requests.
 	 * 
 	 * @param InTimeInfo Time information needed by some encoders to encode in the frame.
+	 * @param InSourceInfo Where the frame was read from.
 	 * @param InAccessUnit Access unit for the current frame's encoded stream.
 	 * @param InMipRequests Array of mip encoding requests.
 	 * @param OutMessageContext Optional message context for the given operation.
@@ -151,7 +158,32 @@ public:
 	 */
 	virtual ETmvMediaEncoderResult Encode(
 		const FTmvMediaFrameTimeInfo& InTimeInfo,
+		const FTmvMediaFrameSourceInfo& InSourceInfo,
 		ITmvMediaEncoderAccessUnit& InAccessUnit,
 		TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
 		FTmvMediaMessageContext* OutMessageContext) = 0;
+
+	/**
+	 * Sets how many threads the following Encode calls may use, given the other frames encoded at the same time.
+	 * An encoder that runs its own threads should use this when its options leave the thread count automatic.
+	 * Called before each Encode; it changes rarely, typically once early in a job.
+	 *
+	 * @param InNumThreads Thread budget for one frame, or 0 when the caller has none and the encoder's default applies.
+	 */
+	virtual void SetThreadBudget(int32 InNumThreads)
+	{
+	}
+
+	/**
+	 * Describes the stream from an access unit this encoder produced: what a decoder needs before the first access unit,
+	 * independent of the container. A muxer frames it for its container.
+	 *
+	 * @param InAccessUnit An encoded access unit of the stream, as written to the container.
+	 * @param OutConfiguration Filled with the codec configuration; codecs that have none leave it empty.
+	 * @return False if the access unit couldn't be parsed.
+	 */
+	virtual bool GetCodecConfiguration(TConstArrayView64<uint8> InAccessUnit, FTmvMediaCodecConfiguration& OutConfiguration) const
+	{
+		return true;
+	}
 };

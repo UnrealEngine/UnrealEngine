@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -93,6 +94,19 @@ namespace UnrealBuildTool
 
 		// Return the path to the cpp compiler that will be used by this toolchain.
 		public virtual FileReference? GetCppCompilerPath()
+		{
+			return null;
+		}
+
+		/// <summary>
+		/// The LLVM version the Clang this toolchain compiles with is based on: clang-cl's or Intel's compiler's on Windows; on Apple, the
+		/// version Apple_SDK.json maps the installed Xcode to (UBT's convention for ClangToolChainInfo.ClangVersion). May ask the compiler,
+		/// so call it only when needed. A toolchain that wraps one whose compiler parses the arguments (PVS-Studio) forwards the call.
+		/// It reports the main compiler only: an Apple build's portable toolchain (PortableToolchain.ClangPath) is not asked, and
+		/// Intel's compiler without ld.lld.exe reports Windows_SDK.json's minimum. A toolchain that cannot ask its compiler throws.
+		/// </summary>
+		/// <returns>The version, or null when this toolchain does not compile with Clang</returns>
+		public virtual Version? GetClangVersion()
 		{
 			return null;
 		}
@@ -386,6 +400,16 @@ namespace UnrealBuildTool
 		public virtual IEnumerable<string> GetExtraLinkFileAdditionalSymbols(UEBuildBinaryType binaryType)
 		{
 			return [];
+		}
+
+		/// <summary>
+		/// The import library a merged-modules exports pass should write (via UbaObjTool /L) for the given binary
+		/// output, or null if the platform doesn't use a separate import library. Windows: a COFF .lib; Linux: the
+		/// import-stub .so (same location as the single-pass stubs).
+		/// </summary>
+		public virtual FileReference? GetMergedModulesImportLibPath(DirectoryReference intermediateDirectory, FileReference output)
+		{
+			return null;
 		}
 
 		/// <summary>

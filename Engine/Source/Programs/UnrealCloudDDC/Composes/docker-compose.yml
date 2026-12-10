@@ -1,9 +1,7 @@
 version: '3'
 services:
   loadbalancer:
-    build:
-      context: .
-      dockerfile: nginx_dockerfile
+    image: "nginx"
     ports:
     - "80:80" 
     - "8008:8008" 
@@ -15,6 +13,9 @@ services:
     volumes:
      - jupiter-storage-volume:/data/blob-store
      - nginx-shared-volume:/nginx
+    configs:
+    - source: nginx_config
+      target: /etc/nginx/nginx.conf
   scylla:
     logging:
       driver: none
@@ -56,3 +57,5 @@ networks:
 configs:
   cloud_ddc_config:
     file: appsettings.Local.yaml
+  nginx_config:
+    file: nginx.conf

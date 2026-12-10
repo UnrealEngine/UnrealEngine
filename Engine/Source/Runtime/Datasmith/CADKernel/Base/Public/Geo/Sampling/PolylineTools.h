@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Core/Types.h"
@@ -12,6 +13,7 @@
 
 #include "Algo/ForEach.h"
 #include "Algo/Reverse.h"
+#include <limits>
 
 namespace UE::CADKernel
 {
@@ -270,7 +272,7 @@ protected:
 	 */
 	double ProjectPointToPolyline(int32 BoundaryIndices[2], const PointType& InPointToProject, PointType& OutProjectedPoint) const
 	{
-		double MinDistance = HUGE_VAL;
+		double MinDistance = std::numeric_limits<double>::infinity();
 		double UForMinDistance = 0;
 
 		double ParamU = 0.;
@@ -606,7 +608,7 @@ public:
 			PointType ClosePoint;
 #endif
 
-			double MinDistance = HUGE_VAL;
+			double MinDistance = std::numeric_limits<double>::infinity();
 			double UForMinDistance = 0;
 
 			double ParamU = 0.;

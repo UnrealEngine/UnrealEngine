@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataflowEditorTools/DataflowMeshSelectionTool.h"
 
@@ -74,26 +75,38 @@ void UDataflowSelectionToolNodeDataProvider::SetVertexSelection(const TSet<int32
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "ToolTargetManager.h"
 #include "Dataflow/DataflowContent.h"
+#include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowEditorUtil.h"
 #include "ToolContextInterfaces.h"
 #include "ContextObjectStore.h"
 
 void UDataflowMeshSelectionToolBuilder::GetSupportedConstructionViewModes(const UDataflowContextObject& ContextObject, TArray<const UE::Dataflow::IDataflowConstructionViewMode*>& Modes) const
 {
-	// matches UE::Dataflow::FDataflowConstruction3DViewMode::Name - but we cannot include the module to get it directly 
-	static const FName DataflowConstruction3DViewModeName = TEXT("3DView");
-	static const FName Cloth3DSimView = TEXT("Cloth3DSimView");
-	static const FName ClothRenderView = TEXT("ClothRenderView");
+	// matches UE::Dataflow::FDataflowConstruction3DViewMode::Name - but we cannot include the module to get it directly
+	static const FName DataflowConstruction3DViewModeName("3DView");
 
+	const UDataflowBaseContent* const EditorContent = Cast<const UDataflowBaseContent>(&ContextObject);
+	const UDataflowEdNode* const SelectedNode = ContextObject.GetSelectedNode();
+	if (!EditorContent || !SelectedNode)
+	{
+		return;
+	}
+
+	// A fixed list offers modes the node cannot render, which leaves the rebuilt construction scene with
+	// nothing for the tool to select on. It also disagrees with the modes offered once the tool accepts.
 	TArray<FName> ViewModeNames;
-	// TODO : get the views from the node 
-	ViewModeNames.Add(DataflowConstruction3DViewModeName);
-	ViewModeNames.Add(Cloth3DSimView);
-	ViewModeNames.Add(ClothRenderView);
+	UE::Dataflow::GetViewModesForNode(*SelectedNode, *EditorContent, ViewModeNames);
+
+	// The tool starts in the first supported mode, so 3D has to win over the factory's unordered keys.
+	ViewModeNames.StableSort([](const FName& NameA, const FName& NameB)
+		{
+			return NameA == DataflowConstruction3DViewModeName && NameB != DataflowConstruction3DViewModeName;
+		});
 
 	const UE::Dataflow::FRenderingViewModeFactory& Factory = UE::Dataflow::FRenderingViewModeFactory::GetInstance();
-	for (FName ViewModeName : ViewModeNames)
+	for (const FName ViewModeName : ViewModeNames)
 	{
-		if (const UE::Dataflow::IDataflowConstructionViewMode* ViewMode = Factory.GetViewMode(ViewModeName))
+		if (const UE::Dataflow::IDataflowConstructionViewMode* const ViewMode = Factory.GetViewMode(ViewModeName))
 		{
 			Modes.Add(ViewMode);
 		}
@@ -112,8 +125,14 @@ void UDataflowMeshSelectionToolBuilder::SceneStateChanged(UInteractiveTool* Acti
 	if (UDataflowMeshSelectionTool* const SelectionTool = Cast<UDataflowMeshSelectionTool>(ActiveTool))
 	{
 		UToolTarget* const Target = SceneState.TargetManager->BuildFirstSelectedTargetable(SceneState, GetTargetRequirements());
-		check(Target);
-		check(Target->IsValid());
+		if (!Target || !Target->IsValid())
+		{
+			// Changing view mode rebuilds the construction scene, and the new one may hold no mesh to
+			// select on. Shut down rather than run the tool against a target it does not have.
+			SceneState.ToolManager->PostActiveToolShutdownRequest(ActiveTool, EToolShutdownType::Accept);
+			return;
+		}
+
 		SelectionTool->SetTarget(Target);
 		check(SelectionTool->GetTargetWorld() == SceneState.World);
 		if (UDataflowSelectionToolNodeDataProvider* DataProvider = NewObject<UDataflowSelectionToolNodeDataProvider>(SelectionTool))

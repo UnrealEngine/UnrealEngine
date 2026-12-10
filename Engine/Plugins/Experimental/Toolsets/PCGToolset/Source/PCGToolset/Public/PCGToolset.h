@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,7 +8,7 @@
 
 #include "PCGToolset.generated.h"
 
-class UToolCallAsyncResultVoid;
+class UAsyncFunctionResultVoid;
 
 /**
  *  Toolset for building and modifying PCG graphs
@@ -26,7 +27,7 @@ public:
 	 * @param Path - Content folder path where the asset should be created. Defaults to "/Game/PCG"
 	 * @return The created PCG graph
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Graph")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Graph")
 	static UPCGGraph* CreateGraph(const FString& Name, const FString& Path = TEXT("/Game/PCG"));
 
 	// Graph Params -----------------------------------------------------------------------------------------------------
@@ -37,7 +38,7 @@ public:
 	 * @param Graph - Graph to inspect
 	 * @return FPCGGraphStructure with graph name, description, nodes, and edges
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|GraphParams")
 	static FPCGGraphStructure GetGraphStructure(const UPCGGraph* Graph);
 
 	/**
@@ -47,7 +48,7 @@ public:
 	 * @param Params - TArray<FPCGParamDefinition> An array of UStruct for Name, Type, Description, ContainerType (optional) and DefaultValueJson (optional). If user explicitly want special default values the DefaultValueJson MUST be set, otherwise OMIT DefaultValueJson for standard UE default values!
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|GraphParams")
 	static bool SetGraphParams(UPCGGraph* Graph, const TArray<FPCGParamDefinition>& Params);
 
 	/**
@@ -57,7 +58,7 @@ public:
 	 * @param ParamNames - An array of existing param names that will be removed.
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|GraphParams")
 	static bool RemoveGraphParams(UPCGGraph* Graph, const TArray<FName>& ParamNames);
 
 	/**
@@ -66,7 +67,7 @@ public:
 	 * @param Graph - Graph to get the graph parameters of.
 	 * @return FPCGGraphSchema with graph name, params schema (JSON), input/output pins
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|GraphParams")
 	static FPCGGraphSchema GetGraphSchema(const UPCGGraph* Graph);
 
 	/**
@@ -75,7 +76,7 @@ public:
 	 * @param Graph - Graph to get the description of.
 	 * @return The graph's description text, or empty string if the graph has no description set.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|GraphParams")
 	static FString GetGraphDescription(const UPCGGraph* Graph);
 
 	/**
@@ -85,7 +86,7 @@ public:
 	 * @param Description - New description of graph
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|GraphParams")
 	static bool SetGraphDescription(UPCGGraph* Graph, const FString& Description);
 
 	// Graph Instance --------------------------------------------------------------------------------------------------
@@ -94,7 +95,7 @@ public:
 	 *
 	 * @return Array of FPCGGraphInstanceInfo for all actors with a graph instance
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphInstance")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|GraphInstance")
 	static TArray<FPCGGraphInstanceInfo> ListGraphInstances();
 
 	/**
@@ -108,18 +109,27 @@ public:
 	* @return UStruct with information of the created actor and the corresponding graph instance
 	*/
 
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphInstance")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|GraphInstance")
 	static FPCGGraphInstanceInfo SpawnGraphInstance(UPCGGraph* Graph, const FString& Name, const FTransform& Transform, const FString& JsonParams = "");
 
 	// Graph Instance Params --------------------------------------------------------------------------------------------
 	/**
-	 * Executes the graph instance and returns any issues encountered during execution.
+	 * Schedules generation. Allow editor ticks until the returned result is complete, then inspect Error and Value (captured node diagnostics).
+	 * Returns an error if the source is already generating.
 	 *
-	 * @param PCGVolume - The PCG Volume whose graph instance to execute.
-	 * @return Array of messages emitted while executing the graph instance (empty on success with no issues)
+	 * @param ExecutionSource - Object implementing PCGGraphExecutionSource, such as a PCG component.
+	 * @return Async result. Node errors can appear in Value even when Error is empty.
 	 */
-	UFUNCTION(meta = (AICallable, NonTransactableToolCall), Category = "PCG|GraphInstanceParams")
-	static UPCGExecuteGraphInstanceAsyncResult* ExecuteGraphInstance(const APCGVolume* PCGVolume); // @todo_pcg: Running on a PCG Volume isn't ideal long term
+	UFUNCTION(meta = (AICallable, NonTransactableToolCall, AIAccessMode = "Execute"), Category = "PCG|GraphInstanceParams")
+	static UPCGExecuteGraphInstanceAsyncResult* ExecuteGraphInstance(UObject* ExecutionSource);
+
+	/**
+	 * Returns an async result for the source's current generation, without starting or restarting it. Returns an error if no generation is active.
+	 * Inspect Error and Value as with ExecuteGraphInstance once the result completes.
+	 * @param ExecutionSource - Object implementing PCGGraphExecutionSource, such as a PCG component.
+	 */
+	UFUNCTION(meta = (AICallable, NonTransactableToolCall, AIAccessMode = "Read"), Category = "PCG|GraphInstanceParams")
+	static UPCGExecuteGraphInstanceAsyncResult* WaitForGraphInstance(UObject* ExecutionSource);
 
 	/**
 	 * Gets the graph instance params of a specific actor, actor MUST have a graph instance
@@ -127,7 +137,7 @@ public:
 	 * @param PCGVolume - The actor to get graph instance params from
 	 * @return FInstancedPropertyBag containing the filtered graph instance parameters
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphInstanceParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|GraphInstanceParams")
 	static FInstancedPropertyBag GetGraphInstanceParams(const APCGVolume* PCGVolume);
 
 	/**
@@ -137,7 +147,7 @@ public:
 	 * @param JsonParams - JSON string representing JsonObject for the params to set. MUST be in format: {{"property_1_name": "property_1_value"}, ...}
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphInstanceParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|GraphInstanceParams")
 	static bool SetGraphInstanceParams(const APCGVolume* PCGVolume, const FString& JsonParams);
 
 	/**
@@ -147,18 +157,17 @@ public:
 	 * @param ParamNames - Names of the parameters to reset.
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|GraphInstanceParams")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|GraphInstanceParams")
 	static bool ResetGraphInstanceParams(const APCGVolume* PCGVolume, const TArray<FName>& ParamNames);
 
 	// Nodes ----------------------------------------------------------------------------------------------------------
 	/**
 	 * Returns a list of available native PCG node type names.
 	 *
-	 * @param bCommonOnly Whether to only return the commonly used Native nodes. Only use bCommonOnly = false if the user specifically asks for it.
 	 * @return Array of native node type names
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
-	static TArray<FString> ListNativeNodes(const bool bCommonOnly = true);
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Nodes")
+	static TArray<FString> ListNativeNodes();
 
 	/**
 	 * Lists the PCG graphs that can be used with the Subgraph native node. Only these graphs should be used with
@@ -166,7 +175,7 @@ public:
 	 *
 	 * @return Array of graph asset paths that can be used with the Subgraph native node
 	*/
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Nodes")
 	static TArray<FString> ListAvailableSubgraphs();
 
 	/**
@@ -176,7 +185,7 @@ public:
 	 * @param NodeName - Node name
 	 * @return FPCGNativeNodeSchema with node name, description, properties schema (JSON), input/output pins
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Nodes")
 	static FPCGNativeNodeSchema GetNativeNodeSchema(const FString& NodeName);
 
 	/**
@@ -192,7 +201,7 @@ public:
 	 * @param YPositionIdx - The Y coordinate of the position of the node in the editor. Optional. Default is 0. Typical node size Y is 100
 	 * @return The Added Node object
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static UPCGNode* AddNode(
 		UPCGGraph* Graph,
 		const FString& NativeNodeType,
@@ -216,7 +225,7 @@ public:
 	 * @param YPositionIdx - The Y coordinate of the position of the node in the editor. Optional. Default is 0. Typical node size Y is 100
 	 * @return The Added Node object
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static UPCGNode* AddSubgraphNode(
 		UPCGGraph* Graph,
 		UPCGGraph* SubGraphForNode,
@@ -235,7 +244,7 @@ public:
 	 * @param NodeTitle - The Display Title of the node. Optional. Default is empty. Empty will keep the old title
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static bool UpdateNode(UPCGNode* Node, const FString& JsonParams = FString(), const FString& NodeTitle = FString());
 
 	/**
@@ -245,7 +254,7 @@ public:
 	 * @param NodeComment - The comment attached to the node.
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static bool SetNodeComment(UPCGNode* Node, const FString& NodeComment);
 	
 	/**
@@ -254,7 +263,7 @@ public:
 	 * @param Node - The node to get info from.
 	 * @return FPCGNodeInfo with node details including name, position, type, and parameter overrides
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Nodes")
 	static FPCGNodeInfo GetNodeInfo(const UPCGNode* Node);
 
 	/**
@@ -265,7 +274,7 @@ public:
 	 * @param YPositionIdx - The Y coordinate of the position of the node in the editor.
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static bool RepositionNode(UPCGNode* Node, const int32 XPositionIdx, const int32 YPositionIdx);
 
 	/**
@@ -275,7 +284,7 @@ public:
 	 * @param Node - The node to remove. 
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static bool RemoveNode(UPCGGraph* Graph, UPCGNode* Node);
 
 	/**
@@ -287,7 +296,7 @@ public:
 	 * @param ToPinLabel - The label of the destination pin of the destination node. 
 	 * @return The list of nodes (conversions and/or filters) that were added to allow the connection to work. 
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static TArray<UPCGNode*> ConnectNodePins(UPCGNode* FromNode, const FString& FromPinLabel, UPCGNode* ToNode, const FString& ToPinLabel);
 
 
@@ -300,35 +309,43 @@ public:
 	 * @param ToPinLabel - The label of the destination pin of the destination node.
 	 * @return boolean representing success/failed 
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Nodes")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Nodes")
 	static bool DisconnectNodePins(UPCGNode* FromNode, const FString& FromPinLabel, UPCGNode* ToNode, const FString& ToPinLabel);
 
+	/** Returns registered execution sources as JSON entries with executionSource, gridSize and gridCoordinates.
+	 * Pass a PCG component or execution source to restrict the list to its world and graph instance; omit it to list all registered sources.
+	 * Does not generate sources or load cells. Pass a returned source to GetNodeDataView.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Data")
+	static FString GetExecutionSources(UObject* ExecutionSource = nullptr);
+
 	/**
-	 * Returns a JSON Data View of a specific node's output data from the last graph execution.
-	 * On first call, enables inspection so future ExecuteGraphInstance calls store per-node data.
-	 * If no inspection data exists, returns an error prompting re-execution.
+	 * Returns a JSON Data View of a specific node's output data from the supplied execution source.
+	 * Enables source and node inspection and requests generation when inspection is first enabled.
+	 * Runtime sources refresh through the runtime scheduler. Allow editor ticks and query again while pending;
+	 * polling does not repeatedly regenerate. GPU output is read back before serialization.
 	 *
-	 * IMPORTANT: Inspection state is shared at the graph asset level. If multiple actors use the
-	 * same graph, you MUST call this tool (and ExecuteGraphInstance) on only one actor at a time.
-	 * Wait for each call to fully complete before calling on the next actor. Concurrent calls on
-	 * actors sharing the same graph will cause a freeze.
-	 *
-	 * @param PCGVolume - The PCG Volume whose graph was executed.
+	 * @param ExecutionSource - Required object implementing PCGGraphExecutionSource, such as a PCG component or a local cell/runtime source from GetExecutionSources.
 	 * @param Node - The node whose output to inspect.
 	 * @param PinLabel - Output pin label to read. Defaults to "Out".
 	 * @param AttributeName - Filter to a single attribute/property (e.g. "$Position", "$Density", "MyCustomAttr"). Empty = all attributes.
 	 * @param StartIndex - Element range start, inclusive, 0-based. Default 0.
 	 * @param EndIndex - Element range end, exclusive. -1 means all elements (Python slice convention). Default -1.
-	 * @return JSON string with the data view contents
+	 * @param ExecutionStack - Optional stack path from a selection_required response. Selects a subgraph invocation or loop iteration.
+	 * @return JSON text: a data-view object (element_N records) or array of data views when ready; an empty array means a captured empty collection.
+	 * Otherwise an object with status, reason and executionSource: pending (capture, execution or readback), selection_required
+	 * (executionStacks list), or unavailable (no captured data; does not establish empty output).
+	 * Invalid arguments and serialization/readback failures raise script errors. Surface data need not contain point-table elements.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Data")
+	UFUNCTION(meta = (AICallable, NonTransactableToolCall, AIAccessMode = "Write"), Category = "PCG|Data")
 	static FString GetNodeDataView(
-		const APCGVolume* PCGVolume,
+		UObject* ExecutionSource,
 		const UPCGNode* Node,
 		const FString& PinLabel = TEXT("Out"),
 		const FString& AttributeName = FString(),
 		const int32 StartIndex = 0,
-		const int32 EndIndex = -1);
+		const int32 EndIndex = -1,
+		const FString& ExecutionStack = FString());
 
 	/* --------------------------------------------------------------------------------------------------------------- */
 
@@ -342,7 +359,7 @@ public:
 	 * @param Color - The color of the comment box. Defaults to White
 	 * @return The unique id of the comment node. (Can be used to edit/remove the comment)
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|CommentBox")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|CommentBox")
 	static FString AddCommentBox(UPCGGraph* Graph, const TArray<UPCGNode*>& Nodes, const FString& Comment, FLinearColor Color = FLinearColor::White);
 
 	/**
@@ -356,7 +373,7 @@ public:
 	 * @param Color - The color of the comment box. Defaults to White
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|CommentBox")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|CommentBox")
 	static bool UpdateCommentBox(
 		UPCGGraph* Graph,
 		const FString& CommentId,
@@ -371,7 +388,7 @@ public:
 	 * @param CommentId - The unique id of the comment to remove.
 	 * @return boolean representing success/failed
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|CommentBox")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|CommentBox")
 	static bool RemoveCommentBox(UPCGGraph* Graph, const FString& CommentId);
 
 	/**
@@ -382,6 +399,6 @@ public:
 	 * @param bRedraw - false: creates a new actor with the spline. true: find an actor with the label, and replaces its spline.
 	 * @param bClosedSpline - true: closed spline (region) false: path.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Other")
-	static UToolCallAsyncResultVoid* DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline);
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Other")
+	static UAsyncFunctionResultVoid* DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline);
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMEditorAsset.h"
@@ -8,6 +9,101 @@
 #include "Widgets/SRigVMEditorGraphExplorerTreeView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunctionReferenceNode)
+
+bool URigVMFunctionReferenceNode::CaptureArgumentGuidsFromHeader()
+{
+	bool bChanged = false;
+
+	// For arguments with no captured Guid, reproduce the deterministic Guid the definition's backfill
+	// (PatchPinGuidInCollapseNodes) derives from "<library-node path>.<argument name>" — keep in lockstep.
+	const FString LibraryNodePath = ReferencedFunctionHeader.LibraryPointer.GetStoredLibraryNodePath();
+	
+	PinNameToGuid.Reset();
+	for (FRigVMGraphFunctionArgument& Argument : ReferencedFunctionHeader.Arguments)
+	{
+		if (Argument.Guid.IsValid())
+		{
+			// A real captured Guid always wins over the derivation.
+			FGuid& Stored = PinNameToGuid.FindOrAdd(Argument.Name);
+			if (Stored != Argument.Guid)
+			{
+				Stored = Argument.Guid;
+				bChanged = true;
+			}
+			continue;
+		}
+
+		// Input-variable pins derive their Guid from the bound external variable, so leave them capture-only.
+		if (Argument.bIsInputVariable)
+		{
+			continue;
+		}
+
+		// Without the library-node stored path there is no path to derive from; nothing to do.
+		if (LibraryNodePath.IsEmpty())
+		{
+			continue;
+		}
+
+		const FGuid DerivedGuid = FGuid::NewDeterministicGuid(LibraryNodePath + TEXT(".") + Argument.Name.ToString());
+		// Stamp the header too: Guid-primary lookup (FindArgumentForPin) matches the captured Guid against
+		// the header argument, and the host-side backfill derives this same Guid so a later refresh agrees.
+		Argument.Guid = DerivedGuid;
+		FGuid& Stored = PinNameToGuid.FindOrAdd(Argument.Name);
+		if (Stored != DerivedGuid)
+		{
+			Stored = DerivedGuid;
+			bChanged = true;
+		}
+	}
+
+	// Rebuilt from the current header each call (see Reset above); the rename diff bridges old names via
+	// callers' PreviousPinInfos snapshot, not a lingering entry here.
+	return bChanged;
+}
+
+FGuid URigVMFunctionReferenceNode::FindPinGuid(const URigVMPin* InPin) const
+{
+	if (InPin)
+	{
+		if (const URigVMPin* RootPin = InPin->GetRootPin())
+		{
+			if (const FGuid* Guid = PinNameToGuid.Find(RootPin->GetFName()))
+			{
+				return *Guid;
+			}
+		}
+	}
+	return FGuid();
+}
+
+const FRigVMGraphFunctionArgument* URigVMFunctionReferenceNode::FindArgumentForPin(const URigVMPin* InPin) const
+{
+	if (InPin == nullptr)
+	{
+		return nullptr;
+	}
+
+	// Guid-primary: match on the captured Guid. If it is gone from the header the argument was removed; don't
+	// fall back to name matching, which could rebind to a same-named but different-identity argument.
+	const FGuid PinGuid = FindPinGuid(InPin);
+	if (PinGuid.IsValid())
+	{
+		return ReferencedFunctionHeader.Arguments.FindByPredicate(
+			[&PinGuid](const FRigVMGraphFunctionArgument& Argument)
+			{
+				return Argument.Guid.IsValid() && Argument.Guid == PinGuid;
+			});
+	}
+
+	// Fallback for a pin with no captured Guid: match by name.
+	const FName PinName = InPin->GetRootPin() ? InPin->GetRootPin()->GetFName() : InPin->GetFName();
+	return ReferencedFunctionHeader.Arguments.FindByPredicate(
+		[&PinName](const FRigVMGraphFunctionArgument& Argument)
+		{
+			return Argument.Name == PinName;
+		});
+}
 
 FString URigVMFunctionReferenceNode::GetNodeTitle() const
 {
@@ -39,10 +135,7 @@ FName URigVMFunctionReferenceNode::GetDisplayNameForPin(const URigVMPin* InPin) 
 
 	if(InPin->IsRootPin())
 	{
-		const FRigVMGraphFunctionArgument* Argument = ReferencedFunctionHeader.Arguments.FindByPredicate([InPin](const FRigVMGraphFunctionArgument& Argument)
-		{
-			return Argument.Name == InPin->GetFName();
-		});
+		const FRigVMGraphFunctionArgument* Argument = FindArgumentForPin(InPin);
 
 		if (Argument && !Argument->DisplayName.IsNone())
 		{
@@ -123,7 +216,7 @@ bool URigVMFunctionReferenceNode::ReferencesFunctionInSamePackage() const
 	}
 	
 	const FRigVMGraphFunctionIdentifier& LibraryPointer = ReferencedFunctionHeader.LibraryPointer;
-	const FString& LibraryPackagePath = LibraryPointer.GetNodeSoftPath().GetLongPackageName();
+	const FString LibraryPackagePath = LibraryPointer.GetLibraryNodePackagePath();
 	return LibraryPackagePath == ThisPackagePath;
 }
 
@@ -255,7 +348,7 @@ uint32 URigVMFunctionReferenceNode::GetStructureHash() const
 	const FRigVMRegistryWriteLock Registry;
 	Hash = HashCombine(Hash, GetTypeHash(ReferencedFunctionHeader.Name.ToString()));
 	Hash = HashCombine(Hash, GetTypeHash(ReferencedFunctionHeader.NodeTitle));
-	Hash = HashCombine(Hash, GetTypeHash(ReferencedFunctionHeader.LibraryPointer.GetLibraryNodePath()));
+	Hash = HashCombine(Hash, GetTypeHash(ReferencedFunctionHeader.LibraryPointer.GetLibraryNodePathString()));
 	Hash = HashCombine(Hash, GetTypeHash(ReferencedFunctionHeader.Keywords));
 	Hash = HashCombine(Hash, GetTypeHash(ReferencedFunctionHeader.Description));
 	Hash = HashCombine(Hash, GetTypeHash(ReferencedFunctionHeader.NodeColor));
@@ -267,11 +360,8 @@ uint32 URigVMFunctionReferenceNode::GetStructureHash() const
 		const TRigVMTypeIndex TypeIndex = Registry->GetTypeIndexFromCPPType_NoLock(Argument.CPPType.ToString());
 		Hash = HashCombine(Hash, Registry->GetHashForType_NoLock(TypeIndex));
 
-		for(const TPair<FString, FText>& Pair : Argument.PathToTooltip)
-		{
-			Hash = HashCombine(Hash, GetTypeHash(Pair.Key));
-			Hash = HashCombine(Hash, GetTypeHash(Pair.Value.ToString()));
-		}
+		// PathToTooltip is deliberately left out - it is cosmetic and now carries the comments authored on the
+		// backing UPROPERTYs, so hashing it would invalidate every referencing asset whenever a comment changes.
 	}
 
 	const TArray<FRigVMExternalVariable> ExternalVariables = ReferencedFunctionHeader.GetExternalVariables();
@@ -294,6 +384,77 @@ void URigVMFunctionReferenceNode::UpdateFunctionHeaderFromHost()
 		ReferencedFunctionHeader = Data->Header;
 		InvalidateCache();
 	}
+}
+
+void URigVMFunctionReferenceNode::RewriteReferencedFunctionGuid(const FGuid& NewFunctionGuid, const TMap<FGuid, FGuid>& InArgumentGuidOldToNew)
+{
+	// Stamp in place, not via UpdateFunctionHeaderFromHost: the host store is still keyed by the OLD Guid until recompile.
+	FRigVMGraphFunctionIdentifier::SetIdentityGuid(ReferencedFunctionHeader.LibraryPointer, NewFunctionGuid);
+
+	// Translate both argument-Guid stores (header Arguments and PinNameToGuid); unmapped Guids are left untouched.
+	for (FRigVMGraphFunctionArgument& Argument : ReferencedFunctionHeader.Arguments)
+	{
+		if (const FGuid* NewArgumentGuid = InArgumentGuidOldToNew.Find(Argument.Guid))
+		{
+			Argument.Guid = *NewArgumentGuid;
+		}
+	}
+	for (TPair<FName, FGuid>& Pair : PinNameToGuid)
+	{
+		if (const FGuid* NewArgumentGuid = InArgumentGuidOldToNew.Find(Pair.Value))
+		{
+			Pair.Value = *NewArgumentGuid;
+		}
+	}
+
+	InvalidateCache();
+}
+
+bool URigVMFunctionReferenceNode::RealignToNamedFunctionIfAliased()
+{
+	TScriptInterface<IRigVMGraphFunctionHost> Host = ReferencedFunctionHeader.GetFunctionHostObject(false);
+	FRigVMGraphFunctionStore* Store = Host ? Host->GetRigVMGraphFunctionStore() : nullptr;
+	if (Store == nullptr)
+	{
+		return false;
+	}
+
+	const FName StoredName = ReferencedFunctionHeader.LibraryPointer.GetFunctionFName();
+	const FRigVMGraphFunctionData* DataByGuid = Store->FindFunction(ReferencedFunctionHeader.LibraryPointer);
+	if (StoredName.IsNone() || DataByGuid == nullptr || DataByGuid->Header.Name == StoredName)
+	{
+		return false;
+	}
+
+	// A renamed function also resolves to a differently named one by Guid, so only trust the stored name when the
+	// function carrying it is shaped like the one this reference was saved against.
+	const FRigVMGraphFunctionData* NamedData = Store->FindFunctionByName(StoredName);
+	if (NamedData == nullptr || NamedData->Header.Arguments.Num() != ReferencedFunctionHeader.Arguments.Num())
+	{
+		return false;
+	}
+
+	TMap<FGuid, FGuid> ArgumentGuidOldToNew;
+	for (const FRigVMGraphFunctionArgument& Argument : ReferencedFunctionHeader.Arguments)
+	{
+		const FRigVMGraphFunctionArgument* NamedArgument = NamedData->Header.Arguments.FindByPredicate(
+			[&Argument](const FRigVMGraphFunctionArgument& Candidate)
+			{
+				return Candidate.Name == Argument.Name;
+			});
+		if (NamedArgument == nullptr)
+		{
+			return false;
+		}
+		// Guid-less arguments (input variables, old headers) would all share the FGuid() key.
+		if (Argument.Guid.IsValid())
+		{
+			ArgumentGuidOldToNew.Add(Argument.Guid, NamedArgument->Guid);
+		}
+	}
+
+	RewriteReferencedFunctionGuid(NamedData->Header.LibraryPointer.GetGuid(), ArgumentGuidOldToNew);
+	return true;
 }
 
 const FRigVMGraphFunctionData* URigVMFunctionReferenceNode::GetReferencedFunctionData(bool bLoadIfNecessary) const
@@ -342,10 +503,7 @@ FString URigVMFunctionReferenceNode::GetOriginalDefaultValueForRootPin(const URi
 			// maybe still waiting for the function reference to resolve?
 			return FString();
 		}
-		const FRigVMGraphFunctionArgument* Argument = Header.Arguments.FindByPredicate([InRootPin](const FRigVMGraphFunctionArgument& InArgument) -> bool
-		{
-			return InArgument.Name == InRootPin->GetFName();
-		});
+		const FRigVMGraphFunctionArgument* Argument = FindArgumentForPin(InRootPin);
 		if(Argument)
 		{
 			return Argument->DefaultValue;
@@ -386,17 +544,16 @@ FText URigVMFunctionReferenceNode::GetToolTipTextForPin(const URigVMPin* InPin) 
 {
 	check(InPin);
 
-	URigVMPin* RootPin = InPin->GetRootPin();
-	const FRigVMGraphFunctionArgument* Argument = ReferencedFunctionHeader.Arguments.FindByPredicate([RootPin](const FRigVMGraphFunctionArgument& Argument)
-	{
-		return Argument.Name == RootPin->GetFName();
-	});
+	const FRigVMGraphFunctionArgument* Argument = FindArgumentForPin(InPin);
 
 	if (Argument)
 	{
 		if (const FText* Tooltip = Argument->PathToTooltip.Find(InPin->GetSegmentPath(false)))
 		{
-			return *Tooltip;
+			if (!Tooltip->IsEmpty())
+			{
+				return *Tooltip;
+			}
 		}
 	}
 
@@ -452,24 +609,18 @@ FRigVMGraphFunctionIdentifier URigVMFunctionReferenceNode::GetFunctionIdentifier
 
 bool URigVMFunctionReferenceNode::IsReferencedFunctionHostLoaded() const
 {
-	return ReferencedFunctionHeader.LibraryPointer.HostObject.ResolveObject() != nullptr;
+	// Non-loading resolve.
+	return ReferencedFunctionHeader.LibraryPointer.ResolveHost(false) != nullptr;
 }
 
 bool URigVMFunctionReferenceNode::IsReferencedNodeLoaded() const
 {
-	return ReferencedFunctionHeader.LibraryPointer.GetNodeSoftPath().ResolveObject() != nullptr;
+	return ReferencedFunctionHeader.LibraryPointer.GetLibraryNodePath().ResolveObject() != nullptr;
 }
 
 URigVMLibraryNode* URigVMFunctionReferenceNode::LoadReferencedNode() const
 {
-	FSoftObjectPath SoftObjectPath = ReferencedFunctionHeader.LibraryPointer.GetNodeSoftPath();
-	UObject* LibraryNode = SoftObjectPath.ResolveObject();
-	if (!LibraryNode)
-	{
-		LibraryNode = SoftObjectPath.TryLoad();
-	}
-	return Cast<URigVMLibraryNode>(LibraryNode);
-	
+	return ReferencedFunctionHeader.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
 }
 
 TArray<int32> URigVMFunctionReferenceNode::GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy) const

@@ -1,4 +1,5 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -45,7 +46,8 @@ public:
 		UObject* Object,
 		FAnimNextFactoryParams FactoryParams = FAnimNextFactoryParams(),
 		FAnimNextInjectionBlendSettings BlendInSettings = FAnimNextInjectionBlendSettings(),
-		FAnimNextInjectionBlendSettings BlendOutSettings = FAnimNextInjectionBlendSettings());
+		FAnimNextInjectionBlendSettings BlendOutSettings = FAnimNextInjectionBlendSettings(),
+		EAnimNextInjectionLifetimeType LifetimeType = EAnimNextInjectionLifetimeType::Auto);
 
 	// Un-inject a previously injected object. Cancelling this async tasks will also un-inject.
 	UFUNCTION(BlueprintCallable, Category="Animation|UAF", meta=(ExpandEnumAsExecs = "ReturnValue"))
@@ -75,7 +77,8 @@ protected:
 		UObject* Object,
 		FAnimNextFactoryParams&& FactoryParams,
 		const UE::UAF::FInjectionBlendSettings& BlendInSettings,
-		const UE::UAF::FInjectionBlendSettings& BlendOutSettings);
+		const UE::UAF::FInjectionBlendSettings& BlendOutSettings,
+		EAnimNextInjectionLifetimeType LifetimeType);
 
 private:
 	void Reset();

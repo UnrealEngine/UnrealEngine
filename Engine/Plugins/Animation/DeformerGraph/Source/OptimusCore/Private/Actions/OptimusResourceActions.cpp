@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusResourceActions.h"
 
@@ -274,6 +275,59 @@ bool FOptimusResourceAction_SetDataDomain::SetDataDomain(
 		return false;
 	}
 	UOptimusDeformer* Deformer = Resource->GetOwningDeformer();
-	
+
 	return Deformer && Deformer->SetResourceDataDomainDirect(Resource, InDataDomain);
+}
+
+
+FOptimusResourceAction_SetComponentBinding::FOptimusResourceAction_SetComponentBinding(
+	UOptimusResourceDescription* InResource,
+	UOptimusComponentSourceBinding* InComponentBinding
+	)
+{
+	if (ensure(InResource) && ensure(InComponentBinding))
+	{
+		const UOptimusComponentSourceBinding* const OldBinding = InResource->ComponentBinding.Get();
+
+		ResourceName = InResource->GetFName();
+		NewBindingName = InComponentBinding->GetFName();
+		OldBindingName = OldBinding ? OldBinding->GetFName() : NAME_None;
+
+		SetTitlef(TEXT("Set Resource Component Binding"));
+	}
+}
+
+
+bool FOptimusResourceAction_SetComponentBinding::Do(IOptimusPathResolver* InRoot)
+{
+	return SetComponentBinding(InRoot, NewBindingName);
+}
+
+
+bool FOptimusResourceAction_SetComponentBinding::Undo(IOptimusPathResolver* InRoot)
+{
+	return SetComponentBinding(InRoot, OldBindingName);
+}
+
+
+bool FOptimusResourceAction_SetComponentBinding::SetComponentBinding(
+	IOptimusPathResolver* InRoot,
+	FName InBindingName
+	) const
+{
+	UOptimusResourceDescription* Resource = InRoot->ResolveResource(ResourceName);
+	if (!Resource)
+	{
+		return false;
+	}
+
+	// a resource added before any binding existed has none, so undoing back to that state resolves to null
+	UOptimusComponentSourceBinding* Binding = InBindingName.IsNone() ? nullptr : InRoot->ResolveComponentBinding(InBindingName);
+	if (!Binding && !InBindingName.IsNone())
+	{
+		return false;
+	}
+	UOptimusDeformer* Deformer = Resource->GetOwningDeformer();
+
+	return Deformer && Deformer->SetResourceComponentBindingDirect(Resource, Binding);
 }

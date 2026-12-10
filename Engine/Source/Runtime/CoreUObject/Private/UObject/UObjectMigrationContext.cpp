@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/UObjectMigrationContext.h"
 
@@ -52,7 +53,13 @@ EObjectMigrationRecvType FUObjectMigrationContext::GetObjectMigrationRecvType(FR
 	const bool bAlreadyOwns = IsOwned(InObjectId);
 
 	const bool bAssignOwnership = !bAlreadyOwns && (OwnerServerId == LocalServerId);
-	const bool bReturnLoan = bAlreadyOwns && ensureMsgf(OwnerServerId == LocalServerId, TEXT("We are receiving object %s that we own, so the data we received should affirm we are the owner. (OwnerServerId: %s)"), *InObjectId.ToString(), *OwnerServerId.ToString());
+	const bool bReturnLoan = bAlreadyOwns;
+
+	// The bundle's OwnerServerId is the root's new owner, so for the root an object we already own must agree we are
+	// the owner. Non-root objects can legitimately differ (a borrowed object we own rides a loan bundle back home),
+	// so the agreement is only asserted for the root.
+	ensureMsgf(!bReturnLoan || InObjectId != ObjectId || OwnerServerId == LocalServerId,
+		TEXT("We are receiving object %s that we own, so the data we received should affirm we are the owner. (OwnerServerId: %s)"), *InObjectId.ToString(), *OwnerServerId.ToString());
 
 	if (bAssignOwnership)
 	{

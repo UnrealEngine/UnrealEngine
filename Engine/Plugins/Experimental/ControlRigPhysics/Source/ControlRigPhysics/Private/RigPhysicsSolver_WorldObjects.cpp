@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigPhysicsSolver.h"
 #include "RigPhysicsSolver_Space.inl"
@@ -314,15 +315,23 @@ void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 				}
 			};
 #if WITH_EDITOR
+			// Baking animations that use control rig physics will run on the game thread and need
+			// to have the collision objects updated immediately. Unfortunately, there no proper way
+			// for this code to know we're running on the game thread as a result of baking, rather
+			// than simply because we're on the game thread (in-game), so this workaround simply
+			// forces the update to happen synchronously when in editor, just in case.
 			if (IsInGameThread())
 			{
 				TaskBody();
 			}
 			else
 			{
+				// The task accesses the high-level physics API so needs to be run on the game thread.
 				AsyncTask(ENamedThreads::GameThread, MoveTemp(TaskBody));
 			}
 #else 
+			// In-game, it's beneficial to queue an async task even if we are on the game thread,
+			// because then we can return early and not block other game-thread work.
 			AsyncTask(ENamedThreads::GameThread, MoveTemp(TaskBody));
 #endif
 	}

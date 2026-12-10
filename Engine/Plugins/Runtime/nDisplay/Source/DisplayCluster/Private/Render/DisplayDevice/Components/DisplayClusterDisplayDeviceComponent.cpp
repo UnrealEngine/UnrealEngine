@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceComponent.h"
 #include "Render/Viewport/IDisplayClusterViewportConfiguration.h"
@@ -38,7 +39,7 @@ void UDisplayClusterDisplayDeviceComponent::UpdateDisplayDeviceProxyImpl(IDispla
 		return;
 	}
 
-	if (!bEnableRenderPass || !ColorConversionSettings.IsValid())
+	if (!InConfiguration.GetRenderFeatures().bEnableOCIO || !bEnableRenderPass || !ColorConversionSettings.IsValid())
 	{
 		// OCIO for preview is disabled
 		DisplayDeviceProxy.Reset();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,7 +56,7 @@ class FOutputDeviceRedirector final : public FOutputDevice
 public:
 	/** Initialization constructor. */
 	CORE_API FOutputDeviceRedirector();
-	
+
 	/** Destructor **/
 	CORE_API ~FOutputDeviceRedirector();
 
@@ -82,17 +83,17 @@ public:
 	 * @param OutputDevice   Output device to check the list against.
 	 * @return true if messages are currently redirected to the the passed in output device, false otherwise.
 	 */
-	CORE_API bool IsRedirectingTo(FOutputDevice* OutputDevice);
+	AUTORTFM_OPEN CORE_API bool IsRedirectingTo(FOutputDevice* OutputDevice);
 
 	/** Flushes lines buffered by secondary threads. */
-	CORE_API void FlushThreadedLogs(EOutputDeviceRedirectorFlushOptions Options = EOutputDeviceRedirectorFlushOptions::None);
+	AUTORTFM_OPEN CORE_API void FlushThreadedLogs(EOutputDeviceRedirectorFlushOptions Options = EOutputDeviceRedirectorFlushOptions::None);
 
 	/**
 	 * Serializes the current backlog to the specified output device.
 	 * @param OutputDevice   Output device that will receive the current backlog.
 	 */
 	UE_DEPRECATED(5.7, "The backlog is now automatically serialized within AddOutputDevice.")
-	CORE_API void SerializeBacklog(FOutputDevice* OutputDevice);
+	AUTORTFM_OPEN CORE_API void SerializeBacklog(FOutputDevice* OutputDevice);
 
 	/**
 	 * Enables or disables the backlog.
@@ -125,7 +126,7 @@ public:
 	 *
 	 * All pointers in the record must remain valid until completion of a fence created after this call.
 	 */
-	CORE_API void SerializeRecord(const UE::FLogRecord& Record) final;
+	AUTORTFM_OPEN CORE_API void SerializeRecord(const UE::FLogRecord& Record) final;
 
 	/**
 	 * Serializes the passed in data via all current output devices.
@@ -133,7 +134,7 @@ public:
 	 * @param Data   Text to log.
 	 * @param Event  Event name used for suppression purposes.
 	 */
-	CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category, const double Time) final;
+	AUTORTFM_OPEN CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category, const double Time) final;
 
 	/**
 	 * Serializes the passed in data via all current output devices.
@@ -155,7 +156,7 @@ public:
 	CORE_API FOutputDeviceFence CreateFence();
 
 	/** Passes on the flush request to all current output devices. */
-	CORE_API void Flush() final;
+	AUTORTFM_OPEN CORE_API void Flush() final;
 
 	/**
 	 * Attempts to set the calling thread as the panic thread and enable panic mode.
@@ -166,7 +167,7 @@ public:
 	 * Flushes buffered logs to panic-safe output devices.
 	 * Flushes panic-safe output devices.
 	 */
-	CORE_API void Panic();
+	AUTORTFM_OPEN CORE_API void Panic();
 
 	/**
 	 * Closes output device and cleans up.
@@ -177,7 +178,7 @@ public:
 
 	/** Determine if the backlog is enabled. */
 	UE_DEPRECATED(5.7, "The backlog is now automatically serialized within AddOutputDevice.")
-	CORE_API bool IsBacklogEnabled() const;
+	AUTORTFM_OPEN CORE_API bool IsBacklogEnabled() const;
 
 	/** Internal. Used for crash reporting. */
 	UE_INTERNAL bool HasBacklogForCrash() const;

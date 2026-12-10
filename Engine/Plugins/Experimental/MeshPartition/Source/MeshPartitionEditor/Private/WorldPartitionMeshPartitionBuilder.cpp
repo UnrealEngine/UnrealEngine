@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartitionMeshPartitionBuilder.h"
 
@@ -642,7 +643,7 @@ EEditorBuildResult UWorldPartitionMeshPartitionBuilder::BuildMeshPartitions(UWor
 	const bool bSuccess = FEditorBuildUtils::RunWorldPartitionBuilder(PackageToReloadOnSuccess,
 		LOCTEXT("WorldPartitionBuildMeshPartitionProgress", "Building Mesh Partition..."),
 		LOCTEXT("WorldPartitionBuildMeshPartitionCancelled", "Building Mesh Partition cancelled!"),
-		LOCTEXT("WorldPartitionBuildMeshPartitionFailed", "Errors occured during the build process, please refer to the logs ('WPMeshPartitionBuilderLog.txt')."),
+		LOCTEXT("WorldPartitionBuildMeshPartitionFailed", "Errors occurred during the build process, please refer to the logs ('WPMeshPartitionBuilderLog.txt')."),
 		Arguments, OnProcRunningTick);
 
 	return bSuccess ? EEditorBuildResult::Success : EEditorBuildResult::Skipped;
@@ -834,30 +835,16 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 									Tasks::AddNested(ProcessComplete);
 								}
 							);
-						
-							Tasks::TTask<MeshPartition::FMeshData> GenerateUVLayoutTask = Tasks::Launch(TEXT("UWorldPartitionMeshPartitionMeshBuilder_GenerateUVLayoutTask"),
-								[&Task]
-								{
-									MeshPartition::FMeshData MeshData = MoveTemp(Task.ModifierTaskGraph->GetResultMesh());
-
-									if (Task.BuilderSettings.TexcoordGenerationOptions.IsSet())
-									{
-										MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(MeshData, Task.BuilderSettings.TexcoordGenerationOptions.GetValue());
-									}
-									return MoveTemp(MeshData);
-								},
-								Tasks::Prerequisites(ProcessModifiersTask)
-							);
 
 							Task.ProcessModifierTask = Tasks::Launch(TEXT("UWorldPartitionMeshPartitionMeshBuilder_FinishProcessModifiersTask"),
-								[&Task, GenerateUVLayoutTask]() mutable
+								[&Task]() mutable
 								{
-									MeshPartition::FMeshData MeshData = MoveTemp(GenerateUVLayoutTask.GetResult());
+									MeshPartition::FMeshData MeshData = MoveTemp(Task.ModifierTaskGraph->GetResultMesh());
 
 									Task.State = ETaskState::ModifiersProcessed;
 									return MoveTemp(MeshData);
 								},
-								Tasks::Prerequisites(GenerateUVLayoutTask)
+								Tasks::Prerequisites(ProcessModifiersTask)
 							);
 
 							++NumTasksInFlight;
@@ -884,6 +871,19 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 						TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = Task.ModifierGroup.AllResolvedModifierPtrs();
 						TArray<MeshPartition::FTransformerUnit> InitialUnits;
 						InitialUnits.Reserve(Task.CompiledSections.Num());
+						
+						// Build UV layout for each section:
+						ParallelFor(Task.CompiledSections.Num(), [&](int CompiledSectionIndex)
+						{
+							MeshPartition::ACompiledSection* Section = Task.CompiledSections[CompiledSectionIndex];
+							MeshPartition::FMeshData* CellMeshPtr = CompiledSectionsParams.OutCellMeshes.Find(Section->GetBuildInfo().GridCellCoord);
+							MeshPartition::FMeshData& SectionMesh = CellMeshPtr ? *CellMeshPtr : FullMesh;
+							
+							if (Task.BuilderSettings.TexcoordGenerationOptions.IsSet())
+							{
+								MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(SectionMesh, Task.BuilderSettings.TexcoordGenerationOptions.GetValue());
+							}
+						});
 
 						for (int32 CompiledSectionIndex = 0; CompiledSectionIndex < Task.CompiledSections.Num(); ++CompiledSectionIndex)
 						{
@@ -891,7 +891,11 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 							MeshPartition::FMeshData* CellMeshPtr = CompiledSectionsParams.OutCellMeshes.Find(Section->GetBuildInfo().GridCellCoord);
 							MeshPartition::FMeshData& SectionMesh = CellMeshPtr ? *CellMeshPtr : FullMesh;
 
-							Task.MeshPartitionEditorComponent->BuildMegaMeshCompiledSectionTextures(Section, Task.ModifierGroup, SectionMesh);
+							if (Task.BuildVariant.bBuildChannelResources)
+							{
+								Task.MeshPartitionEditorComponent->BuildMegaMeshCompiledSectionTextures(Section, Task.ModifierGroup, SectionMesh);
+							}
+							
 							Task.MeshPartitionEditorComponent->PostBuildSectionMesh(Section, SectionMesh, ModifierPtrs);
 
 							InitialUnits.Add(MeshPartition::MakeTransformerUnit(Section, MakeShared<const MeshPartition::FMeshData>(MoveTemp(SectionMesh))));

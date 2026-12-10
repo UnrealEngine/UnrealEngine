@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -14,6 +15,7 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
+class FArchive;
 class FUtf8String;
 
 enum class EHttpServerResponseFlags : uint8
@@ -81,10 +83,23 @@ public:
 	 * Optional: streaming body queue. When set, WriteStream will drain this queue chunk-by-chunk
 	 * in addition to (after) the initial Body content.  Must be an SPSC queue: one producer thread
 	 * enqueues chunks, the game thread (WriteStream) dequeues.
-	 * Set bStreamingBodyComplete to true after all chunks have been enqueued.
+	 * Store true in StreamingBodyComplete after the final enqueue with the default sequentially consistent order.
+	 * Bodyless responses release the queue without reading it, so producers must retain their own queue reference and stop enqueueing, because nothing drains it afterward.
 	 */
 	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue;
 	TSharedPtr<TAtomic<bool>> StreamingBodyComplete;
+
+	/**
+	 * Optional: archive the body is streamed from, for bodies too large to hold in memory. When set,
+	 * Body must be empty, Flags must be None apart from CloseAfterWrite, and StreamingBodyQueue must be unset, or the connection
+	 * is closed without a response. The body is the bytes from the archive's current
+	 * position to its end, sent with a Content-Length header, read in small chunks as the socket
+	 * accepts them. The archive is read on the thread that ticks the HTTP server and is released
+	 * once the response is written. Until then the server owns the archive's position: nothing else
+	 * may read, seek or close it, so one archive cannot back two responses at once. If its position moves,
+	 * the connection is closed before the full Content-Length is sent.
+	 */
+	TSharedPtr<FArchive, ESPMode::ThreadSafe> BodyStream;
 
 public:
 
@@ -132,6 +147,17 @@ public:
 	 * @return              A unique pointer to an initialized response object
 	 */
 	HTTPSERVER_API static TUniquePtr<FHttpServerResponse> Create(const TArrayView<uint8>& RawBytes, FString ContentType);
+
+	/**
+	 * Creates an FHttpServerResponse whose body is streamed from an archive, see BodyStream
+	 *
+	 * @param  Stream       The loading archive to stream the body from, starting at its current position.
+	 *                      Nothing else may read, seek or close it until the server releases it.
+	 * @param  ContentType  The HTTP response content type
+	 * @return              A unique pointer to an initialized response object. A 500 error response if
+	 *                      the archive is not a loading archive, is in error, or its size is unknown.
+	 */
+	[[nodiscard]] HTTPSERVER_API static TUniquePtr<FHttpServerResponse> Create(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream, FString ContentType);
 
 	/**
 	 * Creates an FHttpServerResponse 204

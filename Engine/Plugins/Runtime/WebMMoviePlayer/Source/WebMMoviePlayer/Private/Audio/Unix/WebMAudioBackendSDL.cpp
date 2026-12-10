@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WebMAudioBackend.h"
 #include "WebMMovieCommon.h"
+#include "Linux/LinuxPlatformApplicationMisc.h"
 #include <SDL3/SDL.h>
 
 FWebMAudioBackendSDL::FWebMAudioBackendSDL()
@@ -18,6 +20,7 @@ FWebMAudioBackendSDL::~FWebMAudioBackendSDL()
 
 bool FWebMAudioBackendSDL::InitializePlatform()
 {
+	FLinuxPlatformApplicationMisc::ApplySDLAudioDriverHint();
 	int32 Result = SDL_InitSubSystem(SDL_INIT_AUDIO);
 	if (Result < 0)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	EditorFactories.cpp: Editor class factories.
@@ -93,11 +94,11 @@
 #include "Factories/MaterialFunctionMaterialLayerBlendFactory.h"
 #include "Factories/MaterialFunctionInstanceFactory.h"
 #include "Factories/MaterialInstanceConstantFactoryNew.h"
+#include "Factories/MaterialAggregateFactoryNew.h"
 #include "Factories/MaterialParameterCollectionFactoryNew.h"
 #include "Factories/ModelFactory.h"
 #include "Factories/ObjectLibraryFactory.h"
 #include "Factories/PackageFactory.h"
-#include "Factories/ParticleSystemFactoryNew.h"
 #include "Factories/PhysicalMaterialFactoryNew.h"
 #include "Factories/PhysicalMaterialMaskFactory.h"
 #include "Factories/PolysFactory.h"
@@ -129,7 +130,6 @@
 #include "Factories/FbxStaticMeshImportData.h"
 #include "Factories/FbxImportUI.h"
 #include "Editor/GroupActor.h"
-#include "Particles/ParticleSystem.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureLightProfile.h"
 #include "SoundCueGraph/SoundCueGraphNode.h"
@@ -163,6 +163,7 @@
 #include "Sound/DialogueVoice.h"
 #include "Sound/DialogueWave.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Engine/ObjectLibrary.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -252,8 +253,6 @@
 #include "Haptics/HapticFeedbackEffect_SoundWave.h"
 #include "DataTableEditorUtils.h"
 #include "KismetCompilerModule.h"
-#include "Factories/SubUVAnimationFactory.h"
-#include "Particles/SubUVAnimation.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Factories/CanvasRenderTarget2DFactoryNew.h"
 #include "ImageUtils.h"
@@ -354,6 +353,21 @@ void GetReimportPathFromUser(const FText& TitleLabel, TArray<FString>& InOutFile
 	}
 }
 
+namespace EditorFactoriesInternal
+{
+	// @todo subsystem: the other option to this is to just skip over uses of subsystems and skip some calls
+	// wherever we run code when GEditor is null
+	template<typename Subsystem>
+	Subsystem* GetEditorSubsystem()
+	{
+		if (GEditor)
+		{
+			return GEditor->GetEditorSubsystem<Subsystem>();
+		}
+		// best we can do is use the CDO of the subsystem
+		return GetMutableDefault<Subsystem>();
+	}
+}
 
 class FAssetClassParentFilter : public IClassViewerFilter
 {
@@ -730,6 +744,22 @@ UObject* UMaterialFunctionMaterialLayerBlendInstanceFactory::FactoryCreateNew(UC
 }
 
 /*------------------------------------------------------------------------------
+	UMaterialAggregateFactoryNew implementation.
+------------------------------------------------------------------------------*/
+UMaterialAggregateFactoryNew::UMaterialAggregateFactoryNew(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	SupportedClass = UMaterialAggregate::StaticClass();
+	bCreateNew = true;
+	bEditAfterNew = true;
+}
+
+UObject* UMaterialAggregateFactoryNew::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	return NewObject<UMaterialAggregate>(InParent, Class, Name, Flags);
+}
+
+/*------------------------------------------------------------------------------
 	UMaterialParameterCollectionFactoryNew implementation.
 ------------------------------------------------------------------------------*/
 UMaterialParameterCollectionFactoryNew::UMaterialParameterCollectionFactoryNew(const FObjectInitializer& ObjectInitializer)
@@ -792,7 +822,7 @@ UObject* ULevelFactory::LevelFactoryCreateText
 	{
 		OutActors->Reset();
 	}
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
 
 	UWorld* World = GWorld;
 	//@todo locked levels - if lock state is persistent, do we need to check for whether the level is locked?
@@ -830,7 +860,7 @@ UObject* ULevelFactory::LevelFactoryCreateText
 				else
 				{
 					Warn->Logf(ELogVerbosity::Warning, TEXT("The Root map package name : '%s', conflicts with the existing object : '%s'"), *RootMapPackage->GetFullName(), *MapName);
-					GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr );
+					EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr );
 					return nullptr;
 				}
 				
@@ -847,7 +877,7 @@ UObject* ULevelFactory::LevelFactoryCreateText
 	bool bIsExpectingNewMapTag = false;
 
 	// Unselect all actors.
-	if (GWorld == World)
+	if (GWorld == World && GEditor != nullptr)
 	{
 		GEditor->SelectNone( false, false );
 
@@ -1055,7 +1085,7 @@ UObject* ULevelFactory::LevelFactoryCreateText
 				if ( FLevelUtils::IsLevelLocked(World->GetCurrentLevel()) )
 				{
 					UE_LOGF(LogEditorFactories, Warning, "Import actor: The requested operation could not be completed because the level is locked.");
-					GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr );
+					EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr );
 					return nullptr;
 				}
 				else if ( !(bShouldSkipImportSpecialActors && ActorIndex < 2) )
@@ -1310,7 +1340,7 @@ UObject* ULevelFactory::LevelFactoryCreateText
 
 							const bool bUpdateTexCoords = true;
 							const bool bOnlyRefreshSurfaceMaterials = false;
-							if (GWorld == World)
+							if (GWorld == World && GEditor != nullptr)
 							{
 								GEditor->polyUpdateBrush(CurrentLevel->Model, i, bUpdateTexCoords, bOnlyRefreshSurfaceMaterials);
 							}
@@ -1346,30 +1376,42 @@ UObject* ULevelFactory::LevelFactoryCreateText
 		PackageFactory->FactoryCreateText(UPackage::StaticClass(), nullptr, NewPackageName, RF_NoFlags, 0, TEXT("T3D"), MapPkg_BufferStart, MapPkg_BufferEnd, Warn);
 	}
 
-	// Pass 1: Sort out all the properties on the individual actors
-	bool bIsMoveToStreamingLevel =(FCString::Stricmp(Type, TEXT("move")) == 0);
+	bool bIsMoveToStreamingLevel = (FCString::Stricmp(Type, TEXT("move")) == 0);
+
+	TMap<AActor*, FObjectInstancingGraph> ActorInstanceGraphs;
+	ActorInstanceGraphs.Reserve(NewActorMap.Num());
+
+	// Pass 1a: Create all sub-objects across every pasted actor so cross-actor sub-object references
+	// resolve via the shared ExistingToNewMap in Pass 1b.
 	{
 		FScopedSlowTask SlowTask(NewActorMap.Num(), LOCTEXT("Importing Actors", "Importing Actors"));
 		SlowTask.MakeDialogDelayed(1.f);
 
-		for (auto& ActorMapElement : NewActorMap)
+		for( auto It = NewActorMap.CreateIterator(); It; ++It )
 		{
-			AActor* Actor = ActorMapElement.Key;
+			SlowTask.EnterProgressFrame();
 
-			// Import properties if the new actor is 
-			bool		bActorChanged = false;
-			const FString&	PropText = ActorMapElement.Value;
-			if ( Actor->ShouldImport(FStringView(PropText), bIsMoveToStreamingLevel) )
+			AActor* Actor = It.Key();
+			const FString& PropText = It.Value();
+
+			if (!Actor->ShouldImport(FStringView(PropText), bIsMoveToStreamingLevel))
+			{
+				Actor->Destroy();
+				It.RemoveCurrent();
+				continue;
+			}
+
+			// Brushes need legacy single pass
+			if (ABrush* Brush = Cast<ABrush>(Actor))
 			{
 				const FName OldPath = Actor->GetFolderPath();
 
 				Actor->PreEditChange(nullptr);
 
-				// Remapping of sub-objects across actors is currently dependant on the order in which we import those actors 
+				// Remapping of sub-objects across actors is currently dependent on the order in which we import those actors 
 				// so for now make it unsupported for consistency by copying the ExistingToNewMap for every imported actor.
 				TMap<FSoftObjectPath, UObject*> CopyExistingToNewMap(ExistingToNewMap);
 				ImportObjectProperties( (uint8*)Actor, *PropText, Actor->GetClass(), Actor, Actor, Warn, 0, INDEX_NONE, NULL, &CopyExistingToNewMap);
-				bActorChanged = true;
 
 				// Path might have been set through OnLevelActorAdded (i.e. by UActorEditorContextSubsystem).
 				// If that's the case, then let's restore it here, as ImportObjectProperties might have
@@ -1379,42 +1421,33 @@ UObject* ULevelFactory::LevelFactoryCreateText
 					Actor->SetFolderPath(OldPath);
 				}
 
-				if (GWorld == World)
+				if (GWorld == World && GEditor != nullptr)
 				{
 					GEditor->SelectActor( Actor, true, false, true );
 				}
-			}
-			else // This actor is new, but rejected to import its properties, so just delete...
-			{
-				Actor->Destroy();
-				continue;
-			}
 
-			// If this is a newly imported brush, validate it.  If it's a newly imported dynamic brush, rebuild it first.
-			// Previously, this just called bspValidateBrush.  However, that caused the dynamic brushes which require a valid BSP tree
-			// to be built to break after being duplicated.  Calling RebuildBrush will rebuild the BSP tree from the imported polygons.
-			ABrush* Brush = Cast<ABrush>(Actor);
-			if( bActorChanged && Brush && Brush->Brush )
-			{
-				const bool bIsStaticBrush = Brush->IsStaticBrush();
-				if( !bIsStaticBrush )
+				// If this is a newly imported brush, validate it.  If it's a newly imported dynamic brush, rebuild it first.
+				// Previously, this just called bspValidateBrush.  However, that caused the dynamic brushes which require a valid BSP tree
+				// to be built to break after being duplicated.  Calling RebuildBrush will rebuild the BSP tree from the imported polygons.
+				if (Brush->Brush)
 				{
-					FBSPOps::RebuildBrush( Brush->Brush );
+					const bool bIsStaticBrush = Brush->IsStaticBrush();
+					if (!bIsStaticBrush)
+					{
+						FBSPOps::RebuildBrush( Brush->Brush );
+					}
+
+					FBSPOps::bspValidateBrush(Brush->Brush, true, false);
 				}
 
-				FBSPOps::bspValidateBrush(Brush->Brush, true, false);
-			}
-
-			// Copy brushes' model pointers over to their BrushComponent, to keep compatibility with old T3Ds.
-			if( Brush && bActorChanged )
-			{
-				if( Brush->GetBrushComponent() ) // Should always be the case, but not asserting so that old broken content won't crash.
+				// Copy brushes' model pointers over to their BrushComponent, to keep compatibility with old T3Ds.
+				if (Brush->GetBrushComponent()) // Should always be the case, but not asserting so that old broken content won't crash.
 				{
 					Brush->GetBrushComponent()->Brush = Brush->Brush;
 
 					// We need to avoid duplicating default/ builder brushes. This is done by destroying all brushes that are CSG_Active and are not
 					// the default brush in their respective levels.
-					if( Brush->IsStaticBrush() && Brush->BrushType==Brush_Default )
+					if (Brush->IsStaticBrush() && Brush->BrushType==Brush_Default)
 					{
 						bool bIsDefaultBrush = false;
 						
@@ -1433,24 +1466,98 @@ UObject* ULevelFactory::LevelFactoryCreateText
 						if( !bIsDefaultBrush )
 						{
 							World->DestroyActor( Brush );
-
+							It.RemoveCurrent();
 							// Since the actor has been destroyed, skip the rest of this iteration of the loop.
 							continue;
 						}
 					}
 				}
-			}
-			
-			// If the actor was imported . . .
-			if( bActorChanged )
-			{
+
 				// Let the actor deal with having been imported, if desired.
 				Actor->PostEditImport();
 
 				// Notify actor its properties have changed.
 				Actor->PostEditChange();
 			}
+			else
+			{
+				EditorUtilities::FMultiStepsImportObjectParams CreateParams;
+				CreateParams.DestData        = (uint8*)Actor;
+				CreateParams.SourceText      = PropText;
+				CreateParams.ObjectStruct    = Actor->GetClass();
+				CreateParams.SubobjectRoot   = Actor;
+				CreateParams.SubobjectOuter  = Actor;
+				CreateParams.Warn            = Warn;
+				CreateParams.ObjectRemapper  = &ExistingToNewMap;
+				CreateParams.InInstanceGraph = &ActorInstanceGraphs.Add(Actor);
+
+				if (!EditorUtilities::ImportCreateObjectsStep(CreateParams))
+				{
+					Actor->Destroy();
+					It.RemoveCurrent();
+					continue;
+				}
+			}
+		}
+	}
+
+	// Pass 1b: Import properties for every surviving non-brush actor. All cross-actor sub-object paths are
+	// now registered in ExistingToNewMap from Pass 1a, so RemapProperty resolves them symmetrically.
+	{
+		FScopedSlowTask SlowTask(NewActorMap.Num(), LOCTEXT("Importing Actors Properties", "Importing Actors Properties"));
+		SlowTask.MakeDialogDelayed(1.f);
+
+		for( auto It = NewActorMap.CreateIterator(); It; ++It )
+		{
 			SlowTask.EnterProgressFrame();
+
+			AActor* Actor = It.Key();
+			if (Actor->IsA<ABrush>())
+			{
+				// Brush already processed in Pass 1a
+				continue;
+			}
+
+			const FString& PropText = It.Value();
+			const FName OldPath = Actor->GetFolderPath();
+
+			Actor->PreEditChange(nullptr);
+
+			EditorUtilities::FMultiStepsImportObjectParams PropParams;
+			PropParams.DestData              = (uint8*)Actor;
+			PropParams.SourceText            = PropText;
+			PropParams.ObjectStruct          = Actor->GetClass();
+			PropParams.SubobjectRoot         = Actor;
+			PropParams.SubobjectOuter        = Actor;
+			PropParams.Warn                  = Warn;
+			PropParams.ObjectRemapper        = &ExistingToNewMap;
+			PropParams.InInstanceGraph       = ActorInstanceGraphs.Find(Actor);
+			PropParams.bShouldCallEditChange = true;
+			if (!EditorUtilities::ImportObjectsPropertiesStep(PropParams))
+			{
+				Actor->Destroy();
+				It.RemoveCurrent();
+				continue;
+			}
+
+			// Path might have been set through OnLevelActorAdded (i.e. by UActorEditorContextSubsystem).
+			// If that's the case, then let's restore it here, as ImportObjectProperties might have
+			// overridden that with an imported value that we'd like to discard.
+			if (!OldPath.IsNone())
+			{
+				Actor->SetFolderPath(OldPath);
+			}
+
+			if (GWorld == World && GEditor != nullptr)
+			{
+				GEditor->SelectActor(Actor, true, false, true);
+			}
+
+			// Let the actor deal with having been imported, if desired.
+			Actor->PostEditImport();
+
+			// Notify actor its properties have changed.
+			Actor->PostEditChange();
 		}
 	}
 
@@ -1478,18 +1585,21 @@ UObject* ULevelFactory::LevelFactoryCreateText
 			// Parent the actors
 			if( GWorld == World && ActorParent != nullptr )
 			{
-				// Make sure our parent isn't selected (would cause GEditor->ParentActors to fail)
-				const bool bParentWasSelected = ActorParent->IsSelected();
-				if(bParentWasSelected)
+				if (ensureMsgf(GEditor != nullptr, TEXT("Unable to parent an actor without an active GEditor object")))
 				{
-					GEditor->SelectActor(ActorParent, false, false, true);
-				}
+					// Make sure our parent isn't selected (would cause GEditor->ParentActors to fail)
+					const bool bParentWasSelected = ActorParent->IsSelected();
+					if (bParentWasSelected)
+					{
+						GEditor->SelectActor(ActorParent, false, false, true);
+					}
 
-				GEditor->ParentActors( ActorParent, Actor, ActorAttachmentDetail->SocketName );
+					GEditor->ParentActors(ActorParent, Actor, ActorAttachmentDetail->SocketName);
 
-				if(bParentWasSelected)
-				{
-					GEditor->SelectActor(ActorParent, true, false, true);
+					if (bParentWasSelected)
+					{
+						GEditor->SelectActor(ActorParent, true, false, true);
+					}
 				}
 			}
 		}
@@ -1505,10 +1615,13 @@ UObject* ULevelFactory::LevelFactoryCreateText
 	// Mark us as no longer importing a T3D.
 	if (GWorld == World)
 	{
-		GEditor->IsImportingT3D = 0;
+		if (GEditor != nullptr)
+		{
+			GEditor->IsImportingT3D = 0;
+		}
 		GIsImportingT3D = false;
 
-		GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, World );
+		EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, World );
 	}
 
 	if (OutActors)
@@ -1541,11 +1654,14 @@ UPackageFactory::UPackageFactory(const FObjectInitializer& ObjectInitializer)
 
 UObject* UPackageFactory::FactoryCreateText( UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const TCHAR*& Buffer, const TCHAR* BufferEnd, FFeedbackContext* Warn )
 {
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
 
 	bool bSavedImportingT3D = GIsImportingT3D;
 	// Mark us as importing a T3D.
-	GEditor->IsImportingT3D = true;
+	if (GEditor != nullptr)
+	{
+		GEditor->IsImportingT3D = true;
+	}
 	GIsImportingT3D = true;
 
 	if (InParent != nullptr)
@@ -1576,11 +1692,17 @@ UObject* UPackageFactory::FactoryCreateText( UClass* Class, UObject* InParent, F
 	}
 
 	// Unselect all actors.
-	GEditor->SelectNone( false, false );
+	if (GEditor != nullptr)
+	{
+		GEditor->SelectNone( false, false );
+	}
 
 	// Mark us importing a T3D (only from a file, not from copy/paste).
-	GEditor->IsImportingT3D = FCString::Stricmp(Type,TEXT("paste")) != 0;
-	GIsImportingT3D = GEditor->IsImportingT3D;
+	GIsImportingT3D = FCString::Stricmp(Type, TEXT("paste")) != 0;
+	if (GEditor != nullptr)
+	{
+		GEditor->IsImportingT3D = GIsImportingT3D;
+	}
 
 	// Maintain a list of a new package objects and the text they were created from.
 	TMap<UObject*,FString> NewPackageObjectMap;
@@ -1701,10 +1823,13 @@ UObject* UPackageFactory::FactoryCreateText( UClass* Class, UObject* InParent, F
 	}
 
 	// Mark us as no longer importing a T3D.
-	GEditor->IsImportingT3D = bSavedImportingT3D;
+	if (GEditor != nullptr)
+	{
+		GEditor->IsImportingT3D = bSavedImportingT3D;
+	}
 	GIsImportingT3D = bSavedImportingT3D;
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, TopLevelPackage );
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, TopLevelPackage );
 
 	return TopLevelPackage;
 }
@@ -1739,7 +1864,7 @@ UObject* UPolysFactory::FactoryCreateText
 	FVector3f PointPool[4096] = {};
 	int32 NumPoints = 0;
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
 
 	// Create polys.	
 	UPolys* Polys = Context ? CastChecked<UPolys>(Context) : NewObject<UPolys>(InParent, Name, Flags);
@@ -1988,7 +2113,7 @@ UObject* UPolysFactory::FactoryCreateText
 		}
 	}
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Polys );
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Polys );
 
 	// Success.
 	return Polys;
@@ -2019,7 +2144,7 @@ UObject* UModelFactory::FactoryCreateText
 	FFeedbackContext*	Warn
 )
 {
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, Name, Type);
 
 	ABrush* TempOwner = (ABrush*)Context;
 	UModel* Model = NewObject<UModel>(InParent, Name, Flags);
@@ -2030,7 +2155,10 @@ UObject* UModelFactory::FactoryCreateText
 	if( TempOwner )
 	{
 		TempOwner->InitPosRotScale();
-		GEditor->GetSelectedActors()->Deselect( TempOwner );
+		if (GEditor != nullptr)
+		{
+			GEditor->GetSelectedActors()->Deselect( TempOwner );
+		}
 	}
 	while( FParse::Line( &Buffer, StrLine ) )
 	{
@@ -2075,53 +2203,9 @@ UObject* UModelFactory::FactoryCreateText
 		}
 	}
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Model );
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Model );
 
 	return Model;
-}
-
-/*------------------------------------------------------------------------------
-	UParticleSystemFactoryNew.
-------------------------------------------------------------------------------*/
-UParticleSystemFactoryNew::UParticleSystemFactoryNew(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-
-	SupportedClass = UParticleSystem::StaticClass();
-	bCreateNew = true;
-	bEditAfterNew = true;
-}
-
-UObject* UParticleSystemFactoryNew::FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn)
-{
-	return NewObject<UObject>(InParent, Class, Name, Flags);
-}
-
-USubUVAnimationFactory::USubUVAnimationFactory(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	bCreateNew = true;
-	bEditAfterNew = true;
-	SupportedClass = USubUVAnimation::StaticClass();
-}
-
-UObject* USubUVAnimationFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
-{
-	USubUVAnimation* NewAsset = NewObject<USubUVAnimation>(InParent, Class, Name, Flags | RF_Transactional);
-
-	if ( InitialTexture != nullptr )
-	{
-		//@todo - auto-detect SubImages_Horizontal and SubImages_Vertical from texture contents
-		NewAsset->SubUVTexture = InitialTexture;
-		NewAsset->PostEditChange();
-	}
-
-	return NewAsset;
-}
-
-uint32 USubUVAnimationFactory::GetMenuCategories() const
-{
-	return EAssetTypeCategories::Misc;
 }
 
 /*------------------------------------------------------------------------------
@@ -3660,7 +3744,7 @@ UTexture* UTextureFactory::ImportTexture(UClass* Class, UObject* InParent, FName
 		UTexture2D* Texture = CreateTexture2D(InParent, Name, Flags);
 		if (Texture)
 		{
-			UE_LOGF(LogEditorFactories,Display,"Image imported as : %ls", *(StaticEnum<ETextureSourceFormat>()->GetDisplayNameTextByValue(Image.Format).ToString()) );
+			UE_LOGF(LogEditorFactories,Log,"Image imported as : %ls", *(StaticEnum<ETextureSourceFormat>()->GetDisplayNameTextByValue(Image.Format).ToString()) );
 
 			if (Image.RawDataCompressionFormat == ETextureSourceCompressionFormat::TSCF_None)
 			{
@@ -3826,7 +3910,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		}
 	}
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, TextureName, Type);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, Class, InParent, TextureName, Type);
 
 	// if the texture already exists, remember the user settings
 	UTexture* ExistingTexture = FindObject<UTexture>( InParent, *TextureName.ToString() );
@@ -3872,7 +3956,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		{
 			if (!AssetImportTask->bReplaceExisting)
 			{
-				GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+				EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 				return nullptr;
 			}
 			else
@@ -3915,7 +3999,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 				case EAppReturnType::Cancel:
 				default:
 				{
-					GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+					EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 					return nullptr;
 				}
 			}
@@ -4005,7 +4089,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		}
 
 		Warn->Logf(ELogVerbosity::Error, TEXT("Texture import failed") );
-		GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport( this, nullptr );
+		EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport( this, nullptr );
 		return nullptr;
 	}
 
@@ -4182,7 +4266,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 		ApplyAutoImportSettings(Texture);
 	}
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Texture);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Texture);
 
 	// PostEditChange calls ValidateSettingsAfterImportOrEdit();
 
@@ -4466,7 +4550,11 @@ bool UTextureExporterDDS::SupportsObject(UObject* Object) const
 bool UTextureExporterDDS::ExportBinary( UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags )
 {
 	UTexture * Texture = GetExportTexture( Object );
-	check( Texture != nullptr );
+	if ( Texture == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : no texture to export"));
+		return false;
+	}
 
 	UTextureRenderTarget * RT = Cast<UTextureRenderTarget>(Texture);
 	
@@ -4606,8 +4694,6 @@ bool UTextureExporterGeneric::SupportsObject(UObject* Object) const
 		{
 			if ( ! Texture->Source.IsValid() )
 			{
-				// should not get here
-				check(0);
 				return false;
 			}
 
@@ -4620,7 +4706,11 @@ bool UTextureExporterGeneric::SupportsObject(UObject* Object) const
 int32 UTextureExporterGeneric::GetFileCount(UObject* Object) const
 {
 	UTexture* Texture = GetExportTexture(Object);
-	check(Texture != nullptr);
+	if ( Texture == nullptr )
+	{
+		UE_LOGF(LogEditorFactories, Warning, "GetFileCount failed : no texture to export");
+		return 0;
+	}
 
 	if ( Texture->Source.IsValid() )
 	{
@@ -4653,8 +4743,12 @@ FString UTextureExporterGeneric::GetUniqueFilename( UObject* Object, const TCHAR
 		//	for VT with layers/blocks
 
 		UTexture* Texture = GetExportTexture(Object);
-		check( Texture != nullptr );
-		
+		if ( Texture == nullptr )
+		{
+			UE_LOGF(LogEditorFactories, Warning, "GetUniqueFilename failed : no texture to export");
+			return Filename;
+		}
+
 		int NumBlocks = Texture->Source.GetNumBlocks();
 		int NumLayers = Texture->Source.GetNumLayers();
 		check( FileCount == NumBlocks * NumLayers );
@@ -4691,12 +4785,27 @@ FString UTextureExporterGeneric::GetUniqueFilename( UObject* Object, const TCHAR
 bool UTextureExporterGeneric::ExportBinary( UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags )
 {
 	UTexture* Texture = GetExportTexture(Object);
-	check( Texture != nullptr );
-		
+	if ( Texture == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : no texture to export"));
+		return false;
+	}
+
 	UTexture2D * Texture2D = Cast<UTexture2D>(Texture);
-	check( Texture2D != nullptr );
-	check( SupportsTexture(Texture) );
-	
+	if ( Texture2D == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : texture is not a UTexture2D"));
+		return false;
+	}
+
+	if ( ! Texture->Source.IsValid() || ! SupportsTexture(Texture) )
+	{
+		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
+		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : texture format is not supported by this exporter"));
+		return false;
+	}
+
 	// FileIndex is for layers for VT
 	// Type == Image extension
 	return ExportTextureSourceGeneric(Texture2D,Ar,Type,Warn,FileIndex);
@@ -4998,10 +5107,20 @@ bool UTextureExporterJPEG::SupportsObject(UObject* Object) const
 bool UTextureExporterJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags)
 {
 	UTexture2D* Texture = Cast<UTexture2D>(Object);
-	check(Texture != nullptr);
+	if ( Texture == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : object is not a UTexture2D"));
+		return false;
+	}
 
-	check((Texture->Source.GetSourceCompression() == TSCF_JPEG || Texture->Source.GetSourceCompression() == TSCF_UEJPEG) &&
-			Texture->Source.GetSizeOnDisk() > 0 );
+	if ( (Texture->Source.GetSourceCompression() != TSCF_JPEG && Texture->Source.GetSourceCompression() != TSCF_UEJPEG) ||
+			Texture->Source.GetSizeOnDisk() <= 0 )
+	{
+		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
+		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : texture does not have JPEG stored bits"));
+		return false;
+	}
 
 	// just write the JPEG data we already have :
 	
@@ -5072,9 +5191,19 @@ bool UTextureExporterUEJPEG::SupportsObject(UObject* Object) const
 bool UTextureExporterUEJPEG::ExportBinary(UObject* Object, const TCHAR* Type, FArchive& Ar, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags)
 {
 	UTexture2D* Texture = Cast<UTexture2D>(Object);
-	check(Texture != nullptr);
+	if ( Texture == nullptr )
+	{
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : object is not a UTexture2D"));
+		return false;
+	}
 
-	check(Texture->Source.GetSourceCompression() == TSCF_UEJPEG && Texture->Source.GetSizeOnDisk() > 0 );
+	if ( Texture->Source.GetSourceCompression() != TSCF_UEJPEG || Texture->Source.GetSizeOnDisk() <= 0 )
+	{
+		// can be hit if the Exporter was supplied explicitly (eg. by a script) instead of
+		// going through FindExporter/SupportsObject, so this is not a code bug - fail gracefully
+		Warn->Logf(ELogVerbosity::Error, TEXT("ExportBinary failed : texture does not have UE-JPEG stored bits"));
+		return false;
+	}
 
 	// just write the JPEG data we already have :
 	
@@ -5203,7 +5332,7 @@ UObject* UFontFileImportFactory::FactoryCreateBinary(UClass* InClass, UObject* I
 		return nullptr;
 	}
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, InClass, InParent, InName, InType);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, InClass, InParent, InName, InType);
 
 	// Create the font face
 	UFontFace* const FontFace = NewObject<UFontFace>(InParent, InClass, InName, InFlags);
@@ -5218,7 +5347,7 @@ UObject* UFontFileImportFactory::FactoryCreateBinary(UClass* InClass, UObject* I
 		FontFace->CacheSubFaces();
 	}
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, FontFace);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, FontFace);
 	
 	// Create the font (if requested)
 	if (FontFace && bCreateFontAsset)
@@ -6497,7 +6626,7 @@ EReimportResult::Type UReimportFbxSkeletalMeshFactory::Reimport( UObject* Obj, i
 		bool bShouldReopenAsset = false;
 		if (bReplacingSkeleton)
 		{
-			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+			if (UAssetEditorSubsystem* AssetEditorSubsystem = EditorFactoriesInternal::GetEditorSubsystem<UAssetEditorSubsystem>())
 			{
 				bShouldReopenAsset = AssetEditorSubsystem->CloseAllEditorsForAsset(SkeletalMesh) != 0;
 			}
@@ -6570,14 +6699,14 @@ EReimportResult::Type UReimportFbxSkeletalMeshFactory::Reimport( UObject* Obj, i
 			// Reopen asset if it was open previously
 			if (bShouldReopenAsset)
 			{
-				if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+				if (UAssetEditorSubsystem* AssetEditorSubsystem = EditorFactoriesInternal::GetEditorSubsystem<UAssetEditorSubsystem>())
 				{
 					AssetEditorSubsystem->OpenEditorForAsset(SkeletalMesh);
 				}
 			}
 
 			// Reimporting can have dangerous effects if the mesh is still in the transaction buffer.  Reset the transaction buffer if this is the case
-			if (!IsRunningCommandlet() && GEditor->IsObjectInTransactionBuffer(SkeletalMesh))
+			if (!IsRunningCommandlet() && GEditor != nullptr && GEditor->IsObjectInTransactionBuffer(SkeletalMesh))
 			{
 				GEditor->ResetTransaction(LOCTEXT("ReimportSkeletalMeshTransactionReset", "Reimporting a skeletal mesh which was in the undo buffer"));
 			}
@@ -6615,7 +6744,10 @@ USkeleton* ChooseSkeleton()
 
 	WidgetWindow->SetContent(SkeletonSelectorWindow);
 
-	GEditor->EditorAddModalWindow(WidgetWindow);
+	if (GEditor != nullptr)
+	{
+		GEditor->EditorAddModalWindow(WidgetWindow);
+	}
 	return SkeletonSelectorWindow->GetSelectedSkeleton();
 }
 
@@ -7252,7 +7384,7 @@ UCurveImportFactory::UCurveImportFactory(const FObjectInitializer& ObjectInitial
 // @note jf: for importing a curve from a text format.  this is experimental code for a prototype feature and not fully fleshed out
 UObject* UCurveImportFactory::FactoryCreateText( UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const TCHAR*& Buffer, const TCHAR* BufferEnd, FFeedbackContext* Warn )
 {
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, InClass, InParent, InName, Type);
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, InClass, InParent, InName, Type);
 
 	if(	FCString::Stricmp( Type, TEXT( "AS" ) ) == 0 )
 	{
@@ -7322,13 +7454,13 @@ UObject* UCurveImportFactory::FactoryCreateText( UClass* InClass, UObject* InPar
 				}
 			}
 
-			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, NewCurve);
+			EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, NewCurve);
 
 			return NewCurve;
 		}
 	}
 
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport( this, nullptr );
+	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport( this, nullptr );
 	return nullptr;
 }
 
@@ -7451,7 +7583,10 @@ bool UBlendSpaceFactoryNew::ConfigureProperties()
 	];
 
 
-	GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
+	if (GEditor != nullptr)
+	{
+		GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
+	}
 	PickerWindow.Reset();
 
 	return TargetSkeleton != nullptr;
@@ -7525,7 +7660,10 @@ bool UBlendSpaceFactory1D::ConfigureProperties()
 	];
 
 
-	GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
+	if (GEditor != nullptr)
+	{
+		GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
+	}
 	PickerWindow.Reset();
 
 	return TargetSkeleton != nullptr;

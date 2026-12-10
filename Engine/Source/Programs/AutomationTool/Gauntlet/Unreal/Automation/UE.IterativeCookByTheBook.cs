@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Generic;
 using System.Linq;
@@ -24,6 +25,10 @@ namespace UE
 		public IterativeCookByTheBook(UnrealTestContext InContext) : base(InContext)
 		{
 			PacketsStatistics = [];
+			CookRuns = [
+				new CookRunConfig { IsZenStoreUsed = false, IsIncrementalCook = false },
+				new CookRunConfig { IsZenStoreUsed = false, IsIncrementalCook = false }
+			];
 			BaseEditorCommandLine += " -cookcultures=en -IgnoreIniSettingsOutOfDate -legacyiterative";
 		}
 
@@ -40,7 +45,7 @@ namespace UE
 		{
 			base.TickTest();
 
-			if (!IsEditorRestarted && Checker.HasValidated(StatisticsShownKey))
+			if (CookRunIndex == 0 && Checker.HasValidated(StatisticsShownKey))
 			{
 				RestartEditorRole();
 				Checker.AddValidation(PacketsSkippedKey, AreCookedPacketsSkipped);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "MVVM/ViewModels/FolderModel.h"
@@ -1113,8 +1114,9 @@ void FObjectBindingModel::SetCustomOrder(int32 InCustomOrder)
 	{
 		UMovieScene* MovieScene = OwnerModel->GetMovieScene();
 		FMovieSceneBinding* MovieSceneBinding = MovieScene->FindBinding(ObjectBindingID);
-		if (MovieSceneBinding)
+		if (MovieSceneBinding && MovieSceneBinding->GetSortingOrder() != InCustomOrder)
 		{
+			MovieScene->Modify();
 			MovieSceneBinding->SetSortingOrder(InCustomOrder);
 		}
 	}
@@ -1150,7 +1152,13 @@ void FObjectBindingModel::Delete()
 
 		// Delete any child object bindings - this will remove their tracks implicitly
 		// so no need to delete those manually
-		for (const TViewModelPtr<FObjectBindingModel>& ChildObject : GetChildrenOfType<FObjectBindingModel>(EViewModelListType::Outliner).ToArray())
+
+		// Copy the children out before detaching so no list iterator remains active over them while
+		// SetParentOnly() runs.
+		TArray<TViewModelPtr<FObjectBindingModel>> ChildObjects;
+		GetChildrenOfType<FObjectBindingModel>(EViewModelListType::Outliner).ToArray(ChildObjects);
+
+		for (const TViewModelPtr<FObjectBindingModel>& ChildObject : ChildObjects)
 		{
 			ChildObject->Delete();
 		}

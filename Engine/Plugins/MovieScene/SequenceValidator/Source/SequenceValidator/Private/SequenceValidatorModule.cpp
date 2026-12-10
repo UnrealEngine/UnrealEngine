@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ISequenceValidatorModule.h"
 
 #include "Editor.h"
+#include "Misc/Optional.h"
 #include "SequenceValidatorCommands.h"
+#include "SequenceValidatorSubsystem.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "Validation/Rules/SequenceValidationRule_DuplicateKeys.h"
 #include "Validation/Rules/SequenceValidationRule_SectionAlignments.h"
 #include "Validation/Rules/SequenceValidationRule_UnassignedBindingsAndAssets.h"
@@ -41,6 +45,8 @@ private:
 
 	TArray<FSequenceValidationRuleInfo> ValidationRules;
 	TArray<FSequenceValidationRuleID> BuiltInValidationRules;
+
+	TOptional<UE::Toolset::FToolsetRegistration> SubsystemToolsetRegistration;
 };
 
 void FSequenceValidatorModule::StartupModule()
@@ -57,10 +63,14 @@ void FSequenceValidatorModule::StartupModule()
 	FSequenceValidatorCommands::Register();
 	
 	RegisterBuiltInRules();
+
+	SubsystemToolsetRegistration.Emplace(USequenceValidatorSubsystem::StaticClass());
 }
 
 void FSequenceValidatorModule::ShutdownModule()
 {
+	SubsystemToolsetRegistration.Reset();
+
 	SSequenceValidator::UnregisterTabSpawners();
 
 	FSequenceValidatorCommands::Unregister();

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeSkySphereActor.h"
 
+#include "CompositeMediaProfileSource.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -9,11 +11,11 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "MediaTexture.h"
-#include "Profile/IMediaProfileManager.h"
-#include "Profile/MediaProfile.h"
-#include "Profile/MediaProfilePlaybackManager.h"
 #include "UObject/ConstructorHelpers.h"
+
+#if WITH_EDITOR
+#include "Misc/TransactionObjectEvent.h"
+#endif
 
 ACompositeSkySphereActor::ACompositeSkySphereActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -109,6 +111,12 @@ void ACompositeSkySphereActor::UpdateMaterial()
 	}
 }
 
+void ACompositeSkySphereActor::SetTextureParameterName(FName InValue)
+{
+	TextureParameterName = InValue;
+	UpdateMaterial();
+}
+
 void ACompositeSkySphereActor::SetTexture(UTexture* InTexture)
 {
 	TryCloseMediaProfileSource();
@@ -117,38 +125,22 @@ void ACompositeSkySphereActor::SetTexture(UTexture* InTexture)
 	TryOpenMediaProfileSource();
 }
 
+void ACompositeSkySphereActor::GetActiveMediaProfileTextures(TArray<UTexture*>& OutTextures) const
+{
+	if (Texture != nullptr)
+	{
+		OutTextures.Add(Texture);
+	}
+}
+
 void ACompositeSkySphereActor::TryOpenMediaProfileSource()
 {
-	UMediaTexture* MediaTexture = Cast<UMediaTexture>(Texture);
-	if (!MediaTexture)
-	{
-		return;
-	}
-
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return;
-	}
-
-	int32 MediaSourceIndex = INDEX_NONE;
-	if (ActiveMediaProfile->GetPlaybackManager()->IsValidSourceMediaTexture(MediaTexture, MediaSourceIndex))
-	{
-		ActiveMediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaSourceIndex, this);
-	}
+	UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 }
 
 void ACompositeSkySphereActor::TryCloseMediaProfileSource()
 {
-	UMediaProfile* ActiveMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveMediaProfile)
-	{
-		return;
-	}
-
-	UMediaProfilePlaybackManager::FCloseSourceArgs Args;
-	Args.Consumer = this;
-	ActiveMediaProfile->GetPlaybackManager()->CloseSourcesForConsumer(Args);
+	UE::Composite::MediaProfileSource::TryClose(this);
 }
 
 #if WITH_EDITOR
@@ -177,6 +169,17 @@ void ACompositeSkySphereActor::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositeSkySphereActor, Texture))
 	{
 		TryOpenMediaProfileSource();
+	}
+}
+
+void ACompositeSkySphereActor::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo
+		&& TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(ACompositeSkySphereActor, Texture)))
+	{
+		UE::Composite::MediaProfileSource::RefreshOpenSources(this);
 	}
 }
 #endif

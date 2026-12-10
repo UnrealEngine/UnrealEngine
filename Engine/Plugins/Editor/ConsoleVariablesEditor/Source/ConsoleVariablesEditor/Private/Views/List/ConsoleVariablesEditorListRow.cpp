@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ConsoleVariablesEditorListRow.h"
 
@@ -331,42 +332,62 @@ FReply FConsoleVariablesEditorListRow::OnActionButtonClicked()
 		}
 	}
 
-	for (const FConsoleVariablesEditorListRowPtr& RowPtr : GetRowsAffectedByActions())
+	TArray<FConsoleVariablesEditorListRowPtr> AffectedRows = GetRowsAffectedByActions();
+	AffectedRows.RemoveAll([](const FConsoleVariablesEditorListRowPtr& RowPtr)
 	{
-		if (!RowPtr.IsValid())
+		return !RowPtr.IsValid();
+	});
+
+	if (!bWillRemove)
+	{
+		ensureMsgf(bIsGlobalSearch, TEXT("Add to preset operation should only occur in global search mode"));
+
+		for (const FConsoleVariablesEditorListRowPtr& RowPtr : AffectedRows)
 		{
-			continue;
-		}
-
-		TSharedPtr<FConsoleVariablesEditorCommandInfo> Info = RowPtr->GetCommandInfo().Pin();
-		const FString& CommandName = Info->Command;
-
-		if (bWillRemove)
-		{
-			const FString& StartupValue = Info->StartupValueAsString;
-			const EConsoleVariableFlags Source = Info->GetSource();
-
-			RowPtr->ResetToStartupValueAndSource();
-			EditableAsset->RemoveConsoleVariable(CommandName);
-
-			ConsoleVariablesEditorModule.SendMultiUserConsoleVariableChange(ERemoteCVarChangeType::Remove, CommandName, StartupValue, Source);
-
-			// Refresh preset list + numbers now that the row has been removed
-			ListViewPtr.Pin()->RebuildListWithListMode(ListViewPtr.Pin()->GetListModelPtr().Pin()->GetListMode());
-		}
-		else
-		{
-			ensureMsgf(bIsGlobalSearch, TEXT("Add to preset operation should only occur in global search mode"));
-
 			EditableAsset->AddOrSetConsoleObjectSavedData(
 				{
-					CommandName,
+					RowPtr->GetCommandInfo().Pin()->Command,
 					"",
 					ECheckBoxState::Checked
 				}
 			);
 		}
+
+		return FReply::Handled();
 	}
+
+	// Resetting a variable can change other variables through its change callbacks (e.g. sg.* scalability groups
+	// rewrite their group's cvars). Rows are added in the order changes are detected, so the variable causing a
+	// change precedes its dependents; resetting in that order, independent of selection direction, lets
+	// dependents end on their startup values.
+	AffectedRows.Sort([](const FConsoleVariablesEditorListRowPtr& A, const FConsoleVariablesEditorListRowPtr& B)
+	{
+		return A->GetSortOrder() < B->GetSortOrder();
+	});
+
+	// Reset everything before removing anything: a variable changed while no longer in the preset is
+	// re-added by the module's change tracking.
+	TArray<EConsoleVariableFlags> SourcesBeforeReset;
+	SourcesBeforeReset.Reserve(AffectedRows.Num());
+	for (const FConsoleVariablesEditorListRowPtr& RowPtr : AffectedRows)
+	{
+		SourcesBeforeReset.Add(RowPtr->GetCommandInfo().Pin()->GetSource());
+		RowPtr->ResetToStartupValueAndSource();
+	}
+
+	for (int32 RowIndex = 0; RowIndex < AffectedRows.Num(); ++RowIndex)
+	{
+		const TSharedPtr<FConsoleVariablesEditorCommandInfo> Info = AffectedRows[RowIndex]->GetCommandInfo().Pin();
+		const FString& CommandName = Info->Command;
+
+		EditableAsset->RemoveConsoleVariable(CommandName);
+
+		ConsoleVariablesEditorModule.SendMultiUserConsoleVariableChange(
+			ERemoteCVarChangeType::Remove, CommandName, Info->StartupValueAsString, SourcesBeforeReset[RowIndex]);
+	}
+
+	// Refresh preset list + numbers once all rows have been removed
+	ListViewPtr.Pin()->RebuildListWithListMode(ListViewPtr.Pin()->GetListModelPtr().Pin()->GetListMode());
 
 	return FReply::Handled();
 }

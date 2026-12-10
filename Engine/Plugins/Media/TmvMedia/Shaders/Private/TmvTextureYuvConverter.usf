@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/Common.ush"
 #include "/Plugin/TmvMedia/Private/TmvColorProcessing.ush"
@@ -28,6 +29,9 @@ float4x4 YUVMatrix;
 
 /** Final Scale applied to values before being stored. */
 float4 DataScale;
+
+/** If true (non-zero), values are clamped to [0, 1] before DataScale, for integer planes. */
+uint bClampToFullScale;
 
 float4 MipTint;
 
@@ -98,6 +102,13 @@ half4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
 	if (bConvertYUV)
 	{
 		Color.rgb = max(GenericColorTransform(Color.rgb, YUVMatrix), 0.0f);
+	}
+
+	// The render target is a wider UNORM format than the plane, and DataScale maps full scale to the plane's largest code:
+	// only values up to 1 fit the plane.
+	if (bClampToFullScale)
+	{
+		Color = saturate(Color);
 	}
 	return Color * DataScale;
 }

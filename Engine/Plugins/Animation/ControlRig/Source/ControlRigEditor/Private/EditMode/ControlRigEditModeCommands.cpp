@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditMode/ControlRigEditModeCommands.h"
 
@@ -33,11 +34,14 @@ void FControlRigEditModeCommands::RegisterCommands()
 
 	UI_COMMAND(SelectAllControls, "Select All Controls", "Select All Controls", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape, EModifierKey::Shift));
 
-	UI_COMMAND(SavePose, "Save Current Pose", "Save current Pose", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SavePose, "Save Current Pose", "Save the selected Controls' pose and their rigs' world pose, or one pose per selected key frame when keys are selected", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SaveWholePose, "Save Pose", "Save the whole pose of the rig, both local and world, for Paste Saved Pose and the world pastes; with keys selected, one pose per selected key frame", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(PasteSelectedWorldPose, "Paste Selected World Pose", "Paste the saved world-space pose onto the selected Controls (the whole pose with the actor selected): a pose saved from keys is keyed starting at the current time, otherwise it goes onto selected keys (Curve Editor) or the current time", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(PasteSelectedWorldPoseRelative, "Paste Selected World Pose Relative", "Paste the saved world-space pose onto the selected Controls, keeping their saved offset from the last selected Control (which is not pasted) at every pasted frame", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SelectPose, "Select Saved Pose", "Select Controls on saved Pose", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(PastePose, "Paste Saved Pose", "Paste Controls from saved Pose", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(PastePose, "Paste Saved Pose", "Paste Controls from saved Pose; a pose saved from keys is keyed starting at the current time", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SelectMirrorPose, "Select Mirrored Saved Pose", "Select mirrored Controls on saved Pose", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(PasteMirrorPose, "Paste Mirrored Saved Pose", "Paste mirrored Controls from saved Pose", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(PasteMirrorPose, "Paste Mirrored Saved Pose", "Paste mirrored Controls from saved Pose; a pose saved from keys is keyed starting at the current time", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(TogglePivotMode, "Toggle Pivot Mode Tool", "Toggle Pivot Mode Tool", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(ToggleMotionTrails, "Toggle Motion Paths Tool", "Toggle Motion paths Tool", EUserInterfaceActionType::ToggleButton, FInputChord());
@@ -62,7 +66,7 @@ void FControlRigEditModeCommands::RegisterCommands()
 	UI_COMMAND(OpenSpacesTab, "Open Spaces tab", "Opens the spaces tab in the constrain tab.", EUserInterfaceActionType::Button, FInputChord()); 
 	UI_COMMAND(OpenConstraintsTab, "Open Constraints tab", "Opens the constraints tab in the constrain tab.", EUserInterfaceActionType::Button, FInputChord()); 
 	UI_COMMAND(OpenSnapperTab, "Open Snapper tab", "Opens the snapper tab in the constrain tab.", EUserInterfaceActionType::Button, FInputChord());
-	
+
 	UI_COMMAND(ClickAndDrag, "Enable Click and Drag", "Enables Click and Drag manipulation.", EUserInterfaceActionType::None, FInputChord(EKeys::N));
 }
 

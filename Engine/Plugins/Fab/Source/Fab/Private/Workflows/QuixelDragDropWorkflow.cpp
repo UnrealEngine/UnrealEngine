@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "QuixelDragDropWorkflow.h"
 
@@ -50,6 +51,7 @@ void FQuixelDragDropWorkflow::Execute()
 	else
 	{
 		FAB_LOG_ERROR("Listing type not supported: %s", *ListingType);
+		CancelWorkflow();
 		return;
 	}
 
@@ -97,12 +99,21 @@ void FQuixelDragDropWorkflow::Execute()
 	UFabBrowserApi* FabBrowserApi = WeakApi.Get();
 	if (!FabBrowserApi)
 	{
+		CancelWorkflow();
 		return;
 	}
 
-	auto OnDragInfoSuccess = [this, WeakApi](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
+	auto OnDragInfoSuccess = [this, WeakThis = AsWeak(), WeakApi](const FString& InDownloadUrl, const FFabAssetMetadata& AssetMetadata)
 	{
-		if (AssetId == AssetMetadata.AssetId)
+		// The bridge holds this callback but the registry owns the workflow, which can be released first.
+		const TSharedPtr<IFabWorkflow> PinnedThis = WeakThis.Pin();
+		if (!PinnedThis.IsValid())
+		{
+			return;
+		}
+
+		// An empty asset id means the bridge is being destroyed and no url will arrive.
+		if (AssetMetadata.AssetId.IsEmpty() || AssetId == AssetMetadata.AssetId)
 		{
 			if (InDownloadUrl.IsEmpty())
 			{

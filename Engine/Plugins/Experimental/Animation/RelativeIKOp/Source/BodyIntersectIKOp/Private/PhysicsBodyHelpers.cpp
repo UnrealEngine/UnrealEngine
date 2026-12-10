@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PhysicsBodyHelpers.h"
 
@@ -103,6 +104,35 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 		}
 	}
 
+	return Dist;
+}
+
+double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, const FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, const FKAggregateGeom* TargetAggGeom, FVector& OutDeltaDir)
+{
+	if (!GoalShapeElem || !TargetAggGeom)
+	{
+		return -1.0;
+	}
+	
+	double Dist = -1.0;
+	FVector Delta = FVector::ZeroVector;
+	FTransform UpdateTfm = GoalShapeTfm;
+	int32 NumTargetShapes = TargetAggGeom->GetElementCount();
+	for (int32 TargetShapeIdx = 0; TargetShapeIdx < NumTargetShapes; TargetShapeIdx++)
+	{
+		const FKShapeElem* TargetShapeElem = TargetAggGeom->GetElement(TargetShapeIdx);
+		
+		FVector PairDeltaDir = FVector::ZeroVector;
+		double PairDist = CalcIntersectionPairDelta(UpdateTfm, GoalShapeElem, TargetShapeTfm, TargetShapeElem, PairDeltaDir);
+		
+		if (PairDist > 0)
+		{
+			Delta += PairDist*PairDeltaDir;
+			UpdateTfm.SetTranslation(GoalShapeTfm.GetTranslation() + Delta);
+		}
+	}
+	Dist = Delta.Size();
+	OutDeltaDir = (Dist > UE_SMALL_NUMBER) ? Delta / Dist : FVector::ZeroVector;
 	return Dist;
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Implementation of D3D12 Pipelinestate related functions
 
@@ -6,7 +7,7 @@
 
 #include "Async/AsyncWork.h"
 #include "D3D12DiskCache.h"
-#include "D3D12Shader.h"
+#include "D3D12Shaders.h"
 #include "D3D12Stats.h"
 
 class FD3D12VertexShader;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHICommandList.h"
 #include "Misc/App.h"
@@ -116,13 +117,12 @@ DECLARE_CYCLE_STAT(TEXT("Explicit wait for RHI thread"),       STAT_ExplicitWait
 DECLARE_CYCLE_STAT(TEXT("Spin RHIThread wait for stall"),      STAT_SpinWaitRHIThreadStall, STATGROUP_RHICMDLIST);
 DECLARE_CYCLE_STAT(TEXT("RHI Thread Execute"),                 STAT_RHIThreadExecute,       STATGROUP_RHICMDLIST);
 
-RHI_API TOptional<ERHIThreadMode> GPendingRHIThreadMode;
 
 /** Accumulates how many cycles the renderthread has been idle. */
 uint32 GRenderThreadIdle[ERenderThreadIdleTypes::Num] = { 0 };
 
 /** How many cycles the from sampling input to the frame being flipped. */
-uint64 GInputLatencyTime = 0;
+std::atomic<uint64> GInputLatencyTime = 0;
 
 FRHICommandListExecutor GRHICommandList;
 

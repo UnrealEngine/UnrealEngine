@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -128,18 +129,19 @@ static_assert(sizeof(FMemberBindType) == 1);
 // Members are loaded in saved FStructSchema order, not current offset order unless upgrade layer reorders
 struct alignas(/*FRangeBinding*/ 8) FSchemaBinding
 {
-	FDeclId					DeclId;
-	uint16					NumMembers;
-	uint16					NumInnerIds;
-	uint16					NumInnerRanges;
-	FMemberBindType			Members[0];
+	FDeclId						DeclId;
+	mutable uint16				RefCount; // Will be protected by future FSchemaBindings lock when we make it thread-safe
+	uint16						NumMembers;
+	uint16						NumInnerIds;
+	uint16						NumInnerRanges;
+	FMemberBindType				Members[0];
 
-	const FMemberBindType*	GetInnerRangeTypes() const	{ return Members + NumMembers; }
-	const uint32*			GetOffsets() const			{ return AlignPtr<uint32>(GetInnerRangeTypes() + NumInnerRanges); }
-	const FInnerId*			GetInnerIds() const			{ return AlignPtr<FInnerId>(GetOffsets() + NumMembers); }
-	const FRangeBinding*	GetRangeBindings() const	{ return AlignPtr<FRangeBinding>(GetInnerIds() + NumInnerIds); }
-	uint32					CalculateSize() const;
-	bool					HasSuper() const			{ return NumInnerIds > 0 && Members[0].IsStruct() && Members[0].AsStruct().IsSuper; }
+	const FMemberBindType*		GetInnerRangeTypes() const	{ return Members + NumMembers; }
+	const uint32*				GetOffsets() const			{ return AlignPtr<uint32>(GetInnerRangeTypes() + NumInnerRanges); }
+	const FInnerId*				GetInnerIds() const			{ return AlignPtr<FInnerId>(GetOffsets() + NumMembers); }
+	const FRangeBinding*		GetRangeBindings() const	{ return AlignPtr<FRangeBinding>(GetInnerIds() + NumInnerIds); }
+	uint32						CalculateSize() const;
+	bool						HasSuper() const			{ return NumInnerIds > 0 && Members[0].IsStruct() && Members[0].AsStruct().IsSuper; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -325,7 +327,7 @@ class FCustomBindingsBottom final : public FCustomBindings
 	mutable TArray<FInnerStruct>				AllInners;
 	PLAINPROPS_API virtual FCustomBindingHandle	Find(FBindId Id) const override;	
 public:
-	explicit FCustomBindingsBottom(FDebugIds Dbg) : FCustomBindings(/* unconstructed */  AllInners, Dbg) {}
+	explicit FCustomBindingsBottom(FDebugIds Dbg) : FCustomBindings(/* unconstructed */  AllInners, Dbg) {} //-V1050
 };
 
 class FCustomBindingsOverlay final : public FCustomBindings
@@ -612,10 +614,10 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Lookup default instances when delta-saving struct ranges
+// Lookup default instances when delta-saving structs
 struct IDefaultStructs
 {
-	virtual const void* Get(FBindId Id) = 0;
+	virtual const void* Find(FBindId Id) = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

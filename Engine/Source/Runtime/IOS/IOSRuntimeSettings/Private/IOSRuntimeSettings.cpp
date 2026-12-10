@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOSRuntimeSettings.h"
 #include "HAL/FileManager.h"
@@ -67,6 +68,7 @@ UIOSRuntimeSettings::UIOSRuntimeSettings(const FObjectInitializer& ObjectInitial
 	bDisableHTTPS = false;
     bSupportsBackgroundAudio = false;
 	ScreenEdgesDeferredGestures = (int32)(EIOSScreenEdge::Top | EIOSScreenEdge::Left | EIOSScreenEdge::Bottom | EIOSScreenEdge::Right);
+	bPrefersHomeIndicatorAutoHidden = false;
 }
 
 void UIOSRuntimeSettings::PostReloadConfig(class FProperty* PropertyThatWasLoaded)
@@ -97,20 +99,6 @@ void UIOSRuntimeSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 	{
 		bSupportsMetal = true;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetal)), GetDefaultConfigFilename());
-	}
-
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, MinimumiOSVersion)
-		&& (MinimumiOSVersion == EIOSVersion::IOS_15 
-			|| MinimumiOSVersion == EIOSVersion::IOS_16))
-	{
-		FMessageDialog::Open(
-			EAppMsgCategory::Warning,
-			EAppMsgType::Ok,
-			LOCTEXT("MinimumIOSVersionChanged_ShaderStrippingReminder",
-				"You set the Minimum iOS Version to iOS 15 or iOS 16.\n\n"
-				"Remember to disable Metal Shader Stripping (r.Shaders.Symbols=1) to avoid the 'Corrupted library' "
-				"assertion at PSO creation caused by the Xcode 26 / 16.4 metal-strip toolchain."),
-			LOCTEXT("MinimumIOSVersionChanged_Title", "Minimum iOS Version Changed"));
 	}
 }
 
@@ -167,7 +155,7 @@ void UIOSRuntimeSettings::PostInitProperties()
 		}
 	}
 
-	if ((MinimumiOSVersion < EIOSVersion::IOS_15) && (MinimumiOSVersion != EIOSVersion::IOS_Minimum))
+	if (MinimumiOSVersion < EIOSVersion::IOS_Minimum)
 	{
 		MinimumiOSVersion = EIOSVersion::IOS_Minimum;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, MinimumiOSVersion)), GetDefaultConfigFilename());

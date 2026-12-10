@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/UnrealEdEngine.h"
 #include "HAL/PlatformFileManager.h"
@@ -599,7 +600,7 @@ void UUnrealEdEngine::OnPackageDirtyStateUpdated( UPackage* Pkg)
 
 		if( !bIsAutoSaving && 
 			!UE::GetIsEditorLoadingPackage() && // Don't ask if the package was modified as a result of a load
-			!GIsCookerLoadingPackage && // don't ask if the package was modified as a result of a cooker load
+			!UE::GetIsCookerLoadingPackage() && // don't ask if the package was modified as a result of a cooker load
 			!(Package->GetPackageFlags() & PKG_CompiledIn)) // don't ask if the package is a script package (changes are saved elsewhere via config files)
 		{
 			PackagesDirtiedThisTick.Add(Package);

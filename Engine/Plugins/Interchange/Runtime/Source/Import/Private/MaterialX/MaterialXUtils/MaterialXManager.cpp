@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialX/MaterialXUtils/MaterialXManager.h"
 #include "InterchangeImportModule.h"
@@ -36,6 +37,7 @@ namespace mx = MaterialX;
 //not a good solution to use semicolon because of drive disk on Windows
 const TCHAR FMaterialXManager::TexturePayloadSeparator = TEXT('{');
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FMaterialXManager::FMaterialXManager()
 	: MatchingInputNames{
 	   {{TEXT(""),                            TEXT("amplitude")},   ExpressionInput(UE::Expressions::Inputs::Amplitude)},
@@ -385,6 +387,7 @@ FMaterialXManager::FMaterialXManager()
 		MatchingMaterialExpressions.Add({ mx::Category::Multiply, mx::NodeGroup::PBR, mx::Type::BSDF}, UE::Expressions::Names::SubstrateWeight);
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FMaterialXManager& FMaterialXManager::GetInstance()
 {
@@ -738,16 +741,11 @@ const TCHAR* FMaterialXManager::ExpressionInput(const TCHAR* Input)
 	return Input;
 }
 
-INTERCHANGEIMPORT_API const TCHAR* FMaterialXManager::MaterialFunctionPackage(const TCHAR* Input)
-{
-	MaterialFunctionsToLoad.FindOrAdd(Input);
-	return Input;
-}
-
 #endif
 
 namespace UE::Interchange::MaterialX
 {	
+	// Deprecated
 	bool AreMaterialFunctionPackagesLoaded()
 	{
 		return true;

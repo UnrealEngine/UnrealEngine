@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AssetEditorMessages.h"
@@ -299,7 +300,9 @@ TArray<IAssetEditorInstance*> UAssetEditorSubsystem::FindEditorsForAssetAndSubOb
 
 			if (bEditsAssetOrSubObject)
 			{
-				EditorInstances.Add(Pair.Value);
+				// A toolkit is registered once per object it edits, so one editing both the asset and an
+				// object inside it is listed several times for that asset.
+				EditorInstances.AddUnique(Pair.Value);
 			}
 		}
 	}
@@ -401,8 +404,8 @@ void UAssetEditorSubsystem::NotifyAssetOpened(UObject* Asset, IAssetEditorInstan
 		OpenedEditorTimes.Add(InInstance, EditorTime);
 	}
 
-	FString AssetPath = Asset->GetOuter()->GetPathName();
-	
+	FString AssetPath = Asset->GetPackage()->GetName();
+
 	OpenedAssets.Add(Asset, InInstance);
 	OpenedEditors.Add(InInstance, Asset);
 	RecentAssetToAssetEditorMap.Add(AssetPath, InInstance->GetEditorName().ToString());
@@ -616,10 +619,10 @@ bool UAssetEditorSubsystem::OpenEditorForAsset(UObject* Asset, const EToolkitMod
 	{
 		if (Asset->IsAsset() && !Asset->IsA(UMapBuildDataRegistry::StaticClass()))
 		{
-			FString AssetOuterPath = Asset->GetOuter()->GetPathName();
-			if (FPackageName::IsValidLongPackageName(AssetOuterPath))
+			FString AssetPackageName = Asset->GetPackage()->GetName();
+			if (FPackageName::IsValidLongPackageName(AssetPackageName))
 			{
-				RecentAssetsList->AddMRUItem(AssetOuterPath);
+				RecentAssetsList->AddMRUItem(AssetPackageName);
 				CullRecentAssetEditorsMap();
 			}
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,45 +10,69 @@
 // TraceServices
 #include "TraceServices/Model/TimingProfiler.h" // for TraceServices::EEventSortOrder
 
-#define UE_API TRACEINSIGHTS_API
-
-DECLARE_LOG_CATEGORY_EXTERN(TimingProfilerTests, Log, All);
+// TraceInsights
+#include "Insights/Tests/InsightsTestUtils.h"
 
 class FAutomationTestBase;
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-/**
- * A class containing code for parametric tests for Insight functionality
- * Intended to be called from automatic or user triggered tests
- */
-class FTimingProfilerTests
+#define UE_API TRACEINSIGHTS_API
+
+
+
+namespace UE::Insights
 {
-public:
-	struct FCheckValues
+
+DECLARE_LOG_CATEGORY_EXTERN(TimingProfilerTests, Log, All);
+
+namespace Automation
+{
+
+	namespace TestNames
 	{
-		double TotalEventDuration = 0.0;
-		uint64 EventCount = 0;
-		uint32 SumDepth = 0;
-		uint32 SumTimerIndex = 0;
-		double SessionDuration = 0.0;
-		double EnumerationDuration = 0.0;
-	};
+		inline const FString& GetTimingInsightsName()
+		{
+			static const FString TimingInsightsName = ViewerStaticTraceTests.GetData() + FString(TEXT("TimingInsights."));
+			return TimingInsightsName;
+		}
+	} //namespace UE::Insights::Automation::Testnames
 
-	struct FEnumerateTestParams
+	
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	/**
+		* A class containing code for parametric tests for Insight functionality
+		* Intended to be called from automatic or user triggered tests
+		*/
+	class FTimingProfilerTests
 	{
-		double Interval = 0.01;
-		int32 NumEnumerations = 10000;
-		TraceServices::EEventSortOrder SortOrder = TraceServices::EEventSortOrder::ByEndTime;
+	public:
+		struct FCheckValues
+		{
+			double TotalEventDuration = 0.0;
+			uint64 EventCount = 0;
+			uint32 SumDepth = 0;
+			uint32 SumTimerIndex = 0;
+			double SessionDuration = 0.0;
+			double EnumerationDuration = 0.0;
+		};
+
+		struct FEnumerateTestParams
+		{
+			double Interval = 0.01;
+			int32 NumEnumerations = 10000;
+			TraceServices::EEventSortOrder SortOrder = TraceServices::EEventSortOrder::ByEndTime;
+		};
+
+		static UE_API void RunEnumerateBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
+		static UE_API void RunEnumerateAsyncBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
+		static UE_API void RunEnumerateAllTracksBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
+		static UE_API void RunEnumerateAsyncAllTracksBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
+		static UE_API bool RunEnumerateSyncAsyncComparisonTest(FAutomationTestBase& Test, const FEnumerateTestParams& InParam, bool bGameThreadOnly);
+
+		static UE_API uint32 GetTimelineIndex(const TCHAR* InName);
+		static UE_API void VerifyCheckValues(FAutomationTestBase& Test, FCheckValues First, FCheckValues Second);
 	};
-
-	static UE_API void RunEnumerateBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
-	static UE_API void RunEnumerateAsyncBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
-	static UE_API void RunEnumerateAllTracksBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
-	static UE_API void RunEnumerateAsyncAllTracksBenchmark(const FEnumerateTestParams& InParams, FCheckValues& OutCheckValues);
-	static UE_API bool RunEnumerateSyncAsyncComparisonTest(FAutomationTestBase& Test, const FEnumerateTestParams& InParam, bool bGameThreadOnly);
-
-	static UE_API uint32 GetTimelineIndex(const TCHAR* InName);
-	static UE_API void VerifyCheckValues(FAutomationTestBase& Test, FCheckValues First, FCheckValues Second);
-};
 
 #undef UE_API
+	} //namespace UE::Insights::Automation
+} //namespace UE::Insights

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 #include "CoreMinimal.h"
 #include "TestDriver.h"
@@ -28,7 +29,7 @@ struct FIdentityGetAllUserAccountsStep : public FTestPipeline::FStep
 		TArray<TSharedPtr<FUserOnlineAccount>> UserAccounts = OnlineIdentityPtr->GetAllUserAccounts();
 		REQUIRE(!UserAccounts.IsEmpty());
 
-		for (const FUniqueNetIdPtr UniqueNetId : *UserUniqueNetIds)
+		for (const FUniqueNetIdPtr& UniqueNetId : *UserUniqueNetIds)
 		{
 			const FString UniqueName = UniqueNetId->ToString();
 			const bool bUserAccountExists = UserAccounts.ContainsByPredicate([&UniqueName](const TSharedPtr<FUserOnlineAccount>& UserAccount)

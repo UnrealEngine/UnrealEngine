@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -55,6 +56,14 @@ public:
 	/** Check whether the given curve key leave tangent weight for the given curve name has the expected leave tangent weight */
 	UFUNCTION(Exec)
 	static UE_API FInterchangeTestFunctionResult CheckCurveKeyLeaveTangentWeight(UAnimSequence* AnimSequence, const FString& CurveName, int32 KeyIndex, float ExpectedCurveKeyLeaveTangentWeight);
+
+	/** Check whether the named curve matches the expected type (step curve vs interpolating curve) and contains the expected number of keys. */
+	UFUNCTION(Exec)
+	static UE_API FInterchangeTestFunctionResult CheckCurveContent(UAnimSequence* AnimSequence, const FString& CurveName, bool bIsStepCurve, int32 ExpectedKeyCount);
+
+	/** Check whether the number of imported float curves on the animation matches the expected count. */
+	UFUNCTION(Exec)
+	static UE_API FInterchangeTestFunctionResult CheckCurveCount(UAnimSequence* AnimSequence, int32 ExpectedCurveCount);
 };
 
 #undef UE_API

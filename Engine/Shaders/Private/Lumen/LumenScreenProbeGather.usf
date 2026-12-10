@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define USE_HAIR_COMPLEX_TRANSMITTANCE 1
 
@@ -23,7 +24,6 @@
 #include "LumenFloatQuantization.ush"
 #include "../ReflectionEnvironmentShared.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
-#include "LumenUpsample.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -45,6 +45,9 @@ RWTexture2D<float4> RWScreenProbeTranslatedWorldPosition;
 #else
 	Texture2DArray<UNORM float> ShortRangeAOTexture;
 #endif
+
+uint2 IntegrateViewMin;
+uint2 IntegrateViewSize;
 
 float ScreenProbeInterpolationDepthWeight;
 float ScreenProbeInterpolationDepthWeightFoliage;
@@ -374,6 +377,15 @@ float2 HairStrandsInvResolution;
 uint HairStrandsMip;
 
 #include "../HairStrands/HairStrandsTileCommon.ush"
+
+// Tile coords are view-rect relative; GetTranslatedWorldPositionFromScreenUV expects buffer UVs (stereo/split-screen views are offset)
+float3 GetHairTileTranslatedWorldPosition(float2 TileCoord, float SceneDepth)
+{
+	const float2 ViewPixel = min(TileCoord * float(1u << HairStrandsMip), View.ViewSizeAndInvSize.xy);
+	const float2 BufferUV = (ViewPixel + View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
+	return GetTranslatedWorldPositionFromScreenUV(BufferUV, SceneDepth);
+}
+
 [numthreads(64, 1, 1)]
 void MarkRadianceProbesUsedByHairStrandsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -401,8 +413,8 @@ void MarkRadianceProbesUsedByHairStrandsCS(uint3 DispatchThreadId : SV_DispatchT
 	if (SceneDepth > 0)
 	#if HAIRSTRANDS_MARK_USED_METHOD == MARK_PROBE_ACCUMRATE
 	{
-		const float3 P0			= GetTranslatedWorldPositionFromScreenUV((PixelCoords + uint2(0, 0)) * HairStrandsInvResolution, SceneDepth);
-		const float3 P1			= GetTranslatedWorldPositionFromScreenUV((PixelCoords + uint2(1, 1)) * HairStrandsInvResolution, SceneDepth);
+		const float3 P0			= GetHairTileTranslatedWorldPosition(PixelCoords + uint2(0, 0), SceneDepth);
+		const float3 P1			= GetHairTileTranslatedWorldPosition(PixelCoords + uint2(1, 1), SceneDepth);
 		const float3 MinAABB    = min(P0, P1);
 		const float3 MaxAABB    = max(P0, P1);
 
@@ -460,7 +472,7 @@ void MarkRadianceProbesUsedByHairStrandsCS(uint3 DispatchThreadId : SV_DispatchT
 	}
 	#else // HAIRSTRANDS_MARK_USED_METHOD == MARK_PROBE_FAST
 	{
-		const float3 P0 = GetTranslatedWorldPositionFromScreenUV((PixelCoords + float2(0.5f, 0.5f)) * HairStrandsInvResolution, SceneDepth);
+		const float3 P0 = GetHairTileTranslatedWorldPosition(PixelCoords + float2(0.5f, 0.5f), SceneDepth);
 		const uint ClipmapIndex = GetRadianceProbeClipmapForMark(P0);
 		if (IsValidRadianceCacheClipmapForMark(ClipmapIndex))
 		{
@@ -1817,6 +1829,14 @@ Texture2D<uint> AdaptiveProbePlacementMask;
 groupshared uint SharedNumProbesToAllocate;
 groupshared uint SharedAdaptiveProbeBaseIndex;
 
+#if COMPILER_WGSL
+// WGSL has no texture atomics. Every adaptive sample lies inside the screen tile of its uniform probe (GetAdaptiveSampleCoord
+// offsets it by less than one tile), and one group handles all samples of a uniform probe, so the group counts each tile's
+// probes in group shared memory and writes the tile headers (cleared to 0 before this pass) once.
+#define NUM_UNIFORM_PROBES_PER_GROUP_X (THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_X)
+groupshared uint SharedTileNumAdaptiveProbes[NUM_UNIFORM_PROBES_PER_GROUP_X * (THREADGROUP_SIZE / NUM_SAMPLES_PER_UNIFORM_PROBE_Y)];
+#endif
+
 /**
  * Loop over all valid adaptive probe locations (based on AdaptiveProbePlacementMask) and spawn probes.
  * In order to minimize number of probes we also check whether probe is already covered by previous spawned probes (samples with a lower index)
@@ -1831,6 +1851,14 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 	{
 		SharedNumProbesToAllocate = 0;
 	}
+#if COMPILER_WGSL
+	const uint2 LocalTileCoord = GroupThreadId.xy / uint2(NUM_SAMPLES_PER_UNIFORM_PROBE_X, NUM_SAMPLES_PER_UNIFORM_PROBE_Y);
+	const uint LocalTileIndex = LocalTileCoord.x + LocalTileCoord.y * NUM_UNIFORM_PROBES_PER_GROUP_X;
+	if (all(GroupThreadId.xy % uint2(NUM_SAMPLES_PER_UNIFORM_PROBE_X, NUM_SAMPLES_PER_UNIFORM_PROBE_Y) == 0))
+	{
+		SharedTileNumAdaptiveProbes[LocalTileIndex] = 0;
+	}
+#endif
 	
 	GroupMemoryBarrierWithGroupSync();
 
@@ -1933,7 +1961,12 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 		uint2 ScreenTileCoord = GetScreenTileCoord(AdaptiveSampleScreenCoord);
 
 		uint TileProbeIndex;
+#if COMPILER_WGSL
+		// ScreenTileCoord is UniformScreenProbeCoord, the tile of this thread's uniform probe
+		InterlockedAdd(SharedTileNumAdaptiveProbes[LocalTileIndex], 1, TileProbeIndex);
+#else
 		InterlockedAdd(RWScreenTileAdaptiveProbeHeader[ScreenTileCoord], 1, TileProbeIndex);
+#endif
 		uint2 AdaptiveProbeCoord = GetAdaptiveProbeCoord(ScreenTileCoord, TileProbeIndex);
 		RWScreenTileAdaptiveProbeIndices[AdaptiveProbeCoord] = AdaptiveProbeIndex;
 		
@@ -1942,6 +1975,15 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 		uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 		WriteDownsampledProbeMaterial(ScreenUV, ScreenProbeAtlasCoord, ScreenProbeMaterial);
 	}
+
+#if COMPILER_WGSL
+	GroupMemoryBarrierWithGroupSync();
+
+	if (SampleIndex == 0 && all(UniformScreenProbeCoord < ScreenProbeViewSize))
+	{
+		RWScreenTileAdaptiveProbeHeader[UniformScreenProbeCoord] = SharedTileNumAdaptiveProbes[LocalTileIndex];
+	}
+#endif
 }
 
 #endif

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)
 
@@ -14,6 +15,7 @@
 #include "PlainPropsInternalTest.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsLoad.h"
+#include "PlainPropsMount.h"
 #include "PlainPropsRead.h"
 #include "PlainPropsSave.h"
 #include "PlainPropsVisualize.h"
@@ -39,18 +41,19 @@ static FEnumDeclarations			GEnums(GDebug);
 static FSchemaBindings				GSchemas(GDebug);
 static FCustomBindingsBottom		GCustoms(GDebug);
 static FCustomBindingsOverlay		GDeltaCustoms(GCustoms);
-static FNumeralGenerator			GNumeralGenerator(GNames);
 
 struct FRuntimeIds
 {
-	static FMemberId			IndexNumeral(uint16 Numeral)		{ return GNumeralGenerator.Make(Numeral); }
-	static FNameId				IndexName(FAnsiStringView Name)		{ return GNames.MakeName(FName(Name)); }
-	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GNames.NameMember(FName(Name)); }
-	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)	{ return GNames.NameType(FName(Name)); }
-	static FFlatScopeId			IndexScope(FAnsiStringView Name)	{ return GNames.NameScope(FName(Name)); }
-	static FEnumId				IndexEnum(FType Type)				{ return GNames.IndexEnum(Type); }
-	static FStructId			IndexStruct(FType Type)				{ return GNames.IndexStruct(Type); }
-	static FIdIndexerBase&		GetIndexer()						{ return GNames; }
+	static FNameId						IndexName(FAnsiStringView Name)		{ return GNames.MakeName(FName(Name)); }
+	static FMemberId					IndexMember(FAnsiStringView Name)	{ return GNames.NameMember(FName(Name)); }
+	static FMemberId					IndexNumeral(uint16 Numeral)		{ return GNames.IndexMemberNumeral(Numeral); }
+	static FNumeralSequence				IndexNumerals(uint32 N)				{ return GNames.IndexMemberNumerals(N); }
+	static FConcreteTypenameId			IndexTypename(FAnsiStringView Name)	{ return GNames.NameType(FName(Name)); }
+	static FConcreteTypenameId			IndexDecimal(uint64 Parameter)		{ return GNames.IndexTypenameDecimal(Parameter); }
+	static FFlatScopeId					IndexScope(FAnsiStringView Name)	{ return GNames.NameScope(FName(Name)); }
+	static FEnumId						IndexEnum(FType Type)				{ return GNames.IndexEnum(Type); }
+	static FStructId					IndexStruct(FType Type)				{ return GNames.IndexStruct(Type); }
+	static FIdIndexerBase&				GetIndexer()						{ return GNames; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -161,7 +164,7 @@ template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
 	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
-	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {{GSchemas, Customs}, Scratch}))
+	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id.BindId, {{GSchemas, Customs}, Scratch}))
 	{
 		SavedObjects.Emplace(Id.DeclId, MoveTemp(Delta));
 		return true;
@@ -697,6 +700,13 @@ struct FSets
 };
 PP_REFLECT_STRUCT(PlainProps::UE::Test, FSets, void, Leaves, Ranges, Structs, Strings);
 
+struct FStaticArrays
+{
+	TStaticArray<bool,2> Bools;
+	FInt Structs[3];
+	bool operator==(const FStaticArrays&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::UE::Test, FStaticArrays, void, Bools, Structs);
 
 template<typename T>
 bool ContainsElem(const TSet<T>& Set, const T& Elem)
@@ -1440,8 +1450,21 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 			});
 	}
 
-	SECTION("Reference")
-	{}
+	SECTION("StaticArray")
+	{
+		TScopedDefaultStructBinding<FInt> Int;
+		TScopedDefaultStructBinding<FStaticArrays> StaticArrays;
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FStaticArrays{{true, false}, {{1},{2},{3}}});
+				Batch.Save(FStaticArrays{});
+			}, 
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FStaticArrays>() == FStaticArrays{{true, false}, {{1},{2},{3}}});
+				CHECK(Batch.Load<FStaticArrays>() == FStaticArrays{});
+			});
+	}
 }
 
 } // namespace PlainProps::UE::Test

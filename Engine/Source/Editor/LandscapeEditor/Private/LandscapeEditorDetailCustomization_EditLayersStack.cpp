@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeEditorDetailCustomization_EditLayersStack.h"
 #include "IDetailChildrenBuilder.h"
@@ -71,7 +72,7 @@ void FLandscapeEditorDetailCustomization_EditLayersStack::CustomizeDetails(IDeta
 	if (LandscapeEdMode 
 		&& LandscapeEdMode->GetLandscape() 
 		&& (LandscapeEdMode->CurrentToolMode != nullptr)
-		&& (FName(LandscapeEdMode->CurrentTool->GetToolName()) != TEXT("Mask")))
+		&& !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Mask))
 	{
 		LayerCategory.AddCustomBuilder(MakeShareable(new FLandscapeEditorCustomNodeBuilder_Layers()));
 
@@ -487,7 +488,7 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 			ILandscapeEditorModule& LandscapeEditorModule = FModuleManager::GetModuleChecked<ILandscapeEditorModule>("LandscapeEditor");
 			EditLayerCustomizationClassInstances = LandscapeEditorModule.QueryCustomEditLayerLayoutRecursive(EditLayer->GetClass());
 			LandscapeEditorModule.ApplyEditLayerContextMenuCustomizations(EditLayer, EditLayerCustomizationClassInstances, ContextMenuEntries);
-			LandscapeEditorUtils::BuildContextMenuFromCategoryEntryMap(ContextMenuEntries, MenuBuilder);
+			UE::Landscape::Editor::Private::BuildContextMenuFromCategoryEntryMap(ContextMenuEntries, MenuBuilder);
 		}
 	}
 	return MenuBuilder.MakeWidget();

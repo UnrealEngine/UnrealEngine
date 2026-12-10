@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,4 +30,9 @@ public:
 	/** Sets camera up for 'camera' projection policy. */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Set camera"), Category = "NDisplay|Projection")
 	static void CameraPolicySetCamera(const FString& ViewportId, UCameraComponent* NewCamera, float FOVMultiplier = 1.f);
+
+	/** Registered projection policy types, lower case and sorted (e.g. "camera", "mesh", "mpcdi", "easyblend", "vioso",
+	 *  "domeprojection", "manual", "link", "reference"): the values ProjectionPolicy.Type accepts. */
+	UFUNCTION(meta = (PythonCallable), Category = "NDisplay|Projection")
+	static TArray<FString> GetProjectionPolicyTypes();
 };

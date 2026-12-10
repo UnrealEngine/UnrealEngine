@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CaptureTab/SMediaFrameworkCapture.h"
 
@@ -8,7 +9,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
 #include "LevelEditor.h"
-#include "Materials/Material.h" // IWYU pragma: keep
+#include "Materials/Material.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "SlateOptMacros.h"

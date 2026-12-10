@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -28,6 +29,19 @@ namespace AutomationScripts.Oplog
 
 		// Raw user-specified dependency pairs, preserved across Rebuild() calls.
 		private readonly List<(int ChunkId, int ParentChunkId)> _rawDeps;
+
+		/// <summary>
+		/// Read-only view of the currently registered chunk→parent pairs (config entries plus
+		/// any runtime additions via <see cref="TryAddDependency"/> / <see cref="TryUpdateParentChunk"/>).
+		/// Exposed so tooling can introspect the live hierarchy without re-parsing the source ini.
+		/// </summary>
+		public IReadOnlyList<(int ChunkId, int ParentChunkId)> RawDependencies => _rawDeps;
+
+		/// <summary>
+		/// Read-only BFS-from-root ordering used by <see cref="FindHighestSharedChunk"/>.
+		/// Useful for tooling that wants to render or reason about hierarchy depth.
+		/// </summary>
+		public IReadOnlyList<int> TopologicalOrder => _topologicalOrder;
 
 		private ChunkDependencyTree(
 			Dictionary<int, HashSet<int>> childToParents,
@@ -171,6 +185,22 @@ namespace AutomationScripts.Oplog
 			}
 
 			return false;
+		}
+
+		/// <summary>
+		/// Returns true if <paramref name="candidate"/> is a transitive ancestor of
+		/// <paramref name="chunkId"/> in the chunk dependency tree. Mirrors the membership
+		/// test against the AncestorChunks set populated by
+		/// UChunkDependencyInfo::GetChunkDependencies. Self is not an ancestor of itself.
+		/// </summary>
+		public bool IsAncestorOf(int candidate, int chunkId)
+		{
+			if (candidate == chunkId)
+			{
+				return false;
+			}
+			return _childToParents.TryGetValue(chunkId, out HashSet<int>? parents)
+				&& parents.Contains(candidate);
 		}
 
 		/// <summary>

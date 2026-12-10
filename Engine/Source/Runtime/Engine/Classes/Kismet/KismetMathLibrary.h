@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,15 @@
 
 // Whether to inline functions at all
 #define KISMET_MATH_INLINE_ENABLED	(!UE_BUILD_DEBUG)
+
+#if WITH_EDITOR
+namespace UE::Cook
+{
+	// Defined in CoreUObject's Cooker/CookRand.h. Forward-declared here so the RNG bodies in KismetMathLibrary.inl and
+	// KismetMathLibrary.cpp can reach the cook-deterministic stream without including the cooker header.
+	COREUOBJECT_API const FRandomStream* GetThreadScopeRandomStream();
+}
+#endif
 
 /** Provides different easing functions that can be used in blueprints */
 UENUM(BlueprintType)
@@ -3144,6 +3154,10 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	/**	Returns the perceived brightness of a color on a display taking into account the impact on the human eye per color channel: green > red > blue. */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Luminance (LinearColor)", ScriptMethod = "GetLuminance"), Category = "Math|Color")
 	static UE_INL_API float LinearColor_GetLuminance(FLinearColor InColor);
+
+	/** Returns black or white, whichever has the higher contrast ratio against the supplied color. */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Contrasting Color (LinearColor)", ScriptMethod = "GetContrastingColor"), Category = "Math|Color")
+	static UE_INL_API FLinearColor LinearColor_GetContrastingColor(FLinearColor InColor);
 
 	/**
 	 * Returns the maximum color channel value in this color structure

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -228,7 +229,9 @@ namespace UE::ApvMedia
 		uint8 ChromaFormatIdc;	// See: https://www.ietf.org/archive/id/draft-lim-apv-04.html#_table-chroma_format_idc
 		uint8 BitDepth;
 		uint8 CaptureTimeDistance;
-		
+		/** Set for the 16C12 profiles, whose samples are companded to 12 bits when coded and expanded back to 16 on output. */
+		uint8 UseCompanding = 0;
+
 		void Read(FApvBitReader& InBitStream)
 		{
 			InBitStream << ProfileIdc;
@@ -240,7 +243,8 @@ namespace UE::ApvMedia
 			ChromaFormatIdc = InBitStream.ReadBits(4);
 			BitDepth = InBitStream.ReadBits(4) + 8;	// stored as depth - 8
 			InBitStream << CaptureTimeDistance;
-			InBitStream.Skip(8); // Skip reserved 8 bits
+			UseCompanding = InBitStream.ReadBits(1);
+			InBitStream.Skip(7); // Skip reserved 7 bits
 		}
 		
 		int32 GetNumComponents() const
@@ -344,6 +348,7 @@ namespace UE::ApvMedia
 			OutFrameInfo.chroma_format_idc = ChromaFormatIdc;
 			OutFrameInfo.bit_depth = BitDepth;
 			OutFrameInfo.capture_time_distance = CaptureTimeDistance;
+			OutFrameInfo.use_companding = UseCompanding;
 		}
 
 		void SetChromaFormatFromColorSpace(int InColorSpace)
@@ -369,6 +374,7 @@ namespace UE::ApvMedia
 			SetChromaFormatFromColorSpace(InFrameInfo.cs);	
 			BitDepth = InFrameInfo.bit_depth;
 			CaptureTimeDistance = InFrameInfo.capture_time_distance;
+			UseCompanding = static_cast<uint8>(InFrameInfo.use_companding);
 		}
 	};
 
@@ -395,7 +401,7 @@ namespace UE::ApvMedia
 		int8 TileSizePresentInHeaderFlag = 0;
 		TArray<uint32> TileSizes;
 
-		void Read(const FApvFrameInfo& InFrameInfo, FApvBitReader& InBitStream)
+		void Read(const FApvFrameInfo& InFrameInfo, FApvBitReader& InBitStream, int64 InPbuEnd)
 		{
 			// dec_vlc_tile_info
 			TileWidthInMbs = InBitStream.ReadBits(20);
@@ -405,9 +411,15 @@ namespace UE::ApvMedia
 			if (TileSizePresentInHeaderFlag)
 			{
 				const FIntPoint NumTiles = GetNumTiles(InFrameInfo);
-				// Clamp to OpenAPV limits to prevent overflow and large allocations.
-				const int32 TotalTiles = FMath::Min(NumTiles.X * NumTiles.Y, OAPV_MAX_TILES);				
-				TileSizes.SetNumUninitialized(TotalTiles);
+
+				// The tile count is derived from header fields, so a malformed header can claim
+				// far more tiles than the frame holds. A table that doesn't fit in what is left of
+				// the frame PBU (one 32-bit size per tile) is not read at all. The RFC tile limit
+				// can't be the bound: the UNCONST profiles TMV encodes with legitimately exceed it.
+				const int64 ReadEnd = FMath::Min(InBitStream.TotalSize(), InPbuEnd);
+				const int64 MaxReadableTiles = FMath::Max<int64>(0, ReadEnd - InBitStream.Tell()) / static_cast<int64>(sizeof(uint32));
+				const int64 TotalTiles = static_cast<int64>(NumTiles.X) * NumTiles.Y;
+				TileSizes.SetNumZeroed(TotalTiles <= MaxReadableTiles ? static_cast<int32>(TotalTiles) : 0);
 
 				for (uint32& TileSize : TileSizes)
 				{
@@ -445,9 +457,12 @@ namespace UE::ApvMedia
 				const int32 FrameWidth = ((InFrameInfo.Width + (OAPV_MB_W - 1)) >> OAPV_LOG2_MB_W) << OAPV_LOG2_MB_W;
 				const int32 FrameHeight = ((InFrameInfo.Height + (OAPV_MB_H - 1)) >> OAPV_LOG2_MB_H) << OAPV_LOG2_MB_H;
 
-				// Clamp to OpenAPV limits to prevent overflow and large allocations.
-				const int32 NumTileColumns = FMath::Clamp((FrameWidth + (TileWidth - 1)) / TileWidth, 1, OAPV_MAX_TILE_COLS);
-				const int32 NumTileRows = FMath::Clamp((FrameHeight + (TileHeight - 1)) / TileHeight, 1, OAPV_MAX_TILE_ROWS);
+				// Not clamped to OAPV_MAX_TILE_COLS/ROWS: the UNCONST profiles TMV encodes with
+				// above roughly 5K exceed the 20x20 RFC 9924 grid (a 16K frame at 256x256 tiles
+				// is 60x34). Both terms are bounded by the 24-bit frame dimensions and the
+				// 20-bit tile dimensions read from the header, so neither can overflow.
+				const int32 NumTileColumns = FMath::Max(1, (FrameWidth + (TileWidth - 1)) / TileWidth);
+				const int32 NumTileRows = FMath::Max(1, (FrameHeight + (TileHeight - 1)) / TileHeight);
 				return FIntPoint(NumTileColumns, NumTileRows);
 			}
 			return FIntPoint(1, 1);
@@ -464,7 +479,8 @@ namespace UE::ApvMedia
 		uint8 QMatrix[OAPV_MAX_CC][OAPV_BLK_H][OAPV_BLK_W];
 		FApvTileInfo TileInfo;
 
-		void Read(FApvBitReader& InBitStream)
+		/** Reads the frame header of a frame PBU that ends at offset InPbuEnd of the stream. */
+		void Read(FApvBitReader& InBitStream, int64 InPbuEnd)
 		{
 			FrameInfo.Read(InBitStream);
 			InBitStream.Skip(8);	// Skip reserved 8 bit
@@ -488,7 +504,7 @@ namespace UE::ApvMedia
 				InitQMatrix();
 			}
 
-			TileInfo.Read(FrameInfo, InBitStream);
+			TileInfo.Read(FrameInfo, InBitStream, InPbuEnd);
 
 			InBitStream.Skip(8);	// Skip reserved 8 bits
 			InBitStream.Align8();	// Byte align.
@@ -511,6 +527,13 @@ namespace UE::ApvMedia
 			OutFrameInfo.transfer_characteristics =	ColorDescription.TransferCharacteristic;
 			OutFrameInfo.matrix_coefficients = ColorDescription.MatrixCoefficients;
 			OutFrameInfo.full_range_flag = ColorDescription.FullRangeFlag;
+
+			const FIntPoint NumTiles = TileInfo.GetNumTiles(FrameInfo);
+			OutFrameInfo.tile_width_in_mbs = TileInfo.TileWidthInMbs;
+			OutFrameInfo.tile_height_in_mbs = TileInfo.TileHeightInMbs;
+			OutFrameInfo.tile_cols = NumTiles.X;
+			OutFrameInfo.tile_rows = NumTiles.Y;
+			OutFrameInfo.num_tiles = NumTiles.X * NumTiles.Y;
 		}
 
 		FIntPoint GetTileSizeInSamples() const
@@ -563,7 +586,10 @@ namespace UE::ApvMedia
 
 		// Keep track of the frame pbu size.
 		int32 PbuSize = 0;
-		
+
+		// Frame pbu type (primary or non-primary frame).
+		int8 PbuType = 0;
+
 		// Frame pbu group Id.
 		int16 GroupId = 0;
 		

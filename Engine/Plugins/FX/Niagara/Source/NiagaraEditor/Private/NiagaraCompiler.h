@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -41,7 +42,7 @@ public:
 	virtual ~FHlslNiagaraCompiler() = default;
 
 	//Begin INiagaraCompiler Interface
-	UE_DEPRECATED(5.4, "Please update to supply the GroupName directly as this will be removed in a future version.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Please update to supply the GroupName directly as this will be removed in a future version.")
 	NIAGARAEDITOR_API virtual int32 CompileScript(const class FNiagaraCompileRequestData* InCompileRequest, const FNiagaraCompileOptions& InOptions, const FNiagaraTranslateResults& InTranslateResults, FNiagaraTranslatorOutput* TranslatorOutput, FString& TranslatedHLSL) override;
 
 	NIAGARAEDITOR_API virtual int32 CompileScript(const FStringView GroupName, const FNiagaraCompileOptions& InOptions, const FNiagaraTranslateResults& InTranslateResults, const FNiagaraTranslatorOutput& TranslatorOutput, const FString& TranslatedHLSL) override;
@@ -88,6 +89,7 @@ public:
 	{
 		FNiagaraShaderMapRef ShaderMap;
 		TArray<FShaderCompilerError> CompilationErrors;
+		EShaderPlatform ShaderPlatform = SP_NumPlatforms;
 	};
 
 	TConstArrayView<FCompletedCompilation> ReadCompletedCompilations() const
@@ -95,7 +97,9 @@ public:
 		return CompletedCompilations;
 	}
 
-	bool GetShaderMap(const FNiagaraShaderMapId& ShaderMapId, FNiagaraShaderMapRef& OutShaderMap, TArray<FShaderCompilerError>& OutCompilationErrors) const;
+	// The shader map of ShaderMapId compiled for ShaderPlatform. The id has no shader platform: two shader platforms at one feature
+	// level (for example a target platform's mobile forward and mobile deferred shader platforms) have equal ids
+	bool GetShaderMap(const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform ShaderPlatform, FNiagaraShaderMapRef& OutShaderMap, TArray<FShaderCompilerError>& OutCompilationErrors) const;
 
 	TSharedPtr<FNiagaraVMExecutableData> ReadScriptMetaData() const
 	{

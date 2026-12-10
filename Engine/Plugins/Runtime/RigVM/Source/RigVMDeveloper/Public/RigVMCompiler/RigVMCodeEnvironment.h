@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,7 @@ class FRigVMCodeConverter;
  * - `ends_with(str, suffix)` - Returns true if str ends with suffix
  * - `remove_whitespace(str)` - Removes all spaces and tabs from str
  * - `format_number(format, value)` - Printf-style number formatting (e.g., "%04d")
+ * - `str_replace(str, from, to)` - Replaces all occurrences of 'from' with 'to' in 'str'
  *
  * ### Indentation Management
  * - `tabs()` - Returns current indentation as tab characters
@@ -88,6 +90,9 @@ private:
 
 	/** Printf-style formatting: format_number("%04d", 42) -> "0042". */
 	UE_API static inja::json format_number(inja::Renderer* InRenderer, inja::Arguments& InArguments);
+
+	/** Replaces all occurrences of Arg1 in Arg0 with Arg2. */
+	UE_API static inja::json str_replace(inja::Renderer* InRenderer, inja::Arguments& InArguments);
 
 	// ============================================================================
 	// Indentation Management Callbacks
@@ -227,7 +232,7 @@ private:
 
 	inline static const FLinearColor DefaultLinearColor = FLinearColor(ForceInitToZero);
 
-	/** Map of native type names to their default value expressions. O(1) lookup. */
+	/** Map of native struct type names to pointers to their static default value instances. */
 	inline static const TMap<FString, const void*> NativeStructTypeDefaults = {
 		{TEXT("FVector2D"), &FVector2D::ZeroVector},
 		{TEXT("FVector"), &FVector::ZeroVector},

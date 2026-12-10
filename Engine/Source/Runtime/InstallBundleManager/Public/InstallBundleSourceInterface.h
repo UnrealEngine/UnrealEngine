@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "InstallBundleTypes.h"
 #include "InstallBundleUtils.h"
+#include "Misc/Optional.h"
 
 class IInstallBundleSource;
 class IAnalyticsProviderET;
@@ -80,6 +82,17 @@ public:
 	// This means that client code does not have to wait on these bundles.
 	// This may be called anytime after Init, even during AsyncInit
 	virtual EInstallBundleSourceBundleSkipReason GetBundleSkipReason(FName BundleName) const { return EInstallBundleSourceBundleSkipReason::None; }
+
+	/**
+	 * Optional capability: sources that expose their on-disk install layout override this to
+	 * return the install directory for a given bundle they manage. Sources that don't expose
+	 * paths (the default) return an unset optional.
+	 *
+	 * Intended for non-GFP consumers that need to read files directly from a bundle's install
+	 * location (e.g. opaque-content modules); the install bundle manager itself never needs
+	 * the path, since bundles are normally consumed via the mount step.
+	 */
+	virtual TOptional<FString> TryGetBundleInstallPath(FName BundleName) const { return {}; }
 
 	struct FRequestUpdateContentBundleContext
 	{

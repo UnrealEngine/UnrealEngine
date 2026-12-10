@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 //
 // UbaDetoursSharedPosix.inl — template/inline definitions for the
 // posix detour helpers shared between LD_PRELOAD
@@ -12,6 +13,7 @@
 #include "UbaDetoursShared.h"           // DEBUG_LOG_*, g_directoryTable, g_mappedFileTable, FixPath, ...
 #include "UbaDetoursFileMappingTable.h" // Rpc_CreateFileW / Rpc_GetEntryOffset / Rpc_UpdateDirectory
 #include "UbaSharedMemoryView.h"        // IsMemoryHandle
+#include "UbaFileMapping.h"             // FileMapping_DuplicateFromHost
 #include "UbaPathUtils.h"               // CaseInsensitiveFs / PathSeparator
 #include "UbaDetoursRealPosix.h"        // Real_fstatat for SharedStatPath
 #include <fcntl.h>                      // O_* flags
@@ -61,6 +63,64 @@ namespace uba
 		return buf;
 	}
 #endif
+
+	// An fd from SCM_RIGHTS shares its open file description (and file position) with the session, so reopen it to get our own.
+	// Consumes shmFd. Raw syscalls only so the static stub can use this too.
+	inline int Shared_ReopenFileMappingFd(int shmFd, int flags)
+	{
+		int fd = -1;
+	#if PLATFORM_LINUX
+		char path[48] = "/proc/self/fd/";
+		u32 pos = 14;
+		char digits[16];
+		u32 digitCount = 0;
+		for (u32 v = u32(shmFd); digitCount == 0 || v; v /= 10)
+			digits[digitCount++] = char('0' + v % 10);
+		while (digitCount)
+			path[pos++] = digits[--digitCount];
+		path[pos] = 0;
+		long r = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)path, flags, 0).r1;
+		RawSyscallDirect(SYS_close, shmFd, 0, 0);
+		if (r >= 0)
+			fd = int(r);
+	#else
+		// TODO(mac): open("/dev/fd/N") is a dup on darwin so the file position is shared. Needs a named shm object or fcntl(F_GETPATH) reopen.
+		fd = dup(shmFd);
+		close(shmFd);
+		if (fd != -1 && (flags & O_CLOEXEC))
+			fcntl(fd, F_SETFD, FD_CLOEXEC);
+	#endif
+		return fd;
+	}
+
+	// Same mapping can be opened more than once, so O_TRUNC and O_APPEND have to be applied to the reopened fd.
+	// Returns 0 or -errno and closes fd on failure.
+	inline long Shared_PrepareFileMappingFdForWrite(int fd, int flags)
+	{
+	#if PLATFORM_LINUX
+		if (flags & O_TRUNC)
+		{
+			long r = RawSyscallDirect(SYS_ftruncate, fd, 0, 0).r1;
+			if (r < 0)
+			{
+				RawSyscallDirect(SYS_close, fd, 0, 0);
+				return r;
+			}
+		}
+		if (flags & O_APPEND)
+			RawSyscallDirect(SYS_lseek, fd, 0, SEEK_END);
+	#else
+		if ((flags & O_TRUNC) && ftruncate(fd, 0) != 0)
+		{
+			int err = errno;
+			close(fd);
+			return -err;
+		}
+		if (flags & O_APPEND)
+			lseek(fd, 0, SEEK_END);
+	#endif
+		return 0;
+	}
 
 	// =========================================================================
 	// Shared_prepareOpen — runs all path-decision logic before openat.
@@ -174,9 +234,9 @@ namespace uba
 
 				auto& dirTable = *g_directoryTable;
 				SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
-				auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+				auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 				DirectoryTable::Directory& dir = insres.first->second;
-				if (insres.second)
+				if (insres.second || dir.NeedsMainTable())
 					if (dirTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
 						Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 				DirTableOffset dirTableOffset2;
@@ -199,10 +259,14 @@ namespace uba
 			if (IsDirectory(prep.entryInfo.attributes))
 			{
 				#if PLATFORM_LINUX
-				if ((flags & O_TMPFILE) && flags & (O_WRONLY|O_RDWR))
+				if ((flags & O_TMPFILE) == O_TMPFILE)
 				{
-					UBA_ASSERTF(false, "Tmpfile not implemented");
-					prep.action = SharedOpenAction::UnsupportedFail;
+					// This namespace doesn't implement unnamed-file publication
+					// (linkat AT_EMPTY_PATH). Report the normal filesystem
+					// capability error so libffi/tempfile can use mkstemp+unlink.
+					// O_TMPFILE includes O_DIRECTORY; test the complete mask.
+					prep.err = (flags & O_ACCMODE) == O_RDONLY ? EINVAL : EOPNOTSUPP;
+					prep.action = SharedOpenAction::Error;
 					return;
 				}
 				#endif
@@ -236,11 +300,53 @@ namespace uba
 			}
 		}
 
+#if !UBA_STUB_BUILD
+		// Ask for a file mapping to write this output into instead of a path on disk (mirrors keepInMemory output files on windows).
+		// The mapping starts out empty so only when the process does not expect to see existing content. Note that clang creates its
+		// object file as a unique temp with O_CREAT|O_EXCL and no O_TRUNC.
+		if (prep.isWrite && g_storeIntermediateFilesCompressed && !(flags & O_APPEND))
+		{
+			bool startsEmpty = (flags & O_TRUNC) || ((flags & O_CREAT) && !prep.fileExists);
+			if (startsEmpty && g_globalRules.FileCanBeCompressedIgnoringTmp(prep.fileName))
+				prep.desiredAccess |= AccessFlag_MemoryOutput;
+		}
+#endif
+
 		bool keepInMemory = false;
 		u64 size = InvalidValue;
 		const char* realFileName = prep.fileName.data;
-		const char* prevFileName = nullptr;
-		(void)prevFileName; // Only consumed inside `#if !UBA_STUB_BUILD` preload branches.
+
+#if !UBA_STUB_BUILD
+		// Read the original CAS input before requesting a writable backing, which would shadow it.
+		const bool preserveExisting = g_runningRemote && prep.isWrite && prep.fileExists &&
+			!(flags & O_TRUNC) && !IsWrittenFile(prep.entryInfo.dirTableOffset);
+		if (preserveExisting)
+		{
+			int readFd = Shared_open(funcName, prep.fileName.data, O_RDONLY | O_NONBLOCK, mode, trueOpen);
+			if (readFd < 0)
+			{
+				prep.err = errno;
+				prep.action = SharedOpenAction::Error;
+				return;
+			}
+			auto closeRead = MakeGuard([&]() { close(readFd); });
+			prep.dataToWrite.resize(prep.entryInfo.size);
+			u64 readSize = 0;
+			while (readSize < prep.dataToWrite.size())
+			{
+				ssize_t count = read(readFd, prep.dataToWrite.data() + readSize, prep.dataToWrite.size() - readSize);
+				if (count < 0 && errno == EINTR)
+					continue;
+				if (count <= 0)
+				{
+					prep.err = count < 0 ? errno : EIO;
+					prep.action = SharedOpenAction::Error;
+					return;
+				}
+				readSize += u64(count);
+			}
+		}
+#endif
 
 		SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, fileTableLock);
 		auto insres = g_mappedFileTable.m_lookup.try_emplace(prep.fileNameKey);
@@ -281,7 +387,11 @@ namespace uba
 				info.originalName = g_memoryBlock.Strdup(prep.fileName).data;
 			if (prep.isWrite)
 			{
-				prevFileName = info.name;
+				if (info.isFileMap) // A write has to re-resolve where the content goes (mirrors Detoured_NtCreateFile)
+				{
+					info.isFileMap = false;
+					info.trueFileMapHandle = {};
+				}
 				bool shouldReport = true;
 				shouldReport = shouldReport && !keepInMemory;
 				if (shouldReport)
@@ -298,6 +408,8 @@ namespace uba
 			}
 			else
 			{
+				if (IsFreeableMemoryHandle(info.name)) // Session may have freed the mapping. Make sure it exists (mirrors Detoured_NtCreateFile)
+					Rpc_CheckRemapping(prep.fileName, prep.fileNameKey);
 				size = info.size;
 				realFileName = info.name;
 			}
@@ -320,11 +432,42 @@ namespace uba
 			return;
 		}
 
-		if (IsMemoryHandle(realFileName))
+		if (IsMemoryHandle(realFileName) || realFileName[0] == WrittenMemoryHandleChar)
 		{
-			DEBUG_LOG_DETOURED(funcName, "FAILED %s (%s)", prep.fileName.data, realFileName);
-			UBA_ASSERTF(false, "^ filenames not implemented");
-			prep.action = SharedOpenAction::UnsupportedFail;
+			// Session holds the content in a file mapping. Hand the process a real fd to it and let the kernel do the rest.
+			// Posix version of the SHAREDMEMFILE/WRITTENFILE paths in Detoured_NtCreateFile.
+			u64 mappingHandle, mappingOffset;
+			GetMappingHandleAndOffset(realFileName, mappingHandle, mappingOffset);
+			UBA_ASSERTF((mappingHandle & 0x8000'0000'0000'0000) && mappingOffset == 0, "Only external file mappings are supported on posix (%s -> %s)", prep.fileName.data, realFileName);
+			FileMappingHandle fileMapping = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(mappingHandle & ~0x8000'0000'0000'0000), prep.fileName.data);
+			int reopenFlags = (prep.isWrite ? O_RDWR : O_RDONLY) | (flags & O_CLOEXEC);
+			int memoryFd = fileMapping.shmFd == -1 ? -1 : Shared_ReopenFileMappingFd(fileMapping.shmFd, reopenFlags);
+			if (memoryFd == -1)
+			{
+				DEBUG_LOG_DETOURED(funcName, "FAILED to get fd for file mapping %s (%s)", prep.fileName.data, realFileName);
+				prep.err = EIO;
+				prep.action = SharedOpenAction::Error;
+				return;
+			}
+			if (prep.isWrite)
+			{
+				long r = Shared_PrepareFileMappingFdForWrite(memoryFd, flags);
+				if (r < 0)
+				{
+					DEBUG_LOG_DETOURED(funcName, "FAILED to truncate file mapping %s (%s) (errno %i)", prep.fileName.data, realFileName, int(-r));
+					prep.err = int(-r);
+					prep.action = SharedOpenAction::Error;
+					return;
+				}
+			}
+			info.isFileMap = true;
+			info.trueFileMapHandle = SharedMemoryHandle::FromU64(mappingHandle);
+			prep.memoryFd = memoryFd;
+			prep.trueFlags = flags;
+			prep.trueMode = mode;
+			prep.tempFileName = realFileName;
+			prep.isDirectoryEntry = false;
+			prep.action = SharedOpenAction::MemoryFd;
 			return;
 		}
 
@@ -346,54 +489,10 @@ namespace uba
 		int trueMode = mode;
 
 #if !UBA_STUB_BUILD
-		// readDataFromOldFile preloads the existing file's bytes when a
-		// remote-build O_APPEND or O_RDWR open lands on a CAS-staged
-		// destination path. Recurses into Shared_open (via trueOpen) and
-		// uses libc read/close — all glibc-only. The static stub doesn't
-		// run on remote targets that hit this branch, and it has no
-		// glibc read/close, so we elide the entire path under
-		// UBA_STUB_BUILD. If a stub-built process ever needs the
-		// preload, port read/close to raw_syscall and drop the guard.
-		auto readDataFromOldFile = [&]()
-			{
-				DEBUG_LOG_DETOURED(funcName, "INTERNAL READ FOR MEMORYWRITE (%s) (%s)", prep.fileName.data, OpenFlagsToString(prep.trueFlags).data);
-				UBA_ASSERT(!info.recursiveCall);
-				FileInfo temp = info;
-				info.recursiveCall = true;
-				fileTableLock.Leave();
-
-				int readFd = Shared_open(funcName, prep.fileName.data, O_RDONLY|O_NONBLOCK, mode, trueOpen);
-				UBA_ASSERTF(readFd != -1, "%s", prep.fileName.data);
-				prep.dataToWrite.resize(prep.entryInfo.size);
-				int readRes = read(readFd, prep.dataToWrite.data(), prep.entryInfo.size);
-				close(readFd);
-				UBA_ASSERT(readRes == (int)prep.entryInfo.size);
-
-				fileTableLock.Enter();
-				info = temp;
-			};
-
-		// Remote O_APPEND: src and staging dst are different files; preload existing bytes.
-		if (prep.fileExists && (flags & O_APPEND) && !IsOverlayOffset(prep.entryInfo.dirTableOffset))
+		if (preserveExisting)
 		{
-			if (!prevFileName || !Equals(prevFileName, tempFileName))
-			{
-				readDataFromOldFile();
-				prep.trueFlags |= O_CREAT;
-				trueMode = prep.entryInfo.attributes;
-			}
-		}
-
-		// Remote O_RDWR: preload existing bytes (mask O_ACCMODE — exact-equal missed
-		// O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW shape). O_TRUNC explicitly discards.
-		if ((flags & O_ACCMODE) == O_RDWR && prep.fileExists && !(flags & O_TRUNC) && !IsOverlayOffset(prep.entryInfo.dirTableOffset))
-		{
-			if (!prevFileName || !Equals(prevFileName, tempFileName))
-			{
-				readDataFromOldFile();
-				prep.trueFlags |= O_CREAT;
-				trueMode = prep.entryInfo.attributes;
-			}
+			prep.trueFlags |= O_CREAT;
+			trueMode = prep.entryInfo.attributes;
 		}
 #endif
 
@@ -452,6 +551,13 @@ namespace uba
 	//
 	// See ClaudeNotes/03-detour-invariants.md rule 1 for why every fd from a
 	// path-based open MUST be tracked, even read fds.
+	inline void Shared_trackInput(const SharedOpenPrep& prep)
+	{
+		// Preserve dependencies on existing content, including read/modify/write opens.
+		if (prep.fileExists && !(prep.trueFlags & O_TRUNC) && !IsWrittenFile(prep.entryInfo.dirTableOffset))
+			TrackInput(prep.fileName);
+	}
+
 	template<typename RegisterFd>
 	inline void Shared_postOpenSuccess(int fd, const SharedOpenPrep& prep, const RegisterFd& registerFd)
 	{
@@ -461,12 +567,22 @@ namespace uba
 		// is dead on the stub side and elided here too.
 		if (auto toWrite = prep.dataToWrite.size())
 		{
-			int wrres = write(fd, prep.dataToWrite.data(), toWrite);
-			UBA_ASSERT(wrres == (int)toWrite);
+			u64 written = 0;
+			while (written < toWrite)
+			{
+				ssize_t count = write(fd, prep.dataToWrite.data() + written, toWrite - written);
+				if (count < 0 && errno == EINTR)
+					continue;
+				UBA_SHIPPING_ASSERTF(count > 0, "Failed to seed staged file %s (errno=%d)", prep.fileName.data, errno);
+				written += u64(count);
+			}
+			// Even O_APPEND starts at offset zero; subsequent writes still append atomically.
+			auto offset = Real_lseek(errno, fd, 0, SEEK_SET);
+			UBA_SHIPPING_ASSERTF(offset == 0, "Failed to reset staged file offset for %s", prep.fileName.data);
 		}
 #endif
 
-		TrackInput(prep.fileName);
+		Shared_trackInput(prep);
 		registerFd(fd, prep);
 		// Register the file with the host overlay so its size=InvalidValue
 		// entry becomes immediately visible in the local DIRTABLE. Without
@@ -515,9 +631,9 @@ namespace uba
 		{
 			auto& dirTable = *g_directoryTable;
 			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
-			auto dirInsres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			auto dirInsres = dirTable.EmplaceDirectoryNoLock(hash.key);
 			DirectoryTable::Directory& dir = dirInsres.first->second;
-			if (dirInsres.second)
+			if (dirInsres.second || dir.NeedsMainTable())
 				if (dirTable.EntryExistsNoLock(hash.key, forHash) != DirectoryTable::Exists_No)
 					Rpc_UpdateDirectory(hash.key, prep.fileName.data, prep.fileName.count, false);
 			dirTable.PopulateDirectory(hash.open, dir);
@@ -620,6 +736,14 @@ namespace uba
 		case SharedOpenAction::UnsupportedFail:
 			return -1;
 
+		case SharedOpenAction::MemoryFd:
+		{
+			int fd = prep.memoryFd;
+			DEBUG_LOG_TRUE(funcName, "%s (MEMORYFD %s) %s -> %i", file, prep.tempFileName, OpenFlagsToString(prep.trueFlags).data, fd);
+			Shared_postOpenSuccess(fd, prep, registerFd);
+			return fd;
+		}
+
 		case SharedOpenAction::NormalOpen:
 		{
 			TimerScope ts(g_kernelStats.getFileInfo);
@@ -651,7 +775,7 @@ namespace uba
 	}
 
 	template<typename True_stat>
-	int Shared_stat(const char* funcName, const char* file, struct stat* attr, const True_stat& trueStat, bool followSymlink = true)
+	int Shared_stat(const char* funcName, const char* file, struct stat* attr, int& error, const True_stat& trueStat, bool followSymlink = true)
 	{
 		file = ResolveProcSelfFd(file);
 		StringBuffer<> fixedFile;
@@ -661,12 +785,12 @@ namespace uba
 			TimerScope ts(g_kernelStats.getFileInfo);
 			const char* kernelPath = fixPathOk ? fixedFile.data : file;
 			int res = trueStat(kernelPath, attr);
-			if (res < 0 && errno == EAGAIN) // tmpfs EAGAIN backoff: Java NIO turns this into a fatal exception
+			if (res < 0 && error == EAGAIN) // tmpfs EAGAIN backoff: Java NIO turns this into a fatal exception
 			{
 				struct timespec ts2;
 				ts2.tv_sec = 0;
 				long usec = 100;
-				for (int retries = 0; retries < 25 && res < 0 && errno == EAGAIN; ++retries)
+				for (int retries = 0; retries < 25 && res < 0 && error == EAGAIN; ++retries)
 				{
 					ts2.tv_nsec = usec * 1000;
 					nanosleep(&ts2, nullptr);
@@ -725,14 +849,16 @@ namespace uba
 			{
 				StringBuffer<> tempPath;
 				tempPath.Append(file, dotdot - file);
+				if (tempPath.IsEmpty())
+					tempPath.Append("."); // A leading ".." starts from the working directory.
 				struct stat tempAttr;
-				int tempRes = Shared_stat("stat(dotdot)", tempPath.data, &tempAttr, trueStat);
+				int tempRes = Shared_stat("stat(dotdot)", tempPath.data, &tempAttr, error, trueStat);
 				if (tempRes != 0)
 					return tempRes;
 			}
 		}
 
-		errno = fileAttr.lastError;
+		error = fileAttr.lastError;
 
 		if (res == 0) // This check is important.. dont write to attr unless success. (some programs rely on that)
 			memcpy(attr, &fileAttr.data, sizeof(fileAttr.data));
@@ -751,7 +877,7 @@ namespace uba
 					if (!fixedFile.Equals(h.fileObject->fileInfo->originalName))
 						continue;
 					struct stat fdAttr;
-					if (Real_fstat(errno, kv.first, &fdAttr) == 0)
+					if (Real_fstat(error, kv.first, &fdAttr) == 0)
 					{
 						memcpy(attr, &fdAttr, sizeof(*attr));
 						DEBUG_LOG_DETOURED(funcName, "%s overlay-size=InvalidValue, writer-fd %i size=%lld ino=%llu", file, kv.first, (long long)attr->st_size, (unsigned long long)attr->st_ino);
@@ -782,7 +908,7 @@ namespace uba
 		{
 			struct stat attr2;
 			int res2 = trueStat(file, &attr2);
-			UBA_ASSERTF(res == res2, "%s: return value differs for %s (cached %i vs actual %i) [fixed: %s]", funcName, file, res, res2, fixedFile.data, StrError(res2, errno));
+			UBA_ASSERTF(res == res2, "%s: return value differs for %s (cached %i vs actual %i) [fixed: %s]", funcName, file, res, res2, fixedFile.data, StrError(res2, error));
 			if (res == 0)
 			{
 				bool isDir = S_ISDIR(attr->st_mode);
@@ -793,12 +919,19 @@ namespace uba
 			}
 			else
 			{
-				UBA_ASSERTF(fileAttr.lastError == errno || ((fileAttr.lastError == ENOTDIR || fileAttr.lastError == ENOENT) && (errno == ENOTDIR || errno == ENOENT))
-					, "Detoured stat returned a different error. Returned %i (%s) but should return %i (%s)", fileAttr.lastError, strerror(fileAttr.lastError), errno, strerror(errno));
+				UBA_ASSERTF(fileAttr.lastError == error || ((fileAttr.lastError == ENOTDIR || fileAttr.lastError == ENOENT) && (error == ENOTDIR || error == ENOENT))
+					, "Detoured stat returned a different error. Returned %i (%s) but should return %i (%s)", fileAttr.lastError, strerror(fileAttr.lastError), error, strerror(error));
 			}
 		}
 #endif
 		return res;
+	}
+
+	// Libc callers retain errno; the Go bridge supplies its own error storage.
+	template<typename True_stat>
+	inline int Shared_stat(const char* funcName, const char* file, struct stat* attr, const True_stat& trueStat, bool followSymlink = true)
+	{
+		return Shared_stat(funcName, file, attr, errno, trueStat, followSymlink);
 	}
 
 	// Shared_rmdir — see header for the contract.
@@ -815,6 +948,15 @@ namespace uba
 			int res = trueRmdir(path);
 			DEBUG_LOG_TRUE(funcName, "%s -> %i", path, res);
 			return res;
+		}
+
+		// The filesystem root cannot be removed, even when its directory-table entry has no children.
+		// Reject it before devirtualizing or enumerating it (the POSIX root is keyed by an empty path).
+		if (fixedPath.count == 1 && fixedPath[0] == '/')
+		{
+			error = EBUSY;
+			DEBUG_LOG_DETOURED(funcName, "%s -> -1 (EBUSY, root)", fixedPath.data);
+			return -1;
 		}
 
 		DevirtualizePath(fixedPath);
@@ -882,9 +1024,9 @@ namespace uba
 			DirHash hash(dirNameForHash);
 
 			SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookLock);
-			auto insres = dirTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 			DirectoryTable::Directory& dir = insres.first->second;
-			if (insres.second)
+			if (insres.second || dir.NeedsMainTable())
 				if (dirTable.EntryExistsNoLock(hash.key, fixedPath) != DirectoryTable::Exists_No)
 					Rpc_UpdateDirectory(hash.key, fixedPath.data, fixedPath.count, false);
 			lookLock.Leave();
@@ -1285,7 +1427,21 @@ namespace uba
 		return res;
 	}
 
-	// FlushWriteHandlesBeforeExec — called from Shared_Internal_exec.
+	inline const tchar* GetCloseName(const FileObject& fo)
+	{
+		return fo.closeName ? fo.closeName : fo.fileInfo->name;
+	}
+
+	inline SharedMemoryHandle GetCloseMapping(const FileObject& fo, u32& inOutAttributes)
+	{
+		if (!fo.closeIsFileMap)
+			return {};
+		// The session writes mapped content to disk. A memfd has no meaningful mode, so report the one the process created the file with.
+		inOutAttributes = u32(S_IFREG) | (fo.createMode ? (fo.createMode & 07777u) : 0644u);
+		return fo.closeMapping;
+	}
+
+	// FlushWriteHandlesBeforeExec — called from the static stub's exit paths.
 	//
 	// Without this pass, an fd opened for write in this process (typical bash
 	// redirect: child opens /sandbox/out/foo.java O_WRONLY|O_CREAT before
@@ -1340,16 +1496,17 @@ namespace uba
 				attributes = S_IFREG | 0644; // unlinked inode: avoid Rpc_UpdateCloseHandle attrs!=0 assert
 
 			FileInfo& fi = *fo->fileInfo;
-			const tchar* path = fi.name;
+			const tchar* path = GetCloseName(*fo);
 			fi.created = true;
 			fi.size = fileSize;
 
 			DEBUG_LOG_DETOURED(funcName, "(flush fd=%i closeId=%u size=%llu) %s",
 				fd, fo->closeId, (unsigned long long)fileSize, path);
 
+			SharedMemoryHandle memoryHandle = GetCloseMapping(*fo, attributes);
 			Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose,
-				fo->newName.c_str(), SharedMemoryHandle{},
-				fileSize, lastWritten, attributes, true);
+				fo->newName.c_str(), memoryHandle,
+				fileSize, lastWritten, attributes, true, fi.fileNameKey);
 
 			fo->closeId = 0; // sentinel: Shared_close skips RPC for already-finalized handle
 		}
@@ -1403,8 +1560,9 @@ namespace uba
 	// fstats the (now-finalized-on-disk) fd, and fires Rpc_UpdateCloseHandle
 	// with the real size.
 	//
-	// Format: <fd>:<closeId>:<pathLen>:<pathBytes>;<fd>:<closeId>:…
-	// pathLen prefix lets paths contain colons/semicolons safely.
+	// Format: <fd>:<closeId>:<pathLen>:<pathBytes>[:<originalLen>:<originalBytes>];<fd>:<closeId>:…
+	// pathLen prefix lets paths contain colons/semicolons safely. path is the backing name close reports to
+	// the session; the optional original name (the path the file was opened as) is only present when it differs.
 	//
 	// FD_CLOEXEC fds are filtered out — kernel auto-closes at execve, so emitting them
 	// would register stale entries and the next open() reusing that fd number trips the
@@ -1428,12 +1586,31 @@ namespace uba
 			if (!(fo->desiredAccess & AccessFlag_Write))
 				continue;
 
-			const tchar* path = fo->fileInfo->name ? fo->fileInfo->name : TC("");
+			const tchar* path = GetCloseName(*fo);
+			if (!path)
+				path = TC("");
 			u64 pathLen = TStrlen(path);
+			const tchar* originalName = fo->fileInfo->originalName;
+			if (originalName && Equals(originalName, path, false))
+				originalName = nullptr;
+			u64 originalNameLen = originalName ? TStrlen(originalName) : 0;
+
+			// Append has no capacity check in shipping builds
+			constexpr u64 maxNumberChars = 20;
+			u64 entryMaxLen = 3 * maxNumberChars + 4 + pathLen + (originalName ? maxNumberChars + 2 + originalNameLen : 0);
+			if (out.count + entryMaxLen >= out.capacity)
+			{
+				DEBUG_LOG(TC("[inherit] No room left to hand fd=%i closeId=%u to the new program"), kv.first, fo->closeId);
+				continue;
+			}
+
 			out.AppendValue((u64)kv.first).Append(':')
 			   .AppendValue((u64)fo->closeId).Append(':')
 			   .AppendValue(pathLen).Append(':')
-			   .Append(path, pathLen).Append(';');
+			   .Append(path, pathLen);
+			if (originalName)
+				out.Append(':').AppendValue(originalNameLen).Append(':').Append(originalName, originalNameLen);
+			out.Append(';');
 		}
 
 		if (out.count == prefixLen)
@@ -1490,36 +1667,62 @@ namespace uba
 			u64 closeId = parseDecimal(p, ':'); if (closeId == ~u64(0)) break;
 			u64 pathLen = parseDecimal(p, ':'); if (pathLen == ~u64(0)) break;
 			const char* path = p;
-			// Verify enough bytes + trailing ';' separator.
+			// Verify enough bytes + trailing ';' separator, or ':' when the original name follows.
 			u64 i = 0;
 			for (; i < pathLen && p[i] != 0; ++i) {}
-			if (i != pathLen || p[pathLen] != ';')
+			if (i != pathLen || (p[pathLen] != ';' && p[pathLen] != ':'))
 				break;
-			p += pathLen + 1;
+			p += pathLen;
 
-			// Register the FileInfo in g_mappedFileTable so Shared_close /
-			// Deinit can resolve fileInfo->name → handleName for the
-			// Rpc_UpdateCloseHandle RPC.
+			const char* originalPath = path;
+			u64 originalPathLen = pathLen;
+			if (*p == ':')
+			{
+				++p;
+				originalPathLen = parseDecimal(p, ':'); if (originalPathLen == ~u64(0)) break;
+				originalPath = p;
+				for (i = 0; i < originalPathLen && p[i] != 0; ++i) {}
+				if (i != originalPathLen || p[originalPathLen] != ';')
+					break;
+				p += originalPathLen;
+			}
+			++p;
+
+			// Keyed by the original name like the parent's entry, so lookups by the opened path find it.
 			StringBuffer<MaxPath> nameBuf;
 			nameBuf.Append(path, (u32)pathLen);
-			StringKey fileNameKey = ToFilenameKey(nameBuf);
+			StringBuffer<MaxPath> originalNameBuf;
+			originalNameBuf.Append(originalPath, (u32)originalPathLen);
+			StringKey fileNameKey = ToFilenameKey(originalNameBuf);
+
+			SharedMemoryHandle mapping;
+			bool isFileMap = nameBuf.count && nameBuf.data[0] == WrittenMemoryHandleChar;
+			if (isFileMap)
+			{
+				u64 mappingHandle, mappingOffset;
+				GetMappingHandleAndOffset(nameBuf.data, mappingHandle, mappingOffset);
+				mapping = SharedMemoryHandle::FromU64(mappingHandle);
+			}
 
 			FileInfo* infoPtr = nullptr;
+			const tchar* closeName = nullptr;
 			{
 				SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, fileTableLock);
 				auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
 				FileInfo& info = insres.first->second;
 				if (insres.second)
-				{
-					info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(nameBuf).data;
-					info.name = info.originalName;
 					info.fileNameKey = fileNameKey;
-				}
+				if (!info.originalName)
+					info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(originalNameBuf).data;
+				info.name = nameBuf.Equals(info.originalName, false) ? info.originalName : g_mappedFileTable.m_memoryBlock.Strdup(nameBuf).data;
+				info.isFileMap = isFileMap;
+				info.trueFileMapHandle = mapping;
 				info.lastDesiredAccess |= (u32)AccessFlag_Write;
 				infoPtr = &info;
+				closeName = info.name;
 			}
 
-			// Insert into g_fileHandles[fd] with a fresh FileObject. The
+			// Insert into g_fileHandles[fd] with a FileObject. The
 			// closeId carries the host's m_activeFiles slot; the eventual
 			// exit-time flush in this process will Rpc_UpdateCloseHandle it
 			// with the real fstat size.
@@ -1536,16 +1739,35 @@ namespace uba
 					continue;
 				}
 				DetouredHandle& h = insres.first->second;
-				auto fo = new FileObject();
-				fo->closeId = (u32)closeId;
-				fo->fileInfo = infoPtr;
-				fo->desiredAccess = (u32)AccessFlag_Write;
-				fo->refCount = 1;
+
+				// Dup'd fds share one closeId, and the session finalizes it once
+				FileObject* fo = nullptr;
+				for (auto& kv : g_fileHandles)
+				{
+					if (kv.second.fileObject && kv.second.fileObject->closeId == closeId)
+					{
+						fo = kv.second.fileObject;
+						break;
+					}
+				}
+				if (fo)
+					++fo->refCount;
+				else
+				{
+					fo = new FileObject();
+					fo->closeId = (u32)closeId;
+					fo->fileInfo = infoPtr;
+					fo->desiredAccess = (u32)AccessFlag_Write;
+					fo->refCount = 1;
+					fo->closeName = closeName;
+					fo->closeIsFileMap = isFileMap;
+					fo->closeMapping = mapping;
+				}
 				h.fileObject = fo;
 			}
 
 			DEBUG_LOG(TC("[inherit] fd=%llu closeId=%llu path=%s"),
-				(unsigned long long)fd, (unsigned long long)closeId, nameBuf.data);
+				(unsigned long long)fd, (unsigned long long)closeId, originalNameBuf.data);
 			++adopted;
 		}
 		return adopted;
@@ -1765,6 +1987,14 @@ namespace uba
 	//   dup / dup2 / F_DUPFD  -> false (kernel clears CLOEXEC); dup3(O_CLOEXEC) / F_DUPFD_CLOEXEC -> true.
 	inline void DuplicateFd(int oldFd, int newFd, bool newCloexec)
 	{
+		// dup2/dup3 may atomically close and replace UBA's retained communication fd. Never
+		// leave its numeric value live: a later fork must fail instead of mapping the new object.
+		if (newFd == g_comFd && oldFd != newFd)
+		{
+			g_comFd = -1;
+			g_comMappingHandle = 0;
+		}
+
 		SCOPED_WRITE_LOCK(g_fileHandlesLock, lock);
 		auto findIt = g_fileHandles.find(oldFd);
 		if (findIt == g_fileHandles.end())
@@ -1788,6 +2018,11 @@ namespace uba
 			{
 				TimerScope ts(g_kernelStats.closeFile);
 				int res = trueClose();
+				if (res == 0 && fd == g_comFd)
+				{
+					g_comFd = -1;
+					g_comMappingHandle = 0;
+				}
 				DEBUG_LOG_TRUE(funcName, "(%i) -> %i", fd, res);
 				return res;
 			};
@@ -1824,7 +2059,8 @@ namespace uba
 				funcName, fd, fo->fileInfo->name ? fo->fileInfo->name : "<null>");
 		}
 
-		if (!fo->closeId)
+		UBA_ASSERTF(!fo->closeId || fo->fileInfo, "%s: fd=%i has a closeId but no fileInfo, Rpc_UpdateCloseHandle will be skipped", funcName, fd);
+		if (!fo->closeId || !fo->fileInfo)
 			return runClose();
 
 		// Snapshot the file metadata BEFORE closing the original fd so any
@@ -1840,14 +2076,15 @@ namespace uba
 		int closeErrno = (res < 0) ? errno : 0;
 
 		FileInfo& fi = *fo->fileInfo;
-		const tchar* path = fi.name;
+		const tchar* path = GetCloseName(*fo);
 		fi.created = true; // TODO: Should be set earlier
 		fi.size = fileSize;
 
 		DEBUG_LOG_TRUE(funcName, "(%i) Size: %llu -> %i", fd, fileSize, res);
 		(void)snapOk;
 
-		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), SharedMemoryHandle{}, fileSize, lastWritten, attributes, true);
+		SharedMemoryHandle memoryHandle = GetCloseMapping(*fo, attributes);
+		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, lastWritten, attributes, true, fi.fileNameKey);
 		if (res < 0)
 			errno = closeErrno; // preserve close()'s errno across Rpc_UpdateCloseHandle
 		return res;
@@ -1943,7 +2180,7 @@ namespace uba
 		DevirtualizePath(fixedFile);
 		StringKey key = ToFilenameKey(fixedFile);
 		DirectoryTableEntryInformation info;
-		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false, (flags & AT_SYMLINK_NOFOLLOW) == 0))
 		{
 			DEBUG_LOG_DETOURED(funcName, "%s (-> %s) -> 0 (DIRTABLE exists)", path, fixedFile.data);
 			return 0;
@@ -1990,7 +2227,7 @@ namespace uba
 		DevirtualizePath(fixedFile);
 		StringKey key = ToFilenameKey(fixedFile);
 		DirectoryTableEntryInformation info;
-		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false, (flags & AT_SYMLINK_NOFOLLOW) == 0))
 		{
 			SharedStatxFromEntry(sxOut, info);
 			DEBUG_LOG_DETOURED(funcName, "%s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)",
@@ -2004,7 +2241,7 @@ namespace uba
 	}
 #endif
 
-	// followSymlink unused — Rpc_GetEntryInformation resolves chains. Kept for symmetry with libc API.
+	// Preserve lstat/newfstatat's leaf-symlink semantics in the directory-table lookup.
 	inline int SharedStatPath(const char* funcName, const char* path, struct stat* sbOut, bool followSymlink)
 	{
 		int flags = followSymlink ? 0 : AT_SYMLINK_NOFOLLOW;
@@ -2026,7 +2263,7 @@ namespace uba
 
 		StringKey key = ToFilenameKey(fixedFile);
 		DirectoryTableEntryInformation info;
-		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false, followSymlink))
 		{
 			SynthStatFromEntry(sbOut, info);
 			DEBUG_LOG_DETOURED(funcName, "%s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)",

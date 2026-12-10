@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "MVVMBlueprintFunctionReference.h"
 #include "MVVMPropertyPath.h"
 
 #include "MVVMBlueprintPin.generated.h"
@@ -71,6 +73,10 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "MVVM")
 	FMVVMBlueprintPropertyPath Path;
+
+	/** Conversion function whose result feeds this pin. Its arguments are the pins whose id is prefixed by this pin id. */
+	UPROPERTY(VisibleAnywhere, Category = "MVVM")
+	FMVVMBlueprintFunctionReference ConversionFunction;
 
 	/** Default value for this pin (used if the pin has no connections), stored as a string */
 	UPROPERTY(VisibleAnywhere, Category = "MVVM")
@@ -145,12 +151,25 @@ public:
 		return Path;
 	}
 
+	/** Are we using a nested conversion function. */
+	bool UsedConversionFunctionAsValue() const
+	{
+		return !bSplit && ConversionFunction.GetType() != EMVVMBlueprintFunctionReferenceType::None;
+	}
+
+	/** Get the nested conversion function used by this pin. */
+	const FMVVMBlueprintFunctionReference& GetConversionFunction() const
+	{
+		return ConversionFunction;
+	}
+
 	UE_API FString GetValueAsString(const UClass* SelfContext) const;
 
 	UE_API void SetDefaultValue(UObject* Value);
 	UE_API void SetDefaultValue(const FText& Value);
 	UE_API void SetDefaultValue(const FString& Value);
 	UE_API void SetPath(const FMVVMBlueprintPropertyPath& Value);
+	UE_API void SetConversionFunction(const FMVVMBlueprintFunctionReference& Value);
 
 public:
 	UE_API void PostSerialize(const FArchive& Ar);
@@ -165,6 +184,9 @@ public:
 	UE_API UEdGraphPin* FindGraphPin(const UEdGraph* Graph) const;
 
 	UE_API void Reset();
+
+private:
+	static void AddMissingPins(UBlueprint* Blueprint, const UEdGraphNode* GraphNode, const TSet<const UEdGraphPin*>& KnownPins, TArray<FMVVMBlueprintPin>& OutMissingPins);
 };
 
 template<>

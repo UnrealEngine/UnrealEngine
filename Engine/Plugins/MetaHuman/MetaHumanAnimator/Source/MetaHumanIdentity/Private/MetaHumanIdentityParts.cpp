@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityLog.h"
 #include "MetaHumanIdentityPromotedFrames.h"
@@ -1665,6 +1666,12 @@ bool UMetaHumanIdentityFace::IsAsyncPredictiveSolverTrainingCancelling() const
 	return CurrentPredictiveSolversTask && CurrentPredictiveSolversTask->WasCancelled();
 }
 
+bool UMetaHumanIdentityFace::IsAsyncPredictiveSolverTrainingPending() const
+{
+	// The completion callback clears the task, so it is set until the callback has run.
+	return CurrentPredictiveSolversTask != nullptr;
+}
+
 void UMetaHumanIdentityFace::CancelAsyncPredictiveSolverTraining()
 {
 	if (IsAsyncPredictiveSolverTrainingActive())
@@ -2489,7 +2496,34 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 											{ CombineFrameNameAndCameraViewName(GetFrameNameForConforming(ContourDataFramesFrontFirst[0], 0), DepthSuffix), FloatData }
 										};
 
-										if (!OutConformer.SetDepthInputData(ActiveFrameWithData, DepthMaps))
+										float DepthThreshold;
+										if (InPose->bAutoDepthThreshold)
+										{
+											const bool bIsIPhone = FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::iPhone11OrEarlier ||
+												FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::iPhone12 ||
+												FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::iPhone13 ||
+												FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::iPhone14OrLater ||
+												FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::OtheriOSDevice;
+
+											if (bIsIPhone)
+											{
+												DepthThreshold = 80; // Historic value for iphone captured data, was previously hardwired into titan
+												
+												UE_LOGF(LogMetaHumanIdentity, Display, "iPhone captured data detected");
+											}
+											else
+											{
+												DepthThreshold = MAX_FLT; // Dont apply any depth thresholding
+
+												UE_LOGF(LogMetaHumanIdentity, Display, "Non-iPhone captured data detected");
+											}
+										}
+										else
+										{
+											DepthThreshold = InPose->DepthThreshold;
+										}
+
+										if (!OutConformer.SetDepthInputData(ActiveFrameWithData, DepthMaps, DepthThreshold))
 										{
 											return false;
 										}

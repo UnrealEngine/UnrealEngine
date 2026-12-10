@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Variables/RigVMDispatch_CallObjectAccessorFunction.h"
 #include "RigVMCore/RigVMStruct.h"
@@ -19,7 +20,11 @@ FName FRigVMDispatch_CallObjectAccessorFunctionBase::GetArgumentNameForOperandIn
 		FunctionName,
 		ValueName,
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	// NAME_None, not an assert: InTotalOperands comes from bytecode and ValidateOperandTypes_NoLock reports a mismatch.
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= (int32)UE_ARRAY_COUNT(ArgumentNames))
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 

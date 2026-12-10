@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanRHI.cpp: Vulkan device RHI implementation.
@@ -123,6 +124,7 @@ static TAutoConsoleVariable<bool> GCVarVulkanSupportsDedicatedSRVGraphicsNonPixe
 	ECVF_ReadOnly
 );
 
+extern int32 GVulkanNumFramesToWaitForResourceDelete;
 extern TAutoConsoleVariable<int32> GVulkanRayTracingCVar;
 
 // All the graphic shader stages supported by the VkDevice (VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, etc)
@@ -931,7 +933,7 @@ void FVulkanDynamicRHI::InitInstance()
 		// Use this compatibility mode avoid known issues at launch time with latest drivers at the time of release 5.8.
 		// This will disable ray tracing with proprietary driver and older MESA versions
 		const bool bUseAMDCompatibilityMode = GVulkanAMDCompatibilityMode && (Device->GetVendorId() == EGpuVendorId::Amd);
-		if (GVulkanAMDCompatibilityMode)
+		if (bUseAMDCompatibilityMode)
 		{
 			// Disable ray tracing if driver doesn't support acceleration structures in the mutable descriptor set
 			if (GRHISupportsRayTracing && !Device->GetBindlessDescriptorManager()->SupportsBindlessAccelerationStructures())
@@ -993,6 +995,10 @@ void FVulkanDynamicRHI::InitInstance()
 		//#todo-rco: Add newer Nvidia also
 		GSupportsEfficientAsyncCompute = Device->HasAsyncComputeQueue();
 		UE_LOGF(LogVulkanRHI, Display, "Vulkan Async Compute has been %s.", GSupportsEfficientAsyncCompute ? "ENABLED" : "DISABLED");
+
+		// Set after the vendor compatibility checks above, which can still disable ray tracing shaders.
+		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = GRHISupportsRayTracingShaders && Device->HasAsyncComputeQueue();
+		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect = GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && GRHIGlobals.RayTracing.SupportsDispatchIndirect;
 
 		GSupportsVolumeTextureRendering = FVulkanPlatform::SupportsVolumeTextureRendering();
 
@@ -1194,7 +1200,13 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 		Context.Device.GetStagingManager().ProcessPendingFree(false, true);
 		Context.Device.GetMemoryManager().ReleaseFreedPages(Contexts);
-		Context.Device.GetDeferredDeletionQueue().ReleaseResources();
+
+		// If there is a frame delay, there is not point in processing the queue multiple times per frame
+		// in RHIProcessDeleteQueue, once per frame in RHIEndFrame is enough.
+		if (GVulkanNumFramesToWaitForResourceDelete > 0)
+		{
+			Context.Device.GetDeferredDeletionQueue().ReleaseResources();
+		}
 
 		if (UseVulkanDescriptorCache())
 		{
@@ -1709,6 +1721,17 @@ uint64 FVulkanDynamicRHI::RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat 
 	return Limits.minTexelBufferOffsetAlignment;
 }
 
+void FVulkanDynamicRHI::RHIProcessDeleteQueue()
+{
+	// If there is a frame delay, there is not point in processing the queue multiple times per frame
+	// in RHIProcessDeleteQueue, once per frame in RHIEndFrame is enough.
+	if (GVulkanNumFramesToWaitForResourceDelete == 0)
+	{
+		constexpr bool bDeleteImmediately = false;
+		Device->GetDeferredDeletionQueue().ReleaseResources(bDeleteImmediately);
+	}
+}
+
 FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromResource(EPixelFormat Format, uint32 SizeX, uint32 SizeY, uint32 NumMips, uint32 NumSamples, VkImage Resource, ETextureCreateFlags Flags, const FClearValueBinding& ClearValueBinding, const FVulkanRHIExternalImageDeleteCallbackInfo& ExternalImageDeleteCallbackInfo)
 {
 	const FRHITextureCreateDesc Desc =
@@ -1725,6 +1748,11 @@ FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromResource(EPixelFormat Fo
 #if PLATFORM_ANDROID
 FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromAndroidHardwareBuffer(AHardwareBuffer* HardwareBuffer)
 {
+	return RHICreateTexture2DFromAndroidHardwareBuffer(HardwareBuffer, PF_Unknown, ETextureCreateFlags::External);
+}
+
+FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromAndroidHardwareBuffer(AHardwareBuffer* HardwareBuffer, EPixelFormat Format, ETextureCreateFlags Flags)
+{
 	check(HardwareBuffer);
 
 	AHardwareBuffer_Desc HardwareBufferDesc;
@@ -1732,8 +1760,8 @@ FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromAndroidHardwareBuffer(AH
 	check((HardwareBufferDesc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) != 0);
 
 	const FRHITextureCreateDesc Desc =
-		FRHITextureCreateDesc::Create2D(TEXT("VulkanTexture2DFromAndroidHardwareBuffer"), HardwareBufferDesc.width, HardwareBufferDesc.height, PF_Unknown)
-		.SetFlags(ETextureCreateFlags::External)
+		FRHITextureCreateDesc::Create2D(TEXT("VulkanTexture2DFromAndroidHardwareBuffer"), HardwareBufferDesc.width, HardwareBufferDesc.height, Format)
+		.SetFlags(Flags)
 		.DetermineInititialState();
 
 	return new FVulkanTexture(*Device, Desc, HardwareBufferDesc, HardwareBuffer);
@@ -1798,7 +1826,7 @@ FVulkanRenderPass::~FVulkanRenderPass()
 {
 	DEC_DWORD_STAT(STAT_VulkanNumRenderPasses);
 
-	Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::RenderPass, RenderPass);
+	Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::RenderPass, RenderPass);
 	RenderPass = VK_NULL_HANDLE;
 }
 

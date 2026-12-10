@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * TranslucencyVolumeInjectionCommon.ush: Common functions for calculating lighting in a volume to use on translucency
@@ -8,6 +9,38 @@
 
 #include "Common.ush"
 #include "SHCommon.ush"
+#include "TranslucencyVolumeEncoding.ush"
+#include "ComputeShaderUtils.ush"
+#include "LightGridCommon.ush"
+
+uint PackTranslucencyVolumeVoxelCoord(uint3 VolumeCoord)
+{
+	return VolumeCoord.x | (VolumeCoord.y << 10) | (VolumeCoord.z << 20);
+}
+
+uint3 UnpackTranslucencyVolumeVoxelCoord(uint PackedVolumeCoord)
+{
+	return uint3(PackedVolumeCoord & 0x3FF, (PackedVolumeCoord >> 10) & 0x3FF, (PackedVolumeCoord >> 20) & 0x3FF);
+}
+
+bool LoadTranslucencyVolumeMarkedVoxelCoord(StructuredBuffer<uint> VoxelAllocator, StructuredBuffer<uint> VoxelData, uint3 GroupId, uint GroupIndex, uint ThreadGroupSize, out uint3 OutVolumeCoord)
+{
+	OutVolumeCoord = 0;
+
+	const uint VoxelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, ThreadGroupSize);
+	if (VoxelIndex >= VoxelAllocator[0])
+	{
+		return false;
+	}
+
+	OutVolumeCoord = UnpackTranslucencyVolumeVoxelCoord(VoxelData[VoxelIndex]);
+	return true;
+}
+
+float3 GetTranslatedWorldPositionFromVolumeCoord(uint3 VolumeCoord, uint VolumeCascadeIndex)
+{
+	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + (VolumeCoord + 0.5f) * View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
+}
 
 float3 GetTranslatedWorldPositionForLighting(float3 TranslatedWorldPosition, float3 NormalizedLightVector, uint VolumeCascadeIndex)
 {
@@ -51,14 +84,50 @@ void AccumulateSHLighting(
 	inout float4 OutColor0,
 	inout float4 OutColor1)
 {
-	FTwoBandSHVectorRGB SHLighting = MulSH(SHBasisFunction(NormalizedLightVector), Lighting);
+	float3 Ambient;
+	float3 Directional;
+	EncodeTranslucencyVolumeSH(MulSH(SHBasisFunction(NormalizedLightVector), Lighting), Ambient, Directional);
 
 	// Directional light contribution in w
-	OutColor0 += float4(SHLighting.R.V.x, SHLighting.G.V.x, SHLighting.B.V.x, DirectionalLightContribution);
+	OutColor0 += float4(Ambient, DirectionalLightContribution);
+	OutColor1 += float4(Directional, 0);
+}
 
-	float3 LuminanceWeights = LuminanceFactors();
-	float3 Coefficient0 = float3(SHLighting.R.V.y, SHLighting.G.V.y, SHLighting.B.V.y);
-	float3 Coefficient1 = float3(SHLighting.R.V.z, SHLighting.G.V.z, SHLighting.B.V.z);
-	float3 Coefficient2 = float3(SHLighting.R.V.w, SHLighting.G.V.w, SHLighting.B.V.w);
-	OutColor1 += float4(dot(Coefficient0, LuminanceWeights), dot(Coefficient1, LuminanceWeights), dot(Coefficient2, LuminanceWeights), 0);
+// Fallback to unshadowed lighting outside of the Translucency Lighting Volume
+void ApplyTranslucencyVolumeFallbackLighting(uint3 VolumeCoord, uint VolumeCascadeIndex, bool bInsideSourceVolume, inout float4 Ambient, inout float4 Directional)
+{
+	if (VolumeCascadeIndex != 1)
+	{
+		return;
+	}
+
+	const float FinalLerpFactor = bInsideSourceVolume ? GetBorderLerpFactor(VolumeCoord, VolumeCascadeIndex) : 0.0f;
+
+	if (FinalLerpFactor < 1.0f)
+	{
+		float4 FallbackAmbient = 0.0f;
+		float4 FallbackDirectional = 0.0f;
+
+		for (uint DirectionalLightIndex = ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
+		{
+			const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
+			const FForwardLightData ForwardLightData = GetForwardLightData(LightIndex, /*EyeIndex*/ 0);
+			checkSlow(UnpackIsHandledByMegaLights(ForwardLightData));
+
+			if (!UnpackAffectsTranslucentLighting(ForwardLightData))
+			{
+				continue;
+			}
+
+			FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
+			LightData.bRadialLight = false;
+			LightData.bInverseSquared = false;
+
+			const float3 Lighting = LightData.Color / PI;
+			AccumulateSHLighting(LightData.Direction, Lighting, /*DirectionalLightContribution*/ 1.0f, FallbackAmbient, FallbackDirectional);
+		}
+
+		Ambient = lerp(FallbackAmbient, Ambient, FinalLerpFactor);
+		Directional = lerp(FallbackDirectional, Directional, FinalLerpFactor);
+	}
 }

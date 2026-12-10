@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassEntityTestTypes.h"
 #include "MassEntityManager.h"
@@ -8,6 +9,8 @@
 #include "Engine/World.h"
 #include "MassProcessingContext.h"
 
+std::atomic<int32> FTestFragment_CopyProbe::CopyCount{0};
+std::atomic<int32> FTestFragment_CopyProbe::MoveCount{0};
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
@@ -165,10 +168,12 @@ namespace UE::Mass::Testing
 //----------------------------------------------------------------------//
 // FMassTestPhaseTickTask
 //----------------------------------------------------------------------//
-FMassTestPhaseTickTask::FMassTestPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime)
+FMassTestPhaseTickTask::FMassTestPhaseTickTask(const TSharedRef<FMassProcessingPhaseManager>& InPhaseManager, const EMassProcessingPhase InPhase, const float InDeltaTime
+	, const ENamedThreads::Type InDesiredThread)
 	: PhaseManager(InPhaseManager)
 	, Phase(InPhase)
 	, DeltaTime(InDeltaTime)
+	, DesiredThread(InDesiredThread)
 {
 }
 
@@ -177,9 +182,9 @@ TStatId FMassTestPhaseTickTask::GetStatId()
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FMassTestPhaseTickTask, STATGROUP_TaskGraphTasks);
 }
 
-ENamedThreads::Type FMassTestPhaseTickTask::GetDesiredThread()
-{ 
-	return ENamedThreads::GameThread; 
+ENamedThreads::Type FMassTestPhaseTickTask::GetDesiredThread() const
+{
+	return DesiredThread;
 }
 
 ESubsequentsMode::Type FMassTestPhaseTickTask::GetSubsequentsMode()
@@ -190,12 +195,12 @@ ESubsequentsMode::Type FMassTestPhaseTickTask::GetSubsequentsMode()
 void FMassTestPhaseTickTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMassTestPhaseTickTask);
-	PhaseManager->TriggerPhase(Phase, DeltaTime, MyCompletionGraphEvent);
+	PhaseManager->TriggerPhase(Phase, DeltaTime, MyCompletionGraphEvent, CurrentThread);
 }
 
 
 //----------------------------------------------------------------------//
-// FMassTestPhaseTickTask
+// FMassTestProcessingPhaseManager
 //----------------------------------------------------------------------//
 void FMassTestProcessingPhaseManager::Start(const TSharedPtr<FMassEntityManager>& InEntityManager)
 {

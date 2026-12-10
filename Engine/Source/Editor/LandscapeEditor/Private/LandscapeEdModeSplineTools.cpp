@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "EngineDefines.h"
@@ -6,6 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "InputCoreTypes.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "CollisionQueryParams.h"
 #include "Components/MeshComponent.h"
@@ -1733,9 +1735,18 @@ public:
 
 	void OnUndo()
 	{
-		if (EdMode && EdMode->CurrentToolMode && EdMode->CurrentToolMode->CurrentToolName == "Splines" && SplineSelection)
+		if (EdMode && EdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Splines) && SplineSelection)
 		{
 			SplineSelection->UpdatePropertiesWindows();
+		}
+	}
+
+	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+	{
+		if (SplineSelection && (World == EdMode->GetWorld()))
+		{
+			SplineSelection->ResetNavigationPath();
+			SplineSelection->ClearSelection();
 		}
 	}
 
@@ -1754,10 +1765,14 @@ public:
 				}
 			});
 		}
+
+		FWorldDelegates::OnWorldCleanup.AddRaw(this, &FLandscapeToolSplines::OnWorldCleanup);
 	}
 
 	virtual void ExitTool() override
 	{
+		FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+
 		SplineSelection->UpdatePropertiesWindows();
 
 		for (const FLandscapeListInfo& Info : EdMode->GetLandscapeList())

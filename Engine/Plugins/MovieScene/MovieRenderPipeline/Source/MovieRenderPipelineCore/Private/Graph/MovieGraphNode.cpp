@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphNode.h"
 
+#include "Graph/IMovieGraphEditorBridge.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphValueContainer.h"
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "UObject/TextProperty.h"
 
@@ -10,6 +13,73 @@
 
 FName UMovieGraphNode::GlobalsPinName = FName("Globals");
 FString UMovieGraphNode::GlobalsPinNameString = FString("Globals");
+
+namespace
+{
+	constexpr TCHAR OverridePropertyPrefix[] = TEXT("bOverride_");
+	constexpr int32 OverridePropertyPrefixLength = UE_ARRAY_COUNT(OverridePropertyPrefix) - 1;
+
+	bool AreDynamicPropertyTypesEquivalent(const FPropertyBagPropertyDesc& First, const FPropertyBagPropertyDesc& Second)
+	{
+		// CompatibleType() is directional for object properties, so both directions are required to detect an actual
+		// schema match rather than merely an assignable value.
+		return First.CompatibleType(Second) && Second.CompatibleType(First);
+	}
+
+	/**
+	 * Returns properties whose existing values can be copied into the desired schema. Type-changed value properties
+	 * and their paired override flags are excluded so both reset together.
+	 */
+	TArray<FName> GetDynamicPropertyNamesToMigrate(
+		const UPropertyBag& ExistingPropertyBag,
+		const TConstArrayView<FPropertyBagPropertyDesc> DesiredDynamicProperties)
+	{
+		TSet<FName> PropertiesToReset;
+		for (const FPropertyBagPropertyDesc& Desc : DesiredDynamicProperties)
+		{
+			const FString PropertyName = Desc.Name.ToString();
+			if (PropertyName.StartsWith(OverridePropertyPrefix))
+			{
+				continue;
+			}
+
+			if (const FPropertyBagPropertyDesc* ExistingDesc = ExistingPropertyBag.FindPropertyDescByName(Desc.Name))
+			{
+				if (!AreDynamicPropertyTypesEquivalent(*ExistingDesc, Desc))
+				{
+					// A new schema invalidates both the stored value and its paired override state.
+					PropertiesToReset.Add(Desc.Name);
+				}
+			}
+		}
+
+		TArray<FName> PropertiesToMigrate;
+		PropertiesToMigrate.Reserve(DesiredDynamicProperties.Num());
+		for (const FPropertyBagPropertyDesc& Desc : DesiredDynamicProperties)
+		{
+			const FPropertyBagPropertyDesc* ExistingDesc = ExistingPropertyBag.FindPropertyDescByName(Desc.Name);
+			if (!ExistingDesc || !AreDynamicPropertyTypesEquivalent(*ExistingDesc, Desc))
+			{
+				continue;
+			}
+
+			const FString PropertyName = Desc.Name.ToString();
+			if (PropertyName.StartsWith(OverridePropertyPrefix))
+			{
+				const FName ValuePropertyName(PropertyName.RightChop(OverridePropertyPrefixLength));
+				if (PropertiesToReset.Contains(ValuePropertyName))
+				{
+					continue;
+				}
+			}
+
+			// Preserve values and override state for properties whose schema did not change.
+			PropertiesToMigrate.Add(Desc.Name);
+		}
+
+		return PropertiesToMigrate;
+	}
+}
 
 namespace UE::MovieGraph::Private
 {
@@ -209,6 +279,16 @@ bool UMovieGraphNode::GetCustomPromotionDefaultValue(const FMovieGraphPropertyIn
 	return false;
 }
 
+bool UMovieGraphNode::CanAdoptPinType(const UMovieGraphPin* InPin) const
+{
+	return false;
+}
+
+bool UMovieGraphNode::AdoptPinType(const UMovieGraphPin* InPin)
+{
+	return false;
+}
+
 TArray<const FProperty*> UMovieGraphNode::GetAllOverrideableProperties() const
 {
 	TArray<const FProperty*> AllProperties;
@@ -225,7 +305,18 @@ TArray<const FProperty*> UMovieGraphNode::GetAllOverrideableProperties() const
 	{
 		for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
 		{
-			if (FindOverridePropertyForDynamicProperty(Desc.Name))
+			const FString StoragePropertyName = Desc.Name.ToString();
+			if (StoragePropertyName.StartsWith(OverridePropertyPrefix))
+			{
+				const FName ValueStorageName(StoragePropertyName.RightChop(OverridePropertyPrefixLength));
+				if (PropertyBag->FindPropertyDescByName(ValueStorageName))
+				{
+					// Override flags describe their paired value property; they are not themselves overrideable values.
+					continue;
+				}
+			}
+
+			if (FindOverridePropertyForDynamicProperty(GetDynamicPropertyExposedName(Desc.Name)))
 			{
 				AllProperties.Add(Desc.CachedProperty);
 			}
@@ -321,6 +412,24 @@ void UMovieGraphNode::UpdateDynamicProperties()
 {
 	TArray<FPropertyBagPropertyDesc> DesiredDynamicProperties = GetDynamicPropertyDescriptions();
 
+	// Dynamic property descriptions intentionally use user-facing names because other callers use them for pins and
+	// node-level APIs, but the property bag may require storage-safe names. Convert both the value and its paired
+	// bOverride_ property at this boundary while preserving the prefix used to associate the two properties.
+	for (FPropertyBagPropertyDesc& Desc : DesiredDynamicProperties)
+	{
+		const FString ExposedName = Desc.Name.ToString();
+		if (ExposedName.StartsWith(OverridePropertyPrefix))
+		{
+			const FName ValueStorageOrExposedName(ExposedName.RightChop(OverridePropertyPrefixLength));
+			const FName ValueExposedName = GetDynamicPropertyExposedName(ValueStorageOrExposedName);
+			Desc.Name = FName(FString(OverridePropertyPrefix) + GetDynamicPropertyStorageName(ValueExposedName).ToString());
+		}
+		else
+		{
+			Desc.Name = GetDynamicPropertyStorageName(Desc.Name);
+		}
+	}
+
 	// Check to see if we need to remake our property bag
 	bool bHasAllProperties = DynamicProperties.GetNumPropertiesInBag() == DesiredDynamicProperties.Num();
 	if (bHasAllProperties)
@@ -329,8 +438,8 @@ void UMovieGraphNode::UpdateDynamicProperties()
 		// check, which is to see if every property in the desired list is already inside the property bag.
 		for (const FPropertyBagPropertyDesc& Desc : DesiredDynamicProperties)
 		{
-			bool bBagContainsProperty = DynamicProperties.FindPropertyDescByName(Desc.Name) != nullptr;
-			if (!bBagContainsProperty)
+			const FPropertyBagPropertyDesc* ExistingDesc = DynamicProperties.FindPropertyDescByName(Desc.Name);
+			if (!ExistingDesc || !AreDynamicPropertyTypesEquivalent(*ExistingDesc, Desc))
 			{
 				bHasAllProperties = false;
 				break;
@@ -342,10 +451,16 @@ void UMovieGraphNode::UpdateDynamicProperties()
 	// layout, and then we have to migrate the existing bag over (so existing, matching, values stay).
 	if (!bHasAllProperties)
 	{
+		TArray<FName> PropertiesToMigrate;
+		if (const UPropertyBag* ExistingPropertyBag = DynamicProperties.GetPropertyBagStruct())
+		{
+			PropertiesToMigrate = GetDynamicPropertyNamesToMigrate(*ExistingPropertyBag, DesiredDynamicProperties);
+		}
+
 		FInstancedPropertyBag NewPropertyBag;
 		NewPropertyBag.AddProperties(DesiredDynamicProperties);
-
-		DynamicProperties.MigrateToNewBagInstance(NewPropertyBag);
+		NewPropertyBag.CopyMatchingValuesByName(DynamicProperties, TConstArrayView<FName>(PropertiesToMigrate));
+		DynamicProperties = MoveTemp(NewPropertyBag);
 	}
 }
 
@@ -435,7 +550,17 @@ bool UMovieGraphNode::CanBeDisabled() const
 
 void UMovieGraphNode::SetDisabled(const bool bNewDisableState)
 {
+	if (bIsDisabled == bNewDisableState)
+	{
+		return;
+	}
+
+	Modify();
 	bIsDisabled = bNewDisableState;
+
+#if WITH_EDITOR
+	OnNodePresentationChangedDelegate.Broadcast(this);
+#endif
 }
 
 bool UMovieGraphNode::IsDisabled() const
@@ -450,6 +575,77 @@ bool UMovieGraphNode::GetNodeValidationErrors(const FName& InBranchName, const U
 }
 
 #if WITH_EDITOR
+void UMovieGraphNode::SetNodePosX(const int32 InNodePosX)
+{
+	if (NodePosX != InNodePosX)
+	{
+		Modify();
+		NodePosX = InNodePosX;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetNodePosY(const int32 InNodePosY)
+{
+	if (NodePosY != InNodePosY)
+	{
+		Modify();
+		NodePosY = InNodePosY;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetNodeComment(const FString& InNodeComment)
+{
+	// Case-sensitive, so a change in case alone still counts as an edit
+	if (!NodeComment.Equals(InNodeComment, ESearchCase::CaseSensitive))
+	{
+		Modify();
+		NodeComment = InNodeComment;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetIsCommentBubblePinned(const uint8 bIsPinned)
+{
+	// Normalized because assigning any value other than 0 or 1 to the bitfield would truncate it
+	const bool bNewIsPinned = bIsPinned != 0;
+	if (bIsCommentBubblePinned != bNewIsPinned)
+	{
+		Modify();
+		bIsCommentBubblePinned = bNewIsPinned;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetIsCommentBubbleVisible(uint8 bIsVisible)
+{
+	// Normalized because assigning any value other than 0 or 1 to the bitfield would truncate it
+	const bool bNewIsVisible = bIsVisible != 0;
+	if (bIsCommentBubbleVisible != bNewIsVisible)
+	{
+		Modify();
+		bIsCommentBubbleVisible = bNewIsVisible;
+		OnNodePresentationChangedDelegate.Broadcast(this);
+	}
+}
+
+void UMovieGraphNode::SetCommentBubblePinned(const bool bInIsPinned)
+{
+	if (UE::MovieGraph::Private::CheckGraphIsWritableForScript(GetGraph(), __FUNCTION__))
+	{
+		SetIsCommentBubblePinned(bInIsPinned);
+	}
+}
+
+void UMovieGraphNode::SetCommentBubbleVisible(const bool bInIsVisible)
+{
+	if (UE::MovieGraph::Private::CheckGraphIsWritableForScript(GetGraph(), __FUNCTION__))
+	{
+		SetIsCommentBubbleVisible(bInIsVisible);
+	}
+}
+
 FLinearColor UMovieGraphNode::GetNodeTitleColor() const
 {
 	return FLinearColor::Black;
@@ -483,14 +679,23 @@ void UMovieGraphNode::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 	RegisterDelegates();
 }
 
+void UMovieGraphNode::PostEditImport()
+{
+	Super::PostEditImport();
+
+	// Text import is how the editor pastes nodes, and the paste buffer carries the source's GUID. Nodes such as SetCVarValue use the
+	// GUID as their identity when the graph is flattened, so a pasted node needs its own.
+	CreateNewGuid();
+}
+
 bool UMovieGraphNode::SetDynamicPropertyValue(const FName PropertyName, const FString& InNewValue)
 {
-	return DynamicProperties.SetValueSerializedString(PropertyName, InNewValue) == EPropertyBagResult::Success;
+	return DynamicProperties.SetValueSerializedString(GetDynamicPropertyStorageName(PropertyName), InNewValue) == EPropertyBagResult::Success;
 }
 
 bool UMovieGraphNode::GetDynamicPropertyValue(const FName PropertyName, FString& OutValue)
 {
-	const TValueOrError<FString, EPropertyBagResult> Result = DynamicProperties.GetValueSerializedString(PropertyName);
+	const TValueOrError<FString, EPropertyBagResult> Result = DynamicProperties.GetValueSerializedString(GetDynamicPropertyStorageName(PropertyName));
 	if (Result.IsValid())
 	{
 		OutValue = Result.GetValue();
@@ -514,7 +719,7 @@ UMovieGraphMutableValueView* UMovieGraphNode::GetDynamicPropertiesView() const
 
 const FBoolProperty* UMovieGraphNode::FindOverridePropertyForDynamicProperty(const FName& InPropertyName) const
 {
-	const FString OverridePropertyName = FString::Printf(TEXT("bOverride_%s"), *InPropertyName.ToString());
+	const FString OverridePropertyName = FString(OverridePropertyPrefix) + GetDynamicPropertyStorageName(InPropertyName).ToString();
 	const FPropertyBagPropertyDesc* Desc = DynamicProperties.FindPropertyDescByName(FName(OverridePropertyName));
 
 	if (!Desc)
@@ -609,6 +814,24 @@ TArray<FMovieGraphPropertyInfo> UMovieGraphNode::GetOverrideablePropertyInfo() c
 	return OverrideableProperties;
 }
 
+bool UMovieGraphNode::ResolveValueForOutputPin(const FName& InPinName, const FMovieGraphEvaluationContext& InContext, FString& OutResolvedValue) const
+{
+	TObjectPtr<UMovieGraphValueContainer> ValueContainer;
+	if (GetResolvedValueForOutputPin(InPinName, &InContext.UserContext, ValueContainer))
+	{
+		if (!ValueContainer)
+		{
+			return false;
+		}
+
+		OutResolvedValue = ValueContainer->GetValueSerializedString();
+		return true;
+	}
+
+	OutResolvedValue = GetResolvedValueForOutputPin(InPinName, &InContext.UserContext);
+	return !OutResolvedValue.IsEmpty();
+}
+
 TArray<UMovieGraphPin*> UMovieGraphNode::EvaluatePinsToFollow(FMovieGraphEvaluationContext& InContext) const
 {
 	TArray<UMovieGraphPin*> PinsToFollow;
@@ -661,6 +884,11 @@ TArray<UMovieGraphPin*> UMovieGraphNode::EvaluatePinsToFollow(FMovieGraphEvaluat
 	}
 	
 	return PinsToFollow;
+}
+
+void UMovieGraphNode::CreateNewGuid()
+{
+	Guid = FGuid::NewGuid();
 }
 
 TArray<FMovieGraphPinProperties> UMovieGraphSettingNode::GetInputPinProperties() const

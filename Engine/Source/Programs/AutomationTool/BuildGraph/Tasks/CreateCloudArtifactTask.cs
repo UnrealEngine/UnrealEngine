@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -14,6 +15,7 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Utilities;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
@@ -120,10 +122,22 @@ namespace AutomationTool.Tasks
 		public string Files { get; set; } = null!;
 
 		/// <summary>
-		/// Files to include in the symbols artifact.
+		/// Files to include in the symbols build part.
 		/// </summary>
 		[TaskParameter(ValidationType = TaskParameterValidationType.FileSpec, Optional = true)]
 		public string? SymbolFiles { get; set; } = null;
+
+		/// <summary>
+		/// Files to include in the Metadata build part.
+		/// </summary>
+		[TaskParameter(ValidationType = TaskParameterValidationType.FileSpec, Optional = true)]
+		public string? MetadataFiles { get; set; } = null;
+
+				/// <summary>
+		/// Files to include in the SensitiveMetadata build part.
+		/// </summary>
+		[TaskParameter(ValidationType = TaskParameterValidationType.FileSpec, Optional = true)]
+		public string? SensitiveMetadataFiles { get; set; } = null;
 
 		/// <summary>
 		/// Other metadata for the artifact, separated by semicolons. Use key=value for each field.
@@ -162,7 +176,7 @@ namespace AutomationTool.Tasks
 		public bool Verify { get; set; } = false;
 
 		/// <summary>
-		/// Verbose logging output, can be useful to find out more information when an issue has occured.
+		/// Verbose logging output, can be useful to find out more information when an issue has occurred.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool Verbose { get; set; } = false;
@@ -177,6 +191,20 @@ namespace AutomationTool.Tasks
 		/// Enable to create an Unreal Insights trace of the upload process
 		/// </summary>
 		public bool EnableTracing { get; set; } = true;
+
+		/// <summary>
+		/// A string of build parts.
+		/// Format : buildPartName=#tagSetOfFiles
+		/// Separator: ';'
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string AdditionalBuildParts { get; set; } = null!;
+
+		/// <summary>
+		/// Override the path for the file that contains the cloud build url in Engine/Saved, default cloud-build-url.txt
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string CloudBuildUrlFile { get; set; } = "cloud-build-url.txt";
 	}
 
 	/// <summary>
@@ -274,19 +302,19 @@ namespace AutomationTool.Tasks
 
 			// Add keys for the job that's executing
 			string? stepId = null;
-			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
+			string? jobId = HordeEnvVars.JobId;
 			if (!String.IsNullOrEmpty(jobId))
 			{
 				metadata.Add("job", jobId);
 
-				stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+				stepId = HordeEnvVars.StepId;
 				if (!String.IsNullOrEmpty(stepId))
 				{
 					metadata.Add("step", stepId);
 				}
 			}
 
-			string? hordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL");
+			string? hordeUrl = HordeEnvVars.HordeUrl?.ToString();
 			// if we are running in horde and have the required environment variables we append a link back to the horde job into metadata
 			if (!String.IsNullOrEmpty(hordeUrl) && !String.IsNullOrEmpty(jobId) && !String.IsNullOrEmpty(stepId))
 			{
@@ -301,7 +329,7 @@ namespace AutomationTool.Tasks
 			string httpVersion = _parameters.HttpVersion;
 			if (String.IsNullOrEmpty(httpVersion) || httpVersion == "None")
 			{
-				string? httpVersionEnvironmentVariable = Environment.GetEnvironmentVariable("UE-CloudPublishHttpVersion");
+				string? httpVersionEnvironmentVariable = ZenEnvVars.CloudPublishHttpVersion;
 				if (!String.IsNullOrEmpty(httpVersionEnvironmentVariable))
 				{
 					httpVersion = httpVersionEnvironmentVariable;
@@ -316,14 +344,14 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				string? streamIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STREAMID");
+				string? streamIdEnvVar = HordeEnvVars.StreamId;
 				if (!String.IsNullOrEmpty(streamIdEnvVar))
 				{
 					streamIdTyped = new StreamId(streamIdEnvVar);
 				}
 				else
 				{
-					throw new AutomationException("Missing UE_HORDE_STREAMID environment variable; unable to determine current stream.");
+					throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
 				}
 			}
 			string streamId = ICloudStorage.SanitizeBucketValue(streamIdTyped.ToString());
@@ -369,19 +397,11 @@ namespace AutomationTool.Tasks
 				// no commit specified, not required so ignoring
 			}
 
-			string publishHostEnvVar = "UE-CloudPublishHost";
-			string descriptorHostEnvVar = "UE-CloudPublishDescriptorHost";
-			if (!OperatingSystem.IsWindows())
-			{
-				publishHostEnvVar = publishHostEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
-				descriptorHostEnvVar = descriptorHostEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
-			}
-
 			// the host to specify in files published to users, as the host we connect to in the farm maybe different from what users should connect to
 			string? descriptorHost = null;
-			if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(descriptorHostEnvVar)))
+			if (!String.IsNullOrEmpty(ZenEnvVars.CloudPublishDescriptorHost))
 			{
-				descriptorHost = Environment.GetEnvironmentVariable(descriptorHostEnvVar);
+				descriptorHost = ZenEnvVars.CloudPublishDescriptorHost;
 			}
 
 			string? cloudConfigHost = null;
@@ -406,9 +426,9 @@ namespace AutomationTool.Tasks
 			{
 				host = _parameters.Host;
 			}
-			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(publishHostEnvVar)))
+			else if (!String.IsNullOrEmpty(ZenEnvVars.CloudPublishHost))
 			{
-				host = Environment.GetEnvironmentVariable(publishHostEnvVar)!;
+				host = ZenEnvVars.CloudPublishHost!;
 			}
 			else if (!String.IsNullOrEmpty(cloudConfigHost))
 			{
@@ -416,7 +436,7 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				throw new AutomationException("Missing UE-CloudPublishHost environment variable; unable to determine cloud host. Please specify this environment variable or define it in your StorageServer section in your engine ini");
+				throw new AutomationException($"Missing {ZenEnvKeys.CloudPublishHost} environment variable; unable to determine cloud host. Please specify this environment variable or define it in your StorageServer section in your engine ini");
 			}
 
 			// if we have not yet had the user facing host set then we just assume that is the same as the host we are publishing to
@@ -425,19 +445,14 @@ namespace AutomationTool.Tasks
 				descriptorHost = host;
 			}
 
-			string publishNamespaceEnvVar = "UE-CloudPublishNamespace";
-			if (!OperatingSystem.IsWindows())
-			{
-				publishNamespaceEnvVar = publishNamespaceEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
-			}
 			string ns;
 			if (!String.IsNullOrEmpty(_parameters.Namespace))
 			{
 				ns = _parameters.Namespace;
 			}
-			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(publishNamespaceEnvVar)))
+			else if (!String.IsNullOrEmpty(ZenEnvVars.CloudPublishNamespace))
 			{
-				ns = Environment.GetEnvironmentVariable(publishNamespaceEnvVar)!;
+				ns = ZenEnvVars.CloudPublishNamespace!;
 			}
 			else if (foundConfig && cloudConfig != null && !String.IsNullOrEmpty(cloudConfig.Value.BuildsNamespace))
 			{
@@ -445,26 +460,21 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				throw new AutomationException("Missing UE-CloudPublishNamespace environment variable; unable to default namespace please specify it in the task or define it in your StorageServer section in your engine ini");
+				throw new AutomationException($"Missing {ZenEnvKeys.CloudPublishNamespace} environment variable; unable to default namespace please specify it in the task or define it in your StorageServer section in your engine ini");
 			}
 
-			string accessTokenEnvVar = "UE-CloudDataCacheAccessToken";
-			if (!OperatingSystem.IsWindows())
-			{
-				accessTokenEnvVar = accessTokenEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
-			}
 			string accessToken;
 			if (!String.IsNullOrEmpty(_parameters.AccessToken))
 			{
 				accessToken = _parameters.AccessToken;
 			}
-			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(accessTokenEnvVar)))
+			else if (!String.IsNullOrEmpty(ZenEnvVars.CloudDataCacheAccessToken))
 			{
-				accessToken = Environment.GetEnvironmentVariable(accessTokenEnvVar)!;
+				accessToken = ZenEnvVars.CloudDataCacheAccessToken!;
 			}
 			else
 			{
-				throw new AutomationException("Missing UE-CloudDataCacheAccessToken environment variable; unable to find access token to use.");
+				throw new AutomationException($"Missing {ZenEnvKeys.CloudDataCacheAccessToken} environment variable; unable to find access token to use.");
 			}
 			
 			DirectoryReference baseDir = ResolveDirectory(_parameters.BaseDir);
@@ -535,6 +545,7 @@ namespace AutomationTool.Tasks
 
 						if (!String.IsNullOrEmpty(_parameters.SymbolFiles))
 						{
+							Logger.LogInformation("Writing Symbols part");
 							writer.WriteObjectStart("symbols");
 							{
 								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
@@ -542,6 +553,64 @@ namespace AutomationTool.Tasks
 									filter: fileName => _supportedSymbolsExtensions.Contains(Path.GetExtension(fileName).ToLowerInvariant()));
 							}
 							writer.WriteObjectEnd();
+						}
+						if (!String.IsNullOrEmpty(_parameters.MetadataFiles))
+						{
+							Logger.LogInformation("Writing Metadata part");
+							List<FileReference> files = ResolveFilespec(baseDir, _parameters.MetadataFiles, tagNameToFileSet).ToList();
+							if(files.Count!=0)
+							{
+								writer.WriteObjectStart("metadata");
+								{
+									writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+									WriteFilesArray(_parameters.MetadataFiles!);
+								}
+								writer.WriteObjectEnd();
+							}
+							else
+							{
+								Logger.LogWarning("No Metadata Files to write");
+							}
+						}
+						if (!String.IsNullOrEmpty(_parameters.SensitiveMetadataFiles))
+						{
+							Logger.LogInformation("Writing Sensitive Metadata part");
+							List<FileReference> files = ResolveFilespec(baseDir, _parameters.SensitiveMetadataFiles, tagNameToFileSet).ToList();
+							if(files.Count!=0)
+							{
+								writer.WriteObjectStart("sensitiveMetadata");
+								{
+									writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+									WriteFilesArray(_parameters.SensitiveMetadataFiles!);
+								}
+								writer.WriteObjectEnd();
+							}
+							else
+							{
+								Logger.LogWarning("No Sensitive Metadata Files to write");
+							}
+						}
+						if(!String.IsNullOrEmpty(_parameters.AdditionalBuildParts))
+						{
+							foreach(string combinedBuildPart in SplitDelimitedList(_parameters.AdditionalBuildParts))
+							{								
+								string[] separatedBuildPart = combinedBuildPart.Split('=',StringSplitOptions.RemoveEmptyEntries);
+								if(separatedBuildPart.Length==2)
+								{
+									Logger.LogInformation("Writing {BuildPartName} part", separatedBuildPart[0]);
+									writer.WriteObjectStart(separatedBuildPart[0]);
+									{
+										writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+										WriteFilesArray(separatedBuildPart[1]);
+									}
+									writer.WriteObjectEnd();
+								}
+								else
+								{
+									Logger.LogError("Additonal buildpart was specified but contained an invalid partName:partFiles pair. It included {CombinedBuildPart}", combinedBuildPart);
+									throw new AutomationException("buildPart Syntax is incorrect");
+								}
+							}
 						}
 					}
 					writer.WriteObjectEnd();
@@ -630,6 +699,14 @@ namespace AutomationTool.Tasks
 
 			if (buildUri != null)
 			{
+				{
+					// output the cloud url to file so that subsequent steps can read it back and reference it
+					FileReference cloudBuildUrlFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Saved/{_parameters.CloudBuildUrlFile}");
+					Directory.CreateDirectory(cloudBuildUrlFile.Directory.FullName);
+
+					await FileReference.WriteAllTextAsync(cloudBuildUrlFile, buildUri.ToString());
+				}
+
 				try
 				{
 					await RegisterHordeArtifactAsync(buildUri, hordeArtifactID, type, streamIdTyped, commitId, metadata);

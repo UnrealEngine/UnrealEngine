@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
+#include "AutoRTFM/Defines.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
 #include "Misc/ScopeExit.h"
@@ -46,7 +48,7 @@ namespace LowLevelTasks
 		friend class TTaskDelegate;
 
 		using ThisClass = TTaskDelegate<ReturnType(ParamTypes...), TotalSize>;
-		struct TTaskDelegateBase
+		struct AUTORTFM_OVERRIDE_MAY_DISABLE TTaskDelegateBase
 		{
 			virtual void Move(TTaskDelegateBase&, void*, void*, uint32) 
 			{

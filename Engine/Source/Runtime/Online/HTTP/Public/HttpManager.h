@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,10 +45,25 @@ const TCHAR* LexToString(const EHttpFlushReason& FlushReason);
 DECLARE_DELEGATE_OneParam(FHttpManagerRequestAddedDelegate, const FHttpRequestRef& /*Request*/);
 
 /**
- * Delegate called when an Http request completes. Intended to be used for analytics. Called from the game thread.
+ * Delegate called when an Http request completes.
  * @param Request Http request that completed
+ * @deprecated Use FHttpManagerRequestCompletedMulticastDelegate instead for thread-safe multicast support
  */
 DECLARE_DELEGATE_OneParam(FHttpManagerRequestCompletedDelegate, const FHttpRequestRef& /*Request*/);
+
+/**
+ * Multicast delegate called when an Http request is added.
+ * Thread-safe alternative to SetRequestAddedDelegate.
+ * @param Request Http request that was added
+ */
+using FHttpManagerRequestAddedMulticastDelegate = TTSMulticastDelegate<void(const FHttpRequestRef& /*Request*/)>;
+
+/**
+ * Multicast delegate called when an Http request completes.
+ * Thread-safe alternative to SetRequestCompletedDelegate.
+ * @param Request Http request that completed
+ */
+using FHttpManagerRequestCompletedMulticastDelegate = TTSMulticastDelegate<void(const FHttpRequestRef& /*Request*/)>;
 
 struct FHttpStatsPlatformMemoryPool
 {
@@ -152,15 +168,41 @@ public:
 	 * Set a delegate to be triggered when an http request added to http manager. 
 	 * NOTE: The delegate can be triggered from different threads, depends on which
 	 * thread the request created. So make sure the delegate set here is thread-safe.
+	 * @deprecated Use OnRequestAdded() instead for thread-safe multicast support
 	 */
+	UE_DEPRECATED(5.9, "Use OnRequestAdded() instead for thread-safe multicast support")
 	HTTP_API void SetRequestAddedDelegate(const FHttpManagerRequestAddedDelegate& Delegate);
 
 	/**
-	 * Set a delegate to be triggered when an http request completed. 
-	 * NOTE: The delegate can be triggered from different threads, it depends on the delegate policy set 
+	 * Set a delegate to be triggered when an http request completed.
+	 * NOTE: The delegate can be triggered from different threads, it depends on the delegate policy set
 	 * to each http request. So make sure the delegate set here is thread-safe.
+	 * @deprecated Use OnRequestCompleted() instead for thread-safe multicast support
 	 */
+	UE_DEPRECATED(5.9, "Use OnRequestCompleted() instead for thread-safe multicast support")
 	HTTP_API void SetRequestCompletedDelegate(const FHttpManagerRequestCompletedDelegate& Delegate);
+
+	/**
+	 * Get the multicast delegate that is triggered when an http request is added.
+	 * NOTE: The delegate can be triggered from different threads, depends on which
+	 * thread the request is created. So make sure any delegates bound to this are thread-safe.
+	 * @return Multicast delegate for request added events
+	 */
+	FHttpManagerRequestAddedMulticastDelegate& OnRequestAdded()
+	{
+		return RequestAddedMulticastDelegate;
+	}
+
+	/**
+	 * Get the multicast delegate that is triggered when an http request completed.
+	 * NOTE: The delegate can be triggered from different threads, it depends on the delegate policy set
+	 * to each http request. So make sure any delegates bound to this are thread-safe.
+	 * @return Multicast delegate for request completion events
+	 */
+	FHttpManagerRequestCompletedMulticastDelegate& OnRequestCompleted()
+	{
+		return RequestCompletedMulticastDelegate;
+	}
 
 	/**
 	 * Removes an Http request instance from the manager
@@ -330,6 +372,7 @@ protected:
 	HTTP_API void UpdateUrlPatternsToInspect(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToDisableFailedLog(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToMockResponse(IConsoleVariable* CVar);
+	HTTP_API void UpdateUrlPatternsToReturnResponseOnError(IConsoleVariable* CVar);
 
 protected:
 	/** List of Http requests that are actively being processed */
@@ -350,8 +393,14 @@ protected:
 	/** Delegate that will get called once request added */
 	FHttpManagerRequestAddedDelegate RequestAddedDelegate;
 
-	/** Delegate that will get called when a request completes */
+	/** Multicast delegate that will get called when a request is added */
+	FHttpManagerRequestAddedMulticastDelegate RequestAddedMulticastDelegate;
+
+	/** Delegate that will get called when a request completes (deprecated, use OnRequestCompleted() instead) */
 	FHttpManagerRequestCompletedDelegate RequestCompletedDelegate;
+
+	/** Multicast delegate that will get called when a request completes */
+	FHttpManagerRequestCompletedMulticastDelegate RequestCompletedMulticastDelegate;
 
 	/** Url request filter, if specified in the config, it will launch http request only when the url is in the allowlist */
 	UE::Core::FURLRequestFilter URLRequestFilter;
@@ -465,6 +514,7 @@ PACKAGE_SCOPE:
 
 	HTTP_API bool ShouldInspect(FStringView Url) const;
 	HTTP_API bool ShouldDisableFailedLog(FStringView Url) const;
+	HTTP_API bool ShouldReturnResponseOnError(FStringView Url) const;
 
 	HTTP_API TOptional<FMockResponse> GetMockResponse(FStringView Url, FStringView Verb) const;
 
@@ -481,4 +531,7 @@ PACKAGE_SCOPE:
 protected:
 	TArray<TPair<FUrlToMatch, FMockResponse>> UrlPatternsToMockResponse;
 	mutable FCriticalSection UrlPatternsToMockResponseCriticalSection;
+
+	TArray<FString> UrlPatternsToReturnResponseOnError;
+	mutable FCriticalSection UrlPatternsToReturnResponseOnErrorCriticalSection;
 };

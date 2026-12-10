@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VariablesOutlinerEntryItem.h"
 
@@ -13,6 +14,10 @@
 #include "Widgets/Views/SListView.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Entries/AnimNextVariableEntry.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/UAFNativeInputVariables.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "Widgets/Images/SImage.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerTreeItem"
 
@@ -44,6 +49,26 @@ FSceneOutlinerTreeItemID FVariablesOutlinerEntryItem::GetID() const
 	{
 		return HashCombine(GetTypeHash(PropertyPath), GetTypeHash(WeakSharedVariablesEntry.Get()));
 	}
+}
+
+FName FVariablesOutlinerEntryItem::GetEntryName() const
+{
+	if (const UAnimNextVariableEntry* Entry = WeakEntry.Get())
+	{
+		return Entry->GetEntryName();
+	}
+
+	return NAME_None;
+}
+
+FGuid FVariablesOutlinerEntryItem::GetEntryGuid() const
+{
+	if (const UAnimNextVariableEntry* Entry = WeakEntry.Get())
+	{
+		return Entry->GetGuid();
+	}
+
+	return FGuid();
 }
 
 FString FVariablesOutlinerEntryItem::GetDisplayString() const
@@ -79,6 +104,45 @@ FString FVariablesOutlinerEntryItem::GetPackageName() const
 	return ISceneOutlinerTreeItem::GetPackageName();
 }
 
+TSharedRef<SWidget> FVariablesOutlinerEntryItem::GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
+{
+	return
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			FOutlinerEntryItem::GenerateLabelWidget(Outliner, InRow)
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 2.0f, 0.0f, 2.0f)
+		[
+			SNew(SBox)
+			.WidthOverride(15.0f)
+			.HeightOverride(15.0f)
+			[
+				SNew(SImage)
+				.Visibility_Lambda([WeakEntryRef = WeakEntry]()
+				{
+					const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(WeakEntryRef.Get());
+					return Variable && !Variable->GetType().IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.Image(FAppStyle::Get().GetBrush("Icons.ErrorWithColor"))
+				.ToolTipText_Lambda([WeakEntryRef = WeakEntry]() -> FText
+				{
+					const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(WeakEntryRef.Get());
+					if(!Variable)
+					{
+						return FText::GetEmpty();
+					}
+					return FText::Format(LOCTEXT("InvalidTypeTooltipFmt", "Variable '{0}' has an invalid type. Pick a new type to restore it."), FText::FromName(Variable->GetVariableName()));
+				})
+			]
+		];
+}
+
 void FVariablesOutlinerEntryItem::Rename(const FText& InNewName) const
 {
 	if(UUAFRigVMAssetEntry* Entry = WeakEntry.Get())
@@ -94,41 +158,65 @@ bool FVariablesOutlinerEntryItem::ValidateName(const FText& InNewName, FText& Ou
 	return FUtils::IsValidParameterNameForEntry(WeakEntry.Get(), InNewName, OutErrorMessage);
 }
 
-void FVariablesOutlinerEntryItem::SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const
+EUAFVariableScope FVariablesOutlinerEntryItem::GetVariableScope() const
 {
-	IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(WeakEntry.Get());
-	if(Export == nullptr)
+	if (const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(WeakEntry.Get()))
+	{
+		return Variable->GetVariableScope();
+	}
+
+	// Native struct members take their scope from the struct's base class
+	if (const FProperty* Property = PropertyPath.Get())
+	{
+		if (const UScriptStruct* Struct = Cast<UScriptStruct>(Property->GetOwnerStruct()))
+		{
+			return IsNativeInputVariablesStruct(Struct) ? EUAFVariableScope::Input : EUAFVariableScope::Internal;
+		}
+	}
+
+	return EUAFVariableScope::Local;
+}
+
+void FVariablesOutlinerEntryItem::SetVariableScope(EUAFVariableScope InScope) const
+{
+	UAnimNextVariableEntry* Entry = WeakEntry.Get();
+	IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(Entry);
+	if (Variable == nullptr || Variable->GetVariableScope() == InScope)
 	{
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierTransaction", "Set Access Specifier"));
-	Export->SetExportAccessSpecifier(InSpecifier);
+	FScopedTransaction Transaction(LOCTEXT("SetVariableScopeTransaction", "Set Variable Scope"));
+	Variable->SetVariableScope(InScope);
 }
 
-EAnimNextExportAccessSpecifier FVariablesOutlinerEntryItem::GetAccessSpecifier() const
+TConstArrayView<EUAFVariableScope> FVariablesOutlinerEntryItem::GetAllowedScopes() const
 {
-	IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(WeakEntry.Get());
-	if(Export == nullptr)
+	if (const UAnimNextVariableEntry* Entry = WeakEntry.Get())
 	{
-		return EAnimNextExportAccessSpecifier::Public;
-	}
-
-	return Export->GetExportAccessSpecifier();
-}
-
-bool FVariablesOutlinerEntryItem::CanSetAccessSpecifier() const
-{
-	if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
-	{
-		if (UUAFRigVMAsset* OuterAsset = Entry->GetTypedOuter<UUAFRigVMAsset>())
+		if (const UUAFRigVMAssetEditorData* EditorData = Entry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 		{
-			// Disable toggling public/private for pure UUAFSharedVariables objects				
-			return ExactCast<UUAFSharedVariables>(OuterAsset) == nullptr;	
+			return EditorData->GetAllowedVariableScopes();
 		}
 	}
 
-	return false;
+	return {};
+}
+
+FText FVariablesOutlinerEntryItem::GetScopeRestrictionTooltip() const
+{
+	const UAnimNextVariableEntry* Entry = WeakEntry.Get();
+	if (Entry != nullptr && Entry->GetBinding().IsValid())
+	{
+		return LOCTEXT("ScopeLockedByBindingTooltip", "This variable has a binding, which is only allowed on Input scope. Clear the binding to choose another scope.");
+	}
+
+	return FText::GetEmpty();
+}
+
+bool FVariablesOutlinerEntryItem::CanSetVariableScope() const
+{
+	return !IsReadOnly() && WeakEntry.IsValid() && GetAllowedScopes().Num() > 1;
 }
 
 FStringView FVariablesOutlinerEntryItem::GetCategoryPath() const

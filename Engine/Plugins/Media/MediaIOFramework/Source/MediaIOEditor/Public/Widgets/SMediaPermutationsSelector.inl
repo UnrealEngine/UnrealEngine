@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -25,6 +27,8 @@ void SMediaPermutationsSelector<ItemType, ItemBuilder>::Construct(const FArgumen
 	PermutationsSource = InArgs._PermutationsSource;
 	SelectedPermutationIndex = INDEX_NONE;
 	OnSelectionChanged = InArgs._OnSelectionChanged;
+	OnGetItemTooltip = InArgs._OnGetItemTooltip;
+	IsItemDimmedDelegate = InArgs._IsItemDimmed;
 
 	if (InArgs._SelectedPermutation.IsSet())
 	{
@@ -180,18 +184,42 @@ void SMediaPermutationsSelector<ItemType, ItemBuilder>::BuildColumns(int32 Start
 		FMenuBuilder MenuBuilder(false, nullptr);
 		for (int32 UniqueItemIndex : UniqueItemsForColumnIndexes)
 		{
-			MenuBuilder.AddMenuEntry(
-				GetLabel(ColumnName, UniqueItemIndex),
-				GetTooltip(ColumnName, UniqueItemIndex),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateLambda([this, UniqueItemIndex, ColumnIndex] { ItemSelected(UniqueItemIndex, ColumnIndex); }),
-					FCanExecuteAction(),
-					FIsActionChecked::CreateLambda([this, UniqueItemIndex, ColumnName] { return IdenticalProperty(ColumnName, SelectedPermutationIndex, UniqueItemIndex); })
-				),
-				NAME_None,
-				EUserInterfaceActionType::RadioButton
+			const FUIAction Action(
+				FExecuteAction::CreateLambda([this, UniqueItemIndex, ColumnIndex] { ItemSelected(UniqueItemIndex, ColumnIndex); }),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([this, UniqueItemIndex, ColumnName] { return IdenticalProperty(ColumnName, SelectedPermutationIndex, UniqueItemIndex); })
 			);
+
+			if (IsItemDimmed(ColumnName, UniqueItemIndex))
+			{
+				// Same label layout as a menu entry's own, in the subdued color.
+				MenuBuilder.AddMenuEntry(
+					Action,
+					SNew(SBox)
+					.Padding(FMargin(2, 0, 6, 0))
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.TextStyle(FAppStyle::Get(), "Menu.Label")
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Text(GetLabel(ColumnName, UniqueItemIndex))
+					],
+					NAME_None,
+					GetTooltip(ColumnName, UniqueItemIndex),
+					EUserInterfaceActionType::RadioButton
+				);
+			}
+			else
+			{
+				MenuBuilder.AddMenuEntry(
+					GetLabel(ColumnName, UniqueItemIndex),
+					GetTooltip(ColumnName, UniqueItemIndex),
+					FSlateIcon(),
+					Action,
+					NAME_None,
+					EUserInterfaceActionType::RadioButton
+				);
+			}
 		}
 
 		// Create the widget

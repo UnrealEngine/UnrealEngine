@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassProcessingQueueTypes.h"
 #include "MassProcessingTypes.h"
@@ -23,13 +24,18 @@ namespace UE::Mass::Tweakables
 	bool bLockLogging = false;
 
 	// Do not modify after FProcessingQueue::Init has been called.
-	bool bForceInlineProcessorExecution = true;
+	// Default false: the per-chunk color-mask contention path (fine-grained, O(1)) supersedes the
+	// aggregate-requirements force-inline path. Set true only to fall back to the legacy behavior.
+	bool bForceInlineProcessorExecution = false;
 
 	FAutoConsoleVariableRef ProcessingQueueTypesCVars[] = {
 		{TEXT("mass.ProcessingQueue.FullLogging"), bFullLogging, TEXT("Log Everything...")},
 		{TEXT("mass.ProcessingQueue.LockLogging"), bLockLogging, TEXT("Log All lock operations...")},
 		{TEXT("mass.ForceInlineProcessorExecution"), bForceInlineProcessorExecution,
-			TEXT("When true force Mass processors to process chunks inline on the processor's thread."),
+			TEXT("When true, fall back to the legacy aggregate-requirements path (process chunks inline, ")
+			TEXT("promoting direct-chunk contention to global). When false (default) use the per-chunk color-mask ")
+			TEXT("path. Read-only (startup-only): the contention matrix is built once at FProcessingQueue::InitQueue ")
+			TEXT("from the value live then, so a runtime toggle would desync it from the dispatch path."),
 			ECVF_ReadOnly},
 	};
 } // namespace UE::Mass::Tweakables
@@ -142,9 +148,10 @@ namespace UE::Mass
 		for (int32 QueryIndex = 0; QueryIndex < QueryCount; ++QueryIndex)
 		{
 			QueryInfos[QueryIndex].SourceQuery = Processor->OwnedQueries[QueryIndex];
-			QueryInfos[QueryIndex].DataAccess.SetFragmentWriteRequirements(*Processor->OwnedQueries[QueryIndex]);
 			QueryInfos[QueryIndex].DataAccess.IndirectWritesElements = Processor->OwnedQueries[QueryIndex]->GetIndirectReadWriteFragments();
 			QueryInfos[QueryIndex].DataAccess.IndirectReadsElements = Processor->OwnedQueries[QueryIndex]->GetIndirectReadOnlyFragments() + QueryInfos[QueryIndex].DataAccess.IndirectWritesElements;
+			// After the indirect assignments above: this adds mutable shared fragments to the indirect sets.
+			QueryInfos[QueryIndex].DataAccess.SetFragmentWriteRequirements(*Processor->OwnedQueries[QueryIndex]);
 			QueryInfos[QueryIndex].DataAccess.WritesSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredMutableSubsystems();
 			QueryInfos[QueryIndex].DataAccess.ReadsSubsystems = Processor->OwnedQueries[QueryIndex]->GetRequiredConstSubsystems() + QueryInfos[QueryIndex].DataAccess.WritesSubsystems;
 
@@ -411,7 +418,8 @@ namespace UE::Mass
 
 	void FDataAccess::SetFragmentWriteRequirements(const FMassFragmentRequirements& FragmentRequirements)
 	{
-		auto ProcessFragmentRequirements = [this](TConstArrayView<FMassFragmentRequirementDescription> Descriptions)
+		auto ProcessFragmentRequirements = [](TConstArrayView<FMassFragmentRequirementDescription> Descriptions
+			, FElementBitSet& OutReadsElements, FElementBitSet& OutWritesElements)
 			{
 				for (const FMassFragmentRequirementDescription& Description : Descriptions)
 				{
@@ -420,11 +428,11 @@ namespace UE::Mass
 						switch (Description.AccessMode)
 						{
 						case EMassFragmentAccess::ReadWrite:
-							DirectWritesElements.Add(Description.StructType);
-							DirectReadsElements.Add(Description.StructType);
+							OutWritesElements.Add(Description.StructType);
+							OutReadsElements.Add(Description.StructType);
 							break;
 						case EMassFragmentAccess::ReadOnly:
-							DirectReadsElements.Add(Description.StructType);
+							OutReadsElements.Add(Description.StructType);
 							break;
 						default:
 							break;
@@ -433,10 +441,14 @@ namespace UE::Mass
 				}
 			};
 
-		ProcessFragmentRequirements(FragmentRequirements.GetFragmentRequirements());
-		ProcessFragmentRequirements(FragmentRequirements.GetChunkFragmentRequirements());
-		ProcessFragmentRequirements(FragmentRequirements.GetConstSharedFragmentRequirements());
-		ProcessFragmentRequirements(FragmentRequirements.GetSharedFragmentRequirements());
+		ProcessFragmentRequirements(FragmentRequirements.GetFragmentRequirements(), DirectReadsElements, DirectWritesElements);
+		ProcessFragmentRequirements(FragmentRequirements.GetChunkFragmentRequirements(), DirectReadsElements, DirectWritesElements);
+		// Const shared fragments are immutable, so reads never conflict across chunks.
+		ProcessFragmentRequirements(FragmentRequirements.GetConstSharedFragmentRequirements(), DirectReadsElements, DirectWritesElements);
+		// A mutable shared fragment instance is referenced by every chunk carrying its value, so access to it is
+		// cross-chunk. Tracking it as indirect keeps it under ChunkGlobalContentionIndex; the per-chunk contention
+		// mask alone would let two queries write the same instance from different chunks.
+		ProcessFragmentRequirements(FragmentRequirements.GetSharedFragmentRequirements(), IndirectReadsElements, IndirectWritesElements);
 	}
 
 	FProcessorWorker::FProcessorWorker(FProcessingQueue& InQueue, const FMassExecutionContext& InExecutionContext, bool bInMainThread)
@@ -517,7 +529,7 @@ namespace UE::Mass
 				*Chunk->Params.ExecuteFunction,
 				Chunk->Params.RequirementMapping ? *Chunk->Params.RequirementMapping : EmptyMapping,
 				Chunk->Params.EntityRange,
-				*Chunk->Params.ChunkCondition);
+				Chunk->Params.Filter ? *Chunk->Params.Filter : FMassQueryExecutionFilter{});
 		}
 		else
 		{
@@ -532,7 +544,7 @@ namespace UE::Mass
 				*Chunk->Params.ExecuteFunction,
 				Chunk->Params.RequirementMapping ? *Chunk->Params.RequirementMapping : EmptyMapping,
 				Chunk->Params.EntityRange,
-				*Chunk->Params.ChunkCondition);
+				Chunk->Params.Filter ? *Chunk->Params.Filter : FMassQueryExecutionFilter{});
 
 			// @todo: this is pointless and just prevents an ensure in the context destructor...
 			// there's nothing inherently unsafe about a context being destroyed while it had a query on the stack
@@ -618,7 +630,7 @@ namespace UE::Mass
 										*LocalParams.ExecuteFunction,
 										LocalParams.RequirementMapping ? *LocalParams.RequirementMapping : EmptyMapping,
 										LocalParams.EntityRange,
-										LocalParams.ChunkCondition ? *LocalParams.ChunkCondition : FMassChunkConditionFunction{});
+										LocalParams.Filter ? *LocalParams.Filter : FMassQueryExecutionFilter{});
 
 									LocalExecutionContext.PopQuery(*LocalParams.SourceQuery);
 								}
@@ -637,9 +649,13 @@ namespace UE::Mass
 		}
 		else
 		{
-			ProcessorExecutionContext.SetPreQueryCallback([this](const FMassEntityQuery* SourceQuery)
+			ProcessorExecutionContext.SetPreQueryCallback([this, &ProcessorExecutionContext](const FMassEntityQuery* SourceQuery)
 				{
 					RunningProcessor->SetCurrentQuery(SourceQuery);
+					// A serial query with no direct-chunk contention against any concurrently-runnable query
+					// (ContentionColorMask == 0) has nothing for the per-chunk gating to do, so let
+					// ForEachEntityChunk execute all its chunks directly and skip the queue callback entirely.
+					ProcessorExecutionContext.SetCanBypassChunkQueue(RunningProcessor->GetCurrentQueryInfo().ContentionColorMask == 0);
 					WaitForQueryResources();
 				});
 
@@ -685,8 +701,18 @@ namespace UE::Mass
 		const FQueryInfo& QueryInfo = RunningProcessor->GetCurrentQueryInfo();
 		// Release processor contention and acquire query contention.
 		OwningQueue.ReleaseAndReserve(RunningProcessor->ContentionIndex, QueryInfo.QueryContentionIndex);
-		OwningQueue.Reserve(QueryInfo.ChunkGlobalContentionIndex);
-		GlobalChunkContentionIndex = QueryInfo.ChunkGlobalContentionIndex;
+		// Acquire the global (cross-chunk) chunk reservation only when something actually contends with it;
+		// otherwise it is a no-op and we leave GlobalChunkContentionIndex unset (re-acquired below as a plain
+		// processor reservation in ProcessChunks).
+		if (QueryInfo.bHasGlobalChunkContenders)
+		{
+			OwningQueue.Reserve(QueryInfo.ChunkGlobalContentionIndex);
+			GlobalChunkContentionIndex = QueryInfo.ChunkGlobalContentionIndex;
+		}
+		else
+		{
+			GlobalChunkContentionIndex = INDEX_NONE;
+		}
 		LOG_PROC_WORKER(TEXT("WaitForQueryResources: Resources locked! Proc=%p"), RunningProcessor);
 	}
 
@@ -697,7 +723,7 @@ namespace UE::Mass
 
 		// Query body is done; release the query contention index. Global chunk contention stays
 		// held (acquired in WaitForQueryResources) through the chunk dispatch phase below.
-		checkSlow(GlobalChunkContentionIndex == RunningProcessor->GetCurrentQueryInfo().ChunkGlobalContentionIndex);
+		checkSlow(GlobalChunkContentionIndex == INDEX_NONE || GlobalChunkContentionIndex == RunningProcessor->GetCurrentQueryInfo().ChunkGlobalContentionIndex);
 		OwningQueue.Release(RunningProcessor->GetCurrentQueryInfo().QueryContentionIndex);
 
 		TArray<int32>& Pending = RunningProcessor->PendingChunkIndices;
@@ -705,7 +731,6 @@ namespace UE::Mass
 
 		if (!Pending.IsEmpty())
 		{
-			const int32 DirectContentionIndex = Queue[0].QueryInfo->ChunkContentionIndex;
 			// Inline-vs-async dispatch follows the chunk's parallel flag. Serial chunks
 			// (ForEachEntityChunk) run synchronously on whatever thread ProcessChunks is on;
 			// parallel chunks (ParallelForEachEntityChunk) dispatch to worker tasks, even when
@@ -726,7 +751,7 @@ namespace UE::Mass
 					int32 ChunkIndex = Pending[PendingIndex];
 					FQueuedChunk& QueuedChunk = Queue[ChunkIndex];
 
-					if (OwningQueue.TryActivateChunk(QueuedChunk, DirectContentionIndex))
+					if (QueuedChunk.Params.Archetype->TryAcquireChunkContention(QueuedChunk.Params.EntityRange.ChunkIndex, QueuedChunk.QueryInfo->ContentionColorMask))
 					{
 						Pending.RemoveAtSwap(PendingIndex, EAllowShrinking::No);
 						QueuedChunk.State = FQueuedChunk::EState::Running;
@@ -740,7 +765,7 @@ namespace UE::Mass
 				if (!Pending.IsEmpty() && !bAnyDispatched)
 				{
 #if !UE_BUILD_SHIPPING
-					constexpr int32 StallWarningInterval = 100;
+					constexpr int32 StallWarningInterval = 1000;
 					UE_CLOG(++StallCount % StallWarningInterval == 0, LogMass, Warning,
 						TEXT("ProcessChunks waiting on contention for %d consecutive iterations with %d chunks still pending - possible deadlock. Proc=%p"),
 						StallCount, Pending.Num(), RunningProcessor);
@@ -760,9 +785,16 @@ namespace UE::Mass
 
 		LOG_PROC_WORKER(TEXT("ProcessChunks: Chunks complete, waiting for main processor resource lock. Proc=%p"), RunningProcessor);
 
-		// Release global chunk contention and re-acquire processor contention.
-		OwningQueue.ReleaseAndReserve(GlobalChunkContentionIndex, RunningProcessor->ContentionIndex);
-		GlobalChunkContentionIndex = INDEX_NONE;
+		// Re-acquire processor contention, releasing the global chunk reservation if we took one.
+		if (GlobalChunkContentionIndex != INDEX_NONE)
+		{
+			OwningQueue.ReleaseAndReserve(GlobalChunkContentionIndex, RunningProcessor->ContentionIndex);
+			GlobalChunkContentionIndex = INDEX_NONE;
+		}
+		else
+		{
+			OwningQueue.Reserve(RunningProcessor->ContentionIndex);
+		}
 
 		if (!bInlineExecution)
 		{
@@ -775,26 +807,76 @@ namespace UE::Mass
 	void FProcessorWorker::QueueChunk(FMassChunkProcessingQueueParams&& Params)
 	{
 		UE_MT_SCOPED_WRITE_ACCESS(RunningProcessor->ChunkQueueAccessDetector);
-		TArray<FQueuedChunk>& Queue = RunningProcessor->ChunkQueue;
-		FQueuedChunk& QueuedChunk = Queue.Emplace_GetRef(FQueuedChunk(this, MoveTemp(Params)));
 
-		QueuedChunk.QueryInfo = &RunningProcessor->GetCurrentQueryInfo();
-		QueuedChunk.OwningProcessorWorker = this;
-		// chunk queueing is serial, but chunk completion can happen concurrently so we track completion atomically
-		++ChunksRemaining;
+		const FQueryInfo& QueryInfo = RunningProcessor->GetCurrentQueryInfo();
+		const uint64 ColorMask = QueryInfo.ContentionColorMask;
+		FMassArchetypeData* const Archetype = Params.Archetype;
+		const int32 ChunkIndex = Params.EntityRange.ChunkIndex;
 
-		const bool bShouldRunInline = !QueuedChunk.Params.bParallelExecution;
-
-		if (bShouldRunInline && OwningQueue.TryActivateChunk(QueuedChunk, QueuedChunk.QueryInfo->ChunkContentionIndex))
+		// Dispatch the chunk immediately when it isn't contended right now, bypassing the chunk queue. The
+		// queue is only needed to defer a chunk that is currently contended (ProcessChunks retries it once a
+		// conflicting worker releases the chunk). ColorMask == 0 (no possible concurrent direct conflict)
+		// always acquires for free.
+		if (Archetype->TryAcquireChunkContention(ChunkIndex, ColorMask))
 		{
-			QueuedChunk.State = FQueuedChunk::EState::Running;
-			OwningQueue.MakeChunkWorker(&QueuedChunk, true /*bInline*/);
-			Queue.RemoveAt(Queue.Num() - 1, 1, EAllowShrinking::No);
+			if (Params.bParallelExecution)
+			{
+				// Parallel query: launch a self-contained worker task now instead of waiting for
+				// ProcessChunks. It owns its params by value, so a later QueueChunk that grows ChunkQueue
+				// can't invalidate it, and it releases the chunk's colors when it completes.
+				UE::Tasks::FTask WorkerTask = UE::Tasks::Launch(TEXT("Mass Chunk Worker Task"),
+					[this, LocalParams = MoveTemp(Params), Archetype, ChunkIndex, ColorMask]() mutable
+					{
+						static const FMassQueryRequirementIndicesMapping EmptyMapping;
+						FMassExecutionContext& SourceContext = *LocalParams.SourceContext;
+						TSharedPtr<FMassCommandBuffer> ChunkCommandBuffer = OwningQueue.GetOrCreateCommandBuffer();
+						{
+							FMassExecutionContext LocalExecutionContext(SourceContext);
+							LocalExecutionContext.PushQuery(*LocalParams.SourceQuery);
+							LocalExecutionContext.SetDeferredCommandBuffer(ChunkCommandBuffer);
+							LocalParams.Archetype->ExecutionFunctionForChunk(
+								LocalExecutionContext,
+								*LocalParams.ExecuteFunction,
+								LocalParams.RequirementMapping ? *LocalParams.RequirementMapping : EmptyMapping,
+								LocalParams.EntityRange,
+								LocalParams.Filter ? *LocalParams.Filter : FMassQueryExecutionFilter{});
+							LocalExecutionContext.PopQuery(*LocalParams.SourceQuery);
+						}
+						OwningQueue.ReturnCommandBufferToPool(ChunkCommandBuffer);
 
-			LOG_PROC_WORKER_CHUNK(&QueuedChunk, TEXT("QueueChunk: Chunk processed inline. ChunksRemaining=%d Proc=%p"), ChunksRemaining.load(), RunningProcessor);
+						if (ColorMask != 0)
+						{
+							// Release and announce so a worker that deferred a conflicting chunk wakes and retries.
+							FChangeScope ReleaseScope(OwningQueue.QueueChangeTracker);
+							Archetype->ReleaseChunkContention(ChunkIndex, ColorMask);
+						}
+					},
+					UE::Tasks::ETaskPriority::Normal);
+
+				// ProcessChunks waits on these before the processor completes.
+				RunningProcessor->DispatchedChunkTasks.Add(MoveTemp(WorkerTask));
+			}
+			else
+			{
+				// Serial query: run it inline on this thread right now, with no queue/worker/completion
+				// bookkeeping. ColorMask == 0 means nothing can be waiting on this chunk, so skip the release.
+				ExecuteChunkInline(MoveTemp(Params));
+				if (ColorMask != 0)
+				{
+					FChangeScope ReleaseScope(OwningQueue.QueueChangeTracker);
+					Archetype->ReleaseChunkContention(ChunkIndex, ColorMask);
+				}
+			}
 			return;
 		}
 
+		// Contended right now: queue it for deferred retry in ProcessChunks.
+		TArray<FQueuedChunk>& Queue = RunningProcessor->ChunkQueue;
+		FQueuedChunk& QueuedChunk = Queue.Emplace_GetRef(FQueuedChunk(this, MoveTemp(Params)));
+		QueuedChunk.QueryInfo = &QueryInfo;
+		QueuedChunk.OwningProcessorWorker = this;
+		// chunk queueing is serial, but chunk completion can happen concurrently so we track completion atomically
+		++ChunksRemaining;
 		RunningProcessor->PendingChunkIndices.Add(Queue.Num() - 1);
 
 		LOG_PROC_WORKER_CHUNK(&QueuedChunk, TEXT("QueueChunk: Chunk queued. ChunksRemaining=%d Proc=%p"), ChunksRemaining.load(), RunningProcessor);
@@ -814,13 +896,17 @@ namespace UE::Mass
 			*Params.ExecuteFunction,
 			Params.RequirementMapping ? *Params.RequirementMapping : EmptyMapping,
 			Params.EntityRange,
-			Params.ChunkCondition ? *Params.ChunkCondition : FMassChunkConditionFunction{});
+			Params.Filter ? *Params.Filter : FMassQueryExecutionFilter{});
 	}
 
 	void FProcessorWorker::ChunkDone(FQueuedChunk* InChunk)
 	{
 		InChunk->State = FQueuedChunk::EState::Complete;
-		OwningQueue.DeactivateChunk(*InChunk);
+		// Release this chunk's direct-contention colors, then announce the change (FChangeScope bumps
+		// QueueChangeTracker on scope exit, after the release is visible) so any processor deferring a
+		// conflicting chunk wakes and retries.
+		FChangeScope ReleaseScope(OwningQueue.QueueChangeTracker);
+		InChunk->Params.Archetype->ReleaseChunkContention(InChunk->Params.EntityRange.ChunkIndex, InChunk->QueryInfo->ContentionColorMask);
 		const int32 ChunksRemainingValue = --ChunksRemaining;
 
 		LOG_PROC_WORKER_CHUNK(InChunk,

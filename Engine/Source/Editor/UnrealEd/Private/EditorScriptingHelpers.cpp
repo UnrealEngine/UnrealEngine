@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorScriptingHelpers.h"
 #include "Utils.h"
@@ -152,7 +153,7 @@ bool EditorScriptingHelpers::CheckIfInEditorAndPIE()
 		UE_LOGF(LogUtils, Error, "You are not in the Editor.");
 		return false;
 	}
-	if (GEditor->PlayWorld || GIsPlayInEditorWorld)
+	if ((GEditor && GEditor->PlayWorld) || GIsPlayInEditorWorld)
 	{
 		UE_LOGF(LogUtils, Error, "The Editor is currently in a play mode.");
 		return false;

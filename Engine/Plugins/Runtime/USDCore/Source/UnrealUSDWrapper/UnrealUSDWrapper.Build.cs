@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Linq;
 using System.IO;
@@ -23,7 +24,10 @@ namespace UnrealBuildTool.Rules
 			Module.PublicDefinitions.Add("ENABLE_USD_MEMORY_OVERLOADS=" + (bEnableUsdMemoryOverloads ? "1" : "0"));
 
 			Module.PublicDefinitions.Add("USD_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));
-			if (!Target.bMergeModules && !bEnableUsdMemoryOverloads && bPlatformNeedsUsdMemoryOverloads)
+			// Only when the USD SDK is in use: with it disabled the module has no USD code and must keep core's operator new/delete,
+			// otherwise objects it hands to the engine (e.g. deferred UScriptStruct ops) are allocated with the system heap but freed
+			// with the engine allocator, which crashes at exit.
+			if (!Target.bMergeModules && bIsUsdSdkEnabled && !bEnableUsdMemoryOverloads && bPlatformNeedsUsdMemoryOverloads)
 			{
 				Module.PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 			}
@@ -57,13 +61,17 @@ namespace UnrealBuildTool.Rules
 				PublicDefinitions.Add("USE_USD_SDK=1");
 				PublicDefinitions.Add("ENABLE_USD_DEBUG_PATH=0");
 
-				string ThirdPartyUSDDirectory = Path.Combine(ModuleDirectory, "..", "ThirdParty", "USD");
+				string ThirdPartyUSDDirectory = GetThirdPartyUsdDirectory(this);
 				string USDIncludeDirectory = Path.Combine(ThirdPartyUSDDirectory, "include");
 
-				var EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
-				var PythonPlatformName = (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.Arm64) ? "WinArm64" : Target.Platform.ToString();
-				var PythonSourceTPSDir = Path.Combine(EngineDir, "Source", "ThirdParty", "Python3", PythonPlatformName);
-				var PythonBinaryTPSDir = Path.Combine(EngineDir, "Binaries", "ThirdParty", "Python3", PythonPlatformName);
+				// The libraries come from the OpenUSD build for the selected Python (see GetUsdSdkSubDir); the headers are shared
+				string USDSdkSubDir = GetUsdSdkSubDir(Target, this);
+				string USDBuildDirectory = Path.Combine(ThirdPartyUSDDirectory, USDSdkSubDir);
+				PrivateDefinitions.Add("UE_USD_SDK_SUBDIR=\"" + USDSdkSubDir + "\"");
+
+				var Python = Python3Versions.Select(Target);
+				var PythonSourceTPSDir = Python.SourceDir;
+				var PythonBinaryTPSDir = Python.BinaryDir;
 
 				if (Target.Platform == UnrealTargetPlatform.Win64)
 				{
@@ -73,12 +81,12 @@ namespace UnrealBuildTool.Rules
 					string ArchDir = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "";
 					PublicSystemIncludePaths.Add(Path.Combine(PythonSourceTPSDir, "include"));
 					PublicSystemLibraryPaths.Add(Path.Combine(PythonSourceTPSDir, "libs"));
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", ArchDir, "python311.dll"), Path.Combine(PythonBinaryTPSDir, "python311.dll"));
+					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", ArchDir, Python.WindowsDll), Path.Combine(PythonBinaryTPSDir, Python.WindowsDll));
 
 					// USD
 					PublicSystemIncludePaths.Add(USDIncludeDirectory);
 					string USDLibDir = Path.Combine(
-						ThirdPartyUSDDirectory,
+						USDBuildDirectory,
 						"VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(),
 						Target.Architecture.WindowsLibDir,
 						"lib");
@@ -88,7 +96,7 @@ namespace UnrealBuildTool.Rules
 						PublicAdditionalLibraries.Add(UsdLib);
 					}
 					string USDBinDir = Path.Combine(
-						ThirdPartyUSDDirectory,
+						USDBuildDirectory,
 						"VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(),
 						Target.Architecture.WindowsLibDir,
 						"bin");
@@ -112,12 +120,12 @@ namespace UnrealBuildTool.Rules
 					PublicSystemIncludePaths.Add(Path.Combine(PythonSourceTPSDir, "include"));
 					PublicSystemLibraryPaths.Add(Path.Combine(PythonBinaryTPSDir, "lib"));
 					PrivateRuntimeLibraryPaths.Add(Path.Combine(PythonBinaryTPSDir, "bin"));
-					RuntimeDependencies.Add(Path.Combine(PythonBinaryTPSDir, "bin", "python3.11"));
+					RuntimeDependencies.Add(Path.Combine(PythonBinaryTPSDir, "bin", Python.UnixExecutableName));
 
 					// USD
 					PublicSystemIncludePaths.Add(USDIncludeDirectory);
 					string USDLibDir = Path.Combine(
-						ThirdPartyUSDDirectory,
+						USDBuildDirectory,
 						"Unix",
 						Target.Architecture.LinuxName,
 						"lib");
@@ -144,12 +152,12 @@ namespace UnrealBuildTool.Rules
 					PublicSystemIncludePaths.Add(Path.Combine(PythonSourceTPSDir, "include"));
 					PublicSystemLibraryPaths.Add(Path.Combine(PythonBinaryTPSDir, "lib"));
 					PrivateRuntimeLibraryPaths.Add(Path.Combine(PythonBinaryTPSDir, "bin"));
-					RuntimeModulePaths.Add(Path.Combine(PythonBinaryTPSDir, "lib", "libpython3.11.dylib"));
+					RuntimeModulePaths.Add(Python.MacDylib);
 
 					// USD
 					PublicSystemIncludePaths.Add(USDIncludeDirectory);
 					string USDLibDir = Path.Combine(
-						ThirdPartyUSDDirectory,
+						USDBuildDirectory,
 						"Mac",
 						"lib");
 					foreach (string LibPath in Directory.EnumerateFiles(USDLibDir, "*.dylib", SearchOption.AllDirectories))
@@ -190,6 +198,50 @@ namespace UnrealBuildTool.Rules
 			}
 		}
 
+		// Engine/Plugins/Runtime/USDCore/Source/ThirdParty/USD, from any module that calls CheckAndSetupUsdSdk
+		static string GetThirdPartyUsdDirectory(ModuleRules Module)
+		{
+			return Path.GetFullPath(Path.Combine(Module.GetModuleDirectory("UnrealUSDWrapper"), "..", "ThirdParty", "USD"));
+		}
+
+		// The platform's library folder inside one OpenUSD build, or null on platforms with no OpenUSD build
+		static string GetUsdLibDirectory(ReadOnlyTargetRules Target, string USDBuildDirectory)
+		{
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				return Path.Combine(USDBuildDirectory, "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(), Target.Architecture.WindowsLibDir, "lib");
+			}
+			if (Target.Platform == UnrealTargetPlatform.Linux)
+			{
+				return Path.Combine(USDBuildDirectory, "Unix", Target.Architecture.LinuxName, "lib");
+			}
+			if (Target.Platform == UnrealTargetPlatform.Mac)
+			{
+				return Path.Combine(USDBuildDirectory, "Mac", "lib");
+			}
+			return null;
+		}
+
+		// The folder under ThirdParty/USD with the OpenUSD build for the selected Python, side by side like Python3 itself:
+		// "" (ThirdParty/USD) for the unversioned build, which belongs to the Python whose DIR_ is "." in
+		// Engine/Source/ThirdParty/Python3/PythonVersions.txt, or the version's DIR_ (e.g. "3.13") when ThirdParty/USD/<DIR_>
+		// has a build for this platform. Null when there's no build for the selected Python, or its libraries aren't there,
+		// so USD is disabled rather than failing the build; a versioned Python never falls back to the unversioned build.
+		// BuildForWindows.bat, BuildForMac.command and BuildForLinux.sh install a build into the same folder.
+		public static string GetUsdSdkSubDir(ReadOnlyTargetRules Target, ModuleRules Module)
+		{
+			var Python = Python3Versions.Select(Target);
+			string ThirdPartyUSDDirectory = GetThirdPartyUsdDirectory(Module);
+			if (Python.Dir != ".")
+			{
+				string VersionedLibDirectory = GetUsdLibDirectory(Target, Path.Combine(ThirdPartyUSDDirectory, Python.Dir));
+				return (VersionedLibDirectory != null && Directory.Exists(VersionedLibDirectory)) ? Python.Dir : null;
+			}
+			// Platforms with no OpenUSD build (null) keep their old behaviour; the others need the unversioned libraries in place
+			string UnversionedLibDirectory = GetUsdLibDirectory(Target, ThirdPartyUSDDirectory);
+			return (UnversionedLibDirectory == null || Directory.Exists(UnversionedLibDirectory)) ? "" : null;
+		}
+
 		static bool EnableUsdSdk(ReadOnlyTargetRules Target, ModuleRules Module)
 		{
 			// USD SDK has been built against Python 3 and won't launch if the editor is using Python 2
@@ -206,6 +258,14 @@ namespace UnrealBuildTool.Rules
 			}
 
 			if (!Target.bCompilePython)
+			{
+				bEnableUsdSdk = false;
+			}
+
+			// Each OpenUSD build (usd_python and the pxr modules) is made against one Python version. With no build for the
+			// selected version (see GetUsdSdkSubDir) USD is disabled, since loading another build would bring a second Python
+			// runtime into the process.
+			if (bEnableUsdSdk && GetUsdSdkSubDir(Target, Module) == null)
 			{
 				bEnableUsdSdk = false;
 			}

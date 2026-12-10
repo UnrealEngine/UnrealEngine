@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -265,6 +266,15 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
 	STATICMESHEDITOR_API TEnumAsByte<ECollisionTraceFlag> GetCollisionComplexity(const UStaticMesh* StaticMesh);
+
+	/**
+	 * Set the Collision Trace behavior of a static mesh.
+	 * @param	StaticMesh				Mesh to modify.
+	 * @param	CollisionTraceFlag		Collision Trace behavior to apply.
+	 * @return A boolean indicating if the change was successful or not.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	STATICMESHEDITOR_API bool SetCollisionComplexity(UStaticMesh* StaticMesh, TEnumAsByte<ECollisionTraceFlag> CollisionTraceFlag);
 
 	/**
 	 * Get number of convex collisions present on a static mesh.

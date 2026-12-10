@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "ControlRig.h"
@@ -160,6 +161,12 @@ struct FRigModuleExecutionQueue
 	UPROPERTY()
 	TArray<FRigModuleExecutionElement> Elements;
 
+	// Wall clock for the whole rig, so larger than the sum of the elements.
+	UPROPERTY(transient)
+	double TotalDurationInMicroSeconds = 0.0;
+
+	// Covers only the shape of the queue, never a duration: the event queue view rebuilds its tree
+	// when this changes and only refreshes numbers when it does not.
 	UE_API friend uint32 GetTypeHash(const FRigModuleExecutionQueue& InQueue);
 };
 
@@ -196,6 +203,12 @@ public:
 	UE_API virtual bool SupportsEvent(const FName& InEventName) const override;
 	UE_API virtual const TArray<FName>& GetSupportedEvents() const override;
 	virtual void GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const override;
+	/** Reports the modules, not this rig's own VM: the modules are what actually execute. */
+	UE_API virtual void GetNativizedExecutionStatus(int32& OutNativizedCount, int32& OutTotalCount) const override;
+	UE_API virtual bool CanSwapVMToNativized() const override;
+#if WITH_EDITOR
+	UE_API virtual void EnableNativizedVM(bool bEnable = true) override;
+#endif
 	// END ControlRig
 
 	UPROPERTY()
@@ -347,7 +360,7 @@ public:
 	
 protected:
 
-	CONTROLRIG_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context) override;
+	CONTROLRIG_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences) override;
 
 private:
 
@@ -372,6 +385,8 @@ private:
 
 #if WITH_EDITOR
 	TArray<FRigModuleExecutionElement> LastExecutedElements;
+	// Accumulates while the event queue runs; only published to LastExecutionQueue on the final event.
+	double AccumulatedExecutionMicroSeconds = 0.0;
 	FRigModuleExecutionQueue LastExecutionQueue;
 	mutable FTransactionallySafeRWLock LastExecutionQueueLock;
 #endif

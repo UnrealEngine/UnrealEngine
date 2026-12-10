@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SDependencyGraphPanel.h"
 #include "Rendering/DrawElements.h"
@@ -21,6 +22,7 @@ void SDependencyGraphPanel::Construct(const FArguments& InArgs)
 	bIsPanning = false;
 	LastClickTime = 0.0;
 	LastClickPosition = FVector2D::ZeroVector;
+	OnNodeActivatedDelegate = InArgs._OnNodeActivated;
 
 	// Enable tooltips by setting a dynamic tooltip text attribute
 	// Use CreateSP instead of CreateRaw to track widget lifetime (prevents dangling pointer if tooltip evaluated after widget destroyed)
@@ -34,11 +36,12 @@ SDependencyGraphPanel::~SDependencyGraphPanel()
 	RootNode.Reset();
 	SelectedNode.Reset();
 	HoveredNode.Reset();
-	PackageIdToAsset.Empty();
+	PackageIdToAssetPtr = nullptr;
+	PackageIdToReferencersPtr = nullptr;
 }
 
 void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset,
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& InPackageIdToAsset,
+	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* InPackageIdToAsset,
 	int32 DepthLimit,
 	int32 ReferencerDepthLimit)
 {
@@ -54,7 +57,7 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	NodeReachableFromMatched.Empty();
 	NodeCanReachSelected.Empty();
 	ReverseEdges.Empty();
-	PackageIdToAsset = InPackageIdToAsset;
+	PackageIdToAssetPtr = InPackageIdToAsset;
 
 	// Store depth limits for copy functions
 	CurrentDependencyDepth = DepthLimit;
@@ -88,12 +91,12 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	float DependencyY = 0;
 	CreateDependencyNodes(RootNode, RootAsset, 0, DepthLimit, CreatedNodes, DependencyX, DependencyY, true);
 
-	// Build referencer tree (to the left) if depth > 0
-	if (ReferencerDepthLimit > 0)
+	// Build referencer tree (to the left) if depth > 0 and a referencer map is bound
+	if (ReferencerDepthLimit > 0 && PackageIdToReferencersPtr)
 	{
 		float ReferencerX = -HorizontalSpacing;
 		float ReferencerY = 0;
-		CreateReferencerNodes(RootNode, RootAsset, 0, ReferencerDepthLimit, CreatedNodes, PackageIdToReferencers, ReferencerX, ReferencerY, true);
+		CreateReferencerNodes(RootNode, RootAsset, 0, ReferencerDepthLimit, CreatedNodes, *PackageIdToReferencersPtr, ReferencerX, ReferencerY, true);
 	}
 
 	// Center the root node among all its children (both dependencies and referencers)
@@ -139,7 +142,7 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 	// Process hard dependencies
 	for (const FAssetDependency& Dependency : ParentAsset->HardDependencies)
 	{
-		TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(Dependency.PackageId);
+		const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(Dependency.PackageId);
 		if (!DepAssetPtr || !DepAssetPtr->IsValid())
 		{
 			continue;
@@ -180,7 +183,7 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 	// Process soft dependencies
 	for (const FAssetDependency& Dependency : ParentAsset->SoftDependencies)
 	{
-		TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(Dependency.PackageId);
+		const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(Dependency.PackageId);
 		if (!DepAssetPtr || !DepAssetPtr->IsValid())
 		{
 			continue;
@@ -249,7 +252,7 @@ void SDependencyGraphPanel::CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNo
 	// Process all referencers
 	for (const FAssetDependency& Referencer : *Referencers)
 	{
-		TSharedPtr<FIoStoreAssetInfo>* RefAssetPtr = PackageIdToAsset.Find(Referencer.PackageId);
+		const TSharedPtr<FIoStoreAssetInfo>* RefAssetPtr = LookupAsset(Referencer.PackageId);
 		if (!RefAssetPtr || !RefAssetPtr->IsValid())
 		{
 			continue;
@@ -590,7 +593,7 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 			// Count hard dependencies
 			for (const FAssetDependency& Dep : SourceAsset->HardDependencies)
 			{
-				TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = PackageIdToAsset.Find(Dep.PackageId);
+				const TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = LookupAsset(Dep.PackageId);
 				if (TargetAssetPtr && TargetAssetPtr->IsValid())
 				{
 					const FString& TargetContainer = (*TargetAssetPtr)->ContainerName;
@@ -604,7 +607,7 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 			// Count soft dependencies
 			for (const FAssetDependency& Dep : SourceAsset->SoftDependencies)
 			{
-				TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = PackageIdToAsset.Find(Dep.PackageId);
+				const TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = LookupAsset(Dep.PackageId);
 				if (TargetAssetPtr && TargetAssetPtr->IsValid())
 				{
 					const FString& TargetContainer = (*TargetAssetPtr)->ContainerName;
@@ -690,7 +693,7 @@ void SDependencyGraphPanel::ZoomToFit()
 	float ZoomX = GraphSize.X > MinGraphSize ? (ViewSize.X - 100) / GraphSize.X : 1.0f;
 	float ZoomY = GraphSize.Y > MinGraphSize ? (ViewSize.Y - 100) / GraphSize.Y : 1.0f;
 	ZoomLevel = FMath::Min(ZoomX, ZoomY);
-	ZoomLevel = FMath::Clamp(ZoomLevel, 0.1f, 2.0f);
+	ZoomLevel = FMath::Clamp(ZoomLevel, 0.02f, 2.0f);
 
 	// Center the view
 	ViewOffset = (ViewSize * 0.5f) - ((MinBounds + GraphSize * 0.5f) * ZoomLevel);
@@ -1027,6 +1030,24 @@ void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWi
 		FLinearColor::White
 	);
 
+	// Draw size summary on its own line: "X.XX MB | Y.YY MB incl"
+	// Surfaces transitive cost inline so users don't have to select+read the
+	// info panel for each node. Inclusive == exclusive when no hard deps.
+	FString SizeText = FString::Printf(
+		TEXT("%.2f MB | %.2f MB incl"),
+		Node->AssetInfo->Size / (1024.0 * 1024.0),
+		Node->AssetInfo->InclusiveSize / (1024.0 * 1024.0));
+	FVector2D SizeTextPos = ScreenPos + FVector2D(5 * ZoomLevel, ScreenSize.Y * 0.5f - 7 * ZoomLevel);
+	FSlateDrawElement::MakeText(
+		OutDrawElements,
+		LayerId++,
+		AllottedGeometry.ToPaintGeometry(FVector2f(ScreenSize), FSlateLayoutTransform(FVector2f(SizeTextPos))),
+		SizeText,
+		FontInfo,
+		ESlateDrawEffect::None,
+		FLinearColor(0.85f, 0.85f, 0.6f)
+	);
+
 	// Draw dependency count
 	FString DepText = FString::Printf(TEXT("H:%d S:%d"),
 		Node->AssetInfo->HardDependencies.Num(),
@@ -1069,27 +1090,9 @@ FReply SDependencyGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, con
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-		TSharedPtr<FGraphNode> ClickedNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
-
-		if (ClickedNode.IsValid())
-		{
-			// Check for double-click
-			double CurrentTime = FPlatformTime::Seconds();
-			bool bIsDoubleClick = (CurrentTime - LastClickTime < 0.3) &&
-			                     ((LocalMousePos - LastClickPosition).SizeSquared() < 25.0f);
-
-			LastClickTime = CurrentTime;
-			LastClickPosition = LocalMousePos;
-
-			if (bIsDoubleClick)
-			{
-				// Double-click: select this node
-				SelectedNode = ClickedNode;
-				return FReply::Handled();
-			}
-		}
-
+		// Single-click handling lives here. Slate dispatches the second click of a double-click
+		// to OnMouseButtonDoubleClick, not back through OnMouseButtonDown — that's where the
+		// double-click activation lives.
 		return FReply::Unhandled();
 	}
 	else if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
@@ -1100,23 +1103,16 @@ FReply SDependencyGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, con
 	}
 	else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		// Check if we right-clicked on a node
+		// RMB starts a potential pan; we decide on RMB-up whether it was a pan or a context-menu click.
+		bRMBPotentialPan = true;
+		bRMBDragged = false;
+		RMBDownScreenPos = MouseEvent.GetScreenSpacePosition();
+		LastMousePosition = RMBDownScreenPos;
+
 		FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		RightClickedNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
 
-		// Show context menu
-		TSharedPtr<SWidget> MenuContent = OnGraphContextMenuOpening();
-		if (MenuContent.IsValid())
-		{
-			FSlateApplication::Get().PushMenu(
-				AsShared(),
-				FWidgetPath(),
-				MenuContent.ToSharedRef(),
-				MouseEvent.GetScreenSpacePosition(),
-				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
-			);
-			return FReply::Handled();
-		}
+		return FReply::Handled().CaptureMouse(SharedThis(this));
 	}
 
 	return FReply::Unhandled();
@@ -1124,13 +1120,62 @@ FReply SDependencyGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, con
 
 FReply SDependencyGraphPanel::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (bIsPanning)
+	if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton && bIsPanning)
 	{
 		bIsPanning = false;
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
+	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && bRMBPotentialPan)
+	{
+		const bool bWasDragged = bRMBDragged;
+		bRMBPotentialPan = false;
+		bRMBDragged = false;
+
+		// Pure RMB click (no drag) → show the context menu. Drag-and-release was a pan and
+		// the user does not expect a menu after panning.
+		if (!bWasDragged)
+		{
+			TSharedPtr<SWidget> MenuContent = OnGraphContextMenuOpening();
+			if (MenuContent.IsValid())
+			{
+				FSlateApplication::Get().PushMenu(
+					AsShared(),
+					FWidgetPath(),
+					MenuContent.ToSharedRef(),
+					MouseEvent.GetScreenSpacePosition(),
+					FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+				);
+			}
+		}
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
 	return FReply::Unhandled();
+}
+
+FReply SDependencyGraphPanel::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	const FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	TSharedPtr<FGraphNode> ClickedNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
+	if (!ClickedNode.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Activate the node: select it and fire the delegate so the widget navigates to the asset
+	// (same effect as picking it from the asset list).
+	SelectedNode = ClickedNode;
+	if (OnNodeActivatedDelegate.IsBound() && ClickedNode->AssetInfo.IsValid())
+	{
+		OnNodeActivatedDelegate.Execute(ClickedNode->AssetInfo);
+	}
+	return FReply::Handled();
 }
 
 FReply SDependencyGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -1143,13 +1188,35 @@ FReply SDependencyGraphPanel::OnMouseMove(const FGeometry& MyGeometry, const FPo
 		LastMousePosition = CurrentMousePosition;
 		return FReply::Handled();
 	}
-	else
+
+	if (bRMBPotentialPan)
 	{
-		// Update hovered node for tooltip
-		FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-		HoveredNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
+		FVector2D CurrentMousePosition = MouseEvent.GetScreenSpacePosition();
+		FVector2D Delta = CurrentMousePosition - LastMousePosition;
+
+		// Promote to pan once the cursor has moved past a small dead zone — small jitter on
+		// click should not consume the context menu.
+		const float DragThresholdPixels = 4.0f;
+		if (!bRMBDragged && (CurrentMousePosition - RMBDownScreenPos).SizeSquared() > FMath::Square(DragThresholdPixels))
+		{
+			bRMBDragged = true;
+			// Once the gesture is a pan, the node hit on RMB-down is no longer relevant —
+			// clear it so a stray context menu (e.g., from another path) wouldn't operate
+			// on a stale value.
+			RightClickedNode.Reset();
+		}
+
+		if (bRMBDragged)
+		{
+			ViewOffset += Delta;
+		}
+		LastMousePosition = CurrentMousePosition;
+		return FReply::Handled();
 	}
 
+	// Update hovered node for tooltip
+	FVector2D LocalMousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	HoveredNode = FindNodeAtPosition(LocalMousePos, MyGeometry);
 	return FReply::Unhandled();
 }
 
@@ -1157,7 +1224,7 @@ FReply SDependencyGraphPanel::OnMouseWheel(const FGeometry& MyGeometry, const FP
 {
 	float WheelDelta = MouseEvent.GetWheelDelta();
 	float NewZoom = ZoomLevel * (1.0f + WheelDelta * 0.1f);
-	NewZoom = FMath::Clamp(NewZoom, 0.1f, 3.0f);
+	NewZoom = FMath::Clamp(NewZoom, 0.02f, 3.0f);
 
 	// Zoom towards mouse position
 	FVector2D MousePos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
@@ -1166,6 +1233,20 @@ FReply SDependencyGraphPanel::OnMouseWheel(const FGeometry& MyGeometry, const FP
 	ViewOffset = MousePos - (WorldPosBeforeZoom * ZoomLevel);
 
 	return FReply::Handled();
+}
+
+void SDependencyGraphPanel::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	// Slate revokes mouse capture in scenarios we don't drive directly (Alt-Tab, popup
+	// stealing focus, modal opening, focus loss). Reset all drag-state flags so the next
+	// interaction starts clean — otherwise the panel could be "stuck" in a panning state
+	// without a button held, or eat the next context menu.
+	bIsPanning = false;
+	bRMBPotentialPan = false;
+	bRMBDragged = false;
+	// Do NOT reset RightClickedNode here — pushing the RMB context menu popup IS what
+	// triggers this capture-lost callback, so clearing the click target would always
+	// fire BEFORE the user could click "Copy Asset", making that entry a no-op.
 }
 
 TSharedPtr<FGraphNode> SDependencyGraphPanel::FindNodeAtPosition(const FVector2D& ScreenPosition, const FGeometry& MyGeometry) const
@@ -1928,7 +2009,7 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 			for (const FAssetDependency& HardDep : Asset->HardDependencies)
 			{
 				// Try to find the dependency asset to get its chunk ID
-				TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(HardDep.PackageId);
+				const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(HardDep.PackageId);
 				if (DepAssetPtr && DepAssetPtr->IsValid())
 				{
 					FString DepChunkIdStr;
@@ -1952,7 +2033,7 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 			for (const FAssetDependency& SoftDep : Asset->SoftDependencies)
 			{
 				// Try to find the dependency asset to get its chunk ID
-				TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(SoftDep.PackageId);
+				const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(SoftDep.PackageId);
 				if (DepAssetPtr && DepAssetPtr->IsValid())
 				{
 					FString DepChunkIdStr;

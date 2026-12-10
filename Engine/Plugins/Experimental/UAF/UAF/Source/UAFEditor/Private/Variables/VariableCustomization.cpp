@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Variables/VariableCustomization.h"
 
@@ -57,13 +58,6 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		else if (Asset == nullptr || Asset != MainAsset)
 		{
 			bVariablesArePartOfSameAsset = false;
-		}
-
-		// Disable access specifier switching specifically for shared variables
-		if(ExactCast<UUAFSharedVariables>(Asset))
-		{
-			TSharedPtr<IPropertyHandle> AccessProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimNextVariableEntry, Access));
-			AccessProperty->MarkHiddenByCustomization();
 		}
 	}
 	

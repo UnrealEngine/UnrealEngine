@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterGameEngine.h"
 
@@ -11,6 +12,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/NetDriver.h"
 
+#include "Game/IDisplayClusterGameManager.h"
 #include "GameFramework/GameModeBase.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
@@ -33,11 +35,13 @@
 #include "Network/Service/DisplayClusterService.h"
 
 #include "Stats/Stats.h"
+#include "TimeManagement/DisplayClusterCustomTimeStep.h"
 #include "UObject/Linker.h"
 
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfigurationVersion.h"
 #include "DisplayClusterEnums.h"
+#include "DisplayClusterRootActor.h"
 #include "EngineGlobals.h"
 #include "GameDelegates.h"
 #include "GameMapsSettings.h"
@@ -208,6 +212,73 @@ bool UDisplayClusterGameEngine::InitializeInternals()
 	}
 
 	return true;
+}
+
+void UDisplayClusterGameEngine::InitializeCustomTimestep()
+{
+	// It's a one time initialization procedure. Leave if it has processed already.
+	if (bProcessedTimestepConfiguration)
+	{
+		return;
+	}
+
+	// We only set custom nDisplay timestep in cluster mode
+	if (OperationMode != EDisplayClusterOperationMode::Cluster)
+	{
+		bProcessedTimestepConfiguration = true;
+		return;
+	}
+
+	// Until the active DCRA and its configuration are available, try again on the next frame
+	const IDisplayClusterGameManager* const GameMgr = GDisplayCluster->GetGameMgr();
+	if (!GameMgr)
+	{
+		return;
+	}
+
+	// Active DCRA <==> configuration
+	const ADisplayClusterRootActor* const DCRA = GameMgr->GetRootActor();
+	if (!IsValid(DCRA))
+	{
+		return;
+	}
+
+	// Configuration data
+	const UDisplayClusterConfigurationData* const ConfigData = DCRA->GetConfigData();
+	if (!IsValid(ConfigData) || !IsValid(ConfigData->Cluster))
+	{
+		return;
+	}
+
+	bProcessedTimestepConfiguration = true;
+
+	// Conditionally, set up custom timestep
+	{
+		const bool bForceUseCustom   = ConfigData->Cluster->TimeManagement.bForceOverride;
+		const bool bValidCustomTS    = IsValid(ConfigData->Cluster->TimeManagement.TimeStep);
+		const bool bEngineHasSetUpTS = IsValid(GetCustomTimeStep());
+
+		if (bValidCustomTS)
+		{
+			// Override the existing one, or set up a new one
+			if (bForceUseCustom || !bEngineHasSetUpTS)
+			{
+				UDisplayClusterCustomTimeStepBase* const NewTimeStep = DuplicateObject<UDisplayClusterCustomTimeStepBase>(ConfigData->Cluster->TimeManagement.TimeStep, this);
+				if (IsValid(NewTimeStep))
+				{
+					UE_LOGF(LogDisplayClusterCluster, Log, "Setting up custom timestep: %ls", *NewTimeStep->GetDisplayName());
+					if (!SetCustomTimeStep(NewTimeStep))
+					{
+						UE_LOGF(LogDisplayClusterCluster, Warning, "Custom timestep '%ls' failed to initialize", *NewTimeStep->GetDisplayName());
+					}
+				}
+				else
+				{
+					UE_LOGF(LogDisplayClusterCluster, Warning, "Could not instantiate custom timestep");
+				}
+			}
+		}
+	}
 }
 
 // This function works if you have 1 cluster node per PC. In case of multiple nodes, all of them will have the same node ID.
@@ -429,6 +500,10 @@ void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 void UDisplayClusterGameEngine::UpdateTimeAndHandleMaxTickRate()
 {
 	UE_LOGF(LogDisplayClusterEngine, Verbose, "UDisplayClusterGameEngine::UpdateTimeAndHandleMaxTickRate");
+
+	// Set up the timestep from the active DCRA configuration. Doing it here rather than on map load
+	// lets it see, and override if forced, the time step a startup media profile applies at the end of engine init.
+	InitializeCustomTimestep();
 
 	UEngine::UpdateTimeAndHandleMaxTickRate();
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NaniteGroomAsset.h"
 #include "GroomAsset.h"
@@ -89,7 +90,7 @@ void FGroomAssetRenderData::Cache(const ITargetPlatform* TargetPlatform, const U
 
 	// 1. Build data
 	FGroomAssetNaniteBuilder GroomBuilder;
-	const bool bSucceed = GroomBuilder.Build(NaniteResourcesPtr, InGroomAsset);
+	const bool bSucceed = GroomBuilder.Build(NaniteResourcesPtr, GuideData, InGroomAsset->GetHairDescription());
 	check(bSucceed);
 
 	// 2. Gather nanite materials.
@@ -131,6 +132,7 @@ void FGroomAssetRenderData::Serialize(FArchive& Ar, UObject* Owner, bool bCooked
 {
 	check(NaniteResourcesPtr.IsValid());
 	NaniteResourcesPtr->Serialize(Ar, Owner, bCooked);
+	Ar << GuideData;
 }
 
 void FGroomAssetRenderData::InitNaniteResources()
@@ -140,7 +142,8 @@ void FGroomAssetRenderData::InitNaniteResources()
 
 /////////////////////////////////////////////////////////////////////////////////////////
 // Scene proxy
-namespace Nanite 
+
+namespace Nanite
 {
 
 FGroomSceneProxy::FGroomSceneProxy(
@@ -149,9 +152,9 @@ FGroomSceneProxy::FGroomSceneProxy(
 	const UGroomAsset* InAsset,
 	FGroomAssetRenderData* InRenderData,
 	bool bAllowScaling)
-: FSceneProxyBase(InComponent)
-, Resources(InRenderData->GetResources())
-, GroomAsset(InAsset)
+	: FSceneProxyBase(InComponent)
+	, Resources(InRenderData->GetResources())
+	, GroomAsset(InAsset)
 {
 	LLM_SCOPE_BYTAG(Nanite);
 
@@ -162,9 +165,6 @@ FGroomSceneProxy::FGroomSceneProxy(
 
 	// Skinning is supported by this proxy
 	bSkinnedMesh = false;
-
-	// TODO_CURVE When adding binding and/or simuation, force the proxy to generate velociy vector
-	//	bAlwaysHasVelocity = true;
 
 	// Use fast path that does not update static draw lists.
 	bStaticElementsAlwaysUseProxyPrimitiveUniformBuffer = true;
@@ -205,7 +205,7 @@ FGroomSceneProxy::FGroomSceneProxy(
 		// If Section is hidden, do not cast shadow
 		MaterialSection.bHidden = false;
 
-		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
+		// If the material is NULL, or isn't flagged for use with Nanite, it will be replaced by the default material.
 		UMaterialInterface* ShadingMaterial = InComponent->GetMaterial(MaterialSection.MaterialIndex);
 
 		bool bValidUsage = ShadingMaterial && ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
@@ -232,6 +232,13 @@ FGroomSceneProxy::FGroomSceneProxy(
 	// Now that the material sections are initialized, we can make material-dependent calculations
 	OnMaterialsUpdated();
 
+	// Only issue velocity vector if groom has guides
+	if (InRenderData->GetGuideData() != nullptr)
+	{
+		// Simulated curves always require velocity output.
+		bAlwaysHasVelocity = true;
+	}
+
 	// Nanite supports distance field representation for fully opaque meshes.
 	bSupportsDistanceFieldRepresentation = false;
 
@@ -243,16 +250,39 @@ FGroomSceneProxy::FGroomSceneProxy(
 
 FGroomSceneProxy::~FGroomSceneProxy()
 {
+	// CurveSkinningHandle must have been released in DestroyRenderThreadResources().
+	checkSlow(!CurveSkinningHandle.IsValid());
 }
 
 void FGroomSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
 	check(Resources->RuntimeResourceID != INDEX_NONE && Resources->HierarchyOffset != INDEX_NONE);
+
+	// Register curve skinning data if any
+	if (const FGroomAssetRenderData* RenderData = GroomAsset ? GroomAsset->GetRenderData() : nullptr)
+	{
+		if (const FCurveSkinningData* GuideData = RenderData->GetGuideData())
+		{
+			if (ICurveSkinningSceneExtension* Ext = ICurveSkinningSceneExtension::Get(GetScene()))
+			{
+				TUniquePtr<FCurveSkinningSceneExtensionProxy> CurveSkinningProxy = MakeUnique<FCurveSkinningSceneExtensionProxy>(*GuideData, static_cast<const void*>(GroomAsset), GetCurveSimulationProviderId());
+				CurveSkinningHandle = Ext->Register(this, MoveTemp(CurveSkinningProxy));
+			}
+		}
+	}
 }
 
 void FGroomSceneProxy::DestroyRenderThreadResources()
 {
-
+	// Unregister curve skinning data if any
+	if (CurveSkinningHandle.IsValid())
+	{
+		if (ICurveSkinningSceneExtension* Ext = ICurveSkinningSceneExtension::Get(GetScene()))
+		{
+			Ext->Unregister(CurveSkinningHandle);
+		}
+		CurveSkinningHandle.Reset();
+	}
 }
 
 SIZE_T FGroomSceneProxy::GetTypeHash() const
@@ -359,8 +389,10 @@ FResourceMeshInfo FGroomSceneProxy::GetResourceMeshInfo() const
 	OutInfo.DebugName = GroomAsset->GetFName();
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
+	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
 
-	OutInfo.bAssembly = Resources->AssemblyTransforms.Num() > 0;
+	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
+	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
 	OutInfo.NumSegments = MaterialSections.Num(); 
 	OutInfo.SegmentMapping.Init(INDEX_NONE, MaterialMaxIndex + 1);
 	uint32 SectionIndex = 0;

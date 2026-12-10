@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StarshipStyle.h"
 #include "Misc/CommandLine.h"
@@ -2712,6 +2713,16 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 			.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/EditorViewport/small-chevron-down", FVector2f(6.f, 6.f)))
 			.SetDownArrowPadding(FMargin(4.0f, 0.f, 0.f, 0.f));
 	}
+	
+	FComboButtonStyle SettingsComboButton = FComboButtonStyle(ComboButtonStyle)
+		.SetContentPadding(0)
+		.SetButtonStyle(
+			FButtonStyle(ButtonStyleEnd)
+			.SetNormalPadding(FMargin(2.f, 2.f))
+			.SetPressedPadding(FMargin(2.f, 2.f))
+		)
+		.SetDownArrowImage(SlimToolBarStyle.SettingsComboButton.DownArrowImage)
+		.SetDownArrowPadding(FMargin(1.f, 0.f));
 
 	FToolBarStyle ViewportToolbarStyle = SlimToolBarStyle;
 	{
@@ -2742,6 +2753,9 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 			.SetSeparatorThickness(1.0f)
 			.SetSeparatorPadding(FMargin(4.0f, 0.f))
 			.SetBackgroundPadding(FMargin(4.0f))
+			.SetSettingsButtonStyle(ButtonStyleStart)
+			.SetSettingsToggleButtonStyle(ToggleButtonStyleStart)
+			.SetSettingsComboButtonStyle(SettingsComboButton)
 			.SetWrapButtonStyle(
 				FWrapButtonStyle(SlimToolBarStyle.WrapButtonStyle)
 				.SetComboButtonStyle(WrapButtonComboStyle)
@@ -2829,9 +2843,11 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 		FComboButtonStyle SettingsComboStyleRaised = ViewportToolbarStyle.SettingsComboButton;
 		{
 			SettingsComboStyleRaised.ButtonStyle
+				.SetNormal(TransparentBrush)
+				.SetNormalForeground(FStyleColors::Foreground)
 				.SetNormalPadding(FMargin(2.f, 0.f))
 				.SetPressedPadding(FMargin(2.f, 0.f))
-				.SetHovered(HoveredButtonBrush)
+				.SetHovered(HoveredButtonBrushEnd)
 				.SetHoveredForeground(FStyleColors::ForegroundHover);
 		}
 
@@ -7941,6 +7957,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("CurveEditor.AllowClipping.GridSnapping",						1.0f);
 		Set("CurveEditor.AllowClipping.TangentMenu",						1.0f);
 		Set("CurveEditor.AllowClipping.InterpolationToggleWeighted",		1.0f);
+		Set("CurveEditor.AllowClipping.LockBrokenTangentsAngle",			1.0f);
 		Set("CurveEditor.AllowClipping.FlattenTangents",					1.0f);
 		Set("CurveEditor.AllowClipping.StraightenTangents",					1.0f);
 		Set("CurveEditor.AllowClipping.CurvesMenu",							1.0f);
@@ -7962,6 +7979,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("CurveEditor.ClipPriority.GridSnapping",						42.0f);
 		Set("CurveEditor.ClipPriority.TangentMenu",							30.0f);
 		Set("CurveEditor.ClipPriority.InterpolationToggleWeighted",			21.0f);
+		Set("CurveEditor.ClipPriority.LockBrokenTangentsAngle",				21.5f);
 		Set("CurveEditor.ClipPriority.FlattenTangents",						22.0f);
 		Set("CurveEditor.ClipPriority.StraightenTangents",					23.0f);
 		Set("CurveEditor.ClipPriority.CurvesMenu",							10.0f);
@@ -7992,6 +8010,8 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("GenericCurveEditor.InterpolationCubicUser", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsCubicUser", Icon20x20));
 		Set("GenericCurveEditor.InterpolationCubicBreak", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsCubicBreak", Icon20x20));
 		Set("GenericCurveEditor.InterpolationToggleWeighted", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsWeighted", Icon20x20));
+		Set("GenericCurveEditor.LockBrokenTangentsAngle.Locked", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsCubicBreakLocked", Icon20x20));
+		Set("GenericCurveEditor.LockBrokenTangentsAngle.Unlocked", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsCubicBreakUnlocked", Icon20x20));
 		Set("GenericCurveEditor.InterpolationLinear", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsLinear", Icon20x20));
 		Set("GenericCurveEditor.InterpolationConstant", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/TangentsConstant", Icon20x20));
 		Set("GenericCurveEditor.InterpolationMixed", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/CurveEditorTangentMultiSelected_20", Icon20x20));

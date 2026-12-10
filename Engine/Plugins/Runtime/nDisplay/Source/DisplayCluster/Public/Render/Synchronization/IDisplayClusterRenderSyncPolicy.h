@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -54,6 +55,18 @@ public:
 	* @return - true if v-blank awaiting was successfull
 	 */
 	virtual bool WaitForVBlank(FRHIViewport* Viewport)
+	{
+		return false;
+	}
+
+	/**
+	 * Retrieves the NVIDIA present barrier frame statistics (counters since the barrier was joined). Game thread. The
+	 * statistics are read on the RHI thread at each present once they have been requested, so the first call usually
+	 * returns false and later calls return the counters of the last frame presented.
+	 *
+	 * @return true if the policy uses a joined present barrier and statistics were read; otherwise false
+	 */
+	virtual bool GetPresentBarrierStats(int64& OutPresentCount, int64& OutPresentInSyncCount, int64& OutFlipInSyncCount, int64& OutRefreshCount) const
 	{
 		return false;
 	}

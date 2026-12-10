@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -167,6 +168,9 @@ public:
 
 	/** Make the Center of Mass marker scale widget */
 	TSharedRef<SWidget> MakeCoMMarkerScaleWidget();
+
+	/** Make the Center of Mass line thickness widget */
+	TSharedRef<SWidget> MakeCoMLineThicknessWidget();
 
 	/** Make the collision opacity widget */
 	TSharedRef<SWidget> MakeCollisionOpacityWidget();
@@ -427,6 +431,10 @@ private:
 
 	/** True if in OnTreeSelectionChanged()... protects against infinite recursion */
 	bool bSelecting;
+
+	/** True while RecreatePhysicsState() is executing - suppresses unnecessary
+	 *  details panel rebuilds from the hierarchy broadcast side-effect */
+	bool bIsRecreatingPhysicsState = false;
 
 	/** True if we want to only simulate from selected body/constraint down*/
 	bool SelectedSimulation;

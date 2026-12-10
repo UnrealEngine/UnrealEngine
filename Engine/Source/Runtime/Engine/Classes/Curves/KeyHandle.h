@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,7 +14,7 @@
  */
 struct FKeyHandle
 {
-	ENGINE_API FKeyHandle();
+	AUTORTFM_OPEN ENGINE_API FKeyHandle();
 
 	static ENGINE_API FKeyHandle Invalid();
 
@@ -96,6 +97,12 @@ public:
 	bool operator==(const FKeyHandleMap& Other) const { return KeyHandles == Other.KeyHandles; }
 	bool operator!=(const FKeyHandleMap& Other) const { return !(*this==Other); }
 
+	/**
+	 * Key handles only identify keys within the curve that made them, and aren't copied (see above), so they aren't part of what makes two curves the same.
+	 * Comparing them would make a curve with handles different from a copy of itself, or from a curve built separately with the same keys.
+	 */
+	bool Identical(const FKeyHandleMap* Other, uint32 PortFlags) const { return true; }
+
 	friend FArchive& operator<<(FArchive& Ar,FKeyHandleMap& P)
 	{
 		P.Serialize(Ar);
@@ -123,7 +130,7 @@ struct TStructOpsTypeTraits<FKeyHandleMap>
 	{
 		WithSerializer = true,
 		WithCopy = false,
-		WithIdenticalViaEquality = true,
+		WithIdentical = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieEdGraph.h"
 #include "Graph/MovieGraphConfig.h"
@@ -8,6 +9,7 @@
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 #include "Graph/MovieGraphNode.h"
+#include "Graph/MovieGraphSchema.h"
 #include "MovieEdGraphInputNode.h"
 #include "MovieEdGraphOutputNode.h"
 #include "MovieEdGraphRerouteNode.h"
@@ -15,8 +17,15 @@
 #include "MoviePipelineEdGraphSubgraphNode.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphSchema.h"
+#include "EdGraphNode_Comment.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "SNodePanel.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraph)
+
+#define LOCTEXT_NAMESPACE "MoviePipelineEdGraph"
 
 template UMoviePipelineEdGraphNodeBase* UMoviePipelineEdGraph::CreateNodeFromRuntimeNode<UMoviePipelineEdGraphNodeInput>(UMovieGraphNode* InRuntimeNode);
 template UMoviePipelineEdGraphNodeBase* UMoviePipelineEdGraph::CreateNodeFromRuntimeNode<UMoviePipelineEdGraphNodeOutput>(UMovieGraphNode* InRuntimeNode);
@@ -27,6 +36,65 @@ template UMoviePipelineEdGraphNodeBase* UMoviePipelineEdGraph::CreateNodeFromRun
 UMovieGraphConfig* UMoviePipelineEdGraph::GetPipelineGraph() const
 {
 	return CastChecked<UMovieGraphConfig>(GetOuter());
+}
+
+UMoviePipelineEdGraph* UMoviePipelineEdGraph::GetOrCreateEditorGraph(UMovieGraphConfig* InGraph)
+{
+	check(InGraph);
+
+	UMoviePipelineEdGraph* EdGraph = Cast<UMoviePipelineEdGraph>(InGraph->PipelineEdGraph);
+
+	// The editor graph is saved as part of the runtime graph to prevent it from being re-created every time the graph is opened (and therefore
+	// dirtying the package).
+	//
+	// Note: Now that the editor graph is saved with the runtime graph, the !EdGraph condition will rarely be true when opening the graph editor
+	// (because when the "template" runtime graph is duplicated into a new runtime graph, the editor graph comes along as well). There may be
+	// other scenarios where a new runtime graph is created without a duplication though, such as graphs created via script.
+	if (!EdGraph)
+	{
+		EdGraph = Cast<UMoviePipelineEdGraph>(FBlueprintEditorUtils::CreateNewGraph(InGraph, TEXT("MoviePipelineEdGraph"), UMoviePipelineEdGraph::StaticClass(), UMovieGraphSchema::StaticClass()));
+
+		InGraph->PipelineEdGraph = EdGraph;
+		EdGraph->InitFromRuntimeGraph(InGraph);
+
+		const UEdGraphSchema* Schema = EdGraph->GetSchema();
+		Schema->CreateDefaultNodesForGraph(*EdGraph);
+	}
+	else
+	{
+		EdGraph->InitFromRuntimeGraph(InGraph);
+	}
+
+	return EdGraph;
+}
+
+UEdGraphNode_Comment* UMoviePipelineEdGraph::AddCommentNode(UEdGraphNode_Comment* InCommentTemplate, const FVector2f& InLocation, bool bSelectNewNode)
+{
+	check(InCommentTemplate);
+
+	const FScopedTransaction Transaction(LOCTEXT("GraphEditor_NewCommentNode", "Add New Comment Node"));
+	Modify();
+
+	// Spawning from a template always adds the node as a user action, which selects it and starts renaming it in an open graph editor
+	if (bSelectNewNode)
+	{
+		return FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(this, InCommentTemplate, InLocation, bSelectNewNode);
+	}
+
+	UEdGraphNode_Comment* CommentNode = DuplicateObject<UEdGraphNode_Comment>(InCommentTemplate, this);
+	CommentNode->SetFlags(RF_Transactional);
+
+	constexpr bool bUserAction = false;
+	AddNode(CommentNode, bUserAction, bSelectNewNode);
+
+	CommentNode->CreateNewGuid();
+	CommentNode->PostPlacedNewNode();
+	CommentNode->AllocateDefaultPins();
+	CommentNode->NodePosX = FMath::RoundToInt32(InLocation.X);
+	CommentNode->NodePosY = FMath::RoundToInt32(InLocation.Y);
+	CommentNode->SnapToGrid(SNodePanel::GetSnapGridSize());
+
+	return CommentNode;
 }
 
 void UMoviePipelineEdGraph::InitFromRuntimeGraph(UMovieGraphConfig* InGraph)
@@ -110,6 +178,11 @@ void UMoviePipelineEdGraph::InitFromRuntimeGraph(UMovieGraphConfig* InGraph)
 	// the editor nodes together to match the Runtime Layout.
 	for (const TPair<UMovieGraphNode*, UMoviePipelineEdGraphNodeBase*>& Pair : NodeLookup)
 	{
+		// Existing editor nodes may have been saved before scripted changes to their runtime node were synced to them. Syncing without
+		// dirtying the package keeps opening the graph from prompting a save.
+		constexpr bool bMarkDirty = false;
+		Pair.Value->SyncPresentationFromRuntimeNode(bMarkDirty);
+
 		constexpr bool bCreateInboundLinks = false;
 		constexpr bool bCreateOutboundLinks = true;
 		CreateLinks(Pair.Value, bCreateInboundLinks, bCreateOutboundLinks, NodeLookup);
@@ -275,3 +348,5 @@ UMoviePipelineEdGraphNodeBase* UMoviePipelineEdGraph::CreateNodeFromRuntimeNode(
 
 	return NewNode;
 }
+
+#undef LOCTEXT_NAMESPACE

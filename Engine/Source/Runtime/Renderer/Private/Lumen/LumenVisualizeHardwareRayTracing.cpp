@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenVisualize.h"
 #include "SceneUtils.h"
@@ -22,13 +23,6 @@
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingLighting.h"
 #endif // RHI_RAYTRACING
-
-static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracing(
-	TEXT("r.Lumen.Visualize.HardwareRayTracing"),
-	1,
-	TEXT("Enables visualization of hardware ray tracing (Default = 1)"),
-	ECVF_RenderThreadSafe
-);
 
 static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingDeferredMaterial(
 	TEXT("r.Lumen.Visualize.HardwareRayTracing.DeferredMaterial"),
@@ -72,25 +66,6 @@ static TAutoConsoleVariable<int32> CVarLumenVisualizeHardwareRayTracingBucketMat
 	ECVF_RenderThreadSafe
 );
 
-namespace Lumen
-{
-	bool UseHardwareRayTracedVisualize(const FSceneViewFamily& ViewFamily)
-	{
-		bool bVisualize = false;
-#if RHI_RAYTRACING
-		bVisualize = IsRayTracingEnabled()
-			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& CVarLumenVisualizeHardwareRayTracing.GetValueOnRenderThread() != 0;
-#endif
-		return bVisualize;
-	}
-
-	bool ShouldVisualizeHardwareRayTracing(const FSceneViewFamily& ViewFamily)
-	{
-		return UseHardwareRayTracedVisualize(ViewFamily) && Lumen::ShouldVisualizeScene(ViewFamily.EngineShowFlags);
-	}
-} // namespace Lumen
-
 namespace LumenVisualize
 {
 	bool UseFarField(const FSceneViewFamily& ViewFamily)
@@ -105,7 +80,7 @@ namespace LumenVisualize
 
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 	{
-		if (LumenHardwareRayTracing::IsRayGenSupported())
+		if (LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform()))
 		{
 			return LumenVisualize::IsHitLightingForceEnabled(View, DiffuseIndirectMethod)
 				|| CVarLumenVisualizeHardwareRayTracingHitLighting.GetValueOnRenderThread() != 0;
@@ -371,7 +346,8 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 	class FHairStrandsOcclusionDim : SHADER_PERMUTATION_BOOL("DIM_HAIRSTRANDS_VOXEL");
 	class FFarFieldDim : SHADER_PERMUTATION_BOOL("ENABLE_FAR_FIELD_TRACING");
 	class FRecursiveRefractionTraces : SHADER_PERMUTATION_BOOL("RECURSIVE_REFRACTION_TRACES");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FHitLightingDim, FHairStrandsOcclusionDim, FFarFieldDim, FRecursiveRefractionTraces>;
+	class FLumenWorldCache : SHADER_PERMUTATION_BOOL("LUMEN_WORLD_CACHE");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FHitLightingDim, FHairStrandsOcclusionDim, FFarFieldDim, FRecursiveRefractionTraces, FLumenWorldCache>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		// Input
@@ -393,7 +369,8 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		SHADER_PARAMETER(float, NearFieldMaxTraceDistanceDitherScale)
 		SHADER_PARAMETER(float, NearFieldSceneRadius)
 		SHADER_PARAMETER(uint32, ApplySkylightStage)
-	
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, HairStrandsVoxel)
 
 		// Output
@@ -426,7 +403,12 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 			return false;
 		}
 
-		if (PermutationVector.Get<FHitLightingDim>() && ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline)
+		if (PermutationVector.Get<FHitLightingDim>() == (ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline))
+		{
+			return false;
+		}
+
+		if (PermutationVector.Get<FLumenWorldCache>() && !LumenWorldCache::ShouldCompileShaders(Parameters.Platform))
 		{
 			return false;
 		}
@@ -442,20 +424,27 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
-		FPermutationDomain PermutationVector(PermutationId);
-		if (PermutationVector.Get<FHitLightingDim>())
-		{
-			return ERayTracingPayloadType::RayTracingMaterial;
-		}
-		else
-		{
-			return ERayTracingPayloadType::LumenMinimal;
-		}
+		return ERayTracingPayloadType::RayTracingMaterial;
 	}
 
 	static uint32 GetGroupSize()
 	{
 		return 64;
+	}
+
+	// Must match GetUnWrappedRayTracingDispatchThreadId() in LumenVisualizeHardwareRayTracing.usf.
+	static FIntVector GetDispatchThreadCount(uint32 RayCount, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+	{
+		const int32 GroupSize = GetGroupSize();
+		FIntVector ThreadCount(GroupSize, FMath::DivideAndRoundUp<int32>(RayCount, GroupSize), 1);
+
+		if (ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline && ThreadCount.Y > GRHIMaxDispatchThreadGroupsPerDimension.Y)
+		{
+			ThreadCount.Z = FMath::DivideAndRoundUp<int32>(ThreadCount.Y, GroupSize);
+			ThreadCount.Y = GroupSize;
+		}
+
+		return ThreadCount;
 	}
 };
 
@@ -468,7 +457,9 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingVisualize(cons
 {
 	const EDiffuseIndirectMethod DiffuseIndirectMethod = GetViewPipelineState(View).DiffuseIndirectMethod;
 
-	if (Lumen::ShouldVisualizeHardwareRayTracing(*View.Family)
+	if (Lumen::UseHardwareRayTracing(*View.Family)
+		&& Lumen::ShouldVisualizeScene(View.Family->EngineShowFlags)
+		&& LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform())
 		&& (LumenVisualize::UseHitLighting(View, DiffuseIndirectMethod) || LumenVisualize::UseFarField(*View.Family) || LumenReflections::UseHitLighting(View, DiffuseIndirectMethod) || LumenReflections::UseFarField(*View.Family)))
 	{
 		for (int32 HairOcclusion = 0; HairOcclusion < 2; HairOcclusion++)
@@ -476,6 +467,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingVisualize(cons
 			for (int32 RayTracingTranslucent = 0; RayTracingTranslucent < 2; RayTracingTranslucent++)
 			{
 				FLumenVisualizeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 				PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FHitLightingDim>(true);
 				PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FHairStrandsOcclusionDim>(HairOcclusion == 0);
 				PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FFarFieldDim>(false);
@@ -484,31 +476,6 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingVisualize(cons
 
 				TShaderRef<FLumenVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenVisualizeHardwareRayTracingRGS>(PermutationVector);
 				OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-			}
-		}
-	}
-}
-
-void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingVisualizeLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	if (Lumen::ShouldVisualizeHardwareRayTracing(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
-	{
-		for (int32 FarField = 0; FarField < 2; FarField++)
-		{
-			for (int32 HairOcclusion = 0; HairOcclusion < 2; HairOcclusion++)
-			{
-				for (int32 RayTracingTranslucent = 0; RayTracingTranslucent < 2; RayTracingTranslucent++)
-				{
-					FLumenVisualizeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
-					PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FHitLightingDim>(false);
-					PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FHairStrandsOcclusionDim>(HairOcclusion == 0);
-					PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FFarFieldDim>(FarField == 0);
-					PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FRecursiveRefractionTraces>(RayTracingTranslucent > 0);
-					PermutationVector = FLumenVisualizeHardwareRayTracingRGS::RemapPermutation(PermutationVector);
-
-					TShaderRef<FLumenVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenVisualizeHardwareRayTracingRGS>(PermutationVector);
-					OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-				}
 			}
 		}
 	}
@@ -535,7 +502,6 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 	bool bTraceFarField = LumenVisualize::UseFarField(*View.Family);
 	bool bRetraceForHitLighting = LumenVisualize::UseHitLighting(View, DiffuseIndirectMethod) && bVisualizeModeWithHitLighting;
 	bool bForceHitLighting = LumenVisualize::IsHitLightingForceEnabled(View, DiffuseIndirectMethod);
-	bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family);
 	const bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenReflectionHairStrands_VoxelTrace > 0;
 	const bool bTraceTranslucent = LumenReflections::UseTranslucentRayTracing(View);
 
@@ -548,7 +514,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 	}
 
 	// Disable modes that use hit-lighting when it's not available
-	if (!LumenHardwareRayTracing::IsRayGenSupported())
+	if (!LumenHardwareRayTracing::IsRayGenSupported(View.GetShaderPlatform()))
 	{
 		bRetraceForHitLighting = false;
 		bForceHitLighting = false;
@@ -625,7 +591,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 	// Dispatch rays, resolving some of the screen with surface cache entries and collecting secondary rays for hit-lighting
 	FRDGBufferRef TraceDataPackedBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(LumenVisualize::FTraceDataPacked), RayCount), TEXT("Lumen.Visualize.TraceDataPacked"));
 	{
-		FLumenVisualizeHardwareRayTracingRGS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenVisualizeHardwareRayTracingRGS::FParameters>();
+		FLumenVisualizeHardwareRayTracingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenVisualizeHardwareRayTracingCS::FParameters>();
 		{
 			SetLumenHardwareRayTracingSharedParameters(
 				GraphBuilder,
@@ -645,6 +611,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->NearFieldMaxTraceDistanceDitherScale = Lumen::GetNearFieldMaxTraceDistanceDitherScale(bTraceFarField);
 			PassParameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bTraceFarField);
 			PassParameters->ApplySkylightStage = 1;
+			PassParameters->BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
 
 			if (bNeedTraceHairVoxel)
 			{
@@ -656,39 +623,26 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->RWTraceDataPacked = GraphBuilder.CreateUAV(TraceDataPackedBuffer);
 		}
 
-		FLumenVisualizeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FHitLightingDim>(false);
-		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FFarFieldDim>(bTraceFarField);
-		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FHairStrandsOcclusionDim>(bNeedTraceHairVoxel);
-		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FRecursiveRefractionTraces>(bTraceTranslucent);
-		PermutationVector = FLumenVisualizeHardwareRayTracingRGS::RemapPermutation(PermutationVector);
+		FLumenVisualizeHardwareRayTracingCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenVisualizeHardwareRayTracingCS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
+		PermutationVector.Set<FLumenVisualizeHardwareRayTracingCS::FHitLightingDim>(false);
+		PermutationVector.Set<FLumenVisualizeHardwareRayTracingCS::FFarFieldDim>(bTraceFarField);
+		PermutationVector.Set<FLumenVisualizeHardwareRayTracingCS::FHairStrandsOcclusionDim>(bNeedTraceHairVoxel);
+		PermutationVector.Set<FLumenVisualizeHardwareRayTracingCS::FRecursiveRefractionTraces>(bTraceTranslucent);
+		PermutationVector = FLumenVisualizeHardwareRayTracingCS::RemapPermutation(PermutationVector);
 
-		FIntPoint DispatchResolution = FIntPoint(FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()), FLumenVisualizeHardwareRayTracing::GetGroupSize());
-		if (bInlineRayTracing)
-		{
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchResolution, FLumenVisualizeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()));
+		const FIntVector DispatchThreadCount = FLumenVisualizeHardwareRayTracing::GetDispatchThreadCount(RayCount, Lumen::ERayTracingShaderDispatchType::Inline);
+		const FIntPoint ThreadGroupSize = FLumenVisualizeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform());
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchThreadCount, FIntVector(ThreadGroupSize.X, ThreadGroupSize.Y, 1));
 
-			FLumenVisualizeHardwareRayTracingCS::AddLumenRayTracingDispatch(
-				GraphBuilder,
-				RDG_EVENT_NAME("VisualizeHardwareRayTracing (inline) %ux%u", DispatchResolution.X, DispatchResolution.Y),
-				View,
-				PermutationVector,
-				PassParameters,
-				GroupCount,
-				ERDGPassFlags::Compute);
-		}
-		else
-		{
-			FLumenVisualizeHardwareRayTracingRGS::AddLumenRayTracingDispatch(
-				GraphBuilder,
-				RDG_EVENT_NAME("VisualizeHardwareRayTracing (raygen) %ux%u", DispatchResolution.X, DispatchResolution.Y),
-				View,
-				PermutationVector,
-				PassParameters,
-				DispatchResolution,
-				true,
-				ERDGPassFlags::Compute);
-		}
+		FLumenVisualizeHardwareRayTracingCS::AddLumenRayTracingDispatch(
+			GraphBuilder,
+			RDG_EVENT_NAME("VisualizeHardwareRayTracing (inline) %ux%ux%u", DispatchThreadCount.X, DispatchThreadCount.Y, DispatchThreadCount.Z),
+			View,
+			PermutationVector,
+			PassParameters,
+			GroupCount,
+			ERDGPassFlags::Compute);
 	}
 
 	FRDGBufferRef CompactRaysIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Visualize.CompactTracingIndirectArgs"));
@@ -834,6 +788,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bTraceFarField);
 			// Even though the retrace should only be processing hits, which don't need skylight, the retrace may miss as it uses a different FRayTracingPipelineState
 			PassParameters->ApplySkylightStage = 1;
+			PassParameters->BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
 
 			if (bNeedTraceHairVoxel)
 			{
@@ -845,6 +800,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 		}
 
 		FLumenVisualizeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FHitLightingDim>(true);
 		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FFarFieldDim>(false);
 		PermutationVector.Set<FLumenVisualizeHardwareRayTracingRGS::FHairStrandsOcclusionDim>(bNeedTraceHairVoxel);
@@ -853,7 +809,9 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 
 		TShaderRef<FLumenVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenVisualizeHardwareRayTracingRGS>(PermutationVector);
 		
-		FIntPoint DispatchResolution = FIntPoint(FMath::DivideAndRoundUp(RayCount, FLumenVisualizeHardwareRayTracing::GetGroupSize()), FLumenVisualizeHardwareRayTracing::GetGroupSize());
+		const FIntVector DispatchThreadCount = FLumenVisualizeHardwareRayTracing::GetDispatchThreadCount(RayCount, Lumen::ERayTracingShaderDispatchType::RayGen);
+		check(DispatchThreadCount.Z == 1);
+		const FIntPoint DispatchResolution(DispatchThreadCount.X, DispatchThreadCount.Y);
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("VisualizeHardwareRayTracing[retrace for hit-lighting] %ux%u", DispatchResolution.X, DispatchResolution.Y),
 			PassParameters,

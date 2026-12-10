@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -126,6 +127,9 @@ public:
 		return ClusterNodeId;
 	}
 
+	virtual bool IsValidForCurrentFrame() const override;
+	virtual bool IsReadyToRender() const override;
+
 	virtual const FDisplayClusterViewport_RenderSettings& GetRenderSettings() const override
 	{
 		check(IsInGameThread());
@@ -149,6 +153,8 @@ public:
 
 	/** Provides current OCIO settings */
 	virtual bool GetOCIOConversionSettings(FOpenColorIOColorConversionSettings& OutOCIOConversionSettings) const override;
+
+	virtual bool HasValidOpenColorIO() const override;
 
 	virtual void CalculateProjectionMatrix(const uint32 InContextNum, float Left, float Right, float Top, float Bottom, float ZNear, float ZFar, bool bIsAnglesInput) override;
 
@@ -227,6 +233,11 @@ public:
 	//////////////////////////////////////////////////////
 	/// ~IDisplayClusterViewport
 	//////////////////////////////////////////////////////
+
+private:
+	void SetupSceneViewImpl(uint32 ContextNum, class UWorld* World, FSceneViewFamily& InOutViewFamily, FSceneView& InOutView) const;
+
+public:
 
 	void Initialize();
 
@@ -473,6 +484,12 @@ public:
 	/** Cleanup view states. */
 	void CleanupViewState();
 
+	/** Destroy all view states. Must be called on the game thread. */
+	void ReleaseViewStates();
+
+	/** Called before garbage collection is run */
+	void OnPreGarbageCollect();
+
 	/** Returns true once if this type of log message can be displayed for the first time.*/
 	bool CanShowLogMsgOnce(const EDisplayClusterViewportShowLogMsgOnce& InLogState) const
 	{
@@ -595,7 +612,7 @@ private:
 	/** Frame data snapshot from the previous frame; used for motion blur and temporal effects. */
 	FDisplayClusterViewportFrameData PreviousFrameData;
 
-	// View states (preview only)
+	// View states used by cluster and preview rendering.
 	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
 
 	// The soft ptr to the configuration data of this viewport. Updated every frame.

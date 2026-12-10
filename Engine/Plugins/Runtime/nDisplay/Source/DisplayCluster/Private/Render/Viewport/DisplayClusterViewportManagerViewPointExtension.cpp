@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterViewportManagerViewPointExtension.h"
 
@@ -35,6 +36,13 @@ void FDisplayClusterViewportManagerViewPointExtension::SetupViewPoint(APlayerCon
 
 void FDisplayClusterViewportManagerViewPointExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
+	// A scene capture rendered while a viewport's view is set up, such as the seamless bloom map, is not that viewport's
+	// view. The viewport's setup would change how it renders: its OpenColorIO, for one, switches it to final color.
+	if (InView.bIsSceneCapture)
+	{
+		return;
+	}
+
 	uint32 ContextNum = 0;
 	if (IDisplayClusterViewport* DCViewport = IsActive() ? Configuration->GetViewportManager()->FindViewport(CurrentStereoViewIndex, &ContextNum) : nullptr)
 	{

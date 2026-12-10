@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	AsyncLoading2.h: Unreal async loading #2 definitions.
@@ -419,12 +420,7 @@ static_assert(sizeof(FBulkDataCookedIndex) == sizeof(uint8));
 // We don't want to grow the size of FBulkDataMapEntry accidently
 static_assert(sizeof(FBulkDataMapEntry) <= 32, "The memory layout of FBulkDataMapEntry now exceeds 32 bytes, was this intended?");
 
-struct FRuntimeScriptPackages
-{
-	TArray<UPackage*> Script;
-	TArray<UPackage*> VerseVNI;
-};
-COREUOBJECT_API void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPackages);
+COREUOBJECT_API void FindAllRuntimeScriptPackages(TArray<UPackage*>& OutPackages);
 
 /**
  * Creates a new instance of the AsyncPackageLoader #2.

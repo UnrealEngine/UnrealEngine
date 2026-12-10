@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGComponent.h"
 
@@ -41,6 +42,7 @@
 #include "Engine/Level.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Kismet/GameplayStatics.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComponent)
@@ -834,12 +836,10 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 	StopGenerationInProgress();
 #endif
 
-#if PCG_PROFILING_ENABLED
 	if (Subsystem)
 	{
 		Subsystem->OnPCGSourceGenerationDone(IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
 	}
-#endif
 
 #if WITH_EDITOR
 	LocalChangedBounds = FBox(EForceInit::ForceInit);
@@ -965,9 +965,7 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	CurrentGenerationTask = InvalidPCGTaskId;
 	CurrentCleanupTask = InvalidPCGTaskId; // this is needed to support cancellation
 
-#if PCG_PROFILING_ENABLED
 	UPCGSubsystem* Subsystem = GetSubsystem();
-#endif
 
 #if WITH_EDITOR
 	CurrentRefreshTask = InvalidPCGTaskId;
@@ -986,12 +984,10 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	// Notify Delegate next
 	OnPCGGraphCancelledDelegate.Broadcast(this);
 
-#if PCG_PROFILING_ENABLED
 	if (Subsystem)
 	{
 		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 	}
-#endif
 
 	PCGComponent::BroadcastDynamicDelegate(OnPCGGraphCancelledExternal, this);
 }
@@ -2204,6 +2200,11 @@ void UPCGComponent::OnRegister()
 
 TStructOnScope<FActorComponentInstanceData> UPCGComponent::GetComponentInstanceData() const
 {
+#if WITH_EDITOR
+	// Cache copies must survive undo of the transaction that captures them.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+#endif
+
 	TStructOnScope<FActorComponentInstanceData> InstanceData = MakeStructOnScope<FActorComponentInstanceData, FPCGComponentInstanceData>(this);
 	return InstanceData;
 }
@@ -2577,6 +2578,25 @@ void UPCGComponent::PostEditUndo()
 	{
 		ChangeTransientState(CurrentEditingMode);
 		LastEditingModePriorToUndo = CurrentEditingMode;
+	}
+
+	if (IsValid(GraphInstance))
+	{
+		if (IsValid(this))
+		{
+			// An instance-added component can be restored without its graph instance participating in the transaction.
+			GraphInstance->SetupCallbacks();
+			if (!GraphInstance->OnGraphChangedDelegate.IsBoundToObject(this))
+			{
+				GraphInstance->OnGraphChangedDelegate.AddUObject(this, &UPCGComponent::OnGraphChanged);
+			}
+		}
+		else
+		{
+			// Undoing creation or redoing deletion does not call OnComponentDestroyed.
+			GraphInstance->OnGraphChangedDelegate.RemoveAll(this);
+			GraphInstance->TeardownCallbacks();
+		}
 	}
 
 	UpdateTrackingCache();

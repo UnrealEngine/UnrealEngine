@@ -1,18 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowDebugDrawComponent.h"
-#include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMeshBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowDebugDraw)
 
-FDataflowDebugDraw::FDataflowDebugDraw(FDataflowDebugRenderSceneProxy* InDebugRenderSceneProxy, IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements) :
-	DebugRenderSceneProxy(InDebugRenderSceneProxy), DataflowElements(InDataflowElements)
+FDataflowDebugDraw::FDataflowDebugDraw(UDataflowDebugDrawComponent& InDebugDrawComponent, FDataflowElementsType& InDataflowElements)
+	: DebugDrawComponent(&InDebugDrawComponent)
+	, DebugDrawData(MakeShared<FDataflowDebugDrawData, ESPMode::ThreadSafe>())
+	, DataflowElements(InDataflowElements)
 {
-	DebugRenderSceneProxy->DrawAlpha = 1;		// uint Alpha values below this are not rendered (default is 100 but we want to allow more translucency)
-	DebugRenderSceneProxy->ClearAll();
 	ResetAllState();
+}
+
+void FDataflowDebugDraw::SubmitToComponent()
+{
+	DebugDrawData->ComputeBounds();
+
+	if (UDataflowDebugDrawComponent* const Component = DebugDrawComponent.Get())
+	{
+		Component->SetDebugDrawData(DebugDrawData);
+	}
+
+	// The submitted data is now shared with the render thread and must not be written to anymore
+	DebugDrawData = MakeShared<FDataflowDebugDrawData, ESPMode::ThreadSafe>();
 }
 
 
@@ -113,29 +126,29 @@ void FDataflowDebugDraw::ResetAllState()
 
 void FDataflowDebugDraw::ReservePoints(int32 NumAdditionalPoints)
 {
-	DebugRenderSceneProxy->ReservePoints(NumAdditionalPoints);
+	DebugDrawData->Points.Reserve(DebugDrawData->Points.Num() + NumAdditionalPoints);
 }
 
 void FDataflowDebugDraw::DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object)
 {
-	DebugRenderSceneProxy->AddObject(Object);
+	DebugDrawData->Objects.Add(Object);
 }
 
-void FDataflowDebugDraw::DrawPoint(const FVector& Position)
+void FDataflowDebugDraw::DrawPoint(const FVector& Position) const
 {
-	FDataflowDebugRenderSceneProxy::FDebugPoint NewPoint
+	FDataflowDebugDrawData::FDebugPoint NewPoint
 	{
 		.Position = Position,
 		.Size = PointSize,
 		.Color = ColorWithTranslucency.ToFColor(true),
 		.Priority = PriorityGroup,
 	};
-	DebugRenderSceneProxy->AddPoint(NewPoint);
+	DebugDrawData->Points.Add(NewPoint);
 }
 
 void FDataflowDebugDraw::DrawLine(const FVector& Start, const FVector& End) const
 {
-	DebugRenderSceneProxy->Lines.Add(FDebugRenderSceneProxy::FDebugLine(Start, End, ColorWithTranslucency.ToFColor(true), LineWidth, PriorityGroup));
+	DebugDrawData->Lines.Add(FDebugRenderSceneProxy::FDebugLine(Start, End, ColorWithTranslucency.ToFColor(true), LineWidth, PriorityGroup));
 }
 
 void FDataflowDebugDraw::DrawMesh(const IDebugDrawMesh& Mesh) const
@@ -144,7 +157,7 @@ void FDataflowDebugDraw::DrawMesh(const IDebugDrawMesh& Mesh) const
 
 	if (bWireframe)		// FDebugRenderSceneProxy only renders solid meshes
 	{
-		DebugRenderSceneProxy->Lines.Reserve(DebugRenderSceneProxy->Lines.Num() + Mesh.GetMaxTriangleIndex() * 3);
+		DebugDrawData->Lines.Reserve(DebugDrawData->Lines.Num() + Mesh.GetMaxTriangleIndex() * 3);
 
 		for (int32 TriangleIndex = 0; TriangleIndex < Mesh.GetMaxTriangleIndex(); ++TriangleIndex)
 		{
@@ -197,29 +210,29 @@ void FDataflowDebugDraw::DrawMesh(const IDebugDrawMesh& Mesh) const
 		
 		SceneProxyMesh.Color = MeshColor;
 
-		DebugRenderSceneProxy->Meshes.Add(SceneProxyMesh);
+		DebugDrawData->Meshes.Add(SceneProxyMesh);
 	}
 	
 }
 
 void FDataflowDebugDraw::DrawBox(const FVector& Extents, const FQuat& Rotation, const FVector& Center, double UniformScale) const
 {
-	DebugRenderSceneProxy->Boxes.Add(FDebugRenderSceneProxy::FDebugBox(FBox(-Extents, Extents), ColorWithTranslucency.ToFColor(true), FTransform(Rotation, Center, FVector(UniformScale)), DrawType, LineWidth));
+	DebugDrawData->Boxes.Add(FDebugRenderSceneProxy::FDebugBox(FBox(-Extents, Extents), ColorWithTranslucency.ToFColor(true), FTransform(Rotation, Center, FVector(UniformScale)), DrawType, LineWidth));
 }
 
 void FDataflowDebugDraw::DrawSphere(const FVector& Center, double Radius) const
 {
-	DebugRenderSceneProxy->Spheres.Add(FDebugRenderSceneProxy::FSphere(Radius, Center, ColorWithTranslucency, DrawType));
+	DebugDrawData->Spheres.Add(FDebugRenderSceneProxy::FSphere(Radius, Center, ColorWithTranslucency, DrawType));
 }
 
 void FDataflowDebugDraw::DrawCapsule(const FVector& Center, const double& Radius, const double& HalfHeight, const FVector& XAxis, const FVector& YAxis, const FVector &ZAxis) const
 {
-	DebugRenderSceneProxy->Capsules.Add(FDebugRenderSceneProxy::FCapsule(Center, Radius, XAxis, YAxis, ZAxis, HalfHeight, ColorWithTranslucency, DrawType));
+	DebugDrawData->Capsules.Add(FDebugRenderSceneProxy::FCapsule(Center, Radius, XAxis, YAxis, ZAxis, HalfHeight, ColorWithTranslucency, DrawType));
 }
 
 void FDataflowDebugDraw::DrawText3d(const FString& String, const FVector& Location) const
 {
-	DebugRenderSceneProxy->Texts.Add(FDebugRenderSceneProxy::FText3d(String, Location, Color));
+	DebugDrawData->Texts.Add(FDebugRenderSceneProxy::FText3d(String, Location, Color));
 }
 
 void FDataflowDebugDraw::DrawOverlayText(const FString& InString)

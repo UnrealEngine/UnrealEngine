@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -103,6 +104,18 @@ struct FVerseClassVarAccessors
 	TMap<int, FVerseClassVarAccessor> Setters;
 };
 
+USTRUCT()
+struct FPredictsVarInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName PropertyName;
+
+	UPROPERTY()
+	bool bExtern{false};
+};
+
 struct FVerseFunctionDescriptor
 {
 	UFunction* Function = nullptr; // May be nullptr even when valid
@@ -173,7 +186,7 @@ public:
 		, PropertiesWrittenByInitCDO(ConstEval)
 		, FunctionMangledNames(ConstEval)
 		, PredictsFunctionNames(ConstEval)
-		, PredictsVarNames(ConstEval)
+		, PredictsVars(ConstEval)
 		, PredictsCoercedFunctions(ConstEval)
 		, PropertyMetadata(ConstEval)
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
@@ -189,6 +202,7 @@ public:
 
 public:
 	//~ Begin UObjectBaseUtility interface
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
 	COREUOBJECT_API virtual UE::Core::FVersePath GetVersePath() const override;
 	//~ End UObjectBaseUtility interface
 
@@ -203,8 +217,8 @@ public:
 #endif
 #endif
 
-private:
 	//~ Begin UObject interface
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	virtual bool IsAsset() const override;
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
@@ -212,13 +226,17 @@ private:
 #if WITH_EDITOR
 	COREUOBJECT_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 #endif
+#if WITH_VERSE_BPVM
+	COREUOBJECT_API virtual void PostLoad() override;
+#endif
 	//~ End UObject interface
 
 	//~ Begin UStruct interface
 	AUTORTFM_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	COREUOBJECT_API virtual void PreloadChildren(FArchive& Ar) override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
-	UE_INTERNAL COREUOBJECT_API virtual EStructPropertyLinkFlags GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const override;
+	UE_INTERNAL_OVERRIDE
+	COREUOBJECT_API virtual EStructPropertyLinkFlags GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const override;
 	//~ End UStruct interface
 
 	//~ Begin UClass interface
@@ -230,6 +248,7 @@ private:
 		return false;
 	}
 #if WITH_EDITORONLY_DATA
+	UE_INTERNAL_OVERRIDE
 	COREUOBJECT_API virtual bool CanCreateInstanceDataObject() const override;
 	COREUOBJECT_API virtual void SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot) override;
 #endif
@@ -242,7 +261,6 @@ private:
 	COREUOBJECT_API virtual const TCHAR* GetPrefixCPP() const override;
 	// End of UField interface.
 
-public:
 #if UE_WITH_CONSTINIT_UOBJECT
 	// CONSTINIT_UOBJECT_TODO: Size increase
 	const UTF8CHAR* CompiledInMangledPackageVersePath = nullptr;
@@ -305,7 +323,7 @@ public:
 	TArray<FName> PredictsFunctionNames;
 
 	UPROPERTY()
-	TMap<FAnsiString, FName> PredictsVarNames;
+	TMap<FAnsiString, FPredictsVarInfo> PredictsVars;
 
 	UPROPERTY()
 	TMap<FName, FName> PredictsCoercedFunctions;
@@ -341,10 +359,10 @@ public:
 
 	void SetShape(Verse::FAllocationContext Context, Verse::VShape* InShape);
 
-	static Verse::VClass* GetVerseClass(Verse::FAllocationContext Context, UClass* Class);
+	AUTORTFM_DISABLE static Verse::VClass* GetVerseClass(Verse::FAllocationContext Context, UClass* Class);
 
 	// Locate a shape for Class, which may be a UVerseClass or some other kind of imported UClass.
-	static Verse::VShape* GetShape(Verse::FAllocationContext Context, UClass* Class);
+	AUTORTFM_OPEN static Verse::VShape* GetShape(Verse::FAllocationContext Context, UClass* Class);
 	// Locate a shape for Class or a superclass. Useful when loading from prefabs that were not reflected to Verse.
 	static Verse::VShape& GetShapeForLoadField(Verse::FAllocationContext Context, UClass* Class);
 
@@ -454,11 +472,11 @@ public:
 		return true;
 	}
 
-	const FName* FindPredictsVarPropertyName(const FAnsiString& VarName) const
+	const FPredictsVarInfo* FindPredictsVar(const FAnsiString& VarName) const
 	{
-		const FName* Result = nullptr;
+		const FPredictsVarInfo* Result = nullptr;
 		ForEachClassInHierarchy([&Result, &VarName](const UVerseClass* Class) {
-			Result = Class->PredictsVarNames.Find(VarName);
+			Result = Class->PredictsVars.Find(VarName);
 			return Result == nullptr;
 		});
 		return Result;
@@ -563,6 +581,8 @@ public:
 			}
 		}
 	}
+
+	void SetNativeFunctionPointers();
 
 	/**
 	 * Returns a VerseFunction value given its display name

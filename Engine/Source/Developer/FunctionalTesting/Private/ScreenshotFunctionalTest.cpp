@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ScreenshotFunctionalTest.h"
 
@@ -93,7 +94,7 @@ void AScreenshotFunctionalTest::RequestScreenshot()
 {
 	Super::RequestScreenshot();
 
-	if(IsMobilePlatform(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]) && !GEngine->IsStereoscopic3D())
+	if(IsMobilePlatform(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]) && !GEngine->IsStereoscopic3D() && FPlatformMisc::SupportsAutomationHighResScreenshot())
 	{
 		// For mobile, use the high res screenshot API to ensure a fixed resolution screenshot is produced.
 		// This means screenshot comparisons can compare with the output from any device.

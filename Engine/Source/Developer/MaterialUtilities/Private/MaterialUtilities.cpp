@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MaterialUtilities.h"
 #include "EngineDefines.h"
 #include "ShowFlags.h"
@@ -48,6 +49,7 @@
 #include "UObject/UObjectIterator.h"
 #include "VT/RuntimeVirtualTexture.h"
 
+#include "MaterialCachedData.h"
 
 #include "IMaterialBakingModule.h"
 #include "MaterialBakingStructures.h"
@@ -795,6 +797,26 @@ public:
 	virtual bool CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const override
 	{
 		return Material && Material->CheckInValidStateForCompilation(Compiler);
+	}
+
+	virtual bool HasFirstPersonOutput() const override
+	{
+		return GetCachedExpressionData().bHasFirstPersonOutput;
+	}
+
+	virtual bool HasDisplacementConnected() const override
+	{
+		return GetCachedExpressionData().IsPropertyConnected(MP_Displacement);
+	}
+
+	virtual bool HasPixelDepthOffsetConnected() const override
+	{
+		return GetCachedExpressionData().IsPropertyConnected(MP_PixelDepthOffset);
+	}
+
+	virtual bool HasVertexPositionOffsetConnected() const override
+	{
+		return GetCachedExpressionData().IsPropertyConnected(MP_WorldPositionOffset);
 	}
 
 private:

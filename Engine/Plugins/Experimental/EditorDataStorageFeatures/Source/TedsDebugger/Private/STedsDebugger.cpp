@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "STedsDebugger.h"
 
+#include "Features/IModularFeatures.h"
+#include "ITedsDebuggerTabProvider.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -17,6 +20,7 @@
 #include "Widgets/SScopeHierarchyTab.h"
 #include "Widgets/STedsDiscoveryDebugger.h"
 #include "Widgets/STedsTableDebugger.h"
+#include "Widgets/STedsBuildingBlocksTab.h"
 
 #define LOCTEXT_NAMESPACE "STedsDebugger"
 
@@ -28,6 +32,7 @@ namespace UE::Editor::DataStorage::Debug
 		const FName TableTabName = TEXT("Tables");
 		const FName DiscoveryTabName = TEXT("Discover");
 		const FName ContextHierarchyTabName = TEXT("Scope Hierarchy");
+		const FName BuildingBlocksTabName = TEXT("Building Blocks");
 	}
 
 enum class EQueryEditorTabs
@@ -40,10 +45,32 @@ enum class EQueryEditorTabs
 
 STedsDebugger::~STedsDebugger()
 {
-	if (AreEditorDataStorageFeaturesEnabled())
+}
+
+void STedsDebugger::NavigateToRowHandle(RowHandle Row)
+{
+	if (!TabManager)
 	{
-		GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName)->UnregisterQuery(TableViewerQuery);
+		return;
 	}
+
+	// Bring the first Query Editor sub-tab to the front (opens it if it was closed in the layout).
+	TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(
+		FTabId(GetQueryTabName(EQueryEditorTabs::QueryEditorOne)));
+	if (!Tab)
+	{
+		return;
+	}
+
+	// SpawnQueryEditorTab sets either an SQueryEditorWidget (normal path) or an
+	// STextBlock fallback when the model can't load. Guard the cast on the runtime type.
+	TSharedRef<SWidget> Content = Tab->GetContent();
+	static const FName QueryEditorWidgetTypeName = TEXT("QueryEditor::SQueryEditorWidget");
+	if (Content->GetType() != QueryEditorWidgetTypeName)
+	{
+		return;
+	}
+	StaticCastSharedRef<QueryEditor::SQueryEditorWidget>(Content)->NavigateToRow(Row);
 }
 
 void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
@@ -57,8 +84,37 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	// Register Tab Spawners
 	RegisterTabSpawners();
 
-	// Setup the default layout
-	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.3")
+	// Setup the default layout. Build the main stack separately so external
+	// provider tabs (ITedsDebuggerTabProvider) can be appended before layout
+	// finalization. This ensures they nest as siblings of the Query Editor tabs
+	// rather than spawning as detached windows.
+	TSharedRef<FTabManager::FStack> MainStack = FTabManager::NewStack();
+	MainStack->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne), ETabState::OpenedTab);
+	MainStack->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorTwo), ETabState::ClosedTab);
+	MainStack->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorThree), ETabState::ClosedTab);
+	MainStack->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorFour), ETabState::ClosedTab);
+	MainStack->AddTab(Private::BuildingBlocksTabName, ETabState::OpenedTab);
+	MainStack->AddTab(Private::TableTabName, ETabState::OpenedTab);
+	MainStack->AddTab(Private::DiscoveryTabName, ETabState::OpenedTab);
+	MainStack->AddTab(Private::ContextHierarchyTabName, ETabState::OpenedTab);
+	
+	{
+		TArray<ITedsDebuggerTabProvider*> Providers =
+			IModularFeatures::Get().GetModularFeatureImplementations<ITedsDebuggerTabProvider>(
+				ITedsDebuggerTabProvider::GetModularFeatureName());
+		for (const ITedsDebuggerTabProvider* Provider : Providers)
+		{
+			if (Provider)
+			{
+				MainStack->AddTab(Provider->GetTabId(), ETabState::ClosedTab);
+			}
+		}
+	}
+
+	MainStack->SetHideTabWell(false);
+	MainStack->SetForegroundTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne));
+
+	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.5")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -73,19 +129,7 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 		(
 			FTabManager::NewSplitter()
 			->SetOrientation(Orient_Horizontal)
-			->Split
-			(
-				FTabManager::NewStack()
-					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne), ETabState::OpenedTab)
-					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorTwo), ETabState::ClosedTab)
-					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorThree), ETabState::ClosedTab)
-					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorFour), ETabState::ClosedTab)
-					->AddTab(Private::TableTabName, ETabState::OpenedTab)
-					->AddTab(Private::DiscoveryTabName, ETabState::OpenedTab)
-					->AddTab(Private::ContextHierarchyTabName, ETabState::OpenedTab)
-					->SetHideTabWell(false)
-					->SetForegroundTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne))
-			)
+			->Split(MainStack)
 		)
 	);
 
@@ -196,6 +240,7 @@ TSharedRef<SDockTab> STedsDebugger::SpawnTableTab(const FSpawnTabArgs& Args)
 		.TabRole(ETabRole::PanelTab)
 		.Label(LOCTEXT("TedsDebugger_TableDisplayName", "Tables"));
 
+	DockTab->SetTabIcon(FAppStyle::GetBrush("LevelEditor.Tabs.Viewports"));
 	DockTab->SetContent(SNew(STableDebuggerTab));
 	return DockTab;
 }
@@ -216,7 +261,19 @@ TSharedRef<SDockTab> STedsDebugger::SpawnContextHierarchyTab(const FSpawnTabArgs
 		.TabRole(ETabRole::PanelTab)
 		.Label(LOCTEXT("TedsDebugger_ContextHierarchyDisplayName", "Scope Hierarchy"));
 
+	DockTab->SetTabIcon(FAppStyle::GetBrush("Icons.ConstraintManager.ParentHierarchy"));
 	DockTab->SetContent(SNew(SScopeHierarchyTab));
+	return DockTab;
+}
+
+TSharedRef<SDockTab> STedsDebugger::SpawnBuildingBlocksTab(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab)
+		.Label(LOCTEXT("TedsDebugger_BuildingBlocksDisplayName", "Building Blocks"));
+
+	DockTab->SetTabIcon(FAppStyle::GetBrush("Icons.box-perspective"));
+	DockTab->SetContent(SNew(SBuildingBlocksTab));
 	return DockTab;
 }
 
@@ -271,7 +328,7 @@ void STedsDebugger::RegisterTabSpawners()
 		.SetGroup(AppMenuGroup)
 		.SetDisplayName(LOCTEXT("TedsDebugger_TableDisplayName", "Tables"))
 		.SetTooltipText(LOCTEXT("TedsDebugger_TableToolTip", "Opens the Tables tab. Contains tooling to inspect tables in the data storage."))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.TableTreeView"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
 
 	TabManager->RegisterTabSpawner(
 		Private::DiscoveryTabName,
@@ -287,7 +344,38 @@ void STedsDebugger::RegisterTabSpawners()
 		.SetGroup(AppMenuGroup)
 		.SetDisplayName(LOCTEXT("TedsDebugger_ContextHierarchyDisplayName", "Scope Hierarchy"))
 		.SetTooltipText(LOCTEXT("TedsDebugger_ContextHierarchyToolTip", "Shows the ECP scope row hierarchy and lets you inspect creation callstacks and visible columns."))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Hierarchy"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ConstraintManager.ParentHierarchy"));
+
+	TabManager->RegisterTabSpawner(
+		Private::BuildingBlocksTabName,
+		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnBuildingBlocksTab))
+		.SetGroup(AppMenuGroup)
+		.SetDisplayName(LOCTEXT("TedsDebugger_BuildingBlocksDisplayName", "Building Blocks"))
+		.SetTooltipText(LOCTEXT("TedsDebugger_BuildingBlocksToolTip", "Shows all capabilities and column types available as building blocks for TEDS."))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.box-perspective"));
+
+	// Register external tabs from ITedsDebuggerTabProvider implementations.
+	// NOTE: The lambda captures the Provider raw pointer. Providers must outlive
+	// the STedsDebugger widget. Use file-static globals for provider instances.
+	TArray<ITedsDebuggerTabProvider*> Providers =
+		IModularFeatures::Get().GetModularFeatureImplementations<ITedsDebuggerTabProvider>(
+			ITedsDebuggerTabProvider::GetModularFeatureName());
+
+	for (ITedsDebuggerTabProvider* Provider : Providers)
+	{
+		if (Provider)
+		{
+			TabManager->RegisterTabSpawner(
+				Provider->GetTabId(),
+				FOnSpawnTab::CreateLambda([Provider](const FSpawnTabArgs& Args) -> TSharedRef<SDockTab>
+				{
+					return Provider->SpawnTab(Args);
+				}))
+				.SetGroup(AppMenuGroup)
+				.SetDisplayName(Provider->GetDisplayName())
+				.SetTooltipText(Provider->GetTooltip());
+		}
+	}
 }
 
 } // namespace UE::Editor::DataStorage::Debug

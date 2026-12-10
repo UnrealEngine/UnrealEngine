@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,7 +18,6 @@
 #include "Misc/NoopCounter.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/UnrealTemplate.h"
-
 
 // Enums for specifying memory allocation type.
 enum EMemZeroed
@@ -48,7 +48,6 @@ public:
 
 	static CORE_API FPageAllocator& Get();
 
-	CORE_API ~FPageAllocator();
 	CORE_API void* Alloc(int32 Alignment = MIN_ALIGNMENT);
 	CORE_API void Free(void* Mem);
 	CORE_API void* AllocSmall();
@@ -57,10 +56,7 @@ public:
 	CORE_API uint64 BytesFree();
 	CORE_API void LatchProtectedMode();
 private:
-
-	static FPageAllocator* Instance;
-	static FPageAllocator& Construct();
-	FPageAllocator();
+	FPageAllocator() = default;
 
 #if STATS
 	void UpdateStats();
@@ -233,7 +229,7 @@ private:
 	int32 NumMarks = 0;
 
 	/** The page size to use when allocating. */
-	EPageSize PageSize = EPageSize::Small;
+	EPageSize PageSize;
 
 protected:
 	bool bShouldEnforceAllocMarks = false;

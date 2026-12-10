@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanInstance.h"
 
@@ -8,6 +9,7 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanPinnedSlotSelection.h"
+#include "MetaHumanScriptEditPolicy.h"
 #include "MetaHumanUnpackUtilities.h"
 
 #include "Algo/Find.h"
@@ -52,6 +54,12 @@ void UMetaHumanInstance::Assemble(
 		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
 		return;
 	}
+
+	// Assembly output can be very large, so it must never be recorded in a transaction. Without
+	// this guard, an open transaction would record every transactional object the pipeline creates
+	// or duplicates during assembly.
+	ITransaction* const CallerTransaction = GUndo;
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
 
 	// References to missing items are not removed here, because during editing items may be 
 	// temporarily removed from a Collection and we don't want to permanently remove them from the 
@@ -160,7 +168,7 @@ void UMetaHumanInstance::Assemble(
 
 	const UMetaHumanCollectionPipeline::FOnAssemblyComplete OnAssemblyComplete = UMetaHumanCollectionPipeline::FOnAssemblyComplete::CreateWeakLambda(
 		this,
-		[this, OnAssembled, OnAssembledNative, &AssemblyResult](FMetaHumanAssemblyOutput&& NewAssemblyOutput)
+		[this, OnAssembled, OnAssembledNative, &AssemblyResult, CallerTransaction](FMetaHumanAssemblyOutput&& NewAssemblyOutput)
 		{
 			const EMetaHumanCharacterAssemblyResult Status = NewAssemblyOutput.PipelineAssemblyOutput.IsValid()
 				? EMetaHumanCharacterAssemblyResult::Succeeded
@@ -236,15 +244,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				ensure(!IsAssembled());
 			}
 
-			OnAssembled.ExecuteIfBound(Status);
-			OnAssembledNative.ExecuteIfBound(Status);
+			{
+				TGuardValue<ITransaction*> RestoreCallerTransaction(GUndo, CallerTransaction);
+				OnAssembled.ExecuteIfBound(Status);
+				OnAssembledNative.ExecuteIfBound(Status);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
-			{
-				OnInstanceUpdatedNative.Broadcast();
-			}
+				if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
+				{
+					OnInstanceUpdatedNative.Broadcast();
+				}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
 
 #if WITH_EDITOR
 			RefreshWillCookAsAssembled();
@@ -377,6 +388,18 @@ void UMetaHumanInstance::SetMetaHumanCollection(UMetaHumanCollection* InCollecti
 	Collection = InCollection;
 }
 
+void UMetaHumanInstance::K2_SetMetaHumanCollection(UMetaHumanCollection* InCollection)
+{
+#if WITH_EDITOR
+	if (!UE::MetaHuman::Private::CanScriptDirectlyEdit(this, TEXT("SetMetaHumanCollection"), TEXT("An Instance asset's Collection can't be changed; create a new Instance with MetaHumanInstanceFactory instead.")))
+	{
+		return;
+	}
+#endif
+
+	SetMetaHumanCollection(InCollection);
+}
+
 UMetaHumanCollection* UMetaHumanInstance::GetMetaHumanCollection() const
 {
 	return Collection;
@@ -407,11 +430,95 @@ void UMetaHumanInstance::CopyContentsFrom(TNotNull<const UMetaHumanInstance*> Ot
 	OverriddenInstanceParameters = Other->OverriddenInstanceParameters;
 	OverriddenCollectionInstanceParameters = Other->OverriddenCollectionInstanceParameters;
 	SlotSelections = Other->SlotSelections;
+	ShouldCookAsAssembled = Other->ShouldCookAsAssembled;
+#if WITH_EDITOR
+	RefreshWillCookAsAssembled();
+#endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
+bool UMetaHumanInstance::TryRemapRootItemKey(const FMetaHumanPaletteItemKey& OldKey, const FMetaHumanPaletteItemKey& NewKey)
+{
+	if (!CanModifyInstance(TEXT("TryRemapRootItemKey"))
+		|| OldKey == NewKey || OldKey.IsNull() || NewKey.IsNull() || !OldKey.ReferencesSameAsset(NewKey))
+	{
+		return false;
+	}
+	const FMetaHumanPaletteItemPath OldPath(OldKey);
+	bool bHasReferences = false;
+	for (const FMetaHumanPipelineSlotSelectionData& Data : SlotSelections)
+	{
+		bHasReferences |= Data.Selection.GetSelectedItemPath().IsEqualOrChildPathOf(OldPath);
+	}
+	for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& Override : OverriddenInstanceParameters)
+	{
+		bHasReferences |= Override.Key.IsEqualOrChildPathOf(OldPath);
+	}
+	if (!bHasReferences)
+	{
+		return false;
+	}
+
+	const auto RemapPath = [&OldPath, &NewKey](const FMetaHumanPaletteItemPath& Path)
+	{
+		if (!Path.IsEqualOrChildPathOf(OldPath))
+		{
+			return Path;
+		}
+		FMetaHumanPaletteItemPath RemappedPath(NewKey);
+		for (int32 Index = 1; Index < Path.GetNumPathEntries(); ++Index)
+		{
+			RemappedPath = FMetaHumanPaletteItemPath(RemappedPath, Path.GetPathEntry(Index));
+		}
+		return RemappedPath;
+	};
+
+	// Snapshot authoring, not derived assembly; the caller owns the rename transaction.
+	ClearAssemblyOutput();
+	Modify();
+	for (FMetaHumanPipelineSlotSelectionData& Data : SlotSelections)
+	{
+		if (Data.Selection.ParentItemPath.IsEmpty() && Data.Selection.SelectedItem == OldKey)
+		{
+			Data.Selection.SelectedItem = NewKey;
+		}
+		else
+		{
+			Data.Selection.ParentItemPath = RemapPath(Data.Selection.ParentItemPath);
+		}
+	}
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> RemappedOverrides;
+	for (auto Override = OverriddenInstanceParameters.CreateIterator(); Override; ++Override)
+	{
+		if (Override.Key().IsEqualOrChildPathOf(OldPath))
+		{
+			RemappedOverrides.Add(RemapPath(Override.Key()), MoveTemp(Override.Value()));
+			Override.RemoveCurrent();
+		}
+	}
+	for (TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& Override : RemappedOverrides)
+	{
+		OverriddenInstanceParameters.Add(Override.Key, MoveTemp(Override.Value));
+	}
+	return true;
+}
+#endif
 
 void UMetaHumanInstance::SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
 {
 	SetSingleSlotSelection(FMetaHumanPaletteItemPath::Collection, SlotName, ItemKey);
+}
+
+void UMetaHumanInstance::K2_SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
+{
+#if WITH_EDITOR
+	if (!UE::MetaHuman::Private::CanScriptDirectlyEdit(this, TEXT("SetSingleSlotSelection"), TEXT("Use set_slot_selection on the handle from unreal.MetaHumanCollectionEditingSubsystem.open_instance_session or open_collection_session, then apply_changes.")))
+	{
+		return;
+	}
+#endif
+
+	SetSingleSlotSelection(SlotName, ItemKey);
 }
 
 void UMetaHumanInstance::SetSingleSlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
@@ -457,6 +564,29 @@ bool UMetaHumanInstance::TryAddSlotSelection(const FMetaHumanPipelineSlotSelecti
 	ClearAssemblyOutput();
 
 	return true;
+}
+
+bool UMetaHumanInstance::K2_TryAddSlotSelection(const FMetaHumanPipelineSlotSelection& Selection)
+{
+#if WITH_EDITOR
+	if (!UE::MetaHuman::Private::CanScriptDirectlyEdit(this, TEXT("TryAddSlotSelection"), TEXT("Use add_slot_selection on the handle from unreal.MetaHumanCollectionEditingSubsystem.open_instance_session or open_collection_session, then apply_changes.")))
+	{
+		return false;
+	}
+#endif
+
+	return TryAddSlotSelection(Selection);
+}
+
+TArray<FMetaHumanPipelineSlotSelection> UMetaHumanInstance::GetSlotSelections() const
+{
+	TArray<FMetaHumanPipelineSlotSelection> Result;
+	Result.Reserve(SlotSelections.Num());
+	for (const FMetaHumanPipelineSlotSelectionData& Data : SlotSelections)
+	{
+		Result.Add(Data.Selection);
+	}
+	return Result;
 }
 
 bool UMetaHumanInstance::TryGetAnySlotSelection(FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const
@@ -696,6 +826,14 @@ TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> UMetaHumanInstance::GetOv
 	}
 
 	return Result;
+}
+
+FInstancedPropertyBag UMetaHumanInstance::GetInstanceParameterOverrides(const FMetaHumanPaletteItemPath& ItemPath) const
+{
+	const FInstancedPropertyBag* Overrides = ItemPath.IsEmpty()
+		? &OverriddenCollectionInstanceParameters
+		: OverriddenInstanceParameters.Find(ItemPath);
+	return Overrides ? *Overrides : FInstancedPropertyBag();
 }
 
 FInstancedPropertyBag UMetaHumanInstance::GetCurrentInstanceParametersForItem(const FMetaHumanPaletteItemPath& ItemPath) const
@@ -1019,6 +1157,8 @@ bool UMetaHumanInstance::TryUnpack(const FString& TargetFolder)
 		return false;
 	}
 
+	// Unpacking isn't undoable, like Collection unpacking: the assets move to their own packages.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
 	FMetaHumanProcessedAssemblyOutput& ActiveOutput = GetActiveAssemblyOutput();
 	return Pipeline->TryUnpackInstanceAssets(this, ActiveOutput.AssemblyOutput, ActiveOutput.AssemblyAssetMetadata, TargetFolder);
 }
@@ -1059,8 +1199,9 @@ void UMetaHumanInstance::NotifyAssemblyOutputInvalidated()
 			continue;
 		}
 
-		Actor->Modify();
-
+		// Modify() is deliberately not called on the Actor here: the actor's state is regenerated 
+		// from the Instance, so recording it in whatever transaction happens to be open would only
+		// let Undo restore stale components.
 		IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(Actor, this);
 	}
 }
@@ -1126,6 +1267,30 @@ void UMetaHumanInstance::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// Clear defensively in case it was set somehow during the editor session.
 		RuntimeAssemblyOutput = FMetaHumanProcessedAssemblyOutput();
 	}
+}
+
+void UMetaHumanInstance::MarkAsSessionStagingCopy()
+{
+	check(!IsAsset());
+	check(!IsTemplate());
+	bIsSessionStagingCopy = true;
+}
+
+bool UMetaHumanInstance::IsSessionStagingCopy() const
+{
+	return bIsSessionStagingCopy;
+}
+
+bool UMetaHumanInstance::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+	// Committed Instance assets and committed Collections' default Instances are edited through editing sessions
+	return GetTypedOuter<UMetaHumanCollection>()
+		? !UMetaHumanCollection::IsInCommittedCollection(this)
+		: !IsAsset();
 }
 
 void UMetaHumanInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

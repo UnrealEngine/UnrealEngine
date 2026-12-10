@@ -1,13 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/UAFAnimStructDebugProperties.h"
 #include "UAF/AnimOpCore/UAFAnimOpListBase.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "ObjectTrace.h"
 
 namespace UE::UAF
 {
+	namespace Private
+	{
+		// Whether an AnimOp type can only be part of a top-level list, such as FUAFSkipAnimOp
+		template<typename AnimOpType>
+		inline constexpr bool TIsTopLevelOnlyAnimOp = requires { AnimOpType::bIsTopLevelOnlyAnimOp; };
+	}
+
 	/**
 	 * TUAFAnimOpTuple
 	 *
@@ -17,6 +27,9 @@ namespace UE::UAF
 	template<typename... AnimOpTypes>
 	struct TUAFAnimOpTuple : public FUAFAnimOpListBase
 	{
+		// A skip counts top-level entries, which a tuple does not have
+		static_assert((!Private::TIsTopLevelOnlyAnimOp<AnimOpTypes> && ...), "A skip AnimOp cannot be part of a tuple, it must be a top-level AnimOp.");
+
 		TUAFAnimOpTuple();
 
 		// Returns the AnimOp with the specified index from the specified order
@@ -81,7 +94,31 @@ namespace UE::UAF
 				}
 
 				AnimOp.EvaluateValues(Evaluator);
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+				Evaluator.ValidateAnimOpOutput(AnimOp);
+#endif
 			}, AnimOps);
+		
+#if UAF_TRACE_ENABLED
+		// trace child op references
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))
+		{
+			int Index = 0;
+			VisitTupleElements(
+				[&Evaluator, &Index, this](auto& AnimOp)
+				{
+					UScriptStruct* Struct = const_cast<UScriptStruct*>(AnimOp.GetStruct());
+					TRACE_INSTANCE(Evaluator.GetHostObject(), AnimOp.GetDebugInstanceId(), Evaluator.DebugContext.OuterGraphId, Struct, Struct->GetName());
+						
+					FUAFAnimStructDebugProperties OpRef;
+					OpRef.Id = AnimOp.GetDebugInstanceId();
+					OpRef.GraphInstanceId = Evaluator.DebugContext.OuterGraphId;
+					UAF_TRACE_ANIM_VALUE(Evaluator.DebugContext, GetDebugInstanceId(), FName("Op",Index), FStructView::Make(OpRef));
+					Index++;
+				} , AnimOps);
+		}
+#endif
 	}
 
 	template<typename... AnimOpTypes>

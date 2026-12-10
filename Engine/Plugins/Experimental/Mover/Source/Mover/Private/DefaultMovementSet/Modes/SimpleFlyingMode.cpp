@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DefaultMovementSet/Modes/SimpleFlyingMode.h"
 
@@ -99,7 +100,7 @@ void USimpleFlyingMode::GenerateFlyingMove_Implementation(FMoverTickStartData& S
 	const FQuat& DesiredFacing, const FQuat& CurrentFacing, FVector& InOutAngularVelocityDegrees, FVector& InOutVelocity)
 {
 	InOutVelocity = DesiredVelocity;
-	FQuat ToFacing = CurrentFacing.Inverse() * DesiredFacing;
+	FQuat ToFacing = (CurrentFacing.Inverse() * DesiredFacing).GetShortestArcWith(FQuat::Identity);
 	InOutAngularVelocityDegrees = DeltaSeconds > 0.0f ? FMath::RadiansToDegrees(ToFacing.ToRotationVector() / DeltaSeconds) : FVector::ZeroVector;
 }
 

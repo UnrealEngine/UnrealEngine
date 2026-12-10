@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMVVMEventParameter.h" 
 #include "EdGraphSchema_K2.h"
@@ -31,6 +32,8 @@ void SEventParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* InWi
 
 	ViewEvent = InArgs._Event;
 	check(InArgs._Event);
+	// Undo/Redo can destroy the UEdGraphPin that GraphPin points to.
+	InArgs._Event->OnWrapperGraphModified.AddSP(this, &SEventParameter::HandleWrapperGraphModified);
 
 	ParameterId = InArgs._ParameterId;
 	check(ParameterId.IsValid());
@@ -128,6 +131,13 @@ void SEventParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* InWi
 int32 SEventParameter::GetCurrentWidgetIndex() const
 {
 	return bDefaultValueVisible && bAllowDefault ? 0 : 1;
+}
+
+void SEventParameter::HandleWrapperGraphModified()
+{
+	GraphPin.Reset();
+	bDefaultValueVisible = false;
+	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 ECheckBoxState SEventParameter::OnGetIsBindArgumentChecked() const 

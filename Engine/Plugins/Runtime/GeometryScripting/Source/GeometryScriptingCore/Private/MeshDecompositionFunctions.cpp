@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshDecompositionFunctions.h"
 
@@ -330,8 +331,22 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::GetSubMeshFromM
 	}
 
 	FDynamicMesh3 Submesh;
+	bool bFoundInvalidTriangle = false;
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& EditMesh)
 	{
+		TSet<int32> UniqueTriangleSet;
+		UniqueTriangleSet.Reserve(TriangleList.List->Num());
+		for (const int32 TriangleID : *TriangleList.List)
+		{
+			if (EditMesh.IsTriangle(TriangleID) == false)
+			{
+				bFoundInvalidTriangle = true;
+				return;
+			}
+			UniqueTriangleSet.Add(TriangleID);
+		}
+		const TArray<int32> UniqueTriangles = UniqueTriangleSet.Array();
+
 		if (EditMesh.HasAttributes())
 		{
 			Submesh.EnableAttributes();
@@ -341,8 +356,14 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::GetSubMeshFromM
 		FMeshIndexMappings Mappings;
 		FDynamicMeshEditResult EditResult;
 		FDynamicMeshEditor Editor(&Submesh);
-		Editor.AppendTriangles(&EditMesh, *TriangleList.List, Mappings, EditResult);
+		Editor.AppendTriangles(&EditMesh, UniqueTriangles, Mappings, EditResult);
 	});
+
+	if (bFoundInvalidTriangle)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetSubMeshFromMesh_InvalidTriangleID", "GetSubMeshFromMesh: TriangleList contains an ID that is not a triangle of the TargetMesh"));
+		return TargetMesh;
+	}
 
 	StoreToSubmesh->SetMesh(MoveTemp(Submesh));
 	StoreToSubmeshOut = StoreToSubmesh;

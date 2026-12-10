@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNvidiaPresentBarrier.h"
+#include "Misc/ScopeLock.h"
 
 #include "DisplayClusterCallbacks.h"
 
@@ -309,6 +311,11 @@ void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::OnFramePresented(bool 
 	{
 		LogPresentBarrierStats();
 	}
+
+	if (bPresentBarrierStatsRequested)
+	{
+		UpdatePresentBarrierStats();
+	}
 }
 
 // A helper function to convert ID->TEXT for friendly logging
@@ -342,6 +349,45 @@ static constexpr const TCHAR* GetSyncModeName(NV_PRESENT_BARRIER_SYNC_MODE SyncM
 	}
 }
 #endif //WITH_NVAPI
+
+bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::GetPresentBarrierStats(int64& OutPresentCount, int64& OutPresentInSyncCount, int64& OutFlipInSyncCount, int64& OutRefreshCount) const
+{
+	// The barrier client is created and used on the RHI thread, so the statistics are read there (UpdatePresentBarrierStats)
+	bPresentBarrierStatsRequested = true;
+
+	FScopeLock Lock(&PresentBarrierStatsCS);
+	if (!PresentBarrierStats.bValid)
+	{
+		return false;
+	}
+
+	OutPresentCount       = PresentBarrierStats.PresentCount;
+	OutPresentInSyncCount = PresentBarrierStats.PresentInSyncCount;
+	OutFlipInSyncCount    = PresentBarrierStats.FlipInSyncCount;
+	OutRefreshCount       = PresentBarrierStats.RefreshCount;
+	return true;
+}
+
+void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::UpdatePresentBarrierStats()
+{
+#if WITH_NVAPI
+	if (bNvLibraryInitialized && bNvSyncInitializedSuccessfully && Data->NvBarrierClientHandle)
+	{
+		NV_PRESENT_BARRIER_FRAME_STATISTICS PBStats = { };
+		PBStats.dwVersion = NV_PRESENT_BARRIER_FRAME_STATICS_VER1;
+
+		if (NvAPI_QueryPresentBarrierFrameStatistics(Data->NvBarrierClientHandle, &PBStats) == NVAPI_OK)
+		{
+			FScopeLock Lock(&PresentBarrierStatsCS);
+			PresentBarrierStats.PresentCount       = PBStats.PresentCount;
+			PresentBarrierStats.PresentInSyncCount = PBStats.PresentInSyncCount;
+			PresentBarrierStats.FlipInSyncCount    = PBStats.FlipInSyncCount;
+			PresentBarrierStats.RefreshCount       = PBStats.RefreshCount;
+			PresentBarrierStats.bValid             = true;
+		}
+	}
+#endif // WITH_NVAPI
+}
 
 void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::LogPresentBarrierStats()
 {

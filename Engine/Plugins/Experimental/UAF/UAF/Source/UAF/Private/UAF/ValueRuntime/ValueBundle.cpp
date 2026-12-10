@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/ValueRuntime/ValueBundle.h"
-#include "UAF/ValueRuntime/PoseValueBundle.h"
 
 namespace UE::UAF
 {
@@ -10,11 +10,12 @@ namespace UE::UAF
 		, BoundMaps(Other.BoundMaps)
 		, UnboundMaps(Other.UnboundMaps)
 		, ValueSpace(Other.ValueSpace)
+		, ReallocFun(Other.ReallocFun)
 	{
 	}
 
 	FValueBundle::FValueBundle(FValueBundle&& Other)
-		: NamedSet(MoveTemp(Other.NamedSet))
+		: NamedSet(Other.NamedSet)
 		, BoundMaps(MoveTemp(Other.BoundMaps))
 		, UnboundMaps(MoveTemp(Other.UnboundMaps))
 		, ValueSpace(Other.ValueSpace)
@@ -22,8 +23,8 @@ namespace UE::UAF
 	{
 	}
 
-	FValueBundle::FValueBundle(const FAttributeNamedSetPtr& InNamedSet, FReallocFun InReallocFun)
-		: NamedSet(InNamedSet)
+	FValueBundle::FValueBundle(const FNamedSetSchema& InNamedSet, FReallocFun InReallocFun)
+		: NamedSet(&InNamedSet)
 		, BoundMaps(InNamedSet, InReallocFun)
 		, UnboundMaps(InReallocFun)
 		, ReallocFun(InReallocFun)
@@ -31,9 +32,11 @@ namespace UE::UAF
 		check(InReallocFun != nullptr);
 	}
 
-	FValueBundle::~FValueBundle()
+	// Both map collections carry their own unset state, and everything else stays at its default
+	FValueBundle::FValueBundle(FIntrusiveUnsetOptionalState Tag)
+		: BoundMaps(Tag)
+		, UnboundMaps(Tag)
 	{
-		Empty();
 	}
 
 	FValueBundle& FValueBundle::operator=(const FValueBundle& Other)
@@ -42,9 +45,7 @@ namespace UE::UAF
 		{
 			checkf(ReallocFun != nullptr, TEXT("When we copy from another collection, we retain our original allocator"));
 
-			// Free anything we might be holding
-			Empty();
-
+			// Assigning each collection frees whatever it was holding
 			NamedSet = Other.NamedSet;
 			BoundMaps = Other.BoundMaps;
 			UnboundMaps = Other.UnboundMaps;
@@ -60,131 +61,13 @@ namespace UE::UAF
 		{
 			checkf(ReallocFun == Other.ReallocFun, TEXT("When we move from another collection, our allocators must match"));
 
-			// Free anything we might be holding
-			Empty();
-
-			NamedSet = MoveTemp(Other.NamedSet);
+			// Assigning each collection frees whatever it was holding
+			NamedSet = Other.NamedSet;
 			BoundMaps = MoveTemp(Other.BoundMaps);
 			UnboundMaps = MoveTemp(Other.UnboundMaps);
 			ValueSpace = Other.ValueSpace;
 		}
 
 		return *this;
-	}
-
-	bool FValueBundle::IsEmpty() const
-	{
-		return BoundMaps.IsEmpty() && UnboundMaps.IsEmpty();
-	}
-
-	const FAttributeNamedSetPtr& FValueBundle::GetNamedSet() const
-	{
-		return NamedSet;
-	}
-
-	FValueSpace FValueBundle::GetValueSpace() const
-	{
-		return ValueSpace;
-	}
-
-	void FValueBundle::SetValueSpace(FValueSpace InValueSpace)
-	{
-		ValueSpace = InValueSpace;
-	}
-
-	void FValueBundle::InitWithValueSpace(FValueSpace InValueSpace)
-	{
-		if (!NamedSet)
-		{
-			// Nothing to initialize if we have no named set
-			return;
-		}
-
-		// Empty the collection
-		Reset(NamedSet);
-
-		const bool bIsAdditive = InValueSpace.IsAdditive();
-
-		bool bIsInitialized = false;
-		if (!bIsAdditive)
-		{
-			const EValueSpaceType SpaceType = InValueSpace.GetType();
-			switch (SpaceType)
-			{
-			case EValueSpaceType::Local:
-				// From local space reference pose
-				*this = *NamedSet->GetDefaultAttributeValues();
-				bIsInitialized = true;
-				break;
-			case EValueSpaceType::Component:
-				// From component space reference pose
-				checkf(false, TEXT("Not yet supported"));
-				break;
-			}
-		}
-
-		if (!bIsInitialized)
-		{
-			for (auto It = NamedSet->CreateTypedSetIterator(); It; ++It)
-			{
-				const FAttributeTypedSetPtr TypedSet = *It;
-
-				// By default, attributes map to values of their type
-				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(TypedSet->GetType());
-
-				FBoundValueMap* Copy = BoundMaps.Add(MappingKey);
-				Copy->FillWithIdentity(bIsAdditive);
-			}
-		}
-
-		ValueSpace = InValueSpace;
-	}
-
-	bool FValueBundle::IsAdditive() const
-	{
-		return ValueSpace.IsAdditive();
-	}
-
-	void FValueBundle::Reset(const FAttributeNamedSetPtr& InNamedSet)
-	{
-		BoundMaps.Reset(InNamedSet);
-		UnboundMaps.Reset();
-
-		NamedSet = InNamedSet;
-		ValueSpace = FValueSpace();
-	}
-
-	void FValueBundle::Empty()
-	{
-		BoundMaps.Empty();
-		UnboundMaps.Empty();
-
-		NamedSet = nullptr;
-		ValueSpace = FValueSpace();
-	}
-
-	FReallocFun FValueBundle::GetAllocator() const
-	{
-		return ReallocFun;
-	}
-
-	FBoundMapCollection& FValueBundle::GetBoundValueMaps()
-	{
-		return BoundMaps;
-	}
-
-	const FBoundMapCollection& FValueBundle::GetBoundValueMaps() const
-	{
-		return BoundMaps;
-	}
-
-	FUnboundMapCollection& FValueBundle::GetUnboundValueMaps()
-	{
-		return UnboundMaps;
-	}
-
-	const FUnboundMapCollection& FValueBundle::GetUnboundValueMaps() const
-	{
-		return UnboundMaps;
 	}
 }

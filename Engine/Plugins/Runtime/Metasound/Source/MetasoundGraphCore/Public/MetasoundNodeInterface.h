@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -142,6 +143,12 @@ namespace Metasound
 
 		/** Node class can be referenced by MetaSound graphs */
 		Referenceable = 1 << 1,
+
+		/** Offered for new graphs only when au.MetaSound.Editor.ShowExperimentalNodes is set. */
+		Experimental = 1 << 2,
+
+		/** Never offered for new graphs, but stays registered so graphs that use it still load. */
+		Hidden = 1 << 3,
 
 		Default = Referenceable
 	};

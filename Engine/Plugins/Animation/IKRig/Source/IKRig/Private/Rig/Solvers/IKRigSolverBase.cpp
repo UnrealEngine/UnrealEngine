@@ -1,8 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rig/Solvers/IKRigSolverBase.h"
 
+#include "IKRigLogger.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Rig/IKRigDefinition.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigSolverBase)
+
+FIKRigSolverBase::~FIKRigSolverBase()
+{
+#if WITH_EDITOR
+	// during the exit purge objects are destroyed in any order, so the controller may already be gone (the strong pointer skips its release then too)
+	if (GExitPurge)
+	{
+		return;
+	}
+
+	// the controller is never copied with the solver, so it points here; checked anyway
+	if (UIKRigSolverControllerBase* SolverController = Controller.Get())
+	{
+		if (SolverController->SolverToControl == this)
+		{
+			SolverController->bSolverDestroyed = true;
+		}
+	}
+#endif
+}
 
 void FIKRigSolverBase::UpdateSettingsFromAsset(const FIKRigSolverBase& InAssetSolver)
 {
@@ -111,6 +136,66 @@ void FIKRigSolverBase::CopyAllEditableProperties(
 			Property->CopyCompleteValue(DestValuePtr, SrcValuePtr);
 		}
 	}
+}
+
+void UIKRigSolverControllerBase::SetEnabled(bool bIsEnabled)
+{
+	if (!HasSolver(TEXT("SetEnabled")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
+	SolverToControl->SetEnabled(bIsEnabled);
+}
+
+bool UIKRigSolverControllerBase::GetEnabled()
+{
+	if (!HasSolver(TEXT("GetEnabled")))
+	{
+		return false;
+	}
+
+	return SolverToControl->IsEnabled();
+}
+
+bool UIKRigSolverControllerBase::HasSolver(const TCHAR* InFunctionName) const
+{
+#if WITH_EDITOR
+	// an IK Rig that was reloaded or deleted is garbage before its solvers are destroyed, so a stale owner also means the solver is gone
+	const bool bHasSolver = SolverToControl && !bSolverDestroyed && !OwningIKRig.IsStale(true);
+#else
+	const bool bHasSolver = SolverToControl != nullptr;
+#endif
+	if (bHasSolver)
+	{
+		return true;
+	}
+
+	UE_LOGF(LogIKRig, Warning, "%ls: The solver this controller edited is gone (an undo or redo restored the IK Rig, the solver was removed, or the asset was reloaded).", InFunctionName);
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: The solver this controller edited is gone (an undo or redo restored the IK Rig, the solver was removed, or the asset was reloaded). Get the controller again with GetSolverController()."), InFunctionName));
+	return false;
+}
+
+UIKRigSolverControllerBase::FScopedSolverEdit::FScopedSolverEdit(const UIKRigSolverControllerBase& InController)
+	: Controller(InController)
+{
+#if WITH_EDITOR
+	if (UIKRigDefinition* IKRig = Controller.OwningIKRig.Get())
+	{
+		IKRig->Modify();
+	}
+#endif
+}
+
+UIKRigSolverControllerBase::FScopedSolverEdit::~FScopedSolverEdit()
+{
+#if WITH_EDITOR
+	if (Controller.OwningIKRig.IsValid() && Controller.OnSolverEdited)
+	{
+		Controller.OnSolverEdited();
+	}
+#endif
 }
 
 #if WITH_EDITOR

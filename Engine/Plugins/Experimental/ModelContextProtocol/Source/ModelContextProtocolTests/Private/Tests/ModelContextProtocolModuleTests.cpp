@@ -1,15 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
 #include "IModelContextProtocolResourceProvider.h"
+#include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolSettings.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 #include "Mocks/MockModelContextProtocolResourceProvider.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/OutputDeviceNull.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolModuleTests, "AI.ModelContextProtocol.Module", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+BEGIN_DEFINE_SPEC(FModelContextProtocolModuleTests, "AIAssistant.ModelContextProtocol.Module", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	IModelContextProtocolModule* Module;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 	TSharedPtr<FMockModelContextProtocolResourceProvider> MockProvider;
@@ -198,6 +203,83 @@ void FModelContextProtocolModuleTests::Define()
 			Module->RefreshTools();
 			TestTrue("Should be able to re-add after refresh", Module->AddTool(ToolRef));
 			ToolsToCleanUp.Add(ToolRef);
+		});
+	});
+
+	Describe("ModelContextProtocol.StartServer console command", [this]()
+	{
+		It("honours configured ServerPortNumber and ServerUrlPath when invoked with no args", [this]()
+		{
+			if (!TestNotNull("Module should exist", Module)) { return; }
+
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			if (!TestNotNull("Settings CDO should exist", Settings)) { return; }
+
+			const uint32 OriginalPort = Settings->ServerPortNumber;
+			const FString OriginalUrlPath = Settings->ServerUrlPath;
+			const bool bServerWasRunning = Module->GetServer() != nullptr;
+			ON_SCOPE_EXIT
+			{
+				Module->StopServer();
+				Settings->ServerPortNumber = OriginalPort;
+				Settings->ServerUrlPath = OriginalUrlPath;
+				if (bServerWasRunning)
+				{
+					Module->StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
+				}
+			};
+
+			constexpr uint32 ConfiguredPort = 30001;
+			const FString ConfiguredUrlPath = TEXT("/configured-mcp");
+			Settings->ServerPortNumber = ConfiguredPort;
+			Settings->ServerUrlPath = ConfiguredUrlPath;
+
+			Module->StopServer();
+
+			FOutputDeviceNull Sink;
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("ModelContextProtocol.StartServer"), Sink, nullptr);
+
+			FModelContextProtocolServer* Server = Module->GetServer();
+			if (!TestNotNull("Server should be running after console-dispatched StartServer", Server)) { return; }
+			TestEqual("Active port should match the configured ServerPortNumber", Server->GetPort(), ConfiguredPort);
+			TestEqual("Active URL path should match the configured ServerUrlPath", Server->GetUrlPath(), ConfiguredUrlPath);
+		});
+
+		It("honours an explicit port arg while still applying the configured ServerUrlPath", [this]()
+		{
+			if (!TestNotNull("Module should exist", Module)) { return; }
+
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			if (!TestNotNull("Settings CDO should exist", Settings)) { return; }
+
+			const uint32 OriginalPort = Settings->ServerPortNumber;
+			const FString OriginalUrlPath = Settings->ServerUrlPath;
+			const bool bServerWasRunning = Module->GetServer() != nullptr;
+			ON_SCOPE_EXIT
+			{
+				Module->StopServer();
+				Settings->ServerPortNumber = OriginalPort;
+				Settings->ServerUrlPath = OriginalUrlPath;
+				if (bServerWasRunning)
+				{
+					Module->StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
+				}
+			};
+
+			constexpr uint32 ExplicitPort = 30002;
+			const FString ConfiguredUrlPath = TEXT("/configured-mcp");
+			Settings->ServerPortNumber = 8000;
+			Settings->ServerUrlPath = ConfiguredUrlPath;
+
+			Module->StopServer();
+
+			FOutputDeviceNull Sink;
+			IConsoleManager::Get().ProcessUserConsoleInput(TEXT("ModelContextProtocol.StartServer 30002"), Sink, nullptr);
+
+			FModelContextProtocolServer* Server = Module->GetServer();
+			if (!TestNotNull("Server should be running after console-dispatched StartServer", Server)) { return; }
+			TestEqual("Active port should match the explicit port arg", Server->GetPort(), ExplicitPort);
+			TestEqual("Active URL path should still match the configured ServerUrlPath", Server->GetUrlPath(), ConfiguredUrlPath);
 		});
 	});
 

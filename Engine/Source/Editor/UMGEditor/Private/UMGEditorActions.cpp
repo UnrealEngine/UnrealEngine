@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UMGEditorActions.h"
 
@@ -27,6 +28,8 @@ void FUMGEditorCommands::RegisterCommands()
 #else
 	UI_COMMAND(OpenAnimDrawer, "Open Animation Browser Drawer", "Opens the animation drawer from the status bar", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::SpaceBar));
 #endif
+
+	UI_COMMAND(ToggleDesignerGraphMode, "Toggle Designer/Graph Mode", "Toggles between the Widget Blueprint Designer and Graph editor modes", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::D));
 }
 
 #undef LOCTEXT_NAMESPACE

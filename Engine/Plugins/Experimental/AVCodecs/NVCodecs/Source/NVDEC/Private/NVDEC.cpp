@@ -1,13 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NVDEC.h"
 
+
 #include "CudaModule.h"
+#include "HAL/LowLevelMemStats.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/Thread.h"
 
 #include "AVResult.h"
 
+LLM_DECLARE_TAG(NVDEC);
+LLM_DEFINE_TAG(NVDEC);
+
 REGISTER_TYPEID(FNVDEC);
+
+namespace
+{
+	static FPlatformMemoryHooks GNVDECState = TAllocatorHooks<&GNVDECState>::Value;
+}
+
 
 #define LOAD_FROM_DLL(Name) \
 	Name = (Name##Ptr)FPlatformProcess::GetDllExport(DllHandle, TEXT(#Name)); \
@@ -52,6 +66,14 @@ FNVDEC::FNVDEC()
 		DllHandle = FPlatformProcess::GetDllHandle(DllName);
 		if (DllHandle != nullptr)
 		{
+			int32 NumHookedFuncs = FPlatformProcess::HookDllAllocators(DllHandle, LLM_TAG_NAME(NVDEC), GNVDECState);
+#if PLATFORM_WINDOWS && (!UE_BUILD_SHIPPING || USING_INSTRUMENTATION)
+			if (NumHookedFuncs == 0)
+			{
+				UE_LOGF(LogWindows, Warning, "HookDllAllocators found no CRT/Heap imports in NVDEC module @ %p; hooking failed.", DllHandle);
+			}
+#endif
+
 			bool bAllFunctionsLoaded = true;
 			LOAD_FROM_DLL(cuvidCreateDecoder);
 			LOAD_FROM_DLL(cuvidParseVideoData);
@@ -72,8 +94,7 @@ FNVDEC::FNVDEC()
 				return;
 			}
 
-			FPlatformProcess::FreeDllHandle(DllHandle);
-			DllHandle = nullptr;
+			UnhookAndFreeDll();
 		}
 		else
 		{
@@ -83,6 +104,21 @@ FNVDEC::FNVDEC()
 	else
 	{
 		FAVResult::Log(EAVResult::Warning, TEXT("Failed to get NVDEC dll name. NVDEC module will not be available."), TEXT("NVDEC"));
+	}
+}
+
+FNVDEC::~FNVDEC()
+{
+	UnhookAndFreeDll();
+}
+
+void FNVDEC::UnhookAndFreeDll()
+{
+	if (DllHandle)
+	{
+		FPlatformProcess::UnhookDllAllocators(DllHandle, GNVDECState);
+		FPlatformProcess::FreeDllHandle(DllHandle);
+		DllHandle = nullptr;
 	}
 }
 

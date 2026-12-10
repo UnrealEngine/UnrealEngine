@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMPackage.h"
@@ -17,6 +18,9 @@
 #include "VerseVM/VVMProgram.h"
 #include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMWeakCellMap.h"
 
 namespace Verse
@@ -160,6 +164,72 @@ void VPackage::NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWith
 		UsedImports.Set(Context, &VMutableArray::New(Context, 0, 8, EArrayType::VValue));
 	}
 	UsedImports->AddValue(Context, *TypeWithImport);
+}
+
+void VPackage::ResetUETypes()
+{
+	if (UPackage* Package = GetUPackage())
+	{
+		TArray<UObject*> ToMakeDead;
+		TArray<UVerseClass*> UhtClasses;
+		TArray<UVerseStruct*> UhtStructs;
+
+		// Classify which objects need to be renamed and which UHT based objects need to be reset.
+		// The actual work is done outside of the ForEach call since it limits the things that can be done in the lambda.
+		ForEachObjectWithPackage(Package, [&ToMakeDead, &UhtClasses, &UhtStructs](UObject* Object) {
+			if (Names::HasVerseDeadPrefix(Object->GetName()))
+			{
+				// Ignore anything that is already marked dead
+			}
+			else if (UVerseClass* VerseClass = Cast<UVerseClass>(Object))
+			{
+				if (VerseClass->IsUHTNative())
+				{
+					UhtClasses.Add(VerseClass);
+				}
+				else
+				{
+					ToMakeDead.Add(Object);
+				}
+			}
+			else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Object))
+			{
+				if (VerseStruct->IsUHTNative())
+				{
+					UhtStructs.Add(VerseStruct);
+				}
+				else
+				{
+					ToMakeDead.Add(Object);
+				}
+			}
+			else if (UVerseEnum* VerseEnum = Cast<UVerseEnum>(Object))
+			{
+				if (!VerseEnum->IsUHTNative())
+				{
+					ToMakeDead.Add(Object);
+				}
+			}
+			return true;
+		});
+
+		for (UObject* OldObject : ToMakeDead)
+		{
+			Verse::Names::MakeTypeDead(OldObject, GetTransientPackage());
+		}
+
+		for (UVerseClass* VerseClass : UhtClasses)
+		{
+			VerseClass->ResetUHTNative();
+		}
+
+		for (UVerseStruct* VerseStruct : UhtStructs)
+		{
+			VerseStruct->ResetUHTNative();
+		}
+
+		ResetRedirects();
+	}
 }
 
 } // namespace Verse

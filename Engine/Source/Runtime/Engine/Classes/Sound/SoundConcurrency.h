@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -209,6 +210,19 @@ public:
 	  * prior to being removed from a concurrency group.
 	  */
 	ENGINE_API bool IsEvictionSupported() const;
+
+	/** Compares every saved property; deprecated and transient ones are ignored. */
+	ENGINE_API bool Identical(const FSoundConcurrencySettings* Other, uint32 PortFlags) const;
+	ENGINE_API bool operator==(const FSoundConcurrencySettings& Other) const;
+};
+
+template<>
+struct TStructOpsTypeTraits<FSoundConcurrencySettings> : public TStructOpsTypeTraitsBase2<FSoundConcurrencySettings>
+{
+	enum
+	{
+		WithIdentical = true
+	};
 };
 
 

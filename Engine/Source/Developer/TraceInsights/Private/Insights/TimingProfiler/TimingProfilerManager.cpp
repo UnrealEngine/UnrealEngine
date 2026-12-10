@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TimingProfilerManager.h"
 
@@ -298,9 +299,10 @@ bool FTimingProfilerManager::Tick(float DeltaTime)
 
 			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 			MessageLogModule.RegisterLogListing(GetLogListingName(), LOCTEXT("TimingInsights", "Timing Insights"));
-			MessageLogModule.EnableMessageLogDisplay(true);
 
 #if !WITH_EDITOR
+			MessageLogModule.EnableMessageLogDisplay(true);
+
 			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
 			{
 				UE_LOGF(LogTimingProfiler, Log, "Opening the \"Timing Insights\" tab...");

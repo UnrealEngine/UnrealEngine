@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	InstancedStaticMesh.cpp: Static mesh rendering code.
@@ -150,7 +151,7 @@ static TAutoConsoleVariable<int32> CVarRayTracingHISM(
 	TEXT("Defines if HierarchicalInstancedStaticMesh are added to the ray tracing scene.\n")
 	TEXT(" 0: raytracing cached MDCs for HISMs are not created.\n")
 	TEXT(" 1: raytracing cached MDCs for HISMs are created and instances are added to the RayTracing scene (default).\n")
-	TEXT(" 2: HISMss are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
+	TEXT(" 2: HISMs are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("Traversal Time"),STAT_FoliageTraversalTime,STATGROUP_Foliage);
@@ -181,7 +182,7 @@ static void FoliageCVarSinkFunction()
 		CachedFoliageDensityScale = FoliageDensityScale;
 		FoliageDensityScale = FMath::Clamp(FoliageDensityScale, 0.0f, 1.0f);
 
-		for (auto* Component : TObjectRange<UHierarchicalInstancedStaticMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (auto* Component : TObjectRange<UHierarchicalInstancedStaticMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 #if WITH_EDITOR
 			if (Component->bCanEnableDensityScaling)
@@ -792,7 +793,7 @@ FHierarchicalStaticMeshSceneProxy::FHierarchicalStaticMeshSceneProxy(UHierarchic
 , ClusterTreePtr(InComponent->ClusterTreePtr.ToSharedRef())
 , ClusterTree(*InComponent->ClusterTreePtr)
 , UnbuiltBounds(InComponent->UnbuiltInstanceBoundsList)
-, FirstUnbuiltIndex(InComponent->NumBuiltInstances > 0 ? InComponent->NumBuiltInstances : InComponent->NumBuiltRenderInstances)
+, FirstUnbuiltIndex(InComponent->GetNumRenderInstances())
 , InstanceCountToRender(InComponent->InstanceCountToRender)
 , ViewRelevance(InComponent->GetViewRelevanceType())
 , bDitheredLODTransitions(InComponent->SupportsDitheredLODTransitions(GetScene().GetShaderPlatform()))
@@ -1232,8 +1233,6 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 	int32 FirstLOD = FMath::Max((OnlyLOD < 0) ? 0 : OnlyLOD, static_cast<int32>(this->GetCurrentFirstLODIdx_Internal()));
 	int32 LastLODPlusOne = (OnlyLOD < 0) ? NumVertexFactories : (OnlyLOD+1);
 
-	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform());
-
 	for (int32 LODIndex = FirstLOD; LODIndex < LastLODPlusOne; LODIndex++)
 	{
 		const bool bDitherLODEnabled = ElementParams.bBlendLODs;
@@ -1249,7 +1248,6 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 
 		const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 		const int32 TotalNumSections = LODModel.Sections.Num();
-
 		{
 			FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer;
 			if (InstancedRenderData)
@@ -1267,7 +1265,6 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 					continue;
 				}
 
-				if (bUseGPUScene)
 				{
 					FMeshBatch& MeshBatch = Collector.AllocateMesh();
 					INC_DWORD_STAT(STAT_FoliageMeshBatches);
@@ -1359,139 +1356,6 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 							// make sure overlay is always rendered on top of base mesh
 							OverlayMeshBatch.MeshIdInPrimitive += TotalNumSections;
 							Collector.AddMesh(ElementParams.ViewIndex, OverlayMeshBatch);
-						}
-					}
-				}
-				else if (ensure(InstancedRenderData))
-				{
-					ensure(DoesPlatformUseInstancedStaticMeshVertexFactory(GetScene().GetShaderPlatform()));
-					int32 NumBatches = 1;
-					int32 CurrentRun = 0;
-					int32 CurrentInstance = 0;
-					int32 RemainingInstances = bDitherLODEnabled ? Params.TotalMultipleLODInstances[LODIndex] : Params.TotalSingleLODInstances[LODIndex];
-					int32 RemainingRuns = RunArray.Num() / 2;
-
-					if (!ElementParams.bUseInstanceRuns)
-					{
-						NumBatches = FMath::DivideAndRoundUp(RemainingRuns, (int32)FInstancedStaticMeshVertexFactory::NumBitsForVisibilityMask());
-					}
-
-#if STATS
-					INC_DWORD_STAT_BY(STAT_FoliageInstances, RemainingInstances);
-#endif
-					bool bDidStats = false;
-					for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
-					{
-						FMeshBatch& MeshElement = Collector.AllocateMesh();
-						INC_DWORD_STAT(STAT_FoliageMeshBatches);
-
-						if (!FStaticMeshSceneProxy::GetMeshElement(LODIndex, 0, SectionIndex, GetDepthPriorityGroup(ElementParams.View), ElementParams.bBatchRenderSelection, true, MeshElement))
-						{
-							continue;
-						}
-						checkSlow(MeshElement.GetNumPrimitives() > 0);
-
-						MeshElement.VertexFactory = &InstancedRenderData->VertexFactories[LODIndex];
-						FMeshBatchElement& BatchElement0 = MeshElement.Elements[0];
-
-						BatchElement0.UserData = ElementParams.PassUserData;
-						BatchElement0.bUserDataIsColorVertexBuffer = false;
-						BatchElement0.MaxScreenSize = 1.0;
-						BatchElement0.MinScreenSize = 0.0;
-						BatchElement0.InstancedLODIndex = LODIndex;
-						BatchElement0.InstancedLODRange = InstancedLODRange;
-						BatchElement0.PrimitiveUniformBuffer = GetUniformBuffer();
-						BatchElement0.LooseParametersUniformBuffer = LooseUniformBuffer;
-						MeshElement.bCanApplyViewModeOverrides = true;
-						MeshElement.bUseSelectionOutline = ElementParams.bBatchRenderSelection;
-						MeshElement.bUseWireframeSelectionColoring = ElementParams.bBatchRenderSelection;
-						MeshElement.bUseAsOccluder = ShouldUseAsOccluder();
-
-						if (!bDidStats)
-						{
-							bDidStats = true;
-							int64 Tris = int64(RemainingInstances) * int64(BatchElement0.NumPrimitives);
-							TotalTriangles += Tris;
-#if STATS
-							if (GFrameNumberRenderThread_CaptureFoliageRuns == GFrameNumberRenderThread)
-							{
-								if (ElementParams.FinalCullDistance > 9.9E8)
-								{
-									UE_LOGF(LogStaticMesh, Display, "lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:-NONE!!-   shadow:%1d     %ls %ls",
-										LODIndex, InstancedRenderData->VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
-										RemainingInstances, Tris, (int)MeshElement.CastShadow, ElementParams.ShadowFrustum,
-										*StaticMesh->GetPathName(),
-										*MeshElement.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
-								}
-								else
-								{
-									UE_LOGF(LogStaticMesh, Display, "lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:%8.0f   shadow:%1d     %ls %ls",
-										LODIndex, InstancedRenderData->VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
-										RemainingInstances, Tris, (int)MeshElement.CastShadow, ElementParams.FinalCullDistance, ElementParams.ShadowFrustum,
-										*StaticMesh->GetPathName(),
-										*MeshElement.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
-								}
-							}
-#endif
-						}
-						if (ElementParams.bUseInstanceRuns)
-						{
-							BatchElement0.NumInstances = RunArray.Num() / 2;
-							BatchElement0.InstanceRuns = &RunArray[0];
-							BatchElement0.bIsInstanceRuns = true;
-#if STATS
-							INC_DWORD_STAT_BY(STAT_FoliageRuns, BatchElement0.NumInstances);
-#endif
-						}
-						else
-						{
-							const uint32 NumElementsThisBatch = FMath::Min(RemainingRuns, (int32)FInstancedStaticMeshVertexFactory::NumBitsForVisibilityMask());
-
-							MeshElement.Elements.Reserve(NumElementsThisBatch);
-							check(NumElementsThisBatch);
-
-							for (uint32 InstanceRun = 0; InstanceRun < NumElementsThisBatch; ++InstanceRun)
-							{
-								FMeshBatchElement* NewBatchElement;
-
-								if (InstanceRun == 0)
-								{
-									NewBatchElement = &MeshElement.Elements[0];
-								}
-								else
-								{
-									NewBatchElement = &MeshElement.Elements.AddDefaulted_GetRef();
-									*NewBatchElement = MeshElement.Elements[0];
-								}
-
-								const int32 InstanceOffset = RunArray[CurrentRun];
-								NewBatchElement->UserIndex = InstanceOffset;
-								NewBatchElement->NumInstances = 1 + RunArray[CurrentRun + 1] - InstanceOffset;
-
-								if (--RemainingRuns)
-								{
-									CurrentRun += 2;
-									check(CurrentRun + 1 < RunArray.Num());
-								}
-							}
-						}
-
-						if (TotalTriangles < (int64)CVarMaxTrianglesToRender.GetValueOnRenderThread())
-						{
-							Collector.AddMesh(ElementParams.ViewIndex, MeshElement);
-
-							if (OverlayMaterial != nullptr)
-							{
-								FMeshBatch& OverlayMeshBatch = Collector.AllocateMesh();
-								OverlayMeshBatch = MeshElement;
-								OverlayMeshBatch.bOverlayMaterial = true;
-								OverlayMeshBatch.CastShadow = false;
-								OverlayMeshBatch.bSelectable = false;
-								OverlayMeshBatch.MaterialRenderProxy = OverlayMaterial->GetRenderProxy();
-								// make sure overlay is always rendered on top of base mesh
-								OverlayMeshBatch.MeshIdInPrimitive += TotalNumSections;
-								Collector.AddMesh(ElementParams.ViewIndex, OverlayMeshBatch);
-							}
 						}
 					}
 				}
@@ -2757,7 +2621,7 @@ void UHierarchicalInstancedStaticMeshComponent::ApplyBuildTree(FClusterBuilder& 
 	check(BuiltInstanceData.IsValid());
 	check(BuiltInstanceData->GetNumInstances() == NumBuiltRenderInstances);
 
-	InstanceCountToRender = NumBuiltInstances;
+	InstanceCountToRender = NumBuiltRenderInstances;
 
 	check(InstanceReorderTable.Num() == PerInstanceSMData.Num());
 

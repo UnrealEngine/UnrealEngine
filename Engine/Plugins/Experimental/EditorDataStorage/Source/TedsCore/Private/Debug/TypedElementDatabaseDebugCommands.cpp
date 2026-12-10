@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TypedElementDatabaseDebugTypes.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/Debug/Log.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementTestColumns.h"
@@ -62,71 +61,6 @@ namespace UE::Editor::DataStorage::Private
 		}
 	}
 
-	template<typename... Conditions>
-	void PrintObjectLabels(FOutputDevice& Output)
-	{
-		using namespace UE::Editor::DataStorage::Queries;
-
-		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-		{
-			static QueryHandle LabelQuery = [DataStorage]
-			{
-				if constexpr (sizeof...(Conditions) > 0)
-				{
-					return DataStorage->RegisterQuery(
-						Select()
-							.ReadOnly<FTypedElementUObjectColumn, FTypedElementLabelColumn>()
-						.Where()
-							.All(Conditions::StaticStruct()...)
-						.Compile());
-				}
-				else
-				{
-					return DataStorage->RegisterQuery(
-						Select()
-							.ReadOnly<FTypedElementUObjectColumn, FTypedElementLabelColumn>()
-						.Compile());
-				}
-			}();
-
-			if (LabelQuery != InvalidQueryHandle)
-			{
-				FString Message;
-				DataStorage->RunQuery(LabelQuery, CreateDirectQueryCallbackBinding(
-					[&Output, &Message](IDirectQueryContext& Context, const FTypedElementUObjectColumn* Objects, const FTypedElementLabelColumn* Labels)
-					{
-						const uint32 Count = Context.GetRowCount();
-
-						const FTypedElementLabelColumn* LabelsIt = Labels;
-						int32 CharacterCount = 2; // Initial blank space and new line.
-						// Reserve memory first to avoid repeated memory allocations.
-						for (uint32 Index = 0; Index < Count; ++Index)
-						{
-							CharacterCount
-								+= 4 /* Indention */
-								+ 16 /* Hex address of actor */
-								+ 2 /* Colon and space */
-								+ LabelsIt->Label.Len()
-								+ 1 /* Trailing new line */;
-							++LabelsIt;
-						}
-						Message.Reset(CharacterCount);
-						Message = TEXT(" \n");
-
-						LabelsIt = Labels;
-						for (uint32 Index = 0; Index < Count; ++Index)
-						{
-							Message.Appendf(TEXT("    0x%p: %s\n"), Objects->Object.Get(), *LabelsIt->Label);
-
-							++LabelsIt;
-							++Objects;
-						}
-
-						Output.Log(Message);
-					}));
-			}
-		}
-	}
 } // namespace UE::Editor::DataStorage::Private
 
 FAutoConsoleCommandWithOutputDevice PrintObjectTypeInformationConsoleCommand(
@@ -149,31 +83,7 @@ FAutoConsoleCommandWithOutputDevice PrintObjectTypeInformationConsoleCommand(
 		}
 	));
 
-FAutoConsoleCommandWithOutputDevice PrintAllUObjectsLabelsConsoleCommand(
-	TEXT("TEDS.Debug.PrintAllUObjectsLabels"),
-	TEXT("Prints out the labels for all UObjects found in the Typed Elements Data Storage."),
-	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& Output)
-		{
-			using namespace UE::Editor::DataStorage;
 
-			TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.Debug.PrintAllUObjectsLabels);
-			Output.Log(TEXT("The Typed Elements Data Storage has the following UObjects:"));
-			Private::PrintObjectLabels(Output);
-			Output.Log(TEXT("End of Typed Elements Data Storage UObjects list."));
-		}));
-
-FAutoConsoleCommandWithOutputDevice PrintActorLabelsConsoleCommand(
-	TEXT("TEDS.Debug.PrintActorLabels"),
-	TEXT("Prints out the labels for all actors found in the Typed Elements Data Storage."),
-	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& Output)
-		{
-			using namespace UE::Editor::DataStorage;
-
-			TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.Debug.PrintActorLabels);
-			Output.Log(TEXT("The Typed Elements Data Storage has the following actors:"));
-			Private::PrintObjectLabels<FTypedElementActorTag>(Output);
-			Output.Log(TEXT("End of Typed Elements Data Storage actors list."));
-		}));
 
 FAutoConsoleCommandWithOutputDevice ListExtensionsConsoleCommand(
 	TEXT("TEDS.Debug.ListExtensions"),

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterViewportLightCardManager.h"
 #include "DisplayClusterViewportLightCardManagerProxy.h"
@@ -80,6 +81,11 @@ FIntPoint FDisplayClusterViewportLightCardManager::GetUVLightCardResourceSize(co
 
 EDisplayClusterUVLightCardRenderMode FDisplayClusterViewportLightCardManager::GetUVLightCardRenderMode() const
 {
+	if (!Configuration->GetRenderFeatures().bEnableICVFXUVLightCards)
+	{
+		return EDisplayClusterUVLightCardRenderMode::Disabled;
+	}
+
 	// Value should be updated.
 	if (const FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
 	{

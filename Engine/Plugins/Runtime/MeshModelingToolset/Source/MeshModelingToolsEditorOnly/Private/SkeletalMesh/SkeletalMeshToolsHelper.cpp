@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
@@ -11,6 +12,12 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Parameterization/MeshPlanarSymmetry.h"
 #include "Async/ParallelFor.h"
+#include "DynamicMesh/DynamicMeshAABBTree3.h"
+#include "DynamicMesh/MeshNormals.h"
+#include "MeshModelingToolsEditorOnly.h"
+#include "MeshQueries.h"
+
+#include <atomic>
 
 void SkeletalMeshToolsHelper::SetupPreviewTangentMode(UDynamicMeshComponent* Component)
 {
@@ -378,63 +385,312 @@ namespace SkeletalMeshToolsHelper::Private
 	}
 }
 
+SkeletalMeshToolsHelper::FMorphTargetSymmetryContext::FMorphTargetSymmetryContext(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const UE::Geometry::FMeshPlanarSymmetry& InSymmetry)
+	: Mesh(InMesh)
+	, Symmetry(InSymmetry)
+{
+	using namespace UE::Geometry;
+
+	const FFrame3d& SymmetryFrame = Symmetry.GetSymmetryFrame();
+	const FVector3d PlaneNormal = SymmetryFrame.Z();
+
+	constexpr bool bForceSameSizeWithGaps = true;
+	TArray<int32> MirroredVertID;
+	TArray<FVector3d> ProbePosition;
+	for (int32 VertID : Mesh.VertexIndicesItr())
+	{
+		// GetMirrorVertexROI returns the pair for a positive-side (source) vert, the vert itself for
+		// a paired negative-side vert, and INDEX_NONE for on-plane or unmatched verts.
+		Symmetry.GetMirrorVertexROI({VertID}, MirroredVertID, bForceSameSizeWithGaps);
+		if (MirroredVertID[0] != INDEX_NONE)
+		{
+			if (MirroredVertID[0] != VertID)
+			{
+				PositiveNegativePairs.Emplace(VertID, MirroredVertID[0]);
+			}
+			continue;
+		}
+
+		// The plane constraint only moves on-plane verts, which tells them apart from unmatched ones
+		// without duplicating FMeshPlanarSymmetry's internal tolerance.
+		const FVector3d Position = Mesh.GetVertex(VertID);
+		ProbePosition.Reset();
+		ProbePosition.Add(Position + PlaneNormal);
+		Symmetry.ApplySymmetryPlaneConstraints({VertID}, ProbePosition);
+		if (!ProbePosition[0].Equals(Position + PlaneNormal))
+		{
+			OnPlaneVertices.Add(VertID);
+		}
+		else if ((Position - SymmetryFrame.Origin).Dot(PlaneNormal) > 0.0)
+		{
+			UnpairedPositiveVertices.Add(VertID);
+		}
+		else
+		{
+			UnpairedNegativeVertices.Add(VertID);
+		}
+	}
+
+	VertexAreas.SetNumZeroed(Mesh.MaxVertexID());
+	for (int32 TriID : Mesh.TriangleIndicesItr())
+	{
+		const double ThirdArea = Mesh.GetTriArea(TriID) / 3.0;
+		const FIndex3i Triangle = Mesh.GetTriangle(TriID);
+		VertexAreas[Triangle.A] += ThirdArea;
+		VertexAreas[Triangle.B] += ThirdArea;
+		VertexAreas[Triangle.C] += ThirdArea;
+	}
+
+	if (UnpairedPositiveVertices.IsEmpty() && UnpairedNegativeVertices.IsEmpty())
+	{
+		return;
+	}
+
+	// Min/max over the corners so triangles straddling the plane count for both sides.
+	TriangleMinSignedDistances.SetNumZeroed(Mesh.MaxTriangleID());
+	TriangleMaxSignedDistances.SetNumZeroed(Mesh.MaxTriangleID());
+	for (int32 TriID : Mesh.TriangleIndicesItr())
+	{
+		FVector3d A, B, C;
+		Mesh.GetTriVertices(TriID, A, B, C);
+		const double DistanceA = (A - SymmetryFrame.Origin).Dot(PlaneNormal);
+		const double DistanceB = (B - SymmetryFrame.Origin).Dot(PlaneNormal);
+		const double DistanceC = (C - SymmetryFrame.Origin).Dot(PlaneNormal);
+		TriangleMinSignedDistances[TriID] = FMath::Min3(DistanceA, DistanceB, DistanceC);
+		TriangleMaxSignedDistances[TriID] = FMath::Max3(DistanceA, DistanceB, DistanceC);
+	}
+
+	double EdgeLengthSum = 0.0;
+	int32 EdgeCount = 0;
+	for (int32 EdgeID : Mesh.EdgeIndicesItr())
+	{
+		const FIndex2i EdgeV = Mesh.GetEdgeV(EdgeID);
+		EdgeLengthSum += FVector3d::Distance(Mesh.GetVertex(EdgeV.A), Mesh.GetVertex(EdgeV.B));
+		++EdgeCount;
+	}
+	MeanEdgeLength = EdgeCount > 0 ? EdgeLengthSum / EdgeCount : 0.0;
+
+	Spatial = MakePimpl<FDynamicMeshAABBTree3>(&Mesh, true);
+}
+
+bool SkeletalMeshToolsHelper::FMorphTargetSymmetryContext::SampleMirroredDelta(
+	int32 VertexID,
+	bool bSourceIsPositiveSide,
+	TConstArrayView<FVector> Deltas,
+	FVector& OutDelta) const
+{
+	using namespace UE::Geometry;
+
+	if (!Spatial)
+	{
+		return false;
+	}
+
+	const FVector3d Position = Mesh.GetVertex(VertexID);
+	const FVector3d MirroredPosition = Symmetry.GetMirroredPosition(Position);
+	const FVector3d MirroredNormal = Symmetry.GetMirroredAxis(FMeshNormals::ComputeVertexNormal(Mesh, VertexID));
+
+	// Further than a couple of edges means no mirrored counterpart (e.g. an asymmetric part).
+	// Local edges keep the limit fair in coarse regions.
+	double LocalEdgeLengthSum = 0.0;
+	int32 LocalEdgeCount = 0;
+	for (int32 NeighborVertID : Mesh.VtxVerticesItr(VertexID))
+	{
+		LocalEdgeLengthSum += FVector3d::Distance(Position, Mesh.GetVertex(NeighborVertID));
+		++LocalEdgeCount;
+	}
+	const double LocalMeanEdgeLength = LocalEdgeCount > 0 ? LocalEdgeLengthSum / LocalEdgeCount : 0.0;
+	const double MaxSampleDistance = 2.0 * FMath::Max(MeanEdgeLength, LocalMeanEdgeLength);
+
+	// Facing check keeps e.g. an upper-lip vert from sampling the lower lip; skipped if the normal is degenerate.
+	const bool bCheckFacing = MirroredNormal.SquaredLength() > 0.5;
+	IMeshSpatial::FQueryOptions QueryOptions(MaxSampleDistance, [this, bSourceIsPositiveSide, bCheckFacing, MirroredNormal](int32 TriID)
+	{
+		const bool bIsOnSourceSide = bSourceIsPositiveSide ? TriangleMaxSignedDistances[TriID] >= 0.0 : TriangleMinSignedDistances[TriID] <= 0.0;
+		return bIsOnSourceSide && (!bCheckFacing || Mesh.GetTriNormal(TriID).Dot(MirroredNormal) > 0.0);
+	});
+
+	double NearestDistanceSqr = 0.0;
+	const int32 NearestTriID = Spatial->FindNearestTriangle(MirroredPosition, NearestDistanceSqr, QueryOptions);
+	if (NearestTriID == IndexConstants::InvalidID)
+	{
+		return false;
+	}
+
+	const FDistPoint3Triangle3d Distance = TMeshQueries<FDynamicMesh3>::TriangleDistance(Mesh, NearestTriID, MirroredPosition);
+	const FIndex3i Triangle = Mesh.GetTriangle(NearestTriID);
+	const FVector3d& BaryCoords = Distance.TriangleBaryCoords;
+	const FVector SampledDelta = BaryCoords.X * Deltas[Triangle.A] + BaryCoords.Y * Deltas[Triangle.B] + BaryCoords.Z * Deltas[Triangle.C];
+
+	OutDelta = Symmetry.GetMirroredAxis(SampledDelta);
+	return true;
+}
+
+void SkeletalMeshToolsHelper::MirrorMorphTargetOnMesh(
+	UE::Geometry::FDynamicMesh3& Mesh,
+	FName MorphTargetName,
+	const FMorphTargetSymmetryContext& Context,
+	FMeshMorphTargetChange* OutDeltaChange)
+{
+	using namespace UE::Geometry;
+
+	FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(MorphTargetName);
+	if (!MorphTargetAttribute)
+	{
+		return;
+	}
+
+	// Every pass reads from the snapshot so the in-place writes don't depend on iteration order.
+	TArray<FVector> OldDeltas;
+	Private::SnapshotMorphDeltas(Mesh, *MorphTargetAttribute, OldDeltas);
+
+	// Area-weighted so the more densely tessellated side doesn't win by vertex count.
+	double PositiveSideMagnitude = 0.0, NegativeSideMagnitude = 0.0;
+	for (const TPair<int32, int32>& Pair : Context.PositiveNegativePairs)
+	{
+		PositiveSideMagnitude += OldDeltas[Pair.Key].Size() * Context.VertexAreas[Pair.Key];
+		NegativeSideMagnitude += OldDeltas[Pair.Value].Size() * Context.VertexAreas[Pair.Value];
+	}
+
+	for (int32 VertID : Context.UnpairedPositiveVertices)
+	{
+		PositiveSideMagnitude += OldDeltas[VertID].Size() * Context.VertexAreas[VertID];
+	}
+
+	for (int32 VertID : Context.UnpairedNegativeVertices)
+	{
+		NegativeSideMagnitude += OldDeltas[VertID].Size() * Context.VertexAreas[VertID];
+	}
+
+	// The shape may have been authored on either side (e.g. smile_l vs smile_r)
+	// so copy from whichever side carries it rather than assuming the positive side.
+	const bool bPositiveSideIsSource = PositiveSideMagnitude >= NegativeSideMagnitude;
+	const FMeshPlanarSymmetry& Symmetry = Context.Symmetry;
+
+	// Snap on-plane deltas first so sampling below reads the constrained values. OldDeltas stays untouched for undo.
+	TArray<FVector> SourceDeltas = OldDeltas;
+	ParallelFor(Context.OnPlaneVertices.Num(), [&Context, &SourceDeltas, &Symmetry, &Mesh, MorphTargetAttribute](int32 Index)
+	{
+		const int32 VertID = Context.OnPlaneVertices[Index];
+		const FVector Position = Mesh.GetVertex(VertID);
+
+		TArray<FVector> ConstrainedPosition;
+		ConstrainedPosition.Add(Position + SourceDeltas[VertID]);
+		Symmetry.ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
+
+		SourceDeltas[VertID] = ConstrainedPosition[0] - Position;
+		MorphTargetAttribute->SetValue(VertID, SourceDeltas[VertID]);
+	});
+
+	ParallelFor(Context.PositiveNegativePairs.Num(), [&Context, &SourceDeltas, &Symmetry, MorphTargetAttribute, bPositiveSideIsSource](int32 Index)
+	{
+		const TPair<int32, int32>& Pair = Context.PositiveNegativePairs[Index];
+		const int32 SourceVertID = bPositiveSideIsSource ? Pair.Key : Pair.Value;
+		const int32 TargetVertID = bPositiveSideIsSource ? Pair.Value : Pair.Key;
+		MorphTargetAttribute->SetValue(TargetVertID, Symmetry.GetMirroredAxis(SourceDeltas[SourceVertID]));
+	});
+
+	const TArray<int32>& UnpairedTargetVertices = bPositiveSideIsSource ? Context.UnpairedNegativeVertices : Context.UnpairedPositiveVertices;
+	std::atomic<int32> NumFailedSamples = 0;
+	ParallelFor(UnpairedTargetVertices.Num(), [&UnpairedTargetVertices, &Context, &SourceDeltas, &NumFailedSamples, MorphTargetAttribute, bPositiveSideIsSource](int32 Index)
+	{
+		const int32 VertID = UnpairedTargetVertices[Index];
+		FVector MirroredDelta;
+		if (Context.SampleMirroredDelta(VertID, bPositiveSideIsSource, SourceDeltas, MirroredDelta))
+		{
+			MorphTargetAttribute->SetValue(VertID, MirroredDelta);
+		}
+		else
+		{
+			++NumFailedSamples;
+		}
+	});
+
+	UE_CLOGF(NumFailedSamples > 0, LogMeshModelingToolsEditor, Warning,
+		"Mirror morph target '%ls': %d vertices have no mirrored counterpart on the mesh and were left unchanged.",
+		*MorphTargetName.ToString(), NumFailedSamples.load());
+
+	if (OutDeltaChange)
+	{
+		Private::CollectChangedDeltas(Mesh, *MorphTargetAttribute, OldDeltas, MorphTargetName, *OutDeltaChange);
+	}
+}
+
 void SkeletalMeshToolsHelper::MirrorMorphTargetOnMesh(
 	UE::Geometry::FDynamicMesh3& Mesh,
 	FName MorphTargetName,
 	const UE::Geometry::FMeshPlanarSymmetry& Symmetry,
 	FMeshMorphTargetChange* OutDeltaChange)
 {
+	const FMorphTargetSymmetryContext Context(Mesh, Symmetry);
+	MirrorMorphTargetOnMesh(Mesh, MorphTargetName, Context, OutDeltaChange);
+}
+
+void SkeletalMeshToolsHelper::FlipMorphTargetOnMesh(
+	UE::Geometry::FDynamicMesh3& Mesh,
+	FName MorphTargetName,
+	const FMorphTargetSymmetryContext& Context)
+{
 	using namespace UE::Geometry;
 
-	FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(MorphTargetName);
-	if (!SourceMorphTargetAttribute)
+	FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(MorphTargetName);
+	if (!MorphTargetAttribute)
 	{
 		return;
 	}
 
 	TArray<FVector> OldDeltas;
-	if (OutDeltaChange)
+	Private::SnapshotMorphDeltas(Mesh, *MorphTargetAttribute, OldDeltas);
+	const FMeshPlanarSymmetry& Symmetry = Context.Symmetry;
+
+	ParallelFor(Context.PositiveNegativePairs.Num(), [&Context, &OldDeltas, &Symmetry, MorphTargetAttribute](int32 Index)
 	{
-		Private::SnapshotMorphDeltas(Mesh, *SourceMorphTargetAttribute, OldDeltas);
-	}
+		const int32 PosVertID = Context.PositiveNegativePairs[Index].Key;
+		const int32 NegVertID = Context.PositiveNegativePairs[Index].Value;
+		MorphTargetAttribute->SetValue(PosVertID, Symmetry.GetMirroredAxis(OldDeltas[NegVertID]));
+		MorphTargetAttribute->SetValue(NegVertID, Symmetry.GetMirroredAxis(OldDeltas[PosVertID]));
+	});
 
-	ParallelFor(Mesh.MaxVertexID(), [&](int32 VertID)
+	std::atomic<int32> NumFailedSamples = 0;
+	auto FlipUnpairedVertices = [&Context, &OldDeltas, &NumFailedSamples, MorphTargetAttribute](const TArray<int32>& Vertices, bool bSourceIsPositiveSide)
 	{
-		if (!Mesh.IsVertex(VertID))
+		ParallelFor(Vertices.Num(), [&Vertices, &Context, &OldDeltas, &NumFailedSamples, MorphTargetAttribute, bSourceIsPositiveSide](int32 Index)
 		{
-			return;
-		}
+			const int32 VertID = Vertices[Index];
+			FVector MirroredDelta;
+			if (Context.SampleMirroredDelta(VertID, bSourceIsPositiveSide, OldDeltas, MirroredDelta))
+			{
+				MorphTargetAttribute->SetValue(VertID, MirroredDelta);
+			}
+			else
+			{
+				++NumFailedSamples;
+			}
+		});
+	};
+	FlipUnpairedVertices(Context.UnpairedPositiveVertices, false);
+	FlipUnpairedVertices(Context.UnpairedNegativeVertices, true);
 
-		FVector Position = Mesh.GetVertex(VertID);
+	// Constrain (Position + Delta) to the symmetry plane: if the constraint changes the delta, it has a plane-normal component to flip.
+	ParallelFor(Context.OnPlaneVertices.Num(), [&Context, &OldDeltas, &Symmetry, &Mesh, MorphTargetAttribute](int32 Index)
+	{
+		const int32 VertID = Context.OnPlaneVertices[Index];
+		const FVector Position = Mesh.GetVertex(VertID);
+		const FVector& Delta = OldDeltas[VertID];
 
-		FVector Delta;
-		SourceMorphTargetAttribute->GetValue(VertID, Delta);
+		TArray<FVector> ConstrainedPosition;
+		ConstrainedPosition.Add(Position + Delta);
+		Symmetry.ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
 
-		constexpr bool bForceSameSizeWithGaps = true;
-		TArray<int32> MirroredVertID;
-		Symmetry.GetMirrorVertexROI({VertID}, MirroredVertID, bForceSameSizeWithGaps);
-
-		// INDEX_NONE means either an on-plane vert or an unmatched vert with no mirror pair.
-		// On-plane gets its delta snapped to the plane; unmatched is left alone (the snap is a no-op).
-		if (MirroredVertID[0] == INDEX_NONE)
+		if (!(ConstrainedPosition[0] - Position).Equals(Delta))
 		{
-			TArray<FVector> ConstrainedPosition;
-			ConstrainedPosition.Add(Position + Delta);
-			Symmetry.ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
-
-			Delta = ConstrainedPosition[0] - Position;
-			SourceMorphTargetAttribute->SetValue(VertID, Delta);
-		}
-		else if (Position.X >= 0)
-		{
-			// Source side: write the reflected delta to the mirror vertex.
-			FVector MirroredDelta = Symmetry.GetMirroredAxis(Delta);
-			SourceMorphTargetAttribute->SetValue(MirroredVertID[0], MirroredDelta);
+			MorphTargetAttribute->SetValue(VertID, Symmetry.GetMirroredAxis(Delta));
 		}
 	});
 
-	if (OutDeltaChange)
-	{
-		Private::CollectChangedDeltas(Mesh, *SourceMorphTargetAttribute, OldDeltas, MorphTargetName, *OutDeltaChange);
-	}
+	UE_CLOGF(NumFailedSamples > 0, LogMeshModelingToolsEditor, Warning,
+		"Flip morph target '%ls': %d vertices have no mirrored counterpart on the mesh and were left unchanged.",
+		*MorphTargetName.ToString(), NumFailedSamples.load());
 }

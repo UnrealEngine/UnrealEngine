@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/RendererSettings.h"
 #include "GPUSkinVertexFactory.h"
@@ -433,7 +434,7 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 		// When SLW depth prepass is disabled, auto-correct velocity to base pass mode
 		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bWaterSingleLayerDepthPrepass) 
-			|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass))
+			|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPassOption))
 		{
 			static IConsoleVariable* DepthPrepassCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.DepthPrepass"));
 			static IConsoleVariable* VelocityOutputPassCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.VelocityOutputPass"));
@@ -445,9 +446,9 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 				if (!bDepthPrepass && VelocityMode == /* DepthPrepass */1)
 				{
-					SingleLayerWaterVelocityOutputPass = ESingleLayerWaterVelocityOutputPass::BasePass;
-					UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass));
-					FProperty* VelocityProp = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPass));
+					SingleLayerWaterVelocityOutputPassOption = ESingleLayerWaterVelocityOutputPassOption::BasePass;
+					UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPassOption));
+					FProperty* VelocityProp = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(URendererSettings, SingleLayerWaterVelocityOutputPassOption));
 					if (VelocityProp)
 					{
 						ExportValuesToConsoleVariables(VelocityProp);

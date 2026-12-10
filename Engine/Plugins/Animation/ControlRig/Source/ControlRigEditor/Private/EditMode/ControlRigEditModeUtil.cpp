@@ -1,18 +1,20 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditMode/ControlRigEditModeUtil.h"
 
 #include "ControlRig.h"
+#include "CollisionQueryParams.h"
+#include "Components/PrimitiveComponent.h"
 #include "EditorViewportClient.h"
+#include "Engine/HitResult.h"
 #include "EngineUtils.h"
+#include "IControlRigObjectBinding.h"
 #include "LevelEditorViewport.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Rigs/RigHierarchy.h"
-#include "SceneView.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
-#include "UnrealClient.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditModeUtil)
 
@@ -54,7 +56,7 @@ bool FExplicitRotationInteraction::IsValid() const
 		return false;
 	}
 	
-	const ERigControlType ControlType = ControlElement->Settings.ControlType;
+	const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
 	return ControlType == ERigControlType::Rotator || ControlType == ERigControlType::EulerTransform;
 }
 
@@ -67,7 +69,7 @@ void FExplicitRotationInteraction::Apply(
 	static constexpr bool bNotify = true, bUndo = true;
 
 	const FName ControlName = ControlElement->GetKey().Name;
-	const ERigControlType ControlType = ControlElement->Settings.ControlType;
+	const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
 	
 	const FVector DeltaEulerAngle(TransformContext.Rot.Roll, TransformContext.Rot.Pitch, TransformContext.Rot.Yaw);
 	FVector NewEulerAngle = Hierarchy->GetControlSpecifiedEulerAngle(ControlElement);
@@ -141,6 +143,24 @@ bool FSelectionHelper::IsValid() const
 {
 	return ViewportClient && ViewportClient->Viewport;
 }
+
+bool FSelectionHelper::IsInHiddenLayer(const AControlRigShapeActor* const InShapeActor) const
+{
+	if (HiddenLayers.IsEmpty())
+	{
+		return false;
+	}
+
+	for (const FName& Layer : InShapeActor->Layers)
+	{
+		if (HiddenLayers.Contains(Layer))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
 	
 void FSelectionHelper::GetFromFrustum(const FConvexVolume& InFrustum) const
 {
@@ -149,204 +169,125 @@ void FSelectionHelper::GetFromFrustum(const FConvexVolume& InFrustum) const
 		return;
 	}
 
-	// NOTE: occlusion based selection is a level editor property but should probably be by viewport client.
-	bool bTransparentBoxSelection = ViewportClient->IsLevelEditorClient() ? LevelEditorViewportSettings->bTransparentBoxSelection : true;
-	if (!bTransparentBoxSelection)
-	{
-		if (const TOptional<FIntRect> Rect = RectangleFromFrustum(InFrustum))
-		{
-			GetNonOccludedElements(*Rect);
-		}
-		else
-		{
-			bTransparentBoxSelection = true;
-		}
-	}
+	// Region membership is geometry-based (deterministic and complete). We intentionally do not read the
+	// viewport hit-proxy buffer, which - because the gizmos are translucent and overlap - records only a
+	// varying subset of them per render and caused the original "marquee selects different controls each
+	// time" bug.
+	//
+	// Control gizmos ARE depth-tested, so a control whose shape is entirely behind the rig's mesh is not
+	// visible and should not be selected. That occlusion is tested explicitly (see IsComponentVisible) and
+	// gated by the editor's "Box Select Occluded Objects" preference. When it is on we select every control
+	// in the region; otherwise controls fully hidden by the mesh are dropped.
+	const bool bSelectOccluded = LevelEditorViewportSettings->bTransparentBoxSelection;
+	const FVector ViewLocation = ViewportClient->GetViewLocation();
 
-	if (bTransparentBoxSelection)
+	for (const auto& [WeakControlRig, ShapeActors] : ControlRigShapeActors)
 	{
-		for (const auto& [WeakControlRig, ShapeActors]: ControlRigShapeActors)
+		const TStrongObjectPtr<UControlRig> ControlRig = WeakControlRig.Pin();
+		if (!ControlRig.IsValid() || !ControlRig->GetControlsVisible())
 		{
-			if (TStrongObjectPtr<UControlRig> ControlRig = WeakControlRig.Pin())
+			continue;
+		}
+
+		// The mesh this rig drives is the occluder. If it can't be resolved (or has no collision) the
+		// visibility test below finds nothing and every control is treated as visible, so the filter can
+		// only ever over-select, never wrongly drop a control.
+		UPrimitiveComponent* OccluderMesh = nullptr;
+
+		if (!bSelectOccluded)
+		{
+			if (const TSharedPtr<IControlRigObjectBinding> Binding = ControlRig->GetObjectBinding())
 			{
-				if (ControlRig && ControlRig->GetControlsVisible())
+				OccluderMesh = Cast<UPrimitiveComponent>(Binding->GetBoundObject());
+			}
+		}
+
+		for (AControlRigShapeActor* const ShapeActor : ShapeActors)
+		{
+			const bool bTreatShape = ShapeActor && ShapeActor->IsSelectable() && !ShapeActor->IsTemporarilyHiddenInEditor();
+			if (!bTreatShape)
+			{
+				continue;
+			}
+
+			// Skip controls whose actor belongs to a layer hidden in this viewport
+			if (IsInHiddenLayer(ShapeActor))
+			{
+				continue;
+			}
+
+			for (UActorComponent* const Component : ShapeActor->GetComponents())
+			{
+				UPrimitiveComponent* const PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
+
+				const bool bTouchingSelectionFrustum = PrimitiveComponent
+					&& PrimitiveComponent->IsRegistered()
+					&& PrimitiveComponent->IsVisibleInEditor()
+					&& PrimitiveComponent->IsShown(ViewportClient->EngineShowFlags)
+					&& PrimitiveComponent->ComponentIsTouchingSelectionFrustum(InFrustum, /*bConsiderOnlyBSP=*/false, /*bMustEncompassEntireComponent=*/false);
+				if (!bTouchingSelectionFrustum)
 				{
-					for (AControlRigShapeActor* ShapeActor : ShapeActors)
-					{
-						const bool bTreatShape = ShapeActor && ShapeActor->IsSelectable() && !ShapeActor->IsTemporarilyHiddenInEditor();
-						if (bTreatShape)
-						{
-							for (UActorComponent* Component : ShapeActor->GetComponents())
-							{
-								UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
-								if (PrimitiveComponent && PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsVisibleInEditor())
-								{
-									if (PrimitiveComponent->IsShown(ViewportClient->EngineShowFlags) && PrimitiveComponent->ComponentIsTouchingSelectionFrustum(InFrustum, false /*only bsp*/, false/*encompass entire*/))
-									{
-										TArray<FRigElementKey>& Controls = Elements.FindOrAdd(ControlRig.Get());
-										Controls.Add(ShapeActor->GetElementKey());
-									}
-								}
-							}
-						}
-					}
+					continue;
 				}
-			}
-		}
-	}
-}
 
-namespace Private
-{
-
-uint32 GetHitProxySize()
-{
-	// see FViewport constructor and FViewport::GetHitProxy(int32 X,int32 Y)
-	static uint32 HitProxySize = 0;
-	if (HitProxySize == 0)
-	{
-		HitProxySize = 5;
-		if (GIsEditor && GConfig) 
-		{
-			int32 HitProxySizeFromConfig = 5;
-			if (GConfig->GetInt( TEXT("UnrealEd.HitProxy"), TEXT("HitProxySize"), HitProxySizeFromConfig, GEditorIni ))
-			{
-				HitProxySize = static_cast<uint32>(FMath::Clamp(HitProxySizeFromConfig, 1, MAX_HITPROXYSIZE));
-			}
-		}
-	}
-	return HitProxySize;
-}
-
-}
-	
-TOptional<FIntRect> FSelectionHelper::RectangleFromFrustum(const FConvexVolume& InFrustum) const
-{
-	static TOptional<FIntRect> InvalidBox;
-
-	if (!IsValid())
-	{
-		return InvalidBox;
-	}
-	
-	const FConvexVolume::FPlaneArray& Planes = InFrustum.Planes;
-	const int32 NumPlanes = Planes.Num();
-	if (NumPlanes < 4)
-	{
-		return InvalidBox;
-	}
-
-	FSceneInterface* Scene = ViewportClient->GetScene();
-	if (!Scene)
-	{
-		return InvalidBox;
-	}
-	
-	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(ViewportClient->Viewport, Scene, ViewportClient->EngineShowFlags ));
-	const FSceneView* SceneView = ViewportClient->CalcSceneView(&ViewFamily);
-	if (!SceneView)
-	{
-		return InvalidBox;
-	}
-
-	FPlane NearPlane;
-	if (!SceneView->ViewMatrices.GetWorldToClip().GetFrustumNearPlane(NearPlane))
-	{
-		return InvalidBox;
-	}
-
-	const FVector& ViewLocation = ViewportClient->GetViewLocation();
-
-	// compute the intersections of side planes with the near plane
-	TArray<FVector> Intersections;
-	Intersections.Reserve(4);
-	constexpr double Threshold = FMath::Square(0.001); // cf. IntersectPlanes2 for threshold
-	for (uint8 Index = 0; Index < 4; Index++)
-	{
-		FVector Direction = FVector::CrossProduct(Planes[Index], Planes[(Index+1)%4]);
-		const double DD = Direction.SizeSquared();
-		if (DD >= Threshold)
-		{
-			// planes intersect, compute the intersection with the near plane
-			Direction.Normalize();
-			Intersections.Add(FMath::RayPlaneIntersection(ViewLocation, Direction, NearPlane));
-		}
-	}
-
-	if (Intersections.Num() == 4)
-	{
-		// compute the screen space & pixel projections of those intersections
-		FVector2D ScreenPos[4];
-		bool bIsProjectionValid = true;
-		for (uint8 Index = 0; Index < 4; Index++)
-		{
-			bIsProjectionValid &= SceneView->ScreenToPixel(SceneView->WorldToScreen(Intersections[Index]), ScreenPos[Index]);
-		}
-
-		if (bIsProjectionValid)
-		{
-			FVector2D& TopLeft = ScreenPos[3], BottomRight = ScreenPos[1];
-
-			const int32 HitProxySize = Private::GetHitProxySize();
-			const double dHitProxySize(HitProxySize);
-
-			if (BottomRight.X - TopLeft.X < 2.0 * dHitProxySize)
-			{
-				const double MidX = 0.5 * (BottomRight.X + TopLeft.X);
-				TopLeft.X = MidX - dHitProxySize;
-				BottomRight.X = MidX + dHitProxySize;
-			}
-
-			if (BottomRight.Y - TopLeft.Y < 2.0 * dHitProxySize)
-			{
-				const double MidY = 0.5 * (BottomRight.Y + TopLeft.Y);
-				TopLeft.Y = MidY - dHitProxySize;
-				BottomRight.Y = MidY + dHitProxySize;
-			}
-
-			const FIntPoint ViewportSize = ViewportClient->Viewport->GetSizeXY();
-			
-			const int32 MinX = FMath::Clamp(FMath::FloorToInt32(TopLeft.X), 0, ViewportSize.X-1);
-			const int32 MinY = FMath::Clamp(FMath::FloorToInt32(TopLeft.Y), 0, ViewportSize.Y-1);
-
-			const int32 MinXClamp = (MinX + HitProxySize) > (ViewportSize.X-1) ? MinX + 1 : MinX + HitProxySize;
-			const int32 MinYClamp = (MinY + HitProxySize) > (ViewportSize.Y-1) ? MinY + 1 : MinY + HitProxySize;
-			
-			const int32 MaxX = FMath::Clamp(FMath::CeilToInt32(BottomRight.X), MinXClamp, ViewportSize.X);
-			const int32 MaxY = FMath::Clamp(FMath::CeilToInt32(BottomRight.Y), MinYClamp, ViewportSize.Y);
-
-			const FIntRect Rect(MinX, MinY, MaxX, MaxY);
-			return Rect;
-		}
-	}
-
-	return InvalidBox;
-}
-
-void FSelectionHelper::GetNonOccludedElements(const FIntRect& InRect) const
-{
-	if (!IsValid())
-	{
-		return;
-	}
-
-	// extend that predicate to filter more hit proxies
-	ViewportClient->Viewport->EnumerateHitProxiesInRect(InRect, [this](HHitProxy* HitProxy)
-	{
-		const HActor* ActorHitProxy = HitProxyCast<HActor>(HitProxy);
-		if (const AControlRigShapeActor* ShapeActor = ActorHitProxy ? Cast<AControlRigShapeActor>(ActorHitProxy->Actor) : nullptr)
-		{
-			if (ShapeActor->IsSelectable() && !ShapeActor->IsTemporarilyHiddenInEditor())
-			{
-				if (UControlRig* ControlRig = ShapeActor->ControlRig.Get())
+				if (OccluderMesh && !IsComponentVisible(*PrimitiveComponent, *OccluderMesh, ViewLocation))
 				{
-					TArray<FRigElementKey>& Controls = Elements.FindOrAdd(ControlRig);
-					Controls.AddUnique(ShapeActor->GetElementKey());
+					// This gizmo component is fully occluded. Keep checking the actor's other components.
+					continue;
 				}
+
+				Elements.FindOrAdd(ControlRig.Get()).AddUnique(ShapeActor->GetElementKey());
+				break;
 			}
 		}
-		return true;
-	});
+	}
 }
-	
+
+bool FSelectionHelper::IsComponentVisible(const UPrimitiveComponent& InComponent, UPrimitiveComponent& InOccluderMesh, const FVector& InViewLocation) const
+{
+	// Sample the gizmo's world-space bounds (center + the 8 box corners) rather than just its pivot. A control's
+	// pivot often sits inside the body while its gizmo pokes out in front of it. The control counts as visible if
+	// ANY sample point is not occluded by the mesh, which keeps partially visible gizmos while still dropping
+	// controls whose entire extent is behind the mesh.
+
+	const FBoxSphereBounds& Bounds = InComponent.Bounds;
+	const FVector SamplePoints[] =
+	{
+		Bounds.Origin,
+		Bounds.Origin + Bounds.BoxExtent * FVector(-1.0, -1.0, -1.0),
+		Bounds.Origin + Bounds.BoxExtent * FVector( 1.0, -1.0, -1.0),
+		Bounds.Origin + Bounds.BoxExtent * FVector(-1.0,  1.0, -1.0),
+		Bounds.Origin + Bounds.BoxExtent * FVector( 1.0,  1.0, -1.0),
+		Bounds.Origin + Bounds.BoxExtent * FVector(-1.0, -1.0,  1.0),
+		Bounds.Origin + Bounds.BoxExtent * FVector( 1.0, -1.0,  1.0),
+		Bounds.Origin + Bounds.BoxExtent * FVector(-1.0,  1.0,  1.0),
+		Bounds.Origin + Bounds.BoxExtent * FVector( 1.0,  1.0,  1.0)
+	};
+	const FCollisionQueryParams QueryParams(TEXT("ControlRigMarqueeOcclusion"), /*bTraceComplex*/ false);
+
+	for (const FVector& Sample : SamplePoints)
+	{
+		const FVector ToSample = Sample - InViewLocation;
+		const double Distance = ToSample.Size();
+		if (Distance <= UE_KINDA_SMALL_NUMBER)
+		{
+			return true;
+		}
+
+		// Stop a little short of the sample so a gizmo resting on the visible surface isn't reported as
+		// occluded by the very surface it sits on (biases borderline controls toward visible).
+		constexpr double EndEpsilon = 2.0; // cm
+		const double TraceFraction = FMath::Max(0.0, Distance - EndEpsilon) / Distance;
+		const FVector TraceEnd = InViewLocation + ToSample * TraceFraction;
+
+		FHitResult Hit;
+		if (!InOccluderMesh.LineTraceComponent(Hit, InViewLocation, TraceEnd, QueryParams))
+		{
+			return true; // this sample is unoccluded -> at least part of the gizmo is visible
+		}
+	}
+
+	return false; // every sample is occluded by the mesh
+}
+
 }

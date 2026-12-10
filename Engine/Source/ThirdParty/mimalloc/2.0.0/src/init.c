@@ -10,6 +10,12 @@ terms of the MIT license. A copy of the license can be found in the file
 #include <string.h>  // memcpy, memset
 #include <stdlib.h>  // atexit
 
+// BEGIN EPIC MOD
+#if defined(_WIN32)
+#include <synchapi.h>
+#endif
+// END EPIC MOD
+
 // Empty page used to initialize the small free pages array
 const mi_page_t _mi_page_empty = {
   0, false, false, false, false,
@@ -508,7 +514,23 @@ static void mi_detect_cpu_features(void) {
 #endif
 
 // Initialize the process; called by thread_init or the process loader
-void mi_process_init(void) mi_attr_noexcept {
+// BEGIN EPIC MOD
+#if defined(_WIN32)
+enum mi_process_init_enum
+{
+	mi_process_init_state_init_cs,
+	mi_process_init_state_wait_init_cs,
+	mi_process_init_state_invoke,
+	mi_process_init_state_done,
+};
+LONG mi_process_init_state = mi_process_init_state_init_cs;
+CRITICAL_SECTION mi_process_init_cs;
+#endif
+// END EPIC MOD
+
+// BEGIN EPIC MOD
+void mi_process_init_once(void) mi_attr_noexcept {
+// END EPIC MOD
   // ensure we are called once
   if (_mi_process_is_initialized) return;
   _mi_process_is_initialized = true;
@@ -533,7 +555,68 @@ void mi_process_init(void) mi_attr_noexcept {
     long ksize = mi_option_get(mi_option_reserve_os_memory);
     if (ksize > 0) mi_reserve_os_memory((size_t)ksize*KiB, true, true);
   }
+
+  // BEGIN EPIC MOD
+#if defined(_WIN32)
+  InterlockedExchange(&mi_process_init_state, mi_process_init_state_done);
+#endif
+  // END EPIC MOD
 }
+
+// BEGIN EPIC MOD
+void mi_process_init(void) mi_attr_noexcept {
+#if defined(_WIN32)
+	// This implementation is a more complicated form of a call_once (C language) pattern.
+	// Normally, call_once can not be called recursively, but in this case we have the pattern
+	// where mi_process_init calls mi_thread_init calls mi_process_init (there are more than just this one).
+	// This will cause a deadlock using the normal implementation of call_once.
+	//
+	// This implementation, uses a critical section (which can be locked recursively) to 
+	// prevent multiple threads from executing mi_process_init_once while forcing any
+	// caller other than the first to wait on the completion of the call.
+	//
+	// So why is this needed?  
+	//
+	// The build farm has enabled some process security feature on windows that is causing the
+	// normal execution of mi_process_init to not happen at image load before any C++ init vectors
+	// are executed.  Thus C++ init vectors are running in one thread at the same time as the "usr" 
+	// init vectors in the main thread.  This results in two threads invoking mi_process_init concurrently.  
+
+	LONG init_state = InterlockedCompareExchange(&mi_process_init_state, mi_process_init_state_wait_init_cs, mi_process_init_state_init_cs);
+
+	// We are the first thread to invoke mi_process_init, initialize the critical section
+	if (init_state == mi_process_init_state_init_cs)
+	{
+		InitializeCriticalSection(&mi_process_init_cs);
+		InterlockedExchange(&mi_process_init_state, mi_process_init_state_invoke);
+		init_state = mi_process_init_state_invoke;
+	}
+
+	// If we are a secondary thread that invokes mi_process_init prior to the first thread 
+	// initializing the critical section, do a simple spin lock waiting for the critical section.
+	if (init_state == mi_process_init_state_wait_init_cs)
+	{
+		while (init_state == mi_process_init_state_wait_init_cs)
+		{
+			init_state = InterlockedCompareExchange(&mi_process_init_state, 0, 0); // fetch value
+		}
+	}
+
+	// If mi_process_init_once hasn't been invoked yet, then invoke it wrapped in the critical section.
+	if (init_state == mi_process_init_state_invoke)
+	{
+		EnterCriticalSection(&mi_process_init_cs);
+		mi_process_init_once();
+		LeaveCriticalSection(&mi_process_init_cs);
+	}
+
+	// If init_state is mi_process_init_state_done, then mi_process_init_once has been executed by
+	// another thread so there is no need to do anything.
+#else
+	mi_process_init_once();
+#endif
+}
+// END EPIC MOD
 
 // Called when the process is done (through `at_exit`)
 static void mi_process_done(void) {

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Subsystems/WorldSubsystem.h"
@@ -180,6 +181,100 @@ public:
 	ENGINE_API bool IsEditingLevelInstancePropertyOverrides(const ILevelInstanceInterface* LevelInstance) const;
 
 	ENGINE_API bool IsSubSelectionEnabled() const;
+
+	/**
+	 * Moves the actors to a new level saved as LevelPackageName (long package name, such as /Game/Folder/Name), and replaces them with a level instance of it,
+	 * using the level instance class and streaming of the level instance editor settings, without the menu's level templates. Returns the level instance actor.
+	 * LevelPackageName must not name an existing package. PivotActor is only used with the Actor pivot type and must be one of the actors.
+	 * The actors must be in the world of this subsystem, an editor world, outside Play In Editor, and not in a level instance that isn't being edited.
+	 * Returns None when refused or when the actors couldn't all be moved, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Level Instance")
+	ENGINE_API AActor* CreateLevelInstanceFromActors(
+		const TArray<AActor*>& Actors,
+		const FString& LevelPackageName,
+		ELevelInstanceCreationType CreationType = ELevelInstanceCreationType::LevelInstance,
+		ELevelInstancePivotType PivotType = ELevelInstancePivotType::CenterMinZ,
+		AActor* PivotActor = nullptr);
+
+	/**
+	 * Starts editing the level instance in place, as its Edit menu does. Only one level instance can be edited at a time:
+	 * an edit without unsaved changes is committed first, and an edit with unsaved changes refuses the call.
+	 * The level instance must be in the world of this subsystem, an editor world, outside Play In Editor.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "EditLevelInstance"), Category = "Level Instance")
+	ENGINE_API bool K2_EditLevelInstance(AActor* LevelInstance);
+
+	/**
+	 * Stops editing the level instance and saves its level. The level instance must be in the world of this subsystem, an editor world, outside Play In Editor.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "CommitLevelInstance"), Category = "Level Instance")
+	ENGINE_API bool K2_CommitLevelInstance(AActor* LevelInstance);
+
+	/**
+	 * Stops editing the level instance and discards the changes made to its level. The level instance must be in the world of this subsystem, an editor world, outside Play In Editor.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Level Instance")
+	ENGINE_API bool DiscardLevelInstance(AActor* LevelInstance);
+
+	/** Returns the level instance being edited in the world of this subsystem, or None when no level instance is being edited. */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetEditingLevelInstance"), Category = "Level Instance")
+	ENGINE_API AActor* K2_GetEditingLevelInstance() const;
+
+	/**
+	 * Starts editing the actor property overrides of the level instance, as its Override menu does.
+	 * The level instance must be in the world of this subsystem, an editor world, outside Play In Editor.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "EditLevelInstancePropertyOverrides"), Category = "Level Instance")
+	ENGINE_API bool K2_EditLevelInstancePropertyOverrides(AActor* LevelInstance);
+
+	/**
+	 * Stops editing the property overrides of the level instance and saves them. The level instance must be in the world of this subsystem, an editor world, outside Play In Editor.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "CommitLevelInstancePropertyOverrides"), Category = "Level Instance")
+	ENGINE_API bool K2_CommitLevelInstancePropertyOverrides(AActor* LevelInstance);
+
+	/**
+	 * Stops editing the property overrides of the level instance and discards the changes. The level instance must be in the world of this subsystem, an editor world, outside Play In Editor.
+	 * Returns false when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Level Instance")
+	ENGINE_API bool DiscardLevelInstancePropertyOverrides(AActor* LevelInstance);
+
+	/**
+	 * Replaces the level instance with the actors of its level, expanding nested level instances up to Levels deep, and returns the moved actors.
+	 * When bKeepFolders is set, the actors keep their folders under a folder named after the level instance.
+	 * The level instance must be in the world of this subsystem, an editor world, outside Play In Editor, and not in a level instance that isn't being edited.
+	 * Returns an empty array when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "BreakLevelInstance"), Category = "Level Instance")
+	ENGINE_API TArray<AActor*> K2_BreakLevelInstance(AActor* LevelInstance, int32 Levels = 1, bool bKeepFolders = false);
+
+	/**
+	 * Moves the actors into the level of the level instance being edited, and returns the moved actors.
+	 * The level instance and the actors must be in the world of this subsystem, an editor world, outside Play In Editor,
+	 * and the actors must not be in a level instance that isn't being edited.
+	 * Returns an empty array when refused, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Level Instance")
+	ENGINE_API TArray<AActor*> MoveActorsToLevelInstance(const TArray<AActor*>& Actors, AActor* LevelInstance);
+
+	/** Returns the level instances of the world of this subsystem whose level is saved as WorldAssetPackage (long package name, such as /Game/Folder/Name). */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetLevelInstances"), Category = "Level Instance")
+	ENGINE_API TArray<AActor*> K2_GetLevelInstances(const FString& WorldAssetPackage) const;
+
+	/** Returns the level instance containing the actor, or None for an actor of the main level. The actor must be in the world of this subsystem. */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "GetParentLevelInstance"), Category = "Level Instance")
+	ENGINE_API AActor* K2_GetParentLevelInstance(AActor* Actor) const;
+
+	/** Returns the level instances nested in the level instance; with bRecursive, at any depth. The level instance must be in the world of this subsystem. */
+	UFUNCTION(meta = (PythonCallable), Category = "Level Instance")
+	ENGINE_API TArray<AActor*> GetChildLevelInstances(AActor* LevelInstance, bool bRecursive) const;
 private:
 	friend class FLevelInstanceEditorModule;
 	friend struct FLevelInstanceActorDetailsHelper;
@@ -286,8 +381,18 @@ private:
 	
 	ENGINE_API bool EditLevelInstanceInternal(ILevelInstanceInterface* LevelInstance, TWeakObjectPtr<AActor> ContextActorPtr, const FString& InActorNameToSelect, bool bRecursive);
 	ENGINE_API bool CommitLevelInstanceInternal(TUniquePtr<FLevelInstanceEdit>& LevelInstanceEdit, bool bDiscardEdits = false, bool bDiscardOnFailure = false, TSet<FName>* DirtyPackages = nullptr);
-	ENGINE_API bool CommitLevelInstancePropertyOverridesInternal(TUniquePtr<FPropertyOverrideEdit>& InPropertyOverrideEdit, bool bDiscardEdits);
+	/** bOutSaveFailed is set when the edit had unsaved changes that couldn't be saved; the edit is closed either way. */
+	ENGINE_API bool CommitLevelInstancePropertyOverridesInternal(TUniquePtr<FPropertyOverrideEdit>& InPropertyOverrideEdit, bool bDiscardEdits, bool* bOutSaveFailed = nullptr);
 	bool CanEditLevelInstanceCommon(const ILevelInstanceInterface* LevelInstance, FText* OutReason = nullptr) const;
+
+	/** Returns the level instance interface of an actor of this subsystem's world for scripts, or nullptr with the reason. */
+	ILevelInstanceInterface* GetScriptLevelInstance(AActor* Actor, FText& OutReason) const;
+
+	/** Returns whether scripts can change the level instances of this subsystem's world: an editor world, outside Play In Editor. */
+	bool CanScriptChangeLevelInstances(FText& OutReason) const;
+
+	/** Returns whether scripts can move the actors out of their level: valid actors of this subsystem's world, not in a level instance that isn't being edited. */
+	bool CanScriptMoveActors(const TArray<AActor*>& Actors, FText& OutReason) const;
 
 	void OnExitEditorModeInternal(bool bForceExit);
 	bool TryCommitLevelInstanceEdit(bool bForceExit);

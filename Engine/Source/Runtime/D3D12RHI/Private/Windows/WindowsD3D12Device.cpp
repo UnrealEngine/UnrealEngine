@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	WindowsD3D12Device.cpp: Windows D3D device RHI implementation.
@@ -22,6 +23,11 @@
 #include "RHIUtilities.h"
 
 #include "Windows/WindowsD3D.h"
+
+#if D3D12RHI_USE_ASD
+#include "ASDPSDBRegistration.h"
+#include "ASDUtils.h"
+#endif // D3D12RHI_USE_ASD
 
 IMPLEMENT_MODULE(FD3D12DynamicRHIModule, D3D12RHI);
 
@@ -853,6 +859,11 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	default: GpuPreference = DXGI_GPU_PREFERENCE_UNSPECIFIED; break;
 	}
 
+	// D3D12 adapter probe: with r.D3D12.ProbeCandidateAdaptersOnly (WindowsD3D.cpp, read there from Engine.ini
+	// [ConsoleVariables] since this runs before that section is applied) only the adapter ChooseD3D12Adapter chose is tested here
+	// (from its cached device); the others are logged and skipped, since only the chosen LUID can become ChosenAdapter.
+	const bool bProbeChosenOnly = AdapterLuid != 0 && FWindowsD3D::ShouldProbeCandidateAdaptersOnly();
+
 	// Enumerate the DXGIFactory's adapters.
 	for (uint32 AdapterIndex = 0; FD3D12AdapterDesc::EnumAdapters(AdapterIndex, GpuPreference, DXGIFactory4, DXGIFactory6, TempAdapter.GetInitReference()) != DXGI_ERROR_NOT_FOUND; ++AdapterIndex)
 	{
@@ -862,6 +873,12 @@ void FD3D12DynamicRHIModule::FindAdapter()
 			FD3D12DeviceBasicInfo DeviceInfo;
 			DXGI_ADAPTER_DESC AdapterDesc{};
 			VERIFYD3D12RESULT(TempAdapter->GetDesc(&AdapterDesc));
+
+			if (bProbeChosenOnly && FMemory::Memcmp(&AdapterLuid, &AdapterDesc.AdapterLuid, sizeof(LUID)) != 0)
+			{
+				UE_LOGF(LogD3D12RHI, Log, "Skipped D3D12 adapter %u: %ls (not the chosen adapter; r.D3D12.ProbeCandidateAdaptersOnly)", AdapterIndex, AdapterDesc.Description);
+				continue;
+			}
 
 			if (SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc, DeviceInfo))
 			{
@@ -1196,6 +1213,7 @@ static void DisableRayTracingSupport()
 	GRHISupportsRayTracingShaders = false;
 
 	GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = false;
+	GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect = false;
 }
 
 static void ClearPSODriverCache()
@@ -1363,6 +1381,77 @@ void FD3D12DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 #endif // NVAPI_INTERFACE
 }
 
+static TAutoConsoleVariable<int32> CVarD3D12AutoRegisterASD(
+	TEXT("r.D3D12.AutoRegisterASD"),
+	0,
+	TEXT("Auto-register PSDBs found in <ProjectPersistentDownloadDir>/ASD/ with the D3D shader-cache runtime at RHI init.\n")
+	TEXT(" 0: Disabled (BST / external tools must register manually) (Default)\n")
+	TEXT(" 1: Enabled"),
+	ECVF_ReadOnly
+);
+
+// Auto-register PSDBs found in <PPDD>/ASD/ with the D3D shader-cache runtime. Runs once per
+// RHI lifetime from FD3D12DynamicRHI::Init, before adapter device creation, so the runtime can
+// consult the PSDBs as it brings the device up. The registration object's lifetime is owned by
+// FD3D12DynamicRHI -- it must outlive Init() so the OnDriverUpdate multicast keeps a channel
+// to the runtime for the rest of the RHI's life.
+static void RegisterASDApplication()
+{
+#if D3D12RHI_USE_ASD
+	if (CVarD3D12AutoRegisterASD.GetValueOnAnyThread() == 0)
+	{
+		return;
+	}
+
+	// Cheap pre-check: skip COM init / installer creation entirely if there are no PSDBs to
+	// register. GetDefaultPSDBDirectory returns empty when PPDD is unsupported -- bail
+	// immediately in that case to avoid FindFiles searching the CWD with a bare wildcard.
+	// Avoids the per-boot startup hitch on machines without PSDBs.
+	const FString PSDBDir = ASDCore::GetDefaultPSDBDirectory();
+	if (PSDBDir.IsEmpty())
+	{
+		return;
+	}
+	TArray<FString> PSDBFiles;
+	IFileManager::Get().FindFiles(PSDBFiles, *(PSDBDir / TEXT("*.psdb")), /*Files*/ true, /*Directories*/ false);
+	if (PSDBFiles.Num() == 0)
+	{
+		return;
+	}
+
+	FD3D12DynamicRHI* RHI = FD3D12DynamicRHI::GetD3DRHI();
+	if (!RHI)
+	{
+		return;
+	}
+
+	// EngineName / AppName / AppVersion / EngineVersion: ASDCore::GetDefault* helpers are the
+	// single source of truth shared with ASDTool so a PSDB registered via either route produces
+	// the same identity tuple at lookup time.
+	ASDCore::FApplicationDesc AppDesc;
+	AppDesc.AppName       = FApp::GetProjectName();
+	AppDesc.EngineName    = ASDCore::GetDefaultEngineName();
+	AppDesc.ExeFilename   = FPaths::GetCleanFilename(FPlatformProcess::ExecutablePath());
+	AppDesc.ExePath       = FPlatformProcess::ExecutablePath();
+	AppDesc.AppVersion    = ASDCore::GetDefaultAppVersion();
+	AppDesc.EngineVersion = ASDCore::GetDefaultEngineVersion();
+
+	ASDCore::FShaderCacheRegistration* Registration = RHI->GetOrCreateASDShaderCacheRegistration();
+
+	const FString InstallerName = FString::Printf(TEXT("%s_D3D12RHI"), *AppDesc.AppName);
+	if (!Registration->Initialize(InstallerName))
+	{
+		UE_LOG(LogD3D12RHI, Warning, TEXT("ASD auto-registration: FShaderCacheRegistration::Initialize failed; skipping PSDB registration"));
+		return;
+	}
+
+	const bool bRegistered = Registration->RegisterApplicationForBoot(AppDesc, PSDBDir);
+	UE_LOG(LogD3D12RHI, Log, TEXT("ASD auto-registration: %s (app='%s', engine='%s', engine-version=%llu)"),
+		bRegistered ? TEXT("succeeded") : TEXT("no PSDBs registered"),
+		*AppDesc.AppName, *AppDesc.EngineName, static_cast<unsigned long long>(AppDesc.EngineVersion));
+#endif // D3D12RHI_USE_ASD
+}
+
 void FD3D12DynamicRHI::Init()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12DynamicRHI::Init);
@@ -1389,6 +1478,10 @@ void FD3D12DynamicRHI::Init()
 	{
 		ClearPSODriverCache();
 	}
+
+	// Register ASD PSDBs with the D3D shader-cache runtime BEFORE adapter device creation so the
+	// runtime can consult them as it brings the device up.
+	RegisterASDApplication();
 
 	const DXGI_ADAPTER_DESC& AdapterDesc = GetAdapter().GetD3DAdapterDesc();
 
@@ -1595,6 +1688,7 @@ void FD3D12DynamicRHI::Init()
 				{
 					bSkipSERSupportCheck = true;
 					GRHIGlobals.SupportsShaderExecutionReordering = false;
+					GRHIGlobals.SupportsAcceleratedShaderExecutionReordering = false;
 					UE_LOGF(LogD3D12RHI, Log, "Skipping NvAPI Shader Execution Reordering support as Pix is attached to the process.");
 				}
 #endif
@@ -1614,16 +1708,17 @@ void FD3D12DynamicRHI::Init()
 								sizeof(ReorderCaps));
 						}
 
-						if (NvStatusSER != NVAPI_OK || ReorderCaps == NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE)
-						{
-							GRHIGlobals.SupportsShaderExecutionReordering = false;
-						}
+						GRHIGlobals.SupportsAcceleratedShaderExecutionReordering = NvStatusSER == NVAPI_OK && ReorderCaps != NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE;
 					}
 				}
 
-				if (GRHIGlobals.SupportsShaderExecutionReordering)
+				if (GRHIGlobals.SupportsAcceleratedShaderExecutionReordering)
 				{
 					UE_LOGF(LogD3D12RHI, Log, "NVIDIA Shader Execution Reordering interface supported!");
+				}
+				else if (GRHIGlobals.SupportsShaderExecutionReordering)
+				{
+					UE_LOGF(LogD3D12RHI, Log, "NVIDIA Shader Execution Reordering interface supported, but reordering is a no-op.");
 				}
 				else
 				{
@@ -1662,6 +1757,7 @@ void FD3D12DynamicRHI::Init()
 			else
 			{
 				GRHIGlobals.SupportsShaderExecutionReordering = false;
+				GRHIGlobals.SupportsAcceleratedShaderExecutionReordering = false;
 				GRHIGlobals.RayTracing.SupportsClusterOps = false;
 				UE_LOGF(LogD3D12RHI, Log, "Skipped NVAPI RT queries since we the feature level is below SM6");
 			}
@@ -1963,6 +2059,7 @@ void FD3D12DynamicRHI::Init()
 	if (GRHIGlobals.RayTracing.Supported)
 	{
 		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = true;
+		GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatchIndirect = GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && GRHIGlobals.RayTracing.SupportsDispatchIndirect;
 		GRHIGlobals.RayTracing.SupportsPersistentSBTs = true;
 	}
 
@@ -2108,11 +2205,19 @@ static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolut
 		TArray<DXGI_MODE_DESC> ModeList;
 		do
 		{
-			VERIFYD3D12RESULT(Output->GetDisplayModeList(Format, 0, &NumModes, nullptr));
-			ModeList.SetNum(NumModes);
-			HResult = Output->GetDisplayModeList(Format, 0, &NumModes, ModeList.GetData());
+			HResult = Output->GetDisplayModeList(Format, 0, &NumModes, nullptr);
+			if (SUCCEEDED(HResult))
+			{
+				ModeList.SetNum(NumModes);
+				HResult = Output->GetDisplayModeList(Format, 0, &NumModes, ModeList.GetData());
+			}
 		} while (HResult == DXGI_ERROR_MORE_DATA);
-		VERIFYD3D12RESULT(HResult);
+
+		if (FAILED(HResult))
+		{
+			UE_LOGF(LogD3D12RHI, Warning, "RHIGetAvailableResolutions failed to read display modes (0x%08X).", HResult);
+			return;
+		}
 
 		constexpr int32 MinAllowableResolutionX = 0;
 		constexpr int32 MinAllowableResolutionY = 0;

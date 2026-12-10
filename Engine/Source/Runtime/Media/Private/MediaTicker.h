@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,6 +45,11 @@ public:
 
 	virtual void AddTickable(const TSharedRef<IMediaTickable, ESPMode::ThreadSafe>& Tickable) override;
 	virtual void RemoveTickable(const TSharedRef<IMediaTickable, ESPMode::ThreadSafe>& Tickable) override;
+
+#if PLATFORM_WASM
+	/** UE 5.9: the web runs no ticker thread; the media module ticks the tickables on the game thread instead */
+	void TickOnGameThread() { TickTickables(); }
+#endif
 
 protected:
 

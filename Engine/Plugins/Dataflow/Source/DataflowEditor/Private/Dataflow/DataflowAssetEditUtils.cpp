@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowAssetEditUtils.h"
 
@@ -6,7 +7,9 @@
 #include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSchema.h"
+#include "Dataflow/DataflowGraph.h"
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowSNode.h"
 #include "Dataflow/DataflowSubGraph.h"
@@ -14,8 +17,13 @@
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Logging/LogMacros.h"
+#include "Misc/Base64.h"
 #include "PropertyBagDetails.h"
 #include "ScopedTransaction.h"
+#include "Serialization/ArchiveLoadCompressedProxy.h"
+#include "Serialization/ArchiveSaveCompressedProxy.h"
+#include "Serialization/NameAsStringProxyArchive.h"
 #include "Misc/StringOutputDevice.h"
 #include "Settings/EditorStyleSettings.h"
 
@@ -26,7 +34,51 @@ namespace UE::Dataflow
 	namespace EditAssetUtils::Private
 	{
 		static const TCHAR* DataflowVariableClipboardPrefix = TEXT("DataflowVariable_");
-		
+
+		/** 
+		* Copy/paste extras stream header — 'DFEX' + version. 
+		* Guards the SerializeCopyPasteExtras read against valid-zlib-but-wrong-shape input before it reaches UScriptStruct::SerializeItem. 
+		*/
+		static constexpr uint32 DataflowCopyPasteExtrasMagic = 0x58454644;
+		static constexpr uint32 DataflowCopyPasteExtrasVersion = 1;
+
+		/**
+		 * Copy Paste extra payload serialization 
+		 * @return true on success; false if a load-side check failed. The saving path always returns true — compression errors are surfaced via the outer archive's IsError().
+		 */
+		static bool SerializeCopyPasteExtrasStream(FArchive& Ar, FDataflowNode& Node)
+		{
+			uint32 Magic = DataflowCopyPasteExtrasMagic;
+			uint32 Version = DataflowCopyPasteExtrasVersion;
+			Ar << Magic;
+			Ar << Version;
+
+			if (Ar.IsLoading())
+			{
+				if (Ar.IsError())
+				{
+					UE_LOGF(LogChaosDataflow, Warning, "Dataflow paste: extras header could not be read on node '%ls'; skipping extras overlay.", *Node.GetName().ToString());
+					return false;
+				}
+				if (Magic != DataflowCopyPasteExtrasMagic || Version != DataflowCopyPasteExtrasVersion)
+				{
+					UE_LOGF(LogChaosDataflow, Warning, "Dataflow paste: extras header mismatch on node '%ls'; skipping extras overlay.", *Node.GetName().ToString());
+					return false;
+				}
+			}
+
+			// The virtual is non-const so it can also drive the load path; on a saving archive
+			// it only reads from the node.
+			Node.SerializeCopyPasteExtras(Ar);
+
+			if (Ar.IsLoading() && Ar.IsError())
+			{
+				UE_LOGF(LogChaosDataflow, Warning, "Dataflow paste: SerializeCopyPasteExtras hit an archive error for node '%ls'; leaving text-only state.", *Node.GetName().ToString());
+				return false;
+			}
+			return true;
+		}
+
 		enum class EChangeResult
 		{
 			None,
@@ -45,6 +97,11 @@ namespace UE::Dataflow
 			{
 				FScopedTransaction Transaction(TransactionName);
 
+				// make sure we snapshot the asset before it is changed
+				// Modify() records the state undo will restore, so calling it after the change makes undo a no-op
+				// the callback may not change anything, so dirty the package only once it reports it did
+				DataflowAsset->Modify(/*bAlwaysMarkDirty =*/ false);
+
 				const EChangeResult Result = InFunction(*DataflowAsset);
 				switch (Result)
 				{
@@ -54,7 +111,7 @@ namespace UE::Dataflow
 
 				case EChangeResult::Changed:
 				{
-					DataflowAsset->Modify();
+					DataflowAsset->MarkPackageDirty();
 					if (!ChangedPropertyName.IsNone())
 					{
 						FPropertyChangedEvent PropertyChangedEvent(nullptr);
@@ -69,6 +126,8 @@ namespace UE::Dataflow
 				}
 				case EChangeResult::None:
 				default:
+					// nothing changed, so the record holds no delta and the transaction is dropped as transient
+					// cancelling here instead would take any enclosing transaction down with it
 					break;
 				}
 			}
@@ -77,6 +136,17 @@ namespace UE::Dataflow
 		/** Generate a Dataflow child object unique name from a BaseName ( Node or Subgraph for example ) */
 		static FName GenerateUniqueObjectName(UDataflow* Dataflow, const FName InBaseName)
 		{
+			// Keep a free name as is, so that a "_dd" suffix is not stripped from it (e.g. by scripts recreating a graph)
+			bool bIsBaseNameUnique = ::IsUniqueObjectName(InBaseName, Dataflow);
+			for (const TObjectPtr<UDataflowSubGraph>& SubGraph : Dataflow->GetSubGraphs())
+			{
+				bIsBaseNameUnique = bIsBaseNameUnique && ::IsUniqueObjectName(InBaseName, SubGraph);
+			}
+			if (bIsBaseNameUnique)
+			{
+				return InBaseName;
+			}
+
 			FString Left, Right;
 			int32 NameIndex = 1;
 
@@ -397,12 +467,31 @@ namespace UE::Dataflow
 						const TUniquePtr<FDataflowNode> DefaultElement;
 						DataflowNode->TypedScriptStruct()->ExportText(ContentString, DataflowNode.Get(), DataflowNode.Get(), UDataflow::GetDataflowAssetFromEdGraph(EdNode->GetGraph()), PPF_Copy, nullptr);
 
+						// Nodes can store an extra payload that is binary serialized, compressed and base64 encoded
+						// This allows nodes to store data that may are not text serialized in the first place
+						FString ExtrasBase64;
+						{
+							TArray<uint8> CompressedExtras;
+							{
+								FArchiveSaveCompressedProxy CompressedWriter(CompressedExtras, NAME_Zlib);
+								// Wrap the Compressed writer into a proxy that will make sure FName types are serialized as FString
+								FNameAsStringProxyArchive Writer(CompressedWriter);
+								SerializeCopyPasteExtrasStream(Writer, *ConstCastSharedPtr<FDataflowNode>(DataflowNode));
+								CompressedWriter.Flush();
+							}
+							if (CompressedExtras.Num() > 0)
+							{
+								ExtrasBase64 = FBase64::Encode(CompressedExtras.GetData(), CompressedExtras.Num());
+							}
+						}
+
 						FDataflowNodeData NodeData
 						{
 							.Type = DataflowNode->GetType().ToString(),
 							.Name = DataflowNode->GetName().ToString(),
 							.Properties = MoveTemp(ContentString),
 							.Position = { (double)EdNode->NodePosX, (double)EdNode->NodePosY },
+							.ExtrasBase64 = MoveTemp(ExtrasBase64),
 						};
 						OutNodeData.Emplace(NodeData);
 					}
@@ -446,9 +535,8 @@ namespace UE::Dataflow
 		/**
 		* Recreate nodes / comments / connections inside TargetEdGraph from a payload.
 		* Pasted node positions are computed as Location + (NodePosition - RefLocation),
-		* where RefLocation is taken from the first node/comment in the payload (matches the
-		* legacy in-place behavior). Used by both the top-level paste path and the new
-		* subgraph paste path (which passes Location = RefLocation to preserve absolute coords).
+		* where RefLocation is taken from the first node/comment in the payload (matches the legacy in-place behavior). 
+		* Used by both the top-level paste path and the new subgraph paste path (which passes Location = RefLocation to preserve absolute coords).
 		*/
 		void PastePayloadIntoEdGraph(
 			UEdGraph& TargetEdGraph,
@@ -501,6 +589,28 @@ namespace UE::Dataflow
 					FArchive Ar;
 					Ar.SetIsLoading(true);
 					DataflowNode->PostSerialize(Ar);
+
+					// Nodes can store an extra payload that is binary serialized, compressed and base64 encoded
+					// This allows nodes to store data that may are not text serialized in the first place
+					if (!Node.ExtrasBase64.IsEmpty())
+					{
+						TArray<uint8> CompressedExtras;
+						if (FBase64::Decode(Node.ExtrasBase64, CompressedExtras))
+						{
+							FArchiveLoadCompressedProxy CompressedReader(CompressedExtras, NAME_Zlib);
+							if (!CompressedReader.IsError())
+							{
+								// Wrap the Compressed writer into a proxy that will make sure FName types are serialized as FString
+								FNameAsStringProxyArchive Reader(CompressedReader);
+								// Return value discarded on purpose: Failure skip the Payload so we can continue loading the rest 
+								SerializeCopyPasteExtrasStream(Reader, *DataflowNode);
+							}
+							else
+							{
+								UE_LOGF(LogChaosDataflow, Warning, "Dataflow paste: extras zlib stream is invalid on node '%ls'; skipping extras overlay.", *DataflowNode->GetName().ToString());
+							}
+						}
+					}
 
 					if (UDataflowEdNode* EdNode = CreateDataflowEdNode(&TargetEdGraph, DataflowNode, NodeLocation, /*FromPin*/nullptr))
 					{
@@ -1177,6 +1287,11 @@ namespace UE::Dataflow
 	void FEditAssetUtils::RenameVariable(UDataflow* DataflowAsset, FName OldVariableName, FName NewVariableName)
 	{
 		using namespace EditAssetUtils::Private;
+
+		if (NewVariableName.IsNone())
+		{
+			return;  // a variable named None cannot be serialized, the callers are expected to have refused it already
+		}
 
 		const FText TransactionName{ LOCTEXT("RenameDataflowVariable", "Rename Dataflow Variable") };
 

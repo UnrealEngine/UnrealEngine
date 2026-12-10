@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import os
 import re
@@ -208,7 +209,7 @@ class Cherrypick(flow.cmd.Cmd):
         dest_cl = P4.changes(c=info.clientName, m=1, s="pending").change
 
         server_version = 0.0
-        if m := re.match(r".*\/(20\d+\.\d+)\/.*", info.serverVersion):
+        if m := re.match(r".*\/(20\d+\.\d+)(?:\.[^\/]+)?\/.*", info.serverVersion):
             server_version = float(m.groups()[0])
 
         # Integrate or unshelve each input changelist
@@ -469,6 +470,16 @@ class Cherrypick(flow.cmd.Cmd):
                 pass
             print("done")
 
+        # Sync any deleted files that are not on the client.
+        # We don't need the content, just an entry in the have list,
+        # so a -k sync is enough.
+        to_sync = [x.depotFile for x in to_delete if x.haveRev == "none"]
+        if to_sync:
+            print("Updating have list for deleted files not on the client...", end="")
+            for item in P4.sync(to_sync, k=True, q=True):
+                pass
+            print("done")
+
         def read_files(items):
             for item in items:
                 yield item.depotFile
@@ -504,14 +515,24 @@ class Cherrypick(flow.cmd.Cmd):
 
         if to_move:
             print("Applying moves;")
+            # Sync any moved files that are not on the client.
+            # The original integrate already renamed the file on disk
+            # and deleted the original location so a -k sync first is enough.
+            to_sync = [x.depotFile for x in to_move if x.haveRev == "none"]
+            if to_sync:
+                print("  Updating have list ... ", end="")
+                for item in P4.sync(to_sync, k=True, q=True):
+                    pass
+                print("done")
+
             print("  Reopening ............ ", end="")
-            for item in P4.edit(read_files(to_move), **p4args):
+            for item in P4.edit(read_files(to_move), k=True, **p4args):
                 pass
             print("done")
 
             print("  Moving ............... ", end="")
             for item in to_move:
-                P4.move(item.depotFile, item.movedFile, **p4args).run()
+                P4.move(item.depotFile, item.movedFile, k=True, **p4args).run()
             print("done")
 
         return True

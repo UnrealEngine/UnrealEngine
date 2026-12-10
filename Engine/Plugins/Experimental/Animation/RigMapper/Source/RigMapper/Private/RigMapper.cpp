@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigMapper.h"
 
@@ -15,6 +16,13 @@ namespace FacialRigMapping
 	void FRigMapper::Reset()
 	{
 		Nodes.Empty();
+		// LoadDefinition appends to these and indexes them from 0, so stale nodes left here would be evaluated
+		// in place of the new definition's (and read past the end of its features while initializing).
+		NodeCollection.InputNodes.Empty();
+		NodeCollection.WeightedSumNodes.Empty();
+		NodeCollection.PiecewiseLinearNodes.Empty();
+		NodeCollection.MultiplyNodes.Empty();
+		NodeCollection.MathOpNodes.Empty();
     		
     	OutputNodes.Empty();
     	OutputNames.Empty();
@@ -26,6 +34,16 @@ namespace FacialRigMapping
 	bool FRigMapper::LoadDefinition(const URigMapperDefinition* Definition)
 	{
 		Reset();
+
+		// Unvalidated definitions still reach this point, and node evaluation recurses through linked
+		// nodes, so a dependency cycle would overflow the stack on the first evaluation.
+		TArray<FString> Cycle;
+		if (Definition->Features.FindDependencyCycle(Cycle))
+		{
+			UE_LOGF(LogRigMapper, Error, "Cannot load definition %ls: features form a dependency cycle: %ls",
+				*Definition->GetName(), *FString::Join(Cycle, TEXT(" -> ")))
+			return false;
+		}
 
 		const int32 NumNodes = Definition->Inputs.Num()
 			+ Definition->Features.Multiply.Num()
@@ -388,7 +406,8 @@ namespace FacialRigMapping
 		{
 			Keys.Emplace(Key.In, Key.Out);
 		}
-		Keys.Sort([](const TPair<double, double>& Key1, const TPair<double, double>& Key2) { return Key1.Key < Key2.Key; });
+		// Stable, as in the definition: the order of keys sharing an input value decides each side of a step.
+		Keys.StableSort([](const TPair<double, double>& Key1, const TPair<double, double>& Key2) { return Key1.Key < Key2.Key; });
 
 		bInitialized = LinkedInput.IsValid();
 	}
@@ -413,6 +432,14 @@ namespace FacialRigMapping
 
 	bool FEvalNodePiecewiseLinear::Evaluate_Static(const double InputValue, TConstArrayView<TPair<double, double>> Keys, double& OutValue)
 	{
+		// An SDK with no keys defines no curve at all, so there is nothing to evaluate. This is reachable
+		// rather than theoretical: the JSON loader only warns about a key count below two without failing,
+		// and an unvalidated definition is still loaded and cached, so an empty key table can reach here.
+		if (Keys.IsEmpty())
+		{
+			return false;
+		}
+
 		if (InputValue <= Keys[0].Key)
 		{
 			OutValue = Keys[0].Value;

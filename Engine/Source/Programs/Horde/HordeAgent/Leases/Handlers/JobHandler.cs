@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Globalization;
@@ -103,10 +104,12 @@ namespace HordeAgent.Leases.Handlers
 		/// <inheritdoc/>
 		protected override async Task<LeaseResult> ExecuteAsync(ISession session, LeaseId leaseId, ExecuteJobTask executeTask, Tracer tracer, ILogger localLogger, CancellationToken cancellationToken)
 		{
+			using IDisposable? logIdScope = BeginLogIdScope(localLogger, executeTask.LogId);
+
 			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(JobHandler)}.{nameof(ExecuteAsync)}");
 			span.SetAttribute("horde.job.id", executeTask.JobId);
 			span.SetAttribute("horde.job.name", executeTask.JobName);
-			span.SetAttribute("horde.job.batch_id", executeTask.BatchId);
+			span.SetAttribute("horde.job.batch.id", executeTask.BatchId);
 
 			await using IServerLogger logger = session.HordeClient.CreateServerLogger(LogId.Parse(executeTask.LogId)).WithLocalLogger(localLogger);
 
@@ -164,6 +167,9 @@ namespace HordeAgent.Leases.Handlers
 					_memoryTracker.Start();
 				}
 
+				// The lease's wall-clock cap (AgentSettings.MaxLeaseDuration) is enforced centrally by LeaseManager,
+				// which calls Cancel(LeaseOutcomeReason.TimedOut) on the lease - the same path as a server-initiated
+				// cancel. Both route through DriverCancelHandler here to trip the graceful-then-forced driver shutdown.
 				await using (cancellationToken.Register(DriverCancelHandler))
 				{
 					exitCode = await WaitForDriverProcessExitAsync(logger, _cancellationSource.Token);
@@ -204,13 +210,26 @@ namespace HordeAgent.Leases.Handlers
 				try
 				{
 					logger.LogInformation("Unexpected exit of job driver. Initiating job batch cleanup... (exitCode={ExitCode} exception={Exception})", exitCode, exception?.Message);
-					// Run job batch cleanup
+					// Run job batch cleanup. This spawns a fresh driver process and runs on the failure path, so it
+					// must be bounded independently of the lease cap (which has already fired by this point) - an
+					// unbounded wait here could re-introduce the very hang the lease cap guards against. The cap is
+					// generous because cleanup can legitimately involve a long-running Perforce workspace teardown.
 					environment["UE_HORDE_JOB_BATCH_CLEANUP"] = "1";
-					int cleanupCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, logger, CancellationToken.None);
+					TimeSpan maxCleanupDuration = _settings.CurrentValue.MaxJobCleanupDuration;
+					using CancellationTokenSource cleanupCancelSource = new();
+					if (maxCleanupDuration > TimeSpan.Zero)
+					{
+						cleanupCancelSource.CancelAfter(maxCleanupDuration);
+					}
+					int cleanupCode = await RunDotNetProcessAsync(driverAssembly, arguments, environment, AgentApp.IsSelfContained, logger, cleanupCancelSource.Token);
 					if (cleanupCode != 0)
 					{
 						logger.LogInformation("Driver job batch cleanup finished with exit code {ExitCode}", cleanupCode);
 					}
+				}
+				catch (OperationCanceledException ex)
+				{
+					logger.LogError(ex, "Driver job batch cleanup exceeded the maximum cleanup time of {MaxDuration} and was terminated", _settings.CurrentValue.MaxJobCleanupDuration);
 				}
 				catch (Exception ex)
 				{
@@ -312,7 +331,18 @@ namespace HordeAgent.Leases.Handlers
 					}
 				}
 
-				await _driverProcess.WaitForExitAsync(CancellationToken.None);
+				// Honor the (grace-period) token here too: if the driver closes stdout but never fully exits, an
+				// uncancellable wait would re-introduce the very hang this change guards against. Kill the driver
+				// tree if the wait is cancelled so it cannot be left running.
+				try
+				{
+					await _driverProcess.WaitForExitAsync(cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					_driverProcess.Kill();
+					throw;
+				}
 				return _driverProcess.ExitCode;
 			}
 			catch (Exception ex)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@
 #include <aclapi.h>
 #include <mbstring.h>
 #include <Shlwapi.h>
+#include <shobjidl_core.h>
 #include <wchar.h>
 #include <stdio.h>
 
@@ -89,6 +91,7 @@
 	DETOURED_FUNCTION(FlushViewOfFile) \
 	DETOURED_FUNCTION(UnmapViewOfFile) \
 	DETOURED_FUNCTION(UnmapViewOfFileEx) \
+	DETOURED_FUNCTION(UnmapViewOfFile2) \
 	DETOURED_FUNCTION(GetFinalPathNameByHandleW) \
 	DETOURED_FUNCTION(CreateProcessW) \
 	DETOURED_FUNCTION(CreateProcessA) \
@@ -117,7 +120,7 @@
 	DETOURED_FUNCTION(ReadConsoleW) \
 	DETOURED_FUNCTION(VirtualAlloc) \
 	DETOURED_FUNCTION(AddVectoredExceptionHandler) \
-	DETOURED_FUNCTION(PathSearchAndQualifyW) \
+	DETOURED_FUNCTION_UNKNOWN(PathSearchAndQualifyW) /* Exported by kernelbase too, declared from shlwapi which would otherwise be imported */ \
 	DETOURED_FUNCTIONS_KERNELBASE_DEBUG \
 
 #define DETOURED_FUNCTIONS_KERNEL32 \
@@ -170,9 +173,10 @@
 #define DETOURED_FUNCTIONS_SHLWAPI \
 	DETOURED_FUNCTIONS_SHLWAPI_DEBUG
 
+// Not imported, attached when the tool loads shell32.dll (see AttachLazyDetours). Under wine shell32 pulls in user32 and gdi32
 #define DETOURED_FUNCTIONS_SHELL32 \
-	DETOURED_FUNCTION(SHGetFolderPathAndSubDirW) \
-	DETOURED_FUNCTION(SHGetKnownFolderPath) \
+	DETOURED_FUNCTION_UNKNOWN(SHGetFolderPathAndSubDirW) \
+	DETOURED_FUNCTION_UNKNOWN(SHGetKnownFolderPath) \
 	DETOURED_FUNCTIONS_SHELL32_DEBUG
 
 #if !defined(__clang__)
@@ -191,6 +195,8 @@
 	DETOURED_FUNCTION(_waccess_s) \
 	DETOURED_FUNCTION(_wspawnl) \
 	DETOURED_FUNCTION(_get_osfhandle) \
+	DETOURED_FUNCTION(__stdio_common_vfprintf) \
+	DETOURED_FUNCTION(__stdio_common_vfwprintf) \
 	DETOURED_FUNCTION(_write) \
 	DETOURED_FUNCTION_X64(_isatty) \
 	DETOURED_WSPLITPATH \
@@ -245,8 +251,9 @@
 #define DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #endif
 
+// Not imported, attached when the tool loads ole32.dll or combase.dll (see AttachLazyDetours). Under wine both pull in user32 and gdi32
 #define DETOURED_FUNCTIONS_COMBASE \
-	DETOURED_FUNCTION(CoCreateInstance)
+	DETOURED_FUNCTION_UNKNOWN(CoCreateInstance)
 
 #if DETOURED_INCLUDE_DEBUG
 
@@ -366,7 +373,6 @@
 	DETOURED_FUNCTION(IsProcessorFeaturePresent) \
 	DETOURED_FUNCTION(VirtualAlloc2) \
 	DETOURED_FUNCTION(VirtualAlloc2FromApp) \
-	DETOURED_FUNCTION(UnmapViewOfFile2) \
 	DETOURED_FUNCTION(GetModuleHandleW) \
 	DETOURED_FUNCTION(GetStartupInfoW) \
 	DETOURED_FUNCTION(GetSystemTimeAsFileTime) \
@@ -420,8 +426,8 @@
 	DETOURED_FUNCTION(PathFileExistsW) \
 
 #define DETOURED_FUNCTIONS_SHELL32_DEBUG \
-	DETOURED_FUNCTION(SHGetKnownFolderIDList) \
-	DETOURED_FUNCTION(SHGetFolderPathW) \
+	DETOURED_FUNCTION_UNKNOWN(SHGetKnownFolderIDList) \
+	DETOURED_FUNCTION_UNKNOWN(SHGetFolderPathW) \
 
 #define DETOURED_FUNCTIONS_UCRTBASE_DEBUG \
 	DETOURED_FUNCTION(_wcsnicoll_l) \
@@ -471,7 +477,6 @@ extern "C" {
 	NTSTATUS NTAPI NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes, PVOID Attributes);
 	NTSTATUS NTAPI NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass);
 	NTSTATUS NTAPI NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass, BOOLEAN ReturnSingleEntry, PUNICODE_STRING FileName, BOOLEAN RestartScan);
-	NTSTATUS NTAPI NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG IoControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength);
 	NTSTATUS NTAPI NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG FsControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength);
 	NTSTATUS NTAPI NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event, PIO_STATUS_BLOCK IoStatusBlock, ULONG Length, PULONG SourceOffset, PULONG DestOffset, PULONG SourceKey, PULONG DestKey, ULONG Flags);
 	NTSTATUS NTAPI NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVOID Parameters, ULONG ParametersSize, PIO_STATUS_BLOCK IoStatusBlock);
@@ -534,7 +539,7 @@ extern "C" {
 	enum FILE_INFO_BY_NAME_CLASS{};
 	BOOL WINAPI GetFileInformationByName(PCWSTR FileName, FILE_INFO_BY_NAME_CLASS FileInformationClass, PVOID FileInfoBuffer, ULONG FileInfoBufferSize);
 	DWORD WINAPI GetTempPath2W(DWORD  BufferLength, LPWSTR Buffer);
-	__time64_t WINAPI _time64(__time64_t* destTime);
+	__time64_t WINAPI _time64(_Out_opt_ __time64_t* destTime);
 
 }
 

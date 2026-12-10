@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CQTest.h"
 
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
 
@@ -135,6 +139,63 @@ TEST_CLASS(FTmvMediaTranscodeListValidateJobItemTests, "System.Plugins.TmvMedia.
 		const bool bResult = UTmvMediaTranscodeList::ValidateJobItem(Item, nullptr);
 
 		ASSERT_THAT(IsFalse(bResult));
+	}
+
+	TEST_METHOD(OverlayNeedsThePlayerTheTransformItsCanvasAndItsFile)
+	{
+		using namespace UE::TmvMedia::Tests;
+		const FString OverlayPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("TmvMediaOverlay"), TEXT("logo.png")));
+		ASSERT_THAT(IsTrue(FFileHelper::SaveStringToFile(TEXT("only has to exist"), *OverlayPath)));
+
+		FTmvMediaTranscodeListItem Item = MakeValidJobItem();
+		Item.Settings.bUseMediaPlayer = true;
+		Item.Settings.bEnableTransform = true;
+		Item.Settings.Transform.CanvasSize = FIntPoint(200, 100);
+		Item.Settings.bEnableOverlay = true;
+		Item.Settings.Overlay.FilePath.FilePath = OverlayPath;
+		Item.Settings.Overlay.Transform.CanvasSize = FIntPoint(200, 100);
+		FString OutError;
+		ASSERT_THAT(IsTrue(UTmvMediaTranscodeList::ValidateJobItem(Item, &OutError)));
+
+		FTmvMediaTranscodeListItem NoPlayer = Item;
+		NoPlayer.Settings.bUseMediaPlayer = false;
+		ASSERT_THAT(IsFalse(UTmvMediaTranscodeList::ValidateJobItem(NoPlayer, &OutError)));
+
+		FTmvMediaTranscodeListItem NoTransform = Item;
+		NoTransform.Settings.bEnableTransform = false;
+		ASSERT_THAT(IsFalse(UTmvMediaTranscodeList::ValidateJobItem(NoTransform, &OutError)));
+
+		FTmvMediaTranscodeListItem OtherCanvas = Item;
+		OtherCanvas.Settings.Overlay.Transform.CanvasSize = FIntPoint(100, 100);
+		ASSERT_THAT(IsFalse(UTmvMediaTranscodeList::ValidateJobItem(OtherCanvas, &OutError)));
+
+		FTmvMediaTranscodeListItem FrameCanvas = Item;
+		FrameCanvas.Settings.Overlay.Transform.CanvasSize = FIntPoint::ZeroValue;
+		ASSERT_THAT(IsTrue(UTmvMediaTranscodeList::ValidateJobItem(FrameCanvas, &OutError)));
+
+		FTmvMediaTranscodeListItem NaturalCanvas = Item;
+		NaturalCanvas.Settings.Transform.CanvasSize = FIntPoint::ZeroValue;
+		ASSERT_THAT(IsTrue(UTmvMediaTranscodeList::ValidateJobItem(NaturalCanvas, &OutError)));
+
+		FTmvMediaTranscodeListItem MissingFile = Item;
+		MissingFile.Settings.Overlay.FilePath.FilePath = OverlayPath + TEXT(".missing.png");
+		ASSERT_THAT(IsFalse(UTmvMediaTranscodeList::ValidateJobItem(MissingFile, &OutError)));
+
+		IFileManager::Get().Delete(*OverlayPath);
+	}
+
+	TEST_METHOD(OutputFrameRateMustBePositive)
+	{
+		using namespace UE::TmvMedia::Tests;
+		FTmvMediaTranscodeListItem Item = MakeValidJobItem();
+		Item.Settings.bUseMediaPlayer = true;
+		Item.Settings.bEnableOutputFrameRate = true;
+		Item.Settings.OutputFrameRate = FFrameRate(24, 1);
+		FString OutError;
+		ASSERT_THAT(IsTrue(UTmvMediaTranscodeList::ValidateJobItem(Item, &OutError)));
+
+		Item.Settings.OutputFrameRate = FFrameRate(0, 1);
+		ASSERT_THAT(IsFalse(UTmvMediaTranscodeList::ValidateJobItem(Item, &OutError)));
 	}
 };
 

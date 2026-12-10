@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
+#include "Delegates/Delegate.h"
 
 #define UE_API MODELCONTEXTPROTOCOL_API
 
@@ -21,16 +23,22 @@ struct IModelContextProtocolResourceProvider : TSharedFromThis<IModelContextProt
 {
 	UE_API virtual ~IModelContextProtocolResourceProvider();
 	
-	/**
-	 * List / describe all resources this provider can currently provide.
-	 * 
-	 * Any listed resource Uri's which are then requested for read, will be routed back to this provider for reading via this provider's
-	 * ReadResource implementation.
-	 */  
+	/** List all resources this provider currently advertises. */
 	virtual void ListResources(FModelContextProtocolResourceDescriptorList& OutResourceDescriptors) const = 0;
 
-	/** Read the contents of a previously listed resource */
+	/** Override for resources this provider owns but does not advertise. The default checks listed descriptors. */
+	UE_API virtual bool CanReadResource(const FString& Uri) const;
+
+	/** Read a resource or return an error message. */
 	virtual TValueOrError<FModelContextProtocolResource, FString> ReadResource(const FString& Uri) const = 0;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnResourceChanged, const FString&);
+
+	/** Bind, unbind, and broadcast on the game thread. Worker producers must post a URI through a weak provider reference. */
+	FOnResourceChanged& OnResourceChanged() { return ResourceChanged; }
+
+private:
+	FOnResourceChanged ResourceChanged;
 };
 
 #undef UE_API

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneTrack.h"
 #include "MovieScene.h"
@@ -14,7 +15,6 @@
 
 #include "Decorations/IMovieSceneTrackDecoration.h"
 #include "Decorations/IMovieSceneSectionDecoration.h"
-#include "Decorations/IMovieSceneLifetimeDecoration.h"
 #include "Decorations/MovieSceneTrackRowDecoration.h"
 
 #include "Evaluation/MovieSceneEvaluationTrack.h"
@@ -27,6 +27,27 @@
 #include "Compilation/IMovieSceneTrackTemplateProducer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTrack)
+
+#if WITH_EDITOR
+namespace UE::MovieScene
+{
+	// Reentrant, game-thread counter backing FScopedSuppressOnSectionMovedNotify.
+	static int32 GSuppressOnSectionMovedNotifyCount = 0;
+
+	FScopedSuppressOnSectionMovedNotify::FScopedSuppressOnSectionMovedNotify()
+	{
+		++GSuppressOnSectionMovedNotifyCount;
+	}
+	FScopedSuppressOnSectionMovedNotify::~FScopedSuppressOnSectionMovedNotify()
+	{
+		--GSuppressOnSectionMovedNotifyCount;
+	}
+	bool FScopedSuppressOnSectionMovedNotify::IsSuppressed()
+	{
+		return GSuppressOnSectionMovedNotifyCount > 0;
+	}
+}
+#endif // WITH_EDITOR
 
 int32 GMovieSceneRemoveMutedTracksOnCook = 0;
 static FAutoConsoleVariableRef CVarMovieSceneRemoveMutedTracksOnCook(
@@ -120,6 +141,23 @@ void UMovieSceneTrack::RemoveSectionAt(FSectionIndexParameter SectionIndex)
 		if (Section)
 		{
 			Section->OnRemovedFromTrack();
+			OnSectionRemovedImpl(Section);
+		}
+	}
+}
+
+void UMovieSceneTrack::NotifyAllSectionsRemoved()
+{
+	// Copied because the hooks reach back into the track, and may remove further sections from it.
+	TArray<UMovieSceneSection*> SectionsToRemove(GetAllSections());
+	for (UMovieSceneSection* Section : SectionsToRemove)
+	{
+		// A previous callback may already have taken this section off the track and run its
+		// removal, so only notify sections that are still present.
+		if (Section && HasSection(*Section))
+		{
+			Section->OnRemovedFromTrack();
+			OnSectionRemovedImpl(Section);
 		}
 	}
 }
@@ -130,23 +168,11 @@ void UMovieSceneTrack::OnAddedToMovieScene(UMovieScene* MovieScene)
 
 	// If this is being renamed into a movie scene structure, simulate re-addition of the
 	//    decorations to ensure any external references within the MovieScene are updated.
-	for (UObject* Decoration : GetDecorations())
-	{
-		if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-		{
-			Lifetime->OnReconstruct(MovieScene);
-		}
-	}
+	ReconstructLifetimeDecorations(MovieScene);
 
 	for (UMovieSceneSection* Section : GetAllSections())
 	{
-		for (UObject* Decoration : Section->GetDecorations())
-		{
-			if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-			{
-				Lifetime->OnReconstruct(MovieScene);
-			}
-		}
+		Section->ReconstructLifetimeDecorations(MovieScene);
 	}
 }
 
@@ -156,23 +182,11 @@ void UMovieSceneTrack::OnRemovedFromMovieScene()
 
 	if (UMovieScene* MovieScene = GetTypedOuter<UMovieScene>())
 	{
-		for (UObject* Decoration : GetDecorations())
-		{
-			if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-			{
-				Lifetime->OnDestroy(MovieScene);
-			}
-		}
+		DestroyLifetimeDecorations(MovieScene);
 
 		for (UMovieSceneSection* Section : GetAllSections())
 		{
-			for (UObject* Decoration : Section->GetDecorations())
-			{
-				if (IMovieSceneLifetimeDecoration* Lifetime = Cast<IMovieSceneLifetimeDecoration>(Decoration))
-				{
-					Lifetime->OnDestroy(MovieScene);
-				}
-			}
+			Section->DestroyLifetimeDecorations(MovieScene);
 		}
 	}
 }
@@ -409,7 +423,14 @@ void UMovieSceneTrack::OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRow
 	
 	TMap<int32, FMovieSceneTrackRowMetadata> NewTrackRowMetadata;
 
-	for (int32 NewRowIndex = 0; NewRowIndex <= GetMaxRowIndex(); ++NewRowIndex)
+	// A caller's remap can name rows that hold no section, such as an empty animation mixer layer, so walk those rows too.
+	int32 MaxNewRowIndex = GetMaxRowIndex();
+	for (const TPair<int32, int32>& Pair : NewToOldRowIndices)
+	{
+		MaxNewRowIndex = FMath::Max(MaxNewRowIndex, Pair.Key);
+	}
+
+	for (int32 NewRowIndex = 0; NewRowIndex <= MaxNewRowIndex; ++NewRowIndex)
 	{
 		int32 IndexToCopy = NewRowIndex;
 		if (const int32* OldRowIndex = NewToOldRowIndices.Find(NewRowIndex))

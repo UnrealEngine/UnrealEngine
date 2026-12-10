@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sound/SoundConcurrency.h"
 
 #include "Algo/AllOf.h"
 #include "AudioDevice.h"
 #include "Audio/AudioTraceUtil.h"
+#include "SoundSettingsIdentical.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundConcurrency)
 
@@ -159,6 +161,16 @@ bool FSoundConcurrencySettings::IsEvictionSupported() const
 			return true;
 		}
 	}
+}
+
+bool FSoundConcurrencySettings::Identical(const FSoundConcurrencySettings* Other, uint32 PortFlags) const
+{
+	return Other && UE::Audio::Private::AreSavedPropertiesIdentical(*StaticStruct(), this, Other, PortFlags);
+}
+
+bool FSoundConcurrencySettings::operator==(const FSoundConcurrencySettings& Other) const
+{
+	return Identical(&Other, PPF_None);
 }
 
 FConcurrencyHandle::FConcurrencyHandle(const FSoundConcurrencySettings& InSettings)

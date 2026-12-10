@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -56,6 +57,9 @@ namespace EpicGames.Analytics.Generators
 	/// Generator class.
 	/// </summary>
 	[Generator]
+// These warnings are necessary until we update this to be an IIncrementalGenerator.
+#pragma warning disable RS1042 // (Blank description)
+#pragma warning disable RS1035 // The symbol is banned for use by analyzers
 	public class AnalyticsTableGenerator : ISourceGenerator
 	{
 #pragma warning disable RS2008 // Enable analyzer release tracking
@@ -154,8 +158,8 @@ namespace EpicGames.Analytics.Generators
 		private static AnalyticsTableToGenerate? BuildAnalyticsTable(INamedTypeSymbol telemetrySymbol)
 		{
 #nullable enable
-			string? fullNamepsace = BuildFullNamespace(telemetrySymbol.ContainingNamespace);
-			string telemetryName = !String.IsNullOrEmpty(fullNamepsace) ? $"{fullNamepsace}_{telemetrySymbol.Name}" : telemetrySymbol.Name;
+			string? fullNamespace = BuildFullNamespace(telemetrySymbol.ContainingNamespace);
+			string telemetryName = !String.IsNullOrEmpty(fullNamespace) ? $"{fullNamespace}_{telemetrySymbol.Name}" : telemetrySymbol.Name;
 			string? tableName = null;
 			string? schema = null;
 

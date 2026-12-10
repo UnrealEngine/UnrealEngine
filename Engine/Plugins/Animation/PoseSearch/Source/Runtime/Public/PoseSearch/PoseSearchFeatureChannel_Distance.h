@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -104,8 +105,10 @@ public:
 	
 	// IPoseSearchFilter interface
 	// Experimental, this feature might be removed without warning, not for production use
+	UE_DEPRECATED_OVERRIDE(5.8, "Use FPoseSearchFilter::GetRequiredDataSize instead")
 	virtual bool IsFilterActive() const override { return MaxDistance > 0.f; }
 	// Experimental, this feature might be removed without warning, not for production use
+	UE_DEPRECATED_OVERRIDE(5.8, "Use FPoseSearchFilter::IsFilterValid instead")
 	UE_API virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata) const override;
 
 #if ENABLE_DRAW_DEBUG

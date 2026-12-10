@@ -2755,7 +2755,7 @@ namespace FramePro
 
 		StringId RegisterString(const char* p_str);
 
-		StringId RegisterString(const wchar_t* p_str);
+		AUTORTFM_OPEN StringId RegisterString(const wchar_t* p_str);
 
 		FRAMEPRO_NO_INLINE void SendString(const char* p_string, PacketType::Enum packet_type);
 
@@ -3908,7 +3908,6 @@ void FramePro::AddTimeSpan(const wchar_t* p_name_and_source_info, int64 start_ti
 }
 
 //------------------------------------------------------------------------
-UE_AUTORTFM_ALWAYS_OPEN
 void FramePro::AddTimeSpan(StringId name, const char* p_source_info, int64 start_time, int64 end_time)
 {
 	FRAMEPRO_ASSERT(start_time <= end_time);
@@ -7200,7 +7199,6 @@ namespace FramePro
 	}
 
 	//------------------------------------------------------------------------
-	UE_AUTORTFM_ALWAYS_OPEN
 	StringId FrameProTLS::RegisterString(const char* p_str)
 	{
 		FRAMEPRO_ASSERT(IsOnTLSThread());
@@ -7224,7 +7222,6 @@ namespace FramePro
 	}
 
 	//------------------------------------------------------------------------
-	UE_AUTORTFM_ALWAYS_OPEN
 	StringId FrameProTLS::RegisterString(const wchar_t* p_str)
 	{
 		FRAMEPRO_ASSERT(IsOnTLSThread());

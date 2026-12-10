@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InterchangeGenericMeshPipeline.h"
 
 #include "InterchangeCommonPipelineDataFactoryNode.h"
-#include "InterchangeMeshBundleNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
@@ -337,7 +338,7 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 				}
 				else
 				{
-					//if its not sceneNode/ismcomponentnode its an assetNode (UInterchagneMeshNode/UInterchangeMeshLODContainerNode/UInterchangeGeometricCaches/UInterchangeMeshBundleNode)
+					//if its not sceneNode/ismcomponentnode its an assetNode (UInterchagneMeshNode/UInterchangeMeshLODContainerNode/UInterchangeGeometricCaches)
 					OutUid = UidCandidate;
 					OutDisplayLabel = BaseNode->GetDisplayLabel();
 
@@ -467,6 +468,7 @@ void UInterchangeGenericMeshPipeline::ApplyMeshProperties(UInterchangeStaticMesh
 	StaticMeshFactoryNode->SetCustomUseFullPrecisionUVs(CommonMeshesProperties->bUseFullPrecisionUVs);
 	StaticMeshFactoryNode->SetCustomUseBackwardsCompatibleF16TruncUVs(CommonMeshesProperties->bUseBackwardsCompatibleF16TruncUVs);
 	StaticMeshFactoryNode->SetCustomRemoveDegenerates(CommonMeshesProperties->bRemoveDegenerates);
+	StaticMeshFactoryNode->SetCustomRetainPolygons(CommonMeshesProperties->bRetainPolygons);
 
 	//Static meshes build options
 	StaticMeshFactoryNode->SetCustomBuildReversedIndexBuffer(bBuildReversedIndexBuffer);

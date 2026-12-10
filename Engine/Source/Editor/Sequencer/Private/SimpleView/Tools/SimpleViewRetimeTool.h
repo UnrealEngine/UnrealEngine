@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,7 +63,13 @@ public:
 
 	virtual int32 Paint(FMouseDrawInputData& MouseDrawInput) const override;
 
+	virtual int32 PaintOverlay(FMouseDrawInputData& MouseDrawInput) const override;
+
 	virtual bool WantsPriorityOverControllerHit(const FMouseInputData& InMouseInput) const override;
+
+	virtual bool WantsPriorityOverContent(const FMouseInputData& InMouseInput) const override;
+
+	virtual bool ShouldHideScrubberOnActivation() const override { return false; }
 
 	virtual bool ShouldShowDragRangeIndicator() const override;
 
@@ -74,6 +81,7 @@ public:
 
 	//~ Begin FToolableTimelineBaseTool
 	virtual bool IsDragging() const override;
+	virtual bool HasMouseDownOperation() const override;
 	virtual bool HasHoverHit() const override;
 	virtual bool CanPersistThroughChannelRecache() const override;
 	virtual void OnChannelModelsRecached() override;
@@ -99,8 +107,6 @@ public:
 	virtual FReply OnKeyUp(SWidget& OwnerWidget, const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	virtual void OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent) override;
-
 	//~ End ISequencerInputHandler
 	
 protected:
@@ -108,6 +114,7 @@ protected:
 	virtual void OnDragStart(const FMouseInputData& InMouseInput) override;
 	virtual void OnDrag(const FMouseInputData& InMouseInput) override;
 	virtual void OnDragEnd(const bool bInCommit = true) override;
+	virtual void OnDragAbandoned() override;
 	//~ End FToolableTimelineBaseTool
 
 private:
@@ -173,7 +180,11 @@ private:
 		bool bAllowNoneDragMode = false;
 	};
 
+	/** Creates and roots RetimeData if it does not exist. */
+	void EnsureRetimeData();
+
 	void CreateMouseDragOperation(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget);
+	bool CreateInitialRangeMouseDownOperation(const FMouseInputData& InMouseInput);
 
 	void OnDrag_RetimeKeys(const FMouseInputData& InMouseInput
 		, const bool bInIgnoreAnchorInfluences
@@ -182,7 +193,7 @@ private:
 
 	void OnDrag_LatticeScaleLeft(const FMouseInputData& InMouseInput, const bool bInSnapToFrame);
 	void OnDrag_LatticeScaleRight(const FMouseInputData& InMouseInput, const bool bInSnapToFrame);
-	void OnDrag_LatticeMoveAnchors(const FMouseInputData& InMouseInput, const bool bInAllAnchors);
+	void OnDrag_LatticeMoveAnchors(const FMouseInputData& InMouseInput, const bool bInSnapToFrame);
 
 	void OnDrag_RetimeKeysFromAnchorTimes(const FMouseInputData& InMouseInput
 		, const TArray<FFrameTime>& InOriginalAnchorTimes
@@ -240,7 +251,7 @@ private:
 	void ApplyAnchorTimes(const TSharedRef<FToolableTimeline>& InTimeline
 		, const TArray<FFrameTime>& InNewAnchorTimes);
 
-	void ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply = false);
+	void ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline);
 	void RestoreInitialDragState(const TSharedRef<FToolableTimeline>& InTimeline);
 
 	void RemoveSelectedAnchors();
@@ -276,14 +287,21 @@ private:
 	/**  */
 	void UpdateSelectionFromToolRange();
 
+	/** Returns true when a selected key still exists in its cached channel and sits outside the tool range */
+	bool IsAnySelectedKeyOutsideRange(const TSet<FSequencerSelectedKey>& InSelectedKeys, const TSet<FSequencerSelectedKey>& InRangeKeys) const;
+
 	/** The retiming data for this tool. This is a UObject for Undo/Redo purposes. */
 	TObjectPtr<USimpleViewRetimeData> RetimeData;
 
 	/** Set when attempting to move a drag handle. */
 	TOptional<FSimpleViewRetimeDragOperation> MouseDownOp;
 
-	/**  */
+	/** Set only when activation occurred without a press-created MouseDownOp, such as double-click activation. */
 	bool bPendingInitialRangeDrag = false;
+
+	/** Set when activation seeded the anchors from a selected mark range. The activating double-click is
+	 * then consumed instead of adding a third anchor at the click position. */
+	bool bConsumeSeededActivationDoubleClick = false;
 
 	/** Hit targets for hovering and drag. */
 	TOptional<FResolvedDragTarget> HoverTarget;

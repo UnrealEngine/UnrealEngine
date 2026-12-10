@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -209,7 +210,7 @@ namespace UE::Mass
 		/**
 		 * Alias for the iterator type that can be used to iterate over stored subsystem types.
 		 * Note that this iterator will only point to types, not type trait data. Contents of this iterator
-		 * need to be used with GetTypeInfo to get actual traits data. 
+		 * need to be used with GetTypeInfo to get actual traits data.
 		 */
 		using FSubsystemTypeConstIterator = TSet<FTypeHandle>::TConstIterator;
 
@@ -241,7 +242,7 @@ namespace UE::Mass
 		UE_API static FStaticTypeRegistrationHandle RegisterStaticType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&& TypeTraits);
 
 		/** RAII static registration for subsystem types. T must derive from USubsystem. */
-		template<CSubsystem T> 
+		template<CSubsystem T>
 		static FStaticTypeRegistrationHandle RegisterStaticType();
 
 		/** RAII static registration for shared fragment types. T must satisfy CSharedFragment. */
@@ -252,7 +253,7 @@ namespace UE::Mass
 		/** Register traits for given type */
 		UE_API FTypeHandle RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&&);
 
-		FMassEntityManager& OuterEntityManager; 
+		FMassEntityManager& OuterEntityManager;
 
 		/** Mapping of types to their info */
 		TMap<FTypeHandle, FTypeInfo> TypeDataMap;

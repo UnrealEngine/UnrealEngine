@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Installer/DownloadService.h"
 #include "HAL/ThreadSafeBool.h"
@@ -380,7 +381,7 @@ namespace BuildPatchServices
 	{
 #if USING_ADDRESS_SANITISER
 		// Force use the Request parameter to work around some MSVC-specific compiler issue in ASan.
-		UE_LOGF(LogDownloadService, Verbose, "[FDownloadServiceImpl::RequestFile] %ls %ls received %d bytes", *Request->GetVerb(), *Request->GetURL(), BytesReceived);
+		UE_LOGF(LogDownloadService, Verbose, "[FDownloadServiceImpl::RequestFile] %ls %ls received %" UINT64_FMT " bytes", *Request->GetVerb(), *Request->GetURL(), BytesReceived);
 #endif
 		{
 			FScopeLock ScopeLock(&RequestDelegatesCS);

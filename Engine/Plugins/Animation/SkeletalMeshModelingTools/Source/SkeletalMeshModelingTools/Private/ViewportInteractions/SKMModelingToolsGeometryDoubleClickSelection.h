@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,7 +8,6 @@
 #include "SKMModelingToolsGeometryDoubleClickSelection.generated.h"
 
 class UGeometrySelectionManager;
-class UPrimitiveComponent;
 
 UCLASS(MinimalAPI, Transient)
 class USkeletalMeshModelingToolsGeometryDoubleClickBehavior : public UViewportClickBehavior
@@ -31,13 +31,10 @@ public:
 	virtual void BuildBehaviors() override;
 	virtual void OnClickUp(const FInputDeviceRay& InClickPos) override;
 
-	void BindSelection(
-		UGeometrySelectionManager* InSelectionManager,
-		TFunction<UPrimitiveComponent*()> InGetEditingComponent);
+	void BindSelectionManager(UGeometrySelectionManager* InSelectionManager);
 
 	virtual TArray<FEditorModeID> GetUnsupportedModes() const override { return {}; }
 
 protected:
 	TWeakObjectPtr<UGeometrySelectionManager> SelectionManager;
-	TFunction<UPrimitiveComponent*()> GetEditingComponent;
 };

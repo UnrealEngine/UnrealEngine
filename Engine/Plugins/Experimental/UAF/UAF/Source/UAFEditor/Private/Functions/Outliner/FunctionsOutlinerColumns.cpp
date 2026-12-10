@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FunctionsOutlinerColumns.h"
 
@@ -195,7 +196,7 @@ const TSharedRef<SWidget> FFunctionsOutlinerOutputColumn::ConstructRowWidget(FSc
 	{
 		return SNullWidget::NullWidget;
 	}
-	
+
 	// Return a dummy box widget, with ShouldGenerateEmptyWidgetForSpacing settings this will prevent us from skipping outside of the header, avoiding alignment issues
 	FFunctionsOutlinerEntryItem* TreeItem = Item->CastTo<FFunctionsOutlinerEntryItem>();
 	if (TreeItem == nullptr)
@@ -206,6 +207,67 @@ const TSharedRef<SWidget> FFunctionsOutlinerOutputColumn::ConstructRowWidget(FSc
 	return SNew(SFunctionsOutlinerFunctionOutput, *TreeItem, WeakSceneOutliner.Pin().ToSharedRef().Get(), Row);
 }
 
+FLazyName FunctionsOutlinerGuid("Guid");
+
+FName FFunctionsOutlinerGuidColumn::GetID()
+{
+	return FunctionsOutlinerGuid;
+}
+
+SHeaderRow::FColumn::FArguments FFunctionsOutlinerGuidColumn::ConstructHeaderRowColumn()
+{
+	return
+		SHeaderRow::Column(GetColumnID())
+		.FillWidth(1.0f)
+		.HAlignHeader(HAlign_Left)
+		.VAlignHeader(VAlign_Center)
+		.HAlignCell(HAlign_Fill)
+		.VAlignCell(VAlign_Center)
+		.ShouldGenerateEmptyWidgetForSpacing(false)
+		[
+			SNew(SBox)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Fill)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("GuidLabel", "GUID"))
+				.ToolTipText(LOCTEXT("GuidTooltip", "Stable variant GUID identifying this function across renames"))
+			]
+		];
+}
+
+const TSharedRef<SWidget> FFunctionsOutlinerGuidColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
+{
+	if (Item->CastTo<FOutlinerAssetItem>() != nullptr)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	const FFunctionsOutlinerEntryItem* TreeItem = Item->CastTo<FFunctionsOutlinerEntryItem>();
+	if (TreeItem == nullptr)
+	{
+		return SNew(SBox);
+	}
+
+	URigVMLibraryNode* LibraryNode = TreeItem->WeakLibraryNode.Get();
+	if (LibraryNode == nullptr)
+	{
+		return SNew(SBox);
+	}
+
+	const FGuid Guid = LibraryNode->GetFunctionHeader().Variant.Guid;
+
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Guid.IsValid() ? Guid.ToString() : TEXT("(invalid)")))
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.IsEnabled(Guid.IsValid())
+		];
+}
 
 }
 

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "Engine/TimerHandle.h"
 #include "Sections/MovieSceneParameterSection.h"
 #include "MovieSceneNameableTrack.h"
 #include "ControlRig.h"
@@ -30,10 +32,6 @@ struct FControlRotationOrder
 	/* Rotation Order*/
 	UPROPERTY()
 	EEulerRotationOrder RotationOrder;
-
-	/** Override the default control setting*/
-	UPROPERTY()
-	bool bOverrideSetting;
 };
 
 /**
@@ -196,9 +194,24 @@ public:
 	CONTROLRIG_API TArray<FName> GetControlsWithDifferentRotationOrders() const;
 	CONTROLRIG_API void ResetControlsToSettingsRotationOrder(const TArray<FName>& Names,
 		EMovieSceneKeyInterpolation Interpolation = EMovieSceneKeyInterpolation::SmartAuto);
-	// if order is not set then it uses the default FRotator conversions
+	// Updates the authored rotation order snapshot (ControlsRotationOrder) for a control and re-bakes its keys from the
+	// old snapshot order to NewOrder. Used to keep the sequence in sync with the control rig's authored order. If order
+	// is not set then it uses the default FRotator conversions.
 	CONTROLRIG_API void ChangeControlRotationOrder(const FName& InControlName, const TOptional<EEulerRotationOrder>& NewOrder,
 		EMovieSceneKeyInterpolation Interpolation = EMovieSceneKeyInterpolation::SmartAuto);
+
+	// Sets (or, when unset, clears) a user's explicit rotation order override for a control, re-baking its keys between
+	// the old and new effective orders and applying the new effective order to the rig instance. This is what the Anim
+	// Details dropdown drives.
+	CONTROLRIG_API void SetControlExplicitRotationOrder(const FName& InControlName, const TOptional<EEulerRotationOrder>& NewOrder,
+		EMovieSceneKeyInterpolation Interpolation = EMovieSceneKeyInterpolation::SmartAuto);
+
+	// The user's explicit rotation order override for a control, or unset when the control follows the authored order.
+	CONTROLRIG_API TOptional<EEulerRotationOrder> GetControlRotationOrderOverride(const FName& InControlName) const;
+
+	// The control rig's authored rotation order for a control (the snapshot kept in sync each construction), or unset
+	// when the asset uses the plain FRotator order. Used by the UI to tell whether an override differs from the default.
+	CONTROLRIG_API TOptional<EEulerRotationOrder> GetControlRotationOrderAssetDefault(const FName& InControlName) const;
 
 	CONTROLRIG_API int32 GetPriorityOrder() const;
 	CONTROLRIG_API void SetPriorityOrder(int32 InPriorityIndex);
@@ -206,11 +219,49 @@ private:
 	UPROPERTY()
 	TMap<FName, TWeakObjectPtr<UMovieSceneSection>> SectionToKeyPerControl;
 public:
+	const TMap<FName, TWeakObjectPtr<UMovieSceneSection>>& GetSectionToKeyPerControl() const { return SectionToKeyPerControl; }
+
 	bool bSetSectionToKeyPerControl = true;// set up the map when calling the UMovieSceneTrack::SetSectionToKey()
 private:
-	//get the rotation orderm will not be set if it's default FRotator order. If bCurrent is true, it uses what's set
-	//if false it uses the default setting from the current control rig.
+	//get the rotation orderm will not be set if it's default FRotator order. If bCurrent is true it uses the authored
+	//snapshot (ControlsRotationOrder), if false it uses the live authored setting from the current control rig.
 	TOptional<EEulerRotationOrder> GetControlRotationOrder(const FRigControlElement* ControlElement, bool bCurrent) const;
+
+	// The order the control's keys are actually baked in and the rig instance should evaluate: the explicit override if
+	// the user set one, otherwise the authored snapshot, otherwise unset (plain FRotator order).
+	TOptional<EEulerRotationOrder> GetControlEffectiveRotationOrder(const FName& InControlName) const;
+
+	// Writes the authored rotation order snapshot (ControlsRotationOrder) for a control without re-baking any keys.
+	void SetAuthoredRotationOrderSnapshot(const FName& InControlName, const TOptional<EEulerRotationOrder>& InOrder);
+
+	// Push the user's explicit rotation order overrides onto a rig instance (settings + live order) so evaluation and
+	// keying honor them. Only ever mutates the instance, never the source asset; a no-op for additive rigs, which
+	// bypass the preferred euler rotation order path. Authored (non-overridden) controls already carry the authored
+	// order from construction, so they are left untouched. Does not touch section channels.
+	void ApplyExplicitRotationOrdersToInstance(UControlRig* InControlRig);
+
+	// On rig construction, auto-resync keys to the new authored order where the authored order changed and the user has
+	// no explicit override; where they do have one, reconcile via HandleRotationOrderConflicts.
+	void ReconcileRotationOrdersOnConstruct();
+
+	// Decides, per the RotationOrderAuthoredChangeHandling cvar / interactive state, whether to prompt or silently
+	// resolve the controls whose authored order changed while carrying an explicit override.
+	void HandleRotationOrderConflicts(const TArray<FName>& InConflictControlNames);
+
+	// Applies a resolution to conflicting controls: either switch to the authored order (clearing the override) or keep
+	// the explicit override, updating the authored snapshot either way so the conflict is not re-detected.
+	void ResolveRotationOrderConflicts(const TArray<FName>& InConflictControlNames, bool bUseAuthored);
+
+#if WITH_EDITOR
+	// True only in an interactive editor session where a modal prompt is appropriate (not cook/commandlet/PIE/unattended).
+	bool CanPromptForRotationOrder() const;
+
+	// Defers the conflict prompt to the next tick (coalesced) so it does not run inline during construction.
+	void ScheduleRotationOrderConflictPrompt();
+
+	// Re-scans for still-conflicting controls and shows the authored-changed prompt for each.
+	void PromptRotationOrderConflicts();
+#endif
 private:
 
 	//we register this with sections.
@@ -239,7 +290,13 @@ private:
 	FDelegateHandle OnPreBeginPIEHandle;
 	FDelegateHandle EndPIEHandle;
 	FDelegateHandle ShutdownPIEHandle;
+
+	/** Coalesces the deferred authored-rotation-order-change prompt so repeated reconstructs don't stack dialogs. */
+	FTimerHandle RotationOrderConflictPromptHandle;
 #endif
+
+	/** Guards against re-entering rotation order reconciliation (its key re-bakes must not recurse into it). */
+	bool bReconcilingRotationOrders = false;
 
 private:
 
@@ -260,9 +317,16 @@ private:
 	UPROPERTY()
 	FName TrackName;
 
-	/** Uses Rotation Order*/
+	/** Snapshot of the control rig's authored rotation orders (non-default only), kept in sync each construction. When
+	    the authored order changes we re-bake keys to match (unless the user has an explicit override). This is also the
+	    default the UI compares overrides against. */
 	UPROPERTY()
 	TMap<FName,FControlRotationOrder> ControlsRotationOrder;
+
+	/** The user's explicit per-control rotation order overrides (what the Anim Details dropdown sets). Absent when a
+	    control follows its authored order. */
+	UPROPERTY()
+	TMap<FName,FControlRotationOrder> ExplicitControlsRotationOrder;
 
 	UPROPERTY()
 	int32 PriorityOrder;
@@ -278,6 +342,10 @@ public:
 
 public:
 	CONTROLRIG_API UControlRig* GetGameWorldControlRig(UWorld* InWorld, UObject* InBoundObject);
+	
+	/** Returns the already-evaluated game-world rig for InWorld, or nullptr if none exists. Does not create a new rig. */
+	CONTROLRIG_API UControlRig* FindEvaluatedGameWorldControlRig(UWorld* InWorld) const;
+	
 	bool IsAGameInstance(const UControlRig* InControlRig, const bool bCheckValidWorld = false) const;
 	
 	CONTROLRIG_API const TUniquePtr<FMovieSceneEvaluationTrack>& GetLegacyEvaluationTrack() const;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VirtualShadowMapPhysicalPageManagement.usf: 
@@ -548,15 +549,30 @@ uint SampleStride;
 
 #define HAS_MIP_LEVELS (NUM_MIP_LEVELS > 1)
 
-#if HAS_MIP_LEVELS
-RWTexture2D<uint> OutDestBufferMips_0;
+// The NUM_MIP_LEVELS includes the base level, which is not included in the UAV array
+#if NUM_MIP_LEVELS > 1
+RWTexture2D<uint> OutDestBufferMips_0; // Mip 1
+#endif
+#if NUM_MIP_LEVELS > 2
 RWTexture2D<uint> OutDestBufferMips_1;
+#endif
+#if NUM_MIP_LEVELS > 3
 RWTexture2D<uint> OutDestBufferMips_2;
+#endif
+#if NUM_MIP_LEVELS > 4
 RWTexture2D<uint> OutDestBufferMips_3;
+#endif
+#if NUM_MIP_LEVELS > 5
 RWTexture2D<uint> OutDestBufferMips_4;
+#endif
+#if NUM_MIP_LEVELS > 6
 RWTexture2D<uint> OutDestBufferMips_5;
+#endif
+#if NUM_MIP_LEVELS > 7
 RWTexture2D<uint> OutDestBufferMips_6;
+#endif
 
+#if NUM_MIP_LEVELS > 1
 void ClearMip(RWTexture2D<uint> OutDestBufferMip, uint HMipLevel, FVirtualSMLevelOffset LevelOffset, uint2 PageCoord, uint SampleStrideLocal, uint MipLevel)
 {
 	uint LevelDim = CalcLevelDimsPages(MipLevel + HMipLevel) * SampleStrideLocal;
@@ -566,7 +582,6 @@ void ClearMip(RWTexture2D<uint> OutDestBufferMip, uint HMipLevel, FVirtualSMLeve
 		OutDestBufferMip[HMipOffset + PageCoord] = ClearValue;
 	}
 }
-
 #endif
 
 struct FClearPageTableWorker
@@ -586,45 +601,64 @@ struct FClearPageTableWorker
 					BRANCH
 					if (SampleStride == 2u)
 					{
-						OutDestBuffer[PageOffset.GetResourceAddress() * 2u + uint2(0u, 0u)] = ClearValue;
-						OutDestBuffer[PageOffset.GetResourceAddress() * 2u + uint2(1u, 0u)] = ClearValue;
-						OutDestBuffer[PageOffset.GetResourceAddress() * 2u + uint2(0u, 1u)] = ClearValue;
-						OutDestBuffer[PageOffset.GetResourceAddress() * 2u + uint2(1u, 1u)] = ClearValue;
-#if HAS_MIP_LEVELS
+						const uint LevelDim = LoopEndXY;
+						const uint2 QuadrantBase = LevelOffset.LevelTexelOffset * 2u + uint2(PageX, PageY);
+						OutDestBuffer[QuadrantBase + uint2(0u, 0u)] = ClearValue;
+						OutDestBuffer[QuadrantBase + uint2(LevelDim, 0u)] = ClearValue;
+						OutDestBuffer[QuadrantBase + uint2(0u, LevelDim)] = ClearValue;
+						OutDestBuffer[QuadrantBase + uint2(LevelDim, LevelDim)] = ClearValue;
 
 #define DO_MIP_LEVEL(_HLevel_) ClearMip(OutDestBufferMips_##_HLevel_,_HLevel_ + 1, LevelOffset, uint2(PageX, PageY), 2u, MipLevel)
-					DO_MIP_LEVEL(0);
-					DO_MIP_LEVEL(1);
-					DO_MIP_LEVEL(2);
-					DO_MIP_LEVEL(3);
-					DO_MIP_LEVEL(4);
-					DO_MIP_LEVEL(5);
-					// Note: the NUM_MIP_LEVELS includes the base level, which is not included in the UAV array
+#if NUM_MIP_LEVELS > 1
+						DO_MIP_LEVEL(0);
+#endif
+#if NUM_MIP_LEVELS > 2
+						DO_MIP_LEVEL(1);
+#endif
+#if NUM_MIP_LEVELS > 3
+						DO_MIP_LEVEL(2);
+#endif
+#if NUM_MIP_LEVELS > 4
+						DO_MIP_LEVEL(3);
+#endif
+#if NUM_MIP_LEVELS > 5
+						DO_MIP_LEVEL(4);
+#endif
+#if NUM_MIP_LEVELS > 6
+						DO_MIP_LEVEL(5);
+#endif
 #if NUM_MIP_LEVELS > 7
-					DO_MIP_LEVEL(6);
+						DO_MIP_LEVEL(6);
 #endif
 #undef DO_MIP_LEVEL
-
-#endif
 					}
 					else
 					{
 						OutDestBuffer[PageOffset.GetResourceAddress()] = ClearValue;
 
-#if HAS_MIP_LEVELS
 #define DO_MIP_LEVEL(_HLevel_) ClearMip(OutDestBufferMips_##_HLevel_,_HLevel_ + 1, LevelOffset, uint2(PageX, PageY), 1u, MipLevel)
-					DO_MIP_LEVEL(0);
-					DO_MIP_LEVEL(1);
-					DO_MIP_LEVEL(2);
-					DO_MIP_LEVEL(3);
-					DO_MIP_LEVEL(4);
-					DO_MIP_LEVEL(5);
-					// Note: the NUM_MIP_LEVELS includes the base level, which is not included in the UAV array
+#if NUM_MIP_LEVELS > 1
+						DO_MIP_LEVEL(0);
+#endif
+#if NUM_MIP_LEVELS > 2
+						DO_MIP_LEVEL(1);
+#endif
+#if NUM_MIP_LEVELS > 3
+						DO_MIP_LEVEL(2);
+#endif
+#if NUM_MIP_LEVELS > 4
+						DO_MIP_LEVEL(3);
+#endif
+#if NUM_MIP_LEVELS > 5
+						DO_MIP_LEVEL(4);
+#endif
+#if NUM_MIP_LEVELS > 6
+						DO_MIP_LEVEL(5);
+#endif
 #if NUM_MIP_LEVELS > 7
-					DO_MIP_LEVEL(6);
+						DO_MIP_LEVEL(6);
 #endif
 #undef DO_MIP_LEVEL
-#endif
 					}
 				}
 			}
@@ -1639,6 +1673,12 @@ RWBuffer<uint> OutPagesForHZBIndirectArgsBuffer;
 RWStructuredBuffer<uint> OutPhysicalPagesForHZB;
 uint bFirstBuildThisFrame;
 uint bForceFullHZBUpdate;
+// Number of thread groups each dirty page contributes to each per-page HZB top-reduction dispatch.
+// For page sizes <= 2^10 both the base coarsest mip and every top dispatch fit a single 32x32 tile so
+// TopDispatch0TilesPerPage == 1 and TopDispatch1TilesPerPage == 0. Larger pages tile the first top
+// dispatch and may require a second one.
+uint TopDispatch0TilesPerPage;
+uint TopDispatch1TilesPerPage;
 
 [numthreads(VSM_DEFAULT_CS_GROUP_X, 1, 1)]
 void SelectPagesForHZBAndUpdateDirtyFlagsCS(uint PhysicalPageIndex : SV_DispatchThreadID)
@@ -1668,14 +1708,20 @@ void SelectPagesForHZBAndUpdateDirtyFlagsCS(uint PhysicalPageIndex : SV_Dispatch
 		if (bForceFullHZBUpdate || bRebuildHZB)
 		{
 			StatsBufferInterlockedInc(VSM_STAT_NUM_HZB_PAGES_BUILT);
+			
+			const uint IndirectDispatchArgsOffsetBase = 0;
+			const uint IndirectDispatchArgsOffsetTop0 = 4;
+			const uint IndirectDispatchArgsOffsetTop1 = 8;
 
 			int GroupCount = 0;
 			// Each page needs TILES_PER_PAGE_1D groups launched
-			WaveInterlockedAddScalar_(OutPagesForHZBIndirectArgsBuffer[0], TILES_PER_PAGE_1D, GroupCount);
+			WaveInterlockedAddScalar_(OutPagesForHZBIndirectArgsBuffer[IndirectDispatchArgsOffsetBase], TILES_PER_PAGE_1D, GroupCount);
 			OutPhysicalPagesForHZB[GroupCount >> LOG2_TILES_PER_PAGE_1D] = PhysicalPageIndex;
-
-			// Each top-reduction needs only one group launched
-			WaveInterlockedAddScalar_(OutPagesForHZBIndirectArgsBuffer[0 + 4], 1U, GroupCount);
+			WaveInterlockedAddScalar_(OutPagesForHZBIndirectArgsBuffer[IndirectDispatchArgsOffsetTop0], TopDispatch0TilesPerPage, GroupCount);
+			if (TopDispatch1TilesPerPage > 0u)
+			{
+				WaveInterlockedAddScalar_(OutPagesForHZBIndirectArgsBuffer[IndirectDispatchArgsOffsetTop1], TopDispatch1TilesPerPage, GroupCount);
+			}
 		}
 	}
 }
@@ -1847,68 +1893,136 @@ SamplerState ParentTextureMipSampler;
 
 float2 InvHzbInputSize;
 
-#define TOP_MIP_TILE_SIZE_XY 4
-// Each fetches 2x2 using gather
-#define TOP_MIP_TILE_THREAD_GROUP_SIZE_XY (TOP_MIP_TILE_SIZE_XY/2)
 
-void BuildHZBPerPageTop(uint2 SrcPos, uint2 GroupThreadId, uint ArrayIndex)
+
+// Source mip this dispatch reduces from. Outputs go to TopSrcMipLevel+1 .. TopSrcMipLevel+HZB_TOP_NUM_MIPS.
+uint TopSrcMipLevel;
+
+#ifndef HZB_TOP_NUM_MIPS
+#define HZB_TOP_NUM_MIPS 1
+#endif
+
+// Log2 of the per-tile input footprint (texels per side) consumed by one thread group.
+#define TOP_INPUT_TILE_LOG2 (HZB_TOP_NUM_MIPS)
+// Log2 of the thread-group side (each thread 2x2-gathers => group side is half the input footprint).
+#define TOP_GROUP_DIM_LOG2  (HZB_TOP_NUM_MIPS - 1u)
+#define TOP_GROUP_DIM       (1u << TOP_GROUP_DIM_LOG2)
+
+void OutputTopMipLevel(uint MipLevel, uint2 OutputPixelPos, uint ArrayIndex, float FurthestDeviceZ)
+{
+#define COND_OUTPUT_TOP_LEVEL(_level_) \
+	if (MipLevel == _level_) \
+	{ \
+		FurthestHZBArrayOutput_##_level_[uint3(OutputPixelPos, ArrayIndex)] = FurthestDeviceZ; \
+		return; \
+	}
+#if HZB_TOP_NUM_MIPS > 1
+	COND_OUTPUT_TOP_LEVEL(1)
+#endif
+#if HZB_TOP_NUM_MIPS > 2
+	COND_OUTPUT_TOP_LEVEL(2)
+#endif
+#if HZB_TOP_NUM_MIPS > 3
+	COND_OUTPUT_TOP_LEVEL(3)
+#endif
+#if HZB_TOP_NUM_MIPS > 4
+	COND_OUTPUT_TOP_LEVEL(4)
+#endif
+#undef COND_OUTPUT_TOP_LEVEL
+}
+
+// Per-page HZB top reduction. Probably could refactor this to merge into BuildHZBPerPageCS.
+void BuildHZBPerPageTop(uint2 SrcPos, uint GroupThreadIndex, uint ArrayIndex)
 {
 	// Sample 2x2 footprint - thread group covers 32x32 area
 	float4 DeviceZ = Gather4(ParentTextureArrayMip, ParentTextureMipSampler, SrcPos + uint2(1U, 1U), ArrayIndex, InvHzbInputSize);
 	float MinDeviceZ = min(min3(DeviceZ.x, DeviceZ.y, DeviceZ.z), DeviceZ.w);
 
-	float MaxDeviceZ = 0.0f;//max(max3(DeviceZ.x, DeviceZ.y, DeviceZ.z), DeviceZ.w);
-	//uint LinearGroupThreadID = RemappedGroupThreadIndex.y << LOG2_TILE_THREAD_GROUP_SIZE_XY + RemappedGroupThreadIndex.x;
-	
-	// Broadcast to all threads.
-	SharedMinDeviceZ[GroupThreadId.y * TOP_MIP_TILE_THREAD_GROUP_SIZE_XY + GroupThreadId.x] = MinDeviceZ;
-	// Write first HZB output level (half size) 
+	// Write the first output level (half the input footprint).
 	uint2 OutPixelPos = SrcPos >> 1U;
 	FurthestHZBArrayOutput_0[uint3(OutPixelPos, ArrayIndex)] = MinDeviceZ;
 
-	// Build last level
-	GroupMemoryBarrierWithGroupSync();
+#if HZB_TOP_NUM_MIPS > 1
+	// Broadcast to all threads.
+	SharedMinDeviceZ[GroupThreadIndex] = MinDeviceZ;
 
-	BRANCH
-	if (all(GroupThreadId.xy == uint2(0U, 0U)))
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+	const uint LaneCount = WaveGetLaneCount();
+#else
+	// Actual wave size is unknown, assume the worst
+	const uint LaneCount = 0u;
+#endif
+
+	// Recursive 2x2 LDS reduction: one additional output mip per iteration.
+	UNROLL
+	for (uint MipLevel = 1U; MipLevel < HZB_TOP_NUM_MIPS; ++MipLevel)
 	{
-		float4 ParentMinDeviceZ;
-		//float4 ParentMaxDeviceZ;
-		ParentMinDeviceZ[0] = MinDeviceZ;
-		//ParentMaxDeviceZ[0] = MaxDeviceZ;
+		const uint OutTileDim = TOP_GROUP_DIM >> MipLevel;
+		const uint ReduceBankSize = OutTileDim * OutTileDim;
 
-		UNROLL
-		for (uint Index = 1; Index < 4; ++Index)
+		// More waves than one wrote to LDS, need to sync.
+		if ((ReduceBankSize << 2u) > LaneCount)
 		{
-			ParentMinDeviceZ[Index] = SharedMinDeviceZ[Index];
-			//ParentMaxDeviceZ[i] = SharedMaxDeviceZ[LDSIndex];
+			GroupMemoryBarrierWithGroupSync();
 		}
-				
-		MinDeviceZ = min(min3(ParentMinDeviceZ.x, ParentMinDeviceZ.y, ParentMinDeviceZ.z), ParentMinDeviceZ.w);
-		//MaxDeviceZ = max(max3(ParentMaxDeviceZ.x, ParentMaxDeviceZ.y, ParentMaxDeviceZ.z), ParentMaxDeviceZ.w);
-	
-		OutPixelPos = OutPixelPos >> 1;
-		FurthestHZBArrayOutput_1[uint3(OutPixelPos, ArrayIndex)] = MinDeviceZ;
+
+		BRANCH
+		if (GroupThreadIndex < ReduceBankSize)
+		{
+			float4 ParentMinDeviceZ;
+			ParentMinDeviceZ[0] = MinDeviceZ;
+
+			UNROLL
+			for (uint i = 1; i < 4; i++)
+			{
+				ParentMinDeviceZ[i] = SharedMinDeviceZ[GroupThreadIndex + i * ReduceBankSize];
+			}
+
+			MinDeviceZ = min(min3(ParentMinDeviceZ.x, ParentMinDeviceZ.y, ParentMinDeviceZ.z), ParentMinDeviceZ.w);
+
+			OutPixelPos = OutPixelPos >> 1;
+			OutputTopMipLevel(MipLevel, OutPixelPos, ArrayIndex, MinDeviceZ);
+
+			SharedMinDeviceZ[GroupThreadIndex] = MinDeviceZ;
+		}
 	}
+#endif
 }
 
-[numthreads(TOP_MIP_TILE_THREAD_GROUP_SIZE_XY, TOP_MIP_TILE_THREAD_GROUP_SIZE_XY, 1)]
-void BuildHZBPerPageTopCS(uint2 GroupThreadId : SV_GroupThreadID, uint PageInputIndex : SV_GroupID)
+[numthreads(TOP_GROUP_DIM, TOP_GROUP_DIM, 1)]
+void BuildHZBPerPageTopCS(uint GroupThreadIndex : SV_GroupIndex, uint GroupId : SV_GroupID)
 {
-	const uint PageIndex = PhysicalPagesForHzb[PageInputIndex];
-	uint2 PhysPageAddress = VSMPhysicalIndexToPageAddress(PageIndex);
-	
-	// Pixel address of tile region for this thread group.
-	const uint2 SrcTileOffset = PhysPageAddress * uint2(TOP_MIP_TILE_SIZE_XY, TOP_MIP_TILE_SIZE_XY);
+	// Per-page extent of the source mip (texels per side) and how it tiles into 2^HZB_TOP_NUM_MIPS tiles.
+	const uint Log2SrcRegion = VSM_LOG2_PAGE_SIZE - 1u - TopSrcMipLevel;
+	const uint SrcRegion = 1u << Log2SrcRegion;
+	const uint Log2TilesPerPageXY = (Log2SrcRegion > TOP_INPUT_TILE_LOG2) ? (Log2SrcRegion - TOP_INPUT_TILE_LOG2) : 0u;
+	const uint TilesPerPageXY = 1u << Log2TilesPerPageXY;
+	const uint Log2TilesPerPage1D = 2u * Log2TilesPerPageXY;
 
-	uint2 SrcPos = SrcTileOffset +  (GroupThreadId << uint2(1U, 1U));
-	BuildHZBPerPageTop(SrcPos, GroupThreadId, 0u);
+	// Map this group to (page, tile-within-page). The page list is the dense list filled by the base pass;
+	// the group count per page in the indirect args equals TilesPerPageXY^2 by construction.
+	const uint PageOrdinal = GroupId >> Log2TilesPerPage1D;
+	const uint LocalTile = GroupId & ((1u << Log2TilesPerPage1D) - 1u);
+	const uint2 Tile2D = uint2(LocalTile & (TilesPerPageXY - 1u), LocalTile >> Log2TilesPerPageXY);
+	const uint2 TileTexelOffset = Tile2D << TOP_INPUT_TILE_LOG2;
+
+	const uint PageIndex = PhysicalPagesForHzb[PageOrdinal];
+	const uint2 PhysPageAddress = VSMPhysicalIndexToPageAddress(PageIndex);
+
+	// Absolute source-mip texel of this page's tile (each page occupies SrcRegion texels at this mip).
+	const uint2 SrcTileOffset = PhysPageAddress * SrcRegion + TileTexelOffset;
+
+	const uint2 RemappedGroupThreadIndex = InitialTilePixelPositionForReduction2x2(TOP_GROUP_DIM_LOG2, GroupThreadIndex);
+	const uint2 SrcPos = SrcTileOffset + (RemappedGroupThreadIndex << 1u);
+
+	// Reduce the dynamic slice, then the static slice if it is stored separately.
+	BuildHZBPerPageTop(SrcPos, GroupThreadIndex, 0u);
 
 	const bool bHasSeparateDynamicHZB = VirtualShadowMap.StaticHZBArrayIndex != 0;
 	if (bHasSeparateDynamicHZB)
 	{
 		GroupMemoryBarrierWithGroupSync();
-		BuildHZBPerPageTop(SrcPos, GroupThreadId, 1u);
+		BuildHZBPerPageTop(SrcPos, GroupThreadIndex, 1u);
 	}
 }
 

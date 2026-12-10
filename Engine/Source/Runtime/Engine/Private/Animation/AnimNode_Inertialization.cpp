@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AnimNode_Inertialization.h"
 #include "Animation/AnimInstanceProxy.h"
@@ -1010,7 +1011,7 @@ void FAnimNode_Inertialization::InitFrom(
 				RootTranslationVelocityDiffDirection = (FVector3f)RootTranslationVelocityDiff / RootTranslationVelocityDiffMagnitude;
 			}
 
-			const FVector RootRotationVelocityDiff = (Prev1.RootMotionDelta.GetRotation().ToRotationVector() / Prev1.DeltaTime) - (CurrRootMotionDelta.GetRotation().ToRotationVector() / DeltaTime);
+			const FVector RootRotationVelocityDiff = (Prev1.RootMotionDelta.GetRotation().GetShortestArcWith(FQuat::Identity).ToRotationVector() / Prev1.DeltaTime) - (CurrRootMotionDelta.GetRotation().GetShortestArcWith(FQuat::Identity).ToRotationVector() / DeltaTime);
 			RootRotationVelocityDiffMagnitude = RootRotationVelocityDiff.Size();
 			if (RootRotationVelocityDiffMagnitude > UE_KINDA_SMALL_NUMBER)
 			{

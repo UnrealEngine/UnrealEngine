@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MP4Metadata.h"
 #include "Misc/Base64.h"
@@ -145,13 +146,29 @@ FMP4MetadataParser::EResult FMP4MetadataParser::Parse(uint32 InHandler, uint32 I
 
 void FMP4MetadataParser::Parse(const FMP4BoxInfo& InBox)
 {
+#define RETURN_IF_READERROR(expr)	\
+	if (!(expr))					\
+	{								\
+		return;						\
+	}								\
+
 	FMP4AtomReader dr(InBox.Data);
 	while(dr.GetNumBytesRemaining() > 8)
 	{
 		int32 BoxSize;
 		uint32 BoxType;
-		dr.Read(BoxSize);
-		dr.Read(BoxType);
+		RETURN_IF_READERROR(dr.Read(BoxSize));
+		RETURN_IF_READERROR(dr.Read(BoxType));
+		// Box size in the header less than the header itself?
+		if (BoxSize < 8)
+		{
+			// Malformed box. Leave.
+			return;
+		}
+		else if (BoxSize-8 > dr.GetNumBytesRemaining())
+		{
+			BoxSize = 8 + dr.GetNumBytesRemaining();
+		}
 		if (FMetadataTags::WellKnownItems.Contains(BoxType))
 		{
 			ParseBoxDataList(FMetadataTags::WellKnownItems[BoxType], MakeConstArrayView(dr.GetCurrentDataPointer(), BoxSize-8));
@@ -172,8 +189,9 @@ void FMP4MetadataParser::Parse(const FMP4BoxInfo& InBox)
 				}
 			}
 		}
-		dr.ReadBytes(nullptr, BoxSize - 8);
+		dr.SkipBytes(BoxSize - 8);
 	}
+#undef RETURN_IF_READERROR
 }
 
 
@@ -198,6 +216,10 @@ void FMP4MetadataParser::ParseBoxDataList(const FString& AsCategory, TConstArray
 		RETURN_IF_READERROR(dr.Read(BoxSize));
 		RETURN_IF_READERROR(dr.Read(BoxType));
 		CurrentOffset = dr.GetCurrentOffset();
+		if (BoxSize < 8)
+		{
+			return;
+		}
 		if (BoxType != MakeBoxAtom('d','a','t','a'))
 		{
 			continue;
@@ -213,6 +235,10 @@ void FMP4MetadataParser::ParseBoxDataList(const FString& AsCategory, TConstArray
 		uint16 LanguageIndicator=0;
 		RETURN_IF_READERROR(dr.Read(LanguageIndicator));
 		int32 NumRemainingDataBytes = BoxSize - 8 - (dr.GetCurrentOffset() - CurrentOffset);
+		if (NumRemainingDataBytes < 0 || NumRemainingDataBytes > dr.GetNumBytesRemaining())
+		{
+			return;
+		}
 
 		TUniquePtr<FItem> Item(new FItem);
 
@@ -375,6 +401,10 @@ void FMP4MetadataParser::ParseBoxDataiTunes(TConstArrayView<uint8> InBoxData)
 	{
 		uint32 BoxType;
 		RETURN_IF_READERROR(dr.Read(BoxSize));
+		if (BoxSize < 8)
+		{
+			return;
+		}
 		RETURN_IF_READERROR(dr.Read(BoxType));
 		CurrentOffset = dr.GetCurrentOffset();
 		if (BoxType == MakeBoxAtom('m','e','a','n'))
@@ -383,6 +413,10 @@ void FMP4MetadataParser::ParseBoxDataiTunes(TConstArrayView<uint8> InBoxData)
 			RETURN_IF_READERROR(dr.ReadBytes(nullptr, 4));
 			FString Meaning;
 			int32 NumRemainingDataBytes = BoxSize - 8 - (dr.GetCurrentOffset() - CurrentOffset);
+			if (NumRemainingDataBytes < 0 || NumRemainingDataBytes > dr.GetNumBytesRemaining())
+			{
+				return;
+			}
 			RETURN_IF_READERROR(dr.ReadStringUTF8(Meaning, NumRemainingDataBytes));
 			if (!Meaning.Equals(TEXT("com.apple.iTunes")))
 			{
@@ -394,10 +428,18 @@ void FMP4MetadataParser::ParseBoxDataiTunes(TConstArrayView<uint8> InBoxData)
 			// 4 reserved bytes follow
 			RETURN_IF_READERROR(dr.ReadBytes(nullptr, 4));
 			int32 NumRemainingDataBytes = BoxSize - 8 - (dr.GetCurrentOffset() - CurrentOffset);
+			if (NumRemainingDataBytes < 0 || NumRemainingDataBytes > dr.GetNumBytesRemaining())
+			{
+				return;
+			}
 			RETURN_IF_READERROR(dr.ReadStringUTF8(Name, NumRemainingDataBytes));
 		}
 		else if (BoxType == MakeBoxAtom('d','a','t','a'))
 		{
+			if (BoxSize < 8 || BoxSize > 8 + dr.GetNumBytesRemaining())
+			{
+				return;
+			}
 			ParseBoxDataList(FString(TEXT("iTunes."))+Name, MakeConstArrayView(dr.GetCurrentDataPointer()-8, BoxSize));
 		}
 	}

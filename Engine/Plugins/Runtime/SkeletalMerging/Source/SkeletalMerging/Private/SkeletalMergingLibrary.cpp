@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMergingLibrary.h"
 #include "Engine/SkeletalMeshSocket.h"
@@ -89,11 +90,14 @@ namespace UE
 
 USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& Params)
 {
-	// List of unique skeletons generated from input parameters
+	// List of unique skeletons generated from input parameters, skipping null entries
 	TArray<TObjectPtr<USkeleton>> ToMergeSkeletons;
 	for ( TObjectPtr<USkeleton> SkeletonPtr : Params.SkeletonsToMerge)
 	{
-		ToMergeSkeletons.AddUnique(SkeletonPtr);
+		if (SkeletonPtr)
+		{
+			ToMergeSkeletons.AddUnique(SkeletonPtr);
+		}
 	}
 
 	// Ensure we have at least one valid Skeleton to merge
@@ -133,6 +137,13 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 	TMap<FName, const FCurveMetaData*> UniqueCurveNames;
 	TMap<FName, TSet<FName>> GroupToSlotNames;
 	TMap<FName, TArray<const UBlendProfile*>> UniqueBlendProfiles;
+
+	// Bone name to translation retargeting mode. Last skeleton wins, matching the reference pose rule.
+	TMap<FName, EBoneTranslationRetargetingMode::Type> BoneNamesToRetargetingMode;
+	if (Params.bMergeTranslationRetargetingModes)
+	{
+		BoneNamesToRetargetingMode.Reserve(TotalPossibleBones);
+	}
 
 	bool bMergeSkeletonsFailed = false;
 
@@ -193,7 +204,12 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 
 			// Add bone to hierarchy
 			MergedBoneHierarchy.AddBone(Bone.Name, BonePoses[BoneIndex], BonePathHash);
-			
+
+			if (Params.bMergeTranslationRetargetingModes)
+			{
+				// Bone tree indices match raw reference skeleton indices
+				BoneNamesToRetargetingMode.Add(Bone.Name, Skeleton->GetBoneTranslationRetargetingMode(BoneIndex));
+			}
 		}
 
 		if (Params.bCheckSkeletonsCompatibility && bMergeSkeletonsFailed)
@@ -259,7 +275,25 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 		FReferenceSkeletonModifier Modifier(GeneratedSkeleton);
 		MergedBoneHierarchy.PopulateSkeleton(Modifier);
 	}
-	
+
+	// The modifier only builds the reference skeleton. Give the skeleton a bone tree entry per bone so per-bone
+	// settings (retargeting modes) can be stored.
+	GeneratedSkeleton->EnsureBoneTreeMatchesReferenceSkeleton();
+
+	// Merge translation retargeting modes
+	if (Params.bMergeTranslationRetargetingModes)
+	{
+		const FReferenceSkeleton& GeneratedReferenceSkeleton = GeneratedSkeleton->GetReferenceSkeleton();
+		for (const TPair<FName, EBoneTranslationRetargetingMode::Type>& Pair : BoneNamesToRetargetingMode)
+		{
+			const int32 BoneIndex = GeneratedReferenceSkeleton.FindRawBoneIndex(Pair.Key);
+			if (BoneIndex != INDEX_NONE)
+			{
+				GeneratedSkeleton->SetBoneTranslationRetargetingMode(BoneIndex, Pair.Value);
+			}
+		}
+	}
+
 	// Merge sockets
 	if (Params.bMergeSockets)
 	{

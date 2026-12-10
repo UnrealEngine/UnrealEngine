@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -85,6 +86,7 @@ public:
 	/** 
 	 * Set the Schema for this Assembly and initialize the MovieScene from the Schema's template sequence.
 	 * bDuplicateMovieScene determines whether the MovieScene of this Assembly is replaced with a duplicate of the MovieScene from the Schema's TemplateSequence
+	 * If InSchema is null, the schema is cleared and a blank MovieScene is created if this Assembly does not have one yet.
 	 */
 	CINEASSEMBLYTOOLS_API void InitializeFromSchema(UCineAssemblySchema* InSchema, bool bDuplicateMovieScene = true);
 

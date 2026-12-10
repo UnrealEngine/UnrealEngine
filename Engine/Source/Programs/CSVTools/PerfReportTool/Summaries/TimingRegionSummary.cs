@@ -59,6 +59,7 @@ namespace PerfSummaries
 			}
 
 			bShowTimingTable = element.GetSafeAttribute<bool>(vars, "showTimingTable", true);
+			bShowFrameMarkers = element.GetSafeAttribute<bool>(vars, "showFrameMarkers", false);
 			bFindLast = element.GetSafeAttribute<bool>(vars, "findLast", false);
 
 			metricPrefix = element.GetSafeAttribute<string>(vars, "metricPrefix");
@@ -337,15 +338,33 @@ namespace PerfSummaries
 				return true;
 			}
 
-			public void WriteToHtml(HtmlSection htmlSection, double xOffset, double yOffset, string backgroundColor="#ffffff")
+			static string SanitizeHtmlAttr(string s)
 			{
-				// Strip the hidePrefix if necessary
-				string backgroundStyle = "fill:" + backgroundColor;
+				return s.Replace("&", "&amp;").Replace("'", "&#39;").Replace("<", "&lt;").Replace(">", "&gt;");
+			}
+
+			public void DrawBackgroundAndHeader(HtmlSection htmlSection, double xOffset, double fullWidth)
+			{
+				if (needsSeparatorAbove)
+				{
+					double lineY = yOffset - 1;
+					htmlSection.WriteLine($"<line x1='0' y1='{lineY}' x2='{fullWidth}' y2='{lineY}' style='stroke:#808080;stroke-width:2' stroke-dasharray='5,5'/>");
+				}
+				if (isFirstInCategory)
+				{
+					htmlSection.WriteLine($"<text x='0' y='{yOffset + 14}' style='font-family:verdana;font-size:12px'>{category}</text>");
+				}
+				htmlSection.WriteLine($"<rect x='{xOffset}' y='{yOffset}' width='{innerTrackWidth}' height='{trackHeight}' style='fill:{backgroundColor}'/>");
+			}
+
+			public void DrawRegions(HtmlSection htmlSection, string trackIdPrefix, double xOffset, bool bShowFrameRange)
+			{
 				string textStyle = "font-family:verdana;font-size:12px";
 				string arrowTextStyle = "font-family:verdana;font-size:18px";
 				double trackDuration = endTime - startTime;
-				double lastEventX=xOffset;
+				double lastEventX = xOffset;
 				RegionEvent lastEvent = null;
+				int eventIndex = 0;
 				foreach (RegionEvent beginEvent in events)
 				{
 					RegionEvent endEvent = beginEvent.otherEvent;
@@ -365,34 +384,41 @@ namespace PerfSummaries
 					}
 
 					string regionText = displayName + " - " + String.Format("{0:0.00}", duration) + "s";
-					string style = "fill:"+CsvStats.GetColorFromString(displayName, 80, 220)+";stroke-width:1;stroke:black";
+					string style = "cursor:pointer;user-select:none;-webkit-user-select:none;fill:"+CsvStats.GetColorFromString(displayName, 80, 220)+";stroke-width:1;stroke:black";
 					string titleStr = "<title>" + regionText + "</title>";
 
 					double overlap = 0;
-					if ( Math.Abs(lastEventX - x) < 0.001 )
+					if ( Math.Abs(lastEventX - x) < 0.001 && lastEventX > 0.0)
 					{
-						if ( lastEventX > 0.0)
-						{
-							overlap = 1; // Overlap consecutive blocks to avoid double border lines
-						}
+						overlap = 1; // Overlap consecutive blocks to avoid double border lines
 					}
-					else
+					// Store data attributes (needed for the popup)
+					string nameAttr = SanitizeHtmlAttr(beginEvent.name);
+					string categoryAttr = SanitizeHtmlAttr(beginEvent.category);
+					bool bTruncated = (beginEvent.rangeType == ERangeType.Before && beginEvent.timestamp > 0) || endEvent.rangeType == ERangeType.After;
+					string durationAttr = duration.ToString("0.000") + "s" + (bTruncated ? " (truncated)" : "");
+					string frameAttr = "";
+					if (bShowFrameRange && beginEvent.frameNumber >= 0 && endEvent.frameNumber >= 0)
 					{
-						// Draw a white block before this event to cover any overflow text
-						htmlSection.WriteLine($"<rect x='{lastEventX}' y='{yOffset}' width='{x - lastEventX}' height='{trackHeight}' style='{backgroundStyle}'/>");
+						frameAttr = beginEvent.frameNumber == endEvent.frameNumber
+							? beginEvent.frameNumber.ToString()
+							: beginEvent.frameNumber + "-" + endEvent.frameNumber;
 					}
-					htmlSection.WriteLine($"<rect x='{(x - overlap)}' y='{yOffset}' width='{width + overlap}' height='{trackHeight}' style='{style}'>");
+
+					double rectX = x - overlap;
+					double rectWidth = width + overlap;
+					string clipId = trackIdPrefix + "_" + eventIndex;
+					htmlSection.WriteLine($"<clipPath id='{clipId}'><rect x='{rectX}' y='{yOffset}' width='{rectWidth}' height='{trackHeight}'/></clipPath>");
+					htmlSection.WriteLine($"<rect class='timing-region-rect' data-trn='{nameAttr}' data-trc='{categoryAttr}' data-trd='{durationAttr}' data-trf='{frameAttr}' x='{rectX}' y='{yOffset}' width='{rectWidth}' height='{trackHeight}' style='{style}'>");
 					htmlSection.WriteLine(titleStr+"</rect>");
 					if (width > 20)
 					{
-						htmlSection.WriteLine($"<text x='{x + 3}' y='{yOffset + 15}' style='{textStyle}' pointer-events='none'>{titleStr + regionText}</text>");
+						htmlSection.WriteLine($"<text x='{x + 3}' y='{yOffset + 15}' style='{textStyle}' clip-path='url(#{clipId})' pointer-events='none'>{titleStr + regionText}</text>");
 					}
 					lastEventX = x + width;
 					lastEvent = endEvent;
+					eventIndex++;
 				}
-				// Redraw the background on the RHS to deal with any overflow text
-				htmlSection.WriteLine($"<rect x='{(lastEventX+1)}' y='{yOffset}' width='{(innerTrackWidth-(lastEventX-xOffset)-1)}' height='{trackHeight}' style='{backgroundStyle}'/>");
-				htmlSection.WriteLine($"<rect x='{xOffset + innerTrackWidth}' y='{yOffset}' width='{(trackWidth - innerTrackWidth)}' height='{trackHeight}' fill='#ffffff'/>");
 
 				// Draw left and right arrows to indicate regions which exceed the track
 				if (lastEvent != null && lastEvent.rangeType == ERangeType.After)
@@ -430,6 +456,118 @@ namespace PerfSummaries
 			public double trackHeight;
 			public double regionDurationThreshold;
 			public RegionFilterInfo filterInfo;
+
+			// Layout state, populated by ComputeTrackLayout
+			public double yOffset;
+			public string backgroundColor;
+			public bool isFirstInCategory;
+			public bool needsSeparatorAbove;
+		}
+
+		// Returns the total height of the laid-out tracks, including 2px gaps between category groups.
+		static double ComputeTrackLayout(List<RegionEventTrack> tracks)
+		{
+			double y = 0;
+			string prevCategory = null;
+			for (int i = 0; i < tracks.Count; i++)
+			{
+				RegionEventTrack track = tracks[i];
+				bool categoryChanged = prevCategory != track.category;
+				if (categoryChanged && prevCategory != null)
+				{
+					y += 2;
+				}
+				track.yOffset = y;
+				track.backgroundColor = i % 2 == 0 ? "#e0e0e0" : "#f0f0f0";
+				track.isFirstInCategory = categoryChanged;
+				track.needsSeparatorAbove = categoryChanged && prevCategory != null;
+				prevCategory = track.category;
+				y += 20;
+			}
+			return y;
+		}
+
+		// Marker overlaid on the timing region tracks. Currently produced from frametime samples;
+		class TrackMarker
+		{
+			public double timestamp;
+			public string label;
+		}
+
+		static List<TrackMarker> ComputeFrameMarkers(StatSamples frameTimeStat, double startTime, double endTime)
+		{
+			List<TrackMarker> markers = new List<TrackMarker>();
+			double accumTime = 0;
+			List<float> samples = frameTimeStat.samples;
+			for (int i = 0; i < samples.Count; i++)
+			{
+				if (accumTime > endTime)
+				{
+					break;
+				}
+				if (accumTime >= startTime)
+				{
+					markers.Add(new TrackMarker { timestamp = accumTime, label = i.ToString() });
+				}
+				accumTime += samples[i] / 1000.0;
+			}
+			return markers;
+		}
+
+		// Pick the smallest "nice" stride so that the average pixel spacing between strided markers >= minPixelSpacing.
+		static int PickMarkerStride(int markerCount, double availablePixels, double minPixelSpacing)
+		{
+			if (markerCount <= 1 || availablePixels <= 0)
+			{
+				return 1;
+			}
+			int[] niceStrides = { 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000 };
+			double avgPixelsPerMarker = availablePixels / markerCount;
+			foreach (int stride in niceStrides)
+			{
+				if (avgPixelsPerMarker * stride >= minPixelSpacing)
+				{
+					return stride;
+				}
+			}
+			return niceStrides[niceStrides.Length - 1];
+		}
+
+		static void DrawMarkers(HtmlSection htmlSection, List<TrackMarker> markers, double xOffset, double innerTrackWidth, double startTime, double endTime, double topY, double bottomY, double labelY)
+		{
+			if (markers.Count == 0)
+			{
+				return;
+			}
+			double trackDuration = endTime - startTime;
+			const double fontSize = 11.0;
+			string textStyle = $"font-family:verdana;font-size:{fontSize}px;fill:#404040";
+			string labeledLineStyle = "stroke:#606060;stroke-width:1";
+			string unlabeledLineStyle = "stroke:#c0c0c0;stroke-width:1";
+			// Verdana digits at this size are ~0.7 * fontSize wide. Add a gap so adjacent labels don't touch.
+			int maxDigits = markers[markers.Count - 1].label.Length;
+			double minLabelSpacing = maxDigits * fontSize * 0.7 + 6.0;
+			int stride = PickMarkerStride(markers.Count, innerTrackWidth, 10.0);
+			double lastLabelX = double.NegativeInfinity;
+			double lastLineX = double.NegativeInfinity;
+			for (int i = 0; i < markers.Count; i += stride)
+			{
+				double t = markers[i].timestamp - startTime;
+				double x = Math.Round(xOffset + innerTrackWidth * t / trackDuration, 0);
+				bool labeled = x - lastLabelX >= minLabelSpacing;
+				if (!labeled && x - lastLineX < 1)
+				{
+					continue;
+				}
+				string lineStyle = labeled ? labeledLineStyle : unlabeledLineStyle;
+				htmlSection.WriteLine($"<line x1='{x}' y1='{topY}' x2='{x}' y2='{bottomY}' style='{lineStyle}' stroke-dasharray='2,3'/>");
+				lastLineX = x;
+				if (labeled)
+				{
+					htmlSection.WriteLine($"<text x='{x}' y='{labelY}' text-anchor='middle' style='{textStyle}' pointer-events='none'>{markers[i].label}</text>");
+					lastLabelX = x;
+				}
+			}
 		}
 
 		public override HtmlSection WriteSummaryData(bool bWriteHtml, CsvStats csvStats, CsvStats csvStatsUnstripped, bool bWriteSummaryCsv, SummaryTableRowData rowData, string htmlFileName)
@@ -451,6 +589,10 @@ namespace PerfSummaries
 			double endTime = (endEvent != null) ? endEvent.Timestamp : frameTimeStat.total / 1000.0;
 
 			double totalDuration = endTime - startTime;
+			if (totalDuration <= 0.0)
+			{
+				return null;
+			}
 
 			List<RegionEvent> regionEvents = GetRegionEvents(csvStatsUnstripped, startTime, endTime);
 			if ( regionEvents.Count == 0 )
@@ -460,10 +602,13 @@ namespace PerfSummaries
 			}
 
 			// Output HTML
-			string prevCategory = null;
 			if (bWriteHtml)
 			{
-				htmlSection = new HtmlSection(title, bStartCollapsed, MakeSectionId(title));
+				string sectionId = MakeSectionId(title);
+				htmlSection = new HtmlSection(title, bStartCollapsed, sectionId);
+
+				// Add popup javascript
+				htmlSection.WriteLine(regionPopupJavascript);
 
 				double imageWidth = 1425;
 				double headerWidth = 150;
@@ -496,41 +641,52 @@ namespace PerfSummaries
 					}
 				}
 
-				// Sort tracks
 				tracks.Sort();
+				double tracksHeight = ComputeTrackLayout(tracks);
 
-				double imageHeight = tracks.Count * 22;
-				string lineStyle = "stroke:#808080;stroke-width:2";
-				string categoryTextStyle = "font-family:verdana;font-size:12px";
+				List<TrackMarker> frameMarkers = null;
+				if (bShowFrameMarkers)
+				{
+					double frametimeSumSeconds = frameTimeStat.total / 1000.0;
+					if (frametimeSumSeconds < endTime * 0.95)
+					{
+						Console.WriteLine($"Warning: TimingRegionSummary frame markers disabled: frametime sum ({frametimeSumSeconds:0.00}s) is significantly shorter than the region end time ({endTime:0.00}s)");
+					}
+					else
+					{
+						frameMarkers = ComputeFrameMarkers(frameTimeStat, startTime, endTime);
+					}
+				}
+				bool bHasMarkers = frameMarkers != null && frameMarkers.Count > 0;
 
-				List<double> trackWidths = new List<double>();
+				double rightEdgeX = imageWidth - 25;
+				double markerWidth = rightEdgeX - headerWidth;
+				double imageHeight = tracksHeight + (bHasMarkers ? 16 : 0);
 
-				// Check if the file exists in the output directory
 				htmlSection.WriteLine($"<svg version='1.1' xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='{imageWidth}' height='{imageHeight}'>");
 
-				double yOffset = 0;
-				int trackIndex = 0;
-				double innerTrackWidth = imageWidth - 25;
+				// Backgrounds, category labels and separators (under everything)
 				foreach (RegionEventTrack track in tracks)
 				{
-					if (prevCategory != track.category)
-					{
-						if (prevCategory != null)
-						{
-							double lineY = yOffset + 1;
-							htmlSection.WriteLine($"<line x1='{0}' y1='{lineY}' x2='{innerTrackWidth}' y2='{lineY}' style='{lineStyle}' stroke-dasharray='5,5'/>");
-							yOffset += 2;
-						}
-						prevCategory = track.category;
-						htmlSection.WriteLine($"<text x='{0}' y='{yOffset+14}' style='{categoryTextStyle}'>{track.category}</text>");
-					}
-					track.WriteToHtml(htmlSection, headerWidth, yOffset, trackIndex%2==0 ? "#e0e0e0" : "#f0f0f0");
-					yOffset += 20;
-					trackIndex++;
+					track.DrawBackgroundAndHeader(htmlSection, headerWidth, rightEdgeX);
 				}
-				// Draw vertical dashed lines showing the edges of the tracks
-				htmlSection.WriteLine($"<line x1='{headerWidth-1}' y1='{0}' x2='{headerWidth-1}' y2='{imageHeight}' style='{lineStyle}' stroke-dasharray='5,5'/>");
-				htmlSection.WriteLine($"<line x1='{headerWidth+innerTrackWidth-headerWidth}' y1='{0}' x2='{headerWidth+innerTrackWidth-headerWidth}' y2='{imageHeight}' style='{lineStyle}' stroke-dasharray='5,5'/>");
+
+				// Frame marker lines and bottom labels (above backgrounds, under regions)
+				if (bHasMarkers)
+				{
+					DrawMarkers(htmlSection, frameMarkers, headerWidth, markerWidth, startTime, endTime, 0, tracksHeight, tracksHeight + 12);
+				}
+
+				// Region rects and clipped text per track
+				for (int i = 0; i < tracks.Count; i++)
+				{
+					tracks[i].DrawRegions(htmlSection, sectionId + "_t" + i, headerWidth, bHasMarkers);
+				}
+
+				// Vertical dashed lines marking the left and right edges of the track area
+				string edgeStyle = "stroke:#808080;stroke-width:2";
+				htmlSection.WriteLine($"<line x1='{headerWidth-1}' y1='0' x2='{headerWidth-1}' y2='{tracksHeight}' style='{edgeStyle}' stroke-dasharray='5,5'/>");
+				htmlSection.WriteLine($"<line x1='{rightEdgeX}' y1='0' x2='{rightEdgeX}' y2='{tracksHeight}' style='{edgeStyle}' stroke-dasharray='5,5'/>");
 
 				htmlSection.WriteLine("</svg>");
 			}
@@ -589,8 +745,69 @@ namespace PerfSummaries
 		string endEventName;
 		string metricPrefix;
 		bool bShowTimingTable;
+		bool bShowFrameMarkers;
 		bool bFindLast;
 		List<RegionFilterInfo> regionFilters = new List<RegionFilterInfo>();
+
+		// Javascript for timing region popups
+		private static string regionPopupJavascript = @"<script>
+			if (!window.__timingRegionPopupInit) {
+				window.__timingRegionPopupInit = true;
+				var popup = document.createElement('div');
+				popup.id = 'timingRegionPopup';
+				popup.style.cssText = 'display:none;position:absolute;background:white;border:2px solid #333;border-radius:6px;box-shadow:0 4px 20px rgba(0,0,0,0.3);padding:22px;min-width:320px;max-width:80vw;max-height:80vh;overflow:auto;z-index:10000;font-family:verdana;font-size:13px;';
+				popup.innerHTML = '<button id=""timingRegionPopupClose"" aria-label=""Close"" style=""position:absolute;top:4px;right:6px;background:none;border:none;font-size:20px;cursor:pointer;line-height:1;color:#555;padding:2px 6px;"">&times;</button><div style=""word-break:break-all;padding-right:22px;""><span id=""timingRegionPopupName""></span></div><div id=""timingRegionPopupCategoryRow"" style=""margin-top:10px;""><strong>Category:</strong> <span id=""timingRegionPopupCategory""></span></div><div style=""margin-top:10px;""><strong>Duration:</strong> <span id=""timingRegionPopupDuration""></span></div><div id=""timingRegionPopupFrameRow"" style=""margin-top:10px;""><strong id=""timingRegionPopupFrameLabel""></strong> <span id=""timingRegionPopupFrame""></span></div>';
+				document.body.appendChild(popup);
+				var selectedRect = null, selectedFill = null;
+				function clearSelection() {
+					if (selectedRect) { selectedRect.style.fill = selectedFill; selectedRect = null; selectedFill = null; }
+				}
+				function hidePopup() { 
+					popup.style.display = 'none'; clearSelection(); 
+				}
+				document.getElementById('timingRegionPopupClose').addEventListener('click', hidePopup);
+				document.addEventListener('click', function(e) {
+					var el = e.target && e.target.closest ? e.target.closest('.timing-region-rect') : null;
+					if (!el) return;
+					if (el === selectedRect) {
+						hidePopup();
+						return;
+					}
+					clearSelection();
+					selectedRect = el;
+					selectedFill = el.style.fill;
+					el.style.fill = '#ffff00';
+					document.getElementById('timingRegionPopupName').textContent = el.getAttribute('data-trn');
+					document.getElementById('timingRegionPopupDuration').textContent = el.getAttribute('data-trd');
+					var category = el.getAttribute('data-trc') || '';
+					document.getElementById('timingRegionPopupCategory').textContent = category;
+					document.getElementById('timingRegionPopupCategoryRow').style.display = category ? '' : 'none';
+					var frame = el.getAttribute('data-trf') || '';
+					document.getElementById('timingRegionPopupFrameLabel').textContent = frame.indexOf('-') >= 0 ? 'Frames:' : 'Frame:';
+					document.getElementById('timingRegionPopupFrame').textContent = frame;
+					document.getElementById('timingRegionPopupFrameRow').style.display = frame ? '' : 'none';
+					var cursorOffset = 12;
+					popup.style.visibility = 'hidden';
+					popup.style.left = '0px';
+					popup.style.top = '0px';
+					popup.style.display = 'block';
+					var popupWidth = popup.offsetWidth;
+					var scrollX = window.scrollX || window.pageXOffset || 0;
+					var viewportWidth = window.innerWidth;
+					var popupX = e.pageX + cursorOffset;
+					if (popupX + popupWidth > scrollX + viewportWidth - cursorOffset) {
+						popupX = Math.max(scrollX + cursorOffset, e.pageX - popupWidth - cursorOffset);
+					}
+					popup.style.left = popupX + 'px';
+					popup.style.top = (e.pageY + cursorOffset) + 'px';
+					popup.style.visibility = 'visible';
+				});
+				document.addEventListener('keydown', function(e) {
+					if (e.key === 'Escape') hidePopup();
+				});
+			}
+			</script>";
+
 	};
 
 }

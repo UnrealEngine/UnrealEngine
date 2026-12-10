@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_LOW_LEVEL_TESTS
 
@@ -144,19 +145,8 @@ static void TestLockRate(LockType& Mutex, int32 LockTarget, int32 IterationCount
 	}
 }
 
-struct FExternalMutexRateTestParams
-{
-	constexpr static uint8 IsLockedFlag = 1 << 7;
-	constexpr static uint8 MayHaveWaitingLockFlag = 1 << 6;
-};
-
-struct FIntrusiveMutexRateTestParams
-{
-	constexpr static int64 IsLockedFlag = int64(1) << 40;
-	constexpr static int64 MayHaveWaitingLockFlag = int64(1) << 50;
-};
-
-TEST_CASE("Core::Async::MutexLockRate", "[.][Core][Async][Slow]")
+template <typename LockType>
+static void TestLockRate(const ANSICHAR* Name)
 {
 	using namespace UE;
 
@@ -173,76 +163,62 @@ TEST_CASE("Core::Async::MutexLockRate", "[.][Core][Async][Slow]")
 	int32 IterationCount = 16;
 	FParse::Value(FCommandLine::Get(), TEXT("-Iterations="), IterationCount);
 
-	SECTION("WordMutex")
-	{
-		UE_LOGF(LogCore, Display, "FWordMutex");
-		TestLockRate(*MakeUnique<FWordMutex>(), LockTarget, IterationCount);
-	}
-
-	SECTION("Mutex")
-	{
-		UE_LOGF(LogCore, Display, "FMutex");
-		TestLockRate(*MakeUnique<FMutex>(), LockTarget, IterationCount);
-	}
-
-	SECTION("RecursiveMutex")
-	{
-		UE_LOGF(LogCore, Display, "FRecursiveMutex");
-		TestLockRate(*MakeUnique<FRecursiveMutex>(), LockTarget, IterationCount);
-	}
-
-	SECTION("SharedMutex")
-	{
-		UE_LOGF(LogCore, Display, "FSharedMutex");
-		TestLockRate(*MakeUnique<FSharedMutex>(), LockTarget, IterationCount);
-	}
-
-	SECTION("SharedRecursiveMutex")
-	{
-		UE_LOGF(LogCore, Display, "FSharedRecursiveMutex");
-		TestLockRate(*MakeUnique<FSharedRecursiveMutex>(), LockTarget, IterationCount);
-	}
-
-	SECTION("ExternalMutex")
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UE_LOGF(LogCore, Display, "TExternalMutex(uint8)");
-		struct FExternalMutexType
-		{
-			std::atomic<uint8> State;
-			TExternalMutex<FExternalMutexRateTestParams> Mutex{State};
-			void Lock() { Mutex.Lock(); }
-			void Unlock() { Mutex.Unlock(); }
-		};
-		TestLockRate(*MakeUnique<FExternalMutexType>(), LockTarget, IterationCount);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	SECTION("IntrusiveMutex")
-	{
-		UE_LOGF(LogCore, Display, "TIntrusiveMutex(int64)");
-		struct FIntrusiveMutexType
-		{
-			std::atomic<int64> State;
-			void Lock() { TIntrusiveMutex<FIntrusiveMutexRateTestParams>::Lock(State); }
-			void Unlock() { TIntrusiveMutex<FIntrusiveMutexRateTestParams>::Unlock(State); }
-		};
-		TestLockRate(*MakeUnique<FIntrusiveMutexType>(), LockTarget, IterationCount);
-	}
-
-	SECTION("PlatformRecursiveMutex")
-	{
-		UE_LOGF(LogCore, Display, "FPlatformRecursiveMutex");
-		TestLockRate(*MakeUnique<FPlatformRecursiveMutex>(), LockTarget, IterationCount);
-	}
-
-	SECTION("PlatformSharedMutex")
-	{
-		UE_LOGF(LogCore, Display, "FPlatformSharedMutex");
-		TestLockRate(*MakeUnique<FPlatformSharedMutex>(), LockTarget, IterationCount);
-	}
+	UE_LOGF(LogCore, Display, "%s", Name);
+	TestLockRate(*MakeUnique<LockType>(), LockTarget, IterationCount);
 
 	GLog->Flush();
+}
+
+TEST_CASE("Core::Async::MutexLockRate::WordMutex", "[.][Core][Async][Slow]")
+{
+	TestLockRate<FWordMutex>("FWordMutex");
+}
+
+TEST_CASE("Core::Async::MutexLockRate::Mutex", "[.][Core][Async][Slow]")
+{
+	TestLockRate<FMutex>("FMutex");
+}
+
+TEST_CASE("Core::Async::MutexLockRate::RecursiveMutex", "[.][Core][Async][Slow]")
+{
+	TestLockRate<FRecursiveMutex>("FRecursiveMutex");
+}
+
+TEST_CASE("Core::Async::MutexLockRate::SharedMutex", "[.][Core][Async][Slow]")
+{
+	TestLockRate<FSharedMutex>("FSharedMutex");
+}
+
+TEST_CASE("Core::Async::MutexLockRate::SharedRecursiveMutex", "[.][Core][Async][Slow]")
+{
+	TestLockRate<FSharedRecursiveMutex>("FSharedRecursiveMutex");
+}
+
+struct FIntrusiveMutexRateTestParams
+{
+	constexpr static int64 IsLockedFlag = int64(1) << 40;
+	constexpr static int64 MayHaveWaitingLockFlag = int64(1) << 50;
+};
+
+TEST_CASE("Core::Async::MutexLockRate::IntrusiveMutex", "[.][Core][Async][Slow]")
+{
+	struct FIntrusiveMutexType
+	{
+		std::atomic<int64> State = 0;
+		void Lock() { TIntrusiveMutex<FIntrusiveMutexRateTestParams>::Lock(State); }
+		void Unlock() { TIntrusiveMutex<FIntrusiveMutexRateTestParams>::Unlock(State); }
+	};
+	TestLockRate<FIntrusiveMutexType>("TIntrusiveMutex(int64)");
+}
+
+TEST_CASE("Core::Async::MutexLockRate::PlatformRecursiveMutex", "[.][Core][Async][Slow]")
+{
+	TestLockRate<FPlatformRecursiveMutex>("FPlatformRecursiveMutex");
+}
+
+TEST_CASE("Core::Async::MutexLockRate::PlatformSharedMutex", "[.][Core][Async][Slow]")
+{
+	TestLockRate<FPlatformSharedMutex>("FPlatformSharedMutex");
 }
 
 } // UE

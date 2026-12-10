@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -384,6 +385,9 @@ struct FRecastNavMeshTileGenerationDebug
 	uint32 bHeightfieldFromRasterization : 1;
 
 	UPROPERTY(EditAnywhere, Category = Debug)
+	uint32 bHeightfieldFromModifierAreas : 1;
+
+	UPROPERTY(EditAnywhere, Category = Debug)
 	uint32 bHeightfieldPostInclusionBoundsFiltering : 1;
 
 	UPROPERTY(EditAnywhere, Category = Debug)
@@ -567,6 +571,83 @@ struct FNavMeshResolutionParam
 	float AgentMaxStepHeight = 35.f;
 };
 
+/** Per-tile build state tracked by ARecastNavMesh::TileStateGrid. */
+enum class ENavMeshTileBuildState : uint8
+{
+	NotBuilt = 0,		// Tile has not been processed, or was un-processed (e.g. a data chunk detached)
+	Built = 1,			// Tile has been processed - may legitimately have zero geometry ("Built == processed")
+	Disabled = 2,		// Progressive-build feature is disabled
+	OutOfExtent = 3,	// Coord is outside the tracked grid extent
+	// @todo More states will be added in the future
+};
+
+/** Rectangle of tile coords covered by ARecastNavMesh::TileStateGrid. */
+struct FNavMeshTileGridExtent
+{
+	/** Upper bound on Width*Height. Prevents accidental multi-GB allocations from bad bounds or unreasonably small tile sizes. */
+	static constexpr int32 MaxAllowedNum = 1 << 22;
+
+	FIntPoint Origin = FIntPoint::ZeroValue;
+	int32 Width = 0;
+	int32 Height = 0;
+
+	bool Contains(const FIntPoint& Coord) const
+	{
+		return Coord.X >= Origin.X && Coord.X < Origin.X + Width
+			&& Coord.Y >= Origin.Y && Coord.Y < Origin.Y + Height;
+	}
+
+	int32 ToIndex(const FIntPoint& Coord) const
+	{
+		if (!Contains(Coord))
+		{
+			return INDEX_NONE;
+		}
+		const int64 Index = static_cast<int64>(Coord.Y - Origin.Y) * Width + (Coord.X - Origin.X);
+		return Index <= MAX_int32 ? static_cast<int32>(Index) : INDEX_NONE;
+	}
+
+	int32 Num() const
+	{
+		// Use int64 multiplication to avoid silent int32 overflow before clamping.
+		const int64 Count = static_cast<int64>(Width) * static_cast<int64>(Height);
+		return static_cast<int32>(FMath::Clamp<int64>(Count, 0, MAX_int32));
+	}
+
+	/** Build an extent from inclusive tile-coord bounds (e.g. from FRcTileBox). Width/Height are clamped to 0 if MaxCoord < MinCoord. */
+	static FNavMeshTileGridExtent FromInclusiveBounds(int32 XMin, int32 XMax, int32 YMin, int32 YMax)
+	{
+		const int64 W = static_cast<int64>(XMax) - XMin + 1;
+		const int64 H = static_cast<int64>(YMax) - YMin + 1;
+		return FNavMeshTileGridExtent
+		{
+			FIntPoint(XMin, YMin),
+			static_cast<int32>(FMath::Clamp<int64>(W, 0, MAX_int32)),
+			static_cast<int32>(FMath::Clamp<int64>(H, 0, MAX_int32))
+		};
+	}
+
+	bool operator==(const FNavMeshTileGridExtent& Other) const = default;
+};
+
+/** Snapshot of the progressive-build / hybrid-invoker tile state, for the on-screen debug stats panel.
+ *  Filled by ARecastNavMesh::GetAdaptiveBuildStats. All counts are tile counts within the grid extent. */
+struct FAdaptiveNavMeshBuildStats
+{
+	int32 GridTileCount = 0;	// Total tiles in the grid extent (Width * Height).
+	int32 BuiltCount = 0;		// Tiles whose cached state is Built.
+	int32 NotBuiltCount = 0;	// Tiles whose cached state is NotBuilt.
+	int32 FrontierCount = 0;	// NotBuilt tiles queued for the background coverage scan.
+	int32 PendingCount = 0;		// Tiles queued for a build worker (FRecastNavMeshGenerator::PendingDirtyTiles).
+	int32 BuildingCount = 0;	// Tiles with a build task submitted (RunningDirtyTiles; may include unreaped tasks).
+	int32 ActiveCount = 0;		// Tiles inside an invoker's GenerationRadius (ActiveTileSet).
+	int32 FrozenCount = 0;		// Preserved but not active (ExistingTileSet minus ActiveTileSet).
+	int32 DeferredDirtyCount = 0;	// Frozen tiles with a queued geometry change (DeferredDirtyTileSet).
+	int32 InitialScanCursor = 0;	// Linear cursor into the grid extent for the cold-start frontier scan.
+	bool bInitialScanComplete = false;	// True once the cold-start frontier scan has walked the whole extent.
+	bool bPreserveTiles = false;	// True when the generator preserves tiles outside invoker radius.
+};
+
 UCLASS(config=Engine, defaultconfig, hidecategories=(Input,Rendering,Tags,Transformation,Actor,Layers,Replication), notplaceable, MinimalAPI)
 class ARecastNavMesh : public ANavigationData
 {
@@ -663,6 +744,10 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category = Display)
 	uint32 bDrawOnScreenInformation : 1;
 
+	/** Color every tile in TileGridExtent by its ENavMeshTileBuildState (requires bEnableProgressiveBuild). */
+	UPROPERTY(EditAnywhere, Category = Display, config, meta = (editcondition = "bEnableProgressiveBuild"))
+	uint32 bDrawTileStateGrid : 1;
+
 	/** if true, show currently rebuilding tiles differently when visualizing */
 	UPROPERTY(config)
 	uint32 bDistinctlyDrawTilesBeingBuilt:1;
@@ -700,6 +785,35 @@ class ARecastNavMesh : public ANavigationData
 	 *  Changing this property requires a navmesh rebuild to fully benefit from the change. */
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
 	uint32 bMinimizeLinkPoolSize:1;
+
+	/** Experimental: enables the progressive tile-build feature set.
+	 *  When false, foundation data (TileStateGrid, TileGridExtent) is not maintained and dependent features do not run.
+	 *  Startup-only: this flag is read during navmesh/generator initialization. Toggling at runtime is not supported -
+	 *  the cache stays empty until the next bounds-change path triggers a rebuild of the grid extent.
+	 *  Default false. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
+	uint32 bEnableProgressiveBuild:1;
+
+	/** Experimental background coverage scan: max coverage tile injections per tick (0 disables injection). Active only when
+	 *  bEnableProgressiveBuild is on together with invoker mode and bPreserveTilesOutsideInvokerRadius. Default 16. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="1024"))
+	int32 MaxCoverageTilesPerTick = 16;
+
+	/** Experimental background coverage scan: cold-start initial frontier-scan slice size, in tiles examined per tick (0 disables the
+	 *  cold-start scan). Only the one-time initial scan reads this; the steady-state drain is capped by
+	 *  MaxCoverageTilesPerTick. Default 256. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="65536"))
+	int32 MaxCoverageInitialScanTilesPerTick = 256;
+
+	/** Experimental background coverage scan: while at least this many tiles are already pending build, coverage skips
+	 *  injecting (0 stops it). Higher values also raise per-tick ReAddTiles rebuild/sort cost. Default 64. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="65536"))
+	int32 CoveragePendingBacklogLimit = 64;
+
+	/** Experimental background coverage scan: max tile-pool usage fraction for coverage. While pool usage is at/above this fraction,
+	 *  coverage is skipped each tick, reserving the remainder for invoker-driven essential builds. Default 0.9 (reserve top 10%). */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0.0", ClampMax="1.0"))
+	float CoveragePoolMaxUsageFraction = 0.9f;
 
 	/**
 	 * Note that we are not using _DEPRECATED on the following deprecated properties
@@ -835,7 +949,16 @@ class ARecastNavMesh : public ANavigationData
 	uint32 bIsWorldPartitioned : 1;
 
 	/** Experimental: if set, navlinks will be automatically generated.
-	 * @see FNavLinkGenerationJumpConfig */ 
+	 * @see FNavLinkGenerationJumpConfig
+	 *
+	 * Limitation with DynamicModifiersOnly runtime generation:
+	 * Navlink positions and landing zones are computed correctly during the initial full build.
+	 * However, during subsequent modifier updates, trajectory collision filtering only has access
+	 * to ground-surface geometry. Solid obstacles above the floor (walls, ceilings) are not
+	 * retained in the tile cache and will not block link trajectories, potentially producing
+	 * links that pass through walls or under ceilings.
+	 * Use Dynamic generation if full navlink trajectory collision fidelity is required.
+	 * @see ERuntimeGenerationType::DynamicModifiersOnly */
 	UPROPERTY(EditAnywhere, Category=Generation, config)
 	uint32 bGenerateNavLinks : 1;
 	
@@ -1103,6 +1226,9 @@ protected:
 	NAVIGATIONSYSTEM_API virtual void OnUnregistered() override;
 
 public:
+	NAVIGATIONSYSTEM_API void RegisterExistingTile(const FIntPoint& TileCoord);
+	NAVIGATIONSYSTEM_API void UnregisterExistingTile(const FIntPoint& TileCoord);
+
 	/** Get the CellSize for the given resolution. */
 	float GetCellSize(const ENavigationDataResolution Resolution) const { return NavMeshResolutionParams[(uint8)Resolution].CellSize; }
 
@@ -1137,6 +1263,11 @@ public:
 	/** Returns bounding box for a given navmesh tile. */
 	NAVIGATIONSYSTEM_API FBox GetNavMeshTileBounds(FNavTileRef TileRef) const;
 
+	/** Returns world-space bounds for any tile coord by computing XY analytically from dtNavMeshParams
+	 *  (no tile data required - works even when no geometry has been built at that coord).
+	 *  Z range is approximate: derived from params::orig[1] + walkableHeight, not actual geometry. */
+	NAVIGATIONSYSTEM_API FBox GetNavMeshTileBoundsFromCoord(const FIntPoint& Coord) const;
+
 	/** Retrieves XY coordinates of tile specified by index */
 	UE_DEPRECATED(5.5, "Use the version of this function that takes a FNavTileRef instead.")
 	NAVIGATIONSYSTEM_API bool GetNavMeshTileXY(int32 TileIndex, int32& OutX, int32& OutY, int32& Layer) const;
@@ -1168,6 +1299,12 @@ public:
 	NAVIGATIONSYSTEM_API int32 GetNavMeshTilesCount() const;
 	/** Returns the number of tiles that have active data (header and dataSize > 0). Unlike GetNavMeshTilesCount, this counts actual populated tiles rather than pool capacity. */
 	NAVIGATIONSYSTEM_API int32 GetNumActiveTiles() const;
+
+	/** Returns the lifetime total of tiles passed to OnNavMeshTilesUpdated on this navmesh. */
+	uint64 GetTotalUpdatedTilesCount() const
+	{
+		return TotalUpdatedTilesCount;
+	}
 
 	/** Retrieves all tiles in this navmesh */
 	NAVIGATIONSYSTEM_API void GetAllNavMeshTiles(TArray<FNavTileRef>& OutRefs) const;
@@ -1259,6 +1396,82 @@ public:
 	NAVIGATIONSYSTEM_API void UpdateNavMeshDrawing();
 
 	//----------------------------------------------------------------------//
+	// Tile build-state cache
+	//----------------------------------------------------------------------//
+
+	/** Returns the cached build state for a tile coord. Returns Disabled when progressive build
+	 *  is off, OutOfExtent when the coord is outside the tracked grid. Game-thread only. */
+	NAVIGATIONSYSTEM_API ENavMeshTileBuildState GetTileBuildState(const FIntPoint& Coord) const;
+
+	/** Sets the cached build state for a tile coord. No-op when the coord is outside the current grid extent. Game-thread only. */
+	NAVIGATIONSYSTEM_API void SetTileBuildState(const FIntPoint& Coord, ENavMeshTileBuildState State);
+
+	/** Rectangle of tile coords covered by the state grid. */
+	const FNavMeshTileGridExtent& GetTileGridExtent() const { return TileGridExtent; }
+
+	/** True when Coord is inside the current grid extent. Useful to distinguish "not in grid" from "in grid, NotBuilt". */
+	bool IsTileCoordInGrid(const FIntPoint& Coord) const { return TileGridExtent.Contains(Coord); }
+
+	/** Returns the set of NotBuilt tile coords currently queued for background coverage scan. Game-thread only. */
+	const TSet<FIntPoint>& GetCoverageFrontier() const { return CoverageFrontier; }
+
+	/** Fills OutStats with a snapshot of the progressive-build / hybrid-invoker tile state for the debug panel.
+	 *  Returns false (and leaves OutStats default) when progressive build is off or there is no runtime generator.
+	 *  Game-thread only. */
+	NAVIGATIONSYSTEM_API bool GetAdaptiveBuildStats(FAdaptiveNavMeshBuildStats& OutStats) const;
+
+	/** Replaces the grid extent; reallocates the grid and back-fills the build state by walking the live dtNavMesh
+	 *  (the source of truth). Game-thread only. */
+	NAVIGATIONSYSTEM_API void UpdateTileStateGridExtent(const FNavMeshTileGridExtent& NewExtent);
+
+	/** Clears all cached build state and the grid extent. Called when the underlying dtNavMesh is released. Game-thread only. */
+	NAVIGATIONSYSTEM_API void ResetTileStateGrid();
+
+private:
+	/** Same as ResetTileStateGrid but without the game-thread assertion.
+	 *  Use only on code paths where exclusive access to this object is already established by other means
+	 *  (e.g. the linker mutex held during Serialize-load on FPImplRecastNavMesh::ReleaseDetourNavMesh).
+	 *  See ReleaseDetourNavMesh for the audited list of callers. */
+	void ResetTileStateGridInternal();
+
+	/** True if any of Coord's 4-connected neighbors is Built.
+	 *  Game-thread only. */
+	bool HasBuiltNeighbor(const FIntPoint& Coord) const;
+
+	/** Add or remove a coord to/from CoverageFrontier. Add also appends to CoverageFrontierQueue on a genuinely-new
+	 *  insertion, keeping the tiles in the order they were added so the drain reads them in that order. */
+	void AddToCoverageFrontier(const FIntPoint& Coord, const TCHAR* Reason);
+	void RemoveFromCoverageFrontier(const FIntPoint& Coord, const TCHAR* Reason);
+
+	/** Rebuild CoverageFrontierQueue with only the tiles still in the frontier (in order), dropping read entries and
+	 *  gaps from removed tiles, so it can't grow past the live frontier size. Game-thread only. */
+	void CompactCoverageFrontierQueue();
+
+	/** Invoker/seed positions are measured in a navmesh-relative frame as (NavMeshOrigin - WorldLocation). */
+	static FVector ToNavMeshRelativeLocation(const FVector& NavMeshOrigin, const FVector& WorldLocation)
+	{
+		return NavMeshOrigin - WorldLocation;
+	}
+
+	/** Squared 2D distance from tile (TileX,TileY)'s center to a navmesh-relative location (see ToNavMeshRelativeLocation).
+	 *  TileSizeInWorldUnits is Config.GetTileSizeUU(). */
+	static FVector::FReal TileCenterToRelativeLocationDistanceSquared(
+		const FVector& NavMeshRelativeLocation, int32 TileX, int32 TileY, FVector::FReal TileSizeInWorldUnits)
+	{
+		const FVector TileCenter(static_cast<FVector::FReal>(TileX) * TileSizeInWorldUnits + TileSizeInWorldUnits / 2,
+			static_cast<FVector::FReal>(TileY) * TileSizeInWorldUnits + TileSizeInWorldUnits / 2, 0.);
+
+		return (NavMeshRelativeLocation - TileCenter).SizeSquared2D();
+	}
+
+public:
+
+#if !UE_BUILD_SHIPPING
+	/** Walks every coord in TileGridExtent and reports any disagreement with dtNavMesh::getTileCountAt. Diagnostics only. */
+	NAVIGATIONSYSTEM_API void ValidateTileStateGrid(FOutputDevice& Out) const;
+#endif
+
+	//----------------------------------------------------------------------//
 	// Utilities
 	//----------------------------------------------------------------------//
 	NAVIGATIONSYSTEM_API virtual void OnNavAreaChanged() override;
@@ -1335,9 +1548,11 @@ public:
 
 	NAVIGATIONSYSTEM_API FColor GetAreaIDColor(uint8 AreaID) const;
 
-	/** Finds the polygons along the navigation graph that touch the specified circle. */
+	UE_DEPRECATED(5.9, "Use the FindPolysAroundCircleReal instead.")
 	NAVIGATIONSYSTEM_API bool FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FSharedConstNavQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<float>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
-	
+	/** Finds the polygons along the navigation graph that touch the specified circle. */
+	NAVIGATIONSYSTEM_API bool FindPolysAroundCircleReal(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FSharedConstNavQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<FVector::FReal>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
+
 	/** Returns nearest navmesh polygon to Loc, or INVALID_NAVNODEREF if Loc is not on the navmesh. */
 	NAVIGATIONSYSTEM_API NavNodeRef FindNearestPoly(FVector const& Loc, FVector const& Extent, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const;
 
@@ -1409,7 +1624,7 @@ public:
 	 *		it measured distance between middles of portal edges, do you might want to 
 	 *		add an extra margin to PathingDistance */
 	NAVIGATIONSYSTEM_API bool GetPolysWithinPathingDistance(FVector const& StartLoc, const FVector::FReal PathingDistance, TArray<NavNodeRef>& FoundPolys,
-		FSharedConstNavQueryFilter Filter = nullptr, const UObject* Querier = nullptr, FRecastDebugPathfindingData* DebugData = nullptr) const;
+		FSharedConstNavQueryFilter Filter = nullptr, const UObject* Querier = nullptr, FRecastDebugPathfindingData* DebugData = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<FVector::FReal>* OutPolysCost = nullptr) const;
 
 	/** Filters nav polys in PolyRefs with Filter */
 	NAVIGATIONSYSTEM_API bool FilterPolys(TArray<NavNodeRef>& PolyRefs, const FRecastQueryFilter* Filter, const UObject* Querier = NULL) const;
@@ -1569,6 +1784,9 @@ private:
 	/** Check if navmesh is defined (either built/streamed or recognized as empty tile by generator) in given tile */
 	bool HasCompleteDataInTile(const int32 TileX, const int32 TileY) const;
 
+	/** Removes a tile from DeferredDirtyTileSet. Returns true if the tile was deferred dirty. */
+	bool RemoveDeferredDirtyTile(const FIntPoint& TileCoord);
+
 protected:
 	// retrieves RecastNavMeshImpl
 	FPImplRecastNavMesh* GetRecastNavMeshImpl() { return RecastNavMeshImpl; }
@@ -1595,7 +1813,10 @@ private:
 
 	/** NavMesh versioning. */
 	uint32 NavMeshVersion;
-	
+
+	/** Set once UpdateActiveTiles has warned about an invoker radius over the TileNumberHardLimit cap, so the warning fires once per navmesh. */
+	bool bHasLoggedInvokerRadiusClamp = false;
+
 	/** 
 	 * This is a pimpl-style arrangement used to tightly hide the Recast internals from the rest of the engine.
 	 * Using this class should *not* require the inclusion of the private RecastNavMesh.h
@@ -1603,7 +1824,27 @@ private:
 	 *	@TODO since it's no secret we're using recast there's no point in having separate implementation class. FPImplRecastNavMesh should be merged into ARecastNavMesh
 	 */
 	FPImplRecastNavMesh* RecastNavMeshImpl;
-	
+
+	/** Tile-coord rectangle covered by TileStateGrid. Set by the generator's UpdateNavigationBounds path. */
+	FNavMeshTileGridExtent TileGridExtent;
+
+	/** Dense per-tile build-state cache (one ENavMeshTileBuildState per tile in TileGridExtent).
+	 *  Tracks whether dtNavMesh::getTileCountAt(X,Y) > 0 for coords inside TileGridExtent. Game-thread only. */
+	TArray<uint8> TileStateGrid;
+
+	/** Background coverage scan frontier: NotBuilt tiles next to a Built tile, waiting to be built. This set is the source
+	 *  of truth for which tiles are in the frontier (CoverageFrontierQueue just holds their order); maintained at the
+	 *  SetTileBuildState chokepoint and drained by RunCoverageScan. Game-thread only; cleared with the grid; not saved. */
+	TSet<FIntPoint> CoverageFrontier;
+
+	/** Frontier tiles in insertion order: the drain pops from the front, so the built area expands as a ring with no
+	 *  per-tick sort. May hold dead/duplicate slots (harmless - injection clears set membership); CompactCoverageFrontierQueue reclaims them. */
+	TArray<FIntPoint> CoverageFrontierQueue;
+	int32 CoverageFrontierQueueReadIndex = 0;
+
+	/** Lifetime total of tiles passed to OnNavMeshTilesUpdated. Cheap churn indicator; never reset. */
+	uint64 TotalUpdatedTilesCount = 0;
+
 #if RECAST_ASYNC_REBUILDING
 	/** batch query counter */
 	mutable int32 BatchQueryCounter;

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlayLevel.h"
+#include "Editor/EditorEngineDelegates.h"
+#include "PlaySessionUrlOptions.h"
+#include "HAL/FileManager.h"
 #include "CoreMinimal.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -433,8 +437,12 @@ void UEditorEngine::EndPlayMap()
 				// Clear RF_Standalone flag from objects in the levels used for PIE so they get cleaned up.
 				Object->ClearFlags(RF_Standalone);
 			}
-			// Close any asset editors that are currently editing this object
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(Object);
+			// Close any asset editors that are currently editing this object.
+			// The subsystem can be null if EndPlayMap runs during editor shutdown while PIE is still active.
+			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+			{
+				AssetEditorSubsystem->CloseAllEditorsForAsset(Object);
+			}
 		}
 	}
 
@@ -984,6 +992,17 @@ void UEditorEngine::PlayMap(const FVector* StartLocation, const FRotator* StartR
 
 void UEditorEngine::RequestPlaySession(const FRequestPlaySessionParams& InParams)
 {
+	if (InParams.SessionDestination != EPlaySessionDestinationType::Launcher)
+	{
+		TArray<FString> SessionUrlOptions;
+		FText UrlOptionsError;
+		if (!UE::PlaySession::ParseUrlOptions(InParams.AdditionalUrlOptions, SessionUrlOptions, UrlOptionsError))
+		{
+			UE_LOGF(LogPlayLevel, Warning, "Cannot queue play session: %ls", *UrlOptionsError.ToString());
+			return;
+		}
+	}
+
 	// Store our Request to be operated on next Tick.
 	PlaySessionRequest = InParams;
 
@@ -1013,7 +1032,7 @@ void UEditorEngine::RequestPlaySession(const FRequestPlaySessionParams& InParams
 
 void UEditorEngine::CancelRequestPlaySession()
 {
-	FEditorDelegates::CancelPIE.Broadcast();
+	UE::Editor::PIE::OnCancel.Broadcast();
 	PlaySessionRequest.Reset();
 	PlayInEditorSessionInfo.Reset();
 }
@@ -1171,8 +1190,8 @@ void UEditorEngine::StartQueuedPlaySessionRequestImpl()
 		// More than one client will spawn a second process.		
 		bIsSeparateProcess |= NumClients > 1;
 
-		// If they want to run anyone as a client, a dedicated server is started in a separate process.
-		bIsSeparateProcess |= NetMode == EPlayNetMode::PIE_Client;
+		// If they want to run anyone as a client, or asked for a separate server, a dedicated server is started in a separate process.
+		bIsSeparateProcess |= NetMode == EPlayNetMode::PIE_Client || EditorPlaySettings->bLaunchSeparateServer;
 	}
 
 	if (bIsSeparateProcess && !SaveMapsForPlaySession())
@@ -1220,6 +1239,13 @@ void UEditorEngine::EndPlayOnLocalPc( )
 				FPlatformProcess::TerminateProc(PlayOnLocalPCSessions[i].ProcessHandle);
 			}
 			PlayOnLocalPCSessions[i].ProcessHandle.Reset();
+		}
+		if (!PlayOnLocalPCSessions[i].ServerReadyFilename.IsEmpty())
+		{
+			const bool bRequireExists = false;
+			const bool bEvenReadOnly = true;
+			const bool bQuiet = true;
+			IFileManager::Get().Delete(*PlayOnLocalPCSessions[i].ServerReadyFilename, bRequireExists, bEvenReadOnly, bQuiet);
 		}
 	}
 
@@ -2518,9 +2544,19 @@ void UEditorEngine::FocusNextPIEWorld(UWorld *CurrentPieWorld, bool previous)
 		}
 	}
 }
+
+const ULevelEditorPlaySettings* UEditorEngine::GetPlaySessionSettings() const
+{
+	if (PlayInEditorSessionInfo.IsSet() && PlayInEditorSessionInfo->OriginalRequestParams.EditorPlaySettings)
+	{
+		return PlayInEditorSessionInfo->OriginalRequestParams.EditorPlaySettings;
+	}
+	return GetDefault<ULevelEditorPlaySettings>();
+}
+
 void UEditorEngine::ResetPIEAudioSetting(UWorld *CurrentPieWorld)
 {
-	ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
+	const ULevelEditorPlaySettings* PlayInSettings = GetPlaySessionSettings();
 	if (!PlayInSettings->EnableGameSound)
 	{
 		if (FAudioDevice* AudioDevice = CurrentPieWorld->GetAudioDeviceRaw())
@@ -2563,6 +2599,7 @@ void UEditorEngine::RemapGamepadControllerIdForPIE(class UGameViewportClient* In
 {
 	// Increment the controller id if we are the focused window, and RouteGamepadToSecondWindow is true (and we are running multiple clients).
 	// This cause the focused window to NOT handle the input, decrement controllerID, and pass it to the next window.
+	// Reads the Editor Preferences, like UGameViewportClient::InputKey and InputAxis, which forward the input to the next window.
 	const ULevelEditorPlaySettings* PlayInSettings = GetDefault<ULevelEditorPlaySettings>();
 	const bool CanRouteGamepadToSecondWindow = [&PlayInSettings]{ bool RouteGamepadToSecondWindow(false); return (PlayInSettings->GetRouteGamepadToSecondWindow(RouteGamepadToSecondWindow) && RouteGamepadToSecondWindow); }();
 	const bool CanRunUnderOneProcess = [&PlayInSettings]{ bool RunUnderOneProcess(false); return (PlayInSettings->GetRunUnderOneProcess(RunUnderOneProcess) && RunUnderOneProcess); }();
@@ -2988,7 +3025,24 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	FEditorDelegates::PostPIEStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+	UE::Editor::PIE::OnPostStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+}
+
+namespace
+{
+	void ReportPIEStartupFailure(const FText& FailureReason)
+	{
+		UE::Editor::PIE::OnStartupFailed.Broadcast(FailureReason);
+		UE_LOGF(LogPlayLevel, Warning, "Play-In-Editor startup failed: %ls", *FailureReason.ToString());
+
+		FNotificationInfo Info(FailureReason);
+		Info.ExpireDuration = 10.0f;
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+	}
 }
 
 /** Creates an GameInstance with the given settings. A window is created if this isn't a server. */
@@ -3015,7 +3069,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 	const FGameInstancePIEResult InitializeResult = GameInstance->InitializeForPlayInEditor(InPIEInstanceIndex, InPIEParameters);
 	if (!InitializeResult.IsSuccess())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, InitializeResult.FailureReason);
+		ReportPIEStartupFailure(InitializeResult.FailureReason);
 		FEditorDelegates::EndPIE.Broadcast(InPIEParameters.bSimulateInEditor);
 		FNavigationSystem::OnPIEEnd(*EditorWorld);
 
@@ -3044,8 +3098,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 		ViewportClient = NewObject<UGameViewportClient>(this, GameViewportClientClass);
 		ViewportClient->Init(*PieWorldContext, GameInstance);
 
-		ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
-		ViewportClient->EngineShowFlags.SetServerDrawDebug(PlayInSettings->ShowServerDebugDrawingByDefault());
+		ViewportClient->EngineShowFlags.SetServerDrawDebug(InParams.EditorPlaySettings->ShowServerDebugDrawingByDefault());
 
 		const bool bUseMouseForTouch = InParams.EditorPlaySettings->UseMouseForTouch || GetDefault<UInputSettings>()->bUseMouseForTouch; 
 		FSlateApplication::Get().SetGameIsFakingTouchEvents(bUseMouseForTouch);
@@ -3110,7 +3163,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 		NewLocalPlayer = ViewportClient->SetupInitialLocalPlayer(Error);
 		if (!NewLocalPlayer)
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("UnrealEd", "Error_CouldntSpawnPlayer", "Couldn't spawn player: {0}"), FText::FromString(Error)));
+			ReportPIEStartupFailure(FText::Format(NSLOCTEXT("UnrealEd", "Error_CouldntSpawnPlayer", "Couldn't spawn player: {0}"), FText::FromString(Error)));
 			// go back to using the real world as GWorld
 			RestoreEditorWorld(EditorWorld);
 			EndPlayMap();
@@ -3164,7 +3217,8 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 			FAudioDeviceParams DeviceParams = AudioDeviceManager->GetDefaultParamsForNewWorld();
 			DeviceParams.Scope = EAudioDeviceScope::Unique;
 			DeviceParams.AssociatedWorld = PlayWorld;
-			DeviceParams.bIsNonRealtime = true;
+			// Non-realtime PIE is used for offline captures such as Movie Render Queue, which need a repeatable render
+			DeviceParams.RenderMode = Audio::EDeviceRenderMode::Deterministic;
 			// For NRT rendering, don't need a large buffer and don't need to double buffer
 			DeviceParams.BufferSizeOverride = 32;
 			DeviceParams.NumBuffersOverride = 2;
@@ -3197,12 +3251,14 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 	FGameInstancePIEResult StartResult = FGameInstancePIEResult::Success();
 	{
 		FTemporaryPlayInEditorIDOverride OverrideIDHelper(InPIEInstanceIndex);
-		StartResult = GameInstance->StartPlayInEditorGameInstance(NewLocalPlayer, InPIEParameters);
+		FGameInstancePIEParameters StartupParameters = InPIEParameters;
+		StartupParameters.AdditionalUrlOptions = InParams.AdditionalUrlOptions;
+		StartResult = GameInstance->StartPlayInEditorGameInstance(NewLocalPlayer, StartupParameters);
 	}
 
 	if (!StartResult.IsSuccess())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, StartResult.FailureReason);
+		ReportPIEStartupFailure(StartResult.FailureReason);
 		RestoreEditorWorld(EditorWorld);
 		EndPlayMap();
 		return nullptr;

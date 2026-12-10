@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "NodeTestGraphBuilder.h"
 #include "HarmonixMetasound/DataTypes/MidiStepSequence.h"
 #include "HarmonixMetasound/DataTypes/MidiStream.h"
@@ -15,6 +16,10 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		FStepSequencePlayerNoStuckNotesOnTransposeTest,
 		"Harmonix.Metasound.Nodes.StepSequencePlayerNode.NoStuckNotesOnTranspose",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FStepSequencePlayerNoStuckNotesOnTransposeTest,
+		"Harmonix.Metasound.Nodes.StepSequencePlayerNode.NoStuckNotesOnTranspose",
+		"[MustPass]")
 		bool FStepSequencePlayerNoStuckNotesOnTransposeTest::RunTest(const FString&)
 	{
 		using namespace HarmonixMetasound::Nodes::StepSequencePlayer;
@@ -117,6 +122,10 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		FStepSequencePlayerEnabledAndLooping,
 		"Harmonix.Metasound.Nodes.StepSequencePlayerNode.StepSequencePlayerEnabledAndLooping",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FStepSequencePlayerEnabledAndLooping,
+		"Harmonix.Metasound.Nodes.StepSequencePlayerNode.StepSequencePlayerEnabledAndLooping",
+		"[MustPass]")
 		bool FStepSequencePlayerEnabledAndLooping::RunTest(const FString&)
 	{
 		using namespace HarmonixMetasound::Nodes::StepSequencePlayer;

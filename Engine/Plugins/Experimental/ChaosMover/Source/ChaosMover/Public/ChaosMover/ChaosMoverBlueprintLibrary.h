@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,10 +8,12 @@
 
 #include "ChaosMoverBlueprintLibrary.generated.h"
 
+#define UE_API CHAOSMOVER_API
+
 class UMoverComponent;
 
-UCLASS()
-class CHAOSMOVER_API UChaosMoverBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UChaosMoverBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -22,7 +25,7 @@ public:
 	// Returns false if they are embedded in the input cmd (PreSim detection; client-authoritative, co-op path).
 	// IMPORTANT: when true, BP must detect conditions from GetLastInputCmd() in PostSim, NOT from the PreSim input.
 	UFUNCTION(BlueprintPure, Category = "ChaosMover|Networking")
-	static bool IsNetworkingMovesWithSimActions();
+	static UE_API bool IsNetworkingMovesWithSimActions();
 
 	// Returns true if instant movement effects queued via QueueInstantMovementEffect are networked via the
 	// sim action system (Proposed style: all roles independently detect from GetLastInputCmd() in PostSim;
@@ -30,7 +33,7 @@ public:
 	// Returns false if they are embedded in the input cmd (PreSim detection; client-authoritative, co-op path).
 	// IMPORTANT: when true, BP must detect conditions from GetLastInputCmd() in PostSim, NOT from the PreSim input.
 	UFUNCTION(BlueprintPure, Category = "ChaosMover|Networking")
-	static bool IsNetworkingInstantMovementEffectsWithSimActions();
+	static UE_API bool IsNetworkingInstantMovementEffectsWithSimActions();
 
 	/**
 	 * Server-only. Enqueues a layered move as an authoritative sim action, replicating it to clients
@@ -42,7 +45,7 @@ public:
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "ChaosMover|Networking",
 		meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false",
 		        DisplayName = "Queue Layered Move (Authority)", DefaultToSelf = "MoverComponent"))
-	static void K2_QueueLayeredMove_Authority(UMoverComponent* MoverComponent, UPARAM(DisplayName = "Layered Move") const int32& MoveAsRawData);
+	static UE_API void K2_QueueLayeredMove_Authority(UMoverComponent* MoverComponent, UPARAM(DisplayName = "Layered Move") const int32& MoveAsRawData);
 	DECLARE_FUNCTION(execK2_QueueLayeredMove_Authority);
 
 	/**
@@ -53,7 +56,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ChaosMover|Networking",
 		meta = (DefaultToSelf = "MoverComponent"))
-	static void QueueLayeredMoveInstance_Authority(UMoverComponent* MoverComponent,
+	static UE_API void QueueLayeredMoveInstance_Authority(UMoverComponent* MoverComponent,
 		TSubclassOf<ULayeredMoveLogic> MoveLogicClass,
 		UPARAM(ref) FLayeredMoveInstancedData& InstancedData);
 
@@ -67,7 +70,7 @@ public:
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "ChaosMover|Networking",
 		meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false",
 		        DisplayName = "Queue Instant Movement Effect (Authority)", DefaultToSelf = "MoverComponent"))
-	static void K2_QueueInstantMovementEffect_Authority(UMoverComponent* MoverComponent, UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
+	static UE_API void K2_QueueInstantMovementEffect_Authority(UMoverComponent* MoverComponent, UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
 	DECLARE_FUNCTION(execK2_QueueInstantMovementEffect_Authority);
 
 	/**
@@ -83,7 +86,7 @@ public:
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "ChaosMover|Networking",
 		meta = (CustomStructureParam = "MoveAsRawData", AllowAbstract = "false",
 		        DisplayName = "Schedule Layered Move (Authority)", DefaultToSelf = "MoverComponent"))
-	static void K2_ScheduleLayeredMove_Authority(UMoverComponent* MoverComponent, UPARAM(DisplayName = "Layered Move") const int32& MoveAsRawData);
+	static UE_API void K2_ScheduleLayeredMove_Authority(UMoverComponent* MoverComponent, UPARAM(DisplayName = "Layered Move") const int32& MoveAsRawData);
 	DECLARE_FUNCTION(execK2_ScheduleLayeredMove_Authority);
 
 	/**
@@ -95,7 +98,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ChaosMover|Networking",
 		meta = (DefaultToSelf = "MoverComponent"))
-	static void ScheduleLayeredMoveInstance_Authority(UMoverComponent* MoverComponent,
+	static UE_API void ScheduleLayeredMoveInstance_Authority(UMoverComponent* MoverComponent,
 		TSubclassOf<ULayeredMoveLogic> MoveLogicClass,
 		UPARAM(ref) FLayeredMoveInstancedData& InstancedData);
 
@@ -111,6 +114,8 @@ public:
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "ChaosMover|Networking",
 		meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false",
 		        DisplayName = "Schedule Instant Movement Effect (Authority)", DefaultToSelf = "MoverComponent"))
-	static void K2_ScheduleInstantMovementEffect_Authority(UMoverComponent* MoverComponent, UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
+	static UE_API void K2_ScheduleInstantMovementEffect_Authority(UMoverComponent* MoverComponent, UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
 	DECLARE_FUNCTION(execK2_ScheduleInstantMovementEffect_Authority);
 };
+
+#undef UE_API

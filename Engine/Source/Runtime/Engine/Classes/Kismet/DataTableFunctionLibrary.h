@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "UObject/ScriptMacros.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Engine/DataTable.h"
+#include "Engine/CurveTable.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "DataTableFunctionLibrary.generated.h"
 
@@ -58,6 +60,14 @@ class UDataTableFunctionLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DataTable")
 	static ENGINE_API bool AddSimpleCurveToTable(UCurveTable* CurveTable, FName RowName);
+
+	/**
+	 * Returns the curve storage mode of a curve table.
+	 * @param CurveTable The Curve Table to query.
+	 * @return Whether the table stores simple curves, rich curves, or is empty; Empty for a null table.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "DataTable")
+	static ENGINE_API ECurveTableMode GetCurveTableMode(const UCurveTable* CurveTable);
 
 	/**
 	 * Returns the names of the rows in the curve table.

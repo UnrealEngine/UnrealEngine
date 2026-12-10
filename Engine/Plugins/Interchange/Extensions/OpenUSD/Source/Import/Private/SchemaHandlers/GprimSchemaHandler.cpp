@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if USE_USD_SDK
 
@@ -165,7 +166,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 	void ConvertMeshNode(
 		const UE::FUsdPrim& MeshPrim,
-		bool bIsSkinnedMesh,
+		bool bAllowSkinning,
 		bool bIsPrimitiveShape,
 		bool bIsAnimated,
 		UInterchangeMeshNode* MeshNode,
@@ -184,6 +185,8 @@ namespace UE::GeomGprimSchemaHandler::Private
 		const FString PrimPath = MeshPrim.GetPrimPath().GetString();
 		const FString NodeName{MeshPrim.GetName().ToString()};
 
+		const bool bPrimHasBoundSkeleton = Info.BoundSkeletonPrimPath && !Info.BoundSkeletonPrimPath->IsEmpty();
+
 		FString PayloadKey = PrimPath;
 		if (Info.bInsideLODVariant)
 		{
@@ -195,7 +198,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 			// In theory a Skinned Mesh needs Joint influences and weights information provided,
 			// However, there does not seem to be a ruleset against a Primitive Shape having SkelBindingAPI set.
 			// Which means, that on a theoretical level there could be such a scenario.
-			ensureMsgf(!bIsSkinnedMesh, TEXT("Unexpected scenario: Primitive Shape is skinned."));
+			ensureMsgf(!bAllowSkinning || !bPrimHasBoundSkeleton, TEXT("Unexpected scenario: Primitive Shape is skinned."));
 
 			// For Primitive Shapes we add PrimitiveShapePrefix for the PayLoadKey,
 			// in order to be able to identify the PrimitiveShape in the PayloadData acquisition phase,
@@ -203,25 +206,43 @@ namespace UE::GeomGprimSchemaHandler::Private
 			PayloadKey = PrimitiveShapePrefix + PayloadKey;
 		}
 
-		if (bIsSkinnedMesh && !bIsPrimitiveShape)
+		// Create morph target nodes
+		// 
+		// On legacy we only supported MorphTargets on fully skinned meshes, but Interchange can handle
+		// "morph targets on static meshes" by converting them to skeletals, so we may as well try to check
+		// blend shapes on meshes without a skeleton bound also
+		//
+		// We won't do that for animated meshes though, letting them fall back to geometry caches instead
+		// (realistically we shouldn't really expect blend shapes on animated mesh data anyway)
+		bool bAddedTraversalInfo = false;
+		if (bAllowSkinning && !bIsPrimitiveShape && !bIsAnimated)
 		{
-			MeshNode->SetSkinnedMesh(true);
-			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::SKELETAL);
-			if (Info.BoundSkeletonPrimPath && !Info.BoundSkeletonPrimPath->IsEmpty() && MeshNode->GetSkeletonDependeciesCount() == 0)
-			{
-				MeshNode->SetSkeletonDependencyUid(MakeRootBoneNodeUid(*Info.BoundSkeletonPrimPath));
-			}
-
 			CreateMorphTargetNodes(MeshPrim, *MeshNode, Info, AccumulatedInfo, UsdContext);
+
+			// We need the traversal info to retrieve skeletal payload data, which is what we'll call
+			// for the morph target payloads
+			{
+				FWriteScopeLock ScopedInfoWriteLock{UsdContext.NodeUidToCachedTraversalInfoLock};
+				UsdContext.NodeUidToCachedTraversalInfo.Add(MeshNode->GetUniqueID(), Info);
+				bAddedTraversalInfo = true;
+			}
+		}
+
+		// This is a skinned mesh
+		if (bAllowSkinning && !bIsPrimitiveShape && bPrimHasBoundSkeleton)
+		{
+			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::SKELETAL);
+			MeshNode->SetSkeletonDependencyUid(MakeRootBoneNodeUid(*Info.BoundSkeletonPrimPath));
 
 			// When returning the payload data later, we'll need at the very least our SkeletonQuery,
 			// and possibly Nanite assembly info, so here we store the Info object into the Impl
+			if (!bAddedTraversalInfo)
 			{
 				FWriteScopeLock ScopedInfoWriteLock{UsdContext.NodeUidToCachedTraversalInfoLock};
 				UsdContext.NodeUidToCachedTraversalInfo.Add(MeshNode->GetUniqueID(), Info);
 			}
 		}
-		// Don't setup as a static mesh if we're animated, and expect a geometry cache handler to deal with this
+		// This is just a static mesh (animated meshes will be dealt with by the geometry cache handler)
 		else if (!bIsAnimated)
 		{
 			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::STATIC);
@@ -339,8 +360,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 	bool GetSkeletalMeshPayloadData(
 		FString PayloadKey,
-		bool bBakeMeshes,
-		FTransform GlobalOffsetTransform,
 		UInterchangeUsdContext& UsdContext,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
 		FRWLock& SkeletalMeshDescriptionsLock,
@@ -409,11 +428,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 			if (!JointNames)
 			{
 				return false;
-			}
-
-			if (bBakeMeshes)
-			{
-				OptionsCopy.AdditionalTransform = SkeletonInfo->SceneGlobalTransform * GlobalOffsetTransform;
 			}
 
 			// Get skeletal mesh Nanite assembly data, if available
@@ -516,8 +530,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 	bool GetMorphTargetPayloadData(
 		FString PayloadKey,
-		bool bBakeMeshes,
-		FTransform GlobalOffsetTransform,
 		UInterchangeUsdContext& UsdContext,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
 		FRWLock& SkeletalMeshDescriptionsLock,
@@ -568,8 +580,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 		const FString MeshPayloadKey = bIsLODMesh ? LODPrefix + MeshPrimPath : MeshPrimPath;
 		bool bConverted = GetSkeletalMeshPayloadData(
 			MeshPayloadKey,
-			bBakeMeshes,
-			GlobalOffsetTransform,
 			UsdContext,
 			Options,
 			SkeletalMeshDescriptionsLock,
@@ -684,7 +694,7 @@ namespace UE::Interchange::USD
 
 		using namespace UE::GeomGprimSchemaHandler::Private;
 
-		const bool bIsSkinned = static_cast<bool>(TraversalInfo.ClosestParentSkelRootPath) && Prim.HasAPI(TEXT("SkelBindingAPI"));
+		const bool bAllowSkinning = static_cast<bool>(TraversalInfo.ClosestParentSkelRootPath) && Prim.HasAPI(TEXT("SkelBindingAPI"));
 		const bool bIsPrimitiveShape = !Prim.IsA(TEXT("Mesh")); // See CanHandlePrim()
 		const bool bIsAnimated = UsdUtils::IsAnimatedMesh(Prim);
 
@@ -721,13 +731,11 @@ namespace UE::Interchange::USD
 		}
 		UE::Interchange::USD::SetPrimPath(*AssetNode, Prim.GetPrimPath().GetString());
 
-		ConvertMeshNode(Prim, bIsSkinned, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
+		ConvertMeshNode(Prim, bAllowSkinning, bIsPrimitiveShape, bIsAnimated, AssetNode, TraversalInfo, AccumulatedInfo, UsdContext);
 
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
 		{
-			SceneNode->SetCustomAssetInstanceUid(AssetNode->GetUniqueID());
-
 			// Set component material overrides
 			//
 			// For now we only need material overrides in case of USD instanceables.
@@ -757,6 +765,8 @@ namespace UE::Interchange::USD
 
 				SetSlotMaterialDependencies(SceneNode, InstanceAssignments, AccumulatedInfo, UsdContext);
 			}
+			
+			SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, AssetNode, TraversalInfo);
 		}
 
 		// The strong recommendation is for Gprims to be leaf nodes, so let's not recurse into children.
@@ -844,14 +854,7 @@ namespace UE::Interchange::USD
 			}
 			case EInterchangeMeshPayLoadType::SKELETAL:
 			{
-				// Don't use MeshGlobalTransform here as that will be the scene transform of our Mesh prims, which is not relevant for USD skinning.
-				// With baking, we want to first apply geomBindTransform, and then apply the skeleton's localToWorld transform. ConvertGeomMesh can
-				// sort out the geomBindTransform (which should always be applied), so here we set the baking transform to the skeleton prim's
-				// transform if needed
-				bool bBakeMeshes = false;
-				FTransform GlobalOffsetTransform;
-				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::BakeMeshes}, bBakeMeshes);
-				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::GlobalOffsetTransform}, GlobalOffsetTransform);
+				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
 
 				// The skeletal mesh factory will already remap our bones by name from RetrieveAllSkeletalMeshPayloads() anyway,
 				// so we shouldn't offset anything ourselves
@@ -859,8 +862,6 @@ namespace UE::Interchange::USD
 
 				bSuccess = GetSkeletalMeshPayloadData(
 					PayloadKey.UniqueId,
-					bBakeMeshes,
-					GlobalOffsetTransform,
 					UsdContext,
 					OptionsCopy,
 					SkeletalMeshDescriptionsLock,
@@ -873,16 +874,10 @@ namespace UE::Interchange::USD
 			}
 			case EInterchangeMeshPayLoadType::MORPHTARGET:
 			{
-				// See the ::SKELETAL case
-				bool bBakeMeshes = false;
-				FTransform GlobalOffsetTransform;
-				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::BakeMeshes}, bBakeMeshes);
-				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::GlobalOffsetTransform}, GlobalOffsetTransform);
+				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
 
 				bSuccess = GetMorphTargetPayloadData(
 					PayloadKey.UniqueId,
-					bBakeMeshes,
-					GlobalOffsetTransform,
 					UsdContext,
 					OptionsCopy,
 					SkeletalMeshDescriptionsLock,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Injection/InjectionRequest.h"
 
@@ -61,6 +62,14 @@ namespace UE::UAF
 	void FInjectionRequest::Uninject()
 	{
 		check(IsInGameThread());
+
+		// A destroyed module instance takes its injections with it, and only a running graph can
+		// move the request out of Playing, so teardown leaves it claiming to play into nothing.
+		if (!Reference.IsValid())
+		{
+			return;
+		}
+
 		if (!EnumHasAnyFlags(Status, EInjectionStatus::Playing))
 		{
 			UE_LOGF(LogAnimation, Log, "FInjectionRequest::Uninject: Could not uninject - The request is not playing.");

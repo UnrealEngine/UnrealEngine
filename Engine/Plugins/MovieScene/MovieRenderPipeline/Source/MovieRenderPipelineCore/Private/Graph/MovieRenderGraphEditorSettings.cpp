@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieRenderGraphEditorSettings.h"
 
@@ -7,13 +8,39 @@
 UMovieRenderGraphEditorSettings::UMovieRenderGraphEditorSettings()
 	: PostRenderSettings(FMovieGraphPostRenderSettings())
 {
-	// Seed default visible output types for Basic Config mode.
+	auto AddDefaultVisibleOutputTypes = [](TArray<FSoftClassPath>& OutVisibleOutputTypes)
+	{
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_MultiLayerEXR")));
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_JPG")));
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineMP4Encoder.MovieGraphMP4EncoderNode")));
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_PNG")));
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/AppleProResMedia.MovieGraphAppleProResNode")));
+	};
+
+	// Seed default visible output types for Basic Config mode (both in Quick Render and in the queue).
 	// These defaults are used on first launch before the user modifies via the gear menu.
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_MultiLayerEXR")));
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_JPG")));
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineMP4Encoder.MovieGraphMP4EncoderNode")));
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_PNG")));
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/AppleProResMedia.MovieGraphAppleProResNode")));
+	AddDefaultVisibleOutputTypes(VisibleBasicConfigOutputTypes);
+	AddDefaultVisibleOutputTypes(VisibleQuickRenderBasicConfigOutputTypes);
+}
+
+void UMovieRenderGraphEditorSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!bHasMigratedPSDOutputTypePriority)
+	{
+		const bool bHasPSDOutputType = PostRenderSettings.OutputTypePriorityOrder.ContainsByPredicate([](const FString& Extension)
+		{
+			return Extension.Equals(TEXT("PSD"), ESearchCase::IgnoreCase);
+		});
+
+		if (!bHasPSDOutputType)
+		{
+			PostRenderSettings.OutputTypePriorityOrder.Add(TEXT("PSD"));
+		}
+
+		bHasMigratedPSDOutputTypePriority = true;
+	}
 }
 
 FName UMovieRenderGraphEditorSettings::GetCategoryName() const
@@ -27,6 +54,10 @@ void UMovieRenderGraphEditorSettings::PostEditChangeChainProperty(FPropertyChang
 	static FProperty* ImageSequenceOptions =
 		FMovieGraphPostRenderSettings::StaticStruct()->FindPropertyByName(
 			GET_MEMBER_NAME_STRING_CHECKED(FMovieGraphPostRenderSettings, PostRenderImageSequencePlayOptions));
+
+	static FProperty* PSDImageOptions =
+		FMovieGraphPostRenderSettings::StaticStruct()->FindPropertyByName(
+			GET_MEMBER_NAME_STRING_CHECKED(FMovieGraphPostRenderSettings, PostRenderPSDImagePlayOptions));
 
 	static FProperty* ProResOptions =
 		FMovieGraphPostRenderSettings::StaticStruct()->FindPropertyByName(
@@ -57,13 +88,16 @@ void UMovieRenderGraphEditorSettings::PostEditChangeChainProperty(FPropertyChang
 	// If the Playback Method changes, update some other properties to reflect the most likely use case of this playback method.
 	if ((PropertyChangedEvent.Property != nullptr) && (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FMovieGraphPostRenderVideoPlayOptions, PlaybackMethod)))
 	{
-		if (PropertyChangedEvent.PropertyChain.Contains(ImageSequenceOptions))
+		if (PropertyChangedEvent.PropertyChain.Contains(ImageSequenceOptions) || PropertyChangedEvent.PropertyChain.Contains(PSDImageOptions))
 		{
-			UpdatePlayOptions(&PostRenderSettings.PostRenderImageSequencePlayOptions);
+			FMovieGraphPostRenderImageSequencePlayOptions& ImagePlayOptions = PropertyChangedEvent.PropertyChain.Contains(PSDImageOptions)
+				? PostRenderSettings.PostRenderPSDImagePlayOptions
+				: PostRenderSettings.PostRenderImageSequencePlayOptions;
+			UpdatePlayOptions(&ImagePlayOptions);
 
 			// Image sequences additionally have a Playback Range option that needs to be updated
-			const EMovieGraphPlaybackMethod PlaybackMethod = PostRenderSettings.PostRenderImageSequencePlayOptions.PlaybackMethod;
-			PostRenderSettings.PostRenderImageSequencePlayOptions.PlaybackRange = (PlaybackMethod == EMovieGraphPlaybackMethod::CustomViewer)
+			const EMovieGraphPlaybackMethod PlaybackMethod = ImagePlayOptions.PlaybackMethod;
+			ImagePlayOptions.PlaybackRange = (PlaybackMethod == EMovieGraphPlaybackMethod::CustomViewer)
 				? EMovieGraphImageSequencePlaybackRange::FullRange
 				: EMovieGraphImageSequencePlaybackRange::FirstFrameOnly;
 		}

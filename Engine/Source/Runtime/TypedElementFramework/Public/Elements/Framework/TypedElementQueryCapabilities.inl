@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Mechanic to declare TEDS capabilities.
 // Do not include #pragma once here or any other guards against repeated inclusion as this file is meant to be included multiple times.
 // This file contains the definitions of all available query capabilities. The macros get expended in various ways to generate interfaces,
 // function forwarders, contexts, etc.
+
+// Adding an additional line to see if this works after a change, plus some more.
 
 /**
  * Capability to provide information about tables.
@@ -34,6 +37,18 @@ CapabilityStart(TableInfo, EContextCapabilityFlags::SupportsSingle | EContextCap
 	ConstFunction3(TableInfo, void, ListTableForeignKeyDomains, (TableHandle, Table), (bool, bIncludeParents), (TFunctionRef<void(const FName&)>, Callback))
 	/** Get the unique tag that identifies the requested table. If the table is not found a nullptr will be returned. */
 	ConstFunction1(TableInfo, const UScriptStruct*, GetTagForTable, (TableHandle, Table))
+	/** Get the unique tag that identifies the table registered under the given name. If the table is not found a nullptr will be returned. */
+	ConstFunction1(TableInfo, const UScriptStruct*, GetTagForTable, (const FName&, TableName))
+	/**
+	 * Returns true if the given row belongs to the provided table or any of its dynamic variants.
+	 * Rows in derivative tables are not matched, as derivative tables are considered distinct from their source table.
+	 */
+	ConstFunction2(TableInfo, bool, IsInTable, (RowHandle, Row), (TableHandle, Table))
+	/**
+	 * Returns true if the given row belongs to the table registered under the given name, or any of its dynamic variants.
+	 * Rows in derivative tables are not matched, as derivative tables are considered distinct from their source table.
+	 */
+	ConstFunction2(TableInfo, bool, IsInTable, (RowHandle, Row), (const FName&, TableName))
 
 #if defined(WithWrappers)
 	/** Returns true if the table contains the requested columns, otherwise false. */
@@ -116,14 +131,14 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 		RegisterTableForeignKey(Table, Domain, BuildConstQueryFunction<FForeignKey>(Forward<Function>(Callback)));
 	}
 
-	UE_DEPRECATED(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
+	DeprecatedFunction(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
 	inline TableHandle RegisterTable(TableHandle SourceTable, TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName)
 	{
 		return this->RegisterTable(ColumnList, TableName, FTableRegistrationOptions{ .SourceTable = SourceTable });
 	}
 	
 	template<TColumnType... ColumnTypes>
-	UE_DEPRECATED(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
+	DeprecatedFunction(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
 	TableHandle RegisterTable(TableHandle SourceTable, const FName& TableName)
 	{
 		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), 
@@ -135,15 +150,15 @@ CapabilityEnd(TableManagement)
 /**
  * Capability to provide information about the currently active row.
  */
-CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
+CapabilityStart(CurrentRowInfo, EContextCapabilityFlags::SupportsSingle)
 	/**
 	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster than
 	 * querying for an arbitrary row.
 	 */
 	DeprecatedFunction(5.8, "Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.")
-	ConstFunction1(SingleRowInfo, bool, CurrentRowHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
+	ConstFunction1(CurrentRowInfo, bool, CurrentRowHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
 	/** Returns the currently active row. */
-	ConstFunction0(SingleRowInfo, RowHandle, GetCurrentRow)
+	ConstFunction0(CurrentRowInfo, RowHandle, GetCurrentRow)
 
 #if defined(WithWrappers)
 	/**
@@ -159,23 +174,23 @@ CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
-CapabilityEnd(SingleRowInfo)
+CapabilityEnd(CurrentRowInfo)
 
 /**
  * Capability to provide information about the currently active batch.
  */
-CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
+CapabilityStart(CurrentBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	/** Returns the number of rows in the current batch. */
-	ConstFunction0(RowBatchInfo, uint32, GetBatchRowCount)
+	ConstFunction0(CurrentBatchInfo, uint32, GetBatchRowCount)
 	/** Returns an view with the rows used by this batch. */
-	ConstFunction0(RowBatchInfo, FRowHandleArrayView, GetBatchRowHandles)
+	ConstFunction0(CurrentBatchInfo, FRowHandleArrayView, GetBatchRowHandles)
 	/** Checks if the rows in the current batch have the requested columns. */
 	DeprecatedFunction(5.8, "Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.")
-	ConstFunction1(RowBatchInfo, bool, CurrentBatchTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
+	ConstFunction1(CurrentBatchInfo, bool, CurrentBatchTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
 	/** Direct access to the const addresses of a column or null if not found in this query. */
-	ConstFunction1(RowBatchInfo, const void*, GetColumnBatchAddress, (const UScriptStruct*, ColumnType))
+	ConstFunction1(CurrentBatchInfo, const void*, GetColumnBatchAddress, (const UScriptStruct*, ColumnType))
 	/** Direct access to the mutable addresses of a column or null if not found in this query. */
-	Function1(RowBatchInfo, void*, GetMutableColumnBatchAddress, (const UScriptStruct*, ColumnType))
+	Function1(CurrentBatchInfo, void*, GetMutableColumnBatchAddress, (const UScriptStruct*, ColumnType))
 
 #if defined(WithWrappers)
 	/**
@@ -229,7 +244,7 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 		}
 	}
 #endif
-CapabilityEnd(RowBatchInfo)
+CapabilityEnd(CurrentBatchInfo)
 
 /**
  * Capability to work with dynamic columns
@@ -298,13 +313,13 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 		this->ForEachDynamicColumnType(*DynamicColumnTemplateType::StaticStruct(), Callback);
 	}
 
-	UE_DEPRECATED(5.8, "Please one of the new versions of FindDynamicColumnType.")
+	DeprecatedFunction(5.8, "Please one of the new versions of FindDynamicColumnType.")
 	const UScriptStruct* FindDynamicColumnType(const FDynamicColumnDescription& Description) const
 	{
 		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;
 	}
 
-	UE_DEPRECATED(5.8, "Please one of the new versions of FindDynamicColumnType.")
+	DeprecatedFunction(5.8, "Please one of the new versions of FindDynamicColumnType.")
 	const UScriptStruct* FindDynamicColumn(const FDynamicColumnDescription& Description) const
 	{
 		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;

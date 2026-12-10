@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AudioDefines.h"
+#include "Containers/Array.h"
 #include "HAL/Platform.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
@@ -61,7 +63,7 @@ namespace UE::Subsonic::Core
 
 		UE_API static TSharedRef<FSubsonicExecutor> Create(Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr);
 
-		UE_API bool ExecuteEvent(FName EventName) const;
+		UE_API bool ExecuteEvent(FName EventName, const FSubsonicParameterStore& InParameters) const;
 
 		UE_API static uint32 GetInvalidId();
 
@@ -76,11 +78,9 @@ namespace UE::Subsonic::Core
 
 		UE_API void Unregister();
 
-		// Sets trigger-time parameters on this executor. Actions will merge these with their
-		// authored parameters when Execute() is called. Cleared on Unregister().
-		UE_API void SetParameters(FSubsonicParameterStore InParams);
+		UE_API void SetParameters(FSubsonicParameterStore NewParameterStore);
 
-		// Returns the current trigger-time parameter store.
+		// Returns the top-level executor parameter store.
 		UE_API const FSubsonicParameterStore& GetParameters() const;
 
 	private:
@@ -92,13 +92,26 @@ namespace UE::Subsonic::Core
 
 		uint32 ExecutorId = GetInvalidId();
 
-		// Trigger-time parameters stored here before ExecuteEvent is called.
 		FSubsonicParameterStore Parameters;
+	};
+
+	struct FExecutorContext
+	{
+		// Ordered parameter store pointers, most-specific-first. Action code
+		// resolves named parameters via FSubsonicEventActionBase::GetParameter,
+		// which iterates this array -- callers should not depend on which scope
+		// a given value came from.
+		TArray<const FSubsonicParameterStore*> ParameterStores;
+
+		// UScriptStruct of the action currently being dispatched. Updated by
+		// FSubsonicEvent::Execute per loop iteration; consumed by GetParameter
+		// for the parent-action UPROPERTY fallback via BindingUtils::ResolvePropertyByPath.
+		const UScriptStruct* ActionScriptStruct = nullptr;
 	};
 
 	// Key consisting of executor ID and Audio DeviceId (holds CollectionHandle in builds with logging
 	// enabled for debugging). Provides easily readable, hashable key while not providing direct executor 
-	// ccess, enabling subscribers to organize data based in hashed executor scope related to execution context.
+	// access, enabling subscribers to organize data based in hashed executor scope related to execution context.
 	struct FExecutorScopeKey
 	{
 		uint32 ExecutorId = FSubsonicExecutor::GetInvalidId();

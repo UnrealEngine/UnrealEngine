@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PhysicsAssetEditor.h"
 #include "Components/StaticMeshComponent.h"
@@ -430,7 +431,7 @@ void FPhysicsAssetEditor::HandleViewportSelectionChanged(const TArray<FPhysicsAs
 				}	
 			}
 
-			if (PhysAssetProperties.IsValid())
+			if (PhysAssetProperties.IsValid() && !bIsRecreatingPhysicsState)
 			{
 				PhysAssetProperties->SetObjects(Objects.Array());
 			}
@@ -596,6 +597,9 @@ void FPhysicsAssetEditor::OnFinishedChangingProperties(const FPropertyChangedEve
 		return;
 	}
 
+	// Suppress details panel rebuilds for the duration of this handler.
+	TGuardValue<bool> RecreatingGuard(bIsRecreatingPhysicsState, true);
+
 	FName PropertyName = (PropertyChangedEvent.Property != NULL) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	// Update bounds bodies and setup when bConsiderForBounds was changed
@@ -625,7 +629,15 @@ void FPhysicsAssetEditor::OnFinishedChangingProperties(const FPropertyChangedEve
 		PhysicsAssetRenderUtilities->SaveConfig();
 	}
 
-	RecreatePhysicsState();
+	// If a deferred physics asset refresh is pending flush it now.
+	if (SharedData->bDeferredPhysicsAssetRefreshPending)
+	{
+		SharedData->FlushDeferredRefreshPhysicsAsset();
+	}
+	else
+	{
+		RecreatePhysicsState();
+	}
 
 	RefreshPreviewViewport();
 }
@@ -972,6 +984,11 @@ void FPhysicsAssetEditor::ExtendViewportMenus()
 											TEXT("CoMMarkerScale"),
 											WeakPhysicsAssetEditor.Pin()->MakeCoMMarkerScaleWidget(),
 											LOCTEXT("CoMMarkerScaleLabel", "Marker Scale")
+										));
+										Section.AddEntry(FToolMenuEntry::InitWidget(
+											TEXT("CoMLineThickness"),
+											WeakPhysicsAssetEditor.Pin()->MakeCoMLineThicknessWidget(),
+											LOCTEXT("CoMLineThicknessLabel", "Line Thickness")
 										));
 									}
 
@@ -4517,7 +4534,7 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 		TArray<UObject*> Objects;
 		Algo::TransformIf(InSelectedItems, Objects, [](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetObject() != nullptr; }, [](const TSharedPtr<ISkeletonTreeItem>& InItem) { return InItem->GetObject(); });
 
-		if (PhysAssetProperties.IsValid())
+		if (PhysAssetProperties.IsValid() && !bIsRecreatingPhysicsState)
 		{
 			PhysAssetProperties->SetObjects(Objects);
 		}
@@ -4631,6 +4648,9 @@ void FPhysicsAssetEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaPre
 	// (example: setting a property on a body that is type "simulated" will recreate the state from USkeletalBodySetup::PostEditChangeProperty and let the body simulating (UE-107308)
 	SharedData->EditorSkelComp->RegisterOnPhysicsCreatedDelegate(FOnSkelMeshPhysicsCreated::CreateLambda([this]()
 		{
+			// Suppress details panel rebuilds while handling physics state recreation.
+			TGuardValue<bool> RecreatingGuard(bIsRecreatingPhysicsState, true);
+
 			// let's make sure nothing is simulating and that all necessary state are in proper order
 			SharedData->EnableSimulation(false);
 		}));
@@ -4843,6 +4863,8 @@ void FPhysicsAssetEditor::HandleCreateNewConstraint(int32 BodyIndex0, int32 Body
 
 void FPhysicsAssetEditor::RecreatePhysicsState()
 {
+	TGuardValue<bool> RecreatingGuard(bIsRecreatingPhysicsState, true);
+
 	// Flush geometry cache inside the asset (don't want to use cached version of old geometry!)
 	SharedData->PhysicsAsset->InvalidateAllPhysicsMeshes();
 	SharedData->EditorSkelComp->RecreatePhysicsState();
@@ -4887,6 +4909,11 @@ TSharedRef<SWidget> FPhysicsAssetEditor::MakeConstraintScaleWidget()
 TSharedRef<SWidget> FPhysicsAssetEditor::MakeCoMMarkerScaleWidget()
 {
 	return MakeScaleWidget(0.0f, 4.0f, [this]() -> float& { return SharedData->EditorOptions->COMRenderSize; }, TEXT("CoMMarkerScaleWidget"));
+}
+
+TSharedRef<SWidget> FPhysicsAssetEditor::MakeCoMLineThicknessWidget()
+{
+	return MakeScaleWidget(0.0f, 4.0f, [this]() -> float& { return SharedData->EditorOptions->COMRenderLineThickness; }, TEXT("CoMLineThicknessWidget"));
 }
 
 TSharedRef<SWidget> FPhysicsAssetEditor::MakeCollisionOpacityWidget()

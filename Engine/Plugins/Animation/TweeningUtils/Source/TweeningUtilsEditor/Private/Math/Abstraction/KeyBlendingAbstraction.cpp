@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Math/Abstraction/KeyBlendingAbstraction.h"
 
@@ -60,7 +61,7 @@ struct FStaticBlendFunctionData
 
 static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 {
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "Extend this array");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 15, "Extend this array");
 	constexpr int32 Num = static_cast<int32>(EBlendFunction::Num);
 	static FStaticBlendFunctionData Data[Num] =
 	{
@@ -112,6 +113,62 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 			LOCTEXT("TimeOffset.Abbreviation", "TO"),
 			LOCTEXT("TimeOffset.Description", "Shifts the curve to the left / right by changing the keys' Y values and maintaining frame position."),
 			TEXT("TimeOffset")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::EasyEase, FTweeningUtilsCommands::Get().SetTweenEasyEase,
+			LOCTEXT("EasyEase.Label", "Easy Ease"),
+			LOCTEXT("EasyEase.Abbreviation", "EE"),
+			LOCTEXT("EasyEase.Description", "Re-positions blended keys onto an ease-in/ease-out S-curve between the previous and next keys, speeding up in the middle."),
+			TEXT("EasyEase")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToTrajectory, FTweeningUtilsCommands::Get().SetTweenBlendToTrajectory,
+			LOCTEXT("BlendToTrajectory.Label", "Blend To Trajectory"),
+			LOCTEXT("BlendToTrajectory.Abbreviation", "BT"),
+			LOCTEXT("BlendToTrajectory.Description", "Blends keys onto the trajectory line through the two keys before (+) or after (-) the selection."),
+			TEXT("BlendToTrajectory")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToNoise, FTweeningUtilsCommands::Get().SetTweenBlendToNoise,
+			LOCTEXT("BlendToNoise.Label", "Blend To Noise"),
+			LOCTEXT("BlendToNoise.Abbreviation", "BNO"),
+			LOCTEXT("BlendToNoise.Description", "Offsets the selected keys by Perlin noise sampled at each key's frame number, with a fresh random seed each drag."),
+			TEXT("BlendToNoise")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToWave, FTweeningUtilsCommands::Get().SetTweenBlendToWave,
+			LOCTEXT("BlendToWave.Label", "Blend To Wave"),
+			LOCTEXT("BlendToWave.Abbreviation", "BW"),
+			LOCTEXT("BlendToWave.Description", "Offsets the selected keys along a sinusoid sampled at each key's frame number."),
+			TEXT("BlendToWave")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToBuffer, FTweeningUtilsCommands::Get().SetTweenBlendToBuffer,
+			LOCTEXT("BlendToBuffer.Label", "Blend To Buffer"),
+			LOCTEXT("BlendToBuffer.Abbreviation", "BB"),
+			LOCTEXT("BlendToBuffer.Description", "Blends the selected keys (or all drawn curves, if none are selected) toward their buffered curves."),
+			TEXT("BlendToBuffer")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::ScaleFromNeighborLeft, FTweeningUtilsCommands::Get().SetTweenScaleFromNeighborLeft,
+			LOCTEXT("ScaleFromNeighborLeft.Label", "Scale From Neighbor Left"),
+			LOCTEXT("ScaleFromNeighborLeft.Abbreviation", "SNL"),
+			LOCTEXT("ScaleFromNeighborLeft.Description", "Scales the selected keys toward the unselected key on their left, landing on it at half strength and overshooting at full."),
+			TEXT("ScaleFromNeighborLeft")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::ScaleFromNeighborRight, FTweeningUtilsCommands::Get().SetTweenScaleFromNeighborRight,
+			LOCTEXT("ScaleFromNeighborRight.Label", "Scale From Neighbor Right"),
+			LOCTEXT("ScaleFromNeighborRight.Abbreviation", "SNR"),
+			LOCTEXT("ScaleFromNeighborRight.Description", "Scales the selected keys toward the unselected key on their right, landing on it at half strength and overshooting at full."),
+			TEXT("ScaleFromNeighborRight")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToMirror, FTweeningUtilsCommands::Get().SetTweenBlendToMirror,
+			LOCTEXT("BlendToMirror.Label", "Blend To Mirror"),
+			LOCTEXT("BlendToMirror.Abbreviation", "BM"),
+			LOCTEXT("BlendToMirror.Description", "Blends the selected keys (or the selected controls at the current time) toward their mirrored pose."),
+			TEXT("BlendToMirror")
 		)
 	};
 

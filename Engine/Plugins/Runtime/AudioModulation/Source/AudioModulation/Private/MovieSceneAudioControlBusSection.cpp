@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneAudioControlBusSection.h"
 
@@ -24,23 +25,27 @@ EMovieSceneChannelProxyType UMovieSceneAudioControlBusSection::CacheChannelProxy
 {
 	// Set up the channel proxy
 	FMovieSceneChannelProxyData Channels;
-	check(ControlBus != nullptr);
 
 #if WITH_EDITOR
+	// A section can legitimately have no bus yet (for example right after the track adds it from script), so the
+	// channel is still exposed, with a generic name and the default range
 	FMovieSceneChannelMetaData Data;
 	Data.SetIdentifiers(TEXT("Control Value"), FText::FromName(ControlBus == nullptr ? TEXT("Control Bus") : ControlBus->GetFName()));
 
 	float MinValue = 0.0f;
 	float MaxValue = 1.0f;
 
-	if (ControlBus->Parameter)
+	if (ControlBus != nullptr)
 	{
-		MinValue = ControlBus->Parameter->GetUnitMin();
-		MaxValue = ControlBus->Parameter->GetUnitMax();
-	}
-	else
-	{
-		UE_LOG(LogMovieScene, Warning, TEXT("The control bus for section %s does not have a parameter."), *GetFName().ToString());
+		if (ControlBus->Parameter)
+		{
+			MinValue = ControlBus->Parameter->GetUnitMin();
+			MaxValue = ControlBus->Parameter->GetUnitMax();
+		}
+		else
+		{
+			UE_LOG(LogMovieScene, Warning, TEXT("The control bus for section %s does not have a parameter."), *GetFName().ToString());
+		}
 	}
 
 	Data.PropertyMetaData.Add(TEXT("ClampMin"), FString::SanitizeFloat(MinValue));

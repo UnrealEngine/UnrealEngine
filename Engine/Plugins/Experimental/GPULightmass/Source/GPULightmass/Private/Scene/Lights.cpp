@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Lights.h"
 
@@ -105,7 +106,7 @@ FDirectionalLightRenderState::FDirectionalLightRenderState(UDirectionalLightComp
 	
 	if (DirectionalLightComponent->IsUsedAsAtmosphereSunLight())
 	{
-		for (USkyAtmosphereComponent* SkyAtmosphere : TObjectRange<USkyAtmosphereComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (USkyAtmosphereComponent* SkyAtmosphere : TObjectRange<USkyAtmosphereComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			if (SkyAtmosphere->GetWorld() == DirectionalLightComponent->GetWorld())
 			{
@@ -446,7 +447,7 @@ void FDirectionalLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImm
 
 	FStaticShadowDepthMapTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStaticShadowDepthMapTracingRGS::FLightType>(0);
-	auto RayGenShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
+	auto RayGenShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 	
 	GraphBuilder.AddPass(
@@ -558,7 +559,7 @@ void FSpotLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate&
 
 	FStaticShadowDepthMapTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStaticShadowDepthMapTracingRGS::FLightType>(1);
-	auto RayGenShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
+	auto RayGenShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 	
 	GraphBuilder.AddPass(
@@ -661,7 +662,7 @@ void FPointLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate
 
 	FStaticShadowDepthMapTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStaticShadowDepthMapTracingRGS::FLightType>(2);
-	auto RayGenShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
+	auto RayGenShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 	
 	GraphBuilder.AddPass(
@@ -755,7 +756,7 @@ void FRectLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate&
 
 	FStaticShadowDepthMapTracingRGS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FStaticShadowDepthMapTracingRGS::FLightType>(2);
-	auto RayGenShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
+	auto RayGenShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FStaticShadowDepthMapTracingRGS>(PermutationVector);
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 	
 	GraphBuilder.AddPass(

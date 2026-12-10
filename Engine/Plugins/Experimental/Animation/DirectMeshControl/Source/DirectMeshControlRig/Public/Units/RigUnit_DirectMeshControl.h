@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,6 +29,10 @@ struct FRigUnit_SetupShapeLibraryFromLayer : public FRigUnit_DynamicHierarchyBas
 	/* The layer to extract */
 	UPROPERTY(meta = (Input))
 	FName LayerName;
+	
+	/* Sub-component name to extract the data from */
+	UPROPERTY(meta = (Input))
+	FName SubComponent;
 	
 	/* The extracted groups */
 	UPROPERTY(meta = (Output))

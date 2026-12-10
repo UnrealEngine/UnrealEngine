@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CEF3Utils.h"
 #include "Containers/UnrealString.h"
@@ -76,14 +77,34 @@ namespace CEF3Utils
 	#endif
 
 		FPlatformProcess::PushDllDirectory(*DllPath);
-		CEF3DLLHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("libcef.dll")));
-		if (CEF3DLLHandle)
+
+		// Note that here ELF means "Early Load Framework", basically a bootstrapper
+		// There's no point in loading the other DLLs if this one fails, and it survives reloads (see note in UnloadCEF3Modules)
+		if (!ElfHandle)
 		{
 			ElfHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("chrome_elf.dll")));
-			D3DHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("d3dcompiler_47.dll")));
-			GLESHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("libGLESv2.dll")));
-			EGLHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("libEGL.dll")));
 		}
+		if (ElfHandle)
+		{
+			check(!CEF3DLLHandle);
+			CEF3DLLHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("libcef.dll")));
+			if (CEF3DLLHandle)
+			{
+				check(!D3DHandle && !GLESHandle && !EGLHandle);
+				// Failing to load the DLLs below is not fatal however, CEF will automatically fall back to software rendering/compositing in that case
+				D3DHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("d3dcompiler_47.dll")));
+				GLESHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("libGLESv2.dll")));
+				EGLHandle = LoadDllCEF(FPaths::Combine(*DllPath, TEXT("libEGL.dll")));
+			}
+		}
+
+		// Use an ensure to get a trace of incomplete loads (which indicate incomplete/corrupted installs and should be rare)
+		// nb: we also track the three non-fatal DLLs to get a better picture of which DLLs tend to get corrupted
+		if (bIsMainApp)
+		{
+			ensure(ElfHandle && CEF3DLLHandle && D3DHandle && GLESHandle && EGLHandle);
+		}
+
 		FPlatformProcess::PopDllDirectory(*DllPath);
 		DllPath = FPaths::ConvertRelativePathToFull(DllPath);
 		return CEF3DLLHandle != nullptr;
@@ -131,14 +152,16 @@ namespace CEF3Utils
 #if PLATFORM_WINDOWS
 		FPlatformProcess::FreeDllHandle(CEF3DLLHandle);
 		CEF3DLLHandle = nullptr;
-		FPlatformProcess::FreeDllHandle(ElfHandle);
-		ElfHandle = nullptr;
 		FPlatformProcess::FreeDllHandle(D3DHandle);
 		D3DHandle = nullptr;
 		FPlatformProcess::FreeDllHandle(GLESHandle);
 		GLESHandle = nullptr;
 		FPlatformProcess::FreeDllHandle(EGLHandle);
 		EGLHandle = nullptr;
+		// We intentionally let ElfHandle leak as chrome_elf.dll doesn't support reloading:
+		// it installs Chromium's third-party-DLL blocklist by hot-patching ntdll!NtMapViewOfSection in place
+		// with an absolute jump into its own code, and it provides no way to revert that patch.
+		// If chrome_elf.dll were to be unloaded, it would leave ntdll permanently jumping into unmapped memory.
 #elif PLATFORM_MAC
 		delete CEFLibraryLoader;
 		CEFLibraryLoader = nullptr;

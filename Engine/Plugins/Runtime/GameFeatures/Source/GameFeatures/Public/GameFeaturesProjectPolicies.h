@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -162,6 +163,12 @@ public:
 	// (e.g., when using a fast cook a game might want to allow explicitly loaded game feature plugins)
 	UE_API virtual void ExplicitLoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate, const bool bActivateGameFeatures);
 
+	// Called by code that explicitly wants to install a specific plugin
+	UE_API virtual void ExplicitInstallGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginInstallComplete& CompleteDelegate);
+
+	// Called by code that explicitly wants to install a specific plugin
+	UE_API virtual void ExplicitInstallGameFeaturePlugins(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsInstalled& CompleteDelegate);
+
 	// Called to determine if async loading is allowed
 	UE_API virtual bool AllowAsyncLoad(FStringView PluginURL) const;
 
@@ -178,6 +185,14 @@ public:
 	 * @param - bEvenIfDoesntExist - when true will return the name of bundle we are looking for without checking if it exists or not.
 	 */
 	UE_API virtual FString GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist = false);
+
+	/**
+	 * Allows GameFeaturesProjectPolicies to override how protocol options are propagated to dependencies.
+	 * @param - InOptions - original recycled from parent properties.
+	 * @param - Parent - plugin identifier of the dependant.
+	 * @param - Dependency - plugin identifier of the depedency for which we want to propagate options.
+	 */
+	UE_API virtual FGameFeatureProtocolOptions PropagateProtocolOptionsForDependency(const FGameFeatureProtocolOptions& InOptions, FGameFeaturePluginIdentifier Parent, FGameFeaturePluginIdentifier Dependency);
 
 protected:
 	/** This mutex can be used by derived classes for broad mutual exclusion */
@@ -198,6 +213,7 @@ public:
 	UE_API virtual void InitGameFeatureManager() override;
 	UE_API virtual void GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const override;
 	UE_API virtual const TArray<FName> GetPreloadBundleStateForPlugin(const FString& PluginName) const override;
+	UE_API virtual FGameFeatureProtocolOptions PropagateProtocolOptionsForDependency(const FGameFeatureProtocolOptions& InOptions, FGameFeaturePluginIdentifier Parent, FGameFeaturePluginIdentifier Dependency) override;
 	//~End of UGameFeaturesProjectPolicies interface
 };
 

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Elements/Metadata/PCGMetadataStringOpElement.h"
 
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 
+#include "String/ParseTokens.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataStringOpElement)
@@ -14,7 +16,8 @@ namespace PCGMetadataStringOpConstants
 	constexpr FLazyName ToReplaceLabel = "Replace";
 	constexpr FLazyName CountLabel = "Count";
 	constexpr FLazyName StartLabel = "Start";
-	
+	constexpr FLazyName DelimiterLabel = "Delimiter";
+
 }
 
 FName UPCGMetadataStringOpSettings::GetInputPinLabel(uint32 Index) const
@@ -72,6 +75,16 @@ FName UPCGMetadataStringOpSettings::GetInputPinLabel(uint32 Index) const
 		case 2: return PCGMetadataStringOpConstants::ToReplaceLabel;
 		default: break;
 		}
+		break;
+
+	case EPCGMetadataStringOperation::Split:
+		switch (Index)
+		{
+		case 0: return PCGPinConstants::DefaultInputLabel;
+		case 1: return PCGMetadataStringOpConstants::DelimiterLabel;
+		default: break;
+		}
+		break;
 
 	default: break;
 	}
@@ -98,7 +111,13 @@ uint32 UPCGMetadataStringOpSettings::GetOperandNum() const
 bool UPCGMetadataStringOpSettings::IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const
 {
 	bHasSpecialRequirement = false;
-	
+
+	// Containers report their type as Unknown and have no ToString(), so reject them here rather than failing deeper in the get with an opaque error.
+	if (TypeId == static_cast<uint16>(EPCGMetadataTypes::Unknown))
+	{
+		return false;
+	}
+
 	switch (Operation)
 	{
 	case EPCGMetadataStringOperation::Left:    // fall-through
@@ -207,6 +226,11 @@ uint16 UPCGMetadataStringOpSettings::GetOutputType(uint16 InputTypeId) const
 	}
 }
 
+bool UPCGMetadataStringOpSettings::IsOutputTypeArray(uint32 OutputIndex) const
+{
+	return Operation == EPCGMetadataStringOperation::Split;
+}
+
 EPCGMetadataTypes UPCGMetadataStringOpSettings::GetPinInitialDefaultValueType(FName PinLabel) const
 {
 	return (PinLabel == PCGMetadataStringOpConstants::CountLabel || PinLabel == PCGMetadataStringOpConstants::StartLabel) ? EPCGMetadataTypes::Integer32 : EPCGMetadataTypes::String;
@@ -215,7 +239,18 @@ EPCGMetadataTypes UPCGMetadataStringOpSettings::GetPinInitialDefaultValueType(FN
 #if WITH_EDITOR
 FString UPCGMetadataStringOpSettings::GetPinInitialDefaultValueString(FName PinLabel) const
 {
-	return (PinLabel == PCGMetadataStringOpConstants::CountLabel || PinLabel == PCGMetadataStringOpConstants::StartLabel) ? PCG::Private::MetadataTraits<int32>::ZeroValueString() : PCG::Private::MetadataTraits<FString>::ZeroValueString();
+	if (PinLabel == PCGMetadataStringOpConstants::CountLabel || PinLabel == PCGMetadataStringOpConstants::StartLabel)
+	{
+		return PCG::Private::MetadataTraits<int32>::ZeroValueString();
+	}
+	else if (PinLabel == PCGMetadataStringOpConstants::DelimiterLabel)
+	{
+		return TEXT(",");
+	}
+	else
+	{
+		return PCG::Private::MetadataTraits<FString>::ZeroValueString();
+	}
 }
 
 bool UPCGMetadataStringOpSettings::HasSearchCase() const
@@ -226,7 +261,21 @@ bool UPCGMetadataStringOpSettings::HasSearchCase() const
 		|| Operation == EPCGMetadataStringOperation::RemoveFromStart
 		|| Operation == EPCGMetadataStringOperation::RemoveFromEnd
 		|| Operation == EPCGMetadataStringOperation::Find
-		|| Operation == EPCGMetadataStringOperation::FindLast;
+		|| Operation == EPCGMetadataStringOperation::FindLast
+		|| Operation == EPCGMetadataStringOperation::Split;
+}
+
+EPCGChangeType UPCGMetadataStringOpSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName) | EPCGChangeType::Cosmetic;
+
+	// The operation drives both the number of input pins and whether the output attribute is a container.
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGMetadataStringOpSettings, Operation))
+	{
+		ChangeType |= EPCGChangeType::Structural;
+	}
+
+	return ChangeType;
 }
 #endif // WITH_EDITOR
 
@@ -242,7 +291,8 @@ bool UPCGMetadataStringOpSettings::HasTwoOperands() const
 		|| Operation == EPCGMetadataStringOperation::RemoveFromStart
 		|| Operation == EPCGMetadataStringOperation::RemoveFromEnd
 		|| Operation == EPCGMetadataStringOperation::Find
-		|| Operation == EPCGMetadataStringOperation::FindLast;
+		|| Operation == EPCGMetadataStringOperation::FindLast
+		|| Operation == EPCGMetadataStringOperation::Split;
 }
 
 bool UPCGMetadataStringOpSettings::HasThreeOperands() const
@@ -333,6 +383,37 @@ bool FPCGMetadataStringOpElement::DoOperation(PCGMetadataOps::FOperationData& Op
 		return DoTernaryOp<FString, int32, int32>(OperationData, [](const FString& InValue, const int32 Start, const int32 Count) -> FString
 		{
 			return InValue.Mid(Start, Count);
+		});
+	}
+	else if (Settings->Operation == EPCGMetadataStringOperation::Split)
+	{
+		const UE::String::EParseTokensOptions ParseOptions =
+			(Settings->SearchCase == ESearchCase::IgnoreCase ? UE::String::EParseTokensOptions::IgnoreCase : UE::String::EParseTokensOptions::None)
+			| (Settings->bTrimWhitespace ? UE::String::EParseTokensOptions::Trim : UE::String::EParseTokensOptions::None)
+			| (Settings->bCullEmpty ? UE::String::EParseTokensOptions::SkipEmpty : UE::String::EParseTokensOptions::None);
+
+		const bool bSplitOnAnyCharacter = (Settings->DelimiterMode == EPCGMetadataStringDelimiterMode::AnyCharacter);
+
+		return DoBinaryOp<FString, FString>(OperationData, [ParseOptions, bSplitOnAnyCharacter](const FString& InValue, const FString& InDelimiter) -> TArray<FString>
+		{
+			// ParseTokens requires a non-empty delimiter, so treat no delimiter as no split.
+			if (InDelimiter.IsEmpty())
+			{
+				return TArray<FString>{InValue};
+			}
+
+			TArray<FString> Tokens;
+
+			if (bSplitOnAnyCharacter)
+			{
+				UE::String::ParseTokensMultiple(FStringView(InValue), MakeArrayView(*InDelimiter, InDelimiter.Len()), [&Tokens](FStringView Token) { Tokens.Emplace(Token); }, ParseOptions);
+			}
+			else
+			{
+				UE::String::ParseTokens(FStringView(InValue), FStringView(InDelimiter), [&Tokens](FStringView Token) { Tokens.Emplace(Token); }, ParseOptions);
+			}
+
+			return Tokens;
 		});
 	}
 	else if (Settings->Operation == EPCGMetadataStringOperation::Replace)

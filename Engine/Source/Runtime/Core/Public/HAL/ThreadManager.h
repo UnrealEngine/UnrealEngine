@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -79,22 +80,7 @@ public:
 	CORE_API void Tick();
 
 	/** Returns the name of a thread given its TLS id */
-	inline static const FString& GetThreadName(uint32 ThreadId)
-	{
-		static FString GameThreadName("GameThread");
-		static FString RenderThreadName("RenderThread");
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (ThreadId == GGameThreadId)
-		{
-			return GameThreadName;
-		}
-		else if (ThreadId == GRenderThreadId)
-		{
-			return RenderThreadName;
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return Get().GetThreadNameInternal(ThreadId);
-	}
+	CORE_API static const FString& GetThreadName(uint32 ThreadId);
 
 #if PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
 	struct FThreadStackBackTrace

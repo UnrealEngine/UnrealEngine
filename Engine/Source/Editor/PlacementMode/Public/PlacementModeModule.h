@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -118,7 +119,7 @@ public:
 	 */
 	virtual void GetItemsWithNamesForCategory( FName CategoryName, TArray<TSharedPtr<FPlaceableItem>>& OutItems, const TArray<FName>& ItemNames  ) const override;
 
-	virtual void RegenerateItemsForCategory(FName Category) override;
+	virtual void RegenerateItemsForCategory(FName Category, bool bSynchronous = false) override;
 
 private:
 
@@ -126,6 +127,12 @@ private:
 	void OnAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath);
 	void OnAssetAdded(const FAssetData& AssetData);
 	void OnInitialAssetsScanComplete();
+
+	/** Internal worker for RegenerateItemsForCategory that bypasses the slow-task deferral gate. */
+	void RegenerateItemsForCategoryInternal(FName Category);
+
+	/** Drains DeferredRefreshCategories when the outermost slow task ends. */
+	void OnFinalizeSlowTask(const FText& TaskName, double DurationInSeconds);
 
 	void RefreshRecentlyPlaced();
 	void RefreshVolumes();
@@ -157,7 +164,13 @@ private:
 	TArray< TSharedPtr<FExtender> > ContentPaletteFiltersExtenders;
 	TArray< TSharedPtr<FExtender> > PaletteExtenders;
 
-	// When users explicitly add placeable items, they may add custom icons/descriptions, so we 
+	// When users explicitly add placeable items, they may add custom icons/descriptions, so we
 	// need to store extra data to be able to recreate the placeable item in "recently placed"
 	TMap<FActorPlacementInfo, TWeakPtr<FPlaceableItem>> ManuallyCreatedPlaceableItems;
+
+	/** Categories whose RegenerateItemsForCategory call was deferred while a slow task was in flight. */
+	TSet<FName> DeferredRefreshCategories;
+
+	/** Handle for our subscription to FFeedbackContext::OnFinalizeSlowTask. */
+	FDelegateHandle FinalizeSlowTaskHandle;
 };

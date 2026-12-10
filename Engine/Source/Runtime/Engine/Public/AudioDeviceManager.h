@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AudioDefines.h"
 #include "AudioDeviceHandle.h"
 #include "AudioThread.h"
 #include "CoreMinimal.h"
+#include "Misc/Optional.h"
 #include "UObject/WeakObjectPtr.h"
 
 
@@ -57,14 +59,29 @@ struct FAudioDeviceParams
 	UWorld* AssociatedWorld = nullptr;
 	// This should be set to EAudioDeviceScope::Unique if you'd like to force a new device to be created from scratch, or use EAudioDeviceScope::Shared to use an existing device if possible.
 	EAudioDeviceScope Scope = EAudioDeviceScope::Default;
-	// Set this to true to get a handle to a non realtime audio renderer.
+	UE_DEPRECATED(5.9, "Use RenderMode.")
 	bool bIsNonRealtime = false;
+	// How the device should render. NonRealtime or Deterministic gets a device from the non-realtime renderer, and Shared
+	// requests only share a device requested with the same mode. Unset gets whatever the audio module gives (the default
+	// module renders non-realtime under -NonRealtimeAudio or -DeterministicAudio). Realtime is treated as unset: it can't
+	// force a realtime device.
+	TOptional<Audio::EDeviceRenderMode> RenderMode;
 	// Use this to force this audio device to use a specific audio module. If nullptr, uses the default audio module.
 	IAudioDeviceModule* AudioModule = nullptr;
 	// Buffer size override
 	int32 BufferSizeOverride = INDEX_NONE;
 	// Num buffers override
 	int32 NumBuffersOverride = INDEX_NONE;
+
+	// Explicitly defaulted with deprecation warnings disabled, so that copying the deprecated member doesn't warn.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAudioDeviceParams() = default;
+	~FAudioDeviceParams() = default;
+	FAudioDeviceParams(const FAudioDeviceParams&) = default;
+	FAudioDeviceParams(FAudioDeviceParams&&) = default;
+	FAudioDeviceParams& operator=(const FAudioDeviceParams&) = default;
+	FAudioDeviceParams& operator=(FAudioDeviceParams&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 // List of delegates for the audio device manager.
@@ -115,6 +132,12 @@ public:
 	 * returns nullptr if Initialize() has not been called yet.
 	 */
 	ENGINE_API IAudioDeviceModule* GetAudioDeviceModule();
+
+	/**
+	 * Returns the render mode of devices created from the default audio device module: Deterministic under
+	 * -DeterministicAudio, NonRealtime under -NonRealtimeAudio, otherwise Realtime.
+	 */
+	Audio::EDeviceRenderMode GetDefaultRenderMode() const { return DefaultRenderMode; }
 
 	ENGINE_API FAudioDeviceParams GetDefaultParamsForNewWorld();
 
@@ -192,6 +215,20 @@ public:
 
 	/** Updates all active audio devices */
 	ENGINE_API void UpdateActiveAudioDevices(bool bGameTicking);
+
+	/**
+	 * Sets whether UpdateActiveAudioDevices, which the engine runs every tick, updates the device. Every device starts
+	 * out updated. A device left out isn't updated by the manager at all, so whoever holds it decides when it updates.
+	 * Ignored while au.AllowDevicesNotUpdatedByManager is 0. Game thread only.
+	 */
+	ENGINE_API void SetDeviceUpdatedByManager(Audio::FDeviceId InDeviceID, bool bInUpdatedByManager);
+
+	/**
+	 * Returns whether UpdateActiveAudioDevices updates the device: true unless it was left out with
+	 * SetDeviceUpdatedByManager, and true for every device while au.AllowDevicesNotUpdatedByManager is 0. False for an
+	 * unknown device.
+	 */
+	ENGINE_API bool IsDeviceUpdatedByManager(Audio::FDeviceId InDeviceID) const;
 
 	/** Iterates over all managed audio devices */
 	ENGINE_API void IterateOverAllDevices(TUniqueFunction<void(Audio::FDeviceId, FAudioDevice*)> ForEachDevice);
@@ -359,7 +396,7 @@ private:
 	ENGINE_API void RegisterAudioInfoFactories();
 
 	/**
-	 * Queries if the device manager is initalized.
+	 * Queries if the device manager is initialized.
 	 * @return true if initialized, false otherwise.
 	 */
 	bool IsInitialized() const { return InitPhase == EInitPhase::Initialized; }	
@@ -374,7 +411,7 @@ private:
 	ENGINE_API bool PreInitializeManager();
 
 	/**
-	 * Initalizes the Manager.
+	 * Initializes the Manager.
 	 * NOTE: If PreInitializeManager has not been called already, a PreInitializeManager call is made first.
 	 * @return True if success, false otherwise
 	 */
@@ -382,6 +419,9 @@ private:
 
 	/** Audio device module which creates audio devices. */
 	IAudioDeviceModule* AudioDeviceModule;
+
+	/** Render mode of devices created from AudioDeviceModule. Set from the command line in LoadDefaultAudioDeviceModule. */
+	Audio::EDeviceRenderMode DefaultRenderMode = Audio::EDeviceRenderMode::Realtime;
 
 	/** The audio mixer module name. This is the audio mixer module name to use. E.g. AudioMixerXAudio2 */
 	FString AudioMixerModuleName;
@@ -404,8 +444,8 @@ private:
 		/** Whether this device can be shared. */
 		EAudioDeviceScope Scope;
 
-		/** Whether this audio device is realtime or not. */
-		bool bIsNonRealtime;
+		/** The render mode this device was requested with, if NonRealtime or Deterministic. Shared requests match on it. */
+		TOptional<Audio::EDeviceRenderMode> RequestedRenderMode;
 
 		/** Module this was created with. If nullptr, this device was created with the default module. */
 		IAudioDeviceModule* SpecifiedModule;
@@ -446,6 +486,13 @@ private:
 	*/
 	TMap<Audio::FDeviceId, FAudioDeviceContainer> Devices;
 	mutable FCriticalSection DeviceMapCriticalSection;
+
+	/**
+	 * The devices UpdateActiveAudioDevices updates: every device in Devices except the ones left out with
+	 * SetDeviceUpdatedByManager. Kept in step with Devices wherever a device is added or removed, under
+	 * DeviceMapCriticalSection. The order isn't meaningful.
+	 */
+	TArray<Audio::FDeviceId> DevicesToUpdate;
 
 	/* Counter used by GetNewDeviceID() to generate a unique ID for a given audio device. */
 	uint32 DeviceIDCounter;

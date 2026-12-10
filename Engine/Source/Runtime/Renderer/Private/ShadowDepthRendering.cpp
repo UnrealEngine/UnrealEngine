@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShadowDepthRendering.cpp: Shadow depth rendering implementation
@@ -92,6 +93,7 @@
 #include "Tasks/Task.h"
 #include "UnrealEngine.h"
 #include "VertexFactory.h"
+#include "VisualizeTexture.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
 static float GShadowLODDistanceFactor = 1;
@@ -135,6 +137,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// The cube shadow copy that draws with this shader runs only where the platform has geometry shaders or a vertex
+		// shader layer output (the shadow cache does not cache cube shadows otherwise). The web has neither.
+		if (IsWebGPUShaderPlatform(Parameters.Platform) && !RHISupportsGeometryShaders(Parameters.Platform) && !RHISupportsVertexShaderLayer(Parameters.Platform))
+		{
+			return false;
+		}
 		if (IsMobilePlatform(Parameters.Platform))
 		{
 			return bUsingVertexLayers;
@@ -488,8 +496,21 @@ public:
 		EShadowDepthType Types = GetEffectiveShadowDepthTypes(Parameters.Platform, ShaderMode);
 		check(Types != EShadowDepthType::None);		// Should have been killed by ShouldCompilePermutation
 		SetEnvironmentDefinesForShadowDepthTypes(OutEnvironment, Types);
-		
+
 		OutEnvironment.SetDefine(TEXT("POSITION_ONLY"), (uint32)bUsePositionOnlyStream);
+
+		// TransformShadowDirectional in ShadowDepthVertexShader.usf uses a "precise" modifier on its final depth output to avoid
+		// shadow-triangle clipping artifacts that we historically saw on D3D.  DXIL validation forbids "precise" instructions
+		// from referring to min16float operands, and adding "precise" on an output forces the compiler to implicitly tag
+		// all calculations feeding into it as precise as well.  Half precision math can come from using half precision tangents
+		// or normals to compute WPO (which is a fairly common use case).  So FORCE_FLOATS needs to be set at the same time, to
+		// guarantee no half precision math in the shader, which is why setting PLATFORM_NEEDS_PRECISE_SHADOW_DEPTH has been moved
+		// here from D3DCommon.ush, so we can set both defines narrowly, only for the shadow VS permutations where it applies.
+		if (IsD3DPlatform(Parameters.Platform) && EnumHasAnyFlags(Types, EShadowDepthType::Directional))
+		{
+			OutEnvironment.SetDefine(TEXT("PLATFORM_NEEDS_PRECISE_SHADOW_DEPTH"), 1);
+			OutEnvironment.SetDefine(TEXT("FORCE_FLOATS"), 1);
+		}
 
 		if (EnumHasAnyFlags(Types, EShadowDepthType::VSM))
 		{
@@ -959,7 +980,7 @@ void FProjectedShadowInfo::CopyCachedShadowMap(
 	const FMeshPassProcessorRenderState& DrawRenderState)
 {
 	check(CacheMode == SDCM_MovablePrimitivesOnly || CacheMode == SDCM_CSMScrolling);
-	const FCachedShadowMapData& CachedShadowMapData = SceneRenderer->Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(GetLightSceneInfo().Id, FMath::Max(CascadeSettings.ShadowSplitIndex, 0));
+	const FCachedShadowMapData& CachedShadowMapData = SceneRenderer->Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(GetLightSceneInfo().Id, GetCachedShadowMapIndex());
 
 	if (CachedShadowMapData.bCachedShadowMapHasPrimitives && CachedShadowMapData.ShadowMap.IsValid())
 	{
@@ -1211,6 +1232,69 @@ void FProjectedShadowInfo::RenderDepth(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderShadowDepth);
 
 	FScene* Scene = SceneRenderer->Scene;
+
+	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0 && bDirectionalLight && CascadeSettings.ShadowSplitIndex >= 0)
+	{
+		FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+		int32 ShadowDepthReuseIndex = GetCSMShadowDepthReuseIndex();
+		const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
+
+		if (!ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse))
+		{
+			if (CSMDepthReuse->bHasEverRendered)
+			{
+				// This cascade is reusing last frame's depth.
+				// Restore previous transforms from last time renderdepth was successful and skip rendering.
+				MaxSubjectZ = CSMDepthReuse->MaxSubjectZ;
+				MinSubjectZ = CSMDepthReuse->MinSubjectZ;
+				PreShadowTranslation = CSMDepthReuse->PreShadowTranslation;
+
+				TranslatedWorldToClipInnerMatrix = CSMDepthReuse->TranslatedWorldToClipInnerMatrix;
+				TranslatedWorldToClipOuterMatrix = CSMDepthReuse->TranslatedWorldToClipOuterMatrix;
+
+				X = CSMDepthReuse->X;
+				Y = CSMDepthReuse->Y;
+
+				// Reproject the frozen cascade depth range into the current view to keep shadow coverage world-space-anchored to the frozen frustum
+				if (DependentView != nullptr && !CSMDepthReuse->FrozenViewForward.IsNearlyZero())
+				{
+					const FVector CurOrigin   = FVector(DependentView->ViewMatrices.GetViewOrigin());
+					const float   DepthOffset = FVector::DotProduct(CurOrigin - CSMDepthReuse->FrozenViewOrigin, CSMDepthReuse->FrozenViewForward);
+
+					const float ProjectedNear = CSMDepthReuse->FrozenSplitNear - DepthOffset;
+					const float ProjectedFar  = CSMDepthReuse->FrozenSplitFar  - DepthOffset;
+
+					CascadeSettings.SplitNear = FMath::Max(0.0f, FMath::Min(ProjectedNear, ProjectedFar));
+					CascadeSettings.SplitFar  = FMath::Max(CascadeSettings.SplitNear, FMath::Max(ProjectedNear, ProjectedFar));
+
+					if (CSMDepthReuse->FrozenFadePlaneLength > 0.0f)
+					{
+						const float ProjectedFade = CSMDepthReuse->FrozenFadePlaneOffset - DepthOffset;
+						CascadeSettings.FadePlaneOffset = FMath::Clamp(ProjectedFade, CascadeSettings.SplitNear, CascadeSettings.SplitFar);
+						CascadeSettings.FadePlaneLength = CascadeSettings.SplitFar - CascadeSettings.FadePlaneOffset;
+					}
+					else
+					{
+						CascadeSettings.FadePlaneOffset = CascadeSettings.SplitFar;
+						CascadeSettings.FadePlaneLength = 0.0f;
+					}
+				}
+				else
+				{
+					CascadeSettings.SplitNear       = CSMDepthReuse->FrozenSplitNear;
+					CascadeSettings.SplitFar        = CSMDepthReuse->FrozenSplitFar;
+					CascadeSettings.FadePlaneOffset = CSMDepthReuse->FrozenFadePlaneOffset;
+					CascadeSettings.FadePlaneLength = CSMDepthReuse->FrozenFadePlaneLength;
+				}
+
+				// For directional lights, InvMaxSubjectDepth is always 1.0f
+				InvMaxSubjectDepth = 1.0f;
+
+				return;
+			}
+		}
+	}
+
 	const ERHIFeatureLevel::Type FeatureLevel = ShadowDepthView->FeatureLevel;
 	BeginRenderView(GraphBuilder, Scene);
 
@@ -1296,6 +1380,50 @@ void FProjectedShadowInfo::RenderDepth(
 		});
 	}
 #endif
+
+	// Successful renderdepth! Store CSM unified atlas for reuse
+	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0 && bDirectionalLight && CascadeSettings.ShadowSplitIndex >= 0)
+	{
+		FShadowMapRenderTargetsRefCounted* AtlasRenderTarget = nullptr;
+		for (const FSortedShadowMapAtlas& ShadowMapAtlas : SceneRenderer->SortedShadowsForShadowDepthPass.ShadowMapAtlases)
+		{
+			if (ShadowMapAtlas.Shadows.Contains(this))
+			{
+				AtlasRenderTarget = const_cast<FShadowMapRenderTargetsRefCounted*>(&ShadowMapAtlas.RenderTargets);
+				break;
+			}
+		}
+
+		if (AtlasRenderTarget != nullptr && AtlasRenderTarget->IsValid())
+		{
+			FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+			int32 ShadowDepthReuseIndex = GetCSMShadowDepthReuseIndex();
+			FCSMDepthReuse& CSMDepthReuseRef = CSMExt.GetCSMDepthReuseRef(GetLightSceneInfo().Id, ShadowDepthReuseIndex);
+
+			CSMDepthReuseRef.PreviousAtlas = *AtlasRenderTarget;
+			CSMDepthReuseRef.bHasEverRendered = true;
+			CSMDepthReuseRef.PreviousRenderDepthFrameNumber = Scene->GetFrameNumberRenderThread();
+
+			CSMDepthReuseRef.MaxSubjectZ = MaxSubjectZ;
+			CSMDepthReuseRef.MinSubjectZ = MinSubjectZ;
+			CSMDepthReuseRef.PreShadowTranslation = PreShadowTranslation;
+			CSMDepthReuseRef.TranslatedWorldToClipInnerMatrix = TranslatedWorldToClipInnerMatrix;
+			CSMDepthReuseRef.TranslatedWorldToClipOuterMatrix = TranslatedWorldToClipOuterMatrix;
+			CSMDepthReuseRef.FrozenSplitFar       = CascadeSettings.SplitFar;
+			CSMDepthReuseRef.FrozenSplitNear       = CascadeSettings.SplitNear;
+			CSMDepthReuseRef.FrozenFadePlaneOffset = CascadeSettings.FadePlaneOffset;
+			CSMDepthReuseRef.FrozenFadePlaneLength = CascadeSettings.FadePlaneLength;
+			CSMDepthReuseRef.X = X;
+			CSMDepthReuseRef.Y = Y;
+			if (DependentView != nullptr)
+			{
+				CSMDepthReuseRef.FrozenViewOrigin = FVector(DependentView->ViewMatrices.GetViewOrigin());
+				CSMDepthReuseRef.FrozenViewForward = DependentView->GetViewDirection();
+			}
+
+			CSMExt.NotifyCSMDepthRendered(GetLightSceneInfo().Id);
+		}
+	}
 }
 
 float FProjectedShadowInfo::GetLODDistanceFactor() const
@@ -1492,6 +1620,22 @@ static void UpdateCurrentFrameHZB(FLightSceneInfo& LightSceneInfo, const FPersis
 // Serialize tasks that touch the persistent shadow map.
 static UE::Tasks::FPipe GPersistentShadowsPipe(UE_SOURCE_LOCATION);
 
+/*
+ *	True when this cascade is reusing last frame's CSM depth and should skip the depth raster
+ *	this frame. Caller looks up CSMDepthReuse via FCSMSceneExtension::GetCSMDepthReuse and passes
+ *	it in — two callsites need the pointer for other reasons (PreviousAtlas check) and would
+ *	otherwise double-look up.
+ */
+static bool IsCSMCascadeDepthReused(
+	const FScene* Scene,
+	const FProjectedShadowInfo* ProjectedShadowInfo,
+	const FCSMDepthReuse* CSMDepthReuse)
+{
+	return CSMDepthReuse != nullptr
+		&& CSMDepthReuse->bHasEverRendered
+		&& !ProjectedShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse);
+}
+
 // Returns nanite views setup task
 static void RenderShadowDepthAtlasNanite(
 	FRDGBuilder& GraphBuilder,
@@ -1512,6 +1656,14 @@ static void RenderShadowDepthAtlasNanite(
 	auto& MovableShadowsToEmit = *GraphBuilder.AllocObject<TArray<FProjectedShadowInfo*, SceneRenderingAllocator>>();
 	auto& OtherShadowsToEmit = *GraphBuilder.AllocObject<TArray<FProjectedShadowInfo*, SceneRenderingAllocator>>();
 
+	/*
+	 *	Mirror the FProjectedShadowInfo::RenderDepth freeze when bCSMReuseEnabled. The non-Nanite path
+	 *	honors ShouldCSMRenderDepthThisFrame and short-circuits to the restore-and-return path when
+	 *	the cascade should reuse cached depth. Skip cascades that should reuse depth.
+	 */
+	const bool bCSMReuseEnabled = CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0;
+	FCSMSceneExtension* CSMExt = bCSMReuseEnabled ? &Scene.GetExtension<FCSMSceneExtension>() : nullptr;
+
 	for (int32 ShadowIndex = 0; ShadowIndex < ShadowMapAtlas.Shadows.Num(); ShadowIndex++)
 	{
 		FProjectedShadowInfo* ProjectedShadowInfo = ShadowMapAtlas.Shadows[ShadowIndex];
@@ -1519,6 +1671,18 @@ static void RenderShadowDepthAtlasNanite(
 		if (!ProjectedShadowInfo->bNaniteGeometry)
 		{
 			continue;
+		}
+
+		/*
+		 *	Skip Nanite shadow rasterization for cascades that the non-Nanite path reused.
+		 */
+		if (CSMExt && ProjectedShadowInfo->bDirectionalLight && ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex >= 0)
+		{
+			const FCSMDepthReuse* CSMDepthReuse = CSMExt->GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
+			if (IsCSMCascadeDepthReused(&Scene, ProjectedShadowInfo, CSMDepthReuse))
+			{
+				continue;
+			}
 		}
 
 		if (ProjectedShadowInfo->CacheMode == SDCM_StaticPrimitivesOnly)
@@ -1588,7 +1752,8 @@ static void RenderShadowDepthAtlasNanite(
 	
 			Nanite::FSharedContext SharedContext{};
 			SharedContext.FeatureLevel = Scene.GetFeatureLevel();
-			SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+			SharedContext.ShaderPlatform = Scene.GetShaderPlatform();
+			SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 			SharedContext.Pipeline = Nanite::ERasterPipeline::Shadows;
 	
 			// NOTE: Rendering into an atlas like this is not going to work properly with HZB, but we are not currently using HZB here.
@@ -1782,7 +1947,59 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		#endif
 		};
 
-		AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture);
+		bool bNeedsFullClear = true;
+		if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0)
+		{
+			FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+
+			// Check if any cascades are being reused this frame
+			bool bNewAtlas = true;
+			bool bHasReusedCascades = false;
+			for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowMapAtlas.Shadows)
+			{
+				if (ProjectedShadowInfo->bDirectionalLight)
+				{
+					const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
+
+					if (CSMDepthReuse != nullptr && CSMDepthReuse->PreviousAtlas.IsValid() && CSMDepthReuse->PreviousAtlas.DepthTarget == ShadowMapAtlas.RenderTargets.DepthTarget)
+					{
+						bNewAtlas = false;
+					}
+
+					if (IsCSMCascadeDepthReused(Scene, ProjectedShadowInfo, CSMDepthReuse))
+					{
+						bHasReusedCascades = true;
+					}
+				}
+			}
+
+			if (!bNewAtlas && bHasReusedCascades)
+			{
+				bNeedsFullClear = false;
+
+				for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowMapAtlas.Shadows)
+				{
+					if (ProjectedShadowInfo->bDirectionalLight)
+					{
+						const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCSMShadowDepthReuseIndex());
+
+						if (!IsCSMCascadeDepthReused(Scene, ProjectedShadowInfo, CSMDepthReuse))
+						{
+							AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture, ProjectedShadowInfo);
+						}
+					}
+					else
+					{
+						AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture, ProjectedShadowInfo);
+					}
+				}
+			}
+		}
+
+		if (bNeedsFullClear)
+		{
+			AddClearShadowDepthPass(GraphBuilder, AtlasDepthTexture);
+		}
 
 		if (ParallelShadowPasses.Num() > 0)
 		{
@@ -1825,6 +2042,16 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 			const FViewInfo& SceneView = Views[0];
 			RenderShadowDepthAtlasNanite(GraphBuilder, FeatureLevel, *Scene, ViewFamily, SceneView, GetSceneUniforms(), ShadowMapAtlas, AtlasIndex);
 		}
+
+		#if SUPPORTS_VISUALIZE_TEXTURE
+		/*
+		 *	Visualizer check point: when CSM reuse is enabled, no pass writes to the atlas on
+		 *	frozen frames, so RDG's pass-tracker never spawns a
+		 *	content-capture pass. Anchor a checkpoint here so `Vis WholeSceneShadowmap` keeps working
+		 *	regardless of freeze state. Cheap when no Vis is active (ShouldCapture returns nullopt).
+		 */
+		GVisualizeTexture.SetCheckPoint(GraphBuilder, ShadowMapAtlas.RenderTargets.DepthTarget.GetReference());
+		#endif // SUPPORTS_VISUALIZE_TEXTURE
 
 		// Make readable because AtlasDepthTexture is not tracked via RDG yet
 		ShadowMapAtlas.RenderTargets.DepthTarget = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, AtlasDepthTexture, AtlasDepthTextureAccessFinal);
@@ -1897,7 +2124,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 		RDG_EVENT_SCOPE(GraphBuilder, "Cubemap %s %u^2", *LightNameWithLevel, TargetSize.X, TargetSize.Y);
 
 		// Only clear when we're not copying from a cached shadow map.
-		if (ProjectedShadowInfo->CacheMode != SDCM_MovablePrimitivesOnly || !Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, FMath::Max(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, 0)).bCachedShadowMapHasPrimitives)
+		if (ProjectedShadowInfo->CacheMode != SDCM_MovablePrimitivesOnly || !Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCachedShadowMapIndex()).bCachedShadowMapHasPrimitives)
 		{
 			AddClearShadowDepthPass(GraphBuilder, ShadowDepthTexture);
 		}
@@ -1954,7 +2181,8 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 
 					Nanite::FSharedContext SharedContext{};
 					SharedContext.FeatureLevel = Scene->GetFeatureLevel();
-					SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
+					SharedContext.ShaderPlatform = Scene->GetShaderPlatform();
+					SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.ShaderPlatform);
 					SharedContext.Pipeline = Nanite::ERasterPipeline::Shadows;
 					
 					FRDGTextureRef PrevHZB = (bUseHZB && PrevShadowState && PrevShadowState->HZB) ? GraphBuilder.RegisterExternalTexture(PrevShadowState->HZB) : nullptr;
@@ -2255,7 +2483,7 @@ bool FShadowDepthPassMeshProcessor::Process(
 
 	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(ShadowDepthPassShaders.VertexShader, ShadowDepthPassShaders.PixelShader);
 
-	const bool bUseGpuSceneInstancing = UseGPUScene(GShaderPlatformForFeatureLevel[FeatureLevel]) && VertexFactory->SupportsGPUScene(FeatureLevel);
+	const bool bUseGpuSceneInstancing = VertexFactory->SupportsGPUScene(FeatureLevel);
 
 	const bool bUsePositionOnlyVS =
 		VertexFactory->SupportsPositionAndNormalOnlyStream()
@@ -2314,7 +2542,7 @@ bool FShadowDepthPassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT M
 		const FMaterialRenderProxy* EffectiveMaterialRenderProxy = &MaterialRenderProxy;
 		const FMaterial* EffectiveMaterial = &Material;
 		const bool bVFTypeSupportsNullPixelShader = MeshBatch.VertexFactory->SupportsNullPixelShader();
-		const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(Material, PrimitiveSceneProxy);
+		const bool bModifiesMeshPosition = DoMaterialAndPrimitiveModifyMeshPosition(Material, PrimitiveSceneProxy, MeshBatch);
 
 		if (UseDefaultMaterialForShadowDepth(Material, bVFTypeSupportsNullPixelShader, bModifiesMeshPosition))
 		{
@@ -2361,7 +2589,7 @@ void FShadowDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesC
 		!Material.ShouldCastDynamicShadows() ||
 		Material.GetMaterialDomain() != MD_Surface ||
 		!ShouldIncludeMaterialInDefaultOpaquePass(Material) ||
-		!EnumHasAnyFlags(MeshSelectionMask, VertexFactoryData.VertexFactoryType->SupportsPrimitiveIdStream() ? EShadowMeshSelection::VSM : EShadowMeshSelection::SM)))
+		!EnumHasAnyFlags(MeshSelectionMask, VertexFactoryData.VertexFactoryType->SupportsGPUScene(SceneTexturesConfig.FeatureLevel) ? EShadowMeshSelection::VSM : EShadowMeshSelection::SM)))
 	{
 		return;
 	}

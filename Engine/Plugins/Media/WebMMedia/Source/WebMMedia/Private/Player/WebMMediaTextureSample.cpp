@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WebMMediaTextureSample.h"
 #include "RHI.h"
@@ -189,7 +190,7 @@ bool FWebMMediaTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTex
 	RHICmdList.BeginRenderPass(RPInfo, TEXT("ConvertYUVtoRGBA"));
 	{
 		// configure media shaders
-		auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		TShaderMapRef<FYUVScaledConvertPS> PixelShader(ShaderMap);
 		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);

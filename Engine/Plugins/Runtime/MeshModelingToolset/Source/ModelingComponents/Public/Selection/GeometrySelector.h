@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,8 +9,11 @@
 #include "Selections/GeometrySelectionUtil.h"
 #include "FrameTypes.h"
 #include "InputState.h"
+#include "Misc/Optional.h"
 #include "ToolContextInterfaces.h"
+#include "UObject/ScriptInterface.h"
 
+class IGeometrySelectionVisualizer;
 class IToolsContextRenderAPI;
 class IToolsContextTransactionsAPI;
 
@@ -344,11 +348,24 @@ public:
 	) = 0;
 
 
-	struct FWorldRayQueryInfo
+	struct FInputDeviceRayQueryInfo
 	{
-		FRay3d WorldRay;
+		FInputDeviceRay DeviceRay;
 		FViewCameraState CameraState;
+
+		UE_DEPRECATED(5.9, "Use DeviceRay.WorldRay instead.")
+		FRay3d WorldRay;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FInputDeviceRayQueryInfo() = default;
+		FInputDeviceRayQueryInfo(const FInputDeviceRayQueryInfo&) = default;
+		FInputDeviceRayQueryInfo(FInputDeviceRayQueryInfo&&) = default;
+		FInputDeviceRayQueryInfo& operator=(const FInputDeviceRayQueryInfo&) = default;
+		FInputDeviceRayQueryInfo& operator=(FInputDeviceRayQueryInfo&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
+
+	using FWorldRayQueryInfo UE_DEPRECATED(5.9, "Renamed to FInputDeviceRayQueryInfo.") = FInputDeviceRayQueryInfo;
 
 	/**
 	 * Check for intersection between a world-space Ray with the Selector's target object and return a FInputRayHit result.
@@ -356,7 +373,7 @@ public:
 	 * @return true on hit, false on miss
 	 */
 	virtual bool RayHitTest(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		UE::Geometry::FGeometrySelectionHitQueryConfig QueryConfig,
 		FInputRayHit& HitResultOut
 	) = 0;
@@ -366,38 +383,27 @@ public:
 	 * Uses the provided SelectionEditor and UpdateConfig to do the update
 	 * Information about any changes actually made to the selection via the SelectionEditor are returned in ResultOut
 	 */
-	virtual void UpdateSelectionViaRaycast(	
-		const FWorldRayQueryInfo& RayInfo,
+	virtual void UpdateSelectionViaRaycast(
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
-		FGeometrySelectionUpdateResult& ResultOut 
+		FGeometrySelectionUpdateResult& ResultOut
 	) = 0;
 
 	/**
 	 * Query the Selector for a potential selection based on world-space Ray. The intention of this query
 	 * is that it be used for "selection preview", eg like hover-highlighting. The PreviewEditor will
-	 * always be updated in 'Add' mode, and currently no result information will be returned. 
-	 */
-	virtual void GetSelectionPreviewForRaycast(
-		const FWorldRayQueryInfo& RayInfo,
-		FGeometrySelectionEditor& PreviewEditor
-	) = 0;
-	
-	/**
-	 * Query the Selector for a potential selection based on world-space Ray. The intention of this query
-	 * is that it be used for "selection preview", eg like hover-highlighting. The PreviewEditor will
 	 * always be updated in 'Add' mode, and currently no result information will be returned.
-	 *
-	 * CurrentSelection is provided for selectors which have conditionally selectable geometry.
-	 * While not enforced, the expectation is that we add elements to the PreviewEditor only if
-	 * those elements are considered selectable with respect to CurrentSelection.
+	 * Hover highlighting is now driven through UpdateVisualizerHover, and implementations may resolve the preview
+	 * with a blocking GPU pick, so this must not be called every frame.
 	 */
-	UE_EXPERIMENTAL(5.7, "GetConditionalSelectionPreviewForRaycast is experimental while the API is under active development.")
-	virtual void GetConditionalSelectionPreviewForRaycast(
-		const FWorldRayQueryInfo& RayInfo,
-		FGeometrySelectionEditor& PreviewEditor,
-		const FGeometrySelection* CurrentSelection 
-	) { GetSelectionPreviewForRaycast(RayInfo, PreviewEditor); }
+	UE_DEPRECATED(5.9, "Use UpdateVisualizerHover to drive hover highlighting instead.")
+	virtual void GetSelectionPreviewForRaycast(
+		const FInputDeviceRayQueryInfo& RayInfo,
+		FGeometrySelectionEditor& PreviewEditor
+	)
+	{
+	}
 
 
 
@@ -418,6 +424,64 @@ public:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut 
 	) = 0;
+
+
+	struct FRectangleMarqueeQueryInfo
+	{
+		FInputDeviceRay StartDeviceRay;
+		FInputDeviceRay EndDeviceRay;
+		FViewCameraState CameraState;
+	};
+
+	/**
+	 * Update the active selection based on a screen-space rectangle spanned by the 2D positions of two input device rays.
+	 * Uses the provided SelectionEditor and UpdateConfig to do the update
+	 * Information about any changes actually made to the selection via the SelectionEditor are returned in ResultOut
+	 */
+	virtual void UpdateSelectionViaRectangleMarquee(
+		const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	)
+	{
+	}
+
+	struct FPolyLassoMarqueeQueryInfo
+	{
+		TArray<FInputDeviceRay> DeviceRays;
+		FViewCameraState CameraState;
+	};
+
+	/**
+	 * Update the active selection based on a screen-space polygon traced by the 2D positions of the input device rays.
+	 * Uses the provided SelectionEditor and UpdateConfig to do the update
+	 * Information about any changes actually made to the selection via the SelectionEditor are returned in ResultOut
+	 */
+	virtual void UpdateSelectionViaPolyLassoMarquee(
+		const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	)
+	{
+	}
+
+	/**
+	 * Add the loop between two elements of the active selection, eg the last two clicked ones.
+	 * The shortest run between the elements is added, or the whole loop if they are neighbors on it.
+	 * Uses the provided SelectionEditor to do the update
+	 * Information about any changes actually made to the selection via the SelectionEditor are returned in ResultOut
+	 */
+	UE_EXPERIMENTAL(5.9, "Loop selection is experimental while the API is under active development.")
+	virtual void UpdateSelectionViaLoop(
+		uint64 FromElement,
+		uint64 ToElement,
+		FGeometrySelectionEditor& SelectionEditor,
+		FGeometrySelectionUpdateResult& ResultOut
+	)
+	{
+	}
 
 
 	enum class UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.") ESoftSelectionDistanceMode : uint8
@@ -480,18 +544,14 @@ public:
 	 */
 	virtual void AccumulateSelectionBounds(const FGeometrySelection& Selection, FGeometrySelectionBounds& BoundsInOut, bool bTransformToWorld) = 0;
 
-	/** Prefer AccumulateSelectionElements with Flags parameter. */
-	UE_DEPRECATED(5.5, "AccumulateSelectionElements which takes a bIsForPreview boolean is deprecated."
-				"Please use the function of the same name which takes EEnumerateSelectionMapping flags instead")
-	virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& ElementsInOut, bool bTransformToWorld, bool bIsForPreview) = 0;
-	
 	/**
 	 * Accumulate geometric elements (currently 3D triangles, line segments, and points) for the provided Selection in the provided ElementsInOut. 
 	 * ElementsInOut is not cleared.
 	 * @param bTransformToWorld if true each geometric element will be transformed to World space, based on GetLocalToWorldTransform()
 	 * @param Flags determines which pieces of the geometry should be rendered
 	 */
-	virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& ElementsInOut, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) = 0;
+	UE_DEPRECATED(5.9, "No longer part of the IGeometrySelector API; the UGeometrySelectionManager does not call this. Selection display is Selector-owned (see CreateVisualizer and the UpdateVisualizer* methods).")
+	virtual void AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& ElementsInOut, bool bTransformToWorld, UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) { }
 
 	/**
 	 * Accumulate all geometric elements (currently 3D triangles, line segments, and points) in the provided ElementsInOut
@@ -502,13 +562,66 @@ public:
 	 * @param bUseGroupTopology if true, attempt to use group topology when populating ElementsInOut
 	 * @param Predicate if true for a given element type and element ID, this element will be collected, otherwise this element will be skipped.
 	 */
+	UE_DEPRECATED(5.9, "No longer used; selection display is Selector-owned (see IGeometrySelector::CreateVisualizer and the UpdateVisualizer* methods).")
 	virtual void AccumulateElementsFromPredicate(
 		FGeometrySelectionElements& ElementsInOut,
 		bool bTransformToWorld,
 		bool bIsForPreview,
 		bool bUseGroupTopology,
 		TFunctionRef<bool(UE::Geometry::EGeometryElementType, UE::Geometry::FGeoSelectionID)> Predicate
-	) = 0;
+	) { }
+
+
+	//
+	// Selection Display
+	//
+
+	/**
+	 * Create the visualizer that presents this Selector's selectables and selections
+	 */
+	virtual TScriptInterface<IGeometrySelectionVisualizer> CreateVisualizer(UObject* Outer, UWorld* World)
+	{
+		return TScriptInterface<IGeometrySelectionVisualizer>();
+	}
+
+	virtual void DestroyVisualizer(IGeometrySelectionVisualizer* Visualizer) { }
+
+	/**
+	 * Set the selection the visualizer should visualize
+	 */
+	virtual void UpdateVisualizerSelection(
+		IGeometrySelectionVisualizer* Visualizer,
+		const FGeometrySelection& Selection) { }
+
+	/**
+	 * Set visualizer's hover preview to the element under the hover ray
+	 * @param HoverRayInfo the active hover ray, or unset to clear the hover preview
+	 * @param CurrentSelection the committed selection the hover preview is presented relative to
+	 */
+	virtual void UpdateVisualizerHover(
+		IGeometrySelectionVisualizer* Visualizer,
+		const TOptional<FInputDeviceRayQueryInfo>& HoverRayInfo,
+		const FGeometrySelection& CurrentSelection) { }
+
+	/**
+	 * Set visualizer's marquee preview to the selection UpdateSelectionViaRectangleMarquee would produce
+	 * @param RectangleMarqueeInfo the in-progress rectangle, or unset to clear the marquee preview
+	 */
+	virtual void UpdateVisualizerRectangleMarquee(
+		IGeometrySelectionVisualizer* Visualizer,
+		const TOptional<FRectangleMarqueeQueryInfo>& RectangleMarqueeInfo,
+		const FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig) { }
+
+	/**
+	 * Set visualizer's marquee preview to the selection UpdateSelectionViaPolyLassoMarquee would produce
+	 * @param PolyLassoMarqueeInfo the in-progress lasso, or unset to clear the marquee preview
+	 */
+	virtual void UpdateVisualizerPolyLassoMarquee(
+		IGeometrySelectionVisualizer* Visualizer,
+		const TOptional<FPolyLassoMarqueeQueryInfo>& PolyLassoMarqueeInfo,
+		const FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig) { }
 	
 	/**
 	 * Create and initialize a IGeometrySelectionTransformer for the provided Selection.
@@ -532,23 +645,9 @@ public:
 	 */
 	FOnGeometryModified& GetOnGeometryModifed() { return OnGeometryModifed; }
 
-	/**
-	 * The OnSelectableElementsChanged delegate will fire if the set of selectable elements have changed.
-	 * The set of selectable elements is a function of the state of the selection target and the set of
-	 * currently selected elements (the selection 'owned' by this selector).
-	 */
-	UE_EXPERIMENTAL(5.7, "Selectable element invalidation notification is experimental while the API is under active development.")
-	FSimpleMulticastDelegate& GetOnSelectableElementsChanged() { return OnSelectableElementsChanged; }
-
 protected:
 	FOnGeometryModified OnGeometryModifed;
 	void NotifyGeometryModified() { OnGeometryModifed.Broadcast(this); }
-
-	UE_EXPERIMENTAL(5.7, "NotifySelectableElementsChanged is experimental while the API is under active development.")
-	void NotifySelectableElementsChanged() const { OnSelectableElementsChanged.Broadcast(); }
-	
-private:
-	FSimpleMulticastDelegate OnSelectableElementsChanged;
 };
 
 
@@ -570,7 +669,6 @@ public:
 	 */
 	virtual TUniquePtr<IGeometrySelector> BuildForTarget(FGeometryIdentifier TargetIdentifier) const = 0;
 };
-
 
 
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DiaphragmDOFPasses.cpp: Implementations of all diaphragm DOF's passes.
@@ -1913,17 +1914,26 @@ bool DiaphragmDOF::AddPasses(
 			FDiaphragmDOFCocFlattenCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDiaphragmDOFCocFlattenCS::FParameters>();
 			PassParameters->CommonParameters = CommonParameters;
 
+			const bool bDoCocGather4 = PreprocessViewSize != GatheringViewSize;
+
 			PassParameters->Stride = FVector2f(
 				PreprocessViewSize.X / float(GatheringViewSize.X),
 				PreprocessViewSize.Y / float(GatheringViewSize.Y));
 			PassParameters->GatherInputExtentAndInvExtent = HalfResExtentAndInvExtent;
 			PassParameters->GatherInputViewRectUV = HalfResViewRectUV;
+			if (bDoCocGather4)
+			{
+				// Gather4 at the last written texel center also samples the next texel,
+				// which is unwritten padding after QuantizeSceneBufferSize.
+				PassParameters->GatherInputViewRectUV.Z -= HalfResExtentAndInvExtent.Z;
+				PassParameters->GatherInputViewRectUV.W -= HalfResExtentAndInvExtent.W;
+			}
 			PassParameters->GatherInput = HalfResGatherInputTextures;
 			PassParameters->TileOutput = CreateUAVs(GraphBuilder, FlattenedTileClassificationTextures);
 			
 			FDiaphragmDOFCocFlattenCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FDiaphragmDOFShader::FAlphaChannelDim>(bProcessSceneAlpha);
-			PermutationVector.Set<FDiaphragmDOFCocFlattenCS::FDoCocGather4>(PreprocessViewSize != GatheringViewSize);
+			PermutationVector.Set<FDiaphragmDOFCocFlattenCS::FDoCocGather4>(bDoCocGather4);
 
 			TShaderMapRef<FDiaphragmDOFCocFlattenCS> ComputeShader(View.ShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(

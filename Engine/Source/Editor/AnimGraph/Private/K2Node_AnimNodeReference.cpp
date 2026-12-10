@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_AnimNodeReference.h"
 
@@ -153,6 +154,36 @@ bool UK2Node_AnimNodeReference::IsCompatibleWithGraph(UEdGraph const* TargetGrap
 FText UK2Node_AnimNodeReference::GetTooltipText() const
 {
 	return LOCTEXT("NodeReferenceTooltip", "Gets a reference to an anim graph node in this Animation Blueprint");
+}
+
+FString UK2Node_AnimNodeReference::GetReferenceFamilyWord() const
+{
+	return TEXT("AnimNodeReference");
+}
+
+bool UK2Node_AnimNodeReference::HasReferenceValue() const
+{
+	return true;
+}
+
+FString UK2Node_AnimNodeReference::GetReferenceValue() const
+{
+	return Tag.IsNone() ? FString() : Tag.ToString();
+}
+
+FString UK2Node_AnimNodeReference::ResolveReferenceValue(const FString& Value, IK2Node_ReferenceIdentityInterface* NodeToConfigure, FString& OutError) const
+{
+	if (Value.IsEmpty() || Value.Equals(TEXT("None"), ESearchCase::IgnoreCase) || Value.Len() >= NAME_SIZE)
+	{
+		OutError = FString::Printf(TEXT("Invalid AnimNodeReference format. Expected \"AnimNodeReference|<Tag>\", found \"AnimNodeReference|%s\". The tag can't be empty or None, and must be under %d characters."), *Value, NAME_SIZE);
+		return FString();
+	}
+	const FName NewTag(*Value);
+	if (UK2Node_AnimNodeReference* Node = Cast<UK2Node_AnimNodeReference>(NodeToConfigure))
+	{
+		Node->SetTag(NewTag);
+	}
+	return NewTag.ToString();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FindInBlueprintManager.h"
 #include "Misc/CoreMisc.h"
@@ -2554,8 +2555,11 @@ void FFindInBlueprintSearchManager::OnAssetLoaded(UObject* InAsset)
 		// The asset registry might not have informed us of this asset yet.
 		if (SearchData.IsValid())
 		{
-			// That index should never have a valid Blueprint already, but if it does, it should be the same Blueprint!
-			ensureMsgf(SearchData.IsMarkedForDeletion() || !SearchData.Blueprint.IsValid() || SearchData.Blueprint == BlueprintObject,
+			const UBlueprint* IndexedBlueprint = SearchData.Blueprint.Get();
+			const bool bIndexedBlueprintHasNewerVersion = IndexedBlueprint && IndexedBlueprint->HasAnyFlags(RF_NewerVersionExists);
+
+			// That index should never have a valid Blueprint already, but if it does, it should be the same Blueprint, or the one a package reload replaces!
+			ensureMsgf(SearchData.IsMarkedForDeletion() || bIndexedBlueprintHasNewerVersion || !SearchData.Blueprint.IsValid() || SearchData.Blueprint == BlueprintObject,
 				TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
 			ensureMsgf(SearchData.IsMarkedForDeletion() || !SearchData.Blueprint.IsValid() || SearchData.AssetPath == AssetPath,
 				TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
@@ -3966,7 +3970,7 @@ bool FFindInBlueprintSearchManager::IsTickable() const
 	const bool bHasPendingAssets = PendingAssets.Num() > 0;
 	const bool bNeedsFirstIndex = bHasFirstSearchOccurred && AssetsToIndexOnFirstSearch.Num() > 0;
 
-	// Tick only if we have an active caching operation or if a search has occured before we're ready or if we have pending assets and an open FiB context or an active async search query
+	// Tick only if we have an active caching operation or if a search has occurred before we're ready or if we have pending assets and an open FiB context or an active async search query
 	return IsCacheInProgress() || bNeedsFirstIndex || (bHasPendingAssets && (IsGlobalFindResultsOpen() || IsAsyncSearchQueryInProgress())) || CVarRandomSearchIndexCacheRebuildEachTick.GetValueOnGameThread();
 }
 

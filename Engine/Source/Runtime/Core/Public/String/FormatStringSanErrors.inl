@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*
   This file enables inlining the 'visitation' of possible FormatStringSan errors. Inlining is
@@ -39,14 +40,22 @@ X(InvalidFormatSpec, "unsupported '%' format specifier. (to print a percent sign
 X(NotEnoughArguments, "not enough arguments provided to format string.")
 X(NotEnoughSpecifiers, "missing format specifier (Is there a missing '%' somewhere?)")
 X(DNeedsIntegerArg, "'%d' expects integral arg (eg. `char`, `int`, `long`, etc.)")
+X(DNeedsSmallerIntegerArg, "'%d' expects 32-bit integral arg")
 X(ZNeedsIntegerArg, "'%z' expects integral arg (eg. `char`, `int`, `long`, etc.)")
+X(ZNeedsLargerIntegerArg, "'%z' expects 64-bit integral arg")
 X(ZNeedsIntegerSpec, "'%z' must have a suffix (eg. '%zd', '%zu', etc.)")
 X(LNeedsIntegerArg, "'%l[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)")
+X(LNeedsSmallerIntegerArg, "'%l[ ]' expects 32-bit integral arg")
 X(HNeedsIntegerArg, "'%h[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)")
+X(HNeedsSmallerIntegerArg, "'%h[ ]' expects 32-bit integral arg")
 X(HHNeedsIntegerSpec, "'%hh[ ]' expects integral suffix (eg. '%hhd', '%hhu', etc.)")
 X(HHNeedsIntegerArg, "'%hh[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)")
+X(HHNeedsSmallerIntegerArg, "'%hh[ ]' expects 32-bit integral arg")
 X(LLNeedsIntegerSpec, "'%ll[ ]' expects integral suffix (eg. '%hhd', '%hhu', etc.)")
 X(LLNeedsIntegerArg, "'%ll[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)")
+X(LLNeedsLargerIntegerArg, "'%ll[ ]' expects 64-bit integral arg")
 X(I64BadSpec, "'%I' must appear as '%I64' with an integral suffix (eg. '%I64d', '%I64u', etc.)")
-X(I64NeedsIntegerArg, "'%I64[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)")
+X(I64NeedsIntegerArg, "'%I64[ ]' expects integral arg (eg. `int64`, `uint64`, `long long`, etc.)")
+X(I64NeedsLargerIntegerArg, "'%I64[ ]' expects 64-bit integral arg")
 X(DynamicLengthSpecNeedsIntegerArg, "dynamic field width specifier '*' expects integral arg (eg. `char`, `int`, `long`, etc.)")
+X(DynamicLengthSpecNeedsSmallerIntegerArg, "dynamic field width specifier '*' expects 32-bit integral arg")

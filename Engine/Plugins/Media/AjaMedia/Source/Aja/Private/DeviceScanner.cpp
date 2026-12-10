@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DeviceScanner.h"
 
@@ -44,6 +45,8 @@ namespace AJA
 
 		bool DeviceScanner::GetDeviceInfo(int32_t InDeviceIndex, AJADeviceScanner::DeviceInfo& OutDeviceInfo) const
 		{
+			OutDeviceInfo = AJADeviceScanner::DeviceInfo{};
+
 			NTV2DeviceInfo DeviceInfo;
 			if (!Scanner->GetDeviceInfo(InDeviceIndex, DeviceInfo, false))
 			{
@@ -94,6 +97,32 @@ namespace AJA
 				OutDeviceInfo.bSupportPixelFormat8bitARGB = ::NTV2DeviceCanDoFrameBufferFormat(DeviceInfo.deviceID, Helpers::ConvertPixelFormatToFrameBufferFormat(EPixelFormat::PF_8BIT_ARGB));
 				OutDeviceInfo.bSupportPixelFormat10bitRGB = ::NTV2DeviceCanDoFrameBufferFormat(DeviceInfo.deviceID, Helpers::ConvertPixelFormatToFrameBufferFormat(EPixelFormat::PF_10BIT_RGB));
 				OutDeviceInfo.bSupportPixelFormat10bitYCBCR = ::NTV2DeviceCanDoFrameBufferFormat(DeviceInfo.deviceID, Helpers::ConvertPixelFormatToFrameBufferFormat(EPixelFormat::PF_10BIT_YCBCR));
+
+				// Computed before the CSC restriction below: native RGB 4:4:4 goes through the dual-link widget, not the CSC.
+				// Opened by index without rescanning the host (GetDeviceAtIndex rescans), and only if it is the device listed above.
+				// If the card can't be opened, RGB 4:4:4 stays unavailable for it.
+				if (OutDeviceInfo.bSupportPixelFormat10bitRGB)
+				{
+					CNTV2Card CapabilityCard(static_cast<UWord>(InDeviceIndex));
+					if (CapabilityCard.IsOpen() && CapabilityCard.GetDeviceID() == DeviceInfo.deviceID)
+					{
+						OutDeviceInfo.bCanDoRGB444LevelA = CapabilityCard.features().CanDoRGBLevelAConversion();
+						for (UWord PortIndex = 0; PortIndex < NTV2_MAX_NUM_CHANNELS; ++PortIndex)
+						{
+							if (CapabilityCard.features().CanDoWidget(NTV2WidgetType_DualLinkV1In, PortIndex)
+								|| CapabilityCard.features().CanDoWidget(NTV2WidgetType_DualLinkV2In, PortIndex))
+							{
+								OutDeviceInfo.RGB444InputPortMask |= 1u << PortIndex;
+							}
+
+							if (CapabilityCard.features().CanDoWidget(NTV2WidgetType_DualLinkV1Out, PortIndex)
+								|| CapabilityCard.features().CanDoWidget(NTV2WidgetType_DualLinkV2Out, PortIndex))
+							{
+								OutDeviceInfo.RGB444OutputPortMask |= 1u << PortIndex;
+							}
+						}
+					}
+				}
 
 				if (OutDeviceInfo.NumSdiInput > 0 && !DeviceInfo.programmableCSCSupport)
 				{

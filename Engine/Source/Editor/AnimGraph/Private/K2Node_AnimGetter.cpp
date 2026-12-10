@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_AnimGetter.h"
 
 #include "AnimGraphNode_AssetPlayerBase.h"
 #include "AnimGraphNode_Base.h"
 #include "AnimGraphNode_StateMachine.h"
+#include "AnimGraphReferenceTargets.h"
 #include "AnimStateAliasNode.h"
 #include "AnimStateNode.h"
 #include "AnimStateNodeBase.h"
@@ -19,6 +21,7 @@
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "BlueprintNodeBinder.h"
 #include "BlueprintNodeSpawner.h"
+#include "BlueprintNodeTemplateCache.h"
 #include "Delegates/Delegate.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
@@ -67,7 +70,7 @@ void UK2Node_AnimGetter::RegisterDelegates()
 	{
 		if (UAnimBlueprint* ABP = CastChecked<UAnimBlueprint>(GetBlueprint()))
 		{
-			GraphRenameHandle = ABP->OnGraphRenamedEvent().AddLambda([this](UEdGraph*, FName, FName)
+			GraphRenameHandle = ABP->OnGraphRenamedEvent().AddWeakLambda(this, [this](UEdGraph*, FName, FName)
 			{
 				UpdateCachedTitle();
 			});
@@ -330,6 +333,16 @@ void UK2Node_AnimGetter::ValidateNodeDuringCompilation(class FCompilerResultsLog
 
 bool UK2Node_AnimGetter::IsActionFilteredOut(FBlueprintActionFilter const& Filter)
 {
+	const UBlueprint* OwnerBlueprint = GetTypedOuter<UBlueprint>();
+	const UEdGraph* OwnerGraph = Cast<UEdGraph>(GetOuter());
+	if(!SourceAnimBlueprint && (!OwnerBlueprint || OwnerBlueprint->HasAnyFlags(RF_Transient) || (OwnerGraph && OwnerGraph->HasAnyFlags(RF_Transient))))
+	{
+		// A class default or a template node has no source Animation Blueprint.
+		// A full template node cache nests its transient template graph in the real Blueprint, so the graph is checked too.
+		// Only the schema of the graph decides whether such a node is allowed.
+		return Filter.Context.Graphs.IsEmpty() || !Filter.Context.Graphs[0] || !CanCreateUnderSpecifiedSchema(Filter.Context.Graphs[0]->GetSchema());
+	}
+
 	if(Filter.Context.Graphs.Num() > 0)
 	{
 		UEdGraph* CurrGraph = Filter.Context.Graphs[0];
@@ -366,7 +379,7 @@ bool UK2Node_AnimGetter::IsActionFilteredOut(FBlueprintActionFilter const& Filte
 				{
 					if(!SourceNode && !SourceStateNode)
 					{
-						// No dependancies, always allow
+						// No dependencies, always allow
 						return false;
 					}
 
@@ -600,6 +613,144 @@ FNodeSpawnData::FNodeSpawnData()
 	, Getter(nullptr)
 {
 
+}
+
+namespace UE::AnimGraph
+{
+	FString SpellReferenceTarget(const UEdGraphNode& Node)
+	{
+		const UEdGraph* Graph = Node.GetGraph();
+		if (const UAnimGraphNode_StateMachine* Machine = Cast<UAnimGraphNode_StateMachine>(&Node))
+		{
+			return Machine->EditorStateMachineGraph ? Machine->EditorStateMachineGraph->GetName() : FString();
+		}
+		if (const UAnimStateNodeBase* State = Cast<UAnimStateNodeBase>(&Node))
+		{
+			return Graph && (Cast<UAnimStateNode>(State) || Cast<UAnimStateAliasNode>(State)) ? Graph->GetName() + TEXT("/") + State->GetStateName() : FString();
+		}
+		FString Name = Node.GetName();
+		return Graph && Cast<UAnimGraphNode_AssetPlayerBase>(&Node) && Name.RemoveFromStart(TEXT("AnimGraphNode_")) ? Graph->GetName() + TEXT("/") + Name : FString();
+	}
+
+	UEdGraphNode* FindReferenceTarget(const UBlueprint& Blueprint, const FString& Target)
+	{
+		TArray<UEdGraphNode*> Nodes;
+		FBlueprintEditorUtils::GetAllNodesOfClass(&Blueprint, Nodes);
+		UEdGraphNode* Found = nullptr;
+		for (UEdGraphNode* Node : Nodes)
+		{
+			if (SpellReferenceTarget(*Node).Equals(Target, ESearchCase::CaseSensitive))
+			{
+				if (Found != nullptr)
+				{
+					return nullptr;
+				}
+				Found = Node;
+			}
+		}
+		return Found;
+	}
+}
+
+FString UK2Node_AnimGetter::GetReferenceFamilyWord() const
+{
+	return TEXT("AnimGetter");
+}
+
+bool UK2Node_AnimGetter::HasReferenceValue() const
+{
+	return true;
+}
+
+FString UK2Node_AnimGetter::GetReferenceValue() const
+{
+	const UFunction* Function = GetTypedOuter<UAnimBlueprint>() ? GetTargetFunction() : nullptr;
+	if (!Function || !Function->HasMetaData(TEXT("AnimGetter")) || GetterRequiresParameter(Function, TEXT("TransitionIndex")))
+	{
+		// A transition has no name that finds it again.
+		return FString();
+	}
+	if (!GetterRequiresParameter(Function, TEXT("AssetPlayerIndex")) && !GetterRequiresParameter(Function, TEXT("MachineIndex")))
+	{
+		return Function->GetName();
+	}
+	const UEdGraphNode* Target = GetterRequiresParameter(Function, TEXT("StateIndex")) ? Cast<UEdGraphNode>(SourceStateNode) : Cast<UEdGraphNode>(SourceNode);
+	const FString Spelled = Target ? UE::AnimGraph::SpellReferenceTarget(*Target) : FString();
+	return Spelled.IsEmpty() ? FString() : Function->GetName() + TEXT("@") + Spelled;
+}
+
+FString UK2Node_AnimGetter::ResolveReferenceValue(const FString& Value, IK2Node_ReferenceIdentityInterface* NodeToConfigure, FString& OutError) const
+{
+	FString FunctionName = Value;
+	FString Target;
+	const bool bHasTarget = Value.Split(TEXT("@"), &FunctionName, &Target);
+	if (FunctionName.IsEmpty() || (bHasTarget && Target.IsEmpty()))
+	{
+		OutError = FString::Printf(TEXT("Invalid AnimGetter format. Expected \"AnimGetter|<Function>[@<Target>]\", found \"AnimGetter|%s\"."), *Value);
+		return FString();
+	}
+	UK2Node_AnimGetter* Node = Cast<UK2Node_AnimGetter>(NodeToConfigure);
+	UEdGraph* Graph = Node ? Node->GetGraph() : nullptr;
+	if (!Graph || FBlueprintNodeTemplateCache::IsTemplateOuter(Graph))
+	{
+		// The node the spawner judges lives in a graph of its own, with no Animation Blueprint to read, so only the spelling is checked.
+		return Value;
+	}
+
+	const UAnimBlueprint* Blueprint = Cast<UAnimBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(Graph));
+	UClass* Native = Blueprint ? Blueprint->ParentClass.Get() : nullptr;
+	while (Native && !Native->HasAnyClassFlags(CLASS_Native))
+	{
+		Native = Native->GetSuperClass();
+	}
+	UFunction* Function = Native ? Native->FindFunctionByName(FName(*FunctionName, FNAME_Find)) : nullptr;
+	if (!Function || !Function->HasMetaData(TEXT("AnimGetter")) || !Function->HasAnyFunctionFlags(FUNC_Native))
+	{
+		OutError = FString::Printf(TEXT("Invalid AnimGetter function. This Animation Blueprint has no animation getter named \"%s\"."), *FunctionName);
+		return FString();
+	}
+
+	const bool bPlayer = GetterRequiresParameter(Function, TEXT("AssetPlayerIndex"));
+	const bool bState = GetterRequiresParameter(Function, TEXT("StateIndex"));
+	const bool bReadsNode = bPlayer || GetterRequiresParameter(Function, TEXT("MachineIndex"));
+	UEdGraphNode* Found = bHasTarget ? UE::AnimGraph::FindReferenceTarget(*Blueprint, Target) : nullptr;
+	UAnimStateNodeBase* State = bState ? Cast<UAnimStateNodeBase>(Found) : nullptr;
+	UAnimGraphNode_Base* Source = Cast<UAnimGraphNode_Base>(State && State->GetGraph() ? UE::AnimGraph::FindReferenceTarget(*Blueprint, State->GetGraph()->GetName()) : Found);
+	const bool bTargetFits = bPlayer ? Cast<UAnimGraphNode_AssetPlayerBase>(Source) != nullptr : bState ? State && Source : Cast<UAnimGraphNode_StateMachine>(Source) != nullptr;
+	if (GetterRequiresParameter(Function, TEXT("TransitionIndex")))
+	{
+		OutError = FString::Printf(TEXT("Invalid AnimGetter function. \"%s\" reads a transition, which can't be created from text."), *FunctionName);
+		return FString();
+	}
+	if (bHasTarget != bReadsNode || (bReadsNode && !bTargetFits))
+	{
+		if (!bReadsNode)
+		{
+			OutError = FString::Printf(TEXT("Invalid AnimGetter target. Expected \"AnimGetter|%s\", found \"AnimGetter|%s\". This getter takes no target."), *FunctionName, *Value);
+			return FString();
+		}
+		const TCHAR* TargetForm = bPlayer ? TEXT("@<Graph>/<Node>") : bState ? TEXT("@<StateMachine>/<State>") : TEXT("@<StateMachine>");
+		OutError = FString::Printf(TEXT("Invalid AnimGetter target. Expected \"AnimGetter|%s%s\", found \"AnimGetter|%s\".%s"), *FunctionName, TargetForm, *Value,
+			bHasTarget ? TEXT(" The target must name exactly one node of this Animation Blueprint.") : TEXT(""));
+		return FString();
+	}
+
+	// The same setup the palette applies to a getter it places.
+	FNodeSpawnData SpawnData;
+	SpawnData.SourceNode = Source;
+	SpawnData.SourceStateNode = State;
+	SpawnData.AnimInstanceClass = Native;
+	SpawnData.SourceBlueprint = Blueprint;
+	SpawnData.Getter = Function;
+	SpawnData.GetterContextString = Function->GetMetaData(TEXT("GetterContext"));
+	UpdateCachedTitle(SpawnData);
+	Node->PostSpawnNodeSetup(Node, /*bIsTemplateNode*/ false, SpawnData);
+	if (!Node->IsContextValidForSchema(Graph->GetSchema()))
+	{
+		OutError = FString::Printf(TEXT("Invalid AnimGetter placement. \"AnimGetter|%s\" needs a graph with the context \"%s\", found graph \"%s\"."), *FunctionName, *Node->Contexts[0], *Graph->GetName());
+		return FString();
+	}
+	return Function->GetName() + (bHasTarget ? TEXT("@") + Target : FString());
 }
 
 #undef LOCTEXT_NAMESPACE

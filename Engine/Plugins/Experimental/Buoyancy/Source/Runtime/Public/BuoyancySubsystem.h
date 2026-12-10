@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -66,7 +67,7 @@ struct FBuoyancySettings
 
 	ECollisionChannel WaterCollisionChannel = ECollisionChannel::ECC_MAX;
 
-	uint8 SurfaceTouchCallbackFlags = EBuoyancyEventFlags::None;
+	uint8 SurfaceTouchCallbackFlags = static_cast<uint8>(EBuoyancyEventFlags::None);
 
 	float MinVelocityForSurfaceTouchCallback = 10.f;
 
@@ -75,6 +76,8 @@ struct FBuoyancySettings
 	float SplineKeyCacheGridSize = 300.f;
 
 	uint32 SplineKeyCacheLimit = 256;
+
+	bool bCullInteractionsByOceanSpline = true;
 };
 
 class FBuoyancyCollisionData
@@ -153,7 +156,15 @@ public:
 	UE_API SIZE_T GetAllocatedSize() const;
 #endif
 
-	// Given a bounding box, perform an overlap test and filter for water bodies, returning the data needed for buoyancy.  
+	// Register an external physics body (e.g. a heightfield from ShallowWaterRiver) as a
+	// water surface for buoyancy. The body's physics proxy will be associated with the
+	// given water body's spline data during UpdateSplineData. Survives data rebuilds.
+	UE_API void RegisterExternalWaterCollision(FBodyInstance* InBodyInstance, UWaterBodyComponent* WaterBodyComponent);
+
+	// Unregister a previously registered external water collision body.
+	UE_API void UnregisterExternalWaterCollision(FBodyInstance* InBodyInstance);
+
+	// Given a bounding box, perform an overlap test and filter for water bodies, returning the data needed for buoyancy.
 	// There are threading issues here since we are storing pointers to FBuoyancyWaterSplineDataManager
 	// physics thread data on the gt to use for tests later on (with FindOverlappingWaterBodies).  
 	// Ideally the Cloth solver would be able to make use of TUserDataManagerPT even if it doesn't run on the pt	
@@ -217,6 +228,20 @@ private:
 	bool bWaterObjectsChanged;
 
 	bool bBuoyancySettingsChanged;
+
+	// Build FBuoyancyWaterSplineData from a water body component. Shared helper
+	// used by both the normal water body loop and external collision registration.
+	TSharedPtr<FBuoyancyWaterSplineData> BuildSplineDataForWaterBody(UWaterBodyComponent* WaterBodyComponent);
+
+	// External water collision bodies registered via RegisterExternalWaterCollision.
+	// Processed during UpdateSplineData alongside normal water body collision components.
+	struct FExternalWaterCollision
+	{
+		FBodyInstance* BodyInstance;
+		TWeakObjectPtr<UWaterBodyComponent> WaterBodyComponent;
+		TWeakObjectPtr<UPrimitiveComponent> OwnerComponent; // safety: if dead, BodyInstance is also dead
+	};
+	TArray<FExternalWaterCollision> ExternalWaterCollisions;
 
 	// Cached pointer to r.Water.OceanFallbackDepth CVar (looked up once in PostInitialize)
 	IConsoleVariable* OceanFallbackDepthCVar = nullptr;

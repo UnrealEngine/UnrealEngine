@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,7 +7,7 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodeCore/UAFAnimNodeDataEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 
 #include "RigUnit_RunAnimNode_v1.generated.h"
@@ -19,7 +20,7 @@ struct FUAFAnimNodeReference
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ExcludeBaseStruct))
-	TInstancedStruct<UE::UAF::FUAFAnimNodeData> NodeData;
+	TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> NodeData;
 };
 
 USTRUCT()
@@ -46,8 +47,8 @@ struct FRigUnit_RunAnimNode_v1 : public FRigUnit_AnimNextBase
 	UE_API void Execute();
 
 	// The anim node to run
-	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
-	UE::UAF::FUAFAnimNodeDataEx AnimNode;
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ExportAsReference="true"))
+	UE::UAF::FUAFAnimNodeDescEx AnimNode;
 
 	// LOD to run at. If this is -1 then the reference pose's source LOD will be used
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))

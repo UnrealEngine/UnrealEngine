@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IoDispatcherFileBackend.h"
 #include "Misc/CommandLine.h"
@@ -794,7 +795,11 @@ FIoStatus FFileIoStoreReader::Close()
 
 	for (FFileIoStoreContainerFilePartition& Partition : ContainerFile.Partitions)
 	{
-		PlatformImpl.CloseContainer(Partition.FileHandle);
+		// a partition whose container file failed to open (Initialize returned FileOpenFailed) has no handle to close
+		if (Partition.FileHandle)
+		{
+			PlatformImpl.CloseContainer(Partition.FileHandle);
+		}
 	}
 
 	Stats.OnTocUnmounted(GetTocAllocatedSize());
@@ -2343,10 +2348,16 @@ uint32 FFileIoStore::Run()
 	return 0;
 }
 
+#ifndef PLATFORM_FILE_IOSTORE_WITHOUT_THREADS
+#define PLATFORM_FILE_IOSTORE_WITHOUT_THREADS 0
+#endif
+
 TSharedRef<FFileIoStore> CreateIoDispatcherFileBackend()
 {
 	bool bCheckForPlatformImplementation = true;
-	if (!FGenericPlatformProcess::SupportsMultithreading())
+	// A platform implementation needs the dispatcher thread, unless it reads synchronously as the generic one does
+	// (PLATFORM_FILE_IOSTORE_WITHOUT_THREADS, set by the platform's PakFile rules)
+	if (!FGenericPlatformProcess::SupportsMultithreading() && !PLATFORM_FILE_IOSTORE_WITHOUT_THREADS)
 	{
 		bCheckForPlatformImplementation = false;
 	}

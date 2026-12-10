@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/ProgramCache.h"
 #include "MuR/MemoryCounters.h"
@@ -29,7 +30,7 @@ namespace ProgramCacheInternals
 	struct alignas(2) FAddressStateUpdate
 	{
 		EOpExecDataFlags AddedFlags = EOpExecDataFlags::None;
-		int8 OpHitDifferential = 0; 
+		int8 OpHitDifferential = 0;
 	};
 
 	struct FOpCacheVTable
@@ -197,7 +198,7 @@ namespace ProgramCacheInternals
 
 		UE_NODEBUG void Unlock() const
 		{
-			return this->VPtr->Lock(this->CachePtr);
+			return this->VPtr->Unlock(this->CachePtr);
 		}
 
 		const FOpCacheVTable* VPtr;
@@ -347,6 +348,13 @@ namespace ProgramCacheInternals
 
 				EOpExecDataFlags AddressFlags = Data[Index].Flags;
 
+				// Remove any aborted entry, this will never be a valid cache even if Locked.
+				if (EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::Aborted))
+				{
+					Free(Index);
+					continue;
+				}
+
 				if (EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsMarkedToKeep) && 
 				    !EnumHasAnyFlags(ClearFlags, FProgramCache::EClearFlags::ForceClearMarkedToKeep))
 				{
@@ -444,7 +452,10 @@ namespace ProgramCacheInternals
 				Data[FoundIndex].Payload = Payload;
 			}
 
+			// A later run may compute an address a previous run aborted.
+			EnumRemoveFlags(Data[FoundIndex].Flags, EOpExecDataFlags::Aborted);
 			EnumAddFlags(Data[FoundIndex].Flags, EOpExecDataFlags::IsSet);
+
 			return true;
 		}
 
@@ -508,7 +519,7 @@ namespace ProgramCacheInternals
 			EOpExecDataFlags AddressFlags = Data[FoundIndex].Flags;
 
 			const bool bIsLastHit = --Data[FoundIndex].OpHitCount == 0;
-			const bool bCanFree = bIsLastHit & (!EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsLocked));
+			const bool bCanFree = bIsLastHit & (!EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsLocked | EOpExecDataFlags::IsMarkedToKeep));
 
 			if constexpr (!CIsWeakable<T>)
 			{
@@ -535,7 +546,7 @@ namespace ProgramCacheInternals
 				}
 				else
 				{
-					if (bIsLastHit)
+					if (bIsLastHit & !EnumHasAnyFlags(AddressFlags, EOpExecDataFlags::IsMarkedToKeep))
 					{
 						OutValue = MoveTemp(Data[FoundIndex].Payload);
 						Data[FoundIndex].Payload = {};
@@ -952,81 +963,12 @@ namespace ProgramCacheInternals
 		}
 	};
 
-	struct FRangesCache
-	{	
-		mutable FMutex Mutex;
-
-		using FRangeEntry = TPair<int32, int32>;
-
-		using FExecutionIndex = TArray<FRangeEntry, TInlineAllocator<2>>;
-		
-		// The zero-th element represents the null entry. Add and empty entry.
-		TArray<FExecutionIndex, TInlineAllocator<1>> Storage = {{}};
-
-		FRangesCache& operator=(const FRangesCache& Other) = delete;
-		FRangesCache& operator=(FRangesCache&& Other) = delete;
-
-		/** Set or add a value to the index */
-		int32 GetOrAddModifiedExecutionIndex(int32 TemplateExecutionIndex, uint16 RangeIndex, int32 RangeValue)
-		{
-			TScopeLock<FMutex> LockGuard(Mutex);
-			
-			FExecutionIndex NewExecutionIndex;
-			
-			if (TemplateExecutionIndex > 0)
-			{
-				NewExecutionIndex = Storage[TemplateExecutionIndex];
-			}
-
-			FRangeEntry* FoundEntry = NewExecutionIndex.FindByPredicate([RangeIndex](const FRangeEntry& Entry)
-			{
-				return Entry.Key == RangeIndex;
-			});
-
-			if (!FoundEntry)
-			{
-				FoundEntry = &NewExecutionIndex.AddDefaulted_GetRef();
-			}
-
-			*FoundEntry = FRangeEntry { RangeIndex, RangeValue };
-
-			int32 FoundExecutionIndexIndex = Storage.Find(NewExecutionIndex);
-
-			if (FoundExecutionIndexIndex == INDEX_NONE) 
-			{
-				FoundExecutionIndexIndex = Storage.Add(MoveTemp(NewExecutionIndex));
-			}
-
-			return FoundExecutionIndexIndex;
-		}
-
-		/** Get the value of the index from the range index in the model. */
-		int32 GetExecutionIndexValue(int32 ExecutionIndex, int32 RangeIndex) const
-		{
-			TScopeLock<FMutex> LockGuard(Mutex);
-
-			check(Storage.IsValidIndex(ExecutionIndex));
-
-			const FRangeEntry* FoundEntry = Storage[ExecutionIndex].FindByPredicate([RangeIndex](const FRangeEntry& Entry)
-			{
-				return Entry.Key == RangeIndex;
-			});
-
-			if (FoundEntry)
-			{
-				return FoundEntry->Value;
-			}
-
-			return 0;
-		}
-	};
-
 	struct FWaitEvents
 	{
 		FMutex Mutex;
 		TArray<Tasks::FTaskEvent> Events;
 
-		Tasks::FTaskEvent& RegisterEvent(const TCHAR* DebugName)
+		Tasks::FTaskEvent RegisterEvent(const TCHAR* DebugName)
 		{
 			TScopeLock<FMutex> LockGuard(Mutex);
 			return Events.Emplace_GetRef(DebugName);
@@ -1044,6 +986,7 @@ namespace ProgramCacheInternals
 		}
 	};
 
+
 	struct FProgramCacheInternals
 	{
 		static inline const TManagedPtr<const FInstance> NullInstance = MakeManagedNull<const FInstance>();
@@ -1053,6 +996,8 @@ namespace ProgramCacheInternals
 		static inline const TManagedPtr<const FMaterial> NullMaterial = MakeManagedNull<const FMaterial>();
 		static inline const TManagedPtr<const FLOD> NullSkeletalMeshLOD = MakeManagedNull<const FLOD>();
 		static inline const TManagedPtr<const FSkeletalMesh> NullSkeletalMesh = MakeManagedNull<const FSkeletalMesh>();
+		static inline const TManagedPtr<const FAnimClass> NullAnimClass = MakeManagedNull<const FAnimClass>();
+		static inline const TManagedPtr<const FPrimitiveExpr> NullPrimitiveExpr = MakeManagedNull<const FPrimitiveExpr>();
 
 		static inline const TManagedPtr<const FImage> NullImage = MakeManagedNull<const FImage>();
 		static inline const TManagedPtr<const FMesh> NullMesh = MakeManagedNull<const FMesh>();
@@ -1061,6 +1006,8 @@ namespace ProgramCacheInternals
 		TOpCacheData<bool> BoolCache;
 		TOpCacheData<int32> IntegerCache;
 		TOpCacheData<float> ScalarCache;
+		TOpCacheData<UE::Tasks::TTask<TStrongObjectPtr<UObject>>> StrongObjectCache;
+		TOpCacheData<TSoftObjectPtr<UObject>> SoftObjectCache;
 
 		TOpCacheData<TManagedPtr<const FInstance>> InstanceCache;
 		TOpCacheData<TManagedPtr<const String>> StringCache;
@@ -1069,6 +1016,8 @@ namespace ProgramCacheInternals
 		TOpCacheData<TManagedPtr<const FMaterial>> MaterialCache;
 		TOpCacheData<TManagedPtr<const FLOD>> LODCache;
 		TOpCacheData<TManagedPtr<const FSkeletalMesh>> SkeletalMeshCache;
+		TOpCacheData<TManagedPtr<const FAnimClass>> AnimClassCache;
+		TOpCacheData<TManagedPtr<const FPrimitiveExpr>> PrimitiveExprCache;
 
 		TOpCacheData<TManagedPtr<const FLayout>> LayoutCache;
 		TOpCacheData<TManagedPtr<const FImage>> ImageCache;
@@ -1082,8 +1031,6 @@ namespace ProgramCacheInternals
 		
 		TOpCacheData<FVoidType> VoidCache;
 
-		FRangesCache RangesCache;
-		
 		FWaitEvents WaitEvents;
 	};
 
@@ -1139,6 +1086,10 @@ namespace ProgramCacheInternals
 			{
 				return FTypeErasedOpCacheDataRef(Internals->SkeletalMeshCache);
 			}
+			case EDataType::AnimClass:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->AnimClassCache);
+			}
 			case EDataType::Layout:
 			{
 				return FTypeErasedOpCacheDataRef(Internals->LayoutCache);
@@ -1158,6 +1109,18 @@ namespace ProgramCacheInternals
 			case EDataType::LOD:
 			{
 				return FTypeErasedOpCacheDataRef(Internals->LODCache);
+			}
+			case EDataType::PrimitiveExpr:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->PrimitiveExprCache);
+			}
+			case EDataType::StrongObject:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->StrongObjectCache);
+			}
+			case EDataType::SoftObject:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->SoftObjectCache);
 			}
 			default:
 			{
@@ -1212,8 +1175,7 @@ namespace ProgramCacheInternals
 		using namespace ProgramCacheInternals;
 		constexpr FAddressStateUpdate Update
 		{
-			.AddedFlags        = EOpExecDataFlags::IsLocked,
-			.OpHitDifferential = 0,
+			.AddedFlags = EOpExecDataFlags::IsLocked,
 		};
 
 		GetTypeErasedCacheForAddress(GetInternals(), Address).UpdateAddressState(Address, Update);
@@ -1224,8 +1186,7 @@ namespace ProgramCacheInternals
 		using namespace ProgramCacheInternals;
 		constexpr FAddressStateUpdate Update
 		{
-			.AddedFlags        = EOpExecDataFlags::IsMarkedToKeep,
-			.OpHitDifferential = 0,
+			.AddedFlags = EOpExecDataFlags::IsMarkedToKeep,
 		};
 
 		GetTypeErasedCacheForAddress(GetInternals(), Address).UpdateAddressState(Address, Update);
@@ -1236,8 +1197,7 @@ namespace ProgramCacheInternals
 		using namespace ProgramCacheInternals;
 		constexpr FAddressStateUpdate Update
 		{
-			.AddedFlags        = EOpExecDataFlags::Aborted | EOpExecDataFlags::IsSet,
-			.OpHitDifferential = 0,
+			.AddedFlags = EOpExecDataFlags::Aborted | EOpExecDataFlags::IsSet,
 		};
 
 		GetTypeErasedCacheForAddress(GetInternals(), Address).UpdateAddressState(Address, Update);
@@ -1248,7 +1208,6 @@ namespace ProgramCacheInternals
 		using namespace ProgramCacheInternals;
 		FAddressStateUpdate Update
 		{
-			.AddedFlags        = EOpExecDataFlags::None,
 			.OpHitDifferential = Differential,
 		};
 
@@ -1367,6 +1326,22 @@ namespace ProgramCacheInternals
 		check(bSuccess);
 	}
 
+	void FProgramCache::StoreAnimClass(FCacheAddress Address, const TManagedPtr<const FAnimClass>& Value)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::AnimClass);
+
+		bool bSuccess = GetInternals()->AnimClassCache.SetValue(Address, Value.IsSet() ? Value : ProgramCacheInternals::FProgramCacheInternals::NullAnimClass);
+		check(bSuccess);
+	}
+
+	void FProgramCache::StorePrimitiveExpr(FCacheAddress Address, const TManagedPtr<const FPrimitiveExpr>& Value)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::PrimitiveExpr);
+
+		bool bSuccess = GetInternals()->PrimitiveExprCache.SetValue(Address, Value.IsSet() ? Value : ProgramCacheInternals::FProgramCacheInternals::NullPrimitiveExpr);
+		check(bSuccess);
+	}
+
 	void FProgramCache::StoreLayout(FCacheAddress Address, const TManagedPtr<const FLayout>& Value)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Layout);
@@ -1416,6 +1391,30 @@ namespace ProgramCacheInternals
 		check(bSuccess);
 	}
 
+	const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& FProgramCache::GetNullObjectFuture()
+	{
+		// Never released, so it outlives anything that may still hold it at shutdown.
+		static const UE::Tasks::TTask<TStrongObjectPtr<UObject>>* NullObjectFuture = new UE::Tasks::TTask<TStrongObjectPtr<UObject>>(UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>());
+		return *NullObjectFuture;
+	}
+
+	void FProgramCache::StoreObjectFuture(FCacheAddress Address, const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& Value)
+	{
+		check(Address.Type == static_cast<uint16>(FScheduledOp::EType::Full));
+		check(Value.IsValid());
+
+		bool bSuccess = GetInternals()->StrongObjectCache.SetValue(Address, Value);
+		check(bSuccess);
+	}
+
+	void FProgramCache::StoreSoftObject(FCacheAddress Address, const TSoftObjectPtr<UObject>& Value)
+	{
+		check(Address.Type == static_cast<uint16>(FScheduledOp::EType::Full));
+
+		bool bSuccess = GetInternals()->SoftObjectCache.SetValue(Address, Value);
+		check(bSuccess);
+	}
+
 	bool FProgramCache::GetBoolIfSet(FCacheAddress Address, bool& OutResult)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Bool);
@@ -1430,6 +1429,14 @@ namespace ProgramCacheInternals
 
 		OutValue = nullptr;
 		return GetInternals()->MaterialCache.GetValue(Address, OutValue, false);
+	}
+
+	bool FProgramCache::GetObjectFutureIfSet(FCacheAddress Address, UE::Tasks::TTask<TStrongObjectPtr<UObject>>& OutValue)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::StrongObject);
+
+		OutValue = GetNullObjectFuture(); // Address 0, no op, is a null object.
+		return GetInternals()->StrongObjectCache.GetValue(Address, OutValue, false);
 	}
 
 	bool FProgramCache::LoadBool(FCacheAddress Address)
@@ -1556,6 +1563,16 @@ namespace ProgramCacheInternals
 		return Value;
 	}
 
+	TManagedPtr<const FAnimClass> FProgramCache::LoadAnimClass(FCacheAddress Address)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::AnimClass);
+
+		TManagedPtr<const FAnimClass> Value;
+		GetInternals()->AnimClassCache.MoveValueIfPossible(Address, Value);
+
+		return Value;
+	}
+
 	TManagedPtr<const FLayout> FProgramCache::LoadLayout(FCacheAddress Address)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Layout);
@@ -1596,6 +1613,17 @@ namespace ProgramCacheInternals
 		return Value;
 	}
 
+	TManagedPtr<const FPrimitiveExpr> FProgramCache::LoadPrimitiveExpr(FCacheAddress Address)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::PrimitiveExpr);
+
+		TManagedPtr<const FPrimitiveExpr> Value;
+		GetInternals()->PrimitiveExprCache.GetValue(Address, Value);
+
+		return Value;
+	}
+
+
 	FExtendedImageDesc FProgramCache::LoadImageDesc(FCacheAddress Address)
 	{
 		//checkSlow(GetAddressDataType(Address.At) == EDataType::Image);
@@ -1606,6 +1634,28 @@ namespace ProgramCacheInternals
 
 		return Value;
 	}
+
+	UE::Tasks::TTask<TStrongObjectPtr<UObject>> FProgramCache::LoadObjectFuture(FCacheAddress Address)
+	{
+		check(Address.Type ==  static_cast<uint16>(FScheduledOp::EType::Full));
+
+		UE::Tasks::TTask<TStrongObjectPtr<UObject>> Value = GetNullObjectFuture(); // Address 0, no op, is a null object.
+		GetInternals()->StrongObjectCache.GetValue(Address, Value);
+
+		return Value;
+	}
+
+
+	TSoftObjectPtr<UObject> FProgramCache::LoadSoftObject(FCacheAddress Address)
+	{
+		check(Address.Type ==  static_cast<uint16>(FScheduledOp::EType::Full));
+
+		TSoftObjectPtr<UObject> Value;
+		GetInternals()->SoftObjectCache.GetValue(Address, Value);
+
+		return Value;
+	}
+
 
 	void FProgramCache::LoadVoid(FCacheAddress Address)
 	{
@@ -1629,6 +1679,8 @@ namespace ProgramCacheInternals
 		GetInternals()->MaterialCache.Clear(ClearFlags);
 		GetInternals()->LODCache.Clear(ClearFlags);
 		GetInternals()->SkeletalMeshCache.Clear(ClearFlags);
+		GetInternals()->AnimClassCache.Clear(ClearFlags);
+		GetInternals()->PrimitiveExprCache.Clear(ClearFlags);
 
 		GetInternals()->ImageCache.Clear(ClearFlags);
 		GetInternals()->MeshCache.Clear(ClearFlags);
@@ -1636,8 +1688,11 @@ namespace ProgramCacheInternals
 		GetInternals()->ColorCache.Clear(ClearFlags);
 		GetInternals()->ProjectorCache.Clear(ClearFlags);
 		GetInternals()->MatrixCache.Clear(ClearFlags);
+		
+		GetInternals()->StrongObjectCache.Clear(ClearFlags);
+		GetInternals()->SoftObjectCache.Clear(ClearFlags);
 
-		EClearFlags FullClearFlags = 
+		EClearFlags FullClearFlags =
 				EClearFlags::Locked | EClearFlags::Unlocked | (ClearFlags & EClearFlags::FreeMemory);
 
 		if (EnumHasAnyFlags(ClearFlags, EClearFlags::ImageDesc))
@@ -1751,7 +1806,12 @@ namespace ProgramCacheInternals
 			TargetBytesToFree -= GetInternals()->SkeletalMeshCache.TryFreeWeakMemory(TargetBytesToFree);
 		}
 
-		return TargetBytesToFree - OriginalTarget; 
+		if (TargetBytesToFree > 0)
+		{
+			TargetBytesToFree -= GetInternals()->AnimClassCache.TryFreeWeakMemory(TargetBytesToFree);
+		}
+
+		return TargetBytesToFree - OriginalTarget;
 	}
 
 	SSIZE_T FProgramCache::CountBytes() const
@@ -1772,6 +1832,7 @@ namespace ProgramCacheInternals
 		Result += GetInternals()->InstancedStructCache.CountBytes();
 		Result += GetInternals()->MaterialCache.CountBytes();
 		Result += GetInternals()->SkeletalMeshCache.CountBytes();
+		Result += GetInternals()->AnimClassCache.CountBytes();
 
 		Result += GetInternals()->ImageCache.CountBytes();
 		Result += GetInternals()->MeshCache.CountBytes();
@@ -1800,6 +1861,7 @@ namespace ProgramCacheInternals
 		Result = Result && GetInternals()->InstancedStructCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->MaterialCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->SkeletalMeshCache.CheckHitCountsCleared();
+		Result = Result && GetInternals()->AnimClassCache.CheckHitCountsCleared();
 
 		Result = Result && GetInternals()->ImageCache.CheckHitCountsCleared();
 		Result = Result && GetInternals()->MeshCache.CheckHitCountsCleared();
@@ -1810,17 +1872,7 @@ namespace ProgramCacheInternals
 		return Result;
 	}
 
-	int32 FProgramCache::GetOrAddModifiedExecutionIndex(int32 TemplateExecutionIndex, uint16 RangeIndex, int32 RangeValue)
-	{
-		return GetInternals()->RangesCache.GetOrAddModifiedExecutionIndex(TemplateExecutionIndex, RangeIndex, RangeValue);
-	}
-
-	int32 FProgramCache::GetExecutionIndexValue(int32 ExecutionIndex, uint16 RangeIndex) const
-	{
-		return GetInternals()->RangesCache.GetExecutionIndexValue(ExecutionIndex, RangeIndex);
-	}
-
-	Tasks::FTaskEvent& FProgramCache::RegisterWaitEvent(const TCHAR* DebugName)
+	Tasks::FTaskEvent FProgramCache::RegisterWaitEvent(const TCHAR* DebugName)
 	{
 		return GetInternals()->WaitEvents.RegisterEvent(DebugName);
 	}
@@ -1828,6 +1880,19 @@ namespace ProgramCacheInternals
 	void FProgramCache::TriggerWaitEvents()
 	{
 		GetInternals()->WaitEvents.TriggerEvents();
+	}
+
+	void FProgramCache::AddPendingLoad(const UE::Tasks::FTask& Load)
+	{
+		FScopeLock Lock(&PendingLoadsLock);
+		PendingLoads.Add(Load);
+	}
+
+	TArray<UE::Tasks::FTask> FProgramCache::GetPendingLoads()
+	{
+		FScopeLock Lock(&PendingLoadsLock);
+		PendingLoads.RemoveAllSwap([](const UE::Tasks::FTask& Task) { return Task.IsCompleted(); });
+		return PendingLoads;
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -238,6 +239,37 @@ public:
 		bool& bHasVertexIDGaps,
 		bool bAverageSplitVertexValues = true);
 
+	/**
+	 * Get all normals stored in the TargetMesh Normals Overlay, indexed by overlay Element ID.
+	 * Pairs with GetMeshPerCornerNormalElementIDs: the normal at a triangle corner is NormalList[ElementID at that corner].
+	 * @param NormalList output list of size MaxElementID of the overlay, entry ElementID is that element's normal. Zero vector for element ID gaps.
+	 * @param bIsValidNormalSet will be set to true if the Normal Overlay was valid. If false, NormalList is empty. A null TargetMesh warns and leaves all outputs untouched.
+	 * @param bHasElementIDGaps will be set to true if some element indices in the overlay were invalid, ie MaxElementID > ElementCount
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetMeshNormalElementValues(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptVectorList& NormalList,
+		bool& bIsValidNormalSet,
+		bool& bHasElementIDGaps);
+
+	/**
+	 * Get the Normals Overlay element ID at each triangle corner in the TargetMesh.
+	 * Corners sharing an element ID share one normal (smooth); different element IDs at the same mesh vertex indicate a split/hard corner.
+	 * Pairs with GetMeshNormalElementValues: the normal at a triangle corner is the element value at that corner's element ID.
+	 * @param ElementIDList output list of size MaxTriangleID, entry TriangleID is the element ID triple at that triangle's corners. (-1,-1,-1) for gap/unset triangles.
+	 * @param bIsValidNormalSet will be set to true if the Normal Overlay was valid. If false, ElementIDList is empty. A null TargetMesh warns and leaves all outputs untouched.
+	 * @param bHasTriangleIDGaps will be set to true if some triangle indices in TargetMesh were invalid, ie MaxTriangleID > TriangleCount
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetMeshPerCornerNormalElementIDs(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptTriangleList& ElementIDList,
+		bool& bIsValidNormalSet,
+		bool& bHasTriangleIDGaps);
+
 
 
 	/**
@@ -304,6 +336,43 @@ public:
 		bool& bIsValidTangentSet,
 		bool& bHasVertexIDGaps,
 		bool bAverageSplitVertexValues = true);
+
+	/**
+	 * Get all tangents and bitangents stored in the TargetMesh Tangents Overlays, indexed by overlay Element ID.
+	 * The tangent and bitangent overlays have separate element ID spaces, so the two lists are indexed independently.
+	 * Pairs with GetMeshPerCornerTangentElementIDs: the tangent at a triangle corner is TangentXList[tangent ElementID at that corner].
+	 * @param TangentXList output list of size MaxElementID of the tangent overlay, entry ElementID is that element's tangent. Zero vector for element ID gaps.
+	 * @param TangentYList output list of bitangents/binormals, indexed by bitangent overlay element ID
+	 * @param bIsValidTangentSet will be set to true if the Tangents Overlays were valid. If false, the lists are empty. A null TargetMesh warns and leaves all outputs untouched.
+	 * @param bHasElementIDGaps will be set to true if some element indices in either overlay were invalid, ie MaxElementID > ElementCount
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetMeshTangentElementValues(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptVectorList& TangentXList,
+		FGeometryScriptVectorList& TangentYList,
+		bool& bIsValidTangentSet,
+		bool& bHasElementIDGaps);
+
+	/**
+	 * Get the Tangents Overlay element IDs at each triangle corner in the TargetMesh.
+	 * Corners sharing an element ID share one tangent (smooth); different element IDs at the same mesh vertex indicate a split corner.
+	 * Tangent and bitangent overlays can have different seam topology, so both ID lists are returned.
+	 * Pairs with GetMeshTangentElementValues: the tangent at a triangle corner is the element value at that corner's element ID.
+	 * @param TangentElementIDList output list of size MaxTriangleID, entry TriangleID is the tangent element ID triple at that triangle's corners. (-1,-1,-1) for gap/unset triangles.
+	 * @param BiTangentElementIDList output list of bitangent element ID triples, same layout as TangentElementIDList
+	 * @param bIsValidTangentSet will be set to true if the Tangents Overlays were valid. If false, the lists are empty. A null TargetMesh warns and leaves all outputs untouched.
+	 * @param bHasTriangleIDGaps will be set to true if some triangle indices in TargetMesh were invalid, ie MaxTriangleID > TriangleCount
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Normals", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetMeshPerCornerTangentElementIDs(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptTriangleList& TangentElementIDList,
+		FGeometryScriptTriangleList& BiTangentElementIDList,
+		bool& bIsValidTangentSet,
+		bool& bHasTriangleIDGaps);
 
 
 	/**

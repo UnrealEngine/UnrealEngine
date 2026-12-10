@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "CoreMinimal.h"
@@ -2283,7 +2284,7 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 			BuilderBrushPolys = new TArray<FPoly>( NewBuilderBrushPolys );
 			NewBuilderBrushPolys.Empty();
 
-			// If any splitting occured, we need to generate a cap polygon to cover the hole.
+			// If any splitting occurred, we need to generate a cap polygon to cover the hole.
 
 			if( bNeedCapPoly )
 			{
@@ -2675,7 +2676,7 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 		else if( FParse::Command(&Str,TEXT("MATCHINGEMITTER")) )
 		{
 			const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "SelectMatchingEmitter", "Select Matching Emitters") );
-			edactSelectMatchingEmitter();
+			OnSelectMatchingEmittersRequested().Broadcast();
 			return true;
 		}
 		else if (FParse::Command(&Str, TEXT("RELEVANTLIGHTS")))	// ACTOR SELECT RELEVANTLIGHTS

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,7 +31,7 @@ struct FEncounteredStateMachineStack
 		int32 StateMachineIndex = INDEX_NONE;
 		int32 StateIndex = INDEX_NONE;;
 	};
-	TArray<FStateMachineEntry, TInlineAllocator<4, TMemStackAllocator<>>> StateStack;
+	TArray<FStateMachineEntry, TInlineAllocator<8>> StateStack;
 	static ENGINE_API FEncounteredStateMachineStack InitStack(const FEncounteredStateMachineStack& ParentStack, int32 InStateMachineIndex, int32 InStateIndex);
 	static ENGINE_API FEncounteredStateMachineStack InitStack(int32 InStateMachineIndex, int32 InStateIndex);
 };

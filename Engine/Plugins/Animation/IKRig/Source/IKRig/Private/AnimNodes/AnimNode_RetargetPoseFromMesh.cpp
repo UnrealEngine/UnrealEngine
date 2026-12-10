@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNodes/AnimNode_RetargetPoseFromMesh.h"
 
@@ -7,10 +8,65 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "HAL/IConsoleManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RetargetPoseFromMesh)
 
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
+
+DECLARE_CYCLE_STAT(TEXT("IK Retarget PreUpdate"), STAT_IKRetargetPreUpdate, STATGROUP_Anim);
+
+// The current scalability tier for IK Retargeters (0 = highest quality, higher = cheaper, like LOD). The project sets this per quality level or device profile in ini,
+// the same way p.ClothPhysics and the physics LOD thresholds are set. Retarget assets use it as a quality tier to gate their ops (see Quality Settings and Min Tier / Max Tier on each op).
+// -1 means no tier is configured, which is treated as the highest quality.
+static TAutoConsoleVariable<int32> CVarIKRetargetScalabilityTier(
+	TEXT("a.IKRetarget.ScalabilityTier"),
+	-1,
+	TEXT("The current scalability tier for IK Retargeters (0 = highest quality, higher = cheaper, -1 = none set, treated as the highest quality). Used by retarget assets whose Quality Settings source involves scalability."),
+	ECVF_Scalability);
+
+namespace
+{
+	// The quality tier (0 = highest quality) that covers the LOD. If there are no tiers defined, the tier is the LOD itself.
+	int32 GetQualityTierForLOD(const FIKRetargetQualitySettings& InSettings, const int32 InLOD)
+	{
+		const int32 LOD = FMath::Max(InLOD, 0);
+		for (int32 TierIndex = 0; TierIndex < InSettings.QualityTiers.Num() - 1; ++TierIndex)
+		{
+			const int32 MaxLOD = InSettings.QualityTiers[TierIndex].MaxLOD;
+			if (MaxLOD == INDEX_NONE || LOD <= MaxLOD)
+			{
+				return TierIndex;
+			}
+		}
+		return InSettings.QualityTiers.IsEmpty() ? LOD : InSettings.QualityTiers.Num() - 1;
+	}
+
+	// The quality tier (0 = highest quality) for the scalability tier. A tier past the last one defined uses the last. Unset (INDEX_NONE) is the highest quality.
+	int32 GetQualityTierForScalability(const FIKRetargetQualitySettings& InSettings, const int32 InScalabilityTier)
+	{
+		const int32 ScalabilityTier = FMath::Max(InScalabilityTier, 0);
+		return InSettings.QualityTiers.IsEmpty() ? ScalabilityTier : FMath::Min(ScalabilityTier, InSettings.QualityTiers.Num() - 1);
+	}
+
+	// The quality tier (0 = highest quality) that ops are gated by: the LOD and/or the scalability tier, as chosen by the quality source.
+	int32 GetQualityTier(const FIKRetargetQualitySettings& InSettings, const int32 InLOD, const int32 InScalabilityTier)
+	{
+		switch (InSettings.Source)
+		{
+		case EIKRetargetQualitySource::ScalabilityTier:
+			return GetQualityTierForScalability(InSettings, InScalabilityTier);
+		case EIKRetargetQualitySource::WorseQualityOfBoth:
+			return FMath::Max(GetQualityTierForLOD(InSettings, InLOD), GetQualityTierForScalability(InSettings, InScalabilityTier));
+		case EIKRetargetQualitySource::BetterQualityOfBoth:
+			return FMath::Min(GetQualityTierForLOD(InSettings, InLOD), GetQualityTierForScalability(InSettings, InScalabilityTier));
+		default:
+			return GetQualityTierForLOD(InSettings, InLOD);
+		}
+	}
+}
 
 void FAnimNode_RetargetPoseFromMesh::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
@@ -74,9 +130,10 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Evaluate_AnyThread)
 	SCOPE_CYCLE_COUNTER(STAT_IKRetarget);
+	CSV_SCOPED_TIMING_STAT(Animation, IKRetargetEval);
 
 	// editor profiling
-#ifdef WITH_EDITOR
+#if WITH_EDITOR
 	double StartTime = FPlatformTime::Seconds();
 #endif
 
@@ -224,7 +281,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 
 	// LOD off the IK pass
 	const int32 CurrentLODLevel = Output.AnimInstanceProxy->GetLODLevel();
-	bool bForceIKOff = LODThresholdForIK != INDEX_NONE && CurrentLODLevel > LODThresholdForIK;
+	bool bForceIKOff = MaxLODForIK != INDEX_NONE && CurrentLODLevel > MaxLODForIK;
 	FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
 
 	// get the property overrides
@@ -242,6 +299,9 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	Params.BoundCurveValues = &BoundCurveValues;
 	Params.DeltaTime = DeltaTime;
 	Params.LOD = CurrentLODLevel;
+	// apply the optional per-character threshold to the project's scalability tier (unset is -1, so the threshold wins whenever it is set and the tier is lower)
+	const int32 ScalabilityTier = FMath::Max(ScalabilityTierFromCVar, ScalabilityTierThreshold);
+	Params.QualityTier = GetQualityTier(IKRetargeterAsset->QualitySettings, CurrentLODLevel, ScalabilityTier);
 	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(Params);
 
 	// reset delta time (it's accumulated)
@@ -261,6 +321,11 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstance)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(PreUpdate)
+	SCOPE_CYCLE_COUNTER(STAT_IKRetargetPreUpdate);
+	CSV_SCOPED_TIMING_STAT(Animation, IKRetargetPreUpdate);
+
+	// PreUpdate runs on the game thread, the only place the cvar can be read
+	ScalabilityTierFromCVar = CVarIKRetargetScalabilityTier.GetValueOnGameThread();
 
 	auto GetPoseToRetargetFromSourceMesh = [this](const USkeletalMeshComponent* TargetMeshComponent)
 	{
@@ -338,6 +403,11 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 	if (ComponentWithCurves.IsValid())
 	{
 		CopyBoundCurveValues(ComponentWithCurves->GetAnimInstance());
+	}
+	else
+	{
+		// without a curve source the last sampled values would otherwise keep overriding the defaults
+		BoundCurveValues.Reset();
 	}
 }
 
@@ -547,21 +617,18 @@ void FAnimNode_RetargetPoseFromMesh::CopyInputPropertiesToVariables(const UObjec
 void FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues(const UObject* InSourceInstance)
 {
 	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InSourceInstance);
-	if (!AnimInstance)
+	if (!AnimInstance || !IKRetargeterAsset)
 	{
-		return;
-	}
-	
-	if (!IKRetargeterAsset)
-	{
+		// no curves available, so every bound curve falls back to its default value
+		BoundCurveValues.Reset();
 		return;
 	}
 
-	// rebuild the TMap with the latest bound curve names
+	// rebuild the list of bound curve names
 	if (CachedOverrideVersion != IKRetargeterAsset->GetOverrideVersion())
 	{
-		BoundCurveValues.Reset();
-		
+		BoundCurveNames.Reset();
+
 		const TMap<FName, FRetargetOverrideSet>& AllOverrideSets = IKRetargeterAsset->GetOverrideSets();
 		for (const TTuple<FName, FRetargetOverrideSet>& OverrideSet : AllOverrideSets)
 		{
@@ -574,7 +641,7 @@ void FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues(const UObject* InSourc
 					{
 						continue;
 					}
-					BoundCurveValues.Emplace(BoundCurveName, 0.0f);
+					BoundCurveNames.AddUnique(BoundCurveName);
 				}
 			}
 		}
@@ -583,12 +650,14 @@ void FAnimNode_RetargetPoseFromMesh::CopyBoundCurveValues(const UObject* InSourc
 	}
 
 	// fill the map with values from the curves
+	// curves that are missing from the anim instance are left out so the override applies its default value instead
+	BoundCurveValues.Reset();
 	const TMap<FName, float>& AnimCurveList = AnimInstance->GetAnimationCurveList(EAnimCurveType::AttributeCurve);
-	for (TTuple<FName, float>& BoundCurve : BoundCurveValues)
+	for (const FName& BoundCurveName : BoundCurveNames)
 	{
-		if (const float* AnimCurveValue = AnimCurveList.Find(BoundCurve.Key))
+		if (const float* AnimCurveValue = AnimCurveList.Find(BoundCurveName))
 		{
-			BoundCurve.Value = *AnimCurveValue;
+			BoundCurveValues.Add(BoundCurveName, *AnimCurveValue);
 		}
 	}
 }

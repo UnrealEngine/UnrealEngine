@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GPUScene.cpp
@@ -152,7 +153,7 @@ static TAutoConsoleVariable<bool> CVarGPUSceneUseReservedResources(
 	TEXT("r.GPUScene.UseReservedResources"),
 	true,
 	TEXT("Turning this on makes all GPU-Scene buffers default to using reserved resource allocations."),
-	ECVF_ReadOnly);
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<bool> CVarGPUSceneViewDistanceScaleWorkaround(
 	TEXT("r.GPUScene.ViewDistanceScaleWorkaround"),
@@ -533,12 +534,6 @@ struct FUploadDataSourceAdapterScenePrimitives
 	TArray<EPrimitiveDirtyState> PrimitiveDirtyState;
 };
 
-void FGPUScene::SetEnabled(EShaderPlatform InShaderPlatform)
-{
-	ShaderPlatform = InShaderPlatform;
-	bIsEnabled = UseGPUScene(ShaderPlatform);
-}
-
 FGPUScene::FGPUScene(FScene &InScene)
 	: bUpdateAllPrimitives(false)
 	, InstancePayloadDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
@@ -546,6 +541,7 @@ FGPUScene::FGPUScene(FScene &InScene)
 	, LightDataBuffer(InitialBufferSize, TEXT("GPUScene.LightData"))
 	, Scene(InScene)
 	, InstanceSceneDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
+	, ShaderPlatform(InScene.GetShaderPlatform())
 {
 #if !UE_BUILD_SHIPPING
 	ScreenMessageDelegate = FRendererOnScreenNotification::Get().AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
@@ -617,15 +613,12 @@ void FGPUScene::BeginRender(FRDGBuilder& GraphBuilder, FGPUSceneDynamicContext &
 	CurrentDynamicContext = &GPUSceneDynamicContext;
 	bInBeginEndBlock = true;
 	check(!CachedRegisteredBuffers.IsValid());
-	if (bIsEnabled)
-	{
-		// Should always be reset to this as the neutral state.
-		check(DynamicPrimitivesOffset == Scene.GetMaxPersistentPrimitiveIndex());
-		// Do it anyway for old times sake
-		DynamicPrimitivesOffset = Scene.GetMaxPersistentPrimitiveIndex();
+	// Should always be reset to this as the neutral state.
+	check(DynamicPrimitivesOffset == Scene.GetMaxPersistentPrimitiveIndex());
+	// Do it anyway for old times sake
+	DynamicPrimitivesOffset = Scene.GetMaxPersistentPrimitiveIndex();
 
-		CachedRegisteredBuffers = RegisterBuffers(GraphBuilder);
-	}
+	CachedRegisteredBuffers = RegisterBuffers(GraphBuilder);
 }
 
 void FGPUScene::EndRender()
@@ -770,8 +763,6 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	check(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
-	
 	check(DynamicPrimitivesOffset >= Scene.Primitives.Num());
 
 	CSV_CUSTOM_STAT(GPUScene, InstanceAllocMaxSize, InstanceSceneDataAllocator.GetMaxSize(), ECsvCustomStatOp::Set);
@@ -805,8 +796,33 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 		TrackedViewDistanceScle = -1.0f;
 	}
 
+	bool bPrevAllowReservedResources = bAllowReservedResources;
+	bool bReservedResourceSupported = CVarGPUSceneUseReservedResources.GetValueOnRenderThread() && GRHIGlobals.ReservedResources.Supported;
+
+	if (bReservedResourceSupported)
+	{
+		if (!bAllowReservedResources)
+		{
+			constexpr uint32 MinPrimitiveCount = InitialBufferSize;
+			constexpr uint32 MinInstanceCount = 4096;
+			const uint32 PrimHighWater = FMath::Max(uint32(PrevDynamicPrimitivesMaxSize), uint32(DynamicPrimitivesOffset));
+			const uint32 InstHighWater = FMath::Max(uint32(PrevDynamicPrimitiveInstanceMaxSize), uint32(InstanceSceneDataAllocator.GetMaxSize()));
+			bAllowReservedResources = PrimHighWater > MinPrimitiveCount || InstHighWater > MinInstanceCount;
+		}
+	}
+	else
+	{
+		bAllowReservedResources = false;
+	}
+
+	if (bAllowReservedResources != bPrevAllowReservedResources)
+	{
+		// If we reallocate the buffer as a reserved resource, we need to re-upload the data
+		bUpdateAllPrimitives = true;
+	}
+
 	bool bPrevUseTiledInstanceDataLayout = bUseTiledInstanceDataLayout;
-	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0 && GRHIGlobals.ReservedResources.Supported;
+	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0 && bAllowReservedResources;
 	int32 NewTileSizeLog2 = FMath::Max(0, CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread());
 	// if it toggled tiled<->SOA OR the tile size changed, reupload everything 
 	if (bPrevUseTiledInstanceDataLayout != bUseTiledInstanceDataLayout)
@@ -902,9 +918,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	}
 
 	// Update instance data using GPU compute.
-	auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>();
-
-	if (!UpdatesFromCompute.IsEmpty() || SkinningUpdater)
+	if (!UpdatesFromCompute.IsEmpty())
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene UpdateInstancesFromCompute");
 
@@ -925,11 +939,6 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 
 			Command.Payload.GPUSceneWriter.Execute(GraphBuilder, Params);
 		}
-
-		if (SkinningUpdater)
-		{
-			SkinningUpdater->ResolveAttachments(GraphBuilder, Params);
-		}
 	}
 }
 
@@ -937,16 +946,23 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	check(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
-
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
 	FRegisteredBuffers BufferState;
 
-	bool bUseReservedResources = CVarGPUSceneUseReservedResources.GetValueOnRenderThread() && GRHIGlobals.ReservedResources.Supported;
+	const bool bUseReservedResources = bAllowReservedResources;
 
 	auto AllocOrResizeBufferIfNeeded = [bUseReservedResources](FRDGBuilder& GraphBuilder, TRefCountPtr<FRDGPooledBuffer>& Buffer, uint32 NumBytes, const TCHAR* DebugName)
 	{
+		if (Buffer.IsValid())
+		{
+			bool bBufferIsReservedResource = EnumHasAnyFlags(Buffer->Desc.Usage, EBufferUsageFlags::ReservedResource);
+			if (bUseReservedResources != bBufferIsReservedResource)
+			{
+				Buffer.SafeRelease();
+			}
+		}
+
 		if (bUseReservedResources && !Buffer.IsValid())
 		{
 			constexpr uint64 ReservedAllocationSize = uint64(2048) << 20;
@@ -1161,8 +1177,6 @@ template<typename FUploadDataSourceAdapter>
 void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffers &BufferState, FRDGExternalAccessQueue* ExternalAccessQueue, const FUploadDataSourceAdapter& UploadDataSourceAdapter, const UE::Tasks::FTask& PrerequisiteTask)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
-
-	ensure(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
 
 	const int32 NumPrimitiveDataUploads = UploadDataSourceAdapter.NumPrimitivesToUpload();
 
@@ -1715,11 +1729,6 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 
 bool FGPUScene::FillSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB) const
 {
-	if (!bIsEnabled)
-	{
-		return false;
-	}
-
 	if (PrimitiveBuffer != nullptr)
 	{
 		return SceneUB.Set(SceneUB::GPUScene, GetShaderParameters(GraphBuilder));
@@ -1756,7 +1765,7 @@ void FGPUScene::AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimiti
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	if (bIsEnabled && PersistentPrimitiveIndex.IsValid())
+	if (PersistentPrimitiveIndex.IsValid())
 	{
 		ResizeDirtyState(PersistentPrimitiveIndex.Index + 1);
 
@@ -1781,11 +1790,6 @@ void FGPUScene::AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimiti
 
 void FGPUScene::Update(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
 {
-	if (!bIsEnabled)
-	{
-		return;
-	}
-
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
 	ensure(!bInBeginEndBlock);
@@ -1798,12 +1802,9 @@ void FGPUScene::Update(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& Exter
 
 void FGPUScene::UploadDynamicPrimitiveShaderDataForView(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances)
 {
-	if (bIsEnabled)
-	{
-		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-
-		UploadDynamicPrimitiveShaderDataForViewInternal(GraphBuilder, View, bRayTracing, ShadowInvalidatingInstances);
-	}
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+	
+	UploadDynamicPrimitiveShaderDataForViewInternal(GraphBuilder, View, bRayTracing, ShadowInvalidatingInstances);
 }
 
 // Grow the last entry in the Output using the given Range if trivial merge is possible (typical case)
@@ -1826,18 +1827,15 @@ int32 FGPUScene::AllocateInstanceSceneDataSlots(FPersistentPrimitiveIndex Persis
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	if (bIsEnabled)
+	if (NumInstanceSceneDataEntries > 0)
 	{
-		if (NumInstanceSceneDataEntries > 0)
-		{
-			const int32 InstanceSceneDataOffset = InstanceSceneDataAllocator.Allocate(NumInstanceSceneDataEntries);
-			AddOrMergeInstanceRange(InstanceRangesToClear, FInstanceRange{ PersistentPrimitiveIndex, uint32(InstanceSceneDataOffset), uint32(NumInstanceSceneDataEntries) });
+		const int32 InstanceSceneDataOffset = InstanceSceneDataAllocator.Allocate(NumInstanceSceneDataEntries);
+		AddOrMergeInstanceRange(InstanceRangesToClear, FInstanceRange{ PersistentPrimitiveIndex, uint32(InstanceSceneDataOffset), uint32(NumInstanceSceneDataEntries) });
 #if LOG_INSTANCE_ALLOCATIONS
-			UE_LOGF(LogTemp, Warning, "AllocateInstanceSceneDataSlots: [%6d,%6d)", InstanceSceneDataOffset, InstanceSceneDataOffset + NumInstanceSceneDataEntries);
+		UE_LOGF(LogTemp, Warning, "AllocateInstanceSceneDataSlots: [%6d,%6d)", InstanceSceneDataOffset, InstanceSceneDataOffset + NumInstanceSceneDataEntries);
 #endif
 
-			return InstanceSceneDataOffset;
-		}
+		return InstanceSceneDataOffset;
 	}
 	return INDEX_NONE;
 }
@@ -1847,27 +1845,21 @@ void FGPUScene::FreeInstanceSceneDataSlots(int32 InstanceSceneDataOffset, int32 
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	if (bIsEnabled)
-	{
-		InstanceSceneDataAllocator.Free(InstanceSceneDataOffset, NumInstanceSceneDataEntries);
-		AddOrMergeInstanceRange(InstanceRangesToClear, FInstanceRange{ {}, uint32(InstanceSceneDataOffset), uint32(NumInstanceSceneDataEntries) });
+	InstanceSceneDataAllocator.Free(InstanceSceneDataOffset, NumInstanceSceneDataEntries);
+	AddOrMergeInstanceRange(InstanceRangesToClear, FInstanceRange{ {}, uint32(InstanceSceneDataOffset), uint32(NumInstanceSceneDataEntries) });
 #if LOG_INSTANCE_ALLOCATIONS
-		UE_LOGF(LogTemp, Warning, "FreeInstanceSceneDataSlots: [%6d,%6d)", InstanceSceneDataOffset, InstanceSceneDataOffset + NumInstanceSceneDataEntries);
+	UE_LOGF(LogTemp, Warning, "FreeInstanceSceneDataSlots: [%6d,%6d)", InstanceSceneDataOffset, InstanceSceneDataOffset + NumInstanceSceneDataEntries);
 #endif
-	}
 }
 
 int32 FGPUScene::AllocateInstancePayloadDataSlots(int32 NumInstancePayloadFloat4Entries)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	if (bIsEnabled)
+	if (NumInstancePayloadFloat4Entries > 0)
 	{
-		if (NumInstancePayloadFloat4Entries > 0)
-		{
-			int32 InstancePayloadDataOffset = InstancePayloadDataAllocator.Allocate(NumInstancePayloadFloat4Entries);
-			return InstancePayloadDataOffset;
-		}
+		int32 InstancePayloadDataOffset = InstancePayloadDataAllocator.Allocate(NumInstancePayloadFloat4Entries);
+		return InstancePayloadDataOffset;
 	}
 	return INDEX_NONE;
 }
@@ -1876,10 +1868,7 @@ void FGPUScene::FreeInstancePayloadDataSlots(int32 InstancePayloadDataOffset, in
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	if (bIsEnabled)
-	{
-		InstancePayloadDataAllocator.Free(InstancePayloadDataOffset, NumInstancePayloadFloat4Entries);
-	}
+	InstancePayloadDataAllocator.Free(InstancePayloadDataOffset, NumInstancePayloadFloat4Entries);
 }
 
 uint32 FGPUScene::GetInstanceIdUpperBoundGPU() const 
@@ -1921,7 +1910,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
-		return UseGPUScene(Parameters.Platform) && ShaderPrint::IsSupported(Parameters.Platform);;
+		return ShaderPrint::IsSupported(Parameters.Platform);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -2085,11 +2074,6 @@ bool FGPUScene::ExecuteDeferredGPUWritePass(FRDGBuilder& GraphBuilder, TArray<FV
 {
 	check(GPUWritePass != EGPUSceneGPUWritePass::None && GPUWritePass < EGPUSceneGPUWritePass::Num);
 	check(LastDeferredGPUWritePass < GPUWritePass);
-
-	if (!bIsEnabled)
-	{
-		return false;
-	}
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
@@ -2291,7 +2275,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return UseGPUScene(Parameters.Platform);
+		return true;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -2353,7 +2337,7 @@ void FBatchedPrimitiveShaderData::Emplace(FBatchedPrimitiveShaderData* Dest, con
 
 void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters)
 {
-	// Note: layout must match LoadPrimitiveDataUBO in SceneDataMobileLoader.ush
+	// Note: layout must match LoadPrimitiveDataUBO in SceneDataMobileLoader.ush (16 float4 / 256 B).
 	int32 i = 0;
 
 	const bool bAllowStaticLighting = IsStaticLightingAllowed();
@@ -2370,15 +2354,73 @@ void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters&
 		i+=3;
 	}
 
-	// PositionHigh, Flags
+	// ActorWorldPosition LWC pair: Tile.xyz + Radius.w / Offset.xyz + InstanceLocalBoundsExtent.x
+	const FVector3f ActorTile = PrimitiveUniformShaderParameters.ActorWorldPositionHigh;
+	Data[i+0] = FVector4f(ActorTile, PrimitiveUniformShaderParameters.ObjectWorldPositionHighAndRadius.W);
+	Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.ActorWorldPositionLow, PrimitiveUniformShaderParameters.InstanceLocalBoundsExtent.X);
+	i+=2;
+
+	// ObjectWorldPosition offset re-anchored into ActorTile (loader reconstructs using ActorWorldPosition.High) + InstanceLocalBoundsExtent.y
 	{
-		Data[i].X = PrimitiveUniformShaderParameters.PositionHigh.X;
-		Data[i].Y = PrimitiveUniformShaderParameters.PositionHigh.Y;
-		Data[i].Z = PrimitiveUniformShaderParameters.PositionHigh.Z;
-		Data[i].W = FMath::AsFloat(PrimitiveUniformShaderParameters.Flags);
+		const FVector3f ObjectTile = FVector3f(PrimitiveUniformShaderParameters.ObjectWorldPositionHighAndRadius);
+		const FVector3f ObjectLow = PrimitiveUniformShaderParameters.ObjectWorldPositionLow;
+		const FVector3f ObjectOffsetInActorTile = ObjectLow + (ObjectTile - ActorTile) * float(UE_LWC_RENDER_TILE_SIZE);
+		Data[i+0] = FVector4f(ObjectOffsetInActorTile, PrimitiveUniformShaderParameters.InstanceLocalBoundsExtent.Y);
 		i+=1;
 	}
-	
+
+	// LocalObjectBoundsMin.xyz + InstanceLocalBoundsExtent.z
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMin, PrimitiveUniformShaderParameters.InstanceLocalBoundsExtent.Z);
+	i+=1;
+
+	// LocalObjectBoundsMax.xyz + InstanceLocalBoundsCenter.x
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMax, PrimitiveUniformShaderParameters.InstanceLocalBoundsCenter.X);
+	i+=1;
+
+	// PreSkinnedLocalBoundsMin.xyz + InstanceLocalBoundsCenter.y
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.PreSkinnedLocalBoundsMin, PrimitiveUniformShaderParameters.InstanceLocalBoundsCenter.Y);
+	// PreSkinnedLocalBoundsMax.xyz + InstanceLocalBoundsCenter.z
+	Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.PreSkinnedLocalBoundsMax, PrimitiveUniformShaderParameters.InstanceLocalBoundsCenter.Z);
+	i+=2;
+
+	// CustomPrimitiveData (capped by remaining stride budget)
+	int32 NumCustomData = FMath::Min<int32>(FCustomPrimitiveData::NumCustomPrimitiveDataFloat4s, DataStrideInFloat4s - i);
+	for (int32 DataIndex = 0; DataIndex < NumCustomData; ++DataIndex)
+	{
+		Data[i + DataIndex] = PrimitiveUniformShaderParameters.CustomPrimitiveData[DataIndex];
+	}
+}
+
+FBatchedInstanceShaderData::FBatchedInstanceShaderData(const FPrimitiveSceneProxy* Proxy, uint32 PrimitiveSlotIndex)
+	: Data(InPlace, NoInit)
+{
+	FPrimitiveUniformShaderParametersBuilder Builder = FPrimitiveUniformShaderParametersBuilder{};
+	Proxy->BuildUniformShaderParameters(Builder);
+	Setup(Builder.Build(), PrimitiveSlotIndex);
+}
+
+void FBatchedInstanceShaderData::Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveUniformShaderParameters& ShaderParams, uint32 PrimitiveSlotIndex)
+{
+	new (Dest) FBatchedInstanceShaderData(ShaderParams, PrimitiveSlotIndex);
+}
+
+void FBatchedInstanceShaderData::Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveSceneProxy* Proxy, uint32 PrimitiveSlotIndex)
+{
+	new (Dest) FBatchedInstanceShaderData(Proxy, PrimitiveSlotIndex);
+}
+
+void FBatchedInstanceShaderData::Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters, uint32 PrimitiveSlotIndex)
+{
+	// Note: layout must match LoadInstanceDataUBO in SceneDataMobileLoader.ush (16 float4 / 256 B).
+	int32 i = 0;
+
+	// PositionHigh.xyz + Flags.w (per-instance flags).
+	Data[i].X = PrimitiveUniformShaderParameters.PositionHigh.X;
+	Data[i].Y = PrimitiveUniformShaderParameters.PositionHigh.Y;
+	Data[i].Z = PrimitiveUniformShaderParameters.PositionHigh.Z;
+	Data[i].W = 0.0f;
+	i+=1;
+
 	// LocalToWorld
 	{
 		FMatrix44f LocalToRelativeWorldTranspose = PrimitiveUniformShaderParameters.LocalToRelativeWorld.GetTransposed();
@@ -2388,52 +2430,9 @@ void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters&
 		i+=3;
 	}
 
-	// InvNonUniformScale, TODO .w
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.InvNonUniformScale, 0.0f);
-		i+=1;
-	}
-
-	// ObjectWorldPosition, Radius
-	{
-		Data[i+0] = PrimitiveUniformShaderParameters.ObjectWorldPositionHighAndRadius;
-		Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.ObjectWorldPositionLow, 0.0f);
-		i+=2;
-	}
-
-	// ActorWorldPosition, TODO .w
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.ActorWorldPositionHigh, 0.0f);
-		Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.ActorWorldPositionLow, 0.0f);
-		i+=2;
-	}
-
-	// ObjectOrientation, ObjectBoundsX
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.ObjectOrientation, PrimitiveUniformShaderParameters.ObjectBoundsX);
-		i+=1;
-	}
-
-	// LocalObjectBoundsMin, ObjectBoundsY
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMin, PrimitiveUniformShaderParameters.ObjectBoundsY);
-		i+=1;
-	}
-
-	// LocalObjectBoundsMax, ObjectBoundsZ
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMax, PrimitiveUniformShaderParameters.ObjectBoundsZ);
-		i+=1;
-	}
-
-	// WorldToLocal
-	{
-		FMatrix44f RelativeWorldToLocalTranspose = PrimitiveUniformShaderParameters.RelativeWorldToLocal.GetTransposed();
-		Data[i+0] = *(const FVector4f*)&RelativeWorldToLocalTranspose.M[0][0];
-		Data[i+1] = *(const FVector4f*)&RelativeWorldToLocalTranspose.M[1][0];
-		Data[i+2] = *(const FVector4f*)&RelativeWorldToLocalTranspose.M[2][0];
-		i+=3;
-	}
+	// InvNonUniformScale.xyz + RandomID.w
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.InvNonUniformScale, 0.0f);
+	i+=1;
 
 	// PreviousLocalToWorld
 	{
@@ -2444,20 +2443,23 @@ void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters&
 		i+=3;
 	}
 
-	// PreviousWorldToLocal
+	// LightMapAndShadowMapUVBias
+	const bool bAllowStaticLighting = IsStaticLightingAllowed();
+	if (bAllowStaticLighting)
 	{
-		FMatrix44f PreviousRelativeWorldToLocalTranspose = PrimitiveUniformShaderParameters.PreviousRelativeWorldToLocal.GetTransposed();
-		Data[i+0] = *(const FVector4f*)&PreviousRelativeWorldToLocalTranspose.M[0][0];
-		Data[i+1] = *(const FVector4f*)&PreviousRelativeWorldToLocalTranspose.M[1][0];
-		Data[i+2] = *(const FVector4f*)&PreviousRelativeWorldToLocalTranspose.M[2][0];
-		i+=3;
+		// No per-instance lightmap UV bias for canonical single-instance draws; default to zero.
+		Data[i+0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		i+=1;
 	}
 
-	// Set all the custom primitive data float4. This matches the loop in SceneData.ush
-	int32 NumCustomData = FMath::Min<int32>(FCustomPrimitiveData::NumCustomPrimitiveDataFloat4s, DataStrideInFloat4s - i);
-	for (int32 DataIndex = 0; DataIndex < NumCustomData; ++DataIndex)
+	// CustomDataCount + PrimitiveIndex + Primitive.Flags, SkinningData
+	Data[i+0] = FVector4f(0.0f, FMath::AsFloat(PrimitiveSlotIndex), FMath::AsFloat(PrimitiveUniformShaderParameters.Flags), 0.0f);
+	i+=1;
+
+	// CustomInstanceData (capped by remaining stride budget)
+	for (int32 j = i; j < int32(DataStrideInFloat4s); ++j)
 	{
-		Data[i + DataIndex] = PrimitiveUniformShaderParameters.CustomPrimitiveData[DataIndex];
+		Data[j] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	}
 }
 

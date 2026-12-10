@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 
@@ -21,6 +22,7 @@ public class SubsonicEditor : ModuleRules
 			{
 				"AssetDefinition",
 				"AudioEditor",
+				"AudioExtensions",
 				"AudioMixer",
 				"AudioWidgets",
 				"BlueprintGraph",
@@ -29,12 +31,18 @@ public class SubsonicEditor : ModuleRules
 				"Engine",
 				"GameplayTags",
 				"GameplayTagsEditor",
+				"GraphEditor",
 				"InputCore",
+				"KismetCompiler",
+				"MetasoundEditor",
+				"MetasoundFrontend",
+				"MetasoundGraphCore",
 				"PropertyBindingUtils",
 				"PropertyBindingUtilsEditor",
 				"PropertyEditor",
 				"Slate",
 				"SlateCore",
+				"StructUtilsEditor",
 				"SubsonicCore",
 				"SubsonicEngine",
 				"ToolWidgets",

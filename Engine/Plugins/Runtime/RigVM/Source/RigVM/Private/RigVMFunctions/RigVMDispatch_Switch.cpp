@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMFunctions/RigVMDispatch_Switch.h"
 #include "RigVMStringUtils.h"
@@ -15,8 +16,10 @@ FName FRigVMDispatch_SwitchBase::GetArgumentNameForOperandIndex(int32 InOperandI
 		IndexName,
 		FRigVMStruct::ControlFlowBlockToRunName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
-	check(InOperandIndex < InTotalOperands);
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -55,15 +58,14 @@ FString FRigVMDispatch_SwitchBase::GetArgumentMetaData(const FName& InArgumentNa
 	return FRigVMDispatch_CoreBase::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
 
-FString FRigVMDispatch_SwitchBase::GetArgumentDefaultValue(const FName& InArgumentName,
-	TRigVMTypeIndex InTypeIndex) const
+FString FRigVMDispatch_SwitchBase::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
 	if(InArgumentName == CasesName)
 	{
 		static const FString TwoCases = TEXT("((),())");
 		return TwoCases;
 	}
-	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 FName FRigVMDispatch_SwitchInt32::GetDisplayNameForArgument(const FName& InArgumentName, const FRigVMTemplateTypeMap& InTypes) const

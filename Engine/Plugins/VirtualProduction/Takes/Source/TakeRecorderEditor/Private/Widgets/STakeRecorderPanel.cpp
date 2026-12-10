@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/STakeRecorderPanel.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -71,6 +72,9 @@
 #include "Editor/Transactor.h"
 #include "Editor/TransBuffer.h"
 #include "Misc/ITransaction.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "STakeRecorderPanel"
 
@@ -751,32 +755,10 @@ void STakeRecorderPanel::OnSaveAsPreset()
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("SaveAsPreset", "Save As Preset"));
-
-	// Saving into a new package
-	const FString NewAssetName = FPackageName::GetLongPackageAssetName(PackageName);
-	UPackage*     NewPackage   = CreatePackage(*PackageName);
-	UTakePreset*  NewPreset    = NewObject<UTakePreset>(NewPackage, *NewAssetName, RF_Public | RF_Standalone | RF_Transactional);
-
-	if (NewPreset)
+	// Asset creation lives on the subsystem so scripts can do it too; the panel only adds the save-to-disk prompt.
+	if (UTakePreset* NewPreset = TakeRecorderSubsystem->CreatePreset(PackageName))
 	{
-		UTakePreset* TransientPreset = TakeRecorderSubsystem->GetTransientPreset();
-		
-		NewPreset->CopyFrom(TransientPreset);
-		if (ULevelSequence* LevelSequence = NewPreset->GetLevelSequence())
-		{
-			// Ensure no take meta data is saved with this preset
-			LevelSequence->RemoveMetaData<UTakeMetaData>();
-		}
-
-		NewPreset->MarkPackageDirty();
-		// Clear the package dirty flag on the transient preset since it was saved.
-		TransientPreset->GetOutermost()->SetDirtyFlag(false);
-		FAssetRegistryModule::AssetCreated(NewPreset);
-
-		FEditorFileUtils::PromptForCheckoutAndSave({ NewPackage }, false, false);
-
-		TakeRecorderSubsystem->GetTakeMetaData()->SetPresetOrigin(NewPreset);
+		FEditorFileUtils::PromptForCheckoutAndSave({ NewPreset->GetOutermost() }, false, false);
 	}
 }
 
@@ -818,7 +800,7 @@ void STakeRecorderPanel::OnTakePresetSettingsChanged()
 	}
 }
 
-void STakeRecorderPanel::OnBeforeRedoUndo(const FTransactionContext& TransactionContext) const
+void STakeRecorderPanel::OnBeforeRedoUndo(const FTransactionContext& TransactionContext)
 {
 	UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
 	if (!Transactor)
@@ -830,13 +812,30 @@ void STakeRecorderPanel::OnBeforeRedoUndo(const FTransactionContext& Transaction
 	const FTransaction* Transaction = Transactor->GetTransaction(Index);
 	const bool bAffectsSettings = Transaction && Transaction->ContainsObject(UTakePresetSettings::Get());
 
+	// Importing a take preset, clearing the pending take or reverting changes creates a new level sequence inside the transaction. Undo marks that
+	// level sequence as garbage and restores the previous one, but both have the same path name, so UTakePreset::PostTransacted does not see a change
+	// and OnLevelSequenceChanged is not called. Sequencer would then still be showing the garbage level sequence when it handles PostUndo, and crash.
+	// Only applies when sequencer is currently showing the pending take, i.e. not when reviewing a recording, recording into another sequence or when
+	// the pending take is not open, so that the reopen on the next tick does not replace another sequence the user has opened in the sequencer tab.
+	const UTakePreset* TransientPreset = TakeRecorderSubsystem.IsValid() ? TakeRecorderSubsystem->GetTransientPreset() : nullptr;
+	const bool bAffectsPendingTake = Transaction
+		&& TransientPreset
+		&& Transaction->ContainsObject(TransientPreset)
+		&& GetLevelSequence() == TransientPreset->GetLevelSequence()
+		&& SequencerPanel->IsOpen();
+
 	// Sequencer does not deal well with the underlying ULevelSequence class changing, i.e. when UTakePresetSettings::RecordTargetClass is changed.
 	// Checks & ensures fly. After undo / redo, it seems like FSharedPlaybackState::WeakRootSequence is not transacted properly.
 	// The proper fix would be to find out why that happens. However, right now it's easier to reinitialize sequencer by closing the tab and
-	// reopening it post undo in OnTakePresetSettingsChanged.
-	if (bAffectsSettings)
+	// reopening it post undo in OnTakePresetSettingsChanged, or on the next tick if the pending take is affected.
+	if (bAffectsSettings || bAffectsPendingTake)
 	{
 		SequencerPanel->Close();
+	}
+
+	if (bAffectsPendingTake)
+	{
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &STakeRecorderPanel::RefreshPanel));
 	}
 }
 
@@ -1021,8 +1020,8 @@ void STakeRecorderPanel::ToggleTakeBrowserCheckState(ECheckBoxState CheckState)
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 
-		FString TakesPath;
-		if (GetTakeMetaData()->TryGenerateRootAssetPath(GetDefault<UTakeRecorderProjectSettings>()->Settings.GetTakeAssetPath(), TakesPath))
+		FString TakesPath = TakeRecorderSubsystem->GetResolvedTakeAssetPath();
+		if (!TakesPath.IsEmpty())
 		{
 			TakesPath = FPaths::GetPath(*TakesPath);
 

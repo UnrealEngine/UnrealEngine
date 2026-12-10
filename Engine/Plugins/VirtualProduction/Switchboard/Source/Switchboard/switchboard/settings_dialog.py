@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import os
 import pathlib
@@ -124,6 +125,47 @@ class SettingsDialog(QtCore.QObject):
         batch_completed_signal = Setting.get_create_ui_batch_manager().signal_batch_completed
         self.search_updater = CreateUISearchUpdater(batch_completed_signal, update_search_fn)
 
+        # Widen the dialog for its settings as they change: as the batch manager creates their widgets
+        # once it is shown, and as searches and tab changes show others. The width it last gave
+        # itself tells whether the user has resized it since, which leaves the width to them.
+        self._fitted_width = self.ui.width()
+        batch_completed_signal.connect(self._schedule_fit_width)
+
+    def _schedule_fit_width(self, *_args):
+        # After the layouts have taken in the change
+        QtCore.QTimer.singleShot(0, self._fit_width_to_contents)
+
+    def _fit_width_to_contents(self):
+        '''
+        Widens the dialog, up to the width of its screen, so the widest setting on the current tab (a
+        long label or asset name, or any setting under large system fonts) fits without scrolling
+        sideways. Never narrows it.
+        '''
+        if not self.ui.isVisible() or self.ui.width() != self._fitted_width:
+            return
+
+        area = self.ui.tab_widget.currentWidget()
+        if not isinstance(area, QtWidgets.QScrollArea) or not area.widget():
+            return
+        missing = area.widget().minimumSizeHint().width() - area.viewport().width()
+        if missing <= 0:
+            return
+
+        available = self.ui.screen().availableGeometry()
+        frame_extra = self.ui.frameGeometry().width() - self.ui.width()
+        old_width = self.ui.width()
+        new_width = max(old_width, min(old_width + missing, available.width() - frame_extra))
+        if new_width == old_width:
+            return
+        self.ui.resize(new_width, self.ui.height())
+        self._fitted_width = self.ui.width()
+
+        # Grow to both sides, within the screen
+        frame = self.ui.frameGeometry()
+        x = frame.x() - (self.ui.width() - old_width) // 2
+        x = max(available.left(), min(x, available.right() + 1 - frame.width()))
+        self.ui.move(x, frame.y())
+
     def select_all_tab(self):
         self._on_tab_changed(0)
 
@@ -200,6 +242,8 @@ class SettingsDialog(QtCore.QObject):
 
     def _on_search_text_edited(self, search_string: str):
         self.settings_search.search(search_string)
+        # Also runs on tab changes, which search again
+        self._schedule_fit_width()
 
     def _create_search_area(self, dialog_layout):
         self.ui.search_area = QtWidgets.QWidget()

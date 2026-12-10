@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -45,27 +46,40 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 		return Platform.IsInGroup(UnrealPlatformGroup.Windows);
 	}
 
+	protected bool IsUsingMSIXVC2(ConfigHierarchy EngineIni)
+	{
+		return EngineIni.GetBool(IniSection_TargetSettings, "bUseMSIXVC2", out bool bUseMSIXVC2) && bUseMSIXVC2 && GDKExports.IsMSIXVC2Supported(Platform.PlatformType);
+	}
+
 	public override bool GetPlatformPakCommandLine(ProjectParams Params, DeploymentContext SC, ref string CmdLine)
 	{
-		// GDK package patching works on 4k chunks
-		StringBuilder ExtraPakCommandLine = new StringBuilder(" -blocksize=4KB");
-
 		ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), Platform.PlatformType, SC.CustomConfig);
 
-		bool bAlignFilesLargeThanBlockInPak = false;
-		if (EngineIni.GetBool(IniSection_TargetSettings, "bAlignFilesLargeThanBlockInPak", out bAlignFilesLargeThanBlockInPak) && bAlignFilesLargeThanBlockInPak)
+		if (!IsUsingMSIXVC2(EngineIni))
 		{
-			ExtraPakCommandLine.Append(" -AlignFilesLargerThanBlock");
-		}
+			// MSIXVC1 package patching works on 4k chunks
+			StringBuilder ExtraPakCommandLine = new StringBuilder(" -blocksize=4KB");
 
-		CmdLine += ExtraPakCommandLine.ToString();
+			bool bAlignFilesLargeThanBlockInPak = false;
+			if (EngineIni.GetBool(IniSection_TargetSettings, "bAlignFilesLargeThanBlockInPak", out bAlignFilesLargeThanBlockInPak) && bAlignFilesLargeThanBlockInPak)
+			{
+				ExtraPakCommandLine.Append(" -AlignFilesLargerThanBlock");
+			}
+
+			CmdLine += ExtraPakCommandLine.ToString();
+		}
 		return true;
 	}
 
 	public override bool GetPlatformIoStoreCommandLine(ProjectParams Params, DeploymentContext SC, ref string CmdLine)
 	{
-		// GDK package patching works on 4k chunks
-		CmdLine += " -compressionblockalignment=4096";
+		ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), Platform.PlatformType, SC.CustomConfig);
+
+		if (!IsUsingMSIXVC2(EngineIni))
+		{
+			// MSIXVC1 package patching works on 4k chunks
+			CmdLine += " -compressionblockalignment=4096";
+		}
 		return true;
 	}
 

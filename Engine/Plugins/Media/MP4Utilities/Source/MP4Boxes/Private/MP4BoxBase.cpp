@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MP4BoxBase.h"
 #include "MP4Boxes.h"
+#include "MP4BoxesModule.h"
 
 namespace MP4Boxes
 {
@@ -11,8 +13,14 @@ namespace MP4Boxes
 		return BoxInfo.GetBoxDataRAW();
 	}
 
-	void FMP4BoxBase::ProcessBoxChildrenRecursively(MP4Utilities::FMP4AtomReader& InOutReader, const MP4Utilities::FMP4BoxInfo& InCurrentBoxInfo)
+	bool FMP4BoxBase::ProcessBoxChildrenRecursively(MP4Utilities::FMP4AtomReader& InOutReader, const MP4Utilities::FMP4BoxInfo& InCurrentBoxInfo, int32 InCurrentTreeDepth)
 	{
+		// For safeties sake we do not allow a box tree that is deeper than any regular mp4 file should be.
+		if (InCurrentTreeDepth > 16)
+		{
+			UE_LOGF(LogMP4Boxes, Error, "Box tree structure exceeds permitted nesting depth!");
+			return false;
+		}
 		MP4Utilities::FMP4BoxInfo bi;
 		while(InOutReader.ParseIntoBoxInfo(bi, InCurrentBoxInfo.Offset + InCurrentBoxInfo.DataOffset + InOutReader.GetCurrentOffset()))
 		{
@@ -20,15 +28,25 @@ namespace MP4Boxes
 			if (AddChildBox(Child) && !Child->IsLeafBox() && !Child->IsListOfEntries())
 			{
 				MP4Utilities::FMP4AtomReader ar(Child->BoxInfo.Data);
-				Child->ProcessBoxChildrenRecursively(ar, Child->BoxInfo);
+				if (!Child->ProcessBoxChildrenRecursively(ar, Child->BoxInfo, InCurrentTreeDepth+1))
+				{
+					return false;
+				}
 			}
 			InOutReader.SkipBytes(bi.Size - bi.DataOffset);
 		}
+		return true;
 	}
 
 
-	bool FMP4BoxTreeParser::ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBox)
+	bool FMP4BoxTreeParser::ParseBoxTreeInternal(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBox, int32 InCurrentTreeDepth)
 	{
+		// For safeties sake we do not allow a box tree that is deeper than any regular mp4 file should be.
+		if (InCurrentTreeDepth > 16)
+		{
+			UE_LOGF(LogMP4Boxes, Error, "Box tree structure exceeds permitted nesting depth!");
+			return false;
+		}
 		BoxTree = FMP4BoxFactory::Get().Create(InParent, InBox);
 		// Parse the enclosed box recursively unless it contains
 		// a list of entries that only the box knows how to parse.
@@ -49,7 +67,7 @@ namespace MP4Boxes
 					return false;
 				}
 				FMP4BoxTreeParser bp;
-				if (!bp.ParseBoxTreeInternal(BoxTree, bi))
+				if (!bp.ParseBoxTreeInternal(BoxTree, bi, InCurrentTreeDepth+1))
 				{
 					return false;
 				}
@@ -65,7 +83,7 @@ namespace MP4Boxes
 	bool FMP4BoxTreeParser::ParseBoxTree(const TSharedPtr<MP4Utilities::FMP4BoxInfo, ESPMode::ThreadSafe>& InRootBox)
 	{
 		check(InRootBox.IsValid());
-		bool bOk = ParseBoxTreeInternal(nullptr, *InRootBox);
+		bool bOk = ParseBoxTreeInternal(nullptr, *InRootBox, 0);
 		if (bOk && BoxTree.IsValid())
 		{
 			BoxTree->SetRootBoxData(InRootBox);

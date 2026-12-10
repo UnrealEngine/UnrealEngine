@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -424,7 +425,7 @@ private:
 	TUniquePtr<UE::Cook::FCookSandbox> SandboxFile;
 	FString SandboxFileOutputDirectory;
 	TUniquePtr<FAsyncIODelete> AsyncIODelete; // Helper for deleting the old cook directory asynchronously
-	bool bIsSavingPackage = false; // used to stop recursive mark package dirty functions
+
 	/**
 	 * Set to true during CookOnTheFly if a plugin is calling RequestPackage and we should therefore not make
 	 * assumptions about when platforms are done cooking
@@ -1199,11 +1200,12 @@ private:
 	 * @param BuildFilename long package name of the package to load 
 	 * @param OutPackage UPackage of the package loaded, non-null on success, may be non-null on failure if
 	 *        the UPackage existed but had another failure
-	 * @param ReportingPackageData PackageData which caused the load, for e.g. generated packages
+	 * @param PreloadReferencer PackageData which references this package and directed us to preload it, or nullptr if
+	 *        we're loading it per se because we need to save it.
 	 * @return Whether LoadPackage was completely successful and the package can be cooked
 	 */
 	bool LoadPackageForCooking(UE::Cook::FPackageData& PackageData, UPackage*& OutPackage,
-		UE::Cook::FPackageData* ReportingPackageData = nullptr);
+		UE::Cook::FPackageData* PreloadReferencer = nullptr);
 
 	/**
 	 * Read information about the previous cook from disk and set whether the current cook is incremental based on
@@ -1445,6 +1447,8 @@ private:
 		const ITargetPlatform* TargetPlatform, UE::Cook::ECachedCookedPlatformDataEvent* ExistingEvent);
 	EPackageWriterResult SavePackageBeginCacheForCookedPlatformData(FName PackageName,
 		const ITargetPlatform* TargetPlatform, TConstArrayView<UObject*> SaveableObjects, uint32 SaveFlags);
+
+	UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> SaveCookedPackageAsync(TSharedPtr<UE::Cook::FSaveCookedPackageContext> Context);
 
 	/** Cook (save) a package and process the results */
 	void SaveCookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
@@ -1707,8 +1711,8 @@ private:
 	TArray<UObject*> SoftGCPackageToObjectListBuffer;
 	/** Packages that were expected to be freed by the last Soft GC and we expect not to load again. */
 	TSet<FName> ExpectedFreedPackageNames;
-
-	UE::Cook::FPackageData* SavingPackageData = nullptr;
+	/** The set of package data currently being saved and not in the queue. Used by GC. */
+	TSet<UE::Cook::FPackageData*> SavingPackageData;
 	/** Helper struct for running cooking in diagnostic modes */
 	TUniquePtr<FDiffModeCookServerUtils> DiffModeHelper;
 

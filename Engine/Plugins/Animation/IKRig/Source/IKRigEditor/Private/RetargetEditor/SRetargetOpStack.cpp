@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RetargetEditor/SRetargetOpStack.h"
 
@@ -7,12 +8,73 @@
 #include "RetargetEditor/IKRetargetAnimInstance.h"
 #include "RetargetEditor/IKRetargetEditorController.h"
 #include "RetargetEditor/IKRetargetEditorStyle.h"
+#include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/IKRetargetProfile.h"
 #include "RigEditor/IKRigEditorStyle.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SRetargetOpStack"
+
+namespace
+{
+	// A tier number with its name from the asset's Quality Settings ie "1 (Reduced)", or just the number if the asset names no tiers
+	FText GetTierText(const int32 InTier, const TArray<FIKRetargetQualityTier>& InQualityTiers)
+	{
+		const FText Number = FText::AsNumber(InTier);
+		if (InQualityTiers.IsEmpty())
+		{
+			return Number; // the tier is the LOD
+		}
+		if (!InQualityTiers.IsValidIndex(InTier))
+		{
+			return FText::Format(LOCTEXT("UndefinedTierNumber", "{0} (not defined)"), Number);
+		}
+		const FName TierName = InQualityTiers[InTier].Name;
+		return TierName.IsNone() ? Number : FText::Format(LOCTEXT("NamedTierNumber", "{0} ({1})"), Number, FText::FromName(TierName));
+	}
+
+	// Why an op was skipped by its Max LOD or quality tier range, for the op stack tooltip
+	FText GetSkipReasonText(const FIKRetargetOpGateStatus& InGateStatus, const TArray<FIKRetargetQualityTier>& InQualityTiers)
+	{
+		switch (InGateStatus.Reason)
+		{
+		case EIKRetargetOpGateReason::LODAboveMax:
+			return FText::Format(LOCTEXT("OpSkippedLODAbove", "Skipped: mesh LOD {0} is above Max LOD {1}."),
+				FText::AsNumber(InGateStatus.Current), FText::AsNumber(InGateStatus.Limit));
+		case EIKRetargetOpGateReason::TierBelowMin:
+			return FText::Format(LOCTEXT("OpSkippedTierBelow", "Skipped: quality tier {0} is below Min Tier {1}."),
+				GetTierText(InGateStatus.Current, InQualityTiers), GetTierText(InGateStatus.Limit, InQualityTiers));
+		case EIKRetargetOpGateReason::TierAboveMax:
+			return FText::Format(LOCTEXT("OpSkippedTierAbove", "Skipped: quality tier {0} is above Max Tier {1}."),
+				GetTierText(InGateStatus.Current, InQualityTiers), GetTierText(InGateStatus.Limit, InQualityTiers));
+		default:
+			return FText::GetEmpty();
+		}
+	}
+
+	// The skip state of an op in the retarget editor's preview processor (what the viewport shows). Not read through the asset op's
+	// EditorInstance, which every processor using the asset overwrites when it initializes (ie PIE characters, each at its own LOD and
+	// tier) and which is never cleared, so it can point at a processor that no longer exists.
+	const FIKRetargetOpGateStatus* GetPreviewGateStatus(const FIKRetargetEditorController* InEditorController, const int32 InOpIndex)
+	{
+		const FIKRetargetProcessor* Processor = InEditorController ? InEditorController->GetRetargetProcessor() : nullptr;
+		if (!(Processor && Processor->IsInitialized()))
+		{
+			return nullptr;
+		}
+
+		const TArray<FInstancedStruct>& RetargetOps = Processor->GetRetargetOps();
+		if (!RetargetOps.IsValidIndex(InOpIndex))
+		{
+			return nullptr;
+		}
+
+		const FIKRetargetOpBase* Op = RetargetOps[InOpIndex].GetPtr<FIKRetargetOpBase>();
+		return Op ? &Op->GateStatus : nullptr;
+	}
+}
 
 float SRetargetOpItem::OpHorizontalPadding = 3.0f;;
 float SRetargetOpItem::OpVerticalPadding = 2.0f;
@@ -88,10 +150,19 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
 					return FText::FromString(TEXT("Unknown Op type. Resave asset to clean."));
 				}
 					
-				return FText::Format(
-				FText::FromString(TEXT("Op Type: {0} \nIndex in Stack: {1}\n")),
-				FText::FromString(OpType->GetStructCPPName()),
-				FText::AsNumber(Element.Pin()->GetIndexInStack()) );
+				TArray<FText> Lines;
+				Lines.Add(FText::Format(LOCTEXT("OpTypeTooltip", "Op Type: {0}"), FText::FromString(OpType->GetStructCPPName())));
+				Lines.Add(FText::Format(LOCTEXT("OpIndexTooltip", "Index in Stack: {0}"), FText::AsNumber(Element.Pin()->GetIndexInStack())));
+
+				// say why the op is not running (from the gate status, not GetWarningMessage(), which many ops override with their own status)
+				const FIKRetargetEditorController* EditorController = GetEditorController();
+				const FIKRetargetOpGateStatus* GateStatus = GetPreviewGateStatus(EditorController, Element.Pin()->GetIndexInStack());
+				if (GateStatus && GateStatus->Reason != EIKRetargetOpGateReason::None)
+				{
+					const UIKRetargeter* Asset = EditorController->AssetController->GetAsset();
+					Lines.Add(GetSkipReasonText(*GateStatus, Asset->QualitySettings.QualityTiers));
+				}
+				return FText::Join(FText::FromString(TEXT("\n")), Lines);
 			}))
 			
 			// drag Icon
@@ -188,6 +259,12 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
 			[
 				SAssignNew(EditNameWidget, SInlineEditableTextBlock)
 				.Text(this, &SRetargetOpItem::GetName)
+				.ColorAndOpacity_Lambda([this]()
+				{
+					// dim ops that are not running (disabled, or skipped by their LOD or quality tier range), like the IK Rig solver stack.
+					// a color rather than IsEnabled(false) so the name can still be renamed
+					return IsOpEnabled() && !IsSkippedByLODOrTier() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground();
+				})
 				.OnVerifyTextChanged_Lambda([](const FText& InText, FText& OutErrorMessage)
 				{
 					static FString IllegalNameCharacters = "^<>:\"/\\|?*";
@@ -447,6 +524,16 @@ bool SRetargetOpItem::IsOpEnabled() const
 	}
 	
 	return false;
+}
+
+bool SRetargetOpItem::IsSkippedByLODOrTier() const
+{
+	if (!Element.IsValid())
+	{
+		return false;
+	}
+	const FIKRetargetOpGateStatus* GateStatus = GetPreviewGateStatus(GetEditorController(), Element.Pin()->GetIndexInStack());
+	return GateStatus && GateStatus->Reason != EIKRetargetOpGateReason::None;
 }
 
 FIKRetargetOpBase* SRetargetOpItem::GetRetargetOp() const

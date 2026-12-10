@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,7 @@ class UAudioComponent;
 class UBrushBuilder;
 class UFoliageType;
 class UFbxImportUI;
+class UFont;
 class UGameViewportClient;
 class ULevelEditorPlaySettings;
 class ULocalPlayer;
@@ -67,6 +69,7 @@ class UPrimitiveComponent;
 class USkeleton;
 class USoundBase;
 class USoundNode;
+class UTexture2D;
 class UTextureRenderTarget2D;
 class UTransactor;
 class FTransactionObjectEvent;
@@ -105,6 +108,14 @@ enum EPasteTo : int
 	PT_OriginalLocation	= 0,
 	PT_Here				= 1,
 	PT_WorldOrigin		= 2
+};
+
+/** Whether rebuilding a static brush also rebuilds the level BSP, or leaves the level flagged for a later RebuildAlteredBSP. */
+UENUM()
+enum class EBrushBSPRebuild : uint8
+{
+	Immediate,
+	Deferred
 };
 
 USTRUCT()
@@ -415,13 +426,26 @@ public:
 	UPROPERTY()
 	TObjectPtr<class UTransactor> Trans;
 
-	// Textures.
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "Bad is no longer loaded and is always null. Use UEditorEngine::GetBadTexture, which loads it on first use.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UEditorEngine::GetBadTexture"))
 	TObjectPtr<class UTexture2D> Bad;
 
-	// Font used by Canvas-based editors
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorFont is no longer loaded and is always null. Use UEditorEngine::GetEditorFont, which loads it on first use.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UEditorEngine::GetEditorFont"))
 	TObjectPtr<class UFont> EditorFont;
+
+	/**
+	 * Texture that editor previews draw in place of an invalid texture, loaded on first use. Game thread only.
+	 * Returns null while the process can't render (FApp::CanEverRender) and when the texture can't be loaded.
+	 */
+	static UNREALED_API UTexture2D* GetBadTexture();
+
+	/**
+	 * Font used by Canvas-based editors, loaded on first use. Game thread only.
+	 * Returns null while there is no Slate font cache to measure or draw it with (commandlets, hosts without a Slate
+	 * renderer) and when the font can't be loaded. Callers should fall back to an estimate when it's null.
+	 */
+	static UNREALED_API UFont* GetEditorFont();
 
 	// Audio
 	UPROPERTY(transient)
@@ -430,17 +454,20 @@ public:
 	UPROPERTY(transient)
 	TObjectPtr<class UAudioComponent> PreviewAudioComponent;
 
-	// Used in UnrealEd for showing materials
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorCube is no longer loaded and is always null. Use UThumbnailManager::EditorCube.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorCube"))
 	TObjectPtr<class UStaticMesh> EditorCube;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorSphere is no longer loaded and is always null. Use UThumbnailManager::EditorSphere.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorSphere"))
 	TObjectPtr<class UStaticMesh> EditorSphere;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorPlane is no longer loaded and is always null. Use UThumbnailManager::EditorPlane.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorPlane"))
 	TObjectPtr<class UStaticMesh> EditorPlane;
 
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "EditorCylinder is no longer loaded and is always null. Use UThumbnailManager::EditorCylinder.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UThumbnailManager::EditorCylinder"))
 	TObjectPtr<class UStaticMesh> EditorCylinder;
 
 	// Toggles.
@@ -610,14 +637,6 @@ public:
 	UPROPERTY()
 	uint32 bShowPreviewMesh:1;
 
-	/** If "Camera Align" emitter handling uses a custom zoom or not */
-	UPROPERTY(config)
-	uint32 bCustomCameraAlignEmitter:1;
-
-	/** The distance to place the camera from an emitter actor when custom zooming is enabled */
-	UPROPERTY(config)
-	float CustomCameraAlignEmitterDistance;
-
 	/** If true, then draw sockets when socket snapping is enabled in 'g' mode */
 	UPROPERTY(config)
 	uint32 bDrawSocketsInGMode:1;
@@ -642,6 +661,17 @@ protected:
 private:
 	/** Cached state of whether or not we have locked items in the selection*/
 	bool bHasSelectedMovementLockedItems = false;
+
+	/** Caches for GetBadTexture and GetEditorFont, held on the class default object so they stay referenced */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> LoadedBadTexture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UFont> LoadedEditorFont;
+
+	/** Set once a load has been tried, so a missing asset isn't looked up again on every call */
+	bool bTriedLoadingBadTexture = false;
+	bool bTriedLoadingEditorFont = false;
 
 	// Don't use these handles directly. Prefer the getters in case the queries are moved
 	//  out to a shared location.
@@ -843,6 +873,17 @@ public:
 	DECLARE_EVENT_OneParam(UEditorEngine, FExecParticleInvoked, const TCHAR*);
 	FExecParticleInvoked& OnExecParticleInvoked() { return ExecParticleInvokedEvent; }
 
+	/** Called when the editor has been asked to select all actors matching the selected emitters' particle templates. */
+	DECLARE_EVENT(UEditorEngine, FSelectMatchingEmittersRequested);
+	FSelectMatchingEmittersRequested& OnSelectMatchingEmittersRequested() { return SelectMatchingEmittersRequestedEvent; }
+
+	/**
+	 * Optional override allowing actor types (e.g. AEmitter via Cascade) to supply a custom focus-bounds extent
+	 * when the editor camera frames the actor. Return true and fill OutExtent to substitute. Single-bound.
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FGetActorFocusBoundsExtent, const AActor*, FVector& /*OutExtent*/);
+	FGetActorFocusBoundsExtent GetActorFocusBoundsExtent;
+
 	/** Called to allow selection of unloaded actors */
 	DECLARE_EVENT_OneParam(UEditorEngine, FSelectUnloadedActorsEvent, const TArray<FGuid>&);
 	FSelectUnloadedActorsEvent& OnSelectUnloadedActorsEvent() { return SelectUnloadedActorsEvent; }
@@ -1002,6 +1043,12 @@ public:
 	 * @param		InWorld			World in which to create the builder brush.
 	 */
 	UNREALED_API void InitBuilderBrush( UWorld* InWorld );
+
+	/**
+	 * Rebuilds an existing brush actor with the given builder inside a transaction, leaving the actor's transform, pivot and visibility untouched.
+	 * Also supports interactive PIE/SIE editing. Defer the BSP rebuild to batch static brushes and call RebuildAlteredBSP once afterwards.
+	 */
+	UNREALED_API bool RebuildBrush(ABrush* BrushActor, UBrushBuilder* BrushBuilder, EBrushBSPRebuild BSPRebuild = EBrushBSPRebuild::Immediate);
 
 	/** Access user setting for audio mute. */
 	UNREALED_API bool IsRealTimeAudioMuted() const;
@@ -1853,6 +1900,13 @@ public:
 
 	/** Returns information about the currently active Play In Editor session. Unset if there is no active PIE session. */
 	const TOptional<FPlayInEditorSessionInfo> GetPlayInEditorSessionInfo() const { return PlayInEditorSessionInfo; }
+
+	/**
+	 * The play settings of the active Play In Editor session, which a script may have set apart from the Editor
+	 * Preferences (see ULevelEditorSubsystem::EditorRequestBeginPlayWithSettings). The Editor Preferences when no
+	 * session is active. Use this instead of GetDefault<ULevelEditorPlaySettings>() for anything a running session reads.
+	 */
+	UNREALED_API const ULevelEditorPlaySettings* GetPlaySessionSettings() const;
 	
 	/** Returns true if the user has queued a Play in Editor (in VR Mode) or one is currently running. */
 	bool IsVRPreviewActive() const
@@ -2562,6 +2616,10 @@ public:
 	FOnCreateLevelEditorDragDropHandler& OnCreateLevelEditorDragDropHandler() { return OnCreateLevelEditorDragDropHandlerDelegate; }
 	UNREALED_API ULevelEditorDragDropHandler* GetLevelEditorDragDropHandler() const;
 
+	/** Called to validate whether an asset can be placed at/replace selected actors in the given world. Returns false and sets OutFailureReason if placement is invalid. If multiple validators are needed, chain them in a single delegate. */
+	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnValidateActorForPlacement, const FAssetData& /*AssetData*/, UWorld* /*TargetWorld*/, FText& /*OutFailureReason*/);
+	FOnValidateActorForPlacement& OnValidateActorForPlacement() { return OnValidateActorForPlacementDelegate; }
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFilterCopiedActors, TArray<AActor*>&);
 	UE_INTERNAL FOnFilterCopiedActors& OnFilterCopiedActors() { return OnFilterCopiedActorsDelegate; }
 	UE_INTERNAL const FOnFilterCopiedActors& OnFilterCopiedActors() const { return OnFilterCopiedActorsDelegate; }
@@ -2586,6 +2644,7 @@ private:
 	FOnMakeAssetReferenceFilter OnMakeAssetReferenceFilterDelegate;
 	FOnMakeAssetReferenceFixer OnMakeAssetReferenceFixerDelegate;
 	FOnCreateLevelEditorDragDropHandler OnCreateLevelEditorDragDropHandlerDelegate;
+	FOnValidateActorForPlacement OnValidateActorForPlacementDelegate;
 	FOnFilterCopiedActors OnFilterCopiedActorsDelegate;
 
 public:
@@ -2650,6 +2709,13 @@ public:
 	 * @return				true if an unsaved world exists and the user refused to continue, false otherwise.
 	 */
 	UNREALED_API bool ShouldAbortBecauseOfUnsavedWorld();
+
+	/**
+	 * If the world to load is already in memory as an initialized asset with unsaved changes, it can't be reloaded from disk without losing them.
+	 *
+	 * @return				true if the map load must be aborted, false otherwise.
+	 */
+	UNREALED_API bool ShouldAbortBecauseOfUnsavedWorldToLoad(const FString& LongPackageName);
 
 	/**
 	 * Gets the user-friendly, localized (if exists) name of a property
@@ -2937,7 +3003,10 @@ private:
 	FHLODActorRemovedFromClusterEvent HLODActorRemovedFromClusterEvent;
 
 	/** Broadcasts after an Exec event on particles has been invoked.*/
-	FExecParticleInvoked ExecParticleInvokedEvent; 
+	FExecParticleInvoked ExecParticleInvokedEvent;
+
+	/** Broadcasts when the editor has been asked to select all actors matching the selected emitters' particle templates. */
+	FSelectMatchingEmittersRequested SelectMatchingEmittersRequestedEvent;
 
 	/** Broadcasts to allow selection of unloaded actors */
 	FSelectUnloadedActorsEvent SelectUnloadedActorsEvent;
@@ -2982,25 +3051,60 @@ public:
 	 * Are we playing on a local PC session?
 	 */
 	bool IsPlayingOnLocalPCSession() const { return PlayOnLocalPCSessions.Num() > 0; }
-	
+
+	/** Whether the current Play In New Process session launched a dedicated server process. */
+	UNREALED_API bool HasDedicatedServerProcess() const;
+
+	UNREALED_API bool IsDedicatedServerProcessRunning() const;
+
+	/** Whether the dedicated server process is listening for client connections. */
+	UNREALED_API bool IsDedicatedServerProcessReady();
+
+	/** The log file of the dedicated server process, or an empty string if the server's command line names its own. */
+	UNREALED_API FString GetDedicatedServerProcessLogFilename() const;
+
 	/** 
 	 * Launch a new process with settings pulled from the specified parameters.
 	 * @param InParams 				Shared parameters to launch with.
 	 * @param InInstanceNum 		Which instance index is this? Used to do load settings per-instance if needed.
 	 * @param NetMode				What net mode should this process launch under?
 	 * @param bIsDedicatedServer 	Is this instance a dedicated server? Overrides NetMode.
+	 * @return True if the process was created. Game initialization may still fail afterwards.
 	 */
-	UNREALED_API virtual void LaunchNewProcess(const FRequestPlaySessionParams& InParams, const int32 InInstanceNum, EPlayNetMode NetMode, bool bIsDedicatedServer);
+	UNREALED_API virtual bool LaunchNewProcess(const FRequestPlaySessionParams& InParams, const int32 InInstanceNum, EPlayNetMode NetMode, bool bIsDedicatedServer);
 
 	// This chunk is used for Play In New Process
 protected:
+	enum class EDedicatedServerState : uint8
+	{
+		/** The process is not a dedicated server. */
+		None,
+		Starting,
+		Listening,
+		ExitedBeforeListening,
+	};
+
 	struct FPlayOnPCInfo
 	{
 		FProcHandle ProcessHandle;
+
+		/** For a dedicated server process, the file it writes its port to once it is listening. */
+		FString ServerReadyFilename;
+
+		/** Empty when the server's command line names its own log file. */
+		FString ServerLogFilename;
+
+		EDedicatedServerState ServerState = EDedicatedServerState::None;
 	};
 
 	/** List of New Process sessions that are currently active, started by this Editor instance. */
 	TArray<FPlayOnPCInfo> PlayOnLocalPCSessions;
+
+	FPlayOnPCInfo* FindDedicatedServerSession();
+	const FPlayOnPCInfo* FindDedicatedServerSession() const;
+
+	/** Checks for the ready file of the dedicated server process. Returns false once there is nothing left to wait for. */
+	bool PollDedicatedServerProcess(FPlayOnPCInfo& Session);
 
 	/** Start a Play in New Process session with the given parameters. Called by StartQueuedPlaySessionRequestImpl based on request settings. */
 	UNREALED_API virtual void StartPlayInNewProcessSession(FRequestPlaySessionParams& InRequestParams);
@@ -3277,6 +3381,9 @@ public:
 	/** Call this function to change the feature level and to override the material quality platform of the editor and PIE worlds */
 	UNREALED_API void SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders = true);
 
+	/** Recreates the preview platform state from a device Json by matching it through the platform's preview device profile selector. Returns false if the Json could not produce a valid preview. */
+	UNREALED_API bool SetPreviewPlatformFromDeviceJson(FName PlatformName, FString JsonFile, bool bSaveSettings, bool bPreviewShaderPlatformActive = true);
+
 	/** Toggle the preview platform */
 	UNREALED_API void TogglePreviewPlatform();
 
@@ -3285,6 +3392,9 @@ public:
 
 	/** Return whether the preview platform enabled via Settings->Preview Rendering Level is currently active/displaying. */
 	UNREALED_API bool IsPreviewPlatformActive() const;
+
+	/** Return whether a loaded target platform settings object exposes this shader format. Without one, the render platform masks for its previews are never initialized, so the preview cannot be used. */
+	static UNREALED_API bool HasTargetPlatformSettingsForShaderFormat(FName ShaderFormat);
 
 	UE_DEPRECATED(5.8, "Use TogglePreviewPlatform instead")
 	void ToggleFeatureLevelPreview() { TogglePreviewPlatform(); }
@@ -3373,7 +3483,8 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(IsThisNotNull(this, "UEditorEngine::GetEditorSubsystemBase"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return EditorSubsystemCollection.GetSubsystem<UEditorSubsystem>(SubsystemClass);
+		UEditorSubsystem* Subsystem = EditorSubsystemCollection.GetSubsystem<UEditorSubsystem>(SubsystemClass);
+		return Subsystem ? Subsystem : HandleMissingEditorSubsystem(SubsystemClass);
 	}
 
 	/**
@@ -3385,8 +3496,27 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(IsThisNotNull(this, "UEditorEngine::GetEditorSubsystem"));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		return EditorSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
+		TSubsystemClass* Subsystem = EditorSubsystemCollection.GetSubsystem<TSubsystemClass>(TSubsystemClass::StaticClass());
+		return Subsystem ? Subsystem : Cast<TSubsystemClass>(HandleMissingEditorSubsystem(TSubsystemClass::StaticClass()));
 	}
+
+protected:
+	/**
+	 * Called when a lookup finds no editor subsystem of the given class. Returns nullptr here; a subclass can override it to
+	 * supply one, e.g. by creating it on first request. Only reached on a miss, so lookups that succeed cost nothing extra.
+	 * Although the lookups are const, an override may create and initialize a subsystem here. Lookups happen on any thread,
+	 * inside ForEachSubsystem and inside other subsystems' Initialize, so an override that creates subsystems must return
+	 * nullptr off the game thread, while the collection is iterating or populating (IsIteratingSubsystems, IsPopulating),
+	 * and once the engine starts tearing its collections down (which those can't detect).
+	 * Creating one on the game thread changes the collection the same way a module starting does, so lookups from other
+	 * threads are no more synchronized against it than they already were against module loads.
+	 */
+	virtual UEditorSubsystem* HandleMissingEditorSubsystem(UClass* SubsystemClass) const
+	{
+		return nullptr;
+	}
+
+public:
 
 	/**
 	 * Get all Subsystems of specified type, this is only necessary for interfaces that can have multiple implementations instanced at a time.
@@ -3409,8 +3539,11 @@ public:
 		}, TSubsystemClass::StaticClass());
 	}
 
-private:
+protected:
+	/** Protected rather than private to match UEngine::EngineSubsystemCollection, so a subclass can have more direct control of the subsystems */
 	FObjectSubsystemCollection<UEditorSubsystem> EditorSubsystemCollection;
+
+private:
 
 	void BeginEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);
 	void EndEditorSave(struct FEditorSaveContext& Context, struct FSlowTask* SlowTask);

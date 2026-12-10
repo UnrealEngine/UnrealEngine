@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "MovementMode.h"
 #include "Templates/SubclassOf.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "MovementModifierLogic.h"
 
 class UChaosMoverSimulation;
 class ULayeredMoveLogic;
@@ -44,7 +46,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API void SetModeImmediately(const FMoverTimeStep& TimeStep, FName DesiredModeName, bool bShouldReenter = false);
 		CHAOSMOVER_API void ClearQueuedMode();
 
-		CHAOSMOVER_API void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState);
+		CHAOSMOVER_API void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, FMoverTickEndData& OutputState);
 		CHAOSMOVER_API void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& InvalidSyncState, const FMoverSyncState& NewSyncState);
 
 		FName GetCurrentModeName() const
@@ -67,18 +69,25 @@ namespace UE::ChaosMover
 
 		CHAOSMOVER_API void QueueInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect);
 
-		// Updates the cached snapshot of registered ULayeredMoveLogic objects. Call from the game thread
-		// before each simulation tick to keep the cache current with any dynamic re-registration.
-		CHAOSMOVER_API void SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves);
-
-		// Returns the cached registered move logic objects. Used by the simulation to re-link
-		// FLayeredMoveInstance logic pointers when constructing instances from sim action payloads.
-		const TArray<TObjectPtr<ULayeredMoveLogic>>& GetRegisteredMoves() const { return CachedRegisteredMoves; }
 
 		CHAOSMOVER_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 		CHAOSMOVER_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
 		CHAOSMOVER_API const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const;
 		CHAOSMOVER_API const FMovementModifierBase* FindQueuedModifierByType(const UScriptStruct* ModifierType) const;
+
+		/**
+		 * Queues an instanced movement modifier activation to start at the next substep, binding it to the simulation's registered logic.
+		 * Activations whose logic isn't registered or fails CanRunAsync are dropped with a warning. Simulation thread only. Rolled back
+		 * with the simulation, like QueueMovementModifier.
+		 * @return true if the activation was queued, false if it was dropped.
+		 */
+		CHAOSMOVER_API bool QueueInstancedModifier(const TSharedPtr<FMovementModifierInstance>& Modifier);
+
+		/** Cancels the instanced modifier with this handle: dropped if still queued, otherwise deactivated at the next substep. Simulation thread only. */
+		CHAOSMOVER_API void CancelInstancedModifier(const FMoverInstanceHandle& Handle);
+
+		/** Cancels instanced modifiers reporting the tag: queued ones are dropped, active ones are deactivated at the next substep. Simulation thread only. */
+		CHAOSMOVER_API void CancelInstancedModifiersWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch);
 
 		const TArray<FChaosScheduledInstantMovementEffect>& GetQueuedInstantEffects() const
 		{
@@ -128,6 +137,15 @@ namespace UE::ChaosMover
 		/** Modifiers that are to be canceled at the start of the next sim subtick. */
 		TArray<FMovementModifierHandle> ModifiersToCancel;
 
+		/** Instanced movement modifiers drained from the simulation's intake queue and bound to their logic, awaiting activation this tick. */
+		TArray<TSharedPtr<FMovementModifierInstance>> QueuedInstancedModifiers;
+
+		/** Handles of active instanced modifiers awaiting cancellation at the next substep. */
+		TArray<FMoverInstanceHandle> QueuedInstancedModifierCancellations;
+
+		/** Tags whose active instanced modifiers await cancellation at the next substep, with whether the match must be exact. */
+		TArray<TPair<FGameplayTag, bool>> QueuedInstancedModifierTagCancellations;
+
 		// Internal-use-only tick data structs, for efficiency since they typically have the same contents from frame to frame
 		FMoverTickStartData WorkingSubstepStartData;
 		FSimulationTickParams WorkingSimTickParams;
@@ -139,10 +157,6 @@ namespace UE::ChaosMover
 		FGameplayTagContainer LastKnownGameplayTags;
 
 	private:
-		// Snapshot of UMoverComponent::RegisteredMoves, used on the simulation thread to re-link
-		// logic pointers on FLayeredMoveInstance moves that arrive via the replicated sync state.
-		TArray<TObjectPtr<ULayeredMoveLogic>> CachedRegisteredMoves;
-
 		void ConstructDefaultModes();
 
 		/** Collect all gameplay tags contributed by the active mode, modifiers, and layered moves in SyncState. */
@@ -160,6 +174,9 @@ namespace UE::ChaosMover
 		void ReceiveInstantMovementEffects(const FMoverTimeStep& TimeStep, const FChaosNetInstantMovementEffectsQueue* InstantMovementEffectsQueue);
 		void ReceiveLayeredMoves(const FMoverTimeStep& TimeStep, const FChaosNetLayeredMovesQueue* LayeredMovesQueue);
 		void ReceiveLayeredMoveInstances(const FMoverTimeStep& TimeStep, const FChaosNetLayeredMoveInstancesQueue* Queue);
+
+		/** Drains instanced movement modifier activations and cancellations from the simulation's intake queue, binding activations to their logic. */
+		void ReceiveInstancedModifiers(const FMoverTimeStep& TimeStep);
 		void RollBackQueuedInstantMovementEffects(int32 NewServerFrame);
 		void RollBackQueuedLayeredMoves(int32 NewServerFrame);
 		void RollBackQueuedLayeredMoveInstances(int32 NewServerFrame);

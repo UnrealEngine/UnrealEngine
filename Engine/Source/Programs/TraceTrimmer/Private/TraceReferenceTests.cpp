@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TraceReferenceTests.h"
 
@@ -175,7 +176,7 @@ void FReferenceFieldWriter::WriteEvents()
 		Writer.WriteEvent(DefEventId)
 		  .Field(0, Timestamp)
 		  .Field(1, Value)
-		  .Field(2, FString::Printf(TEXT("Def_%llu"), Value))
+		  .Field(2, FString::Printf(TEXT("Def_%llu"), (uint64)Value))
 		  .End();
 	};
 

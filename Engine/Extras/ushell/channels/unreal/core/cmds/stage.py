@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import unreal
 import unrealcmd
@@ -134,6 +135,14 @@ class _Impl(unrealcmd.Cmd):
 
         cook_flavor = platform.get_cook_flavor(target_type.name.lower())
 
+        # Deploy to the same device workspace as .run unless one was given explicitly.
+        deploy_arg = None
+        if self.args.deploy:
+            deploy_arg = "-deploy"
+            get_workspace_name = getattr(platform, "get_workspace_name", None)
+            if get_workspace_name and not any(x.lower().startswith("-deploy=") for x in self.args.uatargs):
+                deploy_arg += "=" + get_workspace_name()
+
         dot_uat_cmd = "_uat"
         dot_uat_args = (
             "BuildCookRun",
@@ -145,7 +154,7 @@ class _Impl(unrealcmd.Cmd):
             "-skipbuild" if "-build" not in self.args.uatargs else None,
             "-skipcook" if "-cook" not in self.args.uatargs else None,
             "-skipstage" if skipstage else "-stage",
-            "-deploy" if self.args.deploy else None,
+            deploy_arg,
             "-config=" + self.args.variant,
             "-platform=" + platform.get_name(),
             ("-cookflavor=" + cook_flavor) if cook_flavor else None,

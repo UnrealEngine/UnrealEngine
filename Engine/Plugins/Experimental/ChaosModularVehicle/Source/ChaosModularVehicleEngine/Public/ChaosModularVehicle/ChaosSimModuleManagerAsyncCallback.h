@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include "Chaos/SimCallbackInput.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/GeometryParticlesfwd.h"
+#include "Chaos/ParticleHandleFwd.h"
 #include "Iris/ReplicationSystem/NetTokenStructDefines.h"
 #include "Iris/ReplicationSystem/StructNetTokenDataStore.h"
 #include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
@@ -269,9 +271,10 @@ struct FModularVehicleAsyncInput
 	/**
 	* Vehicle simulation running on the Physics Thread
 	*/
-	UE_API virtual TUniquePtr<struct FModularVehicleAsyncOutput> Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut) const;
+	UE_API virtual TUniquePtr<struct FModularVehicleAsyncOutput> Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut, Chaos::FPBDRigidParticleHandle* RigidHandle) const;
 
 	UE_API virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier) const;
+	UE_API virtual void OnPostSolve(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut, Chaos::FPBDRigidParticleHandle* RigidHandle) const;
 	UE_API virtual void ApplyDeferredForces() const;
 	UE_API virtual void ProcessInputs();
 
@@ -345,7 +348,7 @@ struct FChaosSimModuleManagerAsyncOutput : public Chaos::FSimCallbackOutput
  * Async callback from the Physics Engine where we can perform our vehicle simulation
  */
 class FChaosSimModuleManagerAsyncCallback : public Chaos::TSimCallbackObject<FChaosSimModuleManagerAsyncInput, FChaosSimModuleManagerAsyncOutput
-	, Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind | Chaos::ESimCallbackOptions::ContactModification>
+	, Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind | Chaos::ESimCallbackOptions::ContactModification | Chaos::ESimCallbackOptions::PostSolve>
 {
 public:
 	UE_API virtual FName GetFNameForStatId() const override;
@@ -353,6 +356,7 @@ private:
 	UE_API virtual void ProcessInputs_Internal(int32 PhysicsStep) override;
 	UE_API virtual void OnPreSimulate_Internal() override;
 	UE_API virtual void OnContactModification_Internal(Chaos::FCollisionContactModifier& Modifications) override;
+	UE_API virtual void OnPostSolve_Internal() override;
 };
 
 #undef UE_API

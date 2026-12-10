@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "IImageWrapper.h"
+#include "MediaClockBinding.h"
 #include "MediaSampleQueue.h"
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
@@ -102,6 +104,9 @@ private:
 
 	/** The recorder's media clock sink. */
 	TSharedPtr<FMediaRecorderClockSink, ESPMode::ThreadSafe> ClockSink;
+
+	/** Registration of ClockSink on the recorded player's clock. */
+	FMediaClockSinkBinding ClockSinkBinding;
 
 	/** Texture sample queue. */
 	TSharedPtr<FMediaTextureSampleQueue, ESPMode::ThreadSafe> SampleQueue;

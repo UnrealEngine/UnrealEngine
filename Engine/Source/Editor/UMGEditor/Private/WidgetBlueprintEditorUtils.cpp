@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WidgetBlueprintEditorUtils.h"
 #include "Components/PanelSlot.h"
@@ -20,6 +21,7 @@
 #include "WidgetBlueprint.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Settings/ContentBrowserSettings.h"
+#include "Settings/WidgetDesignerSettings.h"
 
 #include "ClassViewerFilter.h"
 #include "EditorClassUtils.h"
@@ -40,7 +42,10 @@
 #include "Factories.h"
 #include "UnrealExporter.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "ScopedTransaction.h"
+#include "TextureCompiler.h"
 #include "Components/CanvasPanel.h"
 #include "Utility/WidgetSlotPair.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -62,7 +67,7 @@
 #include "Widgets/SVirtualWindow.h"
 #include "GraphEditorActions.h"
 #include "WidgetEditingProjectSettings.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -113,7 +118,7 @@ public:
 bool FWidgetBlueprintEditorUtils::VerifyWidgetRename(TSharedRef<class FWidgetBlueprintEditor> BlueprintEditor, FWidgetReference Widget, const FText& NewName, FText& OutErrorMessage)
 {
 	UWidgetBlueprint* Blueprint = BlueprintEditor->GetWidgetBlueprintObj();
-	return FWidgetBlueprintOperationUtils::VerifyWidgetRename(Blueprint, Widget.GetTemplate(), NewName, OutErrorMessage);
+	return UWidgetBlueprintEditorSubsystem::VerifyWidgetRename(Blueprint, Widget.GetTemplate(), NewName, OutErrorMessage);
 }
 
 void FWidgetBlueprintEditorUtils::SetDesiredFocus(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, const FName DesiredFocusWidgetName)
@@ -195,7 +200,8 @@ bool FWidgetBlueprintEditorUtils::RenameWidget(TSharedRef<FWidgetBlueprintEditor
 
 	UWidget* Widget = Blueprint->WidgetTree->FindWidget(OldObjectName);
 	check(Widget);
-	return FWidgetBlueprintOperationUtils::RenameWidget(Blueprint, Widget, NewDisplayName);
+	UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+	return Subsystem && Subsystem->RenameWidget(Blueprint, Widget, NewDisplayName);
 }
 
 void FWidgetBlueprintEditorUtils::CreateWidgetContextMenu(FMenuBuilder& MenuBuilder, TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, FVector2D TargetLocation)
@@ -678,7 +684,7 @@ void FWidgetBlueprintEditorUtils::BuildWrapWithMenu(FMenuBuilder& Menu, TSharedR
 									TemplateWidgets.Add(Template);
 								}
 							}
-							FWidgetBlueprintOperationUtils::WrapWidgets(BP, TemplateWidgets, WrapperClass);
+							UWidgetBlueprintEditorSubsystem::Get()->WrapWidgets(BP, TemplateWidgets, WrapperClass);
 						}
 					}),
 					FCanExecuteAction()
@@ -738,7 +744,7 @@ void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TShar
 							}
 
 							FText IgnoredError;
-							FWidgetBlueprintOperationUtils::ReplaceWidgetWithChild(BP, WidgetToReplace, IgnoredError);
+							UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(BP, WidgetToReplace, IgnoredError);
 						}),
 						FCanExecuteAction()
 					));
@@ -762,7 +768,7 @@ void FWidgetBlueprintEditorUtils::BuildReplaceWithMenu(FMenuBuilder& Menu, TShar
 								FExecuteAction::CreateLambda([BP, Widget, SlotName]()
 									{
 										FText IgnoredError;
-										FWidgetBlueprintOperationUtils::ReplaceWidgetWithNamedSlot(BP, Widget.GetTemplate(), SlotName, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser, IgnoredError);
+										UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithNamedSlot(BP, Widget.GetTemplate(), SlotName, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser, IgnoredError);
 									}),
 								FCanExecuteAction()
 							));
@@ -866,7 +872,7 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgetWithSelectedTemplate(TSharedRef<F
 		return;
 	}
 	
-	FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(BP, {WidgetToReplace}, TemplateClass, EReplaceWidgetNamingMethod::MaintainNameAndReferences);
+	UWidgetBlueprintEditorSubsystem::ReplaceWidgetsWithTemplateClass(BP, {WidgetToReplace}, TemplateClass, EReplaceWidgetNamingMethod::MaintainNameAndReferences);
 }
 
 bool FWidgetBlueprintEditorUtils::CanBeReplacedWithTemplate(TSharedRef<FWidgetBlueprintEditor> BlueprintEditor, UWidgetBlueprint* BP, FWidgetReference Widget)
@@ -943,7 +949,7 @@ void FWidgetBlueprintEditorUtils::ReplaceWidgets(UWidgetBlueprint* BP, TSet<UWid
 
 	TSharedPtr<FWidgetTemplateClass> TemplateClass = MakeShareable(new FWidgetTemplateClass(WidgetClass));	
 	
-	FWidgetBlueprintOperationUtils::ReplaceWidgetsWithTemplateClass(BP, Widgets, TemplateClass, NewWidgetNamingMethod);
+	UWidgetBlueprintEditorSubsystem::ReplaceWidgetsWithTemplateClass(BP, Widgets, TemplateClass, NewWidgetNamingMethod);
 }
 
 
@@ -1176,6 +1182,7 @@ UWidget* FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(UWidgetBluep
 		// Check to make sure that this widget can be added to the current blueprint
 		if (Cast<UUserWidget>(Widget) && !Blueprint->IsWidgetFreeFromCircularReferences(Cast<UUserWidget>(Widget)))
 		{
+			UWidgetBlueprintEditorSubsystem::RemoveTransientWidgetFromTree(Blueprint, Widget);
 			Widget = nullptr;
 		}
 	}
@@ -1187,7 +1194,7 @@ UWidget* FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(UWidgetBluep
 			// Only handle first valid dragged widget, multi widget drag drop is not practically useful
 			const FAssetData& AssetData = AssetDragDropOp->GetAssets()[0];
 			FText OutErrorMessage;
-			return FWidgetBlueprintOperationUtils::CreateWidgetFromAsset(Blueprint, AssetData, RootWidgetTree, OutErrorMessage);
+			return UWidgetBlueprintEditorSubsystem::CreateWidgetFromAsset(Blueprint, AssetData, RootWidgetTree, OutErrorMessage);
 		}
 	}
 
@@ -2295,10 +2302,12 @@ FVector2D FWidgetBlueprintEditorUtils::GetWidgetPreviewUnScaledCustomSize(FVecto
 	checkf(DesiredSize.X > 0.f && DesiredSize.Y > 0.f, TEXT("The size should have been previously checked to be > 0."));
 
 	FVector2D FinalSize(0.f,0.f);
-	int32 PreviewWidth;
+	// Until a designer has stored its preview size, use the size a new designer starts with.
+	const FUintVector2 DefaultPreviewResolution = GetDefault<UWidgetDesignerSettings>()->DefaultPreviewResolution;
+	int32 PreviewWidth = DefaultPreviewResolution.X;
 	const TCHAR* ConfigSectionName = TEXT("UMGEditor.Designer");
 	GConfig->GetInt(ConfigSectionName, TEXT("PreviewWidth"), PreviewWidth, GEditorPerProjectIni);
-	int32 PreviewHeight;
+	int32 PreviewHeight = DefaultPreviewResolution.Y;
 	GConfig->GetInt(ConfigSectionName, TEXT("PreviewHeight"), PreviewHeight, GEditorPerProjectIni);
 
 	FVector2D PreviewSize(PreviewWidth, PreviewHeight);
@@ -2503,27 +2512,72 @@ TTuple<float, FVector2D> FWidgetBlueprintEditorUtils::GetThumbnailImageScaleAndO
 
 void FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(UWidgetBlueprint* WidgetBlueprint, UTexture2D* ThumbnailTexture)
 {
+	if (!WidgetBlueprint)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetWidgetBlueprintThumbnail", "Set Widget Blueprint Thumbnail"));
+	WidgetBlueprint->Modify();
+
 	const TCHAR* ThumbnailName = TEXT("Thumbnail");
 	UTexture2D* ExistingThumbnail = FindObject<UTexture2D>(WidgetBlueprint, ThumbnailName, EFindObjectFlags::None);
 	if (ExistingThumbnail)
 	{
+		// Undo only moves transactional objects back, and thumbnails saved by older versions lack the flag.
+		ExistingThumbnail->SetFlags(RF_Transactional);
 		ExistingThumbnail->Rename(nullptr, GetTransientPackage());
 	}
-	if (!ThumbnailTexture)
+	if (ThumbnailTexture && ThumbnailTexture->GetSizeX() > 0 && ThumbnailTexture->GetSizeY() > 0)
 	{
-		WidgetBlueprint->ThumbnailImage = nullptr;
-		return;
-	}
-	FVector2D TextureSize(ThumbnailTexture->GetSizeX(), ThumbnailTexture->GetSizeY());
-	if (TextureSize.X < SMALL_NUMBER || TextureSize.Y < SMALL_NUMBER)
-	{
-		WidgetBlueprint->ThumbnailImage = nullptr;
+		ThumbnailTexture->SetFlags(RF_Transactional);
+		ThumbnailTexture->Rename(ThumbnailName, WidgetBlueprint, REN_DontCreateRedirectors);
+		WidgetBlueprint->ThumbnailImage = ThumbnailTexture;
 	}
 	else
 	{
-		ThumbnailTexture->Rename(ThumbnailName, WidgetBlueprint, REN_NonTransactional | REN_DontCreateRedirectors);
-		WidgetBlueprint->ThumbnailImage = ThumbnailTexture;
+		WidgetBlueprint->ThumbnailImage = nullptr;
 	}
+
+	// The change event dirties the cached Content Browser thumbnail, so the next save renders it again.
+	FPropertyChangedEvent PropertyChangedEvent(
+		FindFProperty<FProperty>(UWidgetBlueprint::StaticClass(), GET_MEMBER_NAME_CHECKED(UWidgetBlueprint, ThumbnailImage)), EPropertyChangeType::ValueSet);
+	WidgetBlueprint->PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(UWidgetBlueprint* WidgetBlueprint, const FImageView& Image)
+{
+	if (!WidgetBlueprint || Image.SizeX <= 0 || Image.SizeY <= 0)
+	{
+		return;
+	}
+
+	// Asset thumbnails are 256 pixels, so a larger image would only grow the asset.
+	constexpr double MaxThumbnailSize = 256.0;
+	const int32 LongestSide = FMath::Max(Image.SizeX, Image.SizeY);
+	FImage ResizedImage;
+	FImageView ThumbnailImage = Image;
+	if (LongestSide > MaxThumbnailSize)
+	{
+		const double Scale = MaxThumbnailSize / LongestSide;
+		// Alpha weighting keeps the color of transparent pixels out of visible edges.
+		FImageCore::ResizeImageAllocDest(Image, ResizedImage,
+			FMath::Max(1, FMath::RoundToInt32(Image.SizeX * Scale)), FMath::Max(1, FMath::RoundToInt32(Image.SizeY * Scale)),
+			FImageCore::EResizeImageFilter::Default | FImageCore::EResizeImageFilter::Flag_AlphaWeighted);
+		ThumbnailImage = ResizedImage;
+	}
+
+	// Source data makes the texture save with the asset; uncompressed and without mips, like other UI textures.
+	UTexture2D* ThumbnailTexture = CastChecked<UTexture2D>(FImageUtils::CreateTexture(
+		ETextureClass::TwoD, ThumbnailImage, GetTransientPackage(), FString(), RF_Transactional, /*DoPostEditChange=*/false));
+	ThumbnailTexture->SRGB = ThumbnailImage.IsGammaCorrected();
+	ThumbnailTexture->CompressionSettings = TC_EditorIcon;
+	ThumbnailTexture->LODGroup = TEXTUREGROUP_UI;
+	ThumbnailTexture->PostEditChange();
+	// The thumbnail renderer draws the texture right away, so it must not be compiling.
+	FTextureCompilingManager::Get().FinishCompilation({ ThumbnailTexture });
+
+	SetTextureAsAssetThumbnail(WidgetBlueprint, ThumbnailTexture);
 }
 
 FText FWidgetBlueprintEditorUtils::GetPaletteCategory(const TSubclassOf<UWidget> WidgetClass)

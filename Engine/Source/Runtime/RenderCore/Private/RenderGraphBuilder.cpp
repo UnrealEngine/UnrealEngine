@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RenderGraphBuilder.h"
 #include "RenderGraphPrivate.h"
@@ -177,7 +178,8 @@ void EnumerateTextureAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pa
 				Range.MipIndex = RenderTarget.GetMipIndex();
 				Range.NumMips = 1;
 
-				if (RenderTarget.GetArraySlice() != -1)
+				// A volume texture has a single array slice: its render target slice selects a depth slice within it
+				if (RenderTarget.GetArraySlice() != -1 && !Texture->Desc.IsTexture3D())
 				{
 					Range.ArraySlice = RenderTarget.GetArraySlice();
 					Range.NumArraySlices = 1;
@@ -273,6 +275,12 @@ void EnumerateBufferAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pas
 			if (FRDGBufferUAVRef UAV = Parameter.GetAsBufferUAV())
 			{
 				AccessFunction(UAV, UAV->GetParent(), UAVAccess);
+			}
+		break;
+		case UBMT_RDG_UNIFORM_BLOCK:
+			if (FRDGBufferSRVRef SRV = Parameter.GetAsBufferSRV())
+			{
+				AccessFunction(SRV, SRV->GetParent(), SRVAccess);
 			}
 		break;
 		}
@@ -851,6 +859,14 @@ FRHIUniformBuffer* FRDGBuilder::ConvertToExternalUniformBuffer(FRDGUniformBuffer
 				}
 			}
 			break;
+			case UBMT_RDG_UNIFORM_BLOCK:
+			{
+				if (FRDGBufferSRVRef SRV = Param.GetAsBufferSRV())
+				{
+					ConvertBuffer(this, SRV->GetParent());
+				}
+			}
+			break;
 
 			// Non-RDG cases
 			case UBMT_INT32:
@@ -864,6 +880,7 @@ FRHIUniformBuffer* FRDGBuilder::ConvertToExternalUniformBuffer(FRDGUniformBuffer
 			case UBMT_INCLUDED_STRUCT:
 			case UBMT_REFERENCED_STRUCT:
 			case UBMT_RENDER_TARGET_BINDING_SLOTS:
+			case UBMT_UNIFORM_BLOCK:
 			break;
 
 			default:
@@ -1159,6 +1176,37 @@ FRDGBufferRef FRDGBuilder::RegisterExternalBuffer(
 
 void FRDGBuilder::AddPassDependency(FRDGPass* Producer, FRDGPass* Consumer)
 {
+	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateAddPassDependency(Producer, Consumer));
+
+	if (AsyncSetupQueue.bEnabled)
+	{
+		// Pass dependencies are built by the async setup task, which may be setting up the consumer right now.
+		// Queue the edge behind the consumer's own setup op instead of mutating the pass from this thread.
+		const FAsyncSetupOp::FPassDependency* Dependency = Allocators.Root.AllocNoDestruct<FAsyncSetupOp::FPassDependency>(FAsyncSetupOp::FPassDependency{ Producer, Consumer });
+		AsyncSetupQueue.Push(FAsyncSetupOp::PassDependency(Dependency));
+	}
+	else
+	{
+		SetupUserPassDependency(Producer, Consumer);
+	}
+}
+
+void FRDGBuilder::SetupUserPassDependency(FRDGPass* Producer, FRDGPass* Consumer)
+{
+	AddPassDependencyInternal(Producer, Consumer);
+
+	// With the async setup queue, the consumer's culling was already resolved by SetupPassDependencies, so a consumer
+	// that is already kept alive must propagate to the new producer here. A culled consumer picks the producer up later
+	// through its Producers list if it becomes reachable. Without the queue, all dependencies are resolved in Compile.
+	if (AsyncSetupQueue.bEnabled && !Consumer->bCulled)
+	{
+		CullPassStack.Emplace(Producer);
+		FlushCullStack();
+	}
+}
+
+void FRDGBuilder::AddPassDependencyInternal(FRDGPass* Producer, FRDGPass* Consumer)
+{
 	auto& Producers = Consumer->Producers;
 
 	if (Producers.Find(Producer) == INDEX_NONE)
@@ -1220,7 +1268,7 @@ bool FRDGBuilder::AddCullingDependency(FRDGProducerStatesByPipeline& LastProduce
 
 			if (LastProducerPass)
 			{
-				AddPassDependency(LastProducerPass, NextState.Pass);
+				AddPassDependencyInternal(LastProducerPass, NextState.Pass);
 			}
 		}
 	}
@@ -1232,7 +1280,7 @@ bool FRDGBuilder::AddCullingDependency(FRDGProducerStatesByPipeline& LastProduce
 		// Add a dependency between the last read of a resource on the other pipe and the new write (this is necessary for async compute fencing).
 		if (FRDGPass* PassIfReadAccess = LastProducers[NextPipeline == ERHIPipeline::Graphics ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics].PassIfReadAccess)
 		{
-			AddPassDependency(PassIfReadAccess, NextState.Pass);
+			AddPassDependencyInternal(PassIfReadAccess, NextState.Pass);
 		}
 
 		// A separate producer pass is tracked for UAV -> UAV dependencies that are skipped. Consider the following scenario:
@@ -1724,6 +1772,10 @@ void FRDGBuilder::ProcessAsyncSetupQueue()
 			case FAsyncSetupOp::EType::ReservedBufferCommit:
 				ensureMsgf(!Op.Buffer->AccessModeState.IsExternalAccess(), TEXT("Buffer %s has a pending reserved commit of %" UINT64_FMT " bytes but is marked for external access! The commit will be ignored!"), Op.Buffer->Name, Op.Payload);
 				Op.Buffer->PendingCommitSize = Op.Payload;
+				break;
+
+			case FAsyncSetupOp::EType::PassDependency:
+				SetupUserPassDependency(Op.Dependency->Producer, Op.Dependency->Consumer);
 				break;
 			}
 		}
@@ -2531,11 +2583,26 @@ void FRDGBuilder::SetupPassResources(FRDGPass* Pass)
 	}
 }
 
+FRDGLowLatencyHintScope::FRDGLowLatencyHintScope(FRDGBuilder& InGraphBuilder)
+	: GraphBuilder(InGraphBuilder)
+{
+	++GraphBuilder.LowLatencyHintScopeDepth;
+}
+
+FRDGLowLatencyHintScope::~FRDGLowLatencyHintScope()
+{
+	--GraphBuilder.LowLatencyHintScopeDepth;
+}
+
 void FRDGBuilder::SetupPassInternals(FRDGPass* Pass)
 {
 	const FRDGPassHandle PassHandle = Pass->Handle;
 	const ERDGPassFlags PassFlags = Pass->Flags;
 	const ERHIPipeline PassPipeline = Pass->Pipeline;
+
+	const bool bLowLatencyHintRequested = LowLatencyHintScopeDepth > 0;
+	checkf(!bLowLatencyHintRequested || !Pass->bDispatchPass, TEXT("RDG_LOW_LATENCY_HINT_SCOPE doesn't support dispatch passes: %s"), Pass->GetName());
+	Pass->bLowLatencyHint = bLowLatencyHintRequested && !Pass->bDispatchPass;
 
 	Pass->PrologueBarrierPass = PassHandle;
 	Pass->EpilogueBarrierPass = PassHandle;
@@ -2688,10 +2755,11 @@ void FRDGBuilder::CompilePassOps(FRDGPass* Pass)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
+DECLARE_GPU_STAT(SubmitBufferUploads);
 void FRDGBuilder::SubmitBufferUploads(FRHICommandList& RHICmdListUpload, UE::Tasks::FTaskEvent* AllocateUploadBuffersTask)
 {
 	SCOPED_NAMED_EVENT_TEXT("FRDGBuilder::SubmitBufferUploads", FColor::Magenta);
-	RHI_BREADCRUMB_EVENT(RHICmdListUpload, "FRDGBuilder::SubmitBufferUploads");
+	RHI_BREADCRUMB_EVENT_STAT(RHICmdListUpload, SubmitBufferUploads, "FRDGBuilder::SubmitBufferUploads");
 
 	FRHICommandListScopedFence ScopedFence(RHICmdListUpload);
 
@@ -3518,11 +3586,21 @@ void FRDGBuilder::ExecutePass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* 
 	SCOPED_GPU_MASK(RHICmdListPass, Pass->GPUMask);
 	RHICmdListPass.SwitchPipeline(Pass->Pipeline);
 
+	if (Pass->bLowLatencyHint)
+	{
+		RHICmdListPass.SetLowLatencyHint(true);
+	}
+
 	ExecutePassPrologue(RHICmdListPass, Pass);
 
 	Pass->Execute(RHICmdListPass);
 
 	ExecutePassEpilogue(RHICmdListPass, Pass);
+
+	if (Pass->bLowLatencyHint)
+	{
+		RHICmdListPass.SetLowLatencyHint(false);
+	}
 
 	IF_RENDER_TRACING_ENABLED(RenderTracing::EndExecuteRDGPass(*Pass));
 }

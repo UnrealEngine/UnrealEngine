@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -86,7 +87,9 @@ struct FPrimitiveViewRelevance : public FMaterialRelevance
 	/** Bitwise OR operator.  Sets any relevance bits which are present in either. */
 	FPrimitiveViewRelevance& operator|=(const FPrimitiveViewRelevance& B)
 	{
-		// the class is only storing bits, the following avoids code redundancy
+		const uint32 LocalSubstrateUintPerPixel = SubstrateUintPerPixel;
+
+		// Proceed as if the class is only storing bits, the following avoids code redundancy
 		const uint8 * RESTRICT s = (const uint8*)&B;
 		uint8 * RESTRICT d = (uint8*)this;
 		for(uint32 i = 0; i < sizeof(*this); ++i)
@@ -94,6 +97,10 @@ struct FPrimitiveViewRelevance : public FMaterialRelevance
 			*d = *d | *s; 
 			++s;++d;
 		}
+		
+		// Special operation for SubstrateUintPerPixel that only works with max.
+		SubstrateUintPerPixel = FMath::Max(LocalSubstrateUintPerPixel, B.SubstrateUintPerPixel);
+
 		return *this;
 	}
 };

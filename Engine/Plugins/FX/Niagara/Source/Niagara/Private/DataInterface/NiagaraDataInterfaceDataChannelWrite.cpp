@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DataInterface/NiagaraDataInterfaceDataChannelWrite.h"
 
@@ -25,6 +26,7 @@
 #include "NiagaraRenderer.h"
 #include "NiagaraGPUSystemTick.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
+#include "RenderGraphBuilder.h"
 
 #include "NiagaraDataInterfaceUtilities.h"
 
@@ -80,9 +82,9 @@ namespace NDIDataChannelWriteLocal
 
 	const FNiagaraFunctionSignature& GetFunctionSig_Num()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if(!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = TEXT("Num");
 #if WITH_EDITORONLY_DATA
 			NIAGARA_ADD_FUNCTION_SOURCE_INFO(Sig)
@@ -91,8 +93,9 @@ namespace NDIDataChannelWriteLocal
 			Sig.bMemberFunction = true;
 			Sig.AddInput(FNiagaraVariable(FNiagaraTypeDefinition(UNiagaraDataInterfaceDataChannelWrite::StaticClass()), TEXT("DataChannel interface")));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Num")));
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	//For now, disable the allocate function as we don't have time to test it thoroughly.
@@ -120,11 +123,12 @@ namespace NDIDataChannelWriteLocal
 
 	const FNiagaraFunctionSignature& GetFunctionSig_Write()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if (!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
-			static FNiagaraVariable EmitVar(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emit"));
+			FNiagaraVariable EmitVar(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emit"));
 			EmitVar.SetValue(FNiagaraBool(true));
+
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = TEXT("Write");
 #if WITH_EDITORONLY_DATA
 			NIAGARA_ADD_FUNCTION_SOURCE_INFO(Sig)
@@ -139,18 +143,19 @@ namespace NDIDataChannelWriteLocal
 			Sig.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Index")));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
 			Sig.RequiredInputs = IntCastChecked<int16>(Sig.Inputs.Num());//The user defines what we write in the graph.
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	const FNiagaraFunctionSignature& GetFunctionSig_Append()
 	{
-		static FNiagaraFunctionSignature Sig;
-		if (!Sig.IsValid())
+		static const FNiagaraFunctionSignature CachedSig = []
 		{
-			static FNiagaraVariable EmitVar(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emit"));
+			FNiagaraVariable EmitVar(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emit"));
 			EmitVar.SetValue(FNiagaraBool(true));
 
+			FNiagaraFunctionSignature Sig;
 			Sig.Name = TEXT("Append");
 #if WITH_EDITORONLY_DATA
 			NIAGARA_ADD_FUNCTION_SOURCE_INFO(Sig)
@@ -163,8 +168,9 @@ namespace NDIDataChannelWriteLocal
 			Sig.AddInput(EmitVar, LOCTEXT("ExecuteAppendFlagTooltip", "If true then the append is executed, if false then this call is skipped and no append occurs."));
 			Sig.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
 			Sig.RequiredInputs = IntCastChecked<int16>(Sig.Inputs.Num());//The user defines what we write in the graph.
-		}
-		return Sig;
+			return Sig;
+		}();
+		return CachedSig;
 	}
 
 	void BuildFunctionTemplateMap(TArray<FString>& OutCommonTemplateShaders, TMap<FName, FString>& OutMap)
@@ -1676,6 +1682,14 @@ void UNiagaraDataInterfaceDataChannelWrite::SetShaderParameters(const FNiagaraDa
 
 	NDIDataChannelWriteLocal::FShaderParameters* InstParameters = Context.GetParameterNestedStruct<NDIDataChannelWriteLocal::FShaderParameters>();
 
+	// Unused write slots each need a distinct UAV, as one buffer bound as several writable bindings in a dispatch is rejected by some RHIs (e.g. WebGPU).
+	const FNiagaraGpuComputeDispatchInterface& ComputeDispatchInterface = Context.GetComputeDispatchInterface();
+	FRHICommandList& RHICmdList = Context.GetGraphBuilder().RHICmdList;
+	auto GetEmptyUAV = [&ComputeDispatchInterface, &RHICmdList](EPixelFormat Format)
+	{
+		return ComputeDispatchInterface.GetEmptyUAVFromPool(RHICmdList, Format, ENiagaraEmptyUAVType::Buffer);
+	};
+
 	bool bSuccess = false;
 	if (InstanceData)
 	{
@@ -1703,15 +1717,15 @@ void UNiagaraDataInterfaceDataChannelWrite::SetShaderParameters(const FNiagaraDa
 					InstParameters->Int32Stride = (GPUBuffer ? GPUBuffer->GetInt32Stride() : sizeof(int32)) / sizeof(int32);
 					//TODO: Half Support | InstParameters->HalfStride = (GPUBuffer ? GPUBuffer->GetHalfStride() : sizeof(FFloat16)) / sizeof(FFloat16);
 					
-					InstParameters->GPUBufferFloat = GPUBuffer && GPUBuffer->GetGPUBufferFloat().UAV.IsValid() ? GPUBuffer->GetGPUBufferFloat().UAV : NDIDataChannelUtilities::GetDummyUAVFloat().Buffer.UAV;
-					InstParameters->GPUBufferInt32 = GPUBuffer && GPUBuffer->GetGPUBufferInt().UAV.IsValid() ? GPUBuffer->GetGPUBufferInt().UAV : NDIDataChannelUtilities::GetDummyUAVInt32().Buffer.UAV;
+					InstParameters->GPUBufferFloat = GPUBuffer && GPUBuffer->GetGPUBufferFloat().UAV.IsValid() ? GPUBuffer->GetGPUBufferFloat().UAV.GetReference() : GetEmptyUAV(PF_R32_FLOAT);
+					InstParameters->GPUBufferInt32 = GPUBuffer && GPUBuffer->GetGPUBufferInt().UAV.IsValid() ? GPUBuffer->GetGPUBufferInt().UAV.GetReference() : GetEmptyUAV(PF_R32_SINT);
 					//TODO: Half Support | InstParameters->GPUBufferHalf = GPUBuffer && GPUBuffer->GetGPUBufferHalf().UAV.IsValid() ? GPUBuffer->GetGPUBufferHalf().UAV : NDIDataChannelUtilities::GetDummyUAVHalf().Buffer.UAV;
 					InstParameters->GPUInstanceCountOffset = GPUBuffer ? GPUBuffer->GetGPUInstanceCountBufferOffset() : INDEX_NONE;
 					InstParameters->GPUBufferSize = GPUBuffer ? GPUBuffer->GetNumInstancesAllocated() : INDEX_NONE;
 
 
-					InstParameters->CPUBufferFloat = BufferForCPU && BufferForCPU->GetGPUBufferFloat().UAV.IsValid() ? BufferForCPU->GetGPUBufferFloat().UAV : NDIDataChannelUtilities::GetDummyUAVFloat().Buffer.UAV;
-					InstParameters->CPUBufferInt32 = BufferForCPU && BufferForCPU->GetGPUBufferInt().UAV.IsValid() ? BufferForCPU->GetGPUBufferInt().UAV : NDIDataChannelUtilities::GetDummyUAVInt32().Buffer.UAV;
+					InstParameters->CPUBufferFloat = BufferForCPU && BufferForCPU->GetGPUBufferFloat().UAV.IsValid() ? BufferForCPU->GetGPUBufferFloat().UAV.GetReference() : GetEmptyUAV(PF_R32_FLOAT);
+					InstParameters->CPUBufferInt32 = BufferForCPU && BufferForCPU->GetGPUBufferInt().UAV.IsValid() ? BufferForCPU->GetGPUBufferInt().UAV.GetReference() : GetEmptyUAV(PF_R32_SINT);
 					//TODO: Half Support | InstParameters->CPUBufferHalf = BufferForCPU && BufferForCPU->GetGPUBufferHalf().UAV.IsValid() ? BufferForCPU->GetGPUBufferHalf().UAV : NDIDataChannelUtilities::GetDummyUAVHalf().Buffer.UAV;
 					InstParameters->CPUInstanceCountOffset = BufferForCPU ? BufferForCPU->GetGPUInstanceCountBufferOffset() : INDEX_NONE;
 					InstParameters->CPUBufferSize = BufferForCPU ? BufferForCPU->GetNumInstancesAllocated() : INDEX_NONE;
@@ -1734,15 +1748,15 @@ void UNiagaraDataInterfaceDataChannelWrite::SetShaderParameters(const FNiagaraDa
 		InstParameters->Int32Stride = 0;
 		//TODO: Half Support | InstParameters->HalfStride = 0;
 
-		InstParameters->GPUBufferFloat = NDIDataChannelUtilities::GetDummyUAVFloat().Buffer.UAV;
-		InstParameters->GPUBufferInt32 = NDIDataChannelUtilities::GetDummyUAVInt32().Buffer.UAV;
+		InstParameters->GPUBufferFloat = GetEmptyUAV(PF_R32_FLOAT);
+		InstParameters->GPUBufferInt32 = GetEmptyUAV(PF_R32_SINT);
 		//TODO: Half Support | InstParameters->GPUBufferHalf = NDIDataChannelUtilities::GetDummyUAVHalf().Buffer.UAV;
 		InstParameters->GPUInstanceCountOffset = INDEX_NONE;
 		InstParameters->GPUBufferSize = INDEX_NONE;
 
 
-		InstParameters->CPUBufferFloat = NDIDataChannelUtilities::GetDummyUAVFloat().Buffer.UAV;
-		InstParameters->CPUBufferInt32 = NDIDataChannelUtilities::GetDummyUAVInt32().Buffer.UAV;
+		InstParameters->CPUBufferFloat = GetEmptyUAV(PF_R32_FLOAT);
+		InstParameters->CPUBufferInt32 = GetEmptyUAV(PF_R32_SINT);
 		//TODO: Half Support | InstParameters->CPUBufferHalf = NDIDataChannelUtilities::GetDummyUAVHalf().Buffer.UAV;
 		InstParameters->CPUInstanceCountOffset = INDEX_NONE;
 		InstParameters->CPUBufferSize = INDEX_NONE;

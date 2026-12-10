@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PakFileUtilities.h"
 #include "IPlatformFilePak.h"
@@ -1283,18 +1284,18 @@ void ProcessCommonCommandLine(const TCHAR* CmdLine, FPakCommandLineParameters& C
 	}
 	FParse::Value(CmdLine, TEXT("-patchSeekOptMode="), (int32&)CmdLineParameters.SeekOptParams.Mode);
 
-	FParse::Value(CmdLine, TEXT("csv="), CmdLineParameters.CsvPath);
+	FParse::Value(CmdLine, TEXT("csv="), CmdLineParameters.CsvPath, false);
 
-	FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), CmdLineParameters.ProjectStoreFilename);
+	FParse::Value(FCommandLine::Get(), TEXT("ProjectStore="), CmdLineParameters.ProjectStoreFilename, false);
 }
 
 void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FString>& NonOptionArguments, TArray<FPakInputPair>& Entries, FPakCommandLineParameters& CmdLineParameters)
 {
 	FString ResponseFile;
-	if (FParse::Value(CmdLine, TEXT("-create="), ResponseFile))
+	if (FParse::Value(CmdLine, TEXT("-create="), ResponseFile, false))
 	{
-		CmdLineParameters.GeneratePatch = FParse::Value(CmdLine, TEXT("-generatepatch="), CmdLineParameters.SourcePatchPakFilename);
-		FParse::Value(CmdLine, TEXT("-outputchangedfiles="), CmdLineParameters.ChangedFilesOutputFilename);
+		CmdLineParameters.GeneratePatch = FParse::Value(CmdLine, TEXT("-generatepatch="), CmdLineParameters.SourcePatchPakFilename, false);
+		FParse::Value(CmdLine, TEXT("-outputchangedfiles="), CmdLineParameters.ChangedFilesOutputFilename, false);
 
 		bool bCompress = FParse::Param(CmdLine, TEXT("compress"));
 		if ( bCompress )
@@ -1310,14 +1311,14 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 		if (ResponseFile.EndsWith(TEXT(".pak"), ESearchCase::IgnoreCase) && CmdLineParameters.GeneratePatch)
 		{
 			FString OutputPath;
-			if (FParse::Value(CmdLine, TEXT("extractedpaktemp="), OutputPath) == false)
+			if (FParse::Value(CmdLine, TEXT("extractedpaktemp="), OutputPath, false) == false)
 			{
 				UE_LOGF(LogPakFile, Error, "-extractedpaktemp= not specified.  Required when specifying pak file as the response file.");
 			}
 
 			FString ExtractedPakKeysFile;
 			FKeyChain ExtractedPakKeys;
-			if ( FParse::Value(CmdLine, TEXT("extractedpakcryptokeys="), ExtractedPakKeysFile) )
+			if ( FParse::Value(CmdLine, TEXT("extractedpakcryptokeys="), ExtractedPakKeysFile, false) )
 			{
 				KeyChainUtilities::LoadKeyChainFromFile(ExtractedPakKeysFile, ExtractedPakKeys);
 				KeyChainUtilities::ApplyEncryptionKeys(ExtractedPakKeys);
@@ -1449,7 +1450,7 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 	{
 		// Override destination path.
 		FString MountPoint;
-		FParse::Value(CmdLine, TEXT("-dest="), MountPoint);
+		FParse::Value(CmdLine, TEXT("-dest="), MountPoint, false);
 		FPaths::NormalizeFilename(MountPoint);
 		FPakFile::MakeDirectoryFromPath(MountPoint);
 
@@ -1785,7 +1786,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 
 	// First, try and parse the keys from a supplied crypto key cache file
 	FString CryptoKeysCacheFilename;
-	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename))
+	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename, false))
 	{
 		UE_LOGF(LogPakFile, Display, "Parsing crypto keys from a crypto key cache file");
 		KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, OutCryptoSettings);
@@ -5455,21 +5456,21 @@ void CheckAndReallocThreadPool()
 bool MakeBinaryConfig(const TCHAR* CmdLine)
 {
 	FString OutputFile;
-	if (!FParse::Value(CmdLine, TEXT("OutputFile="), OutputFile))
+	if (!FParse::Value(CmdLine, TEXT("OutputFile="), OutputFile, false))
 	{
 		UE_LOGF(LogMakeBinaryConfig, Error, "OutputFile= parameter required");
 		return false;
 	}
 
 	FString StagedPluginsFile;
-	if (!FParse::Value(CmdLine, TEXT("StagedPluginsFile="), StagedPluginsFile))
+	if (!FParse::Value(CmdLine, TEXT("StagedPluginsFile="), StagedPluginsFile, false))
 	{
 		UE_LOGF(LogMakeBinaryConfig, Error, "StagedPluginsFile= parameter required");
 		return false;
 	}
 
 	FString ProjectFile;
-	if (!FParse::Value(CmdLine, TEXT("Project="), ProjectFile))
+	if (!FParse::Value(CmdLine, TEXT("Project="), ProjectFile, false))
 	{
 		UE_LOGF(LogMakeBinaryConfig, Error, "ProjectFile= parameter required (path to .uproject file)");
 		return false;
@@ -5717,7 +5718,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	}
 
 	FString ProjectArg;
-	if (FParse::Value(CmdLine, TEXT("-Project="), ProjectArg))
+	if (FParse::Value(CmdLine, TEXT("-Project="), ProjectArg, false))
 	{
 		if (!IFileManager::Get().FileExists(*ProjectArg))
 		{
@@ -5740,7 +5741,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	}
 	
 	FString BatchFileName;
-	if (FParse::Value(CmdLine, TEXT("-Batch="), BatchFileName))
+	if (FParse::Value(CmdLine, TEXT("-Batch="), BatchFileName, false))
 	{
 		TArray<FString> Commands;
 		if (!FFileHelper::LoadFileToStringArray(Commands, *BatchFileName))
@@ -5837,7 +5838,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		}
 		
 		FString CSVFilename;
-		FParse::Value(CmdLine, TEXT("csv="), CSVFilename);
+		FParse::Value(CmdLine, TEXT("csv="), CSVFilename, false);
 
 		const bool bOutputCSV = !CSVFilename.IsEmpty();
 
@@ -5945,8 +5946,8 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 
 		FString CryptoKeysFilename2;
 		FKeyChain KeyChain2;
-		if (FParse::Value(FCommandLine::Get(), TEXT("CryptoKeys2="), CryptoKeysFilename2) ||
-			FParse::Value(FCommandLine::Get(), TEXT("TargetCryptoKeys="), CryptoKeysFilename2))
+		if (FParse::Value(FCommandLine::Get(), TEXT("CryptoKeys2="), CryptoKeysFilename2, false) ||
+			FParse::Value(FCommandLine::Get(), TEXT("TargetCryptoKeys="), CryptoKeysFilename2, false))
 		{
 			KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysFilename2, KeyChain2);
 			KeyChainUtilities::ApplyEncryptionKeys(KeyChain2);
@@ -6021,13 +6022,13 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 
 		FString ResponseFileName;
 		FString OrderMapFileName;
-		bool bGenerateResponseFile = FParse::Value(CmdLine, TEXT("responseFile="), ResponseFileName);
-		bool bGenerateOrderMap = FParse::Value(CmdLine, TEXT("outorder="), OrderMapFileName);
+		bool bGenerateResponseFile = FParse::Value(CmdLine, TEXT("responseFile="), ResponseFileName, false);
+		bool bGenerateOrderMap = FParse::Value(CmdLine, TEXT("outorder="), OrderMapFileName, false);
 		bool bUseFilter = false;
 		FString Filter;
 		FString DestPath = NonOptionArguments[1];
 
-		bUseFilter = FParse::Value(CmdLine, TEXT("Filter="), Filter);
+		bUseFilter = FParse::Value(CmdLine, TEXT("Filter="), Filter, false);
 		bool bExtractToMountPoint = FParse::Param(CmdLine, TEXT("ExtractToMountPoint"));
 		TMap<FString, FFileInfo> EmptyMap;
 		TArray<FPakInputPair> ResponseContent;
@@ -6104,7 +6105,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		FPaths::MakeStandardFilename(PakFilenames);
 		
 		FString CSVFilename;
-		FParse::Value( CmdLine, TEXT("CSV="), CSVFilename );
+		FParse::Value( CmdLine, TEXT("CSV="), CSVFilename, false);
 
 		bool bOnlyDeleted = FParse::Param( CmdLine, TEXT("OnlyDeleted") );
 		bool bSortByOrdering = FParse::Param(CmdLine, TEXT("SortByOrdering"));
@@ -6210,7 +6211,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		}
 
 		FString OutputPath;
-		FParse::Value(CmdLine, TEXT("OutputPath="), OutputPath);
+		FParse::Value(CmdLine, TEXT("OutputPath="), OutputPath, false);
 		return GeneratePIXMappingFile(PakFileList, OutputPath);
 	}
 
@@ -6294,7 +6295,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	TArray<FString> CreatePakCommandsList;
 	{
 		FString CreateMultipleCommandListPath;
-		if (FParse::Value(CmdLine, TEXT("-CreateMultiple="), CreateMultipleCommandListPath))
+		if (FParse::Value(CmdLine, TEXT("-CreateMultiple="), CreateMultipleCommandListPath, false))
 		{
 			if (!FFileHelper::LoadFileToStringArray(CreatePakCommandsList, *CreateMultipleCommandListPath))
 			{
@@ -6358,7 +6359,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		FString PatchReferenceCryptoKeysFilename;
 		FKeyChain PatchKeyChain;
 
-		if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename))
+		if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename, false))
 		{
 			KeyChainUtilities::LoadKeyChainFromFile(PatchReferenceCryptoKeysFilename, PatchKeyChain);
 			KeyChainUtilities::ApplyEncryptionKeys(PatchKeyChain);
@@ -6416,7 +6417,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 			if (CmdLineParameters.GeneratePatch)
 			{
 				FString TempOutputPath;
-				if (!FParse::Value(*CreatePakCommand, TEXT("TempFiles="), TempOutputPath))
+				if (!FParse::Value(*CreatePakCommand, TEXT("TempFiles="), TempOutputPath, false))
 				{
 					TempOutputPath = FPaths::GetPath(PakFilename) / FString(TEXT("TempFiles"));
 				}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IMediaTextureSample.h"
 
@@ -19,12 +20,17 @@ namespace MediaTextureSampleFormat
 			case EMediaTextureSampleFormat::CharYVYU: return TEXT("CharYVYU");
 			case EMediaTextureSampleFormat::FloatRGB: return TEXT("FloatRGB");
 			case EMediaTextureSampleFormat::FloatRGBA: return TEXT("FloatRGBA");
+			case EMediaTextureSampleFormat::FloatR16: return TEXT("FloatR16");
+			case EMediaTextureSampleFormat::FloatR32: return TEXT("FloatR32");
 			case EMediaTextureSampleFormat::Y416: return TEXT("Y416");
 			case EMediaTextureSampleFormat::P010: return TEXT("P010");
 			case EMediaTextureSampleFormat::DXT1: return TEXT("DXT1");
 			case EMediaTextureSampleFormat::DXT5: return TEXT("DXT5");
 			case EMediaTextureSampleFormat::YCoCg_DXT5: return TEXT("YCoCg_DXT5");
 			case EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4: return TEXT("YCoCg_DXT5_Alpha_BC4");
+			case EMediaTextureSampleFormat::BC6H: return TEXT("BC6H");
+			case EMediaTextureSampleFormat::RGB10_BE: return TEXT("RGB10_BE");
+			case EMediaTextureSampleFormat::RGB10_LE: return TEXT("RGB10_LE");
 			case EMediaTextureSampleFormat::Undefined:
 			default: return TEXT("Undefined");
 		}

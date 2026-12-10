@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
  
 #include "BaseGizmos/GizmoElementRectangle.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
@@ -6,6 +7,7 @@
 #include "InputState.h"
 #include "Materials/MaterialInterface.h"
 #include "PrimitiveDrawingUtils.h"
+#include "Math/Ray.h"
 #include "Math/UnrealMathUtility.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementRectangle)
@@ -145,6 +147,58 @@ FInputRayHit UGizmoElementRectangle::LineTrace(const UGizmoViewContext* ViewCont
 	}
 
 	return FInputRayHit();
+}
+
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementRectangle::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	if (!bHitMesh && !bHitLine)
+	{
+		return {};
+	}
+
+	if (InPartIdFilter != MatchAnyPartIdentifier && PartIdentifier != InPartIdFilter)
+	{
+		return {};
+	}
+
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	const FVector WorldUpAxis = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(UpDirection);
+	const FVector WorldSideAxis = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(SideDirection);
+	const FVector WorldCenter = CurrentLineTraceState.LocalToWorldTransform.GetLocation();
+	const double Scale = CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
+	const double HalfWorldHeight = Scale * Height * 0.5;
+	const double HalfWorldWidth = Scale * Width * 0.5;
+
+	// Project the nearest point on the ray into the rectangle's plane and clamp it to the extents.
+	const FVector CenterToPoint = Ray.ClosestPoint(WorldCenter) - WorldCenter;
+
+	double AlongUp = FMath::Clamp(FVector::DotProduct(CenterToPoint, WorldUpAxis), -HalfWorldHeight, HalfWorldHeight);
+	double AlongSide = FMath::Clamp(FVector::DotProduct(CenterToPoint, WorldSideAxis), -HalfWorldWidth, HalfWorldWidth);
+
+	// When only the outline is hittable, push the clamped point out to whichever edge it is nearest.
+	if (!bHitMesh && bHitLine)
+	{
+		const double DistanceToUpEdge = HalfWorldHeight - FMath::Abs(AlongUp);
+		const double DistanceToSideEdge = HalfWorldWidth - FMath::Abs(AlongSide);
+
+		if (DistanceToUpEdge <= DistanceToSideEdge)
+		{
+			AlongUp = (AlongUp < 0.0) ? -HalfWorldHeight : HalfWorldHeight;
+		}
+		else
+		{
+			AlongSide = (AlongSide < 0.0) ? -HalfWorldWidth : HalfWorldWidth;
+		}
+	}
+
+	const FVector WorldPoint = WorldCenter + WorldUpAxis * AlongUp + WorldSideAxis * AlongSide;
+
+	return FClosestPointOutput(WorldPoint, Ray, PartIdentifier);
 }
 
 void UGizmoElementRectangle::SetCenter(FVector InCenter)

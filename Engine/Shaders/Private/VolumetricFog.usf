@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VolumetricFog.usf 
@@ -26,6 +27,7 @@
 #include "Lumen/LumenTranslucencyVolumeShared.ush"
 #endif
 #include "Random.ush"
+#include "Froxel/FroxelGrid.ush"
 
 #if VIRTUAL_SHADOW_MAP
 #include "VirtualShadowMaps/VirtualShadowMapProjectionCommon.ush"
@@ -53,29 +55,12 @@ RWTexture3D<float4> RWVBufferB;
 #include "VolumetricCloudCommon.ush"
 #endif
 
-float ComputeDepthFromZSlice(float ZSlice)
-{
-	return ComputeDepthFromZSlice(VolumetricFog.GridZParams, ZSlice);
-}
-
-float ComputeZSliceFromDepth(float SliceDepth)
-{
-	return ComputeZSliceFromDepth(VolumetricFog.GridZParams, SliceDepth);
-}
-
-float4x4 UnjitteredClipToTranslatedWorld;    
+float4x4 UnjitteredClipToTranslatedWorld;
 float4x4 UnjitteredPrevTranslatedWorldToClip;
 
 float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffset, out float SceneDepth)
 {
-	float2 VolumeUV = (GridCoordinate.xy + CellOffset.xy) / VolumetricFog.ViewGridSize.xy;
-	float2 VolumeNDC = (VolumeUV * 2 - 1) * float2(1, -1);
-
-	SceneDepth = ComputeDepthFromZSlice(max(GridCoordinate.z + CellOffset.z, 0.0f));
-
-	float TileDeviceZ = ConvertToDeviceZ(SceneDepth);
-	float4 CenterPosition = mul(float4(VolumeNDC, TileDeviceZ, 1), UnjitteredClipToTranslatedWorld);
-	return CenterPosition.xyz / CenterPosition.w;
+	return ComputeFroxelGridCellTranslatedWorldPosition((uint2)VolumetricFog.ViewGridSizeInt.xy, VolumetricFog.GridZParams, UnjitteredClipToTranslatedWorld, GridCoordinate, CellOffset, SceneDepth);
 }
 
 float3 ComputeCellTranslatedWorldPosition(uint3 GridCoordinate, float3 CellOffset)
@@ -88,28 +73,14 @@ float GridCenterOffsetFromDepthBuffer;
 float GridCenterOffsetThresholdToAcceptDepthBufferOffset;
 
 // Applying an offset from the depth buffer helps with reducing lighting on fog leaking through walls
-void ApplyDepthConstraintsToOffset(float3 GridCoordinate, inout float3 LocalFrameJitterOffset)
+void ApplyDepthConstraintsToOffset(uint3 GridCoordinate, inout float3 LocalFrameJitterOffset)
 {
 	if (GridCenterOffsetFromDepthBuffer >= 0.0)
 	{
-		float Unused;
-		float4 GridSampleClip = mul(float4(ComputeCellTranslatedWorldPosition(GridCoordinate, LocalFrameJitterOffset, Unused), 1), PrimaryView.TranslatedWorldToClip);
-		float3 GridSampleScreen = GridSampleClip.xyz / GridSampleClip.w;
-		float3 GridSampleUVz = float3(GridSampleScreen.xy * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz, GridSampleScreen.z);
-		float GridSampleSceneDepth = CalcSceneDepth(uint2(GridSampleUVz.xy * View.BufferSizeAndInvSize.xy));
+		const float2 GridSampleUV = ComputeFroxelGridCellScreenUV((uint2)VolumetricFog.ViewGridSizeInt.xy, VolumetricFog.GridZParams, UnjitteredClipToTranslatedWorld, GridCoordinate, LocalFrameJitterOffset, PrimaryView.TranslatedWorldToClip);
+		const float GridSampleSceneDepth = CalcSceneDepth(uint2(GridSampleUV * View.BufferSizeAndInvSize.xy));
 
-		float DepthGridCoordinateWithZOffset = ComputeZSliceFromDepth(GridSampleSceneDepth) - GridCenterOffsetFromDepthBuffer;
-
-		float3 GridCoordinateOffset = float3(GridCoordinate) + LocalFrameJitterOffset;
-		
-		const float DepthToSampleGridOffset = DepthGridCoordinateWithZOffset - GridCoordinateOffset.z; // <0 if samples is in front of the depth buffer
-		if (DepthToSampleGridOffset < 0.0 // Move the sample forward only if the depth buffer grid coordinate is closer,
-			&& (-DepthToSampleGridOffset < GridCenterOffsetThresholdToAcceptDepthBufferOffset) // But only if it is less than N slice away (to not bring all the sample behind forward)
-			)
-		{
-			// If the grid sample is further than the grid z for the depth buffer, adjust the offset 
-			LocalFrameJitterOffset.z += DepthToSampleGridOffset;
-		}
+		ApplyFroxelGridDepthConstraintsToOffset(VolumetricFog.GridZParams, GridCoordinate, GridSampleSceneDepth, GridCenterOffsetFromDepthBuffer, GridCenterOffsetThresholdToAcceptDepthBufferOffset, LocalFrameJitterOffset);
 	}
 }
 
@@ -311,10 +282,20 @@ struct FWriteToSliceVertexOutput
 	FScreenVertexOutput Vertex;
 #if USING_VERTEX_SHADER_LAYER
 	uint LayerIndex : SV_RenderTargetArrayIndex;
+#elif COMPILER_WGSL
+	nointerpolation uint LayerIndex : TEXCOORD1;
 #else
 	uint LayerIndex : TEXCOORD1;
 #endif
 };
+
+#if COMPILER_WGSL
+// No geometry shader or layer output: each pass renders into one slice of the volume, bound as its render target's slice
+// (VolumetricFogWritesOneSlicePerPass), and the pixel shader reads the slice index from the vertex shader
+#define FWriteToSlicePixelInput FWriteToSliceVertexOutput
+#else
+#define FWriteToSlicePixelInput FWriteToSliceGeometryOutput
+#endif
 
 /** Z index of the minimum slice in the range. */
 int MinZ;
@@ -329,7 +310,7 @@ void WriteToBoundingSphereVS(
 	out FWriteToSliceVertexOutput Output
 	)
 {
-	float SliceDepth = ComputeDepthFromZSlice(LayerIndex + MinZ);
+	float SliceDepth = ComputeDepthFromZSlice(VolumetricFog.GridZParams, LayerIndex + MinZ);
 	float SliceDepthOffset = abs(SliceDepth - ViewSpaceBoundingSphere.z);
 
 	if (SliceDepthOffset < ViewSpaceBoundingSphere.w)
@@ -384,7 +365,7 @@ RaytracingAccelerationStructure TLAS;
 float ComputeRayTracedShadowFactor(float3 TranslatedWorldPosition, float3 LightDirection, float TMax)
 {
 	uint RayFlags = RAY_FLAG_SKIP_CLOSEST_HIT_SHADER | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH;
-	uint RaytracingMask = RAY_TRACING_MASK_SHADOW | RAY_TRACING_MASK_THIN_SHADOW;
+	uint RaytracingMask = RAY_TRACING_MASK_SHADOW;
 
 	FRayDesc Ray;
 	Ray.Origin = TranslatedWorldPosition;
@@ -417,6 +398,52 @@ uint bUseLightFunctionAtlas;
 uint bUseMegaLights;
 uint bUseLightSoftFading;
 uint bUseSuperSampling;
+
+#if VOLUMETRIC_FOG_CUBE_FACE_SHADOWS
+// The whole-scene shadow of a point or rect light as one 2D perspective shadow per cube face, where the platform cannot render
+// a one-pass cube shadow (WebGPU SM5). A face without a shadow has an empty min/max and leaves its voxels unshadowed.
+float4x4 CubeFaceTranslatedWorldToShadowMatrix[6];
+float4 CubeFaceShadowmapMinMax[6];
+// .x: depth bias
+float4 CubeFaceDepthBias[6];
+Texture2D CubeFaceShadowDepthTexture0;
+Texture2D CubeFaceShadowDepthTexture1;
+Texture2D CubeFaceShadowDepthTexture2;
+Texture2D CubeFaceShadowDepthTexture3;
+Texture2D CubeFaceShadowDepthTexture4;
+Texture2D CubeFaceShadowDepthTexture5;
+SamplerState CubeFaceShadowDepthTextureSampler;
+
+/** One face, sampled as ComputeVolumeShadowing samples a spot light shadow; 1 outside the face. */
+float SampleCubeFaceShadow(Texture2D ShadowDepthTexture, uint FaceIndex, float3 TranslatedWorldPosition)
+{
+	float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), CubeFaceTranslatedWorldToShadowMatrix[FaceIndex]);
+	float2 ShadowUVs = HomogeneousShadowPosition.xy / HomogeneousShadowPosition.w;
+	float SceneDepth = 1.0f - HomogeneousShadowPosition.z;
+	float4 ShadowmapMinMax = CubeFaceShadowmapMinMax[FaceIndex];
+
+	float ShadowFactor = 1.0f;
+	// A position behind the face (w <= 0) projects mirrored into the face's rectangle: it is not in this face
+	if (HomogeneousShadowPosition.w > 0 && all(ShadowUVs >= ShadowmapMinMax.xy) && all(ShadowUVs <= ShadowmapMinMax.zw))
+	{
+		float ShadowDepth = Texture2DSampleLevel(ShadowDepthTexture, CubeFaceShadowDepthTextureSampler, ShadowUVs, 0).x;
+		ShadowFactor = SceneDepth < ShadowDepth - CubeFaceDepthBias[FaceIndex].x;
+	}
+	return ShadowFactor;
+}
+
+/** Neighbouring faces overlap slightly: the darkest face wins, as with the min blend of the faces' screen-space projections. */
+float ComputeCubeFaceShadowing(float3 TranslatedWorldPosition)
+{
+	float ShadowFactor = SampleCubeFaceShadow(CubeFaceShadowDepthTexture0, 0, TranslatedWorldPosition);
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture1, 1, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture2, 2, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture3, 3, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture4, 4, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture5, 5, TranslatedWorldPosition));
+	return ShadowFactor;
+}
+#endif // VOLUMETRIC_FOG_CUBE_FACE_SHADOWS
 
 float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 {
@@ -468,11 +495,9 @@ float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 			float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(GridCoordinate, CellOffset, SceneDepth);
 			float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 
-			float CellRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(GridCoordinate + uint3(1, 1, 1), CellOffset));
-			float Cell2DRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(GridCoordinate + uint3(1, 1, 0), CellOffset));
-			float LightVolumetricSoftFadeDistance = VolumetricFog.LightSoftFading * Cell2DRadius;
-			// Bias the inverse squared light falloff based on voxel size to prevent aliasing near the light source
-			float DistanceBias = max(CellRadius * InverseSquaredLightDistanceBiasScale, 1);
+			float DistanceBiasSqr;
+			float LightVolumetricSoftFadeDistance;
+			GetFroxelGridDistanceBiasSqrAndSoftFadeDistance((uint2)VolumetricFog.ViewGridSizeInt.xy, VolumetricFog.GridZParams, UnjitteredClipToTranslatedWorld, TranslatedWorldPosition, GridCoordinate, CellOffset, InverseSquaredLightDistanceBiasScale, VolumetricFog.LightSoftFading, DistanceBiasSqr, LightVolumetricSoftFadeDistance);
 
 			float3 LightColor = DeferredLightUniforms.Color;
 			float LightMask = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, ToLight, L);
@@ -504,7 +529,7 @@ float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 			else
 			{
 				FCapsuleLight Capsule = GetCapsule(ToLight, LightData);
-				Capsule.DistBiasSqr = Pow2(DistanceBias);
+				Capsule.DistBiasSqr = DistanceBiasSqr;
 
 				float SoftFade = 1.0f;
 #if USE_LIGHT_SOFT_FADING
@@ -530,6 +555,10 @@ float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 #else
 				bool bUnused = false;
 				ShadowFactor = ComputeVolumeShadowing(TranslatedWorldPosition, IsPointLight, LightData.bSpotLight, bUnused);
+
+				#if VOLUMETRIC_FOG_CUBE_FACE_SHADOWS
+				ShadowFactor = min(ShadowFactor, ComputeCubeFaceShadowing(TranslatedWorldPosition));
+				#endif
 
 				#if VIRTUAL_SHADOW_MAP
 				IF_UBERSHADER(bVirtualShadowMap)
@@ -614,7 +643,7 @@ RAY_TRACING_ENTRY_RAYGEN(InjectShadowedDirectionalLightRGS)
 #endif // USE_RAYTRACED_SHADOWS
 
 void InjectShadowedLocalLightPS(
-	FWriteToSliceGeometryOutput Input,
+	FWriteToSlicePixelInput Input,
 	out float4 OutScattering : SV_Target0
 	)
 {
@@ -938,7 +967,7 @@ void LightScatteringCS(
 		const bool	 bHasDirectionalLight		= ForwardLightStruct.HasDirectionalLight;
 		const float3 InDirectionalLightColor	= ForwardLightStruct.DirectionalLightColor * ForwardLightStruct.DirectionalLightVolumetricScatteringIntensity;
 		const float3 InDirectionalLightDirection= ForwardLightStruct.DirectionalLightDirection;
-		const bool   bEvaluateDirectionalLight	= !USE_MEGA_LIGHTS || (UBERSHADER && USE_MEGA_LIGHTS && !bUseMegaLights) || !ForwardLightStruct.DirectionalLightHandledByMegaLights;
+		const bool   bEvaluateDirectionalLight	= !USE_MEGA_LIGHTS || (UBERSHADER && USE_MEGA_LIGHTS && !bUseMegaLights) || !ForwardLightStruct.DirectionalLightStochasticLighting;
 	#endif
 		BRANCH
 		if (bHasDirectionalLight && bEvaluateDirectionalLight)
@@ -1054,12 +1083,9 @@ void LightScatteringCS(
 		uint GridIndex = ComputeLightGridCellIndex(GridCoordinate.xy * VolumetricFog.FogGridToPixelXY, SceneDepth, 0);
 		const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
-		float CellRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(GridCoordinate + uint3(1, 1, 1), CellOffset));
-		float Cell2DRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(GridCoordinate + uint3(1, 1, 0), CellOffset));
-		float LightVolumetricSoftFadeDistance = VolumetricFog.LightSoftFading * Cell2DRadius;
-		// Bias the inverse squared light falloff based on voxel size to prevent aliasing near the light source
-		float DistanceBiasSqr = max(CellRadius * InverseSquaredLightDistanceBiasScale, 1);
-		DistanceBiasSqr *= DistanceBiasSqr;
+		float DistanceBiasSqr;
+		float LightVolumetricSoftFadeDistance;
+		GetFroxelGridDistanceBiasSqrAndSoftFadeDistance((uint2)VolumetricFog.ViewGridSizeInt.xy, VolumetricFog.GridZParams, UnjitteredClipToTranslatedWorld, TranslatedWorldPosition, GridCoordinate, CellOffset, InverseSquaredLightDistanceBiasScale, VolumetricFog.LightSoftFading, DistanceBiasSqr, LightVolumetricSoftFadeDistance);
 
 		uint NumLights = CulledLightsGridHeader.NumLights;
 		#if USE_MEGA_LIGHTS

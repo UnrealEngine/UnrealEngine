@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,6 +23,7 @@ namespace LumenRadianceCache
 		SHADER_PARAMETER(float, ClipmapDistributionBase)
 		SHADER_PARAMETER(float, InvClipmapFadeSize)
 		SHADER_PARAMETER(float, ProbeTMinScale)
+		SHADER_PARAMETER(FVector2f, InvProbeAtlasResolutionInProbes)
 		SHADER_PARAMETER(FIntPoint, ProbeAtlasResolutionInProbes)
 		SHADER_PARAMETER(uint32, RadianceProbeClipmapResolution)
 		SHADER_PARAMETER(uint32, NumRadianceProbeClipmaps)
@@ -55,7 +57,10 @@ namespace LumenRadianceCache
 		SHADER_PARAMETER(FVector2f, InvProbeFinalRadianceAtlasResolution)
 		SHADER_PARAMETER(FVector2f, FinalIrradianceAtlasTexelSize)
 		SHADER_PARAMETER(FVector2f, FinalOcclusionAtlasTexelSize)
+		SHADER_PARAMETER(FVector2f, IrradianceProbeUVToFinalUVScaleBias)
+		SHADER_PARAMETER(FVector2f, OcclusionProbeUVToFinalUVScaleBias)
 		SHADER_PARAMETER(FVector2f, InvProbeDepthAtlasResolution)
+		SHADER_PARAMETER(FVector2f, RadianceProbeUVToFinalUVScaleBias)
 		SHADER_PARAMETER(float, RadianceCacheOneOverCachedLightingPreExposure)
 		SHADER_PARAMETER(uint32, ShowBlackRadianceCacheLighting)
 		SHADER_PARAMETER(uint32, ProbeAtlasResolutionModuloMask)
@@ -65,7 +70,7 @@ namespace LumenRadianceCache
 	END_SHADER_PARAMETER_STRUCT()
 
 	// Packed in vector to satisfy 16 byte array element alignment :
-	// X=RadianceProbeClipmapTMin, Y=WorldPositionToRadianceProbeCoordScale, Z=RadianceProbeCoordToWorldPositionScale, W=[available]
+	// X=RadianceProbeClipmapTMin, Y=WorldPositionToRadianceProbeCoordScale, Z=RadianceProbeCoordToWorldPositionScale, W=1/CellSize
 	// Must match with LumenRadianceCacheInterpolation.ush
 	inline void SetRadianceProbeClipmapTMin(FRadianceCacheInterpolationParameters& RadianceCacheInterpolationParameters, uint32 Index, float Value)
 	{
@@ -79,6 +84,7 @@ namespace LumenRadianceCache
 	}
 	inline void SetClipmapCellSize(FRadianceCacheInterpolationParameters& RadianceCacheInterpolationParameters, uint32 Index, float CellSize)
 	{
+		RadianceCacheInterpolationParameters.RadianceProbeSettings[Index].W = 1.0f / CellSize;
 		RadianceCacheInterpolationParameters.ClipmapCornerTWSAndCellSize[Index].W = CellSize;
 	}
 

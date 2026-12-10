@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VTParser.h"
 
+#include "ITerminalSession.h"
 #include "TerminalBuffer.h"
+#include "TerminalUtilities.h"
 
 // -- Sequence accumulator caps --
 // These limits prevent unbounded memory growth from pathological input.
@@ -53,6 +56,10 @@ void FVTParser::SetBuffer(FTerminalBuffer* InBuffer)
 
 void FVTParser::Reset()
 {
+	if (Buffer)
+	{
+		Buffer->DeactivateAlternateBuffer();
+	}
 	State = EParserState::Ground;
 	CurrentForeground = FColor(212, 212, 212);
 	CurrentBackground = FColor(30, 30, 30);
@@ -64,6 +71,15 @@ void FVTParser::Reset()
 	bCursorVisible = true;
 	bApplicationCursorKeys = false;
 	bBracketedPaste = false;
+	bWin32InputMode = false;
+	KittyKeyboardFlags = 0;
+	KittyKeyboardMainStack.Reset();
+	KittyKeyboardMainStack.Add(0);
+	KittyKeyboardAlternateStack.Reset();
+	KittyKeyboardAlternateStack.Add(0);
+	bSynchronizedOutput = false;
+	bSGRMouseEncoding = false;
+	MouseTrackingMode = EMouseTrackingMode::None;
 	WindowTitle.Empty();
 	ResponseBuffer.Reset();
 	ClearSequenceState();
@@ -321,16 +337,9 @@ void FVTParser::HandleGround(uint32 Codepoint)
 	{
 		return;
 	}
-	// TCHAR is 16-bit on Windows; codepoints above U+FFFF cannot be represented
-	// in a single TCHAR without surrogate pairs. Replace with U+FFFD to avoid truncation.
-	if (Codepoint > 0xFFFF)
-	{
-		PutCharacter(static_cast<TCHAR>(0xFFFD));
-	}
-	else
-	{
-		PutCharacter(static_cast<TCHAR>(Codepoint));
-	}
+	// Cells store the full Unicode codepoint, so astral-plane characters (emoji, etc.)
+	// are preserved; the renderer expands them to UTF-16 surrogate pairs at draw time.
+	PutCharacter(Codepoint);
 }
 
 // -- Escape --
@@ -414,10 +423,7 @@ void FVTParser::HandleEscape(uint32 Codepoint)
 	}
 	case 'c': // RIS  - full reset
 		Reset();
-		if (Buffer)
-		{
-			Buffer->Clear();
-		}
+		Buffer->Clear();
 		break;
 	case 'H': // HTS  - set tab stop at current column
 		if (Buffer->Cursor.Column < TabStops.Num())
@@ -1142,6 +1148,8 @@ void FVTParser::ExecuteCSI(uint32 FinalByte)
 				Buffer->SetCell(AbsRow, Col, Buffer->DefaultCell);
 			}
 		}
+		// The left-shift can move a lone wide half across the delete boundary; repair any orphan.
+		Buffer->SanitizeWideCharPairs(AbsRow);
 		break;
 	}
 	case '@': // ICH  - insert characters
@@ -1161,6 +1169,8 @@ void FVTParser::ExecuteCSI(uint32 FinalByte)
 				Buffer->SetCell(AbsRow, Col, Buffer->DefaultCell);
 			}
 		}
+		// The right-shift can push a lone wide half off the edge / across the insert boundary; repair.
+		Buffer->SanitizeWideCharPairs(AbsRow);
 		break;
 	}
 	case 'X': // ECH  - erase characters
@@ -1356,8 +1366,26 @@ void FVTParser::ExecuteSGR()
 
 void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 {
-	// Only handle '?' prefix for DECSET/DECRST. Other prefixes ('<', '=', '>')
-	// are silently ignored (e.g., Kitty keyboard protocol pushes via CSI > u).
+	if (UE_LOG_ACTIVE(LogTerminal, VeryVerbose))
+	{
+		FString ParameterText;
+		for (int32 Index = 0; Index < CSIParams.Num(); ++Index)
+		{
+			if (!ParameterText.IsEmpty())
+			{
+				ParameterText.AppendChar(TEXT(';'));
+			}
+			ParameterText.Appendf(TEXT("%d"), CSIParams[Index]);
+		}
+		UE_LOGF(LogTerminal, VeryVerbose, "Private CSI: prefix=%c params=[%ls] final=%c.", CSIPrivatePrefix, *ParameterText, static_cast<TCHAR>(FinalByte));
+	}
+	if (FinalByte == 'u')
+	{
+		ExecuteKittyKeyboardProtocol();
+		return;
+	}
+
+	// Only handle '?' prefix for DECSET/DECRST.
 	if (CSIPrivatePrefix != '?')
 	{
 		return;
@@ -1380,10 +1408,18 @@ void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 			case 1003: MouseTrackingMode = EMouseTrackingMode::Any; break;
 			case 1006: bSGRMouseEncoding = true; break;
 			case 1049: // Alternate screen buffer
-				Buffer->ActivateAlternateBuffer();
+				if (!Buffer->IsAlternateBufferActive())
+				{
+					Buffer->ActivateAlternateBuffer();
+					KittyKeyboardFlags = KittyKeyboardAlternateStack.Last();
+				}
 				break;
 			case 2004: bBracketedPaste = true; break;
 			case 2026: bSynchronizedOutput = true; break;
+			case 9001:
+				bWin32InputMode = true;
+				UE_LOGF(LogTerminal, VeryVerbose, "Win32 input mode enabled by CSI ?9001h.");
+				break;
 			}
 			break;
 		case 'l': // DECRST  - reset mode
@@ -1397,13 +1433,81 @@ void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 			case 1003: MouseTrackingMode = EMouseTrackingMode::None; break;
 			case 1006: bSGRMouseEncoding = false; break;
 			case 1049:
-				Buffer->DeactivateAlternateBuffer();
+				if (Buffer->IsAlternateBufferActive())
+				{
+					Buffer->DeactivateAlternateBuffer();
+					KittyKeyboardFlags = KittyKeyboardMainStack.Last();
+				}
 				break;
 			case 2004: bBracketedPaste = false; break;
 			case 2026: bSynchronizedOutput = false; break;
+			case 9001:
+				bWin32InputMode = false;
+				UE_LOGF(LogTerminal, VeryVerbose, "Win32 input mode disabled by CSI ?9001l.");
+				break;
 			}
 			break;
 		}
+	}
+}
+
+void FVTParser::ExecuteKittyKeyboardProtocol()
+{
+	constexpr uint8 SupportedFlags = 0x01;
+	constexpr int32 StackCapacity = 8;
+	const uint8 RequestedFlags = static_cast<uint8>(GetCSIParam(0, 0)) & SupportedFlags;
+	TArray<uint8>& Stack = Buffer && Buffer->IsAlternateBufferActive() ? KittyKeyboardAlternateStack : KittyKeyboardMainStack;
+
+	switch (CSIPrivatePrefix)
+	{
+	case '=':
+		switch (GetCSIParam(1, 1))
+		{
+		case 1: KittyKeyboardFlags = RequestedFlags; break;
+		case 2: KittyKeyboardFlags |= RequestedFlags; break;
+		case 3: KittyKeyboardFlags &= static_cast<uint8>(~RequestedFlags); break;
+		default: break;
+		}
+		Stack.Last() = KittyKeyboardFlags;
+		break;
+
+	case '?':
+	{
+		const FString Response = FString::Printf(TEXT("\x1B[?%uu"), static_cast<uint32>(KittyKeyboardFlags));
+		const FTCHARToUTF8 ResponseUtf8(*Response);
+		ResponseBuffer.Append(reinterpret_cast<const uint8*>(ResponseUtf8.Get()), ResponseUtf8.Length());
+		break;
+	}
+
+	case '>':
+	{
+		if (Stack.Num() >= StackCapacity)
+		{
+			Stack.RemoveAt(0);
+		}
+		Stack.Add(RequestedFlags);
+		KittyKeyboardFlags = RequestedFlags;
+		break;
+	}
+
+	case '<':
+	{
+		const int32 Count = FMath::Max(1, GetCSIParam(0, 1));
+		if (Count >= Stack.Num())
+		{
+			Stack.Reset();
+			Stack.Add(0);
+		}
+		else
+		{
+			Stack.RemoveAt(Stack.Num() - Count, Count);
+		}
+		KittyKeyboardFlags = Stack.Last();
+		break;
+	}
+
+	default:
+		break;
 	}
 }
 
@@ -1436,6 +1540,8 @@ void FVTParser::ExecuteOSC()
 
 bool FVTParser::IsZeroWidthCodepoint(uint32 Codepoint)
 {
+	// One of the plugin's three Unicode-range tables - see the cross-reference note on
+	// TerminalUtilities::IsWideCodepoint (width / zero-width / font coverage).
 	// Variation Selectors (emoji presentation, text presentation, etc.)
 	if (Codepoint >= 0xFE00 && Codepoint <= 0xFE0F) return true;
 	// Combining Diacritical Marks
@@ -1457,7 +1563,7 @@ bool FVTParser::IsZeroWidthCodepoint(uint32 Codepoint)
 	return false;
 }
 
-void FVTParser::PutCharacter(TCHAR Character)
+void FVTParser::PutCharacter(uint32 Character)
 {
 	if (!Buffer)
 	{
@@ -1466,8 +1572,12 @@ void FVTParser::PutCharacter(TCHAR Character)
 
 	const int32 Columns = Buffer->GetColumns();
 
-	// Auto-wrap: if cursor is past the last column, wrap to next line.
-	if (Buffer->Cursor.Column >= Columns)
+	// East Asian wide characters and emoji occupy two cells. Reserving the second cell keeps
+	// this grid aligned with the shell, which advances its own cursor by two for such glyphs.
+	const int32 CharWidth = TerminalUtilities::IsWideCodepoint(Character) ? 2 : 1;
+
+	// Auto-wrap: wrap when the character (including its full width) no longer fits on the line.
+	if (Buffer->Cursor.Column + CharWidth > Columns)
 	{
 		if (bAutoWrap)
 		{
@@ -1476,7 +1586,7 @@ void FVTParser::PutCharacter(TCHAR Character)
 		}
 		else
 		{
-			Buffer->Cursor.Column = Columns - 1;
+			Buffer->Cursor.Column = FMath::Max(0, Columns - CharWidth);
 		}
 	}
 
@@ -1490,6 +1600,20 @@ void FVTParser::PutCharacter(TCHAR Character)
 
 	Buffer->SetCell(AbsoluteRow, Buffer->Cursor.Column, Cell);
 	Buffer->Cursor.Column++;
+
+	// Write the placeholder trailing half-cell for wide characters so the next glyph starts
+	// two columns over and nothing is drawn on top of the wide glyph's right half.
+	if (CharWidth == 2 && Buffer->Cursor.Column < Columns)
+	{
+		FTerminalCell TrailingCell;
+		TrailingCell.Character = TEXT(' ');
+		TrailingCell.Foreground = CurrentForeground;
+		TrailingCell.Background = CurrentBackground;
+		TrailingCell.Attributes = CurrentAttributes | ETerminalAttribute::WideTrailing;
+
+		Buffer->SetCell(AbsoluteRow, Buffer->Cursor.Column, TrailingCell);
+		Buffer->Cursor.Column++;
+	}
 }
 
 void FVTParser::LineFeed()

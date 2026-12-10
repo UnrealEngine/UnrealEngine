@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -180,7 +181,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Internationalization/CulturePointer.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Internationalization/ITextData.h"
-#include "Templates/IsArray.h"
 #include "Templates/RemoveExtent.h"
 #include "Templates/UniquePtr.h"
 #include "Internationalization/Text.h"

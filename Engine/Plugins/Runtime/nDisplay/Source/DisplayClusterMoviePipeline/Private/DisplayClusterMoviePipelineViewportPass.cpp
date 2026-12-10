@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterMoviePipelineViewportPass.h"
 #include "DisplayClusterMoviePipelineSettings.h"
@@ -292,17 +293,6 @@ FSceneView* UDisplayClusterMoviePipelineViewportPassBase::GetSceneViewForSampleS
 	ADisplayClusterRootActor* DCRootActor = GetRootActor();
 	if (DCRootActor && GetViewportId(InViewportIndex, ViewportId))
 	{
-		UMoviePipelineExecutorShot* CurrentShot = GetPipeline()->GetActiveShotList()[GetPipeline()->GetCurrentShotIndex()];
-		UMoviePipelineHighResSetting* HighResSettings = GetPipeline()->FindOrAddSettingForShot<UMoviePipelineHighResSetting>(CurrentShot);
-
-		bFrameWarpBlend = bEnabledWarpBlend;
-		if (HighResSettings->TileCount > 1 && bFrameWarpBlend)
-		{
-			// WarpBlend isn't supported when using tiled rendering
-			bFrameWarpBlend = false;
-			UE_LOGF(LogMovieRenderPipeline, Warning, "DCRA WarpBlend isn't supported when using tiling! (Viewport '%ls')", *ViewportId);
-		}
-
 		FIntPoint OffsetMin = FIntPoint::ZeroValue;
 		FIntPoint OffsetMax = FIntPoint::ZeroValue;
 		GetViewportCutOffset(InOutSampleState, OffsetMin, OffsetMax);
@@ -472,6 +462,19 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 
 	if (UMoviePipelineExecutorShot* CurrentShot = GetPipeline()->GetActiveShotList()[GetPipeline()->GetCurrentShotIndex()])
 	{
+		bFrameWarpBlend = bEnabledWarpBlend;
+
+		// WarpBlend isn't supported when using tiled rendering
+		if (bFrameWarpBlend)
+		{
+			const UMoviePipelineHighResSetting* HighResSettings = GetPipeline()->FindOrAddSettingForShot<UMoviePipelineHighResSetting>(CurrentShot);
+			if (HighResSettings && HighResSettings->TileCount > 1)
+			{
+				bFrameWarpBlend = false;
+				UE_LOGF(LogMovieRenderPipeline, Warning, "DCRA WarpBlend isn't supported when using tiling.");
+			}
+		}
+
 		if (UDisplayClusterMoviePipelineSettings* DCMoviePipelineSettings = GetPipeline()->FindOrAddSettingForShot<UDisplayClusterMoviePipelineSettings>(CurrentShot))
 		{
 			ADisplayClusterRootActor* DCRootActor = DCMoviePipelineSettings->GetRootActor(CurrentWorld);
@@ -491,15 +494,29 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 
 			if (IDisplayClusterViewportManager* ViewportManager = DCRootActor->GetOrCreateViewportManager())
 			{
+				// Track this DCRA before modifying its viewport manager, so that ReleaseDisplayCluster() on the failure path below
+				// removes the manager, along with the exclusive lock and the render features changed here.
+				RootActorWeakPtr = DCRootActor;
+
 				// Disable preview/PIE rendering for this DCRA.
 				ViewportManager->GetConfiguration().SetExclusiveLockOnRootActors(true);
+
+				// Configure render features
+				{
+					FDisplayClusterViewport_RenderFeatures RenderFeatures = ViewportManager->GetConfiguration().GetRenderFeatures();
+					RenderFeatures.DisableICVFX();
+					RenderFeatures.bEnableWarpBlend = bFrameWarpBlend;
+					RenderFeatures.bEnableOCIO = false;
+
+					// Nothing adds nDisplay's bloom pass to these view families, so the views keep the engine's bloom.
+					RenderFeatures.bEnableSeamlessBloom = false;
+
+					ViewportManager->GetConfiguration().SetRenderFeatures(RenderFeatures);
+				}
 
 				// Update local node viewports (update\create\delete) and build new render frame
 				if (ViewportManager->GetConfiguration().UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode::MRQ_Mono, GetWorld(), DisplayClusterViewports))
 				{
-					// Finally set this DCRA for rendering
-					RootActorWeakPtr = DCRootActor;
-
 					return true;
 				}
 			}
@@ -548,7 +565,6 @@ IDisplayClusterViewport* UDisplayClusterMoviePipelineViewportPassBase::GetAndCal
 		{
 			FDisplayClusterViewport_RenderSettings RenderSettings;
 			RenderSettings.Rect = FIntRect(FIntPoint(0, 0), InDestSize);
-			RenderSettings.CaptureMode = EDisplayClusterViewportCaptureMode::MoviePipeline;
 
 			// Store camera name for next frames (because UpdateConfiguration called once)
 			RenderSettings.CameraId = CameraId;

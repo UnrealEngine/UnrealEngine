@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AvaSequenceController.h"
 #include "AvaSequence.h"
@@ -164,8 +165,15 @@ void FAvaSequenceController::Tick(const FAvaSequencePlayerVariant& InPlayerVaria
 			continue;
 		}
 
+		const FFrameNumber StartFrame = Mark->GetStartFrame();
+
+		// Key by start and end frame so marks sharing a start frame stay tracked separately. The mark's
+		// TRange would not work as the key. A single-frame mark's range is empty, and empty TRanges all
+		// compare equal.
+		const TPair<FFrameNumber, FFrameNumber> MarkKey(StartFrame, Mark->GetEndFrame());
+
 		// Skip if this Mark has already been processed
-		if (MarkFramesProcessed.Contains(Mark->FrameNumber))
+		if (MarkFramesProcessed.Contains(MarkKey))
 		{
 			UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
 				, "Mark [%ls] has already been processed"
@@ -187,11 +195,11 @@ void FAvaSequenceController::Tick(const FAvaSequencePlayerVariant& InPlayerVaria
 					, *GetMarkAsString(MovieScene, *Mark)
 					, *GetMarkRoleAsString(Sequence, *Mark));
 
-				MarkFramesProcessed.Add(Mark->FrameNumber);
+				MarkFramesProcessed.Add(MarkKey);
 
 				// Set the Current Frame to this Mark's Frame so that next time when playing
 				// marks not executed are considered
-				CurrentFrame = Mark->FrameNumber;
+				CurrentFrame = StartFrame;
 				break;
 			}
 			else
@@ -224,7 +232,7 @@ FString FAvaSequenceController::GetMarkRoleAsString(const UAvaSequence& InSequen
 
 FString FAvaSequenceController::GetMarkAsString(UMovieScene& InMovieScene, const FMovieSceneMarkedFrame& InMark) const
 {
-	const double DisplayFrame = UE::Ava::Private::GetFrameTimeAsDisplayDecimal(InMovieScene, InMark.FrameNumber);
+	const double DisplayFrame = UE::Ava::Private::GetFrameTimeAsDisplayDecimal(InMovieScene, InMark.GetStartFrame());
 
 	return InMark.Label
 		+ TEXT(" @ ")
@@ -287,27 +295,8 @@ void FAvaSequenceController::UpdatePlaybackVariables()
 
 void FAvaSequenceController::SortMarks(UMovieScene& InMovieScene)
 {
-	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = InMovieScene.GetMarkedFrames();
-	if (MarkedFrames.IsEmpty())
-	{
-		return;
-	}
-
-	const FFrameNumber* PreviousFrameNumber = nullptr;
-
-	bool bRequiresSorting = false;
-
-	for (const FMovieSceneMarkedFrame& MarkedFrame : InMovieScene.GetMarkedFrames())
-	{
-		if (PreviousFrameNumber && *PreviousFrameNumber > MarkedFrame.FrameNumber)
-		{
-			bRequiresSorting = true;
-			break;
-		}
-		PreviousFrameNumber = &MarkedFrame.FrameNumber;
-	}
-
-	if (bRequiresSorting)
+	// FindIntersectedMarks relies on UMovieScene::SortMarkedFrames' full ordering
+	if (!InMovieScene.AreMarkedFramesSorted())
 	{
 		UE_CLOGF(FAvaSequenceControllerTickScope::IsLoggingEnabled(), LogAvaSequenceController, Log
 			, "Unsorted Marks found. Sorting.");	
@@ -325,7 +314,7 @@ TArray<const FMovieSceneMarkedFrame*> FAvaSequenceController::FindIntersectedMar
 	// Todo: marked frames are sorted at this point so could optimize getting the marked frames using binary search
 	for (const FMovieSceneMarkedFrame& MarkedFrame : InMovieScene.GetMarkedFrames())
 	{
-		if (FMath::IsWithinInclusive(MarkedFrame.FrameNumber, LowerBound, UpperBound))
+		if (FMath::IsWithinInclusive(MarkedFrame.GetStartFrame(), LowerBound, UpperBound))
 		{
 			IntersectedMarks.Add(&MarkedFrame);
 		}
@@ -361,7 +350,7 @@ bool FAvaSequenceController::IsMarkValid(const FMovieSceneMarkedFrame& InMarkedF
 {
 	if (const FAvaMark* const Mark = InSequence.FindMark(InMarkedFrame))
 	{
-		return MarkRoleHandler.IsMarkValid(*Mark, InMarkedFrame.FrameNumber, PlayDirection);
+		return MarkRoleHandler.IsMarkValid(*Mark, InMarkedFrame.GetStartFrame(), PlayDirection);
 	}
 	return false;
 }

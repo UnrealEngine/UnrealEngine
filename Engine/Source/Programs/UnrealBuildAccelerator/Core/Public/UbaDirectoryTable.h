@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,7 +50,12 @@ namespace uba
 
 	enum : u64 { InvalidTableOffset = 0 }; // Important that it is zero to compress enc7 as good as possible
 	enum : u32 { OverlayTableFlag = 0x10000000 };
+	enum : u32 { WrittenFileFlag = 0x20000000 }; // Overlay item-count flag, copied to file offsets for input tracking.
 	enum : u32 { DirectoryEntryFlag = 0x80000000 };
+	enum : u32 { OverlayParentUnknown = 0x40000000 }; // Unqueried parent; a miss needs a main-table listing.
+	enum : u32 { OverlayParentInvisible = 0x80000000 }; // Other children remain invisible; no disk listing.
+	enum : u32 { OverlayParentFlags = u32(OverlayParentUnknown) | u32(OverlayParentInvisible) }; // Stored in overlay record sizes for parents that only hold explicit children.
+	enum : u32 { MainExplicitChildrenOnly = OverlayParentUnknown }; // Stored in a main record size: the directory lists only registered children, so a miss must ask the session.
 
 	struct DirTableSize { u32 main = 0; u32 overlay = 0; };
 	inline DirTableSize FromU64(u64 v) { return {u32(v), u32(v >> 32u)}; }
@@ -59,6 +65,7 @@ namespace uba
 	inline bool IsDirectoryEntry(DirTableOffset d) { return (d.internal & DirectoryEntryFlag) != 0; }
 	inline bool IsValidEntry(DirTableOffset d) { return d.internal != InvalidTableOffset; }
 	inline bool IsOverlayOffset(DirTableOffset d) { return (d.internal & OverlayTableFlag) != 0; }
+	inline bool IsWrittenFile(DirTableOffset d) { return (d.internal & WrittenFileFlag) != 0; }
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -66,43 +73,37 @@ namespace uba
 	{
 	public:
 
-		// m_block==nullptr -> system heap (used by snapshot builder so per-build rehashes free
-		// their old bucket arrays); m_block set -> bump-allocate from the mapping arena.
-		struct BucketAllocator : Allocator
+		// Allocator for lookup nodes and bucket arrays. Snapshot content is bump-allocated into the table's arena while the
+		// snapshot builder has m_allocateFromArena set. Everything allocated after that (main table growth, overlay entries,
+		// directories added at runtime) comes from the heap so it can be freed; the arena never reclaims memory and overlay
+		// state is torn down and rebuilt every time a process is reused. Deallocate decides by address since one map can
+		// hold nodes from both sources. No table -> heap only.
+		struct LookupAllocator : Allocator
 		{
-			void* Allocate(u64 size, u64 align)
-			{
-				if (!m_block)
-					return Allocator::Allocate(size, align);
-				u64 aligned = AlignUp(m_block->writtenSize, align);
-				if (aligned + size > m_block->reserveSize)
-					return Allocator::Allocate(size, align);
-				return m_block->Allocate(size, align, TC("Buckets"));
-			}
-			void Deallocate(void* p, u64 size, u64 align)
-			{
-				if (!m_block || p < m_block->memory || p >= m_block->memory + m_block->reserveSize)
-					Allocator::Deallocate(p, size, align);
-			}
-			BucketAllocator() : m_block(nullptr) {}
-			BucketAllocator(MemoryBlock& b) : m_block(&b) {}
-			MemoryBlock* m_block;
+			LookupAllocator() = default;
+			LookupAllocator(DirectoryTable& table) : m_table(&table) {}
+			inline void* Allocate(u64 size, u64 align);
+			inline void Deallocate(void* p, u64 size, u64 align);
+			DirectoryTable* m_table = nullptr;
 		};
 
-		using EntryLookup = UnorderedMap<StringKey, DirTableOffset, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator, u32>;
+		using EntryLookup = UnorderedMap<StringKey, DirTableOffset, std::hash<StringKey>, std::equal_to<StringKey>, LookupAllocator, LookupAllocator, u32>;
 
 		struct Directory
 		{
-			Directory(MemoryBlock& block) : files(block, block) {}
+			Directory(DirectoryTable& table) : files(LookupAllocator(table), LookupAllocator(table)) {}
+			bool NeedsMainTable() const { return overlayFlags == OverlayParentUnknown && !latestOffset; }
 			u32 latestOffset = InvalidTableOffset;
 			u32 populatedOffset = InvalidTableOffset;
 			u32 latestOverlayOffset = InvalidTableOffset;
 			u32 populatedOverlayOffset = InvalidTableOffset;
 			EntryLookup files;
 			ReaderWriterLock lock;
+			u32 overlayFlags = 0;
+			bool explicitChildrenOnly = false;
 		};
 
-		using DirLookup = UnorderedMap<StringKey, Directory, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator, BucketAllocator, u32>;
+		using DirLookup = UnorderedMap<StringKey, Directory, std::hash<StringKey>, std::equal_to<StringKey>, LookupAllocator, LookupAllocator, u32>;
 
 		inline void Init(const u8* mem, u32 tableCount, u32 tableSize);
 		inline void InitOverlay(const u8* mem, u32 tableSize);
@@ -160,17 +161,21 @@ namespace uba
 		DirectoryTable(const DirectoryTable&) = delete;
 		void operator=(const DirectoryTable&) = delete;
 		inline bool IsOverlayOffset(u32 offset) { return (offset & OverlayTableFlag) != 0; }
+		inline bool IsInArena(const void* p) const { return p >= m_memoryBlock.memory && p < m_memoryBlock.memory + m_memoryBlock.reserveSize; }
+
+		std::pair<DirLookup::iterator, bool> EmplaceDirectoryNoLock(StringKey dirKey) { return m_lookup.try_emplace(dirKey, *this); }
 
 		MemoryBlock& m_memoryBlock;
+		bool m_allocateFromArena = false; // Only set by the snapshot builder while it fills the table. See LookupAllocator
 		ReaderWriterLock m_lookupLock;
 		DirLookup m_lookup;
 
 		ReaderWriterLock m_memoryLock;
 		const u8* m_memory = nullptr;
-		u32 m_memorySize = 0;
+		Atomic<u32> m_memorySize = 0; // Readers cross threads without taking m_memoryLock; needs real acquire/release, not just x86 TSO (weakly-ordered ARM hosts torn-read this)
 
 		const u8* m_overlayMemory = nullptr;
-		u32 m_overlaySize = 0;
+		Atomic<u32> m_overlaySize = 0;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -179,7 +184,6 @@ namespace uba
 	{
 		m_memory = mem;
 		m_lookup.reserve(tableCount + 100);
-		m_memoryBlock.CommitNoLock(tableCount*(sizeof(DirLookup::value_type)+16), TC(""));
 		ParseDirectoryTable({tableSize, 0u});
 	}
 
@@ -195,9 +199,11 @@ namespace uba
 		if (!m_overlaySize)
 			return;
 
+		SCOPED_WRITE_LOCK(m_lookupLock, lookupLock);
 		for (auto i=m_lookup.begin(), e=m_lookup.end(); i!=e;)
 		{
 			auto& dir = i->second;
+			SCOPED_WRITE_LOCK(dir.lock, dirLock);
 
 			// Directory has no overlay
 			if (dir.latestOverlayOffset == InvalidTableOffset)
@@ -209,16 +215,21 @@ namespace uba
 			// Directory was only overlay, just remove it
 			if (dir.latestOffset == InvalidTableOffset)
 			{
+				dirLock.Leave(); // The lock lives inside the entry being erased
 				i = m_lookup.erase(i);
 				e = m_lookup.end();
 				continue;
 			}
 
+			// Overlay entries point into overlay memory that is about to be replaced. Drop them and force a full main table
+			// populate to bring back the entries the overlay shadowed. Cheaper than clear() since untouched main entries
+			// keep their nodes (snapshot nodes live in the arena and could not be reclaimed anyway)
+			for (auto fi=dir.files.begin(), fe=dir.files.end(); fi!=fe;)
+				fi = IsOverlayOffset(fi->second.internal) ? dir.files.erase(fi) : ++fi;
+
 			dir.latestOverlayOffset = InvalidTableOffset;
 			dir.populatedOverlayOffset = InvalidTableOffset;
-
-			// Let's force a repopulate 
-			dir.files.clear();
+			dir.overlayFlags = 0;
 			dir.populatedOffset = InvalidTableOffset;
 
 			++i;
@@ -235,15 +246,17 @@ namespace uba
 
 	void DirectoryTable::ParseDirectoryTableNoLock(DirTableSize size)
 	{
-		if (size.main > m_memorySize)
+		u32 mainSize = m_memorySize.load(std::memory_order_acquire);
+		if (size.main > mainSize)
 		{
-			ParseDirectoryTableNoLock(m_memory, m_memorySize, size.main, 0);
-			m_memorySize = size.main;
+			ParseDirectoryTableNoLock(m_memory, mainSize, size.main, 0);
+			m_memorySize.store(size.main, std::memory_order_release);
 		}
-		if (size.overlay > m_overlaySize)
+		u32 overlaySize = m_overlaySize.load(std::memory_order_acquire);
+		if (size.overlay > overlaySize)
 		{
-			ParseDirectoryTableNoLock(m_overlayMemory, m_overlaySize, size.overlay, OverlayTableFlag);
-			m_overlaySize = size.overlay;
+			ParseDirectoryTableNoLock(m_overlayMemory, overlaySize, size.overlay, OverlayTableFlag);
+			m_overlaySize.store(size.overlay, std::memory_order_release);
 		}
 	}
 
@@ -257,11 +270,19 @@ namespace uba
 				break;
 			UBA_ASSERTF(pos < to, TC("Should never read past size (pos: %llu, size: %u)"), pos, to);
 			u64 storageSize = reader.Read7BitEncoded();
+			u32 overlayFlags = u32(storageSize & OverlayParentFlags);
+			storageSize &= ~u64(OverlayParentFlags);
+			UBA_ASSERTF(pos + storageSize <= to, TC("Dirtable record overruns parse range (pos: %llu, storageSize: %llu, to: %u) - torn write?"), pos, storageSize, to);
 			StringKey dirKey = reader.ReadStringKey();
-			Directory& dir = m_lookup.try_emplace(dirKey, m_memoryBlock).first->second; // Note that this is allowed to overwrite
+			Directory& dir = EmplaceDirectoryNoLock(dirKey).first->second; // Note that this is allowed to overwrite
+			// Set before the offset so a reader that sees the directory's records also sees the flag
+			if (!isOverlayFlag && (overlayFlags & MainExplicitChildrenOnly))
+				dir.explicitChildrenOnly = true;
 			u32& tableOffset = isOverlayFlag ? dir.latestOverlayOffset : dir.latestOffset;
 			UBA_ASSERTF(!IsOverlayOffset(tableOffset) || IsOverlayOffset(isOverlayFlag), TC("Can't add non-overlay directory items after overlay items"));
 			tableOffset = u32(reader.GetPosition()) | isOverlayFlag;
+			if (isOverlayFlag)
+				dir.overlayFlags = overlayFlags;
 			reader.Skip(storageSize - sizeof(dirKey));
 		}
 	}
@@ -294,7 +315,7 @@ namespace uba
 	BinaryReader DirectoryTable::GetReader(u32 tableOffset)
 	{
 		if (IsOverlayOffset(tableOffset))
-			return BinaryReader(m_overlayMemory, tableOffset - OverlayTableFlag);
+			return BinaryReader(m_overlayMemory, tableOffset & ~(u32(OverlayTableFlag) | u32(WrittenFileFlag)));
 		else
 			return BinaryReader(m_memory, tableOffset);
 	}
@@ -315,6 +336,7 @@ namespace uba
 		u32 buffer[48*1024];
 		#endif
 		u32 count = 0;
+		u32 capacity = sizeof_array(buffer);
 		u32* readerOffsets = buffer;
 		readerOffsets[count++] = u32(reader.GetPosition());
 		bool firstIsRoot = true;
@@ -327,12 +349,20 @@ namespace uba
 			}
 			reader.SetPosition(prevTableOffset);
 			prevTableOffset = u32(reader.Read7BitEncoded());
-			readerOffsets[count++] = u32(reader.GetPosition());
-			if (count == sizeof_array(buffer))
+			if (count == capacity)
 			{
-				readerOffsets = new u32[1024*1024]; // This sucks, but sometimes the directory is huuuge. Ideally these files should be spread out over multiple directories
-				memcpy(readerOffsets, buffer, sizeof(buffer));
+				// This sucks, but sometimes the directory is huuuge (the chain gets one link per update of the directory, so it can reach millions of
+				// entries in a long session). Ideally these files should be spread out over multiple directories. Grow geometrically instead of using a fixed
+				// size since writing past a fixed array corrupts the heap and eventually crashes.
+				u32 newCapacity = capacity*2;
+				u32* newOffsets = new u32[newCapacity];
+				memcpy(newOffsets, readerOffsets, count*sizeof(u32));
+				if (readerOffsets != buffer)
+					delete[] readerOffsets;
+				readerOffsets = newOffsets;
+				capacity = newCapacity;
 			}
+			readerOffsets[count++] = u32(reader.GetPosition());
 		}
 
 		for (u32 i=count; i>0; --i)
@@ -358,6 +388,8 @@ namespace uba
 	void DirectoryTable::PopulateDirectoryWithFiles(BinaryReader& reader, const StringKeyHasher& hasher, EntryLookup& files, u32 isOverlayFlag)
 	{
 		u64 itemCount = reader.Read7BitEncoded();
+		u32 writtenFlag = u32(itemCount & WrittenFileFlag);
+		itemCount &= ~u64(WrittenFileFlag);
 
 		files.reserve(u32(files.size() + itemCount));
 
@@ -394,7 +426,7 @@ namespace uba
 			// If we already have an overlay-flagged entry and the new one is from the main table, the main-table size is stale — keep the overlay. Overlay entries always overwrite
 			if (!isOverlayFlag && fileOffset.internal != InvalidTableOffset && IsOverlayOffset(fileOffset.internal))
 				continue;
-			fileOffset.internal = offset | isOverlayFlag; // Always write, since same file might have been added with new info
+			fileOffset.internal = offset | isOverlayFlag | writtenFlag; // Always write, since same file might have been added with new info
 		}
 	}
 
@@ -410,15 +442,11 @@ namespace uba
 		if (checkIfDir)
 		{
 			auto findIt = m_lookup.find(entryKey);
-			if (findIt != m_lookup.end())
+			DirTableOffset offset;
+			if (findIt != m_lookup.end() && GetLatestOffset(offset, findIt->second))
 			{
 				if (outTableOffset)
-				{
-					if (findIt->second.latestOverlayOffset)
-						outTableOffset->internal = u32(findIt->second.latestOverlayOffset) | DirectoryEntryFlag; // Use significant bit to say that this is a dir
-					else
-						outTableOffset->internal = u32(findIt->second.latestOffset) | DirectoryEntryFlag; // Use significant bit to say that this is a dir
-				}
+					*outTableOffset = offset;
 				return Exists_Yes;
 			}
 			startSkip = 1;
@@ -450,25 +478,16 @@ namespace uba
 			if (dirIt != m_lookup.end())
 			{
 				DirectoryTable::Directory& parentDir = dirIt->second;
-				if (parentDir.populatedOffset != parentDir.latestOffset || parentDir.populatedOverlayOffset != parentDir.latestOverlayOffset)
+				if (!IsDirectoryUpToDate(parentDir))
 				{
 					SCOPED_WRITE_LOCK(parentDir.lock, lock);
-					if (parentDir.populatedOffset != parentDir.latestOffset)
-					{
-						PopulateDirectoryRecursive(ancestorHasher, parentDir.latestOffset, parentDir.populatedOffset, parentDir.files, 0);
-						parentDir.populatedOffset = parentDir.latestOffset;
-					}
-					if (parentDir.populatedOverlayOffset != parentDir.latestOverlayOffset)
-					{
-						PopulateDirectoryRecursive(ancestorHasher, parentDir.latestOverlayOffset, parentDir.populatedOverlayOffset, parentDir.files, OverlayTableFlag);
-						parentDir.populatedOverlayOffset = parentDir.latestOverlayOffset;
-					}
+					PopulateDirectoryNoLock(ancestorHasher, parentDir);
 				}
 
 				SCOPED_READ_LOCK(parentDir.lock, lock);
 				auto entryIt = parentDir.files.find(entryKey);
 				if (entryIt == parentDir.files.end())
-					return Exists_No;
+					return parentDir.NeedsMainTable() || parentDir.explicitChildrenOnly ? Exists_Maybe : Exists_No;
 				if (inAncestor)
 				{
 					BinaryReader reader(GetReader(entryIt->second.internal));
@@ -613,7 +632,18 @@ namespace uba
 		StringKeyHasher hasher;
 		hasher.Update(forHash.data, forHash.count);
 
+		StringKey initialDirectoryKey = ToStringKey(hasher);
+		
 		SCOPED_READ_LOCK(m_lookupLock, lock);
+
+		// Start from the tracked initial directory when it is available. Without this, the first component after the initial path prefix is emitted straight from the caller's spelling instead of from the directory entry.
+		auto initialDirectoryIt = m_lookup.find(initialDirectoryKey);
+		if (initialDirectoryIt != m_lookup.end())
+		{
+			directory = &initialDirectoryIt->second;
+			PopulateDirectory(hasher, *directory);
+		}
+
 		while (true)
 		{
 			const tchar* slash = TStrchr(prevSlash + 1, PathSeparator);
@@ -826,7 +856,7 @@ namespace uba
 
 	bool DirectoryTable::GetLatestOffset(DirTableOffset& out, const Directory& dir)
 	{
-		if (dir.latestOverlayOffset != InvalidTableOffset)
+		if (dir.latestOverlayOffset != InvalidTableOffset && !dir.overlayFlags)
 		{
 			out.internal = dir.latestOverlayOffset | DirectoryEntryFlag | OverlayTableFlag;
 			return true;
@@ -938,8 +968,22 @@ namespace uba
 
 	DirectoryTable::DirectoryTable(MemoryBlock& block)
 	:	m_memoryBlock(block)
-	,	m_lookup(block, block)
+	,	m_lookup(LookupAllocator(*this), LookupAllocator(*this))
 	{
+	}
+
+	void* DirectoryTable::LookupAllocator::Allocate(u64 size, u64 align)
+	{
+		if (m_table && m_table->m_allocateFromArena)
+			return m_table->m_memoryBlock.Allocate(size, align, TC("DirTableLookup"));
+		return Allocator::Allocate(size, align);
+	}
+
+	void DirectoryTable::LookupAllocator::Deallocate(void* p, u64 size, u64 align)
+	{
+		if (m_table && m_table->IsInArena(p))
+			return; // Arena never reclaims
+		Allocator::Deallocate(p, size, align);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

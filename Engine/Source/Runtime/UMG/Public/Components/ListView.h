@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,7 +38,12 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnListViewDraggingStateChangedDynam
  *
  * To make a widget usable as an entry in a ListView, it must inherit from the IUserObjectListEntry interface.
  */
-UCLASS(meta = (EntryInterface = "/Script/UMG.UserObjectListEntry"), MinimalAPI)
+UCLASS(meta = (
+	EntryInterface = "/Script/UMG.UserObjectListEntry",
+	NavigationChildFocusPolicy = "Entries are arranged as a single-axis list along Orientation (vertical stacks them into rows, horizontal lays them out as columns). Directional navigation along that axis moves focus from the current entry to the adjacent item, scrolling the target into view (aligned per ScrollIntoViewAlignment) and generating it first if it was virtualized off-screen; bSelectItemOnNavigation decides whether navigating also selects the entry. Navigation across the perpendicular axis, or off either end of the list, is not consumed and escapes to a sibling widget.",
+	NavigationRelatedProperties = "bIsFocusable, SelectionMode, bEnableProximateEntryNavigation, bReturnFocusToSelection, ScrollIntoViewAlignment, Orientation",
+	NavigationNotes = "Entries are virtualized, so an entry expected to handle a key may not exist yet if its row scrolled off-screen and its OnKeyDown will not fire until realized; bEnableProximateEntryNavigation is only effective when both source and destination lists opt in; if SelectionMode is None navigation moves focus without updating selection visuals, which can read as broken focus when only the selection display is missing."
+), MinimalAPI)
 class UListView : public UListViewBase, public ITypedUMGListView<UObject*>
 {
 	GENERATED_BODY()
@@ -251,10 +257,17 @@ protected:
 	 * The scroll & layout orientation of the list. ListView and TileView only. 
 	 * Vertical will scroll vertically and arrange tiles into rows.
 	 * Horizontal will scroll horizontally and arrange tiles into columns.
+	 * Determines which arrow keys the list consumes (vertical lists: Up/Down; horizontal: Left/Right)
+	 * and which axis ScrollIntoViewAlignment applies to.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	TEnumAsByte<EOrientation> Orientation;
 
+	/**
+	 * Selection behaviour of the list (None, Single, SingleToggle, Multi).
+	 * Controls whether navigation also changes selection. With Single/SingleToggle/Multi navigation
+	 * calls Private_SetSelection with ESelectInfo::OnNavigation; with None navigation moves focus without altering selection.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	TEnumAsByte<ESelectionMode::Type> SelectionMode = ESelectionMode::Single;
 
@@ -264,12 +277,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bClearSelectionOnClick = false;
 
+	/**
+	 * Whether the list view itself can receive keyboard focus.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bIsFocusable = true;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bClearScrollVelocityOnSelection = true;
 
+	/**
+	 * Whether focus should return to the previously selected entry when the list regains focus.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bReturnFocusToSelection = false;
 
@@ -280,7 +299,11 @@ protected:
 	UPROPERTY(Experimental, EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bEnableProximateEntryNavigation = false;
 
-	/** Sets where to scroll a widget to when using explicit navigation */
+	/**
+	 * Sets where to scroll a widget to when using explicit navigation.
+	 * Determines where a navigated/selected entry lands when scrolled into view (TopAligned,
+	 * BottomAligned, CenterAligned).
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Scrolling)
 	EScrollIntoViewAlignment ScrollIntoViewAlignment = EScrollIntoViewAlignment::CenterAligned;
 

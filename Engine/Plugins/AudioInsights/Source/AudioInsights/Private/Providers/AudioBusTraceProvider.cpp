@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Providers/AudioBusTraceProvider.h"
 
@@ -6,6 +7,10 @@
 #include "AudioInsightsLog.h"
 #include "AudioInsightsModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsMixQueryUtils.h"
+#include "Queries/AudioInsightsQueryUtils.h"
+#include "UObject/SoftObjectPath.h"
 
 #if WITH_EDITOR
 #include "AudioDevice.h"
@@ -18,6 +23,12 @@ namespace UE::Audio::Insights
 {
 	namespace FAudioBusTraceProviderPrivate
 	{
+		struct FAudioBusNames
+		{
+			FString AssetPath;
+			FString DisplayName;
+		};
+
 #if WITH_EDITOR
 		TObjectPtr<UAudioBus> ResolveAudioBusFromPath(const FString& InAssetPath)
 		{
@@ -72,6 +83,32 @@ namespace UE::Audio::Insights
 			return true;
 		}
 #endif // WITH_EDITOR
+
+		// Code-generated buses trace a bus name or id rather than an asset path. The display name follows FAudioBusDashboardEntry::GetDisplayName,
+		// so history and live results name a bus alike.
+		FAudioBusNames MakeAudioBusNames(const FString& InName, const EAudioBusType InAudioBusType)
+		{
+			if (InAudioBusType == EAudioBusType::AssetBased)
+			{
+				return FAudioBusNames{ .AssetPath = InName, .DisplayName = FSoftObjectPath(InName).GetAssetName() };
+			}
+
+			return FAudioBusNames{ .DisplayName = InName };
+		}
+
+		FAudioInsightsAudioBus MakeAudioBus(const FAudioBusDashboardEntry& InEntry, const ::Audio::FDeviceId InDeviceId, const FAudioBusNames& InNames)
+		{
+			return FAudioInsightsAudioBus{
+				.AudioBusId               = static_cast<int64>(InEntry.AudioBusId),
+				.DeviceId                 = static_cast<int64>(InDeviceId),
+				.AssetPath                = InNames.AssetPath,
+				.DisplayName              = InNames.DisplayName,
+				.bIsAssetBased            = InEntry.AudioBusType == EAudioBusType::AssetBased,
+				.NumChannels              = InEntry.AudioMeterInfo->NumChannels,
+				.bHasActivity             = InEntry.bHasActivity,
+				.bEnvelopeFollowerEnabled = InEntry.bEnvelopeFollowerEnabled,
+				.Envelope                 = InEntry.AudioMeterInfo->EnvelopeValues };
+		}
 	}
 
 	FAudioBusTraceProvider::FAudioBusTraceProvider()
@@ -456,6 +493,99 @@ namespace UE::Audio::Insights
 		return bAnyEntryUpgraded;
 	}
 #endif // WITH_EDITOR
+
+	TArray<FAudioInsightsAudioBus> FAudioBusTraceProvider::Find(const FAudioInsightsAudioBusFilter& InFilter) const
+	{
+		using namespace FAudioBusTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioBusTraceProvider::Find);
+
+		TArray<FAudioInsightsAudioBus> AudioBuses;
+
+		const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId);
+		if (DeviceData == nullptr)
+		{
+			return AudioBuses;
+		}
+
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		for (const auto& [AudioBusId, AudioBusEntry] : *DeviceData)
+		{
+			if (!AudioBusEntry.IsValid())
+			{
+				continue;
+			}
+
+			const FAudioBusNames Names = MakeAudioBusNames(AudioBusEntry->Name, AudioBusEntry->AudioBusType);
+			if (MatchesAudioBusFilter(InFilter, Names.AssetPath, Names.DisplayName, static_cast<int64>(AudioBusId)))
+			{
+				AudioBuses.Add(MakeAudioBus(*AudioBusEntry, DeviceId, Names));
+			}
+		}
+
+		return AudioBuses;
+	}
+
+	TArray<FAudioInsightsHistorySeries> FAudioBusTraceProvider::GetHistory(const FAudioInsightsAudioBusFilter& InFilter, TConstArrayView<EAudioInsightsAudioBusParameter> InParameters, const double InStartTime, const double InEndTime) const
+	{
+		using namespace FAudioBusTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioBusTraceProvider::GetHistory);
+
+		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
+		FMixHistoryBuilder Builder(IsHistoryTruncated(CacheManager, InStartTime));
+
+		auto AddAudioBus = [&InFilter, &Builder](const uint32 InAudioBusId, const FString& InName, const EAudioBusType InAudioBusType)
+		{
+			const FAudioBusNames Names = MakeAudioBusNames(InName, InAudioBusType);
+			if (MatchesAudioBusFilter(InFilter, Names.AssetPath, Names.DisplayName, static_cast<int64>(InAudioBusId)))
+			{
+				Builder.AddEntry(InAudioBusId, Names.AssetPath, Names.DisplayName);
+			}
+		};
+
+		// Current entries go first since the editor resolves their names from the bus assets
+		if (const FDeviceData* const DeviceData = FindDeviceData(*this, InFilter.DeviceId))
+		{
+			for (const auto& [AudioBusId, AudioBusEntry] : *DeviceData)
+			{
+				if (AudioBusEntry.IsValid())
+				{
+					AddAudioBus(AudioBusId, AudioBusEntry->Name, AudioBusEntry->AudioBusType);
+				}
+			}
+		}
+
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		CacheManager.IterateTo<FAudioBusStartMessage>(AudioBusMessageNames::Start, InEndTime, [DeviceId, &AddAudioBus](const FAudioBusStartMessage& InMessage)
+		{
+			if (InMessage.DeviceId == DeviceId)
+			{
+				AddAudioBus(InMessage.AudioBusId, InMessage.Name, InMessage.AudioBusType);
+			}
+		});
+
+		for (const EAudioInsightsAudioBusParameter Parameter : GetUniqueParameters(InParameters))
+		{
+			const FName ParameterName = GetParameterName(Parameter);
+
+			switch (Parameter)
+			{
+				case EAudioInsightsAudioBusParameter::HasActivity:
+					AddDeviceHistoryValues<FAudioBusHasActivityMessage>(CacheManager, AudioBusMessageNames::HasActivity, DeviceId, ParameterName, InStartTime, InEndTime, [](const FAudioBusHasActivityMessage& InMessage) { return InMessage.bHasActivity ? 1.0f : 0.0f; }, Builder);
+					break;
+				case EAudioInsightsAudioBusParameter::Envelope:
+					AddDeviceHistoryEnvelopes<FAudioBusEnvelopeValuesMessage>(CacheManager, AudioBusMessageNames::EnvelopeValues, DeviceId, ParameterName, InStartTime, InEndTime, Builder);
+					break;
+			}
+		}
+
+		return Builder.Build();
+	}
 
 	void FAudioBusTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{

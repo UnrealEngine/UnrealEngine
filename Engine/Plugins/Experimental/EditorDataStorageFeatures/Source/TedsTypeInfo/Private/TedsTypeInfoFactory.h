@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "DataStorage/CommonTypes.h"
@@ -48,6 +49,8 @@ public:
 
 	TEDSTYPEINFO_API void ClearAllTypeInfo();
 	TEDSTYPEINFO_API void RefreshAllTypeInfo();
+
+	UE::Editor::DataStorage::RowHandle AddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* Type);
 
 private:
 

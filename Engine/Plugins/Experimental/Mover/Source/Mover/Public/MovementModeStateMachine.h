@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,12 +31,13 @@ class UMovementModeStateMachine : public UObject
 
 public:
 	UE_API virtual void BeginDestroy() override;
+	UE_API void Uninit();
 
 	UE_API void RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode);
 	UE_API void RegisterMovementMode(FName ModeName, TSubclassOf<UBaseMovementMode> ModeType, bool bIsDefaultMode);
 
 	UE_API void UnregisterMovementMode(FName ModeName);
-	UE_API void ClearAllMovementModes();
+	UE_API void ClearAllMovementModes(bool bUninitializing=false);
 
 	UE_API void RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
 	UE_API void UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
@@ -50,7 +52,7 @@ public:
 	UE_API void SetModeImmediately(FName DesiredModeName, bool bShouldReenter=false);
 	UE_API void ClearQueuedMode();
 
-	UE_API void OnSimulationTick(USceneComponent* UpdatedComponent, UPrimitiveComponent* UpdatedPrimitive, UMoverBlackboard* SimBlackboard, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState);
+	UE_API void OnSimulationTick(UMoverBlackboard* SimBlackboard, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState);
  	UE_API void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
 	UE_API void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
 
@@ -122,6 +124,18 @@ protected:
  	/** Modifiers that are queued to be added to the simulation at the start of the next sim subtick. Access covered by lock. */
  	TArray<TSharedPtr<FMovementModifierBase>> QueuedMovementModifiers;
 
+ 	/** Instanced movement modifiers drained from the simulation and bound to their logic, awaiting activation this substep. Simulation thread only. */
+ 	TArray<TSharedPtr<FMovementModifierInstance>> QueuedInstancedModifiers;
+
+ 	/** Handles of active instanced modifiers awaiting cancellation at the next substep boundary. Simulation thread only. */
+ 	TArray<FMoverInstanceHandle> QueuedInstancedModifierCancellations;
+
+	/**
+	 * Tags of active instanced modifiers awaiting cancellation at the next substep boundary, drained from the simulation together with
+	 * the activations in QueuedInstancedModifiers, which they don't apply to. Simulation thread only.
+	 */
+	TArray<TPair<FGameplayTag, bool>> QueuedInstancedModifierTagCancellations;
+
  	/** Modifiers that are to be canceled at the start of the next sim subtick.  Access covered by lock. */
  	TArray<FMovementModifierHandle> ModifiersToCancel;
  	
@@ -141,21 +155,25 @@ private:
 	mutable FTransactionallySafeRWLock ModifierCancelQueueLock;
 	mutable FTransactionallySafeRWLock TagCancellationRequestsLock;
 
-	UE_API void ConstructDefaultModes();
-	UE_API void AdvanceToNextMode();
-	UE_API void FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group);
+	void ConstructDefaultModes();
+	void AdvanceToNextMode();
+	void FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group);
 	// Flushes queued ActiveLayeredMoves to FLayeredMoveInstanceGroup for this frame
- 	UE_API void ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group);
- 	UE_API void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
- 	UE_API void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
-	UE_API void FlushTagCancellationsToSyncState(FMoverSyncState& SyncState);
- 	UE_API void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState);
-	UE_API void RollBackQueuedInstantMovementEffects(const FMoverTimeStep& NewBaseTimeStep);
-	UE_API void RollBackQueuedLayeredMoves(const FMoverTimeStep& NewBaseTimeStep);
-	UE_API bool HasAnyInstantEffectsQueued() const;
- 	UE_API bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);
- 	UE_API bool UpdateWorkingStateFromSyncState(FMoverSyncState& OutputState);
-	UE_API FMoverSimContext GetSimContext() const;
+ 	void ActivateQueuedMoves(FLayeredMoveInstanceGroup& Group);
+ 	void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
+ 	void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);
+	/** Applies queued tag cancellations to SyncState's features. Instanced modifiers take theirs from the simulation instead. */
+	void FlushTagCancellationsToSyncState(FMoverSyncState& SyncState);
+ 	void RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& RollbackTimeStep);
+	void RollBackQueuedInstantMovementEffects(const FMoverTimeStep& NewBaseTimeStep);
+	void RollBackQueuedLayeredMoves(const FMoverTimeStep& NewBaseTimeStep);
+	bool HasAnyInstantEffectsQueued() const;
+ 	bool ApplyInstantEffects(FApplyInstantMovementEffectParams& ApplyEffectParams);
+ 	bool UpdateWorkingStateFromSyncState(FMoverSyncState& OutputState);
+	FMoverSimContext GetSimContext() const;
+
+	// Owner of the associated simulation. Null until SetSimulation runs and again after Uninit
+	UObject* GetSimulationOwner() const;
 };
 
 #undef UE_API

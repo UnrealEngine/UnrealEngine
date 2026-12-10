@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -77,6 +78,16 @@ public:
 private:
 	// The definitions that we have loaded. Cached to check against changes and reinit if need be
 	TArray<TObjectPtr<URigMapperDefinition>> LoadedDefinitions;
+
+	// The cache revision of each loaded definition, so an edit in place, such as a JSON reload, rebuilds the mapping
+	TArray<uint32> LoadedDefinitionRevisions;
+
+	// While the processor rejects the loaded definitions, the content hash of each, so script repairs that do not
+	// advance the revision are still retried. Empty while the processor is valid.
+	TArray<uint32> FailedDefinitionContentHashes;
+
+	// When FailedDefinitionContentHashes was last compared; hashing serializes each definition, so it is throttled
+	double LastFailedContentCheckTime = 0.0;
 
 	// The asset user data currently used to override definitions, if any was set on the skeletal mesh
 	TObjectPtr<URigMapperDefinitionUserData> LoadedUserData;

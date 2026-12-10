@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportHelpers.h"
@@ -136,7 +137,7 @@ void FDisplayClusterViewport::ResetRuntimeParameters(const UDisplayClusterConfig
 	RenderSettings.AssignMediaStates(AllMediaStates);
 
 	// Read general settings from the configuration
-	if (InConfigurationViewport && Configuration->IsICVFXEnabled())
+	if (InConfigurationViewport && Configuration->GetRenderFeatures().IsICVFXEnabled())
 	{
 		if (const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration->GetStageSettings())
 		{
@@ -286,6 +287,12 @@ bool FDisplayClusterViewport::IsRenderEnabled() const
 		return false;
 	}
 
+	if (RenderSettings.bExcludeFromRenderingAndICVFX)
+	{
+		// This viewport is excluded by an external client (e.g. filtered out by MRP).
+		return false;
+	}
+
 	// Handle tile rendering rules.
 	switch(RenderSettings.TileSettings.GetType())
 	{
@@ -322,6 +329,63 @@ bool FDisplayClusterViewport::IsRenderEnabledByMedia() const
 	return true;
 }
 
+bool FDisplayClusterViewport::IsValidForCurrentFrame() const
+{
+	check(IsInGameThread());
+
+	if (!RenderSettings.bEnable)
+	{
+		// Disabled viewports are excluded from rendering and logic.
+		return false;
+	}
+
+	if (!ProjectionPolicy.IsValid())
+	{
+		// The projection policy is assigned only after a successful HandleStartScene().
+		return false;
+	}
+
+	if (Contexts.IsEmpty())
+	{
+		// No view contexts were created for this frame (see UpdateFrameContexts()).
+		return false;
+	}
+
+	return true;
+}
+
+bool FDisplayClusterViewport::IsReadyToRender() const
+{
+	if (!IsValidForCurrentFrame())
+	{
+		return false;
+	}
+
+	if (!IsRenderEnabled())
+	{
+		// Rendering is skipped, excluded, or replaced by an external source (media, override, etc.).
+		return false;
+	}
+
+	if (RenderSettings.bFreezeRendering)
+	{
+		// The frozen viewport reuses the image from a previous frame.
+		return false;
+	}
+
+	// Render targets are reserved in UpdateFrameContexts() and allocated later in AllocateRenderFrameResources().
+	const TArray<TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe>>& RenderTargets = Resources[EDisplayClusterViewportResource::RenderTargets];
+	for (const FDisplayClusterViewport_Context& ContextIt : Contexts)
+	{
+		if (!RenderTargets.IsValidIndex((int32)ContextIt.ContextNum) || !RenderTargets[ContextIt.ContextNum].IsValid())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 bool FDisplayClusterViewport::IsUsedByMedia() const
 {
 	return RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::Input | EDisplayClusterViewportMediaState::Capture);
@@ -340,7 +404,7 @@ bool FDisplayClusterViewport::ShouldApplyMaxTextureConstraints() const
 
 bool FDisplayClusterViewport::CanSplitIntoTiles() const
 {
-	if (!RenderSettings.bEnable || RenderSettings.bSkipRendering || RenderSettings.bFreezeRendering)
+	if (!RenderSettings.bEnable || RenderSettings.bSkipRendering || RenderSettings.bFreezeRendering || RenderSettings.bExcludeFromRenderingAndICVFX)
 	{
 		// When this viewport is not rendering, ignore tile splitting.
 		return false;
@@ -388,6 +452,22 @@ bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportRe
 {
 	if (Configuration->IsMoviePipelineRendering())
 	{
+		// MRG renders ICVFX viewports as internal, but partially use nDisplay to process
+		if (EnumHasAnyFlags(GetViewportFlags(), EDisplayClusterViewportFlags::ICVFX_AnyRole))
+		{
+			switch (InResourceType)
+			{
+				case EDisplayClusterViewportResource::InputShaderResources:
+				case EDisplayClusterViewportResource::MipsShaderResources:
+					return true;
+
+				default:
+					break;
+			}
+
+			return false;
+		}
+
 		// In MRP rendering mode, MRP manages all standard viewport resources itself.
 		// The only resources allocated here are the two warp-blend temporaries:
 		//   InputShaderResources          - warp shader input  (RTT copy-in)
@@ -532,6 +612,12 @@ bool FDisplayClusterViewport::IsResourceUsed(const EDisplayClusterViewportResour
 		// When rendering is skipped, the resources isn't used
 		// For example this feature is used when the ICVFX camera uses full-frame chromakey colour,
 		// thereby eliminating the ICVFX camera's viewport rendering resources for optimization.
+		return false;
+	}
+
+	if (RenderSettings.bExcludeFromRenderingAndICVFX)
+	{
+		// The excluded viewport is not rendered, so its resources aren't used.
 		return false;
 	}
 

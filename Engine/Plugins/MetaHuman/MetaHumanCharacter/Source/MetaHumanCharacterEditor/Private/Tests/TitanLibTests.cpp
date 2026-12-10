@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
@@ -570,13 +571,17 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 		UDNA* FaceDNAAsset = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
 		if (!PluginDir.IsEmpty() && FaceDNAAsset)
 		{
+			// Add expected message (2 occurrences)
+			AddExpectedMessage(TEXT("Error in setting viewport camera. Invalid image size"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+
 			FMetaHumanCharacterBodyIdentity MetaHumanCharacterBodyIdentity;
-			FString BodyPCAModelPath = PluginDir / TEXT("Content/Body/IdentityTemplate");
-			FString LegacyBodiesPath = PluginDir / TEXT("Content/Optional/Body/FixedCompatibility");
-			FString FaceMHCDataPath = PluginDir / TEXT("Content/Face/IdentityTemplate/");;
+			const FString BodyPCAModelPath = PluginDir / TEXT("Content/Body/IdentityTemplate");
+			const FString LegacyBodiesPath = PluginDir / TEXT("Content/Optional/Body/FixedCompatibility");
+			const FString FaceMHCDataPath = PluginDir / TEXT("Content/Face/IdentityTemplate/");
+			const FString CombinedBodyDataPath = FMetaHumanCommonDataUtils::GetBodyDNAFilesystemPath();
 
 			TSharedPtr<FMetaHumanCharacterIdentity> MetaHumanCharacterIdentity = MakeShared<FMetaHumanCharacterIdentity>();
-			bool bInitializedFaceAPI = MetaHumanCharacterIdentity->Init(FaceMHCDataPath, BodyPCAModelPath, FaceDNAAsset->GetDNAReader()->Unwrap(), EMetaHumanCharacterOrientation::Y_UP);
+			bool bInitializedFaceAPI = MetaHumanCharacterIdentity->Init(FaceMHCDataPath, CombinedBodyDataPath, FaceDNAAsset->GetDNAReader()->Unwrap(), EMetaHumanCharacterOrientation::Y_UP);
 
 			bool bInitializedAPI = MetaHumanCharacterBodyIdentity.Init(BodyPCAModelPath, LegacyBodiesPath, MetaHumanCharacterIdentity);
 

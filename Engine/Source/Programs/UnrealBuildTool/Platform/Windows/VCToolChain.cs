@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -27,6 +28,17 @@ namespace UnrealBuildTool
 		/// The Visual C++ environment
 		/// </summary>
 		protected VCEnvironment EnvVars;
+
+		/// <inheritdoc/>
+		public override Version? GetClangVersion()
+		{
+			if (!EnvVars.Compiler.IsClang())
+			{
+				return null;
+			}
+			VersionNumber ClangVersion = EnvVars.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
+			return Version.TryParse(ClangVersion.ToString(), out Version? Result) ? Result : null;
+		}
 
 		public VCToolChain(ReadOnlyTargetRules Target, ILogger Logger)
 			: base(Logger)
@@ -1389,16 +1401,14 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.bUseHeaderUnitsForPch)
 			{
-				Arguments.Add("/wd4324"); // 'struct_name' : structure was padded due to __declspec(align())
-				Arguments.Add("/wd4201"); // nonstandard extension used: nameless struct/union
-				Arguments.Add("/wd4275"); // non - DLL-interface class 'class_1' used as base for DLL-interface class 'class_2'
-				Arguments.Add("/wd4251"); // 'type' : class 'type1' needs to have dll-interface to be used by clients of class 'type2'
-				Arguments.Add("/wd4702"); // unreachable code
-				Arguments.Add("/wd4180"); // qualifier applied to function type has no meaning; ignored
-				Arguments.Add("/wd4996"); // deprecation
-				Arguments.Add("/wd4200"); // nonstandard extension used: zero - sized array in struct/union
-				Arguments.Add("/wd4714"); // marked as __forceinline not inlined
-				Arguments.Add("/wd5321"); // nonstandard extension used: encoding '\xE5' as a multi-byte utf-8 character
+				// Header units don't inherit the engine-wide warning policy: under /exportHeader and
+				// /headerUnit (import), the #pragma warning(disable/error) state from WindowsPlatformCompilerSetup.h
+				// (pulled in textually via the PCH include chain) does not govern the exported unit body, nor the
+				// importing TU where template instantiations actually emit. Force-include the policy textually so it
+				// applies to every header-unit compile - both the .ifc export and every consumer that imports it.
+				FileItem HeaderUnitSetupFile = FileItem.GetItemByFileReference(
+					FileReference.Combine(Unreal.EngineDirectory, "Source", "Runtime", "Core", "Public", "Windows", "WindowsPlatformCompilerSetup.h"));
+				AddForceIncludeFile(Arguments, HeaderUnitSetupFile, CompileEnvironment.RootPaths);
 			}
 
 			// Disable C4702: unreachable code when use inlining is disabled
@@ -1767,6 +1777,11 @@ namespace UnrealBuildTool
 					}
 					else
 					{
+						if (Target.WindowsPlatform.bAllowRadLinker) // Suppress Warning(054): RADLINK: /SUBSYSTEM: overriding subystem "windows" with "windows"
+						{
+							Arguments.Add("/rad_ignore:54");
+						}
+
 						Arguments.Add("/SUBSYSTEM:WINDOWS");
 					}
 				}
@@ -2534,8 +2549,7 @@ namespace UnrealBuildTool
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
 				if (Target.bMergeModules)
 				{
-					// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
-					CompileAction.Arguments.Add("/EXTRACTEXPORTS");
+					CompileAction.Arguments.Add(MergeModulesAdditionalOptions);
 					FileItem SymFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".exi"));
 					CompileAction.AdditionalProducedItems.Add(SymFile);
 				}
@@ -3241,6 +3255,11 @@ namespace UnrealBuildTool
 
 		public override FileItem[] LinkImportLibrary(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
 		{
+			if (Target.bMergeModules) // export action in merged modules writes import lib too
+			{
+				return [];
+			}
+
 			if (LinkEnvironment.bIsCrossReferenced)
 			{
 				// Windows Resource files can be excluded from import libraries
@@ -3567,6 +3586,14 @@ namespace UnrealBuildTool
 				LinkAction.ResponseFileContents = [.. Arguments];
 				FileItem ResponseFile = Graph.CreateIntermediateTextFile(ResponseFileName, LinkAction.ResponseFileContents);
 				PrerequisiteItems.Add(ResponseFile);
+			}
+
+			if (bMergeModules && LinkEnvironment.bIsBuildingDLL)
+			{
+				// Merged module links are extremely heavy. We risk running out of memory if we don't run these link actions serially.
+				// This is an inelegant workaround, but it's simple. Weight is defined in relation to CPU, so we set it to the max
+				// number of cores, even if MSVC links use relatively little CPU.
+				LinkAction.Weight = SystemUtils.GetLogicalProcessorCount();
 			}
 
 			LinkAction.RootPaths = LinkEnvironment.RootPaths;
@@ -4028,6 +4055,11 @@ namespace UnrealBuildTool
 		public override string GetExtraLinkFileExtension()
 		{
 			return "obj";
+		}
+
+		public override FileReference? GetMergedModulesImportLibPath(DirectoryReference intermediateDirectory, FileReference output)
+		{
+			return FileReference.Combine(intermediateDirectory, $"{output.GetFileNameWithoutExtension()}.lib");
 		}
 
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)

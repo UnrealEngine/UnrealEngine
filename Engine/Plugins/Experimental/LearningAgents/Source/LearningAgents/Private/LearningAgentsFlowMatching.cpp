@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LearningAgentsFlowMatching.h"
 
@@ -403,8 +404,18 @@ void ULearningAgentsFlowMatching::RunInference(const int32 ODEStepsNum)
 	ValidAgentIds.Empty(Manager->GetMaxAgentNum());
 	for (const int32 AgentId : Manager->GetAllAgentSet())
 	{
-		ValidAgentIds.Add(AgentId);
+		if (Interactor->HasObservationVector(AgentId))
+		{
+			ValidAgentIds.Add(AgentId);
+		}
 	}
+
+	if (ValidAgentIds.Num() == 0)
+	{
+		UE_LOGFMT(LogLearning, Warning, "{Name}: No agents have a valid observation vector this tick; skipping inference.", ("Name", GetName()));
+		return;
+	}
+
 	ValidAgentSet = ValidAgentIds;
 	ValidAgentSet.TryMakeSlice();
 

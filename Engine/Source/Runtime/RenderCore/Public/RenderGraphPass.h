@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -417,6 +418,9 @@ protected:
 
 			/** If set, this is a dispatch pass. */
 			uint16 bDispatchPass : 1;
+
+			/** If set, the pass was added in an RDG_LOW_LATENCY_HINT_SCOPE. */
+			uint16 bLowLatencyHint : 1;
 		};
 		uint16 PackedBits = 0;
 	};

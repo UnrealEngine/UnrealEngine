@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //------------------------------------------------------- ENUM VALUES
 
@@ -84,7 +85,7 @@ RWTexture2D<float3> OutSubSurfaceSceneColor;
 #include "ScreenSpaceDenoise/SSDSignalArray.ush"
 #include "ScreenSpaceDenoise/SSDSpatialKernel.ush"
 #include "Lumen/LumenScreenSpaceBentNormal.ush"
-#include "Lumen/LumenUpsample.ush"
+#include "StochasticLighting/StochasticLightingCommon.ush"
 #include "BlueNoise.ush"
 
 #endif
@@ -93,6 +94,12 @@ RWTexture2D<float3> OutSubSurfaceSceneColor;
 #include "ScreenSpaceReflectionTileCommons.ush"
 #endif
 //------------------------------------------------------- PARAMETERS
+
+#if DIM_UPSCALE_LUMEN_GI
+#define LUMEN_GI_DOWNSAMPLE_FACTOR 2
+#else
+#define LUMEN_GI_DOWNSAMPLE_FACTOR 1
+#endif
 
 float AmbientOcclusionStaticFraction;
 uint bVisualizeDiffuseIndirect;
@@ -108,6 +115,8 @@ Texture2DArray DiffuseIndirect_Lumen_1;
 Texture2DArray DiffuseIndirect_Lumen_2;
 Texture2DArray DiffuseIndirect_Lumen_3;
 #endif
+
+Texture2DArray<uint> LumenPackedPixelDataTexture;
 
 Texture2D DiffuseIndirect_Textures_0;
 
@@ -138,13 +147,15 @@ RWTexture2D<float4> PassDebugOutput;
 
 uint bLumenSupportBackfaceDiffuse;
 uint bLumenReflectionInputIsSSR;
-uint LumenGIDownsampleFactor;
 uint ShortRangeAODownsampleFactor;
 float LumenFoliageOcclusionStrength;
 float LumenMaxAOMultibounceAlbedo;
 float LumenReflectionContrast;
 float LumenReflectionSpecularScale;
 float LumenAmbientOcclusionIntensity;
+
+uint2 IntegrateViewMin;
+uint2 IntegrateViewSize;
 
 #if SSR_TILED_COMPOSITION
 StructuredBuffer<uint> SSRTileMaskBuffer;
@@ -185,7 +196,7 @@ FShadingOcclusion GetShadingOcclusion(uint2 PixelPos, uint2 LumenBufferCoord, ui
 	Out.SpecularOcclusion = 1;
 	Out.DiffuseOcclusion = 1;
 	
-	uint2 ShortRangeAOCoord = ShortRangeAODownsampleFactor == LumenGIDownsampleFactor ? LumenBufferCoord : PixelPos;
+	uint2 ShortRangeAOCoord = ShortRangeAODownsampleFactor == LUMEN_GI_DOWNSAMPLE_FACTOR ? LumenBufferCoord : PixelPos;
 
 #if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
   #if DIM_SCREEN_BENT_NORMAL_MODE == 2
@@ -502,19 +513,24 @@ void MainPS(
 			float3 RoughSpecularIndirectLighting = 0;
 			float4 SpecularIndirectLighting = 0;
 			uint2 LumenBufferCoord = PixelPos;
+			bool bLumenBufferCoordValid = true;
 
 			#if DIM_APPLY_DIFFUSE_INDIRECT == DIM_APPLY_DIFFUSE_INDIRECT_SCREEN_PROBE_GATHER
 				#if DIM_UPSCALE_LUMEN_GI
 				{
-					const float RandomScalar = BlueNoiseScalar(PixelPos, View.StateFrameIndex);
-					uint2 StochasticBilinearOffset = GetStochasticBilinearOffsetForUpsample(PixelPos, SceneBufferUV, TranslatedWorldPosition, Material.WorldNormal, Material.SceneDepth, RandomScalar, LumenGIDownsampleFactor);
-					int2 UnclampedDownsampledCoord = (int2(PixelPos) - 1) / LumenGIDownsampleFactor + StochasticBilinearOffset;
-					LumenBufferCoord = clamp(UnclampedDownsampledCoord, (int2)IntegrateViewMin, (int2)(IntegrateViewMin + IntegrateViewSize - 1));
+					FLumenPackedPixelData PackedPixelData = (FLumenPackedPixelData)LumenPackedPixelDataTexture[int3(PixelPos, 0)];
+					int2 StochasticSampleOffset = PackedPixelData.GetStochasticSampleOffset();
+					int2 DownsampledScreenCoord00 = floor(SvPosition.xy / LUMEN_GI_DOWNSAMPLE_FACTOR - 0.5);
+					LumenBufferCoord = clamp(DownsampledScreenCoord00 + StochasticSampleOffset, (int2)IntegrateViewMin, (int2)(IntegrateViewMin + IntegrateViewSize - 1));
+					bLumenBufferCoordValid = PackedPixelData.HasValidStochasticSample();
 				}
 				#endif
 
-				DiffuseIndirectLighting = DiffuseIndirect_Lumen_0.Load(uint4(LumenBufferCoord, 0, 0)).rgb;
-				RoughSpecularIndirectLighting = DiffuseIndirect_Lumen_2.Load(uint4(LumenBufferCoord, 0, 0)).rgb;
+				if (bLumenBufferCoordValid)
+				{
+					DiffuseIndirectLighting = DiffuseIndirect_Lumen_0.Load(uint4(LumenBufferCoord, 0, 0)).rgb;
+					RoughSpecularIndirectLighting = DiffuseIndirect_Lumen_2.Load(uint4(LumenBufferCoord, 0, 0)).rgb;
+				}
 
 				if (bLumenReflectionInputIsSSR)
 				{
@@ -617,21 +633,6 @@ void MainPS(
 					DiffuseColor += ClothFuzz * GBuffer.CustomData.a;
 				}
 
-			#if SUBSTRATE_ENABLED
-				float ToonProfileId = 0.0f;
-				// This path is not calling SubstrateEvaluateForEnvLight so we need to add that specialised code here.
-				BRANCH
-				if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
-				{
-					float2 PatternUVs = 0.0;
-					UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), PatternUVs, ToonProfileId);
-
-					FToonProfileGISettings ToonProfileGISettings = GetToonProfileGISettings(ToonProfileId);
-					DiffuseColor *= ToonProfileGISettings.DiffuseIndirectScale;
-					SpecularColor *= ToonProfileGISettings.SpecularIndirectScale;
-				}
-			#endif
-
 			#if USE_ENERGY_CONSERVATION
 				FBxDFEnergyTerms SpecularEnergyTerms = ComputeGGXSpecEnergyTerms(GBuffer.Roughness, NoV, SpecularColor);
 				float3 EnvBRDFValue = SpecularEnergyTerms.E; // EnvBRDF accounting for multiple scattering when enabled
@@ -652,10 +653,34 @@ void MainPS(
 				#else
 					IndirectLighting.Specular = AddContrastAndSpecularScale(SpecularIndirectLighting.xyz) * EnvBRDFValue;
 				#endif
+					
+			#if SUBSTRATE_ENABLED 
+				// This path is not calling SubstrateEvaluateForEnvLight so we need to add that specialised code here.
+				BRANCH
+				if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+				{
+					float ToonProfileId = -1.0f;
+					float2 PatternUVs = 0.0f;
+					UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), PatternUVs, ToonProfileId);
 
-			#if SUBSTRATE_ENABLED && SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
-				IndirectLighting.Specular = SubstrateToonQuantize(ToonProfileId, IndirectLighting.Specular * View.OneOverPreExposure) * View.PreExposure;
-			#endif
+					FToonProfileGISettings ToonProfileGISettings = GetToonProfileGISettings(ToonProfileId);
+					IndirectLighting.Diffuse *= ToonProfileGISettings.DiffuseIndirectScale;
+					IndirectLighting.Specular *= ToonProfileGISettings.SpecularIndirectScale;
+
+				#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
+					// Simple reflection quantization.
+					IndirectLighting.Specular = SubstrateToonQuantize(ToonProfileGISettings, ToonProfileId, IndirectLighting.Specular * View.OneOverPreExposure) * View.PreExposure;
+
+					// Reflection control.
+					IndirectLighting.Specular = SubstrateToonReflectionIndirect(
+						ToonProfileGISettings,
+						ToonProfileId,
+						IndirectLighting.Specular,
+						V,
+						N);
+				#endif // SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
+				}
+			#endif // SUBSTRATE_ENABLED
 			}
 			}
 			#endif // SUBSTRATE_GBUFFER_FORMAT==1

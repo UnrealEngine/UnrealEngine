@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,9 @@
 #ifndef CONFIG_THIN_GEOMETRY_DETECTION
 #define CONFIG_THIN_GEOMETRY_DETECTION 0
 #endif
+
+// Prefiltered alpha is compiled only where primitive alpha holdout can produce soft alpha, and toggled at runtime with bPrefilteredAlpha.
+#define CONFIG_PREFILTERED_ALPHA (CONFIG_SCENE_COLOR_ALPHA && SUPPORT_PRIMITIVE_ALPHA_HOLDOUT)
 
 #define REJECT_SHADING_RESPONSIVE	0
 #define REJECT_SHADING_STABILITY	1
@@ -35,6 +39,27 @@ int ThinGeometryAffectMoireError;
 // Cache the threshold at which the variation count should quick in
 float2 TotalVariationCountInvThreshold;
 
+#if CONFIG_PREFILTERED_ALPHA
+uint bPrefilteredAlpha;
+
+CALL_SITE_DEBUGLOC
+tsr_tensor_bool HasFractionalAlpha3x3(tsr_tensor_half Alpha)
+{
+	tsr_tensor_half Fractional = min(Alpha, tsr_tensor_half::Const(tsr_half(1.0)) - Alpha);
+	return Max3x3(Fractional) > tsr_tensor_half::Const(tsr_half(1.0 / 255.0));
+}
+
+// Match alpha samples to the fixed guide grid without shifting RGB.
+CALL_SITE_DEBUGLOC
+tsr_tensor_half AlignAlphaToGuide(tsr_tensor_half Alpha)
+{
+	const float2 Jitter = clamp(InputJitter, -1.0, 1.0);
+	return WeightedSum3x3(Alpha,
+		float3(max(-Jitter.x, 0.0), 1.0 - abs(Jitter.x), max(Jitter.x, 0.0)),
+		float3(max(-Jitter.y, 0.0), 1.0 - abs(Jitter.y), max(Jitter.y, 0.0)));
+}
+#endif
+
 //------------------------------------------------------- COMPOSE SEPARATE TRANSLUCENCY
 
 /** Compose translucency in linear color space. */
@@ -54,9 +79,22 @@ tsr_tensor_halfC ComposeTranslucency(tsr_tensor_halfC Color, tsr_tensor_half4 Tr
 	return ComposedColor;
 }
 
-/** Compose blurry translucency for tighter rejection in linear color space. */
-tsr_tensor_halfC ComposeTranslucencyForRejection(tsr_tensor_halfC OriginalOpaqueInput, tsr_tensor_half4 OriginalTranslucencyInput, tsr_tensor_bool bHasPixelAnimation)
+struct FAlphaClassification
 {
+	tsr_tensor_bool bHasFractionalAlpha;
+	tsr_tensor_bool bIsPrefilteredEdge;
+};
+
+/** Compose blurry translucency for tighter rejection in linear color space. */
+tsr_tensor_halfC ComposeTranslucencyForRejection(
+	tsr_tensor_halfC OriginalOpaqueInput,
+	tsr_tensor_half4 OriginalTranslucencyInput,
+	tsr_tensor_bool bHasPixelAnimation,
+	out FAlphaClassification AlphaClassification)
+{
+	AlphaClassification.bHasFractionalAlpha = tsr_tensor_bool::Const(false);
+	AlphaClassification.bIsPrefilteredEdge = tsr_tensor_bool::Const(false);
+
 	tsr_tensor_halfC SharpInput = OriginalOpaqueInput;
 	tsr_tensor_half4 BlurInput = OriginalTranslucencyInput;
 
@@ -68,6 +106,15 @@ tsr_tensor_halfC ComposeTranslucencyForRejection(tsr_tensor_halfC OriginalOpaque
 		#endif
 
 		tsr_tensor_halfC CenterFinalSceneColor = ComposeTranslucency(OriginalOpaqueInput, OriginalTranslucencyInput);
+		#if CONFIG_PREFILTERED_ALPHA
+			// Classify source alpha before blur can create fractional values or hide transitions.
+			BRANCH
+			if (bPrefilteredAlpha)
+			{
+				AlphaClassification.bHasFractionalAlpha = HasFractionalAlpha3x3(CenterFinalSceneColor[3]);
+				AlphaClassification.bIsPrefilteredEdge = and(AlphaClassification.bHasFractionalAlpha, MaxMinusMin3x3(CenterFinalSceneColor[3]) > tsr_tensor_half::Const(tsr_half(1.0 / 255.0)));
+			}
+		#endif
 			
 		tsr_tensor_half4 HasAnimationBlurInput = ResizeChannels<4>(CenterFinalSceneColor);
 			
@@ -79,10 +126,25 @@ tsr_tensor_halfC ComposeTranslucencyForRejection(tsr_tensor_halfC OriginalOpaque
 	// Disallow alpha passthrough on opaque materials with pixel animation to retain scene color alpha values (i.e. dynamic holdout state).
 	const tsr_tensor_bool bAllowPassthroughAlpha = not(bHasPixelAnimation);
 
-	return ComposeTranslucency(SharpInput, Blur3x3(BlurInput), bAllowPassthroughAlpha);
+	tsr_tensor_halfC ComposedColor = ComposeTranslucency(SharpInput, Blur3x3(BlurInput), bAllowPassthroughAlpha);
+	#if CONFIG_PREFILTERED_ALPHA
+		// Align prefiltered alpha to the guide grid before neighborhood matching.
+		BRANCH
+		if (bPrefilteredAlpha)
+		{
+			ComposedColor.SetComponent(3, select(AlphaClassification.bHasFractionalAlpha, AlignAlphaToGuide(ComposedColor[3]), ComposedColor[3]));
+		}
+	#endif
+	return ComposedColor;
 #else
 	return ComposeTranslucency(SharpInput, Blur3x3(BlurInput));
 #endif
+}
+
+tsr_tensor_halfC ComposeTranslucencyForRejection(tsr_tensor_halfC OriginalOpaqueInput, tsr_tensor_half4 OriginalTranslucencyInput, tsr_tensor_bool bHasPixelAnimation)
+{
+	FAlphaClassification AlphaClassification;
+	return ComposeTranslucencyForRejection(OriginalOpaqueInput, OriginalTranslucencyInput, bHasPixelAnimation, /* out */ AlphaClassification);
 }
 
 
@@ -94,14 +156,23 @@ tsr_tensor_halfC RemovePerceptionAdd(tsr_tensor_halfC SrcColor, const float Sour
 	tsr_tensor_halfC Minus = tsr_tensor_halfC::Const(tsr_half(1.0)) - SrcColor;
 	tsr_tensor_halfC LDRToLinear = min(tsr_tensor_halfC::Const(tsr_half(SourcePerceptionAdd)) * rcp(Minus), tsr_tensor_halfC::Const(tsr_half(MaxHalfFloat)));
 
-	return SrcColor * LDRToLinear;
+	tsr_tensor_halfC LinearColor = SrcColor * LDRToLinear;
+	#if CONFIG_SCENE_COLOR_ALPHA
+		// Coverage is linear, not perceptual color.
+		LinearColor.SetComponent(3, SrcColor[3]);
+	#endif
+	return LinearColor;
 }
 
 CALL_SITE_DEBUGLOC
 tsr_tensor_halfC AddPerceptionAdd(tsr_tensor_halfC SrcColor, const float DestPerceptionAdd)
 {
-	SrcColor = SrcColor * rcp(SrcColor + tsr_tensor_halfC::Const(tsr_half(DestPerceptionAdd)));
-	return SrcColor;
+	tsr_tensor_halfC PerceptualColor = SrcColor * rcp(SrcColor + tsr_tensor_halfC::Const(tsr_half(DestPerceptionAdd)));
+	#if CONFIG_SCENE_COLOR_ALPHA
+		// Nonlinear accumulation would bias jittered fractional coverage.
+		PerceptualColor.SetComponent(3, SrcColor[3]);
+	#endif
+	return PerceptualColor;
 }
 
 
@@ -503,6 +574,9 @@ void MeasureRejection(
 	const bool bEnableHistoryControl,
 #endif
 	bool bEnableMoireError,
+#if CONFIG_PREFILTERED_ALPHA
+	tsr_tensor_bool bHasFractionalAlpha,
+#endif
 	out tsr_tensor_half OutRejectionBlendFinal,
 	out tsr_tensor_half OutRejectionClampBlend)
 {
@@ -561,6 +635,12 @@ void MeasureRejection(
 	}
 #endif
 
+	#if CONFIG_PREFILTERED_ALPHA
+		// Prefiltered input and guide alpha are already on the same sampling grid.
+		FilteredBoxMin.SetComponent(3, select(bHasFractionalAlpha, FilteredInput[3], FilteredBoxMin[3]));
+		FilteredBoxMax.SetComponent(3, select(bHasFractionalAlpha, FilteredInput[3], FilteredBoxMax[3]));
+	#endif
+
 	FilteredBoxMin = FilteredBoxMin - ClampError;
 	FilteredBoxMax = FilteredBoxMax + ClampError;
 		
@@ -585,6 +665,11 @@ void MeasureRejection(
 		{
 			MoireErrorSize.SetElement(ElementIndex, kMoireLumaToChannel * MoireError.GetElement(ElementIndex));
 		}
+		#endif
+
+		#if CONFIG_PREFILTERED_ALPHA
+			// Luminance flicker must not widen the bounds for prefiltered alpha.
+			MoireErrorSize.SetComponent(3, select(bHasFractionalAlpha, tsr_tensor_half::Const(tsr_half(0.0)), MoireErrorSize[3]));
 		#endif
 
 		tsr_tensor_halfC StableFilteredBoxMin = min(FilteredBoxMin, FilteredBoxMax - MoireErrorSize);
@@ -613,6 +698,10 @@ void MeasureRejection(
 				// Apply the moire error on each individual channel based on how much they need to clamp.
 				MoireErrorSize.SetElement(ElementIndex, ClampedEnergyAmount * ((FilteringWeight * tsr_half(3.0)) * MoireError.GetElement(ElementIndex)));
 			}
+			#if CONFIG_PREFILTERED_ALPHA
+				// Keep luminance flicker out of the prefiltered alpha rejection denominator.
+				MoireErrorSize.SetComponent(3, select(bHasFractionalAlpha, tsr_tensor_half::Const(tsr_half(0.0)), MoireErrorSize[3]));
+			#endif
 			BoxSize = max(BoxSize, MoireErrorSize);
 		}
 	}

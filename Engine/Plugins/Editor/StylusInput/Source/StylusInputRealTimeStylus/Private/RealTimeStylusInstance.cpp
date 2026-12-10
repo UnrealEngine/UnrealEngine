@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RealTimeStylusInstance.h"
 
@@ -33,7 +34,7 @@ namespace UE::StylusInput::RealTimeStylus
 		{
 			LogError(LOG_PREAMBLE, "Could not create RealTimeStylus COM object instance!");
 		}
-		RealTimeStylus = static_cast<IRealTimeStylus*>(OutInstance);
+		RealTimeStylus.Attach(static_cast<IRealTimeStylus*>(OutInstance));
 
 		if (RealTimeStylus.IsValid())
 		{
@@ -75,9 +76,23 @@ namespace UE::StylusInput::RealTimeStylus
 	{
 		if (RealTimeStylus.IsValid())
 		{
-			RealTimeStylus->RemoveAllStylusAsyncPlugins();
-			RealTimeStylus->RemoveAllStylusSyncPlugins();
+			if (Failed(RealTimeStylus->put_Enabled(::Windows::FALSE), LOG_PREAMBLE))
+			{
+				LogWarning(LOG_PREAMBLE, "Could not disable RealTimeStylus interface before releasing it.");
+			}
+
+			if (Failed(RealTimeStylus->RemoveAllStylusAsyncPlugins(), LOG_PREAMBLE))
+			{
+				LogWarning(LOG_PREAMBLE, "Could not remove game thread stylus input plugins.");
+			}
+
+			if (Failed(RealTimeStylus->RemoveAllStylusSyncPlugins(), LOG_PREAMBLE))
+			{
+				LogWarning(LOG_PREAMBLE, "Could not remove asynchronous stylus input plugins.");
+			}
 		}
+
+		LogVerbose(LOG_PREAMBLE, FString::Format(TEXT("Destroying RealTimeStylus instance {0}."), {ID}));
 	}
 
 	bool FRealTimeStylusInstance::AddEventHandler(IStylusInputEventHandler* EventHandler, const EEventHandlerThread Thread)

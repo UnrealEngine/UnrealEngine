@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,7 +40,7 @@ struct FDefaultLink
 class FBaseline
 {
 public:
-	FBaseline(const void* Default) : Ptr(reinterpret_cast<uint64>(Default)) {}
+	explicit FBaseline(const void* Default) : Ptr(reinterpret_cast<uint64>(Default)) {}
 	PLAINPROPS_API FBaseline(FDefaultLink* Chain UE_LIFETIMEBOUND, int32 Num);
 
 	const void*				Get() const;	// Get default instance for current type
@@ -58,7 +59,6 @@ private:
 [[nodiscard]] PLAINPROPS_API FBuiltStruct*	SaveStructDeltaIfDiff(const void* Struct, FBaseline Base, FBindId BindId, const FSaveContext& Context);
 [[nodiscard]] PLAINPROPS_API FBuiltRange*	SaveRange(const void* Range, FRangeMemberBinding Member, const FSaveContext& Ctx);
 [[nodiscard]] PLAINPROPS_API FBuiltRange*	SaveLeafRange(const void* Range, const ILeafRangeBinding& Binding, FUnpackedLeafType Leaf, const FSaveContext& Ctx);
-[[nodiscard]] PLAINPROPS_API FBuiltRange*	SaveStructRange(TConstArrayView<FBuiltStruct*> Structs, const FSaveContext& Ctx);
 
 PLAINPROPS_API void							SaveSuper(FMemberBuilder& Out, const void* Super, FBindId SuperId, const FSaveContext& Ctx);
 // Save Super if any members differ from SuperBase

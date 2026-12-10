@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -69,6 +70,12 @@ public:
 	}
 
 	void OnBlueprintClassModified(UBlueprint* TargetBlueprint);
+
+	/** The name of the property that holds which output pins are shown. */
+	static FName GetShowPinForPropertiesPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(UK2Node_GetClassDefaults, ShowPinForProperties);
+	}
 
 protected:
 	/**

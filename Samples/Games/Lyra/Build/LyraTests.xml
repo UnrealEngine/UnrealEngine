@@ -38,6 +38,7 @@
 	<Option Name="RunInterruptedCookByTheBookTest" DefaultValue="$(RunAllCookTests)" Description="To run interrupted cook by the book test without launching a client, no map needed"/>
 	<Option Name="RunCookSinglePackageByTheBookTest" DefaultValue="$(RunAllCookTests)" Description="To run the cook by the book test with cooksinglepackagenorefs parameter, it is required to specify a map name and the WorldPartitionMap parameter if a map is WorldPartition"/>
 	<Option Name="RunIncrementalCookByTheBookTest" DefaultValue="$(RunAllCookTests)" Description="To run the incremental cook by the book test"/>
+	<Option Name="RunCookByTheBookZenAsCosTest" DefaultValue="$(RunAllCookTests)" Description="To run the cook by the book using the Zen store as a Cooked Output Store"/>
 	<Option Name="RunProjectTests" DefaultValue="false" Description="To run all tests under the Project Group"/>
 	<Option Name="RunAllGameTests" DefaultValue="false" Description="To run all Game tests"/>
 	<Option Name="RunEliminationTest" DefaultValue="$(RunAllGameTests)" Description="To run Elimination Game test"/>
@@ -79,6 +80,7 @@
 	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.CookSinglePackageByTheBook(Map=L_Expanse, WorldPartitionMap)" If="$(RunCookSinglePackageByTheBookTest)" />
 	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.CookSinglePackageByTheBook(Map=L_ShooterGym)" If="$(RunCookSinglePackageByTheBookTest)" />
 	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.IncrementalCookByTheBook(Map=L_Expanse)" If="$(RunIncrementalCookByTheBookTest)" />
+	<Property Name="CookerTestList" Value="$(CookerTestList)+UE.CookByTheBookZenAsCos" If="$(RunCookByTheBookZenAsCosTest)" />
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+$(CookerTestList)" />
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+LyraTest.StartElimination" If="$(RunEliminationTest)" />
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.TargetAutomation(RunTest=Group:Project)" If="$(RunProjectTests) Or $(RunAllGameTests)" />
@@ -236,9 +238,21 @@
 
 	<Do If="!$(SkipUpdateAuditCollections) and ContainsItem('$(TargetPlatforms)', 'Win64', '+')">
 		<Agent Name="UpdateAuditCollections" Type="Win64">
-			<Node Name="$(ProjectName) UpdateAuditCollections" After="$(PreNodeName)Stage Win64" Produces="#AuditInCookCollection">
+			<!-- When publishing cloud artifacts the staged files aren't copied to the network share, so wait on the cloud staged publish instead of the plain stage. -->
+			<Property Name="AuditManifestSource" Value="$(PreNodeName)Stage Win64" />
+			<Property Name="AuditManifestSource" Value="$(PreNodeName)Publish Staged Win64 (Cloud)" If="$(PublishCloudArtifacts)" />
+			<Node Name="$(ProjectName) UpdateAuditCollections" After="$(AuditManifestSource)" Produces="#AuditInCookCollection">
 				<Property Name="UpdateAuditCollectionsArgs" Value="" />
-				<Copy Files="Manifest_UFSFiles_Win64.txt" From="$(NetworkOutputDirectory)/Windows/Staged" To="$(RootDir)/Engine/Programs/AutomationTool/Saved"/>
+				<Switch>
+					<!-- Retrieve just the manifest from the staged cloud artifact instead of copying it from the network share. -->
+					<Case If="$(PublishCloudArtifacts)">
+						<RetrieveCloudArtifact Name="$(ProjectName)-Win64-Staged" Type="staged-build" OutputDir="$(ProjectOutputDirectory)/AuditManifest" Project="$(TargetProject)" Platform="Windows" Include="Manifest_UFSFiles_Win64.txt" />
+						<Copy Files="Manifest_UFSFiles_Win64.txt" From="$(ProjectOutputDirectory)/AuditManifest" To="$(RootDir)/Engine/Programs/AutomationTool/Saved"/>
+					</Case>
+					<Default>
+						<Copy Files="Manifest_UFSFiles_Win64.txt" From="$(NetworkOutputDirectory)/Windows/Staged" To="$(RootDir)/Engine/Programs/AutomationTool/Saved"/>
+					</Default>
+				</Switch>
 				<Command Name="Lyra_UpdateAuditCollections" Arguments="$(UpdateAuditCollectionsArgs)"/>
 				<Tag Files="$(RootDir)/$(ProjectPath)/Content/Collections/Audit_InCook.collection" With="#AuditInCookCollection"/>
 			</Node>

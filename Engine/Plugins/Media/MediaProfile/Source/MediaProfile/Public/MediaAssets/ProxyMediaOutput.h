@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,17 +7,19 @@
 
 #include "ProxyMediaOutput.generated.h"
 
+#define UE_API MEDIAPROFILE_API
+
 
 /**
  * A media output that redirect to another media output.
  */
-UCLASS(BlueprintType)
-class MEDIAPROFILE_API UProxyMediaOutput
+UCLASS(MinimalAPI, BlueprintType)
+class UProxyMediaOutput
 	: public UMediaOutput
 {
 	GENERATED_BODY()
 
-	UProxyMediaOutput();
+	UE_API UProxyMediaOutput();
 
 private:
 
@@ -35,14 +38,15 @@ public:
 	 *
 	 * @return The media output, or nullptr if not set.
 	 */
-	UMediaOutput* GetMediaOutput() const;
+	UE_API UMediaOutput* GetMediaOutput() const;
 
 	/**
 	 * Get the last element of the media output chain that is not a proxy media output.
 	 *
 	 * @return The media output, or nullptr if not set.
 	 */
-	UMediaOutput* GetLeafMediaOutput() const;
+	UFUNCTION(BlueprintPure, Category = "Media Proxy")
+	UE_API UMediaOutput* GetLeafMediaOutput() const;
 
 	/**
 	 * Is the media proxy has a valid proxy.
@@ -50,14 +54,14 @@ public:
 	 * @return true if the proxy is valid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media Proxy")
-	bool IsProxyValid() const;
+	UE_API bool IsProxyValid() const;
 
 	/**
 	 * Set the dynamic media output proxy.
 	 *
 	 * @param InProxy The proxy to use.
 	 */
-	void SetDynamicMediaOutput(UMediaOutput* InProxy);
+	UE_API void SetDynamicMediaOutput(UMediaOutput* InProxy);
 
 
 #if WITH_EDITOR
@@ -66,25 +70,25 @@ public:
 	 *
 	 * @param InProxy The proxy to use.
 	 */
-	void SetMediaOutput(UMediaOutput* InProxy);
+	UE_API void SetMediaOutput(UMediaOutput* InProxy);
 #endif
 
 public:
 
 	//~ UMediaOutput interface
-	virtual bool Validate(FString& OutFailureReason) const override;
-	virtual FIntPoint GetRequestedSize() const override;
-	virtual EPixelFormat GetRequestedPixelFormat() const override;
-	virtual EMediaCaptureConversionOperation GetConversionOperation(EMediaCaptureSourceType InSourceType) const override;
+	UE_API virtual bool Validate(FString& OutFailureReason) const override;
+	UE_API virtual FIntPoint GetRequestedSize() const override;
+	UE_API virtual EPixelFormat GetRequestedPixelFormat() const override;
+	UE_API virtual EMediaCaptureConversionOperation GetConversionOperation(EMediaCaptureSourceType InSourceType) const override;
 
 #if WITH_EDITOR
-	virtual FString GetDescriptionString() const override;
-	virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
+	UE_API virtual FString GetDescriptionString() const override;
+	UE_API virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
 #endif //WITH_EDITOR
 	
 protected:
 
-	virtual UMediaCapture* CreateMediaCaptureImpl() override;
+	UE_API virtual UMediaCapture* CreateMediaCaptureImpl() override;
 
 private:
 
@@ -96,3 +100,5 @@ private:
 	mutable bool bGetInfoElementsGuard;
 	mutable bool bCreateMediaCaptureImplGuard;
 };
+
+#undef UE_API

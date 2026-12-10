@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MallocMimalloc.cpp: MiMalloc
@@ -96,6 +97,10 @@ namespace UE::Mimalloc
 
 FMallocMimalloc::FMallocMimalloc()
 {
+	// It is critical that mi_process_init is called prior to FPlatformMemory::MiMallocInit.  There is 
+	// no locking when setting the virtual allocation function pointers so by invoking mi_process_init 
+	// here, we eliminate the chance of a race condition.
+	mi_process_init();
 	FPlatformMemory::MiMallocInit();
 
 	UE::Mimalloc::ApplyMemoryResetDelayChange();

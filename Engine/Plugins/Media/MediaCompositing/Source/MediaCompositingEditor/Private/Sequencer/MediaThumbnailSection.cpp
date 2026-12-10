@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/MediaThumbnailSection.h"
 
@@ -815,7 +816,7 @@ void FMediaThumbnailSection::CopyTexture(FSlateTextureRenderTarget2DResource* Re
 					GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 					GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-					FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+					FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 					TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 					TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
 

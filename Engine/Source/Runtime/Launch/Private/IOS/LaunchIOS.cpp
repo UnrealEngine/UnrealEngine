@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #import <UIKit/UIKit.h>
 
@@ -339,21 +340,7 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 
 #if !PLATFORM_TVOS
 	// reset badge count on launch
-	// Deprecated iOS17 - suppress warning if deployment target	> iOS17
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-	UNUserNotificationCenter* currentNotificationCenter = [UNUserNotificationCenter currentNotificationCenter];
-	if([currentNotificationCenter respondsToSelector:@selector(setBadgeCount:withCompletionHandler:)])
-	{
-		[currentNotificationCenter setBadgeCount:0 withCompletionHandler:nil];
-	}
-	else
-	{
-		// Setting applicationIconBadgeNumber to 0 also deletes all pending notifications from the Notification Center. Setting it to -1 
-		// clears the badge count but doesn't delete pending notifications. This is an unofficial workaround and behaviour isn't documented.
-		Application.applicationIconBadgeNumber = -1;
-	}
-#pragma clang diagnostic pop
+	[[UNUserNotificationCenter currentNotificationCenter] setBadgeCount:0 withCompletionHandler:nil];
 #endif
 	
 #endif
@@ -362,6 +349,8 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 static void MainThreadInit()
 {
 	FTaskTagScope::SetTagNone();
+
+	[[IOSAppDelegate GetDelegate] CacheScreenProperties];
 	
 	// SwiftUI apps handle this differently
 #if !UE_USE_SWIFT_UI_MAIN
@@ -374,7 +363,7 @@ static void MainThreadInit()
 	// prior to creating any framebuffers
 	CGRect MainFrame = [[UIScreen mainScreen] bounds];
 
-#if UE_IOS_SCENE_LIFECYCLE && !PLATFORM_TVOS
+#if !PLATFORM_TVOS
 	// In scene-based apps, +[UIScreen mainScreen].bounds is unreliable - it can keep
 	// reporting portrait dimensions even when the scene is landscape. The scene's own
 	// coordinateSpace.bounds is documented to always reflect the current orientation, so
@@ -391,12 +380,9 @@ static void MainThreadInit()
 		}
 	}
 	
-	// Seed FIOSApplication::CachedOrientation so the upcoming RebuildDisplayMetrics call
-	// in FAppEntry::PlatformInit (which runs before the post-init didRotate: dispatch on
-	// the main queue) doesn't transpose GetScreenRect into portrait. Without this, the
-	// system resolution change request is fired at portrait dims, the MetalViewport is
-	// created portrait, and the Metal drawable is locked to portrait until the user
-	// triggers an orientation change.
+	// Seed FIOSApplication::CachedOrientation from the scene: the MetalViewport created in
+	// FAppEntry::PlatformInit and the motion input mapping read it before the post-init
+	// SyncToSceneGeometry dispatch on the main queue reaches the first OrientationChanged.
 	if (AppDelegate.InterfaceOrientation != UIInterfaceOrientationUnknown)
 	{
 		FIOSApplication::CachedOrientation = AppDelegate.InterfaceOrientation;
@@ -492,8 +478,12 @@ void FAppEntry::PlatformInit()
 	dispatch_async(dispatch_get_main_queue(), ^{
 		AppDelegate.bPlatformInit = true;
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-		// Update rotation state now the game thread and taskgraph are ready
-		[AppDelegate didRotate:nil];
+		// Adopt whatever geometry the scene reached while the engine started. When nothing changed the safe area insets
+		// still have to be read, as nothing else reaches CacheDisplayMetrics before the first real change.
+		if (![AppDelegate SyncToSceneGeometry])
+		{
+			FIOSApplication::UpdateSafeZoneAfterRotation();
+		}
 #endif
 	});
 }

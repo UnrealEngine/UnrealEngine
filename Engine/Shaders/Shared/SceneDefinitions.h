@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*================================================================================================
 !!!! Changing this file requires recompilation of the engine !!!
@@ -34,7 +35,7 @@
 #define PRIMITIVE_SCENE_DATA_FLAG_USE_SINGLE_SAMPLE_SHADOW_SL				0x2
 #define PRIMITIVE_SCENE_DATA_FLAG_USE_VOLUMETRIC_LM_SHADOW_SL				0x4
 #define PRIMITIVE_SCENE_DATA_FLAG_DECAL_RECEIVER							0x8
-#define PRIMITIVE_SCENE_DATA_FLAG_UNUSED_1									0x10
+#define PRIMITIVE_SCENE_DATA_FLAG_CAST_FAR_SHADOW							0x10
 #define PRIMITIVE_SCENE_DATA_FLAG_OUTPUT_VELOCITY							0x20
 #define PRIMITIVE_SCENE_DATA_FLAG_DETERMINANT_SIGN							0x40
 #define PRIMITIVE_SCENE_DATA_FLAG_HAS_RAY_TRACING_REPRESENTATION			0x80
@@ -115,7 +116,7 @@
 )
 
 // Specific to "UniformView" rendering path
-#define BATCHED_PRIMITIVE_DATA_STRIDE 512u
+#define BATCHED_PRIMITIVE_DATA_STRIDE 256u
 #define BATCHED_INSTANCE_DATA_STRIDE 256u
 #define BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4 (BATCHED_PRIMITIVE_DATA_STRIDE/16u)
 #define BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 (BATCHED_INSTANCE_DATA_STRIDE/16u)

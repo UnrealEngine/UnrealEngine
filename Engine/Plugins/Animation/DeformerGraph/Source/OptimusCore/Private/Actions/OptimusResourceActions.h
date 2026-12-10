@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@
 #include "OptimusResourceActions.generated.h"
 
 
+class UOptimusComponentSourceBinding;
 class UOptimusDeformer;
 class UOptimusResourceDescription;
 
@@ -172,4 +174,39 @@ private:
 
 	// The data type of the resource
 	FOptimusDataDomain OldDataDomain;
+};
+
+
+USTRUCT()
+struct FOptimusResourceAction_SetComponentBinding :
+	public FOptimusAction
+{
+	GENERATED_BODY()
+
+public:
+	FOptimusResourceAction_SetComponentBinding() = default;
+
+	FOptimusResourceAction_SetComponentBinding(
+		UOptimusResourceDescription* InResource,
+		UOptimusComponentSourceBinding* InComponentBinding
+		);
+
+protected:
+	bool Do(IOptimusPathResolver* InRoot) override;
+	bool Undo(IOptimusPathResolver* InRoot) override;
+
+private:
+	bool SetComponentBinding(
+		IOptimusPathResolver* InRoot,
+		FName InBindingName
+		) const;
+
+	// The name of the resource to update.
+	FName ResourceName;
+
+	// The binding to give the resource, used when running Do.
+	FName NewBindingName;
+
+	// The binding the resource had, used when running Undo.
+	FName OldBindingName;
 };

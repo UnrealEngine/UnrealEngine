@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 // Experimental - DO NOT USE
@@ -14,6 +15,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/Function.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVersePathRegistry, Log, All);
 
@@ -25,19 +27,6 @@ class FVersePathRegistryTestsBase;
 namespace UE::VersePathRegistry
 {
 class FRegistryBuilder;
-
-enum class UE_INTERNAL EAccess : uint8
-{
-	EpicInternal = 0,
-	Scoped,
-	Private,
-	Protected,
-	Internal,
-	Public,
-
-	Count
-};
-ASSETREGISTRY_API const TCHAR* LexToString(EAccess Access);
 
 enum class UE_INTERNAL EPathKind : uint8
 {
@@ -108,9 +97,9 @@ struct UE_INTERNAL FPathData
 		FPathHandle TypeAliasTarget;
 	};
 	EPathKind Kind = EPathKind::Unknown;
-	EAccess ReadAccess = EAccess::Private;
-	EAccess WriteAccess = EAccess::Private;
-	EAccess ConstructorAccess = EAccess::Private;
+	EVerseAccessLevel ReadAccess = EVerseAccessLevel::Private;
+	EVerseAccessLevel WriteAccess = EVerseAccessLevel::Private;
+	EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Private;
 	EFlags Flags = EFlags::None;
 
 	[[nodiscard]] bool IsVar() const;
@@ -385,9 +374,9 @@ public:
 		FString Path;
 		FString Parent;
 		EPathKind Kind = EPathKind::Unknown;
-		EAccess ReadAccess = EAccess::Private;
-		EAccess WriteAccess = EAccess::Private;
-		EAccess ConstructorAccess = EAccess::Private;
+		EVerseAccessLevel ReadAccess = EVerseAccessLevel::Private;
+		EVerseAccessLevel WriteAccess = EVerseAccessLevel::Private;
+		EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Private;
 		TArray<FString> ReadScopeAccessPaths;
 		TArray<FString> WriteScopeAccessPaths;
 		TArray<FString> ConstructorScopeAccessPaths;

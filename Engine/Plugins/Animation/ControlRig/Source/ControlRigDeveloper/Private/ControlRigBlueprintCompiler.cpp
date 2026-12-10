@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigBlueprintCompiler.h"
 #include "ControlRig.h"
@@ -77,6 +78,26 @@ void FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject(UObjec
 
 		ControlRig->DrawContainer = ControlRigBlueprint->URigVMBlueprint::GetDrawContainer();
 		ControlRig->Influences = ControlRigBlueprint->Influences;
+
+		// Update the ExposedConnectors, which is a cache of the hierarchy's connector elements
+		if (ControlRigBlueprint->IsControlRigModule())
+		{
+			FRigModuleSettings& ModuleSettings = ControlRigBlueprint->GetRigModuleSettings();
+			ModuleSettings.ExposedConnectors.Reset();
+			ControlRigBlueprint->Hierarchy->ForEach<FRigConnectorElement>(
+				[&ModuleSettings, ControlRigBlueprint](const FRigConnectorElement* ConnectorElement) -> bool
+				{
+					const FRigElementKey ConnectorKey = ConnectorElement->GetKey().ConvertToModuleNameFormat(
+						&ControlRigBlueprint->GetModularRigModel().PreviousModulePaths);
+
+					FRigModuleConnector ExposedConnector;
+					ExposedConnector.Name = ConnectorKey.Name.ToString();
+					ExposedConnector.Settings = ConnectorElement->Settings;
+					ModuleSettings.ExposedConnectors.Add(ExposedConnector);
+					return true;
+				});
+		}
+
 		ControlRig->RigModuleSettings = ControlRigBlueprint->RigModuleSettings;
 	}
 }

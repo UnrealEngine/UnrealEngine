@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDatabaseFrameRanges.h"
 
@@ -8,6 +9,7 @@
 #include "LearningFrameSet.h"
 #include "LearningFrameRangeSet.h"
 
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "UObject/Package.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
@@ -230,6 +232,13 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify);
 
+	return MakeFramesFromAnimNotifyWithPredicate(Database, FrameRanges, Notify, [](const UAnimNotify*) { return true; });
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyWithPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify, const TFunctionRef<bool(const UAnimNotify* Notify)> Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyWithPredicate);
+
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotify: Database is nullptr.");
@@ -275,7 +284,7 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 		FramesToAdd.Reset();
 		for (const FAnimNotifyEventReference& AnimNotifyRef : SortedReferences)
 		{
-			if (AnimNotifyRef.GetNotify()->Notify && AnimNotifyRef.GetNotify()->Notify->IsA(Notify))
+			if (AnimNotifyRef.GetNotify()->Notify && AnimNotifyRef.GetNotify()->Notify->IsA(Notify) && Predicate(AnimNotifyRef.GetNotify()->Notify.Get()))
 			{
 				const int32 AnimNotifyStart = FMath::Clamp(
 					FMath::RoundToInt(AnimNotifyRef.GetNotify()->GetTime() * Database->GetFrameRate().AsDecimal()),
@@ -291,7 +300,7 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 					{
 						FramesToAdd.Add(AnimNotifyStart);
 					}
-					
+
 					PreviousFramesTime = AnimNotifyStart;
 				}
 			}
@@ -301,6 +310,20 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 	}
 
 	return Out;
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyWithDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify, const FAnimDatabaseAnimNotifyPredicate Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyWithDelegate);
+
+	if (!Predicate.IsBound())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotifyWithDelegate: Predicate is not bound.");
+		return FAnimDatabaseFrames();
+	}
+
+	return MakeFramesFromAnimNotifyWithPredicate(Database, FrameRanges, Notify,
+		[&Predicate](const UAnimNotify* AnimNotify) { return Predicate.Execute(AnimNotify); });
 }
 
 FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrack(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName TrackName)
@@ -632,6 +655,27 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifyArrayVie
 	return FramesUnionFromArrayView(Frames);
 }
 
+FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromSequenceAndFrame(const UAnimDatabase* Database, const int32 SequenceIdx, const int32 Frame)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromSequenceAndFrame: Database is nullptr.");
+		return FAnimDatabaseFrames();
+	}
+
+	if (SequenceIdx == INDEX_NONE || SequenceIdx < 0 || SequenceIdx >= Database->GetSequenceNum())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromSequenceAndFrame: Invalid Sequence Index.");
+		return FAnimDatabaseFrames();
+	}
+
+	FAnimDatabaseFrames Out = MakeEmptyFrames();
+	Out.FrameSet->AddEntry(SequenceIdx,
+		{ (int32)FMath::Clamp(Frame, 0, FMath::Max(Database->GetSequenceFrameNum(SequenceIdx), 1) - 1) });
+
+	return Out;
+}
+
 FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromSequenceAndTime(const UAnimDatabase* Database, const int32 SequenceIdx, const float Time)
 {
 	if (!Database)
@@ -640,19 +684,7 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromSequenceAndTime(co
 		return FAnimDatabaseFrames();
 	}
 
-	if (SequenceIdx == INDEX_NONE || SequenceIdx < 0 || SequenceIdx >= Database->GetSequenceNum())
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromSequenceAndTime: Invalid Sequence Index.");
-		return FAnimDatabaseFrames();
-	}
-
-	FAnimDatabaseFrames Out = MakeEmptyFrames();
-	Out.FrameSet->AddEntry(SequenceIdx,
-		{ (int32)FMath::Clamp(
-			FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()),
-			0, FMath::Max(Database->GetSequenceFrameNum(SequenceIdx), 1) - 1) });
-
-	return Out;
+	return MakeFramesFromSequenceAndFrame(Database, SequenceIdx, FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()));
 }
 
 FAnimDatabaseFrames UAnimDatabaseFramesLibrary::FramesNone()
@@ -964,6 +996,11 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimSequences::MakeFra
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequences(Database, FrameRanges, AnimSequences);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimSequenceSubsequence::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequenceSubsequence(Database, FrameRanges, AnimSequence, StartTime, EndTime);
+}
+
 FAnimDatabaseFrames UAnimDatabaseFramesFunction_AnimNotify::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(Database, FrameRanges, AnimNotify);
@@ -987,6 +1024,11 @@ FAnimDatabaseFrames UAnimDatabaseFramesFunction_FrameRangeStarts::MakeFrames_Imp
 FAnimDatabaseFrames UAnimDatabaseFramesFunction_FrameRangeEnds::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesEnds(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function));
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesFunction_FrameRangeCenters::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesCenters(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function));
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges()
@@ -1330,6 +1372,82 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromLoo
 	return Out;
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrameRate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFrameRate& FrameRate)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromFrameRate: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromFrameRate: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+		{
+			if (AnimSequence->GetSamplingFrameRate().IsMultipleOf(FrameRate) && AnimSequence->GetSamplingFrameRate().IsFactorOf(FrameRate))
+			{
+				Out.FrameRangeSet->AddEntry(
+					SequenceIdx,
+					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
+			}
+		}
+	}
+
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotFrameRate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFrameRate& FrameRate)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromNotFrameRate: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromNotFrameRate: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+		{
+			if (!AnimSequence->GetSamplingFrameRate().IsMultipleOf(FrameRate) || !AnimSequence->GetSamplingFrameRate().IsFactorOf(FrameRate))
+			{
+				Out.FrameRangeSet->AddEntry(
+					SequenceIdx,
+					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
+			}
+		}
+	}
+
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSequenceIndex(const UAnimDatabase* Database, const int32 SequenceIdx)
 {
 	if (!Database)
@@ -1380,21 +1498,18 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 	const int32 UnmirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, false);
 	const int32 MirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, true);
 
-	const bool bContainsUnmirrored = FrameRanges.FrameRangeSet->FindSequenceEntry(UnmirroredSequenceIdx) != INDEX_NONE;
-	const bool bContainsMirrored = FrameRanges.FrameRangeSet->FindSequenceEntry(MirroredSequenceIdx) != INDEX_NONE;
-
-	if (bContainsUnmirrored && bContainsMirrored)
+	if (UnmirroredSequenceIdx != INDEX_NONE && MirroredSequenceIdx != INDEX_NONE)
 	{
 		return FrameRangesUnionFromArrayView({
 			MakeFrameRangesFromSequenceIndex(Database, UnmirroredSequenceIdx),
 			MakeFrameRangesFromSequenceIndex(Database, MirroredSequenceIdx)
 			});
 	}
-	else if (bContainsUnmirrored)
+	else if (UnmirroredSequenceIdx != INDEX_NONE)
 	{
 		return MakeFrameRangesFromSequenceIndex(Database, UnmirroredSequenceIdx);
 	}
-	else if (bContainsMirrored)
+	else if (MirroredSequenceIdx != INDEX_NONE)
 	{
 		return MakeFrameRangesFromSequenceIndex(Database, MirroredSequenceIdx);
 	}
@@ -1422,6 +1537,62 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 	return FrameRangesUnionFromArrayView(FrameRangesSet);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequenceSubsequence(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* AnimSequence, const float StartTime, const float EndTime)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimSequenceSubsequence: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimSequenceSubsequence: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!AnimSequence)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimSequenceSubsequence: Could not make FrameRanges from Null AnimSequence.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (EndTime < StartTime)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimSequenceSubsequence: EndTime is before StartTime.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const float FrameRate = Database->GetFrameRate().AsDecimal();
+
+	const int32 RangeStart = FMath::RoundToInt(StartTime * FrameRate);
+	const int32 RangeEnd = FMath::RoundToInt(EndTime * FrameRate);
+	const int32 RangeLength = RangeEnd - RangeStart;
+
+	const int32 UnmirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, false);
+	const int32 MirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, true);
+
+	if (UnmirroredSequenceIdx != INDEX_NONE && MirroredSequenceIdx != INDEX_NONE)
+	{
+		return FrameRangesUnionFromArrayView({
+			MakeFrameRangesFromSequenceRange(Database, UnmirroredSequenceIdx, RangeStart, RangeLength),
+			MakeFrameRangesFromSequenceRange(Database, MirroredSequenceIdx, RangeStart, RangeLength)
+			});
+	}
+	else if (UnmirroredSequenceIdx != INDEX_NONE)
+	{
+		return MakeFrameRangesFromSequenceRange(Database, UnmirroredSequenceIdx, RangeStart, RangeLength);
+	}
+	else if (MirroredSequenceIdx != INDEX_NONE)
+	{
+		return MakeFrameRangesFromSequenceRange(Database, MirroredSequenceIdx, RangeStart, RangeLength);
+	}
+	else
+	{
+		return MakeEmptyFrameRanges();
+	}
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSequenceRange(const UAnimDatabase* Database, const int32 SequenceIdx, const int32 RangeStart, const int32 RangeLength)
 {
 	if (!Database)
@@ -1443,15 +1614,21 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSeq
 	}
 
 	const int32 SequenceLength = Database->GetSequenceFrameNum(SequenceIdx);
-
-	if (RangeStart < 0 || RangeStart + RangeLength > SequenceLength)
+	if (SequenceLength < 1)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromSequenceRange: Invalid range for given sequence.");
-		return FAnimDatabaseFrameRanges();
+		return MakeEmptyFrameRanges();
+	}
+
+	const int32 ClampedRangeStart = FMath::Clamp(RangeStart, 0, SequenceLength);
+	const int32 ClampedRangeEnd = FMath::Clamp(RangeStart + RangeLength, 0, SequenceLength);
+	const int32 ClampedRangeLength = ClampedRangeEnd - ClampedRangeStart;
+	if (ClampedRangeLength < 1)
+	{
+		return MakeEmptyFrameRanges();
 	}
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-	Out.FrameRangeSet->AddEntry(SequenceIdx, { RangeStart }, { RangeLength });
+	Out.FrameRangeSet->AddEntry(SequenceIdx, { ClampedRangeStart }, { ClampedRangeLength });
 	Out.FrameRangeSet->Check();
 	return Out;
 }
@@ -1461,17 +1638,17 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 	return MakeFrameRangesFromAssetNameStringView(Database, FrameRanges, AssetName);
 }
 
-FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView AssetName)
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameFromPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<bool(const FString& AssetName)> Predicate)
 {
 	if (!Database)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameStringView: Database is nullptr.");
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameFromPredicate: Database is nullptr.");
 		return FAnimDatabaseFrameRanges();
 	}
 
 	if (!FrameRanges.IsValid())
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameStringView: Invalid FrameRanges Object.");
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameFromPredicate: Invalid FrameRanges Object.");
 		return FAnimDatabaseFrameRanges();
 	}
 
@@ -1485,7 +1662,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
 		{
-			if (AnimSequence->GetName() == AssetName)
+			if (Predicate(AnimSequence->GetName()))
 			{
 				Out.FrameRangeSet->AddEntry(
 					SequenceIdx,
@@ -1497,6 +1674,26 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 	Out.FrameRangeSet->Check();
 	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameFromDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseStringPredicate Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameFromDelegate);
+
+	if (!Predicate.IsBound())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameFromDelegate: Predicate is not bound.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[&Predicate](const FString& AssetName) { return Predicate.Execute(AssetName); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView AssetName)
+{
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[AssetName](const FString& InAssetName) { return InAssetName == AssetName; });
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameStartsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Prefix)
@@ -1506,40 +1703,8 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameStartsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Prefix)
 {
-	if (!Database)
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameStartsWithStringView: Database is nullptr.");
-		return FAnimDatabaseFrameRanges();
-	}
-
-	if (!FrameRanges.IsValid())
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameStartsWithStringView: Invalid FrameRanges Object.");
-		return FAnimDatabaseFrameRanges();
-	}
-
-	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-
-	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
-
-	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
-	{
-		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
-
-		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
-		{
-			if (AnimSequence->GetName().StartsWith(Prefix))
-			{
-				Out.FrameRangeSet->AddEntry(
-					SequenceIdx,
-					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
-					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
-			}
-		}
-	}
-
-	Out.FrameRangeSet->Check();
-	return Out;
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[Prefix](const FString& AssetName) { return AssetName.StartsWith(Prefix); });
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameEndsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Suffix)
@@ -1549,40 +1714,8 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameEndsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Suffix)
 {
-	if (!Database)
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameEndsWithStringView: Database is nullptr.");
-		return FAnimDatabaseFrameRanges();
-	}
-
-	if (!FrameRanges.IsValid())
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameEndsWithStringView: Invalid FrameRanges Object.");
-		return FAnimDatabaseFrameRanges();
-	}
-
-	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-
-	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
-
-	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
-	{
-		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
-
-		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
-		{
-			if (AnimSequence->GetName().EndsWith(Suffix))
-			{
-				Out.FrameRangeSet->AddEntry(
-					SequenceIdx,
-					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
-					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
-			}
-		}
-	}
-
-	Out.FrameRangeSet->Check();
-	return Out;
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[Suffix](const FString& AssetName) { return AssetName.EndsWith(Suffix); });
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameContains(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Substring)
@@ -1592,40 +1725,8 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameContainsStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Substring)
 {
-	if (!Database)
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameContainsStringView: Database is nullptr.");
-		return FAnimDatabaseFrameRanges();
-	}
-
-	if (!FrameRanges.IsValid())
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameEndsWithStringView: Invalid FrameRanges Object.");
-		return FAnimDatabaseFrameRanges();
-	}
-
-	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-
-	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
-
-	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
-	{
-		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
-
-		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
-		{
-			if (Substring.IsEmpty() || AnimSequence->GetName().Contains(Substring))
-			{
-				Out.FrameRangeSet->AddEntry(
-					SequenceIdx,
-					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
-					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
-			}
-		}
-	}
-
-	Out.FrameRangeSet->Check();
-	return Out;
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[Substring](const FString& AssetName) { return Substring.IsEmpty() || AssetName.Contains(Substring); });
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameStartsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Prefixes)
@@ -1635,15 +1736,20 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameStartsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Prefixes)
 {
-	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<64>> FrameRangesSet;
-	FrameRangesSet.Reserve(Prefixes.Num());
+	// Tested in a single pass over the database rather than by unioning the ranges of each prefix in turn
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[Prefixes](const FString& AssetName)
+		{
+			for (const FString& Prefix : Prefixes)
+			{
+				if (AssetName.StartsWith(Prefix))
+				{
+					return true;
+				}
+			}
 
-	for (const FString& Prefix : Prefixes)
-	{
-		FrameRangesSet.Add(MakeFrameRangesFromAssetNameStartsWithStringView(Database, FrameRanges, Prefix));
-	}
-
-	return FrameRangesUnionFromArrayView(FrameRangesSet);
+			return false;
+		});
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameEndsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Suffixes)
@@ -1653,15 +1759,20 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameEndsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Suffixes)
 {
-	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<64>> FrameRangesSet;
-	FrameRangesSet.Reserve(Suffixes.Num());
+	// Tested in a single pass over the database rather than by unioning the ranges of each suffix in turn
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[Suffixes](const FString& AssetName)
+		{
+			for (const FString& Suffix : Suffixes)
+			{
+				if (AssetName.EndsWith(Suffix))
+				{
+					return true;
+				}
+			}
 
-	for (const FString& Suffix : Suffixes)
-	{
-		FrameRangesSet.Add(MakeFrameRangesFromAssetNameEndsWithStringView(Database, FrameRanges, Suffix));
-	}
-
-	return FrameRangesUnionFromArrayView(FrameRangesSet);
+			return false;
+		});
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameContainsOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Substrings)
@@ -1671,15 +1782,20 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameContainsOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Substrings)
 {
-	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<64>> FrameRangesSet;
-	FrameRangesSet.Reserve(Substrings.Num());
+	// Tested in a single pass over the database rather than by unioning the ranges of each substring in turn
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[Substrings](const FString& AssetName)
+		{
+			for (const FString& Substring : Substrings)
+			{
+				if (Substring.IsEmpty() || AssetName.Contains(Substring))
+				{
+					return true;
+				}
+			}
 
-	for (const FString& Substring : Substrings)
-	{
-		FrameRangesSet.Add(MakeFrameRangesFromAssetNameContainsStringView(Database, FrameRanges, Substring));
-	}
-
-	return FrameRangesUnionFromArrayView(FrameRangesSet);
+			return false;
+		});
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageContains(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Substring)
@@ -1687,17 +1803,44 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 	return MakeFrameRangesFromAssetPackageContainsStringView(Database, FrameRanges, Substring);
 }
 
-FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageContainsStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Substring)
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameSearch(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& SearchText)
+{
+	return MakeFrameRangesFromAssetNameSearchStringView(Database, FrameRanges, SearchText);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameSearchStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView SearchText)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameSearch);
+
+	// The evaluator the content browser search box uses, so asset names are searched with the same syntax here as
+	// they are there. BasicString mode keeps the quoting, boolean operators and sub-expressions but drops the
+	// Key=Value comparisons, which have nothing to compare against in a plain piece of text.
+	FTextFilterExpressionEvaluator Evaluator(ETextFilterExpressionEvaluatorMode::BasicString);
+	Evaluator.SetFilterText(FText::FromString(FString(SearchText)));
+
+	if (!Evaluator.GetFilterErrorText().IsEmpty())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetNameSearch: Could not understand the search text '{Search}': {Error}",
+			FString(SearchText), *Evaluator.GetFilterErrorText().ToString());
+		return FAnimDatabaseFrameRanges();
+	}
+
+	// The expression is compiled once here and then tested against each asset name in turn
+	return MakeFrameRangesFromAssetNameFromPredicate(Database, FrameRanges,
+		[&Evaluator](const FString& AssetName) { return Evaluator.TestTextFilter(FBasicStringFilterExpressionContext(AssetName)); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageFromPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TFunctionRef<bool(const FString& AssetPackage)> Predicate)
 {
 	if (!Database)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetPackageContainsStringView: Database is nullptr.");
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetPackageFromPredicate: Database is nullptr.");
 		return FAnimDatabaseFrameRanges();
 	}
 
 	if (!FrameRanges.IsValid())
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetPackageContainsStringView: Invalid FrameRanges Object.");
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetPackageFromPredicate: Invalid FrameRanges Object.");
 		return FAnimDatabaseFrameRanges();
 	}
 
@@ -1711,7 +1854,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 
 		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
 		{
-			if (Substring.IsEmpty() || AnimSequence->GetPathName().Contains(Substring))
+			if (Predicate(AnimSequence->GetPathName()))
 			{
 				Out.FrameRangeSet->AddEntry(
 					SequenceIdx,
@@ -1725,22 +1868,142 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAss
 	return Out;
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageFromDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseStringPredicate Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageFromDelegate);
+
+	if (!Predicate.IsBound())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetPackageFromDelegate: Predicate is not bound.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return MakeFrameRangesFromAssetPackageFromPredicate(Database, FrameRanges,
+		[&Predicate](const FString& AssetPackage) { return Predicate.Execute(AssetPackage); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageContainsStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Substring)
+{
+	return MakeFrameRangesFromAssetPackageFromPredicate(Database, FrameRanges,
+		[Substring](const FString& AssetPackage) { return Substring.IsEmpty() || AssetPackage.Contains(Substring); });
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageContainsOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Substring)
 {
 	return MakeFrameRangesFromAssetPackageContainsOneOfArrayView(Database, FrameRanges, Substring);
 }
 
-FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageContainsOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Substrings)
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageStartsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Prefix)
 {
-	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<64>> FrameRangesSet;
-	FrameRangesSet.Reserve(Substrings.Num());
+	return MakeFrameRangesFromAssetPackageStartsWithStringView(Database, FrameRanges, Prefix);
+}
 
-	for (const FString& Substring : Substrings)
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageStartsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Prefix)
+{
+	return MakeFrameRangesFromAssetPackageFromPredicate(Database, FrameRanges,
+		[Prefix](const FString& AssetPackage) { return AssetPackage.StartsWith(Prefix); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageStartsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Prefixes)
+{
+	return MakeFrameRangesFromAssetPackageStartsWithOneOfArrayView(Database, FrameRanges, Prefixes);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageStartsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Prefixes)
+{
+	// Tested in a single pass over the database rather than by unioning the ranges of each prefix in turn
+	return MakeFrameRangesFromAssetPackageFromPredicate(Database, FrameRanges,
+		[Prefixes](const FString& AssetPackage)
+		{
+			for (const FString& Prefix : Prefixes)
+			{
+				if (AssetPackage.StartsWith(Prefix))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		});
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageEndsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Suffix)
+{
+	return MakeFrameRangesFromAssetPackageEndsWithStringView(Database, FrameRanges, Suffix);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageEndsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Suffix)
+{
+	return MakeFrameRangesFromAssetPackageFromPredicate(Database, FrameRanges,
+		[Suffix](const FString& AssetPackage) { return AssetPackage.EndsWith(Suffix); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageEndsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Suffixes)
+{
+	return MakeFrameRangesFromAssetPackageEndsWithOneOfArrayView(Database, FrameRanges, Suffixes);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageEndsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Suffixes)
+{
+	// Tested in a single pass over the database rather than by unioning the ranges of each suffix in turn
+	return MakeFrameRangesFromAssetPackageFromPredicate(Database, FrameRanges,
+		[Suffixes](const FString& AssetPackage)
+		{
+			for (const FString& Suffix : Suffixes)
+			{
+				if (AssetPackage.EndsWith(Suffix))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		});
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageSearch(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& SearchText)
+{
+	return MakeFrameRangesFromAssetPackageSearchStringView(Database, FrameRanges, SearchText);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageSearchStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView SearchText)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageSearch);
+
+	// The evaluator the content browser search box uses, so paths are searched with the same syntax here as they
+	// are there. BasicString mode keeps the quoting, boolean operators and sub-expressions but drops the Key=Value
+	// comparisons, which have nothing to compare against in a plain piece of text.
+	FTextFilterExpressionEvaluator Evaluator(ETextFilterExpressionEvaluatorMode::BasicString);
+	Evaluator.SetFilterText(FText::FromString(FString(SearchText)));
+
+	if (!Evaluator.GetFilterErrorText().IsEmpty())
 	{
-		FrameRangesSet.Add(MakeFrameRangesFromAssetPackageContainsStringView(Database, FrameRanges, Substring));
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAssetPackageSearch: Could not understand the search text '{Search}': {Error}",
+			FString(SearchText), *Evaluator.GetFilterErrorText().ToString());
+		return FAnimDatabaseFrameRanges();
 	}
 
-	return FrameRangesUnionFromArrayView(FrameRangesSet);
+	// The expression is compiled once here and then tested against each path name in turn
+	return MakeFrameRangesFromAssetPackageFromPredicate(Database, FrameRanges,
+		[&Evaluator](const FString& AssetPackage) { return Evaluator.TestTextFilter(FBasicStringFilterExpressionContext(AssetPackage)); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageContainsOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Substrings)
+{
+	// Tested in a single pass over the database rather than by unioning the ranges of each substring in turn
+	return MakeFrameRangesFromAssetPackageFromPredicate(Database, FrameRanges,
+		[Substrings](const FString& AssetPackage)
+		{
+			for (const FString& Substring : Substrings)
+			{
+				if (Substring.IsEmpty() || AssetPackage.Contains(Substring))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		});
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSequences(const UAnimDatabase* Database, const TArray<UAnimSequence*>& AnimSequences)
@@ -1838,6 +2101,13 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState);
 
+	return MakeFrameRangesFromAnimNotifyStateWithPredicate(Database, FrameRanges, State, [](const UAnimNotifyState*) { return true; });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateWithPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State, const TFunctionRef<bool(const UAnimNotifyState* State)> Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateWithPredicate);
+
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimNotifyState: Database is nullptr.");
@@ -1886,7 +2156,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 		RangeLengthsToAdd.Reset();
 		for (const FAnimNotifyEventReference& AnimNotifyRef : SortedReferences)
 		{
-			if (AnimNotifyRef.GetNotify()->NotifyStateClass && AnimNotifyRef.GetNotify()->NotifyStateClass->IsA(State))
+			if (AnimNotifyRef.GetNotify()->NotifyStateClass && AnimNotifyRef.GetNotify()->NotifyStateClass->IsA(State) && Predicate(AnimNotifyRef.GetNotify()->NotifyStateClass.Get()))
 			{
 				int32 AnimNotifyStart = FMath::Clamp(
 					FMath::RoundToInt(AnimNotifyRef.GetNotify()->GetTime() * Database->GetFrameRate().AsDecimal()),
@@ -1924,13 +2194,236 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAni
 	}
 
 	Tmp.Check();
-	
+
 	// Perform a final intersection since some of the added ranges might go outside the ranges of the input FrameRanges
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
 	UE::Learning::FrameRangeSet::Intersection(*Out.FrameRangeSet, *FrameRanges.FrameRangeSet, Tmp);
 
 	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateWithDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State, const FAnimDatabaseAnimNotifyStatePredicate Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateWithDelegate);
+
+	if (!Predicate.IsBound())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromAnimNotifyStateWithDelegate: Predicate is not bound.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return MakeFrameRangesFromAnimNotifyStateWithPredicate(Database, FrameRanges, State,
+		[&Predicate](const UAnimNotifyState* AnimNotifyState) { return Predicate.Execute(AnimNotifyState); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Annotation, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationStringView(Database, FrameRanges, Annotation, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationFromPredicate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass, const TFunctionRef<bool(const FString& Annotation)> Predicate)
+{
+	if (!AnnotationClass)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromStringAnnotationFromPredicate: AnnotationClass is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	// The ranges themselves are found in exactly the same way as for any other anim notify state, so only the
+	// filtering of which instances count is done here
+	return MakeFrameRangesFromAnimNotifyStateWithPredicate(Database, FrameRanges, AnnotationClass,
+		[&Predicate](const UAnimNotifyState* State)
+		{
+			const UAnimNotifyState_AnimDatabaseStringAnnotation* AnnotationState = Cast<UAnimNotifyState_AnimDatabaseStringAnnotation>(State);
+
+			if (!AnnotationState) { return false; }
+
+			// A notify state can be given several annotations, any of which is enough to match
+			for (const FString& StateAnnotation : AnnotationState->Annotations)
+			{
+				if (Predicate(StateAnnotation))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		});
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationFromDelegate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass, const FAnimDatabaseStringPredicate Predicate)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationFromDelegate);
+
+	if (!Predicate.IsBound())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromStringAnnotationFromDelegate: Predicate is not bound.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[&Predicate](const FString& Annotation) { return Predicate.Execute(Annotation); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Annotation, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[Annotation](const FString& StateAnnotation) { return StateAnnotation == Annotation; });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationStartsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Prefix, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationStartsWithStringView(Database, FrameRanges, Prefix, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationStartsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Prefix, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[Prefix](const FString& StateAnnotation) { return StateAnnotation.StartsWith(Prefix); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationEndsWith(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Suffix, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationEndsWithStringView(Database, FrameRanges, Suffix, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationEndsWithStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Suffix, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[Suffix](const FString& StateAnnotation) { return StateAnnotation.EndsWith(Suffix); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationContains(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& Substring, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationContainsStringView(Database, FrameRanges, Substring, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationContainsStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView Substring, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	// An empty substring matches everything, as it does for the asset name functions, since Contains would
+	// otherwise report no match at all for it
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[Substring](const FString& StateAnnotation) { return Substring.IsEmpty() || StateAnnotation.Contains(Substring); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Annotations, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationOneOfArrayView(Database, FrameRanges, Annotations, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Annotations, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	// Tested in a single pass over the database rather than by unioning the ranges of each annotation in turn
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[Annotations](const FString& StateAnnotation)
+		{
+			for (const FString& Annotation : Annotations)
+			{
+				if (StateAnnotation == Annotation)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		});
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationStartsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Prefixes, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationStartsWithOneOfArrayView(Database, FrameRanges, Prefixes, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationStartsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Prefixes, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	// Tested in a single pass over the database rather than by unioning the ranges of each prefix in turn
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[Prefixes](const FString& StateAnnotation)
+		{
+			for (const FString& Prefix : Prefixes)
+			{
+				if (StateAnnotation.StartsWith(Prefix))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		});
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationEndsWithOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Suffixes, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationEndsWithOneOfArrayView(Database, FrameRanges, Suffixes, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationEndsWithOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Suffixes, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	// Tested in a single pass over the database rather than by unioning the ranges of each suffix in turn
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[Suffixes](const FString& StateAnnotation)
+		{
+			for (const FString& Suffix : Suffixes)
+			{
+				if (StateAnnotation.EndsWith(Suffix))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		});
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationContainsOneOf(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FString>& Substrings, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationContainsOneOfArrayView(Database, FrameRanges, Substrings, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationSearch(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& SearchText, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	return MakeFrameRangesFromStringAnnotationSearchStringView(Database, FrameRanges, SearchText, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationSearchStringView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FStringView SearchText, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationSearch);
+
+	// The evaluator the content browser search box uses, so annotations are searched with the same syntax as
+	// assets. BasicString mode keeps the quoting, boolean operators and sub-expressions but drops the Key=Value
+	// comparisons, which have nothing to compare against in a plain piece of text.
+	FTextFilterExpressionEvaluator Evaluator(ETextFilterExpressionEvaluatorMode::BasicString);
+	Evaluator.SetFilterText(FText::FromString(FString(SearchText)));
+
+	if (!Evaluator.GetFilterErrorText().IsEmpty())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromStringAnnotationSearch: Could not understand the search text '{Search}': {Error}",
+			FString(SearchText), *Evaluator.GetFilterErrorText().ToString());
+		return FAnimDatabaseFrameRanges();
+	}
+
+	// The expression is compiled once here and then tested against each annotation in turn
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[&Evaluator](const FString& Annotation) { return Evaluator.TestTextFilter(FBasicStringFilterExpressionContext(Annotation)); });
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationContainsOneOfArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FString> Substrings, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	// Tested in a single pass over the database rather than by unioning the ranges of each substring in turn
+	return MakeFrameRangesFromStringAnnotationFromPredicate(Database, FrameRanges, AnnotationClass,
+		[Substrings](const FString& StateAnnotation)
+		{
+			for (const FString& Substring : Substrings)
+			{
+				if (Substring.IsEmpty() || StateAnnotation.Contains(Substring))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		});
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStateNotActive(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState> State)
@@ -2052,6 +2545,122 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSyn
 	return MakeFrameRangesFromFrames(UAnimDatabaseFramesLibrary::MakeFramesFromSyncMarker(Database, FrameRanges, SyncMarkerName));
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesMatchingPose(
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArray<FName>& BoneNames,
+	const TArray<FVector>& BoneLocations,
+	const TArray<FVector>& BoneLinearVelocities,
+	const float Threshold,
+	const float BlendTime,
+	const float LocationScale,
+	const float VelocityScale,
+	const float LocationWeight,
+	const float VelocityWeight)
+{
+	if (BoneNames.Num() != BoneLocations.Num() || BoneNames.Num() != BoneLinearVelocities.Num())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesMatchingPose: BoneNames, BoneLocations and BoneLinearVelocities must all be the same size. Got {Names} names, {Locations} locations, {Velocities} velocities.", BoneNames.Num(), BoneLocations.Num(), BoneLinearVelocities.Num());
+		return FAnimDatabaseFrameRanges();
+	}
+
+	return MakeFrameRangesMatchingPoseFromArrayViews(Database, FrameRanges, BoneNames, BoneLocations, BoneLinearVelocities, Threshold, BlendTime, LocationScale, VelocityScale, LocationWeight, VelocityWeight);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesMatchingPoseFromArrayViews(
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArrayView<const FName> BoneNames,
+	const TArrayView<const FVector> BoneLocations,
+	const TArrayView<const FVector> BoneLinearVelocities,
+	const float Threshold,
+	const float BlendTime,
+	const float LocationScale,
+	const float VelocityScale,
+	const float LocationWeight,
+	const float VelocityWeight)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesMatchingPose: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesMatchingPose: Invalid FrameRanges.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (BoneNames.Num() != BoneLocations.Num() || BoneNames.Num() != BoneLinearVelocities.Num())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesMatchingPose: BoneNames, BoneLocations and BoneLinearVelocities must all be the same size. Got {Names} names, {Locations} locations, {Velocities} velocities.", BoneNames.Num(), BoneLocations.Num(), BoneLinearVelocities.Num());
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const int32 BoneNum = BoneNames.Num();
+
+	if (BoneNum == 0)
+	{
+		UE_LOGFMT(LogAnimDatabase, Warning, "MakeFrameRangesMatchingPose: No bones provided.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	// Extract the global (component-space) location and linear velocity of each bone across the frame ranges. Both the location and linear velocity
+	// attributes are requested for the same set of bone names, so entry i of each output array corresponds to BoneNames[i].
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> LocationAttributes;
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> LinearVelocityAttributes;
+	LocationAttributes.SetNum(BoneNum);
+	LinearVelocityAttributes.SetNum(BoneNum);
+
+	UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromNamesArrayView(
+		LocationAttributes,
+		{},
+		{},
+		LinearVelocityAttributes,
+		{},
+		{},
+		Database,
+		FrameRanges,
+		BoneNames,
+		{},
+		{},
+		BoneNames,
+		{},
+		{});
+
+	// Transform the extracted attributes into the root-local frame so that they are in the same space as the provided target locations and velocities.
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributesMakeRootRelativeArrayView(
+		LocationAttributes,
+		LinearVelocityAttributes,
+		Database,
+		FrameRanges,
+		LocationAttributes,
+		LinearVelocityAttributes);
+
+	// Compute the per-bone inertialization matching distance between the extracted pose and the provided target pose.
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> MatchingDistanceAttributes;
+	MatchingDistanceAttributes.Reserve(BoneNum);
+	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+	{
+		MatchingDistanceAttributes.Add(UAnimDatabaseFrameAttributeLibrary::FrameAttributeInertializationMatchingDistance(
+			LocationAttributes[BoneIdx],
+			LinearVelocityAttributes[BoneIdx],
+			BoneLocations[BoneIdx],
+			BoneLinearVelocities[BoneIdx],
+			BlendTime,
+			LocationScale,
+			VelocityScale,
+			LocationWeight,
+			VelocityWeight));
+	}
+
+	// Sum the per-bone distances and select the frames whose average matching distance is below the threshold.
+	const FAnimDatabaseFrameAttribute TotalMatchingDistance = UAnimDatabaseFrameAttributeLibrary::FrameAttributeSumFromArrayView(MatchingDistanceAttributes);
+	const FAnimDatabaseFrameAttribute MatchingFrames = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(TotalMatchingDistance, Threshold * BoneNum);
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(MatchingFrames);
+}
+
 FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(const FAnimDatabaseFrameRanges& FrameRanges)
 {
 	if (!FrameRanges.IsValid())
@@ -2080,6 +2689,20 @@ FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesEnds
 	return Out;
 }
 
+FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesCenters(const FAnimDatabaseFrameRanges& FrameRanges)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesAtFrameRangesCenters: Invalid FrameRanges.");
+		return FAnimDatabaseFrames();
+	}
+
+	FAnimDatabaseFrames Out = UAnimDatabaseFramesLibrary::MakeEmptyFrames();
+	UE::Learning::FrameRangeSet::MakeFrameSetFromRangeCenters(*Out.FrameSet, *FrameRanges.FrameRangeSet);
+	Out.FrameSet->Check();
+	return Out;
+}
+
 FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesFromFrameRangesInterval(const FAnimDatabaseFrameRanges& FrameRanges, const int32 IntervalFrames)
 {
 	if (!FrameRanges.IsValid())
@@ -2096,6 +2719,28 @@ FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::MakeFramesFromFrameRangesIn
 
 	FAnimDatabaseFrames Out = UAnimDatabaseFramesLibrary::MakeEmptyFrames();
 	UE::Learning::FrameRangeSet::MakeFrameSetFromRangeInterval(*Out.FrameSet, *FrameRanges.FrameRangeSet, IntervalFrames);
+	Out.FrameSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrames UAnimDatabaseFrameRangesLibrary::SampleRandomFramesFromRanges(const FAnimDatabaseFrameRanges& FrameRanges, int32& State, const int32 FrameNum)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "SampleRandomFramesFromRanges: Invalid FrameRanges.");
+		return FAnimDatabaseFrames();
+	}
+
+	if (FrameNum < 0)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "SampleRandomFramesFromRanges: Invalid FrameNum, got {FrameNum}, must be >=0.", FrameNum);
+		return FAnimDatabaseFrames();
+	}
+
+	FAnimDatabaseFrames Out = UAnimDatabaseFramesLibrary::MakeEmptyFrames();
+	uint32 RandomState = State;
+	UE::Learning::FrameRangeSet::MakeFrameSetFromRandomFrames(*Out.FrameSet, *FrameRanges.FrameRangeSet, FrameNum, RandomState);
+	State = RandomState;
 	Out.FrameSet->Check();
 	return Out;
 }
@@ -2354,6 +2999,34 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesTrimEnd(con
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
 	UE::Learning::FrameRangeSet::TrimEnd(*Out.FrameRangeSet, *A.FrameRangeSet, FMath::Max(TrimFrames, 0));
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesShorterThan(const FAnimDatabaseFrameRanges& A, const int32 FrameNum)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameRangesShorterThan: Invalid FrameRanges.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+	UE::Learning::FrameRangeSet::ShorterThan(*Out.FrameRangeSet, *A.FrameRangeSet, FrameNum);
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesLongerThan(const FAnimDatabaseFrameRanges& A, const int32 FrameNum)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameRangesLongerThan: Invalid FrameRanges.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+	UE::Learning::FrameRangeSet::LongerThan(*Out.FrameRangeSet, *A.FrameRangeSet, FrameNum);
 	Out.FrameRangeSet->Check();
 	return Out;
 }
@@ -3124,6 +3797,16 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_NotLooped::MakeFrameRa
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotLooped(Database, FrameRanges);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_FrameRate::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrameRate(Database, FrameRanges, FrameRate);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_NotFrameRate::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotFrameRate(Database, FrameRanges, FrameRate);
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimNotify::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotify(Database, FrameRanges, AnimNotify);
@@ -3162,6 +3845,96 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimNotifyStateWithMir
 		});
 }
 
+UAnimDatabaseFrameRangesFunction_StringAnnotation::UAnimDatabaseFrameRangesFunction_StringAnnotation()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+UAnimDatabaseFrameRangesFunction_StringAnnotationOneOf::UAnimDatabaseFrameRangesFunction_StringAnnotationOneOf()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWith::UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWith()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWithOneOf::UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWithOneOf()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWith::UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWith()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWithOneOf::UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWithOneOf()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+UAnimDatabaseFrameRangesFunction_StringAnnotationContains::UAnimDatabaseFrameRangesFunction_StringAnnotationContains()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+UAnimDatabaseFrameRangesFunction_StringAnnotationContainsOneOf::UAnimDatabaseFrameRangesFunction_StringAnnotationContainsOneOf()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+UAnimDatabaseFrameRangesFunction_StringAnnotationSearch::UAnimDatabaseFrameRangesFunction_StringAnnotationSearch()
+	: AnnotationClass(UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass())
+{
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotation::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationStringView(Database, FrameRanges, Annotation, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotationOneOf::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationOneOfArrayView(Database, FrameRanges, Annotations, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWith::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationStartsWithStringView(Database, FrameRanges, AnnotationPrefix, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotationStartsWithOneOf::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationStartsWithOneOfArrayView(Database, FrameRanges, AnnotationPrefixes, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWith::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationEndsWithStringView(Database, FrameRanges, AnnotationSuffix, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotationEndsWithOneOf::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationEndsWithOneOfArrayView(Database, FrameRanges, AnnotationSuffixes, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotationContains::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationContainsStringView(Database, FrameRanges, AnnotationSubstring, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotationContainsOneOf::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationContainsOneOfArrayView(Database, FrameRanges, AnnotationSubstrings, AnnotationClass);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_StringAnnotationSearch::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromStringAnnotationSearchStringView(Database, FrameRanges, SearchText, AnnotationClass);
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetNameContains::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameContainsStringView(Database, FrameRanges, AssetNameSubstring);
@@ -3172,6 +3945,11 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetNameContainsOneOf
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameContainsOneOfArrayView(Database, FrameRanges, AssetNameSubstrings);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetNameSearch::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameSearchStringView(Database, FrameRanges, SearchText);
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetPackageContains::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageContainsStringView(Database, FrameRanges, AssetPackageSubstring);
@@ -3180,6 +3958,31 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetPackageContains::
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetPackageContainsOneOf::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageContainsOneOfArrayView(Database, FrameRanges, AssetPackageSubstrings);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetPackageStartsWith::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageStartsWithStringView(Database, FrameRanges, AssetPackagePrefix);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetPackageStartsWithOneOf::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageStartsWithOneOfArrayView(Database, FrameRanges, AssetPackagePrefixes);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetPackageEndsWith::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageEndsWithStringView(Database, FrameRanges, AssetPackageSuffix);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetPackageEndsWithOneOf::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageEndsWithOneOfArrayView(Database, FrameRanges, AssetPackageSuffixes);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetPackageSearch::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetPackageSearchStringView(Database, FrameRanges, SearchText);
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetNameStartsWith::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
@@ -3292,6 +4095,16 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Trim::MakeFrameRanges_
 	return UAnimDatabaseFrameRangesLibrary::FrameRangesTrim(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), TrimStart, TrimEnd);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_ShorterThan::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesShorterThan(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), FrameNum);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_LongerThan::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesLongerThan(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), FrameNum);
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Pad::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::FrameRangesPad(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), PadStart, PadEnd);
@@ -3300,4 +4113,101 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Pad::MakeFrameRanges_I
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Interval::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrames(UAnimDatabaseFrameRangesLibrary::MakeFramesFromFrameRangesInterval(FrameRanges, Interval));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_MatchingPose::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!Sequence)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Sequence is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const int32 SequenceIdx = Database->FindSequenceIndex(Sequence, false);
+	if (SequenceIdx == INDEX_NONE)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Sequence '{Name}' is not present in the database.", Sequence->GetName());
+		return FAnimDatabaseFrameRanges();
+	}
+
+	// Build a single-frame set of frame ranges at the requested pose time, so that the target bone locations and velocities are evaluated using the
+	// same representation that is used when matching the candidate frames.
+	const FAnimDatabaseFrames TargetFrames = UAnimDatabaseFramesLibrary::MakeFramesFromSequenceAndTime(Database, SequenceIdx, SequenceTime);
+	const FAnimDatabaseFrameRanges TargetFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrames(TargetFrames);
+
+	if (!TargetFrameRanges.IsValid() || UAnimDatabaseFrameRangesLibrary::FrameRangesTotalFrameNum(TargetFrameRanges) < 1)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Failed to sample a pose frame from Sequence '{Name}' at time {Time}.", Sequence->GetName(), SequenceTime);
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const int32 BoneNum = BoneNames.Num();
+
+	// Evaluate the global location and linear velocity of each named bone at the sampled target frame, then transform them into the root-local frame
+	// so that the target pose is in the same space as the candidate frames matched by MakeFrameRangesMatchingPoseFromArrayViews.
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> LocationAttributes;
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> LinearVelocityAttributes;
+	LocationAttributes.SetNum(BoneNum);
+	LinearVelocityAttributes.SetNum(BoneNum);
+
+	UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromNamesArrayView(
+		LocationAttributes,
+		{},
+		{},
+		LinearVelocityAttributes,
+		{},
+		{},
+		Database,
+		TargetFrameRanges,
+		BoneNames,
+		{},
+		{},
+		BoneNames,
+		{},
+		{});
+
+	UAnimDatabaseFrameAttributeLibrary::FrameAttributesMakeRootRelativeArrayView(
+		LocationAttributes,
+		LinearVelocityAttributes,
+		Database,
+		TargetFrameRanges,
+		LocationAttributes,
+		LinearVelocityAttributes);
+
+	// Read the root-local target location and velocity for each bone from the single sampled frame.
+	TArray<FVector, TInlineAllocator<32>> BoneLocations;
+	TArray<FVector, TInlineAllocator<32>> BoneLinearVelocities;
+	BoneLocations.SetNumUninitialized(BoneNum);
+	BoneLinearVelocities.SetNumUninitialized(BoneNum);
+
+	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+	{
+		if (!LocationAttributes[BoneIdx].IsValid() || !LinearVelocityAttributes[BoneIdx].IsValid())
+		{
+			UE_LOGFMT(LogAnimDatabase, Error, "MatchingPose Frame Ranges: Failed to evaluate target pose for bone '{Name}'.", BoneNames[BoneIdx]);
+			return FAnimDatabaseFrameRanges();
+		}
+
+		BoneLocations[BoneIdx] = LocationAttributes[BoneIdx].GetAsLocationDouble(0);
+		BoneLinearVelocities[BoneIdx] = LinearVelocityAttributes[BoneIdx].GetAsVelocityDouble(0);
+	}
+
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesMatchingPoseFromArrayViews(
+		Database,
+		FrameRanges,
+		BoneNames,
+		BoneLocations,
+		BoneLinearVelocities,
+		Threshold,
+		BlendTime,
+		LocationScale,
+		VelocityScale,
+		LocationWeight,
+		VelocityWeight);
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LidarPointCloudOctree.h"
 #include "LidarPointCloudOctreeMacros.h"
@@ -1026,6 +1027,11 @@ float FLidarPointCloudOctree::GetEstimatedPointSpacing() const
 {
 	float Spacing = 0;
 	const int64 TotalPointCount = GetNumPoints();
+
+	if (TotalPointCount == 0)
+	{
+		return 0.f;
+	}
 
 	for (int32 i = 0; i < PointCount.Num(); ++i)
 	{

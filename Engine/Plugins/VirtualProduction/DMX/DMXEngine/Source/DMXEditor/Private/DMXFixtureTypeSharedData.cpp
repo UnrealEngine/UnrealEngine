@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DMXFixtureTypeSharedData.h"
 
@@ -48,15 +49,15 @@ namespace
 					PropertyChain.AddHead(ModesProperty);
 					PropertyChain.SetActivePropertyNode(ModesProperty);
 
-					TMap<FString, int32> IndexMap;
+					TMap<FPropertyChangeEventContainerKey, int32> IndexMap;
 					TArray<UObject*> ObjectsBeingEdited = { FixtureType.Get() };
 
 					FPropertyChangedEvent PropertyChangedEvent(ModesProperty->GetOwnerProperty(), EPropertyChangeType::ArrayAdd, MakeArrayView(ObjectsBeingEdited));
 					FPropertyChangedChainEvent PropertyChangedChainEvent(PropertyChain, PropertyChangedEvent);
 
-					IndexMap.Add(FString(ModesProperty->GetName()), FixtureType->Modes.Num() - 1);
+					IndexMap.Add(ModesProperty, FixtureType->Modes.Num() - 1);
 
-					TArray<TMap<FString, int32>> IndexPerObject;
+					TArray<TMap<FPropertyChangeEventContainerKey, int32>> IndexPerObject;
 					IndexPerObject.Add(IndexMap);
 
 					PropertyChangedChainEvent.SetArrayIndexPerObject(IndexPerObject);

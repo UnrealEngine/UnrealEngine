@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "CoreMinimal.h"
@@ -113,7 +114,7 @@ public:
 		// Convert it to absolute as the Audio Recorder wants to save relative to a different directory.
 		FString FormattedFileName = CaptureHost->ResolveFileFormat(FileName, FFrameMetrics());
 		FString AbsoluteDirectory = FPaths::ConvertRelativePathToFull(CaptureHost->GetSettings().OutputDirectory.Path);
-		UAudioMixerBlueprintLibrary::StopRecordingOutput(GetWorld(), EAudioRecordingExportType::WavFile, FormattedFileName, AbsoluteDirectory);
+		UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(GetWorld(), EAudioRecordingExportType::WavFile, FormattedFileName, AbsoluteDirectory);
 								
 		// Now we can compare the two to see how close they are to each other to try and warn users about potential de-syncs caused by rendering.
 		double Difference = TotalGameRecordingTime - TotalPlatformRecordingTime;

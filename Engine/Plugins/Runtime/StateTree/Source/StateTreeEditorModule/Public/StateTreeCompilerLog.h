@@ -1,46 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Logging/TokenizedMessage.h"
+#include "StateTreeCompilerLogMessage.h"
 #include "StateTreePropertyBindings.h"
 #include "StateTreeCompilerLog.generated.h"
 
 #define UE_API STATETREEEDITORMODULE_API
 
 class UStateTreeState;
-
-/** StateTree compiler log message */
-USTRUCT()
-struct FStateTreeCompilerLogMessage
-{
-	GENERATED_BODY()
-
-	FStateTreeCompilerLogMessage() = default;
-	FStateTreeCompilerLogMessage(const EMessageSeverity::Type InSeverity, const UStateTreeState* InState, const FStateTreeBindableStructDesc& InItem, const FString& InMessage)
-		: Severity(InSeverity)
-		, State(InState)
-		, Item(InItem)
-		, Message(InMessage)
-	{
-	}
-
-	/** Severity of the message. */
-	UPROPERTY()
-	int32 Severity = EMessageSeverity::Error;
-
-	/** (optional) The StateTree state the message refers to. */
-	UPROPERTY()
-	TObjectPtr<const UStateTreeState> State = nullptr;
-
-	/** (optional) The State tee item (condition/evaluator/task) the message refers to. */
-	UPROPERTY()
-	FStateTreeBindableStructDesc Item;
-
-	/** The message */
-	UPROPERTY()
-	FString Message;
-};
 
 /** Message log for StateTree compilation */
 USTRUCT()
@@ -65,15 +36,27 @@ struct FStateTreeCompilerLog
 	/** Returns current state context. */
 	const UStateTreeState* CurrentState() const { return StateStack.Num() > 0 ? StateStack.Last() : nullptr;  }
 
+	/** @return the messages reported so far. */
+	TConstArrayView<FStateTreeCompilerLogMessage> GetMessages() const
+	{
+		return Messages;
+	}
+
 	/**
 	 * Reports a message.
 	 * @param InSeverity Severity of the message.
 	 * @param InItem StateTree item (condition/evaluator/task) the message affects.
 	 * @param InMessage Message to display.
 	 */
-	void Report(EMessageSeverity::Type InSeverity, const FStateTreeBindableStructDesc& InItem, const FString& InMessage)
+	void Report(EMessageSeverity::Type InSeverity, const FStateTreeBindableStructDesc& InItem, const FText& InMessage)
 	{
 		Messages.Emplace(InSeverity, CurrentState(), InItem, InMessage);
+	}
+
+	/** Reports a message assembled at runtime, which cannot be localized. */
+	void Report(EMessageSeverity::Type InSeverity, const FStateTreeBindableStructDesc& InItem, FString InMessage)
+	{
+		Report(InSeverity, InItem, FText::AsCultureInvariant(MoveTemp(InMessage)));
 	}
 
 	/** Formatted version of the Report(). */

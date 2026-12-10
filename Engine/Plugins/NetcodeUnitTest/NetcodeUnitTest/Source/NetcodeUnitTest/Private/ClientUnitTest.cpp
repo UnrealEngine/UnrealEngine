@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ClientUnitTest.h"
 
@@ -73,7 +74,7 @@ void UClientUnitTest::InitOnlineBeaconClass()
 
 void UClientUnitTest::NotifyAlterMinClient(FMinClientParms& Parms)
 {
-	UUnitTask* CurTask = UnitTasks.Num() > 0 ? UnitTasks[0] : nullptr;
+	UUnitTask* CurTask = UnitTasks.Num() > 0 ? UnitTasks[0].Get() : nullptr;
 
 	if (CurTask != nullptr && !!(CurTask->GetUnitTaskFlags() & EUnitTaskFlags::AlterMinClient))
 	{

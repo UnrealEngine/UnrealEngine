@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ObjectColumnEditor.h"
 
@@ -48,6 +49,7 @@ namespace UE::ChooserEditor
 					const FScopedTransaction Transaction(LOCTEXT("Edit RHS", "Edit Object Value"));
 					TransactionObject->Modify(true);
 					ObjectColumn->RowValues[Row].Value = AssetData.ToSoftObjectPath();
+					TransactionObject->PostEditChange();
 				}
 				else
 				{
@@ -172,6 +174,7 @@ namespace UE::ChooserEditor
 							EObjectColumnCellValueComparison& Comparison = ObjectColumn->RowValues[Row].Comparison;
 							const int32 NextComparison = (static_cast<int32>(Comparison) + 1) % static_cast<int32>(EObjectColumnCellValueComparison::Modulus);
 							Comparison = static_cast<EObjectColumnCellValueComparison>(NextComparison);
+							Chooser->PostEditChange();
 						}
 						return FReply::Handled();
 					})

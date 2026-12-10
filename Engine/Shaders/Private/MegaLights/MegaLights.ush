@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,9 +65,6 @@ bool IsTexturedLightTileType(uint TileType)
 #endif
 
 #include "../LightGridCommon.ush"
-#define SUPPORT_CONTACT_SHADOWS 0
-#define NON_DIRECTIONAL_DIRECT_LIGHTING 0
-#include "../DeferredLightingCommon.ush"
 #include "../SceneData.ush"
 #include "../Hash.ush"
 
@@ -83,11 +81,8 @@ bool IsTexturedLightTileType(uint TileType)
 	};
 #endif
 
-#include "../Lumen/LumenPosition.ush"
+#include "../LightCulling.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
-
-#define USE_CLOUD_TRANSMITTANCE 1
-#include "../VolumetricCloudCommon.ush"
 
 #if !PLATFORM_SUPPORTS_REAL_TYPES
 	#define half3x2 float3x2
@@ -122,13 +117,9 @@ void PrintTileTypeString(inout FDebugContext Context, uint TileType, FFontColor 
 }
 #endif
 
-int2 DebugCursorPosition;
-
 int2 GetDebugScreenCoord()
 {
-	const int2 CursorPosition = all(DebugCursorPosition >= 0) ? DebugCursorPosition : View.CursorPosition * View.ViewResolutionFraction;
-	const int2 DebugScreenCoord = CursorPosition.x >= 0 ? View.ViewRectMin.xy + CursorPosition : -1;	
-	return DebugScreenCoord;
+	return all(View.CursorPosition >= 0) ? int2(View.CursorPosition * View.ViewResolutionFraction) : -1;
 }
 
 uint2 DownsampleFactor;
@@ -189,11 +180,6 @@ uint PackTile(uint2 TileCoord)
 uint2 UnpackTile(uint PackedTile)
 {
 	return uint2(PackedTile & 0xFFFF, PackedTile >> 16);
-}
-
-void BitFieldSetU32(inout uint Packed, uint V, uint Size, uint Offset)
-{
-	Packed |= (V & BitFieldMaskU32(Size, 0)) << Offset;
 }
 
 struct FLightSample
@@ -405,31 +391,67 @@ uint2 SampleCoordToScreenCoord(uint2 SampleCoord)
 	return DownsampledScreenCoord * GetDownsampleFactor() + GetSampleScreenCoordJitter(DownsampledScreenCoord);
 }
 
-// Smooth blend out of X values below Treshold to 0
-float SmoothFalloffMask(float X, float Treshold)
-{
-	float Mask = 1.0;
+groupshared uint SharedGroupDword;
 
-	if (X > 0.0)
+// All threads must be active when calling this function
+bool GroupAllTrue(bool bAllTrue, const uint NumGroupThreads)
+{
+	bool bWaveFirstLane = true;
+
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+	bAllTrue = WaveActiveAllTrue(bAllTrue);
+
+	if (WaveGetLaneCount() >= NumGroupThreads)
 	{
-		float NormalizedX = Pow4(Treshold / X);
-		Mask = Pow2(saturate(1.0 - NormalizedX));
+		return bAllTrue;
 	}
 
-	return Mask;
+	bWaveFirstLane = WaveIsFirstLane();
+#endif
+
+	SharedGroupDword = 1;
+	GroupMemoryBarrierWithGroupSync();
+
+	if (bWaveFirstLane)
+	{
+		InterlockedAnd(SharedGroupDword, bAllTrue ? 1 : 0);
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	bAllTrue = (SharedGroupDword & 0x1) != 0;
+	GroupMemoryBarrierWithGroupSync();
+
+	return bAllTrue;
 }
 
-int bCloudShadowEnabled;
-int SelectedForwardDirectionalLightIndex;
-
-float GetVolumetricCloudShadowFactor(float3 TranslatedWorldPosition, int ForwardLightIndex, FDeferredLightData LightData)
+// All threads must be active when calling this function
+void GroupAnyAllTrue(inout bool bAnyTrue, inout bool bAllTrue, const uint NumGroupThreads)
 {
-#if USE_CLOUD_TRANSMITTANCE
-	if (bCloudShadowEnabled && SelectedForwardDirectionalLightIndex == ForwardLightIndex && !LightData.bRadialLight)
+	bool bWaveFirstLane = true;
+
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+	bAnyTrue = WaveActiveAnyTrue(bAnyTrue);
+	bAllTrue = WaveActiveAllTrue(bAllTrue);
+
+	if (WaveGetLaneCount() >= NumGroupThreads)
 	{
-		float UnusedOpticalDepth = 0.0f;
-		return lerp(1.0f, GetCloudVolumetricShadow(TranslatedWorldPosition, CloudShadowmapTranslatedWorldToLightClipMatrix, CloudShadowmapFarDepthKm, CloudShadowmapTexture, CloudShadowmapSampler, UnusedOpticalDepth), CloudShadowmapStrength);
+		return;
 	}
+
+	bWaveFirstLane = WaveIsFirstLane();
 #endif
-	return 1.0f;
+
+	SharedGroupDword = 1;
+	GroupMemoryBarrierWithGroupSync();
+
+	if (bWaveFirstLane)
+	{
+		InterlockedOr(SharedGroupDword, bAnyTrue ? 2 : 0);
+		InterlockedAnd(SharedGroupDword, bAllTrue ? 3 : 2);
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	bAnyTrue = (SharedGroupDword & 0x2) != 0;
+	bAllTrue = (SharedGroupDword & 0x1) != 0;
+	GroupMemoryBarrierWithGroupSync();
 }

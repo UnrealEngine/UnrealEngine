@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_ComponentBoundEvent.h"
 
@@ -145,7 +146,12 @@ void UK2Node_ComponentBoundEvent::HandleVariableRenamed(UBlueprint* InBlueprint,
 			MessageLog.NewPage(LOCTEXT("ComponentBoundEvent_Rename_Error_Label", "Rename Component Error"));
 			MessageLog.AddMessages(LogResults.Messages);
 			MessageLog.Notify(LOCTEXT("OnConvertEventToFunctionErrorMsg", "Renaming a component"));
-			FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(this);
+
+			TSharedPtr<IBlueprintEditor> BlueprintEditor = FKismetEditorUtilities::GetIBlueprintEditorForObject(this, false);
+			if (BlueprintEditor.IsValid())
+			{
+				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(this);
+			}
 		}
 		else if (InOldVarName == ComponentPropertyName)
 		{

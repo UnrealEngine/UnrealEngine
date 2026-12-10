@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@
 /**
  * Basic flying mode that will move exactly where inputs request. Easy to derive from to create custom behaviors
  */
-UCLASS(BlueprintType, Abstract)
+UCLASS(MinimalAPI, BlueprintType, Abstract)
 class USimpleFlyingMode : public UFlyingMode
 {
 	GENERATED_BODY()

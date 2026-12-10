@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -42,7 +43,8 @@ enum class EMediaTextureSampleFormat;
 enum class EMediaIOCoreColorFormat : uint8
 {
 	YUV8,
-	YUV10
+	YUV10,
+	RGB10_444
 };
 
 struct FMediaIOCoreMediaOption
@@ -108,6 +110,7 @@ public:
 	UE_API FString GetInfo() const;
 	UE_API virtual IMediaCache& GetCache() override;
 	UE_API virtual IMediaControls& GetControls() override;
+	UE_API virtual bool GetPlayerFeatureFlag(EFeatureFlag Flag) const override;
 	UE_API virtual IMediaSamples& GetSamples() override;
 	UE_API const FMediaIOCoreSamples& GetSamples() const;
 	UE_API virtual FString GetStats() const override;
@@ -404,6 +407,18 @@ private:
 
 	/** Utility object to handle deinterlacing. */
 	TSharedPtr<UE::MediaIOCore::FDeinterlacer> Deinterlacer;
+
+	/**
+	 * Caption, metadata and subtitle sample types whose track was selected with SelectTrack(..., 0). Samples of these
+	 * types are dropped until then.
+	 */
+	EMediaIOSampleType SelectedSampleTypes = EMediaIOSampleType::None;
+
+	/**
+	 * Guards SelectedSampleTypes. It is held while a caption, metadata or subtitle sample is queued and while SelectTrack
+	 * drops the queued samples of a track it turns off, so no sample is left queued for a track that is off.
+	 */
+	FCriticalSection SelectedSampleTypesCriticalSection;
 
 private:
 

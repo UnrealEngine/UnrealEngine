@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,7 @@ namespace uba
 	struct BinaryWriter;
 	struct CasKey;
 	struct NetworkMessage;
+	enum MessagePriority : u8;
 
 	struct NetworkClientCreateInfo
 	{
@@ -53,6 +55,7 @@ namespace uba
 
 		bool IsConnected(u32 waitTimeoutMs = 0);
 		bool IsOrWasConnected(u32 waitTimeoutMs = 0);
+		bool IsOrWasConnecting(u32 waitTimeoutMs = 0); // Set as soon as a backend connection reaches AddConnection, before the handshake. Lets a listening owner tell "nobody has connected" from "handshake in flight"
 
 		void ValidateNetwork(Logger& logger, bool full);
 		void PrintSummary(Logger& logger);
@@ -81,14 +84,23 @@ namespace uba
 
 	private:
 		struct Connection;
+		struct Handshake;
 
 		bool AddConnection(NetworkBackend& backend, void* backendConnection, bool* timedOut);
-		bool ConnectedCallback(NetworkBackend& backend, void* backendConnection, const Guid& cryptoIV);
+		bool AcceptConnection(NetworkBackend& backend, void* backendConnection);
+		bool BeginHandshake(Handshake& handshake);
+		bool CheckHandshakeResult(Handshake& handshake, bool* timedOut);
+		void NotifyConnected();
+		bool ConnectedCallback(NetworkBackend& backend, void* backendConnection, const Guid& cryptoIV, bool& firstConnection);
 		static void DisconnectCallback(void* context, const Guid& connectionUid, void* connection);
 		static bool ReceiveResponseHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize);
 		static bool ReceiveResponseBody(void* context, bool recvError, u8* headerData, void* bodyContext, u8* bodyData, u32 bodySize);
 		void OnDisconnected(Connection& connection, u32 reason);
 		bool Send(NetworkMessage& message, void* response, u32 responseCapacity, bool async);
+		bool SendBatch(NetworkMessage& message, NetworkMessage** responseMessages, u32 responseMessageCount);
+		Connection* SelectConnection(MessagePriority priority, u32& outError);
+		u16 AllocMessageIdNoLock(NetworkMessage& message, bool& outSaturated); // 0 + outSaturated when the id space is exhausted; caller releases the lock and retries
+		bool SealAndSend(NetworkMessage& message, Connection& connection, u16 messageId);
 		const tchar* SetGetPrefix(const tchar* originalPrefix);
 
 		LogWriter& m_logWriter;
@@ -103,6 +115,14 @@ namespace uba
 		Atomic<u64> m_recvBytes = 0;
 		Atomic<u32> m_recvCount = 0;
 		Atomic<bool> m_isDisconnecting = false;
+		Event m_disconnectFinished{EventResetType_Manual};
+		Futex m_listenersLock;
+		struct Listener { NetworkBackend* backend; u16 port; };
+		Vector<Listener> m_listeners;
+		Futex m_handshakesLock;
+		using Handshakes = List<std::unique_ptr<Handshake>>;
+		Handshakes m_handshakes;
+		Atomic<bool> m_connectionFailure = false;
 		Timer m_sendTimer;
 
 		Futex m_serverUidLock;
@@ -110,6 +130,7 @@ namespace uba
 
 		Event m_isConnected;
 		Event m_isOrWasConnected;
+		Event m_isOrWasConnecting;
 		Atomic<u32> m_connectionCount = 0;
 		bool m_useMessagePriority;
 		bool m_useThreadedSend;

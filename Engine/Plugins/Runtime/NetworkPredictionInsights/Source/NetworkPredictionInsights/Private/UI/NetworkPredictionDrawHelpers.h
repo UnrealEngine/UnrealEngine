@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 
 struct FLinearColor;
 
-struct FDrawContext;
+namespace UE::Insights
+{
+	class FDrawContext;
+}
 struct FSlateBrush;
 
 class FNetworkPredictionDrawHelpers
@@ -20,7 +24,7 @@ public:
 	 *  ++++++|*****|++++++
 	 *  ++++++|*****|++++++
 	 */
-	static void DrawBackground(const FDrawContext& DrawContext,
+	static void DrawBackground(const UE::Insights::FDrawContext& DrawContext,
 							   const FSlateBrush* BackgroundAreaBrush,
 							   const FLinearColor& ValidAreaColor,
 							   const FLinearColor& InvalidAreaColor,
@@ -35,7 +39,7 @@ public:
 							   float& OutValidAreaX,
 							   float& OutValidAreaW);
 
-	static void DrawBackground(	const FDrawContext& DrawContext,
+	static void DrawBackground(	const UE::Insights::FDrawContext& DrawContext,
 								const FSlateBrush* BackgroundAreaBrush,
 								const float X0,
 								const float X1,
@@ -45,7 +49,7 @@ public:
 								const float Y,
 								const float H);
 
-	static void DrawFutureBackground (	const FDrawContext& DrawContext,
+	static void DrawFutureBackground (	const UE::Insights::FDrawContext& DrawContext,
 										const FSlateBrush* BackgroundAreaBrush,
 										const FLinearColor& Color,
 										const float X0,

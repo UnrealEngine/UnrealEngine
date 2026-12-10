@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RenderGraphValidation.h"
 #include "RenderGraphEvent.h"
@@ -916,6 +917,23 @@ void FRDGUserValidation::ValidateAddPass(const FRDGPass* Pass)
 			}
 		}
 	}
+}
+
+void FRDGUserValidation::ValidateAddPassDependency(const FRDGPass* Producer, const FRDGPass* Consumer)
+{
+	if (!GRDGValidation)
+	{
+		return;
+	}
+
+	checkf(Producer && Consumer, TEXT("AddPassDependency requires both a producer and a consumer pass."));
+	ExecuteGuard(TEXT("AddPassDependency"), Consumer->GetName());
+
+	// Fork / join and culling setup assume producers precede consumers. 
+	// A reversed edge would place the async compute fork after the consumer and silently drop the synchronization.
+	checkf(Producer->GetHandle() < Consumer->GetHandle(),
+		TEXT("AddPassDependency: producer pass '%s' must be added before consumer pass '%s'."),
+		Producer->GetName(), Consumer->GetName());
 }
 
 void FRDGUserValidation::ValidateExecuteBegin()

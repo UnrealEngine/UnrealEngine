@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -69,15 +70,30 @@ public:
 	UE_API UCaptureCardMediaSource();
 
 public:
-	/** Should use JITR technique? It enables late sample picking for render. */
+	/**
+	 * Should use Just In Time Rendering technique? It reduces latency by enabling late sample picking for render.
+	 *
+	 * Required for the Sample Evaluation Type to drive sample selection. Without JIT rendering the evaluation
+	 * type no longer selects the sample: samples are fetched by engine media time range instead, so Timecode
+	 * evaluation has no effect.
+	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Synchronization, meta = (DisplayName = "Just-In-Time Rendering"))
 	bool bRenderJIT = true;
 
-	/** Should wait for some time until requested frame arrives? Requires JIT rendering. */
+	/**
+	 * Should wait for some time until requested frame arrives? Requires JIT rendering and Timecode sample evaluation.
+	 * Only Rivermax (ST2110) implements a working framelock currently.
+	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Synchronization, meta = (DisplayName = "Framelock"))
 	bool bFramelock = false;
 
-	/** Sample evaluation type. */
+	/**
+	 * Sample evaluation type.
+	 *
+	 * Timecode requires Time Synchronization to be enabled; disabling Time Synchronization resets this to Platform Time.
+	 * Only drives sample selection when Just-In-Time Rendering is enabled; without it the sample is chosen by engine
+	 * media time range instead (see Just-In-Time Rendering).
+	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Synchronization, meta = (DisplayName = "Sample Evaluation Type"))
 	EMediaIOSampleEvaluationType EvaluationType = EMediaIOSampleEvaluationType::PlatformTime;
 

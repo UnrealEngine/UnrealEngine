@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMCore/RigVM.h"
+#include "CoreGlobals.h"
 #include "RigVMCore/RigVMNativized.h"
 #include "UObject/Package.h"
 #include "UObject/AnimObjectVersion.h"
@@ -10,10 +12,12 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "RigVMObjectVersion.h"
 #include "HAL/PlatformTLS.h"
+#include "Algo/BinarySearch.h"
 #include "Async/ParallelFor.h"
 #include "Engine/UserDefinedEnum.h"
 #include "GenericPlatform/GenericPlatformSurvey.h"
 #include "RigVMCore/RigVMStruct.h"
+#include "RigVMPropertyUtils.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/ObjectSaveContext.h"
@@ -22,6 +26,7 @@
 #include "RigVMStringUtils.h"
 #include "Misc/MTAccessDetector.h"
 #include "RigVMTrace.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVM)
 
@@ -32,6 +37,26 @@ static TAutoConsoleVariable<int32> CVarControlRigDebugAllVMExecutions(
 	TEXT("If nonzero we allow to copy the execution of a VM execution."),
 	ECVF_Default);
 #endif
+
+static TAutoConsoleVariable<int32> CVarRigVMMaxInstructionsPerRun(
+	TEXT("RigVM.MaxInstructionsPerRun"),
+	10000000,
+	TEXT("Absolute ceiling on instructions executed per VM run, shared across nested callables. Far above any real workload; a run that reaches it fails and stops. 0 disables the ceiling."));
+
+static TAutoConsoleVariable<int32> CVarRigVMMaxCallableRecursionDepth(
+	TEXT("RigVM.MaxCallableRecursionDepth"),
+	64,
+	TEXT("Maximum nested execution depth: callables, instruction ranges, lazy branches and nested entries all count. Kept low because each level costs several KB of a worker thread's 1 MB stack in shipping builds. 0 disables it."));
+
+static TAutoConsoleVariable<int32> CVarRigVMMaxLoopSliceIndex(
+	TEXT("RigVM.MaxLoopSliceIndex"),
+	1 << 20,
+	TEXT("A sliced block refuses a loop index at or above this value. Sliced memory grows to hold the index, so this bounds what one block can allocate. Far above any realistic loop. 0 disables it."));
+
+static TAutoConsoleVariable<int32> CVarRigVMValidateBytecode(
+	TEXT("RigVM.ValidateBytecode"),
+	1,
+	TEXT("Validate byte code structure and operand types when a VM initializes and when a host loads one. 0 skips both passes and a program that would fail them runs as it is. The byte code parser and the execution limits are not affected."));
 
 static TAutoConsoleVariable<int32> CVarControlRigCacheMemoryHandlesBatchSize(
 	TEXT("ControlRig.CacheMemoryHandlesBatchSize"),
@@ -164,6 +189,8 @@ void URigVM::Save(FArchive& Ar)
 	// The Save function has to be in sync with CopyDataForSerialization
 	Ar << CachedVMHash;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("CachedVMHash"));
+	Ar << CachedCanonicalVMHash;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("CachedCanonicalVMHash"));
 
 	Ar << ExternalPropertyPathDescriptions;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("ExternalPropertyPathDescriptions"));
@@ -317,6 +344,15 @@ void URigVM::Load(FArchive& Ar)
 	{
 		Ar << CachedVMHash;
 	}
+	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::NativizedFunctionAsCallables)
+	{
+		Ar << CachedCanonicalVMHash;
+	}
+	else
+	{
+		CachedCanonicalVMHash = CachedVMHash;
+	}
+
 	Ar << ExternalPropertyPathDescriptions;
 	Ar << FunctionNamesStorage;
 	Ar << ByteCodeStorage;
@@ -401,6 +437,7 @@ void URigVM::CopyDataForSerialization(URigVM* InVM)
 	Reset_Internal();
 
 	CachedVMHash = InVM->CachedVMHash;
+	CachedCanonicalVMHash = InVM->CachedCanonicalVMHash;
 	ExternalPropertyPathDescriptions = InVM->ExternalPropertyPathDescriptions;
 	FunctionNamesStorage = InVM->FunctionNamesStorage;
 	ByteCodeStorage = InVM->ByteCodeStorage;
@@ -458,8 +495,8 @@ void URigVM::PostLoad()
 		// rebuild the bytecode to adjust for byte shifts in shipping
 		RebuildByteCodeOnLoad();
 
-		// rebuild the argument name cache, so it is already calculated during init
-		RefreshArgumentNameCaches();
+		// The argument name caches are warmed by ValidateBytecode and Initialize, after the structural pass has checked
+		// the operand counts they are keyed on, so nothing here reads them from unvalidated bytecode.
 	}
 }
 
@@ -469,47 +506,37 @@ void URigVM::RefreshArgumentNameCaches()
 	// the argument name caches are being updated.
 	UE::TScopeLock ResolveFunctionsScopeLock(ResolveFunctionsMutex);
 
-	int32 TotalNumFactories;
-	if(LocalizedRegistry.IsValid())
-	{
-		TotalNumFactories = LocalizedRegistry->GetFactories_NoLock().Num();
-	}
-	else
-	{
-		TotalNumFactories = FRigVMRegistry::Get().GetFactories().Num();
-	}
+	// Every (factory, operand count) pair is warmed here under the factory's own mutex, so later lookups through
+	// the _NoLock path, including operand validation, only read. Variadic factories see several counts.
+	TSet<TPair<int32, int32>> WarmedFactoryCounts;
 
-	TArray<const FRigVMDispatchFactory*> Factories;
-
-	// make sure to update all argument name caches
 	const TArray<const FRigVMFunction*>& Functions = GetFunctions();
-	for (const FRigVMInstruction& Instruction : Instructions)
+	const FRigVMByteCode& ByteCode = GetByteCode();
+	const FRigVMInstructionArray ByteCodeInstructions = ByteCode.GetInstructions();
+	for (const FRigVMInstruction& Instruction : ByteCodeInstructions)
 	{
 		if (Instruction.OpCode == ERigVMOpCode::Execute)
 		{
-			const FRigVMExecuteOp& Op = ByteCodeStorage.GetOpAt<FRigVMExecuteOp>(Instruction);
+			const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
 			if (Functions.IsValidIndex(Op.CallableIndex))
 			{
 				if (!Functions[Op.CallableIndex])
 				{
 					continue;
 				}
-				
+
 				if (const FRigVMDispatchFactory* Factory = Functions[Op.CallableIndex]->Factory)
 				{
-					if(Factories.IsEmpty())
+					const FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
+
+					bool bAlreadyWarmed = false;
+					WarmedFactoryCounts.Add(TPair<int32, int32>(Factory->GetFactoryIndex(), Operands.Num()), &bAlreadyWarmed);
+					if(!bAlreadyWarmed)
 					{
-						Factories.AddZeroed(TotalNumFactories);
-					}
-					
-					if(Factories[Factory->GetFactoryIndex()] == nullptr)
-					{
-						Factories[Factory->GetFactoryIndex()] = Factory;
-						
-						FRigVMOperandArray Operands = ByteCodeStorage.GetOperandsForCallableOp(Instruction);
 						if(LocalizedRegistry.IsValid())
 						{
-							(void)Factory->UpdateArgumentNameCache_NoLock(Operands.Num(), LocalizedRegistry->GetHandle_NoLock());
+							// No registry lock for a localized registry, but still the factory's own mutex.
+							(void)Factory->UpdateArgumentNameCache(Operands.Num(), LocalizedRegistry->GetHandle_NoLock());
 						}
 						else
 						{
@@ -545,6 +572,16 @@ void URigVM::SetVMHash(uint32 InVMHash)
 uint32 URigVM::GetVMHash() const
 {
 	return CachedVMHash;
+}
+
+uint32 URigVM::GetCanonicalVMHash() const
+{
+	return CachedCanonicalVMHash != 0 ? CachedCanonicalVMHash : CachedVMHash;
+}
+
+void URigVM::SetCanonicalVMHash(uint32 InHash)
+{
+	CachedCanonicalVMHash = InHash;
 }
 
 uint32 URigVM::ComputeVMHash() const
@@ -586,22 +623,58 @@ UClass* URigVM::GetNativizedClass(uint32 InHash) const
 
 bool URigVM::ValidateBytecode()
 {
+	// Every host of this VM calls this from PostLoad; the bytecode and the caches below are what Initialize rebuilds
+	// or, on a failed validation, resets.
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
+	if(CVarRigVMValidateBytecode.GetValueOnAnyThread() == 0)
+	{
+		return true;
+	}
+
+	if(!ValidateBytecodeStructure_NoLock())
+	{
+		return false;
+	}
+
+	RefreshArgumentNameCaches();
+	UE_RIGVM_GET_READ_REGISTRY_CONTEXT();
+	// A local copy: ValidateBytecode only reads, and must not stamp the member the binder trusts after a full Initialize.
+	TBitArray<> LocalResolvedFunctionFlags;
+	RefreshResolvedFunctionFlags(LocalResolvedFunctionFlags);
+	return ValidateOperandTypes_NoLock(RegistryHandle, false, LocalResolvedFunctionFlags);
+}
+
+bool URigVM::ValidateBytecodeStructure_NoLock()
+{
+	CheckSharedCacheLockHeld();
+
 	// check all operands on all ops for validity
 	const TArray<const FRigVMMemoryStorageStruct*> LocalMemory = { &GetDefaultWorkMemory(), &GetDefaultLiteralMemory(), &DefaultDebugMemoryStorage_DEPRECATED };
-	
-	auto CheckOperandValidity = [LocalMemory, this](const FRigVMOperand& InOperand) -> bool
+
+	// The instruction whose operands are being checked, for the messages below; set by the loop over the instructions.
+	int32 OperandInstructionIndex = INDEX_NONE;
+	auto CheckOperandValidity = [LocalMemory, &OperandInstructionIndex, this](const FRigVMOperand& InOperand) -> bool
 	{
 		if(InOperand.GetContainerIndex() < 0 || InOperand.GetContainerIndex() >= (int32)ERigVMMemoryType::Invalid)
 		{
+			UE_LOGF(LogRigVM, Error, "%ls: instruction %d names memory container %d, which does not exist.", *GetPathName(), OperandInstructionIndex, InOperand.GetContainerIndex());
 			return false;
 		}
-
+		// Debug memory is deprecated: no compiler emits operands for it and the VM keeps no registers in it.
+		if(InOperand.GetMemoryType() == ERigVMMemoryType::Debug)
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: instruction %d names the deprecated debug memory.", *GetPathName(), OperandInstructionIndex);
+			return false;
+		}
 
 		const FRigVMMemoryStorageStruct* MemoryForOperand = LocalMemory[InOperand.GetContainerIndex()];
 		if(InOperand.GetMemoryType() != ERigVMMemoryType::External)
 		{
 			if(!MemoryForOperand->IsValidIndex(InOperand.GetRegisterIndex()))
 			{
+				UE_LOGF(LogRigVM, Error, "%ls: instruction %d names register %d of memory type %d, which does not exist.", *GetPathName(), OperandInstructionIndex, InOperand.GetRegisterIndex(), (int32)InOperand.GetMemoryType());
 				return false;
 			}
 
@@ -609,6 +682,7 @@ bool URigVM::ValidateBytecode()
 			{
 				if(!MemoryForOperand->GetPropertyPaths().IsValidIndex(InOperand.GetRegisterOffset()))
 				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d names property path %d of memory type %d, which does not exist.", *GetPathName(), OperandInstructionIndex, InOperand.GetRegisterOffset(), (int32)InOperand.GetMemoryType());
 					return false;
 				}
 			}
@@ -621,6 +695,7 @@ bool URigVM::ValidateBytecode()
 			{
 				if (!ExternalPropertyPathDescriptions.IsValidIndex(InOperand.GetRegisterOffset()))
 				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d names external property path %d, which does not exist.", *GetPathName(), OperandInstructionIndex, InOperand.GetRegisterOffset());
 					return false;
 				}
 			}
@@ -630,19 +705,218 @@ bool URigVM::ValidateBytecode()
 
 	const TArray<const FRigVMFunction*>& Functions = GetFunctions();
 	
-	const FRigVMInstructionArray ByteCodeInstructions = ByteCodeStorage.GetInstructions();
+	// The same program execution reads: ByteCodePtr may borrow another VM's storage.
+	const FRigVMByteCode& ByteCode = GetByteCode();
+	const FRigVMInstructionArray ByteCodeInstructions = ByteCode.GetInstructions();
+
+	// GetInstructions discards the whole program when an op does not fit the byte code or carries an unknown op code,
+	// so bytes without instructions are a refused program, not an empty one.
+	if(ByteCodeInstructions.Num() == 0 && ByteCode.Num() > 0)
+	{
+		UE_LOGF(LogRigVM, Error, "%ls: byte code of %d bytes holds no readable instructions.", *GetPathName(), ByteCode.Num());
+		return false;
+	}
+
+	// FindCallableFirst and the forwarded-register typing assume callable ranges are in bounds, ordered and
+	// non-overlapping. Prove that once here; the scope checks below rely on it.
+	for(int32 CallableIndex = 0; CallableIndex < ByteCode.NumCallables(); CallableIndex++)
+	{
+		const FRigVMCallableInfo* Callable = ByteCode.GetCallable(CallableIndex);
+		if(Callable == nullptr)
+		{
+			continue;
+		}
+		// InvokeCallable hands Callable->Index to FRigVMCallstackGuard, which pushes the entry the recursion depth guard
+		// counts and selects the slice offsets, so the index must be this entry's own position.
+		if(Callable->Index != CallableIndex)
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: callable %d carries index %d.", *GetPathName(), CallableIndex, Callable->Index);
+			return false;
+		}
+		// An empty callable compiles to exactly [N, N-1] (GetNumInstructions() clamps to 0) and InvokeCallable steps over
+		// it; any other reversed range is rejected, and a non-empty callable needs an in-bounds range. Where an empty
+		// callable may sit is checked after the sort below. Count in int64 so the comparison is exact for any pair of
+		// endpoints.
+		const int64 NumInstructions = (int64)Callable->LastInstruction - (int64)Callable->FirstInstruction + 1;
+		if(NumInstructions < 0 || (NumInstructions > 0 && (!ByteCodeInstructions.IsValidIndex(Callable->FirstInstruction) || !ByteCodeInstructions.IsValidIndex(Callable->LastInstruction))))
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: callable %d has an invalid instruction range [%d, %d].", *GetPathName(), CallableIndex, Callable->FirstInstruction, Callable->LastInstruction);
+			return false;
+		}
+	}
+
+	// Validate that the callables are non-overlapping. Sort the non-empty callables by first instruction; in that
+	// order any two overlapping ranges imply an overlapping adjacent pair, so comparing each callable with the one
+	// before it is enough. Each range is already known to be in bounds and ordered. The sorted list is kept for the
+	// scope helpers below, which binary-search it.
+	TArray<const FRigVMCallableInfo*> CallablesByFirstInstruction;
+	CallablesByFirstInstruction.Reserve(ByteCode.NumCallables());
+	for(int32 CallableIndex = 0; CallableIndex < ByteCode.NumCallables(); CallableIndex++)
+	{
+		const FRigVMCallableInfo* Callable = ByteCode.GetCallable(CallableIndex);
+		if(Callable != nullptr && Callable->GetNumInstructions() > 0)
+		{
+			CallablesByFirstInstruction.Add(Callable);
+		}
+	}
+	CallablesByFirstInstruction.Sort([](const FRigVMCallableInfo& A, const FRigVMCallableInfo& B)
+	{
+		return A.FirstInstruction < B.FirstInstruction;
+	});
+	for(int32 SortedIndex = 1; SortedIndex < CallablesByFirstInstruction.Num(); SortedIndex++)
+	{
+		const FRigVMCallableInfo* Previous = CallablesByFirstInstruction[SortedIndex - 1];
+		const FRigVMCallableInfo* Callable = CallablesByFirstInstruction[SortedIndex];
+		if(Callable->FirstInstruction <= Previous->LastInstruction)
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: callables %d and %d have overlapping instruction ranges.", *GetPathName(), Previous->Index, Callable->Index);
+			return false;
+		}
+	}
+
+	// ExecuteVM starts the top-level run one past the last instruction of any callable, empty ones included. The compiler
+	// emits every callable, empty or not, before the top-level code, so an empty callable never sits past the end of the
+	// last non-empty one and the top-level start is well defined.
+	const int32 TopLevelStart = CallablesByFirstInstruction.IsEmpty() ? 0 : CallablesByFirstInstruction.Last()->LastInstruction + 1;
+	for(int32 CallableIndex = 0; CallableIndex < ByteCode.NumCallables(); CallableIndex++)
+	{
+		const FRigVMCallableInfo* Callable = ByteCode.GetCallable(CallableIndex);
+		if(Callable != nullptr && Callable->GetNumInstructions() == 0 && (Callable->FirstInstruction < 0 || Callable->FirstInstruction > TopLevelStart))
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: empty callable %d at instruction %d lies past the top-level start %d.", *GetPathName(), CallableIndex, Callable->FirstInstruction, TopLevelStart);
+			return false;
+		}
+	}
+
+	// The callable enclosing an instruction: with the non-empty callables sorted and disjoint, it is the last one that
+	// starts at or before the instruction, provided it also ends at or after it. Empty callables contain nothing and
+	// are not in the list. Binary search keeps each scope question below logarithmic in the callable count.
+	auto FindEnclosingCallable = [&CallablesByFirstInstruction](int32 InInstruction) -> const FRigVMCallableInfo*
+	{
+		const int32 NextIndex = Algo::UpperBoundBy(CallablesByFirstInstruction, InInstruction, [](const FRigVMCallableInfo* Callable) { return Callable->FirstInstruction; });
+		if(NextIndex == 0)
+		{
+			return nullptr;
+		}
+		const FRigVMCallableInfo* Callable = CallablesByFirstInstruction[NextIndex - 1];
+		return InInstruction <= Callable->LastInstruction ? Callable : nullptr;
+	};
+
+	// A jump, a RunInstructions range and a JumpToBranch target must land in the same scope that drives them:
+	// the same callable body, or top-level code outside every callable. Static-position typing of a forwarded
+	// register (below, and in ValidateOperandTypes_NoLock) is only sound under that invariant, since execution
+	// must not enter a callable's range except by invoking it.
+	auto SameEnclosingScope = [&FindEnclosingCallable](int32 InSourceInstruction, int32 InTargetInstruction) -> bool
+	{
+		// Callable ranges are disjoint, so the same callable is the same range; two top-level instructions both yield null.
+		return FindEnclosingCallable(InSourceInstruction) == FindEnclosingCallable(InTargetInstruction);
+	};
+
+	// The compiler leaves a scope by jumping to one past its last instruction (LastInstruction + 1 in a callable,
+	// GetNumInstructions() at top level). No instruction lives there, but ExecuteInstructions returns as soon as the
+	// index leaves its range, so the target never runs anything and must be accepted as an exit.
+	auto IsScopeExit = [&FindEnclosingCallable, &ByteCodeInstructions](int32 InSourceInstruction, int32 InTargetInstruction) -> bool
+	{
+		if(const FRigVMCallableInfo* Callable = FindEnclosingCallable(InSourceInstruction))
+		{
+			return InTargetInstruction == Callable->LastInstruction + 1;
+		}
+		return InTargetInstruction == ByteCodeInstructions.Num();
+	};
+
+	auto IsTopLevelInstruction = [&FindEnclosingCallable](int32 InInstruction) -> bool
+	{
+		return FindEnclosingCallable(InInstruction) == nullptr;
+	};
+
+	// Endpoint checks prove a range stays in one scope only when no callable lies between the endpoints. Callables are
+	// disjoint, so a range inside a callable is contained; a top-level range must not overlap any callable body. Its
+	// first instruction is outside every callable, so an overlapping callable must start after it: the first callable
+	// starting after InFirst decides.
+	auto TopLevelRangeCrossesCallable = [&CallablesByFirstInstruction, &IsTopLevelInstruction](int32 InFirst, int32 InLast) -> bool
+	{
+		if(!IsTopLevelInstruction(InFirst))
+		{
+			return false;
+		}
+		const int32 NextIndex = Algo::UpperBoundBy(CallablesByFirstInstruction, InFirst, [](const FRigVMCallableInfo* Callable) { return Callable->FirstInstruction; });
+		return CallablesByFirstInstruction.IsValidIndex(NextIndex) && CallablesByFirstInstruction[NextIndex]->FirstInstruction <= InLast;
+	};
+
+	// Resolve jump targets in int64 so the arithmetic in FRigVMJumpOp::GetTargetInstruction is exact for any
+	// displacement; Num() is the top-level scope exit, anything else outside the program comes back as INDEX_NONE and
+	// fails the checks below.
+	auto ResolveJumpTarget = [&ByteCodeInstructions](ERigVMOpCode InOpCode, int32 InInstruction, int32 InJumpIndex) -> int32
+	{
+		int64 Target = InJumpIndex;
+		if(InOpCode == ERigVMOpCode::JumpForward || InOpCode == ERigVMOpCode::JumpForwardIf)
+		{
+			Target = (int64)InInstruction + (int64)InJumpIndex;
+		}
+		else if(InOpCode == ERigVMOpCode::JumpBackward || InOpCode == ERigVMOpCode::JumpBackwardIf)
+		{
+			Target = (int64)InInstruction - (int64)InJumpIndex;
+		}
+		return (Target >= 0 && Target <= (int64)ByteCodeInstructions.Num()) ? (int32)Target : INDEX_NONE;
+	};
+
+	// Linear execution enters a callable body from the top-level instruction right before it unless that instruction
+	// transfers control unconditionally. The compiler never places top-level code before a callable, so compiled
+	// bytecode always passes.
+	for(int32 CallableIndex = 0; CallableIndex < ByteCode.NumCallables(); CallableIndex++)
+	{
+		const FRigVMCallableInfo* Callable = ByteCode.GetCallable(CallableIndex);
+		if(Callable == nullptr || Callable->GetNumInstructions() == 0)
+		{
+			continue;
+		}
+		const int32 Predecessor = Callable->FirstInstruction - 1;
+		if(!ByteCodeInstructions.IsValidIndex(Predecessor) || !IsTopLevelInstruction(Predecessor))
+		{
+			continue;
+		}
+		const ERigVMOpCode PredecessorOpCode = ByteCodeInstructions[Predecessor].OpCode;
+		if(PredecessorOpCode != ERigVMOpCode::Exit && PredecessorOpCode != ERigVMOpCode::JumpAbsolute && PredecessorOpCode != ERigVMOpCode::JumpForward && PredecessorOpCode != ERigVMOpCode::JumpBackward)
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: instruction %d falls through into callable %d at instruction %d.", *GetPathName(), Predecessor, CallableIndex, Callable->FirstInstruction);
+			return false;
+		}
+	}
+
+	// Entries are a second entry point into execution: ExecuteVM jumps to GetEntry(i).InstructionIndex and runs to the
+	// program end. The engine starts entries at top-level code (past every callable) and a callable body is only
+	// entered through InvokeCallable, so every entry must point at top-level code.
+	for(int32 EntryIndex = 0; EntryIndex < ByteCode.NumEntries(); EntryIndex++)
+	{
+		const int32 EntryInstruction = ByteCode.GetEntry(EntryIndex).InstructionIndex;
+		if(!ByteCodeInstructions.IsValidIndex(EntryInstruction) || !IsTopLevelInstruction(EntryInstruction))
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: entry %d starts at instruction %d, which is not a valid top-level instruction.", *GetPathName(), EntryIndex, EntryInstruction);
+			return false;
+		}
+	}
+
 	for(const FRigVMInstruction& ByteCodeInstruction : ByteCodeInstructions)
 	{
+		OperandInstructionIndex = ByteCodeInstruction.Index;
 		switch (ByteCodeInstruction.OpCode)
 		{
 			case ERigVMOpCode::Execute:
 			{
-				const FRigVMExecuteOp& Op = ByteCodeStorage.GetOpAt<FRigVMExecuteOp>(ByteCodeInstruction);
+				const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(ByteCodeInstruction);
 				if (!Functions.IsValidIndex(Op.CallableIndex))
 				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d calls function %d, which does not exist.", *GetPathName(), ByteCodeInstruction.Index, Op.CallableIndex);
 					return false;
 				}
-				FRigVMOperandArray Operands = ByteCodeStorage.GetOperandsForCallableOp(ByteCodeInstruction);
+				// Execution reads PredicateBranches[FirstPredicateIndex] for PredicateCount entries, so both must be in
+				// range. int32 math: the fields are uint16.
+				if (Op.PredicateCount > 0 && (int32)Op.FirstPredicateIndex + (int32)Op.PredicateCount > ByteCode.NumPredicateBranches())
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d names predicate branches [%d, %d), but only %d exist.", *GetPathName(), ByteCodeInstruction.Index, (int32)Op.FirstPredicateIndex, (int32)Op.FirstPredicateIndex + (int32)Op.PredicateCount, ByteCode.NumPredicateBranches());
+					return false;
+				}
+				FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(ByteCodeInstruction);
 				for (const FRigVMOperand& Arg : Operands)
 				{
 					if (!CheckOperandValidity(Arg))
@@ -654,12 +928,13 @@ bool URigVM::ValidateBytecode()
 			}
 			case ERigVMOpCode::InvokeCallable:
 			{
-				const FRigVMInvokeCallableOp& Op = ByteCodeStorage.GetOpAt<FRigVMInvokeCallableOp>(ByteCodeInstruction);
-				if (!ByteCodeStorage.IsValidCallableIndex(Op.CallableIndex))
+				const FRigVMInvokeCallableOp& Op = ByteCode.GetOpAt<FRigVMInvokeCallableOp>(ByteCodeInstruction);
+				if (!ByteCode.IsValidCallableIndex(Op.CallableIndex))
 				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d invokes callable %d, which does not exist.", *GetPathName(), ByteCodeInstruction.Index, Op.CallableIndex);
 					return false;
 				}
-				FRigVMOperandArray Operands = ByteCodeStorage.GetOperandsForCallableOp(ByteCodeInstruction);
+				FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(ByteCodeInstruction);
 				for (const FRigVMOperand& Arg : Operands)
 				{
 					if (!CheckOperandValidity(Arg))
@@ -675,7 +950,7 @@ bool URigVM::ValidateBytecode()
 			case ERigVMOpCode::Increment:
 			case ERigVMOpCode::Decrement:
 			{
-				const FRigVMUnaryOp& Op = ByteCodeStorage.GetOpAt<FRigVMUnaryOp>(ByteCodeInstruction);
+				const FRigVMUnaryOp& Op = ByteCode.GetOpAt<FRigVMUnaryOp>(ByteCodeInstruction);
 				if (!CheckOperandValidity(Op.Arg))
 				{
 					return false;
@@ -684,7 +959,7 @@ bool URigVM::ValidateBytecode()
 			}
 			case ERigVMOpCode::Copy:
 			{
-				const FRigVMCopyOp& Op = ByteCodeStorage.GetOpAt<FRigVMCopyOp>(ByteCodeInstruction);
+				const FRigVMCopyOp& Op = ByteCode.GetOpAt<FRigVMCopyOp>(ByteCodeInstruction);
 				if (!CheckOperandValidity(Op.Source) ||
 					!CheckOperandValidity(Op.Target))
 				{
@@ -695,7 +970,7 @@ bool URigVM::ValidateBytecode()
 			case ERigVMOpCode::Equals:
 			case ERigVMOpCode::NotEquals:
 			{
-				const FRigVMComparisonOp& Op = ByteCodeStorage.GetOpAt<FRigVMComparisonOp>(ByteCodeInstruction);
+				const FRigVMComparisonOp& Op = ByteCode.GetOpAt<FRigVMComparisonOp>(ByteCodeInstruction);
 				if (!CheckOperandValidity(Op.A) ||
 					!CheckOperandValidity(Op.B) ||
 					!CheckOperandValidity(Op.Result))
@@ -704,20 +979,57 @@ bool URigVM::ValidateBytecode()
 				}
 				break;
 			}
+			case ERigVMOpCode::JumpAbsolute:
+			case ERigVMOpCode::JumpForward:
+			case ERigVMOpCode::JumpBackward:
+			{
+				// The target is an instruction index resolved exactly as execution does; it must land on a real
+				// instruction inside the current scope.
+				const FRigVMJumpOp& Op = ByteCode.GetOpAt<FRigVMJumpOp>(ByteCodeInstruction);
+				const int32 Target = ResolveJumpTarget(ByteCodeInstruction.OpCode, ByteCodeInstruction.Index, Op.InstructionIndex);
+				if (!IsScopeExit(ByteCodeInstruction.Index, Target))
+				{
+					if (!ByteCodeInstructions.IsValidIndex(Target))
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d jumps to %d, which is not a valid instruction.", *GetPathName(), ByteCodeInstruction.Index, Target);
+						return false;
+					}
+					if (!SameEnclosingScope(ByteCodeInstruction.Index, Target))
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d jumps to %d, which is outside its callable.", *GetPathName(), ByteCodeInstruction.Index, Target);
+						return false;
+					}
+				}
+				break;
+			}
 			case ERigVMOpCode::JumpAbsoluteIf:
 			case ERigVMOpCode::JumpForwardIf:
 			case ERigVMOpCode::JumpBackwardIf:
 			{
-				const FRigVMJumpIfOp& Op = ByteCodeStorage.GetOpAt<FRigVMJumpIfOp>(ByteCodeInstruction);
+				const FRigVMJumpIfOp& Op = ByteCode.GetOpAt<FRigVMJumpIfOp>(ByteCodeInstruction);
 				if (!CheckOperandValidity(Op.Arg))
 				{
 					return false;
+				}
+				const int32 Target = ResolveJumpTarget(ByteCodeInstruction.OpCode, ByteCodeInstruction.Index, Op.InstructionIndex);
+				if (!IsScopeExit(ByteCodeInstruction.Index, Target))
+				{
+					if (!ByteCodeInstructions.IsValidIndex(Target))
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d jumps to %d, which is not a valid instruction.", *GetPathName(), ByteCodeInstruction.Index, Target);
+						return false;
+					}
+					if (!SameEnclosingScope(ByteCodeInstruction.Index, Target))
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d jumps to %d, which is outside its callable.", *GetPathName(), ByteCodeInstruction.Index, Target);
+						return false;
+					}
 				}
 				break;
 			}
 			case ERigVMOpCode::BeginBlock:
 			{
-				const FRigVMBinaryOp& Op = ByteCodeStorage.GetOpAt<FRigVMBinaryOp>(ByteCodeInstruction);
+				const FRigVMBinaryOp& Op = ByteCode.GetOpAt<FRigVMBinaryOp>(ByteCodeInstruction);
 				if (!CheckOperandValidity(Op.ArgA) ||
 					!CheckOperandValidity(Op.ArgB))
 				{
@@ -727,23 +1039,69 @@ bool URigVM::ValidateBytecode()
 			}
 			case ERigVMOpCode::JumpToBranch:
 			{
-				const FRigVMJumpToBranchOp& Op = ByteCodeStorage.GetOpAt<FRigVMJumpToBranchOp>(ByteCodeInstruction);
+				const FRigVMJumpToBranchOp& Op = ByteCode.GetOpAt<FRigVMJumpToBranchOp>(ByteCodeInstruction);
 				if (!CheckOperandValidity(Op.Arg))
 				{
 					return false;
 				}
+				// Execution lands on a branch's FirstInstruction; every branch this op owns must point at a real
+				// instruction. FirstBranchInfoIndex itself must be in range before it is used.
+				if (!ByteCode.BranchInfos.IsValidIndex(Op.FirstBranchInfoIndex))
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d names branch info %d, which does not exist.", *GetPathName(), ByteCodeInstruction.Index, Op.FirstBranchInfoIndex);
+					return false;
+				}
+				// Execution walks the branch infos from this index for as long as they carry this op's instruction index,
+				// so the first one must be this op's own or no branch is ever found.
+				if (ByteCode.BranchInfos[Op.FirstBranchInfoIndex].InstructionIndex != ByteCodeInstruction.Index)
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d names branch info %d, which belongs to instruction %d.", *GetPathName(), ByteCodeInstruction.Index, Op.FirstBranchInfoIndex, ByteCode.BranchInfos[Op.FirstBranchInfoIndex].InstructionIndex);
+					return false;
+				}
+				// The whole [FirstInstruction, LastInstruction] range of every branch info is validated in a single pass
+				// after this loop, because lazy branches reach ExecuteBranch without a JumpToBranch op naming them.
 				break;
 			}
 			case ERigVMOpCode::RunInstructions:
 			{
-				const FRigVMRunInstructionsOp& Op = ByteCodeStorage.GetOpAt<FRigVMRunInstructionsOp>(ByteCodeInstruction);
-				CheckOperandValidity(Op.Arg);
+				const FRigVMRunInstructionsOp& Op = ByteCode.GetOpAt<FRigVMRunInstructionsOp>(ByteCodeInstruction);
+				if (!CheckOperandValidity(Op.Arg))
+				{
+					return false;
+				}
+				// An unpatched block stays (INDEX_NONE, INDEX_NONE) and the compiler writes an empty one as [N, N-1], where
+				// N may be the program end. The interpreter skips both (it runs only when Start and End are set and
+				// End >= Start), so validate the range only when it would actually run. Compare in int64 so the test is
+				// exact for any field values.
+				const bool bIsEmptyRange = (int64)Op.EndInstruction == (int64)Op.StartInstruction - 1;
+				if (!bIsEmptyRange && (Op.StartInstruction != INDEX_NONE || Op.EndInstruction != INDEX_NONE))
+				{
+					// Executes the sub-range [Start, End]; both must be real instructions, ordered, and in the same scope.
+					if (!ByteCodeInstructions.IsValidIndex(Op.StartInstruction) || !ByteCodeInstructions.IsValidIndex(Op.EndInstruction) || Op.EndInstruction < Op.StartInstruction)
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d runs instruction range [%d, %d], which is not valid.", *GetPathName(), ByteCodeInstruction.Index, Op.StartInstruction, Op.EndInstruction);
+						return false;
+					}
+					if (!SameEnclosingScope(ByteCodeInstruction.Index, Op.StartInstruction) || !SameEnclosingScope(ByteCodeInstruction.Index, Op.EndInstruction))
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d runs instruction range [%d, %d], which is outside its callable.", *GetPathName(), ByteCodeInstruction.Index, Op.StartInstruction, Op.EndInstruction);
+						return false;
+					}
+					if (TopLevelRangeCrossesCallable(Op.StartInstruction, Op.EndInstruction))
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d runs instruction range [%d, %d], which crosses a callable.", *GetPathName(), ByteCodeInstruction.Index, Op.StartInstruction, Op.EndInstruction);
+						return false;
+					}
+				}
 				break;
 			}
 			case ERigVMOpCode::SetupTraits:
 			{
-				const FRigVMSetupTraitsOp& Op = ByteCodeStorage.GetOpAt<FRigVMSetupTraitsOp>(ByteCodeInstruction);
-				CheckOperandValidity(Op.Arg);
+				const FRigVMSetupTraitsOp& Op = ByteCode.GetOpAt<FRigVMSetupTraitsOp>(ByteCodeInstruction);
+				if (!CheckOperandValidity(Op.Arg))
+				{
+					return false;
+				}
 				break;
 			}
 			case ERigVMOpCode::Invalid:
@@ -754,6 +1112,1084 @@ bool URigVM::ValidateBytecode()
 			default:
 			{
 				break;
+			}
+		}
+	}
+
+	// The compiler emits a sliced block as a BeginBlock / EndBlock pair inside one scope and one branch range, so every
+	// callable body, the top-level code and every populated branch range opens and closes the same number of blocks.
+	// The interpreter cannot tell an unbalanced program apart: an EndBlock with no block open pops nothing and the run
+	// goes on to a successful exit, and a block never closed keeps its slice on the stack for the rest of the run.
+	auto CheckBlockPairing = [this, &ByteCodeInstructions](int32 InFirstInstruction, int32 InLastInstruction, const FString& InScope) -> bool
+	{
+		int32 OpenBlocks = 0;
+		for(int32 InstructionIndex = InFirstInstruction; InstructionIndex <= InLastInstruction; InstructionIndex++)
+		{
+			const ERigVMOpCode OpCode = ByteCodeInstructions[InstructionIndex].OpCode;
+			if(OpCode == ERigVMOpCode::BeginBlock)
+			{
+				OpenBlocks++;
+			}
+			else if(OpCode == ERigVMOpCode::EndBlock)
+			{
+				if(OpenBlocks == 0)
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d ends a block that %ls did not begin.", *GetPathName(), InstructionIndex, *InScope);
+					return false;
+				}
+				OpenBlocks--;
+			}
+		}
+		if(OpenBlocks != 0)
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: %ls ends with %d open block(s).", *GetPathName(), *InScope, OpenBlocks);
+			return false;
+		}
+		return true;
+	};
+	for(const FRigVMCallableInfo* Callable : CallablesByFirstInstruction)
+	{
+		if(!CheckBlockPairing(Callable->FirstInstruction, Callable->LastInstruction, FString::Printf(TEXT("callable %d"), Callable->Index)))
+		{
+			return false;
+		}
+	}
+	if(TopLevelStart < ByteCodeInstructions.Num() && !CheckBlockPairing(TopLevelStart, ByteCodeInstructions.Num() - 1, TEXT("the top-level code")))
+	{
+		return false;
+	}
+
+	// Every branch info is a potential entry point: ExecuteBranch runs ExecuteInstructions(FirstInstruction,
+	// LastInstruction) for lazy branches that no JumpToBranch op names. Validate each one's whole range for bounds,
+	// order and scope like any other range.
+	for(int32 BranchInfoIndex = 0; BranchInfoIndex < ByteCode.BranchInfos.Num(); BranchInfoIndex++)
+	{
+		const FRigVMBranchInfo& BranchInfo = ByteCode.BranchInfos[BranchInfoIndex];
+		// LazyBranches is sized to BranchInfos.Num() and indexed by this field; the compiler always writes the entry's
+		// own position (AddBranchInfo), so anything else is corrupt.
+		if(BranchInfo.Index != BranchInfoIndex)
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: branch info %d carries index %d.", *GetPathName(), BranchInfoIndex, BranchInfo.Index);
+			return false;
+		}
+		// FirstInstruction is always a live jump target: JumpToBranch does SetInstructionIndex(FirstInstruction) and keeps
+		// running in the caller's range, so even an empty branch must land FirstInstruction in the owning instruction's
+		// scope. An empty branch at the end of its scope compiles to FirstInstruction == scope end, which is the same
+		// exit shape as a jump and returns from the scope without running anything.
+		if(!ByteCodeInstructions.IsValidIndex(BranchInfo.InstructionIndex))
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: branch info %d names owning instruction %d, which is not a valid instruction.", *GetPathName(), BranchInfoIndex, BranchInfo.InstructionIndex);
+			return false;
+		}
+		const bool bFirstIsInScope = ByteCodeInstructions.IsValidIndex(BranchInfo.FirstInstruction) && SameEnclosingScope(BranchInfo.InstructionIndex, BranchInfo.FirstInstruction);
+		if(!bFirstIsInScope && !IsScopeExit(BranchInfo.InstructionIndex, BranchInfo.FirstInstruction))
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: branch at instruction %d targets %d, which is outside its callable.", *GetPathName(), BranchInfo.InstructionIndex, BranchInfo.FirstInstruction);
+			return false;
+		}
+		// An empty branch compiles to [N, N-1] and ExecuteBranch returns immediately, so only a populated branch needs
+		// its LastInstruction validated. LastInstruction == FirstInstruction - 1 is the empty shape; compare in int64 so
+		// the test is exact for any field values.
+		const bool bIsEmptyBranch = (int64)BranchInfo.LastInstruction == (int64)BranchInfo.FirstInstruction - 1;
+		if(!bIsEmptyBranch)
+		{
+			if(!ByteCodeInstructions.IsValidIndex(BranchInfo.LastInstruction) || BranchInfo.LastInstruction < BranchInfo.FirstInstruction ||
+				!SameEnclosingScope(BranchInfo.InstructionIndex, BranchInfo.LastInstruction))
+			{
+				UE_LOGF(LogRigVM, Error, "%ls: branch at instruction %d runs range [%d, %d], which is outside its callable.", *GetPathName(), BranchInfo.InstructionIndex, BranchInfo.FirstInstruction, BranchInfo.LastInstruction);
+				return false;
+			}
+			if(TopLevelRangeCrossesCallable(BranchInfo.FirstInstruction, BranchInfo.LastInstruction))
+			{
+				UE_LOGF(LogRigVM, Error, "%ls: branch at instruction %d runs range [%d, %d], which crosses a callable.", *GetPathName(), BranchInfo.InstructionIndex, BranchInfo.FirstInstruction, BranchInfo.LastInstruction);
+				return false;
+			}
+			if(!CheckBlockPairing(BranchInfo.FirstInstruction, BranchInfo.LastInstruction, FString::Printf(TEXT("the branch at instruction %d"), BranchInfo.InstructionIndex)))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+void URigVM::RefreshResolvedFunctionFlags(TBitArray<>& OutResolvedFunctionFlags) const
+{
+	const TArray<const FRigVMFunction*>& Functions = GetFunctions();
+	OutResolvedFunctionFlags.Init(false, Functions.Num());
+	for(int32 FunctionIndex = 0; FunctionIndex < Functions.Num(); FunctionIndex++)
+	{
+		OutResolvedFunctionFlags[FunctionIndex] = Functions[FunctionIndex] != nullptr && Functions[FunctionIndex]->FunctionPtr != nullptr;
+	}
+}
+
+bool URigVM::ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool bExternalVariablesBound, const TBitArray<>& InResolvedFunctionFlags)
+{
+	// Indexed by FRigVMOperand::GetContainerIndex. Debug memory is deliberately absent: the compiler never places an
+	// operand there (debug values are mirrored through Context.OperandToDebugRegister), and cooked builds have no
+	// default debug storage to bind such an operand to.
+	const TArray<const FRigVMMemoryStorageStruct*> LocalMemory = { &GetDefaultWorkMemory(), &GetDefaultLiteralMemory() };
+
+	// The same program execution reads: ByteCodePtr may borrow another VM's storage.
+	const FRigVMByteCode& ByteCode = GetByteCode();
+
+	// A FRigVMForwardedMemoryHandle register is read through the caller's operand while its callable runs (the handle
+	// is bIsForwarded), so its type is that of the argument's interface register; outside those instructions it holds
+	// nothing to dereference.
+	struct FForwardedRegister
+	{
+		const FRigVMCallableInfo* Callable = nullptr;
+		const FRigVMCallableArgument* Argument = nullptr;
+	};
+	TMap<int32, TArray<FForwardedRegister, TInlineAllocator<1>>> ForwardedRegisters;
+	for(int32 CallableIndex = 0; CallableIndex < ByteCode.NumCallables(); CallableIndex++)
+	{
+		if(const FRigVMCallableInfo* Callable = ByteCode.GetCallable(CallableIndex))
+		{
+			for(const FRigVMCallableArgument& Argument : Callable->Arguments)
+			{
+				if(Argument.ForwardedOperand.GetMemoryType() == ERigVMMemoryType::Work && Argument.ForwardedOperand.GetRegisterOffset() == INDEX_NONE)
+				{
+					ForwardedRegisters.FindOrAdd(Argument.ForwardedOperand.GetRegisterIndex()).Add({ Callable, &Argument });
+				}
+			}
+		}
+	}
+	int32 CurrentInstructionIndex = INDEX_NONE;
+
+	// Filling FRigVMFunction::ArgumentTypeIndices would need the write lock; the non-caching overload is what
+	// PrepareMemoryForExecution uses under this read lock, memoized here per function. That overload's FindOrAddType is
+	// a lookup here, not an insert: a function's argument types are registered with the function, and the same call is
+	// made under the read lock elsewhere (URigVMHost, PrepareMemoryForExecution).
+	struct FFunctionInfo
+	{
+		TArray<TRigVMTypeIndex> TypeIndices;
+		TArray<FName> ArgumentNames;
+	};
+	TMap<const FRigVMFunction*, FFunctionInfo> FunctionInfos;
+
+	// A type as the registry describes it. The index is INDEX_NONE for a type the registry does not know, which is
+	// legitimate for a register no function argument names; the value still allows an exact comparison.
+	struct FOperandType
+	{
+		FRigVMTemplateArgumentType Value;
+		TRigVMTypeIndex Index = INDEX_NONE;
+		bool bSkipped = false;
+
+		bool IsKnown() const
+		{
+			return !Value.IsWildCard();
+		}
+	};
+
+	auto MakeOperandTypeFromIndex = [&InRegistry](TRigVMTypeIndex InTypeIndex) -> FOperandType
+	{
+		FOperandType Type;
+		Type.Index = InTypeIndex;
+		if(InTypeIndex != INDEX_NONE)
+		{
+			Type.Value = InRegistry->GetType_NoLock(InTypeIndex);
+		}
+		return Type;
+	};
+
+	auto MakeOperandTypeFromProperty = [&InRegistry](const FProperty* InProperty) -> FOperandType
+	{
+		FName CPPType = NAME_None;
+		UObject* CPPTypeObject = nullptr;
+		RigVMPropertyUtils::GetTypeFromProperty(InProperty, CPPType, CPPTypeObject);
+
+		FOperandType Type;
+		Type.Value = FRigVMTemplateArgumentType(CPPType, CPPTypeObject);
+		Type.Index = InRegistry->GetTypeIndex_NoLock(Type.Value);
+		return Type;
+	};
+
+	auto MakeArrayOf = [&InRegistry](const FOperandType& InElementType) -> FOperandType
+	{
+		FOperandType Type;
+		Type.Index = InElementType.Index != INDEX_NONE ? InRegistry->GetArrayTypeFromBaseTypeIndex_NoLock(InElementType.Index) : INDEX_NONE;
+		// Prefer the registry's own array type value, which carries the element type object; ConvertToArray only rewrites
+		// the CPPType string and would drop the object for a struct element.
+		if(Type.Index != INDEX_NONE)
+		{
+			Type.Value = InRegistry->GetType_NoLock(Type.Index);
+		}
+		else
+		{
+			Type.Value = InElementType.Value;
+			Type.Value.ConvertToArray();
+		}
+		return Type;
+	};
+
+	// Resolves the register an operand binds to the way PreCacheSingleMemoryHandle will. Returns false when it
+	// cannot be resolved. An external operand that is not bound yet comes back marked skipped.
+	auto GetRegisterType = [this, &LocalMemory, &MakeOperandTypeFromProperty, &ForwardedRegisters, &CurrentInstructionIndex, bExternalVariablesBound](const FRigVMOperand& InOperand, FOperandType& OutType, bool bResolveForwarded) -> bool
+	{
+		OutType = FOperandType();
+
+		const FProperty* Property = nullptr;
+		const FRigVMPropertyPath* PropertyPath = nullptr;
+		if(InOperand.GetMemoryType() == ERigVMMemoryType::External)
+		{
+			if(!bExternalVariablesBound)
+			{
+				OutType.bSkipped = true;
+				return true;
+			}
+			if(!ExternalVariables.IsValidIndex(InOperand.GetRegisterIndex()))
+			{
+				return false;
+			}
+			Property = ExternalVariables[InOperand.GetRegisterIndex()].GetProperty();
+			if(InOperand.GetRegisterOffset() != INDEX_NONE)
+			{
+				if(!ExternalPropertyPaths.IsValidIndex(InOperand.GetRegisterOffset()))
+				{
+					return false;
+				}
+				PropertyPath = &ExternalPropertyPaths[InOperand.GetRegisterOffset()];
+				// An external path that failed to resolve is a variable whose layout no longer matches.
+				if(PropertyPath->IsEmpty())
+				{
+					return false;
+				}
+			}
+		}
+		else
+		{
+			if(!LocalMemory.IsValidIndex(InOperand.GetContainerIndex()))
+			{
+				return false;
+			}
+			const FRigVMMemoryStorageStruct* Memory = LocalMemory[InOperand.GetContainerIndex()];
+			if(!Memory->IsValidIndex(InOperand.GetRegisterIndex()))
+			{
+				return false;
+			}
+			Property = Memory->GetProperty(InOperand.GetRegisterIndex());
+			if(bResolveForwarded && InOperand.GetMemoryType() == ERigVMMemoryType::Work)
+			{
+				const FStructProperty* HandleProperty = CastField<FStructProperty>(Property);
+				if(HandleProperty && HandleProperty->Struct == FRigVMForwardedMemoryHandle::StaticStruct())
+				{
+					// Exactly one callable may own the register over this instruction: with two, the one that was invoked
+					// decides what the handle points at, and the check could only guess.
+					const TArray<FForwardedRegister, TInlineAllocator<1>>* Owners = ForwardedRegisters.Find(InOperand.GetRegisterIndex());
+					const FForwardedRegister* Forwarded = nullptr;
+					if(Owners)
+					{
+						for(const FForwardedRegister& Owner : *Owners)
+						{
+							if(CurrentInstructionIndex >= Owner.Callable->FirstInstruction && CurrentInstructionIndex <= Owner.Callable->LastInstruction)
+							{
+								if(Forwarded != nullptr)
+								{
+									return false;
+								}
+								Forwarded = &Owner;
+							}
+						}
+					}
+					if(Forwarded == nullptr)
+					{
+						return false;
+					}
+					const FRigVMOperand& InterfaceOperand = Forwarded->Argument->InterfaceOperand;
+					if(InterfaceOperand.GetMemoryType() != ERigVMMemoryType::Work || InterfaceOperand.GetRegisterOffset() != INDEX_NONE || !Memory->IsValidIndex(InterfaceOperand.GetRegisterIndex()))
+					{
+						return false;
+					}
+					Property = Memory->GetProperty(InterfaceOperand.GetRegisterIndex());
+				}
+			}
+			if(InOperand.GetRegisterOffset() != INDEX_NONE)
+			{
+				if(!Memory->GetPropertyPaths().IsValidIndex(InOperand.GetRegisterOffset()))
+				{
+					return false;
+				}
+				PropertyPath = &Memory->GetPropertyPaths()[InOperand.GetRegisterOffset()];
+				// The binder falls back to the head property for an empty path, so the check does too.
+				if(PropertyPath->IsEmpty())
+				{
+					PropertyPath = nullptr;
+				}
+			}
+		}
+
+		if(PropertyPath)
+		{
+			// The handle adds the path's offsets to the register's memory, so the path must start at this register:
+			// a struct member path names a member of the register's struct, an array or map path names the register itself.
+			const FRigVMPropertyPathSegment& FirstSegment = (*PropertyPath)[0];
+			const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+			const bool bRooted = FirstSegment.Property == Property ||
+				(StructProperty && StructProperty->Struct && FirstSegment.Property && StructProperty->Struct->IsChildOf(FirstSegment.Property->GetOwnerStruct()));
+			if(!bRooted)
+			{
+				return false;
+			}
+			Property = PropertyPath->GetTailProperty();
+		}
+		if(Property == nullptr)
+		{
+			return false;
+		}
+
+		OutType = MakeOperandTypeFromProperty(Property);
+		return true;
+	};
+
+	// Exact match needs no registry index. Three tolerances exist, all index based and all on types that are
+	// always registered: float against double where the caller converts (Copy targets, and a singleton dispatch's
+	// array Execute operand, whose CopyProperty converts element by element - see bAllowFloatingPointCasts below), and
+	// execute contexts on Execute ops only, whose register is never dereferenced because the generated wrapper takes
+	// the context from InContext. Comparisons and fixed-type ops read the register as-is and get none of these.
+	// FRigVMTemplateArgumentType::operator== compares the name only; two types of one name with different type objects
+	// are different layouts.
+	auto SameValue = [](const FRigVMTemplateArgumentType& InA, const FRigVMTemplateArgumentType& InB) -> bool
+	{
+		return InA.CPPType == InB.CPPType && InA.CPPTypeObject == InB.CPPTypeObject;
+	};
+
+	auto Matches = [&InRegistry, &SameValue](const FOperandType& InRegisterType, const FOperandType& InExpectedType, bool bAllowFloatingPointCasts, bool bAllowExecuteContexts) -> bool
+	{
+		if(SameValue(InRegisterType.Value, InExpectedType.Value))
+		{
+			return true;
+		}
+		// Same registry index is the registry's own proof of same type, stronger than the value: a type built by wrapping
+		// (MakeArrayOf) can carry a null CPPTypeObject while the registry still resolved both sides to one index.
+		if(InRegisterType.Index != INDEX_NONE && InRegisterType.Index == InExpectedType.Index)
+		{
+			return true;
+		}
+		// Otherwise a shared name with a different type object (or no index) is a different layout: refuse it. This is the
+		// name-collision guard; it only bites when the indices did not already prove equality above.
+		if(InRegisterType.Value.CPPType == InExpectedType.Value.CPPType)
+		{
+			return false;
+		}
+		if(InRegisterType.Index == INDEX_NONE || InExpectedType.Index == INDEX_NONE)
+		{
+			return false;
+		}
+		if(!bAllowExecuteContexts && InRegistry->IsExecuteType_NoLock(InRegisterType.Index))
+		{
+			return false;
+		}
+		if(!bAllowFloatingPointCasts && !bAllowExecuteContexts)
+		{
+			return false;
+		}
+		return InRegistry->CanMatchTypes_NoLock(InRegisterType.Index, InExpectedType.Index, bAllowFloatingPointCasts);
+	};
+
+	auto LogMismatch = [this](int32 InInstructionIndex, int32 InOperandIndex, const FName& InArgumentName, const FOperandType& InRegisterType, const FOperandType& InExpectedType, bool bRegisterResolved)
+	{
+		const FString RegisterType = bRegisterResolved ? InRegisterType.Value.CPPType.ToString() : FString(TEXT("<unresolved>"));
+		const FString ExpectedType = InExpectedType.IsKnown() ? InExpectedType.Value.CPPType.ToString() : FString(TEXT("<unknown>"));
+		UE_LOGF(LogRigVM, Error, "%ls: instruction %d operand %d ('%ls') is bound to a '%ls' register but the instruction expects '%ls'.",
+			*GetPathName(), InInstructionIndex, InOperandIndex, *InArgumentName.ToString(), *RegisterType, *ExpectedType);
+	};
+
+	// Accepts any of the expected types; Zero is the one op with two (int32 and FName).
+	// For an operand whose type cannot be compared yet (its partner is an unbound external): the register still has
+	// to exist, since PrepareMemoryForExecution binds it before the second pass.
+	auto Resolves = [&GetRegisterType, &LogMismatch](const FRigVMOperand& InOperand, int32 InInstructionIndex, int32 InOperandIndex, const FName& InArgumentName) -> bool
+	{
+		FOperandType RegisterType;
+		if(!GetRegisterType(InOperand, RegisterType, true))
+		{
+			LogMismatch(InInstructionIndex, InOperandIndex, InArgumentName, RegisterType, FOperandType(), false);
+			return false;
+		}
+		return true;
+	};
+
+	auto CheckOperand = [&GetRegisterType, &Matches, &LogMismatch](const FRigVMOperand& InOperand, TConstArrayView<FOperandType> InExpectedTypes, bool bAllowFloatingPointCasts, bool bAllowExecuteContexts, int32 InInstructionIndex, int32 InOperandIndex, const FName& InArgumentName) -> bool
+	{
+		FOperandType RegisterType;
+		if(!GetRegisterType(InOperand, RegisterType, true))
+		{
+			LogMismatch(InInstructionIndex, InOperandIndex, InArgumentName, RegisterType, InExpectedTypes.Num() > 0 ? InExpectedTypes[0] : FOperandType(), false);
+			return false;
+		}
+		if(RegisterType.bSkipped)
+		{
+			return true;
+		}
+		bool bAnyKnownExpected = false;
+		for(const FOperandType& ExpectedType : InExpectedTypes)
+		{
+			if(!ExpectedType.IsKnown())
+			{
+				continue;
+			}
+			bAnyKnownExpected = true;
+			if(Matches(RegisterType, ExpectedType, bAllowFloatingPointCasts, bAllowExecuteContexts))
+			{
+				return true;
+			}
+		}
+		// A wildcard expected type means the function's own argument has no resolved type (a latent/lazy pin, e.g. UAF
+		// AnimNext) and the wrapper reads the register through the register's own property. The expected type comes
+		// from the function definition, not the bytecode. Still fail closed: only accept when the register itself
+		// resolved to a concrete, known type. An unresolved or wildcard register against a wildcard expected type is
+		// refused.
+		if(!bAnyKnownExpected && RegisterType.IsKnown() && RegisterType.Index != INDEX_NONE)
+		{
+			return true;
+		}
+		LogMismatch(InInstructionIndex, InOperandIndex, InArgumentName, RegisterType, InExpectedTypes.Num() > 0 ? InExpectedTypes[0] : FOperandType(), true);
+		return false;
+	};
+
+	auto CheckOperandIs = [&CheckOperand](const FRigVMOperand& InOperand, const FOperandType& InExpectedType, bool bAllowFloatingPointCasts, bool bAllowExecuteContexts, int32 InInstructionIndex, int32 InOperandIndex, const FName& InArgumentName) -> bool
+	{
+		return CheckOperand(InOperand, MakeArrayView(&InExpectedType, 1), bAllowFloatingPointCasts, bAllowExecuteContexts, InInstructionIndex, InOperandIndex, InArgumentName);
+	};
+
+	// In the externals pass only instructions that touch an external variable are revisited.
+	auto TouchesExternal = [bExternalVariablesBound](TConstArrayView<FRigVMOperand> InOperands) -> bool
+	{
+		if(!bExternalVariablesBound)
+		{
+			return true;
+		}
+		return InOperands.ContainsByPredicate([](const FRigVMOperand& Operand) { return Operand.GetMemoryType() == ERigVMMemoryType::External; });
+	};
+
+	// The compiler places a register in literal memory only for an unlinked input default, and literal memory is owned
+	// by the VM and shared by every instance executing in parallel, so it must only ever be read. An operand is rejected
+	// wherever the opcode or the C++ definition says it is written: by the opcode, by a unit's compiled-in bIsWritten
+	// flag, or by a dispatch's factory argument direction.
+	// A write to a forwarded register inside a callable body is not followed to the call site: the compiler itself
+	// passes an unlinked input literal straight through to a function whose body modifies it in place.
+	auto CheckWritable = [this](const FRigVMOperand& InOperand, int32 InInstructionIndex, int32 InOperandIndex, const FName& InArgumentName) -> bool
+	{
+		if(InOperand.GetMemoryType() == ERigVMMemoryType::Literal)
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: instruction %d operand %d ('%ls') writes to literal memory.", *GetPathName(), InInstructionIndex, InOperandIndex, *InArgumentName.ToString());
+			return false;
+		}
+		return true;
+	};
+
+	// GetOutputData and GetPrivateData return the register itself and never apply a property path, so an operand read
+	// through them must not carry one. The compiler only places paths on inputs and on Copy operands.
+	auto CheckNoPropertyPath = [this](const FRigVMOperand& InOperand, int32 InInstructionIndex, int32 InOperandIndex, const FName& InArgumentName) -> bool
+	{
+		if(InOperand.GetRegisterOffset() != INDEX_NONE)
+		{
+			UE_LOGF(LogRigVM, Error, "%ls: instruction %d operand %d ('%ls') uses a property path, which this instruction does not apply.", *GetPathName(), InInstructionIndex, InOperandIndex, *InArgumentName.ToString());
+			return false;
+		}
+		return true;
+	};
+
+	static const FName ArgName("Arg");
+	static const FName ArgAName("ArgA");
+	static const FName ArgBName("ArgB");
+	static const FName SourceName("Source");
+	static const FName TargetName("Target");
+	static const FName AName("A");
+	static const FName BName("B");
+	static const FName ResultName("Result");
+
+	const FOperandType BoolType = MakeOperandTypeFromIndex(RigVMTypeUtils::TypeIndex::Bool);
+	const FOperandType Int32Type = MakeOperandTypeFromIndex(RigVMTypeUtils::TypeIndex::Int32);
+	const FOperandType Int32ArrayType = MakeOperandTypeFromIndex(RigVMTypeUtils::TypeIndex::Int32Array);
+	const FOperandType NameType = MakeOperandTypeFromIndex(RigVMTypeUtils::TypeIndex::FName);
+	const FOperandType ZeroTypes[] = { Int32Type, NameType };
+
+	const TArray<const FRigVMFunction*>& Functions = GetFunctions();
+	const FRigVMInstructionArray ByteCodeInstructions = ByteCode.GetInstructions();
+	for(const FRigVMInstruction& Instruction : ByteCodeInstructions)
+	{
+		const int32 InstructionIndex = Instruction.Index;
+		CurrentInstructionIndex = InstructionIndex;
+		switch(Instruction.OpCode)
+		{
+			case ERigVMOpCode::Execute:
+			{
+				const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
+				if(!Functions.IsValidIndex(Op.CallableIndex))
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d calls function index %d of %d.", *GetPathName(), InstructionIndex, Op.CallableIndex, Functions.Num());
+					return false;
+				}
+				// A function that failed to resolve, or whose definition no longer matches, is skipped at execution,
+				// so its operands never bind.
+				const FRigVMFunction* Function = Functions[Op.CallableIndex];
+				if(Function == nullptr || !InResolvedFunctionFlags.IsValidIndex(Op.CallableIndex) || !InResolvedFunctionFlags[Op.CallableIndex])
+				{
+					break;
+				}
+				const FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
+
+				// Dispatches may carry more operands than arguments (variadic pins repeat one name); units carry exactly as many.
+				const bool bOperandCountValid = Function->Factory ? Function->Arguments.Num() <= Operands.Num() : Function->Arguments.Num() == Operands.Num();
+				if(!bOperandCountValid)
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d has %d operands for function '%ls' which has %d arguments.", *GetPathName(), InstructionIndex, Operands.Num(), *Function->Name, Function->Arguments.Num());
+					return false;
+				}
+				if(!TouchesExternal(Operands))
+				{
+					break;
+				}
+
+				// A permutation function is only created through GetPermutationName_NoLock, which builds these infos first,
+				// so this only reads.
+				const TArray<FRigVMTemplateArgumentInfo>* FactoryArgumentInfos = Function->Factory ? &Function->Factory->GetArgumentInfos(InRegistry) : nullptr;
+
+				FFunctionInfo* FunctionInfo = FunctionInfos.Find(Function);
+				if(FunctionInfo == nullptr)
+				{
+					FunctionInfo = &FunctionInfos.Add(Function);
+					Function->GetArgumentTypeIndices_NoLock(InRegistry, FunctionInfo->TypeIndices);
+					// Units cache their argument names at construction; dispatch permutations do not.
+					if(Function->ArgumentNames.Num() == Function->Arguments.Num())
+					{
+						FunctionInfo->ArgumentNames = Function->ArgumentNames;
+					}
+					else
+					{
+						FunctionInfo->ArgumentNames.Reserve(Function->Arguments.Num());
+						for(const FRigVMFunctionArgument& Argument : Function->Arguments)
+						{
+							FunctionInfo->ArgumentNames.Add(FName(Argument.Name));
+						}
+					}
+				}
+				const TConstArrayView<FName> FunctionArgumentNames = FunctionInfo->ArgumentNames;
+
+				// One wrapper serves every permutation of a singleton factory and reads each register as it finds it, so the
+				// instruction's types are its registers' and must form one permutation of the template (for the array
+				// dispatches: Element is the array's element type). The function's own argument types are those of the
+				// first permutation and say nothing about this instruction.
+				TArray<TRigVMTypeIndex, TInlineAllocator<16>> SingletonTypeIndices;
+				TConstArrayView<TRigVMTypeIndex> ArgumentTypeIndices = FunctionInfo->TypeIndices;
+				if(Function->Factory && Function->Factory->IsSingleton())
+				{
+					bool bHasExternalOperand = false;
+					for(const FRigVMOperand& Operand : Operands)
+					{
+						bHasExternalOperand |= Operand.GetMemoryType() == ERigVMMemoryType::External;
+					}
+					if(bHasExternalOperand && !bExternalVariablesBound)
+					{
+						// Typed once the externals are bound; the local registers must exist before then.
+						for(int32 OperandIndex = 0; OperandIndex < Operands.Num(); OperandIndex++)
+						{
+							if(!Resolves(Operands[OperandIndex], InstructionIndex, OperandIndex, NAME_None))
+							{
+								return false;
+							}
+						}
+						break;
+					}
+					// A permutation-specific function, the compiler's usual choice, carries the exact types. Only the generic
+					// first-permutation function, which FindOrAddSingletonDispatchFunction hands out for any type, needs the
+					// factory's rule.
+					bool bOwnTypesMatch = Operands.Num() == ArgumentTypeIndices.Num();
+					for(int32 OperandIndex = 0; bOwnTypesMatch && OperandIndex < Operands.Num(); OperandIndex++)
+					{
+						FOperandType RegisterType;
+						bOwnTypesMatch = GetRegisterType(Operands[OperandIndex], RegisterType, true) && !RegisterType.bSkipped &&
+							RegisterType.Index != INDEX_NONE && ArgumentTypeIndices[OperandIndex] != INDEX_NONE &&
+							SameValue(RegisterType.Value, InRegistry->GetType_NoLock(ArgumentTypeIndices[OperandIndex]));
+					}
+					if(!bOwnTypesMatch)
+					{
+						auto FindArgumentInfo = [FactoryArgumentInfos](const FName& InName) -> const FRigVMTemplateArgumentInfo*
+						{
+							return FactoryArgumentInfos->FindByPredicate([InName](const FRigVMTemplateArgumentInfo& Info) { return Info.Name == InName; });
+						};
+						// Register types per factory argument, in operand order. Hidden arguments follow from the visible ones. A
+						// dispatch argument is never an execute context (GetTemplate_NoLock refuses them), so such a register is
+						// refused here rather than tolerated like a unit's.
+						FRigVMTemplateTypeMap Types;
+						TArray<FName, TInlineAllocator<8>> ArgumentOrder;
+						for(int32 OperandIndex = 0; OperandIndex < Operands.Num(); OperandIndex++)
+						{
+							const FName ArgumentName = Function->GetArgumentNameForOperandIndex(OperandIndex, Operands.Num(), InRegistry);
+							FName FactoryArgumentName = ArgumentName;
+							bool bIsArrayElement = false;
+							const FRigVMTemplateArgumentInfo* ArgumentInfo = FindArgumentInfo(ArgumentName);
+							if(ArgumentInfo == nullptr)
+							{
+								FString BaseName;
+								FString ElementIndex;
+								if(ArgumentName.ToString().Split(TEXT("_"), &BaseName, &ElementIndex, ESearchCase::CaseSensitive, ESearchDir::FromEnd) && ElementIndex.IsNumeric())
+								{
+									FactoryArgumentName = FName(*BaseName);
+									ArgumentInfo = FindArgumentInfo(FactoryArgumentName);
+									bIsArrayElement = true;
+								}
+							}
+							if(ArgumentInfo == nullptr)
+							{
+								UE_LOGF(LogRigVM, Error, "%ls: instruction %d operand %d ('%ls') names no argument of '%ls'.", *GetPathName(), InstructionIndex, OperandIndex, *ArgumentName.ToString(), *Function->Name);
+								return false;
+							}
+							if(ArgumentInfo->Direction == ERigVMPinDirection::Hidden)
+							{
+								continue;
+							}
+							FOperandType RegisterType;
+							if(!GetRegisterType(Operands[OperandIndex], RegisterType, true) || RegisterType.bSkipped)
+							{
+								LogMismatch(InstructionIndex, OperandIndex, ArgumentName, RegisterType, FOperandType(), false);
+								return false;
+							}
+							if(RegisterType.Index == INDEX_NONE)
+							{
+								UE_LOGF(LogRigVM, Error, "%ls: instruction %d operand %d ('%ls') is bound to a '%ls' register, a type the registry does not know.", *GetPathName(), InstructionIndex, OperandIndex, *ArgumentName.ToString(), *RegisterType.Value.CPPType.ToString());
+								return false;
+							}
+							if(InRegistry->IsExecuteType_NoLock(RegisterType.Index))
+							{
+								UE_LOGF(LogRigVM, Error, "%ls: instruction %d operand %d ('%ls') binds an execute context to a dispatch argument.", *GetPathName(), InstructionIndex, OperandIndex, *ArgumentName.ToString());
+								return false;
+							}
+							const TRigVMTypeIndex TypeIndex = bIsArrayElement ? InRegistry->GetArrayTypeFromBaseTypeIndex_NoLock(RegisterType.Index) : RegisterType.Index;
+							if(const TRigVMTypeIndex* ExistingTypeIndex = Types.Find(FactoryArgumentName))
+							{
+								if(*ExistingTypeIndex != TypeIndex)
+								{
+									LogMismatch(InstructionIndex, OperandIndex, ArgumentName, RegisterType, MakeOperandTypeFromIndex(*ExistingTypeIndex), true);
+									return false;
+								}
+							}
+							else
+							{
+								Types.Add(FactoryArgumentName, TypeIndex);
+								ArgumentOrder.Add(FactoryArgumentName);
+							}
+						}
+
+						// The rule the factory's permutations were generated with, GetPermutationsFromArgumentType, derives every
+						// argument from one. Which argument it answers for is the factory's business (array factories answer for
+						// their array, If for its values, Select for either side), so each register seeds it in turn and the first
+						// derivation every register agrees with wins. Types compare by value: a localized registry can hold a type
+						// under more than one index. A factory whose rule answers for none of its arguments has only fixed types,
+						// which the function itself carries.
+						auto SameType = [&InRegistry, &SameValue](TRigVMTypeIndex InA, TRigVMTypeIndex InB) -> bool
+						{
+							if(InA == InB)
+							{
+								return true;
+							}
+							if(InA == INDEX_NONE || InB == INDEX_NONE)
+							{
+								return false;
+							}
+							if(SameValue(InRegistry->GetType_NoLock(InA), InRegistry->GetType_NoLock(InB)))
+							{
+								return true;
+							}
+							// The wrapper copies element by element through URigVMMemoryStorage::CopyProperty, which converts
+							// float to double and back (scalar and array). The registry encodes exactly that tolerance; nothing
+							// else is accepted, since GetTypeIndex-level equality was the SameValue check above.
+							return InRegistry->CanMatchTypes_NoLock(InA, InB, true) || InRegistry->CanMatchTypes_NoLock(InB, InA, true);
+						};
+						const FRigVMTemplateTypeMap* Match = nullptr;
+						TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>> Candidates;
+						bool bAnyCandidate = false;
+						for(const FName& SeedName : ArgumentOrder)
+						{
+							Candidates.Reset();
+							Function->Factory->GetPermutationsFromArgumentType(SeedName, Types.FindChecked(SeedName), Candidates, InRegistry);
+							bAnyCandidate |= !Candidates.IsEmpty();
+							Match = Candidates.FindByPredicate([&Types, &SameType](const FRigVMTemplateTypeMap& Candidate)
+							{
+								for(const TPair<FName, TRigVMTypeIndex>& Pair : Types)
+								{
+									const TRigVMTypeIndex* CandidateTypeIndex = Candidate.Find(Pair.Key);
+									if(CandidateTypeIndex == nullptr || !SameType(*CandidateTypeIndex, Pair.Value))
+									{
+										return false;
+									}
+								}
+								return true;
+							});
+							if(Match)
+							{
+								break;
+							}
+						}
+						if(Match)
+						{
+							// An argument the rule does not mention is one the factory does not vary; the function carries its type.
+							SingletonTypeIndices.Reserve(FunctionArgumentNames.Num());
+							for(int32 ArgumentIndex = 0; ArgumentIndex < FunctionArgumentNames.Num(); ArgumentIndex++)
+							{
+								const TRigVMTypeIndex* MatchTypeIndex = Match->Find(FunctionArgumentNames[ArgumentIndex]);
+								SingletonTypeIndices.Add(MatchTypeIndex ? *MatchTypeIndex : (ArgumentTypeIndices.IsValidIndex(ArgumentIndex) ? ArgumentTypeIndices[ArgumentIndex] : INDEX_NONE));
+							}
+							ArgumentTypeIndices = SingletonTypeIndices;
+						}
+						else if(bAnyCandidate)
+						{
+							auto DescribeTypes = [&InRegistry](const FRigVMTemplateTypeMap& InTypes) -> FString
+							{
+								FString Result;
+								for(const TPair<FName, TRigVMTypeIndex>& Pair : InTypes)
+								{
+									Result += FString::Printf(TEXT("%s%s:%s"), Result.IsEmpty() ? TEXT("") : TEXT(", "), *Pair.Key.ToString(), Pair.Value == INDEX_NONE ? TEXT("<none>") : *InRegistry->GetType_NoLock(Pair.Value).CPPType.ToString());
+								}
+								return Result;
+							};
+							FString CandidateTypes;
+							for(const FRigVMTemplateTypeMap& Candidate : Candidates)
+							{
+								CandidateTypes += FString::Printf(TEXT("%s[%s]"), CandidateTypes.IsEmpty() ? TEXT("") : TEXT(" "), *DescribeTypes(Candidate));
+							}
+							UE_LOGF(LogRigVM, Error, "%ls: instruction %d binds registers (%ls) that are not a permutation of dispatch '%ls' (last derivation: %ls).", *GetPathName(), InstructionIndex, *DescribeTypes(Types), *Function->Name, *CandidateTypes);
+							return false;
+						}
+					}
+				}
+
+				for(int32 OperandIndex = 0; OperandIndex < Operands.Num(); OperandIndex++)
+				{
+					// NAME_None means the factory does not support this operand count.
+					const FName ArgumentName = Function->GetArgumentNameForOperandIndex(OperandIndex, Operands.Num(), InRegistry);
+					if(ArgumentName.IsNone())
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d has %d operands, which function '%ls' does not support.", *GetPathName(), InstructionIndex, Operands.Num(), *Function->Name);
+						return false;
+					}
+
+					// A variadic operand is labelled '<Argument>_<Index>' (FRigVMBranchInfo::GetFixedArrayLabel) and holds one
+					// element of that array argument.
+					int32 ArgumentIndex = FunctionArgumentNames.IndexOfByKey(ArgumentName);
+					bool bIsArrayElement = false;
+					if(ArgumentIndex == INDEX_NONE)
+					{
+						FString BaseName;
+						FString ElementIndex;
+						if(ArgumentName.ToString().Split(TEXT("_"), &BaseName, &ElementIndex, ESearchCase::CaseSensitive, ESearchDir::FromEnd) && ElementIndex.IsNumeric())
+						{
+							ArgumentIndex = FunctionArgumentNames.IndexOfByKey(FName(*BaseName));
+							bIsArrayElement = ArgumentIndex != INDEX_NONE;
+						}
+					}
+					if(!ArgumentTypeIndices.IsValidIndex(ArgumentIndex))
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d operand %d ('%ls') names no argument of function '%ls'.", *GetPathName(), InstructionIndex, OperandIndex, *ArgumentName.ToString(), *Function->Name);
+						return false;
+					}
+					const FRigVMFunctionArgument& Argument = Function->Arguments[ArgumentIndex];
+
+					// A unit's compiled-in table says which members the wrapper writes; a dispatch says it through the
+					// factory argument direction further down. Written members are read without applying a property path.
+					if(!FactoryArgumentInfos && Argument.bIsWritten && (!CheckWritable(Operands[OperandIndex], InstructionIndex, OperandIndex, ArgumentName) || !CheckNoPropertyPath(Operands[OperandIndex], InstructionIndex, OperandIndex, ArgumentName)))
+					{
+						return false;
+					}
+
+					// The wrapper reads sliced state through GetPrivateData(slice), which requires the register to be
+					// an array of the argument type; every other argument is read as the argument type itself. A unit's
+					// pin property is that type exactly, type object included; a dispatch has only the registry index.
+					const FProperty* UnitProperty = Function->Struct ? Function->Struct->FindPropertyByName(ArgumentName) : nullptr;
+					FOperandType ExpectedType = UnitProperty ? MakeOperandTypeFromProperty(UnitProperty) : MakeOperandTypeFromIndex(ArgumentTypeIndices[ArgumentIndex]);
+					if(bIsArrayElement)
+					{
+						if(!ExpectedType.Value.IsArray())
+						{
+							LogMismatch(InstructionIndex, OperandIndex, ArgumentName, FOperandType(), ExpectedType, false);
+							return false;
+						}
+						ExpectedType.Value.ConvertToBaseElement();
+						ExpectedType.Index = ExpectedType.Index != INDEX_NONE ? InRegistry->GetBaseTypeFromArrayTypeIndex_NoLock(ExpectedType.Index) : INDEX_NONE;
+					}
+					bool bIsSliced = Argument.bIsSliced;
+					if(FactoryArgumentInfos)
+					{
+						const FRigVMTemplateArgumentInfo* ArgumentInfo = FactoryArgumentInfos->FindByPredicate([ArgumentName](const FRigVMTemplateArgumentInfo& Info) { return Info.Name == ArgumentName; });
+						if(ArgumentInfo)
+						{
+							bIsSliced = ArgumentInfo->Direction == ERigVMPinDirection::Hidden &&
+								Function->Factory && !Function->Factory->HasArgumentMetaData(ArgumentName, FRigVMStruct::SingletonMetaName);
+							// An IO argument linked root to root from a constant shares that constant's register (the compiler
+							// emits no copy), so only Output and Hidden arguments are held to the literal check.
+							// TODO: make FRigVMParserAST::TraverseLink emit a Copy for an IO pin fed from a constant, recook,
+							// then hold IO arguments to the check again.
+							const bool bIsWritten = ArgumentInfo->Direction == ERigVMPinDirection::Output || ArgumentInfo->Direction == ERigVMPinDirection::Hidden;
+							if(bIsWritten && !CheckWritable(Operands[OperandIndex], InstructionIndex, OperandIndex, ArgumentName))
+							{
+								return false;
+							}
+							// Output, IO and Hidden arguments are read through GetOutputData or GetPrivateData, which take the
+							// register itself without applying a property path.
+							const bool bReadsRegisterDirectly = bIsWritten || ArgumentInfo->Direction == ERigVMPinDirection::IO;
+							if(bReadsRegisterDirectly && !CheckNoPropertyPath(Operands[OperandIndex], InstructionIndex, OperandIndex, ArgumentName))
+							{
+								return false;
+							}
+						}
+					}
+					if(bIsSliced)
+					{
+						ExpectedType = MakeArrayOf(ExpectedType);
+					}
+
+					// Float/double is tolerated only for a singleton dispatch's array argument: the copy-style wrappers move
+					// an array element by element through URigVMMemoryStorage::CopyProperty, which converts the two, and
+					// CanMatchTypes allows exactly FloatArray<->DoubleArray there. A scalar float argument (ArrayIterator's
+					// Ratio) is read and written as a float, so a double register must not bind to it; a unit reads every
+					// register exactly. Keyed off the expected type being an array, not off the factory info, whose
+					// TypeIndices member is empty for every normally-built dispatch argument.
+					const bool bAllowFloatingPointCasts = Function->Factory && Function->Factory->IsSingleton() && ExpectedType.Value.IsArray();
+					if(!CheckOperandIs(Operands[OperandIndex], ExpectedType, bAllowFloatingPointCasts, true, InstructionIndex, OperandIndex, ArgumentName))
+					{
+						return false;
+					}
+				}
+				break;
+			}
+			case ERigVMOpCode::InvokeCallable:
+			{
+				const FRigVMInvokeCallableOp& Op = ByteCode.GetOpAt<FRigVMInvokeCallableOp>(Instruction);
+				const FRigVMCallableInfo* Callable = ByteCode.GetCallable(Op.CallableIndex);
+				if(Callable == nullptr)
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d invokes an unknown callable.", *GetPathName(), InstructionIndex);
+					return false;
+				}
+				const FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
+				if(Callable->Arguments.Num() != Operands.Num())
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d has %d operands for callable '%ls' which has %d arguments.", *GetPathName(), InstructionIndex, Operands.Num(), *Callable->Name.ToString(), Callable->Arguments.Num());
+					return false;
+				}
+				if(!TouchesExternal(Operands))
+				{
+					break;
+				}
+				// The callee reads each argument through its interface register, so the operand must have exactly that
+				// register's type. Both sides come from memory, not from the callable's type strings. The
+				// forwarded operand receives an FRigVMForwardedMemoryHandle written at the register itself (GetData by
+				// register index), so it must be a whole work register of that type, with no path into it.
+				FOperandType ForwardedHandleType;
+				ForwardedHandleType.Value = FRigVMTemplateArgumentType(FRigVMForwardedMemoryHandle::StaticStruct());
+				ForwardedHandleType.Index = InRegistry->GetTypeIndex_NoLock(ForwardedHandleType.Value);
+				for(int32 OperandIndex = 0; OperandIndex < Operands.Num(); OperandIndex++)
+				{
+					const FRigVMCallableArgument& Argument = Callable->Arguments[OperandIndex];
+					FOperandType InterfaceType;
+					if(!GetRegisterType(Argument.InterfaceOperand, InterfaceType, true) || InterfaceType.bSkipped)
+					{
+						LogMismatch(InstructionIndex, OperandIndex, Argument.Name, InterfaceType, FOperandType(), false);
+						return false;
+					}
+					if(!CheckOperandIs(Operands[OperandIndex], InterfaceType, false, false, InstructionIndex, OperandIndex, Argument.Name))
+					{
+						return false;
+					}
+					FOperandType ForwardedType;
+					if(Argument.ForwardedOperand.GetMemoryType() != ERigVMMemoryType::Work ||
+						Argument.ForwardedOperand.GetRegisterOffset() != INDEX_NONE ||
+						!GetRegisterType(Argument.ForwardedOperand, ForwardedType, false) ||
+						!SameValue(ForwardedType.Value, ForwardedHandleType.Value))
+					{
+						UE_LOGF(LogRigVM, Error, "%ls: instruction %d argument '%ls' forwards into a register that is not a whole work FRigVMForwardedMemoryHandle.", *GetPathName(), InstructionIndex, *Argument.Name.ToString());
+						return false;
+					}
+				}
+				break;
+			}
+			case ERigVMOpCode::Copy:
+			{
+				const FRigVMCopyOp& Op = ByteCode.GetOpAt<FRigVMCopyOp>(Instruction);
+				const FRigVMOperand CopyOperands[] = { Op.Source, Op.Target };
+				if(!TouchesExternal(CopyOperands))
+				{
+					break;
+				}
+				if(!CheckWritable(Op.Target, InstructionIndex, 1, TargetName))
+				{
+					return false;
+				}
+				FOperandType SourceType;
+				if(!GetRegisterType(Op.Source, SourceType, true))
+				{
+					LogMismatch(InstructionIndex, 0, SourceName, SourceType, FOperandType(), false);
+					return false;
+				}
+				if(!SourceType.bSkipped)
+				{
+					if(!CheckOperandIs(Op.Target, SourceType, true, false, InstructionIndex, 1, TargetName))
+					{
+						return false;
+					}
+				}
+				else if(!Resolves(Op.Target, InstructionIndex, 1, TargetName))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::Equals:
+			case ERigVMOpCode::NotEquals:
+			{
+				const FRigVMComparisonOp& Op = ByteCode.GetOpAt<FRigVMComparisonOp>(Instruction);
+				const FRigVMOperand ComparisonOperands[] = { Op.A, Op.B, Op.Result };
+				if(!TouchesExternal(ComparisonOperands))
+				{
+					break;
+				}
+				// Identical() runs A's head property (FRigVMMemoryHandle::GetProperty) over both tails, so A may not carry a path.
+				if(Op.A.GetRegisterOffset() != INDEX_NONE)
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d compares through a property path, which the comparison would not apply.", *GetPathName(), InstructionIndex);
+					return false;
+				}
+				FOperandType AType;
+				if(!GetRegisterType(Op.A, AType, true))
+				{
+					LogMismatch(InstructionIndex, 0, AName, AType, FOperandType(), false);
+					return false;
+				}
+				// Identical() reads B through A's property, so no float/double tolerance here.
+				if(!AType.bSkipped)
+				{
+					if(!CheckOperandIs(Op.B, AType, false, false, InstructionIndex, 1, BName))
+					{
+						return false;
+					}
+				}
+				else if(!Resolves(Op.B, InstructionIndex, 1, BName))
+				{
+					return false;
+				}
+				if(!CheckWritable(Op.Result, InstructionIndex, 2, ResultName) || !CheckNoPropertyPath(Op.Result, InstructionIndex, 2, ResultName) || !CheckOperandIs(Op.Result, BoolType, false, false, InstructionIndex, 2, ResultName))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::Zero:
+			{
+				const FRigVMUnaryOp& Op = ByteCode.GetOpAt<FRigVMUnaryOp>(Instruction);
+				if(TouchesExternal(MakeArrayView(&Op.Arg, 1)) && (!CheckWritable(Op.Arg, InstructionIndex, 0, ArgName) || !CheckOperand(Op.Arg, ZeroTypes, false, false, InstructionIndex, 0, ArgName)))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::Increment:
+			case ERigVMOpCode::Decrement:
+			{
+				const FRigVMUnaryOp& Op = ByteCode.GetOpAt<FRigVMUnaryOp>(Instruction);
+				if(TouchesExternal(MakeArrayView(&Op.Arg, 1)) && (!CheckWritable(Op.Arg, InstructionIndex, 0, ArgName) || !CheckOperandIs(Op.Arg, Int32Type, false, false, InstructionIndex, 0, ArgName)))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::BoolFalse:
+			case ERigVMOpCode::BoolTrue:
+			{
+				const FRigVMUnaryOp& Op = ByteCode.GetOpAt<FRigVMUnaryOp>(Instruction);
+				if(TouchesExternal(MakeArrayView(&Op.Arg, 1)) && (!CheckWritable(Op.Arg, InstructionIndex, 0, ArgName) || !CheckOperandIs(Op.Arg, BoolType, false, false, InstructionIndex, 0, ArgName)))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::JumpAbsoluteIf:
+			case ERigVMOpCode::JumpForwardIf:
+			case ERigVMOpCode::JumpBackwardIf:
+			{
+				const FRigVMJumpIfOp& Op = ByteCode.GetOpAt<FRigVMJumpIfOp>(Instruction);
+				if(TouchesExternal(MakeArrayView(&Op.Arg, 1)) && !CheckOperandIs(Op.Arg, BoolType, false, false, InstructionIndex, 0, ArgName))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::BeginBlock:
+			{
+				const FRigVMBinaryOp& Op = ByteCode.GetOpAt<FRigVMBinaryOp>(Instruction);
+				const FRigVMOperand BlockOperands[] = { Op.ArgA, Op.ArgB };
+				if(!TouchesExternal(BlockOperands))
+				{
+					break;
+				}
+				if(!CheckOperandIs(Op.ArgA, Int32Type, false, false, InstructionIndex, 0, ArgAName) ||
+					!CheckOperandIs(Op.ArgB, Int32Type, false, false, InstructionIndex, 1, ArgBName))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::JumpToBranch:
+			{
+				const FRigVMJumpToBranchOp& Op = ByteCode.GetOpAt<FRigVMJumpToBranchOp>(Instruction);
+				if(TouchesExternal(MakeArrayView(&Op.Arg, 1)) && !CheckOperandIs(Op.Arg, NameType, false, false, InstructionIndex, 0, ArgName))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::RunInstructions:
+			{
+				const FRigVMRunInstructionsOp& Op = ByteCode.GetOpAt<FRigVMRunInstructionsOp>(Instruction);
+				if(!TouchesExternal(MakeArrayView(&Op.Arg, 1)))
+				{
+					break;
+				}
+				// The execute state is read as the whole register, without applying a property path.
+				if(!CheckWritable(Op.Arg, InstructionIndex, 0, ArgName) || !CheckNoPropertyPath(Op.Arg, InstructionIndex, 0, ArgName))
+				{
+					return false;
+				}
+				FOperandType ExpectedType;
+				ExpectedType.Value = FRigVMTemplateArgumentType(FRigVMInstructionSetExecuteState::StaticStruct());
+				ExpectedType.Index = InRegistry->GetTypeIndex_NoLock(ExpectedType.Value);
+				if(!CheckOperandIs(Op.Arg, ExpectedType, false, false, InstructionIndex, 0, ArgName))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::SetupTraits:
+			{
+				const FRigVMSetupTraitsOp& Op = ByteCode.GetOpAt<FRigVMSetupTraitsOp>(Instruction);
+				if(TouchesExternal(MakeArrayView(&Op.Arg, 1)) && !CheckOperandIs(Op.Arg, Int32ArrayType, false, false, InstructionIndex, 0, ArgName))
+				{
+					return false;
+				}
+				break;
+			}
+			case ERigVMOpCode::ChangeType:
+			{
+				// Binds its register but has no implementation (ExecuteInstructions ensures), and no compiler emits it.
+				UE_LOGF(LogRigVM, Error, "%ls: instruction %d is a ChangeType op, which is not supported.", *GetPathName(), InstructionIndex);
+				return false;
+			}
+			case ERigVMOpCode::JumpAbsolute:
+			case ERigVMOpCode::JumpForward:
+			case ERigVMOpCode::JumpBackward:
+			case ERigVMOpCode::Exit:
+			case ERigVMOpCode::EndBlock:
+			case ERigVMOpCode::InvokeEntry:
+			{
+				// No operand.
+				break;
+			}
+			default:
+			{
+				// Invalid and every deprecated op code: InstructionOpEval asserts on them.
+				UE_LOGF(LogRigVM, Error, "%ls: instruction %d has op code %d, which is not supported.", *GetPathName(), InstructionIndex, (int32)Instruction.OpCode);
+				return false;
 			}
 		}
 	}
@@ -769,10 +2205,11 @@ const URigVMHost* URigVM::GetHostCDO() const
 void URigVM::Reset_Internal()
 {
 	CachedVMHash = 0;
-	CachedNativizedVMHash.Reset();
+	CachedCanonicalVMHash = 0;
 	FunctionNamesStorage.Reset();
 	FunctionsStorage.Reset();
 	FactoriesStorage.Reset();
+	ResolvedFunctionFlags.Reset();
 	ExternalPropertyPathDescriptions.Reset();
 	ExternalPropertyPaths.Reset();
 	ByteCodeStorage.Reset();
@@ -818,7 +2255,12 @@ void URigVM::Empty(FRigVMExtendedExecuteContext& Context)
 
 int32 URigVM::AddRigVMFunction(UScriptStruct* InRigVMStruct, const FName& InMethodName)
 {
-	check(InRigVMStruct);
+	if (!IsValid(InRigVMStruct))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot add a function. InRigVMStruct is invalid."));
+		return INDEX_NONE;
+	}
+
 	const FString FunctionKey = FString::Printf(TEXT("F%s::%s"), *InRigVMStruct->GetName(), *InMethodName.ToString());
 	return AddRigVMFunction(FunctionKey);
 }
@@ -867,8 +2309,45 @@ int32 URigVM::AddRigVMFunctionImpl(const FName& InFunctionFName, const FString& 
 
 FString URigVM::GetRigVMFunctionName(int32 InFunctionIndex) const
 {
-	return GetFunctionNames()[InFunctionIndex].ToString();
+	const TArray<FName>& FunctionNames = GetFunctionNames();
+	if (!FunctionNames.IsValidIndex(InFunctionIndex))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot get the function name. InFunctionIndex %d is not a valid index in function names."), InFunctionIndex));
+		return FString();
+	}
+
+	return FunctionNames[InFunctionIndex].ToString();
 }
+
+#if WITH_EDITOR
+bool URigVM::IsNativizedInstruction(int32 InInstructionIndex) const
+{
+	const FRigVMByteCode& ByteCode = GetByteCode();
+	const FRigVMInstructionArray InstructionArray = ByteCode.GetInstructions();
+	if (!InstructionArray.IsValidIndex(InInstructionIndex))
+	{
+		return false;
+	}
+
+	const FRigVMInstruction& Instruction = InstructionArray[InInstructionIndex];
+	if (Instruction.OpCode != ERigVMOpCode::Execute)
+	{
+		return false;
+	}
+
+	// The op carries only a function index, so resolve the name back to its struct - the function
+	// table itself may not have been resolved yet.
+	const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
+	const TArray<FName>& FunctionNames = GetFunctionNames();
+	if (!FunctionNames.IsValidIndex(Op.CallableIndex))
+	{
+		return false;
+	}
+
+	const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*FunctionNames[Op.CallableIndex].ToString());
+	return Function && FRigVMRegistry::IsNativizedCallableStruct(Function->Struct);
+}
+#endif
 
 FRigVMMemoryStorageStruct* URigVM::GetMemoryByType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType/*, bool bCreateIfNeeded*/)
 {
@@ -1339,8 +2818,17 @@ void URigVM::InvalidateCachedMemory_Internal()
 	PreCachedMemoryHandlesMemoryType.Reset();
 }
 
+void URigVM::CheckSharedCacheLockHeld() const
+{
+	checkf(SharedCacheLockOwnerThreadId == (int32)FPlatformTLS::GetCurrentThreadId(),
+		TEXT("%ls: SharedCacheMutex must be held by the calling thread here."), *GetPathName());
+}
+
 void URigVM::InvalidateCachedMemory(FRigVMExtendedExecuteContext& Context)
 {
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
 	InvalidateCachedMemory_Internal();
 	Context.InvalidateCachedMemory();
 }
@@ -1369,8 +2857,9 @@ void URigVM::InstructionOpEval(
 	{
 		const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
 		FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
+		// Skipped at execution, so no handles either; URigVM::ValidateOperandTypes_NoLock skips the same instructions.
 		const FRigVMFunction* Function = Functions[Op.CallableIndex];
-		if(Function == nullptr)
+		if(Function == nullptr || !ResolvedFunctionFlags.IsValidIndex(Op.CallableIndex) || !ResolvedFunctionFlags[Op.CallableIndex])
 		{
 			return;
 		}
@@ -1528,15 +3017,22 @@ void URigVM::PrepareMemoryForExecution(FRigVMExtendedExecuteContext& Context)
 {
 	ensureMsgf(Context.ExecutingThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("RigVM::PrepareMemoryForExecution from multiple threads (%d and %d)"), Context.ExecutingThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 
-	InvalidateCachedMemory(Context);
+	// Requires SharedCacheMutex, which is why this uses the non-locking internals below. Initialize_NoLock
+	// is the only caller today, but being private is not a barrier: the class grants friendship to
+	// URigVMCompiler, FRigVMCompilerWorkData and FRigVMCodeConverter. The check states the requirement
+	// rather than assuming it, so such a call fails loudly instead of tearing the handle cache.
+	CheckSharedCacheLockHeld();
+
+	InvalidateCachedMemory_Internal();
+	Context.InvalidateCachedMemory();
 
 	if (URigVMHost* CDO = Cast<URigVMHost>(GetOuter()))
 	{
 		FRigVMExtendedExecuteContext& ExtendedExecuteContext = CDO->GetRigVMExtendedExecuteContext();
 
 		// update the VM's external variables
-		ClearExternalVariables(ExtendedExecuteContext);
-		SetExternalVariableDefs(CDO->GetExternalVariablesImpl(false));
+		ClearExternalVariables_NoLock(ExtendedExecuteContext);
+		SetExternalVariableDefs_NoLock(CDO->GetExternalVariablesImpl(false));
 	}
 
 	if (Instructions.Num() == 0)
@@ -1657,24 +3153,105 @@ void URigVM::RebuildByteCodeOnLoad()
 
 bool URigVM::Initialize(FRigVMExtendedExecuteContext& Context)
 {
+	// Note that Context.ExecutingThreadId is per-instance state, so it can only ever catch reentrancy on
+	// a single context - never two instances of the same asset initializing on two threads. The VM-owned
+	// caches rebuilt below need SharedCacheMutex for that.
 	if (Context.ExecutingThreadId != INDEX_NONE)
 	{
 		ensureMsgf(Context.ExecutingThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("RigVM::Initialize from multiple threads (%d and %d)"), Context.ExecutingThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
 	}
-	
+
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
+	return Initialize_NoLock(Context);
+}
+
+bool URigVM::Initialize_NoLock(FRigVMExtendedExecuteContext& Context)
+{
+	CheckSharedCacheLockHeld();
+
 	TGuardValue<int32> GuardThreadId(Context.ExecutingThreadId, FPlatformTLS::GetCurrentThreadId());
 
 	RefreshInstructionsIfRequired();
 	ResolveFunctionsIfRequired();
 
+	// Reset(Context) takes the shared cache lock this function already holds, hence the inline reset.
+	auto ResetAfterFailedValidation = [this, &Context]()
+	{
+		UE_LOGF(LogRigVM, Error, "%ls: bytecode failed validation. VM will be reset.", *GetPathName());
+		// The byte code tests refuse programs on purpose, so the ensure reports content outside automation only.
+		ensureMsgf(GIsAutomationTesting, TEXT("RigVM bytecode failed validation, VM reset: %s"), *GetPathName());
+		Reset_Internal();
+		InvalidateCachedMemory_Internal();
+		Context.InvalidateCachedMemory();
+	};
+
+	// Only a VM without byte code is an empty program. Byte code that produced no instructions was discarded by the
+	// parser, which RigVM.ValidateBytecode does not switch off, so the refusal does not wait for the passes below.
 	if (Instructions.Num() == 0)
 	{
-		return true;
+		if (GetByteCode().Num() == 0)
+		{
+			return true;
+		}
+		ResetAfterFailedValidation();
+		return false;
 	}
 
+	// Hosts validate from PostLoad, but bytecode can be replaced after that and not every VM reaches execution through a
+	// host load, so the structural checks run here as well. They sort the callables once and binary-search them for
+	// every scope question, so the pass costs about (instructions + branches) x log(callables).
+	// Read once so the structural, local and external passes of this initialization agree.
+	const bool bValidateBytecode = CVarRigVMValidateBytecode.GetValueOnAnyThread() != 0;
+
+	if(bValidateBytecode && !ValidateBytecodeStructure_NoLock())
+	{
+		ResetAfterFailedValidation();
+		return false;
+	}
+
+	// The argument-name caches are warmed with the asset's operand counts, so only after the structure has been proven,
+	// the same order ValidateBytecode uses.
 	RefreshArgumentNameCaches();
 
+	// PrepareMemoryForExecution relies on valid callable indices and operand counts, so locals are checked first;
+	// externals are only bound by it and are checked afterwards.
+	{
+		UE_RIGVM_GET_READ_REGISTRY_CONTEXT();
+		RefreshResolvedFunctionFlags(ResolvedFunctionFlags);
+		if(bValidateBytecode && !ValidateOperandTypes_NoLock(RegistryHandle, false, ResolvedFunctionFlags))
+		{
+			ResetAfterFailedValidation();
+			return false;
+		}
+	}
+
+	// Note for anyone tempted to skip this rebuild when the caches look like they already describe this
+	// VM (every instance of one asset recomputes a byte-identical result, so the work is redundant):
+	// PreCacheSingleMemoryHandle stores raw FProperty* taken from LiteralMemoryStorage /
+	// DefaultWorkMemoryStorage, and raw FRigVMPropertyPath* into ExternalPropertyPaths. Reusing handles
+	// therefore requires that every mutator of those invalidates first, and several do not -
+	// GenerateDefaultMemoryType replaces the storages wholesale, and RefreshExternalPropertyPaths is
+	// called from a number of sites in this file, RigVMCompiler and RigVMCodeConverter. None of those
+	// change the instruction count or the VM hash, so a cheap validity check cannot see them, and the
+	// consequence of getting it wrong is a use-after-free rather than a failed assert.
+	//
+	// Making the reuse safe means closing that contract across all of those call sites, or building the
+	// cache once at compile/load time instead of per instance. Until then this rebuilds unconditionally,
+	// which is what the surrounding code has always relied on.
 	PrepareMemoryForExecution(Context);
+
+	// The externals pass revisits only instructions with an external operand; it must run even with no external
+	// variables bound, since such an operand then has nothing to bind to.
+	{
+		UE_RIGVM_GET_READ_REGISTRY_CONTEXT();
+		if(bValidateBytecode && !ValidateOperandTypes_NoLock(RegistryHandle, true, ResolvedFunctionFlags))
+		{
+			ResetAfterFailedValidation();
+			return false;
+		}
+	}
 
 	CacheMemoryHandles(Context);
 
@@ -1703,6 +3280,18 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	// if this the first entry being executed - get ready for execution
 	const bool bIsRootEntry = Context.EntriesBeingExecuted.IsEmpty();
 
+	// The VM is shared by every host built from one asset, and Initialize rebuilds the caches read below
+	// while executing threads still hold raw interior pointers into them. Shared, so instances of one
+	// asset keep evaluating in parallel; only a rebuild excludes them.
+	//
+	// Root entry only: InvokeEntry recurses into this function on the same thread and the lock is not
+	// recursive. EntriesBeingExecuted is pushed after the test above, so nested calls skip the acquire.
+	TOptional<UE::TReadScopeLock<FTransactionallySafeRWLock>> SharedCacheReadLock;
+	if (bIsRootEntry)
+	{
+		SharedCacheReadLock.Emplace(SharedCacheMutex);
+	}
+
 	TGuardValue<FName> EntryNameGuard(Context.CurrentEntryName, InEntryName);
 	TGuardValue<bool> RootEntryGuard(Context.bCurrentlyRunningRootEntry, bIsRootEntry);
 
@@ -1715,6 +3304,10 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	if (bIsRootEntry)
 	{
 		Context.CurrentExecuteResult = ERigVMExecuteResult::Succeeded;
+		Context.NumInstructionsExecuted = 0;
+		Context.bLoggedInstructionCeiling = false;
+		Context.bExecutionLimitReached = false;
+		Context.ExecutionDepth = 0;
 
 #if ENABLE_MT_DETECTOR
 		ScopedMTAccessDetector = MakeScopedReaderAccessDetector(AccessDetector);
@@ -1967,7 +3560,19 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 	
 	// make we are already executing this VM
 	check(!Context.CurrentVMMemory.IsEmpty());
-	
+
+	// Every nested run (InvokeCallable, RunInstructions, lazy branches, nested entries) comes through here and costs a
+	// C++ frame of several KB, so the depth is bounded here to cover every path at once. 0 or negative disables the
+	// limit.
+	const int32 MaxExecutionDepth = CVarRigVMMaxCallableRecursionDepth.GetValueOnAnyThread();
+	TGuardValue<int32> ExecutionDepthGuard(Context.ExecutionDepth, Context.ExecutionDepth + 1);
+	if(MaxExecutionDepth > 0 && Context.ExecutionDepth > MaxExecutionDepth)
+	{
+		UE_CLOGF(!Context.bLoggedInstructionCeiling, LogRigVM, Error, "%ls: nested execution exceeded the depth limit of %d; the program may invoke a callable or run an instruction range in a cycle. Execution aborted.", *GetPathName(), MaxExecutionDepth);
+		Context.bLoggedInstructionCeiling = true;
+		Context.bExecutionLimitReached = true;
+		return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
+	}
 
 	FRigVMByteCode& ByteCode = GetByteCode();
 
@@ -2016,7 +3621,11 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 #endif
 
 	bool bMovingToNextInstructionSucceeded = true;
-	
+
+	// Read the runaway-loop ceiling once: it is constant for the run, and this is the inner interpreter loop. Widen to
+	// int64 for the comparison against the uint64 counter.
+	const int64 MaxInstructionsPerRun = (int64)CVarRigVMMaxInstructionsPerRun.GetValueOnAnyThread();
+
 	while (Instructions.IsValidIndex(ContextPublicData.InstructionIndex))
 	{
 #if WITH_EDITOR
@@ -2025,10 +3634,39 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 			return Context.CurrentExecuteResult;
 		}
 #endif
-		
+
+		// A limit reached in a nested run ends the whole run, including where the caller restores the result of a nested
+		// range or lazy branch, so it is checked before this frame can leave its range as succeeded.
+		if(Context.bExecutionLimitReached)
+		{
+			return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
+		}
+
 		if(ContextPublicData.InstructionIndex > InLastInstruction)
 		{
+			// A forwarded handle is only live while its callable's own range runs, so execution that leaves the range
+			// ends here. Past the last instruction is how a callable body or a branch completes.
 			return Context.CurrentExecuteResult = ERigVMExecuteResult::Succeeded;
+		}
+		if(ContextPublicData.InstructionIndex < InFirstInstruction)
+		{
+			// No compiled program jumps before the start of a nested range, and a run that does has not completed the
+			// range. Sticky like the limits, so the caller cannot restore a Succeeded over it.
+			UE_LOGF(LogRigVM, Error, "%ls: instruction %d lies before the range [%d, %d] being run. Execution aborted.", *GetPathName(), ContextPublicData.InstructionIndex, InFirstInstruction, InLastInstruction);
+			Context.bExecutionLimitReached = true;
+			return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
+		}
+
+		// This absolute ceiling bounds the run whatever its control flow: the counter lives on the execute context, so it
+		// keeps tripping every iteration and cannot be swallowed by a nested run that ignores a return value. It is above
+		// any real workload yet low enough to bound a runaway to a fraction of a frame. 0 disables it
+		// (RigVM.MaxInstructionsPerRun).
+		if(MaxInstructionsPerRun > 0 && (int64)++Context.NumInstructionsExecuted > MaxInstructionsPerRun)
+		{
+			UE_CLOGF(!Context.bLoggedInstructionCeiling, LogRigVM, Error, "%ls: exceeded the instruction ceiling of %lld for one run; the program may loop or recurse without end. Execution aborted.", *GetPathName(), MaxInstructionsPerRun);
+			Context.bLoggedInstructionCeiling = true;
+			Context.bExecutionLimitReached = true;
+			return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
 		}
 
 #if WITH_EDITOR
@@ -2104,14 +3742,27 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				ContextPublicData.FunctionName = FunctionNames[Op.CallableIndex];
 #endif
 				Context.Factory = Factories[Op.CallableIndex];
+				// Handles are cached at initialization and only for functions that resolved then, which is what
+				// ResolvedFunctionFlags records. A function revived since (plugin reload) has none, so it is skipped like
+				// an unresolved one; the flag covers this even for an op with no operands, where the handle count alone
+				// could not tell the two apart.
 				const FRigVMFunction* Function = Functions[Op.CallableIndex];
-				if (Function && Function->FunctionPtr)
+				const bool bResolvedAtInitialize = ResolvedFunctionFlags.IsValidIndex(Op.CallableIndex) && ResolvedFunctionFlags[Op.CallableIndex];
+				if (Function && Function->FunctionPtr && bResolvedAtInitialize && OperandCount == Op.GetOperandCount())
 				{
+#if WITH_EDITOR
+					// Name each dispatch by its rig unit so individual nodes appear in Insights.
+					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(FunctionNames[Op.CallableIndex]);
+#endif
 					(*Function->FunctionPtr)(Context, Handles, Predicates);
 				}
 				else
 				{
-					// Slow path: build diagnostic strings only when we actually need them.
+					// Slow path: build diagnostic strings only when we actually need them. An unresolved function (no registry
+					// entry, a definition that no longer matches its compiled-in unit, or one revived after Initialize) is asset
+					// or plugin state the loader already reported, so it is skipped without an ensure. A function that resolved
+					// at Initialize but whose cached handles disagree with the op's operand count is a programming error.
+					const bool bUnresolved = Function == nullptr || Function->FunctionPtr == nullptr || !bResolvedAtInitialize;
 					const FString FunctionNameStr = GetFunctionNames().IsValidIndex(Op.CallableIndex)
 						? GetFunctionNames()[Op.CallableIndex].ToString() : TEXT("<oob>");
 					const FString FactoryNameStr = (Function && Function->Factory)
@@ -2122,7 +3773,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					// Skip the instruction (don't dispatch through a null pointer) but continue VM execution
 					// so the rest of the rig evaluates normally. UE_LOG fires in Shipping where ensureMsgf is compiled out.
 					const FString Message = FString::Printf(
-						TEXT("Null FunctionPtr - skipping instruction. FunctionIndex=%d, FunctionName='%s', Factory='%s', VM='%s', OwningClass='%s'."),
+						TEXT("Null FunctionPtr or no cached operand handles - skipping instruction. FunctionIndex=%d, FunctionName='%s', Factory='%s', VM='%s', OwningClass='%s'."),
 						Op.CallableIndex,
 						*FunctionNameStr,
 						*FactoryNameStr,
@@ -2131,10 +3782,10 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					static bool bLogged = false;
 					if (!bLogged)
 					{
-						UE_LOG(LogRigVM, Error, TEXT("%s"), *Message);
+						UE_LOGF(LogRigVM, Error, "%ls", *Message);
 						bLogged = true;
 					}
-					ensureMsgf(false, TEXT("%s"), *Message);
+					ensureMsgf(bUnresolved, TEXT("%s"), *Message);
 				}
 
 #if WITH_EDITOR
@@ -2163,7 +3814,9 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					bMovingToNextInstructionSucceeded = IncrementInstructionIndex(Context, ContextPublicData);
 					break;
 				}
-					
+
+				// Recursion through a callable cycle is bounded by the execution depth guard at ExecuteInstructions entry; a
+				// failed nested run returns through the forwarded-handle reset below, so no live forwarded pointer is left.
 				const int32 OperandCount = FirstHandleForInstruction[ContextPublicData.InstructionIndex + 1] - FirstHandleForInstruction[ContextPublicData.InstructionIndex];
 				const int32 ArgumentCount = Callable->Arguments.Num();
 				check(ArgumentCount == OperandCount);
@@ -2442,13 +4095,33 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 
 				const int32 Count = (*((int32*)CountHandle.GetInputData()));
 				const int32 Index = (*((int32*)IndexHandle.GetInputData()));
+				// Count and Index are register values, so only the interpreter can check them. The slice index they produce
+				// indexes sliced memory, which grows to hold it, so it must be non-negative and bounded. No loop unit
+				// produces a negative value, and RigVM.MaxLoopSliceIndex is far above any realistic loop. Only Index is bounded
+				// above: it is what the slices grow to, and the array iterator legitimately runs it past Count when the
+				// array grows inside the loop.
+				const int32 MaxLoopSliceIndex = CVarRigVMMaxLoopSliceIndex.GetValueOnAnyThread();
+				if(Count < 0 || Index < 0 || (MaxLoopSliceIndex > 0 && Index >= MaxLoopSliceIndex))
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d begins a block with loop index %d of count %d, outside the allowed range: negative, or at or above RigVM.MaxLoopSliceIndex (%d). Execution aborted.", *GetPathName(), ContextPublicData.InstructionIndex, Index, Count, MaxLoopSliceIndex);
+					Context.bExecutionLimitReached = true;
+					return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
+				}
 				Context.BeginLoopSlice(Count, Index);
 				bMovingToNextInstructionSucceeded = IncrementInstructionIndex(Context, ContextPublicData);
 				break;
 			}
 			case ERigVMOpCode::EndBlock:
 			{
-				Context.EndLoopSlice();
+				// EndLoopSlice leaves the base slice in place, so the slice stack stays valid. An EndBlock with no block
+				// open is a program the structural pass refuses, or a jump into a block; the run fails here. Sticky like
+				// the limits, so a lazy branch cannot restore a Succeeded over it.
+				if(!Context.EndLoopSlice())
+				{
+					UE_LOGF(LogRigVM, Error, "%ls: instruction %d ends a block that was not begun. Execution aborted.", *GetPathName(), ContextPublicData.InstructionIndex);
+					Context.bExecutionLimitReached = true;
+					return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
+				}
 				bMovingToNextInstructionSucceeded = IncrementInstructionIndex(Context, ContextPublicData);
 				break;
 			}
@@ -2525,7 +4198,8 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 						}
 						
 						UE_LOGF(LogRigVM, Error, "Branch '%ls' was not found for instruction %d.", *BranchLabel.ToString(), ContextPublicData.InstructionIndex);
-						return ERigVMExecuteResult::Failed;
+						Context.bExecutionLimitReached = true;
+						return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
 					}
 					break;
 				}
@@ -2546,7 +4220,15 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				{
 					if (ExecuteState.RequiresExecute(Context.GetSliceHash(), Context.GetHashForLazyBranch()))
 					{
-						ExecuteInstructions(Context, Op.StartInstruction, Op.EndInstruction);
+						// Honor a Failed from the sub-range (e.g. the recursion-depth guard) rather than swallowing it;
+						// otherwise a later normal exit would overwrite CurrentExecuteResult with Succeeded.
+						const int32 SliceDepth = Context.GetSliceDepth();
+						const ERigVMExecuteResult RangeResult = ExecuteInstructions(Context, Op.StartInstruction, Op.EndInstruction);
+						Context.DiscardLoopSlicesAbove(SliceDepth);
+						if(RangeResult == ERigVMExecuteResult::Failed)
+						{
+							return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
+						}
 					}
 				}
 
@@ -2707,7 +4389,14 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 #endif
 	}
 
-	return Context.CurrentExecuteResult = ERigVMExecuteResult::Succeeded;
+	// The index can also run off the instruction array right after a nested run reached a limit. A jump to a negative
+	// index leaves the loop before the range check above sees it, so the backward exit is caught here as well.
+	if(!Context.bExecutionLimitReached && ContextPublicData.InstructionIndex < InFirstInstruction)
+	{
+		UE_LOGF(LogRigVM, Error, "%ls: instruction %d lies before the range [%d, %d] being run. Execution aborted.", *GetPathName(), ContextPublicData.InstructionIndex, InFirstInstruction, InLastInstruction);
+		Context.bExecutionLimitReached = true;
+	}
+	return Context.CurrentExecuteResult = Context.bExecutionLimitReached ? ERigVMExecuteResult::Failed : ERigVMExecuteResult::Succeeded;
 }
 
 ERigVMExecuteResult URigVM::ExecuteBranch(FRigVMExtendedExecuteContext& Context, const FRigVMBranchInfo& InBranchToRun)
@@ -2736,11 +4425,24 @@ ERigVMExecuteResult URigVM::ExecuteBranch(FRigVMExtendedExecuteContext& Context,
 	TGuardValue<double> AbsoluteTimeGuard(PublicContext.AbsoluteTime, PublicContext.AbsoluteTime);
 	TGuardValue<double> FramesPerSecondGuard(PublicContext.FramesPerSecond, PublicContext.FramesPerSecond);
 
-	return ExecuteInstructions(Context, InBranchToRun.FirstInstruction, InBranchToRun.LastInstruction);
+	const int32 SliceDepth = Context.GetSliceDepth();
+	const ERigVMExecuteResult BranchResult = ExecuteInstructions(Context, InBranchToRun.FirstInstruction, InBranchToRun.LastInstruction);
+	Context.DiscardLoopSlicesAbove(SliceDepth);
+	return BranchResult;
 }
 
 void URigVM::ClearExternalVariables(FRigVMExtendedExecuteContext& Context)
 {
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
+	ClearExternalVariables_NoLock(Context);
+}
+
+void URigVM::ClearExternalVariables_NoLock(FRigVMExtendedExecuteContext& Context)
+{
+	CheckSharedCacheLockHeld();
+
 	ExternalVariables.Reset();
 	Context.ExternalVariableRuntimeData.Reset();
 }
@@ -2774,6 +4476,16 @@ FRigVMExternalVariable URigVM::GetExternalVariableByName(const FRigVMExtendedExe
 
 void URigVM::SetExternalVariableDefs(const TArray<FRigVMExternalVariable>& InExternalVariables)
 {
+	UE::TWriteScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
+	TGuardValue<int32> SharedCacheOwnerGuard(SharedCacheLockOwnerThreadId, (int32)FPlatformTLS::GetCurrentThreadId());
+
+	SetExternalVariableDefs_NoLock(InExternalVariables);
+}
+
+void URigVM::SetExternalVariableDefs_NoLock(const TArray<FRigVMExternalVariable>& InExternalVariables)
+{
+	CheckSharedCacheLockHeld();
+
 	ExternalVariables.Reset(InExternalVariables.Num());
 	for (const FRigVMExternalVariableDef& ExternalVariable : InExternalVariables)
 	{

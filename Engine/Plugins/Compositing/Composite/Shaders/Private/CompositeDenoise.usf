@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/ScreenPass.ush"
@@ -19,6 +20,8 @@
 
 Texture2D Input_Texture;
 SamplerState Input_Sampler;
+uint bInputInvertedAlpha;
+uint bInputIsPremultiplied;
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 
 RWTexture2D<float4> RWOutputTexture;
@@ -76,7 +79,9 @@ void MainCS(
 				(i != LoadCount - 1) ||
 				(LDS_ARRAY_SIZE % THREADGROUP_TOTAL) == 0)
 			{
-				SharedColor[LinearGroupThreadId] = Input_Texture[TexelLocation + uint2(Input_ViewportMin)];
+				float4 Color = Input_Texture[TexelLocation + uint2(Input_ViewportMin)];
+				Color.a = InvertAlpha(Color.a, bInputInvertedAlpha);
+				SharedColor[LinearGroupThreadId] = bInputIsPremultiplied ? Unpremultiply(Color) : Color;
 			}
 			LinearGroupThreadId += THREADGROUP_TOTAL;
 		}
@@ -91,6 +96,7 @@ void MainCS(
     }
 
 	float4 TexelColor = SampleCachedColors(GroupThreadId);
+	float InputOpacity = TexelColor.a;
 
 	{
 		float4 Neighbors[FILTER_COUNT];
@@ -103,5 +109,9 @@ void MainCS(
 		TexelColor = DenoiseMedianFilter9(Neighbors);
 	}
 
+	// Denoise color without replacing coverage from an earlier keyer with a neighbor's alpha.
+	TexelColor.a = InputOpacity;
+	TexelColor = bInputIsPremultiplied ? Premultiply(TexelColor) : TexelColor;
+	TexelColor.a = InvertAlpha(TexelColor.a, bInputInvertedAlpha);
 	RWOutputTexture[DispatchThreadId] = TexelColor;
 }

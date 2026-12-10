@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Common.ush"
 #include "DeferredShadingCommon.ush"
@@ -21,7 +22,7 @@ void ComputeDistanceFieldNormalPS(
 	float2 PixelCoord = floor(SVPos.xy) * DOWNSAMPLE_FACTOR + View.ViewRectMin.xy + .5f;
 	float2 ScreenUV = float2(PixelCoord * View.BufferSizeAndInvSize.zw);
 
-	float SceneDepth = CalcSceneDepth(ScreenUV);
+	float DeviceZ = LookupDeviceZ(ScreenUV);
 
 #if SUBSTRATE_GBUFFER_FORMAT==1 
 	float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0))).WorldNormal;
@@ -34,7 +35,7 @@ void ComputeDistanceFieldNormalPS(
 	float3 WorldNormal = GBuffer.WorldNormal.xyz;
 #endif
 
-	OutColor = EncodeDownsampledGBuffer(WorldNormal, SceneDepth);
+	OutColor = EncodeDownsampledGBuffer(WorldNormal, DeviceZ);
 }
 
 RWTexture2D<float4> RWDistanceFieldNormal;
@@ -48,7 +49,7 @@ void ComputeDistanceFieldNormalCS(
 	float2 PixelCoord = DispatchThreadId.xy * DOWNSAMPLE_FACTOR + View.ViewRectMin.xy + .5f;
 	float2 ScreenUV = float2(PixelCoord * View.BufferSizeAndInvSize.zw);
 
-	float SceneDepth = CalcSceneDepth(ScreenUV);
+	float DeviceZ = LookupDeviceZ(ScreenUV);
 
 #if SUBSTRATE_GBUFFER_FORMAT==1 
 	float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0))).WorldNormal;
@@ -61,7 +62,7 @@ void ComputeDistanceFieldNormalCS(
 	float3 WorldNormal = GBuffer.WorldNormal.xyz;
 #endif
 
-	RWDistanceFieldNormal[DispatchThreadId.xy] = EncodeDownsampledGBuffer(WorldNormal, SceneDepth);
+	RWDistanceFieldNormal[DispatchThreadId.xy] = EncodeDownsampledGBuffer(WorldNormal, DeviceZ);
 }
 
 Buffer<float4> TileConeDepthRanges;
@@ -216,9 +217,9 @@ void ConeTraceObjectOcclusionCS(
 		float2 BaseLevelScreenUV = GetBaseLevelScreenUVFromScreenGrid(OutputCoordinate);
 		uint OutputBaseIndex = OutputCoordinate.y * ScreenGridConeVisibilitySize.x + OutputCoordinate.x;
 
-		float3 WorldNormal;
-		float SceneDepth;
-		GetDownsampledGBuffer(BaseLevelScreenUV, WorldNormal, SceneDepth);
+		FDownsampledGBuffer DownsampledGBuffer = GetDownsampledGBuffer(BaseLevelScreenUV);
+		float3 WorldNormal = DownsampledGBuffer.WorldNormal;
+		float SceneDepth = DownsampledGBuffer.SceneDepth;
 
 		float3 TangentX;
 		float3 TangentY;
@@ -344,9 +345,9 @@ void ConeTraceGlobalOcclusionCS(
 	{
 		float2 BaseLevelScreenUV = GetBaseLevelScreenUVFromScreenGrid(OutputCoordinate);
 
-		float3 WorldNormal;
-		float SceneDepth;
-		GetDownsampledGBuffer(BaseLevelScreenUV, WorldNormal, SceneDepth);
+		FDownsampledGBuffer DownsampledGBuffer = GetDownsampledGBuffer(BaseLevelScreenUV);
+		float3 WorldNormal = DownsampledGBuffer.WorldNormal;
+		float SceneDepth = DownsampledGBuffer.SceneDepth;
 
 		float3 TangentX;
 		float3 TangentY;
@@ -384,9 +385,9 @@ void CombineConeVisibilityCS(
 	float2 BaseLevelScreenUV = GetBaseLevelScreenUVFromScreenGrid(InputCoordinate);
 	BaseLevelScreenUV = min(BaseLevelScreenUV, DFNormalBufferUVMax);
 
-	float3 WorldNormal;
-	float SceneDepth;
-	GetDownsampledGBuffer(BaseLevelScreenUV, WorldNormal, SceneDepth);
+	FDownsampledGBuffer DownsampledGBuffer = GetDownsampledGBuffer(BaseLevelScreenUV);
+	float3 WorldNormal = DownsampledGBuffer.WorldNormal;
+	float SceneDepth = DownsampledGBuffer.SceneDepth;
 
 #if ROTATE_WITH_TANGENT
 	float3 TangentX;
@@ -419,6 +420,6 @@ void CombineConeVisibilityCS(
 	float InvNumSamples = 1.0f / (float)NUM_CONE_DIRECTIONS;
 	float3 BentNormal = UnoccludedDirection * (BentNormalNormalizeFactor * InvNumSamples);
 
-	RWDistanceFieldBentNormal[OutputCoordinate] = float4(BentNormal, SceneDepth);
+	RWDistanceFieldBentNormal[OutputCoordinate] = float4(BentNormal, DownsampledGBuffer.bValid ? SceneDepth : -SceneDepth);
 #endif
 }

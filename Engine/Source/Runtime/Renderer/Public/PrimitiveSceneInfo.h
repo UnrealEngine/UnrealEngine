@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PrimitiveSceneInfo.h: Primitive scene info definitions.
@@ -48,7 +49,6 @@ struct FNaniteRasterBin;
 struct FNaniteShadingBin;
 struct FRayTracingInstance;
 struct FRayTracingSBTAllocation;
-struct FRayTracingMaskAndFlags;
 
 template<typename ElementType,typename OctreeSemantics> class TOctree2;
 
@@ -191,8 +191,8 @@ struct FPrimitiveFlagsCompact
 	/** True if the primitive is always visible. */
 	uint8 bIsAlwaysVisible : 1;
 
-	/** True if the primitive draws only meshes that support GPU-Scene. */
-	uint8 bSupportsGPUScene : 1;
+	/** True if the primitive draws only meshes that with VFs that support GPU scene. */
+	uint8 bAllVertexFactoriesSupportGPUScene : 1;
 
 	/** True if the proxy is force hidden. */
 	uint8 bIsForceHidden : 1;
@@ -253,15 +253,6 @@ namespace ENaniteMeshPass
 		Num,
 	};
 }
-
-enum class EUpdateStaticMeshFlags : uint8
-{
-	RasterCommands		= (1U << 1U),
-	RayTracingCommands	= (1U << 2U),
-
-	AllCommands			= RasterCommands | RayTracingCommands,
-};
-ENUM_CLASS_FLAGS(EUpdateStaticMeshFlags);
 
 /**
  * The renderer's internal state for a single UPrimitiveComponent.  This has a one to one mapping with FPrimitiveSceneProxy, which is in the engine module.
@@ -335,6 +326,11 @@ public:
 	/** Mapping from instance index in this primitive to index in the global distance field object buffers. */
 	TArray<int32, TInlineAllocator<1>> DistanceFieldInstanceIndices;
 
+	/** 
+	 * Unique Id of the distance field asset this primitive was added with. 
+	 * Used by FPrimitiveRemoveInfo since it's not safe to dereference the FDistanceFieldVolumeData pointer at removal time. */
+	uint64 DistanceFieldDataId = 0;
+
 	/** Mapping from instance index in this primitive to index in the LumenPrimitiveGroup array. */
 	TArray<int32, TInlineAllocator<1>> LumenPrimitiveGroupIndices;
 
@@ -390,7 +386,7 @@ public:
 	}
 
 	/** Updates the primitive's static meshes in the scene. */
-	static void UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, EUpdateStaticMeshFlags UpdateFlags, bool bReAddToDrawLists = true);
+	static void UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
 
 	/** Sets a flag to update the primitive's static meshes before it is next rendered. */
 	void RequestStaticMeshUpdate();
@@ -399,7 +395,7 @@ public:
 	RENDERER_API bool RequestUniformBufferUpdate();
 
 	/** Adds the primitive's static meshes to the scene. */
-	static void AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, bool bCacheMeshDrawCommands = true);
+	static void AddStaticMeshes(FRHICommandListBase& RHICmdList, FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
 
 	/** Removes the primitive's static meshes from the scene. */
 	void RemoveStaticMeshes();
@@ -532,7 +528,7 @@ public:
 	void FlushRuntimeVirtualTexture();
 
 #if RHI_RAYTRACING
-	static void UpdateCachedRaytracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
+	static void UpdateCachedRayTracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 
 	bool IsCachedRayTracingGeometryValid(int8 LODIndex, int32 InstanceIndex) const;
 
@@ -548,9 +544,6 @@ public:
 	RENDERER_API const FRayTracingGeometry* GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const;
 
 	int32 GetStaticRayTracingGeometryNum() const { return RayTracingLODData.Num(); }
-
-	UE_DEPRECATED(5.7, "Use GetRayTracingLODData() instead.")
-	const FRayTracingGeometry* GetCachedRayTracingGeometry() const { return nullptr; }
 #endif
 
 	/** Return primitive fullname (for debugging only). */
@@ -660,31 +653,8 @@ public:
 
 #if RHI_RAYTRACING
 	bool : 0; // force separate storage unit to avoid race conditions with tasks modifying other non-raytracing bits.
-	bool bHasRayTracingRepresentation : 1 = false;
-	bool bIsRelevantToPathTracing : 1;
 	bool bIsCachedRayTracingInstanceValid : 1;
-	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
-	bool bCachedRayTracingInstanceMaskAndFlagsDirty : 1;
-	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
-	bool bCachedRayTracingInstanceAnySegmentsDecal : 1;
-	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
-	bool bCachedRayTracingInstanceAllSegmentsDecal : 1;
-	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
-	bool bCachedRayTracingInstanceAllSegmentsTranslucent : 1;
-	bool : 0; // force separate storage unit to avoid race condition modifying bIsCachedRayTracingInstanceValid and bDynamicRayTracingInstanceCachedDataDirty.
-	bool bDynamicRayTracingInstanceCachedDataDirty : 1 = true;
-
-	struct FDynamicRayTracingInstanceCachedData
-	{
-		uint8 Mask = 0;
-		uint8 bForceOpaque : 1 = false;
-		uint8 bDoubleSided : 1 = false;
-		uint8 bReverseCulling : 1 = false;
-		uint8 bAnySegmentsDecal : 1 = false;
-		uint8 bAllSegmentsDecal : 1 = false;
-		uint8 bAllSegmentsTranslucent : 1 = false;
-	};
-	FDynamicRayTracingInstanceCachedData DynamicRayTracingInstanceCachedData;
+	bool : 0; // force separate storage unit to avoid race conditions with tasks modifying bIsCachedRayTracingInstanceValid.
 
 	struct FRayTracingInstanceData
 	{
@@ -692,11 +662,12 @@ public:
 
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
+		FRayTracingInstanceMaskAndFlags MaskAndFlags;
+		bool bIsHairStrands : 1 = false;
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		int32 BaseCachedMeshCommandIndex = INDEX_NONE;
 		int32 NumCachedMeshCommands = 0;
-		int32 SBTAllocationUniqueId = -1;
 		int32 InstanceContributionToHitGroupIndexBase = INDEX_NONE;
 		int32 InstanceContributionToHitGroupIndexDecal = INDEX_NONE;
 
@@ -719,12 +690,6 @@ public:
 	const FRayTracingLODData& GetRayTracingLODData(uint32 Index) const
 	{
 		return RayTracingLODData[Index];
-	}
-
-	UE_DEPRECATED(5.7, "Cached Ray Tracing Instances are stored directly in FRayTracingScene. Use GetBaseRayTracingInstanceIndex()/GetDecalRayTracingInstanceIndex() instead.")
-	const FRayTracingGeometryInstance GetCachedRayTracingInstance() const
-	{
-		return {};
 	}
 
 	UE_DEPRECATED(5.8, "Get index for specific instances via FRayTracingLODData instead.")
@@ -756,15 +721,6 @@ public:
 	}
 
 	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI, uint32 SegmentCount);
-
-	UE_DEPRECATED(5.7, "Please provide SegmentCount.")
-	void SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI)
-	{
-		SetCachedRayTracingInstanceGeometryRHI(GeometryRHI, GeometryRHI->GetInitializer().Segments.Num());
-	}
-
-	UE_DEPRECATED(5.7, "No longer necessary.")
-	void UpdateCachedRayTracingInstanceMaskAndFlags(FRayTracingMaskAndFlags& InstanceMaskAndFlags) {}
 
 private:
 
@@ -830,7 +786,7 @@ private:
 	/** Removes cached ray tracing representations for all meshes. */
 	void RemoveCachedRayTracingPrimitives();
 
-	static void SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, FRayTracingGeometryInstance& OutCachedRayTracingInstance, uint32& OutSegmentCount);
+	static void SetupCachedRayTracingInstance(FPrimitiveSceneInfo* SceneInfo, const FRayTracingInstance& RayTracingInstance, const FRayTracingInstanceMaskAndFlags& MaskAndFlags, FRayTracingGeometryInstance& OutCachedRayTracingInstance, uint32& OutSegmentCount);
 #endif
 
 public:

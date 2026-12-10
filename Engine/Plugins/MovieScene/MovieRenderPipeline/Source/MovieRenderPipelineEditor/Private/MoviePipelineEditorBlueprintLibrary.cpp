@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MoviePipelineEditorBlueprintLibrary.h"
 
-#include "ContentBrowserModule.h"
 #include "UObject/Package.h"
+#include "UObject/Class.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FileHelpers.h"
-#include "IContentBrowserSingleton.h"
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "LevelSequence.h"
@@ -26,10 +27,12 @@
 #include "ScopedTransaction.h"
 #include "SequencerUtilities.h"
 #include "MoviePipelineBlueprintLibrary.h"
+#include "MoviePipelineBasicConfigUtils.h"
 #include "MoviePipelineOutputSetting.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "MoviePipelineBasicConfig.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -56,17 +59,17 @@ bool UMoviePipelineEditorBlueprintLibrary::ExportConfigToAsset(const UMoviePipel
 
 	UPackage* NewPackage = CreatePackage(*NewPackageName);
 	NewPackage->MarkAsFullyLoaded();
-	NewPackage->AddToRoot();
-	
-	// Duplicate the provided config into this package.
-	UMoviePipelinePrimaryConfig* NewConfig = Cast<UMoviePipelinePrimaryConfig>(StaticDuplicateObject(InConfig, NewPackage, FName(*InFileName), RF_NoFlags));
+
+	// Duplicate the provided config into this package. The asset is named after the package so the sanitized name is used for both.
+	UMoviePipelinePrimaryConfig* NewConfig = Cast<UMoviePipelinePrimaryConfig>(StaticDuplicateObject(InConfig, NewPackage, FName(*FixedAssetName), RF_NoFlags));
 	NewConfig->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 	NewConfig->MarkPackageDirty();
+	OutAsset = NewConfig;
 
 	// Mark it so it shows up in the Content Browser immediately
 	FAssetRegistryModule::AssetCreated(NewConfig);
 
-	// If they want to save, ask them to save (and add to version control)
+	// Saves without prompting; source control checkout/add is handled by SavePackages
 	if (bInSaveAsset)
 	{
 		TArray<UPackage*> Packages;
@@ -320,6 +323,17 @@ bool UMoviePipelineEditorBlueprintLibrary::GetDisplayOutputPathFromJob(UMoviePip
 				return true;
 			}
 		}
+		else if (InJob->IsUsingBasicConfiguration())
+		{
+			// Basic jobs still carry a legacy configuration, but it is not used for rendering, so don't fall back to it.
+			if (const UMoviePipelineBasicConfig* BasicConfig = InJob->GetBasicConfig())
+			{
+				OutOutputPath = BasicConfig->OutputDirectory.Path;
+				return true;
+			}
+
+			return false;
+		}
 
 		if (InJob->GetConfiguration())
 		{
@@ -357,13 +371,36 @@ FString UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(U
 	// If using the graph, don't rely on GetDisplayOutputPathFromJob() because it may not take into account variables and other more complicated ways
 	// the output path can be set. It's good for display purposes because it runs fast, but since ResolveOutputDirectoryFromJob() is not called
 	// continuously from the UI, we can take a slower approach here and ensure that the fully correct path is fetched. This needs the evaluated graph.
-	if (InJob->IsUsingGraphConfiguration())
+	// Basic jobs are rendered with a graph generated from the Basic config, so generate the same graph here to resolve the path exactly as the render will.
+	const bool bUseGraphResolve = InJob->IsUsingGraphConfiguration() || InJob->IsUsingBasicConfiguration();
+	if (bUseGraphResolve)
 	{
-		UMovieGraphConfig* GraphPreset = InJob->GetGraphPreset();
-		if (!GraphPreset)
+		UMovieGraphConfig* GraphPreset = nullptr;
+		if (InJob->IsUsingGraphConfiguration())
 		{
-			OutError = LOCTEXT("ResolveOutputDir_MissingGraphPreset", "The job is set to use a Movie Render Graph but no graph asset is assigned.");
-			return FString();
+			GraphPreset = InJob->GetGraphPreset();
+			if (!GraphPreset)
+			{
+				OutError = LOCTEXT("ResolveOutputDir_MissingGraphPreset", "The job is set to use a Movie Render Graph but no graph asset is assigned.");
+				return FString();
+			}
+		}
+		else
+		{
+			if (!InJob->GetBasicConfig())
+			{
+				OutError = LOCTEXT("ResolveOutputDir_MissingBasicConfig", "The job is set to use Basic configuration but no Basic config has been set up.");
+				return FString();
+			}
+
+			// GenerateGraph enforces invariants on its input, so resolve against a copy of the job's settings.
+			UMoviePipelineBasicConfig* BasicConfigCopy = DuplicateObject(InJob->GetBasicConfig(), GetTransientPackage());
+			GraphPreset = UMoviePipelineBasicConfig::GenerateGraph(BasicConfigCopy, GetTransientPackage());
+			if (!GraphPreset)
+			{
+				OutError = LOCTEXT("ResolveOutputDir_BasicGraphGenerationFailed", "Could not generate a Movie Render Graph from the job's Basic config.");
+				return FString();
+			}
 		}
 
 		FString OutTraversalError;
@@ -398,16 +435,25 @@ FString UMoviePipelineEditorBlueprintLibrary::TryResolveOutputDirectoryFromJob(U
 
 	FPaths::NormalizeFilename(FormatString);
 
-	if (InJob->IsUsingGraphConfiguration())
+	if (bUseGraphResolve)
 	{
-		const bool bGetNextVersion = false;
 		FMovieGraphFilenameResolveParams Params;
 		Params.Job = InJob;
 		Params.InitializationTime = FDateTime::UtcNow();
 		Params.InitializationTimeOffset = FDateTime::Now() - FDateTime::UtcNow();
-		Params.Version = UMovieGraphBlueprintLibrary::ResolveVersionNumber(Params, bGetNextVersion);
 		Params.RenderDataIdentifier.RootBranchName = UMovieGraphNode::GlobalsPinName;
 		Params.EvaluatedConfig = EvaluatedGraph;
+
+		// This job-level lookup has no shot/camera context, so resolution would substitute "NoShot" or an empty camera name.
+		// Preserve the literal tokens so the trimming below returns their parent directory instead of using those fallback values.
+		// For example, "Renders/{shot_name}/Images" should resolve to "Renders/".
+		Params.FileNameFormatOverrides.Add(TEXT("shot_name"), TEXT("{shot_name}"));
+		Params.FileNameFormatOverrides.Add(TEXT("camera_name"), TEXT("{camera_name}"));
+
+		// The version lookup reads the evaluated graph and format overrides from Params, so it must happen after they're set.
+		constexpr bool bGetNextVersion = false;
+		const int32 HighestVersion = UMovieGraphBlueprintLibrary::ResolveVersionNumberForAllBranches(Params, bGetNextVersion);
+		Params.Version = FMath::Max(1, HighestVersion);
 
 		FMovieGraphResolveArgs Dummy;
 		OutResolvedPath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FormatString, Params, Dummy);
@@ -473,90 +519,94 @@ bool UMoviePipelineEditorBlueprintLibrary::SaveBasicConfigAsGraphConfig(UMoviePi
 		return false;
 	}
 
-	UMovieGraphConfig* GeneratedGraph = UMoviePipelineBasicConfig::GenerateGraph(BasicConfig, GetTransientPackage());
-	if (!GeneratedGraph)
+	UMovieGraphConfig* SavedGraph = nullptr;
+	if (!UE::MovieRenderPipelineEditor::Private::SaveBasicConfigAsGraphConfig(BasicConfig, SavedGraph))
 	{
 		return false;
 	}
-
-	// Show Save As dialog for the user to choose asset path/name
-	FSaveAssetDialogConfig SaveDialogConfig;
-	SaveDialogConfig.DialogTitleOverride = LOCTEXT("SaveAsGraph_DialogTitle", "Save As Movie Render Graph Config");
-	SaveDialogConfig.DefaultPath = TEXT("/Game/");
-	SaveDialogConfig.DefaultAssetName = TEXT("NewMovieRenderGraphConfig");
-	SaveDialogConfig.AssetClassNames.Add(UMovieGraphConfig::StaticClass()->GetClassPathName());
-	SaveDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
-
-	const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	const FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveDialogConfig);
-	if (SaveObjectPath.IsEmpty())
-	{
-		return false; // User canceled
-	}
-
-	// Create package, duplicate generated graph into it, save
-	const FString NewPackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
-	const FString NewAssetName = FPaths::GetBaseFilename(NewPackageName);
-
-	UPackage* NewPackage = CreatePackage(*NewPackageName);
-	const TArray<UPackage*> PackagesToSave = { NewPackage };
-
-	// Force the target package fully loaded before the class check below, which only sees objects already in memory. An existing
-	// package that is still on disk would otherwise pass that check and get silently overwritten by the save. For a package that
-	// does not exist on disk this is also what marks it fully loaded, so it covers the new-asset case too.
-	if (!UPackageTools::HandleFullyLoadingPackages(
-		PackagesToSave, LOCTEXT("SaveAsGraph_FullyLoadOperation", "Save Movie Render Graph Config")))
-	{
-		return false;
-	}
-
-	// StaticDuplicateObject() is fatal, not recoverable, when an object of an incompatible class already occupies the target path, so
-	// refuse the save instead of reaching it. The dialog above validates against the asset registry, but duplication cares about every
-	// object in memory, including objects that were never registered as assets.
-	if (const UObject* ExistingObject = FindObject<UObject>(NewPackage, *NewAssetName))
-	{
-		if (!ExistingObject->GetClass()->IsChildOf(GeneratedGraph->GetClass()))
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(
-				LOCTEXT("SaveAsGraph_IncompatibleExistingObject",
-					"Cannot save the Movie Render Graph config to '{0}' because an object of type '{1}' already exists there. Choose a different name or location."),
-				FText::FromString(SaveObjectPath), FText::FromName(ExistingObject->GetClass()->GetFName())));
-
-			return false;
-		}
-	}
-
-	// The generated graph was built by programmatically modifying a duplicate of the default graph via
-	// UMovieGraphConfig APIs (InsertBefore, AddLabeledEdge, etc.). These APIs only update the runtime
-	// representation; the duplicated PipelineEdGraph still reflects the original default graph's connections.
-	// Clear it so the editor rebuilds a fresh editor graph from the authoritative runtime data when opened.
-	// See UMoviePipelineEdGraph::InitFromRuntimeGraph() for the stale GraphNode cleanup that complements this.
-	if (GeneratedGraph->PipelineEdGraph)
-	{
-		GeneratedGraph->PipelineEdGraph->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
-		GeneratedGraph->PipelineEdGraph = nullptr;
-	}
-
-	UMovieGraphConfig* SavedGraph = Cast<UMovieGraphConfig>(
-		StaticDuplicateObject(GeneratedGraph, NewPackage, FName(*NewAssetName)));
-	if (!SavedGraph)
-	{
-		return false;
-	}
-	SavedGraph->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
-	SavedGraph->MarkPackageDirty();
-
-	if (!UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true))
-	{
-		return false;
-	}
-
-	FAssetRegistryModule::AssetCreated(SavedGraph);
 
 	// Switch the job to Graph mode using the saved asset
 	FScopedTransaction Transaction(LOCTEXT("SaveBasicAsGraph_Transaction", "Save Basic Config as Graph Config"));
 	InJob->Modify();
 	InJob->SetGraphPreset(SavedGraph);
+
+	return true;
+}
+
+UMovieGraphConfig* UMoviePipelineEditorBlueprintLibrary::SaveBasicConfigAsGraphConfigToAsset(UMoviePipelineExecutorJob* InJob, const FString& InAssetPath, const bool bInSwitchJobToGraph, const bool bInOverwriteExisting)
+{
+	if (!InJob)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SaveBasicConfigAsGraphConfigToAsset: InJob is null."));
+		return nullptr;
+	}
+
+	UMoviePipelineBasicConfig* BasicConfig = InJob->IsUsingBasicConfiguration() ? InJob->GetBasicConfig() : nullptr;
+	if (!BasicConfig)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SaveBasicConfigAsGraphConfigToAsset: Job '%s' is not using Basic configuration mode."), *InJob->JobName));
+		return nullptr;
+	}
+
+	UMovieGraphConfig* SavedGraph = nullptr;
+	FText ErrorReason;
+	if (!UE::MovieRenderPipelineEditor::Private::SaveBasicConfigAsGraphConfigToAsset(BasicConfig, InAssetPath, bInOverwriteExisting, SavedGraph, ErrorReason))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SaveBasicConfigAsGraphConfigToAsset: %s"), *ErrorReason.ToString()));
+		return nullptr;
+	}
+
+	if (bInSwitchJobToGraph)
+	{
+		FScopedTransaction Transaction(LOCTEXT("SaveBasicAsGraph_Transaction", "Save Basic Config as Graph Config"));
+		InJob->Modify();
+		InJob->SetGraphPreset(SavedGraph);
+	}
+
+	return SavedGraph;
+}
+
+bool UMoviePipelineEditorBlueprintLibrary::SaveSettings(TSubclassOf<UObject> InSettingsClass)
+{
+	if (!InSettingsClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SaveSettings: InSettingsClass is null."));
+		return false;
+	}
+
+	// All of the plugin's modules (MovieRenderPipelineCore, MovieRenderPipelineEditor, ...) share this script package prefix.
+	const bool bIsMoviePipelineClass = InSettingsClass->GetPackage()->GetName().StartsWith(TEXT("/Script/MovieRenderPipeline"));
+	if (!bIsMoviePipelineClass || !InSettingsClass->HasAnyClassFlags(CLASS_Config))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SaveSettings: '%s' isn't a Movie Render Pipeline config class."), *InSettingsClass->GetPathName()));
+		return false;
+	}
+
+	// Mirrors FSettingsSection::Save() so the settings land in the same file that Project Settings or Editor Preferences write.
+	UObject* Settings = InSettingsClass->GetDefaultObject();
+	if (InSettingsClass->HasAnyClassFlags(CLASS_DefaultConfig))
+	{
+		if (!Settings->TryUpdateDefaultConfigFile(FString(), false))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("SaveSettings: '%s' is read-only. Check it out or make it writable, then try again."), *FPaths::ConvertRelativePathToFull(Settings->GetDefaultConfigFilename())));
+			return false;
+		}
+	}
+	else if (InSettingsClass->HasAnyClassFlags(CLASS_GlobalUserConfig))
+	{
+		Settings->UpdateGlobalUserConfigFile();
+	}
+	else if (InSettingsClass->HasAnyClassFlags(CLASS_ProjectUserConfig))
+	{
+		Settings->UpdateProjectUserConfigFile();
+	}
+	else
+	{
+		Settings->SaveConfig();
+	}
 
 	return true;
 }

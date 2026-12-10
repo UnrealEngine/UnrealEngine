@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraAsyncGpuTraceHelper.h"
 
@@ -124,7 +125,7 @@ void FNiagaraAsyncGpuTraceHelper::PostRenderOpaque(FRHICommandList& RHICmdList, 
 #if NIAGARA_ASYNC_GPU_TRACE_COLLISION_GROUPS
 	if (bCollisionGroupMapDirty)
 	{
-		FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(RHICmdList, FeatureLevel, Dispatcher->GetSceneInterface(), CollisionGroupMap, CollisionGroupHashMapBuffer);
+		FNiagaraAsyncGpuTraceProvider::BuildCollisionGroupHashMap(RHICmdList, Dispatcher->GetShaderPlatform(), Dispatcher->GetSceneInterface(), CollisionGroupMap, CollisionGroupHashMapBuffer);
 		bCollisionGroupMapDirty = false;
 	}
 #endif

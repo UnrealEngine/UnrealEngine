@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CaptureManagerDeviceSession.h"
 
 #include <atomic>
 
 #include "CaptureManagerDeviceBlueprintModule.h"
+#include "CaptureManagerDownloadRegistry.h"
 #include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -25,6 +27,9 @@ static TAutoConsoleVariable<float> CVarDownloadTimeoutSeconds(
 	TEXT("CaptureManager.Device.DownloadTimeoutSeconds"),
 	1800.0f,
 	TEXT("Maximum seconds to wait for a single take download before giving up."));
+
+/** How often a wait checks its FShouldCancel. */
+static constexpr double SessionCancelPollSeconds = 0.1;
 
 #define LOCTEXT_NAMESPACE "CaptureManagerDeviceBlueprint"
 
@@ -108,43 +113,6 @@ private:
 	FEventRef OperationsComplete{ EEventMode::ManualReset };
 };
 
-struct FDownloadRegistry
-{
-	FTakeId Register(const FString& TakeName)
-	{
-		FScopeLock Lock(&Mutex);
-		if (ActiveDownloads.Contains(TakeName))
-		{
-			return 0;
-		}
-		FTakeId Id = NextId++;
-		ActiveDownloads.Add(TakeName, Id);
-		return Id;
-	}
-
-	void Unregister(const FString& TakeName)
-	{
-		FScopeLock Lock(&Mutex);
-		ActiveDownloads.Remove(TakeName);
-	}
-
-	TOptional<FTakeId> Find(const FString& TakeName)
-	{
-		FScopeLock Lock(&Mutex);
-		const FTakeId* FoundId = ActiveDownloads.Find(TakeName);
-		if (!FoundId)
-		{
-			return {};
-		}
-		return *FoundId;
-	}
-
-private:
-	FCriticalSection Mutex;
-	TMap<FString, FTakeId> ActiveDownloads;
-	int32 NextId = 1;
-};
-
 struct FScopedOperation
 {
 	TSharedPtr<UCaptureManagerDeviceSession::FImpl, ESPMode::ThreadSafe> Impl;
@@ -191,7 +159,7 @@ UCaptureManagerDeviceSession::~UCaptureManagerDeviceSession()
 	Disconnect();
 }
 
-bool UCaptureManagerDeviceSession::Connect(const FString& IpAddress, int32 Port, int32 TimeoutSeconds, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage)
+bool UCaptureManagerDeviceSession::Connect(const FString& IpAddress, int32 Port, int32 TimeoutSeconds, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FShouldCancel InShouldCancel)
 {
 	using namespace UE::CaptureManager;
 
@@ -247,9 +215,40 @@ bool UCaptureManagerDeviceSession::Connect(const FString& IpAddress, int32 Port,
 
 	NewImpl->Device->InitiateConnect();
 
-	const bool bConnected = (*ConnectedEvent)->Wait(FTimespan::FromSeconds(TimeoutSeconds));
+	bool bConnected = false;
+	bool bCanceled = false;
+	if (InShouldCancel)
+	{
+		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+		for (double Remaining = TimeoutSeconds; Remaining > 0.0; Remaining = Deadline - FPlatformTime::Seconds())
+		{
+			if ((*ConnectedEvent)->Wait(FTimespan::FromSeconds(FMath::Min(Remaining, SessionCancelPollSeconds))))
+			{
+				bConnected = true;
+				break;
+			}
+
+			if (InShouldCancel())
+			{
+				bCanceled = true;
+				break;
+			}
+		}
+	}
+	else
+	{
+		bConnected = (*ConnectedEvent)->Wait(FTimespan::FromSeconds(TimeoutSeconds));
+	}
 
 	NewImpl->Device->UnsubscribeAll();
+
+	if (bCanceled)
+	{
+		OutErrorCode = ECaptureManagerDeviceError::Canceled;
+		OutErrorMessage = LOCTEXT("ConnectCanceledByCaller", "Connect was canceled before the device answered");
+		NewImpl->Device->Stop();
+		return false;
+	}
 
 	if (!bConnected)
 	{
@@ -345,7 +344,7 @@ bool UCaptureManagerDeviceSession::FetchTakes(TArray<FCaptureManagerDeviceTakeIn
 	return true;
 }
 
-bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const FString& DownloadRootDirectory, FString& OutTakeDirectory, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FOnDownloadProgress OnProgress)
+bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const FString& DownloadRootDirectory, FString& OutTakeDirectory, ECaptureManagerDeviceError& OutErrorCode, FText& OutErrorMessage, FOnDownloadProgress OnProgress, FShouldCancel InShouldCancel)
 {
 	using namespace UE::CaptureManager;
 
@@ -475,14 +474,37 @@ bool UCaptureManagerDeviceSession::DownloadTake(const FString& TakeName, const F
 		)
 	);
 
+	if (Op->Downloads.IsCancelRequested(TakeName) || (InShouldCancel && InShouldCancel()))
+	{
+		Op->Device->RemoveTakeMetadata(TakeId);
+		OutErrorCode = ECaptureManagerDeviceError::Canceled;
+		OutErrorMessage = LOCTEXT("CanceledBeforeExport", "Download was canceled before it started");
+		return false;
+	}
+
 	Op->Device->StartExport(TakeId, MoveTemp(Stream));
+
+	// A cancel that arrived while StartExport ran could not reach the export yet; it was latched for us to apply.
+	if (Op->Downloads.PublishExportStarted(TakeName))
+	{
+		Op->Device->CancelExport(TakeId);
+	}
 
 	bool bDisconnected = false;
 	bool bTimedOut = false;
+	bool bCancelApplied = false;
 	const double TimeoutSeconds = CVarDownloadTimeoutSeconds.GetValueOnAnyThread();
 	const double StartTime = FPlatformTime::Seconds();
-	while (!(*ExportCompleteEvent)->Wait(FTimespan::FromSeconds(1.0)))
+	const FTimespan WaitStep = FTimespan::FromSeconds(InShouldCancel ? SessionCancelPollSeconds : 1.0);
+	while (!(*ExportCompleteEvent)->Wait(WaitStep))
 	{
+		// The export then finishes as aborted, which reports Canceled below.
+		if (!bCancelApplied && InShouldCancel && InShouldCancel())
+		{
+			bCancelApplied = true;
+			Op->Device->CancelExport(TakeId);
+		}
+
 		if (!Op->Device->IsConnected())
 		{
 			bDisconnected = true;
@@ -540,18 +562,26 @@ bool UCaptureManagerDeviceSession::CancelDownload(const FString& TakeName, FText
 		return false;
 	}
 
-	TOptional<FTakeId> TakeId = LocalImpl->Downloads.Find(TakeName);
-	if (!TakeId.IsSet())
+	FTakeId TakeId = 0;
+	switch (LocalImpl->Downloads.RequestCancel(TakeName, TakeId))
 	{
-		OutErrorMessage = FText::Format(
-			LOCTEXT("NoActiveDownloadFormat", "No active download for take '{0}'"),
-			FText::FromString(TakeName)
-		);
-		return false;
-	}
+		case FDownloadRegistry::ECancelResult::NotFound:
+			OutErrorMessage = FText::Format(
+				LOCTEXT("NoActiveDownloadFormat", "No active download for take '{0}'"),
+				FText::FromString(TakeName)
+			);
+			return false;
 
-	LocalImpl->Device->CancelExport(TakeId.GetValue());
-	return true;
+		case FDownloadRegistry::ECancelResult::CancelExport:
+			// Outside the registry lock: AbortExport may finalize the stream and run its callbacks synchronously.
+			LocalImpl->Device->CancelExport(TakeId);
+			return true;
+
+		case FDownloadRegistry::ECancelResult::Latched:
+		case FDownloadRegistry::ECancelResult::AlreadyRequested:
+		default:
+			return true;
+	}
 }
 
 void UCaptureManagerDeviceSession::CancelAllDownloads()

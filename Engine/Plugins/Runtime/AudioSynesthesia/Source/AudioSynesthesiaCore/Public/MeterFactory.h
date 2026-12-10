@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,6 +41,7 @@ namespace Audio
 	public:
 		/**
 		 * Denotes the overall loudness as opposed individual channel indices.
+		 * Overall entries hold the average of the channels' meter and peak values (linear), and the maximum of their clipping values.
 		 */
 		AUDIOSYNESTHESIACORE_API static const int32 ChannelIndexOverall;
 
@@ -51,7 +53,7 @@ namespace Audio
 		/** Returns const reference to FMeterEntry array for individual channel. */
 		AUDIOSYNESTHESIACORE_API const TArray<FMeterEntry>& GetChannelMeterArray(int32 ChannelIdx) const;
 
-		/** Returns const reference to FMeterEntry array associated with overall loudness. */
+		/** Returns const reference to FMeterEntry array associated with overall loudness: the channel average (see ChannelIndexOverall). */
 		AUDIOSYNESTHESIACORE_API const TArray<FMeterEntry>& GetMeterArray() const;
 
 		/** Returns the number of channels. */

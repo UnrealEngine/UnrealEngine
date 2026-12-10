@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "uLang/SourceProject/SourceProject.h"
 #include "uLang/SourceProject/SourceDataProject.h"
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Misc/Archive.h"
+#include "HAL/IConsoleManager.h"
+
+static FAutoConsoleVariable CVarShowBuiltInVerseSource(TEXT("verse.ShowBuiltInSource"), false, TEXT("When true, surface built-in Verse packages as their on-disk source rather than amalgamating them under shared digest folders."), EConsoleVariableFlags::ECVF_Default);
 
 namespace uLang
 {
@@ -327,6 +331,44 @@ void CSourceProject::GeneratePackageFingerprints(TSRef<ISolFingerprintGenerator>
         const FSolFingerprint CompletePackageFingerprint = Generator->Finalize(CUTF8String("GeneratePackageFingerprints - %s", SourcePackage->GetName().AsCString()).AsCString());
         SourcePackage->SetFingerprint(CompletePackageFingerprint);
     }
+}
+
+/* Amalgamated
+ *****************************************************************************/
+
+
+
+const VRIToAmalgamate* GetVRIsToAmalgamate()
+{
+    // TODO: (yiliang.siew) For now, we are manually choosing these specific VRIs to amalgamate. In future we should probably expose a way to allow choosing of which specific ones to be amalgamated. So far this was tested with amalgamating both `/Fortnite.com/Devices` and `/Fortnite.com/AI` together.
+    // Must be topologically sorted in order of dependency for the algorithm in SolIdeSourceProject to work
+    static const VRIToAmalgamate VRIsToAmalgamate[] = {
+    { "/Verse.org", "Verse" },
+    { "/UnrealEngine.com", "UnrealEngine" },
+    { "/Fortnite.com", "Fortnite" },
+    };
+    return VRIsToAmalgamate;
+}
+
+int NumVRIsToAmalgamate()
+{
+    return CVarShowBuiltInVerseSource->GetBool() ? 0 : 3;
+}
+
+TOptional<CUTF8String> GetBuiltInBaseName(const CUTF8StringView VersePath)
+{
+    const VRIToAmalgamate* VRIsToAmalgamate = GetVRIsToAmalgamate();
+    const int Num = NumVRIsToAmalgamate();
+    for (int Index = 0; Index < Num; ++Index)
+    {
+        const VRIToAmalgamate& VRI = VRIsToAmalgamate[Index];
+    
+        if (VersePath.StartsWith(VRI.RootVRI))
+        {
+            return {VRI.DigestBaseName};
+        }
+    }
+    return {};
 }
 
 }

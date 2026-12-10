@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -96,7 +97,7 @@ public:
 	virtual FSlateIcon FindIconForClass(uint64 ClassId) const override;
 
 	/** Add a class message */
-	void AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName);
+	void AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName, const TCHAR* InClassDisplayName);
 
 	/** Add an object message */
 	void AppendObject(const RewindDebugger::FObjectId& InObjectId, const RewindDebugger::FObjectId& InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName, EObjectInfoFlags Flags);
@@ -145,6 +146,9 @@ public:
 
 	/** Search PawnPossession timeline to find the Controller Object Id for a Pawn (or 0 if none)*/
 	virtual uint64 FindPossessingController(uint64 Pawn, double Time) const override;
+
+	/** Every controller whose PawnPossession interval for the pawn overlaps [InStartTime, InEndTime], once per interval. */
+	virtual void EnumeratePossessingControllers(uint64 InPawnId, double InStartTime, double InEndTime, TFunctionRef<void(uint64 ControllerId)> Callback) const override;
 
 	/** find the Transform of an object within a frame that Starts at InStartTime, and ends at InEndTime */
 	virtual bool GetObjectTransform(uint64 InObjectId, double InStartTime, double InEndTime, FTransform& OutTransform) const override;

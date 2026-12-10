@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,7 @@
 class FMaterialCompiler;
 class UMaterialFunctionInterface;
 class UMaterialExpressionMaterialFunctionCall;
+struct FFunctionExpressionInput;
 struct FMaterialParameterInfo;
 
 /**
@@ -96,13 +98,26 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	//~ Begin UObject Interface
 
 #if WITH_EDITOR
-	ENGINE_API virtual void RebuildLayerGraph(bool bReportErrors);
 	ENGINE_API void OverrideLayerGraph(const FMaterialLayersFunctions* OverrideLayers);
+
+	virtual void RebuildLayerGraph(bool bReportErrors);
+	virtual void WireExtraInputsToCaller(UMaterialExpressionMaterialFunctionCall* Caller) const {}
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
 	static void LogError(FMaterialCompiler* Compiler, const TCHAR* Format, ...);
 	virtual bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors);
+	// Structural validation against an explicit layers stack, without consulting the cached ParamLayers/DefaultLayers.
+	virtual bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const;
+
+	struct FBlendCallerMAInputs
+	{
+		FFunctionExpressionInput* Bottom = nullptr;
+		FFunctionExpressionInput* Top    = nullptr;
+	};
+
+	// Resolve the MaterialAttributes slots in a blend caller's FunctionInputs that should receive the Bottom and Top expressions. 
+	static FBlendCallerMAInputs ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend);
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -115,6 +130,7 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Em) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual FName GetInputName(int32 InputIndex) const override;

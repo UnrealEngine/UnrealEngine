@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OnlineBeaconHost.h"
 #include "Misc/CommandLine.h"
 #include "UObject/Package.h"
+#include "Engine/ActorChannel.h"
 #include "Engine/World.h"
 #include "OnlineBeaconHostObject.h"
 #include "OnlineError.h"
@@ -549,6 +551,46 @@ void AOnlineBeaconHost::FinishHandshake(UNetConnection* Connection, FString Beac
 	ClientActor->SetReplicates(true);
 	ClientActor->SetAutonomousProxy(true);
 	ClientActor->SetConnectionState(EBeaconConnectionState::Open);
+
+	// If a particular channel type is configured try to accommodate for that, assuming Iris replication isn't used.
+	if (AOnlineBeaconHostObject* HostObject = ClientActor->GetBeaconOwner())
+	{
+		FName ActorChannelName = HostObject->GetClientBeaconActorChannelName();
+		if (!ActorChannelName.IsNone())
+		{
+			// If using generic replication try to create the desired channel type.
+			if (!Connection->GetDriver()->IsUsingIrisReplication())
+			{
+				bool bWarnActorChannelNotCreated = true;
+				if (Connection->ContainsActorChannel(this))
+				{
+					bWarnActorChannelNotCreated = false;
+					UE_LOGF(LogBeacon, Warning, "A UChannel already exists for beacon '%ls'. Unable to use requested channel '%ls'.", *ClientActor->GetName(), *ActorChannelName.ToString());
+				}
+				else if (FChannelDefinition* ChannelDefinition = Connection->GetDriver()->ChannelDefinitionMap.Find(ActorChannelName))
+				{
+					if (ChannelDefinition->ChannelClass.IsResolved() && ChannelDefinition->ChannelClass->IsChildOf(UActorChannel::StaticClass()))
+					{
+						if (UActorChannel* ActorChannel = Cast<UActorChannel>(Connection->CreateChannelByName(ActorChannelName, EChannelCreateFlags::OpenedLocally)))
+						{
+							bWarnActorChannelNotCreated = false;
+							ActorChannel->SetChannelActor(ClientActor, ESetChannelActorFlags::None);
+							UE_LOGF(LogBeacon, Log, "Using channel type '%ls' on beacon '%ls'.", *ActorChannelName.ToString(), *ClientActor->GetName());
+						}
+					}
+
+					if (bWarnActorChannelNotCreated)
+					{
+						bWarnActorChannelNotCreated = false;
+						UE_LOGF(LogBeacon, Warning, "Beacon '%ls` trying to use non UActorChannel derived channel name '%ls' of class '%ls'", *ClientActor->GetName(), *ActorChannelName.ToString(), *GetNameSafe(ChannelDefinition->ChannelClass));
+						ensure(false);
+					}
+				}
+
+				UE_CLOGF(bWarnActorChannelNotCreated, LogBeacon, Warning, "Failed creating channel name '%ls' for beacon '%ls'", *ActorChannelName.ToString(), *ClientActor->GetName());
+			}
+		}
+	}
 
 	// Send an RPC to the client to open the actor channel and guarantee RPCs will work
 	ClientActor->ClientOnConnected();

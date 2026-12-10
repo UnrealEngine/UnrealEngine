@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,6 +59,7 @@ public:
 	/** Begin UMovieSceneSequence overrides */
 	virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override {}
 	virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override { return false; }
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call the FResolveParams overload")
 	virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override {}
 	UE_API virtual UMovieScene* GetMovieScene() const override;
 	UE_API virtual UObject* GetParentObject(UObject* Object) const override;
@@ -167,12 +169,17 @@ protected:
 	UE_API UMovieSceneControlRigParameterSection* GetFKControlRigSection() const;
 	UE_API URigHierarchy* GetControlRigHierarchy() const;
 	UE_API USkeleton* GetSkeleton() const;
-	UE_API void InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization=false) const;
+	/**
+	 * @param bInElementsOnly Build only the bone and curve elements, without controls. The model
+	 * uses the hierarchy as an addressing scheme for its MovieScene curves and adds a control per
+	 * track as animation data arrives, so a caller that is about to populate has no use for the
+	 * controls a full build would produce.
+	 */
+	UE_API void InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization=false, bool bInElementsOnly=false) const;
 	UE_API UControlRig* GetControlRig() const;
 	
 	UE_API void IterateTransformControlCurve(const FName& BoneName, TFunction<void(const FTransform&, const FFrameNumber&)> IterationFunction, const TArray<FFrameNumber>* InFrameNumbers = nullptr) const;
 	UE_API void GenerateTransformKeysForControl(const FName& BoneName, TArray<FTransform>& InOutTransforms, TArray<FFrameNumber>& InOutFrameNumbers) const;
-	UE_API void RemoveOutOfDateControls() const;
 	
 	UE_API void GenerateTransformKeysForControl(const FName& BoneName, const TArray<FFrameNumber>& FrameNumbers, TArray<FTransform>& InOutTransforms) const;
 	UE_API void ClearControlRigData();
@@ -180,7 +187,10 @@ private:
 	template <typename HasherType>
 	void GenerateStateHash(HasherType& Hasher, const FGuidGenerationSettings& InSettings) const;
 
-	UE_API void InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton) const;
+	/** @param bInElementsOnly See InitializeFKControlRig. */
+	UE_API void InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton, bool bInElementsOnly=false) const;
+
+	UE_API void ConditionallyInitializeRigHierarchy() const;
 	
 	/** Dynamic delegate event allows scripting to register to any broadcast-ed notify. */
 	UPROPERTY(BlueprintAssignable, Transient, Category = AnimationDataModel, meta = (ScriptName = "ModifiedEvent", AllowPrivateAccess = "true"))

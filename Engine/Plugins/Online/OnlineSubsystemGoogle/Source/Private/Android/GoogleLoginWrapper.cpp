@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GoogleLoginWrapper.h"
 
@@ -8,9 +9,15 @@
 #include "OnlineIdentityGoogle.h"
 #include "OnlineJniGoogleLogin.h"
 
+#include "Misc/ConfigCacheIni.h"
+
 bool FGoogleLoginWrapper::Init(const FString& ServerClientId, bool bRequestServerAuthCode)
 {
-	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	JNIEnv* Env = FAndroidApplication::GetJavaEnv();
+	bool bEnabled = false;
+	GConfig->GetBool(TEXT("OnlineSubsystemGoogle"), TEXT("bEnabled"), bEnabled, GEngineIni);
+	
+	if (Env && bEnabled)
 	{
 		if (!GoogleLoginInstance)
 		{

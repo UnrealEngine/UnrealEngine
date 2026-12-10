@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,7 +20,7 @@ namespace UE::Editor::DataStorage::Queries
 		{ Type.CurrentRow } -> UE::CConvertibleTo<RowHandle>;
 	};
 
-	class FSingleRowInfoContextCapability : public ImplementsContextCapability<SingleRowInfo>
+	class FCurrentRowInfoContextCapability : public ImplementsContextCapability<CurrentRowInfo>
 	{
 	public:
 		static bool CurrentRowHasColumns(const IContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);

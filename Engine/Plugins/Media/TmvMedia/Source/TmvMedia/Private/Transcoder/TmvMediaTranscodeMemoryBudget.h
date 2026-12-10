@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -112,4 +113,17 @@ namespace UE::TmvMedia
 	 * logs the decision. InLogContext names the calling stage.
 	 */
 	int32 ClampConcurrencyToBudget(const FFrameMemoryBudget& InBudget, int32 InRequestedFrames, const TCHAR* InLogContext);
+
+	/**
+	 * Frames a stage asks to keep in flight, before its memory budget: InNumProducerThreads when set, capped at the
+	 * hardware thread count, otherwise one per hardware thread.
+	 */
+	int32 GetRequestedFramesInFlight(int32 InNumProducerThreads);
+
+	/**
+	 * Threads each frame's encoder may use when InFramesInFlight frames are encoded at once: an equal share of the
+	 * hardware threads, at least 1. Fewer frames in flight, as a tight memory budget allows, get more threads each, so
+	 * the cores stay busy either way. Returns 0, leaving the encoder its own default, when InFramesInFlight is unknown.
+	 */
+	int32 GetEncoderThreadsPerFrame(int32 InFramesInFlight);
 }

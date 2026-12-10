@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
@@ -37,7 +38,7 @@ struct FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
 	/** Custom serialization to handle conversion from deprecated CopyBasePoseRoot to CopyFromStart */
-	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
 	bool Serialize(FArchive& Ar);
 };
 
@@ -104,6 +105,9 @@ public:
 	UE_API FIKRetargetCopyBasePoseOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
+	 * Applies every setting the op takes while it runs, and raises a script error naming any requested setting it could not apply (a chain entry
+	 * for a chain the op does not have, or a field that has its own function on this controller); the other settings are still applied.
+	 * On a controller from a retarget profile it applies the same settings and reports nothing.
 	 * @param InSettings a FIKRetargetCopyBasePoseOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetCopyBasePoseOpSettings InSettings);

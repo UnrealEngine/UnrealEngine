@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,8 @@ public:
 	void AddRef(const FGuid& StateHandleId, EGameFeaturePluginState DestPluginState);
 
 	[[nodiscard]] bool RemoveRefAndRequiresDowngrading(const FGuid& StateHandleId);
+
+	void MoveRef(const FGuid& FromStateHandleId, const FGuid& ToStateHandleId);
 
 	bool GetHighestRefCountDestPluginState(EGameFeaturePluginState& OutDestPluginState) const;
 	bool IsEmpty() const;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -63,30 +64,6 @@ struct TIntrusiveTree
 	void DetachTransactionally(FAllocationContext Context)
 	{
 		Detach<EWriteMode::Transactional>(::MoveTemp(Context));
-	}
-
-	// Visit each element of the subtree rooted at `this`.
-	// This visits nodes in pre-order: parents are visited before children.
-	template <typename FunctionType>
-	void ForEachInPreOrder(FunctionType&& Function)
-	{
-		if (LIKELY(!LastChild.Get()))
-		{
-			Function(*This());
-			return;
-		}
-
-		TArray<DerivedType*> ToVisit;
-		ToVisit.Push(This());
-		while (ToVisit.Num())
-		{
-			DerivedType* Derived = ToVisit.Pop();
-			Function(*Derived);
-			for (DerivedType* Child = Derived->LastChild.Get(); Child; Child = Child->Prev.Get())
-			{
-				ToVisit.Push(Child);
-			}
-		}
 	}
 
 	DerivedType* This()

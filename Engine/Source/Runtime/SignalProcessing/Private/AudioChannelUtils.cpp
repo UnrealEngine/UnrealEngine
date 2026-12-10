@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DSP/AudioChannelUtils.h"
 
@@ -113,7 +114,7 @@ namespace Audio::ChannelUtils
 			case EAudioMixerChannel::SideLeft:
 			case EAudioMixerChannel::SideRight:
 			// If elevation angle is less than 30 degrees and azimuth is between 60 and 120, set channel weight to sqrt(2)
-				return FMath::Sqrt(2.f);
+				return UE_SQRT_2;
 
 			case EAudioMixerChannel::FrontLeft:
 			case EAudioMixerChannel::FrontRight:
@@ -131,5 +132,24 @@ namespace Audio::ChannelUtils
 			default:
 				return 1.f;
 		}
+	}
+
+	TArray<float> GetChannelWeights(TConstArrayView<EAudioMixerChannel::Type> InTypes)
+	{
+		TArray<float> Weights;
+		Weights.Reserve(InTypes.Num());
+		for (const EAudioMixerChannel::Type Type : InTypes)
+		{
+			Weights.Add(GetChannelWeight(Type));
+		}
+		return Weights;
+	}
+
+	TArray<float> GetFirstOrderAmbisonicChannelWeights()
+	{
+		TArray<float> Weights;
+		Weights.SetNumZeroed(NumFirstOrderAmbisonicChannels);
+		Weights[0] = 1.f;
+		return Weights;
 	}
 } // namespace Audio::ChannelUtils

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ZenStoreWriter.h"
 
@@ -59,13 +60,6 @@ static FAutoConsoleVariableRef CVar_ZenStoreWriterOplogIdSuffix(
 	TEXT("ZenStoreWriter.OplogIdSuffix"),
 	GZenStoreWriterOplogIdSuffix,
 	TEXT("Adds to the end of the oplog ID otherwise it is the solely target platform. Format: 'TargetPlatform[Suffix]'")
-);
-
-static bool GZenStoreWriterExperimentalOutputPayloadInfo = false;
-static FAutoConsoleVariableRef CVar_ZenStoreWriterExperimentalOutputPayloadInfo(
-	TEXT("ZenStoreWriter.Experimental.OutputPayloadInfo"),
-	GZenStoreWriterExperimentalOutputPayloadInfo,
-	TEXT("Output metadata about each bulkdata payload owned by a package data entry to the oplog")
 );
 
 static void GetZenStoreProjectId(FString& ProjectId, FString& ParentId)
@@ -363,6 +357,13 @@ void FZenStoreWriter::WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& 
 	BulkEntry.ChunkId	= ChunkOid;
 	BulkEntry.IsValid	= true;
 	BulkEntry.FileRegions = FileRegions;
+}
+
+void FZenStoreWriter::WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo)
+{
+	FPendingPackageState& ExistingState = GetPendingPackage(PackageName);
+
+	ExistingState.BulkDataPayloadInfo.Add(MoveTemp(PayloadInfo));
 }
 
 void FZenStoreWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const FIoBuffer& FileData)
@@ -919,6 +920,8 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 		{
 			OplogEntryDesc.BeginArray("packagedata");
 
+			int32 PayloadIndex = 0;
+
 			for (FPackageDataEntry& PkgData : PackageState->PackageData)
 			{
 				FCompressedBuffer Payload = PkgData.CompressedPayload.GetResult();
@@ -937,20 +940,21 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 				OplogEntryDesc << "rawsize" << Payload.GetRawSize();
 				OplogEntryDesc << "data" << PkgDataAttachment;
 
-				if (GZenStoreWriterExperimentalOutputPayloadInfo && PkgData.OptimizedPackage.IsValid())
+				if (UE::BulkDataExperimental::ShouldWriteInfoToOpLog() && PkgData.OptimizedPackage.IsValid())
 				{
-					const TArray<FBulkDataMapEntry>& BulkDataMap = PkgData.OptimizedPackage->GetBulkDataEntries();
+					const TArray<FBulkDataMapEntry>& BulkDataEntries = PkgData.OptimizedPackage->GetBulkDataEntries();
 
-					if (BulkDataMap.IsEmpty() == false)
+					if (BulkDataEntries.IsEmpty() == false)
 					{
 						// TODO: What if all payloads are inline?
 						OplogEntryDesc.BeginArray("bulkdatapayloads");
 
-						for (const FBulkDataMapEntry& MapEntry : BulkDataMap)
+						for (const FBulkDataMapEntry& Entry : BulkDataEntries)
 						{
-							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(MapEntry.Flags);
+							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(Entry.Flags);
 							if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile) == false)
 							{
+								PayloadIndex++;
 								continue; // Skip inline
 							}
 
@@ -958,14 +962,34 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 																												// but for now we know that the FPackageId is at the start of the FIoChunkId so this is
 																												// ugly but safe.
 							const EIoChunkType IoChunkType = GetIoChunkTypeFromFlags(BulkDataFlags);
-							const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId->Value(), PkgData.Info.MultiOutputIndex, MapEntry.CookedIndex.GetValue(), IoChunkType);
+							const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId->Value(), PkgData.Info.MultiOutputIndex, Entry.CookedIndex.GetValue(), IoChunkType);
 
 							OplogEntryDesc.BeginObject();
 							OplogEntryDesc << "chunkid" << ToObjectId(ChunkId);
-							OplogEntryDesc << "offset" << MapEntry.SerialOffset;
-							OplogEntryDesc << "duplicateoffset" << MapEntry.DuplicateSerialOffset;
-							OplogEntryDesc << "size" << MapEntry.SerialSize;
-							OplogEntryDesc << "flags" << MapEntry.Flags;
+							OplogEntryDesc << "offset" << Entry.SerialOffset;
+							OplogEntryDesc << "duplicateoffset" << Entry.DuplicateSerialOffset;
+							OplogEntryDesc << "size" << Entry.SerialSize;
+							OplogEntryDesc << "flags" << Entry.Flags;
+
+							if (UE::BulkDataExperimental::ShouldWriteAdditionalMetaData())
+							{
+								const IPackageWriter::FBulkDataPayloadInfo& BulkDataInfo = PackageState->BulkDataPayloadInfo[PayloadIndex++];
+
+								OplogEntryDesc << "owner" << BulkDataInfo.OwnerClass;
+
+								if (!BulkDataInfo.Tags.IsEmpty())
+								{
+									OplogEntryDesc.BeginArray("tags");
+
+									for (const IPackageWriter::FBulkDataPayloadInfo::FTag& Tag : BulkDataInfo.Tags)
+									{
+										OplogEntryDesc << Tag.Key << Tag.Value;
+									}
+
+									OplogEntryDesc.EndArray();
+								}
+							}
+
 							OplogEntryDesc.EndObject();
 						}
 
@@ -976,6 +1000,8 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 				AppendFileNameAndRegionsToOplog(PkgData.Info.LooseFilePath, PkgData.FileRegions);
 				OplogEntryDesc.EndObject();
 			}
+
+			check(UE::BulkDataExperimental::ShouldWriteAdditionalMetaData() == false || PackageState->BulkDataPayloadInfo.Num() == PayloadIndex);
 
 			OplogEntryDesc.EndArray();
 		}

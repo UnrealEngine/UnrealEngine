@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -17,6 +18,7 @@ using Gauntlet.Utils;
 using static Gauntlet.HordeReport.AutomatedTestSessionData;
 using Gauntlet.TestTracking;
 using Gauntlet.Report;
+using Logging = Microsoft.Extensions.Logging;
 
 namespace Gauntlet
 {
@@ -146,7 +148,7 @@ namespace Gauntlet
 		/// <summary>
 		/// Phase tracker
 		/// </summary>
-		protected PhaseQueue Phases;
+		public PhaseQueue Phases { get; protected set; }
 
 		/// <summary>
 		/// Returns a list of all log channels the heartbeat tick should look for.
@@ -1300,22 +1302,13 @@ namespace Gauntlet
 				Log.Warning("Failed to save artifacts. {Exception}", Ex);
 			}
 
-			if (UnrealApp != null && CurrentPass + 1 == NumPasses)
-			{
-				try
-				{
-					// Artifacts have been saved, release devices back to pool for other tests to use
-					UnrealApp.ReleaseSessionDevices();
-				}
-				catch (Exception Ex)
-				{
-					Log.Warning(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to release devices. {Exception}", Ex);
-				}
-			}
-
-
 			// Create results from all roles from these artifacts
 			RoleResults = CreateRoleResultsFromArtifacts(InReason, SessionArtifacts);
+
+			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.InitializationFailure))
+			{
+				Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.EngineInitFailure);
+			}
 
 			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.EncounteredFatalError))
 			{
@@ -1666,11 +1659,50 @@ namespace Gauntlet
 		{
 			// Assume all devices were used to run all test cases
 			HashSet<string> DeviceKeys = SessionData.GetDevices().Select(D => D.key).ToHashSet();
+			bool RoleResultsChecked = false;
 			// Go through all phases
 			foreach (Phase CurPhase in Phases)
 			{
 				if (string.IsNullOrEmpty(CurPhase.Name)) continue;
 				TestPhase ReportedPhase = CurPhase.AddToReport(SessionData);
+
+				if (ReportedPhase.outcome == TestPhaseOutcome.Interrupted
+					&& !ReportedPhase.GetStream().GetEvents()
+						.Where(E => E.Level == Logging.LogLevel.Error || E.Level == Logging.LogLevel.Critical).Any())
+				{
+					// Look into Role artifact for extra information
+					if (RoleResults != null)
+					{
+						TestEventStream PhaseStream = ReportedPhase.GetStream();
+						foreach (UnrealRoleResult Item in RoleResults)
+						{
+							if (Item.ProcessResult != UnrealProcessResult.ExitOk)
+							{
+								string RoleType = Item.Artifacts.SessionRole.RoleType.ToString();
+								PhaseStream.AddError($"{RoleType}: {Item.Summary}");
+								if (!RoleResultsChecked)
+								{
+									var FatalEvents = Item.Events.Where(E => E.Severity == EventSeverity.Fatal);
+									if (FatalEvents.Any())
+									{
+										foreach (UnrealTestEvent Event in FatalEvents)
+										{
+											PhaseStream.AddEvent(Event);
+										}
+									}
+									else
+									{
+										foreach (UnrealTestEvent Event in Item.Events)
+										{
+											if (Event.IsError) PhaseStream.AddEvent(Event);
+										}
+									}
+								}
+							}
+						}
+					}
+					RoleResultsChecked = true;
+				}
 
 				if (ReportedPhase.outcome != TestPhaseOutcome.NotRun
 					&& ReportedPhase.outcome != TestPhaseOutcome.Skipped)
@@ -1690,14 +1722,13 @@ namespace Gauntlet
 			var ClosurePhase = TestReport.AddPhase(PhaseName);
 			ClosurePhase.SetTiming(SessionTime ?? DateTime.UtcNow, TimeElapseSeconds);
 			// Propagate events
-			if (RoleResults != null)
+			if (!GetCachedConfiguration().IgnoreRoleFailures && RoleResults != null)
 			{
 				foreach (UnrealRoleResult Item in RoleResults)
 				{
-					string RoleType = Item.Artifacts.SessionRole.RoleType.ToString();
 					if (Item.ProcessResult != UnrealProcessResult.InitializationFailure && Item.ProcessResult != UnrealProcessResult.LoginFailed)
 					{
-						var RelevantStream = ClosurePhase.GetStream();
+						TestEventStream RelevantStream = ClosurePhase.GetStream();
 						foreach (UnrealTestEvent Event in Item.Events)
 						{
 							RelevantStream.AddEvent(Event);
@@ -1705,22 +1736,26 @@ namespace Gauntlet
 						// Add Process result
 						if (Item.ProcessResult != UnrealProcessResult.ExitOk)
 						{
+							string RoleType = Item.Artifacts.SessionRole.RoleType.ToString();
 							RelevantStream.AddError($"{RoleType}: {Item.Summary}");
 						}
 					}
 				}
 				ClosurePhase.deviceKeys = TestReport.GetDevices().Select(D => D.key).ToHashSet();
 			}
-			var MainStream = ClosurePhase.GetStream();
+			TestEventStream MainStream = ClosurePhase.GetStream();
 			foreach (UnrealTestEvent Event in TestNodeEvents)
 			{
 				MainStream.AddEvent(Event);
 			}
-			// Outcome
-			TestResult Result = GetTestResult();
-			if (Result != TestResult.Passed)
+			if (!Phases.Any())
 			{
-				ClosurePhase.SetOutcome(Result);
+				// Transpose test outcome to Closure phase only if no Phase exists
+				TestResult Result = GetTestResult();
+				if (Result != TestResult.Passed)
+				{
+					ClosurePhase.SetOutcome(Result);
+				}
 			}
 		}
 
@@ -1829,7 +1864,7 @@ namespace Gauntlet
 						{
 							bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
 
-							var Stream = InitPhase.GetStream();
+							TestEventStream Stream = InitPhase.GetStream();
 							if (bAllowZeroTestResults)
 							{
 								Stream.AddWarning("No tests were executed, check test filter!");
@@ -1888,7 +1923,7 @@ namespace Gauntlet
 						foreach (UnrealRoleResult RoleResult in RoleResults.Where(R => R.ProcessResult != UnrealProcessResult.ExitOk && R.ProcessResult != UnrealProcessResult.EncounteredEnsure))
 						{
 							string RoleType = RoleResult.Artifacts.SessionRole.RoleType.ToString();
-							var Stream = InitPhase.GetStream();
+							TestEventStream Stream = InitPhase.GetStream();
 							Stream.AddError("{Role}: {Summary}", RoleType, RoleResult.Summary);
 							foreach (UnrealTestEvent Item in RoleResult.Events)
 							{
@@ -2322,8 +2357,15 @@ namespace Gauntlet
 						return;
 					}
 
-					foreach (string TestLine in Parser.GetLogFromShortNameChannels(HeartbeatLogCategories))
+					bool bPromoteToPhase = Phases.Current != null && CachedConfig.LogCategoriesForEvents.Count > 0;
+
+					foreach (UnrealLog.LogEntry Event in Parser.GetEventsFromChannels(HeartbeatLogCategories, false))
 					{
+						string TestLine = Event.ToString();
+						if (bPromoteToPhase && Event.Level >= UnrealLog.LogLevel.Warning && CachedConfig.LogCategoriesForEvents.Contains(Event.Category))
+						{
+							Phases.Current?.AddEvent(Event.LogLevel, "{App}: {Message}", AppPrefix, Event.ToStringWithoutLevel());
+						}
 						Log.Info("{App}: {Message}", AppPrefix, TestLine);
 
 						if (bUpdateHeartbeatTime)
@@ -2604,6 +2646,46 @@ namespace Gauntlet
 				Log.Info("");
 			}
 
+			if (Errors.Any())
+			{
+				var ErrorList = Errors.Select(E => E.Summary).Distinct();
+				var PrintedErrorList = ErrorList;
+
+				string TrimStatement = "";
+
+				// too many warnings. If there was an abnormal exit show the last ones as they may be relevant
+				if (ErrorList.Count() > MaxLogLines)
+				{
+					if (LogSummary.HasAbnormalExit)
+					{
+						PrintedErrorList = ErrorList.Skip(ErrorList.Count() - MaxLogLines);
+						TrimStatement = string.Format("  (Last {0} of {1} errors)", MaxLogLines, ErrorList.Count());
+					}
+					else
+					{
+						PrintedErrorList = ErrorList.Take(MaxLogLines);
+						TrimStatement = string.Format("  (First {0} of {1} errors)", MaxLogLines, ErrorList.Count());
+					}
+				}
+
+				foreach (var Error in PrintedErrorList)
+				{
+					if (GetCachedConfiguration().IgnoreRoleFailures)
+					{
+						Log.Info(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
+					}
+					else
+					{
+						Log.Error(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
+					}
+				}
+				if (!string.IsNullOrEmpty(TrimStatement))
+				{
+					Log.Info(KnownLogEvents.Gauntlet_TestEvent, TrimStatement);
+				}
+				Log.Info("");
+			}
+
 			foreach (UnrealTestEvent Event in Ensures.Distinct())
 			{
 				List<string> Callstack = new List<string>();
@@ -2639,46 +2721,6 @@ namespace Gauntlet
 				Log.Info("");
 			}
 
-			if (Errors.Any())
-			{
-				var ErrorList = Errors.Select(E => E.Summary).Distinct();
-				var PrintedErrorList = ErrorList;
-
-				string TrimStatement = "";
-
-				// too many warnings. If there was an abnormal exit show the last ones as they may be relevant
-				if (ErrorList.Count() > MaxLogLines)
-				{
-					if (LogSummary.HasAbnormalExit)
-					{
-						PrintedErrorList = ErrorList.Skip(ErrorList.Count() - MaxLogLines);
-						TrimStatement = string.Format("  (Last {0} of {1} errors)", MaxLogLines, ErrorList.Count());
-					}
-					else
-					{
-						PrintedErrorList = ErrorList.Take(MaxLogLines);
-						TrimStatement = string.Format("  (First {0} of {1} errors)", MaxLogLines, ErrorList.Count());
-					}
-				}
-
-				foreach (var Error in PrintedErrorList)
-				{
-					if (GetCachedConfiguration().IgnoreRoleFailures)
-					{
-						Log.Info(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
-					}
-					else
-					{
-						Log.Error(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Error);
-					}	
-				}
-				if (!string.IsNullOrEmpty(TrimStatement))
-				{
-					Log.Info(KnownLogEvents.Gauntlet_TestEvent, TrimStatement);
-				}
-				Log.Info("");
-			}
-
 			if (Warnings.Any())
 			{
 				var WarningList = Warnings.Select(E => E.Summary).Distinct();
@@ -2703,7 +2745,14 @@ namespace Gauntlet
 
 				foreach (var Warning in PrintedWarningList)
 				{
-					Log.Warning(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Warning);
+					if (GetCachedConfiguration().IgnoreRoleFailures)
+					{
+						Log.Info(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Warning);
+					}
+					else
+					{
+						Log.Warning(KnownLogEvents.Gauntlet_TestEvent, " * {Message}", Warning);
+					}
 				}
 				if (!string.IsNullOrEmpty(TrimStatement))
 				{
@@ -2744,13 +2793,6 @@ namespace Gauntlet
 				MB.NewLine();
 			}
 
-			foreach (UnrealTestEvent Event in Ensures.Distinct())
-			{
-				MB.H4(Event.Summary);
-				MB.UnorderedList(Event.Details);
-				MB.NewLine();
-			}
-
 			if (Errors.Any())
 			{
 				MB.H3("Errors:");
@@ -2761,6 +2803,13 @@ namespace Gauntlet
 					MB.UnorderedList(errorEvent.Details);
 					MB.NewLine();
 				}
+			}
+
+			foreach (UnrealTestEvent Event in Ensures.Distinct())
+			{
+				MB.H4(Event.Summary);
+				MB.UnorderedList(Event.Details);
+				MB.NewLine();
 			}
 
 			if (Warnings.Any())
@@ -2787,6 +2836,36 @@ namespace Gauntlet
 				}
 			}
 			return MB.ToString();
+		}
+
+		/// <summary>
+		/// Log Phase Outcomes and associated error events if any
+		/// </summary>
+		protected virtual void LogPhasesSummary()
+		{
+			foreach(Phase Phase in Phases)
+			{
+				TestPhaseOutcome Outcome = Phase.Outcome;
+				string Message = " ### [{Outcome}] Phase: {Phase}";
+				if (Phase.ResetCount > 0)
+				{
+					Message += $" (retried={Phase.ResetCount})";
+				}
+
+				if (Outcome == TestPhaseOutcome.Failed || Outcome == TestPhaseOutcome.Interrupted)
+				{
+					Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message, Outcome.ToString(), Phase.Name);
+					foreach(LogEvent Error in Phase.GetEvents().Where(E => E.Level == Logging.LogLevel.Critical || E.Level == Logging.LogLevel.Error))
+					{
+						Log.Error(Error.Id, $"  * {(Error.Format ?? Error.Message)}", ((Dictionary<string, object>)Error.Properties)?.Values.ToArray());
+					}
+				}
+				else
+				{
+					Log.Info(Message, Outcome.ToString(), Phase.Name);
+				}
+			}
+			Log.Info("");
 		}
 
 		/// <summary>
@@ -2981,12 +3060,15 @@ namespace Gauntlet
 				Warnings += RoleResult.LogSummary.Warnings.Count();
 			}
 
+			int FailingPhases = Phases.Where(P => P.Outcome == TestPhaseOutcome.Interrupted || P.Outcome == TestPhaseOutcome.Failed).Count();
+
 			Log.Info("");
 			Log.Info(string.Join("\n", new string[] {
 				string.Format(" * Main Context: {0}", GetMainRoleContextString()),
 				FatalErrors > 0 ? string.Format(" * FatalErrors: {0}", FatalErrors) : null,
 				Ensures > 0 ? string.Format(" * Ensures: {0}", Ensures) : null,
 				Errors > 0 ? string.Format(" * Log Errors: {0}", Errors) : null,
+				FailingPhases > 0 ? string.Format(" * Failing Phases: {0}", FailingPhases) : null,
 				Warnings > 0 ? string.Format(" * Log Warnings: {0}", Warnings) : null,
 				string.Format(" * Result: {0}", GetTestResult())
 			}.Where(L => !string.IsNullOrEmpty(L))));
@@ -3029,7 +3111,7 @@ namespace Gauntlet
 				// add Summary
 				string HorizontalLine = " " + new string('-', 80);
 				Log.Info(HorizontalLine);
-				Log.Info(" # Test Summary: " + this.Name);
+				Log.Info(" # Test Summary: {Name}", this.Name);
 				Log.Info(HorizontalLine);
 				string HeaderSummary = GetTestSummaryHeader();
 				if (!string.IsNullOrEmpty(HeaderSummary))
@@ -3039,6 +3121,14 @@ namespace Gauntlet
 				else
 				{
 					LogTestSummaryHeader();
+				}
+
+				if (Phases.Any())
+				{
+					Log.Info(HorizontalLine);
+					Log.Info(" # Phase(s): {Name}", this.Name);
+					Log.Info(HorizontalLine);
+					LogPhasesSummary();
 				}
 
 				Log.Info(HorizontalLine);

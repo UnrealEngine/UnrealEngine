@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 MapBuildData.cpp
@@ -109,7 +110,7 @@ void UWorld::PropagateLightingScenarioChange()
 	}
 
 	TArray<UActorComponent*> WorldComponents;
-	for (USceneComponent* Component : TObjectRange<USceneComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (USceneComponent* Component : TObjectRange<USceneComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		if (Component->GetWorld() == this)
 		{
@@ -657,6 +658,21 @@ void UMapBuildDataRegistry::PostLoad()
 
 	HandleLegacyEncodedCubemapData();
 
+#if WITH_EDITOR
+	// A registry saved before FUE5ReleaseStreamObjectVersion::StoreReflectionCaptureEncodedHDRDataInRG11B10Format still holds
+	// the UTextureCube each capture referenced then (Serialize reads that reference and drops it). Nothing references them
+	// now, but they are exports of the package, so every cook kept them and every load read them (L_Expanse_BuiltData: 3 cubes,
+	// ~2 MiB each cooked, in the block each travel to the map allocates). Transient: neither a resave nor a cook writes them.
+	// The engine makes no other UTextureCube inside a registry.
+	ForEachObjectWithOuter(this, [](UObject* Inner)
+	{
+		if (Inner->IsA<UTextureCube>())
+		{
+			Inner->SetFlags(RF_Transient);
+		}
+	}, EGetObjectsFlags::None);
+#endif
+
 	if (ReflectionCaptureBuildData.Num() > 0
 		// Only strip in PostLoad for cooked platforms.  Uncooked may need to generate encoded HDR data in UReflectionCaptureComponent::OnRegister().
 		&& FPlatformProperties::RequiresCookedData())
@@ -1133,7 +1149,13 @@ FLightmapClusterResourceInput GetClusterInput(const FMeshMapBuildData& MeshBuild
 
 	FShadowMap2D* ShadowMap2D = MeshBuildData.ShadowMap ? MeshBuildData.ShadowMap->GetShadowMap2D() : nullptr;
 		
+#if PLATFORM_WASM
+	// UE 5.9: Wasm cooks drop the shadow-map texture (WasmPlatformProperties says no distance field
+	// shadows, FShadowMap2D::Serialize), so the FShadowMap2D has none and GetTexture() checks; the cluster takes the white texture
+	if (ShadowMap2D && ShadowMap2D->IsValid())
+#else
 	if (ShadowMap2D)
+#endif // PLATFORM_WASM
 	{
 		ClusterInput.ShadowMapTexture = ShadowMap2D->GetTexture();
 	}
@@ -1271,7 +1293,7 @@ void UMapBuildDataRegistry::EmptyLevelData(const TSet<FGuid>* ResourcesToKeep)
 
 void UMapBuildDataRegistry::CleanupTransientOverrideMapBuildData()
 {
-	for (UHierarchicalInstancedStaticMeshComponent* Component : TObjectRange<UHierarchicalInstancedStaticMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (UHierarchicalInstancedStaticMeshComponent* Component : TObjectRange<UHierarchicalInstancedStaticMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		for (auto& LOD : Component->LODData)
 		{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Prefix.usf: USF file automatically included by shader preprocessor.
@@ -354,6 +355,17 @@
 	#define half3x3 min16float3x3
 	#define half3x4 min16float3x4
 	#define half4x4 min16float4x4
+	#define half4x3 min16float4x3
+	#define fixed min16float
+	#define fixed1 min16float1
+	#define fixed2 min16float2
+	#define fixed3 min16float3
+	#define fixed4 min16float4
+	#define fixed3x3 min16float3x3
+	#define fixed4x4 min16float4x4
+	#define fixed4x3 min16float4x3
+	#define uint16_t min16uint
+	#define uint16_t2 min16uint2
 #elif FORCE_FLOATS || !PLATFORM_SUPPORTS_REAL_TYPES
 	#define half float
 	#define half1 float1
@@ -371,6 +383,25 @@
 	#define fixed3x3 float3x3
 	#define fixed4x4 float4x4
 	#define fixed4x3 float4x3
+	#define uint16_t uint
+	#define uint16_t2 uint2
+#endif
+
+// On platforms that compile via SPIRV (PLATFORM_USES_SPIRV_RESOURCE_TYPES), Vulkan SPIRV requires 32-bit sampled types for OpTypeImage
+#if PLATFORM_USES_SPIRV_RESOURCE_TYPES
+	#define half_resource    float
+	#define half2_resource   float2
+	#define half3_resource   float3
+	#define half4_resource   float4
+	#define ushort_resource  uint
+	#define ushort2_resource uint2
+#else
+	#define half_resource    half
+	#define half2_resource   half2
+	#define half3_resource   half3
+	#define half4_resource   half4
+	#define ushort_resource  uint16_t
+	#define ushort2_resource uint16_t2
 #endif
 
 // ---------------------------------------------------- Profile config
@@ -514,7 +545,7 @@
 #ifndef PLATFORM_MAX_UNIFORM_BUFFER_RANGE
 	#define PLATFORM_MAX_UNIFORM_BUFFER_RANGE (16u*1024u)
 #endif
-#define PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4 (PLATFORM_MAX_UNIFORM_BUFFER_RANGE/16u)
+#define PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4 (PLATFORM_MAX_UNIFORM_BUFFER_RANGE/16u)
 
 // These macros are used by CreateHLSLUniformBufferDeclaration and the functions it calls to generate shader code for Uniform Buffers.
 // Depending on certain scenarios, the UB_CB_ prefixed macros can be swapped out for the UB_CBO_ versions to allow some platforms to define Uniform Buffers differently
@@ -532,7 +563,22 @@
 #define UB_CB_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
 #define UB_CB_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
-#define UB_CB_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CB_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
+// Uniform block members (SHADER_PARAMETER_[RDG_]UNIFORM_BLOCK).
+// A standalone cbuffer on UBO platforms, bindless or not: per-draw dynamic offsets (SetUniformBlockOffset) only apply to a real UBO binding.
+// Otherwise a regular uniform buffer SRV member (bindless when enabled), which cannot take dynamic offsets.
+// GLSL backends patch uniform blocks by text search, so the cbuffer name must differ from its member name
+// and must not start with the parent uniform buffer name. The UBO_ prefix must match UE::ShaderParameters::UniformBlockCBufferPrefix.
+// Ray tracing shaders always use the SRV form: RHI ray tracing binding paths do not bind uniform blocks.
+#if PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS && !(RAYGENSHADER || RAYHITGROUPSHADER || RAYMISSSHADER || RAYCALLABLESHADER)
+	#define UB_UNIFORM_BLOCK_DECL(UBName, Name, ElementType, NumElements) \
+		cbuffer UBO_##UBName##_##Name { ElementType UBName##_##Name[NumElements]; }
+	#define UB_UNIFORM_BLOCK_MEMBER(UBName, Name, ElementType, NumElements)
+#else
+	#define UB_UNIFORM_BLOCK_DECL(UBName, Name, ElementType, NumElements) \
+		UB_RES_DECL_SRV(Buffer<ElementType>, UBName, Name)
+	#define UB_UNIFORM_BLOCK_MEMBER(UBName, Name, ElementType, NumElements) \
+		UB_RESOURCE_MEMBER_SRV(Buffer<ElementType>, UBName, Name)
+#endif
 
 #if PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT
 	#define UB_CBO_TYPE(UBName) F##UBName##Constants
@@ -550,8 +596,6 @@
 	#define UB_CBO_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##.##GlobalName
 	#define UB_CBO_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
-	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_FLOAT(4) UB_CBO_MEMBER_NAME(UBName,MemberName)[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_FLOAT4]
-
 #else
 	#define UB_CBO_DEFINITION_START(      UBName                    ) UB_CB_DEFINITION_START(UBName)
 	#define UB_CBO_DEFINITION_START_REG(  UBName, Register, Space   ) UB_CB_DEFINITION_START_REG(UBName,Register,Space)
@@ -565,8 +609,6 @@
 
 	#define UB_CBO_REMAP_PARAMETER(UBName, StructName, GlobalName) UB_CB_REMAP_PARAMETER(UBName,StructName,GlobalName)
 	#define UB_CBO_REMAP_RESOURCE( UBName, StructName, GlobalName) UB_CB_REMAP_RESOURCE(UBName,StructName,GlobalName)
-
-	#define UB_CBO_UNIFORM_BLOCK(UBName, MemberName) UB_CB_UNIFORM_BLOCK(UBName, MemberName)
 #endif
 
 // Use interpolator for platforms that do not support ClipDistance
@@ -719,6 +761,10 @@
 
 #ifndef COMPILER_SUPPORTS_WAVE_READCROSSLANE
 #define COMPILER_SUPPORTS_WAVE_READCROSSLANE 0
+#endif
+
+#ifndef PLATFORM_SUPPORTS_WAVE_SCOPED_MEMORY_BARRIER
+#define PLATFORM_SUPPORTS_WAVE_SCOPED_MEMORY_BARRIER 0
 #endif
 
 // Mirrors GRHISupportsPrimitiveShaders.
@@ -954,6 +1000,10 @@ precise float4 MakePrecise(in precise float4 v) { precise float4 pv = v; return 
 
 #ifndef SCHEDULER_MIN_PRESSURE
 #define SCHEDULER_MIN_PRESSURE
+#endif
+
+#ifndef SCHEDULER_MIN_LATENCY
+#define SCHEDULER_MIN_LATENCY
 #endif
 
 #ifndef MAX_OCCUPANCY
@@ -1317,6 +1367,11 @@ uint BitFieldMaskU32(uint MaskWidth, uint MaskLocation)
 	return ((1u << MaskWidth) - 1u) << MaskLocation;
 }
 #endif
+
+void BitFieldSetU32(inout uint Packed, uint V, uint Size, uint Offset)
+{
+	Packed |= (V & BitFieldMaskU32(Size, 0)) << Offset;
+}
 
 #if !defined(COMPILER_SUPPORTS_24BIT_INTRINSICS)
 #define COMPILER_SUPPORTS_24BIT_INTRINSICS 0

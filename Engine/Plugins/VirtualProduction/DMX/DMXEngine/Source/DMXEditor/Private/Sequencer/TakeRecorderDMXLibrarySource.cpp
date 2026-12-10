@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/TakeRecorderDMXLibrarySource.h"
 
@@ -143,7 +144,7 @@ void UTakeRecorderDMXLibrarySource::PostEditChangeProperty(FPropertyChangedEvent
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UTakeRecorderDMXLibrarySource, FixturePatchRefs))
 	{
 		// Prevent from selecting the same patch twice
-		int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
+		int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 		if (FixturePatchRefs.IsValidIndex(ChangedIndex))
 		{
 			UDMXEntityFixturePatch* SelectedPatch = FixturePatchRefs[ChangedIndex].GetFixturePatch();

@@ -1,6 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define MOBILE_DEFERRED_LIGHTING 1
+
+// ENABLE_SKY_LIGHT means a skylight is present and must take part in the reflection composite
+// ENABLE_DYNAMIC_SKY_LIGHT additionally means its diffuse is not baked into lightmaps
+#ifndef ENABLE_SKY_LIGHT
+#define ENABLE_SKY_LIGHT 0
+#endif
+
+#ifndef ENABLE_DYNAMIC_SKY_LIGHT
+#define ENABLE_DYNAMIC_SKY_LIGHT ENABLE_SKY_LIGHT
+#endif
 
 #include "Common.ush"
 #include "SHCommon.ush"
@@ -36,6 +47,8 @@
 #include "SkyLightingDiffuseShared.ush"
 #include "DistanceFieldAOShared.ush"
 #endif
+
+#include "/Engine/Private/AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
 
 #ifndef RADIAL_LIGHT_TYPE
 #define RADIAL_LIGHT_TYPE 0
@@ -140,7 +153,8 @@ void ReflectionEnvironmentSkyLighting(
 			, GridIndex
 			, DirectLighting);
 
-#if ENABLE_SKY_LIGHT
+	// Diffuse only: a static skylight has its diffuse baked into the lightmaps, but its specular and average brightness are still composited by AccumulateReflection above
+#if ENABLE_DYNAMIC_SKY_LIGHT
 	BRANCH
 	if (DiffuseAlpha > 0.0f)
 	{
@@ -170,6 +184,11 @@ void ReflectionEnvironmentSkyLighting(
 
 		const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
 		LightAccumulator_Add(DirectLighting, SkyLighting, SkyLighting, 1.0f, bNeedsSeparateSubsurfaceLightAccumulation);
+
+	#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME
+		// TotalLight is the general output for diffuse and specular used by mobile renderer. So we keep it simple and only affect that member here.
+		DirectLighting.TotalLight *= SampleAmbientLightingVolumes(SvPosition.xy, View.ViewRectMin.xy, TranslatedWorldPosition).Tint;
+	#endif
 	}
 #endif
 }
@@ -200,9 +219,9 @@ void MobileDirectionalLightPS(
 
 	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UVAndScreenPos.xy, UVAndScreenPos.zw);
 	float2 ScreenPos = UVAndScreenPos.zw;
-	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), ResolvedView.ScreenToTranslatedWorld).xyz;
 
-	half3 CameraVector = normalize(TranslatedWorldPosition);
+	float3 CameraVector = normalize(TranslatedWorldPosition);
 	half3 V = -CameraVector;
 	half NoV = dot(GBuffer.WorldNormal, V);
 	half3 ReflectionVector = GBuffer.WorldNormal * (NoV * 2.0) - V;
@@ -212,12 +231,14 @@ void MobileDirectionalLightPS(
 	float4 ScreenPosition = SvPositionToScreenPosition(float4(SvPosition.xyz, GBuffer.Depth));
 
 	half GatheredAmbientOcclusion = 1;
-#if ENABLE_SKY_LIGHT && ENABLE_AMBIENT_OCCLUSION
+#if ENABLE_AMBIENT_OCCLUSION
 	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
 	#if ALLOW_STATIC_LIGHTING
 		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
 	#endif
-	GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+	#if ENABLE_SKY_LIGHT
+		GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+	#endif
 #endif
 
 	// Directional light
@@ -299,7 +320,8 @@ FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters I
 	Out.bSpotLight				= InLightType == LIGHT_TYPE_SPOT;
 	Out.bRectLight				= InLightType == LIGHT_TYPE_RECT;
 	Out.HairTransmittance		= InitHairTransmittanceData();
-	Out.ShadowedBits						= ShadowedBits;
+	Out.bCastShadows			= true;
+	Out.ShadowedBits			= ShadowedBits;
 
 	MobileOverrideDeferredLightParameters(Out);
 
@@ -339,7 +361,7 @@ void MobileRadialLightPS(
 	// With a perspective projection, the clip space position is NDC * Clip.w
 	// With an orthographic projection, clip space is the same as NDC
 	float2 ClipPosition = GetScreenPositionForProjectionType(InScreenPosition.xy / InScreenPosition.w, GBuffer.Depth);
-	float3 TranslatedWorldPosition = mul(float4(ClipPosition, GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+	float3 TranslatedWorldPosition = mul(float4(ClipPosition, GBuffer.Depth, 1), ResolvedView.ScreenToTranslatedWorld).xyz;
 	half3 CameraVector = normalize(TranslatedWorldPosition);
 			
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
@@ -431,6 +453,9 @@ void MobileRadialLightPS(
 void MobileReflectionEnvironmentSkyLightingPS(
 	noperspective float4 UVAndScreenPos : TEXCOORD0
 	, float4 SvPosition : SV_POSITION
+#if MOBILE_MULTI_VIEW
+	, in nointerpolation uint ViewId : SV_ViewID
+#endif
 #if USE_GLES_FBF_DEFERRED
 	, out HALF4_TYPE OutProxyAdditive : SV_Target0
 	, out HALF4_TYPE OutGBufferA : SV_Target1
@@ -441,26 +466,33 @@ void MobileReflectionEnvironmentSkyLightingPS(
 #endif
 )
 {
+#if MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(ViewId);
+	const uint EyeIndex = ViewId;
+#else
 	ResolvedView = ResolveView();
+	const uint EyeIndex = 0;
+#endif
 	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UVAndScreenPos.xy, UVAndScreenPos.zw);
 	float2 ScreenPos = UVAndScreenPos.zw;
-	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), ResolvedView.ScreenToTranslatedWorld).xyz;
 	half3 CameraVector = normalize(TranslatedWorldPosition);
 	half3 V = -CameraVector;
 	half NoV = max(0, dot(GBuffer.WorldNormal, V));
 	half3 ReflectionVector = GBuffer.WorldNormal * (NoV * 2.0) - V;
 
-	const uint EyeIndex = 0;
 	float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
 
 	half GatheredAmbientOcclusion = 1;
-#if (ENABLE_SKY_LIGHT || DIFFUSE_FROM_CAPTURE) && ENABLE_AMBIENT_OCCLUSION
+#if ENABLE_AMBIENT_OCCLUSION
 	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
 	#if ALLOW_STATIC_LIGHTING
 		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
 	#endif
-	GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+	#if ENABLE_SKY_LIGHT || DIFFUSE_FROM_CAPTURE
+		GBuffer.GBufferAO *= GatheredAmbientOcclusion;
+	#endif
 #endif
 	
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;

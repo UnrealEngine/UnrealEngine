@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using EpicGames.Core;
@@ -32,12 +33,18 @@ namespace EpicGames.UHT.Utils
 	public enum UhtTemplateObjectMode
 	{
 		/// <summary>
-		/// If the specified type.  If the type is a native interface, return the UInterface
+		/// Any class, but if the type is a native interface, return the UInterface
 		/// </summary>
-		Normal,
+		Class,
 
 		/// <summary>
-		/// If a native interface is specified, return it
+		/// Any class, but if the type is a native interface, return the UInterface.
+		/// "const" isn't allowed in the type definition.
+		/// </summary>
+		ClassNoConst,
+
+		/// <summary>
+		/// Any class, but if a native interface is specified, return it
 		/// </summary>
 		PreserveNativeInterface,
 
@@ -55,6 +62,15 @@ namespace EpicGames.UHT.Utils
 	/// <param name="TokenReader">The token reader containing the type</param>
 	public record struct UhtPropertyResolveArgs(UhtPropertyResolvePhase ResolvePhase, UhtPropertySettings PropertySettings, IUhtTokenReader TokenReader)
 	{
+		/// <summary>
+		/// Returns the settings for root most property type being parsed
+		/// </summary>
+		public readonly UhtPropertySettings RootSettings => PropertySettings.RootSettings;
+
+		/// <summary>
+		/// Return the containing UhtObject
+		/// </summary>
+		public readonly UhtObject RootOuter => (UhtObject)RootSettings.Outer;
 
 		/// <summary>
 		/// Currently running UHT session
@@ -127,26 +143,19 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Parsed property</returns>
 		public readonly UhtProperty? ParseTemplateParam(StringView paramName)
 		{
-			using UhtThreadBorrower<UhtPropertySpecifierContext> borrower = new(true);
-			UhtPropertySpecifierContext specifierContext = borrower.Instance;
-			specifierContext.Type = PropertySettings.Outer;
-			specifierContext.TokenReader = TokenReader;
-			specifierContext.AccessSpecifier = UhtAccessSpecifier.None;
-			specifierContext.MessageSite = TokenReader;
-			specifierContext.PropertySettings.Reset(PropertySettings, paramName.ToString(), TokenReader);
-			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment());
-			specifierContext.MetaData = specifierContext.PropertySettings.MetaData;
-			specifierContext.MetaNameIndex = UhtMetaData.IndexNone;
-			specifierContext.SeenEditSpecifier = false;
-			specifierContext.SeenBlueprintWriteSpecifier = false;
-			specifierContext.SeenBlueprintReadOnlySpecifier = false;
-			specifierContext.SeenBlueprintGetterSpecifier = false;
+			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
+			UhtPropertySettings propertySettings = rentedSettings.Instance;
+			propertySettings.Reset(PropertySettings, paramName.ToString(), TokenReader);
+			propertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment());
+
+			// Setup the context
+			using UhtRentedInstance<UhtPropertySpecifierContext> rentedContext = UhtPropertySpecifierContext.Rent(PropertySettings.Outer, TokenReader, UhtAccessSpecifier.None, propertySettings);
 
 			// Pre-parse any UPARAM 
-			UhtPropertyParser.PreParseType(specifierContext, true);
+			UhtPropertyParser.PreParseType(TokenReader, rentedContext.Instance, true);
 
 			// Parse the type
-			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, specifierContext.PropertySettings, TokenReader);
+			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, propertySettings, TokenReader);
 			return templateArgs.ResolveProperty();
 		}
 
@@ -156,26 +165,19 @@ namespace EpicGames.UHT.Utils
 		/// <returns></returns>
 		public readonly UhtProperty? ParseWrappedType()
 		{
-			using UhtThreadBorrower<UhtPropertySpecifierContext> borrower = new(true);
-			UhtPropertySpecifierContext specifierContext = borrower.Instance;
-			specifierContext.Type = PropertySettings.Outer;
-			specifierContext.TokenReader = TokenReader;
-			specifierContext.AccessSpecifier = UhtAccessSpecifier.None;
-			specifierContext.MessageSite = TokenReader;
-			specifierContext.PropertySettings.Copy(PropertySettings);
-			specifierContext.PropertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment(), TypeTokens.FullDeclarationSegmentIndex);
-			specifierContext.MetaData = PropertySettings.MetaData;
-			specifierContext.MetaNameIndex = UhtMetaData.IndexNone;
-			specifierContext.SeenEditSpecifier = false;
-			specifierContext.SeenBlueprintWriteSpecifier = false;
-			specifierContext.SeenBlueprintReadOnlySpecifier = false;
-			specifierContext.SeenBlueprintGetterSpecifier = false;
+			using UhtRentedInstance<UhtPropertySettings> rentedSettings = UhtPropertySettings.Rent();
+			UhtPropertySettings propertySettings = rentedSettings.Instance;
+			propertySettings.Copy(PropertySettings);
+			propertySettings.TypeTokens = new(TypeTokens, GetTypeTokenSegment(), TypeTokens.FullDeclarationSegmentIndex);
+
+			// Setup the context
+			using UhtRentedInstance<UhtPropertySpecifierContext> rentedContext = UhtPropertySpecifierContext.Rent(PropertySettings.Outer, TokenReader, UhtAccessSpecifier.None, propertySettings);
 
 			// Pre-parse any UPARAM 
-			UhtPropertyParser.PreParseType(specifierContext, true);
+			UhtPropertyParser.PreParseType(TokenReader, rentedContext.Instance, true);
 
 			// Parse the type
-			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, specifierContext.PropertySettings, TokenReader);
+			UhtPropertyResolveArgs templateArgs = new(ResolvePhase, propertySettings, TokenReader);
 			return templateArgs.ResolveProperty();
 		}
 
@@ -209,7 +211,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="mode">Adjust what is returned and/or what is searched</param>
 		/// <returns>Referenced class</returns>
-		public readonly UhtClass? ParseTemplateObject(UhtTemplateObjectMode mode)
+		public readonly UhtClass? ParseTemplateClass(UhtTemplateObjectMode mode)
 		{
 			if (TokenReader.TryOptional("const"))
 			{
@@ -225,10 +227,10 @@ namespace EpicGames.UHT.Utils
 			UhtTokenList? identifier = null;
 			TokenReader
 				.Require('<')
-				.Optional("const", () => { isNativeConstTemplateArg = true; })
+				.If(mode != UhtTemplateObjectMode.ClassNoConst, (tokenReader) => tokenReader.Optional("const", () => { isNativeConstTemplateArg = true; }))
 				.Optional("class")
 				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
-				.Optional("const", () => { isNativeConstTemplateArg = true; })
+				.If(mode != UhtTemplateObjectMode.ClassNoConst, (tokenReader) => tokenReader.Optional("const", () => { isNativeConstTemplateArg = true; }))
 				.Require('>');
 
 			if (identifier == null)
@@ -258,9 +260,10 @@ namespace EpicGames.UHT.Utils
 			}
 
 			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
-			if (returnClass != null && returnClass.AlternateObject != null && mode == UhtTemplateObjectMode.Normal)
+			if (returnClass != null && (mode == UhtTemplateObjectMode.Class || mode == UhtTemplateObjectMode.ClassNoConst))
 			{
-				returnClass = returnClass.AlternateObject as UhtClass;
+				// Native interfaces will always return the interface and not the native interface
+				returnClass = returnClass.SelfOrInterface;
 			}
 			return returnClass;
 		}
@@ -271,53 +274,16 @@ namespace EpicGames.UHT.Utils
 		/// <param name="mode">Adjust what is returned and/or what is searched</param>
 		/// <param name="propertyFactory">Factory invoked to create the property</param>
 		/// <returns>Created property or null on error</returns>
-		public readonly UhtProperty? ParseTemplateObjectProperty(UhtTemplateObjectMode mode, Func<UhtClass, int, UhtProperty?> propertyFactory)
+		public readonly UhtProperty? ParseTemplateClassProperty(UhtTemplateObjectMode mode, Func<UhtClass, int, UhtProperty?> propertyFactory)
 		{
 			int typeStartPos = TokenReader.PeekToken().InputStartPos;
-			UhtClass? referencedClass = ParseTemplateObject(mode);
+			UhtClass? referencedClass = ParseTemplateClass(mode);
 			if (referencedClass == null)
 			{
 				return null;
 			}
 
 			return propertyFactory(referencedClass, typeStartPos);
-		}
-
-		/// <summary>
-		/// Parse a template type
-		/// </summary>
-		/// <returns>Referenced class</returns>
-		public readonly UhtClass? ParseTemplateClass()
-		{
-			if (TokenReader.TryOptional("const"))
-			{
-				PropertySettings.MetaData.Add(UhtNames.NativeConst, "");
-			}
-
-			if (!SkipExpectedType())
-			{
-				return null;
-			}
-
-			UhtTokenList? identifier = null;
-			TokenReader
-				.Require('<')
-				.Optional("class")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
-				.Require('>');
-
-			if (identifier == null)
-			{
-				throw new UhtIceException("Expected an identifier list");
-			}
-			identifier.RedirectTypeIdentifier(Config);
-
-			UhtClass? returnClass = PropertySettings.Outer.FindType(UhtFindOptions.SourceName | UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
-			if (returnClass != null && returnClass.AlternateObject != null)
-			{
-				returnClass = returnClass.AlternateObject as UhtClass;
-			}
-			return returnClass;
 		}
 
 		/// <summary>

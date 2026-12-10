@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*==============================================================================
 	VolumeTexturePreview.h: Definitions for previewing 2d textures.
@@ -15,18 +16,11 @@
 class FBatchedElementVolumeTexturePreviewParameters : public FBatchedElementParameters
 {
 public:
-	FBatchedElementVolumeTexturePreviewParameters(bool InViewModeAsDepthSlices, float InMipLevel, float InOpacity, bool InShowSlices, const FRotator& InTraceOrientation, bool bInUsePointSampling)
-		: bViewModeAsDepthSlices(InViewModeAsDepthSlices)
-		, MipLevel(InMipLevel)
-		, Opacity(InOpacity)
-		, bShowSlices(InShowSlices)
-		, TraceOrientation(InTraceOrientation)
-		, bUsePointSampling(bInUsePointSampling)
-	{
-	}
+	/** Must be constructed on the game thread */
+	UNREALED_API FBatchedElementVolumeTexturePreviewParameters(bool InViewModeAsDepthSlices, float InMipLevel, float InOpacity, bool InShowSlices, const FRotator& InTraceOrientation, bool bInUsePointSampling);
 
 	/** Binds vertex and pixel shaders for this element */
-	UNREALED_API virtual void BindShaders(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, ERHIFeatureLevel::Type InFeatureLevel, const FMatrix& InTransform, const float InGamma, const FMatrix& ColorWeights, const FTexture* Texture) override;
+	UNREALED_API virtual void BindShaders(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, EShaderPlatform InShaderPlatform, const FMatrix& InTransform, const float InGamma, const FMatrix& ColorWeights, const FTexture* Texture) override;
 
 private:
 
@@ -46,4 +40,7 @@ private:
 
 	/** Whether to use nearest-point sampling when rendering the volume */
 	bool bUsePointSampling;
+
+	/** Resource of the editor's bad texture, resolved at construction because loading it on first use must happen on the game thread */
+	const FTexture* BadTextureResource = nullptr;
 };

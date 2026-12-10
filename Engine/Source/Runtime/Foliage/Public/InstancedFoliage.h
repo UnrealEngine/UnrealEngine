@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 InstancedFoliage.h: Instanced foliage type definitions.
@@ -491,7 +492,7 @@ struct FDesiredFoliageInstance
 	FQuat Rotation;
 	float TraceRadius;
 	float Age;
-	const struct FBodyInstance* ProceduralVolumeBodyInstance;
+	const struct FBodyInstance* ProceduralVolumeBodyInstance = nullptr;
 	EFoliagePlacementMode::Type PlacementMode;
 };
 

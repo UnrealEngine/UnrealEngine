@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "DataStorage/Handles.h"
@@ -11,8 +12,15 @@ namespace UE::Editor::DataStorage
 	class IRowNode;
 	class STedsFilterBar;
 	class STedsSearchBox;
+	class STedsCompositeHierarchyViewer;
 }
 class SComboButton;
+
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::STedsCompositeHierarchyViewer>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 namespace UE::Editor::DataStorage
 {
@@ -109,6 +117,12 @@ namespace UE::Editor::DataStorage
 		// Whether to show filtered out parents of a child that matches
 		SLATE_ARGUMENT(bool, ShowFilteredParentHierarchy)
 
+		// Optional status-bar text shown in a footer below the viewer. When unbound and empty, no footer is rendered.
+		SLATE_ATTRIBUTE(FText, StatusBarText)
+
+		// Fired when the inner hierarchy viewer's model changes (rows added/removed, hierarchy or visibility updates).
+		SLATE_EVENT(FSimpleDelegate, OnModelChanged)
+
 		SLATE_END_ARGS()
 		
 	protected:
@@ -176,7 +190,13 @@ namespace UE::Editor::DataStorage
 		
 		// Set a handler that this viewer will forward its drop operations to.
 		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
-		
+
+		// Number of rows currently visible (post-filter, post-search).
+		TEDSTABLEVIEWER_API uint64 GetVisibleRowCount() const;
+
+		// Number of rows currently selected.
+		TEDSTABLEVIEWER_API uint64 GetSelectedRowCount() const;
+
 	private:
 		void AddFilteredParentRowsToQueryStack(TSharedPtr<QueryStack::IRowNode>* QueryStack, const TSharedPtr<IHierarchyViewerDataInterface>& HierarchyInterface);
 

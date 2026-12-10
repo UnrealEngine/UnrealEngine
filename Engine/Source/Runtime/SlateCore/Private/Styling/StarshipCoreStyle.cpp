@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Styling/StarshipCoreStyle.h"
 #include "SlateGlobals.h"
@@ -98,9 +99,9 @@ FSlateFontInfo FStarshipCoreStyle::GetDefaultFontStyle(const FName InTypefaceFon
 }
 
 
-void FStarshipCoreStyle::ResetToDefault()
+void FStarshipCoreStyle::ResetToDefault(bool bLoadAssets)
 {
-	SetStyle(FStarshipCoreStyle::Create());
+	SetStyle(FStarshipCoreStyle::Create(bLoadAssets));
 }
 
 
@@ -151,9 +152,14 @@ void FStarshipCoreStyle::SetFocusBrush(FSlateBrush* NewBrush)
 
 PRAGMA_PUSH_ATTRIBUTE_MINSIZE_FUNCTIONS
 
-TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
+TSharedRef<ISlateStyle> FStarshipCoreStyle::Create(bool bLoadAssets)
 {
 	TSharedRef<FStyle> Style = MakeShareable(new FStyle("CoreStyle"));
+	if (!bLoadAssets)
+	{
+		return Style;
+	}
+
 	Style->SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 	const FString CanaryPath = RootToContentDir(TEXT("Checkerboard"), TEXT(".png"));

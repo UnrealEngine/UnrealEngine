@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderCore.h: Shader core module definitions.
@@ -168,6 +169,39 @@ extern RENDERCORE_API void CheckShaderHashCacheInclude(const FString& VirtualFil
 
 /** Initializes cached shader type data.  This must be called before creating any FShaderType. */
 extern RENDERCORE_API void InitializeShaderTypes();
+
+#if WITH_EDITOR
+/**
+ * Late shader registration lets shader types, vertex factory types, pipeline types and uniform buffer structs register
+ * after InitializeShaderTypes, for hosts that load modules on demand. Off by default, when a late registration asserts.
+ * Set only through EnableLateShaderRegistration (ShaderCompiler.h), which also does the setup it depends on.
+ * A late type enters the type lists, name maps and sorted arrays only once its shader source can be read, so code that
+ * walks them never meets a type it cannot compile.
+ */
+extern RENDERCORE_API bool GAllowLateShaderRegistration;
+
+/**
+ * Commits shader data registered since InitializeShaderTypes or the last call, and adds the late types whose source can
+ * be read to the type lists. Appends those types to the arrays, which should start empty.
+ * Starts the owning module of a type whose source directory is not mapped yet, other than LoadingModuleName, which is
+ * loaded but not started; types still unmapped wait for a later call. Game thread only.
+ */
+extern RENDERCORE_API void ProcessLateShaderRegistrations(TArray<class FShaderType*>& OutNewShaderTypes, TArray<class FVertexFactoryType*>& OutNewFactoryTypes, TArray<const class FShaderPipelineType*>& OutNewPipelineTypes, FName LoadingModuleName = NAME_None);
+
+/** True when ProcessLateShaderRegistrations has work: new shader data, or waiting types whose directory is now mapped. Game thread only. */
+extern RENDERCORE_API bool HasPendingLateShaderRegistrations();
+
+/** Logs a warning, once, when late types have waited longer than AfterSeconds for their source directory. */
+extern RENDERCORE_API void ReportStaleDeferredLateShaderTypes(double AfterSeconds);
+
+/** True for late types ProcessLateShaderRegistrations has added to the type lists. Thread safe. */
+extern RENDERCORE_API bool IsLateRegisteredShaderType(const class FShaderType* Type);
+extern RENDERCORE_API bool IsLateRegisteredVertexFactoryType(const class FVertexFactoryType* Type);
+extern RENDERCORE_API bool IsLateRegisteredShaderPipelineType(const class FShaderPipelineType* Type);
+#else
+// Late shader registration needs a shader compiler, so outside editor builds it is compiled out.
+constexpr bool GAllowLateShaderRegistration = false;
+#endif // WITH_EDITOR
 
 /** Returns true if debug viewmodes are allowed for the current platform. */
 extern RENDERCORE_API bool AllowDebugViewmodes();
@@ -1199,6 +1233,44 @@ class FShaderCode;
 
 RENDERCORE_API FArchive& operator<<(FArchive& Ar, FSharedBuffer& Buffer);
 
+/** A single symbol file produced by a shader compilation. The name is platform-specific
+ *  (typically a bytecode hash) and serves as the deduplication key when exporting.
+ *  Contents are optional (empty in info-only mode), and stored compressed to minimize memory  
+ *  overhead in the job cache and data transfer from remote compilation processes. */
+struct FShaderSymbolFile
+{
+	FString Name;
+	FCompressedBuffer CompressedContents;
+
+	FShaderSymbolFile() = default;
+
+	/** Construct from a name with empty contents. Used for symbols-info mode where only the filename is tracked. */
+	explicit FShaderSymbolFile(FString InName)
+		: Name(MoveTemp(InName))
+		, CompressedContents(FCompressedBuffer::Compress(FUniqueBuffer::Alloc(0).MoveToShared()))
+	{
+	}
+
+	/** Construct from a name and raw (uncompressed) contents. Contents are compressed immediately. */
+	FShaderSymbolFile(FString InName, TConstArrayView<uint8> RawContents)
+		: Name(MoveTemp(InName))
+		, CompressedContents(FCompressedBuffer::Compress(
+			RawContents.Num() > 0
+				? FSharedBuffer::Clone(RawContents.GetData(), RawContents.Num())
+				: FUniqueBuffer::Alloc(0).MoveToShared()))
+	{
+	}
+
+	bool HasData() const { return CompressedContents.GetRawSize() > 0; }
+
+	friend FArchive& operator<<(FArchive& Ar, FShaderSymbolFile& File)
+	{
+		Ar << File.Name;
+		Ar << File.CompressedContents;
+		return Ar;
+	}
+};
+
 class FShaderCodeResource
 {
 	struct FHeader
@@ -1215,7 +1287,7 @@ class FShaderCodeResource
 
 	FSharedBuffer Header;		// The above FHeader struct persisted in a shared buffer
 	FSharedBuffer Code;			// The bytecode buffer as constructed by FShaderCode::FinalizeShaderCode
-	FCompressedBuffer Symbols;	// Buffer containing the symbols for this bytecode; will be empty if symbols are disabled
+	TArray<FShaderSymbolFile> SymbolFiles;	// Named symbol files with compressed contents
 
 	friend class FShaderCode;
 	friend RENDERCORE_API FArchive& operator<<(FArchive& Ar, FShaderCode& Code);
@@ -1237,10 +1309,10 @@ public:
 		return Code;
 	}
 
-	/* Return the buffer storing the (compressed) symbols for this resource */
-	FCompressedBuffer GetSymbolsBuffer() const
+	/* Return the named symbol files for this resource. */
+	TConstArrayView<FShaderSymbolFile> GetSymbolFiles() const
 	{
-		return Symbols;
+		return SymbolFiles;
 	}
 
 	/* Returns a single composite buffer referencing both the header and code data to be cached. */
@@ -1261,16 +1333,14 @@ public:
 			MonolithicBuffer.MakeView(FullBufferView.RightChop(sizeof(FHeader)), MonolithicBuffer));
 	}
 	
-	/* Sets the Header and Code shared buffer references in this resource to the segments referenced
-	 * by the given composite buffer.
-	 */
-	void PopulateFromComposite(FCompositeBuffer CacheBuffer, FCompressedBuffer SymbolsBuffer)
+	/* Sets the Header, Code, and SymbolFiles from the given composite buffer and symbol files. */
+	void PopulateFromComposite(FCompositeBuffer CacheBuffer, TArray<FShaderSymbolFile> InSymbolFiles)
 	{
 		check(CacheBuffer.GetSegments().Num() == 2);
 		Header = CacheBuffer.GetSegments()[0];
 		check(Header.GetSize() == sizeof(FHeader));
 		Code = CacheBuffer.GetSegments()[1];
-		Symbols = SymbolsBuffer;
+		SymbolFiles = MoveTemp(InSymbolFiles);
 	}
 
 	/* Populates the header for this code resource with the given sizes and frequency. 
@@ -1314,7 +1384,8 @@ class FShaderCode
 	// access through class methods
 	mutable TArray<uint8> ShaderCodeWithOptionalData;
 
-	mutable TArray<uint8> SymbolData;
+	// Structured symbol files populated via SetSymbolFiles().
+	mutable TArray<FShaderSymbolFile> PendingSymbolFiles;
 
 	mutable FShaderCodeResource ShaderCodeResource;
 
@@ -1345,8 +1416,8 @@ public:
 	{
 	}
 
-	// converts code and symbols into shared buffer representations, optionally overriding the symbols buffer with the given input
-	void FinalizeShaderCode(FCompressedBuffer OverrideSymbolsBuffer = FCompressedBuffer()) const
+	// Converts the shader code into a shared buffer representation and moves the pending symbol files onto the resource.
+	void FinalizeShaderCode() const
 	{
 		if (OptionalDataSize != -1)
 		{
@@ -1355,11 +1426,8 @@ public:
 			ShaderCodeWithOptionalData.Append((const uint8*)&OptionalDataSize, sizeof(OptionalDataSize));
 			OptionalDataSize = -1;
 
-			// sanity check: the override symbol buffer is only used currently when merging multiple code outputs into a single one, and in this
-			// case we expect the symbols to be empty (as merging the symbols currently needs to be handled differently in each shader format)
-			check(OverrideSymbolsBuffer.IsNull() || SymbolData.IsEmpty());
 			ShaderCodeResource.Code = MakeSharedBufferFromArray(MoveTemp(ShaderCodeWithOptionalData));
-			ShaderCodeResource.Symbols = !OverrideSymbolsBuffer.IsNull() ? OverrideSymbolsBuffer : FCompressedBuffer::Compress(MakeSharedBufferFromArray(MoveTemp(SymbolData)));
+			ShaderCodeResource.SymbolFiles = MoveTemp(PendingSymbolFiles);
 		}
 	}
 
@@ -1373,16 +1441,27 @@ public:
 		return ShaderCodeWithOptionalData;
 	}
 
-	TArray<uint8>& GetSymbolWriteAccess()
+	/** Set the symbol files for this shader. Names should be platform-specific symbol filenames
+	 *  (typically derived from the bytecode hash). */
+	void SetSymbolFiles(std::initializer_list<FShaderSymbolFile> Files)
 	{
-		checkf(OptionalDataSize != -1, TEXT("Tried to add shader symbols after being finalized!"));
-		return SymbolData;
+		checkf(OptionalDataSize != -1, TEXT("Tried to set shader symbols after being finalized!"));
+		PendingSymbolFiles = TArray<FShaderSymbolFile>(Files);
 	}
 
-	TConstArrayView<uint8> GetSymbolReadView() const
+	/** Set the symbol files for this shader (move overload for dynamic counts). */
+	void SetSymbolFiles(TArray<FShaderSymbolFile>&& Files)
 	{
-		checkf(OptionalDataSize != -1, TEXT("Tried to read uncompressed symbol data from bytecode after FinalizeShaderCode was called (which compresses the symbol data)"));
-		return SymbolData;
+		checkf(OptionalDataSize != -1, TEXT("Tried to set shader symbols after being finalized!"));
+		PendingSymbolFiles = MoveTemp(Files);
+	}
+
+	/** Returns the symbol files attached to this shader. Pre-finalize, the pending files are returned;
+	 *  post-finalize, the files stored on the resource (moved in by FinalizeShaderCode()) are returned.
+	 */
+	TConstArrayView<FShaderSymbolFile> GetSymbolFiles() const
+	{
+		return OptionalDataSize != -1 ? TConstArrayView<FShaderSymbolFile>(PendingSymbolFiles) : TConstArrayView<FShaderSymbolFile>(ShaderCodeResource.SymbolFiles);
 	}
 
 	int32 GetShaderCodeSize() const
@@ -1476,7 +1555,7 @@ public:
 	}
 
 	// Populates FShaderCodeResource's header buffer and returns the fully populated resource struct
-	const FShaderCodeResource& GetFinalizedResource(EShaderFrequency Frequency, FShaderHash OutputHash) const;
+	RENDERCORE_API const FShaderCodeResource& GetFinalizedResource(EShaderFrequency Frequency, FShaderHash OutputHash) const;
 
 	void SetFromResource(FShaderCodeResource&& Resource)
 	{
@@ -1550,6 +1629,14 @@ extern RENDERCORE_API const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualF
 extern RENDERCORE_API const class FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, EShaderPlatform ShaderPlatform);
 
 /**
+ * Platform-invariant content hash of a shader virtual path plus its transitive #include closure.
+ * Skips platform path substitution, autogen mapping, and the platform-based ignore filter that
+ * GetShaderFileHash applies. Use when the caller has no meaningful target shader platform, e.g.
+ * when hashing a .ush template used for string substitution rather than direct compilation.
+ */
+extern RENDERCORE_API FSHAHash GetShaderFileHashPlatformInvariant(const TCHAR* VirtualFilePath);
+
+/**
  * Primes the shader file hash cache for a batch of virtual file paths, acquiring each lock only
  * once for the entire batch rather than once per file. Prefer this over repeated TryGetShaderFileHash
  * calls when pre-warming the cache for a known set of files.
@@ -1613,6 +1700,7 @@ class FVertexFactoryTypeDependency;
 extern RENDERCORE_API void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderTypeDependency> ShaderTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	FString& OutKeyString,
 	bool bIncludeSourceHashes = true);
 
@@ -1621,6 +1709,7 @@ extern RENDERCORE_API void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderPipelineTypeDependency> ShaderPipelineTypeDependencies,
 	TConstArrayView<FVertexFactoryTypeDependency> VertexFactoryTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	FString& OutKeyString,
 	bool bIncludeSourceHashes = true);
 extern RENDERCORE_API void AppendShaderDependencies(
@@ -1629,6 +1718,7 @@ extern RENDERCORE_API void AppendShaderDependencies(
 	TConstArrayView<FShaderPipelineTypeDependency> ShaderPipelineTypeDependencies,
 	TConstArrayView<FVertexFactoryTypeDependency> VertexFactoryTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	bool bIncludeSourceHashes = true);
 #endif // WITH_EDITOR
 

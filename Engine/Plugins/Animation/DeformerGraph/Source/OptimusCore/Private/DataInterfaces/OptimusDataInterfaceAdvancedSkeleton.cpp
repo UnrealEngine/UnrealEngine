@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OptimusDataInterfaceAdvancedSkeleton.h"
 
@@ -181,7 +182,7 @@ void UOptimusAdvancedSkeletonDataInterface::PostEditChangeChainProperty(FPropert
 	
 	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
 	{
-		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeBufferArray, InnerArray));
+		const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(FOptimusAnimAttributeBufferArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusAnimAttributeBufferArray, InnerArray)));
 		
 		bool bHasAttributeIdChanged =
 			(PropertyName == GET_MEMBER_NAME_CHECKED(FOptimusAnimAttributeBufferDescription, Name)) ||
@@ -232,7 +233,7 @@ void UOptimusAdvancedSkeletonDataInterface::PostEditChangeChainProperty(FPropert
 		{
 			if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeBufferArray, InnerArray))
 			{
-				const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeBufferArray, InnerArray));
+				const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(FOptimusAnimAttributeBufferArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusAnimAttributeBufferArray, InnerArray)));
 				FOptimusAnimAttributeBufferDescription& Attribute = AttributeBufferArray[ChangedIndex];
 			
 				// Default to a float attribute
@@ -244,7 +245,7 @@ void UOptimusAdvancedSkeletonDataInterface::PostEditChangeChainProperty(FPropert
 		{
 			if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeBufferArray, InnerArray))
 			{	
-				const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_STRING_CHECKED(FOptimusAnimAttributeBufferArray, InnerArray));
+				const int32 ChangedIndex = PropertyChangedEvent.GetArrayIndex(FOptimusAnimAttributeBufferArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusAnimAttributeBufferArray, InnerArray)));
 				FOptimusAnimAttributeBufferDescription& Attribute = AttributeBufferArray[ChangedIndex];
 			
 				Attribute.Name = GetUnusedAttributeName(ChangedIndex, Attribute.Name);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RHIClearTextureTests.h"
 #include "RHITestsCommon.h"
@@ -594,7 +595,7 @@ TShaderRef<FTestTextureToAtlasBase> FTestTextureToAtlasBase::SelectShader(FGloba
 static void DrawTextureTo2DAtlas(FRHICommandListImmediate& RHICmdList, FRHITexture* SourceTexture, FRHIShaderResourceView* SourceSRV, FRHITexture* DestTexture, FRHIUnorderedAccessView* DestTextureUAV, FRHIVertexDeclaration* VertexDeclarationRHI)
 {
 	CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT("Test_ClearTexture_DrawTextureTo2DAtlas", FColor::Magenta);
-	TShaderRef<FTestTextureToAtlasBase> ComputeShader = FTestTextureToAtlasBase::SelectShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), SourceTexture->GetDesc().Dimension, SourceTexture->GetDesc().Format);
+	TShaderRef<FTestTextureToAtlasBase> ComputeShader = FTestTextureToAtlasBase::SelectShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), SourceTexture->GetDesc().Dimension, SourceTexture->GetDesc().Format);
 	
 	uint32 SourceNumMips = SourceTexture->GetDesc().NumMips;
 	uint32 SourceMipBias = SourceNumMips > 1 ? 0 : FMath::FloorLog2(SourceTexture->GetDesc().Extent.X);
@@ -780,7 +781,7 @@ static void DrawColoredQuad(FRHICommandListImmediate& RHICmdList, FRHIVertexDecl
 
 	CLEAR_TEST_SCOPED_NAMED_EVENT_F(TEXT("DrawColoredQuad - %s"), FColor::Magenta, *GetTextureName(Desc));
 
-	TShaderRef<FSimpleDrawPSBase> PixelShader = FSimpleDrawPSBase::SelectShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), Desc.Format);
+	TShaderRef<FSimpleDrawPSBase> PixelShader = FSimpleDrawPSBase::SelectShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), Desc.Format);
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
@@ -792,12 +793,12 @@ static void DrawColoredQuad(FRHICommandListImmediate& RHICmdList, FRHIVertexDecl
 	// Do not deal with texture arrays of volume textures
 	check((Desc.Depth == 1) || (Desc.ArraySize == 1));
 
-	TOptionalShaderMapRef<FWriteToSliceVS> VertexShaderVolume(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-	TShaderMapRef<FSimpleDrawVS> VertexShaderSimple(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TOptionalShaderMapRef<FWriteToSliceVS> VertexShaderVolume(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	TShaderMapRef<FSimpleDrawVS> VertexShaderSimple(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	if (bAllSlicesInRTV)
 	{
-		TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 		GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GScreenVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderVolume.GetVertexShader();

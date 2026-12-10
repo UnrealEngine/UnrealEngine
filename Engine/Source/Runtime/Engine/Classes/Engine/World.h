@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,7 +24,6 @@
 #include "Engine/LatentActionManager.h"
 #include "Physics/PhysicsQueryHandler.h"
 #include "Physics/PhysicsInterfaceDeclares.h"
-#include "Particles/WorldPSCPool.h"
 #include "Containers/SortedMap.h"
 #include "AudioDeviceHandle.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -1117,6 +1117,9 @@ public:
 	/** Whether the world is currently in a BlockTillLevelStreamingCompleted() call */
 	bool GetIsInBlockTillLevelStreamingCompleted() const { return IsInBlockTillLevelStreamingCompleted > 0; }
 
+	/** Whether the world is currently in an UpdateLevelStreaming() call. Callers that may run from within a streaming update (e.g. delegates fired during AddToWorld) can use this to avoid re-entering it. */
+	bool GetIsInUpdateLevelStreaming() const { return IsInUpdateLevelStreaming > 0; }
+
 	/** Returns BlockTillLevelStreamingCompletedEpoch. */
 	int32 GetBlockTillLevelStreamingCompletedEpoch() const { return BlockTillLevelStreamingCompletedEpoch; }
 
@@ -1210,10 +1213,6 @@ public:
 
 	/** Sets the demo net driver for this world. */
 	void SetDemoNetDriver(UDemoNetDriver* const InDemoNetDriver) { DemoNetDriver = InDemoNetDriver; }
-
-	/** Particle event manager **/
-	UPROPERTY()
-	TObjectPtr<class AParticleEventManager>				MyParticleEventManager;
 
 private:
 	/** DefaultPhysicsVolume used for whole game **/
@@ -1412,6 +1411,9 @@ private:
 	
 	/** Whether the world is currently in a BlockTillLevelStreamingCompleted() call */
 	uint32 IsInBlockTillLevelStreamingCompleted;
+
+	/** Whether the world is currently in an UpdateLevelStreaming() call */
+	uint32 IsInUpdateLevelStreaming;
 
 	/** Epoch updated every time BlockTillLevelStreamingCompleted() is called. */
 	int32 BlockTillLevelStreamingCompletedEpoch;
@@ -4464,14 +4466,8 @@ public:
 	/** If the specified package contains a redirector to a UWorld, that UWorld is returned. Otherwise, nullptr is returned. */
 	static UE_API UWorld* FollowWorldRedirectorInPackage(UPackage* Package, UObjectRedirector** OptionalOutRedirector = nullptr);
 
-	inline FWorldPSCPool& GetPSCPool() { return PSCPool; }
-
 	private:
 
-	UPROPERTY()
-	FWorldPSCPool PSCPool;
-
-	//PSC Pooling END
 	FWorldSubsystemCollection SubsystemCollection;
 
 	TOptional<UE::FTimeout> AddToWorldTimeout;

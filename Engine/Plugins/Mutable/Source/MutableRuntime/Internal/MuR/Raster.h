@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,7 +20,7 @@ namespace UE::Mutable::Private
 		//! Raster coordinates of the vertex in image space.
 		float x,y;
 
-		//! Extra channels to interpolate accross de triangles.
+		//! Extra channels to interpolate across the triangles.
 		float interpolators[NUM_INTERPOLATORS];
 	};
 

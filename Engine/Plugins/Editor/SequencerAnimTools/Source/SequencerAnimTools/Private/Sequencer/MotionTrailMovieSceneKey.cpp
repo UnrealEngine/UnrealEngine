@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MotionTrailMovieSceneKey.h"
 #include "Channels/MovieSceneChannelData.h"
@@ -11,6 +12,7 @@
 #include "Engine/Engine.h"
 #include "ISequencer.h"
 #include "CanvasTypes.h"
+#include "GlobalRenderResources.h"
 #include "MovieSceneSection.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
@@ -52,8 +54,8 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 	const bool bHitTesting = PDI && PDI->IsHitTesting();
 	float KeySize = UMotionTrailToolOptions::GetTrailOptions()->KeySize;
 	TOptional<FVector> LastPoint;
+	FFrameNumber LastKeyFrame;
 	const float TrailThickness = UMotionTrailToolOptions::GetTrailOptions()->TrailThickness;
-	const FLinearColor TrailColor = UMotionTrailToolOptions::GetTrailOptions()->DefaultColor;
 	//hack for PDI->DrawPoint not scaling perspective keys see FViewElementPDI::DrawPoint
 	const bool bIsPerspective = (View->ViewMatrices.GetViewToClip().M[3][3] < 1.0f) ? true : false;
 	if (bIsPerspective)
@@ -70,37 +72,103 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 			const FTransform Transform = FrameKeyPair.Value->Transform * OffsetTransform * ParentSpaceTransform;
 			if (bTrailsIsEvaluating)
 			{
+				// Each key-to-key line keeps the trail style's color at its start key.
 				if (LastPoint.IsSet())
 				{
 					const FVector CurPoint = Transform.GetLocation();
-					PDI->DrawLine(LastPoint.GetValue(), CurPoint, TrailColor, SDPG_Foreground, TrailThickness);
+					PDI->DrawLine(LastPoint.GetValue(), CurPoint, OwningTrail->GetEvaluatingSegmentColor(LastKeyFrame), SDPG_Foreground, TrailThickness);
 					LastPoint = CurPoint;
 				}
 				else
 				{
 					LastPoint = Transform.GetLocation();
 				}
+				LastKeyFrame = FrameKeyPair.Value->FrameNumber;
 			}
 
 
+			// Visible keys are drawn as circles in DrawHUD, on top of the trail; this pass only emits the click target.
 			if (bHitTesting)
 			{
 				PDI->SetHitProxy(new HMotionTrailMovieSceneKeyProxy(Guid, Transform, FrameKeyPair.Value.Get()));
-			}
-
-			PDI->DrawPoint(Transform.GetLocation(), KeyColor, KeySize, SDPG_MAX);
-
-			if (bHitTesting)
-			{
+				PDI->DrawPoint(Transform.GetLocation(), KeyColor, KeySize, SDPG_MAX);
 				PDI->SetHitProxy(nullptr);
 			}
 		}
 	}
 }
 
+namespace MotionTrailKeyPrivate
+{
+	/** Unit circle rim points, built once. */
+	static const TArray<FVector2D>& GetUnitCircle()
+	{
+		static const TArray<FVector2D> UnitCircle = []()
+		{
+			constexpr int32 NumSegments = 16;
+			TArray<FVector2D> Points;
+			Points.Reserve(NumSegments);
+			for (int32 Index = 0; Index < NumSegments; ++Index)
+			{
+				const double Angle = UE_TWO_PI * static_cast<double>(Index) / static_cast<double>(NumSegments);
+				Points.Add(FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)));
+			}
+			return Points;
+		}();
+		return UnitCircle;
+	}
+
+	/** Triangle scratch reused across DrawHUD calls (game thread only). */
+	static TArray<FCanvasUVTri> KeyTriangles;
+}
+
 void FMotionTraiMovieScenelKeyTool::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 {
-	return;	
+	const UMotionTrailToolOptions* Options = UMotionTrailToolOptions::GetTrailOptions();
+	if (!Options || !Options->bShowKeys || !View || !Canvas || !OwningTrail)
+	{
+		return;
+	}
+
+	const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
+	const FTrailScreenSpaceTransform ScreenSpaceTransform(View, Canvas->GetDPIScale());
+	const double Radius = FMath::Max(static_cast<double>(Options->KeySize) * 0.5, 1.0);
+	const TArray<FVector2D>& UnitCircle = MotionTrailKeyPrivate::GetUnitCircle();
+	const int32 NumSegments = UnitCircle.Num();
+
+	// One filled circle per visible key, all batched into a single triangle item.
+	TArray<FCanvasUVTri>& Triangles = MotionTrailKeyPrivate::KeyTriangles;
+	Triangles.Reset();
+	for (const TPair<FFrameNumber, TUniquePtr<FTrailKeyInfo>>& FrameKeyPair : Keys.Keys)
+	{
+		if (!CachedViewFrameRange.Contains(FrameKeyPair.Value->FrameNumber))
+		{
+			continue;
+		}
+		const FVector Location = (FrameKeyPair.Value->Transform * ParentSpaceTransform).GetLocation();
+		const TOptional<FVector2D> Center = ScreenSpaceTransform.ProjectPoint(Location);
+		if (!Center.IsSet())
+		{
+			continue;
+		}
+
+		const FLinearColor KeyColor = CachedSelection.Contains(FrameKeyPair.Value.Get()) ? Options->SelectedKeyColor : Options->KeyColor;
+		for (int32 Index = 0; Index < NumSegments; ++Index)
+		{
+			FCanvasUVTri& Triangle = Triangles.AddDefaulted_GetRef();
+			Triangle.V0_Pos = *Center;
+			Triangle.V1_Pos = *Center + UnitCircle[Index] * Radius;
+			Triangle.V2_Pos = *Center + UnitCircle[(Index + 1) % NumSegments] * Radius;
+			Triangle.V0_UV = Triangle.V1_UV = Triangle.V2_UV = FVector2D::ZeroVector;
+			Triangle.V0_Color = Triangle.V1_Color = Triangle.V2_Color = KeyColor;
+		}
+	}
+
+	if (!Triangles.IsEmpty())
+	{
+		FCanvasTriangleItem TriangleItem(Triangles, GWhiteTexture);
+		Canvas->DrawItem(TriangleItem);
+	}
 }
 
 bool FMotionTraiMovieScenelKeyTool::IsSelected(FVector& OutVectorPosition, FQuat& OutRotation) const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LODActorBase.cpp: Static mesh actor base class implementation.
@@ -1343,7 +1344,7 @@ void ALODActor::OnCVarsChanged()
 	{
 		CachedMaximumAllowedHLODLevel = MaximumAllowedHLODLevel;
 
-		for (ALODActor* Actor : TObjectRange<ALODActor>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (ALODActor* Actor : TObjectRange<ALODActor>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			Actor->UpdateRegistrationToMatchMaximumLODLevel();
 		}
@@ -1378,7 +1379,7 @@ void ALODActor::OnCVarsChanged()
 	{
 		CachedDistances = HLODDistances;
 		const int32 NumDistances = CachedDistances.Num();
-		for (ALODActor* Actor : TObjectRange<ALODActor>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (ALODActor* Actor : TObjectRange<ALODActor>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			Actor->UpdateOverrideTransitionDistance();
 		}

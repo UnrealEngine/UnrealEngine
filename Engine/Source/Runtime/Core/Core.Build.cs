@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using System;
@@ -157,6 +158,7 @@ public class Core : ModuleRules
 			if (Target.Platform == UnrealTargetPlatform.VisionOS)
 			{
 				PublicFrameworks.Add("CoreMotion");
+				PrivateIncludePathModuleNames.Add("MarketplaceKit");
 			}
 
 			if (Target.bCompileAgainstApplicationCore)
@@ -332,8 +334,9 @@ public class Core : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			// WindowsMemoryTrace.cpp uses Detours in all non-shipping builds. bEnableInstrumentation is used by
-			// RaceDetectorWindows.cpp, and is allowed in Shipping builds.
+			// WindowsMemoryTrace.cpp uses Detours in
+			// all non-shipping builds. bEnableInstrumentation is used by
+			// RaceDetectorWindows.cpp and WindowsPlatformProcess.cpp and is allowed in Shipping builds.
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.WindowsPlatform.bEnableInstrumentation)
 			{
 				PrivateDependencyModuleNames.Add("Detours");

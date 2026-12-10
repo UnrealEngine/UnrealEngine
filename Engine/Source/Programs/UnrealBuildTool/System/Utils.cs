@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -14,6 +15,7 @@ using System.Xml.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -477,6 +479,10 @@ namespace UnrealBuildTool
 			string ErrorOutput = "";
 			using (Process LocalProcess = Process.Start(StartInfo)!)
 			{
+				// Nothing is written to the process: close its standard input so a tool that reads it (clang -cc1 with an option it
+				// does not know, which then compiles standard input) sees end of file instead of waiting for input forever
+				LocalProcess.StandardInput.Close();
+
 				StreamReader OutputReader = LocalProcess.StandardOutput;
 				// trim off any extraneous new lines, helpful for those one-line outputs
 				FullOutput = OutputReader.ReadToEnd().Trim();
@@ -1108,7 +1114,7 @@ namespace UnrealBuildTool
 		{
 			foreach (FileReference ScriptFile in ScriptFiles)
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent(ScriptFile.GetFileName());
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan(ScriptFile.GetFileName());
 
 				ProcessStartInfo StartInfo = new ProcessStartInfo();
 				StartInfo.FileName = BuildHostPlatform.Current.Shell.FullName;
@@ -1131,7 +1137,7 @@ namespace UnrealBuildTool
 
 			if (ScriptFiles.Length > 0)
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("ResetCachedInfo");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("ResetCachedInfo");
 
 				// We have to invalidate all cached file info after running the scripts, because we don't know what may have changed.
 				DirectoryItem.ResetAllCachedInfo_SLOW();
@@ -1539,7 +1545,7 @@ namespace UnrealBuildTool
 			if (!FileItem.Exists)
 			{
 				DirectoryReference.CreateDirectory(Location.Directory);
-				FileReference.WriteAllText(Location, Contents, GetEncodingForString(Contents));
+				FileReference.WriteAllText(Location, Contents);
 				FileItem.ResetCachedInfo();
 
 				RecordWriteFileIfChanged(FileItem.Location, bNew: true, bChanged: true, Logger);
@@ -1561,7 +1567,7 @@ namespace UnrealBuildTool
 						Logger.LogWarning("Unable to rename {FileItem} to {BackupFile}", FileItem, BackupFile);
 						Logger.LogDebug(Ex, "{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
 					}
-					FileReference.WriteAllText(Location, Contents, GetEncodingForString(Contents));
+					FileReference.WriteAllText(Location, Contents);
 					FileItem.ResetCachedInfo();
 
 					RecordWriteFileIfChanged(FileItem.Location, bNew: false, bChanged: true, Logger);
@@ -1595,20 +1601,6 @@ namespace UnrealBuildTool
 		{
 			string Contents = String.Join(Environment.NewLine, ContentLines);
 			WriteFileIfChanged(FileItem, Contents, Comparison, Logger);
-		}
-
-		/// <summary>
-		/// Determines the appropriate encoding for a string: either ASCII or UTF-8.
-		/// If the string length is equivalent to the encoded length, then no non-ASCII characters were present in the string.
-		/// Don't write BOM as it messes with clang when loading response files.
-		/// </summary>
-		/// <param name="Str">The string to test.</param>
-		/// <returns>Either System.Text.Encoding.ASCII or System.Text.Encoding.UTF8, depending on whether or not the string contains non-ASCII characters.</returns>
-		private static Encoding GetEncodingForString(string Str)
-		{
-			// If the string length is equivalent to the encoded length, then no non-ASCII characters were present in the string.
-			// Don't write BOM as it messes with clang when loading response files.
-			return (Encoding.UTF8.GetByteCount(Str) != Str.Length) ? new UTF8Encoding(false) : Encoding.ASCII;
 		}
 
 		/// <summary>

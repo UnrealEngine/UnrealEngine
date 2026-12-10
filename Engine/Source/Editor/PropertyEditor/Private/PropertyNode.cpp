@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PropertyNode.h"
 #include "Components/ActorComponent.h"
@@ -2647,6 +2648,30 @@ bool FPropertyNode::GetDiffersFromDefaultForObject( FPropertyItemValueDataTracke
 }
 
 /**
+ * Walks up the property node tree to find the first property directly owned by
+ * a UClass (rather than a UStruct). For properties nested inside struct
+ * hierarchies (e.g. fields inside a TInstancedStruct), the immediate property
+ * is owned by the struct; this traversal finds the containing class member.
+ *
+ * Used by GetDiffersFromDefault and GetDefaultValueAsString to detect BP-only
+ * properties whose offsets exceed the native archetype's PropertiesSize.
+ *
+ * @return The first class-owned FProperty in the ancestor chain, or nullptr.
+ */
+static const FProperty* FindClassOwnerProperty(const FPropertyNode* Node)
+{
+	for (; Node != nullptr; Node = Node->GetParentNode())
+	{
+		const FProperty* Property = Node->GetProperty();
+		if (Property != nullptr && Property->GetOwner<UClass>() != nullptr)
+		{
+			return Property;
+		}
+	}
+	return nullptr;
+}
+
+/**
  * If there is a property, sees if it matches.  Otherwise sees if the entire parent structure matches
  */
 bool FPropertyNode::GetDiffersFromDefault()
@@ -2694,11 +2719,32 @@ bool FPropertyNode::GetDiffersFromDefault()
 				const uint8* PropertyDefaultBaseAddress;
 
 				const UObject* TopLevelObject = (TopLevelObjectNode && Index < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(Index) : nullptr;
+				bool bUseArchetypeForDefault = false;
+				UObject* ObjectArchetype = nullptr;
+
 				if (TopLevelObject)
 				{
-					UObject* ObjectArchetype = FPropertyNode::GetArchetype(TopLevelObject);
+					ObjectArchetype = FPropertyNode::GetArchetype(TopLevelObject);
 					check(ObjectArchetype);
 
+					bUseArchetypeForDefault = true;
+
+					// When the archetype is a different class (e.g. native CDO for a BP variable),
+					// BP-only properties have offsets beyond the archetype's PropertiesSize.
+					// Applying those offsets reads out-of-bounds memory. Find the class-owned
+					// property and verify it fits using IsInContainer().
+					if (ObjectArchetype->GetClass() != TopLevelObject->GetClass())
+					{
+						const FProperty* ClassOwnerProperty = FindClassOwnerProperty(this);
+						if (ClassOwnerProperty && !ClassOwnerProperty->IsInContainer(ObjectArchetype->GetClass()))
+						{
+							bUseArchetypeForDefault = false;
+						}
+					}
+				}
+
+				if (bUseArchetypeForDefault)
+				{
 					PropertyDefaultAddress = GetValueAddress(StructNode->GetValueAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
 					PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(StructNode->GetValueBaseAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
 				}
@@ -2869,11 +2915,32 @@ FString FPropertyNode::GetDefaultValueAsString(bool bUseDisplayName)
 			const uint8* PropertyDefaultBaseAddress;
 
 			const UObject* TopLevelObject = (TopLevelObjectNode && StructIndex < TopLevelObjectNode->GetNumObjects()) ? TopLevelObjectNode->GetUObject(StructIndex) : nullptr;
+			bool bUseArchetypeForDefault = false;
+			UObject* ObjectArchetype = nullptr;
+
 			if (TopLevelObject)
 			{
-				UObject* ObjectArchetype = FPropertyNode::GetArchetype(TopLevelObject);
+				ObjectArchetype = FPropertyNode::GetArchetype(TopLevelObject);
 				check(ObjectArchetype);
 
+				bUseArchetypeForDefault = true;
+
+				// When the archetype is a different class (e.g. native CDO for a BP variable),
+				// BP-only properties have offsets beyond the archetype's PropertiesSize.
+				// Applying those offsets reads out-of-bounds memory. Verify the property fits
+				// using IsInContainer(), matching the pattern in HasDefaultValue().
+				if (ObjectArchetype->GetClass() != TopLevelObject->GetClass())
+				{
+					const FProperty* ClassOwnerProperty = FindClassOwnerProperty(this);
+					if (ClassOwnerProperty && !ClassOwnerProperty->IsInContainer(ObjectArchetype->GetClass()))
+					{
+						bUseArchetypeForDefault = false;
+					}
+				}
+			}
+
+			if (bUseArchetypeForDefault)
+			{
 				PropertyDefaultAddress = GetValueAddress(StructNode->GetValueAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
 				PropertyDefaultBaseAddress = BaseNode->GetValueBaseAddress(StructNode->GetValueBaseAddressFromObject(ObjectArchetype), bIsSparse, /*bIsStruct=*/true);
 			}

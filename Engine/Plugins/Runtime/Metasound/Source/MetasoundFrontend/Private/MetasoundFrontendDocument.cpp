@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetasoundFrontendDocument.h"
 
@@ -6,6 +7,7 @@
 #include "Algo/ForEach.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
+#include "Analysis/MetasoundFrontendAnalyzerAddress.h"
 #include "CoreGlobals.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Logging/LogMacros.h"
@@ -40,6 +42,24 @@ namespace Metasound
 			TEXT("If true, node references to native classes that share a version number will attempt to auto-update if the interface is different, which results in slower graph load times.\n")
 			TEXT("0: Don't auto-update native classes of the same version with interface discrepancies, !0: Auto-update native classes of the same version with interface discrepancies (default)"),
 			ECVF_Default);
+
+#if WITH_EDITOR
+		static bool bShowExperimentalNodesCVar = false;
+		FAutoConsoleVariableRef CVarShowExperimentalNodes(
+			TEXT("au.MetaSound.Editor.ShowExperimentalNodes"),
+			bShowExperimentalNodesCVar,
+			TEXT("Offer node classes flagged Experimental in the add menus, editor scripting search and the builder. Nodes already in a graph are unaffected."),
+			ECVF_Default);
+
+		bool IsNodeClassOffered(EMetasoundFrontendClassAccessFlags InAccessFlags)
+		{
+			if (EnumHasAnyFlags(InAccessFlags, EMetasoundFrontendClassAccessFlags::Hidden))
+			{
+				return false;
+			}
+			return bShowExperimentalNodesCVar || !EnumHasAnyFlags(InAccessFlags, EMetasoundFrontendClassAccessFlags::Experimental);
+		}
+#endif // WITH_EDITOR
 
 		namespace DocumentPrivate
 		{
@@ -133,6 +153,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				default:
 					return EVertexAccessType::Reference;
 			}
+		}
+
+		const FString& GetInvalidMemberNameCharacters()
+		{
+			auto MakeString = []()
+			{
+				FString Str = TEXT("\"',\n\r\t");
+				Str += METASOUND_ANALYZER_PATH_SEPARATOR;
+				return Str;
+			};
+
+			// Parameter names do not support analyzer path separator, but do support
+			// spaces (to be as consistent as possible with other systems such as Blueprint)
+			static FString InvalidChars = MakeString();
+			return InvalidChars;
 		}
 	} // namespace Frontend
 
@@ -306,6 +341,12 @@ FString LexToString(const EMetasoundFrontendClassAccessFlags& InFlags)
 
 		case EMetasoundFrontendClassAccessFlags::Referenceable:
 			return TEXT("Referenceable");
+
+		case EMetasoundFrontendClassAccessFlags::Experimental:
+			return TEXT("Experimental");
+
+		case EMetasoundFrontendClassAccessFlags::Hidden:
+			return TEXT("Hidden");
 
 		default:
 			return TEXT("Unset");

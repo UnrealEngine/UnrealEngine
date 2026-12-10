@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,8 +26,6 @@ public:
 protected:
 	/** Check whether or not the currently inputted profile name is not used by any other profile in the mesh */
 	void UpdateNameRestriction();
-	/** Renaming any profile data stored on a per-lod basis */
-	void RenameProfile();
 
 	/** Name of the currently customization profile, last time it was retrieved */
 	FName LastKnownProfileName;
@@ -53,7 +52,13 @@ protected:
 
 	/** Checks to see if this profile in the skeletal mesh is currently marked to be loaded by default */
 	bool IsProfileMarkedAsDefault() const;
-	
+
+	/**
+	 * False while a modeling tool holding a per-profile working copy is editing this mesh, so the
+	 * details panel locks all profile editing (name, defaults, reimport/remove) and defers it to the tool.
+	 */
+	bool CanEditProfile() const;
+
 	/** Weak-ptr to the currently customized profile's outer Skeletal Mesh */
 	TWeakObjectPtr<USkeletalMesh> WeakSkeletalMesh;
 

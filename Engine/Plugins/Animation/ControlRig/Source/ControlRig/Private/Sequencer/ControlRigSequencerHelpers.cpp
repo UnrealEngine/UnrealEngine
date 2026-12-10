@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Sequencer/ControlRigSequencerHelpers.h"
 #include "ControlRig.h"
 #include "Rigs/RigHierarchyElements.h"
@@ -16,31 +17,70 @@ TPair<const FChannelMapInfo*, int32> FControlRigSequencerHelpers::GetInfoAndNumF
 	const UMovieSceneControlRigParameterSection* InSection)
 {
 	const FRigControlElement* ControlElement = InControlRig ? InControlRig->FindControl(InControlName) : nullptr;
-	auto GetNumFloatChannels = [](const ERigControlType& InControlType)
+
+	// TransformNoScale shares the transform parameter array with Transform and EulerTransform, so the parameter's
+	// name does not carry the count. The channel proxy holds the scale curves only when it was built for a control
+	// type that keys scale.
+	const auto GetNumTransformFloatChannelsInSection = [InSection, &InControlName]() -> int32
+	{
+		const FChannelMapInfo* ChannelInfo = InSection->ControlChannelMap.Find(InControlName);
+		const FTransformParameterNameAndCurves* Parameter =
+			InSection->GetTransformParameterNamesAndCurves().FindByPredicate(
+				[&InControlName](const FTransformParameterNameAndCurves& InParameter)
+				{
+					return InParameter.ParameterName == InControlName;
+				});
+
+		if (!ChannelInfo || !Parameter)
+		{
+			return 0;
+		}
+
+		// The scale curves follow the three translation curves and the three rotation curves.
+		constexpr int32 NumChannelsWithoutScale = 6;
+		constexpr int32 NumChannelsWithScale = 9;
+
+		const int32 FirstScaleChannelIndex = ChannelInfo->ChannelIndex + NumChannelsWithoutScale;
+		const TArrayView<FMovieSceneFloatChannel*> FloatChannels =
+			InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		const bool bProxyHoldsScaleChannels = FloatChannels.IsValidIndex(FirstScaleChannelIndex) &&
+			FloatChannels[FirstScaleChannelIndex] == &Parameter->Scale[0];
+
+		return bProxyHoldsScaleChannels ? NumChannelsWithScale : NumChannelsWithoutScale;
+	};
+
+	// A type change writes the new type into the hierarchy first and rebuilds the section later. In between,
+	// the hierarchy's type and the section's float channels disagree. Count the channels the section holds,
+	// so the count matches the array the caller slices.
+	const auto GetNumFloatChannelsInSection =
+		[InSection, &InControlName, &GetNumTransformFloatChannelsInSection](const ERigControlType InControlType) -> int32
 	{
 		switch (InControlType)
 		{
 		case ERigControlType::Position:
 		case ERigControlType::Scale:
 		case ERigControlType::Rotator:
-			return 3;
+			return InSection->HasVectorParameter(InControlName) ? 3 : 0;
 		case ERigControlType::TransformNoScale:
-			return 6;
 		case ERigControlType::Transform:
 		case ERigControlType::EulerTransform:
-			return 9;
+			return GetNumTransformFloatChannelsInSection();
 		case ERigControlType::Vector2D:
-			return 2;
+			return InSection->HasVector2DParameter(InControlName) ? 2 : 0;
 		case ERigControlType::Float:
 		case ERigControlType::ScaleFloat:
-			return 1;
+			return InSection->HasScalarParameter(InControlName) ? 1 : 0;
 		default:
 			break;
 		}
 		return 0;
 	};
 
-	const int32 NumFloatChannels = ControlElement ? GetNumFloatChannels(ControlElement->Settings.ControlType) : 0;
+	const bool bCanCountChannels = ControlElement && InSection;
+	const int32 NumFloatChannels = bCanCountChannels
+		? GetNumFloatChannelsInSection(InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement).ControlType)
+		: 0;
+
 	const FChannelMapInfo* ChannelInfo = InSection ? InSection->ControlChannelMap.Find(InControlName) : nullptr;
 
 	return { ChannelInfo, NumFloatChannels };
@@ -89,11 +129,13 @@ TArrayView<FMovieSceneBoolChannel*> FControlRigSequencerHelpers::GetBoolChannels
 	{
 		return EmptyChannelsView;
 	}
-	if (ControlElement->Settings.ControlType == ERigControlType::Bool)
+
+	const FControlSettingsTopology& ControlSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	if (ControlSettings.ControlType == ERigControlType::Bool)
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;
-		if (ChannelInfo == nullptr)
+		if (ChannelInfo == nullptr || ChannelInfo->ChannelTypeName != FMovieSceneBoolChannel::StaticStruct()->GetFName())
 		{
 			return EmptyChannelsView;
 		}
@@ -121,7 +163,8 @@ TArrayView<FMovieSceneByteChannel*> FControlRigSequencerHelpers::GetByteChannels
 	{
 		return EmptyChannelsView;
 	}
-	if (ControlElement->Settings.ControlType == ERigControlType::Integer && ControlElement->Settings.ControlEnum)
+	const FControlSettingsTopology& ControlSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	if (ControlSettings.ControlType == ERigControlType::Integer && ControlSettings.ControlEnum)
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;
@@ -151,7 +194,8 @@ TArrayView<FMovieSceneIntegerChannel*> FControlRigSequencerHelpers::GetIntegerCh
 	{
 		return EmptyChannelsView;
 	}
-	if (ControlElement->Settings.ControlType == ERigControlType::Integer && ControlElement->Settings.ControlEnum == nullptr)
+	const FControlSettingsTopology& ControlSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+	if (ControlSettings.ControlType == ERigControlType::Integer && ControlSettings.ControlEnum == nullptr)
 	{
 		int32 NumChannels = 1;
 		const FChannelMapInfo* ChannelInfo = CRSection ? CRSection->ControlChannelMap.Find(InControlName) : nullptr;

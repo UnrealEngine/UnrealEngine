@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneAnimationMixerTrackEditor.h"
 #include "MixerLinkedAnimTrackProvider.h"
@@ -207,23 +208,14 @@ private:
 		if (Track && Sequencer)
 		{
 			FScopedTransaction Transaction(LOCTEXT("SetAnimMixerTarget", "Set Animation Mixer Target"));
-			Track->Modify();
-			TInstancedStruct<FMovieSceneMixedAnimationTarget> PreviousTarget = Track->MixedAnimationTarget;
-			Track->MixedAnimationTarget = MoveTemp(NewTarget);
-
+			FText Error;
+			if (!AnimMixerEditorBusUtils::SetMixedAnimationTarget(*Track, MoveTemp(NewTarget), Sequencer.Get(), &Error))
 			{
-				FAnimMixerBusValidationResult Result = FAnimMixerBusUtils::ValidateBusTopology(
-					AnimMixerEditorBusUtils::GatherMixerTracksForSameObject(Track, *Sequencer));
-				if (Result.HasErrors())
-				{
-					Transaction.Cancel();
-					Track->MixedAnimationTarget = MoveTemp(PreviousTarget);
-
-					FNotificationInfo Info(FText::FromString(Result.Errors[0]));
-					Info.ExpireDuration = 4.0f;
-					FSlateNotificationManager::Get().AddNotification(Info);
-					return;
-				}
+				Transaction.Cancel();
+				FNotificationInfo Info(Error);
+				Info.ExpireDuration = 4.0f;
+				FSlateNotificationManager::Get().AddNotification(Info);
+				return;
 			}
 
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
@@ -911,10 +903,10 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 
 			NewSection->SetRowIndex(NewRowIndex);
 
-			// Use the FSectionParameter overload to ensure lifecycle events are fired.
+			// Directly call implementation from UMovieSceneTrack to ensure lifecycle events are fired.
 			// The mixer track's OnSectionAddedImpl assigns sections to a layer, which is
 			// required for the section to appear in the UI.
-			static_cast<UMovieSceneTrack*>(MixerTrack)->AddSection(UMovieSceneTrack::FSectionParameter{*NewSection});
+			MixerTrack->UMovieSceneTrack::AddSection(*NewSection);
 
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 		}
@@ -1424,7 +1416,7 @@ void FAnimationMixerTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder
 		LayerFilter.bSkipRootMotionConversion = false;
 		UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
 			MenuBuilder, SequencerPtr, MixerTrack, SkelMeshComp, Skeleton,
-			ObjectBinding, BoundObject, bFilterAssetBySkeleton,
+			ObjectBinding, BoundObject,
 			LayerFilter, // empty filter = whole track
 			// ChildTrackFactory: create bake track as a child track at the end of the mixer
 			[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding]

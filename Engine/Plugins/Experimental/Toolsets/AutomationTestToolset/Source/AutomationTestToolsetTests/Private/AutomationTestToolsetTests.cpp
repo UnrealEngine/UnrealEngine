@@ -1,104 +1,215 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CQTest.h"
 
+#include "AutomationState.h"
 #include "AutomationTestToolset.h"
-#include "AutomationTestToolsetSubsystem.h"
+#include "AutomationTestToolsetTestBridge.h"
 #include "Editor.h"
-#include "ToolsetRegistry/ToolCallAsyncResultString.h"
+#include "Misc/ScopeExit.h"
 
-TEST_CLASS(AutomationTestToolsetTest, "AI.Toolsets.AutomationTestToolset")
+TEST_CLASS(AutomationTestToolsetTest, "AIAssistant.Toolsets.AutomationTestToolset")
 {
-	// ── DiscoverTests ───────────────────────────────────────────────
+	UAutomationTestToolset* Toolset = nullptr;
+	TStrongObjectPtr<UAutomationTestToolsetTestBridge> CompletionListener;
+
+	// Cases below dereference Toolset unchecked: CQTest skips a test body when setup fails.
+	BEFORE_EACH()
+	{
+		Toolset = GEditor->GetEditorSubsystem<UAutomationTestToolset>();
+		ASSERT_THAT(IsNotNull(Toolset));
+		ASSERT_THAT(IsTrue(Toolset->GetAutomationController().IsValid()));
+	}
+
+	// --- DiscoverTests ---
 
 	TEST_METHOD(DiscoverTests_ReturnsAsyncResult)
 	{
-		UToolCallAsyncResultString* Result = UAutomationTestToolset::DiscoverTests();
+		UAsyncFunctionResultBool* Result = Toolset->DiscoverTests();
 		ASSERT_THAT(IsNotNull(Result));
 	}
 
 	TEST_METHOD(DiscoverTests_SecondCallReturnsReadyImmediately)
 	{
 		// First call triggers discovery (or returns ready if already done).
-		UToolCallAsyncResultString* First = UAutomationTestToolset::DiscoverTests();
+		UAsyncFunctionResultBool* First = Toolset->DiscoverTests();
 		ASSERT_THAT(IsNotNull(First));
 
 		// If the first call already completed synchronously, second should be instant.
 		if (First->bIsComplete && First->Error.IsEmpty())
 		{
-			UToolCallAsyncResultString* Second = UAutomationTestToolset::DiscoverTests();
+			UAsyncFunctionResultBool* Second = Toolset->DiscoverTests();
 			ASSERT_THAT(IsNotNull(Second));
 			ASSERT_THAT(IsTrue(Second->bIsComplete));
 			ASSERT_THAT(IsTrue(Second->Error.IsEmpty()));
 		}
 	}
 
-	// ── ListTests ───────────────────────────────────────────────────
-
-	TEST_METHOD(ListTests_ReturnsJsonWithTestsArray)
+	TEST_METHOD(DiscoverTests_ReentrantCallCompletes)
 	{
-		const FString Result = UAutomationTestToolset::ListTests();
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"tests\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"total\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"returned\""))));
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Toolset;
+
+		TStrongObjectPtr<UAsyncFunctionResultBool> FirstDiscoveryResult(Toolset->DiscoverTests(true));
+		FirstDiscoveryResult->OnCompleted.AddDynamic(CompletionListener.Get(), &UAutomationTestToolsetTestBridge::ChainDiscovery);
+
+		CompletionListener->CompleteDiscovery();
+		ASSERT_THAT(IsNotNull(CompletionListener->ChainedDiscoveryResult));
+
+		CompletionListener->CompleteDiscovery();
+		ASSERT_THAT(IsTrue(CompletionListener->ChainedDiscoveryResult->bIsComplete));
+	}
+
+	TEST_METHOD(DiscoverTests_ReentrantSupersedingCallCompletes)
+	{
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Toolset;
+
+		TStrongObjectPtr<UAsyncFunctionResultBool> FirstDiscoveryResult(Toolset->DiscoverTests(true));
+		FirstDiscoveryResult->OnCompleted.AddDynamic(CompletionListener.Get(), &UAutomationTestToolsetTestBridge::ChainDiscovery);
+		TStrongObjectPtr<UAsyncFunctionResultBool> SupersedingDiscoveryResult(Toolset->DiscoverTests(true));
+		ASSERT_THAT(IsNotNull(CompletionListener->ChainedDiscoveryResult));
+		ASSERT_THAT(IsTrue(SupersedingDiscoveryResult->bIsComplete));
+
+		CompletionListener->CompleteDiscovery();
+		ASSERT_THAT(IsTrue(CompletionListener->ChainedDiscoveryResult->bIsComplete));
+	}
+
+	// --- ListTests ---
+
+	TEST_METHOD(ListTests_ReturnsMatchingTests)
+	{
+		// Total counts every match; Returned is that count capped at Limit, which
+		// defaults to 200.
+		const FAutomationTestListResult Result = Toolset->ListTests();
+		ASSERT_THAT(AreEqual(FMath::Min(Result.Total, 200), Result.Returned));
 	}
 
 	TEST_METHOD(ListTests_NameFilterReducesResults)
 	{
-		const FString AllTests = UAutomationTestToolset::ListTests(TEXT(""), TEXT(""), 0);
-		const FString Filtered = UAutomationTestToolset::ListTests(TEXT("AutomationTestToolset"), TEXT(""), 0);
+		const FAutomationTestListResult AllTests = Toolset->ListTests(TEXT(""), TEXT(""), 0);
+		const FAutomationTestListResult Filtered = Toolset->ListTests(TEXT("AutomationTestToolset"), TEXT(""), 0);
 
 		// Filtered should have fewer or equal matches.
-		ASSERT_THAT(IsTrue(Filtered.Len() <= AllTests.Len()));
+		ASSERT_THAT(IsTrue(Filtered.Total <= AllTests.Total));
 	}
 
 	TEST_METHOD(ListTests_LimitCapsResults)
 	{
-		const FString Result = UAutomationTestToolset::ListTests(TEXT(""), TEXT(""), 2);
-		// The "returned" count should be at most 2.
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"returned\": 2")) || Result.Contains(TEXT("\"returned\": 1")) || Result.Contains(TEXT("\"returned\": 0"))));
+		// Establish that there are more matches than the limit first, otherwise an
+		// exact Returned of 2 would be indistinguishable from "only 2 tests exist".
+		const FAutomationTestListResult Result = Toolset->ListTests(TEXT(""), TEXT(""), 2);
+		ASSERT_THAT(IsTrue(Result.Total > 2));
+		ASSERT_THAT(AreEqual(2, Result.Returned));
 	}
 
-	// ── GetTestStatus ───────────────────────────────────────────────
+	// --- GetTestStatus ---
 
-	TEST_METHOD(GetTestStatus_ReturnsJsonWithState)
+	TEST_METHOD(GetTestStatus_ReturnsState)
 	{
-		const FString Result = UAutomationTestToolset::GetTestStatus();
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"state\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"numEnabled\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"numComplete\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"numPassed\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"numFailed\""))));
+		const FAutomationControllerStatus Result = Toolset->GetTestStatus();
+		ASSERT_THAT(IsTrue(!Result.State.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.NumComplete <= Result.NumEnabled));
 	}
 
-	// ── GetTestResults ──────────────────────────────────────────────
+	// --- GetTestResults ---
 
-	TEST_METHOD(GetTestResults_ReturnsJsonWithTestsArray)
+	TEST_METHOD(GetTestResults_SummaryCountsMatchEntryStates)
 	{
-		const FString Result = UAutomationTestToolset::GetTestResults();
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"tests\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"passed\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"failed\""))));
-		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"total\""))));
+		const FAutomationTestRunResults Result = Toolset->GetTestResults();
+
+		// The summary counters are accumulated separately from the per-test entries, so
+		// re-derive them here to catch a mis-mapped state. NotRun and InProcess fall into
+		// no bucket, hence the sum is <= Total rather than equal to it.
+		int32 Passed = 0;
+		int32 Failed = 0;
+		int32 Skipped = 0;
+		for (const FAutomationTestResultEntry& Entry : Result.Tests)
+		{
+			ASSERT_THAT(IsTrue(!Entry.Name.IsEmpty()));
+
+			switch (Entry.State)
+			{
+			case EAutomationState::Success: Passed++;  break;
+			case EAutomationState::Fail:    Failed++;  break;
+			case EAutomationState::Skipped: Skipped++; break;
+			default: break;
+			}
+		}
+
+		ASSERT_THAT(AreEqual(Passed, Result.Passed));
+		ASSERT_THAT(AreEqual(Failed, Result.Failed));
+		ASSERT_THAT(AreEqual(Skipped, Result.Skipped));
+		ASSERT_THAT(IsTrue(Passed + Failed + Skipped <= Result.Total));
 	}
 
-	// ── RunTests ────────────────────────────────────────────────────
+	// --- RunTests ---
 
 	TEST_METHOD(RunTests_EmptyArrayReturnsError)
 	{
-		UToolCallAsyncResultString* Result = UAutomationTestToolset::RunTests({});
+		UToolCallAsyncResultAutomationTestRun* Result = Toolset->RunTests({});
 		ASSERT_THAT(IsNotNull(Result));
 		ASSERT_THAT(IsTrue(Result->bIsComplete));
 		ASSERT_THAT(IsTrue(!Result->Error.IsEmpty()));
 	}
 
-	// ── Subsystem ───────────────────────────────────────────────────
-
-	TEST_METHOD(Subsystem_IsAvailable)
+	TEST_METHOD(RunTests_ReentrantCompletionPreservesChainedRun)
 	{
-		UAutomationTestToolsetSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAutomationTestToolsetSubsystem>();
-		ASSERT_THAT(IsNotNull(Subsystem));
-		ASSERT_THAT(IsTrue(Subsystem->GetAutomationController().IsValid()));
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Toolset;
+
+		TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> FirstRunResult(CompletionListener->SetPendingTestRun());
+		FirstRunResult->OnCompleted.AddDynamic(CompletionListener.Get(), &UAutomationTestToolsetTestBridge::ChainTestRun);
+
+		CompletionListener->CompleteTestRun();
+		ASSERT_THAT(IsNotNull(CompletionListener->ChainedRunResult));
+		ASSERT_THAT(IsTrue(CompletionListener->IsChainedRunStatePending()));
+
+		CompletionListener->CompleteTestRun();
+		ASSERT_THAT(IsTrue(CompletionListener->ChainedRunResult->bIsComplete));
+	}
+
+	TEST_METHOD(RunTests_ReentrantSupersedingCallCompletes)
+	{
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Toolset;
+
+		TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> FirstRunResult(CompletionListener->SetPendingTestRun());
+		FirstRunResult->OnCompleted.AddDynamic(CompletionListener.Get(), &UAutomationTestToolsetTestBridge::ChainTestRun);
+		TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> SupersedingRunResult(CompletionListener->SetPendingTestRun());
+		ASSERT_THAT(IsNotNull(CompletionListener->ChainedRunResult));
+		ASSERT_THAT(IsTrue(SupersedingRunResult->bIsComplete));
+
+		CompletionListener->CompleteTestRun();
+		ASSERT_THAT(IsTrue(CompletionListener->ChainedRunResult->bIsComplete));
+	}
+
+	// --- Reinstancing ---
+
+	TEST_METHOD(Reinstancing_ReplacementTakesOverRunInFlight)
+	{
+		// Stand-ins for the subsystem before and after a reload, so the live one is left alone.
+		UAutomationTestToolset* Superseded = NewObject<UAutomationTestToolset>();
+		UAutomationTestToolset* Replacement = NewObject<UAutomationTestToolset>();
+		ON_SCOPE_EXIT
+		{
+			UAutomationTestToolsetTestBridge::Unbind(Replacement);
+		};
+
+		CompletionListener.Reset(NewObject<UAutomationTestToolsetTestBridge>());
+		CompletionListener->Toolset = Superseded;
+		TStrongObjectPtr<UToolCallAsyncResultAutomationTestRun> InFlightRun(CompletionListener->SetPendingTestRun());
+
+		UAutomationTestToolsetTestBridge::Reinstance(Superseded, Replacement);
+
+		ASSERT_THAT(IsTrue(Replacement->GetAutomationController().IsValid()));
+		ASSERT_THAT(AreEqual(Toolset->ListTests(TEXT(""), TEXT(""), 0).Total, Replacement->ListTests(TEXT(""), TEXT(""), 0).Total));
+
+		CompletionListener->Toolset = Replacement;
+		ASSERT_THAT(IsFalse(InFlightRun->bIsComplete));
+		CompletionListener->CompleteTestRun();
+		ASSERT_THAT(IsTrue(InFlightRun->bIsComplete));
 	}
 
 };

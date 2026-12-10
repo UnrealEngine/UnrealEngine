@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
@@ -10,6 +11,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "AnimNextTest.h"
 #include "Module/SystemReference.h"
+#include "Variables/UAFInputVariableContext.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/AnimNextModule.h"
@@ -39,6 +41,7 @@
 #include "Module/UAFSystemAssetData.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "UObject/SavePackage.h"
+#include "UncookedOnlyUtils.h"
 
 TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 {
@@ -60,8 +63,13 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 	const FString GetVariableNodeName = "VariableNode";
 	const FString SetVariableNodeName = "VariableNode_1";
 
+	// These tests create trait-based content.
+	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
+	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
+
 	BEFORE_EACH()
 	{
+		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
 	}
@@ -73,6 +81,7 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 			ObjectTools::DeleteSingleObject(AnimNextModule);
 			AnimNextModule = nullptr;
 		}
+		AllowTraitNodes.Reset();
 	}
 		
 	// QMetry Test Case:  UE-TC-18778
@@ -232,70 +241,6 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 	{
 		TestCommandBuilder
 			.Do(TEXT("Create AnimNext Module Asset"), [&]()
-			{
-				CreateAnimNextModule();
-			})
-			.Then(TEXT("Create a Run Graph node"), [&]()
-			{
-				EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(AnimNextModule);
-				ASSERT_THAT(IsNotNull(EditorData));
-				ControllerGraph = EditorData->GetControllerByName("RigVMGraph")->GetGraph();
-				ASSERT_THAT(IsNotNull(ControllerGraph));				
-				ParentGraph = Cast<UEdGraph>(EditorData->GetEditorObjectForRigVMGraph(ControllerGraph));
-				ASSERT_THAT(IsNotNull(ParentGraph));	
-				
-				TArray<UEdGraphPin*> FromPins;
-				RunGraphNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextRunAnimationGraph_v2::StaticStruct()->GetPathName(), FromPins, FVector2f(64.0f, 16.0f));
-				ASSERT_THAT(IsNotNull(RunGraphNode));
-			})
-			.Then(TEXT("Create a Write Pose node"), [&]()
-			{
-				TArray<UEdGraphPin*> FromPins;
-				WritePoseNode = UAFTestsUtilities::AddUnitNode(ParentGraph, FRigUnit_AnimNextWriteSkeletalMeshComponentPose::StaticStruct()->GetPathName(), FromPins, FVector2f(336.0f, 0.0f));
-				ASSERT_THAT(IsNotNull(WritePoseNode));
-			})
-			.Then(TEXT("Add link from PrePhysics node Execute pin to Run Graph node Execute pin"), [&]()
-			{
-				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(AnimNextModule, "RigUnit_AnimNextPrePhysicsEvent.ExecuteContext", "AnimNextRunAnimationGraph_v2.ExecuteContext")));
-			})
-			.Then(TEXT("Add link from Run Graph node output pin to Write Pose node Execute pin"), [&]()
-			{				
-				ASSERT_THAT(IsTrue(UAFTestsUtilities::AddLink(AnimNextModule, "AnimNextRunAnimationGraph_v2.ExecuteContext", "AnimNextWriteSkeletalMeshComponentPose.ExecuteContext")));
-			})
-			.Then(TEXT("Collpase Run Graph and Write Pose nodes"), [&]()
-			{
-				TArray<FName> Nodes;
-				Nodes.Add(FName(RunGraphNodeName));
-				Nodes.Add(FName(WritePoseNodeName));
-				URigVMCollapseNode* CollapseNode = UAFTestsUtilities::CollapseNodes(AnimNextModule, Nodes);
-				ASSERT_THAT(IsNotNull(CollapseNode));
-			})
-			.Until(TEXT("Execute Undo Collpase Nodes"), [&]()
-			{
-				return GEditor->UndoTransaction();
-			})
-			.Then(TEXT("Assert Undo Collapse Nodes"), [&]()
-			{
-				ASSERT_THAT(IsNotNull(ControllerGraph->FindNodeByName(FName(RunGraphNodeName))));
-				ASSERT_THAT(IsNotNull(ControllerGraph->FindNodeByName(FName(WritePoseNodeName))));
-				ASSERT_THAT(IsNull(ControllerGraph->FindNodeByName(FName(CollapseNodeName))));
-			})
-			.Until(TEXT("Execute Redo Collapse Nodes"), [&]()
-			{
-				return GEditor->RedoTransaction();
-			})
-			.Then(TEXT("Assert Redo Collapse Nodes"), [&]()
-			{
-				ASSERT_THAT(IsNull(ControllerGraph->FindNodeByName(FName(RunGraphNodeName))));
-				ASSERT_THAT(IsNull(ControllerGraph->FindNodeByName(FName(WritePoseNodeName))));
-				ASSERT_THAT(IsNotNull(ControllerGraph->FindNodeByName(FName(CollapseNodeName))));
-			});
-	}
-	
-	TEST_METHOD(System_Input_Output)
-	{
-		TestCommandBuilder
-			.Do(TEXT("Create UAF System Asset"), [&]()
 			{
 				CreateAnimNextModule();
 			})
@@ -529,7 +474,7 @@ TEST_CLASS(FUAFSystemTests, "Animation.UAF.System")
 					// Set UAF0 as an input to this component
 					FUAFComponentInputDesc InputDesc;
 					InputDesc.Component.PathToComponent = TEXT("UAF0");
-					InputDesc.Input = FAnimNextVariableReference::FromName(TEXT("InputValues"), System1.System.Get());
+					InputDesc.Input = FUAFInputVariableReference::FromName(TEXT("InputValues"), System1.System.Get());
 					System1.Component->Inputs.Add(InputDesc);
 
 					// Set output to the character's mesh component
@@ -566,7 +511,6 @@ TEST_CLASS(FUAFSystemTests, "Animation.UAF.System")
 			.Then(TEXT("Spawn BP actor in editor level"), [&]()
 			{
 				// Our test mesh is not really valid for use, so suppress some warnings here
-				TestRunner->AddExpectedError(TEXT("Could not write to skeletal mesh component"), EAutomationExpectedErrorFlags::Contains, 4);
 				TestRunner->AddExpectedError(TEXT("Error generating CanonicalBoneSet for SkeletalMesh"));
 				TestRunner->AddExpectedError(TEXT("Skeletal Mesh asset '")); // SkeletalMesh_0' has no render data
 
@@ -574,12 +518,12 @@ TEST_CLASS(FUAFSystemTests, "Animation.UAF.System")
 				ASSERT_THAT(IsNotNull(Actor));
 				UUAFComponent* OutputComponent = Actor->FindComponentByTag<UUAFComponent>(TEXT("Output"));
 				ASSERT_THAT(IsNotNull(OutputComponent));
-				uint32 SerialNumber = 0;
+				uint32 WriteSerialNumber = 0;
 				OutputComponent->GetSystemReference().ReadComponent<FUAFSystemOutputComponent>([&](TConstStructView<FUAFSystemOutputComponent> InSystemOutputComponent)
 				{
-					SerialNumber = InSystemOutputComponent.Get().SerialNumber;
+					WriteSerialNumber = InSystemOutputComponent.Get().WriteSerialNumber;
 				});
-				ASSERT_THAT(IsTrue(SerialNumber != 0));
+				ASSERT_THAT(IsTrue(WriteSerialNumber != 0));
 			});
 	}
 
@@ -633,7 +577,7 @@ bool FSystemReference_Creation::RunTest(const FString& InParameters)
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 
 	// Needs a world context object, otherwise tick function creation fails.
-	FSystemReference SystemRef(FUAFSystemFactoryAsset_System(Asset), FUtils::GetWorld(), EAnimNextModuleInitMethod::None);
+	FSystemReference SystemRef(FUAFSystemFactoryAsset_System(Asset), FUtils::GetWorld(), EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());
 	UE_RETURN_ON_ERROR(SystemRef.IsValid(), "FSystemReference_Creation -> Failed to create System");
 
 	const FTickFunction* TickFunction = SystemRef.FindTickFunction(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);

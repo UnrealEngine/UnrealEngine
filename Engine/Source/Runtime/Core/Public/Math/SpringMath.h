@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -686,6 +687,12 @@ public:
 		}
 	}
 
+#ifdef _MSC_VER
+#pragma warning (push)
+	// Disable possible division by 0 warning
+#pragma warning (disable : 4723)
+#endif
+
 	/** Estimates the time in the future at which a character driven by a critical spring will reach zero acceleration. */
 	static inline TOptional<float> SpringCharacterStoppingInflectionTime(const float InitialVelocity, const float InitialAcceleration, const float SmoothingTime)
 	{
@@ -701,6 +708,10 @@ public:
 
 		return -V / Denom > 0.0f ? -V / Denom : TOptional<float>();
 	}
+
+#ifdef _MSC_VER
+#pragma warning (pop)
+#endif // _MSC_VER
 
 	/** Estimates an approximate stopping distance from a smoothing time for a character using a simple damped spring */
 	static inline float SpringCharacterStoppingDistance(const float InitialVelocity, const float InitialAcceleration, const float SmoothingTime)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,8 +33,19 @@ public:
 	inline bool operator==(const FMassEnvQueryEntityInfoBlueprintWrapper& Other) const { return GetEntityInfo() == Other.GetEntityInfo(); }
 
 private:
+	UPROPERTY()
 	FMassEnvQueryEntityInfo EntityInfo;
 
+};
+
+/** Python compares two copies by value only when the struct itself declares value equality; without it they compare by identity. */
+template<>
+struct TStructOpsTypeTraits<FMassEnvQueryEntityInfoBlueprintWrapper> : public TStructOpsTypeTraitsBase2<FMassEnvQueryEntityInfoBlueprintWrapper>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
 };
 
 /** Function library for interfacing with EntityInfo inside blueprints. */

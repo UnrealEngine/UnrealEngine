@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenGLProgramBinaryFileCache.cpp: OpenGL program binary file cache stores/loads a set of binary ogl programs.
@@ -420,6 +421,37 @@ namespace UE
 {
 	namespace OpenGL
 	{
+		// Reject corrupt cache, walk the cache to validate.
+		// reject anything that mismatches.
+		// TDOD: On open we should truncate from the last valid write position. 
+		static bool IsBinaryCacheBodyValid(FArchive& Ar, const FBinaryCacheFileHeader& Header)
+		{
+			if ((int64)Header.ValidSize > Ar.TotalSize())
+			{
+				return false;
+			}
+
+			uint32 ProgramCount = 0;
+			while (Ar.Tell() < (int64)Header.ValidSize)
+			{
+				FOpenGLProgramKey ProgramKey;
+				uint32 ProgramBinarySize = 0;
+				Ar << ProgramKey;
+				Ar << ProgramBinarySize;
+
+				const int64 ProgramBinaryEnd = (int64)Ar.Tell() + (int64)ProgramBinarySize;
+				if (ProgramKey == FOpenGLProgramKey() || ProgramBinarySize == 0 || ProgramBinaryEnd > (int64)Header.ValidSize)
+				{
+					return false;
+				}
+
+				Ar.Seek(ProgramBinaryEnd);
+				ProgramCount++;
+			}
+
+			return ProgramCount == Header.ProgramCount;
+		}
+
 		static bool IsBinaryCacheValid(const FString& CachePath, const FGuid* OptionalGuidCheck, bool bLogWhenInvalid, UE::OpenGL::FBinaryCacheFileHeader* HeaderOUT)
 		{
 			TUniquePtr<FArchive> BinaryProgramReader = nullptr;
@@ -433,15 +465,17 @@ namespace UE
 					Ar << BinaryCacheHeader;
 				}
 
+				// Validate the header and then the body
+				const bool bIsValid = BinaryCacheHeader.IsValid(OptionalGuidCheck) ? IsBinaryCacheBodyValid(Ar, BinaryCacheHeader) : false;
+
 				BinaryProgramReader->Close();
 
-				if (BinaryCacheHeader.IsValid(OptionalGuidCheck))
+				if (bIsValid)
 				{
 					if (HeaderOUT)
 					{
 						*HeaderOUT = BinaryCacheHeader;
 					}
-					// we could validate file content.
 					return true;
 				}
 				UE_CLOGF(bLogWhenInvalid, LogRHI, Warning, "FOpenGLProgramBinaryCache: %ls is an invalid binary cache (%ls)", *CachePath, *BinaryCacheHeader.ToString());

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SShaderCostTreeMap.h"
 #include "ShaderAuditSession.h"
@@ -70,7 +71,7 @@ public:
 		}
 		else if (ColumnName == "Hash")
 		{
-			return MakeSelectableText(FText::FromString(Item->HashString));
+			return MakeSelectableText(FText::FromString(Item->OutputHash.ToString()));
 		}
 		else if (ColumnName == "RefCount")
 		{
@@ -84,7 +85,7 @@ public:
 		{
 			return MakeSelectableText(
 				FText::FromString(Item->Label),
-				FText::FromString(Item->AssetPath.IsEmpty() ? Item->HashString : Item->AssetPath));
+				FText::FromString(Item->AssetPath.IsEmpty() ? Item->OutputHash.ToString() : Item->AssetPath));
 		}
 		else if (ColumnName == "Class")
 		{
@@ -569,7 +570,7 @@ TArray<TSharedPtr<FShaderDetailRow>> BuildMaterialDetailRows(
 		Row->ShaderType = Entry.ShaderType;
 		Row->VFType = Entry.VFType;
 		Row->PermutationId = Entry.PermutationId;
-		Row->HashString = Entry.OutputHash.ToString();
+		Row->OutputHash = Entry.OutputHash;
 		Row->RefCount = Session.GetHashRefCount(Entry.OutputHash);
 
 		if (Session.BytecodeDatabase.IsValid())

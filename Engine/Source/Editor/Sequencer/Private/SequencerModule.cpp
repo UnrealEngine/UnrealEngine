@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
+#include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "Textures/SlateIcon.h"
 #include "EditorModeRegistry.h"
@@ -353,6 +355,38 @@ public:
 		DecorationEditorDelegates.RemoveAll([=](const FOnCreateDecorationEditor& Delegate) { return Delegate.GetHandle() == InHandle; });
 	}
 
+	virtual FDelegateHandle RegisterSequencerOverlayWidget(FOnCreateSequencerOverlayWidget InOnCreateSequencerOverlayWidget) override
+	{
+		SequencerOverlayWidgetDelegates.Add(InOnCreateSequencerOverlayWidget);
+		return SequencerOverlayWidgetDelegates.Last().GetHandle();
+	}
+
+	virtual void UnRegisterSequencerOverlayWidget(FDelegateHandle InHandle) override
+	{
+		SequencerOverlayWidgetDelegates.RemoveAll([=](const FOnCreateSequencerOverlayWidget& Delegate) { return Delegate.GetHandle() == InHandle; });
+	}
+
+	virtual TArrayView<const FOnCreateSequencerOverlayWidget> GetSequencerOverlayWidgetDelegates() const override
+	{
+		return SequencerOverlayWidgetDelegates;
+	}
+
+	virtual FDelegateHandle RegisterSectionUnderlayPainter(FOnPaintSequencerSectionUnderlay InOnPaintSectionUnderlay) override
+	{
+		SectionUnderlayPainters.Add(InOnPaintSectionUnderlay);
+		return SectionUnderlayPainters.Last().GetHandle();
+	}
+
+	virtual void UnRegisterSectionUnderlayPainter(FDelegateHandle InHandle) override
+	{
+		SectionUnderlayPainters.RemoveAll([=](const FOnPaintSequencerSectionUnderlay& Delegate) { return Delegate.GetHandle() == InHandle; });
+	}
+
+	virtual TArrayView<const FOnPaintSequencerSectionUnderlay> GetSectionUnderlayPainters() const override
+	{
+		return SectionUnderlayPainters;
+	}
+
 	virtual FDelegateHandle RegisterTrackModel(FOnCreateTrackModel InCreator) override
 	{
 		TrackModelDelegates.Add(InCreator);
@@ -362,6 +396,11 @@ public:
 	virtual void UnregisterTrackModel(FDelegateHandle InHandle) override
 	{
 		TrackModelDelegates.RemoveAll([=](const FOnCreateTrackModel& Delegate) { return Delegate.GetHandle() == InHandle; });
+	}
+
+	virtual TArrayView<const FOnCreateTrackModel> GetTrackModelDelegates() const override
+	{
+		return TrackModelDelegates;
 	}
 
 	virtual FDelegateHandle RegisterOutlinerColumn(FOnCreateOutlinerColumn InCreator) override {
@@ -486,53 +525,60 @@ public:
 
 		if (GIsEditor)
 		{
-			FEditorModeRegistry::Get().RegisterMode<FSequencerEdMode>(
-				FSequencerEdMode::EM_SequencerMode,
-				NSLOCTEXT("Sequencer", "SequencerEditMode", "Sequencer Mode"),
-				FSlateIcon(),
-				false);
-
-			if (UToolMenus::TryGet())
+			// can skip these all in a headless editor
+			if (FApp::CanEverRender())
 			{
-				FSequencerCommands::Register();
-				RegisterMenus();
+				FEditorModeRegistry::Get().RegisterMode<FSequencerEdMode>(
+					FSequencerEdMode::EM_SequencerMode,
+					NSLOCTEXT("Sequencer", "SequencerEditMode", "Sequencer Mode"),
+					FSlateIcon(),
+					false);
+
+				if (UToolMenus::TryGet())
+				{
+					FSequencerCommands::Register();
+					RegisterMenus();
+				}
+				else
+				{
+					FCoreDelegates::GetOnPostEngineInit().AddStatic(&FSequencerCommands::Register);
+					FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSequencerModule::RegisterMenus);
+				}
+				UE::SequencerModule::Private::InitStatCommands();
+
+				FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+				OnGetGlobalRowExtensionHandle = EditModule.GetGlobalRowExtensionDelegate().AddStatic(&RegisterKeyframeExtensionHandler);
+
+				// Register far left gutter columns
+				OutlinerIndicatorColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([] { return TSharedRef<IOutlinerColumn>(MakeShared<FOutlinerIndicatorColumn>()); }));
+
+				// Register left gutter columns
+				PinOutlinerColumnHandle  = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FPinOutlinerColumn>()); }));
+				LockOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FLockOutlinerColumn>()); }));
+				DeactivateOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FDeactivateOutlinerColumn>()); }));
+
+				// Register left gutter columns
+				MuteOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FMuteOutlinerColumn>()); }));
+				SoloOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FSoloOutlinerColumn>()); }));
+
+				// Register center columns
+				LabelOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FLabelOutlinerColumn>()); }));
+				EditOutlinerColumnHandle  = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FEditOutlinerColumn>()); }));
+				AddOutlinerColumnHandle   = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FAddOutlinerColumn>()); }));
+
+				// Register right gutter columns
+				KeyFrameOutlinerColumnHandle     = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FKeyFrameOutlinerColumn>()); }));
+				NavOutlinerColumnHandle          = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FNavOutlinerColumn>()); }));
+				ColorPickerOutlinerColumnHandle  = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FColorPickerOutlinerColumn>()); }));
+
+				// Register outliner indicator items
+				ConditionOutlinerIndicatorHandle = RegisterOutlinerIndicator(FOnCreateOutlinerIndicator::CreateStatic([] { return TSharedRef<IOutlinerIndicatorBuilder>(MakeShared<FConditionOutlinerIndicatorBuilder>()); }));
+				TimeWarpOutlinerIndicatorHandle = RegisterOutlinerIndicator(FOnCreateOutlinerIndicator::CreateStatic([] { return TSharedRef<IOutlinerIndicatorBuilder>(MakeShared<FTimeWarpOutlinerIndicatorBuilder>()); }));
 			}
-			else
-			{
-				FCoreDelegates::GetOnPostEngineInit().AddStatic(&FSequencerCommands::Register);
-				FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FSequencerModule::RegisterMenus);
-			}
-			UE::SequencerModule::Private::InitStatCommands();
 
-			FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-			OnGetGlobalRowExtensionHandle = EditModule.GetGlobalRowExtensionDelegate().AddStatic(&RegisterKeyframeExtensionHandler);
-
-			// Register far left gutter columns
-			OutlinerIndicatorColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([] { return TSharedRef<IOutlinerColumn>(MakeShared<FOutlinerIndicatorColumn>()); }));
-
-			// Register left gutter columns
-			PinOutlinerColumnHandle  = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FPinOutlinerColumn>()); }));
-			LockOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FLockOutlinerColumn>()); }));
-			DeactivateOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FDeactivateOutlinerColumn>()); }));
-
-			// Register left gutter columns
-			MuteOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FMuteOutlinerColumn>()); }));
-			SoloOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FSoloOutlinerColumn>()); }));
-
-			// Register center columns
-			LabelOutlinerColumnHandle = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FLabelOutlinerColumn>()); }));
-			EditOutlinerColumnHandle  = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FEditOutlinerColumn>()); }));
-			AddOutlinerColumnHandle   = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FAddOutlinerColumn>()); }));
-
-			// Register right gutter columns
-			KeyFrameOutlinerColumnHandle     = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FKeyFrameOutlinerColumn>()); }));
-			NavOutlinerColumnHandle          = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FNavOutlinerColumn>()); }));
-			ColorPickerOutlinerColumnHandle  = RegisterOutlinerColumn(FOnCreateOutlinerColumn::CreateStatic([]{ return TSharedRef<IOutlinerColumn>(MakeShared<FColorPickerOutlinerColumn>()); }));
-
-			// Register outliner indicator items
-			ConditionOutlinerIndicatorHandle = RegisterOutlinerIndicator(FOnCreateOutlinerIndicator::CreateStatic([] { return TSharedRef<IOutlinerIndicatorBuilder>(MakeShared<FConditionOutlinerIndicatorBuilder>()); }));
-			TimeWarpOutlinerIndicatorHandle = RegisterOutlinerIndicator(FOnCreateOutlinerIndicator::CreateStatic([] { return TSharedRef<IOutlinerIndicatorBuilder>(MakeShared<FTimeWarpOutlinerIndicatorBuilder>()); }));
-
+			// Object schemas are reflection data, not UI — register them unconditionally
+			// so sequences that reference actors / skeletal mesh components can still
+			// load in headless contexts (commandlets, UnrealConsole).
 			RegisterObjectSchemas();
 		}
 
@@ -744,6 +790,10 @@ private:
 
 	/** List of decoration editor factory delegates sequencers will execute when they are created */
 	TArray< FOnCreateDecorationEditor > DecorationEditorDelegates;
+
+	/** List of section-area overlay-widget factory delegates SSequencer will execute when it constructs */
+	TArray<FOnCreateSequencerOverlayWidget> SequencerOverlayWidgetDelegates;
+	TArray<FOnPaintSequencerSectionUnderlay> SectionUnderlayPainters;
 
 	/** List of object binding handler delegates sequencers will execute when they are created */
 	TArray< FOnCreateEditorObjectBinding > EditorObjectBindingDelegates;

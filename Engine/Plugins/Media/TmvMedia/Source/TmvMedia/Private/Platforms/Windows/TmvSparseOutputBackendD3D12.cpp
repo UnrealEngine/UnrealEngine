@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TmvSparseOutputBackendD3D12.h"
 
@@ -544,10 +545,7 @@ void FTmvSparseOutputBackendD3D12::UnregisterOutput(FRHITexture* Texture)
 
 	// Walk every committed mip (owned chunks + always-resident packed tail and
 	// below-threshold mips). Issue unmap to the GPU queue and release each
-	// chunk's spans back to the heap pool. UE will tear down the reserved
-	// resource shortly after; the manager waits for GPU idle around this on
-	// process exit so the unmap ExecuteCommandLists drains before device
-	// teardown.
+	// chunk's spans back to the heap pool.
 	for (int32 MipIndex = 0; MipIndex < Entry->Mips.Num(); ++MipIndex)
 	{
 		FMipMapping& Mip = Entry->Mips[MipIndex];
@@ -592,7 +590,6 @@ void FTmvSparseOutputBackendD3D12::UnregisterOutput(FRHITexture* Texture)
 
 FTmvSparseOutputBackendD3D12::FStealTarget FTmvSparseOutputBackendD3D12::FindStealableMip_NoLock(
 	FRHITexture* RequestingTexture,
-	int32 RequestingMipIndex,
 	int32 RequiredTiles,
 	double NowSeconds,
 	bool bIgnoreHysteresis) const
@@ -609,12 +606,14 @@ FTmvSparseOutputBackendD3D12::FStealTarget FTmvSparseOutputBackendD3D12::FindSte
 		{
 			continue;
 		}
+		// A resource never donates to itself: rebinding one of its own chunks
+		// would unmap tiles it is still sampling.
+		if (Pair.Key == RequestingTexture)
+		{
+			continue;
+		}
 		for (int32 CandMipIdx = 0; CandMipIdx < CandEntry.Mips.Num(); ++CandMipIdx)
 		{
-			if (Pair.Key == RequestingTexture && CandMipIdx == RequestingMipIndex)
-			{
-				continue;
-			}
 			const FMipMapping& Cand = CandEntry.Mips[CandMipIdx];
 			if (!Cand.bCommitted || Cand.bAlwaysResident || Cand.bPackedMip)
 			{
@@ -749,11 +748,12 @@ FTmvSparseMipCommitResult FTmvSparseOutputBackendD3D12::CommitMip(FRHITexture* T
 
 	// Steal path: search for an oldest-LRU chunk past hysteresis with matching
 	// tile count. On hit we rebind the physical tiles to this mip without
-	// growing the pool.
+	// growing the pool. The search excludes Texture, so FromEntry and Entry
+	// are always distinct - RebindChunk_NoLock takes them as separate refs.
 	{
 		const FStealTarget Steal = FindStealableMip_NoLock(
-			Texture, MipIndex, Mip.NumTiles, NowSeconds, /*bIgnoreHysteresis=*/false);
-		if (Steal.OwnerTexture && Steal.OwnerTexture != Texture)
+			Texture, Mip.NumTiles, NowSeconds, /*bIgnoreHysteresis=*/false);
+		if (Steal.OwnerTexture)
 		{
 			if (FTextureEntry* FromEntry = Entries.Find(Steal.OwnerTexture))
 			{
@@ -763,9 +763,6 @@ FTmvSparseMipCommitResult FTmvSparseOutputBackendD3D12::CommitMip(FRHITexture* T
 				return Result;
 			}
 		}
-		// Same-texture steal: a hand-off between mips of the same texture
-		// would re-bind tiles the texture itself depends on. Skip and
-		// fall through to fresh-alloc.
 	}
 
 	// Fresh allocation path: walk free space in existing heaps, grow on demand
@@ -800,8 +797,8 @@ FTmvSparseMipCommitResult FTmvSparseOutputBackendD3D12::CommitMip(FRHITexture* T
 	// hysteresis so the commit succeeds; manager raises the victim's floor.
 	{
 		const FStealTarget Steal = FindStealableMip_NoLock(
-			Texture, MipIndex, Mip.NumTiles, NowSeconds, /*bIgnoreHysteresis=*/true);
-		if (Steal.OwnerTexture && Steal.OwnerTexture != Texture)
+			Texture, Mip.NumTiles, NowSeconds, /*bIgnoreHysteresis=*/true);
+		if (Steal.OwnerTexture)
 		{
 			if (FTextureEntry* FromEntry = Entries.Find(Steal.OwnerTexture))
 			{
@@ -886,8 +883,11 @@ void FTmvSparseOutputBackendD3D12::Dump(FOutputDevice& Ar) const
 	for (const TPair<FRHITexture*, FTextureEntry>& Pair : Entries)
 	{
 		const FTextureEntry& Entry = Pair.Value;
-		Ar.Logf(TEXT("  Texture %p: %dx%d %dmips, packed=%u standard=%u, pinned=%s"),
-			Pair.Key, Entry.Layout.Dim.X, Entry.Layout.Dim.Y, Entry.Layout.NumMips,
+		// The owner name is the media texture's path, which tells a live plate apart from, e.g., a
+		// media source's thumbnail texture.
+		Ar.Logf(TEXT("  Texture %p (%s): %dx%d %dmips, packed=%u standard=%u, pinned=%s"),
+			Pair.Key, *Entry.Texture->GetOwnerName().ToString(),
+			Entry.Layout.Dim.X, Entry.Layout.Dim.Y, Entry.Layout.NumMips,
 			Entry.NumPackedMips, Entry.NumStandardMips,
 			Entry.bPinned ? TEXT("yes") : TEXT("no"));
 		for (int32 MipIndex = 0; MipIndex < Entry.Mips.Num(); ++MipIndex)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -106,15 +107,6 @@ private:
 	/** Helper function to generate a message with the issues found. */
 	void GenerateIssuesFoundMessage(const TArray<FString>& Errors, const TArray<FString>& Warnings, FText& OutMessage) const;
 
-	/** Helper function to check if specific media object is supported for auto-configuration */
-	bool IsMediaObjectSupported(const UObject* MediaObject) const;
-
-	/** Helper function to check if specific media objects are compatible to each other */
-	bool AreMediaObjectsCompatible(const UObject* InMediaSource, const UObject* InMediaOutput) const;
-
-	/** Helper function to get media propagation types from a media initializer */
-	bool GetMediaPropagationTypes(const UObject* InMediaSource, const UObject* InMediaOutput, EMediaStreamPropagationType& OutPropagationFlags) const;
-
 
 	/**
 	 * Layout page
@@ -181,9 +173,6 @@ private:
 
 	/** Builds intput/output section. */
 	TSharedRef<SWidget> PageNodes_BuildSelSection(const FText& Header, const TSet<FString>& AllowedItems, TSet<FString>& CurrentSelection);
-
-	/** Builds node picker widget for input/output mapping. */
-	TSharedRef<SWidget> PageNodes_BuildNodePicker(const TSet<FString>& AllowedItems, TSet<FString>& CurrentSelection);
 
 	/** Mouse click handler (for context menu). */
 	FReply PageNodes_OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& PointerEvent, bool bOutputSelection);
@@ -270,12 +259,6 @@ private:
 	/** List of all offscreen nodes. */
 	TSet<FString> OffscreenNodes;
 
-	/** Node-to-host map. */
-	TMap<FString, FString> NodeToHostMap;
-
-	/** Cluster nodes per host. */
-	TMap<FString, TSet<FString>> HostToNodesMap;
-
 	/** Whether user completed configuration. */
 	bool bConfigurationCompleted = false;
 
@@ -292,7 +275,7 @@ private:
 	/** [Layout] Layout grid cell size. */
 	const int32 LayoutGridCellSize = 80;
 
-	/** [Layout] Current 'hover' postion. */
+	/** [Layout] Current 'hover' position. */
 	FIntPoint Hovered = { -1, -1 };
 
 	/** [Layout] Last 'accepted' position. */

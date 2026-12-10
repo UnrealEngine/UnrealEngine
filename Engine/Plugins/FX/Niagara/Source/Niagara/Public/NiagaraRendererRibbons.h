@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*==============================================================================
 NiagaraRenderer.h: Base class for Niagara render modules
@@ -312,6 +313,7 @@ public:
 	NIAGARA_API virtual FNiagaraDynamicDataBase *GenerateDynamicData(const FNiagaraSceneProxy* Proxy, const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitteride) const override;
 	NIAGARA_API virtual int32 GetDynamicDataSize()const override;
 	NIAGARA_API virtual bool IsMaterialValid(const UMaterialInterface* Mat)const override;
+
 #if RHI_RAYTRACING
 	NIAGARA_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector, const FNiagaraSceneProxy* Proxy) final override;
 #endif
@@ -320,7 +322,7 @@ protected:
 	
 	static NIAGARA_API void GenerateShapeStateMultiPlane(FNiagaraRibbonShapeGeometryData& State, int32 MultiPlaneCount, int32 WidthSegmentationCount, bool bEnableAccurateGeometry, bool bUseMaterialBackfaceCulling);
 	static NIAGARA_API void GenerateShapeStateTube(FNiagaraRibbonShapeGeometryData& State, int32 TubeSubdivisions, bool bUseMaterialBackfaceCulling);
-	static NIAGARA_API void GenerateShapeStateCustom(FNiagaraRibbonShapeGeometryData& State, const TArray<FNiagaraRibbonShapeCustomVertex>& CustomVertices, bool bUseMaterialBackfaceCulling);
+	static NIAGARA_API void GenerateShapeStateCustom(FNiagaraRibbonShapeGeometryData& State, TConstArrayView<FNiagaraRibbonShapePoint> CustomVertices, bool bUseMaterialBackfaceCulling, bool bClosedShape);
 	static NIAGARA_API void GenerateShapeStatePlane(FNiagaraRibbonShapeGeometryData& State, int32 WidthSegmentationCount, bool bUseMaterialBackfaceCulling);
 	NIAGARA_API void InitializeShape(const UNiagaraRibbonRendererProperties* Properties);
 	
@@ -381,12 +383,15 @@ protected:
 	FRibbonComputeUniformParameters SetupComputeVertexGenParams(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface, const TSharedPtr<FNiagaraRibbonRenderingFrameResources>& RenderingResources, const FNiagaraRibbonGPUInitParameters& GpuInitParameters) const;
 
 	FNiagaraRibbonGenerationConfig GenerationConfig;
-	
+
 	FNiagaraRibbonUVSettings UV0Settings;
 	FNiagaraRibbonUVSettings UV1Settings;
 	FNiagaraRibbonShapeGeometryData ShapeState;
 	FNiagaraRibbonTessellationConfig TessellationConfig;
-	
+
+	mutable TWeakObjectPtr<const UObject> WeakResolvedRibbonDI;
+	mutable uint32 RibbonShapeVersion_GameThread = 0;
+
 	ENiagaraRibbonFacingMode FacingMode;
 	ENiagaraRibbonDrawDirection DrawDirection;
 	

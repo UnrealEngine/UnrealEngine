@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AudioDefines.h"
@@ -7,6 +8,7 @@
 #include "Engine/World.h"
 #include "Framework/Docking/TabManager.h"
 #include "IAudioInsightsDashboardFactory.h"
+#include "Internationalization/Text.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Templates/SharedPointer.h"
 #include "Views/DashboardViewFactory.h"
@@ -28,6 +30,12 @@ namespace UE::Audio::Insights
 		virtual void RegisterViewFactory(TSharedRef<IDashboardViewFactory> InFactory) override;
 		virtual void UnregisterViewFactory(FName InDashboardName) override;
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
+
+		// Applies the device the world filter defaults to when the tab opens, if no valid device is selected yet.
+		void InitDefaultDevice();
+
+		// Names of the worlds using the device, as shown in the world filter.
+		static FText GetDeviceDisplayName(const ::Audio::FDeviceId InDeviceId);
 
 		DECLARE_MULTICAST_DELEGATE(FOnActiveAudioDeviceChanged);
 		FOnActiveAudioDeviceChanged OnActiveAudioDeviceChanged;
@@ -63,6 +71,10 @@ namespace UE::Audio::Insights
 		FReply OnEnableTracesClicked();
 
 		TSharedRef<SWidget> CreateEditorPreferencesButtonWidget();
+
+#if ENABLE_AUDIO_DEBUG
+		TSharedRef<SWidget> CreateToolbarClearMuteSoloButton();
+#endif // ENABLE_AUDIO_DEBUG
 
 		void SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId);
 		void InitDelegates();

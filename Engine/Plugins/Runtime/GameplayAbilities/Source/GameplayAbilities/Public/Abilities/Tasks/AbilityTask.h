@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -94,6 +95,10 @@ class UAbilityTask : public UGameplayTask
 	UE_API virtual void OnDestroy(bool bInOwnerFinished) override;
 	UE_API virtual void BeginDestroy() override;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
+
 	/**
 	 * Clears potential dangling pointers. Added to prevent dangling pointer to GameplayAbility that issued the task.
 	 * When overriding use EndTask() instead.
@@ -137,7 +142,7 @@ class UAbilityTask : public UGameplayTask
 	{
 		check(ThisAbility);
 
-		T* MyObj = NewObject<T>();
+		T* MyObj = NewObject<T>(ThisAbility);
 		MyObj->InitTask(*ThisAbility, ThisAbility->GetGameplayTaskDefaultPriority());
 
 		UAbilityTask::DebugRecordAbilityTaskCreatedByAbility(ThisAbility);

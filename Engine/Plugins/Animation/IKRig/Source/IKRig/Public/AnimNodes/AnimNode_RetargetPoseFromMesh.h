@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,17 +59,26 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 	TArray<FName> OverrideSetsToApply;
 	
 	// Max LOD that this node is allowed to run.
-	// For example if you have LODThreshold at 2, it will run until LOD 2 (based on 0 index) when the component LOD becomes 3, it will stop update/evaluate
+	// For example if you have MaxLOD at 2, it will run until LOD 2 (based on 0 index) when the component LOD becomes 3, it will stop update/evaluate
 	// A value of -1 forces the node to execute at all LOD levels.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "LOD Threshold"))
-	int32 LODThreshold = -1;
+	// NOTE: previously named LODThreshold. Saved values are upgraded by a property redirect (see DefaultIKRig.ini).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "Max LOD"))
+	int32 MaxLOD = -1;
 	
 	// Max LOD that IK is allowed to run.
-	// For example if you have LODThresholdForIK at 2, it will skip the IK pass on LODs 3 and greater.
+	// For example if you have MaxLODForIK at 2, it will skip the IK pass on LODs 3 and greater.
 	// This only disables IK and does not affect the Root or FK passes.
 	// A value of -1 forces the node to execute at all LOD levels. 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "IK LOD Threshold"))
-	int32 LODThresholdForIK = -1;
+	// NOTE: previously named LODThresholdForIK. Saved values are upgraded by a property redirect (see DefaultIKRig.ini).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "IK Max LOD"))
+	int32 MaxLODForIK = -1;
+
+	// The scalability tier that this node uses is at least this (0 = highest quality, higher = cheaper), so a higher value is a cheaper threshold.
+	// The tier normally comes from the a.IKRetarget.ScalabilityTier cvar (typically set per quality level in ini) and is used when the retarget asset's Quality Settings source involves scalability.
+	// This threshold is applied on top, so game code can drop individual characters to a cheaper tier (ie characters that are not being viewed) by binding this pin.
+	// A value of -1 means no threshold.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Performance, meta = (DisplayName = "Scalability Tier Threshold", PinHiddenByDefault, ClampMin = "-1"))
+	int32 ScalabilityTierThreshold = -1;
 
 	// Toggle whether to print warnings about missing or incorrectly configured retarget configurations.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (NeverAsPin))
@@ -84,7 +94,7 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
 	virtual bool HasPreUpdate() const override { return true; }
 	UE_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
-	virtual int32 GetLODThreshold() const override { return LODThreshold; }
+	virtual int32 GetLODThreshold() const override { return MaxLOD; }
 	// End of FAnimNode_Base interface
 
 	// FAnimNode_CustomProperty interface
@@ -112,8 +122,11 @@ private:
 	FInstancedPropertyBag RuntimeVariables;
 
 	// a map of curves bound to property overrides (Name, float)
+	// only contains the curves that are present on the anim instance, a missing curve falls back to the override's default value
 	UPROPERTY(Transient)
 	TMap<FName, float> BoundCurveValues;
+	// the names of all curves bound to property overrides, rebuilt when the override version changes
+	TArray<FName> BoundCurveNames;
 	int32 CachedOverrideVersion = INDEX_NONE;
 
 	// pulls runtime values of variables out of anim instance and stores in RuntimeVariables
@@ -127,6 +140,9 @@ private:
 
 	// the runtime processor used to run the retarget and generate new poses
 	FIKRetargetProcessor Processor;
+
+	// the a.IKRetarget.ScalabilityTier cvar, captured on the game thread in PreUpdate (the cvar is read on the game thread)
+	int32 ScalabilityTierFromCVar = INDEX_NONE;
 
 	// cached transforms, copied on the game thread
 	TArray<FTransform> PoseToRetargetFromComponentSpace;

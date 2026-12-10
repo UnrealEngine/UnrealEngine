@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigReplay.h"
 #include "ControlRig.h"
@@ -284,7 +285,7 @@ void FControlRigReplayTracks::StoreComponents(URigHierarchy* InHierarchy, const 
 
 void FControlRigReplayTracks::StoreComponents(URigHierarchy* InHierarchy, FRigBaseElement* InElement)
 {
-	TArray<FRigComponentKey> ComponentKeys = InElement->GetComponentKeys();
+	TArray<FRigComponentKey> ComponentKeys = InHierarchy->GetComponentKeys(InElement);
 	if(!ComponentKeys.IsEmpty())
 	{
 		ForEachComponent(InHierarchy, ComponentKeys, [this, InHierarchy](FRigBaseComponent* InComponent, bool& bSuccess)
@@ -327,7 +328,7 @@ bool FControlRigReplayTracks::RestoreComponents(int32 InTimeIndex, URigHierarchy
 
 bool FControlRigReplayTracks::RestoreComponents(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const
 {
-	TArray<FRigComponentKey> ComponentKeys = InElement->GetComponentKeys();
+	TArray<FRigComponentKey> ComponentKeys = InHierarchy->GetComponentKeys(InElement);
 	if(!ComponentKeys.IsEmpty())
 	{
 		return ForEachComponent(InHierarchy, ComponentKeys, [this, InTimeIndex, InHierarchy, InReportFunction](FRigBaseComponent* InComponent, bool& bSuccess)
@@ -400,7 +401,7 @@ void FControlRigReplayTracks::StoreMetaData(URigHierarchy* InHierarchy, FRigBase
 
 	for(const FName& MetadataName : MetadataNames)
 	{
-		if(FRigBaseMetadata* Metadata = InElement->GetMetadata(MetadataName))
+		if(FRigBaseMetadata* Metadata = InHierarchy->FindMetadataForElement(InElement, MetadataName, ERigMetadataType::Invalid))
 		{
 			StoreMetaData(InHierarchy, InElement, Metadata);
 		}
@@ -641,12 +642,12 @@ bool FControlRigReplayTracks::RestoreMetaData(int32 InTimeIndex, URigHierarchy* 
 	}
 
 	const ERigMetadataType ExpectedMetadataType = GetMetadataTypeFromTrackType(Track->GetTrackType());
-	FRigBaseMetadata* Metadata = InElement->GetMetadata(InMetadataName);
+	FRigBaseMetadata* Metadata = InHierarchy->FindMetadataForElement(InElement, InMetadataName, ERigMetadataType::Invalid);
 	if(Metadata == nullptr)
 	{
 		if(ExpectedMetadataType != ERigMetadataType::Invalid)
 		{
-			Metadata = InHierarchy->GetMetadataForElement(InElement, InMetadataName, ExpectedMetadataType, true);
+			Metadata = InHierarchy->FindOrCreateMetadataForElement(InElement, InMetadataName, ExpectedMetadataType, true);
 		}
 		else
 		{
@@ -1958,7 +1959,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 	{
 		for(const FRigElementKey& StoredKey : StoredElementKeys)
 		{
-			if(const FRigBaseElement* Element = Hierarchy->Find(StoredKey))
+			if(FRigBaseElement* Element = Hierarchy->Find(StoredKey))
 			{
 				auto TrackNameBasedLogFunction = [InLogFunction](EMessageSeverity::Type InSeverity, const FName& InTrackName, const FString& InMessage)
 				{
@@ -1974,7 +1975,7 @@ bool UControlRigReplay::ValidateExpectedResults(
 					if(MetadataTrack.IsValid())
 					{
 						ERigMetadataType ExpectedMetadataType = OutputTracks.GetMetadataTypeFromTrackType(MetadataTrack->GetTrackType());
-						if(const FRigBaseMetadata* Metadata = Element->GetMetadata(StoredMetadataName, ExpectedMetadataType))
+						if(const FRigBaseMetadata* Metadata = Hierarchy->FindMetadataForElement(Element, StoredMetadataName, ExpectedMetadataType))
 						{
 							switch(ExpectedMetadataType)
 							{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Diagnostics;
@@ -31,7 +32,19 @@ namespace UnrealBuildTool
 		public static DirectoryReference DeveloperDir => _DeveloperDir.Value!;
 
 		// the version of Xcode that is installed, not any of the SDKs inside
-		public static Lazy<string?> InstalledXcodeVersion => new(() => _GetInstalledSDKVersion());
+		public static Lazy<string?> InstalledXcodeVersion => new(() => NormalizeXcodeVersion(_GetInstalledSDKVersion()));
+
+		/// <summary>
+		/// Xcode reports x.y releases without a build part, which System.Version sorts below x.y.0, so make it 0
+		/// </summary>
+		internal static string? NormalizeXcodeVersion(string? XcodeVersion)
+		{
+			if (Version.TryParse(XcodeVersion, out Version? ParsedVersion) && ParsedVersion.Build < 0)
+			{
+				return new Version(ParsedVersion.Major, ParsedVersion.Minor, 0).ToString();
+			}
+			return XcodeVersion;
+		}
 
 		public static DirectoryReference GetToolchainDirectory()
 		{

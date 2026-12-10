@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Shaders/DisplayClusterShadersMedia.h"
 #include "ShaderParameters/DisplayClusterShaderParameters_Media.h"
@@ -115,7 +116,7 @@ namespace UE::DisplayClusterShaders::Private
 		ViewInitOptions.ProjectionMatrix = FMatrix::Identity;
 		FSceneView ViewInfo(ViewInitOptions);
 
-		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		const TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 		const TShaderMapRef<TPixelShaderType> PixelShader(GlobalShaderMap);
 		class TPixelShaderType::FParameters* PixelShaderParameters = PixelShader->AllocateAndSetParameters(GraphBuilder, Parameters.InputTexture, Parameters.OutputTexture);

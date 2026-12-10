@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVMWidgetBlueprintDiff.h"
 
@@ -55,7 +56,7 @@ namespace UE::MVVM::Private
 		{
 			UMVVMWidgetBlueprintExtension_View* ExtensionView = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint);
 			UMVVMBlueprintView* BlueprintView = ExtensionView ? ExtensionView->GetBlueprintView() : nullptr;
-			const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView ? BlueprintView->FindViewModel(Path.GetViewModelId()) : nullptr;
+			const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView ? BlueprintView->FindViewModelInHierarchy(Path.GetViewModelId()) : nullptr;
 			return ViewModel ? ViewModel->GetDisplayName() : LOCTEXT("None", "<None>");
 		}
 		case EMVVMBlueprintFieldPathSource::Widget:

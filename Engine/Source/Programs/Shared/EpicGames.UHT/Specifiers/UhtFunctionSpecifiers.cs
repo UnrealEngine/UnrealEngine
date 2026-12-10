@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -439,6 +440,14 @@ namespace EpicGames.UHT.Parsers
 				{
 					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseRTFMAlwaysOpen;
 				}
+				else if (key.Equals("read_only", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseReadOnly;
+				}
+				else if (key.Equals("no_effect", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseNoEffect;
+				}
 				else if (key.Equals("extension_method", StringComparison.OrdinalIgnoreCase))
 				{
 					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseExtensionMethod;
@@ -461,7 +470,6 @@ namespace EpicGames.UHT.Parsers
 
 		private static void ParseNetServiceIdentifiers(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> identifiers)
 		{
-			IUhtTokenReader tokenReader = specifierContext.TokenReader;
 			UhtFunction function = (UhtFunction)specifierContext.Type;
 
 			foreach (KeyValuePair<StringView, StringView> kvp in identifiers)
@@ -472,7 +480,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						if (!Int32.TryParse(kvp.Value.Span, out int id) || id <= 0 || id > UInt16.MaxValue)
 						{
-							tokenReader.LogError($"Invalid network identifier {kvp.Key} for function");
+							specifierContext.MessageSite.LogError($"Invalid network identifier {kvp.Key} for function");
 						}
 						else
 						{
@@ -483,7 +491,7 @@ namespace EpicGames.UHT.Parsers
 					{
 						if (!Int32.TryParse(kvp.Value.Span, out int id) || id <= 0 || id > UInt16.MaxValue)
 						{
-							tokenReader.LogError($"Invalid network identifier {kvp.Key} for function");
+							specifierContext.MessageSite.LogError($"Invalid network identifier {kvp.Key} for function");
 						}
 						else
 						{
@@ -501,7 +509,7 @@ namespace EpicGames.UHT.Parsers
 				{
 					if (!String.IsNullOrEmpty(function.EndpointName))
 					{
-						tokenReader.LogError($"Function should not specify multiple endpoints - '{kvp.Key}' found but already using '{function.EndpointName}'");
+						specifierContext.MessageSite.LogError($"Function should not specify multiple endpoints - '{kvp.Key}' found but already using '{function.EndpointName}'");
 					}
 					else
 					{

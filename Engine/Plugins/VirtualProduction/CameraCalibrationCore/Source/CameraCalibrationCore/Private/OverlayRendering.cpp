@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OverlayRendering.h"
 
@@ -64,7 +65,7 @@ namespace OverlayRendering
 				PassParameters->GapSizeInPixels = CrosshairParams.GapSizeInPixels;
 				PassParameters->OutputColor = CrosshairParams.CrosshairColor;
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 				const TShaderMapRef<FCrosshairOverlayPS> PixelShader(GlobalShaderMap);
 
 				FScreenPassRenderTarget SceneColorRenderTarget(OutputTexture, ERenderTargetLoadAction::ELoad);

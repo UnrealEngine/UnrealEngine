@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackModuleItemOutputCollection.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackModuleItemOutput.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeParameterMapSet.h"
@@ -22,6 +26,8 @@ UNiagaraStackModuleItemOutputCollection::UNiagaraStackModuleItemOutputCollection
 
 void UNiagaraStackModuleItemOutputCollection::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraNodeFunctionCall& InFunctionCallNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItemOutputCollection::Initialize, NiagaraChannel);
+
 	checkf(FunctionCallNode == nullptr, TEXT("Can not set the node more than once."));
 	FString OutputCollectionStackEditorDataKey = FString::Printf(TEXT("%s-Outputs"), *InFunctionCallNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens));
 	Super::Initialize(InRequiredEntryData, OutputCollectionStackEditorDataKey);
@@ -50,6 +56,8 @@ UNiagaraStackEntry::EStackRowStyle UNiagaraStackModuleItemOutputCollection::GetS
 
 void UNiagaraStackModuleItemOutputCollection::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItemOutputCollection::RefreshChildrenInternal, NiagaraChannel);
+
 	FGuid CurrentOwningGraphChangeId;
 	FGuid CurrentFunctionGraphChangeId;
 	GetCurrentChangeIds(CurrentOwningGraphChangeId, CurrentFunctionGraphChangeId);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ShaderParameterUtils.h"
 #include "RHIStaticStates.h"
@@ -13,6 +14,8 @@
 #include "ShaderCompilerCore.h"
 
 // ----------------------------------------------------------------------------------
+
+#define VF_WATER_SUPPORT_GPU_SCENE 0
 
 template <bool bWithWaterSelectionSupport, EWaterVertexFactoryDrawMode DrawMode>
 TWaterVertexFactory<bWithWaterSelectionSupport, DrawMode>::TWaterVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, int32 InNumQuadsPerSide, int32 InNumQuadsLOD0, int32 InNumDensities, float InLeafSize, float InLODScale)
@@ -102,18 +105,9 @@ void TWaterVertexFactory<bWithWaterSelectionSupport, DrawMode>::InitRHI(FRHIComm
 		}
 	}
 
-#if 0
-	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel);
-
+#if VF_WATER_SUPPORT_GPU_SCENE
 	// Add support for primitiveID
-	const uint8 Index = static_cast<uint8>(EVertexInputStreamType::Default);
-	PrimitiveIdStreamIndex[Index] = -1;
-	if (GetType()->SupportsPrimitiveIdStream() && bCanUseGPUScene)
-	{
-		// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden
-		Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, sizeof(uint32), VET_UInt, EVertexStreamUsage::Instancing), 13));
-		PrimitiveIdStreamIndex[Index] = Elements.Last().StreamIndex;
-	}
+	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13);
 #endif
 
 	InitDeclaration(Elements);
@@ -190,14 +184,9 @@ template <bool bWithWaterSelectionSupport, EWaterVertexFactoryDrawMode DrawMode>
 void TWaterVertexFactory<bWithWaterSelectionSupport, DrawMode>::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	OutEnvironment.SetDefine(TEXT("WATER_MESH_FACTORY"), 1);
-#if 0
-	const bool bUseGPUSceneAndPrimitiveIdStream = 
-		Type->SupportsPrimitiveIdStream() 
-		&& UseGPUScene(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform))
-		// TODO: support GPUScene on mobile
-		&& !IsMobilePlatform(Parameters.Platform);
-
-	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bUseGPUSceneAndPrimitiveIdStream);
+#if VF_WATER_SUPPORT_GPU_SCENE
+	const bool bSupportsPrimitiveSceneData = Parameters.VertexFactoryType->SupportsGPUScene(GetMaxSupportedFeatureLevel(Parameters.Platform));
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveSceneData);
 #endif
 
 	if (bWithWaterSelectionSupport)
@@ -217,9 +206,8 @@ void TWaterVertexFactory<bWithWaterSelectionSupport, DrawMode>::ModifyCompilatio
 template <bool bWithWaterSelectionSupport, EWaterVertexFactoryDrawMode DrawMode>
 void TWaterVertexFactory<bWithWaterSelectionSupport, DrawMode>::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
-#if 0
-	if (Type->SupportsPrimitiveIdStream()
-		&& UseGPUScene(Platform, GetMaxSupportedFeatureLevel(Platform))
+#if VF_WATER_SUPPORT_GPU_SCENE
+	if (Type->SupportsGPUScene(GetMaxSupportedFeatureLevel(Platform))
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
 		OutErrors.AddUnique(*FString::Printf(TEXT("Shader attempted to bind the Primitive uniform buffer even though Vertex Factory %s computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(Parameters).Member instead of Primitive.Member."), Type->GetName()));

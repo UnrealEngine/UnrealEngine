@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { matchPrefix, _setTimeout } from './helper';
 import { ContextualLogger } from './logger';
@@ -52,11 +53,29 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 	logger.info(`Cleaning ${workspace.name}`)
 	cleanedWorkspaces.set(workspaceID, false)
 	workspacesByBot.set(botName, (workspacesByBot.get(botName) || new Set<string>()).add(workspaceID))
+	try {
+		await cleanPendingChangesAndReset(logger, p4, workspace, workspaceRoot, edgeServerAddress)
+	}
+	catch (err) {
+		// otherwise every later caller waits on this workspace for ever
+		cleanedWorkspaces.delete(workspaceID)
+		throw err
+	}
+	cleanedWorkspaces.set(workspaceID, true)
+}
+
+async function cleanPendingChangesAndReset(logger: ContextualLogger, p4: PerforceContext, workspace: Workspace, workspaceRoot: string, edgeServerAddress?: string) {
 	const changes = await p4.get_pending_changes(workspace.name) as Change[]
+
+	// Diagnostic: a client booting with leftover pending changelists is the fingerprint
+	// of a stranded-CL wedge that outlived the previous process. Log which ones up front.
+	if (changes.length > 0) {
+		logger.warn(`Cleaning ${changes.length} leftover pending changelist(s) on ${workspace.name} (CLs: ${changes.map(c => c.change).join(', ')})`)
+	}
 
 	// revert any pending changes left over from previous runs
 	for (const change of changes) {
-		const changeStr = `CL ${change.change}: ${change.desc}`
+		const changeStr = `CL ${change.change}`
 		if (change.shelved !== undefined) {
 			logger.info(`Attempting to delete shelved files in ${changeStr}`)
 			try {
@@ -76,13 +95,17 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 			logger.error(`Revert failed. Will try delete anyway: ${err}`)
 		}
 
-		await p4.deleteCl(workspace, change.change, edgeServerAddress)
+		try {
+			await p4.deleteCl(workspace, change.change, edgeServerAddress)
+		}
+		catch (err) {
+			// Don't let one stuck CL abort cleanup of the rest (and the reset to #0).
+			logger.error(`Delete of pending CL ${change.change} failed; leaving it for a later cleanup: ${err}`)
+		}
 	}
 
 	logger.info(`Resetting workspace ${workspace.name} to revision 0`)
 	await p4.sync(workspace, workspaceRoot + '#0', {edgeServerAddress})
-
-	cleanedWorkspaces.set(workspaceID, true)
 }
 
 export async function getWorkspacesForUser(p4: PerforceContext, user: string) {

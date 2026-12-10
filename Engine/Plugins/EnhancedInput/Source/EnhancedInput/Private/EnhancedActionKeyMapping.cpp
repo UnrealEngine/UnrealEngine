@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EnhancedActionKeyMapping.h"
 
@@ -38,12 +39,14 @@ UPlayerMappableKeySettings* FEnhancedActionKeyMapping::GetPlayerMappableKeySetti
 	return nullptr;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FEnhancedActionKeyMapping::FEnhancedActionKeyMapping(const UInputAction* InAction /*= nullptr*/, const FKey InKey /*= EKeys::Invalid*/)
 	: Action(InAction)
 	, Key(InKey)
 	, bShouldBeIgnored(false)
 	, bHasAlwaysTickTrigger(false)
 {}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FName FEnhancedActionKeyMapping::GetMappingName() const
 {

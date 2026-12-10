@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PostProcessSceneViewExtension.h"
 
@@ -78,7 +79,7 @@ void FPostProcessSceneViewExtension::RenderMaterial_RenderThread(FRDGBuilder& Gr
 	const FTextureRHIRef WidgetRenderTarget_RHI = WidgetRenderTarget->GetRenderTargetResource()->GetTexture2DRHI();
 	const FRDGTextureRef WidgetRenderTarget_RDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(WidgetRenderTarget_RHI, TEXT("WidgetRenderTarget")));
 
-	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	const FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	const TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 	const TShaderMapRef<FDrawTextureInShaderPS> PixelShader(GlobalShaderMap);
 	

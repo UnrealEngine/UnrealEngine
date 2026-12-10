@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "/Engine/Private/Common.ush"
 
@@ -24,13 +25,6 @@
 #include "/Engine/Private/ShaderPrint.ush"
 #include "../ColorMap.ush"
 
-uint bOverrideCursorPosition;
-int2 GetCursorPosition()
-{
-	const int2 OverrideCursorPosition = int2((View.ViewSizeAndInvSize.xy + View.ViewRectMin.xy) / 2.0f);
-	return bOverrideCursorPosition > 0 ? OverrideCursorPosition : View.CursorPosition;	
-}
-
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Material Print
 
@@ -49,7 +43,7 @@ float3 GetWorldPositionFromPixelPos(uint2 PixelPos)
 [numthreads(1, 1, 1)]
 void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const uint2 PixelPos = uint2(float2(GetCursorPosition()) * View.ViewResolutionFraction);
+	const uint2 PixelPos = uint2(float2(View.CursorPosition) * View.ViewResolutionFraction);
 	const float3 WorldPosition = GetWorldPositionFromPixelPos(PixelPos);
 	const float3 V = -GetCameraVectorFromTranslatedWorldPosition(WorldPosition);
 
@@ -78,12 +72,15 @@ void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const float3 dPdy = WorldPositionY - WorldPosition;
 	DrawPixelFootprint(WorldPosition, dPdx, dPdy, PixelPos);
 
-	// When overriding cursor position (on platform without mouse), display a small rect to show the pointing position
-	if (bOverrideCursorPosition)
+	// When the debug cursor doesn't follow the mouse (no mouse, frozen or overridden through r.DebugCursor.*), display a small rect to show the inspected pixel
 	{
-		const uint2 CursorPosition = GetCursorPosition();
 		FShaderPrintContext Ctx = InitShaderPrintContext(true, uint2(0, 0));
-		AddQuadSS(Ctx, float2(CursorPosition) - float2(1, 1), float2(CursorPosition) + float2(1, 1), ColorYellow);
+		const int2 LiveCursorPosition = GetCursorPos(Ctx);
+		if (any(LiveCursorPosition != View.CursorPosition))
+		{
+			const float2 CursorPosition = float2(View.CursorPosition);
+			AddQuadSS(Ctx, CursorPosition - float2(1, 1), CursorPosition + float2(1, 1), ColorYellow);
+		}
 	}
 }
 #endif // SHADER_MATERIALPRINT
@@ -196,8 +193,8 @@ void VisualizeMaterialPS(
 			Print(Context, TEXT("128 Bytes"), InitFontColor(BytePerPixelToColor(128))); Newline(Context);
 		}
 
-		// Cursor
-		if (all(PixelPosDynRes == GetCursorPosition()))
+		// Cursor.
+		if (all(uint2(SVPos.xy) == uint2(View.CursorPosition)))
 		{
 			FShaderPrintContext Context = InitShaderPrintContext(true, uint2(250, 50));
 			Print(Context, MaterialBytePerPixel, InitFontColor(BytePerPixelToColor(MaterialBytePerPixel)), 3, 0); 
@@ -243,7 +240,7 @@ void MaterialDebugSubstrateTreeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 // UE-194712 - Temporary workaround with Vulkan shader compilation
 #if !COMPILER_VULKAN && !COMPILER_FXC
-	const uint2 PixelPos = (float2(GetCursorPosition()) * View.ViewResolutionFraction);
+	const uint2 PixelPos = (float2(View.CursorPosition) * View.ViewResolutionFraction);
 
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
@@ -854,7 +851,7 @@ void MaterialDebugSubstrateTreePS(
 	// Workaround on Vulkan where this shader does not compile correctly
 #if !VULKAN_PROFILE & !VULKAN_PROFILE_SM5 && !VULKAN_PROFILE_SM6 && !COMPILER_FXC
 
-	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset((float2(GetCursorPosition()) * View.ViewResolutionFraction), uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
+	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset((float2(View.CursorPosition) * View.ViewResolutionFraction), uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader Header = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 	if (Header.ClosureCount > 0)
 	{

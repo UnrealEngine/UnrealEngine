@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/NaniteResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -8,6 +9,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "Rendering/RayTracingGeometryManager.h"
+#include "Rendering/RayTracingWPO.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
@@ -50,6 +52,8 @@
 
 #include "AnimationRuntime.h"
 
+#include "MeshComponentDebugRendering.h"
+
 #if WITH_EDITOR
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
@@ -65,7 +69,6 @@
 #endif
 
 #if NANITE_ENABLE_DEBUG_RENDERING
-#include "AI/Navigation/NavCollisionBase.h"
 #include "PhysicsEngine/BodySetup.h"
 #endif
 
@@ -112,7 +115,7 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowSkinnedMeshes(
 static TAutoConsoleVariable<int32> CVarNaniteAllowTranslucency(
 	TEXT("r.Nanite.AllowTranslucency"),
 	0,
-	TEXT("Whether to enable support for Nanite translucency (Heavy WIP / R&D)"),
+	TEXT("Whether to enable support for Nanite translucency."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarNaniteFoliageEnabled(
@@ -151,13 +154,27 @@ FAutoConsoleVariableRef CVarNaniteAllowMaskedMaterials(
 	ECVF_RenderThreadSafe
 );
 
+int32 GNaniteAllowTranslucentMaterials = 0;
+FAutoConsoleVariableRef CVarNaniteAllowTranslucentMaterials(
+	TEXT("r.Nanite.AllowTranslucentMaterials"),
+	GNaniteAllowTranslucentMaterials,
+	TEXT("Whether to allow meshes using translucent materials to render using Nanite.\n")
+	TEXT("Toggleable at runtime, unlike r.Nanite.AllowTranslucency, which must be enabled at startup for this to matter."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshes(
 	TEXT("r.RayTracing.Geometry.NaniteProxies"),
 	1,
 	TEXT("Defines if Nanite proxy meshes are added to the ray tracing scene.\n")
 	TEXT(" 0: raytracing cached MDCs for Nanite proxy meshes are not created.\n")
 	TEXT(" 1: raytracing cached MDCs for Nanite proxy meshes are created and instances are added to the RayTracing scene (default).\n")
-	TEXT(" 2: Nanite proxy meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
+	TEXT(" 2: Nanite proxy meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."),
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshesLODBias(
 	TEXT("r.RayTracing.Geometry.NaniteProxies.LODBias"),
@@ -166,19 +183,6 @@ static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshesLODBias(
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 		{
 			// recreate proxies to invalidate CachedRayTracingInstance
-			FGlobalComponentRecreateRenderStateContext Context;
-		}),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshesWPO(
-	TEXT("r.RayTracing.Geometry.NaniteProxies.WPO"),
-	1,
-	TEXT("Whether to evaluate world position offset in Nanite proxy meshes ray tracing representation.\n")
-	TEXT("0 - disabled;\n")
-	TEXT("1 - enabled (default);"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
-		{
 			FGlobalComponentRecreateRenderStateContext Context;
 		}),
 	ECVF_RenderThreadSafe
@@ -435,11 +439,24 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 		{
 			StreamablePages.SetBulkDataFlags(BULKDATA_OptionalPayload);
 		}
+
 	#endif
+		
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+		FBulkDataMetaDataScope TaggedMetaData(Ar);
+		if (TaggedMetaData.IsActive())
+		{
+			TaggedMetaData.SetCallback([](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
+				{
+					MetaData.Emplace(TEXT("Nanite"), TEXT("Enabled"));
+				});
+		}
+#endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
 
 		StreamablePages.Serialize(Ar, Owner, 0);
-		
+
 	#if WITH_EDITOR
+
 		if (bOptional)
 		{
 			StreamablePages.ResetBulkDataFlags(OriginalBulkDataFlags);
@@ -756,8 +773,9 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 		bHasVoxels |= MaterialSection.bHasVoxels;
 		bHasCurves |= MaterialSection.bHasCurves;
 
-		// Determine max extent of WPO
-		if (MaterialSection.bAlwaysEvaluateWPO || (bEvaluateWorldPositionOffset && bHasWPO))
+		// Determine max extent of WPO. Don't gate this on bEvaluateWorldPositionOffset: it can be toggled at runtime without updating
+		// materials, and GetMaxWorldPositionOffsetExtent() already returns 0 when WPO isn't evaluated.
+		if (bHasWPO)
 		{
 			MaterialSection.MaxWPOExtent = ShadingMaterial->GetMaxWorldPositionOffsetDisplacement();
 			MaxWPOExtent = FMath::Max(MaxWPOExtent, MaterialSection.MaxWPOExtent);
@@ -940,9 +958,17 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	
 	bCompatibleWithLumenCardSharing = MaterialAudit.bCompatibleWithLumenCardSharing;
 
-	MaterialSections.SetNum(MeshSections.Num());
+	const int32 NumMeshSections = MeshSections.Num();
+	if (NumMeshSections == 0)
+	{	
+		UE_LOGF(LogStaticMesh, Error,
+			"Nanite static mesh has no mesh sections in LOD0. Rendering will fail for this scene proxy (%ls).",
+			*StaticMesh->GetPathName());
+	}
 
-	for (int32 SectionIndex = 0; SectionIndex < MeshSections.Num(); ++SectionIndex)
+	MaterialSections.SetNum(NumMeshSections);
+
+	for (int32 SectionIndex = 0; SectionIndex < NumMeshSections; ++SectionIndex)
 	{
 		const FStaticMeshSection& MeshSection = MeshSections[SectionIndex];
 		FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
@@ -981,6 +1007,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 
 		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
 		MaterialSection.bHasCurves = NaniteCurvesSupported() && Resources->NumInputCurves > 0;
+		bool bHasAssemblies = NaniteAssembliesSupported() && Resources->NumAssemblyTransforms > 0;
 
 		UMaterialInterface* ShadingMaterial = nullptr;
 		if (!MaterialSection.bHidden)
@@ -1013,6 +1040,11 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 			}
 
 			if (MaterialSection.bHasCurves && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Curves))
+			{
+				ShadingMaterial = nullptr;
+			}
+
+			if (bHasAssemblies && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_NaniteAssemblies))
 			{
 				ShadingMaterial = nullptr;
 			}
@@ -1049,29 +1081,21 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	ClampedMinLOD = FMath::Clamp(EffectiveMinLOD, FirstAvailableLOD, RenderData->LODResources.Num() - 1);
 
 #if RHI_RAYTRACING
+	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy != nullptr && RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
+
 	bSupportRayTracing = IsRayTracingEnabled() && ProxyDesc.GetStaticMesh()->bSupportRayTracing;
 
-	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy != nullptr && RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
+	if (bSupportRayTracing && !ensureMsgf(RenderData->RayTracingProxy, TEXT("StaticMesh [%s] missing RayTracingProxy."), StaticMesh ? *StaticMesh->GetName() : TEXT("None")))
+	{
+		bSupportRayTracing = false;
+	}
 
 	if (bSupportRayTracing)
 	{
-		check(RenderData->RayTracingProxy != nullptr);
+		const FRayTracingWPOConfig WPOConfig = ResolveRayTracingWPOConfig(GetRayTracingWPOInputs(ProxyDesc.bEvaluateWorldPositionOffsetInRayTracing));
 
-		bHasRayTracingRepresentation = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
-		bDynamicRayTracingGeometry = false;
-
-		const bool bWantsRayTracingWPO = bEvaluateWorldPositionOffset && CombinedMaterialRelevance.bUsesWorldPositionOffset && ProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
-
-		if (bHasRayTracingRepresentation && bWantsRayTracingWPO && CVarRayTracingNaniteProxyMeshesWPO.GetValueOnAnyThread() != 0)
-		{
-			// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
-			bool bHasRayTracingRepresentationTmp;
-			bool bDynamicRayTracingGeometryTmp;
-			GetStaticMeshRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
-
-			bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
-			bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
-		}
+		bHasRayTracingRepresentation = WPOConfig.bHasRayTracingRepresentation;
+		bDynamicRayTracingGeometry = WPOConfig.bDynamicRayTracingGeometry;
 	}
 
 	if (bHasRayTracingRepresentation)
@@ -1219,12 +1243,6 @@ void FSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 	check(Resources->RuntimeResourceID != INDEX_NONE && Resources->HierarchyOffset != INDEX_NONE);
 
 #if RHI_RAYTRACING
-	if (IsRayTracingAllowed())
-	{
-		// copy RayTracingGeometryGroupHandle from FStaticMeshRenderData since UStaticMesh can be released before the proxy is destroyed
-		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
-	}
-
 	if (IsRayTracingEnabled() && bDynamicRayTracingGeometry)
 	{
 		CreateDynamicRayTracingGeometries(RHICmdList);
@@ -1377,14 +1395,17 @@ FORCENOINLINE HHitProxy* FSceneProxy::CreateHitProxies(IPrimitiveComponent* Comp
 			for (int32 SectionIndex = 0; SectionIndex < MaterialSections.Num(); ++SectionIndex)
 			{
 				FMaterialSection& Section = MaterialSections[SectionIndex];
-				HHitProxy* ActorHitProxy = Component->CreateMeshHitProxy(SectionIndex, SectionIndex);
+				HHitProxy* HitProxy = Component->CreateMeshHitProxy(SectionIndex, SectionIndex);
 
-				if (ActorHitProxy)
+				if (!HitProxy)
 				{
-					check(!Section.HitProxy);
-					Section.HitProxy = ActorHitProxy;
-					OutHitProxies.Add(ActorHitProxy);
+					// There's no owning actor for this component to select, just create an ownerless one
+					HitProxy = new HHitProxy(HPP_World);
 				}
+
+				check(!Section.HitProxy);
+				Section.HitProxy = HitProxy;
+				OutHitProxies.Add(HitProxy);
 			}
 			break;
 		}
@@ -1570,8 +1591,6 @@ void FSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PDI)
 	DrawStaticElementsInternal(PDI, LCI);
 }
 
-// Loosely copied from FStaticMeshSceneProxy::GetDynamicMeshElements and modified for Nanite fallback
-// TODO: Refactor all this to share common code with Nanite and regular SM scene proxy
 void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const
 {
 	// Nanite only has dynamic relevance in the editor for certain debug modes
@@ -1579,169 +1598,69 @@ void FSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
 	LLM_SCOPE_BYTAG(Nanite);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_NaniteSceneProxy_GetMeshElements);
 
-	const bool bIsLightmapSettingError = HasStaticLighting() && !HasValidSettingsForStaticLighting();
-	const bool bProxyIsSelected = WantsEditorEffects() || IsSelected();
 	const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
 
 	bool bDrawSimpleCollision = false, bDrawComplexCollision = false;
 	const bool bInCollisionView = IsCollisionView(EngineShowFlags, bDrawSimpleCollision, bDrawComplexCollision);
 
 #if NANITE_ENABLE_DEBUG_RENDERING
-	// Collision and bounds drawing
-	FColor SimpleCollisionColor = FColor(157, 149, 223, 255);
-	FColor ComplexCollisionColor = FColor(0, 255, 255, 255);
-
-
-	// Make material for drawing complex collision mesh
-	UMaterial* ComplexCollisionMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-	FLinearColor DrawCollisionColor = GetWireframeColor();
-
-	// Collision view modes draw collision mesh as solid
-	if (bInCollisionView)
 	{
-		ComplexCollisionMaterial = GEngine->ShadedLevelColorationUnlitMaterial;
-	}
-	// Wireframe, choose color based on complex or simple
-	else
-	{
-		ComplexCollisionMaterial = GEngine->WireframeMaterial;
-		DrawCollisionColor = (CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple) ? SimpleCollisionColor : ComplexCollisionColor;
-	}
+		using namespace UE::MeshComponentDebugRender;
 
-	// Create colored proxy
-	FColoredMaterialRenderProxy* ComplexCollisionMaterialInstance = new FColoredMaterialRenderProxy(ComplexCollisionMaterial->GetRenderProxy(), DrawCollisionColor);
-	Collector.RegisterOneFrameMaterialProxy(ComplexCollisionMaterialInstance);
+		FStaticMeshCollisionContext Ctx;
+		Ctx.Proxy = this;
+		Ctx.Views = &Views;
+		Ctx.ViewFamily = &ViewFamily;
+		Ctx.VisibilityMap = VisibilityMap;
+		Ctx.Collector = &Collector;
 
+		Ctx.StaticMesh = StaticMesh;
+		Ctx.RenderData = RenderData;
+		Ctx.BodySetup = BodySetup;
+		Ctx.CollisionTraceFlag = CollisionTraceFlag;
+		Ctx.LODForCollision = LODForCollision;
+		Ctx.NumMeshBatchesForComplex = 1;
 
-	// Make a material for drawing simple solid collision stuff
-	auto SimpleCollisionMaterialInstance = new FColoredMaterialRenderProxy(
-		GEngine->ShadedLevelColorationUnlitMaterial->GetRenderProxy(),
-		GetWireframeColor()
-	);
+		Ctx.bInCollisionView = bInCollisionView;
+		Ctx.bDrawSimpleCollision = bDrawSimpleCollision;
+		Ctx.bDrawComplexCollision = bDrawComplexCollision;
+		Ctx.bDrawMeshCollisionIfComplex = bDrawMeshCollisionIfComplex;
+		Ctx.bDrawMeshCollisionIfSimple = bDrawMeshCollisionIfSimple;
 
-	Collector.RegisterOneFrameMaterialProxy(SimpleCollisionMaterialInstance);
+		// Nanite's mesh-batch fallback path has no instance vertex factory, so the complex-collision
+		// draw must override PrimitiveUniformBufferResource per instance to render all of them.
+		Ctx.bComplexCollisionIteratesInstances = true;
 
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-	{
-		if (VisibilityMap & (1 << ViewIndex))
+		DrawStaticMeshCollision(
+			Ctx,
+			[this](int32 LODIndex, int32 SectionIndex, FMaterialRenderProxy* Material, FMeshBatch& OutMesh) -> bool
+			{
+				return GetCollisionMeshElement(LODIndex, /*BatchIndex=*/0, SectionIndex, SDPG_World, Material, OutMesh);
+			});
+
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 		{
-			if (AllowDebugViewmodes())
+			if ((VisibilityMap & (1u << ViewIndex)) == 0)
 			{
-				// Should we draw the mesh wireframe to indicate we are using the mesh as collision
-				bool bDrawComplexWireframeCollision = (EngineShowFlags.Collision && IsCollisionEnabled() && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
-				
-				// Requested drawing complex in wireframe, but check that we are not using simple as complex
-				bDrawComplexWireframeCollision |= (bDrawMeshCollisionIfComplex && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseSimpleAsComplex);
-				
-				// Requested drawing simple in wireframe, and we are using complex as simple
-				bDrawComplexWireframeCollision |= (bDrawMeshCollisionIfSimple && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
-
-				// If drawing complex collision as solid or wireframe
-				if (bDrawComplexWireframeCollision || (bInCollisionView && bDrawComplexCollision))
-				{
-					// If we have at least one valid LOD to draw
-					if (RenderData->LODResources.Num() > 0)
-					{
-						// Get LOD used for collision
-						int32 DrawLOD = FMath::Clamp(LODForCollision, 0, RenderData->LODResources.Num() - 1);
-						const FStaticMeshLODResources& LODModel = RenderData->LODResources[DrawLOD];
-
-						// Iterate over sections of that LOD
-						for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
-						{
-							// If this section has collision enabled
-							if (LODModel.Sections[SectionIndex].bEnableCollision)
-							{
-							#if WITH_EDITOR
-								// See if we are selected
-								const bool bSectionIsSelected = FallbackLODs[DrawLOD].Sections[SectionIndex].bSelected;
-							#else
-								const bool bSectionIsSelected = false;
-							#endif
-
-								// Iterate over batches
-								const int32 NumMeshBatches = 1; // TODO: GetNumMeshBatches()
-								for (int32 BatchIndex = 0; BatchIndex < NumMeshBatches; BatchIndex++)
-								{
-									FMeshBatch& CollisionElement = Collector.AllocateMesh();
-									if (GetCollisionMeshElement(DrawLOD, BatchIndex, SectionIndex, SDPG_World, ComplexCollisionMaterialInstance, CollisionElement))
-									{
-										Collector.AddMesh(ViewIndex, CollisionElement);
-										INC_DWORD_STAT_BY(STAT_StaticMeshTriangles, CollisionElement.GetNumPrimitives());
-									}
-								}
-							}
-						}
-					}
-				}
+				continue;
 			}
 
-			// Draw simple collision as wireframe if 'show collision', collision is enabled, and we are not using the complex as the simple
-			const bool bDrawSimpleWireframeCollision = (EngineShowFlags.Collision && IsCollisionEnabled() && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseComplexAsSimple); 
-
-			const FInstanceSceneDataBuffers *InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
-
-			int32 InstanceCount = 1;
-			if (InstanceSceneDataBuffers)
+			if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
 			{
-				InstanceCount = InstanceSceneDataBuffers->IsInstanceDataGPUOnly() ? 0 : InstanceSceneDataBuffers->GetNumInstances();
+				DebugMassData[0].DrawDebugMass(Collector.GetPDI(ViewIndex), FTransform(GetLocalToWorld()));
 			}
 
-			for (int32 InstanceIndex = 0; InstanceIndex < InstanceCount; InstanceIndex++)
+			if (EngineShowFlags.StaticMeshes)
 			{
-				FMatrix InstanceToWorld = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetInstanceToWorld(InstanceIndex) : GetLocalToWorld();
-
-				if ((bDrawSimpleCollision || bDrawSimpleWireframeCollision) && BodySetup)
-				{
-					if (FMath::Abs(InstanceToWorld.Determinant()) < UE_SMALL_NUMBER)
-					{
-						// Catch this here or otherwise GeomTransform below will assert
-						// This spams so commented out
-						//UE_LOGF(LogNanite, Log, "Zero scaling not supported (%ls)", *StaticMesh->GetPathName());
-					}
-					else
-					{
-						const bool bDrawSolid = !bDrawSimpleWireframeCollision;
-
-						if (AllowDebugViewmodes() && bDrawSolid)
-						{
-							FTransform GeomTransform(InstanceToWorld);
-							BodySetup->AggGeom.GetAggGeom(GeomTransform, GetWireframeColor().ToFColor(true), SimpleCollisionMaterialInstance, false, true, AlwaysHasVelocity(), ViewIndex, Collector);
-						}
-						// wireframe
-						else
-						{
-							FTransform GeomTransform(InstanceToWorld);
-							BodySetup->AggGeom.GetAggGeom(GeomTransform, GetSelectionColor(SimpleCollisionColor, bProxyIsSelected, IsHovered()).ToFColor(true), nullptr, (Owner == nullptr), false, AlwaysHasVelocity(), ViewIndex, Collector);
-						}
-
-						// The simple nav geometry is only used by dynamic obstacles for now
-						if (StaticMesh->GetNavCollision() && StaticMesh->GetNavCollision()->IsDynamicObstacle())
-						{
-							// Draw the static mesh's body setup (simple collision)
-							FTransform GeomTransform(InstanceToWorld);
-							FColor NavCollisionColor = FColor(118, 84, 255, 255);
-							StaticMesh->GetNavCollision()->DrawSimpleGeom(Collector.GetPDI(ViewIndex), GeomTransform, GetSelectionColor(NavCollisionColor, bProxyIsSelected, IsHovered()).ToFColor(true));
-						}
-					}
-				}
-
-				if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
-				{
-					DebugMassData[0].DrawDebugMass(Collector.GetPDI(ViewIndex), FTransform(InstanceToWorld));
-				}
-
-				if (EngineShowFlags.StaticMeshes)
-				{
-					RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), !Owner || IsSelected());
-				}
+				RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), !Owner || IsSelected());
 			}
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+
+		#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (EngineShowFlags.VisualizeInstanceUpdates && InstanceDataSceneProxy)
 			{
 				InstanceDataSceneProxy->DebugDrawInstanceChanges(Collector.GetPDI(ViewIndex), EngineShowFlags.Game ? SDPG_World : SDPG_Foreground);
 			}
-#endif
+		#endif
 		}
 	}
 #endif // NANITE_ENABLE_DEBUG_RENDERING
@@ -1755,8 +1674,6 @@ void FSceneProxy::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
 
 #if NANITE_ENABLE_DEBUG_RENDERING
 
-// Loosely copied from FStaticMeshSceneProxy::GetCollisionMeshElement and modified for Nanite fallback
-// TODO: Refactor all this to share common code with Nanite and regular SM scene proxy
 bool FSceneProxy::GetCollisionMeshElement(
 	int32 LODIndex,
 	int32 BatchIndex,
@@ -1765,80 +1682,47 @@ bool FSceneProxy::GetCollisionMeshElement(
 	const FMaterialRenderProxy* RenderProxy,
 	FMeshBatch& OutMeshBatch) const
 {
-	const FStaticMeshLODResources& LOD = RenderData->LODResources[LODIndex];
-	const FStaticMeshVertexFactories& VFs = RenderData->LODVertexFactories[LODIndex];
-	const FStaticMeshSection& Section = LOD.Sections[SectionIndex];
-
-	if (Section.NumTriangles == 0)
-	{
-		return false;
-	}
-
-	const ::FVertexFactory* VertexFactory = nullptr;
-
 	const FFallbackLODInfo& ProxyLODInfo = FallbackLODs[LODIndex];
 
-	const bool bWireframe = false;
-	const bool bUseReversedIndices = false;
-	const bool bDitheredLODTransition = false;
+	UE::MeshComponentDebugRender::FCollisionMeshElementBuildContext Ctx;
+	Ctx.LOD                          = &RenderData->LODResources[LODIndex];
+	Ctx.VFs                          = &RenderData->LODVertexFactories[LODIndex];
+	Ctx.OverrideColorVertexBuffer    = ProxyLODInfo.OverrideColorVertexBuffer;
+	Ctx.OverrideColorVFUniformBuffer = ProxyLODInfo.OverrideColorVFUniformBuffer.GetReference();
+	Ctx.LCI                          = &MeshInfo;
+	Ctx.LODIndex                     = LODIndex;
+	Ctx.SectionIndex                 = SectionIndex;
+	Ctx.DepthPriorityGroup           = InDepthPriorityGroup;
+	Ctx.HierarchicalLODIndex         = 0;
+	Ctx.bReverseCulling              = IsReversedCullingNeeded(/*bUseReversedIndices=*/false);
+	Ctx.MaterialRenderProxy          = RenderProxy;
 
-	SetMeshElementGeometrySource(Section, ProxyLODInfo.Sections[SectionIndex], LOD.IndexBuffer, LOD.AdditionalIndexBuffers, VertexFactory, bWireframe, bUseReversedIndices, OutMeshBatch);
-
-	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
-
-	if (ProxyLODInfo.OverrideColorVertexBuffer)
-	{
-		VertexFactory = &VFs.VertexFactoryOverrideColorVertexBuffer;
-	
-		OutMeshBatchElement.VertexFactoryUserData = ProxyLODInfo.OverrideColorVFUniformBuffer.GetReference();
-	}
-	else
-	{
-		VertexFactory = &VFs.VertexFactory;
-
-		OutMeshBatchElement.VertexFactoryUserData = VFs.VertexFactory.GetUniformBuffer();
-	}
-
-	if (OutMeshBatchElement.NumPrimitives > 0)
-	{
-		OutMeshBatch.LODIndex = LODIndex;
-		OutMeshBatch.VisualizeLODIndex = LODIndex;
-		OutMeshBatch.VisualizeHLODIndex = 0;// HierarchicalLODIndex;
-		OutMeshBatch.ReverseCulling = IsReversedCullingNeeded(bUseReversedIndices);
-		OutMeshBatch.CastShadow = false;
-		OutMeshBatch.DepthPriorityGroup = (ESceneDepthPriorityGroup)InDepthPriorityGroup;
-		OutMeshBatch.LCI = &MeshInfo;// &ProxyLODInfo;
-		OutMeshBatch.VertexFactory = VertexFactory;
-		OutMeshBatch.MaterialRenderProxy = RenderProxy;
-		OutMeshBatchElement.MinVertexIndex = Section.MinVertexIndex;
-		OutMeshBatchElement.MaxVertexIndex = Section.MaxVertexIndex;
-		OutMeshBatchElement.VisualizeElementIndex = SectionIndex;
-
-		if (ForcedLodModel > 0)
-		{
-			OutMeshBatch.bDitheredLODTransition = false;
-
-			OutMeshBatchElement.MaxScreenSize = 0.0f;
-			OutMeshBatchElement.MinScreenSize = -1.0f;
-		}
-		else
-		{
-			OutMeshBatch.bDitheredLODTransition = bDitheredLODTransition;
-
-			OutMeshBatchElement.MaxScreenSize = RenderData->ScreenSize[LODIndex].GetValue();
-			OutMeshBatchElement.MinScreenSize = 0.0f;
-			if (LODIndex < MAX_STATIC_MESH_LODS - 1)
-			{
-				OutMeshBatchElement.MinScreenSize = RenderData->ScreenSize[LODIndex + 1].GetValue();
-			}
-		}
-
-		return true;
-	}
-	else
+	if (!UE::MeshComponentDebugRender::BuildCollisionMeshElement(Ctx, OutMeshBatch))
 	{
 		return false;
 	}
+
+	// Nanite-specific screen-size handling: honors ForcedLodModel and uses RenderData->ScreenSize
+	// directly rather than the FStaticMeshSceneProxy helper.
+	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
+	if (ForcedLodModel > 0)
+	{
+		OutMeshBatch.bDitheredLODTransition = false;
+		OutMeshBatchElement.MaxScreenSize = 0.0f;
+		OutMeshBatchElement.MinScreenSize = -1.0f;
+	}
+	else
+	{
+		OutMeshBatch.bDitheredLODTransition = false;
+		OutMeshBatchElement.MaxScreenSize = RenderData->ScreenSize[LODIndex].GetValue();
+		OutMeshBatchElement.MinScreenSize = 0.0f;
+		if (LODIndex < MAX_STATIC_MESH_LODS - 1)
+		{
+			OutMeshBatchElement.MinScreenSize = RenderData->ScreenSize[LODIndex + 1].GetValue();
+		}
+	}
+
+	return true;
 }
 
 #endif
@@ -1894,6 +1778,27 @@ FInstanceDataUpdateTaskInfo *FSceneProxy::GetInstanceDataUpdateTaskInfo() const
 	return InstanceDataSceneProxy ? InstanceDataSceneProxy->GetUpdateTaskInfo() : nullptr;
 }
 
+#if RHI_RAYTRACING
+
+FRayTracingWPOInputs FSceneProxy::GetRayTracingWPOInputs(bool bEvaluateWorldPositionOffsetInRayTracing) const
+{
+	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
+
+	const bool bIsInstancedMesh = InstanceDataSceneProxy.IsValid();
+
+	FRayTracingWPOInputs WPOInputs;
+	WPOInputs.bInstanced = bIsInstancedMesh;
+	WPOInputs.bNaniteProxyMesh = true;
+	WPOInputs.bMaterialsUseWorldPositionOffset = CombinedMaterialRelevance.bUsesWorldPositionOffset;
+	WPOInputs.bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
+	WPOInputs.bEvaluateWorldPositionOffsetInRayTracing = bEvaluateWorldPositionOffsetInRayTracing;
+	WPOInputs.bHasValidRayTracingGeometry = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
+
+	return WPOInputs;
+}
+
+#endif // RHI_RAYTRACING
+
 void FSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase& RHICmdList, bool bEvaluate)
 {
 #if RHI_RAYTRACING
@@ -1902,33 +1807,19 @@ void FSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase
 		return;
 	}
 
-	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
+	const FRayTracingWPOConfig WPOConfig = ResolveRayTracingWPOConfig(GetRayTracingWPOInputs(bEvaluate));
 
-	bHasRayTracingRepresentation = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
+	bHasRayTracingRepresentation = WPOConfig.bHasRayTracingRepresentation;
 
-	const bool bWantsRayTracingWPO = bEvaluate && CombinedMaterialRelevance.bUsesWorldPositionOffset;
-
-	bool bNewDynamicRayTracingGeometry = false;
-	if (bHasRayTracingRepresentation && bWantsRayTracingWPO && CVarRayTracingNaniteProxyMeshesWPO.GetValueOnAnyThread() != 0)
+	if (!bDynamicRayTracingGeometry && WPOConfig.bDynamicRayTracingGeometry)
 	{
-		// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
-		bool bHasRayTracingRepresentationTmp;
-		bool bDynamicRayTracingGeometryTmp;
-		GetStaticMeshRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
-
-		bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
-		bNewDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
-	}
-
-	if (!bDynamicRayTracingGeometry && bNewDynamicRayTracingGeometry)
-	{
-		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
+		bDynamicRayTracingGeometry = true;
 		CreateDynamicRayTracingGeometries(RHICmdList);
 	}
-	else if (bDynamicRayTracingGeometry && !bNewDynamicRayTracingGeometry)
+	else if (bDynamicRayTracingGeometry && !WPOConfig.bDynamicRayTracingGeometry)
 	{
 		ReleaseDynamicRayTracingGeometries();
-		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
+		bDynamicRayTracingGeometry = false;
 	}
 
 	GetScene().UpdateCachedRayTracingState(this);
@@ -2009,10 +1900,10 @@ void FSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshB
 		FMeshBatch& MeshBatch = OutMaterials[SectionIndex];
 		FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
 
-		const bool bWireframe = false;
-		const bool bUseReversedIndices = false;
-
-		SetMeshElementGeometrySource(Section, SectionInfo, *LOD.IndexBuffer, nullptr, &VFs.VertexFactory, bWireframe, bUseReversedIndices, MeshBatch);
+		MeshBatch.Type = PT_TriangleList;
+		MeshBatchElement.IndexBuffer = LOD.IndexBuffer;
+		MeshBatchElement.FirstIndex = Section.FirstIndex;
+		MeshBatchElement.NumPrimitives = Section.NumTriangles;
 
 		MeshBatch.VertexFactory = &VFs.VertexFactory;
 		MeshBatchElement.VertexFactoryUserData = VFs.VertexFactory.GetUniformBuffer();
@@ -2021,7 +1912,7 @@ void FSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshB
 		MeshBatchElement.MaxVertexIndex = Section.MaxVertexIndex;
 
 		MeshBatch.MaterialRenderProxy = SectionInfo.MaterialProxy;
-		MeshBatch.bWireframe = bWireframe;
+		MeshBatch.bWireframe = false;
 		MeshBatch.SegmentIndex = SectionIndex;
 		MeshBatch.LODIndex = 0; // CacheRayTracingPrimitive(...) currently assumes that primitives with CacheInstances flag only cache mesh commands for one LOD
 		MeshBatch.CastRayTracedShadow = Section.bCastShadow && CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
@@ -2185,28 +2076,14 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 
 	// Setup a new instance
 	FRayTracingInstance RayTracingInstance;
+
+	// A single dynamic geometry is built for the whole proxy, so all of its instances share one BLAS and world position offset is only evaluated once.
 	RayTracingInstance.Geometry = bUseDynamicGeometry ? DynamicRayTracingGeometry : RayTracingLOD.RayTracingGeometry;
 
 	check(RayTracingInstance.Geometry->IsInitialized());
 
-	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
-	const int32 InstanceCount = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetNumInstances() : 1;
-	
-	// NOTE: For now, only single-instance dynamic ray tracing is supported
-	if (InstanceCount > 1)
-	{
-		static bool bWarnOnce = true;
-		if (bWarnOnce)
-		{
-			bWarnOnce = false;
-			UE_LOGF(LogStaticMesh, Warning, "Nanite instanced static mesh using World Position Offset not supported in ray tracing yet (%ls).", *StaticMesh->GetPathName());
-		}
-
-		return;
-	}
-
-	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
-	RayTracingInstance.NumTransforms = 1;
+	const int32 NumInstances = GetInstanceDataHeader().NumInstances;
+	RayTracingInstance.NumTransforms = NumInstances;
 
 	const int32 NumRayTracingMaterialEntries = RayTracingFallbackLODs[ValidLODIndex].Sections.Num();
 
@@ -2217,11 +2094,6 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 
 		SetupFallbackRayTracingMaterials(ValidLODIndex, CachedRayTracingMaterials);
 		CachedRayTracingMaterialsLODIndex = ValidLODIndex;
-	}
-	else
-	{
-		// Skip computing the mask and flags in the renderer since material didn't change
-		RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
 	}
 
 	RayTracingInstance.MaterialsView = CachedRayTracingMaterials;
@@ -2254,10 +2126,20 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 
 ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 {
+	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0)
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
 	if (bDynamicRayTracingGeometry)
 	{
 		// Skip Nanite implementation and use base implementation instead
 		return Super::GetRayTracingPrimitiveFlags();
+	}
+
+	if (!HasRayTracingRepresentation())
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
 	if (!(IsVisibleInRayTracing() && ShouldRenderInMainPass() && (IsDrawnInGame() || AffectsIndirectLightingWhileHidden()|| CastsHiddenShadow())) && !IsRayTracingFarField())
@@ -2265,14 +2147,16 @@ ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
-	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0 || !HasRayTracingRepresentation())
+	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
+
+	if (RayTracingStaticMeshesCVar && RayTracingStaticMeshesCVar->GetValueOnRenderThread() <= 0)
 	{
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
-	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
+	static const auto RayTracingISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedStaticMeshes"));
 
-	if (RayTracingStaticMeshesCVar && RayTracingStaticMeshesCVar->GetValueOnRenderThread() <= 0)
+	if (bIsInstancedStaticMesh && RayTracingISMCVar && RayTracingISMCVar->GetValueOnRenderThread() <= 0)
 	{
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
@@ -2304,8 +2188,7 @@ ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 	const int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(NaniteRayTracingMode);
 	if (ValidLODIndex == INDEX_NONE)
 	{
-		// Use Skip flag here since Excluded primitives don't get cached ray tracing state updated even if it's marked dirty.
-		// ERayTracingPrimitiveFlags::Exclude should only be used for conditions that will cause proxy to be recreated when they change.
+		// Use Skip rather than Exclude so the primitive drives reference based residency.
 		ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::Skip;
 
 		if (bIsRayTracingFarField)
@@ -2372,67 +2255,12 @@ void FSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRa
 RayTracing::FGeometryGroupHandle FSceneProxy::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingGeometryGroupHandle;
+	return RenderData->RayTracingGeometryGroupHandle;
 }
 
 #endif // RHI_RAYTRACING
 
 #if RHI_RAYTRACING || NANITE_ENABLE_DEBUG_RENDERING
-
-// Loosely copied from FStaticMeshSceneProxy::SetMeshElementGeometrySource and modified for Nanite fallback
-// TODO: Refactor all this to share common code with Nanite and regular SM scene proxy
-uint32 FSceneProxy::SetMeshElementGeometrySource(
-	const FStaticMeshSection& Section,
-	const FFallbackLODInfo::FSectionInfo& SectionInfo,
-	const FRawStaticIndexBuffer& IndexBuffer,
-	const FAdditionalStaticMeshIndexBuffers* AdditionalIndexBuffers,
-	const ::FVertexFactory* VertexFactory,
-	bool bWireframe,
-	bool bUseReversedIndices,
-	FMeshBatch& OutMeshElement) const
-{
-	if (Section.NumTriangles == 0)
-	{
-		return 0;
-	}
-
-	FMeshBatchElement& OutMeshBatchElement = OutMeshElement.Elements[0];
-	uint32 NumPrimitives = 0;
-
-	if (bWireframe)
-	{
-		if (AdditionalIndexBuffers && AdditionalIndexBuffers->WireframeIndexBuffer.IsInitialized())
-		{
-			OutMeshElement.Type = PT_LineList;
-			OutMeshBatchElement.FirstIndex = 0;
-			OutMeshBatchElement.IndexBuffer = &AdditionalIndexBuffers->WireframeIndexBuffer;
-			NumPrimitives = AdditionalIndexBuffers->WireframeIndexBuffer.GetNumIndices() / 2;
-		}
-		else
-		{
-			OutMeshBatchElement.FirstIndex = 0;
-			OutMeshBatchElement.IndexBuffer = &IndexBuffer;
-			NumPrimitives = IndexBuffer.GetNumIndices() / 3;
-
-			OutMeshElement.Type = PT_TriangleList;
-			OutMeshElement.bWireframe = true;
-			OutMeshElement.bDisableBackfaceCulling = true;
-		}
-	}
-	else
-	{
-		OutMeshElement.Type = PT_TriangleList;
-
-		OutMeshBatchElement.IndexBuffer = bUseReversedIndices ? &AdditionalIndexBuffers->ReversedIndexBuffer : &IndexBuffer;
-		OutMeshBatchElement.FirstIndex = Section.FirstIndex;
-		NumPrimitives = Section.NumTriangles;
-	}
-
-	OutMeshBatchElement.NumPrimitives = NumPrimitives;
-	OutMeshElement.VertexFactory = VertexFactory;
-
-	return NumPrimitives;
-}
 
 bool FSceneProxy::IsReversedCullingNeeded(bool bUseReversedIndices) const
 {
@@ -2458,8 +2286,10 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 	OutInfo.DebugName = StaticMesh->GetFName();
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
+	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
 
-	OutInfo.bAssembly = Resources->AssemblyTransforms.Num() > 0;
+	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
+	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
 
 	{
 		const uint32 FirstLODIndex = 0; // Only data from LOD0 is used.
@@ -2509,27 +2339,12 @@ int32 FSceneProxy::GetLightMapCoordinateIndex() const
 
 bool FSceneProxy::IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool& bDrawSimpleCollision, bool& bDrawComplexCollision) const
 {
-	bDrawSimpleCollision = bDrawComplexCollision = false;
-
-	const bool bInCollisionView = EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
-
 #if NANITE_ENABLE_DEBUG_RENDERING
-	// If in a 'collision view' and collision is enabled
-	if (bInCollisionView && IsCollisionEnabled())
-	{
-		// See if we have a response to the interested channel
-		bool bHasResponse = EngineShowFlags.CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore;
-		bHasResponse |= EngineShowFlags.CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore;
-
-		if (bHasResponse)
-		{
-			// Visibility uses complex and pawn uses simple. However, if UseSimpleAsComplex or UseComplexAsSimple is used we need to adjust accordingly
-			bDrawComplexCollision = (EngineShowFlags.CollisionVisibility && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseSimpleAsComplex) || (EngineShowFlags.CollisionPawn && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
-			bDrawSimpleCollision = (EngineShowFlags.CollisionPawn && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseComplexAsSimple) || (EngineShowFlags.CollisionVisibility && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseSimpleAsComplex);
-		}
-	}
+	return UE::MeshComponentDebugRender::IsCollisionView(*this, EngineShowFlags, CollisionTraceFlag, CollisionResponse, bDrawSimpleCollision, bDrawComplexCollision);
+#else
+	bDrawSimpleCollision = bDrawComplexCollision = false;
+	return EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
 #endif
-	return bInCollisionView;
 }
 
 uint32 FSceneProxy::GetMemoryFootprint() const
@@ -2565,6 +2380,8 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 	// This should always be valid.
 	checkSlow(Resources && Resources->PageStreamingStates.Num() > 0);
+
+	SetWireframeColor(InMeshDesc.GetWireframeColor());
 
 	bEvaluateWorldPositionOffset = InMeshDesc.EvaluateWorldPositionOffset();
 	InstanceWPODisableDistance = static_cast<uint32>(FMath::Max(0, InMeshDesc.WorldPositionOffsetDisableDistance));
@@ -2603,17 +2420,22 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	uint32 SectionNumTwoSidedTriangles = 0;
 	uint32 SectionNumTriangles = 0;
 
-	MaterialSections.SetNum(MeshSections.Num());
+	const int32 NumMeshSections = MeshSections.Num();
+	if (NumMeshSections == 0)
+	{	
+		UE_LOGF(LogSkinnedAsset, Error,
+			"Nanite skeletal mesh has no mesh sections in LOD0. Rendering will fail for this scene proxy (%ls).",
+			*SkinnedAsset->GetPathName());
+	}
 
-	for (int32 SectionIndex = 0; SectionIndex < MeshSections.Num(); ++SectionIndex)
+	MaterialSections.SetNum(NumMeshSections);
+
+	for (int32 SectionIndex = 0; SectionIndex < NumMeshSections; ++SectionIndex)
 	{
 		const FSkelMeshRenderSection& MeshSection = MeshSections[SectionIndex];
 		FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
 		MaterialSection.MaterialIndex = MeshSection.MaterialIndex;
 		MaterialSection.bCastShadow = MeshSection.bCastShadow;
-	#if WITH_EDITORONLY_DATA
-		MaterialSection.bSelected = false;
-	#endif
 
 		// If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
 		//
@@ -2634,12 +2456,36 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
 		MaterialSection.bHasCurves = NaniteCurvesSupported() && Resources->NumInputCurves > 0;
+		bool bHasAssemblies = NaniteAssembliesSupported() && Resources->NumAssemblyTransforms > 0;
 
 		// If Section is hidden, do not cast shadow
 		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, UseMaterialIndex) || MeshSection.bDisabled;
+		
+#if WITH_EDITORONLY_DATA
+		MaterialSection.bSelected = false;
+		if (GIsEditor)
+		{
+			if (InMeshDesc.GetSelectedEditorMaterial() != INDEX_NONE)
+			{
+				MaterialSection.bSelected = (InMeshDesc.GetSelectedEditorMaterial() == UseMaterialIndex);
+			}
+			else if (InMeshDesc.GetSelectedEditorSection() != INDEX_NONE)
+			{
+				MaterialSection.bSelected = (InMeshDesc.GetSelectedEditorSection() == SectionIndex);
+			}
+			if ((InMeshDesc.GetMaterialPreview() != INDEX_NONE) && (InMeshDesc.GetMaterialPreview() != UseMaterialIndex))
+			{
+				MaterialSection.bHidden = true;
+			}
+			if ((InMeshDesc.GetSectionPreview() != INDEX_NONE) && (InMeshDesc.GetSectionPreview() != SectionIndex))
+			{
+				MaterialSection.bHidden = true;
+			}
+		}
+#endif
 
-		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
-		UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(UseMaterialIndex);
+		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material or hidden.
+		UMaterialInterface* ShadingMaterial = !MaterialSection.bHidden ? InMeshDesc.GetMaterial(UseMaterialIndex) : nullptr;
 		//check(ShadingMaterial);
 		/*if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 		{
@@ -2655,6 +2501,11 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		}
 
 		if (MaterialSection.bHasCurves && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Curves))
+		{
+			bValidUsage = false;
+		}
+
+		if (bHasAssemblies && ShadingMaterial && !ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_NaniteAssemblies))
 		{
 			bValidUsage = false;
 		}
@@ -2694,6 +2545,41 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 #if RHI_RAYTRACING
 	bHasRayTracingRepresentation = IsRayTracingAllowed() && SkinnedAsset->GetSupportRayTracing();
+
+	if (bHasRayTracingRepresentation)
+	{
+		const int32 LODCount = RenderData->LODRenderData.Num();
+		RayTracingFallbackLODs.SetNum(LODCount);
+
+		for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+		{
+			const FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
+			const FSkeletalMeshLODInfo* LODInfo = SkinnedAsset->GetLODInfo(LODIndex);
+
+			FSkinnedFallbackLODInfo& FallbackLOD = RayTracingFallbackLODs[LODIndex];
+			FallbackLOD.Sections.SetNum(LODRenderData.RenderSections.Num());
+
+			for (int32 SectionIndex = 0; SectionIndex < LODRenderData.RenderSections.Num(); ++SectionIndex)
+			{
+				const FSkelMeshRenderSection& RenderSection = LODRenderData.RenderSections[SectionIndex];
+
+				// If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
+				int32 UseMaterialIndex = RenderSection.MaterialIndex;
+				if (LODInfo && SectionIndex < LODInfo->LODMaterialMap.Num() && SkinnedAsset->IsValidMaterialIndex(LODInfo->LODMaterialMap[SectionIndex]))
+				{
+					UseMaterialIndex = FMath::Clamp(LODInfo->LODMaterialMap[SectionIndex], 0, SkinnedAsset->GetNumMaterials());
+				}
+
+				UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(UseMaterialIndex);
+				if (ShadingMaterial == nullptr)
+				{
+					ShadingMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+				}
+
+				FallbackLOD.Sections[SectionIndex].MaterialProxy = ShadingMaterial->GetRenderProxy();
+			}
+		}
+	}
 #endif
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
@@ -2709,14 +2595,6 @@ void FSkinnedSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmd
 {
 	check(Resources->RuntimeResourceID != INDEX_NONE && Resources->HierarchyOffset != INDEX_NONE);
 	SceneExtensionProxy->CreateRenderThreadResources(GetScene(), RHICmdList);
-
-#if RHI_RAYTRACING
-	if (IsRayTracingAllowed())
-	{
-		// copy RayTracingGeometryGroupHandle from FSkeletalMeshRenderData since USkeletalMesh can be released before the proxy is destroyed
-		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
-	}
-#endif
 
 	FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.Broadcast(this);
 }
@@ -2766,8 +2644,8 @@ FPrimitiveViewRelevance	FSkinnedSceneProxy::GetViewRelevance(const FSceneView* V
 			|| EngineShowFlags.Bounds
 			|| IsSelected()
 		#if WITH_EDITORONLY_DATA
-			|| MeshObject->SelectedEditorMaterial != -1
-			|| MeshObject->SelectedEditorSection != -1
+			|| MeshObject->SelectedEditorMaterial != INDEX_NONE
+			|| MeshObject->SelectedEditorSection != INDEX_NONE
 		#endif
 			|| GetGPUSkinCacheVisualizationData().IsActive();
 	#else
@@ -2988,7 +2866,11 @@ int32 FSkinnedSceneProxy::GetFirstValidStaticRayTracingGeometryLODIndex() const
 
 void FSkinnedSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, bool bUseStaticRayTracingGeometry, bool bWillCacheInstance, TArray<FMeshBatch>& OutMaterials) const
 {
+	check(RenderData->LODRenderData.IsValidIndex(LODIndex));
+	check(RayTracingFallbackLODs.IsValidIndex(LODIndex));
 	const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+	const FSkinnedFallbackLODInfo& FallbackLOD = RayTracingFallbackLODs[LODIndex];
+	check(FallbackLOD.Sections.Num() == LODData.RenderSections.Num());
 
 	OutMaterials.SetNum(LODData.RenderSections.Num());
 
@@ -2997,7 +2879,7 @@ void FSkinnedSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, bool b
 		const bool bWireframe = false;
 
 		const FSkelMeshRenderSection& RenderSection = LODData.RenderSections[SectionIndex];
-		const FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
+		const FSkinnedFallbackLODInfo::FSectionInfo& SectionInfo = FallbackLOD.Sections[SectionIndex];
 
 		FMeshBatch& MeshBatch = OutMaterials[SectionIndex];
 		MeshBatch.Type = PT_TriangleList;
@@ -3006,7 +2888,7 @@ void FSkinnedSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, bool b
 			: MeshObject->GetSkinVertexFactory(nullptr, LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
 		check(MeshBatch.VertexFactory != nullptr);
 
-		MeshBatch.MaterialRenderProxy = MaterialSection.ShadingMaterialProxy;
+		MeshBatch.MaterialRenderProxy = SectionInfo.MaterialProxy;
 		MeshBatch.bWireframe = bWireframe;
 		MeshBatch.SegmentIndex = SectionIndex;
 		MeshBatch.LODIndex = bWillCacheInstance ? 0 : LODIndex; // CacheRayTracingPrimitive(...) currently assumes that primitives with CacheInstances flag only cache mesh commands for one LOD
@@ -3098,9 +2980,6 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 	else
 	{
 		check(RenderData->LODRenderData[LODIndex].RenderSections.Num() == CachedRayTracingMaterials.Num());
-
-		// Skip computing the mask and flags in the renderer since material didn't change
-		RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
 	}
 
 	RayTracingInstance.MaterialsView = CachedRayTracingMaterials;
@@ -3168,9 +3047,7 @@ ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetRayTracingPrimitiveFlags()
 
 		if (LODIndex == INDEX_NONE)
 		{
-
-			// Use Skip flag here since Excluded primitives don't get cached ray tracing state updated even if it's marked dirty.
-			// ERayTracingPrimitiveFlags::Exclude should only be used for conditions that will cause proxy to be recreated when they change.
+			// Use Skip rather than Exclude so the primitive drives reference based residency.
 			ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::Skip;
 
 			if (bIsRayTracingFarField)
@@ -3246,7 +3123,7 @@ void FSkinnedSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances
 RayTracing::FGeometryGroupHandle FSkinnedSceneProxy::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingGeometryGroupHandle;
+	return RenderData->RayTracingGeometryGroupHandle;
 }
 
 TArray<FRayTracingGeometry*> FSkinnedSceneProxy::GetStaticRayTracingGeometries() const
@@ -3275,8 +3152,10 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 	OutInfo.DebugName = SkinnedAsset->GetFName();
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
+	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
 
-	OutInfo.bAssembly = Resources->AssemblyTransforms.Num() > 0;
+	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
+	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
 
 	{
 		const uint32 FirstLODIndex = 0; // Only data from LOD0 is used.
@@ -3422,6 +3301,12 @@ bool IsMaskingAllowed(UWorld* World, bool bForceNaniteForMasked)
 	}
 	
 	return (GNaniteAllowMaskedMaterials != 0) && (bAllowedByWorld || bForceNaniteForMasked);
+}
+
+bool IsTranslucencyAllowed()
+{
+	// Runtime switch only; r.Nanite.AllowTranslucency is already folded into IsSupportedBlendMode.
+	return GNaniteAllowTranslucentMaterials != 0;
 }
 
 EProxyRenderMode GetProxyRenderMode()
@@ -3710,6 +3595,9 @@ void FNaniteVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShad
 		}
 	}
 
+	const bool bNeedsAssemblyTransforms = NaniteAssembliesSupported() && (Parameters.MaterialParameters.bIsUsedWithNaniteAssemblies || Parameters.MaterialParameters.bIsDefaultMaterial);
+	OutEnvironment.SetDefine(TEXT("NANITE_USE_ASSEMBLY_TRANSFORMS"), bNeedsAssemblyTransforms ? 1 : 0);
+
 	if (NaniteSkinnedMeshesSupported())
 	{
 		if (Parameters.MaterialParameters.bIsUsedWithSkeletalMesh || Parameters.MaterialParameters.bIsDefaultMaterial)
@@ -3732,7 +3620,7 @@ void FNaniteVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShad
 IMPLEMENT_VERTEX_FACTORY_TYPE(FNaniteVertexFactory, "/Engine/Private/Nanite/NaniteVertexFactory.ush",
 	  EVertexFactoryFlags::UsedWithMaterials
 	| EVertexFactoryFlags::SupportsStaticLighting
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsGPUScene
 	| EVertexFactoryFlags::SupportsNaniteRendering
 	| EVertexFactoryFlags::SupportsComputeShading
 	| EVertexFactoryFlags::SupportsManualVertexFetch

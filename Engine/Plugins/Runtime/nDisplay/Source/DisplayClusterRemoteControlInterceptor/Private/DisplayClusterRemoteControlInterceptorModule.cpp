@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterRemoteControlInterceptorModule.h"
 #include "DisplayClusterRemoteControlInterceptorLog.h"
@@ -22,9 +23,20 @@ void FDisplayClusterRemoteControlInterceptorModule::StartupModule()
 		if (IDisplayCluster::Get().GetOperationMode() == EDisplayClusterOperationMode::Cluster)
 		{
 			// Register the interceptor feature
-			IModularFeatures::Get().RegisterModularFeature(IRemoteControlInterceptionFeatureInterceptor::GetName(), Interceptor.Get());	
+			IModularFeatures::Get().RegisterModularFeature(IRemoteControlInterceptionFeatureInterceptor::GetName(), Interceptor.Get());
+			bInterceptorRegistered = true;
 		}
 	});
+}
+
+FDisplayClusterRemoteControlInterceptorModule* FDisplayClusterRemoteControlInterceptorModule::GetPtr()
+{
+	return FModuleManager::GetModulePtr<FDisplayClusterRemoteControlInterceptorModule>(TEXT("DisplayClusterRemoteControlInterceptor"));
+}
+
+const FDisplayClusterRemoteControlInterceptor* FDisplayClusterRemoteControlInterceptorModule::GetActiveInterceptor() const
+{
+	return bInterceptorRegistered ? Interceptor.Get() : nullptr;
 }
 
 void FDisplayClusterRemoteControlInterceptorModule::ShutdownModule()
@@ -38,6 +50,8 @@ void FDisplayClusterRemoteControlInterceptorModule::ShutdownModule()
 		// Unregister the interceptor feature on module shutdown
 		IModularFeatures::Get().UnregisterModularFeature(IRemoteControlInterceptionFeatureInterceptor::GetName(), Interceptor.Get());
 	}
+
+	bInterceptorRegistered = false;
 }
 
 IMPLEMENT_MODULE(FDisplayClusterRemoteControlInterceptorModule, DisplayClusterRemoteControlInterceptor);

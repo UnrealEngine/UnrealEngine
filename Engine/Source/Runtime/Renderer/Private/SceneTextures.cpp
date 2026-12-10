@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SceneTextures.h"
 #include "Shader.h"
@@ -24,6 +25,7 @@
 #include "VisualizeTexture.h"
 #include "PostProcess/PostProcessSubsurface.h"
 #include "DBufferTextures.h"
+#include "DebugViewModeRendering.h"
 
 static TAutoConsoleVariable<int32> CVarSceneTargetsResizeMethod(
 	TEXT("r.SceneRenderTargetResizeMethod"),
@@ -62,7 +64,8 @@ static TAutoConsoleVariable<int32> CVarGBufferFormat(
 	1,
 	TEXT("Defines the memory layout used for the GBuffer.\n")
 	TEXT("(affects performance, mostly through bandwidth, quality of normals and material attributes).\n")
-	TEXT(" 0: lower precision (8bit per component, for profiling)\n")
+	TEXT(" 0: lower precision (8bit per component, for profiling; mobile deferred with GBuffer custom data and without the extended\n")
+	TEXT("    GBuffer keeps GBufferA at 10:10:10:2, as it packs the shading model ID at 10 bits)\n")
 	TEXT(" 1: low precision (default)\n")
 	TEXT(" 3: high precision normals encoding\n")
 	TEXT(" 5: high precision"),
@@ -867,19 +870,30 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 	{
 		FIntPoint DebugAuxTextureExtent { 1, 1 };
 		EPixelFormat DebugAuxTextureFormat = PF_R32_UINT;
+		FClearValueBinding DebugAuxClearValue = FClearValueBinding::None;
 
 		EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
 		if (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
 		{
-			DebugAuxTextureExtent.X = 2 * FMath::Max<uint32>((Config.Extent.X + 1) / 2, 1); // The size is time 2 since left side is QuadDescriptor, and right side QuadComplexity.
-			DebugAuxTextureExtent.Y =     FMath::Max<uint32>((Config.Extent.Y + 1) / 2, 1);
+			const FIntPoint QuadOverdrawExtent = GetQuadOverdrawExtent(Config.Extent);
+			if (DebugViewModeUsesQuadOverdrawBuffer(Config.ShaderPlatform))
+			{
+				// No 32-bit texture atomics: the same layout in a structured buffer, and DebugAux stays 1x1
+				SceneTextures.QuadOverdrawBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), QuadOverdrawExtent.X * QuadOverdrawExtent.Y), TEXT("QuadOverdrawBuffer"));
+			}
+			else
+			{
+				DebugAuxTextureExtent = QuadOverdrawExtent;
+			}
 		}
-		else if (DebugViewMode == DVSM_ShadowCasters)
+		else if (DebugViewMode == DVSM_FarShadowCasters	|| (DebugViewMode == DVSM_ShadowCasters && Config.ShadingPath != EShadingPath::Mobile))
 		{
+			// DVSM_ShadowCasters is a no-op on mobile (VSM unavailable) so don't allocate DebugAux texture
 			DebugAuxTextureExtent = Config.Extent;
+			DebugAuxClearValue = FClearValueBinding::Black;
 		}
 
-		const FRDGTextureDesc DebugAuxTextureDesc(FRDGTextureDesc::Create2D(DebugAuxTextureExtent, DebugAuxTextureFormat, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV));
+		const FRDGTextureDesc DebugAuxTextureDesc(FRDGTextureDesc::Create2D(DebugAuxTextureExtent, DebugAuxTextureFormat, DebugAuxClearValue, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV));
 		SceneTextures.DebugAux = GraphBuilder.CreateTexture(DebugAuxTextureDesc, TEXT("DebugAuxTexture"));
 	}
 #endif
@@ -1074,6 +1088,7 @@ void FSceneTextureExtracts::QueueExtractions(FRDGBuilder& GraphBuilder, const FS
 void FSceneTextureExtracts::Release()
 {
 	Depth = {};
+	PartialDepth = {};
 	CustomDepth = {};
 	UniformBuffer = {};
 	MobileUniformBuffer = {};

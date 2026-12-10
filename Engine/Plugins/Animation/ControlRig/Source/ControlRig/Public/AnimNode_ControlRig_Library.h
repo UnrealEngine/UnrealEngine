@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,6 +40,11 @@ public:
 	}
 
 	/** Set the control rig class on the node */
-	UFUNCTION(BlueprintCallable, Category = "Animation|ControlRig", meta = (BlueprintThreadSafe))
+	UE_DEPRECATED(5.9, "Use SetControlRigAssetReference that takes an FControlRigAssetStrongReference instead.")
+	UFUNCTION(BlueprintCallable, Category = "Animation|ControlRig", meta = (BlueprintThreadSafe, DeprecatedFunction, DeprecationMessage = "Use SetControlRigAssetReference that takes an FControlRigAssetStrongReference."))
 	static CONTROLRIG_API FControlRigReference SetControlRigClass(const FControlRigReference& Node, TSubclassOf<UControlRig> ControlRigClass);
+
+	/** Set the control rig asset reference on the node */
+	UFUNCTION(BlueprintCallable, Category = "Animation|ControlRig", meta = (BlueprintThreadSafe))
+	static CONTROLRIG_API FControlRigReference SetControlRigAssetReference(const FControlRigReference& Node, const FControlRigAssetStrongReference& ControlRigAssetReference);
 };

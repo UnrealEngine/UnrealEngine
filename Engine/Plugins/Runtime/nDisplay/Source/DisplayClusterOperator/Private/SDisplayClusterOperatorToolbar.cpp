@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SDisplayClusterOperatorToolbar.h"
 
@@ -38,6 +39,11 @@ SDisplayClusterOperatorToolbar::~SDisplayClusterOperatorToolbar()
 	}
 	
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.RemoveAll(this);
+
+	if (ViewModel.IsValid() && ActiveRootActorChangedHandle.IsValid())
+	{
+		ViewModel->OnActiveRootActorChanged().Remove(ActiveRootActorChangedHandle);
+	}
 
 	if (ADisplayClusterRootActor* ActiveRootActor = ViewModel->GetRootActor())
 	{
@@ -124,6 +130,8 @@ void SDisplayClusterOperatorToolbar::Construct(const FArguments& InArgs)
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.AddSP(this, &SDisplayClusterOperatorToolbar::OnPrepareToCleanseEditorObject);
 
 	OnObjectTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddSP(this, &SDisplayClusterOperatorToolbar::OnObjectTransacted);
+
+	ActiveRootActorChangedHandle = ViewModel->OnActiveRootActorChanged().AddSP(this, &SDisplayClusterOperatorToolbar::OnActiveRootActorChanged);
 }
 
 TSharedPtr<FString> SDisplayClusterOperatorToolbar::FillRootActorList(const FString& InitiallySelectedRootActor)
@@ -201,7 +209,40 @@ void SDisplayClusterOperatorToolbar::OnRootActorChanged(TSharedPtr<FString> Item
 		}
 	}
 
-	ViewModel->SetRootActor(SelectedRootActor);
+	// When the selection follows the view model (OnActiveRootActorChanged), the view model already has the actor
+	if (!bIsSyncingRootActorSelection)
+	{
+		TGuardValue<bool> SyncGuard(bIsSyncingRootActorSelection, true);
+		ViewModel->SetRootActor(SelectedRootActor);
+	}
+}
+
+void SDisplayClusterOperatorToolbar::OnActiveRootActorChanged(ADisplayClusterRootActor* NewRootActor)
+{
+	if (bIsSyncingRootActorSelection || !RootActorComboBox.IsValid())
+	{
+		return;
+	}
+
+	TGuardValue<bool> SyncGuard(bIsSyncingRootActorSelection, true);
+
+	if (NewRootActor == nullptr)
+	{
+		ActiveRootActorName.Reset();
+		RootActorComboBox->SetSelectedItem(nullptr);
+		return;
+	}
+
+	const FString NewRootActorName = NewRootActor->GetActorNameOrLabel();
+	if (ActiveRootActorName.IsValid() && *ActiveRootActorName == NewRootActorName)
+	{
+		return;
+	}
+
+	// Selecting the item calls OnRootActorChanged, which rebinds OnBlueprintCompiled to the new actor's Blueprint
+	const TSharedPtr<FString> NewSelectedItem = FillRootActorList(NewRootActorName);
+	RootActorComboBox->RefreshOptions();
+	RootActorComboBox->SetSelectedItem(NewSelectedItem);
 }
 
 void SDisplayClusterOperatorToolbar::OnBlueprintCompiled(UBlueprint* Blueprint)

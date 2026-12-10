@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  *
@@ -29,32 +30,53 @@ class UControlRigBlueprintEditorLibrary : public URigVMEditorBlueprintLibrary
 
 public:
 
-	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint", Meta = (ExpandEnumAsExecs = "Branches"))
+	UE_DEPRECATED(5.9, "Use CastToControlRigAsset instead.")
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint", Meta = (ExpandEnumAsExecs = "Branches", DeprecatedFunction, DeprecationMessage = "Use CastToControlRigAsset, which also accepts Blueprint Independent Control Rigs."))
 	static UE_API void CastToControlRigBlueprint(
-		UObject* Object, 
+		UObject* Object,
 		ECastToControlRigBlueprintCases& Branches,
 		UControlRigBlueprint*& AsControlRigBlueprint);
 
-	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	static UE_API void SetPreviewMesh(UControlRigBlueprint* InRigBlueprint, USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true);
-	
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static UE_API USkeletalMesh* GetPreviewMesh(UControlRigBlueprint* InRigBlueprint);
+	/**
+	 * Succeeds for any Control Rig asset: a Control Rig Blueprint or its generated class, or a Blueprint Independent Control Rig.
+	 * AsControlRigAsset is the asset's editor object, which the other functions in this library accept.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint", Meta = (ExpandEnumAsExecs = "Branches"))
+	static UE_API void CastToControlRigAsset(
+		UObject* Object,
+		ECastToControlRigBlueprintCases& Branches,
+		UObject*& AsControlRigAsset);
+
+	/*
+	 * The functions taking InRigBlueprint accept any Control Rig asset: a Control Rig Blueprint or its generated class,
+	 * or a Blueprint Independent Control Rig (runtime or editor asset).
+	 */
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
-	static UE_API void RequestControlRigInit(UControlRigBlueprint* InRigBlueprint);
+	static UE_API void SetPreviewMesh(UObject* InRigBlueprint, USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
+	static UE_API USkeletalMesh* GetPreviewMesh(UObject* InRigBlueprint);
+
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
+	static UE_API void RequestControlRigInit(UObject* InRigBlueprint);
+
+	UE_DEPRECATED(5.9, "Use GetCurrentlyOpenRigAssets instead.")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint", meta = (DeprecatedFunction, DeprecationMessage = "Use GetCurrentlyOpenRigAssets, which also returns Blueprint Independent Control Rigs."))
 	static UE_API TArray<UControlRigBlueprint*> GetCurrentlyOpenRigBlueprints();
+
+	/** Returns the Control Rig assets open in an editor, Blueprint and Blueprint Independent alike. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
+	static UE_API TArray<UObject*> GetCurrentlyOpenRigAssets();
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
 	static UE_API TArray<UStruct*> GetAvailableRigUnits();
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static UE_API URigHierarchy* GetHierarchy(UControlRigBlueprint* InRigBlueprint);
+	static UE_API URigHierarchy* GetHierarchy(UObject* InRigBlueprint);
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Control Rig Blueprint")
-	static UE_API URigHierarchyController* GetHierarchyController(UControlRigBlueprint* InRigBlueprint);
+	static UE_API URigHierarchyController* GetHierarchyController(UObject* InRigBlueprint);
 
 	UFUNCTION(BlueprintCallable, BlueprintCallable, Category = "Control Rig Blueprint")
 	static UE_API void SetupAllEditorMenus();

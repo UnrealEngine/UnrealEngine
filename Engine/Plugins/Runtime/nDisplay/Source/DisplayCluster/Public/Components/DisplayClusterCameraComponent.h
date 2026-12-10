@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -241,6 +242,9 @@ public:
 
 	/** Returns the camera component from the 'ExternalCameraActor' parameter. */
 	virtual UCameraComponent* GetExternalCineCameraActorComponent() const;
+
+	/** Returns true if this ViewPoint takes its settings from a camera: the ICVFX camera, an external cine camera or the active engine camera. */
+	bool IsTargetCameraBeingUsed() const;
 
 protected:
 	/** Returns true if active engine camera is used. */

@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 
 #if WITH_EDITOR && WITH_AUTOMATION_TESTS
 
 #include "CQTest.h"
+#include "Misc/ScopedCVar.h"
+#include "Templates/UnrealTemplate.h"
+#include "GameFramework/Actor.h"
 #include "EditorGizmos/TransformGizmo.h"
 #include "TransformGizmoEditorSettings.h"
 #include "InputCoreTypes.h"
@@ -14,6 +18,11 @@
 #include "TransformGizmoEditorSettings.h"
 
 using namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests;
+
+namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests::Private
+{
+	static constexpr float ShortDragScale = 0.05f;
+}
 
 TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoTranslateTests, "Editor.InteractiveToolsFramework.TransformGizmo.Translate",
 	UE::Editor::InteractiveToolsFramework::TransformGizmoTests::TTransformGizmoTest,
@@ -56,6 +65,36 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoTranslateTests, "Editor.InteractiveT
 		TestTranslateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Z), EAxis::Z);
 	}
 
+	/** Exercises indirect Z translation with a smaller viewport-relative drag. */
+	TEST_METHOD(Translate_Indirect_Axis_Up_Short_Drag)
+	{
+		const float PreviousDragScale = CVarDragScale.GetValueOnGameThread();
+		const EConsoleVariableFlags PreviousFlags = CVarDragScale->GetFlags();
+		{
+			const FScopedCVar<float> ScopedDragScale(TEXT("Editor.Gizmos.Test.DragScale"), Private::ShortDragScale, "TransformGizmoShortDrag");
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(CVarDragScale.GetValueOnGameThread(), Private::ShortDragScale), TEXT("Short drag scale override was not applied")));
+			TestTranslateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Z), EAxis::Z);
+		}
+		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(CVarDragScale.GetValueOnGameThread(), PreviousDragScale), TEXT("Drag scale was not restored")));
+		ASSERT_THAT(IsTrue(CVarDragScale->GetFlags() == PreviousFlags, TEXT("Drag scale priority was not restored")));
+	}
+
+	TEST_METHOD(Translate_Indirect_Axis_Up_Missing_Gizmo)
+	{
+		AActor* TestActor = TestWorld->GetActor();
+		ASSERT_THAT(IsNotNull(TestActor));
+		const FTransform InitialTransform = TestActor->GetTransform();
+		UInteractiveToolsContext* PreviousToolsContext = SharedEnvironment->EditorProvider->ToolsContext;
+		ASSERT_THAT(IsNotNull(PreviousToolsContext));
+		Assert.ExpectError(TEXT("Transform gizmo isn't valid"));
+		{
+			const TGuardValue<UInteractiveToolsContext*> ScopedToolsContext(SharedEnvironment->EditorProvider->ToolsContext, nullptr);
+			TestTranslateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Z), EAxis::Z);
+		}
+		ASSERT_THAT(IsTrue(SharedEnvironment->EditorProvider->ToolsContext == PreviousToolsContext, TEXT("Tools context was not restored after the helper returned")));
+		ASSERT_THAT(IsTrue(TestActor->GetTransform().Equals(InitialTransform), TEXT("Missing-gizmo translation changed the actor")));
+	}
+
 	TEST_METHOD(Translate_Indirect_Axis_Grazing)
 	{
 		TestTranslateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Y), EAxis::Y);
@@ -89,8 +128,15 @@ protected:
 
 	void TestTranslateIndirectAxis(const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const EAxis::Type InAxis)
 	{
-		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Interaction;
-		const FVector2D PositiveDragDirection = UserDragDirectionMultiplier * InteractionSettings.TranslateInteraction.Direction.Get(FVector2D(1, 1)); // @todo: get screen axis direction
+		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
+		if (!Assert.IsNotNull(TransformGizmo, TEXT("Transform gizmo isn't valid")))
+		{
+			return;
+		}
+
+		// Indirect translation measures the component of the drag along the projected axis.
+		const FVector AxisVector = UE::Editor::InteractiveToolsFramework::Tests::GetAxisVector(InAxis);
+		const FVector2D PositiveDragDirection = UE::Editor::InteractiveToolsFramework::FTransformGizmoAccessor().GetScreenProjectedDirection(*TransformGizmo, AxisVector);
 
 		TestTransformIndirectAxis(
 			InModifierKeys, InMouseButtons,
@@ -325,10 +371,40 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoScaleTests, "Editor.InteractiveTools
 		TestScaleDirectAxis({ }, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::ScaleZAxis, EAxis::Z);
 	}
 
+	/** Exercises direct Z scaling with a smaller viewport-relative drag. */
+	TEST_METHOD(Scale_Direct_Axis_Up_Short_Drag)
+	{
+		const float PreviousDragScale = CVarDragScale.GetValueOnGameThread();
+		const EConsoleVariableFlags PreviousFlags = CVarDragScale->GetFlags();
+		{
+			const FScopedCVar<float> ScopedDragScale(TEXT("Editor.Gizmos.Test.DragScale"), Private::ShortDragScale, "TransformGizmoShortDrag");
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(CVarDragScale.GetValueOnGameThread(), Private::ShortDragScale), TEXT("Short drag scale override was not applied")));
+			TestScaleDirectAxis({ }, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::ScaleZAxis, EAxis::Z);
+		}
+		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(CVarDragScale.GetValueOnGameThread(), PreviousDragScale), TEXT("Drag scale was not restored")));
+		ASSERT_THAT(IsTrue(CVarDragScale->GetFlags() == PreviousFlags, TEXT("Drag scale priority was not restored")));
+	}
+
 	/** Operates on the Z/Up axis, which in some cases has unique quirks. */
 	TEST_METHOD(Scale_Indirect_Axis_Up)
 	{
 		TestScaleIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Z), EAxis::Z);
+	}
+
+	TEST_METHOD(Scale_Direct_Axis_Up_Missing_Gizmo)
+	{
+		AActor* TestActor = TestWorld->GetActor();
+		ASSERT_THAT(IsNotNull(TestActor));
+		const FTransform InitialTransform = TestActor->GetTransform();
+		UInteractiveToolsContext* PreviousToolsContext = SharedEnvironment->EditorProvider->ToolsContext;
+		ASSERT_THAT(IsNotNull(PreviousToolsContext));
+		Assert.ExpectError(TEXT("Transform gizmo isn't valid"));
+		{
+			const TGuardValue<UInteractiveToolsContext*> ScopedToolsContext(SharedEnvironment->EditorProvider->ToolsContext, nullptr);
+			TestScaleDirectAxis({ }, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::ScaleZAxis, EAxis::Z);
+		}
+		ASSERT_THAT(IsTrue(SharedEnvironment->EditorProvider->ToolsContext == PreviousToolsContext, TEXT("Tools context was not restored after the helper returned")));
+		ASSERT_THAT(IsTrue(TestActor->GetTransform().Equals(InitialTransform), TEXT("Missing-gizmo scaling changed the actor")));
 	}
 
 	TEST_METHOD(Scale_Indirect_Axis_Grazing)
@@ -339,8 +415,15 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoScaleTests, "Editor.InteractiveTools
 protected:
 	void TestScaleDirectAxis(const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis)
 	{
-		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Interaction;
-		const FVector2D PositiveDragDirection = UserDragDirectionMultiplier * InteractionSettings.ScaleInteraction.Direction;
+		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
+		if (!Assert.IsNotNull(TransformGizmo, TEXT("Transform gizmo isn't valid")))
+		{
+			return;
+		}
+
+		// Direct scaling measures the drag along the axis' screen projection; ScaleInteraction.Direction only applies to indirect scaling.
+		const FVector AxisVector = UE::Editor::InteractiveToolsFramework::Tests::GetAxisVector(InAxis);
+		const FVector2D PositiveDragDirection = UE::Editor::InteractiveToolsFramework::FTransformGizmoAccessor().GetScreenProjectedDirection(*TransformGizmo, AxisVector);
 
 		TestTransformDirectAxis(
 			InModifierKeys, InMouseButtons,

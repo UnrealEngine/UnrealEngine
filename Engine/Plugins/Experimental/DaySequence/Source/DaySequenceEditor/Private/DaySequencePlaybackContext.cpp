@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DaySequencePlaybackContext.h"
 #include "DaySequenceActor.h"
@@ -123,45 +124,6 @@ private:
 	FOnSetPlaybackContext OnSetPlaybackContextEvent;
 };
 
-namespace UE
-{
-namespace MovieScene
-{
-
-/**
- * Finds all Day sequence actors in the given world, and return those that point to the given sequence, or any day sequence actor as a fallback
- */
-static void FindDaySequenceActors(const UWorld* InWorld, const UDaySequence* InDaySequence, TArray<ADaySequenceActor*>& OutActors)
-{
-	ADaySequenceActor* Fallback = nullptr;
-
-	for (const ULevel* Level : InWorld->GetLevels())
-	{
-		for (AActor* Actor : Level->Actors)
-		{
-			ADaySequenceActor* DayActor = Cast<ADaySequenceActor>(Actor);
-			if (!DayActor)
-			{
-				continue;
-			}
-
-			Fallback = DayActor;
-			if (DayActor->GetRootSequence() == InDaySequence || DayActor->ContainsDaySequence(InDaySequence))
-			{
-				OutActors.Add(DayActor);
-			}
-		}
-	}
-
-	if (OutActors.Num() == 0 && Fallback != nullptr)
-	{
-		OutActors.Add(Fallback);
-	}
-}
-
-}
-}
-
 FDaySequencePlaybackContext::FDaySequencePlaybackContext(UDaySequence* InDaySequence)
 	: DaySequence(InDaySequence)
 {
@@ -283,7 +245,7 @@ ADaySequenceActor* FDaySequencePlaybackContext::ComputePlaybackContext(const UDa
 			if (bIsPIEValid && bAllowPlaybackContextBinding && RecordingWorld != ThisWorld && !bIsServerWorld)
 			{
 				TArray<ADaySequenceActor*> DaySequenceActors;
-				UE::MovieScene::FindDaySequenceActors(ThisWorld, InDaySequence, DaySequenceActors);
+				ADaySequenceActor::FindDaySequenceActors(ThisWorld, InDaySequence, DaySequenceActors);
 
 				if (DaySequenceActors.Num() > 0)
 				{
@@ -300,7 +262,7 @@ ADaySequenceActor* FDaySequencePlaybackContext::ComputePlaybackContext(const UDa
 	if (ensure(EditorWorld))
 	{
 		TArray<ADaySequenceActor*> DaySequenceActors;
-		UE::MovieScene::FindDaySequenceActors(EditorWorld, InDaySequence, DaySequenceActors);
+		ADaySequenceActor::FindDaySequenceActors(EditorWorld, InDaySequence, DaySequenceActors);
 
 		if (DaySequenceActors.Num() > 0)
 		{
@@ -421,7 +383,7 @@ TSharedRef<SWidget> SDaySequenceContextPicker::BuildWorldPickerMenu()
 			if (DaySequence)
 			{
 				TArray<ADaySequenceActor*> DaySequenceActors;
-				UE::MovieScene::FindDaySequenceActors(World, DaySequence, DaySequenceActors);
+				ADaySequenceActor::FindDaySequenceActors(World, DaySequence, DaySequenceActors);
 				bFoundActors = DaySequenceActors.Num() > 0;
 
 				for (ADaySequenceActor* DaySequenceActor : DaySequenceActors)

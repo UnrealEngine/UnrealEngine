@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
+#include "MarkedFrameDisplayMode.h"
 #include "Math/Color.h"
 #include "Misc/Optional.h"
 #include "UObject/Object.h"
@@ -234,6 +236,11 @@ public:
 	/** Sets whether middle mouse button adds a keyframe in the curve editor. */
 	UE_API void SetMiddleMouseButtonAddsKey(bool bInValue);
 
+	/** Gets how marked frames are displayed in curve editor timelines */
+	UE_API EMarkedFrameDisplayMode GetMarkedFrameDisplayMode() const;
+	/** Sets how marked frames are displayed in curve editor timelines */
+	UE_API void SetMarkedFrameDisplayMode(const EMarkedFrameDisplayMode InDisplayMode);
+
 protected:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -305,6 +312,11 @@ protected:
 	/** When enabled, inserted key will be user tangent when possible */
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	bool bCubicAddKeyPrefersUserTangent;
+
+	/** Controls how marks and mark ranges are displayed on the curve editor timeline. Hiding them is done through the timeline's mark display mode commands rather than this dropdown. */
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor", meta = (DisplayName = "Mark Display Mode"))
+	EMarkedFrameDisplayMode MarkedFrameDisplayMode;
+
 	/**
 	 * Determines how close you must move the selection marque to the center of a point in order to select it.
 	 * 

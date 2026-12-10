@@ -282,9 +282,14 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	private InputManager inputManager;
 	private Vibrator deviceVibrator;
 
+	// Gesture recognizer manager (delegates to GestureDetector, ScaleGestureDetector, RotationGestureDetector)
+	private GestureManager gestureManager;
+
 	private Rect safezone = new Rect(0, 0, 0, 0);
 	private RectF safezoneF = new RectF(0.0f, 0.0f, 0.0f, 0.0f);
-	
+
+	private volatile String displaySafezoneInfo = "";
+
 	private final float[] rotationMatrix = new float[9];
 	private final float[] orientationAngles = new float[3];
 
@@ -2494,11 +2499,6 @@ Trace.endSection();
 			String roHardwareChipname = getProp("ro.hardware.chipname");
 			SystemInfo_Log("ro.hardware.chipname: " + roHardwareChipname);
 			roHardware = roHardwareChipname;
-			if (roHardware.isEmpty())
-			{
-				// provide GPU as a final fallback in case CpuInfo does not contain Hardware
-				roHardware = OpenGLDevice;
-			}
 		}
 		String hardware = roHardware;
 		if (CpuInfo.containsKey("Hardware"))
@@ -2523,6 +2523,11 @@ Trace.endSection();
 			{
 				SystemInfo_Log("Warning: hardware does not match ro.soc.model, assuming hardware is correct");
 			}
+		}
+		if (hardware.isEmpty())
+		{
+			// provide GPU as a final fallback in case CpuInfo does not contain Hardware
+			hardware = OpenGLDevice;
 		}
 
 		// register variables for the program to access
@@ -3809,6 +3814,32 @@ Trace.endSection();
 		}
 	}
 
+    @Override
+    public boolean onTouchEvent(MotionEvent event)
+	{
+		if (gestureManager != null)
+		{
+			gestureManager.onTouchEvent(event);
+		}
+
+		return super.onTouchEvent(event);
+	}
+
+	public void initGestureManager()
+	{
+		runOnUiThread(new Runnable()
+		{
+			@Override
+			public void run()
+			{
+				if (gestureManager == null)
+				{
+					gestureManager = new GestureManager(GameActivity.this);
+				}
+			}
+		});
+	}
+
 	@Override
 	public void onCreate(Bundle savedInstanceState)
 	{
@@ -4838,7 +4869,9 @@ Trace.beginSection("UI Building");
 					@Override
        				public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
 						safezone.set(0,0,0,0);
-		
+						StringBuilder cutoutRects = new StringBuilder();
+						StringBuilder roundedCorners = new StringBuilder();
+
 						if (Build.VERSION.SDK_INT >= 28)
 						{
 							DisplayCutout cutout = insets.getDisplayCutout();
@@ -4855,11 +4888,15 @@ Trace.beginSection("UI Building");
 								//Log.debug("SafeBottom: " + cutout.getSafeInsetBottom());
 								//Log.debug("SafeLeft: " + cutout.getSafeInsetLeft());
 								//Log.debug("SafeRight: " + cutout.getSafeInsetRight());
-								//List<Rect>bounds = cutout.getBoundingRects();
-								//for (Rect r : bounds)
-								//{
-								//	Log.debug("Rect: " + r.toString());
-								//}
+
+								java.util.List<Rect> bounds = cutout.getBoundingRects();
+								if (bounds != null)
+								{
+									for (Rect r : bounds)
+									{
+										cutoutRects.append(';').append(r.left).append(';').append(r.top).append(';').append(r.right).append(';').append(r.bottom);
+									}
+								}
 							}
 					
 							if (Build.VERSION.SDK_INT >= 31 && RoundedEdgeSafeZone != RoundedEdgeSafeZoneDirection.None)
@@ -4882,6 +4919,19 @@ Trace.beginSection("UI Building");
 							}
 						}
 				
+						if (Build.VERSION.SDK_INT >= 31)
+						{
+							for (int pos = RoundedCorner.POSITION_TOP_LEFT; pos <= RoundedCorner.POSITION_BOTTOM_LEFT; ++pos)
+							{
+								RoundedCorner corner = insets.getRoundedCorner(pos);
+								if (corner != null)
+								{
+									android.graphics.Point center = corner.getCenter();
+									roundedCorners.append(';').append(pos).append(';').append(corner.getRadius()).append(';').append(center.x).append(';').append(center.y);
+								}
+							}
+						}
+
 						// store safezone independent of resolution
 						android.graphics.Point displaySize = new android.graphics.Point();
 						displaySize.set( mainDecorViewRect.right - mainDecorViewRect.left, mainDecorViewRect.bottom - mainDecorViewRect.top );
@@ -4894,6 +4944,9 @@ Trace.beginSection("UI Building");
 						float invY = 1.0f / displaySize.y;
 						safezoneF.set(safezone.left * invX, safezone.top * invY, safezone.right * invX, safezone.bottom * invY);
 						nativeSetSafezoneInfo(displaySize.y > displaySize.x, safezoneF.left, safezoneF.top, safezoneF.right, safezoneF.bottom);
+						displaySafezoneInfo = "realWidth;" + displaySize.x + ";realHeight;" + displaySize.y
+							+ ";cutout" + cutoutRects.toString()
+							+ ";corners" + roundedCorners.toString();
 
 						return insets;
 					}
@@ -6756,6 +6809,19 @@ Trace.endSection();
 		return bTriggeredQuery;
 	}
 
+	public void AndroidThunkJava_IapRequestStoreReview()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapRequestStoreReview");
+		if( IapStoreHelper != null )
+		{
+			IapStoreHelper.RequestStoreReview();
+		}
+		else
+		{
+			Log.debug("[JAVA] - Store Helper is invalid");
+		}
+	}
+
 	public void AndroidThunkJava_DismissSplashScreen()
 	{
 		if (mSplashDialog != null)
@@ -7979,6 +8045,10 @@ Trace.endSection();
 				}
 				return Info;
 			}
+			case "unreal.displaysafezone":
+			{
+				return displaySafezoneInfo;
+			}
 			default:
 			{
 				if (key.startsWith("getprop:"))
@@ -8746,9 +8816,9 @@ Trace.endSection();
 		{
 			switch (rotation)
 			{
-				case android.view.Surface.ROTATION_0:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_LEFT;            break;
+				case android.view.Surface.ROTATION_0:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_RIGHT;            break;
 				case android.view.Surface.ROTATION_90:	currentScreenOrientation = DEVICE_ORIENTATION_PORTRAIT_UPSIDEDOWN;       break;
-				case android.view.Surface.ROTATION_180:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_RIGHT;			break;
+				case android.view.Surface.ROTATION_180:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_LEFT;			break;
 				case android.view.Surface.ROTATION_270:	currentScreenOrientation = DEVICE_ORIENTATION_PORTRAIT;					break;
 			}
 		}
@@ -8757,9 +8827,9 @@ Trace.endSection();
 			switch (rotation)
 			{
 				case android.view.Surface.ROTATION_0:	currentScreenOrientation = DEVICE_ORIENTATION_PORTRAIT;					break;
-				case android.view.Surface.ROTATION_90:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_LEFT;			break;
+				case android.view.Surface.ROTATION_90:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_RIGHT;			break;
 				case android.view.Surface.ROTATION_180:	currentScreenOrientation = DEVICE_ORIENTATION_PORTRAIT_UPSIDEDOWN;		break;
-				case android.view.Surface.ROTATION_270:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_RIGHT;			break;
+				case android.view.Surface.ROTATION_270:	currentScreenOrientation = DEVICE_ORIENTATION_LANDSCAPE_LEFT;			break;
 			}
 		}
 

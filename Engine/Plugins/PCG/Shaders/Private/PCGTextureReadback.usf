@@ -1,28 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
+// Texture readback path: samples the source and writes via the ROP to a render target, then the caller reads back that target.
+// Used instead of a compute shader that image-stores into a UAV, because single-channel (r8) is not a legal image-store format on
+// OpenGL ES 3.1 (Adreno) and returns zero there. Sampling + render-target write is supported for all formats on those platforms.
 
 #include "/Engine/Private/Common.ush"
-#include "/Engine/Public/Platform.ush"
 
-Texture2D<float4> SourceTexture;
-Texture2DArray<float4> SourceTextureArray;
+#if ARRAY_SOURCE
+Texture2DArray SourceTextureArray;
+#else
+Texture2D SourceTexture;
+#endif
+
 SamplerState SourceSampler;
 float2 SourceDimensions;
 int SourceTextureIndex;
+uint2 DestCellOffset;
 
-RWTexture2D<float4> OutputTexture;
-
-[numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z)]
-void PCGTextureReadback_CS(uint3 DispatchThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
+float4 PCGTextureReadbackPS(float4 SvPosition : SV_POSITION) : SV_Target0
 {
-	float2 ThreadID = DispatchThreadId.xy + 0.5;
-	float2 TexCoord = ThreadID / SourceDimensions;
+	const float2 UV = ((float2)((uint2)SvPosition.xy - DestCellOffset) + 0.5f) / SourceDimensions;
 
-	if (SourceTextureIndex == -1)
-	{
-		OutputTexture[ThreadID] = Texture2DSample(SourceTexture, SourceSampler, TexCoord.xy);
-	}
-	else
-	{
-		OutputTexture[ThreadID] = Texture2DArraySample(SourceTextureArray, SourceSampler, float3(TexCoord.xy, SourceTextureIndex));
-	}
+#if ARRAY_SOURCE
+	return SourceTextureArray.SampleLevel(SourceSampler, float3(UV, (float)SourceTextureIndex), 0);
+#else
+	return SourceTexture.SampleLevel(SourceSampler, UV, 0);
+#endif
 }

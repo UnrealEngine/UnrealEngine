@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OnDemandHttpIoDispatcher.h"
 
@@ -14,6 +15,8 @@
 #include "HAL/RunnableThread.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoContainers.h"
+#include "IO/IoDispatcherPrioritizer.h"
+#include "IO/IoStoreChunkMetadata.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasCache.h"
@@ -21,6 +24,7 @@
 #include "Logging/LogVerbosity.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Fork.h"
 #include "Misc/SingleThreadRunnable.h"
@@ -373,13 +377,6 @@ static FAutoConsoleVariableRef CVar_UseDLBWManager(
 	TEXT("Toggle state for whether or not the HttpDispatcher will use the Downlink Bandwidth Manager.")
 );
 
-bool GUseDelayedDownlinkBandwidthManagerSubscription = true;
-static FAutoConsoleVariableRef CVar_UseDLBWManagerDelayedSubscription(
-	TEXT("iax.UseDelayedDLBWManager"),
-	GUseDelayedDownlinkBandwidthManagerSubscription,
-	TEXT("Toggle state for whether or not the HttpDispatcher sign up for a delayed CVar triggered subscription for the Bandwidth Manager.")
-);
-
 bool GLegacyBatchSorting = false;
 static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
 	TEXT("iax.LegacyBatchSorting"),
@@ -414,7 +411,8 @@ int32 GetHttpRateLimitKiBPerSecond()
 	}
 #endif // UE_ALLOW_DISABLE_HTTP_LIMITS
 
-	return (GUseDownlinkBandwidthManager && FDownlinkBandwidthManager::HasValueEnforcementPassed()) ? DLBWHttpRateLimitKiBPerSecond.load() : GIasHttpRateLimitKiBPerSecond;
+	const int32 DLBWRate = DLBWHttpRateLimitKiBPerSecond.load();
+	return (GUseDownlinkBandwidthManager && DLBWRate > 0) ? DLBWRate : GIasHttpRateLimitKiBPerSecond;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1072,6 +1070,42 @@ public:
 	*/
 	FHttpRequest*	Dequeue();
 
+	/**
+	 * Walk every chunk-bound request in the queue under the lock, calling the
+	 * supplied functor with (ChunkId, current priority) and applying the returned
+	 * priority. Marks the heap dirty if any priority changed so the next Dequeue()
+	 * reheapifies. Generic HTTP requests (no chunk hash) are skipped — they're not
+	 * eligible for chunk-priority rules.
+	 */
+	void			RecomputePriorities(TFunctionRef<int32(const FIoChunkId&, int32)> Functor);
+
+#if !UE_BUILD_SHIPPING
+	/**
+	 * Snapshot of one batch head (or generic request) for the on-screen debug
+	 * display. Carries every field HttpRequestSortPredicate consults, so the
+	 * display can sort with the exact same ordering the queue uses for
+	 * dequeue. Debug-only — gated to !UE_BUILD_SHIPPING.
+	 */
+	struct FQueuedRequestSnapshot
+	{
+		FIoChunkId			ChunkId;
+		int32				Priority;
+		uint32				RangeSize;
+		uint32				SeqNo;
+		EHttpRequestType	RequestType;
+		int32				BatchSize;	// 1 for generic requests, head+tail count for chunk batches
+	};
+
+	/**
+	 * Walk the heap (batch heads + generic requests) under the mutex and
+	 * append one entry per scheduled item to OutSnapshot. The heap is what
+	 * Dequeue() pops from, so this matches the granularity of actual
+	 * downloads — tails ride with their batch's head and are not surfaced
+	 * individually. Returns the total scheduled item count.
+	 */
+	int32			SnapshotForDisplay(TArray<FQueuedRequestSnapshot, TInlineAllocator<32>>& OutSnapshot);
+#endif // !UE_BUILD_SHIPPING
+
 #if UE_ALLOW_HTTP_PAUSE
 	void			OnTogglePause(bool bPause, EHttpRequestTypeFilter Filter);
 	bool			IsPaused(FHttpRequest* Request) const;
@@ -1141,6 +1175,140 @@ void FHttpQueue::Reprioritize(FHttpRequest* Request, int32 NewPriority)
 		}
 	}
 }
+
+void FHttpQueue::RecomputePriorities(TFunctionRef<int32(const FIoChunkId&, int32)> Functor)
+{
+	// Snapshot-then-apply pattern. Functor is potentially CPU-heavy (rule
+	// evaluation, registry lookups, expression parsing) and may itself acquire
+	// other locks; we don't want to hold the queue mutex across that work
+	// because Enqueue / Dequeue / Cancel run on hot paths.
+	//
+	// Step 1: under the lock, snapshot (chunk hash, head ChunkId, current
+	// priority) for every chunk batch.
+	// Step 2: drop the lock and evaluate Functor for each entry.
+	// Step 3: re-acquire the lock and apply changes — re-find each batch by
+	// chunk hash since requests can be cancelled / dequeued between snapshot
+	// and apply (we just skip entries that disappeared).
+	struct FEntry
+	{
+		FIoHash		ChunkHash;
+		FIoChunkId	ChunkId;
+		int32		CurrentPriority;
+		int32		NewPriority;
+	};
+	TArray<FEntry, TInlineAllocator<16>> Snapshot;
+
+	{
+		TUniqueLock Lock(Mutex);
+		Snapshot.Reserve(ByChunkKey.Num());
+		for (TPair<FIoHash, FHttpRequestList>& Pair : ByChunkKey)
+		{
+			// ByChunkKey only contains non-empty lists — Cancel and Dequeue
+			// remove entries when the list goes empty.
+			FHttpRequest* Head = Pair.Value.PeekHead();
+			ensure(Head != nullptr);
+			if (!Head)
+			{
+				continue;
+			}
+			FEntry& Out				= Snapshot.AddDefaulted_GetRef();
+			Out.ChunkHash			= Pair.Key;
+			Out.ChunkId				= Head->Options.GetMetadata().GetChunkId();
+			Out.CurrentPriority		= Head->Options.GetPriority();
+			Out.NewPriority			= Out.CurrentPriority;
+		}
+	}
+
+	// Outside the lock — Functor may take other locks and do heavy work.
+	bool bAnyChanged = false;
+	for (FEntry& Entry : Snapshot)
+	{
+		Entry.NewPriority = Functor(Entry.ChunkId, Entry.CurrentPriority);
+		bAnyChanged = bAnyChanged || (Entry.NewPriority != Entry.CurrentPriority);
+	}
+
+	if (!bAnyChanged)
+	{
+		return;
+	}
+
+	// Apply phase. Each chunk batch may have been mutated since the snapshot
+	// (cancelled, dequeued, or had requests added). We re-find by chunk hash
+	// and silently skip anything that's gone. Why head-driven, why apply to
+	// every member: only the head's priority drives heap ordering today, but
+	// EnqueueInternal does NOT retroactively coerce existing tails to a newly-
+	// raised head. After a partial dequeue (CreateBatch can split a batch) a
+	// stale tail can become the new head — applying uniformly avoids that
+	// leak. Unlike Reprioritize() (which only raises on behalf of game
+	// callers), this method writes the rule-driven priority unconditionally,
+	// including down-moves — rule output is the absolute new priority.
+	{
+		TUniqueLock Lock(Mutex);
+		bool bAppliedAny = false;
+		for (const FEntry& Entry : Snapshot)
+		{
+			if (Entry.NewPriority == Entry.CurrentPriority)
+			{
+				continue;
+			}
+			if (FHttpRequestList* List = ByChunkKey.Find(Entry.ChunkHash))
+			{
+				for (FHttpRequest& Request : *List)
+				{
+					Request.Options.SetPriority(Entry.NewPriority);
+				}
+				bAppliedAny = true;
+			}
+		}
+		if (bAppliedAny)
+		{
+			bReprioritize = true;
+		}
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+int32 FHttpQueue::SnapshotForDisplay(TArray<FQueuedRequestSnapshot, TInlineAllocator<32>>& OutSnapshot)
+{
+	TUniqueLock Lock(Mutex);
+
+	// Iterate Heap (the actual scheduling structure) instead of ByChunkKey so
+	// each entry corresponds to one Dequeue() candidate — i.e., one HTTP
+	// download. For chunk batches the heap holds the batch's head; tails ride
+	// with their head and aren't independently scheduled, so we surface a
+	// BatchSize count rather than separate rows.
+	for (const FHttpRequest* Head : Heap)
+	{
+		FQueuedRequestSnapshot& Out = OutSnapshot.AddDefaulted_GetRef();
+		Out.ChunkId		= Head->Options.GetMetadata().GetChunkId();
+		Out.Priority	= Head->Options.GetPriority();
+		Out.RangeSize	= Head->GetRangeSize();
+		Out.SeqNo		= Head->SeqNo;
+		Out.RequestType	= Head->GetHttpRequestType();
+		Out.BatchSize	= 1;
+
+		// For chunk requests the head's ChunkHash keys into ByChunkKey, where
+		// the full batch list lives. Walk it once to total range size and
+		// count tails so the display can show "+N tails" alongside the head.
+		if (!Head->ChunkHash.IsZero())
+		{
+			if (const FHttpRequestList* List = ByChunkKey.Find(Head->ChunkHash))
+			{
+				Out.BatchSize = 0;
+				for (const FHttpRequest& Member : *List)
+				{
+					++Out.BatchSize;
+					if (&Member != Head)
+					{
+						Out.RangeSize += Member.GetRangeSize();
+					}
+				}
+			}
+		}
+	}
+	return Heap.Num();
+}
+#endif // !UE_BUILD_SHIPPING
 
 bool FHttpQueue::Cancel(FHttpRequest* Request)
 {
@@ -1522,6 +1690,8 @@ private:
 										CompleteRequest(Request, TArray<FAnsiString>(), FResponseBody(Body), StatusCode, bCached);
 									}
 
+	void							RecomputeRequestPriorities();
+
 	void							ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId);
 	void							CompleteCancellationToken(FHttpRequest* RequestChain);
 
@@ -1533,6 +1703,13 @@ private:
 #if UE_ALLOW_HTTP_PAUSE
 	void							OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar);
 #endif //UE_ALLOW_HTTP_PAUSE
+
+#if !UE_BUILD_SHIPPING
+	/** OnGetOnScreenMessages handler — populates the on-screen debug overlay
+	 *  with the current HTTP queue's chunk requests, sorted by priority. */
+	void							DisplayActiveRequests(FCoreDelegates::FSeverityMessageMap& OutMessages);
+	FDelegateHandle					DisplayActiveRequestsHandle;
+#endif
 
 	TUniquePtr<IIasCache>					Cache;
 	TUniquePtr<FMultiEndpointHttpClient>	HttpClient;
@@ -1552,7 +1729,6 @@ private:
 	std::atomic_int32_t						InflightRequestCount{0};
 	
 	UE::BandwidthManager::FServiceHandleID	BandwidthManagerServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
-	FDelegateHandle							BandwidthManagerDelayedSetHandle;
 
 #if UE_ALLOW_HTTP_PAUSE
 	FConsoleCommandPtr						PauseCommand;
@@ -1627,10 +1803,18 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 
 	Thread.Reset(FForkProcessHelper::CreateForkableThread(this, TEXT("IoService.Http"), StackSize, ThreadPriority, ThreadAffinityMask, CreateFlags, bAllowPreFork));
 	TRACE_INIT(this);
+
+#if !UE_BUILD_SHIPPING
+	DisplayActiveRequestsHandle = FCoreDelegates::OnGetOnScreenMessages.AddRaw(this, &FHttpDispatcher::DisplayActiveRequests);
+#endif
 };
 
 FHttpDispatcher::~FHttpDispatcher()
 {
+#if !UE_BUILD_SHIPPING
+	FCoreDelegates::OnGetOnScreenMessages.Remove(DisplayActiveRequestsHandle);
+#endif
+
 	if (OnRecreateHttpClientHandle.IsValid())
 	{
 		OnRecreateHttpClient.Remove(OnRecreateHttpClientHandle);
@@ -1645,10 +1829,6 @@ FHttpDispatcher::~FHttpDispatcher()
 	}
 #endif // !NO_CVARS
 
-	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
-	DBManager.UnbindToCVarSubscription(BandwidthManagerDelayedSetHandle);
-
 	Thread.Reset();
 }
 
@@ -1662,7 +1842,14 @@ bool FHttpDispatcher::Init()
 
 	// Sets an initial value in case of delay for bandwidth manager registration
 	DLBWHttpRateLimitKiBPerSecond = static_cast<int32>(GIasHttpRateLimitKiBPerSecond);
-	return TryCreateHttpClient();
+
+	const bool bHttpClientCreated = TryCreateHttpClient();
+	if (bHttpClientCreated)
+	{
+		SubscribeToBandwidthManager();
+	}
+
+	return bHttpClientCreated;
 }
 
 void FHttpDispatcher::SubscribeToBandwidthManager()
@@ -1673,12 +1860,15 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 	BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
 	BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
 
-	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, true,
-		[this](int32 AllottedBandwidthKbps)
+	constexpr bool bStartActive = true;
+	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, bStartActive,
+		[](int32 AllottedBandwidthKbps)
 		{
 			// 1 Kilobyte is equal to (1000 / 1024) kibibytes
 			constexpr float KilobyteToKibibyte = (1000.0f / 1024.0f);
-			DLBWHttpRateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobyteToKibibyte);
+			const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobyteToKibibyte);
+			DLBWHttpRateLimitKiBPerSecond = RateLimitKiBPerSecond;
+			UE_LOGF(LogHttpIoDispatcher, Log, "Setting DLBWHttpRateLimitKiBPerSecond: %i", RateLimitKiBPerSecond);
 		});
 }
 
@@ -1712,27 +1902,6 @@ uint32 FHttpDispatcher::Run()
 
 	for (;;)
 	{
-		if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck() && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
-		{
-			SubscribeToBandwidthManager();
-		}
-		else if (!BandwidthManagerDelayedSetHandle.IsValid() && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
-		{
-			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-			BandwidthManagerDelayedSetHandle = DBManager.BindToCVarSubscription([this]()
-				{
-					if (GUseDelayedDownlinkBandwidthManagerSubscription && FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck() && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
-					{
-						SubscribeToBandwidthManager();
-					}
-				});
-		}
-		else if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck())
-		{
-			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-			DBManager.SetActivationForService(BandwidthManagerServiceHandle, true);
-		}
-
 		UpdateThreadPriorityIfNeeded();
 
 		Tick();
@@ -1778,31 +1947,132 @@ void FHttpDispatcher::Stop()
 	{
 		WakeUp->Trigger();
 	}
-
-	if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck())
-	{
-		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-		DBManager.SetActivationForService(BandwidthManagerServiceHandle, false);
-	}
 }
 
 void FHttpDispatcher::Exit()
 {
 	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
-	DBManager.UnbindToCVarSubscription(BandwidthManagerDelayedSetHandle);
 }
 
 void FHttpDispatcher::Tick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::Tick);
+
 	FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
 
 	// TODO: It would be better to only update connections as they need it, consider doing this on
 	// hostgroup connect/disconnect events.
 	HttpClient->UpdateConnections();
 
+	RecomputeRequestPriorities();
 	ProcessHttpRequests();
 }
+
+#if !UE_BUILD_SHIPPING
+
+#include "Internationalization/Text.h"
+
+static bool GDisplayActiveHttpRequests = false;
+static FAutoConsoleVariableRef CVar_IoStoreDisplayActiveRequests(
+	TEXT("IoStore.DisplayActiveRequests"),
+	GDisplayActiveHttpRequests,
+	TEXT("On-screen display of active HTTP IoStore requests with priority and chunk metadata."));
+
+static int32 GDisplayActiveHttpRequestsMaxEntries = 15;
+static FAutoConsoleVariableRef CVar_IoStoreDisplayActiveRequestsMaxEntries(
+	TEXT("IoStore.DisplayActiveRequestsMaxEntries"),
+	GDisplayActiveHttpRequestsMaxEntries,
+	TEXT("Maximum number of active HTTP requests to display on screen (0 = all)."));
+
+void FHttpDispatcher::DisplayActiveRequests(FCoreDelegates::FSeverityMessageMap& OutMessages)
+{
+	if (!GDisplayActiveHttpRequests)
+	{
+		return;
+	}
+
+	// Snapshot the queue's heap (one entry per scheduled HTTP download —
+	// batches show as their head with a tail count) under its mutex so we
+	// don't dereference freed pointers if a request completes mid-display.
+	// The TInlineAllocator keeps the common case (small queue) heap-allocation-
+	// free. The whole feature, including this storage, compiles out in Shipping.
+	TArray<FHttpQueue::FQueuedRequestSnapshot, TInlineAllocator<32>> Snapshot;
+	const int32 TotalCount = HttpQueue.SnapshotForDisplay(Snapshot);
+
+	// Sort with the same predicate the queue uses for Dequeue() so the
+	// display order matches the actual download order.
+	const int32 SortByType = GIaxHttpSortRequestsByType;
+	Snapshot.Sort([SortByType](const FHttpQueue::FQueuedRequestSnapshot& A, const FHttpQueue::FQueuedRequestSnapshot& B)
+	{
+		if (SortByType != 0 && A.RequestType != B.RequestType)
+		{
+			if (SortByType < 0) // Favor streaming (IAS)
+			{
+				return A.RequestType == EHttpRequestType::Streaming;
+			}
+			// Favor installed (IAD)
+			return A.RequestType == EHttpRequestType::Installed;
+		}
+		if (A.Priority == B.Priority)
+		{
+			return A.SeqNo < B.SeqNo; // FIFO tie-break
+		}
+		return A.Priority > B.Priority;
+	});
+
+	OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info,
+		FText::FromString(FString::Printf(TEXT("=== Active HTTP IoStore Requests: %d (in download order) ==="), TotalCount)));
+
+	const int32 MaxDisplay = (GDisplayActiveHttpRequestsMaxEntries > 0)
+		? FMath::Min(GDisplayActiveHttpRequestsMaxEntries, Snapshot.Num())
+		: Snapshot.Num();
+
+	TMap<FName, FChunkMetadataValue> Metadata;
+	for (int32 i = 0; i < MaxDisplay; ++i)
+	{
+		const FHttpQueue::FQueuedRequestSnapshot& Entry = Snapshot[i];
+
+		Metadata.Reset();
+		const bool bHasRegistryMetadata = UE::IoStore::GetChunkMetadata(Entry.ChunkId, Metadata);
+
+		FString ChunkIdStr;
+		Entry.ChunkId.ToString(ChunkIdStr);
+
+		// Always show ChunkType + total batch range size so every row carries
+		// the basics even when no producer registered streaming metadata.
+		// BatchSize > 1 means this is a coalesced batch — head + (BatchSize - 1)
+		// tails ship together as one HTTP call.
+		FString Line = FString::Printf(TEXT("[%d] Pri:%d SeqNo:%u Type:%s SizeKB:%u Batch:%d ChunkId:%s"),
+			i + 1, Entry.Priority, Entry.SeqNo,
+			*LexToString(Entry.ChunkId.GetChunkType()),
+			Entry.RangeSize / 1024, Entry.BatchSize, *ChunkIdStr);
+
+		if (bHasRegistryMetadata)
+		{
+			for (const TPair<FName, FChunkMetadataValue>& KV : Metadata)
+			{
+				if (const double* AsDouble = KV.Value.TryGet<double>())
+				{
+					Line += FString::Printf(TEXT(" %s:%g"), *KV.Key.ToString(), *AsDouble);
+				}
+				else if (const FName* AsName = KV.Value.TryGet<FName>())
+				{
+					Line += FString::Printf(TEXT(" %s:%s"), *KV.Key.ToString(), *AsName->ToString());
+				}
+			}
+		}
+		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(Line));
+	}
+
+	if (Snapshot.Num() > MaxDisplay)
+	{
+		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info,
+			FText::FromString(FString::Printf(TEXT("... and %d more"), Snapshot.Num() - MaxDisplay)));
+	}
+}
+
+#endif // !UE_BUILD_SHIPPING
 
 void FHttpDispatcher::Shutdown()
 {
@@ -1921,8 +2191,19 @@ FIoHttpRequest FHttpDispatcher::CreateRequest(
 
 void FHttpDispatcher::IssueRequest(IIoHttpRequestHandle& Handle)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::IssueRequest);
+
 	bool bWakeUp				= false;
 	FHttpRequest* NextRequest	= static_cast<FHttpRequest*>(&Handle);
+
+	// Resolve the prioritizer once for the whole chain — empty TSharedPtr is
+	// the common case (no prioritization plugin loaded) and we want it cheap.
+	// We deliberately snapshot here rather than re-fetching per request: the
+	// TSharedPtr keeps the prioritizer alive across the loop, and any
+	// SetPrioritizer(nullptr) that lands mid-chain takes effect on the NEXT
+	// IssueRequest, not this one — which is the right granularity since all
+	// requests in a chain are part of the same dispatch decision.
+	TSharedPtr<IIoDispatcherPrioritizer> Prioritizer = FHttpIoDispatcher::GetPrioritizer();
 
 	while (NextRequest != nullptr)
 	{
@@ -1933,6 +2214,19 @@ void FHttpDispatcher::IssueRequest(IIoHttpRequestHandle& Handle)
 		// The dispatcher holds a reference to the request until completed
 		Request->AddRef();
 		Request->Flags.Add(EHttpRequestFlags::Issued);
+
+		// Apply rule-driven initial priority before the request enters the queue.
+		// Generic HTTP requests have no ChunkId and aren't prioritizable; for
+		// chunk requests the ChunkId is set in metadata by the producer
+		// alongside ChunkHash (see existing trace path that dereferences
+		// GetChunkId() on the same precondition).
+		if (Prioritizer && !Request->ChunkHash.IsZero())
+		{
+			const FIoChunkId& ChunkId = Request->Options.GetMetadata().GetChunkId();
+			Request->Options.SetPriority(
+				Prioritizer->GetPriority(ChunkId, Request->Options.GetPriority()));
+		}
+
 		if (TryReadFromCache(Request) == false)
 		{
 			HttpQueue.Enqueue(Request);
@@ -2396,6 +2690,30 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 	}
 
 	ensure(InflightRequestCount.fetch_sub(1, std::memory_order_relaxed) > 0);
+}
+
+void FHttpDispatcher::RecomputeRequestPriorities()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::RecomputeRequestPriorities);
+
+	// If an external prioritizer asked us to re-evaluate priorities, walk the
+	// queue and apply the new priorities. Cadence is bounded by whatever drives
+	// the flag (the IoStorePrioritization plugin's tick is ~10 Hz today), and
+	// we do nothing when the flag is clear.
+	//
+	// GetPrioritizer returns a TSharedPtr by value, so the local handle keeps
+	// the prioritizer alive for the duration of RecomputePriorities even if
+	// the registering plugin tries to shut down concurrently.
+	if (IIoDispatcherPrioritizer::ConsumePriorityUpdateRequest())
+	{
+		if (TSharedPtr<IIoDispatcherPrioritizer> Prioritizer = FHttpIoDispatcher::GetPrioritizer())
+		{
+			HttpQueue.RecomputePriorities([&Prioritizer](const FIoChunkId& ChunkId, int32 Current)
+				{
+					return Prioritizer->GetPriority(ChunkId, Current);
+				});
+		}
+	}
 }
 
 #if UE_ALLOW_HTTP_PAUSE

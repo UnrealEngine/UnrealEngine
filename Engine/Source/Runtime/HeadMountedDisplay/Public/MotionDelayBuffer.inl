@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 template<typename ElementType>
@@ -15,6 +16,7 @@ TCircularHistoryBuffer<ElementType>::TCircularHistoryBuffer(uint32 InitialCapaci
 template<typename ElementType>
 ElementType& TCircularHistoryBuffer<ElementType>::Add(const ElementType& Element)
 {
+	checkSlow(Capacity() > 0);
 	Elements[Head] = Element;
 	ElementType& EntryRef = Elements[Head];
 
@@ -187,7 +189,7 @@ void TCircularHistoryBuffer<ElementType>::Realign()
 
 		// [G][H][I][C][D][E][F] => [C][D][E][F][D][E][F]
 		const uint32 MoveCount = Capacity - Head;
-		FMemory::Memcpy(BufferPtr, BufferPtr + Head, sizeof(ElementType) * Head);
+		FMemory::Memmove(BufferPtr, BufferPtr + Head, sizeof(ElementType) * MoveCount);
 
 		// [C][D][E][F][D][E][F] => [C][D][E][F][G][H][I]
 		FMemory::Memcpy(BufferPtr + MoveCount, TempBuffer.GetData(), sizeof(ElementType) * TempBuffer.Num());

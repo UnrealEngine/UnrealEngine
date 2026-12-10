@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 // HEADER_UNIT_SKIP - Bad include
 
+#include "HAL/IConsoleManager.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "SAdvancedRotationInputBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SButton.h"
@@ -12,6 +15,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
+
+extern ANIMATIONWIDGETS_API TAutoConsoleVariable<bool> CVarAnimationWidgetsLUFView;
 
 #if WITH_EDITOR
 
@@ -242,6 +247,12 @@ public:
 		SLATE_ARGUMENT(bool, PreventThrottling)
 	
 	SLATE_END_ARGS()
+
+	static bool IsLUFViewMode()
+	{
+		return AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward
+			&& CVarAnimationWidgetsLUFView.GetValueOnGameThread();
+	}
 
 	/**
 	 * Construct this widget
@@ -619,6 +630,10 @@ public:
 					.AllowSpin(InArgs._AllowSpin)
 					.SpinDelta(InComponent == ESlateTransformComponent::Location ? InArgs._LocationSpinDelta : InArgs._ScaleSpinDelta)
 					.bColorAxisLabels(InArgs._bColorAxisLabels)
+					.XDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward) : AxisDisplayInfo::GetAxisDisplayName(EAxisList::X))
+					.YDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left) : AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y))
+					.ZDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up) : AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z))
+					.Swizzle(IsLUFViewMode() ? AxisDisplayInfo::GetTransformAxisSwizzle() : FIntVector4(0, 1, 2, 3))
 					.X(XAttribute)
 					.Y(YAttribute)
 					.Z(ZAttribute)
@@ -917,7 +932,9 @@ public:
 
 		if(InComponent == ESlateTransformComponent::Rotation && InArgs._AllowEditRotationRepresentation)
 		{
-			const TArray<FText>& Labels = GetRotationRepresentationLabels();
+			const TArray<FText>& Labels = IsLUFViewMode()
+				? GetLUFViewModeRotationRepresentationLabels()
+				: GetRotationRepresentationLabels();
 
 			TSharedPtr<ESlateRotationRepresentation::Type> RotationRepresentationPtr = InArgs._RotationRepresentation;
 			FOnRotationRepresentationChanged OnRotationRepresentationChanged = InArgs._OnRotationRepresentationChanged;
@@ -1341,6 +1358,35 @@ public:
 			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "EulerYZX", "Euler YZX"));
 			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "EulerZXY", "Euler ZXY"));
 			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "EulerZYX", "Euler ZYX"));
+			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "Rotator", "Rotator"));
+			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "Quaternion", "Quaternion"));
+			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "AxisAndAngle", "Axis And Angle"));
+		}
+		return Labels;
+	}
+
+	static TArray<FText> GetLUFViewModeRotationRepresentationLabels()
+	{
+		static TArray<FText> Labels;
+		if(Labels.IsEmpty())
+		{
+			const FString X = AxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Forward).ToString();
+			const FString Y = AxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Left).ToString();
+			const FString Z = AxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Up).ToString();
+
+			const auto Make = [](const FString& InOrder)
+			{
+				return FText::Format(
+					NSLOCTEXT("SAdvancedTransformInputBox", "EulerOrderFmt", "Euler {0}"),
+					FText::FromString(InOrder));
+			};
+
+			Labels.Add(Make(X + Y + Z));
+			Labels.Add(Make(X + Z + Y));
+			Labels.Add(Make(Y + X + Z));
+			Labels.Add(Make(Y + Z + X));
+			Labels.Add(Make(Z + X + Y));
+			Labels.Add(Make(Z + Y + X));
 			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "Rotator", "Rotator"));
 			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "Quaternion", "Quaternion"));
 			Labels.Add(NSLOCTEXT("SAdvancedTransformInputBox", "AxisAndAngle", "Axis And Angle"));

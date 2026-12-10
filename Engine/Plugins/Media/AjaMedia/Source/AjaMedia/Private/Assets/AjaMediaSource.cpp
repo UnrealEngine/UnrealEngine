@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AjaMediaSource.h"
 
@@ -257,6 +258,71 @@ bool UAjaMediaSource::Validate() const
 		{
 			UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' use the device '%ls' that doesn't support the 10bit YUV pixel format.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 			return false;
+		}
+		const EMediaIOTransportType TransportType = MediaConfiguration.MediaConnection.TransportType;
+		if (ColorFormat == EAjaMediaSourceColorFormat::RGB_10bit_444)
+		{
+			if (TransportType == EMediaIOTransportType::HDMI)
+			{
+				UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' requires an SDI connection for 10-bit RGB 4:4:4.", *GetName());
+				return false;
+			}
+			const bool bDualLink = TransportType == EMediaIOTransportType::DualLink;
+			const bool bQuadLink = TransportType == EMediaIOTransportType::QuadLink;
+			const AJA::ETransportType AjaTransportType = bDualLink ? AJA::ETransportType::TT_SdiDual
+				: bQuadLink ? (MediaConfiguration.MediaConnection.QuadTransportType == EMediaIOQuadLinkTransportType::SquareDivision ? AJA::ETransportType::TT_SdiQuadSQ : AJA::ETransportType::TT_SdiQuadTSI)
+				: AJA::ETransportType::TT_SdiSingle;
+			if (!bAutoDetectInput && !AJA::IsRGB444VideoFormatSupported(MediaConfiguration.MediaMode.DeviceModeIdentifier, AjaTransportType))
+			{
+				if (bDualLink)
+				{
+					UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' supports RGB 4:4:4 over dual link only for 1080 and 2K formats up to 30 frames per second.", *GetName());
+				}
+				else if (bQuadLink)
+				{
+					UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' supports RGB 4:4:4 over quad link only for UHD/4K formats up to 30 frames per second.", *GetName());
+				}
+				else
+				{
+					UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' supports RGB 4:4:4 on one connection only for 720p, 1080 and 2K up to 60 frames per second, and UHD/4K up to 30 frames per second.", *GetName());
+				}
+				return false;
+			}
+			// The format was validated above unless it is auto-detected, so its descriptor is read only then.
+			if (!bAutoDetectInput && !bQuadLink)
+			{
+				const AJA::AJAVideoFormats::VideoFormatDescriptor RGBDescriptor = AJA::AJAVideoFormats::GetVideoFormat(MediaConfiguration.MediaMode.DeviceModeIdentifier);
+				const bool b6G = !RGBDescriptor.bIs4K && !bDualLink && RGBDescriptor.ResolutionHeight == 1080
+					&& RGBDescriptor.FrameRateDenominator > 0 && double(RGBDescriptor.FrameRateNumerator) / double(RGBDescriptor.FrameRateDenominator) > 30.5;
+				if ((RGBDescriptor.bIs4K || b6G) && !DeviceInfo.bCanDo12GRouting)
+				{
+					UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' needs a card with 12G routing for UHD/4K RGB 4:4:4 on one connection (use quad link on other cards), and for 1080 and 2K above 30 frames per second.", *GetName());
+					return false;
+				}
+			}
+
+			const int32 PortIndex = MediaConfiguration.MediaConnection.PortIdentifier - 1;
+			if (bDualLink && PortIndex % 2 != 0)
+			{
+				UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' starts a dual link on SDI %d; dual link starts on an odd-numbered SDI port (1, 3, ...).", *GetName(), PortIndex + 1);
+				return false;
+			}
+			const uint32 RequiredPorts = (bQuadLink ? 0xFu : 0x1u) << FMath::Clamp(PortIndex, 0, 28);
+			if (PortIndex < 0 || PortIndex >= 32 || (DeviceInfo.RGB444InputPortMask & RequiredPorts) != RequiredPorts)
+			{
+				UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' uses an SDI port that can't receive native 10-bit RGB 4:4:4 (it needs the 10-bit RGB frame buffer and a dual-link input widget).", *GetName());
+				return false;
+			}
+		}
+		else if (TransportType == EMediaIOTransportType::DualLink && !bAutoDetectInput)
+		{
+			// The device list offers RGB-only dual-link configurations. An auto-detected format is checked when the input opens.
+			const AJA::AJAVideoFormats::VideoFormatDescriptor DualLinkDescriptor = AJA::AJAVideoFormats::GetVideoFormat(MediaConfiguration.MediaMode.DeviceModeIdentifier);
+			if (DualLinkDescriptor.bIsValid && !DualLinkDescriptor.bIs372DualLink)
+			{
+				UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' uses dual link with a format that YUV can't receive over two links; YUV dual link needs a SMPTE 372 format (1080p50/60 Level B).", *GetName());
+				return false;
+			}
 		}
 	}
 

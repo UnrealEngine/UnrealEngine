@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieSceneNameableTrack.h"
 #include "UObject/NameTypes.h"
@@ -98,15 +99,25 @@ void UMovieSceneNameableTrack::OnRowIndicesChanged(const TMap<int32, int32>& New
 
 	TArray<FText> OriginalTrackRowDisplayNames = TrackRowDisplayNames;
 
+	// A caller's remap can name rows that hold no section, such as an empty animation mixer layer, so walk those rows too.
+	int32 RowMax = GetMaxRowIndex();
+	for (const TPair<int32, int32>& Pair : NewToOldRowIndices)
+	{
+		RowMax = FMath::Max(RowMax, Pair.Key);
+	}
+
 	Modify();
 	TrackRowDisplayNames.Empty();
-	for (int32 RowIndex = 0, RowMax = GetMaxRowIndex(); RowIndex <= RowMax; ++RowIndex)
+	for (int32 RowIndex = 0; RowIndex <= RowMax; ++RowIndex)
 	{
 		const int32* OldIndex = NewToOldRowIndices.Find(RowIndex);
-		int32 RemappedIndex = OldIndex ? *OldIndex : RowIndex;
-		if (RemappedIndex < OriginalTrackRowDisplayNames.Num())
+		const int32 RemappedIndex = OldIndex ? *OldIndex : RowIndex;
+		// A row mapped from INDEX_NONE is new and has no name yet.
+		if (OriginalTrackRowDisplayNames.IsValidIndex(RemappedIndex))
 		{
-			TrackRowDisplayNames.Add(OriginalTrackRowDisplayNames[RemappedIndex]);
+			// Names are positional, so an unnamed row before this one keeps its empty slot.
+			TrackRowDisplayNames.SetNum(RowIndex + 1);
+			TrackRowDisplayNames[RowIndex] = OriginalTrackRowDisplayNames[RemappedIndex];
 		}
 	}
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/SubdivideMeshDataflowNodes.h"
 
@@ -113,7 +114,10 @@ void FSubdivideMeshCatmullClarkDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 							bShouldRetry = AutogenPolygroups == EDataflowSubdivideAutogenPolygroupsMode::IfMissingOrInvalid && !bGeneratedQuads;
 							if (!bShouldRetry)
 							{
-								Context.Error(TEXT("Target Polygroup Layer does not define valid Polygons for Subdivision"), this, Out);
+								Context.Error(TEXT("Target Polygroup Layer does not define valid Polygons for Subdivision. "
+									"Set Autogen Polygroups to 'If Missing Or Invalid', or provide a mesh with polygon groups "
+									"(e.g. Skeletal Mesh To Mesh with Use Mesh Description enabled and Record Imported Vertices disabled)."),
+									this, Out);
 							}
 							return false;
 						}

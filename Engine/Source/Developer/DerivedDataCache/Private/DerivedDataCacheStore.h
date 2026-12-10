@@ -6,9 +6,13 @@
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheTraits.h"
+#include "Features/IModularFeature.h"
+#include "Math/NumericLimits.h"
 #include "Misc/MonotonicTime.h"
+#include "String/StringLiteral.h"
 #include "Templates/DontCopy.h"
 
+class FDerivedDataCacheStatsNode;
 class FText;
 struct FDerivedDataCacheResourceStat;
 
@@ -17,7 +21,6 @@ namespace UE::DerivedData { class FCacheStoreRequestTimer; }
 namespace UE::DerivedData { class FValue; }
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class ICacheStoreStats; }
-namespace UE::DerivedData { class ILegacyCacheStore; }
 namespace UE::DerivedData { struct FCacheStoreRequestStats; }
 namespace UE::DerivedData { enum class ECacheStoreRequestOp : uint8; }
 namespace UE::DerivedData { enum class ECacheStoreRequestType : uint8; }
@@ -25,6 +28,9 @@ namespace UE::DerivedData { enum class EStatus : uint8; }
 
 namespace UE::DerivedData
 {
+
+/** Index of a cache store within its owner. */
+struct FCacheStoreIndex { uint32 Index = MAX_uint32; };
 
 /**
  * Interface to a store of cache records and cache values.
@@ -107,6 +113,11 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) = 0;
 
+	/**
+	 * Called by the owner after its WaitForIdle() has completed in-flight requests.
+	 */
+	virtual void PostOwnerWaitForIdle() {}
+
 	using ERequestOp = ECacheStoreRequestOp;
 	using ERequestType = ECacheStoreRequestType;
 	using FRequestStats = FCacheStoreRequestStats;
@@ -188,9 +199,6 @@ enum class ECacheStoreFlags : uint32
 	StopGetStore    = 1 << 5,
 	/** A record or value contained by this cache store will not store to later cache stores. */
 	StopStore       = StopPutStore | StopGetStore,
-
-	/** Async operation is natively provided by this cache store for requests of non-blocking priority. */
-	NativeAsync     = 1 << 6,
 };
 
 ENUM_CLASS_FLAGS(ECacheStoreFlags);
@@ -200,9 +208,8 @@ class ICacheStoreOwner
 public:
 	virtual ~ICacheStoreOwner() = default;
 
-	virtual void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
-	virtual void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
-	virtual void RemoveNotSafe(ILegacyCacheStore* CacheStore) = 0;
+	virtual FCacheStoreIndex Add(const FSharedString& Name, ICacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
+	virtual void SetFlags(ICacheStore* CacheStore, ECacheStoreFlags Flags) = 0;
 
 	/** Returns true if the combined flags of the owned cache stores contain all of these flags. */
 	virtual bool HasAllFlags(ECacheStoreFlags Flags) const = 0;
@@ -212,14 +219,15 @@ public:
 
 	virtual int32 AddToAsyncTaskCounter(int32 Value) = 0;
 
-	virtual ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
+	virtual ICacheStoreStats* CreateStats(ICacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path = {}) = 0;
 	virtual void DestroyStats(ICacheStoreStats* Stats) = 0;
 
+	virtual void LegacyStats(FDerivedDataCacheStatsNode& OutNode) const = 0;
 	virtual void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const = 0;
 
-	virtual void SetShuttingDown() = 0;
 	virtual bool IsShuttingDown() const = 0;
-	virtual void WaitForIdle() const = 0;
+	virtual void SetShuttingDown() = 0;
+	virtual void WaitForIdle() = 0;
 };
 
 enum class ECacheStoreStatusCode : uint8
@@ -335,45 +343,32 @@ inline void CompleteWithStatus(RequestRangeType&& Requests, OnCompleteType&& OnC
 	}
 }
 
-namespace Private
+class FCacheStoreFactory : public IModularFeature
 {
+public:
+	using FCreateFunction = bool (const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+	static FCreateFunction* FindFactory(FStringView SearchName);
 
-template <typename RequestType>
-struct TCacheStoreFunctionFor;
+protected:
+	FCacheStoreFactory();
+	~FCacheStoreFactory();
 
-template <>
-struct TCacheStoreFunctionFor<FCachePutRequest>
-{
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCachePutRequest>, IRequestOwner&, TCacheOnCompleteFor<FCachePutRequest>&&) = &ICacheStore::Put;
+	FCacheStoreFactory(const FCacheStoreFactory&) = delete;
+	FCacheStoreFactory& operator=(const FCacheStoreFactory&) = delete;
+
+	FStringView Name;
+	FCreateFunction* CreateFunction;
 };
 
-template <>
-struct TCacheStoreFunctionFor<FCacheGetRequest>
+template <TStringLiteral InName>
+class TCacheStoreFactory : public FCacheStoreFactory
 {
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCacheGetRequest>, IRequestOwner&, TCacheOnCompleteFor<FCacheGetRequest>&&) = &ICacheStore::Get;
+public:
+	inline explicit TCacheStoreFactory(FCreateFunction* InCreateFunction)
+	{
+		Name = MakeStringView(InName.Data);
+		CreateFunction = InCreateFunction;
+	}
 };
-
-template <>
-struct TCacheStoreFunctionFor<FCachePutValueRequest>
-{
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCachePutValueRequest>, IRequestOwner&, TCacheOnCompleteFor<FCachePutValueRequest>&&) = &ICacheStore::PutValue;
-};
-
-template <>
-struct TCacheStoreFunctionFor<FCacheGetValueRequest>
-{
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCacheGetValueRequest>, IRequestOwner&, TCacheOnCompleteFor<FCacheGetValueRequest>&&) = &ICacheStore::GetValue;
-};
-
-template <>
-struct TCacheStoreFunctionFor<FCacheGetChunkRequest>
-{
-	constexpr static void (ICacheStore::*Function)(TConstArrayView<FCacheGetChunkRequest>, IRequestOwner&, TCacheOnCompleteFor<FCacheGetChunkRequest>&&) = &ICacheStore::GetChunks;
-};
-
-} // Private
-
-/** Alias for the cache store function corresponding to the request type. */
-template <typename RequestType> inline constexpr auto CacheStoreFunctionFor = Private::TCacheStoreFunctionFor<RequestType>::Function;
 
 } // UE::DerivedData

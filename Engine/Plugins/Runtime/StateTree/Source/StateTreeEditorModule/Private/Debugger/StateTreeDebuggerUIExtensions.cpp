@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeDebuggerUIExtensions.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
@@ -32,10 +33,7 @@ void OnConditionEvaluationModeChanged(TSharedPtr<IPropertyHandle> StructProperty
 		{
 			if (FStateTreeEditorNode* EditorNode = EditorNodeUtils::GetMutableCommonNode(StructProperty))
 			{
-				if (FStateTreeConditionBase* ConditionBase = EditorNode->GetNode().GetPtr<FStateTreeConditionBase>())
-				{
-					ConditionBase->EvaluationMode = Mode;
-				}
+				EditorNodeUtils::SetConditionEvaluationMode(*EditorNode, Mode);
 			}
 		});
 }
@@ -48,10 +46,7 @@ void OnTaskEnableToggled(TSharedPtr<IPropertyHandle> StructProperty)
 		{
 			if (FStateTreeEditorNode* EditorNode = EditorNodeUtils::GetMutableCommonNode(StructProperty))
 			{
-				if (FStateTreeTaskBase* TaskBase = EditorNode->GetNode().GetPtr<FStateTreeTaskBase>())
-				{
-					TaskBase->bTaskEnabled = !TaskBase->bTaskEnabled;
-				}
+				EditorNodeUtils::SetTaskEnabled(*EditorNode, !EditorNodeUtils::IsTaskEnabled(*EditorNode));
 			}
 		});
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -45,6 +46,8 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include "MovieScene.generated.h"
+
+#define UE_API MOVIESCENE_API
 
 class FArchive;
 class FObjectPreSaveContext;
@@ -193,19 +196,19 @@ struct FMovieSceneSectionGroup
 	GENERATED_BODY()
 public:
 	/* @return Whether the section is part of this group */
-	MOVIESCENE_API bool Contains(const UMovieSceneSection& Section) const;
+	UE_API bool Contains(const UMovieSceneSection& Section) const;
 	
 	/* Add the section to this group */
-	MOVIESCENE_API void Add(UMovieSceneSection& Section);
+	UE_API void Add(UMovieSceneSection& Section);
 
 	/* Remove the section from this group */
-	MOVIESCENE_API void Remove(const UMovieSceneSection& Section);
+	UE_API void Remove(const UMovieSceneSection& Section);
 
 	/* Add all members of a group to this group */
-	MOVIESCENE_API void Append(const FMovieSceneSectionGroup& SectionGroup);
+	UE_API void Append(const FMovieSceneSectionGroup& SectionGroup);
 
 	/* Removes any sections which the pointers are stale or otherwise not valid */
-	MOVIESCENE_API void Clean();
+	UE_API void Clean();
 
 	int32 Num() const { return Sections.Num(); }
 
@@ -241,7 +244,7 @@ public:
 /**
  * Structure that represents a group of nodes
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UMovieSceneNodeGroup : public UObject
 {
 	GENERATED_BODY()
@@ -251,17 +254,17 @@ class UMovieSceneNodeGroup : public UObject
 #if WITH_EDITORONLY_DATA
 public:
 	const FName GetName() const { return Name; }
-	MOVIESCENE_API void SetName(const FName& Name);
+	UE_API void SetName(const FName& Name);
 
-	MOVIESCENE_API void AddNode(const FString& Path);
-	MOVIESCENE_API void RemoveNode(const FString& Path);
+	UE_API void AddNode(const FString& Path);
+	UE_API void RemoveNode(const FString& Path);
 	TArrayView<FString> GetNodes() { return Nodes; }
-	MOVIESCENE_API bool ContainsNode(const FString& Path) const;
+	UE_API bool ContainsNode(const FString& Path) const;
 
-	MOVIESCENE_API void UpdateNodePath(const FString& OldPath, const FString& NewPath);
+	UE_API void UpdateNodePath(const FString& OldPath, const FString& NewPath);
 
 	bool GetEnableFilter() const { return bEnableFilter; }
-	MOVIESCENE_API void SetEnableFilter(bool bInEnableFilter);
+	UE_API void SetEnableFilter(bool bInEnableFilter);
 
 	/** Event that is triggered whenever this node group has changed */
 	DECLARE_EVENT(UMovieSceneNodeGroup, FOnNodeGroupChanged)
@@ -310,17 +313,17 @@ class UMovieSceneNodeGroupCollection : public UObject
 #if WITH_EDITORONLY_DATA
 public:
 	/** Called after this object has been deserialized */
-	MOVIESCENE_API virtual void PostLoad() override;
-	MOVIESCENE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditUndo() override;
 
-	MOVIESCENE_API void AddNodeGroup(UMovieSceneNodeGroup* NodeGroup);
-	MOVIESCENE_API void RemoveNodeGroup(UMovieSceneNodeGroup* NodeGroup);
+	UE_API void AddNodeGroup(UMovieSceneNodeGroup* NodeGroup);
+	UE_API void RemoveNodeGroup(UMovieSceneNodeGroup* NodeGroup);
 
 	bool Contains(UMovieSceneNodeGroup* NodeGroup) const { return NodeGroups.Contains(NodeGroup); }
 	const int32 Num() const { return NodeGroups.Num(); }
 	bool HasAnyActiveFilter() const { return bAnyActiveFilter; }
 
-	MOVIESCENE_API void UpdateNodePath(const FString& OldPath, const FString& NewPath);
+	UE_API void UpdateNodePath(const FString& OldPath, const FString& NewPath);
 
 	/** Event that is triggered whenever this collection of node groups, or an included node group, has changed */
 	DECLARE_EVENT(UMovieSceneNodeGroupCollection, FOnNodeGroupCollectionChanged)
@@ -328,14 +331,14 @@ public:
 
 private:
 
-	MOVIESCENE_API void Refresh();
+	UE_API void Refresh();
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneNodeGroup>> NodeGroups;
 
 	bool bAnyActiveFilter;
 
-	MOVIESCENE_API void OnNodeGroupChanged();
+	UE_API void OnNodeGroupChanged();
 
 	/** Event that is triggered whenever this collection of node groups, or an included node group, has changed */
 	FOnNodeGroupCollectionChanged OnNodeGroupCollectionChangedEvent;
@@ -365,17 +368,18 @@ class UMovieScene
 public:
 
 	/**~ UObject implementation */
-	MOVIESCENE_API virtual void Serialize( FArchive& Ar ) override;
-	MOVIESCENE_API virtual bool IsPostLoadThreadSafe() const override;
-	MOVIESCENE_API virtual void PostInitProperties() override;
-	MOVIESCENE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize( FArchive& Ar ) override;
+	UE_API virtual bool IsPostLoadThreadSafe() const override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
-	static MOVIESCENE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
 
 #if WITH_EDITOR
-	MOVIESCENE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 public:
@@ -391,7 +395,7 @@ public:
 	 * @param ObjectTemplate The object template to use for the spawnable
 	 * @return Guid of the newly-added spawnable.
 	 */
-	MOVIESCENE_API FGuid AddSpawnable(const FString& Name, UObject& ObjectTemplate);
+	UE_API FGuid AddSpawnable(const FString& Name, UObject& ObjectTemplate);
 
 	/*
 	 * Adds an existing spawnable to this movie scene.
@@ -399,7 +403,7 @@ public:
 	 * @param InNewSpawnable The posssesable to add.
 	 * @param InNewBinding The object binding to add.
 	 */
-	MOVIESCENE_API void AddSpawnable(const FMovieSceneSpawnable& InNewSpawnable, const FMovieSceneBinding& InNewBinding);
+	UE_API void AddSpawnable(const FMovieSceneSpawnable& InNewSpawnable, const FMovieSceneBinding& InNewBinding);
 
 	/**
 	 * Removes a spawnable from this movie scene.
@@ -407,7 +411,7 @@ public:
 	 * @param Guid The guid of a spawnable to find and remove.
 	 * @return true if anything was removed.
 	 */
-	MOVIESCENE_API bool RemoveSpawnable(const FGuid& Guid);
+	UE_API bool RemoveSpawnable(const FGuid& Guid);
 
 	/**
 	 * Attempt to find a spawnable using some custom predicate
@@ -415,7 +419,7 @@ public:
 	 * @param InPredicate A predicate to test each spawnable against
 	 * @return Spawnable object that was found (or nullptr if not found).
 	 */
-	MOVIESCENE_API FMovieSceneSpawnable* FindSpawnable( const TFunctionRef<bool(FMovieSceneSpawnable&)>& InPredicate );
+	UE_API FMovieSceneSpawnable* FindSpawnable( const TFunctionRef<bool(FMovieSceneSpawnable&)>& InPredicate );
 
 	/**
 	 * Tries to locate a spawnable in this MovieScene for the specified spawnable GUID.
@@ -423,7 +427,7 @@ public:
 	 * @param Guid The spawnable guid to search for.
 	 * @return Spawnable object that was found (or nullptr if not found).
 	 */
-	MOVIESCENE_API FMovieSceneSpawnable* FindSpawnable(const FGuid& Guid);
+	UE_API FMovieSceneSpawnable* FindSpawnable(const FGuid& Guid);
 
 	/**
 	 * Grabs a reference to a specific spawnable by index.
@@ -431,14 +435,14 @@ public:
 	 * @param Index of spawnable to return. Must be between 0 and GetSpawnableCount()
 	 * @return Returns the specified spawnable by index.
 	 */
-	MOVIESCENE_API FMovieSceneSpawnable& GetSpawnable(int32 Index);
+	UE_API FMovieSceneSpawnable& GetSpawnable(int32 Index);
 
 	/**
 	 * Get the number of spawnable objects in this scene.
 	 *
 	 * @return Spawnable object count.
 	 */
-	MOVIESCENE_API int32 GetSpawnableCount() const;
+	UE_API int32 GetSpawnableCount() const;
 	
 public:
 
@@ -449,7 +453,7 @@ public:
 	 * @param Class The class of object that will be possessed.
 	 * @return Guid of the newly-added possessable.
 	 */
-	MOVIESCENE_API FGuid AddPossessable(const FString& Name, UClass* Class);
+	UE_API FGuid AddPossessable(const FString& Name, UClass* Class);
 
 	/*
 	 * Adds an existing possessable to this movie scene.
@@ -457,19 +461,19 @@ public:
 	 * @param InNewPossessable The posssesable to add.
 	 * @param InNewBinding The object binding to add.
 	 */
-	MOVIESCENE_API void AddPossessable(const FMovieScenePossessable& InNewPossessable, const FMovieSceneBinding& InNewBinding);
+	UE_API void AddPossessable(const FMovieScenePossessable& InNewPossessable, const FMovieSceneBinding& InNewBinding);
 
 	/**
 	 * Removes a possessable from this movie scene.
 	 *
 	 * @param PossessableGuid Guid of possessable to remove.
 	 */
-	MOVIESCENE_API bool RemovePossessable(const FGuid& PossessableGuid);
+	UE_API bool RemovePossessable(const FGuid& PossessableGuid);
 	
 	/*
 	* Replace an existing possessable with another 
 	*/
-	MOVIESCENE_API bool ReplacePossessable(const FGuid& OldGuid, const FMovieScenePossessable& InNewPosessable);
+	UE_API bool ReplacePossessable(const FGuid& OldGuid, const FMovieScenePossessable& InNewPosessable);
 
 	/**
 	 * Tries to locate a possessable in this MovieScene for the specified possessable GUID.
@@ -477,7 +481,7 @@ public:
 	 * @param Guid The possessable guid to search for.
 	 * @return Possessable object that was found (or nullptr if not found).
 	 */
-	MOVIESCENE_API struct FMovieScenePossessable* FindPossessable(const FGuid& Guid);
+	UE_API struct FMovieScenePossessable* FindPossessable(const FGuid& Guid);
 
 	/**
 	 * Attempt to find a possessable using some custom prdeicate
@@ -485,7 +489,7 @@ public:
 	 * @param InPredicate A predicate to test each possessable against
 	 * @return Possessable object that was found (or nullptr if not found).
 	 */
-	MOVIESCENE_API FMovieScenePossessable* FindPossessable( const TFunctionRef<bool(FMovieScenePossessable&)>& InPredicate );
+	UE_API FMovieScenePossessable* FindPossessable( const TFunctionRef<bool(FMovieScenePossessable&)>& InPredicate );
 
 	/**
 	 * Grabs a reference to a specific possessable by index.
@@ -493,14 +497,14 @@ public:
 	 * @param Index of possessable to return.
 	 * @return Returns the specified possessable by index.
 	 */
-	MOVIESCENE_API FMovieScenePossessable& GetPossessable(const int32 Index);
+	UE_API FMovieScenePossessable& GetPossessable(const int32 Index);
 
 	/**
 	 * Get the number of possessable objects in this scene.
 	 *
 	 * @return Possessable object count.
 	 */
-	MOVIESCENE_API int32 GetPossessableCount() const;
+	UE_API int32 GetPossessableCount() const;
 
 public:
 
@@ -514,7 +518,7 @@ public:
 	 * @param Type The newly created type.
 	 * @see  FindTrack, RemoveTrack
 	 */
-	MOVIESCENE_API UMovieSceneTrack* AddTrack(TSubclassOf<UMovieSceneTrack> TrackClass, const FGuid& ObjectGuid);
+	UE_API UMovieSceneTrack* AddTrack(TSubclassOf<UMovieSceneTrack> TrackClass, const FGuid& ObjectGuid);
 
 	/**
 	* Adds a given track.
@@ -524,7 +528,7 @@ public:
 	* @see  FindTrack, RemoveTrack
 	* @return true if the track is successfully added, false otherwise.
 	*/
-	MOVIESCENE_API bool AddGivenTrack(UMovieSceneTrack* InTrack, const FGuid& ObjectGuid);
+	UE_API bool AddGivenTrack(UMovieSceneTrack* InTrack, const FGuid& ObjectGuid);
 
 	/**
 	 * Adds a track.
@@ -551,7 +555,7 @@ public:
 	 * @return The found track or nullptr if one does not exist.
 	 * @see AddTrack, RemoveTrack, FindTracks
 	 */
-	MOVIESCENE_API UMovieSceneTrack* FindTrack(TSubclassOf<UMovieSceneTrack> TrackClass, const FGuid& ObjectGuid, const FName& TrackName = NAME_None) const;
+	UE_API UMovieSceneTrack* FindTrack(TSubclassOf<UMovieSceneTrack> TrackClass, const FGuid& ObjectGuid, const FName& TrackName = NAME_None) const;
 	
 	/**
 	 * Finds a track.
@@ -577,7 +581,7 @@ public:
 	 * @return The found tracks or an empty array if none exist
 	 * @see AddTrack, RemoveTrack, FindTrack
 	 */
-	MOVIESCENE_API TArray<UMovieSceneTrack*> FindTracks(TSubclassOf<UMovieSceneTrack> TrackClass, const FGuid& ObjectGuid, const FName& TrackName = NAME_None) const;
+	UE_API TArray<UMovieSceneTrack*> FindTracks(TSubclassOf<UMovieSceneTrack> TrackClass, const FGuid& ObjectGuid, const FName& TrackName = NAME_None) const;
 
 	/**
 	 * Removes a track.
@@ -586,7 +590,7 @@ public:
 	 * @return true if anything was removed.
 	 * @see AddTrack, FindTrack
 	 */
-	MOVIESCENE_API bool RemoveTrack(UMovieSceneTrack& Track);
+	UE_API bool RemoveTrack(UMovieSceneTrack& Track);
 
 	/**
 	 * Find a track binding Guid from a UMovieSceneTrack
@@ -595,27 +599,27 @@ public:
 	 * @param	OutGuid		The binding's Guid if one was found.
 	 * @return true if a binding was found for this track.
 	 */
-	MOVIESCENE_API bool FindTrackBinding(const UMovieSceneTrack& InTrack, FGuid& OutGuid) const;
+	UE_API bool FindTrackBinding(const UMovieSceneTrack& InTrack, FGuid& OutGuid) const;
 
 #if WITH_EDITOR
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsTrackClassAllowedEvent, UClass*);
 
-	static MOVIESCENE_API FIsTrackClassAllowedEvent IsTrackClassAllowedEvent;
+	static UE_API FIsTrackClassAllowedEvent IsTrackClassAllowedEvent;
 
-	static MOVIESCENE_API bool IsTrackClassAllowed(UClass* InClass);
+	static UE_API bool IsTrackClassAllowed(UClass* InClass);
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsCustomBindingClassAllowedEvent, UClass*);
 
-	static MOVIESCENE_API FIsCustomBindingClassAllowedEvent IsCustomBindingClassAllowedEvent;
+	static UE_API FIsCustomBindingClassAllowedEvent IsCustomBindingClassAllowedEvent;
 
-	static MOVIESCENE_API bool IsCustomBindingClassAllowed(UClass* InClass);
+	static UE_API bool IsCustomBindingClassAllowed(UClass* InClass);
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsConditionClassAllowedEvent, const UClass*);
 
-	static MOVIESCENE_API FIsConditionClassAllowedEvent IsConditionClassAllowedEvent;
+	static UE_API FIsConditionClassAllowedEvent IsConditionClassAllowedEvent;
 
-	static MOVIESCENE_API bool IsConditionClassAllowed(const UClass* InClass);
+	static UE_API bool IsConditionClassAllowed(const UClass* InClass);
 
 
 	void OnDynamicBindingUserDefinedPinRenamed(UK2Node* InNode, FName OldPinName, FName NewPinName)
@@ -625,7 +629,7 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_FourParams(FFixupDynamicBindingPayloadParameterNameEvent, UMovieScene*, UK2Node*, FName, FName);
 
-	static MOVIESCENE_API FFixupDynamicBindingPayloadParameterNameEvent FixupDynamicBindingPayloadParameterNameEvent;
+	static UE_API FFixupDynamicBindingPayloadParameterNameEvent FixupDynamicBindingPayloadParameterNameEvent;
 
 	void OnDirectorBlueprintConditionUserDefinedPinRenamed(UK2Node* InNode, FName OldPinName, FName NewPinName)
 	{
@@ -634,7 +638,7 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_FourParams(FFixupDirectorBlueprintConditionPayloadParameterNameEvent, UMovieScene*, UK2Node*, FName, FName);
 
-	static MOVIESCENE_API FFixupDirectorBlueprintConditionPayloadParameterNameEvent FixupDirectorBlueprintConditionPayloadParameterNameEvent;
+	static UE_API FFixupDirectorBlueprintConditionPayloadParameterNameEvent FixupDirectorBlueprintConditionPayloadParameterNameEvent;
 
 #endif
 
@@ -649,7 +653,7 @@ public:
 	 * @param Type	The newly created type
 	 * @see FindTrack, GetTracks, IsTrack, RemoveTrack
 	 */
-	MOVIESCENE_API UMovieSceneTrack* AddTrack(TSubclassOf<UMovieSceneTrack> TrackClass);
+	UE_API UMovieSceneTrack* AddTrack(TSubclassOf<UMovieSceneTrack> TrackClass);
 	
 	/**
 	 * Adds a track.
@@ -673,7 +677,7 @@ public:
 	* @see  FindTrack, RemoveTrack
 	* @return true if the track is successfully added, false otherwise.
 	*/
-	MOVIESCENE_API bool AddGivenTrack(UMovieSceneTrack* InTrack);
+	UE_API bool AddGivenTrack(UMovieSceneTrack* InTrack);
 
 	/**
 	 * Finds a track (one not bound to a runtime objects).
@@ -682,7 +686,7 @@ public:
 	 * @return The found track or nullptr if one does not exist.
 	 * @see AddTrack, GetTracks, IsTrack, RemoveTrack
 	 */
-	MOVIESCENE_API UMovieSceneTrack* FindTrack(TSubclassOf<UMovieSceneTrack> TrackClass) const;
+	UE_API UMovieSceneTrack* FindTrack(TSubclassOf<UMovieSceneTrack> TrackClass) const;
 
 	/**
 	 * Finds a track (one not bound to a runtime objects).
@@ -714,7 +718,7 @@ public:
 	 * @return true if the track is a track, false otherwise.
 	 * @see AddTrack, FindTrack, GetTracks, RemoveTrack
 	 */
-	MOVIESCENE_API bool ContainsTrack(const UMovieSceneTrack& Track) const;
+	UE_API bool ContainsTrack(const UMovieSceneTrack& Track) const;
 
 	/**
 	 * Move all the contents (tracks, child bindings) of the specified binding ID onto another
@@ -722,7 +726,7 @@ public:
 	 * @param SourceBindingId The identifier of the binding ID to move all tracks and children from
 	 * @param DestinationBindingId The identifier of the binding ID to move the contents to
 	 */
-	MOVIESCENE_API void MoveBindingContents(const FGuid& SourceBindingId, const FGuid& DestinationBindingId);
+	UE_API void MoveBindingContents(const FGuid& SourceBindingId, const FGuid& DestinationBindingId);
 
 	/**
 	 * Tries to find an FMovieSceneBinding for the specified Guid.
@@ -730,7 +734,7 @@ public:
 	 * @param ForGuid	The binding's Guid to look for.
 	 * @return			Pointer to the binding, otherwise nullptr.
 	 */
-	MOVIESCENE_API FMovieSceneBinding* FindBinding(const FGuid& ForGuid);
+	UE_API FMovieSceneBinding* FindBinding(const FGuid& ForGuid);
 
 	/**
 	* Tries to find an FMovieSceneBinding for the specified Guid.
@@ -738,7 +742,7 @@ public:
 	* @param ForGuid	The binding's Guid to look for.
 	* @return			Pointer to the binding, otherwise nullptr.
 	*/
-	MOVIESCENE_API const FMovieSceneBinding* FindBinding(const FGuid& ForGuid) const;
+	UE_API const FMovieSceneBinding* FindBinding(const FGuid& ForGuid) const;
 
 public:
 
@@ -752,15 +756,15 @@ public:
 	 * @param TrackClass  The camera cut track class type
 	 * @return The created camera cut track
 	 */
-	MOVIESCENE_API UMovieSceneTrack* AddCameraCutTrack( TSubclassOf<UMovieSceneTrack> TrackClass );
+	UE_API UMovieSceneTrack* AddCameraCutTrack( TSubclassOf<UMovieSceneTrack> TrackClass );
 	
 	/** @return The camera cut track if it exists. */
-	MOVIESCENE_API UMovieSceneTrack* GetCameraCutTrack() const;
+	UE_API UMovieSceneTrack* GetCameraCutTrack() const;
 
 	/** Removes the camera cut track if it exists. */
-	MOVIESCENE_API void RemoveCameraCutTrack();
+	UE_API void RemoveCameraCutTrack();
 
-	MOVIESCENE_API void SetCameraCutTrack(UMovieSceneTrack* Track);
+	UE_API void SetCameraCutTrack(UMovieSceneTrack* Track);
 
 public:
 
@@ -769,7 +773,7 @@ public:
 	 *
 	 * @return A list of sections with object bindings and names.
 	 */
-	MOVIESCENE_API TArray<UMovieSceneSection*> GetAllSections() const;
+	UE_API TArray<UMovieSceneSection*> GetAllSections() const;
 
 	/**
 	 * @return All object bindings.
@@ -797,7 +801,7 @@ public:
 	 * @param ObjectId The object identifier.
 	 * @return The object's display name.
 	 */
-	MOVIESCENE_API FText GetObjectDisplayName(const FGuid& ObjectId) const;
+	UE_API FText GetObjectDisplayName(const FGuid& ObjectId) const;
 
 	/** Get the playback time range of this movie scene, relative to its 0-time offset. */
 	TRange<FFrameNumber> GetPlaybackRange() const
@@ -816,7 +820,7 @@ public:
 	/**
 	 * Directly set the tick resolution for this movie scene without applying any conversion whatsoever, or modifying the data
 	 */
-	MOVIESCENE_API void SetTickResolutionDirectly(FFrameRate InTickResolution);
+	UE_API void SetTickResolutionDirectly(FFrameRate InTickResolution);
 
 	/**
 	 * Retrieve the display frame rate for this data, in which frame numbers should be displayed on UI, and interacted with in movie scene players
@@ -877,30 +881,30 @@ public:
 	/**
 	 * Retrieve a time controller from this sequence instance, if the clock source is set to custom
 	 */
-	MOVIESCENE_API TSharedPtr<FMovieSceneTimeController> MakeCustomTimeController(UObject* PlaybackContext);
+	UE_API TSharedPtr<FMovieSceneTimeController> MakeCustomTimeController(UObject* PlaybackContext);
 
 	/**
 	 * Assign the clock source to be used for this moviescene
 	 */
-	MOVIESCENE_API void SetClockSource(EUpdateClockSource InNewClockSource);
+	UE_API void SetClockSource(EUpdateClockSource InNewClockSource);
 
 	/**
 	 * Assign the clock source to be used for this moviescene
 	 */
 	UE_DEPRECATED(5.6, "Please call SetCustomClock with an instance of UMovieSceneExternalClock")
-	MOVIESCENE_API void SetClockSource(UObject* InNewClockSource);
+	UE_API void SetClockSource(UObject* InNewClockSource);
 
-	MOVIESCENE_API void SetCustomClock(UMovieSceneClock* InNewClockSource);
+	UE_API void SetCustomClock(UMovieSceneClock* InNewClockSource);
 
 	/**
 	 * Get the earliest timecode source out of all of the movie scene sections contained within this movie scene.
 	 */
-	MOVIESCENE_API FMovieSceneTimecodeSource GetEarliestTimecodeSource() const;
+	UE_API FMovieSceneTimecodeSource GetEarliestTimecodeSource() const;
 
 	/*
 	* Replace an existing binding with another 
 	*/
-	MOVIESCENE_API void ReplaceBinding(const FGuid& OldGuid, const FGuid& NewGuid, const FString& Name);
+	UE_API void ReplaceBinding(const FGuid& OldGuid, const FGuid& NewGuid, const FString& Name);
 
 	/*
 	* Replace an existing binding with another. Assumes ownership of any
@@ -908,7 +912,7 @@ public:
 	* @param BindingToReplaceGuid	Binding Guid that should be replaced
 	* @param NewBinding				Binding Data that should replace the original one specified by BindingToReplaceGuid.
 	*/
-	MOVIESCENE_API void ReplaceBinding(const FGuid& BindingToReplaceGuid, const FMovieSceneBinding& NewBinding);
+	UE_API void ReplaceBinding(const FGuid& BindingToReplaceGuid, const FMovieSceneBinding& NewBinding);
 
 #if WITH_EDITORONLY_DATA
 	/**
@@ -930,47 +934,47 @@ public:
 	 * @param ObjectId The object identifier.
 	 * @return The object's display name.
 	 */
-	MOVIESCENE_API void SetObjectDisplayName(const FGuid& ObjectId, const FText& DisplayName);
+	UE_API void SetObjectDisplayName(const FGuid& ObjectId, const FText& DisplayName);
 
 	/**
 	 * Gets the root folders for this movie scene.
 	 */
-	MOVIESCENE_API TArrayView<UMovieSceneFolder* const> GetRootFolders();
+	UE_API TArrayView<UMovieSceneFolder* const> GetRootFolders();
 
 	/**
 	 * Gets a copy of the root folders for this movie scene.
 	 */
-	MOVIESCENE_API void GetRootFolders(TArray<UMovieSceneFolder*>& InRootFolders);
+	UE_API void GetRootFolders(TArray<UMovieSceneFolder*>& InRootFolders);
 
 	/**
 	 * Gets the number of root folders in this movie scene.
 	 */
-	MOVIESCENE_API int32 GetNumRootFolders() const;
+	UE_API int32 GetNumRootFolders() const;
 
 	/**
 	 * Gets the i-th root folder for this movie scene.
 	 */
-	MOVIESCENE_API UMovieSceneFolder* GetRootFolder(int32 FolderIndex) const;
+	UE_API UMovieSceneFolder* GetRootFolder(int32 FolderIndex) const;
 
 	/**
 	 * Adds a root folder for this movie scene.
 	 */
-	MOVIESCENE_API void AddRootFolder(UMovieSceneFolder* Folder);
+	UE_API void AddRootFolder(UMovieSceneFolder* Folder);
 
 	/**
 	 * Removes a root folder for this movie scene (does not delete tracks or objects contained within)
 	 */
-	MOVIESCENE_API int32 RemoveRootFolder(UMovieSceneFolder* Folder);
+	UE_API int32 RemoveRootFolder(UMovieSceneFolder* Folder);
 
 	/**
 	 * Removes a root folder for this movie scene (does not delete tracks or objects contained within)
 	 */
-	MOVIESCENE_API bool RemoveRootFolder(int32 FolderIndex);
+	UE_API bool RemoveRootFolder(int32 FolderIndex);
 
 	/**
 	 * Removes all root folders from this movie scene (does not delete tracks or objects contained within)
 	 */
-	MOVIESCENE_API void EmptyRootFolders();
+	UE_API void EmptyRootFolders();
 
 	/**
 	 * Gets the nodes marked as transient solo in the editor, as node tree paths
@@ -1005,7 +1009,7 @@ public:
 	 * @param bAlwaysMarkDirty Whether to always mark the playback range dirty when changing it. 
 	 *        In the case where the playback range is dynamic and based on section bounds, the playback range doesn't need to be dirtied when set
 	 */
-	MOVIESCENE_API void SetPlaybackRange(FFrameNumber Start, int32 Duration, bool bAlwaysMarkDirty = true);
+	UE_API void SetPlaybackRange(FFrameNumber Start, int32 Duration, bool bAlwaysMarkDirty = true);
 
 	/**
 	 * Set the playback range for this movie scene
@@ -1014,7 +1018,7 @@ public:
 	 * @param bAlwaysMarkDirty Whether to always mark the playback range dirty when changing it. 
 	 *        In the case where the playback range is dynamic and based on section bounds, the playback range doesn't need to be dirtied when set
 	 */
-	MOVIESCENE_API void SetPlaybackRange(const TRange<FFrameNumber>& NewRange, bool bAlwaysMarkDirty = true);
+	UE_API void SetPlaybackRange(const TRange<FFrameNumber>& NewRange, bool bAlwaysMarkDirty = true);
 
 	/**
 	 * Set the start and end working range (outer) for this movie scene
@@ -1022,7 +1026,7 @@ public:
 	 * @param Start The offset from 0-time to view this movie scene.
 	 * @param End The offset from 0-time to view this movie scene
 	 */
-	MOVIESCENE_API void SetWorkingRange(double Start, double End);
+	UE_API void SetWorkingRange(double Start, double End);
 
 	/**
 	 * Set the start and end view range (inner) for this movie scene
@@ -1030,7 +1034,7 @@ public:
 	 * @param Start The offset from 0-time to view this movie scene
 	 * @param End The offset from 0-time to view this movie scene
 	 */
-	MOVIESCENE_API void SetViewRange(double Start, double End);
+	UE_API void SetViewRange(double Start, double End);
 
 #if WITH_EDITORONLY_DATA
 
@@ -1049,22 +1053,22 @@ public:
 	/**
 	* Return whether the playback range is locked.
 	*/
-	MOVIESCENE_API bool IsPlaybackRangeLocked() const;
+	UE_API bool IsPlaybackRangeLocked() const;
 
 	/**
 	* Set whether the playback range is locked.
 	*/
-	MOVIESCENE_API void SetPlaybackRangeLocked(bool bLocked);
+	UE_API void SetPlaybackRangeLocked(bool bLocked);
 
 	/**
 	 * Return whether marked frames are locked.
 	 */
-	MOVIESCENE_API bool AreMarkedFramesLocked() const;
+	UE_API bool AreMarkedFramesLocked() const;
 
 	/**
 	 * Set whether marked frames are locked.
 	 */
-	MOVIESCENE_API void SetMarkedFramesLocked(bool bLocked);
+	UE_API void SetMarkedFramesLocked(bool bLocked);
 
 	/**
 	 * @return The editor only data for use with this movie scene
@@ -1086,27 +1090,27 @@ public:
 	/*
 	 * @return Whether the section is in a group
 	 */
-	MOVIESCENE_API bool IsSectionInGroup(const UMovieSceneSection& InSection) const;
+	UE_API bool IsSectionInGroup(const UMovieSceneSection& InSection) const;
 
 	/*
 	 * Create a group containing InSections, merging any existing groups the sections are in
 	 */
-	MOVIESCENE_API void GroupSections(const TArray<UMovieSceneSection*> InSections);
+	UE_API void GroupSections(const TArray<UMovieSceneSection*> InSections);
 
 	/*
 	 * Remove InSection from any group it currently is in
 	 */
-	MOVIESCENE_API void UngroupSection(const UMovieSceneSection& InSection);
+	UE_API void UngroupSection(const UMovieSceneSection& InSection);
 
 	/*
 	 * @return The group containing the InSection, or a nullptr if InSection is not grouped.
 	 */
-	MOVIESCENE_API const FMovieSceneSectionGroup* GetSectionGroup(const UMovieSceneSection& InSection) const;
+	UE_API const FMovieSceneSectionGroup* GetSectionGroup(const UMovieSceneSection& InSection) const;
 
 	/*
 	 * Cleans stale UMovieSceneSection pointers, and removes any section groups which are no longer valid, e.g. contain less that two valid sections
 	 */
-	MOVIESCENE_API void CleanSectionGroups();
+	UE_API void CleanSectionGroups();
 
 	UMovieSceneNodeGroupCollection& GetNodeGroups() { return *NodeGroupCollection; }
 
@@ -1120,60 +1124,136 @@ public:
 	const TArray<FMovieSceneMarkedFrame>& GetMarkedFrames() const { return MarkedFrames; }
 
 	/*
-	 * Sets the frame number for the given marked frame index. Does not maintain sort. Call SortMarkedFrames
+	 * Sets the start and end frames for the given marked frame index. Does not maintain sort. Call SortMarkedFrames.
 	 *
 	 * @InMarkIndex The given user marked frame index to edit
-	 * @InFrameNumber The frame number to set
+	 * @InStartFrame The start frame for the marked frame
+	 * @InEndFrame The exclusive end frame for the marked frame, covering [StartFrame, EndFrame). Pass the start frame to make a single-frame mark.
 	 */
-	MOVIESCENE_API void SetMarkedFrame(int32 InMarkIndex, FFrameNumber InFrameNumber);
+	UE_API void SetMarkedFrame(const int32 InMarkIndex, const FFrameNumber InStartFrame, const FFrameNumber InEndFrame);
+
+	/*
+	 * Sets the marked frame for the given index. Does not maintain sort. Call SortMarkedFrames.
+	 * The struct is canonicalized before being stored, so a legacy struct lands at its deprecated
+	 * FrameNumber and a non-canonical range shape is repaired. Replaces the whole marked frame, its
+	 * decorations included, but never its identity: a store into an existing index edits the same
+	 * mark, so the stored mark's id is kept whatever the incoming copy carries. To edit a mark's
+	 * decorations, copy the stored mark from GetMarkedFrames, change the copy and set it back here.
+	 *
+	 * @InMarkIndex The given user marked frame index to edit
+	 * @InMarkedFrame The marked frame data
+	 */
+	UE_API void SetMarkedFrame(const int32 InMarkIndex, const FMovieSceneMarkedFrame& InMarkedFrame);
+
+	UE_DEPRECATED(5.9, "Please call SetMarkedFrame with a StartFrame and an EndFrame")
+	UE_API void SetMarkedFrame(int32 InMarkIndex, FFrameNumber InFrameNumber);
 
 	/*
 	 * Add a given user marked frame.
 	 * A unique label will be generated if the marked frame label is empty
+	 * The struct is canonicalized before being stored, so a legacy struct lands at its deprecated
+	 * FrameNumber and a non-canonical range shape is repaired. In the editor the added mark is given
+	 * a stable identity (FMovieSceneMarkedFrame::GetId), a fresh one when the copy carries none or one
+	 * this movie scene already holds, so a mark pasted or duplicated within a scene is a new mark.
 	 *
 	 * @InMarkedFrame The given user marked frame to add
-	 * @return The index to the newly added marked frame
+	 * @return The index of the mark that was added, tracked through the sort, so it names the new mark even
+	 *         when a content-identical one is already present. Holds in editor and non-editor builds alike.
 	 */
-	MOVIESCENE_API int32 AddMarkedFrame(const FMovieSceneMarkedFrame& InMarkedFrame);
+	UE_API int32 AddMarkedFrame(const FMovieSceneMarkedFrame& InMarkedFrame);
+
+	/** Generate a label that is not used by any marked frame in this movie scene */
+	UE_API FString GenerateUniqueMarkedFrameLabel() const;
 
 	/*
 	 * Delete the user marked frame by index.
 	 *
 	 * @DeleteIndex The index to the user marked frame to delete
 	 */
-	MOVIESCENE_API void DeleteMarkedFrame(int32 DeleteIndex);
+	UE_API void DeleteMarkedFrame(int32 DeleteIndex);
 
 	/*
 	 * Delete all user marked frames
 	 */
-	MOVIESCENE_API void DeleteMarkedFrames();
+	UE_API void DeleteMarkedFrames();
 
 	/*
 	 * Sort the marked frames in chronological order
 	 */
-	MOVIESCENE_API void SortMarkedFrames();
+	UE_API void SortMarkedFrames();
+
+	/** @return True when the marked frames array is in SortMarkedFrames' order (start frame, then end frame) */
+	UE_API bool AreMarkedFramesSorted() const;
+
+	/**
+	 * Sort the marked frames and remap the supplied indices to their new positions.
+	 * Invalid input indices are replaced with INDEX_NONE.
+	 * This is how AddMarkedFrame learns where the mark it appended ended up when the append left the array unsorted.
+	 *
+	 * For indices held only across this call. Editor code that holds a mark across anything that can pump
+	 * the message loop should capture FMovieSceneMarkedFrame::GetId and re-find the mark with
+	 * FindMarkedFrameById instead. Both of those are editor-only.
+	 */
+	UE_API void SortMarkedFramesAndRemapIndices(const TArrayView<int32> InOutMarkedFrameIndices);
 
 	/*
 	 * Find the user marked frame by label
 	 *
 	 * @InLabel The label to the user marked frame to find
 	 */
-	MOVIESCENE_API int32 FindMarkedFrameByLabel(const FString& InLabel) const;
+	UE_API int32 FindMarkedFrameByLabel(const FString& InLabel) const;
 
 	/*
-	 * Find the user marked frame by frame number
+	 * Find a mark or mark range whose start frame equals the given frame number
 	 *
 	 * @InFrameNumber The frame number of the user marked frame to find
 	 */
-	MOVIESCENE_API int32 FindMarkedFrameByFrameNumber(FFrameNumber InFrameNumber) const;
+	UE_API int32 FindMarkedFrameByFrameNumber(const FFrameNumber InFrameNumber) const;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Find the mark carrying the stable identity. Menus and dialogs pump the message loop and marks can
+	 * re-sort meanwhile, so a captured index can name a different mark by the time it is used. Capture
+	 * FMovieSceneMarkedFrame::GetId instead and re-find the mark here.
+	 *
+	 * @return The mark's current index, or INDEX_NONE when the id is invalid or no mark carries it
+	 */
+	UE_API int32 FindMarkedFrameById(const FGuid& InId) const;
+#endif
 
 	/*
-	 * Find the next/previous user marked frame from the given frame number
+	 * Find a single-frame mark at the specified frame
+	 *
+	 * @InFrameNumber The frame number of the single-frame mark to find
+	 */
+	UE_API int32 FindSingleMarkedFrame(const FFrameNumber InFrameNumber) const;
+
+	/*
+	 * Find a marked frame range that contains the specified frame. Containment is half-open
+	 * [Start, End), so the end frame itself does not count, and single-frame marks (Start == End)
+	 * never contain any frame.
+	 *
+	 * @InFrameNumber The frame number a marked frame range should contain
+	 */
+	UE_API int32 FindMarkedFrameRangeContainingFrame(const FFrameNumber InFrameNumber) const;
+
+	/*
+	 * Find the first marked frame range among the specified indices
+	 *
+	 * @InMarkedFrameIndices The marked frame indices to search
+	 * @OutMarkedFrame The first marked frame range found
+	 */
+	UE_API bool FindFirstMarkedFrameRange(const TConstArrayView<int32> InMarkedFrameIndices
+		, FMovieSceneMarkedFrame& OutMarkedFrame) const;
+
+	/*
+	 * Find the next/previous user marked frame from the given frame number. Restores the marked frame
+	 * array's sort order first, so previously obtained marked frame indices can be invalidated.
 	 *
 	 * @InFrameNumber The frame number to find the next/previous user marked frame from
 	 * @bForward Find forward from the given frame number.
 	 */
-	MOVIESCENE_API int32 FindNextMarkedFrame(FFrameNumber InFrameNumber, bool bForward);
+	UE_API int32 FindNextMarkedFrame(FFrameNumber InFrameNumber, bool bForward);
 
 #if WITH_EDITORONLY_DATA
 	/*
@@ -1203,22 +1283,22 @@ public:
 	/*
 	 * Add a new binding group for the specified name
 	 */
-	MOVIESCENE_API void AddNewBindingTag(const FName& NewTag);
+	UE_API void AddNewBindingTag(const FName& NewTag);
 
 	/*
 	 * Tag the specified binding ID with the specified name
 	 */
-	MOVIESCENE_API void TagBinding(const FName& NewTag, const UE::MovieScene::FFixedObjectBindingID& BindingToTag);
+	UE_API void TagBinding(const FName& NewTag, const UE::MovieScene::FFixedObjectBindingID& BindingToTag);
 
 	/*
 	 * Remove a tag from the specified object binding
 	 */
-	MOVIESCENE_API void UntagBinding(const FName& Tag, const UE::MovieScene::FFixedObjectBindingID& Binding);
+	UE_API void UntagBinding(const FName& Tag, const UE::MovieScene::FFixedObjectBindingID& Binding);
 
 	/*
 	 * Remove the specified tag from any binding and forget about it completely
 	 */
-	MOVIESCENE_API void RemoveTag(const FName& TagToRemove);
+	UE_API void RemoveTag(const FName& TagToRemove);
 
 	/* Called during compilation to add a new generated condition to store in the movie scene. */
 	void AddGeneratedCondition(UMovieSceneGroupCondition* InGeneratedCondition) { GeneratedConditions.Add(InGeneratedCondition); }
@@ -1227,7 +1307,7 @@ public:
 	void ResetGeneratedConditions() { GeneratedConditions.Reset(); }
 
 	/* Remove null tracks on this movie scene. Returns true if any discovered and removed. */
-	MOVIESCENE_API bool RemoveNullTracks();
+	UE_API bool RemoveNullTracks();
 
 protected:
 
@@ -1236,7 +1316,7 @@ protected:
 	 *
 	 * @param Guid The guid bound to animation data to remove
 	 */
-	MOVIESCENE_API void RemoveBinding(const FGuid& Guid);
+	UE_API void RemoveBinding(const FGuid& Guid);
 
 
 	/**
@@ -1267,17 +1347,17 @@ protected:
 protected:
 
 	/** Called before this object is being deserialized. */
-	MOVIESCENE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	MOVIESCENE_API virtual void OnDecorationAdded(UObject* NewDecoration) override;
-	MOVIESCENE_API virtual void OnDecorationRemoved(UObject* NewDecoration) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void OnDecorationAdded(UObject* NewDecoration) override;
+	UE_API virtual void OnDecorationRemoved(UObject* NewDecoration) override;
 
 	/** Perform legacy upgrade of time ranges */
-	MOVIESCENE_API void UpgradeTimeRanges();
+	UE_API void UpgradeTimeRanges();
 
 private:
 
 #if WITH_EDITOR
-	MOVIESCENE_API void OptimizeForCook();
+	UE_API void OptimizeForCook();
 #endif
 
 private:
@@ -1433,3 +1513,5 @@ private:
 	FMovieSceneOnChannelChangedWithTime OnChannelChangedDelegate;
 #endif
 };
+
+#undef UE_API

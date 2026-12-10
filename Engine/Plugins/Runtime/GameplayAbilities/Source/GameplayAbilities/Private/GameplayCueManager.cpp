@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayCueManager.h"
 #include "Engine/Blueprint.h"
 #include "Engine/ObjectLibrary.h"
 #include "GameplayCueNotify_Actor.h"
+#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 #include "Stats/StatsMisc.h"
 #include "Misc/ScopedSlowTask.h"
@@ -1225,9 +1227,13 @@ bool UGameplayCueManager::VerifyNotifyAssetIsInValidPath(FString Path)
 
 		MessageTry += FString::Printf(TEXT("\n\nThis asset must be moved to a valid location to work in game."));
 
-		const FText MessageText = FText::FromString(MessageTry);
-		const FText TitleText = NSLOCTEXT("GameplayCuePathWarning", "GameplayCuePathWarningTitle", "Invalid GameplayCue Path");
-		FMessageDialog::Open(EAppMsgType::Ok, MessageText, TitleText);
+		// Nobody can answer the dialog in an unattended session or a script-driven edit
+		if (!FApp::IsUnattended() && !GIsRunningUnattendedScript)
+		{
+			const FText MessageText = FText::FromString(MessageTry);
+			const FText TitleText = NSLOCTEXT("GameplayCuePathWarning", "GameplayCuePathWarningTitle", "Invalid GameplayCue Path");
+			FMessageDialog::Open(EAppMsgType::Ok, MessageText, TitleText);
+		}
 	}
 
 	return ValidPath;

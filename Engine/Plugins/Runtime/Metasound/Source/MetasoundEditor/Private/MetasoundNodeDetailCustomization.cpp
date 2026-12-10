@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MetasoundNodeDetailCustomization.h"
 
 #include "Analysis/MetasoundFrontendAnalyzerAddress.h"
@@ -1486,13 +1487,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (GraphMember.IsValid())
 			{
 				bool bIsInputConnected = false;
-				FConstNodeHandle NodeHandle = CastChecked<UMetasoundEditorGraphVertex>(GraphMember)->GetConstNodeHandle();
-				if (NodeHandle->IsValid())
+				const UMetasoundEditorGraphVertex* Vertex = CastChecked<UMetasoundEditorGraphVertex>(GraphMember);
+				const FMetaSoundFrontendDocumentBuilder& Builder = Vertex->GetFrontendBuilderChecked();
+				const FGuid NodeID = Vertex->NodeID;
+				if (const FMetasoundFrontendNode* FNode = Builder.FindNode(NodeID))
 				{
-					NodeHandle->IterateConstInputs([&bIsInputConnected](FConstInputHandle InputHandle)
+					for (const FMetasoundFrontendVertex& InputVertex : FNode->Interface.Inputs)
 					{
-						bIsInputConnected |= InputHandle->IsConnectionUserModifiable() && InputHandle->IsConnected();
-					});
+						bIsInputConnected |= Builder.IsNodeInputConnectionUserModifiable(NodeID, InputVertex.VertexID) && Builder.IsNodeInputConnected(NodeID, InputVertex.VertexID);
+					}
 				}
 				return bIsInputConnected ? EVisibility::Collapsed : EVisibility::Visible;
 			}
@@ -1970,13 +1973,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				bool bIsInputConnected = false;
 				const UMetasoundEditorGraphVariable* Variable = CastChecked<UMetasoundEditorGraphVariable>(GraphMember);
-				FConstNodeHandle NodeHandle = Variable->GetConstVariableHandle()->FindMutatorNode();
-				if (NodeHandle->IsValid())
+				if (const FMetasoundFrontendVariable* FrontendVariable = Variable->GetFrontendVariable())
 				{
-					NodeHandle->IterateConstInputs([&bIsInputConnected](FConstInputHandle InputHandle)
+					const FMetaSoundFrontendDocumentBuilder& Builder = Variable->GetFrontendBuilderChecked();
+					const FGuid MutatorNodeID = FrontendVariable->MutatorNodeID;
+					if (const FMetasoundFrontendNode* FNode = Builder.FindNode(MutatorNodeID))
 					{
-						bIsInputConnected |= InputHandle->IsConnectionUserModifiable() && InputHandle->IsConnected();
-					});
+						for (const FMetasoundFrontendVertex& InputVertex : FNode->Interface.Inputs)
+						{
+							bIsInputConnected |= Builder.IsNodeInputConnectionUserModifiable(MutatorNodeID, InputVertex.VertexID)
+								&& Builder.IsNodeInputConnected(MutatorNodeID, InputVertex.VertexID);
+						}
+					}
 				}
 				return bIsInputConnected ? EVisibility::Collapsed : EVisibility::Visible;
 			}

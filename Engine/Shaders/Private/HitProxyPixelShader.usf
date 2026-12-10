@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	HitProxyPixelShader.hlsl: Pixel shader for rendering scene hit proxies.
@@ -13,7 +14,7 @@
 #include "/Engine/Private/BasePassCommonFunctions.ush"
 
 // Whether HitProxy IDs are provided per instance or not
-#define PER_INSTANCE_HITPROXY_ID	(USE_INSTANCING || USE_PER_VERTEX_HITPROXY_ID || USE_VERTEXFACTORY_HITPROXY_ID)
+#define PER_INSTANCE_HITPROXY_ID	(USE_PER_VERTEX_HITPROXY_ID || USE_VERTEXFACTORY_HITPROXY_ID)
 
 float4 HitProxyId;
 float WriteInstanceHitProxyId; // 1.0 or 0.0 to select whether or not per-instance ID is added to the output

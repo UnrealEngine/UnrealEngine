@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MotionWarpingComponent.h"
 
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimComposite.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
@@ -18,6 +20,7 @@
 #include "MotionWarpingSwitchOffCondition.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MotionWarpingComponent)
 
@@ -54,6 +57,15 @@ void UMotionWarpingUtilities::ExtractLocalSpacePose(const UAnimSequenceBase* Ani
 		const FAnimTrack& AnimTrack = AnimMontage->SlotAnimTracks[0].AnimTrack;
 		AnimTrack.GetAnimationPose(AnimationPoseData, Context);
 	}
+	else if (const UAnimComposite* AnimComposite = Cast<UAnimComposite>(Animation))
+	{
+		AnimComposite->AnimationTrack.GetAnimationPose(AnimationPoseData, Context);
+	}
+	else
+	{
+		// SetBoneContainer leaves the transforms uninitialized; callers read bones from OutPose regardless of asset type.
+		OutPose.ResetToRefPose();
+	}
 }
 
 void UMotionWarpingUtilities::ExtractComponentSpacePose(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, bool bExtractRootMotion, FCSPose<FCompactPose>& OutPose)
@@ -61,6 +73,28 @@ void UMotionWarpingUtilities::ExtractComponentSpacePose(const UAnimSequenceBase*
 	FCompactPose Pose;
 	ExtractLocalSpacePose(Animation, BoneContainer, Time, bExtractRootMotion, Pose);
 	OutPose.InitPose(MoveTemp(Pose));
+}
+
+FTransform UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, int32 MeshBoneIndex)
+{
+	if (MeshBoneIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogMotionWarping, Warning, "UMotionWarpingUtilities::ExtractBoneTransformFromAnimation: Invalid Bone/Socket Index when extracting transform from %ls",
+			*GetNameSafe(Animation));
+		return FTransform::Identity;
+	}
+
+	// The root has to be present and not duplicated
+	TArray<FBoneIndexType> RequiredBoneIndexArray = { 0 };
+	RequiredBoneIndexArray.AddUnique(static_cast<FBoneIndexType>(MeshBoneIndex));
+	BoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
+
+	const FBoneContainer LimitedBoneContainer(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *BoneContainer.GetAsset());
+
+	FCSPose<FCompactPose> Pose;
+	ExtractComponentSpacePose(Animation, LimitedBoneContainer, Time, false, Pose);
+
+	return Pose.GetComponentSpaceTransform(LimitedBoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex)));
 }
 
 FTransform UMotionWarpingUtilities::ExtractRootMotionFromAnimation(const UAnimSequenceBase* Animation, float StartTime, float EndTime)
@@ -169,31 +203,52 @@ void UMotionWarpingUtilities::GetMotionWarpingWindowsForWarpTargetFromAnimation(
 }
 
 
-FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName)
+bool UMotionWarpingUtilities::ResolveBoneOrSocket(const USkeletalMeshComponent* Mesh, FName Name, int32& OutMeshBoneIndex, FTransform& OutLocalOffset)
 {
-	if (const USkeletalMeshComponent* Mesh = Character.GetMesh())
+	OutMeshBoneIndex = INDEX_NONE;
+	OutLocalOffset = FTransform::Identity;
+
+	if (Mesh == nullptr)
+	{
+		return false;
+	}
+
+	if (Mesh->GetSocketInfoByName(Name, OutLocalOffset, OutMeshBoneIndex) != nullptr)
+	{
+		// The warp point is a frame. Socket scale would otherwise scale the root offset computed relative to it.
+		OutLocalOffset.SetScale3D(FVector::OneVector);
+	}
+	else
+	{
+		OutMeshBoneIndex = Mesh->GetBoneIndex(Name);
+	}
+
+	return OutMeshBoneIndex != INDEX_NONE;
+}
+
+
+/** Resolves WarpPointName as a socket or bone on the mesh and returns the root transform relative to it, in the owner's space */
+static FTransform CalculateRootTransformRelativeToWarpPointBone(const USkeletalMeshComponent* Mesh, const FQuat& BaseRotationOffset, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointName)
+{
+	if (Mesh)
 	{
 		if (const UAnimInstance* AnimInstance = Mesh->GetAnimInstance())
 		{
-			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
-			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointBoneName);
-			if (BoneIndex != INDEX_NONE)
+			int32 BoneIndex = INDEX_NONE;
+			FTransform WarpPointLocalOffset;
+			if (UMotionWarpingUtilities::ResolveBoneOrSocket(Mesh, WarpPointName, BoneIndex, WarpPointLocalOffset))
 			{
-				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
-				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
-
-				FBoneContainer LimitedBoneContainer(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *FullBoneContainer.GetAsset());
-
-				FCSPose<FCompactPose> Pose;
-				UMotionWarpingUtilities::ExtractComponentSpacePose(Animation, LimitedBoneContainer, Time, false, Pose);
+				const FBoneContainer& BoneContainer = AnimInstance->GetRequiredBones();
 
 				// Inverse of mesh's relative rotation. Used to convert root and warp point in the animation from Y forward to X forward
-				const FTransform MeshCompRelativeRotInverse = FTransform(Character.GetBaseRotationOffset().Inverse());
-
-				const FTransform RootTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0));
-				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(1));
+				const FTransform MeshCompRelativeRotInverse = FTransform(BaseRotationOffset.Inverse());
+				const FTransform RootTransform = MeshCompRelativeRotInverse * UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(Animation, BoneContainer, Time, 0);
+				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * (WarpPointLocalOffset * UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(Animation, BoneContainer, Time, BoneIndex));
 				return RootTransform.GetRelativeTransform(WarpPointTransform);
 			}
+
+			UE_LOGF(LogMotionWarping, Warning, "UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointBone: Invalid Bone or Socket. Mesh: %ls Animation: %ls WarpPointBoneName: %ls",
+				*GetNameSafe(Mesh), *GetNameSafe(Animation), *WarpPointName.ToString());
 		}
 	}
 
@@ -201,35 +256,15 @@ FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtT
 }
 
 
+FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName)
+{
+	return CalculateRootTransformRelativeToWarpPointBone(Character.GetMesh(), Character.GetBaseRotationOffset(), Animation, Time, WarpPointBoneName);
+}
+
+
 FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName)
 {
-	if (const USkeletalMeshComponent* Mesh = WarpingAdapter.GetMesh())
-	{
-		if (const UAnimInstance* AnimInstance = Mesh->GetAnimInstance())
-		{
-			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
-			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointBoneName);
-			if (BoneIndex != INDEX_NONE)
-			{
-				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
-				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
-
-				FBoneContainer LimitedBoneContainer(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *FullBoneContainer.GetAsset());
-
-				FCSPose<FCompactPose> Pose;
-				UMotionWarpingUtilities::ExtractComponentSpacePose(Animation, LimitedBoneContainer, Time, false, Pose);
-
-				// Inverse of mesh's relative rotation. Used to convert root and warp point in the animation from Y forward to X forward
-				const FTransform MeshCompRelativeRotInverse = FTransform(WarpingAdapter.GetBaseVisualRotationOffset().Inverse());
-
-				const FTransform RootTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0));
-				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(1));
-				return RootTransform.GetRelativeTransform(WarpPointTransform);
-			}
-		}
-	}
-
-	return FTransform::Identity;
+	return CalculateRootTransformRelativeToWarpPointBone(WarpingAdapter.GetMesh(), WarpingAdapter.GetBaseVisualRotationOffset(), Animation, Time, WarpPointBoneName);
 }
 
 
@@ -258,7 +293,9 @@ void UMotionWarpingUtilities::ExtractBoneTransformFromAnimationAtTime(const UAni
 	{
 		FMemMark Mark(FMemStack::Get());
 
-		const int32 MeshBoneIndex = AnimInstance->GetRequiredBones().GetPoseBoneIndexForBoneName(BoneName);
+		int32 MeshBoneIndex = INDEX_NONE;
+		FTransform LocalOffset;
+		ResolveBoneOrSocket(AnimInstance->GetSkelMeshComponent(), BoneName, MeshBoneIndex, LocalOffset);
 		const FCompactPoseBoneIndex PoseBoneIndex = AnimInstance->GetRequiredBones().MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex));
 
 		if (PoseBoneIndex != INDEX_NONE)
@@ -267,13 +304,13 @@ void UMotionWarpingUtilities::ExtractBoneTransformFromAnimationAtTime(const UAni
 			{
 				FCompactPose Pose;
 				ExtractLocalSpacePose(Animation, AnimInstance->GetRequiredBones(), Time, bExtractRootMotion, Pose);
-				OutTransform = Pose[PoseBoneIndex];
+				OutTransform = LocalOffset * Pose[PoseBoneIndex];
 			}
 			else
 			{
 				FCSPose<FCompactPose> Pose;
 				UMotionWarpingUtilities::ExtractComponentSpacePose(Animation, AnimInstance->GetRequiredBones(), Time, bExtractRootMotion, Pose);
-				OutTransform = Pose.GetComponentSpaceTransform(PoseBoneIndex);
+				OutTransform = LocalOffset * Pose.GetComponentSpaceTransform(PoseBoneIndex);
 			}
 		}
 	}
@@ -323,11 +360,12 @@ UMotionWarpingBaseAdapter* UMotionWarpingComponent::CreateOwnerAdapter(TSubclass
 	return OwnerAdapter;
 }
 
-bool UMotionWarpingComponent::ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime) const
+bool UMotionWarpingComponent::ContainsModifier(const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex) const
 {
 	return Modifiers.ContainsByPredicate([=](const URootMotionModifier* Modifier)
 		{
-			return (Modifier->Animation == Animation && Modifier->StartTime == StartTime && Modifier->EndTime == EndTime);
+			return (Modifier->Animation == Animation && Modifier->StartTime == StartTime && Modifier->EndTime == EndTime &&
+				(TrackIndex == INDEX_NONE || Modifier->ModifierTrackIndex == INDEX_NONE || Modifier->ModifierTrackIndex == TrackIndex));
 		});
 }
 
@@ -452,9 +490,9 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 
 				if (PreviousPosition >= StartTime && PreviousPosition < EndTime)
 				{
-					if (!ContainsModifier(Animation, StartTime, EndTime))
+					if (!ContainsModifier(Animation, StartTime, EndTime, NotifyEvent.TrackIndex))
 					{
-						MotionWarpingNotify->OnBecomeRelevant(this, Animation, StartTime, EndTime);
+						MotionWarpingNotify->OnBecomeRelevant(this, Animation, StartTime, EndTime, NotifyEvent.TrackIndex);
 					}
 				}
 			}
@@ -493,9 +531,9 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 
 									if (PreviousPosition >= StartTime && PreviousPosition < EndTime)
 									{
-										if (!ContainsModifier(Montage, StartTime, EndTime))
+										if (!ContainsModifier(Montage, StartTime, EndTime, NotifyEvent.TrackIndex))
 										{
-											MotionWarpingNotify->OnBecomeRelevant(this, Montage, StartTime, EndTime);
+											MotionWarpingNotify->OnBecomeRelevant(this, Montage, StartTime, EndTime, NotifyEvent.TrackIndex);
 										}
 									}
 								}
@@ -639,6 +677,32 @@ FTransform UMotionWarpingComponent::ProcessRootMotionPreConvertToWorld(const FTr
 			TextLocation.Z += VerticalTextOffset;
 		}
 
+#if ENABLE_VISUAL_LOG
+		if (FVisualLogger::IsRecording())
+		{
+			const AActor* Owner = GetOwner();
+			const FTransform TargetTransform = WarpingTarget.GetTargetTrasform();
+			const FVector TargetLoc = TargetTransform.GetLocation();
+			const FVector TargetFwd = TargetTransform.GetRotation().GetForwardVector();
+
+			UE_VLOG_LOCATION(Owner, LogMotionWarping, Log, TargetLoc, 10.f, WarpTargetColor, TEXT("%s"), *WarpingTarget.Name.ToString());
+			UE_VLOG_ARROW(Owner, LogMotionWarping, Log, TargetLoc, TargetLoc + TargetFwd * 40.f, WarpTargetColor, TEXT(""));
+			UE_VLOG_SEGMENT(Owner, LogMotionWarping, Log, ActorLocation, TargetLoc, FColor::Yellow, TEXT("%s d=%.1f"), *WarpingTarget.Name.ToString(), FVector::Dist(ActorLocation, TargetLoc));
+
+			if (OwnerAdapter)
+			{
+				const FVector FeetLoc = OwnerAdapter->GetVisualRootLocation();
+				UE_VLOG_LOCATION(Owner, LogMotionWarping, Log, FeetLoc, 5.f, FColor::Blue, TEXT("Feet"));
+			}
+
+			if (OriginalRootMotionAccum.IsSet() && WarpedRootMotionAccum.IsSet())
+			{
+				UE_VLOG_LOCATION(Owner, LogMotionWarping, Log, OriginalRootMotionAccum.GetValue(), 4.f, FColor::Red, TEXT("OrigRM"));
+				UE_VLOG_LOCATION(Owner, LogMotionWarping, Log, WarpedRootMotionAccum.GetValue(), 4.f, FColor::Green, TEXT("WarpRM"));
+			}
+		}
+#endif
+
 		if (bDebugSwitchOffCondition)
 		{
 			if (FSwitchOffConditionData* ConditionData = FindSwitchOffConditionData(WarpingTarget.Name))
@@ -703,13 +767,59 @@ void UMotionWarpingComponent::AddOrUpdateWarpTarget(const FMotionWarpingTarget& 
 		{
 			MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
 		}
+
+#if ENABLE_VISUAL_LOG
+		if (FVisualLogger::IsRecording())
+		{
+			const AActor* Owner = GetOwner();
+			const FTransform TargetTransform = WarpTarget.GetTargetTrasform();
+			const FVector TargetLoc = TargetTransform.GetLocation();
+			const FVector OwnerLoc = Owner ? Owner->GetActorLocation() : FVector::ZeroVector;
+
+			UE_VLOG_LOCATION(Owner, LogMotionWarping, Verbose, TargetLoc, 8.f, FColor::Cyan, TEXT("WarpTarget [%s]"), *WarpTarget.Name.ToString());
+			UE_VLOG_ARROW(Owner, LogMotionWarping, Verbose, TargetLoc, TargetLoc + TargetTransform.GetRotation().GetForwardVector() * 30.f, FColor::Cyan, TEXT(""));
+			UE_VLOG_SEGMENT(Owner, LogMotionWarping, Verbose, OwnerLoc, TargetLoc, FColor::Yellow, TEXT("-> %s (%.1f)"), *WarpTarget.Name.ToString(), FVector::Dist(OwnerLoc, TargetLoc));
+			UE_VLOG(Owner, LogMotionWarping, Verbose, TEXT("AddOrUpdateWarpTarget: %s Loc:%s Rot:%s Dynamic:%d"), *WarpTarget.Name.ToString(), *TargetLoc.ToCompactString(), *TargetTransform.Rotator().ToCompactString(), WarpTarget.bFollowComponent ? 1 : 0);
+		}
+#endif
 	}
+}
+
+void UMotionWarpingComponent::AddOrUpdateWarpTargetFromComponentAtWarpWindowStart(FName WarpTargetName, const USceneComponent* Component, FName BoneName, EWarpTargetLocationOffsetDirection LocationOffsetDirection, FVector LocationOffset, FRotator RotationOffset)
+{
+	if (!Component || WarpTargetName == NAME_None)
+	{
+		return;
+	}
+	
+	FMotionWarpingTarget WarpTarget(
+		WarpTargetName,
+		Component,
+		BoneName,
+		false,
+		LocationOffsetDirection,
+		GetOwner(),
+		LocationOffset,
+		RotationOffset,
+		true);
+	
+	AddOrUpdateWarpTarget(WarpTarget);
 }
 
 int32 UMotionWarpingComponent::RemoveWarpTarget(FName WarpTargetName)
 {
 	const int32 NumRemoved = WarpTargets.RemoveAll([&WarpTargetName](const FMotionWarpingTarget& WarpTarget) { return WarpTarget.Name == WarpTargetName; });
-	
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		if (NumRemoved > 0)
+		{
+			UE_VLOG(GetOwner(), LogMotionWarping, Verbose, TEXT("RemoveWarpTarget: %s"), *WarpTargetName.ToString());
+		}
+	}
+#endif
+
 	if (NumRemoved > 0 && !bPredictingTrajectory)
 	{
 		MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
@@ -833,6 +943,16 @@ int32 UMotionWarpingComponent::RemoveAllWarpTargets()
 {
 	const int32 NumRemoved = WarpTargets.Num();
 
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		if (NumRemoved > 0)
+		{
+			UE_VLOG(GetOwner(), LogMotionWarping, Verbose, TEXT("RemoveAllWarpTargets: Clearing %d target(s)"), NumRemoved);
+		}
+	}
+#endif
+
 	for (const FMotionWarpingTarget& Target : WarpTargets)
 	{
 		RemoveSwitchOffConditions(Target.Name);
@@ -869,7 +989,7 @@ void UMotionWarpingComponent::AddOrUpdateWarpTargetFromComponent(FName WarpTarge
 	AddOrUpdateWarpTarget(FMotionWarpingTarget(WarpTargetName, Component, BoneName, bFollowComponent, LocationOffsetDirection, GetOwner(), LocationOffset, RotationOffset));
 }
 
-URootMotionModifier* UMotionWarpingComponent::AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime)
+URootMotionModifier* UMotionWarpingComponent::AddModifierFromTemplate(URootMotionModifier* Template, const UAnimSequenceBase* Animation, float StartTime, float EndTime, int32 TrackIndex)
 {
 	if (ensureAlways(Template))
 	{
@@ -879,6 +999,7 @@ URootMotionModifier* UMotionWarpingComponent::AddModifierFromTemplate(URootMotio
 		NewRootMotionModifier->Animation = Animation;
 		NewRootMotionModifier->StartTime = StartTime;
 		NewRootMotionModifier->EndTime = EndTime;
+		NewRootMotionModifier->ModifierTrackIndex = TrackIndex;
 
 		AddModifier(NewRootMotionModifier);
 

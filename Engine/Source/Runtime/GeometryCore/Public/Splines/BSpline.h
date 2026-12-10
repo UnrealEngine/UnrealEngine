@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -226,14 +227,32 @@ public:
 		return GetKnotRange();
 	}
 
-	virtual void SetClosedLoop(bool bClosed) override
-	{
-		bIsClosedLoop = bClosed;
-	}
-
-	virtual bool IsClosedLoop() const override
+	/** Returns true when this spline is in a closed-loop state; used by end-clamping and derived-class logic. */
+	bool GetClosedLoopFlag() const
 	{
 		return bIsClosedLoop;
+	}
+
+	/**
+	 * Directly writes the closed-loop flag. No side effects: no multiplicity passes, no
+	 * reparameterization. Derived types that carry a parametric closing segment (e.g.
+	 * TPolyBezierSpline) should prefer their own typed setters, which manage the full close
+	 * transition.
+	 */
+	void SetClosedLoopFlag(bool bInClosedLoop)
+	{
+		bIsClosedLoop = bInClosedLoop;
+	}
+
+	/**
+	 * TODO: return the actual per-segment parametric deltas of a closed BSpline. Until then
+	 * this always returns empty -- open BSplines have no closing segment, and a closed BSpline
+	 * has no usable delta yet, so consumers (e.g. TMultiSpline) treat both as "no closing
+	 * segment" rather than evaluating against a degenerate zero-length interval.
+	 */
+	virtual TArray<float> GetClosingSegmentParameterizations() const override
+	{
+		return TArray<float>();
 	}
 
 	virtual TUniquePtr<ISplineInterface> Clone() const override
@@ -830,7 +849,7 @@ protected:
 	{
 		const int32 NumValues = NumKeys();
 		// For closed loops, we repeat the first Degree points at the end
-		return this->IsClosedLoop()
+		return this->GetClosedLoopFlag()
 			? (NumValues + (2 * Degree) + 1) // closed loop: n + 2p + 1
 			: (NumValues + Degree + 1);
 	}
@@ -844,7 +863,7 @@ protected:
 		PairKnots.Reset();
 
 		int32 NumPoints = NumKeys();
-		if (this->IsClosedLoop())
+		if (this->GetClosedLoopFlag())
 		{
 			// For a closed B-spline of degree d with n points:
 			// - Need additional d points wrapping from start
@@ -911,7 +930,7 @@ protected:
 
 		const int32 n = Points.Num();
 		const int32 d = Degree;
-		const int32 NumKnots = this->IsClosedLoop()
+		const int32 NumKnots = this->GetClosedLoopFlag()
 			? (n + 2 * d + 1)
 			: KnotCount;
 		PairKnots.Reset();
@@ -929,14 +948,14 @@ protected:
 		}
 
 		// For closed loop, add the closing segment length
-		if (this->IsClosedLoop() && Points.Num() > 0)
+		if (this->GetClosedLoopFlag() && Points.Num() > 0)
 		{
 			const float ClosureLength = static_cast<float>(Math::Distance(Points[0], Points.Last()));
 			Chords.Add(ClosureLength);
 			TotalLength += ClosureLength;
 		}
 
-		if (this->IsClosedLoop())
+		if (this->GetClosedLoopFlag())
 		{
 			// For closed loop, generate periodic knot vector based on chord lengths
 			for (int32 i = 0; i < NumKnots; ++i)
@@ -1019,7 +1038,7 @@ protected:
 
 		const int32 n = Points.Num();
 		const int32 d = Degree;
-		const int32 NumKnots = this->IsClosedLoop()
+		const int32 NumKnots = this->GetClosedLoopFlag()
 			? (n + 2 * d + 1)
 			: KnotCount;
 		PairKnots.Reset();
@@ -1037,14 +1056,14 @@ protected:
 		}
 
 		// For closed loop, add the closing segment
-		if (this->IsClosedLoop() && Points.Num() > 0)
+		if (this->GetClosedLoopFlag() && Points.Num() > 0)
 		{
 			const float ClosureLength = static_cast<float>(Math::CentripetalDistance(Points[0], Points.Last()));
 			Lengths.Add(ClosureLength);
 			TotalLength += ClosureLength;
 		}
 
-		if (this->IsClosedLoop())
+		if (this->GetClosedLoopFlag())
 		{
 			// Generate periodic knot vector using centripetal parameterization
 			for (int32 i = 0; i < NumKnots; ++i)
@@ -1241,7 +1260,7 @@ private:
 
 		int32 Span = FindKnotSpan(Parameter);
 		// For closed loop, we need to ensure the span wraps properly
-		if (this->IsClosedLoop())
+		if (this->GetClosedLoopFlag())
 		{
 			// For closed loop:
 			// - Span needs to wrap around number of control points

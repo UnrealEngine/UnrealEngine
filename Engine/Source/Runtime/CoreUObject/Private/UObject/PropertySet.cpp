@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/UnrealType.h"
 
 #include "Misc/ScopeExit.h"
 #include "UObject/ObjectInstancingGraph.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"
@@ -124,6 +127,20 @@ namespace UESetProperty_Private
 
 			++IteratorA;
 		}
+	}
+	
+	/** Returns the override operation of the instance for the given key. */
+	static EOverriddenPropertyOperation GetElementOverride(const uint8* KeyValue, const FProperty* KeyProperty, const FOverriddenPropertyNode* Node)
+	{
+		if (KeyValue && KeyProperty && Node && !Node->GetSubPropertyNodes().IsEmpty())
+		{
+			FOverriddenPropertyNodeID NodeID = FOverriddenPropertyNodeID::FromMapKey(KeyProperty, KeyValue);
+			if (const FOverriddenPropertyNode* SubNode = Node->GetSubPropertyNodes().FindByKey(NodeID))
+			{
+				return SubNode->GetOperation();
+			}
+		}
+		return EOverriddenPropertyOperation::None;
 	}
 }
 
@@ -819,6 +836,8 @@ void FSetProperty::FinishDestroyInternal( void* Data ) const
  */
 void FSetProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> InOwner, FObjectInstancingGraph* InstanceGraph)
 {
+	using namespace UESetProperty_Private;
+	
 	if (!Data)
 	{
 		return;
@@ -836,13 +855,22 @@ void FSetProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 
 	if (DefaultData)
 	{
+		// We might have to consider overrides.
+		const FOverriddenPropertyNode* OverrideNode = nullptr;
+		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner, nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
+		
 		FScriptSetHelper DefaultSetHelper(this, DefaultData);
-
 		for (FScriptSetHelper::FIterator It(SetHelper); It; ++It)
 		{
 			uint8* ElementPtr = SetHelper.GetElementPtr(It);
-			const uint8* DefaultElementPtr = DefaultSetHelper.FindElementPtr(ElementPtr, It.GetLogicalIndex());
-
+			const uint8* DefaultElementPtr = nullptr;
+			if (OverrideOperation != EOverriddenPropertyOperation::Replace &&
+				GetElementOverride(ElementPtr, ElementProp, OverrideNode) != EOverriddenPropertyOperation::Add)
+			{
+				DefaultElementPtr = DefaultSetHelper.FindElementPtr(ElementPtr, It.GetLogicalIndex());
+			}
+			
+			FOverridablePropertyPathScope PropertyPathScope(ElementProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapKey);
 			ElementProp->InstanceSubobjects(ElementPtr, DefaultElementPtr, InOwner, InstanceGraph);
 		}
 	}
@@ -851,6 +879,8 @@ void FSetProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 		for (FScriptSetHelper::FIterator It(SetHelper); It; ++It)
 		{
 			uint8* ElementPtr = SetHelper.GetElementPtr(It);
+			
+			FOverridablePropertyPathScope PropertyPathScope(ElementProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapKey);
 			ElementProp->InstanceSubobjects(ElementPtr, nullptr, InOwner, InstanceGraph);
 		}
 	}

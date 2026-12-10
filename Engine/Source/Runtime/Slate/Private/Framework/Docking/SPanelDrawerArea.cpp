@@ -1,14 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/Docking/SPanelDrawerArea.h"
 
 #include "Containers/Array.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/STabPanelDrawer.h"
 #include "Layout/Geometry.h"
 #include "Layout/WidgetPath.h"
 #include "Math/UnrealMathUtility.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -31,6 +34,7 @@ TAutoConsoleVariable<bool> CVarNoAnimationOnTabForegroundedEvent(
 void SPanelDrawerArea::Construct(const FArguments& InArgs, const TSharedRef<SWidget>& InContent)
 {
 	AreaContent = InContent;
+	TopBandWidget = InArgs._TopBandWidget;
 	OpenCloseAnimation = FCurveSequence(0.f, AnimationLength, ECurveEaseFunction::QuadOut);
 
 	// Add Restoring logic here
@@ -84,7 +88,6 @@ void SPanelDrawerArea::OpenPanel(bool bWithAnimation, const TSharedRef<UE::Slate
 	{
 		bIsOpen = true;
 		RequestSaveLayout();
-		OnExternalStateChange.ExecuteIfBound();
 
 		if (!CVarNoAnimationOnTabForegroundedEvent.GetValueOnGameThread())
 		{
@@ -138,7 +141,6 @@ void SPanelDrawerArea::ClosePanel(bool bWithAnimation, bool bIsTabBeingTransfere
 	{
 		RequestSaveLayout();
 		bIsOpen = false;
-		OnExternalStateChange.ExecuteIfBound();
 
 		if (CVarNoAnimationOnTabForegroundedEvent.GetValueOnGameThread() || bIsTabBeingTransfered)
 		{
@@ -164,8 +166,9 @@ void SPanelDrawerArea::SetupAnimationLayout()
 	[
 		SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
+		// The drawer slot sizes to content, so any positive value fills the rest. A saved main content coefficient of 0 makes SSplitter divide by zero.
 		+ SSplitter::Slot()
-		.Value(bIsOpen ? 1.f : PanelDrawerData->Size.MainContentCoefficient)
+		.Value(1.f)
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
@@ -200,16 +203,25 @@ void SPanelDrawerArea::SetupAnimationLayout()
 			.VAlign(VAlign_Fill)
 			.WidthOverride(this, &SPanelDrawerArea::GetAnimatedWidthOverrideForPanelDrawer)
 			.Visibility(this, &SPanelDrawerArea::GetAnimatedDrawerPanelVisibility)
-			.Padding(FMargin(0.0, 0.0, 0.0, 2.0))
 			.Clipping(EWidgetClipping::ClipToBounds)
 			[
-				SNew(SConstraintCanvas)
-				+ SConstraintCanvas::Slot()
-				.Anchors(FAnchors(0.f, 0.f, 0.f, 1.f))
-				.Offset(FMargin(0.f, 0.f, DesiredOpenWidth, 0.f))
-				.Alignment(FVector2D(0.f, 0.f))
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
-					PanelDrawerContent.ToSharedRef()
+					TopBandWidget
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
+				[
+					SNew(SConstraintCanvas)
+					+ SConstraintCanvas::Slot()
+					.Anchors(FAnchors(0.f, 0.f, 0.f, 1.f))
+					.Offset(FMargin(0.f, 0.f, DesiredOpenWidth, 0.f))
+					.Alignment(FVector2D(0.f, 0.f))
+					[
+						PanelDrawerContent.ToSharedRef()
+					]
 				]
 			]
 		]
@@ -270,10 +282,19 @@ void SPanelDrawerArea::SetupOpenedLayout()
 			SNew(SBox)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
-			.Padding(FMargin(0.0, 0.0, 0.0, 2.0))
 			.Clipping(EWidgetClipping::ClipToBounds)
 			[
-				PanelDrawerContent.ToSharedRef()
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					TopBandWidget
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.f)
+				[
+					PanelDrawerContent.ToSharedRef()
+				]
 			]
 		]
 	];
@@ -404,11 +425,6 @@ bool SPanelDrawerArea::IsHostingTab(TSharedPtr<SDockTab> InDockTab) const
 	}
 
 	return false;
-}
-
-FSimpleDelegate& SPanelDrawerArea::GetOnExternalStateChanged()
-{
-	return OnExternalStateChange;
 }
 
 TSharedPtr<SDockTab> SPanelDrawerArea::GetHostedTab() const

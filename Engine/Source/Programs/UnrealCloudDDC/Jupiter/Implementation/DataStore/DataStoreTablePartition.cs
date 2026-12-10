@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -8,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
 
@@ -89,6 +91,28 @@ public record DataStorePartitionValue
 		}
 	}
 
+	public bool IsDeleted()
+	{
+		lock (_valueLock)
+		{
+			if (Values.Count == 0)
+			{
+				return true;
+			}
+
+			// if any sort key has a value then this partition value is valid
+			foreach (KeyValuePair<byte[], byte[]> pair in Values)
+			{
+				if (pair.Value.Length != 0)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
+
 	public byte[]? GetRow(byte[] sortKey)
 	{
 		lock (_valueLock)
@@ -130,6 +154,7 @@ public interface IDataStoreTableObject<TObjectType>
 internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectType : struct, IDataStoreTableObject<TObjectType>
 {
 	private readonly ILogger<DataStoreTablePartition<TObjectType>> _logger;
+	private readonly Tracer _tracer;
 	private readonly KeyspaceId _keyspaceId;
 	private readonly TableType _type;
 	private readonly string _prefix;
@@ -143,6 +168,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
 	{
 		_logger = provider.GetRequiredService<ILogger<DataStoreTablePartition<TObjectType>>>();
+		_tracer = provider.GetRequiredService<Tracer>();
 		_keyspaceId = keyspaceId;
 		_type = type;
 		_prefix = prefix;
@@ -152,12 +178,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public bool IsEmpty => _values.IsEmpty;
 
-	public async Task EnsureHydrationAsync(CancellationToken token)
+	public async Task<bool> EnsureHydrationAsync(CancellationToken token)
 	{
 		// ReSharper disable once InconsistentlySynchronizedField
 		if (_isHydrated)
 		{
-			return;
+			return false;
 		}
 
 		if (_hydrationInProgress.IsSet)
@@ -177,7 +203,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			try
 			{
-				await HydratePartitionAsync(token);
+				using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.hydrate");
+				await HydratePartitionAsync(cancellationToken: token);
+				return true;
 			}
 			finally
 			{
@@ -185,6 +213,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				_hydrationInProgress.Reset();
 			}
 		}
+
+		return false;
 	}
 
 	private async Task RehydratePartitionAsync(CancellationToken token)
@@ -195,11 +225,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		await EnsureHydrationAsync(token);
 	}
 
-	private async Task HydratePartitionAsync(CancellationToken token)
+	private async Task HydratePartitionAsync(bool incremental = false, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		try
 		{
-			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: _lastHydratedSegment, cancellationToken: token))
+			DataStoreSegmentId? startSegment = incremental ? _lastHydratedSegment : null;
+			await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, cancellationToken: cancellationToken))
 			{
 				DateTimeOffset time = segmentId.AsTimeOffset();
 				if (b.Length == 0)
@@ -225,12 +256,16 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task InsertAsync(DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
+		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.insert_record");
 		await EnsureHydrationAsync(cancellationToken);
 
 		bool hasSortKey = TObjectType.HasSortKey();
 		byte[] payload = TObjectType.Serialize(record);
+		
 		// only commit to the log if this record is finalized
-		if (isFinalized)
+		// we have to always commit values to the log even if they are not finalized as they are needed in redis to be able to finalize a put from a separate pod
+		// TODO: Could we insert it only into the value cache of redis while avoiding commiting it to log? That way its automatically only short lived
+		//if (isFinalized)
 		{
 			bool writeToLog = true;
 			bool forceWriteToLog = false;
@@ -267,11 +302,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			if (writeToLog)
 			{
-				Task? onObjectWrittenTask = _onObjectWritten?.Invoke(_keyspaceId, record);
+				using TelemetrySpan _ = _tracer.BuildDataStoreSpan("datastore.update_log");
 				await _tableLog.InsertAsync(key, payload, cancellationToken: cancellationToken);
-				if (onObjectWrittenTask != null)
+
+				if (_onObjectWritten != null)
 				{
-					await onObjectWrittenTask;
+					await _onObjectWritten.Invoke(_keyspaceId, record);
 				}
 			}
 		}
@@ -302,6 +338,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		if (writeToLog)
 		{
+			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.update_log");
 			Task? onObjectWrittenTask = null;
 			if (_onObjectWritten != null)
 			{
@@ -338,8 +375,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 	}
 
-	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
+	public async Task<DataStorePartitionValue?> FindAsync(DataStorePartitionKey key, bool consistentRead, CancellationToken cancellationToken)
 	{
+		bool shouldAttemptConsistentRead = consistentRead && _tableLog.ReadRecentValueSupported;
+		Task<byte[]?> readTask = shouldAttemptConsistentRead ? _tableLog.ReadRecentValueAsync(key) : Task.FromResult<byte[]?>(null);
 		await EnsureHydrationAsync(cancellationToken);
 		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
 		{
@@ -352,13 +391,41 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				{
 					await RefreshAsync(key, value, isFinalized: true, cancellationToken);
 				}
-
-				return value;
 			}
 			catch (Exception)
 			{
 				// invalid object, ignore it
 				return null;
+			}
+
+			if (shouldAttemptConsistentRead)
+			{
+				// old value exists but consistent read was requested so we use the recent value if present as that should always be more up to date
+				byte[]? recentValue = await readTask;
+				if (recentValue != null)
+				{
+					// if we had an old value we just assume the finalization is the same
+					return new DataStorePartitionValue(recentValue, isFinalized: value.IsFinalized);
+				}
+				// if the partition hasn't been changed recently we return the value we have in our local lookup
+			}
+
+			if (value.IsDeleted())
+			{
+				return null;
+			}
+			return value;
+		}
+
+		// no old value found
+		if (shouldAttemptConsistentRead)
+		{
+			// consistent read requested - we check to see if this was recently written
+			byte[]? recentValue = await readTask;
+			if (recentValue != null)
+			{
+				// no old value found which means it is likely not finalized, but technically it could be and we just haven't read it back from object store yet
+				return new DataStorePartitionValue(recentValue, isFinalized: false);
 			}
 		}
 
@@ -367,16 +434,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task DeleteAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
+		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.delete_record");
 		await EnsureHydrationAsync(cancellationToken);
 		// insert the delete record into the log
 		await _tableLog.InsertAsync(key, Array.Empty<byte>(), cancellationToken: cancellationToken);
 
 		_values.TryRemove(key, out _);
-	}
-
-	public async Task FlushAsync(CancellationToken cancellationToken)
-	{
-		await _tableLog.FlushAsync(cancellationToken);
 	}
 
 	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
@@ -413,5 +476,19 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	public void Dispose()
 	{
 		_hydrationInProgress.Dispose();
+	}
+
+	public async Task IncrementallyHydrateAsync(DataStoreSegmentId _, CancellationToken cancellationToken)
+	{
+		bool hydrationHappened = await EnsureHydrationAsync(cancellationToken);
+		if (hydrationHappened)
+		{
+			// we were not hydrated at all so this hydration will have included the latest segment
+			return;
+		}
+
+		// Hydrate the new segment
+		// We are not passing in the new segment as we need to hydrate everything up to it and its unlikely we have a newer segment that we wouldn't want to hydrate
+		await HydratePartitionAsync(incremental: true, cancellationToken);
 	}
 }

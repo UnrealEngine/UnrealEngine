@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateCentricView/View/SStateCentricViewMainStateNode.h"
 
@@ -33,7 +34,7 @@ SStateCentricViewMainStateNode::~SStateCentricViewMainStateNode()
 {
 	if (ViewModel)
 	{
-		ViewModel->GetOnSelectionChanged().RemoveAll(this);
+		ViewModel->GetOnViewStateChanged().RemoveAll(this);
 		ViewModel->GetOnStateAdded().RemoveAll(this);
 		ViewModel->GetOnStatesRemoved().RemoveAll(this);
 		ViewModel->GetOnStatesMoved().RemoveAll(this);
@@ -62,7 +63,7 @@ void SStateCentricViewMainStateNode::Construct_InitializeNodePersistentPreLOD()
 
 	// Remove any prior bindings in case of issues with lifetime
 	{
-		ViewModel->GetOnSelectionChanged().RemoveAll(this);
+		ViewModel->GetOnViewStateChanged().RemoveAll(this);
 		ViewModel->GetOnStateAdded().RemoveAll(this);
 		ViewModel->GetOnStatesRemoved().RemoveAll(this);
 		ViewModel->GetOnStatesMoved().RemoveAll(this);
@@ -71,7 +72,7 @@ void SStateCentricViewMainStateNode::Construct_InitializeNodePersistentPreLOD()
 		StateCentricEditorData->PerStateTreeUserSettings.OnParentHireachyLOD_Changed.RemoveAll(this);
 	}
 
-	ViewModel->GetOnSelectionChanged().AddSP(this, &SStateCentricViewMainStateNode::HandleOnSelectionChanged);
+	ViewModel->GetOnViewStateChanged().AddSP(this, &SStateCentricViewMainStateNode::HandleOnViewStateChanged);
 	ViewModel->GetOnStateAdded().AddSP(this, &SStateCentricViewMainStateNode::HandleOnStateAdded);
 	ViewModel->GetOnStatesRemoved().AddSP(this, &SStateCentricViewMainStateNode::HandleOnStateRemoved);
 	ViewModel->GetOnStatesMoved().AddSP(this, &SStateCentricViewMainStateNode::HandleOnStateMoved);
@@ -303,12 +304,13 @@ TSharedRef<SWidget> SStateCentricViewMainStateNode::Construct_GenerateNodeBody(c
 	return SNullWidget::NullWidget;
 }
 
-void SStateCentricViewMainStateNode::HandleOnSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates)
+void SStateCentricViewMainStateNode::HandleOnViewStateChanged(UStateTreeState* /*InViewState*/)
 {
-	UStateTreeState* LastSelectedState = ViewModel->GetLastSelectedState();
-	if (ViewState != LastSelectedState)
+	// Rely on the VM for our shown ViewState
+	UStateTreeState* ViewStateVM = ViewModel->GetViewState();
+	if (ViewState != ViewStateVM)
 	{
-		ViewState = LastSelectedState;
+		ViewState = ViewStateVM;
 		RegenerateWidgetForLOD(CurrentLOD);
 	}
 }

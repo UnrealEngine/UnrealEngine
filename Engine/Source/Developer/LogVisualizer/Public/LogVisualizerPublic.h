@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 /* Dependencies
@@ -65,6 +66,12 @@ struct FLogVisualizer
 	UE_API void GotoFirstItem(FName RowName);
 	UE_API void GotoLastItem(FName RowName);
 	UE_API void GotoLastItemAnyRow();
+	/**
+	 * Commit the scrub position to NewTimeStamp only if it is strictly later than the current scrub.
+	 * Used by the auto-scroll path where each newly inserted item is a candidate for advancing
+	 * the scrub, without paying for the O(rows * items) scan GotoLastItemAnyRow performs.
+	 */
+	UE_API void GotoTimestampIfLater(double NewTimeStamp);
 
 	UE_API void UpdateCameraPosition(FName Rowname, int32 ItemIndes);
 

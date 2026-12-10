@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
@@ -47,6 +48,15 @@ void PrepareAssetRegistry();
  * @param ToWaitSeconds The time in seconds we want to hold the execution of the thread
  */
 void Wait(const double ToWaitSeconds);
+
+
+/**
+ * Ends the current RHI frame and flushes the rendering thread.
+ *
+ * The commandlet drives the engine through CommandletHelpers::TickEngine() with no UWorld, so TickEngine never runs
+ * its rendering path and therefore never calls the RHICmdList.EndFrame() method.
+ */
+void FlushPendingRenderingResources();
 
 
 /**

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,11 @@
 
 
 class UEngine;
+
+namespace UE::RivermaxCore
+{
+	class IRivermaxManager;
+}
 
 
 /**
@@ -67,6 +73,12 @@ public:
 	int32 DaylightSavingTimeHourOffset = 0;
 
 private:
+
+	/** Called when Rivermax manager has completed its initialization, which can happen after the engine initializes the timecode provider. */
+	void OnRivermaxManagerInitialized();
+
+	/** Validates Rivermax library, devices and clock and updates State accordingly. */
+	bool InitializeFromManager(UE::RivermaxCore::IRivermaxManager& Manager);
 
 	/** The current SynchronizationState of the TimecodeProvider*/
 	ETimecodeProviderSynchronizationState State = ETimecodeProviderSynchronizationState::Closed;

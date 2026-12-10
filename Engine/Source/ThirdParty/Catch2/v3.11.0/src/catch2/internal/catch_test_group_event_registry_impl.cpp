@@ -9,29 +9,38 @@
 
 namespace Catch {
 
-   void TestGroupEventRegistry::registerTestGroupEvent( std::string const& group, GroupLifecycleStage const& stage, IGroupLifecycleEventInvoker* invoker ) {
-        TestGroupHandle* groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle( group );
-        switch (stage)
-        {
-            case GroupLifecycleStage::BeforeAllTests:
-                groupHandle->setBeforeAllTestsInvoker(invoker);
-                break;
-            case GroupLifecycleStage::AfterAllTests:
-                groupHandle->setAfterAllTestsInvoker(invoker);
-                break;
-            case GroupLifecycleStage::BeforeEachTest:
-                groupHandle->setBeforeEachTestInvoker(invoker);
-                break;
-            case GroupLifecycleStage::AfterEachTest:
-                groupHandle->setAfterEachTestInvoker(invoker);
-                break;
-			case GroupLifecycleStage::BeforeGlobal:
-                groupHandle->setBeforeAllGlobalInvoker(invoker);
-                break;
-            case GroupLifecycleStage::AfterGlobal:
-                groupHandle->setAfterAllGlobalInvoker(invoker);
-                break;
-        }
-   }
+	void TestGroupEventRegistry::registerTestGroupEvent(std::string const& group, GroupLifecycleStage const& stage, IGroupLifecycleEventInvoker* invoker) {
+		TestGroupHandle* groupHandle;
+		if (stage == GroupLifecycleStage::BeforeGlobal || stage == GroupLifecycleStage::AfterGlobal)
+		{
+			groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle(DefaultGroup);
+		}
+		else
+		{
+			groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle(group);
+		}
+
+		switch (stage)
+		{
+		case GroupLifecycleStage::BeforeAllTests:
+			groupHandle->setBeforeAllTestsInvoker(invoker);
+			break;
+		case GroupLifecycleStage::AfterAllTests:
+			groupHandle->setAfterAllTestsInvoker(invoker);
+			break;
+		case GroupLifecycleStage::BeforeEachTest:
+			groupHandle->setBeforeEachTestInvoker(invoker);
+			break;
+		case GroupLifecycleStage::AfterEachTest:
+			groupHandle->setAfterEachTestInvoker(invoker);
+			break;
+		case GroupLifecycleStage::BeforeGlobal:
+			groupHandle->setBeforeAllGlobalInvoker(invoker);
+			break;
+		case GroupLifecycleStage::AfterGlobal:
+			groupHandle->setAfterAllGlobalInvoker(invoker);
+			break;
+		}
+	}
 
 } // end namespace Catch

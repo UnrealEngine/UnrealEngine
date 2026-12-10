@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,6 +38,8 @@ public:
 	virtual bool SaveSession(const FString& FileName) override;
 	virtual TSharedPtr<IStageMonitorSession> GetActiveSession() override;
 	virtual TSharedPtr<IStageMonitorSession> GetLoadedSession() override;
+	virtual FString GetLastLoadSessionError() const override { return LastLoadSessionError; }
+	virtual FString GetLastSaveSessionError() const override { return LastSaveSessionError; }
 	virtual FOnStageMonitorSessionLoaded& OnStageMonitorSessionLoaded() override;
 	virtual FOnStageMonitorSessionSaved& OnStageMonitorSessionSaved() override;
 	//~End IStageMonitorSessionManager interface
@@ -83,6 +86,12 @@ private:
 
 	/** Whether we are loading. Flagged before launching the async task and cleared on completion. Always on gamethread */
 	bool bIsLoading = false;
+
+	/** Error of the last completed load, empty on success. Always on gamethread */
+	FString LastLoadSessionError;
+
+	/** Error of the last completed save, empty on success. Always on gamethread */
+	FString LastSaveSessionError;
 
 	/** Delegate triggered when the requested session was loaded */
 	FOnStageMonitorSessionLoaded OnStageMonitorSessionLoadedDelegate;

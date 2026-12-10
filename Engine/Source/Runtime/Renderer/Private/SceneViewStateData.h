@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -95,6 +96,10 @@ class FGlobalDistanceFieldCacheTypeState
 {
 public:
 	TArray<FBox> PrimitiveModifiedBounds;
+
+	// Deferred clipmap updates after streaming is done
+	bool bDeferredUpdates = false;
+	bool bDeferredUpdatesForMeshSDFStreaming = false;
 };
 
 class FGlobalDistanceFieldClipmapState
@@ -303,10 +308,6 @@ struct FGlobalDistanceFieldStreamingReadback
 
 struct FPersistentGlobalDistanceFieldData : public FRefCountedObject
 {
-	// Array of ClipmapIndex
-	TArray<int32> DeferredUpdates[GDF_Num];
-	TArray<int32> DeferredUpdatesForMeshSDFStreaming[GDF_Num];
-
 	int32	UpdateFrame = 0;
 	bool	bFirstFrame = true;
 

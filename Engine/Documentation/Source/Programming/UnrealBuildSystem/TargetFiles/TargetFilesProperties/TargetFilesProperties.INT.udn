@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: Build Configuration Properties Page
 Crumbs:
 Description: This is a procedurally generated markdown page.
-Version: 5.8
+Version: 5.9
 
 ### Read-Only Properties
 
@@ -14,13 +14,21 @@ $ ExplicitTestsTarget (Boolean): Whether this is a test target explicitly define
 
 $ WithLowLevelTests (Boolean): Controls the value of WITH_LOW_LEVEL_TESTS that dictates whether module-specific low level tests are compiled in or not.
 
+$ IncludeTestsFolder (Boolean): Whether the Tests folder at first level of module directory is always included into compilation.
+
 $ Architecture (UnrealArch): Gets the Architecture in the normal case where there is a single Architecture in Architectures (this will throw an exception if there is more than one architecture specified)
+
+$ DisablePluginModules (Dictionary&lt;String, HashSet&lt;String&gt;&gt;): Mapping of plugin name to set of modules to disable. Can be used to disable individual modules in a target that otherwise needs the rest of the plugin.
 
 $ bIWYU (Boolean): Enables "include what you use" by default for modules in this target. Changes the default PCH mode for any module in this project to PCHUsageMode.UseExplicitOrSharedPCHs.
 
 $ DisableDebugInfoModules (HashSet&lt;String&gt;): Modules that should have debug info disabled
 
 $ DisableDebugInfoPlugins (HashSet&lt;String&gt;): Plugins that should have debug info disabled
+
+$ EnableDebugInfoModules (HashSet&lt;String&gt;): Modules that should have debug info enabled
+
+$ EnableDebugInfoPlugins (HashSet&lt;String&gt;): Plugins that should have debug info enabled
 
 $ DebugInfoLineTablesOnlyModules (HashSet&lt;String&gt;): Modules that should emit line number tables instead of full debug information for compilers that support doing so. Overrides DisableDebugInfoModules
 
@@ -33,6 +41,8 @@ $ DebugInfoInlineLineTablesPlugins (HashSet&lt;String&gt;): Modules that should 
 $ DebugInfoSimpleTemplateNamesModules (HashSet&lt;String&gt;): Modules for which template type names should be simplified to reduce the size of debug info for compilers that support doing so.
 
 $ DebugInfoSimpleTemplateNamesPlugins (HashSet&lt;String&gt;): Plugins for which template type names should be simplified to reduce the size of debug info for compilers that support doing so.
+
+$ StaticAnalyzerRulesets (HashSet&lt;FileReference&gt;): The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC. See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
 
 $ MergeAdditionalCommonModules (HashSet&lt;String&gt;): Experimental: List of modules to exclude from Engine to be placed in Common
 
@@ -62,7 +72,13 @@ $ DependencyListFileNames (List&lt;FileReference&gt;): Path to a list of depende
 
 $ PreBuildTargets (List&lt;TargetInfo&gt;): Specifies a list of targets which should be built before this target is built.
 
+$ PreCleanSteps (List&lt;String&gt;): Specifies a list of steps which should be executed before this target is cleaned, in the context of the host platform's shell. The following variables will be expanded before execution: $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
+
+$ PostCleanSteps (List&lt;String&gt;): Specifies a list of steps which should be executed after this target is cleaned, in the context of the host platform's shell. The following variables will be expanded before execution: $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
+
 $ PreBuildSteps (List&lt;String&gt;): Specifies a list of steps which should be executed before this target is built, in the context of the host platform's shell. The following variables will be expanded before execution: $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
+
+$ ExternalDependencies (List&lt;String&gt;): UE 5.9: files outside the rules files that this target's rules read (a plugin deny list, a class strip list, a trim profile). A change to one invalidates the makefile, as a change to the Target.cs does, so the rules are read again. Relative paths are relative to the directory of the Target.cs. The target-level counterpart of ModuleRules.ExternalDependencies.
 
 $ PostBuildSteps (List&lt;String&gt;): Specifies a list of steps which should be executed after this target is built, in the context of the host platform's shell. The following variables will be expanded before execution: $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
 
@@ -75,6 +91,14 @@ $ bGenerateProjectFiles (Boolean): Expose the bGenerateProjectFiles flag to targ
 $ bShouldTargetRulesTogglePlugins (Boolean): Indicates whether target rules should be used to explicitly enable or disable plugins. Usually not needed for project generation unless project files indicate whether referenced plugins should be built or not.
 
 $ bIsEngineInstalled (Boolean): Expose a setting for whether or not the engine is installed
+
+$ ISPCTargetsX64 (List&lt;String&gt;): UE 5.9: the ISPC instruction-set targets this target compiles for x64 and Arm64EC on Windows, Linux and Mac, in place of the default list (avx512skx-i32x8, avx2, avx, sse4). An ISPC object holds one copy of its kernels per target and picks the widest one the CPU supports at run time, so a shorter list makes a smaller binary, and runs the kernels with a narrower instruction set on a CPU whose best target was left out. List them from widest to narrowest: the last one is the baseline, which every CPU the target supports must run ( and compile for it). Empty (the default): the default list.
+
+$ ISPCBaselineOnlyFiles (List&lt;String&gt;): UE 5.9: ISPC files that this target compiles for the baseline instruction-set target only (the last of the target's list) instead of for every target. An entry is a file name ("Example.ispc") or a file-name prefix that ends in '*' ("Example*"); names compare without case. A single-target ISPC object exports the same function names as a multi-target one, so callers are unchanged. UBT compiles each ISPC file into one code section, which the linker keeps or drops as a whole, so this is how the wider copies of kernels that a target rarely runs leave its binary; those kernels then run with the baseline instruction set on every CPU. Empty (the default): every ISPC file compiles for every target.
+
+$ ISPCStubFiles (List&lt;String&gt;): UE 5.9: ISPC files (named as in ) whose kernels nothing in this target calls. Their generated header still comes from the real source, so the C++ that includes it compiles unchanged, but their object is compiled, for the baseline target only, from a stub UBT writes next to it: the functions the file exports, with empty bodies (a function that returns a value returns zero). The linker cannot drop unreachable ISPC code on its own (see ), so this is how it leaves a binary. A stub that runs does nothing, so list only files whose exports the target never calls (a linker map or a reference graph of the binary shows it). An export the stub does not provide (a declaration the generator does not recognise) fails the link as an unresolved symbol, so a missed one cannot ship. Empty (the default): no stubs.
+
+$ AppliedTrimProfiles (List&lt;String&gt;): UE 5.9: the trim profiles applied to this target by , in order.
 
 
 ### Read/Write Properties
@@ -159,6 +183,8 @@ $ bBuildAllModules (Boolean): Build all the modules that are valid for this targ
 $ VSTestRunSettingsFile (FileReference): Set this to reference a VSTest run settings file from generated projects.
 
 $ bRuntimeDependenciesComeFromBuildPlugins (Boolean): If this is true, then the BuildPlugins list will be used to populate RuntimeDependencies, rather than EnablePlugins
+
+$ bSupportDelayedCompiledInTypes (Boolean): UE 5.9: UE6's switch for monolithic targets that register a module's reflected types only when the module loads (UnrealConsole.Target.cs sets it). Accepted so UE6 rules files compile unchanged; UBT does not implement it yet and warns when a target sets it.
 
 $ bAllowEnginePluginsEnabledByDefault (Boolean): If false, suppress loading "enabled by default" engine plugins not explicitly enabled by the project or target files.
 
@@ -254,6 +280,8 @@ $ bCompileAgainstCoreUObject (Boolean): Enabled for all builds that include the 
 
 $ bEnableConstInitUObject (Boolean): Enable compilation of UClass and related reflection objects as statically initialized global variables.
 
+$ bWithGCBarrier (Boolean): Whether to compile in the garbage collector's write barriers, which incremental reachability analysis needs in order to catch references that change while it is running. Off for everything but the editor unless a target opts in, because the barriers sit in low level UObject code (FObjectPtr) that every target pays for. bWithGCBarrier does not enable incremental reachability: gc.AllowIncrementalReachability still has to turn it on at runtime.
+
 $ bCompileAgainstApplicationCore (Boolean): Enabled for builds that need to initialize the ApplicationCore module. Command line utilities do not normally need this.
 
 $ bEnableTrace (Boolean): Enabled for builds that want to use against the Trace module for profiling and diagnostics.
@@ -311,6 +339,13 @@ $ bWithLiveCoding (Boolean): Whether to enable support for live coding
 $ bUseDebugLiveCodingConsole (Boolean): Whether to enable support for live coding
 
 $ bWithFixedTimeStepSupport (Boolean): Whether to enable the support for FixedTimeStep in the engine
+
+$ bWithExtendedTLS (Boolean): Whether to enable support for the extended tls system
+
+$ bAllowEngineStdioOutput (Boolean): Whether shared engine code is allowed to write directly to the standard I/O streams (stdout/stderr). Default true. 
+    * Program targets that reserve stdout for their own structured output (for example, command-line tools that emit JSON or text intended to be consumed by another process) should set this to false. When false, the engine skips installing stdout-bridging output devices and other features that would emit errors etc onto stdout. 
+    * Controls UE_ALLOW_ENGINE_STDIO_OUTPUT 
+    * Orthogonal to bInstallConsole / FOutputDeviceConsole (which handles allocated console windows for WINDOWS-subsystem targets).
 
 $ bUseLoggingInShipping (Boolean): Whether to turn on logging for test/shipping builds.
 
@@ -370,7 +405,7 @@ $ bHasExports (Boolean): Whether the final executable should export symbols.
 
 $ bPrecompile (Boolean): Make static libraries for all engine modules as intermediates for this target.
 
-$ bEnableOSX109Support (Boolean): Whether we should compile with support for OS X 10.9 Mavericks. Used for some tools that we need to be compatible with this version of OS X.
+$ bEnableOSX109Support (Boolean): Ignored; retained for compatibility with existing target rules.
 
 $ bIsBuildingConsoleApplication (Boolean): True if this is a console application that's being built.
 
@@ -465,6 +500,8 @@ $ bAllowUbaCompression (Boolean): Experimental: Store object (.obj) compressed o
 $ StaticAnalyzer (StaticAnalyzer): Whether static code analysis should be enabled.
 
 $ StaticAnalyzerOutputType (StaticAnalyzerOutputType): The output type to use for the static analyzer. This is only supported for Clang.
+
+$ bStaticAnalyzerExtensions (Boolean): Enable additional analyzer extension warnings using the EspXEngine plugin. This is only supported for MSVC. See https://learn.microsoft.com/en-us/cpp/code-quality/using-the-cpp-core-guidelines-checkers This will add a large number of warnings by default. It's recommended to use StaticAnalyzerRulesets if this is enabled.
 
 $ StaticAnalyzerMode (StaticAnalyzerMode): The mode to use for the static analyzer. This is only supported for Clang. Shallow mode completes quicker but is generally not recommended.
 
@@ -673,5 +710,20 @@ $ ModuleIncludePathWarningLevel (WarningLevel): How to treat general module incl
 $ ModuleIncludePrivateWarningLevel (WarningLevel): How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 
 $ ModuleIncludeSubdirectoryWarningLevel (WarningLevel): How to treat unnecessary module sub-directory include path validation messages
+
+$ bDisabledPluginsOverrideDependencies (Boolean): UE 5.9: when true, a plugin in  stays disabled even when another enabled plugin's descriptor lists it as a dependency (the default  drops that dependency, and keeps the run-time plugin manager in step). Without it UBT re-enables such a plugin ("is being enabled but found in DisablePlugins list") and its modules are built and linked. A module of a dropped plugin that a Build.cs still links is reported by UBT (the "denied but linked" warning). Default false: 5.8's behaviour.
+
+$ bNoStaticDestructors (Boolean): UE 5.9: objects with static storage duration get no exit-time destructors in this target (Clang's
+        * fc++-static-destructors=thread-local; thread_local objects keep theirs). Every static object with a non-trivial destructor otherwise costs a destructor stub and an atexit registration, several tens of thousands in a game (each static console variable or command among them). Objects that are not static, such as a console command owned by a class member or a TUniquePtr, are destroyed as before, so they still unregister when their owner goes away. Only for a monolithic executable, whose code never unloads (not a modular target, nor one compiled as a DLL), and only with a Clang (clang-cl on Windows) based on LLVM 20.1 or later; on Apple, an Xcode that Apple_SDK.json maps to LLVM 20.1 or later. UBT refuses it otherwise whenever it builds the target's makefile (not when generating project files). Default false.
+
+$ bWriteSizeReport (Boolean): UE 5.9: write what the trim skill's code attribution needs next to the binary: on Windows the linker map (sets ), on Wasm the wasm-ld map (<Target>.wasm-ld.map) and the symbol map in every configuration. Inspect with Engine/Extras/AgentTools/Skills/unreal-trim/scripts/trim_code.py. Default false.
+
+$ UnityOptimizeForSizeListFile (String): UE 5.9: a text file naming source files that this target compiles favouring size. In the unity file that includes a listed file, its #include sits between #pragma optimize("s", on) and #pragma optimize("", on), so code the target rarely runs (a profile tells) gets smaller while the rest keeps the command line's settings. One source path per line, relative to the root directory (the one that holds Engine) or to the project directory, or absolute; '#' starts a comment. The list file itself is absolute or relative to the project directory (the engine directory for a target without a project), and a change to it makes a new makefile. Only files compiled in unity files change, and only with the MSVC compiler (the pragma is MSVC's; the unity file guards it, so other compilers ignore the list). Null (the default): no file changes.
+
+$ bExcludeEngineTestModules (Boolean): UE 5.9: leave the engine's automation-test suite modules that runtime modules pull in for developer builds (MassEntityTestSuite, and through it AITestSuite) out of this target. Default false: 5.8 builds them into every non-Shipping game; the trim profiles set it for game targets. Their tests are then not available in the game.
+
+$ UHTTypeDenyListFile (String): UE 5.9: a text file of UCLASS, USTRUCT and UENUM source names (AExampleActor, FExampleStruct, EExampleEnum) that UHT leaves out of compiled-in registration in this target: one name per line, '#' starts a comment. The type's generated code is still compiled, but nothing registers it, so unless other code names it the linker drops its code and data. A listed type that registered reflection data still reaches (a property, parameter, delegate, base or Verse interface, within class, sparse class data or partial owner) stays registered, and UHT logs each one with the field that keeps it. A denied type has no UClass, UScriptStruct or UEnum at run time. When native code uses a denied class anyway (StaticClass(), and so Cast, IsA or NewObject), the run logs it and stops with one fatal error naming every such class at the end of engine initialization (in a commandlet, once its object system is ready), at once when a class is first used after that check, or at once when an object of it is about to be created (a program target only logs a use that creates no object). Denied structs and enums are not detected. So list only types the target never loads, spawns, finds, casts to or serializes. The file is absolute or relative to the project directory (the engine directory for a target without a project); UHT runs again when it changes or when the target's set of UObject modules changes. The configurations of a target share one generated-code folder, so when they build different UObject modules, build each configuration of a deny-list target in its own call (the resolution of the last UHT run is the one every configuration compiles). Not supported with . Null (the default): every type is registered.
+
+$ UHTFunctionKeepListFile (String): UE 5.9: a text file of function names (one per line, '#' starts a comment). When it is set, a native UFUNCTION that is not an event, RPC, exec, delegate or Verse function and is not named in the file gets no reflection data in this target: no UFunction, no parameter properties and no entry in its class's native function table, so the linker drops its exec thunk and construct code. Nothing can then call it through reflection (Blueprint, FindFunction and ProcessEvent, dynamic delegates, script), so the file must name every function the target or its cooked content calls that way: names in TEXT literals and GET_FUNCTION_NAME_CHECKED, dynamic delegate bindings, OnRep_ and AnimNotify_ functions, Blueprint-called functions. Located like ; UHT runs again when it changes. Not supported with . Null (the default): every function keeps its reflection data.
 
 

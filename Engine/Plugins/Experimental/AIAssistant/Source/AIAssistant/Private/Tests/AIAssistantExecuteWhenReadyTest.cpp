@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 	
 
 #include "AIAssistantFakeExecuteWhenReady.h"
@@ -15,27 +16,30 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 {
 	static const FString TestStringWhenWaiting = TEXT("Waiting");
 	static const FString TestStringWhenExecuted = TEXT("Executed");
-	
+	static const FString TestStringWhenCancelled = TEXT("Cancelled");
+
 	FString TestStringCurrent = TestStringWhenWaiting;
 
-	
+
 	FFakeExecuteWhenReady FakeExecuteWhenReady(TestMode);
-	
-	FakeExecuteWhenReady.ExecuteWhenReady([&TestStringCurrent]()
+
+	FakeExecuteWhenReady.ExecuteWhenReady([&TestStringCurrent](EExecuteWhenReadyResult Result)
 		{
-			TestStringCurrent = TestStringWhenExecuted;
+			TestStringCurrent = Result == EExecuteWhenReadyResult::Cancel
+				? TestStringWhenCancelled
+				: TestStringWhenExecuted;
 		});
 
-	FakeExecuteWhenReady.ExecuteWhenReady([]
+	FakeExecuteWhenReady.ExecuteWhenReady([](EExecuteWhenReadyResult /*Result*/)
 		{
 			// Empty function added, to test function count.
 		});
 
-	
+
 	for (int32 I = 0; I <= FakeExecuteWhenReady.FakeStateTransitionCount + 10; I++)
 	{
 		FakeExecuteWhenReady.SetFakeStateCount(I);
-		
+
 		FakeExecuteWhenReady.UpdateExecuteWhenReady();
 
 		if (TestMode == FFakeExecuteWhenReady::ExecuteWhenStateHitsValue)
@@ -45,7 +49,7 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenExecuted);
 				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 0);
 			}
-			else 
+			else
 			{
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
 				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 2);
@@ -55,10 +59,10 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 		{
 			if (I >= FFakeExecuteWhenReady::FakeStateTransitionCount)
 			{
-				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
+				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenCancelled);
 				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 0);
 			}
-			else 
+			else
 			{
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
 				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 2);
@@ -77,7 +81,7 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantExecuteWhenReadyTestExecute,
-	"AI.Assistant.ExecuteWhenReady.Execute",
+	"AIAssistant.Assistant.ExecuteWhenReady.Execute",
 	AIAssistantTest::Flags);
 
 bool AIAssistantExecuteWhenReadyTestExecute::RunTest(const FString& UnusedParameters)
@@ -92,7 +96,7 @@ bool AIAssistantExecuteWhenReadyTestExecute::RunTest(const FString& UnusedParame
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantExecuteWhenReadyTestReject,
-	"AI.Assistant.ExecuteWhenReady.Reject",
+	"AIAssistant.Assistant.ExecuteWhenReady.Reject",
 	AIAssistantTest::Flags);
 
 bool AIAssistantExecuteWhenReadyTestReject::RunTest(const FString& UnusedParameters)
@@ -107,7 +111,7 @@ bool AIAssistantExecuteWhenReadyTestReject::RunTest(const FString& UnusedParamet
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantExecuteWhenReadyTestIgnore,
-	"AI.Assistant.ExecuteWhenReady.Ignore",
+	"AIAssistant.Assistant.ExecuteWhenReady.Ignore",
 	AIAssistantTest::Flags);
 
 bool AIAssistantExecuteWhenReadyTestIgnore::RunTest(const FString& UnusedParameters)

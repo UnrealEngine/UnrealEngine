@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,7 @@ LLM_DECLARE_TAG_API(NetChannel, ENGINE_API);
 class FInBunch;
 class FOutBunch;
 class UNetConnection;
+class UQueuedActorChannel;
 
 // Constant for all buffers that are reading from the network
 inline const int MAX_STRING_SERIALIZE_SIZE	= NAME_SIZE;
@@ -84,6 +86,7 @@ public:
 	uint32				OpenedLocally:1;	// Whether channel was opened locally or by remote.
 	uint32				bOpenedForCheckpoint:1;	// Whether channel was opened by replay checkpoint recording
 	uint32				bSupportsParallelTick:1; // Indicates if this channel can be ticked in parallel with other NetConnection::Tick steps. Set this in the Init function of derived class
+	uint32				bCanQueueSendBunch:1; // Indicates whether SendBunch may queue the bunch and send it later. This would cause the returned FPacketIdRange to be invalid but the bunch sent later.
 	int32				ChIndex;			// Index of this channel.
 	FPacketIdRange		OpenPacketId;		// If OpenedLocally is true, this is the packet we sent the bOpen bunch on. Otherwise, it's the packet we received the bOpen bunch on.
 	FName				ChName;				// Name of the type of this channel.
@@ -194,6 +197,9 @@ public:
 	
 protected:
 
+	/** Returns the value of the `net.PartialBunchReliableThreshold` cvar */
+	ENGINE_API int32 GetPartialBunchReliableThreshold() const;
+
 	/** Closes the actor channel but with a 'dormant' flag set so it can be reopened */
 	virtual void BecomeDormant() { }
 
@@ -219,11 +225,15 @@ protected:
 	}
 
 private:
+	friend UQueuedActorChannel;
 
 	/** Just sends the bunch out on the connection */
 	ENGINE_API int32 SendRawBunch(FOutBunch* Bunch, bool Merge, const FNetTraceCollector* Collector = nullptr);
 
-	/** Final step to prepare bunch to be sent. If reliable, adds to acknowldege list. */
+	/** Updates relevant properties on bunches based on the bunch that was requested to be sent. */
+	ENGINE_API void UpdatePartialBunchesStateFromBunch(TArrayView<FOutBunch*> Bunches, const FOutBunch* Bunch);
+
+	/** Final step to prepare bunch to be sent. If reliable, adds to acknowledge list. */
 	ENGINE_API FOutBunch* PrepBunch(FOutBunch* Bunch, FOutBunch* OutBunch, bool Merge);
 
 	/** Received next bunch to process. This handles partial bunches */

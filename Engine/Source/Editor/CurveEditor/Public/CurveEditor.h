@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,6 +35,7 @@
 #include "Misc/FrameRate.h"
 #include "Misc/Optional.h"
 #include "Modification//TransactionManager.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Tree/CurveEditorTree.h"
@@ -57,6 +59,7 @@ struct FCurveDrawParams;
 struct FCurveEditorInitParams;
 struct FCurveEditorSnapMetrics;
 struct FGeometry;
+template<typename NumericType> struct INumericTypeInterface;
 namespace UE::CurveEditor { class FSelectionCleanser; }
 namespace UE::CurveEditor { struct FCurveModelIdCache; }
 namespace UE::CurveEditor { class FResolveCurveModelPasskey; }
@@ -145,6 +148,9 @@ public:
 	UE_API virtual ~FCurveEditor();
 
 	UE_API void InitCurveEditor(const FCurveEditorInitParams& InInitParams);
+
+	/** @return The editor this curve editor belongs to, or NAME_None. See FCurveEditorInitParams::HostIdentifier. */
+	FName GetHostIdentifier() const { return HostIdentifier; }
 
 	UE_API virtual int32 GetSupportedTangentTypes();
 
@@ -357,6 +363,11 @@ public:
 	 */
 	FCurveEditorAxisSnap GetAxisSnap() const { return AxisSnapMetrics; }
 	void SetAxisSnap(const FCurveEditorAxisSnap& InAxisSnap) { AxisSnapMetrics = InAxisSnap; }
+
+	/** Returns true if broken tangent handles hold their angle and lengths while one is dragged. */
+	bool IsBrokenTangentsAngleLocked() const { return bLockBrokenTangentsAngle; }
+	void SetBrokenTangentsAngleLocked(bool bInLockBrokenTangentsAngle) { bLockBrokenTangentsAngle = bInLockBrokenTangentsAngle; }
+
 	TAttribute<FText> GetGridLineLabelFormatXAttribute() const { return GridLineLabelFormatXAttribute; }
 	TAttribute<FText> GetGridLineLabelFormatYAttribute() const { return GridLineLabelFormatYAttribute; }
 	TAttribute<FKeyAttributes> GetDefaultKeyAttributes() const { return DefaultKeyAttributes; }
@@ -372,8 +383,33 @@ public:
 	TAttribute<FKeyAttributes> GetDefaultKeyAttribute() const { return DefaultKeyAttributes; }
 	/** Create a copy of the specified set of curves. */
 	UE_API void AddBufferedCurves(const TSet<FCurveModelID>& InCurves);
-	/** Attempts to apply the buffered curve to the passed in curve set. Returns true on success. */
-	UE_API bool ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bSwapBufferCurves);
+	/**
+	 * Attempts to apply the buffered curve to the passed in curve set. Returns true on success. When OutCurvesApplied
+	 * is given, it receives the curves of InCurvesToApplyTo that had a buffered curve applied. That can be fewer than
+	 * InCurvesToApplyTo even on success. A curve with no matching buffered curve is skipped, a read-only curve is left
+	 * as it is, and a swap leaves a curve that cannot give a copy of its keys as it is and logs a warning. GUI
+	 * notifications count the curves skipped and the curves left as they are. A caller that needs to know which ones
+	 * passes OutCurvesApplied.
+	 */
+	UE_API bool ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bInSwapBufferCurves, TSet<FCurveModelID>* const OutCurvesApplied = nullptr);
+	/**
+	 * Blends the passed in curve set toward their matching buffered curves by InWeight, without starting a transaction
+	 * or showing user notifications. Intended to be driven repeatedly (e.g. from a tween slider): callers are responsible
+	 * for the transaction and for restoring the pre-blend state before each call so the blend stays relative to it.
+	 *
+	 * Uses the same buffered-curve matching as ApplyBufferedCurves (intent name, then 1:1 fallback).
+	 *
+	 * @param InCurvesToBlend The curves to blend toward their buffered counterparts.
+	 * @param InWeight Blend weight. 0 leaves a curve unchanged; 1 fully matches the buffered curve; negative values blend
+	 *	away from the buffer (exaggerating the difference from it).
+	 * @param InKeysToBlend Optional per-curve key handles to restrict the blend to. A curve absent from this map (or with
+	 *	an empty entry) is blended over all of its keys.
+	 * @return Whether any curve was matched to a buffered curve and blended.
+	 */
+	UE_API bool BlendBufferedCurves(
+		const TSet<FCurveModelID>& InCurvesToBlend, double InWeight,
+		const TMap<FCurveModelID, TArray<FKeyHandle>>& InKeysToBlend = {}
+		);
 	/** Return the number of stored Buffered Curves. */
 	int32 GetNumBufferedCurves() const { return BufferedCurves.Num(); }
 	/** Return the array of buffered curves */
@@ -646,6 +682,12 @@ public:
 	*/
 	UE_API bool CanFlattenOrStraightenSelection() const;
 
+	/** Mirrors the selected keys (and their user tangents) across the midpoint of the selection's values, flipping it vertically. */
+	UE_API void FlipSelectedKeysVertical();
+
+	/** Moves the selected keys to the value of the last selected key and flattens the user tangents on the keys that were moved. */
+	UE_API void FlattenKeys();
+
 	/** Snaps the selected keys to their nearest whole frames and positions them on the frame intersection with the frame. */
 	UE_API void SmartSnapSelection();
 	/** @return Whether there is any key selection. */
@@ -669,6 +711,12 @@ public:
 	virtual void GetGridLinesX(TArray<float>& MajorGridLines, TArray<float>& MinorGridLines, TArray<FText>* MajorGridLabels) const
 	{
 		ConstructXGridLines(MajorGridLines, MinorGridLines, MajorGridLabels);
+	}
+
+	/** Can be implemented to provide a numeric interface for key times on the input (time) axis. The interface converts FFrameNumber tick values to and from text. */
+	virtual TSharedPtr<INumericTypeInterface<double>> GetInputAxisNumericTypeInterface() const
+	{
+		return nullptr;
 	}
 
 	/**
@@ -720,6 +768,33 @@ protected:
 	*/
 	UE_API void ApplyBufferedCurveToTarget(const IBufferedCurveModel* BufferedCurve, FCurveModel* TargetCurve);
 
+	/**
+	*	Blend a specific target curve toward a specific buffered curve by InWeight, in place.
+	*	For each affected key, the new value is Lerp(TargetValue, BufferedValueAtKeyTime, InWeight), so the keys keep
+	*	their times and only their values move. If InKeysToBlend is non-empty only those keys are affected; otherwise all
+	*	keys of the target curve are. Does not start a transaction.
+	*/
+	UE_API void BlendBufferedCurveToTarget(
+		const IBufferedCurveModel* BufferedCurve, FCurveModel* TargetCurve,
+		double InWeight, TArrayView<const FKeyHandle> InKeysToBlend = {}
+		);
+
+	/**
+	*	Shared matching/fallback core used by ApplyBufferedCurves and BlendBufferedCurves. Resolves each target curve to a
+	*	buffered curve using the same logic (by intent name first, then a 1:1 index fallback when the counts match) and
+	*	invokes InApplyToTarget for each matched pair. The actual mutation (wholesale apply, swap, or weighted blend) is
+	*	supplied by the caller through InApplyToTarget, so the matching is written once. InApplyToTarget returns whether
+	*	it applied to its target, which the notifications count. Transactions are the caller's responsibility.
+	*	Notifications are emitted only when bInShowNotifications is true (the tween slider suppresses them).
+	*
+	*	@return Whether any target curve was matched to a buffered curve.
+	*/
+	UE_API bool ProcessBufferedCurves(
+		const TSet<FCurveModelID>& InCurvesToApplyTo,
+		const TFunctionRef<bool(const FCurveModelID& /*CurveId*/, const IBufferedCurveModel* /*BufferedCurve*/, FCurveModel* /*TargetCurve*/, int32 /*MatchedBufferedCurveIndex*/)>& InApplyToTarget,
+		const bool bInShowNotifications
+		);
+
 	UE_API void OnCustomColorsChanged();
 	UE_API void OnAxisSnappingChanged();
 
@@ -763,6 +838,9 @@ protected:
 	/** The zoom scale config that was passed in to us in InitCurveEditor. */
 	TAttribute<const FCurveEditorZoomScaleConfig*> ZoomScalingAttr;
 
+	/** The host identifier that was passed in to us in InitCurveEditor. */
+	FName HostIdentifier;
+
 	/** List of tool extensions we have initialized. */
 	TMap<FCurveEditorToolID, TUniquePtr<ICurveEditorToolExtension>> ToolExtensions;
 
@@ -777,6 +855,9 @@ protected:
 
 	/** Track which axis UI movements should be snapped to (where applicable) based on limitations imposed by the UI. */
 	FCurveEditorAxisSnap AxisSnapMetrics;
+
+	/** Not saved, so a new curve editor starts unlocked. */
+	bool bLockBrokenTangentsAngle = false;
 
 	/** Buffered Curves. When a curve is buffered it is copied and the new copy is uniquely owned by the Curve Editor. */
 	TArray<TUniquePtr<IBufferedCurveModel>> BufferedCurves;

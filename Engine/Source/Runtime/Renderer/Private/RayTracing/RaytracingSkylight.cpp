@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RaytracingSkyLight.cpp implements sky lighting with ray tracing
 =============================================================================*/
 
 #include "DeferredShadingRenderer.h"
+#include "RenderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneTextureParameters.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -14,8 +16,17 @@ static int32 GRayTracingSkyLight = 0;
 static FAutoConsoleVariableRef CVarRayTracingSkyLight(
 	TEXT("r.RayTracing.SkyLight"),
 	GRayTracingSkyLight,
-	TEXT("Enables ray tracing SkyLight (default = 0)"),
+	TEXT("Enables ray tracing SkyLight (default = 0)\n")
+	TEXT("Deprecated: Requires setting r.RayTracing.SkyLight.Supported=1."),
 	ECVF_RenderThreadSafe | ECVF_Scalability
+);
+
+static bool GRayTracingSkyLightSupported = false;
+static FAutoConsoleVariableRef CVarRayTracingSkyLightSupported(
+	TEXT("r.RayTracing.SkyLight.Supported"),
+	GRayTracingSkyLightSupported,
+	TEXT("Enables ray tracing SkyLight for the project (Deprecated) (default = 0)"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
 #if RHI_RAYTRACING
@@ -132,7 +143,7 @@ int32 GetSkyLightSamplesPerPixel(const FSkyLightSceneProxy* SkyLightSceneProxy)
 
 bool ShouldRenderRayTracingSkyLight(const FSkyLightSceneProxy* SkyLightSceneProxy, EShaderPlatform ShaderPlatform)
 {
-	if (SkyLightSceneProxy == nullptr || !IsRayTracingEnabled(ShaderPlatform))
+	if (SkyLightSceneProxy == nullptr || !IsRayTracingEnabled(ShaderPlatform) || !GRayTracingSkyLightSupported)
 	{
 		return false;
 	}
@@ -237,7 +248,7 @@ class FRayTracingSkyLightRGS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingSkyLightSupported;
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -310,7 +321,7 @@ class FGenerateSkyLightVisibilityRaysCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingSkyLightSupported;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -457,7 +468,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
-		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		PassParameters->NaniteRayTracing = Nanite::GetRayTracingUniformBuffer(GraphBuilder);
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
 		const bool bUseHairLighting = 
@@ -474,7 +485,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 		PermutationVector.Set<FRayTracingSkyLightRGS::FEnableMaterialsDim>(CVarRayTracingSkyLightEnableMaterials.GetValueOnRenderThread() != 0);
 		PermutationVector.Set<FRayTracingSkyLightRGS::FDecoupleSampleGeneration>(CVarRayTracingSkyLightDecoupleSampleGeneration.GetValueOnRenderThread() != 0);
 		PermutationVector.Set<FRayTracingSkyLightRGS::FHairLighting>(bUseHairLighting ? 1 : 0);
-		TShaderMapRef<FRayTracingSkyLightRGS> RayGenerationShader(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+		TShaderMapRef<FRayTracingSkyLightRGS> RayGenerationShader(GetGlobalShaderMap(Scene->GetShaderPlatform()), PermutationVector);
 		ClearUnusedGraphResources(RayGenerationShader, PassParameters);
 		
 		FIntPoint RayTracingResolution = View.ViewRect.Size() / UpscaleFactor;
@@ -504,7 +515,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 					Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
 				}
 
-				Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+				Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial, ShaderPlatform);
+				Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 				FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
 				Initializer.SetRayGenShaderTable(RayGenShaderTable);
 
@@ -635,7 +647,7 @@ class FCompositeSkyLightPS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform) && GRayTracingSkyLightSupported;
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )

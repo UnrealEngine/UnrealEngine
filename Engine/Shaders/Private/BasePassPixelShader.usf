@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	BasePassPixelShader.usf: Base pass pixel shader 
@@ -6,6 +7,22 @@
 
 #if !MATERIAL_LWC_ENABLED
 #define UE_DF_FORCE_FP32_OPS 1
+#endif
+
+// True when the single layer water main pass both writes depth and performs the opacity mask discard
+// itself. The main pass only writes depth when there is no SLW depth prepass (see
+// SingleLayerWaterRendering.cpp, DepthWrite_StencilNop), and SINGLE_LAYER_WATER_NO_DISCARD is only set
+// when that prepass runs, so the two conditions coincide. [earlydepthstencil] must not be used there:
+// it would commit the depth before clip() can reject the pixel, leaving depth behind for masked out
+// pixels for anything that later samples scene depth. See UE-358884.
+#define SINGLE_LAYER_WATER_MASKED_DEPTH_WRITE (MATERIAL_SHADINGMODEL_SINGLELAYERWATER && MATERIALBLENDING_MASKED && !SINGLE_LAYER_WATER_NO_DISCARD)
+
+// Ask for early test with late write instead. That keeps the depth test in front of the shader, so
+// the virtual texture feedback UAV writes are still rejected for occluded pixels, while leaving the
+// depth write until after the discard. Must be defined before including Platform.ush; same pattern as
+// FrontLayerTranslucency.usf.
+#if SINGLE_LAYER_WATER_MASKED_DEPTH_WRITE && !OUTPUT_PIXEL_DEPTH_OFFSET
+#define COMPILER_FORCE_DEPTHSTENCIL_EARLYTEST_LATEWRITE 1
 #endif
 
 #include "Common.ush"
@@ -178,6 +195,21 @@
 #include "OITCommon.ush"
 #endif
 
+// Adaptive Voxel-Based OIT: Translucent draws sample the pre-integrated transmittance LUT 
+// and rewrite their outputs as additive weighted accumulation.
+#ifndef PERMUTATION_SUPPORTS_AVBOIT
+#define PERMUTATION_SUPPORTS_AVBOIT 0
+#endif
+// AlphaComposite (premultiplied: Src.rgb + Dst*(1-Src.a)) is not in MATERIALBLENDING_ANY_TRANSLUCENT, but it is a
+// translucent blend that draws in the AVBOIT passes and gets the accumulation blend + 3-MRT target, so it must run the
+// weighted-accumulation rewrite too. Its native math maps onto the default EventAdd/EventMul branch below unchanged.
+#define AVBOIT_ENABLED (PERMUTATION_SUPPORTS_AVBOIT && (MATERIALBLENDING_ANY_TRANSLUCENT || MATERIALBLENDING_ALPHACOMPOSITE))
+
+#if AVBOIT_ENABLED
+#define AVBOIT_PARAMETERS TranslucentBasePass.AVBOIT
+#include "AVBOIT/AVBOITCommon.ush"
+#endif
+
 #if  MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
 #if SINGLE_LAYER_WATER_SHADING_QUALITY == SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_TEXTURE
@@ -298,7 +330,7 @@ void GetTranslucencyVolumeLighting(
 
 		float4 AmbientLightingVector = GetAmbientLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
 		float3 DirectionalLightingVector = GetDirectionalLightingVectorFromTranslucentLightingVolume(InnerVolumeUVs, OuterVolumeUVs, FinalLerpFactor);
-		FTwoBandSHVectorRGB TranslucentLighting = ReconstructSHCoefficients(AmbientLightingVector, DirectionalLightingVector);
+		FTwoBandSHVectorRGB TranslucentLighting = DecodeTranslucencyVolumeSH(AmbientLightingVector.rgb, DirectionalLightingVector);
 			
 		GetVolumeLightingDirectional(TranslucentLighting, AmbientLightingVector.a, MaterialParameters.WorldNormal, GBuffer.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), DiffuseLighting, VolumeLighting);
 
@@ -1896,7 +1928,7 @@ void FPixelShaderInOut_MainPS(
 	GBuffer.SelectiveOutputMask				= SelectiveOutputMask;
 	GBuffer.Velocity						= EncodedVelocity;
 
-#if OUTPUT_PIXEL_DEPTH_OFFSET && SUBSTRATE_INLINE_SINGLELAYERWATER==0
+#if OUTPUT_PIXEL_DEPTH_OFFSET && SUBSTRATE_INLINE_SINGLELAYERWATER==0 && !FORWARD_SHADING 
 	// When in deferred, opaque materials with pixel depth offset must execute a custom depth test in order to avoid conflicting UAV writes.
 	// This is however not done for single layer water as the depth will never match. Note: that can lead overlapping SLW polys to cause flicker on screen.
 	if (ManualDepthTestEqual(In.SvPosition, Out.Depth))
@@ -2506,8 +2538,8 @@ void FPixelShaderInOut_MainPS(
 		#if MATERIAL_WORKS_WITH_DUAL_SOURCE_COLOR_BLENDING
 		{
 			#if !SUBSTRATE_ENABLED
-			float3 AdjustedDualBlendAdd = Out.MRT[0];
-			float3 AdjustedDualBlendMul = Out.MRT[1];
+			float3 AdjustedDualBlendAdd = Out.MRT[0].rgb;
+			float3 AdjustedDualBlendMul = Out.MRT[1].rgb;
 			#endif
 
 			// Add early out threshold?
@@ -2550,10 +2582,110 @@ void FPixelShaderInOut_MainPS(
 	}
 #endif // OIT_ENABLED
 
+	// AVBOIT: Rewrite the blend-mode specific output as additive weighted accumulation.
+	// Every translucent event is first expressed in the generic blend form:
+	//
+	//	FinalColor = EventAdd + Background * EventMul
+	//
+	// then:
+	//
+	//   MRT0 = EventAdd * Weight        (Weighted premultiplied color)
+	//   MRT1 = (1 - EventMul) * Weight  (Normalization denominator)
+	//   MRT2 = -log(EventMul)     		 (Full resolution extinction, per channel)
+	//
+	// With Weight = pre-integrated transmittance sampled from the froxel LUT at this pixel's depth.
+	// The resolve pass composites the sums onto scene color. Note: Out.MRT[0] already has view pre-exposition applied.
+#if AVBOIT_ENABLED
+	{
+		float3 EventAdd = Out.MRT[0].rgb;
+		float3 EventMul = 1.0f - Out.MRT[0].a;
+
+	#if MATERIAL_WORKS_WITH_DUAL_SOURCE_COLOR_BLENDING && DUAL_SOURCE_COLOR_BLENDING_ENABLED
+
+		// Colored transmittance from the dual source multiply term.
+		EventMul = Out.MRT[1].rgb;
+
+	#elif SUBSTRATE_BLENDING_COLOREDTRANSMITTANCEONLY || MATERIALBLENDING_MODULATE
+
+		// Modulate-style events: the output color is the filter.
+		EventAdd = 0.0f;
+		EventMul = saturate(Out.MRT[0].rgb);
+
+	#elif MATERIALBLENDING_ADDITIVE
+
+		// Additive events never attenuate; they only carry weighted color.
+		EventMul = 1.0f;
+
+	#elif MATERIALBLENDING_TRANSLUCENT
+
+		// Stock BLEND_Translucent outputs unpremultiplied color and relies on the BF_SourceAlpha blend factor 
+		// to premultiply at the ROP. The AVBOIT accumulation blend state is pure additive, so premultiply here.
+		EventAdd *= Out.MRT[0].a;
+
+	#endif
+
+		const float3 Weight = AVBOITSampleTransmittance(In.SvPosition, MaterialParameters.ScreenPosition.w);
+
+		float3 EventExtinction = -log(max(EventMul, AVBOIT_MIN_TRANSMITTANCE));
+		if (AVBOITFlags & AVBOIT_FLAG_CHROMA_SKEW)
+		{
+			// Weighted chromaticity skew (Drobot 2025, p.132-133): where the background is already
+			// occluded, fade the colored extinction toward its monochrome value so heavily-hidden
+			// layers do not over-tint at resolve. Weight = froxel transmittance integral (visibility).
+			// (The paper also multiplies by volumetric fog transmittance; that term is not plumbed
+			// into this pass, so only the froxel visibility is used here.)
+			const float MonoExtinction = -log(max(Luminance(EventMul), AVBOIT_MIN_TRANSMITTANCE));
+			EventExtinction = lerp(MonoExtinction.xxx, EventExtinction, saturate(Luminance(Weight)));
+		}
+
+		Out.MRT[0] = half4(EventAdd * Weight, 0.0f);
+		Out.MRT[1] = half4(saturate(1.0f - EventMul) * Weight, 0.0f);
+		Out.MRT[2] = half4(EventExtinction, 0.0f);
+
+	#if USE_DEVELOPMENT_SHADERS
+		if (AVBOITFlags & (AVBOIT_FLAG_DEBUG_WEIGHT | AVBOIT_FLAG_DEBUG_ADD | AVBOIT_FLAG_DEBUG_MUL | AVBOIT_FLAG_DEBUG_SLICE))
+		{
+			// r.AVBOIT.DebugWeightOutput 1: Weight
+			// r.AVBOIT.DebugWeightOutput 2: Lit color before weighting
+			// r.AVBOIT.DebugWeightOutput 3: Transmittance filter
+			// r.AVBOIT.DebugWeightOutput 4: Heat gradient of physical slice coordinate (red = near, green = mid, blue = far)
+
+			float3 DebugValue = Weight;
+			if (AVBOITFlags & AVBOIT_FLAG_DEBUG_ADD)
+			{
+				DebugValue = EventAdd;
+			}
+			else if (AVBOITFlags & AVBOIT_FLAG_DEBUG_MUL)
+			{
+				DebugValue = EventMul;
+			}
+			else if (AVBOITFlags & AVBOIT_FLAG_DEBUG_SLICE)
+			{
+				const float NormalizedSlice = AVBOITPhysicalSliceFromDepth(MaterialParameters.ScreenPosition.w) / float(AVBOITGridSize.z);
+				DebugValue = saturate(
+					float3(
+						1.0f - NormalizedSlice * 3.0f,
+						1.0f - abs(NormalizedSlice - 0.5f) * 3.0f,
+						NormalizedSlice * 3.0f - 2.0f
+					)
+				);
+			}
+
+			// Norm = 1 per layer makes the resolve divide by the layer count, so the overlay reads as the mean
+			// over the layers here. Summing instead saturates to white once a few surfaces overlap, which reads
+			// exactly like a weight of 1 and is not one.
+			Out.MRT[0] = half4(DebugValue, 0.0f);
+			Out.MRT[1] = half4(1.0f, 1.0f, 1.0f, 0.0f);
+			Out.MRT[2] = half4(10.0f, 10.0f, 10.0f, 0.0f);
+		}
+	#endif // USE_DEVELOPMENT_SHADERS
+	}
+#endif // AVBOIT_ENABLED
+
 	Out.MRT[0].xyz = min(Out.MRT[0].xyz, View.MaterialMaxEmissiveValue.xxx);
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED
-#if OUTPUT_PIXEL_DEPTH_OFFSET
+#if OUTPUT_PIXEL_DEPTH_OFFSET && !FORWARD_SHADING
 	// When in deferred, opaque materials with pixel depth offset must execute a custom depth test in order to avoid conflicting UAV writes.
 	if (ManualDepthTestEqual(In.SvPosition, Out.Depth))
 #endif
@@ -2628,6 +2760,15 @@ void FPixelShaderInOut_MainPS(
 		Out.MRT[1] = 0.0;
 		Out.MRT[2] = 0.0;
 		Out.MRT[3] = 0.0;
+#endif
+
+#if AVBOIT_ENABLED
+		// A holdout primitive must punch cleanly through: contribute no weighted color, no normalization and no
+		// extinction to the accumulation. Otherwise the resolve still attenuates the background from MRT1/MRT2 with
+		// no matching color in MRT0, leaving a dark patch instead of a clean holdout.
+		Out.MRT[0] = half4(0.0, 0.0, 0.0, 0.0);
+		Out.MRT[1] = half4(0.0, 0.0, 0.0, 0.0);
+		Out.MRT[2] = half4(0.0, 0.0, 0.0, 0.0);
 #endif
 	}
 
@@ -2726,6 +2867,11 @@ void FPixelShaderInOut_MainPS(
 #elif COMPILER_SUPPORTS_DEPTHSTENCIL_EARLYTEST_LATEWRITE
 	// If we support early depth test with late write behaviour then use it since we may be using discard, or modifying depth
 	#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
+#elif SINGLE_LAYER_WATER_MASKED_DEPTH_WRITE && !OUTPUT_PIXEL_DEPTH_OFFSET
+	// Requested via COMPILER_FORCE_DEPTHSTENCIL_EARLYTEST_LATEWRITE at the top of this file. Expands to
+	// nothing where the platform has no early-test/late-write support, which leaves the default of
+	// testing and writing after the shader - still correct, just without the early rejection.
+	#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
 #elif !OUTPUT_PIXEL_DEPTH_OFFSET && !(EDITOR_ALPHA2COVERAGE && MATERIALBLENDING_MASKED)
 	#define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 #endif
@@ -2739,6 +2885,11 @@ void FPixelShaderInOut_MainPS(
 		#define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 	#elif COMPILER_SUPPORTS_DEPTHSTENCIL_EARLYTEST_LATEWRITE
 		// If we support early depth test with late write behaviour then use it since we may be using discard, or modifying depth
+		#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
+	#elif SINGLE_LAYER_WATER_MASKED_DEPTH_WRITE && !OUTPUT_PIXEL_DEPTH_OFFSET
+		// Requested via COMPILER_FORCE_DEPTHSTENCIL_EARLYTEST_LATEWRITE at the top of this file. Expands to
+		// nothing where the platform has no early-test/late-write support, which leaves the default of
+		// testing and writing after the shader - still correct, just without the early rejection.
 		#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
 	#elif !OUTPUT_PIXEL_DEPTH_OFFSET
 		// Otherwise we can only use early depth test if not modifying depth

@@ -1,8 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "ModelContextProtocolToolResults.h"
+#include "ModelContextProtocolVersion.h"
 
 #include "Dom/JsonObject.h"
 #include "JsonDomBuilder.h"
@@ -27,7 +29,7 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	 * Result json object must be complete MCP result object with either content array or structuredContent
 	 * @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool-result
 	 *
-	 * Threading: tool implementations may invoke this callback from any thread. The MCP server hops to the game thread before consuming the result, so per-tool work that completes off the game thread does not need to marshal back itself.
+	 * Threading: tools may invoke this callback from any thread. The callback can read or retain the result before the server publishes it on the game thread. Treat the submitted result and its nested values as immutable.
 	 *
 	 * The callback must be invoked exactly once per tool call. Subsequent invocations after the request has been served (or cancelled) are silently dropped.
 	 */
@@ -65,7 +67,16 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	virtual TSharedPtr<FJsonObject> GetOutputJsonSchema() const { return {}; }
 
 	/**
-	 * Executes this tool, performing the described operations, using Params as input, immediately returning a result. 
+	 * Returns an optional MCP tool annotations object (behavioral hints about the tool), or an
+	 * invalid shared pointer when the tool declares none. When present, it is emitted verbatim
+	 * as the tool's "annotations" field in tools/list. ToolsetRegistry tools populate this with
+	 * {"accessMode": "read"|"write"|"execute", "readOnlyHint": true only for "read"}.
+	 * @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool
+	 */
+	virtual TSharedPtr<FJsonObject> GetAnnotations() const { return {}; }
+
+	/**
+	 * Executes this tool, performing the described operations, using Params as input, immediately returning a result.
 	 * @param Params	Input parameters. If GetInputJsonSchema returns a valid schema object, these parameters *should* adhere to said schema.
 	 *					Note: Schema adherence by MCP clients is assumed, not strictly checked internally.
 	 * @return 
@@ -94,6 +105,13 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 		OnComplete(Result);
 	}
 
+	/** Version-free callers still use RunAsync, so version-aware tools must retain a Run or RunAsync implementation and forwarding tools must propagate Version through this method. */
+	virtual void RunAsync(const FModelContextProtocolToolRequestId& RequestId, const TSharedPtr<FJsonObject>& Params, UE::ModelContextProtocol::EProtocolVersion Version, const FResultCallback& OnComplete)
+	{
+		RunAsync(RequestId, Params, OnComplete);
+	}
+
+	/** OnComplete must still run, inline or later, to release invocation ownership; compare the complete RequestId to select the correct session and invocation. */
 	virtual void CancelAsync(const FModelContextProtocolToolRequestId& RequestId) {}
 
 	/** Called by FModelContextProtocolToolCollection to allow tools to report UObject dependencies for reference tracking */

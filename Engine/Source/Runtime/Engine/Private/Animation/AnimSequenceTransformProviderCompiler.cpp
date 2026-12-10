@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimSequenceTransformProviderCompiler.h"
 
@@ -6,18 +7,17 @@
 
 #include "Animation/AnimSequenceTransformProviderData.h"
 #include "Animation/AnimationSequenceCompiler.h"
+#include "Animation/MirrorDataTable.h"
+#include "Animation/Skeleton.h"
 #include "AnimationUtils.h"
 #include "AsyncCompilationHelpers.h"
 #include "Async/AsyncWork.h"
-#include "PhysicsEngine/PhysicsAsset.h"
-#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "AssetCompilingManager.h"
 #include "SkinnedAssetCompiler.h"
 #include "AnimationRuntime.h"
-#include "BoneContainer.h"
-#include "ReferenceSkeleton.h"
+#include "AnimSequenceBoundsSweep.h"
 #include "Algo/NoneOf.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Misc/QueuedThreadPool.h"
@@ -460,11 +460,13 @@ public:
 		const FIoHash& InKeyHash,
 		FAnimSequenceTransformProviderCachedData* InData,
 		UAnimSequenceTransformProviderData& InProvider,
-		const ITargetPlatform* InTargetPlatform)
+		const ITargetPlatform* InTargetPlatform,
+		FAnimSequenceMirrorSnapshot&& InMirrorSnapshot)
 		: Data(InData)
 		, WeakProvider(&InProvider)
 		, Sequences(InProvider.GetSequences())
 		, SkinnedAsset(InProvider.GetSkinnedAsset())
+		, MirrorSnapshot(MoveTemp(InMirrorSnapshot))
 		, TargetPlatform(InTargetPlatform)
 		// Once we pass the BeginCache throttling gate, we want to finish as fast as possible
 		// to avoid holding on to memory for a long time. We use the high priority since it will go fast,
@@ -564,6 +566,8 @@ private:
 	TWeakObjectPtr<UAnimSequenceTransformProviderData> WeakProvider;
 	TArray<FAnimSequenceTransformProviderSequence> Sequences;
 	TObjectPtr<USkinnedAsset> SkinnedAsset;
+	// Built with the derived data key so the cached bounds and the key describe the same mirror table.
+	FAnimSequenceMirrorSnapshot MirrorSnapshot;
 	const ITargetPlatform* TargetPlatform = nullptr;
 	UE::DerivedData::FRequestOwner Owner;
 	TRefCountPtr<IExecutionResource> ExecutionResource;
@@ -594,7 +598,8 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::ShouldWaitForCompilation
 {
 	if (IsValid(SkinnedAsset))
 	{
-		if (SkinnedAsset->HasAnyFlags(RF_NeedPostLoad) || SkinnedAsset->IsCompiling())
+		const USkeleton* Skeleton = SkinnedAsset->GetSkeleton();
+		if (SkinnedAsset->HasAnyFlags(RF_NeedPostLoad) || SkinnedAsset->IsCompiling() || (Skeleton && Skeleton->HasAnyFlags(RF_NeedPostLoad)))
 		{
 			return true;
 		}
@@ -642,6 +647,11 @@ void FAnimSequenceTransformProviderBuildAsyncCacheTask::WaitForDependenciesAndBe
 		}
 
 		FSkinnedAssetCompilingManager::Get().FinishCompilation({ SkinnedAsset });
+
+		if (USkeleton* Skeleton = SkinnedAsset->GetSkeleton(); Skeleton && Skeleton->HasAnyFlags(RF_NeedPostLoad))
+		{
+			Skeleton->ConditionalPostLoad();
+		}
 	}
 
 	for (const FAnimSequenceTransformProviderSequence& SequenceData : Sequences)
@@ -685,6 +695,7 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::WaitForDependenciesAndBe
 void FAnimSequenceTransformProviderBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
 {
 	using namespace UE::DerivedData;
+	check(IsInGameThread());
 
 	if (UAnimSequenceTransformProviderData* Provider = WeakProvider.Get())
 	{
@@ -789,88 +800,16 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 		Sequence->FinishAsyncTasks();
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildSequence);
-		const FReferenceSkeleton& MeshRefSkeleton = SkinnedAsset->GetRefSkeleton();
-		const int32 NumMeshBones = MeshRefSkeleton.GetRawBoneNum();
+		FAnimSequenceBoundsSweepSettings SweepSettings;
+		SweepSettings.TargetSampleRate = 0.0f;
+		SweepSettings.RootMotionMode = SequenceData.RootMotionMode;
+		SweepSettings.bMirrored = SequenceData.bMirrored;
+		SweepSettings.MirrorSnapshot = &MirrorSnapshot;
 
-		FVector3f AnimatedBoundsMin(AssetBounds.Origin - AssetBounds.BoxExtent);
-		FVector3f AnimatedBoundsMax(AssetBounds.Origin + AssetBounds.BoxExtent);
-
-		const int32 NumFrames = FMath::Max(1, Sequence->GetSamplingFrameRate().AsFrameTime(Sequence->GetPlayLength()).RoundToFrame().Value);
-
-		TArray<FBoneIndexType> BoneIndices;
-		BoneIndices.SetNumUninitialized(NumMeshBones);
-		for (int32 Index = 0; Index < NumMeshBones; ++Index)
+		if (!BuildAnimSequencePhysicsBounds(*Sequence, *SkinnedAsset, SweepSettings, Data->SequenceBounds[SequenceIndex]))
 		{
-			BoneIndices[Index] = (FBoneIndexType)Index;
+			Data->SequenceBounds[SequenceIndex] = AssetBounds;
 		}
-
-		UPhysicsAsset* PhysicsAsset = SkinnedAsset->GetPhysicsAsset();
-
-		FBoneContainer BoneContainer(BoneIndices, UE::Anim::FCurveFilterSettings(), *SkinnedAsset);
-		const TArray<FTransform>& MeshLocalRefPose = MeshRefSkeleton.GetRawRefBonePose();
-		TArray<FTransform> SampledGlobalMeshPose;
-		SampledGlobalMeshPose.SetNumUninitialized(NumMeshBones);
-
-		for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
-		{
-			// Some paths in the decompression code use mem stack, so make sure we put a mark here.
-			FMemMark Mark(FMemStack::Get());
-
-			const double SeekTime = Sequence->GetSamplingFrameRate().AsSeconds(FFrameTime(FrameIndex));
-
-			FCompactPose AnimPose;
-			AnimPose.SetBoneContainer(&BoneContainer);
-			FBlendedCurve AnimCurve;
-			AnimCurve.InitFrom(BoneContainer);
-			UE::Anim::FStackAttributeContainer AnimAttributes;
-
-			FAnimExtractContext ExtractionContext(SeekTime);
-			FAnimationPoseData AnimationPoseData(AnimPose, AnimCurve, AnimAttributes);
-			Sequence->GetAnimationPose(AnimationPoseData, ExtractionContext);
-
-			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
-			{
-				const FCompactPoseBoneIndex CompactIndex = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex));
-				const int32 ParentIndex = MeshRefSkeleton.GetParentIndex(MeshBoneIndex);
-				if (SampledGlobalMeshPose.IsValidIndex(ParentIndex) && ParentIndex < MeshBoneIndex)
-				{
-					SampledGlobalMeshPose[MeshBoneIndex] = AnimationPoseData.GetPose()[CompactIndex] * SampledGlobalMeshPose[ParentIndex];
-				}
-				else
-				{
-					SampledGlobalMeshPose[MeshBoneIndex] = MeshLocalRefPose[MeshBoneIndex];
-				}
-			}
-
-			if (PhysicsAsset)
-			{
-				for (int32 BodyIdx : PhysicsAsset->BoundsBodies)
-				{
-					USkeletalBodySetup* BodySetup = PhysicsAsset->SkeletalBodySetups[BodyIdx];
-					int32 BoneIndex = MeshRefSkeleton.FindBoneIndex(BodySetup->BoneName);
-
-					if (BoneIndex != INDEX_NONE && BoneIndex < SampledGlobalMeshPose.Num())
-					{
-						FTransform BoneTransform = SampledGlobalMeshPose[BoneIndex];
-						FBox BodyBounds = BodySetup->AggGeom.CalcAABB(BoneTransform);
-
-						AnimatedBoundsMin = FVector3f::Min(AnimatedBoundsMin, FVector3f(BodyBounds.Min));
-						AnimatedBoundsMax = FVector3f::Max(AnimatedBoundsMax, FVector3f(BodyBounds.Max));
-					}
-				}
-			}
-			else
-			{
-				for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
-				{
-					const FVector3f BonePosition = FVector3f(SampledGlobalMeshPose[MeshBoneIndex].GetTranslation());
-					AnimatedBoundsMin = FVector3f::Min(AnimatedBoundsMin, BonePosition);
-					AnimatedBoundsMax = FVector3f::Max(AnimatedBoundsMax, BonePosition);
-				}
-			}
-		}
-
-		Data->SequenceBounds[SequenceIndex] = FBoxSphereBounds(FBox(FVector(AnimatedBoundsMin), FVector(AnimatedBoundsMax)));
 	}
 
 	if (Owner.IsCanceled())
@@ -890,11 +829,32 @@ bool FAnimSequenceTransformProviderBuildAsyncCacheTask::BuildData(const UE::FSha
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
+FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform, FAnimSequenceMirrorSnapshot* OutMirrorSnapshot)
 {
+	check(IsInGameThread());
+
+	if (MirrorDataTable && MirrorDataTable->HasAnyFlags(RF_NeedPostLoad))
+	{
+		MirrorDataTable->ConditionalPostLoad();
+	}
+
+	if (USkeleton* Skeleton = SkinnedAsset ? SkinnedAsset->GetSkeleton() : nullptr; Skeleton && Skeleton->HasAnyFlags(RF_NeedPostLoad))
+	{
+		Skeleton->ConditionalPostLoad();
+	}
+
 	FMemoryHasherBlake3 Writer;
-	FGuid VersionGuid(0xA3F7B2E1, 0x4D8C6F9A, 0xB84E5562, 0xC9D1E3A9);
+	FGuid VersionGuid(0x1F6E3B82, 0xC94D4A07, 0x9B25E1F6, 0x4A07D3C9);
 	Writer << VersionGuid;
+
+	FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, SkinnedAsset);
+	uint64 MirrorSnapshotKey = MirrorSnapshot.Key;
+	Writer << MirrorSnapshotKey;
+
+	if (OutMirrorSnapshot)
+	{
+		*OutMirrorSnapshot = MoveTemp(MirrorSnapshot);
+	}
 
 	if (IsValid(SkinnedAsset))
 	{
@@ -906,6 +866,9 @@ FIoHash UAnimSequenceTransformProviderData::CreateDerivedDataKeyHash(const ITarg
 	{
 		Writer << SequenceIndex;
 		const FAnimSequenceTransformProviderSequence& SequenceData = Sequences[SequenceIndex];
+		Writer << SequenceData.RootMotionMode;
+		bool bMirrored = SequenceData.bMirrored;
+		Writer << bMirrored;
 		if (IsValid(SequenceData.Sequence))
 		{
 			FAnimationUtils::EnsureAnimSequenceLoaded(*SequenceData.Sequence);
@@ -933,13 +896,14 @@ FIoHash UAnimSequenceTransformProviderData::BeginCacheDerivedData(const ITargetP
 		return FIoHash();
 	}
 
-	// Instances use parent's cached data. No need to compute their own.
+	// Instances derive bounds from their snapshot inputs and do not publish authored-provider DDC.
 	if (IsA<UAnimSequenceTransformProviderDataInstance>())
 	{
 		return FIoHash();
 	}
 
-	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
+	FAnimSequenceMirrorSnapshot MirrorSnapshot;
+	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform, &MirrorSnapshot);
 
 	if (KeyHash.IsZero() || DataKeyHash == KeyHash || DataByPlatformKeyHash.Contains(KeyHash))
 	{
@@ -951,11 +915,18 @@ FIoHash UAnimSequenceTransformProviderData::BeginCacheDerivedData(const ITargetP
 		return KeyHash;
 	}
 
-	CachedData = {};
-
 	FAnimSequenceTransformProviderCachedData* TargetData = nullptr;
 	if (TargetPlatform->IsRunningPlatform())
 	{
+		// Every running platform task writes into CachedData, so a task still building a previous key has to finish first.
+		TPimplPtr<FAnimSequenceTransformProviderBuildAsyncCacheTask> PreviousTask;
+		if (CacheTasksByKeyHash.RemoveAndCopyValue(DataKeyHash, PreviousTask))
+		{
+			PreviousTask->Cancel();
+			PreviousTask->Wait();
+		}
+
+		CachedData = {};
 		DataKeyHash = KeyHash;
 		TargetData = &CachedData;
 	}
@@ -964,7 +935,7 @@ FIoHash UAnimSequenceTransformProviderData::BeginCacheDerivedData(const ITargetP
 		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FAnimSequenceTransformProviderCachedData>()).Get();
 	}
 
-	CacheTasksByKeyHash.Emplace(KeyHash, MakePimpl<FAnimSequenceTransformProviderBuildAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform));
+	CacheTasksByKeyHash.Emplace(KeyHash, MakePimpl<FAnimSequenceTransformProviderBuildAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform, MoveTemp(MirrorSnapshot)));
 
 	FAnimSequenceTransformProviderCompilingManager::Get().AddProvider(this);
 
@@ -1047,12 +1018,13 @@ void UAnimSequenceTransformProviderData::FinishCacheDerivedData()
 void UAnimSequenceTransformProviderData::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
-	BeginCacheDerivedData(TargetPlatform);
+	CookedPlatformKeyHashes.Add(TargetPlatform, BeginCacheDerivedData(TargetPlatform));
 }
 
 bool UAnimSequenceTransformProviderData::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
+	const FIoHash* CookedKeyHash = CookedPlatformKeyHashes.Find(TargetPlatform);
+	const FIoHash KeyHash = CookedKeyHash ? *CookedKeyHash : CreateDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
 	{
 		return true;
@@ -1081,6 +1053,7 @@ void UAnimSequenceTransformProviderData::ClearAllCachedCookedPlatformData()
 	 * then they must still be running, and we would crash when attempting to delete them.
 	 */
 	check(CacheTasksByKeyHash.IsEmpty());
+	CookedPlatformKeyHashes.Reset();
 
 	DataByPlatformKeyHash.Empty();
 	Super::ClearAllCachedCookedPlatformData();

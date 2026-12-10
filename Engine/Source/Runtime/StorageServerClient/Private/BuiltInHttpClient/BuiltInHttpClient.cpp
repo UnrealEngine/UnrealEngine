@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuiltInHttpClient.h"
 #include "StorageServerConnection.h"
@@ -170,6 +171,7 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 		}
 	};
 
+	bool ConnectionClose = false;
 	int64 ContentLength = 0;
 	int32 StatusCode = 500;
 	EStorageServerContentType ContentType = EStorageServerContentType::Unknown;
@@ -192,6 +194,10 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 		else if (ResponseLine.StartsWith("Content-Type: "))
 		{
 			ContentType = GetMimeType(ResponseLine.RightChop(14));
+		}
+		else if (ResponseLine.StartsWith("Connection: close"))
+		{
+			ConnectionClose = true;
 		}
 	}
 
@@ -222,7 +228,7 @@ IStorageServerHttpClient::FResult FBuiltInHttpClient::RequestSync(
 
 	const bool bHasResponsePayload = ResponsePayload.IsSet() && ResponsePayload->GetSize() > 0;
 
-	const bool bKeepAlive = bSendOk && bRecvOk;
+	const bool bKeepAlive = bSendOk && bRecvOk && !ConnectionClose;
 	SocketPool->ReleaseSocket(Socket, bKeepAlive);
 
 	if (bIsOk)

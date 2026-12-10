@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NDIDeviceProvider.h"
 
@@ -6,6 +7,7 @@
 #include "MediaIOCoreDefinitions.h"
 #include "NDIMediaModule.h"
 #include "NDISourceFinder.h"
+#include "NDISourceName.h"
 
 #define LOCTEXT_NAMESPACE "NDIDeviceProvider"
 
@@ -18,6 +20,31 @@ namespace UE::NDIDeviceProvider::Private
 			return NdiModule->GetFindInstance();
 		}
 		return nullptr;
+	}
+
+	/**
+	 * The sources to choose from: the discovered sources, then "localhost (Stream)" for each one on this machine. A source is
+	 * identified by its place in this list.
+	 */
+	TArray<FString> GetSourceNames()
+	{
+		TArray<FString> Names;
+		TArray<FString> LocalNames;
+		if (const TSharedPtr<FNDISourceFinder> FindInstance = GetFindInstance())
+		{
+			for (const FNDISourceFinder::FNDISourceInfo& Source : FindInstance->GetSources())
+			{
+				Names.Add(Source.Name);
+
+				FString LocalName = UE::NDIMedia::GetLocalSourceName(Source.Name);
+				if (!LocalName.IsEmpty())
+				{
+					LocalNames.Add(MoveTemp(LocalName));
+				}
+			}
+		}
+		Names.Append(MoveTemp(LocalNames));
+		return Names;
 	}
 }
 
@@ -38,6 +65,26 @@ FName FNDIDeviceProvider::GetFName()
 	return GetProviderName();
 }
 
+bool FNDIDeviceProvider::IsSameDevice(const FMediaIODevice& InDevice, const FMediaIODevice& InOtherDevice) const
+{
+	// A source's identifier is its place in the list, which changes as sources come and go; its name doesn't.
+	return InDevice.DeviceName == InOtherDevice.DeviceName;
+}
+
+#if WITH_EDITOR
+FText FNDIDeviceProvider::GetDeviceTooltip(const FMediaIODevice& InDevice) const
+{
+	const FString DeviceName = InDevice.DeviceName.ToString();
+	const FString FullName = UE::NDIMedia::GetFullSourceName(DeviceName);
+	if (UE::NDIMedia::GetLocalSourceName(FullName) != DeviceName)
+	{
+		return FText::GetEmpty();
+	}
+	return FText::Format(LOCTEXT("LocalDeviceTooltip", "{0} on this machine. Saved with this name, a media source plays the stream of that name on the machine that opens it.")
+		, FText::FromString(FullName));
+}
+#endif
+
 TArray<FMediaIOConnection> FNDIDeviceProvider::GetConnections() const
 {
 	return TArray<FMediaIOConnection>();
@@ -53,25 +100,18 @@ TArray<FMediaIOConfiguration> FNDIDeviceProvider::GetConfigurations(bool bInAllo
 	TArray<FMediaIOConfiguration> Results;
 	if (bInAllowInput)
 	{
-		if (const TSharedPtr<FNDISourceFinder> FindInstance = UE::NDIDeviceProvider::Private::GetFindInstance())
+		const TArray<FString> SourceNames = UE::NDIDeviceProvider::Private::GetSourceNames();
+		for (int32 Index = 0; Index < SourceNames.Num(); ++Index)
 		{
-			TArray<FNDISourceFinder::FNDISourceInfo> Sources = FindInstance->GetSources();
+			FMediaIOConfiguration MediaConfiguration = GetDefaultConfiguration();
+			MediaConfiguration.bIsInput = true;
+			// Remark: we would also like to keep the URL, but it can be recovered again, so source name is sufficient for now.
+			MediaConfiguration.MediaConnection.Device.DeviceName = *SourceNames[Index];
+			MediaConfiguration.MediaConnection.Device.DeviceIdentifier = Index;
+			MediaConfiguration.MediaConnection.Protocol = GetProtocolName();
+			MediaConfiguration.MediaConnection.PortIdentifier = 0;
 
-			int32 DeviceId = 0;
-			for (const FNDISourceFinder::FNDISourceInfo& Source : Sources)
-			{
-				FMediaIOConfiguration MediaConfiguration = GetDefaultConfiguration();
-				MediaConfiguration.bIsInput = true;
-				// Remark: we would also like to keep the URL, but it can be recovered again, so source name is sufficient for now.
-				MediaConfiguration.MediaConnection.Device.DeviceName = *Source.Name;
-				MediaConfiguration.MediaConnection.Device.DeviceIdentifier = DeviceId;
-				MediaConfiguration.MediaConnection.Protocol = GetProtocolName();
-				MediaConfiguration.MediaConnection.PortIdentifier = 0;
-
-				++DeviceId;
-
-				Results.Add(MediaConfiguration);
-			}
+			Results.Add(MediaConfiguration);
 		}
 	}
 	return Results;
@@ -123,19 +163,13 @@ TArray<FMediaIODevice> FNDIDeviceProvider::GetDevices() const
 {
 	TArray<FMediaIODevice> Results;
 
-	if (const TSharedPtr<FNDISourceFinder> FindInstance = UE::NDIDeviceProvider::Private::GetFindInstance())
+	const TArray<FString> SourceNames = UE::NDIDeviceProvider::Private::GetSourceNames();
+	for (int32 Index = 0; Index < SourceNames.Num(); ++Index)
 	{
-		TArray<FNDISourceFinder::FNDISourceInfo> Sources = FindInstance->GetSources();
-
-		int32 DeviceId = 0;
-		for (const FNDISourceFinder::FNDISourceInfo& Source : Sources)
-		{
-			FMediaIODevice Device;
-			Device.DeviceName = *Source.Name;
-			Device.DeviceIdentifier = DeviceId;
-			Results.Add(Device);
-			++DeviceId;
-		}
+		FMediaIODevice Device;
+		Device.DeviceName = *SourceNames[Index];
+		Device.DeviceIdentifier = Index;
+		Results.Add(Device);
 	}
 
 	return Results;
@@ -226,7 +260,6 @@ FText FNDIDeviceProvider::ToText(const FMediaIOConnection& InConnection) const
 	{
 		return FText::Format(LOCTEXT("FMediaIOConnectionToText", "{0} [device{1}]")
 			, FText::FromName(InConnection.Device.DeviceName)
-			, LOCTEXT("Device", "device")
 			, FText::AsNumber(InConnection.Device.DeviceIdentifier)
 		);
 	}

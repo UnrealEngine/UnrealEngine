@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,6 +13,11 @@
 #include "SourceControlAssetDataCache.h"
 #include "SourceControlSettings.h"
 #include "DefaultSourceControlProvider.h"
+
+#if WITH_EDITOR
+#include "Misc/Optional.h"
+#include "ToolsetCore/ToolsetRegistration.h"
+#endif
 
 class FSourceControlFileStatusMonitor;
 class SSourceControlLogin;
@@ -50,7 +56,7 @@ public:
 	virtual void RegisterPreSubmitChangelistValidationEx(const FSourceControlPreSubmitChangelistValidationExDelegate& PreSubmitChangelistValidationDelegate) override;
 	virtual void UnregisterPreSubmitChangelistValidation() override;
 	virtual FSourceControlPreSubmitChangelistValidationExDelegate GetRegisteredPreSubmitChangelistValidationEx() override;
-	
+
 	virtual void RegisterPreSubmitFilesValidationEx(const FSourceControlPreSubmitFilesValidationExDelegate& PreSubmitFilesValidationDelegate) override;
 	virtual void UnregisterPreSubmitFilesValidation() override;
 	virtual FSourceControlPreSubmitFilesValidationExDelegate GetRegisteredPreSubmitFilesValidationEx() override;
@@ -77,6 +83,14 @@ public:
 	virtual bool UsesCustomProjectDir() const override;
 
 	virtual FSourceControlFileStatusMonitor& GetSourceControlFileStatusMonitor() override;
+
+#if WITH_EDITOR
+	/** Test hook: whether USourceControlHelpers is registered with the toolset registrar. */
+	bool IsHelpersToolsetRegistered() const
+	{
+		return HelpersToolsetRegistration.IsSet() && HelpersToolsetRegistration->IsRegistered();
+	}
+#endif
 
 	/** Save the settings to the ini file */
 	void SaveSettings();
@@ -133,6 +147,9 @@ private:
 #if WITH_EDITOR
 	/** Delegate called when trying to delete asset(s) to verify that it is allowed by the SourceControl */
 	void OnAssetsCanDelete(const TArray<UObject*>& InObjects, FCanDeleteAssetResult& OutCanDeleteAssetResult) const;
+
+	/** Registers USourceControlHelpers with the toolset registrar. Needs its UClass to be constructed, so it runs after engine init when the module loads early. */
+	void RegisterHelpersToolset();
 #endif
 private:
 	/** The settings object */
@@ -182,6 +199,14 @@ private:
 
 	/** To be called after a source control operations deleted files */
 	FSourceControlFilesDeletedDelegate OnFilesDeleted;
+
+#if WITH_EDITOR
+	/** Exposes USourceControlHelpers AICallable functions to MCP while the module is loaded. */
+	TOptional<UE::Toolset::FToolsetRegistration> HelpersToolsetRegistration;
+
+	/** Pending deferred call to RegisterHelpersToolset; invalid once it ran or when registration was immediate. */
+	FDelegateHandle PostEngineInitHandle;
+#endif
 
 	/** Used to cache source controlled AssetData information */
 	FSourceControlAssetDataCache AssetDataCache;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,90 @@
 #define UE_API GEOMETRYSCRIPTINGCORE_API
 
 class UDynamicMesh;
+
+
+/**
+ * Per-UV-channel mesh-health information computed by GetMeshInspectionSummary.
+ */
+USTRUCT(BlueprintType)
+struct FGeometryScriptUVChannelInspectionInfo
+{
+	GENERATED_BODY()
+
+	/** Number of UV seam edges in this UV Channel, including mesh boundary edges */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 UVSeamEdgeCount = 0;
+
+	/** Number of bowtie vertices in this UV Channel */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 UVBowtieVertexCount = 0;
+
+	/** Number of triangles with no UVs set in this UV Channel */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 UnsetUVTriangleCount = 0;
+};
+
+
+/**
+ * Summary of mesh-health information computed by GetMeshInspectionSummary.
+ */
+USTRUCT(BlueprintType)
+struct FGeometryScriptMeshInspectionSummary
+{
+	GENERATED_BODY()
+
+	/** Number of vertices in the mesh */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 VertexCount = 0;
+
+	/** Number of triangles in the mesh */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 TriangleCount = 0;
+
+	/** Number of edges in the mesh */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 EdgeCount = 0;
+
+	/** True if the mesh has no topological boundary edges */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	bool bIsClosed = false;
+
+	/** Number of topological boundary edges (edges with only one adjacent triangle) */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 BoundaryEdgeCount = 0;
+
+	/** Number of bowtie vertices (vertices whose triangle one-ring is not a single connected fan) */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 BowtieVertexCount = 0;
+
+	/** Number of degenerate triangles (area below MinTriangleArea, or adjacent to an edge shorter than MinEdgeLength) */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 DegenerateTriangleCount = 0;
+
+	/** Number of edges on boundaries between PolyGroups in the standard PolyGroup layer */
+	UPROPERTY(BlueprintReadOnly, Category = Summary, meta = (DisplayName = "PolyGroup Boundary Edge Count"))
+	int32 PolygroupBoundaryEdgeCount = 0;
+
+	/** Per-channel UV seam/bowtie/unset counts, one entry per UV Channel in the mesh */
+	UPROPERTY(BlueprintReadOnly, Category = Summary, meta = (DisplayName = "UV Channels"))
+	TArray<FGeometryScriptUVChannelInspectionInfo> UVChannels;
+
+	/** True if the mesh has a Normals attribute layer */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	bool bHasNormals = false;
+
+	/** True if the mesh has Tangents attribute layers */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	bool bHasTangents = false;
+
+	/** Number of edges that are seams in the Normals layer, including mesh boundary edges */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 NormalSeamEdgeCount = 0;
+
+	/** Number of edges that are seams in the Tangents layers, including mesh boundary edges */
+	UPROPERTY(BlueprintReadOnly, Category = Summary)
+	int32 TangentSeamEdgeCount = 0;
+};
 
 
 UCLASS(MinimalAPI, meta = (ScriptName = "GeometryScript_MeshQueries"))
@@ -312,12 +397,12 @@ public:
 
 	/**
 	 * Returns all edge element IDs that are UV seam edges for a given UV channel.
-	 * 
+	 *
 	 * @param TargetMesh The mesh to query.
 	 * @param UVSetIndex The UV channel to query
 	 * @param bHaveValidUVs True, if the mesh has UVs for the given UVSetIndex.
-	 * @param ElementIDs The returned edge element IDs 
-	 * @return The target mesh that was queried. 
+	 * @param ElementIDs The returned edge element IDs
+	 * @return The target mesh that was queried.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
@@ -484,6 +569,76 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta = (ScriptMethod, DisplayName = "Get Weight Map Handle By Name", ExpandEnumAsExecs = "FoundWeights"))
 	static UE_API UPARAM(DisplayName = "Weight Map Handle") FGeometryScriptWeightMapHandle GetWeightMapHandle(UDynamicMesh* TargetMesh, FName Name, EGeometryScriptSearchOutcomePins& FoundWeights);
+
+
+	//
+	// Mesh Inspection / Health Queries
+	//
+
+	/**
+	 * Returns an Index List of all degenerate Triangle IDs: triangles with area below MinTriangleArea,
+	 * plus triangles adjacent to an edge shorter than MinEdgeLength. These are the triangles that
+	 * RepairMeshDegenerateGeometry in DeleteOnly mode would delete with the same thresholds.
+	 * (Other repair modes collapse/simplify before deleting, so their deleted set can differ.)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetAllDegenerateTriangleIDs( UDynamicMesh* TargetMesh, FGeometryScriptIndexList& TriangleIDList, double MinTriangleArea = 0.001, double MinEdgeLength = 0.0001 );
+
+	/**
+	 * Returns an Index List of all bowtie Vertex IDs, i.e. vertices whose triangle one-ring is not a single connected fan.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetAllBowtieVertexIDs( UDynamicMesh* TargetMesh, FGeometryScriptIndexList& VertexIDList );
+
+	/**
+	 * Returns an Index List of all Vertex IDs that are bowties in the given UV Channel, i.e. vertices whose
+	 * UV elements do not connect their triangle one-ring into a single fan.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetAllUVBowtieVertexIDs( UDynamicMesh* TargetMesh, UPARAM(DisplayName = "UV Channel") int32 UVChannel, FGeometryScriptIndexList& VertexIDList, UPARAM(DisplayName = "Is Valid UV Channel") bool& bIsValidUVChannel );
+
+	/**
+	 * Returns an Index List of all topological boundary Edge IDs, i.e. edges with only one adjacent triangle.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetAllBoundaryEdgeIDs( UDynamicMesh* TargetMesh, FGeometryScriptIndexList& EdgeIDList );
+
+	/**
+	 * Returns an Index List of all Edge IDs that are seams in the Normals attribute layer.
+	 * Mesh boundary edges are always seams and are included, matching GetAllUVSeamEdges.
+	 * @param bHasNormals will be false on return if the mesh has no Normals layer, in which case the list is empty.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetAllNormalSeamEdgeIDs( UDynamicMesh* TargetMesh, FGeometryScriptIndexList& EdgeIDList, UPARAM(DisplayName = "Has Normals") bool& bHasNormals );
+
+	/**
+	 * Returns an Index List of all Edge IDs on boundaries between PolyGroups in the standard PolyGroup layer.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod, DisplayName = "Get All PolyGroup Boundary Edge IDs"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetAllPolygroupBoundaryEdgeIDs( UDynamicMesh* TargetMesh, FGeometryScriptIndexList& EdgeIDList );
+
+	/**
+	 * Returns an Index List of all Triangle IDs that have no UVs set in the given UV Channel.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetAllUnsetUVTriangleIDs( UDynamicMesh* TargetMesh, UPARAM(DisplayName = "UV Channel") int32 UVChannel, FGeometryScriptIndexList& TriangleIDList, UPARAM(DisplayName = "Is Valid UV Channel") bool& bIsValidUVChannel );
+
+	/**
+	 * Computes a summary of mesh-health information in a single pass: element counts, boundary edges,
+	 * bowtie vertices, degenerate triangles, PolyGroup boundaries, per-UV-Channel seams/bowties/unset
+	 * triangles, and Normal/Tangent seams. Seam edge counts include mesh boundary edges, which are
+	 * always seams. The counts match the corresponding GetAll...IDs query functions.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	GetMeshInspectionSummary( UDynamicMesh* TargetMesh, FGeometryScriptMeshInspectionSummary& Summary, double MinTriangleArea = 0.001, double MinEdgeLength = 0.0001 );
 
 };
 

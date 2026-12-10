@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -123,7 +124,7 @@ namespace UE::Mutable::Private
 		}
 	};
 
-	/** An image descriptor with information about missing data LODs and which images are needed to load to generate the image */
+	/** An image descriptor with information about missing data LODs, used to limit the generated LODs. */
 	struct FExtendedImageDesc : public FImageDesc
 	{
 		/** 
@@ -131,7 +132,6 @@ namespace UE::Mutable::Private
 		 * It is assumed that non available LODs are consecutive starting from the mip with higher resolution.
 		 **/
 		uint8 FirstLODAvailable = 0;
-		TArray<int32> ConstantImagesNeededToGenerate;
 	};
 
 	/** List of supported modes in generic image layering operations. */

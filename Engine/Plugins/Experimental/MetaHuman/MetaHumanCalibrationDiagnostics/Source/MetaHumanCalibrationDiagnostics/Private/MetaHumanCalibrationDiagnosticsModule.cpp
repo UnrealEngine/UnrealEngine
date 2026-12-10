@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Modules/ModuleManager.h"
 #include "CaptureData.h"
@@ -18,6 +19,7 @@
 #include "ToolMenus.h"
 
 #include "Style/MetaHumanCalibrationStyle.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCalibrationDiagnosticsModule"
 
@@ -31,6 +33,8 @@ public:
 
 	virtual void StartupModule() override
 	{
+		ToolsetRegistration.Emplace(UMetaHumanRobustFeatureMatcher::StaticClass());
+
 		RegisterTabSpawner();
 
 		UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UFootageCaptureData::StaticClass());
@@ -68,6 +72,8 @@ public:
 	virtual void ShutdownModule() override
 	{
 		FGlobalTabmanager::Get()->UnregisterTabSpawner(TabName);
+
+		ToolsetRegistration.Reset();
 	}
 
 private:
@@ -101,6 +107,8 @@ private:
 			Window->OnClose();
 		}
 	}
+
+	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
 };
 
 const FName FMetaHumanCalibrationDiagnosticsModule::TabName = TEXT("MetaHumanCalibrationDiagnostics");

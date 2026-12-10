@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DynamicMeshes/AvaShapeDynMeshBase.h"
 
@@ -1834,6 +1835,7 @@ void UAvaShapeDynamicMeshBase::PostEditChangeChainProperty(FPropertyChangedChain
 	};
 
 	static const FName MeshDatasName = GET_MEMBER_NAME_CHECKED(UAvaShapeDynamicMeshBase, MeshDatas);
+	static const FProperty* MeshDatasProperty = UAvaShapeDynamicMeshBase::StaticClass()->FindPropertyByName(MeshDatasName);
 
 	TArray<FName> PropertyNames = GetChainPropertyNames(PropertyChangedEvent);
 
@@ -1841,7 +1843,7 @@ void UAvaShapeDynamicMeshBase::PostEditChangeChainProperty(FPropertyChangedChain
 
 	if (MemberPropertyName == MeshDatasName)
 	{
-		const int32 MeshDatasIndex = PropertyChangedEvent.GetArrayIndex(MeshDatasName.ToString());
+		const int32 MeshDatasIndex = PropertyChangedEvent.GetArrayIndex(MeshDatasProperty);
 
 		const TArray<int32> MeshesIndexes = GetMeshesIndexes().Array();
 		if (!MeshesIndexes.IsValidIndex(MeshDatasIndex))

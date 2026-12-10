@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -185,6 +186,29 @@ private:
 	void PropertyArrayItemRemoved(const FPropertyChangedEvent& InPropertyChangedEvent);
 	void PropertyArrayCleared(const FPropertyChangedEvent& InPropertyChangedEvent);
 	void PropertyArrayItemMoved(const FPropertyChangedEvent& InPropertyChangedEvent);
+
+	/** Renames the pin of a binding after it, with the name made unique under InParentPin and written back to the binding. */
+	void SyncBindingPinName(UOptimusNodePin* InParentPin, FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin);
+	void SyncBindingPinDataType(const FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin);
+	void SyncBindingPinDataDomain(const FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin);
+
+	/** Renames the pin of a secondary input group after it, with the name made unique and written back to the group. Returns whether the pin was renamed. */
+	bool SyncInputGroupPinName(FOptimusSecondaryInputBindingsGroup& InGroup, UOptimusNodePin* InGroupPin);
+
+	/** Gives a new binding a unique name based on InName, a default data type and data domain, and adds its pin. */
+	void AddPinForNewBinding(
+		FOptimusParameterBinding& InBinding,
+		FName InName,
+		EOptimusNodePinDirection InDirection,
+		UOptimusNodePin* InBeforePin = nullptr,
+		UOptimusNodePin* InGroupPin = nullptr
+		);
+
+	/** Names the new secondary input group at InGroupIndex, and adds its grouping pin. */
+	void AddPinForNewInputGroup(int32 InGroupIndex);
+
+	/** The pin to insert the pin of the output binding at InBindingIndex before, or null to append it. */
+	UOptimusNodePin* GetBeforePinForOutputBinding(int32 InBindingIndex) const;
 #endif
 	
 	void UpdatePreamble();

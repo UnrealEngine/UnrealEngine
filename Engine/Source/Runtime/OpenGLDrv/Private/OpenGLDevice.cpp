@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	OpenGLDevice.cpp: OpenGL device RHI implementation.
@@ -1340,6 +1341,9 @@ void FOpenGLDynamicRHI::Init()
 
 	Profiler.Setup();
 
+	// Profiler validates timing capability, forward this to rest of engine.
+	GSupportsTimestampRenderQueries &= Profiler.bEnabled;
+
 	FHardwareInfo::RegisterHardwareInfo( NAME_RHI, TEXT( "OpenGL" ) );
 
 	FRenderResource::InitPreRHIResources();
@@ -1351,6 +1355,7 @@ void FOpenGLDynamicRHI::Shutdown()
 	check(IsInGameThread() && IsInRenderingThread()); // require that the render thread has been shut down
 
 	Profiler.Shutdown();
+	FOpenGLGPUFence::DrainActiveSyncs();
 	Cleanup();
 
 	FOpenGLRenderQuery::Cleanup();
@@ -1540,8 +1545,10 @@ void FOpenGLProfiler::Setup()
 
 void FOpenGLProfiler::Shutdown()
 {
-	// Drain the query readback queue
-	FOpenGLRenderQuery::PollQueryResults();
+	// Drain the query readback queue, blocking until all in-flight queries have results.
+	// PollQueryResults() is non-blocking and may leave queries pending if the GPU hasn't
+	// finished yet. At shutdown we must wait for all queries to finish.
+	FOpenGLRenderQuery::DrainActiveQueries();
 }
 
 void FOpenGLProfiler::EndFrame(FRHIEndFrameArgs const& Args)

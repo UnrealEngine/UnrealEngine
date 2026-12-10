@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tree/SCurveEditorTree.h"
 
@@ -379,22 +380,4 @@ void SCurveEditorTree::SetItemExpansionRecursive(FCurveEditorTreeItemID Model, b
 			}
 		}
 	}
-}
-
-FCurveEditorTreeItemID SCurveEditorTree::FindVisibleSelectionProxy(const FCurveEditorTreeItemID InItemID) const
-{
-	const FCurveEditorTree& CurveEditorTree = *CurveEditor->GetTree();
-
-	const FCurveEditorTreeItem* TreeItem = CurveEditorTree.FindItem(InItemID);
-	while (TreeItem)
-	{
-		if (IsItemVisible(TreeItem->GetID()))
-		{
-			return TreeItem->GetID();
-		}
-
-		TreeItem = CurveEditorTree.FindItem(TreeItem->GetParentID());
-	}
-
-	return FCurveEditorTreeItemID::Invalid();
 }

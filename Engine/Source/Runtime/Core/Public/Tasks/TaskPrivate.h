@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -92,6 +93,8 @@ namespace UE::Tasks
 	};
 
 	class FPipe;
+	class FManualPipe;
+	class FTickingPipe;
 
 	template<typename ResultType>
 	class TTask;
@@ -125,6 +128,11 @@ namespace UE::Tasks
 		class FTaskBase : private UE::FInheritedContextBase
 		{
 			UE_NONCOPYABLE(FTaskBase);
+
+			// FManualPipe drives task execution from a consumer-side pump (PumpUntilIdle / Pump)
+			// and needs access to protected execution primitives (TryExecuteTask) without going
+			// through the LowLevelTasks scheduler.
+			friend class UE::Tasks::FManualPipe;
 
 			// `ExecutionFlag` is set at the beginning of execution as the most significant bit of `NumLocks` and indicates a switch 
 			// of `NumLocks` from "execution prerequisites" (a number of uncompleted prerequisites that block task execution) to 
@@ -192,13 +200,13 @@ namespace UE::Tasks
 				CaptureInheritedContext();
 			}
 
-			virtual ~FTaskBase()
+			AUTORTFM_OVERRIDE_MAY_DISABLE virtual ~FTaskBase()
 			{
 				check(IsCompleted());
 				TaskTrace::Destroyed(GetTraceId());
 			}
 
-			virtual void ExecuteTask() = 0;
+			AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ExecuteTask() = 0;
 
 		public:
 			// returns true if it's valid to wait for the task completion.
@@ -586,14 +594,36 @@ public:
 						bool bFirstPipingAttempt = LocalNumLocks == 1;
 						if (bFirstPipingAttempt)
 						{
+							// TryPushIntoPipe registers `this` as a subsequent of the returned prev task, which opens a window for another thread to complete that prev
+							// task, drop `this`'s NumLocks to 0, schedule, execute and free `this` -- all before we return from this branch. Holding a temporary reference
+							// across the danger window prevents the storage from being recycled while we still need to touch `this`.
+							AddRef();
+
 							FTaskBase* PrevPipedTask = TryPushIntoPipe();
 							if (PrevPipedTask != nullptr) // the pipe is blocked
 							{
 								// the prev task in pipe's chain becomes this task's prerequisite, to enabled piped task retraction.
 								// its ref count already accounted for this ref. the ref will be released when the prereq is not needed anymore
 								Prerequisites.Push(PrevPipedTask);
+								
+								// Avoid a possible leak if we just pushed the prerequisite after the task had already been executed
+								if (Subsequents.IsClosed())
+								{
+									ReleasePrerequisites();
+								}
+
+								// TryUnlock candidate fix: matches AddRef above. May delete `this`.
+								Release();
+
+								// Use-after-free territory, do not touch any of the task's properties here.
 								return false;
 							}
+
+							// TryUnlock candidate fix: non-blocked path. We did not get registered as a subsequent of any prior task,
+							// so no other thread has a reason to drop our NumLocks to 0. Release the bracketing ref now (still safe
+							// because the task's self-ref is held until Close), then proceed with the normal dispatch which expects
+							// `this` to remain accessible.
+							Release();
 
 							NumLocks.store(0, std::memory_order_release); // release pipe's lock
 						}
@@ -648,7 +678,20 @@ public:
 				return true;
 			}
 
-			CORE_API void Schedule(bool& bWakeUpWorker);
+			// Dispatch this task to its execution destination. Default routes named-thread tasks
+			// to the TaskGraph and everything else to the LowLevelTasks scheduler. Subclasses can
+			// override to redirect dispatch (e.g. TManualPipeExecutableTask enqueues into the pipe's
+			// MpscQueue instead of going through the scheduler).
+			//
+			// SAFETY: only called from TryUnlock at sites where this thread is the last unlocker —
+			// FPipe-routed tasks have the pipe holding a ref after the pipe lock is released; non-piped
+			// tasks have no concurrent destroyer until Schedule returns. After Schedule, this is
+			// use-after-free territory; do not touch any of the task's properties.
+			//
+			// Inline so FTaskBase has no key function — otherwise RTTI-enabled consumers like
+			// USDUtilities emit an external typeinfo reference that Core's -fno-rtti TU can't satisfy.
+			virtual void Schedule(bool& bWakeUpWorker) { ScheduleImpl(bWakeUpWorker); }
+			CORE_API void ScheduleImpl(bool& bWakeUpWorker);
 
 			// is called when the task has no pending prerequisites. Returns the previous piped task if any
 			CORE_API FTaskBase* TryPushIntoPipe();

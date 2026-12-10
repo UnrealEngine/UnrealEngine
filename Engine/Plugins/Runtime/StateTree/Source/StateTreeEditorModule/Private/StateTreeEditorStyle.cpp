@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeEditorStyle.h"
 #include "Brushes/SlateBoxBrush.h"
@@ -483,6 +484,7 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 	{
 		Set("Colors.StateLinkingIn", FLinearColor::Yellow);
 		Set("Colors.StateLinkedOut", FLinearColor::Green);
+		Set("Colors.StateTransition", FLinearColor(UE::StateTree::Colors::Magenta));
 		Set("Colors.StateSelection", FLinearColor(FColor(236, 134, 39)));
 		Set("Colors.Diff.MissingFromTree1", FLinearColor(0.f, 1.f, 0.f, .7f));
 		Set("Colors.Diff.MissingFromTree2", FLinearColor(1.f, 0.f, 0.f, .7f));

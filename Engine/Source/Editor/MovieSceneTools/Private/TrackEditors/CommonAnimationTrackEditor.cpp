@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "TrackEditors/DefaultLinkedAnimTrackProvider.h"
@@ -113,6 +114,9 @@
 #include "Features/IModularFeatures.h"
 #include "IMovieSceneAnimSequenceBakeScope.h"
 #include "Misc/ScopeExit.h"
+#include "MovieScene.h"
+#include "MovieScenePossessable.h"
+#include "ObjectTools.h"
 
 #define LOCTEXT_NAMESPACE "FCommonAnimationTrackEditor"
 
@@ -137,12 +141,14 @@ public:
 		: _ExportOptions(nullptr)
 		, _WidgetWindow()
 		, _FullPath()
+		, _ShowMapSkeletalMotionToRoot(false)
 	{}
 
 	SLATE_ARGUMENT(UAnimSeqExportOption*, ExportOptions)
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, WidgetWindow)
 		SLATE_ARGUMENT(FText, FullPath)
-		SLATE_END_ARGS()
+		SLATE_ARGUMENT(bool, ShowMapSkeletalMotionToRoot)
+	SLATE_END_ARGS()
 
 public:
 	void Construct(const FArguments& InArgs);
@@ -290,6 +296,15 @@ void SAnimSequenceOptionsWindow::Construct(const FArguments& InArgs)
 	DetailsViewArgs.bAllowSearch = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+
+	const bool bShowMapSkeletalMotionToRoot = InArgs._ShowMapSkeletalMotionToRoot;
+	DetailsView->SetIsPropertyVisibleDelegate(
+		FIsPropertyVisible::CreateLambda([bShowMapSkeletalMotionToRoot](const FPropertyAndParent& InPropertyAndParent)
+			{
+				return bShowMapSkeletalMotionToRoot
+					|| InPropertyAndParent.Property.GetFName() != GET_MEMBER_NAME_CHECKED(UAnimSeqExportOption, bMapSkeletalMotionToRoot);
+			})
+	);
 
 	InspectorBox->SetContent(DetailsView->AsShared());
 
@@ -1905,40 +1920,24 @@ void FCommonAnimationTrackEditor::OnSequencerDataChanged(EMovieSceneDataChangeTy
 	}
 }
 
-bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*> NewAssets, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink)
+bool FCommonAnimationTrackEditor::BakeAndLinkAnimSequence(UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink, bool bBake, bool bShowExportOptionsWindow)
 {
 	bool bResult = false;
-	if (NewAssets.Num() > 0)
+	if (AnimSequence)
 	{
-		UAnimSequence* AnimSequence = Cast<UAnimSequence>(NewAssets[0]);
-		if (AnimSequence && GetSequencer().IsValid())
+		if (!bBake)
 		{
-			UObject* NewAsset = NewAssets[0];
-			TSharedPtr<SWindow> ParentWindow;
-			if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
+			// The link is stored on a level sequence, so there is nothing to link to for any other kind of sequence.
+			bResult = GetSequencer().IsValid() && Cast<ULevelSequence>(GetSequencer()->GetFocusedMovieSceneSequence()) != nullptr;
+			if (bResult)
 			{
-				IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-				ParentWindow = MainFrame.GetParentWindow();
+				// The bake path sets this too, and the link records it.
+				AnimSeqExportOption->CustomDisplayRate = GetSequencer()->GetFocusedDisplayRate();
 			}
-
-			TSharedRef<SWindow> Window = SNew(SWindow)
-				.Title(NSLOCTEXT("UnrealEd", "AnimSeqOpionsTitle", "Animation Sequence Options"))
-				.SizingRule(ESizingRule::UserSized)
-				.AutoCenter(EAutoCenter::PrimaryWorkArea)
-				.ClientSize(FVector2D(500, 445));
-
-			TSharedPtr<SAnimSequenceOptionsWindow> OptionWindow;
-			Window->SetContent
-			(
-				SAssignNew(OptionWindow, SAnimSequenceOptionsWindow)
-				.ExportOptions(AnimSeqExportOption)
-				.WidgetWindow(Window)
-				.FullPath(FText::FromString(NewAssets[0]->GetName()))
-			);
-
-			FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
-
-			if (OptionWindow->ShouldExport())
+		}
+		else if (GetSequencer().IsValid())
+		{
+			if (!bShowExportOptionsWindow || ShowAnimSequenceExportOptionsWindow(AnimSeqExportOption, FText::FromString(AnimSequence->GetName())))
 			{
 				TSharedPtr<ISequencer> ParentSequencer = GetSequencer();
 				UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
@@ -1981,6 +1980,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 				&& AnimSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
 			{
 				LevelSequence->Modify();
+				AnimSequence->Modify();
 				if (IInterface_AssetUserData* AnimAssetUserData = Cast< IInterface_AssetUserData >(AnimSequence))
 				{
 					UAnimSequenceLevelSequenceLink* AnimLevelLink = AnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
@@ -2013,6 +2013,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 								{
 									if (IInterface_AssetUserData* OtherAnimAssetUserData = Cast< IInterface_AssetUserData >(OtherAnimSequence))
 									{
+										OtherAnimSequence->Modify();
 										UAnimSequenceLevelSequenceLink* OtherAnimLevelLink = OtherAnimAssetUserData->GetAssetUserData< UAnimSequenceLevelSequenceLink >();
 										if (OtherAnimLevelLink)
 										{
@@ -2104,6 +2105,17 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 				}
 			}
 		}
+	}
+	return bResult;
+}
+
+bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*> NewAssets, USkeletalMeshComponent* SkelMeshComp, FGuid Binding, bool bCreateSoftLink)
+{
+	bool bResult = false;
+	if (NewAssets.Num() > 0)
+	{
+		bResult = BakeAndLinkAnimSequence(Cast<UAnimSequence>(NewAssets[0]), SkelMeshComp, Binding, bCreateSoftLink, true, true);
+
 		// if it contains error, warn them
 		if (bResult)
 		{
@@ -2144,6 +2156,28 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 	return bResult;
 }
 
+/**
+ * Suffix that names a linked anim sequence after the binding as Sequencer displays it, preceded by its parent binding
+ * for a component binding: "__Actor_AS" or "__Actor__Component_AS". Display names rather than object names keep the
+ * suffix matching the Sequencer tree, including for spawnables that are not currently spawned.
+ */
+static FString MakeLinkedAnimSequenceNameSuffix(UMovieScene& InMovieScene, const FGuid& InBinding)
+{
+	// A double underscore between the parts keeps them distinguishable from the single underscores display names often contain.
+	FString Suffix;
+	if (const FMovieScenePossessable* Possessable = InMovieScene.FindPossessable(InBinding))
+	{
+		if (Possessable->GetParent().IsValid())
+		{
+			Suffix = TEXT("__") + InMovieScene.GetObjectDisplayName(Possessable->GetParent()).ToString();
+		}
+	}
+	Suffix += TEXT("__") + InMovieScene.GetObjectDisplayName(InBinding).ToString() + TEXT("_AS");
+
+	// Display names are free text. CreateUniqueAssetName only strips invalid object name characters, which miss some that are invalid in package names.
+	return ObjectTools::SanitizeInvalidChars(Suffix, INVALID_LONGPACKAGE_CHARACTERS);
+}
+
 void FCommonAnimationTrackEditor::HandleCreateAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink)
 {
 	if (SkelMeshComp)
@@ -2157,10 +2191,24 @@ void FCommonAnimationTrackEditor::HandleCreateAnimationSequence(USkeletalMeshCom
 		{
 			Skels.Add(Skeleton);
 		}
-	
+
 		const bool bDoNotShowNameDialog = false;
 		const bool bAllowReplaceExisting = true;
-		AnimationEditorUtils::ExecuteNewAnimAsset<UAnimSequenceFactory, UAnimSequence>(Skels, FString("_Sequence"), FAnimAssetCreated::CreateSP(this, &FCommonAnimationTrackEditor::CreateAnimationSequence, SkelMeshComp, Binding, bCreateSoftLink), bDoNotShowNameDialog, bAllowReplaceExisting);
+		const FAnimAssetCreated OnAssetCreated = FAnimAssetCreated::CreateSP(this, &FCommonAnimationTrackEditor::CreateAnimationSequence, SkelMeshComp, Binding, bCreateSoftLink);
+
+		const TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+		ULevelSequence* LevelSequence = SequencerPtr.IsValid() ? Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence()) : nullptr;
+		UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
+		if (bCreateSoftLink && MovieScene)
+		{
+			// The level sequence owns the link, so the name and the folder proposed when no folder was used yet this session derive from it.
+			const FString Suffix = MakeLinkedAnimSequenceNameSuffix(*MovieScene, Binding);
+			AnimationEditorUtils::CreateAnimationAssets(Skels, UAnimSequence::StaticClass(), Suffix, OnAssetCreated, LevelSequence, bDoNotShowNameDialog, bAllowReplaceExisting);
+		}
+		else
+		{
+			AnimationEditorUtils::ExecuteNewAnimAsset<UAnimSequenceFactory, UAnimSequence>(Skels, FString("_Sequence"), OnAssetCreated, bDoNotShowNameDialog, bAllowReplaceExisting);
+		}
 	}
 }
 
@@ -2241,9 +2289,17 @@ UMovieSceneSkeletalAnimationTrack* FCommonAnimationTrackEditor::FindEmptyAnimati
 	return nullptr;
 }
 
-void FCommonAnimationTrackEditor::CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink)
+bool FCommonAnimationTrackEditor::CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink, UAnimSequence* InExistingAnimSequence)
 {
+	if (InExistingAnimSequence)
+	{
+		// Intentionally not baked here: a supplied anim sequence is only linked, like a freshly created one the auto-bake
+		// queued by ConfigureAutoBake fills it in when the linked track is toggled to.
+		return BakeAndLinkAnimSequence(InExistingAnimSequence, SkelMeshComp, Binding, bCreateSoftLink, false, false);
+	}
+
 	HandleCreateAnimationSequence(SkelMeshComp, Skeleton, Binding, bCreateSoftLink);
+	return true;
 }
 
 TArray<FLevelSequenceAnimSequenceLinkItem*> FCommonAnimationTrackEditor::GetLinkedAnimSequences(const TWeakPtr<ISequencer>& InSequencer, FGuid Binding)
@@ -2335,7 +2391,7 @@ namespace
 }
 
 UMovieSceneTrack* FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(
-	const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID)
+	const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, UAnimSequence* InExistingAnimSequence)
 {
 	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr.IsValid())
@@ -2351,6 +2407,10 @@ UMovieSceneTrack* FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(
 	if (!RealTrackEditor.IsValid())
 	{
 		return nullptr;
+	}
+	if (InExistingAnimSequence)
+	{
+		return Provider->GetOrCreateLinkedAnimTrackForAnimSequence(InSequencer, BindingID, *RealTrackEditor, InExistingAnimSequence);
 	}
 	return Provider->GetOrCreateLinkedAnimTrack(InSequencer, BindingID, *RealTrackEditor);
 }
@@ -2389,17 +2449,27 @@ UMovieSceneTrack* FCommonAnimationTrackEditor::GetLinkedAnimTrack(FGuid Binding,
 	return nullptr;
 }
 
-void FCommonAnimationTrackEditor::ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings)
+void FCommonAnimationTrackEditor::ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings, const TArray<UAnimSequence*>& InAnimSequences)
 {
 	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr.IsValid())
 	{
 		return;
 	}
-	FScopedTransaction MatchSection(LOCTEXT("StartAutoBake_Transaction", "Set Up LinkedAutoBakes"));
-	for (FGuid& Binding : Bindings)
+	if (!InAnimSequences.IsEmpty() && !ensureMsgf(InAnimSequences.Num() == Bindings.Num(), TEXT("ConfigureAutoBake needs one anim sequence per binding")))
 	{
-		FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(SequencerPtr, Binding);
+		return;
+	}
+	FScopedTransaction MatchSection(LOCTEXT("StartAutoBake_Transaction", "Set Up LinkedAutoBakes"));
+	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
+	{
+		const FGuid& Binding = Bindings[BindingIndex];
+		UAnimSequence* SuppliedAnimSequence = InAnimSequences.IsValidIndex(BindingIndex) ? InAnimSequences[BindingIndex] : nullptr;
+		if (!InAnimSequences.IsEmpty() && !SuppliedAnimSequence)
+		{
+			continue;
+		}
+		FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(SequencerPtr, Binding, SuppliedAnimSequence);
 		ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
 		if (LevelSequence && LevelSequence->GetMovieScene() && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
 		{
@@ -3286,6 +3356,41 @@ FReply FCommonAnimationTrackEditor::OnDrop(const FDragDropEvent& DragDropEvent, 
 	FMovieSceneTrackEditor::EndKeying();
 
 	return bAnyDropped ? FReply::Handled() : FReply::Unhandled();
+}
+
+bool FCommonAnimationTrackEditor::ShowAnimSequenceExportOptionsWindow(UAnimSeqExportOption* const InExportOptions
+	, const FText& InFullPath
+	, const bool bInShowMapSkeletalMotionToRoot)
+{
+	if (!InExportOptions)
+	{
+		return false;
+	}
+
+	TSharedPtr<SWindow> ParentWindow;
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("MainFrame")))
+	{
+		IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+		ParentWindow = MainFrame.GetParentWindow();
+	}
+
+	const TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(LOCTEXT("AnimSequenceOptionsTitle", "Animation Sequence Options"))
+		.SizingRule(ESizingRule::UserSized)
+		.AutoCenter(EAutoCenter::PrimaryWorkArea)
+		.ClientSize(FVector2D(500, 445));
+
+	const TSharedRef<SAnimSequenceOptionsWindow> OptionWindow = SNew(SAnimSequenceOptionsWindow)
+		.ExportOptions(InExportOptions)
+		.WidgetWindow(Window)
+		.FullPath(InFullPath)
+		.ShowMapSkeletalMotionToRoot(bInShowMapSkeletalMotionToRoot);
+
+	Window->SetContent(OptionWindow);
+
+	FSlateApplication::Get().AddModalWindow(Window, ParentWindow);
+
+	return OptionWindow->ShouldExport();
 }
 
 } // namespace UE::Sequencer

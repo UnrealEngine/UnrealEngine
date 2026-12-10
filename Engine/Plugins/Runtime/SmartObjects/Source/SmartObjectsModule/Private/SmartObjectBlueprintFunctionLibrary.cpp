@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SmartObjectBlueprintFunctionLibrary.h"
 #include "Engine/Engine.h"
@@ -10,6 +11,8 @@
 #include "BehaviorTree/BTFunctionLibrary.h"
 #include "Types/TargetingSystemTypes.h"
 #include "Annotations/SmartObjectSlotEntranceAnnotation.h"
+#include "EnvironmentQuery/EnvQueryInstanceBlueprintWrapper.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectBlueprintFunctionLibrary)
 
@@ -300,6 +303,61 @@ FSmartObjectClaimHandle USmartObjectBlueprintFunctionLibrary::GetBlackboardValue
 {
 	UBlackboardComponent* BlackboardComp = UBTFunctionLibrary::GetOwnersBlackboard(NodeOwner);
 	return BlackboardComp ? BlackboardComp->GetValue<UBlackboardKeyType_SOClaimHandle>(Key.SelectedKeyName) : FSmartObjectClaimHandle::InvalidHandle;
+}
+
+TArray<FSmartObjectSlotEQSItem> USmartObjectBlueprintFunctionLibrary::GetEnvironmentQueryResultAsSmartObjectSlots(const UEnvQueryInstanceBlueprintWrapper* QueryInstance)
+{
+	TArray<FSmartObjectSlotEQSItem> Slots;
+
+	const auto RaiseScriptError = [](const FString& Message)
+	{
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+		}
+		else
+		{
+			FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+		}
+	};
+
+	if (QueryInstance == nullptr)
+	{
+		RaiseScriptError(TEXT("GetEnvironmentQueryResultAsSmartObjectSlots needs a query instance (the wrapper returned by RunEQSQuery), not None"));
+		return Slots;
+	}
+
+	const FEnvQueryResult* QueryResult = QueryInstance->GetQueryResult();
+	if (QueryResult == nullptr && QueryInstance->GetQueryInstance() && QueryInstance->GetQueryInstance()->IsFinished())
+	{
+		// Removed without notification (e.g. SilentlyRemoveAllQueriesByQuerier): finished without results.
+		return Slots;
+	}
+	if (QueryResult == nullptr)
+	{
+		RaiseScriptError(FString::Printf(TEXT("%s has not finished yet; check IsQueryFinished before reading its results"), *QueryInstance->GetName()));
+		return Slots;
+	}
+
+	if (QueryResult->GetRawStatus() != EEnvQueryStatus::Success)
+	{
+		return Slots;
+	}
+
+	if (QueryResult->ItemType == nullptr || !QueryResult->ItemType->IsChildOf(UEnvQueryItemType_SmartObject::StaticClass()))
+	{
+		RaiseScriptError(FString::Printf(TEXT("%s produced %s items, not Smart Object slots; its option needs the Smart Objects generator"),
+			*QueryInstance->GetName(), *GetNameSafe(QueryResult->ItemType.Get())));
+		return Slots;
+	}
+
+	const int32 NumItems = QueryInstance->GetRunMode() == EEnvQueryRunMode::AllMatching ? QueryResult->Items.Num() : FMath::Min(1, QueryResult->Items.Num());
+	Slots.Reserve(NumItems);
+	for (int32 ItemIndex = 0; ItemIndex < NumItems; ++ItemIndex)
+	{
+		Slots.Add(UEnvQueryItemType_SmartObject::GetValue(QueryResult->RawData.GetData() + QueryResult->Items[ItemIndex].DataOffset));
+	}
+	return Slots;
 }
 
 int32 USmartObjectBlueprintFunctionLibrary::GetNumSlotEntrances(const USmartObjectDefinition* Definition, const int32 SlotIndex)

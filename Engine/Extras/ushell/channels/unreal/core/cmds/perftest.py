@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 from enum import Enum
 from pathlib import Path
@@ -188,6 +189,12 @@ class PerfTestBaseCmd(unrealcmd.Cmd):
         test_id = f"{project.get_name()}-{subtest.name.lower()}-autoperftest-ushell"
         test_id = test_id if self.args.testid == "" else self.args.testid
 
+        # Use the same device workspace as .run unless one was given explicitly.
+        sandbox = None
+        get_workspace_name = getattr(platform, "get_workspace_name", None)
+        if get_workspace_name and not any(x.lower().startswith("-sandbox=") for x in self.args.uatargs):
+            sandbox = get_workspace_name()
+
         if not target:
             self.print_error(f"'{project.get_name()}' does not appear to have a '{self.args.target}' target")
             return PerfTestResult.ERROR
@@ -228,6 +235,7 @@ class PerfTestBaseCmd(unrealcmd.Cmd):
             "-AutomatedPerfTest.DoCSVProfiler",
             "-AutomatedPerfTest.TraceChannels=default,screenshot,stats",
             "-AutomatedPerfTest.DoFPSChart" if fps_chart else None,
+            f"-sandbox={sandbox}" if sandbox else None,
             f"-resX={resx}",
             f"-resY={resy}",
             "-LocalReports",

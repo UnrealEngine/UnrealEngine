@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TakeRecorderSourceHelpers.h"
 #include "TakeRecorderSource.h"
@@ -151,6 +152,61 @@ void ProcessRecordedTimes(
 	)
 {
 	return UE::TakesCore::ProcessRecordedTimes(InSequence, TakeTrack, FrameRange, RecordedTimes);
+}
+
+UTakeRecorderSource* FindMatchingSourceForActor(const UTakeRecorderSources* InSources, AActor* ForActor)
+{
+	if (InSources == nullptr || ForActor == nullptr)
+	{
+		return nullptr;
+	}
+
+#if WITH_EDITOR
+	// Look through the sources and see if one actor matches the incoming one either from editor or PIE world.
+	// Cache InputActor comparison data
+	const bool bIsAlreadyPIEActor = ForActor->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor);
+	const AActor* InputActorEditor = EditorUtilities::GetEditorWorldCounterpartActor(ForActor);
+	const AActor* InputActorPIE = EditorUtilities::GetSimWorldCounterpartActor(ForActor);
+#endif // WITH_EDITOR
+
+	TArray<UTakeRecorderSource*> SourceArray = InSources->GetSourcesCopy();
+	for (UTakeRecorderSource* CurrentSource : SourceArray)
+	{
+		UTakeRecorderActorSource* CurrentActorSource = Cast<UTakeRecorderActorSource>(CurrentSource);
+		if (CurrentActorSource != nullptr)
+		{
+			AActor* CurrentActor = CurrentActorSource->Target.Get();
+			if (CurrentActor == nullptr)
+			{
+				continue;
+			}
+
+			if (ForActor == CurrentActor)
+			{
+				return CurrentActorSource;
+			}
+		#if WITH_EDITOR
+			else
+			{
+				if (bIsAlreadyPIEActor)
+				{
+					// The input actor is from PIE -> Bring it into Editor world and compare.
+					if (InputActorEditor == CurrentActor)
+					{
+						return CurrentActorSource;
+					}
+				}
+				// The input actor is from Editor -> Bring it into PIE world and compare.
+				else if (InputActorPIE == CurrentActor)
+				{
+					return CurrentActorSource;
+				}
+			}
+		#endif // WITH_EDITOR
+		}
+	}
+
+	return nullptr;
 }
 
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AutomationScreenshotOptions.h"
@@ -10,6 +11,7 @@
 #include "Misc/AutomationTest.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ObjectMacros.h"
+#include "RHIDefinitions.h"
 #include "AutomationBlueprintFunctionLibrary.generated.h"
 
 #define UE_API FUNCTIONALTESTING_API
@@ -303,6 +305,9 @@ private:
 	FConsoleVariableSwapperTempl<int32> DynamicResTestScreenPercentage;
 	FConsoleVariableSwapperTempl<int32> DynamicResOperationMode;
 	FConsoleVariableSwapperTempl<float> SecondaryScreenPercentage;
+#if RHI_RAYTRACING
+	FConsoleVariableSwapperTempl<int32> RayTracingNonBlockingPipelineCreation;
+#endif
 
 	TWeakObjectPtr<UWorld> WorldPtr;
 	TSharedPtr< class FAutomationViewExtension, ESPMode::ThreadSafe > AutomationViewExtension;

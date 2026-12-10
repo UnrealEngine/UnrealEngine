@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 
 namespace UnrealBuildTool
 {
@@ -42,19 +42,19 @@ namespace UnrealBuildTool
 
 			// Read the actions file
 			List<LinkedAction> Actions;
-			using (GlobalTracer.Instance.BuildSpan("ActionGraph.ReadActions()").StartActive())
+			using (UbtTracer.StartActiveSpan("ActionGraph.ReadActions()"))
 			{
 				Actions = ActionGraph.ImportJson(ActionsFile!).ConvertAll(x => new LinkedAction(x, null));
 			}
 
 			// Link the action graph
-			using (GlobalTracer.Instance.BuildSpan("ActionGraph.Link()").StartActive())
+			using (UbtTracer.StartActiveSpan("ActionGraph.Link()"))
 			{
 				ActionGraph.Link(Actions, Logger);
 			}
 
 			// Execute the actions
-			using (GlobalTracer.Instance.BuildSpan("ActionGraph.ExecuteActions()").StartActive())
+			using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()"))
 			{
 				List<TargetDescriptor> TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
 				ActionGraph.CreateDirectoriesForProducedItems(Actions);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SAssetView.h"
 
@@ -379,6 +380,9 @@ public:
 
 	~FAssetViewItemCollection()
 	{
+		// The async filter tasks capture a raw pointer to this collection, so drain the chain before members are destroyed
+		AbortTextFiltering();
+
 		IPluginManager::Get().OnPluginEdited().RemoveAll(this);
 	}
 
@@ -1088,7 +1092,9 @@ bool FAssetViewItemCollection::PerformPriorityFiltering(FAssetViewFrontendFilter
 		if (!bAllItemsPassedTextFilter)
 		{
 			check(CompiledTextFilter.IsValid());
-			// TODO: Is it possible we get a very large update from the backend for items which have already been filtered? So should we launch tasks to do this? 
+			// PassesFilter mutates the filter's scratch state while async tasks may concurrently copy it in CloneForThreading, so filter with a clone here too
+			FCompiledAssetTextFilter LocalTextFilter = CompiledTextFilter->CloneForThreading();
+			// TODO: Is it possible we get a very large update from the backend for items which have already been filtered? So should we launch tasks to do this?
 			for (int32 Index : ItemsPendingPriorityFilter)
 			{
 				if (FilterState[Index].Removed)
@@ -1097,8 +1103,8 @@ bool FAssetViewItemCollection::PerformPriorityFiltering(FAssetViewFrontendFilter
 				}
 
 				bool bPassed = bCompiledTextFilterRequiresVersePaths ?
-					CompiledTextFilter->PassesFilter(Items[Index]->GetItem(), Items[Index]->GetVersePathTextForTextFiltering().ToString()) :
-					CompiledTextFilter->PassesFilter(Items[Index]->GetItem());
+					LocalTextFilter.PassesFilter(Items[Index]->GetItem(), Items[Index]->GetVersePathTextForTextFiltering().ToString()) :
+					LocalTextFilter.PassesFilter(Items[Index]->GetItem());
 				FilterState[Index].PassedTextFilter = bPassed;
 			}
 		}
@@ -5874,7 +5880,21 @@ bool SAssetView::AssetVerifyRenameCommit(const TSharedPtr<FAssetViewItem>& Item,
 
 void SAssetView::AssetRenameBegin(const TSharedPtr<FAssetViewItem>& Item, const FString& NewName, const FSlateRect& MessageAnchor)
 {
-	check(!RenamingAsset.IsValid());
+	// The inline editor raises OnBeginTextEdit every time it receives keyboard focus, not once per rename.
+	if (const TSharedPtr<FAssetViewItem> CurrentRenamingAsset = RenamingAsset.Pin())
+	{
+		if (CurrentRenamingAsset == Item)
+		{
+			return;
+		}
+
+		// The previous rename was never committed or canceled. Close it instead of leaving two editors open.
+		ensureMsgf(false, TEXT("Renaming '%s' while the rename of '%s' is still open. Canceling the previous rename."),
+			*Item->GetItem().GetItemName().ToString(),
+			*CurrentRenamingAsset->GetItem().GetItemName().ToString());
+		CancelPendingRename();
+	}
+
 	RenamingAsset = Item;
 
 	OnInteractDuringFiltering();

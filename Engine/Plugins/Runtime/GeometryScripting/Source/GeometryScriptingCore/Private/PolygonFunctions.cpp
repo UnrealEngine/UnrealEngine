@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/PolygonFunctions.h"
 
@@ -495,7 +496,8 @@ namespace
 		case EGeometryScriptPolyOffsetJoinType::Miter:
 			return EPolygonOffsetJoinType::Miter;
 		default:
-			checkNoEntry();
+			// Out-of-range enum byte (possible from C++/script callers); fall back to Square
+			ensureMsgf(false, TEXT("ConvertJoinTypeEnum: unknown join type %d"), (int32)GeometryScriptJoinType);
 		}
 		return EPolygonOffsetJoinType::Square;
 	}
@@ -513,7 +515,8 @@ namespace
 		case EGeometryScriptPathOffsetEndType::Round:
 			return EPolygonOffsetEndType::Round;
 		default:
-			checkNoEntry();
+			// Out-of-range enum byte (possible from C++/script callers); fall back to Square
+			ensureMsgf(false, TEXT("ConvertEndTypeEnum: unknown end type %d"), (int32)GeometryScriptEndType);
 		}
 		return EPolygonOffsetEndType::Square;
 	}

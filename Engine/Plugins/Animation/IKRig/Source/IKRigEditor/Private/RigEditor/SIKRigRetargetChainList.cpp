@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigEditor/SIKRigRetargetChainList.h"
 
@@ -55,6 +56,12 @@ void SIKRigRetargetChainRow::Construct(
 	const TArray<UIKRigEffectorGoal*>& AssetGoals =  IKRigAsset->GetGoalArray();
 	for (const UIKRigEffectorGoal* Goal : AssetGoals)
 	{
+		// an undo can leave a goal entry that garbage collection then nulls
+		if (!Goal)
+		{
+			continue;
+		}
+
 		GoalOptions.Add(MakeShareable(new FString(Goal->GoalName.ToString())));
 	}
 
@@ -854,8 +861,9 @@ void SIKRigRetargetChainList::MirrorSelectedChains() const
 				{
 					AssetController->ConnectGoalToSolver(GoalOnNewChain->GoalName, SolverIndex);
 				}
-				else
+				else if (AssetController->IsGoalConnectedToSolver(GoalOnNewChain->GoalName, SolverIndex))
 				{
+					// only a connected goal can be disconnected; the controller refuses the others as a script error
 					AssetController->DisconnectGoalFromSolver(GoalOnNewChain->GoalName, SolverIndex);
 				}
 			}

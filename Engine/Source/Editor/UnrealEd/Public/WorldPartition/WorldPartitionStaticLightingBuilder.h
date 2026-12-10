@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,6 +41,8 @@ protected:
 
 	bool ValidateParams() const;
 	bool ShouldRunStep(const EWPStaticLightingBuildStep BuildStep) const;
+	/** Whether a requested step needs the cells of the world, which only deleting the static lighting data and submitting don't. */
+	bool ShouldRunStepNeedingCells() const;
 	
 	bool Run(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper);
 	bool RunForVLM(UWorld* World, const FCellInfo& InCellInfo, FPackageSourceControlHelper& PackageHelper);
@@ -55,6 +58,7 @@ private:
 	class UWorldPartition* WorldPartition = nullptr;
 	TUniquePtr<FSourceControlHelper> SourceControlHelper;
 	FStaticLightingDescriptors Descriptors;
+	bool bDescriptorsInitialized = false;
 	 
 	// Options --
 	EWPStaticLightingBuildStep BuildOptions;

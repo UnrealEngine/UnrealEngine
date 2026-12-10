@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,7 @@
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/PushModel/PushModelMacros.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorMacros.h"
+#include "Templates/SubclassOf.h"
 #include "ReplicatedTestObject.generated.h"
 
 class UReplicatedTestObjectFactory;
@@ -626,6 +628,28 @@ private:
 
 	UPROPERTY(Transient, Replicated)
 	int32 IntB;
+
+public:
+	// Network data only for test
+	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
+
+/**
+ * Test class for class reference replication (UClass* and TSubclassOf)
+ */
+UCLASS()
+class UTestReplicatedIrisObjectWithClassReference : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
+
+	UPROPERTY(Transient, Replicated)
+	TObjectPtr<UClass> RawClassRef;
+
+	UPROPERTY(Transient, Replicated)
+	TSubclassOf<UReplicatedTestObject> TypedClassRef;
 
 public:
 	// Network data only for test

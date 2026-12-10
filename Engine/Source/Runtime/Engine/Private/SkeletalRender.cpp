@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SkeletalRender.cpp: Skeletal mesh skinning/rendering code.
@@ -15,6 +16,7 @@
 #include "Engine/RendererSettings.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "SkinningSceneExtensionProxy.h"
+#include "Components/SkinnedMeshComponent.h"
 
 /*-----------------------------------------------------------------------------
 Globals
@@ -480,7 +482,11 @@ void UpdateRefToLocalMatricesInner(
 				if (ComponentTransform.IsValidIndex(LeaderBoneIndex) && (!bCheckForValidMeshPoseOnLeader || LeaderValidMeshPoseTransforms[LeaderBoneIndex]))
 				{
 					const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
+#if !UE_BUILD_SHIPPING
+					bool bNeedToHideBone = !GSkinnedMeshForceShowHiddenBones && BoneVisibilityStates[LeaderBoneIndex] != BVS_Visible;
+#else
 					bool bNeedToHideBone = BoneVisibilityStates[LeaderBoneIndex] != BVS_Visible;
+#endif
 					if (bNeedToHideBone && ParentIndex != INDEX_NONE)
 					{
 						SetValidReferenceToLocal(ThisBoneIndex, ReferenceToLocal[ParentIndex].ApplyScale(0.f));
@@ -513,7 +519,11 @@ void UpdateRefToLocalMatricesInner(
 					{
 						// If we can't find this bone in the parent, we just use the reference pose.
 						const int32 ParentIndex = RefSkeleton.GetParentIndex(ThisBoneIndex);
+#if !UE_BUILD_SHIPPING
+						bool bNeedToHideBone = !GSkinnedMeshForceShowHiddenBones && BoneVisibilityStates[ThisBoneIndex] != BVS_Visible;
+#else
 						bool bNeedToHideBone = BoneVisibilityStates[ThisBoneIndex] != BVS_Visible;
+#endif
 						if (bNeedToHideBone && ParentIndex != INDEX_NONE)
 						{
 							SetValidReferenceToLocal(ThisBoneIndex, ReferenceToLocal[ParentIndex].ApplyScale(0.f));

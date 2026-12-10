@@ -1,10 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "CoreMinimal.h"
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
+
+#include "CoreTypes.h"
 #include "Common/PagedArray.h"
 #include "Misc/AutomationTest.h"
+
 #include "TraceServices/Containers/SlabAllocator.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPagedArrayFilteringTest, "System.Insights.Analysis.PagedArrayFiltering", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+namespace UE::Insights::Automation
+{
+
+FString GetTraceServicesUnitTestBaseName()
+{
+	return FString(TEXT("UnrealInsights.UnitTest.TraceServices."));
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPagedArrayFilteringTest, GetTraceServicesUnitTestBaseName() + TEXT("PagedArrayFiltering"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 
 bool operator!=(const FInt32Interval& lhs, const FInt32Interval& rhs)
 {
@@ -80,3 +91,5 @@ bool FPagedArrayFilteringTest::RunTest(const FString& Parameters)
 
 	return !HasAnyErrors();
 }
+
+} // namespace UE::Insights::Automation

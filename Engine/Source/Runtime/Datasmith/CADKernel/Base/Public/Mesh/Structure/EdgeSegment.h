@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Core/Types.h"
@@ -8,6 +9,7 @@
 #include "Math/Boundary.h"
 #include "Math/Point.h"
 #include "Math/SlopeUtils.h"
+#include <limits>
 
 namespace UE::CADKernel
 {
@@ -75,7 +77,7 @@ public:
 		PreviousSegment = nullptr;
 		ClosedSegment = nullptr;
 
-		SquareDistanceToClosedSegment = HUGE_VAL;
+		SquareDistanceToClosedSegment = std::numeric_limits<double>::infinity();
 		Length = FVector2d::Distance(USSPoints[ELimit::Start], USSPoints[ELimit::End]);
 
 		Id = ++LastId;
@@ -242,7 +244,7 @@ public:
 			ClosedSegment->ClosedSegment = nullptr;
 		}
 		ClosedSegment = nullptr;
-		SquareDistanceToClosedSegment = HUGE_VAL;
+		SquareDistanceToClosedSegment = std::numeric_limits<double>::infinity();
 	}
 
 	void SetCloseSegment(FEdgeSegment* InSegmentA, double InDistance)

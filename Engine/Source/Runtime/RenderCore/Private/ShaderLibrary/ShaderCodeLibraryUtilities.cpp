@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderCodeLibraryUtilities.cpp: Shared utility functions for the shader code library
@@ -213,7 +214,13 @@ namespace UE::ShaderLibrary::Private
 
 	bool ShouldLookForLooseCookedChunks()
 	{
+#if PLATFORM_STAGES_LOOSE_SHADER_LIBRARIES
+		// The stage keeps some shader libraries outside the containers (HAL/Platform.h): a library the containers do not hold
+		// is opened as a loose file (FShaderLibraryInstance::Create tries the IoStore library first)
+		return true;
+#else
 		return IsRunningWithZenStore() || !IsRunningWithIoStore();
+#endif
 	}
 
 } // UE::ShaderLibrary::Private

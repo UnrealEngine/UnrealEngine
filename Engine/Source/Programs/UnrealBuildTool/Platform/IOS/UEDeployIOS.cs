@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -198,13 +199,7 @@ namespace UnrealBuildTool
 			switch (MinVersion)
 			{
 				case "":
-				case "IOS_15":
 				case "IOS_Minimum":
-					MinVersionToReturn = "15.0";
-					break;
-				case "IOS_16":
-					MinVersionToReturn = "16.0";
-					break;
 				case "IOS_17":
 					MinVersionToReturn = "17.0";
 					break;
@@ -215,7 +210,7 @@ namespace UnrealBuildTool
 					MinVersionToReturn = "26.0";
 					break;
 				default:
-					MinVersionToReturn = "15.0";
+					MinVersionToReturn = "17.0";
 					Logger.LogInformation("MinimumiOSVersion {MinVersion} specified in ini file is no longer supported, defaulting to {MinVersionToReturn}", MinVersion, MinVersionToReturn);
 					break;
 			}
@@ -286,8 +281,11 @@ namespace UnrealBuildTool
 			// Add background fetch as background mode
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bool bBackgroundFetch);
 
-			// UIScene lifecycle adoption. Must match the UE_IOS_SCENE_LIFECYCLE compile define.
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle", out bool bUseSceneBasedLifecycle);
+			// bEnableSplitView reaches iPadOS 15-26 as UIRequiresFullScreen~ipad, which opts the iPad app out of Split View. The key
+			// is iPad only because iOS 27 ignores it and logs a system warning for it: iPhones, where it never applied, are spared
+			// the warning, and iPads on 27 log it until the minimum iOS version reaches 27. The runtime gets the setting as
+			// UERequiresFullScreen, where it drives UISceneSizeRestrictions and prefersInterfaceOrientationLocked.
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSplitView", out bool bEnableSplitView);
 
 			// Get any Location Services permission descriptions added
 			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription", out string LocationAlwaysUsageDescription);
@@ -333,8 +331,21 @@ namespace UnrealBuildTool
 			Text.AppendLine("\t<key>CFBundleDisplayName</key>");
 			Text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(BundleDisplayName, ProjectName)));
 
-			Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
-			Text.AppendLine("\t<true/>");
+			if (bSupportsIPad)
+			{
+				Text.AppendLine("\t<key>UIRequiresFullScreen~ipad</key>");
+				Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
+			}
+			if (bSupportsIPhone)
+			{
+				Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
+				Text.AppendLine("\t<true/>");
+
+			}
+			Text.AppendLine("\t<key>UIRequiresFullScreenIgnoredStartingWithVersion</key>");
+			Text.AppendLine("\t<string>27.0</string>");
+			Text.AppendLine("\t<key>UERequiresFullScreen</key>");
+			Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
 
 			Text.AppendLine("\t<key>UIViewControllerBasedStatusBarAppearance</key>");
 			Text.AppendLine("\t<false/>");
@@ -438,28 +449,25 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// UIScene lifecycle manifest. UIKit only routes scene callbacks when this key is present.
+			// UIScene lifecycle manifest (TN3187). UIKit only routes scene callbacks to IOSSceneDelegate when this key is present.
 			// Single-window only - UIApplicationSupportsMultipleScenes stays false.
-			if (bUseSceneBasedLifecycle)
-			{
-				Text.AppendLine("\t<key>UIApplicationSceneManifest</key>");
-				Text.AppendLine("\t<dict>");
-				Text.AppendLine("\t\t<key>UIApplicationSupportsMultipleScenes</key>");
-				Text.AppendLine("\t\t<false/>");
-				Text.AppendLine("\t\t<key>UISceneConfigurations</key>");
-				Text.AppendLine("\t\t<dict>");
-				Text.AppendLine("\t\t\t<key>UIWindowSceneSessionRoleApplication</key>");
-				Text.AppendLine("\t\t\t<array>");
-				Text.AppendLine("\t\t\t\t<dict>");
-				Text.AppendLine("\t\t\t\t\t<key>UISceneConfigurationName</key>");
-				Text.AppendLine("\t\t\t\t\t<string>Default Configuration</string>");
-				Text.AppendLine("\t\t\t\t\t<key>UISceneDelegateClassName</key>");
-				Text.AppendLine("\t\t\t\t\t<string>IOSSceneDelegate</string>");
-				Text.AppendLine("\t\t\t\t</dict>");
-				Text.AppendLine("\t\t\t</array>");
-				Text.AppendLine("\t\t</dict>");
-				Text.AppendLine("\t</dict>");
-			}
+			Text.AppendLine("\t<key>UIApplicationSceneManifest</key>");
+			Text.AppendLine("\t<dict>");
+			Text.AppendLine("\t\t<key>UIApplicationSupportsMultipleScenes</key>");
+			Text.AppendLine("\t\t<false/>");
+			Text.AppendLine("\t\t<key>UISceneConfigurations</key>");
+			Text.AppendLine("\t\t<dict>");
+			Text.AppendLine("\t\t\t<key>UIWindowSceneSessionRoleApplication</key>");
+			Text.AppendLine("\t\t\t<array>");
+			Text.AppendLine("\t\t\t\t<dict>");
+			Text.AppendLine("\t\t\t\t\t<key>UISceneConfigurationName</key>");
+			Text.AppendLine("\t\t\t\t\t<string>Default Configuration</string>");
+			Text.AppendLine("\t\t\t\t\t<key>UISceneDelegateClassName</key>");
+			Text.AppendLine("\t\t\t\t\t<string>IOSSceneDelegate</string>");
+			Text.AppendLine("\t\t\t\t</dict>");
+			Text.AppendLine("\t\t\t</array>");
+			Text.AppendLine("\t\t</dict>");
+			Text.AppendLine("\t</dict>");
 
 			// Add remote-notifications as background mode
 			if (bRemoteNotificationsSupported || bBackgroundFetch || bBackgroundAudioSupported)

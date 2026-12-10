@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VisualLogger/VisualLoggerBinaryFileDevice.h"
 
 #if UE_DEBUG_RECORDING_USING_VLOG
 #include "HAL/FileManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "VisualLogger/VisualLogger.h"
 
 FVisualLoggerBinaryFileDevice::FVisualLoggerBinaryFileDevice()
@@ -101,6 +103,8 @@ void FVisualLoggerBinaryFileDevice::SetFileName(const FString& InFileName)
 
 void FVisualLoggerBinaryFileDevice::Serialize(const UObject* InLogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_BinaryFileSerialize);
+
 	if (FileArchive)
 	{
 		const int32 NumEntries = FrameCache.Num();

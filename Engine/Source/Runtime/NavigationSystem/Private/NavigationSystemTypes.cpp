@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavigationSystemTypes.h"
 #include "NavLinkCustomInterface.h"
@@ -104,6 +105,8 @@ namespace NavigationHelper
 			if (Link.Direction == ENavLinkDirection::RightToLeft)
 			{
 				Swap(Link.Left, Link.Right);
+				// already swapped, so AddLink must not also set DT_OFFMESH_CON_REVERSED
+				Link.Direction = ENavLinkDirection::LeftToRight;
 			}
 
 			if (Link.MaxFallDownLength > 0)

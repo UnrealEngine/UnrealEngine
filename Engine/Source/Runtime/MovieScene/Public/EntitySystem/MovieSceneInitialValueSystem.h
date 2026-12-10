@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@ namespace UE::MovieScene
 	struct FComponentTypeID;
 	struct IInitialValueProcessor;
 	struct FEntityComponentFilter;
+	struct FInitialValueMutation;
 }
 
 
@@ -38,4 +40,6 @@ private:
 	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const override;
 	virtual void OnLink() override;
 	virtual void OnUnlink() override;
+
+	void RecacheInitialValues(UE::MovieScene::FInitialValueMutation& Mutation);
 };

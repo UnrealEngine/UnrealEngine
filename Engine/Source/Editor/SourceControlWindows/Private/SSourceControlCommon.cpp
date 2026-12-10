@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSourceControlCommon.h"
 
@@ -235,6 +236,12 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 			// Fake asset name, asset path from the package name
 			TempAssetName = FPackageName::GetShortName(PackageName);
 			TempAssetPath = MoveTemp(PackageName);
+
+			if (FPackageName::IsVerseExtension(*Extension))
+			{
+				TempAssetType = LOCTEXT("SourceControl_VerseFileType", "VERSE File").ToString();
+				TempAssetTypeName = TempAssetType;
+			}
 		}
 		else
 		{

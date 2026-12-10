@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "ReflectionEnvironment.h"
 #include "FogRendering.h"
 #include "HZB.h"
+#include "LumenWorldCache.h"
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
@@ -16,6 +18,12 @@ class FLumenCardUpdateContext;
 namespace LumenRadianceCache { class FRadianceCacheInputs; }
 class FViewFamilyInfo;
 class FViewInfo;
+
+enum class ELumenScreenTracingSource
+{
+	SceneColor,
+	AntialiasedSceneColorWithTranslucency
+};
 
 class FHemisphereDirectionSampleGenerator
 {
@@ -42,6 +50,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionStruct)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 	SHADER_PARAMETER(float, DiffuseColorBoost)
+	SHADER_PARAMETER(float, SkylightPrefilterMipBias)
 	SHADER_PARAMETER(FVector3f, SkylightLeakingColor)
 	SHADER_PARAMETER(float, ReflectionSkylightLeakingAverageAlbedo)
 	SHADER_PARAMETER(float, SkylightLeakingRoughness)
@@ -51,7 +60,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 
 	SHADER_PARAMETER(uint32, SampleHeightFog)
 	SHADER_PARAMETER(uint32, SampleHeightFogOnGI)
-	SHADER_PARAMETER(float, MinDistanceForFoggingSky)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformParameters)
 
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardPageLastUsedBuffer)
@@ -75,11 +83,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GlobalDistanceFieldPageObjectGridBuffer)
 	SHADER_PARAMETER(uint32, GlobalDistanceFieldPageObjectGridBufferSize)
 	SHADER_PARAMETER(uint32, NumGlobalSDFClipmaps)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheParameters, WorldCache)
 END_SHADER_PARAMETER_STRUCT()
 
 extern void GetLumenCardTracingParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
+	int32 ViewIndex,
 	const FLumenSceneData& LumenSceneData,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	bool bSurfaceCacheFeedback,
@@ -156,6 +166,7 @@ END_SHADER_PARAMETER_STRUCT()
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenUpsampleParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, DownsampledSceneDepth)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float3>, DownsampledSceneWorldNormal)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, LumenPackedPixelDataTexture)
 	SHADER_PARAMETER(uint32, DownsampleFactor)
 	SHADER_PARAMETER(FIntPoint, IntegrateViewMin)
 	SHADER_PARAMETER(FIntPoint, IntegrateViewSize)
@@ -207,12 +218,16 @@ extern FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
 	const FSceneTextures& SceneTextures,
-	EHZBType HZBType = EHZBType::ClosestHZB);
+	EHZBType HZBType = EHZBType::ClosestHZB,
+	TOptional<ELumenScreenTracingSource> ScreenTracingSourceOverride = NullOpt,
+	FRDGTextureRef ClosestHZBOverride = nullptr,
+	FRDGTextureRef FurthestHZBOverride = nullptr,
+	FRDGTextureRef PrevDepthOverride = nullptr);
 
 namespace LumenIrradianceFieldGather
 {
-	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs();
-	bool NeedsStochasticLightingDownsample();
+	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View);
+	bool IsUsingDownsampledDepthAndNormal();
 	float GetProbeOcclusionBias();
 	float GetMaxRoughnessToEvaluateRoughSpecular();
 }
@@ -222,3 +237,5 @@ namespace LumenDiffuseIndirect
 	bool IsAllowed();
 	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod);
 }
+
+extern TAutoConsoleVariable<float> CVarLumenSkylightPrefilterMipBias;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CineAssembly.h"
 
@@ -188,6 +189,11 @@ void UCineAssembly::InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, 
 		InitializeFromTemplate(InSchema->TemplateSequence, bDuplicateMovieScene);
 		ConvertSubAssemblyTracksInternal(SchemaAncestors);
 		SchemaAncestors.Remove(InSchema);
+	}
+	else if (!MovieScene)
+	{
+		// With no schema there is no template sequence to copy, so start from a blank MovieScene
+		Initialize();
 	}
 }
 

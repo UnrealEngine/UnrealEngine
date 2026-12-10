@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "MaterialExpressionScreen.h"
 #include "MaterialCompiler.h"
+#include "Materials/MIR/MIREmitter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionScreen)
 
@@ -50,6 +52,18 @@ int32 UMaterialExpressionMaterialXScreen::Compile(FMaterialCompiler* Compiler, i
 	int32 Screen = OneMinus(Compiler->Mul(OneMinus(IndexA), OneMinus(IndexB)));
 
 	return Compiler->Lerp(IndexB, Screen, IndexAlpha);
+}
+
+void UMaterialExpressionMaterialXScreen::Build(MIR::FEmitter& Em)
+{
+	MIR::FValueRef AValue = Em.Input(&A);
+	MIR::FValueRef BValue = Em.Input(&B);
+	MIR::FValueRef AlphaValue = Em.InputDefaultFloat(&Alpha, ConstAlpha);
+
+	MIR::FValueRef One = Em.ConstantFloat(1.f);
+	// 1 - (1-A) * (1-B)
+	MIR::FValueRef ScreenValue = Em.Subtract(One, Em.Multiply(Em.Subtract(One, AValue), Em.Subtract(One, BValue)));
+	Em.Output(0, Em.Lerp(BValue, ScreenValue, AlphaValue));
 }
 
 void UMaterialExpressionMaterialXScreen::GetCaption(TArray<FString>& OutCaptions) const

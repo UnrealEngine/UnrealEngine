@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StructUtils/StructReinstancer.h"
 
@@ -120,8 +121,8 @@ void FStructReinstancer::CollectObjects()
 			}
 		}
 
-		// Handle CDO
-		if (UObject* CDO = Class->GetDefaultObject())
+		// Handle CDO; don't force creation, it may assert on a class mid-registration
+		if (UObject* CDO = Class->GetDefaultObject(false))
 		{
 			Collector.AddPropertyReferencesWithStructARO(Class, CDO);
 

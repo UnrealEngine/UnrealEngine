@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "AutoRTFM/ReturnFromOpenMode.h"
@@ -1287,6 +1288,8 @@ public:
 	static CORE_API TOptional<FString> GetKey(const FText& Text);
 	static CORE_API FTextId GetTextId(const FText& Text);
 	static CORE_API const FString* GetSourceString(const FText& Text);
+	/** The source string of the text; never null. From //UE6/Main 55867277 (5.9 does not deprecate GetSourceString). */
+	static CORE_API const FString& GetSourceStringRef(const FText& Text);
 	static CORE_API const FString& GetDisplayString(const FText& Text);
 	static CORE_API bool GetTableIdAndKey(const FText& Text, FName& OutTableId, FString& OutKey);
 	static CORE_API bool GetTableIdAndKey(const FText& Text, FName& OutTableId, FTextKey& OutKey);

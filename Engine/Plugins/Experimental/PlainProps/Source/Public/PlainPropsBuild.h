@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -45,6 +46,7 @@ public:
 
 	inline void* Allocate(SIZE_T Size, uint32 Alignment)
 	{
+		Size = Align(Size, Alignment);
 		uint8* Out = Align(Cursor, Alignment);
 		if (Out + Size <= PageEnd)
 		{
@@ -62,10 +64,18 @@ public:
 		return Out;
 	}
 
+	template<typename T>
+	inline T* AllocateUninitialized(uint64 Num)
+	{
+		return static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
+	}
+
+	// todo: rename CreateItems / CloneItems
+
 	template<typename T, typename... Ts>
 	inline T* AllocateArray(uint64 Num, Ts... ConstructorParams)
 	{
-		T* Out = static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
+		T* Out = AllocateUninitialized<T>(Num);
 		for (uint64 Idx = 0; Idx < Num; ++Idx)
 		{
 			new (Out + Idx) T(ConstructorParams...);
@@ -76,7 +86,7 @@ public:
 	template<typename T>
 	inline T* CloneArray(uint64 Num, const T* In)
 	{
-		T* Out = static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
+		T* Out = AllocateUninitialized<T>(Num);
 		for (uint64 Idx = 0; Idx < Num; ++Idx)
 		{
 			new (Out + Idx) T(In[Idx]);
@@ -89,6 +99,7 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 
+// Todo: Should be renamed (to FMemberDeclaration?), see FAnyMemberSchema in VisitSchema.h.
 struct FMemberSchema
 {
 	FMemberType						Type;
@@ -143,8 +154,8 @@ inline uint64 ValueCast(uint8 Value)		{ return Value; }
 inline uint64 ValueCast(uint16 Value)		{ return Value; }
 inline uint64 ValueCast(uint32 Value)		{ return Value; }
 inline uint64 ValueCast(uint64 Value)		{ return Value; }
-uint64 ValueCast(float Value);
-uint64 ValueCast(double Value);
+PLAINPROPS_API uint64 ValueCast(float Value);
+PLAINPROPS_API uint64 ValueCast(double Value);
 inline uint64 ValueCast(char8_t Value)		{ return static_cast<uint8>(Value); }
 inline uint64 ValueCast(char16_t Value)		{ return static_cast<uint16>(Value); }
 inline uint64 ValueCast(char32_t Value)		{ return static_cast<uint32>(Value); }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GroomBindingAsset.h"
 
@@ -43,6 +44,15 @@ static TAutoConsoleVariable<int32> CVarMemoryForGroomBindingAssetCompile(
 	512,
 	TEXT("Memory in MiB set aside for a GroomBindingAsset compile job\n"),
 	ECVF_Default);
+
+// Root resources reference the per-group bulk data arrays in place, so the outer array is moved (not emptied) and freed by ReleaseResource() on the render thread, after those resources.
+template<typename TPlatformDataArray>
+static void EnqueuePlatformDataRelease(TArray<UGroomBindingAsset::FHairGroupPlatformData>& InOutData, TQueue<TPlatformDataArray*>& OutQueue)
+{
+	TPlatformDataArray* DataToDelete = new TPlatformDataArray();
+	DataToDelete->Data = MoveTemp(InOutData);
+	OutQueue.Enqueue(DataToDelete);
+}
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -272,10 +282,30 @@ void UGroomBindingAsset::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
 
+	// UE59 web: one Wasm cook serves both tiers and the desktop tier turns hair off at runtime, so the Wasm platform data
+	// block is always written (empty if the cooker has none) and always read (dropped when hair is off), keeping the serial size
+#if WITH_EDITOR
+	const bool bWasmCook = Ar.IsCooking() && Ar.IsSaving() && Ar.CookingTarget() && Ar.CookingTarget()->IniPlatformName() == TEXT("Wasm");
+#endif
+
 	// Early out if hair strands are disabled
 	const bool bIsHairEnabled = IsGroomEnabled();
 	if (!bIsHairEnabled)
 	{
+#if WITH_EDITOR
+		if (bWasmCook)
+		{
+			TArray<UGroomBindingAsset::FHairGroupPlatformData> EmptyDatas;
+			InternalSerializePlatformDatas(Ar, this, EmptyDatas, Flags);
+		}
+#elif PLATFORM_WASM
+		// Only the cook writes the block: an in-memory duplicate's archive has none
+		if (Ar.IsLoading() && Ar.IsLoadingFromCookedPackage())
+		{
+			TArray<UGroomBindingAsset::FHairGroupPlatformData> DroppedDatas;
+			InternalSerializePlatformDatas(Ar, this, DroppedDatas, Flags);
+		}
+#endif
 		return;
 	}
 
@@ -293,6 +323,11 @@ void UGroomBindingAsset::Serialize(FArchive& Ar)
 		else
 		{
 			UE_LOGF(LogHairStrands, Error, "[Groom] The binding asset (%ls) has missing cooked platform data.", *GetName());
+			if (bWasmCook)
+			{
+				TArray<UGroomBindingAsset::FHairGroupPlatformData> EmptyDatas;
+				InternalSerializePlatformDatas(Ar, this, EmptyDatas, Flags);
+			}
 		}
 	}
 #else
@@ -513,17 +548,11 @@ void UGroomBindingAsset::Reset()
 	FlushRenderingCommandIfUsed(this);
 
 	// No need for resetting LoadedSize as the bulk datas are removed (e.g., when reloading/reimporting a groom asset)
+	TArray<UGroomBindingAsset::FHairGroupPlatformData>& PlatformData = GetHairGroupsPlatformData();
+	const int32 GroupCount = PlatformData.Num();
+	EnqueuePlatformDataRelease(PlatformData, HairGroupPlatformDataToDelete);
+	PlatformData.SetNum(GroupCount);
 	ReleaseResource(false/*bResetLoadedSize*/);
-	for (UGroomBindingAsset::FHairGroupPlatformData& Data : GetHairGroupsPlatformData())
-	{
-		Data.SimRootBulkDatas.Empty();
-		Data.RenRootBulkDatas.Empty();
-
-		for (TArray<FHairStrandsRootBulkData>& CardsRootBulkData : Data.CardsRootBulkDatas)
-		{
-			CardsRootBulkData.Empty();
-		}
-	}
 
 	bIsValid = false;
 }
@@ -635,6 +664,8 @@ void UGroomBindingAsset::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveConte
 
 void UGroomBindingAsset::BeginDestroy()
 {
+	// No render fence delays FinishDestroy, so the render thread must own the bulk data
+	EnqueuePlatformDataRelease(GetHairGroupsPlatformData(), HairGroupPlatformDataToDelete);
 	ReleaseResource(false/*bResetLoadedSize*/);
 	Super::BeginDestroy();
 
@@ -952,6 +983,17 @@ void UGroomBindingAsset::Build(const FOnGroomBindingAssetBuildComplete& DynamicC
 
 
 #if WITH_EDITOR
+// Editor and Python edits write properties directly, bypassing the async property locks: an in-flight build would read the new values
+// against its stale build context (e.g. target min LOD INDEX_NONE from a build started without a target mesh)
+void UGroomBindingAsset::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	if (IsCompiling())
+	{
+		FGroomBindingCompilingManager::Get().FinishCompilation({ this });
+	}
+	Super::PreEditChange(PropertyAboutToChange);
+}
+
 void UGroomBindingAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -1303,11 +1345,7 @@ void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Con
 	const bool bDelayDataRelease = GHairStrandsDelayBindingDataRelease > 0;
 	if (bIsValid && bAnyGroupNeedRebuild && bDelayDataRelease)
 	{
-		TArray<UGroomBindingAsset::FHairGroupPlatformData>& PlatformData = GetHairGroupsPlatformData();
-		FHairGroupPlatformDataArray* DataToBeDeleted = new FHairGroupPlatformDataArray();
-		DataToBeDeleted->Data = MoveTemp(PlatformData);
-		HairGroupPlatformDataToDelete.Enqueue(DataToBeDeleted);
-
+		EnqueuePlatformDataRelease(GetHairGroupsPlatformData(), HairGroupPlatformDataToDelete);
 		GetHairGroupsPlatformData().SetNum(GroupCount);
 	}
 
@@ -1781,7 +1819,16 @@ DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , TargetMeshRequestedMinLOD, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , TargetMeshUsedMinLOD, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(UGeometryCache, *, SourceGeometryCache, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(UGeometryCache, *, TargetGeometryCache, , );
-DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , NumInterpolationPoints, , );
+DEFINE_GROOMBINDING_MEMBER_NAME(NumInterpolationPoints);
+DEFINE_GROOMBINDING_MEMBER_SETTER(int32, , NumInterpolationPoints, , );
+int32 UGroomBindingAsset::GetNumInterpolationPoints() const
+{
+	WaitUntilAsyncPropertyReleased(EGroomBindingAsyncProperties::NumInterpolationPoints, EGroomBindingAsyncPropertyLockType::ReadOnly);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Negative values (script or serialized) would reach the RBF sampler as an invalid count; 0 disables RBF
+	return FMath::Max(NumInterpolationPoints, 0);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , MatchingSection, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(TArray<FGoomBindingGroupInfo>, &, GroupInfos, const, const);
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(FName, , TargetBindingAttribute, , );

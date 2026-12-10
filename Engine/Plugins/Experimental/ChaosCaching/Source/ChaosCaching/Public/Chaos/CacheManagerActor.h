@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -65,6 +66,7 @@ struct FObservedComponent
 		bTriggered = OtherComponent.bTriggered;
 		AbsoluteTime = OtherComponent.AbsoluteTime;
 		TimeSinceTrigger = OtherComponent.TimeSinceTrigger;
+		LastRecordedTime = OtherComponent.LastRecordedTime;
 		Cache = OtherComponent.Cache;
 		TickRecord = OtherComponent.TickRecord;
 		BestFitAdapter = OtherComponent.BestFitAdapter;
@@ -81,11 +83,12 @@ struct FObservedComponent
 		bTriggered = OtherComponent.bTriggered;
 		AbsoluteTime = OtherComponent.AbsoluteTime;
 		TimeSinceTrigger = OtherComponent.TimeSinceTrigger;
+		LastRecordedTime = OtherComponent.LastRecordedTime;
 		Cache = OtherComponent.Cache;
 		TickRecord = OtherComponent.TickRecord;
 		BestFitAdapter = OtherComponent.BestFitAdapter;
 		SoftComponentRef = OtherComponent.SoftComponentRef;
-		
+
 		return *this;
 	}
 
@@ -157,6 +160,7 @@ private:
 	bool         bTriggered;          // Whether the observed component is active
 	Chaos::FReal AbsoluteTime;        // Time since BeginPlay
 	Chaos::FReal TimeSinceTrigger;    // Time since our trigger happened
+	Chaos::FReal LastRecordedTime;    // Stamp time of the last frame written this record session, used to gate non-advancing frames in the offset-aware clock.
 	UChaosCache* Cache;               // Cache to play - picked up in BeginPlay on the manager.
 	FPlaybackTickRecord TickRecord;   // Tick record to track where we are in playback
 
@@ -350,6 +354,9 @@ public:
 	void SetRestartTimeRange(float InRestartTimeStart, float InRestartTimeEnd) {
 		RestartTimeStart = InRestartTimeStart; RestartTimeEnd = InRestartTimeEnd;
 	};
+	void SetStopCacheOnNonFinite(bool InbStopCacheOnNonFinite) { bStopCacheOnNonFinite = InbStopCacheOnNonFinite; };
+	/** Whether an observed adapter has requested that recording stop early (e.g. the simulation exploded). */
+	bool ShouldStopRecording() const { return bStopRecordingRequested; };
 	void SetIsSimulating(bool InbIsSimulating) { bIsSimulating = InbIsSimulating; };
 	/** sets state for all observed components at the restart time. */
 	CHAOSCACHING_API void ReadRestartData();
@@ -477,8 +484,11 @@ private:
 	float PreviousStartTime;
 
 	bool bRestartSimulation = false; // if restart for a specified time range
-	float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
+	float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd]
 	float RestartTimeEnd = -TNumericLimits<float>::Max();
+
+	bool bStopCacheOnNonFinite = false; // if set, stop recording when an observed adapter produces a non-finite frame
+	bool bStopRecordingRequested = false; // set during recording when an observed adapter requests an early stop
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimationEditorViewportClient.h"
 #include "Modules/ModuleManager.h"
@@ -26,12 +27,17 @@
 
 #include "SEditorViewport.h"
 #include "CanvasTypes.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "AnimPreviewInstance.h"
 #include "ScopedTransaction.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "SAnimationEditorViewport.h"
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SWindow.h"
 #include "AssetViewerSettings.h"
 #include "IPersonaEditorModeManager.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -75,12 +81,22 @@ namespace EAnimationPlaybackSpeeds
 
 namespace UE::Private
 {
+	bool IsPreviewMeshCompiling(const UDebugSkelMeshComponent* PreviewMeshComponent)
+	{
+		return PreviewMeshComponent && PreviewMeshComponent->GetSkinnedAsset() && PreviewMeshComponent->GetSkinnedAsset()->IsCompiling();
+	}
+
+	bool HasUsablePreviewMesh(const UDebugSkelMeshComponent* PreviewMeshComponent)
+	{
+		return PreviewMeshComponent && PreviewMeshComponent->GetSkeletalMeshAsset() && !IsPreviewMeshCompiling(PreviewMeshComponent);
+	}
+
 	bool CanDrawPreviewComponents(TArray<UDebugSkelMeshComponent*> PreviewComponents)
 	{
 		//Avoid drawing if any of the component reference a compiling asset
 		for (UDebugSkelMeshComponent* PreviewMeshComponent : PreviewComponents)
 		{
-			if (PreviewMeshComponent && PreviewMeshComponent->GetSkinnedAsset() && PreviewMeshComponent->GetSkinnedAsset()->IsCompiling())
+			if (IsPreviewMeshCompiling(PreviewMeshComponent))
 			{
 				return false;
 			}
@@ -231,8 +247,19 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	const float FOVMin = 5.f;
 	const float FOVMax = 170.f;
 
-	ViewFOV = FMath::Clamp<float>(ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].ViewFOV, FOVMin, FOVMax);
-	CameraSpeedSettings = ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].CameraSpeedSettings;
+	const FAssetEditorOptions& AssetEditorOptions = ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName());
+	check(ViewportIndex >= 0 && ViewportIndex < static_cast<int32>(UE_ARRAY_COUNT(AssetEditorOptions.ViewportConfigs)));
+	const FViewportConfigOptions& ViewportConfig = AssetEditorOptions.ViewportConfigs[ViewportIndex];
+
+	// Set FOVAngle too, as it is the value saved and restored (not through the virtual setters, which would save the config back)
+	FOVAngle = FMath::Clamp<float>(ViewportConfig.ViewFOV, FOVMin, FOVMax);
+	ViewFOV = FOVAngle;
+	CameraSpeedSettings = ViewportConfig.CameraSpeedSettings;
+
+	if (ViewportConfig.NearClipPlane > 0.0f)
+	{
+		OverrideNearClipPlane(ViewportConfig.NearClipPlane);
+	}
 
 	EngineShowFlags.SetSeparateTranslucency(true);
 	EngineShowFlags.SetCompositeEditorPrimitives(true);
@@ -249,17 +276,26 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	if(World)
 	{
 		World->bAllowAudioPlayback = !ConfigOption->bMuteAudio;
-
-		UAudioEditorSettings* AudioConfigOption = GetMutableDefault<UAudioEditorSettings>();
-		check(AudioConfigOption);
-		AudioConfigOption->SetUseAudioAttenuation(true);
 	}
-	
+
 	SetAudioFocus();
 }
 
 FAnimationViewportClient::~FAnimationViewportClient()
 {
+	// Stop following editor activation, then make sure closing this editor never leaves the global
+	// attenuation flag stuck on its value.
+	if (TabForegroundedHandle.IsValid())
+	{
+		FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(TabForegroundedHandle);
+	}
+	if (const TSharedPtr<SWindow> HostWindow = SubscribedHostWindow.Pin())
+	{
+		HostWindow->GetOnWindowActivatedEvent().Remove(HostWindowActivatedHandle);
+		HostWindow->GetOnWindowDeactivatedEvent().Remove(HostWindowDeactivatedHandle);
+	}
+	RestoreGlobalAudioAttenuationSetting();
+
 	CameraController = CachedDefaultCameraController;
 
 	// Unregistering the callbacks is mandatory, else we get random crashes
@@ -314,6 +350,12 @@ void FAnimationViewportClient::Initialize()
         }));
 	}
 
+	// Scope the attenuation preference to this editor by following a foreground event to catch the case where the user switches editors by their top-level tab or any interal tab.
+	TabForegroundedHandle = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(FOnActiveTabChanged::FDelegate::CreateSP(this, &FAnimationViewportClient::HandleActiveTabChanged));
+
+	// If this editor is already the active tab, the activation event fired before we subscribed, so call HandleActiveTabChanged() now.
+	HandleActiveTabChanged(FGlobalTabmanager::Get()->GetActiveTab(), nullptr);
+
 	// Setup bones to draw on initialise
 	UpdateBonesToDraw();
 }
@@ -353,16 +395,143 @@ bool FAnimationViewportClient::IsAudioMuted() const
 
 void FAnimationViewportClient::OnToggleUseAudioAttenuation()
 {
-	UAudioEditorSettings* AudioConfigOption = GetMutableDefault<UAudioEditorSettings>();
-	check(AudioConfigOption);
-	AudioConfigOption->SetUseAudioAttenuation(!AudioConfigOption->IsUsingAudioAttenuation());
+	check(ConfigOption);
+	ConfigOption->SetUseAudioAttenuation(!ConfigOption->bUseAudioAttenuation);
+
+	// The editor is active when its own menu is used, so reflect the change on the device immediately.
+	ApplyAudioAttenuationSetting();
 }
 
 bool FAnimationViewportClient::IsUsingAudioAttenuation() const
 {
-	const UAudioEditorSettings* AudioConfigOption = GetDefault<UAudioEditorSettings>();
-	check(AudioConfigOption);
-	return AudioConfigOption->IsUsingAudioAttenuation();
+	check(ConfigOption);
+	return ConfigOption->bUseAudioAttenuation;
+}
+
+void FAnimationViewportClient::HandleActiveTabChanged(TSharedPtr<SDockTab> NewlyActivated, TSharedPtr<SDockTab> PreviouslyActivated)
+{
+	RefreshAudioAttenuationForActiveState(/*bHostWindowActivating*/ false);
+}
+
+void FAnimationViewportClient::HandleHostWindowActivated()
+{
+	// This fires only when our host window is being activated, so the window is active by definition even though FSlateApplication has not published it yet.
+	RefreshAudioAttenuationForActiveState(/*bHostWindowActivating*/ true);
+}
+
+void FAnimationViewportClient::HandleHostWindowDeactivated()
+{
+	// Losing the window to another one is the only path that raises no tab or activation event for this client,
+	// so release the flag directly. The old window is deactivated before activating the new one, so any
+	// editor in the newly focused window re-applies its own preference right after this.
+	RestoreGlobalAudioAttenuationSetting();
+}
+
+void FAnimationViewportClient::RefreshAudioAttenuationForActiveState(bool bHostWindowActivating)
+{
+	if (const TSharedPtr<FAssetEditorToolkit> Toolkit = AssetEditorToolkitPtr.Pin())
+	{
+		if (const TSharedPtr<FTabManager> MyTabManager = Toolkit->GetTabManager())
+		{
+			// The editor's host (major) tab is the anchor for every activation path: clicking a child tab, foregrounding
+			// the major tab, or activating the window all resolve to "is this editor's host tab the one in front?".
+			const TSharedPtr<SDockTab> OwnerTab = MyTabManager->GetOwnerTab();
+
+			// Follow whichever window hosts the editor now, since the title bar we must watch moves with it.
+			UpdateHostWindowSubscription(OwnerTab);
+
+			// The host window must be the active one. The window-activation path knows its window is becoming active before Slate publishes it, 
+			// so it passes bHostWindowActivating; other paths compare against the active top-level window.
+			const TSharedPtr<SWindow> HostWindow = SubscribedHostWindow.Pin();
+			const bool bHostWindowActive = HostWindow.IsValid() && (bHostWindowActivating || HostWindow == FSlateApplication::Get().GetActiveTopLevelWindow());
+
+			// Within the host window, this editor must be the one on display. A window can host several asset editors as major tabs, 
+			// so compare against the window's foreground major tab rather than just asking whether our tab is foreground in its own stack.
+			bool bIsForegroundEditor = false;
+			if (bHostWindowActive && OwnerTab.IsValid())
+			{
+				const FGlobalTabmanager::FWindowMajorTabsInfo MajorTabsInfo = FGlobalTabmanager::Get()->GetDockableWindowMajorTabsInfo(HostWindow.ToSharedRef());
+
+				bIsForegroundEditor = MajorTabsInfo.ActiveTab == OwnerTab;
+			}
+
+			if (bIsForegroundEditor)
+			{
+				ApplyAudioAttenuationSetting();
+
+				return;
+			}
+		}
+	}
+	
+	RestoreGlobalAudioAttenuationSetting();
+}
+
+void FAnimationViewportClient::UpdateHostWindowSubscription(const TSharedPtr<SDockTab>& OwnerTab)
+{
+	const TSharedPtr<SWindow> HostWindow = OwnerTab.IsValid()
+		? FSlateApplication::Get().FindWidgetWindow(OwnerTab.ToSharedRef())
+		: nullptr;
+
+	if (HostWindow == SubscribedHostWindow.Pin())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<SWindow> PreviousWindow = SubscribedHostWindow.Pin())
+	{
+		PreviousWindow->GetOnWindowActivatedEvent().Remove(HostWindowActivatedHandle);
+		PreviousWindow->GetOnWindowDeactivatedEvent().Remove(HostWindowDeactivatedHandle);
+	}
+
+	HostWindowActivatedHandle.Reset();
+	HostWindowDeactivatedHandle.Reset();
+	SubscribedHostWindow = HostWindow;
+
+	if (SubscribedHostWindow.IsValid())
+	{
+		HostWindowActivatedHandle = HostWindow->GetOnWindowActivatedEvent().AddSP(
+			this, &FAnimationViewportClient::HandleHostWindowActivated);
+		HostWindowDeactivatedHandle = HostWindow->GetOnWindowDeactivatedEvent().AddSP(
+			this, &FAnimationViewportClient::HandleHostWindowDeactivated);
+	}
+}
+
+void FAnimationViewportClient::ApplyAudioAttenuationSetting()
+{
+	check(PreviewScene);
+
+	if (UWorld* World = PreviewScene->GetWorld())
+	{
+		if (FAudioDevice* AudioDevice = World->GetAudioDeviceRaw())
+		{
+			check(ConfigOption);
+			AudioDevice->SetUseAttenuationForNonGameWorlds(ConfigOption->bUseAudioAttenuation);
+			bHasAppliedAudioAttenuation = true;
+		}
+	}
+}
+
+void FAnimationViewportClient::RestoreGlobalAudioAttenuationSetting()
+{
+	check(PreviewScene);
+
+	if (!bHasAppliedAudioAttenuation)
+	{
+		return;
+	}
+
+	if (UWorld* World = PreviewScene->GetWorld())
+	{
+		if (FAudioDevice* AudioDevice = World->GetAudioDeviceRaw())
+		{
+			const UAudioEditorSettings* DefaultAudioConfigOption = GetDefault<UAudioEditorSettings>();
+			check(DefaultAudioConfigOption);
+			AudioDevice->SetUseAttenuationForNonGameWorlds(DefaultAudioConfigOption->IsUsingAudioAttenuation());
+		}
+	}
+
+	bHasAppliedAudioAttenuation = false;
 }
 
 void FAnimationViewportClient::ToggleRotateCameraToFollowBone()
@@ -702,10 +871,14 @@ void FAnimationViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterf
 	// draw bones for all debug skeletal meshes
 	for (UDebugSkelMeshComponent* PreviewMeshComponent : PreviewMeshComponents)
 	{
-		const bool bValidComponent = PreviewMeshComponent != nullptr;
-		const bool bValidSkeletalMesh = bValidComponent && PreviewMeshComponent->GetSkeletalMeshAsset() != nullptr;
+		if (!PreviewMeshComponent)
+		{
+			continue;
+		}
 
-		if (bValidComponent && bValidSkeletalMesh && !PreviewMeshComponent->GetSkeletalMeshAsset()->IsCompiling())
+		const bool bValidSkeletalMesh = PreviewMeshComponent->GetSkeletalMeshAsset() != nullptr;
+
+		if (UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
 		{
 			// Can't have both bones of interest and sockets of interest set
 			check( !(GetAnimPreviewScene()->GetSelectedBoneIndex() != INDEX_NONE && GetAnimPreviewScene()->GetSelectedSocket().IsValid() ) )
@@ -770,7 +943,7 @@ void FAnimationViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterf
 
 			DrawAssetUserData(PDI);
 		}
-		else if (bValidComponent && !bValidSkeletalMesh)
+		else if (!bValidSkeletalMesh)
 		{
 			if (const USkeleton* Skeleton = GetPreviewScene()->GetPersonaToolkit()->GetSkeleton())
 			{
@@ -854,7 +1027,7 @@ void FAnimationViewportClient::DrawCanvas( FViewport& InViewport, FSceneView& Vi
 
 void FAnimationViewportClient::DrawUVsForMesh(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, UDebugSkelMeshComponent* PreviewMeshComponent)
 {
-	if (!PreviewMeshComponent || !PreviewMeshComponent->GetSkeletalMeshAsset() || PreviewMeshComponent->GetSkeletalMeshAsset()->IsCompiling())
+	if (!UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
 	{
 		return;
 	}
@@ -864,15 +1037,13 @@ void FAnimationViewportClient::DrawUVsForMesh(FViewport* InViewport, FCanvas* In
 
 	TArray<FVector2D> SelectedEdgeTexCoords; //No functionality in Persona for this (yet?)
 
-	DrawUVs(InViewport, InCanvas, InTextYPos, LODLevel, UVChannelToDraw, SelectedEdgeTexCoords, nullptr, &PreviewMeshComponent->GetSkeletalMeshRenderData()->LODRenderData[LODLevel] );
+	DrawUVs(InViewport, InCanvas, InTextYPos, LODLevel, UVChannelToDraw, SelectedEdgeTexCoords, nullptr, &PreviewMeshComponent->GetSkeletalMeshRenderData()->LODRenderData[LODLevel], UVTileRange, UVMaterialSlotFilter);
 }
 
 void FAnimationViewportClient::Tick(float DeltaSeconds) 
 {
 	//Avoid ticking the animation viewport if the skeletalmesh is compiling
-	if (GetAnimPreviewScene()->GetPreviewMeshComponent()
-		&& GetAnimPreviewScene()->GetPreviewMeshComponent()->GetSkeletalMeshAsset()
-		&& GetAnimPreviewScene()->GetPreviewMeshComponent()->GetSkeletalMeshAsset()->IsCompiling())
+	if (UE::Private::IsPreviewMeshCompiling(GetAnimPreviewScene()->GetPreviewMeshComponent()))
 	{
 		return;
 	}
@@ -908,6 +1079,11 @@ void FAnimationViewportClient::HandlePreviewScenePostTick()
 {
 	if (UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene()->GetPreviewMeshComponent())
 	{
+		if (UE::Private::IsPreviewMeshCompiling(PreviewMeshComponent))
+		{
+			return;
+		}
+
 		const bool bInBoneOrbitMode = CameraFollowMode != EAnimationViewportCameraFollowMode::None;
 		if (IsTracking())
 		{
@@ -1118,8 +1294,8 @@ void FAnimationViewportClient::ShowAttributeNames(FCanvas* Canvas, FSceneView* V
 	const int32 TransformAnimationAttributeTypeIndex = Attributes.FindTypeIndex(FTransformAnimationAttribute::StaticStruct());
 	if (TransformAnimationAttributeTypeIndex != INDEX_NONE)
 	{
-		const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIdentifiers = Attributes.GetKeys(TransformAnimationAttributeTypeIndex);
-		const TArray<UE::Anim::TWrappedAttribute<FDefaultAllocator>>& AttributeValues = Attributes.GetValues(TransformAnimationAttributeTypeIndex);
+		TConstArrayView<UE::Anim::FAttributeId> AttributeIdentifiers = Attributes.GetIdentifiers(TransformAnimationAttributeTypeIndex);
+		TConstArrayView<UE::Anim::FAttributeReference> AttributeValues = Attributes.GetValuesView(TransformAnimationAttributeTypeIndex);
 		check(AttributeIdentifiers.Num() == AttributeValues.Num());
 
 		for (int32 AttributeIndex = 0; AttributeIndex < AttributeValues.Num(); ++AttributeIndex)
@@ -1179,7 +1355,7 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 
 	// if not valid skeletalmesh
 	UDebugSkelMeshComponent* PreviewMeshComponent = GetPreviewScene()->GetPreviewMeshComponent();
-	if (PreviewMeshComponent == nullptr || PreviewMeshComponent->GetSkeletalMeshAsset() == nullptr || PreviewMeshComponent->GetSkeletalMeshAsset()->IsCompiling())
+	if (!PreviewMeshComponent || !UE::Private::HasUsablePreviewMesh(PreviewMeshComponent))
 	{
 		return FText();
 	}
@@ -1318,7 +1494,7 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 		}
 	}
 
-	if (PreviewMeshComponent != nullptr && PreviewMeshComponent->MeshObject != nullptr)
+	if (PreviewMeshComponent->MeshObject != nullptr)
 	{
 		if (bDisplayAllInfo)
 		{
@@ -1401,10 +1577,8 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ReferenceTransform", "Reference: {0}"), GetDisplayTransform(ReferenceTransform)));
 			}
 
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ApproximateSize", "Approximate Size: {0}x{1}x{2}"),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.X * 2.0f)),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Y * 2.0f)),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Z * 2.0f))));
+			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ApproximateSize", "Approximate Size: {0}"),
+				AxisDisplayInfo::FormatSpatialExtentText(PreviewMeshComponent->Bounds.BoxExtent * 2.0f)));
 
 			uint32 NumNotiesWithErrors = PreviewMeshComponent->AnimNotifyErrors.Num();
 			for (uint32 i = 0; i < NumNotiesWithErrors; ++i)
@@ -1446,11 +1620,9 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 			// UV Channels
 			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("UVChannelsFormat", "UV Channels: {0}"), FText::AsNumber(LODData.GetNumTexCoords())));
 			
-			// Approx Size 
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ApproxSize", "Approx Size: {0}x{1}x{2}"),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.X * 2.0f)),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Y * 2.0f)),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Z * 2.0f))));
+			// Approx Size
+			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ApproxSize", "Approx Size: {0}"),
+				AxisDisplayInfo::FormatSpatialExtentText(PreviewMeshComponent->Bounds.BoxExtent * 2.0f)));
 		}
 
 		// In case a skin weight profile is currently being previewed show the number of override skin weights it stores
@@ -1689,14 +1861,16 @@ bool FAnimationViewportClient::InputAxis(const FInputKeyEventArgs& EventArgs)
 void FAnimationViewportClient::ReceivedFocus(FViewport* InViewport)
 {
 	FEditorViewportClient::ReceivedFocus(InViewport);
-	
+
 	UpdateAudioListener();
+
 	SetAudioFocus();
 }
 
 void FAnimationViewportClient::LostFocus(FViewport* InViewport)
 {
 	ClearAudioFocus();
+
 	FEditorViewportClient::LostFocus(InViewport);
 }
 
@@ -1719,6 +1893,21 @@ void FAnimationViewportClient::SetCameraSpeedSettings(const FEditorViewportCamer
 {
 	FEditorViewportClient::SetCameraSpeedSettings(InCameraSpeedSettings);
 	ConfigOption->SetCameraSpeedSettings(GetAssetEditorToolkit()->GetEditorName(), GetCameraSpeedSettings(), ViewportIndex);
+}
+
+void FAnimationViewportClient::SetFOVAngle(float InFOVAngle)
+{
+	FEditorViewportClient::SetFOVAngle(InFOVAngle);
+	ConfigOption->SetViewFOV(GetAssetEditorToolkit()->GetEditorName(), FOVAngle, ViewportIndex);
+}
+
+void FAnimationViewportClient::SetNearClipPlane(float InNearPlane)
+{
+	FEditorViewportClient::SetNearClipPlane(InNearPlane);
+
+	// Store the global near plane as 0 (no override) so it keeps following the global value
+	const float NearClipPlaneToSave = FMath::IsNearlyEqual(GetNearClipPlane(), GNearClippingPlane) ? 0.0f : GetNearClipPlane();
+	ConfigOption->SetNearClipPlane(GetAssetEditorToolkit()->GetEditorName(), NearClipPlaneToSave, ViewportIndex);
 }
 
 void FAnimationViewportClient::SetBoneDrawSize(const float InBoneDrawSize)
@@ -2013,6 +2202,18 @@ void FAnimationViewportClient::UpdateBonesToDraw()
 	}
 }
 
+void FAnimationViewportClient::SetBoneColorOverrides(TArray<FLinearColor> InColors)
+{
+	BoneColorOverrides = MoveTemp(InColors);
+	Invalidate();
+}
+
+void FAnimationViewportClient::ClearBoneColorOverrides()
+{
+	BoneColorOverrides.Reset();
+	Invalidate();
+}
+
 void FAnimationViewportClient::DrawMeshBones(UDebugSkelMeshComponent* MeshComponent, FPrimitiveDrawInterface* PDI) const
 {
 	if (!MeshComponent ||
@@ -2039,7 +2240,9 @@ void FAnimationViewportClient::DrawMeshBones(UDebugSkelMeshComponent* MeshCompon
 	{
 		const int32 BoneIndex = DrawBoneIndices[Index];
 		WorldTransforms[BoneIndex] = MeshComponent->GetDrawTransform(BoneIndex) * MeshComponent->GetComponentTransform();
-		BoneColours[BoneIndex] = MeshComponent->GetBoneColor(BoneIndex);
+		BoneColours[BoneIndex] = (BoneColorOverrides.IsValidIndex(BoneIndex))
+			? BoneColorOverrides[BoneIndex]
+			: MeshComponent->GetBoneColor(BoneIndex);
 	}
 
 	// color virtual bones
@@ -2109,8 +2312,7 @@ void FAnimationViewportClient::DrawBones(
 		InSelectedBones,
 		BoneColors,
 		HitProxies,
-		DrawConfig,
-		BonesToDraw
+		DrawConfig
 	);
 }
 
@@ -2123,8 +2325,8 @@ void FAnimationViewportClient::DrawAttributes(UDebugSkelMeshComponent* MeshCompo
 		const int32 TransformAnimationAttributeTypeIndex = Attributes.FindTypeIndex(FTransformAnimationAttribute::StaticStruct());
 		if (TransformAnimationAttributeTypeIndex != INDEX_NONE)
 		{
-			const TArray<UE::Anim::FAttributeId, FDefaultAllocator>& AttributeIdentifiers = Attributes.GetKeys(TransformAnimationAttributeTypeIndex);
-			const TArray<UE::Anim::TWrappedAttribute<FDefaultAllocator>>& AttributeValues = Attributes.GetValues(TransformAnimationAttributeTypeIndex);
+			TConstArrayView<UE::Anim::FAttributeId> AttributeIdentifiers = Attributes.GetIdentifiers(TransformAnimationAttributeTypeIndex);
+			TConstArrayView<UE::Anim::FAttributeReference> AttributeValues = Attributes.GetValuesView(TransformAnimationAttributeTypeIndex);
 			check(AttributeIdentifiers.Num() == AttributeValues.Num());
 
 			for (int32 AttributeIndex = 0; AttributeIndex < AttributeValues.Num(); ++AttributeIndex)

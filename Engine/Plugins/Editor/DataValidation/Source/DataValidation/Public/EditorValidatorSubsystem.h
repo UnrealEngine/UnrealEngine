@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,6 +25,7 @@ class ISourceControlChangelist;
 struct FSourceControlValidationDelegateResult;
 typedef TSharedPtr<class ISourceControlChangelist, ESPMode::ThreadSafe> FSourceControlChangelistPtr;
 typedef TSharedRef<class ISourceControlState, ESPMode::ThreadSafe> FSourceControlStateRef;
+struct FSlowTask;
 
 enum class EModuleChangeReason;
 
@@ -34,12 +36,18 @@ namespace EMessageSeverity
 
 DECLARE_LOG_CATEGORY_EXTERN(LogContentValidation, Log, All);
 
+
+USTRUCT(BlueprintType)
 struct FValidateAssetsExternalObject
 {
+	GENERATED_BODY()
+
 	/** Package Name */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	FName PackageName;
 
 	/** Asset Name */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	FName AssetName;
 };
 
@@ -49,24 +57,30 @@ struct FValidateAssetsDetails
 	GENERATED_BODY()
 
 	/** Package Name */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	FName PackageName;
 
 	/** Asset Name */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	FName AssetName;
 
 	/** Validation Result */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	EDataValidationResult Result = EDataValidationResult::Valid;
 
 	/** Validation Errors */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TArray<FText> ValidationErrors;
 
 	/** Validation Warnings */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TArray<FText> ValidationWarnings;
 	
 	/** Rich validation messages including tokens that can generate images or hyperlinks */
 	TArray<TSharedRef<FTokenizedMessage>> ValidationMessages;
 
 	/** List of external objects for this asset*/
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	TArray<FValidateAssetsExternalObject> ExternalObjects;
 };
 
@@ -130,6 +144,9 @@ struct FValidateAssetsResults
 	/** True if FValidateAssetSettings::MaxAssetsToValidation was reached */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
 	bool bAssetLimitReached = false;
+
+	/** True if the user cancelled validation via the progress dialog. Partial results are still populated up to the cancel point. */
+	bool bWasCancelled = false;
 
 	/** Per-validator statistics on assets validated and assets added for validation */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
@@ -312,6 +329,14 @@ public:
 		const FValidateAssetsSettings& InSettings,
 		FValidateAssetsResults& OutResults) const;
 
+	/**
+	 * Validates a changelist with the same settings as the SCC pre-submit check.
+	 * @param Changelist The changelist to validate.
+	 * @param bSilent When true, shows no progress dialog and does not open the message log, for callers that consume OutResult instead.
+	 * @param OutResult The verdict and the messages collected during validation.
+	 */
+	UE_API void ValidateChangelistForSubmit(FSourceControlChangelistPtr Changelist, bool bSilent, FSourceControlValidationDelegateResult& OutResult) const;
+
 	/*
 	* Adds a validator to the list, making sure it is a unique instance
 	*/
@@ -327,9 +352,10 @@ public:
 
 	/**
 	 * Iterate the enabled set of validators.
+	 * @param bShowProgress If false, suppresses the "Loading validators..." dialog shown when pending Blueprint validators need loading.
 	 * @note Return true to continue iteration, or false to stop.
 	 */
-	UE_API void ForEachEnabledValidator(TFunctionRef<bool(UEditorValidatorBase* Validator)> Callback) const;
+	UE_API void ForEachEnabledValidator(TFunctionRef<bool(UEditorValidatorBase* Validator)> Callback, bool bShowProgress = true) const;
 
 	/**
 	 * Runs registered validators on the provided object.
@@ -472,9 +498,10 @@ protected:
 
 	/**
 	 * Apply any pending changes to the list of active validators (@see ValidatorClassesPendingLoad, NativeModulesPendingLoad, and NativeModulesPendingUnload)
+	 * @param bShowProgress If false, suppresses the "Loading validators..." dialog shown when pending Blueprint validators need loading.
 	 */
-	UE_API void UpdateValidators() const;
-	UE_API void UpdateValidators();
+	UE_API void UpdateValidators(bool bShowProgress = true) const;
+	UE_API void UpdateValidators(bool bShowProgress = true);
 
 	/*
 	 * Adds a validator to the list making sure it is a unique instance, but wait for the first use to load the class (for Blueprints).
@@ -511,11 +538,19 @@ protected:
 	
 	UE_API void LogAssetValidationSummary(FMessageLog& DataValidationLog, const FValidateAssetsSettings& InSettings, EDataValidationResult Result, const FValidateAssetsResults& Results) const;
 
+	/**
+	 * Run all enabled validators on a single object.
+	 * @param InCancellationSlowTask Optional caller-owned slow task whose cancel button should
+	 *        gate the per-validator loop. Pass non-null only when the caller has surfaced a
+	 *        cancel UI to the user; leaving this null disables the cancel poll entirely (the
+	 *        shared FFeedbackContext can carry cancel state from unrelated tasks).
+	 */
 	UE_API EDataValidationResult ValidateObjectInternal(
 		const FAssetData& InAssetData,
 		UObject* InObject,
 		FDataValidationContext& InContext,
-		TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics = nullptr) const;
+		TMap<FTopLevelAssetPath, FValidatorStatistics>* ValidatorStatistics = nullptr,
+		FSlowTask* InCancellationSlowTask = nullptr) const;
 protected:
 	/**
 	 * Directories to ignore for data validation. Useful for test assets
@@ -550,6 +585,15 @@ protected:
 	 * Set of Blueprint validator classes (from Validators) that have been discovered since the set of validators was last updated, and need to be loaded by the next call to UpdateValidators.
 	 */
 	TSet<FTopLevelAssetPath> ValidatorClassesPendingLoad;
+
+	/**
+	 * True if the most recent UpdateValidators() was cancelled via the "Loading validators..." progress dialog.
+	 * Validation entry points read this after calling UpdateValidators (via ForEachEnabledValidator) and bail with
+	 * FValidateAssetsResults::bWasCancelled = true rather than run with a partial validator set.
+	 * Reset to false at the top of UpdateValidators().
+	 * @note mutable because UpdateValidators() has both const and non-const overloads.
+	 */
+	mutable bool bLastValidatorLoadCancelled = false;
 
 	/**
 	 * Set of native modules that have been loaded since the set of validators was last updated, and should be queried for new validator classes by the next call to UpdateValidators.

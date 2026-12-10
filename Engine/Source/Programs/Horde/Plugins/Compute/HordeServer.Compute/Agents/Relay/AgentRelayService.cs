@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
@@ -33,6 +34,26 @@ public class AgentRelayException : Exception
 	/// <param name="message"></param>
 	public AgentRelayException(string? message) : base(message)
 	{
+	}
+}
+
+/// <summary>
+/// Exception thrown when no relay agents are available for a cluster.
+/// Expected condition when a cluster has no relays deployed; callers should treat this as a soft failure.
+/// </summary>
+public class NoRelayAgentsAvailableException : AgentRelayException
+{
+	/// <summary>
+	/// Cluster that had no available relay agents
+	/// </summary>
+	public ClusterId ClusterId { get; }
+
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	public NoRelayAgentsAvailableException(ClusterId clusterId) : base($"No relay agents available for cluster {clusterId}")
+	{
+		ClusterId = clusterId;
 	}
 }
 
@@ -315,7 +336,7 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 		List<RelayAgentInfo> agents = await GetAvailableRelayAgentsAsync(clusterId);
 		if (agents.Count == 0)
 		{
-			throw new AgentRelayException($"No relay agents available for cluster {clusterId}");
+			throw new NoRelayAgentsAvailableException(clusterId);
 		}
 
 		PortMapping portMapping = await AddPortMappingAsync(clusterId, leaseId, clientIp, agentIp, ports);

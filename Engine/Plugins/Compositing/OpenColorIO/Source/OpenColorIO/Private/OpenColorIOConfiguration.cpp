@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "OpenColorIOConfiguration.h"
 
@@ -199,8 +200,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 			// This will make sure that all colorspaces are up to date in case an index, family or name is changed.
 			for (const FOpenColorIOColorSpace& ExistingColorSpace : ColorSpacesToBeReloaded)
 			{
-				int32 ColorSpaceIndex = Config->GetColorSpaceIndex(*ExistingColorSpace.ColorSpaceName);
-				if (ColorSpaceIndex < 0)
+				if (!Config->HasColorSpace(*ExistingColorSpace.ColorSpaceName))
 				{
 					// Name not found, therefore we don't need to re-add this colorspace.
 					UE_LOGF(LogOpenColorIO, Display, "Removing %ls, not found.", *ExistingColorSpace.ToString());
@@ -218,15 +218,16 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 			for (const FOpenColorIODisplayView& ExistingDisplayView : DisplayViewsToBeReloaded)
 			{
 				bool bDisplayViewFound = false;
-				for (int32 ViewIndex = 0; ViewIndex < Config->GetNumViews(*ExistingDisplayView.Display); ++ViewIndex)
+				// Active lists filter discovery, but do not invalidate explicitly selected entries.
+				for (int32 ViewIndex = 0; ViewIndex < Config->GetNumViewsAll(*ExistingDisplayView.Display); ++ViewIndex)
 				{
-					const FString ViewName = Config->GetViewName(*ExistingDisplayView.Display, ViewIndex);
+					const FString ViewName = Config->GetViewNameAll(*ExistingDisplayView.Display, ViewIndex);
 
 					if (ViewName == ExistingDisplayView.View)
 					{
 						FOpenColorIODisplayView DisplayView = ExistingDisplayView;
 						DisplayView.Description = Config->GetDisplayViewTransformDescription(*ExistingDisplayView.Display, *ExistingDisplayView.View);
-						
+
 						DesiredDisplayViews.Add(DisplayView);
 						bDisplayViewFound = true;
 						break;
@@ -264,6 +265,16 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 					}
 				}
 			}
+
+			// Nudge the user to resave so the freshly baked transforms and the new ConfigHash persist on disk.
+			// Typically needed after an OpenColorIO library upgrade: the library version is folded into the
+			// hash, so any update forces a slow regeneration on every load until the asset is resaved.
+			// In the editor the dirty flag does the nudging; during cook MarkPackageDirty is suppressed, so
+			// the log line below carries the message instead.
+			if (!MarkPackageDirty())
+			{
+				UE_LOGF(LogOpenColorIO, Display, "%ls should be resaved for faster loads. Changes in the config or the library version were detected.", *GetPathName());
+			}
 		}
 		else
 		{
@@ -277,12 +288,74 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 		ColorTransforms.Reset();
 		ConfigHash.Empty();
 	}
+#endif
+}
 
-	if (!MarkPackageDirty())
+TArray<FOpenColorIOColorSpace> UOpenColorIOConfiguration::GetAllColorSpaces() const
+{
+	TArray<FOpenColorIOColorSpace> ColorSpaces;
+
+#if WITH_OCIO
+	TPimplPtr<FOpenColorIOWrapperConfig> TemporaryConfig;
+	const FOpenColorIOWrapperConfig* ConfigWrapper = GetConfigWrapper();
+	if (!ConfigWrapper || !ConfigWrapper->IsValid())
 	{
-		UE_LOGF(LogOpenColorIO, Display, "%ls should be resaved for faster loads. Changes in the config or the library version were detected.", *GetPathName());
+		TemporaryConfig = CreateConfigurationWrapper();
+		ConfigWrapper = TemporaryConfig.Get();
+	}
+	if (ConfigWrapper && ConfigWrapper->IsValid())
+	{
+		const int32 ColorSpaceCount = ConfigWrapper->GetNumColorSpacesAll();
+		ColorSpaces.Reserve(ColorSpaceCount);
+
+		for (int32 ColorSpaceIndex = 0; ColorSpaceIndex < ColorSpaceCount; ++ColorSpaceIndex)
+		{
+			const FString ColorSpaceName = ConfigWrapper->GetColorSpaceNameAll(ColorSpaceIndex);
+			ColorSpaces.Emplace(
+				ColorSpaceName,
+				ColorSpaceIndex,
+				ConfigWrapper->GetColorSpaceFamilyName(*ColorSpaceName),
+				ConfigWrapper->GetColorSpaceDescription(*ColorSpaceName));
+		}
 	}
 #endif
+
+	return ColorSpaces;
+}
+
+TArray<FOpenColorIODisplayView> UOpenColorIOConfiguration::GetAllDisplayViews() const
+{
+	TArray<FOpenColorIODisplayView> DisplayViews;
+
+#if WITH_OCIO
+	TPimplPtr<FOpenColorIOWrapperConfig> TemporaryConfig;
+	const FOpenColorIOWrapperConfig* ConfigWrapper = GetConfigWrapper();
+	if (!ConfigWrapper || !ConfigWrapper->IsValid())
+	{
+		TemporaryConfig = CreateConfigurationWrapper();
+		ConfigWrapper = TemporaryConfig.Get();
+	}
+	if (ConfigWrapper && ConfigWrapper->IsValid())
+	{
+		const int32 DisplayCount = ConfigWrapper->GetNumDisplaysAll();
+		for (int32 DisplayIndex = 0; DisplayIndex < DisplayCount; ++DisplayIndex)
+		{
+			const FString DisplayName = ConfigWrapper->GetDisplayNameAll(DisplayIndex);
+			const int32 ViewCount = ConfigWrapper->GetNumViewsAll(*DisplayName);
+
+			for (int32 ViewIndex = 0; ViewIndex < ViewCount; ++ViewIndex)
+			{
+				const FString ViewName = ConfigWrapper->GetViewNameAll(*DisplayName, ViewIndex);
+				DisplayViews.Emplace(
+					DisplayName,
+					ViewName,
+					ConfigWrapper->GetDisplayViewTransformDescription(*DisplayName, *ViewName));
+			}
+		}
+	}
+#endif
+
+	return DisplayViews;
 }
 
 void UOpenColorIOConfiguration::ConfigPathChangedEvent(const TArray<FFileChangeData>& InFileChanges, const FString InFileMountPath)
@@ -610,17 +683,39 @@ void UOpenColorIOConfiguration::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
 
+	// Refresh ConfigHash so freshly authored assets serialize a valid hash and skip regeneration on next load.
+	FString NewConfigHash;
+	if (GetHash(NewConfigHash))
+	{
+		ConfigHash = NewConfigHash;
+	}
+
 	OpenColorIOConfiguration::SendAnalytics(TEXT("Usage.OpenColorIO.ConfigAssetSaved"), DesiredColorSpaces);
 }
 
 void UOpenColorIOConfiguration::LoadConfiguration()
 {
 #if WITH_OCIO
-	Config.Reset();
+	FString FilePath;
+	Config = CreateConfigurationWrapper(&FilePath);
+	if (!FilePath.IsEmpty())
+	{
+		StartDirectoryWatch(FilePath);
+	}
+#endif //WITH_OCIO
+}
 
+TPimplPtr<FOpenColorIOWrapperConfig> UOpenColorIOConfiguration::CreateConfigurationWrapper(FString* OutExternalFilePath) const
+{
+	if (OutExternalFilePath)
+	{
+		OutExternalFilePath->Empty();
+	}
+
+#if WITH_OCIO
 	if (ConfigurationFile.FilePath.IsEmpty())
 	{
-		return;
+		return {};
 	}
 
 	bool bIsBuiltIn = false;
@@ -644,21 +739,23 @@ void UOpenColorIOConfiguration::LoadConfiguration()
 		FilePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(AbsoluteGameDir, ConfigurationFile.FilePath));
 	}
 
-	Config = MakePimpl<FOpenColorIOWrapperConfig>(FilePath, FOpenColorIOWrapperConfig::WCS_AsInterchangeSpace);
+	TPimplPtr<FOpenColorIOWrapperConfig> ConfigWrapper = MakePimpl<FOpenColorIOWrapperConfig>(FilePath, FOpenColorIOWrapperConfig::WCS_AsInterchangeSpace);
 
-	if (Config->IsValid())
+	if (ConfigWrapper->IsValid())
 	{
-		if (!bIsBuiltIn)
-		{
-			StartDirectoryWatch(FilePath);
-		}
-
 		UE_LOGF(LogOpenColorIO, Verbose, "Loaded OCIO configuration file %ls", *FilePath);
+		if (!bIsBuiltIn && OutExternalFilePath)
+		{
+			*OutExternalFilePath = FilePath;
+		}
 	}
 	else
 	{
 		UE_LOGF(LogOpenColorIO, Error, "Could not load OCIO configuration file %ls. Verify that the path is good or that the file is valid.", *FilePath);
 	}
+	return ConfigWrapper;
+#else
+	return {};
 #endif //WITH_OCIO
 }
 
@@ -724,15 +821,35 @@ bool UOpenColorIOConfiguration::GetHash(FString& OutHash) const
 void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const UOpenColorIOSettings* Settings = GetDefault<UOpenColorIOSettings>();
+	const FName PropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.GetMemberPropertyName() : PropertyChangedEvent.GetPropertyName();
+
+	// Scripted edits may leave the change type unspecified and can both add and remove selections.
+	const bool bUnspecifiedChange = PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredColorSpaces) || PropertyName == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredDisplayViews))
+	{
+		// Enumeration falls back to a fresh load, so selections can come from a config file repaired since the cached load failed.
+		// Transforms created while the config was invalid are unusable, so a repaired file rebuilds all of them. A reload that
+		// fails clears the selection, so only reload once the file loads.
+		const FOpenColorIOWrapperConfig* ConfigWrapper = GetConfigWrapper();
+		if (!ConfigWrapper || !ConfigWrapper->IsValid())
+		{
+			const TPimplPtr<FOpenColorIOWrapperConfig> RepairedConfig = CreateConfigurationWrapper();
+			if (RepairedConfig.Get() && RepairedConfig->IsValid())
+			{
+				ReloadExistingColorspaces(true);
+			}
+		}
+	}
 
 	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, ConfigurationFile))
 	{
 		// Note: Reload calls LoadConfiguration() internally.
 		SetConfigurationFile(ConfigurationFile);
 	}
-	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredColorSpaces))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredColorSpaces))
 	{
-		if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet))
+		if (bUnspecifiedChange || (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet)))
 		{
 			for (int32 indexTop = 0; indexTop < DesiredColorSpaces.Num(); ++indexTop)
 			{
@@ -758,14 +875,14 @@ void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& Pr
 			}
 		}
 
-		if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ValueSet))
+		if (bUnspecifiedChange || (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ValueSet)))
 		{
 			CleanupTransforms();
 		}
 	}
-	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredDisplayViews))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredDisplayViews))
 	{
-		if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet))
+		if (bUnspecifiedChange || (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::Duplicate | EPropertyChangeType::ValueSet)))
 		{
 			for (const FOpenColorIODisplayView& DisplayView : DesiredDisplayViews)
 			{
@@ -781,7 +898,7 @@ void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& Pr
 			}
 		}
 
-		if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ValueSet))
+		if (bUnspecifiedChange || (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ValueSet)))
 		{
 			CleanupTransforms();
 		}

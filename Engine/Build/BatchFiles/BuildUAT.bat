@@ -2,6 +2,7 @@
 
 rem ## Unreal Engine AutomationTool build script
 rem ## Copyright Epic Games, Inc. All Rights Reserved.
+rem ## Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 rem ##
 rem ## This script is expecting to exist in the Engine/Build/BatchFiles directory.  It will not work correctly
 rem ## if you copy it to a different location and run it.
@@ -21,7 +22,8 @@ call "%~dp0GetDotnetPath.bat"
 if errorlevel 1 goto Error_NoDotnetSDK
 
 rem Ensure UnrealBuildTool is up to date as it is a prereq
-call "%~dp0\BuildUBT.bat"
+rem Forward the arguments when building UBT
+call "%~dp0\BuildUBT.bat" %*
 if errorlevel 1 goto Error_UBTCompileFailed
 
 rem ## Properties
@@ -56,13 +58,13 @@ fc /C "%TEMP_DEPENDS_FILE%" %DEPENDS_FILE% >nul 2>&1 && (
 
 :Build_AutomationTool
 echo Building AutomationTool...
-dotnet build Programs\AutomationTool\AutomationTool.csproj -c Development -p AutomationToolProjectOnly=true -v %MSBUILD_LOGLEVEL%
+dotnet build Programs\AutomationTool\AutomationTool\AutomationTool.csproj -c Development -p AutomationToolProjectOnly=true -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UATCompileFailed
 
 echo Publishing AutomationTool...
 if exist ..\Binaries\DotNET\AutomationTool del /f /q ..\Binaries\DotNET\AutomationTool\* >nul 2>&1
 if not exist ..\Binaries\DotNET\AutomationTool mkdir ..\Binaries\DotNET\AutomationTool >nul 2>&1
-dotnet publish Programs\AutomationTool\AutomationTool.csproj -c Development -p AutomationToolProjectOnly=true --output ..\Binaries\DotNET\AutomationTool --no-build -v %MSBUILD_LOGLEVEL%
+dotnet publish Programs\AutomationTool\AutomationTool\AutomationTool.csproj -c Development -p AutomationToolProjectOnly=true --output ..\Binaries\DotNET\AutomationTool --no-build -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UATCompileFailed
 
 rem record input files - regardless of how we got here, these are now our point of reference

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NetworkChaosMoverData.h"
 
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Backends/ChaosMoverBackendComponent.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkChaosMoverData)
@@ -44,12 +46,27 @@ bool FNetworkChaosMoverInputData::NetSerialize(FArchive& Ar, UPackageMap* Packag
 	return bOutSuccess;
 }
 
+namespace
+{
+	// Where This sits between Min and Max by local frame, as a 0..1 fraction. Same formula and same equal-frame
+	// fallback as FNetworkPhysicsPayload::DoInterpolateData, which the legacy FNetworkPhysicsData route bypasses.
+	float ComputeFrameLerpAlpha(const FNetworkPhysicsData& This, const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData)
+	{
+		if (MaxData.LocalFrame == MinData.LocalFrame)
+		{
+			return 0.5f;
+		}
+		const float Alpha = static_cast<float>(This.LocalFrame - MinData.LocalFrame) / static_cast<float>(MaxData.LocalFrame - MinData.LocalFrame);
+		return FMath::Clamp(Alpha, 0.0f, 1.0f);
+	}
+}
+
 void FNetworkChaosMoverInputData::InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData)
 {
 	const FNetworkChaosMoverInputData& MinDataInput = static_cast<const FNetworkChaosMoverInputData&>(MinData);
 	const FNetworkChaosMoverInputData& MaxDataInput = static_cast<const FNetworkChaosMoverInputData&>(MaxData);
 
-	const float LerpFactor = (LocalFrame - MinDataInput.LocalFrame) / (MaxDataInput.LocalFrame - MinDataInput.LocalFrame);
+	const float LerpFactor = ComputeFrameLerpAlpha(*this, MinData, MaxData);
 	InputCmdContext.InputCollection.Interpolate(MinDataInput.InputCmdContext.InputCollection, MaxDataInput.InputCmdContext.InputCollection, LerpFactor);
 }
 
@@ -124,7 +141,7 @@ void FNetworkChaosMoverStateData::InterpolateData(const FNetworkPhysicsData& Min
 	const FNetworkChaosMoverStateData& MinState = static_cast<const FNetworkChaosMoverStateData&>(MinData);
 	const FNetworkChaosMoverStateData& MaxState = static_cast<const FNetworkChaosMoverStateData&>(MaxData);
 
-	const float LerpFactor = (LocalFrame - MinState.LocalFrame) / (MaxState.LocalFrame - MinState.LocalFrame);
+	const float LerpFactor = ComputeFrameLerpAlpha(*this, MinData, MaxData);
 	SyncState.Interpolate(&MinState.SyncState, &MaxState.SyncState, LerpFactor);
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 ConsoleManager.cpp: console command handling
@@ -4055,13 +4056,6 @@ static TAutoConsoleVariable<int32> CVarMobileForwardEnableClusteredReflections(
 	0,
 	TEXT("Whether to enable clustered reflections on mobile forward, it's always supported on mobile deferred."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarMobileSupportGPUScene(
-	TEXT("r.Mobile.SupportGPUScene"),
-	1,
-	TEXT("Whether to support GPU scene, required for auto-instancing (only Mobile feature level)"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe
-);
 
 static TAutoConsoleVariable<int32> CVarSetClearSceneMethod(
 	TEXT("r.ClearSceneMethod"),

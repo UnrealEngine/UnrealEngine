@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Components/BoxComponent.h"
@@ -148,43 +149,16 @@ FPrimitiveSceneProxy* UBoxComponent::CreateSceneProxy()
 			bWillEverBeLit = false;
 
 #if WITH_EDITOR
-			struct FIterSink
+			const FEngineShowFlags& Flags = InComponent->ShowFlags;
+			const int32 NumFlags = (int32)FEngineShowFlags::SF_FirstCustom + Flags.CustomShowFlags.Num();
+			SelectedShowFlagIndices.Init(false, NumFlags);
+			for (int32 Index = 0; Index < NumFlags; ++Index)
 			{
-				FIterSink(const FEngineShowFlags InSelectedShowFlags)
-					: SelectedShowFlags(InSelectedShowFlags)
+				if (Flags.GetSingleFlag((uint32)Index))
 				{
-					SelectedShowFlagIndices.SetNum(FEngineShowFlags::SF_FirstCustom, false);
+					SelectedShowFlagIndices[Index] = true;
 				}
-
-				bool HandleShowFlag(uint32 InIndex, const FString& InName)
-				{
-					if (SelectedShowFlags.GetSingleFlag(InIndex) == true)
-					{
-						SelectedShowFlagIndices.PadToNum(InIndex + 1, false);
-						SelectedShowFlagIndices[InIndex] = true;
-					}
-
-					return true;
-				}
-
-				bool OnEngineShowFlag(uint32 InIndex, const FString& InName)
-				{
-					return HandleShowFlag(InIndex, InName);
-				}
-
-				bool OnCustomShowFlag(uint32 InIndex, const FString& InName)
-				{
-					return HandleShowFlag(InIndex, InName);
-				}
-
-				const FEngineShowFlags SelectedShowFlags;
-
-				TBitArray<> SelectedShowFlagIndices;
-			};
-
-			FIterSink Sink(InComponent->ShowFlags);
-			FEngineShowFlags::IterateAllFlags(Sink);
-			SelectedShowFlagIndices = MoveTemp(Sink.SelectedShowFlagIndices);
+			}
 #endif // WITH_EDITOR
 		}
 

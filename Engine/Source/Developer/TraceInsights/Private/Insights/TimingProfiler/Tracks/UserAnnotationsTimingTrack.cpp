@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UserAnnotationsTimingTrack.h"
 
@@ -992,6 +993,13 @@ FReply FUserAnnotationsTimingTrack::OnMouseButtonDoubleClick(const FGeometry& My
 	const FTimingTrackViewport& Viewport = TimingView->GetViewport();
 
 	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+
+	// Ignore double-clicks outside this row; LocalPos.Y and GetPosY()/GetHeight() share STimingView widget-local space (same as GetTrackAt).
+	if (LocalPos.Y < GetPosY() || LocalPos.Y >= GetPosY() + GetHeight())
+	{
+		return FReply::Unhandled();
+	}
+
 	const double TimeAtCursor = Viewport.SlateUnitsToTime(static_cast<float>(LocalPos.X));
 	const double TimeTolerance = 4.0 / FMath::Max(Viewport.GetScaleX(), KINDA_SMALL_NUMBER);
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LumenReSTIRGather.h"
 #include "LumenScreenProbeGather.h"
@@ -299,7 +300,8 @@ class FLumenValidateReservoirs : public FLumenHardwareRayTracingShaderBase
 	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenValidateReservoirs)
 
 	class FHitLighting : SHADER_PERMUTATION_BOOL("HIT_LIGHTING");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FHitLighting>;
+	class FLumenWorldCache : SHADER_PERMUTATION_BOOL("LUMEN_WORLD_CACHE");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FHitLighting, FLumenWorldCache>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
@@ -320,6 +322,26 @@ class FLumenValidateReservoirs : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, MaxRayIntensity)
 	END_SHADER_PARAMETER_STRUCT()
 
+	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	{
+		return Lumen::EThreadGroupShape::Tile2D;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FLumenWorldCache>() && !LumenWorldCache::ShouldCompileShaders(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if ((ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline) == PermutationVector.Get<FHitLighting>())
+		{
+			return false;
+		}
+
+		return FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -328,20 +350,13 @@ class FLumenValidateReservoirs : public FLumenHardwareRayTracingShaderBase
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
-		FPermutationDomain PermutationVector(PermutationId);
-		if (PermutationVector.Get<FHitLighting>())
-		{
-			return ERayTracingPayloadType::RayTracingMaterial;
-		}
-		else
-		{
-			return ERayTracingPayloadType::LumenMinimal;
-		}
+		return ERayTracingPayloadType::RayTracingMaterial;
 	}
 };
 
 IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenValidateReservoirs)
 
+IMPLEMENT_GLOBAL_SHADER(FLumenValidateReservoirsCS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenValidateReservoirsCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FLumenValidateReservoirsRGS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenValidateReservoirsRGS", SF_RayGen);
 
 class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
@@ -349,7 +364,8 @@ class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
 	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenInitialSampling)
 
 	class FHitLighting : SHADER_PERMUTATION_BOOL("HIT_LIGHTING");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FHitLighting>;
+	class FLumenWorldCache : SHADER_PERMUTATION_BOOL("LUMEN_WORLD_CACHE");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FHitLighting, FLumenWorldCache>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
@@ -362,6 +378,26 @@ class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, MaxRayIntensity)
 	END_SHADER_PARAMETER_STRUCT()
 
+	static Lumen::EThreadGroupShape GetThreadGroupShape()
+	{
+		return Lumen::EThreadGroupShape::Tile2D;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FLumenWorldCache>() && !LumenWorldCache::ShouldCompileShaders(Parameters.Platform))
+		{
+			return false;
+		}
+
+		if ((ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline) == PermutationVector.Get<FHitLighting>())
+		{
+			return false;
+		}
+
+		return FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -370,41 +406,14 @@ class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
-		FPermutationDomain PermutationVector(PermutationId);
-		if (PermutationVector.Get<FHitLighting>())
-		{
-			return ERayTracingPayloadType::RayTracingMaterial;
-		}
-		else
-		{
-			return ERayTracingPayloadType::LumenMinimal;
-		}
+		return ERayTracingPayloadType::RayTracingMaterial;
 	}
 };
 
 IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenInitialSampling)
 
+IMPLEMENT_GLOBAL_SHADER(FLumenInitialSamplingCS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenInitialSamplingCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FLumenInitialSamplingRGS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenInitialSamplingRGS", SF_RayGen);
-
-void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIRLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	if (Lumen::GetFinalGatherMethod(*View.Family, ShaderPlatform) == ELumenFinalGatherMethod::ReSTIRGather)
-	{
-		{
-			FLumenValidateReservoirsRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenValidateReservoirsRGS::FHitLighting>(false);
-			TShaderRef<FLumenValidateReservoirsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenValidateReservoirsRGS>(PermutationVector);
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
-
-		{
-			FLumenInitialSamplingRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenInitialSamplingRGS::FHitLighting>(false);
-			TShaderRef<FLumenInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenInitialSamplingRGS>(PermutationVector);
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
-	}
-}
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIR(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
@@ -416,6 +425,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIR(const F
 		{
 			{
 				FLumenValidateReservoirsRGS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FLumenValidateReservoirsRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 				PermutationVector.Set<FLumenValidateReservoirsRGS::FHitLighting>(true);
 				TShaderRef<FLumenValidateReservoirsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenValidateReservoirsRGS>(PermutationVector);
 				OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
@@ -423,6 +433,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIR(const F
 
 			{
 				FLumenInitialSamplingRGS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FLumenInitialSamplingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 				PermutationVector.Set<FLumenInitialSamplingRGS::FHitLighting>(true);
 				TShaderRef<FLumenInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenInitialSamplingRGS>(PermutationVector);
 				OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
@@ -928,6 +939,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 	FLumenSceneFrameTemporaries& FrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture,
 	FViewInfo& View,
+	int32 ViewIndex,
 	FPreviousViewInfo* PreviousViewInfos,
 	ERDGPassFlags ComputePassFlags,
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters)
@@ -966,7 +978,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 	ReSTIRParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleFrame);
 
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, *Scene->GetLumenSceneData(View), FrameTemporaries, false, TracingParameters);
 
 	const bool bValidateTemporalReservoirs = View.ViewState 
 		&& GLumenReSTIRValidateTemporalReservoirsEveryNFrames > 0
@@ -1008,23 +1020,39 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 			}
 
 			const bool bUseHitLighting = LumenReflections::UseHitLighting(View, EDiffuseIndirectMethod::Lumen);
-			const bool bUseMinimalPayload = !bUseHitLighting;
 
 			FLumenValidateReservoirsRGS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenValidateReservoirsRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 			PermutationVector.Set<FLumenValidateReservoirsRGS::FHitLighting>(bUseHitLighting);
-			TShaderRef<FLumenValidateReservoirsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenValidateReservoirsRGS>(PermutationVector);
 
-			AddStochasticLightingRayTraceDispatchPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("ValidateReservoirs"),
-				RayGenerationShader,
-				Parameters,
-				Parameters->SharedParameters.TracingParameters.Scene,
-				Parameters->SharedParameters.NaniteRayTracing,
-				TemporalResamplingState.HistoryReservoirViewSize,
-				View,
-				bUseMinimalPayload,
-				ERDGPassFlags::Compute);
+			if (bUseHitLighting)
+			{
+				TShaderRef<FLumenValidateReservoirsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenValidateReservoirsRGS>(PermutationVector);
+
+				AddStochasticLightingRayTraceDispatchPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("ValidateReservoirs"),
+					RayGenerationShader,
+					Parameters,
+					Parameters->SharedParameters.TracingParameters.Scene,
+					Parameters->SharedParameters.NaniteRayTracing,
+					TemporalResamplingState.HistoryReservoirViewSize,
+					View,
+					ERDGPassFlags::Compute);
+			}
+			else
+			{
+				const FIntPoint ThreadGroupSize = FLumenValidateReservoirsCS::GetThreadGroupSize(View.GetShaderPlatform());
+
+				FLumenValidateReservoirsCS::AddLumenRayTracingDispatch(
+					GraphBuilder,
+					RDG_EVENT_NAME("ValidateReservoirsCS"),
+					View,
+					PermutationVector,
+					Parameters,
+					FComputeShaderUtils::GetGroupCount(TemporalResamplingState.HistoryReservoirViewSize, ThreadGroupSize),
+					ERDGPassFlags::Compute);
+			}
 		}
 	}
 
@@ -1050,23 +1078,39 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 		}
 
 		const bool bUseHitLighting = LumenReflections::UseHitLighting(View, EDiffuseIndirectMethod::Lumen);
-		const bool bUseMinimalPayload = !bUseHitLighting;
 
 		FLumenInitialSamplingRGS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenInitialSamplingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 		PermutationVector.Set<FLumenInitialSamplingRGS::FHitLighting>(bUseHitLighting);
-		TShaderRef<FLumenInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenInitialSamplingRGS>(PermutationVector);
 
-		AddStochasticLightingRayTraceDispatchPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("InitialSampling %ux%u", ReSTIRParameters.ReservoirViewSize.X, ReSTIRParameters.ReservoirViewSize.Y),
-			RayGenerationShader,
-			Parameters,
-			Parameters->SharedParameters.TracingParameters.Scene,
-			Parameters->SharedParameters.NaniteRayTracing,
-			ReSTIRParameters.ReservoirViewSize,
-			View,
-			bUseMinimalPayload,
-			ERDGPassFlags::Compute);
+		if (bUseHitLighting)
+		{
+			TShaderRef<FLumenInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenInitialSamplingRGS>(PermutationVector);
+
+			AddStochasticLightingRayTraceDispatchPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("InitialSampling %ux%u", ReSTIRParameters.ReservoirViewSize.X, ReSTIRParameters.ReservoirViewSize.Y),
+				RayGenerationShader,
+				Parameters,
+				Parameters->SharedParameters.TracingParameters.Scene,
+				Parameters->SharedParameters.NaniteRayTracing,
+				ReSTIRParameters.ReservoirViewSize,
+				View,
+				ERDGPassFlags::Compute);
+		}
+		else
+		{
+			const FIntPoint ThreadGroupSize = FLumenInitialSamplingCS::GetThreadGroupSize(View.GetShaderPlatform());
+
+			FLumenInitialSamplingCS::AddLumenRayTracingDispatch(
+				GraphBuilder,
+				RDG_EVENT_NAME("InitialSamplingCS %ux%u", ReSTIRParameters.ReservoirViewSize.X, ReSTIRParameters.ReservoirViewSize.Y),
+				View,
+				PermutationVector,
+				Parameters,
+				FComputeShaderUtils::GetGroupCount(ReSTIRParameters.ReservoirViewSize, ThreadGroupSize),
+				ERDGPassFlags::Compute);
+		}
 	}
 
 	const bool bUseTemporalResampling = GLumenReSTIRTemporalResampling != 0 && View.ViewState;

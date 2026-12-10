@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "ElectraDecodersPlatformResources.h"
 #include "PixelFormat.h"
 #include "IElectraTextureSampleEncoding.h"
+#include "ElectraTextureSampleYUVAPlanes.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
@@ -19,7 +21,8 @@ enum class EElectraDecoderPlatformOutputHandleType
 	MFSample,
 	DXDevice,
 	DXDeviceContext,
-	ImageBuffers			// IElectraDecoderVideoOutputImageBuffers interface
+	ImageBuffers,			// IElectraDecoderVideoOutputImageBuffers interface
+	YUVAPlanes				// IElectraDecoderVideoOutputYUVAPlanes interface
 };
 
 class FElectraDecoderOutputSync final
@@ -69,6 +72,13 @@ public:
 
 	// Returns the n'th image buffer pitch
 	virtual int32 GetBufferPitchByIndex(int32 InBufferIndex) const = 0;
+};
+
+
+class IElectraDecoderVideoOutputYUVAPlanes
+{
+public:
+	virtual TOptional<FElectraTextureSampleYUVAPlaneDesc> GetYUVAPlaneDesc() = 0;
 };
 
 #define ELECTRA_HAVE_IMAGEBUFFERS 1

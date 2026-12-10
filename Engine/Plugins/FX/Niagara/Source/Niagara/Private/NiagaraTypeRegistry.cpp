@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraTypeRegistry.h"
 
@@ -28,10 +29,53 @@ namespace NiagaraDebugVisHelper
 
 namespace NiagaraTypeRegistryLocal
 {
-	// TLS of the mapping between a TypeDefinition's TypeHash and the index in
+	struct FTypeDefProjection
+	{
+	public:
+		FTypeDefProjection(const FNiagaraTypeDefinition& TypeDef)
+			: TypeFlags(TypeDef.GetFlags())
+			, UnderlyingType(TypeDef.UnderlyingType)
+		{
+			if (const UObject* ChainObject = TypeDef.ClassStructOrEnum)
+			{
+				do
+				{
+					NameChain.Add(ChainObject->GetFName());
+
+					ChainObject = ChainObject->GetOuter();
+				} while (ChainObject);
+			}
+		}
+
+	private:
+		TArray<FName, TInlineAllocator<4>> NameChain;
+		const uint32 TypeFlags;
+		const uint32 UnderlyingType;
+
+		friend uint32 GetTypeHash(const FTypeDefProjection& TypeProjection)
+		{
+			uint32 TypeHash = HashCombineFast(TypeProjection.TypeFlags, TypeProjection.UnderlyingType);
+
+			for (const FName NameElement : TypeProjection.NameChain)
+			{
+				TypeHash = HashCombineFast(GetTypeHash(NameElement), TypeHash);
+			}
+
+			return TypeHash;
+		}
+
+		friend bool operator==(const FTypeDefProjection& Lhs, const FTypeDefProjection& Rhs)
+		{
+			return Lhs.TypeFlags == Rhs.TypeFlags
+				&& Lhs.UnderlyingType == Rhs.UnderlyingType
+				&& Lhs.NameChain == Rhs.NameChain;
+		}
+	};
+
+	// TLS of the mapping between a TypeDefinition (via it's projection) and the index in
 	// the TypeRegistry's RegisteredTypes array.  Allows us to quickly access
 	// the type definition from a handle without having to hit the lock
-	static thread_local TMap<uint32, int32> RegisteredTypeIndexCacheTLS;
+	static thread_local TMap<FTypeDefProjection, int32> RegisteredTypeIndexCacheTLS;
 	static thread_local uint32 RegisteredTypeIndexCacheGeneration = INDEX_NONE;
 
 	static thread_local uint32 RegistryProxyRefCount = 0;
@@ -58,7 +102,17 @@ namespace NiagaraTypeRegistryLocal
 			FNiagaraTypeRegistry::Get().InvalidateTypesByPath(MountedPath);
 		}
 	}
+
+	FTypeDefProjection GenerateTypeKey(const FNiagaraTypeDefinition& TypeDef)
+	{
+		return FTypeDefProjection(TypeDef);
+	}
 }
+
+struct FNiagaraTypeRegistryMap
+{
+	TMap<NiagaraTypeRegistryLocal::FTypeDefProjection, int32> PrivateIndexMap;
+};
 
 FNiagaraTypeRegistryTLSProxy::FNiagaraTypeRegistryTLSProxy()
 	: CallingThreadId(FPlatformTLS::GetCurrentThreadId())
@@ -140,9 +194,9 @@ FString FNiagaraTypeRegistry::GetReferencerName() const
 }
 
 FNiagaraTypeRegistry::FNiagaraTypeRegistry()
+: 	RegisteredTypeIndexMap(MakePimpl<FNiagaraTypeRegistryMap>())
 {
 	NiagaraDebugVisHelper::GCoreTypeRegistrySingletonPtr = this;
-
 }
 
 FNiagaraTypeRegistry::~FNiagaraTypeRegistry()
@@ -287,7 +341,7 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 		NiagaraTypeRegistryLocal::RegisteredTypeIndexCacheTLS.Reset();
 	}
 
-	const uint32 TypeHash = GetTypeHash(NewType);
+	const NiagaraTypeRegistryLocal::FTypeDefProjection TypeHash = NiagaraTypeRegistryLocal::GenerateTypeKey(NewType);
 	if (NewType.RegisteredTypeDefIndex == INDEX_NONE)
 	{
 		// first see if we're in the TLS cache
@@ -303,17 +357,6 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 		}
 	}
 
-	// if we haven't managed to find the index in either of the above caches then we'll have to use a lock to 
-	// check the primary array
-	if (NewType.RegisteredTypeDefIndex == INDEX_NONE)
-	{
-		FReadScopeLock Lock(RegistrationLock);
-		if (const int32* ExistingIndex = RegisteredTypeIndexMap.Find(TypeHash))
-		{
-			NewType.RegisteredTypeDefIndex = *ExistingIndex;
-		}
-	}
-
 	// because types can be invalidated by plugins being unloaded we need to evaluate whether we need
 	// to perform a soft re-registration, i.e. repopulating the type back into the RegisteredTypes array
 	if (NewType.RegisteredTypeDefIndex != INDEX_NONE)
@@ -326,15 +369,18 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 				UE::TReadScopeLock ReadLock(RegisteredTypesLock);
 				if (ensure(RegisteredTypes.IsValidIndex(NewType.RegisteredTypeDefIndex)))
 				{
-					const FNiagaraTypeDefinition& OldType = *RegisteredTypes[NewType.RegisteredTypeDefIndex]; 
+					const FNiagaraTypeDefinition& OldType = *RegisteredTypes[NewType.RegisteredTypeDefIndex];
+
+					const uint32 PrintableTypeHash = GetTypeHash(TypeHash);
+					const uint32 PrintableOldTypeHash = GetTypeHash(NiagaraTypeRegistryLocal::GenerateTypeKey(OldType));
 					bNeedsRegistration = !OldType.IsValid();
 					checkf(bNeedsRegistration || (NewType == OldType),
 						TEXT("bNeedsRegistration: %d, NewType: %s, OldType: %s NewTypeHash: %x OldTypeHash: %x"), 
 						bNeedsRegistration, 
 						*NewType.GetNameText().ToString(),
 						*OldType.GetNameText().ToString(),
-						TypeHash,
-						GetTypeHash(OldType)
+						PrintableTypeHash,
+						PrintableOldTypeHash
 					);
 				}
 			}
@@ -365,10 +411,10 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 
 		{
 			FRWScopeLock Lock(RegistrationLock, SLT_Write);
-			if (!RegisteredTypeIndexMap.Contains(TypeHash))
+			if (!RegisteredTypeIndexMap->PrivateIndexMap.Contains(TypeHash))
 			{
 				RegisteredSoftObjectPaths.Emplace(NewType.ClassStructOrEnum);
-				RegisteredTypeIndexMap.Add(TypeHash, NewType.RegisteredTypeDefIndex);
+				RegisteredTypeIndexMap->PrivateIndexMap.Add(TypeHash, NewType.RegisteredTypeDefIndex);
 			}
 		}
 	}
@@ -756,8 +802,8 @@ FNiagaraLwcStructConverter FNiagaraTypeRegistry::GetStructConverter(const FNiaga
 	FNiagaraTypeRegistry& Registry = Get();
 
 	FReadScopeLock Lock(Registry.RegistrationLock);
-	const uint32 TypeHash = GetTypeHash(SourceType);
-	if (const int32* TypeIndex = Registry.RegisteredTypeIndexMap.Find(TypeHash))
+	const NiagaraTypeRegistryLocal::FTypeDefProjection TypeKey = NiagaraTypeRegistryLocal::GenerateTypeKey(SourceType);
+	if (const int32* TypeIndex = Registry.RegisteredTypeIndexMap->PrivateIndexMap.Find(TypeKey))
 	{
 		if (FNiagaraLwcStructConverter* Converter = Registry.RegisteredStructConversionMap.Find(*TypeIndex))
 		{

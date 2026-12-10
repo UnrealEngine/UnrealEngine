@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Specialized;
 using System.Text.RegularExpressions;
@@ -92,6 +93,9 @@ namespace JobDriver.Execution
 			{
 				EnvVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.SyncDir.FullName;
 			}
+
+			// Execute batch start command if configured via environment variable
+			await ExecuteBatchCommandFromEnvAsync(BatchStartCommandEnvVar, BatchStartCommandTimeoutEnvVar, logger, cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -114,6 +118,10 @@ namespace JobDriver.Execution
 		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			DirectoryReference workspaceDir = _workspace.SyncDir;
+
+			// Execute batch end command if configured via environment variable
+			await ExecuteBatchCommandFromEnvAsync(BatchEndCommandEnvVar, BatchEndCommandTimeoutEnvVar, logger, cancellationToken);
+
 			await ExecuteLeaseCleanupScriptAsync(workspaceDir, logger);
 			await TerminateProcessesAsync(TerminateCondition.AfterBatch, logger);
 

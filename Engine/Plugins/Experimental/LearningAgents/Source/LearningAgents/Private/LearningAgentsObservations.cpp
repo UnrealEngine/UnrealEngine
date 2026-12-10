@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LearningAgentsObservations.h"
 
@@ -75,6 +76,8 @@ namespace UE::Learning::Agents::Observation::Private
 		case  Learning::Observation::EType::Array: return TEXT("StaticArray");
 		case  Learning::Observation::EType::Set: return TEXT("Set");
 		case  Learning::Observation::EType::Encoding: return TEXT("Encoding");
+		case  Learning::Observation::EType::OrInclusiveCrossAttention: return TEXT("InclusiveUnionCrossAttention");
+		case  Learning::Observation::EType::SetCrossAttention: return TEXT("SetCrossAttention");
 		default:
 			checkNoEntry();
 			return TEXT("Unimplemented");
@@ -347,6 +350,49 @@ namespace UE::Learning::Agents::Observation::Private
 			return true;
 		}
 
+		case Learning::Observation::EType::OrInclusiveCrossAttention:
+		{
+			const Learning::Observation::FSchemaOrInclusiveCrossAttentionParameters SchemaParameters = Schema.GetOrInclusiveCrossAttention(SchemaElement);
+			const Learning::Observation::FObjectOrInclusiveCrossAttentionParameters ObjectParameters = Object.GetOrInclusiveCrossAttention(ObjectElement);
+
+			if (ObjectParameters.Elements.Num() > SchemaParameters.Elements.Num())
+			{
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' too many sub-observations provided. Expected at most '%i', got '%i'.",
+					*ObservationSchemaElementTag.ToString(),
+					SchemaParameters.Elements.Num(),
+					ObjectParameters.Elements.Num());
+				return false;
+			}
+
+			for (int32 ObjectSubElementIdx = 0; ObjectSubElementIdx < ObjectParameters.Elements.Num(); ObjectSubElementIdx++)
+			{
+				const int32 SchemaSubElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementNames[ObjectSubElementIdx]);
+
+				if (SchemaSubElementIdx == INDEX_NONE)
+				{
+					UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' Schema does not include '%ls' observation.",
+						*ObservationSchemaElementTag.ToString(),
+						*ObjectParameters.ElementNames[ObjectSubElementIdx].ToString());
+					return false;
+				}
+
+				if (!ValidateObservationObjectMatchesSchema(
+					Schema,
+					SchemaParameters.Elements[SchemaSubElementIdx],
+					Object,
+					ObjectParameters.Elements[ObjectSubElementIdx]))
+				{
+					return false;
+				}
+			}
+
+			return ValidateObservationObjectMatchesSchema(
+				Schema,
+				SchemaParameters.QueryElement,
+				Object,
+				ObjectParameters.QueryElement);
+		}
+
 		case Learning::Observation::EType::Array:
 		{
 			const Learning::Observation::FSchemaArrayParameters SchemaParameters = Schema.GetArray(SchemaElement);
@@ -403,6 +449,39 @@ namespace UE::Learning::Agents::Observation::Private
 			}
 
 			return true;
+		}
+
+		case Learning::Observation::EType::SetCrossAttention:
+		{
+			const Learning::Observation::FSchemaSetCrossAttentionParameters SchemaParameters = Schema.GetSetCrossAttention(SchemaElement);
+			const Learning::Observation::FObjectSetCrossAttentionParameters ObjectParameters = Object.GetSetCrossAttention(ObjectElement);
+
+			if (ObjectParameters.Elements.Num() > SchemaParameters.MaxNum)
+			{
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' set too large. Expected at most '%i' elements, got '%i'.",
+					*ObservationSchemaElementTag.ToString(),
+					SchemaParameters.MaxNum,
+					ObjectParameters.Elements.Num());
+				return false;
+			}
+
+			for (int32 ElementIdx = 0; ElementIdx < ObjectParameters.Elements.Num(); ElementIdx++)
+			{
+				if (!ValidateObservationObjectMatchesSchema(
+					Schema,
+					SchemaParameters.Element,
+					Object,
+					ObjectParameters.Elements[ElementIdx]))
+				{
+					return false;
+				}
+			}
+
+			return ValidateObservationObjectMatchesSchema(
+				Schema,
+				SchemaParameters.QueryElement,
+				Object,
+				ObjectParameters.QueryElement);
 		}
 
 		case Learning::Observation::EType::Encoding:
@@ -548,6 +627,20 @@ namespace UE::Learning::Agents::Observation::Private
 			return;
 		}
 
+		case UE::Learning::Observation::EType::OrInclusiveCrossAttention:
+		{
+			const UE::Learning::Observation::FObjectOrInclusiveCrossAttentionParameters Parameters = Object.GetOrInclusiveCrossAttention(ObjectElement);
+
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				LogObservation(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| \"%s\": "), *Parameters.ElementNames[SubElementIdx].ToString()));
+			}
+			LogObservation(Object, Parameters.QueryElement, *(Indentation + TEXT("    ")), TEXT("| Query: "));
+
+			return;
+		}
+
 		case UE::Learning::Observation::EType::Array:
 		{
 			const UE::Learning::Observation::FObjectArrayParameters Parameters = Object.GetArray(ObjectElement);
@@ -570,6 +663,20 @@ namespace UE::Learning::Agents::Observation::Private
 			{
 				LogObservation(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| %3i:"), SubElementIdx));
 			}
+
+			return;
+		}
+
+		case UE::Learning::Observation::EType::SetCrossAttention:
+		{
+			const UE::Learning::Observation::FObjectSetCrossAttentionParameters Parameters = Object.GetSetCrossAttention(ObjectElement);
+
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				LogObservation(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| %3i:"), SubElementIdx));
+			}
+			LogObservation(Object, Parameters.QueryElement, *(Indentation + TEXT("    ")), TEXT("| Query: "));
 
 			return;
 		}
@@ -1073,7 +1180,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyExcl
 	return { Schema->ObservationSchema.CreateOrExclusive({ ElementNames, SubElements, EncodingSize }, Tag) };
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyInclusiveUnionObservation(ULearningAgentsObservationSchema* Schema, const TMap<FName, FLearningAgentsObservationSchemaElement>& Elements, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const bool bActive, const FName Tag)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyInclusiveUnionObservation(ULearningAgentsObservationSchema* Schema, const TMap<FName, FLearningAgentsObservationSchemaElement>& Elements, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const FLearningAgentsObservationSchemaElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -1126,20 +1233,20 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyIncl
 		SortedSubElements[Idx] = SubElements[SubElementIndices[Idx]];
 	}
 
-	return SpecifyInclusiveUnionObservationFromArrayViews(Schema, SortedSubElementNames, SortedSubElements, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, bActive, Tag);
+	return SpecifyInclusiveUnionObservationFromArrayViews(Schema, SortedSubElementNames, SortedSubElements, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyInclusiveUnionObservationFromArrays(ULearningAgentsObservationSchema* Schema, const TArray<FName>& ElementNames, const TArray<FLearningAgentsObservationSchemaElement>& Elements, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const bool bActive, const FName Tag)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyInclusiveUnionObservationFromArrays(ULearningAgentsObservationSchema* Schema, const TArray<FName>& ElementNames, const TArray<FLearningAgentsObservationSchemaElement>& Elements, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const FLearningAgentsObservationSchemaElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
 		return SpecifyNullObservation(Schema, Tag);
 	}
 
-	return SpecifyInclusiveUnionObservationFromArrayViews(Schema, ElementNames, Elements, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, bActive, Tag);
+	return SpecifyInclusiveUnionObservationFromArrayViews(Schema, ElementNames, Elements, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyInclusiveUnionObservationFromArrayViews(ULearningAgentsObservationSchema* Schema, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsObservationSchemaElement> Elements, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const bool bActive, const FName Tag)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyInclusiveUnionObservationFromArrayViews(ULearningAgentsObservationSchema* Schema, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsObservationSchemaElement> Elements, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const FLearningAgentsObservationSchemaElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -1189,7 +1296,14 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyIncl
 		SubElements.Add(Element.SchemaElement);
 	}
 
-	return { Schema->ObservationSchema.CreateOrInclusive({ ElementNames, SubElements, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize }, Tag) };
+	if (Schema->ObservationSchema.IsValid(QueryElement.SchemaElement))
+	{
+		return { Schema->ObservationSchema.CreateOrInclusiveCrossAttention({ ElementNames, SubElements, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, QueryElement.SchemaElement }, Tag) };
+	}
+	else
+	{
+		return { Schema->ObservationSchema.CreateOrInclusive({ ElementNames, SubElements, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize }, Tag) };
+	}
 }
 
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyStaticArrayObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 Num, const bool bActive, const FName Tag)
@@ -1225,7 +1339,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyStat
 	return { Schema->ObservationSchema.CreateArray({ Element.SchemaElement, Num }, Tag) };
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifySetObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const bool bActive, const FName Tag)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifySetObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const FLearningAgentsObservationSchemaElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -1261,7 +1375,14 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifySetO
 		return FLearningAgentsObservationSchemaElement();
 	}
 
-	return { Schema->ObservationSchema.CreateSet({ Element.SchemaElement, MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize }, Tag) };
+	if (Schema->ObservationSchema.IsValid(QueryElement.SchemaElement))
+	{
+		return { Schema->ObservationSchema.CreateSetCrossAttention({ Element.SchemaElement, MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, QueryElement.SchemaElement }, Tag) };
+	}
+	else
+	{
+		return { Schema->ObservationSchema.CreateSet({ Element.SchemaElement, MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize }, Tag) };
+	}
 }
 
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyPairObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element0, const FLearningAgentsObservationSchemaElement Element1, const bool bActive, const FName Tag)
@@ -1274,24 +1395,24 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyPair
 	return SpecifyStructObservationFromArrayViews(Schema, { TEXT("Key"), TEXT("Value") }, { Element0, Element1 }, bActive, Tag);
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyArrayObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const bool bActive, const FName Tag)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyArrayObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const FLearningAgentsObservationSchemaElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
 		return SpecifyNullObservation(Schema, Tag);
 	}
 
-	return SpecifySetObservation(Schema, SpecifyPairObservation(Schema, SpecifyCountObservation(Schema), Element), MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, bActive, Tag);
+	return SpecifySetObservation(Schema, SpecifyPairObservation(Schema, SpecifyCountObservation(Schema), Element), MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyMapObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement KeyElement, const FLearningAgentsObservationSchemaElement ValueElement, const int32 MaxNum, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const bool bActive, const FName Tag)
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyMapObservation(ULearningAgentsObservationSchema* Schema, const FLearningAgentsObservationSchemaElement KeyElement, const FLearningAgentsObservationSchemaElement ValueElement, const int32 MaxNum, const int32 AttentionEncodingSize, const int32 AttentionHeadNum, const int32 ValueEncodingSize, const FLearningAgentsObservationSchemaElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
 		return SpecifyNullObservation(Schema, Tag);
 	}
 
-	return SpecifySetObservation(Schema, SpecifyPairObservation(Schema, KeyElement, ValueElement), MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, bActive, Tag);
+	return SpecifySetObservation(Schema, SpecifyPairObservation(Schema, KeyElement, ValueElement), MaxNum, AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize, QueryElement, bActive, Tag);
 }
 
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyEnumObservation(ULearningAgentsObservationSchema* Schema, const UEnum* Enum, const bool bActive, const FName Tag)
@@ -2105,7 +2226,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeExclusi
 	return { Object->ObservationObject.CreateOrExclusive({ ElementName, Element.ObjectElement }, Tag) };
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusiveUnionObservation(ULearningAgentsObservationObject* Object, const TMap<FName, FLearningAgentsObservationObjectElement>& Elements, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusiveUnionObservation(ULearningAgentsObservationObject* Object, const TMap<FName, FLearningAgentsObservationObjectElement>& Elements, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -2125,20 +2246,20 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusi
 		SubElements.Add(Element.Value);
 	}
 
-	return MakeInclusiveUnionObservationFromArrayViews(Object, SubElementNames, SubElements, bActive, Tag);
+	return MakeInclusiveUnionObservationFromArrayViews(Object, SubElementNames, SubElements, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusiveUnionObservationFromArrays(ULearningAgentsObservationObject* Object, const TArray<FName>& ElementNames, const TArray<FLearningAgentsObservationObjectElement>& Elements, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusiveUnionObservationFromArrays(ULearningAgentsObservationObject* Object, const TArray<FName>& ElementNames, const TArray<FLearningAgentsObservationObjectElement>& Elements, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
 		return MakeNullObservation(Object, Tag);
 	}
 
-	return MakeInclusiveUnionObservationFromArrayViews(Object, ElementNames, Elements, bActive, Tag);
+	return MakeInclusiveUnionObservationFromArrayViews(Object, ElementNames, Elements, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusiveUnionObservationFromArrayViews(ULearningAgentsObservationObject* Object, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusiveUnionObservationFromArrayViews(ULearningAgentsObservationObject* Object, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -2177,7 +2298,14 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusi
 		SubElements.Add(Element.ObjectElement);
 	}
 
-	return { Object->ObservationObject.CreateOrInclusive({ ElementNames, SubElements }, Tag) };
+	if (Object->ObservationObject.IsValid(QueryElement.ObjectElement))
+	{
+		return { Object->ObservationObject.CreateOrInclusiveCrossAttention({ ElementNames, SubElements, QueryElement.ObjectElement }, Tag) };
+	}
+	else
+	{
+		return { Object->ObservationObject.CreateOrInclusive({ ElementNames, SubElements }, Tag) };
+	}
 }
 
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeStaticArrayObservation(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const bool bActive, const FName Tag)
@@ -2225,7 +2353,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeStaticA
 	return { Object->ObservationObject.CreateArray({ SubElements }, Tag) };
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObservation(ULearningAgentsObservationObject* Object, const TSet<FLearningAgentsObservationObjectElement>& Elements, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObservation(ULearningAgentsObservationObject* Object, const TSet<FLearningAgentsObservationObjectElement>& Elements, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -2252,20 +2380,27 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObse
 		SubElements.Add(Element.ObjectElement);
 	}
 
-	return { Object->ObservationObject.CreateSet({ SubElements }, Tag) };
+	if (Object->ObservationObject.IsValid(QueryElement.ObjectElement))
+	{
+		return { Object->ObservationObject.CreateSetCrossAttention({ SubElements, QueryElement.ObjectElement }, Tag) };
+	}
+	else
+	{
+		return { Object->ObservationObject.CreateSet({ SubElements }, Tag) };
+	}
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObservationFromArray(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObservationFromArray(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
 		return MakeNullObservation(Object, Tag);
 	}
 
-	return MakeSetObservationFromArrayView(Object, Elements, bActive, Tag);
+	return MakeSetObservationFromArrayView(Object, Elements, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -2292,7 +2427,14 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObse
 		SubElements.Add(Element.ObjectElement);
 	}
 
-	return { Object->ObservationObject.CreateSet({ SubElements }, Tag) };
+	if (Object->ObservationObject.IsValid(QueryElement.ObjectElement))
+	{
+		return { Object->ObservationObject.CreateSetCrossAttention({ SubElements, QueryElement.ObjectElement }, Tag) };
+	}
+	else
+	{
+		return { Object->ObservationObject.CreateSet({ SubElements }, Tag) };
+	}
 }
 
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakePairObservation(ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Key, const FLearningAgentsObservationObjectElement Value, const bool bActive, const FName Tag)
@@ -2305,17 +2447,17 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakePairObs
 	return MakeStructObservationFromArrayViews(Object, { TEXT("Key"), TEXT("Value") }, { Key, Value }, bActive, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeArrayObservation(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const int32 MaxNum, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeArrayObservation(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Elements, const int32 MaxNum, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
 		return MakeNullObservation(Object, Tag);
 	}
 
-	return MakeArrayObservationFromArrayView(Object, Elements, MaxNum, bActive, Tag);
+	return MakeArrayObservationFromArrayView(Object, Elements, MaxNum, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeArrayObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const int32 MaxNum, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeArrayObservationFromArrayView(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Elements, const int32 MaxNum, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -2344,10 +2486,10 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeArrayOb
 		SubElements.Add(MakePairObservation(Object, MakeCountObservation(Object, ElementIdx, MaxNum), Element));
 	}
 
-	return MakeSetObservationFromArrayView(Object, SubElements, bActive, Tag);
+	return MakeSetObservationFromArrayView(Object, SubElements, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObservation(ULearningAgentsObservationObject* Object, const TMap<FLearningAgentsObservationObjectElement, FLearningAgentsObservationObjectElement>& Map, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObservation(ULearningAgentsObservationObject* Object, const TMap<FLearningAgentsObservationObjectElement, FLearningAgentsObservationObjectElement>& Map, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -2374,20 +2516,20 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObse
 		SubElements.Add(MakePairObservation(Object, Item.Key, Item.Value));
 	}
 
-	return MakeSetObservationFromArrayView(Object, SubElements, bActive, Tag);
+	return MakeSetObservationFromArrayView(Object, SubElements, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObservationFromArrays(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Keys, const TArray<FLearningAgentsObservationObjectElement>& Values, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObservationFromArrays(ULearningAgentsObservationObject* Object, const TArray<FLearningAgentsObservationObjectElement>& Keys, const TArray<FLearningAgentsObservationObjectElement>& Values, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
 		return MakeNullObservation(Object, Tag);
 	}
 
-	return MakeMapObservationFromArrayViews(Object, Keys, Values, bActive, Tag);
+	return MakeMapObservationFromArrayViews(Object, Keys, Values, QueryElement, bActive, Tag);
 }
 
-FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObservationFromArrayViews(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Keys, const TArrayView<const FLearningAgentsObservationObjectElement> Values, const bool bActive, const FName Tag)
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObservationFromArrayViews(ULearningAgentsObservationObject* Object, const TArrayView<const FLearningAgentsObservationObjectElement> Keys, const TArrayView<const FLearningAgentsObservationObjectElement> Values, const FLearningAgentsObservationObjectElement QueryElement, const bool bActive, const FName Tag)
 {
 	if (!bActive)
 	{
@@ -2421,7 +2563,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObse
 		SubElements.Add(MakePairObservation(Object, Keys[ElementIdx], Values[ElementIdx]));
 	}
 
-	return MakeSetObservationFromArrayView(Object, SubElements, bActive, Tag);
+	return MakeSetObservationFromArrayView(Object, SubElements, QueryElement, bActive, Tag);
 }
 
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeEnumObservation(

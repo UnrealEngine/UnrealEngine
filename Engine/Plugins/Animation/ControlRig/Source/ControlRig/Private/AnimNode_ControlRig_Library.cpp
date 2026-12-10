@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimNode_ControlRig_Library.h"
 
@@ -11,11 +12,16 @@ FControlRigReference UAnimNodeControlRigLibrary::ConvertToControlRig(const FAnim
 
 FControlRigReference UAnimNodeControlRigLibrary::SetControlRigClass(const FControlRigReference& Node, TSubclassOf<UControlRig> ControlRigClass)
 {
+	return SetControlRigAssetReference(Node, FControlRigAssetStrongReference(ControlRigClass));
+}
+
+FControlRigReference UAnimNodeControlRigLibrary::SetControlRigAssetReference(const FControlRigReference& Node, const FControlRigAssetStrongReference& ControlRigAssetReference)
+{
 	Node.CallAnimNodeFunction<FAnimNode_ControlRig>(
 	TEXT("SetSequence"),
-	[ControlRigClass](FAnimNode_ControlRig& InControlRigNode)
+	[ControlRigAssetReference](FAnimNode_ControlRig& InControlRigNode)
 	{
-		InControlRigNode.SetControlRigClass(ControlRigClass);
+		InControlRigNode.SetControlRigAssetReference(ControlRigAssetReference);
 	});
 
 	return Node;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FXRenderingUtils.h"
 #include "CoreMinimal.h"
@@ -9,6 +10,7 @@
 #include "FrontLayerTranslucency.h"
 #include "GlobalDistanceFieldParameters.h"
 #include "GPUScene.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenScreenProbeGather.h"
 #include "MaterialDomain.h"
@@ -30,6 +32,8 @@
 #include "SceneTextures.h"
 #include "SceneUniformBuffer.h"
 #include "SceneView.h"
+#include "SceneViewState.h"
+#include "SceneViewStateData.h"
 #include "Shader.h"
 #include "ShaderParameterMacros.h"
 #include "Stats/Stats.h"
@@ -55,13 +59,27 @@ FIntRect UE::FXRenderingUtils::GetRawViewRectUnsafe(const FSceneView& View)
 	return static_cast<const FViewInfo&>(View).ViewRect;
 }
 
-bool UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(
-	const FSceneViewFamily& ViewFamily,
-	const FPrimitiveSceneProxy& SceneProxy,
-	const FMaterial& Material)
+namespace FXRenderingUtilsPrivate
 {
+	bool IsTranslucencyEarlyVelocityPassEnabled()
+	{
+		static const auto CVarEarlyVelocityPass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Translucency.EarlyVelocityPass"));
+		return CVarEarlyVelocityPass && CVarEarlyVelocityPass->GetValueOnRenderThread() != 0;
+	}
+}
+
+bool UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(const FSceneViewFamily& ViewFamily, const FPrimitiveSceneProxy& SceneProxy, const FMaterial& Material)
+{
+	using namespace FXRenderingUtilsPrivate;
+
 	// Opaque materials, none surface materials & translucent that write custom depth will always need to render before FFXSystemInterface::PostOpaqueRender
 	if (!IsTranslucentBlendMode(Material) || Material.GetMaterialDomain() != MD_Surface || (SceneProxy.ShouldRenderCustomDepth() && Material.IsTranslucencyWritingCustomDepth()))
+	{
+		return true;
+	}
+
+	// r.Translucency.EarlyVelocityPass can move the translucent velocity pass ahead of FFXSystemInterface::PostOpaqueRender
+	if (Material.IsTranslucencyWritingVelocity() && IsTranslucencyEarlyVelocityPassEnabled())
 	{
 		return true;
 	}
@@ -82,6 +100,61 @@ bool UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(
 const FGlobalDistanceFieldParameterData* UE::FXRenderingUtils::GetGlobalDistanceFieldParameterData(TConstStridedView<FSceneView> Views)
 {
 	return Views.Num() > 0 ? &static_cast<const FViewInfo&>(Views[0]).GlobalDistanceFieldInfo.ParameterData : nullptr;
+}
+
+bool UE::FXRenderingUtils::RefreshGlobalDistanceFieldResources(FSceneInterface* SceneInterface, uint32 ViewKey, FGlobalDistanceFieldParameterData& InOutParameterData)
+{
+	InOutParameterData.PageAtlasTexture = nullptr;
+	InOutParameterData.CoverageAtlasTexture = nullptr;
+	InOutParameterData.PageObjectGridBuffer = nullptr;
+	InOutParameterData.PageTableTexture = nullptr;
+	InOutParameterData.MipTexture = nullptr;
+
+	FScene* Scene = SceneInterface ? SceneInterface->GetRenderScene() : nullptr;
+	if (Scene == nullptr || ViewKey == 0)
+	{
+		return false;
+	}
+
+	// Clipmaps live on the view state, and only the one the transforms came from has resources that match them
+	const FPersistentGlobalDistanceFieldData* GlobalDistanceFieldData = nullptr;
+	for (const FSceneViewState* ViewState : Scene->ViewStates)
+	{
+		if (ViewState && ViewState->GetViewKey() == ViewKey)
+		{
+			GlobalDistanceFieldData = ViewState->GlobalDistanceFieldData.GetReference();
+			break;
+		}
+	}
+
+	if (GlobalDistanceFieldData == nullptr || !GlobalDistanceFieldData->PageAtlasTexture)
+	{
+		return false;
+	}
+
+	InOutParameterData.PageAtlasTexture = GlobalDistanceFieldData->PageAtlasTexture->GetRHI();
+	InOutParameterData.PageObjectGridBuffer = GlobalDistanceFieldData->PageObjectGridBuffer;
+
+	if (GlobalDistanceFieldData->CoverageAtlasTexture)
+	{
+		InOutParameterData.CoverageAtlasTexture = GlobalDistanceFieldData->CoverageAtlasTexture->GetRHI();
+	}
+
+	if (GlobalDistanceFieldData->PageTableCombinedTexture)
+	{
+		InOutParameterData.PageTableTexture = GlobalDistanceFieldData->PageTableCombinedTexture->GetRHI();
+	}
+	else if (GlobalDistanceFieldData->PageTableLayerTextures[GDF_Full])
+	{
+		InOutParameterData.PageTableTexture = GlobalDistanceFieldData->PageTableLayerTextures[GDF_Full]->GetRHI();
+	}
+
+	if (GlobalDistanceFieldData->MipTexture)
+	{
+		InOutParameterData.MipTexture = GlobalDistanceFieldData->MipTexture->GetRHI();
+	}
+
+	return true;
 }
 
 FRDGTextureRef UE::FXRenderingUtils::GetSceneVelocityTexture(const FSceneView& View)
@@ -308,6 +381,19 @@ FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBin
 
 	}
 	return InlineRayTracingBindingDataBufferSRV;
+}
+
+FRDGBufferSRVRef UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBufferRDG(FRDGBuilder& GraphBuilder, const FSceneInterface& InScene)
+{
+	if (const FScene* Scene = InScene.GetRenderScene())
+	{
+		const FRayTracingPersistentShaderBindingTableID InlineSBTID = Scene->RayTracingPersistentSBTState.InlineSBT.ID;
+		if (InlineSBTID != INDEX_NONE)
+		{
+			return GraphBuilder.CreateSRV(Scene->RayTracingSBT.GetPersistentInlineBindingDataBuffer(GraphBuilder, InlineSBTID));
+		}
+	}
+	return nullptr;
 }
 
 FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface& InScene, const FSceneView& InView)

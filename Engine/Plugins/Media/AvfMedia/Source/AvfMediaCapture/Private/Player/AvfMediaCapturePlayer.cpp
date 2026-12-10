@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AvfMediaCapturePlayer.h"
 #include "MediaSamples.h"
@@ -7,6 +8,8 @@
 #include "IMetalDynamicRHI.h"
 #include "Apple/AppleStringUtils.h"
 #include "Apple/ScopeAutoreleasePool.h"
+
+extern void SafeReleaseMetalObject(NS::Object* Object);
 
 #if PLATFORM_MAC && WITH_EDITOR
 #include "Editor/EditorPerformanceSettings.h"
@@ -60,7 +63,8 @@ FAvfMediaCapturePlayer::~FAvfMediaCapturePlayer()
 	
 	if(MetalTextureCache != NULL)
 	{
-		CFRelease(MetalTextureCache);
+		// Textures created from this cache are released on the Metal deferred-delete queue.
+		SafeReleaseMetalObject((__bridge NS::Object*)MetalTextureCache);
 		MetalTextureCache = NULL;
 	}
 }
@@ -770,8 +774,7 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
             	}
             	else
             	{
-            		// Player was destroyed — still need to release our retains
-            		CFRelease(TextureRef);
+            		SafeReleaseMetalObject((__bridge NS::Object*)TextureRef);
             		CFRelease(PixelBuffer);
             	}
         });

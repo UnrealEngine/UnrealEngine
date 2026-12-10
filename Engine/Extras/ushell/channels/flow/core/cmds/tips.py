@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import random
 import flow.cmd
@@ -34,6 +35,7 @@ class Tips(flow.cmd.Cmd):
             "'.[command] --help' to see a commands inline help",
             "Run '.help' to see all available commands",
             "Calvin and Hobbes is excellent",
+            "Take a break; .zzz",
             "Customise a session with '$USERPROFILE/.ushell/hooks/startup.bat'",
             "'d:\\>dc' changes directory using the fuzzy finder",
             "'d:\\>dc.' limits fuzzy-finder-chdir to the current directory",

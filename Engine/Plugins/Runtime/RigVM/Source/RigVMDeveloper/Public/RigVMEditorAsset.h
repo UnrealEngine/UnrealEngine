@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -216,6 +217,7 @@ public:
 	virtual FText GetVariableTooltip(const FName& InName) const = 0;
 	virtual FString GetVariableCategory(const FName& InName) = 0;
 	virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) = 0;
+	virtual bool SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue) = 0;
 	virtual bool SetVariableCategory(const FName& InName, const FString& InCategory) = 0;
 	virtual bool SetVariableTooltip(const FName& InName, const FText& InTooltip) = 0; 
 	virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) = 0; 
@@ -271,6 +273,13 @@ public:
 
 	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() = 0;
 	virtual const FRigVMRuntimeSettings& GetVMRuntimeSettings() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetVMRuntimeSettings();};
+
+	/**
+	 * Returns the name of the UPROPERTY backing GetVMRuntimeSettings().
+	 * Implementations keep the settings under different property names, so anything reacting to a
+	 * FPropertyChangedEvent has to ask for the name rather than assume one.
+	 */
+	virtual FName GetVMRuntimeSettingsPropertyName() const = 0;
 	
 	
 	UE_API static void QueueCompilerMessageDelegate(const FOnRigVMReportCompilerMessage::FDelegate& InDelegate);
@@ -345,6 +354,10 @@ public:
 
 	UE_API virtual URigVMGraph* GetFocusedModel() const;
 	UE_API virtual TArray<URigVMGraph*> GetAllModels() const;
+
+	/** Returns the models of GetAllModels without each graph whose outer chain doesn't hold this asset: a graph of another asset, or a graph whose outer chain doesn't hold an asset, such as a collapse graph outered to the package. */
+	UE_API TArray<URigVMGraph*> GetModelsOwnedByAsset() const;
+
 	UE_API virtual URigVMFunctionLibrary* GetLocalFunctionLibrary() const;
 	UE_API virtual URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const;
 	UE_API virtual URigVMGraph* GetModel(const FString& InNodePath) const;
@@ -486,6 +499,9 @@ protected:
 
 	
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext);
+#if WITH_EDITORONLY_DATA
+	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
 	UE_API virtual void PostLoad();
 	UE_API static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 	virtual bool IsPostLoadThreadSafe() const { return false; }
@@ -618,6 +634,7 @@ protected:
 	FOnRigVMSetObjectBeingDebugged SetObjectBeingDebuggedEvent;
 	
 	
+	UE_DEPRECATED(5.9, "Use IRigVMClientHost::RemapFunctionIdentifiers via GetRigVMClientHost() instead.")
 	UE_API void ReplaceFunctionIdentifiers(const FString& OldFunctionHostPath, const FString& NewFunctionHostPath, const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath);
 
 	FOnRigVMRefreshEditorEvent RefreshEditorEvent;
@@ -656,8 +673,6 @@ protected:
 	UE_API void InitializeArchetypeInstances();
 
 	UE_API void HandlePackageDone(const FEndLoadPackageContext& Context);
-
-	UE_API virtual void HandlePackageDone();
 
 	/** Our currently running rig vm instance */
 	virtual TObjectPtr<URigVMHost>& GetEditorHost() = 0;
@@ -738,8 +753,6 @@ protected:
 	UE_API virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO);
 
 
-	static FSoftObjectPath PreDuplicateHostPath;
-	static FSoftObjectPath PreDuplicateFunctionLibraryPath;
 	UE_API static TArray<FRigVMEditorAssetInterfacePtr> sCurrentlyOpenedRigVMBlueprints;
 
 	UE_API void MarkDirtyDuringLoad();
@@ -750,6 +763,11 @@ protected:
 	bool bErrorsDuringCompilation;
 	bool bSuspendPythonMessagesForRigVMClient;
 	bool bMarkBlueprintAsStructurallyModifiedPending;
+
+	// Set the first time HandlePackageDone() runs for this asset. HandlePackageDone can be driven early/out-of-
+	// order by a dependent (a modular rig finalizing its modules before recompiling), so this guards against
+	// running the base load-time finalization twice for the same asset.
+	bool bHasHandledPackageDone = false;
 
 	UE_API void UpdateDebugMemoryOnHost(URigVMHost* InHost);
 	
@@ -763,8 +781,14 @@ protected:
 #endif
 public:
 
+	// Run this asset's load-time finalization (build data update + RecompileVM). Normally invoked by the
+	// engine's OnEndLoadPackage dispatch, but a dependent may call it directly to finalize a dependency
+	// out-of-order (see IControlRigEditorAssetInterface::FinalizeModuleDependenciesFirst). Idempotent: the
+	// bHasHandledPackageDone guard makes repeat calls (including the engine's later dispatch) a no-op.
+	UE_API virtual void HandlePackageDone();
+
 protected:
-	
+
 
 	friend class IControlRigEditorAssetInterface;
 	friend class FRigVMBlueprintCompilerContext;
@@ -775,6 +799,7 @@ protected:
 	friend class URigVMEdGraphSchema;
 	friend struct FRigVMEdGraphSchemaAction_PromoteToVariable;
 	friend class URigVMBuildData;
+	friend struct FRigVMClient;
 	friend class FRigVMVariantDetailCustomization;
 	friend class FRigVMTreeAssetVariantFilter;
 	friend class FRigVMTreePackageNode;
@@ -788,12 +813,19 @@ protected:
 	friend class FControlRigBaseEditor;
 	friend class URigVMBlueprint;
 	friend class SRigVMPythonLogDetails;
+	friend class URigVMEditorBlueprintLibrary;
 };
 
 UCLASS(MinimalAPI, BlueprintType)
 class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, public IRigVMClientHost
 {
 	GENERATED_UCLASS_BODY()
+
+	// Editor-side authoring data only. Cooker must strip this and any subclass from non-editor targets,
+	// even when reached via the outer chain rather than a UPROPERTY. Without this, a cooked package
+	// can carry an orphan editor-asset export whose graph + variables drive the editor-side recompile
+	// path at load time in editor-build executables (e.g. UEFN).
+	virtual bool IsEditorOnly() const override { return true; }
 
 	UPROPERTY()
 	FRigVMClient RigVMClient;
@@ -843,6 +875,9 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	virtual UObject* GetAssetObjectForEditor() override { return GetRuntimeAsset(); }
 
 	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+#if WITH_EDITORONLY_DATA
+	UE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
 	UE_API virtual void PostLoad() override;
 	virtual bool IsPostLoadThreadSafe() const override { return IRigVMEditorAssetInterface::IsPostLoadThreadSafe(); }
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
@@ -859,6 +894,11 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	UE_API virtual void GetAllEdGraphs(TArray<UEdGraph*>& Graphs) const override;
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const override;
+
+	/** Returns the member variables. */
+	UFUNCTION(BlueprintCallable, Category = "Variables")
+	TArray<FRigVMGraphVariableDescription> GetMemberVariables() const { return GetAssetVariables(); }
+
 	virtual bool IsRegeneratingOnLoad() const override { return false; }
 	UE_API virtual FOnRigVMPreVariablesChanged& OnPreVariablesChanged() override;
 	UE_API virtual FOnRigVMPostVariablesChanged& OnPostVariablesChanged() override;
@@ -881,6 +921,7 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	UE_API virtual FText GetVariableTooltip(const FName& InName) const override;
 	UE_API virtual FString GetVariableCategory(const FName& InName) override;
 	UE_API virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) override;
+	UE_API virtual bool SetVariableMetadataValue(const FName& InName, const FName& InKey, const FString& InValue) override;
 	UE_API virtual bool SetVariableCategory(const FName& InName, const FString& InCategory) override;
 	UE_API virtual bool SetVariableTooltip(const FName& InName, const FText& InTooltip) override;
 	UE_API virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) override;
@@ -901,6 +942,7 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	//virtual UClass* GetRigVMGeneratedClass() override { return nullptr; }
 	UE_API virtual URigVM* GetVM(bool bCreateIfNeeded) const override;
 	UE_API virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override;
+	virtual FName GetVMRuntimeSettingsPropertyName() const override { return GET_MEMBER_NAME_CHECKED(URigVMRuntimeAsset, RuntimeSettings); }
 	UE_API virtual void AddPinWatch(UEdGraphPin* InPin) override;
 	UE_API virtual void RemovePinWatch(UEdGraphPin* InPin) override;
 	UE_API virtual bool IsPinBeingWatched(const UEdGraphPin* InPin) const override;
@@ -995,6 +1037,7 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	virtual FRigVMGraphModifiedEvent& OnModified() override { return IRigVMEditorAssetInterface::OnModified(); }
 	virtual bool IsFunctionPublic(const FName& InFunctionName) const override { return IRigVMEditorAssetInterface::IsFunctionPublic(InFunctionName); }
 	virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true) override { return IRigVMEditorAssetInterface::MarkFunctionPublic(InFunctionName, bIsPublic); }
+	UFUNCTION(BlueprintCallable, Category = "RigVM Asset")
 	virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) override { return IRigVMEditorAssetInterface::RenameGraph(InNodePath, InNewName); }
 	
 	UFUNCTION(BlueprintCallable, Category = "RigVM Asset")

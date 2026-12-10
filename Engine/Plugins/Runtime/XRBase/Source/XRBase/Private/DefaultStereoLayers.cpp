@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DefaultStereoLayers.h"
 #include "HeadMountedDisplayBase.h"
@@ -85,7 +86,7 @@ void FDefaultStereoLayers::StereoLayerRender(
 	RHICmdList.SetScissorRect(false, 0,0,0,0);
 	
 	// Set initial shader state
-	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FStereoLayerVS> VertexShader(ShaderMap);
 	TShaderMapRef<FStereoLayerPS> PixelShader(ShaderMap);
 	TShaderMapRef<FStereoLayerPS_External> PixelShader_External(ShaderMap);
@@ -220,7 +221,7 @@ void FDefaultStereoLayers::StereoLayerRender(
 	GraphicsPSOInit.DepthStencilState = Layer.Flags & LAYER_FLAG_SUPPORT_DEPTH ? TStaticDepthStencilState<true, CF_DepthNear>::GetRHI() : TStaticDepthStencilState<true, CF_Always>::GetRHI();
 	
 	// Set initial shader state
-	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FStereoLayerVS> VertexShader(ShaderMap);
 	TShaderMapRef<FStereoLayerPS> PixelShader(ShaderMap);
 	TShaderMapRef<FStereoLayerPS_External> PixelShader_External(ShaderMap);

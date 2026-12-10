@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,6 +32,18 @@ public:
 			MetadataBuilder->AddIncludedStruct(TParamTypeInfo::GetStructMetadata());
 		}
 		ParameterOffset = StructOffset + TParamTypeInfo::GetStructMetadata()->GetSize();
+	}
+
+	// Used to add the output components array, note : only call once
+	void AddOutputComponentsArray(int32 NumComponents)
+	{
+		const int32 PackedSize = FMath::DivideAndRoundUp(NumComponents, 4);
+		const int32 ArrayOffset = Align(ParameterOffset, SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT);
+		if (MetadataBuilder)
+		{
+			MetadataBuilder->AddParamArray<FIntVector4>(TEXT("ParticleOutputComponents"), PackedSize);
+		}
+		ParameterOffset = ArrayOffset + sizeof(FIntVector4) * PackedSize;
 	}
 
 private:

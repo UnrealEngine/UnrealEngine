@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/RigVMDetailsViewWrapperObject.h"
 
@@ -229,7 +230,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 	// determine if all nodes are unit nodes and match their script struct
 	TArray<UScriptStruct*> UnitStructs;
 	TArray<const FRigVMDispatchFactory*> DispatchFactories;
-	TArray<const FRigVMGraphFunctionIdentifier> FunctionIdentifiers;
+	TArray<FRigVMGraphFunctionIdentifier> FunctionIdentifiers;
 	
 	const UClass* NodeClass = InNodes[0]->GetClass();
 	bool bMatchingNodes = true;
@@ -360,13 +361,13 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 		// sort the functions to ensure we get the same notation each time
 		Algo::Sort(FunctionIdentifiers, [](const FRigVMGraphFunctionIdentifier& A, const FRigVMGraphFunctionIdentifier& B) -> bool
 		{
-			return A.GetLibraryNodePath() > B.GetLibraryNodePath();
+			return A.GetLibraryNodePathString() > B.GetLibraryNodePathString();
 		});
 
 		TArray<FString> IdentifierStrings;
 		for(const FRigVMGraphFunctionIdentifier& Identifier : FunctionIdentifiers)
 		{
-			IdentifierStrings.Add(Identifier.GetLibraryNodePath());
+			IdentifierStrings.Add(Identifier.GetLibraryNodePathString());
 		}
 		Notation = FString::Printf(TEXT("%s(%s)"), *FString::Join(IdentifierStrings, TEXT("|")), *Notation);
 	}

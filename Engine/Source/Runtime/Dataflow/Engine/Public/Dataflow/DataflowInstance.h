@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -125,6 +126,12 @@ struct FDataflowVariableOverrides
 
 	/** override a dataflow String variable for this asset */
 	DATAFLOWENGINE_API bool OverrideVariableString(FName VariableName, const TArray<FString>& Values);
+
+	/** override a dataflow variable of any type for this asset, from its value in Unreal text export format (e.g. "1.5" or "(X=1.0,Y=2.0,Z=3.0)") */
+	DATAFLOWENGINE_API bool OverrideVariableFromString(FName VariableName, const FString& Value);
+
+	/** stop overriding a dataflow variable for this asset: it takes the value of the dataflow asset again */
+	DATAFLOWENGINE_API bool ClearVariableOverride(FName VariableName);
 
 	template <typename T>
 	bool OverrideVariableStruct(FName VariableName, const T& Value)
@@ -332,6 +339,22 @@ public:
 
 namespace UE::Dataflow::InstanceUtils
 {
+	/** How assets of a class can have a Dataflow graph */
+	enum class EDataflowSupport : uint8
+	{
+		None,
+		/** The class implements IDataflowInstanceInterface (e.g. a cloth asset). */
+		Native,
+		/** The class holds the graph in a UDataflowAttachment (e.g. a skeletal mesh); SetDataflowAssetOnObject adds it. */
+		Attachment,
+	};
+
+	/** How assets of a class can have a Dataflow graph, if they can */
+	DATAFLOWENGINE_API EDataflowSupport GetDataflowSupport(const UClass* Class);
+
+	/** The asset classes whose assets can have a Dataflow graph, natively or through an attachment */
+	DATAFLOWENGINE_API TArray<UClass*> GetClassesSupportingDataflow();
+
 	/** Weather or not a dataflow asset is assigned to an UObject */
 	DATAFLOWENGINE_API bool HasValidDataflowAsset(UObject* Obj);
 

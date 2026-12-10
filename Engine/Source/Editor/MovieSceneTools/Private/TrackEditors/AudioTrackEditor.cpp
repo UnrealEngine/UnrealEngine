@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditors/AudioTrackEditor.h"
 
@@ -25,6 +26,8 @@
 #include "Internationalization/TextLocalizationManager.h"
 #include "ISectionLayoutBuilder.h"
 #include "ISequencer.h"
+#include "Layout/WidgetPath.h"
+#include "LevelEditor.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneCommonHelpers.h"
@@ -40,11 +43,13 @@
 #include "Rendering/RenderingCommon.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
+#include "SComponentChooser.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneAudioSection.h"
 #include "SequencerSectionPainter.h"
 #include "SequencerSettings.h"
 #include "Slate/SlateTextures.h"
+#include "SSocketChooser.h"
 #include "Sound/DialogueWave.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundCue.h"
@@ -233,7 +238,14 @@ public:
 
 	virtual void SetCurrentValue(const FMovieSceneObjectBindingID& NewBinding) override
 	{
-		FScopedTransaction Transaction(LOCTEXT("SetAttachActor", "Set Attach Actor"));
+		// One transaction spans the whole bulk-attach gesture: actor write, then optional
+		// component pick, then optional socket pick. The transaction is captured by value into
+		// the popup-chain lambdas, so it commits when the last lambda is destroyed — whether the
+		// user follows the chain to the end or dismisses a popup partway through.
+		TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(LOCTEXT("SetAttachActor", "Set Attach Actor"));
+
+		// Component and socket default to NAME_None because they referred to the previous
+		// actor; if the new actor has sockets, the popup chain below fills them back in.
 		for (const TWeakObjectPtr<UMovieSceneAudioSection>& WeakSection : WeakSections)
 		{
 			if (TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakSection.Pin())
@@ -241,10 +253,121 @@ public:
 				Section->SetDefaultActorKey(NewBinding);
 			}
 		}
-		if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+
+		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+		if (!Sequencer)
 		{
-			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+			return;
 		}
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+
+		TArray<USceneComponent*> ComponentsWithSockets;
+		AActor* Actor = nullptr;
+		for (TWeakObjectPtr<> WeakObject : NewBinding.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer))
+		{
+			Actor = Cast<AActor>(WeakObject.Get());
+			if (Actor)
+			{
+				TInlineComponentArray<USceneComponent*> Components(Actor);
+				for (USceneComponent* Component : Components)
+				{
+					if (Component && Component->HasAnySockets())
+					{
+						ComponentsWithSockets.Add(Component);
+					}
+				}
+				break;
+			}
+		}
+
+		if (!Actor || ComponentsWithSockets.Num() == 0)
+		{
+			return;
+		}
+
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+		if (!LevelEditor)
+		{
+			return;
+		}
+
+		TArray<TWeakObjectPtr<UMovieSceneAudioSection>> CapturedSections = WeakSections;
+		TWeakPtr<ISequencer> CapturedSequencer = WeakSequencer;
+		FMovieSceneObjectBindingID CapturedBinding = NewBinding;
+		TWeakObjectPtr<AActor> WeakActor = Actor;
+
+		auto WriteToAllSections = [CapturedSections, CapturedSequencer](FMovieSceneObjectBindingID InBinding, FName InComponentName, FName InSocketName)
+		{
+			for (const TWeakObjectPtr<UMovieSceneAudioSection>& WeakSection : CapturedSections)
+			{
+				if (TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakSection.Pin())
+				{
+					Section->SetDefaultActorKey(InBinding, InComponentName, InSocketName);
+				}
+			}
+			if (TSharedPtr<ISequencer> SequencerPin = CapturedSequencer.Pin())
+			{
+				SequencerPin->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+			}
+		};
+
+		auto ApplyComponentAndShowSocketPopup = [CapturedBinding, WeakActor, LevelEditor, WriteToAllSections, Transaction](FName ChosenComponentName)
+		{
+			WriteToAllSections(CapturedBinding, ChosenComponentName, NAME_None);
+
+			AActor* RawActor = WeakActor.Get();
+			if (!RawActor)
+			{
+				return;
+			}
+
+			USceneComponent* ChosenComponent = nullptr;
+			TInlineComponentArray<USceneComponent*> Components(RawActor);
+			for (USceneComponent* Component : Components)
+			{
+				if (Component && Component->GetFName() == ChosenComponentName)
+				{
+					ChosenComponent = Component;
+					break;
+				}
+			}
+			if (!ChosenComponent)
+			{
+				return;
+			}
+
+			TSharedPtr<SWidget> SocketMenu = SNew(SSocketChooserPopup)
+				.SceneComponent(ChosenComponent)
+				.OnSocketChosen_Lambda([CapturedBinding, ChosenComponentName, WriteToAllSections, Transaction](FName ChosenSocketName)
+				{
+					WriteToAllSections(CapturedBinding, ChosenComponentName, ChosenSocketName);
+				});
+
+			FSlateApplication::Get().PushMenu(
+				LevelEditor.ToSharedRef(),
+				FWidgetPath(),
+				SocketMenu.ToSharedRef(),
+				FSlateApplication::Get().GetCursorPos(),
+				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+		};
+
+		if (ComponentsWithSockets.Num() == 1)
+		{
+			ApplyComponentAndShowSocketPopup(ComponentsWithSockets[0]->GetFName());
+			return;
+		}
+
+		TSharedPtr<SWidget> ComponentMenu = SNew(SComponentChooserPopup)
+			.Actor(Actor)
+			.OnComponentChosen_Lambda(ApplyComponentAndShowSocketPopup);
+
+		FSlateApplication::Get().PushMenu(
+			LevelEditor.ToSharedRef(),
+			FWidgetPath(),
+			ComponentMenu.ToSharedRef(),
+			FSlateApplication::Get().GetCursorPos(),
+			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 	}
 
 	virtual bool HasMultipleValues() const override

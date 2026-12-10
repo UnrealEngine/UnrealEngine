@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassSparseElementsStorage.h"
 #include "MassEntityManager.h"
@@ -57,10 +58,10 @@ TNotNull<uint8*> FSparseElementsStorage::FTypePool::Add(const uint32 EntityIndex
 	{
 		uint8* Memory = PackedData.Add(ElementIndex, Config.GetElementSize());
 		Config.GetType()->InitializeDefaultValue(Memory);
-		++NumElements; 
+		++NumElements;
 		return Memory;
 	}
-	
+
 	return PackedData.GetElementUnsafe(ElementIndex, Config.GetElementSize());
 }
 
@@ -81,7 +82,7 @@ TNotNull<uint8*> FSparseElementsStorage::FTypePool::AddMove(const uint32 EntityI
 }
 
 FStructView FSparseElementsStorage::FTypePool::Add_GetView(const uint32 EntityIndex)
-{	
+{
 	return { Config.GetType(), Add(EntityIndex) };
 }
 
@@ -96,7 +97,7 @@ bool FSparseElementsStorage::FTypePool::Remove(const uint32 EntityIndex)
 		{
 			Config.GetType()->DestroyStruct(Memory);
 			FMemory::Memzero(Memory, Config.GetElementSize());
-			--NumElements; 
+			--NumElements;
 			return true;
 		}
 	}
@@ -166,7 +167,7 @@ FSparseElementsStorage::FTypePool& FSparseElementsStorage::FTypePool::GetDummyPo
 }
 
 //-----------------------------------------------------------------------------
-// FSparseElementsStorage::FSparseElementIterator 
+// FSparseElementsStorage::FSparseElementIterator
 //-----------------------------------------------------------------------------
 FMassEntityHandle FSparseElementIterator::GetEntityHandle(const FMassEntityManager& EntityManager) const
 {
@@ -287,6 +288,20 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	}
 }
 
+void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const FMassEntityHandle> InEntityHandles, FStructArrayView&& FragmentPayload)
+{
+	checkf(InEntityHandles.Num() == FragmentPayload.Num(), TEXT("%hs: Payload size is expected to match number of entity handles"), __FUNCTION__);
+	const UScriptStruct* ElementType = FragmentPayload.GetScriptStruct();
+	CA_ASSUME(ElementType);
+	const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(ElementType);
+
+	FTypePool& TypePool = GetOrCreateTypePool(ElementType, TypeIndex);
+	for (int32 Index = 0; Index < InEntityHandles.Num(); ++Index)
+	{
+		TypePool.AddMove(InEntityHandles[Index].Index, static_cast<uint8*>(FragmentPayload.GetDataAt(Index)));
+	}
+}
+
 void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const FMassEntityHandle> InEntityHandles, const FConstStructView FragmentInstance)
 {
 	check(FragmentInstance.IsValid());
@@ -299,7 +314,7 @@ void FSparseElementsStorage::BatchAddElementInstancesToEntities(TArrayView<const
 	{
 		TypePool.Add(InEntityHandles[Index].Index, FragmentInstance.GetMemory());
 	}
-}	
+}
 
 int32 FSparseElementsStorage::BatchRemoveElementFromEntities(TArray<FMassEntityHandle>& InOutEntityHandles, TNotNull<const UScriptStruct*> ElementType)
 {

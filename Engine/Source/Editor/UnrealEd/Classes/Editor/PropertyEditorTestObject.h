@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once 
 
@@ -164,6 +165,12 @@ struct FPropertyEditorTestBasicStruct
 
 	UPROPERTY(EditAnywhere, Category=InnerStructCategoryWithPushedOutProps)
 	FPropertyEditorTestSubStruct InnerStruct;
+
+	uint32 friend GetTypeHash(const FPropertyEditorTestBasicStruct& Element)
+	{
+		return FCrc::MemCrc32(&Element, sizeof(FPropertyEditorTestBasicStruct));
+	}
+	
 }; 
 
 USTRUCT()
@@ -558,6 +565,9 @@ class UPropertyEditorTestObject : public UObject
 
 	UPROPERTY(EditAnywhere, Category="TSet Tests")
 	TSet<FName> NameSet;
+
+	UPROPERTY(EditAnywhere, Category="TSet Tests", meta = (TitleProperty = "IntPropertyInsideAStruct"))
+	TSet<FPropertyEditorTestBasicStruct> StructSet;
 
 	UPROPERTY(EditAnywhere, Category="TMap Tests")
 	TMap<int32, FString> Int32ToStringMap;

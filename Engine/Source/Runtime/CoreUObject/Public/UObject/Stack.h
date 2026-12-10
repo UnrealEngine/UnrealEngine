@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Stack.h: Kismet VM execution stack definition.
@@ -18,6 +19,10 @@ DECLARE_LOG_CATEGORY_EXTERN(LogScriptFrame, Warning, All);
 #ifndef UE_USE_VIRTUAL_STACK_ALLOCATOR_FOR_SCRIPT_VM
 #define UE_USE_VIRTUAL_STACK_ALLOCATOR_FOR_SCRIPT_VM 0
 #endif 
+
+#ifndef UE_ENABLE_PRINT_SCRIPT_CALLSTACK
+#define UE_ENABLE_PRINT_SCRIPT_CALLSTACK (DO_BLUEPRINT_GUARD || WITH_VERSE_VM)
+#endif
 
 #if UE_USE_VIRTUAL_STACK_ALLOCATOR_FOR_SCRIPT_VM
 FORCEINLINE void* UeVstackAllocHelper(FVirtualStackAllocator* Allocator, size_t Size, size_t Align)
@@ -162,20 +167,23 @@ public:
 	virtual ~FFrame()
 	{
 #if DO_BLUEPRINT_GUARD
-		FBlueprintContextTracker& BlueprintExceptionTracker = FBlueprintContextTracker::Get();
-		if (BlueprintExceptionTracker.ScriptStack.Num())
+		if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
 		{
-			BlueprintExceptionTracker.ScriptStack.Pop(EAllowShrinking::No);
-		}
+			FBlueprintContextTracker& BlueprintExceptionTracker = FBlueprintContextTracker::Get();
+			if (BlueprintExceptionTracker.ScriptStack.Num())
+			{
+				BlueprintExceptionTracker.ScriptStack.Pop(EAllowShrinking::No);
+			}
 
-		// ensure that GTopTrackingStackFrame is accurate
-		if (BlueprintExceptionTracker.ScriptStack.Num() == 0)
-		{
-			ensure(PreviousTrackingFrame == nullptr);
-		}
-		else
-		{
-			ensure(BlueprintExceptionTracker.ScriptStack.Last() == PreviousTrackingFrame);
+			// ensure that GTopTrackingStackFrame is accurate
+			if (BlueprintExceptionTracker.ScriptStack.Num() == 0)
+			{
+				ensure(PreviousTrackingFrame == nullptr);
+			}
+			else
+			{
+				ensure(BlueprintExceptionTracker.ScriptStack.Last() == PreviousTrackingFrame);
+			}
 		}
 #endif
 		PopThreadLocalTopStackFrame(PreviousTrackingFrame);
@@ -285,7 +293,7 @@ public:
 	**/
 	COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder) const;
 
-#if DO_BLUEPRINT_GUARD
+#if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 	static void InitPrintScriptCallstack();
 #endif
 
@@ -318,7 +326,10 @@ inline FFrame::FFrame( UObject* InObject, UFunction* InNode, void* InLocals, FFr
 #endif
 {
 #if DO_BLUEPRINT_GUARD
-	FBlueprintContextTracker::Get().ScriptStack.Push(this);
+	if (!AutoRTFM::IsTransactional() || AutoRTFM::IsClosed())
+	{
+		FBlueprintContextTracker::Get().ScriptStack.Push(this);
+	}
 #endif
 	PreviousTrackingFrame = PushThreadLocalTopStackFrame(this);
 	

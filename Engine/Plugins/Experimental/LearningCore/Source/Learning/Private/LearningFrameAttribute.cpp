@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LearningFrameAttribute.h"
 #include "LearningFrameSet.h"
@@ -2535,6 +2536,47 @@ namespace UE::Learning
 			Private::Copy(OutSclX, InSclX);
 			Private::Copy(OutSclY, InSclY);
 			Private::Copy(OutSclZ, InSclZ);
+		}
+
+		static inline void IntegrateLocationAndRotationFromVelocity(
+			TLearningArrayView<1, float> OutPosX,
+			TLearningArrayView<1, float> OutPosY,
+			TLearningArrayView<1, float> OutPosZ,
+			TLearningArrayView<1, float> OutRotX,
+			TLearningArrayView<1, float> OutRotY,
+			TLearningArrayView<1, float> OutRotZ,
+			TLearningArrayView<1, float> OutRotW,
+			const TLearningArrayView<1, const float> InLocalLinVelX,
+			const TLearningArrayView<1, const float> InLocalLinVelY,
+			const TLearningArrayView<1, const float> InLocalLinVelZ,
+			const TLearningArrayView<1, const float> InLocalAngVelX,
+			const TLearningArrayView<1, const float> InLocalAngVelY,
+			const TLearningArrayView<1, const float> InLocalAngVelZ,
+			const FVector InitialLocation,
+			const FQuat InitialRotation,
+			const float DeltaTime)
+		{
+			const int32 FrameNum = OutPosX.Num();
+			if (FrameNum == 0) { return; }
+
+			FVector Location = InitialLocation;
+			FQuat Rotation = InitialRotation;
+
+			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+			{
+				OutPosX[FrameIdx] = (float)Location.X;
+				OutPosY[FrameIdx] = (float)Location.Y;
+				OutPosZ[FrameIdx] = (float)Location.Z;
+
+				OutRotX[FrameIdx] = (float)Rotation.X;
+				OutRotY[FrameIdx] = (float)Rotation.Y;
+				OutRotZ[FrameIdx] = (float)Rotation.Z;
+				OutRotW[FrameIdx] = (float)Rotation.W;
+
+				Location += Rotation.RotateVector(FVector(InLocalLinVelX[FrameIdx], InLocalLinVelY[FrameIdx], InLocalLinVelZ[FrameIdx])) * DeltaTime;
+
+				Rotation = FQuat::MakeFromRotationVector(Rotation.RotateVector(FVector(InLocalAngVelX[FrameIdx], InLocalAngVelY[FrameIdx], InLocalAngVelZ[FrameIdx])) * DeltaTime) * Rotation;
+			}
 		}
 
 	}
@@ -5534,6 +5576,85 @@ namespace UE::Learning
 							Rhs.GetChannelRangeAttributeData(2, RhsRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
 							Rhs.GetChannelRangeAttributeData(3, RhsRangeOffsets[RangeIdx], RangeLengths[RangeIdx]));
 					}
+				});
+		}
+
+		void ValuesAtRangeStarts(TLearningArrayView<2, float> OutValuesAtRangeStarts, const FFrameAttribute& In)
+		{
+			const int32 ChannelNum = In.GetChannelNum();
+			const FFrameRangeSet& FrameRangeSet = In.FrameRangeSet;
+			const int32 TotalRangeNum = FrameRangeSet.GetTotalRangeNum();
+
+			check(OutValuesAtRangeStarts.Num<0>() == TotalRangeNum);
+			check(OutValuesAtRangeStarts.Num<1>() == ChannelNum);
+
+			UE::Learning::FrameRangeSet::ForEachRange(FrameRangeSet, [&FrameRangeSet, &In, OutValuesAtRangeStarts, ChannelNum](
+				const int32 TotalRangeIdx, const int32 EntryIdx, const int32 RangeIdx) {
+
+					const int32 FrameOffset = FrameRangeSet.GetEntryRangeOffset(EntryIdx, RangeIdx);
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						OutValuesAtRangeStarts[TotalRangeIdx][ChannelIdx] = In.AttributeData[ChannelIdx][FrameOffset];
+					}
+				});
+		}
+
+		void IntegrateRootLocationAndRotationFromVelocity(
+			FFrameAttribute& OutLocation,
+			FFrameAttribute& OutRotation,
+			const FFrameAttribute& LocalLinearVelocity,
+			const FFrameAttribute& LocalAngularVelocity,
+			const TArrayView<const FVector> InitialLocations,
+			const TArrayView<const FQuat> InitialRotations,
+			const float DeltaTime)
+		{
+			check(LocalLinearVelocity.GetChannelNum() == 3);
+			check(LocalAngularVelocity.GetChannelNum() == 3);
+			check(FrameRangeSet::Equal(LocalLinearVelocity.FrameRangeSet, LocalAngularVelocity.FrameRangeSet));
+
+			const FFrameRangeSet& FrameRangeSet = LocalLinearVelocity.FrameRangeSet;
+			const int32 TotalRangeNum = FrameRangeSet.GetTotalRangeNum();
+
+			check(InitialLocations.Num() == TotalRangeNum);
+			check(InitialRotations.Num() == TotalRangeNum);
+
+			OutLocation.FrameRangeSet = FrameRangeSet;
+			OutLocation.AttributeData.SetNumUninitialized({ 3, FrameRangeSet.GetTotalFrameNum() });
+
+			OutRotation.FrameRangeSet = FrameRangeSet;
+			OutRotation.AttributeData.SetNumUninitialized({ 4, FrameRangeSet.GetTotalFrameNum() });
+
+			UE::Learning::FrameRangeSet::ParallelForEachRange(FrameRangeSet, [
+				&OutLocation,
+				&OutRotation,
+				&LocalLinearVelocity,
+				&LocalAngularVelocity,
+				InitialLocations,
+				InitialRotations,
+				DeltaTime
+			](const int32 TotalRangeIdx, const int32 EntryIdx, const int32 RangeIdx) {
+
+					Private::IntegrateLocationAndRotationFromVelocity(
+						OutLocation.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx),
+						OutLocation.GetChannelEntryRangeAttributeData(1, EntryIdx, RangeIdx),
+						OutLocation.GetChannelEntryRangeAttributeData(2, EntryIdx, RangeIdx),
+
+						OutRotation.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx),
+						OutRotation.GetChannelEntryRangeAttributeData(1, EntryIdx, RangeIdx),
+						OutRotation.GetChannelEntryRangeAttributeData(2, EntryIdx, RangeIdx),
+						OutRotation.GetChannelEntryRangeAttributeData(3, EntryIdx, RangeIdx),
+
+						LocalLinearVelocity.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx),
+						LocalLinearVelocity.GetChannelEntryRangeAttributeData(1, EntryIdx, RangeIdx),
+						LocalLinearVelocity.GetChannelEntryRangeAttributeData(2, EntryIdx, RangeIdx),
+
+						LocalAngularVelocity.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx),
+						LocalAngularVelocity.GetChannelEntryRangeAttributeData(1, EntryIdx, RangeIdx),
+						LocalAngularVelocity.GetChannelEntryRangeAttributeData(2, EntryIdx, RangeIdx),
+
+						InitialLocations[TotalRangeIdx],
+						InitialRotations[TotalRangeIdx],
+						DeltaTime);
 				});
 		}
 

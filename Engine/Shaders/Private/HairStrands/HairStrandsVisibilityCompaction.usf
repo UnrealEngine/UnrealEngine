@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -232,7 +233,7 @@ void ComputeUniqueSamplesWithoutDepthTest(
 	inout FSampleSetDesc OutSet,
 	const uint2 PixelCoord,
 	const float OpaqueDepth,
-	Texture2DMS<uint, PERMUTATION_MSAACOUNT>  InMSAA_IDTexture,
+	Texture2DMS<FHairVisIdTexel, PERMUTATION_MSAACOUNT>  InMSAA_IDTexture,
 	Texture2DMS<float, PERMUTATION_MSAACOUNT>  InMSAA_DepthTexture)
 {
 	OutSet.UniqueSampleCount = 0;
@@ -244,7 +245,7 @@ void ComputeUniqueSamplesWithoutDepthTest(
 		// Note: InMSAA_IDTexture contains both the primitive ID and tha material ID. However 
 		// the material ID is constant along the primitive, so it is correct to use this as a 
 		// sorting/deduplication key
-		const uint HairControlPointId = InMSAA_IDTexture.Load(PixelCoord, SampleIt);
+		const uint HairControlPointId = DecodeHairVisIdTexel(InMSAA_IDTexture.Load(PixelCoord, SampleIt));
 		const bool bIsValid = HairControlPointId != GetInvalidHairControlPointId();
 		if (!bIsValid)
 			continue;
@@ -321,7 +322,7 @@ void ComputeUniqueSamplesWithoutDepthTest(
 	}
 }
 
-Texture2DMS<uint, PERMUTATION_MSAACOUNT> MSAA_IDTexture;
+Texture2DMS<FHairVisIdTexel, PERMUTATION_MSAACOUNT> MSAA_IDTexture;
 Texture2DMS<float, PERMUTATION_MSAACOUNT> MSAA_DepthTexture;
 #else
 
@@ -330,14 +331,14 @@ void ComputeUniqueSamplesWithoutDepthTest(
 	inout FSampleSetDesc OutSet,
 	const uint2 PixelCoord,
 	const float OpaqueDepth,
-	Texture2D<uint>  InMSAA_IDTexture,
+	Texture2D<FHairVisIdTexel>  InMSAA_IDTexture,
 	Texture2D<float>  InMSAA_DepthTexture)
 {
 	OutSet.UniqueSampleCount = 0;
 	OutSet.ValidSampleCount = 0;
 	OutSet.HairSampleCount = PERMUTATION_MSAACOUNT;
 
-	const uint HairControlPointId = InMSAA_IDTexture.Load(uint3(PixelCoord, 0));
+	const uint HairControlPointId = DecodeHairVisIdTexel(InMSAA_IDTexture.Load(uint3(PixelCoord, 0)));
 	const bool bIsValid = HairControlPointId != GetInvalidHairControlPointId();
 	if (!bIsValid)
 		return;
@@ -354,10 +355,10 @@ void ComputeUniqueSamplesWithoutDepthTest(
 	++OutSet.UniqueSampleCount;
 }
 
-Texture2D<uint> MSAA_IDTexture;
+Texture2D<FHairVisIdTexel> MSAA_IDTexture;
 Texture2D<float> MSAA_DepthTexture;
 
-uint2  GetIDTexture(uint2 PixelCoord, uint SampleIt) { return MSAA_IDTexture.Load(uint3(PixelCoord, 0)); }
+uint2  GetIDTexture(uint2 PixelCoord, uint SampleIt) { return DecodeHairVisIdTexel(MSAA_IDTexture.Load(uint3(PixelCoord, 0))); }
 float  GetDepthTexture(uint2 PixelCoord, uint SampleIt) { return MSAA_DepthTexture.Load(uint3(PixelCoord, 0)); }
 
 #endif // PERMUTATION_MSAACOUNT>1

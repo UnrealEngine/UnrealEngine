@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WebBrowserModule.h"
 #include "WebBrowserLog.h"
 #include "WebBrowserSingleton.h"
+#include "CoreGlobals.h"
 #include "Misc/App.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
@@ -27,8 +29,11 @@ FString IWebBrowserModule::MakeUserAgentApplication(const FString& ApplicationNa
 	return FString::Printf(TEXT("%s/%s UnrealEngine/%s"), *ApplicationName, ApplicationVersion.IsEmpty() ? TEXT("1.0") : *ApplicationVersion, *FEngineVersion::Current().ToString());
 }
 
+// Sites the editor and programs open use bot checks that read a project name and branch tags in the user agent as automation.
 FWebBrowserInitSettings::FWebBrowserInitSettings()
-	: ProductVersion(IWebBrowserModule::MakeUserAgentApplication(FApp::GetProjectName(), FApp::GetBuildVersion()))
+	: ProductVersion(GIsEditor || FApp::GetBuildTargetType() == EBuildTargetType::Program
+		? FString::Printf(TEXT("UnrealEngine/%s"), *FEngineVersion::Current().ToString(EVersionComponent::Patch))
+		: IWebBrowserModule::MakeUserAgentApplication(FApp::GetProjectName(), FApp::GetBuildVersion()))
 {
 }
 
@@ -67,6 +72,7 @@ void FWebBrowserModule::StartupModule()
 	bLoadedCEFModule = CEF3Utils::LoadCEF3Modules(true);
 	if (!bLoadedCEFModule)
 	{
+		UE_LOGF(LogWebBrowser, Error, "Failed to load all required CEF3 DLLs!");
 		return;
 	}
 #if PLATFORM_MAC

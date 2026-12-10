@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LearningObservation.h"
 #include "LearningRandom.h"
@@ -471,6 +472,96 @@ namespace UE::Learning::Observation
 		return { Index, Generation };
 	}
 
+	FSchemaElement FSchema::CreateOrInclusiveCrossAttention(const FSchemaOrInclusiveCrossAttentionParameters Parameters, const FName Tag)
+	{
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
+		check(IsValid(Parameters.QueryElement));
+
+		FOrInclusiveCrossAttentionData ElementData;
+		ElementData.Num = Parameters.Elements.Num();
+		ElementData.ElementsOffset = SubElementObjects.Num();
+		ElementData.AttentionEncodingSize = Parameters.AttentionEncodingSize;
+		ElementData.AttentionHeadNum = Parameters.AttentionHeadNum;
+		ElementData.ValueEncodingSize = Parameters.ValueEncodingSize;
+
+		SubElementNames.Append(Parameters.ElementNames);
+		SubElementObjects.Append(Parameters.Elements);
+
+		ElementData.QueryElementIndex = SubElementObjects.Num();
+		SubElementNames.Add(NAME_None);
+		SubElementObjects.Add(Parameters.QueryElement);
+
+		const int32 ObservationVectorSize = Private::GetTotalObservationVectorSize(*this, Parameters.Elements) + Parameters.Elements.Num() + GetObservationVectorSize(Parameters.QueryElement);
+		const int32 EncodedSize = Parameters.AttentionHeadNum * Parameters.ValueEncodingSize + Parameters.Elements.Num() + GetEncodedVectorSize(Parameters.QueryElement);
+		const int32 DistributionVectorSize = Private::GetTotalObservationDistributionVectorSize(*this, Parameters.Elements) + Parameters.Elements.Num() + GetObservationDistributionVectorSize(Parameters.QueryElement);
+
+		const int32 Index = Types.Add(EType::OrInclusiveCrossAttention);
+		Tags.Add(Tag);
+		ObservationVectorSizes.Add(ObservationVectorSize);
+		EncodedVectorSizes.Add(EncodedSize);
+		ObservationDistributionVectorSizes.Add(DistributionVectorSize);
+		TypeDataIndices.Add(OrInclusiveCrossAttentionData.Add(ElementData));
+
+		return { Index, Generation };
+	}
+
+	FSchemaElement FSchema::CreateSetCrossAttention(const FSchemaSetCrossAttentionParameters Parameters, const FName Tag)
+	{
+		check(IsValid(Parameters.Element));
+		check(IsValid(Parameters.QueryElement));
+
+		FSetCrossAttentionData ElementData;
+		ElementData.MaxNum = Parameters.MaxNum;
+		ElementData.ElementIndex = SubElementObjects.Num();
+		ElementData.AttentionEncodingSize = Parameters.AttentionEncodingSize;
+		ElementData.AttentionHeadNum = Parameters.AttentionHeadNum;
+		ElementData.ValueEncodingSize = Parameters.ValueEncodingSize;
+
+		SubElementNames.Add(NAME_None);
+		SubElementObjects.Add(Parameters.Element);
+
+		ElementData.QueryElementIndex = SubElementObjects.Num();
+		SubElementNames.Add(NAME_None);
+		SubElementObjects.Add(Parameters.QueryElement);
+
+		const int32 ObservationVectorSize = GetObservationVectorSize(Parameters.Element) * Parameters.MaxNum + Parameters.MaxNum + GetObservationVectorSize(Parameters.QueryElement);
+		const int32 EncodedSize = Parameters.ValueEncodingSize * Parameters.AttentionHeadNum + 1 + GetEncodedVectorSize(Parameters.QueryElement);
+		const int32 DistributionVectorSize = GetObservationDistributionVectorSize(Parameters.Element) + GetObservationDistributionVectorSize(Parameters.QueryElement);
+
+		const int32 Index = Types.Add(EType::SetCrossAttention);
+		Tags.Add(Tag);
+		ObservationVectorSizes.Add(ObservationVectorSize);
+		EncodedVectorSizes.Add(EncodedSize);
+		ObservationDistributionVectorSizes.Add(DistributionVectorSize);
+		TypeDataIndices.Add(SetCrossAttentionData.Add(ElementData));
+
+		return { Index, Generation };
+	}
+
+	FSchemaElement FSchema::CreateSetPool(const FSchemaSetPoolParameters Parameters, const FName Tag)
+	{
+		check(IsValid(Parameters.Element));
+
+		FSetPoolData ElementData;
+		ElementData.MaxNum = Parameters.MaxNum;
+		ElementData.ElementIndex = SubElementObjects.Num();
+		ElementData.PoolingMethod = Parameters.PoolingMethod;
+
+		SubElementNames.Add(NAME_None);
+		SubElementObjects.Add(Parameters.Element);
+
+		const int32 Index = Types.Add(EType::SetPool);
+		Tags.Add(Tag);
+		ObservationVectorSizes.Add(GetObservationVectorSize(Parameters.Element) * Parameters.MaxNum + Parameters.MaxNum);
+		EncodedVectorSizes.Add(GetEncodedVectorSize(Parameters.Element) + 1);
+		ObservationDistributionVectorSizes.Add(GetObservationDistributionVectorSize(Parameters.Element));
+		TypeDataIndices.Add(SetPoolData.Add(ElementData));
+
+		return { Index, Generation };
+	}
+
 	bool FSchema::IsValid(const FSchemaElement Element) const
 	{
 		return Element.Generation == Generation && Element.Index != INDEX_NONE;
@@ -695,6 +786,48 @@ namespace UE::Learning::Observation
 		return Parameters;
 	}
 
+	FSchemaOrInclusiveCrossAttentionParameters FSchema::GetOrInclusiveCrossAttention(const FSchemaElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::OrInclusiveCrossAttention);
+		const FOrInclusiveCrossAttentionData& ElementData = OrInclusiveCrossAttentionData[TypeDataIndices[Element.Index]];
+
+		FSchemaOrInclusiveCrossAttentionParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementData.ElementsOffset, ElementData.Num);
+		Parameters.Elements = TArrayView<const FSchemaElement>(SubElementObjects.GetData() + ElementData.ElementsOffset, ElementData.Num);
+		Parameters.AttentionEncodingSize = ElementData.AttentionEncodingSize;
+		Parameters.AttentionHeadNum = ElementData.AttentionHeadNum;
+		Parameters.ValueEncodingSize = ElementData.ValueEncodingSize;
+		Parameters.QueryElement = SubElementObjects[ElementData.QueryElementIndex];
+		return Parameters;
+	}
+
+	FSchemaSetCrossAttentionParameters FSchema::GetSetCrossAttention(const FSchemaElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::SetCrossAttention);
+		const FSetCrossAttentionData& ElementData = SetCrossAttentionData[TypeDataIndices[Element.Index]];
+
+		FSchemaSetCrossAttentionParameters Parameters;
+		Parameters.MaxNum = ElementData.MaxNum;
+		Parameters.Element = SubElementObjects[ElementData.ElementIndex];
+		Parameters.AttentionEncodingSize = ElementData.AttentionEncodingSize;
+		Parameters.AttentionHeadNum = ElementData.AttentionHeadNum;
+		Parameters.ValueEncodingSize = ElementData.ValueEncodingSize;
+		Parameters.QueryElement = SubElementObjects[ElementData.QueryElementIndex];
+		return Parameters;
+	}
+
+	FSchemaSetPoolParameters FSchema::GetSetPool(const FSchemaElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::SetPool);
+		const FSetPoolData& ElementData = SetPoolData[TypeDataIndices[Element.Index]];
+
+		FSchemaSetPoolParameters Parameters;
+		Parameters.MaxNum = ElementData.MaxNum;
+		Parameters.Element = SubElementObjects[ElementData.ElementIndex];
+		Parameters.PoolingMethod = ElementData.PoolingMethod;
+		return Parameters;
+	}
+
 	void FSchema::SetGeneration(const uint32 InGeneration)
 	{
 		Generation = InGeneration;
@@ -729,6 +862,9 @@ namespace UE::Learning::Observation
 		Conv2dData.Empty();
 		SparseData.Empty();
 		NamedSparseData.Empty();
+		OrInclusiveCrossAttentionData.Empty();
+		SetCrossAttentionData.Empty();
+		SetPoolData.Empty();
 
 		SubElementNames.Empty();
 		SubElementObjects.Empty();
@@ -757,7 +893,7 @@ namespace UE::Learning::Observation
 		DiscreteExclusiveData.Reset();
 		DiscreteInclusiveData.Reset();
 		NamedDiscreteExclusiveData.Reset();
-		NamedDiscreteInclusiveData.Reset();			
+		NamedDiscreteInclusiveData.Reset();
 		AndData.Reset();
 		OrExclusiveData.Reset();
 		OrInclusiveData.Reset();
@@ -768,6 +904,9 @@ namespace UE::Learning::Observation
 		Conv2dData.Reset();
 		SparseData.Reset();
 		NamedSparseData.Reset();
+		OrInclusiveCrossAttentionData.Reset();
+		SetCrossAttentionData.Reset();
+		SetPoolData.Reset();
 
 		SubElementNames.Reset();
 		SubElementObjects.Reset();
@@ -781,7 +920,7 @@ namespace UE::Learning::Observation
 	bool FSchema::Serialize(FArchive& Ar)
 	{
 		static constexpr int32 Magic = 0x7db41964;
-		static constexpr int32 Version = 2;
+		static constexpr int32 Version = 4;
 
 		int32 LoadMagic = 0;
 		int32 LoadVersion = Version;
@@ -873,6 +1012,17 @@ namespace UE::Learning::Observation
 		{
 			Private::ArraySerializeRaw(Ar, NormalizationScales);
 			Private::ArraySerializeRaw(Ar, NormalizationOffsets);
+		}
+
+		if (LoadVersion > 2)
+		{
+			Private::ArraySerializeRaw(Ar, OrInclusiveCrossAttentionData);
+			Private::ArraySerializeRaw(Ar, SetCrossAttentionData);
+		}
+
+		if (LoadVersion > 3)
+		{
+			Private::ArraySerializeRaw(Ar, SetPoolData);
 		}
 
 		return true;
@@ -1228,6 +1378,88 @@ namespace UE::Learning::Observation
 		return { Index, Generation };
 	}
 
+	FObjectElement FObject::CreateOrInclusiveCrossAttention(const FObjectOrInclusiveCrossAttentionParameters Parameters, const FName Tag)
+	{
+		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+		check(Private::CheckAllValid(*this, Parameters.Elements));
+		check(IsValid(Parameters.QueryElement));
+
+		const int32 Index = Types.Add(EType::OrInclusiveCrossAttention);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousValues.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		SubElementDataOffsets.Add(SubElementObjects.Num());
+		SubElementDataNums.Add(Parameters.Elements.Num() + 1);
+
+		SubElementNames.Append(Parameters.ElementNames);
+		SubElementObjects.Append(Parameters.Elements);
+
+		SubElementNames.Add(NAME_None);
+		SubElementObjects.Add(Parameters.QueryElement);
+
+		return { Index, Generation };
+	}
+
+	FObjectElement FObject::CreateSetCrossAttention(const FObjectSetCrossAttentionParameters Parameters, const FName Tag)
+	{
+		check(Private::CheckAllValid(*this, Parameters.Elements));
+		check(IsValid(Parameters.QueryElement));
+
+		const int32 Index = Types.Add(EType::SetCrossAttention);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousValues.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		SubElementDataOffsets.Add(SubElementObjects.Num());
+		SubElementDataNums.Add(Parameters.Elements.Num() + 1);
+
+		for (int32 ElementIdx = 0; ElementIdx < Parameters.Elements.Num(); ElementIdx++)
+		{
+			SubElementNames.Add(NAME_Name);
+		}
+		SubElementObjects.Append(Parameters.Elements);
+
+		SubElementNames.Add(NAME_None);
+		SubElementObjects.Add(Parameters.QueryElement);
+
+		return { Index, Generation };
+	}
+
+	FObjectElement FObject::CreateSetPool(const FObjectSetPoolParameters Parameters, const FName Tag)
+	{
+		check(Private::CheckAllValid(*this, Parameters.Elements));
+
+		const int32 Index = Types.Add(EType::SetPool);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousValues.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		SubElementDataOffsets.Add(SubElementObjects.Num());
+		SubElementDataNums.Add(Parameters.Elements.Num());
+
+		for (int32 ElementIdx = 0; ElementIdx < Parameters.Elements.Num(); ElementIdx++)
+		{
+			SubElementNames.Add(NAME_Name);
+		}
+		SubElementObjects.Append(Parameters.Elements);
+
+		return { Index, Generation };
+	}
+
 	bool FObject::IsValid(const FObjectElement Element) const
 	{
 		return Element.Generation == Generation && Element.Index != INDEX_NONE;
@@ -1385,6 +1617,42 @@ namespace UE::Learning::Observation
 		return Parameters;
 	}
 
+	FObjectOrInclusiveCrossAttentionParameters FObject::GetOrInclusiveCrossAttention(const FObjectElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::OrInclusiveCrossAttention);
+
+		const int32 Offset = SubElementDataOffsets[Element.Index];
+		const int32 TotalNum = SubElementDataNums[Element.Index];
+
+		FObjectOrInclusiveCrossAttentionParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + Offset, TotalNum - 1);
+		Parameters.Elements = TArrayView<const FObjectElement>(SubElementObjects.GetData() + Offset, TotalNum - 1);
+		Parameters.QueryElement = SubElementObjects[Offset + TotalNum - 1];
+		return Parameters;
+	}
+
+	FObjectSetCrossAttentionParameters FObject::GetSetCrossAttention(const FObjectElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::SetCrossAttention);
+
+		const int32 Offset = SubElementDataOffsets[Element.Index];
+		const int32 TotalNum = SubElementDataNums[Element.Index];
+
+		FObjectSetCrossAttentionParameters Parameters;
+		Parameters.Elements = TArrayView<const FObjectElement>(SubElementObjects.GetData() + Offset, TotalNum - 1);
+		Parameters.QueryElement = SubElementObjects[Offset + TotalNum - 1];
+		return Parameters;
+	}
+
+	FObjectSetPoolParameters FObject::GetSetPool(const FObjectElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::SetPool);
+
+		FObjectSetPoolParameters Parameters;
+		Parameters.Elements = TArrayView<const FObjectElement>(SubElementObjects.GetData() + SubElementDataOffsets[Element.Index], SubElementDataNums[Element.Index]);
+		return Parameters;
+	}
+
 	void FObject::SetGeneration(const uint32 InGeneration)
 	{
 		Generation = InGeneration;
@@ -1491,6 +1759,309 @@ namespace UE::Learning::Observation
 
 	namespace Private
 	{
+		static inline void CopySchemaElements(
+			TArray<FSchemaElement, TInlineAllocator<16>>& OutElements,
+			FSchema& OutSchema,
+			const FSchema& InSchema,
+			const TArrayView<const FSchemaElement> InElements)
+		{
+			OutElements.Reset();
+			OutElements.Reserve(InElements.Num());
+			for (const FSchemaElement InElement : InElements)
+			{
+				OutElements.Add(CopySchemaElement(OutSchema, InSchema, InElement));
+			}
+		}
+
+		static inline void CopyObjectElements(
+			TArray<FObjectElement, TInlineAllocator<16>>& OutElements,
+			FObject& OutObject,
+			const FObject& InObject,
+			const TArrayView<const FObjectElement> InElements)
+		{
+			OutElements.Reset();
+			OutElements.Reserve(InElements.Num());
+			for (const FObjectElement InElement : InElements)
+			{
+				OutElements.Add(CopyObjectElement(OutObject, InObject, InElement));
+			}
+		}
+	}
+
+	FSchemaElement CopySchemaElement(
+		FSchema& OutSchema,
+		const FSchema& InSchema,
+		const FSchemaElement InSchemaElement)
+	{
+		check(&OutSchema != &InSchema);
+		check(InSchema.IsValid(InSchemaElement));
+
+		const EType SchemaElementType = InSchema.GetType(InSchemaElement);
+		const FName Tag = InSchema.GetTag(InSchemaElement);
+
+		switch (SchemaElementType)
+		{
+		case EType::Null: return OutSchema.CreateNull(Tag);
+
+		case EType::Continuous: return OutSchema.CreateContinuous(InSchema.GetContinuous(InSchemaElement), Tag);
+
+		case EType::DiscreteExclusive: return OutSchema.CreateDiscreteExclusive(InSchema.GetDiscreteExclusive(InSchemaElement), Tag);
+		case EType::DiscreteInclusive: return OutSchema.CreateDiscreteInclusive(InSchema.GetDiscreteInclusive(InSchemaElement), Tag);
+
+		case EType::NamedDiscreteExclusive: return OutSchema.CreateNamedDiscreteExclusive(InSchema.GetNamedDiscreteExclusive(InSchemaElement), Tag);
+		case EType::NamedDiscreteInclusive: return OutSchema.CreateNamedDiscreteInclusive(InSchema.GetNamedDiscreteInclusive(InSchemaElement), Tag);
+
+		case EType::And:
+		{
+			FSchemaAndParameters Parameters = InSchema.GetAnd(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateAnd(Parameters, Tag);
+		}
+
+		case EType::OrExclusive:
+		{
+			FSchemaOrExclusiveParameters Parameters = InSchema.GetOrExclusive(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateOrExclusive(Parameters, Tag);
+		}
+
+		case EType::OrInclusive:
+		{
+			FSchemaOrInclusiveParameters Parameters = InSchema.GetOrInclusive(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateOrInclusive(Parameters, Tag);
+		}
+
+		case EType::Array:
+		{
+			FSchemaArrayParameters Parameters = InSchema.GetArray(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateArray(Parameters, Tag);
+		}
+
+		case EType::Set:
+		{
+			FSchemaSetParameters Parameters = InSchema.GetSet(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateSet(Parameters, Tag);
+		}
+
+		case EType::Encoding:
+		{
+			FSchemaEncodingParameters Parameters = InSchema.GetEncoding(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateEncoding(Parameters, Tag);
+		}
+
+		case EType::Conv1d:
+		{
+			FSchemaConv1dParameters Parameters = InSchema.GetConv1d(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateConv1d(Parameters, Tag);
+		}
+
+		case EType::Conv2d:
+		{
+			FSchemaConv2dParameters Parameters = InSchema.GetConv2d(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateConv2d(Parameters, Tag);
+		}
+
+		case EType::Sparse: return OutSchema.CreateSparse(InSchema.GetSparse(InSchemaElement), Tag);
+		case EType::NamedSparse: return OutSchema.CreateNamedSparse(InSchema.GetNamedSparse(InSchemaElement), Tag);
+
+		case EType::OrInclusiveCrossAttention:
+		{
+			FSchemaOrInclusiveCrossAttentionParameters Parameters = InSchema.GetOrInclusiveCrossAttention(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+			Parameters.QueryElement = CopySchemaElement(OutSchema, InSchema, Parameters.QueryElement);
+
+			return OutSchema.CreateOrInclusiveCrossAttention(Parameters, Tag);
+		}
+
+		case EType::SetCrossAttention:
+		{
+			FSchemaSetCrossAttentionParameters Parameters = InSchema.GetSetCrossAttention(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			Parameters.QueryElement = CopySchemaElement(OutSchema, InSchema, Parameters.QueryElement);
+			return OutSchema.CreateSetCrossAttention(Parameters, Tag);
+		}
+
+		case EType::SetPool:
+		{
+			FSchemaSetPoolParameters Parameters = InSchema.GetSetPool(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateSetPool(Parameters, Tag);
+		}
+
+		default:
+		{
+			checkNoEntry();
+			return FSchemaElement();
+		}
+
+		}
+	}
+
+	FObjectElement CopyObjectElement(
+		FObject& OutObject,
+		const FObject& InObject,
+		const FObjectElement InObjectElement)
+	{
+		check(&OutObject != &InObject);
+		check(InObject.IsValid(InObjectElement));
+
+		const EType ObjectElementType = InObject.GetType(InObjectElement);
+		const FName Tag = InObject.GetTag(InObjectElement);
+
+		switch (ObjectElementType)
+		{
+		case EType::Null: return OutObject.CreateNull(Tag);
+
+		case EType::Continuous: return OutObject.CreateContinuous(InObject.GetContinuous(InObjectElement), Tag);
+
+		case EType::DiscreteExclusive: return OutObject.CreateDiscreteExclusive(InObject.GetDiscreteExclusive(InObjectElement), Tag);
+		case EType::DiscreteInclusive: return OutObject.CreateDiscreteInclusive(InObject.GetDiscreteInclusive(InObjectElement), Tag);
+
+		case EType::NamedDiscreteExclusive: return OutObject.CreateNamedDiscreteExclusive(InObject.GetNamedDiscreteExclusive(InObjectElement), Tag);
+		case EType::NamedDiscreteInclusive: return OutObject.CreateNamedDiscreteInclusive(InObject.GetNamedDiscreteInclusive(InObjectElement), Tag);
+
+		case EType::And:
+		{
+			FObjectAndParameters Parameters = InObject.GetAnd(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateAnd(Parameters, Tag);
+		}
+
+		case EType::OrExclusive:
+		{
+			FObjectOrExclusiveParameters Parameters = InObject.GetOrExclusive(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateOrExclusive(Parameters, Tag);
+		}
+
+		case EType::OrInclusive:
+		{
+			FObjectOrInclusiveParameters Parameters = InObject.GetOrInclusive(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateOrInclusive(Parameters, Tag);
+		}
+
+		case EType::Array:
+		{
+			FObjectArrayParameters Parameters = InObject.GetArray(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateArray(Parameters, Tag);
+		}
+
+		case EType::Set:
+		{
+			FObjectSetParameters Parameters = InObject.GetSet(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateSet(Parameters, Tag);
+		}
+
+		case EType::Encoding:
+		{
+			FObjectEncodingParameters Parameters = InObject.GetEncoding(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateEncoding(Parameters, Tag);
+		}
+
+		case EType::Conv1d:
+		{
+			FObjectConv1dParameters Parameters = InObject.GetConv1d(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateConv1d(Parameters, Tag);
+		}
+
+		case EType::Conv2d:
+		{
+			FObjectConv2dParameters Parameters = InObject.GetConv2d(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateConv2d(Parameters, Tag);
+		}
+
+		case EType::Sparse: return OutObject.CreateSparse(InObject.GetSparse(InObjectElement), Tag);
+		case EType::NamedSparse: return OutObject.CreateNamedSparse(InObject.GetNamedSparse(InObjectElement), Tag);
+
+		case EType::OrInclusiveCrossAttention:
+		{
+			FObjectOrInclusiveCrossAttentionParameters Parameters = InObject.GetOrInclusiveCrossAttention(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+			Parameters.QueryElement = CopyObjectElement(OutObject, InObject, Parameters.QueryElement);
+
+			return OutObject.CreateOrInclusiveCrossAttention(Parameters, Tag);
+		}
+
+		case EType::SetCrossAttention:
+		{
+			FObjectSetCrossAttentionParameters Parameters = InObject.GetSetCrossAttention(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+			Parameters.QueryElement = CopyObjectElement(OutObject, InObject, Parameters.QueryElement);
+
+			return OutObject.CreateSetCrossAttention(Parameters, Tag);
+		}
+
+		case EType::SetPool:
+		{
+			FObjectSetPoolParameters Parameters = InObject.GetSetPool(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateSetPool(Parameters, Tag);
+		}
+
+		default:
+		{
+			checkNoEntry();
+			return FObjectElement();
+		}
+
+		}
+	}
+
+	namespace Private
+	{
 		static inline NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetNNEActivationFunction(const EEncodingActivationFunction ActivationFunction)
 		{
 			switch (ActivationFunction)
@@ -1516,9 +2087,7 @@ namespace UE::Learning::Observation
 		static inline int32 HashFNameStable(const FName Name)
 		{
 			const FString NameString = Name.ToString().ToLower();
-			return (int32)CityHash32(
-				(const char*)NameString.GetCharArray().GetData(), 
-				sizeof(NameString[0]) * NameString.GetCharArray().Num());
+			return (int32)CityHash32(*NameString, NameString.NumBytesWithNull());
 		}
 
 		static inline int32 HashInt(const int32 Int)
@@ -1549,24 +2118,162 @@ namespace UE::Learning::Observation
 			return Hash;
 		}
 
+		static int32 GetSchemaObjectsCompatibilityHashImpl(
+			const FSchema& Schema,
+			const FSchemaElement SchemaElement,
+			const int32 Salt);
+
 		static inline int32 HashElements(
 			const FSchema& Schema,
 			const TArrayView<const FName> SchemaElementNames,
 			const TArrayView<const FSchemaElement> SchemaElements,
 			const int32 Salt)
 		{
-			// Note: Here we xor all entries together. 
-			// This makes the hash in invariant to the ordering of pairs of names and elements 
-			// which is actually what we want since these two arrays are representing a map-like 
+			// Note: Here we xor all entries together.
+			// This makes the hash in invariant to the ordering of pairs of names and elements
+			// which is actually what we want since these two arrays are representing a map-like
 			// structure and it is fine to pass keys and values in a different order.
 
 			int32 Hash = 0x5b3bbe4d;
 			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SchemaElements.Num(); SchemaElementIdx++)
 			{
-				Hash ^= HashCombine({ HashFNameStable(SchemaElementNames[SchemaElementIdx]), GetSchemaObjectsCompatibilityHash(Schema, SchemaElements[SchemaElementIdx], Salt) });
+				Hash ^= HashCombine({ HashFNameStable(SchemaElementNames[SchemaElementIdx]), GetSchemaObjectsCompatibilityHashImpl(Schema, SchemaElements[SchemaElementIdx], Salt) });
 			}
 
 			return Hash;
+		}
+
+		static int32 GetSchemaObjectsCompatibilityHashImpl(
+			const FSchema& Schema,
+			const FSchemaElement SchemaElement,
+			const int32 Salt)
+		{
+			check(Schema.IsValid(SchemaElement));
+			const EType SchemaElementType = Schema.GetType(SchemaElement);
+
+			const int32 Hash = HashCombine({ Salt, HashInt((int32)SchemaElementType) });
+
+			switch (SchemaElementType)
+			{
+			case EType::Null: return Hash;
+
+			case EType::Continuous: return HashCombine({ Hash, HashInt(Schema.GetContinuous(SchemaElement).Num) });
+
+			case EType::DiscreteExclusive: return HashCombine({ Hash, HashInt(Schema.GetDiscreteExclusive(SchemaElement).Num) });
+			case EType::DiscreteInclusive: return HashCombine({ Hash, HashInt(Schema.GetDiscreteInclusive(SchemaElement).Num) });
+
+			case EType::NamedDiscreteExclusive:
+			{
+				const FSchemaNamedDiscreteExclusiveParameters Parameters = Schema.GetNamedDiscreteExclusive(SchemaElement);
+				return HashCombine({ Hash, HashElements(Schema, Parameters.ElementNames, Salt) });
+			}
+
+			case EType::NamedDiscreteInclusive:
+			{
+				const FSchemaNamedDiscreteInclusiveParameters Parameters = Schema.GetNamedDiscreteInclusive(SchemaElement);
+				return HashCombine({ Hash, HashElements(Schema, Parameters.ElementNames, Salt) });
+			}
+
+			case EType::And:
+			{
+				const FSchemaAndParameters Parameters = Schema.GetAnd(SchemaElement);
+				return HashCombine({ Hash, HashElements(Schema, Parameters.ElementNames, Parameters.Elements, Salt) });
+			}
+
+			case EType::OrExclusive:
+			{
+				const FSchemaOrExclusiveParameters Parameters = Schema.GetOrExclusive(SchemaElement);
+				return HashCombine({ Hash, HashElements(Schema, Parameters.ElementNames, Parameters.Elements, Salt) });
+			}
+
+			case EType::OrInclusive:
+			{
+				const FSchemaOrInclusiveParameters Parameters = Schema.GetOrInclusive(SchemaElement);
+				return HashCombine({ Hash, HashElements(Schema, Parameters.ElementNames, Parameters.Elements, Salt) });
+			}
+
+			case EType::Array:
+			{
+				const FSchemaArrayParameters Parameters = Schema.GetArray(SchemaElement);
+				return HashCombine({ Hash, HashInt(Parameters.Num), GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.Element, Salt) });
+			}
+
+			case EType::Set:
+			{
+				const FSchemaSetParameters Parameters = Schema.GetSet(SchemaElement);
+				return HashCombine({ Hash, HashInt(Parameters.MaxNum), GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.Element, Salt) });
+			}
+
+			case EType::OrInclusiveCrossAttention:
+			{
+				const FSchemaOrInclusiveCrossAttentionParameters Parameters = Schema.GetOrInclusiveCrossAttention(SchemaElement);
+				return HashCombine({ Hash, HashElements(Schema, Parameters.ElementNames, Parameters.Elements, Salt), GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.QueryElement, Salt) });
+			}
+
+			case EType::SetCrossAttention:
+			{
+				const FSchemaSetCrossAttentionParameters Parameters = Schema.GetSetCrossAttention(SchemaElement);
+				return HashCombine({ Hash, HashInt(Parameters.MaxNum), GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.Element, Salt), GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.QueryElement, Salt) });
+			}
+
+			case EType::SetPool:
+			{
+				const FSchemaSetPoolParameters Parameters = Schema.GetSetPool(SchemaElement);
+				return HashCombine({ Hash, HashInt(Parameters.MaxNum), GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.Element, Salt) });
+			}
+
+			case EType::Encoding:
+			{
+				const FSchemaEncodingParameters Parameters = Schema.GetEncoding(SchemaElement);
+				return GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.Element, Salt);
+			}
+
+			case EType::Conv1d:
+			{
+				const FSchemaConv1dParameters Parameters = Schema.GetConv1d(SchemaElement);
+				return HashCombine({
+					Hash,
+					HashInt(Parameters.InputLength),
+					HashInt(Parameters.InChannels),
+					HashInt(Parameters.OutChannels),
+					HashInt(Parameters.KernelSize),
+					HashInt(Parameters.Padding),
+					GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.Element, Salt) });
+			}
+
+			case EType::Conv2d:
+			{
+				const FSchemaConv2dParameters Parameters = Schema.GetConv2d(SchemaElement);
+				return HashCombine({
+					Hash,
+					HashInt(Parameters.InputHeight),
+					HashInt(Parameters.InputWidth),
+					HashInt(Parameters.InChannels),
+					HashInt(Parameters.OutChannels),
+					HashInt(Parameters.KernelSize),
+					HashInt(Parameters.Stride),
+					HashInt(Parameters.Padding),
+					GetSchemaObjectsCompatibilityHashImpl(Schema, Parameters.Element, Salt) });
+			}
+
+			case EType::Sparse:
+			{
+				return HashCombine({ Hash, HashInt(Schema.GetSparse(SchemaElement).Num) });
+			}
+
+			case EType::NamedSparse:
+			{
+				const FSchemaNamedSparseParameters Parameters = Schema.GetNamedSparse(SchemaElement);
+				return HashCombine({ Hash, HashElements(Schema, Parameters.ElementNames, Salt) });
+			}
+
+			default:
+			{
+				checkNoEntry();
+				return 0;
+			}
+
+			}
 		}
 	}
 
@@ -1575,114 +2282,7 @@ namespace UE::Learning::Observation
 		const FSchemaElement SchemaElement,
 		const int32 Salt)
 	{
-		check(Schema.IsValid(SchemaElement));
-		const EType SchemaElementType = Schema.GetType(SchemaElement);
-
-		const int32 Hash = Private::HashCombine({ Salt, Private::HashInt((int32)SchemaElementType) });
-
-		switch (SchemaElementType)
-		{
-		case EType::Null: return Hash;
-
-		case EType::Continuous: return Private::HashCombine({ Hash, Private::HashInt(Schema.GetContinuous(SchemaElement).Num) });
-
-		case EType::DiscreteExclusive: return Private::HashCombine({ Hash, Private::HashInt(Schema.GetDiscreteExclusive(SchemaElement).Num) });
-		case EType::DiscreteInclusive: return Private::HashCombine({ Hash, Private::HashInt(Schema.GetDiscreteInclusive(SchemaElement).Num) });
-
-		case EType::NamedDiscreteExclusive:
-		{
-			const FSchemaNamedDiscreteExclusiveParameters Parameters = Schema.GetNamedDiscreteExclusive(SchemaElement);
-			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Salt) });
-		}
-
-		case EType::NamedDiscreteInclusive:
-		{
-			const FSchemaNamedDiscreteInclusiveParameters Parameters = Schema.GetNamedDiscreteInclusive(SchemaElement);
-			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Salt) });
-		}
-
-		case EType::And:
-		{
-			const FSchemaAndParameters Parameters = Schema.GetAnd(SchemaElement);
-			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Parameters.Elements, Salt) });
-		}
-
-		case EType::OrExclusive:
-		{
-			const FSchemaOrExclusiveParameters Parameters = Schema.GetOrExclusive(SchemaElement);
-			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Parameters.Elements, Salt) });
-		}
-
-		case EType::OrInclusive:
-		{
-			const FSchemaOrInclusiveParameters Parameters = Schema.GetOrInclusive(SchemaElement);
-			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Parameters.Elements, Salt) });
-		}
-
-		case EType::Array:
-		{
-			const FSchemaArrayParameters Parameters = Schema.GetArray(SchemaElement);
-			return Private::HashCombine({ Hash, Private::HashInt(Parameters.Num), GetSchemaObjectsCompatibilityHash(Schema, Parameters.Element, Salt) });
-		}
-
-		case EType::Set:
-		{
-			const FSchemaSetParameters Parameters = Schema.GetSet(SchemaElement);
-			return Private::HashCombine({ Hash, Private::HashInt(Parameters.MaxNum), GetSchemaObjectsCompatibilityHash(Schema, Parameters.Element, Salt) });
-		}
-
-		case EType::Encoding:
-		{
-			const FSchemaEncodingParameters Parameters = Schema.GetEncoding(SchemaElement);
-			return GetSchemaObjectsCompatibilityHash(Schema, Parameters.Element, Salt);
-		}
-
-		case EType::Conv1d:
-		{
-			const FSchemaConv1dParameters Parameters = Schema.GetConv1d(SchemaElement);
-			return Private::HashCombine({
-				Hash, 
-				Private::HashInt(Parameters.InputLength), 
-				Private::HashInt(Parameters.InChannels), 
-				Private::HashInt(Parameters.OutChannels), 
-				Private::HashInt(Parameters.KernelSize),
-				Private::HashInt(Parameters.Padding),
-				GetSchemaObjectsCompatibilityHash(Schema, Parameters.Element, Salt) });
-		}
-
-		case EType::Conv2d:
-		{
-			const FSchemaConv2dParameters Parameters = Schema.GetConv2d(SchemaElement);
-			return Private::HashCombine({
-				Hash,
-				Private::HashInt(Parameters.InputHeight),
-				Private::HashInt(Parameters.InputWidth),
-				Private::HashInt(Parameters.InChannels),
-				Private::HashInt(Parameters.OutChannels),
-				Private::HashInt(Parameters.KernelSize),
-				Private::HashInt(Parameters.Stride),
-				Private::HashInt(Parameters.Padding),
-				GetSchemaObjectsCompatibilityHash(Schema, Parameters.Element, Salt) });
-		}
-
-		case EType::Sparse:
-		{
-			return Private::HashCombine({ Hash, Private::HashInt(Schema.GetSparse(SchemaElement).Num) });
-		}
-
-		case EType::NamedSparse:
-		{
-			const FSchemaNamedSparseParameters Parameters = Schema.GetNamedSparse(SchemaElement);
-			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Salt) });
-		}
-
-		default:
-		{
-			checkNoEntry();
-			return 0;
-		}
-
-		}
+		return Private::GetSchemaObjectsCompatibilityHashImpl(Schema, SchemaElement, Salt);
 	}
 
 	bool AreSchemaObjectsCompatible(
@@ -1815,6 +2415,43 @@ namespace UE::Learning::Observation
 			return (ParametersA.MaxNum == ParametersB.MaxNum) && AreSchemaObjectsCompatible(SchemaA, ParametersA.Element, SchemaB, ParametersB.Element);
 		}
 
+		case EType::OrInclusiveCrossAttention:
+		{
+			const FSchemaOrInclusiveCrossAttentionParameters ParametersA = SchemaA.GetOrInclusiveCrossAttention(SchemaElementA);
+			const FSchemaOrInclusiveCrossAttentionParameters ParametersB = SchemaB.GetOrInclusiveCrossAttention(SchemaElementB);
+
+			if (ParametersA.Elements.Num() != ParametersB.Elements.Num()) { return false; }
+
+			for (int32 SchemaElementAIdx = 0; SchemaElementAIdx < ParametersA.Elements.Num(); SchemaElementAIdx++)
+			{
+				const int32 SchemaElementBIdx = ParametersB.ElementNames.Find(ParametersA.ElementNames[SchemaElementAIdx]);
+				if (SchemaElementBIdx == INDEX_NONE) { return false; }
+				if (!AreSchemaObjectsCompatible(SchemaA, ParametersA.Elements[SchemaElementAIdx], SchemaB, ParametersB.Elements[SchemaElementBIdx])) { return false; }
+			}
+
+			if (!AreSchemaObjectsCompatible(SchemaA, ParametersA.QueryElement, SchemaB, ParametersB.QueryElement)) { return false; }
+
+			return true;
+		}
+
+		case EType::SetCrossAttention:
+		{
+			const FSchemaSetCrossAttentionParameters ParametersA = SchemaA.GetSetCrossAttention(SchemaElementA);
+			const FSchemaSetCrossAttentionParameters ParametersB = SchemaB.GetSetCrossAttention(SchemaElementB);
+
+			return (ParametersA.MaxNum == ParametersB.MaxNum)
+				&& AreSchemaObjectsCompatible(SchemaA, ParametersA.Element, SchemaB, ParametersB.Element)
+				&& AreSchemaObjectsCompatible(SchemaA, ParametersA.QueryElement, SchemaB, ParametersB.QueryElement);
+		}
+
+		case EType::SetPool:
+		{
+			const FSchemaSetPoolParameters ParametersA = SchemaA.GetSetPool(SchemaElementA);
+			const FSchemaSetPoolParameters ParametersB = SchemaB.GetSetPool(SchemaElementB);
+
+			return (ParametersA.MaxNum == ParametersB.MaxNum) && AreSchemaObjectsCompatible(SchemaA, ParametersA.Element, SchemaB, ParametersB.Element);
+		}
+
 		case EType::Encoding:
 		{
 			checkf(false, TEXT("Encoding elements should always be forwarded..."));
@@ -1875,6 +2512,25 @@ namespace UE::Learning::Observation
 		}
 
 		}
+	}
+
+	static NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings MakeLinearLayerSettings(const FNetworkSettings& NetworkSettings)
+	{
+		NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
+		LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
+			NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
+			NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
+
+		switch (NetworkSettings.WeightInitialization)
+		{
+		case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
+			NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
+		case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
+			NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
+		default: checkNoEntry();
+		}
+
+		return LinearLayerSettings;
 	}
 
 	void MakeEncoderNetworkModelBuilderElementFromSchema(
@@ -1969,6 +2625,7 @@ namespace UE::Learning::Observation
 		case EType::OrExclusive:
 		{
 			const FSchemaOrExclusiveParameters Parameters = Schema.GetOrExclusive(SchemaElement);
+			const NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings = MakeLinearLayerSettings(NetworkSettings);
 
 			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderSubLayers;
 			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderEncoders;
@@ -1980,21 +2637,6 @@ namespace UE::Learning::Observation
 				NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 				MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, SubElement, NetworkSettings);
 				BuilderSubLayers.Emplace(BuilderSubElement);
-
-				NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
-				LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
-					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
-					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
-
-				switch (NetworkSettings.WeightInitialization)
-				{
-				case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
-					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
-				case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
-					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
-				default: checkNoEntry();
-				}
-
 				BuilderEncoders.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.EncodingSize, LinearLayerSettings));
 			}
 
@@ -2006,12 +2648,15 @@ namespace UE::Learning::Observation
 		{
 			const FSchemaOrInclusiveParameters Parameters = Schema.GetOrInclusive(SchemaElement);
 
+			const NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings = MakeLinearLayerSettings(NetworkSettings);
+
 			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderSubLayers;
 			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderQueryLayers;
 			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderKeyLayers;
 			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderValueLayers;
 			BuilderSubLayers.Reserve(Parameters.Elements.Num());
 			BuilderQueryLayers.Reserve(Parameters.Elements.Num());
+			BuilderKeyLayers.Reserve(Parameters.Elements.Num());
 			BuilderValueLayers.Reserve(Parameters.Elements.Num());
 			for (const FSchemaElement SubElement : Parameters.Elements)
 			{
@@ -2019,20 +2664,6 @@ namespace UE::Learning::Observation
 				NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 				MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, SubElement, NetworkSettings);
 				BuilderSubLayers.Emplace(BuilderSubElement);
-
-				NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
-				LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
-					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
-					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
-
-				switch (NetworkSettings.WeightInitialization)
-				{
-				case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
-					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
-				case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
-					NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
-				default: checkNoEntry();
-				}
 
 				BuilderQueryLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings));
 				BuilderKeyLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings));
@@ -2065,24 +2696,12 @@ namespace UE::Learning::Observation
 		{
 			const FSchemaSetParameters Parameters = Schema.GetSet(SchemaElement);
 
+			const NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings = MakeLinearLayerSettings(NetworkSettings);
+
 			const int32 SubElementEncodedSize = Schema.GetEncodedVectorSize(Parameters.Element);
 
 			NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, Parameters.Element, NetworkSettings);
-
-			NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
-			LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
-				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
-				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
-
-			switch (NetworkSettings.WeightInitialization)
-			{
-			case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
-				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
-			case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
-				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
-			default: checkNoEntry();
-			}
 
 			OutElement = Builder.MakeAggregateSet(
 				Parameters.MaxNum,
@@ -2093,7 +2712,104 @@ namespace UE::Learning::Observation
 				Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings),
 				Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings),
 				Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize, LinearLayerSettings));
+			break;
+		}
 
+		case EType::OrInclusiveCrossAttention:
+		{
+			const FSchemaOrInclusiveCrossAttentionParameters Parameters = Schema.GetOrInclusiveCrossAttention(SchemaElement);
+
+			const NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings = MakeLinearLayerSettings(NetworkSettings);
+
+			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderSubLayers;
+			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderKeyLayers;
+			TArray<NNE::RuntimeBasic::FModelBuilderElement, TInlineAllocator<8>> BuilderValueLayers;
+			BuilderSubLayers.Reserve(Parameters.Elements.Num());
+			BuilderKeyLayers.Reserve(Parameters.Elements.Num());
+			BuilderValueLayers.Reserve(Parameters.Elements.Num());
+
+			for (const FSchemaElement SubElement : Parameters.Elements)
+			{
+				const int32 SubElementEncodedSize = Schema.GetEncodedVectorSize(SubElement);
+				NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
+				MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, SubElement, NetworkSettings);
+				BuilderSubLayers.Emplace(BuilderSubElement);
+
+				BuilderKeyLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings));
+				BuilderValueLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize, LinearLayerSettings));
+			}
+
+			const int32 QueryElementEncodedSize = Schema.GetEncodedVectorSize(Parameters.QueryElement);
+
+			NNE::RuntimeBasic::FModelBuilderElement BuilderQuerySubElement;
+			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderQuerySubElement, Builder, Schema, Parameters.QueryElement, NetworkSettings);
+
+			NNE::RuntimeBasic::FModelBuilderElement BuilderCrossQueryLayer = Builder.MakeLinearLayer(
+				QueryElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings);
+
+			OutElement = Builder.MakeAggregateOrInclusiveCrossAttention(
+				Parameters.ValueEncodingSize,
+				Parameters.AttentionEncodingSize,
+				Parameters.AttentionHeadNum,
+				BuilderSubLayers,
+				BuilderKeyLayers,
+				BuilderValueLayers,
+				BuilderQuerySubElement,
+				BuilderCrossQueryLayer);
+			break;
+		}
+
+		case EType::SetCrossAttention:
+		{
+			const FSchemaSetCrossAttentionParameters Parameters = Schema.GetSetCrossAttention(SchemaElement);
+
+			const NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings = MakeLinearLayerSettings(NetworkSettings);
+
+			const int32 SubElementEncodedSize = Schema.GetEncodedVectorSize(Parameters.Element);
+
+			NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
+			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, Parameters.Element, NetworkSettings);
+
+			const int32 QueryElementEncodedSize = Schema.GetEncodedVectorSize(Parameters.QueryElement);
+
+			NNE::RuntimeBasic::FModelBuilderElement BuilderQuerySubElement;
+			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderQuerySubElement, Builder, Schema, Parameters.QueryElement, NetworkSettings);
+
+			OutElement = Builder.MakeAggregateSetCrossAttention(
+				Parameters.MaxNum,
+				Parameters.ValueEncodingSize,
+				Parameters.AttentionEncodingSize,
+				Parameters.AttentionHeadNum,
+				BuilderSubElement,
+				Builder.MakeLinearLayer(QueryElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings),
+				Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings),
+				Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize, LinearLayerSettings),
+				BuilderQuerySubElement);
+			break;
+		}
+
+		case EType::SetPool:
+		{
+			const FSchemaSetPoolParameters Parameters = Schema.GetSetPool(SchemaElement);
+
+			NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
+			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, Parameters.Element, NetworkSettings);
+
+			NNE::RuntimeBasic::FModelBuilder::EPoolingMethod BuilderPoolingMethod;
+			switch (Parameters.PoolingMethod)
+			{
+			case ESetPoolingMethod::Max:       BuilderPoolingMethod = NNE::RuntimeBasic::FModelBuilder::EPoolingMethod::Max; break;
+			case ESetPoolingMethod::Mean:      BuilderPoolingMethod = NNE::RuntimeBasic::FModelBuilder::EPoolingMethod::Mean; break;
+			case ESetPoolingMethod::Sum:       BuilderPoolingMethod = NNE::RuntimeBasic::FModelBuilder::EPoolingMethod::Sum; break;
+			case ESetPoolingMethod::Min:       BuilderPoolingMethod = NNE::RuntimeBasic::FModelBuilder::EPoolingMethod::Min; break;
+			case ESetPoolingMethod::LogSumExp: BuilderPoolingMethod = NNE::RuntimeBasic::FModelBuilder::EPoolingMethod::LogSumExp; break;
+			default: checkf(false, TEXT("Unknown ESetPoolingMethod %u"), (uint32)Parameters.PoolingMethod); BuilderPoolingMethod = NNE::RuntimeBasic::FModelBuilder::EPoolingMethod::Max; break;
+			}
+
+			OutElement = Builder.MakeAggregateSetPool(
+				Parameters.MaxNum,
+				BuilderPoolingMethod,
+				BuilderSubElement);
 			break;
 		}
 
@@ -2106,19 +2822,7 @@ namespace UE::Learning::Observation
 			NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, Parameters.Element, NetworkSettings);
 
-			NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
-			LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
-				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
-				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
-
-			switch (NetworkSettings.WeightInitialization)
-			{
-			case EWeightInitialization::KaimingGaussian: LinearLayerSettings.WeightInitializationSettings.Type =
-				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
-			case EWeightInitialization::KaimingUniform: LinearLayerSettings.WeightInitializationSettings.Type =
-				NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
-			default: checkNoEntry();
-			}
+			const NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings = MakeLinearLayerSettings(NetworkSettings);
 
 			OutElement = Builder.MakeSequence({
 				BuilderSubElement,
@@ -2521,6 +3225,149 @@ namespace UE::Learning::Observation
 
 			const FSchemaSetParameters SchemaParameters = Schema.GetSet(SchemaElement);
 			const FObjectSetParameters ObjectParameters = Object.GetSet(ObjectElement);
+			check(SchemaParameters.MaxNum >= ObjectParameters.Elements.Num());
+
+			// Update sub-elements
+
+			int32 SubElementOffset = 0;
+
+			const int32 SubElementSize = Schema.GetObservationVectorSize(SchemaParameters.Element);
+
+			for (int32 ElementIdx = 0; ElementIdx < ObjectParameters.Elements.Num(); ElementIdx++)
+			{
+				SetVectorFromObject(
+					OutObservationVector.Slice(SubElementOffset, SubElementSize),
+					Schema,
+					SchemaParameters.Element,
+					Object,
+					ObjectParameters.Elements[ElementIdx]);
+
+				SubElementOffset += SubElementSize;
+			}
+
+			SubElementOffset = SubElementSize * SchemaParameters.MaxNum;
+
+			// Set Mask
+
+			Array::Set(OutObservationVector.Slice(SubElementOffset, ObjectParameters.Elements.Num()), 1.0f);
+
+			check(SubElementOffset + SchemaParameters.MaxNum == OutObservationVector.Num());
+			return;
+		}
+
+		case EType::OrInclusiveCrossAttention:
+		{
+			const FSchemaOrInclusiveCrossAttentionParameters SchemaParameters = Schema.GetOrInclusiveCrossAttention(SchemaElement);
+			const FObjectOrInclusiveCrossAttentionParameters ObjectParameters = Object.GetOrInclusiveCrossAttention(ObjectElement);
+			check(ObjectParameters.Elements.Num() <= SchemaParameters.Elements.Num());
+
+			// Update sub-elements
+
+			int32 SubElementOffset = 0;
+
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SchemaParameters.Elements.Num(); SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetObservationVectorSize(SchemaParameters.Elements[SchemaElementIdx]);
+				const int32 ObjectElementIdx = ObjectParameters.ElementNames.Find(SchemaParameters.ElementNames[SchemaElementIdx]);
+
+				if (ObjectElementIdx != INDEX_NONE)
+				{
+					SetVectorFromObject(
+						OutObservationVector.Slice(SubElementOffset, SubElementSize),
+						Schema,
+						SchemaParameters.Elements[SchemaElementIdx],
+						Object,
+						ObjectParameters.Elements[ObjectElementIdx]);
+				}
+
+				SubElementOffset += SubElementSize;
+			}
+
+			// Set Mask
+
+			const int32 MaskOffset = SubElementOffset;
+			SubElementOffset += SchemaParameters.Elements.Num();
+
+			for (int32 ObjectElementIdx = 0; ObjectElementIdx < ObjectParameters.Elements.Num(); ObjectElementIdx++)
+			{
+				const int32 SchemaElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementNames[ObjectElementIdx]);
+				check(SchemaElementIdx != INDEX_NONE);
+
+				OutObservationVector[MaskOffset + SchemaElementIdx] = 1.0f;
+			}
+
+			// Write query element data
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(SchemaParameters.QueryElement);
+			check(Object.IsValid(ObjectParameters.QueryElement));
+
+			SetVectorFromObject(
+				OutObservationVector.Slice(SubElementOffset, QueryElementSize),
+				Schema,
+				SchemaParameters.QueryElement,
+				Object,
+				ObjectParameters.QueryElement);
+
+			SubElementOffset += QueryElementSize;
+
+			check(SubElementOffset == OutObservationVector.Num());
+			return;
+		}
+
+		case EType::SetCrossAttention:
+		{
+			const FSchemaSetCrossAttentionParameters SchemaParameters = Schema.GetSetCrossAttention(SchemaElement);
+			const FObjectSetCrossAttentionParameters ObjectParameters = Object.GetSetCrossAttention(ObjectElement);
+			check(SchemaParameters.MaxNum >= ObjectParameters.Elements.Num());
+
+			// Update sub-elements
+
+			int32 SubElementOffset = 0;
+
+			const int32 SubElementSize = Schema.GetObservationVectorSize(SchemaParameters.Element);
+
+			for (int32 ElementIdx = 0; ElementIdx < ObjectParameters.Elements.Num(); ElementIdx++)
+			{
+				SetVectorFromObject(
+					OutObservationVector.Slice(SubElementOffset, SubElementSize),
+					Schema,
+					SchemaParameters.Element,
+					Object,
+					ObjectParameters.Elements[ElementIdx]);
+
+				SubElementOffset += SubElementSize;
+			}
+
+			SubElementOffset = SubElementSize * SchemaParameters.MaxNum;
+
+			// Set Mask
+
+			Array::Set(OutObservationVector.Slice(SubElementOffset, ObjectParameters.Elements.Num()), 1.0f);
+
+			SubElementOffset += SchemaParameters.MaxNum;
+
+			// Set Query Element data
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(SchemaParameters.QueryElement);
+			check(Object.IsValid(ObjectParameters.QueryElement));
+			SetVectorFromObject(
+				OutObservationVector.Slice(SubElementOffset, QueryElementSize),
+				Schema,
+				SchemaParameters.QueryElement,
+				Object,
+				ObjectParameters.QueryElement);
+			SubElementOffset += QueryElementSize;
+
+			check(SubElementOffset == OutObservationVector.Num());
+			return;
+		}
+
+		case EType::SetPool:
+		{
+			// Check number of set elements is correct
+
+			const FSchemaSetPoolParameters SchemaParameters = Schema.GetSetPool(SchemaElement);
+			const FObjectSetPoolParameters ObjectParameters = Object.GetSetPool(ObjectElement);
 			check(SchemaParameters.MaxNum >= ObjectParameters.Elements.Num());
 
 			// Update sub-elements
@@ -2961,6 +3808,152 @@ namespace UE::Learning::Observation
 			return;
 		}
 
+		case EType::OrInclusiveCrossAttention:
+		{
+			const FSchemaOrInclusiveCrossAttentionParameters Parameters = Schema.GetOrInclusiveCrossAttention(SchemaElement);
+
+			// Find total sub-element size
+
+			const int32 TotalSubElementSize = Private::GetTotalObservationVectorSize(Schema, Parameters.Elements);
+
+			// Create sub-elements
+
+			TArray<FName, TInlineAllocator<8>> SubElementNames;
+			TArray<FObjectElement, TInlineAllocator<8>> SubElements;
+			SubElementNames.Reserve(Parameters.Elements.Num());
+			SubElements.Reserve(Parameters.Elements.Num());
+
+			int32 SubElementOffset = 0;
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Elements[SubElementIdx]);
+
+				check(
+					ObservationVector[TotalSubElementSize + SubElementIdx] == 0.0f ||
+					ObservationVector[TotalSubElementSize + SubElementIdx] == 1.0f);
+
+				if (ObservationVector[TotalSubElementSize + SubElementIdx] == 1.0f)
+				{
+					FObjectElement SubElement;
+					GetObjectFromVector(
+						OutObject,
+						SubElement,
+						Schema,
+						Parameters.Elements[SubElementIdx],
+						ObservationVector.Slice(SubElementOffset, SubElementSize));
+
+					SubElementNames.Add(Parameters.ElementNames[SubElementIdx]);
+					SubElements.Add(SubElement);
+				}
+
+				SubElementOffset += SubElementSize;
+			}
+			SubElementOffset += Parameters.Elements.Num();
+
+			// Read query element data
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(Parameters.QueryElement);
+			FObjectElement QueryObjectElement;
+			GetObjectFromVector(
+				OutObject,
+				QueryObjectElement,
+				Schema,
+				Parameters.QueryElement,
+				ObservationVector.Slice(SubElementOffset, QueryElementSize));
+			SubElementOffset += QueryElementSize;
+
+			check(SubElementOffset == ObservationVectorSize);
+
+			OutObjectElement = OutObject.CreateOrInclusiveCrossAttention({ SubElementNames, SubElements, QueryObjectElement }, SchemaElementTag);
+			return;
+		}
+
+		case EType::SetCrossAttention:
+		{
+			const FSchemaSetCrossAttentionParameters Parameters = Schema.GetSetCrossAttention(SchemaElement);
+
+			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
+
+			// Create sub-elements
+
+			TArray<FObjectElement, TInlineAllocator<8>> SubElements;
+			SubElements.Reserve(Parameters.MaxNum);
+
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
+			{
+				check(
+					ObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f ||
+					ObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 1.0f);
+
+				if (ObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f)
+				{
+					break;
+				}
+
+				FObjectElement SubElement;
+
+				GetObjectFromVector(
+					OutObject,
+					SubElement,
+					Schema,
+					Parameters.Element,
+					ObservationVector.Slice(SubElementIdx * SubElementSize, SubElementSize));
+
+				SubElements.Add(SubElement);
+			}
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(Parameters.QueryElement);
+			const int32 QueryOffset = SubElementSize * Parameters.MaxNum + Parameters.MaxNum;
+			FObjectElement QueryObjectElement;
+			GetObjectFromVector(
+				OutObject,
+				QueryObjectElement,
+				Schema,
+				Parameters.QueryElement,
+				ObservationVector.Slice(QueryOffset, QueryElementSize));
+
+			OutObjectElement = OutObject.CreateSetCrossAttention({ SubElements, QueryObjectElement }, SchemaElementTag);
+			return;
+		}
+
+		case EType::SetPool:
+		{
+			const FSchemaSetPoolParameters Parameters = Schema.GetSetPool(SchemaElement);
+
+			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
+
+			// Create sub-elements
+
+			TArray<FObjectElement, TInlineAllocator<8>> SubElements;
+			SubElements.Reserve(Parameters.MaxNum);
+
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
+			{
+				check(
+					ObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f ||
+					ObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 1.0f);
+
+				if (ObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f)
+				{
+					break;
+				}
+
+				FObjectElement SubElement;
+
+				GetObjectFromVector(
+					OutObject,
+					SubElement,
+					Schema,
+					Parameters.Element,
+					ObservationVector.Slice(SubElementIdx * SubElementSize, SubElementSize));
+
+				SubElements.Add(SubElement);
+			}
+
+			OutObjectElement = OutObject.CreateSetPool({ SubElements }, SchemaElementTag);
+			return;
+		}
+
 		case EType::Encoding:
 		{
 			const FSchemaEncodingParameters Parameters = Schema.GetEncoding(SchemaElement);
@@ -3237,6 +4230,105 @@ namespace UE::Learning::Observation
 			return;
 		}
 
+		case EType::OrInclusiveCrossAttention:
+		{
+			const FSchemaOrInclusiveCrossAttentionParameters Parameters = Schema.GetOrInclusiveCrossAttention(SchemaElement);
+			const int32 TotalSubElementSize = Private::GetTotalObservationVectorSize(Schema, Parameters.Elements);
+
+			int32 SubElementOffset = 0;
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Elements[SubElementIdx]);
+
+				check(
+					InObservationVector[TotalSubElementSize + SubElementIdx] == 0.0f ||
+					InObservationVector[TotalSubElementSize + SubElementIdx] == 1.0f);
+
+				if (InObservationVector[TotalSubElementSize + SubElementIdx] == 1.0f)
+				{
+					GetContinuousObservationVectorMask(
+						OutObservationVectorMask.Slice(SubElementOffset, SubElementSize),
+						InObservationVector.Slice(SubElementOffset, SubElementSize),
+						Schema,
+						Parameters.Elements[SubElementIdx]);
+				}
+
+				SubElementOffset += SubElementSize;
+			}
+
+			SubElementOffset += Parameters.Elements.Num();
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(Parameters.QueryElement);
+			GetContinuousObservationVectorMask(
+				OutObservationVectorMask.Slice(SubElementOffset, QueryElementSize),
+				InObservationVector.Slice(SubElementOffset, QueryElementSize),
+				Schema,
+				Parameters.QueryElement);
+			SubElementOffset += QueryElementSize;
+
+			check(SubElementOffset == ObservationVectorSize);
+			return;
+		}
+
+		case EType::SetCrossAttention:
+		{
+			const FSchemaSetCrossAttentionParameters Parameters = Schema.GetSetCrossAttention(SchemaElement);
+			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
+
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
+			{
+				check(
+					InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f ||
+					InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 1.0f);
+
+				if (InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f)
+				{
+					break;
+				}
+
+				GetContinuousObservationVectorMask(
+					OutObservationVectorMask.Slice(SubElementIdx * SubElementSize, SubElementSize),
+					InObservationVector.Slice(SubElementIdx * SubElementSize, SubElementSize),
+					Schema,
+					Parameters.Element);
+			}
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(Parameters.QueryElement);
+			const int32 QueryOffset = SubElementSize * Parameters.MaxNum + Parameters.MaxNum;
+			GetContinuousObservationVectorMask(
+				OutObservationVectorMask.Slice(QueryOffset, QueryElementSize),
+				InObservationVector.Slice(QueryOffset, QueryElementSize),
+				Schema,
+				Parameters.QueryElement);
+			return;
+		}
+
+		case EType::SetPool:
+		{
+			const FSchemaSetPoolParameters Parameters = Schema.GetSetPool(SchemaElement);
+			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
+
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
+			{
+				check(
+					InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f ||
+					InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 1.0f);
+
+				if (InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f)
+				{
+					break;
+				}
+
+				GetContinuousObservationVectorMask(
+					OutObservationVectorMask.Slice(SubElementIdx * SubElementSize, SubElementSize),
+					InObservationVector.Slice(SubElementIdx * SubElementSize, SubElementSize),
+					Schema,
+					Parameters.Element);
+			}
+
+			return;
+		}
+
 		case EType::Encoding:
 		{
 			GetContinuousObservationVectorMask(
@@ -3455,6 +4547,121 @@ namespace UE::Learning::Observation
 		case EType::Set:
 		{
 			const FSchemaSetParameters Parameters = Schema.GetSet(SchemaElement);
+			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
+
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
+			{
+				check(
+					InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f ||
+					InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 1.0f);
+
+				if (InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f)
+				{
+					break;
+				}
+
+				FitObservationDistributionMinMax(
+					InOutObservationDistributionMin,
+					InOutObservationDistributionMax,
+					InObservationVector.Slice(SubElementIdx * SubElementSize, SubElementSize),
+					Schema,
+					Parameters.Element);
+			}
+
+			return;
+		}
+
+		case EType::OrInclusiveCrossAttention:
+		{
+			const FSchemaOrInclusiveCrossAttentionParameters Parameters = Schema.GetOrInclusiveCrossAttention(SchemaElement);
+			const int32 TotalSubElementSize = Private::GetTotalObservationVectorSize(Schema, Parameters.Elements);
+
+			int32 SubElementOffset = 0;
+			int32 SubElementDistributionOffset = 0;
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < Parameters.Elements.Num(); SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Elements[SchemaElementIdx]);
+				const int32 SubElementDistributionSize = Schema.GetObservationDistributionVectorSize(Parameters.Elements[SchemaElementIdx]);
+
+				check(
+					InObservationVector[TotalSubElementSize + SchemaElementIdx] == 0.0f ||
+					InObservationVector[TotalSubElementSize + SchemaElementIdx] == 1.0f);
+
+				if (InObservationVector[TotalSubElementSize + SchemaElementIdx] == 1.0f)
+				{
+					FitObservationDistributionMinMax(
+						InOutObservationDistributionMin.Slice(SubElementDistributionOffset, SubElementDistributionSize),
+						InOutObservationDistributionMax.Slice(SubElementDistributionOffset, SubElementDistributionSize),
+						InObservationVector.Slice(SubElementOffset, SubElementSize),
+						Schema,
+						Parameters.Elements[SchemaElementIdx]);
+				}
+
+				SubElementOffset += SubElementSize;
+				SubElementDistributionOffset += SubElementDistributionSize;
+			}
+
+			SubElementOffset += Parameters.Elements.Num();
+			SubElementDistributionOffset += Parameters.Elements.Num();
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(Parameters.QueryElement);
+			const int32 QueryElementDistributionSize = Schema.GetObservationDistributionVectorSize(Parameters.QueryElement);
+
+			FitObservationDistributionMinMax(
+				InOutObservationDistributionMin.Slice(SubElementDistributionOffset, QueryElementDistributionSize),
+				InOutObservationDistributionMax.Slice(SubElementDistributionOffset, QueryElementDistributionSize),
+				InObservationVector.Slice(SubElementOffset, QueryElementSize),
+				Schema,
+				Parameters.QueryElement);
+
+			SubElementOffset += QueryElementSize;
+			SubElementDistributionOffset += QueryElementDistributionSize;
+
+			check(SubElementOffset == ObservationVectorSize);
+			check(SubElementDistributionOffset == ObservationDistributionVectorSize);
+			return;
+		}
+
+		case EType::SetCrossAttention:
+		{
+			const FSchemaSetCrossAttentionParameters Parameters = Schema.GetSetCrossAttention(SchemaElement);
+			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
+			const int32 SubElementDistributionSize = Schema.GetObservationDistributionVectorSize(Parameters.Element);
+
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
+			{
+				check(
+					InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f ||
+					InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 1.0f);
+
+				if (InObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f)
+				{
+					break;
+				}
+
+				FitObservationDistributionMinMax(
+					InOutObservationDistributionMin.Slice(0, SubElementDistributionSize),
+					InOutObservationDistributionMax.Slice(0, SubElementDistributionSize),
+					InObservationVector.Slice(SubElementIdx * SubElementSize, SubElementSize),
+					Schema,
+					Parameters.Element);
+			}
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(Parameters.QueryElement);
+			const int32 QueryElementDistributionSize = Schema.GetObservationDistributionVectorSize(Parameters.QueryElement);
+			const int32 QueryOffset = SubElementSize * Parameters.MaxNum + Parameters.MaxNum;
+			FitObservationDistributionMinMax(
+				InOutObservationDistributionMin.Slice(SubElementDistributionSize, QueryElementDistributionSize),
+				InOutObservationDistributionMax.Slice(SubElementDistributionSize, QueryElementDistributionSize),
+				InObservationVector.Slice(QueryOffset, QueryElementSize),
+				Schema,
+				Parameters.QueryElement);
+			return;
+		}
+
+		case EType::SetPool:
+		{
+			const FSchemaSetPoolParameters Parameters = Schema.GetSetPool(SchemaElement);
 			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
 
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
@@ -3704,6 +4911,121 @@ namespace UE::Learning::Observation
 		case EType::Set:
 		{
 			const FSchemaSetParameters Parameters = Schema.GetSet(SchemaElement);
+			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
+
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
+			{
+				check(
+					InOutObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f ||
+					InOutObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 1.0f);
+
+				if (InOutObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f)
+				{
+					break;
+				}
+
+				ClampToObservationDistributionMinMax(
+					InOutObservationVector.Slice(SubElementIdx * SubElementSize, SubElementSize),
+					ObservationDistributionMin,
+					ObservationDistributionMax,
+					Schema,
+					Parameters.Element);
+			}
+
+			return;
+		}
+
+		case EType::OrInclusiveCrossAttention:
+		{
+			const FSchemaOrInclusiveCrossAttentionParameters Parameters = Schema.GetOrInclusiveCrossAttention(SchemaElement);
+			const int32 TotalSubElementSize = Private::GetTotalObservationVectorSize(Schema, Parameters.Elements);
+
+			int32 SubElementOffset = 0;
+			int32 SubElementDistributionOffset = 0;
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < Parameters.Elements.Num(); SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Elements[SchemaElementIdx]);
+				const int32 SubElementDistributionSize = Schema.GetObservationDistributionVectorSize(Parameters.Elements[SchemaElementIdx]);
+
+				check(
+					InOutObservationVector[TotalSubElementSize + SchemaElementIdx] == 0.0f ||
+					InOutObservationVector[TotalSubElementSize + SchemaElementIdx] == 1.0f);
+
+				if (InOutObservationVector[TotalSubElementSize + SchemaElementIdx] == 1.0f)
+				{
+					ClampToObservationDistributionMinMax(
+						InOutObservationVector.Slice(SubElementOffset, SubElementSize),
+						ObservationDistributionMin.Slice(SubElementDistributionOffset, SubElementDistributionSize),
+						ObservationDistributionMax.Slice(SubElementDistributionOffset, SubElementDistributionSize),
+						Schema,
+						Parameters.Elements[SchemaElementIdx]);
+				}
+
+				SubElementOffset += SubElementSize;
+				SubElementDistributionOffset += SubElementDistributionSize;
+			}
+
+			SubElementOffset += Parameters.Elements.Num();
+			SubElementDistributionOffset += Parameters.Elements.Num();
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(Parameters.QueryElement);
+			const int32 QueryElementDistributionSize = Schema.GetObservationDistributionVectorSize(Parameters.QueryElement);
+
+			ClampToObservationDistributionMinMax(
+				InOutObservationVector.Slice(SubElementOffset, QueryElementSize),
+				ObservationDistributionMin.Slice(SubElementDistributionOffset, QueryElementDistributionSize),
+				ObservationDistributionMax.Slice(SubElementDistributionOffset, QueryElementDistributionSize),
+				Schema,
+				Parameters.QueryElement);
+
+			SubElementOffset += QueryElementSize;
+			SubElementDistributionOffset += QueryElementDistributionSize;
+
+			check(SubElementOffset == ObservationVectorSize);
+			check(SubElementDistributionOffset == ObservationDistributionVectorSize);
+			return;
+		}
+
+		case EType::SetCrossAttention:
+		{
+			const FSchemaSetCrossAttentionParameters Parameters = Schema.GetSetCrossAttention(SchemaElement);
+			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
+			const int32 SubElementDistributionSize = Schema.GetObservationDistributionVectorSize(Parameters.Element);
+
+			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)
+			{
+				check(
+					InOutObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f ||
+					InOutObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 1.0f);
+
+				if (InOutObservationVector[SubElementSize * Parameters.MaxNum + SubElementIdx] == 0.0f)
+				{
+					break;
+				}
+
+				ClampToObservationDistributionMinMax(
+					InOutObservationVector.Slice(SubElementIdx * SubElementSize, SubElementSize),
+					ObservationDistributionMin.Slice(0, SubElementDistributionSize),
+					ObservationDistributionMax.Slice(0, SubElementDistributionSize),
+					Schema,
+					Parameters.Element);
+			}
+
+			const int32 QueryElementSize = Schema.GetObservationVectorSize(Parameters.QueryElement);
+			const int32 QueryElementDistributionSize = Schema.GetObservationDistributionVectorSize(Parameters.QueryElement);
+			const int32 QueryOffset = SubElementSize * Parameters.MaxNum + Parameters.MaxNum;
+			ClampToObservationDistributionMinMax(
+				InOutObservationVector.Slice(QueryOffset, QueryElementSize),
+				ObservationDistributionMin.Slice(SubElementDistributionSize, QueryElementDistributionSize),
+				ObservationDistributionMax.Slice(SubElementDistributionSize, QueryElementDistributionSize),
+				Schema,
+				Parameters.QueryElement);
+			return;
+		}
+
+		case EType::SetPool:
+		{
+			const FSchemaSetPoolParameters Parameters = Schema.GetSetPool(SchemaElement);
 			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Element);
 
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.MaxNum; SubElementIdx++)

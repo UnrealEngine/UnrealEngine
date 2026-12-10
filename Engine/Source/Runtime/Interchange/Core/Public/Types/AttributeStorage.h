@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -40,6 +41,7 @@
 #include "Misc/Timespan.h"
 #include "Serialization/Archive.h"
 #include "Templates/UnrealTemplate.h"
+#include "Traits/IsTEnumAsByte.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -937,6 +939,8 @@ namespace UE
         		EAttributeProperty Property = EAttributeProperty::None;
         		//128 bit Attribute hash
         		FGuid Hash = FGuid();
+        		//Interchange custom version at load time; LatestVersion for freshly-created data. Not serialized — derived from archive.
+        		int32 StoredCustomVersion = FInterchangeCustomVersion::LatestVersion;
 
         		bool operator==(const FAttributeAllocationInfo& Other) const
         		{
@@ -945,7 +949,8 @@ namespace UE
         				&& Sizes == Other.Sizes
         				&& Type == Other.Type
         				&& Property == Other.Property
-        				&& Hash == Other.Hash;
+        				&& Hash == Other.Hash
+						&& StoredCustomVersion == Other.StoredCustomVersion;
         		}
         	
         		//Serialization
@@ -953,8 +958,11 @@ namespace UE
         		{
 					Ar.UsingCustomVersion(FInterchangeCustomVersion::GUID);
 
+					// Cache version once for both layout checks below and at runtime by GetAttribute. Not serialized.
+					AttributeAllocationInfo.StoredCustomVersion = Ar.CustomVer(FInterchangeCustomVersion::GUID);
+
 					if (Ar.IsLoading()
-						&& Ar.CustomVer(FInterchangeCustomVersion::GUID) < FInterchangeCustomVersion::MultipleAllocationsPerAttributeInStorageFixed)
+						&& AttributeAllocationInfo.StoredCustomVersion < FInterchangeCustomVersion::MultipleAllocationsPerAttributeInStorageFixed)
 					{
 						uint64 OldOffset;
 						Ar << OldOffset;

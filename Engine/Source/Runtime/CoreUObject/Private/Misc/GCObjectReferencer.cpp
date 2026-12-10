@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GCObjectReferencer.cpp: Implementation of UGCObjectReferencer
@@ -193,12 +194,12 @@ class FInitialReferenceCollector final : public FReferenceCollector
 {
 	TArray<UObject**>& Result;
 
-	virtual void AddStableReference(UObject** Object) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReference(UObject** Object) override
 	{
 		Result.Add(Object);
 	}
 
-	virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
 	{
 		for (UObject*& Object : *Objects)
 		{
@@ -206,7 +207,7 @@ class FInitialReferenceCollector final : public FReferenceCollector
 		}
 	}
 
-	virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
 	{
 		for (UObject*& Object : *Objects)
 		{
@@ -275,7 +276,6 @@ UGCObjectReferencer* FGCObject::GGCObjectReferencer = nullptr;
 // works around a Linux/.so undefined typeinfo link error for plugins using -frtti
 const TCHAR* FGCObject::UnknownGCObjectName = UE::GC::UnknownGCObjectName.GetData();
 
-UE_AUTORTFM_ALWAYS_OPEN
 void FGCObject::StaticInit()
 {
 	if (GGCObjectReferencer == nullptr)

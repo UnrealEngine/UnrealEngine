@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/VectorMathFunctions.h"
 #include "VectorTypes.h"
@@ -26,6 +27,7 @@ EListOpResultCode UnaryListToListOp(const ListType1& List1, ListTypeOut& OutputL
 {
 	if (List1.List.IsValid() == false)
 	{
+		OutputList.Reset();
 		return EListOpResultCode::DifferentSizes;
 	}
 
@@ -58,6 +60,7 @@ EListOpResultCode BinaryListToListOp(const ListType1& List1, const ListType2& Li
 {
 	if (List1.List.IsValid() == false || List2.List.IsValid() == false || List1.List->Num() != List2.List->Num() )
 	{
+		OutputList.Reset();
 		return EListOpResultCode::DifferentSizes;
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,7 +7,9 @@
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
+#include "Logging/LogCategory.h"
 #include "Memory/MemoryFwd.h"
+#include "Misc/NotNull.h"
 #include "Templates/Function.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/RefCounting.h"
@@ -42,6 +45,10 @@ struct THttpDestroyer
 
 namespace UE
 {
+
+DECLARE_LOG_CATEGORY_EXTERN(LogHttp, Display, All);
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template <typename Type, typename BaseType = Type>
 using THttpUniquePtr = TUniquePtr<Type, Http::Private::THttpDestroyer<BaseType>>;
@@ -127,13 +134,13 @@ class IHttpManager
 public:
 	static DEVHTTP_API IHttpManager& Get();
 
-	[[nodiscard]] virtual THttpUniquePtr<IHttpConnectionPool> CreateConnectionPool(const FHttpConnectionPoolParams& Params) = 0;
+	[[nodiscard]] virtual TNotNull<THttpUniquePtr<IHttpConnectionPool>> CreateConnectionPool(const FHttpConnectionPoolParams& Params) = 0;
 };
 
 class IHttpConnectionPool
 {
 public:
-	[[nodiscard]] virtual THttpUniquePtr<IHttpClient> CreateClient(const FHttpClientParams& Params) = 0;
+	[[nodiscard]] virtual TNotNull<THttpUniquePtr<IHttpClient>> CreateClient(const FHttpClientParams& Params) = 0;
 
 protected:
 	friend Http::Private::THttpDestroyer<IHttpConnectionPool>;
@@ -207,27 +214,17 @@ struct FHttpClientParams final
 	EHttpTlsLevel TlsLevel = EHttpTlsLevel::None;
 
 	/** Follow redirects in responses automatically. */
-	bool bFollowRedirects : 1;
+	bool bFollowRedirects : 1 = false;
 	/** Follow redirects of the corresponding status code without rewriting POST to GET. */
-	bool bFollow301Post : 1;
-	bool bFollow302Post : 1;
-	bool bFollow303Post : 1;
+	bool bFollow301Post : 1 = false;
+	bool bFollow302Post : 1 = false;
+	bool bFollow303Post : 1 = false;
 
 	/** Avoid use of configured proxy on the client. */
-	bool bBypassProxy : 1;
+	bool bBypassProxy : 1 = false;
 
 	/** Verbose logging for requests created by the client. */
-	bool bVerbose : 1;
-
-	inline FHttpClientParams()
-		: bFollowRedirects(false)
-		, bFollow301Post(false)
-		, bFollow302Post(false)
-		, bFollow303Post(false)
-		, bBypassProxy(false)
-		, bVerbose(false)
-	{
-	}
+	bool bVerbose : 1 = false;
 };
 
 class IHttpRequest
@@ -273,7 +270,7 @@ public:
 	 * Receiver must remain valid until OnComplete is called or until it returns another receiver
 	 * to be used for subsequent events.
 	 */
-	virtual void Send(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
+	virtual void Send(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
 
 	/**
 	 * Asynchronously send the request on the client that it was created from.
@@ -285,7 +282,7 @@ public:
 	 *
 	 * Response must be kept alive until OnComplete is called. Cancel to complete immediately.
 	 */
-	virtual void SendAsync(IHttpReceiver* Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
+	virtual void SendAsync(TNotNull<IHttpReceiver*> Receiver, THttpUniquePtr<IHttpResponse>& OutResponse) = 0;
 
 protected:
 	friend Http::Private::THttpDestroyer<IHttpRequest>;
@@ -430,14 +427,14 @@ public:
 	 *
 	 * Returns the receiver to use for the next part of the response and can return itself.
 	 */
-	virtual IHttpReceiver* OnCreate(IHttpResponse& Response) { return this; }
+	virtual TNotNull<IHttpReceiver*> OnCreate(IHttpResponse& Response) { return this; }
 
 	/**
 	 * Invoked when every header has been received for the response.
 	 *
 	 * Returns the receiver to use for the next part of the response and can return itself.
 	 */
-	virtual IHttpReceiver* OnHeaders(IHttpResponse& Response) { return this; }
+	virtual TNotNull<IHttpReceiver*> OnHeaders(IHttpResponse& Response) { return this; }
 
 	/**
 	 * Invoked when a part of the body has been received.
@@ -447,7 +444,7 @@ public:
 	 *
 	 * Returns the receiver to use for the next part of the response and can return itself.
 	 */
-	virtual IHttpReceiver* OnBody(IHttpResponse& Response, FMemoryView& Data) { return this; }
+	virtual TNotNull<IHttpReceiver*> OnBody(IHttpResponse& Response, FMemoryView& Data) { return this; }
 
 	/**
 	 * Invoked when the response is complete. Always invoked exactly once for each response.
@@ -468,7 +465,7 @@ class FHttpByteArrayReceiver final : public IHttpReceiver
 public:
 	explicit DEVHTTP_API FHttpByteArrayReceiver(TArray64<uint8>& OutArray, IHttpReceiver* Next = nullptr);
 
-	DEVHTTP_API IHttpReceiver* OnBody(IHttpResponse& Response, FMemoryView& Data) final;
+	DEVHTTP_API TNotNull<IHttpReceiver*> OnBody(IHttpResponse& Response, FMemoryView& Data) final;
 	IHttpReceiver* OnComplete(IHttpResponse& Response) final { return Next; }
 
 private:
@@ -488,7 +485,7 @@ public:
 	DEVHTTP_API FHttpRequestQueue(IHttpConnectionPool& ConnectionPool, const FHttpClientParams& ClientParams);
 
 	/** Blocks until a request can be created on the underlying client. */
-	[[nodiscard]] DEVHTTP_API THttpUniquePtr<IHttpRequest> CreateRequest(const FHttpRequestParams& Params);
+	[[nodiscard]] DEVHTTP_API TNotNull<THttpUniquePtr<IHttpRequest>> CreateRequest(const FHttpRequestParams& Params);
 
 private:
 	TPimplPtr<Http::Private::FHttpRequestQueueData> Data;

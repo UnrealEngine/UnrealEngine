@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Factories/WorldFactory.h"
+#include "CoreGlobals.h"
 #include "Modules/ModuleManager.h"
 #include "Editor.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 #include "ThumbnailRendering/WorldThumbnailInfo.h"
 #include "WorldPartition/WorldPartitionSettings.h"
@@ -32,6 +35,10 @@ bool UWorldFactory::ConfigureProperties()
 
 UObject* UWorldFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
+	// Keep the creation out of any open transaction (a script's, for instance). Undo can't remove the new world, it would only
+	// revert what got recorded while creating it, leaving a persistent level without its world settings.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
 	// Create a new world.
 	const bool bAddToRoot = false;
 

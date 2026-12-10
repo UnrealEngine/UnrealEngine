@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,7 +8,7 @@
 
 namespace UE::UAF
 {
-class FUAFAnimGraphUpdateContext;
+	class FUAFAnimGraphUpdateContext;
 }
 
 class UUAFBlendProfile;
@@ -33,12 +34,11 @@ struct FUAFStateTreeNodeContext : public FUAFStateTreeContext
 
 	virtual bool PushAssetOntoBlendStack(FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments, const UUAFBlendProfile* BlendProfile) const override;
     virtual void QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo) const override;
+	
+	virtual bool StartAnimation(const FUAFAnimNodeDesc* NodeDesc, const FUAFTransitionDesc* TransitionDesc) const override;
+	
 	virtual FUAFAssetInstance* GetVariablesOwner() const override;
-
-	UE::UAF::FUAFAnimGraphUpdateContext* GetContext() const
-	{
-		return Context;
-	}
+	virtual FUAFAnimGraphUpdateContext* GetUpdateContext() const override { return Context; }
 
 	FUAFStateTreeNode* GetAnimNode() const
 	{

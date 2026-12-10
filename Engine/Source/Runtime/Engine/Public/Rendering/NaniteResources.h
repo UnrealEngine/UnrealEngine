@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,9 +21,11 @@
 #include "SkeletalMeshTypes.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
+#include "MeshComponentDebugRenderingDefines.h"
+
 /** Whether Nanite::FSceneProxy should store data and enable codepaths needed for debug rendering. */
 #if PLATFORM_WINDOWS
-#define NANITE_ENABLE_DEBUG_RENDERING (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR)
+#define NANITE_ENABLE_DEBUG_RENDERING ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 #else
 #define NANITE_ENABLE_DEBUG_RENDERING 0
 #endif
@@ -206,6 +209,7 @@ struct FPackedCluster
 	void		SetHasCurveRadius(bool bHasCurveRadius)	{ SetBits(NumCurves_NumPoints_CurveRadiusScale_CRBits_HasCR, bHasCurveRadius, 1, 30); }
 	void		SetParentLODError(float In)				{ SetBits(ParentLODError_ParentSphereBoundRadius, FFloat16(In).Encoded, 16, 0); }
 	void		SetParentSphereBoundRadius(float In)	{ SetBits(ParentLODError_ParentSphereBoundRadius, FFloat16(In).Encoded, 16, 16); }
+	void		SetCurveSkinningIndex(uint32 In)		{ SetBits(BrickDataOffset_Num, FMath::Min(In,0xFFFFu), 16,  0); } // Alias BrickDataOffset, as curve and voxel are mutually exclusive
 	void		SetCurveFadingIndex(uint32 In)			{ SetBits(BrickDataOffset_Num, In, 10, 22); } // Alias BrickDataNum, as curve and voxel are mutually exclusive
 
 	void SetVertResourceBatchInfo(TArray<uint32>& BatchInfo, uint32 GpuPageOffset, uint32 NumMaterialRanges)
@@ -482,6 +486,7 @@ struct FResources
 	uint32	NumHierarchyNodes		= 0;
 	uint32	NumHierarchyDwords		= 0;
 	uint32	NumResidentClusters		= 0;
+	uint32	MaxRayTracingCutClusters	= 0;	// Upper bound of the clusters any ray tracing cut can emit from the CLAS-installed pages.
 	uint32	NumAssemblyTransforms	= 0;
 	uint32	PersistentHash			= NANITE_INVALID_PERSISTENT_HASH;
 

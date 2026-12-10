@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import { FunctionalTest, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 
 const streams: Stream[] = [
@@ -7,8 +8,8 @@ const streams: Stream[] = [
 ]
 
 export class ExclusiveCheckout extends FunctionalTest {
-	mainSpec: RobomergeBranchSpec
-	releaseUser2Client: P4Client
+	mainSpec!: RobomergeBranchSpec
+	releaseUser2Client!: P4Client
 
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())

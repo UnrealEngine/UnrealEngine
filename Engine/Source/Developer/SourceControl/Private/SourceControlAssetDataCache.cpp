@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SourceControlAssetDataCache.h"
 
@@ -133,7 +134,7 @@ FSourceControlAssetDataEntry* FSourceControlAssetDataCache::AddAssetInformationE
 	{
 		check(!AssetDataEntry->bInitialized);
 
-		const bool bPrefersDownloadFile = ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+		const bool bPrefersDownloadFile = ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetLoreProviderName();
 		if (bPrefersDownloadFile)
 		{
 			FilesToDownload.Add(Filename);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DynamicRenderScaling.h"
 #include "RenderCore.h"
@@ -180,6 +181,13 @@ void UpdateHeuristicsSettings()
 		Budget.CachedSettings = (*Budget.HeuristicSettingsGetter)();
 		check(Budget.CachedSettings.Model != EHeuristicModel::Unknown);
 	}
+}
+
+void UpdateHeuristicsSettings(FBudget& Budget)
+{
+	check(IsInRenderingThread());
+	Budget.CachedSettings = (*Budget.HeuristicSettingsGetter)();
+	check(Budget.CachedSettings.Model != EHeuristicModel::Unknown);
 }
 
 } // namespace DynamicRenderScaling

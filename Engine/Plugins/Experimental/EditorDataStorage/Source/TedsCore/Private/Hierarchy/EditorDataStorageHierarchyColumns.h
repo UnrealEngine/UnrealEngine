@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,8 +16,9 @@ struct FEditorDataHierarchyData_Template final : public FEditorDataStorageColumn
 	UPROPERTY()
 	FTedsRowHandle Parent;
 
+	// A set so children can be removed without searching.
 	UPROPERTY()
-	TArray<FTedsRowHandle> Children;
+	TSet<FTedsRowHandle> Children;
 };
 
 USTRUCT(meta = (DisplayName = "EditorDataHierarchyParentTag (Template)", EditorDataStorage_DynamicColumnTemplate))

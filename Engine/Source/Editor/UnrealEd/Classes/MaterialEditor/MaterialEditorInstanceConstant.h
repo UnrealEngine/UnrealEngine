@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /**
  * MaterialEditorInstanceConstant.h: This class is used by the material instance editor to hold a set of inherited parameters which are then pushed to a material instance.
@@ -15,6 +16,7 @@
 #include "Engine/BlendableInterface.h"
 #include "Materials/MaterialInstanceBasePropertyOverrides.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialInterface.h"
 #include "MaterialEditorInstanceConstant.generated.h"
 
 class UDEditorParameterValue;
@@ -343,6 +345,12 @@ private:
 	/** Defines if ToonProfile from this instance is used or it uses the parent one. */
 	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
 	uint32 bOverrideToonProfile : 1;
+
+	UPROPERTY()
+	TArray<struct FToonProfileParameterValue> ToonProfileParameterValues;
+
+	UPROPERTY()
+	TArray<FDefaultToonProfileEntry> ToonProfiles;
 
 	UPROPERTY()
 	uint32 bOverrideBaseProperties_DEPRECATED : 1;

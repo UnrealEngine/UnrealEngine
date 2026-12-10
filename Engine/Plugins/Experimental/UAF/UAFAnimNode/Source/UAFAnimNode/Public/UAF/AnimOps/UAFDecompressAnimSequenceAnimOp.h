@@ -1,15 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimSequenceBase.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #include "UAFDecompressAnimSequenceAnimOp.generated.h"
 
 #define UE_API UAFANIMNODE_API
+
+namespace UE::UAF
+{
+	struct FUAFPoseAttributeRequestsView;
+}
 
 namespace UE::UAF
 {
@@ -35,6 +42,12 @@ namespace UE::UAF
 
 		// Returns the current animation sequence being decompressed
 		const UAnimSequence* GetAnimSequence() const;
+		
+		// Set the current time without ticking
+		void SetCurrentTime(float Time);
+		
+		// Sets current time, previous time and the delta time record without ticking
+		UE_API void SetSampleState(float InCurrentTime, const FDeltaTimeRecord& InDeltaTimeRecord);
 
 		// Returns the current time being sampled
 		float GetCurrentTime() const;
@@ -51,7 +64,22 @@ namespace UE::UAF
 		// Returns whether or not this AnimOp is looping
 		bool IsLooping() const;
 
+		// Sets the total blend weight + blending-out state captured during update
+		void SetCapturedNotifyState(float InWeight, bool bInIsBlendingOut);
+
+		// Sets whether this op emits the sequence's notifies during the notify pass
+		void SetExtractNotifies(bool bInExtractNotifies);
+
+		// Leaves the root bone animated even when the sequence has Force Root Lock enabled. Set this
+		// only when the caller takes over root bone handling and pins the root itself.
+		void SetSuppressForceRootLock(bool bInSuppressForceRootLock);
+
+		// Sets the pose-attribute requests view to fulfill during value evaluation. Bound by the
+		// owning node during its update; lifetime externally managed (valid through the frame).
+		void SetPoseAttributeRequestsView(const FUAFPoseAttributeRequestsView* InRequestsView);
+
 		// FUAFAnimOp impl
+		UE_API virtual void NetSerialize(FArchive& Ar) override;
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 		UE_API virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override;
 
@@ -90,10 +118,48 @@ namespace UE::UAF
 
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		bool bIsLooping = false;
+
+		// Whether this op emits the sequence's notifies during the notify pass.
+		UPROPERTY(VisibleAnywhere, Category = Properties)
+		bool bExtractNotifies = true;
+
+		// Whether to leave the root bone animated despite the sequence's Force Root Lock setting.
+		UPROPERTY(VisibleAnywhere, Category = Properties)
+		bool bSuppressForceRootLock = false;
+
+		// Total blend weight captured from the update context. For notify filtering.
+		float CapturedNotifyWeight = 1.0f;
+
+		// Blend out state captured from the update context. For notify filtering.
+		bool bCapturedNotifyIsBlendingOut = false;
+
+		// Pose-attribute requests to fulfill during evaluation, bound by the owning node.
+		const FUAFPoseAttributeRequestsView* PoseAttributeRequestsView = nullptr;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
+
+	inline void FUAFDecompressAnimSequenceAnimOp::SetCapturedNotifyState(float InWeight, bool bInIsBlendingOut)
+	{
+		CapturedNotifyWeight = InWeight;
+		bCapturedNotifyIsBlendingOut = bInIsBlendingOut;
+	}
+
+	inline void FUAFDecompressAnimSequenceAnimOp::SetExtractNotifies(bool bInExtractNotifies)
+	{
+		bExtractNotifies = bInExtractNotifies;
+	}
+
+	inline void FUAFDecompressAnimSequenceAnimOp::SetSuppressForceRootLock(bool bInSuppressForceRootLock)
+	{
+		bSuppressForceRootLock = bInSuppressForceRootLock;
+	}
+
+	inline void FUAFDecompressAnimSequenceAnimOp::SetPoseAttributeRequestsView(const FUAFPoseAttributeRequestsView* InRequestsView)
+	{
+		PoseAttributeRequestsView = InRequestsView;
+	}
 
 	inline const UAnimSequence* FUAFDecompressAnimSequenceAnimOp::GetAnimSequence() const
 	{

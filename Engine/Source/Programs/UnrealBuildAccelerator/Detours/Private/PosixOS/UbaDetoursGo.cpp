@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // UbaDetoursGo.cpp
 //
@@ -775,12 +776,12 @@ static bool GoHandleNewfstatat(int dirfd, const char* path, struct stat* buf, in
 		return false;
 	// Raw syscall in the lambda — on goroutine threads FS points at Go's M, __errno_location() corrupts Go runtime.
 	int capturedErr = 0;
-	*result = Shared_stat("newfstatat(go)", path, buf,
-		[&capturedErr](const char* realPath, struct stat* outBuf) -> int {
-			RawSyscallResult r = RawSyscallDirect(SYS_newfstatat, AT_FDCWD, (long)realPath, (long)outBuf, 0);
+	*result = Shared_stat("newfstatat(go)", path, buf, capturedErr,
+		[&capturedErr, flags](const char* realPath, struct stat* outBuf) -> int {
+			RawSyscallResult r = RawSyscallDirect(SYS_newfstatat, AT_FDCWD, (long)realPath, (long)outBuf, flags);
 			if (r.r1 < 0 && r.r1 >= -4095) { capturedErr = (int)(-r.r1); return -1; }
 			return (int)r.r1;
-		});
+		}, (flags & AT_SYMLINK_NOFOLLOW) == 0);
 	*errOut = (*result < 0) ? capturedErr : 0;
 	return true;
 }
@@ -948,6 +949,22 @@ extern "C" u64 GoSyscallHandlerInline(u64* saved)
 	case SYS_unlinkat:
 		handled = GoHandleUnlinkat((int)a1, (const char*)a2, (int)a3, &result, &errOut);
 		break;
+	case SYS_readlink:
+		result = Shared_readlinkat("readlink(go)", AT_FDCWD, (const char*)a1, (char*)a2, a3, errOut);
+		handled = true;
+		break;
+	case SYS_readlinkat:
+		result = Shared_readlinkat("readlinkat(go)", (int)a1, (const char*)a2, (char*)a3, a4, errOut);
+		handled = true;
+		break;
+	case SYS_symlink:
+		result = Shared_symlinkat("symlink(go)", (const char*)a1, AT_FDCWD, (const char*)a2, errOut);
+		handled = true;
+		break;
+	case SYS_symlinkat:
+		result = Shared_symlinkat("symlinkat(go)", (const char*)a1, (int)a2, (const char*)a3, errOut);
+		handled = true;
+		break;
 	case SYS_close:
 		handled = GoHandleClose((int)a1, &result, &errOut);
 		break;
@@ -1051,6 +1068,14 @@ __asm__(
 "    cmpq  $263, %rax\n"          // SYS_unlinkat
 "    je    .Lhrs6_slow\n"
 "    cmpq  $332, %rax\n"          // SYS_statx
+"    je    .Lhrs6_slow\n"
+"    cmpq  $88,  %rax\n"          // SYS_symlink
+"    je    .Lhrs6_slow\n"
+"    cmpq  $266, %rax\n"          // SYS_symlinkat
+"    je    .Lhrs6_slow\n"
+"    cmpq  $89,  %rax\n"          // SYS_readlink
+"    je    .Lhrs6_slow\n"
+"    cmpq  $267, %rax\n"          // SYS_readlinkat
 "    je    .Lhrs6_slow\n"
 "\n"
 "    # Fast path: translate Go register ABI → Linux syscall ABI and execute.\n"

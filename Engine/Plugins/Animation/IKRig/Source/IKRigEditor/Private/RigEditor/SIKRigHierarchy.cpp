@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigEditor/SIKRigHierarchy.h"
 
@@ -21,6 +22,8 @@
 #include "Preferences/PersonaOptions.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "ScopedTransaction.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SIKRigHierarchy)
 
@@ -740,26 +743,28 @@ bool SIKRigHierarchy::IsSkeletonLoaded() const
 
 FReply SIKRigHierarchy::OnImportSkeletonClicked() const
 {
-	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FIKRigHierarchyImportSettings::StaticStruct(), (uint8*)&ImportSettings));
+	// The dialog is modeless and keeps no reference back to this widget, so it must own the settings it edits.
+	TStrongObjectPtr<UIKRigHierarchyImportSettingsObject> ImportSettingsObject(NewObject<UIKRigHierarchyImportSettingsObject>(GetTransientPackage()));
 
 	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
-	KismetInspector->ShowSingleStruct(StructToDisplay);
+	KismetInspector->ShowDetailsForSingleObject(ImportSettingsObject.Get());
 
 	SGenericDialogWidget::FArguments DialogArguments;
-	DialogArguments.OnOkPressed_Lambda([this] ()
+	DialogArguments.OnOkPressed_Lambda([WeakEditorController = EditorController, ImportSettingsObject] ()
 	{
-		if (ImportSettings.Mesh == nullptr)
+		USkeletalMesh* Mesh = ImportSettingsObject->Settings.Mesh;
+		if (Mesh == nullptr)
 		{
 			return;
 		}
 
-		FIKRigEditorController* Controller = EditorController.Pin().Get();
+		const TSharedPtr<FIKRigEditorController> Controller = WeakEditorController.Pin();
 		if (!Controller)
 		{
 			return;
 		}
 
-		Controller->AssetController->SetSkeletalMesh(ImportSettings.Mesh);
+		Controller->AssetController->SetSkeletalMesh(Mesh);
 	});
 
 	constexpr bool bAsModalDialog = false;
@@ -1021,8 +1026,9 @@ void SIKRigHierarchy::ConnectSelectedGoalsToSelectedSolvers(bool bConnect)
 			{
 				Controller->AssetController->ConnectGoalToSolver(Goal->GoalName, SolverElement->IndexInStack);	
 			}
-			else
+			else if (Controller->AssetController->IsGoalConnectedToSolver(Goal->GoalName, SolverElement->IndexInStack))
 			{
+				// a multi-selection can include pairs that are not connected, which the controller refuses as a script error
 				Controller->AssetController->DisconnectGoalFromSolver(Goal->GoalName, SolverElement->IndexInStack);	
 			}
 		}
@@ -1113,7 +1119,8 @@ bool SIKRigHierarchy::CanSetRootBoneOnSolvers()
 	Controller->GetSelectedSolvers(SelectedSolvers);
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		if (AssetController->GetSolverAtIndex(Solver->IndexInStack)->UsesStartBone())
+		const FIKRigSolverBase* SolverInStack = AssetController->GetSolverAtIndex(Solver->IndexInStack);
+		if (SolverInStack && SolverInStack->UsesStartBone())
 		{
 			return true;
 		}
@@ -1177,7 +1184,8 @@ bool SIKRigHierarchy::CanSetEndBoneOnSolvers() const
 	Controller->GetSelectedSolvers(SelectedSolvers);
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		if (AssetController->GetSolverAtIndex(Solver->IndexInStack)->UsesEndBone())
+		const FIKRigSolverBase* SolverInStack = AssetController->GetSolverAtIndex(Solver->IndexInStack);
+		if (SolverInStack && SolverInStack->UsesEndBone())
 		{
 			return true;
 		}
@@ -1814,7 +1822,8 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 		// create all "Bone Setting" tree elements for this bone
 		for (int32 SolverIndex=0; SolverIndex<Solvers.Num(); ++SolverIndex)
 		{
-			if (!Solvers[SolverIndex]->HasSettingsOnBone(BoneName))
+			// an entry whose solver type is missing has no solver
+			if (!Solvers[SolverIndex] || !Solvers[SolverIndex]->HasSettingsOnBone(BoneName))
 			{
 				continue;
 			}
@@ -1845,7 +1854,8 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 		// create all "Goal" and "Effector" tree elements for this bone
 		for (const UIKRigEffectorGoal* Goal : Goals)
 		{
-			if (Goal->BoneName != BoneName)
+			// an undo can leave a goal entry that garbage collection then nulls
+			if (!Goal || Goal->BoneName != BoneName)
 			{
 				continue;
 			}

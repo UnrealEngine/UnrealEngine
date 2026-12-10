@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HAL/PlatformFileManager.h"
 #include "Misc/AutomationTest.h"
@@ -11,57 +12,74 @@
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/Tests/InsightsTestUtils.h"
 
-DEFINE_LATENT_AUTOMATION_COMMAND_FIVE_PARAMETER(FVerifyExportedLinesCommand, const FString, ExportReportPath, const FString, CmdLogPath, const FString, Elements, FAutomationTestBase*, Test, double, Timeout);
-
-bool FVerifyExportedLinesCommand::Update()
+namespace UE::Insights::Automation
 {
-	if (FPlatformTime::Seconds() - StartTime >= Timeout)
-	{
-		Test->AddError(TEXT("The FVerifyExportedLinesCommand timed out"));
-		return true;
-	}
-
-	FString FileContent;
-	if (FFileHelper::LoadFileToString(FileContent, *ExportReportPath))
-	{
-		TArray<FString> Lines;
-		FString ExpectedResult;
-		FInsightsTestUtils Utils(Test);
-		FileContent.ParseIntoArrayLines(Lines);
-		ExpectedResult = FString::Printf(TEXT("Exported %d %s to file"), Lines.Num() - 1, *Elements);
-		if (Utils.FileContainsString(CmdLogPath, ExpectedResult, 1.0f))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-DEFINE_LATENT_AUTOMATION_COMMAND_FOUR_PARAMETER(FDeleteDirectoryCommand, IPlatformFile&, PlatformFile, const FString, DirectoryPath, FAutomationTestBase*, Test, double, Timeout);
-
-bool FDeleteDirectoryCommand::Update()
-{
-	if (FPlatformTime::Seconds() - StartTime >= Timeout)
-	{
-		Test->AddError(TEXT("The FDeleteDirectoryCommand timed out"));
-		return true;
-	}
-
-	IFileManager::Get().DeleteDirectory(*DirectoryPath, false, true);
-
-	if (!PlatformFile.DirectoryExists(*DirectoryPath))
-	{
-		return true;
-	}
-
-	return false;
-}
 
 #if WITH_AUTOMATION_TESTS
 
-// The goal of this test is to verify that threads data can be exported from a trace
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportThreadsDataTest, "System.Insights.Trace.Analysis.CommandsExport.ThreadsData", EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+namespace TestNames
+{
+	const FString& GetCommandsExportName()
+	{
+		static const FString CommandsExportName = ViewerStaticTraceTests.GetData() + FString(TEXT("CommandsExport."));
+		return CommandsExportName;
+	}
+} //namespace UE::Insights::Automation::TestNames
+	
+namespace LatentCommands
+{
+	DEFINE_LATENT_AUTOMATION_COMMAND_FIVE_PARAMETER(FVerifyExportedLinesCommand, const FString, ExportReportPath, const FString, CmdLogPath, const FString, Elements, FAutomationTestBase*, Test, double, Timeout);
+
+	bool FVerifyExportedLinesCommand::Update()
+	{
+		if (FPlatformTime::Seconds() - StartTime >= Timeout)
+		{
+			Test->AddError(TEXT("The FVerifyExportedLinesCommand timed out"));
+			return true;
+		}
+
+		FString FileContent;
+		if (FFileHelper::LoadFileToString(FileContent, *ExportReportPath))
+		{
+			TArray<FString> Lines;
+			FString ExpectedResult;
+			FInsightsTestUtils Utils(Test);
+			FileContent.ParseIntoArrayLines(Lines);
+			ExpectedResult = FString::Printf(TEXT("Exported %d %s to file"), Lines.Num() - 1, *Elements);
+			if (Utils.FileContainsString(CmdLogPath, ExpectedResult, 1.0f))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	DEFINE_LATENT_AUTOMATION_COMMAND_FOUR_PARAMETER(FDeleteDirectoryCommand, IPlatformFile&, PlatformFile, const FString, DirectoryPath, FAutomationTestBase*, Test, double, Timeout);
+
+	bool FDeleteDirectoryCommand::Update()
+	{
+		if (FPlatformTime::Seconds() - StartTime >= Timeout)
+		{
+			Test->AddError(TEXT("The FDeleteDirectoryCommand timed out"));
+			return true;
+		}
+
+		IFileManager::Get().DeleteDirectory(*DirectoryPath, false, true);
+
+		if (!PlatformFile.DirectoryExists(*DirectoryPath))
+		{
+			return true;
+		}
+
+		return false;
+	}
+} // namespace UE::Insights::Automation::LatentCommands
+
+
+
+	// The goal of this test is to verify that threads data can be exported from a trace
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportThreadsDataTest, TestNames::GetCommandsExportName() + TEXT("ThreadsData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FCommandsExportThreadsDataTest::RunTest(const FString& Parameters)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -80,19 +98,19 @@ bool FCommandsExportThreadsDataTest::RunTest(const FString& Parameters)
 	if (PlatformFile.DirectoryExists(*TestResultsDirPath))
 	{
 		AddInfo(TEXT("The TestResults directory already exists. Deleting to avoid undefined behavior"));
-		ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+		ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 	}
 
 	FString InsightsParameters = FString::Printf(TEXT("-OpenTraceFile=\"%s\" -ABSLOG=\"%s\" -AutoQuit -NoUI -ExecOnAnalysisCompleteCmd=\"%s\" -log"), *StoreTracePath, *CmdThreadLogPath, *ExportThreadsTask);
 	UE::Insights::FMiscUtils::OpenUnrealInsights(*InsightsParameters);
-	ADD_LATENT_AUTOMATION_COMMAND(FVerifyExportedLinesCommand(ExportThreadsReportPath, CmdThreadLogPath, TEXT("threads"), this, Timeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FVerifyExportedLinesCommand(ExportThreadsReportPath, CmdThreadLogPath, TEXT("threads"), this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 
 	return true;
 }
 
 // The goal of this test is to verify that timers data can be exported from a trace
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportTimersDataTest, "System.Insights.Trace.Analysis.CommandsExport.TimersData", EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportTimersDataTest, TestNames::GetCommandsExportName() + TEXT("TimersData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FCommandsExportTimersDataTest::RunTest(const FString& Parameters)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -111,19 +129,19 @@ bool FCommandsExportTimersDataTest::RunTest(const FString& Parameters)
 	if (PlatformFile.DirectoryExists(*TestResultsDirPath))
 	{
 		AddInfo(TEXT("The TestResults directory already exists. Deleting to avoid undefined behavior"));
-		ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+		ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 	}
 
 	FString InsightsParameters = FString::Printf(TEXT("-OpenTraceFile=\"%s\" -ABSLOG=\"%s\" -AutoQuit -NoUI -ExecOnAnalysisCompleteCmd=\"%s\" -log"), *StoreTracePath, *CmdTimersLogPath, *ExportTimersTask);
 	UE::Insights::FMiscUtils::OpenUnrealInsights(*InsightsParameters);
-	ADD_LATENT_AUTOMATION_COMMAND(FVerifyExportedLinesCommand(ExportTimersReportPath, CmdTimersLogPath, TEXT("timers"), this, Timeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FVerifyExportedLinesCommand(ExportTimersReportPath, CmdTimersLogPath, TEXT("timers"), this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 
 	return true;
 }
 
 // The goal of this test is to verify that timing events data can be exported from a trace
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportTimingEventsDataTest, "System.Insights.Trace.Analysis.CommandsExport.TimingEventsData", EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportTimingEventsDataTest, TestNames::GetCommandsExportName() + TEXT("TimingEventsData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FCommandsExportTimingEventsDataTest::RunTest(const FString& Parameters)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -142,19 +160,19 @@ bool FCommandsExportTimingEventsDataTest::RunTest(const FString& Parameters)
 	if (PlatformFile.DirectoryExists(*TestResultsDirPath))
 	{
 		AddInfo(TEXT("The TestResults directory already exists. Deleting to avoid undefined behavior"));
-		ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+		ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 	}
 
 	FString InsightsParameters = FString::Printf(TEXT("-OpenTraceFile=\"%s\" -ABSLOG=\"%s\" -AutoQuit -NoUI -ExecOnAnalysisCompleteCmd=\"%s\" -log"), *StoreTracePath, *CmdTimingEventsLogPath, *ExportTimingEventsTask);
 	UE::Insights::FMiscUtils::OpenUnrealInsights(*InsightsParameters);
-	ADD_LATENT_AUTOMATION_COMMAND(FVerifyExportedLinesCommand(ExportTimingEventsReportPath, CmdTimingEventsLogPath, TEXT("timing events"), this, Timeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FVerifyExportedLinesCommand(ExportTimingEventsReportPath, CmdTimingEventsLogPath, TEXT("timing events"), this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 
 	return true;
 }
 
 // The goal of this test is to verify that a filtered list of timing events data can be exported from a trace
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportFilteredTimingEventsDataTest, "System.Insights.Trace.Analysis.CommandsExport.FilteredTimingEventsData", EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportFilteredTimingEventsDataTest, TestNames::GetCommandsExportName() + TEXT("FilteredTimingEventsData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FCommandsExportFilteredTimingEventsDataTest::RunTest(const FString& Parameters)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -173,7 +191,7 @@ bool FCommandsExportFilteredTimingEventsDataTest::RunTest(const FString& Paramet
 	if (PlatformFile.DirectoryExists(*TestResultsDirPath))
 	{
 		AddInfo(TEXT("The TestResults directory already exists. Deleting to avoid undefined behavior"));
-		ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+		ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 	}
 
 	FString InsightsParameters = FString::Printf(TEXT("-OpenTraceFile=\"%s\" -ABSLOG=\"%s\" -AutoQuit -NoUI -ExecOnAnalysisCompleteCmd=\"%s\" -log"), *StoreTracePath, *CmdTimingEventsNonDefaultLogPath, *ExportTimingEventsBorderedTask);
@@ -199,14 +217,14 @@ bool FCommandsExportFilteredTimingEventsDataTest::RunTest(const FString& Paramet
 		UTEST_TRUE(FString::Printf(TEXT("Line '%s' should exists in file: '%s'"), ExpectedTimingEventsBorderedElements[i].GetData(), *ExportTimingEventsNonDefaultReportPath), bLineFound);
 	}
 
-	ADD_LATENT_AUTOMATION_COMMAND(FVerifyExportedLinesCommand(ExportTimingEventsNonDefaultReportPath, CmdTimingEventsNonDefaultLogPath, TEXT("timing events"), this, Timeout));
-	ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FVerifyExportedLinesCommand(ExportTimingEventsNonDefaultReportPath, CmdTimingEventsNonDefaultLogPath, TEXT("timing events"), this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 
 	return true;
 }
 
 // The goal of this test is to verify that files with data are generated when executing multiple export commands using a response file
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportMultipleExportCommandsTest, "System.Insights.Trace.Analysis.CommandsExport.MultipleExportCommands", EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportMultipleExportCommandsTest, TestNames::GetCommandsExportName() + TEXT("MultipleExportCommands"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FCommandsExportMultipleExportCommandsTest::RunTest(const FString& Parameters)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -228,7 +246,7 @@ bool FCommandsExportMultipleExportCommandsTest::RunTest(const FString& Parameter
 	if (PlatformFile.DirectoryExists(*TestResultsDirPath))
 	{
 		AddInfo(TEXT("The TestResults directory already exists. Deleting to avoid undefined behavior"));
-		ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+		ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 	}
 
 	FString InsightsParameters = FString::Printf(TEXT("-OpenTraceFile=\"%s\" -ABSLOG=\"%s\" -AutoQuit -NoUI -ExecOnAnalysisCompleteCmd=\"@=%s\" -log"), *StoreTracePath, *CmdExportLogPath, *LogResultExportPath);
@@ -267,12 +285,14 @@ bool FCommandsExportMultipleExportCommandsTest::RunTest(const FString& Parameter
 		{
 			bLineFound = Utils.FileContainsString(CmdExportLogPath, ExpectedElementsRsp[i].GetData(), Timeout);
 			UTEST_TRUE(FString::Printf(TEXT("Line '%s' should exists in file: '%s'"), ExpectedElementsRsp[i].GetData(), *CmdExportLogPath), bLineFound);
-			ADD_LATENT_AUTOMATION_COMMAND(FVerifyExportedLinesCommand(ExpectedElementsRsp[i].GetData(), CmdExportLogPath, Element.GetData(), this, Timeout));
+			ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FVerifyExportedLinesCommand(ExpectedElementsRsp[i].GetData(), CmdExportLogPath, Element.GetData(), this, Timeout));
 		}
 	}
-	ADD_LATENT_AUTOMATION_COMMAND(FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
+	ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, this, Timeout));
 
 	return true;
 }
 
 #endif //WITH_AUTOMATION_TESTS
+
+} //namespace UE::Insights::Automation

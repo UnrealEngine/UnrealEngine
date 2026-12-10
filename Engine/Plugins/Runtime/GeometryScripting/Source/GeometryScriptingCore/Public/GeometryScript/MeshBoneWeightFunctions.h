@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -90,16 +91,16 @@ struct FGeometryScriptSmoothBoneWeightsOptions
 	float Stiffness = 0.2f;
 
 	/** Maximum number of bones that contribute to each weight. Set to 1 for a completely rigid binding. Higher values
-	 *  to have more distant bones make additional contributions to the deformation at each vertex. 
+	 *  to have more distant bones make additional contributions to the deformation at each vertex.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta=(ClampMin=1, ClampMax=12))
 	int32 MaxInfluences = 5;
 
 	/** The resolution to build the voxelized representation of the mesh, for computing geodesic distance. Higher values
 	 *  result in greater fidelity and less chance of disconnected parts contributing, but slower rate of computation and
 	 *  more memory usage.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta=(EditCondition="DistanceWeighingType==EGeometryScriptSmoothBoneWeightsType::GeodesicVoxel"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta=(ClampMin=1, ClampMax=256, EditCondition="DistanceWeighingType==EGeometryScriptSmoothBoneWeightsType::GeodesicVoxel"))
 	int32 VoxelResolution = 256;
 };
 

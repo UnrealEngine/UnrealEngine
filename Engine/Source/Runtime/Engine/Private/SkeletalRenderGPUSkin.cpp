@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SkeletalRenderGPUSkin.cpp: GPU skinned skeletal mesh rendering code.
@@ -711,7 +712,7 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 				VertexAttributeMask = FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Position | FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Tangent;
 			}
 
-			SkelLOD.InitResources(GPUSkinCache, MeshLODInfo, CompLODInfo, FeatureLevel, VertexAttributeMask, BoneTransformStorageMode, BoneTransformAllocationMode);
+			SkelLOD.InitResources(GPUSkinCache, MeshLODInfo, CompLODInfo, FeatureLevel, VertexAttributeMask, BoneTransformStorageMode, BoneTransformAllocationMode, InMeshDesc.bRenderShadowStatic);
 		}
 	}
 
@@ -1299,6 +1300,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 		if (bRequireRecreatingRayTracingGeometry)
 		{
 			FBufferRHIRef IndexBufferRHI = LODModel.MultiSizeIndexContainer.GetIndexBuffer()->IndexBufferRHI;
+			uint32 IndexBufferStride = LODModel.MultiSizeIndexContainer.GetDataTypeSize();
 			uint32 VertexBufferNumVertices = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 			uint32 VertexBufferStride = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetStride();
 
@@ -1319,6 +1321,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 
 			Initializer.OwnerName = MeshObject->GetAssetPathName(LODIndex);
 			Initializer.IndexBuffer = IndexBufferRHI;
+			Initializer.IndexBufferStride = IndexBufferStride;
 			Initializer.GeometryType = RTGT_Triangles;
 			Initializer.bFastBuild = true;
 			Initializer.bAllowUpdate = true;
@@ -1756,7 +1759,8 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 			//the first pass scatters all morph targets into the vertexbuffer using atomics
 			//multiple morph targets can be batched by a single shader where the shader will rely on
 			//binary search to find the correct target weight within the batch.
-			TShaderMapRef<FGPUMorphUpdateCS> GPUMorphUpdateCS(GetGlobalShaderMap(FeatureLevel));
+			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			TShaderMapRef<FGPUMorphUpdateCS> GPUMorphUpdateCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 
 			uint32 InputMorphStartIndex = 0;
 			while (InputMorphStartIndex < MorphTargetVertexInfoBuffers.GetNumMorphs())
@@ -1820,7 +1824,8 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 			//Every vertex is touched only by a single permutation. 
 			//multiple permutations can be batched by a single shader where the shader will rely on
 			//binary search to find the correct target weight within the batch.
-			TShaderMapRef<FGPUMorphNormalizeCS> GPUMorphNormalizeCS(GetGlobalShaderMap(FeatureLevel));
+			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+			TShaderMapRef<FGPUMorphNormalizeCS> GPUMorphNormalizeCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]));
 
 			SetComputePipelineState(RHICmdList, GPUMorphNormalizeCS.GetComputeShader());
 			SetShaderParametersLegacyCS(RHICmdList, GPUMorphNormalizeCS, InvMorphScale, MorphTargetVertexInfoBuffers, InMorphVertexBuffer, InMorphVertexBuffer.GetNumVerticies());
@@ -2072,9 +2077,19 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticSkinVertexFactory(int
 	return VertexFactory;
 }
 
+const FLocalVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticShadowVertexFactory(int32 LODIndex) const
+{
+	const FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
+	return LOD.GPUSkinVertexFactories.StaticVertexFactory.Get();
+}
+
 FGPUBaseSkinVertexFactory const* FSkeletalMeshObjectGPUSkin::GetBaseSkinVertexFactory(int32 LODIndex, int32 ChunkIdx) const
 {
-	return LODs[LODIndex].GPUSkinVertexFactories.VertexFactories[ChunkIdx].Get();
+	if (LODs.IsValidIndex(LODIndex) && LODs[LODIndex].GPUSkinVertexFactories.VertexFactories.IsValidIndex(ChunkIdx))
+	{
+		return LODs[LODIndex].GPUSkinVertexFactories.VertexFactories[ChunkIdx].Get();
+	}
+	return nullptr;
 }
 
 FSkinWeightVertexBufferInfo FSkeletalMeshObjectGPUSkin::GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const
@@ -2100,7 +2115,8 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionHeader(FRHICommandListBase&
 	check(BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene);
 
 	// Cache for GetSectionBoneBuffer.
-	SceneExtensionBoneBuffer.TransformBufferSRV = TransformDataBufferSRV;
+	const bool bHasTransforms = SkinningHeader.TransformBufferOffset != SKINNING_BUFFER_TRANSFORM_OFFSET_INVALID;
+	SceneExtensionBoneBuffer.TransformBufferSRV = bHasTransforms ? TransformDataBufferSRV : nullptr;
 	SceneExtensionBoneBuffer.TransformBufferOffset = SkinningHeader.TransformBufferOffset;
 	SceneExtensionBoneBuffer.MaxTransformCount = SkinningHeader.MaxTransformCount;
 	SceneExtensionBoneBuffer.CurrentTransformSlot = SkinningHeader.CurrentTransformSlot;
@@ -2342,6 +2358,28 @@ void FSkeletalMeshObjectGPUSkin::CreateVertexFactory(
 	InitPassthroughVertexFactory_RenderThread(RHICmdList, PassthroughVertexFactory, VertexUpdateData.VertexFactory, FeatureLevel, VertexAttributeMask);
 }
 
+FLocalVertexFactory* FSkeletalMeshObjectGPUSkin::CreateStaticVertexFactory(
+	FRHICommandList& RHICmdList,
+	TConstArrayView<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories,
+	ERHIFeatureLevel::Type FeatureLevel)
+{
+	for (const TUniquePtr<FGPUBaseSkinVertexFactory>& SourceVertexFactory : VertexFactories)
+	{
+		if (SourceVertexFactory)
+		{
+			FLocalVertexFactory::FDataType Data;
+			SourceVertexFactory->CopyDataTypeForLocalVertexFactory(Data);
+			
+			FLocalVertexFactory* Out = new FLocalVertexFactory(FeatureLevel, "SkeletalMeshObjectGPUSkin.StaticVertexFactory");
+			Out->SetData(RHICmdList, Data);
+			Out->InitResource(RHICmdList);
+			return Out;
+		}
+	}
+
+	return nullptr;
+}
+
 void UpdateVertexFactory(
 	TArray<TUniquePtr<FGPUBaseSkinVertexFactory>>& VertexFactories,
 	const FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers& InVertexBuffers)
@@ -2543,7 +2581,8 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 	ERHIFeatureLevel::Type InFeatureLevel,
 	FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 	ESkeletalMeshGPUSkinTechnique GPUSkinTechnique,
-	bool bUnifiedBoneBuffer)
+	bool bUnifiedBoneBuffer,
+	bool bRenderShadowStatic)
 {
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
 	const bool bClothEnabled = FGPUBaseSkinAPEXClothVertexFactory::IsClothEnabled(ShaderPlatform);
@@ -2587,6 +2626,11 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::InitVertexFactories(
 
 		BoneOffset += Section.IsValid() && !bUnifiedBoneBuffer ? Section.BoneMap.Num() : 0;
 	}
+
+	if (bRenderShadowStatic && !PassthroughVertexFactory)
+	{
+		StaticVertexFactory.Reset(CreateStaticVertexFactory(RHICmdList, VertexFactories, InFeatureLevel));
+	}
 }
 
 void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::ReleaseVertexFactories()
@@ -2603,6 +2647,11 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::ReleaseVertexFactories()
 	{
 		PassthroughVertexFactory->ReleaseResource();
 	}
+
+	if (StaticVertexFactory)
+	{
+		StaticVertexFactory->ReleaseResource();
+	}
 }
 
 void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::UpdateVertexFactoryData(const FVertexFactoryBuffers& VertexBuffers)
@@ -2617,7 +2666,8 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
 	ERHIFeatureLevel::Type InFeatureLevel,
 	FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 	EBoneTransformStorageMode InBoneTransformStorageMode,
-	EBoneTransformAllocationMode InBoneTransformAllocationMode)
+	EBoneTransformAllocationMode InBoneTransformAllocationMode,
+	bool bRenderShadowStatic)
 {
 	check(SkelMeshRenderData);
 	check(SkelMeshRenderData->LODRenderData.IsValidIndex(LODIndex));
@@ -2645,14 +2695,14 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
 	}
 
 	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
-		[this, InGPUSkinCache, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask, bHasUnifiedBoneMap](FRHICommandList& RHICmdList)
+		[this, InGPUSkinCache, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask, bHasUnifiedBoneMap, bRenderShadowStatic](FRHICommandList& RHICmdList)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UE::TScopeLock Lock(LODData.RenderDataMutex);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				
 		MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(VertexBuffers.SkinWeightVertexBuffer);
-		GPUSkinVertexFactories.InitVertexFactories(RHICmdList, VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique, bHasUnifiedBoneMap);
+		GPUSkinVertexFactories.InitVertexFactories(RHICmdList, VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique, bHasUnifiedBoneMap, bRenderShadowStatic);
 
 		if (DynamicBoundsStartOffset == INDEX_NONE && GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)
 		{

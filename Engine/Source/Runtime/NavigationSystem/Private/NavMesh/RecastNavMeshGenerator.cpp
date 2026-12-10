@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NavMesh/RecastNavMeshGenerator.h"
+
+#include <algorithm>
+#include <iterator>
 
 #include "DynamicMeshBuilder.h"
 #include "AI/Navigation/NavRelevantInterface.h"
@@ -30,6 +34,7 @@
 #include "Detour/DetourNavMeshBuilder.h"
 #include "Detour/DetourNavLinkBuilder.h"
 #include "DetourTileCache/DetourTileCacheBuilder.h"
+#include "Recast/RecastAlloc.h"
 #include "NavMesh/RecastHelpers.h"
 #include "NavAreas/NavArea_LowHeight.h"
 #include "AI/NavigationSystemHelpers.h"
@@ -88,12 +93,35 @@ namespace UE::NavMesh::Private
 	static bool bUseAsymetricBorderSizes = false;
 	static FAutoConsoleVariableRef CVarUseAsymetricBorderSizes(TEXT("ai.nav.UseAsymetricBorderSizes"), bUseAsymetricBorderSizes, TEXT("Disabled by default. When generating links, use asymetric tile border sizes to improve generation speed."), ECVF_Default);
 
+	static bool bUseModifiersHeightfieldForNavlinks = false;
+	static FAutoConsoleVariableRef CVarUseModifiersHeightfieldForNavlinks(TEXT("ai.nav.UseModifiersHeightfieldForNavlinks"), bUseModifiersHeightfieldForNavlinks, TEXT("Disabled by default. When generating links, use a heightfield representing the modifiers geometry as an additional collision check."), ECVF_Default);
+
 	/** Hard upper bound on heightfield width/height (in voxels) used as a last-resort guard in CreateHeightField.
 	 * Sized so that sizeof(rcTempSpan)*(size+2)*(size+2) fits within int32 (the binding constraint,
 	 * since rcAlloc takes int rather than size_t): floor(sqrt(INT32_MAX / sizeof(rcTempSpan))) - 2
 	 * = floor(sqrt(INT32_MAX / 8)) - 2 = 16381. The spans allocation (sizeof(rcSpan*)*size*size)
 	 * is less constraining. */
 	static constexpr int32 MaxHeightfieldSize = 16381;
+
+	/** Tile build-priority baseline for ordinary dirty (geometry/modifier) tiles under SortByTilePriority. Background
+	 *  coverage uses CoveragePriority, derived below the baseline so essential builds always outrank coverage and the
+	 *  two cannot drift apart. */
+	static constexpr float DirtyBaseBuildPriority = 1.f;
+	static constexpr float CoveragePriority = 0.5f * DirtyBaseBuildPriority;
+
+	int PointInPoly(const FVector::FReal* verts, int nv, const FVector::FReal* p)
+	{
+		int i, j, c = 0;
+		for (i = 0, j = nv-1; i < nv; j = i++)
+		{
+			const FVector::FReal* vi = &verts[i * 3];
+			const FVector::FReal* vj = &verts[j * 3];
+			if (((vi[2] > p[2]) != (vj[2] > p[2])) &&
+				(p[0] < (vj[0] - vi[0]) * (p[2] - vi[2]) / (vj[2] - vi[2]) + vi[0]))
+				c = !c;
+		}
+		return c;
+	}
 }
 
 static FOodleDataCompression::ECompressor GNavmeshTileCacheCompressor = FOodleDataCompression::ECompressor::Mermaid;
@@ -1776,13 +1804,26 @@ FRecastTileGenerator::FRecastTileGenerator(FRecastNavMeshGenerator& ParentGenera
 	TileTimeSliceSettings.FilterLedgeSpansMaxYProcess = ParentGenerator.GetOwner()->TimeSliceFilterLedgeSpansMaxYProcess;
 
 	SolidHF = nullptr;
+	ModifiersHF = nullptr;
 	CompactHF = nullptr;
+	FakeSpanStorage = nullptr;
 }
 
 FRecastTileGenerator::~FRecastTileGenerator()
 {
-	rcFreeHeightField(SolidHF);
-	rcFreeCompactHeightfield(CompactHF);
+	if (FakeSpanStorage)
+	{
+		// Fake HFs built by BuildFakeHeightfields — free via dedicated path
+		// to avoid rcFreeHeightField trying to free our FMemory arrays.
+		FreeFakeHeightfields();
+	}
+	else
+	{
+		rcFreeHeightField(SolidHF);
+		rcFreeCompactHeightfield(CompactHF);
+	}
+
+	rcFreeHeightField(ModifiersHF);
 
 	GenNavDataTimeSlicedGenerationContext.Reset();
 	GenNavDataTimeSlicedAllocator.Reset();
@@ -1849,7 +1890,7 @@ void FRecastTileGenerator::Setup(const FRecastNavMeshGenerator& ParentGenerator,
 	}
 
 	// We have to regenerate layers data in case geometry is changed or tile cache is missing
-	bRegenerateCompressedLayers = (bGeometryChanged || TileConfig.bGenerateLinks || CompressedLayers.Num() == 0);
+	bRegenerateCompressedLayers = (bGeometryChanged || CompressedLayers.Num() == 0);
 	
 	// Gather geometry for tile if it's inside navigable bounds
 	// DirtyLayers might not be initialized if InclusionBounds are empty
@@ -2832,6 +2873,305 @@ bool FRecastTileGenerator::CreateHeightField(FNavMeshBuildContext& BuildContext)
 	return true;
 }
 
+bool FRecastTileGenerator::IsModifiersHeightFieldNeeded() const
+{
+	return TileConfig.bGenerateLinks
+		&& UE::NavMesh::Private::bUseModifiersHeightfieldForNavlinks
+		&& !Modifiers.IsEmpty();
+}
+
+bool FRecastTileGenerator::CreateModifiersHeightField(FNavMeshBuildContext& BuildContext)
+{
+	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastCreateModifiersHeightField);
+
+	check(IsModifiersHeightFieldNeeded());
+
+	ModifiersHF = rcAllocHeightfield();
+	if (ModifiersHF == nullptr)
+	{
+		BuildContext.log(RC_LOG_ERROR, "CreateModifiersHeightField: Out of memory 'ModifiersHF'.");
+		return false;
+	}
+	if (!rcCreateHeightfield(&BuildContext, *ModifiersHF, TileConfig.width, TileConfig.height, TileConfig.bmin, TileConfig.bmax, TileConfig.cs, TileConfig.ch))
+	{
+		BuildContext.log(RC_LOG_ERROR, "CreateModifiersHeightField: Could not create ModifiersHF.");
+		return false;
+	}
+
+	return true;
+}
+
+void FRecastTileGenerator::BuildModifiersHeightFieldFromModifierAreas(FNavMeshBuildContext& BuildContext)
+{
+	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildModifiersHeightFieldFromModifierAreas);
+
+	check(ModifiersHF != nullptr);
+
+	for (const FRecastAreaNavModifierElement& ModifierElement : Modifiers)
+	{
+		for (const FAreaNavModifier& ModifierArea : ModifierElement.Areas)
+		{
+			if (ModifierArea.GetShapeType() == ENavigationShapeType::Convex && !ModifierElement.PerInstanceTransform.IsEmpty())
+			{
+				BuildContext.log(RC_LOG_WARNING, "Convex shapes with per instance transforms should not be used as it will rasterize the exact same shape multiple times. See FRecastTileGenerator::AddConvexShapeToModifiersHeightField.");
+			}
+
+			for (const FTransform& LocalToWorld : ModifierElement.PerInstanceTransform)
+			{
+				AddModifierAreaToModifiersHeightField(BuildContext, ModifierArea, LocalToWorld);
+			}
+
+			if (ModifierElement.PerInstanceTransform.IsEmpty())
+			{
+				AddModifierAreaToModifiersHeightField(BuildContext, ModifierArea, FTransform::Identity);
+			}
+		}
+	}
+}
+
+void FRecastTileGenerator::AddModifierAreaToModifiersHeightField(FNavMeshBuildContext& BuildContext, const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld)
+{
+	const FBox ModifierBounds = ModifierArea.GetBounds().TransformBy(LocalToWorld);
+	if (!ModifierBounds.Intersect(TileBB))
+	{
+		return;
+	}
+
+	switch (ModifierArea.GetShapeType())
+	{
+	case ENavigationShapeType::Box:
+		AddBoxToModifiersHeightField(ModifierArea, LocalToWorld);
+		break;
+
+	case ENavigationShapeType::Convex:
+		AddConvexShapeToModifiersHeightField(ModifierArea);
+		break;
+
+	case ENavigationShapeType::InstancedConvex:
+		AddInstancedConvexShapeToModifiersHeightField(ModifierArea, LocalToWorld);
+		break;
+
+	default:
+		BuildContext.log(RC_LOG_WARNING, "Unsupported navigation shape type: %ls", *LexToString(ModifierArea.GetShapeType()));
+		break;
+	}
+}
+
+void FRecastTileGenerator::AddBoxToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld)
+{
+	FBoxNavAreaData BoxData;
+	ModifierArea.GetBox(BoxData);
+	FBox WorldBox = FBox::BuildAABB(BoxData.Origin, BoxData.Extent).TransformBy(LocalToWorld);
+	FBox RecastBox = Unreal2RecastBox(WorldBox);
+	FVector RecastPos;
+	FVector RecastExtent;
+	RecastBox.GetCenterAndExtents(RecastPos, RecastExtent);
+	
+	FVector::FReal* orig = ModifiersHF->bmin;
+	FVector::FReal bmin[3], bmax[3];
+	rcVsub(bmin, &RecastPos.X, &RecastExtent.X);
+	rcVadd(bmax, &RecastPos.X, &RecastExtent.X);
+
+	const int w = ModifiersHF->width;
+	const int h = ModifiersHF->height;
+	const FVector::FReal ics = 1.0f / ModifiersHF->cs;
+	const FVector::FReal ich = 1.0f / ModifiersHF->ch;
+
+	int minx = (int)FMath::Floor((bmin[0] - orig[0]) * ics);
+	int minz = (int)FMath::Floor((bmin[2] - orig[2]) * ics);
+	int maxx = (int)FMath::Floor((bmax[0] - orig[0]) * ics);
+	int maxz = (int)FMath::Floor((bmax[2] - orig[2]) * ics);
+
+	if (maxx < 0)
+	{
+		return;
+	}
+	
+	if (minx >= w)
+	{
+		return;
+	}
+
+	if (maxz < 0)
+	{
+		return;
+	}
+
+	if (minz >= h)
+	{
+		return;
+	}
+
+	minx = FMath::Max(minx, 0);
+	maxx = FMath::Min(maxx, w - 1);
+	minz = FMath::Max(minz, 0);
+	maxz = FMath::Min(maxz, h - 1);
+
+	if (bmax[1] < orig[1])
+	{
+		return;
+	}
+
+	if (bmin[1] > ModifiersHF->bmax[1])
+	{
+		return;
+	}
+
+	rcSpanUInt smin = 0;
+	if (bmin[1] > orig[1])
+	{
+		smin = (rcSpanUInt)FMath::Floor((bmin[1] - orig[1]) * ich);
+	}
+
+	rcSpanUInt smax;
+	if (bmax[1] > ModifiersHF->bmax[1])
+	{
+		smax = (rcSpanUInt)FMath::Floor((ModifiersHF->bmax[1] - orig[1]) * ich);
+	}
+	else
+	{
+		smax = (rcSpanUInt)FMath::Floor((bmax[1] - orig[1]) * ich);
+	}
+
+	for (int z = minz; z <= maxz; ++z)
+	{
+		for (int x = minx; x <= maxx; ++x)
+		{
+			rcAddSpan(nullptr, *ModifiersHF, x, z, smin, smax, RC_WALKABLE_AREA, 0);
+		}
+	}
+}
+
+void FRecastTileGenerator::AddConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea)
+{
+	FConvexNavAreaData ConvexData;
+	ModifierArea.GetConvex(ConvexData);
+
+	AddConvexDataToModifiersHeightField(ConvexData);
+}
+
+void FRecastTileGenerator::AddInstancedConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld)
+{
+	FConvexNavAreaData ConvexData;
+	ModifierArea.GetPerInstanceConvex(LocalToWorld, ConvexData);
+
+	AddConvexDataToModifiersHeightField(ConvexData);
+}
+
+void FRecastTileGenerator::AddConvexDataToModifiersHeightField(const FConvexNavAreaData& ConvexData)
+{
+	TArray<FVector> ConvexVerts;
+	const TArray<FVector> Points = UE::LWC::ConvertArrayType<FVector>(ConvexData.Points);
+	GrowConvexHull(0.f, Points, ConvexVerts);
+
+	if (ConvexVerts.Num() == 0)
+	{
+		return;
+	}
+
+	TArray<FVector::FReal> ConvexCoords;
+	ConvexCoords.AddZeroed(ConvexVerts.Num() * 3);
+	FVector::FReal* ItCoord = ConvexCoords.GetData();
+	for (int32 i = 0; i < ConvexVerts.Num(); i++)
+	{
+		const FVector RecastV = Unreal2RecastPoint(ConvexVerts[i]);
+		*ItCoord = RecastV.X; ItCoord++;
+		*ItCoord = RecastV.Y; ItCoord++;
+		*ItCoord = RecastV.Z; ItCoord++;
+	}
+
+	const FVector::FReal* Verts = ConvexCoords.GetData();
+	const int32 nv = ConvexCoords.Num() / 3;
+
+	FVector::FReal bmin[3], bmax[3];
+	rcVcopy(bmin, Verts);
+	rcVcopy(bmax, Verts);
+	for (int32 i = 1; i < nv; ++i)
+	{
+		rcVmin(bmin, &Verts[i * 3]);
+		rcVmax(bmax, &Verts[i * 3]);
+	}
+	bmin[1] = ConvexData.MinZ;
+	bmax[1] = ConvexData.MaxZ;
+
+	FVector::FReal* orig = ModifiersHF->bmin;
+	const int w = ModifiersHF->width;
+	const int h = ModifiersHF->height;
+	const FVector::FReal ics = 1.0f / ModifiersHF->cs;
+	const FVector::FReal ich = 1.0f / ModifiersHF->ch;
+
+	int minx = (int)FMath::Floor((bmin[0] - orig[0]) * ics);
+	int minz = (int)FMath::Floor((bmin[2] - orig[2]) * ics);
+	int maxx = (int)FMath::Floor((bmax[0] - orig[0]) * ics);
+	int maxz = (int)FMath::Floor((bmax[2] - orig[2]) * ics);
+
+	if (maxx < 0)
+	{
+		return;
+	}
+
+	if (minx >= w)
+	{
+		return;
+	}
+
+	if (maxz < 0)
+	{
+		return;
+	}
+
+	if (minz >= h)
+	{
+		return;
+	}
+
+	minx = FMath::Max(minx, 0);
+	maxx = FMath::Min(maxx, w - 1);
+	minz = FMath::Max(minz, 0);
+	maxz = FMath::Min(maxz, h - 1);
+
+	if (bmax[1] < orig[1])
+	{
+		return;
+	}
+
+	if (bmin[1] > ModifiersHF->bmax[1])
+	{
+		return;
+	}
+
+	rcSpanUInt smin = 0;
+	if (bmin[1] > orig[1])
+	{
+		smin = (rcSpanUInt)FMath::Floor((bmin[1] - orig[1]) * ich);
+	}
+
+	rcSpanUInt smax;
+	if (bmax[1] > ModifiersHF->bmax[1])
+	{
+		smax = (rcSpanUInt)FMath::Floor((ModifiersHF->bmax[1] - orig[1]) * ich);
+	}
+	else
+	{
+		smax = (rcSpanUInt)FMath::Floor((bmax[1] - orig[1]) * ich);
+	}
+
+	for (int z = minz; z <= maxz; ++z)
+	{
+		for (int x = minx; x <= maxx; ++x)
+		{
+			FVector::FReal p[3];
+			p[0] = orig[0] + ((FVector::FReal)x + 0.5f) * ModifiersHF->cs;
+			p[1] = 0.0f;
+			p[2] = orig[2] + ((FVector::FReal)z + 0.5f) * ModifiersHF->cs;
+			if (UE::NavMesh::Private::PointInPoly(Verts, nv, p))
+			{
+				rcAddSpan(nullptr, *ModifiersHF, x, z, smin, smax, RC_WALKABLE_AREA, 0);
+			}
+		}
+	}
+}
+
 ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, 
 	const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, 
 	const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext, TSubclassOf<UNavAreaBase> AreaClass)
@@ -3553,9 +3893,42 @@ ETimeSliceWorkResult FRecastTileGenerator::GenerateCompressedLayersTimeSliced(FN
 			return ETimeSliceWorkResult::Succeeded;
 		}
 
-		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::VoxelFilter;
+		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::CreateModifiersHeightField;
 		//no need to check time slice as not much work done
 	}// fall through to next state
+	case EGenerateCompressedLayersTimeSliced::CreateModifiersHeightField:
+	{
+		if (IsModifiersHeightFieldNeeded())
+		{
+			if (!CreateModifiersHeightField(BuildContext))
+			{
+				GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::Invalid;
+				//no need to check time slice as not much work done
+				return ETimeSliceWorkResult::Failed;
+			}
+		}
+
+		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::BuildModifiersHeightField;
+
+		if (TimeSliceManager->GetTimeSlicer().TestTimeSliceFinished())
+		{
+			return ETimeSliceWorkResult::CallAgainNextTimeSlice;
+		}
+	}// fall through to next state
+	case EGenerateCompressedLayersTimeSliced::BuildModifiersHeightField:
+	{
+		if (ModifiersHF != nullptr)
+		{
+			BuildModifiersHeightFieldFromModifierAreas(BuildContext);
+		}
+
+		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::VoxelFilter;
+
+		if (TimeSliceManager->GetTimeSlicer().TestTimeSliceFinished())
+		{
+			return ETimeSliceWorkResult::CallAgainNextTimeSlice;
+		}
+	} // fall through to next state
 	case EGenerateCompressedLayersTimeSliced::VoxelFilter:
 	{
 		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::RecastFilter;
@@ -3742,12 +4115,25 @@ bool FRecastTileGenerator::GenerateCompressedLayers(FNavMeshBuildContext& BuildC
 		return true;
 	}
 
+	if (IsModifiersHeightFieldNeeded())
+	{
+		if (!CreateModifiersHeightField(BuildContext))
+		{
+			return false;
+		}
+		BuildModifiersHeightFieldFromModifierAreas(BuildContext);
+	}
+
 #if RECAST_INTERNAL_DEBUG_DATA
 	if (IsTileDebugActive())
 	{
 		if (TileDebugSettings.bHeightfieldFromRasterization)
 		{
 			UE::NavMesh::Private::DrawHeightfield(TileDebugSettings.HeightFieldRenderMode, &BuildContext.InternalDebugData, *SolidHF);
+		}
+		if (TileDebugSettings.bHeightfieldFromModifierAreas && ModifiersHF)
+		{
+			UE::NavMesh::Private::DrawHeightfield(TileDebugSettings.HeightFieldRenderMode, &BuildContext.InternalDebugData, *ModifiersHF);
 		}
 		if (TileDebugSettings.bHeightfieldBounds)
 		{
@@ -4077,7 +4463,7 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildLinks_FindEdges);
 
-		if (!linkBuilder.findEdges(BuildContext, TileConfig, linkBuilderConfig, lcset, orig, SolidHF, CompactHF))
+		if (!linkBuilder.findEdges(BuildContext, TileConfig, linkBuilderConfig, lcset, orig, SolidHF, ModifiersHF, CompactHF))
 		{
 			LogOnExit();
 			return DT_FAILURE;
@@ -4139,6 +4525,145 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 
 	LogOnExit();
 	return DT_SUCCESS;
+}
+
+bool FRecastTileGenerator::BuildFakeHeightfields(FNavMeshBuildContext& BuildContext, const dtTileCacheLayer& Layer)
+{
+	check(!SolidHF && !CompactHF && !FakeSpanStorage);
+
+	const int LayerW   = (int)Layer.header->width;
+	const int LayerH   = (int)Layer.header->height;
+	const int NumCells = LayerW * LayerH;
+
+	// Count walkable cells to size span allocations.
+	int WalkableCount = 0;
+	for (int i = 0; i < NumCells; ++i)
+	{
+		if (Layer.areas[i] != DT_TILECACHE_NULL_AREA)
+		{
+			++WalkableCount;
+		}
+	}
+
+	if (WalkableCount == 0)
+	{
+		// No walkable cells — no links possible. Not an error; SolidHF/CompactHF remain null
+		// and link generation will be skipped gracefully by the caller.
+		return true;
+	}
+
+	// Build fake rcHeightfield (SolidHF) for checkHeightfieldCollision.
+	// One solid span per walkable cell: smin=0, smax=layer height.
+	// FakeSpanStorage is tracked as a dedicated member and freed by FreeFakeHeightfields().
+	SolidHF = rcAllocHeightfield();
+	if (!SolidHF)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'SolidHF'.");
+		return false;
+	}
+	SolidHF->width  = LayerW;
+	SolidHF->height = LayerH;
+	SolidHF->cs = TileConfig.cs;
+	SolidHF->ch = TileConfig.ch;
+	rcVcopy(SolidHF->bmin, Layer.header->bmin);
+	rcVcopy(SolidHF->bmax, Layer.header->bmax);
+	SolidHF->spans = (rcSpan**)rcAlloc(sizeof(rcSpan*) * NumCells, RC_ALLOC_TEMP);
+	if (!SolidHF->spans)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'SolidHF->spans'.");
+		FreeFakeHeightfields();
+		return false;
+	}
+	memset(SolidHF->spans, 0, sizeof(rcSpan*) * NumCells);
+
+	FakeSpanStorage = (rcSpan*)rcAlloc(sizeof(rcSpan) * WalkableCount, RC_ALLOC_TEMP);
+	if (!FakeSpanStorage)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'FakeSpanStorage'.");
+		FreeFakeHeightfields();
+		return false;
+	}
+	memset(FakeSpanStorage, 0, sizeof(rcSpan) * WalkableCount);
+
+	// Build fake rcCompactHeightfield (CompactHF) for getCompactHeightfieldHeight.
+	// One span per walkable cell; span.y is height relative to layer bmin[1].
+	CompactHF = rcAllocCompactHeightfield();
+	if (!CompactHF)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'CompactHF'.");
+		FreeFakeHeightfields();
+		return false;
+	}
+	CompactHF->width     = LayerW;
+	CompactHF->height    = LayerH;
+	CompactHF->spanCount = WalkableCount;
+	CompactHF->cs = TileConfig.cs;
+	CompactHF->ch = TileConfig.ch;
+	rcVcopy(CompactHF->bmin, Layer.header->bmin);
+	rcVcopy(CompactHF->bmax, Layer.header->bmax);
+	CompactHF->cells = (rcCompactCell*)rcAlloc(sizeof(rcCompactCell) * NumCells, RC_ALLOC_TEMP);
+	CompactHF->spans = (rcCompactSpan*)rcAlloc(sizeof(rcCompactSpan) * WalkableCount, RC_ALLOC_TEMP);
+	CompactHF->areas = (unsigned char*)rcAlloc(sizeof(unsigned char) * WalkableCount, RC_ALLOC_TEMP);
+	if (!CompactHF->cells || !CompactHF->spans || !CompactHF->areas)
+	{
+		BuildContext.log(RC_LOG_ERROR, "BuildFakeHeightfields: Out of memory 'CompactHF' arrays.");
+		FreeFakeHeightfields();
+		return false;
+	}
+	memset(CompactHF->cells, 0, sizeof(rcCompactCell) * NumCells);
+	memset(CompactHF->spans, 0, sizeof(rcCompactSpan) * WalkableCount);
+	memset(CompactHF->areas, RC_NULL_AREA, sizeof(unsigned char) * WalkableCount);
+
+	// Fill both HFs in a single pass over the layer.
+	int SpanIdx = 0;
+	for (int i = 0; i < NumCells; ++i)
+	{
+		if (Layer.areas[i] != DT_TILECACHE_NULL_AREA)
+		{
+			rcSpan& S          = FakeSpanStorage[SpanIdx];
+			S.data.smin        = 0;
+			S.data.smax        = FMath::Max<rcSpanUInt>(Layer.heights[i], 1); // ensure smin != smax
+			S.data.area        = Layer.areas[i];
+			S.next             = nullptr;
+			SolidHF->spans[i]  = &S;
+
+			CompactHF->cells[i].index = (unsigned int)SpanIdx;
+			CompactHF->cells[i].count = 1;
+			CompactHF->spans[SpanIdx].y = Layer.heights[i];
+			CompactHF->areas[SpanIdx]   = Layer.areas[i];
+
+			++SpanIdx;
+		}
+	}
+
+	return true;
+}
+
+void FRecastTileGenerator::FreeFakeHeightfields()
+{
+	// Free all rcAlloc arrays before calling rc*Free so those functions
+	// only need to release the struct itself (also allocated via rcAlloc).
+	if (SolidHF)
+	{
+		rcFree(SolidHF->spans);
+		SolidHF->spans = nullptr;
+		rcFreeHeightField(SolidHF);
+		SolidHF = nullptr;
+	}
+	rcFree(FakeSpanStorage);
+	FakeSpanStorage = nullptr;
+
+	if (CompactHF)
+	{
+		rcFree(CompactHF->cells);
+		rcFree(CompactHF->spans);
+		rcFree(CompactHF->areas);
+		CompactHF->cells = nullptr;
+		CompactHF->spans = nullptr;
+		CompactHF->areas = nullptr;
+		rcFreeCompactHeightfield(CompactHF);
+		CompactHF = nullptr;
+	}
 }
 
 bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& BuildContext, FTileCacheCompressor& TileCompressor,
@@ -4345,6 +4870,32 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildLinks);
 
+		// When SolidHF/CompactHF are null (modifier-only update path, e.g. DynamicModifiersOnly
+		// mode), reconstruct minimal heightfields from the tile cache layer for link probe sampling.
+		// BuildFakeHeightfields returns:
+		//   true  — HFs built successfully (SolidHF/CompactHF set), OR layer has no walkable cells
+		//           (SolidHF/CompactHF remain null, link generation skipped gracefully below).
+		//   false — allocation failure (already logged inside); abort this layer to avoid
+		//           producing a tile without its previously-existing navlinks.
+		const bool bBuiltFakeHFs = (!SolidHF && !CompactHF)
+			? BuildFakeHeightfields(BuildContext, *GenerationContext.Layer)
+			: false;
+
+		if (!SolidHF && !CompactHF && !bBuiltFakeHFs)
+		{
+			// BuildFakeHeightfields returned false — allocation failure.
+			return false;
+		}
+
+		if (bBuiltFakeHFs && IsModifiersHeightFieldNeeded())
+		{
+			if (!CreateModifiersHeightField(BuildContext))
+			{
+				return false;
+			}
+			BuildModifiersHeightFieldFromModifierAreas(BuildContext);
+		}
+
 		if (SolidHF && CompactHF)
 		{
 			status = BuildTileCacheLinks(BuildContext, &GenNavAllocator, *GenerationContext.Layer, *GenerationContext.ContourSet, DefaultSnapHeight, GeneratedLinks);
@@ -4352,8 +4903,15 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 			if (dtStatusFailed(status))
 			{
 				BuildContext.log(RC_LOG_ERROR, "GenerateNavigationDataLayer: Failed to generate links (0x%08X).", status);
+				if (bBuiltFakeHFs) { FreeFakeHeightfields(); }
 				return false;
 			}
+		}
+
+		// Free fake heightfields if we built them; real HFs from GenerateCompressedLayers are left intact.
+		if (bBuiltFakeHFs)
+		{
+			FreeFakeHeightfields();
 		}
 	}
 
@@ -4749,20 +5307,6 @@ void MarkBoxMask(const FVector::FReal* pos, const FVector::FReal* extent, const 
 	}
 }
 
-int PointInPoly(const FVector::FReal* verts, int nv, const FVector::FReal* p)
-{
-	int i, j, c = 0;
-	for (i = 0, j = nv-1; i < nv; j = i++)
-	{
-		const FVector::FReal* vi = &verts[i*3];
-		const FVector::FReal* vj = &verts[j*3];
-		if (((vi[2] > p[2]) != (vj[2] > p[2])) &&
-			(p[0] < (vj[0]-vi[0]) * (p[2]-vi[2]) / (vj[2]-vi[2]) + vi[0]))
-			c = !c;
-	}
-	return c;
-}
-
 // Similar to rcMarkConvexPolyArea
 void MarkConvexMask(const int mask, const FVector::FReal* verts, const int nv, rcHeightfield& hf, int* rasterizationMasks)
 {
@@ -4803,7 +5347,7 @@ void MarkConvexMask(const int mask, const FVector::FReal* verts, const int nv, r
 			p[0] = orig[0] + ((FVector::FReal)x+0.5f)*hf.cs;
 			p[1] = 0.0f;
 			p[2] = orig[2] + ((FVector::FReal)z+0.5f)*hf.cs;
-			if (PointInPoly(verts, nv, p))
+			if (UE::NavMesh::Private::PointInPoly(verts, nv, p))
 			{
 				rasterizationMasks[x+z*w] &= mask;
 			}
@@ -5232,7 +5776,12 @@ FRecastNavMeshGenerator::FRecastNavMeshGenerator(ARecastNavMesh& InDestNavMesh)
 	, DestNavMesh(&InDestNavMesh)
 	, bInitialized(false)
 	, bRestrictBuildingToActiveTiles(false)
+	, bPreserveExistingTiles(false)
 	, Version(0)
+	, InitialFrontierScanCursor(0)
+	, bInitialFrontierScanComplete(false)
+	, bCoverageScanInactiveUntilReset(false)
+	, bCoverageExpansionLogged(false)
 {
 	INC_DWORD_STAT_BY(STAT_NavigationMemory, sizeof(*this));
 }
@@ -5398,9 +5947,52 @@ void FRecastNavMeshGenerator::ConfigureBuildProperties(FRecastBuildConfig& OutCo
 	OutConfig.TileCachePartitionType = DestNavMesh->RegionPartitioning;
 }
 
+namespace UE::NavMesh::Private
+{
+	// The most tiles a navmesh's pool can be built with: its tile hard limit, as the power of two its tile bits hold.
+	// CalcNavMeshProperties clamps every requested count to it.
+	static int32 GetTileLimit(ARecastNavMesh& NavMesh)
+	{
+		int32 MaxTileBits = 0;
+		int32 MaxPolyBits = 0;
+		FRecastNavMeshGenerator::CalcPolyRefBits(&NavMesh, MaxTileBits, MaxPolyBits);
+		return 1 << MaxTileBits;
+	}
+
+	// Whether a navmesh's tile pool only grows with its registered bounds: a World Partition navmesh with a resizable pool,
+	// for a count that came from the bounds and a pool that are both within the tile hard limit (a count over the limit is
+	// passed clamped to it, as CalcNavMeshProperties builds the pool). World Partition registers its NavMeshBoundsVolumes
+	// while the level streams in, so the bounds registered at any point can be only part of the level's, and its tiles come
+	// from the streamed navigation data chunks: a pool sized from partial bounds cannot hold them. Such a pool is recreated
+	// only when the bounds need more tiles than it holds; a smaller request fits it, and a pool at the limit is kept. A full
+	// rebuild (RebuildAll, the editor's Build Paths) still sizes the pool from the bounds registered then. Only a pool laid
+	// out from the generator's own origin (RcOrigin) is kept this way: one from another origin is decided by the rules from
+	// before (Init recreates it when the count needs a different number of tile bits, a bounds update when the count differs).
+	static bool IsGrowOnlyTilePool(ARecastNavMesh& NavMesh, const int32 RequestedTiles, const dtNavMeshParams& Pool, const FVector& RcOrigin)
+	{
+		if (!NavMesh.bIsWorldPartitioned || !NavMesh.IsResizable())
+		{
+			return false;
+		}
+		if (!(FVector(Pool.orig[0], Pool.orig[1], Pool.orig[2]) - RcOrigin).IsNearlyZero())
+		{
+			return false;
+		}
+		const int32 TileLimit = GetTileLimit(NavMesh);
+		// (a request of 0, bounds not registered yet for this agent, fits the pool too: it is kept, not freed)
+		return RequestedTiles >= 0 && RequestedTiles <= TileLimit && Pool.maxTiles > 0 && Pool.maxTiles <= TileLimit;
+	}
+}
+
 void FRecastNavMeshGenerator::Init()
 {
 	check(DestNavMesh);
+
+	// Coverage needs SortByTilePriority, so force it on progressive-build navmeshes only.
+	if (DestNavMesh->bEnableProgressiveBuild)
+	{
+		SortPendingTilesMethod = ENavigationSortPendingTilesMethod::SortByTilePriority;
+	}
 
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 
@@ -5517,15 +6109,37 @@ void FRecastNavMeshGenerator::Init()
 
 					// Only check for a tile count mismatch if there is somewhere to build navigation.
 					// With no bounds (and bWholeWorldNavigable false), MaxTiles == 0 is expected and correct.
-					if (NavSys && NavSys->IsThereAnywhereToBuildNavigation() &&
-						FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))) != FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles))))
+					// A grow-only pool (IsGrowOnlyTilePool) is recreated only for more tiles, as this check intends; any other is
+					// recreated when the count needs a different number of bits. A grow-only pool with no tiles in it is recreated
+					// when the bounds need more tiles than it holds (MaxTiles is clamped to the tile hard limit by
+					// CalcNavMeshProperties): a World Partition navmesh saves its pool without tiles, and the streamed navigation
+					// data chunks attach theirs only after the navmesh has registered and run this, so recreating it drops nothing.
+					// One that already holds tiles (the generator constructed again on a live navmesh, which chunks may have
+					// attached tiles to) is recreated only when the bounds need more tile bits than it holds, as before this rule.
+					// (the bit widths are compared in integers, so a count of 0 gives 0 bits on every platform)
+					const bool bGrowOnly = UE::NavMesh::Private::IsGrowOnlyTilePool(*DestNavMesh, MaxTiles, *SavedNavParams, RcNavMeshOrigin);
+					const int32 GrowOnlyPoolTiles = bGrowOnly ? GetTilesCountHelper(DestNavMesh->GetRecastNavMeshImpl()->DetourNavMesh) : 0;
+					const bool bGrowOnlyPoolTooSmall = bGrowOnly && (GrowOnlyPoolTiles == 0
+						? MaxTiles > SavedNavParams->maxTiles
+						: FMath::CeilLogTwo(static_cast<uint32>(MaxTiles)) > FMath::CeilLogTwo(static_cast<uint32>(SavedNavParams->maxTiles)));
+					if (NavSys && NavSys->IsThereAnywhereToBuildNavigation() && (bGrowOnly
+						? bGrowOnlyPoolTooSmall
+						: FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))) != FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))))
 					{
 						bRecreateNavmesh = true;
-						UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls) due mismatch in number of bytes required to store serialized maxTiles "
-							"(serialized: %d, %d bits) vs calculated required (%d, %d bits)"
-							, *DestNavMesh->GetName()
-							, SavedNavParams->maxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))
-							, MaxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))));
+						if (bGrowOnly)
+						{
+							UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls): the registered bounds need %d tiles, the tile pool holds %d (with %d tiles in it)"
+								, *DestNavMesh->GetName(), MaxTiles, SavedNavParams->maxTiles, GrowOnlyPoolTiles);
+						}
+						else
+						{
+							UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls) due mismatch in number of bytes required to store serialized maxTiles "
+								"(serialized: %d, %d bits) vs calculated required (%d, %d bits)"
+								, *DestNavMesh->GetName()
+								, SavedNavParams->maxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))
+								, MaxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))));
+						}
 					}
 
 					UE::NavMesh::Private::CheckTileIndicesInValidRange(InclusionBounds, *DestNavMesh);
@@ -5601,9 +6215,290 @@ void FRecastNavMeshGenerator::UpdateNavigationBounds()
 	{
 		TotalNavBounds = FBox(ForceInit);
 	}
+
+	UpdateNavMeshTileStateGridExtent();
 }
 
-bool FRecastNavMeshGenerator::ConstructTiledNavMesh() 
+void FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent()
+{
+	check(IsInGameThread());
+
+	if (!DestNavMesh)
+	{
+		return;
+	}
+
+	const FNavMeshTileGridExtent PreviousExtent = DestNavMesh->GetTileGridExtent();
+
+	if (!DestNavMesh->bEnableProgressiveBuild || !TotalNavBounds.IsValid)
+	{
+		DestNavMesh->ResetTileStateGrid();
+	}
+	else
+	{
+		const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
+		if (TileSizeInWorldUnits <= 0)
+		{
+			UE_LOGF(LogNavigation, Warning,
+				"%hs: Config.GetTileSizeUU() returned non-positive value (%f) on %ls. Tile state grid disabled.",
+				__FUNCTION__, static_cast<float>(TileSizeInWorldUnits), *DestNavMesh->GetName());
+			DestNavMesh->ResetTileStateGrid();
+		}
+		else
+		{
+			const FRcTileBox TileBox(TotalNavBounds, RcNavMeshOrigin, TileSizeInWorldUnits);
+			DestNavMesh->UpdateTileStateGridExtent(
+				FNavMeshTileGridExtent::FromInclusiveBounds(TileBox.XMin, TileBox.XMax, TileBox.YMin, TileBox.YMax));
+		}
+	}
+
+	// A genuine extent change clears the navmesh's CoverageFrontier; the cold-start scan must re-run and the inactive
+	// flag clear. No-op when the extent is unchanged (e.g. repeated bounds updates that resolve to the same tiling).
+	if (DestNavMesh->GetTileGridExtent() != PreviousExtent)
+	{
+		ResetCoverageScanState();
+	}
+}
+
+void FRecastNavMeshGenerator::ResetCoverageScanState()
+{
+	check(IsInGameThread());
+
+	bCoverageScanInactiveUntilReset = false;
+	bInitialFrontierScanComplete = false;
+	bCoverageExpansionLogged = false;
+	InitialFrontierScanCursor = 0;
+}
+
+void FRecastNavMeshGenerator::RunInitialFrontierScanSlice()
+{
+	check(IsInGameThread());
+
+	const FNavMeshTileGridExtent& Extent = DestNavMesh->GetTileGridExtent();
+	const int32 TotalTiles = Extent.Num();
+	if (TotalTiles <= 0 || Extent.Width <= 0)
+	{
+		// Empty grid: nothing to seed; treat the scan as done so the steady-state drain takes over.
+		bInitialFrontierScanComplete = true;
+		InitialFrontierScanCursor = 0;
+		return;
+	}
+
+	const int32 SliceSize = FMath::Max(DestNavMesh->MaxCoverageInitialScanTilesPerTick, 0);
+
+	// 0 disables the cold-start scan (per the property doc). Mark it complete so the steady-state drain takes over; the
+	// frontier then seeds reactively as tiles become Built. Without this, SliceSize 0 would wedge the scan forever.
+	if (SliceSize == 0)
+	{
+		UE_LOGF(LogNavigation, Log,
+			"%ls: background coverage - cold-start frontier scan disabled (MaxCoverageInitialScanTilesPerTick=0); seeding reactively.",
+			*DestNavMesh->GetName());
+		bInitialFrontierScanComplete = true;
+		InitialFrontierScanCursor = 0;
+		return;
+	}
+
+	// int64 intermediate so an oversized slice (e.g. from a hand-edited config) cannot overflow the cursor sum.
+	const int32 ScanEnd = static_cast<int32>(
+		FMath::Min(static_cast<int64>(InitialFrontierScanCursor) + SliceSize, static_cast<int64>(TotalTiles)));
+
+	// Timestamp the first slice so the scan duration (start -> "scan complete") is visible in the log; paired with the
+	// drain-yield log it separates "scan still walking the grid" from "drain yielding to invoker work" as the delay.
+	UE_CLOGF(InitialFrontierScanCursor == 0, LogNavigation, Log,
+		"%ls: background coverage - initial frontier scan starting (extent %d tiles, %d tiles/tick).",
+		*DestNavMesh->GetName(), TotalTiles, SliceSize);
+
+	for (int32 LinearIndex = InitialFrontierScanCursor; LinearIndex < ScanEnd; ++LinearIndex)
+	{
+		const FIntPoint Coord(Extent.Origin.X + (LinearIndex % Extent.Width), Extent.Origin.Y + (LinearIndex / Extent.Width));
+
+		if (DestNavMesh->GetTileBuildState(Coord) == ENavMeshTileBuildState::NotBuilt && DestNavMesh->HasBuiltNeighbor(Coord))
+		{
+			DestNavMesh->AddToCoverageFrontier(Coord, TEXT("initial scan"));
+		}
+	}
+
+	InitialFrontierScanCursor = ScanEnd;
+	if (InitialFrontierScanCursor >= TotalTiles)
+	{
+		bInitialFrontierScanComplete = true;
+
+		UE_LOGF(LogNavigation, Log,
+			"%ls: background coverage - initial frontier scan complete, %d boundary tiles seeded (extent covers %d tiles).",
+			*DestNavMesh->GetName(), DestNavMesh->CoverageFrontier.Num(), TotalTiles);
+	}
+}
+
+void FRecastNavMeshGenerator::RunCoverageScan()
+{
+	check(IsInGameThread());
+
+	if (bCoverageScanInactiveUntilReset)
+	{
+		return;
+	}
+
+	if (DestNavMesh == nullptr || !DestNavMesh->bEnableProgressiveBuild)
+	{
+		return;
+	}
+
+	// Coverage needs invoker mode + preserve. Latch inactive to avoid per-tick logging; a navigation rebuild clears the
+	// latch (via ResetCoverageScanState) so coverage resumes if preserve is turned on later.
+	if (!ShouldPreserveExistingTiles())
+	{
+		UE_LOGF(LogNavigation, Log, "%ls: progressive build is on without bPreserveTilesOutsideInvokerRadius; "
+			"background coverage stays inactive (grid still maintained).", *DestNavMesh->GetName());
+		bCoverageScanInactiveUntilReset = true;
+		return;
+	}
+
+	// Cold start: seed the frontier from existing boundaries. Runs before the pool/queue gates
+	// so an invoker build burst cannot stall it; the drain below still yields to invokers via those gates.
+	if (!bInitialFrontierScanComplete)
+	{
+		RunInitialFrontierScanSlice();
+		return;
+	}
+
+	const FPImplRecastNavMesh* NavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
+	const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr;
+	if (DetourMesh == nullptr)
+	{
+		return;
+	}
+
+	// Compact when the queue holds far more entries than the frontier has tiles. This runs before the gates below, so
+	// the queue stays bounded even when injection is throttled or turned off (the drain may not run in those cases).
+	if (DestNavMesh->CoverageFrontierQueue.Num() > 2 * (DestNavMesh->CoverageFrontier.Num() + 1))
+	{
+		DestNavMesh->CompactCoverageFrontierQueue();
+	}
+
+	// Pool-capacity gate: never attempt a coverage build that cannot fit; reserve headroom for invoker-driven builds.
+	// NumActiveTiles and getMaxTiles() are both layer counts, so the headroom fraction compares like with like.
+	const int32 PoolMax = DetourMesh->getMaxTiles();
+	if (PoolMax <= 0
+		|| static_cast<float>(NumActiveTiles) >= static_cast<float>(PoolMax) * DestNavMesh->CoveragePoolMaxUsageFraction)
+	{
+		UE_CLOGF(DestNavMesh->CoverageFrontier.Num() > 0, LogNavigation, Verbose,
+			"%ls: background coverage idle - tile pool headroom reached (%d/%d), %d frontier tile(s) waiting.",
+			*DestNavMesh->GetName(), NumActiveTiles, PoolMax, DestNavMesh->CoverageFrontier.Num());
+		return;
+	}
+
+	// Backlog gate: yield to invoker-driven work while the pending build list is deep.
+	if (PendingDirtyTiles.Num() >= DestNavMesh->CoveragePendingBacklogLimit)
+	{
+		UE_CLOGF(DestNavMesh->CoverageFrontier.Num() > 0, LogNavigation, Verbose,
+			"%ls: background coverage yielding - pending build backlog deep (%d >= %d).",
+			*DestNavMesh->GetName(), PendingDirtyTiles.Num(), DestNavMesh->CoveragePendingBacklogLimit);
+		return;
+	}
+
+	// Coverage tiles rank strictly below the dirty-tile baseline so essential builds always outrank coverage (both
+	// constants live in UE::NavMesh::Private so the relationship cannot drift). Ring order comes from the order the
+	// queue is drained below, not from this value.
+	constexpr float CoveragePriority = UE::NavMesh::Private::CoveragePriority;
+
+	const int32 MaxInject = FMath::Max(DestNavMesh->MaxCoverageTilesPerTick, 0);
+
+	// Oldest-first drain: pop from the front. A tile one ring out only enters the queue after its inner-ring neighbor
+	// builds, so the order tiles were added is already ring order - expands as a clean ring, no sort, no invoker dependence.
+	TArray<FIntPoint>& Queue = DestNavMesh->CoverageFrontierQueue;
+	int32& ReadIndex = DestNavMesh->CoverageFrontierQueueReadIndex;
+
+	// Snapshot: AddToCoverageFrontier calls from SetTileBuildState (fired by ProcessTileTasksAndGetUpdatedTiles after
+	// this function returns) append beyond ScanLimit, so they are naturally left for the next tick.
+	const int32 ScanLimit = Queue.Num();
+
+	int32 Injected = 0;
+	TArray<FNavMeshDirtyTileElement> Batch;
+	Batch.Reserve(MaxInject);
+
+	while (ReadIndex < ScanLimit && Injected < MaxInject)
+	{
+		const FIntPoint Coord = Queue[ReadIndex];
+		++ReadIndex; // every pop consumes its slot; a coord is popped at most once per time it was added to the frontier
+
+		// Dead entry: this coord left the frontier (built / orphaned / injected) after it was added here, so skip it.
+		if (!DestNavMesh->CoverageFrontier.Contains(Coord))
+		{
+			continue;
+		}
+
+		const ENavMeshTileBuildState CoordState = DestNavMesh->GetTileBuildState(Coord);
+
+		// Built via another path, or no longer next to a Built tile, or fell outside the grid extent: drop it from the set
+		// in all three cases.
+		if (CoordState != ENavMeshTileBuildState::NotBuilt || !DestNavMesh->HasBuiltNeighbor(Coord))
+		{
+			const TCHAR* Reason =
+				CoordState == ENavMeshTileBuildState::Built ? TEXT("drain: already Built") :
+				CoordState == ENavMeshTileBuildState::OutOfExtent ? TEXT("drain: out of extent") :
+				TEXT("drain: orphan, no Built neighbor");
+			DestNavMesh->RemoveFromCoverageFrontier(Coord, Reason);
+			continue;
+		}
+
+		// Already queued/building via a non-coverage path: it is being handled, so drop it rather than double-inject.
+		// If that build is lost it re-enters the frontier via a neighbor's later "neighbor of new Built" transition.
+		const bool bPending = PendingDirtyTiles.Contains(Coord);
+		const bool bRunning = !bPending
+			&& RunningDirtyTiles.ContainsByPredicate(
+				[&Coord](const TRunningTileElement<FRecastTileGeneratorWrapper>& Running) { return Running.Coord == Coord; });
+		if (bPending || bRunning)
+		{
+			DestNavMesh->RemoveFromCoverageFrontier(Coord, TEXT("drain: in flight elsewhere"));
+			continue;
+		}
+
+		// Inject, then drop from the frontier so each coord has one live queue entry.
+		// An empty build is re-added only when a neighbor later builds, so retries are bounded.
+		DestNavMesh->RegisterExistingTile(Coord);
+		if (GetTileBuildPriority(Coord) < CoveragePriority)
+		{
+			SetTileBuildPriority(Coord, CoveragePriority);
+		}
+
+		// Distance is MAX so ReAddTiles derives a ~0 proximity priority; the 0.5 set just above is what ranks this tile
+		// (below dirty tiles at 1.0). Priority is max-merged there, so the 0.5 survives.
+		Batch.Add(FNavMeshDirtyTileElement{ Coord, TNumericLimits<FVector::FReal>::Max(), ENavigationInvokerPriority::VeryLow });
+		DestNavMesh->RemoveFromCoverageFrontier(Coord, TEXT("injected"));
+		++Injected;
+
+		UE_LOGF(LogNavigation, Verbose, "%ls: background coverage injecting tile (%d,%d).",
+			*DestNavMesh->GetName(), Coord.X, Coord.Y);
+	}
+
+	// Save the read index and size for the log, then compact once the drain has read at least half the queue, so the
+	// queue stays sized to the frontier instead of growing with every tile ever added.
+	const int32 ReadIndexBeforeCompaction = ReadIndex;
+	const int32 QueueNumBeforeCompaction = Queue.Num();
+	if (ReadIndex > 0 && ReadIndex >= Queue.Num() / 2)
+	{
+		DestNavMesh->CompactCoverageFrontierQueue();
+	}
+
+	// One batched ReAddTiles: it re-merges the whole pending queue each call, so inject the entire slice at once.
+	if (Batch.Num() > 0)
+	{
+		ReAddTiles(Batch);
+
+		if (!bCoverageExpansionLogged)
+		{
+			UE_LOGF(LogNavigation, Log, "%ls: background coverage active - expanding outward from the built region (breadth-first ring order).",
+				*DestNavMesh->GetName());
+			bCoverageExpansionLogged = true;
+		}
+
+		UE_LOGF(LogNavigation, Verbose, "%ls: background coverage injected %d tile(s) - frontier=%d, queue=%d/%d, pool=%d/%d, pending=%d.",
+			*DestNavMesh->GetName(), Batch.Num(), DestNavMesh->CoverageFrontier.Num(),
+			ReadIndexBeforeCompaction, QueueNumBeforeCompaction, NumActiveTiles, PoolMax, PendingDirtyTiles.Num());
+	}
+}
+
+bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 {
 	bool bSuccess = false;
 
@@ -5795,11 +6690,20 @@ bool FRecastNavMeshGenerator::RebuildAll()
 	{
 		// Recreate recast navmesh
 		DestNavMesh->GetRecastNavMeshImpl()->ReleaseDetourNavMesh();
+
+		// Detour tiles were wiped without going through RemoveTileLayers, so the per-tile clear hook never fired.
+		ClearAllTileBuildPriorities();
+
 		DestNavMesh->bHasNoTileData = false;
 
 		RcNavMeshOrigin = Unreal2RecastPoint(DestNavMesh->NavMeshOriginOffset);
 
 		ConstructTiledNavMesh();
+
+		// ReleaseDetourNavMesh cleared the grid; re-derive the extent now so AddGeneratedTileLayer
+		// can populate it as tiles rebuild. Without this, those writes silently no-op.
+		UpdateNavMeshTileStateGridExtent();
+
 		MarkNavBoundsDirty();
 		RebuildAllStartTime = FPlatformTime::Seconds();
 	}
@@ -5894,6 +6798,11 @@ void FRecastNavMeshGenerator::TickAsyncBuild(float DeltaSeconds)
 	const bool bDoAsyncDataGathering = GatherGeometryOnGameThread() == false;
 
 	const int32 NumTasksToSubmit = (bDoAsyncDataGathering ? 1 : MaxTileGeneratorTasks) - NumRunningTasks;
+
+	// Inject background coverage tiles before consuming the queue so they are sorted and eligible this same tick.
+	// Self-gated (progressive build + invoker mode + preserve + pool/queue headroom); a cheap no-op otherwise.
+	RunCoverageScan();
+
 	TArray<FNavTileRef> UpdatedTileRefs = ProcessTileTasksAndGetUpdatedTiles(NumTasksToSubmit);
 			
 	if (UpdatedTileRefs.Num() > 0)
@@ -5970,7 +6879,16 @@ void FRecastNavMeshGenerator::OnNavigationBoundsChanged()
 				const int32 MaxRequestedTiles = UE::NavMesh::Private::CalculateMaxTilesCount(
 					InclusionBounds, Config.GetTileSizeUU(), Config.AverageLayersPerTile, DestNavMesh->NavMeshVersion);
 
-				if (DetourMesh->getMaxTiles() != MaxRequestedTiles)
+				// (a grow-only pool, as in Init: a bounds update while the level streams in never shrinks it. Its request is clamped
+				// to the tile hard limit, as CalcNavMeshProperties clamps the count a pool is built with, so a pool at the limit is
+				// kept for bounds that need more instead of being freed and rebuilt at the same size on every bounds update; any
+				// other navmesh compares the unclamped count, as before this rule)
+				const int32 TileLimit = UE::NavMesh::Private::GetTileLimit(*DestNavMesh);
+				const int32 ClampedRequestedTiles = (MaxRequestedTiles < 0 || MaxRequestedTiles > TileLimit) ? TileLimit : MaxRequestedTiles;
+				const bool bNeedsNewPool = UE::NavMesh::Private::IsGrowOnlyTilePool(*DestNavMesh, ClampedRequestedTiles, *DetourMesh->getParams(), RcNavMeshOrigin)
+					? ClampedRequestedTiles > DetourMesh->getMaxTiles()
+					: DetourMesh->getMaxTiles() != MaxRequestedTiles;
+				if (bNeedsNewPool)
 				{
 					UE_LOGF(LogNavigation, Log, "%ls> Navigation bounds changed, rebuilding navmesh", *DestNavMesh->GetName());
 
@@ -5985,6 +6903,10 @@ void FRecastNavMeshGenerator::OnNavigationBoundsChanged()
 					}
 
 					RebuildDirtyAreas(AsDirtyAreas);
+
+					// SetRecastMesh(nullptr) cleared the grid; RebuildDirtyAreas built a fresh dtNavMesh.
+					// Re-derive the extent so AddGeneratedTileLayer writes land. Mirrors RebuildAll.
+					UpdateNavMeshTileStateGridExtent();
 				}
 
 				UE::NavMesh::Private::CheckTileIndicesInValidRange(InclusionBounds, *DestNavMesh);
@@ -6027,30 +6949,55 @@ int32 FRecastNavMeshGenerator::FindInclusionBoundEncapsulatingBox(const FBox& Bo
 	return INDEX_NONE;
 }
 
-void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuildingToActiveTiles) 
-{ 
+void FRecastNavMeshGenerator::RestrictBuildingToActiveTiles(bool InRestrictBuildingToActiveTiles)
+{
 	if (bRestrictBuildingToActiveTiles != InRestrictBuildingToActiveTiles)
 	{
 		bRestrictBuildingToActiveTiles = InRestrictBuildingToActiveTiles;
 		if (InRestrictBuildingToActiveTiles)
 		{
-			// gather non-empty tiles and add them to ActiveTileSet
+			// bPreserveTilesOutsideInvokerRadius is a config value; read it once here.
+			const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(DestNavMesh->GetWorld());
+			bPreserveExistingTiles = NavSys != nullptr && NavSys->ShouldPreserveExistingTiles();
 
+			// Always clear tile sets on activation, even if the navmesh is currently
+			// empty, to avoid stale data from a prior activation cycle.
+			ActiveTileSet.Reset();
+
+			if (bPreserveExistingTiles)
+			{
+				ExistingTileSet.Reset();
+				DeferredDirtyTileSet.Reset();
+			}
+
+			// gather non-empty tiles and add them to ActiveTileSet
 			const dtNavMesh* DetourMesh = DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh();
 
 			if (DetourMesh != nullptr && DetourMesh->isEmpty() == false)
 			{
-				ActiveTileSet.Reset();
+
 				int32 TileCount = DetourMesh->getMaxTiles();
 				for (int32 TileIndex = 0; TileIndex < TileCount; ++TileIndex)
 				{
 					const dtMeshTile* Tile = DetourMesh->getTile(TileIndex);
 					if (Tile != nullptr && Tile->header != nullptr && Tile->header->polyCount > 0)
 					{
-						ActiveTileSet.FindOrAdd(FIntPoint(Tile->header->x, Tile->header->y));
+						const FIntPoint TileCoord(Tile->header->x, Tile->header->y);
+
+						ActiveTileSet.FindOrAdd(TileCoord);
+
+						if (bPreserveExistingTiles)
+						{
+							ExistingTileSet.FindOrAdd(TileCoord);
+						}
 					}
 				}
 			}
+		}
+		else if (bPreserveExistingTiles)
+		{
+			ExistingTileSet.Reset();
+			DeferredDirtyTileSet.Reset();
 		}
 	}
 }
@@ -6100,6 +7047,12 @@ void FRecastNavMeshGenerator::RemoveTiles(const TArray<FIntPoint>& Tiles)
 				ResetTimeSlicedTileGeneratorSync();
 			}
 		}
+
+		if (bPreserveExistingTiles)
+		{
+			ExistingTileSet.Remove(TileXY);
+			DeferredDirtyTileSet.Remove(TileXY);
+		}
 	}
 }
 
@@ -6113,23 +7066,25 @@ void FRecastNavMeshGenerator::ReAddTiles(const TArray<FNavMeshDirtyTileElement>&
 	TSet<FPendingTileElement> DirtyTiles;
 
 	const double CurrentTimeSeconds = FPlatformTime::Seconds();
-	const FVector::FReal NearDistanceSquared = FMath::Square(DestNavMesh->InvokerTilePriorityBumpDistanceThresholdInTileUnits*GetConfig().GetTileSizeUU());
+	const FVector::FReal TileSizeUU = GetConfig().GetTileSizeUU();
+	const FVector::FReal NearDistanceSquared = FMath::Square(DestNavMesh->InvokerTilePriorityBumpDistanceThresholdInTileUnits * TileSizeUU);
 	const uint8 PriorityIncrease = DestNavMesh->InvokerTilePriorityBumpIncrease;
+	const bool bUseTileBuildPriorities = (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority);
 
 	// @note we act on assumption all items in Tiles are unique
 	for (const FNavMeshDirtyTileElement& Tile : Tiles)
 	{
 		FPendingTileElement Element;
 		Element.Coord = Tile.Coordinates;
-#if !UE_BUILD_SHIPPING		
+#if !UE_BUILD_SHIPPING
 		Element.DebugInvokerDistanceSquared = Tile.InvokerDistanceSquared;
 		Element.DebugInvokerPriority = Tile.InvokerPriority;
-#endif // !UE_BUILD_SHIPPING			
+#endif // !UE_BUILD_SHIPPING
 
 		// Bump sorting priority for tiles near invokers
 		if (Tile.InvokerDistanceSquared < NearDistanceSquared)
 		{
-			Element.SortingPriority = (ENavigationInvokerPriority)FMath::Min((int)Tile.InvokerPriority+PriorityIncrease, (int)ENavigationInvokerPriority::MAX-1);	
+			Element.SortingPriority = (ENavigationInvokerPriority)FMath::Min((int)Tile.InvokerPriority+PriorityIncrease, (int)ENavigationInvokerPriority::MAX-1);
 		}
 		else
 		{
@@ -6139,6 +7094,29 @@ void FRecastNavMeshGenerator::ReAddTiles(const TArray<FNavMeshDirtyTileElement>&
 		Element.bRebuildGeometry = true;
 		Element.CreationTime = CurrentTimeSeconds;
 		DirtyTiles.Add(Element);
+
+		// Two-axis priority: invoker bucket (major) + proximity tiebreak (minor).
+		//   InvokerWeight = (InvokerPriority - VeryLow) * InvokerPriorityBucketSize  // whole-bucket steps
+		//   Proximity     = 1 / (1 + DistanceInTiles)                                // (0..1], 1 at the invoker
+		// Bucket size > 1 keeps the proximity fraction strictly inside one bucket so a higher-priority
+		// invoker always beats a lower one, regardless of distance. VeryLow invokers land in [0..1],
+		// overlapping the MarkDirtyTiles baseline (DirtyBaseBuildPriority = 1.f) by design - they should
+		// not outrank ordinary dirty tiles. Max-merge so an externally-set higher value survives.
+		if (bUseTileBuildPriorities)
+		{
+			constexpr float InvokerPriorityBucketSize = 10.f;
+			const float DistanceInTiles = TileSizeUU > 0.f
+				? static_cast<float>(FMath::Sqrt(Tile.InvokerDistanceSquared) / TileSizeUU)
+				: 0.f;
+			const float Proximity = 1.f / (1.f + DistanceInTiles);
+			const int32 InvokerPriorityIndex = static_cast<int32>(Tile.InvokerPriority) - static_cast<int32>(ENavigationInvokerPriority::VeryLow);
+			const float InvokerWeight = static_cast<float>(FMath::Max(InvokerPriorityIndex, 0)) * InvokerPriorityBucketSize;
+			const float NewPriority = InvokerWeight + Proximity;
+			if (GetTileBuildPriority(Tile.Coordinates) < NewPriority)
+			{
+				SetTileBuildPriority(Tile.Coordinates, NewPriority);
+			}
+		}
 	}
 
 	const int32 NumTilesMarked = DirtyTiles.Num();
@@ -6179,7 +7157,6 @@ void FRecastNavMeshGenerator::ReAddTiles(const TArray<FNavMeshDirtyTileElement>&
 		PendingDirtyTiles.Add(Element);
 	}
 
-	// Sort tiles by proximity to players 
 	if (NumTilesMarked > 0)
 	{
 		SortPendingBuildTiles();
@@ -6246,6 +7223,14 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::RemoveTileLayersAndGetUpdatedTiles(
 #if RECAST_INTERNAL_DEBUG_DATA
 		DestNavMesh->RemoveTileDebugData(TileX, TileY);
 #endif
+
+		DestNavMesh->SetTileBuildState(FIntPoint(TileX, TileY), ENavMeshTileBuildState::NotBuilt);
+
+		if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+		{
+			// Tile is gone - drop any build priority entry for it.
+			ClearTileBuildPriority(FIntPoint(TileX, TileY));
+		}
 	}
 
 	return UpdatedIndices;
@@ -6254,7 +7239,11 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::RemoveTileLayersAndGetUpdatedTiles(
 void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int32 TileX, const int32 TileY)
 {
 	check(DetourMesh && !DetourMesh->isEmpty())
-	
+
+	// SetTileBuildState below writes to DestNavMesh's grid - callers must pass DestNavMesh's own mesh.
+	check(DestNavMesh && DestNavMesh->GetRecastNavMeshImpl());
+	check(DetourMesh == DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh());
+
 	const int32 NumLayers = DetourMesh->getTileCountAt(TileX, TileY);
 
 	if (NumLayers > 0)
@@ -6284,6 +7273,45 @@ void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int3
 #if RECAST_INTERNAL_DEBUG_DATA
 	DestNavMesh->RemoveTileDebugData(TileX, TileY);
 #endif
+
+	DestNavMesh->SetTileBuildState(FIntPoint(TileX, TileY), ENavMeshTileBuildState::NotBuilt);
+
+	if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+	{
+		// Tile is gone - drop any build priority entry for it.
+		ClearTileBuildPriority(FIntPoint(TileX, TileY));
+	}
+}
+
+void FRecastNavMeshGenerator::MarkProgressiveTileProcessed(const FIntPoint& Coord)
+{
+	check(IsInGameThread());
+
+	// The tile was processed but produced no geometry. Under the "Built == processed" contract mark it Built so
+	// background coverage advances past it (SetTileBuildState's frontier maintenance expands the ring to its further
+	// neighbors) instead of leaving it NotBuilt and re-injecting it every tick.
+	if (!DestNavMesh->bEnableProgressiveBuild)
+	{
+		return;
+	}
+
+	DestNavMesh->SetTileBuildState(Coord, ENavMeshTileBuildState::Built);
+
+	// Build attempt complete: drop the transient coverage build priority. Covers the geometry-rebuild-disabled path,
+	// where RemoveLayers (which would otherwise clear it) never ran.
+	if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+	{
+		ClearTileBuildPriority(Coord);
+	}
+
+	// Nothing to preserve when the tile ended empty: drop it from the preserved set so ExistingTileSet stays bounded by
+	// real navmesh. Guard on the live tile count - with geometry-rebuild disabled, stale geometry may remain.
+	const FPImplRecastNavMesh* NavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
+	const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr;
+	if (DetourMesh != nullptr && DetourMesh->getTileCountAt(Coord.X, Coord.Y) == 0)
+	{
+		DestNavMesh->UnregisterExistingTile(Coord);
+	}
 }
 
 FRecastNavMeshGenerator::FSyncTimeSlicedData::FSyncTimeSlicedData()
@@ -6391,12 +7419,25 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 
 		OutResultTileRefs.AddUnique(FNavTileRef(OldTileRef));
 	}
+
+	// A finished tile is Built whether or not it produced geometry, so coverage treats empty (water/cliff/void) tiles as
+	// processed and expands past them instead of re-injecting them. Empty tiles leave ExistingTileSet at per-tile completion.
+	// Note: this is per-layer, so a multi-layer tile re-marks Built (and re-adds its neighbors to the frontier) once per
+	// layer. Harmless: the adds are idempotent and the drain only runs between ProcessTileTasks passes, by which point the
+	// tile is fully built; at worst a neighbor builds a tick early in the time-sliced path (ring order is approximate).
+	if (DestNavMesh->bEnableProgressiveBuild)
+	{
+		DestNavMesh->SetTileBuildState(FIntPoint(TileX, TileY), ENavMeshTileBuildState::Built);
+	}
 }
 
 bool FRecastNavMeshGenerator::IsAllowedToAddTileLayers(const FIntPoint Tile) const
 {
 	check(DestNavMesh);
-	return !DestNavMesh->IsWorldPartitionedDynamicNavmesh() || IsInActiveSet(Tile) || (GetWorld() && !GetWorld()->IsGameWorld());
+	return !DestNavMesh->IsWorldPartitionedDynamicNavmesh()
+		|| IsInActiveSet(Tile)
+		|| (bPreserveExistingTiles && ExistingTileSet.Contains(Tile))
+		|| (GetWorld() && !GetWorld()->IsGameWorld());
 }
 
 #if !UE_BUILD_SHIPPING
@@ -6520,6 +7561,20 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 
 	if (SyncTimeSlicedData.AddGenTilesLayerIndex == TileGenerator.GetDirtyLayersMask().Num() || !bIteratedThroughDirtyLayers)
 	{
+		if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+		{
+			// Build attempt complete - demand for this tile has been satisfied (or attempted).
+			ClearTileBuildPriority(FIntPoint(TileX, TileY));
+		}
+
+		// Built with no geometry: AddGeneratedTileLayer never ran, so the tile is still NotBuilt. Mark it processed
+		// (Built) so coverage expands past it, and drop it from the preserved set so ExistingTileSet stays bounded by
+		// real navmesh and empty tiles do not ride the deferred-dirty / IsAllowedToAddTileLayers paths.
+		if (DestNavMesh->bEnableProgressiveBuild && DetourMesh != nullptr && DetourMesh->getTileCountAt(TileX, TileY) == 0)
+		{
+			MarkProgressiveTileProcessed(FIntPoint(TileX, TileY));
+		}
+
 		SyncTimeSlicedData.AddGenTilesLayerIndex = 0;
 		SyncTimeSlicedData.AddGeneratedTilesState = EAddGeneratedTilesTimeSlicedState::Init;
 
@@ -6563,6 +7618,20 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 		}
 	}
 
+	if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+	{
+		// Build attempt complete - demand for this tile has been satisfied (or attempted).
+		ClearTileBuildPriority(FIntPoint(TileX, TileY));
+	}
+
+	// Built with no geometry: AddGeneratedTileLayer never ran, so the tile is still NotBuilt. Mark it processed
+	// (Built) so coverage expands past it, and drop it from the preserved set so ExistingTileSet stays bounded by
+	// real navmesh and empty tiles do not ride the deferred-dirty / IsAllowedToAddTileLayers paths.
+	if (DestNavMesh->bEnableProgressiveBuild && DetourMesh != nullptr && DetourMesh->getTileCountAt(TileX, TileY) == 0)
+	{
+		MarkProgressiveTileProcessed(FIntPoint(TileX, TileY));
+	}
+
 	return ResultTileRefs;
 }
 
@@ -6583,6 +7652,26 @@ void FRecastNavMeshGenerator::DiscardCurrentBuildingTasks()
 	ResetTimeSlicedTileGeneratorSync();
 
 	RunningDirtyTiles.Empty();
+
+	// Pending demand was just dropped - any priority entries for those coords are now orphans.
+	ClearAllTileBuildPriorities();
+
+	// Coverage registers tiles before they build; the discard above abandoned those builds, so prune preserved coords
+	// with no live geometry to avoid leaving a dead-zone. They re-seed into the frontier on the next scan/neighbor build.
+	if (DestNavMesh && DestNavMesh->bEnableProgressiveBuild && bPreserveExistingTiles && !ExistingTileSet.IsEmpty())
+	{
+		const FPImplRecastNavMesh* NavMeshImpl = DestNavMesh->GetRecastNavMeshImpl();
+		if (const dtNavMesh* DetourMesh = NavMeshImpl ? NavMeshImpl->GetRecastMesh() : nullptr)
+		{
+			for (TSet<FIntPoint>::TIterator It = ExistingTileSet.CreateIterator(); It; ++It)
+			{
+				if (DetourMesh->getTileCountAt(It->X, It->Y) == 0)
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+	}
 }
 
 bool FRecastNavMeshGenerator::HasDirtyTiles() const
@@ -6604,6 +7693,7 @@ FBox FRecastNavMeshGenerator::GrowDirtyBounds(const FBox& BBox, bool bIncludeAge
 {
 	const FVector BBoxGrowOffsetMin = FVector(0, 0, bIncludeAgentHeight ? Config.AgentHeight : 0.0f);
 
+	// The inversion or BBoxGrowthHigh and BBoxGrowthLow here is intentional since we are working on a dirty box.
 	return FBox(BBox.Min - BBoxGrowthHigh - BBoxGrowOffsetMin, BBox.Max + BBoxGrowthLow);
 }
 
@@ -6739,7 +7829,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 	TMap<FPendingTileElement, TArray<FNavigationDirtyAreaPerTileDebugInformation>> DirtyAreasDebugging;
 #endif
 
-	if (!bRestrictBuildingToActiveTiles || !ActiveTileSet.IsEmpty())
+	if (!bRestrictBuildingToActiveTiles || !ActiveTileSet.IsEmpty() || (bPreserveExistingTiles && !ExistingTileSet.IsEmpty()))
 	{
 		for (const FNavigationDirtyArea& DirtyArea : DirtyAreas)
 		{
@@ -6809,8 +7899,19 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 				{
 					for (int32 TileX = TileBox.XMin; TileX <= TileBox.XMax; ++TileX)
 					{
-						if (IsInActiveSet(FIntPoint(TileX, TileY)) == false)
+						const FIntPoint TileCoord(TileX, TileY);
+						if (IsInActiveSet(TileCoord) == false)
 						{
+							// Track frozen existing tiles that will need rebuilding when an invoker arrives.
+							if (bPreserveExistingTiles
+								&& ExistingTileSet.Contains(TileCoord)
+								&& (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry)
+									|| DirtyArea.HasFlag(ENavigationDirtyFlag::DynamicModifier)
+									|| DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds)))
+							{
+								DeferredDirtyTileSet.Add(TileCoord);
+							}
+
 							UE_SUPPRESS(LogNavigation, VeryVerbose,
 							{
 								const FBox TileBounds = FRecastTileGenerator::CalculateTileBounds(TileX, TileY, RcNavMeshOrigin, TotalNavBounds, TileSizeInWorldUnits);
@@ -6842,6 +7943,16 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 							Element.DirtyAreas.Add(AdjustedAreaBounds);
 						}
 						PendingTilesMarked++;
+
+						// Baseline priority (1.0) for geometry/modifier dirties; max-merge so invoker-driven values (typically 10-40) win.
+						if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+						{
+							constexpr float DirtyBaseBuildPriority = UE::NavMesh::Private::DirtyBaseBuildPriority;
+							if (GetTileBuildPriority(Element.Coord) < DirtyBaseBuildPriority)
+							{
+								SetTileBuildPriority(Element.Coord, DirtyBaseBuildPriority);
+							}
+						}
 			
 						FPendingTileElement* ExistingElement = DirtyTiles.Find(Element);
 						if (ExistingElement)
@@ -6991,6 +8102,7 @@ void FRecastNavMeshGenerator::SortPendingBuildTiles()
 	
 	if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortWithSeedLocations)
 	{
+		// 2D distance to nearest seed (player pawn, or navmesh origin if none). Closer first.
 		UWorld* CurWorld = GetWorld();
 		if (CurWorld == nullptr)
 		{
@@ -7027,7 +8139,7 @@ void FRecastNavMeshGenerator::SortPendingBuildTiles()
 	}
 	else if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByPriority)
 	{
-		// Highest priority should be at the end of the list
+		// ENavigationInvokerPriority from source invoker (bump applied in ReAddTiles for nearby tiles). Highest at back.
 		PendingDirtyTiles.Sort([](const FPendingTileElement& A, const FPendingTileElement& B){ return A.SortingPriority < B.SortingPriority; });
 
 		UE_SUPPRESS(LogNavigation, VeryVerbose,
@@ -7042,6 +8154,75 @@ void FRecastNavMeshGenerator::SortPendingBuildTiles()
 			}
 		});
 	}
+	else if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+	{
+		const int32 NumPending = PendingDirtyTiles.Num();
+		const int64 ConsumeBatchSize = FMath::Max<int64>(MaxTileGeneratorTasks, 1);
+
+		// Only the back-K need to be sorted (consumer pops MaxTileGeneratorTasks per call). std::partial_sort with reverse
+		// iterators puts the sorted region at the BACK. Below 2*K, full Sort is simpler and the cost difference is noise.
+		if (NumPending > ConsumeBatchSize * 2)
+		{
+			auto GreaterByPriority = [this](const FPendingTileElement& A, const FPendingTileElement& B)
+			{
+				return GetTileBuildPriority(A.Coord) > GetTileBuildPriority(B.Coord);
+			};
+
+			FPendingTileElement* const First = PendingDirtyTiles.GetData();
+			FPendingTileElement* const Last = First + NumPending;
+			// Sort the back-K elements in descending-priority order via reverse iterators: reverse position 0 = physical
+			// Last-1 ends up holding the highest priority, which is exactly where the consumer pops first.
+			std::partial_sort(
+				std::make_reverse_iterator(Last),
+				std::make_reverse_iterator(Last - ConsumeBatchSize),
+				std::make_reverse_iterator(First),
+				GreaterByPriority);
+		}
+		else
+		{
+			// Sort by TileBuildPriorityMap value (highest at back). Missing entries read as 0. The map is pure data;
+			// scheduling lives with the dirty paths (MarkDirtyTiles / ReAddTiles).
+			auto LessByPriority = [this](const FPendingTileElement& A, const FPendingTileElement& B)
+			{
+				return GetTileBuildPriority(A.Coord) < GetTileBuildPriority(B.Coord);
+			};
+			
+			PendingDirtyTiles.Sort(LessByPriority);
+		}
+	}
+}
+
+void FRecastNavMeshGenerator::SetTileBuildPriority(const FIntPoint& Coord, float Priority)
+{
+	check(IsInGameThread());
+	if (!ensureMsgf(FMath::IsFinite(Priority), TEXT("SetTileBuildPriority got non-finite value; rejecting to keep sort comparators well-defined.")))
+	{
+		return;
+	}
+
+	TileBuildPriorityMap.Add(Coord, Priority);
+}
+
+float FRecastNavMeshGenerator::GetTileBuildPriority(const FIntPoint& Coord) const
+{
+	check(IsInGameThread());
+	if (const float* Found = TileBuildPriorityMap.Find(Coord))
+	{
+		return *Found;
+	}
+	return 0.f;
+}
+
+void FRecastNavMeshGenerator::ClearTileBuildPriority(const FIntPoint& Coord)
+{
+	check(IsInGameThread());
+	TileBuildPriorityMap.Remove(Coord);
+}
+
+void FRecastNavMeshGenerator::ClearAllTileBuildPriorities()
+{
+	check(IsInGameThread());
+	TileBuildPriorityMap.Empty();
 }
 
 void FRecastNavMeshGenerator::GetSeedLocations(UWorld& World, TArray<FVector2D>& OutSeedLocations) const
@@ -7166,6 +8347,12 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 			else if (!bGeometryRebuildDisabled)
 			{
 				RemoveLayers(PendingElement.Coord, UpdatedTiles);
+				MarkProgressiveTileProcessed(PendingElement.Coord);
+			}
+			else
+			{
+				// Geometry rebuild disabled: RemoveLayers is skipped, but the tile was still processed.
+				MarkProgressiveTileProcessed(PendingElement.Coord);
 			}
 
 			// Remove submitted element from pending list
@@ -7366,6 +8553,8 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 					{
 						RemoveLayers(TileLocation, UpdatedTiles);
 					}
+
+					MarkProgressiveTileProcessed(TileLocation);
 				}
 
 				MARK_TIMESLICE_SECTION_DEBUG(SyncTimeSlicedData.TimeSliceManager->GetTimeSlicer(), CreateTileGenerator);
@@ -7543,6 +8732,12 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncAndGetUpdatedTi
 		else if (!bGeometryRebuildDisabled)
 		{
 			RemoveLayers(TileLocation, UpdatedTiles);
+			MarkProgressiveTileProcessed(TileLocation);
+		}
+		else
+		{
+			// Geometry rebuild disabled: RemoveLayers is skipped, but the tile was still processed.
+			MarkProgressiveTileProcessed(TileLocation);
 		}
 
 		NumProcessedTasks++;

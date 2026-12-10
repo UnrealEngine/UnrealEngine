@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Experimental/BuildServerInterface.h"
 
@@ -334,14 +335,14 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, bAllowInteractive, OnConnectionComplete = MoveTemp(OnConnectionComplete)]()
 	{
-		TAnsiStringBuilder<256> ResolvedHost;
+		TAnsiStringBuilder<256> PendingResolvedHost;
 		double ResolvedLatency;
 		FHttpHostBuilder HostBuilder;
 		HostBuilder.AddFromString(Settings.GetHost());
-		bool bHostResolvingSucceeded = HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency);
+		bool bHostResolvingSucceeded = HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, PendingResolvedHost, ResolvedLatency);
 		
 		// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
-		EffectiveDomain = ResolvedHost;
+		ResolvedHost = *WriteToString<128>(PendingResolvedHost);
 
 		if (!bHostResolvingSucceeded)
 		{
@@ -384,7 +385,8 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 	}
 	if (ConnectionState.load(std::memory_order_relaxed) != EConnectionState::ConnectionSucceeded)
 	{
-		CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete));
+		CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete),
+			FIoStatus(EIoErrorCode::NotFound, TEXTVIEW("Cannot refresh namespaces and buckets: build service is not connected.")));
 		return;
 	}
 
@@ -404,7 +406,8 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 			if (!Ar)
 			{
 				UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
-				CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete));
+				CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete),
+					FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Missing output file from zen utility when gathering build data: '%ls'"), *OutputFilePath)));
 				return;
 			}
 
@@ -421,7 +424,8 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 				}
 			}
 		}
-		CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete));
+		CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete),
+			bSuccessful ? FIoStatus::Ok : FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("zen utility failed while gathering build data.")));
 	});
 }
 
@@ -432,7 +436,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 	{
 		if (InOnListBuildsComplete)
 		{
-			InOnListBuildsComplete({});
+			InOnListBuildsComplete(FIoStatus(EIoErrorCode::NotFound, TEXTVIEW("Cannot list builds: build service is not connected.")));
 		}
 		return;
 	}
@@ -477,7 +481,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 		{
 			if (InOnListBuildsComplete)
 			{
-				InOnListBuildsComplete({});
+				InOnListBuildsComplete(FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("zen utility failed while gathering build data.")));
 			}
 			return;
 		}
@@ -488,7 +492,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 			UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
 			if (InOnListBuildsComplete)
 			{
-				InOnListBuildsComplete({});
+				InOnListBuildsComplete(FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Missing output file from zen utility when gathering build data: '%ls'"), *OutputFilePath)));
 			}
 			return;
 		}
@@ -505,7 +509,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 					BuildRecords.Emplace(MoveTemp(BuildRecord));
 				}
 			}
-			InOnListBuildsComplete(MoveTemp(BuildRecords));
+			InOnListBuildsComplete(FListBuildsResult{ MoveTemp(BuildRecords) });
 		}
 	});
 }
@@ -517,7 +521,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 	{
 		if (InOnListBuildsComplete)
 		{
-			InOnListBuildsComplete({});
+			InOnListBuildsComplete(FIoStatus(EIoErrorCode::NotFound, TEXTVIEW("Cannot list builds: build service is not connected.")));
 		}
 		return;
 	}
@@ -561,7 +565,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 		{
 			if (InOnListBuildsComplete)
 			{
-				InOnListBuildsComplete({});
+				InOnListBuildsComplete(FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("zen utility failed while gathering build data.")));
 			}
 			return;
 		}
@@ -572,7 +576,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 			UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
 			if (InOnListBuildsComplete)
 			{
-				InOnListBuildsComplete({});
+				InOnListBuildsComplete(FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Missing output file from zen utility when gathering build data: '%ls'"), *OutputFilePath)));
 			}
 			return;
 		}
@@ -589,7 +593,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 					BuildRecords.Emplace(MoveTemp(BuildRecord));
 				}
 			}
-			InOnListBuildsComplete(MoveTemp(BuildRecords));
+			InOnListBuildsComplete(FListBuildsResult{ MoveTemp(BuildRecords) });
 		}
 	});
 }
@@ -601,7 +605,7 @@ FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Buck
 	{
 		if (InOnListBuildContentsComplete)
 		{
-			InOnListBuildContentsComplete({});
+			InOnListBuildContentsComplete(FIoStatus(EIoErrorCode::NotFound, TEXTVIEW("Cannot list build contents: build service is not connected.")));
 		}
 		return;
 	}
@@ -630,7 +634,7 @@ FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Buck
 		{
 			if (InOnListBuildContentsComplete)
 			{
-				InOnListBuildContentsComplete({});
+				InOnListBuildContentsComplete(FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("zen utility failed while listing build contents.")));
 			}
 			return;
 		}
@@ -641,7 +645,7 @@ FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Buck
 			UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when listing build contents: '%ls'", *OutputFilePath);
 			if (InOnListBuildContentsComplete)
 			{
-				InOnListBuildContentsComplete({});
+				InOnListBuildContentsComplete(FIoStatus(EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Missing output file from zen utility when listing build contents: '%ls'"), *OutputFilePath)));
 			}
 			return;
 		}
@@ -668,7 +672,7 @@ FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Buck
 
 				BuildContents.Add(MoveTemp(PartName), MoveTemp(Part));
 			}
-			InOnListBuildContentsComplete(MoveTemp(BuildContents));
+			InOnListBuildContentsComplete(FListBuildContentsResult{ MoveTemp(BuildContents) });
 		}
 	});
 }
@@ -685,7 +689,6 @@ FBuildServiceInstance::StartBuildTransfer(
 	FString&& DownloadSpecJSONContents,
 	TArray<FString>&& PartIds,
 	TArray<FString>&& PartNames,
-	FStringView HostOverride,
 	EBuildTransferRequestFlags RequestFlags)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
@@ -723,7 +726,6 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	FStringView Namespace,
 	FStringView Bucket,
 	FName TargetPlatformName,
-	FStringView HostOverride,
 	EBuildTransferRequestFlags RequestFlags)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
@@ -1012,10 +1014,10 @@ FBuildServiceInstance::GetConnectionState() const
 	return ConnectionState.load(std::memory_order_relaxed);
 }
 
-FAnsiStringView
+FStringView
 FBuildServiceInstance::GetEffectiveDomain() const
 {
-	return EffectiveDomain;
+	return HostOverride.IsEmpty() ? ResolvedHost : HostOverride;
 }
 
 void
@@ -1034,7 +1036,8 @@ FBuildServiceInstance::Initialize()
 bool
 FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel InteractionLevel)
 {
-	if (GetEffectiveDomain().StartsWith("http://localhost"))
+	FString Host = HostOverride.IsEmpty() ? *ResolvedHost : HostOverride;
+	if (Host.StartsWith(TEXT("http://localhost")))
 	{
 		UE_LOGF(LogBuildServiceInstance, Log, "Skipping authorization for connection to localhost.");
 		return true;
@@ -1071,7 +1074,7 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 	bool bWasInteractiveLogin = false;
 
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::TryGet();
-	if (DesktopPlatform && DesktopPlatform->GetOidcAccessTokenWithRemoteConfig(FPaths::RootDir(), *WriteToString<64>(EffectiveDomain), InteractionLevel, GWarn, AccessTokenString, TokenExpiresAt, bWasInteractiveLogin))
+	if (DesktopPlatform && DesktopPlatform->GetOidcAccessTokenWithRemoteConfig(FPaths::RootDir(), *Host, InteractionLevel, GWarn, AccessTokenString, TokenExpiresAt, bWasInteractiveLogin))
 	{
 		if (bWasInteractiveLogin)
 		{
@@ -1172,8 +1175,24 @@ FBuildServiceInstance::GetAccessToken() const
 FString
 FBuildServiceInstance::AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const
 {
-	return FString::Printf(TEXT("%s --host %hs --access-token \"%s\""),
-			InCommandLineArgs, *EffectiveDomain, *GetAccessToken());
+	FString Result = InCommandLineArgs;
+
+	if (HostOverride.IsEmpty())
+	{
+		Result += FString::Printf(TEXT(" --host \"%s\" --access-token \"%s\""), *ResolvedHost, *GetAccessToken());
+	}
+	else
+	{
+		Result += FString::Printf(TEXT(" --override-host \"%s\" --access-token \"%s\""), *HostOverride, *GetAccessToken());
+	}
+
+	return Result;
+}
+
+void
+FBuildServiceInstance::SetHostOverride(FStringView InHostOverride)
+{
+	HostOverride = InHostOverride;
 }
 
 bool
@@ -1189,6 +1208,25 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FStri
 	}
 
 	FString AbsoluteUtilityPath = FPaths::ConvertRelativePathToFull(ZenUtilityPath);
+
+	// Log the command being run, mirroring the build-download path. The access token
+	// (appended by AddZenUtilityBuildServerArguments) is redacted so it never reaches the log.
+	{
+		FString LoggedCommandLineArgs = CommandLineArgs;
+		const TCHAR* AccessTokenPrefix = TEXT("--access-token \"");
+		const int32 PrefixIndex = LoggedCommandLineArgs.Find(AccessTokenPrefix, ESearchCase::CaseSensitive);
+		if (PrefixIndex != INDEX_NONE)
+		{
+			const int32 ValueStart = PrefixIndex + FCString::Strlen(AccessTokenPrefix);
+			const int32 ValueEnd = LoggedCommandLineArgs.Find(TEXT("\""), ESearchCase::CaseSensitive, ESearchDir::FromStart, ValueStart);
+			if (ValueEnd != INDEX_NONE)
+			{
+				LoggedCommandLineArgs = LoggedCommandLineArgs.Left(ValueStart) + TEXT("<redacted>") + LoggedCommandLineArgs.RightChop(ValueEnd);
+			}
+		}
+		UE_LOGF(LogBuildServiceInstance, Display, "Running: \"%ls\" %ls.", *AbsoluteUtilityPath, *LoggedCommandLineArgs);
+	}
+
 	FMonitoredProcess MonitoredUtilityProcess(AbsoluteUtilityPath, *CommandLineArgs, FPaths::GetPath(AbsoluteUtilityPath), true);
 	if (!MonitoredUtilityProcess.Launch())
 	{
@@ -1266,14 +1304,14 @@ FBuildServiceInstance::InvokeZenUtility(FStringView InCommandLineArgs, FPreZenUt
 }
 
 void
-FBuildServiceInstance::CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete)
+FBuildServiceInstance::CallOnRefreshNamespacesAndBucketsComplete(FOnRefreshNamespacesAndBucketsComplete&& InOnRefreshNamespacesAndBucketsComplete, const FIoStatus& Status)
 {
 	if (InOnRefreshNamespacesAndBucketsComplete)
 	{
-		InOnRefreshNamespacesAndBucketsComplete();
+		InOnRefreshNamespacesAndBucketsComplete(Status);
 	}
 
-	RefreshNamespacesAndBucketsComplete.Broadcast();
+	RefreshNamespacesAndBucketsComplete.Broadcast(Status);
 }
 
 void
@@ -1326,17 +1364,14 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		{
 		case FBuildTransfer::EType::Files:
 			DestinationDirectory = FPaths::ConvertRelativePathToFull(State->Destination);
-			CommandLineBuilder.Append(FString::Printf(TEXT("builds download --log-progress --host %hs --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
-				*EffectiveDomain, *DestinationDirectory, *State->Namespace, *State->Bucket,
+			CommandLineBuilder.Append(FString::Printf(TEXT("builds download --log-progress --%hs \"%s\" --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
+				State->HostOverride.IsEmpty() ? "host" : "override-host",
+				State->HostOverride.IsEmpty() ? *ResolvedHost : *State->HostOverride,
+				*DestinationDirectory, *State->Namespace, *State->Bucket,
 				*WriteToString<64>(State->BuildId),
 				State->IncludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --wildcard \""), State->IncludeFilter, TEXT("\"")),
 				State->ExcludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --exclude-wildcard \""), State->ExcludeFilter, TEXT("\"")),
 				*OidcTokenExecutableFilename));
-
-				if (!State->HostOverride.IsEmpty())
-				{
-					CommandLineBuilder.Appendf(TEXT(" --override-host \"%s\""), *State->HostOverride);
-				}
 
 				if (!State->PartIds.IsEmpty())
 				{
@@ -1475,15 +1510,12 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					InvokeZenUtilitySync(FString::Printf(TEXT("oplog-create --project \"%s\" --oplog \"%s\""),
 						*DestinationProjectId, *DestinationOplogId));
 				}
-				CommandLineBuilder.Append(FString::Printf(TEXT("oplog-import %s %s --builds %hs --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
-					*DestinationProjectId, *DestinationOplogId, *EffectiveDomain,
+				CommandLineBuilder.Append(FString::Printf(TEXT("oplog-import %s %s --%hs \"%s\" --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
+					*DestinationProjectId, *DestinationOplogId,
+					State->HostOverride.IsEmpty() ? "builds" : "builds-override-host",
+					State->HostOverride.IsEmpty() ? *ResolvedHost : *State->HostOverride,
 					*State->Namespace, *State->Bucket,
 					*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename));
-
-				if (!State->HostOverride.IsEmpty())
-				{
-					CommandLineBuilder.Appendf(TEXT(" --builds-override-host \"%s\""), *State->HostOverride);
-				}
 			}
 			break;
 		}

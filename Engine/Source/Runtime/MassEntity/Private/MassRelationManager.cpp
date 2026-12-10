@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassRelationManager.h"
 #include "MassEntityBuilder.h"
@@ -185,7 +186,7 @@ namespace UE::Mass
 		{
 			return {};
 		}
-		if (!ensureMsgf(Subjects.Num(), TEXT("Relation needs a valid Subjects entity")) 
+		if (!ensureMsgf(Subjects.Num(), TEXT("Relation needs a valid Subjects entity"))
 			|| !ensureMsgf(Objects.Num(), TEXT("Relation needs a valid Objects entity"))
 			// we allow number mismatch if there's a single object or subject, then we create 1-to-many relation
 			|| !testableEnsureMsgf(Objects.Num() == Subjects.Num(), TEXT("Relation Objects count need match Subjects")))
@@ -202,7 +203,7 @@ namespace UE::Mass
 			const FMassEntityHandle Subject = Subjects[PairIndex];
 			bool bPairValid = true;
 
-			if (!testableEnsureMsgf(Subject.IsValid(), TEXT("Relation needs a valid Subject entity")) 
+			if (!testableEnsureMsgf(Subject.IsValid(), TEXT("Relation needs a valid Subject entity"))
 				|| !testableEnsureMsgf(Object.IsValid(), TEXT("Relation needs a valid Object entity")))
 			{
 				bPairValid = false;
@@ -281,7 +282,7 @@ namespace UE::Mass
 			? TNotNull<const UScriptStruct*>(RelationData.Traits.RoleTraits[static_cast<int32>(ERelationRole::Object)].Element)
 			: RelationTypeTag;
 
-		if (EntityManager.IsProcessing())
+		if (EntityManager.RequiresDeferredCommands())
 		{
 			TUniquePtr<FMassCommandAddElement> ElementAddingCommand = MakeUnique<FMassCommandAddElement>(SubjectElement);
 
@@ -292,7 +293,7 @@ namespace UE::Mass
 				EntityManager.Defer().PushUniqueCommand(MoveTemp(ElementAddingCommand));
 				ElementAddingCommand = MakeUnique<FMassCommandAddElement>(ObjectElement);
 			}
-			
+
 			ElementAddingCommand->Add(Objects);
 
 			EntityManager.Defer().PushUniqueCommand(MoveTemp(ElementAddingCommand));
@@ -328,7 +329,7 @@ namespace UE::Mass
 				GatherHierarchy(RelationData, Subject, SubSubjects, StartingDepth + 2);
 			}
 
-			if (EntityManager.IsProcessing())
+			if (EntityManager.RequiresDeferredCommands())
 			{
 				for (uint32 Depth = MinDepth; Depth < SubSubjects.Num(); ++Depth)
 				{
@@ -549,7 +550,7 @@ namespace UE::Mass
 			TArray<FMassEntityHandle> Subjects;
 			TArray<FMassEntityHandle> Objects;
 			Subjects.Add(Subject);
-			
+
 			constexpr int32 IterationsLimit = 64;
 			for (int32 SubjectIndex = 0; SubjectIndex < Subjects.Num() && ensure(SubjectIndex < IterationsLimit); ++SubjectIndex)
 			{
@@ -581,7 +582,7 @@ namespace UE::Mass
 			, TEXT("Hierarchical relationships need a valid registered group size. Failed by relationship %s")
 			, *RelationData.Traits.GetFName().ToString());
 
-		TArray<TSubclassOf<UMassRelationObserver>> ObserversToCreate = 
+		TArray<TSubclassOf<UMassRelationObserver>> ObserversToCreate =
 		{
 			RelationTypeTraits.RelationEntityCreationObserverClass.Get()
 			, RelationTypeTraits.RelationEntityDestructionObserverClass.Get()

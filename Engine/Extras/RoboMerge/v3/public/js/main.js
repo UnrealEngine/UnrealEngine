@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 "use strict"
 
 class BotPips {
@@ -34,7 +35,7 @@ function renderBranchList(data) {
 		var comp = a.bot.localeCompare(b.bot);
 		if (comp !== 0)
 			return comp;
-		return a.def.upperName.localeCompare(b.def.upperName);
+		return getDisplayName(a).localeCompare(getDisplayName(b));
 	});
 
 	// Create main div and a list that will serve as our naviagation bar
@@ -207,10 +208,3 @@ function startBot() {
 		}
 	});
 }
-
-const escapeHtml = str => str
-	.replace(/&/g, '&amp;')
-	.replace(/</g, '&lt;')
-	.replace(/>/g, '&gt;')
-	.replace(/"/g, '&quot;')
-	.replace(/'/g, '&#039;');

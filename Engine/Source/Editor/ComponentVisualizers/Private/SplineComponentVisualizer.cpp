@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SplineComponentVisualizer.h"
 #include "CoreMinimal.h"
@@ -436,6 +437,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PDICache.Empty();
 		}
 	});
+
+	// Viewport-settings changes (e.g. spline line thickness) feed cached PDI geometry at build time; dirty every cached spline so the new value rebuilds on the next draw.
+	OnViewportSettingChangedHandle = GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().AddLambda([this](FName /*PropertyName*/)
+	{
+		for (TPair<TWeakObjectPtr<const USplineComponent>, FPDICache>& Entry : PDICache)
+		{
+			Entry.Value.bDirty = true;
+		}
+	});
 }
 
 void FSplineComponentVisualizer::OnRegister()
@@ -683,6 +693,16 @@ FSplineComponentVisualizer::~FSplineComponentVisualizer()
 {
 	FCoreUObjectDelegates::OnObjectTransacted.Remove(OnObjectTransactedHandle);
 	OnObjectTransactedHandle.Reset();
+
+	/**
+	 * During PurgeAllUObjectsOnExit the ULevelEditorViewportSettings CDO is freed in the same GC pass that destroys our owner, so its delegate may already be gone.
+	 * Skip the removal in that case; the CDO and its delegate are being torn down regardless.
+	 */
+	if (!GExitPurge)
+	{
+		GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().Remove(OnViewportSettingChangedHandle);
+	}
+	OnViewportSettingChangedHandle.Reset();
 
 	IModularFeatures::Get().UnregisterModularFeature(ISplineDetailsProvider::GetModularFeatureName(), this);
 	FSplineComponentVisualizerCommands::Unregister();
@@ -3792,6 +3812,8 @@ void FSplineComponentVisualizer::OnSelectPrevNextSplinePoint(bool bNextPoint, bo
 					SelectionState->ClearSelectedTangentHandle();
 					SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplinePoint(SelectionState->GetLastKeyIndexSelected(), ESplineCoordinateSpace::World));
 
+					DirtyPDICache(SplineComp);
+
 					GEditor->RedrawLevelEditingViewports(true);
 				}
 			}
@@ -3826,6 +3848,8 @@ void FSplineComponentVisualizer::SelectSplinePoint(int32 SelectIndex, bool bAddT
 			SelectionState->ClearSelectedTangentHandle();
 			SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplinePoint(SelectionState->GetLastKeyIndexSelected(), ESplineCoordinateSpace::World));
 
+			DirtyPDICache(SplineComp);
+
 			GEditor->RedrawLevelEditingViewports(true);
 		}
 	}
@@ -3857,6 +3881,8 @@ void FSplineComponentVisualizer::OnSelectAllSplinePoints()
 		SelectionState->ClearSelectedSegmentIndex();
 		SelectionState->ClearSelectedTangentHandle();
 		SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplinePoint(SelectionState->GetLastKeyIndexSelected(), ESplineCoordinateSpace::World));
+
+		DirtyPDICache(SplineComp);
 
 		GEditor->RedrawLevelEditingViewports(true);
 	}

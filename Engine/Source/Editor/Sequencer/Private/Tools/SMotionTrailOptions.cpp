@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/SMotionTrailOptions.h"
 
@@ -199,13 +200,17 @@ TArray<TPair<FText, FText>>& UMotionTrailToolOptions::GetTrailStyles()
 		TextToAdd.Value = (LOCTEXT("HeatMapTooltip", "Color shows speed from fast(Red) to slow(Blue)"));
 		TrailStylesText.Add(TextToAdd);
 
+		TextToAdd.Key = (LOCTEXT("TimePosing", "Time Posing"));
+		TextToAdd.Value = (LOCTEXT("TimePosingTooltip", "Color shows the Time Posing weight: Center color in the full-weight band, blending from the timeline background to the Falloff color by weight in the falloff"));
+		TrailStylesText.Add(TextToAdd);
+
 	}
 	return TrailStylesText;
 }
 
 void UMotionTrailToolOptions::SetTrailStyle(int32 Index)
 {
-	if (Index >= 0 && Index < 4)
+	if (Index >= 0 && Index < GetTrailStyles().Num() && IsTrailStyleAvailable((EMotionTrailTrailStyle)(uint8)(Index)))
 	{
 		TrailStyle = (EMotionTrailTrailStyle)(uint8)(Index);
 		FPropertyChangedEvent Event(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, TrailStyle)));
@@ -216,6 +221,15 @@ void UMotionTrailToolOptions::SetTrailStyle(int32 Index)
 int32 UMotionTrailToolOptions::GetTrailStyleIndex() const
 {
 	return (int32)TrailStyle;
+}
+
+bool UMotionTrailToolOptions::IsTrailStyleAvailable(EMotionTrailTrailStyle InStyle) const
+{
+	if (IsTrailStyleAvailableDelegate.IsBound())
+	{
+		return IsTrailStyleAvailableDelegate.Execute(InStyle);
+	}
+	return InStyle != EMotionTrailTrailStyle::TimePosing;
 }
 
 

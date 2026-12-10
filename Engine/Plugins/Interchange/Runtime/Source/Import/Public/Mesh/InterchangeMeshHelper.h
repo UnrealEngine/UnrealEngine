@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@
 class UBodySetup;
 class UInterchangeBaseNodeContainer;
 class UInterchangeSceneNode;
+class UInterchangeTransformNode;
 class UInterchangeMeshFactoryNode;
 class UInterchangeStaticMeshFactoryNode;
 class UInterchangeStaticMeshLodDataNode;
@@ -103,15 +105,27 @@ namespace UE::Interchange::Private::MeshHelper
 		PolygonGroupMap& RemapPolygonGroup
 	);
 
+	/** Attempts to polygonize a triangulated mesh, based on the existence of the "PolygonAssociation" int32 attribute.
+	 *  If the attribute exists and is of the correct type, then SourceMesh is copied into TargetMesh and polygonized.
+	 *  If not, TargetMesh remains as-is and this function returns bool.
+	 *  This function also tries to retain any existing polygon attributes, that existed before polygonizing, since
+	 *  FMeshDescription::PolygonizeMesh obliterates any existing polygon attributes.
+	 */
+	INTERCHANGEIMPORT_API bool PolygonizeMesh(
+		const FMeshDescription& SourceMesh,
+		FMeshDescription& TargetMesh
+		);
+
 	/* return the result of the global transform with the geometric and pivot transform of the scene node. */
 	INTERCHANGEIMPORT_API void AddSceneNodeGeometricAndPivotToGlobalTransform(FTransform& GlobalTransform, const UInterchangeSceneNode* SceneNode, const bool bBakeMeshes, const bool bBakePivotMeshes);
 
-	/**
-	* In case the input SceneNode is a JointNode we are going to calculate the SkeletonTransform of the given Node (for bBakeMeshes=false).
-	* RootJointParentUidAndGlobalInverseMatrixOptional - Specifically used for SkeletalMesh's transform generations.
-	* bProcessingSkeletalMesh - Changes transform generation behavior for Non Joint SceneNode transforms 
-	* 							(we always bake to RootJoint or SceneRoot for SkinnedMeshes).
-	*/
+	/** Returns the global transform of SceneNode combined with its geometric and pivot offsets (depending on bBakeMeshes and bBakePivotMeshes). */
+	INTERCHANGEIMPORT_API FTransform GetCompleteSceneNodeTransform(
+		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode,
+		const bool bBakeMeshes, const bool bBakePivotMeshes,
+		const FTransform& GlobalOffsetTransform);
+
+	UE_DEPRECATED(5.9, "Use GetCompleteSceneNodeTransform(...) function instead")
 	INTERCHANGEIMPORT_API FTransform CalculateCompleteSceneNodeTransform(
 		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode,
 		const bool bBakeMeshes, const bool bBakePivotMeshes,

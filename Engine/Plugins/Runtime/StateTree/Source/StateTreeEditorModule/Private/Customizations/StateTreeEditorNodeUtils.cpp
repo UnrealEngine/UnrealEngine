@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "StateTreeEditorNodeUtils.h"
+#include "Customizations/StateTreeEditorNodeUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
@@ -33,13 +34,27 @@ EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const TSharedPtr<IP
 {
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructProperty))
 	{
-		if (const FStateTreeConditionBase* ConditionBase = Node->GetNode().GetPtr<FStateTreeConditionBase>())
-		{
-			return ConditionBase->EvaluationMode;
-		}
+		return GetConditionEvaluationMode(*Node);
 	}
 	// Evaluate as default value
 	return EStateTreeConditionEvaluationMode::Evaluated;
+}
+
+EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const FStateTreeEditorNode& EditorNode)
+{
+	if (const FStateTreeConditionBase* ConditionBase = EditorNode.GetNode().GetPtr<FStateTreeConditionBase>())
+	{
+		return ConditionBase->EvaluationMode;
+	}
+	return EStateTreeConditionEvaluationMode::Evaluated;
+}
+
+void SetConditionEvaluationMode(FStateTreeEditorNode& EditorNode, const EStateTreeConditionEvaluationMode EvaluationMode)
+{
+	if (FStateTreeConditionBase* ConditionBase = EditorNode.GetNode().GetPtr<FStateTreeConditionBase>())
+	{
+		ConditionBase->EvaluationMode = EvaluationMode;
+	}
 }
 
 bool IsTaskDisabled(const TSharedPtr<IPropertyHandle>& StructProperty)
@@ -59,6 +74,14 @@ bool IsTaskEnabled(const FStateTreeEditorNode& EditorNode)
 		return TaskBase->bTaskEnabled;
 	}
 	return false;
+}
+
+void SetTaskEnabled(FStateTreeEditorNode& EditorNode, const bool bEnabled)
+{
+	if (FStateTreeTaskBase* TaskBase = EditorNode.GetNode().GetPtr<FStateTreeTaskBase>())
+	{
+		TaskBase->bTaskEnabled = bEnabled;
+	}
 }
 
 bool IsTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
@@ -107,6 +130,11 @@ bool CanEditTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
 		return TaskBase->bCanEditConsideredForCompletion;
 	}
 	return false;
+}
+
+bool CanSetTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
+{
+	return IsTaskEnabled(EditorNode) && CanEditTaskConsideredForCompletion(EditorNode);
 }
 
 void ModifyNodeInTransaction(const FText& Description, const TSharedPtr<IPropertyHandle>& StructProperty, TFunctionRef<void(const TSharedPtr<IPropertyHandle>&)> Func)
@@ -633,25 +661,6 @@ void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject
 	EditorNode.ReallocInstanceData(&InstanceOuter);
 
 	RetainProperties(OldEditorNode, EditorNode);
-
-	// Ensure that the instanced objects on the nodes are correctly copied over (deep copy)
-	UE::StateTreeEditor::EditorNodeUtils::InstantiateStructSubobjects(InstanceOuter, EditorNode.Node);
-	if (EditorNode.InstanceObject)
-	{
-		EditorNode.InstanceObject = DuplicateObject(EditorNode.InstanceObject, &InstanceOuter);
-	}
-	else
-	{
-		UE::StateTreeEditor::EditorNodeUtils::InstantiateStructSubobjects(InstanceOuter, EditorNode.Instance);
-	}
-	if (EditorNode.ExecutionRuntimeDataObject)
-	{
-		EditorNode.ExecutionRuntimeDataObject = DuplicateObject(EditorNode.ExecutionRuntimeDataObject, &InstanceOuter);
-	}
-	else
-	{
-		UE::StateTreeEditor::EditorNodeUtils::InstantiateStructSubobjects(InstanceOuter, EditorNode.ExecutionRuntimeData);
-	}
 }
 
 void OnArrayNodePicked(const UStruct* InStruct, TSharedPtr<SComboButton> PickerCombo, TSharedPtr<IPropertyHandle> ArrayPropertyHandle, TSharedRef<IPropertyUtilities> PropUtils)

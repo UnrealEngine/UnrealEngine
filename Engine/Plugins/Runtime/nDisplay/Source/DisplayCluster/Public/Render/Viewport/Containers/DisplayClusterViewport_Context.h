@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -182,6 +183,14 @@ public:
 		float SqueezeFactor = 1.f;
 
 	} DepthOfField;
+
+	// Horizontal scale (projection M00) of the ViewPoint's frame when nDisplay's bloom replaces the engine's on this
+	// context, which sizes it the same in every viewport; 0 when the engine's bloom is kept. See FDisplayClusterBloom.
+	float BloomLensProjectionM00 = 0.f;
+
+	// The map this context's bloom reads its wide stages from: NAME_None for the Stage Settings ViewPoint's, or an ICVFX
+	// camera's name for the map at that camera's eye (its inner frustum and tiles).
+	FName BloomMapName;
 
 	// GPU index for this context render target
 	int32 GPUIndex = INDEX_NONE;

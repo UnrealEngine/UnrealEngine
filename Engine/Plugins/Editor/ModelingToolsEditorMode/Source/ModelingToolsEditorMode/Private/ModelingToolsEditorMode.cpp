@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelingToolsEditorMode.h"
 #include "Components/StaticMeshComponent.h"
@@ -22,6 +23,8 @@
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
 #include "EngineAnalytics.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
+#include "Selection/DynamicMeshElementSelectionMechanicContextObject.h"
+#include "Selection/DynamicMeshElementSelectionUserSettings.h"
 #include "Snapping/ModelingSceneSnappingManager.h"
 #include "Scene/LevelObjectsObserver.h"
 #include "UnrealEdGlobals.h" // GUnrealEd
@@ -387,6 +390,12 @@ void UModelingToolsEditorMode::Enter()
 	if (ensure(Toolkit.IsValid()))
 	{
 		((FModelingToolsEditorModeToolkit*)Toolkit.Get())->BindGizmoNumericalUI();
+	}
+
+	UDynamicMeshElementSelectionMechanicContextObject::Register(GetInteractiveToolsContext());
+	if (ensure(Toolkit.IsValid()))
+	{
+		StaticCastSharedPtr<FModelingToolsEditorModeToolkit>(Toolkit)->BindElementSelectionOverlay();
 	}
 	
 	// register snapping manager
@@ -973,7 +982,8 @@ void UModelingToolsEditorMode::Enter()
 		ToggleFromGeometryAction( EModelingSelectionInteraction_LocalFrameMode::FromObject));
 
 	// Colors initialized here any time Modeling mode is entered
-	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor, ModelingEditorSettings->GeometrySoftSelectedColor);
+	const UE::Geometry::FGeometrySelectionVisualizerStyle SelectionStyle = GetDefault<UDynamicMeshElementSelectionUserSettings>()->GetVisualizerStyle();
+	SelectionManager->SetSelectionColors(SelectionStyle.Unselected, SelectionStyle.HoverOverSelected, SelectionStyle.HoverOverUnselected, SelectionStyle.Selected, SelectionStyle.SoftSelected);
 
 	// this function registers and tracks an active UGeometrySelectionEditCommand and it's associated UICommand
 	auto RegisterSelectionCommand = [this, &CommandList](UGeometrySelectionEditCommand* Command, TSharedPtr<FUICommandInfo> UICommand, bool bAlwaysVisible)
@@ -1251,7 +1261,6 @@ void UModelingToolsEditorMode::Enter()
 		// Ensures selections are cleaned up to avoid crashing with editing level instances
 		if (SelectionManager)
 		{
-			SelectionManager->DisconnectPreviewGeometry();
 			SelectionManager->ClearSelection();
 			SelectionManager->ClearActiveTargets();
 		}
@@ -1402,6 +1411,7 @@ void UModelingToolsEditorMode::Exit()
 	}
 
 	UModelingToolsHostCustomizationAPI::Deregister(GetInteractiveToolsContext());
+	UDynamicMeshElementSelectionMechanicContextObject::Deregister(GetInteractiveToolsContext());
 
 	// TODO: cannot deregister currently because if another mode is also registering, its Enter()
 	// will be called before our Exit()
@@ -1444,7 +1454,6 @@ void UModelingToolsEditorMode::OnEditorClosed()
 
 	if (SelectionManager != nullptr)
 	{
-		SelectionManager->DisconnectPreviewGeometry();
 		SelectionManager->ClearSelection();
 		SelectionManager->ClearActiveTargets();
 	}
@@ -1747,8 +1756,7 @@ void UModelingToolsEditorMode::OnToolsContextRender(IToolsContextRenderAPI* Rend
 
 	if (GetSelectionManager())
 	{
-		// currently relying on debug rendering to visualize selections
-		GetSelectionManager()->DebugRender(RenderAPI);
+		GetSelectionManager()->Render(RenderAPI);
 	}
 }
 
@@ -2365,4 +2373,3 @@ void UModelingToolsEditorMode::ConfigureRealTimeViewportsOverride(bool bEnable)
 
 
 #undef LOCTEXT_NAMESPACE
-

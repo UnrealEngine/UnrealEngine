@@ -1,16 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CQTest.h"
 
+#include "HAL/PlatformTime.h"
 #include "Misc/Guid.h"
+#include "TmvMediaTestFrameProducer.h"
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/ITmvMediaTranscodeJobRunner.h"
+#include "Transcoder/TmvMediaFrameConverter.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeJobRunner.h"
 #include "Transcoder/TmvMediaTranscodeStage.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::TmvMedia::Tests
 {
@@ -52,6 +57,18 @@ namespace UE::TmvMedia::Tests
 		Job->JobName = InName;
 		Job->SetId(FGuid::NewGuid());
 		DetachJobFromGlobalManager(Job);
+		return Job;
+	}
+
+	/** Build a job whose producer can simulate frames in flight, so that a stop request leaves it stopping. */
+	static UTmvMediaTranscodeJob* MakeJobWithTestProducer(const TCHAR* InName, UTmvMediaTestFrameProducer*& OutProducer)
+	{
+		UTmvMediaTranscodeJob* Job = NewObject<UTmvMediaTranscodeJob>();
+		Job->JobName = InName;
+		Job->SetId(FGuid::NewGuid());
+		DetachJobFromGlobalManager(Job);
+		OutProducer = NewObject<UTmvMediaTestFrameProducer>(Job);
+		Job->AddStage(OutProducer);
 		return Job;
 	}
 } // namespace UE::TmvMedia::Tests
@@ -152,6 +169,32 @@ TEST_CLASS(FTmvMediaTranscodeJobRunnerTests, "System.Plugins.TmvMedia.TranscodeJ
 		ASSERT_THAT(AreEqual(0, OnAllJobsFinishedCount));
 	}
 
+	TEST_METHOD(CancelAll_ActiveJobWithFramesInFlightFinishesOnceTheyAreDone)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Active = MakeJobWithTestProducer(TEXT("Runner.Test.Draining"), Producer);
+		UTmvMediaTranscodeJob* Pending = MakeRunnableJob(TEXT("Pending"));
+		Runner->EnqueueJob(Active);
+		Runner->EnqueueJob(Pending);
+		Producer->bFramesInFlight = true;
+
+		Runner->CancelAll();
+
+		// The pending job is finished at once; the active one stays, stopping, and the pending one never starts.
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+		ASSERT_THAT(IsFalse(Runner->IsJobActiveOrPending(Pending->GetId())));
+		ASSERT_THAT(IsTrue(Runner->IsJobActiveOrPending(Active->GetId())));
+
+		Producer->bFramesInFlight = false;
+		Runner->Tick(0.0f);
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(1, OnJobStartedCount));
+		ASSERT_THAT(AreEqual(2, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
+	}
+
 	// -----------------------------------------------------------------------
 	// CancelJob (by FGuid)
 	// -----------------------------------------------------------------------
@@ -182,9 +225,8 @@ TEST_CLASS(FTmvMediaTranscodeJobRunnerTests, "System.Plugins.TmvMedia.TranscodeJ
 
 		Runner->CancelJob(Job->GetId());
 
-		// CancelJob's active path is symmetric with CancelAll and with the pending branch:
-		// the job is RequestStop'd, finalized, and OnJobFinished broadcast synchronously.
-		// IsJobActiveOrPending returns false on return without needing a follow-up Tick().
+		// A job with nothing in flight stops at once, so it is finalized and OnJobFinished broadcast
+		// synchronously: IsJobActiveOrPending returns false on return without needing a follow-up Tick().
 		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
 		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
 		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
@@ -208,6 +250,460 @@ TEST_CLASS(FTmvMediaTranscodeJobRunnerTests, "System.Plugins.TmvMedia.TranscodeJ
 		ASSERT_THAT(AreEqual(2, OnJobStartedCount));
 		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
 		ASSERT_THAT(AreEqual(0, OnAllJobsFinishedCount));
+	}
+
+	TEST_METHOD(CancelJob_ActiveJobWithFramesInFlightFinishesOnceTheyAreDone)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Job = MakeJobWithTestProducer(TEXT("Runner.Test.FramesInFlight"), Producer);
+		UTmvMediaFrameConverter* Converter = NewObject<UTmvMediaFrameConverter>(Job);
+		Job->AddStage(Converter);
+		const FGuid JobId = Job->GetId();
+		const TWeakObjectPtr<UTmvMediaTranscodeJob> WeakJob(Job);
+
+		Runner->EnqueueJob(Job);
+		Producer->bFramesInFlight = true;
+		Runner->CancelJob(JobId);
+
+		// The job stays active, stopping, until the frames in flight are done: it isn't finished yet, the stage after the
+		// producer keeps running, and the job stays alive through a garbage collection.
+		ASSERT_THAT(IsTrue(Runner->IsJobActiveOrPending(JobId)));
+		ASSERT_THAT(IsTrue(Job->JobStatus.load() == ETmvMediaTranscodeJobStatus::Stopping));
+		ASSERT_THAT(AreEqual(0, OnJobFinishedCount));
+		ASSERT_THAT(IsTrue(Producer->GetStageStatus() == ETmvMediaTranscodeStageStatus::Stopping));
+		ASSERT_THAT(IsTrue(Converter->GetStageStatus() != ETmvMediaTranscodeStageStatus::Stopped));
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		ASSERT_THAT(IsTrue(WeakJob.IsValid()));
+
+		// Cancelling it again changes nothing.
+		Runner->CancelJob(JobId);
+		ASSERT_THAT(AreEqual(0, OnJobFinishedCount));
+
+		Producer->bFramesInFlight = false;
+		Runner->Tick(0.0f);
+
+		ASSERT_THAT(IsTrue(Converter->GetStageStatus() == ETmvMediaTranscodeStageStatus::Stopped));
+		ASSERT_THAT(IsTrue(Job->IsCompleted()));
+		ASSERT_THAT(IsFalse(Runner->IsJobActiveOrPending(JobId)));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
+		ASSERT_THAT(IsFalse(Runner->IsTickable()));
+	}
+
+	TEST_METHOD(CancelJob_StartsTheNextJobOnceTheCancelledOneStops)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Active = MakeJobWithTestProducer(TEXT("Runner.Test.Draining"), Producer);
+		UTmvMediaTranscodeJob* Next = MakeRunnableJob(TEXT("Next"));
+
+		Runner->EnqueueJob(Active);
+		Runner->EnqueueJob(Next);
+		Producer->bFramesInFlight = true;
+		Runner->CancelJob(Active->GetId());
+
+		// The cancelled job may still hold the output the next one opens (a retry of the same item): the next one waits.
+		ASSERT_THAT(AreEqual(1, OnJobStartedCount));
+		ASSERT_THAT(IsTrue(Runner->IsJobActiveOrPending(Next->GetId())));
+		Runner->Tick(0.0f);
+		ASSERT_THAT(AreEqual(1, OnJobStartedCount));
+
+		Producer->bFramesInFlight = false;
+		Runner->Tick(0.0f);
+		ASSERT_THAT(IsFalse(Runner->IsJobActiveOrPending(Active->GetId())));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(2, OnJobStartedCount));
+		ASSERT_THAT(AreEqual(0, OnAllJobsFinishedCount));
+	}
+
+	TEST_METHOD(CancelJob_AllJobsFinishedOnceTheCancelledJobStops)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Active = MakeJobWithTestProducer(TEXT("Runner.Test.Draining"), Producer);
+		UTmvMediaTranscodeJob* Pending = MakeRunnableJob(TEXT("Pending"));
+
+		Runner->EnqueueJob(Active);
+		Runner->EnqueueJob(Pending);
+		Producer->bFramesInFlight = true;
+		Runner->CancelJob(Active->GetId());
+		Runner->CancelJob(Pending->GetId());
+
+		// Nothing is queued, but the cancelled job is still finishing its frames: the runner isn't idle yet.
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(0, OnAllJobsFinishedCount));
+
+		Producer->bFramesInFlight = false;
+		Runner->Tick(0.0f);
+		ASSERT_THAT(AreEqual(2, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
+		Runner->Tick(0.0f);
+		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
+	}
+
+	TEST_METHOD(CancelAll_ListenerOfTheStopCancellingTheJobFinishesItOnce)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTranscodeJob* Job = MakeRunnableJob();
+		const FGuid JobId = Job->GetId();
+		Runner->EnqueueJob(Job);
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Job->GetOnTranscodeJobFinished().AddLambda([RunnerPtr, JobId](UTmvMediaTranscodeJob*) { RunnerPtr->CancelJob(JobId); });
+
+		// The job stops at once, and its stop calls the listener, which finishes it from inside CancelAll.
+		Runner->CancelAll();
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+	}
+
+	TEST_METHOD(CancelAll_StartsAJobAListenerQueuedMeanwhile)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTranscodeJob* Active = MakeRunnableJob(TEXT("Active"));
+		UTmvMediaTranscodeJob* Pending = MakeRunnableJob(TEXT("Pending"));
+		UTmvMediaTranscodeJob* Retry = MakeRunnableJob(TEXT("Retry"));
+		Runner->EnqueueJob(Active);
+		Runner->EnqueueJob(Pending);
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Runner->GetOnJobFinished().AddLambda([RunnerPtr, Pending, Retry](UTmvMediaTranscodeJob* InJob)
+		{
+			if (InJob == Pending)
+			{
+				RunnerPtr->EnqueueJob(Retry);
+			}
+		});
+
+		// Pending's listener queues Retry while Active is still running; Active then stops at once: Retry must start, not
+		// wait behind a runner with no active job, which isn't ticked.
+		Runner->CancelAll();
+
+		ASSERT_THAT(IsTrue(Runner->IsJobActiveOrPending(Retry->GetId())));
+		ASSERT_THAT(AreEqual(2, OnJobStartedCount));
+		ASSERT_THAT(IsTrue(Runner->IsTickable()));
+	}
+
+	TEST_METHOD(Tick_ListenerOfTheStopCancellingTheJobFinishesItOnce)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTranscodeJob* Job = MakeRunnableJob();
+		const FGuid JobId = Job->GetId();
+		Runner->EnqueueJob(Job);
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Job->GetOnTranscodeJobFinished().AddLambda([RunnerPtr, JobId](UTmvMediaTranscodeJob*) { RunnerPtr->CancelJob(JobId); });
+
+		// The job completes while it ticks, and its stop calls the listener, which finishes it from inside Tick.
+		Job->GetStage<UTmvMediaFrameProducer>()->SetStageStatus(ETmvMediaTranscodeStageStatus::Stopped, Job);
+		Runner->Tick(0.0f);
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
+	}
+
+	TEST_METHOD(CancelAll_LeavesAReplacementAListenerStartedMeanwhile)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTranscodeJob* Active = MakeRunnableJob(TEXT("Active"));
+		UTmvMediaTranscodeJob* Pending = MakeRunnableJob(TEXT("Pending"));
+		UTmvMediaTranscodeJob* Retry = MakeRunnableJob(TEXT("Retry"));
+		const FGuid ActiveId = Active->GetId();
+		Runner->EnqueueJob(Active);
+		Runner->EnqueueJob(Pending);
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Runner->GetOnJobFinished().AddLambda([RunnerPtr, Pending, Retry, ActiveId](UTmvMediaTranscodeJob* InJob)
+		{
+			if (InJob == Pending)
+			{
+				RunnerPtr->CancelJob(ActiveId);
+				RunnerPtr->EnqueueJob(Retry);
+			}
+		});
+
+		// Pending's listener cancels Active, which stops at once, and starts Retry: CancelAll cancels the jobs it was
+		// called for, not Retry.
+		Runner->CancelAll();
+
+		ASSERT_THAT(IsTrue(Runner->IsJobActiveOrPending(Retry->GetId())));
+		ASSERT_THAT(IsTrue(Retry->IsRunning()));
+		ASSERT_THAT(AreEqual(2, OnJobStartedCount));
+	}
+
+	TEST_METHOD(CancelAll_AllJobsFinishedAfterEveryCancelledJobHasFinished)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTranscodeJob* Active = MakeRunnableJob(TEXT("Active"));
+		UTmvMediaTranscodeJob* First = MakeRunnableJob(TEXT("First"));
+		UTmvMediaTranscodeJob* Second = MakeRunnableJob(TEXT("Second"));
+		const FGuid ActiveId = Active->GetId();
+		Runner->EnqueueJob(Active);
+		Runner->EnqueueJob(First);
+		Runner->EnqueueJob(Second);
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Runner->GetOnJobFinished().AddLambda([RunnerPtr, First, ActiveId](UTmvMediaTranscodeJob* InJob)
+		{
+			if (InJob == First)
+			{
+				RunnerPtr->CancelJob(ActiveId);
+			}
+		});
+		TSharedRef<int32> JobsFinishedAtAllJobsFinished = MakeShared<int32>(-1);
+		Runner->GetOnAllJobsFinished().AddLambda([this, JobsFinishedAtAllJobsFinished]() { *JobsFinishedAtAllJobsFinished = OnJobFinishedCount; });
+
+		// First's listener cancels Active, which stops at once, while CancelAll has yet to finish Second.
+		Runner->CancelAll();
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(3, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
+		ASSERT_THAT(AreEqual(3, *JobsFinishedAtAllJobsFinished));
+	}
+
+	TEST_METHOD(Tick_AllJobsFinishedOnceWhenAListenerCancelsTheJobItQueued)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTranscodeJob* Job = MakeRunnableJob(TEXT("Job"));
+		UTmvMediaTranscodeJob* Retry = MakeRunnableJob(TEXT("Retry"));
+		Runner->EnqueueJob(Job);
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Runner->GetOnJobFinished().AddLambda([RunnerPtr, Job, Retry](UTmvMediaTranscodeJob* InJob)
+		{
+			if (InJob == Job)
+			{
+				RunnerPtr->EnqueueJob(Retry);
+				RunnerPtr->CancelJob(Retry->GetId());
+			}
+		});
+
+		// Job completes; its listener queues Retry, which starts, and cancels it, which stops it at once.
+		Job->GetStage<UTmvMediaFrameProducer>()->SetStageStatus(ETmvMediaTranscodeStageStatus::Stopped, Job);
+		Runner->Tick(0.0f);
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(2, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
+	}
+
+	TEST_METHOD(WaitForJobsToStop_ReturnsOnceTheCancelledJobHasStopped)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Job = MakeJobWithTestProducer(TEXT("Job"), Producer);
+		Runner->EnqueueJob(Job);
+		Producer->bFramesInFlight = true;
+		Runner->CancelAll();
+		ASSERT_THAT(IsTrue(Runner->HasActiveOrPendingJobs()));
+
+		// The frames in flight are done: the next tick of the wait finishes the job.
+		Producer->bFramesInFlight = false;
+		ASSERT_THAT(IsTrue(Runner->WaitForJobsToStop(10.0)));
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+	}
+
+	TEST_METHOD(WaitForJobsToStop_GivesUpOnAJobThatDoesNotStop)
+	{
+		using namespace UE::TmvMedia::Tests;
+		this->Assert.ExpectError(TEXT("did not stop within"));
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Job = MakeJobWithTestProducer(TEXT("Job"), Producer);
+		Runner->EnqueueJob(Job);
+		Producer->bFramesInFlight = true;
+		Runner->CancelAll();
+
+		// A frame that never finishes, as one blocked on the file system: the wait returns at its deadline.
+		const double StartTime = FPlatformTime::Seconds();
+		ASSERT_THAT(IsFalse(Runner->WaitForJobsToStop(0.2)));
+		ASSERT_THAT(IsTrue(FPlatformTime::Seconds() - StartTime < 5.0));
+		ASSERT_THAT(IsTrue(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(0, OnJobFinishedCount));
+
+		// Once its frames are done, the job still finishes normally.
+		Producer->bFramesInFlight = false;
+		Runner->Tick(0.0f);
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+	}
+
+	TEST_METHOD(OnPreStart_CancellingItsJobDoesNotStartIt)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTranscodeJob* Job = MakeRunnableJob();
+		const FGuid JobId = Job->GetId();
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		FTmvMediaTranscodeJobRunOptions Options;
+		Options.OnPreStart.BindLambda([RunnerPtr, JobId](UTmvMediaTranscodeJob*) { RunnerPtr->CancelJob(JobId); });
+
+		Runner->EnqueueJob(Job, Options);
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(IsFalse(Job->IsRunning()));
+		ASSERT_THAT(IsTrue(Job->StopReason == ETmvMediaTranscodeJobStopReason::Cancelled));
+		ASSERT_THAT(AreEqual(0, OnJobStartedCount));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+	}
+
+	TEST_METHOD(Start_ListenerCancellingTheJobStopsStartingItsStages)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Job = MakeJobWithTestProducer(TEXT("Job"), Producer);
+		UTmvMediaFrameConverter* Converter = NewObject<UTmvMediaFrameConverter>(Job);
+		Job->AddStage(Converter);
+		const FGuid JobId = Job->GetId();
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		TSharedRef<bool> bProducerStarted = MakeShared<bool>(false);
+		Job->GetOnTranscodeJobEvent().AddLambda([RunnerPtr, JobId, Converter, Producer, bProducerStarted](UTmvMediaTranscodeJob*, ETmvMediaTranscodeJobEvent InEvent, UTmvMediaTranscodeStage* InStage)
+		{
+			if (InEvent == ETmvMediaTranscodeJobEvent::StageStarted)
+			{
+				*bProducerStarted |= InStage == Producer;
+				if (InStage == Converter)
+				{
+					RunnerPtr->CancelJob(JobId);
+				}
+			}
+		});
+
+		// The converter starts first and its listener cancels the job: the producer, started last, isn't started.
+		Runner->EnqueueJob(Job);
+		for (int32 Tick = 0; Tick < 10 && Runner->HasActiveOrPendingJobs(); ++Tick)
+		{
+			Runner->Tick(0.0f);
+		}
+
+		ASSERT_THAT(IsFalse(*bProducerStarted));
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(0, OnJobStartedCount));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+	}
+
+	TEST_METHOD(Start_ListenerCancellingTheJobLeavesItActiveUntilItHasStopped)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Job = MakeJobWithTestProducer(TEXT("Job"), Producer);
+		const FGuid JobId = Job->GetId();
+		Producer->bFramesInFlight = true;
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Job->GetOnTranscodeJobEvent().AddLambda([RunnerPtr, JobId](UTmvMediaTranscodeJob*, ETmvMediaTranscodeJobEvent InEvent, UTmvMediaTranscodeStage*)
+		{
+			if (InEvent == ETmvMediaTranscodeJobEvent::StageStarted)
+			{
+				RunnerPtr->CancelJob(JobId);
+			}
+		});
+
+		// The producer starting calls the listener, which cancels the job while it starts, with frames in flight.
+		Runner->EnqueueJob(Job);
+		ASSERT_THAT(IsTrue(Runner->IsJobActiveOrPending(JobId)));
+		ASSERT_THAT(AreEqual(0, OnJobFinishedCount));
+
+		Producer->bFramesInFlight = false;
+		Runner->Tick(0.0f);
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(0, OnJobStartedCount));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+	}
+
+	TEST_METHOD(CancelJob_KeepsTheJobWhileAListenerOfItsStopFinishesItAndCollectsGarbage)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTranscodeJob* Job = MakeRunnableJob();
+		const FGuid JobId = Job->GetId();
+		Runner->EnqueueJob(Job);
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		const TWeakObjectPtr<UTmvMediaTranscodeJob> WeakJob = Job;
+		TSharedRef<bool> bJobValidAfterGarbageCollection = MakeShared<bool>(false);
+		Job->GetOnTranscodeJobFinished().AddLambda([RunnerPtr, JobId, WeakJob, bJobValidAfterGarbageCollection](UTmvMediaTranscodeJob*)
+		{
+			RunnerPtr->CancelJob(JobId);
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			*bJobValidAfterGarbageCollection = WeakJob.IsValid();
+		});
+
+		// The job stops at once; the listener of its stop finishes it, out of the runner, while the cancel is still on it.
+		Runner->CancelJob(JobId);
+
+		ASSERT_THAT(IsTrue(*bJobValidAfterGarbageCollection));
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+	}
+
+	TEST_METHOD(Tick_ListenerOfAStageStoppingCancellingTheJobFinishesItOnce)
+	{
+		using namespace UE::TmvMedia::Tests;
+		UTmvMediaTestFrameProducer* Producer = nullptr;
+		UTmvMediaTranscodeJob* Job = MakeJobWithTestProducer(TEXT("Job"), Producer);
+		const FGuid JobId = Job->GetId();
+		Producer->bFramesInFlight = true;
+		Runner->EnqueueJob(Job);
+		Runner->CancelJob(JobId);
+		ASSERT_THAT(IsTrue(Runner->IsJobActiveOrPending(JobId)));
+
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Job->GetOnTranscodeJobEvent().AddLambda([RunnerPtr, JobId](UTmvMediaTranscodeJob*, ETmvMediaTranscodeJobEvent InEvent, UTmvMediaTranscodeStage*)
+		{
+			if (InEvent == ETmvMediaTranscodeJobEvent::StageStopped)
+			{
+				RunnerPtr->CancelJob(JobId);
+			}
+		});
+		TSharedRef<int32> JobStoppedCount = MakeShared<int32>(0);
+		Job->GetOnTranscodeJobFinished().AddLambda([JobStoppedCount](UTmvMediaTranscodeJob*) { ++*JobStoppedCount; });
+
+		// The producer stops while the job ticks, and the listener of its stop finishes the job from inside the job's tick.
+		Producer->bFramesInFlight = false;
+		Runner->Tick(0.0f);
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(1, *JobStoppedCount));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+		ASSERT_THAT(AreEqual(1, OnAllJobsFinishedCount));
+	}
+
+	TEST_METHOD(SyncStartFailure_ListenerOfTheStopCancellingTheJobFinishesItOnce)
+	{
+		using namespace UE::TmvMedia::Tests;
+		this->Assert.ExpectError(TEXT("missing the Frame Producer stage"));
+		UTmvMediaTranscodeJob* Job = MakeUnstartableJob();
+		const FGuid JobId = Job->GetId();
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Job->GetOnTranscodeJobFinished().AddLambda([RunnerPtr, JobId](UTmvMediaTranscodeJob*) { RunnerPtr->CancelJob(JobId); });
+
+		// The failed start stops the job, and its stop calls the listener, which finishes it from inside the start.
+		Runner->EnqueueJob(Job);
+
+		ASSERT_THAT(IsFalse(Runner->HasActiveOrPendingJobs()));
+		ASSERT_THAT(AreEqual(0, OnJobStartedCount));
+		ASSERT_THAT(AreEqual(1, OnJobFinishedCount));
+	}
+
+	TEST_METHOD(SyncStartFailure_KeepsAReplacementAListenerQueued)
+	{
+		using namespace UE::TmvMedia::Tests;
+		this->Assert.ExpectError(TEXT("missing the Frame Producer stage"));
+		this->Assert.ExpectError(TEXT("Skipping"));
+		UTmvMediaTranscodeJob* Failing = MakeUnstartableJob();
+		UTmvMediaTranscodeJob* Replacement = MakeRunnableJob(TEXT("Replacement"));
+		FTmvMediaTranscodeJobRunner* RunnerPtr = Runner.Get();
+		Runner->GetOnJobFinished().AddLambda([RunnerPtr, Failing, Replacement](UTmvMediaTranscodeJob* InJob)
+		{
+			if (InJob == Failing)
+			{
+				RunnerPtr->EnqueueJob(Replacement);
+			}
+		});
+
+		// The listener of the failed job queues a replacement, which starts: the runner keeps it as its active job.
+		Runner->EnqueueJob(Failing);
+
+		ASSERT_THAT(IsTrue(Runner->IsJobActiveOrPending(Replacement->GetId())));
+		ASSERT_THAT(AreEqual(1, OnJobStartedCount));
+		ASSERT_THAT(IsTrue(Runner->IsTickable()));
 	}
 
 	TEST_METHOD(CancelJob_UnknownIdIsNoOp)

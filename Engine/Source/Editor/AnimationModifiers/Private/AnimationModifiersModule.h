@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,8 +63,7 @@ protected:
 	/** Callbacks used to add and apply default animation modifier classes */
 	void OnAssetPostImport(UFactory* ImportFactory, UObject* ImportedObject);
 	void OnAssetPostReimport(UObject* ReimportedObject);
-	void OnInMemoryAssetCreated(UObject* Object);
-	
+
 	TSharedPtr<FAssetTypeActions_AnimationModifier> AssetAction;
 	FDelegateHandle DelegateHandle;
 };

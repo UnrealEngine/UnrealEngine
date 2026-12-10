@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameInputUtils.h"
 #include "HAL/FileManager.h"
@@ -17,7 +18,7 @@
 #include "Dialogs/Dialogs.h"
 
 #if GAME_INPUT_SUPPORT
-#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 
 #if PLATFORM_WINDOWS
@@ -25,7 +26,7 @@ THIRD_PARTY_INCLUDES_START
 #endif
 
 THIRD_PARTY_INCLUDES_END
-#include "Windows/HideWindowsPlatformTypes.h"
+#include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif //#if GAME_INPUT_SUPPORT
 
 #define LOCTEXT_NAMESPACE "GameInputBaseEditor"

@@ -1,12 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-/*=============================================================================
-	ParticleVertexFactory.cpp: Particle vertex factory implementation.
-=============================================================================*/
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraRibbonVertexFactory.h"
-#include "ParticleHelper.h"
-#include "ParticleResources.h"
+#include "ParticleSharedResources.h"
 #include "ShaderParameterUtils.h"
 #include "MeshDrawShaderBindings.h"
 #include "MeshMaterialShader.h"

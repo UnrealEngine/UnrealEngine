@@ -57,7 +57,7 @@
 
 #else
 
-    #include "dxc/Support/WinAdapter.h"
+    #include "dxc/WinAdapter.h"
 
     #define interface struct
 

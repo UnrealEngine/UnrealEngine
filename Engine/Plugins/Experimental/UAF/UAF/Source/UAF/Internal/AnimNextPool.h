@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,8 @@
 #include "Containers/PagedArray.h"
 #include "Misc/TVariant.h"
 #include "AnimNextPoolHandle.h"
+
+#include <type_traits>
 
 namespace UE::UAF
 {
@@ -16,7 +19,7 @@ class TPool
 private:
 	struct FEntry
 	{
-		TVariant<ElementType, uint32> ValueOrNextFreeIndex;
+		TVariant<uint32, ElementType> ValueOrNextFreeIndex;
 		uint32 SerialNumber = 0;
 	};
 
@@ -134,8 +137,10 @@ public:
 	template<typename IteratorElementType, bool bReverse = false>
 	class TIterator
 	{
+		using PoolType = std::conditional_t<std::is_const_v<IteratorElementType>, const TPool, TPool>;
+
 	public:
-		TIterator(TPool<IteratorElementType>& InPool, uint32 StartIndex = 0)
+		TIterator(PoolType& InPool, uint32 StartIndex = 0)
 			: Pool(InPool)
 			, Index(StartIndex)
 		{
@@ -209,7 +214,7 @@ public:
 			}
 		}
 		
-		TPool<IteratorElementType>& Pool;
+		PoolType& Pool;
 		uint32 Index;
 	};
 	
@@ -227,10 +232,17 @@ public:
 	FORCEINLINE RangedForConstIteratorType        begin () const { return RangedForConstIteratorType       (*this, 0); }
 	FORCEINLINE RangedForIteratorType             end   ()       { return RangedForIteratorType            (*this, Entries.Num()); }
 	FORCEINLINE RangedForConstIteratorType        end   () const { return RangedForConstIteratorType       (*this, Entries.Num()); }
-	FORCEINLINE RangedForReverseIteratorType      rbegin()       { return RangedForReverseIteratorType     (*this, Entries.Num()); }
-	FORCEINLINE RangedForConstReverseIteratorType rbegin() const { return RangedForConstReverseIteratorType(*this, Entries.Num()); }
-	FORCEINLINE RangedForReverseIteratorType      rend  ()       { return RangedForReverseIteratorType     (*this, 0); }
-	FORCEINLINE RangedForConstReverseIteratorType rend  () const { return RangedForConstReverseIteratorType(*this, 0); }
+	FORCEINLINE RangedForReverseIteratorType      rbegin()       { return RangedForReverseIteratorType     (*this, GetReverseBeginIndex()); }
+	FORCEINLINE RangedForConstReverseIteratorType rbegin() const { return RangedForConstReverseIteratorType(*this, GetReverseBeginIndex()); }
+	FORCEINLINE RangedForReverseIteratorType      rend  ()       { return RangedForReverseIteratorType     (*this, Entries.Num()); }
+	FORCEINLINE RangedForConstReverseIteratorType rend  () const { return RangedForConstReverseIteratorType(*this, Entries.Num()); }
+
+private:
+	// Reverse iteration ends at Entries.Num(), so an empty pool begins there too.
+	uint32 GetReverseBeginIndex() const
+	{
+		return Entries.IsEmpty() ? 0 : Entries.Num() - 1;
+	}
 };
 
 }

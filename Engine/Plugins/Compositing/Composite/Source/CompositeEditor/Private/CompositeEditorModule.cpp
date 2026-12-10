@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CompositeEditorModule.h"
 
@@ -11,6 +12,8 @@
 #include "ColorGradingEditorDataModel.h"
 #include "ColorGradingMixerObjectFilterRegistry.h"
 #include "Editor.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Filters/CustomClassFilterData.h"
 #include "HoldoutCompositeComponent.h"
@@ -25,6 +28,7 @@
 #include "CompositeDepthMeshActor.h"
 #include "CompositeMeshActor.h"
 #include "CompositeEditorCommands.h"
+#include "CompositeEditorLibrary.h"
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorModule.h"
 #include "ColorGradingDrawer/ColorGradingDataModelGenerator_Composite.h"
@@ -41,8 +45,10 @@
 #include "Customizations/CompositeDepthMeshComponentCustomization.h"
 #include "Customizations/CompositePassColorKeyerCustomization.h"
 #include "Customizations/CompositePassMaskingCustomization.h"
+#include "Customizations/CompositePassResampleCustomization.h"
 #include "Customizations/CompositeSkySphereActorCustomization.h"
 #include "Layers/CompositeLayerMainRender.h"
+#include "Layers/CompositeLayerBase.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerProcessing.h"
 #include "Layers/CompositeLayerPlanarReflection.h"
@@ -52,7 +58,9 @@
 #include "Passes/CompositePassColorGrading.h"
 #include "Passes/CompositePassColorKeyer.h"
 #include "Passes/CompositePassMasking.h"
+#include "Passes/CompositePassResample.h"
 #include "UI/SCompositeEditorPanel.h"
+#include "UObject/SoftObjectPtr.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
 
@@ -66,6 +74,7 @@ void FCompositeEditorModule::StartupModule()
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
 
 	UHoldoutCompositeComponent::OnComponentCreatedDelegate.AddRaw(this, &FCompositeEditorModule::TriggerHoldoutCompositeWarning);
+	UCompositeLayerPlate::OnCompositeMeshesAdded.AddRaw(this, &FCompositeEditorModule::OnPlateCompositeMeshesAdded);
 
 	FCompositeEditorCommands::Register();
 	FCompositeEditorStyle::Register();
@@ -114,9 +123,14 @@ void FCompositeEditorModule::ShutdownModule()
 	{
 		GEditor->OnLevelActorAdded().RemoveAll(this);
 	}
+	if (GEngine)
+	{
+		GEngine->OnLevelActorDeleted().RemoveAll(this);
+	}
 
 	UHoldoutCompositeComponent::OnComponentCreatedDelegate.RemoveAll(this);
-	
+	UCompositeLayerPlate::OnCompositeMeshesAdded.RemoveAll(this);
+
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 }
 
@@ -128,6 +142,10 @@ void FCompositeEditorModule::OnPostEngineInit()
 	if (GEditor)
 	{
 		GEditor->OnLevelActorAdded().AddRaw(this, &FCompositeEditorModule::OnLevelActorAdded);
+	}
+	if (GEngine)
+	{
+		GEngine->OnLevelActorDeleted().AddRaw(this, &FCompositeEditorModule::OnLevelActorDeleted);
 	}
 
 	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
@@ -178,6 +196,59 @@ void FCompositeEditorModule::OnLevelActorAdded(AActor* InActor)
 				UE_LOGF(LogCompositeEditor, Display, "No more than one composite actor should be active at the same time.");
 			}
 			break;
+		}
+	}
+}
+
+void FCompositeEditorModule::OnLevelActorDeleted(AActor* InActor)
+{
+	// Sequencer spawnables are transient and need their references to survive despawning.
+	if (!InActor || InActor->HasAnyFlags(RF_Transient))
+	{
+		return;
+	}
+	UWorld* World = InActor->GetWorld();
+	if (!IsValid(World) || World->WorldType != EWorldType::Editor)
+	{
+		return;
+	}
+
+	const TSoftObjectPtr<AActor> DeletedActor(InActor);
+	for (TActorIterator<ACompositeActor> It(World, ACompositeActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It; ++It)
+	{
+		if (It->IsActorBeingDestroyed())
+		{
+			continue;
+		}
+		for (UCompositeLayerBase* Layer : It->GetCompositeLayers())
+		{
+			if (UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(Layer))
+			{
+				TArray<TSoftObjectPtr<AActor>> Meshes = Plate->GetCompositeMeshes();
+				if (Meshes.Remove(DeletedActor) > 0)
+				{
+					Plate->Modify();
+					Plate->SetCompositeMeshes(MoveTemp(Meshes));
+				}
+			}
+		}
+	}
+}
+
+void FCompositeEditorModule::OnPlateCompositeMeshesAdded(UCompositeLayerPlate* Plate, TConstArrayView<TSoftObjectPtr<AActor>> AddedMeshes)
+{
+	// Mirror the Composite panel for level editing only. Game and PIE worlds keep the setter's registration-only behavior.
+	const UWorld* World = IsValid(Plate) ? Plate->GetWorld() : nullptr;
+	if (!World || World->WorldType != EWorldType::Editor)
+	{
+		return;
+	}
+
+	for (const TSoftObjectPtr<AActor>& Mesh : AddedMeshes)
+	{
+		if (AActor* Actor = Mesh.Get())
+		{
+			UCompositeEditorLibrary::ApplyCompositeMeshMaterialWithEditorDefaults(Plate, Actor);
 		}
 	}
 }
@@ -308,6 +379,11 @@ void FCompositeEditorModule::RegisterCustomizations()
 	);
 
 	PropertyModule.RegisterCustomClassLayout(
+		UCompositePassResample::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositePassResampleCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
 		ACompositeSkySphereActor::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeSkySphereActorCustomization::MakeInstance)
 	);
@@ -332,6 +408,7 @@ void FCompositeEditorModule::UnregisterCustomizations()
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassColorKeyer::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassMasking::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassUltimatteMasking::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositePassResample::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(ACompositeSkySphereActor::StaticClass()->GetFName());
 		}
 	}

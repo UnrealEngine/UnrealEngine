@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,8 +8,10 @@
 namespace uba
 {
 	// func is void(const CharType* arg, u32 strArg)
+	// outDroppedTokens, when given, counts tokens that produced no argument: an empty quoted token ("" or '') and a
+	// token whose quote is still open at the end of the input.
 	template<typename CharType, typename Func>
-	bool ParseArguments(const CharType* arguments, u64 argumentsLen, const Func& argumentFunc)
+	bool ParseArguments(const CharType* arguments, u64 argumentsLen, const Func& argumentFunc, u32* outDroppedTokens = nullptr)
 	{
 		if (argumentsLen == 0)
 			return true;
@@ -134,6 +137,8 @@ namespace uba
 					*argWriteIt = 0;
 					argumentFunc(argWriteBuffer, u32(argWriteIt - argWriteBuffer));
 				}
+				else if (outDroppedTokens)
+					++*outDroppedTokens;
 				isInArg = false;
 				isBackslashOwned = false;
 				continue;
@@ -183,6 +188,8 @@ namespace uba
 			else
 				isBackslashOwned = false;
 		}
+		if (isInArg && (isInQuotes || isInSingleQuotes) && outDroppedTokens)
+			++*outDroppedTokens; // unterminated quoted token at the end of the input
 		return true;
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Factories/RCDefaultValueFactories.h"
 #include "Components/LightComponent.h"
@@ -116,8 +117,8 @@ void FOverrideMaterialsDefaultValueFactory::ResetToDefaultValue(UObject* InObjec
 	{
 		FPropertyChangedEvent ChangeEvent(InArgs.Property, EPropertyChangeType::ValueSet);
 		
-		TArray<TMap<FString, int32>, TInlineAllocator<1>> ArrayIndexPerObject;
-		ArrayIndexPerObject.Add({ { InArgs.Property->GetName(), InArgs.ArrayIndex } });
+		TArray<TMap<FPropertyChangeEventContainerKey, int32>, TInlineAllocator<1>> ArrayIndexPerObject;
+		ArrayIndexPerObject.Add({ { InArgs.Property, InArgs.ArrayIndex } });
 		
 		ChangeEvent.SetArrayIndexPerObject(ArrayIndexPerObject);
 		InObject->PostEditChangeProperty(ChangeEvent);

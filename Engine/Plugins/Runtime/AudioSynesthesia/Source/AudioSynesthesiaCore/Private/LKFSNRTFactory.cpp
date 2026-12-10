@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LKFSNRTFactory.h"
 
@@ -247,6 +248,7 @@ namespace Audio
 		check(ShortTermLoudnessDuration > 0.f);
 
 		Analyzer = MakeUnique<FMultichannelLoudnessAnalyzer>(InParams.SampleRate, InAnalyzerSettings.LoudnessAnalyzerSettings);
+		Analyzer->SetChannelWeights(InAnalyzerSettings.ChannelWeights);
 
 		int32 NumSlidingWindowFrames = Analyzer->GetSettings().WindowSize;
 

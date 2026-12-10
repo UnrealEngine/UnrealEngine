@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,7 +17,7 @@ class UNiagaraScript;
 /**
 * A base class for niagara simulation stages.  This class should be derived to add stage specific information.
 */
-UCLASS(abstract, MinimalAPI)
+UCLASS(abstract, MinimalAPI, meta = (PythonType))
 class UNiagaraSimulationStageBase : public UNiagaraMergeable
 {
 	GENERATED_BODY()
@@ -35,8 +36,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
 	FName SimulationStageName;
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite, BlueprintSetter = "SetEnabled"))
 	uint32 bEnabled : 1;
+
+#if WITH_EDITOR
+	UFUNCTION()
+	NIAGARA_API void SetEnabled(bool bInEnabled);
+#endif
 
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API virtual bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const;
@@ -44,7 +50,6 @@ public:
 	virtual bool FillCompilationData(TArray<FNiagaraSimulationStageCompilationData>& CompilationSimStageData) const PURE_VIRTUAL(UNiagaraSimulationStageBase::FillCompileSimStageData, return false;);
 	/** Return the FName to use in place of the default for the location in the stack context. If this would be the default, return NAME_None.*/
 	virtual FName GetStackContextReplacementName() const { return NAME_None; }
-	NIAGARA_API void SetEnabled(bool bEnabled);
 	NIAGARA_API void RequestRecompile();
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
@@ -57,7 +62,7 @@ public:
 #endif
 };
 
-UCLASS(meta = (DisplayName = "Generic Simulation Stage"), MinimalAPI)
+UCLASS(meta = (DisplayName = "Generic Simulation Stage", PythonType), MinimalAPI)
 class UNiagaraSimulationStageGeneric : public UNiagaraSimulationStageBase
 {
 	GENERATED_BODY()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AdvancedPreviewScene.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
@@ -12,7 +13,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "PropertyEditorModule.h"
 #include "TraitStackEditor.h"
-#include "AnimGraphViewportController.h"
+#include "UAF/Viewport/UAFViewportControllerBase.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/LayoutExtender.h"
@@ -22,8 +23,6 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "Graph/AnimNextGraphPanelNodeFactory.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
-#include "Traits/AnimNextCallFunctionSharedDataDetails.h"
-#include "Traits/UAFCallFunctionInfoDetails.h"
 #include "Traits/CallFunction.h"
 #include "IWorkspaceEditor.h"
 #include "Graph/AnimGraphEditorSchemaActions.h"
@@ -32,6 +31,7 @@
 #include "Common/AssetPreview/UAFAssetPreviewFactorySubsystem.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "AnimNextTraitStackUnitNode.h"
+#include "UncookedOnlyUtils.h"
 #include "RigVMCore/RigVMFunction.h"
 #include "EditorUtils.h"
 #include "Graph/AnimNextAnimGraph.h"
@@ -79,12 +79,6 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			GetMutableDefault<UAnimNextAnimGraphSettings>());
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.RegisterCustomPropertyTypeLayout(
-			FAnimNextCallFunctionSharedData::StaticStruct()->GetFName(),
-			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FCallFunctionSharedDataDetails>(); }));
-		PropertyModule.RegisterCustomPropertyTypeLayout(
-			FUAFCallFunctionInfo::StaticStruct()->GetFName(),
-			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FCallFunctionInfoDetails>(); }));
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 					FAnimNextAnimGraph::StaticStruct()->GetFName(),
 					FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextGraphDetails>(); }));
@@ -138,7 +132,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 		WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFAnimGraph::StaticClass(), []()
 			{
-				return MakeUnique<FAnimGraphViewportController>();
+				return MakeUnique<FUAFViewportControllerBase>();
 			});
 
 /*		WorkspaceEditorModule.OnRegisterTabsForEditor().AddLambda([](FWorkflowAllowedTabSet& TabFactories, const TSharedRef<FTabManager>& InTabManager, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
@@ -201,7 +195,6 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		if(FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 		{
 			FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextCallFunctionSharedData");
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextAnimGraph");
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextFactoryParamsDetails");
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextSequenceTraceInfo");
@@ -228,15 +221,27 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		{
 			if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
 			{
-				for (const TPair<FTopLevelAssetPath, UE::UAF::FGraphNodeTemplateInfo>& TemplatePair : UE::UAF::FGraphNodeTemplateRegistry::GetAllTemplates())
+				// Every node template creates a trait stack, so the CVar hides the templates along with the Trait Stack entry below.
+				if (!UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread())
 				{
-					InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddTemplateNode>(TemplatePair.Value));
+					for (const TPair<FTopLevelAssetPath, UE::UAF::FGraphNodeTemplateInfo>& TemplatePair :
+						UE::UAF::FGraphNodeTemplateRegistry::GetAllTemplates())
+					{
+						InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddTemplateNode>(TemplatePair.Value));
+					}
 				}
 			}
 			else if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextEventGraphSchema::StaticClass())
 			{
 				InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_NotifyEvent>());
 			}
+		}
+
+		// The CVar hides trait stacks in favor of the UAF node API.
+		// This check also covers graphs in other assets, such as StateTree graphs.
+		if (UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread())
+		{
+			return;
 		}
 
 		// Add trait stack using a custom RigUnit node class

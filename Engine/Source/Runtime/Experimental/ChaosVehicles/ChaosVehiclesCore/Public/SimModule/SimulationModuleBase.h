@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -389,6 +390,8 @@ namespace Chaos
 
 		virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier, IPhysicsProxyBase* Proxy) {}
 
+		virtual void OnPostSolve(IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* ParticleHandle, float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) {}
+
 		/**
 		* The main Simulation function that is called from the physics async callback thread
 		*/
@@ -599,7 +602,7 @@ namespace Chaos
 		virtual FSimOutputData* MakeNewData() = 0;
 		UE_API virtual void FillOutputState(const ISimulationModuleBase* SimModule);
 		UE_API virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha);
-		UE_API virtual void GetFinalAnimDataGameThread(const FTransform& NewTransform, Chaos::FSimModuleAnimationData& AnimDataOut) { AnimDataOut = AnimationData; }
+		virtual void GetFinalAnimDataGameThread(const FTransform& NewTransform, Chaos::FSimModuleAnimationData& AnimDataOut) { AnimDataOut = AnimationData; }
 
 		bool bEnabled = true;
 		FSimModuleAnimationData AnimationData;

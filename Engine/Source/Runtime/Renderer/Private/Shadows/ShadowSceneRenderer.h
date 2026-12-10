@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -13,6 +14,7 @@
 
 class FProjectedShadowInfo;
 class FDeferredShadingSceneRenderer;
+struct FShadowMaskTexture;
 class FWholeSceneProjectedShadowInitializer;
 class FRDGBuilder;
 class FVirtualShadowMapPerLightCacheEntry;
@@ -137,7 +139,7 @@ public:
 		const FMinimalSceneTextures& SceneTextures,
 		const FLightSceneInfo* LightSceneInfo,
 		const EVirtualShadowMapProjectionInputType InputType,
-		FRDGTextureRef OutputScreenShadowMaskTexture);
+		FShadowMaskTexture& OutputScreenShadowMask);
 
 	// One pass projection stuff. Set up in RenderVitualShadowMapProjectionMaskBits
 	FRDGTextureRef VirtualShadowMapMaskBits = nullptr;

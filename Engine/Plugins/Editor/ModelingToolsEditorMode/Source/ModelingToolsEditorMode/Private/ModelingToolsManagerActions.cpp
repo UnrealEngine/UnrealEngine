@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelingToolsManagerActions.h"
 #include "ModelingToolsEditorModeStyle.h"
@@ -259,12 +260,15 @@ void FModelingToolsManagerCommands::RegisterCommands()
 
 	REGISTER_MODELING_TOOL_COMMAND_RADIO(SelectionDragMode_None, "None", "No drag input");
 	REGISTER_MODELING_TOOL_COMMAND_RADIO(SelectionDragMode_Path, "Path", "Path drag input");
+	REGISTER_MODELING_TOOL_COMMAND_RADIO(SelectionDragMode_RectangleMarquee, "Rectangle", "Drag a rectangle to select mesh elements");
+	REGISTER_MODELING_TOOL_COMMAND_RADIO(SelectionDragMode_PolyLassoMarquee, "Lasso", "Drag a freehand lasso to select mesh elements");
 	REGISTER_MODELING_TOOL_COMMAND_RADIO(SelectionLocalFrameMode_Geometry, "From Geometry", "Gizmo orientation based on selected geometry");
 	REGISTER_MODELING_TOOL_COMMAND_RADIO(SelectionLocalFrameMode_Object, "From Object", "Gizmo orientation based on object");
 	REGISTER_MODELING_TOOL_COMMAND(SelectionMeshTypes_Volumes, "Volumes", "Toggle whether Volume mesh elements can be selected in the Viewport");
 	REGISTER_MODELING_TOOL_COMMAND(SelectionMeshTypes_StaticMeshes, "Static Meshes", "Toggle whether Static Mesh mesh elements can be selected in the Viewport");
 
 	REGISTER_MODELING_TOOL_COMMAND(SelectionHitBackFaces, "Hit Back Faces", "Hit triangles that are facing away from the camera");
+	REGISTER_MODELING_TOOL_COMMAND(SelectionIncludeOccluded, "Include Occluded", "Select elements that are hidden behind other geometry");
 	REGISTER_MODELING_TOOL_COMMAND(SelectionLocking, "Lock Target", "Click to Toggle locking on the Selected Object and disallow/allow Mesh Selections");
 
 	UI_COMMAND(SelectionEnableSoftSelection, "Soft Selection", "Apply a falloff effect to nearby vertices when transforming the selected elements", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::B));

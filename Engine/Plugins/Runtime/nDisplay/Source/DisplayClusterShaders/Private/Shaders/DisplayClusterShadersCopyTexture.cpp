@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Shaders/DisplayClusterShadersCopyTexture.h"
 #include "DisplayClusterShadersLog.h"
@@ -404,7 +405,7 @@ namespace UE::DisplayClusterShaders::Private
 			}
 			PixelShaderParameters.InputTexture = SrcTexture;
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 			TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
 			TShaderMapRef<FColorEncodingCopyRectPS> PixelShader(ShaderMap, PermutationVector);
 			if (!VertexShader.IsValid() || !PixelShader.IsValid())

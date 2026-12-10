@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuoyancySubsystem.h"
 #include "BuoyancyAlgorithms.h"
@@ -86,6 +87,33 @@ static FAutoConsoleVariableRef CVarBuoyancyUseImplicitDrag(
 	TEXT("When true, use semi-implicit integration for drag forces to prevent overshoot at high drag values. When false, use explicit Euler for all forces."),
 	ECVF_Scalability
 );
+
+// In 5.8 Buoyancy's two sim callbacks (a midphase modification and the spline data manager) ran in every
+// world with physics, also in worlds without a water body, where they find no water: ChaosCloth, enabled by default, pulls
+// the plugin into every project (measured at 0.32 ms per slow physics step in a large scene, lockstep hash unchanged without them).
+// On by default: they are registered when the world's first water body arrives and removed when it has none. Read when the
+// subsystem starts and when water bodies are added or removed. p.Buoyancy.RegisterWithWaterBodiesOnly=0 restores 5.8.
+int32 GBuoyancyRegisterWithWaterBodiesOnly = 1;
+static FAutoConsoleVariableRef CVarBuoyancyRegisterWithWaterBodiesOnly(
+	TEXT("p.Buoyancy.RegisterWithWaterBodiesOnly"),
+	GBuoyancyRegisterWithWaterBodiesOnly,
+	TEXT("1 (default): Buoyancy's sim callbacks run only in worlds that have a water body. 0: in every world, as in 5.8."),
+	ECVF_Default
+);
+
+static bool BuoyancyWantsSimCallback(const UWorld* World, const UBuoyancyRuntimeSettings* Settings)
+{
+	if (!Settings->bBuoyancyEnabled)
+	{
+		return false;
+	}
+	if (GBuoyancyRegisterWithWaterBodiesOnly == 0)
+	{
+		return true;
+	}
+	const FWaterBodyManager* WaterBodyManager = World ? UWaterSubsystem::GetWaterBodyManager(World) : nullptr;
+	return WaterBodyManager != nullptr && WaterBodyManager->HasAnyWaterBodies();
+}
 
 int32 bUseAccurateIntegrationForSplines = 0;
 static FAutoConsoleVariableRef CVarUseAccurateIntegrationForSplines(
@@ -278,6 +306,7 @@ void UBuoyancySubsystem::ApplyRuntimeSettings(const UBuoyancyRuntimeSettings* In
 	BuoyancySettings.bSplineKeyCacheGrid = InSettings->bEnableSplineKeyCacheGrid;
 	BuoyancySettings.SplineKeyCacheGridSize = InSettings->SplineKeyCacheGridSize; 
 	BuoyancySettings.SplineKeyCacheLimit = InSettings->SplineKeyCacheLimit;
+	BuoyancySettings.bCullInteractionsByOceanSpline = InSettings->bCullInteractionsByOceanSpline;
 
 	// Based on server/client/editor, determine if we should generate callbacks.
 	// If we're editor, always generate callbacks. If we're not editor, only
@@ -289,11 +318,11 @@ void UBuoyancySubsystem::ApplyRuntimeSettings(const UBuoyancyRuntimeSettings* In
 	BuoyancySettings.SurfaceTouchCallbackFlags
 		= (World && World->IsNetMode(NM_Client))
 		? InSettings->SurfaceTouchCallbackFlags
-		: EBuoyancyEventFlags::None;
+		: static_cast<uint8>(EBuoyancyEventFlags::None);
 #endif
 
 	// Enable or disable
-	SetEnabled(InSettings->bBuoyancyEnabled);
+	SetEnabled(BuoyancyWantsSimCallback(GetWorld(), InSettings));
 }
 
 void UBuoyancySubsystem::Tick(float DeltaTime)
@@ -313,6 +342,13 @@ void UBuoyancySubsystem::Tick(float DeltaTime)
 	if (World == nullptr)
 	{
 		return;
+	}
+
+	// With p.Buoyancy.RegisterWithWaterBodiesOnly, the first water body registers the sim callbacks and the
+	// last one leaving removes them
+	if (GBuoyancyRegisterWithWaterBodiesOnly != 0 && bWaterObjectsChanged)
+	{
+		SetEnabled(BuoyancyWantsSimCallback(World, GetDefault<UBuoyancyRuntimeSettings>()));
 	}
 
 	if (SimCallback == nullptr)
@@ -568,55 +604,12 @@ void UBuoyancySubsystem::UpdateSplineData()
 		// Loop over every registered water body
 		WaterBodyManager->ForEachWaterBodyComponent(GetWorld(), [this](UWaterBodyComponent* WaterBodyComponent)
 		{
-			// Get the metadata object if there is one, and the spline component
-			UWaterSplineMetadata* SplineMetadata = WaterBodyComponent->GetWaterSplineMetadata();
-			UBakedShallowWaterSimulationComponent *BakedSim = WaterBodyComponent->GetBakedShallowWaterSimulation();
-			
-			if (const UWaterSplineComponent* SplineComponent = WaterBodyComponent->GetWaterSpline())
+			TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = BuildSplineDataForWaterBody(WaterBodyComponent);
+			if (WaterSplineData.IsValid())
 			{
-				// Copy out water spline data into a shared ptr, to be associated with all
-				// child particles and marshaled to PT.
-				const Chaos::FRigidTransform3 WaterTransform = WaterBodyComponent->GetComponentTransform();
-				const TOptional<FInterpCurveFloat> EmptyOptionalFloat;				
-
-				// Build wave data if this water body has Gerstner waves
-				TSharedPtr<FBuoyancyWaveData> WaveData;
-				if (bBuoyancyUseWaves && WaterBodyComponent->HasWaves())
-				{
-					if (UWaterWavesBase* WavesBase = WaterBodyComponent->GetWaterWaves())
-					{
-						if (const UGerstnerWaterWaves* GerstnerWaves = Cast<UGerstnerWaterWaves>(WavesBase->GetWaterWaves()))
-						{
-							WaveData = MakeShared<FBuoyancyGerstnerWaveData>(
-								GerstnerWaves->GetGerstnerWaves(),
-								GerstnerWaves->GetMaxWaveHeight(),
-								WaterBodyComponent->TargetWaveMaskDepth);
-						}
-					}
-				}
-
-				const float OceanFallbackDepth = OceanFallbackDepthCVar ? OceanFallbackDepthCVar->GetFloat() : 0.f;
-
-				TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = MakeShared<FBuoyancyWaterSplineData>(
-					WaterTransform,
-					SplineComponent->GetSplinePointsPosition(),
-					WaterBodyComponent->GetWaterBodyType(),
-					SplineMetadata ? SplineMetadata->RiverWidth : EmptyOptionalFloat,
-					SplineMetadata ? SplineMetadata->WaterVelocityScalar : EmptyOptionalFloat,
-					bUseShallowWaterSimulation && WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics() ? BakedSim->BakedSimulationData : nullptr,
-					WaveData,
-					SplineMetadata ? SplineMetadata->Depth : EmptyOptionalFloat,
-					WaterBodyComponent->GetChannelDepth(),
-					WaterBodyComponent->CurveSettings.CurveRampWidth,
-					WaterBodyComponent->CurveSettings.ChannelEdgeOffset,
-					OceanFallbackDepth
-				);
-
-				// Go over each physics object in each primitive component which was generated
-				// from this spline, and associate the spline with the particle.
+				// Associate the spline data with each collision component's physics proxy.
 				for (UPrimitiveComponent* WaterPrimitiveComponent : WaterBodyComponent->GetCollisionComponents(true))
 				{
-					// Add each object (probably just one) to the objects list
 					if (WaterPrimitiveComponent)
 					{
 						FBodyInstance& BodyInstance = WaterPrimitiveComponent->BodyInstance;
@@ -633,6 +626,136 @@ void UBuoyancySubsystem::UpdateSplineData()
 			return true;
 		});
 	}
+
+	// Register external water collision bodies (e.g. heightfields from ShallowWaterRiver).
+	for (const FExternalWaterCollision& External : ExternalWaterCollisions)
+	{
+		// Safety: if the owning component is dead, the FBodyInstance* is also dead.
+		if (External.OwnerComponent.IsStale() || External.OwnerComponent.Get() == nullptr)
+		{
+			continue;
+		}
+
+		UWaterBodyComponent* WaterBodyComponent = External.WaterBodyComponent.Get();
+		if (External.BodyInstance == nullptr || WaterBodyComponent == nullptr)
+		{
+			continue;
+		}
+
+		if (!External.BodyInstance->IsValidBodyInstance())
+		{
+			continue;
+		}
+
+		Chaos::FSingleParticlePhysicsProxy* WaterProxy = External.BodyInstance->GetPhysicsActor();
+		if (WaterProxy == nullptr)
+		{
+			continue;
+		}
+
+		TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = BuildSplineDataForWaterBody(WaterBodyComponent);
+		if (WaterSplineData.IsValid())
+		{
+			SplineData->SetData_GT(WaterProxy->GetGameThreadAPI(), WaterSplineData);
+		}
+	}
+}
+
+TSharedPtr<FBuoyancyWaterSplineData> UBuoyancySubsystem::BuildSplineDataForWaterBody(UWaterBodyComponent* WaterBodyComponent)
+{
+	if (WaterBodyComponent == nullptr)
+	{
+		return nullptr;
+	}
+
+	UWaterSplineMetadata* SplineMetadata = WaterBodyComponent->GetWaterSplineMetadata();
+	UBakedShallowWaterSimulationComponent* BakedSim = WaterBodyComponent->GetBakedShallowWaterSimulation();
+
+	const UWaterSplineComponent* SplineComponent = WaterBodyComponent->GetWaterSpline();
+	if (SplineComponent == nullptr)
+	{
+		return nullptr;
+	}
+
+	const Chaos::FRigidTransform3 WaterTransform = WaterBodyComponent->GetComponentTransform();
+	const TOptional<FInterpCurveFloat> EmptyOptionalFloat;
+
+	TSharedPtr<FBuoyancyWaveData> WaveData;
+	if (bBuoyancyUseWaves && WaterBodyComponent->HasWaves())
+	{
+		if (UWaterWavesBase* WavesBase = WaterBodyComponent->GetWaterWaves())
+		{
+			if (const UGerstnerWaterWaves* GerstnerWaves = Cast<UGerstnerWaterWaves>(WavesBase->GetWaterWaves()))
+			{
+				WaveData = MakeShared<FBuoyancyGerstnerWaveData>(
+					GerstnerWaves->GetGerstnerWaves(),
+					GerstnerWaves->GetMaxWaveHeight(),
+					WaterBodyComponent->TargetWaveMaskDepth);
+			}
+		}
+	}
+
+	const float OceanFallbackDepth = OceanFallbackDepthCVar ? OceanFallbackDepthCVar->GetFloat() : 0.f;
+
+	return MakeShared<FBuoyancyWaterSplineData>(
+		WaterTransform,
+		SplineComponent->GetSplinePointsPosition(),
+		WaterBodyComponent->GetWaterBodyType(),
+		SplineMetadata ? SplineMetadata->RiverWidth : EmptyOptionalFloat,
+		SplineMetadata ? SplineMetadata->WaterVelocityScalar : EmptyOptionalFloat,
+		bUseShallowWaterSimulation && BakedSim && WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics() ? BakedSim->BakedSimulationData : nullptr,
+		WaveData,
+		SplineMetadata ? SplineMetadata->Depth : EmptyOptionalFloat,
+		WaterBodyComponent->GetChannelDepth(),
+		WaterBodyComponent->CurveSettings.CurveRampWidth,
+		WaterBodyComponent->CurveSettings.ChannelEdgeOffset,
+		OceanFallbackDepth
+	);
+}
+
+void UBuoyancySubsystem::RegisterExternalWaterCollision(FBodyInstance* InBodyInstance, UWaterBodyComponent* WaterBodyComponent)
+{
+	check(IsInGameThread());
+
+	if (InBodyInstance == nullptr || WaterBodyComponent == nullptr)
+	{
+		return;
+	}
+
+	// Remove any existing entry for this body instance
+	ExternalWaterCollisions.RemoveAll([InBodyInstance](const FExternalWaterCollision& ExternalCollision)
+	{
+		return ExternalCollision.BodyInstance == InBodyInstance;
+	});
+
+	// Store the owning component as a weak pointer for safety - if it's destroyed,
+	// the raw FBodyInstance* is also dead and must not be dereferenced.
+	TWeakObjectPtr<UPrimitiveComponent> Owner = InBodyInstance->OwnerComponent.IsValid()
+		? Cast<UPrimitiveComponent>(InBodyInstance->OwnerComponent.Get())
+		: nullptr;
+	ExternalWaterCollisions.Add({ InBodyInstance, WaterBodyComponent, Owner });
+	bWaterObjectsChanged = true;
+
+	UE_LOG(LogBuoyancySubsystem, Log, TEXT("Registered external water collision for %s"),
+		WaterBodyComponent->GetOwner() ? *WaterBodyComponent->GetOwner()->GetActorNameOrLabel() : TEXT("(no owner)"));
+}
+
+void UBuoyancySubsystem::UnregisterExternalWaterCollision(FBodyInstance* InBodyInstance)
+{
+	check(IsInGameThread());
+
+	if (InBodyInstance == nullptr)
+	{
+		return;
+	}
+
+	ExternalWaterCollisions.RemoveAll([InBodyInstance](const FExternalWaterCollision& ExternalCollision)
+	{
+		return ExternalCollision.BodyInstance == InBodyInstance;
+	});
+	bWaterObjectsChanged = true;
+
+	UE_LOG(LogBuoyancySubsystem, Log, TEXT("Unregistered external water collision"));
 }
 
 void UBuoyancySubsystem::UpdateBuoyancySettings()
@@ -715,7 +838,7 @@ void UBuoyancySubsystem::ProcessSurfaceTouchCallbacks()
 				{
 					switch (SurfaceTouch.Flag)
 					{
-					case EBuoyancyEventFlags::Begin:
+					case static_cast<uint8>(EBuoyancyEventFlags::Begin):
 						InterfaceInstance->OnSurfaceTouchBegin_Native(
 							WaterComponent, RigidComponent,
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
@@ -724,7 +847,7 @@ void UBuoyancySubsystem::ProcessSurfaceTouchCallbacks()
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
 						break;
 
-					case EBuoyancyEventFlags::Continue:
+					case static_cast<uint8>(EBuoyancyEventFlags::Continue):
 						InterfaceInstance->OnSurfaceTouching_Native(
 							WaterComponent, RigidComponent,
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
@@ -733,7 +856,7 @@ void UBuoyancySubsystem::ProcessSurfaceTouchCallbacks()
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
 						break;
 
-					case EBuoyancyEventFlags::End:
+					case static_cast<uint8>(EBuoyancyEventFlags::End):
 						InterfaceInstance->OnSurfaceTouchEnd_Native(
 							WaterComponent, RigidComponent,
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
@@ -1129,7 +1252,7 @@ bool FBuoyancySubsystemSimCallback::QuerySpline(
 				// define the carved out area that is land.
 				const FVector RightVector = FVector::CrossProduct(ClosestPointDerivative, FVector::UpVector);
 				const float DiffProj = FVector::DotProduct(RightVector, LateralDiff);
-				if (DiffProj > SMALL_NUMBER) { return false; }
+				if (BuoyancySettings->bCullInteractionsByOceanSpline && DiffProj > SMALL_NUMBER) { return false; }
 				break;
 			}
 		}
@@ -1714,13 +1837,13 @@ void FBuoyancySubsystemSimCallback::GenerateCallbackData()
 			// Clear out the "prev" entry for this one's metadata so that
 			// we can loop over the prev metadata for lost-contacts. Only
 			// bother doing this work if we're tracking removals
-			if (bPrevSubmerged && (CallbackFlags & EBuoyancyEventFlags::End) != 0)
+			if (bPrevSubmerged && (CallbackFlags & static_cast<uint8>(EBuoyancyEventFlags::End)) != 0)
 			{
 				PrevMetaDatas.RemoveAt(ObjectIndex);
 			}
 
 			// Only continue if we're tracking this touch type
-			if ((TouchFlag & CallbackFlags) == 0)
+			if ((static_cast<uint8>(TouchFlag) & CallbackFlags) == 0)
 			{
 				continue;
 			}
@@ -1739,7 +1862,7 @@ void FBuoyancySubsystemSimCallback::GenerateCallbackData()
 				}
 
 				Output.SurfaceTouches.Add({
-					TouchFlag,
+					static_cast<uint8>(TouchFlag),
 					Submersion.Particle->PhysicsProxy(),
 					WaterContact.Water->PhysicsProxy(),
 					WaterContact.Vol,
@@ -1754,7 +1877,7 @@ void FBuoyancySubsystemSimCallback::GenerateCallbackData()
 		// NOTE:
 		// At the moment, lost contact callbacks will only occur when an entire object
 		// loses contact, not just when one part of it loses contact.
-		if ((CallbackFlags & EBuoyancyEventFlags::End) != 0)
+		if ((CallbackFlags & static_cast<uint8>(EBuoyancyEventFlags::End)) != 0)
 		{
 			for (auto Iter = PrevMetaDatas.CreateIterator(); Iter; ++Iter)
 			{
@@ -1775,7 +1898,7 @@ void FBuoyancySubsystemSimCallback::GenerateCallbackData()
 					}
 
 					Output.SurfaceTouches.Add({
-						EBuoyancyEventFlags::End,
+						static_cast<uint8>(EBuoyancyEventFlags::End),
 						Submersion.Particle->PhysicsProxy(),
 						WaterContact.Water->PhysicsProxy(),
 						WaterContact.Vol,

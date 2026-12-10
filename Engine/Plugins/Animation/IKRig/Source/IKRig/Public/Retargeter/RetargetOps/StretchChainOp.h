@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Retargeter/IKRetargetChainMapping.h"
@@ -79,9 +80,9 @@ struct FIKRetargetStretchChainOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Chains, meta=(TitleProperty="TargetChainName"))
 	TArray<FRetargetStretchChainSettings> ChainsToStretch;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 	
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Stretch Chains"))
@@ -154,9 +155,22 @@ public:
 	UE_API FIKRetargetStretchChainOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
+	 * Applies every setting the op takes while it runs, and raises a script error naming any requested setting it could not apply (a chain entry
+	 * for a chain the op does not have, or a field that has its own function on this controller); the other settings are still applied.
+	 * In the editor, it raises a script error, and changes nothing, if the settings change the op's IK Rig to one the editor's asset reference filter
+	 * does not let the retargeter reference (settings that keep the op's IK Rig are not checked).
+	 * On a controller from a retarget profile it applies the same settings and reports nothing.
 	 * @param InSettings a FIKRetargetStretchChainOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetStretchChainOpSettings InSettings);
+
+	/* Set the target IK Rig this op stretches the chains of. As with the editor's Assign IK Rig, the op updates its chain list to the new rig's chains.
+	 * SetSettings() leaves the IK Rig alone, since changing it requires the op to reinitialize.
+	 * Raises a script error, and changes nothing, if this controller edits no op in a retargeter (get it with the retargeter controller's GetOpController()).
+	 * In the editor, it also raises, and changes nothing, if the editor's asset reference filter does not let the retargeter reference the IK Rig.
+	 * @param InIKRig the target IK Rig for this op (None clears it) */
+	UFUNCTION(meta = (PythonCallable), Category = Settings)
+	UE_API void SetIKRig(UIKRigDefinition* InIKRig);
 };
 
 #undef LOCTEXT_NAMESPACE

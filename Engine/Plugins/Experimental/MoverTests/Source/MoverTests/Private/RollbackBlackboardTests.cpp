@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
@@ -38,7 +39,18 @@ TEST_CASE_NAMED(FRollbackBlackboardTest, "Mover::RollbackBlackboard::TestOperati
 		ModeChangeRecordSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
 		ModeChangeRecordSettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
 
-		RBBBSimAccessor.CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings);
+		CHECK(RBBBSimAccessor.CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings));
+		CHECK(RBBBSimAccessor.CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings));
+
+		URollbackBlackboard::EntrySettings ConflictingSettings = ModeChangeRecordSettings;
+		ConflictingSettings.FixedSize = ModeChangeRecordSettings.FixedSize + 1;
+		CHECK_FALSE(RBBBSimAccessor.CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ConflictingSettings));
+
+		CHECK(ModeChangeRecordSettings.Matches(ModeChangeRecordSettings));
+		CHECK_FALSE(ModeChangeRecordSettings.Matches(ConflictingSettings));
+
+		// Re-registering an existing name under a different type must be rejected, even when the policies match
+		CHECK_FALSE(RBBBSimAccessor.CreateEntry<int32>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings));
 	}
 
 	{
@@ -61,12 +73,21 @@ TEST_CASE_NAMED(FRollbackBlackboardTest, "Mover::RollbackBlackboard::TestOperati
 
 
 		RBBBSimAccessor.CreateEntry<int32>(Integer32TestEntryName, Integer32TestSettings);
+		static const FName UnsignedInteger32TestEntryName = TEXT("UnsignedInteger32TestEntry");
+		static const FName FloatTestEntryName = TEXT("FloatTestEntry");
+		static const FName DoubleTestEntryName = TEXT("DoubleTestEntry");
+		CHECK(RBBBSimAccessor.CreateEntry<uint32>(UnsignedInteger32TestEntryName, Integer32TestSettings));
+		CHECK(RBBBSimAccessor.CreateEntry<float>(FloatTestEntryName, Integer32TestSettings));
+		CHECK(RBBBSimAccessor.CreateEntry<double>(DoubleTestEntryName, Integer32TestSettings));
 
 		{
 			RBBB->BeginSimulationFrame(CurrentSimTime);
 		
 
 			bWasSetSuccessful = RBBBSimAccessor.TrySet(Integer32TestEntryName, 32);
+			CHECK(RBBBSimAccessor.TrySet(UnsignedInteger32TestEntryName, uint32(64)));
+			CHECK(RBBBSimAccessor.TrySet(FloatTestEntryName, 1.0f));
+			CHECK(RBBBSimAccessor.TrySet(DoubleTestEntryName, 2.0));
 			bWasGetSuccessful = RBBBSimAccessor.TryGet(Integer32TestEntryName, Int32Val);
 
 			CHECK_EQUALS(TEXT("Verify in-simulation setting of a value indicates success"), bWasSetSuccessful, true);
@@ -85,6 +106,49 @@ TEST_CASE_NAMED(FRollbackBlackboardTest, "Mover::RollbackBlackboard::TestOperati
 
 		CHECK_EQUALS(TEXT("Verify external getting operation success"), bWasGetSuccessful, true);
 		CHECK_EQUALS(TEXT("Verify external getting value matches"), Int32Val, 32);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		// Every wrong-type query below logs an error from FindTypedEntry, and the automation framework fails any
+		// test that emits an unregistered error. Declaring them up front keeps the negative paths exercised while
+		// still failing if the expected count changes. Update the count alongside the queries.
+		FAutomationTestFramework::Get().GetCurrentTest()->AddExpectedErrorPlain(
+			TEXT("Cannot find blackboard entry named"), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/10);
+
+		// Type checks must reject layout-compatible but distinct C++ types in both directions, as well as same-size incompatible types
+		uint32 UnsignedInteger32Value = 0;
+		float FloatValue = 0.0f;
+		double DoubleValue = 0.0;
+
+		CHECK_FALSE(RBBBExternalAccessor.TryGet(Integer32TestEntryName, UnsignedInteger32Value));
+		CHECK(RBBBExternalAccessor.TryGetRef<uint32>(Integer32TestEntryName) == nullptr);
+		CHECK_FALSE(RBBBExternalAccessor.TryGet(UnsignedInteger32TestEntryName, Int32Val));
+		CHECK(RBBBExternalAccessor.TryGetRef<int32>(UnsignedInteger32TestEntryName) == nullptr);
+
+		CHECK_FALSE(RBBBExternalAccessor.TryGet(FloatTestEntryName, DoubleValue));
+		CHECK(RBBBExternalAccessor.TryGetRef<double>(FloatTestEntryName) == nullptr);
+		CHECK_FALSE(RBBBExternalAccessor.TryGet(DoubleTestEntryName, FloatValue));
+		CHECK(RBBBExternalAccessor.TryGetRef<float>(DoubleTestEntryName) == nullptr);
+
+		CHECK(RBBBExternalAccessor.TryGet(Integer32TestEntryName, Int32Val));
+		CHECK_EQUALS(TEXT("Verify correct int32 retrieval remains valid"), Int32Val, 32);
+		CHECK(RBBBExternalAccessor.TryGet(UnsignedInteger32TestEntryName, UnsignedInteger32Value));
+		CHECK_EQUALS(TEXT("Verify correct uint32 retrieval remains valid"), UnsignedInteger32Value, uint32(64));
+		CHECK(RBBBExternalAccessor.TryGet(FloatTestEntryName, FloatValue));
+		CHECK_EQUALS(TEXT("Verify correct float retrieval remains valid"), FloatValue, 1.0f);
+		CHECK(RBBBExternalAccessor.TryGet(DoubleTestEntryName, DoubleValue));
+		CHECK_EQUALS(TEXT("Verify correct double retrieval remains valid"), DoubleValue, 2.0);
+
+		// These run against an entry that is known-readable, so a failed retrieval can only be caused by the type
+		// mismatch. Querying an entry that has no readable value yet would fail regardless and prove nothing.
+		float WrongTypeValue = 0.0f;
+		CHECK_FALSE(RBBBExternalAccessor.TryGet(Integer32TestEntryName, WrongTypeValue));
+		CHECK(RBBBExternalAccessor.TryGetRef<float>(Integer32TestEntryName) == nullptr);
+
+		// The rejected queries must leave the stored value intact.
+		Int32Val = -1;
+		CHECK(RBBBExternalAccessor.TryGet(Integer32TestEntryName, Int32Val));
+		CHECK_EQUALS(TEXT("Verify correct-type retrieval remains valid after wrong-type queries"), Int32Val, 32);
+#endif
 
 		{
 			AdvanceTimeStepFrame(CurrentSimTime);
@@ -127,6 +191,7 @@ TEST_CASE_NAMED(FRollbackBlackboardTest, "Mover::RollbackBlackboard::TestOperati
 
 		int32 LastWrittenPredictValue = LastNonPredictedValue;
 
+		RBBB->BeginPrediction();
 
 		for (int32 i=0; i < NumFramesToPredict; ++i)
 		{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -178,6 +179,14 @@ public:
 #if WITH_EDITORONLY_DATA
 	/** EdGraph based representation of the SoundSubmix */
 	TObjectPtr<UEdGraph> SoundSubmixGraph;
+
+	/** Comment shown as a bubble on this submix's node in the submix graph editor */
+	UPROPERTY()
+	FString Comment;
+
+	/** Whether the comment bubble is shown on this submix's node in the submix graph editor */
+	UPROPERTY()
+	bool bCommentBubbleVisible = false;
 #endif
 
 	// Auto-manage enabling and disabling the submix as a CPU optimization. It will be disabled if the submix and all child submixes are silent. It will re-enable if a sound is sent to the submix or a child submix is audible.
@@ -333,6 +342,17 @@ enum class EGainParamMode : uint8
 };
 
 /**
+ * The linear gains USoundSubmix::SetSubmixOutputVolume, SetSubmixWetLevel and SetSubmixDryLevel last requested on one audio
+ * device. They multiply with the submix's own Output, Wet and Dry Levels and any modulation, so they aren't its overall levels.
+ */
+struct FSoundSubmixRequestedLevels
+{
+	float OutputVolume = 1.0f;
+	float WetLevel = 1.0f;
+	float DryLevel = 1.0f;
+};
+
+/**
  * Sound Submix class meant for applying an effect to the downmixed sum of multiple audio sources.
  */
 UCLASS(config = Engine, hidecategories = Object, editinlinenew, BlueprintType, MinimalAPI)
@@ -386,18 +406,29 @@ public:
 	FOnSubmixRecordedFileDone OnSubmixRecordedFileDone;
 
 	// Start recording the audio from this submix.
+	// The recording is only reproducible, and follows engine ticks rather than wall-clock time, when the editor or game is launched
+	// with -DeterministicAudio, which renders audio offline, a fixed amount per engine tick.
+	// Raises a script error if the world context has no audio device.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Start Recording Submix Output"))
 	ENGINE_API void StartRecordingOutput(const UObject* WorldContextObject, float ExpectedDuration);
 
 	ENGINE_API void StartRecordingOutput(FAudioDevice* InDevice, float ExpectedDuration);
 
 	// Finish recording the audio from this submix and export it as a wav file or a USoundWave.
+	// A wav file is written inside the /Saved/BouncedWavFiles folder: Path is relative to it and Name is a plain file name.
+	// The recording is dropped if they would point anywhere else.
+	// The recording is only reproducible when the editor or game is launched with -DeterministicAudio, which renders audio offline,
+	// a fixed amount per engine tick.
+	// Raises a script error if the recording is dropped, the world context has no audio device, nothing was recorded (audio is
+	// recorded only as the device renders, so let the engine tick between start and stop), or the export can't start.
+	// OnSubmixRecordedFileDone reports when the export finishes.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Bounce", meta = (WorldContext = "WorldContextObject", DisplayName = "Finish Recording Submix Output"))
 	ENGINE_API void StopRecordingOutput(const UObject* WorldContextObject, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
 	ENGINE_API void StopRecordingOutput(FAudioDevice* InDevice, EAudioRecordingExportType ExportType, const FString& Name, FString Path, USoundWave* ExistingSoundWaveToOverwrite = nullptr);
 
 	// Start envelope following the submix output. Register with OnSubmixEnvelope to receive envelope follower data in BP.
+	// Raises if the submix isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead.
 	UFUNCTION(BlueprintCallable, Category = "Audio|EnvelopeFollowing", meta = (WorldContext = "WorldContextObject"))
 	ENGINE_API void StartEnvelopeFollowing(const UObject* WorldContextObject);
 
@@ -410,7 +441,8 @@ public:
 	ENGINE_API void StopEnvelopeFollowing(FAudioDevice* InDevice);
 
 	/**
-	 *	Adds an envelope follower delegate to the submix when envelope following is enabled on this submix.
+	 *	Adds an envelope follower delegate to the submix when envelope following is enabled on this submix. Raises if the
+	 *	submix isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead.
 	 *	@param	OnSubmixEnvelopeBP	Event to fire when new envelope data is available.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|EnvelopeFollowing", meta = (WorldContext = "WorldContextObject"))
@@ -424,7 +456,8 @@ public:
 	ENGINE_API void RemoveEnvelopeFollowerDelegate(const UObject* WorldContextObject, const FOnSubmixEnvelopeBP& OnSubmixEnvelopeBP);
 
 	/**
-	 *	Adds a spectral analysis delegate to receive notifications when this submix has spectrum analysis enabled.
+	 *	Adds a spectral analysis delegate to receive notifications when this submix has spectrum analysis enabled. Raises if
+	 *	the submix isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead.
 	 *	@param	InBandsettings					The frequency bands to analyze and their envelope-following settings.
 	 *  @param  OnSubmixSpectralAnalysisBP		Event to fire when new spectral data is available.
 	 *	@param	UpdateRate						How often to retrieve the data from the spectral analyzer and broadcast the event. Max is 30 times per second.
@@ -446,7 +479,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Spectrum", meta = (WorldContext = "WorldContextObject"))
 	ENGINE_API void RemoveSpectralAnalysisDelegate(const UObject* WorldContextObject, const FOnSubmixSpectralAnalysisBP& OnSubmixSpectralAnalysisBP);
 
-	/** Start spectrum analysis of the audio output. */
+	/** Start spectrum analysis of the audio output. Raises if the submix isn't running on the audio device; with a separate audio thread it waits for any queued registration and logs instead. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Analysis", meta = (WorldContext = "WorldContextObject", AdvancedDisplay = 1))
 	ENGINE_API void StartSpectralAnalysis(const UObject* WorldContextObject, EFFTSize FFTSize = EFFTSize::DefaultSize, EFFTPeakInterpolationMethod InterpolationMethod = EFFTPeakInterpolationMethod::Linear, EFFTWindowType WindowType = EFFTWindowType::Hann, float HopSize = 0, EAudioSpectrumType SpectrumType = EAudioSpectrumType::MagnitudeSpectrum);
 
@@ -469,6 +502,25 @@ public:
 	/** Sets the output volume of the submix in linear gain. This dynamic level acts as a multiplier on the DryLevel property of this submix.  */
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject", DisplayName = "SetSubmixDryLevel (linear gain)"))
 	ENGINE_API void SetSubmixDryLevel(const UObject* WorldContextObject, float InDryLevel);
+
+#if WITH_EDITOR
+	/**
+	 * The gains the three setters above last requested on AudioDeviceId since the submix was last registered there, clamped to
+	 * [0, 1] as the mixer applies them; 1 for any never set. Requested, not confirmed: the audio render thread applies them
+	 * later. Direct calls to FAudioDevice::SetSubmixOutputVolume and its siblings aren't recorded, nor are setter calls off the
+	 * game thread. The mixer keeps a required submix (Main, Reverb, EQ, Base Default) when it's unregistered, yet this resets,
+	 * and changing which submix is required in Project Settings gives both submixes fresh mixer gains this doesn't see until
+	 * a restart. Game thread only.
+	 */
+	ENGINE_API FSoundSubmixRequestedLevels GetRequestedLevels(Audio::FDeviceId AudioDeviceId) const;
+
+	/**
+	 * Forgets the requested gains on AudioDeviceId, or on every device if unset. Called when the submix is unregistered, as the
+	 * mixer's next instance starts over at 1. A request made while the device didn't have the submix registered is kept,
+	 * though the mixer dropped it. No-op off the game thread.
+	 */
+	ENGINE_API void ResetRequestedLevels(TOptional<Audio::FDeviceId> AudioDeviceId = {}) const;
+#endif // WITH_EDITOR
 
 	static ENGINE_API FSoundSpectrumAnalyzerSettings GetSpectrumAnalyzerSettings(EFFTSize FFTSize, EFFTPeakInterpolationMethod InterpolationMethod, EFFTWindowType WindowType, float HopSize, EAudioSpectrumType SpectrumType);
 
@@ -498,8 +550,21 @@ protected:
 	/** Return the audio device that corresponds to the provided world context object. */
 	static FAudioDevice* GetAudioDeviceFrom(const UObject* WorldContextObject);
 
+	// Stops recording this submix on the device and starts exporting it. Returns why nothing is being exported, or an empty
+	// string once the export has started; only the script entry point raises it, since a C++ caller may be inside an unrelated
+	// script call.
+	FString StopRecordingAndExport(FAudioDevice& InDevice, EAudioRecordingExportType ExportType, const FString& Name, const FString& Path);
+
 	// State handling for bouncing output.
 	TUniquePtr<Audio::FAudioRecordingData> RecordingData;
+
+#if WITH_EDITOR
+	// Game thread only. See GetRequestedLevels. Mutable so unregistering, which only sees a const submix, can reset it.
+	mutable TMap<Audio::FDeviceId, FSoundSubmixRequestedLevels> RequestedLevels;
+
+	// Null off the game thread.
+	FSoundSubmixRequestedLevels* TryFindOrAddRequestedLevels(const FAudioDevice& AudioDevice);
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 

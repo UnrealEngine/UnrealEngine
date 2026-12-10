@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Delegates/DelegateCombinations.h"
@@ -88,6 +89,13 @@ struct FMetaSoundPageSettings
 	/** Name of this page's setting to be displayed in editors and used for identification from Blueprint/native API. */
 	UPROPERTY(EditAnywhere, Category = "Pages", meta = (EditCondition = "!bIsDefaultPage"))
 	FName Name = Metasound::Frontend::DefaultPageName;
+
+#if WITH_EDITORONLY_DATA
+	// Optional color used by the MetaSound editor to surround the graph panel and tint the active
+	// page's labels. Alpha 0 (Transparent) disables colorization for backward compatibility.
+	UPROPERTY(EditAnywhere, Category = "Pages")
+	FLinearColor PageColor = FLinearColor::Transparent;
+#endif //WITH_EDITORONLY_DATA
 
 private:
 #if WITH_EDITORONLY_DATA
@@ -239,6 +247,7 @@ public:
 	static UE_API const FGuid* GetPageID(FName PageName);
 
 	// Helper function to convert page ID into page name. If page ID is not found, returns default page.
+	// For a lookup that can miss, use FindPageSettings(const FGuid&).
 	static UE_API FName GetPageName(FGuid PageID);
 	   
 	// Returns a cached global version of the PageOrder from the UMetaSoundSettings Default Object.
@@ -283,6 +292,9 @@ public:
 	// Returns the currently targeted page settings.
 	UE_API const FMetaSoundPageSettings& GetTargetPageSettings() const;
 
+	// Returns the target page name set via 'SetTargetPage', else 'TargetPageName'. Ignores editor audition override.
+	UE_API FName GetTargetPageName() const;
+
 	const TArray<FMetaSoundQualitySettings>& GetQualitySettings() const { return QualitySettings; }
 
 #if WITH_EDITOR
@@ -297,8 +309,8 @@ public:
 	static UE_API FName GetQualitySettingPropertyName();
 #endif // WITH_EDITORONLY_DATA
 
-	// Iterates possible page settings in order (including the default page settings, which is always last). If 
-	// optionally set to reverse, iterates in reverse.
+	// Iterates possible page settings: the default page settings first, then 'Page Settings' in order. If
+	// optionally set to reverse, iterates in reverse (default page settings last).
 	UE_API void IteratePageSettings(TFunctionRef<void(const FMetaSoundPageSettings&)> Iter, bool bReverse = false) const;
 
 	// Sets the target page to the given name. Returns true if associated page settings were found
@@ -307,18 +319,16 @@ public:
 
 #if WITH_EDITOR
 public:
-	/* Returns an array of page names. Can be used to present to a combobox. Ex:
-	 * UPROPERTY(... meta=(GetOptions="MetasoundEngine.MetaSoundSettings.GetPageNames"))
-	 * FName Page;
-	*/
-	UFUNCTION()
+	/** Names of all MetaSound pages: the default page first, then 'Page Settings' order.
+	 * Also a GetOptions source: meta=(GetOptions="MetasoundEngine.MetaSoundSettings.GetPageNames")
+	 */
+	UFUNCTION(meta = (PythonCallable))
 	static UE_API TArray<FName> GetPageNames();
 
-	/* Returns an array of quality setting names. Can be used to present to a combobox. Ex:
-	 * UPROPERTY(... meta=(GetOptions="MetasoundEngine.MetaSoundSettings.GetQualityNames"))
-	 * FName QualitySetting;
-	*/
-	UFUNCTION()
+	/** Names of all MetaSound quality settings, in 'Quality Settings' order.
+	 * Also a GetOptions source: meta=(GetOptions="MetasoundEngine.MetaSoundSettings.GetQualityNames")
+	 */
+	UFUNCTION(meta = (PythonCallable))
 	static UE_API TArray<FName> GetQualityNames();
 #endif // WITH_EDITOR
 

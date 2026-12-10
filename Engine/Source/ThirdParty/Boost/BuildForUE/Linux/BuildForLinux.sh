@@ -30,6 +30,15 @@ UsageAndExit()
     echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION aarch64-unknown-linux-gnueabi all"
     echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for arm64 architecture with all of its libraries."
     echo
+    echo "    BOOST_INSTALL_LOCATION=~/boost-stage $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION x86_64-unknown-linux-gnu python"
+    echo "      -- Builds only boost::python for the selected Python into ~/boost-stage, leaving Deploy untouched."
+    echo
+    echo "Environment:"
+    echo "    BOOST_INSTALL_LOCATION  Install here instead of Deploy (its include and Unix/<arch> folders are deleted first)."
+    echo "    LINUX_MULTIARCH_ROOT    The engine toolchain root (the folder holding <arch>/). Otherwise UE_SDKS_ROOT"
+    echo "                            (AutoSDK) or the in-tree Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/<toolchain>."
+    echo "    UE_PYTHON_VERSION       <major.minor> to build boost::python for a checked-in Python other than the default."
+    echo
     exit 1
 }
 
@@ -63,8 +72,11 @@ UE_MODULE_LOCATION=`cd $BUILD_SCRIPT_DIR/../..; pwd`
 UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
 UE_ENGINE_LOCATION=`cd $UE_MODULE_LOCATION/../../..; pwd`
 
-PYTHON_EXECUTABLE_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/Linux/bin/python3"
-PYTHON_VERSION=3.11
+# Python locations and version come from Python3/python_versions.sh (it sets PYTHON_VERSION, PYTHON_EXE and the
+# other paths). Set UE_PYTHON_VERSION=<major.minor> to build boost::python for a checked-in version other than the default.
+. "$UE_SOURCE_THIRD_PARTY_LOCATION/Python3/python_versions.sh"
+python_versions "$UE_PYTHON_VERSION" Linux || exit 1
+PYTHON_EXECUTABLE_LOCATION="$PYTHON_EXE"
 
 echo [`date +"%r"`] Building $LIBRARY_NAME for Unreal Engine
 echo "    Version  : $LIBRARY_VERSION"
@@ -79,19 +91,48 @@ BUILD_LOCATION="$UE_MODULE_LOCATION/Intermediate"
 
 INSTALL_INCLUDEDIR=include
 
-INSTALL_LOCATION="$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"
+# Set BOOST_INSTALL_LOCATION=<folder> to install somewhere other than Deploy, e.g. to build one library (such as
+# boost::python for a new Python version) without replacing the deployed ones: the install location's include and
+# platform folders are deleted before installing, so pointing it at a scratch folder leaves Deploy untouched.
+INSTALL_LOCATION="${BOOST_INSTALL_LOCATION:-$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION}"
 INSTALL_INCLUDE_LOCATION="$INSTALL_LOCATION/$INSTALL_INCLUDEDIR"
 INSTALL_UNIX_ARCH_LOCATION="$INSTALL_LOCATION/Unix/$ARCH_NAME"
 INSTALL_LIB_LOCATION="$INSTALL_UNIX_ARCH_LOCATION/lib"
 
+# The toolchain the engine builds with: Engine/Config/Linux/Linux_SDK.json's MainVersion.
+TOOLCHAIN_NAME=`sed -n 's/.*"MainVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$UE_ENGINE_LOCATION/Config/Linux/Linux_SDK.json"`
+if [ -z "$TOOLCHAIN_NAME" ]
+then
+    echo "Couldn't read MainVersion from $UE_ENGINE_LOCATION/Config/Linux/Linux_SDK.json"
+    exit 1
+fi
+
+if [ -n "$LINUX_MULTIARCH_ROOT" ]
+then
+    UE_TOOLCHAIN_LOCATION="${LINUX_MULTIARCH_ROOT%/}"
+elif [ -n "$UE_SDKS_ROOT" ]
+then
+    UE_TOOLCHAIN_LOCATION="$UE_SDKS_ROOT/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
+else
+    # Run Engine/Build/BatchFiles/Linux/SetupToolchain.sh first to install it here.
+    UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
+fi
+
+if [ "`basename "$UE_TOOLCHAIN_LOCATION"`" != "$TOOLCHAIN_NAME" ]
+then
+    echo "The toolchain at $UE_TOOLCHAIN_LOCATION isn't $TOOLCHAIN_NAME, the version Linux_SDK.json pins."
+    exit 1
+fi
+
+if [ ! -x "$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin/clang++" ]
+then
+    echo "No clang++ in $UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin. Set LINUX_MULTIARCH_ROOT to the toolchain root."
+    exit 1
+fi
+
 rm -rf $INSTALL_INCLUDE_LOCATION
 rm -rf $INSTALL_UNIX_ARCH_LOCATION
 
-# Run Engine/Build/BatchFiles/Linux/SetupToolchain.sh first to ensure
-# that the toolchain is setup and verify that this name matches.
-TOOLCHAIN_NAME=v26_clang-20.1.8-rockylinux8
-
-UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/include/c++/v1"
 UE_TOOLCHAIN_ARCH_LIB_LOCATION="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/lib64"
 
@@ -152,15 +193,30 @@ else
     # user-config.<architecture>.jam file.
 
     # Provide user config to specify compiler/architecture and Python
-    # configuration.
-    BOOST_USER_CONFIG="$BUILD_SCRIPT_DIR/user-config.$ARCH_NAME.jam"
+    # configuration. The checked-in user-config.<architecture>.jam has the
+    # compiler; the Python part is generated from python_versions.sh's paths so
+    # it follows the selected Python version.
+    mkdir -p "$BUILD_LOCATION"
+    BOOST_USER_CONFIG="$BUILD_LOCATION/user-config.$ARCH_NAME.jam"
+    # The checked-in file's UE_TOOLCHAIN is the in-tree default; point it at the toolchain found above.
+    sed "s|^UE_TOOLCHAIN = .*;|UE_TOOLCHAIN = $UE_TOOLCHAIN_LOCATION ;|" "$BUILD_SCRIPT_DIR/user-config.$ARCH_NAME.jam" > "$BOOST_USER_CONFIG"
+    cat >> "$BOOST_USER_CONFIG" <<EOF
+
+using python : $PYTHON_VERSION
+    : "$PYTHON_BIN_DIR/bin/python$PYTHON_VERSION"
+    : "$PYTHON_INCLUDE"
+    : "$PYTHON_BIN_DIR/lib"
+    ;
+EOF
 
     CXX_FLAGS="-target $ARCH_NAME -fPIC -nostdinc++ -I$UE_TOOLCHAIN_ARCH_INCLUDE_LOCATION"
     LINKER_FLAGS="-target $ARCH_NAME -fuse-ld=lld -nodefaultlibs -stdlib=libc++ $UE_TOOLCHAIN_ARCH_LIB_LOCATION/libc++.a $UE_TOOLCHAIN_ARCH_LIB_LOCATION/libc++abi.a -lm -lc -lgcc_s -lgcc"
 
     # Bootstrap before build.
     echo [`date +"%r"`] Bootstrapping $LIBRARY_NAME $LIBRARY_VERSION build...
-    ./bootstrap.sh \
+    # The bootstrap builds b2 itself with whichever clang++ is on PATH; use the engine toolchain's (it runs on the
+    # host for either architecture) so the build doesn't need a system compiler. The libraries use the jam file's.
+    PATH="$UE_TOOLCHAIN_LOCATION/x86_64-unknown-linux-gnu/bin:$PATH" ./bootstrap.sh \
         --prefix=$INSTALL_LOCATION \
         --includedir=$INSTALL_INCLUDE_LOCATION \
         --libdir=$INSTALL_LIB_LOCATION \

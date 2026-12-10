@@ -1,17 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SEaseCurveTool.h"
 #include "Curves/KeyHandle.h"
-#include "Curves/RichCurve.h"
 #include "EaseCurvePreset.h"
 #include "EaseCurveStyle.h"
 #include "EaseCurveTool.h"
 #include "EaseCurveToolSettings.h"
-#include "Editor.h"
-#include "EngineAnalytics.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Math/UnrealMathUtility.h"
 #include "Menus/EaseCurveToolContextMenu.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SEaseCurveEditor.h"
@@ -28,8 +24,12 @@ void SEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FEaseC
 {
 	ToolMode = InArgs._ToolMode;
 	ToolOperation = InArgs._ToolOperation;
+	Host = InArgs._Host;
 
 	WeakTool = InTool;
+
+	SVerticalBox::FSlot* ToolWidgetSlot = nullptr;
+	SVerticalBox::FSlot* GraphEditorSlot = nullptr;
 
 	ChildSlot
 		[
@@ -40,6 +40,7 @@ void SEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FEaseC
 			.Padding(0.f, 2.f, 0.f, 0.f)
 			[
 				SNew(SEaseCurveLibraryComboBox, InTool)
+				.Host(Host)
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -90,19 +91,13 @@ void SEaseCurveTool::Construct(const FArguments& InArgs, const TSharedRef<FEaseC
 			]
 		];
 
-	if (GEditor)
-	{
-		GEditor->RegisterForUndo(this);
-	}
-
 	CurvePresetWidget->SetSelectedItem(InArgs._InitialTangents);
-}
 
-FVector2D SEaseCurveTool::ComputeDesiredSize(const float InScaleMultiplier) const
-{
-	if (ToolWidgetSlot && GraphEditorSlot)
+	// Set once here rather than on every measure pass, because the host a widget was built for does not
+	// change after it is built. The slots are reachable only from here, so nothing can apply this twice.
+	if (ensure(ToolWidgetSlot && GraphEditorSlot))
 	{
-		if (GetDefault<UEaseCurveToolSettings>()->IsToolVisible())
+		if (Host == EEaseCurveToolHost::Tab)
 		{
 			ToolWidgetSlot->SetFillHeight(1.f);
 			GraphEditorSlot->SetFillHeight(1.f);
@@ -113,8 +108,6 @@ FVector2D SEaseCurveTool::ComputeDesiredSize(const float InScaleMultiplier) cons
 			GraphEditorSlot->SetAutoHeight();
 		}
 	}
-
-	return SCompoundWidget::ComputeDesiredSize(InScaleMultiplier);
 }
 
 TSharedRef<SWidget> SEaseCurveTool::ConstructCurveEditorPanel()
@@ -122,13 +115,7 @@ TSharedRef<SWidget> SEaseCurveTool::ConstructCurveEditorPanel()
 	const TSharedPtr<FEaseCurveTool> EaseCurveTool = WeakTool.Pin();
 	check(EaseCurveTool.IsValid());
 
-	CurrentGraphSize = GetDefault<UEaseCurveToolSettings>()->GetGraphSize();
-	
-	ContextMenu = MakeShared<FEaseCurveToolContextMenu>(EaseCurveTool->GetCommandList()
-		, FEaseCurveToolOnGraphSizeChanged::CreateLambda([this](const int32 InNewSize)
-			{
-				CurrentGraphSize = InNewSize;
-			}));
+	ContextMenu = MakeShared<FEaseCurveToolContextMenu>(EaseCurveTool->GetCommandList(), EaseCurveTool, Host);
 
 	return SNew(SBorder)
 		.BorderImage_Lambda([this]
@@ -149,8 +136,8 @@ TSharedRef<SWidget> SEaseCurveTool::ConstructCurveEditorPanel()
 				.CanEditCurve(this, &SEaseCurveTool::CanEditCurve)
 				.ErrorMessage(this, &SEaseCurveTool::GetErrorMessage)
 				.OnTangentsChanged(this, &SEaseCurveTool::HandleEditorTangentsChanged)
-				.GridSnap_UObject(GetDefault<UEaseCurveToolSettings>(), &UEaseCurveToolSettings::GetGridSnap)
-				.GridSize_UObject(GetDefault<UEaseCurveToolSettings>(), &UEaseCurveToolSettings::GetGridSize)
+				.GridSnap(this, &SEaseCurveTool::GetGridSnap)
+				.GridSize(this, &SEaseCurveTool::GetGridSize)
 				.GetContextMenuContent(ContextMenu.ToSharedRef(), &FEaseCurveToolContextMenu::GenerateWidget)
 				.StartText(this, &SEaseCurveTool::GetStartText)
 				.StartTooltipText(this, &SEaseCurveTool::GetStartTooltipText)
@@ -201,18 +188,49 @@ TSharedRef<SWidget> SEaseCurveTool::ConstructCurveEditorPanel()
 
 FFrameRate SEaseCurveTool::GetDisplayRate() const
 {
-	return WeakTool.IsValid() ? WeakTool.Pin()->GetDisplayRate() : FFrameRate();
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	return Tool.IsValid() ? Tool->GetDisplayRate() : FFrameRate();
 }
 
 EEaseCurveToolOperation SEaseCurveTool::GetToolOperation() const
 {
-	return WeakTool.IsValid() ? WeakTool.Pin()->GetToolOperation() : EEaseCurveToolOperation::InOut;
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	return Tool.IsValid() ? Tool->GetToolOperation() : EEaseCurveToolOperation::InOut;
 }
 
 TOptional<FVector2D> SEaseCurveTool::GetEditorSize() const
 {
-	return GetDefault<UEaseCurveToolSettings>()->IsToolVisible()
-		? TOptional<FVector2D>() : FVector2D(CurrentGraphSize);
+	// The tab sizes the tool itself, so the graph size is only given to the widget the sidebar shows.
+	if (Host == EEaseCurveToolHost::Tab)
+	{
+		return TOptional<FVector2D>();
+	}
+
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	if (!Tool.IsValid())
+	{
+		return FVector2D(GetDefault<UEaseCurveToolSettings>()->GetGraphSize());
+	}
+
+	return FVector2D(Tool->GetGraphSize());
+}
+
+bool SEaseCurveTool::GetGridSnap() const
+{
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	return Tool.IsValid() ? Tool->GetGridSnap() : GetDefault<UEaseCurveToolSettings>()->GetGridSnap();
+}
+
+int32 SEaseCurveTool::GetGridSize() const
+{
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	return Tool.IsValid() ? Tool->GetGridSize() : GetDefault<UEaseCurveToolSettings>()->GetGridSize();
+}
+
+bool SEaseCurveTool::GetAutoZoomToFit() const
+{
+	const TSharedPtr<FEaseCurveTool> Tool = WeakTool.Pin();
+	return Tool.IsValid() ? Tool->GetAutoZoomToFit() : GetDefault<UEaseCurveToolSettings>()->GetAutoZoomToFit();
 }
 
 bool SEaseCurveTool::CanEditCurve() const
@@ -233,11 +251,6 @@ TOptional<FText> SEaseCurveTool::GetErrorMessage() const
 		return Tool->GetSelectionErrorText();
 	}
 	return TOptional<FText>();
-}
-
-void SEaseCurveTool::HandleLibraryChanged(const TWeakObjectPtr<UEaseCurveLibrary> InWeakLibrary)
-{
-
 }
 
 void SEaseCurveTool::HandleEditorTangentsChanged(const FEaseCurveTangents& InTangents) const
@@ -294,7 +307,7 @@ void SEaseCurveTool::SetTangents(const FEaseCurveTangents& InTangents, EEaseCurv
         }
 	}
 
-	if (GetDefault<UEaseCurveToolSettings>()->GetAutoZoomToFit())
+	if (GetAutoZoomToFit())
 	{
 		ZoomToFit();
 	}
@@ -422,22 +435,6 @@ bool SEaseCurveTool::OnGetNewPresetTangents(FEaseCurveTangents& OutTangents) con
 
 	OutTangents = EaseCurveTool->GetEaseCurveTangents();
 	return true;
-}
-
-void SEaseCurveTool::UndoAction()
-{
-	if (GEditor)
-	{
-		GEditor->UndoTransaction();
-	}
-}
-
-void SEaseCurveTool::RedoAction()
-{
-	if (GEditor)
-	{
-		GEditor->RedoTransaction();
-	}
 }
 
 void SEaseCurveTool::ZoomToFit() const

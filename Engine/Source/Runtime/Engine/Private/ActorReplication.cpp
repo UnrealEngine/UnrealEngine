@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -464,10 +465,12 @@ void AActor::GatherCurrentMovement()
 
 			if (!bFoundInCache)
 			{
-				// fallback to GT data
+				// fallback to GT data; preserve TeleportSeq since GetRigidBodyState fills a default-constructed state.
+				const uint8 PreservedTeleportSeq = ReplicatedMovement.TeleportSeq;
 				FRigidBodyState RBState;
 				RootPrimComp->GetRigidBodyState(RBState);
 				ReplicatedMovement.FillFrom(RBState, this, ServerFrame);
+				ReplicatedMovement.TeleportSeq = PreservedTeleportSeq;
 				bWasRepMovementModified = true;
 			}
 
@@ -763,6 +766,11 @@ bool AActor::RemoveReplicatedSubObjectFromList(UObject* SubObject)
 
 void AActor::RemoveReplicatedSubObject(UObject* SubObject)
 {
+	if (!ensureMsgf(SubObject != nullptr, TEXT("Ignoring RemoveReplicatedSubObject for %s. Null pointer received."), *GetNameSafe(this)))
+	{
+		return;
+	}
+
 	const bool bWasRemoved = RemoveReplicatedSubObjectFromList(SubObject);
 	if (bWasRemoved && HasAuthority())
 	{

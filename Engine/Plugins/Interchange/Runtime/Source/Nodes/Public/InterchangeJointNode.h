@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,7 +13,7 @@
 class UInterchangeBaseNodeContainer;
 
 UCLASS(BlueprintType, MinimalAPI)
-class UInterchangeJointNode : public UInterchangeSceneNode
+class UE_DEPRECATED(5.9, "UInterchangeJointNode is deprecated; use the UInterchangeBoneNode instead.") UInterchangeJointNode : public UInterchangeSceneNode
 {
 	GENERATED_BODY()
 

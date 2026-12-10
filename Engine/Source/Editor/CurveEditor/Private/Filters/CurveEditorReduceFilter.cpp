@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Filters/CurveEditorReduceFilter.h"
 
@@ -7,7 +8,6 @@
 #include "CurveDataAbstraction.h"
 #include "CurveEditor.h"
 #include "CurveEditorSelection.h"
-#include "CurveEditorSnapMetrics.h"
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
 #include "Curves/CurveEvaluation.h"
@@ -15,7 +15,9 @@
 #include "Curves/RealCurve.h"
 #include "Curves/RichCurve.h"
 #include "HAL/PlatformCrt.h"
+#include "ITimeSlider.h"
 #include "Math/NumericLimits.h"
+#include "Math/Range.h"
 #include "Math/UnrealMathSSE.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameRate.h"
@@ -25,6 +27,9 @@
 #include "Templates/UnrealTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorReduceFilter)
+
+/** Most frames sampled across one curve when removing user tangent keys, after which the remaining keys are kept. */
+static constexpr int64 ReduceMaxSamplesPerCurve = 10'000'000;
 
 static float EvalForTwoKeys(const FKeyPosition& Key1Pos, const FKeyAttributes& Key1Attrib,
 	const FKeyPosition& Key2Pos, const FKeyAttributes& Key2Attrib,
@@ -57,16 +62,35 @@ static float EvalForTwoKeys(const FKeyPosition& Key1Pos, const FKeyAttributes& K
 	}
 }
 
+bool UCurveEditorReduceFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
+{
+	// Only removing user tangent keys samples at SampleRate
+	const bool bSamplesAtRate = bTryRemoveUserSetTangentKeys && !bKeepOnlyMarkedKeys;
+	return (!bSamplesAtRate || (SampleRate.IsValid() && SampleRate.Numerator > 0)) && Super::CanApplyFilter_Impl(InCurveEditor);
+}
+
 void UCurveEditorReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect)
 {
 	TArray<FKeyHandle> KeyHandles;
 	TArray<FKeyPosition> SelectedKeyPositions;
 	TArray<FKeyAttributes> SelectedKeyAttributes;
 
-	FFrameRate BakeRate;
-
 	// Since we only remove keys we'll just copy the whole set and then remove the handles as well.
 	OutKeysToSelect = InKeysToOperateOn;
+
+	TArray<TRange<FFrameNumber>> MarkedFrameRanges;
+	FFrameRate TickResolution;
+	if (bKeepOnlyMarkedKeys)
+	{
+		const TSharedPtr<ITimeSliderController> TimeSliderController = InCurveEditor->GetTimeSliderController();
+		if (!TimeSliderController)
+		{
+			return;
+		}
+
+		MarkedFrameRanges = TimeSliderController->GetMarkedFrameRanges();
+		TickResolution = TimeSliderController->GetTickResolution();
+	}
 
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : InKeysToOperateOn)
 	{
@@ -75,8 +99,6 @@ void UCurveEditorReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurve
 		{
 			continue;
 		}
-
-		BakeRate = InCurveEditor->GetCurveSnapMetrics(Pair.Key).InputSnapRate;
 
 		KeyHandles.Reset(Pair.Value.Num());
 		KeyHandles.Append(Pair.Value.AsArray().GetData(), Pair.Value.Num());
@@ -96,31 +118,71 @@ void UCurveEditorReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurve
 		// Get all keys that exist between the time range
 		KeyHandles.Reset();
 		Curve->GetKeys( MinKey, MaxKey, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
-		if (KeyHandles.Num() > 2) //need at least 3 keys to reduce
+		if (!bKeepOnlyMarkedKeys && KeyHandles.Num() <= 2) //need at least 3 keys to reduce
 		{
-			SelectedKeyPositions.SetNum(KeyHandles.Num());
-			Curve->GetKeyPositions(KeyHandles, SelectedKeyPositions);
+			continue;
+		}
+
+		SelectedKeyPositions.SetNum(KeyHandles.Num());
+		Curve->GetKeyPositions(KeyHandles, SelectedKeyPositions);
+
+		FKeyHandleSet& OutHandleSet = OutKeysToSelect.FindOrAdd(Pair.Key);
+		TArray<FKeyHandle> KeysToRemove;
+
+		if (bKeepOnlyMarkedKeys)
+		{
+			for (int32 TestIndex = 0; TestIndex < KeyHandles.Num(); ++TestIndex)
+			{
+				const FFrameNumber KeyFrame = TickResolution.AsFrameTime(SelectedKeyPositions[TestIndex].InputValue).RoundToFrame();
+				const bool bOnMarkedFrame = MarkedFrameRanges.ContainsByPredicate([KeyFrame](const TRange<FFrameNumber>& MarkedFrameRange)
+					{
+						return MarkedFrameRange.Contains(KeyFrame);
+					});
+				if (!bOnMarkedFrame)
+				{
+					KeysToRemove.Add(KeyHandles[TestIndex]);
+					OutHandleSet.Remove(KeyHandles[TestIndex], ECurvePointType::Key);
+				}
+			}
+		}
+		else
+		{
 			SelectedKeyAttributes.SetNum(KeyHandles.Num());
 			Curve->GetKeyAttributes(KeyHandles, SelectedKeyAttributes);
 
-			FKeyHandleSet& OutHandleSet = OutKeysToSelect.FindOrAdd(Pair.Key);
 			int32 MostRecentKeepKeyIndex = 0;
-			TArray<FKeyHandle> KeysToRemove;
+			int64 SamplesTaken = 0;
 			for (int32 TestIndex = 1; TestIndex < KeyHandles.Num() - 1; ++TestIndex)
 			{
-				bool bKeepKey = false;				
+				bool bKeepKey = false;
 				if (bTryRemoveUserSetTangentKeys && SampleRate.IsValid())
 				{
-					const FFrameTime KeyOneFrameTime = SampleRate.AsFrameTime(SelectedKeyPositions[MostRecentKeepKeyIndex].InputValue);
-					const FFrameTime KeyTwoFrameTime = SampleRate.AsFrameTime(SelectedKeyPositions[TestIndex + 1].InputValue);
+					// Sample frames are int32 and checked one at a time, a non-positive rate never reaches the second key, and
+					// the span sampled grows with each removed key. Keep the key rather than remove it untested when the rate
+					// can't sample between the keys, or the curve uses up its samples before the test finishes.
+					const double KeyOneTime = SelectedKeyPositions[MostRecentKeepKeyIndex].InputValue;
+					const double KeyTwoTime = SelectedKeyPositions[TestIndex + 1].InputValue;
+					const bool bCanSampleBetweenKeys = SampleRate.Numerator > 0
+						&& SamplesTaken < ReduceMaxSamplesPerCurve
+						&& FMath::Max(FMath::Abs(KeyOneTime), FMath::Abs(KeyTwoTime)) * SampleRate.AsDecimal() < MAX_int32;
+					bKeepKey = !bCanSampleBetweenKeys;
+
+					const FFrameTime KeyOneFrameTime = bCanSampleBetweenKeys ? SampleRate.AsFrameTime(KeyOneTime) : FFrameTime();
+					const FFrameTime KeyTwoFrameTime = bCanSampleBetweenKeys ? SampleRate.AsFrameTime(KeyTwoTime) : FFrameTime();
 
 					FFrameTime SampleFrameTime = KeyOneFrameTime;
 					const double ToRemoveKeyTime = SelectedKeyPositions[TestIndex].InputValue;
 
 					// Sample curve at intervals, dictated by provided sample-rate, between the keys surrounding the to-be-removed key
 					// this makes sure that any impact on non-lerp keys is taken into account
-					while (SampleFrameTime <= KeyTwoFrameTime)
+					while (bCanSampleBetweenKeys && SampleFrameTime <= KeyTwoFrameTime)
 					{
+						if (++SamplesTaken > ReduceMaxSamplesPerCurve)
+						{
+							bKeepKey = true;
+							break;
+						}
+
 						const double SampleSeconds = SampleRate.AsSeconds(SampleFrameTime);
 						const float ValueWithoutKey = EvalForTwoKeys(SelectedKeyPositions[MostRecentKeepKeyIndex],	SelectedKeyAttributes[MostRecentKeepKeyIndex],
 							SelectedKeyPositions[TestIndex + 1], SelectedKeyAttributes[TestIndex + 1],
@@ -180,7 +242,8 @@ void UCurveEditorReduceFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurve
 					OutHandleSet.Remove(KeyHandles[TestIndex], ECurvePointType::Key);
 				}
 			}
-			Curve->RemoveKeys(KeysToRemove,0.0);
 		}
+
+		Curve->RemoveKeys(KeysToRemove, 0.0);
 	}
 }

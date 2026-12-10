@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/InstanceDataObjectUtils.h"
 
@@ -438,6 +439,13 @@ namespace UE
 		TEXT("When enabled, IDOs of subobjects will be outered to the parent object's IDO")
 	);
 
+	bool bEnableIDOsForNonPlaceholderTypes = false;
+	FAutoConsoleVariableRef EnableIDOsForNonPlaceholderTypesCVar(
+		TEXT("IDO.EnableIDOsForNonPlaceholderTypes"),
+		bEnableIDOsForNonPlaceholderTypes,
+		TEXT("When disabled, only placeholders will have IDOs")
+	);
+
 	FAutoConsoleCommand EnableIDOUnknownsCommand(
 		TEXT("IDO.Unknowns.Enable"),
 		TEXT("Use this command to toggle IDO.Unknowns.* on or off, or to report their current state."),
@@ -470,6 +478,7 @@ namespace UE
 		EnableIDOPlaceholderObjectsCVar->Set(bEnabled);
 		EnableFullIDOInherritanceCVar->Set(bEnabled);
 		EnableIDOOuterChainCVar->Set(bEnabled);
+		EnableIDOsForNonPlaceholderTypesCVar->Set(bEnabled);
 	}
 
 	static bool AreAllIDOFeaturesEnabled()
@@ -486,7 +495,8 @@ namespace UE
 			bEnableIDOArchetypeChain &&
 			bEnableIDOPlaceholderObjects &&
 			bEnableFullIDOInherritance &&
-			bEnableIDOOuterChain;
+			bEnableIDOOuterChain &&
+			bEnableIDOsForNonPlaceholderTypes;
 	}
 
 	FAutoConsoleCommand EnableAllIDOFeaturesCommand(
@@ -588,6 +598,7 @@ namespace UE
 		OutputDevice.Logf(TEXT("Number of IDOs with loose properties = %d"), Stats.NumIDOsWithLooseProperties);
 		OutputDevice.Logf(TEXT("Number of IDO classes = %u"), NumIDOClasses);
 		OutputDevice.Logf(TEXT("Number of placeholder types = %u"), Stats.NumPlaceholderTypes);
+		OutputDevice.Logf(TEXT("Number of placeholder objects = %d"), Stats.NumPlaceholderObjects);
 		OutputDevice.Logf(TEXT("Total IDO memory = %.2f %s"), TotalMemory.Value, TotalMemory.Unit);
 		OutputDevice.Logf(TEXT("    IDO object memory = %.2f %s"), ObjectMemory.Value, ObjectMemory.Unit);
 		OutputDevice.Logf(TEXT("    IDO class memory = %.2f %s"), ClassMemory.Value, ClassMemory.Unit);
@@ -597,10 +608,14 @@ namespace UE
 		#endif // STATS
 	}
 
-	static void DumpIDOs(FOutputDevice& OutputDevice)
+	static void DumpIDOs(const TArray<FString>& Args, FOutputDevice& OutputDevice)
 	{
-		FPropertyBagRepository::Get().DumpPropertyBagPlaceholderTypes(OutputDevice);
+		const bool bVerbose = Args.ContainsByPredicate([](const FString& Arg)
+		{
+			return Arg.Contains(TEXT("verbose"), ESearchCase::IgnoreCase);
+		});
 
+		OutputDevice.Log(TEXT("------------------------------"));
 		OutputDevice.Log(TEXT("Instance Data Object classes:"));
 		OutputDevice.Log(TEXT("------------------------------"));
 
@@ -626,6 +641,8 @@ namespace UE
 		}
 
 		FPropertyBagRepository::Get().DumpIDOs(OutputDevice);
+		FPropertyBagRepository::Get().DumpPropertyBagPlaceholderTypes(OutputDevice);
+		FPropertyBagRepository::Get().DumpPropertyBagPlaceholderObjects(OutputDevice, bVerbose);
 	}
 
 	FAutoConsoleCommand DumpIDOStatsCommand(
@@ -639,10 +656,11 @@ namespace UE
 
 	FAutoConsoleCommand DumpIDOsCommand(
 		TEXT("IDO.Dump"),
-		TEXT("Prints all Instance Data Objects and their classes."),
+		TEXT("Prints all Instance Data Objects, their classes, placeholder types and placeholder objects.\n")
+		TEXT("Pass 'verbose' to also dump reference chains for each placeholder object."),
 		FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& OutputDevice)
 		{
-			DumpIDOs(OutputDevice);
+			DumpIDOs(Args, OutputDevice);
 		})
 	);
 
@@ -706,6 +724,11 @@ namespace UE
 		return bEnableIDOOuterChain;
 	}
 
+	bool IsInstanceDataObjectsForNonPlaceholderTypesEnabled()
+	{
+		return bEnableIDOsForNonPlaceholderTypes;
+	}
+
 	static const UObject* GetBlueprintGeneratedObject(const UObject* InObject)
 	{
 		const UObject* Current = InObject;
@@ -747,6 +770,11 @@ namespace UE
 		if (FPropertyBagRepository::IsPropertyBagPlaceholderObject(InObject))
 		{
 			return true;
+		}
+		else if (!IsInstanceDataObjectsForNonPlaceholderTypesEnabled())
+		{
+			// non placeholders only get IDOs if the feature flag allows
+			return false;
 		}
 
 		// Assume that if this object has an IDO that it's enabled. This assumption is important for objects

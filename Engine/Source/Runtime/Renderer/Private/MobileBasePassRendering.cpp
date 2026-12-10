@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MobileBasePassRendering.cpp: Base pass rendering implementation.
 =============================================================================*/
 
 #include "MobileBasePassRendering.h"
+#include "ShadowRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
@@ -180,12 +182,12 @@ IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(FMobileSingleLayerWate
 
 bool MaterialRequiresColorTransmittanceBlending(const FMaterial& MaterialResource)
 {
-	return MaterialResource.GetShadingModels().HasShadingModel(MSM_ThinTranslucent) || MaterialResource.GetBlendMode() == BLEND_TranslucentColoredTransmittance;
+	return MaterialResource.GetShadingModels().HasShadingModel(MSM_ThinTranslucent) || (MaterialResource.IsSubstrateMaterial() && MaterialResource.GetBlendMode() == BLEND_TranslucentColoredTransmittance);
 }
 
 bool MaterialRequiresColorTransmittanceBlending(const FMaterialShaderParameters& MaterialParameters)
 {
-	return MaterialParameters.ShadingModels.HasShadingModel(MSM_ThinTranslucent) || MaterialParameters.BlendMode == BLEND_TranslucentColoredTransmittance;
+	return MaterialParameters.ShadingModels.HasShadingModel(MSM_ThinTranslucent) || (MaterialParameters.bIsSubstrateMaterial && MaterialParameters.BlendMode == BLEND_TranslucentColoredTransmittance);
 }
 
 bool ShouldCacheShaderForColorTransmittanceFallback(const FMaterialShaderPermutationParameters& Parameters, const EMobileTranslucentColorTransmittanceMode TranslucentColorTransmittanceFallback)
@@ -232,6 +234,9 @@ void MobileBasePassModifyCompilationEnvironment(const FMaterialShaderPermutation
 	// translucency is in the same subpass with deferred shading shaders, so it has access to GBuffer
 	const bool bDeferredShadingSubpass = (bDeferredShadingEnabled && bTranslucentMaterial && !Parameters.MaterialParameters.bIsMobileSeparateTranslucencyEnabled);
 	OutEnvironment.SetDefine(TEXT("IS_MOBILE_DEFERREDSHADING_SUBPASS"), bDeferredShadingSubpass ? 1u : 0u);
+	// the forward pixel shader samples the light function atlas (r.Mobile.LightFunctionAtlas; the MobileLightFunctionAtlas buffer)
+	OutEnvironment.SetDefine(TEXT("MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS"),
+		!bDeferredShadingEnabled && LightFunctionAtlas::MobileForwardUsesLightFunctionAtlas(Parameters.Platform) ? 1u : 0u);
 }
 
 template<typename LightMapPolicyType>
@@ -426,7 +431,7 @@ void SetupMobileDirectionalLightUniformParameters(
 		Params.DirectionalLightColor = Light->Proxy->GetSunIlluminanceAccountingForSkyAtmospherePerPixelTransmittance();
 		Params.DirectionalLightDirectionAndShadowTransition = FVector4f((FVector3f)-Light->Proxy->GetDirection(), 0.f);
 
-		const FVector2D FadeParams = Light->Proxy->GetDirectionalLightDistanceFadeParameters(FeatureLevel, Light->IsPrecomputedLightingValid(), SceneView.MaxShadowCascades);
+		const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(*Light, FeatureLevel, Light->IsPrecomputedLightingValid(), SceneView.MaxShadowCascades);
 		Params.DirectionalLightDistanceFadeMADAndSpecularScale.X = FadeParams.Y;
 		Params.DirectionalLightDistanceFadeMADAndSpecularScale.Y = -FadeParams.X * FadeParams.Y;
 		Params.DirectionalLightDistanceFadeMADAndSpecularScale.Z = FMath::Clamp(Light->Proxy->GetSpecularScale(), 0.f, 1.f);
@@ -593,7 +598,7 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 			});
 
 		// Draw the view's batched simple elements(lines, sprites, etc).
-		View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, false);
+		View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false);
 
 		DrawDynamicMeshPass(View, RHICmdList,
 			[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
@@ -616,25 +621,16 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 		});
 		
 		// DrawDynamicMeshPass may change global InstanceCulling binding, so we need to restore it
-		if (UseGPUScene(View.GetShaderPlatform()))
 		{
-			FRHIUniformBuffer* InstanceCullingBufferRHI = nullptr;
-			if (PlatformGPUSceneUsesUniformBufferView(View.GetShaderPlatform()) && InstanceCullingDrawParams->BatchedPrimitive.GetUniformBuffer())
-			{
-				InstanceCullingBufferRHI = InstanceCullingDrawParams->BatchedPrimitive.GetUniformBuffer()->GetRHI();
-			}
-			else
-			{
-				InstanceCullingBufferRHI = InstanceCullingDrawParams->InstanceCulling.GetUniformBuffer()->GetRHI();
-			}
+			FRHIUniformBuffer* InstanceCullingBufferRHI = InstanceCullingDrawParams->InstanceCulling.GetUniformBuffer()->GetRHI();
 			check(InstanceCullingBufferRHI);
-			
-			FUniformBufferStaticSlot InstanceCullingStaticSlot = FInstanceCullingContext::GetStaticUniformBufferSlot(View.GetShaderPlatform());
-			RHICmdList.SetStaticUniformBuffer(InstanceCullingStaticSlot, InstanceCullingBufferRHI);
+
+			FUniformBufferStaticSlot InstanceCullingUBOSlot = FInstanceCullingContext::GetStaticUniformBufferSlot(View.GetShaderPlatform());
+			RHICmdList.SetStaticUniformBuffer(InstanceCullingUBOSlot, InstanceCullingBufferRHI);
 		}
 
 		// Draw the view's batched simple elements(lines, sprites, etc).
-		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, FeatureLevel, View, false);
+		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false);
 	}
 }
 

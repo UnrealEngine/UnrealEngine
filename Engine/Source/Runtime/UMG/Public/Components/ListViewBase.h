@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -583,7 +584,12 @@ private:
  * }
  *
  */
-UCLASS(Abstract, NotBlueprintable, hidedropdown, meta = (EntryInterface = UserListEntry), MinimalAPI)
+UCLASS(Abstract, NotBlueprintable, hidedropdown, meta = (
+	EntryInterface = UserListEntry,
+	NavigationChildFocusPolicy = "Virtualized scroll-into-view container. Entries are generated on demand from the items source and pooled (EntryWidgetPool); rows scrolled out of view are released back to the pool and their SObjectTableRow destroyed, so descendant focus only exists for currently-realized rows. Navigating with arrows moves focus between entries and requests the target be scrolled into view (RequestNavigateToItem). Focusing an item not yet realized first scrolls/generates it. bSelectItemOnNavigation gates whether navigation also selects (vs only focuses) the entry.",
+	NavigationRelatedProperties = "bSelectItemOnNavigation, bIsGamepadScrollingEnabled, bIsPointerScrollingEnabled, bAllowDragging, bAllowKeepPreselectedItems",
+	NavigationNotes = "The wrapped STableViewBase/SListView is keyboard-focusable (FListViewConstructArgs::bAllowFocus) and consumes directional keys (Up/Down/Left/Right/PageUp/PageDown/Home/End plus gamepad) to move the selection/focus highlight among entries; unconsumed directions escape via the Escape rule. On focus it restores the previously selected entry when bReturnFocusToSelection is set, else focuses the first entry. Common pitfalls: off-screen entries are virtualized/destroyed so you cannot SetUserFocus to an entry not currently scrolled into view (request scroll-into-view first); RegenerateAllEntries recycles entry widgets and can drop focus."
+), MinimalAPI)
 class UListViewBase : public UWidget
 {
 	GENERATED_BODY()
@@ -901,7 +907,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bSelectItemOnNavigation = true;
 
-	/** If true, when selecting an item via mouse button, we allow pre-selected items to remain selected (applicable to "Multi" Selection Mode only). */
+	/**
+	 * If true, when selecting an item via mouse button, we allow pre-selected items to remain selected (applicable to "Multi" Selection Mode only).
+	 * Affects which entries are considered selected for the bReturnFocusToSelection restore on focus.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ListView)
 	bool bAllowKeepPreselectedItems = true;
 

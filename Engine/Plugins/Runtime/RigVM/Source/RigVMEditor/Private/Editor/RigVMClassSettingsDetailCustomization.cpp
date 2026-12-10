@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/RigVMClassSettingsDetailCustomization.h"
 
@@ -6,6 +7,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "RigVMPythonLogDetails.h"
+#include "StructUtils/PropertyBag.h"
 #include "Editor/RigVMEditor.h"
 #include "Editor/SRigVMDetailsInspector.h"
 
@@ -13,17 +15,11 @@
 
 TSharedRef<IDetailCustomization> FRigVMClassSettingsDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor)
 {
-	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
-	if (Objects && Objects->Num() == 1)
+	if (InEditor.IsValid())
 	{
-		if (FRigVMEditorAssetInterfacePtr Blueprint = (*Objects)[0])
+		if (FRigVMEditorAssetInterfacePtr Blueprint = InEditor->GetRigVMAssetInterface())
 		{
 			return MakeShareable(new FRigVMClassSettingsDetailCustomization(InEditor, Blueprint));
-		}
-		else if ((*Objects)[0]->Implements<URigVMRuntimeAssetInterface>())
-		{
-			TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = (*Objects)[0];
-			return MakeShareable(new FRigVMClassSettingsDetailCustomization(InEditor, RuntimeAsset->GetEditorOnlyData()));
 		}
 	}
 
@@ -77,14 +73,16 @@ void FRigVMClassSettingsDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 
 void FRigVMClassSettingsDetailCustomization::CustomizeSettings(IDetailLayoutBuilder& DetailLayout, TSharedPtr<IRigVMEditor> Editor, FRigVMEditorAssetInterfacePtr Asset)
 {
-	DetailLayout.HideCategory(TEXT("Default"));
-	
+	if (Editor->HasClassDefaults())
+	{
+		DetailLayout.HideCategory(TEXT("Default"));
+	}
+
 	// Rig Graph Display Settings
 	IDetailCategoryBuilder& UserInterfaceCategory = DetailLayout.EditCategory("User Interface", LOCTEXT("UserInterfaceCategory", "User Interface"));
 	{
-		FRigVMEdGraphDisplaySettings& DisplaySettings = Asset->GetRigGraphDisplaySettings();
-		TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(DisplaySettings.StaticStruct(), (uint8*) &DisplaySettings);
-		UserInterfaceCategory.AddExternalStructure(StructOnScope);
+		FAddPropertyParams AddPropertyParams;
+		UserInterfaceCategory.AddExternalObjectProperty({Asset.GetObject()}, GET_MEMBER_NAME_CHECKED(URigVMEditorAsset, GraphDisplaySettings), EPropertyLocation::Default, AddPropertyParams);
 	}
 
 	// VM
@@ -119,16 +117,21 @@ void FRigVMClassSettingsDetailCustomization::CustomizeDefaults(IDetailLayoutBuil
 	if (FRigVMPropertyBag* InstancedPropertyBag = Asset->GetVariablesPropertyBag())
 	{
 		FStructView StructView = InstancedPropertyBag->GetMutableValue();
-		if (StructView.IsValid())
+		const UPropertyBag* BagStruct = InstancedPropertyBag->GetPropertyBagStruct();
+		if (StructView.IsValid() && BagStruct)
 		{
 			TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(
 				StructView.GetScriptStruct(),
 				StructView.GetMemory()
 				);
-			FAddPropertyParams Params;
-			Params.HideRootObjectNode(true);
-			Params.CreateCategoryNodes(true);
-			VariablesCategory.AddExternalStructureProperty(StructOnScope, NAME_None, EPropertyLocation::Default, Params);
+
+			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+			{
+				FAddPropertyParams Params;
+				Params.HideRootObjectNode(true);
+				Params.ForceShowProperty();
+				VariablesCategory.AddExternalStructureProperty(StructOnScope, Desc.Name, EPropertyLocation::Default, Params);
+			}
 		}
 	}
 }

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Algo/Find.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogCategory.h"
@@ -47,10 +49,16 @@
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #endif
 
-static TAutoConsoleVariable<bool> CVarCodeRunnerForceInline(
-	TEXT("mutable.CodeRunnerForceInline"),
-	false,
-	TEXT("If true, force all Code Runners to be inline (do not split them into tasks)."),
+static TAutoConsoleVariable<float> CVarCodeRunnerWorkerThreadMaxTimeMs(
+	TEXT("mutable.CodeRunnerWorkerThreadMaxTimeMs"),
+	2.0f,
+	TEXT("Time in milliseconds a Code Runner in the worker thread execution stream runs before rescheduling itself."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarCodeRunnerGameThreadMaxTimeMs(
+	TEXT("mutable.CodeRunnerGameThreadMaxTimeMs"),
+	0.5f,
+	TEXT("Time in milliseconds a Code Runner in the Game Thread execution stream runs before rescheduling itself."),
 	ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarRomLoadFailureRate(
@@ -68,21 +76,57 @@ namespace UE::Mutable::Private
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_IssuedTasks, TEXT("MutableRuntime/IssuedTasks"));
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_IssuedTasksOnHold, TEXT("MutableRuntime/IssuedHoldTasks"));
 
-	void CodeRunner::AddChildren(TConstArrayView<FScheduledOp> Deps)
+	void CodeRunner::AddDependenciesAsOpenTasks(TConstArrayView<FScheduledOp> Tasks)
 	{
-		for (const FScheduledOp& Dep : Deps)
+		bool bMustWakeAttachedRunners = false;
+
+		for (const FScheduledOp& Dependency : Tasks)
 		{
-			bool bRequiresScheduling = GetMemory().AcquireCachedResultForScheduling(FCacheAddress(Dep));
+			bool bRequiresScheduling = GetMemory().AcquireCachedResultForScheduling(FCacheAddress(Dependency));
 
 			if (bRequiresScheduling)
 			{
+				// Resolved once here, the op and its later stages carry it from now on.
+				const EExecutionStreamId OpExecutionStreamId = GetOpTypeExecutionStreamId(Program.GetOpType(Dependency.At));
+
+				FScheduledOp Task = Dependency;
+				Task.ExecutionStreamId = static_cast<uint8>(OpExecutionStreamId);
+
+				if (OpExecutionStreamId == ExecutionStreamId)
+				{
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
-				FScheduledOp& AddedOp = OpenTasks.Add_GetRef(Dep);
-				AddedOp.StackDepth = FPlatformStackWalk::CaptureStackBackTrace(&AddedOp.ScheduleCallstack[0], FScheduledOp::CallstackMaxDepth);
+					FScheduledOp& AddedOp = OpenTasks.Add_GetRef(Task);
+					AddedOp.StackDepth = FPlatformStackWalk::CaptureStackBackTrace(&AddedOp.ScheduleCallstack[0], FScheduledOp::CallstackMaxDepth);
 #else
-				OpenTasks.Add(Dep);
+					OpenTasks.Add(Task);
 #endif
+				}
+				else if (OpExecutionStreamId == EExecutionStreamId::GameThread && !TaskGraph)
+				{
+					// Game Thread ops reach the Game Thread only through the task graph pipe, without one they cannot run.
+					ensureMsgf(false, TEXT("Mutable op at address %u requires the Game Thread but this run has no task graph."), Task.At);
+					GetMemory().SetAborted(FCacheAddress(Task));
+				}
+				else
+				{
+					const bool bMustAttachNewRunner = ExecutionStreams->DispatchTask(Task, OpExecutionStreamId);
+
+					if (bMustAttachNewRunner)
+					{
+						AttachNewRunner(OpExecutionStreamId);
+					}
+					else
+					{
+						// The runner already attached to the stream may be waiting for other runners.
+						bMustWakeAttachedRunners = true;
+					}
+				}
 			}
+		}
+
+		if (bMustWakeAttachedRunners)
+		{
+			GetMemory().TriggerWaitEvents();
 		}
 	}
 
@@ -98,10 +142,10 @@ namespace UE::Mutable::Private
 		else
 		{
 			// We could wait. Let's see if we have enough memory to issue tasks anyway.
-			bool bHaveEnoughMemory = !System.WorkingMemoryManager.IsMemoryBudgetFull();
+			bool bHaveEnoughMemory = !System->WorkingMemoryManager.IsMemoryBudgetFull();
 			if (bHaveEnoughMemory)
 			{
-				return  true;
+				return true;
 			}
 		}
 
@@ -124,7 +168,7 @@ namespace UE::Mutable::Private
 		bool bHasWork = TaskToIssue->Prepare(this, bOutFailed);
 		if (bOutFailed)
 		{
-			bUnrecoverableError = true;
+			SetUnrecoverableError();
 			return;
 		}
 
@@ -148,329 +192,465 @@ namespace UE::Mutable::Private
 		IssuedTasks.Add(TaskToIssue);
 	}
 
-	void CodeRunner::StartRun(bool bForceInlineExecution)
+	void CodeRunner::StartRun(TConstArrayView<FCacheAddress> Roots)
 	{
-		if (CVarCodeRunnerForceInline.GetValueOnAnyThread())
-		{
-			bForceInlineExecution = true;
-		}
-		
-		bUnrecoverableError = false;
+		check(!Roots.IsEmpty());
+
+		WorkerThreadMaxTime = FTimespan::FromMilliseconds(CVarCodeRunnerWorkerThreadMaxTimeMs.GetValueOnAnyThread());
+		GameThreadMaxTime = FTimespan::FromMilliseconds(CVarCodeRunnerGameThreadMaxTimeMs.GetValueOnAnyThread());
 
 		HeapData.SetNum(0, EAllowShrinking::No);
 		ImageDescResults.Reset();
-		ImageDescConstantImages.Reset();
-		
-		constexpr bool bProfile = false;
-		TUniquePtr<FProfileContext> ProfileContext = bProfile ? MakeUnique<FProfileContext>() : nullptr;
-		Run(MoveTemp(ProfileContext), bForceInlineExecution);
-		
-		if (bForceInlineExecution)
-		{
-			FCacheAddress CacheAddress = FCacheAddress(RootOPAddress, 0, RootOpExecutionOptions, RootOpType);
 
-			// In case of aborted the value will not be read, decrease root address hit count
-			// to balance the ophit added at runner creation.
-			const bool bAborted = LiveInstance->Cache->IsAborted(CacheAddress);
-			if (bAborted)
+		ExecutionStreams = MakeShared<FExecutionStreams>();
+		ExecutionStreams->InitStreams(static_cast<int32>(EExecutionStreamId::NumExecutionStreams));
+
+		const EExecutionStreamId CallingExecutionStreamId = TaskGraph && TaskGraph->IsInsideGameThreadPipe()
+				? EExecutionStreamId::GameThread
+				: EExecutionStreamId::WorkerThread;
+
+		TArray<FScheduledOp, TInlineAllocator<1>> RootOps;
+		RootOps.Reserve(Roots.Num());
+
+		for (int32 RootIndex = 0; RootIndex < Roots.Num(); ++RootIndex)
+		{
+			const FCacheAddress& Root = Roots[RootIndex];
+
+			check(Roots.Num() == 1 || Root.Type == static_cast<uint16>(FScheduledOp::EType::Full));
+
+			// A root added twice would be executed twice, it is pushed without scheduling.
+			checkSlow(!MakeConstArrayView(Roots.GetData(), RootIndex).Contains(Root));
+
+			// We will read this in the end, so make sure we keep it.
+			GetMemory().UpdateHitCount(Root, 1);
+
+			FScheduledOp RootOp(Root);
+			RootOp.ExecutionStreamId = static_cast<uint8>(GetOpTypeExecutionStreamId(Program.GetOpType(RootOp.At)));
+
+			if (!TaskGraph && static_cast<EExecutionStreamId>(RootOp.ExecutionStreamId) == EExecutionStreamId::GameThread)
 			{
-				LiveInstance->Cache->UpdateHitCount(CacheAddress, -1);
+				// Game Thread ops reach the Game Thread only through the task graph pipe. The caller releases the root
+				// hit, as for any aborted root.
+				ensureMsgf(false, TEXT("Mutable root op at address %u requires the Game Thread but this run has no task graph."), RootOp.At);
+				GetMemory().SetAborted(Root);
+
+				continue;
 			}
-		
-			bUnrecoverableError = bUnrecoverableError || bAborted;
+
+			RootOps.Add(RootOp);
 		}
-	}
 
-	void CodeRunner::LaunchWaitForOthersTask(Tasks::FTaskEvent RunnerRestartEvent, uint64 ReentryCounter)
-	{
-		UE::Tasks::Launch(TEXT("CheckIfRunnerCanRunTask"),
-		[Runner = AsShared(), RunnerRestartEvent, ReentryCounter]() mutable
+		if (RootOps.IsEmpty())
 		{
-			if (ReentryCounter > 128)
+			return;
+		}
+
+		// This runner attaches itself to the calling stream if it has roots there, to the stream of the first root otherwise.
+		const bool bHasRootsInCallingStream = RootOps.ContainsByPredicate([CallingExecutionStreamId](const FScheduledOp& RootOp)
 			{
-				UE_LOGF(LogMutableCore, Warning, "LaunchWaitForOtherTask ReentryCounter is higher than exepcetd [%llu].", ReentryCounter);
+				return static_cast<EExecutionStreamId>(RootOp.ExecutionStreamId) == CallingExecutionStreamId;
+			});
+
+		ExecutionStreamId = bHasRootsInCallingStream
+				? CallingExecutionStreamId
+				: static_cast<EExecutionStreamId>(RootOps[0].ExecutionStreamId);
+
+		// Roots of this runner stream are dispatched first. The DispatchQueue is single producer: a runner attached to
+		// another stream may dispatch to this one as soon as it is launched.
+		bool bIsAttached = false;
+		for (const FScheduledOp& RootOp : RootOps)
+		{
+			if (static_cast<EExecutionStreamId>(RootOp.ExecutionStreamId) == ExecutionStreamId)
+			{
+				const bool bMustAttachNewRunner = ExecutionStreams->DispatchTask(RootOp, ExecutionStreamId);
+				check(bMustAttachNewRunner != bIsAttached);
+				bIsAttached = true;
 			}
+		}
 
-			int32 Index = Runner->ClosedTasks.Num() - 1;
-			for (; Index >= 0; --Index)
+		for (const FScheduledOp& RootOp : RootOps)
+		{
+			const EExecutionStreamId RootOpExecutionStreamId = static_cast<EExecutionStreamId>(RootOp.ExecutionStreamId);
+			if (RootOpExecutionStreamId != ExecutionStreamId)
 			{
-				FProgramCache::EAcquireSetResult Result = Runner->GetMemory().TryAcquireCachedResultSet(Runner->ClosedTasks[Index].Deps);
-
-				if (Result != FProgramCache::EAcquireSetResult::Failure)
+				const bool bMustAttachNewRunner = ExecutionStreams->DispatchTask(RootOp, RootOpExecutionStreamId);
+				if (bMustAttachNewRunner)
 				{
-					break;
+					AttachNewRunner(RootOpExecutionStreamId);
 				}
 			}
-		
-			// If the loop exited early then we have work to do, trigger the event that will restart the runner.
-			// Otherwise, relaunch this task registering a new wait event.
-			if (Index >= 0)
-			{
-				RunnerRestartEvent.Trigger();
-			}
-			else
-			{
-				Runner->LaunchWaitForOthersTask(RunnerRestartEvent, ReentryCounter + 1);
-			}
+		}
+
+		constexpr bool bProfile = false;
+		TUniquePtr<FProfileContext> ProfileContext = bProfile ? MakeUnique<FProfileContext>() : nullptr;
+
+		if (ExecutionStreamId != CallingExecutionStreamId)
+		{
+			RescheduleRunner(TEXT("CodeRunnerStartOnRootStream"), TArrayView<UE::Tasks::FTask>(), MoveTemp(ProfileContext));
+
+			return;
+		}
+
+		Run(MoveTemp(ProfileContext));
+	}
+
+	void CodeRunner::LaunchWaitForOthersTask(Tasks::FTaskEvent RunnerRestartEvent)
+	{
+		// The wait event must be registered before checking for work, a result stored or a task dispatched after the
+		// check will then trigger it. Registering after the check could miss the last trigger of the other runners
+		// and the runner would never be restarted.
+		Tasks::FTaskEvent WaitEvent = GetMemory().RegisterWaitEvent(TEXT("LaunchWaitForOthersTask"));
+
+		bool bHasWorkReadyToResume = ConsumeTasksDispatchedToThisExecutionStream() > 0;
+		for (int32 Index = ClosedTasks.Num() - 1; !bHasWorkReadyToResume && Index >= 0; --Index)
+		{
+			const FProgramCache::EAcquireSetResult Result = GetMemory().TryAcquireCachedResultSet(ClosedTasks[Index].Deps);
+			bHasWorkReadyToResume = Result != FProgramCache::EAcquireSetResult::Failure;
+		}
+
+		if (bHasWorkReadyToResume)
+		{
+			RunnerRestartEvent.Trigger();
+			return;
+		}
+
+		UE::Tasks::Launch(TEXT("CheckIfRunnerCanRunOrHasNewTask"),
+		[Runner = AsShared(), RunnerRestartEvent]() mutable
+		{
+			Runner->LaunchWaitForOthersTask(RunnerRestartEvent);
 		},
-		UE::Tasks::Prerequisites(GetMemory().RegisterWaitEvent(TEXT("LaunchWaitForOthersTask"))),
+		UE::Tasks::Prerequisites(WaitEvent),
 		UE::Tasks::ETaskPriority::Inherit);
 	}
 
-    void CodeRunner::Run(TUniquePtr<FProfileContext>&& ProfileContext, bool bForceInlineExecution)
-    {
-		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Run);
+	void CodeRunner::AttachNewRunner(EExecutionStreamId NewExecutionStreamId)
+	{
+		check(NewExecutionStreamId != ExecutionStreamId);
 
-		// TODO: Move MaxAllowedTime somewhere else more accessible, maybe a cvar.
-		const FTimespan MaxAllowedTime = FTimespan::FromMilliseconds(2.0); 
+		// Attached runners have no roots, they run the tasks dispatched to their stream.
+		TSharedRef<CodeRunner> NewRunner = MakeShared<CodeRunner>(LiveInstance, FPrivateToken {}, Settings, System, ExecutionStrategy, NewExecutionStreamId);
+		NewRunner->ExecutionStreams = ExecutionStreams;
+		NewRunner->WorkerThreadMaxTime = WorkerThreadMaxTime;
+		NewRunner->GameThreadMaxTime = GameThreadMaxTime;
+
+		// The System task graph is cleared on shutdown before draining the pending tasks, keep the one this run started with.
+		NewRunner->TaskGraph = TaskGraph;
+
+		auto RunBody = [NewRunner]() mutable
+		{
+			NewRunner->Run(nullptr);
+		};
+
+		// Notice we are not calling StartRun() on the new runner. The new runner will pick tasks from its dispatch queue and does not need
+		// to allocate streams or set a root operation.
+		if (NewExecutionStreamId == EExecutionStreamId::WorkerThread)
+		{
+			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerMutableThreadExecutionStreamStart"), MoveTemp(RunBody),
+					UE::Tasks::ETaskPriority::Inherit));
+		}
+		else if (NewExecutionStreamId == EExecutionStreamId::GameThread)
+		{
+			UE::Tasks::AddNested(GetTaskGraph().GameThreadLaunch(TEXT("CodeRunnerGameThreadExecutionStreamStart"), MoveTemp(RunBody),
+					UE::Tasks::ETaskPriority::Inherit));
+		}
+		else
+		{
+			unimplemented();
+		}	
+	}
+
+	void CodeRunner::RescheduleRunner(const TCHAR* DebugName, TArrayView<UE::Tasks::FTask> Prerequisites, TUniquePtr<FProfileContext>&& ProfileContext)
+	{
+		auto RunBody = [Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
+		{
+			Runner->Run(MoveTemp(ProfileContext));
+		};
+
+		if (ExecutionStreamId == EExecutionStreamId::WorkerThread)
+		{
+			UE::Tasks::AddNested(UE::Tasks::Launch(DebugName, MoveTemp(RunBody),
+					UE::Tasks::Prerequisites(Prerequisites), UE::Tasks::ETaskPriority::Inherit));
+		}
+		else if (ExecutionStreamId == EExecutionStreamId::GameThread)
+		{
+			UE::Tasks::AddNested(GetTaskGraph().GameThreadLaunch(DebugName, MoveTemp(RunBody),
+					UE::Tasks::Prerequisites(Prerequisites), UE::Tasks::ETaskPriority::Inherit));
+		}
+		else
+		{
+			unimplemented();
+		}
+	}
+
+	int32 CodeRunner::ConsumeTasksDispatchedToThisExecutionStream()
+	{
+		constexpr int32 MaxNumConsumedTasks = 16;
+		FScheduledOp OutConsumedTasks[MaxNumConsumedTasks];
+		
+		int32 NumConsumedTasks = ExecutionStreams->ConsumeDispatchedTasks(OutConsumedTasks, ExecutionStreamId);
+
+		OpenTasks.Append(MakeArrayView(OutConsumedTasks, NumConsumedTasks));
+
+		return NumConsumedTasks;
+	}
+
+	void CodeRunner::ExecuteOp(const FScheduledOp& Item, FProfileContext* ProfileContext)
+	{
+		// See if we can schedule this Item concurrently
+		TSharedPtr<FIssuedTask> IssuedTask = IssueOp(Item);
+		if (IssuedTask)
+		{
+			if (ShouldIssueTask())
+			{
+				bool bFailed = false;
+				LaunchIssuedTask(IssuedTask, bFailed);
+
+				if (bFailed)
+				{
+					GetMemory().SetAborted(FCacheAddress(IssuedTask->Op));
+				}
+			}
+			else
+			{
+				IssuedTasksOnHold.Add(IssuedTask);
+			}
+		}
+		else
+		{
+			// Run immediately
+			if (Item.Type == static_cast<uint16>(FScheduledOp::EType::Full))
+			{
+				RunCode(Item);
+			}
+			else if (Item.Type == static_cast<uint16>(FScheduledOp::EType::ImageDesc))
+			{
+				RunCodeImageDesc(Item);
+			}
+			else
+			{
+				unimplemented();
+			}
+		}
+
+		if (ProfileContext)
+		{
+			TScopeLock<FMutex> LockGuard(ProfileContext->Mutex);
+
+			++ProfileContext->NumRunOps;
+			++ProfileContext->RunOpsPerType[int32(LiveInstance->Model->GetProgram().GetOpType(Item.At))];
+		}
+	}
+
+    void CodeRunner::Run(TUniquePtr<FProfileContext>&& ProfileContext)
+    {
+		// Runs are resumed in new tasks, which don't inherit the LLM tag of the code that started the run.
+		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+		TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(Mutable_CodeRunner_Run_WorkerThread, ExecutionStreamId == EExecutionStreamId::WorkerThread);
+		TRACE_CPUPROFILER_EVENT_SCOPE_CONDITIONAL(Mutable_CodeRunner_Run_GameThread, ExecutionStreamId == EExecutionStreamId::GameThread);
+
+		const FTimespan MaxAllowedTime = ExecutionStreamId == EExecutionStreamId::GameThread ? GameThreadMaxTime : WorkerThreadMaxTime;
 		const FTimespan TimeOut = FTimespan::FromSeconds(FPlatformTime::Seconds()) + MaxAllowedTime;
 
 		bool bSuccess = true;
 
-        while(!OpenTasks.IsEmpty() || !ClosedTasks.IsEmpty() || !IssuedTasks.IsEmpty())
-        {
-			UpdateTraces();
-			// Debug: log the amount of tasks that we'd be able to run concurrently:
-			//{
-			//	int32 ClosedReady = ClosedTasks.Num();
-			//	for (int Index = ClosedTasks.Num() - 1; Index >= 0; --Index)
-			//	{
-			//		for (const FCacheAddress& Dep : ClosedTasks[Index].Deps)
-			//		{
-			//			if (Dep.at && !GetMemory().IsValid(Dep))
-			//			{
-			//				--ClosedReady;
-			//				continue;
-			//			}
-			//		}
-			//	}
-
-			//	UE_LOGF(LogMutableCore, Log, "Tasks: %5d open, %5d issued, %5d closed, %d closed ready", OpenTasks.Num(), IssuedTasks.Num(), ClosedTasks.Num(), ClosedReady);
-			//}
-
-			for (int32 Index = 0; bSuccess && Index < IssuedTasks.Num(); )
+		for (;;)
+		{
+			while(!OpenTasks.IsEmpty() || !ClosedTasks.IsEmpty() || !IssuedTasks.IsEmpty())
 			{
-				check(IssuedTasks[Index]);
-
-				bool bWorkDone = IssuedTasks[Index]->IsComplete(this);
-				if (bWorkDone)
-				{
-					const FScheduledOp& item = IssuedTasks[Index]->Op;
-					bSuccess = IssuedTasks[Index]->Complete(this);
-					IssuedTasks.RemoveAt(Index, EAllowShrinking::No); // with swap? changes order of execution.
-				}
-				else
-				{
-					++Index;
-				}
-			}
-
-			while (!OpenTasks.IsEmpty())
-			{
-				// Get a new task to run
-				FScheduledOp Item;
-				switch (ExecutionStrategy)
-				{
-				//case EExecutionStrategy::MinimizeMemory:
+				UpdateTraces();
+				// Debug: log the amount of tasks that we'd be able to run concurrently:
 				//{
-				//	// TODO: Prioritize operation stages that have a negative memory delta somehow (the result uses less memory than the inputs)
-				//  // An attempt to do this with an heuristic estimation per-stage of each operation in a static table was tested in the past but maybe
-				//  // there are better ways. 
-				//	break;
+				//	int32 ClosedReady = ClosedTasks.Num();
+				//	for (int Index = ClosedTasks.Num() - 1; Index >= 0; --Index)
+				//	{
+				//		for (const FCacheAddress& Dep : ClosedTasks[Index].Deps)
+				//		{
+				//			if (Dep.at && !GetMemory().IsValid(Dep))
+				//			{
+				//				--ClosedReady;
+				//				continue;
+				//			}
+				//		}
+				//	}
+
+				//	UE_LOGF(LogMutableCore, Log, "Tasks: %5d open, %5d issued, %5d closed, %d closed ready", OpenTasks.Num(), IssuedTasks.Num(), ClosedTasks.Num(), ClosedReady);
 				//}
 
-				case EExecutionStrategy::None:
-				default:
-					// Just get one.
-					Item = OpenTasks.Pop(EAllowShrinking::No);
-					break;
-
-				}
-
-				FCacheAddress CachedAddress(Item);
-				
-				if (GetMemory().TryAcquireCachedResult(CachedAddress))
+				for (int32 Index = 0; Index < IssuedTasks.Num(); )
 				{
-					continue;
-				}
+					check(IssuedTasks[Index]);
 
-				// See if we can schedule this Item concurrently
-				TSharedPtr<FIssuedTask> IssuedTask = IssueOp(Item);
-				if (IssuedTask)
-				{
-					if (ShouldIssueTask())
+					bool bWorkDone = IssuedTasks[Index]->IsComplete(this);
+					if (bWorkDone)
 					{
-						bool bFailed = false;
-						LaunchIssuedTask(IssuedTask, bFailed);
-						if (bFailed)
+						if (!IssuedTasks[Index]->Complete(this))
 						{
-							GetMemory().SetAborted(FCacheAddress(IssuedTask->Op));
+							SetUnrecoverableError();
+							GetMemory().SetAborted(FCacheAddress(IssuedTasks[Index]->Op));
 						}
+						IssuedTasks.RemoveAt(Index, EAllowShrinking::No); // with swap? changes order of execution.
 					}
 					else
 					{
-						IssuedTasksOnHold.Add(IssuedTask);
+						++Index;
 					}
 				}
-				else
+
+				while (!OpenTasks.IsEmpty())
 				{
-					// Run immediately
-					if (Item.Type == static_cast<uint16>(FScheduledOp::EType::Full))
+					// Get a new task to run
+					FScheduledOp Item;
+					switch (ExecutionStrategy)
 					{
-						RunCode(Item);
+					//case EExecutionStrategy::MinimizeMemory:
+					//{
+					//	// TODO: Prioritize operation stages that have a negative memory delta somehow (the result uses less memory than the inputs)
+					//  // An attempt to do this with an heuristic estimation per-stage of each operation in a static table was tested in the past but maybe
+					//  // there are better ways. 
+					//	break;
+					//}
+
+					case EExecutionStrategy::None:
+					default:
+						// Just get one.
+						Item = OpenTasks.Pop(EAllowShrinking::No);
+						break;
+
 					}
-					else if (Item.Type == static_cast<uint16>(FScheduledOp::EType::ImageDesc))
+
+					FCacheAddress CachedAddress(Item);
+					
+					if (GetMemory().TryAcquireCachedResult(CachedAddress))
 					{
-						RunCodeImageDesc(Item);
+						continue;
 					}
-					else
+
+					ExecuteOp(Item, ProfileContext.Get());
+				}
+
+				UpdateTraces();
+
+				// Look for tasks on hold and see if we can launch them
+				while (IssuedTasksOnHold.Num() && ShouldIssueTask())
+				{
+					TSharedPtr<FIssuedTask> TaskToIssue = IssuedTasksOnHold.Pop(EAllowShrinking::No);
+
+					bool bFailed = false;
+					LaunchIssuedTask(TaskToIssue, bFailed);
+					if (bFailed)
 					{
-						unimplemented();
+						GetMemory().SetAborted(FCacheAddress(TaskToIssue->Op));
 					}
 				}
 
-				if (ProfileContext)
-				{
-					TScopeLock<FMutex> LockGuard(ProfileContext->Mutex);
-
-					++ProfileContext->NumRunOps;
-					++ProfileContext->RunOpsPerType[int32(LiveInstance->Model->GetProgram().GetOpType(Item.At))];
-				}
-			}
-
-			UpdateTraces();
-
-			// Look for tasks on hold and see if we can launch them
-			while (IssuedTasksOnHold.Num() && ShouldIssueTask())
-			{
-				TSharedPtr<FIssuedTask> TaskToIssue = IssuedTasksOnHold.Pop(EAllowShrinking::No);
-
-				bool bFailed = false;
-				LaunchIssuedTask(TaskToIssue, bFailed);
-				if (bFailed)
-				{
-					GetMemory().SetAborted(FCacheAddress(TaskToIssue->Op));
-				}
-			}
-
-			// Look for a closed task with dependencies satisfied and move them to the open task list.
-			bool bSomeWasReady = false;
-			
-			for (int32 Index = ClosedTasks.Num() - 1; Index >= 0; --Index)
-			{
-				FProgramCache::EAcquireSetResult Result = GetMemory().TryAcquireCachedResultSet(ClosedTasks[Index].Deps);
-
-				if (Result == FProgramCache::EAcquireSetResult::Success)
-				{
-					OpenTasks.Push(ClosedTasks[Index].Op);
-				}
+				// Look for a closed task with dependencies satisfied and move them to the open task list.
+				bool bSomeWasReady = false;
 				
-				if (Result == FProgramCache::EAcquireSetResult::Abort)
+				for (int32 Index = ClosedTasks.Num() - 1; Index >= 0; --Index)
 				{
-					GetMemory().SetAborted(ClosedTasks[Index].Op);
-					
-					// The parent task is aborted, make sure the 
-					for (const FCacheAddress& Dep : ClosedTasks[Index].Deps)
+					FProgramCache::EAcquireSetResult Result = GetMemory().TryAcquireCachedResultSet(ClosedTasks[Index].Deps);
+
+					if (Result == FProgramCache::EAcquireSetResult::Success)
 					{
-						GetMemory().UpdateHitCount(Dep, -1);
+						OpenTasks.Push(ClosedTasks[Index].Op);
 					}
-				}
-
-				if (Result != FProgramCache::EAcquireSetResult::Failure)
-				{
-					ClosedTasks.RemoveAtSwap(Index, EAllowShrinking::No);
-				}
-
-				bSomeWasReady |= Result != FProgramCache::EAcquireSetResult::Failure;
-
-				if (bSomeWasReady)
-				{
-					break;
-				}
-			}
-
-			UpdateTraces();
-
-			// Debug: Did we dead-lock?
-			bool bWaitingForOtherRunners = !(OpenTasks.Num() || IssuedTasks.Num() || !ClosedTasks.Num() || bSomeWasReady);
-			if (bWaitingForOtherRunners)
-			{
-				GetMemory().TriggerWaitEvents();
-
-				UE::Tasks::FTaskEvent WaitForOtherScheduleEvent(TEXT("WaitForOtherRunnersReScheduleEvent"));
-				LaunchWaitForOthersTask(WaitForOtherScheduleEvent);
-
-				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CoderRunnerFromWaitForOtherRunners"),
-				[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
-				{
-					constexpr bool bForceInlineExecution = false;
-					Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
-				},
-				UE::Tasks::Prerequisites(WaitForOtherScheduleEvent),
-				UE::Tasks::ETaskPriority::Inherit));
-
-				return;
-			}
-
-			// If at this point there is no open op and we haven't finished, we need to wait for an issued op to complete.
-			if (OpenTasks.IsEmpty() && !IssuedTasks.IsEmpty())
-			{
-				if (!bForceInlineExecution)
-				{
-					TArray<UE::Tasks::FTask, TInlineAllocator<8>> IssuedTasksCompletionEvents;
-					IssuedTasksCompletionEvents.Reserve(IssuedTasks.Num());
-
-					for (TSharedPtr<FIssuedTask>& IssuedTask : IssuedTasks)
+					
+					if (Result == FProgramCache::EAcquireSetResult::Abort)
 					{
-						if (IssuedTask->Event.IsValid())
+						GetMemory().SetAborted(ClosedTasks[Index].Op);
+						
+						// The parent task is aborted, make sure all its dependencies are considered read
+						// decrementing the hit count.
+						for (const FCacheAddress& Dep : ClosedTasks[Index].Deps)
 						{
-							IssuedTasksCompletionEvents.Add(IssuedTask->Event);
+							GetMemory().UpdateHitCount(Dep, -1);
 						}
 					}
 
-					GetMemory().TriggerWaitEvents();
-
-					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromIssuedTasksTask"),
-						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
-						{
-							constexpr bool bForceInlineExecution = false;
-							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
-						},
-						UE::Tasks::Prerequisites(UE::Tasks::Any(IssuedTasksCompletionEvents)),
-						UE::Tasks::ETaskPriority::Inherit));
-					
-					return;
-				}	
-				else
-				{
-					MUTABLE_CPUPROFILER_SCOPE(CodeRunner_WaitIssued);
-					for (int32 IssuedIndex = 0; IssuedIndex < IssuedTasks.Num(); ++IssuedIndex)
+					if (Result != FProgramCache::EAcquireSetResult::Failure)
 					{
-						if (IssuedTasks[IssuedIndex]->Event.IsValid())
-						{
-							IssuedTasks[IssuedIndex]->Event.Wait();
+						ClosedTasks.RemoveAtSwap(Index, EAllowShrinking::No);
+					}
 
-							break;
-						}
+					bSomeWasReady |= Result != FProgramCache::EAcquireSetResult::Failure;
+
+					if (bSomeWasReady)
+					{
+						break;
 					}
 				}
-			}
 
-			if (!bForceInlineExecution)
-			{
+				UpdateTraces();
+
+				bool bHasOpenTask = (OpenTasks.Num() || IssuedTasks.Num() || !ClosedTasks.Num() || bSomeWasReady);
+				if (!bHasOpenTask)
+				{
+					// If there is no more work left to do, try to consume from the stream dispatch queue.
+					const int32 NumTasksConsumed = ConsumeTasksDispatchedToThisExecutionStream();
+
+					if (NumTasksConsumed == 0)
+					{
+						GetMemory().TriggerWaitEvents();
+
+						UE::Tasks::FTaskEvent WaitForOtherScheduleEvent(TEXT("WaitForOtherRunnersReScheduleEvent"));
+						LaunchWaitForOthersTask(WaitForOtherScheduleEvent);
+
+						UE::Tasks::FTask Prerequisites[] = { WaitForOtherScheduleEvent };
+						RescheduleRunner(TEXT("CodeRunnerFromWaitForOtherRunners"), Prerequisites, MoveTemp(ProfileContext));
+					
+						return;
+					}
+
+				}
+
+				// If at this point there is no open op and we haven't finished, we need to wait for an issued op to complete.
+				if (OpenTasks.IsEmpty() && !IssuedTasks.IsEmpty())
+				{
+					const int32 NumConsumedTasks = ConsumeTasksDispatchedToThisExecutionStream();
+					
+					if (NumConsumedTasks == 0)
+					{
+						TArray<UE::Tasks::FTask, TInlineAllocator<8>> IssuedTasksCompletionEvents;
+						IssuedTasksCompletionEvents.Reserve(IssuedTasks.Num());
+
+						for (TSharedPtr<FIssuedTask>& IssuedTask : IssuedTasks)
+						{
+							if (IssuedTask->Event.IsValid())
+							{
+								IssuedTasksCompletionEvents.Add(IssuedTask->Event);
+							}
+						}
+
+						GetMemory().TriggerWaitEvents();
+
+						UE::Tasks::FTask Prerequisites[] = { UE::Tasks::Any(IssuedTasksCompletionEvents) };
+						RescheduleRunner(TEXT("CodeRunnerFromIssuedTasksTask"), Prerequisites, MoveTemp(ProfileContext));
+						
+						return;
+					}
+
+				}
+
 				if (FTimespan::FromSeconds(FPlatformTime::Seconds()) > TimeOut)
 				{
 					GetMemory().TriggerWaitEvents();
 
-					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromTimeoutTask"),
-						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
-						{
-							constexpr bool bForceInlineExecution = false;
-							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
-						},
-						UE::Tasks::ETaskPriority::Inherit));
-					
+					TArrayView<UE::Tasks::FTask> Prerequisites;
+					RescheduleRunner(TEXT("CodeRunnerFromTimeoutTask"), Prerequisites, MoveTemp(ProfileContext));
+
 					return;
+				}
+			}
+
+			const int32 NumConsumedTasks = ConsumeTasksDispatchedToThisExecutionStream();
+			if (NumConsumedTasks == 0)
+			{
+				// NOTE: Once the runner that started with StartRun() reaches this point, by construction, the roots of its
+				// stream have been executed and cannot be in one of the tasks lists (Open, Issued or Closed), see the inner
+				// loop exit condition. Roots of other streams complete in the runners attached to them.
+				if (ExecutionStreams->TryDetach(ExecutionStreamId))
+				{
+					break;
 				}
 			}
 		}
@@ -511,15 +691,6 @@ namespace UE::Mutable::Private
     }
 
 	
-	/** */
-	FExtendedImageDesc CodeRunner::GetImageDescResult(FOperation::ADDRESS ResultAddress)
-	{
-		FExtendedImageDesc Result = LiveInstance->Cache->LoadImageDesc(FCacheAddress(ResultAddress, 0, 0, FScheduledOp::EType::ImageDesc));
-		Result.ConstantImagesNeededToGenerate = ImageDescConstantImages;
-
-		return Result;
-	}
-
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
@@ -553,13 +724,13 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
-		Blended = Runner->LoadImage({ Args.blended, Op.ExecutionIndex, Op.ExecutionOptions });
+		Blended = Runner->LoadImage({ Args.blended, Op.ExecutionOptions });
 		if (Args.mask)
 		{
-			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
+			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionOptions });
 			check(!Mask || Mask->GetFormat() < EImageFormat::Count);
 		}
 
@@ -777,13 +948,13 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
-		Color = Runner->LoadColor({ Args.color, Op.ExecutionIndex, 0 });
+		Color = Runner->LoadColor({ Args.color, 0 });
 		if (Args.mask)
 		{
-			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
+			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionOptions });
 			check(!Mask || Mask->GetFormat() < EImageFormat::Count);
 		}
 
@@ -951,7 +1122,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		Base = Runner->LoadImage({ Args.source, Op.ExecutionIndex, Op.ExecutionOptions });
+		Base = Runner->LoadImage({ Args.source, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);		
 
 		// Shortcuts
@@ -1051,7 +1222,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		Base = Runner->LoadImage({ Args.source, Op.ExecutionIndex, Op.ExecutionOptions });
+		Base = Runner->LoadImage({ Args.source, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
 		// Shortcuts
@@ -1180,7 +1351,7 @@ namespace UE::Mutable::Private
 		{
 			if (Args.sources[SourceIndex])
 			{
-				Sources[SourceIndex] = Runner->LoadImage({ Args.sources[SourceIndex], Op.ExecutionIndex, Op.ExecutionOptions });
+				Sources[SourceIndex] = Runner->LoadImage({ Args.sources[SourceIndex], Op.ExecutionOptions });
 			}
 		}
 
@@ -1617,7 +1788,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(FImageInvertTask_Prepare);
 		bOutFailed = false;
 
-		TManagedPtr<const FImage> Source = Runner->LoadImage({ Args.Base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Source = Runner->LoadImage({ Args.Base, Op.ExecutionOptions });
 
 		if (Source)
 		{
@@ -1686,7 +1857,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionOptions });
 
 		int32 RelBlockIndex = Layout->FindBlock(Args.BlockId);
 
@@ -1698,10 +1869,10 @@ namespace UE::Mutable::Private
 		}
 
 		// Only load the image is RelBlockIndex is valid, otherwise, we won't have requested it.
-		Block = Runner->LoadImage({ Args.blockImage, Op.ExecutionIndex, Op.ExecutionOptions });
+		Block = Runner->LoadImage({ Args.blockImage, Op.ExecutionOptions });
 		if (Args.mask)
 		{
-			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionIndex, Op.ExecutionOptions });
+			Mask = Runner->LoadImage({ Args.mask, Op.ExecutionOptions });
 		}
 
 		box<FIntVector2> RectInblocks;
@@ -1909,7 +2080,7 @@ namespace UE::Mutable::Private
 
 			const int32 RomIndex = CurrentIndex.Index;
 
-			Tasks::TTask<TManagedPtr<const FMesh>> Task = Runner->Model.RomManager.GetRom<FMesh>(RomIndex, Runner->System.StreamInterface.ToSharedRef());
+			Tasks::TTask<TManagedPtr<const FMesh>> Task = Runner->Model.RomManager.GetRom<FMesh>(RomIndex, Runner->System->StreamInterface.ToSharedRef());
 			ReadCompleteEvents.Add(Task);
 			RomsStreamed.Add(RomIndex, Task);
 
@@ -1937,11 +2108,11 @@ namespace UE::Mutable::Private
 		
 		FOperation::MeshConstantArgs Args = Runner->Program.GetOpArgs<FOperation::MeshConstantArgs>(Op.At);
 		
-		const TPassthroughObjectPtr<UClothingAssetBase> ClothAsset = Runner->FindPassthrough<UClothingAssetBase>(Args.ClothID);
+		const UE::Tasks::TTask<TStrongObjectPtr<UClothingAssetBase>> ClothAsset = Runner->GetLoadedObjectAsync<UClothingAssetBase>(Args.ClothID);
 
 		const EMeshContentFlags MeshContentFlags = static_cast<EMeshContentFlags>(Op.ExecutionOptions);
 		TManagedPtr<const FMesh> Source;
-		Runner->Model.GetConstant(Args.Value, Args.Skeleton, ClothAsset, Source, MeshContentFlags,
+		Runner->Model.GetConstant(Args.Value, Args.Skeleton, Args.ClothID, ClothAsset, Source, MeshContentFlags,
 		[this](int32 RomIndex)
 		{
 			Tasks::TTask<TManagedPtr<const FMesh>>* Found = RomsStreamed.Find(RomIndex);
@@ -2012,7 +2183,7 @@ namespace UE::Mutable::Private
 
 			int32 RomIndex = ImageConstantResourceIndex.Index;
 			
-			Tasks::TTask<TManagedPtr<const FImage>> Task = Runner->Model.RomManager.GetRom<FImage>(RomIndex, Runner->System.StreamInterface.ToSharedRef());
+			Tasks::TTask<TManagedPtr<const FImage>> Task = Runner->Model.RomManager.GetRom<FImage>(RomIndex, Runner->System->StreamInterface.ToSharedRef());
 			RomsStreamed.Add(RomIndex, Task);
 			ReadCompleteEvents.Add(Task);
 			
@@ -2062,8 +2233,7 @@ namespace UE::Mutable::Private
 		return true;
 	}
 
-
-	/** This task is used to load an image parameter (by its FName) or an image reference (from its ID).
+	/** This task is used to load an image from an already resolved engine texture, or an image reference (from its ID).
 	*/
 	class FImageExternalLoadTask : public CodeRunner::FIssuedTask
 	{
@@ -2080,6 +2250,7 @@ namespace UE::Mutable::Private
 		CodeRunner::FExternalResourceId Id;
 
 		TManagedPtr<FImage> Result;
+		bool bLoadError = false;
 		
 		TFunction<void()> ExternalCleanUpFunc;
 	};
@@ -2098,16 +2269,17 @@ namespace UE::Mutable::Private
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FImageExternalLoadTask_Prepare);
 
-		// LoadExternalImageAsync will always generate some image even if it is a dummy one.
+		// LoadExternalImageAsync can only fail asynchronously (reported through the callback), which is handled in Complete.
 		bOutFailed = false;
 
 		// Capturing this here should not be a problem. The lifetime of the callback lambda is tied to 
 		// the task and the later will always outlive the former. 
 		
 		// Probably we could simply pass a reference to the result image. 
-		TFunction<void (TManagedPtr<FImage>)> ResultCallback = [this](TManagedPtr<FImage> InResult)
+		TFunction<void (TManagedPtr<FImage>, bool)> ResultCallback = [this](TManagedPtr<FImage> InResult, bool bInError)
 		{
 			Result = InResult;
+			bLoadError = bInError;
 		};
 
 		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalImageAsync(Id, MipmapsToSkip, ResultCallback);
@@ -2122,6 +2294,17 @@ namespace UE::Mutable::Private
 		if (ExternalCleanUpFunc)
 		{
 			Invoke(ExternalCleanUpFunc);
+		}
+
+		if (bLoadError)
+		{
+			UE_LOGF(LogMutableCore, Warning, "Failed to read an external image parameter (e.g. optional or on-demand bulk data is not available). Aborting the operation that requested it.");
+
+			Runner->GetMemory().SetAborted(FCacheAddress(Op));
+			Runner->SetUnrecoverableError();
+
+			bool bSuccess = true;
+			return bSuccess;
 		}
 
 		Runner->StoreImage(Op, Result);
@@ -2153,6 +2336,7 @@ namespace UE::Mutable::Private
 		uint32 MeshID = 0;
 
 		TManagedPtr<FMesh> Result;
+		bool bLoadError = false;
 
 		TFunction<void()> ExternalCleanUpFunc;
 	};
@@ -2175,16 +2359,17 @@ namespace UE::Mutable::Private
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FMeshExternalLoadTask_Prepare);
 
-		// LoadExternalMeshAsync will always generate some mesh even if it is a dummy one.
+		// LoadExternalMeshAsync can only fail asynchronously (reported through the callback), which is handled in Complete.
 		bOutFailed = false;
 
 		// Capturing this here should not be a problem. The lifetime of the callback lambda is tied to 
 		// the task and the later will always outlive the former. 
 
 		// Probably we could simply pass a reference to the result mesh. 
-		TFunction<void(TManagedPtr<FMesh>)> ResultCallback = [this](TManagedPtr<FMesh> InResult)
+		TFunction<void(TManagedPtr<FMesh>, bool)> ResultCallback = [this](TManagedPtr<FMesh> InResult, bool bInError)
 			{
 				Result = InResult;
+				bLoadError = bInError;
 			};
 
 		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalMeshAsync(Id, BaseLODIndex, BaseSectionIndex, LODBias, ConversionFlags, ResultCallback);
@@ -2201,6 +2386,17 @@ namespace UE::Mutable::Private
 			Invoke(ExternalCleanUpFunc);
 		}
 
+		if (bLoadError)
+		{
+			UE_LOGF(LogMutableCore, Warning, "Failed to read an external mesh parameter (e.g. optional or on-demand bulk data is not available). Aborting the operation that requested it.");
+
+			Runner->GetMemory().SetAborted(FCacheAddress(Op));
+			Runner->SetUnrecoverableError();
+
+			bool bSuccess = true;
+			return bSuccess;
+		}
+
 		Result->MeshIDPrefix = MeshID;
 		Runner->StoreMesh(Op, Result);
 		
@@ -2210,11 +2406,11 @@ namespace UE::Mutable::Private
 
 	/** This task is used to load a SkeletalMesh parameter (by its FName) or a mesh reference (from its ID).
 	*/
-	class FSkeletalMeshExternalLoadTask : public CodeRunner::FIssuedTask
+	class FSkeletalMeshObjectLoadTask : public CodeRunner::FIssuedTask
 	{
 	public:
 
-		FSkeletalMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, uint16 SkeletalMeshOptions, uint32 MeshID, uint8 ConversionFlags);
+		FSkeletalMeshObjectLoadTask(const FScheduledOp&, TObjectPtr<USkeletalMesh> Object, uint16 SkeletalMeshOptions, uint32 MeshID, uint8 ConversionFlags);
 
 		// FIssuedTask interface
 		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
@@ -2222,21 +2418,22 @@ namespace UE::Mutable::Private
 
 	private:
 
-		CodeRunner::FExternalResourceId Id;
+		TStrongObjectPtr<USkeletalMesh> Object;
 	
 		const uint16 SkeletalMeshOptions = 0;
 		uint32 MeshID;
 		uint8 ConversionFlags;
 
 		TManagedPtr<FSkeletalMesh> Result;
+		bool bLoadError = false;
 
 		TFunction<void()> ExternalCleanUpFunc;
 	};
 
 
-	FSkeletalMeshExternalLoadTask::FSkeletalMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, uint16 InSkeletalMeshOptions, uint32 InMeshID, uint8 InConversionFlags)
+	FSkeletalMeshObjectLoadTask::FSkeletalMeshObjectLoadTask(const FScheduledOp& InOp, TObjectPtr<USkeletalMesh> InObject, uint16 InSkeletalMeshOptions, uint32 InMeshID, uint8 InConversionFlags)
 		: FIssuedTask(InOp)
-		, Id(InId)
+		, Object(InObject)
 		, SkeletalMeshOptions(InSkeletalMeshOptions)
 		, MeshID(InMeshID)
 		, ConversionFlags(InConversionFlags)
@@ -2244,12 +2441,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	bool FSkeletalMeshExternalLoadTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
+	bool FSkeletalMeshObjectLoadTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
 	{
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FMeshExternalLoadTask_Prepare);
 
-		// LoadExternalMeshAsync will always generate some mesh even if it is a dummy one.
+		// LoadExternalMeshAsync can only fail asynchronously (reported through the callback), which is handled in Complete.
 		bOutFailed = false;
 
 		// Capturing this here should not be a problem. The lifetime of the callback lambda is tied to 
@@ -2286,24 +2483,36 @@ namespace UE::Mutable::Private
 		}
 
 		// Probably we could simply pass a reference to the result mesh. 
-		TFunction<void(TManagedPtr<FSkeletalMesh>)> ResultCallback = [this](TManagedPtr<FSkeletalMesh> InResult)
+		TFunction<void(TManagedPtr<FSkeletalMesh>, bool)> ResultCallback = [this](TManagedPtr<FSkeletalMesh> InResult, bool bInError)
 		{
 			Result = InResult;
+			bLoadError = bInError;
 		};
 
-		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalSkeletalMeshAsync(
-					Id, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
+		Tie(Event, ExternalCleanUpFunc) = Runner->LoadSkeletalMeshObjectAsync(
+					Object, LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
 
 		// return false indicating there is no work to do so Event is not overriden by a DoWork task.
 		return false;
 	}
 
 
-	bool FSkeletalMeshExternalLoadTask::Complete(CodeRunner* Runner)
+	bool FSkeletalMeshObjectLoadTask::Complete(CodeRunner* Runner)
 	{
 		if (ExternalCleanUpFunc)
 		{
 			Invoke(ExternalCleanUpFunc);
+		}
+		
+		if (bLoadError)
+		{
+			UE_LOGF(LogMutableCore, Warning, "Failed to read an external skeletal mesh parameter (e.g. optional or on-demand bulk data is not available). Aborting the operation that requested it.");
+
+			Runner->GetMemory().SetAborted(FCacheAddress(Op));
+			Runner->SetUnrecoverableError();
+
+			bool bSuccess = true;
+			return bSuccess;
 		}
 
 		Runner->StoreSkeletalMesh(Op, Result);
@@ -2328,6 +2537,7 @@ namespace UE::Mutable::Private
 
 		switch (type)
 		{
+
 		case EOpType::ME_CONSTANT:
 		{
 			FOperation::MeshConstantArgs Args = Program.GetOpArgs<FOperation::MeshConstantArgs>(Item.At);
@@ -2388,48 +2598,49 @@ namespace UE::Mutable::Private
 			break;
 		}		
 
-		case EOpType::IM_PARAMETER_CONVERT:
+		case EOpType::IM_TOMUTABLE:
 		{
-			if (Item.Stage == 1)
+			FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
+			if (Item.Stage == 2 && !Args.bAsPassthrough)
 			{
-				FOperation::ImageParameterConvertArgs Args = Program.GetOpArgs<FOperation::ImageParameterConvertArgs>(Item.At);
-			
-				TManagedPtr<const FImage> Image = LoadImage(FCacheAddress(Args.ImageParameter, Item));
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.Object, Item));
 
 				const uint8 MipmapsToSkip = Item.ExecutionOptions;
 
 				FExternalResourceId FullId;
-				FullId.ImageParameter = Image->PassthroughObject.Get();
+				FullId.ImageParameter = Cast<UTexture>(Object.Get());
 				Issued = MakeShared<FImageExternalLoadTask>(Item, MipmapsToSkip, FullId);
 			}
 
 			break;
 		}
 
-		case EOpType::SK_CONVERT:
+		case EOpType::SK_TOMUTABLE:
 		{
-			if (Item.Stage == 1)
+			FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
+			if (Item.Stage == 2 && !Args.bAsPassthrough)
 			{
-				FOperation::FSkeletalMeshConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshConvertArgs>(Item.At);
-
-				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshObject, Item));
-
-				CodeRunner::FExternalResourceId FullId;
-				FullId.MeshParameter = SkeletalMesh->PassthroughObject.Get();
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+				
+				USkeletalMesh* SkeletalMeshObject = Cast<USkeletalMesh>(Object.Get());
 
 				uint16 SkeletalMeshExecutionOptions = Item.ExecutionOptions;
-				Issued = MakeShared<FSkeletalMeshExternalLoadTask>(Item, FullId, SkeletalMeshExecutionOptions, Args.MeshID, Args.ConversionFlags);
+				Issued = MakeShared<FSkeletalMeshObjectLoadTask>(Item, SkeletalMeshObject, SkeletalMeshExecutionOptions, Args.MeshID, Args.ConversionFlags);
 			}
 
 			break;
 		}
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
 		{
-			const FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
-			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
+			if (Item.Stage != 2)
+			{
+				break;
+			}
 
-			// Get material parameter from the array of parameters
-			UMaterialInterface* Material = Parameters.GetMaterialValue(Args.MaterialParameter, Index.Get());
+			const FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
+
+			TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.MaterialObject, Item));
+			UMaterialInterface* Material = Cast<UMaterialInterface>(Object.Get());
 
 			// Get the parameter texture from the UMaterial
 			if (Material)
@@ -2479,14 +2690,14 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_SKELETALMESH_BREAK:
 		{
-			if (Item.Stage == 1)
+			if (Item.Stage == 2)
 			{
 				FOperation::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::MeshSkeletalMeshBreakArgs>(Item.At);
 
-				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshParameter, Item));
+				TStrongObjectPtr<UObject> Object = LoadResolvedObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 
 				CodeRunner::FExternalResourceId FullId;
-				FullId.MeshParameter = SkeletalMesh->PassthroughObject.Get();
+				FullId.MeshParameter = Cast<USkeletalMesh>(Object.Get());
 				Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, Args.BaseLOD, Args.BaseSection, Args.LODBias, Args.Flags, Args.MeshID);
 			}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowConstructionViewport.h"
 
@@ -33,6 +34,18 @@ void SDataflowConstructionViewport::Construct(const FArguments& InArgs, const FA
 	DataflowClient = InArgs._ViewportClient;
 	SAssetEditorViewport::Construct(ParentArgs, InViewportConstructionArgs);
 	Client->VisibilityDelegate.BindSP(this, &SDataflowConstructionViewport::IsVisible);
+}
+
+void SDataflowConstructionViewport::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SBaseCharacterFXEditorViewport::OnMouseEnter(MyGeometry, MouseEvent);
+	PendingFocus.SetPendingFocusIfNeeded(ViewportWidget);
+}
+
+void SDataflowConstructionViewport::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SBaseCharacterFXEditorViewport::OnMouseLeave(MouseEvent);
+	PendingFocus.ResetPendingFocus();
 }
 
 TWeakPtr<FDataflowConstructionScene> SDataflowConstructionViewport::GetConstructionScene() const

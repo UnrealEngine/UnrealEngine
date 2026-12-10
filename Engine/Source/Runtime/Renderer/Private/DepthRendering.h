@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DepthRendering.h: Depth rendering definitions.
@@ -12,6 +13,7 @@
 #include "ShaderBaseClasses.h"
 #include "MeshPassProcessor.h"
 #include "RenderGraphDefinitions.h"
+#include "RenderUtils.h"
 
 class FPrimitiveSceneProxy;
 class FScene;
@@ -59,7 +61,7 @@ extern FDepthPassInfo GetDepthPassInfo(const FScene* Scene);
 void AddDitheredStencilFillPass(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FRDGTextureRef DepthTexture, const FDepthPassInfo& DepthPass);
 void AddDitheredStencilClearPass(FRDGBuilder& GraphBuilder, FRDGTextureRef DepthTexture, EShaderPlatform ShaderPlatform, bool bClearAllStencilBits);
 
-FMeshDrawCommandSortKey CalculateDepthPassMeshStaticSortKey(const bool bIsMasked, const FMeshMaterialShader* VertexShader, const FMeshMaterialShader* PixelShader);
+FMeshDrawCommandSortKey CalculateDepthPassMeshStaticSortKey(const bool bIsMasked, const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader);
 
 /**
  * A vertex shader for rendering the depth of a mesh.
@@ -102,6 +104,11 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		if (ShouldCompileWithHardwareVariableRateShading(Parameters))
+		{
+			OutEnvironment.SetCompileArgument(TEXT("USING_VARIABLE_RATE_SHADING"), true);
+		}
 	}
 
 	void GetShaderBindings(
@@ -152,6 +159,11 @@ public:
 		// so we need to make an exception here for the water depth prepass.
 		const bool bIsSingleLayerWater = Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
 		OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), bIsSingleLayerWater ? 0u : 1u);
+
+		if (ShouldCompileWithHardwareVariableRateShading(Parameters))
+		{
+			OutEnvironment.SetCompileArgument(TEXT("USING_VARIABLE_RATE_SHADING"), true);
+		}
 	}
 
 	FDepthOnlyPS() {}
@@ -178,6 +190,12 @@ bool GetDepthPassShaders(
 	TShaderRef<TDepthOnlyVS<bPositionOnly>>& VertexShader,
 	TShaderRef<FDepthOnlyPS>& PixelShader,
 	FShaderPipelineRef& ShaderPipeline);
+
+/** Stencil value marking the mesh as fading in or out of a dithered LOD transition, unset when it is not transitioning. */
+TOptional<uint32> GetOptionalDitheringFlag(
+	const FSceneView* SceneView,
+	const FMeshBatch& RESTRICT Mesh,
+	int32 StaticMeshId);
 
 class FDepthPassMeshProcessor : public FSceneRenderingAllocatorObject<FDepthPassMeshProcessor>, public FMeshPassProcessor
 {

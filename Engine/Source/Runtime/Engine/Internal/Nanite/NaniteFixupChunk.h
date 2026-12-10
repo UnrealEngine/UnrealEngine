@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "NaniteDefinitions.h"
 
 #define NANITE_FIXUP_FLAG_INSTALLED 1
+#define NANITE_FIXUP_FLAG_RT_INSTALLED 2
 
 
 namespace Nanite

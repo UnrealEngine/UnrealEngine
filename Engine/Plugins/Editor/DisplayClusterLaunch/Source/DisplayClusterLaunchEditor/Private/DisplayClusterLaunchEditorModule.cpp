@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterLaunchEditorModule.h"
 #include "DisplayClusterLaunchEditorLog.h"
@@ -11,6 +12,7 @@
 #include "IDisplayClusterConfiguration.h"
 #include "DisplayClusterConfigurationTypes.h"
 
+#include "ConcertMessages.h"
 #include "ConcertSettings.h"
 #include "ConcertClientSettings.h"
 #include "IConcertClient.h"
@@ -31,6 +33,7 @@
 #include "ISettingsModule.h"
 #include "LevelEditor.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageName.h"
  
 #include "ActorFactories/ActorFactoryBlueprint.h"
 #include "ConsoleVariablesAsset.h"
@@ -39,17 +42,10 @@
 
 #define LOCTEXT_NAMESPACE "FDisplayClusterLaunchEditorModule"
 
-FString EnumToString(const FString EnumName, const int32 EnumValue)
+namespace UE::DisplayClusterLaunch::Private
 {
-	const FString EnumPath = "/Script/DisplayClusterLaunchEditor." + EnumName;
-	const UEnum* EnumPtr = FindObject<UEnum>(nullptr, *EnumPath, EFindObjectFlags::ExactClass);
-	
-	if (!EnumPtr)
-	{
-		return LOCTEXT("EnumNotFound", "Enum not found").ToString();
-	}
-	
-	return EnumPtr->GetNameStringByIndex(EnumValue);
+	/** How long a LaunchNodes request may wait for the Multi-User server and session. */
+	constexpr double LaunchRequestTimeoutSeconds = 120.0;
 }
 
 static UWorld* GetCurrentWorld()
@@ -87,6 +83,10 @@ void FDisplayClusterLaunchEditorModule::ShutdownModule()
 	ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
 	{
 		SettingsModule.UnregisterSettings("Project", "Plugins", "nDisplay Launch");
+	}
+	if (ActiveLaunchRequest.IsSet())
+	{
+		CompleteLaunch(TEXT("nDisplay Launch was shut down before the nodes were launched."));
 	}
 	StopMultiUserDiscovery();
 }
@@ -214,7 +214,7 @@ void FDisplayClusterLaunchEditorModule::FindOrLaunchConcertServer()
 	const TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
 	if (!ConcertSyncClient)
 	{
-		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: The ConcertSyncClient could not be found. Please check the output log for errors and try again.", __FUNCTION__);
+		CompleteLaunch(FString::Printf(TEXT("%hs: The ConcertSyncClient could not be found. Please check the output log for errors and try again."), __FUNCTION__));
 		return;
 	}
 
@@ -296,7 +296,8 @@ void FDisplayClusterLaunchEditorModule::FindAppropriateServer()
 	const TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
 	if (!ConcertSyncClient)
 	{
-		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: The ConcertSyncClient could not be found. Please check the output log for errors and try again.", __FUNCTION__);
+		CompleteLaunch(FString::Printf(TEXT("%hs: The ConcertSyncClient could not be found. Please check the output log for errors and try again."), __FUNCTION__));
+		return;
 	}
 
 
@@ -314,7 +315,7 @@ void FDisplayClusterLaunchEditorModule::FindAppropriateServer()
 		// The list of known servers must contain the connected session.
 		if (!Server)
 		{
-			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: The list of known servers does not contain the connected session. Please check the output log for errors and try again.", __FUNCTION__);
+			CompleteLaunch(FString::Printf(TEXT("%hs: The list of known servers does not contain the connected session. Please check the output log for errors and try again."), __FUNCTION__));
 			return;
 		}
 		CachedConcertSessionName = ConcertClientSession->GetName();
@@ -341,7 +342,7 @@ void FDisplayClusterLaunchEditorModule::FindAppropriateServer()
 	}
 	else
 	{
-		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Servers exist but a matching server was not found. Try connecting to a server and session manually.", __FUNCTION__);
+		CompleteLaunch(FString::Printf(TEXT("%hs: Servers exist but a matching server was not found. Try connecting to a server and session manually."), __FUNCTION__));
 	}
 }
 
@@ -370,7 +371,7 @@ void FDisplayClusterLaunchEditorModule::ConnectToSession()
 		ConcertClient->Configure(AutoConnectConfig);
 		if (!ConcertClient->IsConfigured())
 		{
-			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: The ConcertSyncClient is not configured. Please check the output log for errors and try again.", __FUNCTION__);
+			CompleteLaunch(FString::Printf(TEXT("%hs: The ConcertSyncClient is not configured. Please check the output log for errors and try again."), __FUNCTION__));
 			return;
 		}
 		
@@ -383,8 +384,12 @@ void FDisplayClusterLaunchEditorModule::ConnectToSession()
 		else
 		{
 			ConcertClient->Configure(CurrentConfig);
-			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "Unable to start Multi-user auto connect routines.");
+			CompleteLaunch(TEXT("Unable to start Multi-user auto connect routines."));
 		}
+	}
+	else
+	{
+		CompleteLaunch(FString::Printf(TEXT("%hs: The ConcertSyncClient could not be found. Please check the output log for errors and try again."), __FUNCTION__));
 	}
 }
 
@@ -404,7 +409,144 @@ void FDisplayClusterLaunchEditorModule::TryLaunchDisplayClusterProcess()
 		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Unable to launch nDisplay because there are no valid nDisplay configurations in the world.", __FUNCTION__);
 		return;
 	}
-	
+
+	// A toolbar launch replaces one that is still waiting for Multi-User
+	if (ActiveLaunchRequest.IsSet())
+	{
+		CompleteLaunch(TEXT("The launch was replaced by a launch from the nDisplay Launch toolbar."));
+	}
+
+	FLaunchRequest& Request = ActiveLaunchRequest.Emplace();
+	Request.bUseSelection = true;
+	Request.bAllowDialogs = true;
+	Request.StartTimeSeconds = FPlatformTime::Seconds();
+	StartLaunch();
+}
+
+bool FDisplayClusterLaunchEditorModule::LaunchNodes(ADisplayClusterRootActor* RootActor, const TArray<FString>& NodeIds, const FString& PrimaryNodeId,
+	bool bAllowDialogs, FOnLaunchNodesDone OnDone)
+{
+	// The caller receives the error, so it is only logged at Log verbosity
+	auto Reject = [&OnDone](const FString& Error)
+	{
+		UE_LOGF(LogDisplayClusterLaunchEditor, Log, "LaunchNodes: %ls", *Error);
+		if (OnDone)
+		{
+			OnDone(TArray<FString>(), Error);
+		}
+		return false;
+	};
+
+	if (!ensureAlwaysMsgf(GetDefault<UDisplayClusterLaunchEditorProjectSettings>(), TEXT("%hs: Unable to launch nDisplay because there is no UDisplayClusterLaunchEditorProjectSettings object."), __FUNCTION__))
+	{
+		return Reject(TEXT("The nDisplay Launch project settings don't exist."));
+	}
+
+	if (!IsValid(RootActor))
+	{
+		return Reject(TEXT("RootActor is null."));
+	}
+
+	if (RootActor->GetWorld() == nullptr || RootActor->GetWorld() != GetCurrentWorld())
+	{
+		return Reject(FString::Printf(TEXT("'%s' isn't placed in the level open in the editor."), *RootActor->GetActorNameOrLabel()));
+	}
+
+	UDisplayClusterBlueprint* ConfigBlueprint = Cast<UDisplayClusterBlueprint>(RootActor->GetClass()->ClassGeneratedBy);
+	const UDisplayClusterConfigurationData* AssetConfig = ConfigBlueprint ? ConfigBlueprint->GetOrLoadConfig() : nullptr;
+	if (AssetConfig == nullptr || AssetConfig->Cluster == nullptr)
+	{
+		return Reject(FString::Printf(TEXT("'%s' isn't an instance of an nDisplay config asset."), *RootActor->GetActorNameOrLabel()));
+	}
+
+	if (NodeIds.IsEmpty())
+	{
+		return Reject(TEXT("NodeIds is empty."));
+	}
+
+	TArray<FString> UnknownNodeIds;
+	TArray<FString> DuplicateNodeIds;
+	for (int32 Index = 0; Index < NodeIds.Num(); ++Index)
+	{
+		const FString& NodeId = NodeIds[Index];
+		if (!AssetConfig->Cluster->Nodes.Contains(NodeId))
+		{
+			UnknownNodeIds.AddUnique(NodeId);
+		}
+		else if (NodeIds.Find(NodeId) != Index)
+		{
+			DuplicateNodeIds.AddUnique(NodeId);
+		}
+	}
+
+	if (!UnknownNodeIds.IsEmpty())
+	{
+		TArray<FString> ConfigNodeIds;
+		AssetConfig->Cluster->Nodes.GenerateKeyArray(ConfigNodeIds);
+		return Reject(FString::Printf(TEXT("Unknown node ids %s; the config of '%s' has %s."),
+			*FString::Join(UnknownNodeIds, TEXT(", ")), *RootActor->GetActorNameOrLabel(), *FString::Join(ConfigNodeIds, TEXT(", "))));
+	}
+
+	if (!DuplicateNodeIds.IsEmpty())
+	{
+		return Reject(FString::Printf(TEXT("Node ids %s are listed more than once."), *FString::Join(DuplicateNodeIds, TEXT(", "))));
+	}
+
+	if (!PrimaryNodeId.IsEmpty() && !NodeIds.Contains(PrimaryNodeId))
+	{
+		return Reject(FString::Printf(TEXT("Primary node '%s' isn't one of the launched nodes."), *PrimaryNodeId));
+	}
+
+	if (ActiveLaunchRequest.IsSet())
+	{
+		return Reject(TEXT("A launch is already in progress."));
+	}
+
+	RemoveTerminatedNodeProcesses();
+	if (!ActiveDisplayClusterProcesses.IsEmpty())
+	{
+		return Reject(FString::Printf(TEXT("Nodes %s are still running; terminate them first (TerminateLaunchedNodes)."), *FString::Join(GetActiveProcessNodeIds(), TEXT(", "))));
+	}
+
+	if (!bAllowDialogs)
+	{
+		const FString UnsavedChangesError = GetUnsavedChangesError(*RootActor);
+		if (!UnsavedChangesError.IsEmpty())
+		{
+			return Reject(UnsavedChangesError);
+		}
+	}
+
+	FLaunchRequest& Request = ActiveLaunchRequest.Emplace();
+	Request.RootActor = RootActor;
+	Request.NodeIds = NodeIds;
+	Request.PrimaryNodeId = PrimaryNodeId;
+	Request.bAllowDialogs = bAllowDialogs;
+	Request.OnDone = MoveTemp(OnDone);
+	Request.StartTimeSeconds = FPlatformTime::Seconds();
+
+	LaunchRequestTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateRaw(this, &FDisplayClusterLaunchEditorModule::TickLaunchRequest), 0.25f);
+
+	StartLaunch();
+	return true;
+}
+
+TArray<FString> FDisplayClusterLaunchEditorModule::GetActiveProcessNodeIds()
+{
+	RemoveTerminatedNodeProcesses();
+
+	TArray<FString> NodeIds;
+	NodeIds.Reserve(ActiveDisplayClusterProcesses.Num());
+	for (const FNodeProcess& Process : ActiveDisplayClusterProcesses)
+	{
+		NodeIds.Add(Process.NodeId);
+	}
+	return NodeIds;
+}
+
+void FDisplayClusterLaunchEditorModule::StartLaunch()
+{
 	// Create Multi-user params async
 	if (GetConnectToMultiUser())
 	{
@@ -418,9 +560,139 @@ void FDisplayClusterLaunchEditorModule::TryLaunchDisplayClusterProcess()
 	}
 }
 
+void FDisplayClusterLaunchEditorModule::CompleteLaunch(const FString& Error)
+{
+	if (!ActiveLaunchRequest.IsSet())
+	{
+		UE_CLOGF(!Error.IsEmpty(), LogDisplayClusterLaunchEditor, Error, "%ls", *Error);
+		return;
+	}
+
+	FLaunchRequest Request = MoveTemp(ActiveLaunchRequest.GetValue());
+	ActiveLaunchRequest.Reset();
+
+	if (LaunchRequestTickerHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(LaunchRequestTickerHandle);
+		LaunchRequestTickerHandle.Reset();
+	}
+
+	if (!Error.IsEmpty())
+	{
+		// LaunchNodes callers receive the error
+		if (Request.OnDone)
+		{
+			UE_LOGF(LogDisplayClusterLaunchEditor, Log, "LaunchNodes: %ls", *Error);
+		}
+		else
+		{
+			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%ls", *Error);
+		}
+
+		// Stop waiting for servers so a late server list update doesn't launch the failed request
+		if (IConcertSyncClientModule* ConcertSyncClientModule = (IConcertSyncClientModule*)FModuleManager::Get().GetModule("ConcertSyncClient"))
+		{
+			if (const TSharedPtr<IConcertSyncClient> ConcertSyncClient = ConcertSyncClientModule->GetClient(TEXT("MultiUser")))
+			{
+				ConcertSyncClient->GetConcertClient()->OnKnownServersUpdated().RemoveAll(this);
+			}
+		}
+		ConcertServerRequestStatus = EConcertServerRequestStatus::None;
+	}
+
+	if (Request.OnDone)
+	{
+		Request.OnDone(Error.IsEmpty() ? Request.LaunchedNodeIds : TArray<FString>(), Error);
+	}
+}
+
+bool FDisplayClusterLaunchEditorModule::TickLaunchRequest(float DeltaTime)
+{
+	if (!ActiveLaunchRequest.IsSet())
+	{
+		LaunchRequestTickerHandle.Reset();
+		return false;
+	}
+
+	const FLaunchRequest& Request = ActiveLaunchRequest.GetValue();
+	if (Request.bWaitingForSession)
+	{
+		const TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
+		if (ConcertSyncClient && ConcertSyncClient->GetConcertClient()->GetSessionConnectionStatus() == EConcertConnectionStatus::Connected)
+		{
+			// Completing removes this ticker
+			CompleteLaunch(FString());
+			return false;
+		}
+	}
+
+	if (FPlatformTime::Seconds() - Request.StartTimeSeconds > UE::DisplayClusterLaunch::Private::LaunchRequestTimeoutSeconds)
+	{
+		const FString Error = Request.bWaitingForSession
+			? FString::Printf(TEXT("Nodes %s were launched, but the editor didn't join Multi-User session '%s' within %.0f seconds."),
+				*FString::Join(Request.LaunchedNodeIds, TEXT(", ")), *GetConcertSessionName(), UE::DisplayClusterLaunch::Private::LaunchRequestTimeoutSeconds)
+			: FString::Printf(TEXT("No Multi-User server was ready within %.0f seconds; no node was launched."), UE::DisplayClusterLaunch::Private::LaunchRequestTimeoutSeconds);
+		CompleteLaunch(Error);
+		return false;
+	}
+
+	return true;
+}
+
+FString FDisplayClusterLaunchEditorModule::GetUnsavedChangesError(const ADisplayClusterRootActor& RootActor) const
+{
+	UWorld* World = GetCurrentWorld();
+	const ULevel* Level = World ? World->GetCurrentLevel() : nullptr;
+	const UPackage* LevelPackage = Level ? Level->GetPackage() : nullptr;
+	if (LevelPackage == nullptr)
+	{
+		return TEXT("The editor has no level open.");
+	}
+
+	// Nodes load the level and the asset from disk
+	if (LevelPackage->IsDirty() || !FPackageName::DoesPackageExist(LevelPackage->GetName()))
+	{
+		return FString::Printf(TEXT("Level '%s' has unsaved changes; save it first."), *LevelPackage->GetName());
+	}
+
+	const UPackage* ActorPackage = RootActor.GetPackage();
+	if (ActorPackage != nullptr && ActorPackage->IsDirty())
+	{
+		return FString::Printf(TEXT("'%s' has unsaved changes (package %s); save it first."), *RootActor.GetActorNameOrLabel(), *ActorPackage->GetName());
+	}
+
+	const UObject* ConfigBlueprint = RootActor.GetClass()->ClassGeneratedBy;
+	const UPackage* BlueprintPackage = ConfigBlueprint ? ConfigBlueprint->GetPackage() : nullptr;
+	if (BlueprintPackage != nullptr && BlueprintPackage->IsDirty())
+	{
+		return FString::Printf(TEXT("nDisplay config asset '%s' has unsaved changes; save it first."), *BlueprintPackage->GetName());
+	}
+
+	return FString();
+}
+
 void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 {		
+	if (!ActiveLaunchRequest.IsSet())
+	{
+		UE_LOGF(LogDisplayClusterLaunchEditor, Warning, "%s: There is no launch request to launch.", __FUNCTION__);
+		return;
+	}
+
 	UE_LOGF(LogDisplayClusterLaunchEditor, Log, "%s: Launching nDisplay processes...", __FUNCTION__);
+
+	if (!ActiveLaunchRequest->bAllowDialogs)
+	{
+		const ADisplayClusterRootActor* RequestedActor = ActiveLaunchRequest->RootActor.Get();
+		const FString UnsavedChangesError = RequestedActor
+			? GetUnsavedChangesError(*RequestedActor)
+			: FString::Printf(TEXT("%hs: Unable to launch nDisplay because the nDisplay Config Actor was deleted."), __FUNCTION__);
+		if (!UnsavedChangesError.IsEmpty())
+		{
+			CompleteLaunch(UnsavedChangesError);
+			return;
+		}
+	}
 
 	// Open a modal to prompt for save, if dirty. Yes = Save & Continue. No = Continue Without Saving. Cancel = Stop Opening Assets.
 
@@ -434,7 +706,7 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 		}
 	}
 
-	if (PackageToSave)
+	if (PackageToSave && ActiveLaunchRequest->bAllowDialogs)
 	{
 		const FEditorFileUtils::EPromptReturnCode DialogueResponse =
 				FEditorFileUtils::PromptForCheckoutAndSave(
@@ -447,12 +719,20 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 
 		if (DialogueResponse != FEditorFileUtils::EPromptReturnCode::PR_Success)
 		{
+			CompleteLaunch(FString::Printf(TEXT("%hs: The launch was canceled at the save prompt."), __FUNCTION__));
 			return;
 		}
 	}
 	
-	// If the level was renamed (e.g. if it was Untitled), the config actor soft path needs to be updated.
-	RefreshSelectedDisplayActor();
+	FLaunchRequest& Request = ActiveLaunchRequest.GetValue();
+	if (Request.bUseSelection)
+	{
+		// If the level was renamed (e.g. if it was Untitled), the config actor soft path needs to be updated.
+		RefreshSelectedDisplayActor();
+		Request.RootActor = Cast<ADisplayClusterRootActor>(SelectedDisplayClusterConfigActor.ResolveObject());
+		Request.NodeIds = SelectedDisplayClusterConfigActorNodes;
+		Request.PrimaryNodeId = SelectedDisplayClusterConfigActorPrimaryNode;
+	}
 
 	FString ConcertArguments;
 
@@ -466,18 +746,19 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 	FString ConfigActorPath;
 
 	// If it's valid we need to check the selected nodes against the current config. If they don't exist, we need to get the first one.
-	if (const ADisplayClusterRootActor* ConfigActor = Cast<ADisplayClusterRootActor>(SelectedDisplayClusterConfigActor.ResolveObject()))
+	const ADisplayClusterRootActor* ConfigActor = Request.RootActor.Get();
+	UDisplayClusterBlueprint* ConfigBlueprint = ConfigActor ? Cast<UDisplayClusterBlueprint>(ConfigActor->GetClass()->ClassGeneratedBy) : nullptr;
+	if (ConfigBlueprint)
 	{
 		// Duplicate existing config data so we can make non-destructive edits.
-		UDisplayClusterBlueprint* ConfigBlueprint = CastChecked<UDisplayClusterBlueprint>(ConfigActor->GetClass()->ClassGeneratedBy);
 		ConfigDataToUse = DuplicateObject(ConfigBlueprint->GetOrLoadConfig(), GetTransientPackage());
 
-		ApplyDisplayClusterConfigOverrides(ConfigDataToUse);
+		ApplyDisplayClusterConfigOverrides(ConfigDataToUse, Request.NodeIds, Request.PrimaryNodeId);
 
 		const FString FilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT(""), TEXT(".ndisplay"));
 		if (!ensureAlways(IDisplayClusterConfiguration::Get().SaveConfig(ConfigDataToUse, FilePath)))
 		{
-			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Unable to launch nDisplay because the selected nDisplay Configuration could not be saved to a .ndisplay file. See the log for more information.", __FUNCTION__);
+			CompleteLaunch(FString::Printf(TEXT("%hs: Unable to launch nDisplay because the selected nDisplay Configuration could not be saved to a .ndisplay file. See the log for more information."), __FUNCTION__));
 			return;
 		}
 	
@@ -485,7 +766,7 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 	}
 	else
 	{
-		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Unable to launch nDisplay because the selected nDisplay Config Actor could not be resolved or does not exist in the current level.", __FUNCTION__);
+		CompleteLaunch(FString::Printf(TEXT("%hs: Unable to launch nDisplay because the selected nDisplay Config Actor could not be resolved or does not exist in the current level."), __FUNCTION__));
 		return;
 	}
 
@@ -494,7 +775,8 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 	const FString Project = FPaths::SetExtension(FPaths::Combine(FPaths::ProjectDir(), FApp::GetProjectName()),".uproject");
 	const FString Map = GetCurrentWorld()->GetCurrentLevel()->GetPackage()->GetFName().ToString();
 
-	for (const FString& Node : SelectedDisplayClusterConfigActorNodes)
+	TArray<FString> FailedNodeIds;
+	for (const FString& Node : Request.NodeIds)
 	{
 		FString ConcatenatedCommandLineArguments;
 		FString ConcatenatedConsoleCommands;
@@ -584,23 +866,56 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 		);
 		UE_LOGF(LogDisplayClusterLaunchEditor, Log, "Full Command: %ls %ls", *EditorBinary, *Params);
 		void* WritePipe = nullptr;
-		ActiveDisplayClusterProcesses.Add(
-			FPlatformProcess::CreateProc(
-				*EditorBinary, *Params,
-				ProjectSettings->bCloseEditorOnLaunch,
-				false, false, NULL,
-				0, NULL, WritePipe
-			)
+		FProcHandle ProcessHandle = FPlatformProcess::CreateProc(
+			*EditorBinary, *Params,
+			ProjectSettings->bCloseEditorOnLaunch,
+			false, false, nullptr,
+			0, nullptr, WritePipe
 		);
+		if (ProcessHandle.IsValid())
+		{
+			Request.LaunchedNodeIds.Add(Node);
+			ActiveDisplayClusterProcesses.Add({ Node, ProcessHandle });
+		}
+		else
+		{
+			FailedNodeIds.Add(Node);
+		}
 	}
+
+	if (!FailedNodeIds.IsEmpty())
+	{
+		// The nodes that did start keep running (TerminateActiveDisplayClusterProcesses stops them); name them so the caller knows
+		CompleteLaunch(FString::Printf(TEXT("%hs: Unable to start the processes of nodes %s; see the log for the command line. Started and still running: %s."),
+			__FUNCTION__, *FString::Join(FailedNodeIds, TEXT(", ")), Request.LaunchedNodeIds.IsEmpty() ? TEXT("none") : *FString::Join(Request.LaunchedNodeIds, TEXT(", "))));
+		return;
+	}
+
+	// LaunchNodes callers complete once the editor has joined the Multi-User session the nodes connect to
+	if (Request.OnDone && GetConnectToMultiUser())
+	{
+		const TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
+		if (ConcertSyncClient && ConcertSyncClient->GetConcertClient()->GetSessionConnectionStatus() != EConcertConnectionStatus::Connected)
+		{
+			Request.bWaitingForSession = true;
+			return;
+		}
+	}
+
+	CompleteLaunch(FString());
 }
 
 void FDisplayClusterLaunchEditorModule::TerminateActiveDisplayClusterProcesses()
 {
-	for (FProcHandle& Process : ActiveDisplayClusterProcesses)
+	if (ActiveLaunchRequest.IsSet())
 	{
-		FPlatformProcess::TerminateProc(Process);
-		FPlatformProcess::CloseProc(Process);
+		CompleteLaunch(TEXT("The launch was canceled because the nDisplay processes were terminated."));
+	}
+
+	for (FNodeProcess& Process : ActiveDisplayClusterProcesses)
+	{
+		FPlatformProcess::TerminateProc(Process.Handle);
+		FPlatformProcess::CloseProc(Process.Handle);
 	}
 	RemoveTerminatedNodeProcesses();
 }
@@ -854,23 +1169,7 @@ void FDisplayClusterLaunchEditorModule::GetProjectSettingsArguments(
 	DPCvars.Append(ProjectSettings->AdditionalConsoleVariables);
 
 	// Logging
-	{
-		for (const FDisplayClusterLaunchLoggingConstruct& LoggingConstruct : ProjectSettings->Logging)
-		{
-			if (!LoggingConstruct.Category.IsNone())
-			{
-				ConcatenatedLogCommands +=
-					FString::Printf(TEXT("%s %s, "),
-						*LoggingConstruct.Category.ToString(),
-						*EnumToString("EDisplayClusterLaunchLogVerbosity", (int32)LoggingConstruct.VerbosityLevel.GetValue()));
-			}
-		}
-		
-		// Remove whitespace
-		ConcatenatedLogCommands.TrimStartAndEndInline();
-		// Remove last comma
-		ConcatenatedLogCommands = ConcatenatedLogCommands.LeftChop(1);
-	}
+	ConcatenatedLogCommands += ProjectSettings->GetLogCommands();
 }
 
 
@@ -897,7 +1196,7 @@ bool FDisplayClusterLaunchEditorModule::DoesCurrentWorldHaveDisplayClusterConfig
 	return bAreConfigsFoundInWorld;
 }
 
-void FDisplayClusterLaunchEditorModule::ApplyDisplayClusterConfigOverrides(UDisplayClusterConfigurationData* ConfigDataCopy)
+void FDisplayClusterLaunchEditorModule::ApplyDisplayClusterConfigOverrides(UDisplayClusterConfigurationData* ConfigDataCopy, const TArray<FString>& NodeIds, const FString& PrimaryNodeId)
 {
 	if (!ConfigDataCopy->Scene)
 	{
@@ -909,23 +1208,23 @@ void FDisplayClusterLaunchEditorModule::ApplyDisplayClusterConfigOverrides(UDisp
 	// in the original config is in our node array selection from the UI.
 	// If it isn't, in the loop below we'll use the first active node.
 	bool bIsConfigPrimaryNodeInActiveNodes = false;
-	const bool bIsPrimaryNodeUnset = SelectedDisplayClusterConfigActorPrimaryNode.IsEmpty();
+	const bool bIsPrimaryNodeUnset = PrimaryNodeId.IsEmpty();
 	if (bIsPrimaryNodeUnset)
 	{
 		bIsConfigPrimaryNodeInActiveNodes =
-			SelectedDisplayClusterConfigActorNodes.Contains(ConfigDataCopy->Cluster->PrimaryNode.Id);
+			NodeIds.Contains(ConfigDataCopy->Cluster->PrimaryNode.Id);
 	}
 	else
 	{
-		ConfigDataCopy->Cluster->PrimaryNode.Id = SelectedDisplayClusterConfigActorPrimaryNode;
+		ConfigDataCopy->Cluster->PrimaryNode.Id = PrimaryNodeId;
 	}
 
 	using NodeMapType = decltype(UDisplayClusterConfigurationCluster::Nodes);
 	NodeMapType ActiveNodes;
 	NodeMapType NodesInConfig = ConfigDataCopy->Cluster->Nodes;
-	for (int32 NodeIndex = 0; NodeIndex < SelectedDisplayClusterConfigActorNodes.Num(); NodeIndex++)
+	for (int32 NodeIndex = 0; NodeIndex < NodeIds.Num(); NodeIndex++)
 	{
-		FString NodeId = SelectedDisplayClusterConfigActorNodes[NodeIndex];
+		FString NodeId = NodeIds[NodeIndex];
 		if (TObjectPtr<UDisplayClusterConfigurationClusterNode>* Node = NodesInConfig.Find(NodeId))
 		{
 			ActiveNodes.Add(NodeId, *Node);
@@ -1426,9 +1725,9 @@ void FDisplayClusterLaunchEditorModule::RemoveTerminatedNodeProcesses()
 	ActiveDisplayClusterProcesses.SetNum(
 		Algo::StableRemoveIf(
 			ActiveDisplayClusterProcesses,
-			[](FProcHandle& Handle)
+			[](FNodeProcess& Process)
 			{
-				return !FPlatformProcess::IsProcRunning(Handle);
+				return !FPlatformProcess::IsProcRunning(Process.Handle);
 			}
 		)
 	);

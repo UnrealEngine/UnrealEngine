@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "SMetasoundSpectrumAnalyzerGraphNode.h"
 
 #include "AudioSpectrumAnalyzer.h"
@@ -45,11 +46,13 @@ namespace Metasound::Editor
 					FGraphConnectionManager& ConnectionManager = Editor->GetConnectionManager();
 					if (!AnalyzerInstanceID.IsValid() || !ConnectionManager.HasAudioBusWriter(AnalyzerInstanceID))
 					{
-						const Frontend::FConstOutputHandle OutputHandle = FGraphBuilder::FindReroutedConstOutputHandleFromPin(SourcePin);
-						const FGuid NodeID = OutputHandle->GetOwningNodeID();
-						const FName OutputName = OutputHandle->GetName();
-						const Audio::FDeviceId DeviceId = GEditor->GetMainAudioDeviceID();
-						AnalyzerInstanceID = ConnectionManager.AddAudioBusWriter(NodeID, OutputName, DeviceId, SpectrumAnalyzer->GetAudioBus());
+						const FMetaSoundFrontendDocumentBuilder& Builder = FGraphBuilder::GetBuilderFromPinChecked(*SourcePin).GetConstBuilder();
+						const FMetasoundFrontendNode* OutputNode = nullptr;
+						if (const FMetasoundFrontendVertex* OutputVertex = FGraphBuilder::FindReroutedOutputVertex(Builder, SourcePin, &OutputNode); OutputVertex && OutputNode)
+						{
+							const Audio::FDeviceId DeviceId = GEditor->GetMainAudioDeviceID();
+							AnalyzerInstanceID = ConnectionManager.AddAudioBusWriter(OutputNode->GetID(), OutputVertex->Name, DeviceId, SpectrumAnalyzer->GetAudioBus());
+						}
 					}
 				}
 			}

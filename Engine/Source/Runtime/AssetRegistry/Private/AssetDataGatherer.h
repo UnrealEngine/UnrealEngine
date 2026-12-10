@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,7 @@
 #include "HAL/Runnable.h"
 #include "Misc/DateTime.h"
 #include "Misc/Optional.h"
-#include "NonBufferingReadOnlyArchive.h"
+#include "AssetRegistry/NonBufferingReadOnlyArchive.h"
 #include "PackageDependencyData.h"
 #include "Tasks/TaskConcurrencyLimiter.h"
 #include "Templates/UniquePtr.h"

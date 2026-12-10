@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 /*=============================================================================
 	UniformExpressions.h: Uniform expression definitions.
 =============================================================================*/
@@ -2030,4 +2031,57 @@ protected:
 	int32 TextureIndex;
 	/** Index of the uniform vector to fetch from the URuntimeVirtualTexture. */
 	int32 VectorIndex;
+};
+
+/**
+ * A uniform expression to set the Toon profile index as a float retrieved from a UToonProfile.
+ */
+class FMaterialUniformExpressionToonProfileId : public FMaterialUniformExpression
+{
+	DECLARE_MATERIALUNIFORMEXPRESSION_TYPE(FMaterialUniformExpressionToonProfileId);
+public:
+	FMaterialUniformExpressionToonProfileId() {}
+
+	FMaterialUniformExpressionToonProfileId(const FMaterialParameterInfo& InParameterInfo, int32 InParameterIndex)
+		: ParameterInfo(InParameterInfo)
+		, ParameterIndex(InParameterIndex)
+	{
+		check(InParameterIndex >= 0 && InParameterIndex <= 0xffff);
+	}
+
+	// FMaterialUniformExpression interface.
+	virtual bool IsConstant() const
+	{
+		return false;
+	}
+
+	const FHashedMaterialParameterInfo& GetParameterInfo() const
+	{
+		return ParameterInfo;
+	}
+
+	FName GetParameterName() const
+	{
+		return ParameterInfo.GetName();
+	}
+
+	virtual bool IsIdentical(const FMaterialUniformExpression* OtherExpression) const
+	{
+		if (GetType() != OtherExpression->GetType())
+		{
+			return false;
+		}
+		FMaterialUniformExpressionToonProfileId* OtherParameter = (FMaterialUniformExpressionToonProfileId*)OtherExpression;
+		return ParameterInfo == OtherParameter->ParameterInfo && ParameterIndex == OtherParameter->ParameterIndex;
+	}
+
+	virtual void WriteNumberOpcodes(UE::Shader::FPreshaderData& OutData) const override
+	{
+		OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::Parameter);
+		OutData.Write((uint16)ParameterIndex);
+	}
+
+private:
+	FHashedMaterialParameterInfo ParameterInfo;
+	int32 ParameterIndex;
 };

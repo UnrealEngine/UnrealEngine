@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialCompiler.h: Material compiler interface.
@@ -363,7 +364,9 @@ public:
 	virtual int32 VirtualTextureUniform(FName ParameterName, int32 TextureIndex, int32 VectorIndex, UE::Shader::EValueType Type) = 0;
 	virtual int32 VirtualTextureWorldToUV(int32 WorldPositionIndex, int32 P0, int32 P1, int32 P2, EPositionOrigin PositionOrigin) = 0;
 	virtual int32 VirtualTextureUnpack(int32 CodeIndex0, int32 CodeIndex1, int32 CodeIndex2, int32 P0, EVirtualTextureUnpackType UnpackType) = 0;
-	virtual int32 VirtualTextureCustomData() = 0;
+	
+	UE_DEPRECATED(5.9, "Now implemented with ExternalCode().")
+	virtual int32 VirtualTextureCustomData() final { return INDEX_NONE; }
 
 	virtual int32 ExternalTexture(const FGuid& ExternalTextureGuid) = 0;
 	virtual int32 ExternalTexture(UTexture* InTexture, int32& TextureReferenceIndex) = 0;
@@ -657,7 +660,9 @@ public:
 	virtual int32 GetCloudSampleAltitudeInLayer() = 0;
 	virtual int32 GetCloudSampleNormAltitudeInLayer() = 0;
 	virtual int32 GetCloudSampleShadowSampleDistance() = 0;
-	virtual int32 GetVolumeSampleConservativeDensity() = 0;
+	
+	UE_DEPRECATED(5.9, "Now implemented with ExternalCode().")
+	virtual int32 GetVolumeSampleConservativeDensity() final { return INDEX_NONE; }
 
 	virtual int32 GetCloudEmptySpaceSkippingSphereCenterWorldPosition() = 0;
 	virtual int32 GetCloudEmptySpaceSkippingSphereRadius() = 0;
@@ -814,6 +819,9 @@ public:
 	virtual int32 SubstrateAddParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 ACodeChunk, int32 BCodeChunk) = 0;
 	virtual int32 SubstrateVerticalLayeringParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 TopCodeChunk) = 0;
 	virtual int32 SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 BackgroundCodeChunk, int32 ForegroundCodeChunk, int32 HorizontalMixCodeChunk) = 0;
+
+	// Register a uniform toon profile index overridable on material instances.
+	virtual int32 ToonProfileParameter(FName ParameterName, UToonProfile* DefaultToonProfile) = 0;
 
 	// Water
 	virtual int32 SceneDepthWithoutWater(int32 Offset, int32 ViewportUV, bool bUseOffset, float FallbackDepth) = 0;
@@ -1052,7 +1060,6 @@ public:
 	virtual int32 VirtualTextureUniform(FName ParameterName, int32 TextureIndex, int32 VectorIndex, UE::Shader::EValueType Type) override { return Compiler->VirtualTextureUniform(ParameterName, TextureIndex, VectorIndex, Type); }
 	virtual int32 VirtualTextureWorldToUV(int32 WorldPositionIndex, int32 P0, int32 P1, int32 P2, EPositionOrigin PositionOrigin) override { return Compiler->VirtualTextureWorldToUV(WorldPositionIndex, P0, P1, P2, PositionOrigin); }
 	virtual int32 VirtualTextureUnpack(int32 CodeIndex0, int32 CodeIndex1, int32 CodeIndex2, int32 P0, EVirtualTextureUnpackType UnpackType) override { return Compiler->VirtualTextureUnpack(CodeIndex0, CodeIndex1, CodeIndex2, P0, UnpackType); }
-	virtual int32 VirtualTextureCustomData() override { return Compiler->VirtualTextureCustomData(); }
 
 	virtual int32 ExternalTexture(const FGuid& ExternalTextureGuid) override { return Compiler->ExternalTexture(ExternalTextureGuid); }
 	virtual int32 ExternalTexture(UTexture* InTexture, int32& TextureReferenceIndex) override { return Compiler->ExternalTexture(InTexture, TextureReferenceIndex); }
@@ -1328,11 +1335,6 @@ public:
 	virtual int32 GetCloudSampleShadowSampleDistance() override
 	{
 		return Compiler->GetCloudSampleShadowSampleDistance();
-	}
-
-	virtual int32 GetVolumeSampleConservativeDensity() override
-	{
-		return Compiler->GetVolumeSampleConservativeDensity();
 	}
 
 	virtual int32 GetCloudEmptySpaceSkippingSphereCenterWorldPosition() override
@@ -1709,6 +1711,11 @@ public:
 	virtual int32 SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 BackgroundCodeChunk, int32 ForegroundCodeChunk, int32 HorizontalMixCodeChunk) override
 	{
 		return Compiler->SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(BackgroundCodeChunk, ForegroundCodeChunk, HorizontalMixCodeChunk);
+	}
+
+	virtual int32 ToonProfileParameter(FName ParameterName, UToonProfile* DefaultToonProfile) override
+	{
+		return Compiler->ToonProfileParameter(ParameterName, DefaultToonProfile);
 	}
 
 	virtual FSubstrateRegisteredSharedLocalBasis SubstrateCompilationInfoRegisterSharedLocalBasis(int32 NormalCodeChunk) override

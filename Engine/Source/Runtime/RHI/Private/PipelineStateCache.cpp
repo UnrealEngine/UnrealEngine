@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 PipelineStateCache.cpp: Pipeline state cache implementation.
@@ -8,6 +9,7 @@ PipelineStateCache.cpp: Pipeline state cache implementation.
 #include "Async/AsyncWork.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Deque.h"
+#include "Misc/QueuedThreadPool.h"
 #include "PipelineFileCache.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/App.h"
@@ -545,6 +547,7 @@ public:
 	FPSOQueuedThreadPoolWrapper(FQueuedThreadPool* InWrappedQueuedThreadPool)
 		: FQueuedThreadPoolWrapper(InWrappedQueuedThreadPool)
 	{}
+
 protected:
 
 	virtual bool CanSchedule(EQueuedWorkPriority QueuePriority) const override
@@ -572,13 +575,14 @@ public:
 		if (PSOPrecompileCompileThreadPool.load() == nullptr)
 		{
 			FScopeLock lock(&LockCS);
+			check(!bHasShutdown);
 			if (PSOPrecompileCompileThreadPool.load() == nullptr)
 			{
 				check(UsePool());
 
-				FQueuedThreadPool* PSOPrecompileCompileThreadPoolLocal = FPSOQueuedThreadPoolWrapper::Allocate();
-				PSOPrecompileCompileThreadPoolLocal->Create(GetDesiredPoolSize(), 512 * 1024, (EThreadPriority)GPSOPrecompileThreadPoolThreadPriority, TEXT("PSOPrecompilePool"));
-				PSOPrecompileCompileThreadPool = new FPSOQueuedThreadPoolWrapper(PSOPrecompileCompileThreadPoolLocal);
+				PSOInnerThreadPool = FPSOQueuedThreadPoolWrapper::Allocate();
+				PSOInnerThreadPool->Create(GetDesiredPoolSize(), 512 * 1024, (EThreadPriority)GPSOPrecompileThreadPoolThreadPriority, TEXT("PSOPrecompilePool"));
+				PSOPrecompileCompileThreadPool = new FPSOQueuedThreadPoolWrapper(PSOInnerThreadPool);
 			}
 		}
 		return *PSOPrecompileCompileThreadPool;
@@ -586,10 +590,17 @@ public:
 
 	void ShutdownThreadPool()
 	{
+		FScopeLock Lock(&LockCS);
 		FQueuedThreadPool* LocalPool = PSOPrecompileCompileThreadPool.exchange(nullptr);
+		bHasShutdown = true;
 		if (LocalPool != nullptr)
 		{
 			delete LocalPool;
+		}
+		if (PSOInnerThreadPool != nullptr)
+		{
+			delete PSOInnerThreadPool;
+			PSOInnerThreadPool = nullptr;
 		}
 	}
 
@@ -615,6 +626,8 @@ public:
 
 private:
 	FCriticalSection LockCS;
+	FQueuedThreadPool* PSOInnerThreadPool = nullptr;
+	bool bHasShutdown = false;
 	std::atomic<FQueuedThreadPool*> PSOPrecompileCompileThreadPool {};
 };
 
@@ -5312,6 +5325,16 @@ void PipelineStateCache::WaitForAllTasks()
 
 void PipelineStateCache::Init()
 {
+	// Without worker threads (-nothreading) a launched task runs inline, so FlushResources would run RHIAsyncCacheConsolidation
+	// inside its own scope on the render thread, whose tag the task's EParallelRhiThread scope does not replace: the "RHI"
+	// consolidation then nests in the render thread's (the same caches and VerifyMutex count, "Consolidate was hit while
+	// Get/SetPSO was running"). With one thread there is nothing to overlap, so consolidate synchronously.
+	if (GEnablePSOAsyncCacheConsolidation && !FPlatformProcess::SupportsMultithreading())
+	{
+		CVarEnablePSOAsyncCacheConsolidation->Set(TEXT("0"), ECVF_SetByCode);
+		UE_LOG(LogRHI, Log, TEXT("r.pso.EnableAsyncCacheConsolidation=0: no worker threads, the PSO cache consolidates synchronously"));
+	}
+
 	GPrecacheGraphicsPipelineCache = MakeUnique<FPrecacheGraphicsPipelineCache>(GPSOPrecacheKeepInMemoryGraphicsMaxNum);
 	GPrecacheComputePipelineCache = MakeUnique<FPrecacheComputePipelineCache>(GPSOPrecacheKeepInMemoryComputeMaxNum);
 }

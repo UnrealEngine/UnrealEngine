@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/EnumAsByteFwd.h"
 #include "CoreTypes.h"
 #include "Formatters/BinaryArchiveFormatter.h"
 #include "Misc/Build.h"
@@ -36,7 +38,6 @@ struct FObjectPtr;
 struct FSoftObjectPath;
 struct FSoftObjectPtr;
 struct FWeakObjectPtr;
-template <class TEnum> class TEnumAsByte;
 
 namespace UE::StructuredArchive::Private
 {

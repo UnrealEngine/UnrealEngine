@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/AnimNextAnimationGraphFactory.h"
 
@@ -23,8 +24,40 @@ bool UUAFAnimGraphFactory::ConfigureProperties()
 	return true;
 }
 
+bool UUAFAnimGraphFactory::ShouldShowInNewMenu() const
+{
+	// Hides the Content Browser entry.
+	// GetSupportedWorkflows blocks AssetTools creation, and FactoryCreateNew blocks callers that use the factory directly.
+	return !UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread() && Super::ShouldShowInNewMenu();
+}
+
+EFactoryCreateWorkflow UUAFAnimGraphFactory::GetSupportedWorkflows() const
+{
+	// This is the gate for every AssetTools creation path, including create_asset from scripting.
+	// AssetTools checks the workflows before anything else, so an empty set refuses before it touches any asset.
+	// That also covers an overwrite, where AssetTools removes the existing graph before it calls FactoryCreateNew.
+	// AssetTools then shows a generic unsupported-class message, so the warning names the CVar.
+	// EFactoryCreateWorkflow has no named empty value.
+	if (UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread())
+	{
+		UE_LOGF(LogAnimation, Warning, "Creating UAF Animation Graphs is disabled (a.UAF.AnimGraph.HideTraitNodes). Use the UAF node API instead.");
+		return EFactoryCreateWorkflow{};
+	}
+
+	return Super::GetSupportedWorkflows();
+}
+
 UObject* UUAFAnimGraphFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)
 {
+	// Callers that skip AssetTools, such as tests and tools that use the factory directly, reach this check.
+	if (UE::UAF::UncookedOnly::CVarHideTraitNodes.GetValueOnGameThread())
+	{
+		UE_LOGF(LogAnimation, Warning,
+			"Creating UAF Animation Graphs is disabled (a.UAF.AnimGraph.HideTraitNodes). Use the UAF node API instead. Asset '%ls' was not created.",
+			*Name.ToString());
+		return nullptr;
+	}
+
 	EObjectFlags FlagsToUse = Flags | RF_Public | RF_Standalone | RF_Transactional | RF_LoadCompleted;
 	if(InParent == GetTransientPackage())
 	{

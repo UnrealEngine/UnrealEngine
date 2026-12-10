@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsBuild.h"
@@ -31,22 +32,6 @@ FNameEntryId FSensitiveName::InitDisplayId(FName Name)
 }
 #endif
 #endif
-
-FMemberId FNumeralGenerator::Grow(int32 Max)
-{
-	check(Max >= Cache.Num());
-	int32 OldNum = Cache.Num();
-	Cache.SetNumUninitialized(Max + 1);
-
-	FName Numeral("_");
-	for (int32 Idx = OldNum; Idx <= Max; ++Idx)
-	{
-		Numeral.SetNumber(NAME_EXTERNAL_TO_INTERNAL(Idx));
-		Cache[Idx] = Indexer.NameMember(Numeral);
-	}
-
-	return Cache[Max];
-}
 
 void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const FTransform* Default, const FSaveContext& Ctx) const
 {

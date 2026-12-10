@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	BodySetup.cpp
@@ -30,6 +31,7 @@
 #include "ProfilingDebugging/CookStats.h"
 #include "PhysicsEngine/LevelSetElem.h"
 #include "Serialization/MemoryWriter.h"
+#include "Serialization/MemoryHasher.h"
 #include "PhysicsEngine/SphereElem.h"
 #include "UObject/AnimPhysObjectVersion.h"
 
@@ -41,6 +43,7 @@
 #include "PhysicsEngine/SphylElem.h"
 #include "PhysicsEngine/TaperedCapsuleElem.h"
 #include "PhysicsEngine/MLLevelSetElem.h"
+#include "PhysicsEngine/SkinnedLevelSetElem.h"
 #include "PhysicsEngine/SkinnedTriangleMeshElem.h"
 
 #if WITH_EDITOR
@@ -813,13 +816,75 @@ void UBodySetup::RescaleSimpleCollision( FVector BuildScale )
 	}
 }
 
+// Blake3-hash the content-bearing serialization of an aggregate geometry. This covers the convex / box /
+// sphere / sphyl / tapered-capsule data and every element's UPROPERTY fields via tagged-property
+// serialization (the same data FKAggregateGeom::MakeDDCKey hashes), and ALSO the custom-serialized
+// cooked payloads that tagged-property serialization skips - the level-set grid and the experimental
+// skinned/ML element payloads (only their FTransform is a UPROPERTY).
+static FBlake3Hash HashAggGeomContent(FKAggregateGeom& AggGeom)
+{
+	FMemoryHasherBlake3 Hasher;
+
+	UScriptStruct* StructType = FKAggregateGeom::StaticStruct();
+	StructType->SerializeTaggedProperties(Hasher, reinterpret_cast<uint8*>(&AggGeom), StructType, nullptr);
+
+	// Hash the non-UPROPERTY cooked payloads through a FChaosArchive over the hashing archive, matching the
+	// FChaosArchive-over-memory-archive pattern already used elsewhere in this file (e.g. TryGetCookedData).
+	Chaos::FChaosArchive ChaosHasher(Hasher);
+	for (FKLevelSetElem& Elem : AggGeom.LevelSetElems)
+	{
+		Elem.Serialize(ChaosHasher);
+	}
+	for (FKSkinnedLevelSetElem& Elem : AggGeom.SkinnedLevelSetElems)
+	{
+		Elem.Serialize(ChaosHasher);
+	}
+	for (FKMLLevelSetElem& Elem : AggGeom.MLLevelSetElems)
+	{
+		Elem.Serialize(ChaosHasher);
+	}
+	for (FKSkinnedTriangleMeshElem& Elem : AggGeom.SkinnedTriangleMeshElems)
+	{
+		Elem.Serialize(ChaosHasher);
+	}
+
+	return Hasher.Finalize();
+}
+
 void UBodySetup::InvalidatePhysicsData()
 {
 	ClearPhysicsMeshes();
-	// We use the BodySetupGuid as a change indicator for DDC. It would be better to create it deterministically
-	// from the physics data but that is not yet implemented. As a workaround we assign it an arbitrary unique value
-	// every time the physics data changes.
-	BodySetupGuid = FGuid::NewGuid();
+	// BodySetupGuid is the change indicator used in GetGeometryDDCKey. Derive it deterministically from the
+	// physics content (was a random FGuid::NewGuid()): identical content => identical guid => deterministic
+	// cooked output run to run, while any real geometry/flag change produces a different guid and rebuilds.
+	{
+		FMemoryHasherBlake3 Hasher;
+
+		// Simple-collision geometry: convex/box/sphere/sphyl/tapered-capsule + every element's UPROPERTY fields,
+		// AND the non-UPROPERTY level-set / experimental element grid payloads (the gap MakeDDCKey leaves open).
+		FBlake3Hash AggHash = HashAggGeomContent(AggGeom);
+		Hasher.Serialize(AggHash.GetBytes(), sizeof(FBlake3Hash::ByteArray));
+
+		uint32 Flags = 0;
+		Flags |= bGenerateNonMirroredCollision ? (1u << 0) : 0u;
+		Flags |= bGenerateMirroredCollision ? (1u << 1) : 0u;
+		Flags |= bSupportUVsAndFaceRemap ? (1u << 2) : 0u;
+		Flags |= bSupportFaceRemapOnMeshBVH ? (1u << 3) : 0u;
+		Flags |= bSupportVertexRemap ? (1u << 4) : 0u;
+		Flags |= bMeshCollideAll ? (1u << 5) : 0u;
+		Flags |= bDoubleSidedGeometry ? (1u << 6) : 0u;
+		Hasher << Flags;
+
+		uint8 TraceFlag = static_cast<uint8>(GetCollisionTraceFlag());
+		Hasher << TraceFlag;
+
+		// NOTE: the complex (triangle-mesh) source geometry is deliberately NOT hashed here. It is not owned by
+		// this UBodySetup - it comes from the outer IInterface_CollisionDataProvider (e.g. the static mesh render
+		// data) and is already represented in the physics DDC key via CDP->GetMeshId() in GetGeometryDDCKey.
+		// Fetching it here (GetPhysicsTriMeshData / GetMeshId) during InvalidatePhysicsData would be expensive and
+		// is unsafe when render data is not yet available.
+		BodySetupGuid = FGuid::NewGuidFromHash(Hasher.Finalize());
+	}
 	if (!bSharedCookedData)
 	{
 		CookedFormatData.FlushData();

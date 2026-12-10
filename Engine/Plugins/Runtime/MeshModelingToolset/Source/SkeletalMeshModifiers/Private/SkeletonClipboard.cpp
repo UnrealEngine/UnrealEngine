@@ -1,10 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "SkeletonClipboard.h"
 
 #include "SkeletonModifier.h"
+#include "Animation/BoneReference.h"
 #include "Algo/AllOf.h"
+#include "Algo/Transform.h"
 
 #include "HAL/PlatformApplicationMisc.h"
 
@@ -100,6 +103,23 @@ void CopyBonesToClipboard(const USkeletonModifier& InModifier, const TArray<FNam
 	FHierarchyClipboardData::StaticStruct()->ExportText(ClipboardText, &ClipboardData, &DefaultData, nullptr, PPF_None, nullptr);
 
 	// copy to clipboard
+	FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
+}
+
+void CopyBoneReferencesToClipboard(const TArray<FBoneReference>& InBonesReferencesToCopy)
+{
+	// Format as array to enable pasting into TArray<FBoneReference> properties in details panels
+	const FBoneReference DefaultBoneReference;
+	TArray<FString> ExportedItems;
+	Algo::Transform(InBonesReferencesToCopy, ExportedItems,
+		[&DefaultBoneReference](const FBoneReference& BoneReference)
+		{
+			FString ItemText;
+			FBoneReference::StaticStruct()->ExportText(ItemText, &BoneReference, &DefaultBoneReference, nullptr, PPF_None, nullptr);
+			return ItemText;
+		});
+
+	const FString ClipboardText = FString::Printf(TEXT("(%s)"), *FString::Join(ExportedItems, TEXT(",")));
 	FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
 }
 

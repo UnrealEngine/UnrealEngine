@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Misc/CoreMisc.h"
@@ -490,18 +491,14 @@ public:
 				// Only quit if Quit is the actual last element in the array.
 				if (AutomationCommand == EAutomationCommand::Quit || AutomationCommand == EAutomationCommand::SoftQuit)
 				{
-					if (!GIsCriticalError)
-					{
-						if (AutomationController->ReportsHaveErrors() || Errors.Num())
-						{
-							UE_LOGF(LogAutomationCommandLine, Display, "Setting GIsCriticalError due to test failures (will cause non-zero exit code).");
-							GIsCriticalError = true;
-						}
-					}
-					UE_LOGF(LogAutomationCommandLine, Log, "Shutting down. GIsCriticalError=%d", GIsCriticalError ? 1 : 0);
+					// Don't raise GIsCriticalError for test failures.
+					// The failure is reported through the exit code and the TEST COMPLETE line below instead.
+					const bool bHasFailures = AutomationController->ReportsHaveErrors() || Errors.Num() > 0 || GIsCriticalError;
+					const int32 ExitCode = bHasFailures ? -1 : 0;
+					UE_LOGF(LogAutomationCommandLine, Log, "Shutting down. ExitCode=%d GIsCriticalError=%d", ExitCode, GIsCriticalError ? 1 : 0);
 					// some tools parse this.
-					UE_LOGF(LogAutomationCommandLine, Display, "**** TEST COMPLETE. EXIT CODE: %d ****", GIsCriticalError ? -1 : 0);
-					FPlatformMisc::RequestExitWithStatus(AutomationCommand == EAutomationCommand::SoftQuit ? false : true, GIsCriticalError ? -1 : 0);
+					UE_LOGF(LogAutomationCommandLine, Display, "**** TEST COMPLETE. EXIT CODE: %d ****", ExitCode);
+					FPlatformMisc::RequestExitWithStatus(AutomationCommand == EAutomationCommand::SoftQuit ? false : true, ExitCode);
 					// We have finished the testing, and results are available
 					AutomationTestState = EAutomationTestState::Complete;
 				}

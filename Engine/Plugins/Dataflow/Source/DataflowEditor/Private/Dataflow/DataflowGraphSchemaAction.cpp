@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowGraphSchemaAction.h"
 
@@ -146,6 +147,10 @@ bool FEdGraphSchemaAction_DataflowVariable::CanRenameItem(FText NewName) const
 			return true; // same value allowed
 		}
 		const FName NewVariableName(NewName.ToString());
+		if (NewVariableName.IsNone())
+		{
+			return false;  // SanitizePropertyName lets None through, and a variable named None cannot be serialized
+		}
 		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(NewVariableName);
 		if (SanitizedName != NewVariableName)
 		{

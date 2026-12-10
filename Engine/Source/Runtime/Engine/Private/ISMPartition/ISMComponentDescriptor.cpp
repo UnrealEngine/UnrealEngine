@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ISMPartition/ISMComponentDescriptor.h"
+#include "AI/Navigation/NavAreaBase.h"
 #include "Concepts/StaticStructProvider.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -144,6 +146,8 @@ void FISMComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Template,
 	bGenerateOverlapEvents = Template->GetGenerateOverlapEvents();
 	bOverrideNavigationExport = Template->bOverrideNavigationExport;
 	bForceNavigationObstacle = Template->bForceNavigationObstacle;
+	bOverrideNavAreaClass = Template->bOverrideNavAreaClass;
+	NavAreaClass = Template->NavAreaClass;
 	bFillCollisionUnderneathForNavmesh = Template->bFillCollisionUnderneathForNavmesh;
 	bRasterizeAsFilledConvexVolume = Template->bRasterizeAsFilledConvexVolume;
 
@@ -293,6 +297,8 @@ bool FISMComponentDescriptorBase::operator==(const FISMComponentDescriptorBase& 
 	bGenerateOverlapEvents == Other.bGenerateOverlapEvents &&
 	bOverrideNavigationExport == Other.bOverrideNavigationExport &&
 	bForceNavigationObstacle == Other.bForceNavigationObstacle &&
+	bOverrideNavAreaClass == Other.bOverrideNavAreaClass &&
+	NavAreaClass == Other.NavAreaClass &&
 	bCanEverAffectNavigation == Other.bCanEverAffectNavigation &&
 	bFillCollisionUnderneathForNavmesh == Other.bFillCollisionUnderneathForNavmesh &&
 	bRasterizeAsFilledConvexVolume == Other.bRasterizeAsFilledConvexVolume &&
@@ -436,6 +442,8 @@ void FISMComponentDescriptorBase::InitComponent(UInstancedStaticMeshComponent* I
 	ISMComponent->SetGenerateOverlapEvents(bGenerateOverlapEvents);
 	ISMComponent->bOverrideNavigationExport = bOverrideNavigationExport;
 	ISMComponent->bForceNavigationObstacle = bForceNavigationObstacle;
+	ISMComponent->bOverrideNavAreaClass = bOverrideNavAreaClass;
+	ISMComponent->NavAreaClass = NavAreaClass;
 	ISMComponent->bFillCollisionUnderneathForNavmesh = bFillCollisionUnderneathForNavmesh;
 	ISMComponent->bRasterizeAsFilledConvexVolume = bRasterizeAsFilledConvexVolume;
 	ISMComponent->WorldPositionOffsetDisableDistance = WorldPositionOffsetDisableDistance;

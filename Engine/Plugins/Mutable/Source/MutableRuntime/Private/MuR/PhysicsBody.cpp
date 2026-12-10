@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuR/PhysicsBody.h"
 
@@ -163,8 +164,6 @@ namespace UE::Mutable::Private
 	TManagedPtr<FPhysicsBody> FPhysicsBody::Clone() const
 	{
 		TManagedPtr<FPhysicsBody> Result = MakeManaged<FPhysicsBody>();
-
-		Result->CustomId = CustomId;
 
 		Result->Bodies = Bodies;
 		Result->BodiesBoneNames = BodiesBoneNames;
@@ -581,7 +580,6 @@ namespace UE::Mutable::Private
 
 	void FPhysicsBody::Serialise(FOutputArchive& Arch) const
 	{
-		Arch << CustomId;
 		Arch << Bodies;
 		Arch << BoneIds;
 		Arch << bBodiesModified;
@@ -589,7 +587,6 @@ namespace UE::Mutable::Private
 
 	void FPhysicsBody::Unserialise(FInputArchive& Arch)
 	{
-		Arch >> CustomId;        	
 		Arch >> Bodies;
 		Arch >> BoneIds;
 		Arch >> bBodiesModified;

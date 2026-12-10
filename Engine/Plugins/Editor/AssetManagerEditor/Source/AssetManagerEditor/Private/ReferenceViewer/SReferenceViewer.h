@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -12,7 +13,6 @@ class ICollectionContainer;
 class IPlugin;
 class FUICommandList;
 class SComboButton;
-class SDockTab;
 class SReferenceViewerFilterBar;
 class SSearchBox;
 class UEdGraph_ReferenceViewer;
@@ -32,7 +32,6 @@ class SReferenceViewer : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SReferenceViewer ){}
-		SLATE_ARGUMENT(TSharedPtr<SDockTab>, ParentTab)
 	SLATE_END_ARGS()
 
 	~SReferenceViewer();

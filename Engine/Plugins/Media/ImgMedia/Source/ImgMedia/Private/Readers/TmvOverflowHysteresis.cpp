@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Readers/TmvOverflowHysteresis.h"
 
@@ -13,11 +14,12 @@ void FTmvOverflowHysteresis::RecordFrame(int32 InTotalOverflowed)
 		return;
 	}
 
-	const int32 Current = ConsecutiveCleanFrames.load(std::memory_order_relaxed);
-	// Saturate to avoid overflow on long-running clips.
-	if (Current < CleanFrameSaturation)
+	// Saturate to avoid overflow on long-running clips. Compare-exchange so a concurrent overflow's reset (here or in
+	// ClaimOverflowWarning) isn't overwritten with a stale count.
+	int32 Current = ConsecutiveCleanFrames.load(std::memory_order_relaxed);
+	while (Current < CleanFrameSaturation
+		&& !ConsecutiveCleanFrames.compare_exchange_weak(Current, Current + 1, std::memory_order_relaxed))
 	{
-		ConsecutiveCleanFrames.store(Current + 1, std::memory_order_relaxed);
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /** 
  * This is the definition for a skeleton, used to animate USkeletalMesh
@@ -17,7 +18,9 @@
 #include "Animation/PreviewAssetAttachComponent.h"
 #include "Animation/SmartName.h"
 #include "Engine/AssetUserData.h"
-#include "HAL/CriticalSection.h"  // jira SOL-6812: Remove this (duplicate include).
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "HAL/CriticalSection.h"
+#endif
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Interfaces/Interface_PreviewMeshProvider.h"
 #include "Delegates/DelegateCombinations.h"
@@ -698,12 +701,17 @@ public:
 	 * Check if animation content authored on the supplied skeleton may be played on this skeleton.
 	 * Note that animations may not always be correct if they were not authored on this skeleton, and may require
 	 * retargeting or other fixup.
-	 */	
+	 * The editor can accept every skeleton when it allows incompatible selection.
+	 */
 	ENGINE_API bool IsCompatibleForEditor(const USkeleton* InSkeleton) const;
+
+	/** Compatibility by the skeletons' own data alone: the same asset, or either skeleton lists the other among its compatible skeletons. */
+	ENGINE_API bool IsCompatibleForRuntime(const USkeleton* InSkeleton) const;
 
 	/**
 	 * Check if this skeleton is compatible with a given other asset, if that is a skeleton.
-	 */	
+	 * The editor can accept every asset when it allows incompatible selection.
+	 */
 	ENGINE_API bool IsCompatibleForEditor(const FAssetData& AssetData, const TCHAR* InTag = TEXT("Skeleton")) const;
 
 	/**
@@ -882,6 +890,11 @@ public:
 	void RemoveLinkup(const USkinnedAsset* InSkinnedAsset);
 
 	ENGINE_API void SetBoneTranslationRetargetingMode(const int32 BoneIndex, EBoneTranslationRetargetingMode::Type NewRetargetingMode, bool bChildrenToo=false);
+
+	/**
+	 * Ensure the BoneTree has one entry per raw bone of the reference skeleton, adding default initialized nodes for the missing ones.
+	 */
+	ENGINE_API void EnsureBoneTreeMatchesReferenceSkeleton();
 
 	virtual bool IsPostLoadThreadSafe() const override;
 	ENGINE_API virtual void PostLoad() override;

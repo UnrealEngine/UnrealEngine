@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Collision.cpp: AActor collision implementation
@@ -109,22 +110,31 @@ void FCollisionQueryParams::Internal_AddIgnoredSourceObject(const FWeakObjectPtr
 	if (WeakPtr.IsValid())
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		// We only want to add the object to the ignore list if it's owned by the current server. 
-		// Even if it's owned, it might currently be remote which would cause a migration upon dereference. 
-		// We can grab the object directly, even if it's stale, to get the unique id and avoid a migration. 
+		// We want to add the object's id to the ignore list, but do so in a way that never migrates the object.
+		// If the object is local, we can simply dereference it to get the unique id.
+		// If the object's memory isn't local, we can get the object directly, even though it's stale, and get the unique id from that.
 		// This unique id will always be valid to use.
-		if (UE::RemoteObject::Handle::IsOwned(WeakPtr.GetRemoteId()))
+		const FRemoteObjectId RemoteId = WeakPtr.GetRemoteId();
+		const EResidence Residence = UE::RemoteObject::Handle::GetResidence(RemoteId);
+		if (Residence == EResidence::Local)
 		{
+			// Use bEvenIfGarbage=true so we don't null-deref if the object is pending GC but still has a valid id.
 			constexpr bool bEvenIfGarbage = true;
-			constexpr bool bOnGameThread = true;
-			check(WeakPtr.IsValid(bEvenIfGarbage, bOnGameThread)); // this should always be true if the object is owned
-
+			if (const UObject* Obj = WeakPtr.Get(bEvenIfGarbage))
+			{
+				AddIgnoredSourceObject(Obj->GetUniqueID());
+			}
+		}
+		else
+		{
 			// This is the UObject pointer, even if it's stale (e.g. contains some invalid data)
-			const UObject* DoNotMutateLocalCopy = StaticFindObjectFastInternal(WeakPtr.GetRemoteId());
-
-			// This is the array index in GUObjectArray which is the same as its UniqueId.
-			const int32 UniqueId = GUObjectArray.ObjectToIndex(DoNotMutateLocalCopy);
-			AddIgnoredSourceObject(UniqueId);
+			const UObject* DoNotMutateLocalCopy = StaticFindObjectFastInternal(RemoteId);
+			if (DoNotMutateLocalCopy)
+			{
+				// This is the array index in GUObjectArray which is the same as its UniqueId.
+				const int32 UniqueId = GUObjectArray.ObjectToIndex(DoNotMutateLocalCopy);
+				AddIgnoredSourceObject(UniqueId);
+			}
 		}
 		IgnoreSourceObjectReferences.Add(FRemoteObjectReference(WeakPtr));
 #else
@@ -934,7 +944,7 @@ namespace CollisionResponseConsoleCommands
 		FCollisionResponseTemplate Template;
 		if (UCollisionProfile::Get()->GetProfileTemplate(ProfileToCheck, Template))
 		{
-			for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*bIncludeDerivedClasses*/ true, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
+			for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
 			{
 				UPrimitiveComponent* Comp = *Iter;
 				
@@ -1158,7 +1168,7 @@ namespace CollisionResponseConsoleCommands
 
 		// Look at all components and check collision complexity
 		TSet<UPrimitiveComponent*> Results;
-		for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*bIncludeDerivedClasses*/ true, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
+		for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
 		{
 			UPrimitiveComponent* Comp = *Iter;
 			if (Comp)

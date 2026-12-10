@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 D3D12CommandContext.h: D3D12 Command Context Interfaces
@@ -749,6 +750,7 @@ public:
 #if D3D12_RHI_RAYTRACING
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset) final override;
 	virtual void BuildAccelerationStructuresInternal(TConstArrayView<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC> BuildDesc);
+	virtual void DispatchRaysInternal(const D3D12_DISPATCH_RAYS_DESC& DispatchDesc);
 #if WITH_NVAPI
 	virtual void BuildAccelerationStructuresInternalEx(const TArrayView<NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX> ParamsArray);
 #endif
@@ -758,6 +760,9 @@ public:
 #endif
 	virtual void RHIExecuteMultiIndirectClusterOperation(const FRayTracingClusterOperationParams& Params) final override;
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override;
 	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override;
 
@@ -1110,6 +1115,13 @@ public:
 
 		ContextRedirect(RHIBuildAccelerationStructures(Params, ScratchBufferRange));
 	}
+
+#if D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override
+	{
+		ContextRedirect(RHIBuildAccelerationStructures(Params, ScratchBufferRange));
+	}
+#endif // D3D12RHI_SUPPORTS_OPACITY_MICROMAPS
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override
 	{

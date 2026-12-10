@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Common/PagedArray.h"
+
+#include <type_traits>
 
 // In the NetworkPrediction system, simulations can individually specify their types used for timing.
 // Since we can't really specialize the insights side per simulation, we are just using single typedefs here that
@@ -174,15 +177,16 @@ private:
 };
 
 template<typename T>
-typename TEnableIf<!TIsPointer<T>::Value, uint64>::Type GetEngineFrame(const T& Element)
+uint64 GetEngineFrame(const T& Element)
 {
-	return Element.EngineFrame;
-}
-
-template<typename T>
-typename TEnableIf<TIsPointer<T>::Value, uint64>::Type GetEngineFrame(const T& Element)
-{
-	return Element->EngineFrame;
+	if constexpr (std::is_pointer_v<T>)
+	{
+		return Element->EngineFrame;
+	}
+	else
+	{
+		return Element.EngineFrame;
+	}
 }
 
 

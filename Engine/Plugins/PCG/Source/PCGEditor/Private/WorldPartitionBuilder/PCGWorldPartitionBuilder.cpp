@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartitionBuilder/PCGWorldPartitionBuilder.h"
 
@@ -19,6 +20,8 @@
 #include "EngineUtils.h"
 #include "FileHelpers.h"
 #include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlState.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 
@@ -43,6 +46,58 @@
 DEFINE_LOG_CATEGORY_STATIC(LogPCGWorldPartitionBuilder, Verbose, All);
 
 #define LOCTEXT_NAMESPACE "PCGWorldPartitionBuilder"
+
+namespace PCGWorldPartitionBuilder
+{
+	inline bool LogAndContinueStatusForSourceControl(const char* Operation, bool bIgnoreErrors)
+	{
+		if (!bIgnoreErrors)
+		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not %s some packages, abort.", Operation);
+			return false;
+		}
+		else
+		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Could not %s some packages, but errors are ignored so continue...", Operation);
+			return true;
+		}
+	}
+
+	// Removes from the submit list any file that is not actually opened in source control
+	// (checked out / added / marked for delete). Files that failed checkout because they are
+	// locked by someone else would otherwise make the final submit fail.
+	void FilterFilesNotOpenedForSubmit(TArray<FString>& InOutFilesToSubmit)
+	{
+		if (InOutFilesToSubmit.IsEmpty() || !ISourceControlModule::Get().IsEnabled())
+		{
+			return;
+		}
+
+		ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+		TArray<FSourceControlStateRef> States;
+		if (Provider.GetState(InOutFilesToSubmit, States, EStateCacheUsage::ForceUpdate) != ECommandResult::Succeeded)
+		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "Could not query source control states, submit list left unfiltered.");
+			return;
+		}
+
+		TArray<FString> OpenedFiles;
+		OpenedFiles.Reserve(States.Num());
+		for (const FSourceControlStateRef& State : States)
+		{
+			if (State->CanCheckIn())
+			{
+				OpenedFiles.Add(State->GetFilename());
+			}
+			else
+			{
+				UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "File '%ls' is not opened in source control (checkout likely failed), removed from submit list.", *State->GetFilename());
+			}
+		}
+
+		InOutFilesToSubmit = MoveTemp(OpenedFiles);
+	}
+}
 
 struct FPCGWorldPartitionBuilder
 {
@@ -300,6 +355,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 			BuilderArgs.ExcludedDataLayers = BuilderSettings->ExcludedDataLayers;
 			BuilderArgs.bRevertUnchangedActors = BuilderSettings->bRevertUnchangedActors;
 			BuilderArgs.OutputsToIgnoreForRevert = BuilderSettings->OutputsToIgnoreForRevert;
+			BuilderArgs.bIgnoreSourceControlErrors = BuilderSettings->bIgnoreSourceControlErrors;
 
 			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Loaded PCGBuilderSettings '%ls'", *SettingsPath.ToString());
 			bUsingBuilderSettings = true;
@@ -428,6 +484,17 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "IterativeCellSize : '%d' (%ls)",
 		BuilderArgs.IterativeCellSize,
 		bFromCommandline ? FromCommandline : FromDefault);
+	
+	// Init 'IgnoreSourceControlErrors'
+	bFromCommandline = CommandlineArgs.bIgnoreSourceControlErrors.IsSet();
+	if (bFromCommandline)
+	{
+		BuilderArgs.bIgnoreSourceControlErrors = CommandlineArgs.bIgnoreSourceControlErrors.GetValue();
+	}
+
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bIgnoreSourceControlErrors : '%d' (%ls)",
+		BuilderArgs.bIgnoreSourceControlErrors ? 1 : 0,
+		bFromCommandline ? FromCommandline : FromDefault);
 
 	// Log DataLayers
 	TArray<FString> DataLayersToString;
@@ -481,6 +548,7 @@ UPCGWorldPartitionBuilder::UPCGWorldPartitionBuilder(const FObjectInitializer& O
 		GetBoolParam("GenerateComponentEditingModePreview", CommandlineArgs.bGenerateEditingModePreviewComponents);
 		GetBoolParam("OneComponentAtATime", CommandlineArgs.bOneComponentAtATime);
 		GetBoolParam("IgnoreGenerationErrors", CommandlineArgs.bIgnoreGenerationErrors);
+		GetBoolParam("IgnoreSourceControlErrors", CommandlineArgs.bIgnoreSourceControlErrors);
 		GetBoolParam("IterativeCellLoading", CommandlineArgs.bIterativeCellLoading);
 	
 		FString IncludeGraphNamesValue;
@@ -762,30 +830,47 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 	// Set final counts
 	NumDeletedPackages = DeletedActorPackages.Num() + PackagesToDelete.Num();
 
-	if (!SavePackages(PackagesToSave, PackageHelper))
+	if (!SavePackages(PackagesToSave, PackageHelper, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
-		return false;
+		if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("checkout/add", Args.bIgnoreSourceControlErrors))
+		{
+			return false;
+		}
 	}
 
 	// Loaded Packages to delete
 	if (!PackagesToDelete.IsEmpty())
 	{
-		if (!PackageHelper.Delete(PackagesToDelete))
+		if (!PackageHelper.Delete(PackagesToDelete, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
-			return false;
+			if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("delete", Args.bIgnoreSourceControlErrors))
+			{
+				return false;
+			}
 		}
 	}
 
 	// Unloaded Packages to delete
 	if (!DeletedActorPackages.IsEmpty())
 	{
-		PackageHelper.Delete(DeletedActorPackages.Array());
+		if (!PackageHelper.Delete(DeletedActorPackages.Array(), /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
+		{
+			if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("delete", Args.bIgnoreSourceControlErrors))
+			{
+				return false;
+			}
+		}
 	}
 
 	TArray<FString> FilesToSubmit;
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(DirtyPackages));
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(PackagesToDelete));
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(DeletedActorPackages.Array()));
+
+	if (Args.bIgnoreSourceControlErrors)
+	{
+		PCGWorldPartitionBuilder::FilterFilesNotOpenedForSubmit(FilesToSubmit);
+	}
 
 	const FString ChangeDescription = FString::Printf(TEXT("Generated PCG components for world '%s'"), *World->GetName());
 	return OnFilesModified(FilesToSubmit, ChangeDescription);
@@ -1027,18 +1112,24 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	// Checkout modified files
 	if (PackagesToCheckout.Num() > 0)
 	{
-		if (!PackageHelper.Checkout(PackagesToCheckout))
+		if (!PackageHelper.Checkout(PackagesToCheckout, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
-			return false;
+			if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("checkout", Args.bIgnoreSourceControlErrors))
+			{
+				return false;
+			}
 		}
 	}
 
 	// Add new files to source control
 	if (PackagesToAdd.Num() > 0)
 	{
-		if (!PackageHelper.AddToSourceControl(PackagesToAdd))
+		if (!PackageHelper.AddToSourceControl(PackagesToAdd, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
-			return false;
+			if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("add", Args.bIgnoreSourceControlErrors))
+			{
+				return false;
+			}
 		}
 	}
 
@@ -1049,6 +1140,11 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(DeletedPackageNames.Array()));
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(PackagesToCheckout));
 	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(PackagesToAdd));
+
+	if (Args.bIgnoreSourceControlErrors)
+	{
+		PCGWorldPartitionBuilder::FilterFilesNotOpenedForSubmit(FilesToSubmit);
+	}
 
 	const FString ChangeDescription = FString::Printf(TEXT("Generated PCG components for world '%s'"), *World->GetName());
 	return OnFilesModified(FilesToSubmit, ChangeDescription);
@@ -1108,21 +1204,30 @@ bool UPCGWorldPartitionBuilder::SavePerCellPackages(UWorld* InWorld, FPackageSou
 	FPCGWorldPartitionBuilder::LogModifiedAndNewActorsFromDirtyPackages(DirtyPackages);
 
 	// Delete loaded packages
-	if (PackagesToDelete.Num() > 0 && !PackageHelper.Delete(PackagesToDelete))
+	if (PackagesToDelete.Num() > 0 && !PackageHelper.Delete(PackagesToDelete, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
-		return false;
+		if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("delete", Args.bIgnoreSourceControlErrors))
+		{
+			return false;
+		}
 	}
 
 	// Delete unloaded packages
-	if (CellDeletedPackages.Num() > 0 && !PackageHelper.Delete(CellDeletedPackages.Array()))
+	if (CellDeletedPackages.Num() > 0 && !PackageHelper.Delete(CellDeletedPackages.Array(), /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
-		return false;
+		if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("delete", Args.bIgnoreSourceControlErrors))
+		{
+			return false;
+		}
 	}
 
 	// Save Dirty/New packages
-	if (DirtyPackages.Num() > 0 && !SavePackages(DirtyPackages, PackageHelper))
+	if (DirtyPackages.Num() > 0 && !SavePackages(DirtyPackages, PackageHelper, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
-		return false;
+		if (!PCGWorldPartitionBuilder::LogAndContinueStatusForSourceControl("checkout/add", Args.bIgnoreSourceControlErrors))
+		{
+			return false;
+		}
 	}
 
 	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Cell package changes: %d modified, %d new, %d deleted.", CellModifiedPackageCount, CellNewPackageCount, CellDeletedPackageCount);
@@ -1337,9 +1442,12 @@ FPCGTaskId FPCGWorldPartitionBuilder::GenerateComponent(UPCGComponent* InCompone
 
 void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 {
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for all async editor processes..."));
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for level streaming to be done..."));
 	InWorld->BlockTillLevelStreamingCompleted();
-
+	
 	// Quite a lot of activity can happen here..
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for single engine tick post-streaming..."));
 	FWorldPartitionHelpers::FakeEngineTick(InWorld);
 
 	// Make sure all actor changes are out of the way, as we are sensitive to these.
@@ -1347,6 +1455,7 @@ void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 	FDelegateHandle ActorAddedHandle = GEngine->OnLevelActorAdded().AddLambda([&bActorsStable](AActor* InActor) { bActorsStable = false; });
 	FDelegateHandle ActorDeletedHandle = GEngine->OnLevelActorDeleted().AddLambda([&bActorsStable](AActor* InActor) { bActorsStable = false; });
 
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for actors to be stable..."));
 	while (!bActorsStable)
 	{
 		bActorsStable = true;
@@ -1358,10 +1467,14 @@ void FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(UWorld* InWorld)
 
 	// Finalize asset compilation before we potentially use them during generation. Example: static mesh collision depends on built SMs.
 	// Done before every generation to ensure everything up until now is compiled/built.
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for asset compilation..."));
 	FAssetCompilingManager::Get().FinishAllCompilation();
 
 	// This may execute pending construction scripts.
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Waiting for async tasks..."));
 	FAssetCompilingManager::Get().ProcessAsyncTasks();
+
+	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Done waiting for all async editor processes."));
 }
 
 void FPCGWorldPartitionBuilder::SetDisablePartitionActorCreationForWorld(UWorld* InWorld, bool bDisable)

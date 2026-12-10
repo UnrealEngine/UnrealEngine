@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,7 @@
 #include "MovieGraphNode.generated.h"
 
 // Forward Declares
+class UMovieGraphConfig;
 class UMovieGraphInput;
 class UMovieGraphMember;
 class UMovieGraphOutput;
@@ -63,7 +65,7 @@ struct FMovieGraphPropertyInfo
 	EMovieGraphValueType ValueType = EMovieGraphValueType::None;
 
 	/** The associated value type object if the ValueType is an enum, struct, class, or object. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
 	TObjectPtr<const UObject> ValueTypeObject;
 
 	/**
@@ -182,13 +184,36 @@ public:
 	}
 
 	/**
+	 * Resolves the value of a named output pin with the full evaluation context, which includes the subgraph stack that was in effect when
+	 * this node was reached and the nodes whose values are currently being resolved. Returns true if a value was resolved, and provides its
+	 * serialized representation in OutResolvedValue (which may legitimately be empty, eg, for an empty string). Nodes that resolve the values
+	 * of their own input pins (eg, operator nodes) override this. The default implementation first uses the value-container overload of
+	 * GetResolvedValueForOutputPin(), which supports empty values, then falls back to the string overload, where empty means unresolved.
+	 */
+	MOVIERENDERPIPELINECORE_API virtual bool ResolveValueForOutputPin(const FName& InPinName, const FMovieGraphEvaluationContext& InContext, FString& OutResolvedValue) const;
+
+	/**
 	 * Gets the descriptions of properties which can be dynamically added to the node. These types of properties
 	 * do not correspond to a UPROPERTY defined on the node itself.
+	 *
+	 * Descriptor names are the user-facing names used by pins and node-level dynamic-property APIs. They must not be
+	 * converted to property-bag storage names here; UpdateDynamicProperties() performs that conversion when constructing
+	 * the backing property-bag schema.
 	 */
 	virtual TArray<FPropertyBagPropertyDesc> GetDynamicPropertyDescriptions() const
 	{
 		return TArray<FPropertyBagPropertyDesc>();
 	}
+
+	/**
+	 * Maps a user-facing dynamic property name to its property-bag storage name. The mapping must be reversible,
+	 * collision-free, and stable because the storage name is serialized. Public dynamic-property APIs continue to
+	 * accept the user-facing name.
+	 */
+	virtual FName GetDynamicPropertyStorageName(const FName& InExposedName) const { return InExposedName; }
+
+	/** Maps a property-bag storage name back to its user-facing dynamic property name. */
+	virtual FName GetDynamicPropertyExposedName(const FName& InStorageName) const { return InStorageName; }
 
 	/**
 	 * Sets the value of the dynamic property with the specified name. Note that the provided value must be the serialized
@@ -204,7 +229,8 @@ public:
 
 	/**
 	 * Gets the dynamic properties as a view. The view provides a scripting-friendly way of getting and modifying the values
-	 * within the dynamic properties.
+	 * within the dynamic properties. This is a direct property-bag view, so names returned and accepted by it are storage
+	 * names. Nodes which map user-facing dynamic property names to storage names expose that mapping separately.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API UMovieGraphMutableValueView* GetDynamicPropertiesView() const;
@@ -257,6 +283,20 @@ public:
 		return nullptr;
 	}
 
+	/**
+	 * Determines if the node can change the types of its pins to match InPin, so that it can be connected to InPin. For example, a comparison
+	 * node can change the type of its inputs to match an output pin. Nodes whose pin types are fixed return false.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API virtual bool CanAdoptPinType(const UMovieGraphPin* InPin) const;
+
+	/**
+	 * Changes the types of the node's pins to match InPin (see CanAdoptPinType()), eg, before connecting the node to InPin. This doesn't
+	 * connect the node. Returns false, and changes nothing, if the node can't adopt InPin's type.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API virtual bool AdoptPinType(const UMovieGraphPin* InPin);
+
 	/** Toggles the promotion of the property with the given name to a pin on the node. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API virtual void TogglePromotePropertyToPin(const FName& PropertyName);
@@ -285,6 +325,13 @@ public:
 	virtual bool CanBeAddedByUser() const { return true; }
 
 	/**
+	 * Determines if this node can be copied from InSourceGraph into InTargetGraph (the two may be the same graph). Both the editor's
+	 * copy/paste and UMovieGraphConfig::DuplicateNodes() consult this, so overriding it keeps the two in agreement. If the node cannot
+	 * be copied, OutReason says why.
+	 */
+	virtual bool CanBeCopiedToGraph(const UMovieGraphConfig* InSourceGraph, const UMovieGraphConfig* InTargetGraph, FText& OutReason) const { return true; }
+
+	/**
 	 * Gets all overrideable properties that are defined on the node. This includes UPROPERTY-defined properties, as
 	 * well as dynamic properties. "Overrideable" means that the property has a corresponding property prefixed with
 	 * "bOverride_".
@@ -299,7 +346,8 @@ public:
 	 * Gets the property bag instance that backs the dynamic properties on this node.
 	 * 
 	 * Should not be used except for very specific, niche cases where the property bag needs to be accessed/modified directly, like
-	 * for details customizations. For normal uses, the other dynamic property methods should be used.
+	 * for details customizations. Names used with this property bag are raw storage names. For normal uses, the other dynamic
+	 * property methods should be used.
 	 */
 	MOVIERENDERPIPELINECORE_API FInstancedPropertyBag* GetMutableDynamicProperties_Unsafe() const;
 
@@ -325,7 +373,7 @@ public:
 
 	/** Gets the GUID which uniquely identifies this node. */
 	const FGuid& GetGuid() const { return Guid; }
-	
+
 	/** Determines which types of branches the node can be created in. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const { return EMovieGraphBranchRestriction::Any; }
@@ -334,7 +382,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API virtual bool CanBeDisabled() const;
 
-	/** Set whether this node is currently disabled. */
+	/** Set whether this node is currently disabled. Doesn't check whether the graph's asset is in a folder that can be written to. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API void SetDisabled(const bool bNewDisableState);
 
@@ -345,6 +393,8 @@ public:
 	/**
 	 * Gets any validation errors that the node generated. Validation errors will halt the active render, if any. Called on the fully-evaluated
 	 * node post-evaluation. Returns true if there were any errors (added to OutValidationErrors), else false.
+	 *
+	 * Python scripting: if there are errors, returns the list of errors; otherwise, returns None.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API virtual bool GetNodeValidationErrors(const FName& InBranchName, const UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<FText>& OutValidationErrors) const;
@@ -355,10 +405,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	int32 GetNodePosY() const { return NodePosY; }
 
+	/**
+	 * Sets the node's horizontal position in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodePosX(const int32 InNodePosX) { NodePosX = InNodePosX; }
+	MOVIERENDERPIPELINECORE_API void SetNodePosX(const int32 InNodePosX);
+
+	/**
+	 * Sets the node's vertical position in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodePosY(const int32 InNodePosY) { NodePosY = InNodePosY; }
+	MOVIERENDERPIPELINECORE_API void SetNodePosY(const int32 InNodePosY);
 
 	/** Gets the node's title color, as visible in the graph. */
 	MOVIERENDERPIPELINECORE_API virtual FLinearColor GetNodeTitleColor() const;
@@ -368,18 +429,42 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	FString GetNodeComment() const { return NodeComment; }
+
+	/**
+	 * Sets the text of the node's comment bubble in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodeComment(const FString& InNodeComment) { NodeComment = InNodeComment; }
+	MOVIERENDERPIPELINECORE_API void SetNodeComment(const FString& InNodeComment);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	bool IsCommentBubblePinned() const { return bIsCommentBubblePinned; }
+
+	/** Any non-zero value pins the comment bubble. From script, prefer SetCommentBubblePinned(), which takes a bool. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetIsCommentBubblePinned(const uint8 bIsPinned) { bIsCommentBubblePinned = bIsPinned; }
+	MOVIERENDERPIPELINECORE_API void SetIsCommentBubblePinned(const uint8 bIsPinned);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	bool IsCommentBubbleVisible() const { return bIsCommentBubbleVisible; }
+
+	/** Any non-zero value shows the comment bubble. From script, prefer SetCommentBubbleVisible(), which takes a bool. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetIsCommentBubbleVisible(uint8 bIsVisible) { bIsCommentBubbleVisible = bIsVisible; }
+	MOVIERENDERPIPELINECORE_API void SetIsCommentBubbleVisible(uint8 bIsVisible);
+
+	/**
+	 * Sets whether the node's comment bubble stays shown, even when zoomed out. Raises a script error, and changes nothing, if the graph's asset
+	 * is in a folder that can't be written to. Unlike this function, SetIsCommentBubblePinned() doesn't check the folder.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API void SetCommentBubblePinned(const bool bInIsPinned);
+
+	/**
+	 * Sets whether the node's comment bubble is shown. Raises a script error, and changes nothing, if the graph's asset is in a folder that
+	 * can't be written to. Unlike this function, SetIsCommentBubbleVisible() doesn't check the folder.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API void SetCommentBubbleVisible(const bool bInIsVisible);
 
 	/**
 	 * Gets the properties on this node that should be hidden by the base UMovieGraphNode customization. The FName in the pair is the property
@@ -394,10 +479,16 @@ public:
 	//~ Begin UObject Interface
 	MOVIERENDERPIPELINECORE_API virtual void PostLoad() override;
 	MOVIERENDERPIPELINECORE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	MOVIERENDERPIPELINECORE_API virtual void PostEditImport() override;
 	//~ End UObject Interface
 
 public:
 	FOnMovieGraphNodeChanged OnNodeChangedDelegate;
+
+#if WITH_EDITOR
+	/** Broadcast when the node's position, comment, comment bubble state, or disabled state changes. */
+	FOnMovieGraphNodeChanged OnNodePresentationChangedDelegate;
+#endif
 
 	/**
 	 * Tags that can be used to identify this node within a pre/post render script. Tags can be unique in order to identify this specific node,
@@ -481,6 +572,10 @@ protected:
 	/** A GUID which uniquely identifies this node. */
 	UPROPERTY()
 	FGuid Guid;
+
+private:
+	/** Assigns a new GUID to the node. Copies must call this so they do not share the identity of their source. */
+	void CreateNewGuid();
 };
 
 /**
@@ -504,6 +599,11 @@ public:
 	 */
 	virtual FString GetNodeInstanceName() const { return FString(); }
 
+#if WITH_EDITOR
+	/** Gets the instance name used in user-facing labels. Defaults to the identity used during graph flattening. */
+	virtual FString GetNodeInstanceNameForDisplay() const { return GetNodeInstanceName(); }
+#endif
+
 	/**
 	 * In some very rare cases, a node needs to be "primed" from the node that the flattening is starting from before it's actually put through the
 	 * flattening process.
@@ -511,6 +611,12 @@ public:
 	 * The need for this should be exceedingly uncommon, so only use if absolutely necessary.
 	 */
 	virtual void PrepareForFlattening(const UMovieGraphSettingNode* InSourceNode) { }
+
+	/**
+	 * Whether this node can take part in a render of the editor world. That world has no game instance, player, or
+	 * game viewport, and gameplay does not run. Nodes that depend on any of those return false.
+	 */
+	virtual bool SupportsEditorWorldRendering() const { return true; }
 
 
 	/**

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -136,14 +137,17 @@ struct FTimeSliderArgs
 	/** Attribute for the marked frames that might need to be shown, but do not belong to the current sequence*/
 	TAttribute<TArray<FMovieSceneMarkedFrame>> GlobalMarkedFrames;
 
-	/** Called when the marked frame needs to be set */
+	/** Called when a marked frame needs to have its start and end frames set */
 	FOnSetMarkedFrame OnSetMarkedFrame;
 
 	/** Called when a marked frame is added */
 	FOnAddMarkedFrame OnAddMarkedFrame;
 
-	/** Called when all marked frames should be deleted */
-	FSimpleDelegate OnDeleteAllMarkedFrames;
+	/** Called when a marked frame range is added */
+	FOnAddMarkedFrameRange OnAddMarkedFrameRange;
+
+	/** Called when all marked frames of a specific type should be deleted */
+	FOnDeleteMarkedFrames OnDeleteMarkedFrames;
 
 	/** Round the scrub position to an integer during playback */
 	TAttribute<EMovieScenePlayerStatus::Type> PlaybackStatus;

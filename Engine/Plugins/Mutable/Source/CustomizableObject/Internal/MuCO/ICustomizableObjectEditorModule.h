@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,10 +23,10 @@ struct FBakingConfiguration;
 struct FCompilationRequest;
 struct FCompilationOptions;
 
+namespace UE::Cook { class FCookEventContext; }
+
 extern const FName CustomizableObjectEditorAppIdentifier;
 extern const FName CustomizableObjectInstanceEditorAppIdentifier;
-extern const FName CustomizableObjectPopulationEditorAppIdentifier;
-extern const FName CustomizableObjectPopulationClassEditorAppIdentifier;
 extern const FName CustomizableObjectDebuggerAppIdentifier;
 extern const FName CustomizableObjectMacroLibraryEditorAppIdentifier;
 
@@ -121,8 +122,6 @@ public:
 
 	/** Return the number of pending compilation requests. Ongoing requests included. */
 	virtual int32 GetNumCompileRequests() = 0;
-
-	virtual USkeletalMesh* GetReferenceSkeletalMesh(const UCustomizableObject& Object, const FName& Component) const = 0;
 	
 	/** Perform a fast compilation pass to get all participating objects. */
 	virtual TMap<FName, FGuid> GetParticipatingObjects(const UCustomizableObject* Object, const FCompilationOptions* Options = nullptr) const = 0;
@@ -136,10 +135,22 @@ public:
 	virtual void BeginCacheForCookedPlatformData(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) = 0;
 	
 	virtual bool IsCachedCookedPlatformDataLoaded(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) = 0;
+
+	/**
+	 * Declares the packages that feed Object's cook compile (the participating objects of its derived data key) as Load
+	 * build dependencies, so a derived data cache hit records the same compile inputs as a compile.
+	 */
+	virtual void AddCookCompileDependencies(UCustomizableObject& Object, UE::Cook::FCookEventContext& CookContext) = 0;
 	
 	/** Add a CO to the pending - load list.COs need to wait until all related objects are fully loaded before being able
 	 * to do things like check-if-up-to-date or compile. */
 	virtual void AddPendingLoad(UCustomizableObject* Object) = 0;
+
+	/** Drop the pending-load pins held on every CustomizableObject belonging to the given plugin.
+	  * A CO pins itself on the pending-load list until its whole graph hierarchy finishes loading. When a plugin is
+	  * unregistered its child COs may never finish loading, so without this the pin (and the CO's editor Source graph,
+	  * which references the plugin's skeletal meshes) leaks and blocks the plugin's packages from being garbage collected. */
+	virtual void ReleasePendingLoadsForPlugin(const FString& PluginName) = 0;
 
 	virtual void RegisterExternalOperation(const UScriptStruct* Operation) = 0;
 

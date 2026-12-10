@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanMassResetMoverOnActorAcquireProcessor.h"
 
@@ -88,7 +89,7 @@ void UMetaHumanMassResetMoverOnActorAcquireProcessor::Execute(FMassEntityManager
 			ResetEffect->VelocityToApply = EntityVelocity;
 			ResetEffect->bAdditiveVelocity = false;
 			ResetEffect->ForceMovementMode = MoverComp->GetSyncState().MovementMode;
-			MoverComp->QueueInstantMovementEffect(ResetEffect);
+			MoverComp->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(ResetEffect));
 		}
 	});
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/Shared/SCustomLaunchDeviceWidgetBase.h"
 
@@ -96,7 +97,8 @@ void SCustomLaunchDeviceWidgetBase::RefreshDeviceList()
 	// add all known devices (these will include devices that have been disconnected or not discovered yet)
 	for (const FString& DeviceID : KnownDeviceIDs)
 	{
-		if (!DeviceIDs.Contains(DeviceID))
+		// a selected ID can name another variant of a listed device (the launcher saves the variant it launched)
+		if (!DeviceIDs.ContainsByPredicate([this, &DeviceID](const FString& ListedDeviceID) { return IsSameDevice(ListedDeviceID, DeviceID); }))
 		{
 			const PlatformInfo::FTargetPlatformInfo* PlatformInfo = GetPlatformInfoForDeviceID(DeviceID);
 			if (bAllPlatforms || PlatformInfo == nullptr || RequiredPlatforms.Contains(PlatformInfo->Name))
@@ -140,9 +142,9 @@ void SCustomLaunchDeviceWidgetBase::OnSelectedPlatformChanged()
 	// remove any devices that belong to other platforms
 	KnownDeviceIDs.Reset();
 	TArray<FString> ValidSelectedDevices = SelectedDevices.Get();
-	int32 InvalidCount = ValidSelectedDevices.RemoveAll( [ValidPlatformDevices]( const FString& Device )
+	int32 InvalidCount = ValidSelectedDevices.RemoveAll( [this, &ValidPlatformDevices]( const FString& Device )
 	{
-		return !ValidPlatformDevices.Contains(Device);
+		return !ValidPlatformDevices.ContainsByPredicate([this, &Device](const FString& ValidDeviceID) { return IsSameDevice(ValidDeviceID, Device); });
 	});
 
 	if (InvalidCount > 0)
@@ -195,5 +197,17 @@ FText SCustomLaunchDeviceWidgetBase::GetDisplayNameForDevice( const TSharedPtr<F
 	}
 
 	return FText::FromString(DeviceName);
+}
+
+
+bool SCustomLaunchDeviceWidgetBase::IsSameDevice( const FString& ListedDeviceID, const FString& OtherDeviceID ) const
+{
+	if (ListedDeviceID == OtherDeviceID)
+	{
+		return true;
+	}
+
+	const TSharedPtr<ITargetDeviceProxy> DeviceProxy = GetDeviceProxyManager()->FindProxyDeviceForTargetDevice(ListedDeviceID);
+	return DeviceProxy.IsValid() && DeviceProxy->HasDeviceId(OtherDeviceID);
 }
 

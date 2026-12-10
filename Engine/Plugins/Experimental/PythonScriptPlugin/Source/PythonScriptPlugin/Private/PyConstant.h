@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -35,6 +36,9 @@ struct FPyConstantDef
 
 	/** The doc string of the constant value (may be null) */
 	const char* ConstantDoc;
+
+	/** Number of live Python objects pointing at this definition */
+	mutable Py_ssize_t NumPythonReferences = 0;
 
 	/** Add a singular constant to the given type */
 	static bool AddConstantToType(FPyConstantDef* InConstant, PyTypeObject* InType);

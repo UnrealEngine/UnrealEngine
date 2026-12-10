@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaveformEditorInstantiator.h"
 
@@ -10,15 +11,20 @@
 #include "EditorReimportHandler.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/App.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "SWaveformEditorMessageDialog.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "UObject/Stack.h"
 #include "WaveformEditor.h"
 #include "WaveformEditorLog.h"
 #include "WaveformEditorModule.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "WaveformEditorInstantiator"
 
@@ -129,6 +135,25 @@ bool FWaveformEditorInstantiator::CanSoundWaveBeOpenedInEditor(const USoundWave*
 void FWaveformEditorInstantiator::DisplayErrorDialog(const FText& ErrorMessage) const
 {
 	UE_LOGF(LogWaveformEditor, Warning, "%ls", *ErrorMessage.ToString())
+
+	// A modal would block a script mid-call, so a script gets the error raised instead, and unattended runs just log.
+	const bool bFromScript = FFrame::GetThreadLocalTopStackFrame() != nullptr;
+	if (bFromScript)
+	{
+		UKismetSystemLibrary::RaiseScriptError(ErrorMessage.ToString());
+	}
+	if (GIsRunningUnattendedScript || FApp::IsUnattended() || IsRunningCommandlet() || GIsAutomationTesting)
+	{
+		return;
+	}
+	// Editor Utility Widget buttons and script menu entries run as script too, and outside PIE nobody sees the raise.
+	if (bFromScript)
+	{
+		FNotificationInfo Notification(ErrorMessage);
+		Notification.ExpireDuration = 8.0f;
+		FSlateNotificationManager::Get().AddNotification(Notification);
+		return;
+	}
 
 	TSharedPtr<SWindow> OpeningErrorWindow = SNew(SWindow)
 		.Title(LOCTEXT("WaveEditorErrorWindowTitle", "Waveform Editor"))

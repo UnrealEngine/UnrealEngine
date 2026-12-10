@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,6 +62,7 @@ namespace UE::Telemetry::DataValidation
 		int NumWarnings = 0;
 		int NumUnableToValidate = 0;
 		bool bAssetLimitReached = false;
+		bool bWasCancelled = false;
 		TMap<FTopLevelAssetPath, FValidatorStatistics> ValidatorStatistics;
 	};
 };

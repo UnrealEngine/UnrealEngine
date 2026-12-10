@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Navigation/MetaNavMeshPath.h"
 #include "GameFramework/Controller.h"
@@ -228,14 +229,14 @@ FVector::FReal FMetaNavMeshPath::GetCostFromIndex(int32 PathPointIndex) const
 }
 
 #if ENABLE_VISUAL_LOG
-void FMetaNavMeshPath::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
+void FMetaNavMeshPath::DescribeSelfToVisLogWithCategory(FVisualLogEntry* Snapshot, const FLogCategoryBase& LogCategory, TOptional<FColor> Color) const
 {
-	Super::DescribeSelfToVisLog(Snapshot);
+	Super::DescribeSelfToVisLogWithCategory(Snapshot, LogCategory, Color);
 
 	if (Waypoints.Num())
 	{
 		FVisualLogShapeElement Element(EVisualLoggerShapeElement::Path);
-		Element.Category = LogNavigation.GetCategoryName();
+		Element.Category = LogCategory.GetCategoryName();
 		Element.SetColor(FColorList::Yellow);
 		Element.Points.Reserve(Waypoints.Num());
 		Element.Thickness = 3;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /////////////////////////////////////////////////////
 // UMaterialGraph
@@ -9,6 +10,7 @@
 #include "MaterialGraph/MaterialGraphNode_Custom.h"
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "MaterialGraph/MaterialGraphNode_PinBase.h"
+#include "MaterialGraph/MaterialGraphNode_FunctionCall.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Root.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
@@ -120,6 +122,34 @@ UMaterialGraphNode_Base* FindGraphNodeForObject(const UObject* Object)
 	}
 	return nullptr;
 }
+
+// Stamps each connection insight's value type/precision onto the corresponding graph pins for wire coloring.
+// Resolves edges to graph nodes via the shared UMaterialExpression*->GraphNode link, so it works for any insights
+// source whose expressions are the editor graph's expressions (the main material or an active preview material).
+void ApplyConnectionInsights(const FMaterialInsights& Insights)
+{
+	for (const FMaterialInsights::FConnectionInsight& ConnectionInsight : Insights.ConnectionInsights)
+	{
+		UMaterialShaderValueTypeObject* ValueTypeObj = UMaterialShaderValueTypeObject::Get(ConnectionInsight.ValueType, ConnectionInsight.bIsHalf);
+
+		if (UMaterialGraphNode_Base* InputNode = FindGraphNodeForObject(ConnectionInsight.InputObject))
+		{
+			const int32 InputIndex = InputNode->GetSourceIndexForInputIndex(ConnectionInsight.InputIndex);
+			if (UEdGraphPin* InputPin = InputNode->GetInputPin(InputIndex))
+			{
+				InputPin->PinType.PinSubCategoryObject = ValueTypeObj;
+			}
+		}
+
+		if (UMaterialGraphNode_Base* OutputNode = FindGraphNodeForObject(ConnectionInsight.OutputExpression))
+		{
+			if (UEdGraphPin* OutputPin = OutputNode->GetOutputPin(ConnectionInsight.OutputIndex))
+			{
+				OutputPin->PinType.PinSubCategoryObject = ValueTypeObj;
+			}
+		}
+	}
+}
 } // namespace Private
 
 void UMaterialGraph::UpdatePinTypes()
@@ -129,8 +159,14 @@ void UMaterialGraph::UpdatePinTypes()
 		return;
 	}
 
-	const FMaterialInsights* Insight = Material->MaterialInsight.Get();
-	if (!Insight)
+	// The main material's insights only cover what's reachable from its outputs.  An active node/output preview
+	// material (PreviewInsightMaterial) compiles a subgraph that may not be reachable that way -- e.g. a material
+	// function body, or a branch not wired to the root node -- and produces its own insights over the SAME editor
+	// expression pointers.  Merge both: preview first to fill those gaps, then the main material so it wins (its
+	// values are the authoritative in-context ones) on any pin both cover.
+	const FMaterialInsights* PreviewInsight = PreviewInsightMaterial.IsValid() ? PreviewInsightMaterial->MaterialInsight.Get() : nullptr;
+	const FMaterialInsights* MainInsight = Material->MaterialInsight.Get();
+	if (!PreviewInsight && !MainInsight)
 	{
 		return;
 	}
@@ -147,26 +183,13 @@ void UMaterialGraph::UpdatePinTypes()
 		}
 	}
 
-	for (const FMaterialInsights::FConnectionInsight& ConnectionInsight : Insight->ConnectionInsights)
+	if (PreviewInsight)
 	{
-		UMaterialShaderValueTypeObject* ValueTypeObj = UMaterialShaderValueTypeObject::Get(ConnectionInsight.ValueType);
-
-		if (UMaterialGraphNode_Base* InputNode = ::Private::FindGraphNodeForObject(ConnectionInsight.InputObject))
-		{
-			const int32 InputIndex = InputNode->GetSourceIndexForInputIndex(ConnectionInsight.InputIndex);
-			if (UEdGraphPin* InputPin = InputNode->GetInputPin(InputIndex))
-			{
-				InputPin->PinType.PinSubCategoryObject = ValueTypeObj;
-			}
-		}
-
-		if (UMaterialGraphNode_Base* OutputNode = ::Private::FindGraphNodeForObject(ConnectionInsight.OutputExpression))
-		{
-			if (UEdGraphPin* OutputPin = OutputNode->GetOutputPin(ConnectionInsight.OutputIndex))
-			{
-				OutputPin->PinType.PinSubCategoryObject = ValueTypeObj;
-			}
-		}
+		::Private::ApplyConnectionInsights(*PreviewInsight);
+	}
+	if (MainInsight)
+	{
+		::Private::ApplyConnectionInsights(*MainInsight);
 	}
 }
 
@@ -309,6 +332,10 @@ UMaterialGraphNode* UMaterialGraph::AddExpression(UMaterialExpression* Expressio
 				CustomNode->ShowCode = 1;
 
 			Node = InitExpressionNewNode<UMaterialGraphNode_Custom>(this, Expression, bUserInvoked);
+		}
+		else if (Expression->IsA(UMaterialExpressionMaterialFunctionCall::StaticClass()))
+		{
+			Node = InitExpressionNewNode<UMaterialGraphNode_FunctionCall>(this, Expression, bUserInvoked);
 		}
 		else 
 		{

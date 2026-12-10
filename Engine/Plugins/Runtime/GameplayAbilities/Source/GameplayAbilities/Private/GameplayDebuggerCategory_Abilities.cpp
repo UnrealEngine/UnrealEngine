@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameplayDebuggerCategory_Abilities.h"
 
@@ -359,6 +360,8 @@ void FGameplayDebuggerCategory_Abilities::DrawData(APlayerController* OwnerPC, F
 	const FVector2D BackgroundPos{ CanvasContext.CursorX, CanvasContext.CursorY };
 	const FVector2D BackgroundSize(CanvasContext.Canvas->SizeX - (2.0f * CanvasContext.CursorX), LastDrawDataEndSize);
 
+	Algo::SortBy(DataPack.Abilities, &FRepData::FGameplayAbilityDebug::Ability);
+
 	// Draw a transparent dark background so that the text is easier to look at
 	FCanvasTileItem Background(FVector2D(0.0f), BackgroundSize, BackgroundColor);
 	Background.BlendMode = SE_BLEND_Translucent;
@@ -622,7 +625,6 @@ void FGameplayDebuggerCategory_Abilities::DrawGameplayAbilities(FGameplayDebugge
 	using namespace UE::AbilitySystem::Debug;
 
 	const float CanvasWidth = CanvasContext.Canvas->SizeX / CanvasContext.Canvas->GetDPIScale();
-	Algo::Sort(DataPack.Abilities, [](const FRepData::FGameplayAbilityDebug& ItemOne, const FRepData::FGameplayAbilityDebug& ItemTwo) { return ItemOne.Ability < ItemTwo.Ability; });
 
 	int32 NumActive = 0;
 	for (const FRepData::FGameplayAbilityDebug& ItemData : DataPack.Abilities)

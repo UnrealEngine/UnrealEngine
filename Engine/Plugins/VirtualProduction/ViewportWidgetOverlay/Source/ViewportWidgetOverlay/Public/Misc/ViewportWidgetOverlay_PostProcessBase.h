@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -89,7 +90,7 @@ struct FViewportWidgetOverlay_PostProcessBase
 #endif
 
 	UE_API FViewportWidgetOverlay_PostProcessBase();
-	UE_API virtual ~FViewportWidgetOverlay_PostProcessBase() = default;
+	virtual ~FViewportWidgetOverlay_PostProcessBase() = default;
 
 	/** Deinits this output type */
 	UE_API virtual void Hide(UWorld* World);

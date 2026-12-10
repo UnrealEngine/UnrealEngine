@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SRigHierarchyItem.h"
 
@@ -15,6 +16,7 @@ void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STa
 	using namespace UE::ControlRigEditor;
 
 	WeakRigTreeElement = InRigTreeElement;
+	WeakTreeView = InTreeView;
 	Delegates = InTreeView->GetRigTreeDelegates();
 	FRigHierarchyTreeDisplaySettings DisplaySettings = Delegates.GetDisplaySettings();
 
@@ -90,6 +92,7 @@ void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STa
 				.OnVerifyTextChanged(this, &SRigHierarchyItem::OnVerifyNameChanged)
 				.OnTextCommitted(this, &SRigHierarchyItem::OnNameCommitted)
 				.MultiLine(false)
+				.IsReadOnly(!InRigTreeElement->bSupportsRename)
 				.ColorAndOpacity_Lambda([this]()
 					{
 						if (WeakRigTreeElement.IsValid())
@@ -154,6 +157,19 @@ void SRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STa
 	}
 
 	InRigTreeElement->OnRenameRequested.BindSP(InlineWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
+}
+
+ESelectionMode::Type SRigHierarchyItem::GetSelectionMode() const
+{
+	const TSharedPtr<SRigHierarchyTreeView> TreeView = WeakTreeView.Pin();
+	const bool bIsSelectable = !TreeView.IsValid() || TreeView->IsElementSelectable(WeakRigTreeElement.Pin());
+
+	if (!bIsSelectable)
+	{
+		return ESelectionMode::None;
+	}
+
+	return STableRow<TSharedPtr<FRigHierarchyTreeElement>>::GetSelectionMode();
 }
 
 FText SRigHierarchyItem::GetNameForUI() const

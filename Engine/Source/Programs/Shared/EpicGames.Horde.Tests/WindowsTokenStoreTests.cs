@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -276,6 +277,7 @@ public sealed class WindowsTokenStoreStateTests
 	}
 
 	[TestMethod]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "JSON001:Invalid JSON pattern", Justification = "Intentional deserializion of invalid json")]
 	public void Deserialize_InvalidJson_ReturnsNull()
 	{
 		WindowsTokenStoreState? result = null;

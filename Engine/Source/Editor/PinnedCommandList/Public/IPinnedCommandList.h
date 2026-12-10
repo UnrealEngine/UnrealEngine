@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -98,4 +99,11 @@ public:
 	 * @param	InStyleName		The name of the menu button style to use, e.g. "Menu"
 	 */
 	virtual void SetStyle(const ISlateStyle* InStyleSet, const FName& InStyleName) = 0;
+
+	/**
+	 * Set a context this list's commands were previously persisted in. If nothing has been persisted in this list's
+	 * context yet, it starts from the commands persisted in the legacy context. Call this before binding any command lists.
+	 * @param	InLegacyContextName		The context the commands were previously persisted in
+	 */
+	virtual void SetLegacyContextName(FName InLegacyContextName) {}
 };

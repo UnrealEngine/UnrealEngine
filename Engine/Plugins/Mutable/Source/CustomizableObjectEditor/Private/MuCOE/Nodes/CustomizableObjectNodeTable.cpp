@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 
+#include "Algo/Sort.h"
 #include "Animation/PoseAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
@@ -14,6 +16,7 @@
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/CustomizableObjectLayout.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
@@ -21,7 +24,6 @@
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
-#include "Animation/AnimInstance.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
@@ -66,7 +68,8 @@ bool UCustomizableObjectNodeTableRemapPins::Equal(const UCustomizableObjectNode&
 
 	// In this case pin type may have changed but we consider them the same type
 	if (OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture ||
-		OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+		OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object ||
+		OldPin.PinType.PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
 	{
 		return true;
 	}
@@ -179,22 +182,7 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 					continue;
 				}
 
-				FGuid ColumnPropertyId = FStructureEditorUtils::GetGuidForProperty(ColumnProperty);
-				PinData->StructColumnId = ColumnPropertyId;
-
-				// Store anim columns in the node instead of the pin
-				if (UCustomizableObjectNodeTableMeshPinData* MeshPinData = Cast<UCustomizableObjectNodeTableMeshPinData>(GetPinData(*(Pin))))
-				{
-					if (!MeshPinData->AnimInstanceColumnName_DEPRECATED.IsEmpty())
-					{
-						FTableNodeColumnData NewColumnData;
-						NewColumnData.AnimInstanceColumnName = MeshPinData->AnimInstanceColumnName_DEPRECATED;
-						NewColumnData.AnimSlotColumnName = MeshPinData->AnimSlotColumnName_DEPRECATED;
-						NewColumnData.AnimTagColumnName = MeshPinData->AnimTagColumnName_DEPRECATED;
-
-						ColumnDataMap_DEPRECATED.Add(ColumnPropertyId, NewColumnData);
-					}
-				}
+				PinData->StructColumnId = FStructureEditorUtils::GetGuidForProperty(ColumnProperty);
 			}
 		}
 	}
@@ -265,14 +253,6 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 					// Using the standard naming of the property
 					PinData->ColumnPropertyName = Property->GetAuthoredName();
 					PinData->ColumnDisplayName = Property->GetDisplayNameText().ToString();
-
-					if (ColumnDataMap_DEPRECATED.Contains(PinData->StructColumnId))
-					{
-						const FTableNodeColumnData* ColumnData = ColumnDataMap_DEPRECATED.Find(PinData->StructColumnId);
-						PinColumnDataMap.Add(PinData->ColumnDisplayName, *ColumnData);
-
-						// Note: We do not need to convert the content of the map because the display name of an editor structure is the same than its property name
-					}
 				}
 				else
 				{
@@ -439,10 +419,6 @@ void UCustomizableObjectNodeTable::PostEditChangeProperty(FPropertyChangedEvent&
 
 void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	// Reset of the column data map
-	TMap<FString, FTableNodeColumnData> AuxOldColumnData = PinColumnDataMap;
-	PinColumnDataMap.Reset();
-
 	// Getting Struct Pointer
 	const UScriptStruct* TableStruct = GetTableNodeStruct();
 
@@ -602,11 +578,6 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 								}
 							}
 						}
-
-						if (FTableNodeColumnData* ColumnData = AuxOldColumnData.Find(PinName))
-						{
-							PinColumnDataMap.Add(PinName, *ColumnData);
-						}
 					}
 
 					else if (Object->IsA(UTexture2D::StaticClass()))
@@ -620,7 +591,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->bIsNotTexture2D = false;
 						PinData->NodeTable = this;
 
-						FName PinCategory = PinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_Texture_Passthrough : Schema->PC_Texture;
+						FName PinCategory = PinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_Texture_Object : Schema->PC_Texture;
 
 						for (UEdGraphPin* OldPin : OldPins)
 						{
@@ -629,7 +600,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 							{
 								if (OldPinData->ColumnPropertyName == PropertyName)
 								{
-									PinCategory = OldPinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_Texture_Passthrough : Schema->PC_Texture;
+									PinCategory = OldPinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_Texture_Object : Schema->PC_Texture;
 									break;
 								}
 							}
@@ -650,7 +621,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->bIsNotTexture2D = true;
 						PinData->NodeTable = this;
 
-						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture_Passthrough, FName(*PinName), FText::FromString(PinName), PinData);
+						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture_Object, FName(*PinName), FText::FromString(PinName), PinData);
 					}
 
 					else if (Object->IsA(UMaterialInterface::StaticClass()))
@@ -787,7 +758,8 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 		if (ColumnProperty)
 		{
 			const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-			const FString& PinName = ColumnProperty->GetDisplayNameText().ToString();
+			const FText ColumnPropertyText = ColumnProperty->GetDisplayNameText();
+			const FString& PinName = ColumnPropertyText.ToString();
 
 			if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
 			{
@@ -851,7 +823,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 				}
 				else if (Object->IsA(UTexture2D::StaticClass()))
 				{
-					if (CheckPinUpdated(PinName, Schema->PC_Texture) && CheckPinUpdated(PinName, Schema->PC_Texture_Passthrough))
+					if (CheckPinUpdated(PinName, Schema->PC_Texture) && CheckPinUpdated(PinName, Schema->PC_Texture_Object))
 					{
 						bNeedsUpdate = true;
 					}
@@ -860,7 +832,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 				}
 				else if (Object->IsA(UTexture2DArray::StaticClass()))
 				{
-					if (CheckPinUpdated(PinName, Schema->PC_Texture_Passthrough))
+					if (CheckPinUpdated(PinName, Schema->PC_Texture_Object))
 					{
 						bNeedsUpdate = true;
 					}
@@ -974,7 +946,7 @@ void UCustomizableObjectNodeTable::RemapPinsData(const TMap<UEdGraphPin*, UEdGra
 				}
 			}
 		}
-		else if (Pair.Key->PinType.PinCategory == Schema->PC_Texture || Pair.Key->PinType.PinCategory == Schema->PC_Texture_Passthrough)
+		else if (Pair.Key->PinType.PinCategory == Schema->PC_Texture || Pair.Key->PinType.PinCategory == Schema->PC_Texture_Object || Pair.Key->PinType.PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
 		{
 			UCustomizableObjectNodeTableImagePinData* PinDataOldPin = Cast<UCustomizableObjectNodeTableImagePinData>(GetPinData(*(Pair.Key)));
 			UCustomizableObjectNodeTableImagePinData* PinDataNewPin = Cast<UCustomizableObjectNodeTableImagePinData>(GetPinData(*(Pair.Value)));
@@ -1002,7 +974,6 @@ bool UCustomizableObjectNodeTable::IsPinRelevant(const UEdGraphPin* Pin) const
 	return Pin->Direction == EGPD_Input &&
 		(Pin->PinType.PinCategory == Schema->PC_Material ||
 		Pin->PinType.PinCategory == Schema->PC_Texture ||
-		Pin->PinType.PinCategory == Schema->PC_Texture_Passthrough ||
 		Pin->PinType.PinCategory == Schema->PC_Texture_Object ||
 		Pin->PinType.PinCategory == Schema->PC_Color ||
 		Pin->PinType.PinCategory == Schema->PC_Float ||
@@ -1098,19 +1069,6 @@ void UCustomizableObjectNodeTable::GetPinLODAndSection(const UEdGraphPin* Pin, i
 }
 
 
-void UCustomizableObjectNodeTable::GetAnimationColumns(const FString& ColumnDisplayName, FString& AnimBPColumnName, FString& AnimSlotColumnName, FString& AnimTagColumnName) const
-{
-	if (PinColumnDataMap.Contains(ColumnDisplayName))
-	{
-		const FTableNodeColumnData& ColumnData = PinColumnDataMap[ColumnDisplayName];
-
-		AnimBPColumnName = ColumnData.AnimInstanceColumnName;
-		AnimSlotColumnName = ColumnData.AnimSlotColumnName;
-		AnimTagColumnName = ColumnData.AnimTagColumnName;
-	}
-}
-
-
 bool UCustomizableObjectNodeTable::CheckPinUpdated(const FString& PinName, const FName& PinType) const
 {
 	if (UEdGraphPin* Pin = FindPin(PinName))
@@ -1159,54 +1117,6 @@ FSoftObjectPtr UCustomizableObjectNodeTable::GetSkeletalMeshAt(const UEdGraphPin
 	}
 
 	return {};
-}
-
-
-TSoftClassPtr<UAnimInstance> UCustomizableObjectNodeTable::GetAnimInstanceAt(const UEdGraphPin* Pin, const UDataTable* DataTable, const FName& RowName) const
-{
-	if (!DataTable || !DataTable->GetRowStruct() || !Pin || !DataTable->GetRowNames().Contains(RowName))
-	{
-		return TSoftClassPtr<UAnimInstance>();
-	}
-
-	const UCustomizableObjectNodeTableObjectPinData* PinData = Cast<UCustomizableObjectNodeTableObjectPinData>(GetPinData(*Pin));
-
-	if (!PinData)
-	{
-		return TSoftClassPtr<UAnimInstance>();
-	}
-
-	if (const FTableNodeColumnData* ColumnData = PinColumnDataMap.Find(PinData->ColumnDisplayName))
-	{
-		FString AnimColumn = ColumnData->AnimInstanceColumnName;
-
-		// Here we are using the DataTable function because we are only calling GetAnimInstanceAt() at Generation Time
-		// If we want to use it elswhere, we can use our FindTablreProperty method
-		FProperty* ColumnProperty = FindColumnProperty(FName(*AnimColumn));
-
-		if (!ColumnProperty)
-		{
-			return TSoftClassPtr<UAnimInstance>();
-		}
-
-		if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(ColumnProperty))
-		{
-			if (uint8* RowData = DataTable->FindRowUnchecked(RowName))
-			{
-				if (uint8* CellData = ColumnProperty->ContainerPtrToValuePtr<uint8>(RowData, 0))
-				{
-					TSoftClassPtr<UAnimInstance> AnimInstance(SoftClassProperty->GetPropertyValue(CellData).ToSoftObjectPath());
-
-					if (!AnimInstance.IsNull())
-					{
-						return AnimInstance;
-					}
-				}
-			}
-		}
-	}
-
-	return TSoftClassPtr<UAnimInstance>();
 }
 
 
@@ -1491,6 +1401,12 @@ TArray<FAssetData> UCustomizableObjectNodeTable::GetParentTables() const
 			AssetRegistry.Get()->GetAssets(Filter, DataTableAssets);
 		}
 	}
+
+	// Asset registry results are in hash order; compile order must not depend on it.
+	Algo::Sort(DataTableAssets, [](const FAssetData& A, const FAssetData& B)
+	{
+		return A.PackageName != B.PackageName ? A.PackageName.LexicalLess(B.PackageName) : A.AssetName.LexicalLess(B.AssetName);
+	});
 
 	return DataTableAssets;
 }

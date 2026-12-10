@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaSharedMemoryView.h"
 #include "UbaBinaryReaderWriter.h"
@@ -164,37 +165,6 @@ namespace uba
 
 		return true;
 	}
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	bool IsMemoryHandle(const tchar* name)
-	{
-		UBA_ASSERT(name && *name);
-		return *name == MemoryHandleChar || *name == FreeableMemoryHandleChar;
-	}
-
-	bool IsFreeableMemoryHandle(const tchar* name)
-	{
-		UBA_ASSERT(name && *name);
-		return *name == FreeableMemoryHandleChar;
-	}
-
-	void GetMappingHandleAndOffset(const tchar* str, u64& outHandle, u64& outOffset)
-	{
-		const tchar* handleStr = str + 1;
-		const tchar* handleStrEnd = TStrchr(handleStr, '-');
-		outOffset = 0;
-		if (!handleStrEnd)
-		{
-			handleStrEnd = handleStr + TStrlen(handleStr);
-		}
-		else
-		{
-			const tchar* mappingOffsetStr = handleStrEnd + 1;
-			outOffset = StringToValueBase62(mappingOffsetStr, TStrlen(mappingOffsetStr));
-		}
-		outHandle = StringToValueBase62(handleStr, handleStrEnd - handleStr);
-	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

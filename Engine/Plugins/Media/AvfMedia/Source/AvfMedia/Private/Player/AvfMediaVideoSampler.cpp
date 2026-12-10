@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AvfMediaVideoSampler.h"
 #include "AvfMediaPrivate.h"
@@ -18,6 +19,8 @@
 #include "RHIStaticStates.h"
 #include "UObject/Class.h"
 #include "IMetalDynamicRHI.h"
+
+extern void SafeReleaseMetalObject(NS::Object* Object);
 #endif
 
 #include "AvfMediaTextureSample.h"
@@ -103,7 +106,8 @@ FAvfMediaVideoSampler::~FAvfMediaVideoSampler()
 #if WITH_ENGINE
 	if (MetalTextureCache)
 	{
-		CFRelease(MetalTextureCache);
+		// Textures created from this cache are released on the Metal deferred-delete queue.
+		SafeReleaseMetalObject((__bridge NS::Object*)MetalTextureCache);
 		MetalTextureCache = nullptr;
 	}
 #endif
@@ -237,7 +241,7 @@ void FAvfMediaVideoSampler::ProcessFrame(CVPixelBufferRef Frame, FTimespan Sampl
 			// render video frame into sink texture
 			{
 				// configure media shaders
-				auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+				auto ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 				TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 				TShaderMapRef<FYCbCrConvertPS> PixelShader(ShaderMap);
 				

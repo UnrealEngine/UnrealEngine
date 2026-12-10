@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -67,6 +68,8 @@ namespace uba
 		// AOSP extension: `phony_output = true` marks virtual outputs not
 		// on disk. Treated like restat for freshness; stat-existence skipped.
 		bool phonyOutput = false;
+		// Per-edge `restat = 1` binding
+		bool restat = false;
 	};
 
 	// Pre-expanded $in / $out / $rspfile views for ExpandVariables. O(1)
@@ -154,12 +157,14 @@ namespace uba
 			u32 line                 = 1;
 			u32 workingDirId         = 0;
 			u32 scopeId              = 0;
+			u64 lastScopeMutation    = ~u64(0);
+			ParseContext* includeParent = nullptr;
 			Vector<char> continuationBuf;
 			// Per-thread token assembly scratch for ParseBuild / SplitPaths.
 			Vector<char> tokenBuffer;
 			// ParseRule/Build/Pool/Default outputs; merged from worker-local in phase 2.
 			ParseOutputs outputs;
-			// Shared subninja queue. queue==nullptr means inline recurse (unused).
+			// No queue while a mutable ancestor requires synchronous parsing.
 			SubninjaQueueRef subninja;
 			// Per-thread token arena. Phase 1: parser's m_tokenArena. Phase 2:
 			// per-worker arena from m_workerArenas, kept alive by parser so
@@ -169,7 +174,7 @@ namespace uba
 
 		bool ParseFile(Logger& logger, const tchar* filename, u32 scopeId,
 		               ParseOutputs outputs, SubninjaQueueRef subninja,
-		               MemoryBlock* tokenArena = nullptr);
+		               MemoryBlock* tokenArena = nullptr, ParseContext* includeParent = nullptr);
 		bool ParseImpl(ParseContext& ctx);
 		bool ParseRule(ParseContext& ctx, const char* line, u32 lineLen);
 		bool ParseBuild(ParseContext& ctx, const char* line, u32 lineLen);
@@ -178,6 +183,8 @@ namespace uba
 		bool ParsePool(ParseContext& ctx, const char* line, u32 lineLen);
 		bool ParseInclude(ParseContext& ctx, const char* line, u32 lineLen);
 		bool ParseSubninja(ParseContext& ctx, const char* line, u32 lineLen);
+		bool ExpandIncludePath(ParseContext& ctx, const char*& path, const char*& end);
+		bool ScopeCanChange(ParseContext& ctx);
 
 		// Thread-safe (m_scopeAllocLock); returns 1-based scope id.
 		u32 AllocateScopeId(u32 parentScopeId);

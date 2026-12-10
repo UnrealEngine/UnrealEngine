@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,9 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 		UAF_DECLARE_ANIMOP(FUAFBlendAccumulateAnimOp)
+
+		// We output a partial weighted sum, a later AnimOp normalizes it once all weights are accumulated
+		static constexpr bool bProducesUnnormalizedRotations = true;
 
 		UE_API FUAFBlendAccumulateAnimOp();
 

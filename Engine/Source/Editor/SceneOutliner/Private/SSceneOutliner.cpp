@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSceneOutliner.h"
 
@@ -146,10 +147,11 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 		VerticalBox
 	];
 
+	TSharedPtr<SVerticalBox> BannerBox;
 	VerticalBox->AddSlot()
 	.AutoHeight()
 	[
-		SNew(SVerticalBox)
+		SAssignNew(BannerBox, SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
@@ -159,7 +161,7 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 			.Font(IDetailLayoutBuilder::GetDetailFontBold())
 			.BackgroundColor(FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"))
 			.Text(Mode->GetErrorsText())
-			.AutoWrapText(true)			
+			.AutoWrapText(true)
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -171,6 +173,12 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 			.Text(LOCTEXT("SceneOutlinerRepairErrors", "Repair Errors"))
 		]
 	];
+
+	// Allow the mode to inject additional banner widgets
+	if (Mode->CanCustomizeBanner())
+	{
+		Mode->CustomAddToBanner(BannerBox);
+	}
 
 	auto Toolbar = SNew(SHorizontalBox);
 

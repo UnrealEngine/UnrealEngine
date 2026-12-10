@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/MovieSceneDMXLibraryTrackRecorder.h"
 
@@ -57,7 +58,7 @@ TWeakObjectPtr<UMovieSceneDMXLibraryTrack> UMovieSceneDMXLibraryTrackRecorder::C
 	if (DMXLibrarySection.IsValid())
 	{
 		DMXLibrarySection->SetIsActive(false);
-		DMXLibraryTrack->AddSection(*DMXLibrarySection);
+		DMXLibraryTrack->UMovieSceneTrack::AddSection(*DMXLibrarySection);
 
 		DMXLibrarySection->AddFixturePatches(FixturePatchRefs);
 

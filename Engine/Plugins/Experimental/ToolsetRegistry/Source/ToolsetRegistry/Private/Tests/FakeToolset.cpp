@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FakeToolset.h"
 
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -21,8 +25,9 @@ namespace UE::ToolsetRegistry
 	FFakeToolset::~FFakeToolset() = default;
 
 	TFuture<TValueOrError<FString, FString>> FFakeToolset::ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput)
+		const FString& ToolName, const FString& JsonInput, FToolCallContext Context)
 	{
+		LastToolCallContext = MoveTemp(Context);
 		TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise;
 		if (!ToolPromises.RemoveAndCopyValue(ToolName, Promise) || !Promise)
 		{
@@ -34,21 +39,22 @@ namespace UE::ToolsetRegistry
 		return Promise->GetFuture();
 	}
 
-	FString FFakeToolset::GetJsonSchemaInternal() const
+	FToolsetJsonSchema FFakeToolset::GetJsonSchemaInternal() const
 	{
-		// Simplified schema for testing. Tools are represented as objects with a "name" field
-		// matching the format used by FBlueprintLibraryToolset, so schema filtering works correctly.
-		FString Tools;
-		bool bFirst = true;
+		// Simplified schema for testing. Tools are objects with a "name" field matching the format
+		// used by FFunctionLibraryToolset, so schema filtering behaves the same way here.
+		TArray<TSharedPtr<FJsonValue>> Tools;
 		for (const auto& [ToolName, ToolPromise] : ToolPromises)
 		{
-			if (!bFirst) Tools += ",";
-			bFirst = false;
-			Tools += FString::Printf(
-				TEXT(R"json({"name":"%s.%s"})json"), *GetToolsetName(), *ToolName);
+			TSharedRef<FJsonObject> Tool = MakeShared<FJsonObject>();
+			Tool->SetStringField(TEXT("name"), GetToolsetName() + TEXT(".") + ToolName);
+			Tools.Add(MakeShared<FJsonValueObject>(Tool));
 		}
-		return FString::Printf(
-			TEXT(R"json({"name":"%s","tools":[%s]})json"), *GetToolsetName(), *Tools);
+
+		TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+		Schema->SetStringField(TEXT("name"), GetToolsetName());
+		Schema->SetArrayField(TEXT("tools"), Tools);
+		return FToolsetJsonSchema(Schema);
 	}
 
 	FString FFakeToolset::GetToolsetName() const

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,8 @@
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectPartials.h"
+#include "UObject/UObjectPrivate.h"
 #include "Modules/ModuleManager.h"
 
 namespace UECodeGen_Private
@@ -134,6 +137,16 @@ void ConstructUClassNoInitHelper(
 	{
 		RegisterNativeFunc();
 	}
+
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	// While delaying compiled-in types, a class can be first reached long after the object system started, by code that
+	// then uses it right away (as a property's class, say). Make every class allocated from then on a registered object
+	// now instead of on the next processing pass.
+	if (UE::CoreUObject::Private::IsDelayingCompiledInTypes() && UObjectInitialized())
+	{
+		UObjectForceRegistration(NewClass);
+	}
+#endif
 }
 
 template<typename UEnumClass, typename EnumParams, typename PostNewFn>
@@ -195,7 +208,7 @@ void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const StructParams&
 		return;
 	}
 
-	UScriptStructClass* NewStruct = new(EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UScriptStructClass(FObjectInitializer(), Super, StructOps, (EStructFlags)Params.StructFlags, Params.SizeOf, Params.AlignOf);
+	UScriptStructClass* NewStruct = new(EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UScriptStructClass(FObjectInitializer(), Super, StructOps, (EStructFlags)Params.StructFlags, Params.UnpaddedSizeOf, Params.AlignOf);
 	OutStruct = NewStruct;
 	InPostNewFn(NewStruct, Params);
 

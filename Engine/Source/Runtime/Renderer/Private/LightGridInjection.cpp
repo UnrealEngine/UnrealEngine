@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 LightGridInjection.cpp
@@ -17,6 +18,7 @@ LightGridInjection.cpp
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "LightSceneInfo.h"
+#include "ShadowRendering.h"
 #include "RectLightSceneProxy.h"
 #include "GlobalShader.h"
 #include "SceneRendering.h"
@@ -28,6 +30,7 @@ LightGridInjection.cpp
 #include "VolumetricFog.h"
 #include "VolumetricCloudRendering.h"
 #include "Components/LightComponent.h"
+#include "Shadows/CSMSceneExtension.h"
 #include "Components/RectLightComponent.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "PixelShaderUtils.h"
@@ -51,6 +54,48 @@ static TAutoConsoleVariable<bool> CVarLightGridAsyncCompute(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarWorldLightGridMaxCount(
+	TEXT("r.Forward.WorldLightGrid.MaxCount"),
+	128,
+	TEXT("Maximum number of lights per cell of the world space light grid (default = 128)."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarWorldLightGridResolution(
+	TEXT("r.Forward.WorldLightGrid.Resolution"),
+	16,
+	TEXT("Number of cells along each axis of the regular 3D world space light grid, rounded up to a multiple of 4"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarWorldLightGridTwoPassCulling(
+	TEXT("r.Forward.WorldLightGrid.TwoPassCulling"),
+	true,
+	TEXT("Cull lights into the regular 3D world space light grid in two passes"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarWorldLightGridClipmapWorldExtent(
+	TEXT("r.Forward.WorldLightGrid.ClipmapWorldExtent"),
+	1600.0f,
+	TEXT("Extent (half-size) in world units of the first clipmap of the World Light Grid. Each clipmap is twice as large as the previous one"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarWorldLightGridNumClipmaps(
+	TEXT("r.Forward.WorldLightGrid.NumClipmaps"),
+	8,
+	TEXT("Number of clipmaps of the regular 3D world space light grid"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarWorldLightGridDebug(
+	TEXT("r.Forward.WorldLightGrid.Debug"),
+	0,
+	TEXT("Whether to display on screen the number of culled lights per world space light grid cell"),
+	ECVF_RenderThreadSafe
+);
+
 enum class ELightBufferMode
 {
 	VisibleLocalLights			= 0,
@@ -67,6 +112,11 @@ static FAutoConsoleVariableRef CVarLightBufferMode(
 	TEXT("2 - Visible local + directional lights (with stable indices)."),
 	ECVF_RenderThreadSafe
 );
+
+bool IsLightBufferUsingStableIndices()
+{
+	return GLightBufferMode == (int32)ELightBufferMode::VisibleLightsStableIndices;
+}
 
 int32 GLightGridPixelSize = 64;
 FAutoConsoleVariableRef CVarLightGridPixelSize(
@@ -136,6 +186,13 @@ FAutoConsoleVariableRef CVarLightLinkedListCulling(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarShadowRayEndBias(
+	TEXT("r.Shadow.RayEndBias"),
+	1.0f,
+	TEXT("Default bias for the end of a shadow ray. Can be used to fix self-occlusion artifacts between a light and nearby geometry like an enclosure mesh."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 int32 GLightCullingQuality = 1;
 FAutoConsoleVariableRef CVarLightCullingQuality(
 	TEXT("r.LightCulling.Quality"),
@@ -158,7 +215,7 @@ static TAutoConsoleVariable<int32> CVarLightCullingWorkloadDistributionMode(
 
 static TAutoConsoleVariable<bool> CVarLightCullingTwoLevel(
 	TEXT("r.LightCulling.TwoLevel"),
-	false,
+	true,
 	TEXT("Whether to build light grid in two passes."),
 	ECVF_RenderThreadSafe
 );
@@ -187,6 +244,66 @@ FAutoConsoleVariableRef CVarLightCullingMaxDistanceOverride(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarLightCullingMinSampleWeight(
+	TEXT("r.LightCulling.MinSampleWeight"),
+	0.001f,
+	TEXT("Determines minimal light sample influence on final pixels. Used by stochastic light sampling to cull and fade out lights which would have minimal impact to the final image even if light is fully visible."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLightCullingLightAttenuationFalloff(
+	TEXT("r.LightCulling.LightAttenuationFalloff"),
+	0.18f,
+	TEXT("Average base color luminance used for early light culling in the light grids. Culling is based on potential light energy contribution estimated using light color, falloff and set base color luminance. ")
+	TEXT("Lower values will make light sampling passes faster, but can cause some lights to be cutoff too early (especially specular on smooth surfaces).\n")
+	TEXT("1 is conservative (assumes fully white diffuse and light perpendicular to the surface).\n")
+	TEXT("0 will disable any early culling."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static FAutoConsoleVariableDeprecated CVarMegaLightsMinSampleWeightDeprecated(
+	TEXT("r.MegaLights.MinSampleWeight"),
+	TEXT("r.LightCulling.MinSampleWeight"),
+	TEXT("6.0")
+);
+
+static FAutoConsoleVariableDeprecated CVarMegaLightsLightAttenuationFalloffDeprecated(
+	TEXT("r.MegaLights.LightAttenuationFalloff"),
+	TEXT("r.LightCulling.LightAttenuationFalloff"),
+	TEXT("6.0")
+);
+
+namespace LightCulling
+{
+	float GetMinSampleWeight()
+	{
+		return FMath::Max(CVarLightCullingMinSampleWeight.GetValueOnRenderThread(), 0.0f);
+	}
+
+	// Average base color luminance assumed for early light culling. 1 is conservative (fully white diffuse), 0 disables culling.
+	static float GetLightAttenuationFalloff()
+	{
+		return FMath::Clamp(CVarLightCullingLightAttenuationFalloff.GetValueOnRenderThread(), 0.0f, 1.0f);
+	}
+
+	// Min sample weight expressed in outgoing radiance of a surface with the assumed base color. 0 disables culling.
+	static float GetMinSampleWeightRadiance()
+	{
+		const float LightAttenuationFalloff = GetLightAttenuationFalloff();
+		return LightAttenuationFalloff > 0.0f ? GetMinSampleWeight() / LightAttenuationFalloff : 0.0f;
+	}
+
+	float GetMinSampleWeightIrradiance()
+	{
+		return GetMinSampleWeightRadiance() * UE_PI;
+	}
+
+	float GetMinSampleWeightEstimate(float PreExposure)
+	{
+		return PreExposure > 0.0f ? GetMinSampleWeightRadiance() / PreExposure : 0.0f;
+	}
+}
+
 // Experimental version of FLightGridInjectionCS that uses specialization constants
 static TAutoConsoleVariable<int32> CVarLightGridInjectionUseSpecializationConstants(
 	TEXT("r.LightGridInjection.UseSpecializationConstants"),
@@ -214,9 +331,23 @@ void LightGridFeedbackStatus(
 	bool bUseAsyncCompute);
 #endif // !UE_BUILD_SHIPPING
 
+namespace WorldLightGrid
+{
+	// Only used for hit-lighting shaders
+	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
+	{
+		return ShouldCompileRayTracingShadersForProject(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true);
+	}
+
+	bool ShouldVisualize(EShaderPlatform InShaderPlatform)
+	{
+		return CVarWorldLightGridDebug.GetValueOnRenderThread() > 0 && ShouldCompileShaders(InShaderPlatform);
+	}
+}
+
 bool ShouldVisualizeLightGrid(EShaderPlatform InShaderPlatform)
 {
-	const bool bEnabled = GForwardLightGridDebug > 0;
+	const bool bEnabled = GForwardLightGridDebug > 0 || WorldLightGrid::ShouldVisualize(InShaderPlatform);
 
 	if (bEnabled && !GIsEditor)
 	{
@@ -233,8 +364,20 @@ bool LightGridUses16BitBuffers(EShaderPlatform Platform)
 	return RHISupportsBufferLoadTypeConversion(Platform) && !IsMobilePlatform(Platform);
 }
 
+static void SetupDummyWorldLightGridParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters)
+{
+	ForwardLightUniformParameters.WorldLightGridFirstClipmapExtent = 0.0f;
+	ForwardLightUniformParameters.WorldLightGridResolution = 0;
+	ForwardLightUniformParameters.WorldLightGridMaxCount = 0;
+	ForwardLightUniformParameters.WorldLightGridNumClipmaps = 0;
+	ForwardLightUniformParameters.WorldLightGrid = GSystemTextures.GetDefaultTexture(GraphBuilder, ETextureDimension::Texture2DArray, PF_R32_UINT, 0u);
+	ForwardLightUniformParameters.WorldLightDataGrid = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0u), PF_R32_UINT);
+}
+
 void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters, EShaderPlatform ShaderPlatform)
 {
+	SetupDummyWorldLightGridParameters(GraphBuilder, ForwardLightUniformParameters);
+
 	FRDGBufferRef ForwardLightBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f));
 	ForwardLightUniformParameters.ForwardLightBuffer = GraphBuilder.CreateSRV(ForwardLightBuffer);
 
@@ -453,9 +596,13 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWNumCulledLightsGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightDataGrid32Bit)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCulledLightDataGrid16Bit)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightLinkAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightDataAllocator)
+		SHADER_PARAMETER(uint32, NumCulledLightDataEntries)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightLinkAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCulledLightLinks)
+		SHADER_PARAMETER(uint32, NumAvailableLinks)
+
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpacePositionAndRadius)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpaceDirAndPreprocAngle)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpaceRectPlanes)
@@ -468,9 +615,8 @@ public:
 		SHADER_PARAMETER(uint32, NumLocalLights)
 		SHADER_PARAMETER(uint32, NumGridCells)
 		SHADER_PARAMETER(uint32, MaxCulledLightsPerCell)
-		SHADER_PARAMETER(uint32, NumAvailableLinks)
 		SHADER_PARAMETER(uint32, LightGridPixelSizeShift)
-		SHADER_PARAMETER(uint32, MegaLightsSupportedStartIndex)
+		SHADER_PARAMETER(uint32, StochasticLightingSupportedStartIndex)
 		SHADER_PARAMETER(float, MinSampleWeightEstimate)
 
 		SHADER_PARAMETER(uint32, LightGridZSliceScale)
@@ -494,6 +640,22 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// The reduced web shader set (r.Shaders.WebReducedGlobalShaders) builds one grid level with the linked list, one thread per cell
+		// and the main grid's indirection; on the mobile tier without the HZB or rect light refinement (see LightGridInjection and
+		// FSceneRenderer::ComputeLightGrid)
+		if (IsWebReducedGlobalShaderPlatform(Parameters.Platform))
+		{
+			const FPermutationDomain PermutationVector(Parameters.PermutationId);
+			if (!PermutationVector.Get<FUseLinkedList>() || PermutationVector.Get<FUseParentLightGrid>() || PermutationVector.Get<FUseThreadGroupPerCell>()
+				|| PermutationVector.Get<FUseThreadGroupSize32>() || !PermutationVector.Get<FApplyIndirection>())
+			{
+				return false;
+			}
+			if (IsWebMobileReducedGlobalShaderPlatform(Parameters.Platform) && (PermutationVector.Get<FRefineRectLightBounds>() || PermutationVector.Get<FUseHZBCull>()))
+			{
+				return false;
+			}
+		}
 		return true;
 	}
 
@@ -610,6 +772,176 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FLightGridInjectionSpecConstCS, "/Engine/Private/LightGridInjection.usf", "LightGridInjectionCS", SF_Compute);
 
 
+class FWorldLightGridInjectionCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FWorldLightGridInjectionCS);
+	SHADER_USE_PARAMETER_STRUCT(FWorldLightGridInjectionCS, FGlobalShader)
+public:
+	class FTwoPassCulling : SHADER_PERMUTATION_BOOL("TWO_PASS_CULLING");
+	using FPermutationDomain = TShaderPermutationDomain<FTwoPassCulling>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, NumLights)
+		SHADER_PARAMETER(float, WorldLightGridFirstClipmapExtent)
+		SHADER_PARAMETER(uint32, WorldLightGridResolution)
+		SHADER_PARAMETER(uint32, WorldLightGridMaxCount)
+		SHADER_PARAMETER(uint32, WorldLightGridNumClipmaps)
+		SHADER_PARAMETER(float, MinSampleWeightEstimate)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ForwardLightBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, LightIndices)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float2>, LightWeightEstimates)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLightGrid)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLightGridData)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return WorldLightGrid::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static constexpr int32 ThreadGroupSize = 4;
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_X"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Y"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("THREADGROUPSIZE_Z"), ThreadGroupSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FWorldLightGridInjectionCS, "/Engine/Private/WorldLightGridInjection.usf", "WorldLightGridInjectionCS", SF_Compute);
+
+struct FWorldLightGridResources
+{
+	FRDGTextureRef LightGridTexture = nullptr;
+	FRDGBufferRef LightGridData = nullptr;
+	FRDGBufferSRVRef LightIndicesSRV = nullptr;
+	EPixelFormat LightGridDataFormat = PF_R32_UINT;
+};
+
+// Grid texture: Resolution x Resolution x NumSlices cells holding a light count each. Data buffer: MaxCount light indices per cell.
+static FWorldLightGridResources CreateWorldLightGridResources(
+	FRDGBuilder& GraphBuilder,
+	TConstArrayView<int32> LightIndices,
+	uint32 NumIndexableLights,
+	uint32 Resolution,
+	uint32 NumSlices,
+	uint32 MaxCount)
+{
+	FWorldLightGridResources Resources;
+
+	FRDGBufferRef LightIndicesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("WorldLightGridLightIndices"), LightIndices);
+	Resources.LightIndicesSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightIndicesBuffer));
+
+	// The light grid stores indexes into the forward light buffer in the range [0,NumIndexableLights-1]
+	SIZE_T LightGridDataNumBytes = sizeof(uint32);
+	if (NumIndexableLights <= (MAX_uint16 + 1))
+	{
+		Resources.LightGridDataFormat = PF_R16_UINT;
+		LightGridDataNumBytes = sizeof(uint16);
+	}
+
+	const uint32 NumLights = LightIndices.Num();
+
+	// The texture stores a number of lights in the range [0,NumLights]
+	EPixelFormat TextureDataFormat = PF_R32_UINT;
+	if (NumLights <= MAX_uint16)
+	{
+		TextureDataFormat = PF_R16_UINT;
+	}
+
+	const FRDGTextureDesc LightGridDesc = FRDGTextureDesc::Create2DArray(
+		FIntPoint(Resolution, Resolution),
+		TextureDataFormat,
+		FClearValueBinding::None,
+		TexCreate_ShaderResource | TexCreate_UAV, NumSlices);
+
+	Resources.LightGridTexture = GraphBuilder.CreateTexture(LightGridDesc, TEXT("WorldLightGrid"), ERDGTextureFlags::None);
+	Resources.LightGridData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(LightGridDataNumBytes, NumSlices * MaxCount * Resolution * Resolution), TEXT("WorldLightDataGrid"));
+
+	return Resources;
+}
+
+// C++ version of ComputeLightPower() in LightCulling.ush
+static FVector2f GetLightWeightEstimate(const FLightRenderParameters& LightParameters, bool bIsRectLight, float IndirectLightingScale)
+{
+	float LightPower = LightParameters.Color.GetLuminance();
+	LightPower *= FMath::Max(LightParameters.DiffuseScale, LightParameters.SpecularScale);
+	LightPower *= FMath::Max(IndirectLightingScale, 1.0f);
+
+	if (bIsRectLight)
+	{
+		LightPower *= 2.0f * LightParameters.SourceRadius * 2.0f * LightParameters.SourceLength;
+	}
+	
+	return FVector2f(LightPower, LightParameters.FalloffExponent);
+}
+
+static FVector2f GetLightWeightEstimate(const FSimpleLightEntry& SimpleLight, const FLinearColor& SimpleLightColor)
+{
+	return FVector2f(SimpleLightColor.GetLuminance() * FMath::Max(SimpleLight.DiffuseScale, SimpleLight.SpecularScale), SimpleLight.Exponent);
+}
+
+// Culls lights to a set of world space clipmaps of 3d grids centered around the camera
+void AddWorldLightGridPass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	TConstArrayView<int32> LightIndices,
+	TConstArrayView<FVector2f> LightWeightEstimates,
+	uint32 NumIndexableLights,
+	FForwardLightUniformParameters& ForwardLightUniformParameters)
+{
+	check(LightWeightEstimates.Num() == LightIndices.Num());
+
+	// The injection shader culls whole thread group sized blocks of cells at once, keep the resolution a multiple of the group size
+	const uint32 Resolution = Align(FMath::Clamp(CVarWorldLightGridResolution.GetValueOnRenderThread(), 1, 64), FWorldLightGridInjectionCS::ThreadGroupSize);
+	const uint32 MaxCount = FMath::Clamp<uint32>(CVarWorldLightGridMaxCount.GetValueOnRenderThread(), 1, 256);
+	const uint32 NumClipmaps = FMath::Clamp(CVarWorldLightGridNumClipmaps.GetValueOnRenderThread(), 1, 16);
+	const float FirstClipmapExtent = FMath::Max(CVarWorldLightGridClipmapWorldExtent.GetValueOnRenderThread(), 1.0f);
+	const bool bTwoPassCulling = CVarWorldLightGridTwoPassCulling.GetValueOnRenderThread();
+
+	// The Z cells of each clipmap are stored as texture array slices
+	const uint32 NumSlices = Resolution * NumClipmaps;
+	const uint32 NumLights = LightIndices.Num();
+
+	const FWorldLightGridResources Resources = CreateWorldLightGridResources(GraphBuilder, LightIndices, NumIndexableLights, Resolution, NumSlices, MaxCount);
+	FRDGBufferRef LightWeightEstimatesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("WorldLightGridLightWeightEstimates"), LightWeightEstimates);
+
+	FWorldLightGridInjectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FWorldLightGridInjectionCS::FParameters>();
+	PassParameters->NumLights = NumLights;
+	PassParameters->WorldLightGridFirstClipmapExtent = FirstClipmapExtent;
+	PassParameters->WorldLightGridResolution = Resolution;
+	PassParameters->WorldLightGridMaxCount = MaxCount;
+	PassParameters->WorldLightGridNumClipmaps = NumClipmaps;
+	PassParameters->MinSampleWeightEstimate = LightCulling::GetMinSampleWeightEstimate(View.PreExposure);
+	PassParameters->ForwardLightBuffer = ForwardLightUniformParameters.ForwardLightBuffer;
+	PassParameters->LightIndices = Resources.LightIndicesSRV;
+	PassParameters->LightWeightEstimates = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightWeightEstimatesBuffer));
+	PassParameters->RWLightGrid = GraphBuilder.CreateUAV(Resources.LightGridTexture);
+	PassParameters->RWLightGridData = GraphBuilder.CreateUAV(Resources.LightGridData, Resources.LightGridDataFormat);
+
+	FWorldLightGridInjectionCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FWorldLightGridInjectionCS::FTwoPassCulling>(bTwoPassCulling);
+
+	TShaderMapRef<FWorldLightGridInjectionCS> ComputeShader(View.ShaderMap, PermutationVector);
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("WorldLightGridInject %ux%ux%u x %u clipmaps (%u lights%s)", Resolution, Resolution, Resolution, NumClipmaps, NumLights, bTwoPassCulling ? TEXT(", two pass") : TEXT("")),
+		ComputeShader,
+		PassParameters,
+		FComputeShaderUtils::GetGroupCount(FIntVector(Resolution, Resolution, Resolution * NumClipmaps), FWorldLightGridInjectionCS::ThreadGroupSize));
+
+	ForwardLightUniformParameters.WorldLightGridFirstClipmapExtent = FirstClipmapExtent;
+	ForwardLightUniformParameters.WorldLightGridResolution = Resolution;
+	ForwardLightUniformParameters.WorldLightGridMaxCount = MaxCount;
+	ForwardLightUniformParameters.WorldLightGridNumClipmaps = NumClipmaps;
+	ForwardLightUniformParameters.WorldLightGrid = Resources.LightGridTexture;
+	ForwardLightUniformParameters.WorldLightDataGrid = GraphBuilder.CreateSRV(Resources.LightGridData, Resources.LightGridDataFormat);
+}
+
 
 /**
  */
@@ -664,6 +996,14 @@ static FVector2f PackLightColor(const FVector3f& LightColor)
 	return LightColorPacked;
 }
 
+static uint32 PackLightSceneIdAndIndirectLightScale(int32 LightSceneId, float IndirectLightScale)
+{
+	// Bias by 1 to support INDEX_NONE (-1)
+	// This LightSceneId is used for debugging only so it's fine if it exceeds MAX_UInt16
+	const uint32 LightSceneIdPacked = uint32(LightSceneId + 1) & 0xFFFF;
+	return LightSceneIdPacked | (uint32(FFloat16(IndirectLightScale).Encoded) << 16);
+}
+
 static uint32 PackVirtualShadowMapIdAndPrevLocalLightIndex(int32 VirtualShadowMapId, int32 PrevLocalLightIndex)
 {
 	// NOTE: Both of these could possibly be INDEX_NONE, which needs to be represented
@@ -684,7 +1024,7 @@ static void PackLightData(
 	const FSimpleLightPerViewEntry& SimpleLightPerViewData,
 	FLinearColor SimpleLightColor,
 	int32 PrevLocalLightIndex,
-	bool bHandledByMegaLights,
+	bool bStochasticLighting,
 	const float RayEndBias)
 {
 	// Put simple lights in all lighting channels
@@ -698,10 +1038,10 @@ static void PackLightData(
 	uint32 LightSceneInfoExtraDataPacked = 0;
 	LightSceneInfoExtraDataPacked |= SimpleLightLightingChannelMask << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHTING_CHANNEL_MASK;
 	LightSceneInfoExtraDataPacked |= uint32(LightType_Point) << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHT_TYPE;
-	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights && SimpleLight.bMegaLightsCastShadows ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_SHADOW;
+	LightSceneInfoExtraDataPacked |= (bStochasticLighting && SimpleLight.bMegaLightsCastShadows ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_SHADOW;
 	LightSceneInfoExtraDataPacked |= (SimpleLight.bAffectTranslucency ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_AFFECT_TRANSLUCENT_LIGHTING;
-	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT;
-	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights ? 0u : 1u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED;
+	LightSceneInfoExtraDataPacked |= (bStochasticLighting ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT;
+	LightSceneInfoExtraDataPacked |= (bStochasticLighting ? 0u : 1u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED;
 
 	const float SourceRadius = 0;
 	const float SourceSoftRadius = 0;
@@ -731,8 +1071,11 @@ static void PackLightData(
 
 	const uint32 VirtualShadowMapIdAndPrevLocalLightIndex = PackVirtualShadowMapIdAndPrevLocalLightIndex(INDEX_NONE, PrevLocalLightIndex);
 
+	// Simple lights don't have a light scene id and don't support indirect lighting scale
+	const uint32 LightSceneIdAndIndirectLightScale = PackLightSceneIdAndIndirectLightScale(INDEX_NONE, 1.0f);
+
 	Out.LightPositionAndInvRadius							= FVector4f(LightTranslatedWorldPosition, 1.0f / FMath::Max(SimpleLight.Radius, KINDA_SMALL_NUMBER));
-	Out.LightColorAndIdAndFalloffExponentAndRayEndBias		= FVector4f(LightColorPacked.X, LightColorPacked.Y, INDEX_NONE, FMath::AsFloat(Packed0));
+	Out.LightColorAndIdAndFalloffExponentAndRayEndBias		= FVector4f(LightColorPacked.X, LightColorPacked.Y, FMath::AsFloat(LightSceneIdAndIndirectLightScale), FMath::AsFloat(Packed0));
 	Out.LightDirectionAndSceneInfoExtraDataPacked			= FVector4f(FVector3f(1, 0, 0), FMath::AsFloat(LightSceneInfoExtraDataPacked));
 	Out.SpotAnglesAndSourceRadiusPacked						= FVector4f(-2, 1, FMath::AsFloat(Packed1), FMath::AsFloat(Packed2));
 	Out.LightTangentAndIESDataAndSpecularScale				= FVector4f(1.0f, 0.0f, 0.0f, FMath::AsFloat(SpecularScale_DiffuseScale_IESData));
@@ -745,6 +1088,7 @@ static void PackLightData(
 	const FLightRenderParameters& LightParameters,
 	const uint32 LightSceneInfoExtraDataPacked,
 	const int32 LightSceneId,
+	const float IndirectLightScale,
 	const int32 VirtualShadowMapId,
 	const int32 PrevLocalLightIndex,
 	const float VolumetricScatteringIntensity,
@@ -771,12 +1115,15 @@ static void PackLightData(
 
 	const FVector2f LightColorPacked = PackLightColor(FVector3f(LightParameters.Color));
 
-	const uint32 VirtualShadowMapIdAndPrevLocalLightIndex = 
+	const uint32 VirtualShadowMapIdAndPrevLocalLightIndex =
 		PackVirtualShadowMapIdAndPrevLocalLightIndex(VirtualShadowMapId, PrevLocalLightIndex);
+
+	// NOTE: LightSceneId is only used for debugging so we can pack it in 16 bits
+	const uint32 LightSceneIdAndIndirectLightScale = PackLightSceneIdAndIndirectLightScale(LightSceneId, IndirectLightScale);
 
 	// NOTE: SpotAngles needs full-precision for VSM one pass projection
 	Out.LightPositionAndInvRadius							= FVector4f(LightTranslatedWorldPosition, LightParameters.InvRadius);
-	Out.LightColorAndIdAndFalloffExponentAndRayEndBias		= FVector4f(LightColorPacked.X, LightColorPacked.Y, LightSceneId, FMath::AsFloat(Packed0));
+	Out.LightColorAndIdAndFalloffExponentAndRayEndBias		= FVector4f(LightColorPacked.X, LightColorPacked.Y, FMath::AsFloat(LightSceneIdAndIndirectLightScale), FMath::AsFloat(Packed0));
 	Out.LightDirectionAndSceneInfoExtraDataPacked			= FVector4f(LightParameters.Direction, FMath::AsFloat(LightSceneInfoExtraDataPacked));
 	Out.SpotAnglesAndSourceRadiusPacked						= FVector4f(LightParameters.SpotAngles.X, LightParameters.SpotAngles.Y, FMath::AsFloat(Packed1), FMath::AsFloat(Packed2));
 	Out.LightTangentAndIESDataAndSpecularScale				= FVector4f(LightParameters.Tangent, FMath::AsFloat(SpecularScale_DiffuseScale_IESData));
@@ -839,7 +1186,7 @@ FLightGrid LightGridInjection(
 	uint32 LightGridCullMaxZ,
 	uint32 NumLocalLights,
 	uint32 NumReflectionCaptures,
-	uint32 MegaLightsSupportedStartIndex,
+	uint32 StochasticLightingSupportedStartIndex,
 	bool bUse16BitBuffers,
 	bool bRefineRectLightBounds,
 	FRDGBufferSRVRef LightViewSpacePositionAndRadiusSRV,
@@ -959,15 +1306,18 @@ FLightGrid LightGridInjection(
 	PassParameters->RWNumCulledLightsGrid = NumCulledLightsGridUAV;
 	PassParameters->RWCulledLightDataGrid32Bit = CulledLightDataGridUAV;
 	PassParameters->RWCulledLightDataGrid16Bit = CulledLightDataGridUAV;
-	PassParameters->RWCulledLightLinkAllocator = CulledLightLinkAllocatorUAV;
 	PassParameters->RWCulledLightDataAllocator = CulledLightDataAllocatorUAV;
+	PassParameters->NumCulledLightDataEntries = NumCulledLightEntries;
+
+	PassParameters->RWCulledLightLinkAllocator = CulledLightLinkAllocatorUAV;
 	PassParameters->RWCulledLightLinks = CulledLightLinksUAV;
+	PassParameters->NumAvailableLinks = NumCulledLightLinks;
+
 	PassParameters->CulledGridSize = GridSize;
 	PassParameters->LightGridZParams = ZParams;
 	PassParameters->NumReflectionCaptures = NumReflectionCaptures;
 	PassParameters->NumLocalLights = NumLocalLights;
 	PassParameters->MaxCulledLightsPerCell = GMaxCulledLightsPerCell;
-	PassParameters->NumAvailableLinks = NumCulledLightLinks;
 	PassParameters->NumGridCells = GridSize.X * GridSize.Y * GridSize.Z;
 	PassParameters->LightGridPixelSizeShift = LightGridPixelSizeShift;
 	PassParameters->LightGridZSliceScale = ZSliceScale;
@@ -975,8 +1325,8 @@ FLightGrid LightGridInjection(
 	PassParameters->LightGridCullMarginZ = LightGridCullMarginZ;
 	PassParameters->LightGridCullMarginZParams = LightGridCullMarginZParams;
 	PassParameters->LightGridCullMaxZ = LightGridCullMaxZ;
-	PassParameters->MegaLightsSupportedStartIndex = MegaLightsSupportedStartIndex;
-	PassParameters->MinSampleWeightEstimate = MegaLights::GetMinSampleWeightEstimate();
+	PassParameters->StochasticLightingSupportedStartIndex = StochasticLightingSupportedStartIndex;
+	PassParameters->MinSampleWeightEstimate = LightCulling::GetMinSampleWeightEstimate(View.PreExposure);
 	PassParameters->ViewCulledDataOffset = AssociatedPrimaryView ? MaxNumCells * GMaxCulledLightsPerCell : 0;
 	PassParameters->ViewGridCellOffset = AssociatedPrimaryView ? MaxNumCells : 0;
 
@@ -1032,10 +1382,13 @@ FLightGrid LightGridInjection(
 	}
 	else
 	{
+		// The reduced web shader set's light grid (FLightGridInjectionCS::ShouldCompilePermutation)
+		const bool bWebReduced = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform());
+		const bool bWebMobileReduced = IsWebMobileReducedGlobalShaderPlatform(View.GetShaderPlatform());
 		FLightGridInjectionCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLightGridInjectionCS::FUseLinkedList>(GLightLinkedListCulling != 0);
-		PermutationVector.Set<FLightGridInjectionCS::FRefineRectLightBounds>(bRefineRectLightBounds);
-		PermutationVector.Set<FLightGridInjectionCS::FUseHZBCull>(GLightGridHZBCull != 0 && bIsHZBValid);
+		PermutationVector.Set<FLightGridInjectionCS::FUseLinkedList>(GLightLinkedListCulling != 0 || bWebReduced);
+		PermutationVector.Set<FLightGridInjectionCS::FRefineRectLightBounds>(bRefineRectLightBounds && !bWebMobileReduced);
+		PermutationVector.Set<FLightGridInjectionCS::FUseHZBCull>(GLightGridHZBCull != 0 && bIsHZBValid && !bWebMobileReduced);
 		PermutationVector.Set<FLightGridInjectionCS::FUseParentLightGrid>(ParentNumCulledLightsGridSRV != nullptr && ParentCulledLightDataGridSRV != nullptr);
 		PermutationVector.Set<FLightGridInjectionCS::FUseThreadGroupPerCell>(bThreadGroupPerCell);
 		PermutationVector.Set<FLightGridInjectionCS::FUseThreadGroupSize32>(bThreadGroupSize32);
@@ -1092,10 +1445,11 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 	bool bMultipleDirLightsConflictForForwardShading = false;
 #endif
 
-	static const auto RayEndBiasCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.MegaLights.HardwareRayTracing.EndBias"));
-	const float GlobalRayEndBias = RayEndBiasCVar ? RayEndBiasCVar->GetValueOnRenderThread() : 0.0f;
+	const float GlobalRayEndBias = FMath::Max(CVarShadowRayEndBias.GetValueOnRenderThread(), 0.0f);
 
 	FLightGridSceneExtension& LightGridExtension = Scene->GetExtension<FLightGridSceneExtension>();
+
+	const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLightsToUpload = SortedLightSet.GetSortedLightsToUpload();
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
@@ -1134,6 +1488,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		TArray<FVector4f, SceneRenderingAllocator> ViewSpaceWeightEstimateData;
 
 		TArray<int32, SceneRenderingAllocator> IndirectionIndices;
+		TArray<int32, SceneRenderingAllocator> WorldLightGridLightIndices;
+		TArray<FVector2f, SceneRenderingAllocator> WorldLightGridLightWeightEstimates;
 
 		TArray<uint8, SceneRenderingAllocator> LightNames;
 		const bool bNeedsLightNames = MegaLights::IsUsingLightNames(View);
@@ -1150,12 +1506,14 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		// Track the end markers for different types
 		int32 SimpleLightsEnd = 0;
-		int32 MegaLightsSupportedStart = 0;
-		int32 DirectionalMegaLightsSupportedStart = 0;
+		int32 StochasticLightingSupportedStart = 0;
+		int32 DirectionalStochasticLightingSupportedStart = 0;
 
 		bool bHasRectLights = false;
 		bool bHasTexturedLights = false;
 		uint8 LightGridLightingChannelAndMask = 0xFF;
+
+		const bool bBuildWorldLightGrid = ShouldBuildWorldLightGrid(View);
 
 		const float Exposure = View.GetLastEyeAdaptationExposure();
 
@@ -1175,7 +1533,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			}
 
 			// Simple lights are copied without view dependent checks, so same in and out
-			SimpleLightsEnd = SortedLightSet.SimpleLightsEnd;
+			SimpleLightsEnd = SortedLightSet.WorldSimpleLightsEnd;
 
 			// 1. reserve entries for simple lights
 			if (SimpleLightsEnd > 0)
@@ -1196,9 +1554,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			const uint32 LightShaderParameterFlags = bRenderRectLightsAsSpotLights ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
 			float SelectedForwardDirectionalLightIntensitySq = 0.0f;
 			int32 SelectedForwardDirectionalLightPriority = -1;
-			const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLights = SortedLightSet.SortedLights;
-			MegaLightsSupportedStart = MAX_int32;
-			DirectionalMegaLightsSupportedStart = MAX_int32;
+			StochasticLightingSupportedStart = MAX_int32;
+			DirectionalStochasticLightingSupportedStart = MAX_int32;
 
 			TMap<FSimpleLightId, int32> NewSimpleLightIdToForwardLightIndex;
 			if (LightGridViewData)
@@ -1207,18 +1564,18 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			}
 
 			// Next add all the other lights, track the end index for clustered supporting lights
-			for (int32 SortedIndex = SimpleLightsEnd; SortedIndex < SortedLights.Num(); ++SortedIndex)
+			for (int32 SortedIndex = SimpleLightsEnd; SortedIndex < SortedLightsToUpload.Num(); ++SortedIndex)
 			{
-				const FSortedLightSceneInfo& SortedLightInfo = SortedLights[SortedIndex];
+				const FSortedLightSceneInfo& SortedLightInfo = SortedLightsToUpload[SortedIndex];
 
 				// This is a simple light handled by MegaLights
 				if (!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight)
 				{
-					check(SortedLightInfo.SortKey.Fields.bHandledByMegaLights && !SortedLightInfo.LightSceneInfo && SortedLightInfo.SimpleLightIndex >= 0);
+					check(SortedLightInfo.SortKey.Fields.bStochasticLighting && !SortedLightInfo.LightSceneInfo && SortedLightInfo.SimpleLightIndex >= 0);
 
-					if (SortedIndex == SortedLightSet.MegaLightsLightStart)
+					if (SortedIndex == SortedLightSet.WorldMegaLightsLightStart)
 					{
-						const int32 NumMegaSimpleLights = SortedLightSet.MegaLightsSimpleLightsEnd - SortedLightSet.MegaLightsLightStart;
+						const int32 NumMegaSimpleLights = SortedLightSet.WorldMegaLightsSimpleLightsEnd - SortedLightSet.WorldMegaLightsLightStart;
 						ForwardLightData.Reserve(ForwardLightData.Num() + NumMegaSimpleLights);
 						ViewSpacePosAndRadiusData.Reserve(ViewSpacePosAndRadiusData.Num() + NumMegaSimpleLights);
 						ViewSpaceDirAndPreprocAngleData.Reserve(ViewSpaceDirAndPreprocAngleData.Num() + NumMegaSimpleLights);
@@ -1237,9 +1594,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						}
 					}
 
-					if (MegaLightsSupportedStart == MAX_int32)
+					if (StochasticLightingSupportedStart == MAX_int32)
 					{
-						MegaLightsSupportedStart = ViewSpacePosAndRadiusData.Num();
+						StochasticLightingSupportedStart = ViewSpacePosAndRadiusData.Num();
 					}
 
 					const int32 SimpleLightIndex = SortedLightInfo.SimpleLightIndex;
@@ -1259,19 +1616,21 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					}
 
 					const FLinearColor SimpleLightColor = GetSimpleLightColor(View, SimpleLight);
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, PrevForwardLightIndex, true /*bHandledByMegaLights*/, GlobalRayEndBias);
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, PrevForwardLightIndex, true /*bStochasticLighting*/, GlobalRayEndBias);
 
 					const FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
 					ViewSpaceDirAndPreprocAngleData.AddZeroed();
 					ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
 
-					FVector4f WeightEstimateData;
-					WeightEstimateData.X = SimpleLightColor.GetLuminance() * FMath::Max(SimpleLight.DiffuseScale, SimpleLight.SpecularScale);
-					WeightEstimateData.Y = SimpleLight.Exponent;
-					WeightEstimateData.Z = 0.0f;
-					WeightEstimateData.W = 0.0f;
-					ViewSpaceWeightEstimateData.Add(WeightEstimateData);
+					const FVector2f WeightEstimate = GetLightWeightEstimate(SimpleLight, SimpleLightColor);
+					ViewSpaceWeightEstimateData.Add(FVector4f(WeightEstimate.X, WeightEstimate.Y, 0.0f, 0.0f));
+
+					if (bBuildWorldLightGrid)
+					{
+						WorldLightGridLightIndices.Add(IndexInBuffer);
+						WorldLightGridLightWeightEstimates.Add(WeightEstimate);
+					}
 
 					IndirectionIndices.Add(IndexInBuffer);
 
@@ -1300,9 +1659,12 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				const FLightSceneInfo* const LightSceneInfo = SortedLightInfo.LightSceneInfo;
 				const FLightSceneProxy* LightProxy = LightSceneInfo->Proxy;
 
-				if (LightSceneInfo->ShouldRenderLight(View) ||
+				const bool bVisibleInView = LightSceneInfo->ShouldRenderLight(View) ||
 					(AssociatedSecondaryView && LightSceneInfo->ShouldRenderLight(*AssociatedSecondaryView)) ||
-					(AssociatedPrimaryView && LightSceneInfo->ShouldRenderLight(*AssociatedPrimaryView)))
+					(AssociatedPrimaryView && LightSceneInfo->ShouldRenderLight(*AssociatedPrimaryView));
+
+				// Optionally upload offscreen lights, but don't include them in the froxel light grid
+				if (bVisibleInView || (bBuildWorldLightGrid && LightSceneInfo->ShouldRenderLight(View, /*bOffscreen*/ true)))
 				{
 					FLightRenderParameters LightParameters;
 					LightProxy->GetLightShaderParameters(LightParameters, LightShaderParameterFlags);
@@ -1312,16 +1674,20 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						LightParameters.FalloffExponent = 0;
 					}
 
+					const bool bIsRectLight = !bRenderRectLightsAsSpotLights && LightProxy->IsRectLight();
+
 					// When rendering reflection captures, the direct lighting of the light is actually the indirect specular from the main view
+					float IndirectLightingScale = LightProxy->GetIndirectLightingScale();
 					if (View.bIsReflectionCapture)
 					{
-						LightParameters.Color *= LightProxy->GetIndirectLightingScale();
+						LightParameters.Color *= IndirectLightingScale;
+						IndirectLightingScale = 1.0f;
 					}
 
 					uint32 LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(
 						bAllowStaticLighting,
 						SortedLightInfo.SortKey.Fields.bLightFunction,
-						SortedLightInfo.SortKey.Fields.bHandledByMegaLights,
+						SortedLightInfo.SortKey.Fields.bStochasticLighting,
 						!SortedLightInfo.SortKey.Fields.bClusteredDeferredNotSupported);
 
 					const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && VisibleLightInfos.IsValidIndex(LightSceneInfo->Id);
@@ -1361,15 +1727,18 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 						if (SortedLightInfo.SortKey.Fields.LightType != LightType_Directional) // only local lights go into the grid
 						{
-							IndirectionIndices.Add(IndexInBuffer);
+							if (bVisibleInView)
+							{
+								IndirectionIndices.Add(IndexInBuffer);
+							}
 						}
 						else
 						{
 							uint32 DirectionalLightIndex = DirectionalLightIndices.Add(IndexInBuffer);
 							
-							if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && DirectionalMegaLightsSupportedStart == MAX_int32)
+							if (SortedLightInfo.SortKey.Fields.bStochasticLighting && DirectionalStochasticLightingSupportedStart == MAX_int32)
 							{
-								DirectionalMegaLightsSupportedStart = DirectionalLightIndex;
+								DirectionalStochasticLightingSupportedStart = DirectionalLightIndex;
 							}
 						}
 
@@ -1396,6 +1765,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							LightParameters,
 							LightSceneInfoExtraDataPacked,
 							LightSceneInfo->Id.GetIndex(),
+							IndirectLightingScale,
 							VirtualShadowMapId,
 							PrevForwardLightIndex,
 							VolumetricScatteringIntensity,
@@ -1415,17 +1785,24 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							FMemory::Memcpy(Dest, *LightName, CharsToCopy);
 							Dest[CharsToCopy] = 0;
 						}
+
+						if (bBuildWorldLightGrid && SortedLightInfo.SortKey.Fields.LightType != LightType_Directional)
+						{
+							WorldLightGridLightIndices.Add(IndexInBuffer);
+							WorldLightGridLightWeightEstimates.Add(GetLightWeightEstimate(LightParameters, bIsRectLight, IndirectLightingScale));
+						}
 					}
 
-					if ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily.EngineShowFlags.PointLights)
-						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily.EngineShowFlags.SpotLights)
-						|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily.EngineShowFlags.RectLights))
+					if (bVisibleInView
+						&& ((SortedLightInfo.SortKey.Fields.LightType == LightType_Point && ViewFamily.EngineShowFlags.PointLights)
+							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Spot && ViewFamily.EngineShowFlags.SpotLights)
+							|| (SortedLightInfo.SortKey.Fields.LightType == LightType_Rect && ViewFamily.EngineShowFlags.RectLights)))
 					{
 						const int32 LocalLightIndex = ViewSpacePosAndRadiusData.Num();
 
-						if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && MegaLightsSupportedStart == MAX_int32)
+						if (SortedLightInfo.SortKey.Fields.bStochasticLighting && StochasticLightingSupportedStart == MAX_int32)
 						{
-							MegaLightsSupportedStart = LocalLightIndex;
+							StochasticLightingSupportedStart = LocalLightIndex;
 						}
 
 						const FSphere BoundingSphere = LightProxy->GetBoundingSphere();
@@ -1440,7 +1817,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						FVector4f ViewSpacePosAndRadius(LightViewPosition, 1.0f / LightParameters.InvRadius);
 						ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
 
-						const bool bIsRectLight = !bRenderRectLightsAsSpotLights && LightProxy->IsRectLight();
 						const bool bUseTightRectLightCulling = bIsRectLight && LightParameters.RectLightBarnLength > 0.5f && LightParameters.RectLightBarnCosAngle > FMath::Cos(FMath::DegreesToRadians(GetRectLightBarnDoorMaxAngle()));
 
 						// Pack flags in the LSB of PreProcAngle
@@ -1468,16 +1844,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
 						}
 
-						FVector4f WeightEstimateData;
-						WeightEstimateData.X = LightParameters.Color.GetLuminance() * FMath::Max(LightParameters.DiffuseScale, LightParameters.SpecularScale);
-						if (bIsRectLight)
-						{
-							WeightEstimateData.X *= 2.0f * LightParameters.SourceRadius * 2.0f * LightParameters.SourceLength;
-						}
-						WeightEstimateData.Y = LightProxy->IsInverseSquared() ? 0.0f : LightParameters.FalloffExponent;
-						WeightEstimateData.Z = 0.0f;
-						WeightEstimateData.W = 0.0f;
-						ViewSpaceWeightEstimateData.Add(WeightEstimateData);
+						const FVector2f WeightEstimate = GetLightWeightEstimate(LightParameters, bIsRectLight, /*IndirectLightingScale*/ 1.0f);
+						ViewSpaceWeightEstimateData.Add(FVector4f(WeightEstimate.X, WeightEstimate.Y, 0.0f, 0.0f));
 
 						if (bVisualizeLightShape)
 						{
@@ -1491,7 +1859,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						bHasTexturedLights |= LightProxy->HasSourceTexture();
 						LightGridLightingChannelAndMask &= LightProxy->GetLightingChannelMask();
 					}
-					else if (SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily.EngineShowFlags.DirectionalLights)
+					else if (bVisibleInView && SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily.EngineShowFlags.DirectionalLights)
 					{
 						// The selected forward directional light is also used for volumetric lighting using ForwardLightUniformParameters UB.
 						// Also some people noticed that depending on the order a two directional lights are made visible in a level, the selected light for volumetric fog lighting will be different.
@@ -1538,9 +1906,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							ForwardLightUniformParameters->DirectionalLightVSM = INDEX_NONE;
 							ForwardLightUniformParameters->DirectionalLightLightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
 							ForwardLightUniformParameters->DirectionalLightAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting ? 1 : 0;
-							ForwardLightUniformParameters->DirectionalLightHandledByMegaLights = SortedLightInfo.SortKey.Fields.bHandledByMegaLights ? 1 : 0;
+							ForwardLightUniformParameters->DirectionalLightStochasticLighting = SortedLightInfo.SortKey.Fields.bStochasticLighting ? 1 : 0;
 
-							const FVector2D FadeParams = LightProxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
+							const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(*LightSceneInfo, View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
 
 							ForwardLightUniformParameters->DirectionalLightDistanceFadeMAD = FVector2f(FadeParams.Y, -FadeParams.X * FadeParams.Y);	// LWC_TODO: Precision loss
 
@@ -1555,6 +1923,24 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 								DirLightShadowParameters->NumDirectionalLightCascades = 0;
 								// Unused cascades should compare > all scene depths
 								DirLightShadowParameters->CascadeEndDepths = FVector4f(MAX_FLT, MAX_FLT, MAX_FLT, MAX_FLT);
+								DirLightShadowParameters->NumFarShadowCascades = 0;
+								DirLightShadowParameters->FarShadowEndDepths = FVector4f(MAX_FLT, MAX_FLT, MAX_FLT, MAX_FLT);
+
+								int32 FarShadowSplitIndexBase = MAX_int32;
+								for (const FProjectedShadowInfo* ShadowInfo : DirectionalLightShadowInfos)
+								{
+									if (ShadowInfo->DependentView)
+									{
+										if (ShadowInfo->DependentView != &View && ShadowInfo->DependentView != View.GetPrimaryView())
+										{
+											continue;
+										}
+									}
+									if (ShadowInfo->CascadeSettings.bFarShadowCascade)
+									{
+										FarShadowSplitIndexBase = FMath::Min(FarShadowSplitIndexBase, ShadowInfo->CascadeSettings.ShadowSplitIndex);
+									}
+								}
 
 								for (const FProjectedShadowInfo* ShadowInfo : DirectionalLightShadowInfos)
 								{
@@ -1569,14 +1955,29 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 									const int32 CascadeIndex = ShadowInfo->CascadeSettings.ShadowSplitIndex;
 
-									if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && CascadeIndex < GMaxForwardShadowCascades)
+									if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && !ShadowInfo->CascadeSettings.bFarShadowCascade && CascadeIndex < GMaxForwardShadowCascades)
 									{
 										const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrix(DirLightShadowParameters->DirectionalLightShadowmapMinMax[CascadeIndex]);
 										const FMatrix44f TranslatedWorldToShadow = FMatrix44f(TranslatedWorldToWorld * WorldToShadow);
 
 										DirLightShadowParameters->NumDirectionalLightCascades++;
 										DirLightShadowParameters->DirectionalLightTranslatedWorldToShadowMatrix[CascadeIndex] = TranslatedWorldToShadow;
-										DirLightShadowParameters->CascadeEndDepths[CascadeIndex] = ShadowInfo->CascadeSettings.SplitFar;
+										float CascadeSplitFar = ShadowInfo->CascadeSettings.SplitFar;
+										if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() != 0)
+										{
+											const FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
+											const int32 DepthReuseIndex = ShadowInfo->GetCSMShadowDepthReuseIndex();
+											const FCSMDepthReuse* CSMDepthReuse = CSMExt.GetCSMDepthReuse(ShadowInfo->GetLightSceneInfo().Id, DepthReuseIndex);
+											if (CSMDepthReuse && CSMDepthReuse->bHasEverRendered
+												&& !ShadowInfo->ShouldCSMRenderDepthThisFrame(Scene, CSMDepthReuse)
+												&& !CSMDepthReuse->FrozenViewForward.IsNearlyZero())
+											{
+												const FVector CurOrigin   = FVector(View.ViewMatrices.GetViewOrigin());
+												const float   DepthOffset = FVector::DotProduct(CurOrigin - CSMDepthReuse->FrozenViewOrigin, CSMDepthReuse->FrozenViewForward);
+												CascadeSplitFar = FMath::Max(0.0f, CSMDepthReuse->FrozenSplitFar - DepthOffset);
+											}
+										}
+										DirLightShadowParameters->CascadeEndDepths[CascadeIndex] = CascadeSplitFar;
 
 										if (CascadeIndex == 0)
 										{
@@ -1584,6 +1985,16 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 											DirLightShadowParameters->DirectionalLightDepthBias = ShadowInfo->GetShaderDepthBias();
 											FVector2D AtlasSize = DirLightShadowParameters->DirectionalLightShadowmapAtlas->Desc.Extent;
 											DirLightShadowParameters->DirectionalLightShadowmapAtlasBufferSize = FVector4f(AtlasSize.X, AtlasSize.Y, 1.0f / AtlasSize.X, 1.0f / AtlasSize.Y);
+										}
+									}
+									else if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && ShadowInfo->CascadeSettings.bFarShadowCascade)
+									{
+										// Far shadow cascade - fill per-slot end depth for the overlay visualisation.
+										const int32 FarIdx = CascadeIndex - FarShadowSplitIndexBase;
+										if (FarIdx >= 0 && FarIdx < GMaxForwardFarShadowCascades)
+										{
+											DirLightShadowParameters->FarShadowEndDepths[FarIdx] = ShadowInfo->CascadeSettings.SplitFar;
+											DirLightShadowParameters->NumFarShadowCascades = FMath::Max<uint32>(DirLightShadowParameters->NumFarShadowCascades, FarIdx + 1);
 										}
 									}
 								}
@@ -1628,10 +2039,10 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 				for (int32 SortedIndex = 0; SortedIndex < SimpleLightsEnd; ++SortedIndex)
 				{
-					check(SortedLightSet.SortedLights[SortedIndex].LightSceneInfo == nullptr);
-					check(!SortedLightSet.SortedLights[SortedIndex].SortKey.Fields.bIsNotSimpleLight);
+					check(SortedLightsToUpload[SortedIndex].LightSceneInfo == nullptr);
+					check(!SortedLightsToUpload[SortedIndex].SortKey.Fields.bIsNotSimpleLight);
 
-					int32 SimpleLightIndex = SortedLightSet.SortedLights[SortedIndex].SimpleLightIndex;
+					int32 SimpleLightIndex = SortedLightsToUpload[SortedIndex].SimpleLightIndex;
 
 					const int32 IndexInBuffer = ForwardLightData.AddUninitialized(1);
 					FForwardLightData& LightData = ForwardLightData[IndexInBuffer];
@@ -1639,12 +2050,18 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[SimpleLightIndex];
 					const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, Views.Num());
 					const FLinearColor SimpleLightColor = GetSimpleLightColor(View, SimpleLight);
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, INDEX_NONE /*PrevLocalLightIndex*/, false /*bHandledByMegaLights*/, GlobalRayEndBias);
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, INDEX_NONE /*PrevLocalLightIndex*/, false /*bStochasticLighting*/, GlobalRayEndBias);
 					
 					FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData[SortedIndex] = ViewSpacePosAndRadius;
 
 					IndirectionIndices[SortedIndex] = IndexInBuffer;
+
+					if (bBuildWorldLightGrid)
+					{
+						WorldLightGridLightIndices.Add(IndexInBuffer);
+						WorldLightGridLightWeightEstimates.Add(GetLightWeightEstimate(SimpleLight, SimpleLightColor));
+					}
 
 					if (bVisualizeLightShape)
 					{
@@ -1665,7 +2082,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		const int32 NumLightsFinal = ForwardLightData.Num();
 		const int32 NumVisibleLocalLights = ViewSpacePosAndRadiusData.Num();
 
-		MegaLightsSupportedStart = FMath::Min<int32>(MegaLightsSupportedStart, NumVisibleLocalLights);
+		StochasticLightingSupportedStart = FMath::Min<int32>(StochasticLightingSupportedStart, NumVisibleLocalLights);
 
 		// Some platforms index the StructuredBuffer in the shader based on the stride specified at buffer creation time, not from the stride specified in the shader.
 		// ForwardLightBuffer is a StructuredBuffer<float4> in the shader, so create the buffer with a stride of sizeof(float4)
@@ -1718,9 +2135,10 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		ForwardLightUniformParameters->NumReflectionCaptures = View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures;
 		ForwardLightUniformParameters->NumGridCells = LightGridSizeXY.X * LightGridSizeXY.Y * GLightGridSizeZ;
 		ForwardLightUniformParameters->CulledGridSize = FIntVector(LightGridSizeXY.X, LightGridSizeXY.Y, GLightGridSizeZ);
-		ForwardLightUniformParameters->MaxCulledLightsPerCell = GLightLinkedListCulling ? NumVisibleLocalLights : GMaxCulledLightsPerCell;
+		// The reduced web shader set always culls into the linked list (FLightGridInjectionCS::ShouldCompilePermutation)
+		ForwardLightUniformParameters->MaxCulledLightsPerCell = (GLightLinkedListCulling || IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform())) ? NumVisibleLocalLights : GMaxCulledLightsPerCell;
 		ForwardLightUniformParameters->LightGridPixelSizeShift = FMath::FloorLog2(GLightGridPixelSize);
-		ForwardLightUniformParameters->DirectionalMegaLightsSupportedStartIndex = DirectionalMegaLightsSupportedStart;
+		ForwardLightUniformParameters->DirectionalStochasticLightingSupportedStartIndex = DirectionalStochasticLightingSupportedStart;
 		ForwardLightUniformParameters->DirectLightingShowFlag = (ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DirectLighting) ? 1 : 0;
 
 		// Clamp far plane to something reasonable
@@ -1729,6 +2147,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		float FarPlane = FMath::Min(FMath::Max(FurthestLight, View.FurthestReflectionCaptureDistance), LightCullingMaxDistance);
 		FVector ZParams = GetLightGridZParams(View.NearClippingDistance, FarPlane + 10.f);
 		ForwardLightUniformParameters->LightGridZParams = (FVector3f)ZParams;
+		ForwardLightUniformParameters->LightCullingMinSampleWeight = LightCulling::GetMinSampleWeight();
+		ForwardLightUniformParameters->LightCullingMinSampleWeightEstimate = LightCulling::GetMinSampleWeightEstimate(View.PreExposure);
+		ForwardLightUniformParameters->LightCullingMinSampleWeightIrradiance = LightCulling::GetMinSampleWeightIrradiance();
 
 		const uint64 NumIndexableLights = !bLightGridUses16BitBuffers ? (1llu << (sizeof(FLightIndexType32) * 8llu)) : (1llu << (sizeof(FLightIndexType) * 8llu));
 
@@ -1753,7 +2174,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		{
 			FRDGUploadData<VisualizeLightShape::FLightInfo> VisualizeLightShapeLightInfo(GraphBuilder, VisualizeLightShapeSortKeys.Num());
 
-			GraphBuilder.AddSetupTask([SortKeys = MoveTemp(VisualizeLightShapeSortKeys), VisualizeLightShapeLightInfo]()
+			GraphBuilder.AddSetupTask([SortKeys = MoveTemp(VisualizeLightShapeSortKeys), VisualizeLightShapeLightInfo]() mutable
 			{
 				SCOPED_NAMED_EVENT(VisualizeLightShapeSortLights, FColor::Emerald);
 
@@ -1781,6 +2202,27 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		FRDGBufferRef IndirectionIndicesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("IndirectionIndices"), TConstArrayView<int32>(IndirectionIndices));
 		FRDGBufferSRVRef IndirectionIndicesSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(IndirectionIndicesBuffer));
+
+		SetupDummyWorldLightGridParameters(GraphBuilder, *ForwardLightUniformParameters);
+
+		if (bBuildWorldLightGrid)
+		{
+			if (AssociatedPrimaryView)
+			{
+				// The forward light buffer is shared with the primary view, so its world space light grid can be shared too
+				const FForwardLightUniformParameters* PrimaryParameters = PerViewForwardLightUniformParameters[View.PrimaryViewIndex];
+				ForwardLightUniformParameters->WorldLightGridFirstClipmapExtent = PrimaryParameters->WorldLightGridFirstClipmapExtent;
+				ForwardLightUniformParameters->WorldLightGridResolution = PrimaryParameters->WorldLightGridResolution;
+				ForwardLightUniformParameters->WorldLightGridMaxCount = PrimaryParameters->WorldLightGridMaxCount;
+				ForwardLightUniformParameters->WorldLightGridNumClipmaps = PrimaryParameters->WorldLightGridNumClipmaps;
+				ForwardLightUniformParameters->WorldLightGrid = PrimaryParameters->WorldLightGrid;
+				ForwardLightUniformParameters->WorldLightDataGrid = PrimaryParameters->WorldLightDataGrid;
+			}
+			else
+			{
+				AddWorldLightGridPass(GraphBuilder, View, WorldLightGridLightIndices, WorldLightGridLightWeightEstimates, NumLightsFinal, *ForwardLightUniformParameters);
+			}
+		}
 
 		// Allocate buffers using the scene render targets size so we won't reallocate every frame with dynamic resolution
 		const FIntPoint MaxLightGridSizeXY = FIntPoint::DivideAndRoundUp(View.GetSceneTexturesConfig().Extent, GLightGridPixelSize);
@@ -1815,7 +2257,20 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		FLightGrid ParentLightGrid;
 		uint32 ParentLightGridFactor = 1;
 
-		if(CVarLightCullingTwoLevel.GetValueOnRenderThread() && (int32)ForwardLightUniformParameters->NumLocalLights > CVarLightCullingTwoLevelThreshold.GetValueOnRenderThread())
+		// The reduced web shader set builds one grid level with one thread per cell (FLightGridInjectionCS::ShouldCompilePermutation)
+		const bool bWebReducedLightGrid = IsWebReducedGlobalShaderPlatform(View.GetShaderPlatform());
+
+		bool bUseTwoLevel = !bWebReducedLightGrid && CVarLightCullingTwoLevel.GetValueOnRenderThread() && (int32)ForwardLightUniformParameters->NumLocalLights > CVarLightCullingTwoLevelThreshold.GetValueOnRenderThread();
+
+		if (View.bIsSinglePassStereo)
+		{
+			// TODO: Make logic below compatible with stereo
+			// - Parent grid is not taking ViewGridCellOffset into account
+			// - Secondary view coarse pass writes into the primary's fine-grid buffer since it reuses the resources
+			bUseTwoLevel = false;
+		}
+
+		if(bUseTwoLevel)
 		{
 			ParentLightGridFactor = (uint32)FMath::Pow(2.0f, FMath::Clamp(CVarLightCullingTwoLevelExponent.GetValueOnRenderThread(), 1, 4));
 
@@ -1835,7 +2290,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				LightGridCullMaxZ,
 				ForwardLightUniformParameters->NumLocalLights,
 				ForwardLightUniformParameters->NumReflectionCaptures,
-				MegaLightsSupportedStart,
+				StochasticLightingSupportedStart,
 				bLightGridUses16BitBuffers,
 				bHasRectLights && (GLightGridRefineRectLightBounds != 0),
 				LightViewSpacePositionAndRadiusSRV,
@@ -1850,7 +2305,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				1);
 		}
 
-		const int32 WorkloadDistributionMode = CVarLightCullingWorkloadDistributionMode.GetValueOnRenderThread();
+		const int32 WorkloadDistributionMode = bWebReducedLightGrid ? 0 : CVarLightCullingWorkloadDistributionMode.GetValueOnRenderThread();
 
 		uint32 NumThreadsPerCell = 1;
 		
@@ -1877,7 +2332,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			LightGridCullMaxZ,
 			ForwardLightUniformParameters->NumLocalLights,
 			ForwardLightUniformParameters->NumReflectionCaptures,
-			MegaLightsSupportedStart,
+			StochasticLightingSupportedStart,
 			bLightGridUses16BitBuffers,
 			bHasRectLights && (GLightGridRefineRectLightBounds != 0),
 			LightViewSpacePositionAndRadiusSRV,
@@ -1941,23 +2396,26 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 		const FViewInfo& View = Views[ViewIndex];
 
 		const float Exposure = View.GetLastEyeAdaptationExposure();
+		const bool bIncludeOffscreenLights = ShouldBuildWorldLightGrid(View);
 
 		FRDGUploadData<FLightViewData> LightViewData(GraphBuilder, FMath::Max(1, MaxLightId));
 
-		GraphBuilder.AddSetupTask([this, &View, &SortedLightSet, LightViewData, LightShaderParameterFlags, Exposure]
+		GraphBuilder.AddSetupTask([this, &View, &SortedLightSet, LightViewData, LightShaderParameterFlags, Exposure, bIncludeOffscreenLights]
 			{
 				SCOPED_NAMED_EVENT(PrepareLightViewData, FColor::Green);
 
 				const bool bAllowStaticLighting = IsStaticLightingAllowed();
 
-				for (int32 SortedIndex = SortedLightSet.SimpleLightsEnd; SortedIndex < SortedLightSet.SortedLights.Num(); ++SortedIndex)
+				const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLightsToUpload = SortedLightSet.GetSortedLightsToUpload();
+
+				for (int32 SortedIndex = SortedLightSet.WorldSimpleLightsEnd; SortedIndex < SortedLightsToUpload.Num(); ++SortedIndex)
 				{
-					const FSortedLightSceneInfo& SortedLightInfo = SortedLightSet.SortedLights[SortedIndex];
+					const FSortedLightSceneInfo& SortedLightInfo = SortedLightsToUpload[SortedIndex];
 
 					// We can have simple lights past SimpleLightsEnd if they are handled by MegaLights
 					if (!SortedLightInfo.LightSceneInfo)
 					{
-						check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && SortedLightInfo.SortKey.Fields.bHandledByMegaLights);
+						check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && SortedLightInfo.SortKey.Fields.bStochasticLighting);
 						continue;
 					}
 
@@ -1983,7 +2441,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 
 					FLightViewData& CurrentLightViewData = LightViewData[LightSceneId.GetIndex()];
 
-					if (LightSceneInfo->ShouldRenderLight(View))
+					if (LightSceneInfo->ShouldRenderLight(View, bIncludeOffscreenLights))
 					{
 						FLightRenderParameters LightParameters;
 						LightProxy->GetLightShaderParameters(LightParameters, LightShaderParameterFlags);
@@ -2083,11 +2541,14 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjectionOnOpaque");
 
+		FShadowMaskTexture ForwardShadowMask {ForwardScreenSpaceShadowMask.Target};
+		FShadowMaskTexture ForwardShadowMaskSubPixel {ForwardScreenSpaceShadowMaskSubPixel.Target};
+
 		// All shadows render with min blending
-		AddClearRenderTargetPass(GraphBuilder, ForwardScreenSpaceShadowMask.Target);
+		ForwardShadowMask.Clear(GraphBuilder);
 		if (bIsHairEnable)
 		{
-			AddClearRenderTargetPass(GraphBuilder, ForwardScreenSpaceShadowMaskSubPixel.Target);
+			ForwardShadowMaskSubPixel.Clear(GraphBuilder);
 		}
 
 		const bool bProjectingForForwardShading = true;
@@ -2108,8 +2569,8 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 				RenderShadowProjections(
 					GraphBuilder,
 					SceneTextures,
-					ForwardScreenSpaceShadowMask.Target,
-					ForwardScreenSpaceShadowMaskSubPixel.Target,
+					ForwardShadowMask,
+					ForwardShadowMaskSubPixel,
 					LightSceneInfo,
 					bProjectingForForwardShading);
 
@@ -2119,7 +2580,7 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 				}
 			}
 
-			RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ForwardScreenSpaceShadowMask.Target, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
+			RenderCapsuleDirectShadows(GraphBuilder, *LightSceneInfo, ForwardShadowMask, VisibleLightInfo.CapsuleShadowsToProject, bProjectingForForwardShading);
 
 			if (LightSceneInfo->GetDynamicShadowMapChannel() >= 0 && LightSceneInfo->GetDynamicShadowMapChannel() < 4)
 			{
@@ -2194,39 +2655,123 @@ class FDebugLightGridPS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FDebugLightGridPS, "/Engine/Private/LightGridInjection.usf", "DebugLightGridPS", SF_Pixel);
 
-FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture ScreenPassSceneColor, FScreenPassTexture SceneDepthTexture)
+class FDebugWorldLightGridCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDebugWorldLightGridCS);
+	SHADER_USE_PARAMETER_STRUCT(FDebugWorldLightGridCS, FGlobalShader);
+
+	static constexpr int32 ThreadGroupSize = 8;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+		SHADER_PARAMETER_TEXTURE(Texture2D, MiniFontTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
+		SHADER_PARAMETER(FScreenTransform, ScreenToPrimaryScreenPos)
+		SHADER_PARAMETER(FIntVector4, OutputViewRect)
+		SHADER_PARAMETER(uint32, MaxThreshold)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData) && WorldLightGrid::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return EShaderPermutationPrecacheRequest::NotPrecached;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+		OutEnvironment.SetDefine(TEXT("SHADER_DEBUG_WORLD_LIGHT_GRID_CS"), 1);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("LIGHT_LINK_STRIDE"), LightLinkStride);
+		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FDebugWorldLightGridCS, "/Engine/Private/LightGridInjection.usf", "DebugWorldLightGridCS", SF_Compute);
+
+FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture SceneColor, FScreenPassTexture SceneDepthTexture, FScreenPassRenderTarget OverrideOutput)
 {
 	checkf(ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()), TEXT("Must check ShouldVisualizeLightGrid(...) before calling AddVisualizeLightGridPass(...)."));
+	check(SceneColor.IsValid());
 
 	RDG_EVENT_SCOPE(GraphBuilder, "VisualizeLightGrid");
 
-	// Force ShaderPrint on.
-	ShaderPrint::SetEnabled(true);
+	FScreenPassTexture Output = SceneColor;
 
-	ShaderPrint::RequestSpaceForLines(128);
-	ShaderPrint::RequestSpaceForCharacters(128);
-
-	FDebugLightGridPS::FPermutationDomain PermutationVector;
-	TShaderMapRef<FDebugLightGridPS> PixelShader(View.ShaderMap, PermutationVector);
-	FDebugLightGridPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugLightGridPS::FParameters>();
-	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-	PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
-	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
-	PassParameters->DepthTexture = SceneDepthTexture.IsValid() ? SceneDepthTexture.Texture : GSystemTextures.GetMaxFP16Depth(GraphBuilder);
-	PassParameters->ScreenToPrimaryScreenPos = (
-		FScreenTransform::ChangeTextureBasisFromTo(ScreenPassSceneColor, FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+	FRDGTextureRef DepthTexture = SceneDepthTexture.IsValid() ? SceneDepthTexture.Texture : GSystemTextures.GetMaxFP16Depth(GraphBuilder);
+	const FScreenTransform ScreenToPrimaryScreenPos = (
+		FScreenTransform::ChangeTextureBasisFromTo(SceneColor, FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 		FScreenTransform::ChangeTextureBasisFromTo(SceneDepthTexture, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition));
-	PassParameters->MiniFontTexture = GetMiniFontTexture();
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenPassSceneColor.Texture, ERenderTargetLoadAction::ELoad);
-	PassParameters->DebugMode = GForwardLightGridDebug;
-	PassParameters->MaxThreshold = GForwardLightGridDebugMaxThreshold;
 
-	FRHIBlendState* PreMultipliedColorTransmittanceBlend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
+	if (WorldLightGrid::ShouldVisualize(View.GetShaderPlatform()))
+	{
+		// The compute shader reads and writes the scene color in place, which needs a UAV
+		FRDGTextureDesc VisualizeOutputDesc = SceneColor.Texture->Desc;
+		VisualizeOutputDesc.Flags |= TexCreate_UAV | TexCreate_RenderTargetable;
+		Output = FScreenPassTexture(GraphBuilder.CreateTexture(VisualizeOutputDesc, TEXT("VisualizeWorldLightGrid")), SceneColor.ViewRect);
 
-	FPixelShaderUtils::AddFullscreenPass<FDebugLightGridPS>(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("DebugLightGridCS"), PixelShader, PassParameters,
-		ScreenPassSceneColor.ViewRect, PreMultipliedColorTransmittanceBlend);
+		FRHICopyTextureInfo CopyInfo;
+		AddCopyTexturePass(GraphBuilder, SceneColor.Texture, Output.Texture, CopyInfo);
 
-	return MoveTemp(ScreenPassSceneColor);
+		FDebugWorldLightGridCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugWorldLightGridCS::FParameters>();
+		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		PassParameters->MiniFontTexture = GetMiniFontTexture();
+		PassParameters->DepthTexture = DepthTexture;
+		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(Output.Texture);
+		PassParameters->ScreenToPrimaryScreenPos = ScreenToPrimaryScreenPos;
+		PassParameters->OutputViewRect = FIntVector4(Output.ViewRect.Min.X, Output.ViewRect.Min.Y, Output.ViewRect.Max.X, Output.ViewRect.Max.Y);
+		PassParameters->MaxThreshold = GForwardLightGridDebugMaxThreshold;
+
+		TShaderMapRef<FDebugWorldLightGridCS> ComputeShader(View.ShaderMap);
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("DebugWorldLightGrid"),
+			ComputeShader,
+			PassParameters,
+			FComputeShaderUtils::GetGroupCount(Output.ViewRect.Size(), FDebugWorldLightGridCS::ThreadGroupSize));
+	}
+
+	if (GForwardLightGridDebug > 0)
+	{
+		// Force ShaderPrint on.
+		ShaderPrint::SetEnabled(true);
+
+		ShaderPrint::RequestSpaceForLines(128);
+		ShaderPrint::RequestSpaceForCharacters(128);
+
+		FDebugLightGridPS::FPermutationDomain PermutationVector;
+		TShaderMapRef<FDebugLightGridPS> PixelShader(View.ShaderMap, PermutationVector);
+		FDebugLightGridPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugLightGridPS::FParameters>();
+		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
+		PassParameters->DepthTexture = DepthTexture;
+		PassParameters->ScreenToPrimaryScreenPos = ScreenToPrimaryScreenPos;
+		PassParameters->MiniFontTexture = GetMiniFontTexture();
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ELoad);
+		PassParameters->DebugMode = GForwardLightGridDebug;
+		PassParameters->MaxThreshold = GForwardLightGridDebugMaxThreshold;
+
+		FRHIBlendState* PreMultipliedColorTransmittanceBlend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
+
+		FPixelShaderUtils::AddFullscreenPass<FDebugLightGridPS>(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("DebugLightGridCS"), PixelShader, PassParameters,
+			Output.ViewRect, PreMultipliedColorTransmittanceBlend);
+	}
+
+	if (OverrideOutput.IsValid())
+	{
+		AddDrawTexturePass(GraphBuilder, View, Output, OverrideOutput);
+		return OverrideOutput;
+	}
+
+	return MoveTemp(Output);
 }
 
 class FLightGridFeedbackStatusCS : public FGlobalShader

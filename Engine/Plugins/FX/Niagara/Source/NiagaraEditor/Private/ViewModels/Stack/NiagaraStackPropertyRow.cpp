@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackPropertyRow.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraNode.h"
 
@@ -25,6 +29,8 @@ void UNiagaraStackPropertyRow::Initialize(
 	FString InOwnerStackEditorDataKey,
 	UNiagaraNode* InOwningNiagaraNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackPropertyRow::Initialize, NiagaraChannel);
+
 	TSharedPtr<IPropertyHandle> PropertyHandle = InDetailTreeNode->CreatePropertyHandle();
 	FString RowStackEditorDataKey = FString::Printf(TEXT("%s-%s"), *InOwnerStackEditorDataKey, *InDetailTreeNode->GetNodeName().ToString());
 	Super::Initialize(InRequiredEntryData, InOwnerStackItemEditorDataKey, RowStackEditorDataKey);
@@ -205,12 +211,16 @@ void UNiagaraStackPropertyRow::Paste(const UNiagaraClipboardContent* ClipboardCo
 
 void UNiagaraStackPropertyRow::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackPropertyRow::FinalizeInternal, NiagaraChannel);
+
 	Super::FinalizeInternal();
 	DetailTreeNode.Reset();
 }
 
 void UNiagaraStackPropertyRow::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackPropertyRow::RefreshChildrenInternal, NiagaraChannel);
+
 	RefreshCustomization();
 	
 	TArray<TSharedRef<IDetailTreeNode>> AllNodeChildren;
@@ -267,6 +277,8 @@ void UNiagaraStackPropertyRow::RefreshChildrenInternal(const TArray<UNiagaraStac
 
 void UNiagaraStackPropertyRow::RefreshCustomization()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackPropertyRow::RefreshCustomization, NiagaraChannel);
+
 	if(PropertyCustomization.IsValid())
 	{
 		//PropertyCustomization->GenerateNameWidget(DetailTreeNode.ToSharedRef());

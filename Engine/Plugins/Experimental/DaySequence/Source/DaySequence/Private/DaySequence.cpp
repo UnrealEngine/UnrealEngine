@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DaySequence.h"
 #include "DaySequenceDirector.h"
@@ -34,6 +35,11 @@
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Tracks/MovieSceneTimeWarpTrack.h"
 #include "UObject/AssetRegistryTagsContext.h"
+
+#if WITH_EDITOR
+#include "DaySequenceActor.h"
+#include "UObject/Stack.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DaySequence)
 
@@ -495,9 +501,29 @@ FGuid UDaySequence::FindOrAddBinding(UObject* InObject)
 {
 	using namespace UE::MovieScene;
 
-	UObject* PlaybackContext = InObject ? InObject->GetWorld() : nullptr;
-	if (!InObject || !PlaybackContext)
+	UWorld* World = InObject ? InObject->GetWorld() : nullptr;
+	if (!InObject || !World)
 	{
+		return FGuid();
+	}
+
+	// Bindings resolve against an ADaySequenceActor, not the world, so use the one the editor would pick.
+	ADaySequenceActor* PlaybackContext = nullptr;
+	{
+		TArray<ADaySequenceActor*> DaySequenceActors;
+		ADaySequenceActor::FindDaySequenceActors(World, this, DaySequenceActors);
+		if (DaySequenceActors.Num() > 0)
+		{
+			PlaybackContext = DaySequenceActors[0];
+		}
+	}
+
+	if (!PlaybackContext)
+	{
+		const FString Message = FString::Printf(TEXT("Unable to possess object '%s' in Day Sequence '%s': no Day Sequence Actor was found in world '%s'. A Day Sequence Actor is required as the binding context."),
+			*InObject->GetName(), *GetName(), *World->GetName());
+		UE_LOGF(LogDaySequence, Error, "%ls", *Message);
+		FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
 		return FGuid();
 	}
 
@@ -611,7 +637,7 @@ FGuid UDaySequence::CreateSpawnable(UObject* ObjectToSpawn)
 			UMovieSceneSpawnTrack* NewSpawnTrack = MovieScene->AddTrack<UMovieSceneSpawnTrack>(NewGuid);
 			if (NewSpawnTrack)
 			{
-				NewSpawnTrack->AddSection(*NewSpawnTrack->CreateNewSection());
+				NewSpawnTrack->UMovieSceneTrack::AddSection(*NewSpawnTrack->CreateNewSection());
 			}
 			return NewGuid;
 		}

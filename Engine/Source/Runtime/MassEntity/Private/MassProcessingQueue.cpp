@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassProcessingQueue.h"
 #include "Algo/Compare.h"
 #include "Containers/BitArray.h"
 #include "Containers/Queue.h"
+#include "HAL/IConsoleManager.h"
 #include "MassProcessingTypes.h"
 #include "MassProcessor.h"
 #include "MassTypeManager.h"
@@ -12,6 +14,7 @@
 #include "MassProcessingContext.h"
 #include "Logging/MessageLog.h"
 #include "MassArchetypeData.h"
+#include "Misc/ScopeLock.h"
 #include "MassEntityQuery.h"
 
 #define LOCTEXT_NAMESPACE "MassProcessingQueue"
@@ -23,6 +26,17 @@ namespace UE::Mass::Tweakables
 {
 	// Defined in MassProcessingQueueTypes.cpp; startup-only (ECVF_ReadOnly).
 	extern bool bForceInlineProcessorExecution;
+
+	// These change how the async runner treats main thread critical path processors
+	bool bCriticalPathHighPriority = true;
+	bool bCriticalPathMainThreadOnly = false;
+
+	FAutoConsoleVariableRef ProcessingQueueCVars[] = {
+		{TEXT("mass.ProcessingQueue.CriticalPathHighPriority"), bCriticalPathHighPriority,
+			TEXT("When true, main-thread critical-path processors that run async are run at high priority.")},
+		{TEXT("mass.ProcessingQueue.CriticalPathMainThreadOnly"), bCriticalPathMainThreadOnly,
+			TEXT("When true, main-thread critical-path processors only run on the main thread even if they could run async. ")},
+	};
 }
 
 #if MASS_CONCURRENCY_STATS
@@ -30,15 +44,10 @@ namespace UE::Mass::Tweakables
 
 static std::atomic<int32> GActiveMassProcessorCount{0};
 static std::atomic<int32> GGlobalMassConcurrencyHWM{0};
-static std::atomic<int32> GActiveMassChunkCount{0};
-static std::atomic<int32> GGlobalMassChunkHWM{0};
 
 TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ActiveProcessors,  TEXT("Mass Active Processors"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ExecutionHWM,      TEXT("Mass Execution Concurrency HWM"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_GlobalHWM,         TEXT("Mass Global Concurrency HWM"));
-TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ActiveChunks,      TEXT("Mass Active Chunks"));
-TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ExecutionChunkHWM, TEXT("Mass Execution Chunk HWM"));
-TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_GlobalChunkHWM,    TEXT("Mass Global Chunk HWM"));
 #endif
 
 namespace UE::Mass
@@ -102,22 +111,29 @@ namespace UE::Mass
 
 	void FProcessingQueue::Execute(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification)
 	{
-		const bool bWasBlocking = bBlockMainThread;
-		bBlockMainThread = true;
-		Execute_GetEventRef(MoveTemp(ProcessingContext), OnDoneNotification, CurrentThread, OnPreCommandFlushNotification);
-		bBlockMainThread = bWasBlocking;
+		Execute_GetEventRef(MoveTemp(ProcessingContext), OnDoneNotification, CurrentThread, OnPreCommandFlushNotification, /*bBlockMainThread=*/true);
 	}
 
-	FGraphEventRef FProcessingQueue::Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification)
+	namespace Private
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass FProcessingQueue::Execute");
+		/**
+		 * The event a run-to-completion execution returns: valid, so callers keep the "work requested" path, and already complete,
+		 * so anything chained onto it resolves the moment the call returns. A no-op task dispatched to a worker would also be valid,
+		 * but it completes only once a worker wakes and runs it - long enough for a same-frame waiter to observe an unresolved event.
+		 */
+		FGraphEventRef MakeCompletedEvent()
+		{
+			FGraphEventRef CompletedEvent = FGraphEvent::CreateGraphEvent();
+			CompletedEvent->DispatchSubsequents();
+			return CompletedEvent;
+		}
+	}
 
-#if WITH_EDITOR
-		// The editor Mass environment relies on processing blocking the main thread to completion.
-		// The game-side default of bBlockMainThread=false is not safe here, so force it on in editor builds.
-		// Note: this also covers PIE since PIE runs in editor builds; that's an acceptable tradeoff for simplicity.
-		bBlockMainThread = true;
-#endif // WITH_EDITOR
+	FGraphEventRef FProcessingQueue::Execute_GetEventRef(FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread
+		, TFunction<void()> OnPreCommandFlushNotification, bool bBlockMainThread)
+	{
+		bMainThreadBlocking = bBlockMainThread;
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass FProcessingQueue::Execute");
 
 		if (bProcessorListDirty)
 		{
@@ -128,8 +144,10 @@ namespace UE::Mass
 		FMassEntityManager& EntityManager = ExecutionContext.GetEntityManagerChecked();
 
 		MainThreadProcessorCount = 0;
+		MainThreadCriticalProcessorCount = 0;
 		RemainingProcessorIndices.Reset();
 		RemainingMainThreadProcessorIndices.Reset();
+		RemainingMainThreadCriticalProcessorIndices.Reset();
 
 		int32 QueueIndex = 0;
 
@@ -142,6 +160,11 @@ namespace UE::Mass
 				MainThreadProcessorCount++;
 				RemainingMainThreadProcessorIndices.Add(QueueIndex++);
 			}
+			else if (QueuedProcessor.bIsMainThreadCritical)
+			{
+				MainThreadCriticalProcessorCount++;
+				RemainingMainThreadCriticalProcessorIndices.Add(QueueIndex++);
+			}
 			else
 			{
 				RemainingProcessorIndices.Add(QueueIndex++);
@@ -153,17 +176,16 @@ namespace UE::Mass
 		}
 
 		PendingMainThreadProcessorCount.store(MainThreadProcessorCount);
+		PendingMainThreadCriticalProcessorCount.store(MainThreadCriticalProcessorCount);
 		PendingProcessorCount.store(ProcessorQueue.Num());
 		CompletedProcessorCount.store(0);
 #if MASS_CONCURRENCY_STATS
 		ActiveProcessorCount.store(0, std::memory_order_relaxed);
 		ExecutionConcurrencyHWM.store(0, std::memory_order_relaxed);
-		ActiveChunkCount.store(0, std::memory_order_relaxed);
-		ExecutionChunkHWM.store(0, std::memory_order_relaxed);
 #endif
 
 #if MASS_DO_PARALLEL
-		if (bBlockMainThread)
+		if (bMainThreadBlocking)
 		{
 			{
 				FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager.NewProcessingScope();
@@ -196,14 +218,7 @@ namespace UE::Mass
 			}
 
 			FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
-			FGraphEventRef DummyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-				[]()
-				{
-					// Return a dummy event that is valid so the phase manager
-					// doesn't take the bWorkRequested=false path.
-				});
-
-			return DummyEvent;
+			return Private::MakeCompletedEvent();
 		}
 		else
 		{
@@ -269,14 +284,7 @@ namespace UE::Mass
 		}
 
 		FinalizeAsyncCleanup(ExecutionContext, OnDoneNotification, OnPreCommandFlushNotification);
-		FGraphEventRef DummyEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(
-			[]()
-			{
-				// Return a dummy event that is valid so the phase manager
-				// doesn't take the bWorkRequested=false path.
-			});
-
-		return DummyEvent;
+		return Private::MakeCompletedEvent();
 #endif
 	}
 
@@ -405,6 +413,10 @@ namespace UE::Mass
 				{
 					--PendingMainThreadProcessorCount;
 				}
+				else if (QueuedProcessor.bIsMainThreadCritical)
+				{
+					--PendingMainThreadCriticalProcessorCount;
+				}
 				// Ordering doesn't matter as this won't affect explicit ordering dependencies
 				InOutRemainingIndices.RemoveSingleSwap(QueueIndex, EAllowShrinking::No);
 				return &QueuedProcessor;
@@ -413,62 +425,13 @@ namespace UE::Mass
 		return nullptr;
 	}
 
-	void FActiveChunkTracker::OnSlotExhausted()
+	FQueuedProcessor* FProcessingQueue::GetNextReadySharedProcessor(TArray<int32>& InOutRemainingIndices)
 	{
-		static std::atomic<bool> bHasWarned{false};
-		if (!bHasWarned.exchange(true, std::memory_order_relaxed))
-		{
-			UE_LOG(LogMass, Warning,
-				TEXT("FActiveChunkTracker capacity (%d active chunks) reached. Caller will retry. ")
-				TEXT("If hit regularly, raise via *.Build.cs file."),
-				MaxActiveChunks);
-		}
-	}
-
-	bool FProcessingQueue::TryActivateChunk(FQueuedChunk& InChunk, int32 DirectChunkContentionIndex)
-	{
-		// Calculated from "ProcessChunksBefore" or "ProcessChunksAfter"
-		if (InChunk.RemainingDependencyCount > 0)
-		{
-			return false; 
-		}
-
-		const bool bActive = ActiveChunkContentionTracker.TryAcquireAccess(InChunk, DirectChunkContentionIndex);
-#if MASS_CONCURRENCY_STATS
-		if (bActive)
-		{
-			const int32 QueueActive = ++ActiveChunkCount;
-			const int32 GlobalActive = ++GActiveMassChunkCount;
-			TRACE_COUNTER_SET(MassProcessing_ActiveChunks, GlobalActive);
-
-			{
-				int32 Prev = ExecutionChunkHWM.load(std::memory_order_relaxed);
-				while (QueueActive > Prev && !ExecutionChunkHWM.compare_exchange_weak(Prev, QueueActive, std::memory_order_relaxed)) {}
-			}
-			TRACE_COUNTER_SET(MassProcessing_ExecutionChunkHWM, ExecutionChunkHWM.load(std::memory_order_relaxed));
-
-			{
-				int32 Prev = GGlobalMassChunkHWM.load(std::memory_order_relaxed);
-				while (QueueActive > Prev && !GGlobalMassChunkHWM.compare_exchange_weak(Prev, QueueActive, std::memory_order_relaxed)) {}
-			}
-			TRACE_COUNTER_SET(MassProcessing_GlobalChunkHWM, GGlobalMassChunkHWM.load(std::memory_order_relaxed));
-		}
-#endif
-		return bActive;
-	}
-
-	void FProcessingQueue::DeactivateChunk(FQueuedChunk& InChunk)
-	{
-		// Bump the change tracker so ProcessChunks waiters keyed on chunk contention see the
-		// release immediately, rather than waiting for the chunk worker lambda to return and
-		// bump via its outer FChangeScope.
-		FChangeScope ReleaseScope(QueueChangeTracker);
-		ActiveChunkContentionTracker.ReleaseAccess(InChunk, InChunk.QueryInfo->ChunkContentionIndex);
-#if MASS_CONCURRENCY_STATS
-		--ActiveChunkCount;
-		const int32 GlobalActive = --GActiveMassChunkCount;
-		TRACE_COUNTER_SET(MassProcessing_ActiveChunks, GlobalActive);
-#endif
+		// The critical-path and async lists are claimed from by both runners, so the scan-and-remove has to be
+		// serialized. The lock nests outside FActiveContentionTracker's, never the other way around, and nothing
+		// under it blocks: TryActivate either succeeds or reports contention immediately.
+		FScopeLock Lock(&SharedIndicesCriticalSection);
+		return GetNextReadyProcessor(InOutRemainingIndices);
 	}
 
 	void FProcessingQueue::ProcessorFinished(FQueuedProcessor& CompletedProcessor)
@@ -510,6 +473,11 @@ namespace UE::Mass
 		}
 		else
 		{
+			const LowLevelTasks::ETaskPriority Priority = AssignedProcessor && AssignedProcessor->bIsMainThreadCritical
+				&& UE::Mass::Tweakables::bCriticalPathHighPriority
+				? LowLevelTasks::ETaskPriority::High
+				: LowLevelTasks::ETaskPriority::Normal;
+
 			UE::Tasks::FTask WorkerTask = UE::Tasks::Launch(TEXT("Mass Processor Worker Task"),
 				[this, &ExecutionContext, AssignedProcessor]()
 				{
@@ -521,7 +489,7 @@ namespace UE::Mass
 						ProcessorWorker.ExecuteProcessor();
 					}
 				},
-				LowLevelTasks::ETaskPriority::Normal);
+				Priority);
 
 			// Nest the worker under the currently-executing task
 			UE::Tasks::AddNested(WorkerTask);
@@ -530,9 +498,8 @@ namespace UE::Mass
 
 	void FProcessingQueue::MakeChunkWorker(FQueuedChunk* AssignedChunk, bool bInline)
 	{
-		// No outer FChangeScope on QueueChangeTracker is needed here: ChunkDone's call to
-		// DeactivateChunk self-announces, and ChunksRemaining is signalled via Task.Wait, not the
-		// change tracker.
+		// ChunkDone releases the chunk's contention colors under its own FChangeScope, and ChunksRemaining is
+		// signalled via Task.Wait, so no outer FChangeScope is needed around the dispatch here.
 		if (bInline)
 		{
 			FChunkWorker ChunkWorker(*this, AssignedChunk, bInline);
@@ -591,40 +558,94 @@ namespace UE::Mass
 
 	void FProcessingQueue::RunMainThread(FMassExecutionContext& ExecutionContext)
 	{
-		int32 CountRemaining = 0;
+#if MASS_DO_PARALLEL
 		FChangeListener ChangeListener(QueueChangeTracker);
+		for (;;)
+		{
+			// Main-thread processors first: no other runner can take them.
+			if (FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingMainThreadProcessorIndices))
+			{
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
+				continue;
+			}
+
+			// Nothing main-thread-ready, but whatever is left on the main-thread list is gated on the critical
+			// path, so advance that here instead of waiting for a worker to get to it. The critical set is
+			// closed under "depends on", so these never wait on a purely-async processor.
+			if (FQueuedProcessor* QueuedProcessor = GetNextReadySharedProcessor(RemainingMainThreadCriticalProcessorIndices))
+			{
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
+				continue;
+			}
+
+			// Test the claimed counts, not "nothing came back": both lists can come up empty-handed while their
+			// processors are merely contending with something already running elsewhere.
+			const bool bMainThreadWorkRemaining = PendingMainThreadProcessorCount.load() > 0
+				|| PendingMainThreadCriticalProcessorCount.load() > 0;
+
+			if (!bMainThreadWorkRemaining && !bMainThreadBlocking)
+			{
+				// Every main-thread processor has run (they're claimed and executed inline right here) and the
+				// critical path is exhausted, which is everything the caller waits on. The async runner owns the
+				// rest, so return rather than spin.
+				return;
+			}
+
+			// Either the caller is blocked on the whole queue anyway, or the main thread's own work is
+			// contention-stalled. Both cases are better served running an async processor than spinning: the
+			// stall clears when the contending processor finishes, and that happens sooner with more throughput.
+			if (FQueuedProcessor* QueuedProcessor = GetNextReadySharedProcessor(RemainingProcessorIndices))
+			{
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
+				continue;
+			}
+
+			if (!bMainThreadWorkRemaining && PendingProcessorCount.load() == 0)
+			{
+				// Blocking, and every processor in the queue is claimed. The ones still executing are waited on
+				// by the caller through the async runner.
+				return;
+			}
+
+			// Nothing claimable anywhere - everything left contends with something running. No work to steal,
+			// so wait for a completion to change that.
+			ChangeListener.WaitForChange();
+		}
+#else
+		// In non-parallel builds every processor is on the main-thread list, so drain it until the queue is empty.
+		int32 CountRemaining = 0;
 		do
 		{
-			FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingMainThreadProcessorIndices);
-			if (QueuedProcessor)
+			if (FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingMainThreadProcessorIndices))
 			{
-				MakeProcessorWorker(ExecutionContext, QueuedProcessor, true);
+				MakeProcessorWorker(ExecutionContext, QueuedProcessor, /*bInLine=*/true);
 			}
-#if MASS_DO_PARALLEL
-			CountRemaining = PendingMainThreadProcessorCount.load();
-
-			if (QueuedProcessor == nullptr && CountRemaining > 0)
-			{
-				// There's still game-thread work remaining, but it's blocked on async processors
-				// Wait for queue changes to avoid hogging resources
-				ChangeListener.WaitForChange();
-			}
-#else
-			// In non-parallel builds all processors run on the main thread, so count everything
 			CountRemaining = PendingProcessorCount.load();
-#endif
 		} while (CountRemaining > 0);
+#endif
 	}
 
 	void FProcessingQueue::Run(FMassExecutionContext& ExecutionContext)
 	{
+		// Sampled once so a mid-run toggle can't flip which runner owns the critical path partway through.
+		// Leaving the list alone is all it takes: the main-thread runner drains the list itself.
+		const bool bClaimCriticalPath = !UE::Mass::Tweakables::bCriticalPathMainThreadOnly;
+
 		FChangeListener ChangeListener(QueueChangeTracker);
 		for (;;)
 		{
 			// Dispatch all currently ready processors
 			while (PendingProcessorCount.load() > 0)
 			{
-				FQueuedProcessor* QueuedProcessor = GetNextReadyProcessor(RemainingProcessorIndices);
+				// Critical-path processors first: the main thread can't finish until they do, so they gate the
+				// whole queue's completion in a way the rest of the async work doesn't.
+				FQueuedProcessor* QueuedProcessor = bClaimCriticalPath
+					? GetNextReadySharedProcessor(RemainingMainThreadCriticalProcessorIndices)
+					: nullptr;
+				if (!QueuedProcessor)
+				{
+					QueuedProcessor = GetNextReadySharedProcessor(RemainingProcessorIndices);
+				}
 				if (!QueuedProcessor)
 				{
 					break;
@@ -735,7 +756,7 @@ namespace UE::Mass
 		for (int32 ProcessorIndex = 0; ProcessorIndex < ProcessorQueue.Num(); ++ProcessorIndex)
 		{
 			UMassProcessor* const Processor = ProcessorQueue[ProcessorIndex].Processor;
-			
+
 			const FMassProcessorExecutionOrder& Order = Processor->GetExecutionOrder();
 			for (const FName& BeforeName : Order.ExecuteBefore)
 			{
@@ -767,6 +788,66 @@ namespace UE::Mass
 				ProcessorQueue[i].GraphDepth = ComputeGraphDepthRecursive(i, BestDepth);
 			}
 		}
+	}
+
+	void FProcessingQueue::IdentifyMainThreadCriticalProcessors()
+	{
+		// Without MASS_DO_PARALLEL every processor runs on the main thread anyway, so none is singled out as
+		// critical and the flag stays false for the whole queue.
+		for (FQueuedProcessor& QueuedProcessor : ProcessorQueue)
+		{
+			QueuedProcessor.bIsMainThreadCritical = false;
+		}
+
+#if MASS_DO_PARALLEL
+		// A processor that doesn't require the main thread is still on the main thread's critical path when a
+		// main-thread processor depends on it, directly or transitively: the main-thread runner can't complete
+		// until it does. Walking the dependency edges backwards from every main-thread processor marks exactly
+		// that ancestor set, which is closed under "depends on" - an ancestor of a critical processor is an
+		// ancestor of the same main-thread processor - so a critical processor never waits on a purely-async
+		// one, and the main-thread runner draining this list alone can always make progress.
+		const int32 ProcessorCount = ProcessorQueue.Num();
+
+		// DependentProcessorIndices points forwards ("runs after me"), so build the reverse edges once.
+		TArray<TArray<int32>> PrerequisiteIndices;
+		PrerequisiteIndices.SetNum(ProcessorCount);
+
+		TArray<int32> Stack;
+		Stack.Reserve(ProcessorCount);
+
+		int32 ProcessorIndex = 0;
+		for (const FQueuedProcessor& QueuedProcessor : ProcessorQueue)
+		{
+			for (int32 DependentIndex : QueuedProcessor.DependentProcessorIndices)
+			{
+				PrerequisiteIndices[DependentIndex].Add(ProcessorIndex);
+			}
+
+			if (QueuedProcessor.bRequiresGameThread)
+			{
+				Stack.Add(ProcessorIndex);
+			}
+
+			++ProcessorIndex;
+		}
+
+		while (Stack.Num() > 0)
+		{
+			const int32 CurrentIndex = Stack.Pop(EAllowShrinking::No);
+			for (int32 PrerequisiteIndex : PrerequisiteIndices[CurrentIndex])
+			{
+				FQueuedProcessor& Prerequisite = ProcessorQueue[PrerequisiteIndex];
+				// Main-thread processors are tracked in their own list and were all seeded above, and an
+				// already-marked one has had its own ancestors walked, so neither needs visiting again.
+				if (Prerequisite.bRequiresGameThread || Prerequisite.bIsMainThreadCritical)
+				{
+					continue;
+				}
+				Prerequisite.bIsMainThreadCritical = true;
+				Stack.Add(PrerequisiteIndex);
+			}
+		}
+#endif // MASS_DO_PARALLEL
 	}
 
 	bool FProcessingQueue::CheckForValidDependencies()
@@ -818,6 +899,7 @@ namespace UE::Mass
 		int32 DirectContendersCount = 0;
 		ProcessorQueue.Reset(ProcessorCount);
 		RemainingProcessorIndices.Reserve(ProcessorCount);
+		RemainingMainThreadCriticalProcessorIndices.Reserve(ProcessorCount);
 
 		for (UMassProcessor* Processor : Processors.GetProcessorsView())
 		{
@@ -834,12 +916,16 @@ namespace UE::Mass
 
 		InitializeExplicitDependencies();
 
+		// Needs the dependency edges from InitializeExplicitDependencies and the thread requirements from
+		// InitThreadRequirement above.
+		IdentifyMainThreadCriticalProcessors();
 
 		ContentionMatrix.Init(GlobalContendersCount);
 		ActiveContentionTracker.Init();
 
+		// ChunkContentionMatrix holds the direct-chunk conflict graph; consumed by AssignContentionColors
+		// below to build the per-query color masks.
 		ChunkContentionMatrix.Init(DirectContendersCount);
-		ActiveChunkContentionTracker.Init(ChunkContentionMatrix);
 
 		for (int32 ProcessorIndexA = 0; ProcessorIndexA < ProcessorCount - 1; ++ProcessorIndexA)
 		{
@@ -865,7 +951,7 @@ namespace UE::Mass
 					for (int32 QueryIndexB = 0; QueryIndexB < QueuedProcessorB.QueryCount; ++QueryIndexB)
 					{
 						// init mutual cross-chunk contention for each query owned by ProcessorB vs each query owned by ProcessorA
-						// "cross-chunk contention" means there's contention even if the chunks are different (indirect access, subsytems, etc)
+						// "cross-chunk contention" means there's contention even if the chunks are different (indirect access, subsystems, etc)
 						QueuedProcessorA.InitCrossChunkWriteContention(ContentionMatrix, QueryIndexA, QueuedProcessorB, QueryIndexB);
 
 						// init mutual chunk contention for each query owned by ProcessorB vs each query owned by ProcessorA
@@ -875,6 +961,272 @@ namespace UE::Mass
 				}
 			}
 		}
+
+		// Precompute whether each query has any global (cross-chunk) contender. A query with none can skip
+		// the ChunkGlobalContentionIndex reservation entirely at execution time (it would never block or be
+		// blocked), saving a reserve/release pair per query.
+		for (FQueuedProcessor& QueuedProcessor : ProcessorQueue)
+		{
+			for (FQueryInfo& QueryInfo : QueuedProcessor.QueryInfos)
+			{
+				QueryInfo.bHasGlobalChunkContenders =
+					QueryInfo.ChunkGlobalContentionIndex != INDEX_NONE
+					&& !ContentionMatrix.IsRowEmpty(QueryInfo.ChunkGlobalContentionIndex);
+			}
+		}
+
+		// Turn the direct-chunk contention graph into per-query 64-bit "color" masks for O(1) per-chunk
+		// contention resolution at execution time.
+		AssignContentionColors();
+	}
+
+	void FProcessingQueue::AssignContentionColors()
+	{
+		// Build per-query color masks such that two queries' masks intersect iff they could concurrently
+		// conflict on a shared chunk (so a conflicting query, sharing >=1 bit, can detect another query active
+		// on the same chunk and defer). Method: cover the conflict graph's edges with cliques; each clique gets
+		// one color bit, OR'd into every member query's mask. Non-adjacent queries never share a clique ->
+		// disjoint masks -> no false contention. Computed once per pipeline build.
+		//
+		// The adjacency is direct-chunk contention (ChunkContentionMatrix) MINUS every pair that provably
+		// cannot be in the chunk-processing phase at the same time. Those pairs never need a shared color, and
+		// pruning them is what keeps the color count within the 64-bit budget (see Contends below).
+		const int32 NumQueries = ChunkContentionMatrix.GetSize();
+
+		// Dense query id -> FQueryInfo* and -> owning processor index; clear any prior masks.
+		TArray<FQueryInfo*> Queries;
+		Queries.Init(nullptr, NumQueries);
+		TArray<int32> QueryProcessorIndex;
+		QueryProcessorIndex.Init(INDEX_NONE, NumQueries);
+		for (int32 ProcessorIndex = 0; ProcessorIndex < ProcessorQueue.Num(); ++ProcessorIndex)
+		{
+			for (FQueryInfo& QueryInfo : ProcessorQueue[ProcessorIndex].QueryInfos)
+			{
+				QueryInfo.ContentionColorMask = 0;
+				// InitQueue assigns every query a dense index (DirectContendersCount++), so INDEX_NONE here means
+				// a query slipped through unassigned. Mask 0 doubles as the legitimate "contends with nobody"
+				// value, so an unassigned index would silently skip all gating (== data race) rather than fail
+				// loudly - assert instead.
+				checkSlow(QueryInfo.ChunkContentionIndex != INDEX_NONE);
+				if (Queries.IsValidIndex(QueryInfo.ChunkContentionIndex))
+				{
+					Queries[QueryInfo.ChunkContentionIndex] = &QueryInfo;
+					QueryProcessorIndex[QueryInfo.ChunkContentionIndex] = ProcessorIndex;
+				}
+			}
+		}
+
+		if (NumQueries == 0)
+		{
+			return;
+		}
+
+		// Transitive reachability over the explicit processor-ordering DAG (edge: a processor -> each of its
+		// DependentProcessorIndices, i.e. processors that must run after it). If one processor is reachable
+		// from the other, the two run in separate ordering phases and never overlap.
+		const int32 ProcessorCount = ProcessorQueue.Num();
+		const int32 ProcWordsPerRow = FMath::Max(1, (ProcessorCount + 63) / 64);
+		TArray<uint64> ProcReachable; // ProcReachable[P] = set of processors that must run after P
+		ProcReachable.SetNumZeroed(ProcessorCount * ProcWordsPerRow);
+		auto MarkReachable = [&](int32 ProcessorIndexA, int32 ProcessorIndexB)
+		{
+			ProcReachable[ProcessorIndexA * ProcWordsPerRow + (ProcessorIndexB >> 6)] |= (uint64(1) << (ProcessorIndexB & 63));
+		};
+		auto IsReachable = [&](int32 ProcessorIndexA, int32 ProcessorIndexB) -> bool
+		{
+			return (ProcReachable[ProcessorIndexA * ProcWordsPerRow + (ProcessorIndexB >> 6)] & (uint64(1) << (ProcessorIndexB & 63))) != 0;
+		};
+		{
+			TArray<int32> Stack;
+			for (int32 Root = 0; Root < ProcessorCount; ++Root)
+			{
+				Stack.Reset();
+				Stack.Add(Root);
+				while (Stack.Num() > 0)
+				{
+					const int32 Current = Stack.Pop(EAllowShrinking::No);
+					for (int32 Dependent : ProcessorQueue[Current].DependentProcessorIndices)
+					{
+						if (ProcessorQueue.IsValidIndex(Dependent) && !IsReachable(Root, Dependent))
+						{
+							MarkReachable(Root, Dependent);
+							Stack.Add(Dependent);
+						}
+					}
+				}
+			}
+		}
+
+		// Two queries need a shared color only if they have direct-chunk contention AND could actually be
+		// processing chunks at the same time. Drop the edge when they provably cannot run concurrently:
+		//  - same processor (a processor runs its queries sequentially), or
+		//  - one processor is ordered before the other in the dependency DAG (at any distance), or
+		//  - their chunk-processing reservations (ChunkGlobalContentionIndex) are globally mutually exclusive,
+		//    so the scheduler never lets both into the chunk-processing phase at once.
+		// Each is a proof that the pair never co-processes a chunk, so dropping the edge cannot cause a race.
+		auto Contends = [&](int32 QueryIndexA, int32 QueryIndexB) -> bool
+		{
+			if (!ChunkContentionMatrix.Test(QueryIndexA, QueryIndexB))
+			{
+				return false;
+			}
+			const int32 ProcA = QueryProcessorIndex[QueryIndexA];
+			const int32 ProcB = QueryProcessorIndex[QueryIndexB];
+			if (ProcA != INDEX_NONE && ProcB != INDEX_NONE)
+			{
+				// Dropping the edge for a DAG-ordered pair is load-bearing for correctness, and safe only
+				// because a prerequisite's chunk work is fully drained before any dependent is unblocked:
+				// ProcessChunks does DispatchedChunkTasks.Wait() + Reset(), and ProcessorFinished (the only
+				// place a dependent goes Ready) runs after that. If a dependent were ever unblocked before the
+				// prerequisite's chunk workers finished, the two could co-process a shared chunk with disjoint
+				// masks (missed contention = data race), so keep that ordering intact if you touch it.
+				if (ProcA == ProcB || IsReachable(ProcA, ProcB) || IsReachable(ProcB, ProcA))
+				{
+					return false;
+				}
+			}
+			const FQueryInfo* QueryA = Queries[QueryIndexA];
+			const FQueryInfo* QueryB = Queries[QueryIndexB];
+			if (QueryA && QueryB
+				&& QueryA->ChunkGlobalContentionIndex != INDEX_NONE
+				&& QueryB->ChunkGlobalContentionIndex != INDEX_NONE
+				&& ContentionMatrix.Test(QueryA->ChunkGlobalContentionIndex, QueryB->ChunkGlobalContentionIndex))
+			{
+				return false;
+			}
+			return true;
+		};
+
+		// Covered-edge bitset (lower triangle stored symmetrically via helper).
+		const int32 WordsPerRow = (NumQueries + 63) / 64;
+		TArray<uint64> Covered;
+		Covered.SetNumZeroed(NumQueries * WordsPerRow);
+		auto IsCovered = [&](int32 IndexA, int32 IndexB) -> bool
+		{
+			return (Covered[IndexA * WordsPerRow + (IndexB >> 6)] & (uint64(1) << (IndexB & 63))) != 0;
+		};
+		auto MarkCovered = [&](int32 IndexA, int32 IndexB)
+		{
+			Covered[IndexA * WordsPerRow + (IndexB >> 6)] |= (uint64(1) << (IndexB & 63));
+			Covered[IndexB * WordsPerRow + (IndexA >> 6)] |= (uint64(1) << (IndexA & 63));
+		};
+
+		TArray<uint64> ColorMasks;
+		ColorMasks.SetNumZeroed(NumQueries);
+		TArray<int32> ColorMemberCount; // per color bit: how many queries carry it (overflow load-balancing)
+		int32 ColorsRequested = 0;
+
+		auto AssignColorToClique = [&](const TArray<int32>& Clique)
+		{
+			const int32 Requested = ColorsRequested++;
+			int32 Bit;
+			if (Requested < 64)
+			{
+				Bit = Requested;
+				ColorMemberCount.Add(0);
+			}
+			else
+			{
+				// Out of bits: reuse the least-loaded existing color. Correctness-preserving (only adds
+				// conservative false contention between unrelated queries that now share this bit).
+				Bit = 0;
+				for (int32 Candidate = 1; Candidate < 64; ++Candidate)
+				{
+					if (ColorMemberCount[Candidate] < ColorMemberCount[Bit])
+					{
+						Bit = Candidate;
+					}
+				}
+			}
+			const uint64 ColorBit = uint64(1) << Bit;
+			for (int32 Member : Clique)
+			{
+				ColorMasks[Member] |= ColorBit;
+			}
+			ColorMemberCount[Bit] += Clique.Num();
+		};
+
+		TArray<int32> Clique;
+		for (int32 IndexA = 0; IndexA < NumQueries; ++IndexA)
+		{
+			// Skip queries with no direct-chunk contender at all: their row is empty, so Contends(A, *) is
+			// always false and the inner scan below would do no work. Most queries fall here (the contending
+			// subset is small), so this collapses the effective problem size to the queries that actually
+			// contend. Output-identical: an isolated query keeps its cleared mask 0 via the final write-back.
+			if (ChunkContentionMatrix.IsRowEmpty(IndexA))
+			{
+				continue;
+			}
+			for (int32 IndexB = IndexA + 1; IndexB < NumQueries; ++IndexB)
+			{
+				if (!Contends(IndexA, IndexB) || IsCovered(IndexA, IndexB))
+				{
+					continue;
+				}
+
+				// Greedily grow a maximal clique that contains edge (A,B).
+				Clique.Reset();
+				Clique.Add(IndexA);
+				Clique.Add(IndexB);
+				for (int32 IndexV = 0; IndexV < NumQueries; ++IndexV)
+				{
+					if (IndexV == IndexA || IndexV == IndexB)
+					{
+						continue;
+					}
+					bool bAdjacentToAll = true;
+					for (int32 Member : Clique)
+					{
+						if (!Contends(IndexV, Member))
+						{
+							bAdjacentToAll = false;
+							break;
+						}
+					}
+					if (bAdjacentToAll)
+					{
+						Clique.Add(IndexV);
+					}
+				}
+
+				AssignColorToClique(Clique);
+				for (int32 IndexI = 0; IndexI < Clique.Num(); ++IndexI)
+				{
+					for (int32 IndexJ = IndexI + 1; IndexJ < Clique.Num(); ++IndexJ)
+					{
+						MarkCovered(Clique[IndexI], Clique[IndexJ]);
+					}
+				}
+			}
+		}
+
+		for (int32 QueryId = 0; QueryId < NumQueries; ++QueryId)
+		{
+			if (Queries[QueryId])
+			{
+				Queries[QueryId]->ContentionColorMask = ColorMasks[QueryId];
+			}
+		}
+
+		if (ColorsRequested > 64)
+		{
+			// Overflowing the 64-color budget silently degrades scheduling (non-conflicting queries falsely
+			// serialize on shared chunks), so report it even in shipping. This runs only on queue build, not
+			// per frame, and log-once keeps it from ever becoming spam.
+			static bool bLoggedColorOverflow = false;
+			if (!bLoggedColorOverflow)
+			{
+				bLoggedColorOverflow = true;
+				UE_LOG(LogMass, Warning,
+					TEXT("Mass ProcessingQueue: direct-chunk contention needed %d color groups (> 64 bit budget); merged conservatively, so some non-conflicting queries will falsely serialize on shared chunks."),
+					ColorsRequested);
+			}
+		}
+#if !UE_BUILD_SHIPPING
+		UE_CLOG(ColorsRequested <= 64, LogMass, Verbose,
+			TEXT("Mass ProcessingQueue: %d queries resolved to %d direct-chunk contention color groups."),
+			NumQueries, ColorsRequested);
+#endif
 	}
 } // namespace UE::Mass
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once 
@@ -38,6 +39,8 @@ public:
 	TSharedPtr< FUICommandInfo > ViewportConfig_FourPanesBottom;
 	TSharedPtr< FUICommandInfo > ViewportConfig_FourPanes2x2;
 
+	/** Toggles maximize/restore for the current viewport configuration */
+	TSharedPtr<FUICommandInfo> ViewportConfig_ToggleMaximize;
 
 	/** Changes the viewport to perspective view */
 	TSharedPtr< FUICommandInfo > Perspective;

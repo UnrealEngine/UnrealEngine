@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IO/HttpIoDispatcher.h"
 
 #include "Containers/AnsiString.h"
+#include "HAL/CriticalSection.h"
 #include "IO/IoChunkId.h"
+#include "IO/IoDispatcherPrioritizer.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 
 DEFINE_LOG_CATEGORY(LogHttpIoDispatcher);
@@ -15,47 +19,17 @@ namespace UE
 TSharedPtr<IHttpIoDispatcher> GHttpIoDispatcher;
 const FIoHttpOptions FIoHttpOptions::Default = FIoHttpOptions();
 
-////////////////////////////////////////////////////////////////////////////////
-#if UE_HTTP_METADATA_ENABLED
-struct FIoHttpMetadata::FMetadata
-{
-	FIoChunkId ChunkId = FIoChunkId::InvalidChunkId;
-};
-#endif
-
-////////////////////////////////////////////////////////////////////////////////
-FIoHttpMetadata::FIoHttpMetadata()
-#if UE_HTTP_METADATA_ENABLED
-	: Metadata(MakeShared<FMetadata>())
-#endif
-{
-}
-
-FIoHttpMetadata::FIoHttpMetadata(const FIoChunkId& ChunkId)
-	: FIoHttpMetadata()
-{
-	SetChunkId(ChunkId);
-}
-
-FIoHttpMetadata::~FIoHttpMetadata()
-{
-}
-
-const FIoChunkId& FIoHttpMetadata::GetChunkId() const
-{
-#if UE_HTTP_METADATA_ENABLED
-	return Metadata->ChunkId;
-#else
-	return FIoChunkId::InvalidChunkId;
-#endif
-}
-
-void FIoHttpMetadata::SetChunkId(const FIoChunkId& ChunkId)
-{
-#if UE_HTTP_METADATA_ENABLED
-	Metadata->ChunkId = ChunkId;
-#endif
-}
+// Prioritizer is held on the facade (not on the IHttpIoDispatcher instance)
+// so callers can register before the dispatcher initializes — see
+// SetPrioritizer doc comment. TSharedPtr storage with a critical section
+// gives us:
+//   * Thread-safe load/store (the lock guards the TSharedPtr fields)
+//   * Read-side lifetime extension (Get returns a copy, ref count++)
+//   * No use-after-free if the registering plugin shuts down while the HTTP
+//     backend is mid-GetPriority — the in-flight caller's TSharedPtr keeps
+//     the instance alive until they're done.
+static FCriticalSection							GHttpPrioritizerLock;
+static TSharedPtr<IIoDispatcherPrioritizer>		GHttpPrioritizer;
 
 ////////////////////////////////////////////////////////////////////////////////
 FIoHttpHeaders& FIoHttpHeaders::Add(FAnsiString&& HeaderName, FAnsiString&& HeaderValue)
@@ -365,6 +339,18 @@ FHttpIoDispatcher::FHostGroupRegistered& FHttpIoDispatcher::OnHostGroupRegistere
 {
 	check(GHttpIoDispatcher.IsValid());
 	return GHttpIoDispatcher->OnHostGroupRegistered();
+}
+
+void FHttpIoDispatcher::SetPrioritizer(TSharedPtr<IIoDispatcherPrioritizer> InPrioritizer)
+{
+	FScopeLock Lock(&GHttpPrioritizerLock);
+	GHttpPrioritizer = MoveTemp(InPrioritizer);
+}
+
+TSharedPtr<IIoDispatcherPrioritizer> FHttpIoDispatcher::GetPrioritizer()
+{
+	FScopeLock Lock(&GHttpPrioritizerLock);
+	return GHttpPrioritizer;
 }
 
 } // namespace UE

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -39,6 +40,7 @@ public:
 
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
+	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
 
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
@@ -62,6 +64,13 @@ public:
 
 	virtual int32 GetLOD() const override
 	{
+		// GPU instance LOD path: all per-LOD vertex factories are live, render thread derives the LOD.
+		// Otherwise only the LOD picked by UpdateLODStatus has its vertex factory built — we must
+		// return that index or the renderer dereferences a null VF and crashes.
+		if (bUseGpuLodSelection && SkeletalMeshRenderData)
+		{
+			return FMath::Max3<int32>(WorkingMinDesiredLODLevel, MinLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
+		}
 		return DynamicData ? DynamicData->LODIndex : 0;
 	}
 
@@ -89,10 +98,11 @@ protected:
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
 		int32 LODIndex;
 		bool bStaticRayTracingGeometryInitialized = false;
+		bool bRenderShadowStatic = false;
 
 		FLOD(FSkeletalMeshRenderData* InRenderData, int32 InLOD, ERHIFeatureLevel::Type InFeatureLevel);
 
-		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType Type, EBoneTransformStorageMode InBoneTransformStorageMode);
+		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType Type, EBoneTransformStorageMode InBoneTransformStorageMode, bool bInRenderShadowStatic);
 		void ReleaseResources();
 
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)

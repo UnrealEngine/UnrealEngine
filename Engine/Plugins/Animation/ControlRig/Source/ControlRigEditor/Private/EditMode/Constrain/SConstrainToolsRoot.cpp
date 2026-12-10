@@ -1,23 +1,27 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SConstrainToolsRoot.h"
 
 #include "ControlRigEditorStyle.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditMode/SControlRigSnapper.h"
-#include "SpacePicker/Views/SRigLevelEditorSpacePicker.h"
 #include "EditMode/Settings/ConstraintsTabRestoreState.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/ConstraintsApp.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Misc/RigEditModeUtils.h"
 #include "Misc/Tab/SInlineTabPanel.h"
-#include "SConstraintsEditionWidget_ConstrainPanel.h"
+#include "SpacePicker/Views/SRigLevelEditorSpacePicker.h"
 
 #define LOCTEXT_NAMESPACE "SConstrainToolsRoot"
 
 namespace UE::ControlRigEditor
 {
 void SConstrainToolsRoot::Construct(
-	const FArguments& InArgs, FControlRigEditMode& InOwningEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
+	const FArguments& InArgs,
+	FControlRigEditMode& InOwningEditMode,
+	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+	FConstraintsApp& InApp
 	)
 {
 	static_assert(
@@ -28,7 +32,8 @@ void SConstrainToolsRoot::Construct(
 		);
 
 	OnTabSelectedDelegate = InArgs._OnTabSelected;
-	
+	CommandList = InArgs._CommandList;
+
 	ChildSlot
 	[
 		SAssignNew(InlineTabs, SInlineTabPanel)
@@ -38,11 +43,11 @@ void SConstrainToolsRoot::Construct(
 				.SetContent(CreateSpacesContent(InOwningEditMode, InSelectionViewModel))
 				.SetOnTabSelected(FSimpleDelegate::CreateSP(this, &SConstrainToolsRoot::BroadcastOnTabSelected, EControlRigConstrainTab::Spaces))
 				.SetIcon(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.Constrain.Spaces")),
-			
+
 			FInlineTabArgs()
 				.SetLabel(LOCTEXT("Constraints", "Constraints"))
-				.SetContent(CreateConstraintsContent(InOwningEditMode, InSelectionViewModel))
-				.SetOnTabSelected(FSimpleDelegate::CreateSP(this, &SConstrainToolsRoot::OnTabSelected_ConstraintsEditionWidget))
+				.SetContent(InApp.GetViews().ConstraintsEditionWidget)
+				.SetOnTabSelected(FSimpleDelegate::CreateSP(this, &SConstrainToolsRoot::BroadcastOnTabSelected, EControlRigConstrainTab::Constraints))
 				.SetIcon(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.Constrain.Constraints")),
 			
 			FInlineTabArgs()
@@ -60,6 +65,16 @@ void SConstrainToolsRoot::OpenTab(EControlRigConstrainTab InTab) const
 	InlineTabs->SwitchToTab(static_cast<int32>(InTab));
 }
 
+FReply SConstrainToolsRoot::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
 TSharedRef<SWidget> SConstrainToolsRoot::CreateSpacesContent(FControlRigEditMode& InOwningEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel)
 {
 	using namespace UE::ControlRigEditor;
@@ -69,23 +84,9 @@ TSharedRef<SWidget> SConstrainToolsRoot::CreateSpacesContent(FControlRigEditMode
 		.InitialSelection(InitialSelection.WeakHierarchyToControlsMap);
 }
 
-TSharedRef<SWidget> SConstrainToolsRoot::CreateConstraintsContent(
-	FControlRigEditMode& InOwningMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
-	)
-{
-	return SAssignNew(ConstrainsEditionWidget, SConstraintsEditionWidget_ConstrainPanel, InOwningMode, InSelectionViewModel)
-		.InitiallyCollapsed(false);
-}
-
 TSharedRef<SWidget> SConstrainToolsRoot::CreateSnapperContent()
 {
 	return SNew(SControlRigSnapper);
-}
-
-void SConstrainToolsRoot::OnTabSelected_ConstraintsEditionWidget() const
-{
-	ConstrainsEditionWidget->RefreshConstraintList();
-	BroadcastOnTabSelected(EControlRigConstrainTab::Constraints);
 }
 }
 

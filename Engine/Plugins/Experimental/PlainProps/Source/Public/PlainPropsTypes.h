@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -177,25 +178,6 @@ struct FInnerId
 
 //////////////////////////////////////////////////////////////////////////
 
-// Serialized schema id of a runtime FInnerId
-struct FSchemaId
-{
-	uint32 Idx = ~0u;
-	
-	bool operator==(FSchemaId O) const { return Idx == O.Idx; }
-	friend uint32 GetTypeHash(FSchemaId Schema) { return GetTypeHash(Schema.Idx); };
-};
-
-// Serialized struct id of a runtime FStructId
-struct FStructSchemaId : FSchemaId {};
-static void KeepDebugInfo(FStructSchemaId*) {};
-
-// Serialized enum id of a runtime FEnumId
-struct FEnumSchemaId : FSchemaId {};
-static void KeepDebugInfo(FEnumSchemaId*) {};
-
-//////////////////////////////////////////////////////////////////////////
-
 struct FNoId {};
 inline constexpr FNoId NoId;
 
@@ -352,9 +334,6 @@ using FOptionalStructId = TOptionalId<FStructId>;
 using FOptionalDeclId = TOptionalId<FDeclId>;
 using FOptionalBindId = TOptionalId<FBindId>;
 using FOptionalInnerId = TOptionalId<FInnerId>;
-using FOptionalSchemaId = TOptionalId<FSchemaId>;
-using FOptionalStructSchemaId = TOptionalId<FStructSchemaId>;
-using FOptionalEnumSchemaId = TOptionalId<FEnumSchemaId>;
 using FOptionalNestedScopeId = TOptionalId<FNestedScopeId>;
 using FOptionalParametricTypeId = TOptionalId<FParametricTypeId>;
 using FOptionalConcreteTypenameId = TOptionalId<FConcreteTypenameId>;
@@ -370,10 +349,6 @@ inline FOptionalStructId		ToOptionalStruct(FOptionalInnerId In)			{ return stati
 inline FOptionalStructId		ToOptionalStruct(FOptionalDeclId In)			{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
 inline FOptionalStructId		ToOptionalStruct(FOptionalBindId In)			{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
 inline FOptionalDeclId			ToOptionalDeclId(FOptionalInnerId In)			{ return static_cast<const FOptionalDeclId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalSchemaId		ToOptionalSchema(FOptionalStructSchemaId In)	{ return static_cast<const FOptionalSchemaId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalSchemaId		ToOptionalSchema(FOptionalEnumSchemaId In)		{ return static_cast<const FOptionalSchemaId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalEnumSchemaId	ToOptionalEnum(FOptionalSchemaId In)			{ return static_cast<const FOptionalEnumSchemaId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalStructSchemaId	ToOptionalStruct(FOptionalSchemaId In)			{ return static_cast<const FOptionalStructSchemaId&>(static_cast<const FOptionalId&>(In)); }
 
 //////////////////////////////////////////////////////////////////////////
 

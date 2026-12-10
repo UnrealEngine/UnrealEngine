@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Runtime.InteropServices;
 using System.Text;
@@ -167,6 +168,9 @@ namespace JobDriver.Execution
 			{
 				EnvVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.WorkspaceDir.FullName;
 			}
+
+			// Execute batch start command if configured via environment variable
+			await ExecuteBatchCommandFromEnvAsync(BatchStartCommandEnvVar, BatchStartCommandTimeoutEnvVar, logger, cancellationToken);
 		}
 
 		internal static void DeleteEngineUserSettings(ILogger logger)
@@ -238,6 +242,9 @@ namespace JobDriver.Execution
 
 		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
+			// Execute batch end command if configured via environment variable
+			await ExecuteBatchCommandFromEnvAsync(BatchEndCommandEnvVar, BatchEndCommandTimeoutEnvVar, logger, cancellationToken);
+
 			await ExecuteLeaseCleanupScriptAsync(_workspace.WorkspaceDir, logger);
 			await TerminateProcessesAsync(TerminateCondition.AfterBatch, logger);
 
@@ -353,7 +360,7 @@ namespace JobDriver.Execution
 				{
 					// Delete all the files in the root
 					logger.LogInformation("Deleting files at the root of {RootDir}", rootDir);
-					Parallel.ForEach(rootDir.ToDirectoryInfo().EnumerateFiles(), new() { MaxDegreeOfParallelism = maxFileConcurrency }, FileUtils.ForceDeleteFile);
+					Parallel.ForEach(rootDir.ToDirectoryInfo().EnumerateFiles(), new() { MaxDegreeOfParallelism = maxFileConcurrency }, f => FileUtils.ForceDeleteFile(f, usePosixFallback: true, logger));
 
 					// Build a set of directories to protect
 					HashSet<DirectoryReference> protectDirs = [DirectoryReference.Combine(rootDir, "Leases")];// Current lease may be writing a log here
@@ -375,8 +382,8 @@ namespace JobDriver.Execution
 						else
 						{
 							logger.LogInformation("Deleting directory {DeleteDir}", dir);
-							Parallel.ForEach(dir.ToDirectoryInfo().EnumerateFiles("*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = maxFileConcurrency }, FileUtils.ForceDeleteFile);
-							FileUtils.ForceDeleteDirectory(dir);
+							Parallel.ForEach(dir.ToDirectoryInfo().EnumerateFiles("*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = maxFileConcurrency }, f => FileUtils.ForceDeleteFile(f, usePosixFallback: true, logger));
+							FileUtils.ForceDeleteDirectory(dir, usePosixFallback: true, logger);
 						}
 					}
 					logger.LogInformation("");

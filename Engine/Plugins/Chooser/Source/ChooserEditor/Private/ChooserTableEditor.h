@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -82,6 +83,12 @@ namespace UE::ChooserEditor
 		UChooserTable* GetRootChooser();
 		void PushChooserTableToEdit(UChooserTable* Chooser);
 		void SetChooserTableToEdit(UChooserTable* Chooser, bool bApplyToHistory = true);
+		
+		TSharedPtr<IChooserTableViewModel> GetViewModel()
+		{
+			return ViewModel;
+		};
+		
 	private:
 		void AddHistory();
 		bool CanNavigateBack() const;

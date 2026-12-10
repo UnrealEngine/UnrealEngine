@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "NiagaraSystem.h"
@@ -383,7 +384,24 @@ void UNiagaraSystem::BeginCacheForCookedPlatformData(const ITargetPlatform *Targ
 	
 	EnsureFullyLoaded();
 
-	if (NeedsRequestCompile())
+	bool bShouldRequestCompile = NeedsRequestCompile();
+	if (!bShouldRequestCompile && TargetPlatform != nullptr && FNiagaraPlatformSet::ShouldPruneEmittersOnCook(TargetPlatform->IniPlatformName()))
+	{
+		for (UNiagaraScript* Script : { GetSystemSpawnScript(), GetSystemUpdateScript() })
+		{
+			if (Script)
+			{
+				FNiagaraVMExecutableDataId PlatformId;
+				Script->ComputeVMCompilationId(PlatformId, FGuid(), TargetPlatform);
+				if (PlatformId != Script->GetVMExecutableDataCompilationId())
+				{
+					bShouldRequestCompile = true;
+					break;
+				}
+			}
+		}
+	}
+	if (bShouldRequestCompile)
 	{
 		RequestCompile(false, nullptr, TargetPlatform);
 	}
@@ -662,8 +680,10 @@ TSharedPtr<const FNiagaraScriptRuntimeData> UNiagaraSystem::GetScriptRuntimeData
 			}
 			else
 			{
-				UE_LOGF(LogNiagara, Log, "Could not create script runtime data for script %ls due to compiled DI count %i and resolved DI count %i difference.",
-					*TargetCompiledScript->GetPathName(), TargetCompiledScript->GetVMExecutableData().DataInterfaceInfo.Num(), ScriptRuntimeCompiledDataHandle->Instance->ResolvedDataInterfaces.Num());
+				if (bFullyLoaded && !HasOutstandingCompilationRequests())
+				{
+					UE_LOGF(LogNiagara, Log, "Could not create script runtime data for script %ls due to compiled DI count %i and resolved DI count %i difference.", *TargetCompiledScript->GetPathName(), TargetCompiledScript->GetVMExecutableData().DataInterfaceInfo.Num(), ScriptRuntimeCompiledDataHandle->Instance->ResolvedDataInterfaces.Num());
+				}
 			}
 		}
 	}
@@ -3791,6 +3811,11 @@ bool UNiagaraSystem::RequestCompile(bool bForce, FNiagaraSystemUpdateContext* Op
 {
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNiagaraSystem::RequestCompile)
+
+	if (IsEngineExitRequested())
+	{
+		return false;
+	}
 
 	if (RequestCompileStatus == ERequestCompileStatus::RequestPendingForcedRetry)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SEaseCurvePresetGroup.h"
 #include "EaseCurvePreset.h"
@@ -64,14 +65,18 @@ void SEaseCurvePresetGroup::Construct(const FArguments& InArgs)
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
-						SNew(SListView<TSharedPtr<FEaseCurvePreset>>)
-						.ListItemsSource(&VisiblePresets)
-						.SelectionMode_Lambda([this]()
-							{
-								return IsEditMode() ? ESelectionMode::None : ESelectionMode::Single;
-							})
-						.ListViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>(TEXT("PropertyTable.InViewport.ListView")))
-						.OnGenerateRow(this, &SEaseCurvePresetGroup::GeneratePresetWidget)
+						SNew(SBox)
+						.MinDesiredHeight(this, &SEaseCurvePresetGroup::GetPresetListHeight)
+						[
+							SAssignNew(PresetListView, SListView<TSharedPtr<FEaseCurvePreset>>)
+							.ListItemsSource(&VisiblePresets)
+							.SelectionMode_Lambda([this]()
+								{
+									return IsEditMode() ? ESelectionMode::None : ESelectionMode::Single;
+								})
+							.ListViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>(TEXT("PropertyTable.InViewport.ListView")))
+							.OnGenerateRow(this, &SEaseCurvePresetGroup::GeneratePresetWidget)
+						]
 					]
 				]
 			]
@@ -94,7 +99,9 @@ void SEaseCurvePresetGroup::Construct(const FArguments& InArgs)
 				]
 			]
 		];
-	
+
+	MeasurePresetItemHeight();
+
 	SetSearchText(SearchText);
 }
 
@@ -159,6 +166,34 @@ TSharedRef<ITableRow> SEaseCurvePresetGroup::GeneratePresetWidget(const TSharedP
 	PresetWidgetsMap.Add(InPreset, NewPresetWidget);
 
 	return NewPresetWidget;
+}
+
+void SEaseCurvePresetGroup::MeasurePresetItemHeight()
+{
+	const TSharedPtr<FEaseCurvePreset>* const MeasuredPreset = Presets.FindByPredicate(
+		[](const TSharedPtr<FEaseCurvePreset>& InPreset)
+		{
+			return InPreset.IsValid();
+		});
+
+	if (!MeasuredPreset)
+	{
+		return;
+	}
+
+	// SListPanel reports no height until its rows are generated on the first tick, which is after the menu has been
+	// placed, so an unowned row is measured here to give the list its height up front
+	const TSharedRef<SWidget> MeasuredItem = GeneratePresetWidget(*MeasuredPreset, PresetListView.ToSharedRef())->AsWidget();
+	PresetWidgetsMap.Remove(*MeasuredPreset);
+
+	MeasuredItem->SlatePrepass();
+
+	PresetItemHeight = MeasuredItem->GetDesiredSize().Y;
+}
+
+FOptionalSize SEaseCurvePresetGroup::GetPresetListHeight() const
+{
+	return VisiblePresets.Num() * PresetItemHeight;
 }
 
 void SEaseCurvePresetGroup::SetSearchText(const FText& InText)

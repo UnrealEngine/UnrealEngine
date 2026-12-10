@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraModule.h"
 #include "GPUSortManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
+#include "NiagaraComponentPool.h"
 #include "NiagaraComponentSettings.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraEmitter.h"
@@ -317,6 +319,7 @@ FNiagaraVariable INiagaraModule::Translator_CallID;
 void INiagaraModule::StartupModule()
 {
 	FNiagaraTypeRegistry::Init();
+	UNiagaraComponentPool::Init();
 
 	VectorVM::Init();
 	FNiagaraTypeHelper::InitLWCTypes();
@@ -668,6 +671,7 @@ void INiagaraModule::ShutdownModule()
 
 	ShutdownRenderingResources();
 
+	UNiagaraComponentPool::TearDown();
 	FNiagaraTypeRegistry::TearDown();
 
 	FNDIDataChannelLayoutManager::TearDown();
@@ -1016,6 +1020,32 @@ bool FNiagaraTypeDefinition::IsDataInterface()const
 	return ClassStruct ? ClassStruct->IsChildOf(UNiagaraDataInterface::StaticClass()) : false;
 }
 
+FNiagaraTypeDefinition FNiagaraTypeDefinition::GetHalfVariant(const FNiagaraTypeDefinition& InType)
+{
+	if (InType == GetFloatDef())
+	{
+		return GetHalfDef();
+	}
+	if (InType == GetVec2Def())
+	{
+		return GetHalfVec2Def();
+	}
+	if (InType == GetVec3Def() || InType == GetPositionDef())
+	{
+		return GetHalfVec3Def();
+	}
+	if (InType == GetVec4Def() || InType == GetColorDef() || InType == GetQuatDef())
+	{
+		return GetHalfVec4Def();
+	}
+	return FNiagaraTypeDefinition();
+}
+
+bool FNiagaraTypeDefinition::IsHalfType(const FNiagaraTypeDefinition& InType)
+{
+	return InType == GetHalfDef() || InType == GetHalfVec2Def() || InType == GetHalfVec3Def() || InType == GetHalfVec4Def();
+}
+
 void FNiagaraTypeDefinition::Init()
 {
 	static auto* CoreUObjectPkg = FindObjectChecked<UPackage>(nullptr, TEXT("/Script/CoreUObject"));
@@ -1100,6 +1130,7 @@ void FNiagaraTypeDefinition::Init()
 
 	BoolStructs.Add(BoolStruct);
 
+	OrderedNumericTypes.Empty(8);
 	OrderedNumericTypes.Add(IntStruct);
 	OrderedNumericTypes.Add(FloatStruct);
 	OrderedNumericTypes.Add(Vec2Struct);

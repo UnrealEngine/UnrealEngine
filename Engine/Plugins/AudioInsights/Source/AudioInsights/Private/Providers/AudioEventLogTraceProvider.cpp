@@ -1,7 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Providers/AudioEventLogTraceProvider.h"
 
 #include "AudioInsightsTimingViewExtender.h"
+#include "Cache/AudioInsightsCacheManager.h"
+#include "Messages/BookmarkTraceMessages.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Queries/AudioInsightsEventQueryUtils.h"
+#include "Queries/AudioInsightsQueryUtils.h"
 #include "Trace/Analyzer.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/ModuleService.h"
@@ -19,6 +25,28 @@
 
 namespace UE::Audio::Insights
 {
+	namespace FAudioEventLogTraceProviderPrivate
+	{
+		EAudioInsightsSoundCategory ToSoundCategory(const EAudioEventLogSoundCategory InCategory)
+		{
+			switch (InCategory)
+			{
+				case EAudioEventLogSoundCategory::MetaSound:
+					return EAudioInsightsSoundCategory::MetaSound;
+				case EAudioEventLogSoundCategory::SoundCue:
+					return EAudioInsightsSoundCategory::SoundCue;
+				case EAudioEventLogSoundCategory::ProceduralSource:
+					return EAudioInsightsSoundCategory::ProceduralSource;
+				case EAudioEventLogSoundCategory::SoundWave:
+					return EAudioInsightsSoundCategory::SoundWave;
+				case EAudioEventLogSoundCategory::SoundCueTemplate:
+					return EAudioInsightsSoundCategory::SoundCueTemplate;
+				default:
+					return EAudioInsightsSoundCategory::Other;
+			}
+		}
+	} // namespace FAudioEventLogTraceProviderPrivate
+
 	FAudioEventLogTraceProvider::FAudioEventLogTraceProvider()
 		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FAudioEventLogDashboardEntry>>(GetName_Static())
 	{
@@ -115,6 +143,83 @@ namespace UE::Audio::Insights
 	FName FAudioEventLogTraceProvider::GetName_Static()
 	{
 		return "AudioEventLogProvider";
+	}
+
+	TArray<FAudioInsightsAudioEvent> FAudioEventLogTraceProvider::FindAudioEvents(const FAudioInsightsAudioEventFilter& InFilter, const double InStartTime, const double InEndTime) const
+	{
+		using namespace FAudioEventLogTraceProviderPrivate;
+		using namespace Queries;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAudioEventLogTraceProvider::FindAudioEvents);
+
+		TArray<FAudioInsightsAudioEvent> Events;
+
+		const FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+		const ::Audio::FDeviceId DeviceId = ResolveDeviceId(*this, InFilter.DeviceId);
+
+		// Events repeat the same few assets, so each asset path is parsed once per call
+		TMap<FString, FString> DisplayNames;
+
+		// Latest cached event with an actor label per play order, collected from the oldest cached event on, so results do not depend on
+		// what the dashboard has seen or cleared.
+		TMap<uint32, const FAudioEventLogMessage*> LabeledEvents;
+
+		CacheManager.IterateTo<FAudioEventLogMessage>(FAudioEventLogMessage().GetMessageName(), InEndTime, [DeviceId, InStartTime, &InFilter, &Events, &DisplayNames, &LabeledEvents](const FAudioEventLogMessage& InMessage)
+		{
+			if (InMessage.DeviceId != DeviceId)
+			{
+				return;
+			}
+
+			// Events sent while the owning object is destroyed carry no actor information. Events not tied to a sound all share INDEX_NONE,
+			// so they never take the actor of another event.
+			const FAudioEventLogMessage* LabeledEvent = &InMessage;
+			if (InMessage.PlayOrder != static_cast<uint32>(INDEX_NONE))
+			{
+				if (InMessage.ActorLabel.IsEmpty())
+				{
+					LabeledEvent = LabeledEvents.FindRef(InMessage.PlayOrder, &InMessage);
+				}
+				else
+				{
+					LabeledEvents.Add(InMessage.PlayOrder, &InMessage);
+				}
+			}
+
+			if (InMessage.Timestamp < InStartTime)
+			{
+				return;
+			}
+
+			const FString& ActorLabel = LabeledEvent->ActorLabel;
+			const FString& AudioComponentName = LabeledEvent->AudioComponentName;
+
+			const FString* DisplayNamePtr = DisplayNames.Find(InMessage.AssetPath);
+
+			if (DisplayNamePtr == nullptr)
+			{
+				DisplayNamePtr = &DisplayNames.Add(InMessage.AssetPath, FSoftObjectPath(InMessage.AssetPath).GetAssetName());
+			}
+
+			const FString& DisplayName = *DisplayNamePtr;
+			const int64 PlayOrderId = InMessage.PlayOrder == static_cast<uint32>(INDEX_NONE) ? INDEX_NONE : static_cast<int64>(InMessage.PlayOrder);
+
+			if (MatchesAudioEventFilter(InFilter, InMessage.EventName, InMessage.AssetPath, DisplayName, ActorLabel, PlayOrderId))
+			{
+				Events.Add(FAudioInsightsAudioEvent{
+					.Time               = InMessage.Timestamp,
+					.EventName          = InMessage.EventName,
+					.PlayOrderId        = PlayOrderId,
+					.DeviceId           = static_cast<int64>(InMessage.DeviceId),
+					.AssetPath          = InMessage.AssetPath,
+					.DisplayName        = DisplayName,
+					.ActorLabel         = ActorLabel,
+					.AudioComponentName = AudioComponentName,
+					.Category           = ToSoundCategory(InMessage.CategoryType) });
+			}
+		});
+
+		return Events;
 	}
 
 	bool FAudioEventLogTraceProvider::IsMessageProcessingPaused() const

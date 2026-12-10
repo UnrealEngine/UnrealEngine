@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DMXControlConsoleFixturePatchMatrixCell.h"
 
@@ -168,7 +169,7 @@ void UDMXControlConsoleFixturePatchMatrixCell::SetPropertiesFromCell(const FDMXC
 	SortElementsByStartingAddress();
 }
 
-void UDMXControlConsoleFixturePatchMatrixCell::SortElementsByStartingAddress() const
+void UDMXControlConsoleFixturePatchMatrixCell::SortElementsByStartingAddress()
 {
 	const auto SortElementsByStartingAddressLambda = [](const TScriptInterface<IDMXControlConsoleFaderGroupElement>& ItemA, const TScriptInterface<IDMXControlConsoleFaderGroupElement>& ItemB)
 		{

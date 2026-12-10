@@ -1,10 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 	
 
 #include "AIAssistantExecuteWhenReady.h"
 
 #include "Misc/ScopeRWLock.h"
 #include <functional>
+
+
+UE::AIAssistant::FExecuteWhenReady::~FExecuteWhenReady()
+{
+	ResetExecuteWhenReady();
+}
 
 
 UE::AIAssistant::FExecuteWhenReady::FExecuteWhenReady(FExecuteWhenReady&& Other) noexcept
@@ -23,14 +30,19 @@ UE::AIAssistant::FExecuteWhenReady& UE::AIAssistant::FExecuteWhenReady::operator
 
 void UE::AIAssistant::FExecuteWhenReady::Enqueue(FDeferredExecutionFunction&& DeferredExecutionFunction)
 {
-	if (GetExecuteWhenReadyState() == EExecuteWhenReadyState::Execute)
+	const EExecuteWhenReadyState State = GetExecuteWhenReadyState();
+	if (State == EExecuteWhenReadyState::Execute)
 	{
-		DeferredExecutionFunction();
+		DeferredExecutionFunction(EExecuteWhenReadyResult::Execute);
 	}
-	else 
+	else if (State == EExecuteWhenReadyState::Reject)
+	{
+		DeferredExecutionFunction(EExecuteWhenReadyResult::Cancel);
+	}
+	else
 	{
 		FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
-		
+
 		DeferredExecutionFunctions.Add(MoveTemp(DeferredExecutionFunction));
 	}
 }
@@ -38,17 +50,12 @@ void UE::AIAssistant::FExecuteWhenReady::Enqueue(FDeferredExecutionFunction&& De
 
 void UE::AIAssistant::FExecuteWhenReady::UpdateExecuteWhenReady()
 {
-	if (GetExecuteWhenReadyState() == EExecuteWhenReadyState::Execute)
+	const EExecuteWhenReadyState State = GetExecuteWhenReadyState();
+	if (State == EExecuteWhenReadyState::Execute)
 	{
-		FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
-
-		for (TArray<FDeferredExecutionFunction> Functions = MoveTemp(DeferredExecutionFunctions);
-			FDeferredExecutionFunction& Function : Functions)
-		{
-			Function();
-		}
+		DrainDeferredFunctions(EExecuteWhenReadyResult::Execute);
 	}
-	else if (GetExecuteWhenReadyState() == EExecuteWhenReadyState::Reject)
+	else if (State == EExecuteWhenReadyState::Reject)
 	{
 		ResetExecuteWhenReady();
 	}
@@ -57,9 +64,21 @@ void UE::AIAssistant::FExecuteWhenReady::UpdateExecuteWhenReady()
 
 void UE::AIAssistant::FExecuteWhenReady::ResetExecuteWhenReady()
 {
-	FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
+	DrainDeferredFunctions(EExecuteWhenReadyResult::Cancel);
+}
 
-	DeferredExecutionFunctions.Empty();
+
+void UE::AIAssistant::FExecuteWhenReady::DrainDeferredFunctions(EExecuteWhenReadyResult Result)
+{
+	TArray<FDeferredExecutionFunction> Functions;
+	{
+		FWriteScopeLock WriteScopeLock(DeferredExecutionFunctionRWLock);
+		Functions = MoveTemp(DeferredExecutionFunctions);
+	}
+	for (FDeferredExecutionFunction& Function : Functions)
+	{
+		Function(Result);
+	}
 }
 
 

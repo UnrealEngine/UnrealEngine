@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -220,6 +221,34 @@ namespace Chaos
 			const int32 BlockSize = NumPerBlock * PaddedItemSize;
 			const int32 NumBlocks = int32(FMath::CeilToInt(static_cast<double>(ItemsSize) / BlockSize));
 			ReserveBlocks(NumBlocks);
+		}
+
+		/**
+		 * Warm constraint pools: make sure at least NumFreeItems items are free, adding blocks as needed, and write one
+		 * byte per page of every added block so that the first allocations from it do not take its page faults. Existing
+		 * blocks, their free lists and the live items are unchanged; an added block is an ordinary empty block.
+		 * @param NumFreeItems - the number of free items to have after the call
+		 * @return the number of blocks added
+		 */
+		int32 ReserveFreeItemsTouched(int32 NumFreeItems)
+		{
+			int32 NumAdded = 0;
+			while (FreeCount < NumFreeItems)
+			{
+				FBlock& Block = AddBlock();
+				volatile uint8* const Bytes = reinterpret_cast<volatile uint8*>(Block.Begin);
+				const SIZE_T NumBytes = SIZE_T(PaddedItemSize) * SIZE_T(NumPerBlock);
+				for (SIZE_T Offset = 0; Offset < NumBytes; Offset += 4096)
+				{
+					Bytes[Offset] = 0;
+				}
+				if (NumBytes > 0)
+				{
+					Bytes[NumBytes - 1] = 0;
+				}
+				++NumAdded;
+			}
+			return NumAdded;
 		}
 
 		/**

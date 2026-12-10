@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,7 @@ class IWorkspaceEditor;
 }
 
 struct FWorkspaceOutlinerItemExport;
+struct FWorkspaceNavigationRequest;
 enum class EAnimNextEditorDataNotifType : FPlatformTypes::uint8;
 class UUAFRigVMAssetEditorData;
 
@@ -37,10 +39,12 @@ private:
 	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const;
 
 	void OnEditorDataModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
-	void OnRigVMModified(ERigVMGraphNotifType NotifType, URigVMGraph* Graph, UObject* Subject) const; 
-	
+	void OnRigVMModified(ERigVMGraphNotifType NotifType, URigVMGraph* Graph, UObject* Subject) const;
+	void HandleNavigateToObject(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest);
+
 	friend struct FAnimNextFunctionsTabSummoner;
 	TSharedPtr<SCommonOutliner> FunctionsOutliner;
+	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor;
 };
 
 struct FAnimNextFunctionsTabSummoner : public FWorkflowTabFactory

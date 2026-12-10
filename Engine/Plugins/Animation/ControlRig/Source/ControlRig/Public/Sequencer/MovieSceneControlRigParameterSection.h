@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "ConstraintsManager.h"
 #include "Sections/MovieSceneParameterSection.h"
 #include "Sections/MovieSceneConstrainedSection.h"
+#include "Sections/MovieSceneKeyExemptionsSection.h"
 #include "UObject/ObjectMacros.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Sections/MovieSceneSubSection.h"
@@ -28,6 +30,7 @@
 class UAnimSequence;
 class USkeletalMeshComponent;
 struct FKeyDataOptimizationParams;
+struct FMovieSceneRootEvaluationTemplateInstance;
 
 namespace UE::MovieScene
 {
@@ -67,6 +70,32 @@ namespace UE::MovieScene
 		FName ControlName;
 		int32 IndexWithinControl;
 		uint32 EntitySystemID;
+	};
+
+	/**
+	 * Interrogates the control rig track that owns SectionToKey at Time, reusing the result while a FScopedControlRigInterrogationCache is active.
+	 *
+	 * @param SectionToKey     The section being keyed; its outer track is interrogated
+	 * @param BindingOverride  The bound object to interrogate for
+	 * @param Time             The time to interrogate at
+	 * @param TickResolution   The tick resolution of Time
+	 * @param RootTemplate     The template whose actuators are copied into the interrogation
+	 */
+	CONTROLRIG_API TSharedRef<const FMovieSceneInterrogationData> InterrogateControlRigSection(UMovieSceneSection* SectionToKey, UObject* BindingOverride, FFrameNumber Time, FFrameRate TickResolution, const FMovieSceneRootEvaluationTemplateInstance& RootTemplate);
+
+	/**
+	 * Caches InterrogateControlRigSection results per section to key, bound object and time while in scope.
+	 * Game thread only; nested scopes share the outermost cache.
+	 */
+	struct FScopedControlRigInterrogationCache
+	{
+		CONTROLRIG_API FScopedControlRigInterrogationCache();
+		CONTROLRIG_API ~FScopedControlRigInterrogationCache();
+
+	private:
+		UE_NONCOPYABLE(FScopedControlRigInterrogationCache);
+
+		bool bIsOutermost = false;
 	};
 
 } // namespace UE::MovieScene
@@ -195,7 +224,7 @@ struct FChannelMapInfo
 	UPROPERTY()
 	int32 ChannelIndex = 0; //channel index for it's type.. (e.g  float, int, bool).
 	UPROPERTY()
-	int32 ParentControlIndex = 0;
+	int32 ParentControlIndex = INDEX_NONE;
 	UPROPERTY()
 	FName ChannelTypeName; 
 	UPROPERTY()
@@ -221,6 +250,7 @@ struct FMovieSceneControlRigSpaceChannel;
 UCLASS(MinimalAPI)
 class UMovieSceneControlRigParameterSection : public UMovieSceneParameterSection
 															, public IMovieSceneConstrainedSection
+															, public IMovieSceneKeyExemptionsSection
 
 {
 	GENERATED_BODY()
@@ -254,6 +284,11 @@ public:
 
 	UE_API const FName& FindControlNameFromConstraintChannel(const FMovieSceneConstraintChannel* InConstraintChannel) const;
 
+	//~ Begin IMovieSceneKeyExemptionsSection interface
+	UE_API virtual bool ShouldPrevent(EMovieSceneKeyExemptionOperation InOperation, const FMovieSceneChannel* InChannel, FFrameNumber InTime) const override;
+	UE_API virtual bool IsSwitchChannel(const FMovieSceneChannel* InChannel) const override;
+	//~ End IMovieSceneKeyExemptionsSection interface
+
 	UE_API void ForEachParameter(TFunction<void(FBaseParameterNameAndValue*)> InCallback);
 	UE_API void ForEachParameter(TOptional<ERigControlType> InControlType, TFunction<void(FBaseParameterNameAndValue*)> InCallback);
 
@@ -284,6 +319,10 @@ public:
 
 #if WITH_EDITOR
 	UE_API void OnControlRigEditorSettingChanged(UObject* InSettingsChanged, struct FPropertyChangedEvent& InPropertyChangedEvent);
+
+	UE_API virtual TArray<FMovieSceneChannelToCreate> GetChannelsToCreateForPaste(const FMovieSceneClipboard& Clipboard) const override;
+	UE_API virtual TArray<FName> CreateChannelsForPaste(TConstArrayView<FName> ChannelNames) override;
+	UE_API virtual void RemoveChannelsForPaste(TConstArrayView<FName> ChannelNames) override;
 #endif
 
 private:
@@ -411,7 +450,10 @@ public:
 
 #if WITH_EDITOR
 	//Function to save control rig key when recording.
-	UE_API void RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bOntoSelectedControls = false);
+	//When bForceRecordAbsoluteValue is true the raw absolute ("total") control values are recorded even on
+	//an additive section (the additive scale -1 adjustment is skipped), so an editor-side pass can compute
+	//weighted additive deltas uniformly. See FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection.
+	UE_API void RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bOntoSelectedControls = false, bool bForceRecordAbsoluteValue = false);
 
 	struct FLoadAnimSequenceData
 	{
@@ -423,12 +465,16 @@ public:
 		bool bResetControls = false;
 		//onto selected controls only
 		bool bOntoSelectedControls = false;
-		// retarget or not 
+		// retarget or not
 		bool bShouldRetarget = true;
 		//Frame to Insert at
 		FFrameNumber StartFrame;
 		//If set only load the animation from the specified range
 		TOptional<TRange<FFrameNumber>> AnimFrameRange;
+		//Record raw absolute ("total") control values even on an additive section (skip the additive scale -1
+		//adjustment). Used by FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection so it can convert the
+		//baked totals into weighted additive deltas via track interrogation.
+		bool bForceRecordAbsoluteValue = false;
 	};
 	
 	//Function to load an Anim Sequence into this section. It will automatically resize to the section size.
@@ -631,6 +677,7 @@ protected:
 #if WITH_EDITOR
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	void SortConstraintChannels();
 #endif
 
 	void HandleOverrideAssetsChanged(UControlRig* InControlRig);
@@ -664,7 +711,7 @@ private:
 	UE_API void StoreLastControlsUsedToReconstruct(const TArray<FRigControlElement*>& NewControls);
 
 	// Computes a hash from an array of control elements (name + type).
-	static uint32 ComputeControlsHash(const TArray<FRigControlElement*>& Controls);
+	static uint32 ComputeControlsHash(URigHierarchy* Hierarchy, const TArray<FRigControlElement*>& Controls);
 
 	// Cached hash of the last controls used to reconstruct, updated by StoreLastControlsUsedToReconstruct.
 	uint32 LastControlsHash = 0;

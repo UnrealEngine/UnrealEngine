@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sections/MovieSceneAudioSection.h"
 #include "Decorations/MovieSceneLanguagePreviewDecoration.h"
 #include "Decorations/MovieSceneSectionAnchorsDecoration.h"
 #include "Tracks/MovieSceneAudioTrack.h"
 #include "Async/Async.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "UObject/Stack.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNode.h"
@@ -201,6 +204,19 @@ namespace MovieSceneAudioSectionPrivate
 
 		// Sound is a OneShot
 		return true;
+	}
+
+	// Raises Message as a script error when a script or Blueprint called in, as SequencerScripting does; otherwise logs it.
+	static void RaiseScriptError(const FString& Message)
+	{
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) || WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+			return;
+		}
+#endif
+		FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
 	}
 
 	template<typename ChannelType, typename ValueType>
@@ -402,14 +418,30 @@ void UMovieSceneAudioSection::SetupSoundInputParameters(USoundBase* InSoundBase)
 
 void UMovieSceneAudioSection::SetLooping(bool bInLooping)
 {
+	if (bLooping == bInLooping)
+	{
+		UpdateCompletionMode();
+		return;
+	}
+
+	Modify();
 	bLooping = bInLooping;
 	UpdateCompletionMode();
+	MarkAsChanged();
 }
 
 void UMovieSceneAudioSection::SetRepeating(bool bInRepeating)
 {
+	if (bRepeating == bInRepeating)
+	{
+		UpdateCompletionMode();
+		return;
+	}
+
+	Modify();
 	bRepeating = bInRepeating;
 	UpdateCompletionMode();
+	MarkAsChanged();
 }
 
 bool UMovieSceneAudioSection::IsRepeating() const
@@ -456,6 +488,100 @@ void UMovieSceneAudioSection::SetPlayUntilFinished(bool bInPlayUntilFinished)
 
 	Modify();
 	bPlayUntilFinished = bInPlayUntilFinished;
+	MarkAsChanged();
+}
+
+void UMovieSceneAudioSection::K2_SetPlayUntilFinished(bool bInPlayUntilFinished)
+{
+	// The Details panel greys the checkbox out for these sounds, and evaluation ignores the setting for them
+	if (bInPlayUntilFinished && Sound && !bSoundIsPlayUntilFinishedCompatible)
+	{
+		const TCHAR* Reason = Sound->IsOneShot()
+			? TEXT("its Sound Cue has a Random or Branch node, so it has no known end")
+			: TEXT("it is a looping sound, so it has no end");
+		MovieSceneAudioSectionPrivate::RaiseScriptError(FString::Printf(
+			TEXT("SetPlayUntilFinished: section '%s' can't play '%s' until finished: %s"),
+			*GetPathName(), *Sound->GetPathName(), Reason));
+		return;
+	}
+
+	SetPlayUntilFinished(bInPlayUntilFinished);
+}
+
+void UMovieSceneAudioSection::SetStartOffset(FFrameNumber InStartOffset)
+{
+	if (StartFrameOffset == InStartOffset)
+	{
+		return;
+	}
+
+	Modify();
+	StartFrameOffset = InStartOffset;
+	MarkAsChanged();
+}
+
+void UMovieSceneAudioSection::K2_SetStartOffset(FFrameNumber InStartOffset)
+{
+	// Editing the section by hand never goes below 0 or past the sound's length. Script is stricter at the end itself,
+	// since an offset there plays silence however long the section is
+	if (InStartOffset.Value < 0)
+	{
+		MovieSceneAudioSectionPrivate::RaiseScriptError(FString::Printf(
+			TEXT("SetStartOffset: section '%s': start offset %d must be 0 or more"), *GetPathName(), InStartOffset.Value));
+		return;
+	}
+
+	const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (Sound && MovieScene && !IsRepeating() && !Sound->IsProcedurallyGenerated() && Sound->IsOneShot())
+	{
+		const float SoundDuration = MovieSceneHelpers::GetSoundDuration(Sound);
+		const FFrameNumber SoundEnd = (SoundDuration * MovieScene->GetTickResolution()).FloorToFrame();
+		// A sound that reports no length, such as a cue with no wave, has no end to check against
+		if (SoundEnd > 0 && InStartOffset >= SoundEnd)
+		{
+			MovieSceneAudioSectionPrivate::RaiseScriptError(FString::Printf(
+				TEXT("SetStartOffset: section '%s': start offset %d must be less than %d, the length of '%s' in ticks"),
+				*GetPathName(), InStartOffset.Value, SoundEnd.Value, *Sound->GetPathName()));
+			return;
+		}
+	}
+
+	SetStartOffset(InStartOffset);
+}
+
+void UMovieSceneAudioSection::SetSuppressSubtitles(bool bInSuppressSubtitles)
+{
+	if (bSuppressSubtitles == bInSuppressSubtitles)
+	{
+		return;
+	}
+
+	Modify();
+	bSuppressSubtitles = bInSuppressSubtitles;
+	MarkAsChanged();
+}
+
+void UMovieSceneAudioSection::SetOverrideAttenuation(bool bInOverrideAttenuation)
+{
+	if (bOverrideAttenuation == bInOverrideAttenuation)
+	{
+		return;
+	}
+
+	Modify();
+	bOverrideAttenuation = bInOverrideAttenuation;
+	MarkAsChanged();
+}
+
+void UMovieSceneAudioSection::SetAttenuationSettings(USoundAttenuation* InAttenuationSettings)
+{
+	if (AttenuationSettings == InAttenuationSettings)
+	{
+		return;
+	}
+
+	Modify();
+	AttenuationSettings = InAttenuationSettings;
 	MarkAsChanged();
 }
 
@@ -656,9 +782,50 @@ void UMovieSceneAudioSection::PostLoad()
 	{
 		RefreshPlayUntilFinishedCompatibilityAndMigrate();
 	}
+
+#if WITH_EDITOR
+	if (Sound)
+	{
+		OnSoundAssetPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(
+			this, &UMovieSceneAudioSection::OnSoundAssetPreSave);
+	}
+#endif
+}
+
+void UMovieSceneAudioSection::BeginDestroy()
+{
+#if WITH_EDITOR
+	if (OnSoundAssetPreSaveHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectPreSave.Remove(OnSoundAssetPreSaveHandle);
+		OnSoundAssetPreSaveHandle.Reset();
+	}
+#endif // WITH_EDITOR
+
+	Super::BeginDestroy();
 }
 
 #if WITH_EDITOR
+void UMovieSceneAudioSection::OnSoundAssetPreSave(UObject* Object, FObjectPreSaveContext SaveContext)
+{
+	// During cooking the parent sequence is already compiled and its signature is locked (bCanMarkAsChanged == false).
+	// Calling MarkAsChanged() at that point trips an ensure in UMovieSceneSignedObject. Channel proxy
+	// invalidation is an editor-only concern, so there is nothing to do during a cook.
+	if (SaveContext.IsCooking())
+	{
+		return;
+	}
+
+	// If the sound was changed, it may have different input now, so the track inputs will also need to be updated.
+	// Check that Object is the same as Sound as the delegate fires on any asset being saved.
+	if (IsValid(Object) && Object == Sound)
+	{
+		InvalidateChannelProxy();				// Updates the channels and UI
+		SetupSoundInputParameters(Sound.Get());	// Updates the sound itself.
+		MarkAsChanged();
+	}
+}
+
 void UMovieSceneAudioSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -709,7 +876,14 @@ TOptional<TRange<FFrameNumber> > UMovieSceneAudioSection::GetAutoSizeRange() con
 		return TRange<FFrameNumber>();
 	}
 
-	const FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
+	// A section that isn't in a movie scene yet (for example one a script created on its own) has no tick resolution to size against
+	const UMovieScene* MovieScene = GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return TOptional<TRange<FFrameNumber>>();
+	}
+
+	const FFrameRate FrameRate = MovieScene->GetTickResolution();
 
 	// determine initial duration
 	// @todo Once we have infinite sections, we can remove this
@@ -788,7 +962,9 @@ UMovieSceneSection* UMovieSceneAudioSection::SplitSection(FQualifiedFrameTime Sp
 
 void UMovieSceneAudioSection::SetSound(USoundBase* InSound)
 {
+	Modify();
 	SetSoundInternal(InSound, true, true); // For new sections, it's called from UMovieSceneAudioTrack::AddNewSoundOnRow().
+	MarkAsChanged();
 }
 
 void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, const bool bInvalidateChannelProxy, const bool bSoundChanged)
@@ -796,6 +972,15 @@ void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, const bool b
 	// Sound is a UPROPERTY and can be set directly via FObjectPropertyBase::SetObjectPtrPropertyValue
 	// This function is called after that fact via PostEditChangeProperty().
 	// For new sections, it's called from UMovieSceneAudioTrack::AddNewSoundOnRow().
+
+#if WITH_EDITOR
+	// Bind the asset-modification delegate if it hasn't been set already.
+	if (InSound && !OnSoundAssetPreSaveHandle.IsValid())
+	{
+		OnSoundAssetPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(
+			this, &UMovieSceneAudioSection::OnSoundAssetPreSave);
+	}
+#endif
 
 	Sound = InSound;
 
@@ -829,11 +1014,13 @@ void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, const bool b
 	UpdateCompletionMode();
 }
 
-void UMovieSceneAudioSection::SetDefaultActorKey(const FMovieSceneObjectBindingID& NewBinding)
+void UMovieSceneAudioSection::SetDefaultActorKey(const FMovieSceneObjectBindingID& NewBinding, FName ComponentName, FName SocketName)
 {
 	Modify();
 	FMovieSceneActorReferenceKey Key = AttachActorData.GetDefault();
 	Key.Object = NewBinding;
+	Key.ComponentName = ComponentName;
+	Key.SocketName = SocketName;
 
 	AttachActorData.SetDefault(Key);
 }

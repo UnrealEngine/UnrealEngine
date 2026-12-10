@@ -9,6 +9,7 @@
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
 	"EnabledByDefault": false,
+	"CanContainContent": true,
 	"Modules": [
 		{
 			"Name": "MVVMToolset",

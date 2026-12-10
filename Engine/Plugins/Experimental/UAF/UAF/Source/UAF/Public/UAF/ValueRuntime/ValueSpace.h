@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,9 @@ namespace UE::UAF
 	};
 
 	ENUM_CLASS_FLAGS(EMixedSpaceFlags);
+
+	// The flags that move rotations out of local space
+	inline constexpr EMixedSpaceFlags RotationSpaceFlags = EMixedSpaceFlags::MeshRotation | EMixedSpaceFlags::RootRotation;
 
 	// Encapsulates the possible spaces that values can live in
 	class FValueSpace

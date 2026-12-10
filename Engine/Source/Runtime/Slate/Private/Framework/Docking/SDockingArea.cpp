@@ -1,21 +1,122 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/Docking/SDockingArea.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Docking/SDockingTabStack.h"
 #include "Framework/Docking/SDockingTarget.h"
 #include "Framework/Docking/FDockingDragOperation.h"
+#include "Framework/Docking/SPanelDrawerArea.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Docking/STabSidebar.h"
 #include "Styling/SlateColor.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SDockingArea"
 
 namespace UE::Slate::Private
 {
+	/**
+	 * Top band widget supplied to SPanelDrawerArea::TopBandWidget. Renders a brush across the band's
+	 * area at a caller-supplied height (typically matched to the window's title bar so the panel
+	 * drawer's content doesn't slide under the title bar) and reports EWindowZone::TitleBar so the
+	 * band acts as a drag handle for the window.
+	 */
+	class STitleBarMatchedBand : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(STitleBarMatchedBand)
+			: _BorderImage(nullptr)
+			{}
+			SLATE_ATTRIBUTE(FOptionalSize, Height)
+			SLATE_ARGUMENT(const FSlateBrush*, BorderImage)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs)
+		{
+			ChildSlot
+			[
+				SNew(SBox)
+				.HeightOverride(InArgs._Height)
+				.Visibility(EVisibility::SelfHitTestInvisible)
+				[
+					SNew(SImage)
+					.Image(InArgs._BorderImage)
+					.Visibility(EVisibility::SelfHitTestInvisible)
+				]
+			];
+		}
+
+		virtual EWindowZone::Type GetWindowZoneOverride() const override
+		{
+			return EWindowZone::TitleBar;
+		}
+	};
+
+	/**
+	 * Recurse through Splitter and invoke Visitor for every leaf SDockingTabStack whose top edge
+	 * meets the top edge of the subtree and are not collapsed.
+	 *   Orient_Vertical   → only the upper-most visible child touches the top.
+	 *   Orient_Horizontal → every visible child shares the top edge.
+	 *
+	 *
+	 * The visitor returns true to continue or false to stop early. VisitTopTabStacks propagates
+	 * that value back up so callers can detect early exit.
+	 */
+	static bool VisitTopTabStacks(const SDockingSplitter& Splitter, const TFunction<bool(TSharedRef<SDockingTabStack>&&)>& Visitor)
+	{
+		auto VisitChild = [&Visitor](const TSharedRef<SDockingNode>& Child) -> bool
+		{
+			switch (Child->GetNodeType())
+			{
+				case SDockingNode::DockTabStack:
+					if (Child->GetVisibility() != EVisibility::Collapsed)
+					{
+						return Visitor(StaticCastSharedRef<SDockingTabStack>(Child));
+					}
+					return true;
+
+				case SDockingNode::DockSplitter:
+					return VisitTopTabStacks(*StaticCastSharedRef<SDockingSplitter>(Child), Visitor);
+
+				default:
+					return true;
+			}
+		};
+
+		const TArray<TSharedRef<SDockingNode>>& Children = Splitter.GetChildNodes();
+		if (Splitter.GetOrientation() == Orient_Vertical)
+		{
+			// Children stack top-to-bottom — only the upper-most visible child touches the top.
+			for (const TSharedRef<SDockingNode>& Child : Children)
+			{
+				if (Child->GetVisibility() != EVisibility::Collapsed)
+				{
+					return VisitChild(Child);
+				}
+			}
+		}
+		else
+		{
+			// Orient_Horizontal — every visible child shares the top edge.
+			for (const TSharedRef<SDockingNode>& Child : Children)
+			{
+				if (!VisitChild(Child))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	void SetAreaNodeWindowPlacementValues(TSharedPtr<FTabManager::FArea>& AreaToSet, const SWindow& InWindow)
 	{
 		bool bIsWindowMaximized = InWindow.IsWindowMaximized();
@@ -70,6 +171,28 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 
 	const TSharedRef<SOverlay> SidebarDrawersOverlay = SNew(SOverlay);
 
+	// Shared title-bar height attribute used by every STitleBarMatchedBand we hand out below
+	TWeakPtr<SDockingArea> WeakSelf = SharedThis(this);
+	TAttribute<FOptionalSize> TitleBarHeightAttr = TAttribute<FOptionalSize>::CreateLambda([WeakSelf]() -> FOptionalSize
+	{
+		if (TSharedPtr<SDockingArea> Self = WeakSelf.Pin())
+		{
+			if (TSharedPtr<SWidget> TitleBar = Self->WindowTitleBarWidget.Pin())
+			{
+				return FOptionalSize(static_cast<float>(TitleBar->GetDesiredSize().Y));
+			}
+		}
+		return FOptionalSize();
+	});
+	const FSlateBrush* TitleBarMatchedBrush = &FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.MajorTab").ContentAreaBrush;
+
+	auto MakeTitleBarBand = [TitleBarHeightAttr, TitleBarMatchedBrush]() -> TSharedRef<SWidget>
+	{
+		return SNew(UE::Slate::Private::STitleBarMatchedBand)
+			.Height(TitleBarHeightAttr)
+			.BorderImage(TitleBarMatchedBrush);
+	};
+
 	TSharedRef<SWidget> NoOpenTabsWidget =
 			SNew(SHorizontalBox)
 			.Visibility_Lambda([this]()
@@ -97,13 +220,12 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				.Image(FAppStyle::GetBrush("Icons.Help"))
 				.ToolTipText(LOCTEXT("NoTabsDockedTooltip", "To recover your tabs, you can reopen them from the Window menu, or drag and drop them back from floating windows.\n"
-												   "You can also reset your editor layout completely from the Window > Load Layout menu, but this affects all editor windows."))
+					"You can also reset your editor layout completely from the Window > Load Layout menu, but this affects all editor windows."))
 			];
 
-	// In DockSplitter mode we just act as a thin shell around a Splitter widget
-	this->ChildSlot
-	[
-		SNew(SOverlay)
+
+	// Build the main dock area content (sidebar row, docking targets, sidebar drawers overlay).
+	TSharedRef<SWidget> MainAreaContent = SNew(SOverlay)
 		.Visibility( EVisibility::SelfHitTestInvisible )
 		+SOverlay::Slot()
 		[
@@ -111,9 +233,20 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			[
-				SAssignNew(LeftSidebar, STabSidebar, SidebarDrawersOverlay)
-				.Location(ESidebarLocation::Left)
-				.Visibility(EVisibility::Collapsed)
+				// Title-bar-matched drag band stacked above the actual sidebar — clicking + dragging
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MakeTitleBarBand()
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					SAssignNew(LeftSidebar, STabSidebar, SidebarDrawersOverlay)
+					.Location(ESidebarLocation::Left)
+					.Visibility(EVisibility::Collapsed)
+				]
 			]
 			+ SHorizontalBox::Slot()
 			[
@@ -122,6 +255,7 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 				[
 					SAssignNew(Splitter, SSplitter)
 					.Orientation(PersistentNode->GetOrientation())
+					.PhysicalSplitterHandleSize(PhysicalSplitterHandleSize)
 				]
 				+SOverlay::Slot()
 				.HAlign(HAlign_Center)
@@ -129,23 +263,26 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 				[
 					NoOpenTabsWidget
 				]
-				
 			]
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			[
-				SAssignNew(RightSidebar, STabSidebar, SidebarDrawersOverlay)
-				.Location(ESidebarLocation::Right)
-				.Visibility(EVisibility::Collapsed)
+				// Title-bar-matched drag band stacked above the actual sidebar (mirrors the left side).
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MakeTitleBarBand()
+				]
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					SAssignNew(RightSidebar, STabSidebar, SidebarDrawersOverlay)
+					.Location(ESidebarLocation::Right)
+					.Visibility(EVisibility::Collapsed)
+				]
 			]
 		]
-		
-		+ SOverlay::Slot()
-		// Houses the minimize, maximize, restore, and icon
-		.Expose(WindowControlsArea)
-		.HAlign(HAlign_Fill)
-		.VAlign(VAlign_Top)
-		
 		+SOverlay::Slot()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Fill)
@@ -190,20 +327,101 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 			.DockDirection( SDockingNode::Center )
 		]
 		+SOverlay::Slot()
+		.Padding(TAttribute<FMargin>::CreateLambda([TitleBarHeightAttr]()
+		{
+			const FOptionalSize Height = TitleBarHeightAttr.Get();
+			return FMargin(0.0f, Height.IsSet() ? Height.Get() : 0.0f, 0.0f, 0.0f);
+		}))
 		[
 			SidebarDrawersOverlay
+		];
+
+	MainAreaContentWidget = MainAreaContent;
+
+
+	TSharedRef<SVerticalBox> RootVerticalBox = SNew(SVerticalBox);
+	TSharedRef<SOverlay> RootOverlay = SNew(SOverlay)
+		+SOverlay::Slot()
+		[
+			RootVerticalBox
 		]
-	];
-
-
+		+SOverlay::Slot()
+		// Houses the minimize, maximize, restore, and icon
+		.Expose(WindowControlsArea)
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Top);
 
 	bCleanUpUponTabRelocation = false;
 
-	// If the owner window is set and bManageParentWindow is true, this docknode will close the window when its last tab is removed.
+
+	// Wrap the splitter content in a panel drawer unless this dock area is owned by the global tab manager.
+	// In the global case, SDockingTabStack::SetParentNode creates per-tab-stack panel drawers instead.
+	TSharedRef<SWidget> FinalMainContent = MainAreaContent;
+	TSharedRef<SWidget> StatusBarWidget = SNullWidget::NullWidget;
 	if (InArgs._ParentWindow.IsValid())
 	{
 		SetParentWindow(InArgs._ParentWindow.ToSharedRef());
+
+		TSharedPtr<FTabManager> TabMgr = MyTabManager.Pin();
+		if (TabMgr.IsValid())
+		{
+			const bool bIsGlobalTabManager = TabMgr == FGlobalTabmanager::Get();
+			if (!bIsGlobalTabManager)
+			{
+				//  The band acts as a drag handle for the window when the user click and drags on it.
+				if (TSharedPtr<SWidget> PanelDrawer = TabMgr->GetPrivateApi().RestorePanelDrawer(MainAreaContent, InArgs._ParentWindow.ToSharedRef(), MakeTitleBarBand()))
+				{
+					FinalMainContent = PanelDrawer.ToSharedRef();
+				}
+			}
+
+			if (FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.IsBound())
+			{
+				// Only top-level docking areas (those that directly own a window) get a status bar.
+				if (TSharedPtr<SDockTab> OwnerTab = TabMgr->GetOwnerTab())
+				{
+					StatusBarWidget = SNew(SBorder)
+						.BorderImage(&FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.MajorTab").ContentAreaBrush)
+						.Padding(0.f, 4.f, 0.f, 0.f)
+						[
+							FGlobalTabmanager::Get()->OnCreateDockAreaStatusBar.Execute(FGlobalTabmanager::Get()->GetPrivateApi().ResolveStatusBarNameForTab(OwnerTab.ToSharedRef()), OwnerTab.ToSharedRef(), FGlobalTabmanager::Get()->GetPrivateApi().MakePanelDrawerControlArgs(SharedThis(this)), FGlobalTabmanager::Get()->GetPrivateApi().ResolveStatusBarCreationOptionsForTab(OwnerTab.ToSharedRef()))
+						];
+				}
+				else
+				{
+					// Global tab manager (main editor window): the controlling major/nomad tab is not known yet.
+					// OnTabForegrounded will populate this container when the first major tab comes to front.
+					StatusBarWidget = SAssignNew(StatusBarContainer, SBorder)
+					.BorderImage(&FAppStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.MajorTab").ContentAreaBrush)
+					.Padding(0.f, 4.f, 0.f, 0.f);
+				}
+			}
+		}
 	}
+
+	// Now that the (possibly panel-drawer-wrapped) main content is known, populate the vertical box.
+	RootVerticalBox->AddSlot()
+		.FillHeight(1.0f)
+		[
+			FinalMainContent
+		];
+
+	// Only add the status bar slot when there's an actual status bar — otherwise the slot's top
+	// padding adds an unwanted gap below the dock area content for dock areas that don't own a status bar.
+	if (StatusBarWidget != SNullWidget::NullWidget)
+	{
+		RootVerticalBox->AddSlot()
+			.AutoHeight()
+			[
+				StatusBarWidget
+			];
+	}
+
+
+	this->ChildSlot
+	[
+		RootOverlay
+	];
 	
 		
 	// Add initial content if it was provided
@@ -283,11 +501,24 @@ void SDockingArea::OnTabFoundNewHome( const TSharedRef<SDockTab>& RelocatedTab, 
 
 	// The last tab has been successfully relocated elsewhere.
 	// Destroy this window.
-	TSharedPtr<SWindow> ParentWindow = GetParentWindow();
-	if (ParentWindow.IsValid() && bManageParentWindow && bCleanUpUponTabRelocation && ParentWindow != NewOwnerWindow)
+	if (IsTopLevelDockingArea() && bManageParentWindow && bCleanUpUponTabRelocation)
 	{
-		ParentWindow->SetRequestDestroyWindowOverride( FRequestDestroyWindowOverride() );
-		ParentWindow->RequestDestroyWindow();
+		TSharedPtr<SWindow> ParentWindow = GetParentWindow();
+		if (ParentWindow != NewOwnerWindow)
+		{
+			// A cursor-based tab drag defers announcing the area as closing until its window really goes
+			// (see CleanUp). The destroy is only queued, so clear the flag to announce it once.
+			if (FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+			{
+				bCleanUpUponTabRelocation = false;
+				if (TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin())
+				{
+					TabManagerPinned->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+				}
+			}
+			ParentWindow->SetRequestDestroyWindowOverride( FRequestDestroyWindowOverride() );
+			ParentWindow->RequestDestroyWindow();
+		}
 	}
 }
 
@@ -304,6 +535,37 @@ TSharedPtr<const SDockingArea> SDockingArea::GetDockArea() const
 TSharedPtr<SWindow> SDockingArea::GetParentWindow() const
 {
 	return ParentWindowPtr.IsValid() ? ParentWindowPtr.Pin() : TSharedPtr<SWindow>();
+}
+
+bool SDockingArea::IsTopLevelDockingArea() const
+{
+	return ParentWindowPtr.IsValid();
+}
+
+TArray<TSharedRef<SDockingTabStack>> SDockingArea::GetTabStacksAtTopOfArea() const
+{
+	TArray<TSharedRef<SDockingTabStack>> Result;
+	UE::Slate::Private::VisitTopTabStacks(*this, [&Result](TSharedRef<SDockingTabStack>&& Stack) -> bool
+	{
+		Result.Add(MoveTemp(Stack));
+		return true;
+	});
+	return Result;
+}
+
+bool SDockingArea::IsTabStackAtTopOfArea(const TSharedRef<const SDockingTabStack>& InTabStack) const
+{
+	bool bFound = false;
+	UE::Slate::Private::VisitTopTabStacks(*this, [&bFound, &InTabStack](TSharedRef<SDockingTabStack>&& Stack) -> bool
+	{
+		if (Stack == InTabStack)
+		{
+			bFound = true;
+			return false;
+		}
+		return true;
+	});
+	return bFound;
 }
 
 void SDockingArea::ShowCross()
@@ -332,19 +594,37 @@ void SDockingArea::CleanUp( ELayoutModification RemovalMethod )
 				MyTabManager.Pin()->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
 				ParentWindow->RequestDestroyWindow();
 			}
-			else if ( RemovalMethod == TabRemoval_DraggedOut )
+			// An interrupted drag can reach this twice for the same area, once from the tab well and
+			// again from the drag operation's destructor. Announcing the area twice files it twice in
+			// the saved layout, so only the first pass does the work.
+			else if ( RemovalMethod == TabRemoval_DraggedOut && !bCleanUpUponTabRelocation )
 			{
 				// We can't actually destroy this due to limitations of some platforms.
 				// Just hide the window. We will destroy it when the drag and drop is done.
 				bCleanUpUponTabRelocation = true;
-				ParentWindow->HideWindow();
-				MyTabManager.Pin()->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+				// A cursor-based tab drag keeps the source window visible: hiding it unmaps the window
+				// holding the button grab and ends the drag. The drop destroys it (OnTabFoundNewHome).
+				// The window can also take the tab back (a sidebar tab keeps its tab well), so the area is
+				// not announced as closing yet: announcing files its layout and empties its panel drawer,
+				// which a drop back into it would leave stale. OnTabFoundNewHome announces it instead.
+				if (!FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+				{
+					ParentWindow->HideWindow();
+					// The drag-operation destructor can reach here during teardown, when the tab manager
+					// may already be gone.
+					if (TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin())
+					{
+						TabManagerPinned->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+					}
+				}
 			}
 		}
 	}
 	else
 	{
 		bIsCenterTargetVisible = false;
+		// The area has tabs again, so it is no longer awaiting the relocation that destroys its window.
+		bCleanUpUponTabRelocation = false;
 	}
 
 	// In some cases a dock area will control the window,
@@ -375,6 +655,7 @@ void SDockingArea::SetParentWindow( const TSharedRef<SWindow>& NewParentWindow )
 			TitleBarWidget
 		];
 
+		WindowTitleBarWidget = TitleBarWidget;
 		NewParentWindow->SetTitleBar(TitleBar);
 	}
 
@@ -425,8 +706,8 @@ TSharedPtr<FTabManager::FLayoutNode> SDockingArea::GatherPersistentLayout() cons
 				{
 					// Only store the nomad tab in the area that manager their window
 					ETabRole HostedTabRole = PanelDrawerData->HostedTab->GetTabRole();
-					if ((HostedTabRole == ETabRole::NomadTab && GetParentWindow())
-						|| (HostedTabRole != ETabRole::NomadTab && !GetParentWindow()))
+					if ((HostedTabRole == ETabRole::NomadTab && IsTopLevelDockingArea())
+						|| (HostedTabRole != ETabRole::NomadTab && !IsTopLevelDockingArea()))
 					{
 						PanelDrawerTab.TabId = PanelDrawerData->HostedTab->GetLayoutIdentifier();
 						const FTabManager::FPanelDrawerSize& Size = PanelDrawerData->Size;
@@ -480,10 +761,13 @@ ESidebarLocation SDockingArea::AddTabToSidebar(TSharedRef<SDockTab> TabToAdd)
 
 	if(ensure(bCanHaveSidebar))
 	{
-		// Determine which sidebar to add the tab to. Testing is done in absolute desktop space because we need the tab and the area to be in the same space
-		FSlateRect AreaRect = GetPaintSpaceGeometry().GetLayoutBoundingRect();
-		FSlateRect LeftRect = FSlateRect(AreaRect.Left, AreaRect.Top, AreaRect.Right / 2, AreaRect.Bottom);
-		FSlateRect RightRect = FSlateRect(AreaRect.Right / 2, AreaRect.Top, AreaRect.Right, AreaRect.Bottom);
+		// Decide which sidebar gets the tab by comparing the tab's rect against the left and right halves of the area; both rects are in paint space, so they share a coordinate space.
+		// Measure the main area content (which hosts the sidebars) rather than this whole widget, so space consumed by a wrapping panel drawer doesn't shift the halfway split.
+		TSharedPtr<SWidget> MainAreaContent = MainAreaContentWidget.Pin();
+		FSlateRect AreaRect = (MainAreaContent ? MainAreaContent->GetPaintSpaceGeometry() : GetPaintSpaceGeometry()).GetLayoutBoundingRect();
+		const float AreaCenterX = (AreaRect.Left + AreaRect.Right) / 2.0f;
+		FSlateRect LeftRect = FSlateRect(AreaRect.Left, AreaRect.Top, AreaCenterX, AreaRect.Bottom);
+		FSlateRect RightRect = FSlateRect(AreaCenterX, AreaRect.Top, AreaRect.Right, AreaRect.Bottom);
 
 		FSlateRect TabRect = TabToAdd->GetPaintSpaceGeometry().GetLayoutBoundingRect();
 
@@ -713,13 +997,10 @@ TSharedPtr<SDockTab> SDockingArea::GetPanelDrawerHostedTab() const
 
 void SDockingArea::SetPanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPanelDrawerArea>& InPanelDrawerArea)
 {
+	// Close any previously registered drawer when a different one is being installed (e.g. when
+	// SDockingTabStack creates a fresh drawer for a newly parented stack in the global tab manager case).
 	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
 	{
-		if (!InPanelDrawerArea)
-		{
-			HiddenPanelDrawerTabToReopenOnRestore = PanelDrawer->GetHostedPanelDrawerData();
-		}
-
 		if (InPanelDrawerArea != PanelDrawer)
 		{
 			PanelDrawer->ClosePanel(false);
@@ -730,73 +1011,21 @@ void SDockingArea::SetPanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPane
 
 	if (InPanelDrawerArea)
 	{
-		bool bShouldRestore = true;
-		if (TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = InPanelDrawerArea->GetHostedPanelDrawerData())
-		{
-			if (PanelDrawerData->HostedTab)
-			{
-				if (PanelDrawerData->HostedTab->GetTabRole() == ETabRole::NomadTab)
-				{
-					bShouldRestore = false;
-					HiddenPanelDrawerTabToReopenOnRestore.Reset();
-					PanelDrawerData->HostedTab->SetTabManager(GetTabManager());
-					PanelDrawerData->HostedTab->SetParentDockingArea(AsSharedSubobject(this));
-					InactivePanelDrawerTabs.Remove(PanelDrawerData->HostedTab->GetLayoutIdentifier());
-				}
-			}
-		}
-
-		if (bShouldRestore)
-		{
-			RestorePanelDrawerArea();
-		}
+		RestorePanelDrawerArea();
 	}
-}
-
-void SDockingArea::DetachPanelDrawerArea()
-{
-	PanelDrawerPtr.Reset();
 }
 
 bool SDockingArea::RestorePanelDrawerArea()
 {
-	return RestorePanelDrawerArea(TSharedPtr<UE::Slate::Private::SPanelDrawerArea>());
-}
-
-bool SDockingArea::RestorePanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPanelDrawerArea>& InPanelDrawerAreaOverride)
-{
-	TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer;
-	if (InPanelDrawerAreaOverride)
-	{
-		PanelDrawer = InPanelDrawerAreaOverride;
-	}
-	else
-	{
-		PanelDrawer = PanelDrawerPtr.Pin();
-	}
-
+	TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin();
 	if (!PanelDrawer)
 	{
 		return false;
 	}
 
-
-	if (TSharedPtr<SDockingArea> MajorDockingArea = GetTopLevelDockingArea())
-	{
-		// This Area live under another area. Let the top level Area select the drawer content first.
-		MajorDockingArea->SetPanelDrawerArea(PanelDrawer);
-		if (PanelDrawer->IsOpen())
-		{
-			HiddenPanelDrawerTabToReopenOnRestore.Reset();
-			return true;
-		}
-	}
-	else if (!GetParentWindow())
-	{
-		return false;
-	}
-
-	// Consume the queued Restore
+	// Consume the queued Restore on the local dock area. Each SDockingArea now owns its own
+	// SPanelDrawerArea built during Construct, so we don't need to mirror the pointer up to the
+	// top-level dock area like the old model did.
 	TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = MoveTemp(HiddenPanelDrawerTabToReopenOnRestore);
 	if (PanelDrawerData && PanelDrawerData->HostedTab)
 	{
@@ -806,7 +1035,7 @@ bool SDockingArea::RestorePanelDrawerArea(const TSharedPtr<UE::Slate::Private::S
 
 		constexpr bool bWithAnimation = false;
 		PanelDrawer->OpenPanel(bWithAnimation, PanelDrawerData.ToSharedRef());
-		
+
 		return true;
 	}
 
@@ -825,7 +1054,7 @@ TMap<FTabId, TSharedRef<SDockTab>> SDockingArea::GetPanelDrawerKeepAliveTabs() c
 		{
 			ETabRole HostedTabRole = PanelDrawerData->HostedTab->GetTabRole();
 			// Only keep alive the nomad tab if we own the window
-			if (HostedTabRole != ETabRole::NomadTab || GetParentWindow())
+			if (HostedTabRole != ETabRole::NomadTab || IsTopLevelDockingArea())
 			{
 				Output.Add(PanelDrawerData->HostedTab->GetLayoutIdentifier(), PanelDrawerData->HostedTab.ToSharedRef());
 			}
@@ -878,48 +1107,36 @@ bool SDockingArea::RemoveHiddenInactivePanelDrawerTab(const TSharedPtr<SDockTab>
 
 void SDockingArea::CleanPanelDrawer()
 {
-	// Push our nomad tab to top docking area
-	if (TSharedPtr<SDockingArea> GlobalDockArea = GetTopLevelDockingArea())
-	{
-		if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
-		{
-			if (TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = PanelDrawer->GetHostedPanelDrawerData())
-			{
-				if (PanelDrawerData->HostedTab && PanelDrawerData->HostedTab->GetTabRole() == ETabRole::NomadTab)
-				{
-					GlobalDockArea->HiddenPanelDrawerTabToReopenOnRestore = PanelDrawer->GetHostedPanelDrawerData();
-				}
-			}
-		}
-
-		if (!GlobalDockArea->HiddenPanelDrawerTabToReopenOnRestore)
-		{
-			if (HiddenPanelDrawerTabToReopenOnRestore)
-			{
-				if (HiddenPanelDrawerTabToReopenOnRestore->HostedTab && HiddenPanelDrawerTabToReopenOnRestore->HostedTab->GetTabRole() == ETabRole::NomadTab)
-				{
-					GlobalDockArea->HiddenPanelDrawerTabToReopenOnRestore = MoveTemp(HiddenPanelDrawerTabToReopenOnRestore);
-				}
-			}
-		}
-
-
-	}
-
+	// Per-area cleanup. The old model forwarded the nomad tab's queued-restore data to the global
+	// top-level dock area; now that every SDockingArea owns its own SPanelDrawerArea we just drop
+	// the local state and let each area manage its own drawer.
 	HiddenPanelDrawerTabToReopenOnRestore.Reset();
 	InactivePanelDrawerTabs.Empty();
 }
 
 void SDockingArea::SetPanelDrawerHiddenActiveTab(TSharedRef<UE::Slate::Private::FPanelDrawerData>&& InPanelDrawerData)
 {
-	if (!PanelDrawerPtr.IsValid())
+	if (!InPanelDrawerData->HostedTab)
 	{
-		if (InPanelDrawerData->HostedTab)
-		{
-			InPanelDrawerData->HostedTab->SetTabManager(GetTabManager());
-			InPanelDrawerData->HostedTab->SetParentDockingArea(SharedThis(this));
-			HiddenPanelDrawerTabToReopenOnRestore = MoveTemp(InPanelDrawerData);
-		}
+		return;
+	}
+
+	InPanelDrawerData->HostedTab->SetTabManager(GetTabManager());
+	InPanelDrawerData->HostedTab->SetParentDockingArea(SharedThis(this));
+
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+	{
+		// Panel drawer was already created (e.g. by SDockingTabStack::SetParentNode during layout restore),
+		// so the queued-restore path won't fire. Open the tab in the drawer immediately so the saved active tab from the layout is honored.
+		InactivePanelDrawerTabs.Remove(InPanelDrawerData->HostedTab->GetLayoutIdentifier());
+		HiddenPanelDrawerTabToReopenOnRestore.Reset();
+
+		constexpr bool bWithAnimation = false;
+		PanelDrawer->OpenPanel(bWithAnimation, MoveTemp(InPanelDrawerData));
+	}
+	else
+	{
+		HiddenPanelDrawerTabToReopenOnRestore = MoveTemp(InPanelDrawerData);
 	}
 }
 
@@ -927,23 +1144,6 @@ SDockingNode::ECleanupRetVal SDockingArea::CleanUpNodes()
 {
 	SDockingNode::ECleanupRetVal ReturnValue = SDockingSplitter::CleanUpNodes();
 	return ReturnValue;
-}
-
-TSharedPtr<SDockingArea> SDockingArea::GetTopLevelDockingArea() const
-{
-	if (!ParentWindowPtr.IsValid())
-	{
-		TSharedRef<FGlobalTabmanager> GlobalManager = FGlobalTabmanager::Get();
-		if (TSharedPtr<SDockTab> MajorTab = GlobalManager->GetMajorTabForTabManager(GetTabManager()))
-		{
-			if (TSharedPtr<SWindow> GlobalWindow = MajorTab->GetParentWindow())
-			{
-				return GlobalManager->GetPrivateApi().GetDockingAreaForPanelDrawer(GlobalWindow);
-			}
-		}
-	}
-
-	return {};
 }
 
 EVisibility SDockingArea::TargetCrossVisibility() const
@@ -1037,6 +1237,18 @@ void SDockingArea::OnOwningWindowBeingDestroyed(const TSharedRef<SWindow>& Windo
 
 	if ( CanDestroy )
 	{
+		// The window can be closed mid-drag while a cursor-based tab drag defers announcing this area (see
+		// CleanUp). It has no tab-well tabs left to close, so nothing below would announce it. Clearing the
+		// flag keeps the drop's OnTabFoundNewHome from announcing it again.
+		if (bCleanUpUponTabRelocation && FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+		{
+			bCleanUpUponTabRelocation = false;
+			if (TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin())
+			{
+				TabManagerPinned->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+			}
+		}
+
 		// It's cool to close all tabs, so destroy them all and destroy the window.
 		for (int32 TabIndex=0; TabIndex < AllTabs.Num(); ++TabIndex)
 		{
@@ -1067,6 +1279,175 @@ void SDockingArea::OnOwningWindowActivated()
 	}
 }
 
+void SDockingArea::OnSubtreeStructureChanged()
+{
+	if (!StatusBarContainer.IsValid())
+	{
+		return;
+	}
+
+	RefreshChildStackSubscriptions();
+	RefreshStatusBarFromForegroundTab();
+}
+
+void SDockingArea::RefreshChildStackSubscriptions()
+{
+	// Rebuild against the whole subtree rather than tracking adds and removes one child at a time: a stack can be
+	// re-parented to any depth (PlaceNode wraps one in a new splitter, CleanUpNodes hoists grandchildren up a level)
+	// without this area ever being its immediate parent, so an incremental set drifts out of step with the tree.
+	TArray<TSharedRef<SDockingNode>> AllNodes = GetChildNodesRecursively();
+
+	TArray<TSharedRef<SDockingTabStack>> CurrentStacks;
+	CurrentStacks.Reserve(AllNodes.Num());
+	for (const TSharedRef<SDockingNode>& Node : AllNodes)
+	{
+		if (Node->GetNodeType() == SDockingNode::DockTabStack)
+		{
+			CurrentStacks.Add(StaticCastSharedRef<SDockingTabStack>(Node));
+		}
+	}
+
+	// Drop subscriptions to stacks that have expired or left this area; a stack dragged into a floating window stays
+	// alive, so leaving it subscribed would let it keep driving the status bar of the area it no longer belongs to.
+	ChildStackSubscriptions.RemoveAll([&CurrentStacks](const TPair<TWeakPtr<SDockingTabStack>, FDelegateHandle>& Subscription)
+	{
+		TSharedPtr<SDockingTabStack> ExistingStack = Subscription.Key.Pin();
+		if (!ExistingStack.IsValid())
+		{
+			return true;
+		}
+		if (!CurrentStacks.Contains(ExistingStack.ToSharedRef()))
+		{
+			ExistingStack->OnForegroundTabChanged_Unsubscribe(Subscription.Value);
+			return true;
+		}
+		return false;
+	});
+
+	// Skip stacks already subscribed: a re-parent within this area would otherwise accumulate a second handle on the
+	// same delegate and fire OnChildStackForegroundTabChanged twice.
+	for (const TSharedRef<SDockingTabStack>& TabStack : CurrentStacks)
+	{
+		const bool bAlreadySubscribed = ChildStackSubscriptions.ContainsByPredicate(
+			[&TabStack](const TPair<TWeakPtr<SDockingTabStack>, FDelegateHandle>& Subscription)
+			{
+				return Subscription.Key.Pin() == TabStack;
+			});
+
+		if (!bAlreadySubscribed)
+		{
+			FDelegateHandle Handle = TabStack->OnForegroundTabChanged_Subscribe(
+				FOnActiveTabChanged::FDelegate::CreateSP(this, &SDockingArea::OnChildStackForegroundTabChanged));
+			ChildStackSubscriptions.Emplace(TabStack, Handle);
+		}
+	}
+}
+
+void SDockingArea::RefreshStatusBarFromForegroundTab()
+{
+	if (!StatusBarContainer.IsValid())
+	{
+		return;
+	}
+
+	// The globally active tab wins when it lives here, since that is the tab the user is working in. Several stacks
+	// can each report a foreground tab of their own well, so without that tie-break the choice would come down to
+	// iteration order.
+	TSharedPtr<SDockTab> GloballyActiveTab = FGlobalTabmanager::Get()->GetActiveTab();
+	TSharedPtr<SDockTab> ControllingTab;
+
+	for (const TPair<TWeakPtr<SDockingTabStack>, FDelegateHandle>& Subscription : ChildStackSubscriptions)
+	{
+		TSharedPtr<SDockingTabStack> TabStack = Subscription.Key.Pin();
+		if (!TabStack.IsValid())
+		{
+			continue;
+		}
+
+		TSharedPtr<SDockTab> ForegroundTab = TabStack->GetSelectedTabFromWell();
+		if (!ForegroundTab.IsValid())
+		{
+			continue;
+		}
+
+		const ETabRole Role = ForegroundTab->GetTabRole();
+		if (Role != ETabRole::MajorTab && Role != ETabRole::NomadTab)
+		{
+			continue;
+		}
+
+		if (ForegroundTab == GloballyActiveTab)
+		{
+			ControllingTab = ForegroundTab;
+			break;
+		}
+
+		if (!ControllingTab.IsValid())
+		{
+			ControllingTab = ForegroundTab;
+		}
+	}
+
+	if (ControllingTab.IsValid())
+	{
+		FGlobalTabmanager::Get()->GetPrivateApi().ShowStatusBarForTab(SharedThis(this), ControllingTab.ToSharedRef());
+	}
+	else
+	{
+		// No major/nomad tab left here - e.g. the last one was dragged out. Without this the area would keep
+		// displaying the departed tab's bar, which is a different widget with its own messages and drawers.
+		ClearStatusBarContent();
+	}
+}
+
+void SDockingArea::OnChildStackForegroundTabChanged(TSharedPtr<SDockTab> NewTab, TSharedPtr<SDockTab> PreviousTab)
+{
+	if (!StatusBarContainer.IsValid() || !NewTab.IsValid())
+	{
+		return;
+	}
+
+	const ETabRole Role = NewTab->GetTabRole();
+	if (Role != ETabRole::MajorTab && Role != ETabRole::NomadTab)
+	{
+		return;
+	}
+
+	FGlobalTabmanager::Get()->GetPrivateApi().ShowStatusBarForTab(SharedThis(this), NewTab.ToSharedRef());
+}
+
+bool SDockingArea::HasStatusBarSlot() const
+{
+	return StatusBarContainer.IsValid();
+}
+
+void SDockingArea::SetStatusBarContent(const TSharedRef<SWidget>& InStatusBar)
+{
+	if (StatusBarContainer.IsValid())
+	{
+		StatusBarContainer->SetContent(InStatusBar);
+	}
+}
+
+void SDockingArea::ClearStatusBarContent()
+{
+	if (StatusBarContainer.IsValid())
+	{
+		StatusBarContainer->SetContent(SNullWidget::NullWidget);
+	}
+}
+
+SDockingArea::~SDockingArea()
+{
+	for (TPair<TWeakPtr<SDockingTabStack>, FDelegateHandle>& Pair : ChildStackSubscriptions)
+	{
+		if (TSharedPtr<SDockingTabStack> Stack = Pair.Key.Pin())
+		{
+			Stack->OnForegroundTabChanged_Unsubscribe(Pair.Value);
+		}
+	}
+}
+
 void SDockingArea::OnLiveTabAdded()
 {
 	bIsCenterTargetVisible = false;
@@ -1092,28 +1473,26 @@ void SDockingArea::UpdateWindowChromeAndSidebar()
 
 		bCanHaveSidebar = true;
 
+		// CleanUp can reach here from a drag operation's destructor, after the tab manager is gone.
+		const TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin();
+
 		if (TSharedPtr<SWindow> ParentWindow = GetParentWindow())
 		{
-			bool bAccountForMenuBarPadding = false;
 			bool bContainsMajorTabs = false;
-			bool bContainsNomadTabs = false;
-			if (MyTabManager.Pin()->AllowsWindowMenuBar())
+			if (TabManagerPinned.IsValid() && TabManagerPinned->AllowsWindowMenuBar())
 			{
 				TArray<TSharedRef<SDockTab>> AllTabs = GetAllChildTabs();
 				for (auto& Tab : AllTabs)
 				{
 					if (Tab->GetParentWindow() == ParentWindow && Tab->GetTabRole() == ETabRole::MajorTab)
 					{
-						bAccountForMenuBarPadding = true;
 						bContainsMajorTabs = true;
 						break;
 					}
-					else if (Tab->GetTabRole() == ETabRole::NomadTab)
-					{
-						bContainsNomadTabs = true;
-					}
 				}
 			}
+
+			const bool bAccountForMenuBarPadding = bContainsMajorTabs;
 
 			if (LeftSidebar->GetAllTabIds().IsEmpty())
 			{
@@ -1126,30 +1505,50 @@ void SDockingArea::UpdateWindowChromeAndSidebar()
 
 			bCanHaveSidebar = !bContainsMajorTabs;
 
-			if (bCanHaveSidebar)
+			TWeakPtr<STabSidebar> WeakLeft = LeftSidebar;
+			TWeakPtr<STabSidebar> WeakRight = RightSidebar;
+			TWeakPtr<SDockingArea> WeakSelf = SharedThis(this);
+			auto GetUsedMargin = [WeakLeft, WeakRight, WeakSelf]() -> FMargin
 			{
-				if (bAccountForMenuBarPadding)
+				auto VisibleWidth = [](const TWeakPtr<STabSidebar>& WeakSidebar) -> float
 				{
-					// Menu bar padding has already applied an offset so no need to do it again
-					LeftSidebar->SetOffset(0);
-					RightSidebar->SetOffset(0);
-				}
-				else
+					if (TSharedPtr<STabSidebar> Sidebar = WeakSidebar.Pin())
+					{
+						if (Sidebar->GetVisibility().IsVisible())
+						{
+							return Sidebar->GetCachedGeometry().GetLocalSize().X;
+						}
+					}
+					return 0.f;
+				};
+
+				// When this area is hosted in a panel drawer, the drawer's panel opens to the right of
+				// the main content area; whatever width it occupies is clearance our tab stacks already
+				// have from the window's right-edge controls.
+				float PanelDrawerWidth = 0.f;
+				if (TSharedPtr<SDockingArea> Self = WeakSelf.Pin())
 				{
-					LeftSidebar->SetOffset(35.f);
-					RightSidebar->SetOffset(35.f);
+					TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawerArea = Self->PanelDrawerPtr.Pin();
+					TSharedPtr<SWidget> MainAreaContent = Self->MainAreaContentWidget.Pin();
+					if (PanelDrawerArea && MainAreaContent)
+					{
+						PanelDrawerWidth = FMath::Max(0.f,
+							PanelDrawerArea->GetCachedGeometry().GetLocalSize().X - MainAreaContent->GetCachedGeometry().GetLocalSize().X);
+					}
 				}
+
+				return FMargin(VisibleWidth(WeakLeft), 0.f, VisibleWidth(WeakRight) + PanelDrawerWidth, 0.f);
+			};
+
+
+			TArray<TSharedRef<SDockingTabStack>> TopDockingTabStacks = GetTabStacksAtTopOfArea();
+			for (const TSharedRef<SDockingTabStack>& DockingTabStack : TopDockingTabStacks)
+			{
+				DockingTabStack->SetTabWellHidden(false);
 			}
 
-			const bool bNoMajorOrNomadTabs = !(bContainsMajorTabs || bContainsNomadTabs);
-
 			// Reserve some space for the minimize, restore, and close controls
-			TSharedRef<SDockingTabStack> WindowControlHousing = this->FindTabStackToHouseWindowControls();
-			WindowControlHousing->ReserveSpaceForWindowChrome(SDockingTabStack::EChromeElement::Controls, bAccountForMenuBarPadding, bNoMajorOrNomadTabs);
-
-			// Reserve some space for the app icons
-			TSharedRef<SDockingTabStack> IconHousing = this->FindTabStackToHouseWindowIcon();
-			IconHousing->ReserveSpaceForWindowChrome(SDockingTabStack::EChromeElement::Icon, bAccountForMenuBarPadding, bNoMajorOrNomadTabs);
+			SDockingTabStack::ReserveSpaceForWindowChromes(TopDockingTabStacks, bAccountForMenuBarPadding, !bContainsMajorTabs, MoveTemp(GetUsedMargin));
 
 			if (ParentWindow->GetTitleBar())
 			{
@@ -1159,8 +1558,12 @@ void SDockingArea::UpdateWindowChromeAndSidebar()
 
 		AdjustDockedTabsIfNeeded();
 
-		// Call the delegate for when the window is activated, to update the global menu bar without the user having to click on it
-		OnOwningWindowActivated();
+		// Call the delegate for when the window is activated, to update the global menu bar without the user having to click on it.
+		// The menu bar update goes through the foreground tab's manager, which is this area's.
+		if (TabManagerPinned.IsValid())
+		{
+			OnOwningWindowActivated();
+		}
 	}
 
 }

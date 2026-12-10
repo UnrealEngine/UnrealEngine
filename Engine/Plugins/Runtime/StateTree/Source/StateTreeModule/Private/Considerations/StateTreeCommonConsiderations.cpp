@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Considerations/StateTreeCommonConsiderations.h"
 #include "Algo/Sort.h"
@@ -112,12 +113,9 @@ EDataValidationResult FStateTreeEnumInputConsideration::Compile(UE::StateTree::I
 	check(InstanceData.Input.Enum == EnumValueScorePairs.Enum);
 	const int32 NumPairs = EnumValueScorePairs.Data.Num();
 
-	//Validate uniqueness of keys
-	const auto SortedPairs = EnumValueScorePairs.Data;
-	Algo::Sort(SortedPairs, 
-		[](const FStateTreeEnumValueScorePair& A, const FStateTreeEnumValueScorePair& B) {
-		return A.EnumValue < B.EnumValue;
-		});
+	// Validate uniqueness of keys
+	auto SortedPairs = EnumValueScorePairs.Data;
+	Algo::SortBy(SortedPairs, &FStateTreeEnumValueScorePair::EnumValue);
 	for (int32 Idx = 1; Idx < NumPairs; ++Idx)
 	{
 		if (SortedPairs[Idx].EnumValue == SortedPairs[Idx - 1].EnumValue)

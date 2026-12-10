@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshNormalsFunctions.h"
 
@@ -460,6 +461,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::ComputeTangents(
 		return TargetMesh;
 	}
 
+	if (Options.UVLayer < 0)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeTangents_InvalidUVLayer", "ComputeTangents: UV Layer cannot be negative"));
+		return TargetMesh;
+	}
+
 	// todo: publish correct change types
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
 	{
@@ -633,6 +640,104 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexNorma
 }
 
 
+namespace UE::Private::MeshNormalsFunctionLocals
+{
+
+// Fills ElementValues (MaxElementID entries, zero at element ID gaps) from Overlay.
+static void GetOverlayElementValues(const FDynamicMeshNormalOverlay& Overlay, TArray<FVector>& ElementValues)
+{
+	ElementValues.Init(FVector::Zero(), Overlay.MaxElementID());
+	for (const int32 ElementID : Overlay.ElementIndicesItr())
+	{
+		ElementValues[ElementID] = (FVector)Overlay.GetElement(ElementID);
+	}
+}
+
+// Fills ElementIDs (MaxTriangleID entries, (-1,-1,-1) at gaps/unset) from Overlay.
+static void GetPerCornerOverlayElementIDs(
+	const FDynamicMesh3& Mesh,
+	const FDynamicMeshNormalOverlay& Overlay,
+	TArray<FIntVector>& ElementIDs)
+{
+	ElementIDs.Init(FIntVector(-1, -1, -1), Mesh.MaxTriangleID());
+	for (const int32 TriangleID : Mesh.TriangleIndicesItr())
+	{
+		if (Overlay.IsSetTriangle(TriangleID))
+		{
+			const FIndex3i TriElements = Overlay.GetTriangle(TriangleID);
+			ElementIDs[TriangleID] = FIntVector(TriElements.A, TriElements.B, TriElements.C);
+		}
+	}
+}
+
+} // namespace UE::Private::MeshNormalsFunctionLocals
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshNormalElementValues(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptVectorList& NormalList,
+	bool& bIsValidNormalSet,
+	bool& bHasElementIDGaps)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE_LOGF(LogGeometry, Warning, "GetMeshNormalElementValues: TargetMesh is Null");
+		return TargetMesh;
+	}
+
+	NormalList.Reset();
+	TArray<FVector>& Normals = *NormalList.List;
+	bIsValidNormalSet = false;
+	bHasElementIDGaps = false;
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		if (ReadMesh.HasAttributes() && ReadMesh.Attributes()->NumNormalLayers() > 0)
+		{
+			const FDynamicMeshNormalOverlay* NormalOverlay = ReadMesh.Attributes()->PrimaryNormals();
+			bHasElementIDGaps = NormalOverlay->ElementCount() != NormalOverlay->MaxElementID();
+			UE::Private::MeshNormalsFunctionLocals::GetOverlayElementValues(*NormalOverlay, Normals);
+
+			bIsValidNormalSet = true;
+		}
+	});
+
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerCornerNormalElementIDs(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptTriangleList& ElementIDList,
+	bool& bIsValidNormalSet,
+	bool& bHasTriangleIDGaps)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE_LOGF(LogGeometry, Warning, "GetMeshPerCornerNormalElementIDs: TargetMesh is Null");
+		return TargetMesh;
+	}
+
+	ElementIDList.Reset();
+	TArray<FIntVector>& ElementIDs = *ElementIDList.List;
+	bIsValidNormalSet = false;
+	bHasTriangleIDGaps = false;
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		bHasTriangleIDGaps = ! ReadMesh.IsCompactT();
+
+		if (ReadMesh.HasAttributes() && ReadMesh.Attributes()->NumNormalLayers() > 0)
+		{
+			const FDynamicMeshNormalOverlay* NormalOverlay = ReadMesh.Attributes()->PrimaryNormals();
+			UE::Private::MeshNormalsFunctionLocals::GetPerCornerOverlayElementIDs(ReadMesh, *NormalOverlay, ElementIDs);
+
+			bIsValidNormalSet = true;
+		}
+	});
+
+	return TargetMesh;
+}
+
+
 
 
 
@@ -792,6 +897,83 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexTange
 					}
 				}
 			}
+
+			bIsValidTangentSet = true;
+		}
+	});
+
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshTangentElementValues(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptVectorList& TangentXList,
+	FGeometryScriptVectorList& TangentYList,
+	bool& bIsValidTangentSet,
+	bool& bHasElementIDGaps)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE_LOGF(LogGeometry, Warning, "GetMeshTangentElementValues: TargetMesh is Null");
+		return TargetMesh;
+	}
+
+	TangentXList.Reset();
+	TangentYList.Reset();
+	TArray<FVector>& TangentsX = *TangentXList.List;
+	TArray<FVector>& TangentsY = *TangentYList.List;
+	bIsValidTangentSet = false;
+	bHasElementIDGaps = false;
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		if (ReadMesh.HasAttributes() && ReadMesh.Attributes()->HasTangentSpace())
+		{
+			const FDynamicMeshNormalOverlay* TangentXOverlay = ReadMesh.Attributes()->PrimaryTangents();
+			const FDynamicMeshNormalOverlay* TangentYOverlay = ReadMesh.Attributes()->PrimaryBiTangents();
+			bHasElementIDGaps =
+				TangentXOverlay->ElementCount() != TangentXOverlay->MaxElementID() ||
+				TangentYOverlay->ElementCount() != TangentYOverlay->MaxElementID();
+			UE::Private::MeshNormalsFunctionLocals::GetOverlayElementValues(*TangentXOverlay, TangentsX);
+			UE::Private::MeshNormalsFunctionLocals::GetOverlayElementValues(*TangentYOverlay, TangentsY);
+
+			bIsValidTangentSet = true;
+		}
+	});
+
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerCornerTangentElementIDs(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptTriangleList& TangentElementIDList,
+	FGeometryScriptTriangleList& BiTangentElementIDList,
+	bool& bIsValidTangentSet,
+	bool& bHasTriangleIDGaps)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE_LOGF(LogGeometry, Warning, "GetMeshPerCornerTangentElementIDs: TargetMesh is Null");
+		return TargetMesh;
+	}
+
+	TangentElementIDList.Reset();
+	BiTangentElementIDList.Reset();
+	TArray<FIntVector>& TangentElementIDs = *TangentElementIDList.List;
+	TArray<FIntVector>& BiTangentElementIDs = *BiTangentElementIDList.List;
+	bIsValidTangentSet = false;
+	bHasTriangleIDGaps = false;
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		bHasTriangleIDGaps = ! ReadMesh.IsCompactT();
+
+		if (ReadMesh.HasAttributes() && ReadMesh.Attributes()->HasTangentSpace())
+		{
+			const FDynamicMeshNormalOverlay* TangentXOverlay = ReadMesh.Attributes()->PrimaryTangents();
+			const FDynamicMeshNormalOverlay* TangentYOverlay = ReadMesh.Attributes()->PrimaryBiTangents();
+			UE::Private::MeshNormalsFunctionLocals::GetPerCornerOverlayElementIDs(ReadMesh, *TangentXOverlay, TangentElementIDs);
+			UE::Private::MeshNormalsFunctionLocals::GetPerCornerOverlayElementIDs(ReadMesh, *TangentYOverlay, BiTangentElementIDs);
 
 			bIsValidTangentSet = true;
 		}

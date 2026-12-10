@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "UObject/Interface.h"
+#include "UObject/NameTypes.h"
 #include "Framework/Commands/InputBindingManager.h"
 #include "Framework/Commands/InputChord.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -28,13 +30,36 @@ public:
 	{
 		FText Label;
 		FText HotkeyText;
+
+		/** Action this hint's command was registered under, matching FInteractiveToolAction::ActionName. Unset for a hint no action owns. */
+		FName ActionName;
 	};
 
-	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const = 0;
+	/** Returns the command context name from which default hotkeys are added. */
+	virtual FName GetHotkeyCommandContextName() const
+	{
+		return NAME_None;
+	}
 
-	// If CommandList is provided, the hint is filtered by CanExecute and skipped if Command
-	// isn't bound on the list. If null, the hint is always appended (tool actions, which are
-	// inherently always-executable while the tool is active, can pass null).
+	/**
+	 * Can be implemented to add, remove, reorder, or rename hotkey hints.
+	 * InOutHints already holds the mode's own hints and one default hotkey
+	 * per bound command in the context GetHotkeyCommandContextName names.
+	 */
+	virtual void CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const
+	{
+	}
+
+	UE_DEPRECATED(5.9, "GetHotkeyHints has been replaced by GetHotkeyCommandContextName and CustomizeHotkeyHints. Override those instead.")
+	virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+	{
+	}
+
+	/**
+	 * If CommandList is provided, the hint is filtered by CanExecute and skipped if Command
+	 * isn't bound on the list. If null, the hint is always appended (tool actions, which are
+	 * inherently always-executable while the tool is active, can pass null).
+	 */
 	static bool TryAppendCommandHint(TArray<FHotkeyHint>& OutHints,
 		const TSharedPtr<const FUICommandInfo>& Command,
 		const TSharedPtr<const FUICommandList>& CommandList = nullptr)
@@ -60,7 +85,8 @@ public:
 	}
 
 	static bool TryAppendCommandHint(TArray<FHotkeyHint>& OutHints,
-		const FName ContextName, const FName CommandName,
+		const FName ContextName, 
+		const FName CommandName,
 		const TSharedPtr<const FUICommandList>& CommandList = nullptr)
 	{
 		return TryAppendCommandHint(OutHints,
@@ -68,3 +94,4 @@ public:
 			CommandList);
 	}
 };
+

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,7 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/MutableEditorLogger.h"
+#include "MuR/MutableTaskGraph.h"
 #include "MuR/ProgramCache.h"
 
 #include "SkeletalMesh.h"
@@ -36,6 +38,12 @@ class UTexture;
 class USkeletalMesh;
 
 #define UE_API MUTABLERUNTIME_API
+
+
+/** If true, the program cache is kept untouched between calls to BeginUpdate_MutableThread. If false, the
+ * LiveInstance program cache is fully cleared between calls to that method.
+ */
+UE_API extern TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates;
 
 
 /** If set to 1, this enables some expensive Unreal Insights traces, but can lead to 5x slower mutable operation.
@@ -70,6 +78,7 @@ namespace UE::Mutable::Private
 	class FModelReader;
 	class FParameters;
     class FMesh;
+	class FAnimClass;
 	class FExtensionDataStreamer;
 	struct FLiveInstance;
 
@@ -98,19 +107,57 @@ namespace UE::Mutable::Private
         virtual ~FExternalResourceProvider() = default;
 
         /** Returns the completion event and a cleanup function that must be called once event is completed. */
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<FImage>)>& ResultCallback) = 0;
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<FImage>)>& ResultCallback) { check(false); return {}; }
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<FImage> Image, bool bError)>& ResultCallback) = 0;
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(int32 Id, uint8 MipmapsToSkip, TFunction<void(UE::Mutable::Private::TManagedPtr<FImage> Image, bool bError)>& ResultCallback) { check(false); return {}; }
 
 		virtual FExtendedImageDesc GetImageDesc(UTexture* Texture) = 0;
 
 		/** Returns the completion event and a cleanup function that must be called once event is completed. */
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(USkeletalMesh* SkeleltalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FMesh>)>& ResultCallback) = 0;
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(USkeletalMesh* SkeleltalMesh, int32 BaseLODIndex, int32 BaseSectionIndex, int32 LODBias, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FMesh> Mesh, bool bError)>& ResultCallback) = 0;
 		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetSkeletalMeshAsync(
-				USkeletalMesh* SkeleltalMesh, int32 InLODBegin, int32 InLODEnd, int32 InGeometryLODBegin, int32 InGeometryLODEnd, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FSkeletalMesh>)>& ResultCallback) = 0;
+				USkeletalMesh* SkeleltalMesh, int32 InLODBegin, int32 InLODEnd, int32 InGeometryLODBegin, int32 InGeometryLODEnd, uint8 InConversionFlags, TFunction<void(UE::Mutable::Private::TManagedPtr<FSkeletalMesh> SkeletalMesh, bool bError)>& ResultCallback) = 0;
+    	
+		/** Resolve a passthrough object id into the soft pointer it was compiled from. */
+		virtual TSoftObjectPtr<UObject> GetSoftObject(uint32 Id) = 0;
+
+    	// TODO GMT This should not be part of the FExternalResourceProvider. Move it to somewhere else once the MutableTaskGraph is in core.
+		/** Start loading the object, or return the load already requested for it. Loads are deduplicated by soft
+		* pointer, so several operations referencing the same object share a single load. The returned futures
+		* keep the loaded objects alive for as long as they are referenced.
+		*/
+		virtual UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadSoftObject(const TSoftObjectPtr<UObject>& SoftObject) = 0;
     };
 
 	
-		// Call the tick of the LLM system (we do this to simulate a frame since the LLM system is not entirelly designed to run over a program)
+	/** Adapt a type erased load to the type expected by the caller. */
+	template<typename T>
+	UE::Tasks::TTask<TStrongObjectPtr<T>> CastCheckedLoadTask(UE::Tasks::TTask<TStrongObjectPtr<UObject>> Load)
+	{
+		if constexpr (std::is_same_v<T, UObject>)
+		{
+			return Load;
+		}
+		else
+		{
+			if (!Load.IsValid())
+			{
+				return {};
+			}
+
+			return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[Load]() mutable -> TStrongObjectPtr<T>
+				{
+					UObject* Object = Load.GetResult().Get();
+					return Object ? TStrongObjectPtr<T>(CastChecked<T>(Object)) : TStrongObjectPtr<T>();
+				},
+				UE::Tasks::Prerequisites(Load),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+	}
+	
+	
+	// Call the tick of the LLM system (we do this to simulate a frame since the LLM system is not entirelly designed to run over a program)
 	inline void UpdateLLMStats()
 	{
 		// This code will only be compiled (and ran) if the global definition to enable LLM tracking is set to 1 for the host program
@@ -126,12 +173,6 @@ namespace UE::Mutable::Private
 
 	constexpr uint64 AllParametersMask = TNumericLimits<uint64>::Max();
  
-	/** ExecutinIndex stores the location inside all ranges of the execution of a specific
-	* operation. The first integer on each pair is the dimension/range index in the program
-	* array of ranges, and the second integer is the value inside that range.
-	* The vector order is undefined.
-	*/
-
 	/** Class to log update messages */
 	class FLiveInstanceLogger
 	{
@@ -141,7 +182,7 @@ namespace UE::Mutable::Private
 		UE_API void SetLogger(TSharedPtr<IMutableEditorLogger> InInstanceLogger);
 
 		/** Prints the message into the Logs console/file and also prints it into an editor widget.
-			Use this function instead of UE_LOG to print important messages.
+			Use this function instead of UE_LOGF to print important messages.
 		*/
 		void LogUpdateMessage(const FString& Message, ELogVerbosity::Type Verbosity = ELogVerbosity::Error);
 
@@ -185,12 +226,7 @@ namespace UE::Mutable::Private
 		/** Cached data for the generation of this instance. */
 		TSharedRef<FProgramCache> Cache = MakeShared<FProgramCache>();
 
-		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
-		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
-		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
-		
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
-		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
 		
 		TSharedPtr<FLiveInstanceLogger> UpdateLogger;
 		
@@ -270,27 +306,67 @@ namespace UE::Mutable::Private
 	struct FGetImageResult
 	{
 		TManagedPtr<const FImage> MutableImage;
-		
+
 		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
 	};
-	
+
+	struct FGetImageDescResult
+	{
+		FExtendedImageDesc ImageDesc;
+
+		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
+	};
+
 	struct FGetMaterialResult
 	{
 		TManagedPtr<const FMaterial> MutableMaterial;
-		
+
 		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
 	};
-	
+
 	struct FGetSkeletalMeshResult
 	{
 		TManagedPtr<const FSkeletalMesh> MutableSkeletalMesh;
-		
+
 		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
 	};
-		
-	
-    /** Main system class to load models and build instances. */
-	class FSystem
+
+
+	struct FGetAnimClassResult
+	{
+		TManagedPtr<const FAnimClass> MutableAnimClass;
+
+		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
+	};
+
+	/** Result of evaluating a single operation address, see FSystem::GetBool and similar. */
+	template<typename ValueType>
+	struct TGetResult
+	{
+		/** Default value unless bWasOperationSuccessful. */
+		ValueType Value {};
+
+		bool bWasOperationSuccessful = false;
+	};
+
+
+    /** Main system class to load models and build instances. Must be created with MakeShared, runs keep it alive. */
+	class FSystem : public TSharedFromThis<FSystem>
 	{
     public:
         //! This constant can be used in place of the lodMask in methods like BeginUpdate
@@ -304,6 +380,14 @@ namespace UE::Mutable::Private
         //! Set a new provider for model data. 
         UE_API void SetStreamingInterface(const TSharedPtr<FModelReader>& );
 
+		/** Set the task graph used to schedule Mutable work, or detach the current one by passing null. */
+		UE_API void SetTaskGraph(const TSharedPtr<FMutableTaskGraph>& InTaskGraph);
+
+		/** Returns a shared pointer of the task graph used to schedule Mutable work. Callers must
+		 * handle null instead of assuming a task graph is always available.
+		 */
+		UE_API TSharedPtr<FMutableTaskGraph> GetTaskGraph() const;
+
         /** Set the working memory limit, overrding any set in the settings when the system was created.
          * Refer to Settings::SetWorkingMemoryBudget for more information.
 		 */
@@ -314,11 +398,7 @@ namespace UE::Mutable::Private
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
         UE_API TSharedRef<FLiveInstance> NewInstance(const TSharedPtr<FModel>& Model,
-			const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
-			const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
-			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
         	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-        	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
         	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
 			const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger);
 
@@ -326,6 +406,7 @@ namespace UE::Mutable::Private
 		 * Create a ready to use new FLiveInstance to be used during the mutable build operations. It will not be taken into consideration for any update operation
 		 * as the life cycle of the returned object is expected to be short and contained during the compilation operation.
 		 * It does not require further initialization as it is fully capable of operating as is.
+		 * InParameters can be null if the program has no parameters.
 		 */
 		UE_API TSharedRef<FLiveInstance> NewBuildInstance(const TSharedPtr<FModel>& InModel, 
 			const TSharedPtr<const FParameters>& InParameters,
@@ -347,12 +428,17 @@ namespace UE::Mutable::Private
 		//! Very fast. Can be called in the Game Thread.
 		UE_API void BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance, uint32 LodMask);
 
-		/** Potentially expensive. Must be called in the Mutable Thread. */
-		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1);
+		/**
+		 * Builds the instance of the current state. Potentially expensive, but never blocks. Must be called in the Mutable
+		 * Thread, from a task with no other run in flight on LiveInstance: the cache is prepared before returning. Nest
+		 * the returned task in the calling one.
+		 * @return The instance, never null: an empty one on failure. LiveInstance->Instance is set once the task completes.
+		 */
+		UE_API UE::Tasks::TTask<TManagedPtr<const FInstance>> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearCacheLayer1);
 		
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
-		UE_API UE::Tasks::TTask<FExtendedImageDesc> GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
+		UE_API UE::Tasks::TTask<FGetImageDescResult> GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! \param MipsToSkip Number of mips to skip compared from the full image.
@@ -360,19 +446,29 @@ namespace UE::Mutable::Private
 		//! the image will still contain a minimum number of mips specified at model compile time.
 		UE_API UE::Tasks::TTask<FGetImageResult> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
 
-		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, uint16 ExecutionOptions);
+		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS SkeletalMeshAddress, uint16 ExecutionOptions);
+		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId, uint16 ExecutionOptions);
 
-		//! Only valid between BeginUpdate and EndUpdate
-		//! Calculate the description of an image, without generating it.
-		UE_API FExtendedImageDesc GetImageDescInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
+		UE_API UE::Tasks::TTask<FGetAnimClassResult> GetAnimClass(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FAnimClassId& AnimClassId);
 
-		//! Only valid between BeginUpdate and EndUpdate
-		//! \param MipsToSkip Number of mips to skip compared from the full image.
-		//! If 0, all mip levels will be generated. If more levels than possible to discard are specified, 
-		//! the image will still contain a minimum number of mips specified at model compile time.
-		UE_API TManagedPtr<const FImage> GetImageInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
-		
 		UE_API UE::Tasks::TTask<FGetMaterialResult> GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId);
+
+		/**
+		 * Evaluate the operation at Address. Only valid between BeginUpdate and EndUpdate, or with a build instance.
+		 * Like every run on a live instance, they must be chained through Prerequisite. The result is not successful
+		 * if the operation does not have the requested data type.
+		 */
+		UE_API UE::Tasks::TTask<TGetResult<bool>> GetBool(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<int32>> GetInt(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<float>> GetScalar(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<FVector4f>> GetColor(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<FProjector>> GetProjector(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<TManagedPtr<const String>>> GetString(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<TManagedPtr<const FLayout>>> GetLayout(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address);
+		UE_API UE::Tasks::TTask<TGetResult<TManagedPtr<const FMesh>>> GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, EMeshContentFlags MeshContentFilter);
+
+		/** Unlike the FImageId overload, the image is null on failure. */
+		UE_API UE::Tasks::TTask<TGetResult<TManagedPtr<const FImage>>> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, FOperation::ADDRESS Address, int32 MipsToSkip);
 		
         //! Invalidate and free the last Instance data returned by a call to BeginUpdate with
         //! the same instance index. After a call to this method, that Instance cannot be used any
@@ -383,36 +479,37 @@ namespace UE::Mutable::Private
 		//! Calculate the relevancy of every parameter. Some parameters may be unused depending on
 		//! the values of other parameters. This is useful to hide irrelevant parameters in
 		//! dynamic user interfaces.
-        UE_API void GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance, TArray<uint32>& OutRelevantParameters);
+		//! Only valid between BeginUpdate and EndUpdate. Returns the indices of the relevant parameters.
+        UE_API UE::Tasks::TTask<TArray<uint32>> GetParameterRelevancy(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance);
 		
-		UE_API static FImageId GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+		UE_API static FImageId GetImageId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
-		UE_API static FMaterialId GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+		UE_API static FMaterialId GetMaterialId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
-		UE_API static FSkeletalMeshId GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
-		
+		/** Includes the parameters that only affect the materials of the mesh. */
+		UE_API static FSkeletalMeshId GetSkeletalMeshId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+
+		/** Excludes the parameters that only affect the materials of the mesh. */
+		UE_API static FSkeletalMeshGeometryId GetSkeletalMeshGeometryId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+
+		UE_API static FAnimClassId GetAnimClassId(const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+
         // Prevent copy, move and assignment.
         FSystem( const FSystem& ) = delete;
 		FSystem& operator=( const FSystem& ) = delete;
         FSystem( FSystem&& ) = delete;
         FSystem& operator=( FSystem&& ) = delete;
-		
-		MUTABLERUNTIME_API bool BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API int32 BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API float BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API FVector4f BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API TManagedPtr<const String> BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API TManagedPtr<const FImage> BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress, int32 MipsToSkip);
-		MUTABLERUNTIME_API TManagedPtr<const FMesh> BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter);
-		MUTABLERUNTIME_API TManagedPtr<const FInstance> BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress);
-		MUTABLERUNTIME_API TManagedPtr<const FLayout> BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		MUTABLERUNTIME_API FProjector BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, FOperation::ADDRESS InAddress) ;
-		
-		
+
         FSettings Settings;
 
         //! Data streaming interface, if any.
 		TSharedPtr<FModelReader> StreamInterface;
+
+		/** Task graph used to schedule Mutable work, if any. See SetTaskGraph.
+		 * Guarded because it can be detached from the Game Thread while another thread is reading it.
+		 */
+		mutable FCriticalSection TaskGraphLock;
+		TSharedPtr<FMutableTaskGraph> TaskGraph;
 		
 		FWorkingMemoryManager WorkingMemoryManager;
 
@@ -420,14 +517,6 @@ namespace UE::Mutable::Private
 		static std::atomic<uint32> RomTick;
 		
 		MUTABLERUNTIME_API static bool CheckForUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>& InOldParameters);
-		
-		/** Runs the mutable code 
-		 * @return true if the execution was successful and false otherwise
-		 */
-		bool RunCodeInline(
-			const TSharedRef<FLiveInstance>& InLiveInstance,
-			FOperation::ADDRESS,
-			uint16 ExecutionOptions = 0);
 
 		//! Update some mutable core unreal stats.
 		void UpdateStats();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -309,12 +310,6 @@ namespace UnrealBuildTool
 		public readonly bool bFileSharingEnabled = false;
 
 		/// <summary>
-		/// true if the iOS app should adopt the UIScene-based lifecycle (TN3187). Compile-time only.
-		/// </summary>
-		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle")]
-		public readonly bool bUseSceneBasedLifecycle = false;
-
-		/// <summary>
 		/// The bundle identifier
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier")]
@@ -371,10 +366,6 @@ namespace UnrealBuildTool
 			{
 				switch (MinimumIOSVersion)
 				{
-					case "IOS_15":
-						return "15.0";
-					case "IOS_16":
-						return "16.0";
 					case "IOS_17":
 						return "17.0";
 					case "IOS_18":
@@ -842,7 +833,7 @@ namespace UnrealBuildTool
 			if (bSupportsMetal)
 			{
 				if (Ini.TryGetValue("ShaderPlatformConfig METAL_ES3_1_IOS", "BindlessConfiguration", out string? ES31Config) &&
-					!string.IsNullOrEmpty(ES31Config) && !ES31Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+					!String.IsNullOrEmpty(ES31Config) && !ES31Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -852,7 +843,7 @@ namespace UnrealBuildTool
 			if (bSupportsMetalMobileSM5)
 			{
 				if (Ini.TryGetValue("ShaderPlatformConfig METAL_SM5_IOS", "BindlessConfiguration", out string? SM5Config) &&
-					!string.IsNullOrEmpty(SM5Config) && !SM5Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+					!String.IsNullOrEmpty(SM5Config) && !SM5Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -862,7 +853,7 @@ namespace UnrealBuildTool
 			if (bSupportsMetalMobileSM6)
 			{
 				if (Ini.TryGetValue("ShaderPlatformConfig METAL_SM6_IOS", "BindlessConfiguration", out string? SM6Config) &&
-					!string.IsNullOrEmpty(SM6Config) && !SM6Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+					!String.IsNullOrEmpty(SM6Config) && !SM6Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -1243,8 +1234,6 @@ namespace UnrealBuildTool
 			{
 				CompileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=0");
 			}
-
-			CompileEnvironment.Definitions.Add("UE_IOS_SCENE_LIFECYCLE=" + (ProjectSettings.bUseSceneBasedLifecycle ? "1" : "0"));
 
 			if (Target.IOSPlatform.bEnableRayTracing && Target.IOSPlatform.bSupportsMetalMobileSM6 && Target.Type != TargetType.Server)
 			{

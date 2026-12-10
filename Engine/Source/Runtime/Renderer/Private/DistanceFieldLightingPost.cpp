@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DistanceFieldLightingPost.cpp
@@ -232,7 +233,7 @@ void GeometryAwareUpsample(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRD
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->AOParameters = DistanceField::SetupAOShaderParameters(Parameters);
 	PassParameters->GeometryAwareUpsampleParameters = SetupGeometryAwareUpsampleParameters(View, DistanceFieldNormal, BentNormalInterpolation ? BentNormalInterpolation : GSystemTextures.GetWhiteDummy(GraphBuilder));
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(DistanceFieldAOBentNormal, ERenderTargetLoadAction::ELoad);
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(DistanceFieldAOBentNormal, ERenderTargetLoadAction::EClear);
 
 	auto VertexShader = View.ShaderMap->GetShader<FPostProcessVS>();
 	auto PixelShader = View.ShaderMap->GetShader<FGeometryAwareUpsamplePS>();
@@ -326,6 +327,12 @@ void UpdateHistory(
 	const FIntPoint AOBufferSize = GetBufferSizeForAO(View);
 	const FIntPoint AOViewSize = View.ViewRect.Size() / GAODownsampleFactor;
 
+	auto CreateBentNormalHistoryRenderTarget = [&GraphBuilder, AOBufferSize](EPixelFormat Format, ETextureCreateFlags ExtraFlags, const TCHAR* Name)
+	{
+		const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(AOBufferSize, Format, FClearValueBinding::Transparent, ExtraFlags | TexCreate_ShaderResource | TexCreate_RenderTargetable);
+		return GraphBuilder.CreateTexture(Desc, Name);
+	};
+
 	if (BentNormalHistoryState && DistanceFieldAOUseHistory(View))
 	{
 		if (*BentNormalHistoryState 
@@ -337,10 +344,9 @@ void UpdateHistory(
 		{
 			FRDGTextureRef BentNormalHistoryTexture = GraphBuilder.RegisterExternalTexture(*BentNormalHistoryState);
 
-			ETextureCreateFlags HistoryPassOutputFlags = ETextureCreateFlags(UseAOHistoryStabilityPass() ? GFastVRamConfig.DistanceFieldAOHistory : TexCreate_None);
+			const ETextureCreateFlags HistoryPassOutputFlags = UseAOHistoryStabilityPass() ? GFastVRamConfig.DistanceFieldAOHistory : TexCreate_None;
 			// Reuse a render target from the pool with a consistent name, for vis purposes
-			FRDGTextureRef NewBentNormalHistory = nullptr;
-			AllocateOrReuseAORenderTarget(GraphBuilder, View, NewBentNormalHistory, BentNormalHistoryRTName, PF_FloatRGBA, HistoryPassOutputFlags);
+			FRDGTextureRef NewBentNormalHistory = CreateBentNormalHistoryRenderTarget(PF_FloatRGBA, HistoryPassOutputFlags, BentNormalHistoryRTName);
 
 			{
 				FIntRect PrevHistoryViewRect = *DistanceFieldAOHistoryViewRect;
@@ -380,7 +386,7 @@ void UpdateHistory(
 					PassParameters->HistoryUVMinMax = HistoryUVMinMaxValue;
 				}
 
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(NewBentNormalHistory, ERenderTargetLoadAction::ELoad);
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(NewBentNormalHistory, ERenderTargetLoadAction::EClear);
 
 				TShaderMapRef<FPostProcessVS> VertexShader(View.ShaderMap);
 				TShaderMapRef<FUpdateHistoryDepthRejectionPS> PixelShader(View.ShaderMap);
@@ -432,7 +438,7 @@ void UpdateHistory(
 					GRenderTargetPool.FreeUnusedResource(*BentNormalHistoryState);
 					*BentNormalHistoryState = nullptr;
 					// Update the view state's render target reference with the new history
-					AllocateOrReuseAORenderTarget(GraphBuilder, View, BentNormalHistoryTexture, BentNormalHistoryRTName, PF_FloatRGBA);
+					BentNormalHistoryTexture = CreateBentNormalHistoryRenderTarget(PF_FloatRGBA, TexCreate_None, BentNormalHistoryRTName);
 				}
 
 				const bool bManuallyClampUV = View.ViewRect.Min != FIntPoint::ZeroValue || View.ViewRect.Max != AOBufferSize;
@@ -454,7 +460,7 @@ void UpdateHistory(
 				PassParameters->BentNormalAOTexelSize = FVector2f(1.0f / AOBufferSize.X, 1.0f / AOBufferSize.Y);
 				PassParameters->MaxSampleBufferUV = MaxSampleBufferUV;
 				PassParameters->HistoryWeight = GAOHistoryWeight;
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(BentNormalHistoryTexture, ERenderTargetLoadAction::ELoad);
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(BentNormalHistoryTexture, ERenderTargetLoadAction::EClear);
 
 				ClearUnusedGraphResources(PixelShader, PassParameters);
 
@@ -505,8 +511,7 @@ void UpdateHistory(
 		else
 		{
 			// Use the current frame's upscaled mask for next frame's history
-			FRDGTextureRef DistanceFieldAOBentNormal = nullptr;
-			AllocateOrReuseAORenderTarget(GraphBuilder, View, DistanceFieldAOBentNormal, TEXT("PerViewDistanceFieldBentNormalAO"), PF_FloatRGBA, GFastVRamConfig.DistanceFieldAOHistory);
+			FRDGTextureRef DistanceFieldAOBentNormal = CreateBentNormalHistoryRenderTarget(PF_FloatRGBA, GFastVRamConfig.DistanceFieldAOHistory, TEXT("PerViewDistanceFieldBentNormalAO"));
 
 			GeometryAwareUpsample(GraphBuilder, View, DistanceFieldAOBentNormal, DistanceFieldNormal, BentNormalInterpolation, Parameters);
 
@@ -520,8 +525,7 @@ void UpdateHistory(
 	else
 	{
 		// Temporal reprojection is disabled or there is no view state - just upscale
-		FRDGTextureRef DistanceFieldAOBentNormal = nullptr;
-		AllocateOrReuseAORenderTarget(GraphBuilder, View, DistanceFieldAOBentNormal, TEXT("PerViewDistanceFieldBentNormalAO"), PF_FloatRGBA, GFastVRamConfig.DistanceFieldAOHistory);
+		FRDGTextureRef DistanceFieldAOBentNormal = CreateBentNormalHistoryRenderTarget(PF_FloatRGBA, GFastVRamConfig.DistanceFieldAOHistory, TEXT("PerViewDistanceFieldBentNormalAO"));
 
 		GeometryAwareUpsample(GraphBuilder, View, DistanceFieldAOBentNormal, DistanceFieldNormal, BentNormalInterpolation, Parameters);
 

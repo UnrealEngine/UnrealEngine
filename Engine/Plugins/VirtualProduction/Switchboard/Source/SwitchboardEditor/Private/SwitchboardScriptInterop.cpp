@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SwitchboardScriptInterop.h"
 #include "SwitchboardEditorModule.h"
@@ -27,15 +28,19 @@ FSwitchboardUtilScript::FSwitchboardUtilScript()
 {
 	using namespace UE::Switchboard::Private;
 
+#if defined(UE_PYTHON_DIR)
+	// The engine's Python at the version this build uses (UE_PYTHON_DIR, from the Python3 module)
+	FString PythonDir = UTF8_TO_TCHAR(UE_PYTHON_DIR);
+	PythonDir.ReplaceInline(TEXT("{ENGINE_DIR}"), *FPaths::EngineDir(), ESearchCase::CaseSensitive);
 	PythonExe = ConcatPaths(
-		FPaths::EngineDir(), "Binaries", "ThirdParty", "Python3",
-		FPlatformProcess::GetBinariesSubdirectory(),
+		PythonDir,
 #if PLATFORM_WINDOWS
 		"pythonw.exe"
 #else
 		"bin", "python3"
 #endif
 	);
+#endif
 }
 
 

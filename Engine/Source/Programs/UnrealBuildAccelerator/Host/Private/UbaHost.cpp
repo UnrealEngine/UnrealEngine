@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaHost.h"
 #include "UbaAWS.h"
@@ -6,6 +7,7 @@
 #include "UbaCacheClient.h"
 #include "UbaConfig.h"
 #include "UbaCoordinatorWrapper.h"
+#include "UbaIoStallDetector.h"
 #include "UbaNetworkBackendQuic.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkClient.h"
@@ -14,6 +16,8 @@
 #include "UbaScheduler.h"
 #include "UbaStorageServer.h"
 #include "UbaSessionServer.h"
+#include "UbaOrphanReaperPosix.h"
+#include "UbaWineFileSystem.h"
 
 // Several exported entry points cast 2-arg ProcessHandle_ExitCallback* to the 3-arg
 // ProcessStartInfo::ExitedCallback*. The trailing ProcessExitedResponse& is ignored at
@@ -254,7 +258,7 @@ extern "C"
 	{
 		using namespace uba;
 
-		if constexpr (!IsArmBinary)
+		if constexpr (!IsHostArm)
 			if (IsRunningArm())
 				LoggerWithWriter(writer, TC("")).Warning(TC("  Running x64 binary on arm64 system. Use arm binaries instead"));
 
@@ -355,11 +359,13 @@ extern "C"
 		fixedRootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 		info.rootDir = fixedRootDir.data;
 		Cloud cloud;
-		if (!info.zone || !*info.zone)
 		{
 			ExportsDowngradedLogger downgradedLogger(info.writer, TC("Cloud"));
-			if (cloud.QueryAvailabilityZone(downgradedLogger, info.rootDir))
-				info.zone = cloud.GetAvailabilityZone();
+			if (cloud.QueryToken(downgradedLogger, info.rootDir))
+				GetIoStallDetector().Start(); // Cloud storage can hold single ios for minutes; watch for it
+			if (!info.zone || !*info.zone)
+				if (cloud.QueryAvailabilityZone(downgradedLogger, info.rootDir))
+					info.zone = cloud.GetAvailabilityZone();
 		}
 
 		StringBuffer<256> zoneTemp;
@@ -453,6 +459,13 @@ extern "C"
 		const auto& lines = handle->GetLogLines();
 		if (index >= lines.size()) return nullptr;
 		return lines[index].text.c_str();
+	}
+
+	uba::u8 ProcessHandle_GetLogLineType(const uba::ProcessHandle* handle, uba::u32 index)
+	{
+		const auto& lines = handle->GetLogLines();
+		if (index >= lines.size()) return uba::LogEntryType_Info;
+		return lines[index].type;
 	}
 
 	uba::u64 ProcessHandle_GetHash(const uba::ProcessHandle* handle)
@@ -549,11 +562,26 @@ extern "C"
 	}
 	void SessionServer_SetRemoteProcessAvailable(uba::SessionServer* server, SessionServer_RemoteProcessAvailableCallback* available, void* userData)
 	{
-		server->SetRemoteProcessSlotAvailableEvent([available, userData](bool isCrossArchitecture, bool isCrossPlatform) { available(userData, isCrossArchitecture); });
+		// Existing export, so the bool stays the architecture axis alone, with the universal Mac exemption PopProcessNoLock applies
+		server->SetRemoteProcessSlotAvailableEvent([available, userData](uba::OperatingSystem os, uba::ProcessorArchitecture arch) { available(userData, arch != uba::HostProcessorArchitecture && !uba::CanRunHostBinaries(os, arch)); });
 	}
 	void SessionServer_SetRemoteProcessReturned(uba::SessionServer* server, SessionServer_RemoteProcessReturnedCallback* returned, void* userData)
 	{
 		server->SetRemoteProcessReturnedEvent([returned, userData](uba::Process& process) { returned(process, userData); });
+	}
+	void SessionServer_SetCommonKnownInputs(uba::SessionServer* server, const void* commonKnownInputs, uba::u32 commonKnownInputsCount)
+	{
+		using namespace uba;
+		Vector<TString> inputs;
+		inputs.reserve(commonKnownInputsCount);
+		const tchar* pos = (const tchar*)commonKnownInputs;
+		while (commonKnownInputsCount--)
+		{
+			StringView str = ToView(pos);
+			inputs.emplace_back(str.ToString());
+			pos += str.count + 1;
+		}
+		server->SetCommonKnownInputs(std::move(inputs));
 	}
 	bool SessionServer_RefreshDirectory(uba::SessionServer* server, const uba::tchar* directory)
 	{
@@ -570,6 +598,14 @@ extern "C"
 	bool SessionServer_RegisterNewDirectory(uba::SessionServer* server, const uba::tchar* directoryPath)
 	{
 		return server->RegisterNewDirectory(directoryPath, true);
+	}
+	bool SessionServer_WriteDirectoryTableToFile(uba::SessionServer* server, const uba::tchar* filePath)
+	{
+		return server->WriteDirectoryTableToFile(uba::ToView(filePath));
+	}
+	bool SessionServer_WriteDirectoryTableJournalToFile(uba::SessionServer* server, const uba::tchar* filePath)
+	{
+		return server->WriteDirectoryTableJournalToFile(uba::ToView(filePath));
 	}
 	bool SessionServer_RegisterVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const uba::tchar* sourceFile, uba::u64 sourceOffset, uba::u64 sourceSize)
 	{
@@ -623,6 +659,7 @@ extern "C"
 		server->GetStorage().PrintSummary(logger);
 		server->GetServer().PrintSummary(logger);
 		uba::KernelStats::GetGlobal().Print(logger, true);
+		uba::WineFs_PrintSummary(logger);
 		uba::PrintContentionSummary(logger);
 	}
 	void SessionServer_CancelAll(uba::SessionServer* server)
@@ -656,6 +693,12 @@ extern "C"
 		server->GetTrace().StatusUpdate(statusRow, statusColumn, ToView(statusText), statusType, statusLink ? ToView(statusLink) : StringView());
 	}
 
+	void SessionServer_UpdateTitle(uba::SessionServer* server, const uba::tchar* title)
+	{
+		using namespace uba;
+		server->GetTrace().TitleUpdate(title ? ToView(title) : StringView());
+	}
+
 	void SessionServer_AddProcessBreadcrumbs(uba::SessionServer* server, uba::u32 processId, const uba::tchar* breadcrumbs, bool deleteOld)
 	{
 		server->AddProcessBreadcrumbs(processId, breadcrumbs, deleteOld);
@@ -673,6 +716,19 @@ extern "C"
 	void SessionServer_RegisterCrossArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to)
 	{
 		server->RegisterCrossArchitectureMapping(from, to);
+	}
+
+	void SessionServer_RegisterCrossOsArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to, uba::u8 os, uba::u8 arch)
+	{
+		using namespace uba;
+		// Zero and out of range both become Any, which matches every helper kind instead of the one the caller named
+		if (os == 0 || arch == 0 || os > u8(LastOperatingSystem) || arch > u8(LastProcessorArchitecture))
+		{
+			// Dropping it silently leaves helpers refused for the rest of the session with nothing in the log
+			LoggerWithWriter(server->GetLogWriter()).Error(TC("Can't register cross mapping %s -> %s for unknown machine kind (os %u, arch %u)"), from, to, os, arch);
+			return;
+		}
+		server->RegisterCrossArchitectureMapping(from, to, ToOperatingSystem(os), ToProcessorArchitecture(arch));
 	}
 
 	void SessionServer_SaveSnapshotOfTrace(uba::SessionServer* server)
@@ -711,6 +767,11 @@ extern "C"
 	bool SessionServer_DisableRemoteExecutionOnAgent(uba::SessionServer* server, const uba::tchar* agentName)
 	{
 		return server->DisableRemoteExecutionOnAgent(agentName);
+	}
+
+	bool SessionServer_IsAgentConnected(uba::SessionServer* server, const uba::tchar* agentName)
+	{
+		return server->IsAgentConnected(agentName);
 	}
 
 	void SessionServer_Destroy(uba::SessionServer* server)
@@ -878,6 +939,25 @@ extern "C"
 		return scheduler->EnqueueProcess(epi);
 	}
 
+	uba::u32 Scheduler_EnqueueProcess6(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, uba::u8 crossCapabilities, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket, uba::u64 memoryGroup, uba::u64 predictedMemoryUsage)
+	{
+		uba::EnqueueProcessInfo epi(info);
+		// Undefined bits would survive into a set the host's own bit is then added to, tripping the enqueue assert
+		epi.crossCapabilities = crossCapabilities & uba::AllCrossCapabilities;
+		epi.weight = weight;
+		epi.dependencies = dependencies;
+		epi.dependencyCount = dependencyCount;
+		epi.knownInputs = knownInputs;
+		epi.knownInputsBytes = knownInputsBytes;
+		epi.knownInputsCount = knownInputsCount;
+		epi.canDetour = canDetour;
+		epi.canExecuteRemotely = canExecuteRemotely;
+		epi.cacheBucketId = cacheBucket;
+		epi.memoryGroupId = memoryGroup;
+		epi.predictedMemoryUsage = predictedMemoryUsage;
+		return scheduler->EnqueueProcess(epi);
+	}
+
 	void Scheduler_SetMaxLocalProcessors(uba::Scheduler* scheduler, uba::u32 maxLocalProcessors)
 	{
 		scheduler->SetMaxLocalProcessors(maxLocalProcessors);
@@ -910,7 +990,7 @@ extern "C"
 
 	void Scheduler_SetProcessFinishedCallback(uba::Scheduler* scheduler)
 	{
-		scheduler->SetProcessFinishedCallback([](const uba::ProcessHandle&)
+		scheduler->SetProcessFinishedCallback([](uba::u32, const uba::ProcessHandle&)
 			{
 			});
 	}
@@ -932,6 +1012,16 @@ extern "C"
 	void Scheduler_GetProcessWeightThatCanRunRemotelyNow2(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform)
 	{
 		scheduler->GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform);
+	}
+
+	void Scheduler_GetProcessWeightThatCanRunRemotelyNow3(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
+	{
+		scheduler->GetProcessWeightThatCanRunRemotelyNow(outTotal, outCrossArchitecture, outCrossPlatform, outCrossArchAndPlatform);
+	}
+
+	void Scheduler_GetProcessWeightRemainingRemotely(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
+	{
+		scheduler->GetProcessWeightRemainingRemotely(outTotal, outCrossArchitecture, outCrossPlatform, outCrossArchAndPlatform);
 	}
 
 	void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow)
@@ -1075,6 +1165,27 @@ extern "C"
 			return cacheResult;
 		delete cacheResult;
 		return nullptr;
+	}
+
+	bool CacheClient_AddBucketMetadata(uba::CacheClient* cacheClient, uba::u32 bucket, const uba::tchar* metadata)
+	{
+		using namespace uba;
+		CacheClientActiveScope ccas(cacheClient);
+		return cacheClient->AddBucketMetadata(bucket, metadata);
+	}
+
+	bool CacheClient_AddMetadata(uba::CacheClient* cacheClient, const uba::tchar* key, const uba::tchar* value)
+	{
+		using namespace uba;
+		CacheClientActiveScope ccas(cacheClient);
+		return cacheClient->AddMetadata(key, value);
+	}
+
+	bool CacheClient_GetMetadata(uba::CacheClient* cacheClient, const uba::tchar* key, uba::tchar* outValue, uba::u32 valueCapacity)
+	{
+		using namespace uba;
+		CacheClientActiveScope ccas(cacheClient);
+		return cacheClient->GetMetadata(key, outValue, valueCapacity);
 	}
 
 	void CacheClient_RequestServerShutdown(uba::CacheClient* cacheClient, const uba::tchar* reason)

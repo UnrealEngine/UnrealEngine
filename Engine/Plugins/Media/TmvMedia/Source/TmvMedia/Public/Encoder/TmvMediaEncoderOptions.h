@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@
 /** 
  * List of supported encoder transfer functions (a.k.a encodings), matching the list in ColorManagementDefines.h.
  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ETmvMediaEncoderEncoding : uint8
 {
 	/** Unspecified (no override). */
@@ -31,7 +32,7 @@ enum class ETmvMediaEncoderEncoding : uint8
 /**
  * Reference-white standards for HDR encoder input. Integer values match UE::Color::EReferenceWhite.
  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ETmvMediaEncoderReferenceWhite : uint8
 {
 	/** The source reference white is not overridden, defer to system/default behavior. */
@@ -50,7 +51,7 @@ enum class ETmvMediaEncoderReferenceWhite : uint8
  * Carries the information about the YUV conversion matrix.
  * Note: this is independent of the color space. YUV conversion is done prior to the application of the transfer function.
  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ETmvMediaEncoderColorMatrix : uint8
 {
 	/** Unspecified (no override). */
@@ -68,7 +69,7 @@ enum class ETmvMediaEncoderColorMatrix : uint8
 /**
  * Carries the information about the range of the YUV conversion matrix (Scaled vs UnScaled)
  */
-UENUM()
+UENUM(meta = (PythonType))
 enum class ETmvMediaEncoderColorMatrixRange : uint8
 {
 	/** 
@@ -86,7 +87,7 @@ enum class ETmvMediaEncoderColorMatrixRange : uint8
 /**
  * Encoder options.
  */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FTmvMediaEncoderOptions
 {
 	GENERATED_BODY()

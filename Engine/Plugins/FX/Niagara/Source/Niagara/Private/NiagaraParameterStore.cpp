@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraParameterStore.h"
 #include "Algo/Find.h"
@@ -1532,9 +1533,14 @@ void FNiagaraParameterStore::GetParameter_InternalUseOnly(const FNiagaraVariable
 	}
 	else
 	{
-		if (const uint8* Data = GetParameterData(Key))
+		// A parameter whose type failed to resolve reports a size of zero but still has an entry in the store.
+		const int32 SizeInBytes = Key.GetSizeInBytes();
+		if (SizeInBytes > 0)
 		{
-			Value.SetBytes(Data, Key.GetSizeInBytes());
+			if (const uint8* Data = GetParameterData(Key))
+			{
+				Value.SetBytes(Data, SizeInBytes);
+			}
 		}
 	}
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/Shared/SCustomLaunchDeviceListView.h"
 
@@ -94,7 +95,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ECheckBoxState SCustomLaunchDeviceListView::IsDeviceChecked(TSharedPtr<FString> DeviceID) const
 {
-	if (SelectedDevices.Get().Contains(*DeviceID))
+	if (SelectedDevices.Get().ContainsByPredicate([this, &DeviceID](const FString& SelectedDeviceID) { return IsSameDevice(*DeviceID, SelectedDeviceID); }))
 	{
 		return ECheckBoxState::Checked;
 	}
@@ -125,7 +126,7 @@ void SCustomLaunchDeviceListView::OnDeviceCheckStateChanged(ECheckBoxState NewSt
 	}
 	else
 	{
-		Devices.Remove(*DeviceID);
+		Devices.RemoveAll([this, &DeviceID](const FString& SelectedDeviceID) { return IsSameDevice(*DeviceID, SelectedDeviceID); });
 	}
 
 	OnSelectionChanged.ExecuteIfBound(Devices);

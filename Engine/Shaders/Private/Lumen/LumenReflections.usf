@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "../Common.ush"
 #include "LumenMaterial.ush"
@@ -291,11 +292,6 @@ float2 GenerateRandom(uint2 InReflectionTracingCoord)
 #endif
 	E.y *= 1 - GGXSamplingBias;
 	return E;
-}
-
-float LinearStep(float Edge0, float Edge1, float X)
-{
-	return saturate((X - Edge0) / (Edge1 - Edge0));
 }
 
 [numthreads(REFLECTION_THREADGROUP_SIZE_1D, 1, 1)]

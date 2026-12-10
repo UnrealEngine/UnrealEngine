@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -67,6 +68,8 @@ struct FNiagaraExt_VariableValue : public FNiagaraExt_InstancedValue
 	GENERATED_BODY()
 
 	UE_API void Get(FNiagaraVariant& OutVariant, FNiagaraExternalEditContext& Context)const;
+	/** As Get, converting the double CoreUObject vectors and quat offered above to the float layout of Type, e.g. Vector2D to Vector2f. */
+	UE_API void Get(const FNiagaraTypeDefinition& Type, FNiagaraVariant& OutVariant, FNiagaraExternalEditContext& Context)const;
 	UE_API void Set(const FNiagaraTypeDefinition& TypeDef, const FNiagaraVariant& Variant);
 };
 
@@ -420,6 +423,21 @@ struct FNiagaraExt_DataInterfaceSchema
 	FString PropertySchema;
 };
 
+/** One entry of an enum typed input that a write can address. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_EnumEntry
+{
+	GENERATED_BODY()
+
+	/** Authored name, e.g. "ENiagara_CylinderMode::NewEnumerator2". Not derivable from the entry's position. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FName Name;
+
+	/** Name shown in the editor, e.g. "Direct". A write accepts either this or the authored name. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FText DisplayName;
+};
+
 /** Schema describing a single Niagara Module input. */
 USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraExt_StackInputSchema
@@ -441,6 +459,10 @@ struct FNiagaraExt_StackInputSchema
 
 	UPROPERTY(EditAnywhere, Category="Schema")
 	FNiagaraVariableMetaData MetaData;
+
+	/** The entries a write can address when Type is an enum, otherwise empty. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TArray<FNiagaraExt_EnumEntry> EnumEntries;
 };
 
 /** Schema describing a Niagara Module asset and its inputs. */
@@ -958,6 +980,7 @@ class UNiagaraStackScriptItemGroup;
 class UNiagaraStackModuleItem;
 class UNiagaraStackFunctionInput;
 class UNiagaraRendererProperties;
+class UNiagaraSimulationStageBase;
 
 //A reference to an item inside a Niagara System such as an emitter, script, module, input or renderer.
 USTRUCT(BlueprintInternalUseOnly)
@@ -974,7 +997,7 @@ struct FNiagaraExt_StackItemReference
 	// Copy constructor and assignment clear cached UObject pointers so that a copy with a
 	// different InputNameStack always re-resolves rather than returning a stale cached input.
 	FNiagaraExt_StackItemReference(const FNiagaraExt_StackItemReference& Other)
-		: System(Other.System), EmitterName(Other.EmitterName), ScriptName(Other.ScriptName)
+		: System(Other.System), EmitterName(Other.EmitterName), ScriptName(Other.ScriptName), SimulationStage(Other.SimulationStage)
 		, ModuleName(Other.ModuleName), RendererIndex(Other.RendererIndex), InputNameStack(Other.InputNameStack)
 	{
 		// Intentionally do NOT copy CachedScript, CachedModule, CachedInput.
@@ -986,6 +1009,7 @@ struct FNiagaraExt_StackItemReference
 			System = Other.System;
 			EmitterName = Other.EmitterName;
 			ScriptName = Other.ScriptName;
+			SimulationStage = Other.SimulationStage;
 			ModuleName = Other.ModuleName;
 			RendererIndex = Other.RendererIndex;
 			InputNameStack = Other.InputNameStack;
@@ -1006,7 +1030,11 @@ struct FNiagaraExt_StackItemReference
 	UPROPERTY(EditAnywhere, Category="Stack Item")
 	FName ScriptName;
 
-	/** Name of the module to reference. Requires a valid ScriptName. */
+	/** A stage of the referenced emitter; selects that stage's script stack. ScriptName may be left unset. */
+	UPROPERTY(EditAnywhere, Category="Stack Item")
+	TObjectPtr<UNiagaraSimulationStageBase> SimulationStage;
+
+	/** Name of the module to reference. Requires a valid ScriptName or SimulationStage. */
 	UPROPERTY(EditAnywhere, Category="Stack Item")
 	FName ModuleName;
 

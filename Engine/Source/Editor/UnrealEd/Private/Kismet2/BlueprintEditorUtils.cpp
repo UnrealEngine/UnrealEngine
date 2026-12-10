@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
@@ -1560,6 +1561,10 @@ void FBlueprintEditorUtils::PostDuplicateBlueprint(UBlueprint* Blueprint, bool b
 			UObject* OldCDO = OldBPGC->GetDefaultObject();
 			check(OldCDO != nullptr);
 
+			// Rooting OldBPGC below does not keep OldCDO alive if it's already marked garbage.
+			const TWeakObjectPtr<UObject> OldCDOWeakPtr(OldCDO);
+			const bool bOldCDOWasAlreadyGarbage = !IsValid(OldCDO);
+
 			// Make sure that OldBPGC isn't garbage collected within this scope
 			struct FAddToRootHelper
 			{
@@ -1773,9 +1778,12 @@ void FBlueprintEditorUtils::PostDuplicateBlueprint(UBlueprint* Blueprint, bool b
 
 			// Skip CDO validation in this case as we will not have yet propagated values to the new CDO. Also skip
 			// Blueprint search data updates, as that will be handled by an OnAssetAdded() delegate in the FiB manager.
+			// Skip garbage collection too: this scope holds raw pointers into the old class (OldCDO, OldToNewMap) and
+			// into the freshly created one, and a collection here can destroy them mid-duplication.
 			const EBlueprintCompileOptions BPCompileOptions =
 				EBlueprintCompileOptions::SkipDefaultObjectValidation |
-				EBlueprintCompileOptions::SkipFiBSearchMetaUpdate;
+				EBlueprintCompileOptions::SkipFiBSearchMetaUpdate |
+				EBlueprintCompileOptions::SkipGarbageCollection;
 
 			FBlueprintCompilationManager::CompileSynchronously(
 				FBPCompileRequest(Blueprint, BPCompileOptions, nullptr)
@@ -1789,20 +1797,28 @@ void FBlueprintEditorUtils::PostDuplicateBlueprint(UBlueprint* Blueprint, bool b
 			UObject* NewCDO = Blueprint->GeneratedClass->GetDefaultObject();
 			check(NewCDO != nullptr);
 
-			TMap<UClass*, UClass*> InOutOldToNewClassMap;
-			TMap<UObject*, UObject*> CreatedInstanceMap;
-			TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
-			FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(InOutOldToNewClassMap, OldCDO, NewCDO, CreatedInstanceMap, nullptr, &OrderedListOfObjectToCopy);
-
-			// We only need to copy properties of the pre-created instances, the rest of the default sub object is done inside the UEditorEngine::CopyPropertiesForUnrelatedObjects
-			TMap<UObject*, UObject*> OldToNewInstanceMap(CreatedInstanceMap);
-			UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
-			Params.OptionalReplacementMappings = &OldToNewInstanceMap;
-			Params.bOnlyHandleDirectSubObjects = true;
-			Params.bReplaceInternalReferenceUponRead = true;
-			for (const auto& Pair : OrderedListOfObjectToCopy)
+			OldCDO = OldCDOWeakPtr.GetEvenIfUnreachable();
+			if (ensureMsgf(OldCDO != nullptr,
+				TEXT("Class defaults of %s were destroyed while duplicating it to %s, so the duplicate will not inherit them. Already garbage when captured: %s."),
+				*OldBPGC->GetPathName(),
+				*Blueprint->GetPathName(),
+				bOldCDOWasAlreadyGarbage ? TEXT("yes") : TEXT("no")))
 			{
-				UEditorEngine::CopyPropertiesForUnrelatedObjects(Pair.Key, Pair.Value, Params);
+				TMap<UClass*, UClass*> InOutOldToNewClassMap;
+				TMap<UObject*, UObject*> CreatedInstanceMap;
+				TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
+				FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(InOutOldToNewClassMap, OldCDO, NewCDO, CreatedInstanceMap, nullptr, &OrderedListOfObjectToCopy);
+
+				// We only need to copy properties of the pre-created instances, the rest of the default sub object is done inside the UEditorEngine::CopyPropertiesForUnrelatedObjects
+				TMap<UObject*, UObject*> OldToNewInstanceMap(CreatedInstanceMap);
+				UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
+				Params.OptionalReplacementMappings = &OldToNewInstanceMap;
+				Params.bOnlyHandleDirectSubObjects = true;
+				Params.bReplaceInternalReferenceUponRead = true;
+				for (const auto& Pair : OrderedListOfObjectToCopy)
+				{
+					UEditorEngine::CopyPropertiesForUnrelatedObjects(Pair.Key, Pair.Value, Params);
+				}
 			}
 
 			// copy sparse data over to the new class sparse data, if any:
@@ -7055,8 +7071,83 @@ struct FConformCallsToParentFunctionUtils
 
 					if (SignatureClass)
 					{
-						const UFunction* Function = FunctionEntryNode->FunctionReference.ResolveMember<UFunction>(SignatureClass);
-						if (Function == nullptr)
+						auto GetOverriddenFunction = [](UClass* InClass, const FName FuncName, UClass*& OutSignatureClass, UFunction*& OutFunction) -> bool
+						{
+							OutSignatureClass = nullptr;
+							OutFunction = nullptr;
+
+							if (!InClass)
+							{
+								return false;
+							}
+
+							UBlueprint* ParentBP = UBlueprint::GetBlueprintFromClass(InClass);
+							if (ParentBP)
+							{
+								OutSignatureClass = FBlueprintEditorUtils::GetOverrideFunctionClass(ParentBP, FuncName, &OutFunction);
+							}
+							else
+							{
+								OutFunction = InClass->FindFunctionByName(FuncName);
+								if (OutFunction)
+								{
+									OutSignatureClass = CastChecked<UClass>(OutFunction->GetOuter())->GetAuthoritativeClass();
+								}
+							}
+							return OutFunction != nullptr;
+						};
+
+						UFunction* ResolvedFunction = FunctionEntryNode->FunctionReference.ResolveMember<UFunction>(SignatureClass);
+						UClass* MemberParentClass = FunctionEntryNode->FunctionReference.GetMemberParentClass();
+						UClass* BPParentClass = InBlueprint->ParentClass;
+						const bool bIsSignatureClassAnAncestor = BPParentClass ? (BPParentClass->IsChildOf(MemberParentClass) || BPParentClass->ImplementsInterface(MemberParentClass)) : false;
+						//Handle the case where  parent function is no longer part of the hierarchy.
+						if (!bIsSignatureClassAnAncestor)
+						{
+							UFunction* OverriddenFunction = nullptr;
+							UClass* OverriddenSignatureClass = nullptr;
+							FName ResolvedFunctionName = FunctionEntryNode->FunctionReference.GetMemberName();
+
+							//Try to find the function in the ancestors/interface.
+							GetOverriddenFunction(BPParentClass, ResolvedFunctionName, OverriddenSignatureClass, OverriddenFunction);
+							if (!OverriddenFunction)
+							{
+								// Fallback: the rename system updates FunctionReference.MemberName in child overrides but does NOT
+								// immediately rename their override graphs (that is deferred to the RenameGraph call at the bottom of this loop).
+								// When a function was renamed in the old class, MemberName already reflects the new name 
+								// but CurrentGraph still has the original pre-rename name. 
+								// Use it to locate the function in a closer ancestor that has not yet been renamed.
+								if (!FBlueprintEditorUtils::IsEventGraph(CurrentGraph))
+								{
+									const FName GraphName = CurrentGraph->GetFName();
+									if (GraphName != ResolvedFunctionName)
+									{
+										if (GetOverriddenFunction(BPParentClass, GraphName, OverriddenSignatureClass, OverriddenFunction))
+										{
+											ResolvedFunctionName = GraphName;
+										}
+									}
+								}
+							}
+
+							if (OverriddenFunction) //Replace the previous function by the matching one we found.
+							{
+								FunctionEntryNode->Modify();
+								FGuid MemberGuid;
+								UBlueprint::GetGuidFromClassByFieldName<UFunction>(OverriddenSignatureClass, ResolvedFunctionName, MemberGuid);
+								FunctionEntryNode->FunctionReference.SetExternalMember(ResolvedFunctionName, OverriddenSignatureClass, MemberGuid);
+								ResolvedFunction = OverriddenFunction;
+							}
+							else if (ResolvedFunction) //Keep the old function to avoid breaking compilation for existing data, but notify the user.
+							{
+								FFormatNamedArguments Args;
+								Args.Add(TEXT("NodeTitle"), FunctionEntryNode->GetNodeTitle(ENodeTitleType::ListView));
+								Args.Add(TEXT("ParentClass"), FText::FromString(MemberParentClass->GetName()));
+								InBlueprint->Message_Note(FText::Format(LOCTEXT("Invalid_Parent", "Function '{NodeTitle}' is implemented as an override, but while it overrides a valid function, this function is in '{ParentClass}', which is not part of the current inheritance hierarchy. Please fix."), Args).ToString());
+							}
+						}
+
+						if (ResolvedFunction == nullptr)
 						{
 							// Remove any calls to the parent class implementation
 							TArray<UK2Node_CallParentFunction*> CallFunctionNodes;
@@ -7080,7 +7171,7 @@ struct FConformCallsToParentFunctionUtils
 							if (FunctionEntryNode->bEnforceConstCorrectness)
 							{
 								// Sync the 'const' attribute with the original function, in case it has been changed
-								const bool bIsConstFunction = Function->HasAllFunctionFlags(FUNC_Const);
+								const bool bIsConstFunction = ResolvedFunction->HasAllFunctionFlags(FUNC_Const);
 								if (bIsConstFunction != FunctionEntryNode->HasAllExtraFlags(FUNC_Const))
 								{
 									int32 ExtraFlags = FunctionEntryNode->GetExtraFlags();
@@ -8803,7 +8894,8 @@ public:
 	}
 };
 
-TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( const TArray< UBlueprint* >& Blueprints, const FOnClassPicked& OnPicked)
+/** Builds the parent-class filter options for reparenting the given Blueprint(s). */
+static void BuildReparentBlueprintClassViewerOptions( const TArray< UBlueprint* >& Blueprints, FClassViewerInitializationOptions& Options )
 {
 	bool bIsActor = false;
 	bool bIsAnimBlueprint = false;
@@ -8819,7 +8911,7 @@ TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( 
 		bIsAnimBlueprint |= Blueprint->IsA(UAnimBlueprint::StaticClass());
 		bIsLevelScriptActor |= Blueprint->ParentClass && Blueprint->ParentClass->IsChildOf( ALevelScriptActor::StaticClass() );
 		bIsComponentBlueprint |= Blueprint->ParentClass && Blueprint->ParentClass->IsChildOf( UActorComponent::StaticClass() );
-		bIsEditorOnlyBlueprint |= IsEditorUtilityBlueprint(Blueprint);
+		bIsEditorOnlyBlueprint |= FBlueprintEditorUtils::IsEditorUtilityBlueprint(Blueprint);
 		bIsWidgetBlueprint = Blueprint->IsA(UBaseWidgetBlueprint::StaticClass());
 		if(Blueprint->GeneratedClass)
 		{
@@ -8828,7 +8920,6 @@ TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( 
 	}
 
 	// Fill in options
-	FClassViewerInitializationOptions Options;
 	Options.Mode = EClassViewerMode::ClassPicker;
 	Options.bShowBackgroundBorder = false;
 
@@ -8936,8 +9027,33 @@ TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( 
 			KismetCompilerModule.GetSubclassesWithDifferingBlueprintTypes(Blueprint->ParentClass, Filter->DisallowedChildrenOfClasses);
 		}
 	}
+}
+
+TSharedRef<SWidget> FBlueprintEditorUtils::ConstructBlueprintParentClassPicker( const TArray< UBlueprint* >& Blueprints, const FOnClassPicked& OnPicked)
+{
+	FClassViewerInitializationOptions Options;
+	BuildReparentBlueprintClassViewerOptions(Blueprints, Options);
 
 	return FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").CreateClassViewer(Options, OnPicked);
+}
+
+bool FBlueprintEditorUtils::IsValidBlueprintReparentTarget( const UBlueprint* Blueprint, const UClass* NewParentClass )
+{
+	if (!Blueprint || !NewParentClass)
+	{
+		return false;
+	}
+
+	// Reuse the exact filter the reparent class picker applies so this check matches the classes the editor offers.
+	TArray<UBlueprint*> Blueprints;
+	Blueprints.Add(const_cast<UBlueprint*>(Blueprint));
+
+	FClassViewerInitializationOptions Options;
+	BuildReparentBlueprintClassViewerOptions(Blueprints, Options);
+
+	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
+	const TSharedRef<IClassViewerFilter> Filter = ClassViewerModule.CreateClassFilter(Options);
+	return Filter->IsClassAllowed(Options, NewParentClass, ClassViewerModule.CreateFilterFuncs());
 }
 
 void FBlueprintEditorUtils::OpenReparentBlueprintMenu( const TArray< UBlueprint* >& Blueprints, const TSharedRef<SWidget>& ParentContent, const FOnClassPicked& OnPicked)
@@ -10558,7 +10674,7 @@ namespace
 	template <typename TObject, bool bIsFind, typename FindExisting>
 	void FindOrUpdateNodes(FBlueprintEditorUtils::FOnNodeFoundOrUpdated InOnNodeFoundOrUpdated, FindExisting InFindExisting)
 	{
-		for (TObjectIterator<UK2Node> It(RF_Transient | RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UK2Node> It(RF_Transient | RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UK2Node* Node = *It;
 

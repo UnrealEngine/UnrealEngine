@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,21 +16,15 @@ class USharedChaosCharacterMovementSettings;
  * UChaosCharacterAirExecutor: a concrete UChaosMoveExecutorBase that applies
  * air physics to the character's sync state each simulation tick.
  *
- * Implements IChaosCharacterMovementModeInterface and
- * IChaosCharacterConstraintMovementModeInterface so that it works correctly
- * when used inside a UChaosCompositeMovementMode (which delegates interface
- * resolution to the executor via CollectSimulationInterfaces). The constraint
- * is enabled with RadialForceLimit = 0 so it provides only upright swing
- * torque, not positional driving force -- velocity-based movement is applied
- * via SetV each post-simulation tick.
+ * Implements IChaosCharacterFloorInterface so that it works correctly when used
+ * inside a UChaosCompositeMovementMode.
  */
 UCLASS(MinimalAPI, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class UChaosCharacterAirExecutor
 	: public UChaosMoveExecutorBase
-	, public IChaosCharacterMovementModeInterface
-	, public IChaosCharacterConstraintMovementModeInterface
-	, public IChaosPreSimulationTickInterface
-	, public IChaosPostSimulationTickInterface
+	, public IChaosCharacterFloorInterface
+	, public IChaosCharacterOrientationInterface
+	, public IChaosCharacterConstraintInterface
 {
 	GENERATED_BODY()
 
@@ -54,42 +49,39 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Query Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
 	TOptional<float> QueryRadiusOverride;
 
+	// Fraction of the capsule collision radius used for the floor detection sweep while airborne.
+	// 0 = pure raycast (conservative, prevents ledge sticking). 1 = full capsule radius.
+	UPROPERTY(EditAnywhere, Category = "Query Settings", meta = (ClampMin = "0", UIMin = "0", UIMax = "1"))
+	float FloorQueryRadiusFraction = 0.0f;
+
+	// Constant offset (cm) added to FloorQueryRadiusFraction * CapsuleRadius. May be negative.
+	UPROPERTY(EditAnywhere, Category = "Query Settings", meta = (ForceUnits = "cm"))
+	float FloorQueryRadiusOffset = 0.0f;
+
 	// UChaosMoveExecutorBase overrides
 	UE_API virtual void OnModeRegistered(const FName ModeName) override;
 	UE_API virtual void OnModeUnregistered() override;
 	UE_API virtual void ExecuteMove_Async(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	UE_API virtual void SetTargetHeightOverride(float InTargetHeight) override;
+	UE_API virtual void ClearTargetHeightOverride() override;
 
-	// IChaosPreSimulationTickInterface
-	UE_API virtual void PreSimulationTick_Async(FChaosMoverPreSimContext& Context) override;
-
-	// IChaosPostSimulationTickInterface
-	UE_API virtual void PostSimulationTick_Async(FChaosMoverPostSimContext& Context) override;
-
-	// IChaosCharacterMovementModeInterface
-	virtual float GetTargetHeight() const override { return TargetHeight; }
+	// IChaosCharacterFloorInterface
+	virtual float GetTargetHeight() const override { return TargetHeight; }           // IChaosCharacterConstraintInterface
+	virtual float GetExpectedFloorDistance() const override { return TargetHeight; } // IChaosCharacterFloorInterface
 	virtual float GetGroundQueryRadius() const override { return QueryRadius; }
+	virtual float GetFloorQueryRadius() const override { return FloorQueryRadius; }
 	UE_API virtual float GetMaxWalkSlopeCosine() const override;
 	virtual bool ShouldCharacterRemainUpright() const override { return bShouldCharacterRemainUpright; }
-	UE_API virtual float GetMaxSpeed() const override;
-	UE_API virtual void OverrideMaxSpeed(float Value) override;
-	UE_API virtual void ClearMaxSpeedOverride() override;
-	UE_API virtual float GetAcceleration() const override;
-	UE_API virtual void OverrideAcceleration(float Value) override;
-	UE_API virtual void ClearAccelerationOverride() override;
-	UE_API virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const override;
-
-	// IChaosCharacterConstraintMovementModeInterface
+	virtual void SetShouldCharacterRemainUpright(bool bInValue) override { bShouldCharacterRemainUpright = bInValue; }
 	virtual bool ShouldEnableConstraint() const override { return true; }
 	UE_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const override;
 
 private:
 	// Resolved on the game thread in OnModeRegistered
-	float TargetHeight = 95.0f;
-	float QueryRadius  = 30.0f;
+	float TargetHeight       = 95.0f;
+	float QueryRadius        = 30.0f;
+	float FloorQueryRadius   = 0.0f;
 	TWeakObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsWeakPtr;
-
-	TOptional<float> MaxSpeedOverride;
-	TOptional<float> AccelerationOverride;
 };
 
 #undef UE_API

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
@@ -44,7 +45,7 @@ namespace
 
 // The expected AutoRTFM warning message when attempting to printf() using a
 // format string containing a '%n' format specifier.
-static constexpr char kPercentNWarning[] = "AutoRTFM does not support format strings containing '%n'";
+static constexpr TCHAR kPercentNWarning[] = TEXT("AutoRTFM does not support format strings containing '%n'");
 
 // CheckWCharFunction calls Function with WChar outside a transaction, in an
 // aborted transaction and committed transaction. The value returned when called
@@ -1394,7 +1395,7 @@ TEST_CASE("CString.snprintf")
 
 	SECTION("PercentN")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 
 		int Count = 0;
 
@@ -1561,7 +1562,7 @@ TEST_CASE("CString.swprintf")
 
 	SECTION("PercentN")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 
 		int Count = 0;
 
@@ -1648,7 +1649,7 @@ TEST_CASE("CString.printf")
 
 	SECTION("PercentN")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 
 		int Count = 0;
 
@@ -1702,7 +1703,7 @@ TEST_CASE("CString.wprintf")
 
 	SECTION("PercentN")
 	{
-		AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+		FCaptureWarningContext WarningContext;
 
 		int Count = 0;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigSchematicModel.h"
 
@@ -310,7 +311,7 @@ void FControlRigSchematicModel::UpdateElementKeyNodes()
 	{
 		if (const URigHierarchy* Hierarchy = ControlRigBeingDebuggedPtr->GetHierarchy())
 		{
-			const TArray<FRigSocketElement*> Sockets = Hierarchy->GetElementsOfType<FRigSocketElement>();
+			const TArray<FRigSocketElement*>& Sockets = Hierarchy->GetSocketElements();
 			for (const FRigSocketElement* Socket : Sockets)
 			{
 				if(!ContainsElementKeyNode(Socket->GetKey()))
@@ -319,8 +320,8 @@ void FControlRigSchematicModel::UpdateElementKeyNodes()
 				}
 			}
 
-			const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetElementsOfType<FRigConnectorElement>();
-			for (const FRigConnectorElement* Connector : Connectors)
+			const TArray<FRigConnectorElement*>& Connectors = Hierarchy->GetConnectorElements();
+			for (const FRigBaseElement* Connector : Connectors)
 			{
 				if(!ContainsElementKeyNode(Connector->GetKey()))
 				{
@@ -930,7 +931,8 @@ FLinearColor FControlRigSchematicModel::GetColorForNode(const FSchematicGraphNod
 			{
 				if(const FRigControlElement* Control = Hierarchy->Find<FRigControlElement>(ElementKeyNode->GetKey()))
 				{
-					return Control->Settings.ShapeColor;
+					const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(Control);
+					return ControlShapeData.ShapeColor;
 				}
 				break;
 			}
@@ -986,7 +988,7 @@ ESchematicGraphVisibility::Type FControlRigSchematicModel::GetVisibilityForNode(
 					if (Node->GetKey().Type == ERigElementType::Socket)
 					{
 						const FRigSocketElement* Socket = Hierarchy->Find<FRigSocketElement>(Node->GetKey());
-						const FRigTransformElement* SingleParentElement = Socket ? Socket->ParentElement : nullptr;
+						const FRigTransformElement* SingleParentElement = Socket ? Socket->GetParent() : nullptr;
 						if (Socket &&
 							SingleParentElement)
 						{
@@ -1262,7 +1264,7 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 			return DraggedKeys;
 		}
 
-		const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectors();
+		const TArray<FRigConnectorElement*>& ConnectorElements = Hierarchy->GetConnectorElements();
 		for (const FName& ModulePathOrConnectorName : ModuleNames)
 		{
 			if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(FRigElementKey(ModulePathOrConnectorName, ERigElementType::Connector)))
@@ -1274,8 +1276,9 @@ TArray<FRigElementKey> FControlRigSchematicModel::GetElementKeysFromDragDropEven
 			{
 				if(const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(ModulePathOrConnectorName))
 				{
-					for(const FRigConnectorElement* Connector : Connectors)
+					for (const FRigBaseElement* ConnectorBase : ConnectorElements)
 					{
+						const FRigConnectorElement* Connector = Cast<FRigConnectorElement>(ConnectorBase);
 						const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
 						if(ModuleInstance->Name == ConnectorModuleName)
 						{
@@ -1601,7 +1604,7 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 							{
 								const FString ModuleNameString = ModuleName.ToString();
 								FRigElementKey PrimaryConnectorKey;
-								TArray<FRigConnectorElement*> Connectors = Hierarchy->GetElementsOfType<FRigConnectorElement>();
+								TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectorElements();
 								for (FRigConnectorElement* Connector : Connectors)
 								{
 									if (Connector->IsPrimary())
@@ -1684,7 +1687,7 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 
 			if (UModularRigController* Controller = ControlRigBlueprint->GetModularRigController())
 			{
-				const TArray<FRigConnectorElement*> Connectors = Hierarchy->GetConnectors();
+				const TArray<FRigConnectorElement*>& ConnectorElements = Hierarchy->GetConnectorElements();
 				for (const FName& ModulePathOrConnectorName : ModuleNames)
 				{
 					if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(FRigElementKey(ModulePathOrConnectorName, ERigElementType::Connector)))
@@ -1701,8 +1704,9 @@ void FControlRigSchematicModel::HandleSchematicDrop(SSchematicGraphPanel* InPane
 					}
 					if(const FRigModuleReference* Module = Controller->FindModule(ModulePathOrConnectorName))
 					{
-						for(const FRigConnectorElement* Connector : Connectors)
+						for (const FRigBaseElement* ConnectorBase : ConnectorElements)
 						{
+							const FRigConnectorElement* Connector = Cast<FRigConnectorElement>(ConnectorBase);
 							const FName ConnectorModuleName = Hierarchy->GetModuleFName(Connector->GetKey());
 							if(Module->Name == ConnectorModuleName)
 							{
@@ -1897,14 +1901,11 @@ void FControlRigSchematicModel::OnHideCandidatesForConnector()
 
 void FControlRigSchematicModel::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-	
 	switch(InNotif)
 	{
 		case ERigHierarchyNotification::ElementSelected:
 		{
-			if(FControlRigSchematicRigElementKeyNode* Node = FindElementKeyNode(InElement->GetKey()))
+			if(FControlRigSchematicRigElementKeyNode* Node = FindElementKeyNode(InSubject.ElementKey))
 			{
 				if(InHierarchy->GetSelectedKeys().Num() == 1)
 				{
@@ -1919,7 +1920,7 @@ void FControlRigSchematicModel::OnHierarchyModified(ERigHierarchyNotification In
 		}
 		case ERigHierarchyNotification::ElementDeselected:
 		{
-			if(FControlRigSchematicRigElementKeyNode* Node = FindElementKeyNode(InElement->GetKey()))
+			if(FControlRigSchematicRigElementKeyNode* Node = FindElementKeyNode(InSubject.ElementKey))
 			{
 				Node->SetExpanded(false);
 				Node->SetSelected(false);

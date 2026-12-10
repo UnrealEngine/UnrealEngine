@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,8 +49,6 @@ struct FRayTracingGeometryInstance
 	uint32 DefaultUserData = 0;
 	TArrayView<const uint32> UserData;
 
-	// Whether local bounds scale and center translation should be applied to the instance transform.
-	bool bApplyLocalBoundsTransform : 1 = false;
 	// Whether to increment UserData for each instance of this geometry (only applied when using DefaultUserData)
 	bool bIncrementUserDataPerInstance : 1 = false;
 

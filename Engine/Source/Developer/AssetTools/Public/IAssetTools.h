@@ -1,24 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetTypeCategories.h"
+#include "AutomatedAssetImportData.h"
 #include "CoreMinimal.h"
 #include "Containers/VersePathFwd.h"
+#include "Engine/Blueprint.h"
+#include "IAssetTypeActions.h"
+#include "Logging/TokenizedMessage.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/Package.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
 #include "UObject/Interface.h"
 #include "UObject/SoftObjectPath.h"
-#include "AssetTypeCategories.h"
-#include "IAssetTypeActions.h"
-#include "AutomatedAssetImportData.h"
-#include "AssetRegistry/ARFilter.h"
-#include "Engine/Blueprint.h"
-#include "Logging/TokenizedMessage.h"
+
 #include "IAssetTools.generated.h"
 
-struct FAssetData;
 class IAssetTools;
 class IAssetTypeActions;
 class IClassTypeActions;
@@ -32,6 +34,22 @@ class FPathPermissionList;
 
 namespace UE::AssetTools
 {
+	struct FCanAssetBePublicParams
+	{
+		FCanAssetBePublicParams(const FTopLevelAssetPath& InAssetPath, const FTopLevelAssetPath& InClassPath)
+			: AssetPath(InAssetPath)
+			, ClassPath(InClassPath)
+		{}
+
+		explicit FCanAssetBePublicParams(const FAssetData& AssetData)
+			: AssetPath(FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName))
+			, ClassPath(AssetData.AssetClassPath)
+		{}
+
+		FTopLevelAssetPath AssetPath;
+		FTopLevelAssetPath ClassPath;
+	};
+
 	// Declared in PackageMigrationContext.h
 	struct FPackageMigrationContext;
 
@@ -39,7 +57,10 @@ namespace UE::AssetTools
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FCanMigrateAsset, FName);
 
+	UE_DEPRECATED(5.9, "Please use FCanAssetBePublicEx instead.")
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanAssetBePublic, FStringView /*AssetPath*/, FText* /*DisallowReason*/);
+
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanAssetBePublicEx, const FCanAssetBePublicParams& /*Params*/, FText* /*DisallowReason*/);
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FShouldCreateAssetsAsExternallyReferenceableForPath, FStringView /*AssetPath*/, TOptional<bool>& /*ExternallyReferenceable*/);
 
@@ -115,7 +136,7 @@ struct FAssetRenameData
 	bool bOnlyFixSoftReferences;
 	
 	/** If true, will also try to rename all localized variants with corresponding paths */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = AssetRenameData)
 	bool bAlsoRenameLocalizedVariants;
 
 	FAssetRenameData()
@@ -153,7 +174,8 @@ struct FAssetRenameData
 
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FAdvancedCopyCompletedEvent, bool, bSuccess, const TArray<FAssetRenameData>&, AllCopiedAssets);
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FAssetPostRenameEvent, const TArray<FAssetRenameData>&);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FAssetPreRenameEvent, TConstArrayView<FAssetRenameData> /*Assets*/, TArrayView<bool> /*NeedsRedirector*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FAssetPostRenameEvent, const TArray<FAssetRenameData>& Assets);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FIsNameAllowed, const FString& /*Name*/, FText* /*OutErrorMessage*/);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FIsObjectPathAllowed, const FString& /*FullPathAndName*/, FText* /*OutErrorMessage*/);
 DECLARE_DELEGATE_OneParam(FSanitizeName, FString& /*NameToSanitize*/);
@@ -179,6 +201,7 @@ struct FAdvancedCopyParams
 	bool bCopyOverAllDestinationOverlaps = false;
 	bool bShouldSuppressUI = false;
 	bool bShouldCheckForDependencies = false;
+	bool bCopySelectionUnfiltered = false;
 	FAdvancedCopyCompletedEvent OnCopyComplete;
 	
 	UE_DEPRECATED(5.0, "This function has been deprecated, use GetSelectedPackageOrFolderNames")
@@ -212,6 +235,7 @@ struct FAdvancedCopyParams
 		, bCopyOverAllDestinationOverlaps(true)
 		, bShouldSuppressUI(false)
 		, bShouldCheckForDependencies(true)
+		, bCopySelectionUnfiltered(false)
 		, SelectedPackageOrFolderNames(InSelectedPackageOrFolderNames)
 		, DropLocationForAdvancedCopy(InDropLocationForAdvancedCopy)
 	{
@@ -268,6 +292,27 @@ struct FMigrationOptions
 
 // An array of maps each storing pairs of original object -> duplicated object
 using FDuplicatedObjects = TArray<TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>>;
+
+namespace UE::AssetTools
+{
+	// Fires inside AdvancedCopyPackages after the duplicates exist as in-memory UObjects and
+	// their in-batch references have been consolidated, but before serialization. For asset
+	// types whose internal references aren't covered by the generic UObject reference fixup.
+	//
+	// Does NOT fire when AssetTools.UseHeaderPatchingAdvancedCopy=true,
+	// which operates on package headers rather than UObjects.
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAdvancedCopyPackagesPreSaveObjects, const FDuplicatedObjects& /* DuplicatedObjects */);
+
+	// Fires at the start of every Advanced Copy, before anything is duplicated. Always followed by exactly one
+	// FOnAdvancedCopyPackagesComplete, so the pair can bracket work that must not run on half-copied content.
+	DECLARE_MULTICAST_DELEGATE(FOnAdvancedCopyPackagesBegin);
+
+	// Fires at the end of every Advanced Copy, after the copied packages were saved and right after the
+	// caller's FAdvancedCopyParams::OnCopyComplete, with the same rename data. Unlike OnCopyComplete it does
+	// not depend on what the caller or the selected items' customizations bound, so it fires for folder
+	// selections too.
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAdvancedCopyPackagesComplete, bool /* bSuccess */, const TArray<FAssetRenameData>& /* AllCopiedAssets */);
+}
 
 UINTERFACE(MinimalApi, BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
 class UAssetTools : public UInterface
@@ -492,6 +537,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools")
 	virtual void RenameReferencingSoftObjectPaths(const TArray<UPackage *> PackagesToCheck, const TMap<FSoftObjectPath, FSoftObjectPath>& AssetRedirectorMap) = 0;
 
+	/** Registers a callback for before assets are renamed. The callback may cancel the operation via return value and assign whether redirectors should be created. */
+	virtual void RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate) = 0;
+	/** Unregisters a callback for before assets are renamed. */
+	virtual void UnregisterOnAssetPreRenameDelegate(FName OwnerName) = 0;
+
 	/** Event issued at the end of the rename process */
 	virtual FAssetPostRenameEvent& OnAssetPostRename() = 0;
 
@@ -657,6 +707,13 @@ public:
 	 */
 	virtual void FixupReferencers(const TArray<UObjectRedirector*>& Objects, bool bCheckoutDialogPrompt = true, ERedirectFixupMode FixupMode = ERedirectFixupMode::DeleteFixedUpRedirectors) const = 0;
 
+	/**
+	 * Fix up references to the specified redirectors without any interactive UI, for scripted callers.
+	 * @param bDeleteRedirectors Whether to delete each redirector once its references are fully fixed up.
+	 * @return Unset if the fixup could not run; otherwise the redirectors that could not be fully fixed up.
+	 */
+	virtual TOptional<TArray<UObjectRedirector*>> FixupReferencersForScript(const TArray<UObjectRedirector*>& Objects, bool bDeleteRedirectors) const = 0;
+
 	/** Returns whether redirectors are being fixed up. */
 	virtual bool IsFixupReferencersInProgress() const = 0;
 
@@ -668,6 +725,16 @@ public:
 
 	/** Copies files after the flattened map of sources and destinations was confirmed */
 	virtual bool AdvancedCopyPackages(const TMap<FString, FString>& SourceAndDestPackages, const bool bForceAutosave = false, const bool bCopyOverAllDestinationOverlaps = true, FDuplicatedObjects* OutDuplicatedObjects = nullptr, EMessageSeverity::Type NotificationSeverityFilter = EMessageSeverity::Info) const = 0;
+
+	/** Event issued during AdvancedCopyPackages after duplication + ref consolidation but before save, with the per-package source -> duplicate map.
+	 * For object copy path only, not fired when using header patching (UseHeaderPatchingAdvancedCopy) */
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects& GetOnAdvancedCopyPackagesPreSaveObjects() = 0;
+
+	/** Event issued at the start of every Advanced Copy, before anything is duplicated. Always paired with GetOnAdvancedCopyPackagesComplete. */
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesBegin& GetOnAdvancedCopyPackagesBegin() = 0;
+
+	/** Event issued at the end of every Advanced Copy, after save, with the same rename data as FAdvancedCopyParams::OnCopyComplete. */
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesComplete& GetOnAdvancedCopyPackagesComplete() = 0;
 
 	/* Given a set of packages to copy, generate the map of those packages to destination filenames */
 	virtual void GenerateAdvancedCopyDestinations(FAdvancedCopyParams& InParams, const TArray<FName>& InPackageNamesToCopy, const UAdvancedCopyCustomization* CopyCustomization, TMap<FString, FString>& OutPackagesAndDestinations) const = 0;
@@ -873,18 +940,36 @@ public:
 	virtual void UnregisterCanMigrateAsset(const FName OwnerName) = 0;
 
 	/** Returns whether the specified asset can be public (referenceable from another mount point / plugin) */
+	UE_DEPRECATED(5.9, "Use CanAssetBePublic's version using FCanAssetBePublicParams instead.")
 	virtual bool CanAssetBePublic(FStringView AssetPath, FText* DisallowReason = nullptr) const = 0;
+	virtual bool CanAssetBePublic(const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason = nullptr) const = 0;
 
 	/**
 	 * Register/unregister delegates to specify whether an asset can be made public (referenceable from another mount point / plugin)
 	 * By default any asset can be public and if any delegate return false, the asset must be private
 	 */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.9, "Use RegisterCanAssetBePublic's version using FCanAssetBePublicEx instead.")
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate) = 0;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate) = 0;
 	virtual void UnregisterCanAssetBePublic(const FName OwnerName) = 0;
 
 	/** Syncs the primary content browser to the specified assets, whether or not it is locked. Most syncs that come from AssetTools -feel- like they came from the content browser, so this is okay. */
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetsToSync) = 0;
 	virtual void SyncBrowserToAssets(const TArray<FAssetData>& AssetsToSync) = 0;
+
+	/**
+	 * Find the asset data for an asset's object path, including an asset whose package is on disk but not yet in the asset
+	 * registry. When the registry cannot tell whether the asset exists, because it has not searched all assets or is still
+	 * gathering, and the call is on the game thread, the package is scanned synchronously if it exists on disk and the lookup
+	 * is repeated. In-memory assets are found as by IAssetRegistry::GetAssetByObjectPath, a redirector is returned unresolved,
+	 * and an asset the registry filters out reads as missing.
+	 *
+	 * @param ObjectPath the object path of the asset, or of an object inside it; a package path without an asset name finds nothing
+	 * @return the asset data; invalid if the asset does not exist
+	 */
+	UE_INTERNAL virtual FAssetData FindAssetByObjectPath(const FSoftObjectPath& ObjectPath) const = 0;
 	
 };
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryCollection/GeometryCollectionTestEvents.h"
 #include "EventManager.h"
@@ -36,18 +37,6 @@ namespace GeometryCollectionTest
 		int Data1;
 		FVector Data2;
 	};
-
-	template<typename PayloadType>
-	const TMap<IPhysicsProxyBase*, TArray<int32>>* GetProxyToIndexMap(const PayloadType* Buffer)
-	{
-		return nullptr;
-	}
-
-	template<typename PayloadType>
-	bool IsEventDataEmpty(const PayloadType* Buffer)
-	{
-		return false;
-	}
 
 	class MyEventHandler
 	{

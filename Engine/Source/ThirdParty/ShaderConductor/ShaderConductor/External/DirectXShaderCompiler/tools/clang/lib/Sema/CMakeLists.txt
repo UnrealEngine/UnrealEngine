@@ -6,7 +6,7 @@ set(LLVM_LINK_COMPONENTS
 # HLSL Change Begin
 add_hlsl_hctgen(DxilIntrinsicTables BUILD_DIR OUTPUT gen_intrin_main_tables_15.h)
 include_directories(${CMAKE_CURRENT_BINARY_DIR})
-list(APPEND LLVM_COMMON_DEPENDS DxilIntrinsicTables)
+list(APPEND LLVM_COMMON_DEPENDS DxilIntrinsicTables_h)
 # HLSL Change End
 
 add_clang_library(clangSema
@@ -72,6 +72,10 @@ add_clang_library(clangSema
 # Sema got too big for debug builds on arm64ec, which means it will hit
 # other targets too eventually.
 if(WIN32)
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /bigobj")
+  if(MSVC)
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /bigobj")
+  else()
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wa,-mbig-obj")
+  endif()
 endif(WIN32)
 # HLSL Change End

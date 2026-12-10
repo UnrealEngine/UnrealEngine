@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -21,6 +22,21 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public static StringView SpacesString = new(new string(' ', 128));
 
+		extension(int tabs)
+		{
+			public ReadOnlySpan<char> Tabs
+			{
+				get
+				{
+					if (tabs < 0 || tabs > TabsString.Length)
+					{
+						throw new ArgumentOutOfRangeException($"Number of tabs specified must be between 0 and {TabsString.Length - 1} inclusive");
+					}
+					return TabsString.Span[..tabs];
+				}
+			}
+		}
+
 		/// <summary>
 		/// Append tabs to the builder
 		/// </summary>
@@ -30,15 +46,7 @@ namespace EpicGames.UHT.Utils
 		/// <exception cref="ArgumentOutOfRangeException">Thrown if the number of tabs is out of range</exception>
 		public static StringBuilder AppendTabs(this StringBuilder builder, int tabs)
 		{
-			if (tabs < 0 || tabs > TabsString.Length)
-			{
-				throw new ArgumentOutOfRangeException($"Number of tabs specified must be between 0 and {TabsString.Length - 1} inclusive");
-			}
-			else if (tabs > 0)
-			{
-				builder.Append(TabsString.Span[..tabs]);
-			}
-			return builder;
+			return builder.Append(tabs.Tabs);
 		}
 
 		/// <summary>
@@ -313,18 +321,6 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Append the given name of the class but always encode interfaces as the native interface name (i.e. "I...")
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="classObj">Class to append name</param>
-		/// <returns>Destination builder</returns>
-		/// <exception cref="NotImplementedException">Class has an unexpected class type</exception>
-		public static StringBuilder AppendClassSourceNameOrInterfaceName(this StringBuilder builder, UhtClass classObj)
-		{
-			return builder.Append(classObj.Namespace.FullSourceName).Append(classObj.NativeFunctionCallName);
-		}
-
-		/// <summary>
 		/// Append the given name of the class but always encode interfaces as the native interface proxy name (i.e. "I...")
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
@@ -341,7 +337,7 @@ namespace EpicGames.UHT.Utils
 				case UhtClassType.NativeInterface:
 					return builder.Append(classObj.SourceName).Append(UhtNames.VerseProxySuffix);
 				case UhtClassType.Interface:
-					return builder.Append('I').Append(classObj.SourceName[1..]).Append(UhtNames.VerseProxySuffix);
+					return builder.Append(classObj.NativeInterfaceClass.SourceName).Append(UhtNames.VerseProxySuffix);
 				default:
 					throw new NotImplementedException();
 			}

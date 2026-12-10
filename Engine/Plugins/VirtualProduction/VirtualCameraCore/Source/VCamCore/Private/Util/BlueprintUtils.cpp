@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlueprintUtils.h"
 
@@ -43,7 +44,7 @@ namespace UE::VCamCore
 		return !Component->HasAnyFlags(ForbiddenFlags)
 			// VCams that are created by BP construction script are not marked transient while drag-dropping, but the owning actor is. 
 			&& Component->GetOuter() && !Component->GetOuter()->HasAnyFlags(ForbiddenFlags)
-			&& !GIsCookerLoadingPackage
+			&& !UE::GetIsCookerLoadingPackage()
 			&& bIsInValidWorld
 			&& !IsRunningCommandlet();
 	}

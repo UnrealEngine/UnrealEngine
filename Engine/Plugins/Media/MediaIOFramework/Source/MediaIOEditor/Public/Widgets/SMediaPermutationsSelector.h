@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -82,6 +83,18 @@ public:
 	 */
 	DECLARE_DELEGATE_OneParam(FOnGetExtensions, TArray<TSharedRef<SWidget>>& /*OutExtensions*/);
 
+	/**
+	 * A delegate type invoked to get the tooltip of an item in a column.
+	 * @return the tooltip, or empty text to use the tooltip from ItemBuilder
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(FText, FOnGetItemTooltip, FName /*ColumnName*/, const ItemType& /*Item*/);
+
+	/**
+	 * A delegate type invoked to know whether to show an item's label dimmed in a column, for example for a device that
+	 * isn't available. A dimmed item can still be selected.
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FIsItemDimmed, FName /*ColumnName*/, const ItemType& /*Item*/);
+
 public:
 	/** Describes a single column */
 	class FColumn
@@ -144,6 +157,10 @@ public:
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		/** Delegate to invoke when gathering extensions. */
 		SLATE_EVENT(FOnGetExtensions, OnGetExtensions)
+		/** Delegate to invoke to get the tooltip of an item in a column. */
+		SLATE_EVENT(FOnGetItemTooltip, OnGetItemTooltip)
+		/** Delegate to invoke to know whether to show an item's label dimmed in a column. */
+		SLATE_EVENT(FIsItemDimmed, IsItemDimmed)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -163,6 +180,12 @@ private:
 
 	/** Delegate to invoke when selection changes. */
 	FOnSelectionChanged OnSelectionChanged;
+
+	/** Delegate to invoke to get the tooltip of an item in a column. */
+	FOnGetItemTooltip OnGetItemTooltip;
+
+	/** Delegate to invoke to know whether to show an item's label dimmed in a column. */
+	FIsItemDimmed IsItemDimmedDelegate;
 
 	/** Columns information. */
 	TIndirectArray<FColumn> PropertyColumns;
@@ -200,7 +223,21 @@ private:
 	FText GetTooltip(FName ColumnName, int32 ItemIndex)
 	{
 		check(PermutationsSource.IsValidIndex(ItemIndex));
+		if (OnGetItemTooltip.IsBound())
+		{
+			FText Tooltip = OnGetItemTooltip.Execute(ColumnName, PermutationsSource[ItemIndex]);
+			if (!Tooltip.IsEmpty())
+			{
+				return Tooltip;
+			}
+		}
 		return ItemBuilder::GetTooltip(ColumnName, PermutationsSource[ItemIndex]);
+	}
+
+	bool IsItemDimmed(FName ColumnName, int32 ItemIndex)
+	{
+		check(PermutationsSource.IsValidIndex(ItemIndex));
+		return IsItemDimmedDelegate.IsBound() && IsItemDimmedDelegate.Execute(ColumnName, PermutationsSource[ItemIndex]);
 	}
 };
 

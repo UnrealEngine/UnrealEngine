@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,6 +23,9 @@ class FDxcModuleWrapper
 {
 private:
 	uint32 ModuleVersionHash = 0;
+	/** This wrapper's references to the shared library handles; the libraries stay loaded while any wrapper holds them. */
+	TRefCountPtr<FDllHandle> DxilHandle;
+	TRefCountPtr<FDllHandle> DxcHandle;
 protected:
 	FORCEINLINE uint32 GetModuleVersionHash() const
 	{
@@ -36,6 +40,8 @@ class FShaderConductorModuleWrapper : private FDxcModuleWrapper
 {
 private:
 	uint32 ModuleVersionHash = 0;
+	/** This wrapper's reference to the shared ShaderConductor library handle. */
+	TRefCountPtr<FDllHandle> ShaderConductorHandle;
 protected:
 	FORCEINLINE uint32 GetModuleVersionHash() const
 	{

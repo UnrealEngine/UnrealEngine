@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HairStrandsDatas.h"
 #include "UObject/ReleaseObjectVersion.h"
@@ -1016,6 +1017,11 @@ uint32 FHairStrandsClusterBulkData::GetCurveCount(float InLODIndex) const
 	const int32 LODIndex0 = FMath::Min(iLODIndex,   LODInfos.Num()-1);
 	const int32 LODIndex1 = FMath::Min(iLODIndex+1, LODInfos.Num()-1);
 	return FMath::LerpStable<int32>(LODInfos[LODIndex0].CurveCount, LODInfos[LODIndex1].CurveCount, S);
+}
+
+float FHairStrandsClusterBulkData::GetClampedLODIndex(float InLODIndex) const
+{
+	return FMath::Clamp(InLODIndex, 0.f, float(FMath::Max(Header.LODInfos.Num() - 1, 0)));
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////

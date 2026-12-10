@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma warning disable 1591 // Disable documentation warning for this file
 
@@ -61,6 +62,7 @@ namespace EpicGames.UHT.Utils
 		public const string Pins = "Pins";
 		public const string PrioritizeCategories = "PrioritizeCategories";
 		public const string ReturnValue = "ReturnValue";
+		public const string ScriptName = "ScriptName";
 		public const string ShortToolTip = "ShortToolTip";
 		public const string ShowCategories = "ShowCategories";
 		public const string ShowFunctions = "ShowFunctions";

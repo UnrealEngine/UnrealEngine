@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Views/SSignalFlowGraphNode.h"
 
@@ -465,9 +466,11 @@ namespace UE::Audio::Insights
 					}
 					else if (Entry->LinkedSoundSources.Contains(ReceiverEntryKey)
 						  || Entry->LinkedBusPatchOutputs.Contains(ReceiverEntryKey)
-						  || Entry->LinkedBusPatchInputs.Contains(ReceiverEntryKey))
+						  || Entry->LinkedBusPatchInputs.Contains(ReceiverEntryKey)
+						  || Entry->LinkedSubmixToBusReceivers.Contains(ReceiverEntryKey)
+						  || Entry->LinkedSubmixToBusSenders.Contains(ReceiverEntryKey))
 					{
-						// Source buses, bus patch outputs and bus patch inputs always have a send value of 1.0
+						// Source buses, bus patch outputs/inputs and submix-to-bus connections always have a send value of 1.0
 						return 1.0f;
 					}
 				}

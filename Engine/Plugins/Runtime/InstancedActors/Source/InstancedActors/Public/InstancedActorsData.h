@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -249,6 +250,11 @@ public:
 	UE_API void SetupLoadedInstances();
 
 #if WITH_EDITOR
+	// Caches the IA visualization description for editor preview purposes.
+	UE_API void SetEditorPreviewVisualization(const FInstancedActorsVisualizationDesc& Info);
+	// Clears and re-adds all preview ISMC instances from InstanceTransforms, applying each mesh's cached relative transform.
+	UE_API void RepopulateEditorInstancePreviews();
+
 	// Add's an instance of this actor type at Transform
 	// @see AInstancedActorsManager::AddActorInstance
 	UE_API FInstancedActorsInstanceHandle AddInstance(const FTransform& Transform, const bool bWorldSpace = false);
@@ -540,6 +546,9 @@ protected:
 	// ISMCs created in GetOrCreateActorInstanceData to match default visualizations ISMComponents for editor only preview of instances
 	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> EditorPreviewISMComponents;
+
+	UPROPERTY()
+	FInstancedActorsVisualizationDesc EditorPreviewVisualization;
 #endif
 
 	UPROPERTY()
@@ -549,6 +558,10 @@ private:
 	void QueueEntitiesForDestruction(TArray<FMassEntityHandle>&& EntitiesToDestroy);
 
 	mutable FCriticalSection PendingDestructionCS;
+
+	// Guards the per-visualization CollisionIndexToEntityIndexMap caches, which are rebuilt on demand and can be
+	// touched concurrently when FActorInstanceHandles are resolved from physics-query worker threads
+	mutable FCriticalSection CollisionIndexCacheCS;
 
 	// These will get destroyed next time commands are flushed.
 	// @see QueueEntitiesForDestruction, PopAllEntitiesPendingDestruction

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -57,6 +58,8 @@ struct FEditorSupportDelegates
 	static ENGINE_API FOnMaterialUsageFlagsChanged MaterialUsageFlagsChanged;
 	/** Sent after numeric param default changed */
 	static ENGINE_API FOnNumericParameterDefaultChanged NumericParameterDefaultChanged;
+	/** Sent when an editor-time material edit may have invalidated cached FX-system view relevance (Cascade listens to refresh PSCs). */
+	static ENGINE_API FSimpleMulticastDelegate OnFXSystemRefreshNeeded;
 };
 
 #endif // WITH_EDITOR

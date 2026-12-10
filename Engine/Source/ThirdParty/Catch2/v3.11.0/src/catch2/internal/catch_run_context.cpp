@@ -606,13 +606,13 @@ namespace Catch {
         };
     }
 	
-	void RunContext::testsStarting(std::set<StringRef> filteredGroups) {
-		invokeAllGroupsBeforeGlobalEvents(filteredGroups);
+	void RunContext::testsStarting() {
+		invokeAllGroupsBeforeGlobalEvents();
 	}
 	
-	void RunContext::testsFinished(std::set<StringRef> filteredGroups) {
+	void RunContext::testsFinished() {
         invokeGroupLevelEvents();
-		invokeAllGroupsAfterGlobalEvents(filteredGroups);
+		invokeAllGroupsAfterGlobalEvents();
 	}
 
 
@@ -667,25 +667,21 @@ namespace Catch {
         m_reporter->sectionEnded(testCaseSectionStats);
     }
 
-	void RunContext::invokeAllGroupsBeforeGlobalEvents(std::set<StringRef> filteredGroups) {
-		for (auto group : filteredGroups) {
-			TestGroupHandle* groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle(group.data());
-			IGroupLifecycleEventInvoker* beforeGlobalInvoker = groupHandle->getBeforeAllGlobalInvoker();
-			if (beforeGlobalInvoker && !beforeGlobalInvoker->wasInvoked())
-			{
-				beforeGlobalInvoker->invoke();
-			}
+	void RunContext::invokeAllGroupsBeforeGlobalEvents() {
+		TestGroupHandle* groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle(DefaultGroup);
+		IGroupLifecycleEventInvoker* beforeGlobalInvoker = groupHandle->getBeforeAllGlobalInvoker();
+		if (beforeGlobalInvoker && !beforeGlobalInvoker->wasInvoked())
+		{
+			beforeGlobalInvoker->invoke();
 		}
 	}
 
-	void RunContext::invokeAllGroupsAfterGlobalEvents(std::set<StringRef> filteredGroups) {
-		for (auto group : filteredGroups) {
-			TestGroupHandle* groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle(group.data());
-			IGroupLifecycleEventInvoker* afterGlobalInvoker = groupHandle->getAfterAllGlobalInvoker();
-			if (afterGlobalInvoker && !afterGlobalInvoker->wasInvoked())
-			{
-				afterGlobalInvoker->invoke();
-			}
+	void RunContext::invokeAllGroupsAfterGlobalEvents() {
+		TestGroupHandle* groupHandle = TestGroupHandleFactory::getMutable().getGroupHandle(DefaultGroup);
+		IGroupLifecycleEventInvoker* afterGlobalInvoker = groupHandle->getAfterAllGlobalInvoker();
+		if (afterGlobalInvoker && !afterGlobalInvoker->wasInvoked())
+		{
+			afterGlobalInvoker->invoke();
 		}
 	}
 

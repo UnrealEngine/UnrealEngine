@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 type ReconsiderArgs = {
 	additionalFlags: string[]
@@ -6,6 +7,8 @@ type ReconsiderArgs = {
 	targetBranchName: string
 	description: string
 	commandOverride: string
+	shelfCl: number
+	resolvedBy: string
 }
 
 type QueuedChange = Partial<ReconsiderArgs> & {
@@ -26,7 +29,62 @@ export type FailureKind =
 	'Disallowed files' |
 	'Approval required' |
 	'Blocked' |
-	'Unit Test error'
+	'Unit Test error' |
+	'Stomp backout restore needed'
+
+// Which resolution operations are valid for a blockage
+export interface BlockageOps {
+	acknowledge: boolean
+	shelf: boolean
+	stomp: boolean
+	skip: boolean
+	unlock: boolean
+	approve: boolean
+	submitShelf: boolean
+}
+
+// Kinds for which re-running the merge to produce a shelf is meaningful (a
+// mergeable target-side failure). Excludes 'Exclusive check-out' (a file lock,
+// not a merge) and the no-target kinds (syntax errors etc., which have no action).
+const SHELF_KINDS: ReadonlySet<FailureKind> = new Set<FailureKind>([
+	'Merge conflict',
+	'Stomp backout restore needed',
+	'Commit failure',
+	'Transfer error',
+])
+
+// Kinds a resolver's shelf can clear through submit_shelf: the same-server kinds RoboMerge would
+// shelve for someone to finish, plus 'Exclusive check-out', a merge whose retry found its
+// exclusive files open (often in the resolver's own workspace while it merged), whose shelf still
+// holds the whole resolve, and 'Integration error', where the resolver's integrate gets through
+// what RoboMerge's didn't, or the resolver makes by hand what p4 won't integrate (such as a move
+// out of the target's view). Not 'Transfer error': submit_shelf doesn't support cross-server edges.
+export const SHELF_SUBMIT_KINDS: ReadonlySet<FailureKind> = new Set<FailureKind>([
+	'Merge conflict',
+	'Stomp backout restore needed',
+	'Commit failure',
+	'Exclusive check-out',
+	'Integration error',
+])
+
+export function computeBlockageOps(args: {
+	kind: FailureKind,
+	hasAction: boolean,       // is there an integration target (a MergeAction)?
+	disallowSkip?: boolean,
+	approverConfigured?: boolean,
+	shelfSubmitConfigured?: boolean,
+}): BlockageOps {
+	const { kind, hasAction } = args
+	return {
+		acknowledge: true,
+		shelf: hasAction && SHELF_KINDS.has(kind),
+		stomp: hasAction && kind === 'Merge conflict',
+		skip: hasAction && !args.disallowSkip,
+		unlock: hasAction && kind === 'Exclusive check-out',
+		approve: hasAction && kind === 'Approval required' && !!args.approverConfigured,
+		submitShelf: hasAction && SHELF_SUBMIT_KINDS.has(kind) && !!args.shelfSubmitConfigured,
+	}
+}
 
 export enum AvailableTypeEnum {
 	'available'
@@ -71,10 +129,13 @@ export interface BlockagePauseInfo extends BlockagePauseInfoMinimal {
 	sourceCl?: number
 	source?: string
 	additionalInfo?: any
+	ops?: BlockageOps   // server-computed op availability 
 
 	// Set when the Acknowledge button is clicked
 	acknowledger?: string
 	acknowledgedAt?: Date
+
+	retryDisabledReason?: string
 }
 
 export type PauseStatusFields = {
@@ -104,6 +165,7 @@ export type BotStatusFields = Partial<PauseStatusFields> & {
 
 	retry_cl?: number
 	deferred_cl?: number
+	deferred_visible?: boolean
 }
 
 export type EdgeStatusFields = BotStatusFields & {
@@ -123,10 +185,14 @@ export type EdgeStatusFields = BotStatusFields & {
 	lastGoodCLJobLink?: string
 	lastGoodCLDate?: Date
 	waitingForCISLink?: string
+	temporaryGateCL?: number
+	temporaryGateDate?: Date          // when the temp gate was set (for the chip tooltip)
+	temporaryGateReason?: string      // reason supplied when the temp gate was set
 
 	serverID: string
 
 	num_changes_remaining: number
+	num_changes_remaining_bound?: 'lower' | 'upper'
 }
 
 export type NodeStatusFields = BotStatusFields & {
@@ -134,6 +200,8 @@ export type NodeStatusFields = BotStatusFields & {
 
 	conflicts: ConflictStatusFields[]
 	edges: { [key: string]: EdgeStatusFields }
+
+	serverID: string
 
 	tick_count: number
 }
@@ -146,7 +214,7 @@ export type BranchDefForStatus = {
 
 	// Branch
 	upperName: string
-	visibility: string
+	visibility: string | string[]
 
 	isMonitored: boolean
 
@@ -178,6 +246,19 @@ export type ConflictStatusFields = {
 	author: string
 	owner: string
 	slackLinks: string[]
+	ops?: BlockageOps
+	nagCount: number
+	shelfSubmit?: ShelfSubmitStatus
+}
+
+// submit_shelf: the latest request to submit a shelf for a conflict, and how it went
+export type ShelfSubmitStatus = {
+	shelfCl: number
+	by: string
+	requestedBy?: string // who actually asked, when an automated resolver is named in by
+	state: 'queued' | 'submitted' | 'refused'
+	message?: string
+	submittedCl?: number
 }
 
 type GraphBotError = {

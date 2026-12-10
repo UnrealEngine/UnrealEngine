@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.IO;
 using UnrealBuildTool;
@@ -24,6 +25,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"DeveloperSettings"
 				}
 			);
 
@@ -41,7 +43,8 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"RHI",
 					"SlateCore",
-					"Foliage"
+					"Foliage",
+					"Json"
 				}
 			);
 
@@ -51,6 +54,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"DerivedDataCache",
+						"TargetPlatform",
 						"ImageCore",
 						"MeshBuilder",
 						"MeshBuilderCommon",
@@ -60,6 +64,7 @@ namespace UnrealBuildTool.Rules
 						"NaniteUtilities",
 						"RawMesh",
 						"StaticMeshDescription",
+						"SkeletalMeshDescription",
 					}
 				);
 

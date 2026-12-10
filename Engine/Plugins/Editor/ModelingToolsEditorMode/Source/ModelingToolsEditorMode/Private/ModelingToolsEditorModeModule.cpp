@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelingToolsEditorModeModule.h"
 
 #include "ModelingToolsActions.h"
 #include "ModelingToolsManagerActions.h"
+#include "ModelingToolsEditorModeSettings.h"
 #include "ModelingToolsEditorModeStyle.h"
 
 
@@ -20,6 +22,7 @@
 #include "PropertySets/AxisFilterPropertyType.h"
 #include "PropertySets/ColorChannelFilterPropertyType.h"
 #include "Selection/MeshTopologySelectionMechanic.h"
+#include "Selection/DynamicMeshElementSelectionUserSettings.h"
 #include "MeshVertexSculptTool.h"
 #include "MeshVertexPaintTool.h"
 #include "BakeMeshAttributeMapsTool.h"
@@ -40,8 +43,48 @@
 
 #define LOCTEXT_NAMESPACE "FModelingToolsEditorModeModule"
 
+namespace ModelingToolsEditorModeModuleLocals
+{
+
+static void MigrateMeshElementSelectionColors()
+{
+	UModelingToolsModeCustomizationSettings* ModelingSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+	UDynamicMeshElementSelectionUserSettings* SelectionSettings = GetMutableDefault<UDynamicMeshElementSelectionUserSettings>();
+
+	const UE::Geometry::FGeometrySelectionVisualizerStyle DefaultStyle;
+	UE::Geometry::FGeometrySelectionVisualizerStyle MigratedStyle = SelectionSettings->GetVisualizerStyle();
+	bool bMigrated = false;
+	auto MigrateColor = [&bMigrated](FLinearColor& InOutDeprecatedColor, const FLinearColor& InDefaultColor, FLinearColor& OutMigratedColor)
+	{
+		if (InOutDeprecatedColor.Equals(InDefaultColor) == false)
+		{
+			OutMigratedColor = InOutDeprecatedColor;
+			InOutDeprecatedColor = InDefaultColor;
+			bMigrated = true;
+		}
+	};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	MigrateColor(ModelingSettings->UnselectedColor, DefaultStyle.Unselected, MigratedStyle.Unselected);
+	MigrateColor(ModelingSettings->GeometrySelectedColor, DefaultStyle.Selected, MigratedStyle.Selected);
+	MigrateColor(ModelingSettings->HoverOverSelectedColor, DefaultStyle.HoverOverSelected, MigratedStyle.HoverOverSelected);
+	MigrateColor(ModelingSettings->HoverOverUnselectedColor, DefaultStyle.HoverOverUnselected, MigratedStyle.HoverOverUnselected);
+	MigrateColor(ModelingSettings->GeometrySoftSelectedColor, DefaultStyle.SoftSelected, MigratedStyle.SoftSelected);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (bMigrated)
+	{
+		SelectionSettings->SetVisualizerStyle(MigratedStyle);
+		ModelingSettings->SaveConfig();
+	}
+}
+
+} // namespace ModelingToolsEditorModeModuleLocals
+
 void FModelingToolsEditorModeModule::StartupModule()
 {
+	ModelingToolsEditorModeModuleLocals::MigrateMeshElementSelectionColors();
+
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FModelingToolsEditorModeModule::OnPostEngineInit);
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #ifndef NUM_SAMPLES_PER_PIXEL_1D
 	#define NUM_SAMPLES_PER_PIXEL_1D 1
@@ -42,14 +43,14 @@
 #endif
 
 #if SUBSTRATE_FASTPATH || SUBSTRATE_SINGLEPATH
-#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
 #endif
 
 #include "../BlueNoise.ush"
+#include "MegaLights.ush"
 #include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
-#include "MegaLightsEstimateLight.ush"
 #include "MegaLightsVisibility.ush"
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
@@ -63,7 +64,6 @@ ADAPTIVE_LICM
 
 uint2 DownsampledViewMin;
 uint2 DownsampledViewSize;
-float MinSampleWeightEstimate;
 uint2 NumSamplesPerPixel;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
@@ -93,8 +93,8 @@ StructuredBuffer<uint> DownsampledTileData;
 
 StructuredBuffer<uint> VisibleLightHashHistory;
 StructuredBuffer<uint> HiddenLightHashHistory;
-uint2 HistoryVisibleLightHashViewMinInTiles;
-uint2 HistoryVisibleLightHashViewSizeInTiles;
+int2 HistoryVisibleLightHashViewMinInTiles;
+int2 HistoryVisibleLightHashViewSizeInTiles;
 
 float LightHiddenPDFWeight;
 float LightHiddenPDFWeightForHistoryMiss;
@@ -132,7 +132,7 @@ void SampleLight(
 		return;
 	}
 
-	const uint LightSceneId = ForwardLightData.LightSceneId;
+	const uint LightSceneId = ForwardLightData.DebugLightSceneId;
 	const int PrevForwardLightIndex = ForwardLightData.PrevLocalLightIndex;
 
 	if (UseLightFunctionAtlas == 0)
@@ -175,7 +175,7 @@ void SampleLight(
 
 			// Only mark light as visible if it wasn't sampled last frame due to falling below min weight.
 			// Otherwise, the light could be shadowed and we don't want to send more samples to hidden lights
-			bWasVisibleInLastFrame = PrevWeightEstimate < MinSampleWeight;
+			bWasVisibleInLastFrame = PrevWeightEstimate < ForwardLightStruct.LightCullingMinSampleWeight;
 		}
 	}
 
@@ -224,8 +224,7 @@ void SampleLocalLight(
 	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);
 	FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-	float LightWeightEstimate = EstimateLocalLight(LightData, TranslatedWorldPosition);
-	if (LightWeightEstimate >= MinSampleWeightEstimate)
+	if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
 	{
 		SampleLight(
 			ScreenCoord, 
@@ -320,7 +319,7 @@ void GenerateLightSamplesCS(
 				const uint NumLocalLights = GetNumLocalLights();
 
 				bool bHasValidHistory = false;
-				uint2 PrevScreenCoord = ScreenCoord;
+				int2 PrevScreenCoord = ScreenCoord;
 
 				#define REPROJECT_HISTORY_FOR_GUIDING 1
 				#if REPROJECT_HISTORY_FOR_GUIDING
@@ -332,7 +331,7 @@ void GenerateLightSamplesCS(
 					bHasValidHistory = PackedPixelData.AnyHistoryValid();
 
 					float4 Decoded = DecodeHistoryScreenCoord(EncodedHistoryScreenCoord, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
-					PrevScreenCoord = uint2(Decoded.xy);
+					PrevScreenCoord = int2(Decoded.xy);
 				}
 				#endif
 
@@ -443,7 +442,7 @@ void GenerateLightSamplesCS(
 				}
 
 				// sample directional lights
-				for (uint Index = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
+				for (uint Index = ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
 				{
 					SampleDirectionalLight(Index, ScreenCoord, TranslatedWorldPosition, Material, VisibleLightHash, bHasValidHistory, LightSampler, DebugContext);
 				}
@@ -562,7 +561,7 @@ void GenerateLightSamplesCS(
 						if (DebugContext.bIsActive)
 						{
 							Newline(DebugContext);						
-							Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
+							Print(DebugContext, ForwardLightData.DebugLightSceneId, Select(ForwardLightData.DebugLightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
 							Print(DebugContext, LightSample.Weight, FontValue, 12);
 							Print(DebugContext, bWasHiddenInLastFrame ? 1u : 0u, FontValue, 10);
 							Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8);

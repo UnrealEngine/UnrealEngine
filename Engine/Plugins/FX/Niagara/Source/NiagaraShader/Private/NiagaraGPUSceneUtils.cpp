@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraGPUSceneUtils.h"
 #include "GlobalShader.h"
@@ -21,7 +22,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return UseGPUScene(Parameters.Platform);
+		return true;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -38,14 +39,14 @@ IMPLEMENT_GLOBAL_SHADER(FNiagaraUpdateMeshGPUSceneInstancesCS, "/Plugin/FX/Niaga
 void FNiagaraGPUSceneUtils::AddUpdateMeshParticleInstancesPass(
 	FRDGBuilder& GraphBuilder, 
 	FUpdateMeshParticleInstancesParams& Params,
-	ERHIFeatureLevel::Type FeatureLevel,
+	EShaderPlatform ShaderPlatform,
 	bool bPreciseMotionVectors
 )
 {
 	FNiagaraUpdateMeshGPUSceneInstancesCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FNiagaraUpdateMeshGPUSceneInstancesCS::FPreciseMotionVectors>(bPreciseMotionVectors);
 
-	TShaderMapRef<FNiagaraUpdateMeshGPUSceneInstancesCS> UpdateMeshInstancesCS(GetGlobalShaderMap(FeatureLevel), PermutationVector);
+	TShaderMapRef<FNiagaraUpdateMeshGPUSceneInstancesCS> UpdateMeshInstancesCS(GetGlobalShaderMap(ShaderPlatform), PermutationVector);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

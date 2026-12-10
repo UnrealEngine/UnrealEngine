@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxManager.h"
 
@@ -85,6 +86,22 @@ namespace UE::RivermaxCore::Private
 
 		return 0;
 	}
+
+#if PLATFORM_WINDOWS
+	/** Windows 11 ignores the engine's 1ms timer resolution once its window is minimized or occluded, making Rivermax threads oversleep and skip frames. */
+	static void KeepTimerResolutionWhenHidden()
+	{
+		PROCESS_POWER_THROTTLING_STATE PowerThrottling = {};
+		PowerThrottling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+		PowerThrottling.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+		PowerThrottling.StateMask = 0;
+
+		if (!::SetProcessInformation(::GetCurrentProcess(), ProcessPowerThrottling, &PowerThrottling, sizeof(PowerThrottling)))
+		{
+			UE_LOGF(LogRivermax, Log, "Could not opt out of Windows timer resolution throttling (error %u).", ::GetLastError());
+		}
+	}
+#endif // PLATFORM_WINDOWS
 
 	FRivermaxManager::FRivermaxManager()
 		: DeviceFinder(MakeUnique<FRivermaxDeviceFinder>())
@@ -359,6 +376,10 @@ namespace UE::RivermaxCore::Private
 
 						InitializeTraceMarkupStrings();
 
+#if PLATFORM_WINDOWS
+						KeepTimerResolutionWhenHidden();
+#endif
+
 						bIsLibraryInitialized = true;
 						const TCHAR* GPUDirectSupport = bIsGPUDirectSupported ? TEXT("with GPUDirect support.") : TEXT("without GPUDirect support.");
 						if (RivermaxVersion[0] != CurrentVersion->major || RivermaxVersion[1] != CurrentVersion->minor || RivermaxVersion[2] != CurrentVersion->patch)
@@ -486,7 +507,7 @@ namespace UE::RivermaxCore::Private
 			bIsGPUDirectSupported = true;
 		}
 #else
-		UE_LOG(LogRivermax, Log, TEXT("GPUDirect is not supported on this platform."));
+		UE_LOGF(LogRivermax, Log, "GPUDirect is not supported on this platform.");
 #endif // PLATFORM_WINDOWS
 	}
 
@@ -648,7 +669,7 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("mlx5_core kernel module is not loaded. Verify Mellanox/NVIDIA OFED driver installation."));
+			UE_LOGF(LogRivermax, Warning, "mlx5_core kernel module is not loaded. Verify Mellanox/NVIDIA OFED driver installation.");
 		}
 #endif // PLATFORM_WINDOWS
 

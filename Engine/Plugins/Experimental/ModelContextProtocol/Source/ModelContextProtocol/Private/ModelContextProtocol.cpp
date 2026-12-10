@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelContextProtocol.h"
 
@@ -58,11 +59,33 @@ namespace UE::ModelContextProtocol
 	static FAutoConsoleVariableRef CVarProgressIntervalSeconds(
 		TEXT("ModelContextProtocol.ProgressIntervalSeconds"),
 		ProgressIntervalSeconds,
-		TEXT("If > 0.0, the seconds between sending progress notifications to clients for async tool requests."));
+		TEXT("If > 0.0, the seconds between sending progress notifications to clients for async tool requests. 0 or less also answers every tools/call with a single JSON response instead of a stream."));
 
 	int32 PaginationPageSize = 0;
 	static FAutoConsoleVariableRef CVarPaginationPageSize(
 		TEXT("ModelContextProtocol.PaginationPageSize"),
 		PaginationPageSize,
 		TEXT("Maximum number of items returned per page for list methods (tools/list, resources/list). 0 = disabled (return all items)."));
+
+	// Fresh-read provider installed by downstream modules that own the project setting.
+	// See SetToolSearchEnabledProvider.
+	static TFunction<bool()> ToolSearchEnabledProvider;
+
+	static FOnToolSearchEnabledChanged OnToolSearchEnabledChangedDelegate;
+
+	void SetToolSearchEnabledProvider(TFunction<bool()> Provider)
+	{
+		ToolSearchEnabledProvider = MoveTemp(Provider);
+		OnToolSearchEnabledChangedDelegate.Broadcast();
+	}
+
+	bool IsToolSearchEnabled()
+	{
+		return ToolSearchEnabledProvider ? ToolSearchEnabledProvider() : DefaultToolSearchEnabled;
+	}
+
+	FOnToolSearchEnabledChanged& OnToolSearchEnabledChanged()
+	{
+		return OnToolSearchEnabledChangedDelegate;
+	}
 }

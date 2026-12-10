@@ -1,16 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "AIAssistantWebConnectionWidget.h"
+#include "AIAssistantFadingThrobber.h"
 
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/Images/SThrobber.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/StyleColors.h"
 #include "HAL/PlatformTime.h"
 
@@ -41,17 +44,27 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 		LastReconnectAttemptSeconds = FPlatformTime::Seconds() - ReconnectingTickerCheckPeriodSeconds;
 	}
 
-	
+
+	static const FSlateRoundedBoxBrush CardBrush(
+		FStyleColors::Panel, 8.0f, FStyleColors::InputOutline, 1.0f);
+
+
 	auto IsReconnectWaiting = [this]() -> bool
 	{
 		return ((FPlatformTime::Seconds() - LastReconnectAttemptSeconds) < ReconnectingTickerCheckPeriodSeconds);
 	};
-	
-		
+
+
+	auto IsReconnecting = [this, IsReconnectWaiting]() -> bool
+	{
+		return (ConnectionState == EConnectionState::Reconnecting) || IsReconnectWaiting();
+	};
+
+
 	ChildSlot
 	[
 		SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
 			.Padding(8.0f)
 			[
 				SNew(SVerticalBox)
@@ -66,65 +79,103 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 								[
 									SNew(SBorder)
 										.Clipping(EWidgetClipping::ClipToBounds)
-										.BorderImage(FAppStyle::GetBrush("HomeScreen.NoInternet.Border"))
-										.Padding(16.0f)
+										.BorderImage(&CardBrush)
+										.Padding(18.0f)
 										[
-											SNew(SVerticalBox)
-												+ SVerticalBox::Slot()
-													.AutoHeight()
-													.Padding(0.0f, 0.0f, 0.0f, 16.0f)
-													.HAlign(HAlign_Left)
-													[
-														SNew(SBox)
-															.WidthOverride(24.0f)
-															.HeightOverride(24.0f)
+											SNew(SBox)
+												.MinDesiredWidth(332.0f)
+												[
+													SNew(SVerticalBox)
+														+ SVerticalBox::Slot()
+															.AutoHeight()
+															.Padding(0.0f, 0.0f, 0.0f, 18.0f)
+															.HAlign(HAlign_Center)
 															[
-																SNew(SWidgetSwitcher)
-																	.WidgetIndex_Lambda([this, IsReconnectWaiting]() -> int32
-																		{
-																			return (ConnectionState == EConnectionState::Reconnecting || IsReconnectWaiting() ? 1 : 0);
-																		})
-																	+ SWidgetSwitcher::Slot()
-																		[
-																			SNew(SImage)
-																				.Image(FAppStyle::GetBrush("HomeScreen.NoInternet.Icon"))
-																		]
-																	+ SWidgetSwitcher::Slot()
-																		[
-																			SNew(SCircularThrobber)
-																				.NumPieces(8)
-																				.Period(1.2f)
-																				.Radius(12.0f)
-																		]
+																SNew(SBox)
+																	.WidthOverride(45.0f)
+																	.HeightOverride(45.0f)
+																	[
+																		SNew(SImage)
+																			.Image(FAppStyle::GetBrush("Icons.WarningWithColor.Thumbnail"))
+																	]
 															]
-													]
-													+ SVerticalBox::Slot()
-														.FillHeight(0.5f)
-														.Padding(0.0f, 0.0f, 0.0f, 16.0f)
-														[
-															SNew(STextBlock)
-																.Font(FAppStyle::GetFontStyle("BoldFont"))
-																.Text(InArgs._WhenDisconnectedMessage)
-																.ColorAndOpacity(FStyleColors::White)
-														]
-													+ SVerticalBox::Slot()
-														.FillHeight(1.0f)
-														[
-															SNew(SButton)
-																.HAlign(HAlign_Center)
-																.ButtonStyle(FAppStyle::Get(), "HomeScreen.MyFolderButton")
-																.Text(LOCTEXT("AIAssistantWebConnection_Reconnect", "Reconnect"))
-																.IsEnabled_Lambda([this, IsReconnectWaiting]() -> bool
-																	{
-																		return ((ConnectionState == EConnectionState::Disconnected) && !IsReconnectWaiting());
-																	})
-																.OnClicked_Lambda([this]() -> FReply
-																	{
-																		StartReconnecting();
-																		
-																		return FReply::Handled();
-																	})
-														]
+														+ SVerticalBox::Slot()
+															.AutoHeight()
+															.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+															[
+																SNew(STextBlock)
+																	.Font(FCoreStyle::GetDefaultFontStyle("Regular", 12))
+																	.Text(LOCTEXT("AIAssistantWebConnection_Title", "The Unreal Assistant is unavailable"))
+																	.ColorAndOpacity(FStyleColors::White)
+																	.AutoWrapText(true)
+																	// Not slot HAlign: that shrinks the block and breaks AutoWrapText.
+																	.Justification(ETextJustify::Center)
+															]
+														+ SVerticalBox::Slot()
+															.AutoHeight()
+															.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+															[
+																SNew(STextBlock)
+																	.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+																	.Text_Lambda([IsReconnecting]() -> FText
+																		{
+																			return IsReconnecting()
+																				? LOCTEXT("AIAssistantWebConnection_Reconnecting", "Please wait while we attempt to reconnect...")
+																				: LOCTEXT("AIAssistantWebConnection_Unavailable", "Something went wrong on our side. Please try again.");
+																		})
+																	.ColorAndOpacity(FStyleColors::Foreground)
+																	.AutoWrapText(true)
+																	.Justification(ETextJustify::Center)
+															]
+														+ SVerticalBox::Slot()
+															.AutoHeight()
+															.HAlign(HAlign_Fill)
+															[
+																SNew(SBox)
+																	// SWidgetSwitcher sizes to its active child, so the card would resize.
+																	.HeightOverride(32.0f)
+																	[
+																		SNew(SWidgetSwitcher)
+																			.WidgetIndex_Lambda([IsReconnecting]() -> int32
+																				{
+																					return IsReconnecting() ? 1 : 0;
+																				})
+																			+ SWidgetSwitcher::Slot()
+																				[
+																					SNew(SButton)
+																						.HAlign(HAlign_Center)
+																						.VAlign(VAlign_Center)
+																						.ContentPadding(FMargin(16.0f, 8.0f))
+																						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+																						.IsEnabled_Lambda([this]() -> bool
+																							{
+																								return ConnectionState == EConnectionState::Disconnected || (ConnectionState == EConnectionState::Connected && OnRequestConnectionStateFunction && OnRequestConnectionStateFunction() == EConnectionState::Disconnected);
+																							})
+																						.OnClicked_Lambda([this]() -> FReply
+																							{
+																								StartReconnecting();
+
+																								return FReply::Handled();
+																							})
+																						[
+																							SNew(STextBlock)
+																								.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+																								.Text(LOCTEXT("AIAssistantWebConnection_Reconnect", "Reconnect"))
+																								.ColorAndOpacity(FStyleColors::White)
+																						]
+																				]
+																			+ SWidgetSwitcher::Slot()
+																				.HAlign(HAlign_Center)
+																				.VAlign(VAlign_Center)
+																				[
+																					SNew(SAIAssistantFadingThrobber)
+																						.NumPieces(8)
+																						.Period(0.9f)
+																						.Radius(10.0f)
+																				]
+																	]
+															]
+												]
 										]
 								]
 						]
@@ -156,6 +207,13 @@ void SAIAssistantWebConnectionWidget::Disconnect()
 
 void SAIAssistantWebConnectionWidget::StartReconnecting()
 {
+	// The owner can lose the connection without telling this widget, for example when its web application fails after
+	// the page loaded. The owner then shows this widget, so its Reconnect button must work from that Connected state.
+	if (ConnectionState == EConnectionState::Connected && OnRequestConnectionStateFunction && OnRequestConnectionStateFunction() == EConnectionState::Disconnected)
+	{
+		Disconnect();
+	}
+
 	if (ConnectionState == EConnectionState::Connected || ConnectionState == EConnectionState::Reconnecting)
 	{
 		return;	

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 // IWYU pragma: begin_exports
 
+#include "AutoRTFM/Defines.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/Tuple.h"
@@ -25,7 +27,7 @@ struct FPrivateDelegateAllocation;
 // IWYU pragma: end_exports
 
 template <typename RetType, typename... ArgTypes, typename UserPolicy>
-struct IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras
+struct AUTORTFM_OVERRIDE_MAY_DISABLE IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPolicy::FDelegateInstanceExtras
 {
 	/**
 	 * Emplaces a copy of the delegate instance into the given target delegate.

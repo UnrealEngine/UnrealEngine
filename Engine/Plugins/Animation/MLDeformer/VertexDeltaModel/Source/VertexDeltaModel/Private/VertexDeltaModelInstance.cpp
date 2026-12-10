@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VertexDeltaModelInstance.h"
 #include "VertexDeltaModel.h"
 #include "MLDeformerAsset.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphResources.h"
 #include "Components/SkeletalMeshComponent.h"
 
 UVertexDeltaModel* UVertexDeltaModelInstance::GetVertexDeltaModel() const
@@ -23,7 +25,7 @@ TRefCountPtr<FRDGPooledBuffer> UVertexDeltaModelInstance::GetOutputRDGBuffer() c
 
 FString UVertexDeltaModelInstance::CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues)
 {
-	FString ErrorString = Super::CheckCompatibility(InSkelMeshComponent, bLogIssues);
+	Super::CheckCompatibility(InSkelMeshComponent, bLogIssues);
 
 	// Verify the number of inputs versus the expected number of inputs.	
 	const UE::NNE::IModelInstanceRDG* RDGModelInstance = GetNNEModelInstanceRDG();
@@ -43,7 +45,7 @@ FString UVertexDeltaModelInstance::CheckCompatibility(USkeletalMeshComponent* In
 		}
 	}
 
-	return ErrorString;
+	return ErrorText;
 }
 
 bool UVertexDeltaModelInstance::IsValidForDataProvider() const
@@ -177,7 +179,7 @@ void UVertexDeltaModelInstance::CreateNNEModel()
 				const TSharedPtr<UE::NNE::IModelRDG> ModelRDG = RuntimeRDG->CreateModelRDG(ModelData);
 				if (ModelRDG.IsValid())
 				{
-					ModelInstanceRDG = RuntimeRDG->CreateModelRDG(ModelData)->CreateModelInstanceRDG();
+					ModelInstanceRDG = ModelRDG->CreateModelInstanceRDG();
 					if (ModelInstanceRDG)
 					{
 						// Setup inputs.
@@ -240,4 +242,6 @@ bool UVertexDeltaModelInstance::SetupInputs()
 	check(NumFloatsWritten == NumNeuralNetInputs);
 	return true;
 }
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VertexDeltaModelInstance)
 

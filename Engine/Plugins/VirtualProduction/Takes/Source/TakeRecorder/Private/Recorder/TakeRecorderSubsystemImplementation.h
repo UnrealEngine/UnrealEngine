@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,6 +60,7 @@ public:
 	virtual void AddSourceForActor(AActor* InActor, bool bReduceKeys = true, bool bShowProgress = true) override;
 	virtual void RemoveActorFromSources(AActor* InActor) override;
 	virtual AActor* GetSourceActor(UTakeRecorderSource* InSource) const override;
+	virtual UTakeRecorderSource* FindSourceForActor(AActor* InActor) const override;
 	virtual ETakeRecorderState GetState() const override;
 	virtual void SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged = true) override;
 	virtual int32 GetNextTakeNumber(const FString& InSlate) const override;
@@ -71,6 +73,8 @@ public:
 	virtual void SetFrameRate(FFrameRate InFrameRate) override;
 	virtual void SetFrameRateFromTimecode() override;
 	virtual void ImportPreset(const FAssetData& InPreset) override;
+	virtual bool ImportPreset(UTakePreset* InPreset) override;
+	virtual UTakePreset* CreatePreset(const FString& InPackagePath) override;
 	virtual bool IsReviewing() const override;
 	virtual bool IsRecording() const override;
 	virtual bool TryGetSequenceCountdown(float& OutValue) const override;
@@ -87,6 +91,9 @@ public:
 	virtual UTakePreset* GetTransientPreset() const override;
 	virtual ETakeRecorderMode GetTakeRecorderMode() const override;
 	virtual UTakeRecorderNamingTokensData* GetNamingTokensData() const override;
+	virtual FString GetResolvedTakeAssetPath() const override;
+	virtual void SetUserDefinedNamingToken(const FString& InTokenKey, const FText& InValue) override;
+	virtual TMap<FString, FText> GetUserDefinedNamingTokens() const override;
 	virtual bool HasPendingChanges() const override;
 	virtual UClass* GetPresetTargetRecordClass() const override;
 	virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) override;
@@ -97,6 +104,15 @@ private:
 	 * Allocate the preset required for interacting with this subsystem. Re-uses an existing preset if necessary.
 	 */
 	static UTakePreset* AllocateTransientPreset();
+
+	/**
+	 * Lazily perform the initialization SetTargetSequence would have done, if it has not been called yet.
+	 * Mirrors OnRecordingInitialized, which already does this for recordings triggered outside the subsystem,
+	 * so that scripts which skip SetTargetSequence get a pending take instead of silent no-ops.
+	 * @return false if the owning subsystem has been deinitialized; callers must then return their failure value.
+	 *         A script error is raised in that case.
+	 */
+	bool EnsureTargetSequence();
 
 	/** Cache the current available metadata. */
 	void CacheMetaData();

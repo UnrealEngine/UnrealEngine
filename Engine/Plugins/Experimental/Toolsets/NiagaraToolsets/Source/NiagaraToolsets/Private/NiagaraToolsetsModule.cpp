@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraToolsetsModule.h"
 #include "Misc/CoreDelegates.h"
@@ -85,7 +86,7 @@ void FNiagaraToolsetsModule::RegisterToolsets()
 		};
 		Provider.SetObjectProperties = [](UObject* Object, const FString& PropertiesJson)
 		{
-			return UToolsetLibrary::SetObjectProperties(Object, PropertiesJson, EBypassContainerCheck::Yes);
+			return UToolsetLibrary::SetObjectProperties(Object, PropertiesJson, ESetObjectPropertiesFlags::BypassContainerCheck);
 		};
 		UNiagaraExternalEditUtilities::SetPropertyProvider(Provider);
 	}
@@ -105,23 +106,18 @@ void FNiagaraToolsetsModule::UnregisterToolsets()
 		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_System::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UNiagaraToolset_Assets::StaticClass());
 
-		auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get();
-		if (ToolsetRegistrySubsystem.HasError())
+		if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 		{
-			//Exit. We can unregister our converters if the subsystem no longer exists.
-			return;
-		}
-
-		if (InstancedValueConverter)
-		{
-			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.UnregisterConverter(InstancedValueConverter);
+			if (InstancedValueConverter)
+			{
+				Registry->UnregisterConverter(InstancedValueConverter);
+			}
+			if (TypeDefConverter)
+			{
+				Registry->UnregisterConverter(TypeDefConverter);
+			}
 		}
 		InstancedValueConverter = nullptr;
-
-		if (TypeDefConverter)
-		{
-			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.UnregisterConverter(TypeDefConverter);
-		}
 		TypeDefConverter = nullptr;
 	}
 }

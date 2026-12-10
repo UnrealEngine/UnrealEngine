@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SWindow.h"
 #include "Application/SlateWindowHelper.h"
@@ -8,6 +9,7 @@
 #include "Input/HittestGrid.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Images/SImage.h"
+#include "SlateCoreDelegatesPrivate.h"
 
 #if WITH_SLATE_DEBUGGING
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -2012,10 +2014,8 @@ EWindowZone::Type SWindow::GetCurrentWindowZone(UE::Slate::FDeprecateVector2DPar
 
 			WindowZone = InZone;
 		}
-		else if (FSlateApplicationBase::Get().AnyMenusVisible())
+		else if (FSlateApplicationBase::Get().IsWindowResizeByMouseBlocked())
 		{
-			// Prevent resizing when a menu is open.  This is consistent with OS behavior and prevents a number of crashes when menus
-			// stay open while resizing windows causing their parents to often be clipped (SClippingHorizontalBox)
 			WindowZone = EWindowZone::ClientArea;
 		}
 		else
@@ -2182,7 +2182,8 @@ int32 SWindow::PaintWindow( double CurrentTime, float DeltaTime, FSlateWindowEle
 
 #if WITH_SLATE_DEBUGGING
 	FSlateDebugging::PaintDebugElements.Broadcast(PaintArgs, GetWindowGeometryInWindow(), OutDrawElements, Result.MaxLayerIdPainted);
-#endif 
+#endif
+	UE::SlateCore::Private::BroadcastEndWindowPaint({ *this, GetWindowGeometryInWindow(), OutDrawElements, Result.MaxLayerIdPainted });
 
 	return Result.MaxLayerIdPainted;
 

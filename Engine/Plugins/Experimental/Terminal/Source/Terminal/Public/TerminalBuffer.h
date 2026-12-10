@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,13 +17,20 @@ namespace ETerminalAttribute
 		Underline     = 1 << 3,
 		Inverse       = 1 << 4,
 		Strikethrough = 1 << 5,
+		// Marks the second (right) half-cell of a double-width (East Asian wide / emoji)
+		// character. The glyph lives in the preceding cell; this placeholder keeps the grid
+		// aligned with the shell's 2-column advance. Not rendered or copied.
+		WideTrailing  = 1 << 6,
 	};
 }
 
 /** A single character cell in the terminal grid. */
 struct FTerminalCell
 {
-	TCHAR Character = TEXT(' ');
+	// Full Unicode codepoint (UTF-32). Stored as a codepoint rather than a single
+	// TCHAR so astral-plane characters (e.g. emoji, U+1F300+) survive; TCHAR is
+	// 16-bit UTF-16 and cannot hold them without surrogate pairs.
+	uint32 Character = 0x20;
 	FColor Foreground = FColor(212, 212, 212);
 	FColor Background = FColor(30, 30, 30);
 	uint8 Attributes = ETerminalAttribute::None;
@@ -89,6 +97,12 @@ public:
 
 	/** Fill a region of cells with a given cell value. */
 	TERMINAL_API void FillRegion(int32 AbsoluteRowStart, int32 ColumnStart, int32 AbsoluteRowEnd, int32 ColumnEnd, const FTerminalCell& Cell);
+
+	/** Repair orphaned wide-character halves in a row (a WideTrailing without its wide lead, or a
+	 *  wide lead without its trailing), blanking the stray half. SetCell keeps the pair invariant on
+	 *  overwrite, but cell-shifting ops (DCH/ICH) can *move* a lone half across the shift boundary;
+	 *  call this after such shifts to restore the invariant. */
+	TERMINAL_API void SanitizeWideCharPairs(int32 AbsoluteRow);
 
 	/** Get text content from a range of buffer-absolute rows. */
 	TERMINAL_API FString GetTextInRange(int32 StartRow, int32 StartColumn, int32 EndRow, int32 EndColumn) const;

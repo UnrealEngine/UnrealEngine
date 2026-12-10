@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "Types/SlateEnums.h"
 
 class ADisplayClusterRootActor;
+class FReply;
 class IDetailCategoryBuilder;
 class IDetailLayoutBuilder;
 class IPropertyHandle;
@@ -37,6 +39,9 @@ private:
 	TSharedRef<SWidget> CreateComboWidget(TSharedPtr<FString> InItem);
 
 	void OnForcePropertyWindowRebuild(UObject* Object);
+
+	/** Opens the bloom media dialog on the configuration being edited. */
+	FReply OnConfigureBloomMediaClicked();
 
 private:
 	FDelegateHandle ForcePropertyWindowRebuildHandle;

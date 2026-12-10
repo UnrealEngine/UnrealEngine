@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 namespace UnrealBuildTool.Rules
 {
@@ -13,8 +14,11 @@ namespace UnrealBuildTool.Rules
 					"AppFramework",
                     "RigVMEditor",
 					"CurveEditor",
-                    "InteractiveToolsFramework", 
-                    "TweeningUtilsEditor"
+                    "InteractiveToolsFramework",
+                    "TweeningUtilsEditor",
+					"ToolsetCore",
+					"AsyncFunctionResult",
+					"LevelSequence"
 				}
 			);
 
@@ -25,6 +29,7 @@ namespace UnrealBuildTool.Rules
                     "Core",
                     "CoreUObject",
 					"DetailCustomizations",
+					"Documentation",
 					"Slate",
                     "SlateCore",
                     "InputCore",
@@ -56,7 +61,6 @@ namespace UnrealBuildTool.Rules
                     "LevelEditor",
                     "SceneOutliner",
                     "EditorInteractiveToolsFramework",
-                    "LevelSequence",
                     "GraphEditor",
                     "PropertyPath",
                     "Persona",
@@ -86,6 +90,7 @@ namespace UnrealBuildTool.Rules
                     "AnimationEditMode",
 					"SequencerWidgets",
 					"DeveloperSettings",
+					"Settings",
 					"TweeningUtils",
 					"Blutility",
 					"UMGEditor",

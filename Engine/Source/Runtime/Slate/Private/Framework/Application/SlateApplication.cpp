@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/AgentMode.h" // UE 5.9
+#include "Misc/RunResult.h" // UE 5.9
 #include "Framework/Application/SlateUser.h"
 #include "Rendering/SlateDrawBuffer.h"
 #include "Misc/CommandLine.h"
@@ -46,6 +49,8 @@
 #include "Framework/Notifications/SlateAsyncTaskNotificationImpl.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "GenericPlatform/ITextInputMethodSystem.h"
+#include "GenericPlatform/GenericPlatformInputPump.h"
+#include "HAL/InputThread.h"
 #include "Framework/Docking/TabCommands.h"
 #include "Framework/Docking/TabManager.h"
 #include "Math/UnitConversion.h"
@@ -56,6 +61,8 @@
 #include "Trace/SlateTrace.h"
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/UMGCoreStyle.h"
+
+#include <type_traits>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateApplication)
 
@@ -285,6 +292,11 @@ public:
 			return Target;
 		}
 
+		TSharedPtr<SWidget> GetTargetWidget() const
+		{
+			return Target.Widget;
+		}
+
 		const FWidgetPath& GetRoutingPath() const
 		{
 			return RoutingPath;
@@ -329,6 +341,11 @@ public:
 			return FWidgetAndPointer(RoutingPath.Widgets[WidgetIndex], RoutingPath.GetVirtualPointerPosition(WidgetIndex));
 		}
 
+		TSharedPtr<SWidget> GetTargetWidget() const
+		{
+			return RoutingPath.IsValid() ? TSharedPtr<SWidget>(RoutingPath.Widgets.Last().Widget) : nullptr;
+		}
+
 		const FWidgetPath& GetRoutingPath() const
 		{
 			return RoutingPath;
@@ -370,6 +387,11 @@ public:
 			return FWidgetAndPointer(RoutingPath.Widgets[WidgetIndex], RoutingPath.GetVirtualPointerPosition(WidgetIndex));
 		}
 		
+		TSharedPtr<SWidget> GetTargetWidget() const
+		{
+			return RoutingPath.IsValid() ? TSharedPtr<SWidget>(RoutingPath.Widgets.Last().Widget) : nullptr;
+		}
+
 		const FWidgetPath& GetRoutingPath() const
 		{
 			return RoutingPath;
@@ -411,6 +433,11 @@ public:
 			return FWidgetAndPointer(RoutingPath.Widgets[WidgetIndex], RoutingPath.GetVirtualPointerPosition(WidgetIndex));
 		}
 
+		TSharedPtr<SWidget> GetTargetWidget() const
+		{
+			return RoutingPath.IsValid() ? TSharedPtr<SWidget>(RoutingPath.Widgets.Last().Widget) : nullptr;
+		}
+
 		const FWidgetPath& GetRoutingPath() const
 		{
 			return RoutingPath;
@@ -448,7 +475,8 @@ public:
 		ReplyType Reply = ReplyType::Unhandled();
 		const FWidgetPath& RoutingPath = RoutingPolicy.GetRoutingPath();
 		const FWidgetPath* WidgetsUnderCursor = RoutingPolicy.GetWidgetsUnderCursor();
-		
+		TScopeCounter<int32> RoutingDepth(ThisApplication->InputRoutingDepth);
+
 #if WITH_SLATE_DEBUGGING
 		FSlateDebugging::FScopeRouteInputEvent Scope(DebuggingInputEvent, RoutingPolicyType::Name);
 #endif
@@ -470,6 +498,21 @@ public:
 				Reply = Lambda(ArrangedWidget, EventCopy).SetHandler(ArrangedWidget.Widget);
 				ProcessReply(ThisApplication, RoutingPath, Reply, WidgetsUnderCursor, &EventCopy);
 			}
+		}
+
+		if (ThisApplication->InputRoutedDelegate.IsBound())
+		{
+			FSlateInputRoutedArgs Args;
+			Args.Event = DebuggingInputEvent;
+			Args.RoutingPolicy = RoutingPolicyType::Name;
+			Args.InputEvent = &EventCopy;
+			Args.Target = RoutingPolicy.GetTargetWidget();
+			Args.bCanBeHandled = !std::is_same_v<ReplyType, FNoReply>;
+			Args.bHandled = Reply.IsEventHandled();
+			// The policy has already moved past the handler, so read it back from the reply.
+			Args.Handler = Args.bHandled ? Reply.GetHandler() : nullptr;
+			Args.InputDepth = ThisApplication->InputRoutingDepth;
+			ThisApplication->InputRoutedDelegate.Broadcast(Args);
 		}
 
 		return Reply;
@@ -768,6 +811,12 @@ void FPopupSupport::SendNotifications( const FWidgetPath& WidgetsUnderCursor )
 
 void FSlateApplication::SetPlatformApplication(const TSharedRef<class GenericApplication>& InPlatformApplication)
 {
+	FInputThread::FScopedSuspend InputThreadSuspend;
+
+	// Tear the pipeline down on the outgoing application before we re-point it (restores its real
+	// handler and unregisters its game-thread consumer). No-op when threaded input is disabled.
+	PlatformApplication->ShutdownInputProcessing();
+
 	PlatformApplication->SetMessageHandler(MakeShareable(new FGenericApplicationMessageHandler()));
 #if WITH_ACCESSIBILITY
 	PlatformApplication->SetAccessibleMessageHandler(MakeShareable(new FGenericAccessibleMessageHandler()));
@@ -778,11 +827,17 @@ void FSlateApplication::SetPlatformApplication(const TSharedRef<class GenericApp
 #if WITH_ACCESSIBILITY
 	PlatformApplication->SetAccessibleMessageHandler(CurrentApplication->GetAccessibleMessageHandler());
 #endif
+
+	FGenericPlatformInputPump::Get().SetApplication(PlatformApplication);
+	
+	PlatformApplication->InitializeInputProcessing();
 }
 
 void FSlateApplication::OverridePlatformApplication(TSharedPtr<class GenericApplication> InPlatformApplication)
 {
 	PlatformApplication = InPlatformApplication;
+
+	FGenericPlatformInputPump::Get().SetApplication(PlatformApplication);
 
 	if (PlatformApplication && PlatformApplication->Cursor)
 	{
@@ -813,6 +868,8 @@ TSharedRef<FSlateApplication> FSlateApplication::Create(const TSharedRef<class G
 	// Note: Important to establish the static PlatformApplication property first, as the FSlateApplication ctor relies on it
 	PlatformApplication = InPlatformApplication;
 
+	FGenericPlatformInputPump::Get().SetApplication(PlatformApplication);
+
 	CurrentApplication = MakeShareable( new FSlateApplication() );
 	CurrentBaseApplication = CurrentApplication;
 
@@ -822,6 +879,10 @@ TSharedRef<FSlateApplication> FSlateApplication::Create(const TSharedRef<class G
 #if WITH_ACCESSIBILITY
 	PlatformApplication->SetAccessibleMessageHandler(CurrentApplication->GetAccessibleMessageHandler());
 #endif
+
+	// Stand up the input pipeline. If the input thread is enabled, then a proxy message handler will be 
+	// set up to queue input events in a safe way.
+	PlatformApplication->InitializeInputProcessing();
 
 	// The grid needs to know the size and coordinate system of the desktop.
 	// Some monitor setups have a primary monitor on the right and below the
@@ -1123,18 +1184,24 @@ void FSlateApplication::UsePlatformCursorForCursorUser(bool bUsePlatformCursor)
 {
 	if (TSharedPtr<FSlateUser> SlateUser = GetUser(CursorUserIndex))
 	{
-		const bool bIsUsingPlatformCursor = SlateUser->GetCursor() == PlatformApplication->Cursor;
-
-		if (bIsUsingPlatformCursor != bUsePlatformCursor)
+		if (IsUsingPlatformCursorForCursorUser() != bUsePlatformCursor)
 		{
 			if (PlatformApplication && PlatformApplication->Cursor)
 			{
 				PlatformMouseMovementEvents = 0;
+				LastPlatformCursorPosition = UE::Slate::CastToVector2f(PlatformApplication->Cursor->GetPosition());
 				SlateUser->OverrideCursor(bUsePlatformCursor ? PlatformApplication->Cursor : MakeShared<FFauxSlateCursor>());
 				UE_LOGF(LogSlate, Log, "User[%d] UsePlatformCursorForCursorUser(%ls)", SlateUser->GetUserIndex(), bUsePlatformCursor ? TEXT("true") : TEXT("false"));
 			}
 		}
 	}
+}
+
+bool FSlateApplication::IsUsingPlatformCursorForCursorUser() const
+{
+	const TSharedPtr<const FSlateUser> SlateUser = GetUser(CursorUserIndex);
+	return SlateUser.IsValid() && PlatformApplication.IsValid() && PlatformApplication->Cursor.IsValid()
+		&& SlateUser->GetCursor() == PlatformApplication->Cursor;
 }
 
 void FSlateApplication::SetPlatformCursorVisibility(bool bNewVisibility)
@@ -1147,6 +1214,17 @@ void FSlateApplication::SetPlatformCursorVisibility(bool bNewVisibility)
 
 FWidgetPath FSlateApplication::LocateWindowUnderMouse( UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate, const TArray< TSharedRef< SWindow > >& Windows, bool bIgnoreEnabledStatus, int32 UserIndex)
 {
+#if PLATFORM_MAC
+	// On Mac, bringing a menu popup to the front goes through `MainThreadCall(orderFrontAndMakeMain:, UnrealShowEventMode)`,
+	// which defers the window-key transition off the input thread. Until that drains, `PlatformApplication->GetWindowUnderCursor()`
+	// can still report the parent window even when the popup is under the cursor. Consult `FMenuStack` first so synthetic
+	// mouse events route into the popup.
+	if (TSharedPtr<SWindow> MenuPopup = MenuStack.FindMenuWindowUnderCursor(ScreenspaceMouseCoordinate))
+	{
+		return LocateWidgetInWindow(ScreenspaceMouseCoordinate, MenuPopup.ToSharedRef(), bIgnoreEnabledStatus, UserIndex);
+	}
+#endif
+
 	// First, give the OS a chance to tell us which window to use, in case a child window is not guaranteed to stay on top of its parent window
 	TSharedPtr<FGenericWindow> NativeWindowUnderMouse = PlatformApplication->GetWindowUnderCursor();
 	if (NativeWindowUnderMouse.IsValid())
@@ -1533,10 +1611,27 @@ void FSlateApplication::PrivateDrawWindows( TSharedPtr<SWindow> DrawOnlyThisWind
 
 void FSlateApplication::PollGameDeviceState()
 {
+	// PLATFORM-channel drain: keyboard/mouse (and any IInputDevice platform input) must reach Slate
+	// regardless of modal/focus/debug state, exactly as they do synchronously during PumpMessages when
+	// the input thread is off. Drain UNCONDITIONALLY here, before the gamepad guard, and before the
+	// world tick (PollGameDeviceState runs ahead of GEngine->Tick in FEngineLoop::Tick) so KBM is not
+	// dispatched a frame phase late versus the input-thread-off baseline. No-op when the input thread is
+	// off (queue empty) or when TickPlatform already drained it this frame (e.g. inside a modal loop).
+	PlatformApplication->ProcessPlatformInputEvents();
+
 	if( ActiveModalWindows.Num() == 0 && !GIntraFrameDebuggingGameThread && (!bRequireFocusForGamepadInput || IsActive()))
 	{
 		// Don't poll when a modal window open or intra frame debugging is happening
 		PlatformApplication->PollGameDeviceState( GetDeltaTime() );
+
+		// Input thread support. If the input thread is on, the above call to PollGameDeviceState
+		// will have pushed a bunch of input events to the queue, and now we will process them.
+		PlatformApplication->ProcessGameInputEvents();
+	}
+	else
+	{
+		// If the game input is being suppressed then discard any events out of the queue.
+		PlatformApplication->DiscardGameInputEvents();
 	}
 }
 
@@ -1691,6 +1786,10 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 	SCOPED_NAMED_EVENT_TEXT("Slate::TickPlatform", FColor::Magenta);
 	CSV_SCOPED_TIMING_STAT(Slate, TickPlatform);
 
+	// Input delivered or generated here (platform messages, synthesized cursor moves, gestures) comes from outside Slate,
+	// even when a modal window or a slow task ticks from inside a routing pass, so it starts a new input depth.
+	TGuardValue<int32> PlatformInputDepth(InputRoutingDepth, 0);
+
 #if WITH_ACCESSIBILITY
 	{
 		// We ensure to only call this in TickType::All to avoid the movie thread also calling this unnecessarily 
@@ -1701,8 +1800,9 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_SlateMessageTick);
 
-		// We need to pump messages here so that slate can receive input.  
-		if ( ( ActiveModalWindows.Num() > 0 ) || GIntraFrameDebuggingGameThread )
+		// We need to pump messages here so that slate can receive input.
+		const bool bSubstituteFrameLoop = ( ActiveModalWindows.Num() > 0 ) || GIntraFrameDebuggingGameThread;
+		if ( bSubstituteFrameLoop )
 		{
 			// We only need to pump messages for slate when a modal window or blocking mode is active is up because normally message pumping is handled in FEngineLoop::Tick
 			PlatformApplication->PumpMessages(DeltaTime);
@@ -1715,6 +1815,21 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 
 		PlatformApplication->Tick(DeltaTime);
 		PlatformApplication->ProcessDeferredEvents(DeltaTime);
+
+		// Process any platform channel events which occurred during the Platform application
+		// ProcessDeferredEvents call. These are input events which want to fire even when there 
+		// is a modal window up
+		PlatformApplication->ProcessPlatformInputEvents();
+
+		if ( bSubstituteFrameLoop )
+		{
+			// While a modal window blocks the engine loop (or during intra-frame debugging), the guarded
+			// PollGameDeviceState drain is not running, so gamepad input is suppressed. The input thread
+			// keeps polling regardless; discard the Game-channel backlog so it can't burst-dispatch into
+			// Slate when the modal closes / debugging ends. On a normal frame PollGameDeviceState owns the
+			// Game queue, so we leave it alone here.
+			PlatformApplication->DiscardGameInputEvents();
+		}
 	}
 
 	{
@@ -1841,6 +1956,8 @@ void FSlateApplication::TickAndDrawWidgets(float DeltaTime)
 
 void FSlateApplication::PumpMessages()
 {
+	// Input the platform delivers here comes from outside Slate, whatever is running when this is called.
+	TGuardValue<int32> PlatformInputDepth(InputRoutingDepth, 0);
 	PlatformApplication->PumpMessages( GetDeltaTime() );
 }
 
@@ -2131,6 +2248,16 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSlateApplication::AddModalWindow);
 
+	// UE 5.9: in agent mode no modal window either (as in unattended script mode); it is logged and recorded in the run result
+	if (UE::AgentMode::IsEnabled() && !bSlowTaskWindow)
+	{
+		const FString Title = InSlateWindow->GetTitle().ToString();
+		UE_LOGF(LogSlate, Error, "DIALOG_SUPPRESSED modal window \"%ls\" (agent mode): the window was canceled", *Title);
+		UE::RunResult::NoteSuppressedDialog(*Title, TEXT("Slate modal window"), TEXT("Canceled"));
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Error);
+		return;
+	}
+
 	if( GIsRunningUnattendedScript && !bSlowTaskWindow )
 	{
 		UE_LOGF(LogSlate, Warning, "A modal window tried to take control while running in unattended script mode. The window was canceled.");
@@ -2380,6 +2507,20 @@ bool FSlateApplication::HasOpenSubMenus(TSharedPtr<IMenu> InMenu) const
 bool FSlateApplication::AnyMenusVisible() const
 {
 	return MenuStack.HasMenus();
+}
+
+bool FSlateApplication::IsWindowResizeByMouseBlocked() const
+{
+	// Prevent resizing when the cursor is locked inside a widget
+	if (TSharedPtr<const FSlateUser> MouseUser = GetUser(GetUserIndexForMouse()))
+	{
+		if (MouseUser->IsCursorLocked())
+		{
+			return true;
+		}
+	}
+
+	return FSlateApplicationBase::IsWindowResizeByMouseBlocked();
 }
 
 TSharedPtr<IMenu> FSlateApplication::FindMenuInWidgetPath(const FWidgetPath& InWidgetPath) const
@@ -4405,11 +4546,15 @@ bool FSlateApplication::TakeHDRScreenshot(const TSharedRef<SWidget>& Widget, TAr
 	return TakeHDRScreenshot(Widget, FIntRect(), OutColorData, OutSize);
 }
 
-void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, FIntRect& ScreenshotRect, 
+bool TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, FIntRect& ScreenshotRect,
 						  SWindow* WidgetWindow)
 {
+	// A collapsed widget, or one in a background tab, has no visible path and so nothing to draw
 	FWidgetPath WidgetPath;
-	FSlateApplication::Get().GeneratePathToWidgetChecked(Widget, WidgetPath);
+	if (!FSlateApplication::Get().GeneratePathToWidgetUnchecked(Widget, WidgetPath))
+	{
+		return false;
+	}
 
 	FArrangedWidget ArrangedWidget = WidgetPath.FindArrangedWidget(Widget).Get(FArrangedWidget::GetNullWidget());
 	FVector2f Position = FVector2f(ArrangedWidget.Geometry.AbsolutePosition);
@@ -4424,6 +4569,7 @@ void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& Inn
 	ScreenshotRect.Max.Y += ( Position.Y - WindowPosition.Y );
 	
 	FSlateApplication::Get().OnPreScreenshot().Broadcast(Widget);
+	return true;
 }
 
 bool FSlateApplication::TakeScreenshot(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, TArray<FColor>& OutColorData, FIntVector& OutSize)
@@ -4438,7 +4584,10 @@ bool FSlateApplication::TakeScreenshot(const TSharedRef<SWidget>& Widget, const 
 	TSharedRef<SWindow> CurrentWindowRef = WidgetWindow.ToSharedRef();
 
 	FIntRect ScreenshotRect;
-	TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get());
+	if (!TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get()))
+	{
+		return false;
+	}
 
 	Renderer->PrepareToTakeScreenshot(ScreenshotRect, &OutColorData, WidgetWindow.Get());
 	PrivateDrawWindows(WidgetWindow);
@@ -4461,7 +4610,10 @@ bool FSlateApplication::TakeHDRScreenshot(const TSharedRef<SWidget>& Widget, con
 	TSharedRef<SWindow> CurrentWindowRef = WidgetWindow.ToSharedRef();
 
 	FIntRect ScreenshotRect;
-	TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get());
+	if (!TakeScreenshotCommon(Widget, InnerWidgetArea, ScreenshotRect, WidgetWindow.Get()))
+	{
+		return false;
+	}
 
 	Renderer->PrepareToTakeHDRScreenshot(ScreenshotRect, &OutColorData, WidgetWindow.Get());
 	PrivateDrawWindows(WidgetWindow);
@@ -5466,6 +5618,8 @@ FReply FSlateApplication::RoutePointerDownEvent(const FWidgetPath& WidgetsUnderP
 		// When we perform a touch begin, we need to also send a mouse enter as if it were a cursor.
 		if (PointerEvent.IsTouchEvent() && !IsFakingTouchEvents())
 		{
+			// These notifications skip routing, so input a widget sends from one would otherwise report as sent from outside Slate.
+			TScopeCounter<int32> RoutingDepth(InputRoutingDepth);
 			for (int32 WidgetIndex = WidgetsUnderPointer.Widgets.Num() - 1; WidgetIndex >= 0; --WidgetIndex)
 			{
 				const FArrangedWidget& TargetWidget = WidgetsUnderPointer.Widgets[WidgetIndex];
@@ -5745,6 +5899,8 @@ bool FSlateApplication::RoutePointerMoveEvent(const FWidgetPath& WidgetsUnderPoi
 	// If we are doing a drag and drop, we will send this event instead.
 	TSharedPtr<FDragDropOperation> DragDropContent = SlateUser->GetDragDropContent();
 	{
+		// These notifications skip routing, so input a widget sends from one would otherwise report as sent from outside Slate.
+		TScopeCounter<int32> RoutingDepth(InputRoutingDepth);
 		FDragDropEvent DragDropEvent(PointerEvent, DragDropContent);
 		// Switch worlds widgets in the current path
 		FScopedSwitchWorldHack SwitchWorld(LastWidgetsUnderPointer.Window.Pin());
@@ -5881,7 +6037,7 @@ bool FSlateApplication::RoutePointerMoveEvent(const FWidgetPath& WidgetsUnderPoi
 #endif
 				}
 				return TempReply;
-			}, ESlateDebuggingInputEvent::MouseEnter);
+			}, ESlateDebuggingInputEvent::MouseMove);
 		bHandled = Reply.IsEventHandled();
 	}
 	else
@@ -5999,7 +6155,7 @@ bool FSlateApplication::OnMouseDoubleClick( const TSharedPtr< FGenericWindow >& 
 
 	FKey Key = TranslateMouseButtonToKey( Button );
 
-	// Update PressedMouseButtons before constructing the event — same reasoning as OnMouseDown.
+	// Update PressedMouseButtons before constructing the event, same reasoning as OnMouseDown.
 	if (GetUserIndexForMouse() == CursorUserIndex)
 	{
 		PressedMouseButtons.Add(Key);
@@ -6309,7 +6465,7 @@ bool FSlateApplication::OnMouseMove()
 	const FVector2f CurrentCursorPosition = UE::Slate::CastToVector2f(PlatformApplication->Cursor->GetPosition());
 	if (LastPlatformCursorPosition != CurrentCursorPosition)
 	{
-		// Force the cursor user index to use the platform cursor since we've been notified that the platform 
+		// Force the cursor user index to use the platform cursor since we've been notified that the platform
 		// cursor position has changed. This is done intentionally after getting the positions in order to avoid
 		// false positives.
 
@@ -6319,14 +6475,28 @@ bool FSlateApplication::OnMouseMove()
 		// when this occurs, in the future the OS will send you a long delayed mouse movement.  I'm not exactly sure what's triggering it,
 		// it's not a movement from the application, I think it's something more subtle, like swapping true cursor visibility for using
 		// a None cursor, it could also be some combination.
-		// 
+		//
 		// In any event, we track the number of events, and if we get more than 3, then we start trying to swap back to the OS cursor.
 		// the 3 should give us any buffer needed for either a last frame mouse movement, or a weird condition like noted above.
-		PlatformMouseMovementEvents++;
-
-		if (PlatformMouseMovementEvents > 3)
+		//
+		// Only count events when using the FauxSlateCursor. When already on the platform cursor this counter
+		// is meaningless: cursor movements from programmatic snaps (CommonUI cursor-follows-focus,
+		// APlayerController::SetMouseLocation, etc.) go through the OS directly without touching Slate's
+		// cursor API, so they accumulate the counter indefinitely and cause every move to flip input to KBM.
+		const bool bIsUsingPlatformCursor = [this]()
 		{
-			UsePlatformCursorForCursorUser(true);
+			TSharedPtr<FSlateUser> CursorUser = GetUser(CursorUserIndex);
+			return CursorUser.IsValid() && CursorUser->GetCursor() == PlatformApplication->Cursor;
+		}();
+
+		if (!bIsUsingPlatformCursor)
+		{
+			PlatformMouseMovementEvents++;
+
+			if (PlatformMouseMovementEvents > 3)
+			{
+				UsePlatformCursorForCursorUser(true);
+			}
 		}
 
 		LastMouseMoveTime = GetCurrentTime();
@@ -6386,9 +6556,9 @@ bool FSlateApplication::ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, 
 {
 	SCOPE_CYCLE_COUNTER(STAT_ProcessMouseMove);
 
-	if (IsFakingTouchEvents() && !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	if (IsFakingTouchEvents() && !bIsGameFakingTouch && !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
-		// If we're faking touch events and the left mouse button is not down, do not process the mouse move event
+		// If we're faking non-game touch events and the left mouse button is not down, do not process the mouse move event
 		return false;
 	}
    
@@ -6422,6 +6592,13 @@ bool FSlateApplication::ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, 
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_ProcessMouseMove_RoutePointerMoveEvent);
 		bResult = RoutePointerMoveEvent(WidgetsUnderCursor, MouseEvent, bIsSynthetic);
+	}
+
+	// Sync the OS cursor position cache so that any WM_MOUSEMOVE echoed back from a programmatic
+	// cursor move (e.g. FAnalogCursor) is seen as zero-delta by OnMouseMove and dropped (UE-355615).
+	if (!bIsSynthetic && PlatformApplication && PlatformApplication->Cursor.IsValid())
+	{
+		LastPlatformCursorPosition = UE::Slate::CastToVector2f(PlatformApplication->Cursor->GetPosition());
 	}
 
 	return bResult;
@@ -7748,67 +7925,94 @@ void FSlateApplication::NavigateFromWidgetUnderCursor(const uint32 InUserIndex, 
 	}
 }
 
+namespace UE::Slate::Private
+{
+	/** The preprocessors a loop calls, copied since registrations can be applied to the list before the loop is done with it. */
+	using FInputProcessorSnapshot = TArray<TSharedPtr<IInputProcessor>, TInlineAllocator<16>>;
+
+	/**
+	 * True for a preprocessor of a loop's copy that is no longer registered, so the loop skips it:
+	 * its owner may already have released state the preprocessor still points to.
+	 * One unregistered and registered again since the copy is live again, so it is called.
+	 */
+	bool IsInputProcessorUnregistered(const TSharedPtr<IInputProcessor>& Processor, const TArray<TSharedPtr<IInputProcessor>>& RegisteredProcessors,
+		const TArray<TSharedPtr<IInputProcessor>>& ProcessorsPendingRemoval)
+	{
+		return ProcessorsPendingRemoval.Contains(Processor) || !RegisteredProcessors.Contains(Processor);
+	}
+}
+
 void FSlateApplication::InputPreProcessorsHelper::Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor)
 {
 	TGuardValue<bool> IteratingGuard(bIsIteratingPreProcessors, true);
 
-	for (const TSharedPtr<IInputProcessor>& Processor : InputPreProcessorsIteratorList)
+	// A copy, since input a preprocessor sends from its tick runs a preprocessor loop, which applies pending registrations to the list.
+	const UE::Slate::Private::FInputProcessorSnapshot Processors(InputPreProcessorsIteratorList);
+	const uint32 RemovalsAtCopy = RemovalSerial;
+	const bool bRemovalPendingAtCopy = !ProcessorsPendingRemoval.IsEmpty();
+	for (const TSharedPtr<IInputProcessor>& Processor : Processors)
 	{
-		Processor->Tick(DeltaTime, SlateApp, Cursor);
+		// Only search the lists when a removal was pending at the copy or something was unregistered during this loop.
+		const bool bRemovalPossible = bRemovalPendingAtCopy || RemovalSerial != RemovalsAtCopy;
+		if (!bRemovalPossible
+			|| !UE::Slate::Private::IsInputProcessorUnregistered(Processor, InputPreProcessorsIteratorList, ProcessorsPendingRemoval))
+		{
+			Processor->Tick(DeltaTime, SlateApp, Cursor);
+		}
 	}
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::KeyDown
+	return PreProcessInput(ESlateDebuggingInputEvent::KeyDown, &InKeyEvent
 		, [&SlateApp, &InKeyEvent](IInputProcessor& Processor) { return Processor.HandleKeyDownEvent(SlateApp, InKeyEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::KeyUp
+	return PreProcessInput(ESlateDebuggingInputEvent::KeyUp, &InKeyEvent
 		, [&SlateApp, &InKeyEvent](IInputProcessor& Processor) { return Processor.HandleKeyUpEvent(SlateApp, InKeyEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::AnalogInput
+	return PreProcessInput(ESlateDebuggingInputEvent::AnalogInput, &InAnalogInputEvent
 		, [&SlateApp, &InAnalogInputEvent](IInputProcessor& Processor) { return Processor.HandleAnalogInputEvent(SlateApp, InAnalogInputEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseMove
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseMove, &MouseEvent
 		, [&SlateApp, &MouseEvent](IInputProcessor& Processor) { return Processor.HandleMouseMoveEvent(SlateApp, MouseEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonDown
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonDown, &MouseEvent
 		, [&SlateApp, &MouseEvent](IInputProcessor& Processor) { return Processor.HandleMouseButtonDownEvent(SlateApp, MouseEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonUp
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonUp, &MouseEvent
 		, [&SlateApp, &MouseEvent](IInputProcessor& Processor) { return Processor.HandleMouseButtonUpEvent(SlateApp, MouseEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonDoubleClick
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseButtonDoubleClick, &MouseEvent
 		, [&SlateApp, &MouseEvent](IInputProcessor& Processor) { return Processor.HandleMouseButtonDoubleClickEvent(SlateApp, MouseEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& WheelEvent, const FPointerEvent* GestureEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MouseWheel
+	return PreProcessInput(ESlateDebuggingInputEvent::MouseWheel, &WheelEvent
 		, [&SlateApp, &WheelEvent, &GestureEvent](IInputProcessor& Processor) { return Processor.HandleMouseWheelOrGestureEvent(SlateApp, WheelEvent, GestureEvent); });
 }
 
 bool FSlateApplication::InputPreProcessorsHelper::HandleMotionDetectedEvent(FSlateApplication& SlateApp, const FMotionEvent& MotionEvent)
 {
-	return PreProcessInput(ESlateDebuggingInputEvent::MotionDetected
+	return PreProcessInput(ESlateDebuggingInputEvent::MotionDetected, &MotionEvent
 		, [&SlateApp, &MotionEvent](IInputProcessor& Processor) { return Processor.HandleMotionDetectedEvent(SlateApp, MotionEvent); });
 }
 
@@ -7881,6 +8085,7 @@ void FSlateApplication::InputPreProcessorsHelper::AddInternal(const FInputPrepro
 
 void FSlateApplication::InputPreProcessorsHelper::Remove(TSharedPtr<IInputProcessor> InputProcessor)
 {
+	++RemovalSerial;
 	if (bIsIteratingPreProcessors)
 	{
 		ProcessorsPendingRemoval.Add(InputProcessor);
@@ -7903,6 +8108,7 @@ void FSlateApplication::InputPreProcessorsHelper::Remove(TSharedPtr<IInputProces
 
 void FSlateApplication::InputPreProcessorsHelper::RemoveAll()
 {
+	++RemovalSerial;
 	if (bIsIteratingPreProcessors)
 	{
 		for (const FProcessorTypeStorage& Storage : InputPreProcessors)
@@ -7935,20 +8141,49 @@ int32 FSlateApplication::InputPreProcessorsHelper::Find(TSharedPtr<IInputProcess
 	return INDEX_NONE;
 }
 
-bool FSlateApplication::InputPreProcessorsHelper::PreProcessInput(ESlateDebuggingInputEvent InputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc)
+bool FSlateApplication::InputPreProcessorsHelper::PreProcessInput(ESlateDebuggingInputEvent InputEvent, const FInputEvent* InInputEvent, TFunctionRef<bool(IInputProcessor&)> InputProcessFunc)
 {
 	TGuardValue<bool> IteratingGuard(bIsIteratingPreProcessors, true);
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	TScopeCounter<int32> RoutingDepth(SlateApplication.InputRoutingDepth);
 
 	bool bShouldExit = false;
-	for (const TSharedPtr<IInputProcessor>& Processor : InputPreProcessorsIteratorList)
+	// A copy, since input a preprocessor or a listener sends from a callback runs this loop again,
+	// which applies pending registrations to the list before the outer loop is done with it.
+	const UE::Slate::Private::FInputProcessorSnapshot Processors(InputPreProcessorsIteratorList);
+	const uint32 RemovalsAtCopy = RemovalSerial;
+	// Read at the copy, since a deeper loop applies the pending removals and empties their list while this loop still holds the preprocessor.
+	const bool bRemovalPendingAtCopy = !ProcessorsPendingRemoval.IsEmpty();
+	for (const TSharedPtr<IInputProcessor>& Processor : Processors)
 	{
+		// A preprocessor of the copy can only be unregistered if its removal was pending at the copy, which a loop nested in a callback
+		// that unregistered one starts with, or if it was unregistered during this loop. Only search the lists then.
+		const bool bRemovalPossible = bRemovalPendingAtCopy || RemovalSerial != RemovalsAtCopy;
+		if (bRemovalPossible
+			&& UE::Slate::Private::IsInputProcessorUnregistered(Processor, InputPreProcessorsIteratorList, ProcessorsPendingRemoval))
+		{
+			continue;
+		}
+
 		bShouldExit = InputProcessFunc(*Processor);
 
 #if WITH_SLATE_DEBUGGING
-		FSlateDebugging::BroadcastPreProcessInputEvent(InputEvent, Processor->GetDebugName(), bShouldExit);
+		FSlateDebugging::BroadcastPreProcessInputEvent(InputEvent, InInputEvent, Processor->GetDebugName(), bShouldExit);
 #endif
 		if (bShouldExit)
 		{
+			if (SlateApplication.InputRoutedDelegate.IsBound())
+			{
+				FSlateInputRoutedArgs Args;
+				Args.Event = InputEvent;
+				Args.InputEvent = InInputEvent;
+				// Listeners tell a preprocessor apart by its name, so one without a debug name still gets one.
+				const TCHAR* DebugName = Processor->GetDebugName();
+				Args.PreprocessorName = FName(DebugName && *DebugName ? DebugName : TEXT("UnnamedInputPreprocessor"));
+				Args.InputDepth = SlateApplication.InputRoutingDepth;
+				Args.bHandled = true;
+				SlateApplication.InputRoutedDelegate.Broadcast(Args);
+			}
 			break;
 		}
 	}

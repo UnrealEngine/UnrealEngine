@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GeometryScript/MeshBoneWeightFunctions.h"
 
@@ -290,7 +291,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::GetVertexBoneWeigh
 			FBoneWeights BoneWeights;
 			SkinWeights.GetValue(VertexID, BoneWeights);
 			int32 Num = BoneWeights.Num();
-			BoneWeightsOut.SetNum(Num);
+			BoneWeightsOut.Reserve(Num);
 			for (int32 k = 0; k < Num; ++k)
 			{
 				FGeometryScriptBoneWeight NewBoneWeight;
@@ -426,7 +427,7 @@ void UGeometryScriptLibrary_MeshBoneWeightFunctions::BlendBoneWeights(
 	
 	FBoneWeights NewWeights = NewWeights.Blend(FBoneWeights::Create(RawWeightsA), FBoneWeights::Create(RawWeightsB), Alpha);
 	
-	Result.SetNum(NewWeights.Num());
+	Result.Reserve(NewWeights.Num());
 	for (FBoneWeight BoneWeight: NewWeights)
 	{
 		Result.Emplace(BoneWeight.GetBoneIndex(), BoneWeight.GetWeight());
@@ -633,6 +634,41 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneW
 		return TargetMesh;
 	}
 
+	bool bValidInputs = true;
+	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
+	{
+		if (Options.DistanceWeighingType == EGeometryScriptSmoothBoneWeightsType::GeodesicVoxel)
+		{
+			// The geodesic-voxel binding allocates a MaxVertexID x NumBones weight buffer with int32 indexing
+			const int64 WeightsNum = static_cast<int64>(ReadMesh.MaxVertexID()) * Skeleton->GetReferenceSkeleton().GetRawBoneNum();
+			if (WeightsNum > MAX_int32)
+			{
+				AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeSmoothBoneWeights_TooManyWeights", "ComputeSmoothBoneWeights: vertex count times bone count is too large"));
+				bValidInputs = false;
+				return;
+			}
+
+			// The voxelizer grids the triangles, so unreferenced vertices don't count
+			FAxisAlignedBox3d TriangleBounds = FAxisAlignedBox3d::Empty();
+			for (const int32 VertexID : ReadMesh.VertexIndicesItr())
+			{
+				if (ReadMesh.IsReferencedVertex(VertexID))
+				{
+					TriangleBounds.Contain(ReadMesh.GetVertex(VertexID));
+				}
+			}
+			if (ReadMesh.TriangleCount() == 0 || !(TriangleBounds.MaxDim() > 0))
+			{
+				AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeSmoothBoneWeights_DegenerateMesh", "ComputeSmoothBoneWeights: the GeodesicVoxel weighing type requires a mesh with triangles and non-zero bounds"));
+				bValidInputs = false;
+			}
+		}
+	});
+	if (!bValidInputs)
+	{
+		return TargetMesh;
+	}
+
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
 	{
 		FSkinBindingOp SkinBindingOp;
@@ -649,8 +685,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneW
 			break;
 		}
 		SkinBindingOp.Stiffness = Options.Stiffness;
-		SkinBindingOp.MaxInfluences = Options.MaxInfluences;
-		SkinBindingOp.VoxelResolution = Options.VoxelResolution;
+		// A skeletal mesh vertex holds at most MaxInlineBoneWeightCount influences
+		static_assert(UE::AnimationCore::MaxInlineBoneWeightCount == 12, "Update the MaxInfluences ClampMax in MeshBoneWeightFunctions.h");
+		SkinBindingOp.MaxInfluences = FMath::Clamp(Options.MaxInfluences, 1, UE::AnimationCore::MaxInlineBoneWeightCount);
+		// Same resolution cap as the GeometryScript voxel ops
+		SkinBindingOp.VoxelResolution = FMath::Clamp(Options.VoxelResolution, 1, 256);
 
 		SkinBindingOp.CalculateResult(nullptr);
 
@@ -768,9 +807,13 @@ GetBoneCopyHierarchyAndReindexMeshIfNeeded(
 	FGeometryScriptCopyBonesFromMeshOptions Options,
 	UGeometryScriptDebug* Debug)
 {
-	// We can only perform this operation if there are source bones present. 
-	check(!SourceMeshBoneNames.IsEmpty());
-	
+	// We can only perform this operation if there are source bones present
+	if (SourceMeshBoneNames.IsEmpty())
+	{
+		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetBoneCopyHierarchy_NoSourceBones", "Source has an empty bone attribute"));
+		return false;
+	}
+
 	OutBoneHierarchy.Reset();
 
 	// Check across all skin weight attributes which bones are bound to the mesh.
@@ -851,10 +894,16 @@ GetBoneCopyHierarchyAndReindexMeshIfNeeded(
 		{
 			UsedBones.Add(BoneName);
 
+			// The root bone can itself be bound; it has no parent to walk up from.
+			if (BoneName == RootBone)
+			{
+				continue;
+			}
+
 			// Traverse up to the root bone. If OnlyBoundAndRoot is set, then each bone's parent is set to either a bone further up
 			// in the hierarchy that's actually bound, or the root.
 			FName ParentBone = OutBoneHierarchy[BoneName];
-			while (ParentBone != RootBone)
+			while (!ParentBone.IsNone() && ParentBone != RootBone)
 			{
 				if (Options.BonesToCopyFromSource == EBonesToCopyFromSource::OnlyBoundAndParents)
 				{
@@ -865,8 +914,14 @@ GetBoneCopyHierarchyAndReindexMeshIfNeeded(
 					// We found another bound bone, make this our new parent.
 					break;
 				}
-				
-				ParentBone = OutBoneHierarchy[ParentBone];
+
+				const FName* NextParent = OutBoneHierarchy.Find(ParentBone);
+				if (NextParent == nullptr)
+				{
+					// Bone with an out-of-range parent index; its chain ends here.
+					break;
+				}
+				ParentBone = *NextParent;
 			}
 
 			if (Options.BonesToCopyFromSource == EBonesToCopyFromSource::OnlyBoundAndRoot)
@@ -958,7 +1013,18 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::CopyBonesFromMesh(
 				EditMesh.EnableAttributes();
 			}
 
-			TConstArrayView<FName> SourceMeshBoneNames = ReadMesh.Attributes()->GetBoneNames()->GetAttribValues();
+			// Copying a mesh's bones onto itself would free the source bone attributes while copying from them,
+			// so read from a snapshot of them instead
+			const bool bCopyOntoSelf = SourceMesh == TargetMesh;
+			FDynamicMesh3 SelfBonesSnapshot;
+			if (bCopyOntoSelf)
+			{
+				SelfBonesSnapshot.EnableAttributes();
+				SelfBonesSnapshot.Attributes()->CopyBoneAttributes(*ReadMesh.Attributes());
+			}
+			const FDynamicMesh3& BoneSourceMesh = bCopyOntoSelf ? SelfBonesSnapshot : ReadMesh;
+
+			TConstArrayView<FName> SourceMeshBoneNames = BoneSourceMesh.Attributes()->GetBoneNames()->GetAttribValues();
 			TConstArrayView<int32> SourceMeshParentBoneIndices;
 			
 			// Check across all skin weight attributes which bones are bound to the mesh.
@@ -966,14 +1032,14 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::CopyBonesFromMesh(
 			{
 				// Ensure that all required attributes on the source are defined, that all names and parent indices are valid, and that the bone
 				// hierarchy is consistent.
-				if (!ValidateBoneHierarchy(ReadMesh, Debug))
+				if (!ValidateBoneHierarchy(BoneSourceMesh, Debug))
 				{
 					return;
 				}
 		
 				// Target bone name attribute's existence has already been verified above with a call to HasBones, the source has been verified through
 				// ValidateBoneHierarchy.
-				SourceMeshParentBoneIndices = ReadMesh.Attributes()->GetBoneParentIndices()->GetAttribValues();
+				SourceMeshParentBoneIndices = BoneSourceMesh.Attributes()->GetBoneParentIndices()->GetAttribValues();
 			}
 
 			TMap<FName, FName> BoneHierarchy;
@@ -982,12 +1048,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::CopyBonesFromMesh(
 				// If the bone hierarchy wasn't set up, then do a full copy.
 				if (BoneHierarchy.IsEmpty())
 				{
-					EditMesh.Attributes()->CopyBoneAttributes(*ReadMesh.Attributes());
+					EditMesh.Attributes()->CopyBoneAttributes(*BoneSourceMesh.Attributes());
 				}
 				else
 				{
 					// Copy the bone attributes but only copy the ones in the remapping map and update the parent index as well.
-					EditMesh.Attributes()->CopyBoneAttributesWithRemapping(*ReadMesh.Attributes(), BoneHierarchy);
+					EditMesh.Attributes()->CopyBoneAttributesWithRemapping(*BoneSourceMesh.Attributes(), BoneHierarchy);
 				}
 			}
 

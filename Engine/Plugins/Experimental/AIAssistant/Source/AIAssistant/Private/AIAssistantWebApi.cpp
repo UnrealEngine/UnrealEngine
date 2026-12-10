@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AIAssistantWebApi.h"
+
+#include "AIAssistantEnum.h"
+#include "AIAssistantJsonVariantSerializer.h"
 
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
@@ -14,10 +18,80 @@
 
 namespace UE::AIAssistant
 {
+	namespace
+	{
+		// Asset, Content Browser folder, or file on disk that the frontend asks the editor to show.
+		struct FOnAssetOpenOptions : public FJsonSerializable
+		{
+			// Object path of the asset (the FSoftObjectPath string), the folder path, or the file path.
+			FString FullPath;
+
+			operator const FString&() const { return FullPath; }
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE("fullPath", FullPath);
+			END_JSON_SERIALIZER
+		};
+
+		// Argument of a host sign-in request. It carries nothing yet, but the frontend must pass
+		// an object, because anything that does not parse as one unregisters the callback. Fields
+		// a later frontend adds are ignored.
+		struct FOnHostSignInRequestOptions : public FJsonSerializable
+		{
+			BEGIN_JSON_SERIALIZER
+			END_JSON_SERIALIZER
+		};
+
+		// Assets the frontend asked the editor to describe.
+		struct FOnAssetInfoRequestOptions : public FJsonSerializable
+		{
+			// Paths as written in the chips' unreal-asset: links.
+			TArray<FString> FullPaths;
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE_ARRAY("fullPaths", FullPaths);
+			END_JSON_SERIALIZER
+		};
+
+		// Agent the user picked in the frontend's selector.
+		struct FOnAgentSelectOptions : public FJsonSerializable
+		{
+			// ID of an entry in the last SetAvailableAgents call.
+			FString Id;
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE("id", Id);
+			END_JSON_SERIALIZER
+		};
+	}
+
+	void FMessageContent::Serialize(FJsonSerializerBase& Serializer, bool bFlatObject)
+	{
+		if (!bFlatObject)
+		{
+			Serializer.StartObject();
+		}
+		UE_JSON_SERIALIZE_ENUM_VARIANT_BEGIN("contentType", ContentType, "content", Content);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Unknown, FUnknownMessageContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Text, FTextMessageContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolCall, FToolCallContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolResponse, FToolResponseContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Image, FImageMessageContent);
+		UE_JSON_SERIALIZE_ENUM_VARIANT_END();
+		JSON_SERIALIZE_WITHDEFAULT("visibleToUser", bVisibleToUser, true);
+		if (!bFlatObject)
+		{
+			Serializer.EndObject();
+		}
+	}
+
 	UE_ENUM_METADATA_DEFINE(EMessageRole, UE_AI_ASSISTANT_MESSAGE_ROLE_ENUM);
 	UE_ENUM_METADATA_DEFINE(EMessageContentType, UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM);
 	UE_ENUM_METADATA_DEFINE(EPendingFileStatus, UE_AI_ASSISTANT_PENDING_FILE_STATUS_ENUM);
-	UE_ENUM_METADATA_DEFINE(EConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
+	UE_ENUM_METADATA_DEFINE(
+		EAIAssistantConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
+	UE_ENUM_METADATA_DEFINE(
+		EAIAssistantToolAccessPreference, UE_AI_ASSISTANT_TOOL_ACCESS_PREFERENCE_ENUM);
 
 	const FString FWebApi::WebApiObjectName =
 		UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME TEXT(".")
@@ -30,12 +104,15 @@ namespace UE::AIAssistant
     const pollIntervalInMilliseconds = {1};
     const deadline = Date.now() + timeoutInMilliseconds;
     let hasEdaApi = false;
+    let isChallenge = false;
     while (true) {
       hasEdaApi = Object.hasOwn({2}, '{3}');
-      if (hasEdaApi || Date.now() > deadline) break;
+      // Cloudflare's bot check page defines _cf_chl_opt.
+      isChallenge = !hasEdaApi && '_cf_chl_opt' in window;
+      if (hasEdaApi || isChallenge || Date.now() > deadline) break;
       await new Promise(resolve => setTimeout(resolve, pollIntervalInMilliseconds));
     }
-    return { value: hasEdaApi };
+    return { value: hasEdaApi, isChallenge: isChallenge };
   }
 )
 )js"),
@@ -90,20 +167,30 @@ try {
 		}
 	}
 
-	TFuture<TValueOrError<FWebApiBoolResult, FString>> FWebApi::IsAvailable()
+	TFuture<TValueOrError<FWebApiAvailability, FString>> FWebApi::IsAvailable()
 	{
-		return ExecutionFunctionParseJson<FWebApiBoolResult>(nullptr, *WebApiAvailableFunction);
+		return ExecutionFunctionParseJson<FWebApiAvailability>(nullptr, *WebApiAvailableFunction);
 	}
 
-	void FWebApi::AddMessageToConversation(const FAddMessageToConversationOptions& Options)
+	TFuture<TValueOrError<FConversationId, FString>> FWebApi::AddMessageToConversation(
+		const FAddMessageToConversationOptions& Options)
 	{
-		(void)ExecuteFunctionWithJsonArgument(
+		return ExecutionFunctionParseJson<FConversationId>(
 			*WebApiObjectName, TEXT("addMessageToConversation"), Options);
 	}
 
-	TFuture<TValueOrError<void, FString>> FWebApi::CreateConversation()
+	TFuture<TValueOrError<void, FString>> FWebApi::CreateConversation(
+		const FCreateConversationOptions& Options)
 	{
-		return ExecutionFunctionParseJson<void>(*WebApiObjectName, TEXT("createConversation"));
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("createConversation"), Options);
+	}
+
+	TFuture<TValueOrError<void, FString>> FWebApi::SelectConversation(
+		const FConversationId& ConversationId)
+	{
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("selectConversation"), ConversationId);
 	}
 
 	TFuture<TValueOrError<FConversation, FString>> FWebApi::GetConversation(
@@ -133,6 +220,15 @@ try {
 		(void)ExecuteFunctionWithJsonArgument(
 			*WebApiObjectName, TEXT("setAgentEnvironment"), AgentEnvironmentId);
 	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	void FWebApi::BypassSignInRequirement(bool bBypass)
+	{
+		(void)ExecuteFunction(
+			*WebApiObjectName, TEXT("bypassSignInRequirement"),
+			bBypass ? TEXT("true") : TEXT("false"));
+	}
+#endif
 
 	void FWebApi::UpdateGlobalLocale(const FString& LocaleString)
 	{
@@ -164,6 +260,12 @@ try {
 			*WebApiObjectName, TEXT("updatePendingFileList"), Options);
 	}
 
+	void FWebApi::ConsumeDragAndDropPayload(const FDragAndDropPayload& Payload)
+	{
+		(void)ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("consumeDragAndDropPayload"), Payload);
+	}
+
 	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
 		FWebApi::RegisterOnPendingFileDecision(
 		FOnPendingFileDecisionCallback OnPendingFileDecision)
@@ -180,6 +282,146 @@ try {
 	void FWebApi::UnregisterOnPendingFileDecision(const FEventCallbackHandle& Handle)
 	{
 		UnregisterEventCallback(TEXT("unregisterOnPendingFileDecision"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnNotificationCounts(
+		FOnNotificationCountsCallback OnNotificationCounts)
+	{
+		return RegisterEventCallback<FOnNotificationCountsOptions>(
+			TEXT("registerOnNotificationCounts"),
+			[OnNotificationCounts = MoveTemp(OnNotificationCounts)](
+				const FOnNotificationCountsOptions& Options) {
+				OnNotificationCounts(Options);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnNotificationCounts(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnNotificationCounts"), Handle);
+	}
+
+	void FWebApi::SetHostActive(bool bActive)
+	{
+		// A frontend without this function simply keeps counting every conversation as seen.
+		ExecuteFunction(
+			*WebApiObjectName, TEXT("setHostActive"), bActive ? TEXT("true") : TEXT("false"));
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnAssetOpen(FOnAssetOpenCallback OnAssetOpen)
+	{
+		return RegisterEventCallback<FOnAssetOpenOptions>(
+			TEXT("registerOnAssetOpen"),
+			[OnAssetOpen = MoveTemp(OnAssetOpen)](const FOnAssetOpenOptions& AssetPath) {
+				OnAssetOpen(AssetPath);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnAssetOpen(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnAssetOpen"), Handle);
+	}
+
+	TFuture<TValueOrError<void, FString>> FWebApi::SetHostSignInState(const FHostSignInState& State)
+	{
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("setHostSignInState"), State);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnHostSignInRequest(FOnHostSignInRequestCallback OnHostSignInRequest)
+	{
+		return RegisterEventCallback<FOnHostSignInRequestOptions>(
+			TEXT("registerOnHostSignInRequest"),
+			[OnHostSignInRequest = MoveTemp(OnHostSignInRequest)](
+				const FOnHostSignInRequestOptions& UnusedOptions) {
+				OnHostSignInRequest();
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnHostSignInRequest(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnHostSignInRequest"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnFolderOpen(FOnPathLinkCallback OnFolderOpen)
+	{
+		return RegisterEventCallback<FOnAssetOpenOptions>(
+			TEXT("registerOnFolderOpen"),
+			[OnFolderOpen = MoveTemp(OnFolderOpen)](const FOnAssetOpenOptions& FolderPath) {
+				OnFolderOpen(FolderPath);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnFolderOpen(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnFolderOpen"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnFileOpen(FOnPathLinkCallback OnFileOpen)
+	{
+		return RegisterEventCallback<FOnAssetOpenOptions>(
+			TEXT("registerOnFileOpen"),
+			[OnFileOpen = MoveTemp(OnFileOpen)](const FOnAssetOpenOptions& FilePath) {
+				OnFileOpen(FilePath);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnFileOpen(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnFileOpen"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnAssetInfoRequest(FOnAssetInfoRequestCallback OnAssetInfoRequest)
+	{
+		return RegisterEventCallback<FOnAssetInfoRequestOptions>(
+			TEXT("registerOnAssetInfoRequest"),
+			[OnAssetInfoRequest = MoveTemp(OnAssetInfoRequest)](const FOnAssetInfoRequestOptions& Request) {
+				OnAssetInfoRequest(Request.FullPaths);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnAssetInfoRequest(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnAssetInfoRequest"), Handle);
+	}
+
+	void FWebApi::SetAssetInfo(const FAssetInfoPayload& Payload)
+	{
+		(void)ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("setAssetInfo"), Payload);
+	}
+
+	void FWebApi::SetAvailableAgents(const FAvailableAgents& Agents)
+	{
+		ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("setAvailableAgents"), Agents);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnAgentSelect(FOnAgentSelectCallback OnAgentSelect)
+	{
+		return RegisterEventCallback<FOnAgentSelectOptions>(
+			TEXT("registerOnAgentSelect"),
+			[OnAgentSelect = MoveTemp(OnAgentSelect)](const FOnAgentSelectOptions& Options) {
+				OnAgentSelect(Options.Id);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnAgentSelect(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnAgentSelect"), Handle);
 	}
 
 	void FWebApi::UnregisterEventCallback(
@@ -244,6 +486,11 @@ try {
 	TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> FWebApi::ExecuteFunction(
 		const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments)
 	{
+		if (!WebJavaScriptResultDelegate.IsValid())
+		{
+			return MakeFulfilledPromise<UAIAssistantWebJavaScriptResultDelegate::FResult>(
+				UAIAssistantWebJavaScriptResultDelegate::CanceledError, true).GetFuture();
+		}
 		auto HandlerIdAndFuture = WebJavaScriptResultDelegate->RegisterResultHandlerForFuture();
 		ExecuteAsyncFunction(InstanceName, FunctionName, Arguments, *HandlerIdAndFuture.Key);
 		return MoveTemp(HandlerIdAndFuture.Value);
@@ -253,6 +500,10 @@ try {
 		TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
 			UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback)
 	{
+		if (!WebJavaScriptResultDelegate.IsValid())
+		{
+			return FString();
+		}
 		return WebJavaScriptResultDelegate->RegisterResultHandlerForCallback(Callback);
 	}
 

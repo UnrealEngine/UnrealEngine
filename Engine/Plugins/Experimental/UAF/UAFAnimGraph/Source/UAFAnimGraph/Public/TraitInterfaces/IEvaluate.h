@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -182,9 +183,6 @@ namespace UE::UAF
 	 * Evaluates a sub-graph starting at its root and produces an output pose
 	 */
 	UE_API void EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, FAnimNextGraphLODPose& OutputPose);
-
-	// Returns whether or not we should use the new abstract skeleton runtime
-	UE_API bool UseAbstractSkeletonRuntime();
 }
 
 #undef UE_API

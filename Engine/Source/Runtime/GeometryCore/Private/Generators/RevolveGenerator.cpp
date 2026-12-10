@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Generators/RevolveGenerator.h"
 #include "Util/RevolveUtil.h"
@@ -161,7 +162,11 @@ FDynamicMesh3 FRevolvePlanarPathGenerator::GenerateMesh()
 	//double TotalRevolutionDegrees = RevolveDegrees;// (AlongAxisOffsetPerDegree == 0) ? ClampedRevolutionDegrees : RevolutionDegrees;
 	double TotalRevolutionDegrees = FMath::Clamp(RevolveDegrees, 0.1f, 360.0f);
 
-	double DegreesPerStep = TotalRevolutionDegrees / (double)Steps;
+	// A closed (full 360) sweep needs at least 3 steps: at 2, its two segments would share
+	// every rung edge, which is non-manifold. An open sweep works with 1 (two frames = one strip).
+	const int32 ClampedSteps = FMath::Max(Steps, (TotalRevolutionDegrees == 360) ? 3 : 1);
+
+	double DegreesPerStep = TotalRevolutionDegrees / (double)ClampedSteps;
 	double DegreesOffset = DegreeOffset;
 	if (bReverseDirection)
 	{
@@ -181,7 +186,7 @@ FDynamicMesh3 FRevolvePlanarPathGenerator::GenerateMesh()
 	bool bSweepCurveIsClosed = (TotalRevolutionDegrees == 360);
 
 	//CurveSweepOpOut.bSweepCurveIsClosed = bWeldFullRevolution && AlongAxisOffsetPerDegree == 0 && TotalRevolutionDegrees == 360;
-	int32 NumSweepFrames = bSweepCurveIsClosed ? Steps : Steps + 1; // If closed, last sweep frame is also first
+	int32 NumSweepFrames = bSweepCurveIsClosed ? ClampedSteps : ClampedSteps + 1; // If closed, last sweep frame is also first
 	SweepCurve.Reserve(NumSweepFrames);
 	RevolveUtil::GenerateSweepCurve(AxisOrigin, AxisDirection, DegreesOffset,
 		DegreesPerStep, 0.0, NumSweepFrames, SweepCurve);
@@ -350,7 +355,11 @@ FDynamicMesh3 FRevolvePlanarPolygonGenerator::GenerateMesh()
 	//double TotalRevolutionDegrees = RevolveDegrees;// (AlongAxisOffsetPerDegree == 0) ? ClampedRevolutionDegrees : RevolutionDegrees;
 	double TotalRevolutionDegrees = FMath::Clamp(RevolveDegrees, 0.1f, 360.0f);
 
-	double DegreesPerStep = TotalRevolutionDegrees / (double)Steps;
+	// A closed (full 360) sweep needs at least 3 steps: at 2, its two segments would share
+	// every rung edge, which is non-manifold. An open sweep works with 1 (two frames = one strip).
+	const int32 ClampedSteps = FMath::Max(Steps, (TotalRevolutionDegrees == 360) ? 3 : 1);
+
+	double DegreesPerStep = TotalRevolutionDegrees / (double)ClampedSteps;
 	double DegreesOffset = DegreeOffset;
 	if (bReverseDirection)
 	{
@@ -370,7 +379,7 @@ FDynamicMesh3 FRevolvePlanarPolygonGenerator::GenerateMesh()
 	bool bSweepCurveIsClosed = (TotalRevolutionDegrees == 360);
 
 	//CurveSweepOpOut.bSweepCurveIsClosed = bWeldFullRevolution && AlongAxisOffsetPerDegree == 0 && TotalRevolutionDegrees == 360;
-	int32 NumSweepFrames = bSweepCurveIsClosed ? Steps : Steps + 1; // If closed, last sweep frame is also first
+	int32 NumSweepFrames = bSweepCurveIsClosed ? ClampedSteps : ClampedSteps + 1; // If closed, last sweep frame is also first
 	SweepCurve.Reserve(NumSweepFrames);
 	RevolveUtil::GenerateSweepCurve(AxisOrigin, AxisDirection, DegreesOffset,
 		DegreesPerStep, 0.0, NumSweepFrames, SweepCurve);

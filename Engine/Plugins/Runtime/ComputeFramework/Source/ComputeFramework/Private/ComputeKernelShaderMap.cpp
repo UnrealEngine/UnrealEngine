@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ComputeFramework/ComputeKernelShader.h"
 
@@ -6,7 +7,9 @@
 #include "ComputeFramework/ComputeKernelDerivedDataVersion.h"
 #include "ComputeFramework/ComputeKernelShaderCompilationManager.h"
 #include "ComputeFramework/ComputeFramework.h"
+#include "DerivedDataCache.h"
 #include "DerivedDataCacheInterface.h"
+#include "DerivedDataRequestOwner.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/DiagnosticTable.h"
@@ -106,7 +109,7 @@ bool FComputeKernelShaderMapId::operator==(const FComputeKernelShaderMapId& InRe
 }
 
 #if WITH_EDITOR
-void FComputeKernelShaderMapId::AppendKeyString(FString& OutKeyString) const
+void FComputeKernelShaderMapId::AppendKeyString(EShaderPlatform InShaderPlatform, FString& OutKeyString) const
 {
 	OutKeyString.Appendf(TEXT("%llX"), ShaderCodeHash);
 	OutKeyString.AppendChar('_');
@@ -122,7 +125,7 @@ void FComputeKernelShaderMapId::AppendKeyString(FString& OutKeyString) const
 	LayoutParams.AppendKeyString(OutKeyString);
 
 	// Add the inputs for any shaders that are stored inline in the shader map
-	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, OutKeyString);
+	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, InShaderPlatform, OutKeyString);
 }
 
 /**
@@ -230,14 +233,22 @@ TRefCountPtr<FComputeKernelShaderMap> FComputeKernelShaderMap::FindId(const FCom
 
 #if WITH_EDITOR
 
-/** Creates a string key for the derived data cache given a shader map id. */
-static FString GetComputeKernelShaderMapKeyString(const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
+/** Creates a derived data cache key for the given compute-kernel shader map id and platform. */
+static UE::DerivedData::FCacheKey GetComputeKernelShaderMapKey(const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform)
 {
 	const FName Format = LegacyShaderPlatformToShaderFormat(InPlatform);
-	FString ShaderMapKeyString = Format.ToString() + TEXT("_") + FString(FString::FromInt(GetTargetPlatformManagerRef().ShaderFormatVersion(Format))) + TEXT("_");
-	ShaderMapAppendKeyString(InPlatform, ShaderMapKeyString);
-	InShaderMapId.AppendKeyString(ShaderMapKeyString);
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("CKERSM"), COMPUTEKERNEL_DERIVEDDATA_VER, *ShaderMapKeyString);
+
+	TStringBuilder<512> KeyBuilder;
+	Format.AppendString(KeyBuilder);
+	KeyBuilder << TEXT("_") << COMPUTEKERNEL_DERIVEDDATA_VER << TEXT("_") << GetTargetPlatformManagerRef().ShaderFormatVersion(Format) << TEXT("_");
+
+	FString CoreShaderMapKey;
+	ShaderMapAppendKeyString(InPlatform, CoreShaderMapKey);
+	InShaderMapId.AppendKeyString(InPlatform, CoreShaderMapKey);
+	KeyBuilder << CoreShaderMapKey;
+
+	static UE::DerivedData::FCacheBucket Bucket(UTF8TEXTVIEW("ComputeKernel"));
+	return { Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(KeyBuilder.ToView()))) };
 }
 
 void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResource* InKernel, const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform, TRefCountPtr<FComputeKernelShaderMap>& InOutShaderMap)
@@ -254,28 +265,40 @@ void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResou
 			SCOPE_SECONDS_COUNTER(ComputeKernelShaderDDCTime);
 			COOK_STAT(auto Timer = ComputeKernelShaderCookStats::UsageStats.TimeSyncWork());
 
-			TArray<uint8> CachedData;
-			const FString DataKey = GetComputeKernelShaderMapKeyString(InShaderMapId, InPlatform);
+			using namespace UE::DerivedData;
+			const FCacheKey Key = GetComputeKernelShaderMapKey(InShaderMapId, InPlatform);
 
-			if (GetDerivedDataCacheRef().GetSynchronous(*DataKey, CachedData, InKernel->GetFriendlyName()))
+			FShaderCacheLoadContext LoadCtx;
+			FRequestOwner Owner(EPriority::Blocking);
+			GetCache().Get({{{InKernel->GetFriendlyName()}, Key}}, Owner, [&LoadCtx, &Timer](FCacheGetResponse&& Response)
 			{
-				COOK_STAT(Timer.AddHit(CachedData.Num()));
+				if (Response.Status == EStatus::Ok)
+				{
+					LoadCtx.ReadFromRecord(Response.Record);
+					COOK_STAT(Timer.AddHit(LoadCtx.GetSerializedSize()));
+				}
+				else
+				{
+					COOK_STAT(Timer.TrackCyclesOnly());
+				}
+			});
+			Owner.Wait();
+
+			if (LoadCtx.HasData())
+			{
 				InOutShaderMap = new FComputeKernelShaderMap();
-				FMemoryReader Ar(CachedData, true);
-
-				// Deserialize from the cached data
-				InOutShaderMap->Serialize(Ar);
-
-				checkSlow(InOutShaderMap->GetShaderMapId() == InShaderMapId);
-
-				// Register in the global map
-				InOutShaderMap->Register(InPlatform);
-			}
-			else
-			{
-				// We should be build the data later, and we can track that the resource was built there when we push it to the DDC.
-				COOK_STAT(Timer.TrackCyclesOnly());
-				InOutShaderMap = nullptr;
+				if (InOutShaderMap->Serialize(LoadCtx))
+				{
+					checkSlow(InOutShaderMap->GetShaderMapId() == InShaderMapId);
+					// The friendly name is not part of the (content-addressed) serialized value; restore it
+					// live from the requesting kernel so debug/logging output stays populated after a DDC load.
+					InOutShaderMap->FriendlyName = InKernel->GetFriendlyName();
+					InOutShaderMap->Register(InPlatform);
+				}
+				else
+				{
+					InOutShaderMap = nullptr;
+				}
 			}
 		}
 		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_DDCLoading,(float)ComputeKernelShaderDDCTime);
@@ -284,17 +307,19 @@ void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResou
 
 void FComputeKernelShaderMap::SaveToDerivedDataCache()
 {
+	using namespace UE::DerivedData;
+
 	COOK_STAT(auto Timer = ComputeKernelShaderCookStats::UsageStats.TimeSyncWork());
 
-	TArray<uint8> SaveData;
-	FMemoryWriter Ar(SaveData, true);
-	Serialize(Ar);
+	FShaderCacheSaveContext Ctx;
+	Serialize(Ctx);
+	check(!Ctx.GetMainArchive().IsError());
 
-	const FString DataKey = GetComputeKernelShaderMapKeyString(GetContent()->ShaderMapId, GetShaderPlatform());
-
-	GetDerivedDataCacheRef().Put(*DataKey, SaveData, GetFriendlyName());
-
-	COOK_STAT(Timer.AddMiss(SaveData.Num()));
+	const FCacheKey Key = GetComputeKernelShaderMapKey(GetContent()->ShaderMapId, GetShaderPlatform());
+	FRequestOwner Owner(EPriority::Normal);
+	GetCache().Put({{{GetFriendlyName()}, Ctx.BuildCacheRecord(Key)}}, Owner);
+	Owner.KeepAlive();
+	COOK_STAT(Timer.AddMiss(Ctx.GetSerializedSize()));
 }
 
 /**
@@ -340,9 +365,10 @@ void FComputeKernelShaderMap::Compile(
 	// Setup the compilation environment.
 	InKernel->SetupShaderCompilationEnvironment(InPlatform, *InCompilationEnvironment);
 
-	// Store the kernel name for debugging purposes.
+	// Store the kernel name for debugging purposes. This lives on the shader map (not the content-addressed
+	// shader map content) so that the owner-derived name never perturbs the deterministic DDC value.
+	FriendlyName = InKernel->GetFriendlyName();
 	FComputeKernelShaderMapContent* NewContent = new FComputeKernelShaderMapContent(InPlatform);
-	NewContent->FriendlyName = InKernel->GetFriendlyName();
 	NewContent->CompilationOutput = InComputeKernelCompilationOutput;
 	NewContent->ShaderMapId = InShaderMapId;
 	AssignContent(NewContent);
@@ -417,7 +443,7 @@ void FComputeKernelShaderMap::Compile(
 	{
 		TArray<int32> CurrentShaderMapId;
 		CurrentShaderMapId.Add(CompilingId);
-		GComputeKernelShaderCompilationManager.FinishCompilation(*NewContent->FriendlyName, CurrentShaderMapId);
+		GComputeKernelShaderCompilationManager.FinishCompilation(*FriendlyName, CurrentShaderMapId);
 	}
 }
 
@@ -431,7 +457,7 @@ FShader* FComputeKernelShaderMap::ProcessCompilationResultsForSingleJob(FShaderC
 
 	const FComputeKernelShaderType* ComputeKernelShaderType = CurrentJob.Key.ShaderType->GetComputeKernelShaderType();
 	check(ComputeKernelShaderType);
-	Shader = ComputeKernelShaderType->FinishCompileShader(InShaderMapHash, CurrentJob, GetContent()->FriendlyName);
+	Shader = ComputeKernelShaderType->FinishCompileShader(InShaderMapHash, CurrentJob, FriendlyName);
 	bCompiledSuccessfully = CurrentJob.bSucceeded;
 
 	FComputeKernelShader* ComputeKernelShader = static_cast<FComputeKernelShader*>(Shader);
@@ -568,7 +594,7 @@ void FComputeKernelShaderMap::Register(EShaderPlatform InShaderPlatform)
 		bRegistered = true;
 	}
 	FComputeKernelShaderMap* Existing = GIdToComputeKernelShaderMap[GetShaderPlatform()].FindRef(GetContent()->ShaderMapId);
-	checkf(Existing == nullptr || Existing == this, TEXT("ComputeKernel shader map collision for id %s"), *GetContent()->FriendlyName);
+	checkf(Existing == nullptr || Existing == this, TEXT("ComputeKernel shader map collision for id %s"), *FriendlyName);
 
 	GIdToComputeKernelShaderMap[GetShaderPlatform()].Add(GetContent()->ShaderMapId, this);
 }
@@ -627,13 +653,18 @@ FComputeKernelShaderMap::~FComputeKernelShaderMap()
 	check(!bRegistered);
 }
 
-bool FComputeKernelShaderMap::Serialize(FArchive& Ar)
+bool FComputeKernelShaderMap::Serialize(FShaderSerializeContext& Ctx)
 {
 	// Note: This is saved to the DDC, not into packages (except when cooked)
 	// Backwards compatibility therefore will not work based on the version of Ar
 	// Instead, just bump COMPUTEKERNEL_DERIVEDDATA_VER
-	FShaderSerializeContext Ctx(Ar);
 	return Super::Serialize(Ctx);
+}
+
+bool FComputeKernelShaderMap::Serialize(FArchive& Ar)
+{
+	FShaderSerializeContext Ctx(Ar);
+	return Serialize(Ctx);
 }
 
 #if WITH_EDITOR

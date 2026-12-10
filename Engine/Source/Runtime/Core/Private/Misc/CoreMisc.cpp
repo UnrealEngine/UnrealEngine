@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Core includes.
 #include "Misc/CoreMisc.h"
@@ -126,7 +127,7 @@ FDerivedDataCacheInterface* GetDerivedDataCache()
 {
 	static FDerivedDataCacheInterface* const* Cache;
 	static bool bInitialized = false;
-	if (!bInitialized)
+	if (!bInitialized && !IsEngineExitRequested())
 	{
 		if (!FPlatformProperties::RequiresCookedData())
 		{

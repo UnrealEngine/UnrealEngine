@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/VirtualTextureCollection.h"
 #include "EngineModule.h"
@@ -350,7 +351,7 @@ public:
 			PermutationVector.Set<FCopyCompressCS::FSourceTextureSelector>(true);
 			PermutationVector.Set<FCopyCompressCS::FDestSrgb>(ProducerDesc.bIsLayerSRGB[0]);
 			PermutationVector.Set<FCopyCompressCS::FCompressionFormatDim>(CompressionDim);
-			TShaderMapRef<FCopyCompressCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+			TShaderMapRef<FCopyCompressCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 			FCopyCompressCS::FParameters* Parameters = GraphBuilder.AllocParameters<FCopyCompressCS::FParameters>();
 			Parameters->TextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
@@ -1336,7 +1337,7 @@ static FAutoConsoleCommand GRecreateVirtualTextureCollections(
 	{
 		UE_LOGF(LogVirtualTextureCollection, Display, "Recreating all virtual texture collections");
 		
-		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			It->UpdateResource();
 		}
@@ -1352,7 +1353,7 @@ static FAutoConsoleCommand GDumpVirtualTextureCollections(
 		const FColor EmptyColor(32, 32, 32);
 		const FColor GridColor(64, 64, 64);
 			
-		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UVirtualTextureCollection* Collection = *It;
 			if (!Collection->GetResource())

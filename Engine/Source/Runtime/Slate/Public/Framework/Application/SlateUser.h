@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -152,6 +153,7 @@ SLATE_SCOPE:
 	SLATE_API void LockCursor(const TSharedRef<SWidget>& Widget);
 	SLATE_API void UnlockCursor();
 	SLATE_API void UpdateCursor();
+	SLATE_API bool IsCursorLocked() const;
 	SLATE_API void ProcessCursorReply(const FCursorReply& CursorReply);
 	void RequestCursorQuery() { bQueryCursorRequested = true; }
 	SLATE_API void QueryCursor();

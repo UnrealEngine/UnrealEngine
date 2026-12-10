@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,7 @@
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/WeakFieldPtr.h"
 #include "Async/Mutex.h"
+#include "Templates/UniquePtr.h"
 
 #if WITH_PYTHON
 
@@ -32,16 +34,18 @@ struct FReportPythonGenerationIssue_Private
 };
 
 #define REPORT_PYTHON_GENERATION_ISSUE(Verbosity, Format, ...)	\
-	UE_LOG(LogPython, Verbosity, Format, ##__VA_ARGS__);		\
+	UE_LOGF(LogPython, Verbosity, Format, ##__VA_ARGS__);		\
 	FReportPythonGenerationIssue_Private::ConditionalBreak(ELogVerbosity::Verbosity);
 
 namespace PyGenUtil
 {
 	extern const FName ScriptNameMetaDataKey;
 	extern const FName ScriptNoExportMetaDataKey;
+	extern const FName PythonCallableMetaDataKey;
 	extern const FName ScriptMethodMetaDataKey;
 	extern const FName ScriptMethodSelfReturnMetaDataKey;
 	extern const FName ScriptMethodMutableMetaDataKey;
+	extern const FName ScriptMethodNotifyOwnerMetaDataKey;
 	extern const FName ScriptOperatorMetaDataKey;
 	extern const FName ScriptConstantMetaDataKey;
 	extern const FName ScriptConstantHostMetaDataKey;
@@ -49,6 +53,9 @@ namespace PyGenUtil
 	extern const FName ScriptDefaultBreakMetaDataKey;
 	extern const FName BlueprintTypeMetaDataKey;
 	extern const FName NotBlueprintTypeMetaDataKey;
+	extern const FName PythonTypeMetaDataKey;
+	extern const FName PythonReadOnlyMetaDataKey;
+	extern const FName PythonReadWriteMetaDataKey;
 	extern const FName BlueprintSpawnableComponentMetaDataKey;
 	extern const FName BlueprintGetterMetaDataKey;
 	extern const FName BlueprintSetterMetaDataKey;
@@ -244,6 +251,18 @@ namespace PyGenUtil
 		TArray<FPyMethodWithClosureDef> PyMethods;
 	};
 
+	/** Methods replaced by a rebuild, kept while Python still uses them */
+	struct FRetiredGeneratedWrappedMethods
+	{
+		explicit FRetiredGeneratedWrappedMethods(FGeneratedWrappedMethods&& InMethods);
+
+		/** Whether Python no longer uses Methods, so they can be freed */
+		bool IsUnreferenced() const;
+
+		/** The retired methods, with their functions cleared so a held one raises when called */
+		FGeneratedWrappedMethods Methods;
+	};
+
 	/** Stores the data needed by a runtime generated Python method that is dynamically created and registered post-finalize of its owner type (for hoisting util functions onto structs) */
 	struct FGeneratedWrappedDynamicMethod : public FGeneratedWrappedMethod
 	{
@@ -258,6 +277,9 @@ namespace PyGenUtil
 
 		/** The 'self' return information (this value overwrites the instance that calls the method) */
 		FGeneratedWrappedMethodParameter SelfReturn;
+
+		/** True if the 'self' return value should be applied inside pre/post change notifications for the object that owns the instance (ScriptMethodNotifyOwner, only valid for mutable methods) */
+		bool bNotifyOwner = false;
 	};
 
 	/** Stores the data needed by a runtime generated Python method that is dynamically created and registered post-finalize of its owner struct type (for hoisting util functions onto other types) */
@@ -544,11 +566,35 @@ namespace PyGenUtil
 		/** Called to ready the generated get/sets with Python */
 		void Finalize();
 
+		/** Holds each descriptor of these get/sets found in the type's dict */
+		void HoldPyGetSetDescrs(PyTypeObject& InPyType);
+
+		/** Removes these get/sets from the type's dict */
+		void RemoveFromPyType(PyTypeObject& InPyType) const;
+
 		/** Array of get/sets from the wrapped type */
 		TArray<FGeneratedWrappedGetSet> TypeGetSets;
 
 		/** The Python get/sets that were generated from TypeGetSets (in Finalize) */
 		TArray<PyGetSetDef> PyGetSets;
+
+		/** Held descriptors pointing into PyGetSets, only for rebuildable types */
+		TArray<PyObject*> PyGetSetDescrs;
+	};
+
+	/** Get/sets replaced by a rebuild, kept while Python still uses them */
+	struct FRetiredGeneratedWrappedGetSets
+	{
+		explicit FRetiredGeneratedWrappedGetSets(FGeneratedWrappedGetSets&& InGetSets);
+
+		/** Releases each descriptor that only we still hold */
+		void ReleaseUnreferencedDescrs();
+
+		/** Whether no held descriptor is left, so GetSets can be freed */
+		bool IsUnreferenced() const;
+
+		/** The retired get/sets, with their properties cleared so a held one raises when used */
+		FGeneratedWrappedGetSets GetSets;
 	};
 
 	/** Stores the data needed by a runtime generated Python constant */
@@ -590,6 +636,18 @@ namespace PyGenUtil
 
 		/** The Python constants that were generated from TypeConstants (in Finalize) */
 		TArray<FPyConstantDef> PyConstants;
+	};
+
+	/** Constants replaced by a rebuild, kept while Python still uses them */
+	struct FRetiredGeneratedWrappedConstants
+	{
+		explicit FRetiredGeneratedWrappedConstants(FGeneratedWrappedConstants&& InConstants);
+
+		/** Whether Python no longer uses Constants, so they can be freed */
+		bool IsUnreferenced() const;
+
+		/** The retired constants, with their functions cleared so a held one raises when read */
+		FGeneratedWrappedConstants Constants;
 	};
 
 	/** Stores the data needed by a runtime generated Python constant that is dynamically created and registered post-finalize of its owner type (for hoisting constant functions onto other types) */
@@ -704,7 +762,7 @@ namespace PyGenUtil
 			PyType = { PyVarObject_HEAD_INIT(nullptr, 0) };
 		}
 
-		virtual ~FGeneratedWrappedType() = default;
+		virtual ~FGeneratedWrappedType();
 
 		FGeneratedWrappedType(FGeneratedWrappedType&&) = delete;
 		FGeneratedWrappedType(const FGeneratedWrappedType&) = delete;
@@ -723,11 +781,20 @@ namespace PyGenUtil
 		/** Internal version of Finalize, called after readying the type with Python */
 		virtual void Finalize_PostReady();
 
+		/** Internal version of Finalize, called only when re-finalizing a type that PyType_Ready has already processed */
+		virtual void Finalize_RebuildDescriptors();
+
 		/** Internal version of Reset, called to remove data added to the Python type */
 		virtual void Reset_CleansePyType();
 
 		/** Internal version of Reset, called to reset the data on this type */
 		virtual void Reset_CleanseSelf();
+
+		/** Frees the retired members Python no longer uses */
+		virtual void FreeUnreferencedRetiredMembers() {}
+
+		/** Adds this type to, or removes it from, the list of types holding retired members */
+		void SetHasRetiredMembers(const bool bInHasRetiredMembers);
 
 		/** The name of the type */
 		FUTF8Buffer TypeName;
@@ -743,6 +810,9 @@ namespace PyGenUtil
 
 		/** What is the current finalization state of this generated type? */
 		EFinalizedState FinalizedState = EFinalizedState::Initial;
+
+		/** True while this type holds retired members */
+		bool bHasRetiredMembers = false;
 
 		/* Per-object lock used during the construction phase */
 		struct FDebuggableMutex
@@ -795,6 +865,24 @@ namespace PyGenUtil
 		/** Internal version of Finalize, called before readying the type with Python */
 		virtual void Finalize_PreReady() override;
 
+		/** Internal version of Finalize, called after readying the type with Python */
+		virtual void Finalize_PostReady() override;
+
+		/** Internal version of Reset, called to remove data added to the Python type */
+		virtual void Reset_CleansePyType() override;
+
+		/** Internal version of Reset, called to reset the data on this type */
+		virtual void Reset_CleanseSelf() override;
+
+		/** Internal version of Finalize, called only when re-finalizing a type that PyType_Ready has already processed */
+		virtual void Finalize_RebuildDescriptors() override;
+
+		/** Frees the retired get/sets Python no longer uses */
+		virtual void FreeUnreferencedRetiredMembers() override;
+
+		/** Get/sets replaced by a rebuild, kept alive for Python */
+		TArray<FRetiredGeneratedWrappedGetSets> RetiredGetSets;
+
 		/** Get/sets associated with this type */
 		FGeneratedWrappedGetSets GetSets;
 
@@ -820,6 +908,32 @@ namespace PyGenUtil
 		/** Internal version of Finalize, called after readying the type with Python */
 		virtual void Finalize_PostReady() override;
 
+		/** Internal version of Reset, called to remove data added to the Python type */
+		virtual void Reset_CleansePyType() override;
+
+		/** Internal version of Reset, called to reset the data on this type */
+		virtual void Reset_CleanseSelf() override;
+
+		/** Internal version of Finalize, called only when re-finalizing a type that PyType_Ready has already processed */
+		virtual void Finalize_RebuildDescriptors() override;
+
+		/** Members replaced by a rebuild. Python objects may hold raw pointers into these, so they have to outlive it */
+		struct FRetiredMembers
+		{
+			/** Frees the retired sets Python no longer uses, returns whether any are left */
+			bool FreeUnreferenced();
+
+			TArray<FRetiredGeneratedWrappedMethods> Methods;
+			TArray<FRetiredGeneratedWrappedGetSets> GetSets;
+			TArray<FRetiredGeneratedWrappedConstants> Constants;
+		};
+
+		/** Allocates RetiredMembers on first use */
+		FRetiredMembers& GetOrCreateRetiredMembers();
+
+		/** Frees the retired sets Python no longer uses, and RetiredMembers once empty */
+		virtual void FreeUnreferencedRetiredMembers() override;
+
 		/** Methods associated with this type */
 		FGeneratedWrappedMethods Methods;
 
@@ -828,6 +942,9 @@ namespace PyGenUtil
 
 		/** Constants associated with this type */
 		FGeneratedWrappedConstants Constants;
+
+		/** Null until something is retired, as the vast majority of types are never rebuilt */
+		TUniquePtr<FRetiredMembers> RetiredMembers;
 
 		/** The doc string data for the properties associated with this type */
 		TArray<FGeneratedWrappedPropertyDoc> PropertyDocs;
@@ -839,12 +956,6 @@ namespace PyGenUtil
 	/** Stores the data needed by a runtime generated Python enum entry */
 	struct FGeneratedWrappedEnumEntry
 	{
-		FGeneratedWrappedEnumEntry() = default;
-		FGeneratedWrappedEnumEntry(FGeneratedWrappedEnumEntry&&) = delete;
-		FGeneratedWrappedEnumEntry(const FGeneratedWrappedEnumEntry&) = default;
-		FGeneratedWrappedEnumEntry& operator=(FGeneratedWrappedEnumEntry&&) = delete;
-		FGeneratedWrappedEnumEntry& operator=(const FGeneratedWrappedEnumEntry&) = default;
-
 		/** Array of deprecated aliases for this enum entry, if any */
 		TArray<FUTF8Buffer> EntryDeprecatedAliases;
 
@@ -1084,11 +1195,14 @@ namespace PyGenUtil
 	/** Invoke a Python callable from an Unreal function thunk (ie, DEFINE_FUNCTION), ensuring that the calling convention is correct for both native and script function callers */
 	bool InvokePythonCallableFromUnrealFunctionThunk(FPyObjectPtr InSelf, PyObject* InCallable, const UFunction* InFunc, UObject* Context, FFrame& Stack, RESULT_DECL);
 
+	/** Validate that the given property can be accessed if it has been deprecated (emitting the deprecation warning, which may be raised as an exception; will set an error state on failure) */
+	bool ValidatePropertyDeprecation(const UStruct* InStruct, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const TCHAR* InErrorCtxt);
+
 	/** Get the current value of the given property from the given struct */
 	PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt);
 
 	/** Set the current value of the given property from the given struct */
-	int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstContainers);
+	int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstContainers, const UObject* InOwnerObject);
 
 	/** Build a Python doc string for the given function and arguments list */
 	FString BuildFunctionDocString(const UFunction* InFunc, const FString& InFuncPythonName, const TArray<FGeneratedWrappedMethodParameter>& InInputParams, const TArray<FGeneratedWrappedMethodParameter>& InOutputParams, const bool* InStaticOverride = nullptr);
@@ -1096,11 +1210,29 @@ namespace PyGenUtil
 	/** Is the given class generated by Blueprints? */
 	bool IsBlueprintGeneratedClass(const UClass* InClass);
 
+	/** Is the given class the incomplete SkeletonGeneratedClass? */
+	bool IsBlueprintSkeletonClass(const UClass* InClass);
+
+	/** Is the given class a map's level-script class? */
+	bool IsBlueprintLevelScriptClass(const UClass* InClass);
+
+	/** Should the given Blueprint generated class be wrapped for Python? */
+	bool ShouldWrapBlueprintClass(const UClass* InClass);
+
 	/** Is the given struct generated by Blueprints? */
 	bool IsBlueprintGeneratedStruct(const UScriptStruct* InStruct);
 
+	/** Should the given Blueprint generated struct be wrapped for Python? (a User Defined Struct that is mid-edit or failed to compile is not) */
+	bool ShouldWrapBlueprintStruct(const UScriptStruct* InStruct);
+
 	/** Is the given enum generated by Blueprints? */
 	bool IsBlueprintGeneratedEnum(const UEnum* InEnum);
+
+	/** Is the given property, parameter or function authored in a Blueprint? */
+	bool IsBlueprintAuthoredField(const FFieldVariant& InField);
+
+	/** Is the given delegate used as a multicast delegate? */
+	bool IsMulticastDelegate(const UFunction* InDelegateSignature);
 
 	/** Is the given class marked as deprecated? */
 	bool IsDeprecatedClass(const UClass* InClass, FString* OutDeprecationMessage = nullptr);
@@ -1129,6 +1261,35 @@ namespace PyGenUtil
 	/** Should the given property be exported to Python? */
 	bool ShouldExportProperty(const FProperty* InProp);
 
+	/** Is the given property tagged with PythonReadOnly or PythonReadWrite meta-data (the Python equivalent of BlueprintReadOnly/BlueprintReadWrite), regardless of whether the tags are valid? */
+	bool HasPythonPropertyMetaData(const FProperty* InProp);
+
+	/**
+	 * Check that the PythonReadOnly/PythonReadWrite meta-data on the given property is valid. A property without them is always valid.
+	 * They are only valid on a property with none of the editor/Blueprint flags (CPF_Edit, CPF_BlueprintVisible, CPF_BlueprintAssignable) and no ScriptNoExport, and only one of them can be used.
+	 * @param OutError If given, filled with the reason when the meta-data isn't valid.
+	 */
+	bool ValidatePythonPropertyMetaData(const FProperty* InProp, FString* OutError = nullptr);
+
+	/**
+	 * Is the given property exposed to Python only by valid PythonReadOnly/PythonReadWrite meta-data, so that the flag-based property access checks (which require the editor/Blueprint flags) don't apply to it?
+	 * Such a property is exported as a script property, like one with CPF_BlueprintVisible, so this never grants access to a property that isn't exported.
+	 * Invalid meta-data (see ValidatePythonPropertyMetaData) is ignored.
+	 */
+	bool IsPythonMetaDataOnlyProperty(const FProperty* InProp);
+
+	/**
+	 * Is the given property read-only from Python, given that IsPythonMetaDataOnlyProperty is true for it?
+	 * PythonReadOnly behaves like VisibleAnywhere, so it is read-only wherever InReadOnlyFlags includes CPF_EditConst.
+	 */
+	bool IsPythonMetaDataReadOnlyProperty(const FProperty* InProp, uint64 InReadOnlyFlags);
+
+	/**
+	 * Is the given property read-only from Python?
+	 * A property exposed only by PythonReadOnly behaves like VisibleAnywhere (so is read-only wherever InReadOnlyFlags includes CPF_EditConst), and any other property is read-only if it has any of InReadOnlyFlags.
+	 */
+	bool IsPythonReadOnlyProperty(const FProperty* InProp, uint64 InReadOnlyFlags);
+
 	/** Should the given property be exported to Python as editor-only data? */
 	bool ShouldExportEditorOnlyProperty(const FProperty* InProp);
 
@@ -1137,6 +1298,9 @@ namespace PyGenUtil
 
 	/** Check that the given name will be valid for Python */
 	bool IsValidName(FStringView InName, FText* OutError = nullptr);
+
+	/** Replace the characters a Blueprint allows in an authored name but Python cannot use, returning false if the name was left untouched */
+	bool SanitizeBlueprintAuthoredName(FString& InOutName);
 
 	/** Given a CamelCase name, convert it to snake_case */
 	FString PythonizeName(FStringView InName, const EPythonizeNameCase InNameCase);
@@ -1240,11 +1404,49 @@ namespace PyGenUtil
 	/** Get the Python name of the given property */
 	FString GetPropertyPythonName(const FProperty* InProp);
 
+	/** Get the Python name of the given function parameter */
+	FString GetParameterPythonName(const FProperty* InParam);
+
 	/** Get the deprecated Python names of the given property */
 	TArray<TTuple<FSoftObjectPath, FString>> GetDeprecatedPropertyPythonNames(const FProperty* InProp);
 
 	/** Get the Python name of the given property */
 	FString GetPropertyTypePythonName(const FProperty* InProp, const bool InIncludeUnrealNamespace = false, const bool InIsForDocString = true, const EPythonizeFlags PythonizeFlags = EPythonizeFlags::None);
+
+	/**
+	 * Return the Python `type` object that the given UPROPERTY surfaces as in Python.
+	 *
+	 * Type-level counterpart of GetPropertyTypePythonName -- yields the actual type
+	 * object instead of its printable name. Distinct from
+	 * PyConversion::PythonizeProperty_Direct, which is instance-level and collapses
+	 * null UObject pointers to NoneType and empty containers to unreal.Array, losing
+	 * the per-class / per-element-type fidelity needed for type-keyed dispatch.
+	 *
+	 * Behavior by property kind:
+	 *   FBoolProperty                              -> PyBool_Type
+	 *   Int variants (Int8/16/32/64, UInt16/32/64) -> PyLong_Type
+	 *   FByteProperty                              -> wrapped Enum type (if enum-backed) or PyLong_Type
+	 *   FFloatProperty / FDoubleProperty           -> PyFloat_Type
+	 *   FStrProperty                               -> PyUnicode_Type
+	 *   FNameProperty                              -> PyWrapperNameType (unreal.Name)
+	 *   FTextProperty                              -> PyWrapperTextType (unreal.Text)
+	 *   FEnumProperty                              -> wrapped Enum type
+	 *   FObjectProperty / FWeak / FLazy / FSoftObj -> wrapped PropertyClass type
+	 *   FClassProperty / FSoftClassProperty        -> wrapped UClass type (unreal.Class)
+	 *   FInterfaceProperty                         -> wrapped InterfaceClass type
+	 *   FStructProperty                            -> wrapped UScriptStruct type
+	 *   FDelegateProperty / FMulticastDelegate     -> wrapped delegate signature type
+	 *   FArrayProperty                             -> list[Inner]   (types.GenericAlias)
+	 *   FSetProperty                               -> set[Element]  (types.GenericAlias)
+	 *   FOptionalProperty                          -> Inner | None  (types.UnionType)
+	 *   FMapProperty                               -> dict[Key, Val] (types.GenericAlias)
+	 *
+	 * Unsupported: FFieldPathProperty -> raises TypeError.
+	 *
+	 * Returns a new reference. Returns nullptr (with a Python error set via PyErr_*)
+	 * if the property type is unsupported or any sub-resolution fails.
+	 */
+	PyObject* GetPythonTypeForProperty(const FProperty* Prop);
 
 	/** Get the Python type of the given property */
 	FString GetPropertyPythonType(const FProperty* InProp);
@@ -1261,6 +1463,9 @@ namespace PyGenUtil
 
 	/** Get the tooltip for the given enum entry */
 	FString GetEnumEntryTooltip(const UEnum* InEnum, const int64 InEntryIndex);
+
+	/** Frees the retired members Python no longer uses, for every generated type */
+	void FreeUnreferencedRetiredMembers();
 
 	/** Get the doc string for the C++ or asset source information of the given type */
 	FString BuildSourceInformationDocString(const UField* InOwnerType);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
@@ -520,10 +521,10 @@ void FMovieSceneEntitySystemRunner::FlushOutstanding(double BudgetMs, UE::MovieS
 		return;
 	}
 
-	// Fire PreFlush before any phases run, allowing systems to perform
-	// work that must happen outside the ECS pipeline (e.g. rebuilding
-	// caches that require re-entrant evaluation).
+	// Kept for listeners bound before PreFlush was deprecated.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Linker->Events.PreFlush.Broadcast(Linker);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	SCOPE_CYCLE_COUNTER(MovieSceneEval_RunnerFlush);
 

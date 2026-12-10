@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -70,6 +71,8 @@ public:
 
 	HTTP_API void SetStatus(EHttpRequestStatus::Type InCompletionStatus);
 	HTTP_API void SetFailureReason(EHttpFailureReason InFailureReason);
+
+	HTTP_API void BuildErrorResponse();
 
 protected:
 	/**

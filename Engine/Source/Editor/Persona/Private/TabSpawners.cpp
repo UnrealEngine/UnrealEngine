@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TabSpawners.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -20,6 +21,7 @@
 #include "SAnimAttributeView.h"
 #include "SAnimationSequenceBrowser.h"
 #include "SAnimationEditorViewport.h"
+#include "Preferences/PersonaOptions.h"
 #include "SPoseWatchManager.h"
 #include "SRetargetSources.h"
 #include "SKismetInspector.h"
@@ -97,6 +99,8 @@ const FName FPersonaModes::AnimBlueprintEditMode( "GraphName" );
 
 FPersonaModeSharedData::FPersonaModeSharedData()
 	: OrthoZoom(1.0f)
+	, FOVAngle(FViewportConfigOptions().ViewFOV)
+	, NearClipPlane(-1.0f)
 	, bCameraLock(true)
 	, CameraFollowMode(EAnimationViewportCameraFollowMode::None)
 	, CameraFollowBoneName(NAME_None)
@@ -116,6 +120,12 @@ void FPersonaModeSharedData::Save(const TSharedRef<FAnimationViewportClient>& In
 	ViewRotation = InFromViewport->GetViewRotation();
 	LookAtLocation = InFromViewport->GetLookAtLocation();
 	OrthoZoom = InFromViewport->GetOrthoZoom();
+	FOVAngle = InFromViewport->FOVAngle;
+
+	// Negative when following the global near clip plane
+	const float EffectiveNearClipPlane = InFromViewport->GetNearClipPlane();
+	NearClipPlane = FMath::IsNearlyEqual(EffectiveNearClipPlane, GNearClippingPlane) ? -1.0f : EffectiveNearClipPlane;
+
 	bCameraLock = InFromViewport->IsCameraLocked();
 	CameraFollowMode = InFromViewport->GetCameraFollowMode();
 	CameraFollowBoneName = InFromViewport->GetCameraFollowBoneName();
@@ -136,6 +146,11 @@ void FPersonaModeSharedData::Restore(const TSharedRef<FAnimationViewportClient>&
 	InToViewport->SetShowBounds(bShowBound);
 	InToViewport->SetLocalAxesMode((ELocalAxesMode::Type)LocalAxesMode);
 	InToViewport->SetOrthoZoom(OrthoZoom);
+
+	// Not through the virtual setters: restoring in-session state must not save the config
+	InToViewport->FOVAngle = FOVAngle;
+	InToViewport->ViewFOV = FOVAngle;
+	InToViewport->OverrideNearClipPlane(NearClipPlane);
 
 	const TSharedRef<FAnimationEditorPreviewScene> AnimationEditorPreviewScene =
 		StaticCastSharedRef<FAnimationEditorPreviewScene>(InToViewport->GetPreviewScene());
@@ -276,7 +291,8 @@ static FName ViewportInstanceToTabName(int32 InViewportIndex)
 
 static FName MakeViewportContextName(FName InContext, int32 InViewportIndex)
 {
-	return *FString::Printf(TEXT("%s%d"), *InContext.ToString(), InViewportIndex);
+	const FString ContextString = (InContext == NAME_None) ? TEXT("PersonaViewport") : InContext.ToString();
+	return *FString::Printf(TEXT("%s%d"), *ContextString, InViewportIndex);
 }
 
 FPreviewViewportSummoner::FPreviewViewportSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const FPersonaViewportArgs& InArgs, int32 InViewportIndex)

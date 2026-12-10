@@ -1,7 +1,9 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import os
 import unreal
+from pathlib import Path
 
 #-------------------------------------------------------------------------------
 class Prompt(object):
@@ -40,19 +42,10 @@ class Prompt(object):
         context.UE_PROJECT = project_name
         context.UE_BRANCH_FULL = branch_full
 
-    def _get_git_branch(self, context):
-        from pathlib import Path
-        for git_root in (Path(os.getcwd()) / "x").parents:
-            if (git_root / ".git").is_dir():
-                break
-        else:
-            context.UE_BRANCH = "NoBranch"
-            context.UE_PROJECT = "NoProject"
-            return
-
-        context.UE_BRANCH = git_root.stem
+    def _get_git_branch_dir(self, context, git_dir):
+        context.UE_BRANCH = git_dir.parent.stem
         context.UE_PROJECT = "nobranch"
-        with (git_root / ".git/HEAD").open("rt") as file:
+        with (git_dir / "HEAD").open("rt") as file:
             for line in file.readlines():
                 line = line.strip()
                 if line.startswith("ref: "):
@@ -60,3 +53,26 @@ class Prompt(object):
                 else:
                     context.UE_PROJECT = line[:6]
                 break
+
+    def _get_git_branch_file(self, context, git_file):
+        with git_file.open("rt") as file:
+            for line in file:
+                line = line.strip()
+                if line.startswith("gitdir:"):
+                    line = line[7:].strip()
+                    self._get_git_branch_dir(context, Path(line))
+                    break
+            else:
+                return
+        context.UE_BRANCH = git_file.parent.stem
+
+    def _get_git_branch(self, context):
+        for git_root in (Path(os.getcwd()) / "x").parents:
+            candidate = git_root / ".git"
+            if candidate.is_dir():
+                return self._get_git_branch_dir(context, candidate)
+            if candidate.is_file():
+                return self._get_git_branch_file(context, candidate)
+
+        context.UE_BRANCH = "NoBranch"
+        context.UE_PROJECT = "NoProject"

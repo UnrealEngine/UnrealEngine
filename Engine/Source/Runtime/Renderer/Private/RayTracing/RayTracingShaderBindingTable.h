@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,36 +52,40 @@ public:
 	 */
 	RENDERER_API uint32 GetRecordIndex(ERayTracingShaderBindingLayer Layer, uint32 SegmentIndex) const;
 	RENDERER_API int32 GetSegmentCount() const;
-	RENDERER_API int32 GetUniqueId() const;
 	bool HasLayer(ERayTracingShaderBindingLayer Layer) const { return EnumHasAnyFlags(ERayTracingShaderBindingLayerMask(1 << (uint32)Layer), AllocatedLayers); }
 
 private:
 
-	void InitStatic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InRecordsPerLayer, uint32 InNumRecords, const FRHIRayTracingGeometry* InGeometry, const FRayTracingCachedMeshCommandFlags& InFlags)
+	void InitStatic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InNumRecords, uint32 InNumSegments, uint32 InNumRecordsPerSegment, const FRHIRayTracingGeometry* InGeometry, const FRayTracingCachedMeshCommandFlags& InFlags)
 	{
 		check(InAllocatedLayers != ERayTracingShaderBindingLayerMask::None);
+		check(InNumRecords == InNumSegments * InNumRecordsPerSegment * FMath::CountBits((uint32)InAllocatedLayers));
 		AllocatedLayers = InAllocatedLayers;
 		BaseRecordIndex = InBaseRecordIndex;
-		RecordsPerLayer = InRecordsPerLayer;
 		NumRecords = InNumRecords;
+		NumSegments = InNumSegments;
+		NumRecordsPerSegment = InNumRecordsPerSegment;
 		Geometry = InGeometry;
 		Flags = InFlags;
 	}
 
-	void InitDynamic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InRecordsPerLayer, uint32 InNumRecords)
+	void InitDynamic(ERayTracingShaderBindingLayerMask InAllocatedLayers, uint32 InBaseRecordIndex, uint32 InNumRecords, uint32 InNumSegments, uint32 InNumRecordsPerSegment)
 	{
 		check(InAllocatedLayers != ERayTracingShaderBindingLayerMask::None);
+		check(InNumRecords == InNumSegments * InNumRecordsPerSegment * FMath::CountBits((uint32)InAllocatedLayers));
 		AllocatedLayers = InAllocatedLayers;
 		BaseRecordIndex = InBaseRecordIndex;
-		RecordsPerLayer = InRecordsPerLayer;
 		NumRecords = InNumRecords;
+		NumSegments = InNumSegments;
+		NumRecordsPerSegment = InNumRecordsPerSegment;
 	}
 
 	friend class FRayTracingShaderBindingTable;
 
 	uint32 BaseRecordIndex = 0;
-	uint32 RecordsPerLayer = 0;
 	uint32 NumRecords = 0;
+	uint32 NumSegments = 0;
+	uint32 NumRecordsPerSegment = 0;
 	ERayTracingShaderBindingLayerMask AllocatedLayers;
 
 	// Store the original geometry and flags in the allocation object so it can be used to build the lookup key again used for deduplication
@@ -121,7 +126,7 @@ public:
 	}
 		
 	FRHIShaderBindingTable* GetPersistentSBT(FRayTracingPersistentShaderBindingTableID PersistentSBTID) { return PersistentSBTs[PersistentSBTID].ShaderBindingTable; }
-	FRDGBufferRef GetPersistentInlineBindingDataBuffer(FRDGBuilder& GraphBuilder, FRayTracingPersistentShaderBindingTableID PersistentSBTID) { return GraphBuilder.RegisterExternalBuffer(PersistentSBTs[PersistentSBTID].InlineBindingDataPooledBuffer); }
+	FRDGBufferRef GetPersistentInlineBindingDataBuffer(FRDGBuilder& GraphBuilder, FRayTracingPersistentShaderBindingTableID PersistentSBTID) const { return GraphBuilder.RegisterExternalBuffer(PersistentSBTs[PersistentSBTID].InlineBindingDataPooledBuffer); }
 
 	FRHIShaderResourceView* GetPersistentInlineBindingDataBufferSRV(FRayTracingPersistentShaderBindingTableID PersistentSBTID) const
 	{ 
@@ -165,9 +170,10 @@ public:
 	}
 	
 	/**
-	 * Allocate or share static allocation range - sharing can happen if geometry and cached RT MDC flags are the same (will result in exactly the same binding data written in the SBT)
+	 * Allocate or share static allocation range - sharing only happens if geometry, cached RT MDC flags and the complete cached mesh commands match
+	 * (will result in exactly the same binding data written in the SBT). The cached command hash in Flags is only used to speed up the lookup.
 	 */
-	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags);
+	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags, TConstArrayView<FRayTracingMeshCommand> MeshCommands);
 	RENDERER_API void FreeStaticRange(FRayTracingSBTAllocation* Allocation);
 	 
 	/**
@@ -271,8 +277,11 @@ private:
 	
 	struct FRefCountedAllocation
 	{
-		FRayTracingSBTAllocation* Allocation;
+		FRayTracingSBTAllocation* Allocation = nullptr;
 		uint32 RefCount = 0;
+
+		// Owned copy of the commands of the first owner, used to confirm a key match.
+		TArray<FRayTracingMeshCommand> MeshCommands;
 	};
 
 	struct FPersistentSBTData
@@ -302,7 +311,7 @@ private:
 	FCriticalSection StaticAllocationCS;								 //< Critical section used to access all static allocation data
 	bool bStaticAllocationsLocked = false;								 //< Static allocations are not allowed when this bool is set (used for validation)
 	FSpanAllocator StaticRangeAllocator;								 //< Range allocator to find free static record ranges
-	TMap<FAllocationKey, FRefCountedAllocation> TrackedAllocationMap;	 //< All static allocation with refcount tracking
+	TMultiMap<FAllocationKey, FRefCountedAllocation> TrackedAllocationMap;  //< All static allocation with refcount tracking (multimap because cached command hashes can collide)
 	
 	TIndirectArray<FRayTracingSBTAllocation> DynamicAllocationPool;      //< Dynamic allocation pool (for faster allocations)
 	uint32 NumUsedDynamicAllocations = 0;                                //< Number of dynamic allocations currently used

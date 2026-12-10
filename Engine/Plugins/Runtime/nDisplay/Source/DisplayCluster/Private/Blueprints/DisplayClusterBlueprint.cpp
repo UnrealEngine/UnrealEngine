@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Blueprints/DisplayClusterBlueprint.h"
 #include "Blueprints/DisplayClusterBlueprintGeneratedClass.h"
@@ -131,8 +132,16 @@ void UDisplayClusterBlueprint::UpdateSummaryProperty()
 		const FString& NodeId = NodePair.Key;
 		const TObjectPtr<UDisplayClusterConfigurationClusterNode> Node = NodePair.Value;
 
-		if (!ensure(Node))
+		// [UE-395739] Undo of a node deletion can restore the key without its object (see UE-386933).
+		// This runs from PreSave and PostLoad, so skip the entry rather than ensure on it.
+		if (!IsValid(Node) || NodeId.IsEmpty())
 		{
+			UE_LOGF(LogDisplayClusterBlueprint, Warning,
+				"Cluster node '%ls' was left out of the config summary: %ls. "
+				"Recompile and save the nDisplay config to clear this.",
+				*NodeId,
+				!IsValid(Node) ? TEXT("the node object could not be resolved") : TEXT("the key is empty"));
+
 			continue;
 		}
 
@@ -168,8 +177,15 @@ void UDisplayClusterBlueprint::UpdateSummaryProperty()
 		{
 			TObjectPtr<UDisplayClusterConfigurationViewport> Viewport = ViewportPair.Value;
 
-			if (!ensure(Viewport))
+			// [UE-395739] Same for viewports whose object no longer resolves.
+			if (!IsValid(Viewport) || ViewportPair.Key.IsEmpty())
 			{
+				UE_LOGF(LogDisplayClusterBlueprint, Warning,
+					"Viewport '%ls' on cluster node '%ls' was left out of the config summary: %ls. "
+					"Recompile and save the nDisplay config to clear this.",
+					*ViewportPair.Key, *NodeId,
+					!IsValid(Viewport) ? TEXT("the viewport object could not be resolved") : TEXT("the key is empty"));
+
 				continue;
 			}
 

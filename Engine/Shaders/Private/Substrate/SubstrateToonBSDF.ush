@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -60,9 +61,8 @@ struct FSubstrateEvaluateToonResult
 	float ToonDataShadowNoL;
 };
 
-// PatternsUVs can only be used on mobile when the extended GBuffer is enabled. Always available on non mobile renderer.
-// When PatternsUVs cannot be used, ramp uvs and shadow hatching cannot be renderered and are skipped.
-#define TOON_CAN_USE_PATTERNS_UVS (!SHADING_PATH_MOBILE || (!MOBILE_DEFERRED_SHADING || MOBILE_EXTENDED_GBUFFER))
+// PatternsUVs can only be used in non mobile or in in forward. There is not enough space otherwise to store the UVs for which we favor anisotropic lighting visuals on mobile.
+#define TOON_CAN_USE_PATTERNS_UVS (!SHADING_PATH_MOBILE || !MOBILE_DEFERRED_SHADING)
 
 FSubstrateEvaluateToonResult SubstrateToonEvaluateCommon(
 	float3	DiffuseColor,

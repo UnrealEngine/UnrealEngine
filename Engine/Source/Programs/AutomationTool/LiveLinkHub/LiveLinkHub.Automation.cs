@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using UnrealBuildBase;
 
 
 
@@ -76,6 +79,29 @@ namespace AutomationTool
 			SC.FilesToStage.NonUFSFiles.Add(
 				new StagedFileReference($"{Context.ProjectName}/Intermediate/TargetInfo.json"),
 				new FileReference($"Engine/Source/Programs/{Context.ProjectName}/Intermediate/TargetInfo.json"));
+
+			// Stage the PythonScriptPlugin's own scripts. bStagePython=false strips every Python directory, but the plugin
+			// requires scripts from this folder to initialize (e.g. _unreal_content_lifecycle.py), matching the editor's init path.
+			DirectoryReference PythonScriptsDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Experimental", "PythonScriptPlugin", "Content", "Python");
+			if (DirectoryReference.Exists(PythonScriptsDir))
+			{
+				// Test packages stay in: init_unreal.py imports _unittest_runner and registers the test packages with
+				// PythonScriptPluginTests, which LLH also ships
+				foreach (FileReference PythonFile in DirectoryReference.EnumerateFiles(PythonScriptsDir, "*", SearchOption.AllDirectories))
+				{
+					bool bIsCacheFile = PythonFile.HasExtension(".pyc") || PythonFile.ContainsName("__pycache__", PythonScriptsDir);
+					if (bIsCacheFile)
+					{
+						continue;
+					}
+
+					SC.FilesToStage.NonUFSFiles[new StagedFileReference(PythonFile.MakeRelativeTo(Unreal.RootDirectory))] = PythonFile;
+				}
+			}
+			else
+			{
+				Logger.LogWarning("PythonScriptPlugin scripts not found at {Dir}; Python will fail to initialize in the staged build", PythonScriptsDir);
+			}
 
 			// Copy custom splash screen
 			SC.FilesToStage.NonUFSFiles.Add(

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AIAssistantConversationReadyExecutor.h"
 
@@ -18,9 +19,12 @@ namespace UE::AIAssistant
 
 	void FConversationReadyExecutor::Reset()
 	{
-		UE::TUniqueLock Lock(StateMutex);
-		bConfiguredAgentEnvironment = false;
-		bCreatingConversation = false;
+		{
+			UE::TUniqueLock Lock(StateMutex);
+			bConfiguredAgentEnvironment = false;
+			bCreatingConversation = false;
+		}
+		ResetExecuteWhenReady();
 	}
 
 	void FConversationReadyExecutor::NotifyAgentEnvironmentConfigured()
@@ -81,8 +85,14 @@ namespace UE::AIAssistant
 
 	void FConversationReadyExecutor::ClearExecutionQueueIfCreatingConversation()
 	{
-		UE::TUniqueLock Lock(StateMutex);
-		if (bCreatingConversation)
+		bool bShouldReset;
+		{
+			UE::TUniqueLock Lock(StateMutex);
+			bShouldReset = bCreatingConversation;
+		}
+		// ResetExecuteWhenReady invokes each cancellation callback; release StateMutex
+		// before that so callbacks may safely re-enter the executor.
+		if (bShouldReset)
 		{
 			ResetExecuteWhenReady();
 		}

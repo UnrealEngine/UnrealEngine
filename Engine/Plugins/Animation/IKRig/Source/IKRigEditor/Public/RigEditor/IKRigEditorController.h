@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -257,6 +258,9 @@ private:
 		const TArray<TSharedPtr<FIKRigTreeElement>>& InItems,
 		TFunctionRef<TSubclassOf<UObject>(const TSharedPtr<FIKRigTreeElement>&)> GetTypeOfItem) const;
 
+	// show asset details if the details view is showing solver/goal/bone settings structs (used before refreshing after undo/redo)
+	void ShowAssetDetailsIfShowingStructs() const;
+
 	// asset properties tab 
 	TSharedPtr<IDetailsView> DetailsView;
 
@@ -287,6 +291,7 @@ private:
 
 	friend struct FIKRigOutputLogTabSummoner;
 	friend class SIKRigAssetBrowser;
+	friend class FIKRigEditorToolkit;
 };
 
 struct FIKRigSolverTypeAndName

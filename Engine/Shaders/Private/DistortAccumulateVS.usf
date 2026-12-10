@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DistortionAccumulatePixelShader.usf: Vertex/Hull/Domain shader for accumulating distortion offsets
@@ -22,6 +23,9 @@ struct FDistortAccumulateVSToPS
 {
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
 	float4	PixelPosition	: TEXCOORD6;
+#if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS
+	float3	PixelPositionExcludingWPO	: TEXCOORD7;
+#endif
 	float4	Position		: SV_POSITION;
 	FStereoVSOutput StereoOutput;
 };
@@ -42,7 +46,8 @@ void Main(
 	StereoSetupVF(Input, Output.StereoOutput);
 
 	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
-	float4	WorldPosition = VertexFactoryGetWorldPosition(Input, VFIntermediates);
+	float4	WorldPositionExcludingWPO = VertexFactoryGetWorldPosition(Input, VFIntermediates);
+	float4	WorldPosition = WorldPositionExcludingWPO;
 	float3x3 TangentToLocal = VertexFactoryGetTangentToLocal(Input, VFIntermediates);
 
 	FMaterialVertexParameters VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, WorldPosition.xyz, TangentToLocal);
@@ -62,6 +67,9 @@ void Main(
 #endif
 
 	Output.PixelPosition = WorldPosition;
+#if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS
+	Output.PixelPositionExcludingWPO = WorldPositionExcludingWPO.xyz;
+#endif
 }
 
 #endif // VERTEXSHADER

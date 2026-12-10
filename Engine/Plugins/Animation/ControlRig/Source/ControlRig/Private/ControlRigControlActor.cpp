@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigControlActor.h"
 #include "Components/StaticMeshComponent.h"
@@ -56,18 +57,34 @@ void AControlRigControlActor::HandleControlRigUnbind()
 	Refresh();
 }
 
+void AControlRigControlActor::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (ControlRigClass)
+		{
+			ControlRigAssetReference.Set(ControlRigClass);
+			ControlRigClass = nullptr;
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
 #if WITH_EDITOR
 
 void AControlRigControlActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.Property &&
-		(	PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ActorToTrack) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ControlRigClass) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, MaterialOverride) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ColorParameter) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, bCastShadows)))
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ActorToTrack) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ControlRigAssetReference) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, MaterialOverride) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ColorParameter) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, bCastShadows))
 	{
 		ResetControlActor();
 		Refresh();
@@ -156,7 +173,7 @@ void AControlRigControlActor::Refresh()
 
 	if (ControlRig == nullptr)
 	{
-		TArray<UControlRig*> Rigs = UControlRig::FindControlRigs(ActorToTrack, ControlRigClass);
+		TArray<UControlRig*> Rigs = UControlRig::FindControlRigsFromReference(ActorToTrack, ControlRigAssetReference);
 		if(Rigs.Num() > 0)
 		{
 			ControlRig = Rigs[0];
@@ -191,12 +208,13 @@ void AControlRigControlActor::Refresh()
 		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 		Hierarchy->ForEach<FRigControlElement>([this, ShapeLibraries, Hierarchy, &ProviderRegistry](FRigControlElement* ControlElement) -> bool
         {
-			if (!ControlElement->Settings.SupportsShape())
+			const FControlSettingsTopology& TopologyControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+			if (!TopologyControlSettings.SupportsShape())
 			{
 				return true;
 			}
 
-			switch (ControlElement->Settings.ControlType)
+			switch (TopologyControlSettings.ControlType)
 			{
 				case ERigControlType::Float:
 				case ERigControlType::ScaleFloat:
@@ -209,7 +227,8 @@ void AControlRigControlActor::Refresh()
 				case ERigControlType::TransformNoScale:
 				case ERigControlType::EulerTransform:
 				{
-					if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ShapeLibraries, ControlRig->ShapeLibraryNameMap))
+					const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+					if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlShapeData.ShapeName, ShapeLibraries, ControlRig->ShapeLibraryNameMap))
 					{
 						UMaterialInterface* BaseMaterial = nullptr;
 						if (MaterialOverride && !ColorParameter.IsEmpty())
@@ -258,7 +277,7 @@ void AControlRigControlActor::Refresh()
 							}
 
 							ControlNames.Add(ControlElement->GetFName());
-							ShapeTransforms.Add(ShapeDef->Transform * Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal));
+							ShapeTransforms.Add(UControlRigShapeLibrary::ComposeShapeTransform(ShapeDef->Transform, Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal)));
 							Components.Add(Component);
 							Materials.Add(MaterialInstance);
 						}
@@ -280,20 +299,30 @@ void AControlRigControlActor::Refresh()
 		USceneComponent* Component = Components[GizmoIndex];
 		const FRigElementKey ControlKey(ControlNames[GizmoIndex], ERigElementType::Control);
 		const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey);
-		const bool bVisible = ControlElement && ControlElement->Settings.IsVisible();
+		if (ControlElement == nullptr)
+		{
+			if (Component && Component->IsVisible())
+			{
+				Component->SetVisibility(false);
+			}
+			continue;
+		}
+		const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(ControlElement);
+		const FRigControlShapeData& ControlShapeData = Hierarchy->GetControlSettingsShapeData(ControlElement);
+		const bool bVisible = ControlShapeData.IsVisible(ControlSettings);
 
 		if (Component && Component->IsVisible() != bVisible)
 		{
 			Component->SetVisibility(bVisible);
 		}
-		if (Component == nullptr || ControlElement == nullptr)
+		if (Component == nullptr)
 		{
 			continue;
 		}
 
 		FTransform ControlTransform = ControlRig->GetControlGlobalTransform(ControlNames[GizmoIndex]);
-		Component->SetRelativeTransform(ShapeTransforms[GizmoIndex] * ControlTransform);
-		Materials[GizmoIndex]->SetVectorParameterValue(ColorParameterName, FVector(ControlElement->Settings.ShapeColor));
+		Component->SetRelativeTransform(UControlRigShapeLibrary::ComposeShapeTransform(ShapeTransforms[GizmoIndex], ControlTransform));
+		Materials[GizmoIndex]->SetVectorParameterValue(ColorParameterName, FVector(ControlShapeData.ShapeColor));
 	}
 }
 

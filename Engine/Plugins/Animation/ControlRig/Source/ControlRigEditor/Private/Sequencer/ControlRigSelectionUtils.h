@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,10 +16,23 @@ namespace UE::ControlRig
 bool IsAnimDetailsChangingSelection(FControlRigEditMode& InControlMode);
 
 /**
- * Goes through Sequencer selecting and finds all channels that are related to selected control rig controls.
- * For example, if you have selected root_ctrl.Location.X then this lists out Location.Y, Rotation.Yaw, etc.
+ * Marks that a Control Rig system is driving control selection for the duration of its lifetime.
+ * Used for optimally selecting multiple controls.
+ * 
  */
-void EnumerateParentControlChildren(const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback);
+class FScopedControlSelectionChange
+{
+public:
+
+	FScopedControlSelectionChange();
+	~FScopedControlSelectionChange();
+
+	FScopedControlSelectionChange(const FScopedControlSelectionChange&) = delete;
+	FScopedControlSelectionChange& operator=(const FScopedControlSelectionChange&) = delete;
+};
+
+/** @return Whether a FScopedControlSelectionChange is currently in scope. */
+bool IsChangingControlSelection();
 
 /**
  * Enumerates IOutlinerExtension that represent a channel of controls selected in the viewport & rig hierarchy.

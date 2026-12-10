@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NDIMediaSource.h"
 
@@ -6,6 +7,7 @@
 #include "NDIDeviceProvider.h"
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
+#include "NDISourceName.h"
 #include "Player/NDIMediaSourceOptions.h"
 
 #if WITH_EDITOR
@@ -143,7 +145,7 @@ bool UNDIMediaSource::HasMediaOption(const FName& Key) const
 
 FString UNDIMediaSource::GetUrl() const
 {
-	// The device name contains the full ndi source name (machine (stream) format).
+	// The device name is the NDI source name, "MACHINE (Stream)", or "localhost (Stream)" or "Stream" for a source on this machine.
 	return FString::Printf(TEXT("ndi://%s"), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 }
 
@@ -188,15 +190,16 @@ bool UNDIMediaSource::Validate() const
 	const TSharedPtr<FNDIDeviceProvider> DeviceProvider = NdiModule->GetDeviceProvider();
 	if (!DeviceProvider)
 	{
-		UE_LOGF(LogNDIMedia, Error, "The MediaSource '%ls' failed to validate because the Ndi Device Provider is not created.", *GetName());
+		UE_LOGF(LogNDIMedia, Warning, "The MediaSource '%ls' failed to validate because the Ndi Device Provider is not created.", *GetName());
 		return false;
 	}
 
+	const FString SourceName = UE::NDIMedia::GetFullSourceName(MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 	bool bDeviceFound = false;
 	TArray<FMediaIOInputConfiguration> InputConfigurations = DeviceProvider->GetInputConfigurations();
 	for (const FMediaIOInputConfiguration& InputConfiguration : InputConfigurations)
 	{
-		if (InputConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName == MediaConfiguration.MediaConnection.Device.DeviceName)
+		if (InputConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName.ToString().Equals(SourceName, ESearchCase::IgnoreCase))
 		{
 			bDeviceFound = true;
 			break;
@@ -206,7 +209,7 @@ bool UNDIMediaSource::Validate() const
 	// Even if the stream is currently offline, we allow the media source to be opened in case the stream become online at a later time.
 	if (!bDeviceFound)
 	{
-		UE_LOGF(LogNDIMedia, Warning, "The MediaSource '%ls' uses the stream '%ls' that is not currently available.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+		UE_LOGF(LogNDIMedia, Warning, "The MediaSource '%ls' uses the stream '%ls' that is not currently available.", *GetName(), *SourceName);
 	}
 	
 	return true;

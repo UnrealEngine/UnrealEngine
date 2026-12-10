@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -51,10 +52,10 @@ public:
 
 	/** Called each frame. If any new tracks are created they can be added via ITimingViewSession::Add*Track() */
 	UE_DEPRECATED(5.7, "Use newer Tick overload taking TimingViewExtenderTickParams. Be advised that one can be called with a null AnalysisSession.")
-	virtual void Tick(ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) {};
+	virtual void Tick(ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) {}
 
 	/** Called each frame. If any new tracks are created they can be added via ITimingViewSession::Add*Track() */
-	virtual void Tick(const FTimingViewExtenderTickParams& Params) {};
+	virtual void Tick(const FTimingViewExtenderTickParams& Params) {}
 
 	/** Extension hook for the 'CPU Tracks Filter' menu */
 	virtual void ExtendCpuTracksFilterMenu(ITimingViewSession& InSession, FMenuBuilder& InMenuBuilder) {}

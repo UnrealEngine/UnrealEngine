@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	BuildPatchInstaller.cpp: Implements the FBuildPatchInstaller class which
@@ -179,6 +180,7 @@ namespace InstallerHelpers
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumChunkDbChunksFailed: %u", BuildStats.NumChunkDbChunksFailed);
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: TotalDownloadedData: %llu", BuildStats.TotalDownloadedData);
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ActiveRequestCountPeak : %u", BuildStats.ActiveRequestCountPeak);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: PeakDownloadSpread: %d", BuildStats.PeakDownloadSpread);
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: AverageDownloadSpeed: %ls bytes (%ls, %ls) /sec", *FText::AsNumber(BuildStats.AverageDownloadSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDownloadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDownloadSpeed, EMemoryUnitStandard::IEC).ToString());
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: PeakDownloadSpeed: %ls bytes (%ls, %ls) /sec", *FText::AsNumber(BuildStats.PeakDownloadSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDownloadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDownloadSpeed, EMemoryUnitStandard::IEC).ToString());
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: TotalReadData: %ls", *FText::AsNumber(BuildStats.TotalReadData).ToString());
@@ -225,6 +227,9 @@ namespace InstallerHelpers
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: MemoryStoreSizeLimitBytes: %ls", *FText::AsNumber(BuildStats.MemoryStoreSizeLimitBytes).ToString());
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ProcessRequiredDiskSpace: %ls", *FText::AsNumber(BuildStats.ProcessRequiredDiskSpace).ToString());
 		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ProcessAvailableDiskSpace: %ls", *FText::AsNumber(BuildStats.ProcessAvailableDiskSpace).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: HTTPVersion: %ls", *BuildStats.HTTPVersion);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: CurlBufferSize: %d", BuildStats.CurlBufferSize);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: CurlMultiplexing: %ls", BuildStats.bCurlMultiplexing ? TEXT("TRUE") : TEXT("FALSE"));
 	}
 
 	const TCHAR* GetActionTypeLog(const FInstallerAction& InstallerAction)
@@ -640,6 +645,18 @@ namespace BuildPatchServices
 	{
 		InstallerError->RegisterForErrors([this]() { CancelInstall(); });
 		Controllables.Add(&BuildProgress);
+
+		// Enable HTTP/2 based on A/B experiment assignment
+		const FString UserId = FPlatformMisc::GetEpicAccountId();
+		const Experiments::EVariant Variant = Experiments::GetVariant(Experiments::HTTP2(), UserId);
+		if (Variant == Experiments::EVariant::USE_HTTP2)
+		{
+			IConsoleVariable* HTTP2CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("http.CurlAllowHTTP2"));
+			if (HTTP2CVar)
+			{
+				HTTP2CVar->Set(TEXT("1"));
+			}
+		}
 	}
 
 	FBuildPatchInstaller::~FBuildPatchInstaller()
@@ -836,37 +853,16 @@ namespace BuildPatchServices
 		}
 
 		// Check the actions to ensure if VerifyOnly is used, then it is exclusively used.
-		bool bHasVerifyOnly = false;
-		bool bHasOtherActionType = false;
-		for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
-		{
-			if (InstallerAction.IsVerifyOnly())
-			{
-				bHasVerifyOnly = true;
-			}
-			else
-			{
-				bHasOtherActionType = true;
-			}
-		}
+		const bool bHasVerifyOnly = Algo::AnyOf(InstallerActions, &FBuildPatchInstallerAction::IsVerifyOnly);
+		const bool bHasOtherActionType = Algo::AnyOf(InstallerActions, 
+			[](const FBuildPatchInstallerAction& A) { return !A.IsVerifyOnly(); });
+
 		if (bHasVerifyOnly && bHasOtherActionType)
 		{
 			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Verify only actions must not be mixed with others.");
 			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::VerifyOnlyActionMixedWithOtherActions, 0,
 				NSLOCTEXT("BuildPatchInstallError", "VerifyOnlyActionMixed", "This installation could not continue due to a configuration issue. Please contact support."));
 			bInstallerInitSuccess = false;
-		}
-
-		if (!bHasVerifyOnly && !Configuration.CloudDirectories.Num())
-		{
-			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Cloud directories are missing.");
-			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories, 0,
-				NSLOCTEXT("BuildPatchInstallError", "EmptyCloudDirectories", "This installation could not continue due to a configuration issue. Please contact support."));
-			bInstallerInitSuccess = false;
-
-			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Cloud Directories is empty.");
-			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories);
-			return false;
 		}
 
 		if (Configuration.bInstallToMemory && Configuration.bConstructFilesInMemory)
@@ -905,9 +901,10 @@ namespace BuildPatchServices
 		if (!Configuration.bInstallToMemory)
 		{
 			IFileManager::Get().MakeDirectory(*Configuration.InstallDirectory, true);
+			uint32 MakeDirErrorCode = FPlatformMisc::GetLastError();
 			if (!IFileManager::Get().DirectoryExists(*Configuration.InstallDirectory))
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Inability to create InstallDirectory %ls.", *Configuration.InstallDirectory);
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Inability to create InstallDirectory %ls (Error Code %u).", *Configuration.InstallDirectory, MakeDirErrorCode);
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingInstallDirectory, 0,
 					FText::Format(NSLOCTEXT("BuildPatchInstallError", "MissingInstallDirectory", "The installation directory could not be created.\n{0}"), FText::FromString(Configuration.InstallDirectory)));
 				bInstallerInitSuccess = false;
@@ -915,9 +912,10 @@ namespace BuildPatchServices
 
 			// Make sure we have staging directory access.
 			IFileManager::Get().MakeDirectory(*Configuration.StagingDirectory, true);
+			uint32 MakeStageDirErrorCode = FPlatformMisc::GetLastError();
 			if (!IFileManager::Get().DirectoryExists(*Configuration.StagingDirectory))
 			{
-				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Inability to create StagingDirectory %ls.", *Configuration.StagingDirectory);
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Inability to create StagingDirectory %ls (Error Code %u).", *Configuration.StagingDirectory, MakeStageDirErrorCode);
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingStageDirectory, 0,
 					FText::Format(NSLOCTEXT("BuildPatchInstallError", "MissingStageDirectory", "The following directory could not be created.\n{0}"), FText::FromString(Configuration.StagingDirectory)));
 				bInstallerInitSuccess = false;
@@ -951,11 +949,17 @@ namespace BuildPatchServices
 			TSet<FGuid> NecessarySecrets;
 			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
 			{
-				// Only test actions with install manifests.
+				// Considers only actions with install manifests.
 				// An uninstall action can complete without any encryption keys, and we don't need the keys for the current install if they were not needed for a new update.
 				const FBuildPatchAppManifest* InstallManifest = InstallerAction.TryGetInstallManifest();
 				if (InstallManifest && InstallManifest->GetFeatureLevel() >= EFeatureLevel::ChunkEncryptionSupport)
 				{
+					// In PrereqOnly mode with a decrypted manifest, treat the encryption secret as optional because
+					// the typical scenario is verifying already-installed prerequisites, so secrets are not required.
+					if (Configuration.InstallMode == EInstallMode::PrereqOnly && !InstallManifest->IsManifestEncrypted())
+					{
+						continue; // Treats secrets as optional.
+					}
 					NecessarySecrets.Append(InstallManifest->GetNecessaryEncryptionSecretIds());
 				}
 			}
@@ -997,6 +1001,14 @@ namespace BuildPatchServices
 		{
 			if (InstallerAction.IsUpdate())
 			{
+				if (Configuration.CloudDirectories.IsEmpty())
+				{
+					UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Cloud Directories is empty."));
+					InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories);
+					bInstallerInitSuccess = false;
+					break;
+				}
+
 				TArray<FString> CloudDirectories = Configuration.CloudDirectories;
 				if (!InstallerAction.GetCloudSubdirectory().IsEmpty())
 				{
@@ -1013,6 +1025,7 @@ namespace BuildPatchServices
 				RunningOptimisedDeltas.Add(FManifestInfoDeltaPair{ InstallerAction, MoveTemp(OptimisedDelta) });
 			}
 		}
+		int32 InstallActionIndex = 0;
 		for (FManifestInfoDeltaPair& RunningOptimisedDelta : RunningOptimisedDeltas)
 		{
 			FBuildPatchInstallerAction& InstallerAction = RunningOptimisedDelta.Get<0>();
@@ -1031,6 +1044,8 @@ namespace BuildPatchServices
 				}
 				else
 				{
+					const bool bGotOptimizedDelta = InstallerAction.TryGetSharedInstallManifest() != OptimisedDeltaResult.GetValue();
+					UE_LOG(LogBuildPatchServices, Display, TEXT("InstallAction %d %s"), InstallActionIndex, bGotOptimizedDelta ? TEXT("HAS optimized delta") : TEXT("DOES NOT HAVE optimized delta"));
 					InstallerAction.SetDeltaManifest(OptimisedDeltaResult.GetValue().ToSharedRef());
 				}
 				// Report delta manifest use and response code to analytics.
@@ -1043,6 +1058,7 @@ namespace BuildPatchServices
 				bInstallerInitSuccess = false;
 				break;
 			}
+			++InstallActionIndex;
 		}
 
 		// We can now build out any systems that need late construction but can survive between retries.
@@ -1519,15 +1535,6 @@ namespace BuildPatchServices
 			FMath::Min(MinLimit, MaxDownloadCount - 2),
 			FMath::Min(32U, MaxDownloadCount - 2));
 
-		// Overriding MinLimit for A/B Testing
-		const FString UserId = FPlatformMisc::GetEpicAccountId();
-		const FString Variant = Experiments::GetVariant(Experiments::DownloadSpeed(), UserId);
-
-		if (Variant == TEXT("Connection_Floor_16"))
-		{
-			ConnectionCountConfiguration.MinLimit = 16;
-		}
-
 		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkDownloadsUpperLimit"), (int32&)ConnectionCountConfiguration.MaxLimit, GEngineIni);
 		ConnectionCountConfiguration.MaxLimit = FMath::Clamp<uint32>(ConnectionCountConfiguration.MaxLimit, ConnectionCountConfiguration.MinLimit + 2, MaxDownloadCount);
 
@@ -1717,7 +1724,14 @@ namespace BuildPatchServices
 		const bool bHasCorruptFiles = CorruptFiles.Num() > 0;
 
 		GenerateFilesToConstruct(FilesToConstruct, ManifestSet.Get(), CorruptFiles, TaggedFiles, OutdatedFiles, bIsPrereqOnly);
-		UE_LOGF(LogBuildPatchServices, Log, "Requiring %d files", FilesToConstruct.Num());
+		UE_LOGF(LogBuildPatchServices, Display, "Requiring %d files (tagged: %d), install actions %d", FilesToConstruct.Num(), TaggedFiles.Num(), InstallerActions.Num());
+
+		if (!FilesToConstruct.IsEmpty() && Configuration.CloudDirectories.IsEmpty())
+		{
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Cloud Directories is empty."));
+			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories);
+			return false;
+		}
 
 		// Check if we should skip out of this process due to existing installation,
 		// that will mean we start with the verification stage
@@ -1910,14 +1924,11 @@ namespace BuildPatchServices
 			FileOperationTracker->OnDataStateUpdate(CloudChunks, EFileOperationState::PendingRemoteCloudData);
 
 			// Add the source for downloading chunks we don't have on disk.
-			TUniquePtr<IDownloadConnectionCount> DownloadConnectionCount(FDownloadConnectionCountFactory::Create(BuildConnectionCountConfig(), DownloadServiceStatistics.Get()));
-
 			TUniquePtr<IConstructorCloudChunkSource> CloudChunkSource(
 				IConstructorCloudChunkSource::CreateCloudSource(
 					BuildConstructorCloudSourceConfig(Configuration),
 					DownloadService.Get(),
 					ChunkDataSerialization.Get(),
-					DownloadConnectionCount.Get(),
 					MessagePump.Get(),
 					CloudChunkSourceStatistics.Get(),
 					ManifestSet.Get())
@@ -2028,10 +2039,9 @@ namespace BuildPatchServices
 			// Win64 Static Analysis warn about lambda lifetime when assigned directly to member variable.
 			// e.g: warning V1047: Lifetime of the lambda is greater than lifetime of the local variable 'CloudChunkSource' captured by reference.
 			// Instead we set a local variable, and use that to set the TFunction. The member variable is properly reset a few lines below.
-			auto DLRateLambda = [&DownloadConnectionCount, &CloudChunkSource](uint64 NewDownloadRateLimitBps)
+			auto DLRateLambda = [&CloudChunkSource](uint64 NewDownloadRateLimitBps)
 				{
 					CloudChunkSource->SetDownloadBytesPerSecondLimit(NewDownloadRateLimitBps);
-					DownloadConnectionCount->SetConnectionScaling(NewDownloadRateLimitBps == 0);
 				};
 
 			{
@@ -2184,6 +2194,13 @@ namespace BuildPatchServices
 			FileConstructorStatistics->OnResumeCompleted();
 			InitializeTimer.Stop();
 
+			if (!InitialDownloadChunks.IsEmpty() && Configuration.CloudDirectories.IsEmpty())
+			{
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Cloud Directories is empty."));
+				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories);
+				return false;
+			}
+
 			// If we don't have any InitialDownloadChunks, then we already finished building all of the chunkdb files necessary
 			TAtomic<bool> bChunkDbSuccess(true);
 			if (InitialDownloadChunks.Num() > 0)
@@ -2299,8 +2316,9 @@ namespace BuildPatchServices
 
 					// Register controllables.
 					FScopedControllables ScopedControllables(&ThreadLock, Controllables, bIsPaused, bShouldAbort);
-					ScopedControllables.Register(CloudChunkSource.Get());
+					// Registering in this order ensures ChunkDatabaseWriter is canceled first!
 					ScopedControllables.Register(ChunkDatabaseWriter.Get());
+					ScopedControllables.Register(CloudChunkSource.Get());
 
 					// Win64 Static Analysis warn about lambda lifetime when assigned directly to member variable.
 					// e.g: warning V1047: Lifetime of the lambda is greater than lifetime of the local variable 'CloudChunkSource' captured by reference.
@@ -2415,13 +2433,30 @@ namespace BuildPatchServices
 		BuildStats.PoorDownloadHealthTime = HealthTimers[(int32)EBuildPatchDownloadHealth::Poor];
 		BuildStats.DisconnectedDownloadHealthTime = HealthTimers[(int32)EBuildPatchDownloadHealth::Disconnected];
 		BuildStats.ActiveRequestCountPeak = CloudChunkSourceStatistics->GetPeakRequestCount();
+		BuildStats.PeakDownloadSpread = CloudChunkSourceStatistics->GetPeakDownloadSpread();
 		BuildStats.ActiveRequestCountAvg = CloudChunkSourceStatistics->GetAvgRequestCount();
 		const FString UserId = FPlatformMisc::GetEpicAccountId();
-		const FString Variant = Experiments::GetVariant(Experiments::DownloadSpeed(), UserId);
-		BuildStats.ExperimentName = FString(Experiments::DownloadSpeed().ExperimentName);
-		BuildStats.ExerimentVariantName = *Variant;
+		const Experiments::EVariant Variant = Experiments::GetVariant(Experiments::HTTP2(), UserId);
+		BuildStats.ExperimentName = FString(Experiments::HTTP2().ExperimentName);
+		BuildStats.ExperimentVariantName = LexToString(Variant);
 		BuildStats.TotalDecryptTime = CloudChunkSourceStatistics->GetTotalDecryptTime();
 		BuildStats.CloudDirectoryStats = CloudChunkSourceStatistics->GetCloudDirectoryStats();
+
+		// HTTP Configuration
+		IConsoleVariable* HTTP2CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("http.CurlAllowHTTP2"));
+		if (HTTP2CVar && HTTP2CVar->GetBool())
+		{
+			BuildStats.HTTPVersion = TEXT("CURL_HTTP_VERSION_2TLS");
+		}
+		else
+		{
+			BuildStats.HTTPVersion = TEXT("CURL_HTTP_VERSION_1_1");
+		}
+		// Buffer size defaults to 64KB in FCurlHttpManager if not configured
+		BuildStats.CurlBufferSize = 64 * 1024;
+		GConfig->GetInt(TEXT("HTTP.Curl"), TEXT("BufferSize"), BuildStats.CurlBufferSize, GEngineIni);
+		BuildStats.bCurlMultiplexing = false;
+		GConfig->GetBool(TEXT("HTTP.Curl"), TEXT("EnableMultiplexing"), BuildStats.bCurlMultiplexing, GEngineIni);
 	}
 
 	class FParallelCleanUpDirectoryEnumerator : public IPlatformFile::FDirectoryVisitor

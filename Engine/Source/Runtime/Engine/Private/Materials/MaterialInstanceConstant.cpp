@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialInstanceConstant.cpp: MaterialInstanceConstant implementation.
@@ -162,6 +163,12 @@ void UMaterialInstanceConstant::SetSparseVolumeTextureParameterValueEditorOnly(c
 {
 	check(GIsEditor || IsRunningCommandlet());
 	SetSparseVolumeTextureParameterValueInternal(ParameterInfo, Value);
+}
+
+void UMaterialInstanceConstant::SetToonProfileParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UToonProfile* Value)
+{
+	check(GIsEditor || IsRunningCommandlet());
+	SetToonProfileParameterValueInternal(ParameterInfo, Value);
 }
 
 void UMaterialInstanceConstant::SetFontParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo,class UFont* FontValue,int32 FontPage)

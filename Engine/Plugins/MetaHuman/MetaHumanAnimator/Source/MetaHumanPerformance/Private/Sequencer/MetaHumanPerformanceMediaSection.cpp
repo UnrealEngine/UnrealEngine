@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/MetaHumanPerformanceMediaSection.h"
 #include "Sequencer/MetaHumanPerformanceMovieSceneMediaSection.h"
@@ -102,16 +103,19 @@ int32 PaintAnimationResults(FSequencerSectionPainter& InPainter, int32 InLayerId
 		bool bShouldPaint = bInPaintAudioSection ? (AnimationData.AudioProcessingMode != EAudioProcessingMode::Undefined) : (AnimationData.AudioProcessingMode != EAudioProcessingMode::FullFace);
 		FLinearColor PaintColor = bInPaintAudioSection ? UEColorGreen : AnimationQualityColors[AnimationData.AnimationQuality];
 
+		// the earlier body tracking stages have no animation yet, and report their progress through the quality alone
+		const bool bFrameContainsData = AnimationData.ContainsData(EFrameAnimationDataType::Any) || AnimationData.AnimationQuality != EFrameAnimationQuality::Undefined;
+
 		if (FrameNumber == 0)
 		{
 			bPaintingRange = bShouldPaint;
 			RangePaintColor = PaintColor;
-			bContainsData = AnimationData.ContainsData(EFrameAnimationDataType::Any);
+			bContainsData = bFrameContainsData;
 		}
 
 		const int32 OffsetFrameNumber = FrameNumber + SectionStartFrameOffset;
 
-		if (bShouldPaint != bPaintingRange || bContainsData != AnimationData.ContainsData(EFrameAnimationDataType::Any) || PaintColor != RangePaintColor)
+		if (bShouldPaint != bPaintingRange || bContainsData != bFrameContainsData || PaintColor != RangePaintColor)
 		{
 			// End of range - if it is a painting range then add it
 			if(bPaintingRange && bContainsData)
@@ -122,7 +126,7 @@ int32 PaintAnimationResults(FSequencerSectionPainter& InPainter, int32 InLayerId
 		}
 
 		bPaintingRange = bShouldPaint;
-		bContainsData = AnimationData.ContainsData(EFrameAnimationDataType::Any);
+		bContainsData = bFrameContainsData;
 		RangePaintColor = PaintColor;
 	}
 

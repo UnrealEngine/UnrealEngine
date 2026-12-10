@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -84,10 +85,8 @@ protected:
 	MOVIESCENETRACKS_API  FTransform GetSpawnTransform() const;
 
 	UClass* GetBoundObjectClass() const override { return GetActorClass(); }
-#if WITH_EDITOR
 	/* MovieSceneCustomBinding overrides*/
 	virtual int32 GetCustomBindingPriority() const override { return BaseEnginePriority + 2; }
-#endif
 
 protected:
 	// UMovieSceneSpawnableBindingBase overrides

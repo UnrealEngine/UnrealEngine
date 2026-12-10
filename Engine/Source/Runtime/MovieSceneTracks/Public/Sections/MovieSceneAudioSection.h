@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,9 @@
 #include "MovieSceneSection.h"
 #include "Sound/SoundAttenuation.h"
 #include "UObject/ObjectMacros.h"
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif
 
 #include "MovieSceneAudioSection.generated.h"
 
@@ -46,8 +50,15 @@ public:
 	MOVIESCENETRACKS_API USoundBase* GetPlaybackSound() const;
 
 	/** Set the offset into the beginning of the audio clip */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetStartOffset(FFrameNumber InStartOffset) {StartFrameOffset = InStartOffset;}
+	MOVIESCENETRACKS_API void SetStartOffset(FFrameNumber InStartOffset);
+
+	/**
+	 * Set the offset into the beginning of the audio clip, in ticks of the movie scene's tick resolution. Raises a script
+	 * error and leaves the offset unchanged if it is negative, or if it is at or past the end of a non-repeating one-shot
+	 * sound, since the section would then play nothing.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (DisplayName = "Set Start Offset", ScriptName = "SetStartOffset"))
+	MOVIESCENETRACKS_API void K2_SetStartOffset(FFrameNumber InStartOffset);
 
 	/** Get the offset into the beginning of the audio clip */
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
@@ -111,7 +122,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void SetRepeating(bool bInRepeating);
 
-	/** Returns true if this section should repeat: reads bRepeating when CVAR is on, bLooping when off */
+	/**
+	 * @return Whether the section is set to repeat its sound when the section is longer than the sound: the Repeating setting
+	 * while Sequencer.Audio.UseRepeating is on, the legacy Looping setting while it's off. A sound asset that loops on
+	 * its own keeps playing either way.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API bool IsRepeating() const;
 
 	/** True if current sound is a natively looping asset (not one-shot) */
@@ -129,8 +145,16 @@ public:
 	MOVIESCENETRACKS_API bool IsPlayUntilFinishedActive() const;
 
 	/** Sets whether the section should play through the sound's full duration past its visual end. */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void SetPlayUntilFinished(bool bInPlayUntilFinished);
+
+	/**
+	 * Sets whether the section should play through the sound's full duration past its visual end. Raises a script error and
+	 * leaves the setting unchanged when turning it on for a sound that can't play to a known end: a looping sound, or a Sound
+	 * Cue with Random or Branch nodes. With no sound it is accepted, and while Sequencer.Audio.UsePlayUntilFinished is on,
+	 * assigning an incompatible sound later turns it off.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section", meta = (DisplayName = "Set Play Until Finished", ScriptName = "SetPlayUntilFinished"))
+	MOVIESCENETRACKS_API void K2_SetPlayUntilFinished(bool bInPlayUntilFinished);
 
 	/**
 	 * Returns the section frame at which a deterministic-duration one-shot sound naturally finishes,
@@ -147,7 +171,7 @@ public:
 
 	/** Set whether subtitles should be suppressed */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetSuppressSubtitles(bool bInSuppressSubtitles) { bSuppressSubtitles = bInSuppressSubtitles; }
+	MOVIESCENETRACKS_API void SetSuppressSubtitles(bool bInSuppressSubtitles);
 
 	/**
 	 * @return Whether override settings on this section should be used
@@ -157,7 +181,7 @@ public:
 
 	/** Set whether the attentuation should be overriden */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetOverrideAttenuation(bool bInOverrideAttenuation) { bOverrideAttenuation = bInOverrideAttenuation; }
+	MOVIESCENETRACKS_API void SetOverrideAttenuation(bool bInOverrideAttenuation);
 
 	/**
 	 * @return The attenuation settings
@@ -167,14 +191,14 @@ public:
 
 	/** Set the attenuation settings for this audio section */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
-	void SetAttenuationSettings(USoundAttenuation* InAttenuationSettings) { AttenuationSettings = InAttenuationSettings; }
+	MOVIESCENETRACKS_API void SetAttenuationSettings(USoundAttenuation* InAttenuationSettings);
 
 	/*
 	 * @return The attach actor data
 	 */
 	const FMovieSceneActorReferenceChannel& GetAttachActorData() const { return AttachActorData; }
 
-	MOVIESCENETRACKS_API void SetDefaultActorKey(const FMovieSceneObjectBindingID& NewBinding);
+	MOVIESCENETRACKS_API void SetDefaultActorKey(const FMovieSceneObjectBindingID& NewBinding, FName ComponentName = NAME_None, FName SocketName = NAME_None);
 
 	/*
 	 * @return The attach component given the bound actor and the actor attach key with the component and socket names
@@ -184,10 +208,17 @@ public:
 	/** ~UObject interface */
 	MOVIESCENETRACKS_API virtual void Serialize(FArchive& Ar) override;
 	MOVIESCENETRACKS_API virtual void PostLoad() override;
+	MOVIESCENETRACKS_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
 	MOVIESCENETRACKS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+private:
+	/** Delegate to reset the track input parameters (e.g. from a MetaSoundSource's input Interfaces) when the associated Sound asset is saved. */
+	void OnSoundAssetPreSave(UObject* Object, FObjectPreSaveContext SaveContext);
+	FDelegateHandle OnSoundAssetPreSaveHandle;
 #endif //WITH_EDITOR
 
+public:
 	/** Called when subtitles are sent to the SubtitleManager.  Set this delegate if you want to hijack the subtitles for other purposes */
 	void SetOnQueueSubtitles(const FOnQueueSubtitles& InOnQueueSubtitles)
 	{
@@ -298,12 +329,14 @@ private:
 	// per-tick by the property grid and the underlying SoundCue node walk is non-trivial.
 	bool bSoundIsPlayUntilFinishedCompatible = false;
 
+	// Python edits this and the other editable fields below only through set_*, so the checks those make can't be bypassed
+
 	/** The sound cue or wave that this section plays */
-	UPROPERTY(EditAnywhere, Category="Audio", BlueprintGetter=GetSound, BlueprintSetter=SetSound)
+	UPROPERTY(EditAnywhere, Category="Audio", BlueprintGetter=GetSound, BlueprintSetter=SetSound, meta=(ScriptNoExport))
 	TObjectPtr<USoundBase> Sound;
 
 	/** The offset into the beginning of the audio clip */
-	UPROPERTY(EditAnywhere, Category="Audio", meta=(UIFrameDisplayAs="NonMusical|Position"))
+	UPROPERTY(EditAnywhere, Category="Audio", meta=(ScriptNoExport, UIFrameDisplayAs="NonMusical|Position"))
 	FFrameNumber StartFrameOffset;
 
 	/** The offset into the beginning of the audio clip */
@@ -346,12 +379,12 @@ private:
 	FMovieSceneActorReferenceChannel AttachActorData;
 
 	/* Allow looping if the section length is greater than the sound duration */
-	UPROPERTY(EditAnywhere, Category = "Audio", meta = (EditCondition = "!IsRepeatingCVarEnabled()"))
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ScriptNoExport, EditCondition = "!IsRepeatingCVarEnabled()"))
 	bool bLooping;
 
 	/** Restart a one-shot sound at frame boundaries when section length exceeds sound duration.
 	  * Active when Sequencer.Audio.UseRepeating CVAR is enabled. */
-	UPROPERTY(EditAnywhere, Category = "Audio", meta = (EditCondition = "IsRepeatingCVarEnabled()"))
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ScriptNoExport, EditCondition = "IsRepeatingCVarEnabled()"))
 	bool bRepeating;
 
 	/**
@@ -359,18 +392,18 @@ private:
 	 * to completion while remaining under sequencer control (pause, volume/pitch keyframes still apply).
 	 * Only used for one-shot sounds. Active when Sequencer.Audio.UsePlayUntilFinished CVAR is enabled. 
 	 */
-	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Play Until Finished", meta = (EditCondition = "IsPlayUntilFinishedEditable()"))
+	UPROPERTY(EditAnywhere, Category = "Audio", DisplayName = "Play Until Finished", meta = (ScriptNoExport, EditCondition = "IsPlayUntilFinishedEditable()"))
 	bool bPlayUntilFinished = false;
 
-	UPROPERTY(EditAnywhere, Category = "Audio")
+	UPROPERTY(EditAnywhere, Category = "Audio", meta = (ScriptNoExport))
 	bool bSuppressSubtitles;
 
 	/** Should the attenuation settings on this section be used. */
-	UPROPERTY( EditAnywhere, Category="Attenuation" )
+	UPROPERTY( EditAnywhere, Category="Attenuation", meta = (ScriptNoExport) )
 	bool bOverrideAttenuation;
 
 	/** The attenuation settings to use. */
-	UPROPERTY( EditAnywhere, Category="Attenuation", meta = (EditCondition = "bOverrideAttenuation") )
+	UPROPERTY( EditAnywhere, Category="Attenuation", meta = (ScriptNoExport, EditCondition = "bOverrideAttenuation") )
 	TObjectPtr<class USoundAttenuation> AttenuationSettings;
 
 	/** Called when subtitles are sent to the SubtitleManager.  Set this delegate if you want to hijack the subtitles for other purposes */

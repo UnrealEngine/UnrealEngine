@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "BindableValue/UAFBindableTypes.h"
 #include "CoreMinimal.h"
+#include "Module/UAFMeshTransformComponent.h"
+#include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
-#include "UAF/AnimNodeCore/UAFModifierAnimNodeData.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 
 // @todo: remove this include and move common data into a separate header
 #include "../StrafeWarpingTrait.h"
@@ -15,7 +18,7 @@
 
 namespace UE::UAF
 {
-struct FUAFStrafeWarpingData;
+struct FUAFStrafeWarpingNodeDesc;
 
 USTRUCT()
 struct FUAFStrafeWarpingPostAnimOp : public FUAFAnimOp
@@ -46,9 +49,7 @@ struct FUAFStrafeWarpingPostAnimOp : public FUAFAnimOp
 
 	void DoWarpRootMotion(FUAFAnimOpValueEvaluator& Evaluator, const FVector& RotationAxisVector, const FVector& TargetMoveDir, float& OutTargetOrientationAngleRad);
 	void DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator, const FVector& RotationAxisVector);
-	void InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, FAttributeTypedSetPtr BoneSet);
-
-	TWeakObjectPtr<const UObject> HostObject;
+	void InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, const FTypedSetSchema& BoneSet);
 
 	/** Target orientation per instance */
 	FQuat TargetOrientation = FQuat::Identity;
@@ -73,64 +74,59 @@ struct FUAFStrafeWarpingPostAnimOp : public FUAFAnimOp
 	// Internal orientation warping angle
 	float OrientationAngleForPoseWarpRad = 0.f;
 
-	const FUAFStrafeWarpingData* SharedData = nullptr;
+	const FUAFStrafeWarpingNodeDesc* SharedData = nullptr;
 };
 
 USTRUCT(DisplayName = "Strafe Warping")
-struct FUAFStrafeWarpingData : public FUAFModifierAnimNodeData
+struct FUAFStrafeWarpingNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
 	// Current strength of the skeletal control
-	UPROPERTY(EditAnywhere, Category = Alpha)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableFloat Alpha = 1.0f;
 
 	// The Orientation to steer towards
-	UPROPERTY(EditAnywhere, Category = Evaluation)
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ShowOnNode))
 	FBindableQuat TargetOrientation;
 	
-	// @TODO Temp / try to remove this. Shouldn't have to feed as argument
-	// Last root bone transform sampled
-	UPROPERTY(EditAnywhere, Category = Evaluation)
-	FBindableTransform RootBoneTransform;
-
 	// Rotation axis used when rotating the character body
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	TEnumAsByte<EAxis::Type> RotationAxis = EAxis::Z;
 
 	// Specifies how much rotation is applied to the character body versus IK feet
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(ClampMin="0.0", ClampMax="1.0"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta=(ClampMin="0.0", ClampMax="1.0"))
 	float DistributedBoneOrientationAlpha = 0.5f;
 
 	// Specifies the interpolation speed (in Alpha per second) towards reaching the final warped rotation angle
 	// A value of 0 will cause instantaneous rotation, while a greater value will introduce smoothing
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(ClampMin="0.0"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta=(ClampMin="0.0", ShowOnNode))
 	float RotationInterpSpeed = 10.f;
 
 	// Same as RotationInterpSpeed, but for CounterCompensate smoothing. A value of 0 sample raw root motion.
 	// Used to avoid stuttering from resampling root deltas. Root motion is already smooth, so a large value is our default (~75% of 60 fps).
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ClampMin = "0.0"))
 	float CounterCompensateInterpSpeed = 45.f;
 
 	// Max correction we're allowed to do per-second when using interpolation.
 	// This minimizes pops when we have a large difference between current and target orientation.
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(ClampMin="0.0", EditCondition="RotationInterpSpeed > 0.0f"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta=(ClampMin="0.0", EditCondition="RotationInterpSpeed > 0.0f"))
 	float MaxCorrectionDegrees = 180.f;
 
 	// Don't compensate our interpolator when the instantaneous root motion delta is higher than this. This is likely a pivot.
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(ClampMin="0.0", EditCondition="RotationInterpSpeed > 0.0f"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta=(ClampMin="0.0", EditCondition="RotationInterpSpeed > 0.0f"))
 	float MaxRootMotionDeltaToCompensateDegrees = 45.f;
 
 	// Whether to counter compensate interpolation by the animated root motion angle change over time.
 	// This helps to conserve the motion from our animation.
 	// Disable this if your root motion is expected to be jittery, and you want orientation warping to smooth it out.
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(EditCondition="RotationInterpSpeed > 0.0f"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta=(EditCondition="RotationInterpSpeed > 0.0f"))
 	bool bCounterCompenstateInterpolationByRootMotion = true;
 	
 	// Minimum root motion speed required to apply orientation warping
 	// This is useful to prevent unnatural re-orientation when the animation has a portion with no root motion (i.e starts/stops/idles)
 	// When this value is greater than 0, it's recommended to enable interpolation with RotationInterpSpeed > 0
-	UPROPERTY(EditAnywhere, Category = Evaluation, meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (ClampMin = "0.0"))
 	float MinRootMotionSpeedThreshold = 10.0f;
 	
 	// Specifies an angle threshold to prevent erroneous over-rotation of the character, disabled with a value of 0
@@ -140,25 +136,25 @@ struct FUAFStrafeWarpingData : public FUAFModifierAnimNodeData
 	//
 	// Example: Playing a forward running animation while the motion is going backward 
 	// Rather than orientation warping by 180 degrees, the system will warp by 0 degrees 
-	UPROPERTY(EditAnywhere, Category=Evaluation, meta=(ClampMin="0.0", ClampMax="180.0"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta=(ClampMin="0.0", ClampMax="180.0"))
 	float LocomotionAngleDeltaThreshold = 90.f;
 
 	// When true, propagates any modification on the root bone down to all of its children
 	// When false, will directly modify the root
-	UPROPERTY(EditAnywhere, Category=Evaluation)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	bool PreserveOriginalRootRotation = true;
 
 	// Spine bone definitions
 	// Used to counter rotate the body in order to keep the character facing forward
 	// The amount of counter rotation applied is driven by DistributedBoneOrientationAlpha
 	// TODO: we ideally would use an equivlane to FBoneReference
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	TArray<FName> SpineBones;
 
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(DisplayName="IK Foot Bones"))
+	UPROPERTY(EditAnywhere, Category = Properties, meta=(DisplayName="IK Foot Bones"))
 	TArray<FStrafeWarpFootData> FootData;
 
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	EStrafeWarpingFootMode FootMode = EStrafeWarpingFootMode::DoBasicIK;
 
 	// FUAFAnimNodeData impl
@@ -166,9 +162,9 @@ struct FUAFStrafeWarpingData : public FUAFModifierAnimNodeData
 };
 
 // This node modifies an animation pose to orientate towards a desired move direction 
-struct FUAFStrafeWarpingNode : FUAFModifierAnimNode
+struct FUAFStrafeWarpingNode : FUAFModifierAnimNode, IUAFNodeComponentCaches<FUAFMeshTransformComponent>
 {
-	FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingData& InData);
+	FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context, const FUAFStrafeWarpingNodeDesc& InData);
 
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 

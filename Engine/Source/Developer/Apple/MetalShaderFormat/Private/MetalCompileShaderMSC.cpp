@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetalCompileShaderMSC.h"
 #include "MetalShaderCompiler.h"
@@ -28,31 +29,6 @@ THIRD_PARTY_INCLUDES_START
 #include "metal_irconverter.h"
 THIRD_PARTY_INCLUDES_END
 
-extern void BuildMetalShaderOutput(
-	FShaderCompilerOutput& ShaderOutput,
-	const FShaderCompilerInput& ShaderInput,
-	const FShaderParameterParser& ShaderParameterParser,
-	const ANSICHAR* InShaderSource,
-	uint32 SourceLen,
-	uint32 SourceCRCLen,
-	uint32 SourceCRC,
-	uint32 Version,
-	TCHAR const* Standard,
-	TCHAR const* MinOSVersion,
-	TArray<FShaderCompilerError>& OutErrors,
-	uint32 TypedBuffers,
-	uint32 InvariantBuffers,
-	uint32 TypedUAVs,
-	uint32 ConstantBuffers,
-	bool bAllowFastIntriniscs,
-	uint32 NumCBVs,
-	uint32 OutputSizeVS,
-	uint32 MaxInputPrimitivesPerMeshThreadgroupGS,
-	const bool bUsesDiscard,
-	char const* ShaderReflectionJSON,
-	FMetalShaderBytecode const& CompiledShaderBytecode,
-	FMetalBindlessShaderInfo* ShaderInfo
-);
 
 #include "ShaderConductorContext.h"
 
@@ -499,7 +475,7 @@ static bool ProcessReflection(T* ShaderReflection,
 }
 
 #if PLATFORM_WINDOWS
-static dxc::DxcDllSupport& GetDxcDllHelper()
+static dxc::DxCompilerDllLoader& GetDxcDllHelper()
 {
 	struct DxcDllHelper
 	{
@@ -511,13 +487,263 @@ static dxc::DxcDllSupport& GetDxcDllHelper()
 				//TODO: Do something
 			}
 		}
-		dxc::DxcDllSupport DxcDllSupport;
+		dxc::DxCompilerDllLoader DxcDllSupport;
 	};
 
 	static DxcDllHelper DllHelper;
 	return DllHelper.DxcDllSupport;
 }
 #endif // PLATFORM_WINDOWS
+
+// Lightweight DXIL reflection: returns the set of bindless resource names for the MSC path.
+// In the MSC bindless path all SRVs/UAVs are packed as members inside _RootShaderParameters,
+// not as top-level bindings — so we drill into that cbuffer and strip the BindlessSRV_/BindlessUAV_
+// prefixes to get names that match Output.ParameterMap.
+static TSet<FString> ReflectDXILResourceNames(const TArray<uint32>& DxilData)
+{
+	TSet<FString> Names;
+
+	TRefCountPtr<IDxcUtils> Utils;
+#if PLATFORM_MAC
+	HRESULT Result = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(Utils.GetInitReference()));
+#elif PLATFORM_WINDOWS
+	dxc::DxCompilerDllLoader& DxcDllHelper = GetDxcDllHelper();
+	HRESULT Result = DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference());
+#endif
+	if (!SUCCEEDED(Result))
+	{
+		return Names;
+	}
+
+	DxcBuffer ReflBuffer = {};
+	ReflBuffer.Ptr  = DxilData.GetData();
+	ReflBuffer.Size = DxilData.Num() * sizeof(uint32);
+
+	TRefCountPtr<ID3D12ShaderReflection> ShaderReflection;
+	Result = Utils->CreateReflection(&ReflBuffer, IID_PPV_ARGS(ShaderReflection.GetInitReference()));
+	if (!SUCCEEDED(Result))
+	{
+		return Names;
+	}
+
+	// Drill into _RootShaderParameters to find the individual bindless resource members.
+	// Only members that are actually used (D3D_SVF_USED) and have a bindless prefix survive dead code elimination.
+	// Note: GetConstantBufferByName always returns non-null — validate via GetDesc before iterating.
+	D3D12_SHADER_BUFFER_DESC CBDesc = {};
+	ID3D12ShaderReflectionConstantBuffer* RootCB = ShaderReflection->GetConstantBufferByName(
+		TCHAR_TO_ANSI(FShaderParametersMetadata::kRootUniformBufferBindingName));
+	if (RootCB && SUCCEEDED(RootCB->GetDesc(&CBDesc)))
+	{
+		for (uint32 i = 0; i < CBDesc.Variables; ++i)
+		{
+			ID3D12ShaderReflectionVariable* Var = RootCB->GetVariableByIndex(i);
+			D3D12_SHADER_VARIABLE_DESC VarDesc = {};
+			Var->GetDesc(&VarDesc);
+
+			if (!(VarDesc.uFlags & D3D_SVF_USED))
+			{
+				continue;
+			}
+
+			// Strip the BindlessSRV_ / BindlessUAV_ / BindlessSampler_ prefix.
+			// ParseAndRemoveBindlessParameterPrefix returns LooseData for non-bindless members.
+			FString MemberName(ANSI_TO_TCHAR(VarDesc.Name));
+			const EShaderParameterType ParamType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
+			if (ParamType != EShaderParameterType::LooseData)
+			{
+				Names.Add(MoveTemp(MemberName));
+			}
+		}
+	}
+
+	return Names;
+}
+
+// For each combination of spec constant values, recompile the patched source (function-constant cbuffers
+// replaced by static consts so DXC can fold branches) and diff surviving resource names against the
+// unspecialized baseline.  Returns FSpecializationConstantData with Values populated; Exclusions are resolved
+// to BaseIndex inside BuildMetalShaderOutput after Output.ParameterMap is ready.
+// OutExcludedResources carries the raw name-keyed exclusion data for that resolution step.
+static FSpecializationConstantData ProcessMSCSpecializationConstantsWithExclusions(
+	const FShaderCompilerInput& Input,
+	CrossCompiler::FShaderConductorContext& CompilerContext,
+	const CrossCompiler::FShaderConductorOptions& Options,
+	const TArray<FString>& ExtraArgs,
+	const FAnsiString& OriginalSourceData,
+	const TSet<FString>& UnspecializedResourceNames,
+	TMap<FString, TArray<uint32>>& OutExcludedResources,
+	FShaderCompilerOutput& Output)
+{
+	FSpecializationConstantData Result;
+
+	const TArray<TArray<int32>>& SpecValues = Input.Environment.SpecializationConstantValues;
+	const int32 NumSpecConstants = SpecValues.Num();
+	if (NumSpecConstants == 0)
+	{
+		return Result;
+	}
+
+	const std::string OriginalStdStr(*OriginalSourceData, OriginalSourceData.Len());
+	const std::string FuncConstSpaceStr = std::to_string(GMSCFunctionConstantSpace);
+
+	// GMSCFunctionConstantSpace is a reserved space that should only ever contain function-constant cbuffers.
+	// Scan for all cbuffers in that space, parse each one fully, then validate the results against
+	// SpecializationConstantValues (authoritative spec constant count).
+	//
+	// MTL_FUNCTION_CONSTANT(int, Foo, Foo_INDEX) expands to:
+	//   cbuffer Foo : register(b<Foo_INDEX>, space2147420894) { int Foo; }
+	// The register number IS the spec constant index.
+
+	// Broad anchor — catches any cbuffer in the reserved space regardless of body form.
+	const std::regex AnchorPattern(
+		R"(cbuffer\s+\w+\s*:\s*register\s*\(\s*b\d+\s*,\s*space)" + FuncConstSpaceStr + R"(\s*\))");
+
+	// Full declaration pattern — captures Name(1), ConstIndex(2), Type(3).
+	// The \1 back-reference ensures the member name inside { } matches the cbuffer name.
+	const std::regex FullDeclPattern(
+		R"(cbuffer\s+(\w+)\s*:\s*register\s*\(\s*b(\d+)\s*,\s*space)" + FuncConstSpaceStr +
+		R"(\s*\)\s*\{\s*(\w+)\s+\1\s*;\s*\})");
+
+	struct FPatchEntry
+	{
+		std::size_t Start;
+		std::size_t Length;
+		std::string Replacement;
+	};
+
+	TArray<FPatchEntry> Patches;
+	TMap<int32, FString> ConstIndexToDefaultDefine;
+
+	for (auto It = std::sregex_iterator(OriginalStdStr.begin(), OriginalStdStr.end(), AnchorPattern);
+		 It != std::sregex_iterator(); ++It)
+	{
+		const std::size_t AnchorPos = static_cast<std::size_t>(It->position());
+
+		// Every cbuffer in this reserved space must match the expected full declaration form.
+		std::smatch FullMatch;
+		const std::string Suffix = OriginalStdStr.substr(AnchorPos);
+		if (!std::regex_search(Suffix, FullMatch, FullDeclPattern) || FullMatch.position() != 0)
+		{
+			Output.AddErrorf(
+				TEXT("MSC: cbuffer in space%u at source offset %zu could not be parsed — update the parser to handle this form"),
+				GMSCFunctionConstantSpace, AnchorPos);
+			return Result;
+		}
+
+		const FString Name(FullMatch[1].str().c_str());
+		const int32 ConstIndex = FCStringAnsi::Atoi(FullMatch[2].str().c_str());
+
+		// Validate against SpecializationConstantValues (authoritative spec constant count).
+		if (ConstIndex < 0 || ConstIndex >= NumSpecConstants)
+		{
+			Output.AddErrorf(
+				TEXT("MSC: function-constant cbuffer '%s' has register b%d which is out of range [0, %d)"),
+				*Name, ConstIndex, NumSpecConstants);
+			return Result;
+		}
+		if (ConstIndexToDefaultDefine.Contains(ConstIndex))
+		{
+			Output.AddErrorf(
+				TEXT("MSC: duplicate function-constant cbuffer for spec constant %d ('%s')"),
+				ConstIndex, *Name);
+			return Result;
+		}
+
+		ConstIndexToDefaultDefine.Add(ConstIndex, Name + TEXT("_DEFAULT"));
+
+		const std::string Replacement =
+			"static const " + FullMatch[3].str() + " " + FullMatch[1].str() + " = " + FullMatch[1].str() + "_DEFAULT;";
+		Patches.Add({ AnchorPos, static_cast<std::size_t>(FullMatch[0].length()), Replacement });
+	}
+
+	if (ConstIndexToDefaultDefine.Num() == 0)
+	{
+		return Result;
+	}
+
+	// Warn if some spec constants have no corresponding function-constant cbuffer in the source —
+	// those constants will have no _DEFAULT define override and exclusions may be incomplete.
+	if (ConstIndexToDefaultDefine.Num() != NumSpecConstants)
+	{
+		UE_LOG(LogShaders, Warning,
+			TEXT("ProcessMSCSpecializationConstantsWithExclusions: found %d function-constant cbuffers but expected %d spec constants — exclusions may be incomplete."),
+			ConstIndexToDefaultDefine.Num(), NumSpecConstants);
+	}
+
+	// Apply patches in reverse order so earlier offsets remain valid as we replace later ones.
+	std::string PatchedStdStr = OriginalStdStr;
+	for (int32 i = Patches.Num() - 1; i >= 0; --i)
+	{
+		PatchedStdStr.replace(Patches[i].Start, Patches[i].Length, Patches[i].Replacement);
+	}
+
+	const FAnsiString PatchedSource = FAnsiString::ConstructFromPtrSize(PatchedStdStr.c_str(), (int32)PatchedStdStr.size());
+
+	if (Input.DumpDebugInfoEnabled())
+	{
+		// Dump the patched source so you can verify the cbuffer→static const replacement
+		// NOLINTNEXTLINE: DumpDebugShaderText takes ANSICHAR* (not const) but does not modify the buffer
+		DumpDebugShaderText(Input, const_cast<ANSICHAR*>(*PatchedSource), PatchedSource.Len(), TEXT("specconst_patched.hlsl"));
+	}
+
+	// Recursively enumerate every combination of spec constant values (Cartesian product of SpecValues).
+	// For each combination, recompile the patched source and diff surviving resource names against the
+	// unspecialized baseline to determine which resources are excluded for that variant.
+	const TFunction<void(int32, TArray<int32>&)> EnumerateVariants = [&](const int32 ConstIndex, TArray<int32>& CurrentValues)
+	{
+		for (int32 Val : SpecValues[ConstIndex])
+		{
+			CurrentValues[ConstIndex] = Val;
+			if (ConstIndex < NumSpecConstants - 1)
+			{
+				EnumerateVariants(ConstIndex + 1, CurrentValues);
+			}
+			else
+			{
+				// Override _DEFAULT defines for this variant
+				FShaderCompilerDefinitions VariantDefs;
+				for (const auto& Pair : ConstIndexToDefaultDefine)
+				{
+					VariantDefs.SetDefine(FName(*Pair.Value), CurrentValues[Pair.Key]);
+				}
+
+				CompilerContext.LoadSource(PatchedSource, Input.VirtualSourceFilePath, Input.EntryPointName,
+					(EShaderFrequency)Input.Target.Frequency, &VariantDefs, &ExtraArgs);
+
+				TArray<uint32> VariantDxilData;
+				if (!CompilerContext.CompileHlslToDxil(Options, VariantDxilData))
+				{
+					FString ValStr;
+					for (int32 v : CurrentValues) { ValStr.Appendf(TEXT("%d,"), v); }
+					Output.AddErrorf(
+						TEXT("MSC: spec constant variant [%s] failed to compile during exclusion enumeration."), *ValStr);
+					return;
+				}
+
+				TSet<FString> VariantNames = ReflectDXILResourceNames(VariantDxilData);
+				const uint32 SpecHash = GetTypeHash(CurrentValues);
+
+				for (const FString& UnspecName : UnspecializedResourceNames)
+				{
+					if (!VariantNames.Contains(UnspecName))
+					{
+						OutExcludedResources.FindOrAdd(UnspecName).Add(SpecHash);
+					}
+				}
+			}
+		}
+	};
+
+	TArray<int32> CurrentValues;
+	CurrentValues.SetNumZeroed(NumSpecConstants);
+	EnumerateVariants(0, CurrentValues);
+
+	if (Output.Errors.Num() == 0)
+	{
+		Result.Values = Input.Environment.SpecializationConstantValues;
+	}
+	return Result;
+}
 
 static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflection,
 												const FShaderCompilerInput& Input,
@@ -533,7 +759,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 #if PLATFORM_MAC
 	HRESULT Result = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(Utils.GetInitReference()));
 #elif PLATFORM_WINDOWS
-	dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
+	dxc::DxCompilerDllLoader& DxcDllHelper = GetDxcDllHelper();
 	HRESULT Result = DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference());
 #endif
 	if (!SUCCEEDED(Result))
@@ -1007,6 +1233,10 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		return;
 	}
 
+	// Declared outside the inner compilation block so they remain in scope for BuildMetalShaderOutput below.
+	TMap<FString, TArray<uint32>> MSCSpecConstNameExclusions;
+	FSpecializationConstantData MSCSpecConstData;
+
 	{
 		std::string EntryPointNameAnsi(TCHAR_TO_UTF8(*Input.EntryPointName));
 
@@ -1153,7 +1383,49 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 																		 ShaderInfo,
 																		 ShaderVisibility);
 		check(bSuccessfulReflection);
-		
+
+		// Per-variant DXIL recompilation to determine which resources are dead under each spec constant combination.
+		// Results are passed to BuildMetalShaderOutput which resolves resource names to BaseIndex exclusions.
+		if (!Input.Environment.SpecializationConstantValues.IsEmpty() && !Input.IsRayTracingShader())
+		{
+			TSet<FString> UnspecializedResourceNames = ReflectDXILResourceNames(DxilData);
+			MSCSpecConstData = ProcessMSCSpecializationConstantsWithExclusions(
+				Input, CompilerContext, Options, ExtraArgs, SourceData,
+				UnspecializedResourceNames, MSCSpecConstNameExclusions, Output);
+
+			if (Output.Errors.Num() > 0)
+			{
+				return;
+			}
+
+			if (Input.DumpDebugInfoEnabled())
+			{
+				// Dump the exclusion map: resource name → list of spec hashes where it is excluded
+				FString ExclusionDump;
+				ExclusionDump.Appendf(TEXT("Unspecialized resources (%d):\n"), UnspecializedResourceNames.Num());
+				for (const FString& Name : UnspecializedResourceNames)
+				{
+					ExclusionDump.Appendf(TEXT("  %s\n"), *Name);
+				}
+				ExclusionDump.Appendf(TEXT("\nExclusions (%d resources excluded for some variant):\n"), MSCSpecConstNameExclusions.Num());
+				for (const auto& Pair : MSCSpecConstNameExclusions)
+				{
+					ExclusionDump.Appendf(TEXT("  %s -> ["), *Pair.Key);
+					for (int32 i = 0; i < Pair.Value.Num(); ++i)
+					{
+						if (i > 0) ExclusionDump.Append(TEXT(", "));
+						ExclusionDump.Appendf(TEXT("0x%08x"), Pair.Value[i]);
+					}
+					ExclusionDump.Append(TEXT("]\n"));
+				}
+				DumpDebugShaderText(Input, ExclusionDump, TEXT("specconst_exclusions.txt"));
+			}
+
+			// Restore the original source; the variant _DEFAULT defines added during enumeration remain in the
+			// context but are harmless as the source is not recompiled after this point.
+			CompilerContext.LoadSource(SourceData, Input.VirtualSourceFilePath, Input.EntryPointName, Frequency, nullptr, &ExtraArgs);
+		}
+
 		Output.NumInstructions = ShaderInfo.NumInstructions;
 		
 		// Build root parameters
@@ -1298,6 +1570,9 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			IRRayTracingPipelineConfigurationSetRayGenerationCompilationMode(PipelineConfig, IRRayGenerationCompilationVisibleFunction);
 			IRRayTracingPipelineConfigurationSetIntersectionFunctionCompilationMode(PipelineConfig, IRIntersectionFunctionCompilationVisibleFunction);
 			IRRayTracingPipelineConfigurationSetMaxAttributeSizeInBytes(PipelineConfig, RAY_TRACING_MAX_ALLOWED_ATTRIBUTE_SIZE);
+			// Function-group annotations on a ray generation shader crash MTLCompilerService once the function is
+			// built with MTLFunctionOptionCompileToBinary; Apple's workaround is to omit them for that stage.
+			IRRayTracingPipelineConfigurationEnableIntersectionFunctionGroups(PipelineConfig, Input.Target.Frequency != SF_RayGen);
 			
 			IRCompilerSetRayTracingPipelineConfiguration(CompilerInstance, PipelineConfig);
 			
@@ -1307,6 +1582,12 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		if (ShaderInfo.bUsesDualSourceBlending)
 		{
 			IRCompilerSetDualSourceBlendingConfiguration(CompilerInstance, IRDualSourceBlendingConfigurationForceEnabled);
+		}
+
+		// Enable function constants for specialization constants — only when spec constants are actually used.
+		if (!Input.Environment.SpecializationConstantValues.IsEmpty())
+		{
+			IRCompilerSetFunctionConstantResourceSpace(CompilerInstance, GMSCFunctionConstantSpace);
 		}
 
 		CompileToMetalLib(ShaderInfo.MetalBytecode, ShaderInfo.DefaultBytecodeShaderStage, Input, Output, ReflectionJSON,
@@ -1433,11 +1714,15 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 
 	Output.Target = Input.Target;
 	
-	BuildMetalShaderOutput(Output,
-		Input,
+	FMetalSpecConstContext SpecConstContext;
+	SpecConstContext.MSCData = MoveTemp(MSCSpecConstData);
+	SpecConstContext.MSCNameExclusions = MoveTemp(MSCSpecConstNameExclusions);
+
+	BuildMetalShaderOutput(Output, Input,
+	{
 		ShaderParameterParser,
 		MetalSource.c_str(),
-		MetalSource.length(),
+		(uint32)MetalSource.length(),
 		ShaderInfo.CRCLen,
 		ShaderInfo.CRC,
 		VersionEnum,
@@ -1454,8 +1739,10 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		MaxInputPrimitivesPerMeshThreadgroupGS,
 		bUsesDiscard,
 		ReflectionJSON,
-		{},
-		&ShaderInfo);
+		{},        // CompiledShaderBytecode
+		&ShaderInfo,
+		&SpecConstContext
+	});
 }
 
 #endif // PLATFORM_MAC || PLATFORM_WINDOWS

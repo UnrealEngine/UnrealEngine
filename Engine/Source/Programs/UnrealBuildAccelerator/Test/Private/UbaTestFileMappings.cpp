@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaTest.h"
 #include "UbaLogger.h"
@@ -37,6 +38,52 @@ namespace uba
 		#endif
 		return true;
 	}
+
+#if !PLATFORM_WINDOWS
+	// Darwin rejects mmap(MAP_PRIVATE) on a POSIX shm object with EINVAL, and FileMapping_Create always
+	// uses shm_open on Mac (the disk-backing branch is PLATFORM_LINUX only). MemoryMapType_CopyOnWrite
+	// therefore can never succeed there, so neither half of this test is meaningful on Mac.
+	UBA_TEST_IF(FileMapping, HostMappingAddressCollision, !IsMac)
+	{
+		FileMapping_EnsureFdServer(logger);
+		constexpr u64 size = 3 * PageSize;
+		FileMappingHandle backing = FileMapping_Create(logger, PAGE_READWRITE, size, nullptr, TC("AddressCollision"));
+		CHECK_TRUE(backing.IsValid());
+		auto closeBacking = MakeGuard([&]() { FileMapping_Close(logger, backing, TC("AddressCollision")); });
+		u8* occupied = FileMapping_Map(logger, backing, FILE_MAP_READ | FILE_MAP_WRITE, 0, size);
+		CHECK_TRUE(occupied);
+		auto unmapOccupied = MakeGuard([&]() { FileMapping_Unmap(logger, occupied, size, TC("AddressCollision")); });
+		memset(occupied, 0x5a, size);
+
+		// The incoming mapping contains different bytes so an accidental MAP_FIXED overwrite is visible.
+		FileMappingHandle incoming = FileMapping_Create(logger, PAGE_READWRITE, size, nullptr, TC("IncomingSnapshot"));
+		CHECK_TRUE(incoming.IsValid());
+		auto closeIncoming = MakeGuard([&]() { FileMapping_Close(logger, incoming, TC("IncomingSnapshot")); });
+		for (u32 page = 0; page != 3; ++page)
+		{
+			FileMappingHandle duplicate = FileMapping_DuplicateFromHost(incoming, "IncomingSnapshot");
+			CHECK_TRUE(duplicate.IsValid());
+			u8* mapped = FileMapping_MapFromHost2(duplicate, PageSize, 0, MemoryMapType_CopyOnWrite,
+				occupied + page * PageSize, "IncomingSnapshot");
+			CHECK_TRUE(!mapped);
+			for (u64 i = 0; i != size; ++i)
+				CHECK_TRUE(occupied[i] == 0x5a);
+		}
+
+		// Address-independent attachment still works, and writing the private view must not change backing.
+		u8* mapped = FileMapping_MapFromHost2(FileMapping_DuplicateFromHost(incoming, "IncomingSnapshot"),
+			size, 0, MemoryMapType_CopyOnWrite, nullptr, "IncomingSnapshot");
+		CHECK_TRUE(mapped);
+		auto unmapIncoming = MakeGuard([&]() { FileMapping_Unmap(logger, mapped, size, TC("IncomingSnapshot")); });
+		CHECK_TRUE(mapped[0] == 0);
+		mapped[0] = 0x7b;
+		u8* shared = FileMapping_Map(logger, incoming, FILE_MAP_READ, 0, size);
+		CHECK_TRUE(shared);
+		auto unmapShared = MakeGuard([&]() { FileMapping_Unmap(logger, shared, size, TC("IncomingSnapshot")); });
+		CHECK_TRUE(shared[0] == 0);
+		return true;
+	}
+#endif
 
 	bool TestFileMappingBufferInner(LoggerWithWriter& logger, const StringBufferBase& rootDir, FileMappingBackend& backend)
 	{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,7 @@ class UCommonUserWidget;
 class UCommonActivatableWidget;
 class UCommonInputSubsystem;
 class UInputComponent;
+class ULocalPlayer;
 class UPlayerInput;
 class FCommonAnalogCursor;
 class IInputProcessor;
@@ -56,6 +58,68 @@ enum class ERouteUIInputResult : uint8
 	Unhandled
 };
 
+#if WITH_EDITORONLY_DATA
+/** Which of CommonUI's focus-placement mechanisms ran, in the order they are attempted. */
+enum class ECommonUIFocusRedirectReason : uint8
+{
+	/** Focus was restored to what the activatable had focused before it last lost focus. */
+	AutoRestore,
+	/** The activatable named the target through GetDesiredFocusTarget. */
+	DesiredFocusTarget,
+	/** No target was named, so focus fell back to the activatable itself. */
+	LeafmostWidgetFallback,
+	/** No target was named and the activatable is not focusable, so focus fell back to the viewport. */
+	GameViewportFallback,
+	/**
+	 * The activatable named no target but had already focused something inside itself, so CommonUI
+	 * left focus alone. Reported despite moving nothing because it is indistinguishable from the
+	 * router never running, and it is the state a panel lands in when it focuses during Activate
+	 * instead of through GetDesiredFocusTarget.
+	 */
+	SelfSetFocusAccepted
+};
+
+/**
+ * A focus decision CommonUI made on an activatable's behalf, rather than one the player or a widget
+ * made for itself.
+ *
+ * Reported because the decision is invisible from the outside: focus simply appears somewhere the
+ * game never asked for, and without the previous target there is no way to tell an unwanted redirect
+ * from an unwanted focus loss that preceded it. SelfSetFocusAccepted moves nothing and reports the
+ * same target on both sides - it exists so "CommonUI ran and chose to leave focus alone" is
+ * distinguishable from "CommonUI never ran", which otherwise look identical.
+ */
+struct FCommonUIFocusRedirect
+{
+	int32 LocalPlayerIndex = INDEX_NONE;
+
+	/**
+	 * The local player the redirect happened for.
+	 *
+	 * Carried alongside the index because the index only identifies a player within its own game
+	 * instance, and PIE runs each client as its own instance - so every client's first player
+	 * reports index 0. A listener spanning clients can tell them apart by this pointer and cannot by
+	 * the index alone.
+	 */
+	TWeakObjectPtr<const ULocalPlayer> LocalPlayer;
+
+	ECommonUIFocusRedirectReason Reason = ECommonUIFocusRedirectReason::DesiredFocusTarget;
+
+	// Slate widget that held focus immediately before the redirect; empty when nothing was focused. */
+	FString PreviousFocusName;
+
+	// Slate widget focus was moved to. Empty when the redirect was attempted but did not take. */
+	FString NewFocusName;
+
+	// UMG name of the new target, empty when it has no UWidget.
+	FString NewFocusUMGName;
+
+	FString LeafmostWidgetName;
+
+	FString LeafmostWidgetClass;
+};
+#endif // WITH_EDITORONLY_DATA
+
 /**
  * The nucleus of the CommonUI input routing system. 
  * 
@@ -78,6 +142,7 @@ public:
 	UE_API UCommonUIActionRouterBase();
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
+	UE_API virtual void PlayerControllerChanged(APlayerController* NewPlayerController) override;
 	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
 	/** Sets whether the underlying activatable tree system is enabled - when disabled, all we really do is process Persistent input actions */
@@ -146,6 +211,119 @@ public:
 
 	UE_API bool ShouldAlwaysShowCursor() const;
 
+#if !UE_BUILD_SHIPPING
+	struct FDebugRootNodeInfo
+	{
+		FString WidgetName;
+		FString ClassName;
+		int32 PaintLayer = INDEX_NONE;
+		bool bIsActivated = false;
+		bool bIsActiveRoot = false;
+	};
+
+	struct FDebugChildNodeInfo
+	{
+		FString WidgetName;
+		FString ClassName;
+		bool bIsActivated = false;
+		bool bIsReceivingInput = false;
+		int32 NumActionBindings = 0;
+		TArray<FString> ActionBindingNames;
+	};
+
+	struct FDebugActionDomainRootInfo
+	{
+		FString DomainName;
+		FString RootWidgetName;
+		FString RootClassName;
+		int32 PaintLayer = INDEX_NONE;
+		bool bIsActivated = false;
+		bool bIsActiveActionDomainRoot = false;
+		FString LeafmostClassName;  // class name of the leafmost active widget within this root, empty if none
+		int32 NumActionBindings = 0;
+		TArray<FString> ActionBindingNames;
+		TArray<FDebugChildNodeInfo> Children;
+	};
+
+	/** One action binding on a node of the activatable tree. */
+	struct FDebugTreeBindingInfo
+	{
+		FName ActionName;
+		FString OwnerWidgetName;
+		ECommonInputMode InputMode = ECommonInputMode::All;
+		bool bDisplayInActionBar = false;
+		int32 UserIndex = INDEX_NONE;
+	};
+
+	/**
+	 * One node of an activatable tree. Parent indexes FDebugActivatableTreeInfo::Nodes rather than
+	 * nesting, which keeps the struct non-recursive and the whole tree one flat copy.
+	 */
+	struct FDebugTreeNodeInfo
+	{
+		FString WidgetName;
+		FString ClassName;
+		int32 PaintLayer = INDEX_NONE;
+		bool bIsActivated = false;
+		bool bSupportsActivationFocus = false;
+		bool bIsReceivingInput = false;
+		bool bIsInvalid = false;
+		int32 NumActionBindings = 0;
+		int32 Parent = INDEX_NONE;
+		int32 Depth = 0;
+		TArray<FDebugTreeBindingInfo> ActionBindings;
+	};
+
+	struct FDebugTreeRootInfo
+	{
+		/** Index into FDebugActivatableTreeInfo::Nodes. */
+		int32 NodeIndex = INDEX_NONE;
+		/** Empty for a root outside every action domain. */
+		FString DomainName;
+		bool bIsActiveRoot = false;
+	};
+
+	/**
+	 * Every root of a player's activatable tree with every descendant, pre-order, the active root first
+	 * and the action-domain roots last. The structured form of BuildActivatableTreeDebugString: a tool
+	 * that needs the tree should read this rather than parse that string, whose shape is not a contract.
+	 */
+	struct FDebugActivatableTreeInfo
+	{
+		TArray<FDebugTreeNodeInfo> Nodes;
+		TArray<FDebugTreeRootInfo> Roots;
+	};
+
+	UE_API TArray<FDebugRootNodeInfo> GetRootNodesDebugInfo() const;
+	const TOptional<FUIInputConfig>& GetActiveInputConfigDebug() const { return ActiveInputConfig; }
+	bool IsActivatableTreeEnabled() const { return bIsActivatableTreeEnabled; }
+	const TArray<FKey>& GetHeldKeysDebug() const { return HeldKeys; }
+	UE_API FString GetActionDomainTableNameDebug() const;
+	UE_API TArray<FDebugActionDomainRootInfo> GetActionDomainRootNodesDebugInfo() const;
+	UE_API FDebugActivatableTreeInfo GetActivatableTreeDebugInfo() const;
+#endif // !UE_BUILD_SHIPPING
+
+	// Builds the activatable tree as a text dump and returns it.
+	UE_API FString BuildActivatableTreeDebugString(bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive, bool bIncludeActionDomains = true) const;
+
+	UE_API FString BuildActionDomainRootNodesDebugString(bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const;
+
+#if WITH_EDITOR
+	/**
+	 * Global (all-players) hook broadcast whenever CommonUI moves focus on an activatable's behalf.
+	 *
+	 * Static because a debug tool wants every player's redirects without having to discover each
+	 * router as its player joins. Broadcast after the focus call so the reported new target is what
+	 * was actually focused rather than what was requested.
+	 *
+	 * Editor-only: its only consumers are editor tools, and reporting a redirect costs several widget
+	 * debug names on the activation path, which a shipping client should never pay.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFocusRedirectedGlobal, const FCommonUIFocusRedirect& /*Redirect*/);
+	static UE_API FOnFocusRedirectedGlobal OnAnyFocusRedirected;
+#endif // WITH_EDITOR
+
+
 protected:
 	UE_API virtual TSharedRef<FCommonAnalogCursor> MakeAnalogCursor() const;
 	UE_API virtual void PostAnalogCursorCreate();
@@ -158,7 +336,8 @@ protected:
 	UE_API virtual void ApplyUIInputConfig(const FUIInputConfig& NewConfig, bool bForceRefresh);
 	UE_API void UpdateLeafNodeAndConfig(FActivatableTreeRootPtr DesiredRoot, FActivatableTreeNodePtr DesiredLeafNode);
 	UE_API void FlushPressedKeys() const;
-
+	
+	UE_API void RefreshInputModes(const ECommonInputMode PreviousInputMode, const ECommonInputMode NewInputMode);
 	UE_API void RefreshActionDomainLeafNodeConfig();
 
 	bool bIsActivatableTreeEnabled = true;
@@ -207,8 +386,6 @@ private:
 	UE_API bool ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	UE_API EProcessHoldActionResult ProcessHoldInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	UE_API FGameplayTagContainer GetGameplayTagsForInputMode(const ECommonInputMode Mode) const;
-	
-	void DebugDumpActionDomainRootNodes(int32 UserIndex, int32 ControllerId, bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const;
 
 	struct FPendingWidgetRegistration
 	{

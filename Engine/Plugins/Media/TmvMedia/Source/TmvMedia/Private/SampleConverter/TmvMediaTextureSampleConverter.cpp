@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SampleConverter/TmvMediaTextureSampleConverter.h"
 
@@ -45,7 +46,7 @@ static bool bTmvConverterTintMipmaps = false;
 static FAutoConsoleVariableRef CVarTmvConverterTintMipmaps(
 	TEXT("TmvConverter.TintMipmaps"),
 	bTmvConverterTintMipmaps,
-	TEXT("The TMV sample converter will tint the mipmaps for visualizing (0-Red, 1-Green, 2-blue, 3-Yellow, 4+Pink).\n"),
+	TEXT("The TMV sample converter will tint the mipmaps for visualizing (0-Red, 1-Green, 2-Blue, 3-Yellow, 4+Purple).\n"),
 	ECVF_RenderThreadSafe);
 
 // Render gate: skip rendering a mip whose decode/upload for the frame being
@@ -123,6 +124,20 @@ static FAutoConsoleVariableRef CVarTmvConverterPrefillAdjacentMips(
 	TEXT("footprint, so hardware filtering into an adjacent not-yet-ready mip during a ")
 	TEXT("transition shows coherent data instead of a glitch. 0=off. Complements ")
 	TEXT("r.TmvMedia.CoarseCurrentFallback."),
+	ECVF_RenderThreadSafe);
+
+static float GTmvConverterTileBorderOpacity = 0.0f;
+static FAutoConsoleVariableRef CVarTmvConverterTileBorderOpacity(
+	TEXT("TmvConverter.TileBorderOpacity"),
+	GTmvConverterTileBorderOpacity,
+	TEXT("Opacity [0..1] of the tile-border debug overlay drawn on top of each decoded mip. 0 disables. Border color matches the TmvConverter.TintMipmaps palette so the grid lines up visually with the mip tint.\n"),
+	ECVF_RenderThreadSafe);
+
+static int32 GTmvConverterTileBorderThickness = 4;
+static FAutoConsoleVariableRef CVarTmvConverterTileBorderThickness(
+	TEXT("TmvConverter.TileBorderThickness"),
+	GTmvConverterTileBorderThickness,
+	TEXT("Thickness in destination-mip pixels of the tile-border overlay drawn by TmvConverter.TileBorderOpacity. Bump this for high-resolution content viewed scaled-down (e.g., 16+ for 16K viewed fit-to-window).\n"),
 	ECVF_RenderThreadSafe);
 
 namespace UE::TmvMedia::Converter
@@ -266,7 +281,28 @@ namespace UE::TmvMedia::Converter
 			OutColorParams.MipTint = FLinearColor(1.0f, 1.0f, 1.0f, 0.0f);
 		}
 	}
-	
+
+	// Border color tracks the MipmapColorizing palette so it lines up visually with TintMipmaps.
+	// Alpha is the opacity CVar clamped to [0, 1]; 0 disables the overlay in the shader.
+	void SetupTileBorder(int32 InMipLevel, FTmvMediaShaderColorParameters& OutColorParams)
+	{
+		const float Opacity = FMath::Clamp(GTmvConverterTileBorderOpacity, 0.0f, 1.0f);
+		if (Opacity > 0.0f)
+		{
+			const int32 TintIdx = FMath::Min(NumMipColors - 1, InMipLevel);
+			const FLinearColor MipColor = MipmapColorizing[TintIdx];
+			OutColorParams.TileBorder = FLinearColor(MipColor.R, MipColor.G, MipColor.B, Opacity);
+		}
+		else
+		{
+			OutColorParams.TileBorder = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		}
+	}
+
+	int32 GetTileBorderThickness()
+	{
+		return (GTmvConverterTileBorderOpacity > 0.0f) ? FMath::Max(1, GTmvConverterTileBorderThickness) : 0;
+	}
 
 	void SetupYuvColorParams( 
 		const FTmvMediaFrameMipInfo& InMipInfo,
@@ -280,7 +316,20 @@ namespace UE::TmvMedia::Converter
 			const uint8 BitDepth = InMipInfo.Planes[0].BitDepth;
 			const FVector YUVOffset = FrameUtils::GetYuvOffset(ComponentType, InMipInfo.ColorInfo.YuvMatrixRange, BitDepth);
 			const float DataFactor = GetDataFactor(InDataRange, ComponentType, BitDepth);
-			const FMatrix YuvToRgbMatrix = FrameUtils::GetYuvToRgbMatrix(InMipInfo.ColorInfo.YuvMatrix, InMipInfo.ColorInfo.YuvMatrixRange);
+			FMatrix YuvToRgbMatrix = FrameUtils::GetYuvToRgbMatrix(InMipInfo.ColorInfo.YuvMatrix, InMipInfo.ColorInfo.YuvMatrixRange);
+			if (InMipInfo.NumComponents == 1)
+			{
+				// Monochrome (4:0:0): the shaders copy Y into the chroma channels, so every channel takes the luma term only.
+				// That term depends only on the range and is the same in every standard matrix; the identity matrix used for
+				// an unspecified one doesn't scale it for a limited range.
+				const double LumaScale = FrameUtils::GetYuvToRgbMatrix(ETmvMediaFrameColorMatrix::Rec709, InMipInfo.ColorInfo.YuvMatrixRange).M[0][0];
+				for (int32 Row = 0; Row < 3; ++Row)
+				{
+					YuvToRgbMatrix.M[Row][0] = LumaScale;
+					YuvToRgbMatrix.M[Row][1] = 0.0;
+					YuvToRgbMatrix.M[Row][2] = 0.0;
+				}
+			}
 			OutColorParams.YUVMatrix = static_cast<FMatrix44f>(CombineColorTransformAndOffset(YuvToRgbMatrix, YUVOffset, DataFactor));
 		}
 		else
@@ -380,7 +429,11 @@ namespace UE::TmvMedia::Converter
 		SetupYuvColorParams(MipInfo, EDataRangeType::UNorm, Parameters.ColorParams);
 		SetupColorParams(ConverterParams, MipInfo, Parameters.ColorParams);
 		SetupTintColor(TextureMipLevel, Parameters.ColorParams);
-		
+		SetupTileBorder(TextureMipLevel, Parameters.ColorParams);
+		Parameters.TileBorderThickness = GetTileBorderThickness();
+		Parameters.TileSize = ConverterParams.TileDimWithBorders;
+		Parameters.DestTextureSize = TextureSize;
+
 		Parameters.InPlaneTexture0 = BufferData->GetShaderResourceView(0);
 		Parameters.InPlaneTexture1 = BufferData->GetShaderResourceView(1);
 		Parameters.InPlaneTexture2 = BufferData->GetShaderResourceView(2);
@@ -388,7 +441,7 @@ namespace UE::TmvMedia::Converter
 
 		Parameters.InPlaneTextureSampler = TStaticSamplerState<SF_Point>::GetRHI();
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		TShaderMapRef<FTmvSwizzleVS> SwizzleShaderVS(ShaderMap);
 		TShaderMapRef<FTmvTextureBufferSwizzlePS> SwizzleShaderPS(ShaderMap, PermutationVector);
@@ -422,12 +475,9 @@ namespace UE::TmvMedia::Converter
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TmvMediaConverter_MipRender, "TmvMediaConverter.MipRender");
 
-		FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::DontLoad_Store, nullptr, TextureMipLevel);
-		RHICmdList.BeginRenderPass(RPInfo, TEXT("TmvTextureSwizzle"));
-
 		const FTmvMediaFrameMipInfo& MipInfo = BufferData->GetMipInfoRef();
 		ETmvMediaFrameComponentType ComponentType = MipInfo.Planes.IsValidIndex(0) ? MipInfo.Planes[0].Type : ETmvMediaFrameComponentType::Int;
-		
+
 		FTmvStructuredBufferSwizzlePS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FTmvStructuredBufferSwizzlePS::FNumComponents>(MipInfo.NumComponents - 1);
 		PermutationVector.Set<FTmvStructuredBufferSwizzlePS::FElementFormat>(ComponentType == ETmvMediaFrameComponentType::Float ? 0 : 1);
@@ -489,14 +539,16 @@ namespace UE::TmvMedia::Converter
 		SetupYuvColorParams(MipInfo, EDataRangeType::UInt, Parameters.ColorParams);
 		SetupColorParams(ConverterParams, MipInfo, Parameters.ColorParams);
 		SetupTintColor(TextureMipLevel, Parameters.ColorParams);
-	
+		SetupTileBorder(TextureMipLevel, Parameters.ColorParams);
+		Parameters.TileBorderThickness = GetTileBorderThickness();
+
 		if (ConverterParams.bHasTiles)
 		{
 			Parameters.NumTiles = FIntPoint(FMath::CeilToInt(float(SampleSize.X) / ConverterParams.TileDimWithBorders.X), FMath::CeilToInt(float(SampleSize.Y) / ConverterParams.TileDimWithBorders.Y));
 		}
 		
-		if (ConverterParams.bHasTiles &&
-			(ConverterParams.TileInfoPerMipLevel.Num() > SampleMipLevel && ConverterParams.TileInfoPerMipLevel[SampleMipLevel].Num() > 0))
+		// The TiledPartial permutation reads TileMappingBuffer, including for a frame that fits in one tile (bHasTiles is false).
+		if (BufferLayout == ETmvSwizzleBufferLayouts::TiledPartial)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("TmvMediaConverter.TileDesc");
 
@@ -546,12 +598,16 @@ namespace UE::TmvMedia::Converter
 
 		Parameters.UnswizzledBuffer = BufferData->GetShaderResourceView(0);
 
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
 		TShaderMapRef<FTmvSwizzleVS> SwizzleShaderVS(ShaderMap);
 		TShaderMapRef<FTmvStructuredBufferSwizzlePS> SwizzleShaderPS(ShaderMap, PermutationVector);
 
 		FScreenPassPipelineState PipelineState(SwizzleShaderVS, SwizzleShaderPS, TStaticBlendState<>::GetRHI(), TStaticDepthStencilState<false, CF_Always>::GetRHI());
+
+		// Opened after the tile descriptor upload: the RHI doesn't allow locking a buffer for writing inside a render pass.
+		FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::DontLoad_Store, nullptr, TextureMipLevel);
+		RHICmdList.BeginRenderPass(RPInfo, TEXT("TmvTextureSwizzle"));
 
 		// If there are tiles determines if we should deliver tiles one by one or in a bulk.
 		for (const FIntRect& Viewport : MipViewports)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassExecutionContext.h"
 #include "MassArchetypeData.h"
@@ -191,30 +192,51 @@ void FMassExecutionContext::SetFragmentRequirements(const FMassFragmentRequireme
 }
 
 UWorld* FMassExecutionContext::GetWorld() const
-{ 
-	return EntityManager->GetWorld(); 
+{
+	return EntityManager->GetWorld();
 }
 
-void FMassExecutionContext::BindLinkedEntity()
+bool FMassExecutionContext::BindLinkedEntity()
 {
 	check(QueriesStack.Num());
-	if (QueriesStack.Last().Query->HasLinkedEntityRequirements())
+	const FMassFragmentRequirements* Query = QueriesStack.Last().Query;
+	if (!Query->HasLinkedEntityRequirements())
 	{
-		// find an indirect entity handle to bind to the query
-		for (FConstSharedFragmentView& SharedFragmentView : ConstSharedFragmentViews)
-		{
-			const UScriptStruct* ScriptStruct = SharedFragmentView.FragmentView.GetScriptStruct();
-			if (ScriptStruct && ScriptStruct->IsChildOf(FMassEntityLinkFragment::StaticStruct()))
-			{
-				const FMassEntityLinkFragment& IndirectEntityFragment =
-					UE::StructUtils::GetStructRef<FMassEntityLinkFragment>(ScriptStruct, SharedFragmentView.FragmentView.GetMemory());
-
-				BindLinkedEntity(IndirectEntityFragment);
-				break;
-			}
-		}
-		checkf(LinkedEntityView.IsSet(), TEXT("Linked Entity access requirement specified but no const shared LinkedEntityFragment required"));
+		return true;
 	}
+
+	// find an indirect entity handle to bind to the query
+	bool bFoundLinkFragment = false;
+	for (FConstSharedFragmentView& SharedFragmentView : ConstSharedFragmentViews)
+	{
+		const UScriptStruct* ScriptStruct = SharedFragmentView.FragmentView.GetScriptStruct();
+		if (ScriptStruct && ScriptStruct->IsChildOf(FMassEntityLinkFragment::StaticStruct()))
+		{
+			const FMassEntityLinkFragment& IndirectEntityFragment =
+				UE::StructUtils::GetStructRef<FMassEntityLinkFragment>(ScriptStruct, SharedFragmentView.FragmentView.GetMemory());
+
+			bFoundLinkFragment = true;
+			BindLinkedEntity(IndirectEntityFragment);
+			break;
+		}
+	}
+	checkf(bFoundLinkFragment, TEXT("Linked Entity access requirement specified but no const shared LinkedEntityFragment found"));
+
+	if (!LinkedEntityView.IsSet())
+	{
+		return false;
+	}
+
+	TConstArrayView<FMassFragmentRequirementDescription> LinkedEntityFragmentRequirements = Query->GetLinkedEntityFragmentRequirements();
+	for (const FMassFragmentRequirementDescription& Req : LinkedEntityFragmentRequirements)
+	{
+		if (!LinkedEntityView.HasFragment(Req.StructType))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void FMassExecutionContext::BindLinkedEntity(const FMassEntityLinkFragment& EntityLinkFragment)
@@ -229,7 +251,7 @@ void FMassExecutionContext::BindLinkedEntity(const FMassEntityLinkFragment& Enti
 			})
 		, TEXT("EntityLinkFragment must be included in the const shared fragments of the current query"));
 
-	LinkedEntityView = FMassEntityView(EntityManager.Get(), EntityLinkFragment.LinkedEntityHandle);
+	LinkedEntityView = FMassEntityView::TryMakeView(EntityManager.Get(), EntityLinkFragment.LinkedEntityHandle);
 }
 
 void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
@@ -242,7 +264,7 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 	FMassEntityManager& EntityManagerRef = GetEntityManagerChecked();
 
 	RuntimeData.bCheckProcessorBreaks = FMassDebugger::HasAnyProcessorBreakpoints(EntityManagerRef, DebugGetProcessor());
-	
+
 	if (UNLIKELY(FMassDebugger::HasAnyFragmentWriteBreakpoints(EntityManagerRef)))
 	{
 		auto CheckFragmentRequirement = [&RuntimeData, &EntityManagerRef](TConstArrayView<FMassFragmentRequirementDescription> Requirements) -> void
@@ -252,7 +274,7 @@ void FMassExecutionContext::PushQuery(FMassEntityQuery& InQuery)
 					if (Req.AccessMode == EMassFragmentAccess::ReadWrite &&
 						FMassDebugger::HasAnyFragmentWriteBreakpoints(EntityManagerRef, Req.StructType))
 					{
-						if (ensureMsgf(RuntimeData.BreakFragmentsCount < FQueryTransientRuntime::MaxFragmentBreakpointCount, 
+						if (ensureMsgf(RuntimeData.BreakFragmentsCount < FQueryTransientRuntime::MaxFragmentBreakpointCount,
 							TEXT("Fragment write breakpoint count limit exceeded for this query.")))
 						{
 							RuntimeData.FragmentTypesToBreakOn[RuntimeData.BreakFragmentsCount++] = Req.StructType;
@@ -400,14 +422,14 @@ FMassExecutionContext::FEntityIterator::FEntityIterator()
 	: ExecutionContext(FMassExecutionContext::GetDummyInstance())
 	, QueryRuntime(FQueryTransientRuntime::GetDummyInstance())
 {
-	
+
 }
 
 FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& InExecutionContext)
 	: ExecutionContext(InExecutionContext)
 	, QueryRuntime(FQueryTransientRuntime::GetDummyInstance())
 {
-	
+
 }
 
 FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& InExecutionContext, FQueryTransientRuntime& InQueryRuntime)
@@ -424,6 +446,10 @@ FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& I
 UE_DISABLE_OPTIMIZATION_SHIP
 void FMassExecutionContext::FEntityIterator::TestBreakpoints()
 {
+	// Skip the UE_DEBUG_BREAK when a test scope is active.
+	// The handle-driven validation (ShouldProcessorBreak/ShouldBreakOnFragmentWrite) still runs.
+	const bool bSuppressDebugBreak = UE::Mass::Test::TestsInProgress > 0;
+
 	FMassEntityManager& EntityManagerRef = ExecutionContext.GetEntityManagerChecked();
 	FMassEntityHandle Entity = ExecutionContext.GetEntity(EntityIndex);
 	if (QueryRuntime.bCheckProcessorBreaks)
@@ -438,7 +464,10 @@ void FMassExecutionContext::FEntityIterator::TestBreakpoints()
 			//= To disable this specific breakpoint use the Watch window to set
 			//= bDisableThisBreakpoint to `true` or 1
 			//====================================================================
-			UE_DEBUG_BREAK();
+			if (!bSuppressDebugBreak)
+			{
+				UE_DEBUG_BREAK();
+			}
 
 			if (bDisableThisBreakpoint)
 			{
@@ -458,11 +487,14 @@ void FMassExecutionContext::FEntityIterator::TestBreakpoints()
 			//====================================================================
 			//= A breakpoint for this entity set in the MassDebugger has triggered
 			//= Step out of this function to debug the actual code being run for the entity
-			// 
+			//
 			//= To disable this specific breakpoint use the Watch window to set
 			//= bDisableThisBreakpoint to `true` or 1
 			//====================================================================
-			UE_DEBUG_BREAK();
+			if (!bSuppressDebugBreak)
+			{
+				UE_DEBUG_BREAK();
+			}
 
 			if (bDisableThisBreakpoint)
 			{

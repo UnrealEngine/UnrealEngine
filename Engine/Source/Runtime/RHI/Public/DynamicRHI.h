@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 DynamicRHI.h: Dynamically bound Render Hardware Interface definitions.
@@ -10,6 +11,7 @@ DynamicRHI.h: Dynamically bound Render Hardware Interface definitions.
 #include "RHIBufferInitializer.h"
 #include "RHIContext.h"
 #include "RHIDescriptorRange.h"
+#include "RHIDeviceAnalytics.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderLibrary.h"
 #include "RHITextureInitializer.h"
@@ -794,6 +796,13 @@ public:
 		return nullptr;
 	}
 
+	/**
+	 * Snapshot of the device-side capability and extension surface this RHI exposes, in a generic RHI-agnostic shape.
+	 * Users are expected to cache the result, since the payload can be thousands of KV entries.
+	 */
+	virtual void RHIGetDeviceAnalytics(FRHIDeviceAnalytics& OutDeviceAnalytics) const
+	{
+	}
 
 	// FlushType: Thread safe
 	virtual IRHICommandContext* RHIGetDefaultContext() = 0;
@@ -931,6 +940,12 @@ public:
 		return {};
 	}
 
+	virtual FRHIOpacityMicromapArraySize RHICalcOpacityMicromapArraySize(const FRHIOpacityMicromapArrayDesc& Initializer)
+	{
+		checkNoEntry();
+		return {};
+	}
+
 	virtual FRayTracingClusterOperationSize RHICalcRayTracingClusterOperationSize(const FRayTracingClusterOperationInitializer& Initializer)
 	{
 		checkNoEntry();
@@ -944,6 +959,12 @@ public:
 	}
 
 	virtual FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer)
+	{
+		checkNoEntry();
+		return nullptr;
+	}
+
+	virtual FOpacityMicromapArrayRHIRef RHICreateOpacityMicromapArray(FRHICommandListBase& RHICmdList, const FRHIOpacityMicromapArrayDesc& Initializer)
 	{
 		checkNoEntry();
 		return nullptr;
@@ -1016,7 +1037,7 @@ public:
 
 inline ERHIInterfaceType RHIGetInterfaceType()
 {
-	return GDynamicRHI->GetInterfaceType();
+	return GDynamicRHI ? GDynamicRHI->GetInterfaceType() : ERHIInterfaceType::NotSet;
 }
 
 template<typename TRHI>

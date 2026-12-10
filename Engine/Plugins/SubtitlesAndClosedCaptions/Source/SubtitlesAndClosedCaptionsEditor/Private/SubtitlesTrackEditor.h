@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@ class FAssetDragDropOp;
 class FReply;
 class UMovieSceneTrack;
 class UMovieSceneSubtitlesTrack;
-class USubtitleAssetUserData;
+class USubtitleAsset;
 
 struct DragDropValidInfo
 {
@@ -59,9 +60,9 @@ public:
 
 protected:
 	/** Delegate for AnimatablePropertyChanged in HandleAssetAdded for subtitles */
-	FKeyPropertyResult AddNewSubtitle(FFrameNumber KeyTime, class USubtitleAssetUserData* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, int32 RowIndex);
+	FKeyPropertyResult AddNewSubtitle(FFrameNumber KeyTime, class USubtitleAsset* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, int32 RowIndex);
 	/** Delegate for AnimatablePropertyChanged in HandleAssetAdded for attached subtitles */
-	FKeyPropertyResult AddNewAttachedSubtitle(FFrameNumber KeyTime, class USubtitleAssetUserData* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, TArray<TWeakObjectPtr<UObject>> ObjectsToAttachTo);
+	FKeyPropertyResult AddNewAttachedSubtitle(FFrameNumber KeyTime, class USubtitleAsset* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, TArray<TWeakObjectPtr<UObject>> ObjectsToAttachTo);
 
 
 

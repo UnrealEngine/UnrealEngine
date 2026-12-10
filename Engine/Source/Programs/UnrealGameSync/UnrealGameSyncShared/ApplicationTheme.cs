@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -94,6 +95,48 @@ namespace UnrealGameSync
 		public Color SyncBadgeColor { get; init; } = Color.FromArgb(140, 180, 230);
 		[Theme]
 		public Color SyncHoverBadgeColor { get; init; } = Color.FromArgb(112, 146, 190);
+
+		/// <summary>
+		/// Background for the "Build Starting" badge. Recommended hue family: cool / blue.
+		/// Must reach >=3:1 contrast against the theme's body background (WCAG 1.4.11).
+		/// </summary>
+		[Theme]
+		public Color BuildStartingBadgeColor { get; init; } = Color.FromArgb(128, 192, 255);
+
+		/// <summary>
+		/// Background for the "Build Failure" badge. Recommended hue family: warm / red.
+		/// Must reach >=3:1 contrast against the body bg AND remain distinguishable from
+		/// BuildSkippedBadgeColor under deuteranopia (validate with Coblis / Color Oracle / Sim Daltonism).
+		/// Breaking the red=bad convention will confuse users who rely on color memory.
+		/// </summary>
+		[Theme]
+		public Color BuildFailureBadgeColor { get; init; } = Color.FromArgb(192, 64, 0);
+
+		/// <summary>
+		/// Background for the "Build Warning" badge. Recommended hue family: warm / amber/yellow.
+		/// Must reach >=3:1 contrast against the body bg AND remain distinguishable from
+		/// BuildSuccessBadgeColor under deuteranopia (both shift toward yellow-green; widen the hue gap).
+		/// </summary>
+		[Theme]
+		public Color BuildWarningBadgeColor { get; init; } = Color.FromArgb(255, 192, 0);
+
+		/// <summary>
+		/// Background for the "Build Success" badge. Recommended hue family: cool / green or teal.
+		/// Must reach >=3:1 contrast against the body bg.
+		/// Note: hover state is auto-derived as +32 per RGB channel by CreateBadge.
+		/// On highly saturated greens (e.g. (0,255,136)) this clamps to near-zero luminance change --
+		/// hover feedback becomes invisible. Leave channel headroom.
+		/// </summary>
+		[Theme]
+		public Color BuildSuccessBadgeColor { get; init; } = Color.FromArgb(128, 192, 64);
+
+		/// <summary>
+		/// Background for the "Build Skipped" badge. Recommended hue family: neutral / gray or muted.
+		/// Must reach >=3:1 contrast against the body bg -- a Skipped badge too close to the background
+		/// disappears entirely and reads as "no CIS configured." On dark themes, lift toward (130+, 130+, 150+).
+		/// </summary>
+		[Theme]
+		public Color BuildSkippedBadgeColor { get; init; } = Color.FromArgb(192, 192, 192);
 
 		[Theme]
 		public bool ShouldInvertColorBrightness { get; init; } = false;

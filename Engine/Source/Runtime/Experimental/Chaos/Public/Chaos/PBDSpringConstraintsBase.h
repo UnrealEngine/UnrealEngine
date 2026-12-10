@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/Core.h"
+#include "Chaos/Declares.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/Utilities.h"
 #include "Chaos/PBDSoftsSolverParticles.h"
@@ -10,6 +12,12 @@
 #include "Containers/Array.h"
 #include "Templates/EnableIf.h"
 
+namespace Chaos
+{
+	class FDebugDrawHandle;
+}
+struct FDeformableDebugDrawParams;
+
 namespace Chaos::Softs
 {
 
@@ -17,37 +25,16 @@ class FPBDSpringConstraintsBase
 {
 public:
 	template<int32 Valence UE_REQUIRES(Valence >= 2 && Valence <= 4)>
-	FPBDSpringConstraintsBase(
+	CHAOS_API FPBDSpringConstraintsBase(
 		const FSolverParticlesRange& Particles,
 		const TArray<TVector<int32, Valence>>& InConstraints,
 		const TConstArrayView<FRealSingle>& StiffnessMultipliers,
 		const FSolverVec2& InStiffness,
 		bool bTrimKinematicConstraints = false,
-		FSolverReal MaxStiffness = FPBDStiffness::DefaultPBDMaxStiffness)
-		: Constraints(TrimConstraints(InConstraints,
-			[&Particles, bTrimKinematicConstraints](int32 Index0, int32 Index1)
-			{
-				return bTrimKinematicConstraints && Particles.InvM(Index0) == (FSolverReal)0. && Particles.InvM(Index1) == (FSolverReal)0.;
-			}))
-		, ParticleOffset(0)
-		, ParticleCount(Particles.GetRangeSize())
-		, Stiffness(
-			InStiffness,
-			StiffnessMultipliers,
-			TConstArrayView<TVec2<int32>>(Constraints),
-			ParticleOffset,
-			ParticleCount,
-			FPBDStiffness::DefaultTableSize,
-			FPBDStiffness::DefaultParameterFitBase,
-			MaxStiffness)
-	{
-		// Update distances
-		Dists.SetNumUninitialized(Constraints.Num());
-		CalculateRestLengths(Particles.XArray(), Dists);
-	}
+		FSolverReal MaxStiffness = FPBDStiffness::DefaultPBDMaxStiffness);
 
 	template<int32 Valence UE_REQUIRES(Valence >= 2 && Valence <= 4)>
-	FPBDSpringConstraintsBase(
+	CHAOS_API FPBDSpringConstraintsBase(
 		const FSolverParticles& Particles,
 		int32 InParticleOffset,
 		int32 InParticleCount,
@@ -55,28 +42,7 @@ public:
 		const TConstArrayView<FRealSingle>& StiffnessMultipliers,
 		const FSolverVec2& InStiffness,
 		bool bTrimKinematicConstraints = false,
-		FSolverReal MaxStiffness = FPBDStiffness::DefaultPBDMaxStiffness)
-		: Constraints(TrimConstraints(InConstraints, 
-			[&Particles, bTrimKinematicConstraints](int32 Index0, int32 Index1)
-			{
-				return bTrimKinematicConstraints && Particles.InvM(Index0) == (FSolverReal)0. && Particles.InvM(Index1) == (FSolverReal)0.;
-			}))
-		, ParticleOffset(InParticleOffset)
-		, ParticleCount(InParticleCount)
-		, Stiffness(
-			InStiffness,
-			StiffnessMultipliers,
-			TConstArrayView<TVec2<int32>>(Constraints),
-			ParticleOffset,
-			ParticleCount,
-			FPBDStiffness::DefaultTableSize,
-			FPBDStiffness::DefaultParameterFitBase,
-			MaxStiffness)
-	{
-		// Update distances
-		Dists.SetNumUninitialized(Constraints.Num());
-		CalculateRestLengths(Particles.XArray(), Dists);
-	}
+		FSolverReal MaxStiffness = FPBDStiffness::DefaultPBDMaxStiffness);
 
 	virtual ~FPBDSpringConstraintsBase() = default;
 
@@ -88,6 +54,10 @@ public:
 
 	const TArray<TVec2<int32>>& GetConstraints() const { return Constraints; }
 
+#if CHAOS_DEBUG_DRAW
+	CHAOS_API void DebugDraw(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const;
+#endif
+
 	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
 	{
 		CalculateRestLengths(Positions, TArrayView<FSolverReal>(Dists));
@@ -95,35 +65,9 @@ public:
 
 protected:
 	template<typename SolverParticlesOrRange>
-	FSolverVec3 GetDelta(const SolverParticlesOrRange& Particles, const int32 ConstraintIndex, const FSolverReal ExpStiffnessValue) const
-	{
-		const auto& Constraint = Constraints[ConstraintIndex];
-		const int32 i1 = Constraint[0];
-		const int32 i2 = Constraint[1];
+	FSolverVec3 GetDelta(const SolverParticlesOrRange& Particles, const int32 ConstraintIndex, const FSolverReal ExpStiffnessValue) const;
 
-		if (Particles.InvM(i2) == (FSolverReal)0. && Particles.InvM(i1) == (FSolverReal)0.)
-		{
-			return FSolverVec3((FSolverReal)0.);
-		}
-		const FSolverReal CombinedMass = Particles.InvM(i2) + Particles.InvM(i1);
-
-		const FSolverVec3& P1 = Particles.P(i1);
-		const FSolverVec3& P2 = Particles.P(i2);
-		FSolverVec3 Direction = P1 - P2;
-		const FSolverReal Distance = Direction.SafeNormalize();
-
-		const FSolverVec3 Delta = (Distance - Dists[ConstraintIndex]) * Direction;
-		return ExpStiffnessValue * Delta / CombinedMass;
-	}
-
-	void CalculateRestLengths(const TConstArrayView<FSolverVec3>& Positions, const TArrayView<FSolverReal>& DistsToCompute) const
-	{
-		check(DistsToCompute.Num() == Constraints.Num());
-		for (int32 Index = 0; Index < Constraints.Num(); ++Index)
-		{
-			DistsToCompute[Index] = (Positions[Constraints[Index][0]] - Positions[Constraints[Index][1]]).Size();
-		}
-	}
+	CHAOS_API void CalculateRestLengths(const TConstArrayView<FSolverVec3>& Positions, const TArrayView<FSolverReal>& DistsToCompute) const;
 
 private:
 	template<int32 Valence, typename Predicate UE_REQUIRES(Valence >= 2 && Valence <= 4)>

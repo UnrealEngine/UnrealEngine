@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,6 +27,7 @@ class ULandscapeGrassType;
 class UMaterialCacheVirtualTextureTag;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
+class UToonProfile;
 struct FStaticParameterSet;
 class IMaterialEnumerationProvider;
 
@@ -371,6 +373,9 @@ public:
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<USparseVolumeTexture>> SparseVolumeTextureValues;
+
+	UPROPERTY()
+	TArray<TSoftObjectPtr<class UToonProfile>> ToonProfileValues;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;

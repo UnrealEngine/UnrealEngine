@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/FontFace.h"
 #include "Engine/Font.h"
@@ -221,7 +222,10 @@ void UFontFace::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 	CacheSubFaces();
 #endif // WITH_EDITORONLY_DATA
 
-	FSlateApplication::Get().GetRenderer()->FlushFontCache(TEXT("UFontFace::PostEditChangeProperty"));
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().GetRenderer()->FlushFontCache(TEXT("UFontFace::PostEditChangeProperty"));
+	}
 }
 
 void UFontFace::PostEditUndo()
@@ -232,7 +236,10 @@ void UFontFace::PostEditUndo()
 	CacheSubFaces();
 #endif // WITH_EDITORONLY_DATA
 
-	FSlateApplication::Get().GetRenderer()->FlushFontCache(TEXT("UFontFace::PostEditUndo"));
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().GetRenderer()->FlushFontCache(TEXT("UFontFace::PostEditUndo"));
+	}
 }
 
 void UFontFace::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
@@ -377,7 +384,16 @@ FString UFontFace::GetCookedFilename() const
 	}
 	
 	// Note: This must match the replacement logic in UFontFace::CookAdditionalFiles
-	const FString PackageFilename = FPackageName::LongPackageNameToFilename(PackageName, TEXT(".uasset"));
+	FString PackageFilename;
+	if (!FPackageName::TryConvertLongPackageNameToFilename(PackageName, PackageFilename, TEXT(".uasset")))
+	{
+		UE_LOGF(LogFontFace, Warning,
+			"Unable to resolve the cooked font file for font face '%ls' because its package '%ls' does not map to any mounted root. "
+			"Text using this font face will fall back to the last resort font.",
+			*GetName(), *PackageName);
+		return FString();
+	}
+
 	return FPaths::GetPath(PackageFilename) / GetName() + TEXT(".ufont");
 }
 

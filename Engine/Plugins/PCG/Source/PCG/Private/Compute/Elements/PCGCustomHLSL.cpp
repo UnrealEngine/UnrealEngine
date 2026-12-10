@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Compute/Elements/PCGCustomHLSL.h"
 
@@ -448,6 +449,12 @@ FString UPCGCustomHLSLSettings::GetSourceText() const
 
 void UPCGCustomHLSLSettings::SetFunctionsText(const FString& InText)
 {
+	if (IsReadOnly())
+	{
+		UE_LOGF(LogPCG, Error, "Custom HLSL: cannot set functions text on '%ls' because the source is read only. Clear the Kernel Source Override to author the kernel inline.", *GetPathName());
+		return;
+	}
+
 	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, ShaderFunctions);
 	FProperty* Property = FindFProperty<FProperty>(StaticClass(), PropertyName);
 	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
@@ -466,6 +473,12 @@ void UPCGCustomHLSLSettings::SetFunctionsText(const FString& InText)
 
 void UPCGCustomHLSLSettings::SetSourceText(const FString& InText)
 {
+	if (IsReadOnly())
+	{
+		UE_LOGF(LogPCG, Error, "Custom HLSL: cannot set source text on '%ls' because the source is read only. Clear the Kernel Source Override to author the kernel inline.", *GetPathName());
+		return;
+	}
+
 	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, ShaderSource);
 	FProperty* Property = FindFProperty<FProperty>(StaticClass(), PropertyName);
 	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);

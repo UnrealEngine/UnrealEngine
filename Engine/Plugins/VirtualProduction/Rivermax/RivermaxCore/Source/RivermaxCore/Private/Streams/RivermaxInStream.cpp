@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RivermaxInStream.h"
 
@@ -32,15 +33,16 @@ namespace UE::RivermaxCore::Private
 	bool FRivermaxInStream::Initialize(const FRivermaxInputStreamOptions& InOptions, IRivermaxInputStreamListener& InListener)
 	{
 		IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
-		if (RivermaxModule.GetRivermaxManager()->ValidateLibraryIsLoaded() == false)
+		CachedRivermaxManager = RivermaxModule.GetRivermaxManager();
+		if (!CachedRivermaxManager.IsValid() || CachedRivermaxManager->ValidateLibraryIsLoaded() == false)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't create Rivermax Input Stream. Library isn't initialized."));
+			UE_LOGF(LogRivermax, Warning, "Can't create Rivermax Input Stream. Library isn't initialized.");
 			return false;
 		}
 
 		Options = InOptions;
 		Listener = &InListener;
-		CachedAPI = RivermaxModule.GetRivermaxManager()->GetApi();
+		CachedAPI = CachedRivermaxManager->GetApi();
 		checkSlow(CachedAPI);
 
 		OnPreInitialize(RivermaxModule);
@@ -69,16 +71,50 @@ namespace UE::RivermaxCore::Private
 				}
 			}
 
+			// Shutdown raced creation: abandon without notifying the listener, which is already closing.
+			if (bIsShuttingDown.load(std::memory_order_acquire))
+			{
+				if (bWasSuccessful)
+				{
+					// No thread is started on this path, so Run() won't destroy it.
+					DetachAndDestroyStream();
+				}
+				else
+				{
+					UE_LOGF(LogRivermax, Warning, "%ls", *ErrorMessage);
+				}
+
+				DeallocateBuffers();
+				return;
+			}
+
 			if (bWasSuccessful)
 			{
+				// Before the thread starts: it may destroy the stream and zero StreamId straight away on shutdown.
+				LogStreamDescriptionOnCreation();
+
 				bIsActive = true;
 				RivermaxThread = FRunnableThread::Create(this, *GetThreadName(), 128 * 1024, TPri_AboveNormal, FPlatformAffinity::GetPoolThreadMask());
-				LogStreamDescriptionOnCreation();
+				if (!RivermaxThread)
+				{
+					// Run() normally destroys the stream, and it will never execute.
+					bIsActive = false;
+					bWasSuccessful = false;
+					ErrorMessage = TEXT("Failed to create the Rivermax Input stream reception thread.");
+					DetachAndDestroyStream();
+				}
 			}
-			else
+
+			if (!bWasSuccessful)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogRivermax, Warning, "%ls", *ErrorMessage);
 				DeallocateBuffers();
+			}
+
+			// Shutdown can also land after the check above; Uninitialize() joins the thread and frees the rest.
+			if (bIsShuttingDown.load(std::memory_order_acquire))
+			{
+				return;
 			}
 
 			FRivermaxInputInitializationResult Result;
@@ -99,20 +135,21 @@ namespace UE::RivermaxCore::Private
 			InitTaskFuture.Wait();
 		}
 
-		OnPreThreadStop();
-
 		if (RivermaxThread != nullptr)
 		{
 			Stop();
 			RivermaxThread->Kill(true);
 			delete RivermaxThread;
 			RivermaxThread = nullptr;
-			UE_LOG(LogRivermax, Log, TEXT("Rivermax Input stream has shutdown"));
+			UE_LOGF(LogRivermax, Log, "Rivermax Input stream has shutdown");
 		}
 
 		OnPostThreadStop();
 
 		DeallocateBuffers();
+
+		// The module owns the manager, whose destructor unloads the library; don't keep it alive past teardown.
+		CachedRivermaxManager.Reset();
 	}
 
 	void FRivermaxInStream::Process_AnyThread()
@@ -133,11 +170,11 @@ namespace UE::RivermaxCore::Private
 			++ConsecutiveChunkFailures;
 			if (ConsecutiveChunkFailures == 1)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Input stream failed to get next chunk. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Input stream failed to get next chunk. Status: %d", Status);
 			}
 			else if (ConsecutiveChunkFailures >= MaxConsecutiveChunkFailures)
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Input stream has failed to get next chunk for %u consecutive attempts (Status: %d). Stopping."), ConsecutiveChunkFailures, Status);
+				UE_LOGF(LogRivermax, Error, "Input stream has failed to get next chunk for %u consecutive attempts (Status: %d). Stopping.", ConsecutiveChunkFailures, Status);
 				bIsActive = false;
 				Listener->OnStreamError();
 				return;
@@ -154,29 +191,36 @@ namespace UE::RivermaxCore::Private
 
 	uint32 FRivermaxInStream::Run()
 	{
-		while (bIsActive)
+		while (bIsActive && !bIsShuttingDown)
 		{
 			Process_AnyThread();
 			LogStats();
 		}
 
+		DetachAndDestroyStream();
+
+		return 0;
+	}
+
+	void FRivermaxInStream::DetachAndDestroyStream()
+	{
 		if (StreamId)
 		{
 			checkSlow(CachedAPI);
 			rmx_status Status = CachedAPI->rmx_input_detach_flow(StreamId, &FlowAttribute);
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to detach flow from input stream %d. Status: %d"), StreamId, Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to detach flow from input stream %d. Status: %d", StreamId, Status);
 			}
 
 			Status = CachedAPI->rmx_input_destroy_stream(StreamId);
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy input stream %d. Status: %d"), StreamId, Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d. Status: %d", StreamId, Status);
 			}
-		}
 
-		return 0;
+			StreamId = 0;
+		}
 	}
 
 	void FRivermaxInStream::Stop()
@@ -240,8 +284,10 @@ namespace UE::RivermaxCore::Private
 			const rmx_status DestroyStatus = CachedAPI->rmx_input_destroy_stream(StreamId);
 			if (DestroyStatus != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy input stream %d after completion moderation failure. Status: %d"), StreamId, DestroyStatus);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d after completion moderation failure. Status: %d", StreamId, DestroyStatus);
 			}
+
+			StreamId = 0;
 			return false;
 		}
 
@@ -266,8 +312,10 @@ namespace UE::RivermaxCore::Private
 			const rmx_status DestroyStatus = CachedAPI->rmx_input_destroy_stream(StreamId);
 			if (DestroyStatus != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy input stream %d after flow attach failure. Status: %d"), StreamId, DestroyStatus);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d after flow attach failure. Status: %d", StreamId, DestroyStatus);
 			}
+
+			StreamId = 0;
 			return false;
 		}
 

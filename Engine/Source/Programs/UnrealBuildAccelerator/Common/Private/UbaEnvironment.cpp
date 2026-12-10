@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaEnvironment.h"
 #include "UbaFile.h"
@@ -9,20 +10,22 @@
 #include <powerbase.h>
 #pragma comment(lib, "Powrprof.lib")
 #include <winternl.h>
+#include <iphlpapi.h>
+#pragma comment(lib, "Iphlpapi.lib")
 #elif PLATFORM_LINUX
-#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <poll.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdlib.h>
-#include <signal.h>
+#include <sys/statvfs.h>
 #include <dirent.h>
 #include <string.h>
-#ifndef __NR_pidfd_open
-#define __NR_pidfd_open 434
-#endif
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <linux/ethtool.h>
+#include <linux/sockios.h>
+#include <net/if.h>
 #elif PLATFORM_MAC
 #include <mach/vm_statistics.h>
 #include <mach/mach_types.h>
@@ -31,13 +34,17 @@
 #include <mach/mach.h>
 #include <sys/sysctl.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
-#include <libproc.h>
+#include <net/if.h>
+#include <ifaddrs.h>
+#include <sys/sockio.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #endif
 
 #if PLATFORM_WINDOWS
@@ -49,8 +56,6 @@ typedef struct _PROCESSOR_POWER_INFORMATION {
     ULONG  MaxIdleState;
     ULONG  CurrentIdleState;
 } PROCESSOR_POWER_INFORMATION, *PPROCESSOR_POWER_INFORMATION;
-#else
-extern char** environ;
 #endif
 
 namespace uba
@@ -164,20 +169,47 @@ namespace uba
 	}
 
 #if PLATFORM_WINDOWS
+	struct SYSTEM_PAGEFILE_INFORMATION
+	{
+		ULONG NextEntryOffset;
+		ULONG TotalSize;      // in pages
+		ULONG TotalInUse;     // in pages
+		ULONG PeakUsage;      // in pages
+		UNICODE_STRING PageFileName;
+	};
+
+	static constexpr auto systemPageFileInformation = (SYSTEM_INFORMATION_CLASS)0x12;
+
+	// A machine with no page file answers successfully with no entries, so the walk is bounded by the returned size
+	bool GetPageFileInfo(u64& outTotal, u64& outInUse)
+	{
+		outTotal = 0;
+		outInUse = 0;
+
+		u8 queryBuffer[8*1024];
+		ULONG returnedSize = 0;
+		if (NtQuerySystemInformation(systemPageFileInformation, queryBuffer, sizeof(queryBuffer), &returnedSize) != STATUS_SUCCESS)
+			return false;
+
+		u8* entryIt = queryBuffer;
+		u8* entryEnd = queryBuffer + Min(u64(returnedSize), u64(sizeof(queryBuffer)));
+		while (entryIt + sizeof(SYSTEM_PAGEFILE_INFORMATION) <= entryEnd)
+		{
+			auto& info = *reinterpret_cast<SYSTEM_PAGEFILE_INFORMATION*>(entryIt);
+			outTotal += u64(info.TotalSize)*4096;
+			outInUse += u64(info.TotalInUse)*4096;
+			if (info.NextEntryOffset == 0)
+				break;
+			entryIt += info.NextEntryOffset;
+		}
+		return true;
+	}
+
+	// Despite the name the primary path returns the current total size of the page files. Only the registry fallback predicts a maximum
 	u64 GetMaxPageFileSize(Logger& logger, MEMORYSTATUSEX& memStatus)
 	{
-		struct SYSTEM_PAGEFILE_INFORMATION
-		{
-			ULONG NextEntryOffset;
-			ULONG TotalSize;      // in pages
-			ULONG TotalInUse;     // in pages
-			ULONG PeakUsage;      // in pages
-			UNICODE_STRING PageFileName;
-		};
-
 		Vector<u8> queryBuffer(64*1024);
 		ULONG returnedSize;
-		constexpr auto systemPageFileInformation = (SYSTEM_INFORMATION_CLASS)0x12;
 		if (NtQuerySystemInformation(systemPageFileInformation, queryBuffer.data(), (u32)queryBuffer.size(), &returnedSize) == STATUS_SUCCESS)
 		{
 			u64 totalSize = 0;
@@ -286,6 +318,220 @@ namespace uba
 	}
 #endif
 
+	u64 GetDiskFreeBytes(const tchar* dir)
+	{
+#if PLATFORM_WINDOWS
+		ULARGE_INTEGER available;
+		if (GetDiskFreeSpaceExW(dir, &available, nullptr, nullptr))
+			return available.QuadPart;
+#else
+		struct statvfs vfsStat;
+		if (statvfs(dir, &vfsStat) == 0)
+			return u64(vfsStat.f_bsize) * vfsStat.f_bavail;
+#endif
+		return 0;
+	}
+
+	u32 GetNicThrottleCounters(NicThrottleCounter* out, u32 capacity)
+	{
+#if PLATFORM_LINUX
+		u32 count = 0;
+		int fd = socket(AF_INET, SOCK_DGRAM, 0);
+		if (fd == -1)
+			return 0;
+		auto fdGuard = MakeGuard([&]() { close(fd); });
+		DIR* dir = opendir("/sys/class/net");
+		if (!dir)
+			return 0;
+		auto dirGuard = MakeGuard([&]() { closedir(dir); });
+		while (dirent* entry = readdir(dir))
+		{
+			if (count == capacity)
+				break;
+			const char* ifname = entry->d_name;
+			if (*ifname == '.' || strcmp(ifname, "lo") == 0)
+				continue;
+
+			ifreq ifr = {};
+			strncpy(ifr.ifr_name, ifname, IFNAMSIZ - 1);
+			ethtool_drvinfo drvinfo = {};
+			drvinfo.cmd = ETHTOOL_GDRVINFO;
+			ifr.ifr_data = (char*)&drvinfo;
+			if (ioctl(fd, SIOCETHTOOL, &ifr) != 0 || !drvinfo.n_stats || drvinfo.n_stats > 4096)
+				continue;
+			u32 statCount = drvinfo.n_stats;
+
+			Vector<u8> stringsMem(sizeof(ethtool_gstrings) + statCount * ETH_GSTRING_LEN);
+			auto& strings = *(ethtool_gstrings*)stringsMem.data();
+			strings.cmd = ETHTOOL_GSTRINGS;
+			strings.string_set = ETH_SS_STATS;
+			strings.len = statCount;
+			ifr.ifr_data = (char*)&strings;
+			if (ioctl(fd, SIOCETHTOOL, &ifr) != 0)
+				continue;
+
+			Vector<u8> statsMem(sizeof(ethtool_stats) + statCount * sizeof(u64));
+			auto& stats = *(ethtool_stats*)statsMem.data();
+			stats.cmd = ETHTOOL_GSTATS;
+			stats.n_stats = statCount;
+			ifr.ifr_data = (char*)&stats;
+			if (ioctl(fd, SIOCETHTOOL, &ifr) != 0)
+				continue;
+
+			for (u32 i = 0; i != statCount && count != capacity; ++i)
+			{
+				char statName[ETH_GSTRING_LEN + 1] = { 0 };
+				memcpy(statName, strings.data + i * ETH_GSTRING_LEN, ETH_GSTRING_LEN);
+				if (!strstr(statName, "allowance_exceeded")) // Throttle counters (aws ena). Extend the match list when other nic drivers grow equivalents
+					continue;
+				NicThrottleCounter& counter = out[count++];
+				strncpy(counter.interfaceName, ifname, sizeof(counter.interfaceName) - 1);
+				counter.interfaceName[sizeof(counter.interfaceName) - 1] = 0;
+				strncpy(counter.name, statName, sizeof(counter.name) - 1);
+				counter.name[sizeof(counter.name) - 1] = 0;
+				counter.value = ((u64*)stats.data)[i];
+			}
+		}
+		return count;
+#else
+		(void)out; (void)capacity;
+		return 0;
+#endif
+	}
+
+	bool GetMemoryMapCounts(u64& outCount, u64& outMax)
+	{
+#if PLATFORM_LINUX
+		int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return false;
+		u64 count = 0;
+		char buffer[16384];
+		while (true)
+		{
+			ssize_t len = read(fd, buffer, sizeof(buffer));
+			if (len <= 0)
+				break;
+			for (ssize_t i = 0; i != len; ++i)
+				count += buffer[i] == '\n';
+		}
+		close(fd);
+		outCount = count;
+		outMax = 0;
+		fd = open("/proc/sys/vm/max_map_count", O_RDONLY | O_CLOEXEC);
+		if (fd != -1)
+		{
+			char buf[32] = { 0 };
+			if (read(fd, buf, sizeof(buf) - 1) > 0)
+				outMax = strtoull(buf, nullptr, 10);
+			close(fd);
+		}
+		return true;
+#else
+		(void)outCount; (void)outMax;
+		return false;
+#endif
+	}
+
+	bool GetTcpTimestampsEnabled(bool& outEnabled) // PAWS depends on tcp timestamps being on
+	{
+#if PLATFORM_LINUX
+		int fd = open("/proc/sys/net/ipv4/tcp_timestamps", O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return false;
+		char c = 0;
+		int res = read(fd, &c, 1);
+		close(fd);
+		if (res != 1)
+			return false;
+		outEnabled = (c == '1');
+		return true;
+#elif PLATFORM_MAC
+		int val = 0;
+		size_t size = sizeof(val);
+		if (sysctlbyname("net.inet.tcp.rfc1323", &val, &size, nullptr, 0) != 0)
+			return false;
+		outEnabled = val != 0;
+		return true;
+#elif PLATFORM_WINDOWS
+		// Win10/Server2016+ store the timestamp policy (disabled/enabled/allowed) in the new tcp config, not the
+		// legacy Tcp1323Opts registry value, and expose no clean runtime api. Don't guess - report undeterminable
+		// so the global row is omitted. The per-client TS column shows the actually-negotiated state instead.
+		(void)outEnabled;
+		return false;
+#else
+		(void)outEnabled;
+		return false;
+#endif
+	}
+
+	u32 GetMaxNicMtu() // largest MTU across non-loopback interfaces; >=9000 means jumbo is enabled on the nic
+	{
+#if PLATFORM_LINUX
+		DIR* dir = opendir("/sys/class/net");
+		if (!dir)
+			return 0;
+		auto dirGuard = MakeGuard([&]() { closedir(dir); });
+		u32 maxMtu = 0;
+		while (dirent* entry = readdir(dir))
+		{
+			const char* ifname = entry->d_name;
+			if (*ifname == '.' || strcmp(ifname, "lo") == 0)
+				continue;
+			char path[300];
+			snprintf(path, sizeof(path), "/sys/class/net/%s/mtu", ifname);
+			int fd = open(path, O_RDONLY | O_CLOEXEC);
+			if (fd == -1)
+				continue;
+			char buf[16] = { 0 };
+			int res = read(fd, buf, sizeof(buf) - 1);
+			close(fd);
+			if (res > 0)
+				maxMtu = Max(maxMtu, u32(strtoul(buf, nullptr, 10)));
+		}
+		return maxMtu;
+#elif PLATFORM_MAC
+		struct ifaddrs* addrs = nullptr;
+		if (getifaddrs(&addrs) != 0)
+			return 0;
+		auto g = MakeGuard([&]() { freeifaddrs(addrs); });
+		int fd = socket(AF_INET, SOCK_DGRAM, 0);
+		if (fd == -1)
+			return 0;
+		auto fdGuard = MakeGuard([&]() { close(fd); });
+		u32 maxMtu = 0;
+		for (ifaddrs* ifa = addrs; ifa; ifa = ifa->ifa_next)
+		{
+			if (!ifa->ifa_name || strcmp(ifa->ifa_name, "lo0") == 0)
+				continue;
+			ifreq ifr = {};
+			strncpy(ifr.ifr_name, ifa->ifa_name, IFNAMSIZ - 1);
+			if (ioctl(fd, SIOCGIFMTU, &ifr) == 0)
+				maxMtu = Max(maxMtu, u32(ifr.ifr_mtu));
+		}
+		return maxMtu;
+#elif PLATFORM_WINDOWS
+		ULONG size = 0;
+		if (GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, nullptr, &size) != ERROR_BUFFER_OVERFLOW)
+			return 0;
+		Vector<u8> mem(size);
+		auto* adapters = (IP_ADAPTER_ADDRESSES*)mem.data();
+		if (GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, adapters, &size) != ERROR_SUCCESS)
+			return 0;
+		u32 maxMtu = 0;
+		for (auto* a = adapters; a; a = a->Next)
+		{
+			if (a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || a->OperStatus != IfOperStatusUp)
+				continue;
+			if (a->Mtu != (ULONG)-1)
+				maxMtu = Max(maxMtu, u32(a->Mtu));
+		}
+		return maxMtu;
+#else
+		return 0;
+#endif
+	}
+
 	void GetMachineId(StringBufferBase& out)
 	{
 		bool success = false;
@@ -319,11 +565,8 @@ namespace uba
 			out.Append(TCV("NoMachineId"));
 	}
 
-	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal, u64* outMaxPageFileSize)
+	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal)
 	{
-		if (outMaxPageFileSize)
-			*outMaxPageFileSize = 0;
-
 #if PLATFORM_WINDOWS
 		MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
 		if (!GlobalMemoryStatusEx(&memStatus))
@@ -335,9 +578,6 @@ namespace uba
 
 		// Page file can grow and we want to use the absolute max size to figure out when we need to wait to start new processes
 		static u64 maxPageSize = GetMaxPageFileSize(logger, memStatus);
-
-		if (outMaxPageFileSize)
-			*outMaxPageFileSize = maxPageSize;
 
 		u64 currentPageSize = memStatus.ullTotalPageFile - memStatus.ullTotalPhys;
 		if (currentPageSize < maxPageSize)
@@ -380,14 +620,291 @@ namespace uba
 		return true;
 	}
 
+	bool GetMemoryInfo2(Logger& logger, MemoryInfo& out)
+	{
+#if PLATFORM_WINDOWS
+		MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
+		if (!GlobalMemoryStatusEx(&memStatus))
+		{
+			out = {};
+			return logger.Error(TC("Failed to get global memory status (%s)"), LastErrorToText().data);
+		}
+
+		out.physicalTotal = memStatus.ullTotalPhys;
+		out.physicalAvailable = memStatus.ullAvailPhys;
+		out.commitLimit = memStatus.ullTotalPageFile; // Physical plus the page files as sized right now, which is what the os will commit
+		out.commitAvailable = memStatus.ullAvailPageFile;
+		out.commitCharge = memStatus.ullTotalPageFile - memStatus.ullAvailPageFile;
+		GetPageFileInfo(out.pageFileTotal, out.pageFileInUse);
+#elif PLATFORM_MAC
+		u64 memMb;
+		GetPhysicallyInstalledSystemMemory(memMb);
+		out.physicalTotal = memMb*1024*1024;
+		out.physicalAvailable = out.physicalTotal;
+
+		mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+		vm_statistics64_data_t vmStat;
+		if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vmStat, &count) == KERN_SUCCESS)
+		{
+			vm_size_t pageSize;
+			host_page_size(mach_host_self(), &pageSize);
+			u64 used = u64(vmStat.active_count) * pageSize + u64(vmStat.wire_count) * pageSize + u64(vmStat.compressor_page_count) * pageSize;
+			out.physicalAvailable = out.physicalTotal - Min(used, out.physicalTotal);
+		}
+
+		out.commitLimit = out.physicalTotal;
+		out.commitCharge = out.physicalTotal - out.physicalAvailable;
+		out.pageFileTotal = 0;
+		out.pageFileInUse = 0;
+
+		xsw_usage swapUsage;
+		size_t swapUsageSize = sizeof(swapUsage);
+		if (sysctlbyname("vm.swapusage", &swapUsage, &swapUsageSize, nullptr, 0) == 0)
+		{
+			out.commitLimit += swapUsage.xsu_total;
+			out.commitCharge += swapUsage.xsu_used;
+			out.pageFileTotal = swapUsage.xsu_total;
+			out.pageFileInUse = swapUsage.xsu_used;
+		}
+
+		out.commitAvailable = out.commitLimit - Min(out.commitCharge, out.commitLimit);
+#else
+		u64 memMb;
+		GetPhysicallyInstalledSystemMemory(memMb);
+		u64 installed = memMb*1024*1024;
+		// Neither physical use nor swap is measured here, so both stay zero rather than reading as a machine that is entirely free
+		out.physicalTotal = 0;
+		out.physicalAvailable = 0;
+		out.commitLimit = installed;
+		out.commitAvailable = installed;
+		out.commitCharge = 0;
+#endif
+		return true;
+	}
+
+	bool TryParseMemThresholdMode(MemThresholdMode& out, const tchar* str)
+	{
+		if (Equals(str, TC("Legacy")))
+			out = MemThresholdMode::Legacy;
+		else if (Equals(str, TC("Split")))
+			out = MemThresholdMode::Split;
+		else if (Equals(str, TC("Headroom")))
+			out = MemThresholdMode::Headroom;
+		else
+			return false;
+		return true;
+	}
+
+	// Below this a reported clock is a wine default or an abstract cppc perf number rather than a real frequency
+	constexpr u32 MinPlausibleCpuMHz = 500;
+
+	// A /proc/cpuinfo model name can run to the length of the line buffer, and callers keep appending to the same session info string
+	constexpr u32 MaxCpuNameLength = 64;
+
+#if PLATFORM_MAC
+	// Apple silicon exposes no frequency sysctl, so these are the published p-core maximum clocks, matched on the brand string and tilde-marked like the arm cores are elsewhere.
+	// First match wins, so a variant that clocks differently from its base has to be listed ahead of it
+	struct AppleSoc { const tchar* namePrefix; u32 nominalMHz; };
+	constexpr AppleSoc KnownAppleSocs[] =
+	{
+		{ TC("Apple M4 Pro"), 4500 },
+		{ TC("Apple M4 Max"), 4500 },
+		{ TC("Apple M4"), 4400 },
+		{ TC("Apple M3"), 4050 },
+		{ TC("Apple M2 Pro"), 3700 },
+		{ TC("Apple M2 Max"), 3700 },
+		{ TC("Apple M2 Ultra"), 3700 },
+		{ TC("Apple M2"), 3500 },
+		{ TC("Apple M1"), 3200 },
+	};
+
+	u32 GetAppleNominalMHz(const StringBufferBase& name)
+	{
+		for (const AppleSoc& soc : KnownAppleSocs)
+			if (StartsWith(name.data, soc.namePrefix))
+				return soc.nominalMHz;
+		return 0;
+	}
+
+	const tchar* GetArmCoreName(u32&) { return nullptr; } // Macos exposes no MIDR, and the brand string names apple silicon anyway
+#else
+	// Under wine these paths are reachable through the Z: mapping of /
+	u32 ReadLinuxFile(const tchar* fileName, char* buffer, u32 bufferLen)
+	{
+	#if PLATFORM_WINDOWS
+		HANDLE fileHandle = ::CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (fileHandle == INVALID_HANDLE_VALUE)
+			return 0;
+		DWORD len = 0;
+		bool success = ::ReadFile(fileHandle, buffer, bufferLen, &len, NULL) != 0;
+		CloseHandle(fileHandle);
+		return success ? len : 0;
+	#else
+		int fd = open(fileName, O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return 0;
+		ssize_t len = read(fd, buffer, bufferLen);
+		close(fd);
+		return len > 0 ? u32(len) : 0;
+	#endif
+	}
+
+	StringBufferBase& AppendSysfsPath(StringBufferBase& out, StringView path)
+	{
+	#if PLATFORM_WINDOWS
+		out.Append(TCV("Z:")); // Wine exposes / as the Z: drive
+	#endif
+		return out.Append(path);
+	}
+
+	u32 ReadSysfsValue(StringView path)
+	{
+		StringBuffer<256> fileName;
+		char buffer[32];
+		u32 bytesRead = ReadLinuxFile(AppendSysfsPath(fileName, path).data, buffer, sizeof(buffer));
+		u64 value = 0;
+		for (u32 i = 0; i != bytesRead && buffer[i] >= '0' && buffer[i] <= '9'; ++i)
+			value = value * 10 + u64(buffer[i] - '0');
+		return u32(value);
+	}
+
+	// Fallback clock sources for arm64, where neither the windows power apis nor /proc/cpuinfo report a frequency. Both can still be absent or bogus, so the result is validated by the caller
+	u32 GetCpuMaxMHzFromSysfs()
+	{
+		if (u32 nominalMHz = ReadSysfsValue(TCV("/sys/devices/system/cpu/cpu0/acpi_cppc/nominal_freq")))
+			if (nominalMHz >= MinPlausibleCpuMHz)
+				return nominalMHz;
+		return ReadSysfsValue(TCV("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")) / 1000;
+	}
+
+	// MIDR_EL1 carries no frequency, so these are the nominal clocks of the aws instances the cores ship in. Shown with a tilde since they are a lookup rather than a reading, and left at zero for cores with no such anchor
+	struct ArmCore { u32 implementerAndPart; const tchar* name; u32 nominalMHz; };
+	constexpr ArmCore KnownArmCores[] =
+	{
+		{ 0x41d0c, TC("Neoverse-N1"), 2500 }, // Graviton2
+		{ 0x41d40, TC("Neoverse-V1"), 2600 }, // Graviton3
+		{ 0x41d4f, TC("Neoverse-V2"), 2800 }, // Graviton4
+		{ 0x41d49, TC("Neoverse-N2"), 0 },
+	};
+
+	const tchar* GetArmCoreName(u32& outNominalMHz)
+	{
+		outNominalMHz = 0;
+		StringBuffer<256> fileName;
+		char buffer[32];
+		u32 bytesRead = ReadLinuxFile(AppendSysfsPath(fileName, TCV("/sys/devices/system/cpu/cpu0/regs/identification/midr_el1")).data, buffer, sizeof(buffer));
+		u64 midr = 0;
+		for (u32 i = (bytesRead > 2 && buffer[0] == '0' && buffer[1] == 'x') ? 2 : 0; i != bytesRead; ++i)
+		{
+			char c = buffer[i];
+			u64 digit;
+			if (c >= '0' && c <= '9')
+				digit = u64(c - '0');
+			else if (c >= 'a' && c <= 'f')
+				digit = u64(c - 'a') + 10;
+			else if (c >= 'A' && c <= 'F')
+				digit = u64(c - 'A') + 10;
+			else
+				break;
+			midr = midr * 16 + digit;
+		}
+		if (!midr)
+			return nullptr;
+		u32 implementerAndPart = u32(((midr >> 24) & 0xff) << 12 | ((midr >> 4) & 0xfff));
+		for (const ArmCore& core : KnownArmCores)
+			if (core.implementerAndPart == implementerAndPart)
+			{
+				outNominalMHz = core.nominalMHz;
+				return core.name;
+			}
+		return nullptr;
+	}
+#endif
+
+	// Cpuid brand strings are fixed width, so both the registry value and the mac sysctl arrive padded with spaces
+	void AppendCpuName(StringBufferBase& out, const tchar* str)
+	{
+		while (*str == ' ' || *str == '\t')
+			++str;
+		u32 len = u32(TStrlen(str));
+		while (len && (str[len - 1] == ' ' || str[len - 1] == '\t' || str[len - 1] == '\r' || str[len - 1] == '\n'))
+			--len;
+		out.Append(str, len < MaxCpuNameLength ? len : MaxCpuNameLength);
+	}
+
+	// Arm64 linux has no name to report, and neither does wine on arm64, where the registry value has no source to come from
+	bool GetCpuName(StringBufferBase& out)
+	{
+	#if PLATFORM_WINDOWS
+		tchar name[128];
+		DWORD valueSize = sizeof(name);
+		const tchar* key = TC("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
+		if (RegGetValueW(HKEY_LOCAL_MACHINE, key, TC("ProcessorNameString"), RRF_RT_REG_SZ, NULL, name, &valueSize) != ERROR_SUCCESS)
+			return false;
+		AppendCpuName(out, name);
+	#elif PLATFORM_MAC
+		char brand[128];
+		size_t size = sizeof(brand);
+		if (sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0) != 0)
+			return false;
+		AppendCpuName(out, brand);
+	#else
+		FILE* fp = fopen("/proc/cpuinfo", "r");
+		if (!fp)
+			return false;
+		char line[256];
+		while (fgets(line, sizeof(line), fp))
+		{
+			if (strncmp(line, "model name", 10) != 0)
+				continue;
+			if (const char* value = strchr(line, ':'))
+			{
+				AppendCpuName(out, value + 1);
+				break;
+			}
+		}
+		fclose(fp);
+	#endif
+		return out.count != 0;
+	}
+
+	// The nominal clock comes back through here because only the processor identity implies one
+	void AppendCpuIdentity(StringBufferBase& cpuStr, bool isArm, u32& outNominalMHz)
+	{
+		outNominalMHz = 0;
+		const tchar* coreName = isArm ? GetArmCoreName(outNominalMHz) : nullptr;
+		StringBuffer<128> name;
+		if (GetCpuName(name))
+		{
+		#if PLATFORM_MAC
+			if (!outNominalMHz)
+				outNominalMHz = GetAppleNominalMHz(name);
+		#endif
+			cpuStr.Append('[').Append(name).Append(']');
+		}
+		else if (coreName)
+		{
+			cpuStr.Append('[').Append(coreName).Append(']');
+		}
+	}
+
+	// Used where no source reports a real clock. A nominal clock is tilde-marked since it comes from the processor identity rather than a reading
+	void AppendUnknownCpuClock(StringBufferBase& cpuStr, u32 nominalMHz)
+	{
+		if (nominalMHz)
+			cpuStr.Appendf(TC(" @ ~%.1fGHz"), float(nominalMHz) / 1000.0f);
+		else
+			cpuStr.Append(TCV(" @ ?GHz"));
+	}
+
 	void GetSystemInfo(Logger& logger, StringBufferBase& out)
 	{
 		u32 cpuCount = GetLogicalProcessorCount();
 		u32 cpuGroupCount = GetProcessorGroupCount();
 
-		StringBuffer<128> cpuStr(TC("CPU"));
-		if (IsRunningArm())
-			cpuStr.Append(TCV("[Arm]"));
+		u32 nominalMHz = 0;
+		StringBuffer<192> cpuStr(TC("CPU"));
+		AppendCpuIdentity(cpuStr, IsRunningArm(), nominalMHz);
 		cpuStr.Append(':');
 		if (cpuGroupCount != 1)
 			cpuStr.AppendValue(cpuGroupCount).Append('x');
@@ -400,18 +917,34 @@ namespace uba
 
 		{
 			u32 maxMHz = 0;
-			DWORD valueSize = 4;
-			const tchar* key = TC("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
-			LSTATUS res = RegGetValueW(HKEY_LOCAL_MACHINE, key, TC("~MHz"), RRF_RT_REG_DWORD, NULL, &maxMHz, &valueSize);
-			if (res != ERROR_SUCCESS)
+
+			// Under wine on arm64 neither source below has a real clock to report and both land on a plausible looking placeholder, wine's 1000mhz default, so go straight to what the linux kernel exposes
+			if (IsRunningArm() && IsRunningWine())
 			{
-				// This will not always be the same and since we use the system info as part of key for client uniqueness it is annoying to get multiple sessions for same instance
-				Vector<PROCESSOR_POWER_INFORMATION> procInfos;
-				procInfos.resize(cpuCount);
-				if (CallNtPowerInformation(ProcessorInformation, NULL, 0, procInfos.data(), cpuCount*sizeof(PROCESSOR_POWER_INFORMATION)) == STATUS_SUCCESS)
-					maxMHz = procInfos[0].MaxMhz;
+				maxMHz = GetCpuMaxMHzFromSysfs();
 			}
-			cpuStr.Appendf(TC(" @ %.1fGHz"), float(maxMHz) / 1000.0f);
+			else
+			{
+				DWORD valueSize = 4;
+				const tchar* key = TC("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0");
+				LSTATUS res = RegGetValueW(HKEY_LOCAL_MACHINE, key, TC("~MHz"), RRF_RT_REG_DWORD, NULL, &maxMHz, &valueSize);
+				if (res != ERROR_SUCCESS)
+				{
+					// This will not always be the same and since we use the system info as part of key for client uniqueness it is annoying to get multiple sessions for same instance
+					Vector<PROCESSOR_POWER_INFORMATION> procInfos;
+					procInfos.resize(cpuCount);
+					if (CallNtPowerInformation(ProcessorInformation, NULL, 0, procInfos.data(), cpuCount*sizeof(PROCESSOR_POWER_INFORMATION)) == STATUS_SUCCESS)
+						maxMHz = procInfos[0].MaxMhz;
+				}
+
+				if (maxMHz < MinPlausibleCpuMHz && IsRunningWine())
+					maxMHz = GetCpuMaxMHzFromSysfs();
+			}
+
+			if (maxMHz >= MinPlausibleCpuMHz)
+				cpuStr.Appendf(TC(" @ %.1fGHz"), float(maxMHz) / 1000.0f);
+			else
+				AppendUnknownCpuClock(cpuStr, nominalMHz);
 		}
 
 #else
@@ -427,15 +960,34 @@ namespace uba
 				if (strncmp(line, "cpu MHz", 7) == 0)
 					sscanf(line, "cpu MHz : %lf", &processorMhz);
 			fclose(fp);
-			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
 		}
+
+		// arm64 has no "cpu MHz" line in /proc/cpuinfo
+		if (processorMhz < double(MinPlausibleCpuMHz))
+			processorMhz = double(GetCpuMaxMHzFromSysfs());
+
+		if (processorMhz >= double(MinPlausibleCpuMHz))
+			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
+		else
+			AppendUnknownCpuClock(cpuStr, nominalMHz);
 	#else
-		char brand[128];
-		size_t size = sizeof(brand);
-		if (sysctlbyname("machdep.cpu.brand_string", brand, &size, NULL, 0) == 0)
-			cpuStr.Clear().Append(brand).Appendf(" CPU:%u", cpuCount);
+		u64 hz = 0;
+		size_t hzSize = sizeof(hz);
+		if (sysctlbyname("hw.cpufrequency_max", &hz, &hzSize, NULL, 0) != 0) // Intel only, apple silicon has neither of these
+		{
+			hzSize = sizeof(hz);
+			if (sysctlbyname("hw.cpufrequency", &hz, &hzSize, NULL, 0) != 0)
+				hz = 0;
+		}
+		processorMhz = double(hz / 1000000);
+		if (processorMhz >= double(MinPlausibleCpuMHz))
+			cpuStr.Appendf(" @ %.1fGHz", processorMhz/1000.0);
+		else
+			AppendUnknownCpuClock(cpuStr, nominalMHz);
 	#endif
 #endif
+
+		cpuStr.Append(TCV(" Arch:")).Append(IsRunningArm() ? TCV("arm64") : TCV("x64"));
 
 		out.Appendf(TC("%s Mem:%ugb"), cpuStr.data, u32(totalMemoryInKilobytes/(1024*1024)));
 
@@ -475,10 +1027,12 @@ namespace uba
 		#endif
 	}
 
-	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime)
+	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime, u64* outIoWait)
 	{
 		outTotalTime = 0;
 		outIdleTime = 0;
+		if (outIoWait)
+			*outIoWait = ~0ull;
 #if PLATFORM_WINDOWS
 
 		GROUP_AFFINITY originalAffinity {};
@@ -564,6 +1118,8 @@ namespace uba
 		u64 work = values[0] + values[1] + values[2];
 		outIdleTime = values[3] + values[4] + values[5] + values[6] + values[7];
 		outTotalTime = work + outIdleTime;
+		if (outIoWait)
+			*outIoWait = values[4];
 
 #else // PLATFORM_MAC
 		mach_msg_type_number_t  CpuMsgCount = 0;
@@ -622,282 +1178,6 @@ namespace uba
 		}
 		#endif
 	}
-
-	#if PLATFORM_LINUX
-	static char g_orphanReaperCgroup[512];
-
-	const char* GetOrphanReaperCgroup() { return g_orphanReaperCgroup; }
-
-	static bool TaskHasSessionTag(pid_t p, const char* tag, size_t tagLen)
-	{
-		char path[64];
-		int n = snprintf(path, sizeof(path), "/proc/%d/environ", (int)p);
-		if (n <= 0 || (u32)n >= sizeof(path)) return false;
-		int fd = ::open(path, O_RDONLY | O_CLOEXEC);
-		if (fd < 0) return false;
-		char buf[8192];
-		ssize_t r = ::read(fd, buf, sizeof(buf) - 1);
-		::close(fd);
-		if (r <= 0) return false;
-		for (ssize_t i = 0; i < r; )
-		{
-			const char* entry = buf + i;
-			ssize_t entryLen = 0;
-			while (i + entryLen < r && buf[i + entryLen]) ++entryLen;
-			if (entryLen > 20 && strncmp(entry, "UBA_SESSION_PROCESS=", 20) == 0)
-				return entryLen == (ssize_t)(20 + tagLen) && strncmp(entry + 20, tag, tagLen) == 0;
-			i += entryLen + 1;
-		}
-		return false;
-	}
-
-	// Two passes catch fork()s racing with the walk. Caller handles the leader.
-	static void KillDescendantsViaProc(pid_t rootPid)
-	{
-		char hostTag[16];
-		int hostTagLenI = snprintf(hostTag, sizeof(hostTag), "%d", (int)::getpid());
-		size_t hostTagLen = (hostTagLenI > 0) ? (size_t)hostTagLenI : 0;
-
-		pid_t stack[1024];
-		u32 stackSize = 0;
-		stack[stackSize++] = rootPid;
-
-		for (int pass = 0; pass < 2; ++pass)
-		{
-			u32 cursor = 0;
-			if (pass) stack[stackSize++] = rootPid;
-
-			while (cursor < stackSize && stackSize < sizeof(stack)/sizeof(stack[0]) - 64)
-			{
-				pid_t p = stack[cursor++];
-
-				char taskDir[64];
-				int n = snprintf(taskDir, sizeof(taskDir), "/proc/%d/task", (int)p);
-				if (n <= 0 || (u32)n >= sizeof(taskDir)) continue;
-				DIR* d = ::opendir(taskDir);
-				if (!d) continue;
-				while (struct dirent* e = ::readdir(d))
-				{
-					if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
-					char childrenPath[128];
-					n = snprintf(childrenPath, sizeof(childrenPath), "%s/%s/children", taskDir, e->d_name);
-					if (n <= 0 || (u32)n >= sizeof(childrenPath)) continue;
-					int fd = ::open(childrenPath, O_RDONLY | O_CLOEXEC);
-					if (fd < 0) continue;
-					char buf[4096];
-					ssize_t r = ::read(fd, buf, sizeof(buf) - 1);
-					::close(fd);
-					if (r <= 0) continue;
-					buf[r] = 0;
-					char* tok = buf;
-					while (*tok)
-					{
-						while (*tok && (*tok < '0' || *tok > '9')) ++tok;
-						if (!*tok) break;
-						pid_t cp = 0;
-						while (*tok >= '0' && *tok <= '9') { cp = cp * 10 + (*tok - '0'); ++tok; }
-						if (cp <= 1 || cp == rootPid) continue;
-						if (hostTagLen && !TaskHasSessionTag(cp, hostTag, hostTagLen)) continue;
-						::kill(cp, SIGKILL);
-						if (stackSize < sizeof(stack)/sizeof(stack[0]))
-							stack[stackSize++] = cp;
-					}
-				}
-				::closedir(d);
-			}
-		}
-	}
-	#endif
-
-	#if PLATFORM_MAC
-	// No environ-via-/proc on macOS; can't filter by UBA_SESSION_PROCESS like the Linux variant.
-	static void KillDescendantsViaProc(pid_t rootPid)
-	{
-		pid_t stack[1024];
-		u32 stackSize = 0;
-		stack[stackSize++] = rootPid;
-
-		for (int pass = 0; pass < 2; ++pass)
-		{
-			u32 cursor = 0;
-			if (pass) stack[stackSize++] = rootPid;
-
-			while (cursor < stackSize && stackSize < sizeof(stack)/sizeof(stack[0]) - 64)
-			{
-				pid_t p = stack[cursor++];
-				pid_t kids[256];
-				int n = proc_listpids(PROC_PPID_ONLY, (uint32_t)p, kids, (int)sizeof(kids));
-				if (n <= 0) continue;
-				int count = n / (int)sizeof(pid_t);
-				for (int i = 0; i < count; ++i)
-				{
-					pid_t cp = kids[i];
-					if (cp <= 1 || cp == rootPid) continue;
-					::kill(cp, SIGKILL);
-					if (stackSize < sizeof(stack)/sizeof(stack[0]))
-						stack[stackSize++] = cp;
-				}
-			}
-		}
-	}
-	#endif
-
-	#if PLATFORM_LINUX || PLATFORM_MAC
-	void CancelProcessTree(int leaderPid)
-	{
-		if (leaderPid <= 1) return;
-		::kill(-leaderPid, SIGKILL);
-		KillDescendantsViaProc((pid_t)leaderPid);
-		::kill((pid_t)leaderPid, SIGKILL);
-	}
-	#endif
-
-	#if PLATFORM_LINUX
-
-	// Build /sys/fs/cgroup<rel>/uba-<pid>/ from /proc/self/cgroup's v2 line `0::<rel>` and mkdir.
-	// Failure (EACCES/EROFS/no cgroupv2/no delegation) leaves the path empty; watchdog falls back
-	// to /proc-walk by UBA_SESSION_PROCESS env-var match — same correctness, just not kernel-atomic.
-	static void TryCreateSessionCgroup()
-	{
-		int fd = ::open("/proc/self/cgroup", O_RDONLY | O_CLOEXEC);
-		if (fd >= 0)
-		{
-			char buf[1024];
-			ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
-			::close(fd);
-			if (n > 0)
-			{
-				buf[n] = 0;
-				const char* line = buf;
-				while (line && *line)
-				{
-					if (line[0] == '0' && line[1] == ':' && line[2] == ':')
-					{
-						const char* path = line + 3;
-						const char* eol = path;
-						while (*eol && *eol != '\n') ++eol;
-						const char base[] = "/sys/fs/cgroup";
-						constexpr u32 baseLen = sizeof(base) - 1;
-						u32 rel = u32(eol - path);
-						if (baseLen + rel + 32 < sizeof(g_orphanReaperCgroup))
-						{
-							char tmp[sizeof(g_orphanReaperCgroup)];
-							int len = snprintf(tmp, sizeof(tmp), "%s%.*s/uba-%d", base, (int)rel, path, (int)::getpid());
-							if (len > 0 && ::mkdir(tmp, 0755) == 0)
-								memcpy(g_orphanReaperCgroup, tmp, size_t(len) + 1);
-						}
-						break;
-					}
-					while (*line && *line != '\n') ++line;
-					if (*line == '\n') ++line;
-				}
-			}
-		}
-
-		// UBA_VERBOSE_ORPHAN_REAPER=1 prints how to enable cgroup v2 delegation (Delegate=yes in user@.service.d).
-		if (!g_orphanReaperCgroup[0])
-		{
-			const char* v = getenv("UBA_VERBOSE_ORPHAN_REAPER");
-			if (v && *v && *v != '0')
-			{
-				LoggerWithWriter logger(g_consoleLogWriter);
-				logger.Info(TC("Orphan reaper using /proc-walk fallback (cgroup v2 delegation unavailable). "
-					"For kernel-atomic cgroup.kill: "
-					"sudo mkdir -p /etc/systemd/system/user@.service.d && "
-					"echo -e '[Service]\\nDelegate=yes' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf && "
-					"sudo systemctl daemon-reexec, then log out and back in."));
-			}
-		}
-	}
-
-	// Args: $1=host_pid  $2=cgroup_path (empty if unavailable)  $3=host_pgid.
-	// /proc walk catches setsid/nsjail descendants that kill(-pgid) misses; three passes catch grandchildren.
-	static const char kWatchdogScript[] =
-		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
-		"if [ -n \"$2\" ] && [ -d \"$2\" ]; then "
-		"  printf 1 > \"$2/cgroup.kill\" 2>/dev/null; "
-		"  rmdir \"$2\" 2>/dev/null; "
-		"else "
-		"  if [ -n \"$3\" ]; then kill -KILL -- -\"$3\" 2>/dev/null; fi; "
-		"  self=$$; pass=0; "
-		"  while [ $pass -lt 3 ]; do "
-		"    killed=0; "
-		"    for d in /proc/[0-9]*; do "
-		"      p=${d#/proc/}; "
-		"      [ \"$p\" = \"$self\" ] && continue; "
-		// Wrap pipe in (...) 2>/dev/null so the shell's own redirect-failure message is suppressed too.
-		"      if ( tr '\\0' '\\n' < \"$d/environ\" | grep -q \"^UBA_SESSION_PROCESS=$1$\" ) 2>/dev/null; then "
-		"        kill -KILL \"$p\" 2>/dev/null && killed=1; "
-		"      fi; "
-		"    done; "
-		"    [ $killed -eq 0 ] && break; "
-		"    sleep 0.1; pass=$((pass+1)); "
-		"  done; "
-		"fi";
-
-	void SetupOrphanReaper()
-	{
-		if (setpgid(0, 0) != 0 && errno != EPERM) {}
-
-		TryCreateSessionCgroup();
-
-		pid_t parentPid = getpid();
-		pid_t parentPgid = getpgrp();
-
-		pid_t watcher = fork();
-		if (watcher < 0)
-			return;
-		if (watcher == 0)
-		{
-			setpgid(0, 0); // leave host's pgid so kill(-pgid) below can't hit us
-			prctl(PR_SET_NAME, (unsigned long)"uba-orphankill", 0, 0, 0);
-
-			char hostStr[16], pgidStr[16];
-			snprintf(hostStr, sizeof(hostStr), "%d", (int)parentPid);
-			snprintf(pgidStr, sizeof(pgidStr), "%d", (int)parentPgid);
-			const char* cgroupArg = g_orphanReaperCgroup[0] ? g_orphanReaperCgroup : "";
-			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kWatchdogScript, (char*)"uba-orphankill", hostStr, (char*)cgroupArg, pgidStr, nullptr };
-			execve("/bin/sh", argv, ::environ);
-			_exit(127);
-		}
-	}
-	#endif // PLATFORM_LINUX (SetupOrphanReaper)
-
-	#if PLATFORM_MAC
-	// `ps -E -ww -ax` prints env after command; awk match is anywhere on the line.
-	static const char kMacWatchdogScript[] =
-		"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; "
-		"self=$$; pass=0; "
-		"while [ $pass -lt 3 ]; do "
-		"  killed=0; "
-		"  for p in $(ps -E -ww -ax -o pid=,command= 2>/dev/null | "
-		"             awk -v t=\"UBA_SESSION_PROCESS=$1\" -v me=\"$self\" "
-		"                 '$0 ~ t && $1 != me { print $1 }'); do "
-		"    kill -KILL \"$p\" 2>/dev/null && killed=1; "
-		"  done; "
-		"  [ $killed -eq 0 ] && break; "
-		"  sleep 0.1; pass=$((pass+1)); "
-		"done";
-
-	void SetupOrphanReaper()
-	{
-		pid_t parentPid = getpid();
-
-		pid_t watcher = fork();
-		if (watcher < 0)
-			return;
-		if (watcher == 0)
-		{
-			setsid(); // detach so host's session-end signals don't kill us
-
-			char hostStr[16];
-			snprintf(hostStr, sizeof(hostStr), "%d", (int)parentPid);
-			char* argv[] = { (char*)"uba-orphankill", (char*)"-c", (char*)kMacWatchdogScript, (char*)"uba-orphankill", hostStr, nullptr };
-			execve("/bin/sh", argv, ::environ);
-			_exit(127);
-		}
-	}
-	#endif // PLATFORM_MAC
 
 	#if PLATFORM_WINDOWS
 	StringView GetUbaWineModulePath()

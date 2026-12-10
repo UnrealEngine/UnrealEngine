@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,6 +26,7 @@ class FFeedbackManager
 	FBufferState	NodeState;
 	FBufferState	CandidateClusterState;
 	FBufferState	VisibleClusterState;
+	FBufferState	VisibleAssemblyPartState;
 
 	// Must guard the (complex) data as the on-screen feedback delegate is called from the game thread.
 	FCriticalSection DelgateCallbackCS;

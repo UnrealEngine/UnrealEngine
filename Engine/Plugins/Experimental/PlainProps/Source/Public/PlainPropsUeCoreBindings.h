@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "Containers/Set.h"
 #include "Math/IntPoint.h"
 #include "Math/Quat.h"
+#include "Math/Range.h"
 #include "Math/Vector.h"
 #include "Math/Transform.h"
 #include "Misc/Optional.h"
@@ -37,8 +39,7 @@ struct TIsContiguousContainer<PlainProps::TRangeView<T>>
 	static inline constexpr bool Value = true;
 };
 
-namespace PlainProps::UE
-{
+namespace PlainProps::UE {
 
 class FSensitiveName
 {
@@ -133,28 +134,6 @@ FNameEntryId FSensitiveName::InitDisplayId(FName Name)
 #endif
 #endif
 
-// Temporary implementation for numeral structs
-class FNumeralGenerator
-{
-	TIdIndexer<FSensitiveName>&	Indexer;
-	TArray<FMemberId>			Cache; // 0, 1, 2, ..
-
-	PLAINPROPS_API FMemberId	Grow(int32 Max);
-
-public:
-	FNumeralGenerator(TIdIndexer<FSensitiveName>& InIndexer) : Indexer(InIndexer) { }
-
-	inline FMemberId			Make(uint16 Numeral)
-	{
-		return int32(Numeral) < Cache.Num() ? Cache[Numeral] : Grow(Numeral);
-	}
-	
-	TConstArrayView<FMemberId>	MakeRange(uint16 Numerals)
-	{
-		Make(Numerals - 1);
-		return MakeArrayView(Cache.GetData(), Numerals);
-	}
-};
 
 //class FReflection
 //{
@@ -1209,6 +1188,8 @@ template <> struct TTypename<FVector4>				{ inline static constexpr std::string_
 template <> struct TTypename<FGuid>					{ inline static constexpr std::string_view DeclName = "Guid"; };
 template <> struct TTypename<FColor>				{ inline static constexpr std::string_view DeclName = "Color"; };
 template <> struct TTypename<FLinearColor>			{ inline static constexpr std::string_view DeclName = "LinearColor"; };
+template <> struct TTypename<FFrameNumber>			{ inline static constexpr std::string_view DeclName = "FrameNumber"; };
+template <> struct TTypename<TRange<FFrameNumber>>	{ inline static constexpr std::string_view DeclName = "FrameNumberRange"; };
 template <> struct TTypename<FEmptyVariantState>	{ inline static constexpr std::string_view DeclName = "EmptyVariant"; };
 template <> struct TTypename<FString>				{ inline static constexpr std::string_view RangeBindName = "String"; };
 template <> struct TTypename<FUtf8String>			{ inline static constexpr std::string_view RangeBindName = "Utf8String"; };
@@ -1255,11 +1236,11 @@ struct TShortTypename<DefaultKeyFuncs<T, false>> : FOmitTypename {};
 template<typename K, typename V>
 struct TShortTypename<TDefaultMapHashableKeyFuncs<K, V, false>> : FOmitTypename {};
 
-inline constexpr std::string_view InlineAllocatorPrefix = "InlX";
+inline constexpr std::string_view InlineAllocatorPrefix = "Inl";
 template<int N>
 struct TShortTypename<TInlineAllocator<N>>
 {
-	inline static constexpr std::string_view Value = Concat<InlineAllocatorPrefix, HexString<N>>;
+	inline static constexpr std::string_view Value = Concat<InlineAllocatorPrefix, DecimalString<N>>;
 };
 
 template<int N>

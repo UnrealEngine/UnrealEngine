@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,7 +20,7 @@ struct FWorldCondition_SmartObjectActorTagQueryState
 /**
  * World condition to match tags of the Smart Object's owning Actor (which must implement IGameplayTagAssetInterface or have an AbilitySystemComponent).
  */
-USTRUCT(meta=(DisplayName="Match Gameplay tags on SmartObject actor"))
+USTRUCT(meta=(DisplayName="Match Gameplay tags on SmartObject actor", PythonType))
 struct FWorldCondition_SmartObjectActorTagQuery : public FSmartObjectWorldConditionBase
 {
 	GENERATED_BODY()

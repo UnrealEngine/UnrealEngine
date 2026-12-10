@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigViewportToolbarExtensionControlRig.h"
 
 #include "AnimationEditorViewportClient.h"
+#include "Application/ThrottleManager.h"
 #include "BlueprintEditor.h"
 #include "ControlRigContextMenuContext.h"
 #include "ControlRigEditorStyle.h"
@@ -12,6 +14,8 @@
 #include "Editor/ControlRigNewEditor.h"
 #include "Editor/Persona/Private/AnimViewportShowCommands.h"
 #include "Editor/Persona/Private/ViewportToolbar/AnimationEditorMakeShowBonesMenuSection.h"
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Settings/ControlRigSettings.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
@@ -63,7 +67,40 @@ namespace UE::ControlRigEditor
 					]
 				];
 		}
-		
+
+		/** Creates a widget to edit the axis thickness in editor */
+		TSharedRef<SWidget> MakeAxisThicknessWidget()
+		{
+			const FText Tooltip = LOCTEXT("ControlRigAxesThicknessToolTip", "Thickness of axes drawn for selected rig elements");
+
+			return
+				SNew(SBox)
+				.HAlign(HAlign_Right)
+				[
+					SNew(SBox)
+					.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+					.WidthOverride(100.0f)
+					[
+						SNew(SNumericEntryBox<float>)
+						.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+						.AllowSpin(true)
+						.MinSliderValue(0.0f)
+						.MaxSliderValue(1.0f)
+						.Value_Lambda([]()
+							{
+								return GetDefault<UControlRigEditorSettings>()->AxisThickness;
+							})
+						.OnValueChanged_Lambda([](float Value)
+						{
+							UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+							Settings->AxisThickness = FMath::Max(0.f, Value);
+							Settings->SaveConfig();
+						})
+						.ToolTipText(Tooltip)
+					]
+				];
+		}
+
 		/** Creates a widget to edit hovered alpha value in editor */
 		TSharedRef<SWidget> MakeHoveredAlphaWidget()
 		{
@@ -126,6 +163,16 @@ namespace UE::ControlRigEditor
 				FNewToolMenuDelegate::CreateLambda(
 					[WeakAsset](UToolMenu* SubMenu) -> void
 					{
+						// Keep editor viewports rendering while this submenu is open, so changes to axes options are reflected.
+						FSlateThrottleManager::Get().DisableThrottle(true);
+						const TSharedRef<FDelegateHandle> MenuDestroyedHandle = MakeShared<FDelegateHandle>();
+						*MenuDestroyedHandle = FSlateApplication::Get().OnMenuBeingDestroyed().AddLambda(
+							[MenuDestroyedHandle](const TSharedRef<IMenu>&)
+							{
+								FSlateThrottleManager::Get().DisableThrottle(false);
+								FSlateApplication::Get().OnMenuBeingDestroyed().Remove(*MenuDestroyedHandle);
+							});
+
 						const FControlRigEditorCommands& ControlRigEditorCommands = FControlRigEditorCommands::Get();
 
 						// Control Rig section
@@ -149,6 +196,11 @@ namespace UE::ControlRigEditor
 								"AxesScale",
 								MakeAxisScaleWidget(),
 								LOCTEXT("ControlRigAxesScale", "Axes Scale")));
+
+							ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
+								"AxesThickness",
+								MakeAxisThicknessWidget(),
+								LOCTEXT("ControlRigAxesThickness", "Axes Thickness")));
 
 							constexpr bool bNoIndent = false, bSearchable = true, bNoPadding = false;
 							ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(

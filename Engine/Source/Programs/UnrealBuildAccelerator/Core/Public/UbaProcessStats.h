@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -160,6 +161,7 @@ namespace uba
 			UBA_KERNEL_STAT(ExtendedTimer, virtualAlloc2, 50) \
 			UBA_KERNEL_STAT(TimeAndBytes, mapViewOfFile3, 50) \
 			UBA_KERNEL_STAT(ExtendedTimer, unmapViewOfFile2, 50) \
+			UBA_KERNEL_STAT(ExtendedTimer, prefetchVirtualMem, 55) \
 
 		#define UBA_KERNEL_STAT(type, var, ver) type var;
 		UBA_KERNEL_STATS

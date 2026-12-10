@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Animation/AnimSequence.h"
@@ -67,6 +68,13 @@ static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesAnimationBounds(
 		FGlobalComponentRecreateRenderStateContext Context;
 	}),
 	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesEnableTick(
+	TEXT("r.InstancedSkinnedMeshes.EnableTick"),
+	0,
+	TEXT("When non-zero, UInstancedSkinnedMeshComponent ticks via the base class tick path."),
+	ECVF_Default
 );
 
 static FSkeletalMeshObject* CreateInstancedSkeletalMeshObjectFunction(void* UserData, USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
@@ -276,6 +284,10 @@ void UInstancedSkinnedMeshComponent::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+UInstancedSkinnedMeshComponent::FOnRegister UInstancedSkinnedMeshComponent::OnRegistered;
+UInstancedSkinnedMeshComponent::FOnRegister UInstancedSkinnedMeshComponent::OnUnregistered;
+UInstancedSkinnedMeshComponent::FOnTransformProviderChanged UInstancedSkinnedMeshComponent::OnTransformProviderChanged;
+
 void UInstancedSkinnedMeshComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -289,6 +301,81 @@ void UInstancedSkinnedMeshComponent::OnRegister()
 		InstanceDataManager.Reset(InstanceData.Num());
 		InstanceDataManager.ClearChangeTracking();
 	}
+
+	RefreshTickFunctionEnable();
+
+	OnRegistered.Broadcast(this);
+}
+
+void UInstancedSkinnedMeshComponent::Activate(bool bReset)
+{
+	// Super::Activate() unconditionally force-enables the primary component tick (via
+	// SetComponentTickEnabled(true)). That runs after OnRegister() during AActor::InitializeComponents
+	// and clobbers the conditional gate RefreshTickFunctionEnable() applied at registration time.
+	// Re-apply the gate so GPU-LOD-selection ISKMs don't pay for a dead game-thread tick, while the
+	// !bUseGpuLodSelection path (which must push DynamicData->LODIndex) keeps ticking.
+	Super::Activate(bReset);
+
+	RefreshTickFunctionEnable();
+}
+
+void UInstancedSkinnedMeshComponent::RegisterComponentTickFunctions(bool bRegister)
+{
+	Super::RegisterComponentTickFunctions(bRegister);
+
+	// SetupActorComponentTickFunction derives the initial enabled state from
+	// (bStartWithTickEnabled || IsTickFunctionEnabled()) and registers the tick accordingly,
+	// which bypasses our CanDisableTick() gate (bStartWithTickEnabled is true on these components).
+	// Re-apply the gate now that the tick function is actually registered, so SetComponentTickEnabled
+	// takes the real RemoveTickFunction path instead of just flipping the pending TickState flag.
+	if (bRegister)
+	{
+		RefreshTickFunctionEnable();
+	}
+}
+
+void UInstancedSkinnedMeshComponent::RefreshTickFunctionEnable()
+{
+	// Disable the tick when the render-thread GetLOD override on FInstancedSkeletalMeshObject
+	// is in effect (i.e. all per-LOD vertex factories are built so UpdateLODStatus is dead work).
+	// Mirrors the proxy-side bUseGpuLodSelection gate.
+	// r.InstancedSkinnedMeshes.EnableTick 1 forces the legacy tick path for debugging.
+	const bool bForceTickEnabled = CVarInstancedSkinnedMeshesEnableTick.GetValueOnGameThread() != 0;
+	const bool bShouldTick = bForceTickEnabled || !CanDisableTick();
+	SetComponentTickEnabled(bShouldTick);
+}
+
+bool UInstancedSkinnedMeshComponent::CanDisableTick() const
+{
+	// Nanite handles its own cluster streaming; MeshObject->GetLOD's value is unused for rendering.
+	if (ShouldNaniteSkin())
+	{
+		return true;
+	}
+
+	const FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
+	if (!RenderData || RenderData->LODRenderData.Num() <= 1)
+	{
+		// Single LOD: nothing to track.
+		return true;
+	}
+
+	if (!bUseGpuLodSelection)
+	{
+		// Component opted out — only one LOD's vertex factory is built; tick must push DynamicData->LODIndex.
+		return false;
+	}
+
+	// Effective bUseGpuLodSelection on the proxy/MeshObject requires bRenderStatic or a unified bone map.
+	// Without one of those, the GPU skin path falls back to a single-LOD vertex factory.
+	return bRenderStatic || RenderData->HasUnifiedBoneMap();
+}
+
+void UInstancedSkinnedMeshComponent::OnUnregister()
+{
+	OnUnregistered.Broadcast(this);
+
+	Super::OnUnregister();
 }
 
 void UInstancedSkinnedMeshComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -320,12 +407,40 @@ UTransformProviderData* UInstancedSkinnedMeshComponent::GetTransformProvider() c
 	return TransformProvider.Get();
 }
 
+void UInstancedSkinnedMeshComponent::MarkTransformProviderDirty()
+{
+	// The proxy decides once whether to use the provider, from IsEnabled() at creation. A change of that answer needs a new proxy.
+	const bool bTransformProviderEnabled = TransformProvider != nullptr && TransformProvider->IsEnabled();
+	if (bTransformProviderEnabled != bProxyBuiltWithEnabledProvider)
+	{
+		MarkRenderStateDirty();
+	}
+	else
+	{
+		MarkRenderInstancesDirty();
+	}
+}
+
+void UInstancedSkinnedMeshComponent::MarkAnimationBoundsDirty()
+{
+	InvalidateCachedBounds();
+	InstanceDataManager.LocalBoundsChanged();
+	MarkRenderInstancesDirty();
+}
+
 void UInstancedSkinnedMeshComponent::SetTransformProvider(UTransformProviderData* InTransformProvider)
 {
+	if (TransformProvider == InTransformProvider)
+	{
+		return;
+	}
+
 	TransformProvider = InTransformProvider;
 	// We use the transform dirty state to drive the update of the animation data (to defer the need to add more bits), so we mark those as dirty here.
 	InstanceDataManager.TransformsChangedAll();
 	MarkRenderStateDirty();
+
+	OnTransformProviderChanged.Broadcast(this, InTransformProvider);
 }
 
 template <typename ArrayType>
@@ -951,6 +1066,10 @@ void UInstancedSkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterCompo
 	// Bone attachment data is populated on the proxy at CreateSceneProxy() time.
 	// Clear dirty state since the proxy has a fresh full copy.
 	ResetBoneAttachmentDirtyState();
+
+	// Inputs to CanDisableTick (asset, bRenderStatic, bUseGpuLodSelection, unified bone map availability)
+	// may have changed since OnRegister via MarkRenderStateDirty -> recreate. Re-evaluate.
+	RefreshTickFunctionEnable();
 }
 
 void UInstancedSkinnedMeshComponent::DestroyRenderState_Concurrent()
@@ -966,6 +1085,10 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 	FPrimitiveSceneProxy* Result = nullptr;
 	FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData();
 
+	// Recorded before any early out, so MarkTransformProviderDirty compares against the latest attempt.
+	const bool bTransformProviderEnabled = TransformProvider != nullptr && TransformProvider->IsEnabled();
+	bProxyBuiltWithEnabledProvider = bTransformProviderEnabled;
+
 #if WITH_EDITOR
 	if (!bIsInstanceDataApplyCompleted)
 	{
@@ -979,7 +1102,7 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
-	if (TransformProvider != nullptr && TransformProvider->IsEnabled())
+	if (bTransformProviderEnabled)
 	{
 		if (TransformProvider->IsCompiling())
 		{
@@ -1057,7 +1180,7 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 			if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd
 				|| PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
 			{
-				int32 AddedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+				int32 AddedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 				check(AddedAtIndex != INDEX_NONE);
 
 				AddInstanceInternal(
@@ -1069,7 +1192,7 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 			}
 			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 			{
-				int32 RemovedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+				int32 RemovedAtIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 				check(RemovedAtIndex != INDEX_NONE);
 
 				RemoveInstanceInternal(RemovedAtIndex, true);
@@ -1094,7 +1217,7 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 		}
 		else if (PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName() == "InstanceCustomData")
 		{
-			int32 ChangedCustomValueIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+			int32 ChangedCustomValueIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			if (ensure(NumCustomDataFloats > 0))
 			{
 				int32 InstanceIndex = ChangedCustomValueIndex / NumCustomDataFloats;
@@ -1367,11 +1490,17 @@ bool UInstancedSkinnedMeshComponent::SetCustomDataValue(FPrimitiveInstanceId Ins
 		return false;
 	}
 
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 ValueIndex = InstanceIndex * NumCustomDataFloats + CustomDataIndex;
+	if (FMemory::Memcmp(&InstanceCustomData[ValueIndex], &CustomDataValue, sizeof(float)) == 0)
+	{
+		return true;
+	}
+
 	Modify();
 
 	InstanceDataManager.CustomDataChanged(InstanceIndex);
-	InstanceCustomData[InstanceIndex * NumCustomDataFloats + CustomDataIndex] = CustomDataValue;
+	InstanceCustomData[ValueIndex] = CustomDataValue;
 
 	return true;
 }
@@ -1383,12 +1512,18 @@ bool UInstancedSkinnedMeshComponent::SetCustomData(FPrimitiveInstanceId Instance
 		return false;
 	}
 
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 FirstFloatIndex = InstanceIndex * NumCustomDataFloats;
+	const SIZE_T NumBytesToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats) * CustomDataFloats.GetTypeSize();
+	if (FMemory::Memcmp(&InstanceCustomData[FirstFloatIndex], CustomDataFloats.GetData(), NumBytesToCopy) == 0)
+	{
+		return true;
+	}
+
 	Modify();
 
-	const int32 NumToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats);
 	InstanceDataManager.CustomDataChanged(InstanceIndex);
-	FMemory::Memcpy(&InstanceCustomData[InstanceIndex * NumCustomDataFloats], CustomDataFloats.GetData(), NumToCopy * CustomDataFloats.GetTypeSize());
+	FMemory::Memcpy(&InstanceCustomData[FirstFloatIndex], CustomDataFloats.GetData(), NumBytesToCopy);
 	return true;
 }
 
@@ -1585,6 +1720,11 @@ bool UInstancedSkinnedMeshComponent::RemoveInstance(FPrimitiveInstanceId Instanc
 
 void UInstancedSkinnedMeshComponent::RemoveInstances(const TArray<FPrimitiveInstanceId>& InstancesToRemove)
 {
+	if (InstancesToRemove.IsEmpty())
+	{
+		return;
+	}
+
 	Modify();
 
 	for (FPrimitiveInstanceId InstanceId : InstancesToRemove)
@@ -1850,6 +1990,14 @@ UBodySetup* UInstancedSkinnedMeshComponent::GetBodySetup()
 void UInstancedSkinnedMeshComponent::BuildMergedBodySetup()
 {
 	MergedBodySetup = nullptr;
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING	
+	DebugDrawCollisionGeometry.Reset();
+#endif
+
+	if (bDisableCollision || !IsCollisionEnabled())
+	{
+		return;
+	}
 
 	UPhysicsAsset* const PhysicsAsset = GetPhysicsAsset();
 	USkinnedAsset* const Asset = GetSkinnedAsset();
@@ -1927,6 +2075,14 @@ void UInstancedSkinnedMeshComponent::BuildMergedBodySetup()
 
 	MergedBodySetup->bNeverNeedsCookedCollisionData = true;
 	MergedBodySetup->CreatePhysicsMeshes();
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	if (MergedBodySetup->AggGeom.GetElementCount() > 0)
+	{
+		// NOTE: lifetime of MergedBodySetup makes it complicated to avoid the copy for debug drawing
+		DebugDrawCollisionGeometry = MakeShared<const FKAggregateGeom, ESPMode::ThreadSafe>(MergedBodySetup->AggGeom);
+	}
+#endif
 }
 
 bool UInstancedSkinnedMeshComponent::ShouldCreatePhysicsState() const

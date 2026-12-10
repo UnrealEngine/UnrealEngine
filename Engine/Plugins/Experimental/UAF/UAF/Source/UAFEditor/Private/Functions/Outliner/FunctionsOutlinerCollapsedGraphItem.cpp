@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FunctionsOutlinerCollapsedGraphItem.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "IAnimNextRigVMExportInterface.h"
 #include "ScopedTransaction.h"
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
@@ -12,10 +14,10 @@
 namespace UE::UAF::Editor
 {
 
-const FSceneOutlinerTreeItemType FFunctionsOutlinerCollapsedGraphItem::Type(&FOutlinerEntryItem::Type);
+const FSceneOutlinerTreeItemType FFunctionsOutlinerCollapsedGraphItem::Type(&FOutlinerAccessSpecifierItem::Type);
 
 FFunctionsOutlinerCollapsedGraphItem::FFunctionsOutlinerCollapsedGraphItem(const FItemData& ItemData)
-	: FOutlinerEntryItem(FFunctionsOutlinerCollapsedGraphItem::Type, {ItemData.Asset, ItemData.SortValue}),
+	: FOutlinerAccessSpecifierItem(FFunctionsOutlinerCollapsedGraphItem::Type, {ItemData.Asset, ItemData.SortValue}),
 	WeakCollapseNode(ItemData.CollapseNode), WeakOwningNode(ItemData.OwningNode)
 {
 }
@@ -59,7 +61,7 @@ bool FFunctionsOutlinerCollapsedGraphItem::IsReadOnly() const
 {
 	return false;
 }
-EAnimNextExportAccessSpecifier FFunctionsOutlinerCollapsedGraphItem::GetAccessSpecifier() const
+EUAFVariableScope FFunctionsOutlinerCollapsedGraphItem::GetExportScope() const
 {
 	if (URigVMLibraryNode* OwningNode = WeakOwningNode.Get())
 	{
@@ -67,17 +69,17 @@ EAnimNextExportAccessSpecifier FFunctionsOutlinerCollapsedGraphItem::GetAccessSp
 		{
 			if(EditorData->GetLocalFunctionLibrary()->IsFunctionPublic(OwningNode->GetFName()))
 			{
-				return EAnimNextExportAccessSpecifier::Public;
+				return EUAFVariableScope::Internal;
 			}
 
-			return EAnimNextExportAccessSpecifier::Private;
+			return EUAFVariableScope::Local;
 		}
 	}
-	
-	return EAnimNextExportAccessSpecifier::Private;
+
+	return EUAFVariableScope::Local;
 }
 
-bool FFunctionsOutlinerCollapsedGraphItem::CanSetAccessSpecifier() const
+bool FFunctionsOutlinerCollapsedGraphItem::CanSetExportScope() const
 {
 	return false;
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,7 +19,16 @@ UE::Mutable::Private::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, 
 
 	if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
-		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin.PinName))
+		if (Node->IsNodeOutDatedAndNeedsRefresh())
+		{
+			Node->SetRefreshNodeWarning();
+		}
+
+		if (TypedNodeMacro->IsParentMacroRemoved())
+		{
+			GenerationContext.Log(LOCTEXT("MacroInstanceError_MacroRemoved", "The macro of this Macro Instance node was removed from its Macro Library."), Node, EMessageSeverity::Error);
+		}
+		else if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin.PinName))
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
 			{
@@ -34,7 +44,7 @@ UE::Mutable::Private::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, 
 		}
 		else
 		{
-			FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound", "Macro Output node does not contain a pin with name {0}."), FText::FromName(Pin.PinName));
+			FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound", "Macro Output node does not contain an output pin with name {0}."), FText::FromName(Pin.PinName));
 			GenerationContext.Log(Msg, Node);
 		}
 	}
@@ -47,7 +57,7 @@ UE::Mutable::Private::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, 
 		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
 		check(MacroInstanceNode);
 
-		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin.PinName, EEdGraphPinDirection::EGPD_Input))
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->GetVariablePin(Pin))
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 			{
@@ -56,7 +66,7 @@ UE::Mutable::Private::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, 
 		}
 		else
 		{
-			FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound", "Macro Instance Node does not contain a pin with name {0}."), FText::FromName(Pin.PinName));
+			FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound", "Macro Instance Node does not contain an input pin with name {0}."), FText::FromName(Pin.PinName));
 			GenerationContext.Log(Msg, Node);
 		}
 

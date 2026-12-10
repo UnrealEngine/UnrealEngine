@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,11 +19,17 @@ extern PyTypeObject PyWrapperObjectType;
 /** Initialize the PyWrapperObject types and add them to the given Python module */
 void InitializePyWrapperObject(PyGenUtil::FNativePythonModule& ModuleInfo);
 
+/** Frees retired Python-generated class definitions that Python no longer references */
+void FreeUnreferencedRetiredPythonGeneratedClassDefs();
+
 /** Type for all Unreal exposed object instances */
 struct FPyWrapperObject : public FPyWrapperBase
 {
 	/** Wrapped object instance */
 	TObjectPtr<UObject> ObjectInstance;
+
+	/** Number of property editors that currently exist for this instance, which prevent it being re-initialized as they rely on its current instance */
+	int32 ElementEditorCount;
 
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperObject* New(PyTypeObject* InType);
@@ -39,6 +46,9 @@ struct FPyWrapperObject : public FPyWrapperBase
 	/** Called to validate the internal state of this wrapper instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
 	static bool ValidateInternalState(FPyWrapperObject* InSelf);
 
+	/** Give this wrapper a new Python type and re-register it under its current object (InOldMappedObject is where it was registered) */
+	static void RetypeInstance(FPyWrapperObject* InSelf, UObject* InOldMappedObject, PyTypeObject* InNewType);
+
 	/** Cast the given Python object to this wrapped type (returns a new reference) */
 	static FPyWrapperObject* CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult = nullptr);
 
@@ -50,6 +60,9 @@ struct FPyWrapperObject : public FPyWrapperBase
 
 	/** Set a property value on this instance (called via generated code) */
 	static int SetPropertyValue(FPyWrapperObject* InSelf, PyObject* InValue, const PyGenUtil::FGeneratedWrappedProperty& InPropDef, const char* InPythonAttrName, const EPropertyAccessChangeNotifyMode InNotifyMode = EPropertyAccessChangeNotifyMode::Never, const uint64 InReadOnlyFlags = PropertyAccessUtil::RuntimeReadOnlyFlags);
+
+	/** Set a property value on this instance exactly as set_editor_property does (editor read-only gate, sparse class data, archetype propagation and change notifications) */
+	static int SetEditorPropertyValue(FPyWrapperObject* InSelf, PyObject* InValue, const PyGenUtil::FGeneratedWrappedProperty& InPropDef, const char* InPythonAttrName, const EPropertyAccessChangeNotifyMode InNotifyMode);
 
 	/** Call a named getter function on this class using the given instance (called via generated code) */
 	static PyObject* CallGetterFunction(FPyWrapperObject* InSelf, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef);

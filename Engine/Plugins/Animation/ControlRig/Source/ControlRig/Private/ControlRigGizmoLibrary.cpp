@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigGizmoLibrary.h"
 
@@ -59,7 +60,7 @@ void UControlRigShapeLibrary::PostEditChangeChainProperty(struct FPropertyChange
 				return;
 			}
 
-			int32 ShapeIndexEdited = PropertyChangedEvent.GetArrayIndex(TEXT("Shapes"));
+			int32 ShapeIndexEdited = PropertyChangedEvent.GetArrayIndex(MemberProperty);
 			if (Shapes.IsValidIndex(ShapeIndexEdited))
 			{
 				TArray<FName> Names;
@@ -200,6 +201,43 @@ const FString UControlRigShapeLibrary::GetShapeName(const UControlRigShapeLibrar
 		
 	const FString NameSpace = bUseNameSpace ? LibraryName + TEXT(".") : FString();
 	return NameSpace + InShape.ShapeName.ToString();
+}
+
+FTransform UControlRigShapeLibrary::ComposeShapeTransform(const FTransform& InShapeTransform, const FTransform& InParentTransform)
+{
+	// FTransform multiplication already gets the rotation and translation right - only the scale is
+	// wrong, since it multiplies the two scales component wise and so applies the parent's scale along
+	// the shape's own axes. Scale each shape axis by what the parent does to it instead: take the axis
+	// in the parent's space, stretch it by the parent's scale, and use its length. That is exact for an
+	// axis aligned shape rotation. A shape rotated off the parent's axes would need a shear, which a
+	// transform cannot hold, so it keeps the length of each of its axes instead - it does not flatten
+	// when the parent scales an axis to zero.
+	FTransform Result = InShapeTransform * InParentTransform;
+	const FVector ParentScale = InParentTransform.GetScale3D();
+	if (ParentScale.AllComponentsEqual() || InShapeTransform.GetRotation().IsIdentity())
+	{
+		return Result;
+	}
+
+	// negated parent axes have to flip the shape in the parent's space too, not along the shape's own
+	// axes. Two negated axes are a half turn, which goes into the rotation. An odd number of them is a
+	// mirror, which a rotation cannot hold - negate all of the shape's axes and half turn the rest.
+	const FVector ParentSigns = ParentScale.GetSignVector();
+	const double Mirror = ParentSigns.X * ParentSigns.Y * ParentSigns.Z;
+	const FQuat HalfTurn = FScaleMatrix(ParentSigns * Mirror).ToQuat();
+
+	const FQuat ShapeRotation = InShapeTransform.GetRotation();
+	const FVector ShapeAxes[] = { ShapeRotation.GetAxisX(), ShapeRotation.GetAxisY(), ShapeRotation.GetAxisZ() };
+
+	FVector Scale = InShapeTransform.GetScale3D();
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		Scale[Axis] *= (ShapeAxes[Axis] * ParentScale).Size() * Mirror;
+	}
+
+	Result.SetRotation(InParentTransform.GetRotation() * HalfTurn * ShapeRotation);
+	Result.SetScale3D(Scale);
+	return Result;
 }
 
 const TArray<FName> UControlRigShapeLibrary::GetUpdatedNameList(bool bReset)

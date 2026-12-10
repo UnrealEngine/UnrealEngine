@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1730,14 +1731,28 @@ private:
 protected:
 	
 	/**
-	 * Spawns the InputComponent and binds any script delegates if bAutomaticallyRegisterInputOnConstruction is true.
-	 * 
-	 * bAutomaticallyRegisterInputOnConstruction is true when there are input event nodes in the graph
-	 * of this widget, which would in turn need to be bound in order to receive their callbacks.
+	 * Spawns the InputComponent and binds any script delegates if ShouldAutomaticallyRegisterInputOnConstruction()
+	 * returns true.
+	 *
+	 * The default ShouldAutomaticallyRegisterInputOnConstruction() implementation returns
+	 * bAutomaticallyRegisterInputOnConstruction, which is true when there are input event nodes in
+	 * the graph of this widget. Native subclasses can override ShouldAutomaticallyRegisterInputOnConstruction()
+	 * to opt in unconditionally from C++.
 	 *
 	 * This should only happen once per widget when it is spawned and initialized.
 	 */
 	UMG_API virtual void CreateInputComponent();
+
+	/**
+	 * Returns true if this widget should automatically create and register its own input component
+	 * upon construction.
+	 *
+	 * Native C++ subclasses can override this to return true unconditionally without depending on the
+	 * Blueprint-compiled bAutomaticallyRegisterInputOnConstruction. 
+	 *
+	 * The default implementation returns bAutomaticallyRegisterInputOnConstruction
+	 */
+	UMG_API virtual bool ShouldAutomaticallyRegisterInputOnConstruction() const;
 
 	/**
 	 * Pushes the input component to the input stack and allows for any

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -52,6 +53,9 @@ public:
 	 *  handshake (~35 bytes) arrives in one read, which holds on LAN devkit connections
 	 *  where it is sent as a single write(). Not robust against TCP fragmentation. */
 	static ENGINE_API bool IsHandshake(FAnsiStringView Data);
+
+	/** CVar toggable. */
+	static ENGINE_API bool IsEnabled();
 
 	/** Blocks calling thread for the connection lifetime. */
 	static ENGINE_API void HandleConnection(ITransport& Transport);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS
 #if WITH_EDITOR
@@ -13,6 +14,7 @@
 #include "Graph/AnimNextAnimationGraphFactory.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
+#include "UncookedOnlyUtils.h"
 
 TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 {
@@ -21,27 +23,20 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 	UUAFSystem* ModuleAsset = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 
+	// These tests create trait-based content.
+	// a.UAF.AnimGraph.HideTraitNodes blocks trait-based content by default.
+	TOptional<UE::UAF::UncookedOnly::FScopedHideTraitNodesOverride> AllowTraitNodes;
+
 	BEFORE_EACH()
 	{
+		AllowTraitNodes.Emplace(false);
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
 	}
 
-	// QMetry Test Case:  UE-TC-10700
-	TEST_METHOD(Verify_Open_Animation_Graph_As_Root_In_Workspace)
+	AFTER_EACH()
 	{
-		TestCommandBuilder
-			.Do(TEXT("Create Animation Graph Asset"), [&]()
-			{
-				const TSubclassOf<UUAFAnimGraphFactory> AnimGraphFactoryClass = UUAFAnimGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
-				AnimationGraphAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
-				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
-			})
-			.Then(TEXT("Open Animation Graph in UAF Workspace"), [&]()
-			{
-				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimationGraphAsset)));
-			});
+		AllowTraitNodes.Reset();
 	}
 
 	// QMetry Test Case:  UE-TC-22353

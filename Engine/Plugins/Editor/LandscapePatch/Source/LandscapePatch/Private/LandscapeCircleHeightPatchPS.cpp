@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeCircleHeightPatchPS.h"
 
@@ -22,7 +23,7 @@ void FLandscapeCircleHeightPatchPS::ModifyCompilationEnvironment(const FGlobalSh
 
 void FLandscapeCircleHeightPatchPS::AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* Parameters, const FIntRect& DestinationBounds)
 {
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FLandscapeCircleHeightPatchPS> PixelShader(ShaderMap);
 
 	FPixelShaderUtils::AddFullscreenPass(
@@ -42,7 +43,7 @@ void FLandscapeCircleVisibilityPatchPS::ModifyCompilationEnvironment(const FGlob
 
 void FLandscapeCircleVisibilityPatchPS::AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* Parameters, const FIntRect& DestinationBounds)
 {
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 	TShaderMapRef<FLandscapeCircleVisibilityPatchPS> PixelShader(ShaderMap);
 
 	FPixelShaderUtils::AddFullscreenPass(

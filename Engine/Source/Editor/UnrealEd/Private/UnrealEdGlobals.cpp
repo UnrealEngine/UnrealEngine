@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnrealEd.cpp: UnrealEd package file
 =============================================================================*/
 
 #include "UnrealEdGlobals.h"
+#include "StatusBarSubsystem.h"
 #include "Stats/Stats.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "EditorModeTools.h"
@@ -39,6 +41,8 @@
 #include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
 #include "EditorActorFolders.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "Subsystems/EditorActorSubsystem.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 #include "IVREditorModule.h"
 
@@ -323,6 +327,14 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 			{
 				if (FSlateApplication::IsInitialized())
 				{
+					// Real editor UI (UnrealEditor / UEFN) is coming up: let top-level docking areas get a status bar.
+					// Gated here so that a standalone program reusing the docking system doesn't opt in by default.
+					FModuleManager::Get().LoadModuleChecked(TEXT("StatusBar"));
+					if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
+					{
+						StatusBarSubsystem->ConnectToGlobalTabManager();
+					}
+
 					MainFrameModule.CreateDefaultMainFrame(bStartImmersive, bStartPIE);
 				}
 				else
@@ -423,4 +435,27 @@ void EditorExit()
 	GDebugToolExec = NULL;
 }
 
-IMPLEMENT_MODULE( FDefaultModuleImpl, UnrealEd );
+class FUnrealEdModule : public FDefaultModuleImpl
+{
+public:
+	virtual void StartupModule() override
+	{
+		// UnrealEd does not link BlueprintGraph: IBlueprintGraphBridge and the Engine Kismet2-utils
+		// providers bind during BlueprintGraph DLL static-init. Engine dereferences those providers
+		// unguarded during Blueprint serialization, so the DLL must be resident before any Blueprint
+		// asset can load.
+		FModuleManager::Get().LoadModule(TEXT("BlueprintGraph"));
+
+		ActorSubsystemToolsetRegistration.Emplace(UEditorActorSubsystem::StaticClass());
+	}
+
+	virtual void ShutdownModule() override
+	{
+		ActorSubsystemToolsetRegistration.Reset();
+	}
+
+private:
+	TOptional<UE::Toolset::FToolsetRegistration> ActorSubsystemToolsetRegistration;
+};
+
+IMPLEMENT_MODULE( FUnrealEdModule, UnrealEd );

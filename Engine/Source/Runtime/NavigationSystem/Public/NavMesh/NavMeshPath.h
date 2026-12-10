@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -117,7 +118,8 @@ private:
 public:
 
 #if ENABLE_VISUAL_LOG
-	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLog(struct FVisualLogEntry* Snapshot) const override;
+	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const override;
+	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLogWithCategory(FVisualLogEntry* Snapshot, const FLogCategoryBase& LogCategory, TOptional<FColor> Color = {}) const override;
 	NAVIGATIONSYSTEM_API virtual FString GetDescription() const override;
 #endif // ENABLE_VISUAL_LOG
 

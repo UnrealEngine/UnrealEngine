@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -50,6 +51,20 @@ enum class EEditablePinNameBoxVisibilityPolicy : uint8
 
 	/** Always show the text box. */
 	ALWAYS_VISIBLE
+};
+
+
+/**
+ * Pins a node shows together, in a framed box with a title (UCustomizableObjectNode::GetPinGroups): e.g. the Material and
+ * Slot Name pins of a Skeletal Mesh Modify material slot. A group can have any number of pins.
+ */
+struct FCustomizableObjectNodePinGroup
+{
+	/** Shown in the header of the box. */
+	FText Title;
+
+	/** The pins of the group, in the order they are shown. They must be input pins. */
+	TArray<UEdGraphPin*> Pins;
 };
 
 
@@ -210,13 +225,13 @@ public:
 	/**
 	 * Check if two pins can be connected.
 	 *
-	 * @param	InOwnedInputPin	Input pin which belongs to this node.
-	 * @param	InOutputPin		Output pin which belongs to another node. If the node connects to iself, it could belong to this node.
+	 * @param	InInputPin	Input pin which may or may not belong to this node. Reroute nodes may feed a pin from another node to ensure this node allows the pin type.
+	 * @param	InOutputPin		Output pin which belongs to another node. If the node connects to itself, it could belong to this node.
 	 * @param	bOutIsOtherNodeBlocklisted		Is the other node of a type we are not allowed to connect?
-	 * @param	bOutArePinsCompatible		Does InOutputPin pin share the same type as the InOwnedInputPin?
+	 * @param	bOutArePinsCompatible		Does InOutputPin pin share the same type as the InInputPin?
 	 * @return	True if the pin types match and if the other node is not one of the Blocklisted types.
 	 */
-	UE_API virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const;
+	UE_API virtual bool CanConnect(const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const;
 
 	// Used during compilation process to cache the node for all LODs, or generate it specifically for each of them.
 	UE_API virtual bool IsAffectedByLOD() const;
@@ -259,7 +274,13 @@ public:
 	
 	// Wrapper of the pin creation method, to cope with multiple Unreal Engine versions
 	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData = nullptr);
-	
+
+	/**
+	 * Wrapper of the pin creation method. All Mutable pins must be created through CustomCreatePin.
+	 * During backwards compatible fixups the pin id is derived from the node instead of being random, so loading an unchanged asset always gives the same ids.
+	 */
+	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, const FCreatePinParams& PinParams, UCustomizableObjectNodePinData* PinData = nullptr);
+
 	virtual void AddAttachedErrorData(const FAttachedErrorDataView& ) {};
 	virtual void ResetAttachedErrorData() {};
 
@@ -320,6 +341,24 @@ public:
 
 	/** Determines to which side the "Add Pin" button should be added to*/
 	UE_API virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const;
+	
+	/** Determines the text to be used in the Add Pin button */
+	UE_API virtual FText GetAddPinButtonText() const;
+
+	/** Determines the text to be used in the tooltip of the Add Pin button */
+	UE_API virtual FText GetAddPinButtonTooltipText() const;
+	
+	/** Determines the text to be used in the Remove Pin right mouse menu button */
+	UE_API virtual FText GetRemovePinButtonText() const;
+	
+	/** Determines the text to be used in the tooltip of the Remove Pin right mouse menu button */
+	UE_API virtual FText GetRemovePinButtonTooltipText() const;
+
+	/**
+	 * The groups of pins the node's widget (SCustomizableObjectNode, or a widget derived from it) shows in framed boxes, one
+	 * per group. Pins in no group are shown as usual. None by default: override it to group pins.
+	 */
+	UE_API virtual TArray<FCustomizableObjectNodePinGroup> GetPinGroups() const;
 
 	/**
 	 * Will request the generation of a new pin and, if successful, will notify the graph of the change.

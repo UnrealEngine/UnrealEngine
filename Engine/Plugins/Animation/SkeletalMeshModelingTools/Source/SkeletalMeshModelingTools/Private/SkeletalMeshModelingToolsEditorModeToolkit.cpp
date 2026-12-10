@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshModelingToolsEditorModeToolkit.h"
 
@@ -13,7 +14,7 @@
 #include "InteractiveTool.h"
 #include "InteractiveToolsContext.h"
 #include "ISkeletalMeshEditor.h"
-#include "ModelingToolsEditorModeSettings.h"
+#include "Selection/DynamicMeshElementSelectionUserSettings.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -28,6 +29,7 @@
 #include "ModelingToolTargetEditorOnlyUtil.h"
 #include "PersonaTabs.h"
 #include "SEnumCombo.h"
+#include "SDynamicMeshElementSelectionOverlayWidget.h"
 #include "SkeletalMeshEditingCache.h"
 #include "SkeletalMeshModelingModeToolExtensions.h"
 #include "SkeletalMeshModelingToolsEditorMode.h"
@@ -35,6 +37,7 @@
 #include "BaseTools/MeshSurfacePointTool.h"
 #include "SPrimaryButton.h"
 #include "SkeletonModifier.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "Editor/EditorWidgets/Public/SEnumCombo.h"
@@ -55,11 +58,6 @@ FSkeletalMeshModelingToolsEditorModeToolkit::~FSkeletalMeshModelingToolsEditorMo
 	{
 		Context->OnToolNotificationMessage.RemoveAll(this);
 		Context->OnToolWarningMessage.RemoveAll(this);
-	}
-
-	if (UModelingToolsModeCustomizationSettings* ModelingCustomizationSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>())
-	{
-		ModelingCustomizationSettings->OnSettingChanged().RemoveAll(this);
 	}
 }
 
@@ -135,12 +133,15 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::Init(
 	// add viewport overlay widget to accept / cancel tool
 	MakeToolAcceptCancelWidget();
 
+	ElementSelectionOverlayWidget = SNew(SDynamicMeshElementSelectionOverlayWidget)
+		.DefaultLeftPadding(15.0f)
+		.DefaultVerticalPadding(50.0f)
+		.bPositionRelativeToBottom(false);
 	
 	EditorMode = CastChecked<USkeletalMeshModelingToolsEditorMode>(InOwningMode.Get());
 	EditorMode->OnInitialized().AddSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized);
 
-	UModelingToolsModeCustomizationSettings* ModelingCustomizationSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
-	ModelingCustomizationSettings->OnSettingChanged().AddSP(SharedThis(this),  &FSkeletalMeshModelingToolsEditorModeToolkit::UpdateSelectionColors);
+	GetMutableDefault<UDynamicMeshElementSelectionUserSettings>()->OnDisplaySettingsChanged.AddSP(SharedThis(this), &FSkeletalMeshModelingToolsEditorModeToolkit::UpdateSelectionColors);
 
 
 }
@@ -174,7 +175,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnToolStarted(UInteractiveTool
 	FName ActiveToolIconName = ISlateStyle::Join(FModelingToolsManagerCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifierString));
 	ActiveToolIcon = FModelingToolsEditorModeStyle::Get()->GetOptionalBrush(ActiveToolIconName);
 	
-	GetToolkitHost()->AddViewportOverlayWidget(ViewportOverlayWidget.ToSharedRef());
+	GetToolkitHost()->AddViewportOverlayWidget(ToolShutdownViewportOverlayWidget.ToSharedRef());
+	GetToolkitHost()->AddViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 
 	AssetConfigPanel->SetExpanded_Animated(false);
 }
@@ -183,7 +185,8 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnToolEnded(UInteractiveToolMa
 {
 	if (IsHosted())
 	{
-		GetToolkitHost()->RemoveViewportOverlayWidget(ViewportOverlayWidget.ToSharedRef());
+		GetToolkitHost()->RemoveViewportOverlayWidget(ToolShutdownViewportOverlayWidget.ToSharedRef());
+		GetToolkitHost()->RemoveViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 	}
 	
 	if (Tool)
@@ -203,6 +206,14 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnToolEnded(UInteractiveToolMa
 FText FSkeletalMeshModelingToolsEditorModeToolkit::GetActiveToolDisplayName() const
 {
 	return ActiveToolName;
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::BindElementSelectionOverlay()
+{
+	if (ensure(ElementSelectionOverlayWidget.IsValid()))
+	{
+		ensure(ElementSelectionOverlayWidget->BindToContextObject(GetScriptableEditorMode()->GetInteractiveToolsContext(EToolsContextScope::EdMode)));
+	}
 }
 
 
@@ -431,7 +442,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::RegisterExtensionsPalettes() c
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::MakeToolAcceptCancelWidget()
 {
-	SAssignNew(ViewportOverlayWidget, SHorizontalBox)
+	SAssignNew(ToolShutdownViewportOverlayWidget, SHorizontalBox)
 
 	+SHorizontalBox::Slot()
 	.HAlign(HAlign_Center)
@@ -696,12 +707,16 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 	AssetLODMode->SetSelectedItem(AssetLODModes[0]);
 
 	// Create a Skeleton Tree for dynamic mesh skeleton
+	FRefSkeletonTreeDelegates SkeletonTreeDelegates;
+	SkeletonTreeDelegates.OnGetBoneIsWeighted.BindUObject(EditorMode.Get(), &USkeletalMeshModelingToolsEditorMode::IsBoneWeightedAtEditedLOD);
+
 	SAssignNew(DynamicMeshSkeletonWidget, SBorder)
 	.Padding(4.f)
 	.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 	[
 		SAssignNew(DynamicMeshSkeletonTree, SReferenceSkeletonTree)
 			.Modifier(EditorMode->GetSkeletonReader())
+			.Delegates(SkeletonTreeDelegates)
 	];
 
 
@@ -738,12 +753,12 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 
 }
 
-void FSkeletalMeshModelingToolsEditorModeToolkit::UpdateSelectionColors(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent) const
+void FSkeletalMeshModelingToolsEditorModeToolkit::UpdateSelectionColors() const
 {
 	if (EditorMode->GetSelectionManager())
 	{
-		const UModelingToolsModeCustomizationSettings* UISettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
-		EditorMode->GetSelectionManager()->SetSelectionColors(UISettings->UnselectedColor, UISettings->HoverOverSelectedColor, UISettings->HoverOverUnselectedColor, UISettings->GeometrySelectedColor, UISettings->GeometrySoftSelectedColor);
+		const UE::Geometry::FGeometrySelectionVisualizerStyle SelectionStyle = GetDefault<UDynamicMeshElementSelectionUserSettings>()->GetVisualizerStyle();
+		EditorMode->GetSelectionManager()->SetSelectionColors(SelectionStyle.Unselected, SelectionStyle.HoverOverSelected, SelectionStyle.HoverOverUnselected, SelectionStyle.Selected, SelectionStyle.SoftSelected);
 	}
 }
 

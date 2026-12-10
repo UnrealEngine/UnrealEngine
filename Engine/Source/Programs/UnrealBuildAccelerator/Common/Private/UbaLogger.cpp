@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaLogger.h"
 #include "UbaBinaryReaderWriter.h"
@@ -512,7 +513,7 @@ namespace uba
 	#define TLocalTime(a, b) ::localtime_s(a, b) != 0
 	#endif
 
-	DateToText::DateToText(float seconds)
+	DateToText::DateToText(double seconds)
 	{
 		auto rawTime = (time_t)seconds;
 		struct tm timeinfo;
@@ -682,6 +683,12 @@ namespace uba
 		}
 
 #if PLATFORM_WINDOWS
+		// DbgHelp maintains process-global state and is not thread-safe, even when callers use
+		// different process handles. Keep each symbol session serialized through SymCleanup and
+		// leak the lock so callstack resolution remains safe during shutdown.
+		static CriticalSection& dbgHelpLock = *new CriticalSection();
+		SCOPED_CRITICAL_SECTION(dbgHelpLock, lock);
+
 		static u64 processHandleCounter = 45234523;
 		auto processHandle = (HANDLE)processHandleCounter++; // TODO: Reuse handle based on a bunch of criterias?
 
@@ -821,7 +828,6 @@ namespace uba
 				auto cg = MakeGuard([&]() { pclose(fp); });
 
 				u32 index = 0;
-				u32 countBeforeCallstack = out.count;
 				errno = 0;
 				StringBuffer<1024> str;
 				while (true)

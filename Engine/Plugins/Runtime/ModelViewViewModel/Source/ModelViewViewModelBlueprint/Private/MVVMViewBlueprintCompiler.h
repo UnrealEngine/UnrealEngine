@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -117,6 +118,9 @@ private:
 	void PreCompileViewExtensions(UWidgetBlueprintGeneratedClass* Class);
 	void PreCompileSourceDependencies(UWidgetBlueprintGeneratedClass* Class);
 
+	// Validate
+	void ValidateMaterialParameterBindings(UWidgetBlueprintGeneratedClass* Class) const;
+
 	// Compile
 	void CompileSources(const FCompiledBindingLibraryCompiler::FCompileResult& CompileResult, UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension);
 	void CompileBindings(const FCompiledBindingLibraryCompiler::FCompileResult& CompileResult, UWidgetBlueprintGeneratedClass* Class, UMVVMViewClass* ViewExtension);
@@ -148,6 +152,7 @@ private:
 		FName Name;
 		EType Type;
 		bool bIsOptional = false;
+		bool bIsInherited = false;
 	};
 	TArray<TSharedRef<FCompilerBindingSource>> NeededBindingSources;
 
@@ -195,6 +200,7 @@ private:
 
 		TSharedPtr<FCompilerSourceViewModelDynamicCreatorContext> DynamicContext;
 		FCompiledBindingLibraryCompiler::FFieldPathHandle ReadPropertyPathHandle;
+		bool bIsInherited = false;
 	};
 	TArray<FCompilerViewModelCreatorContext> ViewModelCreatorContexts;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,10 +7,9 @@
 #include "Framework/PropertyViewer/IFieldIterator.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Variables/VariablePickerArgs.h"
+#include "Variables/VariablePickerContainers.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 #include "Widgets/Views/STreeView.h"
-#include "StructUtils/PropertyBag.h"
-#include "AssetRegistry/AssetData.h"
 
 class IPropertyRowGenerator;
 class IStructureDataProvider;
@@ -38,12 +38,7 @@ private:
 
 	TSharedRef<SWidget> HandleGenerateContainer(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TOptional<FText> InDisplayName);
 
-	// Returns true if TestType is directly compatible with any entry in Args.CompatibleTypes.
-	// Returns true unconditionally when CompatibleTypes is empty.
-	bool IsDirectlyCompatible(const FAnimNextParamType& TestType) const;
-
-	// Returns true if Struct has any directly-compatible leaf at any depth.
-	bool HasCompatibleLeaf(const UScriptStruct* Struct, TSet<const UScriptStruct*>& Visited) const;
+	TSharedPtr<SWidget> HandleGenerateFieldPostSlot(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TArrayView<const FFieldVariant> InFields);
 
 private:
 	friend class SVariablePickerRow;
@@ -74,26 +69,12 @@ private:
 		virtual bool CanExpandScriptStruct(const FStructProperty* StructProperty) const override;
 		virtual TOptional<const UStruct*> GetExpandedFunction(const UFunction* Function) const override;
 		bool bAllowStructExpansion = false;
+		bool bIsOutputBinding = false;
 	} FieldExpander;
 
 	TUniquePtr<FFieldIterator> FieldIterator;
 
-	struct FContainerInfo
-	{
-		FContainerInfo(const FText& InDisplayName, const FText& InTooltipText, const FAssetData& InAssetData, TUniquePtr<FInstancedPropertyBag>&& InPropertyBag)
-			: DisplayName(InDisplayName)
-			, TooltipText(InTooltipText)
-			, PropertyBag(MoveTemp(InPropertyBag))
-			, AssetData(InAssetData)
-		{}
-
-		FText DisplayName;
-		FText TooltipText;
-		TUniquePtr<FInstancedPropertyBag> PropertyBag;
-		FAssetData AssetData;
-	};
-	
-	TArray<FContainerInfo> CachedContainers;
+	TArray<FVariablePickerContainer> CachedContainers;
 
 	TMap<UE::PropertyViewer::SPropertyViewer::FHandle, int32> ContainerMap;
 };

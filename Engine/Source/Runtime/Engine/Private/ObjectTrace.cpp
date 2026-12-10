@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ObjectTrace.h"
 
@@ -21,6 +22,7 @@ UE_TRACE_MINIMAL_EVENT_BEGIN(Object, Type)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, SuperId)
 	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Path)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, DisplayName)
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Object, Object)
@@ -186,7 +188,10 @@ static FDelegateHandle WorldTickStartHandle;
 
 static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
 {
-	if (InTickType == LEVELTICK_All)
+	// LEVELTICK_All is used by game and PIE worlds.
+	// The Editor world ticks with LEVELTICK_ViewportsOnly (realtime viewport) — accept that too so the
+	// editor world can emit RecordingInfo events for RewindDebugger recording outside of PIE.
+	if (InTickType == LEVELTICK_All || InTickType == LEVELTICK_ViewportsOnly)
 	{
 		if (!InWorld->IsPaused())
 		{
@@ -209,7 +214,7 @@ static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType
 // Returns true if the object ID was added to the traced set.
 // Returns false if the object ID already existed in the set.
 // If the object ID was already in the set, we don't need to log it again.
-UE_AUTORTFM_ALWAYS_OPEN static bool AddObjectToTracedSet(const UE::ObjectTrace::FObjectId& ObjectId)
+AUTORTFM_OPEN static bool AddObjectToTracedSet(const UE::ObjectTrace::FObjectId& ObjectId)
 {
 	{
 		FRWScopeLock ScopeLock(GObjectTracedSetLock, SLT_ReadOnly);
@@ -404,6 +409,10 @@ void FObjectTrace::OutputType(const UStruct* InType)
 	OutputType(InType->GetSuperStruct());
 
 	const FString TypePathName = InType->GetPathName();
+#if WITH_EDITORONLY_DATA
+	const FString TypeDisplayName = InType->GetDisplayNameText().ToString();
+#endif
+	
 	TCHAR TypeName[FName::StringBufferSize];
 	const uint32 TypeNameLength = InType->GetFName().ToString(TypeName);
 
@@ -411,6 +420,9 @@ void FObjectTrace::OutputType(const UStruct* InType)
 		<< Type.Id(ObjectId)
 		<< Type.SuperId(GetObjectId(InType->GetSuperStruct()))
 		<< Type.Name(TypeName, TypeNameLength)
+#if WITH_EDITORONLY_DATA
+		<< Type.DisplayName(*TypeDisplayName, TypeDisplayName.Len())
+#endif
 		<< Type.Path(*TypePathName, TypePathName.Len());
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DetailTreeNode.h"
 #include "DetailWidgetRow.h"
@@ -33,7 +34,8 @@ FNodeWidgets FDetailTreeNode::CreateNodeWidgets() const
 
 		Widgets.EditConditionWidget = SNew(SEditConditionWidget)
 			.EditConditionValue(Row.EditConditionValue)
-			.OnEditConditionValueChanged(Row.OnEditConditionValueChanged);
+			.OnEditConditionValueChanged(Row.OnEditConditionValueChanged)
+			.Visibility(Row.EditConditionToggleVisibilityOverride);
 	}
 
 	Widgets.Actions.CopyMenuAction = Row.CopyMenuAction;

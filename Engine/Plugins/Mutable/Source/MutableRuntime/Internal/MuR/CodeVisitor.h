@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -73,6 +74,18 @@ namespace UE::Mutable::Private
             Pending.Emplace( Address, CurrentState );
         }
 
+        //! Index of the state of the instruction being visited, see RecurseWithStateIndex.
+        int32 GetCurrentStateIndex() const
+        {
+            return CurrentState;
+        }
+
+        //! For manual recursion of a path that was suspended, possibly outside of Visit.
+        void RecurseWithStateIndex(FOperation::ADDRESS Address, int32 StateIndex)
+        {
+            Pending.Emplace( Address, StateIndex );
+        }
+
         //! Can be called from visit to set the state to visit all children ops
         void SetCurrentState(const STATE& NewState)
         {
@@ -84,21 +97,47 @@ namespace UE::Mutable::Private
         }
 
 
-        void Traverse(FOperation::ADDRESS Root, const FProgram& Program )
+        //! Starts a new traversal from Root, nothing is visited until ContinueTraverse.
+        void BeginTraverse(FOperation::ADDRESS Root, const FProgram& Program)
         {
-            Pending.Reserve(Program.NumOps);
-            // Visit the given root
-            Pending.Emplace(Root, 0);
-            Recurse(Program);
-         }
+            Visited.Empty(Program.NumOps);
 
-        void FullTraverse(const FProgram& Program)
+            Pending.Reset();
+            Pending.Reserve(Program.NumOps);
+            Pending.Emplace(Root, 0);
+        }
+
+        //! Process all the pending operations and visit all children if necessary. Operations added afterwards with
+        //! RecurseWithStateIndex are visited by the next call, operations already visited are not visited again.
+        void ContinueTraverse(const FProgram& Program)
         {
-            // Visit all the state roots
-            for (int32 StateIndex = 0; StateIndex<Program.States.Num(); ++StateIndex)
+            while ( Pending.Num() )
             {
-                Pending.Add(FPending(Program.States[StateIndex].Root, 0));
-                Recurse(Program);
+                FOperation::ADDRESS Address = Pending.Last().Address;
+                CurrentState = Pending.Last().StateIndex;
+                Pending.Pop();
+
+                bool bRecurse = false;
+
+                bool bVisitedInThisState = Visited.FindOrAdd(Address).Contains(CurrentState);
+                if (!bVisitedInThisState)
+                {
+                    Visited[Address].Add(CurrentState);
+
+                    // Visit may change current state
+                    bRecurse = Visit(Address, Program);
+                }
+
+                if (bRecurse)
+                {
+                    ForEachReference( Program, Address, [this](FOperation::ADDRESS Ref)
+                    {
+                        if (Ref)
+                        {
+                            Pending.Emplace(Ref, CurrentState);
+                        }
+                    });
+                }
             }
         }
 
@@ -139,43 +178,6 @@ namespace UE::Mutable::Private
         //! Array of states visited for each operation.
         //! Empty array means operation not visited at all.
 		TMap<FOperation::ADDRESS, TArray<int32>> Visited;
-
-        //! Process all the pending operations and visit all children if necessary
-        void Recurse(const FProgram& Program)
-        {
-			Visited.Empty();
-			Visited.Reserve(Program.NumOps);
-
-            while ( Pending.Num() )
-            {
-                FOperation::ADDRESS Address = Pending.Last().Address;
-                CurrentState = Pending.Last().StateIndex;
-                Pending.Pop();
-
-                bool bRecurse = false;
-
-                bool bVisitedInThisState = Visited.FindOrAdd(Address).Contains(CurrentState);
-                if (!bVisitedInThisState)
-                {
-                    Visited[Address].Add(CurrentState);
-
-                    // Visit may change current state
-                    bRecurse = Visit(Address, Program);
-                }
-
-                if (bRecurse)
-                {
-                    ForEachReference( Program, Address, [&](FOperation::ADDRESS Ref)
-                    {
-                        if (Ref)
-                        {
-                            Pending.Emplace(Ref, CurrentState);
-                        }
-                    });
-                }
-            }
-        }
-
     };
 
 
@@ -196,20 +198,54 @@ namespace UE::Mutable::Private
     {
     public:
 
-        DiscreteCoveredCodeVisitorBase(FSystem* InSystem, const TSharedRef<FLiveInstance>& InLiveInstance) : LiveInstance(InLiveInstance)
+        DiscreteCoveredCodeVisitorBase(const TSharedRef<FLiveInstance>& InLiveInstance) : LiveInstance(InLiveInstance)
         {
-            System = InSystem;
             Model = InLiveInstance->Model;
 
             // Visiting state
             PARENT::SetDefaultState( STATE() );
         }
 
-        void Run( FOperation::ADDRESS at  )
+        /** Starts a traversal from At, nothing is visited until Continue. */
+        void Begin( FOperation::ADDRESS At )
         {
             PARENT::SetDefaultState( STATE() );
 
-            PARENT::Traverse( at, Model->GetProgram() );
+            BlockedOps.Reset();
+            SelectorValues.Reset();
+
+            PARENT::BeginTraverse( At, Model->GetProgram() );
+        }
+
+        /**
+         * Visits until every pending path waits for the value of a selector: the condition of a conditional or the
+         * variable of a switch.
+         * @return The selectors to evaluate before calling SetSelectorValue for each of them and Continue again. Empty
+         * once the traversal is complete.
+         */
+        TArray<FOperation::ADDRESS> Continue()
+        {
+            PARENT::ContinueTraverse( Model->GetProgram() );
+
+            TArray<FOperation::ADDRESS> Selectors;
+            BlockedOps.GenerateKeyArray(Selectors);
+
+            return Selectors;
+        }
+
+        /** Resumes the paths waiting for Selector. Conditions take 0 or 1. */
+        void SetSelectorValue( FOperation::ADDRESS Selector, int32 Value )
+        {
+            SelectorValues.Add(Selector, Value);
+
+            TArray<FSelectorOp, TInlineAllocator<1>> Waiting;
+            if (BlockedOps.RemoveAndCopyValue(Selector, Waiting))
+            {
+                for (const FSelectorOp& Op : Waiting)
+                {
+                    PARENT::RecurseWithStateIndex(SelectBranch(Op, Value), Op.StateIndex);
+                }
+            }
         }
 
     protected:
@@ -232,8 +268,13 @@ namespace UE::Mutable::Private
             case EOpType::ED_CONDITIONAL:
             case EOpType::MI_CONDITIONAL:
             case EOpType::SK_CONDITIONAL:
+            case EOpType::AC_CONDITIONAL:
             case EOpType::LD_CONDITIONAL:
+            case EOpType::MA_CONDITIONAL:
+            case EOpType::PR_CONDITIONAL:
             case EOpType::IS_CONDITIONAL:
+            case EOpType::PE_CONDITIONAL:
+            case EOpType::HO_CONDITIONAL:
             	{
             		FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Address);
 
@@ -242,20 +283,13 @@ namespace UE::Mutable::Private
             		PARENT::RecurseWithCurrentState( Args.condition );
 
             		// If there is no expression, we'll assume true.
-            		bool bValue = true;
-
             		if (Args.condition)
             		{
-            			bValue = System->BuildBool(LiveInstance, Args.condition);
-            		}
-
-            		if (bValue)
-            		{
-            			PARENT::RecurseWithCurrentState( Args.yes );
+            			FollowSelectedBranch({ Address, PARENT::GetCurrentStateIndex(), false }, Args.condition);
             		}
             		else
             		{
-            			PARENT::RecurseWithCurrentState( Args.no );
+            			PARENT::RecurseWithCurrentState( Args.yes );
             		}
             		break;
             	}
@@ -269,77 +303,23 @@ namespace UE::Mutable::Private
             case EOpType::IN_SWITCH:
             case EOpType::ED_SWITCH:
             case EOpType::SK_SWITCH:
+            case EOpType::AC_SWITCH:
             case EOpType::LD_SWITCH:
             case EOpType::MI_SWITCH:
+            case EOpType::MA_SWITCH:
+            case EOpType::PR_SWITCH:
+            case EOpType::HO_SWITCH:
             	{
             		bRecurse = false;
 
-            		const uint8* Data = Program.GetOpArgsPointer(Address);
-				
             		FOperation::ADDRESS VarAddress;
-            		FMemory::Memcpy(&VarAddress, Data, sizeof(FOperation::ADDRESS));
-            		Data += sizeof(FOperation::ADDRESS);
+            		FMemory::Memcpy(&VarAddress, Program.GetOpArgsPointer(Address), sizeof(FOperation::ADDRESS));
 
             		if (VarAddress)
             		{
-            			FOperation::ADDRESS DefAddress;
-            			FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
-            			Data += sizeof(FOperation::ADDRESS);
-
-            			FOperation::FSwitchCaseDescriptor CaseDesc;
-            			FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
-            			Data += sizeof(FOperation::FSwitchCaseDescriptor);
-
             			PARENT::RecurseWithCurrentState( VarAddress );
 
-            			int32 Var = System->BuildInt(LiveInstance, VarAddress );
-
-            			FOperation::ADDRESS ValueAt = DefAddress;
-
-            			if (!CaseDesc.bUseRanges)
-            			{
-            				for (uint32 CaseIndex = 0; CaseIndex < CaseDesc.Count; ++CaseIndex)
-            				{
-            					int32 Condition;
-            					FMemory::Memcpy(&Condition, Data, sizeof(int32));
-            					Data += sizeof(int32);
-
-            					FOperation::ADDRESS CaseAt;
-            					FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
-            					Data += sizeof(FOperation::ADDRESS);
-
-            					if (CaseAt && Var == (int32)Condition)
-            					{
-            						ValueAt = CaseAt;
-            						break;
-            					}
-            				}
-            			}
-            			else
-            			{
-            				for (uint32 C = 0; C < CaseDesc.Count; ++C)
-            				{
-            					int32 ConditionStart;
-            					FMemory::Memcpy(&ConditionStart, Data, sizeof(int32));
-            					Data += sizeof(int32);
-
-            					uint32 RangeSize;
-            					FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
-            					Data += sizeof(uint32);
-
-            					FOperation::ADDRESS CaseAt;
-            					FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
-            					Data += sizeof(FOperation::ADDRESS);
-
-            					if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
-            					{
-            						ValueAt = CaseAt;
-            						break;
-            					}
-            				}
-            			}
-
-            			PARENT::RecurseWithCurrentState(ValueAt);
+            			FollowSelectedBranch({ Address, PARENT::GetCurrentStateIndex(), true }, VarAddress);
             		}
 
             		break;
@@ -348,10 +328,106 @@ namespace UE::Mutable::Private
 
             return bRecurse;
         }
-    
-        FSystem* System = nullptr;
+
 		TSharedPtr<const FModel> Model;
     	TSharedRef<FLiveInstance> LiveInstance;
+
+    private:
+
+        /** A conditional or switch operation whose branch depends on the value of a selector. */
+        struct FSelectorOp
+        {
+            FOperation::ADDRESS At = 0;
+            int32 StateIndex = 0;
+            bool bIsSwitch = false;
+        };
+
+        /** Ops waiting for the value of each selector. */
+        TMap<FOperation::ADDRESS, TArray<FSelectorOp, TInlineAllocator<1>>> BlockedOps;
+
+        /** Values of the selectors evaluated so far in this traversal. */
+        TMap<FOperation::ADDRESS, int32> SelectorValues;
+
+        /** Follows the branch of Op if the value of its selector is known, otherwise the path waits for it. */
+        void FollowSelectedBranch(const FSelectorOp& Op, FOperation::ADDRESS Selector)
+        {
+            if (const int32* Value = SelectorValues.Find(Selector))
+            {
+                PARENT::RecurseWithStateIndex(SelectBranch(Op, *Value), Op.StateIndex);
+            }
+            else
+            {
+                BlockedOps.FindOrAdd(Selector).Add(Op);
+            }
+        }
+
+        /** Address of the branch Op takes when its selector has the given value. */
+        FOperation::ADDRESS SelectBranch(const FSelectorOp& Op, int32 Var) const
+        {
+            const FProgram& Program = Model->GetProgram();
+
+            if (!Op.bIsSwitch)
+            {
+                FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Op.At);
+                return Var ? Args.yes : Args.no;
+            }
+
+            const uint8* Data = Program.GetOpArgsPointer(Op.At);
+
+            // Skip the variable, already known.
+            Data += sizeof(FOperation::ADDRESS);
+
+            FOperation::ADDRESS DefAddress;
+            FMemory::Memcpy(&DefAddress, Data, sizeof(FOperation::ADDRESS));
+            Data += sizeof(FOperation::ADDRESS);
+
+            FOperation::FSwitchCaseDescriptor CaseDesc;
+            FMemory::Memcpy(&CaseDesc, Data, sizeof(FOperation::FSwitchCaseDescriptor));
+            Data += sizeof(FOperation::FSwitchCaseDescriptor);
+
+            if (!CaseDesc.bUseRanges)
+            {
+            	for (uint32 CaseIndex = 0; CaseIndex < CaseDesc.Count; ++CaseIndex)
+            	{
+            		int32 Condition;
+            		FMemory::Memcpy(&Condition, Data, sizeof(int32));
+            		Data += sizeof(int32);
+
+            		FOperation::ADDRESS CaseAt;
+            		FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+            		Data += sizeof(FOperation::ADDRESS);
+
+            		if (CaseAt && Var == (int32)Condition)
+            		{
+            			return CaseAt;
+            		}
+            	}
+            }
+            else
+            {
+            	for (uint32 C = 0; C < CaseDesc.Count; ++C)
+            	{
+            		int32 ConditionStart;
+            		FMemory::Memcpy(&ConditionStart, Data, sizeof(int32));
+            		Data += sizeof(int32);
+
+            		uint32 RangeSize;
+            		FMemory::Memcpy(&RangeSize, Data, sizeof(uint32));
+            		Data += sizeof(uint32);
+
+            		FOperation::ADDRESS CaseAt;
+            		FMemory::Memcpy(&CaseAt, Data, sizeof(FOperation::ADDRESS));
+            		Data += sizeof(FOperation::ADDRESS);
+
+            		if (CaseAt && Var >= ConditionStart && Var < int32(ConditionStart + RangeSize))
+            		{
+            			return CaseAt;
+            		}
+            	}
+            }
+
+            return DefAddress;
+        }
     };
 
 
@@ -371,12 +447,8 @@ namespace UE::Mutable::Private
 
     public:
 
-        UniqueDiscreteCoveredCodeVisitor
-            (
-                FSystem* InSystem,
-				const TSharedRef<FLiveInstance>& InLiveInstance
-            )
-            : PARENT(InSystem, InLiveInstance)
+        UniqueDiscreteCoveredCodeVisitor(const TSharedRef<FLiveInstance>& InLiveInstance)
+            : PARENT(InLiveInstance)
         {
         }
 

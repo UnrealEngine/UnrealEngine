@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,6 +27,9 @@ struct FPCGGPUGraphTestRunnerConfig
 
 	/** Extent of the box component attached to the test actor. Controls the PCG component's grid bounds. */
 	FVector BoundsExtent = FVector(2500.f);
+
+	/** Disable change notifications on graph, which will avoid recompiling on edits. Notifications automatically re-enabled when test is executed. */
+	bool bDisableGraphChangeNotifications = true;
 };
 
 namespace PCGGPUTestCommon
@@ -47,6 +51,7 @@ namespace PCGGPUTestCommon
 		UPCGCustomHLSLSettings* HLSLSettings = nullptr;
 		UPCGNode* HLSLNode = Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
 		HLSLSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+		HLSLNode->UpdateAfterSettingsChangeDuringCreation();
 
 		Graph->AddEdge(CreateNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
 		Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, TargetNode, PinName);

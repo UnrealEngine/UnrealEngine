@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Entries/AnimNextSharedVariablesEntry.h"
 
 #if WITH_LIVE_CODING
 #include "ILiveCodingModule.h"
 #endif
+#include "AnimNextRigVMAssetEditorData.h"
 #include "UAFCompilationScope.h"
 #include "UncookedOnlyUtils.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
@@ -13,6 +15,7 @@
 #include "Modules/ModuleManager.h"
 #include "Param/ParamType.h"
 #include "Variables/AnimNextSharedVariables.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariablesEntry)
 
@@ -212,10 +215,18 @@ void UUAFSharedVariablesEntry::HandleAssetModified(UUAFRigVMAssetEditorData* InE
 	case EAnimNextEditorDataNotifType::VariableTypeChanged:
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
 	case EAnimNextEditorDataNotifType::VariableBindingChanged:
+	case EAnimNextEditorDataNotifType::ReferencedSharedVariablesChanged:
+	case EAnimNextEditorDataNotifType::UserDefinedTypeChanged:
 		if(UUAFRigVMAsset* OuterAsset = GetTypedOuter<UUAFRigVMAsset>())
 		{
 			// Recompile the owning asset (which references the modified asset through this entry)
 			UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(OuterAsset);
+
+			if(UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(OuterAsset))
+			{
+				// Forward the modified broadcast (handling recursing shared-variable references)
+				EditorData->BroadcastModified(EAnimNextEditorDataNotifType::ReferencedSharedVariablesChanged, EditorData);
+			}
 		}
 		break;
 	default:

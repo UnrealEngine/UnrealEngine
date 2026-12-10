@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sequencer/AnimLayerSequencerFilter.h"
 #include "AnimLayers/AnimLayers.h"
@@ -19,7 +20,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimLayerSequencerFilter)
 
-#define LOCTEXT_NAMESPACE "UnimLayerSequencerFilter"
+#define LOCTEXT_NAMESPACE "UAnimLayerSequencerFilter"
 
 using namespace UE::Sequencer;
 //////////////////////////////////////////////////////////////////////////
@@ -32,8 +33,8 @@ public:
 
 	FSequencerTrackFilter_AnimLayerSequencerFilterCommands()
 		: TCommands<FSequencerTrackFilter_AnimLayerSequencerFilterCommands>(
-			"FSequencerTrackFilter_AnimLayerSequencerFilter",
-			NSLOCTEXT("Contexts", "FSequencerTrackFilter_AnimLayerSequencer", "FSequencerTrackFilter_AnimLayerSequencer"),
+			"SequencerTrackFilter_AnimLayerSequencerFilter",
+			NSLOCTEXT("Contexts", "SequencerTrackFilter_AnimLayerSequencer", "Sequencer Track Filter - Anim Layer"),
 			NAME_None,
 			FAppStyle::GetAppStyleSetName())
 	{ }
@@ -44,7 +45,7 @@ public:
 	/** Initialize commands */
 	virtual void RegisterCommands() override
 	{
-		UI_COMMAND(ToggleSelectedAnimLayer, "Selected Anim layer", "Toggle the filter for elected Anim Layer", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::F8));
+		UI_COMMAND(ToggleSelectedAnimLayer, "Selected Anim layer", "Toggle the filter for the selected Anim Layer", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::F8));
 	}
 };
 

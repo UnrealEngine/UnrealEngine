@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HeterogeneousVolumes.h"
+#include "RenderUtils.h"
 #include "HeterogeneousVolumeInterface.h"
 
 #include "LightRendering.h"
@@ -543,7 +545,8 @@ FRayTracingPipelineState* BuildRayTracingPipelineState(
 )
 {
 	FRayTracingPipelineStateInitializer Initializer;
-	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::SparseVoxel);
+	Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::SparseVoxel, View.GetShaderPlatform());
+	Initializer.bAllowOpacityMicromaps = AreOpacityMicromapsEnabled();
 
 	// Get the ray tracing materials
 	auto HitGroupShaders = View.ShaderMap->GetShader<FHeterogeneousVolumesSparseVoxelsHitGroup>();

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 #include "MovieSceneTimeUnit.h"
 #include "SequencerCurveEditorObject.h"
 #include "SequencerSettings.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "LevelSequenceEditorBlueprintLibrary.generated.h"
 
 #define UE_API LEVELSEQUENCEEDITOR_API
@@ -23,7 +25,7 @@ class UMovieSceneTrack;
 
 
 UCLASS(MinimalAPI)
-class ULevelSequenceEditorBlueprintLibrary : public UBlueprintFunctionLibrary
+class ULevelSequenceEditorBlueprintLibrary : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 public:
 
@@ -38,13 +40,18 @@ public:
 	/*
 	 * Get the currently opened root level sequence asset
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API ULevelSequence* GetCurrentLevelSequence();
 
+	/** Create a new Level Sequence asset without allowing an existing asset to be overwritten. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API ULevelSequence* CreateLevelSequence(const FString& PackagePath, const FString& AssetName);
+
 	/*
-	 * Get the currently focused/viewed level sequence asset if there is a hierarchy of sequences.
+	 * Get the focused level sequence, which may be a subsequence of the opened root sequence.
+	 * Returns nullptr when no Sequencer is open or the focused sequence is not a level sequence.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API ULevelSequence* GetFocusedLevelSequence();
 
 	/*
@@ -62,7 +69,7 @@ public:
 	/*
 	 * Get the current sub section hierarchy from the current sequence to the section associated with the focused sequence.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneSubSection*> GetSubSequenceHierarchy();
 	
 	/*
@@ -110,7 +117,7 @@ public:
 	/**
 	 * Get the current global playhead position
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", DisplayName = "Get Current Time")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", DisplayName = "Get Current Time", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API FMovieSceneSequencePlaybackParams GetGlobalPosition(EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/**
@@ -126,27 +133,28 @@ public:
 	static UE_API FMovieSceneSequencePlaybackParams GetLocalPosition(EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/**
-	 * Set playback speed of the current level sequence
+	 * Set playback speed of the current level sequence. Negative speeds play in reverse; zero and non-finite
+	 * speeds raise an error and leave the speed unchanged.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SetPlaybackSpeed(float NewPlaybackSpeed);
 
 	/**
 	 * Get playback speed of the current level sequence
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API float GetPlaybackSpeed();
 
 	/**
      * Set loop mode (note this is a per user preference)
      */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SetLoopMode(ESequencerLoopMode NewLoopMode);
 
 	/**
 	 * Get loop mode (note this is a per user preference)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API ESequencerLoopMode GetLoopMode();
 
 	/**
@@ -166,21 +174,21 @@ public:
 	static UE_API FMovieSceneSequencePlaybackParams GetPlaybackEndPosition(EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/** Check whether the sequence is actively playing. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API bool IsPlaying();
 
 public:
 
-	/** Gets the currently selected tracks. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	/** Gets the currently selected tracks, or an empty array when no Sequencer is open. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneTrack*> GetSelectedTracks();
 
-	/** Gets the currently selected sections. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	/** Gets the currently selected sections, or an empty array when no Sequencer is open. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneSection*> GetSelectedSections();
 
 	/** Gets the currently selected channels. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API TArray<FSequencerChannelProxy> GetSelectedChannels();
 
 	/** Gets the channel with selected keys. */
@@ -191,61 +199,93 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	static UE_API TArray<int32> GetSelectedKeys(const FSequencerChannelProxy& ChannelProxy);
 
-	/** Gets the currently selected folders. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	/** Gets selected folders, including parent folders of selected tracks or bindings. Returns an empty array when no Sequencer is open. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API TArray<UMovieSceneFolder*> GetSelectedFolders();
 
-	/** Gets the currently selected object bindings */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	/** Gets only folders explicitly selected in the outliner. Returns an empty array when no Sequencer is open. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
+	static UE_API TArray<UMovieSceneFolder*> GetDirectlySelectedFolders();
+
+	/** Gets the currently selected object bindings for the focused sequence. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API TArray<FMovieSceneBindingProxy> GetSelectedBindings();
 
-	/** Select tracks */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	/** Gets the currently selected marked frames, as indices into the focused movie scene's marked frames array. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	static UE_API TArray<int32> GetSelectedMarkedFrames();
+
+	/** Adds tracks from the focused sequence to the selection without clearing it. Raises an error when no Sequencer is open, or without selecting anything when any track is invalid or foreign. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SelectTracks(const TArray<UMovieSceneTrack*>& Tracks);
 
-	/** Select sections */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	/** Adds sections from the focused sequence to the selection without clearing it. Raises an error when no Sequencer is open, or without selecting anything when any section is invalid or foreign. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SelectSections(const TArray<UMovieSceneSection*>& Sections);
 
-	/** Select channels */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	/** Adds channels to the selection without clearing it. A channel name matches a channel of the section or the label of the outliner node that contains it. Raises an error when no Sequencer is open, or without selecting anything when any section is foreign or any name matches nothing. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SelectChannels(const TArray<FSequencerChannelProxy>& Channels);
 
 	/** Select keys from indices */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SelectKeys(const FSequencerChannelProxy& Channel, const TArray<int32>& Indices);
 
-	/** Select folders */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	/** Adds folders from the focused sequence to the selection without clearing it. Raises an error when no Sequencer is open, or without selecting anything when any folder is invalid or foreign. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SelectFolders(const TArray<UMovieSceneFolder*>& Folders);
 
-	/** Select bindings */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	/** Adds bindings of the focused sequence to the selection without clearing it. Raises an error when no Sequencer is open, or without selecting anything when any binding is invalid or foreign. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SelectBindings(const TArray<FMovieSceneBindingProxy>& ObjectBindings);
 
 	/** Deselect bindings */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void DeselectBindings(const TArray<FMovieSceneBindingProxy>& ObjectBindings);
 
-	/** Empties the current selection. */
+	/** Select marked frames by index into the focused movie scene's marked frames array. Adds to the current marked frame selection. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void SelectMarkedFrames(const TArray<int32>& MarkedFrameIndices);
+
+	/** Deselect marked frames by index into the focused movie scene's marked frames array. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void DeselectMarkedFrames(const TArray<int32>& MarkedFrameIndices);
+
+	/** Empties the current selection. Does nothing when no Sequencer is open. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void EmptySelection();
 
-	/** Set the selection range start frame. */
+	/** Empties the marked frame selection, leaving all other selection intact. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void EmptyMarkedFrameSelection();
+
+	/** Empties the key selection, leaving all other selection intact. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void EmptyKeySelection();
+
+	/** Set the selection range start frame. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SetSelectionRangeStart(int32 NewFrame);
 
 	/** Set the selection range end frame. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SetSelectionRangeEnd(int32 NewFrame);
 
 	/** Get the selection range start frame. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API int32 GetSelectionRangeStart();
 
 	/** Get the selection range end frame. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API int32 GetSelectionRangeEnd();
+
+	/** Whether the focused sequence has a selection range. When it does not, the selection range start and end are both 0. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API bool HasSelectionRange();
+
+	/** Clear the focused sequence's selection range as an undoable step, as Clear Selection Range in the time slider does, including on a read-only sequence. Raises when no Sequencer is open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void ClearSelectionRange();
 
 public:
 
@@ -257,22 +297,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void ForceUpdate();
 
+	/**
+	 * Restore all pre-animated state captured by the current Sequencer, undoing
+	 * transient evaluation side-effects so the affected objects are no longer
+	 * referenced by the evaluation. Editor sequences default to KeepState, so
+	 * closing them leaves things like AnimMixer AnimNext injections active;
+	 * calling this first releases those references (useful before deleting a
+	 * sequence, e.g. in automated tests, so ForceDeleteObjects can unload it).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	static UE_API void RestorePreAnimatedState();
+
 	/** Get the object bound to the given binding ID with the current level sequence editor */
 	UFUNCTION(BlueprintPure, Category="Level Sequence Editor")
 	static UE_API TArray<UObject*> GetBoundObjects(FMovieSceneObjectBindingID ObjectBinding);
 
 	/** Check whether the current level sequence and its descendants are locked for editing. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API bool IsLevelSequenceLocked();
 
 	/** Sets the lock for the current level sequence and its descendants for editing. */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SetLockLevelSequence(bool bLock);
 
 public:
 
 	/** Check whether the lock for the viewport to the camera cuts is enabled. */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API bool IsCameraCutLockedToViewport();
 
 	/** Sets the lock for the viewport to the camera cuts. */
@@ -286,8 +337,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	static UE_API bool IsTrackFilterEnabled(const FText& TrackFilterName);
 
-	/** Gets whether the specified track filter is on/off */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	/** Checks active state by the filter's localized display name. Unknown names and a closed Sequencer return false. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API bool IsTrackFilterActive(const FText& TrackFilterName);
 
 	/** Sets the specified track filter to be on or off */
@@ -295,13 +346,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
 	static UE_API void SetTrackFilterEnabled(const FText& TrackFilterName, bool bEnabled);
 
-	/** Sets the specified track filter to be on or off */
-	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
+	/** Sets the specified track filter to be on or off by display name, ignoring case. Raises an error when no Sequencer is open or no filter has that name. */
+	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Write"))
 	static UE_API void SetTrackFilterActive(const FText& TrackFilterName, bool bActive);
 
-	/** Gets all the available track filter names */
-	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
+	/** Gets available localized filter display names, or an empty array when no Sequencer is open. */
+	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor", meta = (AICallable, AIAccessMode="Read"))
 	static UE_API TArray<FText> GetTrackFilterNames();
+
+	/** Gets the filter bar's search text. Raises an error when no Sequencer is open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Read"))
+	static UE_API FString GetTrackFilterText();
+
+	/** Sets the filter bar's search text, as typing in the search box does. An empty string clears it. Raises an error when no Sequencer is open. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode="Write"))
+	static UE_API void SetTrackFilterText(const FString& FilterText);
 
 public:
 
@@ -339,7 +398,7 @@ public:
 	UE_DEPRECATED(5.4, "Use USequencerCurveEditorObject::DeleteColorForChannels")
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor",
 	meta = (DeprecatedFunction, DeprecationMessage = "Use USequencerCurveEditorObject::DeleteColorForChannels"))
-	static UE_API void DeleteColorForChannels(UClass* Class, FString& Identifier);
+	static UE_API void DeleteColorForChannels(UClass* Class, const FString& Identifier);
 
 public:
 
@@ -354,6 +413,17 @@ public:
 	 * NOTE: Only to be called by LevelSequenceEditor::Construct.
 	 */
 	static UE_API void SetSequencer(TSharedRef<ISequencer> InSequencer);
+
+	/**
+	 * Return the editor's currently-tracked sequencer, or nullptr if no
+	 * level sequence is open. Counterpart to SetSequencer. Used by
+	 * scripting modules that need to drive the active ISequencer (e.g.
+	 * to evaluate the sequence for bone matching, root-motion baking).
+	 *
+	 * Not a UFUNCTION because ISequencer is not a Blueprint-exposed type;
+	 * intended for native C++ scripting callers.
+	 */
+	static UE_API TSharedPtr<ISequencer> GetCurrentSequencer();
 };
 
 #undef UE_API

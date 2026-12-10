@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrimAnalyzer.h"
 
@@ -125,6 +126,7 @@ void FTrimAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	KnownEvents.OnAnalysisBegin(Context);
 
 	TraceWriter.Begin(UE::Trace::ETraceWriterBeginOptions::DeclareDefaultEvents);
+	ReportTraceWriterErrors("beginning the trace");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -208,10 +210,16 @@ void FTrimAnalyzer::OnAnalysisEnd()
 	if (bIsTraceNewTraceEventDetected)
 	{
 		TraceWriter.End();
+		ReportTraceWriterErrors("ending the trace");
 	}
 	else
 	{
 		LogTraceTrimmerError("Invalid trace ($Trace.NewTrace not detected)!");
+	}
+
+	if (NumEventsBeforeNewTrace > 1)
+	{
+		LogTraceTrimmerWarning("%llu events are emitted before $Trace.NewTrace!", NumEventsBeforeNewTrace);
 	}
 
 	LogTraceTrimmerMessage("Read %llu events. Written %llu events.", ReadEvents, WrittenEvents);
@@ -327,6 +335,7 @@ bool FTrimAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& TypeInfo)
 	{
 		// The event was already declared by trace writer.
 		EventInfo->WriterEventId = WriterEventInfo->GetId();
+		EventInfo->bIsWriterEventImportant = EnumHasAnyFlags(WriterEventInfo->GetFlags(), UE::Trace::ETraceWriterEventFlags::Important);
 	}
 
 	// Pre-filter event by name.
@@ -420,6 +429,8 @@ bool FTrimAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& TypeInfo)
 			}
 		}
 		EventInfo->WriterEventId = Builder.End();
+		EventInfo->bIsWriterEventImportant = EnumHasAnyFlags(WriterEventFlags, UE::Trace::ETraceWriterEventFlags::Important);
+		ReportTraceWriterErrors("declaring event", &TypeInfo);
 	}
 
 	return true;
@@ -496,8 +507,12 @@ bool FTrimAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext&
 	}
 	else
 	{
-		// $Trace.NewTrace should be declared and emitted before any other event
-		check(bIsTraceNewTraceEventDetected == true);
+		// $Trace.NewTrace should be declared and emitted before any other event.
+		// Only the first event is reported here. The total is reported at the end of the analysis.
+		if (!ensure(bIsTraceNewTraceEventDetected) && ++NumEventsBeforeNewTrace == 1)
+		{
+			LogTraceTrimmerError("Event %u (%s.%s) is emitted before $Trace.NewTrace!", EventId, LoggerName, EventName);
+		}
 	}
 
 	// $Trace.ThreadInfo
@@ -551,8 +566,13 @@ bool FTrimAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext&
 		bShouldWriteEvent = false;
 	}
 
+	// The important events (including the ones that are important only in the trimmed trace, ex. $Trace.ThreadInfo)
+	// and the events emitted on connection (on the pseudo-importants thread, ex. thread info and string definitions)
+	// are not filtered by time range.
 	if (bShouldWriteEvent &&
-		CurrentThreadId != 1 &&
+		!EventInfo->bIsWriterEventImportant &&
+		CurrentThreadId != UE::Trace::ETransportTid::Importants &&
+		CurrentThreadId != UE::Trace::ETransportTid::PseudoImportants &&
 		(CurrentThread.CurrentTime < Parameters.StartTime ||
 		 CurrentThread.CurrentTime > Parameters.EndTime))
 	{
@@ -631,7 +651,8 @@ bool FTrimAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext&
 
 	if (bShouldWriteEvent)
 	{
-		SetCurrentThread(CurrentThreadId);
+		// Important events can only be written on the importants thread.
+		SetCurrentThread(EventInfo->bIsWriterEventImportant ? uint32(UE::Trace::ETransportTid::Importants) : CurrentThreadId);
 
 		check(EventInfo);
 		check(EventInfo->WriterEventId != InvalidWriterEventId);
@@ -654,6 +675,9 @@ bool FTrimAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext&
 		EventBuilder.End();
 		++WrittenEvents;
 	}
+
+	// Reports the errors for this event (ex. when writing $Trace.NewTrace, when registering threads or when writing the event).
+	ReportTraceWriterErrors("processing event", &TypeInfo);
 
 	//////////////////////////////////////////////////
 
@@ -1098,6 +1122,32 @@ void FTrimAnalyzer::UpdateThreadTime(FThreadInfo& Thread, const FOnEventContext&
 		{
 			SessionCurrentCycle = Cycle;
 			SessionCurrentTime = Time;
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTrimAnalyzer::ReportTraceWriterErrors(const ANSICHAR* Operation, const FEventTypeInfo* TypeInfo)
+{
+	// The trace writer returns the errors starting with the most recent one. They are reported in the order they were emitted.
+	TArray<FString> Errors;
+	for (const FString* Error = &TraceWriter.GetLastError(); !Error->IsEmpty(); Error = &TraceWriter.GetLastError())
+	{
+		Errors.Add(*Error);
+	}
+
+	for (int32 ErrorIndex = Errors.Num() - 1; ErrorIndex >= 0; --ErrorIndex)
+	{
+		const auto AnsiError = StringCast<ANSICHAR>(*Errors[ErrorIndex]);
+		if (TypeInfo)
+		{
+			LogTraceTrimmerError("Trace writer error while %s %u (%s.%s): %s",
+				Operation, TypeInfo->GetId(), TypeInfo->GetLoggerName(), TypeInfo->GetName(), AnsiError.Get());
+		}
+		else
+		{
+			LogTraceTrimmerError("Trace writer error while %s: %s", Operation, AnsiError.Get());
 		}
 	}
 }

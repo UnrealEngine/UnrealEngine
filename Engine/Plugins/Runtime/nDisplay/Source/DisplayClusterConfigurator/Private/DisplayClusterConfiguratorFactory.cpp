@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterConfiguratorFactory.h"
 
 #include "AssetToolsModule.h"
 #include "DisplayClusterConfiguratorEditorSubsystem.h"
+#include "DisplayClusterConfiguratorLog.h"
 #include "DisplayClusterConfigurationStrings.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfiguratorUtils.h"
@@ -90,7 +92,12 @@ bool UDisplayClusterConfiguratorFactory::ConfigureProperties()
 UObject* UDisplayClusterConfiguratorFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name,
                                                               EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)
 {
-	check(Class->IsChildOf(UDisplayClusterBlueprint::StaticClass()));
+	if (!Class || !Class->IsChildOf(UDisplayClusterBlueprint::StaticClass()))
+	{
+		UE_LOGF(DisplayClusterConfiguratorLog, Error, "Cannot create an nDisplay config of class '%ls': this factory creates %ls assets.",
+			*GetNameSafe(Class), *UDisplayClusterBlueprint::StaticClass()->GetName());
+		return nullptr;
+	}
 
 	if (!ParentClass || !FKismetEditorUtilities::CanCreateBlueprintOfClass(ParentClass) || !ParentClass->IsChildOf(ADisplayClusterRootActor::StaticClass()))
 	{
@@ -148,6 +155,22 @@ UObject* UDisplayClusterConfiguratorFactory::FactoryCreateFile(UClass* InClass, 
 	
 	UDisplayClusterBlueprint* NewBlueprint = EditorSubsystem->ImportAsset(InParent, InName, InFilename);
 	return NewBlueprint;
+}
+
+UObject* UDisplayClusterConfiguratorFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName, EObjectFlags InFlags, const FString& Filename, const TCHAR* Parms, bool& OutCanceled)
+{
+	// bCreateNew is for the New Asset menu. UFactory::ImportObject() would take it to mean the import creates an empty
+	// asset, so clear it while a file is imported to make the import read the file through FactoryCreateFile().
+	const bool bWasCreateNew = bCreateNew;
+	if (!Filename.IsEmpty())
+	{
+		bCreateNew = false;
+	}
+
+	UObject* Result = Super::ImportObject(InClass, InOuter, InName, InFlags, Filename, Parms, OutCanceled);
+
+	bCreateNew = bWasCreateNew;
+	return Result;
 }
 
 FString UDisplayClusterConfiguratorFactory::GetDefaultNewAssetName() const
@@ -233,6 +256,9 @@ UDisplayClusterConfiguratorReimportFactory::UDisplayClusterConfiguratorReimportF
 	SupportedClass = UDisplayClusterBlueprint::StaticClass();
 
 	bCreateNew = false;
+
+	// UDisplayClusterConfiguratorFactory owns file imports; this class only handles reimports.
+	ImportPriority = DefaultImportPriority - 1;
 }
 
 bool UDisplayClusterConfiguratorReimportFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilenames)

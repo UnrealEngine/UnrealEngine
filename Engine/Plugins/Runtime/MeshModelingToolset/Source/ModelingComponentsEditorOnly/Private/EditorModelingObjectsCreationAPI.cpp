@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorModelingObjectsCreationAPI.h"
 #include "InteractiveToolsContext.h"
@@ -171,12 +172,19 @@ FCreateMeshObjectResult UEditorModelingObjectsCreationAPI::CreateVolume(FCreateM
 		VolumeClass = CreateMeshParams.TypeHintClass;
 	}
 
-	// create new volume actor using factory
-	AVolume* const NewVolumeActor = [VolumeClass, &CreateMeshParams]() -> AVolume*
+	// If the class has a ClassGeneratedBy, we need to reference that to get the correct actor factory
+	UObject* VolumeFactoryAsset = VolumeClass;
+	if (VolumeClass->ClassGeneratedBy)
 	{
-		if (UActorFactory* const VolumeFactory = FActorFactoryAssetProxy::GetFactoryForAssetObject(VolumeClass))
+		VolumeFactoryAsset = VolumeClass->ClassGeneratedBy;
+	}
+
+	// create new volume actor using factory
+	AVolume* const NewVolumeActor = [VolumeFactoryAsset, &CreateMeshParams]() -> AVolume*
+	{
+		if (UActorFactory* const VolumeFactory = FActorFactoryAssetProxy::GetFactoryForAssetObject(VolumeFactoryAsset))
 		{
-			AActor* const Actor = VolumeFactory->CreateActor(VolumeClass, CreateMeshParams.TargetWorld->GetCurrentLevel(), FTransform::Identity);
+			AActor* const Actor = VolumeFactory->CreateActor(VolumeFactoryAsset, CreateMeshParams.TargetWorld->GetCurrentLevel(), FTransform::Identity);
 			FActorLabelUtilities::SetActorLabelUnique(Actor, CreateMeshParams.BaseName);
 			return Cast<AVolume>(Actor);
 		}

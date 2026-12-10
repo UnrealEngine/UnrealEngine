@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	D3D11VertexDeclaration.cpp: D3D vertex declaration RHI implementation.
@@ -52,6 +53,7 @@ struct FD3D11VertexDeclarationKey
 			case VET_UShort4N:		D3DElement.Format = DXGI_FORMAT_R16G16B16A16_UNORM; break;
 			case VET_URGB10A2N:		D3DElement.Format = DXGI_FORMAT_R10G10B10A2_UNORM; break;
 			case VET_UInt:			D3DElement.Format = DXGI_FORMAT_R32_UINT; break;
+			case VET_UInt2:			D3DElement.Format = DXGI_FORMAT_R32G32_UINT; break;
 			default: UE_LOGF(LogD3D11RHI, Fatal, "Unknown RHI vertex element type %u", (uint8)InElements[ElementIndex].Type);
 			};
 			D3DElement.SemanticName = "ATTRIBUTE";

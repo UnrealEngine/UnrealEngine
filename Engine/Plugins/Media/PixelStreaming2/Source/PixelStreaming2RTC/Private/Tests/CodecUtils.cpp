@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CodecUtils.h"
 
@@ -15,7 +16,7 @@ namespace UE::PixelStreaming2
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
 
-		FMockVideoFrameConfig FrameConfig = { 128 /*Width*/, 128 /*Height*/, 255 /*Y*/, 137 /*U*/, 216 /*V*/ };
+		FMockVideoFrameConfig FrameConfig = { 256 /*Width*/, 256 /*Height*/, 80 /*B*/, 160 /*G*/, 80 /*R*/ };
 
 		TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = CreateSignallingServer(StreamerPort, PlayerPort);
 
@@ -24,8 +25,8 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FVideoProducerBase>		 VideoProducer = FVideoProducerBase::Create();
 		Streamer->SetVideoProducer(VideoProducer);
 
-		TSharedPtr<FMockPlayer>	   Player = CreatePlayer();
-		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
+		TSharedPtr<FMockPlayer>		   Player = CreatePlayer();
+		TSharedPtr<FMockVideoConsumer> VideoConsumer = Player->GetVideoConsumer();
 
 		TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
 		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
@@ -44,7 +45,7 @@ namespace UE::PixelStreaming2
 			ADD_LATENT_AUTOMATION_COMMAND(FWaitSeconds(0.033)) // send at 30fps interval
 		}
 
-		ADD_LATENT_AUTOMATION_COMMAND(FWaitForFrameReceived(5.0, VideoSink, FrameConfig))
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForFrameReceived(5.0, VideoConsumer, FrameConfig))
 		ADD_LATENT_AUTOMATION_COMMAND(FCleanupAllPlayers(SignallingServer, Streamer, { Player }))
 	}
 
@@ -60,8 +61,8 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FVideoProducerBase>		 VideoProducer = FVideoProducerBase::Create();
 		Streamer->SetVideoProducer(VideoProducer);
 
-		TSharedPtr<FMockPlayer>	   Player = CreatePlayer();
-		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
+		TSharedPtr<FMockPlayer>		   Player = CreatePlayer();
+		TSharedPtr<FMockVideoConsumer> VideoConsumer = Player->GetVideoConsumer();
 
 		// Note: Important to couple framerate as we are manually passing frames and don't want any cached frames
 		Streamer->SetCoupleFramerate(true);
@@ -76,9 +77,9 @@ namespace UE::PixelStreaming2
 		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, PlayerPort, StreamerName]() { Player->Connect(PlayerPort, StreamerName); }))
 		ADD_LATENT_AUTOMATION_COMMAND(FCheckLambdaOrTimeout(TEXT("check player connected"), [Player]() { return Player->IsConnected(); }, 5.0))
 
-		for (int Res = 2; Res < 512; Res *= 2)
+		for (int Res = 256; Res < 1024; Res *= 2)
 		{
-			FMockVideoFrameConfig FrameConfig = { Res /*Width*/, Res /*Height*/, 255 /*Y*/, 0 /*U*/, 255 /*V*/ };
+			FMockVideoFrameConfig FrameConfig = { Res /*Width*/, Res /*Height*/, 200 /*B*/, 100 /*G*/, 180 /*R*/ };
 
 			// Send 30 frames
 			for (int i = 0; i < 30; i++)
@@ -87,7 +88,7 @@ namespace UE::PixelStreaming2
 				ADD_LATENT_AUTOMATION_COMMAND(FWaitSeconds(0.033)) // send at 30fps interval
 			}
 
-			ADD_LATENT_AUTOMATION_COMMAND(FWaitForFrameReceived(5.0, VideoSink, FrameConfig))
+			ADD_LATENT_AUTOMATION_COMMAND(FWaitForFrameReceived(5.0, VideoConsumer, FrameConfig))
 		}
 
 		ADD_LATENT_AUTOMATION_COMMAND(FCleanupAllPlayers(SignallingServer, Streamer, { Player }));

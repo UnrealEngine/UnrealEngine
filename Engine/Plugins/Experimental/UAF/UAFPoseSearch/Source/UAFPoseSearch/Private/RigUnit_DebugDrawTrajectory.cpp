@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigUnit_DebugDrawTrajectory.h"
 
@@ -26,6 +27,6 @@ FRigUnit_DebugDrawTrajectory_Execute()
 	// into a module component that can be used to access GT data where needed. 
 	UUAFComponent* Component = Cast<UUAFComponent>(ModuleInstance->GetObject());
 
-	UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, Component, LogPoseSearch, ELogVerbosity::Display, DebugThickness, DebugOffset, DisplayVelocity);
+	UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, Component != nullptr ? Component : ModuleInstance->GetObject(), LogPoseSearch, ELogVerbosity::Display, DebugThickness, DebugOffset, DisplayVelocity);
 #endif
 }

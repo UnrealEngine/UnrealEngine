@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sections/ThumbnailSection.h"
 #include "AnimatedRange.h"
@@ -221,7 +222,7 @@ float FThumbnailSection::GetSectionHeight(const UE::Sequencer::FViewDensityInfo&
 	auto* Settings = GetDefault<UMovieSceneUserThumbnailSettings>();
 	if (Settings->bDrawThumbnails)
 	{
-		return GetDefault<UMovieSceneUserThumbnailSettings>()->ThumbnailSize.Y;
+		return Settings->GetClampedThumbnailSize().Y;
 	}
 	else
 	{
@@ -261,6 +262,12 @@ int32 FThumbnailSection::OnPaintSection( FSequencerSectionPainter& InPainter ) c
 
 	const TRange<double> VisibleRange = GetVisibleRange();
 	const TRange<double> GenerationRange = GetTotalRange();
+
+	// Unbounded sections have no thumbnails (the cache does not generate any for an open range), and no size to lay them out over
+	if (!GenerationRange.HasLowerBound() || !GenerationRange.HasUpperBound())
+	{
+		return InPainter.LayerId;
+	}
 
 	const float TimePerPx = GenerationRange.Size<double>() / HeaderGeometry.GetLocalSize().X;
 
@@ -402,8 +409,22 @@ void FThumbnailSection::Tick(const FGeometry& AllottedGeometry, const FGeometry&
 		AllocatedSize.X = FMath::Max(AllocatedSize.X, 1);
 		AllocatedSize.Y = FMath::RoundToInt(Height);
 
-		ThumbnailCache.Update(GetTotalRange(), GetVisibleRange(), AllocatedSize, Settings->ThumbnailSize, Settings->Quality, InCurrentTime);
+		// A stored width of zero or less is passed on as zero so the cache generates nothing, since clamping it up to one pixel would lay out a thumbnail on every pixel
+		const FIntPoint ClampedSize = Settings->GetClampedThumbnailSize();
+		const FIntPoint DesiredSize(Settings->ThumbnailSize.X > 0 ? ClampedSize.X : 0, ClampedSize.Y);
+
+		ThumbnailCache.Update(GetTotalRange(), GetVisibleRange(), AllocatedSize, DesiredSize, Settings->Quality, InCurrentTime);
 	}
+}
+
+bool FThumbnailSection::HasThumbnails() const
+{
+	return true;
+}
+
+void FThumbnailSection::RefreshThumbnails()
+{
+	RedrawThumbnails();
 }
 
 

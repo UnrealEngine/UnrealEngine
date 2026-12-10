@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InputChannel.h"
 
@@ -169,6 +170,7 @@ namespace AJA
 		{
 			AJA_CHECK(VideoBuffer == nullptr);
 			bool bResult = Super::DeviceThread_ConfigureVideo(InCommandList);
+			bFullRangeVPIDWarningLogged = false;
 
 			if (VideoBufferSize > 0)
 			{
@@ -413,6 +415,10 @@ namespace AJA
 									bRunning = false;
 									break;
 								}
+
+								// The video metadata is only filled on success; deliver the audio and ancillary data without the rejected video.
+								VideoData.VideoBuffer = nullptr;
+								VideoData.bIsProgressivePicture = ::IsProgressivePicture(VideoFormat);
 							}
 
 							if (Result == EVerifyFormatResult::FormatChange)
@@ -460,7 +466,8 @@ namespace AJA
 				}
 				else
 				{
-					EVerifyFormatResult Result = VerifyFormat();
+					// No frame to deliver: the RGB 4:4:4 signal is checked when one arrives.
+					EVerifyFormatResult Result = VerifyFormat(false);
 					if (Result == EVerifyFormatResult::Failure)
 					{
 						if (!GetOptions().bAutoDetectFormat && GetOptions().bStopOnTimeout)
@@ -783,6 +790,10 @@ namespace AJA
 								bRunning = false;
 								break;
 							}
+
+							// The video metadata is only filled on success; deliver the audio and ancillary data without the rejected video.
+							VideoData.VideoBuffer = nullptr;
+							VideoData.bIsProgressivePicture = ::IsProgressivePicture(VideoFormat);
 						}
 
 						if (Result == EVerifyFormatResult::FormatChange)
@@ -793,14 +804,13 @@ namespace AJA
 						if (Result == EVerifyFormatResult::Success)
 						{
 							VideoData.VideoFormatIndex = VideoFormat;
-							VideoData.VideoBuffer = VideoBuffer;
 							VideoData.VideoBufferSize = VideoBufferSize;
 							VideoData.Width = FormatDescriptor.GetRasterWidth();
 							VideoData.Height = FormatDescriptor.GetRasterHeight();
 							VideoData.Stride = FormatDescriptor.GetBytesPerRow();
 							VideoData.PixelFormat = Helpers::ConvertFrameBufferFormatToPixelFormat(FormatDescriptor.GetPixelFormat());
 							VideoData.bIsProgressivePicture = ::IsProgressivePicture(VideoFormat);
-							BurnTimecode(Timecode, VideoBuffer);
+							BurnTimecode(Timecode, VideoData.VideoBuffer);
 						}
 					}
 
@@ -834,7 +844,7 @@ namespace AJA
 			}
 		}
 
-		InputChannelThread::EVerifyFormatResult InputChannelThread::VerifyFormat()
+		InputChannelThread::EVerifyFormatResult InputChannelThread::VerifyFormat(bool bCheckRGB444Signal)
 		{
 			static std::string AutoCirculate = "AutoCirculate";
 			static std::string PingPong = "PingPong";
@@ -941,6 +951,31 @@ namespace AJA
 
 					// No format change allowed when not in autodetect mode.
 					return EVerifyFormatResult::Failure;
+				}
+			}
+
+			// The video format matches the one validated when the channel was configured; only the wire content can still change.
+			if (GetOptions().bRGB444Signal && bCheckRGB444Signal)
+			{
+				std::string RGB444FailureReason;
+				bool bVPIDFullRange = false;
+				if (!Helpers::ValidateRGB444InputSignal(GetDevicePtr(), GetOptions().TransportType, Channel, RGB444FailureReason, &bVPIDFullRange))
+				{
+					if (!bRGB444SignalErrorLogged)
+					{
+						UE_LOGF(LogAjaCore, Error, "%s: RGB 4:4:4 signal validation failed for channel %d on device %s. %s\n",
+							ModeName->c_str(), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str(), RGB444FailureReason.c_str());
+						bRGB444SignalErrorLogged = true;
+					}
+					return EVerifyFormatResult::Failure;
+				}
+				bRGB444SignalErrorLogged = false;
+
+				if (bVPIDFullRange && !bFullRangeVPIDWarningLogged)
+				{
+					UE_LOGF(LogAjaCore, Warning, "%s: The RGB 4:4:4 input on channel %d of device %s declares full range in its VPID; it is decoded at SMPTE levels.\n",
+						ModeName->c_str(), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					bFullRangeVPIDWarningLogged = true;
 				}
 			}
 

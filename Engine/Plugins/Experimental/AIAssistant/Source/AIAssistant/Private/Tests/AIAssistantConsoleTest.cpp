@@ -1,12 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Containers/UnrealString.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
+#include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantConsole.h"
+#include "Tests/AIAssistantProjectIdConsoleVar.h"
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantUefnModeConsoleVar.h"
 
@@ -16,7 +21,7 @@ using namespace UE::AIAssistant;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeVariableExists,
-	"AI.Assistant.Console.UefnModeVariableExists",
+	"AIAssistant.Assistant.Console.UefnModeVariableExists",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeVariableExists::RunTest(const FString& UnusedParameters)
@@ -28,7 +33,7 @@ bool FAIAssistantConsoleTestUefnModeVariableExists::RunTest(const FString& Unuse
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnConstruction,
-	"AI.Assistant.Console.UefnModeSubscriptionNotifyOnConstruction",
+	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotifyOnConstruction",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnConstruction::RunTest(
@@ -49,7 +54,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnConstruction::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange,
-	"AI.Assistant.Console.UefnModeSubscriptionNotifyOnChange",
+	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotifyOnChange",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange::RunTest(
@@ -97,7 +102,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange,
-	"AI.Assistant.Console.UefnModeSubscriptionNotNotifiedWithNoChange",
+	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotNotifiedWithNoChange",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange::RunTest(
@@ -134,7 +139,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange::RunTest
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed,
-	"AI.Assistant.Console.UefnModeSubscriptionNotNotifiedWhenUnsubscribed",
+	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotNotifiedWhenUnsubscribed",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed::RunTest(
@@ -171,4 +176,145 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed::Run
 	return true;
 }
 
-#endif
+BEGIN_DEFINE_SPEC(
+	FAIAssistantConsoleProjectId,
+	"AIAssistant.Assistant.Console.ProjectId",
+	AIAssistantTest::Flags)
+	IConsoleVariable* ProjectIdConsoleVariable = nullptr;
+	TUniquePtr<ScopedProjectIdConsoleVariableRestorer> Restorer;
+
+	// Runs Work after the engine tick that delivers batched console variable change
+	// notifications. Work settles the latent test itself, so it can chain another wait.
+	void RunAfterConsoleVariableUpdate(TFunction<void()>&& Work);
+END_DEFINE_SPEC(FAIAssistantConsoleProjectId)
+
+namespace
+{
+	// A distinct value per test. Notification is edge triggered on the console variable's
+	// value, and the restore an earlier test queued may not have been delivered yet, so a
+	// value shared between tests would make them order dependent.
+	const TCHAR* ChangedProjectId = TEXT("2b0a5f1c-3d4e-4a6b-8c9d-0e1f2a3b4c5d");
+	const TCHAR* RepeatedProjectId = TEXT("7f6e5d4c-3b2a-4190-8877-665544332211");
+	const TCHAR* UnsubscribedProjectId = TEXT("9a8b7c6d-5e4f-4302-9110-aabbccddeeff");
+}
+
+void FAIAssistantConsoleProjectId::RunAfterConsoleVariableUpdate(TFunction<void()>&& Work)
+{
+	AddCommand(new FDelayedFunctionLatentCommand(
+		MoveTemp(Work), ConsoleVariableUpdateDelayInSeconds));
+}
+
+void FAIAssistantConsoleProjectId::Define()
+{
+	BeforeEach([this]
+		{
+			ProjectIdConsoleVariable = FindProjectIdConsoleVariable();
+			Restorer = MakeUnique<ScopedProjectIdConsoleVariableRestorer>();
+		});
+
+	AfterEach([this]
+		{
+			Restorer.Reset();
+		});
+
+	It(TEXT("registers a console variable for the host's project id"), [this]
+		{
+			TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable);
+		});
+
+	LatentIt(TEXT("notifies a subscriber when the project id changes"),
+		[this](const FDoneDelegate& Done)
+		{
+			if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+				!ProjectIdConsoleVariable)
+			{
+				Done.Execute();
+				return;
+			}
+
+			const TSharedRef<int32> NotificationCount = MakeShared<int32>(0);
+			const TSharedRef<FProjectIdSubscription> Subscription =
+				MakeShared<FProjectIdSubscription>(
+					[NotificationCount]() -> void { ++(*NotificationCount); });
+
+			ProjectIdConsoleVariable->Set(ChangedProjectId);
+
+			RunAfterConsoleVariableUpdate(
+				[this, Done, NotificationCount, Subscription]
+				{
+					TestEqual(TEXT("NotificationCount"), *NotificationCount, 1);
+					Done.Execute();
+				});
+		});
+
+	// Writing the same value again is not a change, so the guard must suppress the second
+	// notification.
+	LatentIt(TEXT("does not notify a subscriber again when the project id is rewritten unchanged"),
+		[this](const FDoneDelegate& Done)
+		{
+			if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+				!ProjectIdConsoleVariable)
+			{
+				Done.Execute();
+				return;
+			}
+
+			const TSharedRef<int32> NotificationCount = MakeShared<int32>(0);
+			const TSharedRef<FProjectIdSubscription> Subscription =
+				MakeShared<FProjectIdSubscription>(
+					[NotificationCount]() -> void { ++(*NotificationCount); });
+
+			ProjectIdConsoleVariable->Set(RepeatedProjectId);
+
+			// The first write has to reach the sink before the second one is made. Both in
+			// one frame would collapse into a single change and never exercise the guard.
+			RunAfterConsoleVariableUpdate(
+				[this, Done, NotificationCount, Subscription]
+				{
+					if (!TestEqual(
+						TEXT("NotificationCountAfterChange"), *NotificationCount, 1))
+					{
+						Done.Execute();
+						return;
+					}
+
+					ProjectIdConsoleVariable->Set(RepeatedProjectId);
+
+					RunAfterConsoleVariableUpdate(
+						[this, Done, NotificationCount, Subscription]
+						{
+							TestEqual(
+								TEXT("NotificationCountAfterRewrite"), *NotificationCount, 1);
+							Done.Execute();
+						});
+				});
+		});
+
+	LatentIt(TEXT("does not notify a subscriber that has been destroyed"),
+		[this](const FDoneDelegate& Done)
+		{
+			if (!TestNotNull(TEXT("ProjectIdConsoleVariable"), ProjectIdConsoleVariable) ||
+				!ProjectIdConsoleVariable)
+			{
+				Done.Execute();
+				return;
+			}
+
+			const TSharedRef<int32> NotificationCount = MakeShared<int32>(0);
+			{
+				FProjectIdSubscription Subscription(
+					[NotificationCount]() -> void { ++(*NotificationCount); });
+			}
+
+			ProjectIdConsoleVariable->Set(UnsubscribedProjectId);
+
+			RunAfterConsoleVariableUpdate(
+				[this, Done, NotificationCount]
+				{
+					TestEqual(TEXT("NotificationCount"), *NotificationCount, 0);
+					Done.Execute();
+				});
+		});
+}
+
+#endif

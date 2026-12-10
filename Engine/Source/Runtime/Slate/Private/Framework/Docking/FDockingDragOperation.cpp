@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Framework/Docking/FDockingDragOperation.h"
+#include "DockingUtilities.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 
@@ -62,6 +64,13 @@ void FDockingDragOperation::OnDrop( bool bDropWasHandled, const FPointerEvent& M
  */
 void FDockingDragOperation::OnDragged( const FDragDropEvent& DragDropEvent )
 {
+	// Base drag-drop routing clears the cursor override on every drag-leave, so re-assert it each move
+	// to keep the grab cursor visible while the decorator window stays unmapped.
+	if (FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+	{
+		SetCursorOverride(EMouseCursor::GrabHandClosed);
+	}
+
 	const bool bPreviewingTarget = HoveredDockTarget.TargetNode.IsValid();
 	if ( !bPreviewingTarget )
 	{
@@ -250,6 +259,9 @@ FDockingDragOperation::~FDockingDragOperation()
 {
 	if (TabBeingDragged.IsValid())
 	{
+		// An interrupted drag never ran OnDragLeave/OnDrop, so the origin area was never told its tab
+		// left. Mark it now, or the emptied source window survives as a duplicate.
+		TabOwnerAreaOfOrigin->CleanUp(SDockingNode::TabRemoval_DraggedOut);
 		DroppedOntoNothing();
 	}
 }
@@ -308,6 +320,13 @@ FDockingDragOperation::FDockingDragOperation( const TSharedRef<SDockTab>& InTabT
 		CursorDecoratorStackNode->OpenTab(TabBeingDragged.ToSharedRef());
 		TabBeingDragged->SetDraggedOverDockArea(NULL);
 	}
+
+	// Where the decorator window is not mapped (cursor-based tab drag, e.g. Linux), give the drag
+	// visible feedback through the mouse cursor. OnCursorQuery returns this override each move.
+	if (FPlatformApplicationMisc::RequiresCursorBasedTabDrag())
+	{
+		SetCursorOverride(EMouseCursor::GrabHandClosed);
+	}
 }
 
 /** @return The offset into the tab where the user grabbed in Slate Units. */
@@ -346,76 +365,21 @@ void FDockingDragOperation::DroppedOntoNothing()
 
 	const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(PositionToDrop.X, PositionToDrop.Y);
 
-	TSharedPtr<SWindow> NewWindowParent = MyTabManager->GetPrivateApi().GetParentWindow();
-
-	TSharedRef<SWindow> NewWindow = SNew(SWindow)
-#if PLATFORM_MAC && ALPHA_BLENDED_WINDOWS
-		// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
-		// and for multi-view rendering to function properly
-		.SupportsTransparency(EWindowTransparency::PerPixel)
-#endif
-		.Title(FGlobalTabmanager::Get()->GetApplicationTitle())
-		.AutoCenter(EAutoCenter::None)
-		// Divide out scale, it is already factored into position
-		.ScreenPosition(PositionToDrop/DPIScale)
-		// Make room for the title bar; otherwise windows will get progressive smaller whenver you float them.
-		.ClientSize(SWindow::ComputeWindowSizeForContent(CursorDecoratorWindow->GetSizeInScreen()))
-		.CreateTitleBar(false);
-
-	TSharedPtr<SDockingTabStack> NewDockNode;
-
-	TSharedPtr<FTabManager> TabManagerToUse;
-
-	if (TabBeingDragged->GetTabRole() == ETabRole::NomadTab)
+	const TSharedPtr<SWindow> NewWindowParent = MyTabManager->GetPrivateApi().GetParentWindow();
+	// An interrupted drag can reach here before OnDragged ever sized the decorator, which would make a
+	// zero-sized window. Fall back to the size captured at drag start.
+	FVector2D DroppedContentSize = CursorDecoratorWindow->GetSizeInScreen();
+	if (DroppedContentSize.X < 1.0 || DroppedContentSize.Y < 1.0)
 	{
-		TabManagerToUse = FGlobalTabmanager::Get();
-		TabBeingDragged->SetTabManager(TabManagerToUse);
+		DroppedContentSize = LastContentSize;
 	}
-	else
-	{
-		TabManagerToUse = MyTabManager;
-	}
-
-	// Create a new dockarea
-	TSharedRef<SDockingArea> NewDockArea =
-		SNew(SDockingArea, TabManagerToUse.ToSharedRef(), FTabManager::NewPrimaryArea())
-		.ParentWindow(NewWindow)
-		.InitialContent
-		(
-		SAssignNew(NewDockNode, SDockingTabStack, FTabManager::NewStack())
-		);
-
-	if (TabBeingDragged->GetTabRole() == ETabRole::MajorTab || TabBeingDragged->GetTabRole() == ETabRole::NomadTab)
-	{
-		TSharedPtr<SWindow> RootWindow = FGlobalTabmanager::Get()->GetRootWindow();
-		if (RootWindow.IsValid())
-		{
-			// We have a root window, so all MajorTabs are nested under it.
-			FSlateApplication::Get().AddWindowAsNativeChild(NewWindow, RootWindow.ToSharedRef())->SetContent(NewDockArea);
-		}
-		else
-		{
-			// App tabs get put in top-level windows. They show up on the taskbar.
-			FSlateApplication::Get().AddWindow(NewWindow)->SetContent(NewDockArea);
-		}
-	}
-	else
-	{
-		// Other tab types are placed in child windows. Their life is controlled by the top-level windows.
-		// They do not show up on the taskbar.
-
-		if (NewWindowParent.IsValid())
-		{
-			FSlateApplication::Get().AddWindowAsNativeChild(NewWindow, NewWindowParent.ToSharedRef())->SetContent(NewDockArea);
-		}
-		else
-		{
-			FSlateApplication::Get().AddWindow(NewWindow)->SetContent(NewDockArea);
-		}
-	}
-
-	// Do this after the window parenting so that the window title is set correctly
-	NewDockNode->OpenTab(TabBeingDragged.ToSharedRef());
+	const TSharedRef<SWindow> NewWindow = UE::Slate::Private::CreateFloatingWindowForTab(
+		TabBeingDragged.ToSharedRef(),
+		MyTabManager.ToSharedRef(),
+		NewWindowParent,
+		PositionToDrop / DPIScale,
+		SWindow::ComputeWindowSizeForContent(DroppedContentSize)
+	);
 
 	TabOwnerAreaOfOrigin->GetTabManager()->GetPrivateApi().SetCanDoDeferredLayoutSave(true);
 

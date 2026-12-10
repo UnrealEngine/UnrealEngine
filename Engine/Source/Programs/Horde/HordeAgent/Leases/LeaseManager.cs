@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Text;
@@ -47,6 +48,19 @@ namespace HordeAgent.Leases
 		/// List of pool IDs this session is a member of
 		/// </summary>
 		public IReadOnlyList<string> PoolIds { get; private set; } = new List<string>();
+
+		/// <summary>
+		/// Time of the last successful session update (heartbeat) with the server. Reflects actual heartbeat
+		/// progress, so a wedged session can be detected even while a session object still exists.
+		/// </summary>
+		public DateTime? LastUpdateSessionSuccessUtc
+		{
+			get
+			{
+				long ticks = Interlocked.Read(ref _lastUpdateSessionSuccessTicks);
+				return ticks == 0 ? null : new DateTime(ticks, DateTimeKind.Utc);
+			}
+		}
 		
 		/// <summary>
 		/// Whether to terminate session after at least one lease has finished
@@ -83,6 +97,14 @@ namespace HordeAgent.Leases
 		/// Number of times UpdateSession has failed
 		/// </summary>
 		int _updateSessionFailures;
+
+		/// <summary>
+		/// Ticks (UTC) of the last successful UpdateSession with the server, used as a liveness signal.
+		/// Seeded at construction since a LeaseManager only ever exists for a live session, so the value is
+		/// never "missing" while connected.
+		/// All reads and writes must go through <see cref="Interlocked"/> to guarantee atomicity on 32-bit platforms.
+		/// </summary>
+		long _lastUpdateSessionSuccessTicks = DateTime.UtcNow.Ticks;
 
 		/// <summary>
 		/// How long to wait before trying to reacquire a new connection
@@ -306,6 +328,24 @@ namespace HordeAgent.Leases
 				// Get the new the lease states. If a restart is requested and we have no active leases, signal to the server that we're stopping.
 				lock (_lockObject)
 				{
+					// Enforce the wall-clock execution cap. A lease that has run longer than MaxLeaseDuration is a
+					// last-resort sign of a wedged handler (e.g. a job driver that stopped producing output but never
+					// exited); cancel it with a TimedOut reason, which trips the same graceful-then-forced shutdown
+					// path as a server-initiated cancel. Applies to every lease type, not just jobs.
+					TimeSpan maxLeaseDuration = _settings.CurrentValue.MaxLeaseDuration;
+					if (maxLeaseDuration > TimeSpan.Zero)
+					{
+						DateTime now = DateTime.UtcNow;
+						foreach (LeaseHandler activeLease in _activeLeases)
+						{
+							if (!activeLease.IsCancelled && activeLease.StartTimeUtc is DateTime startTime && now - startTime > maxLeaseDuration)
+							{
+								_logger.LogError("Lease {LeaseId} exceeded the maximum execution time of {MaxDuration}; terminating it", activeLease.Id, maxLeaseDuration);
+								activeLease.Cancel(LeaseOutcomeReason.TimedOut);
+							}
+						}
+					}
+
 					foreach (LeaseHandler activeLease in _activeLeases)
 					{
 						updateSessionRequest.Leases.Add(new RpcLease(activeLease.RpcLease));
@@ -344,7 +384,7 @@ namespace HordeAgent.Leases
 				if (workingDiskMetrics != null)
 				{
 					updateSessionRequest.CapabilityOverrides ??= new RpcAgentCapabilities();
-					updateSessionRequest.CapabilityOverrides.Properties.Add($"{KnownPropertyNames.WorkingDiskFreeSpace}={workingDiskMetrics.FreeSpace}");
+					updateSessionRequest.CapabilityOverrides.Properties.Add(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, workingDiskMetrics.FreeSpace));
 				}
 
 				// Complete the wait task if we subsequently stop
@@ -396,14 +436,40 @@ namespace HordeAgent.Leases
 									leaseHandler.Start(_session, _systemMetrics, _tracer, _logger, _leaseLoggerFactory);
 									leaseHandler.Result.ContinueWith((Task<LeaseResult> task) =>
 									{
-										LeaseResult result = task.Result;
-										if (result.SessionResult != null && _sessionResult == null)
+										try
 										{
-											_logger.LogInformation("Lease {LeaseId} is setting session result to {Result}", leaseHandler.Id, result.SessionResult.Outcome);
-											_sessionResult = result.SessionResult;
+											// task.Result rethrows if the lease task faulted. Guard the whole body so a
+											// faulted lease can never skip the _updateLeasesEvent.Set() below - otherwise
+											// the heartbeat loop would stall until its long-poll deadline before noticing
+											// the lease finished.
+											if (task.Status == TaskStatus.RanToCompletion)
+											{
+												LeaseResult result = task.Result;
+												if (result.SessionResult != null)
+												{
+													lock (_lockObject)
+													{
+														if (_sessionResult == null)
+														{
+															_logger.LogInformation("Lease {LeaseId} is setting session result to {Result}", leaseHandler.Id, result.SessionResult.Outcome);
+															_sessionResult = result.SessionResult;
+														}
+													}
+												}
+												// Report the handler's RpcLease, which HandleLeaseAsync has replaced with the terminal
+												// state (State/Outcome/OutcomeReasons/Output/Metrics) - not the stale 'serverLease'
+												// captured at dispatch time, which is still marked Active.
+												OnLeaseFinished?.Invoke(leaseHandler.RpcLease, result);
+											}
+											else
+											{
+												_logger.LogError(task.Exception, "Lease {LeaseId} task did not complete successfully ({Status})", leaseHandler.Id, task.Status);
+											}
 										}
-										OnLeaseFinished?.Invoke(serverLease, task.Result);
-										_updateLeasesEvent.Set();
+										finally
+										{
+											_updateLeasesEvent.Set();
+										}
 									}, TaskScheduler.Default);
 
 									_activeLeases.Add(leaseHandler);
@@ -492,6 +558,7 @@ namespace HordeAgent.Leases
 			{
 				updateSessionResponse = await UpdateSessionInternalAsync(hordeRpc, updateSessionRequest, waitTask);
 				_updateSessionFailures = 0;
+				Interlocked.Exchange(ref _lastUpdateSessionSuccessTicks, DateTime.UtcNow.Ticks);
 			}
 			catch (Exception ex) when (ex is RpcException or HttpRequestException)
 			{

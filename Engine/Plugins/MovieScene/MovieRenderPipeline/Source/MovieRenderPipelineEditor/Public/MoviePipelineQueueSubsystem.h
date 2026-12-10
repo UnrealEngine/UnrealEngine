@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "EditorSubsystem.h"
@@ -36,6 +37,9 @@ public:
 	 * user if they want to discard their changes. If this dialog is rejected, or there was an error loading the queue, returns
 	 * false, else returns true. Note that bPromptOnReplacingDirtyQueue is effectively ignored if the application is in
 	 * "unattended" mode because the dialog is auto-accepted.
+	 *
+	 * Although this is exposed as a pure node in Blueprint, it has side effects: it replaces the contents of the current
+	 * queue, sets its queue origin to QueueToLoad, resets its dirty state, and may show a dialog.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	UE_API bool LoadQueue(UMoviePipelineQueue* QueueToLoad, const bool bPromptOnReplacingDirtyQueue = true);

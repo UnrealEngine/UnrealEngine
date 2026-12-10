@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "NiagaraScalabilityManager.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
@@ -147,11 +148,19 @@ void FNiagaraScalabilityManager::Register(UNiagaraComponent* Component)
 	check(ManagedComponents.Num() == State.Num());
 
 	Component->ScalabilityManagerHandle = ManagedComponents.Add(Component);
-	State.AddDefaulted();
-	
+
+	FNiagaraScalabilityState& NewState = State.AddDefaulted_GetRef();
+	if (WorldMan)
+	{
+		if (UWorld* World = WorldMan->GetWorld())
+		{
+			NewState.LastVisibleTime = static_cast<float>(World->GetTimeSeconds());
+		}
+	}
+
 #if WITH_NIAGARA_DEBUGGER
-	Component->DebugCachedScalabilityState = State.Last();
-#endif	
+	Component->DebugCachedScalabilityState = NewState;
+#endif
 
 	if (HasPendingUpdates())
 	{
@@ -248,11 +257,9 @@ bool FNiagaraScalabilityManager::EvaluateCullState(FComponentIterationContext& C
 
 		const FNiagaraScalabilitySystemData& SysData = GetSystemData(ComponentIndex);
 
-#if DEBUG_SCALABILITY_STATE
 		CompState.bCulledByInstanceCount = false;
 		CompState.bCulledByDistance = false;
 		CompState.bCulledByVisibility = false;
-#endif
 		WorldMan->CalculateScalabilityState(System, Scalability, EffectType, Component, false, Context.WorstGlobalBudgetUse, CompState);
 
 		// components that are not dirty and are culled can be safely skipped because we don't care about their
@@ -711,8 +718,6 @@ void FNiagaraScalabilityManager::InvalidateCachedSystemData()
 	bRefreshCachedSystemData = true;
 }
 
-#if DEBUG_SCALABILITY_STATE
-
 void FNiagaraScalabilityManager::Dump()
 {
 	FString DetailString;
@@ -776,8 +781,6 @@ void FNiagaraScalabilityManager::Dump()
 	UE_LOGF(LogNiagara, Display, "| Details |");
 	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------\n%ls", *DetailString);
 }
-
-#endif
 
 #if WITH_PARTICLE_PERF_CSV_STATS
 

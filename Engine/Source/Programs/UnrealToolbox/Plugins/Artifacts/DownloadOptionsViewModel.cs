@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Text.RegularExpressions;
@@ -200,6 +201,22 @@ namespace UnrealToolbox.Plugins.Artifacts
 					}
 
 					ArtifactDescriptor descriptor = await ArtifactDescriptor.ReadAsync(file, CancellationToken.None);
+
+					Uri? configuredServerUrl = HordeOptions.GetServerUrlFromEnvironmentOrDefault();
+					if (configuredServerUrl == null)
+					{
+						ErrorMessage = "No Horde server is configured. Configure a server before opening artifact files.";
+						return false;
+					}
+
+					if (!HordeOptions.IsSameServer(descriptor.BaseUrl, configuredServerUrl))
+					{
+						string descriptorAuthority = descriptor.BaseUrl.GetLeftPart(UriPartial.Authority);
+						string configuredAuthority = configuredServerUrl.GetLeftPart(UriPartial.Authority);
+						ErrorMessage = $"This artifact file refers to {descriptorAuthority} rather than the configured server {configuredAuthority}. Refusing to open.";
+						return false;
+					}
+
 					Artifact = new ArtifactInfo(null, descriptor.Name, descriptor.Type, null, null, descriptor.Description, descriptor.JobUrl, descriptor.Keys, descriptor.Metadata, descriptor.BaseUrl, descriptor.RefName);
 
 					ErrorMessage = String.Empty;
@@ -216,9 +233,11 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 					using HordeHttpClient httpClient = clientRef.Client.CreateHttpClient();
 
-					if (artifactUrl.Host != httpClient.BaseUrl.Host)
+					if (!HordeOptions.IsSameServer(artifactUrl, httpClient.BaseUrl))
 					{
-						ErrorMessage = $"Given url targets server {artifactUrl.Host} rather than configured server {httpClient.BaseUrl.Host}";
+						string artifactAuthority = artifactUrl.GetLeftPart(UriPartial.Authority);
+						string clientAuthority = httpClient.BaseUrl.GetLeftPart(UriPartial.Authority);
+						ErrorMessage = $"Given url targets server {artifactAuthority} rather than configured server {clientAuthority}";
 						return false;
 					}
 
@@ -262,7 +281,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 			urlTextBox.SelectionStart = text.Length;
 			urlTextBox.SelectionEnd = text.Length;
 
-			ContentDialog dialog = new ContentDialog()
+			FAContentDialog dialog = new FAContentDialog()
 			{
 				Title = "Open URL",
 				Content = urlTextBox,
@@ -270,8 +289,8 @@ namespace UnrealToolbox.Plugins.Artifacts
 				CloseButtonText = "Cancel"
 			};
 
-			ContentDialogResult result = await dialog.ShowAsync(_window);
-			if (result == ContentDialogResult.None || urlTextBox.Text == null)
+			FAContentDialogResult result = await dialog.ShowAsync(_window);
+			if (result == FAContentDialogResult.None || urlTextBox.Text == null)
 			{
 				return false;
 			}

@@ -6,7 +6,8 @@
 _Args=$@
 _switchboardDir=$(dirname "$0")
 _engineDir=$(cd "$_switchboardDir/../../../../.."; pwd)
-_enginePythonDir="$_engineDir/Binaries/ThirdParty/Python3/Linux"
+# The engine's Python at the version PythonVersions.txt selects (python_versions.sh needs bash)
+_enginePythonDir=$(bash -c '. "$1/Source/ThirdParty/Python3/python_versions.sh" && python_versions Linux >/dev/null && printf "%s" "$PYTHON_BIN_DIR"' _ "$_engineDir")
 _defaultVenvDir="$_engineDir/Extras/ThirdPartyNotUE/SwitchboardThirdParty/Python"
 
 if [ $# -lt 1 ] || [ $1 == "--defaultenv" ]; then

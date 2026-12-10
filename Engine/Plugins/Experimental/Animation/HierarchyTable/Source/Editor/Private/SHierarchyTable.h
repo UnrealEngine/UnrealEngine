@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "Widgets/Views/STreeView.h"
 #include "EditorUndoClient.h"
 
+struct IHierarchyTableColumn;
 class ITableRow;
 class SHierarchyTableRow;
 class UHierarchyTable;
@@ -20,6 +22,8 @@ public:
 	friend SHierarchyTableRow;
 
 	SLATE_BEGIN_ARGS(SHierarchyTable) {}
+		// Replaces the columns registered for the table's element type, when not empty.
+		SLATE_ARGUMENT(TArray<TSharedPtr<IHierarchyTableColumn>>, Columns)
 	SLATE_END_ARGS()
 
 	struct FColumns
@@ -79,6 +83,8 @@ private:
 	TObjectPtr<UHierarchyTable> HierarchyTable;
 
 	TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler;
+
+	TArray<TSharedPtr<IHierarchyTableColumn>> Columns;
 
 	FGuid TableHierarchyGuid;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,6 +17,8 @@ class IAnimBlueprintNodeCopyTermDefaultsContext;
 class IAnimBlueprintGeneratedClassCompiledData;
 class UBlendSpaceGraph;
 class UAnimationBlendSpaceSampleGraph;
+enum class EBlendSpaceNotifyType : uint8;
+struct FBlendSpaceNotifyPayload;
 
 UCLASS(MinimalAPI, Abstract)
 class UAnimGraphNode_BlendSpaceGraphBase : public UAnimGraphNode_Base
@@ -48,6 +51,9 @@ public:
 
 	// UEdGraphNode interface
 	UE_API virtual void PostPlacedNewNode() override;
+
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditUndo() override;
 
 	// @return the sync group name assigned to this node
 	UE_API FName GetSyncGroupName() const;
@@ -116,6 +122,10 @@ protected:
 
 	// Helper function for AddGraph/ReplaceGraph - builds the new graph but doesn't add it to Graphs array.
 	UE_API UAnimationBlendSpaceSampleGraph* AddGraphInternal(FName InSampleName, UAnimSequence* InSequence);
+
+private:
+	void BindToBlendSpace();
+	void HandleBlendSpaceModified(UBlendSpace* InBlendSpace, EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload);
 };
 
 #undef UE_API

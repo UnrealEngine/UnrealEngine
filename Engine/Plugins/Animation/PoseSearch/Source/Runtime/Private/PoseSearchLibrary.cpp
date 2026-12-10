@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PoseSearch/PoseSearchLibrary.h"
 
@@ -177,7 +178,9 @@ namespace UE::PoseSearch
 					{
 						if (AssetIndexesToSearchForDatabase.Find(DatabaseAnimationAssetIndex))
 						{
-							check(DatabaseAnimationAssetIndex < Database->GetNumAnimationAssets());
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
+							check(DatabaseAnimationAssetIndex < Database->GetCachedNumAnimationAssets());
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							IntersectedAssetIndexesToSearchForDatabase.Add(DatabaseAnimationAssetIndex);
 						}
 					}
@@ -263,7 +266,9 @@ namespace UE::PoseSearch
 #endif // WITH_EDITOR
 			{
 				FStackAssetIndexes& AssetIndexesToSearch = AssetIndexesToSearchPerDatabase.FindOrAdd(Database);
-				const int32 NumAnimationAssets = Database->GetNumAnimationAssets();
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				const int32 NumAnimationAssets = Database->GetCachedNumAnimationAssets();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				AssetIndexesToSearch.Reserve(NumAnimationAssets);
 				for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < NumAnimationAssets; ++AnimationAssetIndex)
 				{
@@ -527,7 +532,7 @@ namespace UE::PoseSearch
 void FMotionMatchingState::Reset()
 {
 	SearchResult = FPoseSearchBlueprintResult();
-	// Set the elapsed time to INFINITY to trigger a search right away
+	// Set the elapsed time to infinity to trigger a search right away
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
 }
 
@@ -623,19 +628,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < AnimContextsNum; ++AnimInstanceIndex)
 	{
 		const UObject* AnimContext = GetAnimContext(SearchContext.GetContexts()[AnimInstanceIndex]);
-		const UObject* SkeletalMeshComponent = nullptr;
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-		{
-			SkeletalMeshComponent = AnimInstance->GetOuter();
-		}
-		else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
-		{
-			const AActor* Actor = ActorComponent->GetOwner();
-			check(Actor);
-				
-			SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
-		}
-
+		const UObject* SkeletalMeshComponent = GetContextSkeletalMeshComponent(AnimContext, false, false);
 		if (!SkeletalMeshComponent || CANNOT_TRACE_OBJECT(SkeletalMeshComponent))
 		{
 			return;
@@ -681,21 +674,31 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		});
 
 	TArray<uint64, TInlineAllocator<64>> DatabaseIds;
-	int32 DbEntryIdx = 0;
 
-	TraceState.DatabaseEntries.SetNum(SearchContext.GetBestPoseCandidatesMap().Num());
+	TraceState.DatabaseEntries.Reserve(SearchContext.GetBestPoseCandidatesMap().Num());
 	for (TPair<const UPoseSearchDatabase*, FSearchContext::FBestPoseCandidates> DatabaseBestPoseCandidates : SearchContext.GetBestPoseCandidatesMap())
 	{
 		const UPoseSearchDatabase* Database = DatabaseBestPoseCandidates.Key;
 		check(Database);
 
-		FTraceMotionMatchingStateDatabaseEntry& DbEntry = TraceState.DatabaseEntries[DbEntryIdx];
+		// the requested databases are part of SearchId, which tells the nodes of one anim instance apart in the rewind debugger, so the database
+		// is hashed even when its entry is skipped below
+		TRACE_OBJECT(Database);
+		const uint64 DatabaseId = FObjectTrace::GetObjectId(Database);
+		DatabaseIds.Add(DatabaseId);
+
+		// a throttled frame tracks every requested database without searching it, so a database that UPoseSearchDatabase::Search rejected
+		// for using roles not registered in the SearchContext can be tracked too: building its query would hit the same unchecked role lookup
+		if (!SearchContext.AreSchemaRolesRegistered(Database->Schema))
+		{
+			continue;
+		}
+
+		FTraceMotionMatchingStateDatabaseEntry& DbEntry = TraceState.DatabaseEntries.AddDefaulted_GetRef();
+		DbEntry.DatabaseId = DatabaseId;
 
 		// if throttling is on, the continuing pose can be valid, but no actual search occurred, so the query will not be cached, and we need to build it
 		DbEntry.QueryVector = SearchContext.GetOrBuildQuery(Database->Schema);
-		TRACE_OBJECT(Database);
-		DbEntry.DatabaseId = FObjectTrace::GetObjectId(Database);
-		DatabaseIds.Add(DbEntry.DatabaseId);
 
 		DatabaseBestPoseCandidates.Value.IterateOverBestPoseCandidates([&DbEntry](const FSearchContext::FPoseCandidate& PoseCandidate)
 			{
@@ -707,8 +710,6 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				DbEntry.PoseEntries.Add(PoseEntry);
 				return false;
 			});
-
-		++DbEntryIdx;
 	}
 
 	// @todo: reenable this code if needed
@@ -756,7 +757,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				
 				const FTransform SimDelta = CurrRoot.GetRelativeTransform(PrevRoot);
 				TraceState.SimLinearVelocity += SimDelta.GetTranslation().Size() / (DeltaTime * NumRoles);
-				TraceState.SimAngularVelocity += FMath::RadiansToDegrees(SimDelta.GetRotation().GetAngle()) / (DeltaTime * NumRoles);
+				TraceState.SimAngularVelocity += FMath::RadiansToDegrees(SimDelta.GetRotation().GetShortestArcWith(FQuat::Identity).GetAngle()) / (DeltaTime * NumRoles);
 			}
 		}
 		
@@ -765,8 +766,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		if (SearchIndexAsset && CurrentResultDatabase)
 		{
 			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
-			check(DatabaseAsset);
-			if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()))
+			if (UAnimationAsset* AnimationAsset = DatabaseAsset ? Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()) : nullptr)
 			{
 				// Simulate the time step to get accurate root motion prediction for this frame.
 				FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity,FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
@@ -776,13 +776,13 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				const FTransform CurrRoot = Sampler.ExtractRootTransform(AssetTime + TimeStep);
 				const FTransform RootMotionTransformDelta = PrevRoot.GetRelativeTransform(CurrRoot);
 				TraceState.AnimLinearVelocity = RootMotionTransformDelta.GetTranslation().Size() / DeltaTime;
-				TraceState.AnimAngularVelocity = FMath::RadiansToDegrees(RootMotionTransformDelta.GetRotation().GetAngle()) / DeltaTime;
+				TraceState.AnimAngularVelocity = FMath::RadiansToDegrees(RootMotionTransformDelta.GetRotation().GetShortestArcWith(FQuat::Identity).GetAngle()) / DeltaTime;
 
 				// Need another root motion extraction for non-playrate version in case acceleration isn't the same.
 				const FTransform CurrRootNoTimescale = Sampler.ExtractRootTransform(AssetTime + DeltaTime);
 				const FTransform RootMotionTransformDeltaNoTimescale = PrevRoot.GetRelativeTransform(CurrRootNoTimescale);
 				TraceState.AnimLinearVelocityNoTimescale = RootMotionTransformDeltaNoTimescale.GetTranslation().Size() / DeltaTime;
-				TraceState.AnimAngularVelocityNoTimescale = FMath::RadiansToDegrees(RootMotionTransformDeltaNoTimescale.GetRotation().GetAngle()) / DeltaTime;
+				TraceState.AnimAngularVelocityNoTimescale = FMath::RadiansToDegrees(RootMotionTransformDeltaNoTimescale.GetRotation().GetShortestArcWith(FQuat::Identity).GetAngle()) / DeltaTime;
 			}
 		}
 		TraceState.Playrate = WantedPlayRate;
@@ -874,14 +874,18 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 		// Evaluate continuing pose
 		if (bSearchContinuingPose)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			CurrentResultDatabase->SearchContinuingPose(SearchContext, SearchResults);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		for (const TObjectPtr<const UPoseSearchDatabase>& Database : Databases)
 		{
 			if (Database)
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Database->Search(SearchContext, SearchResults);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
@@ -1041,6 +1045,7 @@ void UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh(UAnimInstance* AnimIn
 	TArray<FName> CollectedCurves;
 	
 	const USkeletalMeshComponent* SkeletalMeshComponent = AnimInstance->GetSkelMeshComponent();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSKMCComponentSpacePoseProvider ComponentSpacePoseProvider(SkeletalMeshComponent);
 	if (ComponentSpacePoseProvider.GetSkeletonAsset())
 	{
@@ -1067,6 +1072,7 @@ void UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh(UAnimInstance* AnimIn
 		// restoring previous SamplingInterval
 		PoseHistory->SetSamplingInterval(SamplingInterval);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1171,7 +1177,9 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 {
 	using namespace UE::PoseSearch;
 	FSearchResults_Single SearchResults;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future, EventToSearch, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return SearchResults.GetBestResult();
 }
 
@@ -1193,7 +1201,9 @@ void UPoseSearchLibrary::MotionMatch(
 		Contexts[i].AddObjectParam(const_cast<UObject*>(AnimContexts[i]));
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(Contexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future, EventToSearch, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1214,7 +1224,9 @@ void UPoseSearchLibrary::MotionMatch(
 		Contexts[i].AddObjectParam(const_cast<UObject*>(AnimContexts[i]));
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(Contexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, DesiredPermutationTimeOffset, EventToSearch, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1285,7 +1297,9 @@ void UPoseSearchLibrary::MotionMatch(
 		}
 	}		
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(Contexts, Roles, InternalPoseHistories, AssetsToSearch, ContinuingProperties, FutureIntervalTime, EventToSearch, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1306,7 +1320,9 @@ void UPoseSearchLibrary::MotionMatch(
 		SearchContext.AddRole(Roles[RoleIndex], &Contexts[RoleIndex], PoseHistories[RoleIndex]);
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1369,7 +1385,9 @@ void UPoseSearchLibrary::MotionMatch(
 				if (!bForceInterrupt)
 				{
 					SearchContext.UpdateContinuingPoseSearchResult(DatabaseContinuingPoseSearchResult, SchemaContinuingPoseSearchResult);
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					Database->SearchContinuingPose(SearchContext, SearchResults);
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
@@ -1395,7 +1413,9 @@ void UPoseSearchLibrary::MotionMatch(
 		// SearchContext to be able to create a query for Database using the continuing pose data.
 		SearchContext.UpdateContinuingPoseSearchResult(CachedContinuingPoseSearchResults.FindOrDefault(Database), CachedContinuingPoseSearchResults.FindOrDefault(Database->Schema));
 		
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Database->Search(SearchContext, SearchResults);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/SRigVMGraphNodeComment.h"
 #include "EdGraphNode_Comment.h"
@@ -136,6 +137,16 @@ void SRigVMGraphNodeComment::Tick(const FGeometry& AllottedGeometry, const doubl
 						}
 					}
 				}
+			}
+		}
+
+		if (!bUserIsDragging)
+		{
+			const FVector2f NodeSize = CommentNode->GetSize();
+			if (UserSize != NodeSize)
+			{
+				UserSize = NodeSize;
+				Invalidate(EInvalidateWidgetReason::Prepass);
 			}
 		}
 	}

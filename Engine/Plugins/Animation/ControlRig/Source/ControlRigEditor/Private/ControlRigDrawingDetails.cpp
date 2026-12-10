@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigDrawingDetails.h"
+#include "ControlRigEditorAsset.h"
+#include "RigVMRuntimeAsset.h"
 #include "Widgets/SWidget.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
@@ -43,9 +46,27 @@ void FControlRigDrawContainerDetails::CustomizeHeader(TSharedRef<IPropertyHandle
 
 	for (UObject* Object : Objects)
 	{
-		if (Object->IsA<UControlRigBlueprint>())
+		if (!IsValid(Object))
 		{
-			BlueprintBeingCustomized = Cast<UControlRigBlueprint>(Object);
+			continue;
+		}
+
+		// legacy rigs customize the draw container on the blueprint itself
+		if (Object->Implements<UControlRigEditorAssetInterface>())
+		{
+			BlueprintBeingCustomized = Object;
+			break;
+		}
+
+		// blueprint independent rigs store the draw container on the runtime asset
+		if (IRigVMRuntimeAssetInterface* RuntimeAsset = Cast<IRigVMRuntimeAssetInterface>(Object))
+		{
+			UObject* EditorAsset = RuntimeAsset->GetEditorOnlyData();
+			if (EditorAsset && EditorAsset->Implements<UControlRigEditorAssetInterface>())
+			{
+				BlueprintBeingCustomized = EditorAsset;
+				break;
+			}
 		}
 	}
 }

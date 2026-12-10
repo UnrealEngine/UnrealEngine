@@ -2025,6 +2025,10 @@ namespace PerfSummaries
 					column.isSortByColumn = true;
 				}
 			}
+
+			// Ensure SortBy columns are first
+			newTable.columns = newTable.columns.OrderBy(c => !c.isSortByColumn).ToList();
+
 			return newTable;
 		}
 
@@ -2296,14 +2300,13 @@ namespace PerfSummaries
 			if (bScrollableTable)
 			{
 				stickyColumnCount = 1;
-				if (isCollated && !bTranspose)
+				if (!bTranspose)
 				{
 					for (int i = 0; i < columns.Count; i++)
 					{
-						if (columns[i].isCountColumn)
+						if (columns[i].isSortByColumn || columns[i].isCountColumn)
 						{
-							stickyColumnCount = i + 1;
-							break;
+							stickyColumnCount = i+1;
 						}
 					}
 				}

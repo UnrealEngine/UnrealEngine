@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -14,8 +15,7 @@ using EpicGames.BuildGraph.Expressions;
 using EpicGames.Core;
 using EpicGames.MCP.Automation;
 using Microsoft.Extensions.Logging;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool;
 
@@ -1145,15 +1145,15 @@ namespace AutomationTool
 
 			// Read the manifests for all the input storage blocks
 			Dictionary<TempStorageBlockRef, TempStorageBlockManifest> inputManifests = new Dictionary<TempStorageBlockRef, TempStorageBlockManifest>();
-			using (IScope scope = GlobalTracer.Instance.BuildSpan("TempStorage").WithTag("resource", "read").StartActive())
+			using (TelemetrySpan scope = GlobalTracer.StartActiveSpan("TempStorage").SetAttribute("resource", "read"))
 			{
-				scope.Span.SetTag("blocks", inputStorageBlocks.Count);
+				scope.SetAttribute("blocks", inputStorageBlocks.Count);
 				foreach (TempStorageBlockRef inputStorageBlock in inputStorageBlocks)
 				{
 					TempStorageBlockManifest manifest = storage.Retrieve(inputStorageBlock.NodeName, inputStorageBlock.OutputName, ignoreModifiedFilter);
 					inputManifests[inputStorageBlock] = manifest;
 				}
-				scope.Span.SetTag("size", inputManifests.Sum(x => x.Value.GetTotalSize()));
+				scope.SetAttribute("size", inputManifests.Sum(x => x.Value.GetTotalSize()));
 			}
 
 			// Read all the input storage blocks, keeping track of which block each file came from
@@ -1303,7 +1303,7 @@ namespace AutomationTool
 			}
 
 			// Write all the storage blocks, and update the mapping from file to storage block
-			using (GlobalTracer.Instance.BuildSpan("TempStorage").WithTag("resource", "Write").StartActive())
+			using (GlobalTracer.StartActiveSpan("TempStorage").SetAttribute("resource", "Write"))
 			{
 				Dictionary<FileReference, TempStorageBlockRef> outputFileToStorageBlock = new Dictionary<FileReference, TempStorageBlockRef>();
 				foreach (KeyValuePair<string, HashSet<FileReference>> pair in outputStorageBlockToFiles)

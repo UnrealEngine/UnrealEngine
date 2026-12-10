@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SLevelViewport.h"
 #include "Materials/MaterialInterface.h"
@@ -38,6 +39,7 @@
 #include "Camera/CameraComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "LevelEditorViewport.h"
+#include "CameraSpaceNudge.h"
 #include "UnrealEdMisc.h"
 #include "UnrealEdGlobals.h"
 #include "LevelEditor.h"
@@ -1191,15 +1193,20 @@ bool SLevelViewport::HandlePlaceDraggedObjects(const FGeometry& MyGeometry, cons
 			bDropSuccessful = true;
 		}
 
-		// Give the editor focus (quick Undo/Redo support after a drag drop operation)
-		if(ParentLevelEditor.IsValid())
+		// Only on the committed drop, never the preview: taking focus mid-drag dismisses the menu the
+		// drag started in, which on Linux ends the drag early and drops in the wrong place.
+		if (!bCreateDropPreview)
 		{
-			FGlobalTabmanager::Get()->DrawAttentionToTabManager(ParentLevelEditor.Pin()->GetTabManager().ToSharedRef());
-		}
+			// Give the editor focus (quick Undo/Redo support after a drag drop operation)
+			if(ParentLevelEditor.IsValid())
+			{
+				FGlobalTabmanager::Get()->DrawAttentionToTabManager(ParentLevelEditor.Pin()->GetTabManager().ToSharedRef());
+			}
 
-		if(bDropSuccessful)
-		{
-			SetKeyboardFocusToThisViewport();
+			if(bDropSuccessful)
+			{
+				SetKeyboardFocusToThisViewport();
+			}
 		}
 
 		return bDropSuccessful;
@@ -1543,7 +1550,9 @@ void SLevelViewport::OnApplyMaterialToViewportTarget()
 		{
 			// Drop the object, but ensure we're only affecting the target actor, not whatever may be in the current selection
 			TArray< AActor* > TemporaryActors;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			LevelViewportClient->DropObjectsAtCoordinates(CachedOnDropLocalMousePos.X,CachedOnDropLocalMousePos.Y, DroppedObjects, TemporaryActors, true);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }
@@ -1621,6 +1630,11 @@ void SLevelViewport::BindCommands()
 	BindPIECommands(*PIECommands);
 }
 	
+void SLevelViewport::OnNudgeCameraSpace( ECameraSpaceNudgeDirection Direction )
+{
+	GetLevelViewportClient().ApplyCameraSpaceNudge( Direction );
+}
+
 void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 {
 	const FLevelViewportCommands& ViewportActions = FLevelViewportCommands::Get();
@@ -1814,6 +1828,36 @@ void SLevelViewport::BindViewCommands( FUICommandList& OutCommandList )
 		ViewportActions.PilotSelectedActor,
 		FExecuteAction::CreateSP( this, &SLevelViewport::OnActorLockSelected ),
 		FCanExecuteAction::CreateSP( this, &SLevelViewport::CanExecuteActorLockSelected )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceUp,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Up )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceDown,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Down )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceLeft,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Left )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceRight,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Right )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceForward,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Forward )
+		);
+
+	OutCommandList.MapAction(
+		ViewportActions.NudgeCameraSpaceBackward,
+		FExecuteAction::CreateSP( this, &SLevelViewport::OnNudgeCameraSpace, ECameraSpaceNudgeDirection::Backward )
 		);
 
 	if (TSharedPtr<FLevelViewportLayout> LayoutPinned = ParentLayout.Pin())
@@ -3391,14 +3435,22 @@ void SLevelViewport::OnActorUnlock()
 			LevelViewportClient->ViewFOV = LevelViewportClient->FOVAngle;
 		}
 
+		// Read the pre-piloting view before SetActorLock(nullptr) clears the cache. The cache
+		// is populated by FLevelEditorViewportClient::SetActorLock for any caller (Level Editor
+		// pilot, Sequencer, ...) on the no-lock to lock transition; when it isn't set we leave
+		// the camera at the current piloted view
+		const TOptional<FViewportCameraTransform> PrePilotView = LevelViewportClient->GetCachedPrePilotCameraTransform();
+
 		LevelViewportClient->SetActorLock(nullptr);
 
 		// remove roll and pitch from camera when unbinding from actors
 		GEditor->RemovePerspectiveViewRotation(true, true, false);
 
-		// Move perspective camera back to pre-piloting transform
-		LevelViewportClient->SetViewLocation(CachedPerspectiveCameraTransform.GetLocation());
-		LevelViewportClient->SetViewRotation(CachedPerspectiveCameraTransform.GetRotation());
+		if (PrePilotView.IsSet())
+		{
+			LevelViewportClient->SetViewLocation(PrePilotView->GetLocation());
+			LevelViewportClient->SetViewRotation(PrePilotView->GetRotation());
+		}
 		Invalidate();
 
 		// If we had a camera actor locked, and it was selected, then we should re-show the inset preview
@@ -5551,11 +5603,11 @@ void SLevelViewport::LockActorInternal(AActor* NewActorToLock)
 {
 	if (NewActorToLock != nullptr)
 	{
+		// SetActorLock captures the pre-piloting view on the no-lock to lock transition;
+		// the eject path reads it back through GetCachedPrePilotCameraTransform.
 		LevelViewportClient->SetActorLock(NewActorToLock);
 		if (LevelViewportClient->IsPerspective() && LevelViewportClient->GetActiveActorLock().IsValid())
 		{
-			// Store perspective camera transform before piloting
-			CachedPerspectiveCameraTransform = LevelViewportClient->GetViewTransform();
 			LevelViewportClient->MoveCameraToLockedActor();
 		}
 	}

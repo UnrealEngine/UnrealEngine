@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	StrandHairVertexFactory.cpp: Strand hair vertex factory implementation
@@ -208,15 +209,8 @@ bool THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ShouldCompilePermuta
 template<bool bSupportLinearSweptSpheres>
 void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
-	bool bUseGPUSceneAndPrimitiveIdStream = false;
-#if VF_STRANDS_SUPPORT_GPU_SCENE
-	bUseGPUSceneAndPrimitiveIdStream = 
-		Parameters.VertexFactoryType->SupportsPrimitiveIdStream() 
-		&& UseGPUScene(Parameters.Platform)
-		// TODO: support GPUScene on mobile
-		&& !IsMobilePlatform(Parameters.Platform);
-#endif
-	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bUseGPUSceneAndPrimitiveIdStream);
+	const bool bSupportsPrimitiveSceneData = Parameters.VertexFactoryType->SupportsGPUScene(GetMaxSupportedFeatureLevel(Parameters.Platform));
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveSceneData);
 	OutEnvironment.SetDefine(TEXT("HAIR_STRAND_MESH_FACTORY"), 1);
 
 	if constexpr (bSupportLinearSweptSpheres)
@@ -242,9 +236,7 @@ template<bool bSupportLinearSweptSpheres>
 void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
 #if VF_STRANDS_SUPPORT_GPU_SCENE
-	if (Type->SupportsPrimitiveIdStream()
-		&& UseGPUScene(Platform) 
-		&& !IsMobilePlatform(Platform) // On mobile VS may use PrimtiveUB while GPUScene is enabled
+	if (Type->SupportsGPUScene(GetMaxSupportedFeatureLevel(Platform))
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
 		OutErrors.AddUnique(*FString::Printf(TEXT("Shader attempted to bind the Primitive uniform buffer even though Vertex Factory %s computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(PrimitiveId).Member instead of Primitive.Member."), Type->GetName()));
@@ -292,7 +284,7 @@ void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::InitResources(FRHICo
 
 	FVertexDeclarationElementList Elements;
 #if VF_STRANDS_SUPPORT_GPU_SCENE
-	if (AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 0xff))
+	if (AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13))
 	{
 		bNeedsDeclaration = true;
 	}
@@ -308,14 +300,6 @@ void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::InitResources(FRHICo
 	// create the buffer
 	FHairStrandsVertexFactoryUniformShaderParameters Parameters = Data.Instance->GetHairStandsUniformShaderParameters(EGroomViewMode::None);
 	Data.Instance->Strands.UniformBuffer = FHairStrandsUniformBuffer::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame);
-}
-
-template<bool bSupportLinearSweptSpheres>
-void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
-{
-#if VF_STRANDS_SUPPORT_GPU_SCENE
-	Elements.Add(FVertexElement(0, 0, VET_UInt, 13, sizeof(uint32), true));
-#endif
 }
 
 template<bool bSupportLinearSweptSpheres>
@@ -356,12 +340,24 @@ void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::ReleaseRHI()
 template class THairStrandsVertexFactory<true>;
 template class THairStrandsVertexFactory<false>;
 
+template<bool bSupportLinearSweptSpheres>
+void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements)
+{
+#if VF_STRANDS_SUPPORT_GPU_SCENE
+	if (StaticType.SupportsGPUScene(GMaxRHIFeatureLevel)
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	{
+		Elements.Add(FVertexElement(0, 0, VET_UInt, 13, sizeof(uint32), true));
+	}
+#endif
+}
+
 IMPLEMENT_TEMPLATE_VERTEX_FACTORY_TYPE(template<>, FHairStrandsVertexFactory, "/Engine/Private/HairStrands/HairStrandsVertexFactory.ush",
 	EVertexFactoryFlags::UsedWithMaterials
 	| EVertexFactoryFlags::SupportsDynamicLighting
 	| EVertexFactoryFlags::SupportsPrecisePrevWorldPos
 	| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
-	| (VF_STRANDS_SUPPORT_GPU_SCENE ? EVertexFactoryFlags::SupportsPrimitiveIdStream : EVertexFactoryFlags::None)
+	| (VF_STRANDS_SUPPORT_GPU_SCENE ? EVertexFactoryFlags::SupportsGPUSceneNonMobile : EVertexFactoryFlags::None) /* TODO: support GPUScene on mobile */
 	| EVertexFactoryFlags::SupportsRayTracing
 	| (VF_STRANDS_PROCEDURAL_INTERSECTOR ? EVertexFactoryFlags::SupportsRayTracingProceduralPrimitive : EVertexFactoryFlags::None)
 	| EVertexFactoryFlags::SupportsManualVertexFetch
@@ -373,7 +369,7 @@ IMPLEMENT_TEMPLATE_VERTEX_FACTORY_TYPE(template<>, FLinearSweptSpheresHairStrand
 	| EVertexFactoryFlags::SupportsDynamicLighting
 	| EVertexFactoryFlags::SupportsPrecisePrevWorldPos
 	| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
-	| (VF_STRANDS_SUPPORT_GPU_SCENE ? EVertexFactoryFlags::SupportsPrimitiveIdStream : EVertexFactoryFlags::None)
+	| (VF_STRANDS_SUPPORT_GPU_SCENE ? EVertexFactoryFlags::SupportsGPUSceneNonMobile : EVertexFactoryFlags::None) /* TODO: support GPUScene on mobile */
 	| EVertexFactoryFlags::SupportsRayTracing
 	| EVertexFactoryFlags::SupportsManualVertexFetch
 	| EVertexFactoryFlags::SupportsPSOPrecaching

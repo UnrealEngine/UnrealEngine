@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "AudioMixerSource.h"
 
 #include "Audio/AudioTimingLog.h"
@@ -8,6 +9,7 @@
 #include "ActiveSound.h"
 #include "AudioMixerSourceBuffer.h"
 #include "AudioMixerDevice.h"
+#include "AudioMixerSourceDecode.h"
 #include "AudioMixerSourceVoice.h"
 #include "AudioMixerTrace.h"
 #include "ContentStreaming.h"
@@ -984,9 +986,12 @@ namespace Audio
 		BufferInitArgs.bIsSeeking = bIsSeeking;
 		BufferInitArgs.bIsPreviewSound = bActiveSoundIsPreviewSound;
 		BufferInitArgs.StartTime = InWaveInstance->StartTime;
+		BufferInitArgs.bForceSyncDecode = ShouldForceSyncDecode(*AudioDevice);
+		BufferInitArgs.bBlockForChunkLoads = ShouldBlockForChunkLoads(*AudioDevice);
+		BufferInitArgs.RenderMode = AudioDevice->GetRenderMode();
 
 		MixerSourceBuffer = FMixerSourceBuffer::Create(BufferInitArgs, MoveTemp(DefaultParameters));
-		
+
 		if (!MixerSourceBuffer.IsValid())
 		{
 			FreeResources();
@@ -1059,8 +1064,9 @@ namespace Audio
 							ICompressedAudioInfo* Decoder = MixerBuffer->GetDecompressionState(false);
 							MixerSourceBuffer->ReadMoreRealtimeData(Decoder, 0, EBufferReadMode::Asynchronous);
 
-							// not ready
-							return false;
+							// A synchronous decode has already finished. Waiting for the next update to notice would
+							// start the sound a block late.
+							return ShouldForceSyncDecode(*AudioDevice) && MixerSourceBuffer->IsAsyncTaskInProgress() && MixerSourceBuffer->IsAsyncTaskDone();
 						}
 					}
 				}
@@ -1723,7 +1729,7 @@ namespace Audio
 		FActiveSound* ActiveSound = WaveInstance->ActiveSound;
 		check(ActiveSound);
 
-		if (ActiveSound->bModulationRoutingUpdated)
+		if (WaveInstance->HasModulationRoutingUpdate())
 		{
 			if (WaveInstance->WaveData)
 			{
@@ -1734,9 +1740,8 @@ namespace Audio
 			{
 				MixerSourceVoice->SetModulationRouting(ActiveSound->ModulationRouting);
 			}
+			WaveInstance->SetHasModulationRoutingUpdate(false);
 		}
-
-		ActiveSound->bModulationRoutingUpdated = false;
 
 		// Query a modulation value for the active sound to use during concurrency evaluation
 		const float SourceModVolume = MixerSourceVoice->GetVolumeModulationValue();

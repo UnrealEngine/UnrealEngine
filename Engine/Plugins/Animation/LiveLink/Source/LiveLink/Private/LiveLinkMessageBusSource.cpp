@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LiveLinkMessageBusSource.h"
 
@@ -246,7 +247,12 @@ void FLiveLinkMessageBusSource::Initialize()
 
 	CreateAndInitializeMessageEndpoint();
 
-	if (ConnectionAddress.IsValid())
+	if (!MessageEndpoint)
+	{
+		// The endpoint fails to build once the default message bus is released (ie. during engine exit).
+		bIsValid = false;
+	}
+	else if (ConnectionAddress.IsValid())
 	{
 		SendConnectMessage();
 	}
@@ -665,6 +671,11 @@ void FLiveLinkMessageBusSource::StopDiscovering()
 
 void FLiveLinkMessageBusSource::SendConnectMessage()
 {
+	if (!MessageEndpoint)
+	{
+		return;
+	}
+
 	FLiveLinkConnectMessage* ConnectMessage = FMessageEndpoint::MakeMessage<FLiveLinkConnectMessage>();
 	ConnectMessage->LiveLinkVersion = ILiveLinkClient::LIVELINK_VERSION;
 

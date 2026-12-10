@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_MacroInstance.h"
 
@@ -20,6 +21,7 @@
 #include "Kismet2/WildcardNodeUtils.h"
 #include "KismetCompiler.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/PackageName.h"
 #include "Serialization/Archive.h"
 #include "Settings/EditorStyleSettings.h"
 #include "Styling/AppStyle.h"
@@ -457,7 +459,8 @@ FSlateIcon UK2Node_MacroInstance::GetIconAndTint(FLinearColor& OutColor) const
 	// Special case handling for standard macros
 	// @TODO Change this to a SlateBurushAsset pointer on the graph or something similar, to allow any macro to have an icon
 	UEdGraph* MacroGraph = MacroGraphReference.GetGraph();
-	if(MacroGraph != nullptr && MacroGraph->GetOuter()->GetName() == TEXT("StandardMacros"))
+	static const FString StandardMacrosName = FPackageName::GetShortName(UE::BlueprintGraph::StandardMacrosLibraryPath);
+	if(MacroGraph != nullptr && MacroGraph->GetOuter()->GetName() == StandardMacrosName)
 	{
 		FName MacroName = FName(*MacroGraph->GetName());
 		if(	MacroName == TEXT("ForLoop" ) ||

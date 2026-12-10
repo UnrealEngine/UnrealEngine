@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SceneRendering.cpp: Scene rendering.
@@ -1202,7 +1203,8 @@ void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& Q
 				!View.bIsReflectionCapture)
 			{
 				// +1 to buffered frames because the query is submitted late into the main frame, but read at the beginning of a frame
-				const int32 NumReflectionBufferedFrames = NumBufferedFrames + 1;
+				// (at most MaxBufferedOcclusionFrames: the history holds that many queries; the read in PlanarReflectionRendering.cpp clamps the same way)
+				const int32 NumReflectionBufferedFrames = FMath::Min(NumBufferedFrames + 1, (int32)FOcclusionQueryHelpers::MaxBufferedOcclusionFrames);
 
 				for (int32 ReflectionIndex = 0; ReflectionIndex < Scene->PlanarReflections.Num(); ReflectionIndex++)
 				{
@@ -1712,7 +1714,10 @@ void FOcclusionFeedback::EndOcclusionScope(FRDGBuilder& GraphBuilder)
 	FRHIGPUBufferReadback* ReadbackBuffer = OcclusionBuffer.ReadbackBuffer;
 	check(ReadbackBuffer);
 	uint32 ReadbackBytes = OcclusionBuffer.BatchedPrimitives.Num() * sizeof(uint32);
-	AddEnqueueCopyPass(GraphBuilder, ReadbackBuffer, GPUFeedbackBuffer, ReadbackBytes);
+	if (ReadbackBytes > 0)
+	{
+		AddEnqueueCopyPass(GraphBuilder, ReadbackBuffer, GPUFeedbackBuffer, ReadbackBytes);
+	}
 	GPUFeedbackBuffer = nullptr;
 }
 

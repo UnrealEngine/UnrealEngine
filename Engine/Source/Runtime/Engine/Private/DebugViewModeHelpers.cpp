@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DebugViewModeHelpers.cpp: debug view shader helpers.
@@ -20,6 +21,7 @@
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
 #include "RenderUtils.h"
+#include "RHIGlobals.h"
 
 #define LOCTEXT_NAMESPACE "LogDebugViewMode"
 
@@ -55,6 +57,8 @@ const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShaderMode)
 		return TEXT("DVSM_LWCComplexity");
 	case DVSM_ShadowCasters:
 		return TEXT("DVSM_ShadowCasters");
+	case DVSM_FarShadowCasters:
+		return TEXT("DVSM_FarShadowCasters");
 	case DVSM_StreamingDeficit:
 		return TEXT("DVSM_StreamingDeficit");
 	default:
@@ -116,6 +120,7 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	{
 	case DVSM_LODColoration:
 	case DVSM_VisualizeGPUSkinCache:
+	case DVSM_FarShadowCasters:
 	case DVSM_StreamingDeficit:
 		return true;
 
@@ -148,10 +153,22 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	}
 }
 
+bool DebugViewModeUsesQuadOverdrawBuffer(EShaderPlatform Platform)
+{
+	return !FDataDrivenShaderPlatformInfo::GetSupportsTextureAtomics(Platform);
+}
+
 bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel)
 {
 	// Only allow debug modes which are supported.
 	if (!SupportDebugViewShaderMode(ShaderMode, Platform))
+	{
+		return false;
+	}
+
+	// The quad complexity modes read SV_PrimitiveID, which some devices do not have (a web adapter without primitive-index)
+	if ((ShaderMode == DVSM_QuadComplexity || ShaderMode == DVSM_ShaderComplexityContainedQuadOverhead || ShaderMode == DVSM_ShaderComplexityBleedingQuadOverhead)
+		&& !GRHIGlobals.SupportsPixelShaderPrimitiveID)
 	{
 		return false;
 	}

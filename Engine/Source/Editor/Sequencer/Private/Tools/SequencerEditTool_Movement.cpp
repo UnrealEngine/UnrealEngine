@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/SequencerEditTool_Movement.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -36,13 +37,15 @@ UE::Sequencer::STrackAreaView& FSequencerEditTool_Movement::GetEventTrackArea(SW
 FSequencerEditTool_Movement::FSequencerEditTool_Movement(FSequencer& InSequencer, UE::Sequencer::STrackAreaView& InTrackArea)
 	: FSequencerEditTool(InSequencer)
 	, TrackArea(InTrackArea)
-	, CursorDecorator(nullptr)
 { }
 
 
 FReply FSequencerEditTool_Movement::OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	using namespace UE::Sequencer;
+
+	// A new interaction owns the drag state now
+	BeginDragInteraction();
 
 	TSharedRef<SSequencer> SequencerWidget = Sequencer.GetUnderlyingSequencerWidget();
 
@@ -56,13 +59,11 @@ FReply FSequencerEditTool_Movement::OnMouseButtonDown(SWidget& OwnerWidget, cons
 		WeakDragTrackArea = StaticCastSharedRef<STrackAreaView>(OwnerWidget.AsShared());
 
 		const FVirtualTrackArea VirtualTrackArea = SequencerWidget->GetVirtualTrackArea(&GetEventTrackArea(OwnerWidget));
-
 		DelayedDrag = FDelayedDrag_Hotspot(VirtualTrackArea.CachedTrackAreaGeometry().AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton(), Hotspot);
 
-		USequencerSettings* Settings = Sequencer.GetSequencerSettings();
-
-		const bool bSnapPlayTimeToPressedKey = 
-			(Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToPressedKey()) || (MouseEvent.IsShiftDown() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton);
+		const USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
+		const bool bSnapPlayTimeToPressedKey = (Settings && Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToPressedKey())
+			|| (MouseEvent.IsShiftDown() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton);
 
 		if (bSnapPlayTimeToPressedKey)
 		{
@@ -102,8 +103,9 @@ FReply FSequencerEditTool_Movement::OnMouseMove(SWidget& OwnerWidget, const FGeo
 
 		if (DelayedDrag->IsDragging())
 		{
-			// If we're already dragging, just update the drag op if it exists
-			if (DragOperation.IsValid())
+			// If we're already dragging, just update the drag op if it exists.
+			// A capture-lost drag must not keep updating while its cleanup is deferred.
+			if (DragOperation.IsValid() && OwnerWidget.HasMouseCapture())
 			{
 				DragPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 
@@ -384,18 +386,6 @@ FReply FSequencerEditTool_Movement::OnMouseButtonUp(SWidget& OwnerWidget, const 
 }
 
 
-void FSequencerEditTool_Movement::OnMouseCaptureLost()
-{
-	// Delaying nulling out until next tick because this could be invoked during OnMouseMove()
-	GEditor->GetTimerManager()->SetTimerForNextTick([this]()
-	{
-		DelayedDrag.Reset();
-		DragOperation = nullptr;
-		CursorDecorator = nullptr;
-	});
-}
-
-
 int32 FSequencerEditTool_Movement::OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
 {
 	using namespace UE::Sequencer;
@@ -588,8 +578,11 @@ bool FSequencerEditTool_Movement::CanDeactivate() const
 
 FString FSequencerEditTool_Movement::TimeToString(FFrameTime Time, bool IsDelta) const
 {
-	USequencerSettings* Settings = Sequencer.GetSequencerSettings();
-	check(Settings);
+	const USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
+	if (!Settings)
+	{
+		return FString();
+	}
 
 	// We don't use the Sequencer's Numeric Type interface as we want to show a "+" only for delta movement and not the absolute time.
 	EFrameNumberDisplayFormats DisplayFormat = Settings->GetTimeDisplayFormat();

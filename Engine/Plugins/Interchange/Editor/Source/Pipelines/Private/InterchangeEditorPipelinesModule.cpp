@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InterchangeEditorPipelinesModule.h"
 
@@ -51,6 +52,9 @@ private:
 
 	TMultiMap<FName, FName> RegisteredPropertySections;
 	TArray<FName> PropertiesTypesToUnregisterOnShutdown;
+
+	/** Handle for the OnPostEngineInit delegate registered when the module starts up before the engine is ready; removed on shutdown so the delegate never fires into freed module memory. */
+	FDelegateHandle OnPostEngineInitHandle;
 };
 
 IMPLEMENT_MODULE(FInterchangeEditorPipelinesModule, InterchangeEditorPipelines)
@@ -61,7 +65,12 @@ void FInterchangeEditorPipelinesModule::StartupModule()
 }
 
 void FInterchangeEditorPipelinesModule::ShutdownModule()
-{}
+{
+	if (OnPostEngineInitHandle.IsValid())
+	{
+		FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+	}
+}
 
 void FInterchangeEditorPipelinesModule::AcquireResources()
 {
@@ -78,7 +87,7 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 	}
 	else
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
+		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterItems);
 	}
 
 	ClassesToUnregisterOnShutdown.Reset();

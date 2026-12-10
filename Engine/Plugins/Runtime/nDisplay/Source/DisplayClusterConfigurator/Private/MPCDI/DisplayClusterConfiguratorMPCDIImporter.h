@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -44,8 +45,17 @@ public:
 	 * @param InFilePath - The file path to the MPCDI file to import
 	 * @param InBlueprint - The blueprint to write the MPCDI configuration to
 	 * @param InParams - The parameters to use when importing the MPCDI config
+	 * @param OutClusterNodeIds - If set, receives the ids of the cluster nodes created or updated, one per imported region, without duplicates
 	 **/
-	static bool ImportMPCDIIntoBlueprint(const FString& InFilePath, UDisplayClusterBlueprint* InBlueprint, const FDisplayClusterConfiguratorMPCDIImporterParams& InParams);
+	static bool ImportMPCDIIntoBlueprint(const FString& InFilePath, UDisplayClusterBlueprint* InBlueprint, const FDisplayClusterConfiguratorMPCDIImporterParams& InParams, TArray<FString>* OutClusterNodeIds = nullptr);
+
+	/**
+	 * Whether the blueprint has a scene component with this name that the importer can use as the parent, view point or origin component
+	 *
+	 * @param InBlueprint - The blueprint to search
+	 * @param ComponentName - The name of the component to search for
+	 **/
+	static bool HasBlueprintSceneComponent(UDisplayClusterBlueprint* InBlueprint, const FName& ComponentName);
 
 private:
 	/**

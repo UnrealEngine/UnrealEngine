@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSimulationStageCustomization.h"
 
@@ -23,14 +24,6 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraSimulationStageCustomization"
 
-FNiagaraSimulationStageGenericCustomization::~FNiagaraSimulationStageGenericCustomization()
-{
-	if (UNiagaraSimulationStageGeneric* SimStage = WeakSimStage.Get())
-	{
-		SimStage->OnChanged().RemoveAll(this);
-	}
-}
-
 TSharedRef<IDetailCustomization> FNiagaraSimulationStageGenericCustomization::MakeInstance()
 {
 	return MakeShareable(new FNiagaraSimulationStageGenericCustomization());
@@ -53,9 +46,7 @@ void FNiagaraSimulationStageGenericCustomization::CustomizeDetails(class IDetail
 	}
 
 	UNiagaraSimulationStageGeneric* SimStage = CastChecked<UNiagaraSimulationStageGeneric>(ObjectsCustomized[0]);
-	WeakSimStage = SimStage;
-
-	SimStage->OnChanged().AddRaw(this, &FNiagaraSimulationStageGenericCustomization::OnPropertyChanged);
+	SimStage->OnChanged().AddSP(this, &FNiagaraSimulationStageGenericCustomization::OnPropertyChanged);
 
 	static const FName NAME_SimulationStage = TEXT("Simulation Stage");
 	static const FName NAME_ParticleParameters = TEXT("Particle Parameters");

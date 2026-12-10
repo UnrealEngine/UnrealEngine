@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Containers/UnrealString.h"
 #include "Engine/Engine.h"
@@ -429,6 +430,7 @@ bool FTmvMediaMakeFrameFilenameTests::RunTest(const FString& Parameters)
 	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame."), 123, ZeroPad, TEXT(".exr"), TEXT("Frame.00123.exr"), Error), Error);
 	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame."), 123, ZeroPad, TEXT(".tmv.exr"), TEXT("Frame.00123.tmv.exr"), Error), Error);
 	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 123456, ZeroPad, TEXT(".exr"), TEXT("Frame_123456.exr"), Error), Error);
+	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_"), 123, -1000000, TEXT(".exr"), TEXT("Frame_123.exr"), Error), Error);
 
 	// {frame_number} token and dot naming
 	AddErrorIfFalse(TestMakeFrameFilename(TEXT("Frame_{frame_number}"), 123, ZeroPad, TEXT(".exr"), TEXT("Frame_00123.exr"), Error), Error);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -30,8 +31,11 @@ MOVER_API void LogGameplayTagDriftDetect(
 // so call sites do not need to guard themselves and DebugOwnerName-bearing members
 // can be stripped with a single #if !NO_LOGGING at the declaration.
 #if NO_LOGGING
-	#define MOVER_TAG_LOG(Category, Format, ...) do {} while (0)
+	#define MOVER_TAG_LOGF(Category, Format, ...) do {} while (0)
+	#define MOVER_TAG_LOG(Category, Format, ...) UE_DEPRECATED_MACRO(6.0, "MOVER_TAG_LOG has been deprecated, please use MOVER_TAG_LOGF instead.") do {} while (0)
 #else
-	#define MOVER_TAG_LOG(Category, StepAndFormat, ...) \
+	#define MOVER_TAG_LOGF(Category, StepAndFormat, ...) \
+		UE_CLOGF(MoverCVars::bEnableGameplayTagLog, Category, Log, "[GameplayTagLog]" StepAndFormat, ##__VA_ARGS__)
+	#define MOVER_TAG_LOG(Category, StepAndFormat, ...) UE_DEPRECATED_MACRO(6.0, "MOVER_TAG_LOG has been deprecated, please use MOVER_TAG_LOGF instead.") \
 		UE_CLOG(MoverCVars::bEnableGameplayTagLog, Category, Log, TEXT("[GameplayTagLog]" StepAndFormat), ##__VA_ARGS__)
 #endif

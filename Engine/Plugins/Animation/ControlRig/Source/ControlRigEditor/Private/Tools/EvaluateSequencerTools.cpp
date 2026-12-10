@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Tools/EvaluateSequencerTools.h"
@@ -50,33 +51,33 @@ namespace AIE
 	FTransform FArrayOfTransforms::Interp(const FFrameNumber& InTime, const TArray<int32>& TransformIndices, const TArray<FFrameNumber>& CurrentFrames)
 	{
 		FTransform Value = FTransform::Identity;
-		const int32 StartIndex = Algo::LowerBound(CurrentFrames, InTime);
-		if (StartIndex != INDEX_NONE)
+		// First sample at or after InTime.
+		const int32 UpperIndex = Algo::LowerBound(CurrentFrames, InTime);
+		if (!CurrentFrames.IsEmpty())
 		{
-			if (StartIndex >= CurrentFrames.Num())
+			if (UpperIndex >= CurrentFrames.Num())
 			{
 				const int32 Index = TransformIndices[CurrentFrames.Num() -1];
 				Value = Transforms[Index];
 			}
-			else if (InTime == CurrentFrames[StartIndex] ||
-				(StartIndex + 1) == CurrentFrames.Num())
+			else if (InTime == CurrentFrames[UpperIndex] || UpperIndex == 0)
 			{
-				const int32 Index = TransformIndices[StartIndex];
+				const int32 Index = TransformIndices[UpperIndex];
 				Value = Transforms[Index];
 			}
 			else
 			{
-				const FFrameNumber Frame1 = CurrentFrames[StartIndex];
-				const FFrameNumber Frame2 = CurrentFrames[StartIndex + 1];
+				const FFrameNumber Frame1 = CurrentFrames[UpperIndex - 1];
+				const FFrameNumber Frame2 = CurrentFrames[UpperIndex];
 				if (Frame1 != Frame2) //should never happen ... but?
 				{
 					const double FrameDiff = (double)(Frame2.Value - Frame1.Value);
 					const double T = (double)(InTime.Value - Frame1.Value) / FrameDiff;
-					const int32 Index1 = TransformIndices[StartIndex];
-					const int32 Index2 = TransformIndices[StartIndex + 1];
+					const int32 Index1 = TransformIndices[UpperIndex - 1];
+					const int32 Index2 = TransformIndices[UpperIndex];
 
 					FTransform KeyAtom1 = Transforms[Index1];
-					FTransform KeyAtom2 = Transforms[Index1];
+					FTransform KeyAtom2 = Transforms[Index2];
 
 					KeyAtom1.NormalizeRotation();
 					KeyAtom2.NormalizeRotation();
@@ -207,6 +208,52 @@ namespace AIE
 		return true;
 	}
 
+
+	void FEvalHelpers::EvaluateControlRigAtFrame(ISequencer* Sequencer, UControlRig* ControlRig, FFrameNumber Frame, bool bDoubleEvaluate)
+	{
+		if (!Sequencer || !ControlRig)
+		{
+			return;
+		}
+		UMovieSceneSequence* MovieSceneSequence = Sequencer->GetFocusedMovieSceneSequence();
+		UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			return;
+		}
+
+		const FFrameRate TickResolution = MovieScene->GetTickResolution();
+		const FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
+		const FFrameTime GlobalTime = LocalToRootTransform.TryTransformTime(Frame).Get(Frame); //player evaluates in root time
+
+		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		const FFrameRate FrameRate = Context.GetFrameRate();
+		const double DeltaTime = FrameRate.AsDecimal() > 0.0 ? 1.0 / FrameRate.AsDecimal() : 0.0;
+
+		if (bDoubleEvaluate)
+		{
+			//first jump-in needs an extra template evaluate due to skeletal mesh component double buffering
+			Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+		}
+		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
+
+		if (UWorld* World = ControlRig->GetWorld())
+		{
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+			const Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
+			Controller.EvaluateAllConstraints();
+		}
+
+		if (ControlRig->IsAdditive())
+		{
+			ControlRig->EvaluateSkeletalMeshComponent(DeltaTime);
+		}
+		else
+		{
+			ControlRig->SetDeltaTime(DeltaTime);
+			ControlRig->Evaluate_AnyThread();
+		}
+	}
 
 	bool FEvalHelpers::CalculateWorldTransforms(UWorld* World, ISequencer* Sequencer, const UE::AIE::FFrameTimeByIndex& FrameTimeByIndex,
 		const TArray<int32>& Indices, TArray<UE::AIE::FActorAndWorldTransforms>& Actors, TMap<UControlRig*, UE::AIE::FControlRigAndWorldTransforms>& ControlRigs)
@@ -420,7 +467,8 @@ namespace AIE
 			FTransform LocalGlobal = GlobalTransform;
 			constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
 			FRigControlValue RigValue = ControlRig->GetControlValueFromGlobalTransform(ControlElement->GetKey().Name, LocalGlobal, TransformType);
-			LocalGlobal = RigValue.GetAsTransform(ControlElement->Settings.ControlType, ControlElement->Settings.PrimaryAxis);
+			const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			LocalGlobal = RigValue.GetAsTransform(ControlSettings.ControlType, ControlSettings.PrimaryAxis);
 			FEulerTransform EulerTransform(LocalGlobal);
 			UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ControlElement, Context);
 		}
@@ -854,8 +902,9 @@ namespace AIE
 	{
 		if (FChannelMapInfo* pChannelIndex = BaseSection->ControlChannelMap.Find(ControlElement->GetFName()))
 		{
+			const ERigControlType ControlType = BaseSection->GetControlRig()->GetHierarchy()->GetControlType(ControlElement);
 			const int32 ChannelIndex = pChannelIndex->ChannelIndex;
-			switch (ControlElement->Settings.ControlType)
+			switch (ControlType)
 			{
 			case ERigControlType::Bool:
 			case ERigControlType::Integer:
@@ -885,7 +934,7 @@ namespace AIE
 			case ERigControlType::TransformNoScale:
 			case ERigControlType::EulerTransform:
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
+				if (ControlType == ERigControlType::TransformNoScale)
 				{
 					OutStartIndex = ChannelIndex;
 					OutEndIndex = ChannelIndex + 5;

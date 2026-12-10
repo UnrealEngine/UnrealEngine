@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 
 #include "Algo/Transform.h"
+#include "Engine/Engine.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 #include "UObject/Package.h"
@@ -84,21 +86,24 @@ void UExternalDataLayerManager::DeInitialize()
 		return;
 	}
 
-	UExternalDataLayerEngineSubsystem& ExternalDataLayerEngineSubsystem = UExternalDataLayerEngineSubsystem::Get();
-	ExternalDataLayerEngineSubsystem.OnExternalDataLayerAssetRegistrationStateChanged.RemoveAll(this);
-	for (const auto& [ExternalDataLayerAsset, Owners] : ExternalDataLayerEngineSubsystem.GetRegisteredExternalDataLayerAssets())
+	UExternalDataLayerEngineSubsystem* ExternalDataLayerEngineSubsystem = GEngine ? GEngine->GetEngineSubsystem<UExternalDataLayerEngineSubsystem>() : nullptr;
+	if (ExternalDataLayerEngineSubsystem)
 	{
-		if (IsExternalDataLayerInjected(ExternalDataLayerAsset))
+		ExternalDataLayerEngineSubsystem->OnExternalDataLayerAssetRegistrationStateChanged.RemoveAll(this);
+		for (const auto& [ExternalDataLayerAsset, Owners] : ExternalDataLayerEngineSubsystem->GetRegisteredExternalDataLayerAssets())
 		{
-			RemoveExternalDataLayer(ExternalDataLayerAsset);
+			if (IsExternalDataLayerInjected(ExternalDataLayerAsset))
+			{
+				RemoveExternalDataLayer(ExternalDataLayerAsset);
+			}
 		}
-	}
 
 #if WITH_EDITOR
-	check(InjectedExternalDataLayerAssets.IsEmpty());
-	check(EDLContainerMap.IsEmpty());
-	check(EDLWorldDataLayersMap.IsEmpty());
+		check(InjectedExternalDataLayerAssets.IsEmpty());
+		check(EDLContainerMap.IsEmpty());
+		check(EDLWorldDataLayersMap.IsEmpty());
 #endif
+	}
 
 	bIsInitialized = false;
 }

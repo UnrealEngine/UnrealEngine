@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //  Horde backend API types
 
@@ -870,6 +871,49 @@ export type GetAgentResponse = {
 	/** agent workspaces */
 	workspaces?: GetAgentWorkspaceResponse[];
 
+}
+
+/** Slim lease summary attached to each agent on the v2 list endpoint */
+export type GetAgentLeaseSummaryResponse = {
+	id: string;
+	parentId?: string;
+	name: string;
+	logId?: string;
+	startTime: Date | string;
+	finishTime?: Date | string;
+	outcome?: LeaseOutcome;
+}
+
+/** Slim agent summary returned by /api/v2/agents */
+export type GetAgentSummaryResponse = {
+	id: string;
+	enabled: boolean;
+	status?: string;
+	ephemeral: boolean;
+	online: boolean;
+	deleted: boolean;
+	pendingConform: boolean;
+	pendingFullConform: boolean;
+	pendingRestart: boolean;
+	pendingShutdown: boolean;
+	lastShutdownReason: string;
+	lastConformTime: Date | string;
+	conformAttemptCount?: number;
+	version: string;
+	properties: string[];
+	updateTime: Date | string;
+	lastOnlineTime?: Date | string;
+	pools: string[];
+	leases: GetAgentLeaseSummaryResponse[];
+	comment?: string;
+}
+
+export type AgentSummaryData = GetAgentSummaryResponse;
+
+export type AgentSummaryQuery = {
+	poolId?: string;
+	includeDeleted?: boolean;
+	condition?: string;
 }
 
 export type Condition = {
@@ -2341,6 +2385,9 @@ export type ChangeQueryConfig = {
 
 	/// Finds the last commit with this tag
 	commitTag?: any;
+
+	/// Whether this query should be the default selection in the dashboard dropdown
+	default?: boolean;
 }
 
 /**Information about a template in this stream */
@@ -2360,6 +2407,12 @@ export type GetTemplateRefResponse = GetTemplateResponseBase & {
 
 	/** List of queries for the default changelist */
 	defaultChange?: ChangeQueryConfig[];
+
+	/** Whether to show the "Latest Change" option in the change dropdown */
+	showLatestChange?: boolean;
+
+	/** Whether to allow freeform changelist number entry in the change dropdown */
+	allowFreeformChange?: boolean;
 
 	/** Whether the current user can run the template or not */
 	canRun?: boolean;
@@ -4657,6 +4710,9 @@ export type GetServerInfoResponse = {
 
 	/// The plugins on the server
 	plugins: ServerPluginInfoResponse[];
+
+	/// The environment that the server is running in (e.g. "Development", "Production")
+	environment?: string;
 }
 
 /// Information about a span within an issue

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "UbaEnvironment.h"
 #include "UbaNetwork.h"
 #include "UbaSession.h"
 
@@ -23,6 +25,9 @@ namespace uba
 		u32 osVersion = 0;
 		u8 memWaitLoadPercent = 80; // When memory usage goes above this percent, no new processes will be spawned until back below
 		u8 memKillLoadPercent = 90; // When memory usage goes above this percent, newest processes will be killed to bring it back below
+		MemThresholdMode memThresholdMode = MemThresholdMode::Legacy; // What the two percents above are a percentage of
+		u64 memWaitReserve = 0; // Headroom mode only. Bytes that have to stay free on both axes before another process is spawned
+		u64 memKillReserve = 0; // Headroom mode only. Bytes that have to stay free on both axes before processes start being killed
 		bool dedicated = false;  // If true, server will not disconnect client when starting to run out of work.
 		bool disableCustomAllocator = false;
 		bool useBinariesAsVersion = false;
@@ -43,6 +48,7 @@ namespace uba
 		bool Start();
 		void Stop(bool wait = true);
 		bool Wait(u32 milliseconds = 0xFFFFFFFF, Event* wakeupEvent = nullptr);
+		bool IsLoopActive() { return m_loop; } // False once session decided to shut down; Wait() may still block on teardown
 		void SendSummary(const Function<void(Logger&)>& extraInfo);
 		void SetIsTerminating(const tchar* reason = TC("Terminating"), u64 delayMs = 0); // Session stores pointer directly. Can't be temporary
 		void SetMaxProcessCount(u32 count);
@@ -54,6 +60,7 @@ namespace uba
 		u32 GetDesiredConnectionCount();
 
 		bool Exists(const StringView& path, u32& outAttributes);
+		bool IsTempDirOrAncestor(StringView path); // True for the session temp dir (with or without trailing separator) and every directory above it
 
 		void SendNotification(StringView text);
 
@@ -78,6 +85,7 @@ namespace uba
 		virtual bool SHGetKnownFolderPath(Process& process, BinaryReader& reader, BinaryWriter& writer) override;
 		virtual bool HostRun(BinaryReader& reader, BinaryWriter& writer) override;
 		virtual bool GetSymbols(const tchar* application, bool isLinux, bool isArm, BinaryReader& reader, BinaryWriter& writer);
+		virtual bool CheckRemapping(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer) override;
 		virtual bool FlushWrittenFiles(ProcessImpl& process) override;
 		virtual bool UpdateEnvironment(ProcessImpl& process, const StringView& reason, bool resetStats) override;
 		virtual bool LogLine(ProcessImpl& process, const tchar* line, LogEntryType logType) override;
@@ -101,14 +109,14 @@ namespace uba
 		bool UpdateNameToHashTableFromServer(StackBinaryReader<SendMaxSize>& reader);
 		void Connect();
 		void BuildEnvironmentVariables(BinaryReader& reader);
-		bool SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight);
+		bool SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight, bool& outKnownInputsOnly);
 		bool SendGetNextMessage();
 		void CancelGetNextMessageQueue();
 		bool HandleGetNextResponse(BinaryReader& reader, u32 processId, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess);
 		void SendReturnProcess(u32 processId, const tchar* reason, ...);
 		bool SendProcessInputs(ProcessImpl& process);
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);
-		void SendPing(u64 memAvail, u64 memTotal);
+		void SendPing(u64 memAvail, u64 memTotal, u64 memPhysicalAvail, u64 memPhysicalTotal, u64 memPageFileInUse, u64 memPageFileTotal);
 		void SendLogEntry(StringView text, LogEntryType type = LogEntryType_Info, bool ack = false);
 		bool SendRootsHandle(RootsHandle rootsHandle);
 		void SendLogFilesToServer(ProcessImpl& pi);
@@ -135,6 +143,9 @@ namespace uba
 		u32 m_killRandomCounter = 0;
 		u8 m_memWaitLoadPercent;
 		u8 m_memKillLoadPercent;
+		u64 m_memWaitReserve = 0;
+		u64 m_memKillReserve = 0;
+		MemThresholdMode m_memThresholdMode = MemThresholdMode::Legacy;
 		bool m_disableCustomAllocator;
 		bool m_useBinariesAsVersion;
 		bool m_dedicated = false;
@@ -196,6 +207,10 @@ namespace uba
 
 		Atomic<u64> m_memAvail = 0;
 		Atomic<u64> m_memTotal = 0;
+		Atomic<u64> m_memPhysicalAvail = 0;
+		Atomic<u64> m_memPhysicalTotal = 0;
+		Atomic<u64> m_memPageFileInUse = 0;
+		Atomic<u64> m_memPageFileTotal = 0;
 
 		UnorderedMap<CasKey, Vector<u8>> m_hostRunCache;
 		Futex m_hostRunCacheLock;

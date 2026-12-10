@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SMetaHumanCharacterEditorWardrobeToolView.h"
 
@@ -672,9 +673,11 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush(TSh
 	
 	if (WardrobeItem->ThumbnailImage.ToSoftObjectPath().IsValid())
 	{
-		UTexture2D* Tex = WardrobeItem->ThumbnailImage.LoadSynchronous();
-		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Tex);
-		return;
+		if (UTexture2D* Tex = WardrobeItem->ThumbnailImage.LoadSynchronous())
+		{
+			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Tex);
+			return;
+		}
 	}
 	
 	auto GetThumbnailMapFromPackage = [](const FAssetData& AssetData, FThumbnailMap& OutThumbnailMap)

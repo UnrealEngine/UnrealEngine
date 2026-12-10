@@ -1,15 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "IncludePython.h"
 #include "PyConversionMethod.h"
 #include "PyConversionResult.h"
 #include "PyWrapperOwnerContext.h"
 #include "UObject/Class.h"
-#include "Templates/EnableIf.h"
 #include "Templates/UnrealTemplate.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
+
+#include <type_traits>
 
 #if WITH_PYTHON
 
@@ -104,6 +106,11 @@ namespace PyConversion
 	FPyConversionResult PythonizeStruct(UScriptStruct* Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes);
 	PyObject* PythonizeStruct(UScriptStruct* Val, const ESetErrorState SetErrorState = ESetErrorState::Yes);
 
+	/** Conversion for enum types */
+	FPyConversionResult NativizeEnum(PyObject* PyObj, UEnum*& OutVal, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+	FPyConversionResult PythonizeEnum(UEnum* Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+	PyObject* PythonizeEnum(UEnum* Val, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+
 	/** Conversion for enum entries */
 	FPyConversionResult NativizeEnumEntry(PyObject* PyObj, const UEnum* EnumType, int64& OutVal, const ESetErrorState SetErrorState = ESetErrorState::Yes);
 	FPyConversionResult PythonizeEnumEntry(const int64 Val, const UEnum* EnumType, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes);
@@ -111,12 +118,8 @@ namespace PyConversion
 
 	namespace Internal
 	{
-		/** Internal version of NativizeStructInstance/PythonizeStructInstance that work on the type-erased data */
-		FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState);
-		FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState);
-
 		/** Dummy catch-all for type conversions that aren't yet implemented */
-		template <typename T, typename Spec = void>
+		template <typename T>
 		struct FTypeConv
 		{
 			static FPyConversionResult Nativize(PyObject* PyObj, T& OutVal, const ESetErrorState SetErrorState)
@@ -133,15 +136,15 @@ namespace PyConversion
 		};
 
 		/** Override the catch-all for UObject types */
-		template <typename T>
-		struct FTypeConv<T, typename TEnableIf<TPointerIsConvertibleFromTo<typename TRemovePointer<T>::Type, UObject>::Value>::Type>
+		template <UE::CPointerConvertibleTo<UObject> T>
+		struct FTypeConv<T*>
 		{
-			static FPyConversionResult Nativize(PyObject* PyObj, T& OutVal, const ESetErrorState SetErrorState)
+			static FPyConversionResult Nativize(PyObject* PyObj, T*& OutVal, const ESetErrorState SetErrorState)
 			{
-				return PyConversion::NativizeObject(PyObj, (UObject*&)OutVal, TRemovePointer<T>::Type::StaticClass(), SetErrorState);
+				return PyConversion::NativizeObject(PyObj, (UObject*&)OutVal, T::StaticClass(), SetErrorState);
 			}
 
-			static FPyConversionResult Pythonize(const T& Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
+			static FPyConversionResult Pythonize(T* Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
 			{
 				return PyConversion::PythonizeObject((UObject*)Val, OutPyObj, SetErrorState);
 			}
@@ -177,18 +180,22 @@ namespace PyConversion
 		return Obj;
 	}
 
+	/** Conversion for struct types known only at runtime, that work on the type-erased data (which must be an instance of StructType) */
+	FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+	FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+
 	/** Conversion for known struct types */
 	template <typename T>
 	FPyConversionResult NativizeStructInstance(PyObject* PyObj, T& OutVal, const ESetErrorState SetErrorState = ESetErrorState::Yes)
 	{
-		return Internal::NativizeStructInstance(PyObj, TBaseStructure<T>::Get(), &OutVal, SetErrorState);
+		return NativizeStructInstance(PyObj, TBaseStructure<T>::Get(), &OutVal, SetErrorState);
 	}
 
 	/** Conversion for known struct types */
 	template <typename T>
 	FPyConversionResult PythonizeStructInstance(const T& Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes)
 	{
-		return Internal::PythonizeStructInstance(TBaseStructure<T>::Get(), &Val, OutPyObj, SetErrorState);
+		return PythonizeStructInstance(TBaseStructure<T>::Get(), &Val, OutPyObj, SetErrorState);
 	}
 
 	/** Conversion for known struct types that returns a PyObject rather than a bool */
@@ -196,7 +203,7 @@ namespace PyConversion
 	PyObject* PythonizeStructInstance(const T& Val, const ESetErrorState SetErrorState = ESetErrorState::Yes)
 	{
 		PyObject* Obj = nullptr;
-		Internal::PythonizeStructInstance(TBaseStructure<T>::Get(), &Val, Obj, SetErrorState);
+		PythonizeStructInstance(TBaseStructure<T>::Get(), &Val, Obj, SetErrorState);
 		return Obj;
 	}
 

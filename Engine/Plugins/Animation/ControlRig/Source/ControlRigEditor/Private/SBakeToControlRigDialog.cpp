@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SBakeToControlRigDialog.h"
 #include "CoreMinimal.h"
@@ -74,7 +75,7 @@ private:
 		TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(AsShared());
 		if (BakeSettings && Delegate.IsBound())
 		{
-			Delegate.Execute(BakeSettings->bReduceKeys, BakeSettings->SmartReduce.TolerancePercentage, BakeSettings->SmartReduce.SampleRate, true /*bResetControls  always*/);
+			Delegate.Execute(BakeSettings->ReduceType, BakeSettings->SmartReduce.TolerancePercentage, BakeSettings->SmartReduce.SampleRate, true /*bResetControls  always*/, BakeSettings->BakeInterval);
 		}
 		if (Window.IsValid())
 		{

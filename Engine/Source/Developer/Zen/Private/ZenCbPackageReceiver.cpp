@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ZenCbPackageReceiver.h"
 
@@ -84,7 +85,7 @@ FString FCbPackageReceiver::GetPayloadAsString(EHttpMediaType ContentType, FMemo
 	}
 }
 
-IHttpReceiver* FCbPackageReceiver::OnCreate(IHttpResponse& Response)
+TNotNull<IHttpReceiver*> FCbPackageReceiver::OnCreate(IHttpResponse& Response)
 {
 	return &BodyReceiver;
 }

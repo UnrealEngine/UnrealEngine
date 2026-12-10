@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Elements/IO/PCGExternalData.h"
 
 #include "PCGLoadAlembicElement.generated.h"
+
+#define UE_API PCGEXTERNALDATAINTEROP_API
 
 struct FPCGExternalDataContext;
 
@@ -66,12 +69,14 @@ public:
 #endif
 };
 
-class PCGEXTERNALDATAINTEROP_API FPCGLoadAlembicElement : public FPCGExternalDataElement
+class FPCGLoadAlembicElement : public FPCGExternalDataElement
 {
 public:
-	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
+	UE_API virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 protected:
-	virtual FPCGContext* CreateContext() override;
-	virtual bool PrepareLoad(FPCGExternalDataContext* Context) const override;
-	virtual bool ExecuteLoad(FPCGExternalDataContext* Context) const override;
+	UE_API virtual FPCGContext* CreateContext() override;
+	UE_API virtual bool PrepareLoad(FPCGExternalDataContext* Context) const override;
+	UE_API virtual bool ExecuteLoad(FPCGExternalDataContext* Context) const override;
 };
+
+#undef UE_API

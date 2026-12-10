@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Sections/MovieSceneComponentMaterialParameterSection.h"
 #include "Channels/MovieSceneChannelProxy.h"
 
 #include "Evaluation/MovieSceneEvaluationField.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "MovieSceneFwd.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Tracks/MovieSceneMaterialTrack.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneComponentMaterialParameterSection)
 
@@ -168,8 +172,40 @@ void UMovieSceneComponentMaterialParameterSection::PostEditUndo()
 	CacheChannelProxy();
 }
 #endif
+
+namespace UE::MovieScene::Private
+{
+
+/** Modifies Section before a parameter key is added. Reports and returns false for a locked or read-only section. */
+bool TryModifyToAddMaterialParameterKey(UMovieSceneSection& Section)
+{
+	if (Section.TryModify())
+	{
+		return true;
+	}
+
+	// RaiseScriptError only reports from inside a script call, so native callers get a log warning instead.
+	if (FFrame::GetThreadLocalTopStackFrame())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot add a parameter key to a locked or read-only section"));
+	}
+	else
+	{
+		UE_LOGF(LogMovieScene, Warning, "Cannot add a parameter key to locked or read-only section %ls", *Section.GetPathName());
+	}
+	return false;
+}
+
+} // namespace UE::MovieScene::Private
+
 void UMovieSceneComponentMaterialParameterSection::AddScalarParameterKey(const FMaterialParameterInfo& InParameterInfo, FFrameNumber InTime, float InValue, const FString& InLayerName, const FString& InAssetName, EMovieSceneKeyInterpolation DefaultInterpolation)
 {
+	// Modify before any change so undo captures the new key and a locked section is left untouched.
+	if (!UE::MovieScene::Private::TryModifyToAddMaterialParameterKey(*this))
+	{
+		return;
+	}
+
 	FMovieSceneFloatChannel* ExistingChannel = nullptr;
 	for (FScalarMaterialParameterInfoAndCurve& ScalarParameterInfoAndCurve : ScalarParameterInfosAndCurves)
 	{
@@ -193,14 +229,17 @@ void UMovieSceneComponentMaterialParameterSection::AddScalarParameterKey(const F
 	EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(ExistingChannel, InTime, DefaultInterpolation);
 	AddKeyToChannel(ExistingChannel, InTime, InValue, Interpolation);
 
-	if (TryModify())
-	{
-		SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
-	}
+	SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
 }
 
 void UMovieSceneComponentMaterialParameterSection::AddColorParameterKey(const FMaterialParameterInfo& InParameterInfo, FFrameNumber InTime, FLinearColor InValue, const FString& InLayerName, const FString& InAssetName, const FParameterChannelNames& InChannelNames, EMovieSceneKeyInterpolation DefaultInterpolation)
 {
+	// Modify before any change so undo captures the new key and a locked section is left untouched.
+	if (!UE::MovieScene::Private::TryModifyToAddMaterialParameterKey(*this))
+	{
+		return;
+	}
+
 	FColorMaterialParameterInfoAndCurves* ExistingCurves = nullptr;
 	for (FColorMaterialParameterInfoAndCurves& ColorParameterInfoAndCurve : ColorParameterInfosAndCurves)
 	{
@@ -236,10 +275,7 @@ void UMovieSceneComponentMaterialParameterSection::AddColorParameterKey(const FM
 
 
 
-	if (TryModify())
-	{
-		SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
-	}
+	SetRange(TRange<FFrameNumber>::Hull(TRange<FFrameNumber>(InTime), GetRange()));
 }
 
 bool UMovieSceneComponentMaterialParameterSection::RemoveScalarParameter(const FMaterialParameterInfo& InParameterInfo)

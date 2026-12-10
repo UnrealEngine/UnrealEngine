@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 
@@ -33,6 +34,12 @@ static FKeyEvent MakeAltGrKeyEvent(FKey Key)
 	return FKeyEvent(Key, Modifiers, 0, false, 0, 0);
 }
 
+static FKeyEvent MakeRightTranslatorKeyEvent(FKey Key, bool bCtrl = false, bool bAlt = false)
+{
+	const FModifierKeysState Modifiers(false, false, false, bCtrl, false, bAlt, false, false, false);
+	return FKeyEvent(Key, Modifiers, 0, false, 0, 0);
+}
+
 /** Format a byte array as a space-separated hex string so `TestEqual` failure messages are readable. */
 static FString BytesToHex(const TArray<uint8>& Bytes)
 {
@@ -48,10 +55,12 @@ static FString BytesToHex(const TArray<uint8>& Bytes)
 	return Result;
 }
 
-static TArray<uint8> Translate(const FKeyEvent& KeyEvent, bool bApplicationCursorKeys = false)
+static TArray<uint8> Translate(const FKeyEvent& KeyEvent, bool bApplicationCursorKeys = false, bool bWin32InputMode = false, uint8 KittyKeyboardFlags = 0)
 {
 	UE::Terminal::FKeyTranslationOptions Options;
 	Options.bApplicationCursorKeys = bApplicationCursorKeys;
+	Options.bWin32InputMode = bWin32InputMode;
+	Options.KittyKeyboardFlags = KittyKeyboardFlags;
 	return UE::Terminal::TranslateKeyToBytes(KeyEvent, Options);
 }
 
@@ -115,6 +124,37 @@ void FTerminalKeyTranslatorSpec::Define()
 			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Tab)),       { 0x09 }, TEXT("Tab"));
 			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Escape)),    { 0x1B }, TEXT("Escape"));
 			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::BackSpace)), { 0x7F }, TEXT("BackSpace"));
+		});
+
+		It("should distinguish Shift+Enter with compatible and Win32 input sequences", [this]()
+		{
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Enter, true)), { 0x1B, 0x0D }, TEXT("Shift+Enter"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Enter, true), false, true), { 0x1B, '[', '1', '3', ';', '2', '8', ';', '1', '3', ';', '1', ';', '1', '6', ';', '1', '_' }, TEXT("Shift+Enter Win32 input mode"));
+		});
+
+		It("should send Kitty disambiguation sequences for keys whose legacy forms lose information", [this]()
+		{
+			constexpr uint8 DisambiguateEscapeCodes = 0x01;
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Enter, true), false, true, DisambiguateEscapeCodes), { 0x1B, '[', '1', '3', ';', '2', 'u' }, TEXT("Kitty Shift+Enter"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Enter, false, true), false, true, DisambiguateEscapeCodes), { 0x1B, '[', '1', '3', ';', '5', 'u' }, TEXT("Kitty Ctrl+Enter"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Tab, true), false, true, DisambiguateEscapeCodes), { 0x1B, '[', '9', ';', '2', 'u' }, TEXT("Kitty Shift+Tab"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Tab, false, true), false, true, DisambiguateEscapeCodes), { 0x1B, '[', '9', ';', '5', 'u' }, TEXT("Kitty Ctrl+Tab"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Escape), false, true, DisambiguateEscapeCodes), { 0x1B, '[', '2', '7', 'u' }, TEXT("Kitty Escape"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::BackSpace, false, true), false, true, DisambiguateEscapeCodes), { 0x1B, '[', '1', '2', '7', ';', '5', 'u' }, TEXT("Kitty Ctrl+BackSpace"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::I, false, true), false, true, DisambiguateEscapeCodes), { 0x1B, '[', '1', '0', '5', ';', '5', 'u' }, TEXT("Kitty Ctrl+I"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::LeftBracket, false, true), false, true, DisambiguateEscapeCodes), { 0x1B, '[', '9', '1', ';', '5', 'u' }, TEXT("Kitty Ctrl+["));
+		});
+
+		It("should distinguish Escape with compatible and Win32 input sequences", [this]()
+		{
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Escape)), { 0x1B }, TEXT("Escape"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Escape), false, true), { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '0', ';', '1', '_' }, TEXT("Escape Win32 input mode"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Escape, true), false, true), { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '1', '6', ';', '1', '_' }, TEXT("Shift+Escape Win32 input mode"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Escape, false, true), false, true), { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '8', ';', '1', '_' }, TEXT("Ctrl+Escape Win32 input mode"));
+			ExpectBytes(Translate(MakeTranslatorKeyEvent(EKeys::Escape, false, false, true), false, true), { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '2', ';', '1', '_' }, TEXT("Alt+Escape Win32 input mode"));
+			ExpectBytes(Translate(MakeRightTranslatorKeyEvent(EKeys::Escape, true), false, true), { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '4', ';', '1', '_' }, TEXT("Right Ctrl+Escape Win32 input mode"));
+			ExpectBytes(Translate(MakeRightTranslatorKeyEvent(EKeys::Escape, false, true), false, true), { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '1', ';', '1', '_' }, TEXT("Right Alt+Escape Win32 input mode"));
+			ExpectBytes(Translate(MakeAltGrKeyEvent(EKeys::Escape), false, true), { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '9', ';', '1', '_' }, TEXT("AltGr+Escape Win32 input mode"));
 		});
 
 		It("should send CSI Z for Shift+Tab", [this]()

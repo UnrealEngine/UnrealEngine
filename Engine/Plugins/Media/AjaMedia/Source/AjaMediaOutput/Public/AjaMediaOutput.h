@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,7 @@ enum class EAjaMediaOutputPixelFormat : uint8
 {
 	PF_8BIT_YUV UMETA(DisplayName = "8bit YUV"),
 	PF_10BIT_YUV UMETA(DisplayName = "10bit YUV"),
+	PF_10BIT_RGB_444 UMETA(DisplayName = "10bit RGB 4:4:4"),
 };
 
 UENUM()
@@ -74,7 +76,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Output")
 	EAjaMediaOutputPixelFormat PixelFormat;
 
-	/** If the video format is compatible with 3G Level A, do the conversion to output in LevelB. */
+	/** If the video format is compatible with 3G Level A, do the conversion to output in LevelB. With 10bit RGB 4:4:4 on one 3G connection or quad link, sends 3G Level B dual-link instead of Level A. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Output")
 	bool bOutputIn3GLevelB;
 

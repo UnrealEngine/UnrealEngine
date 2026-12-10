@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DistanceFieldStreaming.cpp
@@ -20,6 +21,13 @@
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "DistanceFieldAtlas.h"
+#include "DistanceFieldMipPack.h"
+#include "Async/ManualResetEvent.h"
+#include "Hash/xxhash.h"
+#include "Misc/FileHelper.h"
+#include "Misc/ScopeLock.h"
+#include "Tasks/Task.h"
+#include <atomic>
 #include "DistanceFieldLightingShared.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "GlobalDistanceField.h"
@@ -99,6 +107,21 @@ static FAutoConsoleVariableRef CVarDistanceFieldBlockAllocatorSizeInBricks(
 	GDistanceFieldBlockAllocatorSizeInBricks,
 	TEXT("Allocation granularity of the distance field block allocator. Higher number may cause more memory wasted on padding but allocation may be faster."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+// Packed mesh distance field mips (DistanceFieldMipPack.h)
+static int32 GDistanceFieldParallelUnpack = 1;
+static FAutoConsoleVariableRef CVarDistanceFieldParallelUnpack(
+	TEXT("r.DistanceFields.PackedMips.ParallelUnpack"),
+	GDistanceFieldParallelUnpack,
+	TEXT("1 (default) restores the packed streamed mips the upload has to restore itself (see r.DistanceFields.PackedMips.MaxDeferFrames) on several threads (ParallelFor), 0 on the streaming update's own task. Raw mips are not affected."),
+	ECVF_RenderThreadSafe);
+
+static int32 GDistanceFieldPackedMipsMaxDeferFrames = 4;
+static FAutoConsoleVariableRef CVarDistanceFieldPackedMipsMaxDeferFrames(
+	TEXT("r.DistanceFields.PackedMips.MaxDeferFrames"),
+	GDistanceFieldPackedMipsMaxDeferFrames,
+	TEXT("A packed streamed mip goes to the upload once the task its read's completion started has restored it. After this many frames with that task not yet started (the background workers busy), the upload restores the mip itself. Default 4."),
+	ECVF_RenderThreadSafe);
 
 static const int32 MaxStreamingRequests = 4095;
 static const float IndirectionAtlasGrowMult = 2.0f;
@@ -488,6 +511,120 @@ void FDistanceFieldBlockAllocator::Free(const TArray<int32, TInlineAllocator<4>>
 	FreeBlocks.Append(ElementRange);
 }
 
+// One streamed read of a mesh cooked with packed mips (r.DistanceFields.PackedMips;
+// DistanceFieldMipPack.h). It owns the read buffer. The read's completion callback tells a packed mip from a raw one, once,
+// and starts the restore on a background task; ProcessReadRequests forwards the mip to the upload only once it is restored
+// (after r.DistanceFields.PackedMips.MaxDeferFrames frames with the task not yet started, the upload restores it itself).
+// The restore frees the packed buffer as soon as it has decoded it and the upload frees the restored bytes once it has
+// copied them, so a mip waiting for its upload holds what a raw mip's read holds. A raw mip never starts a task.
+struct FDistanceFieldMipUnpack
+{
+	FSparseDistanceFieldMip Mip;
+	FName AssetName;
+	uint8* Packed = nullptr;				// the read buffer (FMemory::Malloc); freed by the restore or by Settle
+	uint32 PackedSize = 0;
+	TArray<uint8> Raw;						// the restored mip, until the upload has copied it
+	bool bIsPacked = false;					// written by the read's callback before CallbackDone
+	int32 FramesDeferred = 0;				// ProcessReadRequests (render thread) only
+	std::atomic<int32> State { 0 };			// 0 not started, 1 restoring, 2 finished (or skipped by Settle)
+	UE::FManualResetEvent CallbackDone;
+	UE::FManualResetEvent Finished;
+
+	~FDistanceFieldMipUnpack()
+	{
+		// a request dropped without its clean-up (its scene went away); its read has completed and its callback has run
+		FMemory::Free(Packed);
+	}
+
+	// The read's completion callback (IoDispatcher thread), once. The buffer is certainly alive here; the claim and the
+	// upload test bIsPacked, never the buffer, which the restore may already have freed.
+	static void OnReadComplete(const TSharedPtr<FDistanceFieldMipUnpack, ESPMode::ThreadSafe>& Unpack, bool bReadOk)
+	{
+		Unpack->bIsPacked = bReadOk && UE::DistanceFieldMipPack::IsPacked(Unpack->Mip, Unpack->Packed, Unpack->PackedSize);
+		if (Unpack->bIsPacked)
+		{
+			UE::Tasks::Launch(TEXT("DistanceFields.UnpackStreamedMip"), [Unpack]() { Unpack->TryRestore(); }, UE::Tasks::ETaskPriority::BackgroundHigh);
+		}
+		Unpack->CallbackDone.Notify();
+	}
+
+	// ProcessReadRequests, for a read that has completed: whether its mip may go to the upload this frame.
+	bool IsReadyForUpload()
+	{
+		if (!CallbackDone.IsNotified())
+		{
+			return false;					// the callback runs just after the request completes
+		}
+		if (!bIsPacked || Finished.IsNotified())
+		{
+			return true;
+		}
+		++FramesDeferred;
+		return State.load() == 0 && FramesDeferred > GDistanceFieldPackedMipsMaxDeferFrames;
+	}
+
+	// The task: restores the mip unless the upload or the clean-up got to it first (then there is nothing to do).
+	void TryRestore()
+	{
+		int32 Expected = 0;
+		if (State.compare_exchange_strong(Expected, 1))
+		{
+			Restore();
+		}
+	}
+
+	// The upload (for a mip forwarded without its restore): restores it, or waits for the task that is restoring it.
+	void Run()
+	{
+		int32 Expected = 0;
+		if (State.compare_exchange_strong(Expected, 1))
+		{
+			Restore();
+			return;
+		}
+		Finished.Wait();
+	}
+
+	// The clean-up (AsyncUpdate), before nothing refers to the read any more: frees the buffer once no restore reads it.
+	// A request cleaned up without its upload (its asset or mip went out of date) whose restore is running waits here for
+	// that one decode (rare, and at most a few milliseconds).
+	void Settle()
+	{
+		CallbackDone.Wait();
+		int32 Expected = 0;
+		if (State.compare_exchange_strong(Expected, 2))
+		{
+			Finished.Notify();				// no restore ran or will run (a queued task finds the state taken)
+		}
+		else
+		{
+			Finished.Wait();
+		}
+		FMemory::Free(Packed);
+		Packed = nullptr;
+		Raw.Empty();
+	}
+
+private:
+	void Restore()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DistanceFields.UnpackStreamedMip);
+		Raw.SetNumUninitialized(int32(UE::DistanceFieldMipPack::RawSize(Mip)));
+		const bool bOk = UE::DistanceFieldMipPack::Unpack(Mip, Packed, PackedSize, Raw.GetData(), Raw.Num());
+#if !UE_BUILD_SHIPPING
+		if (!bOk)
+		{
+			UE_LOGF(LogDistanceField, Warning, "Distance field of '%ls': a packed streamed mip does not decode; it is uploaded empty (no bricks).", *AssetName.ToString());
+		}
+#endif
+		(void)bOk;
+		FMemory::Free(Packed);
+		Packed = nullptr;
+		State.store(2);
+		Finished.Notify();
+	}
+};
+
 struct FDistanceFieldReadRequest
 {
 	// SDF scene context
@@ -509,6 +646,9 @@ struct FDistanceFieldReadRequest
 	FIoRequest Request;
 	IAsyncReadFileHandle* AsyncHandle = nullptr;
 	IAsyncReadRequest* AsyncRequest = nullptr;
+
+	// The restore state of a packed mip, for reads through the IoDispatcher of a mesh cooked with packed mips
+	TSharedPtr<FDistanceFieldMipUnpack, ESPMode::ThreadSafe> Unpack;
 };
 
 struct FDistanceFieldAsyncUpdateParameters
@@ -554,7 +694,87 @@ struct FDistanceFieldAsyncUpdateParameters
 	TArray<FDistanceFieldReadRequest> NewReadRequests;
 	TArray<FDistanceFieldReadRequest> ReadRequestsToUpload;
 	TArray<FDistanceFieldReadRequest> ReadRequestsToCleanUp;
+
+	// r.DistanceFields.PackedMips.UploadHashFile is set
+	bool bHashUploads = false;
 };
+
+// A check: the raw bytes of every uploaded mip (after any unpacking), hashed per
+// asset and mip, written to r.DistanceFields.PackedMips.UploadHashFile. A packed and a raw cook must write the same file.
+static TAutoConsoleVariable<FString> CVarDistanceFieldUploadHashFile(
+	TEXT("r.DistanceFields.PackedMips.UploadHashFile"),
+	TEXT(""),
+	TEXT("A check: when set to a file path, every mesh distance field mip uploaded to the atlas is hashed (its raw indirection table and bricks, after any unpacking; xxHash64) and the file is rewritten, at most once a second, with one line per asset name and mip in name order: name, mip index, then every distinct (bytes, hash) uploaded under that name, sorted (assets that share an object name, such as two engine Spheres, share a line whatever their upload order). A cook with r.DistanceFields.PackedMips 1 and one without must write the same file; r.DistanceFields.Debug.ForceNumMips 3 uploads every mip of every asset. Empty (default): off."),
+	ECVF_Default);
+
+namespace DistanceFieldUploadHashes
+{
+	static FCriticalSection Lock;
+	static TMap<FString, TSet<FString>> Entries;
+	static bool bDirty = false;
+	static double LastWriteSeconds = 0.0;
+
+	// A string console variable cannot be ECVF_RenderThreadSafe: the game thread reads it in a console variable sink and
+	// hands changes to the render thread, which reads only RenderThreadPath.
+	static FString GameThreadPath;
+	static FString RenderThreadPath;
+
+	static void OnConsoleVariablesChanged()
+	{
+		const FString Path = CVarDistanceFieldUploadHashFile.GetValueOnGameThread();
+		if (Path != GameThreadPath)
+		{
+			GameThreadPath = Path;
+			ENQUEUE_RENDER_COMMAND(DistanceFieldUploadHashFile)([Path](FRHICommandListImmediate&)
+			{
+				RenderThreadPath = Path;
+			});
+		}
+	}
+
+	static FAutoConsoleVariableSink ConsoleVariableSink(FConsoleCommandDelegate::CreateStatic(&OnConsoleVariablesChanged));
+
+	static void Record(const FName& AssetName, int32 MipIndex, const uint8* Data, uint32 Size)
+	{
+		const uint64 Hash = FXxHash64::HashBuffer(Data, Size).Hash;
+		const FString Key = FString::Printf(TEXT("%s mip%d"), *AssetName.ToString(), MipIndex);
+		const FString Value = FString::Printf(TEXT("%u %016llx"), Size, Hash);
+		FScopeLock ScopeLock(&Lock);
+		bool bAlreadyThere = false;
+		Entries.FindOrAdd(Key).Add(Value, &bAlreadyThere);
+		bDirty = bDirty || !bAlreadyThere;
+	}
+
+	// Render thread, once a frame: rewrites the file when entries changed and a second has passed.
+	static void FlushIfDue(const FString& Path)
+	{
+		if (Path.IsEmpty())
+		{
+			return;
+		}
+		const double Now = FPlatformTime::Seconds();
+		FString Text;
+		{
+			FScopeLock ScopeLock(&Lock);
+			if (!bDirty || Now - LastWriteSeconds < 1.0)
+			{
+				return;
+			}
+			TArray<FString> Keys;
+			Entries.GetKeys(Keys);
+			Keys.Sort();
+			for (const FString& Key : Keys)
+			{
+				TArray<FString> Values = Entries[Key].Array();
+				Values.Sort();
+				Text += Key + TEXT(" ") + FString::Join(Values, TEXT(" ")) + TEXT("\n");
+			}
+			bDirty = false;
+			LastWriteSeconds = Now;
+		}
+		FFileHelper::SaveStringToFile(Text, *Path);
+	}
+}
 
 FDistanceFieldSceneData::FDistanceFieldSceneData(FDistanceFieldSceneData&&) = default;
 
@@ -594,6 +814,31 @@ void FDistanceFieldSceneData::AsyncUpdate(FRHICommandListBase& RHICmdList, FDist
 
 	UpdateParameters.Lock(RHICmdList);
 
+	// The packed streamed mips of this upload batch that are not restored yet. Only a
+	// mip whose task had not started for r.DistanceFields.PackedMips.MaxDeferFrames frames is forwarded so (the others wait
+	// in ProcessReadRequests until their task has finished): their restores here, in parallel, before the upload.
+#if !WITH_EDITOR
+	{
+		TArray<FDistanceFieldMipUnpack*, TInlineAllocator<64>> Unfinished;
+		for (const FDistanceFieldReadRequest& Request : UpdateParameters.ReadRequestsToUpload)
+		{
+			if (Request.Unpack && Request.Unpack->bIsPacked && !Request.Unpack->Finished.IsNotified())
+			{
+				Unfinished.Add(Request.Unpack.Get());
+			}
+		}
+		if (Unfinished.Num() > 0)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_DistanceFieldUnpackMipsAtUpload);
+			TRACE_CPUPROFILER_EVENT_SCOPE(DistanceFields.UnpackMipsAtUpload);
+			ParallelFor(TEXT("DistanceFields.UnpackMips.PF"), Unfinished.Num(), 1, [&Unfinished](int32 Index)
+			{
+				Unfinished[Index]->Run();
+			}, GDistanceFieldParallelUnpack != 0 ? EParallelForFlags::Unbalanced : EParallelForFlags::ForceSingleThread);
+		}
+	}
+#endif
+
 	for (FDistanceFieldReadRequest ReadRequest : UpdateParameters.ReadRequestsToUpload)
 	{
 		const FDistanceFieldAssetState& AssetState = AssetStateArray[ReadRequest.AssetSetId];
@@ -614,14 +859,48 @@ void FDistanceFieldSceneData::AsyncUpdate(FRHICommandListBase& RHICmdList, FDist
 		const int32 NumIndirectionEntries = MipBuiltData.IndirectionDimensions.X * MipBuiltData.IndirectionDimensions.Y * MipBuiltData.IndirectionDimensions.Z;
 		const uint32 ExpectedBulkSize = NumIndirectionEntries * sizeof(uint32) + ReadRequest.NumDistanceFieldBricks * BrickSizeBytes;
 
+		// The raw bytes of a packed mip: restored by its task or the pass above, or here
+		// for a read without a restore state (a mesh whose always-loaded mip was not packed, an editor reading cooked data)
+		uint32 ReadBulkSize = ReadRequest.BulkSize;
+		TArray<uint8> LateUnpacked;
+		const bool bRestored = ReadRequest.Unpack && ReadRequest.Unpack->bIsPacked;
+		if (bRestored)
+		{
+			BulkDataReadPtr = ReadRequest.Unpack->Raw.GetData();
+			ReadBulkSize = uint32(ReadRequest.Unpack->Raw.Num());
+		}
+		else if (!ReadRequest.Unpack && UE::DistanceFieldMipPack::IsPacked(MipBuiltData, BulkDataReadPtr, ReadRequest.BulkSize))
+		{
+			LateUnpacked.SetNumUninitialized(int32(UE::DistanceFieldMipPack::RawSize(MipBuiltData)));
+			UE::DistanceFieldMipPack::Unpack(MipBuiltData, BulkDataReadPtr, ReadRequest.BulkSize, LateUnpacked.GetData(), LateUnpacked.Num());
+			BulkDataReadPtr = LateUnpacked.GetData();
+			ReadBulkSize = uint32(LateUnpacked.Num());
+		}
+		if (ReadRequest.Unpack && ReadBulkSize < ExpectedBulkSize)
+		{
+			// a packed mip whose read failed (its bytes are not a packed mip): an empty mip, every cell without a brick,
+			// instead of reading past the shorter buffer. A raw mip of the wrong size still fails the checkf below.
+#if !UE_BUILD_SHIPPING
+			UE_LOGF(LogDistanceField, Warning, "Distance field of '%ls': streamed mip %d has %u bytes, not %u; it is uploaded empty (no bricks).", *AssetState.BuiltData->AssetName.ToString(), MipIndex, ReadBulkSize, ExpectedBulkSize);
+#endif
+			LateUnpacked.Init(0xFF, int32(ExpectedBulkSize));
+			BulkDataReadPtr = LateUnpacked.GetData();
+			ReadBulkSize = ExpectedBulkSize;
+		}
+
 		check(ReadRequest.BuiltDataId == AssetState.BuiltData->GetId());
-		checkf(ReadRequest.BulkSize == ExpectedBulkSize, 
+		checkf(ReadBulkSize == ExpectedBulkSize, 
 			TEXT("Bulk size mismatch: BulkSize %u, ExpectedSize %u, NumIndirectionEntries %u, NumBricks %u, ReversedMip %u"),
-			ReadRequest.BulkSize,
+			ReadBulkSize,
 			ExpectedBulkSize,
 			NumIndirectionEntries,
 			ReadRequest.NumDistanceFieldBricks,
 			ReversedMipIndex);
+
+		if (UpdateParameters.bHashUploads && ReadBulkSize == ExpectedBulkSize)
+		{
+			DistanceFieldUploadHashes::Record(AssetState.BuiltData->AssetName, MipIndex, BulkDataReadPtr, ReadBulkSize);
+		}
 
 		const uint32* SourceIndirectionTable = (const uint32*)BulkDataReadPtr;
 		const int32* RESTRICT GlobalBlockOffsets = MipState.AllocatedBlocks.GetData();
@@ -693,6 +972,12 @@ void FDistanceFieldSceneData::AsyncUpdate(FRHICommandListBase& RHICmdList, FDist
 		const SIZE_T DistanceFieldBrickDataSizeBytes = ReadRequest.NumDistanceFieldBricks * BrickSizeBytes;
 		FMemory::Memcpy(UpdateParameters.AtlasUpload.BrickUploadDataPtr + BrickUploadIndex * BrickSizeBytes, DistanceFieldBrickDataPtr, DistanceFieldBrickDataSizeBytes);
 
+		// The restored bytes are copied, so they go now
+		if (bRestored)
+		{
+			ReadRequest.Unpack->Raw.Empty();
+		}
+
 		for (int32 BrickIndex = 0; BrickIndex < MipState.NumBricks; BrickIndex++)
 		{
 			const int32 GlobalBrickIndex = BrickIndex % GDistanceFieldBlockAllocatorSizeInBricks + GlobalBlockOffsets[BrickIndex / GDistanceFieldBlockAllocatorSizeInBricks] * GDistanceFieldBlockAllocatorSizeInBricks;
@@ -725,7 +1010,15 @@ void FDistanceFieldSceneData::AsyncUpdate(FRHICommandListBase& RHICmdList, FDist
 			check(ReadRequest.Request.Status().IsCompleted());
 		}
 
-		FMemory::Free(ReadRequest.ReadOutputDataPtr);
+		// A read with a restore state: that state frees the buffer once no restore reads it
+		if (ReadRequest.Unpack)
+		{
+			ReadRequest.Unpack->Settle();
+		}
+		else
+		{
+			FMemory::Free(ReadRequest.ReadOutputDataPtr);
+		}
 	}
 
 	FIoBatch Batch;
@@ -745,7 +1038,28 @@ void FDistanceFieldSceneData::AsyncUpdate(FRHICommandListBase& RHICmdList, FDist
 			FIoReadOptions ReadOptions;
 			ReadOptions.SetRange(ReadRequest.BulkData->GetBulkDataOffsetInFile() + ReadRequest.BulkOffset, ReadRequest.BulkSize);
 			ReadOptions.SetTargetVa(ReadRequest.ReadOutputDataPtr);
-			ReadRequest.Request = Batch.Read(ChunkID, ReadOptions, IoDispatcherPriority_Low);
+
+			// A mesh cooked with packed mips (its always-loaded mip was packed) has its
+			// streamed mips restored on a task the read's completion starts (FDistanceFieldMipUnpack, which owns the buffer);
+			// any other read is issued as before
+			const FDistanceFieldAssetState& AssetState = AssetStateArray[ReadRequest.AssetSetId];
+			if (UE::DistanceFieldMipPack::HasPackedMips(AssetState.BuiltData->GetId()))
+			{
+				TSharedPtr<FDistanceFieldMipUnpack, ESPMode::ThreadSafe> Unpack = MakeShared<FDistanceFieldMipUnpack, ESPMode::ThreadSafe>();
+				Unpack->Mip = AssetState.BuiltData->Mips[AssetState.BuiltData->Mips.Num() - ReadRequest.ReversedMipIndex - 1];
+				Unpack->AssetName = AssetState.BuiltData->AssetName;
+				Unpack->Packed = ReadRequest.ReadOutputDataPtr;
+				Unpack->PackedSize = ReadRequest.BulkSize;
+				ReadRequest.Unpack = Unpack;
+				ReadRequest.Request = Batch.ReadWithCallback(ChunkID, ReadOptions, IoDispatcherPriority_Low, [Unpack](TIoStatusOr<FIoBuffer> Result)
+				{
+					FDistanceFieldMipUnpack::OnReadComplete(Unpack, Result.IsOk());
+				});
+			}
+			else
+			{
+				ReadRequest.Request = Batch.Read(ChunkID, ReadOptions, IoDispatcherPriority_Low);
+			}
 		}
 		else
 		{
@@ -949,6 +1263,13 @@ void FDistanceFieldSceneData::ProcessReadRequests(
 		else
 		{
 			bReady = bReady && ReadRequest.Request.Status().IsCompleted();
+		}
+
+		// A packed streamed mip waits here for its restore (FDistanceFieldMipUnpack), so
+		// the upload neither does nor waits for that work
+		if (bReady && ReadRequest.Unpack)
+		{
+			bReady = ReadRequest.Unpack->IsReadyForUpload();
 		}
 #endif
 
@@ -1430,6 +1751,10 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	// Mask should be set in FSceneRenderer::PrepareDistanceFieldScene before calling this
 	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
 
+	// The packed-mip upload hash check's file (r.DistanceFields.PackedMips.UploadHashFile)
+	const FString UploadHashFile = DistanceFieldUploadHashes::RenderThreadPath;
+	DistanceFieldUploadHashes::FlushIfDue(UploadHashFile);
+
 	TArray<FDistanceFieldAssetMipId> AssetDataUploads;
 
 	for (FSetElementId AssetSetId : DistanceFieldAssetRemoves)
@@ -1558,6 +1883,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	{
 		FDistanceFieldAsyncUpdateParameters& UpdateParameters = *GraphBuilder.AllocObject<FDistanceFieldAsyncUpdateParameters>(BrickUploadCoordinatesBuffer, BrickUploadDataBuffer, IndirectionUploadIndicesBuffer, IndirectionUploadDataBuffer);
 		UpdateParameters.DistanceFieldSceneData = this;
+		UpdateParameters.bHashUploads = !UploadHashFile.IsEmpty();
 
 		FDistanceFieldIndirectionAtlasUpload& IndirectionAtlasUpload = UpdateParameters.IndirectionAtlasUpload;
 		FDistanceFieldAtlasUpload& AtlasUpload = UpdateParameters.AtlasUpload;

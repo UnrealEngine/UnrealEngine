@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Texture2D.cpp: Implementation of UTexture2D.
@@ -112,6 +113,12 @@ static FAutoConsoleVariableRef CVarUseGenericStreamingPath(
 	ECVF_Default
 );
 
+namespace UE::Texture::Private
+{
+	// Texture.cpp
+	int32 FirstWholeBlockMip(const FTexturePlatformData& PlatformData, int32 FirstMip);
+}
+
 static int32 MobileReduceLoadedMips(int32 NumTotalMips)
 {
 	// apply cvar options to reduce the number of mips created at runtime
@@ -151,6 +158,25 @@ void FTexture2DMipMap::Serialize(FArchive& Ar, UObject* Owner, int32 MipIdx, boo
 {
 	if (bSerializeMipData)
 	{
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+		FBulkDataMetaDataScope TaggedMetaData(Ar);
+		if (TaggedMetaData.IsActive())
+		{
+			const UTexture* Texture = Cast<UTexture>(Owner);
+			const TextureGroup LodGroup = Texture ? Texture->LODGroup.GetValue() : TEXTUREGROUP_World;
+
+			TaggedMetaData.SetCallback([this, MipIdx, LodGroup](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
+				{
+					MetaData.Reserve(MetaData.Num() + 5);
+					MetaData.Emplace(TEXT("LODGroup"), StaticEnum<TextureGroup>()->GetNameStringByValue(LodGroup));
+					MetaData.Emplace(TEXT("MipIdx"), LexToString(MipIdx));
+					MetaData.Emplace(TEXT("Width"), LexToString(SizeX));
+					MetaData.Emplace(TEXT("Height"), LexToString(SizeY));
+					MetaData.Emplace(TEXT("Depth"), LexToString(SizeZ));
+				});
+		}
+#endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
 #if WITH_EDITORONLY_DATA
 		BulkData.Serialize(Ar, Owner, MipIdx, false, FileRegionType);
 #else
@@ -789,7 +815,9 @@ void UTexture2D::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 			const int32 NumMipsInTail = PlatformData->GetNumMipsInTail();
 			const int32 MipTailBaseIndex = FMath::Max(0, NumMipsInTail > 0 ? (PlatformData->Mips.Num() - NumMipsInTail) : (PlatformData->Mips.Num() - 1));
 
-			const int32 FirstMip = FMath::Min(FMath::Max(0, GetCachedLODBias()), MipTailBaseIndex);
+			// the nearest mip that is whole blocks where the RHI requires that, as GetResourcePostInitState picks it (the strip
+			// leaves it no other mip to pick)
+			const int32 FirstMip = UE::Texture::Private::FirstWholeBlockMip(*PlatformData, FMath::Min(FMath::Max(0, GetCachedLODBias()), MipTailBaseIndex));
 			if (FirstMip < MipTailBaseIndex)
 			{
 				// Remove any mips after the first mip.
@@ -1619,6 +1647,8 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(PackageName, ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(FRHITextureCreateDesc().GetTraceClassName(), ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, FRHITextureCreateDesc().GetTraceClassName(), PackageName);
+
+	ResolvePendingTextureReference();
 
 	uint32 MaxAnisotropy = 0;
 	if (VirtualTextureScalability::IsAnisotropicFilteringEnabled())

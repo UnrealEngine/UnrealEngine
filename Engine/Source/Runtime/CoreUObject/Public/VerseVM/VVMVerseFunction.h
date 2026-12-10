@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -32,6 +33,9 @@ class UVerseFunction : public UFunction
 	GENERATED_BODY()
 
 public:
+	// This is the asset path that all `UVerseFunction`s get when generated.
+	COREUOBJECT_API static const FTopLevelAssetPath VerseFunctionTopLevelAssetPath;
+
 	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer);
 	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags = FUNC_None, SIZE_T ParamsSize = 0);
 
@@ -59,6 +63,8 @@ public:
 	   // The alternate name is used between the native function declaration and the expected verse name
 		FName AlternateName = {};
 	};
+
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 
 	EVerseFunctionFlags VerseFunctionFlags = EVerseFunctionFlags::None;
 

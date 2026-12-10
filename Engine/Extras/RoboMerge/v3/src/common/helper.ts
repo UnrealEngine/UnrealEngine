@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import * as Sentry from '@sentry/node';
 import { promisify } from 'util';
@@ -73,6 +74,17 @@ export async function closeSentry(logger: ContextualLogger) {
 
 export const _nextTick = promisify(process.nextTick);
 export const _setTimeout = promisify(setTimeout);
+
+// Like Promise.all, but waits for every promise to settle before rethrowing the first error
+export async function allSettledOrThrow<T>(promises: Promise<T>[]): Promise<T[]> {
+	const results = await Promise.allSettled(promises)
+	for (const result of results) {
+		if (result.status === 'rejected') {
+			throw result.reason
+		}
+	}
+	return results.map(result => (result as PromiseFulfilledResult<T>).value)
+}
 
 export function setDefault<K, V>(map: Map<K, V>, key: K, def: V): V {
 	const val = map.get(key)

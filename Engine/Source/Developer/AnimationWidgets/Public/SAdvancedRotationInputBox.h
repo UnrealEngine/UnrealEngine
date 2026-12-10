@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "AnimationCoreLibrary.h"
+#include "HAL/IConsoleManager.h"
 #include "Layout/Margin.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
@@ -15,6 +18,8 @@
 #include "Framework/SlateDelegates.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/Input/NumericUnitTypeInterface.inl"
+
+extern ANIMATIONWIDGETS_API TAutoConsoleVariable<bool> CVarAnimationWidgetsLUFView;
 
 namespace ESlateRotationRepresentation
 {
@@ -170,6 +175,12 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
+	static bool IsLUFViewMode()
+	{
+		return AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward
+			&& CVarAnimationWidgetsLUFView.GetValueOnGameThread();
+	}
+
 	void Construct( const FArguments& InArgs )
 	{
 		Representation = InArgs._Representation;
@@ -209,6 +220,10 @@ public:
 				.bColorAxisLabels(InArgs._bColorAxisLabels)
 				.Font(InArgs._Font)
 				.AllowSpin(InArgs._AllowSpin)
+				.RollDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Forward) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::X))
+				.PitchDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Left) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Y))
+				.YawDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Up) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Z))
+				.Swizzle(IsLUFViewMode() ? AxisDisplayInfo::GetTransformAxisSwizzle() : FIntVector4(0, 1, 2, 3))
 				.TypeInterface(DegreesTypeInterface)
 				.Roll(this, &SAdvancedRotationInputBox::HandleGetNumericValue, ESlateTransformSubComponent::Roll)
 				.Yaw(this, &SAdvancedRotationInputBox::HandleGetNumericValue, ESlateTransformSubComponent::Yaw)
@@ -245,6 +260,10 @@ public:
 				.bColorAxisLabels(InArgs._bColorAxisLabels)
 				.Font(InArgs._Font)
 				.AllowSpin(InArgs._AllowSpin)
+				.XDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Forward) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::X))
+				.YDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Left) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Y))
+				.ZDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Up) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Z))
+				.Swizzle(IsLUFViewMode() ? AxisDisplayInfo::GetTransformAxisSwizzle() : FIntVector4(0, 1, 2, 3))
 				.SpinDelta(0.01f)
 				.MinSliderVector(FVector(-360.f, -360.f, -360.f))
 				.MaxSliderVector(FVector(360.f, 360.f, 360.f))
@@ -285,6 +304,10 @@ public:
 				.bColorAxisLabels(InArgs._bColorAxisLabels)
 				.Font(InArgs._Font)
 				.AllowSpin(InArgs._AllowSpin)
+				.XDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Forward) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::X))
+				.YDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Left) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Y))
+				.ZDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Up) : AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Z))
+				.Swizzle(IsLUFViewMode() ? AxisDisplayInfo::GetTransformAxisSwizzle() : FIntVector4(0, 1, 2, 3))
 				.SpinDelta(0.001f)
 				.MinSliderVector(FVector4(-1.f, -1.f, -1.f, -1.f))
 				.MaxSliderVector(FVector4(1.f, 1.f, 1.f, 1.f))
@@ -346,6 +369,10 @@ public:
 				.bColorAxisLabels(InArgs._bColorAxisLabels)
 				.Font(InArgs._Font)
 				.AllowSpin(InArgs._AllowSpin)
+				.XDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward) : AxisDisplayInfo::GetAxisDisplayName(EAxisList::X))
+				.YDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left) : AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y))
+				.ZDisplayName(IsLUFViewMode() ? AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up) : AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z))
+				.Swizzle(IsLUFViewMode() ? AxisDisplayInfo::GetTransformAxisSwizzle() : FIntVector4(0, 1, 2, 3))
 				.SpinDelta(0.01f)
 				.MinSliderVector(FVector(-1.f, -1.f, -1.f))
 				.MaxSliderVector(FVector(1.f, 1.f, 1.f))

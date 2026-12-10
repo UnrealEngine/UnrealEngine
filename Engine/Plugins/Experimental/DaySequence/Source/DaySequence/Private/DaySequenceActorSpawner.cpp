@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DaySequenceActorSpawner.h"
 
@@ -11,7 +12,8 @@
 #include "Misc/PackageName.h"
 #include "MovieSceneFwd.h"
 #include "MovieSceneSpawnable.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXCommon.h"
+#include "FXSystemComponent.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
@@ -170,19 +172,21 @@ UObject* FDaySequenceActorSpawner::SpawnObject(FMovieSceneSpawnable& Spawnable, 
 	}
 
 	{
-		// Disable all particle components so that they don't auto fire as soon as the actor is spawned. The particles should be triggered through the particle track.
+		// Disable all Cascade particle components so that they don't auto fire as soon as the actor is spawned. The particles should be triggered through the particle track.
 		for (UActorComponent* Component : ObjectTemplate->GetComponents())
 		{
-			if (UParticleSystemComponent* ParticleComponent = Cast<UParticleSystemComponent>(Component))
+			if (FCascadeTypeLookup::IsParticleSystemComponent(Component))
 			{
 				// The particle needs to be set inactive in case its template was active.
-				ParticleComponent->SetActiveFlag(false);
+				CastChecked<UFXSystemComponent>(Component)->SetActiveFlag(false);
 				Component->bAutoActivate = false;
 			}
 		}
 	}
 
-	AActor* SpawnedActor = WorldContext->SpawnActorAbsolute(ObjectTemplate->GetClass(), SpawnTransform, SpawnInfo);
+	SpawnInfo.TransformScaleMethod = ESpawnActorScaleMethod::OverrideRootScale;
+
+	AActor* SpawnedActor = WorldContext->SpawnActor(ObjectTemplate->GetClass(), &SpawnTransform, SpawnInfo);
 	if (!SpawnedActor)
 	{
 		return nullptr;

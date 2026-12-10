@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "RemoteSessionRole.h"
@@ -117,6 +118,7 @@ void FRemoteSessionRole::CloseConnections()
 	PendingState = ConnectionState::Unknown;
 	RemoteVersion = TEXT("");
 	RemoteBuildInfo.Reset();
+	RemoteHelloV2Pairs.Reset();
 	LastPingTime = 0;
 	SecondsForPeerResponse = 0;
 	LastReponseTime = 0;
@@ -186,7 +188,14 @@ void FRemoteSessionRole::Tick(float DeltaTime)
 		{
 			if (OSCConnection->IsThreaded() == false)
 			{
-				OSCConnection->ReceiveAndDispatchMessages();
+				// A rejected handshake can close the role during dispatch. Keep the dispatcher
+				// alive until it returns, then stop using the closed connection.
+				const TSharedPtr<FBackChannelOSCConnection, ESPMode::ThreadSafe> DispatchConnection = OSCConnection;
+				DispatchConnection->ReceiveAndDispatchMessages();
+				if (!OSCConnection.IsValid())
+				{
+					return;
+				}
 			}
 
 			if (GetCurrentState() == ConnectionState::Connected)
@@ -298,6 +307,16 @@ void FRemoteSessionRole::RegisterHelloRouteMessageDelegate(FBackChannelRouteDele
 	}
 }
 
+void FRemoteSessionRole::RegisterAdditionalRouteDelegate(const TCHAR* Path, FBackChannelRouteDelegate::FDelegate InDelegate)
+{
+	TBackChannelSharedPtr<IBackChannelConnection> BoundConnection = BackChannelConnection.Pin();
+	if (ensure(BoundConnection.IsValid()))
+	{
+		FDelegateHandle Handle = BoundConnection->AddRouteDelegate(Path, InDelegate);
+		AdditionalRouteDelegateHandles.Emplace(FString(Path), Handle);
+	}
+}
+
 void FRemoteSessionRole::RemoveAllDelegates(FDelegateUserObject UserObject)
 {
 	ConnectionChangeDelegate.RemoveAll(UserObject);
@@ -328,6 +347,7 @@ void FRemoteSessionRole::RemoveRouteDelegates()
 {
 	if (!BackChannelConnection.IsValid())
 	{
+		AdditionalRouteDelegateHandles.Reset();
 		return;
 	}
 	TBackChannelSharedPtr<IBackChannelConnection> InConnection = BackChannelConnection.Pin();
@@ -339,6 +359,12 @@ void FRemoteSessionRole::RemoveRouteDelegates()
 	InConnection->RemoveRouteDelegate(kPongEndPoint, RouteDelegates.Pong);
 	InConnection->RemoveRouteDelegate(kLegacyVersionEndPoint, RouteDelegates.LegacyReceive);
 	InConnection->RemoveRouteDelegate(kChangeChannelEndPoint, RouteDelegates.ChangeChannel);
+
+	for (TPair<FString, FDelegateHandle>& Route : AdditionalRouteDelegateHandles)
+	{
+		InConnection->RemoveRouteDelegate(Route.Key, Route.Value);
+	}
+	AdditionalRouteDelegateHandles.Reset();
 
 	for (FDelegateHandle& Handle : ExternalHelloRouteDelegateHandles)
 	{
@@ -388,8 +414,10 @@ void FRemoteSessionRole::BindEndpoints(TBackChannelSharedPtr<IBackChannelConnect
 
 void FRemoteSessionRole::SendLegacyVersionCheck()
 {
-	if (ensureMsgf(GetCurrentState() == ConnectionState::UnversionedConnection,
-		TEXT("Can only send version check in an unversioned state. Current State is %s"),
+	// Clients initiate negotiation; hosts reply after accepting the peer's version.
+	const bool bCanReply = GetCurrentState() == ConnectionState::Connected && IsLegacyConnection();
+	if (ensureMsgf(GetCurrentState() == ConnectionState::UnversionedConnection || bCanReply,
+		TEXT("Can only initiate version negotiation or reply to an accepted version. Current State is %s"),
 		LexToString(GetCurrentState())))
 	{
 		TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
@@ -407,6 +435,12 @@ void FRemoteSessionRole::SendLegacyVersionCheck()
 
 void FRemoteSessionRole::OnReceiveLegacyVersion(IBackChannelPacket& Message)
 {
+	// Ignore remaining queued handshake messages after a rejection closed the connection.
+	if (!OSCConnection.IsValid())
+	{
+		return;
+	}
+
 	if (IsStateCurrentOrPending(ConnectionState::Connected))
 	{
 		UE_LOGF(LogRemoteSession, Log, "Already connected with new protocol. Ignoring legacy connection message.");
@@ -437,18 +471,16 @@ void FRemoteSessionRole::OnReceiveLegacyVersion(IBackChannelPacket& Message)
 	}
 	else
 	{
-		// this path should not be possible..
-		bool value = ensureMsgf(false, TEXT("Received new protocol version through legacy handshake!"));
-		if (value)
-		{
-			RemoteVersion = VersionString;
-		}
+		VersionErrorMessage = TEXT("FRemoteSessionRole: Received new protocol version through legacy handshake; expected /RS.Hello");
 	}
 
 	if (VersionErrorMessage.Len() > 0)
 	{
 		UE_LOGF(LogRemoteSession, Error, "%ls", *VersionErrorMessage);
 		UE_LOGF(LogRemoteSession, Log, "FRemoteSessionRole: Closing connection due to version mismatch");
+		// Unbind before teardown: the dispatcher may still have packets from this rejected
+		// connection in its current batch, including channel requests and Goodbye.
+		RemoveRouteDelegates();
 		CloseWithError(VersionErrorMessage);
 	}
 	else
@@ -460,8 +492,10 @@ void FRemoteSessionRole::OnReceiveLegacyVersion(IBackChannelPacket& Message)
 
 void FRemoteSessionRole::SendHello()
 {
-	if (ensureMsgf(GetCurrentState() == ConnectionState::UnversionedConnection,
-		TEXT("Can only send version check in an unversioned state. Current State is %s"),
+	// Clients initiate negotiation; hosts reply after accepting the peer's version.
+	const bool bCanReply = GetCurrentState() == ConnectionState::Connected && GetRemoteVersion() == IRemoteSessionModule::GetLocalVersion();
+	if (ensureMsgf(GetCurrentState() == ConnectionState::UnversionedConnection || bCanReply,
+		TEXT("Can only initiate version negotiation or reply to an accepted version. Current State is %s"),
 		LexToString(GetCurrentState())))
 	{
 		TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
@@ -494,11 +528,18 @@ void FRemoteSessionRole::SendHelloV2()
 	Packet->SetPath(kHelloV2EndPoint);
 	WriteNamedPair(*Packet, TEXT("BuildInfo"), IRemoteSessionModule::GetClientBuildInfo());
 	// Future v2-only fields are added here as additional named pairs.
+	AppendExtraHelloV2Pairs(*Packet);
 	OSCConnection->SendPacket(Packet);
 }
 
 void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
 {
+	// Ignore remaining queued handshake messages after a rejection closed the connection.
+	if (!OSCConnection.IsValid())
+	{
+		return;
+	}
+
 	if (IsStateCurrentOrPending(ConnectionState::Connected) || IsLegacyConnection())
 	{
 		UE_LOGF(LogRemoteSession, Log, "Received Hello to established legacy connection. Switching to new protocol");
@@ -533,6 +574,9 @@ void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
 	{
 		UE_LOGF(LogRemoteSession, Error, "%ls", *VersionErrorMessage);
 		UE_LOGF(LogRemoteSession, Log, "FRemoteSessionRole: Closing connection due to version mismatch");
+		// Unbind before teardown: the dispatcher may still have packets from this rejected
+		// connection in its current batch, including channel requests and Goodbye.
+		RemoveRouteDelegates();
 		CloseWithError(VersionErrorMessage);
 	}
 	else
@@ -543,16 +587,33 @@ void FRemoteSessionRole::OnReceiveHello(IBackChannelPacket& Message)
 
 void FRemoteSessionRole::OnReceiveHelloV2(IBackChannelPacket& Message)
 {
-	const TMap<FString, FString> Pairs = ReadNamedPairs(Message);
-	if (const FString* BuildInfo = Pairs.Find(TEXT("BuildInfo")))
+	RemoteHelloV2Pairs = ReadNamedPairs(Message);
+	if (const FString* BuildInfo = RemoteHelloV2Pairs.Find(TEXT("BuildInfo")))
 	{
 		RemoteBuildInfo = *BuildInfo;
+	}
+
+	NotifyChannelsOfRemoteCapabilities();
+}
+
+void FRemoteSessionRole::NotifyChannelsOfRemoteCapabilities()
+{
+	for (const TSharedPtr<IRemoteSessionChannel>& Channel : Channels)
+	{
+		if (Channel.IsValid())
+		{
+			Channel->OnRemoteCapabilitiesUpdated(RemoteHelloV2Pairs);
+		}
 	}
 }
 
 void FRemoteSessionRole::SendGoodbye(const FString& InReason)
 {
-	if (GetCurrentState() == ConnectionState::Connected && OSCConnection->IsConnected())
+	// Rejected handshakes must report their reason before the connection is closed.
+	const bool bCanSend = GetCurrentState() == ConnectionState::Connected
+		|| GetCurrentState() == ConnectionState::EstablishingVersion
+		|| GetCurrentState() == ConnectionState::UnversionedConnection;
+	if (bCanSend && OSCConnection.IsValid() && OSCConnection->IsConnected())
 	{
 		TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
 
@@ -703,6 +764,9 @@ bool FRemoteSessionRole::OpenChannel(const FRemoteSessionChannelInfo& Info)
 
 		UE_LOGF(LogRemoteSession, Log, "OpenChannel: Created Channel %ls with mode %ls", *Info.Type, *ModeString);
 		Channels.Add(NewChannel);
+
+		// Propagate already-received V2 hello pairs so channels created after the handshake still see them.
+		NewChannel->OnRemoteCapabilitiesUpdated(RemoteHelloV2Pairs);
 
 		TBackChannelSharedPtr<IBackChannelPacket> Packet = OSCConnection->CreatePacket();
 

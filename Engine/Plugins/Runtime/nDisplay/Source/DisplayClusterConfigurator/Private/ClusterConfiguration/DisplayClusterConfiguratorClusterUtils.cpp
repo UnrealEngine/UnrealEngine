@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ClusterConfiguration/DisplayClusterConfiguratorClusterUtils.h"
 
+#include "ClusterConfiguration/DisplayClusterConfiguratorIdentityTracker.h"
+#include "ClusterConfiguration/DisplayClusterConfiguratorReferenceFixup.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfiguratorLog.h"
@@ -78,6 +81,18 @@ namespace UE::DisplayClusterConfiguratorClusterUtils
 	}
 	
 	const FString DefaultNewHostName = TEXT("Host");
+
+	/** Whether a viewport with this id is still in the cluster that owns ClusterNode (viewport ids are cluster-wide). */
+	bool IsViewportIdInClusterOf(const UDisplayClusterConfigurationClusterNode* ClusterNode, const FString& ViewportId)
+	{
+		const UDisplayClusterConfigurationCluster* Cluster = ClusterNode ? Cast<UDisplayClusterConfigurationCluster>(ClusterNode->GetOuter()) : nullptr;
+		if (Cluster == nullptr)
+		{
+			return ClusterNode != nullptr && ClusterNode->Viewports.Contains(ViewportId);
+		}
+
+		return UE::DisplayClusterConfiguratorReferenceFixup::FindViewportInCluster(Cluster, ViewportId) != nullptr;
+	}
 }
 
 using namespace UE::DisplayClusterConfiguratorPropertyUtils;
@@ -261,9 +276,32 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveHost(UDisplayClusterConfi
 		return false;
 	}
 
+	// Collect the nodes themselves rather than their keys. RemoveClusterNodeFromCluster() takes the node,
+	// so carrying the pointer avoids looking the key back up in a map that the removal loop is mutating,
+	// and keeps the validity check on the same value that is later used.
+	TArray<UDisplayClusterConfigurationClusterNode*> ClusterNodesToRemove;
+	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Pair : Cluster->Nodes)
+	{
+		if (IsValid(Pair.Value) && Pair.Value->Host == Host)
+		{
+			ClusterNodesToRemove.Add(Pair.Value);
+		}
+	}
+
+	const bool bHasHostData = Cluster->HostDisplayData.Contains(Host);
+
+	// [UE-395294] One tracker for the whole removal: the trackers in RemoveClusterNodeFromCluster() then store nothing, so
+	// the undo entry holds two snapshots of the cluster rather than two per node. Only created when something is removed,
+	// so a call that changes nothing still leaves no undo entry.
+	TOptional<FScopedClusterIdentityTracker> IdentityTracker;
+	if (bHasHostData || ClusterNodesToRemove.Num() > 0)
+	{
+		IdentityTracker.Emplace(Cluster);
+	}
+
 	bool bDataRemoved = false;
 
-	if (Cluster->HostDisplayData.Contains(Host))
+	if (bHasHostData)
 	{
 		Cluster->Modify();
 		
@@ -278,18 +316,6 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveHost(UDisplayClusterConfi
 		Cluster->HostDisplayData.Remove(Host);
 
 		bDataRemoved = true;
-	}
-
-	// Collect the nodes themselves rather than their keys. RemoveClusterNodeFromCluster() takes the node,
-	// so carrying the pointer avoids looking the key back up in a map that the removal loop is mutating,
-	// and keeps the validity check on the same value that is later used.
-	TArray<UDisplayClusterConfigurationClusterNode*> ClusterNodesToRemove;
-	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Pair : Cluster->Nodes)
-	{
-		if (IsValid(Pair.Value) && Pair.Value->Host == Host)
-		{
-			ClusterNodesToRemove.Add(Pair.Value);
-		}
 	}
 
 	for (UDisplayClusterConfigurationClusterNode* ClusterNodeToRemove : ClusterNodesToRemove)
@@ -412,6 +438,8 @@ UDisplayClusterConfigurationClusterNode* UE::DisplayClusterConfiguratorClusterUt
 		return nullptr;
 	}
 
+	const FScopedClusterIdentityTracker IdentityTracker(Cluster);
+
 	FString ClusterNodeName = "";
 
 	// First, remove the cluster node from its current parent cluster, if it has one.
@@ -450,6 +478,8 @@ UDisplayClusterConfigurationClusterNode* UE::DisplayClusterConfiguratorClusterUt
 	check(ClusterNode != NewClusterNode);
 	ClusterNode->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty);
 	ClusterNode->SetFlags(RF_Transient);
+
+	FDisplayClusterConfiguratorUtils::MarkDisplayClusterBlueprintAsModified(NewClusterNode, true);
 	
 	return NewClusterNode;
 }
@@ -472,6 +502,12 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveClusterNodeFromCluster(UD
 		if (const FString* KeyPtr = ClusterNodeParent->Nodes.FindKey(ClusterNode))
 		{
 			const FString ClusterNodeName = *KeyPtr;
+
+			const FScopedClusterIdentityTracker IdentityTracker(ClusterNodeParent);
+
+			// Removing a node removes its viewports, so their references go too
+			TArray<FString> ViewportNames;
+			ClusterNode->Viewports.GenerateKeyArray(ViewportNames);
 
 			ClusterNode->Modify();
 
@@ -502,6 +538,18 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveClusterNodeFromCluster(UD
 					if (IsValid(NodesKeyVal.Value) && SetClusterNodeAsPrimary(NodesKeyVal.Value))
 					{
 						break;
+					}
+				}
+			}
+
+			{
+				using namespace UE::DisplayClusterConfiguratorReferenceFixup;
+				FixupAssetOf(ClusterNodeParent, EItemType::ClusterNode, ClusterNodeName, {});
+				for (const FString& ViewportName : ViewportNames)
+				{
+					if (FindViewportInCluster(ClusterNodeParent, ViewportName) == nullptr)
+					{
+						FixupAssetOf(ClusterNodeParent, EItemType::Viewport, ViewportName, {});
 					}
 				}
 			}
@@ -539,6 +587,8 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RenameClusterNode(UDisplayClust
 				return false;
 			}
 
+			const FScopedClusterIdentityTracker IdentityTracker(ClusterNodeParent);
+
 			const bool bIsPrimary = IsClusterNodePrimary(ClusterNode);
 
 			ClusterNode->Modify();
@@ -562,6 +612,10 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RenameClusterNode(UDisplayClust
 			{
 				SetClusterNodeAsPrimary(NewClusterNode);
 			}
+
+			UE::DisplayClusterConfiguratorReferenceFixup::FixupAssetOf(ClusterNodeParent, UE::DisplayClusterConfiguratorReferenceFixup::EItemType::ClusterNode, OldClusterNodeName, UniqueName);
+
+			FDisplayClusterConfiguratorUtils::MarkDisplayClusterBlueprintAsModified(NewClusterNode, true);
 
 			return true;
 		}
@@ -680,6 +734,9 @@ UDisplayClusterConfigurationViewport* UE::DisplayClusterConfiguratorClusterUtils
 		return nullptr;
 	}
 
+	// When the viewport is dragged from another node, that node is in the same cluster.
+	const FScopedClusterIdentityTracker IdentityTracker(Cast<UDisplayClusterConfigurationCluster>(ClusterNode->GetOuter()));
+
 	FString ViewportName = "";
 
 	// First, remove the viewport from its current parent node, if it has one.
@@ -746,6 +803,8 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveViewportFromClusterNode(U
 		{
 			const FString ViewportName = *KeyPtr;
 
+			const FScopedClusterIdentityTracker IdentityTracker(Viewport->GetTypedOuter<UDisplayClusterConfigurationCluster>());
+
 			Viewport->Modify();
 			ViewportParent->Modify();
 
@@ -753,6 +812,14 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RemoveViewportFromClusterNode(U
 			ensure (Viewport->GetPackage() == GetTransientPackage());
 			
 			Viewport->SetFlags(RF_Transient);
+
+			// A pasted copy can share the id with another viewport until it is renamed; keep that viewport's references
+			if (!IsViewportIdInClusterOf(ViewportParent, ViewportName))
+			{
+				UE::DisplayClusterConfiguratorReferenceFixup::FixupAssetOf(ViewportParent, UE::DisplayClusterConfiguratorReferenceFixup::EItemType::Viewport, ViewportName, {});
+			}
+
+			FDisplayClusterConfiguratorUtils::MarkDisplayClusterBlueprintAsModified(ViewportParent, true);
 			
 			return true;
 		}
@@ -785,6 +852,8 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RenameViewport(UDisplayClusterC
 				return false;
 			}
 
+			const FScopedClusterIdentityTracker IdentityTracker(Viewport->GetTypedOuter<UDisplayClusterConfigurationCluster>());
+
 			const FString UniqueName = GetUniqueNameForViewport(NewViewportName, ViewportParent);
 			
 			Viewport->Modify();
@@ -804,6 +873,12 @@ bool UE::DisplayClusterConfiguratorClusterUtils::RenameViewport(UDisplayClusterC
 			check(Viewport != NewViewport);
 			Viewport->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_DoNotDirty);
 			Viewport->SetFlags(RF_Transient);
+
+			// Paste and duplicate rename copies that share the id with the original viewport; the references stay with the original
+			if (!IsViewportIdInClusterOf(ViewportParent, OldViewportName))
+			{
+				UE::DisplayClusterConfiguratorReferenceFixup::FixupAssetOf(ViewportParent, UE::DisplayClusterConfiguratorReferenceFixup::EItemType::Viewport, OldViewportName, UniqueName);
+			}
 			
 			FDisplayClusterConfiguratorUtils::MarkDisplayClusterBlueprintAsModified(NewViewport, true);
 			

@@ -45,7 +45,7 @@ ShaderFlags::ShaderFlags()
       m_bSamplerDescriptorHeapIndexing(false),
       m_bAtomicInt64OnHeapResource(false), m_bResMayNotAlias(false),
       m_bAdvancedTextureOps(false), m_bWriteableMSAATextures(false),
-      m_bWaveMMA(false), m_bSampleCmpGradientOrBias(false),
+      m_bReserved(false), m_bSampleCmpGradientOrBias(false),
       m_bExtendedCommandInfo(false), m_bUsesDerivatives(false),
       // UE Change Begin: Check for derivative ops (in compute)
       m_bHasComputeDerivativeOps(false),
@@ -128,8 +128,6 @@ uint64_t ShaderFlags::GetFeatureInfo() const {
                ? hlsl::DXIL::ShaderFeatureInfo_WriteableMSAATextures
                : 0;
 
-  Flags |= m_bWaveMMA ? hlsl::DXIL::ShaderFeatureInfo_WaveMMA : 0;
-
   Flags |= m_bSampleCmpGradientOrBias
                ? hlsl::DXIL::ShaderFeatureInfo_SampleCmpGradientOrBias
                : 0;
@@ -201,7 +199,6 @@ uint64_t ShaderFlags::GetShaderFlagsRawForCollection() {
   Flags.SetResMayNotAlias(true);
   Flags.SetAdvancedTextureOps(true);
   Flags.SetWriteableMSAATextures(true);
-  Flags.SetWaveMMA(true);
   Flags.SetSampleCmpGradientOrBias(true);
   Flags.SetExtendedCommandInfo(true);
   Flags.SetUsesDerivatives(true);
@@ -450,7 +447,6 @@ ShaderFlags ShaderFlags::CollectShaderFlags(const Function *F,
   bool hasAdvancedTextureOps = false;
   bool hasSampleCmpGradientOrBias = false;
 
-  bool hasWaveMMA = false;
   bool hasExtendedCommandInfo = false;
 
   // UsesDerivatives is used to indicate any derivative use per-function, before
@@ -592,13 +588,9 @@ ShaderFlags ShaderFlags::CollectShaderFlags(const Function *F,
       if (const CallInst *CI = dyn_cast<CallInst>(&I)) {
         if (!OP::IsDxilOpFunc(CI->getCalledFunction()))
           continue;
-        Value *opcodeArg = CI->getArgOperand(DXIL::OperandIndex::kOpcodeIdx);
-        ConstantInt *opcodeConst = dyn_cast<ConstantInt>(opcodeArg);
-        DXASSERT(opcodeConst, "DXIL opcode arg must be immediate");
-        unsigned opcode = opcodeConst->getLimitedValue();
-        DXASSERT(opcode < static_cast<unsigned>(DXIL::OpCode::NumOpCodes),
-                 "invalid DXIL opcode");
-        DXIL::OpCode dxilOp = static_cast<DXIL::OpCode>(opcode);
+        DXIL::OpCode dxilOp = hlsl::OP::getOpCode(CI);
+        if (dxilOp == DXIL::OpCode::NumOpCodes)
+          continue;
         if (hlsl::OP::IsDxilOpWave(dxilOp))
           hasWaveOps = true;
         switch (dxilOp) {
@@ -652,6 +644,7 @@ ShaderFlags ShaderFlags::CollectShaderFlags(const Function *F,
           hasViewID = true;
           break;
         case DXIL::OpCode::AllocateRayQuery:
+        case DXIL::OpCode::AllocateRayQuery2:
         case DXIL::OpCode::GeometryIndex:
           hasRaytracingTier1_1 = true;
           break;
@@ -741,20 +734,6 @@ ShaderFlags ShaderFlags::CollectShaderFlags(const Function *F,
         case DXIL::OpCode::TextureGatherRaw:
           hasAdvancedTextureOps = true;
           break;
-        case DXIL::OpCode::WaveMatrix_Add:
-        case DXIL::OpCode::WaveMatrix_Annotate:
-        case DXIL::OpCode::WaveMatrix_Depth:
-        case DXIL::OpCode::WaveMatrix_Fill:
-        case DXIL::OpCode::WaveMatrix_LoadGroupShared:
-        case DXIL::OpCode::WaveMatrix_LoadRawBuf:
-        case DXIL::OpCode::WaveMatrix_Multiply:
-        case DXIL::OpCode::WaveMatrix_MultiplyAccumulate:
-        case DXIL::OpCode::WaveMatrix_ScalarOp:
-        case DXIL::OpCode::WaveMatrix_StoreGroupShared:
-        case DXIL::OpCode::WaveMatrix_StoreRawBuf:
-        case DXIL::OpCode::WaveMatrix_SumAccumulate:
-          hasWaveMMA = true;
-          break;
         case DXIL::OpCode::StartVertexLocation:
         case DXIL::OpCode::StartInstanceLocation:
           hasExtendedCommandInfo = true;
@@ -765,6 +744,10 @@ ShaderFlags ShaderFlags::CollectShaderFlags(const Function *F,
         case DXIL::OpCode::BarrierByNodeRecordHandle:
           if (OP::BarrierRequiresGroup(CI))
             requiresGroup = true;
+          break;
+        case DXIL::OpCode::GetGroupWaveIndex:
+        case DXIL::OpCode::GetGroupWaveCount:
+          requiresGroup = true;
           break;
         default:
           // Normal opcodes.
@@ -891,7 +874,6 @@ ShaderFlags ShaderFlags::CollectShaderFlags(const Function *F,
   flag.SetWriteableMSAATextures(setWriteableMSAATextures_1_7
                                     ? hasWriteableMSAATextures_1_7
                                     : hasWriteableMSAATextures);
-  flag.SetWaveMMA(hasWaveMMA);
   // Only bother setting the flag when there are UAVs.
   flag.SetResMayNotAlias(canSetResMayNotAlias && hasUAVs &&
                          !M->GetResMayAlias());

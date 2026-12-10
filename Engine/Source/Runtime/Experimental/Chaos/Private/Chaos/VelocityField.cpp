@@ -1,6 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/VelocityField.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #include "HAL/IConsoleManager.h"
 #include "Chaos/GraphColoring.h"
 #if INTEL_ISPC
@@ -809,5 +816,37 @@ void FVelocityAndPressureField::Apply(FSolverParticlesRange& InParticles, const 
 		}
 	}
 }
+
+#if CHAOS_DEBUG_DRAW
+void FVelocityAndPressureField::DebugDraw(
+	const TConstArrayView<FSolverVec3>& Positions,
+	const TConstArrayView<FSolverVec3>& Velocities,
+	const TConstArrayView<FSolverReal>& InvMasses,
+	FSolverReal ForceScale,
+	const Chaos::FDebugDrawHandle& Handle,
+	const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	static const FLinearColor KinematicColor = FColor::Cyan;
+	static const FLinearColor DynamicColor = FColor::Green;
+
+	for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
+	{
+		const TVec3<int32>& Element = Elements[ElementIndex];
+		if (!DeformableDebugDrawFilter::ShouldDrawElement(Params.Filter, Element.X, Element.Y, Element.Z))
+		{
+			continue;
+		}
+		const FVector Position = DeformableDebugDraw::GetWorldPosition(Params, FVector(
+			(Positions[Element.X] + Positions[Element.Y] + Positions[Element.Z]) / (FSolverReal)3.));
+
+		const bool bIsKinematic = (InvMasses[Element.X] == (FSolverReal)0.) || (InvMasses[Element.Y] == (FSolverReal)0.) || (InvMasses[Element.Z] == (FSolverReal)0.);
+		const FVector Force = DeformableDebugDraw::GetWorldVector(Params, FVector(CalculateForce(Positions, Velocities, ElementIndex) * ForceScale));
+
+		Draw.SetColor(bIsKinematic ? KinematicColor : DynamicColor);
+		Draw.DrawLine(Position, Position + Force);
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
 
 }  // End namespace Chaos::Softs

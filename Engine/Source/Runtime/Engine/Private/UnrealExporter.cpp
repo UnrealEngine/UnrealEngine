@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UExporter.cpp: Exporter class implementation.
@@ -46,6 +47,9 @@ namespace UnrealExporterPrivate
 }
 
 FString UExporter::CurrentFilename(TEXT(""));
+
+FOnPreAssetExportTask UExporter::OnPreAssetExportTask;
+FOnPostAssetExportTask UExporter::OnPostAssetExportTask;
 
 TSet< TWeakObjectPtr<UExporter> > UExporter::RegisteredExporters;
 
@@ -249,7 +253,26 @@ int32 UExporter::ExportToFile( UObject* Object, UExporter* InExporter, const TCH
 
 bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 {
-	check(Task);
+	if (!Task)
+	{
+		UE_LOGF(LogExporter, Warning, "RunAssetExportTask called with a null task");
+		return false;
+	}
+
+	OnPreAssetExportTask.Broadcast(*Task);
+	const bool bSuccess = RunAssetExportTaskInternal(Task);
+	OnPostAssetExportTask.Broadcast(*Task, bSuccess);
+	return bSuccess;
+}
+
+bool UExporter::RunAssetExportTaskInternal(UAssetExportTask* Task)
+{
+	if (!Task->Object)
+	{
+		Task->Errors.Add(FString::Printf(TEXT("No object to export to '%s'"), *Task->Filename));
+		UE_LOGF(LogExporter, Warning, "%ls", *Task->Errors.Last());
+		return false;
+	}
 
 	CurrentFilename = Task->Filename;
 	struct FScopedCleanup
@@ -515,7 +538,7 @@ void UExporter::EmitEndObject( FOutputDevice& Ar )
 FExportObjectInnerContext::FExportObjectInnerContext()
 {
 	// For each object . . .
-	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage))
+	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, EInternalObjectFlags::Garbage))
 	{
 		AddObjectToInnerMap(InnerObj);
 	}
@@ -525,7 +548,7 @@ FExportObjectInnerContext::FExportObjectInnerContext()
 FExportObjectInnerContext::FExportObjectInnerContext(const TArray<UObject*>& ObjsToIgnore)
 {
 	// For each object . . .
-	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage))
+	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, EInternalObjectFlags::Garbage))
 	{
 		if (!ObjsToIgnore.Contains(InnerObj))
 		{
@@ -778,7 +801,7 @@ void ExportProperties_Overrides
 				FArchiveSerializedPropertyChain Chain;
 				if (OverriddenProperties)
 				{
-					FOverridableTextPortPropertyPathScope ScopePath(Property);
+					FOverridablePropertyPathScope ScopePath(Property);
 					FPropertyVisitorPath* Path = FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath();
 					checkf(Path, TEXT("Expecting a path"));
 					Chain = Path->ToSerializedPropertyChain();
@@ -797,7 +820,7 @@ void ExportProperties_Overrides
 					// If the array sizes are different, we will need to export each index so on import we maintain the size
 					for (int32 DynamicArrayIndex = 0; DynamicArrayIndex < ArrayHelper.Num(); DynamicArrayIndex++)
 					{
-						FOverridableTextPortPropertyPathScope ScopePath(Property, DynamicArrayIndex, EPropertyVisitorInfoType::ContainerIndex);
+						FOverridablePropertyPathScope ScopePath(Property, DynamicArrayIndex, EPropertyVisitorInfoType::ContainerIndex);
 
 						FString	Value;
 
@@ -917,7 +940,7 @@ void ExportProperties_Overrides
 						{
 							for (int32 i : ExportIndices)
 						{
-							FOverridableTextPortPropertyPathScope ScopePath(Property, i, EPropertyVisitorInfoType::ContainerIndex);
+							FOverridablePropertyPathScope ScopePath(Property, i, EPropertyVisitorInfoType::ContainerIndex);
 
 							FString Value;
 							InnerProp->ExportTextItem_Direct(Value, ArrayHelper.GetRawPtr(i), nullptr, Parent, ExportFlags, ExportRootScope);
@@ -949,7 +972,7 @@ void ExportProperties_Overrides
 				FArchiveSerializedPropertyChain Chain;
 				if (OverriddenProperties)
 				{
-					FOverridableTextPortPropertyPathScope ScopePath(Property);
+					FOverridablePropertyPathScope ScopePath(Property);
 					Operation = FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(Map, DiffMap, PortFlags);
 					FPropertyVisitorPath* Path = FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath();
 					checkf(Path, TEXT("Expecting a path"));
@@ -1023,7 +1046,7 @@ void ExportProperties_Overrides
 						{
 							for (int32 i : ExportIndices)
 						{
-								FOverridableTextPortPropertyPathScope ScopePath(Property, i, EPropertyVisitorInfoType::ContainerIndex);
+								FOverridablePropertyPathScope ScopePath(Property, i, EPropertyVisitorInfoType::ContainerIndex);
 
 							FString Key;
 								MapHelper.KeyProp->ExportTextItem_Direct(Key, MapHelper.GetKeyPtr(i), /*DefaultValue*/nullptr, Parent, ExportFlags, ExportRootScope);
@@ -1055,7 +1078,7 @@ void ExportProperties_Overrides
 			// Recursively call this method for struct in the overridable serialization case
 			if (StructProperty != nullptr && Struct == DiffStruct && OverriddenProperties)
 						{
-				FOverridableTextPortPropertyPathScope ScopePath(StructProperty);
+				FOverridablePropertyPathScope ScopePath(StructProperty);
 
 				ExportProperties_Overrides(
 					Context, 
@@ -1076,17 +1099,24 @@ void ExportProperties_Overrides
 			// Generic property export code
 			FString	Value;
 			const bool bStaticArray = Property->ArrayDim > 1;
-			FOverridableTextPortPropertyPathScope ScopePath(Property, bStaticArray ? PropertyArrayIndex : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
+			FOverridablePropertyPathScope ScopePath(Property, bStaticArray ? PropertyArrayIndex : INDEX_NONE, bStaticArray ? EPropertyVisitorInfoType::StaticArrayIndex : EPropertyVisitorInfoType::None);
 
 			uint8* DiffData = (DiffStruct && Property->IsInContainer(DiffStruct->GetPropertiesSize())) ? Diff : NULL;
 			if (Property->ExportText_InContainer(PropertyArrayIndex, Value, ValuePtr, DiffData, Parent, ExportFlags, ExportRootScope))
 			{
-				HandleExportObject(Property, Property->ContainerPtrToValuePtr<uint8>(ValuePtr, PropertyArrayIndex), ExportObjectProp);
+				uint8* PropertyValue = Property->ContainerPtrToValuePtr<uint8>(ValuePtr, PropertyArrayIndex);
+				HandleExportObject(Property, PropertyValue, ExportObjectProp);
 
 				FString OverridableOperation;
 				if (OverriddenProperties)
 				{
-					const EOverriddenPropertyOperation Operation = FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(ValuePtr, DiffData, PortFlags);
+					const uint8* DefaultPropertyValue = DiffData ? 
+						Property->ContainerPtrToValuePtr<uint8>(DiffData, PropertyArrayIndex) :
+						nullptr;
+					const EOverriddenPropertyOperation Operation = 
+						FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(
+							PropertyValue,
+							DefaultPropertyValue, PortFlags);
 					if (Operation!=EOverriddenPropertyOperation::None)
 					{
 						OverridableOperation = FString::Printf(TEXT("<%s>"), *GetOverriddenOperationString(Operation));

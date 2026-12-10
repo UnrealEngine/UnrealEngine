@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -172,6 +173,9 @@ public:
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostLoad() override;
+#if WITH_EDITOR
+	UE_API virtual void PostEditUndo() override;
+#endif
 	// END UObject
 	#if WITH_EDITORONLY_DATA
     	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
@@ -348,8 +352,9 @@ private:
 	// NOTE: if InIndexOfOp is INDEX_None, then it assumes this is a new op
 	UE_API FName GetCleanAndUniqueOpName(const FName& InOpName, const int32 InIndexOfOp);
 	
-	// incremented by any edits that require re-initialization
-	UPROPERTY(Transient)
+	// incremented by any edits that require re-initialization. NonTransactional, so an undo never moves it back to a value a processor
+	// already initialized with (PostEditUndo moves it forward instead)
+	UPROPERTY(Transient, NonTransactional)
 	mutable int32 Version = INDEX_NONE;
 
 	// The rig to copy animation FROM.
@@ -371,12 +376,16 @@ private:
 	UPROPERTY(EditAnywhere, Category = Target)
 	TSoftObjectPtr<USkeletalMesh> TargetPreviewMesh = nullptr;
 #endif
-	
+
 public:
 
+	/** Determines the quality tier that ops are gated by (see Min Tier / Max Tier on each op) from the mesh LOD and/or the scalability tier. */
+	UPROPERTY(EditAnywhere, Category = Quality)
+	FIKRetargetQualitySettings QualitySettings;
+
 #if WITH_EDITORONLY_DATA
-	
-	// The offset applied to the target mesh in the editor viewport. 
+
+	// The offset applied to the target mesh in the editor viewport.
 	UPROPERTY(EditAnywhere, Category = PreviewOffset)
 	FVector TargetMeshOffset;
 
@@ -433,6 +442,10 @@ public:
 	// Toggle performance profiling of the op stack. 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	bool bProfileOps = false;
+	
+	// Freeze playback at a fixed per-frame delta-time for exact frame-to-frame debugging
+	UPROPERTY(Transient, EditAnywhere, Category = DebugSettings)
+	bool bFixedTickingEnabled = false;
 	
 	// The visual size of the bones in the viewport (saved between sessions). This is set from the viewport Character>Bones menu
 	UPROPERTY()

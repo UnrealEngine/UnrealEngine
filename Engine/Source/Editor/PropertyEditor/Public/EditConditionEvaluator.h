@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,6 +7,7 @@
 
 class FProperty;
 class UScriptStruct;
+class UStruct;
 
 namespace EditConditionEvaluator
 {
@@ -25,6 +27,13 @@ namespace EditConditionEvaluator
 	 *
 	 * Function-call conditions (e.g. "SomeFunction()") are not supported and fail open.
 	 */
+	UE_EXPERIMENTAL(5.8, "The behavior of IsPropertyEditable may be subject to change in the future")
+	PROPERTYEDITOR_API bool IsPropertyEditable(
+		const FProperty* Property,
+		const UStruct* Struct,
+		const void* Memory);
+
+	/** UE 5.9: 5.8's signature, kept so modules built against 5.8 still link; forwards to the UStruct overload. */
 	UE_EXPERIMENTAL(5.8, "The behavior of IsPropertyEditable may be subject to change in the future")
 	PROPERTYEDITOR_API bool IsPropertyEditable(
 		const FProperty* Property,

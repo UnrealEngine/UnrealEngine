@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -526,11 +527,11 @@ public:
 	 *
 	 * The created parameter is automatically stored in the named object registry under its name.
 	 */
-	ThisType& AddDataParameter(const FString& ParameterName, TSubclassOf<UObject> ObjectClass, UCameraNode* Target, FName TargetPropertyName)
+	ThisType& AddDataParameter(const FString& ParameterName, TSubclassOf<UObject> ObjectClass, UCameraNode* Target, FName TargetPropertyName, ECameraContextDataContainerType DataContainerType = ECameraContextDataContainerType::None)
 	{
 		UCameraObjectInterfaceDataParameter* DataParameter = NewObject<UCameraObjectInterfaceDataParameter>(CameraRig);
 		DataParameter->DataType = ECameraContextDataType::Object;
-		DataParameter->DataContainerType = ECameraContextDataContainerType::None;
+		DataParameter->DataContainerType = DataContainerType;
 		DataParameter->DataTypeObject = ObjectClass.Get();
 		DataParameter->InterfaceParameterName = ParameterName;
 
@@ -552,11 +553,11 @@ public:
 	 *
 	 * The created parameter is automatically stored in the named object registry under its name.
 	 */
-	ThisType& AddDataParameter(const FString& ParameterName, const UScriptStruct* InScriptStruct, UCameraNode* Target, FName TargetPropertyName)
+	ThisType& AddDataParameter(const FString& ParameterName, const UScriptStruct* InScriptStruct, UCameraNode* Target, FName TargetPropertyName, ECameraContextDataContainerType DataContainerType = ECameraContextDataContainerType::None)
 	{
 		UCameraObjectInterfaceDataParameter* DataParameter = NewObject<UCameraObjectInterfaceDataParameter>(CameraRig);
 		DataParameter->DataType = ECameraContextDataType::Struct;
-		DataParameter->DataContainerType = ECameraContextDataContainerType::None;
+		DataParameter->DataContainerType = DataContainerType;
 		DataParameter->DataTypeObject = InScriptStruct;
 		DataParameter->InterfaceParameterName = ParameterName;
 
@@ -576,11 +577,11 @@ public:
 	 *
 	 * The created parameter is automatically stored in the named object registry under its name.
 	 */
-	ThisType& AddDataParameter(const FString& ParameterName, TSubclassOf<UObject> ObjectClass, const FString& TargetName, FName TargetPropertyName)
+	ThisType& AddDataParameter(const FString& ParameterName, TSubclassOf<UObject> ObjectClass, const FString& TargetName, FName TargetPropertyName, ECameraContextDataContainerType DataContainerType = ECameraContextDataContainerType::None)
 	{
 		UCameraNode* Target = NamedObjectRegistry->Get<UCameraNode>(TargetName);
 		ensure(Target);
-		return AddDataParameter(ParameterName, ObjectClass, Target, TargetPropertyName);
+		return AddDataParameter(ParameterName, ObjectClass, Target, TargetPropertyName, DataContainerType);
 	}
 
 	/**
@@ -588,11 +589,11 @@ public:
 	 *
 	 * The created parameter is automatically stored in the named object registry under its name.
 	 */
-	ThisType& AddDataParameter(const FString& ParameterName, const UScriptStruct* InScriptStruct, const FString& TargetName, FName TargetPropertyName)
+	ThisType& AddDataParameter(const FString& ParameterName, const UScriptStruct* InScriptStruct, const FString& TargetName, FName TargetPropertyName, ECameraContextDataContainerType DataContainerType = ECameraContextDataContainerType::None)
 	{
 		UCameraNode* Target = NamedObjectRegistry->Get<UCameraNode>(TargetName);
 		ensure(Target);
-		return AddDataParameter(ParameterName, InScriptStruct, Target, TargetPropertyName);
+		return AddDataParameter(ParameterName, InScriptStruct, Target, TargetPropertyName, DataContainerType);
 	}
 
 	/** Runs arbitrary setup logic on the camera rig. */

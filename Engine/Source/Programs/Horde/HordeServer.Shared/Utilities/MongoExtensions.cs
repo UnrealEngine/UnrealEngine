@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
@@ -40,7 +41,7 @@ namespace HordeServer.Utilities
 		{
 			IBsonSerializerRegistry serializerRegistry = BsonSerializer.SerializerRegistry;
 			IBsonSerializer<T> documentSerializer = serializerRegistry.GetSerializer<T>();
-			return filter.Render(documentSerializer, serializerRegistry, MongoDB.Driver.Linq.LinqProvider.V2);
+			return filter.Render(new RenderArgs<T>(documentSerializer, serializerRegistry));
 		}
 
 		/// <summary>
@@ -50,7 +51,7 @@ namespace HordeServer.Utilities
 		{
 			IBsonSerializerRegistry serializerRegistry = BsonSerializer.SerializerRegistry;
 			IBsonSerializer<T> documentSerializer = serializerRegistry.GetSerializer<T>();
-			return update.Render(documentSerializer, serializerRegistry, MongoDB.Driver.Linq.LinqProvider.V2);
+			return update.Render(new RenderArgs<T>(documentSerializer, serializerRegistry));
 		}
 
 		/// <summary>

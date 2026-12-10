@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ContentBrowserDataUtils.h"
 
@@ -20,6 +21,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseFunction.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowserAssetDataUtils"
 
@@ -304,7 +307,10 @@ FText ContentBrowserDataUtils::GetFolderItemDisplayNameOverride(const FName InFo
 
 bool ContentBrowserDataUtils::IsPrimaryAsset(const FAssetData& InAssetData)
 {
-	if (InAssetData.AssetClassPath == UVerseClass::VerseClassTopLevelAssetPath || InAssetData.AssetClassPath == UVerseStruct::VerseStructTopLevelAssetPath)
+	if (InAssetData.AssetClassPath == UVerseClass::VerseClassTopLevelAssetPath 
+		|| InAssetData.AssetClassPath == UVerseStruct::VerseStructTopLevelAssetPath
+		|| InAssetData.AssetClassPath == UVerseEnum::VerseEnumTopLevelAssetPath
+		|| InAssetData.AssetClassPath == UVerseFunction::VerseFunctionTopLevelAssetPath)
 	{
 		// We should not be showing generic compiled Verse classes, only `creative_device` subclasses and other types that 
 		// can be drag-and-dropped into the level. We create aliases to display these elsewhere (ie: See FVerseClassAlias)
@@ -337,10 +343,20 @@ bool ContentBrowserDataUtils::IsPrimaryAsset(const FAssetData& InAssetData)
 
 bool ContentBrowserDataUtils::IsPrimaryAsset(UObject* InObject)
 {
-	if (const UVerseClass* VerseClass = Cast<UVerseClass>(InObject))
+	if (Cast<UVerseClass>(InObject))
 	{
 		// We should not be showing generic compiled Verse classes, only `creative_device` subclasses and other types that 
 		// can be drag-and-dropped into the level. We create aliases to display these elsewhere (ie: See FVerseClassAlias)
+		return false;
+	}
+	if (Cast<UVerseEnum>(InObject))
+	{
+		// We should not be showing compiled Verse enums
+		return false;
+	}
+	if (Cast<UVerseFunction>(InObject))
+	{
+		// We should not be showing compiled Verse functions
 		return false;
 	}
 	if (Verse::IsInternalCodegenAsset(*InObject))

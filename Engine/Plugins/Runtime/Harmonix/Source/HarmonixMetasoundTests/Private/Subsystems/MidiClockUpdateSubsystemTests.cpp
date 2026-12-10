@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/Engine.h"
 #include "HarmonixMetasound/DataTypes/MidiClock.h"
@@ -34,6 +35,10 @@ namespace HarmonixMetasoundTests::MidiClockUpdateSubsystem
 	FMidiClockUpdateSubsystemBasicTest,
 	"Harmonix.Metasound.Subsystems.MidiClockUpdateSubsystem.Basic",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiClockUpdateSubsystemBasicTest,
+		"Harmonix.Metasound.Subsystems.MidiClockUpdateSubsystem.Basic",
+		"[MustPass]")
 	bool FMidiClockUpdateSubsystemBasicTest::RunTest(const FString&)
 	{
 		using namespace HarmonixMetasound;

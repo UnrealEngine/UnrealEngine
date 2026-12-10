@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #ifndef TILE_TYPE
 	#define TILE_TYPE TILE_MODE_EMPTY
@@ -12,9 +13,6 @@
 
 // When loading SSS checkerboard pixel, do not adjust DiffuseColor/SpecularColor to preserve specular and diffuse lighting values for each pixel
 #define ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE 0
-
-#define USE_IES_PROFILE 1
-#define USE_LIGHT_FUNCTION_ATLAS 1
 
 // #MEGALIGHTS_TODO: implement two-sided and transmission path for Substrate
 #if INPUT_TYPE == 0
@@ -52,10 +50,11 @@
 #endif
 
 #if SUBSTRATE_FASTPATH || SUBSTRATE_SINGLEPATH
-#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
 #endif
 
 #include "../BlueNoise.ush"
+#include "MegaLights.ush"
 #include "MegaLightsShading.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
@@ -90,7 +89,6 @@ Texture2D<uint> PackedPixelDataTexture;
 
 uint bSubPixelShading;
 uint ShadingSampleIndex;
-float MinSampleWeight;
 float MaxShadingWeight;
 float MaxShadingWeightForHiddenLight;
 uint UseShadingConfidence;
@@ -322,7 +320,7 @@ void ShadeLightSamplesCS(
 							if (DebugContext.bIsActive)
 							{
 								Newline(DebugContext);
-								Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 3);
+								Print(DebugContext, ForwardLightData.DebugLightSceneId, Select(ForwardLightData.DebugLightSceneId == DebugLightId, FontSelected, FontValue), 9, 3);
 								Print(DebugContext, SampleWeight, FontValue, 9, 3);
 							}
 							#endif
@@ -399,7 +397,7 @@ void ShadeLightSamplesCS(
 											if (bHasTransmissionProfile)
 											{
 												// Follow CalculateEncodedOpticalDepth() computations
-												LightAttenuation.w = 1.0f - saturate(TransmissionDistance * MaterialDepthScale / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE);
+												LightAttenuation.w = 1.0f - saturate(TransmissionDistance * MaterialDepthScale / SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH);
 											}
 											else
 											{
@@ -447,7 +445,7 @@ void ShadeLightSamplesCS(
 								}
 
 								const float Lum = Luminance(SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * View.PreExposure;
-								SampleWeight *= SmoothFalloffMask(Lum, MinSampleWeight);
+								SampleWeight *= SmoothFalloffMask(Lum, ForwardLightStruct.LightCullingMinSampleWeight);
 
 								DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
 								SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;

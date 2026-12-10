@@ -1,23 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
-#include "UAFLayerStack.h"
-#include "WorkspaceViewportController.h"
-#include "Engine/SkeletalMesh.h"
-#include "Module/AnimNextModule.h"
+#include "UAF/Viewport/UAFViewportControllerBase.h"
 
 namespace UE::UAF::LayeringEditor
 {
-	class FLayerStackViewportController : public Workspace::IWorkspaceViewportController
+	class FLayerStackViewportController : public Editor::FUAFViewportControllerBase
 	{
-	public:
-		virtual void OnEnter(const FViewportContext& InViewportContext) override;
-		virtual void OnExit(FAdvancedPreviewScene* PreviewScene) override;
-
-	private:
-		void AddMeshToPreview(FAdvancedPreviewScene* PreviewScene, const TObjectPtr<const UUAFSystem> System, const TObjectPtr<const UUAFLayerStack> LayerStack, USkeletalMesh* InSkeletalMesh);
-		
-		TArray<AActor*> PreviewActors;
+	protected:
+		virtual bool ApplyAsset(UUAFComponent* InComponent, UObject* InAsset) const override;
 	};
 }

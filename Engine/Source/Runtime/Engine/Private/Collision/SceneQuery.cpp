@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/World.h"
 #include "Engine/OverlapResult.h"
@@ -588,6 +589,7 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 
 			// This block is only necessary on the game thread when dealing with cluster unions.
 			// TODO: Is there a way to get this to generalize better to the PT as well? Right now it depends on GT functions on the cluster union component.
+			// TODO: The PT will only return the root right now and not recurse. This can be implemented for the PT using the ClusterUnionManager.
 			if constexpr (Traits::IsExternalData())
 			{
 				auto DoClusterUnionTrace = [&GeomInputs, &Start, &End, TraceChannel, &Params, &ResponseParams, &ObjectParams](const FHitResult& OriginalHit, auto& NewHit)
@@ -1170,6 +1172,7 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 
 					// This block is only necessary on the game thread when dealing with cluster unions.
 					// TODO: Is there a way to get this to generalize better to the PT as well? Right now it depends on GT functions on the cluster union component.
+					// TODO: The PT will only return the root right now and not recurse. This can be implemented for the PT using the ClusterUnionManager.
 					if constexpr (std::is_base_of_v<ChaosInterface::FActorShape, OverlapHitType>)
 					{
 						auto DoClusterUnionOverlap = [&GeomPose, &Geom, TraceChannel, &Params, &ResponseParams, &ObjectParams](const FOverlapResult& OriginalOverlap, TArray<FOverlapResult>& NewOverlaps)
@@ -1406,6 +1409,32 @@ template<>
 bool FGenericPhysicsInterface::GeomOverlapMulti(const UWorld* World, const FPhysicsGeometry& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
 {
 	return GeomOverlapMulti(World, FChaosEngineInterface::GetGeometryCollection(InGeom), InPosition, InRotation, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams);
+}
+
+namespace Chaos::Private
+{
+	bool FGenericPhysicsInterface_Internal::GeomOverlapMulti(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	{
+		SCOPE_CYCLE_COUNTER(STAT_Collision_SceneQueryTotal);
+		SCOPE_CYCLE_COUNTER(STAT_Collision_GeomOverlapMultiple_Internal);
+		CSV_SCOPED_TIMING_STAT(SceneQuery, GeomOverlapMultiple_Internal);
+
+		Chaos::EnsureIsInPhysicsThreadContext();
+
+		if ((World == nullptr) || (World->GetPhysicsScene() == nullptr))
+		{
+			return false;
+		}
+
+		const FTransform GeomTransform(InRotation, InPosition);
+
+		TGeomSQInputs<FCollisionShape> SQInputs = GeomToSQInputs(InGeom, GeomTransform.GetRotation());
+		const FPhysicsGeometry& Geom = *SQInputs.GetGeometry();
+		const FCollisionShape& CollisionAnalyzerShape = *SQInputs.GetCollisionShape();
+
+		// Do an explicit PT query. The FPTOverlapHit type selects the internal solver structure inside LowLevelOverlap.
+		return GeomOverlapMultiImp<ChaosInterface::FPTOverlapHit, EQueryInfo::GatherAll>(World, Geom, CollisionAnalyzerShape, GeomTransform, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams, FDefaultAccelContainer{});
+	}
 }
 
 template<typename AccelType, typename GeomType>

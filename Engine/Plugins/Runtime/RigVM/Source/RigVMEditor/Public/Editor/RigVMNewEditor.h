@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -79,7 +80,11 @@ protected:
 	UE_API virtual UEdGraphPin* GetCurrentlySelectedPin() const override;
 	UE_API virtual void CreateDefaultCommands() override;
 	UE_API virtual TSharedRef<SGraphEditor> CreateGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UEdGraph* InGraph) override;
+	virtual bool IsSaveAssetVisible() const override { return true; }
+	virtual bool IsSaveAssetAsVisible() const override { return true; }
 	UE_API virtual void CompileImpl() override;
+	virtual void SaveAsset_Execute() override { FRigVMEditorBase::SaveAsset_Execute(); }
+	virtual void SaveAssetAs_Execute() override { FRigVMEditorBase::SaveAssetAs_Execute(); }
 	virtual void SaveAsset_Execute_Impl() override { FWorkflowCentricApplication::SaveAsset_Execute(); }
 	virtual void SaveAssetAs_Execute_Impl() override { FWorkflowCentricApplication::SaveAssetAs_Execute(); }
 	UE_API virtual bool IsGraphInCurrentBlueprint(const UEdGraph* InGraph) const override;
@@ -97,6 +102,23 @@ protected:
 
 	/** Called when the graph canvas was double clicked */
 	UE_API void HandleGraphCanvasDoubleClicked(UEdGraph* InGraph);
+
+	/**
+	 * Inserts a reroute node on the link closest to the cursor, if the Direct Reroute Node Editing
+	 * setting is on and a link is within reach. Returns whether the double click was consumed.
+	 */
+	UE_API bool TryAddRerouteNodeUnderCursor(UEdGraph* InGraph);
+
+	/** Walks the tab history of the focused graph, driven by the mouse thumb buttons */
+	UE_API void NavigateTab(FDocumentTracker::EOpenDocumentCause InCause);
+
+	/** Leaves the focused graph for the graph containing it */
+	UE_API void NavigateToParentGraph();
+	UE_API bool CanNavigateToParentGraph() const;
+
+	/** As NavigateToParentGraph, but respects UBlueprintEditorSettings::bDoubleClickNavigatesToParent */
+	UE_API void NavigateToParentGraphByDoubleClick();
+
 	UE_API void OnClosedActionMenu(UEdGraph* InEdGraph) const;
 	UE_API virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override;
 	UE_API virtual void AddReferencedObjectsImpl(FReferenceCollector& Collector) override;
@@ -111,6 +133,7 @@ protected:
 	UE_API virtual void EditGlobalOptions_Clicked() override;
 	UE_API virtual bool IsDetailsPanelEditingGlobalOptions() const override;
 	UE_API virtual bool IsDetailsPanelEditingClassDefaults() const override;
+	UE_API virtual bool HasClassDefaults() const override;
 	UE_API virtual void TryInvokingDetailsTab(bool bFlash = true) override;
 	virtual FName GetGraphExplorerWidgetID() override { return FRigVMEditorGraphExplorerTabSummoner::TabID(); }
 	UE_API virtual void RefreshInspector() override;

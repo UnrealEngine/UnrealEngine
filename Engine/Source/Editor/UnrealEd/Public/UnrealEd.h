@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,7 +30,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "ActorFactories/ActorFactoryCylinderVolume.h"
 #include "ActorFactories/ActorFactoryDeferredDecal.h"
 #include "ActorFactories/ActorFactoryDirectionalLight.h"
-#include "ActorFactories/ActorFactoryEmitter.h"
 #include "ActorFactories/ActorFactoryEmptyActor.h"
 #include "ActorFactories/ActorFactoryPawn.h"
 #include "ActorFactories/ActorFactoryExponentialHeightFog.h"
@@ -149,7 +149,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Factories/ObjectLibraryFactory.h"
 #include "Factories/PackageFactory.h"
 #include "Factories/PackFactory.h"
-#include "Factories/ParticleSystemFactoryNew.h"
 #include "Factories/PhysicalMaterialFactoryNew.h"
 #include "Factories/PolysFactory.h"
 #include "Factories/SkeletonFactory.h"
@@ -201,7 +200,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Exporters/LevelExporterSTL.h"
 #include "Exporters/LevelExporterT3D.h"
 #include "Preferences/LightmassOptionsObject.h"
-#include "Commandlets/ListMaterialsUsedWithMeshEmittersCommandlet.h"
 #include "Commandlets/ListStaticMeshesImportedFromSpeedTreesCommandlet.h"
 #include "Commandlets/LoadPackageCommandlet.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
@@ -214,7 +212,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Exporters/ModelExporterT3D.h"
 #include "Exporters/ObjectExporterT3D.h"
-#include "Commandlets/ParticleSystemAuditCommandlet.h"
 #include "Preferences/PersonaOptions.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
 #include "Commandlets/PkgInfoCommandlet.h"
@@ -265,7 +262,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "ThumbnailRendering/SoundWaveThumbnailRenderer.h"
 #include "ThumbnailRendering/TextureThumbnailRenderer.h"
 #include "ThumbnailRendering/FontThumbnailRenderer.h"
-#include "ThumbnailRendering/ParticleSystemThumbnailRenderer.h"
 #include "ThumbnailRendering/SubsurfaceProfileRenderer.h"
 #include "ThumbnailRendering/SpecularProfileRenderer.h"
 #include "ThumbnailRendering/NeuralProfileRenderer.h"
@@ -303,8 +299,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "FileHelpers.h"
 #include "PhysicsManipulationMode.h"
 #include "PhysicsAssetUtils.h"
-
-#include "ParticleDefinitions.h"
 
 #include "Dialogs/Dialogs.h"
 #include "Viewports.h"

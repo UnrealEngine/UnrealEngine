@@ -1,16 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	using static EpicGames.UHT.Exporters.CodeGen.UhtExpressionFactory;
-
 	/// <summary>
 	/// FSoftClassProperty
 	/// </summary>
@@ -84,23 +81,19 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append($"{ConstInitSingletonRef(context, Session.UClass, true)}, {ConstInitSingletonRef(context, MetaClass, true)}, ");
+			return builder.Append($"{context.ConstInitSingletonRef(Session.UClass)}, {context.ConstInitSingletonRef(MetaClass)}, ");
 		}
 
 		#region Keyword
 		[UhtPropertyType(Keyword = "TSoftClassPtr")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtSoftClassProperty? SoftClassPtrProperty(UhtPropertyResolveArgs args)
+		private static UhtProperty? SoftClassPtrProperty(UhtPropertyResolveArgs args)
 		{
-			UhtClass? metaClass = args.ParseTemplateClass();
-			if (metaClass == null)
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.ClassNoConst, (propertyClass, typeStartPos) =>
 			{
-				return null;
-			}
-
-			// With TSubclassOf, MetaClass is used as a class limiter.  
-			return new UhtSoftClassProperty(args.PropertySettings, metaClass);
+				return new UhtSoftClassProperty(args.PropertySettings, propertyClass);
+			});
 		}
 		#endregion
 	}

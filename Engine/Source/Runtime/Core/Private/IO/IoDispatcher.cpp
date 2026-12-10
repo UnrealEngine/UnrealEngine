@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IO/IoDispatcher.h"
 #include "Async/Mutex.h"
@@ -489,7 +490,7 @@ public:
 		ChunkBlockDecoder.Initialize(GIoDispatcherDecompressionWorkerCount, GIoDispatcherMaxConsecutiveDecompressionJobs, UE::Tasks::ETaskPriority::BackgroundNormal);
 		FIoChunkBlockDecoder::Set(ChunkBlockDecoder);
 
-		OversubscriptionLimitReached = 
+		OversubscriptionLimitReached =
 			LowLevelTasks::FScheduler::Get().GetOversubscriptionLimitReachedEvent().AddLambda(
 				[this]()
 				{
@@ -513,11 +514,33 @@ public:
 #endif
 			UE::FPlatformIoDispatcher::Create(MoveTemp(CreateParams));
 		}
+
+		if (!bInIsMultithreaded)
+		{
+			// Single-threaded, the game thread issues what other threads issued (DeferredRequests) once a frame, as well as on
+			// its own next batch
+			DeferredRequestsTickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("IoDispatcherDeferredRequests"), 0.0f, [this](float)
+			{
+				if (HasDeferredRequests())
+				{
+					ProcessSingleThreaded();
+				}
+				return true;
+			});
+		}
 	}
 
 	~FIoDispatcherImpl()
 	{
 		delete Thread;
+		if (DeferredRequestsTickerHandle.IsValid())
+		{
+			FTSTicker::RemoveTicker(DeferredRequestsTickerHandle);
+			if (HasDeferredRequests())
+			{
+				ProcessSingleThreaded();
+			}
+		}
 		for (const FBackendAndPriority& Backend : Backends)
 		{
 			Backend.Value->Shutdown();
@@ -580,6 +603,33 @@ public:
 	{
 		if (!BackendContext->bIsMultiThreaded)
 		{
+			// Single-threaded, a batch completes inside IssueBatch, except one issued from another thread that still waits for
+			// the game thread: it completes here, unread, so a cancel and wait on any thread (a pending bulk data request's
+			// destructor) does not wait for the game thread
+			bool bWasDeferred = false;
+			{
+				UE::TUniqueLock Lock(WaitingMutex);
+				FIoRequestList Others;
+				while (FIoRequestImpl* Deferred = DeferredRequests.PopHead())
+				{
+					if (Deferred == Request)
+					{
+						bWasDeferred = true;
+					}
+					else
+					{
+						Others.AddTail(Deferred);
+					}
+				}
+				DeferredRequests = MoveTemp(Others);
+			}
+			if (bWasDeferred)
+			{
+				RequestStats.OnRequestStarted(*Request);
+				Request->SetLastBackendError(EIoErrorCode::Cancelled);
+				CompleteRequest(Request, EIoErrorCode::Cancelled);
+				Request->ReleaseRef();
+			}
 			return;
 		}
 		Request->AddRef();
@@ -658,7 +708,7 @@ public:
 		}
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN bool DoesChunkExist(const FIoChunkId& ChunkId) const
+	AUTORTFM_OPEN bool DoesChunkExist(const FIoChunkId& ChunkId) const
 	{
 		FReadScopeLock _(BackendsLock);
 		for (const FBackendAndPriority& Backend : Backends)
@@ -671,7 +721,7 @@ public:
 		return false;
 	}
 
-	UE_AUTORTFM_ALWAYS_OPEN bool DoesChunkExist(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange) const
+	AUTORTFM_OPEN bool DoesChunkExist(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange) const
 	{
 		FReadScopeLock _(BackendsLock);
 		for (const FBackendAndPriority& Backend : Backends)
@@ -788,34 +838,50 @@ public:
 
 		RequestStats.OnBatchIssued(Batch);
 		
+		// Single-threaded, the backends (FFileIoStore's resolve, read, decompress and scatter) run on the issuing thread and
+		// assume it is the only one; a batch from another thread (a platform's audio thread under -nothreading streaming a
+		// sound's chunks) waits for the game thread
+		const bool bDeferToGameThread = !BackendContext->bIsMultiThreaded && !IsInGameThread();
 		{
 			UE::TUniqueLock Lock(WaitingMutex);
-			WaitingRequests.AddTail(Batch.HeadRequest, Batch.TailRequest);
+			(bDeferToGameThread ? DeferredRequests : WaitingRequests).AddTail(Batch.HeadRequest, Batch.TailRequest);
 		}
 		Batch.HeadRequest = Batch.TailRequest = nullptr;
 		if (BackendContext->bIsMultiThreaded)
 		{
 			DispatcherEvent->Trigger();
 		}
-		else
+		else if (!bDeferToGameThread)
 		{
-			LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
-			ProcessIncomingRequests();
-			if (UE::IPlatformIoDispatcher* PlatformDispatcher = UE::FPlatformIoDispatcher::TryGet())
+			ProcessSingleThreaded();
+		}
+	}
+
+	/** Single-threaded, on the game thread: resolves, reads and completes every waiting request, the deferred ones included */
+	void ProcessSingleThreaded()
+	{
+		LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
+		ProcessIncomingRequests();
+		if (UE::IPlatformIoDispatcher* PlatformDispatcher = UE::FPlatformIoDispatcher::TryGet())
+		{
+			for (;;)
 			{
-				for (;;)
+				if (PlatformDispatcher->Tick() == false)
 				{
-					if (PlatformDispatcher->Tick() == false)
-					{
-						break;
-					}
+					break;
 				}
 			}
-			while (PendingIoRequestsCount > 0)
-			{
-				ProcessCompletedRequests();
-			}
 		}
+		while (PendingIoRequestsCount > 0)
+		{
+			ProcessCompletedRequests();
+		}
+	}
+
+	bool HasDeferredRequests()
+	{
+		UE::TUniqueLock Lock(WaitingMutex);
+		return !DeferredRequests.IsEmpty();
 	}
 
 	void IssueBatch(FIoBatch& Batch)
@@ -957,6 +1023,7 @@ private:
 			{
 				UE::TUniqueLock Lock(WaitingMutex);
 				RequestsToSubmit.AddTail(MoveTemp(WaitingRequests));
+				RequestsToSubmit.AddTail(MoveTemp(DeferredRequests));
 			}
 			TArray<FIoRequestImpl*> LocalRequestsToCancel;
 			TArray<FIoRequestImpl*> LocalRequestsToReprioritize;
@@ -1019,7 +1086,7 @@ private:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(ResolveRequest);
 				FReadScopeLock _(BackendsLock);
-				
+
 				FIoRequestList Unresolved;
 				for (const FBackendAndPriority& Backend : Backends)
 				{
@@ -1110,6 +1177,9 @@ private:
 	FRunnableThread* Thread = nullptr;
 	FEventRef DispatcherEvent;
 	FIoRequestList WaitingRequests;
+	/** Single-threaded: requests issued from a thread other than the game thread, for the game thread to issue (WaitingMutex) */
+	FIoRequestList DeferredRequests;
+	FTSTicker::FDelegateHandle DeferredRequestsTickerHandle;
 	TArray<FIoRequestImpl*> RequestsToCancel;
 	TArray<FIoRequestImpl*> RequestsToReprioritize;
 	TAtomic<bool> bStopRequested { false };

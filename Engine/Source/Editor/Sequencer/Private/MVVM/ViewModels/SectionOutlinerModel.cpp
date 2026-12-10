@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/ViewModels/SectionOutlinerModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -63,12 +64,16 @@ FSectionOutlinerModel::FSectionOutlinerModel(UMovieSceneSection* InSection, TSha
 {
 	RegisterChildList(&TopLevelChannelList);
 	RegisterChildList(&SectionModelList);
+
+	// Gives the row a path of its own, so outliner scripting can address it and its expansion is saved per section.
+	if (InSection)
+	{
+		SetIdentifier(InSection->GetFName());
+	}
 }
 
 FSectionOutlinerModel::~FSectionOutlinerModel()
 {
-	SectionEventHandler.Unlink();
-	UE::MovieScene::TIntrusiveEventHandler<UE::MovieScene::ISignedObjectEventHandler>::Unlink();
 }
 
 void FSectionOutlinerModel::OnConstruct()
@@ -297,7 +302,7 @@ TSharedPtr<SWidget> FSectionOutlinerModel::CreateOutlinerViewForColumn(const FCr
 		TSharedPtr<FChannelGroupModel> TopLevelChannel = TopLevelChannels ? TopLevelChannels->FindFirstChildOfType<FChannelGroupModel>() : nullptr;
 		if (TopLevelChannel)
 		{
-			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor);
+			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor, SharedThis(this));
 		}
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/ASTOpSkeletalMeshMerge.h"
 
@@ -35,7 +36,8 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpSkeletalMeshMerge* Other = static_cast<const ASTOpSkeletalMeshMerge*>(&OtherUntyped);
 			return BaseMesh == Other->BaseMesh &&
-				AddedMesh == Other->AddedMesh;
+				AddedMesh == Other->AddedMesh &&
+				bBakeAddedOverlayMaterial == Other->bBakeAddedOverlayMaterial;
 		}
 		return false;
 	}
@@ -47,6 +49,7 @@ namespace UE::Mutable::Private
 		
 		Result = HashCombineFast(Result, GetTypeHash(BaseMesh));
 		Result = HashCombineFast(Result, GetTypeHash(AddedMesh));
+		Result = HashCombineFast(Result, GetTypeHash(bBakeAddedOverlayMaterial));
 		
 		return Result;
 	}
@@ -57,6 +60,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpSkeletalMeshMerge> New = new ASTOpSkeletalMeshMerge();
 		New->BaseMesh = MapChild(BaseMesh.child());
 		New->AddedMesh = MapChild(AddedMesh.child());
+		New->bBakeAddedOverlayMaterial = bBakeAddedOverlayMaterial;
 		return New;
 	}
 
@@ -88,6 +92,8 @@ namespace UE::Mutable::Private
 		{
 			Args.AddedMesh = AddedMesh->LinkedAddress;
 		}
+
+		Args.bBakeAddedOverlayMaterial = bBakeAddedOverlayMaterial ? 1 : 0;
 		
 		++Program.NumOps;
 		LinkedAddress = MakeProgramAddress(GetOpType(), (FOperation::ADDRESS)Program.ByteCode.Num());

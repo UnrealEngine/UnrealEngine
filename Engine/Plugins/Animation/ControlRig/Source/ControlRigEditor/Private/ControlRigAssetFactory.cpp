@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigAssetFactory.h"
 #include "UObject/Interface.h"
@@ -555,7 +556,7 @@ UObject* UControlRigAssetFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 	
 	UControlRigRuntimeAsset* ControlRigAsset = NewObject<UControlRigRuntimeAsset>(InParent, Name, RF_Public | RF_Standalone | RF_Transactional | RF_LoadCompleted);
 	ControlRigAsset->Initialize(EditorOnlyClass);
-	FControlRigEditorModule::Get().CreateRootGraphIfRequired(FRigVMEditorAssetInterfacePtr(ControlRigAsset));
+	FControlRigEditorModule::Get().CreateRootGraphIfRequired(FRigVMEditorAssetInterfacePtr(ControlRigAsset->GetEditorOnlyData()));
 
 	// add the default module
 	if(ParentClass->IsChildOf(UModularRig::StaticClass()))
@@ -582,14 +583,14 @@ UObject* UControlRigAssetFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 				if(DefaultRootModuleClass->IsChildOf(UControlRig::StaticClass()))
 				{
 					static const FName RootName = TEXT("Root");
-					ControlRigAsset->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleClass, NAME_None, false);
+					ControlRigAsset->ModularRigModel.GetController()->AddModuleFromAssetReference(RootName, Source, NAME_None, false);
 				}
 			}
 		}
 		else if(UControlRigBlueprintGeneratedClass* DefaultRootModuleGeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(DefaultRootModuleObj))
 		{
 			static const FName RootName = TEXT("Root");
-			ControlRigAsset->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleGeneratedClass, NAME_None, false);
+			ControlRigAsset->ModularRigModel.GetController()->AddModuleFromAssetReference(RootName, FControlRigAssetStrongReference(DefaultRootModuleGeneratedClass), NAME_None, false);
 		}
 	}
 	else if (bCreateAsControlRigModule)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalRHI.cpp: Metal device RHI implementation.
@@ -305,6 +306,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		
 	GSupportsVolumeTextureRendering = Device->SupportsFeature(EMetalFeaturesLayeredRendering);
 	bSupportsPointLights = GSupportsVolumeTextureRendering;
+	GSupportsTimestampRenderQueries = Device->SupportsFeature(EMetalFeaturesStageCounterSampling);
         
 	bool bProjectSupportsMetalMobileSM5 = false;
 	bool bProjectSupportsMetalMobileSM6 = false;
@@ -401,15 +403,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	bool bSupportsD16 = false;
 	
 	GRHIAdapterName = NSStringToFString(MTLDevice->name());
-	
-	GSupportsTimestampRenderQueries = true;
 
 	// At this point this should be valid because we checked it while creating the FMetalDevice
 	check(MTLDevice->supportsFamily(MTL::GPUFamilyApple7));
 	
 	bSupportsPointLights = true;
 	GRHIVendorId = (uint32)EGpuVendorId::Apple;
-	GSupportsTimestampRenderQueries = true;
+	GSupportsTimestampRenderQueries = Device->SupportsFeature(EMetalFeaturesStageCounterSampling);
 	GSupportsParallelOcclusionQueries = true;
 
     bool const bRequestedSM6 = RequestedFeatureLevel == ERHIFeatureLevel::SM6 ||
@@ -510,13 +510,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		GRHIPersistentThreadGroupCount = 1024;
 	
 		bSupportsPointLights = true;
-		
-		// Disable persistent threads on Apple Silicon (as it doesn't support forward progress guarantee).
-		IConsoleVariable* NanitePersistentThreadCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.PersistentThreadsCulling"));
-		if (NanitePersistentThreadCVar != nullptr && NanitePersistentThreadCVar->GetInt() == 1)
-		{
-			NanitePersistentThreadCVar->Set(0);
-		}
 	}
 	else
 	{
@@ -1334,11 +1327,12 @@ void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb
 void FMetalDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height )
 {
 #if PLATFORM_MAC
-	CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(kCGDirectMainDisplay, Width, Height);
+	const bool bUseHighDPIMode = FPlatformApplicationMisc::IsHighDPIModeEnabled();
+	CGDisplayModeRef DisplayMode = FMacPlatformMiscEx::GetSupportedDisplayMode(kCGDirectMainDisplay, Width, Height, bUseHighDPIMode);
 	if (DisplayMode)
 	{
-		Width = CGDisplayModeGetWidth(DisplayMode);
-		Height = CGDisplayModeGetHeight(DisplayMode);
+		Width = bUseHighDPIMode ? CGDisplayModeGetPixelWidth(DisplayMode) : CGDisplayModeGetWidth(DisplayMode);
+		Height = bUseHighDPIMode ? CGDisplayModeGetPixelHeight(DisplayMode) : CGDisplayModeGetHeight(DisplayMode);
 		CGDisplayModeRelease(DisplayMode);
 	}
 #else
@@ -1348,25 +1342,37 @@ void FMetalDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height 
 
 bool FMetalDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
 {
+	return RHIGetAvailableResolutionsForDisplay(Resolutions, bIgnoreRefreshRate, nullptr);
+}
+
+bool FMetalDynamicRHI::RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle)
+{
 #if PLATFORM_MAC
+	// On Mac the monitor handle is the CGDirectDisplayID; exclusive fullscreen captures the window's display, which need not be the main one.
+	const CGDirectDisplayID DisplayID = NativeMonitorHandle ? static_cast<CGDirectDisplayID>(reinterpret_cast<UPTRINT>(NativeMonitorHandle)) : kCGDirectMainDisplay;
+
 	const int32 MinAllowableResolutionX = 0;
 	const int32 MinAllowableResolutionY = 0;
 	const int32 MaxAllowableResolutionX = 10480;
 	const int32 MaxAllowableResolutionY = 10480;
 	const int32 MinAllowableRefreshRate = 0;
 	const int32 MaxAllowableRefreshRate = 10480;
-	
-	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(kCGDirectMainDisplay, NULL);
+
+	SCOPED_AUTORELEASE_POOL;
+	const bool bUseHighDPIMode = FPlatformApplicationMisc::IsHighDPIModeEnabled();
+
+	// Include Retina modes and their low-resolution duplicates.
+	NSDictionary* Options = bUseHighDPIMode ? @{ (id)kCGDisplayShowDuplicateLowResolutionModes: @YES } : nil;
+	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(DisplayID, (CFDictionaryRef)Options);
 	if (AllModes)
 	{
 		const int32 NumModes = CFArrayGetCount(AllModes);
-		const int32 Scale = (int32)FMacApplication::GetPrimaryScreenBackingScaleFactor();
-		
+
 		for (int32 Index = 0; Index < NumModes; Index++)
 		{
 			const CGDisplayModeRef Mode = (const CGDisplayModeRef)CFArrayGetValueAtIndex(AllModes, Index);
-			const int32 Width = (int32)CGDisplayModeGetWidth(Mode) / Scale;
-			const int32 Height = (int32)CGDisplayModeGetHeight(Mode) / Scale;
+			const int32 Width = (int32)(bUseHighDPIMode ? CGDisplayModeGetPixelWidth(Mode) : CGDisplayModeGetWidth(Mode));
+			const int32 Height = (int32)(bUseHighDPIMode ? CGDisplayModeGetPixelHeight(Mode) : CGDisplayModeGetHeight(Mode));
 			const int32 RefreshRate = (int32)CGDisplayModeGetRefreshRate(Mode);
 			
 			if (Width >= MinAllowableResolutionX && Width <= MaxAllowableResolutionX && Height >= MinAllowableResolutionY && Height <= MaxAllowableResolutionY)
@@ -1377,6 +1383,16 @@ bool FMetalDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolu
 					if (RefreshRate < MinAllowableRefreshRate || RefreshRate > MaxAllowableRefreshRate)
 					{
 						continue;
+					}
+
+					// Retina modes and their low-resolution duplicates can share a pixel size and refresh rate.
+					for (const FScreenResolutionRHI& CheckResolution : Resolutions)
+					{
+						if (CheckResolution.Width == Width && CheckResolution.Height == Height && CheckResolution.RefreshRate == RefreshRate)
+						{
+							bAddIt = false;
+							break;
+						}
 					}
 				}
 				else

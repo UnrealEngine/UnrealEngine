@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorkspaceEditorModule.h"
 
@@ -36,7 +37,15 @@ FWorkspaceDocument::FWorkspaceDocument(const FWorkspaceOutlinerItemExport& InExp
 	const FObjectDocumentArgs* FoundArgs = WorkspaceEditorModule.ObjectDocumentArgs.Find(InObject->GetClass()->GetClassPathName());
 	while(FoundArgs && FoundArgs->OnRedirectWorkspaceContext.IsBound())
 	{
-		InObject = FoundArgs->OnRedirectWorkspaceContext.Execute(*this);
+		UObject* RedirectedObject = FoundArgs->OnRedirectWorkspaceContext.Execute(*this);
+		if (!RedirectedObject)
+		{
+			// Redirect target no longer exists (e.g. its entry was removed). Keep the last valid object;
+			// FindObjectDocumentType() also fails for this case, so no document is opened for it.
+			break;
+		}
+
+		InObject = RedirectedObject;
 		FoundArgs = WorkspaceEditorModule.ObjectDocumentArgs.Find(InObject->GetClass()->GetClassPathName());
 	}
 
@@ -54,6 +63,7 @@ FWorkspaceEditorContext::FWorkspaceEditorContext(const TSharedRef<IWorkspaceEdit
 void FWorkspaceEditorModule::StartupModule()
 {
 	FWorkspaceAssetEditorCommands::Register();
+	FWorkspaceOutlinerCommands::Register();
 	
 	TSharedPtr<FWorkspaceAssetReferenceOutlinerItemDetails> ReferenceItemDetails = MakeShareable<FWorkspaceAssetReferenceOutlinerItemDetails>(new FWorkspaceAssetReferenceOutlinerItemDetails());
 	RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FWorkspaceOutlinerAssetReferenceItemData::StaticStruct()->GetFName()), StaticCastSharedPtr<UE::Workspace::IWorkspaceOutlinerItemDetails>(ReferenceItemDetails));
@@ -213,7 +223,9 @@ bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InW
 	return OutExports.Assets.Num() > 0;
 }
 
- IWorkspaceEditor* FWorkspaceEditorModule::OpenWorkspaceForObject(UObject* InObject, EOpenWorkspaceMethod InOpenMethod, const TSubclassOf<UWorkspaceFactory> WorkSpaceFactoryClass/*= UWorkspaceFactory::StaticClass()*/)
+DEFINE_LOG_CATEGORY_STATIC(LogWorkspaceEditorModule, Log, All);
+
+IWorkspaceEditor* FWorkspaceEditorModule::OpenWorkspaceForObject(UObject* InObject, EOpenWorkspaceMethod InOpenMethod, const TSubclassOf<UWorkspaceFactory> WorkSpaceFactoryClass/*= UWorkspaceFactory::StaticClass()*/)
 {
 	UWorkspaceFactory* DefaultWorkspaceFactory = WorkSpaceFactoryClass->GetDefaultObject<UWorkspaceFactory>();
 	UWorkspaceSchema* DefaultWorkspaceSchema = DefaultWorkspaceFactory->SchemaClass ? DefaultWorkspaceFactory->SchemaClass->GetDefaultObject<UWorkspaceSchema>() : nullptr;
@@ -255,7 +267,13 @@ bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InW
 	
 		auto HandleNewWorkspace = [InObject, &WorkspaceEditor](TObjectPtr<UWorkspace> NewWorkspace)
 		{
-			NewWorkspace->AddAsset(InObject, false);
+			if (!NewWorkspace->AddAsset(InObject, false))
+			{
+				// The editor needs the object as its root entry; a transient object or one the schema rejects cannot be one
+				UE_LOGF(LogWorkspaceEditorModule, Warning, "Cannot open a workspace for '%ls': it cannot be added as a workspace asset.", *InObject->GetPathName());
+				NewWorkspace->ClearFlags(RF_Standalone);
+				return;
+			}
 			NewWorkspace->MarkPackageDirty();
 	
 			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
@@ -322,7 +340,12 @@ bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InW
 
 		TObjectPtr<UWorkspace> NewWorkspace = CastChecked<UWorkspace>(Factory->FactoryCreateNew(UWorkspace::StaticClass(), GetTransientPackage(), NAME_None, RF_Public | RF_Standalone, nullptr, GWarn));
 		
-		NewWorkspace->AddAsset(InObject, false);
+		if (!NewWorkspace->AddAsset(InObject, false))
+		{
+			UE_LOGF(LogWorkspaceEditorModule, Warning, "Cannot open a workspace for '%ls': it cannot be added as a workspace asset.", *InObject->GetPathName());
+			NewWorkspace->ClearFlags(RF_Standalone);
+			return nullptr;
+		}
 		(void)NewWorkspace->MarkPackageDirty();
 	
 		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
@@ -359,6 +382,16 @@ const FObjectDocumentArgs* FWorkspaceEditorModule::FindObjectDocumentType(const 
 	}
 
 	return FoundArgs;
+}
+
+bool FWorkspaceEditorModule::IsDocumentTypeRegisteredForObject(UObject* InObject) const
+{
+	if (!InObject)
+	{
+		return false;
+	}
+	const FWorkspaceDocument Document = FWorkspaceDocument(FWorkspaceOutlinerItemExport(), InObject);
+	return FindObjectDocumentType(Document) != nullptr;
 }
 
 const FDocumentSubObjectArgs* FWorkspaceEditorModule::FindDocumentSubObjectType(const UObject* InObject) const

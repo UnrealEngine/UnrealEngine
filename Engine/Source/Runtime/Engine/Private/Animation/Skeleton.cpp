@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Skeleton.cpp: Skeleton features
@@ -125,6 +126,34 @@ namespace VirtualBoneNameHelpers
 }
 
 #if WITH_EDITORONLY_DATA
+bool USkeleton::IsCompatibleForRuntime(const USkeleton* InSkeleton) const
+{
+	if (InSkeleton == nullptr)
+	{
+		return false;
+	}
+	if (InSkeleton == this)
+	{
+		return true;
+	}
+
+	auto ListsAsCompatible = [](const USkeleton& Owner, const USkeleton& Candidate)
+	{
+		const FSoftObjectPath CandidatePath(&Candidate);
+		for (const TSoftObjectPtr<USkeleton>& Compatible : Owner.CompatibleSkeletons)
+		{
+			if (Compatible.ToSoftObjectPath() == CandidatePath)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Check both lists because either skeleton can name the other.
+	return ListsAsCompatible(*this, *InSkeleton) || ListsAsCompatible(*InSkeleton, *this);
+}
+
 bool USkeleton::IsCompatibleForEditor(const USkeleton* InSkeleton) const
 {
 	return IsCompatibleForEditor(FAssetData(InSkeleton));
@@ -1133,6 +1162,11 @@ void USkeleton::SetBoneTranslationRetargetingMode(const int32 BoneIndex, EBoneTr
 			}
 		}
 	}
+}
+
+void USkeleton::EnsureBoneTreeMatchesReferenceSkeleton()
+{
+	BoneTree.SetNum(ReferenceSkeleton.GetRawBoneNum());
 }
 
 const TArray<FTransform>& USkeleton::GetRefLocalPoses( FName RetargetSource ) const 

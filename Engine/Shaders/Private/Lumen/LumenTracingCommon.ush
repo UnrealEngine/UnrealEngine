@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,25 @@ float TanConeAngleToRoughness(float TanConeAngle)
 	return sqrt(saturate(TanConeAngle / (.5f * PI)));
 }
 
+float SkylightPrefilterMipBias;
+
+float3 EvaluateSkyRadiance(float3 Direction, float PrefilterCubemapResolution)
+{
+	float3 SkyRadiance = 0.0f;
+
+#if ENABLE_DYNAMIC_SKY_LIGHT
+	if (ReflectionStruct.SkyLightParameters.y > 0)
+	{
+		float PrefilterLevelFrom1x1 = log2(max(PrefilterCubemapResolution, 0.00001f));
+		float CubemapMaxMip = ReflectionStruct.SkyLightParameters.x;
+		float MipLevel = clamp(CubemapMaxMip - SkylightPrefilterMipBias - PrefilterLevelFrom1x1, 0.0f, CubemapMaxMip);
+		SkyRadiance = TextureCubeSampleLevel(ReflectionStruct.SkyLightCubemap, SharedSkyLightCubemapSampler, Direction, MipLevel).rgb * View.SkyLightColor.rgb;
+	}
+#endif
+
+	return SkyRadiance;
+}
+
 float3 EvaluateSkyRadiance(float3 Direction)
 {
 	float3 SkyRadiance = 0.0f;
@@ -47,18 +67,14 @@ float3 EvaluateSkyRadiance(float3 Direction)
 	return SkyRadiance;
 }
 
+void ApplySkylightToTraceResult(float3 ConeDirection, float PrefilterCubemapResolution, inout FConeTraceResult TraceResult)
+{
+	TraceResult.Lighting += EvaluateSkyRadiance(ConeDirection, PrefilterCubemapResolution) * TraceResult.Transparency;
+}
+
 void ApplySkylightToTraceResult(float3 ConeDirection, inout FConeTraceResult TraceResult)
 { 
-#if ENABLE_DYNAMIC_SKY_LIGHT
-	if (ReflectionStruct.SkyLightParameters.y > 0)
-	{
-		float SkyAverageBrightness = 1.0f;
-		float TanConeAngle = 0.0f;
-		float Roughness = TanConeAngleToRoughness(TanConeAngle);
-
-		TraceResult.Lighting += GetSkyLightReflection(ConeDirection, Roughness, SkyAverageBrightness) * TraceResult.Transparency;
-	}
-#endif
+	ApplySkylightToTraceResult(ConeDirection, 4096.0f, TraceResult);
 }
 
 float3 SkylightLeakingColor;
@@ -67,7 +83,6 @@ float SkylightLeakingRoughness;
 float InvFullSkylightLeakingDistance;
 uint SampleHeightFog;
 uint SampleHeightFogOnGI;
-float MinDistanceForFoggingSky;
 
 float CalculateSkylightLeakingDistanceFactor(float HitDistance)
 {
@@ -112,17 +127,29 @@ float3 ClampMaxRayIntensity(float3 Radiance, float MaxRayIntensity)
 	return Radiance;
 }
 
-float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float3 RayOrigin, in float3 RayDir, in float HitPosDistance, bool bIsHit)
+/*
+ * Computes height fog integrated along the traced ray
+ * Returns: inscattering (rgb) and transmittance (a)
+ */
+float4 GetFogOnRay(in float3 RayOrigin, in float3 RayDir, in float HitPosDistance, bool bIsHit)
 {
 	const float ExcludeDistance = 0.0f;
 
-	// Apply a minimum distance for fogging misses so that MaxTraceDistance is orthogonal from fog amount
-	float FoggingDistance = bIsHit ? HitPosDistance : max(MinDistanceForFoggingSky, HitPosDistance);
-	// We override the fog integration origin to match the traced ray.
+	// On ray miss we can't depend on HitPosDistance as it can be limited by MaxTraceDistance
+	// Instead we fog at 1e13f, which matches default rasterized sky height fog (1 / r.SceneDepthFudgeFactor)
+	float FoggingDistance = bIsHit ? HitPosDistance : 1e13f;
+
+	// Override the fog integration origin in order to match the traced ray
 	bool bOverrideOrigin = true;
-	float4 HeightFogInscatteringAndTransmittance = GetExponentialHeightFog(0, ExcludeDistance, 0, GetPrimaryView(), bOverrideOrigin, RayOrigin, RayDir, FoggingDistance);
+	return GetExponentialHeightFog(0, ExcludeDistance, 0, GetPrimaryView(), bOverrideOrigin, RayOrigin, RayDir, FoggingDistance);
+}
 
-	HeightFogInscatteringAndTransmittance.rgb *= View.PreExposure;
+/*
+ * Applies height fog to luminance in View.PreExposure space
+ */
+float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float3 RayOrigin, in float3 RayDir, in float HitPosDistance, bool bIsHit)
+{
+	float4 HeightFogInscatteringAndTransmittance = GetFogOnRay(RayOrigin, RayDir, HitPosDistance, bIsHit);
 
-	return SurfaceLuminance * HeightFogInscatteringAndTransmittance.a + HeightFogInscatteringAndTransmittance.rgb;
+	return SurfaceLuminance * HeightFogInscatteringAndTransmittance.a + HeightFogInscatteringAndTransmittance.rgb * View.PreExposure;
 }

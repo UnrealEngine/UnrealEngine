@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VulkanStatePipeline.cpp: Vulkan pipeline state implementation.
@@ -14,6 +15,7 @@
 #include "VulkanLLM.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "RHICoreShader.h"
+#include "RHIUniformBufferUtilities.h"
 #include "GlobalRenderResources.h"  // For GBlackTexture
 
 
@@ -130,7 +132,9 @@ void FVulkanCommonPipelineDescriptorState::CreateDescriptorWriteInfos()
 
 		if (bUseBindless)
 		{
-			DSWriter[Set].BindlessUBIndices.SetNum(StageInfo.Types.Num());
+			const int32 NumUniformBuffers = StageInfo.Types.Num();
+			DSWriter[Set].BindlessUBIndices.SetNumZeroed(NumUniformBuffers);
+			DSWriter[Set].BindlessUniformBlockBindings.SetNumZeroed(NumUniformBuffers);
 		}
 		else
 		{
@@ -342,6 +346,8 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
+		DSWriter[ShaderStage::EStage::Compute].UpdateBindlessUniformBlockDescriptors(Context);
+
 		uint64 GlobalAddressOrFirstBinding = DSWriter[ShaderStage::EStage::Compute].BindlessUBIndices[0];
 		if (Header.PackedGlobalsSize > 0)
 		{
@@ -663,6 +669,8 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 				continue;
 			}
 
+			DSWriter[Stage].UpdateBindlessUniformBlockDescriptors(Context);
+
 			uint64 GlobalAddressOrFirstBinding = DSWriter[Stage].BindlessUBIndices[0];
 			if (Header.PackedGlobalsSize > 0)
 			{
@@ -853,5 +861,68 @@ void FVulkanCommonPipelineDescriptorState::SetUAV(bool bCompute, uint8 Descripto
 	case FVulkanView::EType::AccelerationStructure:
 		MarkDirty(DSWriter[DescriptorSet].WriteAccelerationStructure(BindingIndex, UAV->GetAccelerationStructureView().Handle));
 		break;
+	}
+}
+
+void FVulkanCommonPipelineDescriptorState::ApplyUniformBlockOffsets(const FVulkanCommandListContext& Context)
+{
+	for (FBoundUniformBlock& Entry : BoundUniformBlocks)
+	{
+		if (!Context.PendingUniformBlockOffsets.IsValidIndex(Entry.StagedIndex) 
+			|| 	Context.PendingUniformBlockOffsets[Entry.StagedIndex].SRV != Entry.SRV)
+		{
+			continue;
+		}
+
+		const uint32 Offset = Context.GetPendingUniformBlockOffset(Entry.StagedIndex);
+		if (Entry.LastAppliedOffset == Offset)
+		{
+			continue;
+		}
+		Entry.LastAppliedOffset = Offset;
+
+		if (GetDescriptorType(Entry.Stage, Entry.BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+		{
+			SetUniformBufferDynamicOffset(Entry.Stage, Entry.BindingIndex, Offset);
+		}
+		else
+		{
+			// No dynamic offset slot (see SetUniformBlock), so re-bind to fold the offset into the descriptor.
+			SetUniformBlock(Entry.Stage, Entry.BindingIndex, ResourceCast(Entry.SRV), Offset);
+		}
+	}
+}
+
+void FVulkanCommonPipelineDescriptorState::SetUniformBlock(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV, uint32 InDynamicOffset)
+{
+	FVulkanBuffer* VulkanBuffer = ResourceCast(SRV->GetBuffer());
+	const VulkanRHI::FVulkanAllocation& Allocation = VulkanBuffer->GetCurrentAllocation();
+
+	const uint32 SRVOffset = SRV->GetDesc().Buffer.SRV.OffsetInBytes;
+	const uint32 ViewOffset = VulkanBuffer->GetOffset() + SRVOffset;
+	// Clamped by view size only, the dynamic descriptor range must stay valid for every later offset.
+	const uint32 BindSize = UE::RHI::Private::GetUniformBlockBindSize(*SRV);
+
+	if (bUseBindless)
+	{
+		// Bindless layouts have no dynamic offset slots, so the offset is folded into the descriptor.
+		if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+		{
+			const VkDeviceAddress Address = VulkanBuffer->GetDeviceAddress() + SRVOffset + InDynamicOffset;
+			MarkDirty(DSWriter[DescriptorSet].WriteBindlessUniformBlock(BindingIndex, Address, BindSize));
+		}
+		else
+		{
+			MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset + InDynamicOffset, BindSize));
+		}
+	}
+	else if (GetDescriptorType(DescriptorSet, BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+	{
+		SetDynamicUniformBuffer(DescriptorSet, BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset, BindSize, InDynamicOffset);
+	}
+	else
+	{
+		// maxDescriptorSetUniformBuffersDynamic was exhausted, so FinalizeBindings made this a static uniform buffer.
+		MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset + InDynamicOffset, BindSize));
 	}
 }

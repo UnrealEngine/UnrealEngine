@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Canvas.cpp: Unreal canvas rendering.
@@ -324,6 +325,7 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget, FHitProxyConsumer* InHitProxyCon
 ,	AllowedModes(0xFFFFFFFF)
 ,	bRenderTargetDirty(false)
 ,	FeatureLevel(InFeatureLevel)
+,	ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
 ,	bUseInternalTexture(false)
 ,	bWriteDestinationAlpha(false)
 ,	DrawMode(InDrawMode)
@@ -347,6 +349,7 @@ FCanvas::FCanvas(FRenderTarget* InRenderTarget,FHitProxyConsumer* InHitProxyCons
 ,	bRenderTargetDirty(false)
 ,	Time(InTime)
 ,	FeatureLevel(InFeatureLevel)
+,	ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
 ,	bUseInternalTexture(false)
 ,	bWriteDestinationAlpha(false)
 ,	DrawMode(CDM_DeferDrawing)
@@ -469,15 +472,14 @@ bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& 
 			const FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
 			float Gamma = 1.0f / CanvasRenderTarget->GetDisplayGamma();
 
-			// draw batched items
+			const FSceneView ProxyView = FBatchedElements::CreateProxySceneView(LocalData->Transform.GetMatrix(), FIntRect(0, 0, CanvasRenderTarget->GetSizeXY().X, CanvasRenderTarget->GetSizeXY().Y), Canvas->GetShaderPlatform());
+
 			LocalData->BatchedElements.Draw(
 				RHICmdList,
 				DrawRenderState,
-				Canvas->GetFeatureLevel(),
-				FBatchedElements::CreateProxySceneView(LocalData->Transform.GetMatrix(), FIntRect(0, 0, CanvasRenderTarget->GetSizeXY().X, CanvasRenderTarget->GetSizeXY().Y)),
+				ProxyView,
 				Canvas->IsHitTesting(),
-				Gamma
-			);
+				Gamma);
 		});
 	}
 
@@ -513,7 +515,6 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			uint32 ViewportSizeY;
 			float DisplayGamma;
 			bool bAllowDeleteOnRender;
-			ERHIFeatureLevel::Type FeatureLevel;
 			EShaderPlatform ShaderPlatform;
 		};
 		// all the parameters needed for rendering
@@ -525,14 +526,14 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			(uint32)CanvasRenderTarget->GetSizeXY().Y,
 			Gamma,
 			bAllowDeleteOnRender,
-			Canvas->GetFeatureLevel(),
 			Canvas->GetShaderPlatform()
 		};
+
 		RenderScope.AddPass(
 			TEXT("CanvasBatchedElements"),
 			[DrawParameters](FRHICommandList& RHICmdList)
 		{
-			FSceneView SceneView = FBatchedElements::CreateProxySceneView(DrawParameters.RenderData->Transform.GetMatrix(), FIntRect(0, 0, DrawParameters.ViewportSizeX, DrawParameters.ViewportSizeY));
+			const FSceneView ProxyView = FBatchedElements::CreateProxySceneView(DrawParameters.RenderData->Transform.GetMatrix(), FIntRect(0, 0, DrawParameters.ViewportSizeX, DrawParameters.ViewportSizeY), DrawParameters.ShaderPlatform);
 
 			FMeshPassProcessorRenderState DrawRenderState;
 
@@ -544,8 +545,7 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 			DrawParameters.RenderData->BatchedElements.Draw(
 				RHICmdList,
 				DrawRenderState,
-				DrawParameters.FeatureLevel,
-				SceneView,
+				ProxyView,
 				DrawParameters.bHitTesting,
 				DrawParameters.DisplayGamma);
 
@@ -1501,11 +1501,6 @@ void UCanvas::UpdateSafeZoneData()
 	}
 	else if(FSlateApplication::IsInitialized())
 	{
-		FDisplayMetrics DisplayMetrics;
-		FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);
- 		CachedDisplayWidth = DisplayMetrics.PrimaryDisplayWidth;
- 		CachedDisplayHeight = DisplayMetrics.PrimaryDisplayHeight;
-
 #if PLATFORM_DESKTOP
 		TSharedPtr<SWindow> Window = FSlateApplication::Get().GetActiveTopLevelWindow();
 		if (Window.IsValid())
@@ -1519,7 +1514,14 @@ void UCanvas::UpdateSafeZoneData()
 			CachedDisplayWidth = WindowSize.X;
 			CachedDisplayHeight = WindowSize.Y;
 		}
+		else
 #endif
+		{
+			FDisplayMetrics DisplayMetrics;
+			FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);
+			CachedDisplayWidth = DisplayMetrics.PrimaryDisplayWidth;
+			CachedDisplayHeight = DisplayMetrics.PrimaryDisplayHeight;
+		}
 
 		const FVector2D EffectiveScreenSize = FVector2D(CachedDisplayWidth, CachedDisplayHeight);
 		FMargin SafeZone;
@@ -2114,7 +2116,7 @@ void FCanvas::DrawItem(FCanvasItem& Item, float X, float Y)
 
 EShaderPlatform FCanvas::GetShaderPlatform() const
 {
-	return GShaderPlatformForFeatureLevel[FeatureLevel];
+	return ShaderPlatform;
 }
 
 void FCanvas::SetSliceIndex(int16 InSliceIndex)

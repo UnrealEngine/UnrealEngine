@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialEditorDetailCustomization.h"
 #include "Widgets/Text/STextBlock.h"
@@ -851,10 +852,10 @@ TSharedRef<class IDetailCustomization> FMaterialDetailCustomization::MakeInstanc
 
 static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& MaterialCategory, TSharedRef<IPropertyHandle>& PropertyHandle)
 {
-	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-	
+	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNew"));
+
 	// If cvar isn't enabled, hide the property instead.
-	if (!CVarMaterialTranslatorEnableNew->GetValueOnAnyThread())
+	if (CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() == 0)
 	{
 		DetailLayout.HideProperty(PropertyHandle);
 		return;
@@ -1031,11 +1032,13 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 
 			if (bUIMaterial)
 			{
-				if(		PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, MaterialDomain) 
-					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, BlendMode) 
-					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, OpacityMaskClipValue) 
+				if(		PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, MaterialDomain)
+					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, BlendMode)
+					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, OpacityMaskClipValue)
 					&& 	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, NumCustomizedUVs)
-					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator))
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator)
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGeneratorOverridden)
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, MaterialTranslatorProfile))
 				{
 					DetailLayout.HideProperty( PropertyHandle );
 				}

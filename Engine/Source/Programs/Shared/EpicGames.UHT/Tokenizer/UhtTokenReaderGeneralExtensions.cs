@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Text;
@@ -13,6 +14,22 @@ namespace EpicGames.UHT.Tokenizer
 	/// </summary>
 	public static class UhtTokenReaderGeneralExtensions
 	{
+
+		/// <summary>
+		/// Optionally execute action
+		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
+		/// <param name="enable">If true, invoke the action</param>
+		/// <param name="action">Action to invoke if enabled</param>
+		/// <returns>Token reader</returns>
+		public static IUhtTokenReader If(this IUhtTokenReader tokenReader, bool enable, Action<IUhtTokenReader> action)
+		{
+			if (enable)
+			{
+				action(tokenReader);
+			}
+			return tokenReader;
+		}
 
 		/// <summary>
 		/// Try to parse the given text

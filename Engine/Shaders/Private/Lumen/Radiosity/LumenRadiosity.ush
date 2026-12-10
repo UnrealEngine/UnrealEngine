@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LumenRadiosityProbeGather.ush
@@ -8,9 +9,6 @@
 
 #include "../../MonteCarlo.ush"
 #include "../../BlueNoise.ush"
-
-// Must match LumenRadiosityProbeGather.cpp
-#define RADIOSITY_ATLAS_DOWNSAMPLE_FACTOR 1
 
 StructuredBuffer<uint> CardTileAllocator;
 StructuredBuffer<uint> CardTileData;
@@ -140,6 +138,8 @@ struct FRadiosityTexel
 	uint2 AtlasCoord;
 	uint2 CardCoord;
 	uint IndirectLightingTemporalIndex;
+
+	FLumenSurfaceCacheData SurfaceCacheData;
 };
 
 FRadiosityTexel GetRadiosityTexel(FLumenCardPageData CardPage, uint2 CoordInCardPage)
@@ -152,8 +152,8 @@ FRadiosityTexel GetRadiosityTexel(FLumenCardPageData CardPage, uint2 CoordInCard
 	RadiosityTexel.WorldNormal = float3(0.0f, 0.0f, 0.0f);
 
 	FLumenCardData Card = GetLumenCardData(CardPage.CardIndex);
-	float2 AtlasUV = CardPage.PhysicalAtlasUVRect.xy + CardPage.PhysicalAtlasUVTexelScale * (CoordInCardPage + 0.5f * RADIOSITY_ATLAS_DOWNSAMPLE_FACTOR);
-	float2 CardUV = CardPage.CardUVRect.xy + CardPage.CardUVTexelScale * (CoordInCardPage + 0.5f * RADIOSITY_ATLAS_DOWNSAMPLE_FACTOR);
+	float2 AtlasUV = CardPage.PhysicalAtlasUVRect.xy + CardPage.PhysicalAtlasUVTexelScale * (CoordInCardPage + 0.5f);
+	float2 CardUV = CardPage.CardUVRect.xy + CardPage.CardUVTexelScale * (CoordInCardPage + 0.5f);
 
 	if (all(CoordInCardPage < (uint2)CardPage.SizeInTexels))
 	{
@@ -164,44 +164,11 @@ FRadiosityTexel GetRadiosityTexel(FLumenCardPageData CardPage, uint2 CoordInCard
 		RadiosityTexel.IndirectLightingTemporalIndex = CardPage.IndirectLightingTemporalIndex;
 		RadiosityTexel.WorldToLocalRotation = Card.WorldToLocalRotation;
 
-		#if RADIOSITY_ATLAS_DOWNSAMPLE_FACTOR == 2
-		{
-			float4 TexelDepths = LumenCardScene.DepthAtlas.Gather(GlobalPointClampedSampler, AtlasUV, 0.0f);
-			float4 NormalX4 = LumenCardScene.NormalAtlas.GatherRed(GlobalPointClampedSampler, AtlasUV);
-			float4 NormalY4 = LumenCardScene.NormalAtlas.GatherGreen(GlobalPointClampedSampler, AtlasUV);
-
-			float NumValidTexels = 0.0f;
-			float DepthSum = 0.0f;
-			float2 EncodedNormalSum = float2(0.0f, 0.0f);
-			for (uint TexelIndex = 0; TexelIndex < 4; ++TexelIndex)
-			{
-				if (IsSurfaceCacheDepthValid(TexelDepths[TexelIndex]))
-				{
-					NumValidTexels += 1.0f;
-					DepthSum += DepthData[TexelIndex].Depth;
-					EncodedNormalSum.x += NormalX4[TexelIndex];
-					EncodedNormalSum.y += NormalY4[TexelIndex];
-				}
-			}
-
-			if (NumValidTexels > 0.0f)
-			{
-				float AvgDepth = DepthSum / NumValidTexels;
-				float2 AvgEncodedNormal = EncodedNormalSum / NumValidTexels;
-
-				RadiosityTexel.bValid = true;
-				RadiosityTexel.WorldPosition = GetCardWorldPosition(Card, CardUV, AvgDepth);
-				RadiosityTexel.WorldNormal = DecodeSurfaceCacheNormal(Card, AvgEncodedNormal);
-			}
-		}
-		#else
-		{
-			FLumenSurfaceCacheData SurfaceCacheData = GetSurfaceCacheData(Card, CardUV, AtlasUV);
-			RadiosityTexel.bValid = SurfaceCacheData.bValid;
-			RadiosityTexel.WorldPosition = SurfaceCacheData.WorldPosition;
-			RadiosityTexel.WorldNormal = SurfaceCacheData.WorldNormal;
-		}
-		#endif
+		FLumenSurfaceCacheData SurfaceCacheData = GetSurfaceCacheData(Card, CardUV, AtlasUV);
+		RadiosityTexel.bValid = SurfaceCacheData.bValid;
+		RadiosityTexel.WorldPosition = SurfaceCacheData.WorldPosition;
+		RadiosityTexel.WorldNormal = SurfaceCacheData.WorldNormal;
+		RadiosityTexel.SurfaceCacheData = SurfaceCacheData;
 	}
 
 	return RadiosityTexel;

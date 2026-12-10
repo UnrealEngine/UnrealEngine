@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Engine/LevelStreaming.h"
@@ -54,6 +55,8 @@
 #include "EdGraph/EdGraph.h"
 #include "Misc/MessageDialog.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
+#include "Framework/Application/SlateApplication.h"
 #else
 #include "LevelInstance/LevelInstanceInterface.h"
 #endif
@@ -110,10 +113,16 @@ void ULevelInstanceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	
 	if (GEditor)
 	{
-		ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
-		EditorModule.OnExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnExitEditorMode);
-		EditorModule.OnTryExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnTryExitEditorMode);
-		
+		// The editor module drives level instance edit mode, which is UI. Loading it pulls in LevelEditor and
+		// MainFrame, which need a Slate application unless running a commandlet, so a host that runs editor
+		// code without Slate (UnrealConsole) skips it. The hooks below it are not UI and stay.
+		if (FSlateApplication::ShouldInitializeEditorUI())
+		{
+			ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
+			EditorModule.OnExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnExitEditorMode);
+			EditorModule.OnTryExitEditorMode().AddUObject(this, &ULevelInstanceSubsystem::OnTryExitEditorMode);
+		}
+
 		FEditorDelegates::OnAssetsPreDelete.AddUObject(this, &ULevelInstanceSubsystem::OnAssetsPreDelete);
 		FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &ULevelInstanceSubsystem::OnPreSaveWorldWithContext);
 		FWorldDelegates::OnPreWorldRename.AddUObject(this, &ULevelInstanceSubsystem::OnPreWorldRename);
@@ -480,9 +489,20 @@ void ULevelInstanceSubsystem::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded
 			return true;
 		});
 
-		if (StreamingLevels.Num())
+		for (ULevelStreaming* LevelStreaming : StreamingLevels)
 		{
-			InWorld->RemoveStreamingLevels(StreamingLevels);
+			ULevel* LoadedLevel = LevelStreaming->GetLoadedLevel();
+			if (LoadedLevel)
+			{
+				FWorldDelegates::PreLevelRemovedFromWorld.Broadcast(LoadedLevel, InWorld);
+			}
+			
+			InWorld->RemoveStreamingLevel(LevelStreaming);
+
+			if (LoadedLevel)
+			{
+				FWorldDelegates::LevelRemovedFromWorld.Broadcast(LoadedLevel, InWorld);
+			}
 		}
 
 		if (LevelInstanceEdit.IsValid())
@@ -1436,7 +1456,8 @@ ILevelInstanceInterface* ULevelInstanceSubsystem::CreateLevelInstanceFrom(const 
 	{
 		EditorLevelUtils::FCreateNewStreamingLevelForWorldParams CreateNewStreamingLevelParams(ULevelStreamingLevelInstanceEditor::StaticClass(), LevelFilename);
 		CreateNewStreamingLevelParams.bUseExternalActors = CreationParams.UseExternalActors();
-		CreateNewStreamingLevelParams.bUseSaveAs = true;
+		// Only ask where to save the level when no package name was given
+		CreateNewStreamingLevelParams.bUseSaveAs = CreationParams.LevelPackageName.IsEmpty();
 		CreateNewStreamingLevelParams.bCreateWorldPartition = GetWorld()->IsPartitionedWorld();
 		CreateNewStreamingLevelParams.bEnableWorldPartitionStreaming = CreationParams.bEnableStreaming;
 		CreateNewStreamingLevelParams.ActorsToMove = &ActorsToMove;
@@ -2327,8 +2348,8 @@ bool ULevelInstanceSubsystem::CanEditLevelInstance(const ILevelInstanceInterface
 		ULevel::GetIsLevelPartitionedFromPackage(*WorldAssetPackage) &&
 		!ULevel::GetIsStreamingDisabledFromPackage(*WorldAssetPackage))
 		{
-			ILevelInstanceEditorModule& EditorModule = FModuleManager::GetModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
-			if (!EditorModule.IsEditInPlaceStreamingEnabled())
+			ILevelInstanceEditorModule* EditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor");
+			if (!EditorModule || !EditorModule->IsEditInPlaceStreamingEnabled())
 			{
 				if (OutReason)
 				{
@@ -2344,14 +2365,25 @@ bool ULevelInstanceSubsystem::CanEditLevelInstance(const ILevelInstanceInterface
 
 bool ULevelInstanceSubsystem::IsSubSelectionEnabled() const
 {
-	ILevelInstanceEditorModule& EditorModule = FModuleManager::GetModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
-	return EditorModule.IsSubSelectionEnabled();
+	ILevelInstanceEditorModule* EditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor");
+	return EditorModule && EditorModule->IsSubSelectionEnabled();
 }
 
 bool ULevelInstanceSubsystem::CanEditLevelInstancePropertyOverrides(const ILevelInstanceInterface* LevelInstance, FText* OutReason) const
 {
 	if (!CanEditLevelInstanceCommon(LevelInstance, OutReason))
 	{
+		return false;
+	}
+
+	// The override edit level hands its property override policy to the editor module, which Initialize skips loading on
+	// hosts without editor UI
+	if (!FModuleManager::Get().IsModuleLoaded("LevelInstanceEditor"))
+	{
+		if (OutReason)
+		{
+			*OutReason = LOCTEXT("LevelInstanceEditorModuleNotLoaded", "Property overrides can't be edited without the Level Instance editor");
+		}
 		return false;
 	}
 
@@ -2588,7 +2620,7 @@ bool ULevelInstanceSubsystem::EditLevelInstanceInternal(ILevelInstanceInterface*
 
 void ULevelInstanceSubsystem::ResetLoadersForWorldAsset(const FString& WorldAsset)
 {
-	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject, true); It; ++It)
+	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject); It; ++It)
 	{
 		UWorld* CurrentWorld = *It;
 		if (IsValid(CurrentWorld))
@@ -2719,8 +2751,16 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 
 	if (GLevelInstanceShouldAutoUpdatePackedBlueprintsOnCommit && bChangesCommitted)
 	{
-		ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
-		EditorModule.UpdateAllPackedLevelActorsForWorldAsset(LevelInstance->GetWorldAsset());
+		// Same gate as Initialize: loading the editor module needs editor UI
+		if (FSlateApplication::ShouldInitializeEditorUI())
+		{
+			ILevelInstanceEditorModule& EditorModule = FModuleManager::LoadModuleChecked<ILevelInstanceEditorModule>("LevelInstanceEditor");
+			EditorModule.UpdateAllPackedLevelActorsForWorldAsset(LevelInstance->GetWorldAsset());
+		}
+		else
+		{
+			UE_LOGF(LogLevelInstance, Warning, "Packed level actors for %ls were not updated on commit: the Level Instance editor is not available without editor UI", *LevelInstance->GetWorldAsset().ToString());
+		}
 	}
 
 	// Update pointer since BP Compilation might have invalidated LevelInstance
@@ -2731,7 +2771,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 
 	TMap<ULevelInstanceSubsystem*, TArray<FLevelInstanceID>> LevelInstancesToUpdate;
 	// Gather list to update
-	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject, true); It; ++It)
+	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject); It; ++It)
 	{
 		UWorld* CurrentWorld = *It;
 		if (IsValid(CurrentWorld))
@@ -3130,7 +3170,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstancePropertyOverrides(ILevelInstanc
 	return false;
 }
 
-bool ULevelInstanceSubsystem::CommitLevelInstancePropertyOverridesInternal(TUniquePtr<FPropertyOverrideEdit>& InPropertyOverrideEdit, bool bDiscardEdits)
+bool ULevelInstanceSubsystem::CommitLevelInstancePropertyOverridesInternal(TUniquePtr<FPropertyOverrideEdit>& InPropertyOverrideEdit, bool bDiscardEdits, bool* bOutSaveFailed)
 {
 	ILevelInstanceInterface* LevelInstance = InPropertyOverrideEdit->GetLevelInstance();
 	ILevelInstanceInterface* LevelInstanceWithOverrides = GetLevelInstancePropertyOverridesEditOwner(LevelInstance);
@@ -3141,6 +3181,10 @@ bool ULevelInstanceSubsystem::CommitLevelInstancePropertyOverridesInternal(TUniq
 	if (InPropertyOverrideEdit->IsDirty() && !bDiscardEdits)
 	{
 		bSaved = InPropertyOverrideEdit->Save(LevelInstanceWithOverrides);
+		if (bOutSaveFailed)
+		{
+			*bOutSaveFailed = !bSaved;
+		}
 	}
 
 	// Make sure selection is refreshed (Commit can have impact on details view)
@@ -3265,7 +3309,7 @@ void ULevelInstanceSubsystem::UpdateLevelInstancesFromPropertyOverrideAsset(cons
 
 	TArray<TPair<ULevelInstanceSubsystem*, FLevelInstanceID>> LevelInstancesToUpdate;
 	// Gather list to update
-	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject, true); It; ++It)
+	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject); It; ++It)
 	{
 		UWorld* CurrentWorld = *It;
 		if (IsValid(CurrentWorld))
@@ -3490,6 +3534,463 @@ bool ULevelInstanceSubsystem::FPropertyOverrideEdit::Save(ILevelInstanceInterfac
 	}
 
 	return true;
+}
+
+namespace UE::LevelInstanceSubsystem::Private
+{
+	FText GetActorDisplayName(const AActor* Actor)
+	{
+		return FText::FromString(Actor ? Actor->GetActorNameOrLabel() : TEXT("None"));
+	}
+
+	/** The interface's CanX functions can succeed and the operation still fail without a reason, which is then logged */
+	FText GetReasonOrSeeLog(const FText& Reason)
+	{
+		return Reason.IsEmpty() ? LOCTEXT("ScriptSeeLog", "See the log for details.") : Reason;
+	}
+}
+
+ILevelInstanceInterface* ULevelInstanceSubsystem::GetScriptLevelInstance(AActor* Actor, FText& OutReason) const
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	if (ULevelInstanceSettings::Get()->IsLevelInstanceDisabled())
+	{
+		OutReason = LOCTEXT("ScriptLevelInstancesDisabled", "Level instances are disabled.");
+		return nullptr;
+	}
+
+	ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Actor);
+	if (!LevelInstance)
+	{
+		OutReason = FText::Format(LOCTEXT("ScriptNotLevelInstance", "'{0}' isn't a level instance."), GetActorDisplayName(Actor));
+		return nullptr;
+	}
+
+	if (Actor->GetWorld() != GetWorld())
+	{
+		OutReason = FText::Format(LOCTEXT("ScriptLevelInstanceInOtherWorld", "Level instance '{0}' isn't in world '{1}'; use the level instance subsystem of its world."), GetActorDisplayName(Actor), FText::FromString(GetWorld()->GetName()));
+		return nullptr;
+	}
+
+	return LevelInstance;
+}
+
+bool ULevelInstanceSubsystem::CanScriptChangeLevelInstances(FText& OutReason) const
+{
+	// CanEditLevelInstance refuses other worlds without a reason
+	if (GetWorld()->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(LOCTEXT("ScriptNotEditorWorld", "World '{0}' isn't an editor world; only an editor world's level instances can be changed."), FText::FromString(GetWorld()->GetName()));
+		return false;
+	}
+
+	if (GEngine)
+	{
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			if (WorldContext.WorldType == EWorldType::PIE)
+			{
+				OutReason = LOCTEXT("ScriptLevelInstancesDuringPIE", "Level instances can't be changed during Play In Editor.");
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+bool ULevelInstanceSubsystem::CanScriptMoveActors(const TArray<AActor*>& Actors, FText& OutReason) const
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	for (const AActor* Actor : Actors)
+	{
+		if (!IsValid(Actor))
+		{
+			OutReason = LOCTEXT("ScriptMoveInvalidActor", "Every element must be a valid actor.");
+			return false;
+		}
+
+		// CanMoveActorToLevel accepts actors of other worlds
+		if (Actor->GetWorld() != GetWorld())
+		{
+			OutReason = FText::Format(LOCTEXT("ScriptActorInOtherWorld", "Actor '{0}' isn't in world '{1}'; use the level instance subsystem of its world."), GetActorDisplayName(Actor), FText::FromString(GetWorld()->GetName()));
+			return false;
+		}
+
+		// The menus only offer this for actors outside level instances or in the one being edited: the levels of the others are read-only
+		const ILevelInstanceInterface* ParentLevelInstance = GetParentLevelInstance(Actor);
+		if (ParentLevelInstance && !IsEditingLevelInstance(ParentLevelInstance))
+		{
+			OutReason = FText::Format(LOCTEXT("ScriptActorInReadOnlyLevelInstance", "Actor '{0}' is in level instance '{1}', which isn't being edited."), GetActorDisplayName(Actor), GetActorDisplayName(CastChecked<AActor>(ParentLevelInstance)));
+			return false;
+		}
+	}
+
+	return true;
+}
+
+AActor* ULevelInstanceSubsystem::CreateLevelInstanceFromActors(
+	const TArray<AActor*>& Actors,
+	const FString& LevelPackageName,
+	ELevelInstanceCreationType CreationType,
+	ELevelInstancePivotType PivotType,
+	AActor* PivotActor)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	if (ULevelInstanceSettings::Get()->IsLevelInstanceDisabled())
+	{
+		FWorldPartitionHelpers::ReportScriptError(LOCTEXT("ScriptLevelInstancesDisabled", "Level instances are disabled."));
+		return nullptr;
+	}
+
+	FText Reason;
+	if (!CanScriptChangeLevelInstances(Reason) || !CanScriptMoveActors(Actors, Reason))
+	{
+		FWorldPartitionHelpers::ReportScriptError(Reason);
+		return nullptr;
+	}
+
+	// The menu asks where to save the level when no package is given, which scripts can't answer
+	FText PackageNameError;
+	if (!FPackageName::IsValidLongPackageName(LevelPackageName, /*bIncludeReadOnlyRoots=*/false, &PackageNameError))
+	{
+		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("ScriptInvalidLevelPackageName", "'{0}' isn't a valid level package name: {1}"), FText::FromString(LevelPackageName), PackageNameError));
+		return nullptr;
+	}
+
+	// Saving the new level over an existing package would replace it and delete its external actors without asking
+	if (FindPackage(nullptr, *LevelPackageName) || FPackageName::DoesPackageExist(LevelPackageName))
+	{
+		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("ScriptLevelPackageExists", "Package '{0}' already exists; level instances are created in a new level."), FText::FromString(LevelPackageName)));
+		return nullptr;
+	}
+
+	if ((PivotType == ELevelInstancePivotType::Actor) && !Actors.Contains(PivotActor))
+	{
+		FWorldPartitionHelpers::ReportScriptError(LOCTEXT("ScriptPivotActorRequired", "The Actor pivot type requires a pivot actor among the actors."));
+		return nullptr;
+	}
+
+	if (!CanCreateLevelInstanceFrom(Actors, &Reason))
+	{
+		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("ScriptCantCreateLevelInstance", "A level instance can't be created from these actors: {0}"), GetReasonOrSeeLog(Reason)));
+		return nullptr;
+	}
+
+	FNewLevelInstanceParams CreationParams;
+	CreationParams.Type = CreationType;
+	CreationParams.PivotType = PivotType;
+	CreationParams.PivotActor = (PivotType == ELevelInstancePivotType::Actor) ? PivotActor : nullptr;
+	CreationParams.bAlwaysShowDialog = false;
+	CreationParams.LevelPackageName = LevelPackageName;
+	CreationParams.SetForceExternalActors(GetWorld()->IsPartitionedWorld());
+	if (const ILevelInstanceEditorModule* EditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor"))
+	{
+		EditorModule->ApplyEditorCreationSettings(CreationParams);
+	}
+
+	// Moving the actors to the new level skips the actors the editor can't select, and creation still succeeds with them left in place
+	const TArray<TWeakObjectPtr<AActor>> ActorsToMove(Actors);
+	ILevelInstanceInterface* LevelInstance = CreateLevelInstanceFrom(Actors, CreationParams);
+	if (!LevelInstance)
+	{
+		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("ScriptCreateLevelInstanceFailed", "The level instance couldn't be created as '{0}'. See the log for details."), FText::FromString(LevelPackageName)));
+		return nullptr;
+	}
+
+	AActor* LevelInstanceActor = CastChecked<AActor>(LevelInstance);
+	if (ActorsToMove.ContainsByPredicate([](const TWeakObjectPtr<AActor>& Actor) { return Actor.IsValid(); }))
+	{
+		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("ScriptCreateLevelInstanceActorsNotMoved", "Level instance '{0}' was created, but some actors couldn't be moved to its level. See the log for details."), GetActorDisplayName(LevelInstanceActor)));
+		return nullptr;
+	}
+	return LevelInstanceActor;
+}
+
+bool ULevelInstanceSubsystem::K2_EditLevelInstance(AActor* LevelInstance)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	FText Reason;
+	ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason);
+	if (LevelInstanceInterface && CanScriptChangeLevelInstances(Reason))
+	{
+		FText EditReason;
+		// Another edit with unsaved changes would ask the user to save or discard it in a dialog, which a script can't answer
+		if ((LevelInstanceEdit && IsLevelInstanceEditDirty(LevelInstanceEdit.Get())) || (PropertyOverrideEdit && PropertyOverrideEdit->IsDirty()))
+		{
+			Reason = LOCTEXT("ScriptUnsavedEdit", "Another level instance edit has unsaved changes; commit or discard it first.");
+		}
+		else if (LevelInstanceInterface->CanEnterEdit(&EditReason) && LevelInstanceInterface->EnterEdit() && LevelInstanceInterface->IsEditing())
+		{
+			return true;
+		}
+		else
+		{
+			Reason = FText::Format(LOCTEXT("ScriptCantEditLevelInstance", "Level instance '{0}' can't be edited: {1}"), GetActorDisplayName(LevelInstance), GetReasonOrSeeLog(EditReason));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+bool ULevelInstanceSubsystem::K2_CommitLevelInstance(AActor* LevelInstance)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	FText Reason;
+	ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason);
+	if (LevelInstanceInterface && CanScriptChangeLevelInstances(Reason))
+	{
+		if (!LevelInstanceInterface->IsEditing())
+		{
+			Reason = FText::Format(LOCTEXT("ScriptLevelInstanceNotEdited", "Level instance '{0}' is not being edited."), GetActorDisplayName(LevelInstance));
+		}
+		else
+		{
+			FText CommitReason;
+			if (LevelInstanceInterface->CanExitEdit(/*bDiscardEdits=*/false, &CommitReason) && LevelInstanceInterface->ExitEdit(/*bDiscardEdits=*/false))
+			{
+				return true;
+			}
+			Reason = FText::Format(LOCTEXT("ScriptCantCommitLevelInstance", "Level instance '{0}' edits couldn't be saved: {1}"), GetActorDisplayName(LevelInstance), GetReasonOrSeeLog(CommitReason));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+bool ULevelInstanceSubsystem::DiscardLevelInstance(AActor* LevelInstance)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	FText Reason;
+	ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason);
+	if (LevelInstanceInterface && CanScriptChangeLevelInstances(Reason))
+	{
+		if (!LevelInstanceInterface->IsEditing())
+		{
+			Reason = FText::Format(LOCTEXT("ScriptLevelInstanceNotEdited", "Level instance '{0}' is not being edited."), GetActorDisplayName(LevelInstance));
+		}
+		else
+		{
+			FText DiscardReason;
+			if (LevelInstanceInterface->CanExitEdit(/*bDiscardEdits=*/true, &DiscardReason) && LevelInstanceInterface->ExitEdit(/*bDiscardEdits=*/true))
+			{
+				return true;
+			}
+			Reason = FText::Format(LOCTEXT("ScriptCantDiscardLevelInstance", "Level instance '{0}' edits couldn't be discarded: {1}"), GetActorDisplayName(LevelInstance), GetReasonOrSeeLog(DiscardReason));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+AActor* ULevelInstanceSubsystem::K2_GetEditingLevelInstance() const
+{
+	ILevelInstanceInterface* LevelInstance = GetEditingLevelInstance();
+	return LevelInstance ? CastChecked<AActor>(LevelInstance) : nullptr;
+}
+
+bool ULevelInstanceSubsystem::K2_EditLevelInstancePropertyOverrides(AActor* LevelInstance)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	FText Reason;
+	ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason);
+	if (LevelInstanceInterface && CanScriptChangeLevelInstances(Reason))
+	{
+		FText EditReason;
+		// An edit outside this hierarchy or another property override edit, with unsaved changes, would ask the user to save or discard it in a dialog
+		if ((LevelInstanceEdit && !LevelInstanceInterface->HasParentEdit() && IsLevelInstanceEditDirty(LevelInstanceEdit.Get())) || (PropertyOverrideEdit && PropertyOverrideEdit->IsDirty()))
+		{
+			Reason = LOCTEXT("ScriptUnsavedEdit", "Another level instance edit has unsaved changes; commit or discard it first.");
+		}
+		else if (LevelInstanceInterface->CanEnterEditPropertyOverrides(&EditReason) && LevelInstanceInterface->EnterEditPropertyOverrides() && LevelInstanceInterface->IsEditingPropertyOverrides())
+		{
+			return true;
+		}
+		else
+		{
+			Reason = FText::Format(LOCTEXT("ScriptCantEditPropertyOverrides", "Property overrides of level instance '{0}' can't be edited: {1}"), GetActorDisplayName(LevelInstance), GetReasonOrSeeLog(EditReason));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+bool ULevelInstanceSubsystem::K2_CommitLevelInstancePropertyOverrides(AActor* LevelInstance)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	FText Reason;
+	ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason);
+	if (LevelInstanceInterface && CanScriptChangeLevelInstances(Reason))
+	{
+		FText CommitReason;
+		if (!LevelInstanceInterface->IsEditingPropertyOverrides())
+		{
+			Reason = FText::Format(LOCTEXT("ScriptPropertyOverridesNotEdited", "Property overrides of level instance '{0}' are not being edited."), GetActorDisplayName(LevelInstance));
+		}
+		else if (!CanCommitLevelInstancePropertyOverrides(LevelInstanceInterface, /*bDiscardEdits=*/false, &CommitReason))
+		{
+			Reason = FText::Format(LOCTEXT("ScriptCantCommitPropertyOverrides", "Property overrides of level instance '{0}' couldn't be saved: {1}"), GetActorDisplayName(LevelInstance), GetReasonOrSeeLog(CommitReason));
+		}
+		else
+		{
+			// Called directly rather than through ExitEditPropertyOverrides, which returns true when the save fails
+			bool bSaveFailed = false;
+			CommitLevelInstancePropertyOverridesInternal(PropertyOverrideEdit, /*bDiscardEdits=*/false, &bSaveFailed);
+			if (!bSaveFailed)
+			{
+				return true;
+			}
+			Reason = FText::Format(LOCTEXT("ScriptPropertyOverridesSaveFailed", "Property overrides of level instance '{0}' couldn't be saved and were discarded. See the log for details."), GetActorDisplayName(LevelInstance));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+bool ULevelInstanceSubsystem::DiscardLevelInstancePropertyOverrides(AActor* LevelInstance)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	FText Reason;
+	ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason);
+	if (LevelInstanceInterface && CanScriptChangeLevelInstances(Reason))
+	{
+		FText DiscardReason;
+		if (!LevelInstanceInterface->IsEditingPropertyOverrides())
+		{
+			Reason = FText::Format(LOCTEXT("ScriptPropertyOverridesNotEdited", "Property overrides of level instance '{0}' are not being edited."), GetActorDisplayName(LevelInstance));
+		}
+		else if (LevelInstanceInterface->CanExitEditPropertyOverrides(/*bDiscardEdits=*/true, &DiscardReason) && LevelInstanceInterface->ExitEditPropertyOverrides(/*bDiscardEdits=*/true))
+		{
+			return true;
+		}
+		else
+		{
+			Reason = FText::Format(LOCTEXT("ScriptCantDiscardPropertyOverrides", "Property overrides of level instance '{0}' couldn't be discarded: {1}"), GetActorDisplayName(LevelInstance), GetReasonOrSeeLog(DiscardReason));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return false;
+}
+
+TArray<AActor*> ULevelInstanceSubsystem::K2_BreakLevelInstance(AActor* LevelInstance, int32 Levels, bool bKeepFolders)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	TArray<AActor*> MovedActors;
+	FText Reason;
+	ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason);
+	if (LevelInstanceInterface && CanScriptChangeLevelInstances(Reason) && CanScriptMoveActors({ LevelInstance }, Reason))
+	{
+		if ((Levels < 1) || !CanBreakLevelInstance(LevelInstanceInterface))
+		{
+			Reason = FText::Format(LOCTEXT("ScriptCantBreakLevelInstance", "Level instance '{0}' can't be broken; it must be loaded and not edited, and Levels must be at least 1."), GetActorDisplayName(LevelInstance));
+		}
+		else
+		{
+			const ELevelInstanceBreakFlags Flags = bKeepFolders ? ELevelInstanceBreakFlags::KeepFolders : ELevelInstanceBreakFlags::None;
+			if (BreakLevelInstance(LevelInstanceInterface, Levels, &MovedActors, Flags))
+			{
+				return MovedActors;
+			}
+			Reason = FText::Format(LOCTEXT("ScriptBreakLevelInstanceFailed", "Level instance '{0}' couldn't be broken. See the log for details."), GetActorDisplayName(LevelInstance));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return MovedActors;
+}
+
+TArray<AActor*> ULevelInstanceSubsystem::MoveActorsToLevelInstance(const TArray<AActor*>& Actors, AActor* LevelInstance)
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	TArray<AActor*> MovedActors;
+	FText Reason;
+	ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason);
+	if (LevelInstanceInterface && CanScriptChangeLevelInstances(Reason))
+	{
+		// MoveActorsTo asserts that the level instance is being edited
+		if (!IsEditingLevelInstance(LevelInstanceInterface))
+		{
+			Reason = FText::Format(LOCTEXT("ScriptLevelInstanceNotEdited", "Level instance '{0}' is not being edited."), GetActorDisplayName(LevelInstance));
+		}
+		else if (CanScriptMoveActors(Actors, Reason))
+		{
+			if (MoveActorsTo(LevelInstanceInterface, Actors, &MovedActors))
+			{
+				return MovedActors;
+			}
+			Reason = FText::Format(LOCTEXT("ScriptMoveActorsToLevelInstanceFailed", "The actors couldn't be moved to level instance '{0}'. See the log for details."), GetActorDisplayName(LevelInstance));
+		}
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return MovedActors;
+}
+
+TArray<AActor*> ULevelInstanceSubsystem::K2_GetLevelInstances(const FString& WorldAssetPackage) const
+{
+	TArray<AActor*> LevelInstances;
+	for (ILevelInstanceInterface* LevelInstance : GetLevelInstances(WorldAssetPackage))
+	{
+		LevelInstances.Add(CastChecked<AActor>(LevelInstance));
+	}
+	return LevelInstances;
+}
+
+AActor* ULevelInstanceSubsystem::K2_GetParentLevelInstance(AActor* Actor) const
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	if (!Actor)
+	{
+		FWorldPartitionHelpers::ReportScriptError(LOCTEXT("ScriptNullActor", "A valid actor is required."));
+		return nullptr;
+	}
+
+	if (Actor->GetWorld() != GetWorld())
+	{
+		FWorldPartitionHelpers::ReportScriptError(FText::Format(LOCTEXT("ScriptActorInOtherWorld", "Actor '{0}' isn't in world '{1}'; use the level instance subsystem of its world."), GetActorDisplayName(Actor), FText::FromString(GetWorld()->GetName())));
+		return nullptr;
+	}
+
+	ILevelInstanceInterface* ParentLevelInstance = GetParentLevelInstance(Actor);
+	return ParentLevelInstance ? CastChecked<AActor>(ParentLevelInstance) : nullptr;
+}
+
+TArray<AActor*> ULevelInstanceSubsystem::GetChildLevelInstances(AActor* LevelInstance, bool bRecursive) const
+{
+	using namespace UE::LevelInstanceSubsystem::Private;
+
+	TArray<AActor*> ChildLevelInstances;
+	FText Reason;
+	if (ILevelInstanceInterface* LevelInstanceInterface = GetScriptLevelInstance(LevelInstance, Reason))
+	{
+		ForEachLevelInstanceChild(LevelInstanceInterface, bRecursive, [&ChildLevelInstances](ILevelInstanceInterface* ChildLevelInstance)
+		{
+			ChildLevelInstances.Add(CastChecked<AActor>(ChildLevelInstance));
+			return true;
+		});
+		return ChildLevelInstances;
+	}
+
+	FWorldPartitionHelpers::ReportScriptError(Reason);
+	return ChildLevelInstances;
 }
 
 #endif

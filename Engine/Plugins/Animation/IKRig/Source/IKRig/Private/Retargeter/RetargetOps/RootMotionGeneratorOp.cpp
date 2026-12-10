@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Retargeter/RetargetOps/RootMotionGeneratorOp.h"
 
 #include "IKRigObjectVersion.h"
@@ -364,41 +365,76 @@ void URootMotionGeneratorOp::ConvertToInstancedStruct(FInstancedStruct& OutInsta
 
 FIKRetargetRootMotionOpSettings UIKRetargetRootMotionController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *GetSettingsPtr();
 }
 
 void UIKRetargetRootMotionController::SetSettings(FIKRetargetRootMotionOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRootMotionOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetRootMotionController::SetSourceRootBone(const FName InSourceRootBone)
 {
+	if (!HasOpSettings(TEXT("SetSourceRootBone")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	GetSettingsPtr()->SourceRoot.BoneName = InSourceRootBone;
 }
 
 FName UIKRetargetRootMotionController::GetSourceRootBone()
 {
+	if (!HasOpSettings(TEXT("GetSourceRootBone")))
+	{
+		return {};
+	}
 	return GetSettingsPtr()->SourceRoot.BoneName;
 }
 
 void UIKRetargetRootMotionController::SetTargetRootBone(const FName InTargetRootBone)
 {
+	if (!HasOpSettings(TEXT("SetTargetRootBone")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	GetSettingsPtr()->TargetRoot.BoneName = InTargetRootBone;
 }
 
 FName UIKRetargetRootMotionController::GetTargetRootBone()
 {
+	if (!HasOpSettings(TEXT("GetTargetRootBone")))
+	{
+		return {};
+	}
 	return GetSettingsPtr()->TargetRoot.BoneName;
 }
 
 void UIKRetargetRootMotionController::SetTargetPelvisBone(const FName InTargetPelvisBone)
 {
+	if (!HasOpSettings(TEXT("SetTargetPelvisBone")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	GetSettingsPtr()->TargetPelvis.BoneName = InTargetPelvisBone;
 }
 
 FName UIKRetargetRootMotionController::GetTargetPelvisBone()
 {
+	if (!HasOpSettings(TEXT("GetTargetPelvisBone")))
+	{
+		return {};
+	}
 	return GetSettingsPtr()->TargetPelvis.BoneName;
 }
 

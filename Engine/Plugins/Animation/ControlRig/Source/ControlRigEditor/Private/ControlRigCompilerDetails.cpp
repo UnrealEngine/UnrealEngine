@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigCompilerDetails.h"
 #include "Widgets/SWidget.h"
@@ -38,13 +39,13 @@ void FRigVMCompileSettingsDetails::CustomizeHeader(TSharedRef<IPropertyHandle> I
 
 	TArray<UObject*> Objects;
 	InStructPropertyHandle->GetOuterObjects(Objects);
-	ensure(Objects.Num() == 1); // This is in here to ensure we are only showing the modifier details in the blueprint editor
 
-	for (UObject* Object : Objects)
+	// Only allow for behaviour when inspecting a singular RigVM asset
+	if (Objects.Num() == 1)
 	{
-		if (Object->Implements<URigVMEditorAssetInterface>())
+		if (Objects[0] && Objects[0]->Implements<URigVMEditorAssetInterface>())
 		{
-			BlueprintBeingCustomized = Object;
+			BlueprintBeingCustomized = Objects[0];
 		}
 	}
 }

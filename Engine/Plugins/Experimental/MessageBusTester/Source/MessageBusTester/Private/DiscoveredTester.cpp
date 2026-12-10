@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DiscoveredTester.h"
 
@@ -42,7 +43,7 @@ void FDiscoveredTester::UpdateConnectionState()
 			ConnectionState = EDiscoveredTesterConnectionState::Lost;
 		}
 	}
-	else if (ConnectionState == EDiscoveredTesterConnectionState::Lost)
+	else //if (ConnectionState == EDiscoveredTesterConnectionState::Lost)
 	{
 		if ((FPlatformTime::Seconds() - LastUnreliableKeepAliveMessageTime <= GetDefault<UMessageBusTesterSettings>()->TimeoutInterval)
 			|| (FPlatformTime::Seconds() - LastReliableKeepAliveMessageTime <= GetDefault<UMessageBusTesterSettings>()->TimeoutInterval))

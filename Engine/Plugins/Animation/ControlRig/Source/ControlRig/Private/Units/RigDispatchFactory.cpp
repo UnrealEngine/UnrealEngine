@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Units/RigDispatchFactory.h"
 
@@ -6,19 +7,19 @@
 
 #if WITH_EDITOR
 
-FString FRigDispatchFactory::GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FString FRigDispatchFactory::GetArgumentDefaultValue_NoLock(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	if(InTypeIndex == FRigVMRegistry::Get().GetTypeIndex<FEulerTransform>())
+	if(InTypeIndex == InRegistry->GetTypeIndex_NoLock<FEulerTransform>())
 	{
-		static FString DefaultValueString = GetDefaultValueForStruct(FEulerTransform::Identity); 
+		static FString DefaultValueString = GetDefaultValueForStruct(FEulerTransform::Identity);
 		return DefaultValueString;
 	}
-	if(InTypeIndex == FRigVMRegistry::Get().GetTypeIndex<FRigElementKey>())
+	if(InTypeIndex == InRegistry->GetTypeIndex_NoLock<FRigElementKey>())
 	{
-		static FString DefaultValueString = GetDefaultValueForStruct(FRigElementKey(NAME_None, ERigElementType::Bone)); 
+		static FString DefaultValueString = GetDefaultValueForStruct(FRigElementKey(NAME_None, ERigElementType::Bone));
 		return DefaultValueString;
 	}
-	return FRigVMDispatchFactory::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
+	return FRigVMDispatchFactory::GetArgumentDefaultValue_NoLock(InArgumentName, InTypeIndex, InRegistry);
 }
 
 #endif

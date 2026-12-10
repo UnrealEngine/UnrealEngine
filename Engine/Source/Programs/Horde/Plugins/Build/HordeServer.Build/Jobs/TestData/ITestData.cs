@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
@@ -846,6 +847,68 @@ namespace HordeServer.Jobs.TestData
 		/// Date time at which the test phase session was started
 		/// </summary>
 		DateTime StartDateTime { get; }
+	}
+
+	/// <summary>
+	/// Stores information about the issue related to the test
+	/// </summary>
+	public interface ITestIssue
+	{
+		/// <summary>
+		/// The unique id of this entry
+		/// </summary>
+		TestIssueId Id { get; }
+
+		/// <summary>
+		/// The error fingerprints attached to the issue
+		/// </summary>
+		IReadOnlyList<string> ErrorFingerprints { get; }
+
+		/// <summary>
+		/// An optional display summary
+		/// </summary>
+		string? Summary { get; }
+
+		/// <summary>
+		/// An optional user notes about the issue
+		/// </summary>
+		string? Notes { get; }
+
+		/// <summary>
+		/// The date of the first time the issue was acknowledge
+		/// </summary>
+		DateTime StartUtc { get; }
+
+		/// <summary>
+		/// The external issue key
+		/// </summary>
+		string? ExternalIssueKey { get; }
+
+		/// <summary>
+		/// The list of job issues related to this entry
+		/// </summary>
+		IReadOnlyList<int>? JobIssueIds { get; }
+
+		/// <summary>
+		/// The list of test phases that reproduced the issue
+		/// </summary>
+		IReadOnlyList<IIssuePhaseEntry> Phases { get; }
+	}
+
+	/// <summary>
+	/// Stores information about test phase that reproduce a test issue
+	/// </summary>
+	public interface IIssuePhaseEntry
+	{
+		/// <summary>
+		/// The test id related to the phase
+		/// </summary>
+		TestId TestId { get; }
+
+		/// <summary>
+		/// The phase id related to the phase
+		/// </summary>
+		TestPhaseId PhaseId { get; }
 	}
 
 	/// <summary>

@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 
@@ -74,9 +75,9 @@ struct FIKRetargetBlendToSourceOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, Category = Debug)
 	double DebugDrawSize = 5.0;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 struct FIKChainToBlend
@@ -182,12 +183,15 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKBlendToSourceChainSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetBlendToSourceOpSettings GetSettings();
+	UE_API FIKRetargetBlendToSourceOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
+	 * Applies every setting the op takes while it runs, and raises a script error naming any requested setting it could not apply (a chain entry
+	 * for a chain the op does not have, or a field that has its own function on this controller); the other settings are still applied.
+	 * On a controller from a retarget profile it applies the same settings and reports nothing.
 	 * @param InSettings a FIKBlendToSourceChainSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetBlendToSourceOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetBlendToSourceOpSettings InSettings);
 };
 
 #undef UE_API

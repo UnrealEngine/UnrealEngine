@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaIOCoreTextureSampleBase.h"
 
@@ -173,6 +174,12 @@ void FMediaIOCoreTextureSampleBase::SetColorConversionSettings(TSharedPtr<struct
 	}
 }
 
+void FMediaIOCoreTextureSampleBase::SetColorConversionSettings(TSharedPtr<struct FOpenColorIOColorConversionSettings> InColorConversionSettings, TSharedPtr<struct FOpenColorIORenderPassResources> InCachedResources)
+{
+	ColorConversionSettings = MoveTemp(InColorConversionSettings);
+	CachedOCIOResources = MoveTemp(InCachedResources);
+}
+
 void* FMediaIOCoreTextureSampleBase::RequestBuffer(uint32 InBufferSize)
 {
 	FreeSample();
@@ -241,6 +248,7 @@ void FMediaIOCoreTextureSampleBase::CopyConfiguration(const TSharedPtr<FMediaIOC
 	Texture = SourceSample->Texture;
 
 	EvaluationOffsetInSeconds = SourceSample->EvaluationOffsetInSeconds;
+	bFullRange = SourceSample->bFullRange;
 
 	// Save original sample
 	OriginalSample = SourceSample;
@@ -355,6 +363,8 @@ EPixelFormat FMediaIOCoreTextureSampleBase::GetPixelFormat()
 	case EMediaTextureSampleFormat::FloatRGBA:
 		return PF_FloatRGBA;
 	case EMediaTextureSampleFormat::CharBGR10A2:
+	case EMediaTextureSampleFormat::RGB10_BE:
+	case EMediaTextureSampleFormat::RGB10_LE:
 	{
 		if (GetEncodingType() != UE::Color::EEncoding::Linear)
 		{
@@ -383,17 +393,15 @@ const FMatrix& FMediaIOCoreTextureSampleBase::GetYUVToRGBMatrix() const
 
 	const FColorSpace& SourceColorSpace = GetSourceColorSpace();
 
-	if (SourceColorSpace.Equals(FColorSpace::GetSRGB()))
+	// Only v210 uses the 10-bit matrix normalized by 1023 in this base transform.
+	const bool bIs10BitYUV = GetFormat() == EMediaTextureSampleFormat::YUVv210;
+
+	if (SourceColorSpace.Equals(FColorSpace::GetRec2020()))
 	{
-		return MediaShaders::YuvToRgbRec709Scaled;
-	}
-	
-	if (SourceColorSpace.Equals(UE::Color::FColorSpace::GetRec2020()))
-	{
-		return MediaShaders::YuvToRgbRec2020Scaled;
+		return bIs10BitYUV ? MediaShaders::YuvToRgbRec2020Scaled10bits : MediaShaders::YuvToRgbRec2020Scaled;
 	}
 
-	return MediaShaders::YuvToRgbRec709Scaled;
+	return bIs10BitYUV ? MediaShaders::YuvToRgbRec709Scaled10bits : MediaShaders::YuvToRgbRec709Scaled;
 }
 
 bool FMediaIOCoreTextureSampleBase::IsOutputSrgb() const

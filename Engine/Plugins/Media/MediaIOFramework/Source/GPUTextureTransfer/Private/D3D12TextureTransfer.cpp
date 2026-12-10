@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "D3D12TextureTransfer.h"
 
@@ -72,8 +73,8 @@ namespace UE::GPUTextureTransfer::Private
 		Desc.width = (uint32) InArgs.Width;
 		Desc.height = (uint32) InArgs.Height;
 		Desc.size = InArgs.Stride * Desc.height;
-		Desc.format = InArgs.PixelFormat == EPixelFormat::PF_8Bit ? DVP_BGRA : DVP_RGBA_INTEGER;
-		Desc.type = InArgs.PixelFormat == EPixelFormat::PF_8Bit ? DVP_UNSIGNED_BYTE : DVP_INT;
+		Desc.format = GetDVPBufferFormat(InArgs.PixelFormat);
+		Desc.type = GetDVPBufferType(InArgs.PixelFormat);
 		Desc.handleType = DVP_OPAQUE_WIN32;
 		Desc.external.handle = OutTextureInfo->External.Handle;
 

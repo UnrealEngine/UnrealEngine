@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 
@@ -46,6 +47,39 @@ void UDataLayerInstance::PostLoad()
 	if (Parent)
 	{
 		Parent->AddChild(this);
+	}
+
+	// Only apply the initial runtime state override cvar in the game world.
+	// This is important to prevent modifying the serialized state of the data layer.
+	if (!InitialRuntimeStateOverrideCVarName.IsNone() && GetOuterWorld() && GetOuterWorld()->IsGameWorld())
+	{
+		const IConsoleVariable* InitialRuntimeStateOverrideCVar = IConsoleManager::Get().FindConsoleVariable(*InitialRuntimeStateOverrideCVarName.ToString());
+		if (InitialRuntimeStateOverrideCVar)
+		{
+			EDataLayerRuntimeState InitialRuntimeStateOverride = InitialRuntimeState;
+			switch (InitialRuntimeStateOverrideCVar->GetInt())
+			{
+				case 0:
+					InitialRuntimeStateOverride = EDataLayerRuntimeState::Unloaded;
+					break;
+				case 1:
+					InitialRuntimeStateOverride = EDataLayerRuntimeState::Loaded;
+					break;
+				case 2:
+					InitialRuntimeStateOverride = EDataLayerRuntimeState::Activated;
+					break;
+				default:
+					break;
+			}
+			if (InitialRuntimeState != InitialRuntimeStateOverride)
+			{
+				UE_LOGF(LogWorldPartition, Log, "Overriding initial runtime state from %ls to %ls for DataLayerInstance: %ls",
+						*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InitialRuntimeState).ToString(),
+						*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InitialRuntimeStateOverride).ToString(),
+						*GetDataLayerShortName());
+			}
+			InitialRuntimeState = InitialRuntimeStateOverride;
+		}
 	}
 }
 
@@ -258,7 +292,10 @@ bool UDataLayerInstance::IsLocked(FText* OutReason) const
 		return true;
 	}
 
-	if (IsRuntime() && !GetOuterWorldDataLayers()->GetAllowRuntimeDataLayerEditing())
+	// A data layer instance whose world has no WorldDataLayers can't be edited either
+	const UWorld* OuterWorld = GetOuterWorld();
+	const AWorldDataLayers* OuterWorldDataLayers = OuterWorld ? OuterWorld->GetWorldDataLayers() : nullptr;
+	if (IsRuntime() && (!OuterWorldDataLayers || !OuterWorldDataLayers->GetAllowRuntimeDataLayerEditing()))
 	{
 		if (OutReason)
 		{
@@ -268,6 +305,36 @@ bool UDataLayerInstance::IsLocked(FText* OutReason) const
 	}
 
 	return false;
+}
+
+void UDataLayerInstance::K2_IsReadOnly(bool& bOutIsReadOnly, FText& OutReason) const
+{
+	bOutIsReadOnly = IsReadOnly(&OutReason);
+}
+
+void UDataLayerInstance::K2_CanBeChildOf(const UDataLayerInstance* InParent, bool& bOutCanBeChildOf, FText& OutReason) const
+{
+	bOutCanBeChildOf = CanBeChildOf(InParent, &OutReason);
+}
+
+void UDataLayerInstance::K2_CanUserAddActors(bool& bOutCanUserAddActors, FText& OutReason) const
+{
+	bOutCanUserAddActors = CanUserAddActors(&OutReason);
+}
+
+void UDataLayerInstance::K2_CanUserRemoveActors(bool& bOutCanUserRemoveActors, FText& OutReason) const
+{
+	bOutCanUserRemoveActors = CanUserRemoveActors(&OutReason);
+}
+
+void UDataLayerInstance::K2_CanAddActor(AActor* Actor, bool& bOutCanAddActor, FText& OutReason) const
+{
+	bOutCanAddActor = CanAddActor(Actor, &OutReason);
+}
+
+void UDataLayerInstance::K2_CanRemoveActor(AActor* Actor, bool& bOutCanRemoveActor, FText& OutReason) const
+{
+	bOutCanRemoveActor = CanRemoveActor(Actor, &OutReason);
 }
 
 bool UDataLayerInstance::IsReadOnly(FText* OutReason) const
@@ -364,6 +431,11 @@ bool UDataLayerInstance::CanRemoveActor(AActor* InActor, FText* OutReason) const
 		{
 			*OutReason = LOCTEXT("CantRemoveActorInvalidActor", "Invalid actor.");
 		}
+		return false;
+	}
+
+	if (IsReadOnly(OutReason))
+	{
 		return false;
 	}
 

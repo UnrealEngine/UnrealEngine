@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "Rig/Solvers/IKRigLimbSolver.h"
@@ -184,11 +185,22 @@ FName FIKRigLimbSolver::GetStartBone() const
 
 FIKRigLimbSolverSettings UIKRigLimbSolverController::GetSolverSettings()
 {
+	if (!HasSolver(TEXT("GetSolverSettings")))
+	{
+		return FIKRigLimbSolverSettings();
+	}
+
 	return *static_cast<FIKRigLimbSolverSettings*>(SolverToControl->GetSolverSettings());
 }
 
 void UIKRigLimbSolverController::SetSolverSettings(FIKRigLimbSolverSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetSolverSettings")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetSolverSettings(&InSettings);
 }
 

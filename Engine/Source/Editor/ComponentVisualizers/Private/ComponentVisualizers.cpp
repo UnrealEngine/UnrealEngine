@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ComponentVisualizers.h"
 
@@ -15,6 +16,7 @@
 #include "Components/StereoLayerComponent.h"
 #include "Components/WorldPartitionStreamingSourceComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
+#include "Components/AmbientLightingVolumeComponent.h"
 #include "ConstraintComponentVisualizer.h"
 #include "DecalComponentVisualizer.h"
 #include "Editor/UnrealEdEngine.h"
@@ -42,6 +44,7 @@
 #include "UnrealEdGlobals.h"
 #include "WorldPartitionStreamingSourceComponentVisualizer.h"
 #include "LocalFogVolumeComponentVisualizer.h"
+#include "AmbientLightingVolumeComponentVisualizer.h"
 
 IMPLEMENT_MODULE( FComponentVisualizersModule, ComponentVisualizers );
 
@@ -64,6 +67,7 @@ void FComponentVisualizersModule::StartupModule()
 	RegisterComponentVisualizer(UStereoLayerComponent::StaticClass()->GetFName(), MakeShareable(new FStereoLayerComponentVisualizer));
 	RegisterComponentVisualizer(UWorldPartitionStreamingSourceComponent::StaticClass()->GetFName(), MakeShareable(new FWorldPartitionStreamingSourceComponentVisualizer));
 	RegisterComponentVisualizer(ULocalFogVolumeComponent::StaticClass()->GetFName(), MakeShareable(new FLocalFogVolumeComponentVisualizer));
+	RegisterComponentVisualizer(UAmbientLightingVolumeComponent::StaticClass()->GetFName(), MakeShareable(new FAmbientLightingVolumeComponentVisualizer));
 }
 
 void FComponentVisualizersModule::ShutdownModule()

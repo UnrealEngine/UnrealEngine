@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
@@ -58,8 +59,9 @@ namespace
 			return;
 		}
 
-		GEngine->DestroyWorldContext(InOutWorld);
+		// Keep the context available while world subsystems destroy their actors during cleanup.
 		InOutWorld->DestroyWorld(/*bBroadcastWorldDestroyedEvent=*/true);
+		GEngine->DestroyWorldContext(InOutWorld);
 		InOutWorld->MarkAsGarbage();
 		InOutWorld = nullptr;
 	}

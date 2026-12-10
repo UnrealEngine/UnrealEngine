@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -124,12 +125,12 @@ public:
 				Hasher.UpdateData(Key.Time, TEXT("T"));
 				if (bHasTypeHash)
 				{
-					const uint32 KeyHash = TypeStruct->GetStructTypeHash(Key.GetValuePtr<uint8>());
+					const uint32 KeyHash = TypeStruct->GetStructTypeHash(Key.GetValueMemory());
 					Hasher.UpdateData(KeyHash, TEXT("H"));
 				}
 				else
 				{
-					Hasher.UpdateBytes(Key.GetValuePtr<uint8>(), StructSize, TEXT("B"));
+					Hasher.UpdateBytes(Key.GetValueMemory(), StructSize, TEXT("B"));
 				}
 				Hasher.EndObject();
 			}

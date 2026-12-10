@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Async/ManualResetEvent.h"
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"
@@ -50,6 +52,9 @@ class FAsyncWriter : public FRunnable, public FSingleThreadRunnable, public FArc
 	FThreadSafeCounter WantsArchiveFlush;
 	/** Sync object for buffer flushes in forkable mode, when forking hasn't occurred yet. */
 	FCriticalSection RunCritical;
+
+	/** [CLIENT/WRITER THREAD] Signals the writer thread that new work or a stop request is pending. */
+	UE::FManualResetEvent WakeEvent;
 
 	/** [WRITER THREAD] Last time the archive was flushed. used in threaded situations to flush the underlying archive at a certain maximum rate. */
 	double LastArchiveFlushTime;

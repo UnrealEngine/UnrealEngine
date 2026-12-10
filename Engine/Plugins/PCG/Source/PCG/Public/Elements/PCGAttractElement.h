@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,7 +38,10 @@ public:
 	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGAttractElement", "NodeTitle", "Attract"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::PointOps; }
 	virtual FText GetNodeTooltipText() const override;
+	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
+	virtual bool GroupPreconfiguredSettings() const override { return false; }
 #endif
+	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
@@ -85,6 +89,14 @@ public:
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	TMap<FPCGAttributePropertyInputSelector, FPCGAttributePropertyInputSelector> SourceAndTargetAttributeMapping;
+
+	/**
+	 * Copy every attribute from the matched target point, on top of any explicit mappings above. Attributes that are
+	 * present on both the source and the target are blended using the Weight settings (just like the explicit mappings);
+	 * attributes that only exist on the target are copied verbatim. Unmatched points keep their source values.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
+	bool bCopyAllAttributesFromTarget = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (InlineEditConditionToggle, PCG_Overridable))
 	bool bOutputAttractIndex = false;
@@ -139,6 +151,7 @@ namespace PCGAttractElement
 		int32 IterationIndex = INDEX_NONE;
 		bool bTargetIsSource = false;
 		bool bAttractPhaseDone = false;
+		bool bCopyAllAttributesDone = false;
 		int32 InterpolationIndex = 0;
 	};
 

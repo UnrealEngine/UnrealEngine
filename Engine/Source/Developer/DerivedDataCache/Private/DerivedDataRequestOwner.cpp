@@ -274,7 +274,7 @@ bool FRequestOwner::Poll() const                        { return ToSharedOwner(O
 FRequestOwner::operator IRequest*()                     { return ToSharedOwner(Owner.Get()); }
 void FRequestOwner::Destroy(IRequestOwner& SharedOwner) { return ToSharedOwner(&SharedOwner)->Destroy(); }
 
-void IRequestOwner::LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody)
+void IRequestOwner::LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&& TaskBody, TConstArrayView<UE::Tasks::FTask> Dependencies)
 {
 	using namespace Tasks;
 
@@ -302,13 +302,19 @@ void IRequestOwner::LaunchTask(const TCHAR* DebugName, TUniqueFunction<void ()>&
 		TaskPriority = ETaskPriority::BackgroundNormal;
 		break;
 	}
+
+	TArray<FTask, TInlineAllocator<8>> AllDependencies;
+	AllDependencies.Reserve(Dependencies.Num() + 1);
+	AllDependencies.Append(Dependencies.GetData(), Dependencies.Num());
+	AllDependencies.Add(TaskEvent);
+
 	Request->Task = Launch(
 		DebugName,
 		[this, Request, TaskBody = MoveTemp(TaskBody)]
 		{
 			End(Request, TaskBody);
 		},
-		TaskEvent,
+		AllDependencies,
 		TaskPriority);
 	Begin(Request);
 	TaskEvent.Trigger();

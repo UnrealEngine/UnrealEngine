@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/ChaosMoverSimulation.h"
 
 #include "Chaos/ChaosEngineInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Character/CharacterGroundConstraint.h"
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/ContactModification.h"
@@ -23,10 +25,11 @@
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "DefaultMovementSet/MoverMontageSimulationTypes.h"
 #include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
+#include "DefaultMovementSet/MovementModifiers/MontageStateProviderInterface.h"
 #include "Engine/World.h"
 #include "Framework/Threading.h"
 #include "MoveLibrary/FloorQueryUtils.h"
-#include "MoveLibrary/MovementMixer.h"
+#include "MoveLibrary/MoverGameplayTagUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/RollbackBlackboard.h"
 #include "MoveLibrary/WaterMovementUtils.h"
@@ -40,8 +43,12 @@
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
 #include "UObject/UObjectGlobals.h"
 #include "Chaos/GeometryParticles.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "MoverGameplayTagLog.h"
 #include "ChaosMover/ChaosMoverActionTypes.h"
+#include "Character/ChaosCharacterSimUtils.h"
+#include "Backends/ChaosMoverSubsystem.h"
+#include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
@@ -121,7 +128,7 @@ void UChaosMoverSimulation::ApplyNetStateData(const FMoverSyncState& InNetSyncSt
 
 void UChaosMoverSimulation::BuildNetStateData(FMoverSyncState& OutNetSyncState) const
 {
-	OutNetSyncState = CurrentSyncState;
+	OutNetSyncState = CurrentState.SyncState;
 }
 
 void UChaosMoverSimulation::Init(const FInitParams& InitParams)
@@ -129,16 +136,22 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 	// Only the Gameplay Thread is allowed to Init the chaos mover simulation
 	Chaos::EnsureIsInGameThreadContext();
 
-	MovementMixerWeakPtr = InitParams.MovementMixer.Get();
 	CharacterGroundConstraintHandle = InitParams.CharacterGroundConstraintHandle;
 	ActuationConstraintHandle = InitParams.ActuationConstraintHandle;
 	ActuationConstraintEndPointParticleHandle = InitParams.ActuationConstraintEndPointParticleHandle;
 	PhysicsObject = InitParams.PhysicsObject;
+	ControlledParticleProxyHandle.Set(Chaos::FPhysicsObjectInterface::GetProxy({ &PhysicsObject, 1 }));
 	Solver = InitParams.Solver;
 	World = InitParams.World;
 	bIsUsingAsyncPhysics = InitParams.bIsUsingAsyncPhysics;
 
-	CurrentSyncState = InitParams.InitialSyncState;
+	CurrentState.SyncState = InitParams.InitialSyncState;
+
+	OwnerLocalRole = InitParams.OwnerLocalRole;
+	OwnerActorName = InitParams.OwnerActorName;
+	StateMachine.SetOwnerActorName(InitParams.OwnerActorName);
+	StateMachine.SetOwnerActorLocalNetRole(OwnerLocalRole);
+	LastPhysicsRepModeToRestore = InitParams.InitialPhysicsRepMode;
 
 	// Set the pathed movement basis to the initial location of the controlled particle
 	// We set this up before state machine init so the pathed movement modes have a pathed movement basis to work with on registration
@@ -188,21 +201,80 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 	bInitialized = true;
 }
 
-void UChaosMoverSimulation::SetOwner(const AActor* Owner)
+void UChaosMoverSimulation::SetOwnerLocalRole(ENetRole InRole)
 {
-	if (ensure(Owner))
+	OwnerLocalRole = InRole;
+	StateMachine.SetOwnerActorLocalNetRole(InRole);
+}
+
+FString UChaosMoverSimulation::DescribeNetContext(const FMoverTimeStep& TimeStep) const
+{
+	FString Context = DescribeNetContext();
+	Context.RemoveFromEnd(TEXT("]"));
+	return FString::Printf(TEXT("%s Frame=%d%s%s]"),
+		*Context,
+		TimeStep.ServerFrame,
+		TimeStep.bIsResimulating ? TEXT(" Resim") : TEXT(""),
+		TimeStep.bIsFirstResimFrame ? TEXT("(First)") : TEXT(""));
+}
+
+FString UChaosMoverSimulation::DescribeNetContext() const
+{
+	const TCHAR* Side = TEXT("NoWorld");
+	if (World)
 	{
-		OwnerLocalRole = Owner->GetLocalRole();
-		StateMachine.SetOwnerActorName(Owner->GetName());
-		StateMachine.SetOwnerActorLocalNetRole(OwnerLocalRole);
+		switch (World->GetNetMode())
+		{
+		case NM_DedicatedServer:
+		case NM_ListenServer:
+			Side = TEXT("Server");
+			break;
+		case NM_Client:
+			Side = TEXT("Client");
+			break;
+		default:
+			Side = TEXT("Standalone");
+			break;
+		}
 	}
+
+	const TCHAR* Role = TEXT("NoRole");
+	switch (OwnerLocalRole)
+	{
+	case ROLE_Authority:
+		{
+			// On the server the role alone does not say whose pawn this is; the local sim input does, when present
+			const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
+			Role = !SimInputs ? TEXT("Authority") : SimInputs->bIsRemotelyControlled ? TEXT("Authority(RemoteControlled)") : TEXT("Authority(LocalControlled)");
+		}
+		break;
+	case ROLE_AutonomousProxy:
+		Role = TEXT("AP");
+		break;
+	case ROLE_SimulatedProxy:
+		Role = TEXT("SP");
+		break;
+	default:
+		break;
+	}
+
+	return FString::Printf(TEXT("[%s %s %s]"), *OwnerActorName, Side, Role);
 }
 
 void UChaosMoverSimulation::Deinit()
 {
+	ControlledParticleProxyHandle.Reset();
 	bInitialized = false;
 
 	OnDeinit();
+
+	// Pairs every OnRegistered this simulation fired with an OnUnregistered, as UKinematicActorSimulation::Uninit does. Done here
+	// rather than in OnDeinit so overrides of it can't skip it.
+	UnregisterAllModifierLogic();
+
+	// Clear the extensions. This only stages an empty set for the next step. The active set stays in place because an
+	// async step may still be using it.
+	ClearExtensions();
 }
 
 void UChaosMoverSimulation::BackupState(FChaosMoverPredictionStateBackup& Out) const
@@ -272,50 +344,78 @@ void UChaosMoverSimulation::RestoreState(const FChaosMoverPredictionStateBackup&
 	}
 }
 
-void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const FChaosMoverTrajectoryPredictionInputs* PredInputs, const FMoverSyncState& StartSyncState, UE::ChaosMover::FSimulationOutputData& OutputData) const
+void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, const FMoverSyncState& StartSyncState, const FMoverAuxStateContext& AuxState, const FChaosMoverTrajectoryPredictionInputs& PredInputs, FMoverDataCollection& OutAdditionalOutputData)
 {
+	FChaosMoverPredictionStateBackup PredictionStateBackup;
+	BackupState(PredictionStateBackup);
+	DoPredictTrajectory(TimeStep, InputCmd, StartSyncState, AuxState, PredInputs, OutAdditionalOutputData);
+	RestoreState(PredictionStateBackup);
+}
+
+void UChaosMoverSimulation::DoPredictTrajectory(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, const FMoverSyncState& StartSyncState, const FMoverAuxStateContext& AuxState, const FChaosMoverTrajectoryPredictionInputs& PredInputs, FMoverDataCollection& OutAdditionalOutputData) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ChaosMover_PredictTrajectory);
+
 	Chaos::EnsureIsInPhysicsThreadContext();
 
 	constexpr int32 MinNumSteps = 1;
 	constexpr int32 MaxNumSteps = 120;
-	constexpr float MinDt = 0.001f;
+
+	// Writes a trajectory that stays at the start transform, for the cases where the prediction cannot run.
+	// The caller still gets a full set of samples, each one with no movement and no velocity.
+	auto WriteStationaryTrajectory = [&TimeStep, &StartSyncState, &OutAdditionalOutputData](int32 InNumSteps, float InStepSeconds)
+	{
+		const FMoverDefaultSyncState* StartDefaultSyncState = StartSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		if (!StartDefaultSyncState)
+		{
+			return;
+		}
+
+		FChaosMoverPredictedTrajectoryData& TrajOut = OutAdditionalOutputData.FindOrAddMutableDataByType<FChaosMoverPredictedTrajectoryData>();
+		TrajOut.BaseTransform = FTransform(StartDefaultSyncState->GetOrientation_WorldSpace(), StartDefaultSyncState->GetLocation_WorldSpace());
+		TrajOut.Deltas.SetNum(InNumSteps + 1);
+		for (int32 i = 0; i < TrajOut.Deltas.Num(); ++i)
+		{
+			FTrajectorySampleInfo& Sample = TrajOut.Deltas[i];
+			Sample = FTrajectorySampleInfo();
+			Sample.Transform = FTransform::Identity;
+			Sample.SimTimeMs = TimeStep.BaseSimTimeMs + i * InStepSeconds * 1000.0;
+		}
+	};
 
 	// Using physics fixed dt
 	const float Dt = TimeStep.StepMs * 0.001f;
-
-	int32 NumSteps = 0;
-	if (PredInputs)
+	if (FMath::IsNearlyZero(Dt))
 	{
-		// Requested horizon is NumPredictionSteps * SecondsPerStep (seconds). Cover at least that amount of time with steps of size Dt.
-		const float RequestedHorizonSec = static_cast<float>(PredInputs->NumPredictionSteps) * PredInputs->SecondsPerStep;
-		NumSteps = FMath::Clamp(FMath::CeilToInt(RequestedHorizonSec / Dt), MinNumSteps, MaxNumSteps);
-		
-		const float NewHorizonSec = NumSteps * Dt;
-		if (NewHorizonSec < RequestedHorizonSec - UE_KINDA_SMALL_NUMBER)
-		{
-			UE_LOGF(LogChaosMover, Warning, "Predicted trajectory shorter than requested %.2f s, limited to %.2f s.",
-				RequestedHorizonSec, NewHorizonSec);
-		}
-	}
-	
-	if (FMath::IsNearlyZero(Dt) || NumSteps == 0)
-	{
-		UE_LOGF(LogChaosMover, Warning, "Invalid predicted trajectory parameters detected, exiting trajectory prediction.");
+		UE_LOGF(LogChaosMover, Warning, "Invalid predicted trajectory parameters detected, returning a trajectory that does not move.");
+		WriteStationaryTrajectory(FMath::Clamp(PredInputs.NumPredictionSteps, MinNumSteps, MaxNumSteps), PredInputs.SecondsPerStep);
 		return;
+	}
+
+	// Requested horizon is NumPredictionSteps * SecondsPerStep (seconds). Cover at least that amount of time with steps of size Dt.
+	const float RequestedHorizonSec = static_cast<float>(PredInputs.NumPredictionSteps) * PredInputs.SecondsPerStep;
+	const int32 NumSteps = FMath::Clamp(FMath::CeilToInt(RequestedHorizonSec / Dt), MinNumSteps, MaxNumSteps);
+
+	const float NewHorizonSec = NumSteps * Dt;
+	if (NewHorizonSec < RequestedHorizonSec - UE_KINDA_SMALL_NUMBER)
+	{
+		UE_LOGF(LogChaosMover, Warning, "Predicted trajectory shorter than requested %.2f s, limited to %.2f s.",
+			RequestedHorizonSec, NewHorizonSec);
 	}
 
 	const TStrongObjectPtr<const UBaseMovementMode> ModePtr = FindMovementModeByName(StartSyncState.MovementMode).Pin();
 	const UBaseMovementMode* Mode = ModePtr.Get();
 	if (!Mode)
 	{
-		UE_LOGF(LogChaosMover, Warning, "No active movement mode found, exiting trajectory prediction.");
+		UE_LOGF(LogChaosMover, Warning, "No active movement mode found, returning a trajectory that does not move.");
+		WriteStationaryTrajectory(NumSteps, Dt);
 		return;
 	}
 
 	FMoverTickStartData StepState;
-	StepState.InputCmd = InputData.InputCmd;
+	StepState.InputCmd = InputCmd;
 	StepState.SyncState = StartSyncState;
-	StepState.AuxState = InputData.AuxInputState;
+	StepState.AuxState = AuxState;
 
 	FMoverSimContext SimContext;
 	// TODO: Need to figure out how to put the simulation in predictive mode. 
@@ -334,13 +434,15 @@ void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, co
 	FMoverTimeStep FutureTimeStep = TimeStep;
 	FutureTimeStep.StepMs = Dt * 1000.0f;
 
-	FChaosMoverPredictedTrajectoryData& TrajOut = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FChaosMoverPredictedTrajectoryData>();
+	FChaosMoverPredictedTrajectoryData& TrajOut = OutAdditionalOutputData.FindOrAddMutableDataByType<FChaosMoverPredictedTrajectoryData>();
 	TrajOut.Deltas.SetNumUninitialized(NumSteps + 1);
 
 	FTransform PrevWorldTransform(StepDefaultSyncState->GetOrientation_WorldSpace(), StepDefaultSyncState->GetLocation_WorldSpace());
 	TrajOut.BaseTransform = PrevWorldTransform;
 	FVector PriorVelocity = StepDefaultSyncState->GetVelocity_WorldSpace();
 	FRotator PriorOrientation = StepDefaultSyncState->GetOrientation_WorldSpace();
+
+	RollbackBlackboard->BeginPrediction();
 
 	for (int32 i = 0; i < NumSteps + 1; ++i)
 	{
@@ -404,12 +506,77 @@ void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, co
 
 void UChaosMoverSimulation::OnInit()
 {
-	
+	if (World)
+	{
+		if (const UChaosMoverSubsystem* BehaviorSys = World->GetSubsystem<UChaosMoverSubsystem>())
+		{
+			CachedBehaviors = &BehaviorSys->GetBehaviors();
+		}
+	}
+
+	int32 HistorySize = UE::ChaosMover::CVars::LocalSimStateHistorySize;
+	if (HistorySize <= 0)
+	{
+		// A rewind can start up to Capacity frames back and the resimulated frame reads the frame before that one.
+		HistorySize = ((Solver && Solver->GetRewindData()) ? Solver->GetRewindData()->Capacity() : 64) + 2;
+	}
+	LocalSimStateHistory.Reset(HistorySize);
+}
+
+bool UChaosMoverSimulation::CanRunModifierLogic(const UMovementModifierLogic& Logic) const
+{
+	return Logic.CanRunAsync();
 }
 
 void UChaosMoverSimulation::OnDeinit()
 {
 
+}
+
+void UChaosMoverSimulation::OnOperationalModeChanged(EMoverOperationalMode OldMode, EMoverOperationalMode NewMode)
+{
+	// TODO: only the actor path is handled here. On the entity path the body's proxy owner is a verse::mesh_component,
+	// not a UPrimitiveComponent, so the cast below fails and a mode change has no effect on the body or its
+	// replication. To support it, we would have to move some of the code reacting to operational mode changes to the backend,
+	// since the simulation cannot manipulate entities or the Verse API directly.
+	AActor* OwningActor = nullptr;
+	UPrimitiveComponent* OwningPrimComp = nullptr;
+
+	if (PhysicsObject)
+	{
+		if (const IPhysicsProxyBase* Proxy = PhysicsObject->PhysicsProxy())
+		{
+			if (UObject* OwnerAsUObj = Proxy->GetOwner())
+			{
+				OwningPrimComp = Cast<UPrimitiveComponent>(OwnerAsUObj);
+
+				if (OwningPrimComp)
+				{
+					OwningActor = OwningPrimComp->GetOwner();
+				}
+			}
+		}
+	}
+
+	if (OwningActor)
+	{
+		if (IsActive())
+		{
+			if (OwningActor->GetPhysicsReplicationMode() == EPhysicsReplicationMode::None)
+			{
+				// only restore the mode if it hasn't been altered outside of our control
+				OwningActor->SetPhysicsReplicationMode(LastPhysicsRepModeToRestore);
+			}
+
+			OwningPrimComp->SetSimulatePhysics(true);
+		}
+		else
+		{
+			LastPhysicsRepModeToRestore = OwningActor->GetPhysicsReplicationMode();
+			OwningActor->SetPhysicsReplicationMode(EPhysicsReplicationMode::None);
+			OwningPrimComp->SetSimulatePhysics(false);
+		}
+	}
 }
 
 void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
@@ -447,7 +614,8 @@ void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeSte
 			}
 		}
 
-		InputData.InputCmd = NetInputCmd;
+		CurrentState.InputCmd = NetInputCmd;
+		bNetInputCmdInCurrentState = true;
 		bInputCmdOverridden = false;
 	}
 	else
@@ -460,31 +628,86 @@ void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeSte
 	// the state machine based on the new state
 	if (bSyncStateOverridden)
 	{
-		const FMoverSyncState PrevSyncState = CurrentSyncState;
-		CurrentSyncState = NetSyncState;
+		const FMoverSyncState PrevSyncState = CurrentState.SyncState;
+		CurrentState.SyncState = NetSyncState;
 		OnSimulationRollback(TimeStep, PrevSyncState);
 		bSyncStateOverridden = false;
 	}
 }
 
-void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
+void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_SimulationTick);
 
 	Chaos::EnsureIsInPhysicsThreadContext();
 
+	// Can be missing input when shutting down. The async simulation can be still active while
+	// the game thread is no longer producing inputs.
+	const bool bMissingInput = !InputData.bInputProduced;
 	const bool bIsBubbleResim = Chaos::ResimConsoleVars::bIsBubbleResimEnabled && TimeStep.bIsResimulating;
-	const bool bShouldTick = bInitialized && (!bIsBubbleResim || ShouldResim());
+	const bool bShouldTick = bInitialized && (!bIsBubbleResim || ShouldResim()) && !bMissingInput;
 
 	if (bShouldTick)
 	{
-		RollbackBlackboard->BeginSimulationFrame(TimeStep);
+		InternalServerFrame = TimeStep.ServerFrame;
 
-		OnPreSimulationTick(TimeStep, InputData);
-		OnSimulationTick(SimContext, TimeStep, InputData, OutputData);
-		OnPostSimulationTick(TimeStep, OutputData);
+		// Copy the game thread input from InputData into CurrentState on the first substep of each frame.
+		// Later substeps of the same frame keep using CurrentState as the previous substep left it. This way, a mode
+		// change that the first substep consumed does not run again in the second one.
+		// Skip the copy if ProcessInputs already wrote a network override into CurrentState.InputCmd for this substep.
+		// The game thread input must not overwrite it.
+		if (TimeStep.ServerFrame != LastInputConsumedServerFrame && !bNetInputCmdInCurrentState)
+		{
+			CurrentState.InputCmd = InputData.InputCmd;
+		}
+		LastInputConsumedServerFrame = TimeStep.ServerFrame;
+		bNetInputCmdInCurrentState = false;
 
-		RollbackBlackboard->EndSimulationFrame();
+		// This backend does not support aux state. It is not replicated, and it is not part of the rewind history.
+		// If we kept it between steps, extensions would get data that silently diverges after a resimulation.
+		// So every step starts with an empty aux state, and anything a step writes there is dropped. A warning is
+		// logged the first time this happens (see below).
+		// Store local data that must roll back in the local sim state, and replicated data in the sync state.
+		CurrentState.AuxState.AuxStateCollection.Empty();
+
+		SetStepAdditionalOutputData(&OutputData.AdditionalOutputData);
+
+		// The local state's frame: the step writes this frame's slot and reads the previous frame's
+		LocalSimStateHistory.BeginFrame(TimeStep.ServerFrame);
+
+		FMoverTickEndData EndData;
+		UMoverSimulation::SimulationTick(TimeStep, CurrentState, EndData);
+
+		// Warn once if anything wrote to the aux state during the step. A write from OnPreStep ends up in
+		// CurrentState.AuxState, and a write from OnPostStep ends up in EndData.AuxState. Both are discarded.
+		static bool bWarnedAuxStateUnsupported = false;
+		if (!bWarnedAuxStateUnsupported && (CurrentState.AuxState.AuxStateCollection.GetCollectionDataIterator() || EndData.AuxState.AuxStateCollection.GetCollectionDataIterator()))
+		{
+			bWarnedAuxStateUnsupported = true;
+			UE_LOGF(LogChaosMover, Warning, "%ls: aux state was written during a step, but ChaosMover does not keep aux state between steps. Store local data that must roll back in the local sim state and replicated data in the sync state.", *GetNameSafe(GetOuter()));
+		}
+
+		OutputData.SyncState = EndData.SyncState;
+		OutputData.LastUsedInputCmd = CurrentState.InputCmd;
+		OutputData.InternalGameplayTags = StateMachine.GetLastKnownGameplayTags();
+
+		// This is the last use of EndData.SyncState so we can use MoveTemp to avoid a deep copy
+		CurrentState.SyncState = MoveTemp(EndData.SyncState);
+
+		// Extract the events into the output data
+		UpdateEvents(TimeStep, OutputData);
+
+		// Set the output data to be valid if we've reached here
+		OutputData.bIsValid = true;
+
+		SetStepAdditionalOutputData(nullptr);
+	}
+	else if (bInitialized && bMissingInput)
+	{
+		if (UMoverBlackboard* BB = GetBlackboard_Mutable())
+		{
+			BB->InvalidateAll();
+		}
 	}
 }
 
@@ -505,6 +728,13 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 		return;
 	}
 
+	// Give the contact modifiers the input that the step actually ran with.
+	// That input is CurrentState.InputCmd, which includes any network override. The InputData passed to this function
+	// still holds the original game thread input.
+	UE::ChaosMover::FSimulationInputData StepInputData;
+	StepInputData.InputCmd = CurrentState.InputCmd;
+	StepInputData.bInputProduced = InputData.bInputProduced;
+
 	if (TStrongObjectPtr<const UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
 	{
 		if (const UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
@@ -513,15 +743,9 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 			// Disable collisions for actors and components on the ignore list in the query params
 			if (ChaosMode->IgnoredCollisionMode == EChaosMoverIgnoredCollisionMode::DisableCollisionsWithIgnored)
 			{
-				Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
 				const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
-				if (SimInputs)
-				{
-					Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-					UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
-				}
-
-				if (!UpdatedParticle)
+				Chaos::FGeometryParticleHandle* UpdatedParticle = GetControlledParticle();
+				if (!SimInputs || !UpdatedParticle)
 				{
 					return;
 				}
@@ -560,11 +784,11 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 			}
 
 			// Mode specific contact modification
-			ChaosMode->ModifyContacts(TimeStep, InputData, OutputData, Modifier);
+			ChaosMode->ModifyContacts(TimeStep, StepInputData, OutputData, Modifier);
 		}
 	}
 
-	OnModifyContacts(TimeStep, InputData, OutputData, Modifier);
+	OnModifyContacts(TimeStep, StepInputData, OutputData, Modifier);
 }
 
 
@@ -573,7 +797,7 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnSimulationRollback);
 
 	// Mover Gameplay Tag Logging
-	MOVER_TAG_LOG(LogChaosMover, "[WT:RollbackTrigger] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | rolling back to this frame",
+	MOVER_TAG_LOGF(LogChaosMover, "[WT:RollbackTrigger] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d | rolling back to this frame",
 		*DebugOwnerName, *DebugOwnerRole, NewTimeStep.ServerFrame, (int32)NewTimeStep.bIsResimulating, (int32)true);
 
 	// Rollback blackboard on the first frame of resimulation
@@ -581,37 +805,70 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 	RollbackBlackboard->BeginRollback(NewTimeStep);
 
 	// Remove any events that have been stored for this simulation tick
-	Events.Empty();
+	ConsumeEvents();
+
+	// Reset the frame tracking, so that the first resimulated step copies its input from its InputData.
+	// Otherwise, a resimulation that starts on the last ticked frame would skip the copy and keep the input that is
+	// already in CurrentState.
+	LastInputConsumedServerFrame = INDEX_NONE;
 
 	// Mover Gameplay Tag Logging
-	MOVER_TAG_LOG(LogChaosMover, "[WT:EventBufClear] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | in-flight Events cleared",
+	MOVER_TAG_LOGF(LogChaosMover, "[WT:EventBufClear] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d | in-flight Events cleared",
 		*DebugOwnerName, *DebugOwnerRole, NewTimeStep.ServerFrame, (int32)NewTimeStep.bIsResimulating, (int32)true);
 
 
 	// Make sure the movement basis matches the one in the sync state
-	if (FChaosMovementBasis* MovementBasis = CurrentSyncState.SyncStateCollection.FindMutableDataByType<FChaosMovementBasis>())
+	if (FChaosMovementBasis* MovementBasis = CurrentState.SyncState.SyncStateCollection.FindMutableDataByType<FChaosMovementBasis>())
 	{
 		SetMovementBasisTransform(FTransform(MovementBasis->BasisRotation, MovementBasis->BasisLocation));
 	}
 
-	StateMachine.OnSimulationRollback(NewTimeStep, PrevSyncState, CurrentSyncState);
+	StateMachine.OnSimulationRollback(NewTimeStep, PrevSyncState, CurrentState.SyncState);
 	
 	RollbackBlackboard->EndRollback();
 }
 
-void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
+void UChaosMoverSimulation::PrepareStartData(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnPreSimulationTick);
+	// The step's up direction, from the input the game thread produced
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	{
+		SetUpDirection(SimInputs->UpDir);
+	}
 
-	InternalServerFrame = TimeStep.ServerFrame;
-
-	// Update the sync state from the current physics state
-	FMoverDefaultSyncState& PreSimDefaultSyncState = CurrentSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	// Start the step from where the particle is now. It may have moved since the last step, for example because of
+	// collisions with other bodies or replication.
+	FMoverDefaultSyncState& PreSimDefaultSyncState = StartData.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	PreSimDefaultSyncState.SetMovementBase(nullptr);
 	if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
 	{
 		PreSimDefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV(), FMath::RadiansToDegrees(ParticleHandle->GetW()));
 	}
+}
+
+void UChaosMoverSimulation::DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, FMoverTickEndData& EndData)
+{
+	FMoverDataCollection* StepOutputData = GetStepAdditionalOutputData();
+	check(StepOutputData);
+
+	FChaosMoverPreSimContext PreContext{ TimeStep, StartData.InputCmd.InputCollection, *StepOutputData, this };
+	OnPreSimulationTick(PreContext);
+
+	OnSimulationTick(MakeSimContext(), TimeStep, StartData, EndData);
+
+	FChaosMoverPostSimContext PostContext{ TimeStep, EndData.SyncState.SyncStateCollection, *StepOutputData, this };
+	OnPostSimulationTick(PostContext);
+
+	// Build the montage output from the step's final state. This runs before EndStep, which calls the extensions'
+	// OnPostStep.
+	// The extensions run once the movement is done. They can add their own output or react to this one.
+	// A state change they make applies to the next step, so it should not change what this step produced.
+	FinalizeStepOutput(TimeStep, EndData.SyncState, *StepOutputData);
+}
+
+void UChaosMoverSimulation::OnPreSimulationTick(FChaosMoverPreSimContext& Context)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnPreSimulationTick);
 
 	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
 	{
@@ -621,51 +878,47 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 			ChaosMode->CollectSimulationInterfaces(Cache);
 		}
 
-		FChaosMoverPreSimContext Context{ TimeStep, InputData, this };
-		for (IChaosPreSimulationTickInterface* Interface : Cache.PreSimInterfaces)
+		for (IChaosMoverSimulationTickInterface* Interface : Cache.SimTickInterfaces)
 		{
 			if (Interface)
 			{
 				Interface->PreSimulationTick_Async(Context);
 			}
 		}
+
+		// Dispatch to registered simulation behaviors, whatever the active mode's class. Each behavior checks
+		// internally whether it should do work for the current mode.
+		if (CachedBehaviors)
+		{
+			for (const FChaosMoverBehaviorEntry& Entry : *CachedBehaviors)
+			{
+				Entry.Behavior->PreSimTick(Context);
+			}
+		}
 	}
 }
 
-void UChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
+void UChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnSimulationTick);
 
 	check(Blackboard.Get());
 
-	FMoverTickStartData TickStartData(InputData.InputCmd, CurrentSyncState, InputData.AuxInputState);
-	FMoverTickEndData TickEndData(&CurrentSyncState, &InputData.AuxInputState);
+	// Initialize the end state as a copy of the start state. The state machine then writes this step's movement into
+	// it.
+	EndData.SyncState = StartData.SyncState;
+	EndData.AuxState = StartData.AuxState;
 
-	StateMachine.OnSimulationTick(SimContext, TimeStep, TickStartData, Blackboard.Get(), MovementMixerWeakPtr.Get(), TickEndData);
+	StateMachine.OnSimulationTick(SimContext, TimeStep, StartData, Blackboard.Get(), EndData);
 
-	if (const FChaosMoverTrajectoryPredictionInputs* PredInputs = LocalSimInput.FindDataByType<FChaosMoverTrajectoryPredictionInputs>())
+	// Predict the trajectory from the step's end state, and write it to the step's AdditionalOutputData.
+	// This only runs when the local sim input contains FChaosMoverTrajectoryPredictionInputs.
+	const FChaosMoverTrajectoryPredictionInputs* PredInputs = LocalSimInput.FindDataByType<FChaosMoverTrajectoryPredictionInputs>();
+	FMoverDataCollection* StepOutputData = GetStepAdditionalOutputData();
+	if (PredInputs && StepOutputData)
 	{
-		// PredictTrajectory() can mutate state; so we backup/restore state around PredictTrajectory()
-		FChaosMoverPredictionStateBackup PredictionStateBackup;
-		BackupState(PredictionStateBackup);
-		PredictTrajectory(TimeStep, InputData, PredInputs, TickEndData.SyncState, OutputData);
-		RestoreState(PredictionStateBackup);
+		PredictTrajectory(TimeStep, StartData.InputCmd, EndData.SyncState, EndData.AuxState, *PredInputs, *StepOutputData);
 	}
-
-	// Copy the sync state locally and to the output data
-	OutputData.SyncState = TickEndData.SyncState;
-	OutputData.LastUsedInputCmd = InputData.InputCmd;
-	OutputData.InternalGameplayTags = StateMachine.GetLastKnownGameplayTags();
-}
-
-FChaosMoverPostSimContext UChaosMoverSimulation::BuildPostSimContext(
-	const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
-{
-	return FChaosMoverPostSimContext{
-		.TimeStep   = TimeStep,
-		.OutputData = OutputData,
-		.Simulation = this,
-	};
 }
 
 void UChaosMoverSimulation::SetActuationTargetTransform(const FTransform& TargetTransform)
@@ -742,7 +995,7 @@ bool UChaosMoverSimulation::CanTeleport(const FTransform& TargetTransform, bool 
 	FTransform FinalTargetTransform(bUseActorRotation ? FQuat(DefaultSyncState->GetOrientation_WorldSpace()) : TargetTransform.GetRotation(), TargetTransform.GetLocation());
 	TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin();
 	UChaosMovementMode* ChaosMovementMode = Cast<UChaosMovementMode>(CurrentModePtr.Get());
-	return !ChaosMovementMode || ChaosMovementMode->CanTeleport(FinalTargetTransform, CurrentSyncState);
+	return !ChaosMovementMode || ChaosMovementMode->CanTeleport(FinalTargetTransform, CurrentState.SyncState);
 }
 
 void UChaosMoverSimulation::Teleport(const FTransform& TargetTransform, const FMoverTimeStep& TimeStep, FMoverSyncState& OutputState)
@@ -815,13 +1068,15 @@ void UChaosMoverSimulation::Teleport(const FTransform& TargetTransform, const FM
 	DefaultSyncState.MoveDirectionIntent = TeleportDeltaTransform.TransformVector(DefaultSyncState.MoveDirectionIntent);
 }
 
-void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
+void UChaosMoverSimulation::OnPostSimulationTick(FChaosMoverPostSimContext& Context)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnPostSimulationTick);
 
+	const FMoverTimeStep& TimeStep = Context.TimeStep;
+
 	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
 	{
-		// Collect IChaosPostSimulationTickInterface implementations from the current mode.
+		// Collect IChaosMoverSimulationTickInterface implementations from the current mode.
 		FChaosMoverSimulationInterfaceCache Cache;
 		if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
 		{
@@ -833,77 +1088,80 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 		DisableActuationConstraint();
 
 		// Dispatch to all collected implementations.
-		FChaosMoverPostSimContext Context = BuildPostSimContext(TimeStep, OutputData);
-		bool bAnyDispatched = false;
-		for (IChaosPostSimulationTickInterface* Interface : Cache.PostSimInterfaces)
+		for (IChaosMoverSimulationTickInterface* Interface : Cache.SimTickInterfaces)
 		{
 			if (Interface)
 			{
 				Interface->PostSimulationTick_Async(Context);
-				bAnyDispatched = true;
 			}
 		}
 
-		// Fallback: if no implementation was dispatched (or one explicitly opted back in via
-		// bApplyFallbackVelocity), apply the sync state velocity directly to the particle so
-		// it does not drift under raw physics.
-		// Angular velocity is intentionally left to physics -- a generic mode that does
-		// not implement the interface should not have its rotation zeroed.
-		// Non-resim sim proxies are driven by replication, not simulation; skip the write so
-		// their replication-driven velocity is not overwritten by sync state (mirrors the
-		// non-resim-proxy branch in ChaosCharacterSimUtils::ReconcileParticleVelocity).
-		if (!bAnyDispatched || Context.bApplyFallbackVelocity)
+		// Dispatch to registered simulation behaviors, whatever the active mode's class. Each behavior checks
+		// internally whether it should do work for the current mode.
+		if (CachedBehaviors)
 		{
-			if (const FMoverDefaultSyncState* PostSimSyncState =
-					OutputData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
+			for (const FChaosMoverBehaviorEntry& Entry : *CachedBehaviors)
 			{
-				if ((TimeStep.bIsResimulating || !IsNonResimSimProxy()))
-				{
-					if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
-					{
-						ParticleHandle->SetV(PostSimSyncState->GetVelocity_WorldSpace());
-					}
-				}
+				Entry.Behavior->PostSimTick(Context);
 			}
+		}
+
+		// Reconcile the physics particle with the sync state. For authority and autonomous proxy:
+		// drives the particle from sync state velocity. For non-resim sim proxies: reads the
+		// particle's velocity back to extrapolate position (replication drives those, not simulation).
+		// Runs unconditionally for all modes -- every Chaos Mover simulation that has a particle
+		// needs this reconciliation regardless of which executor or mode is active.
+		{
+			IChaosCharacterOrientationInterface* OrientationInterface = nullptr;
+			if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
+			{
+				OrientationInterface = UE::ChaosMover::GetModeInterface<IChaosCharacterOrientationInterface>(ChaosMode);
+			}
+			UE::ChaosMover::ReconcileParticleVelocity(Context, OrientationInterface);
 		}
 	}
 
+}
+
+void UChaosMoverSimulation::FinalizeStepOutput(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, FMoverDataCollection& AdditionalOutputData)
+{
+	UpdateMontageOutput(TimeStep, SyncState, AdditionalOutputData);
+}
+
+void UChaosMoverSimulation::UpdateMontageOutput(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, FMoverDataCollection& AdditionalOutputData)
+{
 	// Collect simulation-authoritative montage state from all active layered moves that produce
-	// montage output (FLayeredMove_MontageStateProvider). Runs unconditionally so that modes that
-	// do not implement IChaosCharacterMovementModeInterface (e.g. UChaosCompositeMovementMode) still
+	// montage output (FLayeredMove_MontageStateProvider). Runs unconditionally so that all modes
 	// populate FMoverSimDrivenMontageData and trigger Montage_Stop on the game thread.
-	{
-		FMoverSimDrivenMontageData& MontageOutputData = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FMoverSimDrivenMontageData>();
-		MontageOutputData.MontageStates.Reset();
+	FMoverSimDrivenMontageData& MontageOutputData = AdditionalOutputData.FindOrAddMutableDataByType<FMoverSimDrivenMontageData>();
+	MontageOutputData.MontageStates.Reset();
 
-		OutputData.SyncState.LayeredMoves.ForEachActiveMoveOfType<FLayeredMove_MontageStateProvider>(
-			[&MontageOutputData, &TimeStep](const FLayeredMove_MontageStateProvider& Move)
-			{
-				Move.AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
-			});
-
-		// Also collect from the active mode's source. UChaosLayeredMoveSource wraps an
-		// FLayeredMoveBase directly rather than going through FLayeredMoveGroup, so it is
-		// invisible to the ForEachActiveMoveOfType pass above.
-		if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
+	SyncState.LayeredMoves.ForEachActiveMoveOfType<FLayeredMove_MontageStateProvider>(
+		[&MontageOutputData, &TimeStep](const FLayeredMove_MontageStateProvider& Move)
 		{
-			if (const UChaosCompositeMovementMode* CompositeMode = Cast<UChaosCompositeMovementMode>(CurrentModePtr.Get()))
+			Move.AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
+		});
+
+	// Likewise from instanced modifiers whose logic provides montage state
+	UE::Mover::ForEachMontageStateProvider(SyncState.InstancedMovementModifiers, this,
+		[&MontageOutputData, &TimeStep](const IMontageStateProvider& Provider, const FMovementModifierInstancedData& InstanceData)
+		{
+			Provider.AppendMontageOutputEntry(InstanceData, TimeStep, MontageOutputData.MontageStates);
+		});
+
+	// Also collect from the active mode's source. UChaosLayeredMoveSource wraps an
+	// FLayeredMoveBase directly rather than going through FLayeredMoveGroup, so it is
+	// invisible to the ForEachActiveMoveOfType pass above.
+	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
+	{
+		if (const UChaosCompositeMovementMode* CompositeMode = Cast<UChaosCompositeMovementMode>(CurrentModePtr.Get()))
+		{
+			if (CompositeMode->MoveSource)
 			{
-				if (CompositeMode->MoveSource)
-				{
-					CompositeMode->MoveSource->AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
-				}
+				CompositeMode->MoveSource->AppendMontageOutputEntry(MontageOutputData.MontageStates, TimeStep);
 			}
 		}
 	}
-
-	CurrentSyncState = OutputData.SyncState;
-
-	// Extract the events into the output data
-	UpdateEvents(TimeStep, OutputData);
-
-	// Set the output data to be valid if we've reached here
-	OutputData.bIsValid = true;
 }
 
 void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -931,7 +1189,9 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 					// Suppress re-emission of events the GT already received during the forward sim.
 					// Events with bReEmitOnResim=true are never in ProcessedEvents and always pass through.
 
-					Events.RemoveAll([this](const TSharedPtr<FMoverSimulationEventData> Event) {
+					TArray<TSharedPtr<FMoverSimulationEventData>> PendingEvents = ConsumeEvents();
+
+					PendingEvents.RemoveAll([this](const TSharedPtr<FMoverSimulationEventData>& Event) {
 						if (Event->bReEmitOnResim)
 						{
 							return false;
@@ -950,12 +1210,15 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 						}
 						return false;
 						});
+
+					OutputData.Events = MoveTemp(PendingEvents);
+					return;
 				}
 				else
 				{
 					// Record only events that should not re-emit on resim. Events with bReEmitOnResim=true
 					// are intentionally excluded so they always pass the dedup check and re-emit on resim.
-					for (TSharedPtr<FMoverSimulationEventData>& Event : Events)
+					for (const TSharedPtr<FMoverSimulationEventData>& Event : GetEvents())
 					{
 						if (!Event->bReEmitOnResim)
 						{
@@ -968,8 +1231,7 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 	}
 
 	// Extract events into output data
-	OutputData.Events = Events;
-	Events.Empty();
+	OutputData.Events = ConsumeEvents();
 }
 
 void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -1007,19 +1269,21 @@ void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const
 
 		// Prepare tracing of LocalSimInput, InternalSimData and DebugSimData
 		static FName NAME_LocalSimInput("LocalSimInput");
+		static FName NAME_LocalSimState("LocalSimState");
 		static FName NAME_InternalSimData("InternalSimData");
 		static FName NAME_DebugSimData("DebugSimData");
 		static FName NAME_AdditionalOutputData("AdditionalOutputData");
 		UE::MoverUtils::NamedDataCollections LocalSimDataCollections (
 			{
 				{ NAME_LocalSimInput, &LocalSimInput},
+				{ NAME_LocalSimState, &LocalSimStateHistory.Current()},
 				{ NAME_InternalSimData, &InternalSimData},
 				{ NAME_DebugSimData, &DebugSimData},
 				{ NAME_AdditionalOutputData, &OutputData.AdditionalOutputData}
 			});
 
 		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		const Chaos::FGeometryParticleHandle* ParticleHandle = PhysicsObject? Interface.GetParticle(PhysicsObject) : nullptr;
+		const Chaos::FGeometryParticleHandle* ParticleHandle = Interface.AreAllValid({ &PhysicsObject, 1 }) ? Interface.GetParticle(PhysicsObject) : nullptr;
 		int32 ParticleID = ParticleHandle ? ParticleHandle->UniqueIdx().Idx : INDEX_NONE;
 
 		int32 SolverID = CVD_TRACE_GET_SOLVER_ID_FROM_WORLD(World);
@@ -1045,22 +1309,6 @@ void UChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, con
 {
 }
 
-void UChaosMoverSimulation::AddEvent(TSharedPtr<FMoverSimulationEventData> Event)
-{
-	// Events are added to the event list for later extraction to game thread
-	// We also allow the simulation to react to the event immediately
-	Events.Add(Event);
-
-	if (const FMoverSimulationEventData* EventData = Event.Get())
-	{
-		ProcessSimulationEvent(*EventData);
-	}
-}
-
-const TArray<TSharedPtr<FMoverSimulationEventData>>& UChaosMoverSimulation::GetEvents() const
-{
-	return Events;
-}
 
 void UChaosMoverSimulation::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
 {
@@ -1077,12 +1325,11 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 
 	if (PreviousModePtr && NextModePtr)
 	{
-		if (IChaosCharacterConstraintMovementModeInterface* NextCharacterConstraintMode = Cast<IChaosCharacterConstraintMovementModeInterface>(NextModePtr.Get()))
+		if (IChaosCharacterFloorInterface* NextCharacterConstraintMode = UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(NextModePtr.Get()))
 		{
 			if (CharacterGroundConstraintHandle)
 			{
-				// Character ground constraint modes currently assume moving a dynamic particle and using a character ground constraint
-				// Revise if we start supporting moving a character kinematically
+				// Character constraint modes require a dynamic particle.
 				if (!IsControlledParticleDynamic())
 				{
 					SetControlledParticleDynamic();
@@ -1090,10 +1337,10 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 			}
 		}
 
-		if (IChaosMovementActuationInterface* NextMovementActuationInterface = Cast<IChaosMovementActuationInterface>(NextModePtr.Get()))
+		if (IChaosMovementActuationInterface* NextMovementActuationInterface = UE::ChaosMover::GetModeInterface<IChaosMovementActuationInterface>(NextModePtr.Get()))
 		{
 			// Reset the pathed movement state
-			FChaosPathedMovementState* PresimPathedMovementState = CurrentSyncState.SyncStateCollection.FindMutableDataByType<FChaosPathedMovementState>();
+			FChaosPathedMovementState* PresimPathedMovementState = CurrentState.SyncState.SyncStateCollection.FindMutableDataByType<FChaosPathedMovementState>();
 			if (PresimPathedMovementState)
 			{
 				*PresimPathedMovementState = FChaosPathedMovementState();
@@ -1148,9 +1395,13 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 
 Chaos::FPBDRigidParticleHandle* UChaosMoverSimulation::GetControlledParticle() const
 {
-	if (PhysicsObject)
+	if (!ControlledParticleProxyHandle.IsValid())
 	{
-		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		return nullptr;
+	}
+	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+	if (Interface.AreAllValid({ &PhysicsObject, 1 }))
+	{
 		return Interface.GetRigidParticle(PhysicsObject);
 	}
 	return nullptr;
@@ -1295,7 +1546,7 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueInstantMovementEffect)
 void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(TSharedPtr<FInstantMovementEffect> InstantMovementEffect, bool bShouldRollBack)
 {
 	// We always use a server frame to schedule, never a time. This is because ChaosMover is always in async mode
-    // (if we're not, UChaosMoverBackendComponent::InitializeComponent should have warned us to fix that)
+    // (if we're not, UChaosMoverBackend::StartBackend should have warned us to fix that)
 	QueueInstantMovementEffect_Internal(FScheduledInstantMovementEffect{
 									FMoverSchedulingInfo{
 										/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},
@@ -1308,6 +1559,21 @@ void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(TSharedPtr<FInst
 void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect, bool bShouldRollBack)
 {
 	StateMachine.QueueInstantMovementEffect(FChaosScheduledInstantMovementEffect{ bShouldRollBack, ScheduledInstantMovementEffect });
+}
+
+void UChaosMoverSimulation::QueueInstantMovementEffect_Internal(const FMoverTimeStep& TimeStep, TSharedPtr<FInstantMovementEffect> Effect)
+{
+	// The base version stages the effect for the game thread, which this backend only drains between ticks, turning it into input.
+	// Rolled back because a resimulation runs whatever queued it again. Scheduled for the caller's frame rather than InternalServerFrame,
+	// which a rollback's callbacks run before SimulationTick updates.
+	const FMoverTime CallerTime{ TimeStep.ServerFrame, 0.0 };
+	QueueInstantMovementEffect_Internal(FScheduledInstantMovementEffect{
+									FMoverSchedulingInfo{
+										/* ServerIssuanceTime  = */ CallerTime,
+										/* ServerExecutionTime = */ CallerTime,
+										/* bIsFixedDt          = */ true},
+									MoveTemp(Effect) },
+								/*bShouldRollBack*/ true);
 }
 
 void UChaosMoverSimulation::K2_QueueLayeredMove(const int32& MoveAsRawData)
@@ -1344,7 +1610,7 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueLayeredMove)
 void UChaosMoverSimulation::QueueLayeredMove_Internal(TSharedPtr<FLayeredMoveBase> LayeredMove, bool bShouldRollBack)
 {
 	// We always use a server frame to schedule, never a time. This is because ChaosMover is always in async mode
-	// (if we're not, UChaosMoverBackendComponent::InitializeComponent should have warned us to fix that)
+	// (if we're not, UChaosMoverBackend::StartBackend should have warned us to fix that)
 	QueueLayeredMove_Internal(FScheduledLayeredMove{
 						FMoverSchedulingInfo{
 							/* ServerIssuanceTime  = */ FMoverTime{InternalServerFrame, 0.0},
@@ -1361,22 +1627,9 @@ void UChaosMoverSimulation::QueueLayeredMove_Internal(const FScheduledLayeredMov
 
 void UChaosMoverSimulation::QueueLayeredMoveInstance_Internal(TSubclassOf<ULayeredMoveLogic> MoveLogicClass, TSharedRef<FLayeredMoveInstancedData> Data, bool bShouldRollBack)
 {
-	ULayeredMoveLogic* FoundLogic = nullptr;
-	for (const TObjectPtr<ULayeredMoveLogic>& RegisteredMove : StateMachine.GetRegisteredMoves())
-	{
-		if (RegisteredMove && RegisteredMove->GetClass() == MoveLogicClass)
-		{
-			FoundLogic = RegisteredMove;
-			break;
-		}
-	}
-
-	if (!ensure(FoundLogic))
-	{
-		return;
-	}
-
-	TSharedPtr<FLayeredMoveInstance> MoveInst = MakeShared<FLayeredMoveInstance>(Data, FoundLogic);
+	// Actions can be applied before this frame's SimulationTick has processed pending registrations, so the logic
+	// object is bound later, when the state machine flushes the move into the sync state.
+	TSharedPtr<FLayeredMoveInstance> MoveInst = MakeShared<FLayeredMoveInstance>(Data, MoveLogicClass);
 	FChaosScheduledLayeredMoveInstance Scheduled;
 	Scheduled.bShouldRollBack  = bShouldRollBack;
 	Scheduled.SchedulingInfo   = FMoverSchedulingInfo(
@@ -1385,11 +1638,6 @@ void UChaosMoverSimulation::QueueLayeredMoveInstance_Internal(TSubclassOf<ULayer
 		/* bIsFixedDt          = */ true);
 	Scheduled.Move = MoveInst;
 	StateMachine.QueueLayeredMoveInstance(Scheduled);
-}
-
-void UChaosMoverSimulation::SetRegisteredMoves(const TArray<TObjectPtr<ULayeredMoveLogic>>& Moves)
-{
-	StateMachine.SetRegisteredMoves(Moves);
 }
 
 DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueMovementModifier)
@@ -1428,45 +1676,48 @@ void UChaosMoverSimulation::CancelModifierFromHandle(FMovementModifierHandle Mod
 	StateMachine.CancelModifierFromHandle(ModifierHandle);
 }
 
+FMoverInstanceHandle UChaosMoverSimulation::QueueInstancedMovementModifier_Internal(const FQueueInstancedMovementModifierParams& Params)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	const TSharedPtr<FMovementModifierInstance> Modifier = MakeInstancedMovementModifier(Params);
+	if (!Modifier.IsValid())
+	{
+		return FMoverInstanceHandle();
+	}
+
+	// The state machine drops activations it can't run (logic not registered, or not async-safe), and a dropped activation's
+	// handle must not be handed out.
+	if (!StateMachine.QueueInstancedModifier(Modifier))
+	{
+		return FMoverInstanceHandle();
+	}
+
+	return Modifier->GetHandle();
+}
+
+void UChaosMoverSimulation::CancelInstancedMovementModifier_Internal(const FMoverInstanceHandle& Handle)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+	StateMachine.CancelInstancedModifier(Handle);
+}
+
+void UChaosMoverSimulation::CancelInstancedMovementModifiersWithTag_Internal(FGameplayTag TagToCancel, bool bRequireExactMatch)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+	StateMachine.CancelInstancedModifiersWithTag(TagToCancel, bRequireExactMatch);
+}
+
 bool UChaosMoverSimulation::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
-	// Check active Movement Mode
-	if (TStrongObjectPtr<const UBaseMovementMode> ActiveMovementMode = FindMovementModeByName(CurrentSyncState.MovementMode).Pin())
-	{
-		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
-		{
-			return true;
-		}
-	}
-
-	// Search Movement Modifiers
-	for (auto ModifierFromSyncStateIt = CurrentSyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
-	{
-		if (const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt)
-		{
-			if (ModifierFromSyncState.IsValid() && ModifierFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
-			{
-				return true;
-			}
-		}
-	}
-
-	// Search Layered Moves
-	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : CurrentSyncState.LayeredMoves.GetActiveMoves())
-	{
-		if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	const TStrongObjectPtr<const UBaseMovementMode> ActiveMovementMode = FindMovementModeByName(CurrentState.SyncState.MovementMode).Pin();
+	return UE::Mover::HasGameplayTagInSyncState(CurrentState.SyncState, ActiveMovementMode.Get(), TagToFind, bExactMatch);
 }
 
 const FMovementModifierBase* UChaosMoverSimulation::FindMovementModifierByType(const UScriptStruct* DataStructType) const
 {
 	// Check active modifiers for modifier handle
-	for (auto ActiveModifierFromSyncStateIt = CurrentSyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
+	for (auto ActiveModifierFromSyncStateIt = CurrentState.SyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
 	{
 		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
 

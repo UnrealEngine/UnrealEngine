@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
 
@@ -15,6 +16,7 @@
 #include "Engine/SpotLight.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 #include "MovieRenderPipelineCoreModule.h"
@@ -23,8 +25,10 @@
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Package.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/SToolTip.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 
@@ -448,6 +452,11 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 	// Sets the state for an actor to the specified actor state
 	auto SetStateForActor = [this, &VolumetricComponentsWithAffectIndirect](AActor* InActor, const FActorState& InNewActorState)
 	{
+		if (!bOverride_bIsHidden)
+		{
+			return;
+		}
+
 		if (VolumetricComponentsWithAffectIndirect.Contains(InActor))
 		{
 			return;
@@ -631,6 +640,11 @@ const FText& UMovieGraphConditionGroupQueryBase::GetDisplayName() const
 
 #if WITH_EDITOR
 TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQueryBase::GetWidgets()
+{
+	return TArray<TSharedRef<SWidget>>();
+}
+
+TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQueryBase::GetButtons()
 {
 	return TArray<TSharedRef<SWidget>>();
 }
@@ -1659,22 +1673,8 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ActorName::GetWidgets
 			{
 				UE::MovieGraph::Private::GetActorsFromSceneDragDropOp(SceneOperation, DroppedActors);
 			}
-			
-			const FScopedTransaction Transaction(LOCTEXT("UpdateActorNamesInCollection", "Update Actor Names in Collection"));
-			Modify();
 
-			for (const AActor* DroppedActor : DroppedActors)
-			{
-				TArray<FString> ActorStrings;
-				WildcardSearch.ParseIntoArrayLines(ActorStrings);
-				
-				// Only add the actor if it's not in the list already
-				if (!ActorStrings.Contains(DroppedActor->GetActorLabel()))
-				{
-					const FString LineSeparator = WildcardSearch.IsEmpty() ? FString() : LINE_TERMINATOR;
-					WildcardSearch += LineSeparator + DroppedActor->GetActorLabel();
-				}
-			}
+			AddActorNames(DroppedActors);
 
 			return FReply::Handled();
 		})
@@ -1698,6 +1698,63 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ActorName::GetWidgets
 	);
 
 	return Widgets;
+}
+
+TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ActorName::GetButtons()
+{
+	const TWeakObjectPtr<UMovieGraphConditionGroupQuery_ActorName> WeakThis = MakeWeakObjectPtr(this);
+	TArray<TSharedRef<SWidget>> Buttons;
+
+	Buttons.Add(
+		SNew(SButton)
+		.HAlign(HAlign_Center)
+		.ToolTip(SNew(SToolTip).Text(LOCTEXT("PasteSelectedActorNames_Tooltip", "Paste the names of actors currently selected in the level editor's scene outliner.")))
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.IsEnabled_Lambda([WeakThis]()
+		{
+			return WeakThis.IsValid() && WeakThis->IsEnabled() && GEditor && GEditor->GetSelectedActorCount() > 0;
+		})
+		.OnClicked_Lambda([WeakThis]()
+		{
+			if (!WeakThis.IsValid() || !GEditor)
+			{
+				return FReply::Unhandled();
+			}
+
+			TArray<AActor*> SelectedActors;
+			GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
+			WeakThis->AddActorNames(SelectedActors);
+
+			return FReply::Handled();
+		})
+		.Content()
+		[
+			SNew(SImage)
+			.Image(FAppStyle::GetBrush("GenericCommands.Paste"))
+			.ColorAndOpacity(FSlateColor::UseForeground())
+		]
+	);
+
+	return Buttons;
+}
+
+void UMovieGraphConditionGroupQuery_ActorName::AddActorNames(const TArray<AActor*>& InActors)
+{
+	const FScopedTransaction Transaction(LOCTEXT("UpdateActorNamesInCollection", "Update Actor Names in Collection"));
+	Modify();
+
+	TArray<FString> ActorNames;
+	WildcardSearch.ParseIntoArrayLines(ActorNames);
+
+	for (const AActor* Actor : InActors)
+	{
+		if (Actor && !ActorNames.Contains(Actor->GetActorLabel()))
+		{
+			const FString LineSeparator = WildcardSearch.IsEmpty() ? FString() : LINE_TERMINATOR;
+			WildcardSearch += LineSeparator + Actor->GetActorLabel();
+			ActorNames.Add(Actor->GetActorLabel());
+		}
+	}
 }
 #endif
 
@@ -3782,20 +3839,49 @@ UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery(co
 		UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid query index provided to DuplicateQuery().");
 		return nullptr;
 	}
-	
-	const UMovieGraphConditionGroupQueryBase* SourceQuery = Queries[QueryIndex];
 
-	FObjectDuplicationParameters DuplicationParameters = InitStaticDuplicateObjectParams(SourceQuery, this);
+	UMovieGraphConditionGroupQueryBase* DuplicateQuery = DuplicateQuery_Internal(Queries[QueryIndex]);
+	if (!DuplicateQuery)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to duplicate condition group query.");
+	}
+
+	return DuplicateQuery;
+}
+
+UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQueryObject(const UMovieGraphConditionGroupQueryBase* InQuery)
+{
+	if (!InQuery)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: The query is null."), __FUNCTION__));
+		return nullptr;
+	}
+
+	if (!Queries.Contains(InQuery))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Query '%s' is not in condition group '%s'."), __FUNCTION__, *InQuery->GetName(), *GetName()));
+		return nullptr;
+	}
+
+	UMovieGraphConditionGroupQueryBase* DuplicateQuery = DuplicateQuery_Internal(InQuery);
+	if (!DuplicateQuery)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: Failed to duplicate query '%s'."), __FUNCTION__, *InQuery->GetName()));
+	}
+
+	return DuplicateQuery;
+}
+
+UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery_Internal(const UMovieGraphConditionGroupQueryBase* InSourceQuery)
+{
+	FObjectDuplicationParameters DuplicationParameters = InitStaticDuplicateObjectParams(InSourceQuery, this);
 	UMovieGraphConditionGroupQueryBase* DuplicateQuery = Cast<UMovieGraphConditionGroupQueryBase>(StaticDuplicateObjectEx(DuplicationParameters));
 
 	if (DuplicateQuery)
 	{
 		Modify();
 		Queries.Add(DuplicateQuery);
-	}
-	else
-	{
-		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to duplicate condition group query.");
 	}
 
 	return DuplicateQuery;
@@ -3975,7 +4061,7 @@ void UMovieGraphCollection::PostEditChangeProperty(FPropertyChangedEvent& Proper
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	// Name change delegate is broadcast here so it catches both SetCollectionName() and a direct change of the property via the details panel
+	// Name change delegate is broadcast here to catch a direct change of the property via the details panel (SetCollectionName() broadcasts it too)
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphCollection, CollectionName))
 	{
 		OnCollectionNameChangedDelegate.Broadcast(this);
@@ -3985,7 +4071,15 @@ void UMovieGraphCollection::PostEditChangeProperty(FPropertyChangedEvent& Proper
 
 void UMovieGraphCollection::SetCollectionName(const FString& InName)
 {
+#if WITH_EDITOR
+	Modify();
+#endif
+
 	CollectionName = InName;
+
+#if WITH_EDITOR
+	OnCollectionNameChangedDelegate.Broadcast(this);
+#endif
 }
 
 const FString& UMovieGraphCollection::GetCollectionName() const
@@ -4109,6 +4203,12 @@ void UMovieGraphRenderLayerSubsystem::Reset()
 {
 	RevertAndClearActiveRenderLayer();
 	RenderLayers.Empty();
+}
+
+void UMovieGraphRenderLayerSubsystem::SwapRenderLayers(TArray<TObjectPtr<UMovieGraphRenderLayer>>& InOutLayers, TObjectPtr<UMovieGraphRenderLayer>& InOutActiveLayer)
+{
+	Swap(RenderLayers, InOutLayers);
+	Swap(ActiveRenderLayer, InOutActiveLayer);
 }
 
 bool UMovieGraphRenderLayerSubsystem::AddRenderLayer(UMovieGraphRenderLayer* RenderLayer)

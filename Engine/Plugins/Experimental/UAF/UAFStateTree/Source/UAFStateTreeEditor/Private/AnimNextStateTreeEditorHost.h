@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -23,6 +24,8 @@ public:
 	virtual FName GetCompilerTabName() const override;
 	virtual bool ShouldShowCompileButton() const override;
 	virtual bool CanToolkitSpawnWorkspaceTab() const override;
+	virtual bool ShouldCreateDefaultToolkitTab() const override;
+	virtual bool HandleCompile() override;
 	virtual FSimpleMulticastDelegate& OnStateTreeChanged() override;
 	virtual TSharedPtr<IDetailsView> GetAssetDetailsView() override;
 	virtual TSharedPtr<IDetailsView> GetDetailsView() override;

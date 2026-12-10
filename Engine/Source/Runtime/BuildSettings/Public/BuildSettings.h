@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,6 +44,20 @@ namespace BuildSettings
 	* @return The engine version as a string in the format MAJOR.MINOR.HOTFIX-BUILD_VERSION
 	*/
 	BUILDSETTINGS_API const TCHAR* GetEngineVersionString();
+
+	/**
+	* The current BuildSettingsVersion.
+	* 
+	* @return The BuildSettingsVersion as an int for this target.
+	*/
+	BUILDSETTINGS_API int GetCurrentBuildSettingsVersion();
+
+	/**
+	* The latest BuildSettingsVersion.
+	* 
+	* @return The latest BuildSettingsVersion that is supported as an int.
+	*/
+	BUILDSETTINGS_API int GetLatestBuildSettingsVersion();
 
 	/**
 	 * The Perforce changelist being compiled. Use this value advisedly; it does not take into account out-of-order commits to engine release branches over 

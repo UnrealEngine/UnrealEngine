@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NearestNeighborTrainingModel.h"
 
@@ -21,9 +22,18 @@ UNearestNeighborTrainingModel::~UNearestNeighborTrainingModel() = default;
 
 void UNearestNeighborTrainingModel::Init(UE::MLDeformer::FMLDeformerEditorModel* InEditorModel)
 {
+	Release();
 	UMLDeformerGeomCacheTrainingModel::Init(InEditorModel);
 	check(InEditorModel != nullptr);
 	check(InEditorModel->GetModel() != nullptr);
+}
+
+void UNearestNeighborTrainingModel::Release()
+{
+	CustomSampler.Reset();
+	CustomSamplerBoneRotations.Reset();
+	CustomSamplerDeltas.Reset();
+	Super::Release();
 }
 
 UNearestNeighborModel* UNearestNeighborTrainingModel::GetNearestNeighborModel() const
@@ -132,7 +142,6 @@ namespace UE::NearestNeighborModel::Private
 
 TArray<float> UNearestNeighborTrainingModel::GetUnskinnedVertexPositions()
 {
-	TArray<float> Empty;
 	if (!CustomSampler.Get())
 	{
 		SetNewCustomSampler();
@@ -180,7 +189,10 @@ UNearestNeighborModelInstance* UNearestNeighborTrainingModel::CreateModelInstanc
 
 void UNearestNeighborTrainingModel::DestroyModelInstance(UNearestNeighborModelInstance* ModelInstance)
 {
-	ModelInstance->ConditionalBeginDestroy();
+	if (ModelInstance)
+	{
+		ModelInstance->MarkAsGarbage();
+	}
 }
 
 void UNearestNeighborTrainingModel::SetNewCustomSampler()

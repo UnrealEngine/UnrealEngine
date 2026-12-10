@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -49,6 +50,9 @@ public:
 	TArray<FTransform> ChildLocals;
 	TArray<FTransform> ChildGlobals;
 	TArray<FTransform> SpaceGlobals;
+	// Per-frame OLD parent-to-world (child's parent space before the switch), populated by
+	// ComputeLocalTransforms and ComputeLocalTransformsForBaking; used to route tangents old->world->new parent.
+	TArray<FTransform> OldParentGlobals;
 
 	UE_API FCompensationEvaluator(UTickableTransformConstraint* InConstraint);
 
@@ -76,6 +80,15 @@ public:
 	UE_API void ComputeLocalTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void ComputeLocalTransformsBeforeDeletion(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InTime);
+	// Preserves the world pose sampled at InGlobalTime by re-expressing it into the space active at InLocalTime,
+	// sampling the space on the InLocalTime (write) side so a key compensated across a switch boundary lands correctly.
+	UE_API void ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InGlobalTime, const FFrameNumber& InLocalTime);
+	// Like ComputeCompensation, but the world pose to preserve is SUPPLIED (InWorldToPreserve) rather than sampled from
+	// the sequence. Evaluates the constraint state fresh at InFrame and expresses InWorldToPreserve into the space active
+	// there (constraint-aware: it folds in the constraint's offset, which the raw ComputeLocalTransforms path does not).
+	// Result is left in ChildLocals[0]. Used to preserve an existing key's world when a switch key sweeps it into the
+	// constraint space - the world must be captured before the switch commits, then re-expressed here afterwards.
+	UE_API void ComputeLocalToKeepWorld(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InFrame, const FTransform& InWorldToPreserve);
 	UE_API void ComputeLocalTransformsForBaking(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void CacheTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void ComputeCurrentTransforms(UWorld* InWorld);
@@ -160,7 +173,13 @@ public:
 		TArray<FFrameNumber>& OutFramesToBake);
 
 
-	/** @todo documentation. */
+	/**
+	 * Gathers the frames needing transform compensation when the constraint's active state is set to InActiveValueToBeSet.
+	 * If InTime is unset, every keyed frame on InChannels is returned. Otherwise the result leads with InTime, followed by
+	 * the later keyed frames up to the first one already evaluating to InActiveValueToBeSet, with two exceptions: an
+	 * infinite channel takes every later keyed frame regardless of state, and keying at or before the first (inactive) key
+	 * of a channel that defaults to active takes the frames preceding InTime instead, to compensate its left hand side.
+	 */
 	template<typename ChannelType>
 	static void GetFramesToCompensate(
 		const FMovieSceneConstraintChannel& InActiveChannel,
@@ -169,7 +188,11 @@ public:
 		const TArrayView<ChannelType*>& InChannels,
 		TArray<FFrameNumber>& OutFrames);
 
-	/** @todo documentation. */
+	/**
+	 * Gathers the frames needing transform compensation for the active key at InTime: InTime itself plus the later keyed
+	 * frames on InChannels, stopping at the next active key that flips the state or taking all of them if it never flips.
+	 * Does nothing unless InActiveChannel has a key exactly at InTime.
+	 */
 	template< typename ChannelType >
 	static void GetFramesAfter(
 		const FMovieSceneConstraintChannel& InActiveChannel,
@@ -177,14 +200,21 @@ public:
 		const TArrayView<ChannelType*>& InChannels,
 		TArray<FFrameNumber>& OutFrames);
 
-	/** @todo documentation. */
+	/**
+	 * Gathers every key time of InActiveChannel, whatever its value, plus the keyed frames on InChannels that evaluate as
+	 * active. An infinite channel ignores its own keys and returns every keyed frame on InChannels; a non-infinite channel
+	 * with no keys yields nothing.
+	 */
 	template< typename ChannelType >
 	static void GetFramesWithinActiveState(
 		const FMovieSceneConstraintChannel& InActiveChannel,
 		const TArrayView<ChannelType*>& InChannels,
 		TArray<FFrameNumber>& OutFrames);
 
-	/** @todo documentation. */
+	/**
+	 * Shifts the transform keys sitting on InCurrentTime to InNextTime, so they follow an active key that has moved.
+	 * Keys match within one tick rather than one frame, so in practice only keys authored at InCurrentTime are moved.
+	 */
 	template< typename ChannelType >
 	static void MoveTransformKeys(
 		const TArrayView<ChannelType*>& InChannels,

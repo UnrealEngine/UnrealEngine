@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LevelSequenceEditorModule.h"
 
@@ -21,17 +22,22 @@
 #include "ISettingsModule.h"
 #include "LevelEditor.h"
 #include "LevelSequenceActor.h"
+#include "LevelSequenceEditorBlueprintLibrary.h"
+#include "LevelSequenceEditorSubsystem.h"
 #include "LevelSequenceEditorCommands.h"
+#include "Misc/Optional.h"
 #include "Misc/LevelSequenceCustomization.h"
 #include "Misc/LevelSequenceEditorActorBinding.h"
 #include "Misc/LevelSequenceEditorActorSpawner.h"
 #include "Misc/LevelSequenceEditorHelpers.h"
 #include "Misc/LevelSequenceEditorSettings.h"
 #include "Misc/MovieSceneSequenceEditor_LevelSequence.h"
+#include "SequencerAsyncEvaluation.h"
 #include "SequencerCommands.h"
 #include "SequencerSettings.h"
 #include "Styles/LevelSequenceEditorStyle.h"
 #include "ToolMenus.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/SLevelSequenceFavoriteRating.h"
 
@@ -99,6 +105,9 @@ public:
 
 	virtual void StartupModule() override
 	{
+		EditorBlueprintLibraryToolsetRegistration.Emplace(ULevelSequenceEditorBlueprintLibrary::StaticClass());
+		EditorSubsystemToolsetRegistration.Emplace(ULevelSequenceEditorSubsystem::StaticClass());
+
 		FLevelSequenceEditorStyle::Get();
 
 		RegisterEditorObjectBindings();
@@ -129,6 +138,10 @@ public:
 	
 	virtual void ShutdownModule() override
 	{
+		UE::Sequencer::AbortPendingEvaluations();
+		EditorBlueprintLibraryToolsetRegistration.Reset();
+		EditorSubsystemToolsetRegistration.Reset();
+
 		UnregisterEditorObjectBindings();
 		UnregisterEditorActorSpawner();
 		UnregisterMenuExtensions();
@@ -496,6 +509,8 @@ protected:
 	}
 
 private:
+	TOptional<UE::Toolset::FToolsetRegistration> EditorBlueprintLibraryToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> EditorSubsystemToolsetRegistration;
 
 	/** Extender for the cinematics menu */
 	TSharedPtr<FExtender> CinematicsMenuExtender;

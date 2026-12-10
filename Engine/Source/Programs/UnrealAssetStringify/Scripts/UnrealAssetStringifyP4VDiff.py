@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #
 # This script prints .uasset files to stdout and displays them
 # in the p4merge diff program, if available. It is meant to be
@@ -10,11 +11,11 @@ r'''
  <RunExternal>false</RunExternal>
  <PropertyList IsManaged="TRUE" varName="Associations">
   <Association varName="uasset">
-   <Application>D:\path\to\Engine\Binaries\ThirdParty\Python3\Win64\python.exe</Application>
+   <Application>D:\path\to\Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe</Application>
    <Arguments>D:\path\to\Engine\Source\Programs\UnrealAssetStringify\Scripts\UnrealAssetStringifyP4VDiff.py %1 %2</Arguments>
   </Association>
   <Association varName="umap">
-   <Application>D:\path\to\Engine\Binaries\ThirdParty\Python3\Win64\python.exe</Application>
+   <Application>D:\path\to\Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe</Application>
    <Arguments>D:\path\to\Engine\Source\Programs\UnrealAssetStringify\Scripts\UnrealAssetStringifyP4VDiff.py %1 %2</Arguments>
   </Association>
  </PropertyList>

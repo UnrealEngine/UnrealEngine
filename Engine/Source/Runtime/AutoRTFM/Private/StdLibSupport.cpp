@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
@@ -36,19 +37,8 @@
 #include <unistd.h>
 #endif
 
-#if __has_include(<sanitizer/asan_interface.h>)
+#if AUTORTFM_ASAN_ENABLED
 #include <sanitizer/asan_interface.h>
-#if defined(__SANITIZE_ADDRESS__)
-#define AUTORTFM_ASAN_ENABLED 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define AUTORTFM_ASAN_ENABLED 1
-#endif
-#endif
-#endif
-
-#ifndef AUTORTFM_ASAN_ENABLED
-#define AUTORTFM_ASAN_ENABLED 0
 #endif
 
 #ifdef _MSC_VER
@@ -326,7 +316,8 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API BOOL RTFM_TlsSetValue(DWORD dwTlsIn
 {
 	LPVOID OriginalValue = TlsGetValue(dwTlsIndex);
 
-	AutoRTFM::ForTheRuntime::RegisterOnAbortFromTheOpen([dwTlsIndex, OriginalValue] { TlsSetValue(dwTlsIndex, OriginalValue); });
+	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>(
+		[dwTlsIndex, OriginalValue] { TlsSetValue(dwTlsIndex, OriginalValue); });
 
 	return TlsSetValue(dwTlsIndex, lpTlsValue);
 }
@@ -335,7 +326,8 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API BOOL RTFM_FlsSetValue(DWORD dwFlsIn
 {
 	LPVOID OriginalValue = FlsGetValue(dwFlsIndex);
 
-	AutoRTFM::ForTheRuntime::RegisterOnAbortFromTheOpen([dwFlsIndex, OriginalValue] { FlsSetValue(dwFlsIndex, OriginalValue); });
+	AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>(
+		[dwFlsIndex, OriginalValue] { FlsSetValue(dwFlsIndex, OriginalValue); });
 
 	return FlsSetValue(dwFlsIndex, lpFlsValue);
 }
@@ -819,6 +811,15 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API int RTFM_atexit(void (*Callback)(vo
 	Context->GetCurrentTransaction()->DeferUntilCommit([Callback] { atexit(Callback); });
 
 	return 0;
+}
+
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void RTFM_qsort(
+	void* Pointer, size_t ElementCount, size_t ElementSize, int (*Comparator)(const void*, const void*)) throw()
+{
+	FContext* Context = FContext::Get();
+	Context->RecordWrite(Pointer, ElementCount * ElementSize);  // assume we mutate the whole thing
+
+	qsort(Pointer, ElementCount, ElementSize, Comparator);
 }
 
 #if AUTORTFM_PLATFORM_WINDOWS && AUTORTFM_EXCEPTIONS_ENABLED

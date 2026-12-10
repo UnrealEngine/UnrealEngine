@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -244,6 +245,17 @@ struct FNetProfilerAggregatedStatsCounterStats
 	}
 };
 
+struct FNetProfilerAggregatedTypeStats
+{
+	FNetProfilerNameIndexType TypeNameIndex = 0;
+	uint64 PollCount = 0;
+	uint64 PollWasteCount = 0;
+	uint64 WriteCount = 0;
+	uint64 WriteWasteCount = 0;
+	uint64 WriteBits = 0;
+	uint64 WriteWasteBits = 0;
+};
+
 // What queries do we need?
 class INetProfilerProvider : public IProvider
 {
@@ -312,6 +324,10 @@ public:
 	// Computes aggregated statscounters for a packet interval
 	// [PacketIndexIntervalStart, PacketIndexIntervalEnd] is the inclusive packet interval.
 	virtual ITable<FNetProfilerAggregatedStatsCounterStats>* CreateStatsCountersAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const = 0;
+
+	// Computes aggregated per-class replication counters for a packet interval.
+	// [PacketIndexIntervalStart, PacketIndexIntervalEnd] is the inclusive packet interval.
+	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const = 0;
 };
 
 TRACESERVICES_API FName GetNetProfilerProviderName();

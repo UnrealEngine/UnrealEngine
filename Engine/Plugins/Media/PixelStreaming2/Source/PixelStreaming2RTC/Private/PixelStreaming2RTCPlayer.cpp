@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PixelStreaming2RTCPlayer.h"
 
@@ -466,7 +467,7 @@ namespace UE::PixelStreaming2
 		EpicRtcConnectionConfig ConnectionConfig = {
 			// TODO (Migration): RTCP-7032 This info usually comes from the OnConfig signalling message
 			._iceServers = EpicRtcIceServerSpan{ ._ptr = nullptr, ._size = 0 },
-			._iceConnectionPolicy = EpicRtcIcePolicy::All,
+			._iceConnectionPolicy = static_cast<EpicRtcIcePolicy>(GetEnumFromCVar<EIcePolicy>(UPixelStreaming2PluginSettings::CVarWebRTCIcePolicy)),
 			._disableTcpCandidates = false
 		};
 

@@ -2,7 +2,7 @@ Availability: NoPublish
 Title: Build Configuration Properties Page
 Crumbs:
 Description: This is a procedurally generated markdown page.
-Version: 5.8
+Version: 5.9
 
 ### BuildConfiguration
 
@@ -54,6 +54,128 @@ $ bForceUnityBuild : Whether to force C++ source files to be combined into large
 
 $ bParallelMakefileGeneration : Whether to generate target makefiles in parallel.
 
+$ DeleteNonVirtualDtorWarningLevel : Indicates what warning/error level to treat invocations to destructors that aren't virtual. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdelete-non-virtual-dtor
+
+$ EnumConversionWarningLevel : Indicates what warning/error level to treat implicit conversions betwen enums and integers. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wenum-conversion
+
+$ ClangBitfieldEnumConversion : Indicates what warning/error level to treat assignments of enum types to a bit=field, which can lead to implicit conversations (causing unexpected results). Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wbitfield-enum-conversion
+
+$ EnumEnumConversionWarningLevel : Indicates what warning/error level to treat conversions between enum types. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wenum-enum-conversion
+
+$ EnumFloatConversionWarningLevel : Indicates what warning/error level to treat conversions between an enumeration and a floating-point type. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wenum-float-conversion
+
+$ AmbiguousReversedOperatorWarningLevel : Indicates what warning/error level to treat ambiguous use of reversed operator overloads. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wambiguous-reversed-operator
+
+$ DeprecatedAnonEnumEnumConversionWarningLevel : Indicates what warning/error level to treat implicit conversions between two different anonymous enumerations Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-anon-enum-enum-conversion
+
+$ DeprecatedVolatileWarningLevel : Indicates what warning/error level to treat deprecated usages of volatile (due to better alternatives like atomic operations). Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-volatile
+
+$ OrderedCompareFunctionPointers : Indicates what warning/error level to treat compairing function pointers with relational operators (<,>, etc), which is undefined behavior. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wordered-compare-function-pointers
+
+$ BitwiseInsteadOfLogicalWarningLevel : Indicates what warning/error level to treat bitwise operations are used where logical operators are likely intended. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wbitwise-instead-of-logical
+
+$ DeprecatedCopyWarningLevel : Indicates what warning/error level to treat usages of a class where a deprecated copy constructor or copy assignment operator exists. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-copy
+
+$ DeprecatedCopyWithUserProvidedCopyWarningLevel : Indicates what warning/error level to treat usages of a class where a deprecated implicitly declared copy constructor or copy assignment operator exists. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-copy-with-user-provided-copy
+
+$ InvalidUnevaluatedStringWarningLevel : Indicates what warning/error level to treat invalid, unevaluated strings. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#winvalid-unevaluated-string
+
+$ NaNInfinityDisabledWarningLevel : Indicates what warning/error level to treat infinity macros, and subsequent undefined behavior. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wnan-infinity-disabled
+
+$ LevelExtraQualificationWarningLevel : Indicates what warning/error level to treat extra qualifications. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wextra-qualification
+
+$ MissingTemplateArgListAfterTemplateWarningLevel : Indicates what warning/error level to treat templates used without specifying the required template arguments, such as missing parameter packs (<...>) after the template keyword. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wmissing-template-arg-list-after-template-kw
+
+$ GNUStringLiteralOperatorTemplateWarningLevel : Indicates what warning/error level to treat gnu string literal operator templates. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wgnu-string-literal-operator-template
+
+$ InconsistentMissingOverrideWarningLevel : Indicates what warning/error level to treat inconsistent missing overrides. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#winconsistent-missing-override
+
+$ InvalidOffsetWarningLevel : Indicates what warning/error level to treat incorrect usages of std::offsetof, such as with non-POD types, where behavior is undefined. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#winvalid-offsetof
+
+$ SwitchWarningLevel : Indicates what warning/error level to treat switch related warnings. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wswitch
+
+$ TautologicalCompareWarningLevel : Indicates what warning/error level to treat tautological comparisons (i.e. obvious comparisons that are always guaranteed). Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wtautological-compare
+
+$ UnknownPragmasWarningLevel : Indicates what warning/error level to treat unknown pragmas with. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunknown-pragmas
+
+$ UnusedWarningLevel : Indicates what warning/error level to treat unused symbols. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-but-set-variable https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-but-set-parameter https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-function https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-lambda-capture https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-local-typedef https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-private-field https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-variable
+
+$ UnusedTemplateWarningLevel : Indicates what warning/error level to treat unused function templates. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-template
+
+$ UndefinedVarTemplateWarningLevel : Indicates what warning/error level to treat undefined templates for variables. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wundefined-var-template
+
+$ ProfileInstructWarningLevel : Indicates what warning/error level to treat profile instructions. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wprofile-instr-out-of-date https://clang.llvm.org/docs/DiagnosticsReference.html#wprofile-instr-unprofiled
+
+$ BackendPluginWarningLevel : Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wbackend-plugin
+
+$ UnusedValueWarningLevel : Indicates what warning/error level to treat values that are computed, but not used (i.e.unnecessary evaluation of an rvalue or expression). Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-value
+
+$ Shorten64To32WarningLevel : Indicates what warning/error level to treat implicit conversaion losses for integer precision. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wshorten-64-to-32
+
+$ DllExportExplicitInstantiationDeclWarningLevel : Indicates what warning/error level to treat incorrect extern template declarations. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdllexport-explicit-instantiation-decl
+
+$ NonTrivialMemAccessWarningLevel : Indicates what warning/error level to treat nontrivial memory access. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wnontrivial-memaccess
+
+$ MSVCSwitchEnumWarningLevel : Indicates what warning/error level to treat unhandled enumerators in switches on enumeration-typed values. MSVC - 4061 - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4061 44061 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wswitch-enum
+
+$ MSVCUnusedValueWarningLevel : Indicates what warning/error level to treat values that are computed, but not used (i.e.unnecessary evaluation of an rvalue or expression). Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-value
+
+$ MSVCDeprecationWarningLevel : Indicates what warning/error level to treat usages of functions, methods, or variables, that are marked as deprecated. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-declarations
+
+$ MicrosoftGroupWarningLevel : Indicates what warning/error level to treat warnings associated with Microsoft-specific language extensions and compatibility issues. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wmicrosoft
+
+$ MSVCIncludeWarningLevel : Indicates what warning/error level to treat compatibility mods for clang, and how it searches for system headers. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wmsvc-include
+
+$ PragmaPackWarningLevel : Indicates what warning/error level to treat improper or inconsistent usage of #pragma pack, which can lead to ABI/unexpected struct layouts. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wpragma-pack
+
+$ InlineNewDeleteWarningLevel : Indicates what warning/error level to treat cases where operator new or operator delete is declared inline, leading to issues with memory allocdealloc across different translation units. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#winline-new-delete
+
+$ ImplicitExceptionSpecMismatchWarningLevel : Indicates what warning/error level to treat cases where function declarations and definitions have mismatched implicit exception qualifiers. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-exception-spec-mismatch
+
+$ UndefinedBoolConversionWarningLevel : Indicates what warning/error level to treat cases when an expression that isn't explicitly a boolean is used in a boolean context. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wundefined-bool-conversion
+
+$ DeprecatedWriteableStringsWarningLevel : Indicates what warning/error level to treat usages of string literals as writable char* (allowed in older c++), but has since been deprecated. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-writable-strings
+
+$ DeprecatedRegisterWarningLevel : Indicates what warning/error level to treat deprecated usages of the register storage class specifier. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-register
+
+$ LogicalOpParenthesesWarningLevel : Indicates what warning/error level to treat usages of logical operations and related parenthesis use. e.g.   return false && false || array[f.get()]; // expected-warning {{'&&' within '||'}} expected-note {{parentheses}} Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wlogical-op-parentheses
+
+$ NullArithmeticWarningLevel : Indicates what warning/error level to treat occurrences where arithmetic operations are performed on nullptr. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wnull-arithmetic
+
+$ ReturnTypeCLinkageWarningLevel : Indicates what warning/error level to treat cases where a function with C linkage has a return type that isn't compatible with C. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wreturn-type-c-linkage
+
+$ IgnoredAttributesWarningLevel : Indicates what warning/error level to treat usages of attributes applied to a function or variable that are ignored. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wignored-attributes
+
+$ UninitializedWarningLevel : Indicates what warning/error level to treat varaibles that are used before initialization. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wuninitialized
+
+$ ReturnTypeWarningLevel : Indicates what warning/error level to treat functions with a non-void return type, but doesn't return a value in all code paths. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wreturn-type
+
+$ UnusedParameterWarningLevel : Indicates what warning/error level to treat function parameters that are declared, but not used within the function body. MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4100 4100 - 'identifier' : unreferenced formal parameter Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-parameter
+
+$ IgnoredQualifiersWarningLevel : Indicates what warning/error level to treat type qualifiers (const/volatile) that are applied to a pointer or ref, but are ignored due to not having an effect. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wignored-qualifiers
+
+$ ExpansionToDefined : Indicates what warning/error level to treat occurrences of macro expansion resulting in a defined expression being used in an undefined manner. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wexpansion-to-defined
+
+$ SignCompareWarningLevel : Indicates what warning/error level to treat comparisons of signed and unsigned integer types. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wsign-compare
+
+$ MissingFieldInitializersWarningLevel : Indicates what warning/error level to treat initializer lists used for structor or array missing one or more fields. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wmissing-field-initializers
+
+$ NonPortableIncludePathWarningLevel : Indicates what warning/error level to treat usages of non-portable include paths. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wnonportable-include-path
+
+$ InvalidTokenPasteWarningLevel : Indicates what warning/error level to treat preprocessor's token-pasting operator (##) is used incorrectly, resulting in ill-formed tokens after concatenation. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#winvalid-token-paste MASVC - https://learn.microsoft.com/en-us/cpp/preprocessor/token-pasting-operator-hash-hash?view=msvc-170
+
+$ NullPointerArithmeticWarningLevel : Indicates what warning/error level to treat arithmetic operations that are performed with a null pointer. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wnull-pointer-arithmetic
+
+$ ConstantLogicalOperandWarningLevel : Indicates what warning/error level to treat usages of constant values being used within a logical operation, which may lead to redundant logic evaluation. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wconstant-logical-operand
+
+$ BitfieldEnumConversion : Indicates what warning/error level to treat assignments of enum types to a bit=field, which can lead to implicit conversations (causing unexpected results). Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wbitfield-enum-conversion
+
+$ NullPointerSubtractionWarningLevel : Indicates what warning/error level to treat instances of pointer subtraction, where a pointer may be null. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wnull-pointer-subtraction
+
+$ DanglingWarningLevel : Indicates what warning/error level to treat dangling pointer usage. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdangling
+
+$ ShadowVariableWarningLevel : Forces shadow variable warnings to be treated as errors on platforms that support it. MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4456 4456 - declaration of 'LocalVariable' hides previous local declaration https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4458 4458 - declaration of 'parameter' hides class member https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4459 4459 - declaration of 'LocalVariable' hides global declaration Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wshadow
+
 $ UnsafeTypeCastWarningLevel : Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32) MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-levels-3-and-4-c4244 4244 - conversion from 'type1' to 'type2', possible loss of data 44244 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-1-c4838 4838 - conversion from 'type1' to 'type2' requires a narrowing conversion 44838 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wfloat-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-float-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-int-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wc-11-narrowing 
     * To enable (too many hits right now) https://clang.llvm.org/docs/DiagnosticsReference.html#wshorten-64-to-32 https://clang.llvm.org/docs/DiagnosticsReference.html#wsign-conversion
 
@@ -65,7 +187,29 @@ $ SwitchUnhandledEnumeratorWarningLevel : Indicates what warning/error level to 
 
 $ ShortenSizeTToIntWarningLevel : The compiler detected a conversion from size_t to a smaller type. MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-3-c4267 4267 - 'var' : conversion from 'size_t' to 'type', possible loss of data
 
+$ CastFunctionTypeMismatchWarningLevel : Indicates what warning/error level to treat function pointer casts to an incompatible function type, potentially leading to undefined behavior. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wcast-function-type-mismatch
+
 $ DeprecationWarningLevel : Indicates what warning/error level to treat usages of functions, methods, or variables, that are marked as deprecated. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdeprecated-declarations
+
+$ DeterministicWarningLevel : Indicates what warning/error level to treat usages of __DATE__ or __TIME__ as they prevent reproducible builds. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wdate-time
+
+$ FormatWarningLevel : Indicates what warning/error level to treat instances of mismatched printf style format specifiers.
+
+$ ImplicitIntConversionWarningLevel : Indicates what warning/error level to treat instances of implicit int conversion. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-int-conversion
+
+$ SingleBitfieldConstantConversionWarningLevel : Indicates what warning/error level to treat assignment of a constant value to a bit-field too narrow to represent it (e.g. a single-bit bit-field).
+
+$ UnusedCommandLineArgumentWarningLevel : Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-command-line-argument
+
+$ CommentWarningLevel : Indicates what warning/error level to treat instances of malformed comments. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wcomment
+
+$ RangeLoopConstructWarningLevel : Indicates what warning/error level to treat instances of copy construct in range loop iteration. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wrange-loop-construct
+
+$ PragmaOnceOutsideHeaderWarningLevel : Indicates what warning/error level to treat instances where a #pragma once is used in a source file instead of a header. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wpragma-once-outside-header
+
+$ LogicalNotParenthesesWarningLevel : Indicates what warning/error level to treat instances where the logical NOT operator (!) is used in a way that's ambiguous with respect to parentheses. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wlogical-not-parentheses
+
+$ Cpp20ExtensionsWarningLevel : Indicates what warning/error level to treat instances where a C++20 feature is being used, but compiling with an older standard. Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wc-20-extensions
 
 $ PCHPerformanceIssueWarningLevel : Indicates what warning/error level to treat potential PCH performance issues.
 
@@ -78,6 +222,10 @@ $ ModuleIncludePathWarningLevel : How to treat general module include path valid
 $ ModuleIncludePrivateWarningLevel : How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 
 $ ModuleIncludeSubdirectoryWarningLevel : How to treat unnecessary module sub-directory include path validation messages
+
+$ DisablePluginsConflictWarningLevel : How to treat conflicts when a disabled plugin is being enabled by another plugin referencing it
+
+$ NonInlinedGenCppWarningLevel : Enable warnings for when there are .gen.cpp files that could be inlined in a matching handwritten cpp file
 
 $ DefaultWarningLevel : Default treatment of uncategorized warnings
 
@@ -106,6 +254,8 @@ $ bUseInlining : Enable inlining for all modules.
 $ bWithLiveCoding : Whether to enable support for live coding
 
 $ bUseDebugLiveCodingConsole : Whether to enable support for live coding
+
+$ bWithExtendedTLS : Whether to enable support for the extended tls system
 
 $ bUseSparseSetStrictMode : If enabled sparse set will have additional runtime checks against usage that conflicts with compact sets. This can be used to catch
 
@@ -235,6 +385,8 @@ $ PackagePath : Package full path (directory + filename) where to store input fi
 
 $ CrashDiagnosticDirectory : Directory where to put crash report files for platforms that support it
 
+$ bUseHeaderUnitsForPch : Will replace pch with ifc and use header units instead. This is an experimental and msvc-only feature
+
 $ bCheckSystemHeadersForModification : Whether headers in system paths should be checked for modification when determining outdated actions.
 
 $ bDisableLinking : Whether to disable linking for this target.
@@ -286,10 +438,6 @@ $ TempDirectory : If set TMP\TEMP will be overidden to this directory, each proc
 $ bDeleteTempDirectory : If set the application temp directory will be deleted on exit, only when running with a single instance mutex.
 
 $ bUseIpv6 : Whether telemetry/horde should use ipv6 or not. If network does not support ipv6 then using ipv6 can cause multi-second stalls
-
-$ BaseLogFileName : Specifies the file to use for logging.
-
-$ IWYUBaseLogFileName : Specifies the file to use for logging.
 
 $ bStripSymbols : Whether to strip symbols or not (implied by Shipping config).
 

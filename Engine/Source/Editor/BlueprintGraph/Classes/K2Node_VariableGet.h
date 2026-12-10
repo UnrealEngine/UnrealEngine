@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -72,7 +73,8 @@ public:
 	 *
 	 * @param  bNewPurity  The new value for bNewPurity.
 	 */
-	void SetPurity(bool bNewPurity);
+	UFUNCTION(BlueprintCallable, Category = "Blueprint|VariableGet")
+	UE_API void SetPurity(bool bNewPurity);
 
 private:
 

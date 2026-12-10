@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,6 +62,10 @@ public:
 	/** Call generate on each component and wait until completion and any async processes before generating the next. */
 	UPROPERTY(EditAnywhere, Category = Advanced, meta = (DisplayName = "One Component at a Time"))
 	bool bOneComponentAtATime = false;
+	
+	/** When files that were modified can't be checked out, allow the builder to move forward. Useful to avoid failing the whole build when one actor cannot be checked out. Use with caution as this can result to partial generation, which might not always be suitable. */
+	UPROPERTY(EditAnywhere, Category = Advanced)
+	bool bIgnoreSourceControlErrors = false;
 
 	/** Experimental feature that will try and revert PCG Component Actors which haven't changed from their previous generation. */
 	UPROPERTY(EditAnywhere, Category = Experimental)

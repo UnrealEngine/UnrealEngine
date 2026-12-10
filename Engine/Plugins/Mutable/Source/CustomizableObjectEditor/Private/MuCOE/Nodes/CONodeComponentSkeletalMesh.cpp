@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CONodeComponentSkeletalMesh.h"
 
@@ -89,6 +90,9 @@ void UCONodeComponentSkeletalMesh::AllocateDefaultPins(UCustomizableObjectNodeRe
 	Super::AllocateDefaultPins(RemapPins);
 
 	SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+	AnimClassPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass);
+	PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"),
+		LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
 	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Overlay Material"),
 		LOCTEXT("OverlayMaterial", "Overlay Material"));
 	
@@ -116,6 +120,53 @@ void UCONodeComponentSkeletalMesh::AllocateDefaultPins(UCustomizableObjectNodeRe
 			const UEdGraphPin* NewPin = CreateMaterialSlotPin(OldPinSubCategory, PinData);
 			MaterialSlotPins.Add(NewPin);
 		}
+	}
+}
+
+
+void UCONodeComponentSkeletalMesh::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshComponentAddAnimClassPin)
+	{
+		const int32 SkeletalMeshPinIndex = Pins.IndexOfByKey(SkeletalMeshPin.Get());
+		check(SkeletalMeshPinIndex != INDEX_NONE);
+
+		FCreatePinParams PinParams;
+		PinParams.Index = SkeletalMeshPinIndex + 1;
+		
+		const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(UEdGraphSchema_CustomizableObject::PC_AnimClass);
+		const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinFriendlyName(UEdGraphSchema_CustomizableObject::PC_AnimClass);
+		
+		AnimClassPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, NewPinName, NewPinFriendlyName, PinParams);
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		if (UEdGraphPin* Pin = AnimClassPin.Get())
+		{
+			if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+			{
+				Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+			}
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshNodesPostProcessAnimBlueprintPins)
+	{
+		// Add the pin under the Anim Class pin, as AllocateDefaultPins does
+		check(PostProcessAnimBPPin.Get() == nullptr);
+
+		const int32 AnimClassPinIndex = Pins.IndexOfByKey(AnimClassPin.Get());
+		check(AnimClassPinIndex != INDEX_NONE);
+
+		FCreatePinParams PinParams;
+		PinParams.Index = AnimClassPinIndex + 1;
+
+		// The Skeletal Mesh Object Make node's MovedSkeletalMeshObjectMakePostProcessAnimBlueprintPin fixup connects it.
+		PostProcessAnimBPPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, TEXT("Post Process Anim Blueprint"),
+			LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"), PinParams);
 	}
 }
 
@@ -149,6 +200,18 @@ bool UCONodeComponentSkeletalMesh::HasPinViewer() const
 EAddPinNodeButtonLocation UCONodeComponentSkeletalMesh::GetAddPinButtonNodeSide() const
 {
 	return EAddPinNodeButtonLocation::INPUT;
+}
+
+
+FText UCONodeComponentSkeletalMesh::GetAddPinButtonText() const
+{
+	return LOCTEXT("ComponentSkeletalMeshNode_AddPinButton", "Add Override/Overlay Material pin");
+}
+
+
+FText UCONodeComponentSkeletalMesh::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("ComponentSkeletalMeshNode_AddPinButton_Tooltip", "Add new Material pin that allows you to override or overlay one Material Slot of the resulting component mesh. ");
 }
 
 

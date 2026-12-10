@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,10 +39,12 @@ public:
 	* rely on a evaluated config being provided, etc.
 	* @param	InFormatString		- Format string to attempt to resolve. Leave blank if just the format args should be populated.
 	* @param	InParams			- A list of parameters to use as source data for the resolve step. Normally comes from the UMovieGraphPipeline instance,
-	*								- but takes (mostly) POD here to allow using this function outside of the render runtime.
+	*								- but takes (mostly) POD here to allow using this function outside of the render runtime. Settings are pulled from
+	*								- the evaluated config's branch named by RenderDataIdentifier.RootBranchName, or from Globals if no branch is specified.
 	* @param	OutMergedFormatArgs - The set of KVP for both filename formats and file metadata that is generated as a result of this. Provided in case you
 	* 								- needed to do your own string resolving with the final dataset.
-	* @return						- The resolved file path string. Returns an empty string if InFormatString is blank.
+	* @return						- The resolved file path string. Returns an empty string if InFormatString is blank, or if the specified branch
+	*								- does not exist in the evaluated config (in which case an error is raised).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	static UE_API FString ResolveFilenameFormatArguments(const FString& InFormatString, const FMovieGraphFilenameResolveParams& InParams, FMovieGraphResolveArgs& OutMergedFormatArgs);
@@ -56,10 +59,18 @@ public:
 	/**
 	 * If the version number is explicitly specified on the Output Setting node, returns that. Otherwise searches the
 	 * output directory for the highest version that already exists (and increments it by one if bGetNextVersion is
-	 * true). Returns -1 if the version could not be resolved.
+	 * true). Returns -1 if the version could not be resolved (including if InParams specifies a branch that does not exist in the evaluated config).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	static UE_API int32 ResolveVersionNumber(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion = true);
+
+	/**
+	 * Returns the highest ResolveVersionNumber result across all branches of InParams.EvaluatedConfig, leaving the caller's parameters unchanged.
+	 * With automatic versioning and no existing version, returns -1 for the current version or 0 for the next version.
+	 * Returns -1 for a missing or empty evaluated config. Callers are responsible for applying any minimum or fallback version.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	static UE_API int32 ResolveVersionNumberForAllBranches(FMovieGraphFilenameResolveParams InParams, const bool bGetNextVersion = true);
 
 	/**
 	* Retrieves the cached version number calculated for the current shot, which depends on where the version token was used in the File Name Output

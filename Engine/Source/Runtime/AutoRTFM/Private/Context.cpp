@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
@@ -23,19 +24,21 @@
 namespace AutoRTFM
 {
 
-FContext* FContext::Instance = nullptr;
+std::atomic<FContext*> FContext::Instance = nullptr;
 
 FContext* FContext::Create()
 {
-	AUTORTFM_ENSURE(Instance == nullptr);
 	void* Memory = FAllocator::Allocate(sizeof(FContext), alignof(FContext));
-	Instance = new (Memory) FContext();
+	FContext* Old = nullptr;
+	FContext* const New = new (Memory) FContext();
+	const bool bInstanceWasNull = Instance.compare_exchange_strong(Old, New, std::memory_order_release, std::memory_order_relaxed);
+	AUTORTFM_ENSURE(bInstanceWasNull);
 	return Instance;
 }
 
 void FContext::Destroy()
 {
-	if (FContext* Context = Instance)
+	if (FContext* const Context = Instance)
 	{
 		// Null instance before deleting the context, as freeing the context may
 		// attempt to use the context.
@@ -338,19 +341,17 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 	switch (Status)
 	{
 		[[unlikely]] case EContextStatus::Unwinding:
-			return ETransactionResult::RejectedTransactDuringUnwind;
+			AUTORTFM_FATAL("Cannot start a transaction while unwinding from an aborted transaction");
 		[[unlikely]] case EContextStatus::Committing:
-			return ETransactionResult::RejectedTransactDuringCommit;
+			AUTORTFM_FATAL("Cannot start a transaction while committing another transaction");
 		[[unlikely]] case EContextStatus::Aborting:
-			return ETransactionResult::RejectedTransactDuringAbort;
+			AUTORTFM_FATAL("Cannot start a transaction while aborting another transaction");
 		[[unlikely]] case EContextStatus::Retrying:
-			return ETransactionResult::RejectedTransactDuringRetry;
+			AUTORTFM_FATAL("Cannot start a transaction while retrying another transaction");
 		[[unlikely]] case EContextStatus::Completing:
-			return ETransactionResult::RejectedTransactDuringCompletion;
+			AUTORTFM_FATAL("Cannot start a transaction while completing another transaction");
 
-		case EContextStatus::Idle:
-		case EContextStatus::OnTrack:
-		case EContextStatus::InStaticLocalInitializer:
+		default:
 			break;
 	}
 

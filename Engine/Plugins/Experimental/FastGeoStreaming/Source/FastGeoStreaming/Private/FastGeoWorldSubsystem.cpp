@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoContainer.h"
@@ -104,7 +105,7 @@ namespace FastGeo
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			GShowFastGeo = (Args.Num() != 1) || (Args[0] != TEXT("0"));
-			for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 			{
 				UFastGeoContainer* FastGeo = *It;
 				if (FastGeo->GetWorld())
@@ -158,7 +159,7 @@ UFastGeoWorldSubsystem::UFastGeoWorldSubsystem()
 
 	auto UpdatePrimitivesColor = []()
 	{
-		for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UFastGeoContainer* FastGeo = *It;
 			UWorld* World = FastGeo->GetWorld();
@@ -417,7 +418,7 @@ void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextCreated()
 	FastGeo::FAtomicBoolGuard GuardWaitingForCompletion(bWaitingForCompletion, true);
 	TGuardValue<bool> GuardIsReregistering(bIsReregistering, true);
 	UWorld* World = GetWorld();
-	for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		UFastGeoContainer* FastGeo = *It;
 		if ((FastGeo->GetWorld() == World) && FastGeo->IsRegistered())
@@ -465,7 +466,7 @@ void UFastGeoWorldSubsystem::OnPreRecreateScene(UWorld* World)
 		// All callers of RecreateScene() are preceded by FGlobalComponentReregisterContext,
 		// which unregisters all containers (resetting their AsyncContext). Validate this assumption.
 #if DO_CHECK
-		for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			ensureMsgf((*It)->GetWorld() != World || !(*It)->AsyncContext.IsInitialized(), TEXT("Container %s still has initialized AsyncContext in OnPreRecreateScene"), *GetNameSafe(*It));
 		}
@@ -583,7 +584,7 @@ void UFastGeoWorldSubsystem::WaitForAllPendingWorkCompletion()
 	UWorld* World = GetWorld();
 	while (true)
 	{
-		for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UFastGeoContainer* FastGeo = *It;
 			if (FastGeo->GetWorld() == World)

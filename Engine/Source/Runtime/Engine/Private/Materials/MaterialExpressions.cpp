@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MaterialExpressions.cpp - Material expressions implementation.
 =============================================================================*/
 
+#include "Algo/Count.h"
 #include "Field/FieldSystemTypes.h"
 #include "Misc/MessageDialog.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -41,7 +43,12 @@
 #include "Engine/Texture2DArray.h"
 #include "Engine/TextureCubeArray.h"
 #include "Engine/VolumeTexture.h"
+#include "Engine/TextureRenderTarget2DArray.h"
+#include "Engine/TextureRenderTargetCube.h"
+#include "Engine/TextureRenderTargetVolume.h"
 #include "Engine/SubsurfaceProfile.h"
+#include "AssetRegistry/AssetData.h"
+#include "Engine/ToonProfile.h"
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -111,6 +118,7 @@
 #include "Materials/MaterialExpressionDotProduct.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionExternalCodeBase.h"
+#include "Materials/MaterialExpressionPrimitiveData.h"
 #include "Materials/MaterialExpressionCloudLayer.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionEyeAdaptation.h"
@@ -540,6 +548,8 @@ extern ENGINE_API void GetMaterialValueTypeDescriptions(const EMaterialValueType
 		OutDescriptions.Add(LOCTEXT("ShadingModel", "Shading Model"));
 	if (MaterialValueType & MCT_Substrate)
 		OutDescriptions.Add(LOCTEXT("Substrate", "Substrate Material"));
+	if (MaterialValueType & MCT_ToonProfileId)
+		OutDescriptions.Add(LOCTEXT("ToonProfileId", "Toon Profile Id"));
 	if (MaterialValueType & MCT_TextureCollection)
 		OutDescriptions.Add(LOCTEXT("TextureCollection", "Texture Collection"));
 	if (MaterialValueType & MCT_Unknown)
@@ -1137,6 +1147,10 @@ FName UMaterialExpression::GetInputPinSubCategory(int32 PinIndex)
 		{
 			PinSubCategory = UMaterialGraphSchema::PSC_Bool;
 		}
+		else if (PropertyClass == FNameProperty::StaticClass())
+		{
+			PinSubCategory = UMaterialGraphSchema::PSC_Name;
+		}
 		else if (PropertyClass == FStructProperty::StaticClass())
 		{
 			UScriptStruct* Struct = CastField<FStructProperty>(Property)->Struct;
@@ -1287,6 +1301,11 @@ void UMaterialExpression::PinDefaultValueChanged(int32 PinIndex, const FString& 
 			bool Value = FCString::ToBool(*PropertyValue);
 			FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property);
 			BoolProperty->SetPropertyValue_InContainer(this, Value);
+		}
+		else if (PropertyClass == FNameProperty::StaticClass())
+		{
+			FNameProperty* NameProperty = CastField<FNameProperty>(Property);
+			NameProperty->SetPropertyValue_InContainer(this, FName(*PropertyValue));
 		}
 		else if (PropertyClass == FStructProperty::StaticClass())
 		{
@@ -1450,6 +1469,11 @@ FString UMaterialExpression::GetInputPinDefaultValue(int32 PinIndex)
 			bool Value = BoolProperty->GetPropertyValue_InContainer(this);
 			PropertyValue = (Value ? TEXT("true") : TEXT("false"));
 		}
+		else if (PropertyClass == FNameProperty::StaticClass())
+		{
+			FNameProperty* NameProperty = CastField<FNameProperty>(Property);
+			PropertyValue = NameProperty->GetPropertyValue_InContainer(this).ToString();
+		}
 		else if (PropertyClass == FStructProperty::StaticClass())
 		{
 			UScriptStruct* Struct = ((FStructProperty*)Property)->Struct;
@@ -1554,6 +1578,13 @@ TArray<FProperty*> UMaterialExpression::GetPropertyInputs() const
 				)
 			{
 				bCreateInput = true;
+			}
+			else if (PropertyClass == FNameProperty::StaticClass())
+			{
+				if (Property->HasMetaData(TEXT("GetOptions")))
+				{
+					bCreateInput = true;
+				}
 			}
 			else if (PropertyClass == FStructProperty::StaticClass())
 			{
@@ -1711,10 +1742,13 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialExpression, Desc) && !IsA(UMaterialExpressionComment::StaticClass()))
 		{
+			// Match the Material Editor, which shows the bubble whenever a note is typed and hides it when cleared.
+			bCommentBubbleVisible = !Desc.IsEmpty();
 			if (GraphNode)
 			{
 				GraphNode->Modify();
 				GraphNode->NodeComment = Desc;
+				GraphNode->bCommentBubbleVisible = bCommentBubbleVisible;
 			}
 			// Don't need to update preview after changing description
 			bNeedToUpdatePreview = false;
@@ -2545,6 +2579,11 @@ FText UMaterialExpressionTextureBase::GetPreviewOverlayText() const
 	{
 		return FText();
 	}
+}
+
+bool UMaterialExpressionTextureBase::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return true;
 }
 
 void UMaterialExpressionTextureBase::AutoSetSampleType()
@@ -3827,11 +3866,6 @@ void UMaterialExpressionRuntimeVirtualTextureReplace::GetCaption(TArray<FString>
 
 #if WITH_EDITOR
 
-int32 UMaterialExpressionRuntimeVirtualTextureCustomData::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	return Compiler->VirtualTextureCustomData();
-}
-
 void UMaterialExpressionRuntimeVirtualTextureCustomData::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("RuntimeVirtualTextureCustomData"));
@@ -4408,6 +4442,20 @@ void UMaterialExpressionTextureSampleParameter2D::SetDefaultTexture()
 	Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"), nullptr, LOAD_None, nullptr);
 }
 
+bool UMaterialExpressionTextureSampleParameter2D::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	// There are potentially other UTexture derived class that we don't have knowledge of that we need to keep in the filter (i.e. UMediaTexture)
+	// So we can't simply filter all non-UTexture2D classes here, instead we are going to remove those that we know should never pass the test
+	return
+		!AssetData.IsInstanceOf(UTexture2DArray::StaticClass()) &&
+		!AssetData.IsInstanceOf(UTextureCube::StaticClass()) &&
+		!AssetData.IsInstanceOf(UTextureCubeArray::StaticClass()) &&
+		!AssetData.IsInstanceOf(UVolumeTexture::StaticClass())  &&
+		!AssetData.IsInstanceOf(UTextureRenderTarget2DArray::StaticClass()) &&
+		!AssetData.IsInstanceOf(UTextureRenderTargetCube::StaticClass()) &&
+		!AssetData.IsInstanceOf(UTextureRenderTargetVolume::StaticClass());
+}
+
 bool UMaterialExpressionTextureSampleParameter::MatchesSearchQuery( const TCHAR* SearchQuery )
 {
 	if( ParameterName.ToString().Contains(SearchQuery) )
@@ -4489,6 +4537,11 @@ void UMaterialExpressionTextureSampleParameterCube::SetDefaultTexture()
 {
 	Texture = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/EngineResources/DefaultTextureCube.DefaultTextureCube"), nullptr, LOAD_None, nullptr);
 }
+
+bool UMaterialExpressionTextureSampleParameterCube::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return AssetData.IsInstanceOf(UTextureCube::StaticClass()) || AssetData.IsInstanceOf(UTextureRenderTargetCube::StaticClass());
+}
 #endif // WITH_EDITOR
 
 //
@@ -4529,6 +4582,11 @@ bool UMaterialExpressionTextureSampleParameter2DArray::TextureIsValid(UTexture* 
 	}
 
 	return true;
+}
+
+bool UMaterialExpressionTextureSampleParameter2DArray::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return AssetData.IsInstanceOf(UTexture2DArray::StaticClass()) || AssetData.IsInstanceOf(UTextureRenderTarget2DArray::StaticClass());
 }
 #endif // WITH_EDITOR
 
@@ -4582,6 +4640,11 @@ bool UMaterialExpressionTextureSampleParameterCubeArray::TextureIsValid(UTexture
 	}
 
 	return true;
+}
+
+bool UMaterialExpressionTextureSampleParameterCubeArray::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return AssetData.IsInstanceOf(UTextureCubeArray::StaticClass());
 }
 #endif // WITH_EDITOR
 
@@ -4648,6 +4711,11 @@ bool UMaterialExpressionTextureSampleParameterVolume::TextureIsValid(UTexture* I
 void UMaterialExpressionTextureSampleParameterVolume::SetDefaultTexture()
 {
 	Texture = LoadObject<UVolumeTexture>(nullptr, TEXT("/Engine/EngineResources/DefaultVolumeTexture.DefaultVolumeTexture"), nullptr, LOAD_None, nullptr);
+}
+
+bool UMaterialExpressionTextureSampleParameterVolume::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return AssetData.IsInstanceOf(UVolumeTexture::StaticClass()) || AssetData.IsInstanceOf(UTextureRenderTargetVolume::StaticClass());
 }
 #endif // WITH_EDITOR
 
@@ -6461,7 +6529,10 @@ int32 UMaterialExpressionGetMaterialAttributes::Compile(class FMaterialCompiler*
 	}
 	else if (OutputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX)
 	{
-		checkf(OutputIndex <= AttributeGetTypes.Num(), TEXT("Requested non-existent pin."));
+		if (OutputIndex > AttributeGetTypes.Num())
+		{
+			return Compiler->Errorf(TEXT("Requested non-existent pin."));
+		}
 		Result = MaterialAttributes.CompileWithDefault(Compiler, AttributeGetTypes[OutputIndex-1]);
 	}
 
@@ -6484,9 +6555,8 @@ EMaterialValueType UMaterialExpressionGetMaterialAttributes::GetOutputValueType(
 	EMaterialValueType OutputType = Super::GetOutputValueType(OutputIndex);
 
 	// Override the type if it's a ShadingModel type
-	if (OutputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX) // "0th" place is the mandatory MaterialAttribute itself, skip it
+	if (OutputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX && ensure(OutputIndex < AttributeGetTypes.Num() + 1)) // "0th" place is the mandatory MaterialAttribute itself, skip it
 	{
-		ensure(OutputIndex < AttributeGetTypes.Num() + 1);
 		EMaterialValueType PinType = FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex - 1]);
 		if (PinType == MCT_ShadingModel)
 		{
@@ -6505,7 +6575,12 @@ bool UMaterialExpressionGetMaterialAttributes::IsResultSubstrateMaterial(int32 O
 {	
 	if (MaterialAttributes.Expression)
 	{
-		EMaterialValueType OutputType = IsResultMaterialAttributes(OutputIndex) ? MCT_MaterialAttributes : FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex - 1]);
+		const bool bIsMaterialAttributes = IsResultMaterialAttributes(OutputIndex);
+		if (!bIsMaterialAttributes && !AttributeGetTypes.IsValidIndex(OutputIndex - 1))
+		{
+			return false;
+		}
+		EMaterialValueType OutputType = bIsMaterialAttributes ? MCT_MaterialAttributes : FMaterialAttributeDefinitionMap::GetValueType(AttributeGetTypes[OutputIndex - 1]);
 		switch (OutputType)
 		{
 			case MCT_Substrate: return true;
@@ -6539,87 +6614,275 @@ FSubstrateOperator* UMaterialExpressionGetMaterialAttributes::SubstrateGenerateM
 void UMaterialExpressionGetMaterialAttributes::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	// Backup attribute array so we can re-connect pins
-	PreEditAttributeGetTypes.Empty();
-	for (const FGuid& AttributeID : AttributeGetTypes)
-	{
-		PreEditAttributeGetTypes.Add(AttributeID);
-	};
+	PreEditAttributeGetTypes = AttributeGetTypes;
 
 	Super::PreEditChange(PropertyAboutToChange);
 }
 
-void UMaterialExpressionGetMaterialAttributes::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+// Visits the inputs reading from the outputs of Expression, with the object owning each input
+static void ForEachInputConnectedTo(UMaterialExpression* Expression, TFunctionRef<void(UObject&, FExpressionInput&)> Visit)
 {
-	if (PropertyChangedEvent.MemberProperty && GraphNode)
+	TConstArrayView<TObjectPtr<UMaterialExpression>> OwnerExpressions;
+	if (Expression->Material)
 	{
-		if (PreEditAttributeGetTypes.Num() < AttributeGetTypes.Num())
+		OwnerExpressions = Expression->Material->GetExpressions();
+	}
+	else if (Expression->Function)
+	{
+		OwnerExpressions = Expression->Function->GetExpressions();
+	}
+
+	for (UMaterialExpression* OwnerExpression : OwnerExpressions)
+	{
+		// Expressions whose class was removed can be null
+		if (!OwnerExpression)
 		{
-			// Attribute type added so default out type
-			AttributeGetTypes.Last() = FMaterialAttributeDefinitionMap::GetDefaultID();
+			continue;
+		}
 
-			// Attempt to find a valid attribute that's not already listed
-			const TArray<FGuid>& OrderedVisibleAttributes = FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList();
-			for (const FGuid& AttributeID : OrderedVisibleAttributes)
-			{
-				if (PreEditAttributeGetTypes.Find(AttributeID) == INDEX_NONE)
-				{
-					 AttributeGetTypes.Last() = AttributeID;
-					 break;
-				}
-			}
-		
-			// Copy final defaults to new output
-			FString AttributeName = FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeGetTypes.Last(), Material).ToString();
-			Outputs.Add(FExpressionOutput(*AttributeName, 0, 0, 0, 0, 0));
-
-			GraphNode->ReconstructNode();
-		}	 
-		else if (PreEditAttributeGetTypes.Num() > AttributeGetTypes.Num())
+		for (FExpressionInputIterator It{ OwnerExpression }; It; ++It)
 		{
-			if (AttributeGetTypes.Num() == 0)
+			if (It->Expression == Expression)
 			{
-				// All attribute types removed
-				while (Outputs.Num() > 1)
-				{
-					Outputs.Pop();
-					GraphNode->RemovePinAt(Outputs.Num(), EGPD_Output);
-				}
+				Visit(*OwnerExpression, *It.Input);
 			}
-			else
+		}
+	}
+
+	if (Expression->Material)
+	{
+		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
+		{
+			FExpressionInput* Input = Expression->Material->GetExpressionInputForProperty(static_cast<EMaterialProperty>(PropertyIndex));
+			if (Input && Input->Expression == Expression)
 			{
-				// Attribute type removed
-				int32 RemovedInputIndex = INDEX_NONE;
-
-				for (int32 Attribute = 0; Attribute < AttributeGetTypes.Num(); ++Attribute)
-				{
-					// A mismatched attribute type means a middle pin was removed
-					if (AttributeGetTypes[Attribute] != PreEditAttributeGetTypes[Attribute])
-					{
-						RemovedInputIndex = Attribute + 1;
-						Outputs.RemoveAt(RemovedInputIndex);
-						break;
-					}
-				};
-
-				if (RemovedInputIndex == INDEX_NONE)
-				{
-					Outputs.Pop();
-					RemovedInputIndex = Outputs.Num();
-				}
-
-				GraphNode->RemovePinAt(RemovedInputIndex, EGPD_Output);
+				Visit(*Expression->Material, *Input);
 			}
+		}
+	}
+}
+
+/**
+ * Matches the pins of a node built from an attribute list across an edit of that list, by attribute rather than by position.
+ * Pin 0 is the node's fixed pin and pin i + 1 belongs to attribute i. Pins without a match are INDEX_NONE.
+ * EditedAttributeIndex is the element changed from the details panel, or INDEX_NONE, e.g. when a script sets the whole list.
+ */
+template <typename AttributeType>
+static void MatchAttributePins(const TArray<AttributeType>& Attributes, const TArray<AttributeType>& PreEditAttributes, int32 EditedAttributeIndex, TArray<int32>& OutNewToOldPin, TArray<int32>& OutOldToNewPin)
+{
+	OutNewToOldPin.Init(INDEX_NONE, Attributes.Num() + 1);
+	OutOldToNewPin.Init(INDEX_NONE, PreEditAttributes.Num() + 1);
+	OutNewToOldPin[0] = 0;
+	OutOldToNewPin[0] = 0;
+	for (int32 Attribute = 0; Attribute < Attributes.Num(); ++Attribute)
+	{
+		for (int32 PreEditAttribute = 0; PreEditAttribute < PreEditAttributes.Num(); ++PreEditAttribute)
+		{
+			if (OutOldToNewPin[PreEditAttribute + 1] == INDEX_NONE && PreEditAttributes[PreEditAttribute] == Attributes[Attribute])
+			{
+				OutNewToOldPin[Attribute + 1] = PreEditAttribute + 1;
+				OutOldToNewPin[PreEditAttribute + 1] = Attribute + 1;
+				break;
+			}
+		}
+	}
+
+	// An attribute changed from the details panel keeps its pin and connections
+	const int32 EditedPinIndex = EditedAttributeIndex + 1;
+	if (Attributes.Num() == PreEditAttributes.Num() && Attributes.IsValidIndex(EditedAttributeIndex) &&
+		OutNewToOldPin[EditedPinIndex] == INDEX_NONE && OutOldToNewPin[EditedPinIndex] == INDEX_NONE)
+	{
+		OutNewToOldPin[EditedPinIndex] = EditedPinIndex;
+		OutOldToNewPin[EditedPinIndex] = EditedPinIndex;
+	}
+}
+
+/**
+ * Removes the repeated attributes an edit added, keeping the first ones. Older versions allowed repeats, so an attribute
+ * can stay listed as many times as it was before the edit.
+ */
+template <typename AttributeType>
+static void RemoveAddedRepeatedAttributes(UMaterialExpression* Expression, TArray<AttributeType>& Attributes, const TArray<AttributeType>& PreEditAttributes)
+{
+	const int32 NumAttributes = Attributes.Num();
+	TMap<AttributeType, int32> NumKept;
+	for (int32 Index = 0; Index < Attributes.Num(); )
+	{
+		const AttributeType& Attribute = Attributes[Index];
+		const int32 NumAllowed = FMath::Max(1, (int32)Algo::Count(PreEditAttributes, Attribute));
+		int32& NumKeptForAttribute = NumKept.FindOrAdd(Attribute);
+		if (NumKeptForAttribute == NumAllowed)
+		{
+			Attributes.RemoveAt(Index);
+			continue;
+		}
+		++NumKeptForAttribute;
+		++Index;
+	}
+
+	if (Attributes.Num() != NumAttributes)
+	{
+		UE_LOGF(LogMaterial, Warning, "%ls: removed %d repeated attributes, which can't be added.", *Expression->GetPathName(), NumAttributes - Attributes.Num());
+	}
+}
+
+// Reorders Items to match the new pins, where item i belongs to pin i + FirstPinIndex. Items of new pins are default constructed.
+template <typename ItemType>
+static void RemapPinItems(TArray<ItemType>& Items, const TArray<int32>& NewToOldPin, int32 FirstPinIndex)
+{
+	TArray<ItemType> NewItems;
+	NewItems.SetNum(NewToOldPin.Num() - FirstPinIndex);
+	for (int32 Index = 0; Index < NewItems.Num(); ++Index)
+	{
+		const int32 OldPinIndex = NewToOldPin[Index + FirstPinIndex];
+		if (OldPinIndex != INDEX_NONE && Items.IsValidIndex(OldPinIndex - FirstPinIndex))
+		{
+			NewItems[Index] = MoveTemp(Items[OldPinIndex - FirstPinIndex]);
+		}
+	}
+	Items = MoveTemp(NewItems);
+}
+
+// Moves inputs reading the outputs of Expression to the new output of the same attribute, or disconnects them if it was removed. Changed inputs are recorded for undo.
+static void RemapInputsReadingOutputs(UMaterialExpression* Expression, const TArray<int32>& OldToNewPin)
+{
+	// Skip the scan over the whole material when every existing output kept its position, e.g. when attributes were only appended
+	bool bAnyOutputMoved = false;
+	for (int32 OldPinIndex = 0; OldPinIndex < OldToNewPin.Num(); ++OldPinIndex)
+	{
+		if (OldToNewPin[OldPinIndex] != OldPinIndex)
+		{
+			bAnyOutputMoved = true;
+			break;
+		}
+	}
+
+	if (!bAnyOutputMoved)
+	{
+		return;
+	}
+
+	ForEachInputConnectedTo(Expression, [&OldToNewPin](UObject& Owner, FExpressionInput& Input)
+	{
+		const int32 NewPinIndex = OldToNewPin.IsValidIndex(Input.OutputIndex) ? OldToNewPin[Input.OutputIndex] : INDEX_NONE;
+		if (NewPinIndex == Input.OutputIndex)
+		{
+			return;
+		}
+
+		Owner.Modify();
+		if (NewPinIndex == INDEX_NONE)
+		{
+			Input.Expression = nullptr;
 		}
 		else
 		{
-			// Type changed, update pin names
-			for (int i = 1; i < Outputs.Num(); ++i)
-			{
-				Outputs[i].OutputName = *FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeGetTypes[i-1], Material).ToString();
-			}
-
-			GraphNode->ReconstructNode();
+			Input.OutputIndex = NewPinIndex;
 		}
+	});
+}
+
+// Removes the graph pins of removed attributes and points the others at their new position, so that ReconstructNode carries their links over
+static void RemapGraphPins(UEdGraphNode* GraphNode, const TArray<int32>& OldToNewPin, EEdGraphPinDirection PinDirection)
+{
+	GraphNode->Modify();
+
+	// Pins are looked up by position, so collect them all before removing any
+	TArray<UEdGraphPin*> OldGraphPins;
+	for (int32 OldPinIndex = 0; OldPinIndex < OldToNewPin.Num(); ++OldPinIndex)
+	{
+		OldGraphPins.Add(GraphNode->GetPinWithDirectionAt(OldPinIndex, PinDirection));
+	}
+
+	for (int32 OldPinIndex = 0; OldPinIndex < OldGraphPins.Num(); ++OldPinIndex)
+	{
+		if (UEdGraphPin* GraphPin = OldGraphPins[OldPinIndex])
+		{
+			if (OldToNewPin[OldPinIndex] == INDEX_NONE)
+			{
+				GraphPin->BreakAllPinLinks();
+				GraphNode->RemovePin(GraphPin);
+			}
+			else
+			{
+				GraphPin->SourceIndex = OldToNewPin[OldPinIndex];
+			}
+		}
+	}
+}
+
+static void SetPinName(FExpressionInput& Pin, FName Name)
+{
+	Pin.InputName = Name;
+}
+
+static void SetPinName(FExpressionOutput& Pin, FName Name)
+{
+	Pin.OutputName = Name;
+}
+
+/**
+ * Updates Pins after AttributeTypes was edited, so that it holds the material attributes pin followed by one pin per attribute type.
+ * Pins follow their attribute type, so connections stay on the same attribute when scripts add, remove or reorder several types at once.
+ */
+template <typename ExpressionPinType>
+static void SyncMaterialAttributePins(UMaterialExpression* Expression, TArray<FGuid>& AttributeTypes, const TArray<FGuid>& PreEditAttributeTypes, int32 EditedAttributeIndex, TArray<ExpressionPinType>& Pins, EEdGraphPinDirection PinDirection)
+{
+	// Entries added from the details panel are default initialized, so give them a default type. Keep types set by scripts.
+	for (FGuid& AttributeID : AttributeTypes)
+	{
+		if (!AttributeID.IsValid())
+		{
+			AttributeID = FMaterialAttributeDefinitionMap::GetDefaultID();
+
+			// Attempt to find a valid attribute that's not already listed
+			for (const FGuid& VisibleAttributeID : FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList())
+			{
+				if (!PreEditAttributeTypes.Contains(VisibleAttributeID) && !AttributeTypes.Contains(VisibleAttributeID))
+				{
+					AttributeID = VisibleAttributeID;
+					break;
+				}
+			}
+		}
+	}
+
+	RemoveAddedRepeatedAttributes(Expression, AttributeTypes, PreEditAttributeTypes);
+
+	// Nothing to update when the edit left the attribute list as it was
+	if (AttributeTypes == PreEditAttributeTypes && Pins.Num() == AttributeTypes.Num() + 1)
+	{
+		return;
+	}
+
+	TArray<int32> NewToOldPin;
+	TArray<int32> OldToNewPin;
+	MatchAttributePins(AttributeTypes, PreEditAttributeTypes, EditedAttributeIndex, NewToOldPin, OldToNewPin);
+
+	RemapPinItems(Pins, NewToOldPin, 0);
+	for (int32 PinIndex = 1; PinIndex < Pins.Num(); ++PinIndex)
+	{
+		SetPinName(Pins[PinIndex], FName(*FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeTypes[PinIndex - 1], Expression->Material).ToString()));
+	}
+
+	if (PinDirection == EGPD_Output)
+	{
+		RemapInputsReadingOutputs(Expression, OldToNewPin);
+	}
+
+	if (UEdGraphNode* GraphNode = Expression->GraphNode)
+	{
+		RemapGraphPins(GraphNode, OldToNewPin, PinDirection);
+		GraphNode->ReconstructNode();
+	}
+}
+
+void UMaterialExpressionGetMaterialAttributes::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialExpressionGetMaterialAttributes, AttributeGetTypes))
+	{
+		const int32 EditedAttributeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
+		SyncMaterialAttributePins(this, AttributeGetTypes, PreEditAttributeGetTypes, EditedAttributeIndex, Outputs, EGPD_Output);
 	}
 
 	Super::PostEditChangeProperty( PropertyChangedEvent );
@@ -6629,8 +6892,16 @@ void UMaterialExpressionGetMaterialAttributes::PostLoad()
 {
 	Super::PostLoad();
 
-	// Verify serialized attributes
-	check(Outputs.Num() == AttributeGetTypes.Num() + 1);
+	// Repair serialized attributes: assets can be saved with the output pins out of sync with the attribute list
+	if (Outputs.Num() != AttributeGetTypes.Num() + 1)
+	{
+		UE_LOGF(LogMaterial, Warning, "%ls: output pins (%d) did not match the attribute list (%d) and were rebuilt; check connections to this node.", *GetPathName(), Outputs.Num(), AttributeGetTypes.Num());
+		Outputs.SetNum(AttributeGetTypes.Num() + 1);
+		if (Outputs[0].OutputName.IsNone())
+		{
+			Outputs[0] = FExpressionOutput(TEXT("MaterialAttributes"), 0, 0, 0, 0, 0);
+		}
+	}
 
 	// Make sure all outputs have up to date display names
 	for (int i = 1; i < Outputs.Num(); ++i)
@@ -6918,88 +7189,38 @@ void UMaterialExpressionSetMaterialAttributes::GetExpressionToolTip(TArray<FStri
 void UMaterialExpressionSetMaterialAttributes::PreEditChange(FProperty* PropertyAboutToChange)
 {
 	// Backup attribute array so we can re-connect pins
-	PreEditAttributeSetTypes.Empty();
-	for (const FGuid& AttributeID : AttributeSetTypes)
-	{
-		PreEditAttributeSetTypes.Add(AttributeID);
-	};
+	PreEditAttributeSetTypes = AttributeSetTypes;
 
 	Super::PreEditChange(PropertyAboutToChange);
 }
 
 void UMaterialExpressionSetMaterialAttributes::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (PropertyChangedEvent.MemberProperty && GraphNode)
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialExpressionSetMaterialAttributes, AttributeSetTypes))
 	{
-		if (PreEditAttributeSetTypes.Num() < AttributeSetTypes.Num())
-		{
-			// Attribute type added so default out type
-			AttributeSetTypes.Last() = FMaterialAttributeDefinitionMap::GetDefaultID();
-
-			// Attempt to find a valid attribute that's not already listed
-			const TArray<FGuid>& OrderedVisibleAttributes = FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList();
-			for (const FGuid& AttributeID : OrderedVisibleAttributes)
-			{
-				if (PreEditAttributeSetTypes.Find(AttributeID) == INDEX_NONE)
-				{
-					 AttributeSetTypes.Last() = AttributeID;
-					 break;
-				}
-			}
-		
-			// Copy final defaults to new input
-			Inputs.Add(FExpressionInput());
-			Inputs.Last().InputName = FName(*FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeSetTypes.Last(), Material).ToString());
-			GraphNode->ReconstructNode();
-		}	 
-		else if (PreEditAttributeSetTypes.Num() > AttributeSetTypes.Num())
-		{
-			if (AttributeSetTypes.Num() == 0)
-			{
-				// All attribute types removed
-				while (Inputs.Num() > 1)
-				{
-					Inputs.Pop();
-					GraphNode->RemovePinAt(Inputs.Num(), EGPD_Input);
-				}
-			}
-			else
-			{
-				// Attribute type removed
-				int32 RemovedInputIndex = INDEX_NONE;
-
-				for (int32 Attribute = 0; Attribute < AttributeSetTypes.Num(); ++Attribute)
-				{
-					// A mismatched attribute type means a middle pin was removed
-					if (AttributeSetTypes[Attribute] != PreEditAttributeSetTypes[Attribute])
-					{
-						RemovedInputIndex = Attribute + 1;
-						Inputs.RemoveAt(RemovedInputIndex);
-						break;
-					}
-				};
-
-				if (RemovedInputIndex == INDEX_NONE)
-				{
-					Inputs.Pop();
-					RemovedInputIndex = Inputs.Num();
-				}
-
-				GraphNode->RemovePinAt(RemovedInputIndex, EGPD_Input);
-			}
-		}
-		else
-		{
-			// Type changed, update pin names
-			for (int i = 1; i < Inputs.Num(); ++i)
-			{
-				Inputs[i].InputName = FName(*FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeSetTypes[i - 1], Material).ToString());
-			}
-			GraphNode->ReconstructNode();
-		}
+		const int32 EditedAttributeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
+		SyncMaterialAttributePins(this, AttributeSetTypes, PreEditAttributeSetTypes, EditedAttributeIndex, Inputs, EGPD_Input);
 	}
 
 	Super::PostEditChangeProperty( PropertyChangedEvent );
+}
+
+void UMaterialExpressionSetMaterialAttributes::PostLoad()
+{
+	Super::PostLoad();
+
+	// Repair serialized attributes: assets can be saved with the input pins out of sync with the attribute list, and consumers index Inputs[PinIndex + 1]
+	if (Inputs.Num() != AttributeSetTypes.Num() + 1)
+	{
+		UE_LOGF(LogMaterial, Warning, "%ls: input pins (%d) did not match the attribute list (%d) and were rebuilt; check connections to this node.", *GetPathName(), Inputs.Num(), AttributeSetTypes.Num());
+		Inputs.SetNum(AttributeSetTypes.Num() + 1);
+	}
+
+	// Make sure all inputs have up to date display names
+	for (int32 i = 1; i < Inputs.Num(); ++i)
+	{
+		Inputs[i].InputName = FName(*FMaterialAttributeDefinitionMap::GetDisplayNameForMaterial(AttributeSetTypes[i - 1], Material).ToString());
+	}
 }
 
 int32 UMaterialExpressionSetMaterialAttributes::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -7306,8 +7527,9 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 			{
 				if (BlendCallers[0]->MaterialFunction)
 				{
-					BlendCallers[0]->FunctionInputs[0].Input.Connect(0, LayerCallers[0]);
-					BlendCallers[0]->FunctionInputs[1].Input.Connect(0, LayerCallers[1]);
+					FBlendCallerMAInputs Slots = ResolveBlendCallerMAInputs(BlendCallers[0]);
+					if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, LayerCallers[0]); }
+					if (Slots.Top) { Slots.Top->Input.Connect(0, LayerCallers[1]); }
 				}
 
 				for (int32 LayerIndex = 2; LayerIndex < NumActiveLayerCallers; ++LayerIndex)
@@ -7318,8 +7540,9 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 						UMaterialExpressionMaterialFunctionCall* BlendInput = BlendCallers[LayerIndex - 2];
 						BlendInput = BlendInput->MaterialFunction ? BlendInput : ToRawPtr(LayerCallers[LayerIndex - 1]);
 
-						BlendCallers[LayerIndex - 1]->FunctionInputs[0].Input.Connect(0, BlendInput);
-						BlendCallers[LayerIndex - 1]->FunctionInputs[1].Input.Connect(0, LayerCallers[LayerIndex]);
+						FBlendCallerMAInputs Slots = ResolveBlendCallerMAInputs(BlendCallers[LayerIndex - 1]);
+						if (Slots.Bottom) { Slots.Bottom->Input.Connect(0, BlendInput); }
+						if (Slots.Top) { Slots.Top->Input.Connect(0, LayerCallers[LayerIndex]); }
 					}
 				}
 			}
@@ -7362,7 +7585,69 @@ void UMaterialExpressionMaterialAttributeLayers::LogError(FMaterialCompiler* Com
 	}
 }
 
+UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs UMaterialExpressionMaterialAttributeLayers::ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend)
+{
+	FBlendCallerMAInputs Result;
+	if (!Blend)
+	{
+		return Result;
+	}
+
+	// Pass 1: explicit BlendInputRelevance tags.
+	for (FFunctionExpressionInput& Input : Blend->FunctionInputs)
+	{
+		if (!Input.ExpressionInput || Input.ExpressionInput->InputType != FunctionInput_MaterialAttributes)
+		{
+			continue;
+		}
+		EBlendInputRelevance const Rel = Input.ExpressionInput->BlendInputRelevance;
+		if (!Result.Bottom && Rel == EBlendInputRelevance::Bottom)
+		{
+			Result.Bottom = &Input;
+		}
+		else if (!Result.Top && Rel == EBlendInputRelevance::Top)
+		{
+			Result.Top = &Input;
+		}
+	}
+
+	if (Result.Bottom && Result.Top)
+	{
+		return Result;
+	}
+
+	// Pass 2: positional fallback over MA-typed inputs with General relevance.
+	for (FFunctionExpressionInput& Input : Blend->FunctionInputs)
+	{
+		if (!Input.ExpressionInput || Input.ExpressionInput->InputType != FunctionInput_MaterialAttributes)
+		{
+			continue;
+		}
+		EBlendInputRelevance const Rel = Input.ExpressionInput->BlendInputRelevance;
+		if (Rel == EBlendInputRelevance::Bottom || Rel == EBlendInputRelevance::Top)
+		{
+			continue;
+		}
+		if (!Result.Bottom)
+		{
+			Result.Bottom = &Input;
+		}
+		else if (!Result.Top)
+		{
+			Result.Top = &Input;
+			return Result;
+		}
+	}
+
+	return Result;
+}
+
 bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors)
+{
+	return ValidateLayerConfiguration(ParamLayers ? *ParamLayers : DefaultLayers, Compiler, bReportErrors);
+}
+
+bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const
 {
 #define COMPILER_OR_LOG_ERROR(Format, ...)				\
 	if (bReportErrors)									\
@@ -7370,9 +7655,9 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMat
 		LogError(Compiler, Format, ##__VA_ARGS__);		\
 	}
 
-	const TArray<UMaterialFunctionInterface*>& Layers = GetLayers();
-	const TArray<UMaterialFunctionInterface*>& Blends = GetBlends();
-	const TArray<bool>& LayerStates = GetLayerStates();
+	const TArray<UMaterialFunctionInterface*>& Layers = InLayers.Layers;
+	const TArray<UMaterialFunctionInterface*>& Blends = InLayers.Blends;
+	const TArray<bool>& LayerStates = InLayers.EditorOnly.LayerStates;
 
 	bool bIsValid = true;
 	const int32 NumLayers = Layers.Num();
@@ -7591,7 +7876,7 @@ int32 UMaterialExpressionMaterialAttributeLayers::Compile(FMaterialCompiler* Com
 		else
 		{
 			// Error on unknown mismatch
-			Result = Compiler->Errorf(TEXT("Unknown error occured on validated layers."));
+			Result = Compiler->Errorf(TEXT("Unknown error occurred on validated layers."));
 		}
 	}
 	else
@@ -8387,7 +8672,7 @@ const TCHAR* GetChannelMaskParameterName(TEnumAsByte<EChannelMaskParameterColor:
 	case EChannelMaskParameterColor::Alpha:
 		Output = TEXT("Alpha"); break;
 	default:
-		checkf(false, TEXT("Invalid MaskChannel %d"), InMaskChannel); break;
+		checkf(false, TEXT("Invalid MaskChannel %d"), EnumToUnderlyingType(InMaskChannel)); break;
 	}
 
 	return Output;
@@ -8641,6 +8926,31 @@ EMaterialValueType UMaterialExpressionStaticSwitchParameter::GetOutputValueType(
 	return GetCompositeOutput(OutputIndex);
 }
 
+// Helper: Legacy materials may have a static switch with MaterialAttributes on one branch and a
+// non-MaterialAttributes value (e.g. scalar constant) on the other. The UI now prevents creating
+// such connections, but they can still exist in serialized data. The non-material attributes is 
+// evaluated to a MA instance with that value set to each attribute blindly, causing some attributes 
+// to mistakenly be considered connected, which leads to invalid shader layouts.
+// Instead, when we detect this mismatch, compile the default expression for all attributes, except BaseColor,
+// to mantain functionality for existing materials with this issue.
+static int32 CompileStaticSwitchBranch(FExpressionInput& ActiveInput, UMaterialExpression* SwitchExpression, int32 OutputIndex, FMaterialCompiler* Compiler)
+{
+	const FExpressionInput TracedActive = ActiveInput.GetTracedInput();
+	const bool bIsResultMaterialAttributes = SwitchExpression->IsResultMaterialAttributes(OutputIndex);
+	if (bIsResultMaterialAttributes && TracedActive.IsConnected())
+	{
+		const bool bIsTracedNotMA = !TracedActive.Expression->IsResultMaterialAttributes(TracedActive.OutputIndex);
+		const FGuid MaterialAttribute = Compiler->GetMaterialAttribute();
+		const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
+
+		if (bIsTracedNotMA && MaterialAttribute.IsValid() && Property != EMaterialProperty::MP_BaseColor)
+		{
+			return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MaterialAttribute);
+		}
+	}
+	return ActiveInput.Compile(Compiler);
+}
+
 FExpressionInput* UMaterialExpressionStaticSwitchParameter::GetEffectiveInput(class FMaterialCompiler* Compiler)
 {
 	bool bSucceeded;
@@ -8679,11 +8989,11 @@ int32 UMaterialExpressionStaticSwitchParameter::Compile(class FMaterialCompiler*
 		{
 			if (DefaultValue)
 			{
-				return A.Compile(Compiler);
+				return CompileStaticSwitchBranch(A, this, OutputIndex, Compiler);
 			}
 			else
 			{
-				return B.Compile(Compiler);
+				return CompileStaticSwitchBranch(B, this, OutputIndex, Compiler);
 			}
 		}
 	}
@@ -8691,7 +9001,7 @@ int32 UMaterialExpressionStaticSwitchParameter::Compile(class FMaterialCompiler*
 	FExpressionInput* EffectiveInput = GetEffectiveInput(Compiler);
 	if (EffectiveInput)
 	{
-		return EffectiveInput->Compile(Compiler);			
+		return CompileStaticSwitchBranch(*EffectiveInput, this, OutputIndex, Compiler);
 	}
 	return INDEX_NONE;
 }
@@ -8736,6 +9046,24 @@ void UMaterialExpressionStaticSwitchParameter::GatherSubstrateMaterialInfo(FSubs
 	}
 }
 
+/**
+ * Helper function for substrate topology traversal for expressions that need translator specific logic.
+ * Dispatches to the caller-supplied member functions depending on whether we are using the legacy or new translator.
+ */
+template<typename T>
+static FExpressionInput* GetEffectiveInputForSubstrateTopology(T& InExpression,	FSubstrateTranslatorDataInterface& InSubstrateTranslatorData, FExpressionInput* (T::*InLegacyFn)(FMaterialCompiler*), FExpressionInput* (T::*InNewFn)(MIR::FEmitter&))
+{
+	if (FMaterialCompiler* Compiler = InSubstrateTranslatorData.GetCompilerLegacy())
+	{
+		return (InExpression.*InLegacyFn)(Compiler);
+	}
+	else if (MIR::FEmitter* Emitter = InSubstrateTranslatorData.GetCompilerNew())
+	{
+		return (InExpression.*InNewFn)(*Emitter);
+	}
+	return nullptr;
+}
+
 FSubstrateOperator* UMaterialExpressionStaticSwitchParameter::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
 	if (DynamicBranch)
@@ -8744,22 +9072,12 @@ FSubstrateOperator* UMaterialExpressionStaticSwitchParameter::SubstrateGenerateM
 		return nullptr;
 	}
 
-	FExpressionInput* EffectiveInput = nullptr;
-	if (SubstrateTranslatorData.GetCompilerLegacy())
+	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
-		EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
+		return nullptr;
 	}
-	else
-	{
-		check(false);	// SUBSTRATE_TODO: Not implmenented. We need to do a selection of A or B based on static select evaluation.
-		EffectiveInput = &A;
-	}
-
-	if (EffectiveInput && EffectiveInput->Expression)
-	{
-		return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
-	}
-	return nullptr;
+	return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
 }
 #endif // WITH_EDITOR
 
@@ -8910,7 +9228,8 @@ int32 UMaterialExpressionStaticSwitch::Compile(class FMaterialCompiler* Compiler
 		}
 	}
 
-	return bValue ? A.Compile(Compiler) : B.Compile(Compiler);
+	FExpressionInput& ActiveInput = bValue ? A : B;
+	return CompileStaticSwitchBranch(ActiveInput, this, OutputIndex, Compiler);
 }
 
 void UMaterialExpressionStaticSwitch::GetCaption(TArray<FString>& OutCaptions) const
@@ -8985,22 +9304,12 @@ void UMaterialExpressionStaticSwitch::GatherSubstrateMaterialInfo(FSubstrateMate
 
 FSubstrateOperator* UMaterialExpressionStaticSwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput* EffectiveInput = nullptr;
-	if (SubstrateTranslatorData.GetCompilerLegacy())
+	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
-		EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
+		return nullptr;
 	}
-	else
-	{
-		check(false);	// SUBSTRATE_TODO: Not implmenented. We need to do a selection of A or B based on static select evaluation.
-		EffectiveInput = &A;
-	}
-
-	if (EffectiveInput && EffectiveInput->Expression)
-	{
-		return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
-	}
-	return nullptr;
+	return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
 }
 #endif
 
@@ -9171,29 +9480,12 @@ void UMaterialExpressionQualitySwitch::GatherSubstrateMaterialInfo(FSubstrateMat
 
 FSubstrateOperator* UMaterialExpressionQualitySwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput DefaultTraced = Default.GetTracedInput();
-	if (!DefaultTraced.Expression)
+	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
-		SubstrateTranslatorData.Errorf(TEXT("Quality switch missing default input"));
 		return nullptr;
 	}
-
-	FExpressionInput* EffectiveInput = nullptr;
-	if (SubstrateTranslatorData.GetCompilerLegacy())
-	{
-		EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
-	}
-	else
-	{
-		check(false);	// SUBSTRATE_TODO: Not implmenented. We need to do a selection of A or B based on static select evaluation.
-		EffectiveInput = &Default;
-	}
-
-	if (EffectiveInput && EffectiveInput->Expression)
-	{
-		return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
-	}
-	return nullptr;
+	return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
 }
 #endif // WITH_EDITOR
 
@@ -9219,9 +9511,8 @@ ERHIFeatureLevel::Type UMaterialExpressionFeatureLevelSwitch::GetFeatureLevelToC
 
 int32 UMaterialExpressionFeatureLevelSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	const FStaticShaderPlatform ShaderPlatform = Compiler->GetShaderPlatform();
-	ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(ShaderPlatform, Compiler->GetFeatureLevel());
-	if (GetMaterialSimulateMobileForLowQuality(ShaderPlatform) &&
+	ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel());
+	if (GetMaterialSimulateMobileForLowQuality() &&
 		(Compiler->GetQualityLevel() == EMaterialQualityLevel::Low) &&
 		(FeatureLevelToCompile > ERHIFeatureLevel::ES3_1))
 	{
@@ -9853,7 +10144,7 @@ ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToComp
 	}
 	else
 	{
-		if (GetMaterialSimulateMobileForLowQuality(ShaderPlatform) &&
+		if (GetMaterialSimulateMobileForLowQuality() &&
 			(MaterialQualityLevel == EMaterialQualityLevel::Low) &&
 			(FeatureLevel > ERHIFeatureLevel::ES3_1))
 		{
@@ -9963,29 +10254,12 @@ void UMaterialExpressionShadingPathSwitch::GatherSubstrateMaterialInfo(FSubstrat
 
 FSubstrateOperator* UMaterialExpressionShadingPathSwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput DefaultTraced = Default.GetTracedInput();
-	if (!DefaultTraced.Expression)
+	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
-		SubstrateTranslatorData.Errorf(TEXT("Shading path switch missing default input"));
 		return nullptr;
 	}
-
-	FExpressionInput* EffectiveInput = nullptr;
-	if (SubstrateTranslatorData.GetCompilerLegacy())
-	{
-		EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
-	}
-	else
-	{
-		check(false);	// SUBSTRATE_TODO: Not implmenented. We need to do a selection of A or B based on static select evaluation.
-		EffectiveInput = &Default;
-	}
-
-	if (EffectiveInput && EffectiveInput->Expression)
-	{
-		return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
-	}
-	return nullptr;
+	return EffectiveInput->Expression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, EffectiveInput->OutputIndex);
 }
 #endif // WITH_EDITOR
 
@@ -10029,10 +10303,37 @@ UMaterialExpressionVertexColor::UMaterialExpressionVertexColor(const FObjectInit
 	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 1, 0, 0));
 	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 1, 0));
 	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 0, 1));
+
+	bShowOutputNameOnPin = true;
+
+	ApplyChannelNames();
 #endif
 }
 
 #if WITH_EDITOR
+void UMaterialExpressionVertexColor::ApplyChannelNames()
+{
+	Outputs[1].OutputName = !ChannelNames.R.IsEmpty() ? FName(*ChannelNames.R.ToString()) : NAME_None;
+	Outputs[2].OutputName = !ChannelNames.G.IsEmpty() ? FName(*ChannelNames.G.ToString()) : NAME_None;
+	Outputs[3].OutputName = !ChannelNames.B.IsEmpty() ? FName(*ChannelNames.B.ToString()) : NAME_None;
+	Outputs[4].OutputName = !ChannelNames.A.IsEmpty() ? FName(*ChannelNames.A.ToString()) : NAME_None;
+}
+
+void UMaterialExpressionVertexColor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(UMaterialExpressionVertexColor, ChannelNames))
+	{
+		ApplyChannelNames();
+
+		if (GraphNode)
+		{
+			GraphNode->ReconstructNode();
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
 int32 UMaterialExpressionVertexColor::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	return Compiler->VertexColor();
@@ -10137,6 +10438,26 @@ void UMaterialExpressionParticleRadius::GetCaption(TArray<FString>& OutCaptions)
 }
 #endif // WITH_EDITOR
 
+static constexpr int32 DynamicParameterNameCount = 4;
+
+static FString GetDefaultDynamicParameterName(int32 Index)
+{
+	return FString::Printf(TEXT("Param%d"), Index + 1);
+}
+
+// ParamNames is editfixedsize, but that only binds the details panel: scripts and property access can still resize it.
+static void NormalizeDynamicParameterNames(TArray<FString>& ParamNames)
+{
+	ParamNames.SetNum(DynamicParameterNameCount);
+	for (int32 Index = 0; Index < DynamicParameterNameCount; ++Index)
+	{
+		if (ParamNames[Index].IsEmpty())
+		{
+			ParamNames[Index] = GetDefaultDynamicParameterName(Index);
+		}
+	}
+}
+
 UMaterialExpressionDynamicParameter::UMaterialExpressionDynamicParameter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -10145,10 +10466,7 @@ UMaterialExpressionDynamicParameter::UMaterialExpressionDynamicParameter(const F
 	bHidePreviewWindow = true;
 #endif // WITH_EDITORONLY_DATA
 
-	ParamNames.Add(TEXT("Param1"));
-	ParamNames.Add(TEXT("Param2"));
-	ParamNames.Add(TEXT("Param3"));
-	ParamNames.Add(TEXT("Param4"));
+	NormalizeDynamicParameterNames(ParamNames);
 
 #if WITH_EDITORONLY_DATA
 	Outputs.Reset();
@@ -10169,10 +10487,12 @@ int32 UMaterialExpressionDynamicParameter::Compile( FMaterialCompiler* Compiler,
 
 TArray<FExpressionOutput>& UMaterialExpressionDynamicParameter::GetOutputs()
 {
-	Outputs[0].OutputName = *(ParamNames[0]);
-	Outputs[1].OutputName = *(ParamNames[1]);
-	Outputs[2].OutputName = *(ParamNames[2]);
-	Outputs[3].OutputName = *(ParamNames[3]);
+	// Python attribute writes can resize ParamNames without a PostEditChangeProperty, so don't assume it was normalized.
+	for (int32 Index = 0; Index < DynamicParameterNameCount; ++Index)
+	{
+		const bool bHasName = ParamNames.IsValidIndex(Index) && !ParamNames[Index].IsEmpty();
+		Outputs[Index].OutputName = bHasName ? FName(*ParamNames[Index]) : FName(*GetDefaultDynamicParameterName(Index));
+	}
 	return Outputs;
 }
 
@@ -10206,6 +10526,11 @@ void UMaterialExpressionDynamicParameter::PostEditChangeProperty(FPropertyChange
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, ParamNames))
 	{
+		NormalizeDynamicParameterNames(ParamNames);
+
+		// Output names are only refreshed by GetOutputs, and lookups by name (e.g. MaterialEditingLibrary) read Outputs directly.
+		GetOutputs();
+
 		if (GraphNode)
 		{
 			GraphNode->ReconstructNode();
@@ -10218,6 +10543,8 @@ void UMaterialExpressionDynamicParameter::PostEditChangeProperty(FPropertyChange
 void UMaterialExpressionDynamicParameter::PostLoad()
 {
 	Super::PostLoad();
+
+	NormalizeDynamicParameterNames(ParamNames);
 
 	if (GetLinkerUEVersion() < VER_UE4_DYNAMIC_PARAMETER_DEFAULT_VALUE)
 	{
@@ -10244,10 +10571,8 @@ bool UMaterialExpressionDynamicParameter::CopyDynamicParameterProperties(const U
 {
 	if (FromParam && (FromParam != this) && ParameterIndex == FromParam->ParameterIndex)
 	{
-		for (int32 NameIndex = 0; NameIndex < 4; NameIndex++)
-		{
-			ParamNames[NameIndex] = FromParam->ParamNames[NameIndex];
-		}
+		ParamNames = FromParam->ParamNames;
+		NormalizeDynamicParameterNames(ParamNames);
 		DefaultValue = FromParam->DefaultValue;
 		return true;
 	}
@@ -10360,6 +10685,50 @@ int32 UMaterialExpressionLightVector::Compile(class FMaterialCompiler* Compiler,
 void UMaterialExpressionLightVector::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Light Vector"));
+}
+#endif // WITH_EDITOR
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionPrimitiveData
+///////////////////////////////////////////////////////////////////////////////
+
+TArray<FString> UMaterialExpressionPrimitiveData::GetPrimitiveProperties() const
+{
+	TArray<FString> Options;
+	Options.Reserve(ExternalCodeIdentifiers.Num());
+	for (FName const& Identifier : ExternalCodeIdentifiers)
+	{
+		Options.Add(Identifier.ToString());
+	}
+	return Options;
+}
+
+#if WITH_EDITOR
+void UMaterialExpressionPrimitiveData::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Default to the first available identifier when none is set (e.g. freshly placed node).
+	// For loaded assets SelectedPrimitiveProperty is deserialized after this, so this only applies to new instances.
+	if (SelectedPrimitiveProperty.IsNone() && ExternalCodeIdentifiers.Num() > 0)
+	{
+		SelectedPrimitiveProperty = ExternalCodeIdentifiers[0];
+	}
+}
+
+int32 UMaterialExpressionPrimitiveData::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	const int32 IdentifierIndex = ExternalCodeIdentifiers.IndexOfByKey(SelectedPrimitiveProperty);
+	if (IdentifierIndex == INDEX_NONE)
+	{
+		return Compiler->Errorf(TEXT("PrimitiveData: identifier '%s' not found in BaseMaterialExpressions.ini"), *SelectedPrimitiveProperty.ToString());
+	}
+	return Super::Compile(Compiler, IdentifierIndex);
+}
+
+void UMaterialExpressionPrimitiveData::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(SelectedPrimitiveProperty.IsNone() ? TEXT("Primitive Data") : SelectedPrimitiveProperty.ToString());
 }
 #endif // WITH_EDITOR
 
@@ -11453,6 +11822,14 @@ void UMaterialExpressionComment::PostEditChangeProperty(FPropertyChangedEvent& P
 			CastChecked<UMaterialGraphNode_Comment>(GraphNode)->MoveMode = bGroupMode ? ECommentBoxMode::GroupMovement : ECommentBoxMode::NoGroupMovement;
 		}
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bLocked))
+	{
+		if (GraphNode)
+		{
+			GraphNode->Modify();
+			CastChecked<UMaterialGraphNode_Comment>(GraphNode)->bLocked = bLocked;
+		}
+	}
 
 	// Don't need to update preview after changing comments
 	bNeedToUpdatePreview = false;
@@ -11735,7 +12112,7 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd || PropertyChangedEvent.ChangeType == EPropertyChangeType::Duplicate)
 		{
-			uint32 AddedRerouteIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+			uint32 AddedRerouteIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			FCompositeReroute& AddedReroute = ReroutePins[AddedRerouteIndex];
 
 			AddedReroute.Expression = NewObject<UMaterialExpressionReroute>(GetOuter(), UMaterialExpressionReroute::StaticClass(), NAME_None, RF_Transactional);
@@ -11747,7 +12124,7 @@ void UMaterialExpressionPinBase::PostEditChangeProperty(FPropertyChangedEvent& P
 		}
 		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 		{
-			uint32 RemovedRerouteIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property->GetFName().ToString());
+			uint32 RemovedRerouteIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.Property);
 			UMaterialExpression* RemovedReroute = PreEditRereouteExpresions[RemovedRerouteIndex];
 
 			if (RemovedReroute)
@@ -12272,25 +12649,25 @@ void UMaterialExpressionWorldPosition::GetCaption(TArray<FString>& OutCaptions) 
 	{
 	case WPT_Default:
 		{
-			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "WorldPositonText", "Absolute World Position").ToString());
+			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "WorldPositionText", "Absolute World Position").ToString());
 			break;
 		}
 
 	case WPT_ExcludeAllShaderOffsets:
 		{
-			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "WorldPositonExcludingOffsetsText", "Absolute World Position (Excluding Material Offsets)").ToString());
+			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "WorldPositionExcludingOffsetsText", "Absolute World Position (Excluding Material Offsets)").ToString());
 			break;
 		}
 
 	case WPT_CameraRelative:
 		{
-			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "CamRelativeWorldPositonText", "Camera Relative World Position").ToString());
+			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "CamRelativeWorldPositionText", "Camera Relative World Position").ToString());
 			break;
 		}
 
 	case WPT_CameraRelativeNoOffsets:
 		{
-			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "CamRelativeWorldPositonExcludingOffsetsText", "Camera Relative World Position (Excluding Material Offsets)").ToString());
+			OutCaptions.Add(NSLOCTEXT("MaterialExpressions", "CamRelativeWorldPositionExcludingOffsetsText", "Camera Relative World Position (Excluding Material Offsets)").ToString());
 			break;
 		}
 
@@ -12763,7 +13140,8 @@ int32 UMaterialExpressionCustom::Compile(class FMaterialCompiler* Compiler, int3
 	// in the custom HLSL, rather than using the input pin value.  The fixup function has a parser that is aware of HLSL syntax, and able to tokenize out
 	// identifiers, and handle symbol sequences (such as Input.ID or Input.Fetch) that will be substituted into SceneTextureFetch calls.
 	TArray<int8> SceneTextureInfo;
-	UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo);
+	TArray<UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef> ScannedSceneTextureRefsUnused;
+	UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefsUnused);
 
 	for( int32 i=0;i<Inputs.Num();i++ )
 	{
@@ -12801,6 +13179,50 @@ int32 UMaterialExpressionCustom::Compile(class FMaterialCompiler* Compiler, int3
 				return InputCode;
 			}
 			CompiledInputs.Add( InputCode );
+		}
+	}
+
+	return Compiler->CustomExpression(this, OutputIndex, CompiledInputs);
+}
+
+int32 UMaterialExpressionCustom::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	TArray<int32> CompiledInputs;
+
+	TArray<int8> SceneTextureInfo;
+	TArray<UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef> ScannedSceneTextureRefsUnused;
+	UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefsUnused);
+
+	for (int32 i = 0; i < Inputs.Num(); i++)
+	{
+		if (Inputs[i].InputName.IsNone())
+		{
+			CompiledInputs.Add(INDEX_NONE);
+		}
+		else if (!Inputs[i].Input.GetTracedInput().Expression)
+		{
+			CompiledInputs.Add(Compiler->Constant(0.0f));
+		}
+		else
+		{
+			int32 InputCode;
+			if (SceneTextureInfo.Num() && SceneTextureInfo[i] == -1)
+			{
+				// See UMaterialExpressionCustom::Compile
+				FExpressionInput LocalInput = Inputs[i].Input;
+				LocalInput.OutputIndex = 3;
+				InputCode = LocalInput.Compile(Compiler);
+			}
+			else
+			{
+				InputCode = Inputs[i].Input.Compile(Compiler);
+			}
+
+			if (InputCode < 0)
+			{
+				return InputCode;
+			}
+			CompiledInputs.Add(InputCode);
 		}
 	}
 
@@ -13495,6 +13917,16 @@ void UMaterialFunctionInterface::PostEditChangeProperty(FPropertyChangedEvent& P
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
+bool UMaterialFunctionInterface::Modify(bool bAlwaysMarkDirty)
+{
+	// The expression collection lives on the editor-only data, so it must be recorded for undo along with the function.
+	if (EditorOnlyData)
+	{
+		EditorOnlyData->Modify(bAlwaysMarkDirty);
+	}
+	return Super::Modify(bAlwaysMarkDirty);
+}
+
 void UMaterialFunctionInterface::ForceRecompileForRendering(FMaterialUpdateContext& UpdateContext, UMaterial* InPreviewMaterial)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialFunctionInterface::ForceRecompileForRendering)
@@ -13503,7 +13935,7 @@ void UMaterialFunctionInterface::ForceRecompileForRendering(FMaterialUpdateConte
 	StateId = CookDeterminism::NewGuid(GetPathName(), CookDeterminism::ESeed::Compile);
 
 	// Go through all materials in memory and recompile them if they use this function
-	for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UMaterialInterface> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 	{
 		UMaterialInterface* CurrentMaterialInterface = *It;
 		if (CurrentMaterialInterface == InPreviewMaterial)
@@ -13615,6 +14047,17 @@ bool UMaterialFunctionInterface::OverrideNamedSparseVolumeTextureParameter(const
 	if (GetParameterOverrideValue(EMaterialParameterType::SparseVolumeTexture, ParameterInfo.GetName(), Meta))
 	{
 		OutValue = Meta.Value.SparseVolumeTexture;
+		return true;
+	}
+	return false;
+}
+
+bool UMaterialFunctionInterface::OverrideNamedToonProfileParameter(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue)
+{
+	FMaterialParameterMetadata Meta;
+	if (GetParameterOverrideValue(EMaterialParameterType::ToonProfile, ParameterInfo.GetName(), Meta))
+	{
+		OutValue = Meta.Value.ToonProfile;
 		return true;
 	}
 	return false;
@@ -13794,11 +14237,17 @@ void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator))
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator)
+		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGeneratorOverridden)
+		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, MaterialTranslatorProfile)
+		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bMaterialTranslatorProfileOverridden))
 	{
 		if (EditorMaterial)
 		{
 			EditorMaterial->bEnableNewHLSLGenerator = bEnableNewHLSLGenerator;
+			EditorMaterial->bEnableNewHLSLGeneratorOverridden = bEnableNewHLSLGeneratorOverridden;
+			EditorMaterial->bMaterialTranslatorProfileOverridden = bMaterialTranslatorProfileOverridden;
+			EditorMaterial->MaterialTranslatorProfile = MaterialTranslatorProfile;
 		}
 	}
 
@@ -13955,6 +14404,7 @@ void UMaterialFunction::PostLoad()
 	{
 		// Go over all expressions in the collection and invalidate the material if a null expression is found. Then
 		// remove the null expression from the array.
+		int32 NumDropped = 0;
 		for (int i = 0; i < EditorOnly->ExpressionCollection.Expressions.Num();)
 		{
 			UMaterialExpression* Expression = EditorOnly->ExpressionCollection.Expressions[i].Get();
@@ -13968,10 +14418,13 @@ void UMaterialFunction::PostLoad()
 			bAllExpressionsLoadedCorrectly = false;
 
 			EditorOnly->ExpressionCollection.Expressions.RemoveAt(i);
+			++NumDropped;
 		}
 
 		if (!bAllExpressionsLoadedCorrectly)
 		{
+			UE::MaterialInterface::Private::LogDroppedMaterialExpressions(this, NumDropped);
+
 			// Dirty this function by deterministically changing its StateId.
 			static FGuid NotAllExpressionsLoadedCorrectlyToken(TEXT("6B9D300E-ED9D-4E4A-A141-05DE059B5704"));
 			StateId.A ^= NotAllExpressionsLoadedCorrectlyToken.A;
@@ -14491,6 +14944,13 @@ bool UMaterialFunction::SetSparseVolumeTextureParameterValueEditorOnly(FName Par
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 };
 
+bool UMaterialFunction::SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue)
+{
+	FMaterialParameterMetadata Meta;
+	Meta.Value = InValue;
+	return SetParameterValueEditorOnly(ParameterName, Meta);
+};
+
 bool UMaterialFunction::SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage)
 {
 	FMaterialParameterMetadata Meta;
@@ -14516,12 +14976,7 @@ bool UMaterialFunction::SetStaticComponentMaskParameterValueEditorOnly(FName Par
 
 bool UMaterialFunction::IsUsingNewHLSLGenerator() const
 {
-	if (bEnableNewHLSLGenerator)
-	{
-		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-		return CVar->GetValueOnAnyThread();
-	}
-	return false;
+	return UE::MaterialInterface::Private::ShouldUseNewTranslator(bEnableNewHLSLGeneratorOverridden, bEnableNewHLSLGenerator);
 }
 
 #endif // WITH_EDITOR
@@ -14722,6 +15177,17 @@ void UMaterialFunctionInstance::UpdateParameterSet()
 						}
 					}
 				}
+				else if (const UMaterialExpressionSubstrateToonProfileParameter* ToonBSDFParameter = Cast<const UMaterialExpressionSubstrateToonProfileParameter>(FunctionExpression))
+				{
+					for (FToonProfileParameterValue& SubstrateToonBSDFParameterValue : ToonProfileParameterValues)
+					{
+						if (SubstrateToonBSDFParameterValue.ExpressionGUID == ToonBSDFParameter->ExpressionGUID)
+						{
+							SubstrateToonBSDFParameterValue.ParameterInfo.Name = ToonBSDFParameter->ParameterName;
+							break;
+						}
+					}
+				}
 				else if (const UMaterialExpressionFontSampleParameter* FontParameter = Cast<const UMaterialExpressionFontSampleParameter>(FunctionExpression))
 				{
 					for (FFontParameterValue& FontParameterValue : FontParameterValues)
@@ -14770,6 +15236,7 @@ void UMaterialFunctionInstance::OverrideMaterialInstanceParameterValues(UMateria
 	Instance->TextureCollectionParameterValues = TextureCollectionParameterValues;
 	Instance->RuntimeVirtualTextureParameterValues = RuntimeVirtualTextureParameterValues;
 	Instance->SparseVolumeTextureParameterValues = SparseVolumeTextureParameterValues;
+	Instance->ToonProfileParameterValues = ToonProfileParameterValues;
 	Instance->FontParameterValues = FontParameterValues;
 
 	// Static parameters
@@ -14888,6 +15355,14 @@ void UMaterialFunctionInstance::PostLoad()
 			Texture->ConditionalPostLoad();
 		}
 	}
+
+	for (const FToonProfileParameterValue& Param : ToonProfileParameterValues)
+	{
+		if (UToonProfile* ToonProfile = Param.ParameterValue)
+		{
+			ToonProfile->ConditionalPostLoad();
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -14991,6 +15466,7 @@ bool UMaterialFunctionInstance::GetParameterOverrideValue(EMaterialParameterType
 	case EMaterialParameterType::TextureCollection: bResult = GameThread_GetParameterValue(TextureCollectionParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::RuntimeVirtualTexture: bResult = GameThread_GetParameterValue(RuntimeVirtualTextureParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::SparseVolumeTexture: bResult = GameThread_GetParameterValue(SparseVolumeTextureParameterValues, ParameterInfo, OutResult); break;
+	case EMaterialParameterType::ToonProfile: bResult = GameThread_GetParameterValue(ToonProfileParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::Font: bResult = GameThread_GetParameterValue(FontParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::StaticSwitch: bResult = GameThread_GetParameterValue(StaticSwitchParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::ParameterCollection: bResult = GameThread_GetParameterValue(ParameterCollectionParameterValues, ParameterInfo, OutResult); break;
@@ -15662,6 +16138,7 @@ void FMaterialLayersFunctions::Validate(const FMaterialLayersFunctionsRuntimeDat
 
 UMaterialExpressionMaterialFunctionCall::UMaterialExpressionMaterialFunctionCall(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bShowUnusedPins(true)
 {
 #if WITH_EDITORONLY_DATA
 	bShowOutputNameOnPin = true;
@@ -18302,8 +18779,7 @@ void UMaterialExpressionNamedRerouteDeclaration::PostCopyNode(const TArray<UMate
 			auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
 			if (Usage && Usage->DeclarationGuid == OldGuid)
 			{
-				Usage->Declaration = this;
-				Usage->DeclarationGuid = VariableGuid;
+				Usage->SetDeclaration(this);
 			}
 		}
 
@@ -18384,6 +18860,12 @@ bool UMaterialExpressionNamedRerouteUsage::IsDeclarationValid() const
 {
 	// Deleted expressions are marked as pending kill (see FMaterialEditor::DeleteNodes)
 	return IsValid(Declaration);
+}
+
+void UMaterialExpressionNamedRerouteUsage::SetDeclaration(UMaterialExpressionNamedRerouteDeclaration* InDeclaration)
+{
+	Declaration = InDeclaration;
+	DeclarationGuid = InDeclaration->VariableGuid;
 }
 
 #if WITH_EDITOR
@@ -19041,6 +19523,13 @@ void UMaterialExpressionDistanceToNearestSurface::PostEditChangeProperty(FProper
 
 int32 UMaterialExpressionDistanceToNearestSurface::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	// The web fallback (UsesWebDistanceFieldFallback), before the inputs it ignores are compiled: an input error there must not
+	// fail the material
+	if (UsesWebDistanceFieldFallback(Compiler->GetShaderPlatform()))
+	{
+		return Compiler->Constant(WebDistanceFieldFallback::DistanceToNearestSurface);
+	}
+
 	int32 PositionArg = INDEX_NONE;
 
 	if (Position.GetTracedInput().Expression)
@@ -19091,6 +19580,13 @@ void UMaterialExpressionDistanceFieldGradient::PostEditChangeProperty(FPropertyC
 
 int32 UMaterialExpressionDistanceFieldGradient::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	// The web fallback (UsesWebDistanceFieldFallback), before the inputs it ignores are compiled: an input error there must not
+	// fail the material
+	if (UsesWebDistanceFieldFallback(Compiler->GetShaderPlatform()))
+	{
+		return Compiler->Constant3(WebDistanceFieldFallback::GradientX, WebDistanceFieldFallback::GradientY, WebDistanceFieldFallback::GradientZ);
+	}
+
 	int32 PositionArg = INDEX_NONE;
 
 	if (Position.GetTracedInput().Expression)
@@ -19140,6 +19636,13 @@ void UMaterialExpressionDistanceFieldApproxAO::PostEditChangeProperty(FPropertyC
 
 int32 UMaterialExpressionDistanceFieldApproxAO::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	// The web fallback (UsesWebDistanceFieldFallback), before the inputs it ignores are compiled: an input error there must not
+	// fail the material
+	if (UsesWebDistanceFieldFallback(Compiler->GetShaderPlatform()))
+	{
+		return Compiler->Constant(WebDistanceFieldFallback::ApproxAO);
+	}
+
 	int32 PositionArg = INDEX_NONE;
 
 	if (Position.GetTracedInput().Expression)
@@ -20992,7 +21495,7 @@ bool UMaterialExpressionCurveAtlasRowParameter::SetParameterValue(const FName& N
 		}
 		return true;
 	}
-	return false;
+	return Super::SetParameterValue(Name, Meta, Flags);
 }
 
 void UMaterialExpressionCurveAtlasRowParameter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -21292,7 +21795,7 @@ int32 UMaterialExpressionShadingModel::CompilePreview(class FMaterialCompiler* C
 
 void UMaterialExpressionShadingModel::GetCaption(TArray<FString>& OutCaptions) const
 {
-	const UEnum* ShadingModelEnum = FindObject<UEnum>(nullptr, TEXT("Engine.EMaterialShadingModel"));
+	UEnum const* ShadingModelEnum = StaticEnum<EMaterialShadingModel>();
 	check(ShadingModelEnum);
 
 	const FString ShadingModelDisplayName = ShadingModelEnum->GetDisplayNameTextByValue(ShadingModel).ToString();
@@ -21478,20 +21981,6 @@ UMaterialExpressionVolumetricAdvancedMaterialInput::UMaterialExpressionVolumetri
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionVolumetricAdvancedMaterialInput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (OutputIndex == 0)
-	{
-		return Compiler->ForceCast(Compiler->GetVolumeSampleConservativeDensity(), MCT_Float3);
-	}
-	else if (OutputIndex == 1)
-	{
-		return Compiler->GetVolumeSampleConservativeDensity();
-	}
-
-	return Compiler->Errorf(TEXT("Invalid input parameter"));
-}
-
 void UMaterialExpressionVolumetricAdvancedMaterialInput::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Volumetric Advanced Input"));
@@ -23310,7 +23799,8 @@ const FMaterialAggregateAttribute* UMaterialExpressionAggregate::GetAggregateAtt
 
 static bool IsAggregateAttributeEnabled(const UMaterial* Material, const UMaterialAggregate* Aggregate, int AttributeIndex, const TArray<FName>& UsedAttributeNames)
 {
-	if (Aggregate == MaterialAttributesAggregate::Get())
+	// Expressions in material functions have no material, and edits made without a graph node can reach here
+	if (Aggregate == MaterialAttributesAggregate::Get() && Material)
 	{
 		EMaterialProperty Property = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(AttributeIndex);
 		if (Property <= MP_CustomizedUVs7 && Property >= MP_CustomizedUVs0 + Material->NumCustomizedUVs)
@@ -23416,6 +23906,9 @@ void UMaterialExpressionAggregate::PreEditChange(FProperty* PropertyAboutToChang
 	PreEditData.Aggregate = GetAggregate();
 	PreEditData.AttributeNames = AttributeNames;
 	PreEditData.Entries = Entries;
+
+	// Records this node for undo, along with the expressions reading it that PostEditChangeProperty updates
+	Super::PreEditChange(PropertyAboutToChange);
 }
 
 static FName PickAvailableAttribute(const UMaterial* Material, const UMaterialAggregate* Aggregate, const TArray<FName>& AttributeNames)
@@ -23434,11 +23927,25 @@ static FName PickAvailableAttribute(const UMaterial* Material, const UMaterialAg
 }
 void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-    // Early-out if there’s no graph node or no property change to handle
-    if (!GraphNode || !PropertyChangedEvent.MemberProperty)
+    // Entries and outputs must stay in sync with AttributeNames even without a graph node, e.g. when a script edits a material that isn't open in the material editor
+    const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+    if (MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, Kind) &&
+        MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, UserAggregate) &&
+        MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionAggregate, AttributeNames))
     {
         Super::PostEditChangeProperty(PropertyChangedEvent);
         return;
+    }
+
+    // Assets saved after script edits made without a graph node can have entries and outputs out of sync
+    if (Entries.Num() != PreEditData.AttributeNames.Num() || Outputs.Num() != PreEditData.AttributeNames.Num() + 1)
+    {
+        Entries.SetNum(PreEditData.AttributeNames.Num());
+        Outputs.SetNum(PreEditData.AttributeNames.Num() + 1);
+        if (GraphNode)
+        {
+            GraphNode->ReconstructNode();
+        }
     }
 
     const UMaterialAggregate* Aggregate = GetAggregate();
@@ -23448,67 +23955,51 @@ void UMaterialExpressionAggregate::PostEditChangeProperty(FPropertyChangedEvent&
     {
         AttributeNames.Empty();
     }
-    
-    // Handle newly added attributes
-    if (AttributeNames.Num() > PreEditData.AttributeNames.Num())
+
+    // Entries added from the details panel are empty, so pick an attribute for them. Drop attributes the aggregate doesn't have, e.g. set by a script.
+    for (int32 i = 0; i < AttributeNames.Num(); )
     {
-        for (int32 i = 0; i < AttributeNames.Num(); )
+        if (AttributeNames[i] == NAME_None)
         {
-            if (AttributeNames[i] == NAME_None)
-            {
-                AttributeNames[i] = PickAvailableAttribute(Material, Aggregate, AttributeNames);
-                if (AttributeNames[i] == NAME_None)
-                {
-                    AttributeNames.RemoveAt(i);
-                    continue;
-                }
-                Entries.EmplaceAt(i);
-                Outputs.Emplace();
-            }
-            ++i;
+            AttributeNames[i] = PickAvailableAttribute(Material, Aggregate, AttributeNames);
         }
+        if (!Aggregate || Aggregate->FindAttributeIndexByName(AttributeNames[i]) == INDEX_NONE)
+        {
+            AttributeNames.RemoveAt(i);
+            continue;
+        }
+        ++i;
     }
-    // Handle removed attributes
-    else if (AttributeNames.Num() < PreEditData.AttributeNames.Num())
+    RemoveAddedRepeatedAttributes(this, AttributeNames, PreEditData.AttributeNames);
+
+    // Pins follow their attribute, so connections stay on the same attribute when scripts add, remove or reorder several attributes at once
+    if (PreEditData.Aggregate != Aggregate || AttributeNames != PreEditData.AttributeNames)
     {
-        int32 CurrIndex = 0, PrevIndex = 0;
+        const int32 EditedAttributeIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
+        TArray<int32> NewToOldPin;
+        TArray<int32> OldToNewPin;
+        MatchAttributePins(AttributeNames, PreEditData.AttributeNames, EditedAttributeIndex, NewToOldPin, OldToNewPin);
 
-        // Remove entries/pins for any attributes dropped from the list
-        for (; CurrIndex < AttributeNames.Num(); ++PrevIndex)
+        RemapPinItems(Entries, NewToOldPin, 1);
+        RemapPinItems(Outputs, NewToOldPin, 0);
+        RemapInputsReadingOutputs(this, OldToNewPin);
+
+        if (GraphNode)
         {
-            if (PrevIndex >= PreEditData.AttributeNames.Num() ||
-                AttributeNames[CurrIndex] != PreEditData.AttributeNames[PrevIndex])
-            {
-                Entries.RemoveAt(CurrIndex);
-
-                int PinIndex = CurrIndex + 1;
-                Outputs.RemoveAt(PinIndex);
-                GraphNode->RemovePinAt(PinIndex, EGPD_Input);
-                GraphNode->RemovePinAt(PinIndex, EGPD_Output);
-
-                continue;
-            }
-            ++CurrIndex;
-        }
-
-        // Clean up any leftover old entries beyond the new list size
-        for (; PrevIndex < PreEditData.AttributeNames.Num(); ++PrevIndex)
-        {
-            Entries.Pop();
-            Outputs.Pop();
-            GraphNode->RemovePinAt(Outputs.Num(), EGPD_Input);
-            GraphNode->RemovePinAt(Outputs.Num(), EGPD_Output);
+            RemapGraphPins(GraphNode, OldToNewPin, EGPD_Input);
+            RemapGraphPins(GraphNode, OldToNewPin, EGPD_Output);
+            GraphNode->ReconstructNode();
         }
     }
 
-    // Update each entry’s index to match the aggregate’s attribute ordering
-    for (int i = 0; i < AttributeNames.Num(); ++i)
+    // Update each entry’s index to match the aggregate’s attribute ordering. Without an aggregate, AttributeNames is empty.
+    if (Aggregate)
     {
-        Entries[i].AttributeIndex = Aggregate->FindAttributeIndexByName(AttributeNames[i]);
+        for (int i = 0; i < AttributeNames.Num(); ++i)
+        {
+            Entries[i].AttributeIndex = Aggregate->FindAttributeIndexByName(AttributeNames[i]);
+        }
     }
-
-    // Rebuild the node to reflect any pin/entry changes
-    GraphNode->ReconstructNode();
 
     Super::PostEditChangeProperty(PropertyChangedEvent);
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "UObject/Object.h"
@@ -26,7 +27,32 @@ namespace UE::MovieGraph
 	namespace Private
 	{
 		class FMovieGraphCVarManager;
+		class FMovieGraphRHIResourceSnapshotter;
 	}
+
+	/** Per-pass pixel data of one output frame; the type of FMovieGraphOutputMergerFrame::ImageOutputData. */
+	typedef TMap<FMovieGraphRenderDataIdentifier, TUniquePtr<FImagePixelData>> FMovieGraphImageOutputData;
+
+	/**
+	 * Fires once per completed output frame, immediately before any output node is given it.
+	 *
+	 * Listeners receive the frame's `ImageOutputData`. The map is const, so entries cannot be added,
+	 * removed or replaced, but the pixel data each entry points at may be mutated in place, and every
+	 * output node sees the result. Each entry's key identifies the branch and pass it came from. The
+	 * pipeline owns the map for the duration of the call only, so a listener must not retain it.
+	 *
+	 * Called on the game thread.
+	 *
+	 * Bound listeners fire in reverse bind order, per `TMulticastDelegate::Broadcast`: the most recently
+	 * bound listener runs first, so if two listeners overwrite the same layer, the one bound first wins.
+	 * This fires for every render in the process, so listeners should bind only for the duration of a
+	 * render they own.
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPreOutputImageData,
+		UMovieGraphPipeline* /*Pipeline*/, const FMovieGraphImageOutputData& /*ImageOutputData*/);
+
+	/** The delegate above. */
+	MOVIERENDERPIPELINECORE_API FOnPreOutputImageData& OnPreOutputImageData();
 }
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -36,6 +62,7 @@ class UMovieGraphPipeline : public UMoviePipelineBase
 
 public:
 	UE_API UMovieGraphPipeline();
+	UE_API virtual ~UMovieGraphPipeline() override;
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API void Initialize(UMoviePipelineExecutorJob* InJob, const FMovieGraphInitConfig& InitConfig);
@@ -95,6 +122,9 @@ public:
 
 	/** Prepares shot hierarchy and per-shot settings before the shot's first data source evaluation. */
 	UE_API void BeginShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
+
+	/** Rejects configurations incompatible with the data source and requests an orderly shutdown. */
+	UE_API bool ValidateDataSourceConfig(const UMovieGraphEvaluatedConfig* InConfig);
 
 	/** Initializes render resources that require the shot's data source to have evaluated at least once. */
 	UE_API void FinishShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot);
@@ -354,6 +384,25 @@ protected:
 	/** Responsible for managing cvars throughout the lifetime of the pipeline. */
 	TSharedPtr<UE::MovieGraph::Private::FMovieGraphCVarManager> CVarManager;
 
+private:
+	/** Owns callback state used to trigger best-effort RHI resource snapshots. */
+	TUniquePtr<UE::MovieGraph::Private::FMovieGraphRHIResourceSnapshotter> RHIResourceSnapshotter;
+
+	/** The path of the last successfully written RHI resource snapshot from the explicit per-frame debug capture. Written by a render command; only read on the game thread after rendering has been flushed. */
+	TSharedRef<FString, ESPMode::ThreadSafe> LastRHIResourceSnapshotPath = MakeShared<FString, ESPMode::ThreadSafe>();
+
+#if WITH_EDITOR
+	/** Whether Render Resource Viewer should open the last successful explicit RHI resource snapshot when the render finishes. */
+	bool bOpenRHIResourceSnapshotInRenderResourceViewer = false;
+#endif
+
+	/** Set once the data source has cached pre-job state, so an aborted Initialize() still restores it. */
+	bool bDataSourceCachedPreJob = false;
+
+	/** Set when the data source rejects the post-render graph. Output containers still drain with it, but post-render nodes must not run. */
+	bool bPostRenderNodesRejected = false;
+
+protected:
 	/**
 	* A custom timestep created by the Movie Graph Pipeline to allow the time step managers to set what the delta times for the frame should be.
 	*/
@@ -375,6 +424,19 @@ protected:
 	
 public:
 	static UE_API FString DefaultPreviewWidgetAsset;
+
+private:
+	/** Running maximum of the per-frame peak system memory used for the current shot. */
+	uint64 ShotPeakUsedSystemMemoryBytes = 0;
+
+	/** System memory percentage from the frame that produced ShotPeakUsedSystemMemory, so the reported percentage matches the peak. */
+	float ShotPeakUsedSystemMemoryPercent = 0.f;
+
+	/** Running maximum of the per-frame peak VRAM used for the current shot. */
+	uint64 ShotPeakUsedVideoMemoryBytes = 0;
+
+	/** VRAM percentage from the frame that produced ShotPeakUsedVideoMemory, so the reported percentage matches the peak. */
+	float ShotPeakUsedVideoMemoryPercent = 0.f;
 };
 
 #undef UE_API

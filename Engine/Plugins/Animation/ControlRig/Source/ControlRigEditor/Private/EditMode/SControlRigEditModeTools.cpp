@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditMode/SControlRigEditModeTools.h"
 
@@ -40,7 +41,6 @@
 #include "ScopedTransaction.h"
 #include "Transform/TransformConstraint.h"
 #include "EditMode/ControlRigEditModeToolkit.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
 #include "Models/RigSelectionViewModel.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigEditModeTools"
@@ -378,6 +378,11 @@ void SControlRigEditModeTools::OnOverrideOptionFinishedChange(const FPropertyCha
 					}
 				}
 				CRSection->UpdateOverrideAssetDelegates();
+
+				if(ControlRig->IsConstructionRequired())
+				{
+					ControlRig->ExecuteConstructionEvents();
+				}
 				CRSection->ReconstructChannelProxy();
 			}
 		}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/PackageMapClient.h"
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
@@ -2140,7 +2141,7 @@ void UPackageMapClient::AppendExportBunches(TArray<FOutBunch *>& OutgoingBunches
  *  - The passed-in Bunch argument can be invalidated (if a split occurs).
  *  - We are not setting bPartialInitial or bPartialFinal on the first/last bunches because this code is intended to be used before such flags get
  * set on the final bundles of outgoing bunches.
- * - returns true of the Orignal bunch was split, false if not.
+ * - returns true if the Original bunch was split, false if not.
  */
 bool SplitAndAppendCustomExportsBunch(TArray<FOutBunch*>& AdditionalRequiredBunches, FOutBunch*& OriginalBunch, int32 MaxBunchSizeInBits)
 {
@@ -2159,7 +2160,8 @@ bool SplitAndAppendCustomExportsBunch(TArray<FOutBunch*>& AdditionalRequiredBunc
 
 		while(BitsLeft > 0)
 		{
-			FOutBunch* PartialBunch = OriginalBunch->PackageMap ? new FOutBunch(OriginalBunch->PackageMap, MaxBunchSizeInBits) : new FOutBunch(OriginalBunch->Channel, false);
+			// We don't want to create reliable record overflow since this path may be hit from queuing channels.
+			FOutBunch* PartialBunch = new FOutBunch(MaxBunchSizeInBits);
 			int64 BitsThisBunch = FMath::Min<int64>(BitsLeft, MaxBunchSizeInBits);
 			PartialBunch->SerializeBits(Data, BitsThisBunch);
 			PartialBunch->bPartial = true;

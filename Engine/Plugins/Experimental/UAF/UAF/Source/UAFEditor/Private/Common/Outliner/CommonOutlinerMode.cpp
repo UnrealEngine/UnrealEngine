@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CommonOutlinerMode.h"
 
 #include "IWorkspaceEditor.h"
 #include "OutlinerAssetItem.h"
 #include "OutlinerEntryItem.h"
+#include "OutlinerAccessSpecifierItem.h"
 #include "ToolMenus.h"
 #include "UncookedOnlyUtils.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -12,19 +14,25 @@
 #include "Common/Outliner/OutlinerItemMenuContexts.h"
 
 #include "AnimNextRigVMAssetEditorData.h"
+#include "Editor.h"
 #include "FileHelpers.h"
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
 
 #include "AnimNextRigVMAsset.h"
+#include "FindInAnimNextRigVMAsset.h"
+#include "IAnimNextEditorModule.h"
 #include "UAFCompilationScope.h"
 #include "IWorkspaceEditorModule.h"
 #include "OutlinerCategoryItem.h"
 #include "OutlinerCommands.h"
 #include "ScopedTransaction.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "UAFEditorSearchScope.h"
 #include "OutlinerDragDropOps.h"
 #include "SCommonOutliner.h"
 #include "Variables/Outliner/VariablesOutlinerCategoryItem.h"
+#include "Variables/UAFVariableScope.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "FCommonOutlinerMode"
 
@@ -407,23 +415,31 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 
 	CommandList->MapAction(
 		FOutlinerCommands::Get().FindReferences,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::FindReferences, ESearchScope::Global),
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::FindReferences),
+		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences)
+	);
+
+	CommandList->MapAction(
+		FOutlinerCommands::Get().ReplaceReferencesInProject,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::ReplaceReferences, ESearchScope::Global),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::IsFindReferencesVisible, ESearchScope::Global)
 	);
 
 	CommandList->MapAction(
-		FOutlinerCommands::Get().FindReferencesInWorkspace,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::FindReferences, ESearchScope::Workspace),
+		FOutlinerCommands::Get().ReplaceReferencesInWorkspace,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::ReplaceReferences, ESearchScope::Workspace),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences),
 		FIsActionChecked(),
 	FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::IsFindReferencesVisible, ESearchScope::Workspace)
 	);
 
 	CommandList->MapAction(
-		FOutlinerCommands::Get().FindReferencesInAsset,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::FindReferences, ESearchScope::Asset),
+		FOutlinerCommands::Get().ReplaceReferencesInAsset,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::ReplaceReferences, ESearchScope::Asset),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::IsFindReferencesVisible, ESearchScope::Asset)
@@ -431,7 +447,7 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 
 	CommandList->MapAction(
 		FOutlinerCommands::Get().MakeEntryPublic,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection, EAnimNextExportAccessSpecifier::Public),
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetEntryExportScopesOnSelection, EUAFVariableScope::Internal),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport)
@@ -439,7 +455,7 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 
 	CommandList->MapAction(
 		FOutlinerCommands::Get().MakeEntryPrivate,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection, EAnimNextExportAccessSpecifier::Private),
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::SetEntryExportScopesOnSelection, EUAFVariableScope::Local),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanModifyEntryExport)
@@ -461,17 +477,26 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanCollapseEntries)
 	);
 
+	CommandList->MapAction(
+		FOutlinerCommands::Get().ExpandAllEntries,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::ExpandAllEntries)
+	);
+
+	CommandList->MapAction(
+		FOutlinerCommands::Get().CollapseAllEntries,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CollapseAllEntries)
+	);
+
+	CommandList->MapAction(
+		FOutlinerCommands::Get().CollapseEntriesExceptSelected,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CollapseEntriesExceptSelected),
+		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanCollapseEntriesExceptSelected)
+	);
+
 	RegisterToolMenus();
 }
 
-void FCommonOutlinerMode::OnItemClicked(FSceneOutlinerTreeItemPtr Item)
-{
-	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
-	HandleItemSelection(Selection);
-}
-
-void FCommonOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType,
-	const FSceneOutlinerItemSelection& Selection)
+void FCommonOutlinerMode::SetOutlinerSelection(const FSceneOutlinerItemSelection& Selection) const
 {
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 	{
@@ -479,6 +504,21 @@ void FCommonOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item,
 	}
 
 	HandleItemSelection(Selection);
+}
+
+void FCommonOutlinerMode::OnItemClicked(FSceneOutlinerTreeItemPtr Item)
+{
+	SetOutlinerSelection(SceneOutliner->GetSelection());
+}
+
+void FCommonOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType,
+	const FSceneOutlinerItemSelection& Selection)
+{
+	// Mouse clicks go through OnItemClicked; handling them here too would let a drag-start hijack the shared details view.
+	if (SelectionType != ESelectInfo::OnMouseClick)
+	{
+		SetOutlinerSelection(Selection);
+	}
 }
 
 FReply FCommonOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)
@@ -633,7 +673,7 @@ void FCommonOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 	ISceneOutlinerMode::OnItemDoubleClick(Item);
 }
 
-void FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier AnimNextExportAccessSpecifier) const
+void FCommonOutlinerMode::SetEntryExportScopesOnSelection(EUAFVariableScope InScope) const
 {
 	if (!SceneOutliner)
 	{
@@ -660,9 +700,15 @@ void FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection(EAnimNextExp
 
 		FScopedTransaction Transaction(LOCTEXT("SetAccessSpecifierSelectionTransaction", "Set Access Specifier on Selection"));
 
-		Selection.ForEachItem<FOutlinerEntryItem>([AnimNextExportAccessSpecifier](const FOutlinerEntryItem& SelectedItem)
+		Selection.ForEachItem<FOutlinerAccessSpecifierItem>([InScope](const FOutlinerAccessSpecifierItem& SelectedItem)
 		{
-			SelectedItem.SetAccessSpecifier(AnimNextExportAccessSpecifier);
+			// A Parameter is already public, and making it Internal would drop its node bindings.
+			if (InScope == EUAFVariableScope::Internal && UE::UAF::IsParameter(SelectedItem.GetExportScope()))
+			{
+				return;
+			}
+
+			SelectedItem.SetExportScope(InScope);
 		});
 	}
 }
@@ -673,9 +719,9 @@ bool FCommonOutlinerMode::CanModifyEntryExport() const
 	if (Selection.Num())
 	{
 		bool bCanModify = false;
-		Selection.ForEachItem<FOutlinerEntryItem>([&bCanModify](const FOutlinerEntryItem& EntryItem)
+		Selection.ForEachItem<FOutlinerAccessSpecifierItem>([&bCanModify](const FOutlinerAccessSpecifierItem& EntryItem)
 		{
-			bCanModify |= EntryItem.CanSetAccessSpecifier();
+			bCanModify |= EntryItem.CanSetExportScope();
 		});
 
 		return bCanModify;
@@ -733,7 +779,7 @@ bool FCommonOutlinerMode::CanCollapseEntries() const
 		{
 			if (const TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
 			{
-				if ((ItemPtr->IsA<FOutlinerCategoryItem>() || ItemPtr->IsA<FOutlinerAssetItem>()) 
+				if ((ItemPtr->IsA<FOutlinerCategoryItem>() || ItemPtr->IsA<FOutlinerAssetItem>())
 					&& SceneOutliner->IsItemExpanded(ItemPtr))
 				{
 					return true;
@@ -741,10 +787,94 @@ bool FCommonOutlinerMode::CanCollapseEntries() const
 			}
 		}
 	}
-	
+
 	return false;
 }
-	
+
+void FCommonOutlinerMode::ExpandAllEntries() const
+{
+	if (SceneOutliner)
+	{
+		SceneOutliner->ExpandAll();
+	}
+}
+
+void FCommonOutlinerMode::CollapseAllEntries() const
+{
+	if (SceneOutliner)
+	{
+		SceneOutliner->CollapseAll();
+	}
+}
+
+void FCommonOutlinerMode::CollapseEntriesExceptSelected() const
+{
+	if (SceneOutliner == nullptr)
+	{
+		return;
+	}
+
+	TSet<FSceneOutlinerTreeItemPtr> SelectedSet;
+	TSet<FSceneOutlinerTreeItemPtr> ItemPathsToRoots;
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	for (const TWeakPtr<ISceneOutlinerTreeItem>& Item : Selection.SelectedItems)
+	{
+		if (const TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
+		{
+			SelectedSet.Add(ItemPtr);
+			ItemPathsToRoots.Add(ItemPtr);
+			FSceneOutlinerTreeItemPtr ParentItem = SceneOutliner->FindParent(*ItemPtr);
+			while (ParentItem.IsValid())
+			{
+				ItemPathsToRoots.Add(ParentItem);
+				ParentItem = SceneOutliner->FindParent(*ParentItem);
+			}
+		}
+	}
+
+	TSet<FSceneOutlinerTreeItemPtr> ExpandedItems;
+	SceneOutliner->GetTree().GetExpandedItems(ExpandedItems);
+	for (const FSceneOutlinerTreeItemPtr& Expanded : ExpandedItems)
+	{
+		if (ItemPathsToRoots.Contains(Expanded))
+		{
+			continue;
+		}
+
+		const bool bIsDescendantOfSelection = [this, &Expanded, &SelectedSet]() -> bool
+		{
+			FSceneOutlinerTreeItemPtr ParentItem = SceneOutliner->FindParent(*Expanded);
+			while (ParentItem.IsValid())
+			{
+				if (SelectedSet.Contains(ParentItem))
+				{
+					return true;
+				}
+				ParentItem = SceneOutliner->FindParent(*ParentItem);
+			}
+			return false;
+		}();
+
+		if (!bIsDescendantOfSelection)
+		{
+			SceneOutliner->SetItemExpansion(Expanded, false);
+		}
+	}
+
+	if (Selection.SelectedItems.Num() > 0)
+	{
+		if (const FSceneOutlinerTreeItemPtr First = Selection.SelectedItems[0].Pin())
+		{
+			SceneOutliner->GetTreeView()->RequestNavigateToItem(First);
+		}
+	}
+}
+
+bool FCommonOutlinerMode::CanCollapseEntriesExceptSelected() const
+{
+	return SceneOutliner && SceneOutliner->GetSelection().Num() > 0;
+}
+
 SCommonOutliner* FCommonOutlinerMode::GetOutliner() const
 {
 	return static_cast<SCommonOutliner*>(SceneOutliner);
@@ -849,18 +979,27 @@ void FCommonOutlinerMode::RegisterToolMenus()
 
 					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().ExpandEntries, MenuContext->WeakCommandList.Pin());
 					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseEntries, MenuContext->WeakCommandList.Pin());
+					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().ExpandAllEntries, MenuContext->WeakCommandList.Pin());
+					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseAllEntries, MenuContext->WeakCommandList.Pin());
+					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseEntriesExceptSelected, MenuContext->WeakCommandList.Pin());
 					
-					EntriesSection.AddSubMenu("FindReferencesMenu", LOCTEXT("FindReferencesMenuLabel", "Find References..."), LOCTEXT("FindReferencesMenuToolTip", "Find references to selected variables by different means."),
+					EntriesSection.AddMenuEntryWithCommandList(
+						FOutlinerCommands::Get().FindReferences,
+						MenuContext->WeakCommandList.Pin(),
+						TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Search")));
+
+					EntriesSection.AddSubMenu("ReplaceReferencesMenu", LOCTEXT("ReplaceReferencesMenuLabel", "Replace References..."), LOCTEXT("ReplaceReferencesMenuToolTip", "Replace references to the selected variable across a chosen scope."),
 						FNewToolMenuDelegate::CreateLambda(
 							[MenuContext](UToolMenu* InSubmenu)
 								{
-									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().FindReferences, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Global)));
+									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInProject, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Global)));
 
-									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().FindReferencesInWorkspace, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
-										UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Workspace)));
+									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInWorkspace, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
+										UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Workspace)));
 
-									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().FindReferencesInAsset, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
-										UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Asset)));
+									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInAsset, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
+										UE::UAF::Editor::GetIconFromSearchScope(ESearchScope::Asset)));
 								}),
 								FUIAction(FExecuteAction(), FCanExecuteAction(), FGetActionCheckState(), FIsActionButtonVisible::CreateLambda([MenuContext]() -> bool
 								{
@@ -868,7 +1007,10 @@ void FCommonOutlinerMode::RegisterToolMenus()
 									{
 										if (const FCommonOutlinerMode* Mode = static_cast<const FCommonOutlinerMode*>(SharedOutliner->GetMode()))
 										{
-											return Mode->CanFindReferences();
+											// Container for the per-scope entries below, so it follows their visibility rather than Find's
+											return Mode->IsFindReferencesVisible(ESearchScope::Global)
+												|| Mode->IsFindReferencesVisible(ESearchScope::Workspace)
+												|| Mode->IsFindReferencesVisible(ESearchScope::Asset);
 										}
 									}
 
@@ -881,7 +1023,7 @@ void FCommonOutlinerMode::RegisterToolMenus()
 
 					if (TSharedPtr<SSceneOutliner> SharedOutliner = MenuContext->WeakOutliner.Pin())
 					{
-						TArray<FOutlinerEntryItem*> EntryItems;
+						TArray<FOutlinerAccessSpecifierItem*> EntryItems;
 						SharedOutliner->GetSelection().Get(EntryItems);
 
 						// Check which export access related context menu entries we need to populate
@@ -889,13 +1031,13 @@ void FCommonOutlinerMode::RegisterToolMenus()
 						{
 							bool bHasPublicVariables = false;
 							bool bHasPrivateVariables = false;
-							for (const FOutlinerEntryItem* EntryItem : EntryItems)
+							for (const FOutlinerAccessSpecifierItem* EntryItem : EntryItems)
 							{
-								if (EntryItem->GetAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
+								if (UE::UAF::IsCrossAssetVisible(EntryItem->GetExportScope()))
 								{
 									bHasPublicVariables = true;
 								}
-								else if (EntryItem->GetAccessSpecifier() == EAnimNextExportAccessSpecifier::Private)
+								else
 								{
 									bHasPrivateVariables = true;
 								}
@@ -924,6 +1066,46 @@ void FCommonOutlinerMode::RegisterToolMenus()
 					Outliner->AddSourceControlMenuOptions(InMenu);
 				}
 
+			}));
+
+			Menu->AddDynamicSection("BrowseToAsset", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+			{
+				const UCommonOutlinerItemMenuContext* MenuContext = InMenu->FindContext<UCommonOutlinerItemMenuContext>();
+				if (MenuContext == nullptr || MenuContext->WeakEditorDatas.IsEmpty())
+				{
+					return;
+				}
+
+				FToolMenuSection& AssetSection = InMenu->FindOrAddSection(ContextToolAssetSectionName, LOCTEXT("AssetSectionLabel", "Asset"));
+				AssetSection.AddMenuEntry(
+					"BrowseToAsset",
+					LOCTEXT("BrowseToAssetLabel", "Browse to Asset"),
+					LOCTEXT("BrowseToAssetTooltip", "Browse to the selected assets in the Content Browser"),
+					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small"),
+					FUIAction(FExecuteAction::CreateLambda([WeakEditorDatas = MenuContext->WeakEditorDatas]()
+					{
+						if (GEditor)
+						{
+							TArray<UObject*> AssetsToSync;
+							AssetsToSync.Reserve(WeakEditorDatas.Num());
+							for (const TWeakObjectPtr<UUAFRigVMAssetEditorData>& WeakEditorData : WeakEditorDatas)
+							{
+								if (WeakEditorData.IsValid())
+								{
+									if (UUAFRigVMAsset* Asset = UncookedOnly::FUtils::GetAsset(WeakEditorData.Get()))
+									{
+										AssetsToSync.AddUnique(Asset);
+									}
+								}
+							}
+
+							if (AssetsToSync.Num() > 0)
+							{
+								GEditor->SyncBrowserToObjects(AssetsToSync);
+							}
+						}
+					}))
+				);
 			}));
 		}
 
@@ -987,6 +1169,41 @@ int32 FCommonOutlinerMode::GetTypeSortPriority(const ISceneOutlinerTreeItem& Ite
 {
 	const FOutlinerItem* OutlinerItem = static_cast<const FOutlinerItem*>(&Item);
 	return OutlinerItem->SortValue;
+}
+
+bool FCommonOutlinerMode::CanFindReferences() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num() == 1)
+    {
+		const FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
+		const FOutlinerEntryItem* EntryItem = ItemToFind ? ItemToFind->CastTo<FOutlinerEntryItem>() : nullptr;
+		return EntryItem != nullptr && EntryItem->GetEntryName() != NAME_None;
+    }
+
+	return false;
+}
+
+void FCommonOutlinerMode::FindReferences() const
+{
+	const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
+	if (WorkspaceEditor.IsValid())
+	{
+	    const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	    if (Selection.Num() == 1)
+        {
+			const FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
+			const FOutlinerEntryItem* EntryItem = ItemToFind ? ItemToFind->CastTo<FOutlinerEntryItem>() : nullptr;
+			if (EntryItem != nullptr && EntryItem->GetEntryName() != NAME_None)
+            {
+			    if (const TSharedPtr<SDockTab> FindTab = WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(FindTabName)))
+	            {
+		            const TSharedRef<SFindInAnimNextRigVMAsset> FindWidget = StaticCastSharedRef<SFindInAnimNextRigVMAsset>(FindTab->GetContent());
+		            FindWidget->SearchForString(EntryItem->GetEntryName().ToString());
+	            }
+            }
+		}
+	}
 }
 
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CommonActivatableWidget.h"
 #include "CommonInputSettings.h"
@@ -26,6 +27,9 @@ static FAutoConsoleVariableRef CVarWarnDesiredFocusNotImplemented(
 //////////////////////////////////////////////////////////////////////////
 
 UCommonActivatableWidget::FActivatableWidgetRebuildEvent UCommonActivatableWidget::OnRebuilding;
+#if WITH_EDITOR
+UCommonActivatableWidget::FOnActivationChangedGlobal UCommonActivatableWidget::OnAnyActivationChanged;
+#endif
 
 void UCommonActivatableWidget::NativeConstruct()
 {
@@ -136,6 +140,9 @@ void UCommonActivatableWidget::InternalProcessActivation()
 	UE_LOGF(LogCommonUI, Verbose, "[%ls] -> Activated", *GetName());
 
 	bIsActive = true;
+#if WITH_EDITOR
+	OnAnyActivationChanged.Broadcast(*this, true);
+#endif
 	NativeOnActivated();
 }
 
@@ -171,6 +178,9 @@ void UCommonActivatableWidget::InternalProcessDeactivation()
 	UE_LOGF(LogCommonUI, Verbose, "[%ls] -> Deactivated", *GetName());
 
 	bIsActive = false;
+#if WITH_EDITOR
+	OnAnyActivationChanged.Broadcast(*this, false);
+#endif
 	NativeOnDeactivated();
 }
 
@@ -289,6 +299,7 @@ void UCommonActivatableWidget::NativeOnActivated()
 		}
 
 		ActivateMappingContext();
+		UpdateInputModeTags();
 		BP_OnActivated();
 		OnActivated().Broadcast();
 		BP_OnWidgetActivated.Broadcast();
@@ -306,6 +317,7 @@ void UCommonActivatableWidget::NativeOnDeactivated()
 		}
 
 		DeactivateMappingContext();
+		UpdateInputModeTags();
 
 		// Cancel any holds that were active
 		ClearActiveHoldInputs();
@@ -339,6 +351,43 @@ void UCommonActivatableWidget::DeactivateMappingContext()
 			if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
 			{
 				InputSystem->RemoveMappingContext(InputMapping);
+			}
+		}
+	}
+}
+
+void UCommonActivatableWidget::UpdateInputModeTags()
+{
+	if (CommonUI::IsEnhancedInputSupportEnabled() && (!InputModeTagsToAdd.IsEmpty() || !InputModeTagsToRemove.IsEmpty()))
+	{
+		if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+			{
+				if (bIsActive)
+				{
+					if (!InputModeTagsToAdd.IsEmpty())
+					{
+						InputSystem->AppendTagsToInputMode(InputModeTagsToAdd);
+					}
+
+					if (!InputModeTagsToRemove.IsEmpty())
+					{
+						InputSystem->RemoveTagsFromInputMode(InputModeTagsToRemove);
+					}
+				}
+				else
+				{
+					if (!InputModeTagsToRemove.IsEmpty())
+					{
+						InputSystem->AppendTagsToInputMode(InputModeTagsToRemove);
+					}
+
+					if (!InputModeTagsToAdd.IsEmpty())
+					{
+						InputSystem->RemoveTagsFromInputMode(InputModeTagsToAdd);
+					}
+				}
 			}
 		}
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -596,7 +597,7 @@ private:
 			return FTaskID::None();
 		}
 
-		if (!this->HasAnyWork(EntityManager))
+		if (!this->HasAnyWork(EntityManager) && !TaskParams.bForcePrePostTask)
 		{
 			return FTaskID::None();
 		}
@@ -1515,7 +1516,7 @@ private:
 			return FTaskID::None();
 		}
 
-		if (!Components.HasAnyWork(EntityManager))
+		if (!Components.HasAnyWork(EntityManager) && !TaskParams.bForcePrePostTask)
 		{
 			return FTaskID::None();
 		}

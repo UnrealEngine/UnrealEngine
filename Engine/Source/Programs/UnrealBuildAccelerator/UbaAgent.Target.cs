@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using System.IO;
@@ -84,6 +85,8 @@ public class UbaAgentTarget : TargetRules
 			string BinaryExt = Rules.bShouldCompileAsDLL ? ".so" : string.Empty;
 			BinaryName = $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}";
 			Rules.OutputFile = Path.Combine(BinariesFolder, BinaryName);
+			// Keep the bundled GCC runtime from interposing on a tool's runtime.
+			Rules.AdditionalLinkerArguments += " -Wl,--exclude-libs,libgcc.a:libgcc_eh.a";
 
 			Rules.GlobalDefinitions.AddRange(new string[] {
 				"UBA_DETOURS_LIBRARY=\"libUbaDetours.so\"",

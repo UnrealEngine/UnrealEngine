@@ -17,6 +17,9 @@
   <!-- The following will glob all platform extensions' AutomationUtils source
   files and include them in the build. They will also appear in VisualStudio -->
   <ItemGroup>
+    <Compile Include="../../../../Restricted/*/Source/Programs/AutomationTool/AutomationUtils/**/*.cs" />
+    <Compile Remove="../../../../Restricted/*/Source/Programs/AutomationTool/AutomationUtils/Program.cs" />
+
     <Compile Include="../../../../Platforms/*/Source/Programs/AutomationTool/AutomationUtils/**/*.cs">
       <!-- RecursiveDir metadata expands to [PlatformName]/Source/Programs/[etc]. The Replace() will
       replace everything from the first slash to the end leaving just the platform name. Should the
@@ -33,16 +36,17 @@
     </ProjectReference>
     <ProjectReference Include="..\..\Shared\EpicGames.LogMatchers\EpicGames.LogMatchers.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
+    <ProjectReference Include="..\..\Shared\EpicGames.OpenTelemetry.Exporters\EpicGames.OpenTelemetry.Exporters.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.ProjectStore\EpicGames.ProjectStore.csproj" PrivateAssets="All" />
     <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" PrivateAssets="All"><Private>true</Private></ProjectReference>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" Version="14.13.1" PrivateAssets="all" />
-    <PackageReference Include="System.Drawing.Common" Version="10.0.6" />
+    <PackageReference Include="Magick.NET-Q16-HDRI-AnyCPU" PrivateAssets="all" />
+    <PackageReference Include="System.Drawing.Common" />
     <!--Required by Ionic -->
-    <PackageReference Include="System.Security.Permissions" Version="10.0.6" />
+    <PackageReference Include="System.Security.Permissions" />
 
-    <PackageReference Include="Google.Apis.Drive.v3" Version="1.33.1.1232" PrivateAssets="all" />
-    <PackageReference Include="Google.Apis.Sheets.v4" Version="1.33.1.1240" PrivateAssets="all" />
+    <PackageReference Include="Google.Apis.Drive.v3" PrivateAssets="all" />
+    <PackageReference Include="Google.Apis.Sheets.v4" PrivateAssets="all" />
   </ItemGroup>
 </Project>

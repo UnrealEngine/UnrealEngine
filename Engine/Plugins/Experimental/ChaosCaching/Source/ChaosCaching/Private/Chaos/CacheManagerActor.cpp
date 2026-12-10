@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/CacheManagerActor.h"
 
@@ -39,6 +40,7 @@ void FObservedComponent::ResetRuntimeData(const EStartMode ManagerStartMode)
 	bTriggered       = ManagerStartMode == EStartMode::Timed;
 	AbsoluteTime     = 0;
 	TimeSinceTrigger = 0;
+	LastRecordedTime = 0;
 	Cache            = nullptr;
 
 	TickRecord.Reset();
@@ -454,7 +456,8 @@ void AChaosCacheManager::BeginEvaluate()
 
 	using namespace Chaos;
 	bIsSimulating = !(CacheMode == ECacheMode::None);
-	
+	bStopRecordingRequested = false;
+
 	if(!CacheCollection)
 	{
 		UE_LOGF(LogChaosCache, Warning, "%ls has no valid cache asset. Components will revert to dynamic simulation.", *GetName());
@@ -545,6 +548,7 @@ void AChaosCacheManager::BeginEvaluate()
 			CurrAdapter->SetRestartSimulation(bRestartSimulation);
 			CurrAdapter->SetRestartTimeRange(RestartTimeStart, RestartTimeEnd);
 		}
+		CurrAdapter->SetStopCacheOnNonFinite(bStopCacheOnNonFinite);
 
 		// We only need to register callbacks if in play/record mode
 		if(CacheMode != ECacheMode::None)
@@ -821,19 +825,29 @@ void AChaosCacheManager::HandlePostSolve(Chaos::FReal InDt, Chaos::FPhysicsSolve
 		if (ensure(Comp && InCache))
 		{
 			
-			// If we haven't advanced since the last record, don't push another frame
-			if (Observed.TimeSinceTrigger > InCache->GetDuration())
+			// Gate on ActualTime (the offset-aware stamp clock) versus the last written time, not the restart-relative TimeSinceTrigger versus the pre-existing GetDuration.
+			float ActualTime = Observed.TimeSinceTrigger;
+			if (bRestartSimulation)
 			{
+				ActualTime += RestartTimeStart;
+			}
+
+			// If we haven't advanced since the last record, don't push another frame
+			if (ActualTime > Observed.LastRecordedTime)
+			{
+				Observed.LastRecordedTime = ActualTime;
+
 				FPendingFrameWrite NewFrame;
-				float ActualTime = Observed.TimeSinceTrigger;
-				if (bRestartSimulation)
-				{
-					ActualTime += RestartTimeStart;
-				}
 				NewFrame.Time = ActualTime;
 				InAdapter->Record_PostSolve(Comp, Observed.TickRecord.GetSpaceTransform(), NewFrame, ActualTime);
 
 				InCache->AddFrame_Concurrent(MoveTemp(NewFrame));
+
+				// Flag the early stop so the bake loop halts after this kept frame.
+				if (InAdapter->ShouldStopRecording())
+				{
+					bStopRecordingRequested = true;
+				}
 			}
 		}
 	});

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Objects/USDInfoCache.h"
 
@@ -522,14 +523,6 @@ public:
 
 FUsdInfoCache::FUsdInfoCache()
 {
-	// Make sure the UnrealUSDWrapper module is loaded first since FUsdInfoCacheImpl will call UnrealUSDWrapper::GetNativeFileFormats
-	const FName ModuleName = TEXT("UnrealUSDWrapper");
-	FModuleManager& Manager = FModuleManager::Get();
-	if (!Manager.IsModuleLoaded(ModuleName))
-	{
-		Manager.LoadModule(ModuleName);
-	}
-
 	Impl = MakeUnique<FUsdInfoCacheImpl>();
 }
 

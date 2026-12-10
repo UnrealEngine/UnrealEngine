@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MobileBasePassRendering.cpp: Base pass rendering implementation.
@@ -39,9 +40,10 @@ EMobileLocalLightSetting GetMobileForwardLocalLightSetting(EShaderPlatform Shade
 	return MobileForwardLocalLightsIniValue > 0 ? EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED: EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 }
 
-uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel)
+uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel, const FStaticShaderPlatform Platform)
 {
-	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit))
+	// A single deferred lighting pass for all lit shading models marks DefaultLit as the other lit shading models
+	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit) && !MobileDeferredLightingUsesSingleShadingModelPass(Platform))
 	{
 		return GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 	}
@@ -51,57 +53,72 @@ uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel)
 	}
 
 	// mark everyhing as MSM_DefaultLit if GBuffer CustomData is not supported
-	return MobileUsesGBufferCustomData(GMaxRHIShaderPlatform) ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
+	return MobileUsesGBufferCustomData(Platform) ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 }
 
-void SetMobileBasePassDepthState(
-	FMeshPassProcessorRenderState& DrawRenderState, 
-	const FPrimitiveSceneProxy* PrimitiveSceneProxy, 
-	const FMaterial& Material, 
-	FMaterialShadingModelField ShadingModels, 
-	bool bUsesDeferredShading,
-	TOptional<uint32> DitheringFlag,
-	bool bKeepStencilDither)
+template <bool bDepthWrite>
+static FRHIDepthStencilState* GetMobileBasePassDepthStencilState(bool bDitheringFlagSet, bool bPreserveStencilDither)
 {
-	uint8 StencilValue = 0u;
-	
-	if (DitheringFlag.IsSet())
+	if (bDitheringFlagSet)
 	{
-		StencilValue = DitheringFlag.GetValue();
-
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
-			true, CF_DepthNearOrEqual,
+		return TStaticDepthStencilState<
+			bDepthWrite, CF_DepthNearOrEqual,
 			true, CF_Equal, SO_Keep, SO_Keep, SO_Replace,
 			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
 			STENCIL_SANDBOX_MASK, 0xFF
-		>::GetRHI());
+		>::GetRHI();
 	}
-	else if (bKeepStencilDither && IsStencilForLODDitherEnabled(Material.GetShaderPlatform()))
+
+	if (bPreserveStencilDither)
 	{
 		// If the object is not transitioning and StencilLODDither is enabled, we need to preserve the dither pattern, 
 		// as well as the other stencil bits (RECEIVE_DECAL, lighting channels, etc.).
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
-			true, CF_DepthNearOrEqual,
+		return TStaticDepthStencilState<
+			bDepthWrite, CF_DepthNearOrEqual,
 			true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
 			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-			0x00, (0xff & ~STENCIL_SANDBOX_MASK) >::GetRHI());
+			0x00, (0xff & ~STENCIL_SANDBOX_MASK) >::GetRHI();
 	}
-	else
+
+	return TStaticDepthStencilState<
+		bDepthWrite, CF_DepthNearOrEqual,
+		true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
+		false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+		// don't use masking as it has significant performance hit on Mali GPUs (T860MP2)
+		0x00, 0xff >::GetRHI();
+}
+
+static void SetMobileBasePassDepthState(
+	FMeshPassProcessorRenderState& DrawRenderState,
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	const FMaterial& Material,
+	FMaterialShadingModelField ShadingModels,
+	bool bUsesDeferredShading,
+	TOptional<uint32> DitheringFlag,
+	bool bKeepStencilDither,
+	bool bDepthWrite)
+{
+	uint8 StencilValue = 0u;
+
+	const bool bDitheringFlagSet = DitheringFlag.IsSet();
+	if (bDitheringFlagSet)
 	{
-		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
-			true, CF_DepthNearOrEqual,
-			true, CF_Always, SO_Keep, SO_Keep, SO_Replace,
-			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-			// don't use masking as it has significant performance hit on Mali GPUs (T860MP2)
-			0x00, 0xff >::GetRHI());
+		StencilValue = DitheringFlag.GetValue();
 	}
+
+	const bool bPreserveStencilDither = bKeepStencilDither && IsStencilForLODDitherEnabled(Material.GetShaderPlatform());
+
+	DrawRenderState.SetDepthStencilState(bDepthWrite ?
+		GetMobileBasePassDepthStencilState<true>(bDitheringFlagSet, bPreserveStencilDither) :
+		GetMobileBasePassDepthStencilState<false>(bDitheringFlagSet, bPreserveStencilDither));
 
 	uint8 ReceiveDecals = (PrimitiveSceneProxy && PrimitiveSceneProxy->ReceivesDecals() ? 0x01 : 0x00);
 	StencilValue |= GET_STENCIL_BIT_MASK(RECEIVE_DECAL, ReceiveDecals);
 
 	if (bUsesDeferredShading)
 	{
-		StencilValue |= GetMobileShadingModelStencilValue(ShadingModels);
+		// The material's platform, which is the scene's that the light passes read; it is GMaxRHIShaderPlatform outside an editor preview
+		StencilValue |= GetMobileShadingModelStencilValue(ShadingModels, Material.GetShaderPlatform());
 		StencilValue |= STENCIL_LIGHTING_CHANNELS_MASK(PrimitiveSceneProxy ? PrimitiveSceneProxy->GetLightingChannelStencilValue() : 0x00);
 	}
 	else
@@ -456,11 +473,19 @@ FMobileLightMapPolicyTypeList MobileBasePass::GetUniformLightMapPolicyTypeForPSO
 	return Result;
 }
 
-void MobileBasePass::SetOpaqueRenderState(FMeshPassProcessorRenderState& DrawRenderState, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterial& Material, FMaterialShadingModelField ShadingModels, bool bCanUseDepthStencil, bool bUsesDeferredShading)
+void MobileBasePass::SetOpaqueRenderState(FMeshPassProcessorRenderState& DrawRenderState, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterial& Material, FMaterialShadingModelField ShadingModels, bool bCanUseDepthStencil, bool bUsesDeferredShading, bool bDrawnInDepthPrepass)
 {
+	if (bDrawnInDepthPrepass)
+	{
+		// The depth prepass already wrote both depth and every stencil bit for this mesh, so only test here.
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Equal>::GetRHI());
+		return;
+	}
+
 	if (bCanUseDepthStencil)
 	{
-		SetMobileBasePassDepthState(DrawRenderState, PrimitiveSceneProxy, Material, ShadingModels, bUsesDeferredShading, TOptional<uint32>(), false);
+		const bool bDepthWrite = (DrawRenderState.GetDepthStencilAccess() & FExclusiveDepthStencil::DepthWrite) != 0;
+		SetMobileBasePassDepthState(DrawRenderState, PrimitiveSceneProxy, Material, ShadingModels, bUsesDeferredShading, TOptional<uint32>(), false, bDepthWrite);
 	}
 	else
 	{
@@ -480,6 +505,22 @@ void MobileBasePass::SetOpaqueRenderState(FMeshPassProcessorRenderState& DrawRen
 														CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero, 
 														true>::GetRHI());
 	}
+}
+
+void MobileBasePass::SetPrepassDepthStencilState(FMeshPassProcessorRenderState& DrawRenderState, const FMeshBatch& MeshBatch, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMaterial& Material, TOptional<uint32> DitheringFlag)
+{
+	constexpr ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::ES3_1;
+
+	// *Don't* get shading models from Material since it can be the default material
+	const FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel).GetShadingModels();
+	const bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
+
+	SetMobileBasePassDepthState(DrawRenderState, PrimitiveSceneProxy, Material, ShadingModels, bUsesDeferredShading, DitheringFlag, true, true /*bDepthWrite*/);
+}
+
+void MobileBasePass::SetPrepassDepthStencilStateForPSOCollection(FMeshPassProcessorRenderState& DrawRenderState, const FMaterial& Material)
+{
+	SetMobileBasePassDepthState(DrawRenderState, nullptr, Material, FMaterialShadingModelField(), false, TOptional<uint32>(), true, true /*bDepthWrite*/);
 }
 
 static FRHIBlendState* GetBlendStateForColorTransmittanceBlending(const EShaderPlatform ShaderPlatform)
@@ -650,12 +691,12 @@ void MobileBasePass::SetTranslucentRenderState(FMeshPassProcessorRenderState& Dr
 	}
 }
 
-static FMeshDrawCommandSortKey GetBasePassStaticSortKey(EDepthDrawingMode EarlyZPassMode, const bool bIsMasked, bool bBackground, const FMeshMaterialShader* VertexShader, const FMeshMaterialShader* PixelShader)
+static FMeshDrawCommandSortKey GetBasePassStaticSortKey(EDepthDrawingMode EarlyZPassMode, const bool bIsMasked, bool bBackground, const TShaderRef<FMeshMaterialShader>& VertexShader, const TShaderRef<FMeshMaterialShader>& PixelShader)
 {
 	FMeshDrawCommandSortKey SortKey;
 	SortKey.BasePass.Background = (bBackground ? 1 : 0); // background flag in second bit
-	SortKey.BasePass.VertexShaderHash = (VertexShader ? VertexShader->GetSortKey() : 0) & 0xFFFF;
-	SortKey.BasePass.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+	SortKey.BasePass.VertexShaderHash = VertexShader.GetSortKey() & 0xFFFF;
+	SortKey.BasePass.PixelShaderHash = PixelShader.GetSortKey();
 	if (EarlyZPassMode != DDM_None)
 	{
 		SortKey.BasePass.Masked = bIsMasked ? 0 : 1;
@@ -904,7 +945,7 @@ bool FMobileBasePassMeshProcessor::Process(
 
 	const bool bMaskedInEarlyPass = (MaterialResource.IsMasked() || MeshBatch.bDitheredLODTransition) && Scene && MaskedInEarlyPass(Scene->GetShaderPlatform());
 	const bool bForcePassDrawRenderState = ((Flags & EFlags::ForcePassDrawRenderState) == EFlags::ForcePassDrawRenderState);
-	const bool bIsFullDepthPrepassEnabled = Scene && (Scene->EarlyZPassMode == DDM_AllOpaque || Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity);
+	const bool bIsFullDepthPrepassEnabled = (EarlyZPassMode == DDM_AllOpaque || EarlyZPassMode == DDM_AllOpaqueNoVelocity);
 
 	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
 	if (!bForcePassDrawRenderState)
@@ -913,14 +954,11 @@ bool FMobileBasePassMeshProcessor::Process(
 		{
 			MobileBasePass::SetTranslucentRenderState(DrawRenderState, MaterialResource, ShadingModels);
 		}
-		else if((MeshBatch.bUseForDepthPass && bIsFullDepthPrepassEnabled) || bMaskedInEarlyPass)
-		{
-			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Equal>::GetRHI());
-		}
 		else
 		{
+			const bool bDrawnInDepthPrepass = (MeshBatch.bUseForDepthPass && bIsFullDepthPrepassEnabled) || bMaskedInEarlyPass;
 			const bool bCanUseDepthStencil = ((Flags & EFlags::CanUseDepthStencil) == EFlags::CanUseDepthStencil);
-			MobileBasePass::SetOpaqueRenderState(DrawRenderState, PrimitiveSceneProxy, MaterialResource, ShadingModels, bCanUseDepthStencil, bPassUsesDeferredShading);
+			MobileBasePass::SetOpaqueRenderState(DrawRenderState, PrimitiveSceneProxy, MaterialResource, ShadingModels, bCanUseDepthStencil, bPassUsesDeferredShading, bDrawnInDepthPrepass);
 		}
 	}
 
@@ -938,7 +976,7 @@ bool FMobileBasePassMeshProcessor::Process(
 		bool bBackground = PrimitiveSceneProxy ? PrimitiveSceneProxy->TreatAsBackgroundForOcclusion() : false;
 		// Default static sort key separates masked and non-masked geometry, generic mesh sorting will also sort by PSO
 		// if platform wants front to back sorting, this key will be recomputed in InitViews
-		SortKey = GetBasePassStaticSortKey(EarlyZPassMode, bIsMasked, bBackground, BasePassShaders.VertexShader.GetShader(), BasePassShaders.PixelShader.GetShader());
+		SortKey = GetBasePassStaticSortKey(EarlyZPassMode, bIsMasked, bBackground, BasePassShaders.VertexShader, BasePassShaders.PixelShader);
 	}
 	
 	const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(MeshBatch);
@@ -1084,18 +1122,20 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 		PreCacheParams.Mobility == EComponentMobility::Stationary || 
 		PreCacheParams.bUsesIndirectLightingCache; // ILC uses movable path
 
-	// Setup the draw state
-	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
-	
-	const bool bMaskedInEarlyPass = MaskedInEarlyPass(ShaderPlatform);
-	FExclusiveDepthStencil ExclusiveDepthStencil = (bTranslucentBasePass || bMaskedInEarlyPass) ? 
-		FExclusiveDepthStencil::DepthRead_StencilRead : 
-		FExclusiveDepthStencil::DepthWrite_StencilWrite;
+	// Must match the access the renderer binds for the base pass render targets, it is part of the PSO key.
+	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
+	const bool bIsFullDepthPrepassEnabled = MobileUsesFullDepthPrepass(ShaderPlatform);
+	const bool bDitheredLODTransition = !bMovable && Material.IsDitheredLODTransition() && !PreCacheParams.bForceLODModel;
+	const bool bMaskedInEarlyPass = (IsMaskedBlendMode(Material) || bDitheredLODTransition) && MaskedInEarlyPass(ShaderPlatform);
+	const bool bDrawnInDepthPrepass = (PreCacheParams.bRenderInDepthPass && bIsFullDepthPrepassEnabled) || bMaskedInEarlyPass;
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
+
+	FExclusiveDepthStencil::Type ExclusiveDepthStencil = BasePassDepthStencilAccess;
 	if (MobileAllowFramebufferFetch(ShaderPlatform) || !bTranslucentBasePass)
-	{		
+	{
+		// Translucency shares the base pass render pass when framebuffer fetch is available.
 		SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
 	}
 	else
@@ -1103,24 +1143,11 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 		EPixelFormat SceneColorFormat = SceneTexturesConfig.ColorFormat;
 		ETextureCreateFlags SceneColorCreateFlags = SceneTexturesConfig.ColorCreateFlags;
 		AddRenderTargetInfo(SceneColorFormat, SceneColorCreateFlags, RenderTargetsInfo);
-		ExclusiveDepthStencil = FExclusiveDepthStencil::DepthRead_StencilWrite;
+		ExclusiveDepthStencil = bDeferredShading ? FExclusiveDepthStencil::DepthRead_StencilWrite : FExclusiveDepthStencil::DepthRead_StencilRead;
 	}
 	SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
 		ERenderTargetLoadAction::ELoad, ExclusiveDepthStencil, RenderTargetsInfo);
 	SetupMultiViewInfo(RenderTargetsInfo);
-					
-	if (bTranslucentBasePass)
-	{
-		MobileBasePass::SetTranslucentRenderState(DrawRenderState, Material, ShadingModels);
-	}
-	//else if((MeshBatch.bUseForDepthPass && Scene->EarlyZPassMode == DDM_AllOpaque) || bMaskedInEarlyPass)
-	//{
-	//	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Equal>::GetRHI());
-	//}
-	else
-	{
-		MobileBasePass::SetOpaqueRenderState(DrawRenderState, nullptr, Material, ShadingModels, true, bPassUsesDeferredShading);
-	}
 
 	EMobileLocalLightSetting LocalLightSetting = EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 	if (bLitMaterial && !bPassUsesDeferredShading)
@@ -1136,6 +1163,16 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 
 	FMobileLightMapPolicyTypeList UniformLightMapPolicyTypes = MobileBasePass::GetUniformLightMapPolicyTypeForPSOCollection(bLitMaterial, bTranslucentBasePass, bPassUsesDeferredShading, bCanReceiveCSM, bMovable);
 	
+	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
+	if (bTranslucentBasePass)
+	{
+		MobileBasePass::SetTranslucentRenderState(DrawRenderState, Material, ShadingModels);
+	}
+	else
+	{
+		MobileBasePass::SetOpaqueRenderState(DrawRenderState, nullptr, Material, ShadingModels, true, bPassUsesDeferredShading, bDrawnInDepthPrepass);
+	}
+
 	for (ELightMapPolicyType LightMapPolicyType : UniformLightMapPolicyTypes)
 	{
 		if (bUseNoLocalLightPermutation)
@@ -1153,11 +1190,7 @@ FMeshPassProcessor* CreateMobileBasePassProcessor(ERHIFeatureLevel::Type Feature
 {
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	PassDrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
-	const FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
-	PassDrawRenderState.SetDepthStencilAccess(DefaultBasePassDepthStencilAccess);
-	const bool bDepthWrite = (DefaultBasePassDepthStencilAccess & FExclusiveDepthStencil::Type::DepthWrite) != 0;
-	PassDrawRenderState.SetDepthStencilState(bDepthWrite ? TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI() : TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
-
+	PassDrawRenderState.SetDepthStencilAccess(FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel));
 	const FMobileBasePassMeshProcessor::EFlags Flags = FMobileBasePassMeshProcessor::EFlags::CanUseDepthStencil
 		| (MobileBasePassAlwaysUsesCSM(GShaderPlatformForFeatureLevel[FeatureLevel]) ? FMobileBasePassMeshProcessor::EFlags::CanReceiveCSM : FMobileBasePassMeshProcessor::EFlags::None);
 
@@ -1166,14 +1199,9 @@ FMeshPassProcessor* CreateMobileBasePassProcessor(ERHIFeatureLevel::Type Feature
 
 FMeshPassProcessor* CreateMobileBasePassCSMProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	const FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
-
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	PassDrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
-	PassDrawRenderState.SetDepthStencilAccess(DefaultBasePassDepthStencilAccess);
-	const bool bDepthWrite = (DefaultBasePassDepthStencilAccess & FExclusiveDepthStencil::Type::DepthWrite) != 0;
-	PassDrawRenderState.SetDepthStencilState(bDepthWrite ? TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI() : TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
-
+	PassDrawRenderState.SetDepthStencilAccess(FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel));
 	// By default this processor will not cache anything. Only enable it when CSM culling is active
 	FMobileBasePassMeshProcessor::EFlags Flags = FMobileBasePassMeshProcessor::EFlags::DoNotCache;
 	if (!MobileBasePassAlwaysUsesCSM(GShaderPlatformForFeatureLevel[FeatureLevel]))
@@ -1189,8 +1217,6 @@ FMeshPassProcessor* CreateMobileTranslucencyStandardPassProcessor(ERHIFeatureLev
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
 	PassDrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilRead);
-	
-
 	const FMobileBasePassMeshProcessor::EFlags Flags = FMobileBasePassMeshProcessor::EFlags::CanUseDepthStencil | FMobileBasePassMeshProcessor::EFlags::CanReceiveCSM;
 
 	return new FMobileBasePassMeshProcessor(EMeshPass::TranslucencyStandard, Scene, InViewIfDynamicMeshCommand, PassDrawRenderState, InDrawListContext, Flags, ETranslucencyPass::TPT_TranslucencyStandard);
@@ -1201,7 +1227,6 @@ FMeshPassProcessor* CreateMobileTranslucencyAfterDOFProcessor(ERHIFeatureLevel::
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
 	PassDrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilRead);
-
 	const FMobileBasePassMeshProcessor::EFlags Flags = FMobileBasePassMeshProcessor::EFlags::CanUseDepthStencil | FMobileBasePassMeshProcessor::EFlags::CanReceiveCSM;
 
 	return new FMobileBasePassMeshProcessor(EMeshPass::TranslucencyAfterDOF, Scene, InViewIfDynamicMeshCommand, PassDrawRenderState, InDrawListContext, Flags, ETranslucencyPass::TPT_TranslucencyAfterDOF);
@@ -1212,7 +1237,6 @@ FMeshPassProcessor* CreateMobileTranslucencyAllPassProcessor(ERHIFeatureLevel::T
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	PassDrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
 	PassDrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilRead);
-
 	const FMobileBasePassMeshProcessor::EFlags Flags = FMobileBasePassMeshProcessor::EFlags::CanUseDepthStencil | FMobileBasePassMeshProcessor::EFlags::CanReceiveCSM;
 
 	return new FMobileBasePassMeshProcessor(EMeshPass::TranslucencyAll, Scene, InViewIfDynamicMeshCommand, PassDrawRenderState, InDrawListContext, Flags, ETranslucencyPass::TPT_AllTranslucency);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieSceneAudioTrack.h"
 #include "Decorations/MovieSceneSectionAnchorsDecoration.h"
@@ -47,6 +48,7 @@ bool UMovieSceneAudioTrack::SupportsType(TSubclassOf<UMovieSceneSection> Section
 
 void UMovieSceneAudioTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AudioSections.Empty();
 }
 
@@ -143,7 +145,7 @@ UMovieSceneSection* UMovieSceneAudioTrack::AddNewSoundOnRow(USoundBase* Sound, F
 	}
 #endif
 
-	AudioSections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

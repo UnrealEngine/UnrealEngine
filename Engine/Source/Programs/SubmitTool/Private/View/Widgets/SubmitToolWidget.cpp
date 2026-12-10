@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubmitToolWidget.h"
 
@@ -458,7 +459,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 
 	ValidateBtn = SNew(SButton)
 		.ToolTipText_Raw(this, &SubmitToolWidget::GetValidateButtonTooltip)
-		.IsEnabled_Lambda([&ModelInterface = ModelInterface] { return (FModelInterface::GetInputEnabled() && !ModelInterface->GetFilesInCL().IsEmpty()) || ModelInterface->IsP4OperationRunning(); })
+		.IsEnabled_Lambda([&ModelInterface = ModelInterface] { return (FModelInterface::GetInputEnabled() && !ModelInterface->GetFilesInCL().IsEmpty()) || ModelInterface->CanCancelP4Operations(); })
 		.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 		.OnClicked(this, &SubmitToolWidget::ValidateClicked)
 		[
@@ -531,7 +532,40 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Justification(ETextJustify::Left)
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Submit On Successful Validation")))
+					.Text(FText::FromString(TEXT("Auto-Submit")))
+				]
+			]
+		]+SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.HAlign(HAlign_Right)
+		.MaxWidth(700)
+		.Padding(4, 0)
+		.AutoWidth()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bOpenTrackCL ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bOpenTrackCL = !FSubmitToolUserPrefs::Get()->bOpenTrackCL; })
+				.IsFocusable(false)
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+				.IsFocusable(false)	
+				.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bOpenTrackCL = !FSubmitToolUserPrefs::Get()->bOpenTrackCL; return FReply::Handled(); })
+				[
+					SNew(STextBlock)
+					.Justification(ETextJustify::Left)
+					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+					.MinDesiredWidth(60)
+					.Text(FText::FromString(TEXT("Open Track CL")))
 				]
 			]
 		]
@@ -563,7 +597,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Justification(ETextJustify::Left)
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Open Ticket on Submit")))
+					.Text(FText::FromString(TEXT("Open Browser to Jira")))
 				]
 			]
 		]
@@ -595,7 +629,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Justification(ETextJustify::Left)
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Close on Submit Success")))
+					.Text(FText::FromString(TEXT("Close on Submit")))
 				]
 			]
 		]
@@ -616,7 +650,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 						return false;
 					}
 
-					return ModelInterface->IsCLValid();
+					return ModelInterface->IsCLValidForIntegration();
 				})
 			[
 				SNew(STextBlock)
@@ -649,14 +683,16 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 							return true;
 						}
 					
+						// Allowlisted submitters on a locked-down stream still submit directly, so they must wait for optional validators (IsCLValid is strict).
 						if (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput || (ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bIsAllowlisted))
 						{
 							return ModelInterface->IsCLValid();
 						}
 
+						// Non-allowlisted on a locked-down stream: this button opens an integration request, which may proceed without waiting on in-flight optional validators.
 						if(ModelInterface->IsIntegrationRequired())
 						{
-							return ModelInterface->IsCLValid() || (ModelInterface->GetFilesInCL().IsEmpty() && ModelInterface->HasShelvedFiles() && ModelInterface->HasSubmitToolTag());
+							return ModelInterface->IsCLValidForIntegration() || (ModelInterface->GetFilesInCL().IsEmpty() && ModelInterface->HasShelvedFiles() && ModelInterface->HasSubmitToolTag());
 						}
 
 						return false;
@@ -944,7 +980,7 @@ FReply SubmitToolWidget::ValidateClicked()
 	}
 	else
 	{
-		if(ModelInterface->IsP4OperationRunning())
+		if(ModelInterface->CanCancelP4Operations())
 		{
 			ModelInterface->CancelP4Operations();
 		}
@@ -984,7 +1020,7 @@ FText SubmitToolWidget::GetValidateButtonTooltip() const
 	}
 	else
 	{
-		if(ModelInterface->IsP4OperationRunning())
+		if(ModelInterface->CanCancelP4Operations())
 		{
 			FinalText = NSLOCTEXT("SourceControl.SubmitPanel", "CancelP4OpButtonTooltip", "Cancels the currently running P4 Operations.");
 		}
@@ -1006,7 +1042,7 @@ FText SubmitToolWidget::GetValidateButtonText() const
 	}
 	else
 	{
-		if(ModelInterface->IsP4OperationRunning())
+		if(ModelInterface->CanCancelP4Operations())
 		{
 			FinalText = NSLOCTEXT("SourceControl.SubmitPanel", "CancelP4OpButtonText", "Cancel P4 Operations");
 		}

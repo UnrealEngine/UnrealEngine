@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -104,6 +105,12 @@ struct FValidatorDefinition
 	/// 
 	UPROPERTY()
 	FString AppliesToCLRegex;
+
+	///
+	/// This validator will not be applicable if any of the specified validator ids applies to the CL
+	/// 
+	UPROPERTY()
+	TArray<FName> IncompatibleWith = TArray<FName>();
 
 	/// 
 	/// Checks if all these files exists as an additional requirement for this validator to run
@@ -396,6 +403,15 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	TArray<int32> AllowedExitCodes = {0};
 
 	///
+	/// Only takes effect when validator is marked optional. Use in combination with
+	/// PopupMessageWhenFailed to restrict the popup to specific exit codes — the popup
+	/// is only shown when a failed process's exit code is in this list. Empty list
+	/// means no restriction (popup shown whenever the validator fails).
+	///
+	UPROPERTY()
+	TArray<int32> ShowPopupMessageOnlyForExitCodes;
+
+	///
 	///	Only evaluate validator success using exit code of a process, ignore any output parsing
 	/// 
 	UPROPERTY()
@@ -551,7 +567,7 @@ USTRUCT()
 struct FEditorCommandletValidatorDefinition : public FValidatorRunExecutableDefinition
 {
 	GENERATED_BODY()
-	
+
 	UPROPERTY()
 	FString MainProject;
 
@@ -566,4 +582,66 @@ struct FEditorCommandletValidatorDefinition : public FValidatorRunExecutableDefi
 
 	UPROPERTY()
 	bool bIgnoreUserEditorPrefs = false;
+};
+
+///
+/// Logical operator for a FFileCombinationRule.
+/// Each pattern P[i] evaluates to true when any file path in the CL matches it (case-insensitive regex).
+///
+UENUM()
+enum class EFileCombinationOperator : uint8
+{
+	/// All patterns must each match at least one file in the CL
+	Require,
+	/// Exactly one pattern may match any file in the CL (mutually exclusive groups)
+	ExclusiveOr,
+	/// No pattern may match any file in the CL
+	Forbid,
+};
+
+/// Per-rule severity for FFileCombinationRule violations.
+UENUM()
+enum class EFileCombinationRuleSeverity : uint8
+{
+	Warning,
+	Error,
+};
+
+///
+/// A single logical rule evaluated by FileCombinationValidator.
+/// Patterns are case-insensitive regexes matched against file paths in the CL.
+///
+USTRUCT()
+struct FFileCombinationRule
+{
+	GENERATED_BODY()
+
+	/// Regex patterns matched against CL file paths; semantics depend on Operator
+	UPROPERTY()
+	TArray<FString> RegexPatterns;
+
+	/// Logical relationship between the patterns
+	UPROPERTY()
+	EFileCombinationOperator Operator = EFileCombinationOperator::Require;
+
+	/// Whether a violation blocks submission (Error) or only warns (Warning)
+	UPROPERTY()
+	EFileCombinationRuleSeverity Severity = EFileCombinationRuleSeverity::Error;
+
+	/// Message displayed when this rule is violated
+	UPROPERTY()
+	FString Message;
+
+	/// Built at ParseDefinition time; not serialized
+	TArray<TSharedPtr<FRegexPattern>> BuiltPatterns;
+};
+
+USTRUCT()
+struct FFileCombinationValidatorDefinition : public FValidatorDefinition
+{
+	GENERATED_BODY()
+
+	/// Rules evaluated against the filtered CL file list
+	UPROPERTY()
+	TArray<FFileCombinationRule> Rules;
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,10 +10,20 @@
 #include "RHI.h"
 
 class FRHICommandListBase;
+class FRHIComputeCommandList;
+struct FRayTracingGeometryBuildParams;
 
 namespace RayTracing
 {
 	RENDERCORE_API bool ShouldForceRuntimeBLAS();
+
+#if RHI_RAYTRACING
+	/**
+	 * Builds the given acceleration structures using transient scratch buffers, split into batches that fit r.RayTracing.MaxAccelerationStructureBuildScratchSize.
+	 * ScratchSizes must have one entry per Params entry, matching its BuildMode (build or update scratch size).
+	 */
+	RENDERCORE_API void BuildAccelerationStructures(FRHIComputeCommandList& RHICmdList, TConstArrayView<FRayTracingGeometryBuildParams> Params, TConstArrayView<uint64> ScratchSizes);
+#endif
 }
 
 enum class ERTAccelerationStructureBuildPriority : uint8
@@ -55,6 +66,11 @@ public:
 	FRHIRayTracingGeometry* GetRHI() const
 	{
 		return RayTracingGeometryRHI;
+	}
+
+	const FRayTracingAccelerationStructureSize& GetSizeInfo() const
+	{
+		return SizeInfo;
 	}
 
 	/**
@@ -178,6 +194,7 @@ protected:
 	RENDERCORE_API void RemoveBuildRequest();
 
 	FRayTracingGeometryRHIRef RayTracingGeometryRHI;
+	FRayTracingAccelerationStructureSize SizeInfo;
 
 	EGeometryStateFlags GeometryState = EGeometryStateFlags::Invalid;
 

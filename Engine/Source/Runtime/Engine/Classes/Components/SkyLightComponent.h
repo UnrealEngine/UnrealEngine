@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -12,6 +13,7 @@
 #include "Math/SHMath.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "RenderDeferredCleanup.h"
+#include "UObject/StrongObjectPtr.h"
 #include "SkyLightComponent.generated.h"
 
 class FSkyLightSceneProxy;
@@ -41,6 +43,18 @@ public:
 		Size = InSize;
 		NumMips = InNumMips;
 		Format = InFormat;
+	}
+
+	/**
+	 * Use the RHI texture of an already pre-filtered cube (USkyLightComponent::SetPreFilteredSky) instead of creating one.
+	 * The resource holds a reference to the cube for its whole lifetime and reads the cube's render resource in InitRHI.
+	 */
+	ENGINE_API void SetPreFilteredSource(UTextureCube* InSource);
+
+	/** True if this resource uses a pre-filtered cube's texture rather than its own */
+	bool IsPreFiltered() const
+	{
+		return PreFilteredSource.IsValid();
 	}
 
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
@@ -78,6 +92,8 @@ private:
 	EPixelFormat Format;
 	FTextureRHIRef TextureCubeRHI;
 	int32 NumRefs;
+	/** The pre-filtered UTextureCube, if any (held as UObject: the cube type is only forward-declared here) */
+	TStrongObjectPtr<UObject> PreFilteredSource;
 };
 
 UENUM()
@@ -307,7 +323,25 @@ public:
 
 	const FTexture* GetProcessedSkyTexture() const { return ProcessedSkyTexture; }
 	FSHVectorRGB3 GetIrradianceEnvironmentMap() { return IrradianceEnvironmentMap; }
+
+	/**
+	 * Supplies the sky light's processed data ready-made: InCube holds the specular convolution in its mips as the capture's
+	 * filter writes it (CubemapResolution square, a full mip chain, PF_FloatRGBA, absolute units, not streamed), and InIrradiance and
+	 * InAverageBrightness are the matching diffuse SH and average brightness (for example baked from this light's own capture).
+	 * While r.SkyLight.UsePreFiltered is 1 the light uses them in place of a real-time capture, or of a capture, copy and filter
+	 * of its source, once the cube's resource is ready; call again after rebuilding that resource outside the editor. A null cube clears it.
+	 */
+	ENGINE_API void SetPreFilteredSky(UTextureCube* InCube, const FSHVectorRGB3& InIrradiance, float InAverageBrightness);
+	/** True while a pre-filtered sky is set, its cube matches CubemapResolution and r.SkyLight.UsePreFiltered is 1 */
+	ENGINE_API bool UsesPreFilteredSky() const;
+	/** After r.SkyLight.UsePreFiltered changes: a light with a pre-filtered sky captures again, now or when it is next shown */
+	void RefreshPreFilteredSky();
 protected:
+
+	UPROPERTY(transient)
+	TObjectPtr<class UTextureCube> PreFilteredCubemap;
+	FSHVectorRGB3 PreFilteredIrradiance;
+	float PreFilteredAverageBrightness = 1.0f;
 
 #if WITH_EDITOR
 	/** shadow copy saved before effects of PostEditChange() to provide option to roll back edit. */

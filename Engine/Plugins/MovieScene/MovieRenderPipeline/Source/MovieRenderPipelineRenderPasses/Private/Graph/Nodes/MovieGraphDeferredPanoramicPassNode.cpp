@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/Nodes/MovieGraphDeferredPanoramicPassNode.h"
 
@@ -12,7 +13,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDeferredPanoramicPassNode)
 
 UMovieGraphDeferredPanoramicNode::UMovieGraphDeferredPanoramicNode()
-	: NumHorizontalSteps(8)
+	: PanoramicMode(EMoviePipelinePanoramicMode::Pano360)
+	, NumHorizontalSteps(8)
 	, NumVerticalSteps(3)
 	, bFollowCameraOrientation(true)
 	, bAllocateHistoryPerPane(false)
@@ -96,6 +98,9 @@ void UMovieGraphDeferredPanoramicNode::PostLayerRender(
 void UMovieGraphDeferredPanoramicNode::GetFormatResolveArgs(FMovieGraphResolveArgs& OutMergedFormatArgs, const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier) const
 {
 	FString MetadataPrefix = UE::MoviePipeline::GetMetadataPrefixPath(InRenderDataIdentifier);
+
+	OutMergedFormatArgs.FilenameArguments.Add(TEXT("ss_count"), FString::FromInt(SpatialSampleCount));
+	OutMergedFormatArgs.FileMetadata.Add(FString::Printf(TEXT("%s/spatialSampleCount"), *MetadataPrefix), FString::FromInt(SpatialSampleCount));
 
 	OutMergedFormatArgs.FilenameArguments.Add(TEXT("pano_count_h"), FString::FromInt(NumHorizontalSteps));
 	OutMergedFormatArgs.FileMetadata.Add(FString::Printf(TEXT("%s/paneCountH"), *MetadataPrefix), FString::FromInt(NumHorizontalSteps));

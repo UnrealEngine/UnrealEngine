@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,7 +32,7 @@ namespace Metasound
 }
 
 /** Convert a EDataReferenceAccessType to FString. */
-FString METASOUNDGRAPHCORE_API LexToString(Metasound::EDataReferenceAccessType InAccessType);
+FString UE_API LexToString(Metasound::EDataReferenceAccessType InAccessType);
 
 using FMetasoundDataTypeId = void const* const;
 
@@ -41,10 +42,10 @@ namespace Metasound
 	using FDataReferenceID = const void*;
 
 	/** Returns array type associated with the base datatype provided(ex. 'Float:Array' if 'Float' is provided) */
-	METASOUNDGRAPHCORE_API FName CreateArrayTypeNameFromElementTypeName(const FName InTypeName);
+	UE_API FName CreateArrayTypeNameFromElementTypeName(const FName InTypeName);
 
 	/** Returns the base data type with the array extension(ex. 'Float' if 'Float:Array' is provided) */
-	METASOUNDGRAPHCORE_API FName CreateElementTypeNameFromArrayTypeName(const FName InArrayTypeName);
+	UE_API FName CreateElementTypeNameFromArrayTypeName(const FName InArrayTypeName);
 
 
 	/** A Data Reference Interface.
@@ -198,10 +199,9 @@ namespace Metasound
 		}
 	};
 
-	/** Template class for a paramter reference.
+	/** Template class for a parameter reference.
 	 *
-	 * This fulfills the IParamterRef interface, utilizing TDataReferenceTypeInfo to
-	 * define the the TypeName and TypeId of the parameter.
+	 * This utilizes TDataReferenceTypeInfo to define the the TypeName and TypeId of the parameter.
 	 */
 	template <typename DataType>
 	class TDataReference : public IDataReference
@@ -1085,7 +1085,7 @@ namespace Metasound
 		 *
 		 * This method will return a valid TDataWriteReference of the templated data
 		 * type. The returned object is only valid if:
-		 *     1. The template paramter DataType matches that of the underlying data reference.
+		 *     1. The template parameter DataType matches that of the underlying data reference.
 		 *     2. The underlying data reference is has Write access.
 		 *
 		 * If this method's behavior is undefined and will assert if it is called 

@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // uLang Compiler Public API
 
 #pragma once
 
+#include "Templates/Tuple.h"
+#include "Templates/Function.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Containers/Array.h"
-#include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Containers/RangeView.h"
 #include "uLang/Common/Containers/Set.h"
 #include "uLang/Common/Containers/UniquePointerArray.h"
 #include "uLang/Common/Misc/EnumUtils.h"
 #include "uLang/Common/Text/Named.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "uLang/Semantics/ClassKind.h"
 #include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/IntOrInfinity.h"
 #include "uLang/Semantics/MemberOrigin.h"
@@ -19,6 +22,7 @@
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/VisitSet.h"
 #include <cmath> // isnan
+#include <limits>
 
 #define UE_API VERSECOMPILER_API
 
@@ -29,7 +33,6 @@ namespace uLang
 struct SQualifier;
 class CSymbol;
 class CClass;
-class CInterface;
 class CDefinition;
 class CFunctionType;
 class CAstPackage;
@@ -45,7 +48,6 @@ class CTypeVariable;
 class CTupleType;
 class CUnknownType;
 class CAliasType;
-class CClassDefinition;
 class CDataDefinition;
 class CCastableType;
 class CConcreteType;
@@ -78,7 +80,6 @@ class CConcreteType;
     v(Pointer, CPointerType) \
     v(Reference, CReferenceType) \
     v(Option, COptionType) \
-    v(Interface, CInterface) \
     v(Tuple, CTupleType) \
     v(Function, CFunctionType) \
     v(Variable, CTypeVariable) \
@@ -952,6 +953,13 @@ public:
         return false;
     }
 
+    virtual bool CanBePredictsVarDataType() const override
+    {
+        return !_bWeak
+            && _KeyType->GetNormalType().CanBePredictsVarDataType()
+            && _ValueType->GetNormalType().CanBePredictsVarDataType();
+    }
+
     // CTypeBase interface.
     virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override
     {
@@ -1491,7 +1499,7 @@ public:
     int64_t MaxRanking() const { return _MaxRanking; }
 
     bool IsInhabitable() const { return _MinRanking <= _MaxRanking; }
-    bool IsIntrinsicFloatType() const { return std::isnan(GetMax()) && GetMin() == -INFINITY; }
+    bool IsIntrinsicFloatType() const { return std::isnan(GetMax()) && GetMin() == -std::numeric_limits<double>::infinity(); }
 
     // The only reason we preserve the "original" doubles is for AsCode.
     UE_API virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
@@ -1631,18 +1639,6 @@ private:
     TUPtr<CFunctionType> Payload;
 };
 
-template <typename T, typename U>
-struct TPair
-{
-    T First;
-    U Second;
-
-    friend bool operator==(const TPair& Left, const TPair& Right)
-    {
-        return Left.First == Right.First && Left.Second == Right.Second;
-    }
-};
-
 struct STypeVariablePolarity
 {
     const CTypeVariable* TypeVariable;
@@ -1680,10 +1676,6 @@ struct SNormalTypePolarity
  **/
 namespace SemanticTypeUtils
 {
-    VERSECOMPILER_API const CClass* AsSingleClass(const CNormalType& NegativeType, const CNormalType& PositiveType);
-
-    VERSECOMPILER_API const CInterface* AsSingleInterface(const CNormalType& NegativeType, const CNormalType& PositiveType);
-
     VERSECOMPILER_API TArray<STypeVariableSubstitution> Instantiate(const TArray<const CTypeVariable*>& TypeVariables, const uint32_t UploadedAtFnVersion);
 
     VERSECOMPILER_API const CTypeBase* Substitute(const CTypeBase&, ETypePolarity Polarity, const TArray<STypeVariableSubstitution>& InstTypeVariables);
@@ -1739,6 +1731,10 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API bool IsUnknownType(const CTypeBase* Type);
 
     VERSECOMPILER_API bool IsAttributeType(const CTypeBase* Type);
+
+    // Whether the class is a scoped access specifier. Checks the direct superclass edge rather than
+    // the full subtype relation, so it can be evaluated before the inheritance closure is available.
+    VERSECOMPILER_API bool IsScopedAccessSpecifier(const CClass& Class);
 
     VERSECOMPILER_API void ForEachType(
         const CTypeBase*, ETypePolarity,
@@ -1803,7 +1799,7 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const CTypeBase& StripCastableAndConcrete(const CTypeBase&, ETypeConstraintFlags&);
     VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&);
     VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&, ETypeConstraintFlags& OutConstraintFlags);
-    VERSECOMPILER_API CClassDefinition* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
+    VERSECOMPILER_API CClass* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
 
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase*);
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase&);

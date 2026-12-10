@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/FilterBoneOp.h"
+
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FilterBoneOp)
 
@@ -123,22 +126,39 @@ FIKRetargetOpSettingsBase* FIKRetargetFilterBoneOp::GetSettings()
 
 FIKRetargetFilterBoneOpSettings UIKRetargetFilterBoneController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetFilterBoneOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetFilterBoneController::SetSettings(FIKRetargetFilterBoneOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetFilterBoneOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetFilterBoneController::ClearBonesToFilter()
 {
+	if (!HasOpSettings(TEXT("ClearBonesToFilter")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	FIKRetargetFilterBoneOpSettings* Settings = reinterpret_cast<FIKRetargetFilterBoneOpSettings*>(OpSettingsToControl);
 	Settings->BonesToFilter.Reset();
 }
 
 void UIKRetargetFilterBoneController::AddBoneToFilter(const FName InTargetBone)
 {
+	if (!HasOpSettings(TEXT("AddBoneToFilter")))
+	{
+		return;
+	}
 	FIKRetargetFilterBoneOpSettings* Settings = reinterpret_cast<FIKRetargetFilterBoneOpSettings*>(OpSettingsToControl);
 
 	// skip if bone already present
@@ -151,13 +171,35 @@ void UIKRetargetFilterBoneController::AddBoneToFilter(const FName InTargetBone)
 	}
 
 	// add new bone
+	ModifyOwningRetargeter();
 	FFilterBoneData NewBonePair;
 	NewBonePair.TargetBone.BoneName = InTargetBone;
 	Settings->BonesToFilter.Add(NewBonePair);
 }
 
+void UIKRetargetFilterBoneController::RemoveBoneToFilter(const FName InTargetBone)
+{
+	if (!HasOpSettings(TEXT("RemoveBoneToFilter")))
+	{
+		return;
+	}
+	FIKRetargetFilterBoneOpSettings* Settings = reinterpret_cast<FIKRetargetFilterBoneOpSettings*>(OpSettingsToControl);
+	const int32 BoneIndex = Settings->BonesToFilter.IndexOfByPredicate([&InTargetBone](const FFilterBoneData& BoneToFilter) { return BoneToFilter.TargetBone.BoneName == InTargetBone; });
+	if (BoneIndex == INDEX_NONE)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveBoneToFilter: Bone is not being filtered: %s."), *InTargetBone.ToString()));
+		return;
+	}
+	ModifyOwningRetargeter();
+	Settings->BonesToFilter.RemoveAt(BoneIndex);
+}
+
 TArray<FName> UIKRetargetFilterBoneController::GetAllBonesToFilter()
 {
+	if (!HasOpSettings(TEXT("GetAllBonesToFilter")))
+	{
+		return {};
+	}
 	TArray<FName> AllBonesToFilter;
 	
 	FIKRetargetFilterBoneOpSettings* Settings = reinterpret_cast<FIKRetargetFilterBoneOpSettings*>(OpSettingsToControl);

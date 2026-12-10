@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Shader.h: Shader definitions.
@@ -313,10 +314,10 @@ public:
 };
 
 enum class ERayTracingPayloadType : uint32; // actual enum is defined in /Shaders/Shared/RayTracingPayloadType.h
-typedef uint32(*TRaytracingPayloadSizeFunction)();
+typedef uint32(*TRaytracingPayloadSizeFunction)(EShaderPlatform ShaderPlatform);
 ENUM_CLASS_FLAGS(ERayTracingPayloadType);
 
-RENDERCORE_API uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType);
+RENDERCORE_API uint32 GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType PayloadType, EShaderPlatform ShaderPlatform);
 RENDERCORE_API void RegisterRayTracingPayloadType(ERayTracingPayloadType PayloadType, uint32 PayloadSize, TRaytracingPayloadSizeFunction PayloadSizeFunction);
 
 struct FRegisterRayTracingPayloadTypeHelper
@@ -456,6 +457,13 @@ public:
 
 	virtual uint32 GetSizeBytes() const = 0;
 
+	/** Returns the sort key for a shader, derived from its output hash. */
+	inline uint32 GetSortKey(int32 ShaderIndex) const
+	{
+		check(IsValidShaderIndex(ShaderIndex));
+		return SortKeys[ShaderIndex];
+	}
+
 protected:
 	RENDERCORE_API explicit FShaderMapResource(EShaderPlatform InPlatform, int32 NumShaders);
 	RENDERCORE_API virtual ~FShaderMapResource();
@@ -466,6 +474,8 @@ protected:
 #if RHI_RAYTRACING
 		Size += RayTracingLibraryIndices.GetAllocatedSize();
 #endif
+		Size += SortKeys.GetAllocatedSize();
+
 		return Size;
 	}
 
@@ -485,6 +495,9 @@ protected:
 	{
 		return RHIShaders[ShaderIndex].exchange(Shader, std::memory_order_acquire);
 	}
+	
+	/** Populate SortKeys from shader hashes. Called by derived constructors. */
+	void InitSortKeys();
 
 private:
 
@@ -511,6 +524,9 @@ private:
 
 	/** The number of references to this shader map. */
 	std::atomic<int32> NumRefs;
+	
+	/** Shader Draw sort keys derived from shader hashes, computed at construction time. */
+	TArray<uint32> SortKeys;
 };
 
 class FShaderMapResourceCode : public FRefCountedObject
@@ -519,12 +535,11 @@ public:
 #if WITH_EDITORONLY_DATA
 	struct FShaderEditorOnlyDataEntry
 	{
-		// Sets the symbols for this entry to the given buffer if either unset or the hash of the new buffer is "less" than the hash of the stored buffer.
-		// This is done purely for determinism's sake (we always want to store the same copy of symbols in the editoronly data for any given shader bytecode).
-		void ConditionalSetSymbolBuffer(FCompressedBuffer InSymbols);
-	
-		uint64 SymbolHash = 0u; // Used only to ensure the copy of symbols saved is stable for determinism's sake; does not need to be serialized.
-		FCompressedBuffer SymbolBuffer;
+		// Sets the symbols for this entry to the given set of symbol files; hashes every file in the input set and keeps the lowest-hash version, for determinism.
+		void ConditionalSetSymbolFiles(TConstArrayView<FShaderSymbolFile> InSymbolFiles);
+
+		uint64 SymbolFilesHash = 0u; // Cached hash of SymbolFiles used for determinism selection; does not need to be serialized.
+		TArray<FShaderSymbolFile> SymbolFiles;
 
 		/** This field contains a debug string stored in a ShaderSymbols.info file when using r.Shaders.SymbolInfo=1
 		*   Used to facilitate reverse lookup of a shader from a platform shader hash when no full shader symbol 
@@ -576,8 +591,9 @@ public:
 	int32 FindShaderIndex(const FShaderHash& InHash) const;
 
 #if WITH_EDITORONLY_DATA
-	void AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
-	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, const FString& DebugInfo);
+
+	void AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
+	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, const FString& DebugInfo);
 
 	UE_DEPRECATED(5.8, "Shader compiler warnings are no longer stored with shadermap data, and so cannot be logged via this API; please force a recompile of any shaders you wish to see warnings for.")
 	inline void LogShaderCompilerWarnings() {}
@@ -585,13 +601,31 @@ public:
 
 	RENDERCORE_API void ToString(FStringBuilderBase& OutString) const;
 
+	/** Returns a ResourceIndex value for a Shader based on its hash. */
+	RENDERCORE_API int32 AssignShaderResourceIndex(const FShaderHash& InHash);
+
+	/** Removes a shader and its associated data from all arrays based on its hash. */
+	RENDERCORE_API void RemoveShader(const FShaderHash& InHash);
+
+	/** Removes all shaders and clears all associated arrays. */
+	RENDERCORE_API void Empty();
+
 	/** A hash describing the total contents of *this. Constructed from the contents of ShaderHashes during Finalize. */
 	FShaderHash ResourceHash;
+
+	/** Hashes of all shaders, added during compilation. */
 	TArray<FShaderHash> ShaderHashes;
 
+	/** Code resources for all shaders. */
 	TArray<FShaderCodeResource> ShaderCodeResources;
+
+#if WITH_EDITOR
+	/** Transient shaders hashes array sorted based on shader layout order in ShaderMap. Gets built during ShaderMap Finalize. */
+	TArray<FShaderHash> SortedShaderHashes;
+#endif
+
 #if WITH_EDITORONLY_DATA
-	// Optional array of editor-only data indexed in the same order as ShaderEntries (sorted by the shader hash)
+	// Optional array of editor-only data indexed in the same order as ShaderEntries
 	// Empty in the cases where the editor-only data is not serialized.
 	TArray<FShaderEditorOnlyDataEntry> ShaderEditorOnlyDataEntries;
 
@@ -600,15 +634,20 @@ private:
 	// This is to prevent non-determinism issues.
 	void ValidateShaderStatisticsEditorOnlyData(int32 Index, const TArray<FGenericShaderStat>& ShaderStatistics);
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	/** Reorders Shader Data to match the order present in SortedShaderHashes. */
+	void SortShaderData();
+#endif
+
+	/** Computes ResourceHash. */
+	void UpdateHash();
 };
 	
 class FShaderMapResource_InlineCode : public FShaderMapResource
 {
 public:
-	FShaderMapResource_InlineCode(EShaderPlatform InPlatform, FShaderMapResourceCode* InCode)
-		: FShaderMapResource(InPlatform, InCode->ShaderCodeResources.Num())
-		, Code(InCode)
-	{}
+	FShaderMapResource_InlineCode(EShaderPlatform InPlatform, FShaderMapResourceCode* InCode);
 
 	// FShaderMapResource interface
 	RENDERCORE_API virtual FShaderHash GetShaderHash(int32 ShaderIndex) override;
@@ -867,10 +906,12 @@ public:
 	
 	RENDERCORE_API const FShaderHash& GetOutputHash() const;
 
-	/** Returns an identifier suitable for deterministic sorting of shaders between sessions. */
-	uint32 GetSortKey() const { return SortKey; }
+	UE_DEPRECATED(5.9, "Sort Key is no longer stored on FShader. Please use TShaderRef for getting the Sort Key.")
+	uint32 GetSortKey() const { return 0; }
 
-	RENDERCORE_API void Finalize(const FShaderMapResourceCode* Code);
+	UE_DEPRECATED(5.9, "Finalize requires mutable Code Resource.")
+	void Finalize(const FShaderMapResourceCode* Code) { Finalize(const_cast<FShaderMapResourceCode*>(Code)); }
+	RENDERCORE_API void Finalize(FShaderMapResourceCode* Code);
 
 	// Accessors.
 	inline FShaderType* GetType(const FShaderMapPointerTable& InPointerTable) const { return Type.Get(InPointerTable.ShaderTypes); }
@@ -992,9 +1033,6 @@ private:
 	/** The number of instructions the shader takes to execute. */
 	LAYOUT_FIELD_EDITORONLY(uint32, NumInstructions);
 
-	/** Truncated version of OutputHash, intended for sorting. Not suitable for unique shader identification. */
-	LAYOUT_FIELD(uint32, SortKey);
-
 	/** Number of texture samplers the shader uses. */
 	LAYOUT_FIELD_EDITORONLY(uint32, NumTextureSamplers);
 
@@ -1055,6 +1093,19 @@ public:
 	FShaderMapResource* GetResource() const;
 
 	inline ShaderType* operator->() const { return ShaderContent; }
+
+	/** Returns the sort key for this shader, computed from the shader's output hash. */
+	inline uint32 GetSortKey() const
+	{
+		if (ShaderContent)
+		{
+			if (FShaderMapResource* Resource = GetResource())
+			{
+				return Resource->GetSortKey(ShaderContent->GetResourceIndex());
+			}
+		}
+		return 0;
+	}
 
 	inline FRHIShader* GetRHIShaderBase(EShaderFrequency Frequency, bool bRequired = true) const
 	{
@@ -1226,6 +1277,39 @@ using TShaderRef = TShaderRefBase<ShaderType, FShaderMapPointerTable>;
 	SHADER_TYPE_ENTRY(NNERuntimeIREE),
 
 /**
+ * When 1, a shader type built by IMPLEMENT_SHADER_TYPE builds its root shader parameter struct metadata the first time
+ * FShaderType::GetRootParametersMetadata() is called instead of when the type is registered at startup. Building it walks
+ * every member of the shader's parameter struct, and only shader compilation and shader map keys read it through the type,
+ * so a cooked game registers its shader types much faster and builds the metadata only for parameter structs it uses.
+ * Off by default (0: the metadata is built at registration, as before). A platform opts in by defining it in its platform
+ * header, for its cooked game builds only: editor builds (editor, cooker, commandlets) key every type's shaders anyway.
+ */
+#ifndef UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+#define UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS 0
+#endif
+
+/**
+ * The root shader parameter struct metadata of a shader type, given either as a pointer or as the shader class's accessor.
+ * IMPLEMENT_SHADER_TYPE passes the accessor. Meta types whose constructor takes a plain pointer convert it, which calls the
+ * accessor right away, as before.
+ */
+class FShaderTypeRootParametersMetadata
+{
+public:
+	using FAccessor = const FShaderParametersMetadata* (*)();
+
+	FShaderTypeRootParametersMetadata() = default;
+	FShaderTypeRootParametersMetadata(const FShaderParametersMetadata* InMetadata) : Metadata(InMetadata) {}
+	explicit FShaderTypeRootParametersMetadata(FAccessor InAccessor) : Accessor(InAccessor) {}
+
+	/** Returns the metadata, building it now when only the accessor is known. */
+	operator const FShaderParametersMetadata*() const { return Accessor ? Accessor() : Metadata; }
+
+	const FShaderParametersMetadata* Metadata = nullptr;
+	FAccessor Accessor = nullptr;
+};
+
+/**
  * An object which is used to serialize/deserialize, compile, and cache a particular shader class.
  *
  * A shader type can manage multiple instance of FShader across mutiple dimensions such as EShaderPlatform, or permutation id.
@@ -1308,7 +1392,7 @@ public:
 		GetOverrideJobPriorityType InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 		uint32 InTypeSize,
-		const FShaderParametersMetadata* InRootParametersMetadata
+		FShaderTypeRootParametersMetadata InRootParametersMetadata
 #if WITH_EDITOR
 		, GetPermutationIdStringType InGetPermutationIdStringRef = nullptr
 #endif
@@ -1513,7 +1597,15 @@ public:
 	/** Returns the meta data for the root shader parameter struct. */
 	inline const FShaderParametersMetadata* GetRootParametersMetadata() const
 	{
+#if UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+		if (RootParametersMetadataAccessor.load(std::memory_order_acquire) != nullptr)
+		{
+			return BuildRootParametersMetadata();
+		}
+		return RootParametersMetadata.load(std::memory_order_relaxed);
+#else
 		return RootParametersMetadata;
+#endif
 	}
 
 #if WITH_EDITOR
@@ -1560,11 +1652,24 @@ private:
 	GetOverrideJobPriorityType GetOverrideJobPriorityRef;
 	GetPermutationIdStringType GetPermutationIdStringRef;
 #endif
+#if UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
+	/** Root shader parameter struct metadata; built from RootParametersMetadataAccessor on first use while that is set. */
+	mutable std::atomic<const FShaderParametersMetadata*> RootParametersMetadata;
+	mutable std::atomic<FShaderTypeRootParametersMetadata::FAccessor> RootParametersMetadataAccessor;
+
+	RENDERCORE_API const FShaderParametersMetadata* BuildRootParametersMetadata() const;
+#else
 	const FShaderParametersMetadata* const RootParametersMetadata;
+#endif
 
 	TLinkedList<FShaderType*> GlobalListLink;
 
+	/** Adds this type to, or removes it from, the type list, the name map and its sorted array. */
+	void AddToTypeLists();
+	void RemoveFromTypeLists();
+
 	friend void RENDERCORE_API DumpShaderStats( EShaderPlatform Platform, EShaderFrequency Frequency );
+	friend struct FLateShaderRegistrationAccess;
 
 #if WITH_EDITOR
 protected:
@@ -1756,7 +1861,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1779,7 +1884,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1802,7 +1907,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1827,7 +1932,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1850,7 +1955,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
-			ShaderClass::GetRootParametersMetadata() \
+			FShaderTypeRootParametersMetadata(&ShaderClass::GetRootParametersMetadata) \
 			SHADER_TYPE_EDITOR_PERMUTATION_METADATA(ShaderClass) \
 		); \
 		return StaticType; \
@@ -1880,7 +1985,7 @@ struct FShaderCompiledShaderInitializerType
 		ValidateCompiledResultType InValidateCompiledResultRef, \
 		GetOverrideJobPriorityType InGetOverrideJobPriorityRef, \
 		uint32 InTypeSize, \
-		const FShaderParametersMetadata* InRootParametersMetadata = nullptr, \
+		FShaderTypeRootParametersMetadata InRootParametersMetadata = nullptr, \
 		GetPermutationIdStringType InGetPermutationIdStringRef = nullptr \
 		): \
 		FShaderType( \
@@ -1933,7 +2038,7 @@ struct FShaderCompiledShaderInitializerType
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef, \
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef, \
 		uint32 InTypeSize, \
-		const FShaderParametersMetadata* InRootParametersMetadata = nullptr \
+		FShaderTypeRootParametersMetadata InRootParametersMetadata = nullptr \
 		): \
 		FShaderType( \
 			InShaderTypeForDynamicCast, \
@@ -2048,6 +2153,13 @@ protected:
 	bool bShouldOptimizeUnusedOutputs;
 
 	static RENDERCORE_API bool bInitialized;
+
+private:
+	/** Adds this type to, or removes it from, the type list, the name map and its sorted array. */
+	void AddToTypeLists();
+	void RemoveFromTypeLists();
+
+	friend struct FLateShaderRegistrationAccess;
 };
 
 #if !UE_BUILD_DOCS
@@ -2282,7 +2394,9 @@ public:
 
 	RENDERCORE_API void Validate(const FShaderPipelineType* InPipelineType) const;
 
-	RENDERCORE_API void Finalize(const FShaderMapResourceCode* Code);
+	UE_DEPRECATED(5.9, "Finalize requires mutable Code Resource.")
+	void Finalize(const FShaderMapResourceCode* Code) { Finalize(const_cast<FShaderMapResourceCode*>(Code)); }
+	RENDERCORE_API void Finalize(FShaderMapResourceCode* Code);
 
 	enum EFilter
 	{
@@ -2420,14 +2534,28 @@ public:
 	RENDERCORE_API FShaderPipeline* FindOrAddShaderPipeline(FShaderPipeline* Pipeline);
 
 	/**
-	 * Removes the shader of the given type from the shader map
-	 * @param Type Shader type to remove the entry for 
+	 * Removes the shader of the given type and permutation from the shader map.
+	 * @param TypeName Hashed name of the shader type to remove
+	 * @param PermutationId Permutation ID of the shader to remove
+	 * @return Set of output hashes of the removed shaders
 	 */
-	RENDERCORE_API void RemoveShaderTypePermutaion(const FHashedName& TypeName, int32 PermutationId);
+	RENDERCORE_API TSet<FShaderHash> RemoveShaderTypePermutation(const FHashedName& TypeName, int32 PermutationId);
 
-	inline void RemoveShaderTypePermutaion(const FShaderType* Type, int32 PermutationId)
+	UE_DEPRECATED(5.9, "Please use RemoveShaderTypePermutation.")
+	inline TSet<FShaderHash> RemoveShaderTypePermutaion(const FHashedName& TypeName, int32 PermutationId)
 	{
-		RemoveShaderTypePermutaion(Type->GetHashedName(), PermutationId);
+		return RemoveShaderTypePermutation(TypeName, PermutationId);
+	}
+
+	inline TSet<FShaderHash> RemoveShaderTypePermutation(const FShaderType* Type, int32 PermutationId)
+	{
+		return RemoveShaderTypePermutation(Type->GetHashedName(), PermutationId);
+	}
+
+	UE_DEPRECATED(5.9, "Please use RemoveShaderTypePermutation.")
+	inline TSet<FShaderHash> RemoveShaderTypePermutaion(const FShaderType* Type, int32 PermutationId)
+	{
+		return RemoveShaderTypePermutation(Type, PermutationId);
 	}
 
 	RENDERCORE_API void RemoveShaderPipelineType(const FShaderPipelineType* ShaderPipelineType);
@@ -2499,7 +2627,15 @@ public:
 
 	RENDERCORE_API uint32 GetMaxNumInstructionsForShader(const FShaderMapBase& InShaderMap, FShaderType* ShaderType) const;
 
-	RENDERCORE_API void Finalize(const FShaderMapResourceCode* Code);
+	UE_DEPRECATED(5.9, "Finalize requires mutable Code Resource.")
+	void Finalize(const FShaderMapResourceCode* Code) { Finalize(const_cast<FShaderMapResourceCode*>(Code)); }
+	RENDERCORE_API void Finalize(FShaderMapResourceCode* Code);
+
+	/** Sorts the shader map's internal Shaders/ShaderTypes/ShaderPermutations arrays by type name and permutation ID for deterministic ordering. */
+	RENDERCORE_API void SortShaders();
+
+	/** Iterates all shaders and shader pipelines in the map, calling Finalize on each to assign their ResourceIndex. */
+	RENDERCORE_API void FinalizeShaders(FShaderMapResourceCode* Code);
 
 	template <typename THashBuilder>
 	void UpdateHash(THashBuilder& Hasher) const
@@ -2530,6 +2666,7 @@ protected:
 	LAYOUT_FIELD(TMemoryImageArray<TMemoryImagePtr<FShaderPipeline>>, ShaderPipelines);
 	/** The ShaderPlatform Name this shader map was compiled with */
 	LAYOUT_FIELD(FMemoryImageName, ShaderPlatformName);
+	LAYOUT_FIELD_EDITORONLY(bool, bSorted)
 };
 
 class FShaderMapBase
@@ -2566,7 +2703,7 @@ public:
 
 	RENDERCORE_API void FinalizeContent();
 	RENDERCORE_API void UnfreezeContent();
-	RENDERCORE_API bool Serialize(FShaderSerializeContext& Ctx);
+	RENDERCORE_API bool Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedShaderMapContentHash = nullptr);
 
 	EShaderPermutationFlags GetPermutationFlags() const
 	{

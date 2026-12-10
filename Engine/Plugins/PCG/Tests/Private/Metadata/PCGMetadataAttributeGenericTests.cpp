@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PCGAsyncWrapper.h"
 #include "PCGTestsCommon.h"
@@ -638,7 +639,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	
 		bool bHasRun = false;
 		bool bHasRunOnMultiThread = false;
-		PCGTests::Async::AsyncRun(NumThreads, [&Values, &EntryKeysPtr, GenericAttribute, bLockless, StartIndex](int32 ThreadIndex)
+		PCGTests::Async::AsyncRun(NumThreads, [&Values, &EntryKeysPtr, GenericAttribute, bLockless, StartIndex, Chunks, ChunksPerThread, ElementsPerThreads](int32 ThreadIndex)
 		{
 			for (int32 j = 0; j < ChunksPerThread; ++j)
 			{

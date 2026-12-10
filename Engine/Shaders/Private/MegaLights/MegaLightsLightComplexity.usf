@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MegaLightsSamplingDefinitionsCommon.ush"
 
@@ -16,6 +17,7 @@
 
 #include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsVolume.ush"
+#include "MegaLightsVolumeShading.ush"
 #include "MegaLightsVisibility.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
@@ -140,7 +142,7 @@ float GetMaxSceneDepthForInvalidPixels()
 
 	float VolumeMaxDepth = MaxCornerSceneDepth;
 #else
-	float VolumeMaxDepth = ComputeMegaLightsDepthFromZSlice(VolumeViewSize.z);
+	float VolumeMaxDepth = ComputeDepthFromZSlice(MegaLightsVolumeZParams, VolumeViewSize.z);
 #endif
 	return min(LightGridMaxDepth, VolumeMaxDepth);
 }
@@ -308,7 +310,7 @@ void MegaLightsSortLightsForDisplayCS(
 		bool bDoPrint = GroupThreadId.x == 0;
 
 		FShaderPrintContext WidgetContext = InitShaderPrintContext(bDoPrint, TooltipStartViewUV);
-		Print(WidgetContext, TEXT("Tip: \"r.FreezeMouseCursor 1\" before adjusting depth"));
+		Print(WidgetContext, TEXT("Tip: \"r.DebugCursor.Freeze 1\" before adjusting depth"));
 		
 		WidgetContext = InitShaderPrintContext(bDoPrint, LatchDepthViewUV);
 		bool bLatchDepth = AddCheckbox(WidgetContext, LATCH_DEPTH_CHKBOX_NAME, false /*bDefault*/, GetDefaultFontColor());
@@ -353,8 +355,8 @@ void MegaLightsSortLightsForDisplayCS(
 		uint CellIndex = ComputeLightGridCellIndex(ScreenCoord - View.ViewRectMinAndSize.xy, Material.Depth, 0 /*EyeIndex*/);
 		FCulledLightsGridHeader CellHeader = GetCulledLightsGridHeader(CellIndex);
 
-		uint NumDirectionalLights = ForwardLightStruct.NumDirectionalLights >= ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex ?
-			ForwardLightStruct.NumDirectionalLights - ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex : 0;
+		uint NumDirectionalLights = ForwardLightStruct.NumDirectionalLights >= ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex ?
+			ForwardLightStruct.NumDirectionalLights - ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex : 0;
 		uint NumLocalLightsInCell = min(min(CellHeader.NumMegaLights, GetMaxLightsPerCell()), THREADGROUP_SIZE * 2 - NumDirectionalLights);
 		uint CellLightIndex = GroupThreadId.x;
 
@@ -362,7 +364,7 @@ void MegaLightsSortLightsForDisplayCS(
 
 		if (CellLightIndex < NumDirectionalLights)
 		{
-			uint ForwardLightIndex = ForwardLightStruct.DirectionalLightIndices[ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex + CellLightIndex];
+			uint ForwardLightIndex = ForwardLightStruct.DirectionalLightIndices[ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex + CellLightIndex];
 			FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, 0 /*EyeIndex*/);
 			FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 			
@@ -440,10 +442,8 @@ void MegaLightsSortLightsForDisplayCS(
 
 		#if !TRANSLUCENCY_LIGHTING_VOLUME
 		{
-			float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
-			NDCPosition.xy /= NDCPosition.w;
-
-			float3 HistoryUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeMegaLightsNormalizedZSliceFromDepth(NDCPosition.w));
+			const float4 ClipPos = mul(float4(TranslatedWorldPosition, 1), UnjitteredPrevTranslatedWorldToClip);
+			const float3 HistoryUV = ComputeFroxelGridUVFromClipPos(VolumeViewSize, MegaLightsVolumeZParams, ClipPos);
 			PrevVolumeCoord = floor(saturate(HistoryUV) * VolumeViewSize);
 		}
 		#endif
@@ -864,8 +864,10 @@ void MegaLightsIntersectDisplayedLightsCS(
 {
 	FShaderPrintContext Context = InitShaderPrintContext(false, GLightListPrintStartPos);
 
-	// Use ShaderPrint cursor pos instead of GetDebugScreenCoord() so that light selection continues to work when View.CursorPosition is fixed
-	uint2 ScreenCoord = all(DebugCursorPosition >= 0) ? DebugCursorPosition : GetCursorPos(Context) * View.ViewResolutionFraction;
+	// Use the live mouse cursor from ShaderPrint instead of GetDebugScreenCoord() so that light selection continues to work when the debug cursor is frozen or overridden
+	const int2 LiveCursorPosition = GetCursorPos(Context);
+	const int2 CursorPos = all(LiveCursorPosition >= 0) ? LiveCursorPosition : View.CursorPosition;
+	int2 ScreenCoord = all(CursorPos >= 0) ? int2(CursorPos * View.ViewResolutionFraction) : -1;
 	
 	float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 	float2 ViewportUV = (ScreenCoord - View.ViewRectMinAndSize.xy + 0.5f) * View.ViewSizeAndInvSize.zw;
@@ -1573,7 +1575,7 @@ void MegaLightsEstimateLightSamplingCostCS(
 			uint CellIndex = ComputeLightGridCellIndex(ScreenCoord - View.ViewRectMinAndSize.xy, Material.Depth, 0 /*EyeIndex*/);
 			FCulledLightsGridHeader CellHeader = GetCulledLightsGridHeader(CellIndex);
 
-			for (uint LightIndex = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; LightIndex < ForwardLightStruct.NumDirectionalLights; ++LightIndex)
+			for (uint LightIndex = ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex; LightIndex < ForwardLightStruct.NumDirectionalLights; ++LightIndex)
 			{
 				uint ForwardLightIndex = ForwardLightStruct.DirectionalLightIndices[LightIndex];
 				FForwardLightData ForwardLightData = GetForwardLightData(ForwardLightIndex, 0 /*EyeIndex*/);

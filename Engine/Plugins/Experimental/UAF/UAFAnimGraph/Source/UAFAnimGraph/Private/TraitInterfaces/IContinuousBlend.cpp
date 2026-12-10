@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TraitInterfaces/IContinuousBlend.h"
 
@@ -30,5 +31,16 @@ namespace UE::UAF
 		}
 
 		return -1.0f;
+	}
+
+	const UUAFSkeletonBlendMask* IContinuousBlend::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
+	{
+		TTraitBinding<IContinuousBlend> SuperBinding;
+		if (Binding.GetStackInterfaceSuper(SuperBinding))
+		{
+			return SuperBinding.GetBlendMask(Context, ChildIndex);
+		}
+
+		return nullptr;
 	}
 }

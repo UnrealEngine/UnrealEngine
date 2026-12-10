@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Interaction.cpp: See .UC for for info
@@ -261,15 +262,40 @@ void UConsole::BuildRuntimeAutoCompleteList(bool bForce)
 			AutoCompleteList[NewIdx].Command = FuncName;
 			AutoCompleteList[NewIdx].Color = ConsoleSettings->AutoCompleteCommandColor;
 
+			bool bFoundAProperty = false;
 			FString Desc;
 
 			// build a help string
 			// append each property (and it's type) to the help string
 			for (TFieldIterator<FProperty> PropIt(Func); PropIt && (PropIt->PropertyFlags & CPF_Parm); ++PropIt)
 			{
+				if (!bFoundAProperty)
+				{
+					Desc += TEXT("(");
+					bFoundAProperty = true;
+				}
+				else
+				{
+					Desc += TEXT(" ");
+				}
+
 				FProperty* Prop = *PropIt;
-				Desc += FString::Printf(TEXT("%s[%s] "), *Prop->GetName(), *Prop->GetCPPType());
+				Desc += FString::Printf(TEXT("%s[%s]"), *Prop->GetName(), *Prop->GetCPPType());
 			}
+
+			if (bFoundAProperty)
+			{
+				Desc += TEXT(") ");
+			}
+
+#if WITH_EDITORONLY_DATA
+			const FString& Tooltip = Func->GetToolTipText().ToString();
+			if (!Tooltip.IsEmpty())
+			{
+				Desc += Tooltip + TEXT(" ");
+			}
+#endif // WITH_EDITORONLY_DATA
+
 			AutoCompleteList[NewIdx].Desc = Desc + AutoCompleteList[NewIdx].Desc;
 		}
 	}

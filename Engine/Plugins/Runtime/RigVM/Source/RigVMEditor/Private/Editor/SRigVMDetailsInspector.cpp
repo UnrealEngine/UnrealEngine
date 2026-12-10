@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Editor/SRigVMDetailsInspector.h"
 
@@ -10,6 +11,7 @@
 #include "Editor/RigVMGraphDetailCustomization.h"
 #include "Editor/RigVMVariableDetailCustomization.h"
 #include "Editor/RigVMCommentNodeDetailCustomization.h"
+#include "EdGraphNode_Comment.h"
 #include "Framework/Application/SlateApplication.h"
 #include "K2Node.h"
 #include "Editor/RigVMClassSettingsDetailCustomization.h"
@@ -139,7 +141,7 @@ void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, 
 	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass());
 	PropertyView->UnregisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass());
 	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMRuntimeAsset::StaticClass());
-	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMCommentNode::StaticClass());
+	PropertyView->UnregisterInstancedCustomPropertyLayout(UEdGraphNode_Comment::StaticClass());
 }
 
 void SRigVMDetailsInspector::AddReferencedObjects(FReferenceCollector& Collector)
@@ -254,7 +256,7 @@ void SRigVMDetailsInspector::Construct(const FArguments& InArgs)
 	PropertyView->RegisterInstancedCustomPropertyLayout(URigVMRuntimeAsset::StaticClass(), LayoutClassSettingsDetails);
 
 	FOnGetDetailCustomizationInstance CommentNodeDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMCommentNodeDetailCustomization::MakeInstance);
-	PropertyView->RegisterInstancedCustomPropertyLayout(URigVMCommentNode::StaticClass(), CommentNodeDetails);
+	PropertyView->RegisterInstancedCustomPropertyLayout(UEdGraphNode_Comment::StaticClass(), CommentNodeDetails);
 
 	Editor->OnEditorClosed().AddSP(this, &SRigVMDetailsInspector::OnEditorClose);
 

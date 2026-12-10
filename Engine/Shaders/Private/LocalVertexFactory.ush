@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	LocalVertexFactory.ush: Local vertex factory shader code.
@@ -12,10 +13,6 @@
 
 #include "/Engine/Generated/UniformBuffers/PrecomputedLightingBuffer.ush"
 
-#if USE_INSTANCING
-float4 InstancingOffset;
-uint InstanceOffset;
-#endif
 
 #ifndef SUPPORT_GPUSKIN_PASSTHROUGH
 #define SUPPORT_GPUSKIN_PASSTHROUGH 0
@@ -31,10 +28,6 @@ uint InstanceOffset;
 #define VF_VertexOffset 3
 
 #if MANUAL_VERTEX_FETCH
-	Buffer<float4> VertexFetch_InstanceOriginBuffer;
-	Buffer<float4> VertexFetch_InstanceTransformBuffer;
-	Buffer<float4> VertexFetch_InstanceLightmapBuffer;
-
 	#define VF_REQUIRES_HITPROXY_INDIRECTION 1
 	int VertexFactoryGetVertexFetchParameter(int ParameterIndex)
 	{
@@ -100,21 +93,8 @@ struct FVertexFactoryInput
 	// Dynamic instancing related attributes with InstanceIdOffset : ATTRIBUTE13
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(13)
 
-#if USE_INSTANCING && !MANUAL_VERTEX_FETCH
-	float4 InstanceOrigin : ATTRIBUTE8;  // per-instance random in w 
-	half4 InstanceTransform1 : ATTRIBUTE9;  // hitproxy.r + 256 * selected in .w
-	half4 InstanceTransform2 : ATTRIBUTE10; // hitproxy.g in .w
-	half4 InstanceTransform3 : ATTRIBUTE11; // hitproxy.b in .w
-	float4 InstanceLightMapAndShadowMapUVBias : ATTRIBUTE12; 
-#endif //USE_INSTANCING
 
-#if USE_INSTANCING
-	#undef GetInstanceIdFromVF
-	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
-	uint InstanceId	: SV_InstanceID;
-#else
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
-#endif
 	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
 
 #if SUPPORT_GPUSKIN_PASSTHROUGH && !MANUAL_VERTEX_FETCH
@@ -159,9 +139,6 @@ FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexI
 	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 	VF_GPUSCENE_SET_INPUT_FOR_RT(Input, GPUSceneInstanceId, InstanceSceneData.RelativeId);
 
-#if USE_INSTANCING
-	Input.InstanceId = InstanceSceneData.RelativeId;
-#endif
 #else
 	#error "HGS requires GPU Scene support"
 #endif // VF_USE_PRIMITIVE_SCENE_DATA
@@ -220,20 +197,8 @@ struct FPositionOnlyVertexFactoryInput
 	// Dynamic instancing related attributes with InstanceIdOffset : ATTRIBUTE1
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(1)
 
-#if USE_INSTANCING && !MANUAL_VERTEX_FETCH
-	float4 InstanceOrigin : ATTRIBUTE8;  // per-instance random in w 
-	half4 InstanceTransform1 : ATTRIBUTE9;  // hitproxy.r + 256 * selected in .w
-	half4 InstanceTransform2 : ATTRIBUTE10; // hitproxy.g in .w
-	half4 InstanceTransform3 : ATTRIBUTE11; // hitproxy.b in .w
-#endif	// USE_INSTANCING
 
-#if USE_INSTANCING
-	#undef GetInstanceIdFromVF
-	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
-	uint InstanceId : SV_InstanceID;
-#else
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
-#endif
 	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 
 #if MANUAL_VERTEX_FETCH
@@ -252,20 +217,8 @@ struct FPositionAndNormalOnlyVertexFactoryInput
 	// Dynamic instancing related attributes with InstanceIdOffset : ATTRIBUTE1
 	VF_GPUSCENE_DECLARE_INPUT_BLOCK(1)
 
-#if USE_INSTANCING && !MANUAL_VERTEX_FETCH
-	float4 InstanceOrigin : ATTRIBUTE8;  // per-instance random in w 
-	half4 InstanceTransform1 : ATTRIBUTE9;  // hitproxy.r + 256 * selected in .w
-	half4 InstanceTransform2 : ATTRIBUTE10; // hitproxy.g in .w
-	half4 InstanceTransform3 : ATTRIBUTE11; // hitproxy.b in .w
-#endif	// USE_INSTANCING
 
-#if USE_INSTANCING
-	#undef GetInstanceIdFromVF
-	#define GetInstanceIdFromVF(VFInput)				(VFInput.InstanceId)
-	uint InstanceId : SV_InstanceID;
-#else
 	VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()
-#endif
 	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK() 
 
 #if MANUAL_VERTEX_FETCH
@@ -287,7 +240,7 @@ struct FVertexFactoryIntermediatesCommon
 {
 	/** Cached primitive and instance data */
 	FSceneDataIntermediates SceneData;
-#if USE_INSTANCING || USE_INSTANCE_CULLING
+#if USE_INSTANCE_CULLING
 	FVertexFactoryInstanceInput InstanceInput;
 #endif
 #if USE_SPLINEDEFORM
@@ -318,10 +271,7 @@ struct FVertexFactoryIntermediates
 #endif
 
 	float IsVisible;
-#if USE_INSTANCING
-	float4 InstanceLightMapAndShadowMapUVBias;
-#endif
-#if USE_INSTANCING || USE_INSTANCE_CULLING
+#if USE_INSTANCE_CULLING
 	// x = per-instance fade out amount, y = hide/show flag, z dither fade cutoff, w - CustomData index
 	float4 PerInstanceParams;
 #endif
@@ -391,106 +341,8 @@ FVertexFactoryInstanceInput InitInstanceInput()
 	);
 }
 
-#if USE_INSTANCING
-
-#if MANUAL_VERTEX_FETCH
-
-FVertexFactoryInstanceInput ManualFetchInstanceInput(uint InstanceId)
-{
-	FVertexFactoryInstanceInput Result = (FVertexFactoryInstanceInput)0;
-	Result.Transform1 = InstanceVF.VertexFetch_InstanceTransformBuffer[3 * (InstanceId + InstanceOffset) + 0];
-	Result.Transform2 = InstanceVF.VertexFetch_InstanceTransformBuffer[3 * (InstanceId + InstanceOffset) + 1];
-	Result.Transform3 = InstanceVF.VertexFetch_InstanceTransformBuffer[3 * (InstanceId + InstanceOffset) + 2];
-	Result.Origin = InstanceVF.VertexFetch_InstanceOriginBuffer[(InstanceId + InstanceOffset)];
-
-	return Result;
-}
-
-#define LOCALVF_GET_INSTANCE_INPUT(VFInput) ManualFetchInstanceInput(GetInstanceId(GetInstanceIdFromVF(VFInput)))
-
-#else
-
-#define LOCALVF_GET_INSTANCE_INPUT(VFInput) MakeInstanceInput( \
-	VFInput.InstanceTransform1, \
-	VFInput.InstanceTransform2, \
-	VFInput.InstanceTransform3, \
-	VFInput.InstanceOrigin)
-
-#endif // MANUAL_VERTEX_FETCH
-
-float4x4 GetInstanceTransform(FVertexFactoryInstanceInput InstanceInput)
-{
-	return float4x4(
-		float4(InstanceInput.Transform1.xyz, 0.0f),
-		float4(InstanceInput.Transform2.xyz, 0.0f),
-		float4(InstanceInput.Transform3.xyz, 0.0f),
-		float4(InstanceInput.Origin.xyz, 1.0f)
-	);
-}
-
-float4x4 GetInstanceTransform(FVertexFactoryIntermediatesCommon Intermediates)
-{
-	return GetInstanceTransform(Intermediates.InstanceInput);
-}
-
-float4x4 GetInstanceTransform(FVertexFactoryIntermediates Intermediates)
-{
-	return GetInstanceTransform(Intermediates.Common);
-}
-
-float4x4 GetInstancePrevTransform(FVertexFactoryIntermediates Intermediates)
-{
-	// Assumes instance transform never change, which means per-instance motion will cause TAA and motion blur artifacts.
-	return GetInstanceTransform(Intermediates);
-}
-
-float4x4 GetInstanceTransform(FPositionOnlyVertexFactoryInput Input)
-{
-	return GetInstanceTransform(LOCALVF_GET_INSTANCE_INPUT(Input));
-}
-
-float4x4 GetInstanceTransform(FPositionAndNormalOnlyVertexFactoryInput Input)
-{
-	return GetInstanceTransform(LOCALVF_GET_INSTANCE_INPUT(Input));
-}
-
-half3x3 GetInstanceToLocal3x3(FVertexFactoryIntermediates Intermediates)
-{
-	return (half3x3)GetInstanceTransform(Intermediates);
-}
-
-float2 GetInstanceShadowMapBias(FVertexFactoryIntermediates Intermediates)
-{
-	return Intermediates.InstanceLightMapAndShadowMapUVBias.zw;
-}
-
-float2 GetInstanceLightMapBias(FVertexFactoryIntermediates Intermediates)
-{
-	return Intermediates.InstanceLightMapAndShadowMapUVBias.xy;
-}
-
-float GetInstanceSelected(FVertexFactoryIntermediates Intermediates)
-{
-	return trunc(Intermediates.Common.InstanceInput.Transform1.w * (1.0 / 256.0));
-}
-
-float GetInstanceRandom(FVertexFactoryIntermediates Intermediates)
-{
-	return Intermediates.Common.InstanceInput.Origin.w;
-}
-
-float3 GetInstanceOrigin(FVertexFactoryIntermediates Intermediates)
-{
-	float3 Offset = mul(InstancingOffset.xyz, GetInstanceToLocal3x3(Intermediates));
-	return Intermediates.Common.InstanceInput.Origin.xyz + Offset;
-}
-
-#else // !USE_INSTANCING
-
 // Stub this for non-instancing
 #define LOCALVF_GET_INSTANCE_INPUT(VFInput) InitInstanceInput()
-
-#endif	// USE_INSTANCING
 
 /** Converts from vertex factory specific interpolants to a FMaterialPixelParameters, which is used by material inputs. */
 FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVSToPS Interpolants, float4 SvPosition)
@@ -518,7 +370,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 
 	Result.VertexColor = GetColor(Interpolants);
 
-#if USE_INSTANCING || USE_INSTANCE_CULLING 
+#if USE_INSTANCE_CULLING
 	#if	NEEDS_PER_INSTANCE_PARAMS
 		Result.PerInstanceParams = Interpolants.PerInstanceParams;
 	#else
@@ -636,46 +488,6 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 		Result.PositionInstanceSpace = VertexFactoryGetInstanceSpacePosition(Input, Intermediates);
 	}
 
-#if USE_INSTANCING
-	float4x4 InstanceToPrimitive = GetInstanceTransform(Intermediates);
-	if (bIsPreviousFrame)
-	{
-		Result.PositionPrimitiveSpace = mul(float4(WorldPosition, 1), DFFastToTranslatedWorld(PrimitiveData.PreviousWorldToLocal, ResolvedView.PrevPreViewTranslation)).xyz;
-	}
-	else
-	{
-		Result.PositionPrimitiveSpace = mul(float4(Result.PositionInstanceSpace, 1), InstanceToPrimitive).xyz;
-	}
-
-	Result.InstanceLocalToWorld = DFMultiply(InstanceToPrimitive, PrimitiveData.LocalToWorld);
-	#if	NEEDS_PER_INSTANCE_PARAMS
-	Result.PerInstanceParams = Intermediates.PerInstanceParams;
-	#endif
-	Result.InstanceId = GetInstanceId(GetInstanceIdFromVF(Input));
-	Result.InstanceOffset = InstanceOffset;
-	Result.PrevFrameLocalToWorld = DFMultiply(GetInstancePrevTransform(Intermediates), PrimitiveData.PreviousLocalToWorld);
-	Result.PerInstanceRandom = GetInstanceRandom(Intermediates);
-
-	// Calculate derived world to local
-	{
-		float3 Scale2;
-		Scale2.x = length2(InstanceToPrimitive[0].xyz);
-		Scale2.y = length2(InstanceToPrimitive[1].xyz);
-		Scale2.z = length2(InstanceToPrimitive[2].xyz);
-
-		float3 InvNonUniformScale = rsqrt(Scale2);
-
-		float4x4 LocalToInstance = InstanceToPrimitive;
-		LocalToInstance[0].xyz	*= Pow2(InvNonUniformScale.x);
-		LocalToInstance[1].xyz	*= Pow2(InvNonUniformScale.y);
-		LocalToInstance[2].xyz	*= Pow2(InvNonUniformScale.z);
-		LocalToInstance[3].xyz	 = 0.0f;
-		LocalToInstance			 = transpose(LocalToInstance);
-		LocalToInstance[3].xyz	 = mul(float4(-InstanceToPrimitive[3].xyz, 0.0f), LocalToInstance).xyz;
-
-		Result.InstanceWorldToLocal = DFMultiply(PrimitiveData.WorldToLocal, LocalToInstance);
-	}
-#else
 	Result.PrevFrameLocalToWorld = InstanceData.PrevLocalToWorld;
 	#if USE_INSTANCE_CULLING
 		if (bIsPreviousFrame)
@@ -699,8 +511,6 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 		Result.CustomDataCount = InstanceData.CustomDataCount;
 	#endif
 	Result.PerInstanceRandom = InstanceData.RandomID;
-#endif
-
 	Result.VertexColor = Intermediates.Color;
 
 	// does not handle instancing!
@@ -787,11 +597,7 @@ float4 CalcPositionInstanceSpace(FVertexFactoryIntermediatesCommon Intermediates
 
 float4 CalcPositionPrimitiveSpace(FVertexFactoryIntermediatesCommon Intermediates, float4 Position)
 {
-#if USE_INSTANCING
-	return mul(CalcPositionInstanceSpace(Intermediates, Position), GetInstanceTransform(Intermediates));
-#else
 	return CalcPositionInstanceSpace(Intermediates, Position);
-#endif
 }
 
 half3x3 CalcTangentToLocal(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, inout float TangentSign)
@@ -849,16 +655,7 @@ half3x3 CalcTangentToLocal(FVertexFactoryInput Input, FVertexFactoryIntermediate
 
 half3x3 CalcTangentToWorld(FVertexFactoryIntermediates Intermediates, half3x3 TangentToLocal)
 {
-#if USE_INSTANCING
-	half3x3 InstanceToWorld = mul(GetInstanceToLocal3x3(Intermediates), DFToFloat3x3(GetInstanceData(Intermediates).LocalToWorld));
-	// remove scaling
-	InstanceToWorld[0] = normalize(InstanceToWorld[0]);
-	InstanceToWorld[1] = normalize(InstanceToWorld[1]);
-	InstanceToWorld[2] = normalize(InstanceToWorld[2]);
-	half3x3 TangentToWorld = mul(TangentToLocal, InstanceToWorld);
-#else
 	half3x3 TangentToWorld = CalcTangentToWorldNoScale(Intermediates, TangentToLocal);
-#endif	// USE_INSTANCING
 	return TangentToWorld;
 }
 
@@ -866,10 +663,6 @@ FVertexFactoryIntermediatesCommon GetVertexFactoryCommonIntermediates(FSceneData
 {
 	FVertexFactoryIntermediatesCommon Intermediates = (FVertexFactoryIntermediatesCommon)0;
 	Intermediates.SceneData = SceneData;
-
-#if USE_INSTANCING
-	Intermediates.InstanceInput = InstanceInput;
-#endif
 
 #if USE_SPLINEDEFORM
 	Intermediates.SplineMeshParams = GetSplineMeshParams(GetInstanceData(Intermediates));
@@ -961,58 +754,13 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.Color = Input.Color FCOLOR_COMPONENT_SWIZZLE; // Swizzle vertex color.
 #endif
 
-#if USE_INSTANCING && MANUAL_VERTEX_FETCH
-	uint InstanceId = GetInstanceIdFromVF(Input);
-	Intermediates.InstanceLightMapAndShadowMapUVBias = InstanceVF.VertexFetch_InstanceLightmapBuffer[(InstanceId + InstanceOffset)];
-#elif USE_INSTANCING
-	Intermediates.InstanceLightMapAndShadowMapUVBias = Input.InstanceLightMapAndShadowMapUVBias;
-#endif
-
 	float TangentSign = 1.0;
 	Intermediates.TangentToLocal = CalcTangentToLocal(Input, Intermediates, TangentSign);
 	Intermediates.TangentToWorld = CalcTangentToWorld(Intermediates, Intermediates.TangentToLocal);
 	Intermediates.TangentToWorldSign = TangentSign * GetInstanceData(Intermediates).DeterminantSign;
 
-#if USE_INSTANCING
-	// GPUCULL_TODO: This can't be right
-	float3 InstanceTranslatedLocation = TransformLocalToTranslatedWorld(GetInstanceOrigin(Intermediates), PrimitiveData.LocalToWorld).xyz;
-	float InstanceViewDistance = length(InstanceTranslatedLocation);
-	#if	NEEDS_PER_INSTANCE_PARAMS	
-		// x = per-instance fade out factor, y = zero or one depending of if it is shown at all, z is dither cutoff 
-		// PerInstanceParams.y stores a hide/show flag for this instance
-		Intermediates.PerInstanceParams.x = 1.0 - saturate((InstanceViewDistance - InstancedVFLooseParameters.InstancingFadeOutParams.x) * InstancedVFLooseParameters.InstancingFadeOutParams.y);
-		// InstancingFadeOutParams.z,w are RenderSelected and RenderDeselected respectively.
-		#if USE_DITHERED_LOD_TRANSITION
-			float RandomLOD = InstancedVFLooseParameters.InstancingViewZCompareZero.w * InstanceData.RandomID;
-			float ViewZZero = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginZero.xyz) + RandomLOD;
-			float ViewZOne = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginOne.xyz) + RandomLOD;
-			Intermediates.PerInstanceParams.z = 
-				dot(float3(ViewZZero.xxx > InstancedVFLooseParameters.InstancingViewZCompareZero.xyz), InstancedVFLooseParameters.InstancingViewZConstant.xyz) * InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginZero.w +
-				dot(float3(ViewZOne.xxx > InstancedVFLooseParameters.InstancingViewZCompareOne.xyz), InstancedVFLooseParameters.InstancingViewZConstant.xyz) * InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginOne.w;
-			Intermediates.PerInstanceParams.y *= abs(Intermediates.PerInstanceParams.z) < .999;
-		#else
-			Intermediates.PerInstanceParams.z = 0;
-		#endif
-	
-		#if USES_PER_INSTANCE_CUSTOM_DATA
-			// index into instance CustomData
-			Intermediates.PerInstanceParams.w = asfloat(GetInstanceId(GetInstanceIdFromVF(Input)) + InstanceOffset);
-		#endif
-
-		// Disable WPO if this instance is not visible for dithered LOD transition or instance fade reasons
-		if (Intermediates.PerInstanceParams.y == 0.0f)
-		{
-			Intermediates.bEvaluateWorldPositionOffset = false;
-		}
-	#else
-		Intermediates.PerInstanceParams = float4(1.f,Intermediates.IsVisible,0.f,0.f);
-	#endif // NEEDS_PER_INSTANCE_PARAMS
-
-	const float InstanceViewDistSq = Square(InstanceViewDistance);
-#else
 	// get the "instance" view distance from the primitive bounding center
 	const float InstanceViewDistSq = length2(DFFastToTranslatedWorld(PrimitiveData.ObjectWorldPosition, ResolvedView.PreViewTranslation));
-#endif // USE_INSTANCING
 
 #if !USE_INSTANCE_CULLING && USES_WORLD_POSITION_OFFSET && !ALWAYS_EVALUATE_WORLD_POSITION_OFFSET && (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1)
 	// In this case, we have to do the WPO disable distance check in the VS because it wasn't done in instance culling
@@ -1135,8 +883,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	#if USE_INSTANCE_CULLING
 		const float2 InstanceLightMapScaleBias = CondMask(bHasPerInstanceCoordinateScaleBias, InstanceData.LightMapAndShadowMapUVBias.xy, LightMapCoordinateScaleBias.zw);
 		LightMapCoordinate = LightMapCoordinateInput * LightMapCoordinateScaleBias.xy + InstanceLightMapScaleBias;
-	#elif USE_INSTANCING
-		LightMapCoordinate = LightMapCoordinateInput * LightMapCoordinateScaleBias.xy + GetInstanceLightMapBias(Intermediates);
 	#else
 		LightMapCoordinate = LightMapCoordinateInput * LightMapCoordinateScaleBias.xy + LightMapCoordinateScaleBias.zw;
 	#endif
@@ -1146,8 +892,6 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 		#if USE_INSTANCE_CULLING
 			const float2 InstanceShadowMapScaleBias = CondMask(bHasPerInstanceCoordinateScaleBias, InstanceData.LightMapAndShadowMapUVBias.zw, ShadowMapCoordinateScaleBias.zw);
 			ShadowMapCoordinate = LightMapCoordinateInput * ShadowMapCoordinateScaleBias.xy + InstanceShadowMapScaleBias;
-		#elif USE_INSTANCING
-			ShadowMapCoordinate = LightMapCoordinateInput * ShadowMapCoordinateScaleBias.xy + GetInstanceShadowMapBias(Intermediates);
 		#else
 			ShadowMapCoordinate = LightMapCoordinateInput * ShadowMapCoordinateScaleBias.xy + ShadowMapCoordinateScaleBias.zw;
 		#endif
@@ -1170,11 +914,7 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 #endif
 
 #if LOCAL_VF_INTERPOLATE_PER_INSTANCE_RANDOM
-	#if USE_INSTANCING
-		Interpolants.PerInstanceRandom = GetInstanceRandom(Intermediates);
-	#else
 		Interpolants.PerInstanceRandom = InstanceData.RandomID;
-	#endif
 #endif
 
 	SetSceneData(Interpolants, Intermediates.Common.SceneData);
@@ -1214,12 +954,7 @@ float3 VertexFactoryGetWorldNormal(FPositionAndNormalOnlyVertexFactoryInput Inpu
 	float3 InvScale = GetInstanceData(Intermediates).InvNonUniformScale;
 	float3 Normal = Input.Normal.xyz;
 
-#if USE_INSTANCING
-	const float3 InstanceTransformedNormal = mul(float4(Normal, 0), GetInstanceTransform(Input)).xyz;
-	return RotateLocalToWorld(InstanceTransformedNormal, LocalToWorld, InvScale);
-#else
 	return RotateLocalToWorld(Normal, LocalToWorld, InvScale);
-#endif
 }
 
 float3 VertexFactoryGetWorldNormal(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
@@ -1262,10 +997,6 @@ float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, 
 float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
 	float4 PrevLocalPosition = float4(VertexFactoryGetPreviousInstanceSpacePosition(Input, Intermediates), 1);
-#if USE_INSTANCING
-	float4x4 InstanceTransform = GetInstancePrevTransform(Intermediates);
-	PrevLocalPosition = mul(Input.Position, InstanceTransform);
-#endif
 	FDFMatrix PreviousLocalToWorld = GetInstanceData(Intermediates).PrevLocalToWorld;
 
 #if defined(IS_VELOCITY_SHADER) && STEREO_MOTION_VECTORS

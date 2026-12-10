@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transcoder/TmvMediaPlayerFrameProducerResource.h"
 
 #include "Async/Async.h"
+#include "GenerateMips.h"
+#include "ImageCore.h"
+#include "Misc/ScopeExit.h"
 #include "MediaDelegates.h"
 #include "MediaTexture.h"
 #include "PixelShaderUtils.h"
@@ -15,6 +19,7 @@
 #include "Transcoder/TmvMediaFrameEncoder.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
+#include "Transcoder/TmvMediaTranscodeTransformLayout.h"
 #include "Utils/TmvMediaFrameUtils.h"
 #include "Utils/TmvMediaGpuReadback.h"
 #include "Utils/TmvMediaTimeUtils.h"
@@ -183,6 +188,12 @@ namespace UE::TmvMedia
 
 		/** Frame time for this readback request */
 		FTmvMediaFrameTimeInfo TimeInfo;
+
+		/**
+		 * Number of consecutive output frames, from TimeInfo.FrameIndex, this frame stands for. More than one when the
+		 * output frame rate is higher than the source's.
+		 */
+		int32 NumOutputFrames = 1;
 	};
 
 	void SubmitReadbackRequest(
@@ -200,6 +211,39 @@ namespace UE::TmvMedia
 		{
 			TmvMedia::AddEnqueueCopyPass(InBuilder, InReadbackRequest->Readbacks[MipIndex].Get(), InReadbackRdg, MipIndex);
 		}
+	}
+
+	/** A frame that could not be read back is missing from the output, so the job fails. */
+	void ReportReadbackFailure(UTmvMediaTranscodeJob* InParentJob)
+	{
+		if (InParentJob && InParentJob->IsRunning() && !InParentJob->bIsError)
+		{
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, NSLOCTEXT("TmvMediaPlayerFrameProducer", "ReadbackFailed", "Reading a frame back from the GPU failed"));
+		}
+	}
+
+	/** Copies the frame's buffers, for an output frame that repeats a source frame: later stages may convert in place. */
+	TUniquePtr<FTmvMediaFrameMips> CopyFrameMips(const FTmvMediaFrameMips& InFrameMips)
+	{
+		TUniquePtr<FTmvMediaFrameMips> Copy = MakeUnique<FTmvMediaFrameMips>();
+		Copy->TimeInfo = InFrameMips.TimeInfo;
+		Copy->SourceInfo = InFrameMips.SourceInfo;
+		for (const FTmvMediaFrameMipBufferHandle& MipBuffer : InFrameMips.MipBuffers)
+		{
+			if (!MipBuffer)
+			{
+				return nullptr;
+			}
+			const FTmvMediaFrameMipInfo& MipInfo = MipBuffer->GetMipInfoRef();
+			TSharedPtr<FTmvMediaFrameMipMemoryBuffer> MipCopy = MakeShared<FTmvMediaFrameMipMemoryBuffer>();
+			if (!MipInfo.Planes.IsValidIndex(0) || !MipCopy->RequestAllocation(MipInfo))
+			{
+				return nullptr;
+			}
+			FMemory::Memcpy(MipCopy->GetPlaneBufferForComponent(0), MipBuffer->GetPlaneBufferForComponent(0), MipInfo.Planes[0].GetMemorySizeInBytes());
+			Copy->MipBuffers.Add(MipCopy);
+		}
+		return Copy;
 	}
 
 	TUniquePtr<FTmvMediaFrameMips> ProcessReadbackRequest(const TSharedPtr<FFrameReadbackRequest>& InReadbackRequest)
@@ -290,8 +334,28 @@ FTmvMediaPlayerFrameProducerResource::FTmvMediaPlayerFrameProducerResource(UTmvM
 	: ParentJob_RenderThread(InParentJob)
 	, MediaTexture_RenderThread(InMediaTexture)
 	, MediaFrameRate_RenderThread(0, 0) // invalid
+	, OutputFrameRate_RenderThread(0, 0) // invalid
 {
 	LastRenderedSampleTime = FirstRenderedSampleTime = FTimespan::MinValue();	// Indicates nothing is rendered yet.
+
+	if (InParentJob)
+	{
+		const FTmvMediaTranscodeJobSettings& Settings = InParentJob->Settings;
+		if (Settings.bEnableTransform)
+		{
+			Transform = Settings.Transform;
+			if (Settings.bEnableOverlay)
+			{
+				Overlay = Settings.Overlay;
+			}
+		}
+		if (Settings.bEnableOutputFrameRate && Settings.OutputFrameRate.IsValid())
+		{
+			OutputFrameRate = Settings.OutputFrameRate;
+		}
+		bEnableMipMapping = Settings.bEnableMipMapping;
+		bTrimmed = Settings.bEnableTrim;
+	}
 }
 
 FTmvMediaPlayerFrameProducerResource::~FTmvMediaPlayerFrameProducerResource() = default;
@@ -312,7 +376,7 @@ void FTmvMediaPlayerFrameProducerResource::ReleaseReadbackRequest(TSharedPtr<UE:
 	FScopeLock lock(&AvailableRequestsLock);
 
 	// Recycle the request for next frame.
-	if (AvailableRequests.Num() < 32) // Runaway Protection
+	if (AvailableRequests.Num() < MaxPendingReadbacks) // Runaway Protection
 	{
 		AvailableRequests.Add(MoveTemp(InReadbackRequest));
 	}
@@ -340,6 +404,89 @@ void FTmvMediaPlayerFrameProducerResource::ProcessPendingReadbackRequests(FRHICo
 	}
 
 	PendingRequests.RemoveAll([](const TSharedPtr<FFrameReadbackRequest>& InRequest) { return !InRequest.IsValid(); });
+}
+
+void FTmvMediaPlayerFrameProducerResource::CancelPendingReadbacks_RenderThread()
+{
+	for (TSharedPtr<UE::TmvMedia::FFrameReadbackRequest>& PendingRequest : PendingRequests)
+	{
+		ReleaseReadbackRequest(MoveTemp(PendingRequest));
+		--SubmittedCount;
+	}
+	PendingRequests.Reset();
+	bReadbacksCancelled_RenderThread = true;
+}
+
+void FTmvMediaPlayerFrameProducerResource::SetOverlayMediaTexture(UMediaTexture* InOverlayMediaTexture)
+{
+	OverlayMediaTexture_RenderThread = InOverlayMediaTexture;
+}
+
+void FTmvMediaPlayerFrameProducerResource::SetOverlayImage_RenderThread(FRHICommandListImmediate& InRHICmdList, const FImage& InImage)
+{
+	FImage Linear;
+	InImage.CopyTo(Linear, ERawImageFormat::RGBA16F, EGammaSpace::Linear);
+	const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("TmvMediaOverlayImage"), Linear.SizeX, Linear.SizeY, PF_FloatRGBA)
+		.SetFlags(ETextureCreateFlags::ShaderResource)
+		.SetInitialState(ERHIAccess::SRVMask);
+	OverlayImageRhi = InRHICmdList.CreateTexture(Desc);
+	const FUpdateTextureRegion2D Region(0, 0, 0, 0, Linear.SizeX, Linear.SizeY);
+	InRHICmdList.UpdateTexture2D(OverlayImageRhi, 0, Region, Linear.SizeX * Linear.GetBytesPerPixel(), Linear.RawData.GetData());
+}
+
+FRDGTextureRef FTmvMediaPlayerFrameProducerResource::AddOverlayPasses(FRDGBuilder& InGraphBuilder, FRDGTextureRef InFrame)
+{
+	FRHITexture* OverlayRhi = OverlayImageRhi.GetReference();
+	if (!OverlayRhi)
+	{
+		const UMediaTexture* OverlayMediaTexture = OverlayMediaTexture_RenderThread.Get();
+		const FTextureResource* OverlayResource = OverlayMediaTexture ? OverlayMediaTexture->GetResource() : nullptr;
+		OverlayRhi = OverlayResource ? OverlayResource->GetTexture2DRHI() : nullptr;
+	}
+
+	// The overlay's canvas is the frame: a zero size takes the frame's, not the size of the overlay's own picture.
+	FTmvMediaTranscodeTransform OverlayTransform = Overlay->Transform;
+	OverlayTransform.CanvasSize.X = OverlayTransform.CanvasSize.X > 0 ? OverlayTransform.CanvasSize.X : InFrame->Desc.Extent.X;
+	OverlayTransform.CanvasSize.Y = OverlayTransform.CanvasSize.Y > 0 ? OverlayTransform.CanvasSize.Y : InFrame->Desc.Extent.Y;
+
+	UE::TmvMedia::FTranscodeTransformLayout OverlayLayout;
+	FString Error;
+	if (!OverlayRhi)
+	{
+		Error = TEXT("The overlay has no picture to draw.");
+	}
+	else if (UE::TmvMedia::ResolveTransformLayout(OverlayTransform, FIntPoint(OverlayRhi->GetSizeX(), OverlayRhi->GetSizeY()), OverlayLayout, &Error)
+		&& OverlayLayout.CanvasSize != InFrame->Desc.Extent)
+	{
+		Error = FString::Printf(TEXT("The overlay's canvas (%dx%d) is not the frame's (%dx%d)."),
+			OverlayLayout.CanvasSize.X, OverlayLayout.CanvasSize.Y, InFrame->Desc.Extent.X, InFrame->Desc.Extent.Y);
+	}
+	if (!Error.IsEmpty())
+	{
+		if (!bOverlayErrorReported)
+		{
+			bOverlayErrorReported = true;
+			UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: Invalid overlay: %ls", *Error);
+			UTmvMediaTranscodeJob* ParentJob = ParentJob_RenderThread.Get();
+			if (ParentJob && ParentJob->IsRunning() && !ParentJob->bIsError)
+			{
+				UTmvMediaTranscodeJob::SafeReportError(ParentJob, FText::FromString(Error));
+			}
+		}
+		return InFrame;
+	}
+
+	const FRDGTextureDesc CanvasDesc = FRDGTextureDesc::Create2D(
+		InFrame->Desc.Extent, PF_FloatRGBA, FClearValueBinding::Transparent, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	FRDGTextureRef OverlaySourceRdg = InGraphBuilder.RegisterExternalTexture(CreateRenderTarget(OverlayRhi, TEXT("OverlaySource")));
+	FRDGTextureRef OverlayCanvasRdg = InGraphBuilder.CreateTexture(CanvasDesc, TEXT("OverlayCanvas"));
+	UE::TmvMedia::AddTransformTexturePasses(InGraphBuilder, OverlaySourceRdg, OverlayCanvasRdg, OverlayLayout);
+
+	// Where the frame is transparent (a transparent canvas background), a blend mode has nothing to combine with and
+	// draws the plain overlay.
+	FRDGTextureRef MergedRdg = InGraphBuilder.CreateTexture(InFrame->Desc, TEXT("MergedFrame"));
+	UE::TmvMedia::AddBlendTexturePass(InGraphBuilder, InFrame, OverlayCanvasRdg, MergedRdg, Overlay->BlendMode, Overlay->Opacity, /*bInKeepBaseAlpha*/ true);
+	return MergedRdg;
 }
 
 const FTextureResource* FTmvMediaPlayerFrameProducerResource::GetMediaTextureResource() const
@@ -383,6 +530,38 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		return;
 	}
 
+	UE_LOGF(LogTmvMedia, Verbose,
+		"Transcode Frame Producer: Render callback Time=%ls Duration=%ls (PrevLast=%ls).",
+		*InMediaTextureSample->GetTime().Time.ToString(),
+		*InMediaTextureSample->GetDuration().ToString(),
+		*LastRenderedSampleTime.load().ToString());
+
+	CaptureMediaTexture_RenderThread(InMediaTextureResource, InMediaTextureSample->GetTime().Time, InMediaTextureSample->GetDuration());
+}
+
+void FTmvMediaPlayerFrameProducerResource::CaptureHeldFrame_RenderThread(const FTimespan& InSampleTime, const FTimespan& InSampleDuration)
+{
+	if (LastRenderedSampleTime.load() == FTimespan::MinValue() || InSampleTime <= LastRenderedSampleTime.load()
+		|| bInsufficientMemoryForFrame.load(std::memory_order_relaxed))
+	{
+		return;
+	}
+
+	if (const FTextureResource* MediaTextureResource = GetMediaTextureResource())
+	{
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Sample Time %ls was not rendered (no pixels); capturing the frame the media texture holds.",
+			*InSampleTime.ToString());
+		CaptureMediaTexture_RenderThread(MediaTextureResource, InSampleTime, InSampleDuration);
+	}
+}
+
+void FTmvMediaPlayerFrameProducerResource::CaptureMediaTexture_RenderThread(const FTextureResource* InMediaTextureResource, const FTimespan& InSampleTime, const FTimespan& InSampleDuration)
+{
+	if (bReadbacksCancelled_RenderThread)
+	{
+		return;
+	}
+
 	FRHITexture* MediaTextureRhi = InMediaTextureResource->GetTexture2DRHI();
 	if (!MediaTextureRhi)
 	{
@@ -390,45 +569,137 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		return;
 	}
 
-	UE_LOGF(LogTmvMedia, Verbose,
-		"Transcode Frame Producer: Render callback Time=%ls Duration=%ls (PrevLast=%ls).",
-		*InMediaTextureSample->GetTime().Time.ToString(),
-		*InMediaTextureSample->GetDuration().ToString(),
-		*LastRenderedSampleTime.load().ToString());
-
 	// Avoid re-encoding already rendered samples: only accept a strictly newer time. The player can
 	// re-deliver the same sample at end-of-stream (block-on-range settling on the last frame), so
 	// rejecting equal times too - not just earlier ones - stops the same frame being read back and
 	// encoded twice. LastRenderedSampleTime starts at MinValue, so the first frame (even at time 0)
 	// still passes. Could use a Set instead.
-	if (InMediaTextureSample->GetTime().Time <= LastRenderedSampleTime)
+	if (InSampleTime <= LastRenderedSampleTime)
 	{
 		UE_LOGF(LogTmvMedia, Verbose,
 			"Transcode Frame Producer: Sample Time %ls not newer than last rendered time %ls; skipping to avoid a duplicate.",
-			*InMediaTextureSample->GetTime().Time.ToString(),
+			*InSampleTime.ToString(),
 			*LastRenderedSampleTime.load().ToString());
 		return;
+	}
+
+	// A trimmed job releases the player once it has read its window, and the player plays on: frames past the window
+	// are not part of the output. The window is measured from the first frame, which can start before the trim start,
+	// so the producer can still be waiting for this frame: its time is recorded so the producer moves past it.
+	if (bTrimmed && FirstRenderedSampleTime != FTimespan::MinValue() && OutputDuration_RenderThread > FTimespan::Zero())
+	{
+		const FTimespan Tolerance = FMath::Max(InSampleDuration * 0.1, FTimespan(2));
+		if (InSampleTime - FirstRenderedSampleTime >= OutputDuration_RenderThread - Tolerance)
+		{
+			LastRenderedSampleDuration = InSampleDuration;
+			LastRenderedSampleTime = InSampleTime;
+			return;
+		}
 	}
 
 	// Keep track of the first frame to be able to calculate the frame index.
 	if (FirstRenderedSampleTime == FTimespan::MinValue())
 	{
-		FirstRenderedSampleTime = InMediaTextureSample->GetTime().Time;
+		FirstRenderedSampleTime = InSampleTime;
 	}
 	
+	// Count the frame before publishing its time: the producer reads the time first, so once it sees this frame it
+	// also sees it counted, and can't take the pipeline for drained while the readback is still to be queued.
+	bool bReadbackQueued = false;
+	++SubmittedCount;
+	ON_SCOPE_EXIT
+	{
+		if (!bReadbackQueued)
+		{
+			--SubmittedCount;
+		}
+	};
+
 	FTmvMediaFrameTimeInfo TimeInfo;
 	TimeInfo.FrameIndex = INDEX_NONE;	// That can be calculated from frame time and duration for fixed rate videos.
-	LastRenderedSampleTime = TimeInfo.FrameTime = InMediaTextureSample->GetTime().Time;
-	LastRenderedSampleDuration = TimeInfo.FrameDuration = InMediaTextureSample->GetDuration();
+	TimeInfo.FrameTime = InSampleTime;
+	TimeInfo.FrameDuration = InSampleDuration;
+	LastRenderedSampleDuration = InSampleDuration;
+	LastRenderedSampleTime = InSampleTime;
 
 	const FFrameRate FrameRate = UE::TmvMedia::TimeUtils::GetOrComputeFrameRate(MediaFrameRate_RenderThread, TimeInfo.FrameDuration);
 	
-	if (FrameRate.IsValid())
+	int32 NumOutputFrames = 1;
+	if (OutputFrameRate.IsSet())
 	{
+		const double RelativeStart = (TimeInfo.FrameTime - FirstRenderedSampleTime).GetTotalSeconds();
+		const double Duration = TimeInfo.FrameDuration > FTimespan::Zero()
+			? TimeInfo.FrameDuration.GetTotalSeconds()
+			: (FrameRate.IsValid() ? FrameRate.AsInterval() : 0.0);
+		int32 FirstOutputFrame = 0;
+		int32 EndOutputFrame = 0;
+		UE::TmvMedia::TimeUtils::GetOutputFrameRange(OutputFrameRate.GetValue(), RelativeStart, Duration, OutputDuration_RenderThread.GetTotalSeconds(), FirstOutputFrame, EndOutputFrame);
+		FirstOutputFrame = NextOutputFrame;
+		if (EndOutputFrame <= FirstOutputFrame)
+		{
+			// No output frame falls on this source frame: a lower output rate drops it.
+			return;
+		}
+		NextOutputFrame = EndOutputFrame;
+		const FFrameRate& Rate = OutputFrameRate.GetValue();
+		TimeInfo.FrameRate = Rate;
+		TimeInfo.FrameIndex = TimeInfo.FrameIndexNoOffset = FirstOutputFrame;
+		TimeInfo.FrameTime = FirstRenderedSampleTime + FTimespan::FromSeconds(Rate.AsSeconds(FFrameNumber(FirstOutputFrame)));
+		TimeInfo.FrameDuration = FTimespan::FromSeconds(Rate.AsInterval());
+		NumOutputFrames = EndOutputFrame - FirstOutputFrame;
+	}
+	else if (FrameRate.IsValid())
+	{
+		TimeInfo.FrameRate = FrameRate;
 		const FTimespan RelativeFrameTime = TimeInfo.FrameTime - FirstRenderedSampleTime;
 		TimeInfo.FrameIndex = UE::TmvMedia::TimeUtils::RoundToFrameIndex(FrameRate, RelativeFrameTime.GetTotalSeconds());
 		TimeInfo.FrameIndexNoOffset = TimeInfo.FrameIndex;	// This should already be zero based.
+
+		if (OutputFrameRate_RenderThread.IsValid() && OutputFrameRate_RenderThread != FrameRate)
+		{
+			TimeInfo.FrameRate = OutputFrameRate_RenderThread;
+			TimeInfo.FrameDuration = FTimespan::FromSeconds(OutputFrameRate_RenderThread.AsInterval());
+		}
 	}
+
+	// A variable frame rate source can round two frames to the same output frame. Keep the first: encoding both writes
+	// that output frame twice, and fails when the two writes overlap.
+	if (TimeInfo.FrameIndex != INDEX_NONE && TimeInfo.FrameIndex == LastQueuedFrameIndex)
+	{
+		if (NumFramesSharingAnIndex++ == 0)
+		{
+			UE_LOGF(LogTmvMedia, Warning,
+				"Transcode Frame Producer: the frame at %ls rounds to output frame %d at %ls, like the previous one, and is skipped. The source likely has a variable frame rate, which is not supported; later frames that do the same are logged at Verbose.",
+				*InSampleTime.ToString(), TimeInfo.FrameIndex, *FrameRate.ToPrettyText().ToString());
+		}
+		else
+		{
+			UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: the frame at %ls rounds to output frame %d, like the previous one, and is skipped.",
+				*InSampleTime.ToString(), TimeInfo.FrameIndex);
+		}
+		return;
+	}
+
+	// With a transform, the frame the rest of the pipeline sees is the canvas, not the media texture.
+	UE::TmvMedia::FTranscodeTransformLayout TransformLayout;
+	if (Transform.IsSet())
+	{
+		FString Error;
+		if (!UE::TmvMedia::ResolveTransformLayout(Transform.GetValue(), FIntPoint(MediaTextureRhi->GetSizeX(), MediaTextureRhi->GetSizeY()), TransformLayout, &Error))
+		{
+			UTmvMediaTranscodeJob* ParentJob = ParentJob_RenderThread.Get();
+			if (ParentJob && ParentJob->IsRunning() && !ParentJob->bIsError)
+			{
+				UTmvMediaTranscodeJob::SafeReportError(ParentJob, FText::FromString(Error));
+			}
+			UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: Invalid transform: %ls", *Error);
+			return;
+		}
+	}
+	const FIntPoint FrameSize = Transform.IsSet()
+		? TransformLayout.CanvasSize
+		: FIntPoint(MediaTextureRhi->GetSizeX(), MediaTextureRhi->GetSizeY());
+	const int32 TransformedNumMips = bEnableMipMapping ? FMath::FloorLog2(FMath::Max(FrameSize.X, FrameSize.Y)) + 1 : 1;
 
 	FRHICommandListImmediate& RhiCmdList = FRHICommandListImmediate::Get();
 
@@ -440,11 +711,18 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 			if (UTmvMediaFrameEncoder* FrameEncoder = ParentJob->GetStage<UTmvMediaFrameEncoder>())
 			{
 				FTmvMediaFrameMipInfo MediaTextureMipInfo;
-				UE::TmvMedia::PopulateMipInfoFromTexture(MediaTextureRhi, 0, MediaTextureMipInfo);
+				if (Transform.IsSet())
+				{
+					UE::TmvMedia::PopulateMipInfoFromTexture(FrameSize.X, FrameSize.Y, PF_FloatRGBA, 0, MediaTextureMipInfo);
+				}
+				else
+				{
+					UE::TmvMedia::PopulateMipInfoFromTexture(MediaTextureRhi, 0, MediaTextureMipInfo);
+				}
 
 				TargetMipInfo.Reset();
 
-				if (!FrameEncoder->RequestMipInfos(ParentJob, TimeInfo, MediaTextureMipInfo, TargetMipInfo))
+				if (!FrameEncoder->RequestMipInfos(ParentJob, TimeInfo, FTmvMediaFrameSourceInfo(), MediaTextureMipInfo, TargetMipInfo))
 				{
 					return;
 				}
@@ -452,6 +730,13 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		}
 
 		FRHITextureDesc RenderTargetDesc = MediaTextureRhi->GetDesc();
+		if (Transform.IsSet())
+		{
+			RenderTargetDesc.Extent = FrameSize;
+			RenderTargetDesc.NumMips = static_cast<uint8>(TransformedNumMips);
+			RenderTargetDesc.Format = PF_FloatRGBA;
+			RenderTargetDesc.Flags &= ~ETextureCreateFlags::SRGB;
+		}
 		
 		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media Texture Format: %d x %d, %d mips, %ls.",
 			RenderTargetDesc.Extent.X, RenderTargetDesc.Extent.Y, RenderTargetDesc.NumMips, GPixelFormats[RenderTargetDesc.Format].Name);
@@ -479,6 +764,25 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 	bool bGpuConverted = false;
 	FRDGBuilder GraphBuilder(RhiCmdList);
 	FRDGTextureRef MediaTextureRdg = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(MediaTextureRhi, TEXT("MediaTexture")));
+
+	if (Transform.IsSet())
+	{
+		const FRDGTextureDesc TransformedDesc = FRDGTextureDesc::Create2D(
+			FrameSize, PF_FloatRGBA, FClearValueBinding::Transparent,
+			TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV, static_cast<uint8>(TransformedNumMips));
+		FRDGTextureRef TransformedRdg = GraphBuilder.CreateTexture(TransformedDesc, TEXT("TransformedFrame"));
+
+		UE::TmvMedia::AddTransformTexturePasses(GraphBuilder, MediaTextureRdg, TransformedRdg, TransformLayout);
+		if (Overlay.IsSet() && bOverlayVisible_RenderThread)
+		{
+			TransformedRdg = AddOverlayPasses(GraphBuilder, TransformedRdg);
+		}
+		if (TransformedNumMips > 1)
+		{
+			FGenerateMips::Execute(GraphBuilder, GMaxRHIFeatureLevel, TransformedRdg, FGenerateMipsParams{ SF_Bilinear });
+		}
+		MediaTextureRdg = TransformedRdg;
+	}
 
 	// Prepare for readback.
 	FRDGTextureRef ReadbackRdg = MediaTextureRdg;
@@ -553,13 +857,14 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		}
 	}
 
-	if (PendingRequests.Num() < 32)	// Protect against too many pushes.
+	if (PendingRequests.Num() < MaxPendingReadbacks)	// Protect against too many pushes.
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(RhiCmdList, TmvMediaFrameProducer_ReadbackFrame, "TmvMediaFrameProducer.ReadbackFrame", "TmvMediaFrameProducer.ReadbackFrame %d", TimeInfo.FrameIndex);
 		using namespace UE::TmvMedia;
 		if (TSharedPtr<FFrameReadbackRequest> ReadbackRequest = AcquireReadbackRequest())
 		{
 			SubmitReadbackRequest(GraphBuilder, ReadbackRdg, TimeInfo, ReadbackRequest);
+			ReadbackRequest->NumOutputFrames = NumOutputFrames;
 
 			// If the texture was converted by the GPU, it should have converted the color space, color model and encoded.
 			if (bGpuConverted && TargetMipInfo.IsValidIndex(0))
@@ -569,19 +874,20 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 			}
 			PendingRequests.Add(ReadbackRequest);
 
-			// Increment the number of "submitted" frames to the async processing task queue so we can throttle the "pushes" accordingly.
-			++SubmittedCount;
+			// Counted above, before the frame's time was published.
+			bReadbackQueued = true;
+			LastQueuedFrameIndex = TimeInfo.FrameIndex;
 		}
 		else
 		{
 			UE_LOGF(LogTmvMedia, Error,
-				"Transcode Frame Producer: Failed to make a readback requests for Sample Time %ls.", *InMediaTextureSample->GetTime().Time.ToString());
+				"Transcode Frame Producer: Failed to make a readback requests for Sample Time %ls.", *InSampleTime.ToString());
 		}
 	}
 	else
 	{
 		UE_LOGF(LogTmvMedia, Error,
-			"Transcode Frame Producer: Submit pipeline is overflowing. Skipping sample Time %ls.", *InMediaTextureSample->GetTime().Time.ToString());
+			"Transcode Frame Producer: Submit pipeline is overflowing. Skipping sample Time %ls.", *InSampleTime.ToString());
 	}
 
 	GraphBuilder.Execute();
@@ -595,6 +901,8 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 	EAsyncExecution ExecutionTarget = EAsyncExecution::ThreadPool;
 #endif
 
+	++ProcessingCount;
+
 	if (FTmvMediaGpuTextureReadback::SupportsAnyThreadReadback())
 	{
 		TWeakPtr<FTmvMediaPlayerFrameProducerResource> LocalWeakThis = SharedThis(this);
@@ -607,19 +915,22 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 				TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaPlayerFrameProducer::ProcessFrame);
 				
 				TUniquePtr<FTmvMediaFrameMips> FrameMips = UE::TmvMedia::ProcessReadbackRequest(ReadbackRequest);
+				const int32 NumOutputFrames = ReadbackRequest->NumOutputFrames;
 
 				// Return the request to the pool now that we are done with it.
 				TSharedPtr<UE::TmvMedia::FFrameReadbackRequest> ReadbackRequestMovable = ReadbackRequest;
 				LocalThis->ReleaseReadbackRequest(MoveTemp(ReadbackRequestMovable));
 
+				UTmvMediaTranscodeJob* ParentJob = LocalThis->ParentJob_RenderThread.Get();
 				if (FrameMips)
 				{
-					UTmvMediaTranscodeJob* ParentJob = LocalThis->ParentJob_RenderThread.Get();
-					if (UTmvMediaFrameConverter* FrameConverter = ParentJob ? ParentJob->GetStage<UTmvMediaFrameConverter>() : nullptr)
-					{
-						FrameConverter->ReceiveMips(ParentJob, MoveTemp(FrameMips));
-					}
+					LocalThis->DispatchOutputFrames(ParentJob, MoveTemp(FrameMips), NumOutputFrames);
 				}
+				else
+				{
+					UE::TmvMedia::ReportReadbackFailure(ParentJob);
+				}
+				--LocalThis->ProcessingCount;
 				--LocalThis->SubmittedCount;
 			}
 		});
@@ -640,30 +951,64 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 
 		// Perform lock-copy-unlock on the render thread for now. Simplest way.
 		TUniquePtr<FTmvMediaFrameMips> FrameMips = UE::TmvMedia::ProcessReadbackRequest(InReadbackRequest);
+		const int32 NumOutputFrames = InReadbackRequest->NumOutputFrames;
 
 		// Return the request to the pool now that we are done with it.
 		ReleaseReadbackRequest(MoveTemp(InReadbackRequest));
 
 		if (!FrameMips)
 		{
+			UE::TmvMedia::ReportReadbackFailure(ParentJob_RenderThread.Get());
+			--ProcessingCount;
+			--SubmittedCount;
 			return;
 		}
 
 		TWeakPtr<FTmvMediaPlayerFrameProducerResource> LocalWeakThis = SharedThis(this);
 
 		// When the converted render target is ready, we fire the rest of the cpu work on another thread.
-		Async(ExecutionTarget, [LocalWeakThis, FrameMipsMovable = MoveTemp(FrameMips)]() mutable
+		Async(ExecutionTarget, [LocalWeakThis, FrameMipsMovable = MoveTemp(FrameMips), NumOutputFrames]() mutable
 		{
 			if (TSharedPtr<FTmvMediaPlayerFrameProducerResource> LocalThis = LocalWeakThis.Pin())
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaPlayerFrameProducer::ProcessFrame);
-				UTmvMediaTranscodeJob* ParentJob = LocalThis->ParentJob_RenderThread.Get();
-				if (UTmvMediaFrameConverter* FrameConverter = ParentJob ? ParentJob->GetStage<UTmvMediaFrameConverter>() : nullptr)
-				{
-					FrameConverter->ReceiveMips(ParentJob, MoveTemp(FrameMipsMovable));
-				}
+				LocalThis->DispatchOutputFrames(LocalThis->ParentJob_RenderThread.Get(), MoveTemp(FrameMipsMovable), NumOutputFrames);
+				--LocalThis->ProcessingCount;
 				--LocalThis->SubmittedCount;
 			}
 		});
 	}
+}
+
+void FTmvMediaPlayerFrameProducerResource::DispatchOutputFrames(UTmvMediaTranscodeJob* InParentJob, TUniquePtr<FTmvMediaFrameMips>&& InFrameMips, int32 InNumOutputFrames)
+{
+	// A stopped or stopping job no longer takes frames: one that read back after a cancel or an error is dropped.
+	UTmvMediaFrameConverter* FrameConverter = InParentJob && InParentJob->IsRunning() ? InParentJob->GetStage<UTmvMediaFrameConverter>() : nullptr;
+	if (!FrameConverter || !InFrameMips)
+	{
+		return;
+	}
+
+	// Each repeat is copied from the frame before it just before that one moves on, as the converter takes ownership of
+	// what it receives: one copy waits at a time, not one per repeat.
+	TUniquePtr<FTmvMediaFrameMips> Frame = MoveTemp(InFrameMips);
+	for (int32 RepeatIndex = 1; RepeatIndex < InNumOutputFrames; ++RepeatIndex)
+	{
+		if (!InParentJob->IsRunning())
+		{
+			return;
+		}
+		TUniquePtr<FTmvMediaFrameMips> Repeat = UE::TmvMedia::CopyFrameMips(*Frame);
+		if (!Repeat)
+		{
+			UE::TmvMedia::ReportReadbackFailure(InParentJob);
+			return;
+		}
+		++Repeat->TimeInfo.FrameIndex;
+		++Repeat->TimeInfo.FrameIndexNoOffset;
+		Repeat->TimeInfo.FrameTime += Repeat->TimeInfo.FrameDuration;
+		FrameConverter->ReceiveMips(InParentJob, MoveTemp(Frame));
+		Frame = MoveTemp(Repeat);
+	}
+	FrameConverter->ReceiveMips(InParentJob, MoveTemp(Frame));
 }

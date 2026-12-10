@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_EDITOR
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceShaderAbstract.h"
@@ -587,9 +588,6 @@ void FMaterialXSurfaceShaderAbstract::ConnectImageInputToOutput(const FConnectNo
 {
 	using namespace UE::Interchange::Materials::Standard::Nodes;
 
-	// Temporarily copy-pasted here so that we can submit this on a patch version
-	constexpr const char* GeomPropNameAttribute = "UE:GeomPropName";
-
 	if(UInterchangeTextureNode* TextureNode = CreateTextureNode<UInterchangeTexture2DNode>(Connect.UpstreamNode))
 	{
 		//By default set the output of a texture to RGB
@@ -616,9 +614,9 @@ void FMaterialXSurfaceShaderAbstract::ConnectImageInputToOutput(const FConnectNo
 			// USD pipeline can pair this TextureSample with the right entry in GeomPropValueNames
 			// by name instead of by traversal order (see AddPrimvarBakingAttributes in
 			// SchemaHandlerUtils.cpp).
-			if (Connect.UpstreamNode->hasAttribute(GeomPropNameAttribute))
+			if (Connect.UpstreamNode->hasAttribute(mx::Attributes::GeomPropName))
 			{
-				TextureShaderNode->AddStringAttribute(GeomPropNameAttribute, Connect.UpstreamNode->getAttribute(GeomPropNameAttribute).c_str());
+				TextureShaderNode->AddStringAttribute(mx::Attributes::GeomPropName, Connect.UpstreamNode->getAttribute(mx::Attributes::GeomPropName).c_str());
 			}
 		}
 		UInterchangeShaderPortsAPI::ConnectOuputToInputByName(Connect.ParentShaderNode, Connect.InputChannelName, TextureShaderNode->GetUniqueID(), OutputChannel);
@@ -1384,18 +1382,14 @@ void FMaterialXSurfaceShaderAbstract::ConnectNotInputToOutput(const FConnectNode
 void FMaterialXSurfaceShaderAbstract::ConnectSparseVolumeInputToOutput(const FConnectNode& Connect)
 {
 	using namespace UE::Interchange::Materials::Standard::Nodes;
-
-	// Temporarily copy-pasted here so that we can submit this on a patch version
-	constexpr const char* GeomPropNameAttribute = "UE:GeomPropName";
-	
 	// the sparse_volume node is not standard, it's only here for USD, just like <geompropvalue> baked from primvars coming from a surface material
 	// this one should only be created from a volume material in USD
 	// we'll set the SparseVolumeTexture in the PostProcessFactory
 	int32 OutputIndex = Connect.OutputName == "outA" ? 0 : 1;
 	UInterchangeShaderNode* TextureShaderNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), TEXT("SparseVolumeTextureSampleParameter"));
-	if (Connect.UpstreamNode->hasAttribute(GeomPropNameAttribute))
+	if (Connect.UpstreamNode->hasAttribute(mx::Attributes::GeomPropName))
 	{
-		TextureShaderNode->AddStringAttribute(UE::Interchange::USD::Primvar::ShaderNodeSparseVolumeTextureSample, Connect.UpstreamNode->getAttribute(GeomPropNameAttribute).c_str());
+		TextureShaderNode->AddStringAttribute(UE::Interchange::USD::Primvar::ShaderNodeSparseVolumeTextureSample, Connect.UpstreamNode->getAttribute(mx::Attributes::GeomPropName).c_str());
 	}
 	const std::string& OutputTypeA = Connect.UpstreamNode->getNodeDef()->getOutput("outA")->getType();
 	

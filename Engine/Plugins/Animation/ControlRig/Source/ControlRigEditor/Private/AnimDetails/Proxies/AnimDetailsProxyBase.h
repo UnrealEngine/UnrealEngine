@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,6 +62,26 @@ public:
 
 	/** Returns the display name for this proxy as text */
 	FText GetDisplayNameText(const EElementNameDisplayMode ElementNameDisplayMode = EElementNameDisplayMode::Auto) const;
+
+	/**
+	 * Returns the layered combine mode for this proxy's control, or unset when the control is not on a
+	 * layered rig. The combine mode decides how a layered rig combines the sequencer value with the
+	 * value from the backwards solve.
+	 */
+	TOptional<ERigControlLayeredCombineMode> GetLayeredCombineMode() const;
+
+	/**
+	 * The tooltip text for this one control. Reports Override, or Default with how the value type
+	 * composes (Additive, or Multiply for a scale). Empty when the control is not on a layered rig.
+	 */
+	FText GetLayeredCombineModeText() const;
+
+	/**
+	 * Builds a tooltip that describes how a layered rig applies the given proxies' values. Returns
+	 * empty text when none of the proxies are on a layered rig. Reports a mixed result when the
+	 * layered proxies disagree.
+	 */
+	static FText GetLayeredCombineModeTooltip(const TArray<UObject*>& InOuterObjects);
 
 	/** Sets a key for this property in sequencer */
 	void SetKey(const IPropertyHandle& KeyedPropertyHandle);

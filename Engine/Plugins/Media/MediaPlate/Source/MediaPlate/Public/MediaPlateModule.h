@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -28,7 +29,7 @@ class FMediaPlateModule : public IModuleInterface
 {
 public:
 	/**
-	 * Call this to get the media player from a media plate object.
+	 * Call this to get the media player from a media plate actor or component.
 	 */
 	UE_API UMediaPlayer* GetMediaPlayer(UObject* Object, UObject*& PlayerProxy);
 

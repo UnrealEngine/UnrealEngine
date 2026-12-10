@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -18,6 +19,7 @@ class FStructOnScope;
 class FExtensibilityManager;
 class FMenuBuilder;
 class FSequencerCustomizationManager;
+class FSequencerSectionPainter;
 class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class ISequencerEditorObjectBinding;
@@ -64,6 +66,20 @@ DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<ISequencerEditorObjectBinding>, FOnC
 
 /** A delegate which will create a track model. */
 DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<UE::Sequencer::FTrackModel>, FOnCreateTrackModel, UMovieSceneTrack*);
+
+/**
+ * A delegate which will create an overlay widget for the section area of a Sequencer view.
+ * Returning null is fine (e.g., a tool that's only applicable in some contexts can opt out
+ * per-Sequencer). The widget is hosted in SSequencer's section-area SOverlay at a known
+ * z-order so external tools can paint anchors / handles on top of tracks.
+ */
+DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnCreateSequencerOverlayWidget, TSharedRef<ISequencer>);
+
+/**
+ * A delegate that paints into every section, above what ISequencerSection::OnPaintSection drew and below its channels/keys.
+ * Paints at InPainter.LayerId and returns the next free layer (InPainter.LayerId when nothing was drawn).
+ */
+DECLARE_DELEGATE_RetVal_TwoParams(int32, FOnPaintSequencerSectionUnderlay, const TSharedRef<ISequencer>&, FSequencerSectionPainter&);
 
 /** A delegate which will create an outliner column */
 DECLARE_DELEGATE_RetVal(TSharedRef<UE::Sequencer::IOutlinerColumn>, FOnCreateOutlinerColumn);
@@ -272,6 +288,40 @@ public:
 	virtual void UnRegisterDecorationEditor(FDelegateHandle InHandle) = 0;
 
 	/**
+	 * Registers a delegate that will create a section-area overlay widget for each Sequencer.
+	 * The returned widget is hosted on top of the track area at a fixed z-order; multiple
+	 * registrations stack in registration order.
+	 *
+	 * @param InOnCreateSequencerOverlayWidget Delegate to register.
+	 * @return A handle to the newly-added delegate.
+	 */
+	virtual FDelegateHandle RegisterSequencerOverlayWidget(FOnCreateSequencerOverlayWidget InOnCreateSequencerOverlayWidget) = 0;
+
+	/**
+	 * Unregisters a previously registered overlay widget delegate.
+	 *
+	 * @param InHandle Handle to the delegate to unregister.
+	 */
+	virtual void UnRegisterSequencerOverlayWidget(FDelegateHandle InHandle) = 0;
+
+	/** @return the array of currently registered overlay widget delegates (consumed by SSequencer at construction). */
+	virtual TArrayView<const FOnCreateSequencerOverlayWidget> GetSequencerOverlayWidgetDelegates() const = 0;
+
+	/**
+	 * Registers a delegate that paints into every section between ISequencerSection::OnPaintSection and its channels/keys.
+	 *
+	 * @param InOnPaintSectionUnderlay Delegate to register.
+	 * @return A handle to the newly-added delegate.
+	 */
+	virtual FDelegateHandle RegisterSectionUnderlayPainter(FOnPaintSequencerSectionUnderlay InOnPaintSectionUnderlay) { return FDelegateHandle(); }
+
+	/** Unregisters a previously registered section underlay painter. */
+	virtual void UnRegisterSectionUnderlayPainter(FDelegateHandle InHandle) {}
+
+	/** @return the currently registered section underlay painters (called by SSequencerSection::OnPaint). */
+	virtual TArrayView<const FOnPaintSequencerSectionUnderlay> GetSectionUnderlayPainters() const { return TArrayView<const FOnPaintSequencerSectionUnderlay>(); }
+
+	/**
 	 * Registers a delegate that will create a track view model for a given track
 	 *
 	 * @param InCreator Delegate to register
@@ -285,6 +335,9 @@ public:
 	 * @param InHandle Handle to the delegate to unregister
 	 */
 	virtual void UnregisterTrackModel(FDelegateHandle InHandle) = 0;
+
+	/** Returns the currently registered track view model delegates, for a view model that builds a track's model itself. */
+	virtual TArrayView<const FOnCreateTrackModel> GetTrackModelDelegates() const = 0;
 
 	/**
 	 * Registers a delegate that will create a gutter column view model for a given Outliner column
@@ -457,6 +510,11 @@ public:
 	void RegisterChannelInterface(TUniquePtr<ISequencerChannelInterface>&& InInterface);
 
 	/**
+	 * Unregister a sequencer channel type that was registered with RegisterChannelInterface
+	 */
+	void UnregisterChannelInterface(FName ChannelTypeName);
+
+	/**
 	 * Find a sequencer channel for the specified channel type name
 	 */
 	ISequencerChannelInterface* FindChannelEditorInterface(FName ChannelTypeName) const;
@@ -588,6 +646,14 @@ void ISequencerModule::RegisterChannelInterface(TUniquePtr<ISequencerChannelInte
 	const FName ChannelTypeName = ChannelType::StaticStruct()->GetFName();
 	check(!ChannelToEditorInterfaceMap.Contains(ChannelTypeName));
 	ChannelToEditorInterfaceMap.Add(ChannelTypeName, MoveTemp(InInterface));
+}
+
+/**
+ * Unregister a sequencer channel type that was registered with RegisterChannelInterface
+ */
+inline void ISequencerModule::UnregisterChannelInterface(FName ChannelTypeName)
+{
+	ChannelToEditorInterfaceMap.Remove(ChannelTypeName);
 }
 
 /**

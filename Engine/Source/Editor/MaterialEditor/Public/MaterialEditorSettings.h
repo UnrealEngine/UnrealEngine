@@ -1,9 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Engine/EngineTypes.h"
 #include "MaterialEditorSettings.generated.h"
+
+class FAssetEditorToolkit;
+class FLayoutExtender;
+class FWorkflowTabFactory;
 
 /**
  * Enumerates offline shader compiler for the material editor
@@ -114,6 +119,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Wizard, meta=(AllowedClasses="/Script/UserAssetTagsEditor.TaggedAssetBrowserConfiguration"))
 	FSoftObjectPath MaterialInstanceWizardConfiguration;
 	
+	/** When opening a Material Function, automatically preview the last previewed output expression or first one found. */
+	UPROPERTY(config, EditAnywhere, Category = "Editor Defaults", meta = (DisplayName = "Auto Preview Material Function Output"))
+	bool bAutoPreviewFunctionOutput = true;
+
 	/**
 	Allow ignoring compilation errors of platform shaders and derived materials.
 	*/
@@ -207,6 +216,20 @@ public:
 		return FIntPoint(DefaultPreviewWidth, DefaultPreviewHeight);
 	}
 
+	DECLARE_DELEGATE_ThreeParams(FOnGetExternalTabsForAsset, TSharedRef<FAssetEditorToolkit> /*InHostToolkit*/, UObject& /*InAsset*/, TArray<TSharedRef<FWorkflowTabFactory>>& /*OutExternalTabSpawners*/);
+	DECLARE_DELEGATE_TwoParams(FOnExternalExtendLayoutForAsset, TSharedRef<FLayoutExtender> /*InLayoutExtender*/, UObject& /*InAsset*/);
+
+	MATERIALEDITOR_API void SetOnGetExternalAssetTabSpawners(FOnGetExternalTabsForAsset InOnGetExternalTabsForAsset, FOnExternalExtendLayoutForAsset InOnExternalExtendLayoutForAsset);
+	MATERIALEDITOR_API void GetExternalTabSpawnersForAsset(TSharedRef<FAssetEditorToolkit> InHostToolkit, UObject& InAsset, TArray<TSharedRef<FWorkflowTabFactory>>& OutExternalTabSpawners) const;
+	MATERIALEDITOR_API void ExternalExtendLayoutForAsset(TSharedRef<FLayoutExtender> InLayoutExtender, UObject& InAsset) const;
+	MATERIALEDITOR_API FName GetNodesOverviewTabId() const;
+	MATERIALEDITOR_API FName GetPaletteTabId() const;
+
+private:
+	FOnGetExternalTabsForAsset OnGetExternalTabsForAsset;
+	FOnExternalExtendLayoutForAsset OnExternalExtendLayoutForAsset;
+
+public:
 #if WITH_EDITOR
 	// Allow listening for changes just to this settings object without having to listen to all UObjects
 	FSimpleMulticastDelegate OnPostEditChange;

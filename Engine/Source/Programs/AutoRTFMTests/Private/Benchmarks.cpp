@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
 #include "Utils.h"
 #include "Catch2Includes.h"
@@ -225,7 +227,7 @@ void CheckResult(unsigned Result, unsigned Total)
 	}
 }
 
-TEST_CASE("Graph")
+TEST_CASE("Graph.Benchmarks")
 {
 	{
 		FGraph<unsigned> Graph;
@@ -301,14 +303,14 @@ TEST_CASE("Graph")
 		}
 	}
 
-	BENCHMARK("build non transactional / walk non transactional")
+	BENCHMARK("Build, Walk")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph = BuildGraph();
 		WalkGraph(Graph);
 	};
 
-	BENCHMARK("build transactional / walk non transactional")
+	BENCHMARK("Transact(Build), Walk")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph;
@@ -316,14 +318,14 @@ TEST_CASE("Graph")
 		WalkGraph(Graph);
 	};
 
-	BENCHMARK("build non transactional / walk transactional")
+	BENCHMARK("Build, Transact(Walk)")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph = BuildGraph();
 		AutoRTFM::Testing::Commit([&]() { WalkGraph(Graph); });
 	};
 
-	BENCHMARK("build transactional / walk transactional")
+	BENCHMARK("Transact(Build), Transact(Walk)")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph;
@@ -331,11 +333,25 @@ TEST_CASE("Graph")
 		AutoRTFM::Testing::Commit([&]() { WalkGraph(Graph); });
 	};
 
-	BENCHMARK("build + walk transactional")
+	BENCHMARK("Transact(Build, Walk)")
 	{
 		ResetXorshift();
-		FGraph<unsigned> Graph;
-		AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(); WalkGraph(Graph); });
+		AutoRTFM::Testing::Commit([&]
+		{
+			FGraph<unsigned> Graph = BuildGraph();
+			WalkGraph(Graph);
+		});
+	};
+
+	BENCHMARK("Transact(Build, Walk, Abort)")
+	{
+		ResetXorshift();
+		AutoRTFM::Testing::Abort([&]
+		{
+			FGraph<unsigned> Graph = BuildGraph();
+			WalkGraph(Graph);
+			AutoRTFM::AbortTransaction();
+		});
 	};
 }
 

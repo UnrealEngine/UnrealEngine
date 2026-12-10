@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Compatibility/TedsActorLevelQueries.h"
 
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "TedsActorTableNames.h"
 #include "Engine/Level.h"
 #include "GameFramework/Actor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
@@ -18,6 +20,7 @@ void UActorLevelDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICo
 void UActorLevelDataStorageFactory::RegisterActorAddLevelColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -34,8 +37,9 @@ void UActorLevelDataStorageFactory::RegisterActorAddLevelColumn(UE::Editor::Data
 					}
 				}
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 			.None<FLevelColumn>()
 		.Compile()
 	);
@@ -44,6 +48,7 @@ void UActorLevelDataStorageFactory::RegisterActorAddLevelColumn(UE::Editor::Data
 void UActorLevelDataStorageFactory::RegisterActorLevelToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -62,8 +67,9 @@ void UActorLevelDataStorageFactory::RegisterActorLevelToColumnQuery(UE::Editor::
 				}
 				Context.RemoveColumns<FLevelColumn>(Row);
 			})
+		.From(StandardActorTableName)
 		.Where()
-			.All<FTypedElementActorTag, FTypedElementSyncFromWorldTag>()
+			.All<FTypedElementSyncFromWorldTag>()
 		.Compile()
 	);
 }

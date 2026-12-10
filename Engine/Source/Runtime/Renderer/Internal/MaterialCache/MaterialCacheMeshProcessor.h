@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -71,6 +72,14 @@ bool CreateMaterialCacheStaticLayerDrawCommand(
 	const FStaticMeshBatch& MeshBatch,
 	const FGuid& TagGuid,
 	FMaterialCacheMeshDrawCommand& OutMeshCommand
+);
+
+/** Load a Nanite shading pipeline for the material cache pass, for shading bin registration */
+bool LoadMaterialCacheNaniteShadingPipeline(
+	const FScene& Scene,
+	const Nanite::FSceneProxyBase* SceneProxy,
+	const Nanite::FSceneProxyBase::FMaterialSection& Section,
+	FNaniteShadingPipeline& ShadingPipeline
 );
 
 /** Create a compute shading command with a layer material */

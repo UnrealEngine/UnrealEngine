@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Dataflow/DataflowGraphEditor.h"
 
@@ -12,12 +13,14 @@
 #include "Dataflow/DataflowSNodeFactories.h"
 #include "Dataflow/DataflowSCommentNode.h"
 #include "Dataflow/DataflowNodeParameters.h"
+#include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowGraphSchemaAction.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
 #include "Dataflow/DataflowSchema.h"
 #include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Dataflow/SDataflowGraphActionWidget.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ScopedTransaction.h"
 #include "IStructureDetailsView.h"
@@ -124,6 +127,7 @@ namespace DataflowGraphEditor::Private
 
 TSharedPtr<FDataflowGraphEditorNodeFactory> SDataflowGraphEditor::NodeFactory;
 TWeakPtr<SDataflowGraphEditor> SDataflowGraphEditor::SelectedGraphEditor;
+TWeakPtr<SDataflowGraphEditor> SDataflowGraphEditor::LastSelectedGraphEditor;
 TWeakPtr<SDataflowGraphEditor> SDataflowGraphEditor::LastActionMenuGraphEditor;
 
 void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetOwner)
@@ -136,6 +140,8 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 	OnDragDropEventCallback = InArgs._OnDragDropEvent;
 	IsEditableCallback = InArgs._IsEditable;
 	DataflowEditor = InArgs._DataflowEditor;
+
+	FDataflowAssetDelegates::OnDataflowPostEditUndo.AddSP(this, &SDataflowGraphEditor::OnDataflowPostEditUndo);
 
 	FGraphAppearanceInfo AppearanceInfo;
 	AppearanceInfo.CornerText = FText::FromString("Dataflow");
@@ -359,6 +365,8 @@ SDataflowGraphEditor::~SDataflowGraphEditor()
 	{
 		ConsoleVar->OnChangedDelegate().Remove(CVarChangedDelegateHandle);
 	}
+
+	FDataflowAssetDelegates::OnDataflowPostEditUndo.RemoveAll(this);
 }
 
 void SDataflowGraphEditor::SetLogMessageStorage(TSharedPtr<UE::Dataflow::Private::FLogMessageStorage> InLogMessages)
@@ -672,6 +680,9 @@ void SDataflowGraphEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelec
 	ensureMsgf(!SelectedGraphEditor.IsValid(), TEXT("Two different editors cannot have their selection changed at once."));
 	SelectedGraphEditor = StaticCastSharedRef<SDataflowGraphEditor>(AsShared()).ToWeakPtr();
 
+	// Record a pointer that outlives this callback, so customizations rebuilt outside a selection change can still reach the context.
+	LastSelectedGraphEditor = SelectedGraphEditor;
+
 	OnSelectionChangedMulticast.Broadcast(NewSelection);
 
 	if (DetailsView)
@@ -691,71 +702,67 @@ void SDataflowGraphEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelec
 	SelectedGraphEditor.Reset();
 }
 
+void SDataflowGraphEditor::OnDataflowPostEditUndo(UDataflow& InDataflowAsset)
+{
+	// we only need to do something for our own asset
+	if (!DetailsView || GetDataflowAsset() != &InDataflowAsset)
+	{
+		return;
+	}
+
+	// the undo may have removed the node the details view is showing, and the struct on scope it holds
+	// points at the node instead of owning a copy, so the panel would read it back freed on the next prepass.
+	// Rebuilding from the selection drops it, as FindBaseNode no longer returns a node the graph has lost
+	TSet<TObjectPtr<UObject>> RemainingSelection;
+	for (UObject* const SelectedObject : GetSelectedNodes())
+	{
+		if (IsValid(SelectedObject))
+		{
+			RemainingSelection.Add(SelectedObject);
+		}
+	}
+
+	FDataflowEditorCommands::OnSelectedNodesChanged(DetailsView, AssetOwner.Get(), &InDataflowAsset, RemainingSelection);
+}
+
 FReply SDataflowGraphEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::LeftControl)
-	{
-		LeftControlKeyDown = true;
-	}
-	if (InKeyEvent.GetKey() == EKeys::RightControl)
-	{
-		RightControlKeyDown = true;
-	}
-	if (InKeyEvent.GetKey() == EKeys::LeftAlt)
-	{
-		LeftAltKeyDown = true;
-	}
-	if (InKeyEvent.GetKey() == EKeys::RightAlt)
-	{
-		RightAltKeyDown = true;
-	}
-	if (InKeyEvent.GetKey() == EKeys::V)
-	{
-		VKeyDown = true;
-	}
 	return SGraphEditor::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
 bool SDataflowGraphEditor::IsControlDown() const
 {
-	return LeftControlKeyDown || RightControlKeyDown;
+	return FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown();
 }
 
 bool SDataflowGraphEditor::IsAltDown() const
 {
-	return LeftAltKeyDown || RightAltKeyDown;
+	return FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsAltDown();
 }
-
-
-
 
 FReply SDataflowGraphEditor::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (InKeyEvent.GetKey() == EKeys::LeftControl)
 	{
-		LeftControlKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::RightControl)
-	{
-		RightControlKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::LeftAlt)
-	{
-		LeftAltKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::RightAlt)
-	{
-		RightAltKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::V)
-	{
-		VKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::LeftControl)
-	{
 		return FReply::Unhandled();
 	}
 	return SGraphEditor::OnKeyUp(MyGeometry, InKeyEvent);
+}
+
+void SDataflowGraphEditor::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SGraphEditor::OnMouseEnter(MyGeometry, MouseEvent);
+
+	if (SGraphPanel* const GraphPanel = GetGraphPanel())
+	{
+		PendingFocus.SetPendingFocusIfNeeded(GraphPanel->AsWeak());
+	}
+}
+
+void SDataflowGraphEditor::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SGraphEditor::OnMouseLeave(MouseEvent);
+	PendingFocus.ResetPendingFocus();
 }
 
 
@@ -889,7 +896,11 @@ void SDataflowGraphEditor::OnAddOptionPin()
 				// Iterate over all nodes, and add the pin
 				for (FGraphPanelSelectionSet::TConstIterator It(SelectedNodes); It; ++It)
 				{
-					UDataflowEdNode* const EdNode = CastChecked<UDataflowEdNode>(*It);
+					UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(*It);
+					if (!EdNode)
+					{
+						continue;  // the selection may also contain comment boxes
+					}
 
 					if (const TSharedPtr<FDataflowNode> Node = DataflowGraph->FindBaseNode(EdNode->DataflowNodeGuid))
 					{
@@ -965,7 +976,11 @@ void SDataflowGraphEditor::OnRemoveOptionPin()
 				// Iterate over all nodes, and remove a pin
 				for (FGraphPanelSelectionSet::TConstIterator It(SelectedNodes); It; ++It)
 				{
-					UDataflowEdNode* const EdNode = CastChecked<UDataflowEdNode>(*It);
+					UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(*It);
+					if (!EdNode)
+					{
+						continue;  // the selection may also contain comment boxes
+					}
 
 					if (const TSharedPtr<FDataflowNode> Node = DataflowGraph->FindBaseNode(EdNode->DataflowNodeGuid))
 					{

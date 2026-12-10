@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if WITH_LOW_LEVEL_TESTS
 #include "Misc/CoreMiscDefines.h" // WITH_EDITORONLY_DATA
@@ -609,6 +610,121 @@ TEST_CASE("CoreUObject::Serialization::FEditorBulkData::Identifiers", "[CoreUObj
 
 		DstData.UpdatePayload(FUniqueBuffer::Alloc(32).MoveToShared());
 		CHECK_EQUAL(DstData.GetIdentifier(), OriginalIdentifier);
+	}
+}
+
+/**
+ * These tests validate that GetIdentifier() salts the persisted BulkDataId with the owning package
+ * name, so that duplicates of a package (e.g. branch copies made in revision control, which
+ * duplicate the persisted BulkDataId) get unique, registration-order-independent identifiers.
+ *
+ * A package-backed bulkdata cannot be constructed directly in a unit test (that requires a linker),
+ * so the tests construct instances through SerializeForRegistry, which is how the BulkDataRegistry
+ * loads its cached copies and which round-trips the two identifier inputs (BulkDataId and
+ * PackageName). This also makes the tests a canary for format changes to SerializeForRegistry.
+ */
+TEST_CASE("CoreUObject::Serialization::FEditorBulkData::PackageSaltedIdentifiers", "[CoreUObject][Serialization]")
+{
+	const FGuid PersistedId(0x12345678, 0x9abcdef0, 0x13579bdf, 0x2468ace0);
+	const uint8 PayloadBytes[32] = { 1, 2, 3 };
+	const FIoHash PayloadId = FIoHash::HashBuffer(PayloadBytes, sizeof(PayloadBytes));
+
+	// Builds the byte stream in the format written by SerializeForRegistry and loads a bulkdata
+	// from it, mirroring how the BulkDataRegistry loads its cached copies.
+	auto CreateRegistryBulkData = [&PayloadId](const FGuid& BulkDataId, const FString& InPackageName)
+	{
+		TArray<uint8> Bytes;
+		{
+			FMemoryWriter WriterAr(Bytes);
+			uint32 Flags = 0;
+			FGuid Id = BulkDataId;
+			FIoHash ContentId = PayloadId;
+			int64 PayloadSize = 32;
+			FString PackageName = InPackageName;
+			int64 OffsetInFile = 0;
+			WriterAr << Flags;
+			WriterAr << Id;
+			WriterAr << ContentId;
+			WriterAr << PayloadSize;
+			WriterAr << PackageName;
+			WriterAr << OffsetInFile;
+		}
+
+		FEditorBulkData BulkData;
+		FMemoryReader ReaderAr(Bytes);
+		BulkData.SerializeForRegistry(ReaderAr);
+		return BulkData;
+	};
+
+	// A bulkdata with no package association returns the persisted id unchanged
+	{
+		FEditorBulkData BulkData = CreateRegistryBulkData(PersistedId, FString());
+		CHECK_EQUAL(BulkData.GetIdentifier(), PersistedId);
+	}
+
+	// A package-backed bulkdata returns an identifier salted with the package name: valid,
+	// different from the persisted id, and stable when recomputed
+	{
+		FEditorBulkData BulkData = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+		const FGuid Identifier = BulkData.GetIdentifier();
+		CHECK(Identifier.IsValid());
+		CHECK_NOT_EQUAL(Identifier, PersistedId);
+		CHECK_EQUAL(BulkData.GetIdentifier(), Identifier);
+	}
+
+	// Two bulkdatas with the same persisted id in different packages (the branch-copy scenario) get
+	// distinct identifiers, no matter which is created or queried first
+	{
+		FEditorBulkData BulkDataA = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+		FEditorBulkData BulkDataB = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgB"));
+		const FGuid IdentifierA = BulkDataA.GetIdentifier();
+		const FGuid IdentifierB = BulkDataB.GetIdentifier();
+		CHECK_NOT_EQUAL(IdentifierA, IdentifierB);
+
+		FEditorBulkData ReversedOrderB = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgB"));
+		FEditorBulkData ReversedOrderA = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+		CHECK_EQUAL(ReversedOrderB.GetIdentifier(), IdentifierB);
+		CHECK_EQUAL(ReversedOrderA.GetIdentifier(), IdentifierA);
+	}
+
+	// The identifier is a pure function of (persisted id, package name): an identically-constructed
+	// bulkdata computes an identical identifier
+	{
+		FEditorBulkData BulkData1 = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+		FEditorBulkData BulkData2 = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+		CHECK_EQUAL(BulkData1.GetIdentifier(), BulkData2.GetIdentifier());
+	}
+
+	// The identifier is invariant to package name casing
+	{
+		FEditorBulkData BulkData1 = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+		FEditorBulkData BulkData2 = CreateRegistryBulkData(PersistedId, TEXT("/test/bulkdatasalt/pkga"));
+		CHECK_EQUAL(BulkData1.GetIdentifier(), BulkData2.GetIdentifier());
+	}
+
+	// Copies preserve the identifier (the registry stores torn-off copies of registered bulkdatas)
+	{
+		FEditorBulkData BulkData = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+		FEditorBulkData Copy = BulkData.CopyTornOff();
+		CHECK_EQUAL(Copy.GetIdentifier(), BulkData.GetIdentifier());
+	}
+
+	// SerializeForRegistry round-trips the identifier: saving a loaded copy and reloading it
+	// computes the same identifier
+	{
+		FEditorBulkData BulkData = CreateRegistryBulkData(PersistedId, TEXT("/Test/BulkDataSalt/PkgA"));
+
+		TArray<uint8> Bytes;
+		{
+			FMemoryWriter WriterAr(Bytes);
+			BulkData.SerializeForRegistry(WriterAr);
+		}
+
+		FEditorBulkData Reloaded;
+		FMemoryReader ReaderAr(Bytes);
+		Reloaded.SerializeForRegistry(ReaderAr);
+
+		CHECK_EQUAL(Reloaded.GetIdentifier(), BulkData.GetIdentifier());
 	}
 }
 

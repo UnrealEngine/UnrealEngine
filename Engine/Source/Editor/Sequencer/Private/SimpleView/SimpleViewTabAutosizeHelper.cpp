@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SimpleViewTabAutosizeHelper.h"
 #include "Framework/Application/SlateApplication.h"
@@ -58,7 +59,24 @@ bool FSimpleViewTabAutosizeHelper::IsTabFloating(const TSharedRef<SDockTab>& InD
 
 	return bFloating;
 }
-	
+
+TOptional<bool> FSimpleViewTabAutosizeHelper::GetParentDockTabStackTabWellHiddenIfOnlyTab(const TSharedRef<SDockTab>& InDockTab)
+{
+	const TSharedPtr<SDockingTabStack> ParentDockTabStack = InDockTab->GetParentDockTabStack();
+	if (!ParentDockTabStack.IsValid())
+	{
+		return TOptional<bool>();
+	}
+
+	const TSlotlessChildren<SDockTab>& Tabs = ParentDockTabStack->GetTabs();
+	if (Tabs.Num() != 1 || Tabs[0] != InDockTab)
+	{
+		return TOptional<bool>();
+	}
+
+	return ParentDockTabStack->IsTabWellHidden();
+}
+
 void FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(const TSharedRef<SDockTab>& InDockTab, const bool bInHidden)
 {
 	const TSharedPtr<SDockingTabStack> ParentDockTabStack = InDockTab->GetParentDockTabStack();

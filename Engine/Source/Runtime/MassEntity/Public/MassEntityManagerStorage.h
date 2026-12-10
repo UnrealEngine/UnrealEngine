@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Async/TransactionallySafeMutex.h"
@@ -30,20 +31,20 @@ struct
  */
 struct FMassEntityManager_InitParams_Concurrent
 {
-	/** 
+	/**
 	 * Maximum supported entities by the MassEntityManager
 	 * Must be multiple of 2
 	 */
 	uint32 MaxEntityCount = 1 << 30; // 1 billion
 
-	/** 
+	/**
 	 * Number of entities per chunk
 	 * Must be multiple of 2
 	 */
 	uint32 MaxEntitiesPerPage = 1 << 16; // 65536
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 using FMassEntityManagerStorageInitParams = TVariant<FMassEntityManager_InitParams_SingleThreaded, FMassEntityManager_InitParams_Concurrent>;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -182,7 +183,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		std::atomic<int32> NextSerialNumber = 0;
 
-		UE_AUTORTFM_ALWAYS_OPEN
+		AUTORTFM_OPEN
 		int32 GenerateSerialNumber()
 		{
 			// The serial number only needs to be unique; it doesn't need to be rolled back if an AutoRTFM transaction fails.

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/ConstraintHandle.h"
@@ -170,6 +171,14 @@ namespace Chaos
 					SolverPartitionManager = TUniquePtr<Private::FGreedyConstraintColoring>(new	Private::FGreedyConstraintColoring(*this, Private::FSolverPartitionManager::FPasskey()));
 				}
 			}
+			else if (CVars::Chaos_SolverPartitionManager_Partitioning == 2 && SupportsPartitioning())
+			{
+				// spatial region partitioning
+				if (!SolverPartitionManager.IsValid() || SolverPartitionManager->GetType(Private::FSolverPartitionManager::FPasskey()) != Private::ESolverPartitionManagerType::SpatialRegions)
+				{
+					SolverPartitionManager = TUniquePtr<Private::FSpatialRegionPartitioning>(new Private::FSpatialRegionPartitioning(*this, Private::FSolverPartitionManager::FPasskey()));
+				}
+			}
 			else
 			{
 				// Clear the solver partition manager (no partitioning)
@@ -195,6 +204,7 @@ namespace Chaos
 		TUniquePtr<Private::FSolverPartitionManager> SolverPartitionManager;
 
 		friend class Private::FGreedyConstraintColoring;
+		friend class Private::FSpatialRegionPartitioning; // spatial region partitioning
 	};
 	
 	/**

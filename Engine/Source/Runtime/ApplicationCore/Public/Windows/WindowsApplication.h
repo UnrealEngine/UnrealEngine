@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -301,7 +302,7 @@ public:
 	/** Perform operations after pumping messages. */
 	void PostPumpMessages();
 
-	struct RawMouseInputResult
+	struct FRawMouseInputResult
 	{
 		bool bIsAbsoluteInput;
 		bool bSimulateRelativeMovement;
@@ -310,7 +311,7 @@ public:
 	};
 
 	/** Process raw mouse input. */
-	void ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseInputResult& OutResult);
+	void ProcessRawMouseInput(const RAWMOUSE& Mouse, FRawMouseInputResult& OutResult);
 
 	/** Process raw mouse inputs gathered from a helper thread/window. */
 	void ProcessWorkerInputs();
@@ -392,7 +393,8 @@ public:
 		return TextInputMethodSystem.Get();
 	}
 
-	APPLICATIONCORE_API virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
+	/** Returns a snapshot of every registered external IInputDevice. */
+	APPLICATIONCORE_API virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
 
 	APPLICATIONCORE_API virtual void FinishedInputThisFrame() override;
 public:
@@ -519,8 +521,6 @@ private:
 	/** Unregisters for raw input */
 	void UnregisterHighPrecisionMouseMode();
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 private:
 
 	static APPLICATIONCORE_API const FIntPoint MinimizedWindowPosition;
@@ -531,6 +531,7 @@ private:
 
 	bool bUsingHighPrecisionMouseInput;
 	bool bCachedUseWorkerThreadForRawInput;
+	bool bCachedUseRawInputKeyboardDuringHighPrecisionMouse;
 	HWND HighPrecisionMouseInputWindowHandle;
 	HWND CaptureWindowHandle;
 
@@ -550,10 +551,6 @@ private:
 	TArray<IWindowsMessageHandler*> MessageHandlers;
 
 	TArray<TSharedRef<FWindowsWindow>> Windows;
-
-	/** List of input devices implemented in external modules. */
-	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
-	bool bHasLoadedInputPlugins;
 
 	struct EModifierKey
 	{

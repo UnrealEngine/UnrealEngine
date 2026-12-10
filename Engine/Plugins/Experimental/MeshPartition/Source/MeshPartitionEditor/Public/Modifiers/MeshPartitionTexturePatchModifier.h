@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -109,23 +110,23 @@ class UTexturePatchEntry : public UObject
 	GENERATED_BODY()
 
 public:
-	void SetTextureAsset(UTexture2D* InTextureAsset);
-	UTexture2D* GetTextureAsset() const;
+	UE_API void SetTextureAsset(UTexture2D* InTextureAsset);
+	UE_API UTexture2D* GetTextureAsset() const;
 
-	void SetTextureChannelIndex(const int32 InTextureChannelIndex);
-	int32 GetTextureChannelIndex() const;
+	UE_API void SetTextureChannelIndex(const int32 InTextureChannelIndex);
+	UE_API int32 GetTextureChannelIndex() const;
 
-	void SetAlphaBlendingMode(const MeshPartition::ETexturePatchAlphaMode InTexturePatchAlphaMode);
-	ETexturePatchAlphaMode GetAlphaBlendingMode() const;
+	UE_API void SetAlphaBlendingMode(const MeshPartition::ETexturePatchAlphaMode InTexturePatchAlphaMode);
+	UE_API ETexturePatchAlphaMode GetAlphaBlendingMode() const;
 
-	void SetTexturePatchBlendMode(const MeshPartition::ETexturePatchBlendMode InTexturePatchBlendMode);
-	ETexturePatchBlendMode GetTexturePatchBlendMode() const;
+	UE_API void SetTexturePatchBlendMode(const MeshPartition::ETexturePatchBlendMode InTexturePatchBlendMode);
+	UE_API ETexturePatchBlendMode GetTexturePatchBlendMode() const;
 
-	void SetUseValueCurve(const bool bInUseValueCurve);
-	bool GetUseValueCurve() const;
+	UE_API void SetUseValueCurve(const bool bInUseValueCurve);
+	UE_API bool GetUseValueCurve() const;
 
-	void SetValueCurve(UCurveFloat* InValueCurve);
-	UCurveFloat* GetValueCurve() const;
+	UE_API void SetValueCurve(UCurveFloat* InValueCurve);
+	UE_API UCurveFloat* GetValueCurve() const;
 
 private:
 
@@ -382,16 +383,16 @@ public:
 	* Set the patch coverage (see GetUnscaledCoverage for description).
 	*/
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	virtual void SetUnscaledCoverage(const FVector2D Coverage);
+	UE_API virtual void SetUnscaledCoverage(const FVector2D Coverage);
 
-	void SetApplyComponentZScale(const bool bInApplyComponentZScale);
-	bool GetApplyComponentZScale() const;
+	UE_API void SetApplyComponentZScale(const bool bInApplyComponentZScale);
+	UE_API bool GetApplyComponentZScale() const;
 
-	void SetHeightChannel(UTexturePatchHeightEntry* InHeightEntry);
-	UTexturePatchHeightEntry* GetHeightChannel() const;
+	UE_API void SetHeightChannel(UTexturePatchHeightEntry* InHeightEntry);
+	UE_API UTexturePatchHeightEntry* GetHeightChannel() const;
 
-	void SetAdaptiveTessellationMode(const ETexturePatchTessellationMode InTessellationMode);
-	ETexturePatchTessellationMode GetAdaptiveTesselationMode() const;
+	UE_API void SetAdaptiveTessellationMode(const ETexturePatchTessellationMode InTessellationMode);
+	UE_API ETexturePatchTessellationMode GetAdaptiveTesselationMode() const;
 
 	// MeshPartition::UModifierComponent
 	UE_API virtual void InitializeModifier() override;

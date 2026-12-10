@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rigs/RigHierarchyDefines.h"
 #include "Rigs/RigHierarchy.h"
@@ -8,7 +9,38 @@
 
 #if WITH_EDITOR
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #endif
+
+namespace UE::ControlRig::Private
+{
+	uint32 GetPersistentHash(const FName& InName)
+	{
+		return GetTypeHash(WriteToString<FName::StringBufferSize>(InName).ToView());
+	}
+
+	uint32 GetPersistentHash(const UScriptStruct* InStruct)
+	{
+		return InStruct ? GetTypeHash(InStruct->GetPathName()) : 0;
+	}
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FRigNotificationSubject::FRigNotificationSubject(const FRigBaseElement* InElement)
+: Element(InElement)
+, Component(nullptr)
+, ElementKey(InElement ? InElement->GetKey() : FRigElementKey())
+{
+}
+
+FRigNotificationSubject::FRigNotificationSubject(const FRigBaseComponent* InComponent)
+: Element(nullptr)
+, Component(InComponent)
+, ElementKey(InComponent ? InComponent->GetElementKey() : FRigElementKey())
+, ComponentKey(InComponent ? InComponent->GetKey() : FRigComponentKey())
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FRigHierarchySerializationSettings::FRigHierarchySerializationSettings(const FArchive& InArchive)
 {
@@ -439,7 +471,8 @@ void FRigElementKey::Load(FArchive& Ar)
 FString FRigElementKey::ToPythonString() const
 {
 #if WITH_EDITOR
-	return FString::Printf(TEXT("unreal.RigElementKey(type=%s, name='%s')"),
+	return FString::Printf(TEXT("%s(type=%s, name='%s')"),
+		*RigVMPythonUtils::StructToPythonName(FRigElementKey::StaticStruct()),
 		*RigVMPythonUtils::EnumValueToPythonString<ERigElementType>((int64)Type),
 		*Name.ToString());
 #else
@@ -504,7 +537,8 @@ bool FRigComponentKey::IsValid() const
 FString FRigComponentKey::ToPythonString() const
 {
 #if WITH_EDITOR
-	return FString::Printf(TEXT("unreal.RigComponentKey(element_key=%s, name='%s')"),
+	return FString::Printf(TEXT("%s(element_key=%s, name='%s')"),
+		*RigVMPythonUtils::StructToPythonName(FRigComponentKey::StaticStruct()),
 		*ElementKey.ToPythonString(),
 		*Name.ToString());
 #else
@@ -597,8 +631,8 @@ void FRigHierarchyKey::Serialize(FArchive& Ar)
 ////////////////////////////////////////////////////////////////////////////////
 
 FRigElementKeyAndIndex::FRigElementKeyAndIndex(const FRigBaseElement* InElement)
-: Key(InElement->Key)
-, Index(InElement->Index)
+	: Key(InElement->Key)
+	, Index(InElement->Index)
 {
 }
 
@@ -868,6 +902,141 @@ FArchive& operator<<(FArchive& Ar, FRigControlValue& Value)
 	Ar <<  Value.FloatStorage.Float33_2;
 
 	return Ar;
+}
+
+uint32 GetTypeHash(const FRigControlValue& Value)
+{
+	// Hash the underlying float storage as raw bytes. FRigControlValue is a tagged union of floats accessed via Get<T>();
+	// hashing the raw storage is representation-agnostic and bit-exact, which matches how COW sharing decisions need it.
+	return FCrc::MemCrc32(&Value.FloatStorage, sizeof(FRigControlValueStorage));
+}
+
+FString FRigControlValue::ToPythonString(ERigControlType InControlType) const
+{
+#if WITH_EDITOR
+	const FString HierarchyName = RigVMPythonUtils::ClassToPythonName(URigHierarchy::StaticClass());
+
+	const auto EulerTransformToPythonString = [&HierarchyName](
+		const FVector3f& InLocation,
+		const FRotator3f& InRotation,
+		const FVector3f& InScale)
+	{
+		return FString::Printf(TEXT("%s.make_control_value_from_euler_transform(%s(location=[%s,%s,%s],rotation=[%s,%s,%s],scale=[%s,%s,%s]))"),
+			*HierarchyName,
+			*RigVMPythonUtils::StructToPythonName(TBaseStructure<FEulerTransform>::Get()),
+			*RigVMPythonUtils::FloatToPythonString(InLocation.X),
+			*RigVMPythonUtils::FloatToPythonString(InLocation.Y),
+			*RigVMPythonUtils::FloatToPythonString(InLocation.Z),
+			*RigVMPythonUtils::FloatToPythonString(InRotation.Pitch),
+			*RigVMPythonUtils::FloatToPythonString(InRotation.Yaw),
+			*RigVMPythonUtils::FloatToPythonString(InRotation.Roll),
+			*RigVMPythonUtils::FloatToPythonString(InScale.X),
+			*RigVMPythonUtils::FloatToPythonString(InScale.Y),
+			*RigVMPythonUtils::FloatToPythonString(InScale.Z));
+	};
+
+	switch (InControlType)
+	{
+		case ERigControlType::Bool:
+		{
+			return FString::Printf(TEXT("%s.make_control_value_from_bool(%s)"),
+				*HierarchyName,
+				Get<bool>() ? TEXT("True") : TEXT("False"));
+		}
+		case ERigControlType::Float:
+		case ERigControlType::ScaleFloat:
+		{
+			return FString::Printf(TEXT("%s.make_control_value_from_float(%s)"),
+				*HierarchyName,
+				*RigVMPythonUtils::FloatToPythonString(Get<float>()));
+		}
+		case ERigControlType::Integer:
+		{
+			return FString::Printf(TEXT("%s.make_control_value_from_int(%d)"),
+				*HierarchyName,
+				Get<int32>());
+		}
+		case ERigControlType::Position:
+		case ERigControlType::Scale:
+		{
+			const FVector3f Vector = Get<FVector3f>();
+
+			return FString::Printf(TEXT("%s.make_control_value_from_vector(%s(%s, %s, %s))"),
+				*HierarchyName,
+				*RigVMPythonUtils::StructToPythonName(TBaseStructure<FVector>::Get()),
+				*RigVMPythonUtils::FloatToPythonString(Vector.X),
+				*RigVMPythonUtils::FloatToPythonString(Vector.Y),
+				*RigVMPythonUtils::FloatToPythonString(Vector.Z));
+		}
+		case ERigControlType::Rotator:
+		{
+			// Rebuild the rotator from the stored Euler(), so each axis lands in its own slot
+			const FRotator3f Rotator = FRotator3f::MakeFromEuler(Get<FVector3f>());
+
+			return FString::Printf(TEXT("%s.make_control_value_from_rotator(%s(pitch=%s, yaw=%s, roll=%s))"),
+				*HierarchyName,
+				*RigVMPythonUtils::StructToPythonName(TBaseStructure<FRotator>::Get()),
+				*RigVMPythonUtils::FloatToPythonString(Rotator.Pitch),
+				*RigVMPythonUtils::FloatToPythonString(Rotator.Yaw),
+				*RigVMPythonUtils::FloatToPythonString(Rotator.Roll));
+		}
+		case ERigControlType::Transform:
+		{
+			const FTransform Transform = Get<FTransform_Float>().ToTransform();
+
+			return FString::Printf(TEXT("%s.make_control_value_from_transform(%s)"),
+				*HierarchyName,
+				*RigVMPythonUtils::TransformToPythonString(Transform));
+		}
+		case ERigControlType::EulerTransform:
+		{
+			const FEulerTransform_Float EulerTransform = Get<FEulerTransform_Float>();
+
+			return EulerTransformToPythonString(
+				FVector3f(
+					EulerTransform.TranslationX,
+					EulerTransform.TranslationY,
+					EulerTransform.TranslationZ),
+				FRotator3f(
+					EulerTransform.RotationPitch,
+					EulerTransform.RotationYaw,
+					EulerTransform.RotationRoll),
+				FVector3f(EulerTransform.ScaleX, EulerTransform.ScaleY, EulerTransform.ScaleZ));
+		}
+		case ERigControlType::Vector2D:
+		{
+			const FVector3f Vector = Get<FVector3f>();
+
+			return FString::Printf(TEXT("%s.make_control_value_from_vector2d(%s(%s, %s))"),
+				*HierarchyName,
+				*RigVMPythonUtils::StructToPythonName(TBaseStructure<FVector2D>::Get()),
+				*RigVMPythonUtils::FloatToPythonString(Vector.X),
+				*RigVMPythonUtils::FloatToPythonString(Vector.Y));
+		}
+		case ERigControlType::TransformNoScale:
+		{
+			const FTransformNoScale_Float TransformNoScale = Get<FTransformNoScale_Float>();
+
+			return FString::Printf(TEXT("%s.make_control_value_from_transform_no_scale(%s(location=[%s,%s,%s],rotation=[%s,%s,%s,%s]))"),
+				*HierarchyName,
+				*RigVMPythonUtils::StructToPythonName(FTransformNoScale::StaticStruct()),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.TranslationX),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.TranslationY),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.TranslationZ),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.RotationX),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.RotationY),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.RotationZ),
+				*RigVMPythonUtils::FloatToPythonString(TransformNoScale.RotationW));
+		}
+		default:
+		{
+			ensure(false);
+			break;
+		}
+	}
+#endif
+
+	return FString();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

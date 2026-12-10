@@ -1,10 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/WeaponGoalsOp.h"
 
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #define LOCTEXT_NAMESPACE "WeaponGoalsOp"
 
@@ -224,12 +226,73 @@ const UScriptStruct* FIKRetargetWeaponGoalOp::GetParentOpType() const
 
 FIKRetargetWeaponGoalsOpSettings UIKRetargetWeaponGoalsOpController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetWeaponGoalsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetWeaponGoalsOpController::SetSettings(FIKRetargetWeaponGoalsOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetWeaponGoalsOpSettings::StaticStruct(), InSettings);
+}
+
+namespace WeaponGoalsOpController
+{
+	FBoneReference* GetBoneReference(FIKRetargetWeaponGoalsOpSettings& InSettings, const ERetargetWeaponBone InWeaponBone)
+	{
+		switch (InWeaponBone)
+		{
+		case ERetargetWeaponBone::LeftWeapon:		return &InSettings.LeftWeaponBone;
+		case ERetargetWeaponBone::RightWeapon:		return &InSettings.RightWeaponBone;
+		case ERetargetWeaponBone::LeftHandAttach:	return &InSettings.LeftHandAttachBone;
+		case ERetargetWeaponBone::RightHandAttach:	return &InSettings.RightHandAttachBone;
+		case ERetargetWeaponBone::LeftHand:			return &InSettings.LeftHandBone;
+		case ERetargetWeaponBone::RightHand:		return &InSettings.RightHandBone;
+		case ERetargetWeaponBone::IKHandLeft:		return &InSettings.IKHandLeftBone;
+		case ERetargetWeaponBone::IKHandRight:		return &InSettings.IKHandRightBone;
+		case ERetargetWeaponBone::HandGun:			return &InSettings.IKHandGun;
+		default:									return nullptr;
+		}
+	}
+}
+
+FName UIKRetargetWeaponGoalsOpController::GetBone(const ERetargetWeaponBone InWeaponBone)
+{
+	if (!HasOpSettings(TEXT("GetBone")))
+	{
+		return {};
+	}
+	FIKRetargetWeaponGoalsOpSettings* Settings = reinterpret_cast<FIKRetargetWeaponGoalsOpSettings*>(OpSettingsToControl);
+	const FBoneReference* BoneReference = WeaponGoalsOpController::GetBoneReference(*Settings, InWeaponBone);
+	if (!BoneReference)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetBone: Not a weapon bone: %d."), static_cast<int32>(InWeaponBone)));
+		return NAME_None;
+	}
+	return BoneReference->BoneName;
+}
+
+void UIKRetargetWeaponGoalsOpController::SetBone(const ERetargetWeaponBone InWeaponBone, const FName InBoneName)
+{
+	if (!HasOpSettings(TEXT("SetBone")))
+	{
+		return;
+	}
+	FIKRetargetWeaponGoalsOpSettings* Settings = reinterpret_cast<FIKRetargetWeaponGoalsOpSettings*>(OpSettingsToControl);
+	FBoneReference* BoneReference = WeaponGoalsOpController::GetBoneReference(*Settings, InWeaponBone);
+	if (!BoneReference)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBone: Not a weapon bone: %d."), static_cast<int32>(InWeaponBone)));
+		return;
+	}
+	ModifyOwningRetargeter();
+	BoneReference->BoneName = InBoneName;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SRigConnectorTargetWidget.h"
 
 #include "DetailWidgetRow.h"
 #include "DetailLayoutBuilder.h"
+#include "Editor/ControlRigEditor.h"
+#include "Editor/Hierarchy/Models/ModularRigArrayConnectorBlankRowStore.h"
 #include "Editor/Hierarchy/Models/RigHierarchyTreeElement.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchySearchableTreeView.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
@@ -13,6 +16,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "ControlRigEditorStyle.h"
 #include "ModularRig.h"
 #include "ModularRigRuleManager.h"
@@ -207,6 +211,37 @@ void SRigConnectorTargetComboButton::OnConnectorTargetPicked(TSharedPtr<FRigHier
 
 SRigConnectorTargetWidget::~SRigConnectorTargetWidget()
 {
+	if(UModularRigArrayConnectorBlankRowStore* Store = BlankRowStore.Get())
+	{
+		Store->OnBlankRowsChanged().Remove(BlankRowsChangedHandle);
+	}
+}
+
+namespace UE::ControlRigEditor::Private
+{
+	static UModularRigArrayConnectorBlankRowStore* FindBlankRowStore(UObject* InOuter)
+	{
+		if(!InOuter || !GEditor)
+		{
+			return nullptr;
+		}
+
+		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		if(!AssetEditorSubsystem)
+		{
+			return nullptr;
+		}
+
+		if(IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(InOuter, false))
+		{
+			if(IControlRigBaseEditor* Editor = FControlRigBaseEditor::GetFromAssetEditorInstance(EditorInstance))
+			{
+				return Editor->GetArrayConnectorBlankRowStore();
+			}
+		}
+
+		return nullptr;
+	}
 }
 
 void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
@@ -221,6 +256,9 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 	if(!RigTreeDelegates.OnRigTreeIsItemVisible.IsBound())
 	{
 		TArray<FRigElementKey> PotentialTargets;
+
+		bool bHasResolvedPotentialTargets = false;
+
 		if(URigHierarchy* Hierarchy = RigTreeDelegates.GetHierarchy())
 		{
 			if(const UControlRig* ControlRig = Hierarchy->GetTypedOuter<UControlRig>())
@@ -229,7 +267,7 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 				{
 					const UModularRig* ModularRig = Cast<UModularRig>(ControlRig);
 
-					// Only filter by module if this is a modular rig, otherwise 
+					// Only filter by module if this is a modular rig, otherwise
 					// use a nullptr module for it to be ignored when finding matches
 					const FRigModuleInstance* Module = ModularRig ? ModularRig->FindModule(ConnectorElement) : nullptr;
 
@@ -237,19 +275,24 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 					{
 						const UModularRigRuleManager* RuleManager = Hierarchy->GetRuleManager();
 						TArray<FRigElementResolveResult> Matches = RuleManager->FindMatches(ConnectorElement, Module, ControlRig->GetElementKeyRedirector()).GetMatches();
-						PotentialTargets.Reserve(Matches.Num());
-						for(const FRigElementResolveResult& SingleMatch : Matches)
+
+						if(Hierarchy->Find<FRigConnectorElement>(Connector))
 						{
-							PotentialTargets.Add(SingleMatch.GetKey());
+							PotentialTargets.Reserve(Matches.Num());
+							for(const FRigElementResolveResult& SingleMatch : Matches)
+							{
+								PotentialTargets.Add(SingleMatch.GetKey());
+							}
+							bHasResolvedPotentialTargets = true;
 						}
 					}
 				}
 			}
 		}
 
-		RigTreeDelegates.OnRigTreeIsItemVisible.BindLambda([PotentialTargets](const FRigHierarchyKey& InItem)
+		RigTreeDelegates.OnRigTreeIsItemVisible.BindLambda([PotentialTargets, bHasResolvedPotentialTargets](const FRigHierarchyKey& InItem)
 		{
-			return InItem.IsValid() && InItem.IsElement() && (PotentialTargets.IsEmpty() || PotentialTargets.Contains(InItem.GetElement())); 
+			return InItem.IsValid() && InItem.IsElement() && (!bHasResolvedPotentialTargets || PotentialTargets.Contains(InItem.GetElement()));
 		});
 	}
 
@@ -257,6 +300,12 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 
 	if(bIsArray)
 	{
+		BlankRowStore = UE::ControlRigEditor::Private::FindBlankRowStore(InArgs._Outer);
+		if(UModularRigArrayConnectorBlankRowStore* Store = BlankRowStore.Get())
+		{
+			BlankRowsChangedHandle = Store->OnBlankRowsChanged().AddSP(this, &SRigConnectorTargetWidget::OnBlankRowsChanged);
+		}
+
 		TargetsDetailWrapper = TStrongObjectPtr<URigConnectorTargetsDetailWrapper>(NewObject<URigConnectorTargetsDetailWrapper>(InArgs._Outer, NAME_None, RF_Public | RF_Transient | RF_TextExportTransient | RF_DuplicateTransient));
 		TargetsDetailWrapper->Connector = Connector;
 		TargetsDetailWrapper->RigTreeDelegates = &RigTreeDelegates;
@@ -281,6 +330,7 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 		DetailsViewArgs.ColumnWidth = .93f;
 
 		const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+		ArrayDetailsView = DetailsView;
 
 		// Define a min height. The details view is painted one tick after it was constructed
 		// and resizes the widget. This causes the outer widget to resize, e.g. when shown in 
@@ -354,7 +404,8 @@ void SRigConnectorTargetWidget::HandleTargetsChangedInClient(TArray<FRigElementK
 	SingleTarget = FRigElementKey(NAME_None, ERigElementType::Bone);
 	if(bIsArray)
 	{
-		TargetsDetailWrapper->TargetArray = InTargets;
+		ModelTargets = InTargets;
+		TargetsDetailWrapper->TargetArray = BuildDisplayRows(InTargets);
 	}
 	else
 	{
@@ -362,6 +413,99 @@ void SRigConnectorTargetWidget::HandleTargetsChangedInClient(TArray<FRigElementK
 		{
 			SingleTarget = InTargets[0];
 		}
+	}
+}
+
+TArray<FRigElementKey> SRigConnectorTargetWidget::BuildDisplayRows(const TArray<FRigElementKey>& InTargets) const
+{
+	const UModularRigArrayConnectorBlankRowStore* Store = BlankRowStore.Get();
+	if(!Store)
+	{
+		return InTargets;
+	}
+
+	const TArray<int32> BlankIndices = Store->GetBlankRowIndices(Connector);
+	if(BlankIndices.IsEmpty())
+	{
+		return InTargets;
+	}
+
+	const int32 NumRows = InTargets.Num() + BlankIndices.Num();
+
+	TArray<FRigElementKey> DisplayRows;
+	DisplayRows.Reserve(NumRows);
+
+	int32 TargetIndex = 0;
+	for(int32 DisplayIndex = 0; DisplayIndex < NumRows; DisplayIndex++)
+	{
+		if(BlankIndices.Contains(DisplayIndex) || !InTargets.IsValidIndex(TargetIndex))
+		{
+			DisplayRows.Add(FRigElementKey());
+		}
+		else
+		{
+			DisplayRows.Add(InTargets[TargetIndex++]);
+		}
+	}
+
+	return DisplayRows;
+}
+
+void SRigConnectorTargetWidget::CommitDisplayRows()
+{
+	TArray<FRigElementKey> ResolvedTargets;
+	TArray<int32> BlankIndices;
+
+	const TArray<FRigElementKey>& DisplayRows = TargetsDetailWrapper->TargetArray;
+	for(int32 DisplayIndex = 0; DisplayIndex < DisplayRows.Num(); DisplayIndex++)
+	{
+		if(DisplayRows[DisplayIndex].IsValid())
+		{
+			ResolvedTargets.Add(DisplayRows[DisplayIndex]);
+		}
+		else
+		{
+			BlankIndices.Add(DisplayIndex);
+		}
+	}
+
+	{
+		TGuardValue<bool> CommitGuard(bIsCommittingDisplayRows, true);
+		if(UModularRigArrayConnectorBlankRowStore* Store = BlankRowStore.Get())
+		{
+			Store->SetBlankRowIndices(Connector, BlankIndices);
+		}
+	}
+
+	// Adding or removing an unresolved row leaves the connection untouched. Committing it anyway would
+	// disconnect and reconnect the connector, rebuilding every view of the rig for no change.
+	if(ResolvedTargets != ModelTargets)
+	{
+		(void)OnSetTargetArray.Execute(ResolvedTargets);
+	}
+}
+
+void SRigConnectorTargetWidget::OnBlankRowsChanged()
+{
+	if(bIsCommittingDisplayRows ||
+		!bIsArray ||
+		!TargetsDetailWrapper.IsValid())
+	{
+		return;
+	}
+
+	const TArray<FRigElementKey> DisplayRows = BuildDisplayRows(ModelTargets);
+	if(DisplayRows == TargetsDetailWrapper->TargetArray)
+	{
+		return;
+	}
+
+	TargetsDetailWrapper->TargetArray = DisplayRows;
+
+	// Rows are generated per array entry, so a changed row count needs the view rebuilt.
+	if(ArrayDetailsView.IsValid())
+	{
+		ArrayDetailsView->ForceRefresh();
 	}
 }
 
@@ -378,7 +522,7 @@ void SRigConnectorTargetWidget::OnPropertyChanged()
 	}
 	if(bIsArray)
 	{
-		(void)OnSetTargetArray.Execute(TargetsDetailWrapper->TargetArray);
+		CommitDisplayRows();
 	}
 	else
 	{

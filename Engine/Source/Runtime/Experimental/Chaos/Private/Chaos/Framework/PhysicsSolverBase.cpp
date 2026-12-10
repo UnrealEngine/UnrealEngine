@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Chaos/Framework/PhysicsProxyBase.h"
@@ -15,6 +16,7 @@
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "ChaosVisualDebugger/ChaosVDContextProvider.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "PhysicsSyncInsights.h"
 
 DEFINE_STAT(STAT_AsyncPullResults);
 DEFINE_STAT(STAT_AsyncInterpolateResults);
@@ -236,6 +238,8 @@ namespace Chaos
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
 		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver);
 		PHYSICS_CSV_CUSTOM_EXPENSIVE(PhysicsCounters, NumPendingSolverAdvanceTasks, NumPendingSolverAdvanceTasks, ECsvCustomStatOp::Max);
+		PHYS_SYNC_SCOPE("PhysSync_PT_AsyncTick");
+		PHYS_SYNC_BOOKMARK(TEXT("PhysSync PT AsyncTickBegin F:%" UINT64_FMT), GFrameCounter);
 
 #if PHYSICS_THREAD_CONTEXT
 		FPhysicsThreadContextScope Scope(/*IsPhysicsThreadContext=*/true);
@@ -257,6 +261,7 @@ namespace Chaos
 			PushData = nullptr;
 		}
 		Solver.NumPendingSolverAdvanceTasks--;
+		PHYS_SYNC_BOOKMARK(TEXT("PhysSync PT AsyncTickEnd F:%" UINT64_FMT), GFrameCounter);
 	}
 
 	CHAOS_API int32 UseAsyncInterpolation = 1;

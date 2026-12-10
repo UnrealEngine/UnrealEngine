@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -502,6 +503,45 @@ struct FRigVMFunction_MathQuaternionSlerp : public FRigVMFunction_MathQuaternion
 	// The blend value for the interpolation
 	UPROPERTY(meta=(Input, UIMin = "0", UIMax = "1"))
 	float T;
+
+	// The resulting interpolated quaternion
+	UPROPERTY(meta=(Output))
+	FQuat Result;
+};
+
+/**
+ * Interpolate quaternion from A to B. Scaled by angle to B, so it has a strong start speed and ease out.
+ */
+USTRUCT(meta=(DisplayName="QInterpTo", Keywords="Interpolate"))
+struct FRigVMFunction_MathQuaternionQInterpTo : public FRigVMFunction_MathQuaternionBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_MathQuaternionQInterpTo()
+	{
+		A = B = Result = FQuat::Identity;
+		DeltaTime = 0.f;
+		InterpolationSpeed = 0.f;
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The first quaternion to interpolate from
+	UPROPERTY(meta=(Input))
+	FQuat A;
+
+	// The second quaternion to interpolate to
+	UPROPERTY(meta=(Input))
+	FQuat B;
+
+	// Delta time
+	UPROPERTY(meta=(Input))
+	float DeltaTime;
+	
+	// speed with which to blend towards B
+	UPROPERTY(meta=(Input))
+	float InterpolationSpeed;
 
 	// The resulting interpolated quaternion
 	UPROPERTY(meta=(Output))

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //=============================================================================
 // CheatManager
@@ -13,6 +14,9 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/WeakObjectPtr.h"
+#include "Misc/NotNull.h"
 #include "Templates/SubclassOf.h"
 #include "Engine/EngineTypes.h"
 #include "UObject/ScriptMacros.h"
@@ -491,6 +495,85 @@ protected:
 public:
 	UFUNCTION(BlueprintPure, Category = "Cheat Manager")
 	ENGINE_API APlayerController* GetPlayerController() const;
+};
+
+/**
+ * Adds an extension to every cheat manager that exists or gets created while registered, and removes those extensions again on Unregister.
+ * The extensions are owned by their cheat manager; this only remembers which ones it added so it can remove them if it is unregistered
+ * (e.g. on module unload) while the cheat manager is still alive. Does nothing when UE_WITH_CHEAT_MANAGER is 0.
+ */
+class FCheatManagerExtensionRegistration
+{
+public:
+	UE_NONCOPYABLE(FCheatManagerExtensionRegistration)
+
+	FCheatManagerExtensionRegistration() = default;
+
+	~FCheatManagerExtensionRegistration()
+	{
+		Unregister();
+	}
+
+	template <typename ExtensionClass>
+	void Register()
+	{
+		Register([](TNotNull<UCheatManager*> CheatManager) -> UCheatManagerExtension*
+		{
+			if (CheatManager->IsA(ExtensionClass::StaticClass()->ClassWithin))
+			{
+				UCheatManagerExtension* Extension = NewObject<ExtensionClass>(CheatManager);
+				CheatManager->AddCheatManagerExtension(Extension);
+				return Extension;
+			}
+
+			return nullptr;
+		});
+	}
+
+	void Register(TFunction<UCheatManagerExtension*(TNotNull<UCheatManager*>)> InCreateExtension)
+	{
+#if UE_WITH_CHEAT_MANAGER
+		Handles.Add(UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda(
+			[this, CreateExtension = MoveTemp(InCreateExtension)](UCheatManager* CheatManager)
+			{
+				Extensions.RemoveAllSwap([](const TWeakObjectPtr<UCheatManagerExtension>& Ptr)
+				{
+					return !Ptr.IsValid();
+				});
+
+				if (UCheatManagerExtension* Extension = CreateExtension(CheatManager))
+				{
+					Extensions.Add(Extension);
+				}
+			})));
+#endif
+	}
+
+	void Unregister()
+	{
+#if UE_WITH_CHEAT_MANAGER
+		for (const FDelegateHandle& Handle : Handles)
+		{
+			UCheatManager::UnregisterFromOnCheatManagerCreated(Handle);
+		}
+		Handles.Empty();
+
+		for (const TWeakObjectPtr<UCheatManagerExtension>& ExtensionPtr : Extensions)
+		{
+			if (UCheatManagerExtension* Extension = ExtensionPtr.Get())
+			{
+				Extension->GetOuterUCheatManager()->RemoveCheatManagerExtension(Extension);
+			}
+		}
+		Extensions.Empty();
+#endif
+	}
+
+#if UE_WITH_CHEAT_MANAGER
+private:
+	TArray<FDelegateHandle> Handles;
+	TArray<TWeakObjectPtr<UCheatManagerExtension>> Extensions;
+#endif
 };
 
 

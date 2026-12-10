@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDataInterfaceParticleRead.h"
 #include "NiagaraCompileHashVisitor.h"
@@ -960,6 +961,18 @@ static bool HasMatchingVariable(TArrayView<const FNiagaraVariableBase> Variables
 	return Variables.Find(FNiagaraVariableBase(ValidType, AttributeName)) != INDEX_NONE;
 }
 
+// The readers go through the data set accessors, which transparently read a compressed attribute, so the half variant binds just as well.
+static bool HasMatchingVariableOrHalf(TArrayView<const FNiagaraVariableBase> Variables, FName AttributeName, const FNiagaraTypeDefinition& ValidType)
+{
+	if (HasMatchingVariable(Variables, AttributeName, ValidType))
+	{
+		return true;
+	}
+
+	const FNiagaraTypeDefinition HalfType = FNiagaraTypeDefinition::GetHalfVariant(ValidType);
+	return HalfType.IsValid() && HasMatchingVariable(Variables, AttributeName, HalfType);
+}
+
 void UNiagaraDataInterfaceParticleRead::GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc)
 {
 	// Misc functionality
@@ -1036,14 +1049,12 @@ void UNiagaraDataInterfaceParticleRead::GetVMExternalFunction(const FVMExternalF
 	else if (BindingInfo.Name == GetFloatByIDFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadFloat)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetFloatDef())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfDef()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetFloatDef());
 	}
 	else if (BindingInfo.Name == GetVec2ByIDFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadVector2)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec2Def())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec2Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec2Def());
 	}
 	else if (BindingInfo.Name == GetVec3ByIDFunctionName)
 	{
@@ -1056,33 +1067,28 @@ void UNiagaraDataInterfaceParticleRead::GetVMExternalFunction(const FVMExternalF
 		else
 		{
 			NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadVector3)::Bind(this, OutFunc, AttributeToRead);
-			bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec3Def())
-				|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec3Def()));
+			bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec3Def());
 		}
 	}
 	else if (BindingInfo.Name == GetVec4ByIDFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadVector4)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec4Def())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec4Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec4Def());
 	}
 	else if (BindingInfo.Name == GetPositionByIDFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadPosition)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetPositionDef())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec3Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetPositionDef());
 	}
 	else if (BindingInfo.Name == GetColorByIDFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadColor)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetColorDef())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec4Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetColorDef());
 	}
 	else if (BindingInfo.Name == GetQuatByIDFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadQuat)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetQuatDef())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec4Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetQuatDef());
 	}
 	else if (BindingInfo.Name == GetIDByIDFunctionName)
 	{
@@ -1106,14 +1112,12 @@ void UNiagaraDataInterfaceParticleRead::GetVMExternalFunction(const FVMExternalF
 	else if (BindingInfo.Name == GetFloatByIndexFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadFloatByIndex)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetFloatDef())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfDef()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetFloatDef());
 	}
 	else if (BindingInfo.Name == GetVec2ByIndexFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadVector2ByIndex)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec2Def())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec2Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec2Def());
 	}
 	else if (BindingInfo.Name == GetVec3ByIndexFunctionName)
 	{
@@ -1126,33 +1130,28 @@ void UNiagaraDataInterfaceParticleRead::GetVMExternalFunction(const FVMExternalF
 		else
 		{
 			NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadVector3ByIndex)::Bind(this, OutFunc, AttributeToRead);
-			bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec3Def())
-				|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec3Def()));
+			bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec3Def());
 		}
 	}
 	else if (BindingInfo.Name == GetVec4ByIndexFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadVector4ByIndex)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec4Def())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec4Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetVec4Def());
 	}
 	else if (BindingInfo.Name == GetPositionByIndexFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadPositionByIndex)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetPositionDef())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec3Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetPositionDef());
 	}
 	else if (BindingInfo.Name == GetColorByIndexFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadColorByIndex)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetColorDef())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec4Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetColorDef());
 	}
 	else if (BindingInfo.Name == GetQuatByIndexFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleRead, ReadQuatByIndex)::Bind(this, OutFunc, AttributeToRead);
-		bBindSuccessful = (HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetQuatDef())
-			|| HasMatchingVariable(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetHalfVec4Def()));
+		bBindSuccessful = HasMatchingVariableOrHalf(EmitterVariables, AttributeToRead, FNiagaraTypeDefinition::GetQuatDef());
 	}
 	else if (BindingInfo.Name == GetIDByIndexFunctionName)
 	{
@@ -2123,8 +2122,8 @@ void UNiagaraDataInterfaceParticleRead::SetShaderParameters(const FNiagaraDataIn
 			ShaderParameters->InputIntBuffer			= FNiagaraRenderer::GetDummyIntBuffer();
 			ShaderParameters->InputHalfBuffer			= FNiagaraRenderer::GetDummyHalfBuffer();
 
-			FMemory::Memset(AttributeIndices.GetData(), 0xFF, AttributeIndices.GetTypeSize());
-			FMemory::Memset(AttributeCompressed.GetData(), 0x00, AttributeCompressed.GetTypeSize());
+			FMemory::Memset(AttributeIndices.GetData(), 0xFF, AttributeIndices.Num() * AttributeIndices.GetTypeSize());
+			FMemory::Memset(AttributeCompressed.GetData(), 0x00, AttributeCompressed.Num() * AttributeCompressed.GetTypeSize());
 		};
 
 	FNDIParticleRead_RenderInstanceData* InstanceData = DIProxy.GetRenderDataForSystem(Context.GetSystemInstanceID());

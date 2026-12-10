@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -273,7 +274,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Content.WriteLine("   </ArchiveAction>");
 				Content.WriteLine("</Scheme>");
 
-				File.WriteAllText(SchemeFilePath.FullName, Content.ToString(), new UTF8Encoding());
+				File.WriteAllText(SchemeFilePath.FullName, Content.ToString());
 				Content.Clear();
 			}
 
@@ -328,7 +329,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				DirectoryReference.CreateDirectory(ManagementFile.Directory);
 			}
 
-			File.WriteAllText(ManagementFile.FullName, Content.ToString(), new UTF8Encoding());
+			File.WriteAllText(ManagementFile.FullName, Content.ToString());
 		}
 
 		public static void CleanSchemeFile(UnrealData UnrealData, UnrealTargetPlatform? Platform)

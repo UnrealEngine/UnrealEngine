@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeEditorModeToolkit.h"
 
 #include "ClassViewerModule.h"
 #include "ContextObjectStore.h"
 #include "InteractiveToolManager.h"
+#include "StateCentricView/StateCentricViewSettings.h"
+#include "StateCentricView/View/SStateCentricToolbar.h"
+#include "StateCentricView/View/SStateCentricViewMainStateNode.h"
 #include "StateTreeEditorCommands.h"
 #include "StateTreeEditorWorkspaceTabHost.h"
 #include "Blueprint/StateTreeConditionBlueprintBase.h"
@@ -17,7 +21,10 @@
 #include "EditorModeManager.h"
 #include "FindTools/SStateTreeFind.h"
 #include "IContentBrowserSingleton.h"
+#include "SStateTreeEventsView.h"
 #include "SStateTreeOutliner.h"
+#include "HierarchyGraphView/StateTreeHierarchyGraph.h"
+#include "HierarchyGraphView/SStateTreeHierarchyGraph.h"
 #include "StateTreeEditingSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Debugger/SStateTreeDebuggerView.h"
@@ -46,7 +53,8 @@ void FStateTreeEditorModeToolkit::RequestModeUITabs()
 	TSharedPtr<FWorkspaceTabHost> TabHost = EditorHost->GetTabHost();
 	check(TabHost);
 
-	if (EditorHost->CanToolkitSpawnWorkspaceTab())
+	// These default tabs are empty and may not be desired by all StateTree users
+	if (EditorHost->ShouldCreateDefaultToolkitTab() && EditorHost->CanToolkitSpawnWorkspaceTab())
 	{
 		FModeToolkit::RequestModeUITabs();
 	}
@@ -64,14 +72,37 @@ void FStateTreeEditorModeToolkit::RequestModeUITabs()
 
 			for (const FMinorWorkspaceTabConfig& Config : TabHost->GetTabConfigs())
 			{
-				FMinorTabConfig TabInfo;
-				TabInfo.TabId = Config.ID;
-				TabInfo.TabLabel = Config.Label;
-				TabInfo.TabTooltip = Config.Tooltip;
-				TabInfo.TabIcon = Config.Icon;
-				TabInfo.WorkspaceGroup = MenuGroup;
-				TabInfo.OnSpawnTab = TabHost->CreateSpawnDelegate(Config.ID);
-				ModeUILayerPtr->SetModePanelInfo(Config.UISystemID, TabInfo);
+				// For non AssetEditorUISubsystem tabs, the UI tab name should be same as ID Name.
+				if (Config.ID == Config.UISystemID 
+					&& !ModeUILayerPtr->GetTabManager()->HasTabSpawner(Config.UISystemID))
+				{
+					// Toolkits only register spawners for their default UAssetEditorUISubsystem tabs.
+					ModeUILayerPtr->GetTabManager()->RegisterTabSpawner(Config.ID,
+						TabHost->CreateSpawnDelegate(Config.ID),
+						FCanSpawnTab::CreateLambda([](const FSpawnTabArgs& Args) { return true; }))
+						.SetDisplayNameAttribute(Config.Label)
+						.SetTooltipTextAttribute(Config.Tooltip)
+						.SetIcon(Config.Icon)
+						.SetAutoGenerateMenuEntry(true)
+						.SetGroup(MenuGroup.ToSharedRef());
+
+					// @TODO: This does not respect layout closed tab history. But generally neither does any tab in FAssetEditorModeUILayer::SetModePanelInfo
+					// Add support for pre-querying mode UI layer layout history before invoking to ModeUILayer so we can respect tab layouts. 
+					ModeUILayerPtr->GetTabManager()->TryInvokeTab(Config.ID);
+					NonAssetEditorUISubsystemTabNames.AddUnique(Config.ID);
+				}
+				else
+				{
+					FMinorTabConfig TabInfo;
+					TabInfo.TabId = Config.ID;
+					TabInfo.TabLabel = Config.Label;
+					TabInfo.TabTooltip = Config.Tooltip;
+					TabInfo.TabIcon = Config.Icon;
+					TabInfo.WorkspaceGroup = MenuGroup;
+					TabInfo.OnSpawnTab = TabHost->CreateSpawnDelegate(Config.ID);
+
+					ModeUILayerPtr->SetModePanelInfo(Config.UISystemID, TabInfo);
+				}
 			}
 		}
 
@@ -105,6 +136,31 @@ void FStateTreeEditorModeToolkit::InvokeUI()
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::TopLeftTabID);
 		ModeUILayerPtr->GetTabManager()->TryInvokeTab(UAssetEditorUISubsystem::BottomRightTabID);
 	}
+}
+
+void FStateTreeEditorModeToolkit::ShutdownUI()
+{
+	// Unregister any custom tabs we created
+	if (TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin())
+	{
+		if (TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager())
+		{
+			for (const FName NonAssetEditorUISubsystemTabName : NonAssetEditorUISubsystemTabNames)
+			{
+				if (TSharedPtr<SDockTab> OpenCustomTab = TabManager->FindExistingLiveTab(NonAssetEditorUISubsystemTabName))
+				{
+					OpenCustomTab->RequestCloseTab();
+					TabManager->ClearPendingLayoutSave();
+				}
+
+				TabManager->UnregisterTabSpawner(NonAssetEditorUISubsystemTabName);
+			}
+
+			NonAssetEditorUISubsystemTabNames.Reset();
+		}
+	}
+
+	FModeToolkit::ShutdownUI();
 }
 
 void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab)
@@ -153,6 +209,11 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 		WeakOutlinerTab = SpawnedTab.DockTab;
 		UpdateStateTreeOutliner();
 	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::EventsTabId)
+	{
+		WeakEventsTab = SpawnedTab.DockTab;
+		UpdateStateTreeEventsView();
+	}
 	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::SearchTabId)
 	{
 		if (TSharedPtr<SDockTab> DockTab = SpawnedTab.DockTab.Pin())
@@ -184,6 +245,16 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 		WeakDebuggerTab = SpawnedTab.DockTab;
 		UpdateDebuggerView();
 #endif // WITH_STATETREE_TRACE_DEBUGGER
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::StateCentricViewTabId)
+	{
+		WeakStateCentricViewTab = SpawnedTab.DockTab;
+		UpdateStateCentricView();
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::GraphViewTabID)
+	{
+		WeakHierarchyTab = SpawnedTab.DockTab;
+		UpdateStateTreeHierarchyGraph();
 	}
 }
 
@@ -456,6 +527,9 @@ void FStateTreeEditorModeToolkit::OnStateTreeChanged()
 {
 	// Update underlying state tree state
 	UpdateStateTreeOutliner();
+	UpdateStateTreeHierarchyGraph();
+	UpdateStateCentricView();
+	UpdateStateTreeEventsView();
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UpdateDebuggerView();
@@ -638,10 +712,12 @@ const FPropertyBindingBindingCollection* FStateTreeEditorModeToolkit::GetBinding
 
 void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 {
-	StateTreeOutliner = SNullWidget::NullWidget;
+	if (TSharedPtr<SDockTab> SharedOutlinerTab = WeakOutlinerTab.Pin())
+	{
+		TSharedRef<SWidget> StateTreeOutliner = SNullWidget::NullWidget;
 	if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
 	{
-		if (EditorMode && EditorMode->GetStateTree())
+		if (EditorMode->GetStateTree())
 		{
 			if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
 			{
@@ -650,9 +726,104 @@ void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 		}
 	}
 
-	if(TSharedPtr<SDockTab> SharedOutlinerTab = WeakOutlinerTab.Pin())
+		SharedOutlinerTab->SetContent(StateTreeOutliner);
+	}
+}
+
+void FStateTreeEditorModeToolkit::UpdateStateTreeHierarchyGraph()
+{
+	using namespace UE::StateTree::Editor::GraphView;
+
+	if (TSharedPtr<SDockTab> SharedTab = WeakHierarchyTab.Pin())
 	{
-		SharedOutlinerTab->SetContent(StateTreeOutliner.ToSharedRef());
+		TSharedRef<SWidget> TabContent = SNullWidget::NullWidget;
+		if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
+		{
+			if (UStateTree* StateTree = EditorMode->GetStateTree())
+			{
+				UStateTreeEditorData* EditorData = UStateTreeEditingSubsystem::GetEditorData(StateTree);
+				if (EditorData->ViewGraph == nullptr)
+				{
+					EditorData->ViewGraph = NewObject<UHierarchyGraph>(EditorData, FName(), RF_Transactional);
+				}
+				TabContent = SNew(SHierarchyGraph, EditorData->ViewGraph);
+			}
+		}
+
+		SharedTab->SetContent(TabContent);
+	}
+}
+
+void FStateTreeEditorModeToolkit::UpdateStateCentricView()
+{
+	UStateTreeEditorMode* EditorMode = WeakEditorMode.Get();
+	if (!EditorMode)
+	{
+		return;
+	}
+
+	UStateTree* StateTree = nullptr;
+	StateTree = EditorMode->GetStateTree();
+	if (!StateTree)
+	{
+		return;
+	}
+
+	UStateTreeEditingSubsystem* StateTreeEditingSubsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>();
+	if (!StateTreeEditingSubsystem)
+	{
+		return;
+	}
+
+	const TSharedRef<FStateTreeViewModel> ViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(StateTree);
+	UStateTreeState* StateCentricViewState = ViewModel->GetViewState();
+	if (TSharedPtr<SDockTab> StateCentricViewTab = WeakStateCentricViewTab.Pin())
+	{
+		TSharedRef<SSplitter> StateCentricViewAndBar = SNew(SSplitter)
+			.Orientation(EOrientation::Orient_Vertical)
+			+ SSplitter::Slot()
+			.SizeRule(SSplitter::ESizeRule::SizeToContent)
+			[
+				SNew(UE::StateTree::Editor::StateCentricView::SStateCentricToolbar, ViewModel)
+			]
+			+ SSplitter::Slot()
+			.Value(1.0f)
+			[
+				SNew(SScrollBox)
+				.Orientation(Orient_Vertical)
+				+ SScrollBox::Slot()
+				.FillSize(1.0f)
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+					.Padding(FMargin(2.0, 4.0))
+					[
+						SNew(UE::StateTree::Editor::StateCentricView::SStateCentricViewMainStateNode, ViewModel, StateCentricViewState)
+					]
+				]
+			];
+
+		StateCentricViewTab->SetContent(StateCentricViewAndBar);
+	}
+}
+
+void FStateTreeEditorModeToolkit::UpdateStateTreeEventsView()
+{
+	if (TSharedPtr<SDockTab> SharedEventsTab = WeakEventsTab.Pin())
+	{
+		TSharedRef<SWidget> StateTreeEventsView = SNullWidget::NullWidget;
+		if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
+		{
+			if (EditorMode->GetStateTree())
+			{
+				if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
+				{
+					StateTreeEventsView = SNew(UE::StateTree::Editor::SEventsView, Subsystem->FindOrAddViewModel(EditorMode->GetStateTree()));
+				}
+			}
+		}
+
+		SharedEventsTab->SetContent(StateTreeEventsView);
 	}
 }
 

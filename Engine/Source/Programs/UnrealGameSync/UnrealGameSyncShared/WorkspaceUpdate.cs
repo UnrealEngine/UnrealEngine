@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -46,7 +47,9 @@ namespace UnrealGameSync
 		FastSync = 0x40000,
 		ImportSnapshots = 0x80000,
 		SyncLocalProjects = 0x100000,
-		SyncBaseContent = 0x200000
+		SyncBaseContent = 0x200000,
+		PreferSlnx = 0x400000,
+		PreferSlnf = 0x800000,
 	}
 
 	public enum WorkspaceUpdateResult
@@ -186,6 +189,14 @@ namespace UnrealGameSync
 			if (globalSettings.Perforce.UseFastSync is true)
 			{
 				options |= WorkspaceUpdateOptions.FastSync;
+			}
+			if (globalSettings.PreferSlnx)
+			{
+				options |= WorkspaceUpdateOptions.PreferSlnx;
+			}
+			if (globalSettings.PreferSlnf)
+			{
+				options |= WorkspaceUpdateOptions.PreferSlnf;
 			}
 			return options;
 		}

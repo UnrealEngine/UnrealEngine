@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -241,6 +242,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
 	UE_API void EarlyOutContextualAnimScene(bool bStopEveryone = false);
 
+	/** Called by early-out notifies to temporarily allow move input during the early-out window. */
+	UE_API void OnEarlyOutWindowEntered();
+
+	/** Called by early-out notifies when the window ends to re-block move input if needed. */
+	UE_API void OnEarlyOutWindowExited();
+
 	UE_API bool IsOwnerLocallyControlled() const;
 
 	UFUNCTION()
@@ -296,6 +303,7 @@ protected:
 	struct FCharacterProperties
 	{
 		bool bIgnoreClientMovementErrorChecksAndCorrection = false;
+		bool bClientIgnoreMovementCorrections = false;
 		bool bReplicatingMovement = false;
 		bool bSimulatePhysics = false;
 		TOptional<FCharacterRotationProperties> RotationProperties;
@@ -305,6 +313,20 @@ protected:
 		TOptional<struct FCollisionResponseContainer> CollisionProfileResponses;
 	};
 	FCharacterProperties CharacterPropertiesBackup;
+
+	/**
+	 * Tracks whether this component is blocking move input on the PlayerController.
+	 * The PC uses a stack-based counter so we must track our state to avoid mismatched push/pop.
+	 */
+	enum class EMoveInputBlockState : uint8
+	{
+		None,               // Not blocking
+		Blocking,           // Actively blocking (PC stack incremented)
+		TemporarilyAllowed  // In early-out window (PC stack decremented back, will re-block on window end)
+	};
+	EMoveInputBlockState MoveInputBlockState = EMoveInputBlockState::None;
+
+	FTimerHandle IgnoreMoveInputSafetyTimerHandle;
 
 	UE_API void UpdateIKTargets();
 
@@ -336,6 +358,15 @@ protected:
 	UE_API void SetMovementState(const FContextualAnimSceneBinding& Binding, const FContextualAnimTrack& AnimTrack);
 	UE_API void RestoreMovementState(const FContextualAnimSceneBinding& Binding);
 
+	UE_API void SetInputState(const FContextualAnimSceneBinding& Binding);
+	UE_API void RestoreInputState(const FContextualAnimSceneBinding& Binding);
+
+	/** Called to block/unblock movement input during scenes. */
+	UE_API virtual void SetIgnoreMoveInput(bool bIgnore);
+
+	void ForceRestoreIgnoreMoveInput();
+	void ResetIgnoreMoveInputSafetyTimer(float Time);
+
 	UFUNCTION()
 	UE_API void OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 
@@ -362,13 +393,30 @@ protected:
 
 	UE_API virtual void OnLateJoinScene(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
 
-	UFUNCTION(Server, Reliable, WithValidation)
+	UFUNCTION(Server, Reliable)
 	UE_API void ServerStartContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
 
-	UFUNCTION(Server, Reliable, WithValidation)
+	/** Server RPC for predicted scene start. Sends warp points from the client so the server can validate and replicate without recomputing. */
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerStartContextualAnimScene_WithPrediction(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float IdealStartTime);
+
+	/** Client RPC to undo a predicted scene start if the server rejects it. */
+	UFUNCTION(Client, Reliable)
+	UE_API void ClientUndoPredictedContextualAnimScene();
+
+	/** Server RPC for predicted scene transition. Sends warp points and client-resolved AnimSetIdx so the server can validate and replicate without recomputing. */
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerTransitionContextualAnimScene_WithPrediction(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+
+	/** Server RPC for predicted single-actor transition. Sends SectionIdx, AnimSetIdx, and warp points from the client so the server can validate and replicate. */
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerTransitionSingleActor_WithPrediction(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+
+	UFUNCTION(Server, Reliable)
 	UE_API void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
 
-	UE_API virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime);
+	/** Play animation in the binding or stops current one, montage sync, and warp target setup. */
+	UE_API virtual void PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
 	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
@@ -390,6 +438,30 @@ protected:
 	float FindIdealStartTime(const FContextualAnimSceneBindings& InBindings, const FContextualAnimSceneBinding& Binding, const TArray<FContextualAnimWarpPoint>& WarpPoints) const;
 
 private:
+
+	/** Updates the movement mode on the binding's character if the AnimTrack requires it. */
+	void UpdateMovementModeFromTrack(const FContextualAnimSceneBinding& Binding, const FContextualAnimTrack& AnimTrack);
+
+	/** Plays a montage for this actor. */
+	void PlayAnimation_Internal(UAnimSequenceBase& Animation, float StartTime, float PlayRate = 1.f);
+
+	/** Stops the current montage on this actor. */
+	void StopAnimation_Internal();
+
+	/** Syncs this actor's active montage instance with the sync leader's montage. */
+	void SyncMontageWithLeader();
+
+	/** Leaves the scene for all actors in the current bindings, not just the owner. Other participants leave first, then the owner. */
+	void LeaveSceneWithAllActors();
+
+	/** 
+	 * Calculates an adjusted play rate for the server to compensate for network latency during predicted scenes. 
+	 * Returns 1.0 if disabled or ping is unavailable. 
+	 */
+	float CalculatePredictionCatchUpPlayRate(float RemainingAnimDuration) const;
+
+	/** When true, PlayAnimationAndUpdateWarpTargets will compute and apply a catch-up play rate. Consumed on use. */
+	bool bApplyCatchUpPlayRate = false;
 
 	TArray<TWeakObjectPtr<const UAnimMontage>, TInlineAllocator<5>> AnimsPlayed;
 	int32 LoopCounter = 0;

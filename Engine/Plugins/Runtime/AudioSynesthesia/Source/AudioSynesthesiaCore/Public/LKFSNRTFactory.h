@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -114,6 +115,9 @@ namespace Audio
 
 		/** Duration of audio analyzed for short term loudness. */
 		float ShortTermLoudnessDuration = DefaultShortTermLoudnessDuration;
+
+		/** Weight of each channel (see FMultichannelLoudnessAnalyzer::SetChannelWeights). Empty uses the mixer's channel order. */
+		TArray<float> ChannelWeights;
 	};
 
 

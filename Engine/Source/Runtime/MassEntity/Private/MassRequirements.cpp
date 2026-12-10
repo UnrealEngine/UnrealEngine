@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassRequirements.h"
 #include "MassArchetypeData.h"
@@ -6,6 +7,7 @@
 #include "MassTypeManager.h"
 #include "MassEntityManager.h"
 #include "Misc/OutputDeviceNull.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassRequirements)
 
@@ -144,6 +146,7 @@ FMassFragmentRequirements& FMassFragmentRequirements::ClearTagRequirements(const
 	RequiredNoneTags.Remove(TagsToRemoveBitSet);
 	RequiredOptionalTags.Remove(TagsToRemoveBitSet);
 
+	IncrementChangeCounter();
 	return *this;
 }
 
@@ -235,7 +238,7 @@ FORCEINLINE void FMassFragmentRequirements::CacheProperties() const
 			&& RequiredOptionalSharedFragments.IsEmpty()
 			&& RequiredOptionalConstSharedFragments.IsEmpty());
 
-		bHasSparseRequirements = !(RequiredAllSparseElements.IsEmpty() 
+		bHasSparseRequirements = !(RequiredAllSparseElements.IsEmpty()
 			&& RequiredAnySparseElements.IsEmpty()
 			&& RequiredNoneSparseElements.IsEmpty());
 
@@ -263,6 +266,28 @@ bool FMassFragmentRequirements::DoesMatchAnyOptionals(const FMassElementBitSet& 
 		&& ArchetypeCompositionBitSet.HasAny(RequiredOptionalFragments | RequiredOptionalTags | RequiredOptionalChunkFragments | RequiredOptionalSharedFragments | RequiredOptionalConstSharedFragments);
 }
 
+uint64 FMassFragmentRequirements::GetCompositionSignature() const
+{
+	if (bSignatureDirty)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Mass_ComputeRequirementSignature);
+
+		// Only RequiredAll* participates in the signature. Including RequiredAny* would cause
+		// false negatives (any-of semantics mean a match needs only one bit from the set, not all),
+		// and RequiredNone* is irrelevant to fast-rejection (we prefilter on what must be present).
+		// OR-fold is linear - fold(A | B) == fold(A) | fold(B) - so we fold each source bitset
+		// separately and OR the 64-bit results, which avoids allocating intermediate merged bitsets.
+		CompositionSignature =
+			  RequiredAllFragments.ComputeFoldedSignature()
+			| RequiredAllTags.ComputeFoldedSignature()
+			| RequiredAllChunkFragments.ComputeFoldedSignature()
+			| RequiredAllSharedFragments.ComputeFoldedSignature()
+			| RequiredAllConstSharedFragments.ComputeFoldedSignature();
+		bSignatureDirty = false;
+	}
+	return CompositionSignature;
+}
+
 bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const
 {
 	check(ArchetypeHandle.IsValid());
@@ -271,7 +296,7 @@ bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassArchet
 
 	return DoesArchetypeMatchRequirements(Archetype->GetCompositionBitSet());
 }
-	
+
 bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet) const
 {
 	CacheProperties();
@@ -286,7 +311,7 @@ bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassElemen
 			return ArchetypeCompositionBitSet.HasAll(RequiredAllFragments)
 				&& ArchetypeCompositionBitSet.HasAll(RequiredAllTags)
 				&& ArchetypeCompositionBitSet.HasAll(RequiredAllChunkFragments | RequiredAllSharedFragments | RequiredAllConstSharedFragments)
-				&& ((RequiredAnyFragments.IsEmpty() && RequiredAnyTags.IsEmpty()) 
+				&& ((RequiredAnyFragments.IsEmpty() && RequiredAnyTags.IsEmpty())
 					|| ArchetypeCompositionBitSet.HasAny(RequiredAnyFragments | RequiredAnyTags));
 		}
 		else if (bHasOptionalRequirements)
@@ -316,7 +341,7 @@ void FMassFragmentRequirements::ExportRequirements(FMassExecutionRequirements& O
 	OutRequirements.RequiredNoneTags += RequiredNoneTags;
 	// not exporting optional tags by design
 
-	// we treat all sparse elements access as ReadWrite, at the moment. 
+	// we treat all sparse elements access as ReadWrite, at the moment.
 	OutRequirements.SparseElements.Write += RequiredAllSparseElements;
 	OutRequirements.SparseElements.Write += RequiredAnySparseElements;
 	OutRequirements.SparseElements.Write += RequiredOptionalSparseElements;
@@ -353,6 +378,8 @@ void FMassFragmentRequirements::Reset()
 	IncrementalChangesCount = 0;
 
 	bPropertiesCached = false;
+	bSignatureDirty = true;
+	CompositionSignature = 0;
 
 	// note that we're not resetting bInitialized nor CachedEntityManager, on purpose
 	// the point of this function is to just reset the contents while still being able

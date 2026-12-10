@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnScrollBarVisibilityChangedEvent, 
 /**
  * An arbitrary scrollable collection of widgets.  Great for presenting 10-100 widgets in a list.  Doesn't support virtualization.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "OnFocusChanging scrolls the newly focused descendant into view using NavigationDestination and NavigationScrollPadding whenever ScrollWhenFocusChanges != NoScroll. AnimatedScroll animates the scroll; InstantScroll snaps.",
+	NavigationRelatedProperties = "bIsFocusable, NavigationDestination, NavigationScrollPadding, ScrollWhenFocusChanges, Orientation, AnalogMouseWheelKey",
+	NavigationNotes = "OnNavigation has two paths: a custom FNavigationMethod metadata path for projects that wire one up, followed by OnNavigation_Default which uses Orientation to decide which directions to consume. Common pitfalls: bIsFocusable defaults to false - enable it before expecting the scrollbox itself to be focusable by gamepad/keyboard for direct scrolling; ScrollWhenFocusChanges=NoScroll suppresses auto-scroll on descendant focus changes which can hide a focused descendant below the fold; OnNavigation only handles directions matching Orientation; perpendicular directions fall through."
+))
 class UScrollBox : public UPanelWidget
 {
 	GENERATED_UCLASS_BODY()
@@ -39,7 +44,10 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetConsumePointerInput", Setter = "SetConsumePointerInput", Category = "Scroll", meta = (AllowPrivateAccess = "true", DisplayAfter = "bEnableTouchScrolling"))
 	bool bConsumePointerInput = true;
 		
-	/** The virtual mouse wheel key for gamepad input */
+	/**
+	 * The virtual mouse wheel key for gamepad input.
+	 * Only meaningful when bIsFocusable is true.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetAnalogMouseWheelKey", Setter = "SetAnalogMouseWheelKey", Category = "Scroll", meta = (AllowPrivateAccess = "true", DisplayAfter = "bConsumePointerInput"))
 	FKey AnalogMouseWheelKey;
 

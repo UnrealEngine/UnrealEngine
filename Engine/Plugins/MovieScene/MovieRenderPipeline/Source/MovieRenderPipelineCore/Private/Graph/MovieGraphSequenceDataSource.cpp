@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphSequenceDataSource.h"
 #include "Graph/MovieGraphPipeline.h"
@@ -15,6 +16,7 @@
 #include "CoreGlobals.h"
 #include "EngineUtils.h"
 #include "Engine/GameViewportClient.h"
+#include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphSequenceDataSource)
@@ -80,21 +82,30 @@ void UMovieGraphSequenceDataSource::OverrideSequencePlaybackRangeFromGlobalOutpu
 
 	constexpr bool bIncludeCDOs = true;
 	constexpr bool bExactMatch = false;
-	UMovieGraphGlobalOutputSettingNode* OutputSetting =
+	const UMovieGraphGlobalOutputSettingNode* OutputSetting =
 		EvaluatedGraph->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
+	OverrideSequencePlaybackRangeFromGlobalOutputSettings(InSequence, OutputSetting);
+}
+
+void UMovieGraphSequenceDataSource::OverrideSequencePlaybackRangeFromGlobalOutputSettings(ULevelSequence* InSequence, const UMovieGraphGlobalOutputSettingNode* InOutputSetting)
+{
+	if (!InOutputSetting)
+	{
+		return;
+	}
 
 	TRange<FFrameNumber> CurrentPlaybackRange = InSequence->GetMovieScene()->GetPlaybackRange();
 
 	FFrameNumber StartFrameTickResolution = CurrentPlaybackRange.GetLowerBound().GetValue();
 	FFrameNumber EndFrameTickResolution = CurrentPlaybackRange.GetUpperBound().GetValue();
 	
-	if (OutputSetting->bOverride_CustomPlaybackRangeStart && OutputSetting->CustomPlaybackRangeStart.Type == EMovieGraphSequenceRangeType::Custom)
+	if (InOutputSetting->bOverride_CustomPlaybackRangeStart && InOutputSetting->CustomPlaybackRangeStart.Type == EMovieGraphSequenceRangeType::Custom)
 	{
-		StartFrameTickResolution = FFrameRate::TransformTime(FFrameTime(FFrameNumber(OutputSetting->CustomPlaybackRangeStart.Value)), InSequence->GetMovieScene()->GetDisplayRate(), InSequence->GetMovieScene()->GetTickResolution()).FloorToFrame();
+		StartFrameTickResolution = FFrameRate::TransformTime(FFrameTime(FFrameNumber(InOutputSetting->CustomPlaybackRangeStart.Value)), InSequence->GetMovieScene()->GetDisplayRate(), InSequence->GetMovieScene()->GetTickResolution()).FloorToFrame();
 	}
-	if (OutputSetting->bOverride_CustomPlaybackRangeEnd && OutputSetting->CustomPlaybackRangeEnd.Type == EMovieGraphSequenceRangeType::Custom)
+	if (InOutputSetting->bOverride_CustomPlaybackRangeEnd && InOutputSetting->CustomPlaybackRangeEnd.Type == EMovieGraphSequenceRangeType::Custom)
 	{
-		EndFrameTickResolution = FFrameRate::TransformTime(FFrameTime(FFrameNumber(OutputSetting->CustomPlaybackRangeEnd.Value)), InSequence->GetMovieScene()->GetDisplayRate(), InSequence->GetMovieScene()->GetTickResolution()).CeilToFrame();
+		EndFrameTickResolution = FFrameRate::TransformTime(FFrameTime(FFrameNumber(InOutputSetting->CustomPlaybackRangeEnd.Value)), InSequence->GetMovieScene()->GetDisplayRate(), InSequence->GetMovieScene()->GetTickResolution()).CeilToFrame();
 	}
 
 	TRange<FFrameNumber> NewPlaybackRange = TRange<FFrameNumber>(StartFrameTickResolution, EndFrameTickResolution);
@@ -430,6 +441,17 @@ UMovieSceneSequencePlayer* UMovieGraphSequenceDataSource::GetSequencePlayer() co
 	}
 
 	return nullptr;
+}
+
+void UMovieGraphSequenceDataSource::SetIsRecordingAudio(bool bInIsRecordingAudio)
+{
+	if (UMovieSceneSequencePlayer* SequencePlayer = GetSequencePlayer())
+	{
+		if (UE::MovieScene::FMovieSceneAudioRecordingCapability* AudioRecording = SequencePlayer->GetSharedPlaybackState()->FindCapability<UE::MovieScene::FMovieSceneAudioRecordingCapability>())
+		{
+			AudioRecording->bIsRecordingAudio = bInIsRecordingAudio;
+		}
+	}
 }
 
 namespace UE::MovieGraph

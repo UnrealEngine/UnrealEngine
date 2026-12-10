@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SequencerUtilities.h"
 #include "ActorForWorldTransforms.h"
@@ -79,6 +80,7 @@
 #include "Bindings/MovieSceneReplaceableBinding.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "Bindings/MovieSceneReplaceableActorBinding.h"
+#include "Conditions/MovieSceneCondition.h"
 #include "ActorFactories/ActorFactory.h"
 #include "Tracks/MovieSceneBindingLifetimeTrack.h"
 #include "ClassViewerModule.h"
@@ -92,6 +94,7 @@
 #include "Misc/FeedbackContext.h"
 #include "Variants/MovieSceneTimeWarpVariant.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "ObjectTools.h"
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
@@ -170,56 +173,6 @@ static void ResetCopiedTracksFlags(UMovieSceneTrack* Track)
 
 namespace UE::Sequencer
 {
-	namespace Private
-	{
-		struct FCreateBindingParentOverrideKey
-		{
-			const ISequencer* Sequencer = nullptr;
-			const UObject* Object = nullptr;
-
-			FCreateBindingParentOverrideKey(const ISequencer& InSequencer, const UObject& InObject)
-				: Sequencer(&InSequencer)
-				, Object(&InObject)
-			{}
-
-			friend bool operator==(const FCreateBindingParentOverrideKey& InA, const FCreateBindingParentOverrideKey& InB)
-			{
-				return InA.Sequencer == InB.Sequencer && InA.Object == InB.Object;
-			}
-
-			friend uint32 GetTypeHash(const FCreateBindingParentOverrideKey& InKey)
-			{
-				return HashCombine(GetTypeHash(InKey.Sequencer), GetTypeHash(InKey.Object));
-			}
-		};
-
-		static TMap<FCreateBindingParentOverrideKey, FGuid>& GetCreateBindingParentOverrides()
-		{
-			static TMap<FCreateBindingParentOverrideKey, FGuid> ParentOverrides;
-			return ParentOverrides;
-		}
-
-		SEQUENCER_API void SetCreateBindingParentOverride(const ISequencer& InSequencer, const UObject& InObject, const FGuid& InParentBinding)
-		{
-			if (InParentBinding.IsValid())
-			{
-				GetCreateBindingParentOverrides().Add(FCreateBindingParentOverrideKey(InSequencer, InObject), InParentBinding);
-			}
-		}
-
-		FGuid TakeCreateBindingParentOverride(const ISequencer& InSequencer, const UObject& InObject)
-		{
-			const FCreateBindingParentOverrideKey Key(InSequencer, InObject);
-			FGuid OutParentBinding;
-			if (FGuid* ParentBinding = GetCreateBindingParentOverrides().Find(Key))
-			{
-				OutParentBinding = *ParentBinding;
-				GetCreateBindingParentOverrides().Remove(Key);
-			}
-			return OutParentBinding;
-		}
-	}
-
 	bool IteratePathToObject(UObject* CurrentObject, TFunctionRef<void(UObject*, const IObjectSchema&)> InCallback)
 	{
 		static ISequencerModule& Module = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
@@ -1091,8 +1044,22 @@ FGuid FSequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer, const 
 
 	const FScopedTransaction Transaction(LOCTEXT("CreateCamera", "Create Camera"));
 
-	FActorSpawnParameters SpawnParams;
+	// Only create a camera spawnable if the UMovieSceneSpawnableActorBinding custom binding type exists
+	bool bCreateSpawnable = false;
 	if (bSpawnable)
+	{
+		for (const TSubclassOf<UMovieSceneCustomBinding>& SupportedCustomBindingType : Sequencer->GetSupportedCustomBindingTypes())
+		{
+			if (SupportedCustomBindingType && SupportedCustomBindingType->IsChildOf(UMovieSceneSpawnableActorBinding::StaticClass()))
+			{
+				bCreateSpawnable = true;
+				break;
+			}
+		}
+	}
+
+	FActorSpawnParameters SpawnParams;
+	if (bCreateSpawnable)
 	{
 		// Don't bother transacting this object if we're creating a spawnable since it's temporary
 		SpawnParams.ObjectFlags &= ~RF_Transactional;
@@ -1116,7 +1083,7 @@ FGuid FSequencerUtilities::CreateCamera(TSharedRef<ISequencer> Sequencer, const 
 
 	CameraGuid = CreateBinding(Sequencer, *OutActor);
 
-	TSubclassOf<UMovieSceneCustomBinding> CustomBindingClass = bSpawnable ? UMovieSceneSpawnableActorBinding::StaticClass() : UMovieSceneReplaceableActorBinding::StaticClass();
+	const TSubclassOf<UMovieSceneCustomBinding> CustomBindingClass = bCreateSpawnable ? UMovieSceneSpawnableActorBinding::StaticClass() : UMovieSceneReplaceableActorBinding::StaticClass();
 
 	const FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences();
 
@@ -2091,6 +2058,44 @@ bool FSequencerUtilities::CanPasteFolders(const FString& TextToImport)
 	return FolderFactory.CanCreateObjectsFromText(TextToImport);
 }
 
+namespace UE::Sequencer::Private
+{
+	/**
+	 * Pasted text can describe objects of any class, so a paste does not pass through the class filters that gate
+	 * adding tracks, custom bindings and conditions elsewhere. Returns the first object in or under Roots whose class
+	 * those filters disallow, or nullptr if all of them are allowed.
+	 */
+	const UObject* FindDisallowedPastedObject(const TArray<UObject*>& Roots)
+	{
+		TArray<UObject*> Objects;
+		for (UObject* Root : Roots)
+		{
+			if (Root)
+			{
+				Objects.Add(Root);
+				GetObjectsWithOuter(Root, Objects);
+			}
+		}
+
+		for (const UObject* Object : Objects)
+		{
+			UClass* Class = Object->GetClass();
+			if ((Class->IsChildOf<UMovieSceneTrack>() && !UMovieScene::IsTrackClassAllowed(Class))
+				|| (Class->IsChildOf<UMovieSceneCustomBinding>() && !UMovieScene::IsCustomBindingClassAllowed(Class))
+				|| (Class->IsChildOf<UMovieSceneCondition>() && !UMovieScene::IsConditionClassAllowed(Class)))
+			{
+				return Object;
+			}
+		}
+		return nullptr;
+	}
+
+	FNotificationInfo MakeDisallowedPasteError(const UObject& DisallowedObject)
+	{
+		return FNotificationInfo(FText::Format(LOCTEXT("Paste_DisallowedClass", "Can't paste. {0} is not allowed in this editor"), DisallowedObject.GetClass()->GetDisplayNameText()));
+	}
+}
+
 /**
  *
  * Copy/paste tracks
@@ -2211,6 +2216,12 @@ bool FSequencerUtilities::PasteTracks(const FString& TextToImport, FMovieScenePa
 
 	if (ImportedTracks.Num() == 0)
 	{
+		return false;
+	}
+
+	if (const UObject* DisallowedObject = UE::Sequencer::Private::FindDisallowedPastedObject(TArray<UObject*>(ImportedTracks)))
+	{
+		OutErrors.Add(UE::Sequencer::Private::MakeDisallowedPasteError(*DisallowedObject));
 		return false;
 	}
 
@@ -2457,6 +2468,12 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 	if (ImportedSections.Num() == 0)
 	{
+		return false;
+	}
+
+	if (const UObject* DisallowedObject = UE::Sequencer::Private::FindDisallowedPastedObject(TArray<UObject*>(ImportedSections)))
+	{
+		OutErrors.Add(UE::Sequencer::Private::MakeDisallowedPasteError(*DisallowedObject));
 		return false;
 	}
 
@@ -2750,6 +2767,31 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 			Track->Modify();
 
+			// On a blendable track a pasted section would otherwise sit on top of the sections it covers on its row and blend
+			// with them, with nothing visible to show it, so it replaces them instead. Partially overlapped sections are kept
+			// because they still hold keys outside the pasted range.
+			if (Track->GetSupportedBlendTypes().Num() > 0 && Track->SupportsMultipleRows())
+			{
+				const FFrameNumber PasteOffset = Section->HasStartFrame() && FirstFrame.IsSet() ? PasteSectionsParams.Time.FrameNumber - FirstFrame.GetValue() : FFrameNumber(0);
+				const TRange<FFrameNumber> PastedRange = UE::MovieScene::TranslateRange(Section->GetRange(), PasteOffset);
+
+				TArray<UMovieSceneSection*> CoveredSections;
+				for (UMovieSceneSection* ExistingSection : Track->GetAllSections())
+				{
+					if (!OutSections.Contains(ExistingSection)
+						&& ExistingSection->GetRowIndex() == RowIndex
+						&& PastedRange.Contains(ExistingSection->GetRange()))
+					{
+						CoveredSections.Add(ExistingSection);
+					}
+				}
+
+				for (UMovieSceneSection* CoveredSection : CoveredSections)
+				{
+					Track->RemoveSection(*CoveredSection);
+				}
+			}
+
 			Section->ClearFlags(RF_Transient);
 			Section->PostPaste();
 			Section->Rename(nullptr, Track);
@@ -2896,6 +2938,12 @@ bool FSequencerUtilities::PasteDecorations(const FString& TextToImport, FMovieSc
 	ImportDecorationsFromText(TextToImport, SourceDecorations);
 	if (SourceDecorations.Num() == 0)
 	{
+		return false;
+	}
+
+	if (const UObject* DisallowedObject = UE::Sequencer::Private::FindDisallowedPastedObject(SourceDecorations))
+	{
+		OutErrors.Add(UE::Sequencer::Private::MakeDisallowedPasteError(*DisallowedObject));
 		return false;
 	}
 
@@ -3527,8 +3575,6 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 	using namespace UE::Sequencer;
 
 	UMovieScene* OwnerMovieScene = OwnerSequence->GetMovieScene();
-	const FGuid ParentBindingOverride = (Sequencer && InObject)
-		? Private::TakeCreateBindingParentOverride(*Sequencer, *InObject) : FGuid();
 
 	ISequencerModule& Module = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	bool bSpawnable = InParams.bSpawnable && OwnerSequence->AllowsSpawnableObjects();
@@ -3660,13 +3706,15 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 	int32 StartObjectIndex = 0;
 	bool bUsingParentBinding = false;
 
-	if (ParentBindingOverride.IsValid() && ObjectsToPossess.Num() > 0)
+	if (InParams.ParentBindingGuid.IsValid() && ObjectsToPossess.Num() > 0)
 	{
-		const bool bParentBindingExists = OwnerMovieScene->FindPossessable(ParentBindingOverride) != nullptr
-			|| OwnerMovieScene->FindSpawnable(ParentBindingOverride) != nullptr;
+		const bool bParentBindingExists =
+			OwnerMovieScene->FindPossessable(InParams.ParentBindingGuid) != nullptr ||
+			OwnerMovieScene->FindSpawnable(InParams.ParentBindingGuid) != nullptr;
+
 		if (bParentBindingExists)
 		{
-			ParentID = ParentBindingOverride;
+			ParentID = InParams.ParentBindingGuid;
 			StartObjectIndex = ObjectsToPossess.Num() - 1;
 			bUsingParentBinding = true;
 
@@ -3832,6 +3880,28 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 
 		if (ImportedBindings.Num() == 0)
 		{
+			return false;
+		}
+
+		// Custom bindings and copied tracks are imported alongside each binding rather than beneath it, so they are
+		// checked explicitly
+		TArray<UObject*> PastedObjects;
+		for (UMovieSceneCopyableBinding* CopyableBinding : ImportedBindings)
+		{
+			if (CopyableBinding->Spawnable.GetGuid().IsValid() && !Sequence->AllowsSpawnableObjects())
+			{
+				OutErrors.Add(FNotificationInfo(LOCTEXT("PasteBindings_SpawnablesNotAllowed", "Can't paste binding. Spawnables are not allowed in this sequence")));
+				return false;
+			}
+
+			PastedObjects.Add(CopyableBinding);
+			PastedObjects.Append(CopyableBinding->Tracks);
+			PastedObjects.Append(CopyableBinding->CustomBindings);
+		}
+
+		if (const UObject* DisallowedObject = UE::Sequencer::Private::FindDisallowedPastedObject(PastedObjects))
+		{
+			OutErrors.Add(UE::Sequencer::Private::MakeDisallowedPasteError(*DisallowedObject));
 			return false;
 		}
 
@@ -5361,7 +5431,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 		if (TransformTrack)
 		{
 			UMovieScene3DTransformSection* TransformSection = CastChecked<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
-			TransformTrack->AddSection(*TransformSection);
+			TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 
 			TransformSection->SetRange(TRange<FFrameNumber>::All());
 
@@ -5492,18 +5562,30 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 	return true;
 }
 
+void FSequencerUtilities::ShowNotificationError(const FText& InText)
+{
+	FNotificationInfo Info(InText);
+	Info.ExpireDuration = 5.0f;
+
+	if (const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+	{
+		Notification->SetCompletionState(SNotificationItem::CS_Fail);
+	}
+}
+
 void FSequencerUtilities::ShowReadOnlyError()
 {
-	FNotificationInfo Info(LOCTEXT("SequenceReadOnly", "Sequence is read only."));
-	Info.ExpireDuration = 5.0f;
-	FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
+	ShowNotificationError(LOCTEXT("SequenceReadOnly", "Sequence is read only."));
+}
+
+void FSequencerUtilities::ShowMarkedFramesLockedError()
+{
+	ShowNotificationError(LOCTEXT("SequenceMarkedFramesLocked", "Sequence marks and mark ranges are locked."));
 }
 
 void FSequencerUtilities::ShowSpawnableNotAllowedError()
 {
-	FNotificationInfo Info(LOCTEXT("SequenceSpawnableNotAllowed", "Spawnable object is not allowed for Sequence."));
-	Info.ExpireDuration = 5.0f;
-	FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);	
+	ShowNotificationError(LOCTEXT("SequenceSpawnableNotAllowed", "Spawnable object is not allowed for Sequence."));
 }
 
 void FSequencerUtilities::SaveCurrentMovieSceneAs(TSharedRef<ISequencer> Sequencer)

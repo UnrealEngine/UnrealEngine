@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,6 @@ class SWidget;
 class UToolMenu;
 struct EVisibility;
 struct FEaseCurvePreset;
-struct FEaseCurveTangents;
 struct FFrameRate;
 
 namespace UE::EaseCurveTool
@@ -30,7 +30,6 @@ protected:
 
 	FFrameRate GetDisplayRate() const;
 	void HandlePresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset);
-	void HandleQuickPresetChanged(const TSharedPtr<FEaseCurvePreset>& InPreset);
 
 	EVisibility GetVisibilityForLibrary() const;
 

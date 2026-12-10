@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "NiagaraDataInterfaceRenderTargetVolume.h"
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -586,7 +587,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::GetExposedVariableValue(const FNia
 
 UObject* UNiagaraDataInterfaceRenderTargetVolume::SimCacheBeginWrite(UObject* InSimCache, FNiagaraSystemInstance* NiagaraSystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const
 {
-	if (!OptionalPerInstanceData)
+	if (!OptionalPerInstanceData || !NDIRenderTargetVolumeLocal::GSimCacheEnabled)
 	{
 		return nullptr;
 	}
@@ -600,7 +601,7 @@ UObject* UNiagaraDataInterfaceRenderTargetVolume::SimCacheBeginWrite(UObject* In
 
 		return CurrCache;
 	}	
-	else if (NDIRenderTargetVolumeLocal::GSimCacheEnabled)
+	else if (NDIRenderTargetVolumeLocal::GSimCacheDataStorageMode == NDIRenderTargetVolumeLocal::SimCacheStorageMode::Dense)
 	{
 		UNDIRenderTargetSimCacheData* SimCacheData = NewObject<UNDIRenderTargetSimCacheData>(InSimCache);
 		SimCacheData->CompressionType = NDIRenderTargetVolumeLocal::GetSimCacheCompressionType();
@@ -643,7 +644,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheWriteFrame(UObject* Storag
 					int32 RowPitchInPixels;
 					int32 BufferHeight;
 					const uint8* LockedData = (const uint8*) RenderTargetReadback.Lock(RowPitchInPixels, &BufferHeight);
-					
+
 					uint32 BlockBytes = GPixelFormats[InstanceData_RT->RenderTarget->GetRHI()->GetFormat()].BlockBytes;
 					int32 Count = InstanceData_RT->Size.X * InstanceData_RT->Size.Y * InstanceData_RT->Size.Z * BlockBytes;
 					RT_TextureData->AddUninitialized(Count);
@@ -767,7 +768,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(const FNiagaraSi
 			(
 				[RT_Proxy, RT_InstanceID = SystemInstance->GetId(), RT_Format = InstanceData_GT->Format,
 				RT_VolumeResolution = VolumeResolution, RT_SVTRenderResources = SVTFrame ? SVTFrame->GetTextureRenderResources() : nullptr,
-				FeatureLevel = SystemInstance->GetFeatureLevel()](FRHICommandListImmediate& RHICmdList)
+				ShaderPlatform = GetFeatureLevelShaderPlatform(SystemInstance->GetFeatureLevel())](FRHICommandListImmediate& RHICmdList)
 				{
 					if (RT_SVTRenderResources == nullptr)
 					{
@@ -784,7 +785,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(const FNiagaraSi
 
 						FIntVector ThreadGroupSize = FNiagaraShader::GetDefaultThreadGroupSize(ENiagaraGpuDispatchType::ThreeD);
 
-						TShaderMapRef<FNiagaraCopySVTToDenseBufferCS> ComputeShader(GetGlobalShaderMap(FeatureLevel));						
+						TShaderMapRef<FNiagaraCopySVTToDenseBufferCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform));						
 
 						const FIntVector NumThreadGroups(
 							FMath::DivideAndRoundUp(RT_VolumeResolution.X, ThreadGroupSize.X),

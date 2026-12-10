@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -72,8 +73,6 @@ private:
 	UE_API void ExpandAllNodes();
 
 	UE_API void CollapseAllNodes();
-
-	UE_API FCurveEditorTreeItemID FindVisibleSelectionProxy(const FCurveEditorTreeItemID InItemID) const;
 
 private:
 

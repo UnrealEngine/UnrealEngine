@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -478,7 +479,9 @@ private:
 
 	void RemoveReaderFromTls() const
 	{
-		int32 ReaderIndex = GetReadersTls().IndexOfByPredicate([this](FReaderNum ReaderNum) { return ReaderNum.Reader == this; });
+		FReadersTls& ReadersTls = GetReadersTls();
+
+		int32 ReaderIndex = ReadersTls.IndexOfByPredicate([this](FReaderNum ReaderNum) { return ReaderNum.Reader == this; });
 
 		ensureMsgf(ReaderIndex != INDEX_NONE,
 			TEXT("Either invalid usage of the access detector (no matching AcquireReadAccess()) or the access detector was trivially relocated (this instance is not registered): %u readers, %u writers on thread %u:\nCurrent thread %u callstack:\n%s"),
@@ -490,10 +493,10 @@ private:
 			return; // to avoid asserting on the next line inside TArray
 		}
 
-		uint32 ReaderNum = --GetReadersTls()[ReaderIndex].Num;
+		uint32 ReaderNum = --ReadersTls[ReaderIndex].Num;
 		if (ReaderNum == 0)
 		{
-			GetReadersTls().RemoveAtSwap(ReaderIndex, EAllowShrinking::No);
+			ReadersTls.RemoveAtSwap(ReaderIndex, EAllowShrinking::No);
 		}
 	}
 	///////////////////////////////////////////////
@@ -561,17 +564,19 @@ public:
 
 		bool bSuccess = CheckOtherThreadWriters(PrevState);
 
+		FReadersTls& ReadersTls = GetReadersTls();
+
 		// register the reader in TLS
 		int32 ReaderIndex = PrevState.ReaderNum == 0 ? 
 			INDEX_NONE : 
-			GetReadersTls().IndexOfByPredicate([this](FReaderNum ReaderNum) { return ReaderNum.Reader == this; });
+			ReadersTls.IndexOfByPredicate([this](FReaderNum ReaderNum) { return ReaderNum.Reader == this; });
 		if (ReaderIndex == INDEX_NONE)
 		{
-			GetReadersTls().Add(FReaderNum{this, 1});
+			ReadersTls.Add(FReaderNum{this, 1});
 		}
 		else
 		{
-			++GetReadersTls()[ReaderIndex].Num;
+			++ReadersTls[ReaderIndex].Num;
 		}
 
 		return bSuccess;
@@ -616,8 +621,11 @@ public:
 		bool bSuccess = true;
 
 		if (LocalState.ReaderNum >= 1)
-		{	// check that all readers are on the current thread
-			int32 ReaderIndex = GetReadersTls().IndexOfByPredicate([this](FReaderNum ReaderNum) { return ReaderNum.Reader == this; });
+		{
+			FReadersTls& ReadersTls = GetReadersTls();
+
+			// check that all readers are on the current thread
+			int32 ReaderIndex = ReadersTls.IndexOfByPredicate([this](FReaderNum ReaderNum) { return ReaderNum.Reader == this; });
 
 			if (ReaderIndex == INDEX_NONE)
 			{
@@ -628,11 +636,11 @@ public:
 				return false; // to avoid asserting on the next line inside TArray
 			}
 
-			if (GetReadersTls()[ReaderIndex].Num != LocalState.ReaderNum)
+			if (ReadersTls[ReaderIndex].Num != LocalState.ReaderNum)
 			{
 				ensureMsgf(UE::Private::FMTAccessDetectorOptions::bSuppressCheckFailure,
 					TEXT("Data race detected: %d reader(s) on another thread(s) while acquiring write access.\nCurrent thread %u callstack:\n%s"),
-					LocalState.ReaderNum - GetReadersTls()[ReaderIndex].Num, FPlatformTLS::GetCurrentThreadId(), *GetCurrentThreadCallstack());
+					LocalState.ReaderNum - ReadersTls[ReaderIndex].Num, FPlatformTLS::GetCurrentThreadId(), *GetCurrentThreadCallstack());
 				
 				bSuccess = false;
 			}

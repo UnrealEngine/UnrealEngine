@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CheckAndroidDeviceProfileCommandlet.h"
 
@@ -175,6 +176,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 			{
 				UE_LOGF(LogCheckAndroidDeviceProfile, Error, "Failed to find requested device profile. %ls requested Device Profile: %ls But could not be found!", *DeviceName, *ProfileName);
 			}
+#if ALLOW_OTHER_PLATFORM_CONFIG
 			else
 			{
 				// Set the memory size bucket for this device.
@@ -190,6 +192,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 				}
 				SelectedFragments = Profile->SelectedFragments;
 			}
+#endif
 
 			if (!OutputFilename.IsEmpty())
 			{

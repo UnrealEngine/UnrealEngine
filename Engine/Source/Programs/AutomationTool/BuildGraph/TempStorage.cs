@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -15,8 +16,7 @@ using System.Xml;
 using System.Xml.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildTool;
 using static AutomationTool.CommandUtils;
 
@@ -267,10 +267,17 @@ namespace AutomationTool
 		/// <summary>
 		/// Determines whether to generate a digest for the current file
 		/// </summary>
+		/// <remarks>
+		/// The metadata manifests WriteMetadata produces are timestamp-touched on every build even
+		/// when their contents are unchanged, so comparing them by timestamp reports a spurious
+		/// modification whenever a later node builds a target sharing the same binaries directory.
+		/// </remarks>
 		/// <returns>True to generate a digest for this file, rather than relying on timestamps</returns>
 		bool GenerateDigest()
 		{
-			return RelativePath.EndsWith(".version", StringComparison.OrdinalIgnoreCase) || RelativePath.EndsWith(".modules", StringComparison.OrdinalIgnoreCase);
+			return RelativePath.EndsWith(".version", StringComparison.OrdinalIgnoreCase)
+				|| RelativePath.EndsWith(".modules", StringComparison.OrdinalIgnoreCase)
+				|| RelativePath.EndsWith(".uclasses", StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
@@ -862,7 +869,7 @@ namespace AutomationTool
 		/// <returns>The created manifest instance (which has already been saved to disk).</returns>
 		public TempStorageBlockManifest Archive(string nodeName, string? blockName, FileReference[] buildProducts, bool pushToRemote = true)
 		{
-			using (IScope scope = GlobalTracer.Instance.BuildSpan("StoreToTempStorage").StartActive())
+			using (TelemetrySpan scope = GlobalTracer.StartActiveSpan("StoreToTempStorage"))
 			{
 				// Create a manifest for the given build products
 				FileInfo[] files = buildProducts.Select(x => new FileInfo(x.FullName)).ToArray();
@@ -896,11 +903,11 @@ namespace AutomationTool
 
 				// Update the stats
 				long zipFilesTotalSize = (manifest.ZipFiles == null) ? 0 : manifest.ZipFiles.Sum(x => x.Length);
-				scope.Span.SetTag("numFiles", files.Length);
-				scope.Span.SetTag("manifestSize", manifest.GetTotalSize());
-				scope.Span.SetTag("manifestZipFilesSize", zipFilesTotalSize);
-				scope.Span.SetTag("isRemote", remote);
-				scope.Span.SetTag("blockName", blockName);
+				scope.SetAttribute("numFiles", files.Length);
+				scope.SetAttribute("manifestSize", manifest.GetTotalSize());
+				scope.SetAttribute("manifestZipFilesSize", zipFilesTotalSize);
+				scope.SetAttribute("isRemote", remote);
+				scope.SetAttribute("blockName", blockName);
 				return manifest;
 			}
 		}
@@ -914,7 +921,7 @@ namespace AutomationTool
 		/// <returns>Manifest of the files retrieved</returns>
 		public TempStorageBlockManifest Retrieve(string nodeName, string? outputName, FileFilter ignoreModified)
 		{
-			using (IScope scope = GlobalTracer.Instance.BuildSpan("RetrieveFromTempStorage").StartActive())
+			using (TelemetrySpan scope = GlobalTracer.StartActiveSpan("RetrieveFromTempStorage"))
 			{
 				// Get the path to the local manifest
 				FileReference localManifestFile = GetManifestLocation(_localDir, nodeName, outputName);
@@ -998,11 +1005,11 @@ namespace AutomationTool
 				}
 
 				// Update the stats and return
-				scope.Span.SetTag("numFiles", manifest.Files.Length);
-				scope.Span.SetTag("manifestSize", manifest.Files.Sum(x => x.Length));
-				scope.Span.SetTag("manifestZipFilesSize", local ? 0 : manifest.ZipFiles.Sum(x => x.Length));
-				scope.Span.SetTag("isRemote", !local);
-				scope.Span.SetTag("outputName", outputName);
+				scope.SetAttribute("numFiles", manifest.Files.Length);
+				scope.SetAttribute("manifestSize", manifest.Files.Sum(x => x.Length));
+				scope.SetAttribute("manifestZipFilesSize", local ? 0 : manifest.ZipFiles.Sum(x => x.Length));
+				scope.SetAttribute("isRemote", !local);
+				scope.SetAttribute("outputName", outputName);
 				return manifest;
 			}
 		}

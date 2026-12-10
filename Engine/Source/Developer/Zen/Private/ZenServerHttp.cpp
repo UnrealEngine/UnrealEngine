@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ZenServerHttp.h"
 
@@ -37,7 +38,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ZenSerialization.h"
 
-LLM_DEFINE_TAG(ZenDDC, NAME_None, TEXT("DDCBackend"));
+LLM_DEFINE_TAG(ZenDDC);
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenHttp, Log, All);
 

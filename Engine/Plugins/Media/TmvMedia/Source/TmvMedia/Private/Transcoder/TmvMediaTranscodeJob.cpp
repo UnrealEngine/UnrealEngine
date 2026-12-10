@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Transcoder/TmvMediaTranscodeJob.h"
 
@@ -13,6 +14,41 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTranscodeJob)
 
 #define LOCTEXT_NAMESPACE "TmvMediaTranscodeJob"
+
+TRange<FTimespan> FTmvMediaTranscodeJobSettings::GetTrimmedRange(const TRange<FTimespan>& InSourceRange) const
+{
+	if (!bEnableTrim || InSourceRange.IsEmpty() || !InSourceRange.HasLowerBound() || !InSourceRange.HasUpperBound())
+	{
+		return InSourceRange;
+	}
+
+	const FTimespan SourceStart = InSourceRange.GetLowerBoundValue();
+	const FTimespan SourceEnd = InSourceRange.GetUpperBoundValue();
+	const FTimespan Start = FMath::Clamp(SourceStart + FTimespan::FromSeconds(FMath::Max(TrimStartSeconds, 0.0)), SourceStart, SourceEnd);
+	const FTimespan End = TrimDurationSeconds > 0.0
+		? FMath::Min(Start + FTimespan::FromSeconds(TrimDurationSeconds), SourceEnd)
+		: SourceEnd;
+	return End > Start ? TRange<FTimespan>(Start, End) : TRange<FTimespan>::Empty();
+}
+
+FString FTmvMediaTranscodeJobSettings::GetAbsoluteAudioInputPath() const
+{
+	if (!bIncludeAudio)
+	{
+		return FString();
+	}
+	if (!AudioInputPath.FilePath.IsEmpty())
+	{
+		return UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(AudioInputPath.FilePath);
+	}
+	// Images read from files have no sound of their own.
+	return bUseMediaPlayer ? GetAbsoluteInputPath() : FString();
+}
+
+FString FTmvMediaTranscodeJobSettings::GetAbsoluteOverlayPath() const
+{
+	return bEnableOverlay && !Overlay.FilePath.FilePath.IsEmpty() ? UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(Overlay.FilePath.FilePath) : FString();
+}
 
 FString FTmvMediaTranscodeJobSettings::GetInputPath() const
 {
@@ -86,6 +122,30 @@ FFrameRate FTmvMediaTranscodeJobSettings::GetInputFramerate() const
 	return FrameRate;
 }
 
+TOptional<FFrameRate> FTmvMediaTranscodeJobSettings::GetFrameRateOverride() const
+{
+	if (bOverrideFrameRate && FrameRate.Numerator > 0 && FrameRate.Denominator > 0)
+	{
+		return FrameRate;
+	}
+	return {};
+}
+
+bool FTmvMediaTranscodeJobSettings::GetMediaSourceFillGapsInSequence() const
+{
+	if (InputSource == ETmvMediaTranscodeInputSource::MediaSource)
+	{
+		if (const UMediaSource* MediaSource = InputMediaSource.LoadSynchronous())
+		{
+			if (const FBoolProperty* FillGapsProperty = FindFProperty<FBoolProperty>(MediaSource->GetClass(), TEXT("bFillGapsInSequence")))
+			{
+				return FillGapsProperty->GetPropertyValue_InContainer(MediaSource);
+			}
+		}
+	}
+	return true;
+}
+
 bool FTmvMediaTranscodeJobSettings::IsOutputPathSet() const
 {
 	return OutputPath.Path.IsEmpty() == false;
@@ -117,6 +177,10 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 	JobStatus = ETmvMediaTranscodeJobStatus::Running;
 	StopReason = ETmvMediaTranscodeJobStopReason::None;
 	bIsError = false;
+	{
+		FScopeLock Lock(&ErrorMessageLock);
+		ErrorMessage = FText::GetEmpty();
+	}
 	JobStats = FTmvMediaTranscodingJobStats();
 	JobStats.StartTime = InCurrentTime;
 
@@ -140,6 +204,12 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 				bIsError = true;	// Must be set before calling OnStopped.
 				JobStatus = ETmvMediaTranscodeJobStatus::Stopped;
 				OnStopped(InCurrentTime);
+				return false;
+			}
+
+			// A listener of the stage starting can have cancelled the job: the stages after it aren't started.
+			if (!IsRunning())
+			{
 				return false;
 			}
 		}
@@ -186,13 +256,16 @@ void UTmvMediaTranscodeJob::RequestStop(double InCurrentTime, ETmvMediaTranscode
 	else
 	{
 		UE_LOGF(LogTmvMedia, Verbose, "Transcode Job for \"%ls\" was already stopping", *Settings.GetInputPath()); 
+
+		// Stopped before it started, by a listener of its start.
+		if (JobStatus == ETmvMediaTranscodeJobStatus::None)
+		{
+			StopReason = InReason;
+		}
 	}
 
 	// Stop the stages anyway.
-	for (UTmvMediaTranscodeStage* Stage : Stages)
-	{
-		Stage->RequestStop(this);	// Requests stop.
-	}
+	RequestStopStages();
 
 	// Check if the stages are actually stopped.
 	if (AreStagesStopped())
@@ -204,6 +277,29 @@ void UTmvMediaTranscodeJob::RequestStop(double InCurrentTime, ETmvMediaTranscode
 		if (PreviousJobStatus != JobStatus)
 		{
 			OnStopped(InCurrentTime);
+		}
+	}
+}
+
+void UTmvMediaTranscodeJob::RequestStopStages()
+{
+	// Every stage is asked, stopped ones included: a stopping stage finishes stopping from there (a failed job doesn't
+	// tick its stages), and one that failed to start releases what it holds.
+	UTmvMediaFrameProducer* FrameProducer = GetStage<UTmvMediaFrameProducer>();
+	if (FrameProducer)
+	{
+		FrameProducer->RequestStop(this);
+		if (FrameProducer->GetStageStatus() != ETmvMediaTranscodeStageStatus::Stopped)
+		{
+			return;
+		}
+	}
+
+	for (UTmvMediaTranscodeStage* Stage : Stages)
+	{
+		if (Stage && Stage != FrameProducer)
+		{
+			Stage->RequestStop(this);
 		}
 	}
 }
@@ -246,9 +342,21 @@ void UTmvMediaTranscodeJob::Tick(const FTmvMediaTranscodeJobTime& InTime)
 		for (UTmvMediaTranscodeStage* Stage : Stages)
 		{
 			Stage->Tick(this, InTime);
+
+			// A listener of a stage stopping can cancel the job, which has then finished.
+			if (JobStatus == ETmvMediaTranscodeJobStatus::Stopped)
+			{
+				return;
+			}
 		}
 
-		if (AreStagesStopped())
+		// A stop request reaches the stages after the producer once it has stopped, those with their own queue included.
+		if (JobStatus == ETmvMediaTranscodeJobStatus::Stopping)
+		{
+			RequestStopStages();
+		}
+
+		if (JobStatus != ETmvMediaTranscodeJobStatus::Stopped && AreStagesStopped())
 		{
 			if (StopReason == ETmvMediaTranscodeJobStopReason::None)
 			{
@@ -279,6 +387,21 @@ FTmvMediaTranscodingJobStats UTmvMediaTranscodeJob::GetJobStats() const
 {
 	FScopeLock lock(&JobStatsLock);
 	return JobStats;
+}
+
+FText UTmvMediaTranscodeJob::GetErrorMessage() const
+{
+	FScopeLock Lock(&ErrorMessageLock);
+	return ErrorMessage;
+}
+
+void UTmvMediaTranscodeJob::RecordErrorMessage(const FText& InErrorMessage)
+{
+	FScopeLock Lock(&ErrorMessageLock);
+	if (ErrorMessage.IsEmpty())
+	{
+		ErrorMessage = InErrorMessage;
+	}
 }
 
 bool UTmvMediaTranscodeJob::IsCompleted() const

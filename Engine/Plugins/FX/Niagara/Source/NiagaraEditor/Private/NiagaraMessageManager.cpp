@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraMessageManager.h"
 #include "NiagaraScriptSource.h"
@@ -54,7 +55,28 @@ void FNiagaraMessageManager::AddMessageJob(TUniquePtr<const INiagaraMessageJob>&
 
 void FNiagaraMessageManager::ClearAssetMessages(const FGuid& AssetKey)
 {
-	AssetToMessageInfoMap.Remove(AssetKey);
+	FAssetMessageInfo* AssetMessageInfo = AssetToMessageInfoMap.Find(AssetKey);
+	if (AssetMessageInfo == nullptr)
+	{
+		return;
+	}
+
+	if (AssetMessageInfo->Messages.Num() > 0)
+	{
+		for (const TSharedRef<const INiagaraMessage>& Message : AssetMessageInfo->Messages)
+		{
+			AssetMessageInfo->DirtyTopicBitfield |= Message->GetMessageTopicBitflag();
+		}
+		AssetMessageInfo->Messages.Reset();
+		AssetMessageInfo->bDirty = true;
+		bNeedFlushMessages = true;
+	}
+
+	// Subscriber registrations live on this entry too, so it only goes once nothing is listening.
+	if (AssetMessageInfo->RegistrationKey_To_RegistrationHandleMap.IsEmpty())
+	{
+		AssetToMessageInfoMap.Remove(AssetKey);
+	}
 }
 
 void FNiagaraMessageManager::ClearAssetMessagesForTopic(const FGuid& AssetKey, const FName& Topic)
@@ -305,11 +327,15 @@ void FNiagaraMessageManager::Unsubscribe(const FText& DebugNameText, const FGuid
 	ensureMsgf(MessageAssetKey != FGuid(), TEXT("Tried to unsubscribe from an asset without a set asset key!"));
 
 	FAssetMessageInfo* AssetMessageInfo = AssetToMessageInfoMap.Find(MessageAssetKey);
-	if (ensureMsgf(AssetMessageInfo != nullptr,
-		TEXT("Tried to unbind message subscriber '%s' but failed to find the associated asset message info!"), *DebugNameText.ToString())
-		)
+	if (AssetMessageInfo == nullptr || AssetMessageInfo->RegistrationKey_To_RegistrationHandleMap.Remove(MessageManagerRegistrationKey) == 0)
 	{
-		AssetMessageInfo->RegistrationKey_To_RegistrationHandleMap.FindAndRemoveChecked(MessageManagerRegistrationKey);
+		// Nothing to unbind from is a teardown ordering difference, not a fault worth stopping on.
+		UE_LOGF(LogNiagaraEditor, Warning, "Message subscriber '%ls' was already unregistered.", *DebugNameText.ToString());
+	}
+	else if (AssetMessageInfo->RegistrationKey_To_RegistrationHandleMap.IsEmpty() && AssetMessageInfo->Messages.IsEmpty())
+	{
+		// Messages outlive their subscribers: a compile can finish before the asset editor opens.
+		AssetToMessageInfoMap.Remove(MessageAssetKey);
 	}
 	MessageManagerRegistrationKey = FGuid();
 }

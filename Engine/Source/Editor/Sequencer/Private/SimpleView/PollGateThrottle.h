@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -7,8 +8,7 @@
 namespace UE::Sequencer::SimpleView
 {
 
-/** Simple gate used for throttling various things for performance.
- * Experimental. Currently not used. */
+/** Simple gate used for throttling various things for performance. */
 class FPollGateThrottle
 {
 public:
@@ -21,23 +21,19 @@ public:
 	void Reset()
 	{
 		LastApplySeconds = 0.0;
-		LastActivitySeconds = 0.0;
 
 		bHasAppliedOnce = false;
-		bIdleFlushConsumed = false;
 	}
 
-	void NotifyActivity() const
+	/** Restarts the throttle interval from completion, so slow work cannot starve paints. Also counts as the first apply. */
+	void NotifyApplyComplete()
 	{
-		const double NowSeconds = FPlatformTime::Seconds();
-		LastActivitySeconds = NowSeconds;
-
-		// Re-arm idle flush when activity resumes
-		bIdleFlushConsumed = false;
+		LastApplySeconds = FPlatformTime::Seconds();
+		bHasAppliedOnce = true;
 	}
 
-	/** Returns true if the throttled stage should execute */
-	bool ShouldApply() const
+	/** Returns true if the throttled stage should execute, consuming the gate and restarting the interval. */
+	bool ShouldApply()
 	{
 		const double NowSeconds = FPlatformTime::Seconds();
 
@@ -57,39 +53,18 @@ public:
 			return true;
 		}
 
-		// Idle flush (one-time)
-		if (!bIdleFlushConsumed
-			&& LastActivitySeconds > 0.0
-			&& (NowSeconds - LastActivitySeconds) >= ApplyIntervalSeconds)
-		{
-			LastApplySeconds = NowSeconds;
-			bIdleFlushConsumed = true;
-			return true;
-		}
-
 		return false;
 	}
 
-	bool HasAppliedOnce() const
-	{
-		return bHasAppliedOnce;
-	}
-
 private:
-	/**  */
+	/** Minimum seconds between applies, 0 disables throttling */
 	double ApplyIntervalSeconds = 0.0;
 
-	/** How long since the user stopped changing the value long enough to trigger a one-time idle update */
-	mutable double LastActivitySeconds = 0.0;
+	/** Time the last apply was granted or completed, whichever came last */
+	double LastApplySeconds = 0.0;
 
-	/**  */
-	mutable double LastApplySeconds = 0.0;
-
-	/**  */
-	mutable bool bHasAppliedOnce = false;
-
-	/**  */
-	mutable bool bIdleFlushConsumed = false;
+	/** False until an apply is granted or completes */
+	bool bHasAppliedOnce = false;
 };
 
 } // namespace UE::Sequencer::SimpleView

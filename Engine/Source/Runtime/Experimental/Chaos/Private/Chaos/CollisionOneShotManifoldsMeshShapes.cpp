@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Chaos/CollisionOneShotManifoldsMeshShapes.h"
 
 #include "Chaos/ChaosDebugDraw.h"
@@ -24,6 +25,7 @@
 #include "Chaos/Triangle.h"
 #include "Chaos/Utilities.h"
 #include "ChaosStats.h"
+#include "Templates/UniquePtr.h"
 
 namespace Chaos
 {
@@ -45,6 +47,16 @@ namespace Chaos
 	extern bool bChaos_Collision_ConvexTriMeshSortByPhi;
 	extern bool bChaos_Collision_ConvexTriMeshSortByDistance;
 
+	// Mesh contact generator reuse: each convex-mesh and quadratic-mesh manifold built a new FMeshContactGenerator, whose three hash maps and
+	// three arrays allocate on every construction (worker threads then wait in the allocator). With this on, each thread keeps
+	// one generator for each of up to four settings values. Taking one restores the only setting a use changes (bFixNormals,
+	// SetFixNormalsEnabled) and clears it (BeginCollect(0): the arrays and hash maps emptied, their memory kept; each generation
+	// clears it again with its own sizes), so a manifold sees what a new generator would hold and gets the same contacts. A nested
+	// use on the same thread gets a new one. 0 = a new generator per manifold (the engine code).
+	int32 Chaos_Collision_ReuseMeshContactGenerator = 0;
+	FAutoConsoleVariableRef CVarChaos_Collision_ReuseMeshContactGenerator(TEXT("p.Chaos.Collision.ReuseMeshContactGenerator"), Chaos_Collision_ReuseMeshContactGenerator,
+		TEXT("Mesh contact generator reuse: 1 = reuse one mesh contact generator per thread (same contacts, no per-manifold allocation); 0 = a new generator per manifold (engine default)."));
+
 	namespace CVars
 	{
 #if CHAOS_DEBUG_DRAW
@@ -56,6 +68,107 @@ namespace Chaos
 
 	namespace Collisions
 	{
+		namespace MeshContactGeneratorReuse
+		{
+			inline bool SameSettings(const Private::FMeshContactGeneratorSettings& A, const Private::FMeshContactGeneratorSettings& B)
+			{
+				return A.FaceNormalDotThreshold == B.FaceNormalDotThreshold && A.EdgeNormalDotRejectTolerance == B.EdgeNormalDotRejectTolerance
+					&& A.BackFaceCullTolerance == B.BackFaceCullTolerance && A.BarycentricTolerance == B.BarycentricTolerance
+					&& A.MaxContactsBufferSize == B.MaxContactsBufferSize && A.HashSize == B.HashSize && A.bCullBackFaces == B.bCullBackFaces
+					&& A.bFixNormals == B.bFixNormals && A.bSortByPhi == B.bSortByPhi && A.bSortForSolverConvergence == B.bSortForSolverConvergence
+					&& A.bUseTwoPassLoop == B.bUseTwoPassLoop;
+			}
+
+			struct FThreadGenerator
+			{
+				Private::FMeshContactGeneratorSettings Settings;
+				TOptional<Private::FMeshContactGenerator> Generator;
+				bool bInUse = false;
+			};
+
+			// The convex-mesh and quadratic-mesh paths use two or three distinct settings values; a fifth replaces slot 0.
+			struct FThreadGenerators
+			{
+				FThreadGenerator Slots[4];
+			};
+
+			// One set per thread that has used reuse, owned by that thread: freed when the thread exits.
+			static thread_local TUniquePtr<FThreadGenerators> GThreadGenerators;
+		}
+
+		// The generator one manifold uses: the thread's reused one (Chaos_Collision_ReuseMeshContactGenerator), else its own.
+		class FMeshContactGeneratorScope
+		{
+		public:
+			explicit FMeshContactGeneratorScope(const Private::FMeshContactGeneratorSettings& Settings)
+			{
+				using namespace MeshContactGeneratorReuse;
+				if (Chaos_Collision_ReuseMeshContactGenerator > 0)
+				{
+					if (GThreadGenerators == nullptr)
+					{
+						GThreadGenerators = MakeUnique<FThreadGenerators>();
+					}
+					FThreadGenerator* Slot = nullptr;
+					for (FThreadGenerator& Candidate : GThreadGenerators->Slots)
+					{
+						if (Candidate.Generator.IsSet() && !Candidate.bInUse && SameSettings(Candidate.Settings, Settings))
+						{
+							Slot = &Candidate;
+							break;
+						}
+					}
+					if (Slot == nullptr)
+					{
+						for (FThreadGenerator& Candidate : GThreadGenerators->Slots)
+						{
+							if (!Candidate.Generator.IsSet())
+							{
+								Slot = &Candidate;
+								break;
+							}
+						}
+						if (Slot == nullptr && !GThreadGenerators->Slots[0].bInUse)
+						{
+							Slot = &GThreadGenerators->Slots[0];
+						}
+						if (Slot != nullptr)
+						{
+							Slot->Generator.Reset();
+							Slot->Generator.Emplace(Settings);
+							Slot->Settings = Settings;
+						}
+					}
+					if (Slot != nullptr)
+					{
+						Private::FMeshContactGenerator& Generator = Slot->Generator.GetValue();
+						Generator.SetFixNormalsEnabled(Settings.bFixNormals);
+						Generator.BeginCollect(0);
+						Slot->bInUse = true;
+						Shared = Slot;
+						return;
+					}
+				}
+				Local.Emplace(Settings);
+			}
+
+			~FMeshContactGeneratorScope()
+			{
+				if (Shared != nullptr)
+				{
+					Shared->bInUse = false;
+				}
+			}
+
+			Private::FMeshContactGenerator& Get()
+			{
+				return Shared != nullptr ? Shared->Generator.GetValue() : Local.GetValue();
+			}
+
+		private:
+			MeshContactGeneratorReuse::FThreadGenerator* Shared = nullptr;
+			TOptional<Private::FMeshContactGenerator> Local;
+		};
 
 		inline FReal CalculateTriMeshPhiTolerance(const FReal CullDistance)
 		{
@@ -914,7 +1027,8 @@ namespace Chaos
 				ContactGeneratorSettings.bUseTwoPassLoop = false;			// two-pass loop is not helpful for capsules and spheres
 				ContactGeneratorSettings.bSortByPhi = bChaos_Collision_ConvexTriMeshSortByPhi;
 				ContactGeneratorSettings.bSortForSolverConvergence = bChaos_Collision_ConvexTriMeshSortByDistance && !bChaos_Collision_ConvexTriMeshSortByPhi;
-				Private::FMeshContactGenerator ContactGenerator(ContactGeneratorSettings);
+				FMeshContactGeneratorScope ContactGeneratorScope(ContactGeneratorSettings);
+				Private::FMeshContactGenerator& ContactGenerator = ContactGeneratorScope.Get();
 
 				const FVec3 RelativeMovement = FVec3(Constraint.GetRelativeMovement());
 
@@ -974,7 +1088,8 @@ namespace Chaos
 				ContactGeneratorSettings.bUseTwoPassLoop = false;			// two-pass loop is not helpful for capsules and spheres
 				ContactGeneratorSettings.bSortByPhi = bChaos_Collision_ConvexTriMeshSortByPhi;
 				ContactGeneratorSettings.bSortForSolverConvergence = bChaos_Collision_ConvexTriMeshSortByDistance && !bChaos_Collision_ConvexTriMeshSortByPhi;
-				Private::FMeshContactGenerator ContactGenerator(ContactGeneratorSettings);
+				FMeshContactGeneratorScope ContactGeneratorScope(ContactGeneratorSettings);
+				Private::FMeshContactGenerator& ContactGenerator = ContactGeneratorScope.Get();
 
 				if (const FImplicitSphere3* Sphere = Quadratic.template GetObject<FImplicitSphere3>())
 				{
@@ -1041,7 +1156,8 @@ namespace Chaos
 				Private::FMeshContactGeneratorSettings ContactGeneratorSettings;
 				ContactGeneratorSettings.bSortByPhi = bChaos_Collision_ConvexTriMeshSortByPhi;
 				ContactGeneratorSettings.bSortForSolverConvergence = bChaos_Collision_ConvexTriMeshSortByDistance && !bChaos_Collision_ConvexTriMeshSortByPhi;
-				Private::FMeshContactGenerator ContactGenerator(ContactGeneratorSettings);
+				FMeshContactGeneratorScope ContactGeneratorScope(ContactGeneratorSettings);
+				Private::FMeshContactGenerator& ContactGenerator = ContactGeneratorScope.Get();
 
 				if (const FImplicitBox3* RawBox = Convex.template GetObject<FImplicitBox3>())
 				{
@@ -1116,7 +1232,8 @@ namespace Chaos
 				Private::FMeshContactGeneratorSettings ContactGeneratorSettings;
 				ContactGeneratorSettings.bSortByPhi = bChaos_Collision_ConvexTriMeshSortByPhi;
 				ContactGeneratorSettings.bSortForSolverConvergence = bChaos_Collision_ConvexTriMeshSortByDistance && !bChaos_Collision_ConvexTriMeshSortByPhi;
-				Private::FMeshContactGenerator ContactGenerator(ContactGeneratorSettings);
+				FMeshContactGeneratorScope ContactGeneratorScope(ContactGeneratorSettings);
+				Private::FMeshContactGenerator& ContactGenerator = ContactGeneratorScope.Get();
 				const FVec3 RelativeMovement = FVec3(Constraint.GetRelativeMovement());
 
 				if (const FImplicitBox3* RawBox = Convex.template GetObject<FImplicitBox3>())

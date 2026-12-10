@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 using AutomationTool;
 using EpicGames.Core;
 using EpicGames.ProjectStore;
@@ -268,7 +269,7 @@ namespace AutomationScripts
 
 			if (Params.RunChunkAssigner)
 			{
-				CommandletParams += " -dpcvars=\"ZenStoreWriter.Experimental.OutputPayloadInfo=true\"";
+				CommandletParams += " -ini:Engine:[Core.System.Experimental]:WriteBulkDataMetadataToOpLog=true";
 			}
 		}
 

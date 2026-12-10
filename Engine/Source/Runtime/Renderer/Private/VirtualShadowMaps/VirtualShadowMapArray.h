@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -84,7 +85,10 @@ public:
 	static constexpr uint32 MaxPhysicalTextureDimTexels = MaxPhysicalTextureDimPages * PageSize;
 
 	static constexpr uint32 NumHZBLevels = Log2PageSize;
-
+	
+	static uint32 GetNumSinglePageReservedEntries();
+	static FUintVector2 GetMaxNumPageTablesEntriesXY();
+	static uint32 GetMaxNumFullShadowMaps();
 	
 	static_assert(MaxMipLevels <= 8, ">8 mips requires more PageFlags bits. See VSM_PAGE_FLAGS_BITS_PER_HMIP in PageAccessCommon.ush");
 
@@ -547,11 +551,29 @@ public:
 	FRDGBufferUAVRef StatsBufferUAV = nullptr;
 	FRDGBufferRef StatsNaniteBufferRDG = nullptr;
 
-	// Debug visualization
-	TArray<FRDGTextureRef> DebugVisualizationOutput;
-	TArray<FVirtualShadowMapVisualizeLightSearch> VisualizeLight;
 	bool bEnableVisualization = false;
 	bool bEnableNaniteVisualization = false;
+#if VSM_ENABLE_VISUALIZATION
+	// Debug visualization
+	struct FOverviewTile
+	{
+		FRDGTextureRef ModeOutput = nullptr;
+		int32 ModeID = INDEX_NONE;
+	};
+
+	// Per-view debug/visualization data.
+	struct FViewVSMDebugData
+	{
+		FRDGTextureRef VisualizationOutput = nullptr;
+		FVirtualShadowMapVisualizeLightSearch VisualizeLight;
+		// Per-tile colorized outputs for the overview visualization
+		TArray<FOverviewTile, TInlineAllocator<8>> OverviewTiles;
+		// Packed visualization data from the projection pass (used by the draw-false-color postpass)
+		FRDGTextureRef PackedDataA = nullptr;
+		FRDGTextureRef PackedDataB = nullptr;
+	};
+	TArray<FViewVSMDebugData, TInlineAllocator<4>> ViewDebugData;
+#endif // VSM_ENABLE_VISUALIZATION
 
 private:
 	int32 AllocateShadowMapSlots(bool bSinglePageShadowMap, int32 Count);

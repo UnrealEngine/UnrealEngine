@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/CachedAnimData.h"
 #include "Animation/AnimInstance.h"
@@ -64,6 +65,11 @@ bool FCachedAnimStateData::IsRelevant(UAnimInstance& InAnimInstance) const
 bool FCachedAnimStateData::IsActiveState(class UAnimInstance& InAnimInstance) const
 {
 	return IsValid(InAnimInstance) ? (InAnimInstance.GetCurrentStateName(MachineIndex) == StateName) : false;
+}
+
+float FCachedAnimStateData::GetCurrentStateElapsedTime(UAnimInstance& InAnimInstance) const
+{
+	return IsValid(InAnimInstance) ? InAnimInstance.GetInstanceCurrentStateElapsedTime(MachineIndex) : 0.f;
 }
 
 bool FCachedAnimStateData::WasAnimNotifyStateActive(UAnimInstance& InAnimInstance, TSubclassOf<UAnimNotifyState> AnimNotifyStateType) const

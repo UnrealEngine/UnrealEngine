@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,7 +28,7 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 ///     options.storagePluginName = "json_storage";
 ///     options.manifestDir = "/tmp/manifests";
 ///     options.packageSubPathTemplate
-///         = "assets/${DEFINITION_NAME}/${PERMUTATION_ID}";
+///         = "assets/${$DEFINITION_NAME}/${permutations/id_$PERMUTATION_ID}";
 ///     auto storage = StoragePluginRegistry::GetInstance().Create(options);
 struct StorageOptions
 {
@@ -51,11 +52,12 @@ struct StorageOptions
 	/// Template used by GetPackageSubPathForUAsset to build the
 	/// content-browser sub-path for generated UAssets.
 	///
-	/// Recognized ${PLACEHOLDER} substitutions are documented on
+	/// Syntax and recognized placeholders are documented on
 	/// StoragePlugin::ResolvePackageSubPathTemplate.
 	///
-	/// Example: "assets/${DEFINITION_NAME}/${PERMUTATION_ID}" produces
-	/// "assets/tree_02/2559017893".
+	/// Example: "assets/${$DEFINITION_NAME}/${permutations/id_$PERMUTATION_ID}"
+	/// with name "tree_02" and permutation "85e22dfb35c5" produces
+	/// "assets/tree_02/permutations/id_85e22dfb35c5"
 	///
 	/// Empty => plugin default
 	/// (StoragePlugin::DefaultPackageSubPathTemplate).

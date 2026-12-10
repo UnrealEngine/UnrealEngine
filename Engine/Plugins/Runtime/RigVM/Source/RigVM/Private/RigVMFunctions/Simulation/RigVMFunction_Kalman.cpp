@@ -1,19 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RigVMFunctions/Simulation/RigVMFunction_Kalman.h"
 #include "RigVMFunctions/RigVMFunctionDefines.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction_Kalman)
 
-FRigVMFunction_KalmanFloat_Execute()
+namespace UE::RigVM::Private
 {
-	if(BufferSize <= 0)
+	/** Returns true if InBufferSize is between 1 and MaximumKalmanBufferSize. Reports a warning for an unsupported size when bInReport is set. */
+	bool IsSupportedKalmanBufferSize(const FRigVMExecuteContext& ExecuteContext, const int32 InBufferSize, const bool bInReport)
 	{
-		if (Buffer.IsEmpty()) // only report this error once
+		const bool bIsSupported = InBufferSize > 0 && InBufferSize <= MaximumKalmanBufferSize;
+		if (bIsSupported)
 		{
-			UE_RIGVMSTRUCT_REPORT_WARNING(TEXT("BufferSize is too small."));
+			return true;
 		}
 
+		if (bInReport)
+		{
+			UE_RIGVMSTRUCT_REPORT_WARNING(TEXT("BufferSize %d is out of range. It must be between 1 and %d."), InBufferSize, MaximumKalmanBufferSize);
+		}
+
+		return false;
+	}
+}
+
+FRigVMFunction_KalmanFloat_Execute()
+{
+	// When the buffer is empty, report an unsupported BufferSize, so it is reported once.
+	const bool bReportUnsupportedBufferSize = Buffer.IsEmpty();
+	if(!UE::RigVM::Private::IsSupportedKalmanBufferSize(ExecuteContext, BufferSize, bReportUnsupportedBufferSize))
+	{
 		Result = Value;
 		return;
 	}
@@ -55,13 +73,10 @@ FRigVMFunction_KalmanFloat_Execute()
 
 FRigVMFunction_KalmanVector_Execute()
 {
-	if(BufferSize <= 0)
+	// When the buffer is empty, report an unsupported BufferSize, so it is reported once.
+	const bool bReportUnsupportedBufferSize = Buffer.IsEmpty();
+	if(!UE::RigVM::Private::IsSupportedKalmanBufferSize(ExecuteContext, BufferSize, bReportUnsupportedBufferSize))
 	{
-		if (Buffer.IsEmpty()) // only report this error once
-		{
-			UE_RIGVMSTRUCT_REPORT_WARNING(TEXT("BufferSize is too small."));
-		}
-
 		Result = Value;
 		return;
 	}
@@ -103,13 +118,10 @@ FRigVMFunction_KalmanVector_Execute()
 
 FRigVMFunction_KalmanTransform_Execute()
 {
-	if(BufferSize <= 0)
+	// When the buffer is empty, report an unsupported BufferSize, so it is reported once.
+	const bool bReportUnsupportedBufferSize = Buffer.IsEmpty();
+	if(!UE::RigVM::Private::IsSupportedKalmanBufferSize(ExecuteContext, BufferSize, bReportUnsupportedBufferSize))
 	{
-		if (Buffer.IsEmpty()) // only report this error once
-		{
-			UE_RIGVMSTRUCT_REPORT_WARNING(TEXT("BufferSize is too small."));
-		}
-
 		Result = Value;
 		return;
 	}

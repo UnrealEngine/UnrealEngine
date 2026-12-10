@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SimpleView/Tools/SimpleViewTimelineAnchor.h"
 #include "CurveEditorScreenSpace.h"
@@ -31,7 +32,11 @@ void FSimpleViewTimelineAnchor::GetHitGeometry(const TSharedRef<FToolableTimelin
 	, FGeometry& OutAnchorBarGeometry
 	, FGeometry& OutCloseButtonGeometry) const
 {
-	Internal_GetGeometry(InTimeline, InGeometry, UE::Sequencer::SimpleView::RetimeTool::ExtraHitPadding, OutAnchorBarGeometry, OutCloseButtonGeometry);
+	// Mouse handlers work in the full time slider geometry while the anchors paint into the base timeline area
+	// below the marked frame band, so map into it or the hit boxes sit above where the anchors are drawn
+	const FGeometry BaseGeometry = InTimeline->GetTimeSliderController()->GetBaseTimelineGeometry(InGeometry);
+
+	Internal_GetGeometry(InTimeline, BaseGeometry, UE::Sequencer::SimpleView::RetimeTool::ExtraHitPadding, OutAnchorBarGeometry, OutCloseButtonGeometry);
 }
 
 void FSimpleViewTimelineAnchor::Internal_GetGeometry(const TSharedRef<FToolableTimeline>& InTimeline

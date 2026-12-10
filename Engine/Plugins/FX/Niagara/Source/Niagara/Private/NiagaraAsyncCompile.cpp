@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "NiagaraAsyncCompile.h"
@@ -561,7 +562,7 @@ void FNiagaraAsyncCompileTask::UpdateCompilationId(const FNiagaraVMExecutableDat
 bool FNiagaraAsyncCompileTask::CompilationIdMatchesRequest() const
 {
 	FNiagaraVMExecutableDataId CompilationId;
-	ScriptPair.CompiledScript->ComputeVMCompilationId(CompilationId, FGuid());
+	ScriptPair.CompiledScript->ComputeVMCompilationId(CompilationId, FGuid(), nullptr);
 
 	const bool IdMatches = CompilationId == ScriptPair.CompileId;
 	if (!IdMatches)
@@ -768,7 +769,7 @@ bool FNiagaraActiveCompilationDefault::QueryCompileComplete(const FNiagaraQueryC
 						// to populate both entries in the DDC with the results (so subsequent loads don't need to go through
 						// this same code path, as the serialized compileID will find the DDC results)
 						FNiagaraVMExecutableDataId PostRapidIterationParameterID;
-						CompiledScript->ComputeVMCompilationId(PostRapidIterationParameterID, FGuid());
+						CompiledScript->ComputeVMCompilationId(PostRapidIterationParameterID, FGuid(), nullptr);
 
 						if (PostRapidIterationParameterID != ScriptPair.CompileId)
 						{

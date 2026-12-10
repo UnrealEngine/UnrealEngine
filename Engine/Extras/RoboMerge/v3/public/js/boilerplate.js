@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // boilerplate.js -- This script should be loaded for every Robomerge page to provide a consistent UI and dataset for each page,
 //                   as well as provide common, shared functions to our client-side Javascript.
 
@@ -7,9 +8,27 @@
  * COMMON FUNCTIONS *
  ********************/
 
-// Hash preservation for authentication flow
+const escapeHtml = str => str
+	.replace(/&/g, '&amp;')
+	.replace(/</g, '&lt;')
+	.replace(/>/g, '&gt;')
+	.replace(/"/g, '&quot;')
+	.replace(/'/g, '&#039;');
+
+// Hash preservation for authentication flow.
+function isOktaAuthHash(hash) {
+	if (!hash) return false;
+	const body = hash[0] === '#' ? hash.slice(1) : hash;
+	// Strip the leading '?' if Okta returned response_mode=fragment with a
+	// query-style payload (rare, but valid per the spec).
+	const params = new URLSearchParams(body[0] === '?' ? body.slice(1) : body);
+	return params.has('access_token') || params.has('id_token')
+		|| params.has('code') || params.has('state')
+		|| params.has('error') || params.has('error_description');
+}
+
 function preserveHashForAuth() {
-	if (window.location.hash) {
+	if (window.location.hash && !isOktaAuthHash(window.location.hash)) {
 		try {
 			sessionStorage.setItem('robomerge_auth_hash', window.location.hash);
 		} catch (e) {
@@ -103,27 +122,35 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	const edgename = options.edgename || ''
 	const allowSetLastCL = options.allowSetLastCL || false
 	const allowSetGateCL = options.allowSetGateCL || false
+	const allowCreateTempGate = options.allowCreateTempGate || false
+	const allowMoveTempGate = options.allowMoveTempGate || false
+	const allowRemoveTempGate = options.allowRemoveTempGate || false
 	const customClass = options.customClass || ''
 	const prefix = options.prefix || ''
 	const tooltip = options.tooltip || ''
+	const tempReason = options.tempReason || ''
 	const jobLink = options.jobLink || ''
 	const fileHistoryLink = options.fileHistoryLink || ''
-
-	// If no swarmURL, return plain text (no menu functionality)
-	if (!swarmURL) {
-		return `<span>${alias}</span>`
-	}
+	const hideTrackChanges = options.hideTrackChanges || false
+	const allowBackout = options.allowBackout || false
+	const backoutDisabledReason = options.backoutDisabledReason || ''
+	const serverId = options.serverId || ''
 
 	// Build data attributes for button
-	let dataAttrs = `data-cl="${cl}" data-swarm-url="${swarmURL}" data-botname="${botname}" data-nodename="${nodename}" data-edgename="${edgename}"`
+	let dataAttrs = `data-cl="${cl}" data-swarm-url="${swarmURL}" data-botname="${botname}" data-nodename="${nodename}" data-edgename="${edgename}" data-server-id="${serverId}"`
 
 	if (jobLink) {
 		dataAttrs += ` data-job-link="${jobLink}"`
 	}
 
+	// Carry the temp gate's current reason so the Set dialog can default to it
+	if (tempReason) {
+		dataAttrs += ` data-temp-reason="${escapeHtml(tempReason)}"`
+	}
+
 	// Store operation function and args if provided (for Set Last CL or Set Gate CL functionality)
 	// Note: These will be retrieved from data attributes in event handlers
-	if ((allowSetLastCL || allowSetGateCL) && options.operationFunction && options.operationArgs) {
+	if ((allowSetLastCL || allowSetGateCL || allowCreateTempGate || allowMoveTempGate || allowRemoveTempGate) && options.operationFunction && options.operationArgs) {
 		// Store a reference ID that can be used to retrieve the function from a global map
 		const opId = `cl-op-${cl}-${Date.now()}`
 		if (!window.clMenuOperations) {
@@ -152,15 +179,34 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 		<i class="fas fa-copy"></i> Copy CL to Clipboard
 	</a>`
 
-	// Open CL in Swarm
-	menuItems += `<a class="dropdown-item" href="${swarmURL}/changes/${cl}" target="_blank">
-		<i class="fas fa-external-link-alt"></i> Open CL in Swarm
-	</a>`
+	// Open CL in Swarm (only when this server has Swarm configured)
+	if (swarmURL) {
+		menuItems += `<a class="dropdown-item" href="${swarmURL}/changes/${cl}" target="_blank">
+			<i class="fas fa-external-link-alt"></i> Open CL in Swarm
+		</a>`
+	}
 
 	// Track Changes
-	menuItems += `<a class="dropdown-item" href="#" data-action="track-changes">
-		<i class="fas fa-search"></i> Track Changes
-	</a>`
+	if (!hideTrackChanges) {
+		menuItems += `<a class="dropdown-item" href="#" data-action="track-changes">
+			<i class="fas fa-search"></i> Track Changes
+		</a>`
+	}
+
+	// Back out this CL (opens the backout confirmation page). When backout is
+	// disabled for this stream the item is shown greyed out with the reason.
+	if (allowBackout) {
+		if (backoutDisabledReason) {
+			menuItems += `<span class="dropdown-item disabled" style="opacity:0.5; cursor:not-allowed;" title="${escapeHtml(backoutDisabledReason)}">
+				<i class="fas fa-undo"></i> Backout this CL...
+			</span>`
+		}
+		else {
+			menuItems += `<a class="dropdown-item" href="#" data-action="backout-cl">
+				<i class="fas fa-undo"></i> Backout this CL...
+			</a>`
+		}
+	}
 
 	// If there's a file history link (for gate CLs from file paths), add it
 	if (fileHistoryLink) {
@@ -185,10 +231,35 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 		</a>`
 	}
 
+	// Conditional: Create temporary gate (shown on an ungated edge)
+	if (allowCreateTempGate) {
+		menuItems += `<div class="dropdown-divider"></div>`
+		menuItems += `<a class="dropdown-item" href="#" data-action="create-temp-gate">
+			<i class="fas fa-stopwatch"></i> Add Temporary Gate...
+		</a>`
+	}
+
+	// Conditional: Set (move) temporary gate (shown on the temporary gate's chip)
+	if (allowMoveTempGate) {
+		menuItems += `<div class="dropdown-divider"></div>`
+		menuItems += `<a class="dropdown-item" href="#" data-action="move-temp-gate">
+			<i class="fas fa-pencil-alt"></i> Set Temporary Gate...
+		</a>`
+	}
+
+	// Conditional: Remove temporary gate (shown on the temporary gate's chip)
+	if (allowRemoveTempGate) {
+		menuItems += `<a class="dropdown-item" href="#" data-action="remove-temp-gate">
+			<i class="fas fa-trash"></i> Remove Temporary Gate
+		</a>`
+	}
+
 	// Build complete HTML structure
 	const buttonClasses = customClass ? `btn btn-sm btn-secondary-alt ${customClass}` : 'btn btn-sm btn-secondary-alt'
-	const wrapperClasses = customClass === 'last-good-cl' ? 'btn-group cl-menu-button gate-cl' : 'btn-group cl-menu-button'
-	const tooltipAttr = tooltip ? `title="${tooltip}"` : ''
+	// Both gate chips (configured + temporary) get the right-justified block layout.
+	const isGateChip = customClass === 'last-good-cl' || customClass === 'temp-gate-cl'
+	const wrapperClasses = isGateChip ? 'btn-group cl-menu-button gate-cl' : 'btn-group cl-menu-button'
+	const tooltipAttr = tooltip ? `title="${escapeHtml(tooltip)}"` : ''
 
 	return `<div class="${wrapperClasses}">
 		<button class="${buttonClasses}"
@@ -280,13 +351,17 @@ function updateBranchList(graphBotName=null) {
 				.text('Cannot communicate with Robomerge.')
 				.appendTo(bl)
 			
-			$('<button>')
+			// The last crash output is admin only.
+			const crashButton = $('<button id="crashViewLogsButton">')
 				.addClass('btn btn-xs robomerge-crash-buttons')
 				.text("View Logs")
 				.click(function() {
 					window.location.href = "/api/last_crash";
 				})
 				.appendTo(bl)
+			if (!userIsAdmin) {
+				crashButton.hide()
+			}
 		}
 
 		// highlight requested link
@@ -393,8 +468,18 @@ function getBranchList(callback) {
 
 function getBranch(botname, branchname, callback) {
 	clearErrorText();
+	// pass on the page's conflict, so a link made before the conflict moved to another bot
+	// still finds it
+	const pageParams = new URLSearchParams(window.location.search);
+	const conflict = new URLSearchParams();
+	for (const name of ['cl', 'target', 'edge']) {
+		if (pageParams.get(name)) {
+			conflict.set(name, pageParams.get(name));
+		}
+	}
 	$.ajax({
-		url: `/api/bot/${botname}/branch/${branchname}`,
+		url: `/api/bot/${encodeURIComponent(botname)}/branch/${encodeURIComponent(branchname)}` +
+			(conflict.toString() ? `?${conflict.toString()}` : ''),
 		type: 'get',
 		dataType: 'json',
 		success: callback,
@@ -419,17 +504,22 @@ function getUserWorkspaces(serverID, callback) {
 	});
 }
 
+let userIsAdmin = false;
+
 function handleUserPermissions(user) {
 	if (!user) {
 		return;
 	}
 
 	let isFTE = false;
+	let isAdmin = false;
 	if (user.privileges && Array.isArray(user.privileges)) {
 		for (const tag of user.privileges) {
 			if (tag === 'fte') {
 				isFTE = true;
-				break;
+			}
+			if (tag === 'admin') {
+				isAdmin = true;
 			}
 		}
 	}
@@ -437,14 +527,20 @@ function handleUserPermissions(user) {
 	// Everyone sees when logged in
 	$('#p4AllBotsButton').show();
 	$('#trackChangeButton').show();
-
+	$('#logButton').show();
+	$('#p4TasksButton').show();
 
 	// Fulltime employees should see a wider set of buttons.
 	if (isFTE) {
-		$('#logButton').show();
-		$('#lastCrashButton').show();
-		$('#p4TasksButton').show();
 		$('#branchesButton').show();
+	}
+
+	// Admins get the live tweakables panel.
+	if (isAdmin) {
+		$('#adminButton').show();
+		$('#lastCrashButton').show();
+		$('#crashViewLogsButton').show();
+		userIsAdmin = true;
 	}
 }
 
@@ -487,9 +583,11 @@ function generateRobomergeHeader(createSignedInUserDiv = true) {
 		
 		let logOutButton = $('<button id="log-out" class="btn btn-xs btn-warning">Sign out</button>')
 		logOutButton.click(function() {
-			document.cookie = 'auth=; path=; redirect_to=;';
-			document.cookie = 'signedOut=true;';
-			window.location.href = '/login';
+			// The auth cookie is HttpOnly — JS can't clear it. Hit the server
+			// to drop it via Set-Cookie Max-Age=0, then bounce to /login.
+			$.post('/dologout').always(function() {
+				window.location.href = '/login';
+			});
 		})
 		loggedInUser.append(logOutButton)
 
@@ -559,7 +657,7 @@ function generateRobomergeFooter() {
 
 	let logButton = $('<button id="logButton">')
 	logButton.addClass("btn btn-sm btn-outline-dark")
-	logButton.click(function() { window.open('/api/logs', '_blank') })
+	logButton.click(function() { window.open('/logs', '_blank') })
 	logButton.text("Logs")
 	logButton.hide()
 	buttonDiv.append(logButton)
@@ -591,6 +689,13 @@ function generateRobomergeFooter() {
 	p4AllBotsButton.text("All bots graph")
 	p4AllBotsButton.hide()
 	buttonDiv.append(p4AllBotsButton)
+
+	let adminButton = $('<button id="adminButton">')
+	adminButton.addClass("btn btn-sm btn-outline-dark")
+	adminButton.click(function() { window.open('/admin', '_blank') })
+	adminButton.text("Admin")
+	adminButton.hide()
+	buttonDiv.append(adminButton)
 
 	let trackChangeButton = $('<button id="trackChangeButton">')
 	trackChangeButton.addClass("btn btn-sm btn-outline-dark")
@@ -651,53 +756,87 @@ function checkDate(beginning, end, check) {
 	return beginning <= check && check <= end
 }
 
+// Logos whose wordmark is painted black on transparent — these have a
+// hand-tuned dark-mode twin (white wordmark, same colored decorations).
+// Other seasonal variants are color-bright enough on transparent that no
+// dark-mode variant is needed; per-image filter overrides in darkmode.css
+// handle them.
+const HOLIDAY_LOGOS_WITH_DARK_VARIANT = new Set(['stpatricks', 'holiday'])
+
+function pickHolidayLogoSrc(name) {
+	if (HOLIDAY_LOGOS_WITH_DARK_VARIANT.has(name) &&
+		document.documentElement.classList.contains('dark')) {
+		return `/img/logo-${name}-dark.png`
+	}
+	return `/img/logo-${name}.png`
+}
+
 function processHolidays() {
 	const now = new Date()
 	const currentYear = now.getFullYear()
+	const $logo = $('img#logoimg')
+
+	// `data-holiday` on the logo records which variant is active so the
+	// theme-change listener below can re-pick the right src when the user
+	// toggles dark/light without re-running the date math.
+	const apply = (name, title) => {
+		$logo.first().attr('data-holiday', name)
+		             .attr('src', pickHolidayLogoSrc(name))
+		             .attr('title', title)
+		$('body').first().addClass(name)
+	}
 
 	// Valentine's Day
 	if (checkDate(
 		new Date(currentYear, 1, 8, 0, 0, 0),
 		new Date(currentYear, 1, 15, 0, 0, 0),
 		now)) {
-		$('img#logoimg').first().attr('src', '/img/logo-valentines.png').attr('title', "Happy Valentine's Day!")
-		$('body').first().addClass('valentines')
+		apply('valentines', "Happy Valentine's Day!")
 	}
 	// St. Patrick's Day
 	else if (checkDate(
 		new Date(currentYear, 2, 11, 0, 0, 0),
 		new Date(currentYear, 2, 18, 0, 0, 0),
 		now)) {
-		$('img#logoimg').first().attr('src', '/img/logo-stpatricks.png').attr('title', "Happy St. Paddy's Day!")
-		$('body').first().addClass('stpatricks')
+		apply('stpatricks', "Happy St. Paddy's Day!")
 	}
 	// Hallowe'en
 	else if (checkDate(
 		new Date(currentYear, 9, 29, 0, 0, 0),
 		new Date(currentYear, 10, 2, 0, 0, 0),
 		now)) {
-		$('img#logoimg').first().attr('src', '/img/logo-halloween.png').attr('title', "Happy Halloween!")
-		$('body').first().addClass('halloween')
+		apply('halloween', "Happy Halloween!")
 	}
 	// Christmas
 	else if (checkDate(
 		new Date(currentYear, 11, 23, 0, 0, 0),
 		new Date(currentYear, 11, 28, 0, 0, 0),
 		now)) {
-		const $logo = $('img#logoimg')
-		$logo.first().attr('src', '/img/logo-holiday.png').attr('title', "Happy Holidays!")
-		$('body').first().add($logo).addClass('holiday')
+		apply('holiday', "Happy Holidays!")
+		// processHolidays historically also tagged the logo element with
+		// the class; keep that for any CSS that targets #logoimg.holiday.
+		$logo.addClass('holiday')
 	}
 	// Star Wars Day
 	else if (checkDate(
 		new Date(currentYear, 4, 3, 0, 0, 0),
 		new Date(currentYear, 4, 5, 0, 0, 0),
 		now)) {
-		const $logo = $('img#logoimg')
-		$logo.first().attr('src', '/img/logo-starwars.png').attr('title', "May the 4th Be With You!")
-		$('body').first().add($logo).addClass('starwars')
+		apply('starwars', "May the 4th Be With You!")
+		$logo.addClass('starwars')
 	}
 }
+
+// When the user toggles dark/light mid-session, re-pick the logo src so the
+// hand-tuned dark variants swap in (stpatricks, holiday). Variants without
+// a dark twin are no-ops here.
+document.addEventListener('rm-theme-change', function () {
+	const $logo = $('img#logoimg')
+	const name = $logo.attr('data-holiday')
+	if (name) {
+		$logo.attr('src', pickHolidayLogoSrc(name))
+	}
+})
 
 /*********************************
  * BRANCH TABLE HELPER FUNCTIONS *
@@ -745,21 +884,28 @@ function getConflict(nodeConflictArray, targetBranch=null, cl=null) {
 
 // Helper function to help use format duration status text
 function printDurationInfo(stopString, millis) {
+	// Colors come from CSS variables so they adapt per theme. The variables map
+	// to readable light-mode colors (gray/orange/red) by default and to higher-
+	// contrast equivalents under html.dark.
+	const GRAY = 'var(--rm-status-aging-mild)';
+	const ORANGE = 'var(--rm-status-retrying)';
+	const RED = 'var(--rm-status-aging-bad)';
+
 	let time = millis / 1000; // starting off in seconds
 	if (time < 60) {
-		return [`${stopString} less than a minute ago`, 'gray'];
+		return [`${stopString} less than a minute ago`, GRAY];
 	}
 	time = Math.round(time / 60);
 	if (time < 120) {
-		return [`${stopString} ${time} minute${time < 2 ? '' : 's'} ago`, time < 10 ? 'gray' : time < 20 ? 'orange' : 'red'];
+		return [`${stopString} ${time} minute${time < 2 ? '' : 's'} ago`, time < 10 ? GRAY : time < 20 ? ORANGE : RED];
 	}
 
 	time = Math.round(time / 60);
 	if (time < 36) {
-		return [`${stopString} ${time} hours ago`, 'red'];
+		return [`${stopString} ${time} hours ago`, RED];
 	}
 
-	return [`${stopString} for more than a day`, 'red'];
+	return [`${stopString} for more than a day`, RED];
 }
 
 // Helper function to create action buttons
@@ -789,7 +935,7 @@ function createActionButton(buttonText, onClick, title) {
 }
 // Helper function to create action dropdown menu items
 function createActionOption(optionText, onClick, title) {
-	let optionLink = $('<a class="dropdown-item" href="#">').append(optionText)
+	let optionLink = $('<a class="dropdown-item" href="#">').text(optionText)
 
 	if (onClick) {
 		optionLink.click(onClick)
@@ -934,7 +1080,9 @@ function createNodeAndEdgeRowsForBranch(branchData, includeActions, singleEdgeDa
 		singleEdgeRow.append(createEdgeRow(branchData, singleEdgeData, includeActions))
 	}
 	else {
-		Object.keys(branchData.edges).forEach( (edgeKey) => {
+		Object.keys(branchData.edges)
+			.sort((a, b) => getDisplayName(branchData.edges[a]).localeCompare(getDisplayName(branchData.edges[b])))
+			.forEach( (edgeKey) => {
 			const edgeData = branchData.edges[edgeKey]
 			// If one of our edges needs attention, ensure we start out expanded
 			if (edgeData.blockage && !collapseDiv.hasClass('show')) {
@@ -978,7 +1126,7 @@ function createNodeRow(nodeData, includeActions, includeCollapseControls=true) {
 
 	// Last Change Column 
 	if (window.showNodeLastChanges) {
-		columnArray.push(renderLastChangeCell_Common(nodeData.bot, nodeData.def.name, nodeData.last_cl, nodeData.swarmURL, nodeAPIOp, operationArgs))
+		columnArray.push(renderLastChangeCell_Common(nodeData.bot, nodeData.def.name, nodeData.last_cl, nodeData.swarmURL, nodeAPIOp, operationArgs, null, null, null, false, nodeData.serverID))
 	}
 	else {
 		columnArray.push($('<div>').addClass('lastchangecell'))
@@ -1021,13 +1169,38 @@ function createEdgeRow(nodeData, edgeData, includeActions) {
 		renderActionsCell_Edge(columnArray[2], nodeData, edgeData, conflict)
 	}
 
-	// Last Change Column 
+	// Last Change Column
 	let catchupText = null
-	if (edgeData.num_changes_remaining > 1) {
-		catchupText = `pending: ${edgeData.num_changes_remaining}`
+	let catchupTooltip = null
+	const bound = edgeData.num_changes_remaining_bound
+	if (bound === 'upper') {
+		catchupText = `pending: ≤ ${edgeData.num_changes_remaining || 0}`
+		catchupTooltip = 'Robomerge is in catch-up mode after a P4 maxscanrows error.\n' +
+			'The number shown is an upper bound — ' +
+			'the actual pending count cannot currently be calculated, but will likely be far smaller.'
 	}
+	else if (edgeData.num_changes_remaining > 1) {
+		const suffix = bound === 'lower' ? '+' : ''
+		catchupText = `pending: ${edgeData.num_changes_remaining}${suffix}`
+		if (bound === 'lower') {
+			catchupTooltip = 'Robomerge is in catch-up mode after a P4 maxscanrows error.\n' +
+				'This is the number of changes integrated in the most recent batch. ' +
+				'The "+" indicates more batches are still to be processed.'
+		}
+	}
+	else if (bound === 'lower') {
+		catchupText = `pending: ${edgeData.num_changes_remaining || 0}+`
+		catchupTooltip = 'Robomerge is in catch-up mode after a P4 maxscanrows error.\n' +
+			'This is the number of changes integrated in the most recent batch. ' +
+			'The "+" indicates more batches are still to be processed.'
+	}
+	// Offer "Create temporary gate" whenever the edge doesn't already have one. It's
+	// allowed even with a branchmap-configured gate -- it then clamps that gate down
+	// (effective gate = lower of the two). When a temp gate already exists, the yellow
+	// gate chip offers move/remove instead.
+	const allowCreateTempGate = !edgeData.temporaryGateCL
 	columnArray.push(renderLastChangeCell_Common(nodeData.bot, nodeData.def.name, edgeData.last_cl, edgeData.swarmURL,
-													edgeAPIOp,operationArgs, catchupText, edgeData.display_name))
+													edgeAPIOp,operationArgs, catchupText, edgeData.display_name, catchupTooltip, allowCreateTempGate, edgeData.serverID))
 	postRenderLastChangeCell_Edge(nodeData.bot, columnArray[columnArray.length - 1], edgeData, edgeAPIOp, operationArgs)
 
 	return columnArray
@@ -1056,8 +1229,9 @@ function renderNameCell_Common(data, botname) {
 		const currentlyRunningDiv = $('div#currentlyRunning')
 		if (currentlyRunningDiv.length > 0) {
 			currentlyRunningDiv.empty()
-
-			currentlyRunningDiv.html(`<strong>${botname}:${name} Currently Running:</strong> ${data.status_msg}`)
+			currentlyRunningDiv
+				.append($('<strong>').text(`${botname}:${name} Currently Running:`))
+				.append(document.createTextNode(' ' + data.status_msg))
 			currentlyRunningDiv.attr('title', `Since ${statusSince}`)
 		}
 	}
@@ -1082,32 +1256,46 @@ function renderNameCell_Common(data, botname) {
 	}
 	else {
 		const unpauseTime = data.blockage && data.blockage.endsAt ? new Date(data.blockage.endsAt) : 'never';
-		let msg = '';
+		const msgP = $('<p>')
+		let hasMsg = false
+
+		const appendLine = (text) => {
+			msgP.append(document.createTextNode(text))
+			msgP.append($('<br>'))
+			hasMsg = true
+		}
 
 		if (data.is_paused) {
-			msg += `Paused by ${data.manual_pause.owner}, please contact before unpausing.<br />`;
+			appendLine(`Paused by ${data.manual_pause.owner}, please contact before unpausing.`)
 		}
 		if (data.is_blocked) {
 			if (data.blockage.acknowledger) {
-				msg += `Acknowledged by ${data.blockage.acknowledger}, please contact for more information.<br />`;
+				appendLine(`Acknowledged by ${data.blockage.acknowledger}, please contact for more information.`)
 			} else {
 				owner = data.blockage.owner
-				ownerMatch = owner?.match(/<!.*\|(.*)>/)
+				// a labelled Slack user group (<!subteam^ID|label>) or user (<@ID|label>)
+				ownerMatch = owner?.match(/<[!@][^|>]*\|([^>]+)>/)
 				if (ownerMatch) {
 					owner = `@${ownerMatch[1]}`
 				}
-				msg += `Blocked but not acknowledged. Possible owner: ${owner}<br />`;
+				appendLine(`Blocked but not acknowledged. Possible owner: ${owner}`)
 			}
 		}
 
 		if (data.is_paused || data.is_blocked) {
-			msg += `Will unpause and retry on: ${unpauseTime}.<br />`;
+			const retryDisabledReason = data.blockage && data.blockage.retryDisabledReason;
+			if (retryDisabledReason) {
+				appendLine(`Auto-retry disabled (${retryDisabledReason}). Hit Retry once the conflict is resolved.`)
+			}
+			else {
+				appendLine(`Will unpause and retry on: ${unpauseTime}.`)
+			}
 		}
 
-		if (msg) {
+		if (hasMsg) {
 			$('<div class="status-msg">')
 				.appendTo(topInternalDiv)
-				.html($('<p>').html(msg));
+				.append(msgP);
 		}
 	}
 	
@@ -1138,26 +1326,36 @@ function createPauseDivs(data, conflict) {
 
 	// Display pause data if applicable
 	if (data.is_paused) {
-		divs.push($('<div class="info-block pause">')
-			.append(
-				$('<p>').html(`<h6>Paused by ${data.manual_pause.owner}</h6><span class="pause-div-label">On:</span> ${new Date(data.manual_pause.startedAt).toString()}<br><span class="pause-div-label">Reason:</span> ${data.manual_pause.message}`)
-			)
-		)
+		// data.manual_pause.message is user-supplied via the pause-reason form;
+		// keep it as text. owner/startedAt are server-derived but treated the
+		// same for consistency.
+		const pauseP = $('<p>')
+			.append($('<h6>').text('Paused by ' + data.manual_pause.owner))
+			.append($('<span class="pause-div-label">').text('On:'))
+			.append(document.createTextNode(' ' + new Date(data.manual_pause.startedAt).toString()))
+			.append($('<br>'))
+			.append($('<span class="pause-div-label">').text('Reason:'))
+			.append(document.createTextNode(' ' + data.manual_pause.message))
+		divs.push($('<div class="info-block pause">').append(pauseP))
 	}
 
 	// Display deferral info if applicable
-	if (data.deferred_cl) {
+	if (data.deferred_visible) {
 		const cl = data.deferred_cl
-		divs.push($('<div class="info-block deferred">')
-			.append(
-				$('<p>').html(
-					`<h6>Deferred on CL ${makeClMenuButton(cl, data.swarmURL)}</h6>` +
-					`This bot is waiting for CL ${cl} to be evaluated by another bot ` +
-					`before proceeding.<br>If this persists, check whether CL ${cl} ` +
-					`has a syntax error.`
-				)
-			)
-		)
+		// `cl` is numeric (data.deferred_cl from server). makeClMenuButton
+		// still interpolates other server-config values (swarmURL, jobLink,
+		// fileHistoryLink) into href attributes without escaping; that's a
+		// defense-in-depth follow-up since those values come from P4 admin
+		// config rather than URL input — outside the H1 #3688730 threat model
+		// but worth a separate audit pass.
+		const deferP = $('<p>')
+			.append($('<h6>')
+				.append(document.createTextNode('Deferred on CL '))
+				.append($(makeClMenuButton(cl, data.swarmURL))))
+			.append(document.createTextNode(`This bot is waiting for CL ${cl} to be evaluated by another bot before proceeding.`))
+			.append($('<br>'))
+			.append(document.createTextNode(`If this persists, check whether CL ${cl} has a syntax error.`))
+		divs.push($('<div class="info-block deferred">').append(deferP))
 	}
 
 	// Display blockage data if applicable
@@ -1165,20 +1363,42 @@ function createPauseDivs(data, conflict) {
 		const changelist = conflict && conflict.cl ? conflict.cl :
 			data.blockage && data.blockage.change ? data.blockage.change :
 			'unknown'
-		
-		let info = conflict && conflict.kind ? `<span class="pause-div-label">Cause:</span> <strong>${conflict.kind.toLowerCase()}</strong>` :
-			data.blockage ? `<span class="pause-div-label">Blocked.</span> Type: ${data.blockage.type}<br /> Message: ${data.blockage.message}` :
-			`No info can be provided. Please contact Robomerge help.`
 
-		if (conflict && conflict.slackLinks) {
-			info += `<br>${conflict.slackLinks.map(link => `<a href="${link}" target="_blank">Slack Thread</a>`).join("<br>")}`
+		// Build the info fragment as a jQuery node so user/system-derived
+		// strings (blockage.message, conflict.kind, slackLinks) reach the DOM
+		// via text() — never the HTML parser.
+		const infoFrag = $('<span>')
+		if (conflict && conflict.kind) {
+			infoFrag.append($('<span class="pause-div-label">').text('Cause:'))
+				.append(document.createTextNode(' '))
+				.append($('<strong>').text(String(conflict.kind).toLowerCase()))
+		}
+		else if (data.blockage) {
+			infoFrag.append($('<span class="pause-div-label">').text('Blocked.'))
+				.append(document.createTextNode(` Type: ${data.blockage.type}`))
+				.append($('<br>'))
+				.append(document.createTextNode(` Message: ${data.blockage.message}`))
+		}
+		else {
+			infoFrag.append(document.createTextNode('No info can be provided. Please contact Robomerge help.'))
 		}
 
-		divs.push($('<div class="info-block conflict">')
-			.append(
-				$('<p>').html('<h6>Blocked on change ' + makeClMenuButton(changelist, data.swarmURL) + `</h6> ${info}`)
-			)
-		)
+		if (conflict && conflict.slackLinks) {
+			for (const link of conflict.slackLinks) {
+				infoFrag.append($('<br>'))
+				// .attr('href', link) blocks attribute breakout; safeHref blocks
+				// javascript:/data: URLs that .attr() would otherwise honor.
+				infoFrag.append($('<a target="_blank" rel="noopener noreferrer">').attr('href', safeHref(link)).text('Slack Thread'))
+			}
+		}
+
+		const blockedP = $('<p>')
+			.append($('<h6>')
+				.append(document.createTextNode('Blocked on change '))
+				.append($(makeClMenuButton(changelist, data.swarmURL))))
+			.append(document.createTextNode(' '))
+			.append(infoFrag)
+		divs.push($('<div class="info-block conflict">').append(blockedP))
 	}
 
 	return divs
@@ -1246,7 +1466,7 @@ function postRenderNameCell_Node(nameCell, nodeData, includeCollapseControls, co
 	}
 
 	// Append Pause Info
-	if (!nodeData.is_available || nodeData.deferred_cl) {
+	if (!nodeData.is_available || nodeData.deferred_visible) {
 		nameCell.append(createPauseDivs(nodeData, conflict))
 	}
 
@@ -1285,7 +1505,7 @@ function preRenderStatusCell_Node(nodeData) {
 		$('<div class="blockageinfo">')
 			.text('ENTIRELY BLOCKED')
 			.addClass('important-status')
-			.css('color', 'DARKRED')
+			.css('color', 'var(--rm-status-blocked)')
 			.appendTo(statusCell)
 	}
 
@@ -1299,15 +1519,15 @@ function preRenderStatusCell_Edge(nodeData, edgeData) {
 		$('<div class="blockageinfo">')
 			.text('BLOCKED')
 			.addClass('important-status')
-			.css('color', 'DARKRED')
+			.css('color', 'var(--rm-status-blocked)')
 			.appendTo(statusCell)
 	}
 	else if (!edgeData.is_paused) {
 		// If we're not paused, but the node is paused or blocked, display a message informing users
 		// that we'll not be receiving any work.
-		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_cl) {
-			const nodeLabel = nodeData.is_paused ? 'PAUSED' : (nodeData.deferred_cl && !nodeData.is_blocked) ? 'DEFERRED' : 'BLOCKED'
-			const nodeColor = (nodeData.deferred_cl && !nodeData.is_blocked && !nodeData.is_paused) ? 'LIGHTBLUE' : 'ORANGE'
+		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_visible) {
+			const nodeLabel = nodeData.is_paused ? 'PAUSED' : (nodeData.deferred_visible && !nodeData.is_blocked) ? 'DEFERRED' : 'BLOCKED'
+			const nodeColor = (nodeData.deferred_visible && !nodeData.is_blocked && !nodeData.is_paused) ? 'var(--rm-status-deferred)' : 'var(--rm-status-retrying)'
 			$('<div>')
 				.text('NODE ' + nodeLabel)
 				.addClass('important-status')
@@ -1339,13 +1559,14 @@ function renderStatusCell_Common(statusCell, data) {
 		let pauseInfo = $('<div>')
 			.text('PAUSED')
 			.addClass('important-status')
-			.css('color', 'ORANGE')
+			.css('color', 'var(--rm-status-retrying)')
 			.prependTo(statusCell)
 
-		let [pausedDurationStr, pausedDurationColor] = printDurationInfo('Paused', 
+		let [pausedDurationStr, pausedDurationColor] = printDurationInfo('Paused',
 			Date.now() - new Date(data.manual_pause.startedAt).getTime())
 		$('<div class="pause-details">')
-			.html(`${pausedDurationStr} by <strong>${data.manual_pause.owner}</strong>`)
+			.append(document.createTextNode(pausedDurationStr + ' by '))
+			.append($('<strong>').text(data.manual_pause.owner))
 			.css('color', pausedDurationColor)
 			.insertAfter(pauseInfo)
 	}
@@ -1358,14 +1579,20 @@ function renderStatusCell_Common(statusCell, data) {
 			let [ackDurationStr, ackDurationColor] = printDurationInfo("Acknowledged", Date.now() - acknowledgedSince.getTime())
 			$('<div class="blockage-details">')
 									.css('color', ackDurationColor)
-									.html(`${ackDurationStr} by <strong>${data.blockage.acknowledger}</strong>`)
+									.append(document.createTextNode(ackDurationStr + ' by '))
+									.append($('<strong>').text(data.blockage.acknowledger))
 									.insertAfter(blockageinfoDiv)
 		}
 		// Determine who is responsible for resolving this.
 		else {
 			let blockedSince = new Date(data.blockage.startedAt)
 			let [blockedDurationStr, blockedDurationColor] = printDurationInfo("Blocked", Date.now() - blockedSince.getTime())
-			const pauseCulprit = data.blockage.owner || data.blockage.author || "unknown culprit";
+			let pauseCulprit = data.blockage.owner || data.blockage.author || "unknown culprit";
+			// a labelled Slack user group (<!subteam^ID|label>) or user (<@ID|label>)
+			const slackLabelMatch = pauseCulprit.match(/<[!@][^|>]*\|([^>]+)>/)
+			if (slackLabelMatch) {
+				pauseCulprit = '@' + slackLabelMatch[1]
+			}
 
 			const blockageDetailsDiv = $('<div class="blockage-details">').insertAfter(blockageinfoDiv)
 
@@ -1375,20 +1602,21 @@ function renderStatusCell_Common(statusCell, data) {
 				.appendTo(blockageDetailsDiv)
 
 			$('<div>')
-				.html(`Resolver: <strong>${pauseCulprit} (unacknowledged)</strong>`)
+				.append(document.createTextNode('Resolver: '))
+				.append($('<strong>').text(pauseCulprit + ' (unacknowledged)'))
 				.appendTo(blockageDetailsDiv)
 		}
 	}
 
-	let text = null, color = 'GREEN'
+	let text = null, color = 'var(--rm-status-running)'
 	// If the node is currently processing (active) display as such
-	if (data.deferred_cl) {
+	if (data.deferred_visible) {
 		text = 'DEFERRED'
-		color = 'LIGHTBLUE'
+		color = 'var(--rm-status-deferred)'
 	}
 	else if (data.retry_cl) {
 		text = 'RETRYING'
-		color = 'ORANGE'
+		color = 'var(--rm-status-retrying)'
 	}
 	else if (data.is_active) {
 		text = 'ACTIVE'
@@ -1454,18 +1682,19 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 		specificActionButton = createActionButton(
 			`Unpause`,
 			function() {
-				let unpauseConfirmation = confirm(`Are you sure you want to unpause ${dataDisplayName}?`)
-				if (unpauseConfirmation) {
-					operationFunction(...operationArgs, '/unpause', function(success) {
-						if (success) {
-							displaySuccessfulMessage(`Unpaused ${dataDisplayName}.`)
-						} else {
-							displayErrorMessage(`Error unpausing ${dataFullName}, please check logs.`)
-							$('#helpButton').trigger('click')
-						}
-						updateBranchList(botname)
-					})
-				}
+				confirmAsync(`Unpause ${dataDisplayName}?`, {okLabel: 'Unpause'}).then(confirmed => {
+					if (confirmed) {
+						operationFunction(...operationArgs, '/unpause', function(success) {
+							if (success) {
+								displaySuccessfulMessage(`Unpaused ${dataDisplayName}.`)
+							} else {
+								displayErrorMessage(`Error unpausing ${dataFullName}, please check logs.`)
+								$('#helpButton').trigger('click')
+							}
+							updateBranchList(botname)
+						})
+					}
+				})
 			},
 			`Resume Robomerge monitoring of ${dataDisplayName}`
 		)
@@ -1531,6 +1760,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 
 	// collect actions that should be added to a drop-down, if any
 	const dropdownEntries = []
+	let submitShelfOption = null
 	if (data.is_blocked) {
 		// If this object has a conflict, report it
 		if (conflict) {
@@ -1569,10 +1799,47 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 				window.location.href = unlockFilesRequest;
 			}, `Unlock files blocking ${conflict.cl} in ${conflict.target}`);
 			
-			// Can only create shelves for merge conflicts and commit failures
-			if (conflict.kind !== 'Merge conflict' &&
-				conflict.kind !== 'Commit failure' &&
-				conflict.kind !== 'Transfer error') {
+			const ops = conflict.ops || {}
+
+			// Approve & Submit: only for a blocking-approval conflict. Shown first since
+			// it is the primary resolution for that kind.
+			if (ops.approve) {
+				const approveRequest = '/op/approve?' + queryParams + location.hash
+				const approveOption = createActionOption('Approve & Submit ' + conflict.cl + toTargetText, function() {
+					window.location.href = approveRequest;
+				}, `Approve ${conflict.cl} and submit it to ${conflict.target}`)
+				dropdownEntries.push(approveOption)
+			}
+
+			// Submit Shelf: submit someone's shelf that resolves this merge conflict, credited to the
+			// author. Queued like a reconsider; a failure is DM'd to the requester. Listed last before the divider.
+			if (ops.submitShelf) {
+				submitShelfOption = createActionOption('Submit Shelf resolving ' + conflict.cl + toTargetText, function() {
+					promptForAsync({ shelfCl: { prompt: 'Shelf CL' } },
+						`Submits your shelf resolving the conflicts in CL ${conflict.cl} into ${conflict.target}. Submitted as the original author, with you recorded as #ROBOMERGE-OWNER.`,
+						'', 'Submit Shelf', `Submit a shelf resolving ${conflict.cl}`
+					).then(data => {
+						if (!data) {
+							return
+						}
+						const shelfCl = data.shelfCl.trim()
+						if (!/^\d+$/.test(shelfCl)) {
+							displayErrorMessage(`"${shelfCl}" is not a changelist number. Enter the CL of your shelf.`)
+							return
+						}
+						nodeAPIOp(botname, branchNameForAPI, '/submit_shelf?' + toQuery({ cl: conflict.cl, target: conflict.target, shelfCl }),
+							function() {
+								displaySuccessfulMessage(`Shelf ${shelfCl} is queued to submit ${conflict.cl} to ${conflict.target}. You'll get a DM if it fails.`)
+							})
+					}).catch(err => {
+						if (err) {
+							console.error('Error in submit shelf prompt:', err)
+						}
+					})
+				}, `Submit a shelf that resolves ${conflict.cl} to ${conflict.target}, credited to its author`)
+			}
+
+			if (!ops.shelf) {
 				shelfOption.addClass("disabled")
 				shelfOption.off('click')
 				// Bootstrap magic converts 'title' to 'data-original-title'
@@ -1581,8 +1848,28 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 
 			dropdownEntries.push(shelfOption)
 
+			// Shelve & Skip: only when skip is allowed on the target edge. data is the edge
+			// (edge row) or the node (has .edges); undefined disallowSkip means allowed.
+			const targetEdgeData = data.edges
+				? (conflict.target ? data.edges[conflict.target.toUpperCase()] : null)
+				: data
+			const skipAllowed = !!(targetEdgeData && !targetEdgeData.disallowSkip)
+			// Offer wherever a shelf can be created (ops.shelf, same as Create Shelf) and skip is allowed.
+			if (ops.shelf && skipAllowed) {
+				let shelveAndSkipRequest = '/op/createshelf?' + queryParams + '&' + toQuery({ skipAfterShelf: 'true' })
+				if (conflict.targetStream) {
+					shelveAndSkipRequest += '&' + toQuery({ targetStream: conflict.targetStream })
+				}
+				shelveAndSkipRequest += location.hash
+
+				const shelveAndSkipOption = createActionOption('Shelve on ' + conflict.target + ' and Skip ' + conflict.cl, function() {
+					window.location.href = shelveAndSkipRequest;
+				}, `Create a shelf for ${conflict.cl} in a specified P4 workspace, then skip the merge to ${conflict.target} once the shelf is created successfully`)
+				dropdownEntries.push(shelveAndSkipOption)
+			}
+
 			// Can only perform stomps for merge conflicts
-			if (conflict.kind === 'Merge conflict') {
+			if (ops.stomp) {
 				dropdownEntries.push(stompOption)
 			}
 			else {
@@ -1591,7 +1878,7 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 				stompOption.attr('data-original-title', `Stomp not available for ${conflict.kind.toLowerCase()}.`)
 			}
 
-			if (conflict.kind === 'Exclusive check-out') {
+			if (ops.unlock) {
 				dropdownEntries.push(unlockOption)
 			}
 			else {
@@ -1616,7 +1903,11 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 			})
 		},  `Resume Robomerge monitoring of ${dataDisplayName} and retry ${data.blockage.change}`)
 		dropdownEntries.push(retryOption)
-		
+
+		if (submitShelfOption) {
+			dropdownEntries.push(submitShelfOption)
+		}
+
 		dropdownEntries.push('<div class="dropdown-divider">')
 	}
 
@@ -1799,7 +2090,7 @@ function renderActionsCell_Edge(actionCell, nodeData, edgeData, conflict=null) {
 }
 
 // Helper function to create last change cell
-function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null) {
+function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operationFunction, operationArgs, catchupText=null, edgename=null, catchupTooltip=null, allowCreateTempGate=false, serverId='') {
 	const lastChangeCell = $('<div>').addClass('lastchangecell')
 
 	$(makeClMenuButton(lastCl, swarmURL, {
@@ -1807,11 +2098,17 @@ function renderLastChangeCell_Common(botname, nodename, lastCl, swarmURL, operat
 		nodename: nodename,
 		edgename: edgename,
 		allowSetLastCL: true,
+		allowCreateTempGate: allowCreateTempGate,
 		operationFunction: operationFunction,
-		operationArgs: operationArgs
+		operationArgs: operationArgs,
+		serverId: serverId
 	})).appendTo(lastChangeCell)
 	if (catchupText) {
-		lastChangeCell.append($('<div>').addClass('catchup').text(catchupText))
+		const catchupDiv = $('<div>').addClass('catchup').text(catchupText)
+		if (catchupTooltip) {
+			catchupDiv.attr('title', catchupTooltip)
+		}
+		lastChangeCell.append(catchupDiv)
 	}
 
 	return lastChangeCell
@@ -1840,6 +2137,12 @@ function prettyDate(date) {
 }
 
 function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operationFunction, operationArgs) {
+	// Up to two gate chips: the configured (green CIS) gate and the temporary (yellow)
+	// gate. Collected with their CLs so they can be ordered by value -- the gate
+	// currently holding the change (lower CL) renders above the one further out.
+	const chips = []
+
+	// Green chip: the configured (branchmap/CIS) gate. Keeps its CIS link and set-gate menu.
 	if (edgeData.lastGoodCL) {
 		let tooltip = edgeData.lastGoodCLJobLink ? 'CL approved by CIS' : 'Paused at CL'
 		if (edgeData.lastGoodCLDate) {
@@ -1852,9 +2155,10 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 		// Determine if gate is settable (only if lastGoodCLPath is a string, not a number)
 		const isGateSettable = typeof edgeData.lastGoodCLPath === 'string'
 
-		// Build file history link if lastGoodCLPath is a string (file path)
+		// Build file history link if lastGoodCLPath is a string (file path).
+		// Needs a Swarm URL to link to; skipped on servers without Swarm.
 		let fileHistoryLink = ''
-		if (typeof edgeData.lastGoodCLPath === 'string') {
+		if (typeof edgeData.lastGoodCLPath === 'string' && edgeData.swarmURL) {
 			// Remove leading '//' from depot path for Swarm URL, same as makeSwarmFileLink
 			const pathForSwarm = edgeData.lastGoodCLPath.startsWith('//')
 				? edgeData.lastGoodCLPath.slice(2)
@@ -1862,11 +2166,10 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 			fileHistoryLink = `${edgeData.swarmURL}/files/${encodeURI(pathForSwarm)}#commits`
 		}
 
-		// Use CL menu button with custom styling to maintain green gate appearance
-		$(makeClMenuButton(edgeData.lastGoodCL, edgeData.swarmURL, {
+		chips.push({ cl: edgeData.lastGoodCL, html: makeClMenuButton(edgeData.lastGoodCL, edgeData.swarmURL, {
 			botname: botname,
 			nodename: edgeData.display_name,
-			edgename: edgeData.displayName,
+			edgename: edgeData.display_name,
 			allowSetGateCL: isGateSettable && !edgeData.lastGoodCLJobLink,
 			operationFunction: operationFunction,
 			operationArgs: operationArgs,
@@ -1874,8 +2177,40 @@ function postRenderLastChangeCell_Edge(botname, lastChangeCell, edgeData, operat
 			prefix: '\u{2713} ',
 			tooltip: tooltip,
 			jobLink: edgeData.lastGoodCLJobLink || '',
-			fileHistoryLink: fileHistoryLink
-		})).appendTo(lastChangeCell)
+			fileHistoryLink: fileHistoryLink,
+			serverId: edgeData.serverID
+		}) })
+	}
+
+	// Yellow chip: the temporary gate, rendered alongside the configured gate.
+	if (edgeData.temporaryGateCL) {
+		let tooltip = 'Temporary gate'
+		if (edgeData.temporaryGateDate) {
+			tooltip += ` set at ${prettyDate(new Date(edgeData.temporaryGateDate))}`
+		}
+		if (edgeData.temporaryGateReason) {
+			tooltip += `\n${edgeData.temporaryGateReason}`
+		}
+		chips.push({ cl: edgeData.temporaryGateCL, html: makeClMenuButton(edgeData.temporaryGateCL, edgeData.swarmURL, {
+			botname: botname,
+			nodename: edgeData.display_name,
+			edgename: edgeData.display_name,
+			allowMoveTempGate: true,
+			allowRemoveTempGate: true,
+			operationFunction: operationFunction,
+			operationArgs: operationArgs,
+			customClass: 'temp-gate-cl',
+			prefix: '\u{2691} ',
+			tooltip: tooltip,
+			tempReason: edgeData.temporaryGateReason || '',
+			serverId: edgeData.serverID
+		}) })
+	}
+
+	// Lower CL (the gate actually holding the change) on top.
+	chips.sort((a, b) => a.cl - b.cl)
+	for (const chip of chips) {
+		$(chip.html).appendTo(lastChangeCell)
 	}
 }
 
@@ -1924,8 +2259,12 @@ function drawCanvas(edgeTableRow) {
 	context.clearRect(0, 0, canvasWidth, canvasHeight);
 	context.fillStyle = $(edgeTableRow).find('.erow').css('background-color')
 	context.fillRect(0, 0, canvasWidth, canvasHeight)
-  
-	// Configure line here
+
+	// Configure line here. Stroke color comes from the active theme so the
+	// guidelines stay readable in both light and dark mode.
+	const canvasStroke = getComputedStyle(document.documentElement)
+		.getPropertyValue('--rm-canvas-stroke').trim() || '#000';
+	context.strokeStyle = canvasStroke;
 	context.lineWidth = 2;
 	context.lineJoin = "miter";
 	context.shadowBlur = 1;
@@ -1935,9 +2274,22 @@ function drawCanvas(edgeTableRow) {
 	let previousY = 0;
 	const edgeRows = $(edgeTableRow).find(".erow");
 	edgeRows.each(function(_eRowIndex, edgeRow) {
-	  const edgeRowHeight = $(edgeRow).outerHeight(true);
-	  const edgeRowPos = $(edgeRow).position();
-	  const targetY = edgeRowPos.top + edgeRowHeight / 2;
+	  // Aim the arrow tip at the vertical center of the edge name itself.
+	  // Falling back to the row center misaligns whenever the row is taller
+	  // than the name alone (e.g. when the namecell also has a status message,
+	  // rootpath, or pause/conflict info-block beneath the name).
+	  const $name = $(edgeRow).find('.namecell .element-name').first();
+	  let targetY;
+	  if ($name.length > 0 && $name[0].offsetHeight > 0) {
+		const $offsetParent = $(canvas[0]).offsetParent();
+		const nameOffset = $name.offset();
+		const parentOffset = $offsetParent.offset();
+		targetY = nameOffset.top - parentOffset.top + $name.outerHeight() / 2;
+	  } else {
+		const edgeRowHeight = $(edgeRow).outerHeight(true);
+		const edgeRowPos = $(edgeRow).position();
+		targetY = edgeRowPos.top + edgeRowHeight / 2;
+	  }
   
 	  // Move to the center of the div on the X access, and start where we last left off
 	  context.moveTo(canvasWidth / 2, previousY);
@@ -1972,6 +2324,12 @@ function drawAllCanvases(graphTable) {
 		drawCanvas(edgeTableRow);
 	})
 }
+
+// Redraw the connector canvases as soon as the theme flips so the stroke
+// color updates without waiting for the next auto-refresh.
+document.addEventListener('rm-theme-change', function () {
+	drawAllCanvases();
+});
 
 /******************************
  * END BRANCH TABLE FUNCTIONS *
@@ -2090,12 +2448,31 @@ $(document).on('click', '.cl-menu-button .dropdown-item[data-action="track-chang
 	e.preventDefault();
 	const button = $(this).closest('.btn-group').find('button');
 	const cl = button.data('cl');
+	const serverId = button.data('server-id');
 
-	// Track changes page URL
-	let trackUrl = `/trackchange/${cl}`;
+	// Track changes page URL. Route to the server-specific handler for
+	// cross-server changes so the trace runs on the right P4 server.
+	let trackUrl = serverId
+		? `/trackchange/${encodeURIComponent(serverId)}/${cl}`
+		: `/trackchange/${cl}`;
 
 	// Open in new tab
 	window.open(trackUrl, '_blank');
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="backout-cl"]', function(e) {
+	e.preventDefault();
+	const button = $(this).closest('.btn-group').find('button');
+	const cl = button.data('cl');
+	const serverId = button.data('server-id');
+
+	let backoutUrl = `/backout/${cl}`;
+	if (serverId) {
+		backoutUrl += `?serverId=${encodeURIComponent(serverId)}`;
+	}
+
+	// Open the confirmation page in a new tab
+	window.open(backoutUrl, '_blank');
 });
 
 $(document).on('click', '.cl-menu-button .dropdown-item[data-action="set-last-cl"]', function(e) {
@@ -2178,5 +2555,88 @@ $(document).on('click', '.cl-menu-button .dropdown-item[data-action="set-gate-cl
 		if (err) {
 			console.error('Error in set gate CL prompt:', err);
 		}
+	});
+});
+
+// Create or move a temporary gate. Both prompt for a CL and call /set_temp_gate.
+function promptForTempGateCl(button, actionVerb) {
+	const cl = button.data('cl');
+	const botname = button.data('botname');
+	const edgename = button.data('edgename');
+	const opId = button.data('operation-id');
+	const currentReason = button.data('temp-reason') || '';
+
+	if (!window.clMenuOperations || !window.clMenuOperations[opId]) {
+		displayErrorMessage('Temporary gate operation not available');
+		return;
+	}
+
+	const { operationFunction, operationArgs } = window.clMenuOperations[opId];
+
+	promptForAsync({
+		cl: {prompt: 'CL', default: cl},
+		reason: {prompt: 'Reason', default: currentReason, optional: true}
+	}, undefined, '', 'OK', `${actionVerb === 'created' ? 'Add' : 'Set'} Temporary Gate`).then(data => {
+		if (data) {
+			data.reason = data.reason || "temporary gate set through Robomerge homepage";
+
+			operationFunction(...operationArgs, "/set_temp_gate?" + toQuery(data), function(success) {
+				if (success) {
+					updateBranchList(botname);
+					const verb = actionVerb === 'created' ? 'created' : 'set';
+					displaySuccessfulMessage(`Successfully ${verb} temporary gate for ${edgename} at changelist ${data.cl}`);
+				} else {
+					displayErrorMessage(`Error setting temporary gate for ${edgename} to changelist ${data.cl}, please check logs.`);
+					$('#helpButton').trigger('click');
+				}
+			});
+		}
+	}).catch(err => {
+		if (err) {
+			console.error('Error in temporary gate prompt:', err);
+		}
+	});
+}
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="create-temp-gate"]', function(e) {
+	e.preventDefault();
+	promptForTempGateCl($(this).closest('.btn-group').find('button'), 'created');
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="move-temp-gate"]', function(e) {
+	e.preventDefault();
+	promptForTempGateCl($(this).closest('.btn-group').find('button'), 'moved');
+});
+
+$(document).on('click', '.cl-menu-button .dropdown-item[data-action="remove-temp-gate"]', function(e) {
+	e.preventDefault();
+	const button = $(this).closest('.btn-group').find('button');
+	const botname = button.data('botname');
+	const edgename = button.data('edgename');
+	const opId = button.data('operation-id');
+
+	if (!window.clMenuOperations || !window.clMenuOperations[opId]) {
+		displayErrorMessage('Temporary gate operation not available');
+		return;
+	}
+
+	confirmAsync(`Remove the temporary gate for ${edgename}?`,
+		{okLabel: 'Remove', okClass: 'btn-danger'}).then(confirmed => {
+		if (!confirmed) {
+			return;
+		}
+
+		const { operationFunction, operationArgs } = window.clMenuOperations[opId];
+		const data = {reason: "temporary gate removed through Robomerge homepage"};
+
+		operationFunction(...operationArgs, "/remove_temp_gate?" + toQuery(data), function(success) {
+			if (success) {
+				updateBranchList(botname);
+				displaySuccessfulMessage(`Removed temporary gate for ${edgename}.`);
+			} else {
+				displayErrorMessage(`Error removing temporary gate for ${edgename}, please check logs.`);
+				$('#helpButton').trigger('click');
+			}
+		});
 	});
 });

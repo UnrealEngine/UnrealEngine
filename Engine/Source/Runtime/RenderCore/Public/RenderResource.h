@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RenderResource.h: Render resource definitions.
@@ -25,9 +26,9 @@ enum class ERenderResourceState : uint8
 
 enum class ERayTracingMode : uint8
 {
-	Disabled,	
+	Disabled,
 	Enabled,
-	Dynamic
+	Dynamic UE_DEPRECATED(5.9, "Ray Tracing on-demand is always supported so ERayTracingMode::Dynamic is effectively the same as ERayTracingMode::Enabled")
 };
 
 /**
@@ -43,6 +44,10 @@ public:
 	{
 		Pre,
 		Default,
+		// UE 5.9: initialized after 'Pre' and before 'Default' (the lists are walked in that order), for
+		// resources that both depend on and are depended on. Appended so Pre and Default keep 5.8's values; used only with late
+		// shader registration (UnrealConsole), so the list is empty otherwise.
+		PreDefault,
 		MAX
 	};
 

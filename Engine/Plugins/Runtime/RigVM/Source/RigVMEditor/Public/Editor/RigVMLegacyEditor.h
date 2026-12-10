@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -105,6 +106,7 @@ protected:
 	virtual void EditGlobalOptions_Clicked() override { FBlueprintEditor::EditGlobalOptions_Clicked(); }
 	virtual bool IsDetailsPanelEditingClassDefaults() const override { return FBlueprintEditor::IsDetailsPanelEditingClassDefaults(); }
 	virtual bool IsDetailsPanelEditingGlobalOptions() const override { return FBlueprintEditor::IsDetailsPanelEditingGlobalOptions(); }
+	virtual bool HasClassDefaults() const override { return true; }
 	virtual void TryInvokingDetailsTab(bool bFlash) override { FBlueprintEditor::TryInvokingDetailsTab(bFlash); }
 	virtual FName GetGraphExplorerWidgetID() override { return FBlueprintEditorTabs::MyBlueprintID; }
 	virtual void RefreshInspector() override { FBlueprintEditor::RefreshInspector(); }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -223,6 +224,8 @@ APPLICATIONCORE_API
 
 @property (assign) float ScreenScale;	// UIScreen.scale
 @property (assign) float NativeScale;	// UIWindow.screen.nativeScale
+@property (assign) CGSize ScreenNativeSize;	// UIScreen.nativeBounds.size
+@property (assign) int ScreenMaxRefreshRate;	// UIScreen.maximumFramesPerSecond
 @property (assign) float MobileContentScaleFactor;
 @property (assign) int RequestedResX;
 @property (assign) int RequestedResY;
@@ -241,6 +244,13 @@ APPLICATIONCORE_API
 +(bool)WaitAndRunOnGameThread:(TUniqueFunction<void()>)Function;
 #endif
 -(void)NoUrlCommandLine;
+
+/**
+ * Copies the scale, native scale, native size and maximum refresh rate of GetScreen into ScreenScale, NativeScale,
+ * ScreenNativeSize and ScreenMaxRefreshRate. Main thread only; runs when the delegate and the window are created, from
+ * MainThreadInit and whenever the scene moves to another screen, so no other thread has to read UIScreen.
+ */
+-(void)CacheScreenProperties;
 
 -(void)LoadScreenResolutionModifiers;
 
@@ -264,6 +274,36 @@ APPLICATIONCORE_API
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
   +(void)UpdateSupportedInterfaceOrientations;
+#endif
+
+#if !PLATFORM_VISIONOS
+  /**
+   * The screen hosting the game window, which follows the window scene between screens; the main screen until the window
+   * exists. Main thread only: the other threads read the copies kept by CacheScreenProperties.
+   */
+  +(UIScreen*)GetScreen;
+#endif
+
+/** Whether the bundle declares UERequiresFullScreen, which UBT writes as the inverse of bEnableSplitView in IOSRuntimeSettings */
++(bool)SceneRequiresFullScreen;
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+  /**
+   * Brings the engine in line with the window scene's interface orientation, view size and screen. Safe to call from any
+   * UIKit callback on the main thread; does nothing until the platform has initialised. Returns true when a resize was
+   * queued to the game thread.
+   */
+  -(bool)SyncToSceneGeometry;
+
+  /** Asks the system to keep the scene at the size of its screen when SceneRequiresFullScreen is true */
+  -(void)ApplyFullScreenSizeRestrictions;
+
+  /**
+   * Whether the view controller should ask UIKit to hold the scene's current interface orientation: SceneRequiresFullScreen
+   * is true, every allowed orientation shares one aspect (landscape only or portrait only) and the scene is in one of them.
+   * Resizable scenes can otherwise be rotated outside the supported set (iPhone Duo inner panel).
+   */
+  -(bool)ShouldLockInterfaceOrientation;
 #endif
 
 -(bool)IsUpdateAvailable;
@@ -313,9 +353,8 @@ APPLICATIONCORE_API
 
 - (void)ForceExit;
 
-// Shared lifecycle handlers. UIApplicationDelegate (legacy) and UIWindowSceneDelegate (TN3187)
-// both forward into these so the engine sees identical Suspend/Resume/Foreground/Background flow
-// regardless of which lifecycle is selected at compile time.
+// Lifecycle handlers that IOSSceneDelegate forwards its UIWindowSceneDelegate callbacks into (TN3187).
+// An embedding host app that provides its own scene delegate must forward into these as well.
 - (void)handleWillResignActive;
 - (void)handleDidEnterBackground;
 - (void)handleWillEnterForeground;

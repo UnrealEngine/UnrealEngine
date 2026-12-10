@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RendererUtils.h"
 #include "RendererPrivateUtils.h"
@@ -250,10 +251,22 @@ namespace Substrate
 
 namespace Nanite
 {
+	TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetPublicRayTracingUniformBuffer(FRDGBuilder& GraphBuilder)
+	{
+#if RHI_RAYTRACING
+		return Nanite::GetRayTracingUniformBuffer(GraphBuilder);
+#else
+		return nullptr;
+#endif
+	}
+
 	TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetPublicGlobalRayTracingUniformBuffer()
 	{
 #if RHI_RAYTRACING
-		return Nanite::GRayTracingManager.GetUniformBuffer();
+		// Can't tell which scene render the caller belongs to, so this is whichever uniform buffer a scene renderer created last.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Nanite::GRayTracingManager.GetLastUniformBuffer();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #else
 		return nullptr;
 #endif
@@ -348,7 +361,8 @@ void AddClearIndirectDispatchArgsPass(FRDGBuilder& GraphBuilder, ERHIFeatureLeve
 	PassParameters->DimClearValue = DimClearValue; 
 	PassParameters->OutIndirectArgsBuffer = GraphBuilder.CreateUAV(IndirectArgsRDG);
 
-	auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FClearIndirectDispatchArgsCS>();
+	// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto ComputeShader = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel])->GetShader<FClearIndirectDispatchArgsCS>();
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

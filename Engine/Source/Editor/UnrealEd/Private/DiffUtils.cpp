@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DiffUtils.h"
 
@@ -8,11 +9,11 @@
 #include "EditorCategoryUtils.h"
 #include "IAssetTools.h"
 #include "Engine/Blueprint.h"
-#include "Engine/Level.h"
 #include "IAssetTypeActions.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlRevision.h"
+#include "SourceControlHelpers.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathSSE.h"
 #include "Misc/Attribute.h"
@@ -416,6 +417,19 @@ FResolvedProperty FPropertySoftPath::Resolve(const UStruct* Struct, const void* 
 				FScriptMapHelper MapHelper(MapProperty, Property->ContainerPtrToValuePtr<UObject*>(CurrentBlock));
 				NextProperty = MapHelper.GetValueProperty();
 				NextBlock = MapHelper.FindNthPairPtr(PropertyIndex);
+			}
+			else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
+			{
+				const UObject* NextObject = ObjectProperty->GetObjectPropertyValue_InContainer(CurrentBlock, PropertyIndex);
+				NextBlock = NextObject;
+				NextClass = NextObject ? NextObject->GetClass() : nullptr;
+				continue;
+			}
+			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			{
+				NextBlock = StructProperty->ContainerPtrToValuePtr<void>(CurrentBlock, PropertyIndex);
+				NextClass = StructProperty->Struct;
+				continue;
 			}
 		}
 		
@@ -1269,35 +1283,12 @@ TArray<FPropertyPath> DiffUtils::ResolveAll(const UObject* Object, const TArray<
 
 UPackage* DiffUtils::LoadPackageForDiff(const FPackagePath& InTempPackagePath, const FPackagePath& InOriginalPackagePath)
 {
-	// if this is a local asset, load it normally
-	if (!FPackageName::IsTempPackage(InTempPackagePath.GetPackageName()))
-	{
-		return LoadPackage(nullptr, *InTempPackagePath.GetPackageName(), LOAD_None);
-	}
-	
-	// set up instancing context
-	FLinkerInstancingContext Context;
-	if (!InOriginalPackagePath.GetLocalFullPath().IsEmpty())
-	{
-		Context.AddTag(ULevel::DontLoadExternalObjectsTag);
-		Context.AddPackageMapping(InOriginalPackagePath.GetPackageFName(), InTempPackagePath.GetPackageFName());
-	}
-	
-	return LoadPackage(nullptr, *InTempPackagePath.GetPackageName(),
-		LOAD_ForDiff | LOAD_DisableCompileOnLoad | LOAD_DisableEngineVersionChecks, nullptr, &Context);
+	return USourceControlHelpers::LoadPackageForDiff(InTempPackagePath, InOriginalPackagePath);
 }
 
 UPackage* DiffUtils::LoadPackageForDiff(TSharedPtr<ISourceControlRevision> Revision)
 {
-	FString TempFileName;
-	if(Revision->Get(TempFileName))
-	{
-		// Try and load that package
-		const FPackagePath TempPackagePath = FPackagePath::FromLocalPath(TempFileName);
-		const FPackagePath OriginalPackagePath = FPackagePath::FromLocalPath(Revision->GetFilename());
-		return LoadPackageForDiff(TempPackagePath, OriginalPackagePath);
-	}
-	return nullptr;
+	return USourceControlHelpers::LoadPackageForDiff(Revision);
 }
 
 TSharedPtr<FBlueprintDifferenceTreeEntry> FBlueprintDifferenceTreeEntry::NoDifferencesEntry()

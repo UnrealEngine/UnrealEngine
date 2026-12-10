@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -106,6 +107,8 @@ enum class EAttributeEditorToolActions
 	AddWeightMapLayer,
 	AddPolyGroupLayer,
 	DeleteAttribute,
+	RenameAttribute,
+	DuplicateAttribute,
 	ClearAttribute,
 	CopyAttributeFromTo,
 
@@ -290,11 +293,29 @@ public:
 	UPROPERTY()
 	TArray<FString> AttributeNamesList;
 
+	/** Name of the Attribute created by Rename Selected or Duplicate Selected */
+	UPROPERTY(EditAnywhere, Category = ModifyAttribute, meta = (NoResetToDefault))
+	FString DestinationName;
+
 	/** Remove the selected Attribute Name from the mesh */
 	UFUNCTION(CallInEditor, Category = ModifyAttribute, meta = (DisplayPriority = 1))
 	void DeleteSelected()
 	{
 		PostAction(EAttributeEditorToolActions::DeleteAttribute);
+	}
+
+	/** Rename the selected Attribute to the Destination Name */
+	UFUNCTION(CallInEditor, Category = ModifyAttribute, meta = (DisplayPriority = 3))
+	void RenameSelected()
+	{
+		PostAction(EAttributeEditorToolActions::RenameAttribute);
+	}
+
+	/** Create a copy of the selected Attribute, with the same values, named the Destination Name */
+	UFUNCTION(CallInEditor, Category = ModifyAttribute, meta = (DisplayPriority = 4))
+	void DuplicateSelected()
+	{
+		PostAction(EAttributeEditorToolActions::DuplicateAttribute);
 	}
 
 	//UFUNCTION(CallInEditor, Category = ModifyAttribute, meta = (DisplayPriority = 2))
@@ -401,11 +422,22 @@ protected:
 	UE_API void AddNewWeightMap();
 	UE_API void AddNewGroupsLayer();
 	UE_API void DeleteAttribute();
+	UE_API void RenameAttribute();
+	UE_API void DuplicateAttribute();
 	UE_API void ClearAttribute();
 	UE_API void SetLightmapUVsEnabled(bool bEnabled);
 	UE_API void ResetLightmapUVsChannels();
 
 	UE_API void AddNewAttribute(EAttributeEditorElementType ElemType, EAttributeEditorAttribType AttribType, FName AttributeName);
+
+	enum class EAttributeCopyMode : uint8
+	{
+		KeepSource,
+		RemoveSource
+	};
+
+	/** Copies the selected attribute to ModifyAttributeProps->DestinationName */
+	UE_API void CopySelectedAttribute(EAttributeCopyMode CopyMode);
 
 	friend class FAttributeEditor_AttributeListsChange;
 	UE_API void EmitAttributesChange();

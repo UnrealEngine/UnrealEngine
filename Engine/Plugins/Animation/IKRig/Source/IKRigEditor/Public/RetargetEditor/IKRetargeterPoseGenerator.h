@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -54,7 +55,12 @@ struct FRetargetAutoPoseGenerator
 
 	// adjust the vertical height of the pelvis to place the character back on the ground
 	// if BoneToPutOnGround is not specified (NAME_None), then will find the lowest bone and use that
+	// if the skeleton has no bone with that name, the pose is left alone and a script error is raised
 	void SnapToGround(const FName BoneToPutOnGround, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	// true if the retargeter can be initialized with its source and target meshes and at least one bone on SourceOrTarget (other than the pelvis)
+	// is in a mapped retarget chain, which aligning bones needs. Otherwise OutReason says why not.
+	bool CanAlignBones(const ERetargetSourceOrTarget SourceOrTarget, FString& OutReason) const;
 
 private:
 	

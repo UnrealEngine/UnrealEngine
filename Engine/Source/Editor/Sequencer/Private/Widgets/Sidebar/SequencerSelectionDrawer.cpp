@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SequencerSelectionDrawer.h"
 #include "Channels/MovieSceneChannelEditorData.h"
@@ -511,12 +512,14 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<UE::Sequen
 
 void FSequencerSelectionDrawer::BuildMarkedFrameDetails(const TSharedRef<UE::Sequencer::FSequencerSelection>& InSelection, FMenuBuilder& MenuBuilder)
 {
+	using namespace UE::Sequencer;
+
 	if (InSelection->MarkedFrames.Num() == 0)
 	{
 		return;
 	}
 
-	MenuBuilder.BeginSection(TEXT("MarkedFrames"), LOCTEXT("MarkedFramesMenuSection", "Marked Frames"));
+	MenuBuilder.BeginSection(TEXT("MarkedFrames"), LOCTEXT("MarkedFramesMenuSection", "Marks and Mark Ranges"));
 
 	for (const int32 MarkIndex : InSelection->MarkedFrames)
 	{

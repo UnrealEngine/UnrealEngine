@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -267,11 +268,6 @@ inline bool IsMobileHDR()
 	return FReadOnlyCVARCache::MobileHDR();
 }
 
-inline bool MobileSupportsGPUScene()
-{
-	return FReadOnlyCVARCache::MobileSupportsGPUScene();
-}
-
 inline bool IsMobileDeferredShadingEnabled(const FStaticShaderPlatform Platform)
 {
 	return FReadOnlyCVARCache::MobileDeferredShading(Platform) && IsMobileHDR();
@@ -303,6 +299,51 @@ RENDERCORE_API bool AllowPerPixelShadingModels(const FStaticShaderPlatform Platf
 
 RENDERCORE_API uint32 GetPlatformShadingModelsMask(const FStaticShaderPlatform Platform);
 
+/**
+ * Whether Platform is a web shader platform (IsWebGPUShaderPlatform) cooked with r.Shaders.WebReducedGlobalShaders 1: its
+ * global shaders leave out the permutations and passes that option lists, and the renderer never selects them there.
+ * Always false on every other shader platform, whatever the option says.
+ */
+RENDERCORE_API bool IsWebReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform);
+
+/** IsWebReducedGlobalShaderPlatform on the web mobile (ES3.1) shader platform only. */
+RENDERCORE_API bool IsWebMobileReducedGlobalShaderPlatform(const FStaticShaderPlatform Platform);
+
+/**
+ * Whether the reduced web set (IsWebReducedGlobalShaderPlatform) leaves out the screen-space AO shaders on Platform, and the renderer
+ * its AO passes. The mobile tier keeps them where mobile AO is on (IsMobileAmbientOcclusionEnabled, or mobile deferred shading with
+ * the full depth before its lighting); the desktop tier never does.
+ */
+RENDERCORE_API bool IsAmbientOcclusionLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform);
+
+/**
+ * Whether the mobile tier of the reduced web set leaves out the HZB on Platform. It keeps it for its users there, mobile AO and
+ * mobile SSR (AreMobileScreenSpaceReflectionsEnabled, or mobile deferred shading with the full depth before its lighting).
+ */
+RENDERCORE_API bool IsMobileHZBLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform);
+
+/** Whether the reduced web set leaves out local fog volumes on Platform: the project does not support them there (r.SupportLocalFogVolumes). */
+RENDERCORE_API bool AreLocalFogVolumesLeftOutOfWebReducedSet(const FStaticShaderPlatform Platform);
+
+/**
+ * Whether the distance-field material nodes (DistanceToNearestSurface, DistanceFieldGradient, DistanceFieldApproxAO) take the
+ * web fallback on Platform instead of failing the material: a web shader platform without distance fields (the web's mobile
+ * forward and mobile deferred tiers; the desktop web tier has them and compiles the real lookups), and the editor's previews of
+ * those tiers (Preview Platform), so these nodes read in a preview as they do on the tier. The nodes then read the values below in
+ * both material translators. False on every other shader platform.
+ */
+RENDERCORE_API bool UsesWebDistanceFieldFallback(const FStaticShaderPlatform Platform);
+
+/** The distance-field nodes' values where UsesWebDistanceFieldFallback holds: far from every surface, the no-distance-field
+ *  gradient of GlobalDistanceFieldShared.ush (never an exact zero vector, so normalizing it is safe) and unoccluded. Both material
+ *  translators' version keys append these values, so changing one re-keys the materials of those platforms */
+namespace WebDistanceFieldFallback
+{
+	inline constexpr float DistanceToNearestSurface = 1.0e6f;
+	inline constexpr float GradientX = 0.0f, GradientY = 0.0f, GradientZ = 0.001f;
+	inline constexpr float ApproxAO = 1.0f;
+}
+
 /** Returns whether AO is enabled. Only valid for a mobile forward shading. */
 RENDERCORE_API bool IsMobileAmbientOcclusionEnabled(const FStaticShaderPlatform Platform);
 
@@ -323,6 +364,18 @@ RENDERCORE_API bool MobileUsesShadowMaskTexture(const FStaticShaderPlatform Plat
 RENDERCORE_API bool MobileUsesExtendedGBuffer(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool MobileUsesGBufferCustomData(const FStaticShaderPlatform Platform);
+
+/**
+ * Whether mobile deferred shading marks DefaultLit with the other lit shading models' stencil class (SetMobileBasePassDepthState:
+ * the base pass and the depth and velocity prepasses) and draws each directional and local light, and the reflection and sky
+ * lighting, once over that class with the shading model support permutation (the light passes and their PSO precache
+ * collectors), when Platform renders mobile deferred: r.Mobile.DeferredLighting.SingleShadingModelPass is on for Platform and
+ * its GBuffer has custom data. False
+ * without custom data, where every lit pixel is already in the DefaultLit class and lit by one pass. Only mobile deferred code
+ * reads it; on other platforms its value has no meaning. Simple (particle) lights follow the directional light under clustered
+ * deferred shading and are otherwise unchanged.
+ */
+RENDERCORE_API bool MobileDeferredLightingUsesSingleShadingModelPass(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool MobileBasePassAlwaysUsesCSM(const FStaticShaderPlatform Platform);
 
@@ -375,11 +428,12 @@ RENDERCORE_API bool IsStencilForLODDitherEnabled(const FStaticShaderPlatform Pla
 RENDERCORE_API int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform);
 
 /** Returns whether to simulate mobile for low material quality. */
-RENDERCORE_API bool GetMaterialSimulateMobileForLowQuality(const FStaticShaderPlatform Platform);
+RENDERCORE_API bool GetMaterialSimulateMobileForLowQuality();
 
-UE_DEPRECATED(5.8, "This function is deprecated, please use UseGPUScene now by only passing the EShaderPlatform as an argument")
+UE_DEPRECATED(5.9, "This function is deprecated and will be removed")
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel);
 
+UE_DEPRECATED(5.9, "This function is deprecated and will be removed")
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool ForceSimpleSkyDiffuse(const FStaticShaderPlatform Platform);
@@ -535,6 +589,11 @@ RENDERCORE_API bool UseNaniteLandscapeMesh(EShaderPlatform ShaderPlatform);
 RENDERCORE_API bool ExcludeNonPipelinedShaderTypes(EShaderPlatform ShaderPlatform);
 
 /**
+ *  Returns true if Hair Complex Transmittance is enabled for all hair surfaces/pixels
+ */
+RENDERCORE_API bool IsHairComplexTransmittanceEnabled(EShaderPlatform Platform);
+
+/**
  *  Checks if shader pipelines is enable for a specific platform.
  */
 RENDERCORE_API bool UseShaderPipelines(EShaderPlatform ShaderPlatform);
@@ -604,8 +663,19 @@ Does not replace pixel format associations across the board**/
 RENDERCORE_API bool PlatformRequires128bitRT(EPixelFormat PixelFormat);
 
 RENDERCORE_API bool IsRayTracingEnabledForProject(EShaderPlatform ShaderPlatform);
-RENDERCORE_API bool ShouldCompileRayTracingShadersForProject(EShaderPlatform ShaderPlatform);
+RENDERCORE_API bool ShouldCompileRayTracingShadersForProject(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterial = false);
 RENDERCORE_API bool ShouldCompileRayTracingCallableShadersForProject(EShaderPlatform ShaderPlatform);
+
+// Whether ShaderPlatform uses the SimplifiedMaterial ray tracing mode, which selects the ray tracing material payload layout and the
+// material features compiled into the hit shaders. Always false when no ray tracing pipeline shaders are compiled for ShaderPlatform.
+RENDERCORE_API bool IsRayTracingSimplifiedMaterialPlatform(EShaderPlatform ShaderPlatform);
+
+#if WITH_EDITOR
+// Applies a changed r.RayTracing.SimplifiedMaterialOverride to GMaxRHIShaderPlatform. The override is ignored by commandlets, so a cook
+// running in the editor process compiles for the cooked platform's RayTracingMode. Returns true when its ray tracing mode changed, with
+// rendering flushed; the caller then has to recompile every ray tracing shader before rendering again, as the material payload changed with it.
+RENDERCORE_API bool ApplyRayTracingSimplifiedMaterialOverride();
+#endif
 
 // Returns `true` when running on RT-capable machine, RT support is enabled for the project and by game graphics options and RT is enabled with r.Raytracing.Enable
 // This function may only be called at runtime, never during cooking.
@@ -615,9 +685,22 @@ extern RENDERCORE_API bool IsRayTracingEnabled();
 // This function may only be called at runtime, never during cooking.
 RENDERCORE_API bool IsRayTracingEnabled(EShaderPlatform ShaderPlatform);
 
+// Whether ray tracing shaders (RayGen/hit/miss) can be used at runtime for ShaderPlatform.
+// This function may only be called at runtime, never during cooking.
+RENDERCORE_API bool CanUseRayTracingShaders(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterial = false);
+
+// Whether inline ray tracing can be used at runtime for ShaderPlatform.
+// This function may only be called at runtime, never during cooking.
+RENDERCORE_API bool CanUseInlineRayTracing(EShaderPlatform ShaderPlatform);
+
 // Returns 'true' when running on RT-capable machine, RT support is enabled for the project and by game graphics options
 // This function may only be called at runtime, never during cooking.
 extern RENDERCORE_API bool IsRayTracingAllowed();
+
+// Returns 'true' when opacity micromaps may be built and referenced by ray tracing pipelines.
+// Requires device support, and can be disabled per-project with r.RayTracing.OpacityMicromaps.ProjectEnabled.
+// This function may only be called at runtime, never during cooking.
+extern RENDERCORE_API bool AreOpacityMicromapsEnabled();
 
 // Returns the ray tracing mode if ray tracing is allowed.
 // This function may only be called at runtime, never during cooking.
@@ -627,8 +710,11 @@ extern RENDERCORE_API ERayTracingMode GetRayTracingMode();
 // In which case the runtime should track which ray tracing geometries are referenced in the TLAS
 RENDERCORE_API bool IsRayTracingUsingReferenceBasedResidency();
 
-// Returns 'true' when ray tracing can be toggled on/off at runtime.
-RENDERCORE_API bool IsRayTracingEnableOnDemandSupported();
+UE_DEPRECATED(5.9, "Ray tracing on-demand is always supported. Remove the call (it always returns true).")
+inline bool IsRayTracingEnableOnDemandSupported()
+{
+	return true;
+}
 
 RENDERCORE_API bool ShouldGenerateRayTracingProxiesByDefault();
 
@@ -642,6 +728,8 @@ inline bool IsStaticLightingAllowed()
 RENDERCORE_API bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform);
 
 RENDERCORE_API bool DoesProjectSupportLumenGI(EShaderPlatform Platform);
+
+RENDERCORE_API bool DoesProjectSupportAVBOIT(EShaderPlatform Platform);
 
 extern RENDERCORE_API bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck = false);
 extern RENDERCORE_API bool DoesProjectSupportLumenRayTracedTranslucentRefraction();
@@ -690,7 +778,7 @@ namespace Substrate
 	UE_DEPRECATED(5.8, "GetClosurePerPixel(EShaderPlatform InPlatform, uint8 InMaterialQualityLevel)")
 	RENDERCORE_API uint32 GetClosurePerPixel(EShaderPlatform InPlatform);
 
-	const uint8 IgnoreMaterialQualityLevelsForClosurePerPixel = 255;
+	inline const uint8 IgnoreMaterialQualityLevelsForClosurePerPixel = 255;
 	RENDERCORE_API uint32 GetClosurePerPixel(EShaderPlatform InPlatform, uint8 InMaterialQualityLevel);
 
 	RENDERCORE_API uint32 GetNormalQuality();
@@ -775,3 +863,8 @@ inline float Log2ToEV100(float LuminanceMax, float Log2)
 
 // Whether or not VRS is supported via r.VRS.Support and the current platform's DDPI
 RENDERCORE_API bool HardwareVariableRateShadingSupportedByPlatform(EShaderPlatform ShaderPlatform);
+
+/**
+ * Returns true if the renderer should use parallel tasks
+ */
+RENDERCORE_API bool ShouldUseParallelRendererTasks();

@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraConvertNodeViewModel.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraNodeConvert.h"
 #include "NiagaraConvertPinViewModel.h"
 #include "NiagaraConvertPinSocketViewModel.h"
@@ -285,6 +289,8 @@ void FNiagaraConvertNodeViewModel::DisconnectSockets(TSharedRef<FNiagaraConvertP
 
 void FNiagaraConvertNodeViewModel::RefreshPinViewModels()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraConvertNodeViewModel::RefreshPinViewModels, NiagaraChannel);
+
 	InputPinViewModels.Empty();
 	OutputPinViewModels.Empty();
 
@@ -325,6 +331,8 @@ void FNiagaraConvertNodeViewModel::InvalidateConnectionViewModels()
 
 void FNiagaraConvertNodeViewModel::RefreshConnectionViewModels()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraConvertNodeViewModel::RefreshConnectionViewModels, NiagaraChannel);
+
 	ConnectionViewModels.Empty();
 
 	for (const FNiagaraConvertConnection& Connection : ConvertNode.GetConnections())

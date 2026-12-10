@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "ToolSetupUtil.h"
@@ -272,12 +273,12 @@ MODELINGCOMPONENTS_API UMaterialInstanceDynamic* ToolSetupUtil::GetSimpleCustomM
 	return nullptr;
 }
 
-UMaterialInstanceDynamic* ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(UInteractiveToolManager* ToolManager, const FLinearColor& Color, float DepthBias, float Opacity)
+UMaterialInstanceDynamic* ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(UObject* Outer, const FLinearColor& Color, float DepthBias, float Opacity)
 {
 	UMaterialInterface* Material = LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/SimpleTwoSidedOffsetMaterial_Transparent"));
 	if (Material != nullptr)
 	{
-		UMaterialInstanceDynamic* MatInstance = UMaterialInstanceDynamic::Create(Material, ToolManager);
+		UMaterialInstanceDynamic* MatInstance = UMaterialInstanceDynamic::Create(Material, Outer);
 		MatInstance->SetVectorParameterValue(TEXT("Color"), Color);
 		MatInstance->SetScalarParameterValue(TEXT("DepthBias"), DepthBias);
 		MatInstance->SetScalarParameterValue(TEXT("Opacity"), Opacity);
@@ -286,12 +287,12 @@ UMaterialInstanceDynamic* ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(UI
 	return nullptr;
 }
 
-MODELINGCOMPONENTS_API UMaterialInstanceDynamic* ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(UInteractiveToolManager* ToolManager, const FLinearColor& Color, float DepthBias)
+MODELINGCOMPONENTS_API UMaterialInstanceDynamic* ToolSetupUtil::GetCustomTwoSidedDepthOffsetMaterial(UObject* Outer, const FLinearColor& Color, float DepthBias)
 {
 	UMaterialInterface* Material = LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/SimpleTwoSidedOffsetMaterial"));
 	if (Material != nullptr)
 	{
-		UMaterialInstanceDynamic* MatInstance = UMaterialInstanceDynamic::Create(Material, ToolManager);
+		UMaterialInstanceDynamic* MatInstance = UMaterialInstanceDynamic::Create(Material, Outer);
 		MatInstance->SetVectorParameterValue(TEXT("Color"), Color);
 		MatInstance->SetScalarParameterValue(TEXT("DepthBias"), DepthBias);
 		return MatInstance;

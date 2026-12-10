@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -245,7 +246,9 @@ public:
 	 */
 	void SetPassWorkload(FRDGPass* Pass, uint32 Workload);
 
-	/** Adds a user-defined dependency between two passes. This can be used to fine-tune async compute overlap by forcing a sync point. */
+	/** Adds a user-defined dependency between two passes. This can be used to fine-tune async compute overlap by forcing a sync point.
+	 *  The producer must have been added before the consumer. Keeps the producer alive if the consumer is not culled.
+	 */
 	RENDERCORE_API void AddPassDependency(FRDGPass* Producer, FRDGPass* Consumer);
 
 	/** A hint to the builder to flush work to the RHI thread after the last queued pass on the execution timeline. */
@@ -470,6 +473,7 @@ private:
 
 	uint32 AsyncComputePassCount = 0;
 	uint32 RasterPassCount = 0;
+	int32 LowLatencyHintScopeDepth = 0;
 
 	/** Tracks dispatch passes that need to launch tasks. */
 	TArray<FRDGDispatchPass*, FRDGArrayAllocator> DispatchPasses;
@@ -868,7 +872,14 @@ private:
 			SetupPassResources,
 			CullRootBuffer,
 			CullRootTexture,
-			ReservedBufferCommit
+			ReservedBufferCommit,
+			PassDependency
+		};
+
+		struct FPassDependency
+		{
+			FRDGPass* Producer;
+			FRDGPass* Consumer;
 		};
 
 		static FAsyncSetupOp SetupPassResources(FRDGPass* Pass)
@@ -899,6 +910,13 @@ private:
 			return Op;
 		}
 
+		static FAsyncSetupOp PassDependency(const FPassDependency* Dependency)
+		{
+			FAsyncSetupOp Op(EType::PassDependency);
+			Op.Dependency = Dependency;
+			return Op;
+		}
+
 		EType GetType() const
 		{
 			return (EType)Type;
@@ -919,6 +937,7 @@ private:
 			FRDGPass*    Pass;
 			FRDGBuffer*  Buffer;
 			FRDGTexture* Texture;
+			const FPassDependency* Dependency;
 		};
 	};
 
@@ -969,6 +988,8 @@ private:
 
 	TArray<FRDGPass*, FRDGArrayAllocator> CullPassStack;
 
+	void AddPassDependencyInternal(FRDGPass* Producer, FRDGPass* Consumer);
+	void SetupUserPassDependency(FRDGPass* Producer, FRDGPass* Consumer);
 	bool AddCullingDependency(FRDGProducerStatesByPipeline& LastProducers, const FRDGProducerState& NextState, ERHIPipeline NextPipeline);
 	void AddCullRootBuffer(FRDGBuffer* Buffer);
 	void AddCullRootTexture(FRDGTexture* Texture);
@@ -1163,7 +1184,24 @@ private:
 	friend FRDGScopedCsvStatExclusive;
 	friend FRDGScopedCsvStatExclusiveConditional;
 	friend FRDGDispatchPassBuilder;
+	friend class FRDGLowLatencyHintScope;
 };
+
+/** Performance hint: passes in this scope prefer lower latency over throughput on other queues, including their barriers. Not supported for AddDispatchPass. */
+class FRDGLowLatencyHintScope final
+{
+public:
+	UE_NONCOPYABLE(FRDGLowLatencyHintScope);
+
+	RENDERCORE_API FRDGLowLatencyHintScope(FRDGBuilder& InGraphBuilder);
+	RENDERCORE_API ~FRDGLowLatencyHintScope();
+
+private:
+	FRDGBuilder& GraphBuilder;
+};
+
+#define RDG_LOW_LATENCY_HINT_SCOPE(GraphBuilder) \
+	FRDGLowLatencyHintScope UE_JOIN(FRDGLowLatencyHintScope, __LINE__)(GraphBuilder)
 
 class FRDGAsyncComputeBudgetScopeGuard final
 {

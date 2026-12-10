@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
@@ -62,7 +63,7 @@ namespace EpicGames.UHT.Parsers
 
 					// Parse the specifiers
 					UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, classObj.MetaData);
-					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Interface));
+					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(topScope.TokenReader, specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Interface));
 					specifiers.ParseSpecifiers();
 					classObj.PrologLineNumber = topScope.TokenReader.InputLine;
 					classObj.ClassFlags |= EClassFlags.Native | EClassFlags.Interface | EClassFlags.Abstract;
@@ -91,8 +92,15 @@ namespace EpicGames.UHT.Parsers
 					UhtEngineNameParts nameParts = UhtUtilities.GetEngineNameParts(classObj.SourceName);
 					classObj.EngineName = nameParts.EngineName.ToString();
 
-					// Interfaces must start with a valid prefix
-					if (nameParts.Prefix != "U")
+					if (apiMacroToken)
+					{
+						classObj.ClassFlags |= EClassFlags.RequiredAPI;
+					}
+
+					specifiers.ParseDeferred();
+
+					// Interfaces that aren't verse interfaces must start with a valid prefix
+					if (!classObj.IsVerseField && nameParts.Prefix != "U")
 					{
 						topScope.TokenReader.LogError($"Interface name '{classObj.SourceName}' is invalid, the first class should be identified as 'U{nameParts.EngineName}'");
 					}
@@ -103,16 +111,14 @@ namespace EpicGames.UHT.Parsers
 						topScope.TokenReader.LogError($"When compiling class definition for '{classObj.SourceName}', attempting to strip prefix results in an empty name. Did you leave off a prefix?");
 					}
 
-					if (apiMacroToken)
-					{
-						classObj.ClassFlags |= EClassFlags.RequiredAPI;
-					}
-
-					specifiers.ParseDeferred();
+					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+					classObj.DefineScope |= compilerDirective.GetDefaultDefineScopes();
 
 					// Handle verse default settings
 					if (classObj.IsVerseField)
 					{
+						classObj.MetaData.Add(UhtNames.IsBlueprintBase, "false");
+						classObj.MetaData.Add(UhtNames.DisplayName, classObj.VerseName!);
 						classObj.ClassFlags |= EClassFlags.EditInlineNew | EClassFlags.HasInstancedReference;
 					}
 

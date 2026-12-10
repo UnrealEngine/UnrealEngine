@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -99,6 +100,10 @@ namespace uba
 
 		bool empty() const { return m_size == 0; }
 		size_type size() const { return m_size; }
+
+		#if UBA_FIND_MEM_LEAK
+		u64 GetMemoryLeakNodeBytes() const { return u64(m_size) * sizeof(Node); }
+		#endif
 
 		T& front()             { return static_cast<Node*>(m_sentinel.next)->value; }
 		const T& front() const { return static_cast<const Node*>(m_sentinel.next)->value; }
@@ -216,6 +221,18 @@ namespace uba
 			unlink(target);
 			destroy_node(static_cast<Node*>(target));
 			--m_size;
+			return iterator(nx);
+		}
+
+		iterator splice_back(List& o, const_iterator it)
+		{
+			UBA_ASSERT(it != o.end());
+			NodeBase* target = const_cast<NodeBase*>(it.m_node);
+			NodeBase* nx = target->next;
+			o.unlink(target);
+			--o.m_size;
+			link_before(&m_sentinel, target);
+			++m_size;
 			return iterator(nx);
 		}
 

@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,7 +22,9 @@ namespace UE::JsonSchema
 		None					= 0,
 		IsRootStruct			= 1 << 0,
 		RequireAllProperties	= 1 << 1,
-		SkipDescription			= 1 << 2
+		SkipDescription			= 1 << 2,
+		/** An enclosing struct's default overrides the default of this target's struct, so nothing below advertises a default. */
+		EnclosingDefaultOverridesStruct = 1 << 3
 	};
 	ENUM_CLASS_FLAGS(EVisitorStackElementFlags);
 

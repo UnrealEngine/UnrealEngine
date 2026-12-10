@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GeometryCacheVertexFactory.cpp: Geometry Cache vertex factory implementation
@@ -91,10 +92,8 @@ void FGeometryCacheVertexVertexFactory::ModifyCompilationEnvironment(const FVert
 {
 	Super::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-	const bool bUseGPUScene = UseGPUScene(Parameters.Platform) && GetMaxSupportedFeatureLevel(Parameters.Platform) > ERHIFeatureLevel::ES3_1;
-	const bool bSupportsPrimitiveIdStream = Parameters.VertexFactoryType->SupportsPrimitiveIdStream();
-
-	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
+	const bool bSupportsPrimitiveSceneData = Parameters.VertexFactoryType->SupportsGPUScene(GetMaxSupportedFeatureLevel(Parameters.Platform));
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveSceneData);
 }
 
 void FGeometryCacheVertexVertexFactory::SetData(const FDataType& InData)
@@ -288,8 +287,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(ERHIFeatureLevel::Type
 	int32 MotionBlurDataStreamIndex = -1;
 	GetVertexElements(FeatureLevel, InputStreamType, StreamComponentData, OutElements, VertexStreams, PositionStreamIndex, MotionBlurDataStreamIndex);
 
-	if (UseGPUScene(GMaxRHIShaderPlatform) 
-		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		OutElements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
 	}
@@ -310,7 +308,7 @@ void FGeometryCacheVertexVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 		{
 			FVertexDeclarationElementList PositionOnlyStreamElements;
 			PositionOnlyStreamElements.Add(AccessStreamComponent(Data.PositionComponent, 0, EVertexInputStreamType::PositionOnly));
-			AddPrimitiveIdStreamElement(EVertexInputStreamType::PositionOnly, PositionOnlyStreamElements, 1, 1);
+			AddPrimitiveIdStreamElement(EVertexInputStreamType::PositionOnly, PositionOnlyStreamElements, 1);
 			InitDeclaration(PositionOnlyStreamElements, EVertexInputStreamType::PositionOnly);
 		}
 
@@ -318,14 +316,14 @@ void FGeometryCacheVertexVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 			FVertexDeclarationElementList PositionAndNormalOnlyStreamElements;
 			PositionAndNormalOnlyStreamElements.Add(AccessStreamComponent(Data.PositionComponent, 0, EVertexInputStreamType::PositionAndNormalOnly));
 			PositionAndNormalOnlyStreamElements.Add(AccessStreamComponent(Data.TangentBasisComponents[1], 1, EVertexInputStreamType::PositionAndNormalOnly));
-			AddPrimitiveIdStreamElement(EVertexInputStreamType::PositionAndNormalOnly, PositionAndNormalOnlyStreamElements, 2, 2);
+			AddPrimitiveIdStreamElement(EVertexInputStreamType::PositionAndNormalOnly, PositionAndNormalOnlyStreamElements, 2);
 			InitDeclaration(PositionAndNormalOnlyStreamElements, EVertexInputStreamType::PositionAndNormalOnly);
 		}
 	}
 
 	FVertexDeclarationElementList Elements;
 	GetVertexElements(GetFeatureLevel(), EVertexInputStreamType::Default, Data, Elements, Streams, PositionStreamIndex, MotionBlurDataStreamIndex);
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 13);
+	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13);
 
 	check(Streams.Num() > 0);
 	check(PositionStreamIndex >= 0);
@@ -465,6 +463,6 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FGeometryCacheVertexVertexFactory, "/Engine/Privat
 	| EVertexFactoryFlags::SupportsDynamicLighting
 	| EVertexFactoryFlags::SupportsPositionOnly
 	| EVertexFactoryFlags::SupportsRayTracing
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| EVertexFactoryFlags::SupportsGPUScene
 	| EVertexFactoryFlags::SupportsPSOPrecaching
 );

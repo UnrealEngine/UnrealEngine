@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimelineDrawer.h"
+#include "Filters/ISequencerTrackFilters.h"
 #include "Fonts/FontMeasure.h"
 #include "MVVM/Extensions/IClockExtension.h"
 #include "MVVM/SharedViewModelData.h"
@@ -573,7 +575,7 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 		RelativeTimeToPixel->PixelToFrame(BottomRight.X)
 	);
 
-	FToolableTimelineKeyViewCacheState NewCachedState(VisibleRange, *Sequencer.Get());
+	FToolableTimelineKeyViewCacheState NewCachedState(VisibleRange, *Sequencer.Get(), *TimeSliderController);
 	NewCachedState.NonLinearTransform = RelativeTimeToPixel->NonLinearTransform;
 
 	FKeyBatchParameters Params(*RelativeTimeToPixel);
@@ -585,7 +587,8 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 	Params.bCollapseChildren = true;
 	Params.bUpdateViewIndependentData = false;
 
-	FToolableTimelineKeyRenderer DefaultKeyRendererInterface(MouseDrawInput.Timeline->GetKeySelection());
+	FToolableTimelineKeyRenderer DefaultKeyRendererInterface(MouseDrawInput.Timeline->GetKeySelection()
+		, Sequencer->GetFilterInterface()->GetFilterDataForKeying());
 	Params.ClientInterface = &DefaultKeyRendererInterface;
 
 	const double TickSize = TimeSliderController->GetMajorTickDrawSize();

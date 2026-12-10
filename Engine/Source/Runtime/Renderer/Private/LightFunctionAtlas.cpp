@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LightFunctionAtlas.h"
 
@@ -13,6 +14,7 @@
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "MegaLights/MegaLights.h"
+#include "LumenPT/LumenPT.h"
 #include "ShadowRendering.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -22,6 +24,7 @@
 #include "RectLightSceneProxy.h"
 #include "ScenePrivate.h"
 #include "UnrealEngine.h"
+#include "ShaderPlatformCachedIniValue.h"
 
 DECLARE_GPU_STAT(LightFunctionAtlasGeneration);
 
@@ -47,7 +50,6 @@ How to use the Atlas:
  - Super sample CVAR
  - Convert systems:
     - Path tracer
-	- Ray tracing?
 
 */
 
@@ -100,6 +102,16 @@ FAutoConsoleVariableRef CVarVolumetricFogUsesLightFunctionAtlas(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+// The mobile forward renderer has no other way to apply a light function: the base pass cannot evaluate a light function material,
+// so a directional light with one draws at full strength everywhere. With this on, the atlas is generated on mobile forward and the
+// base pass samples it for the directional light and for clustered local lights. The light function material must be atlas
+// compatible (LightFunctionAtlasCommon.usf: it is baked in the light's UV space). Read only: it selects a base pass permutation.
+static TAutoConsoleVariable<int32> CVarMobileLightFunctionAtlas(
+	TEXT("r.Mobile.LightFunctionAtlas"),
+	0,
+	TEXT("1 = the mobile forward base pass applies light functions through the light function atlas (the directional light and clustered local lights)."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 // This deferred CVar includes deferred lights splatting (batched or not) as well as clustered lighting.
 int GDeferredUsesLightFunctionAtlas = 1;
 FAutoConsoleVariableRef CVarDeferredLightsUsesLightFunctionAtlas(
@@ -150,6 +162,8 @@ static FLightFunctionAtlasSetup GetLightFunctionAtlasSetup()
 }
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLightFunctionAtlasGlobalParameters, "LightFunctionAtlas");
+IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(MobileLightFunctionAtlas);
+IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FMobileLightFunctionAtlasUniformParameters, "MobileLightFunctionAtlas", MobileLightFunctionAtlas);
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -298,18 +312,26 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 	bool bDeferredlightingRequestsLF = false;
 	bool bMegaLightsRequestsLF = false;
 	bool bLumenRequestsLF = false;
+	bool bLumenPTRequestsLF = false;
+	bool bMobileForwardRequestsLF = false;
 	if (bLightFunctionAtlasEnabled)
 	{
+		const EShaderPlatform ShaderPlatform = Views.Num() > 0 ? Views[0].GetShaderPlatform() : GMaxRHIShaderPlatform;
+		bMobileForwardRequestsLF = IsMobilePlatform(ShaderPlatform) && !IsMobileDeferredShadingEnabled(ShaderPlatform)
+			&& LightFunctionAtlas::MobileForwardUsesLightFunctionAtlas(ShaderPlatform);
 		bVolumetricFogRequestsLF 	= bShouldRenderVolumetricFog && GVolumetricFogUsesLightFunctionAtlas > 0;
 		bDeferredlightingRequestsLF	= GDeferredUsesLightFunctionAtlas > 0;
 		bMegaLightsRequestsLF		= MegaLights::IsUsingLightFunctions(ViewFamily);
 		bLumenRequestsLF 			= GLumenUsesLightFunctionAtlas > 0;// && IsLumenTranslucencyGIEnabled();// GLumenScene enabled ...;
+		bLumenPTRequestsLF			= LumenPT::IsEnabled(ViewFamily);
 
 		bLightFunctionAtlasEnabled = bLightFunctionAtlasEnabled && 
 			(bVolumetricFogRequestsLF || 
 			bDeferredlightingRequestsLF || 
 			bMegaLightsRequestsLF ||
 			bLumenRequestsLF ||
+			bLumenPTRequestsLF ||
+			bMobileForwardRequestsLF ||
 			GetSingleLayerWaterUsesLightFunctionAtlas() || 
 			GetTranslucentUsesLightFunctionAtlas()); 
 	}
@@ -322,6 +344,7 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 		if (bDeferredlightingRequestsLF)	{ LightFunctionAtlasSceneData.AddSystem(ELightFunctionAtlasSystem::DeferredLighting); }
 		if (bMegaLightsRequestsLF)			{ LightFunctionAtlasSceneData.AddSystem(ELightFunctionAtlasSystem::MegaLights); }
 		if (bLumenRequestsLF) 				{ LightFunctionAtlasSceneData.AddSystem(ELightFunctionAtlasSystem::Lumen); }
+		if (bMobileForwardRequestsLF)		{ LightFunctionAtlasSceneData.AddSystem(ELightFunctionAtlasSystem::MobileForward); }
 	}
 
 	for (uint32 ViewIndex=0,ViewCount=Views.Num();ViewIndex<ViewCount;++ViewIndex)
@@ -1011,6 +1034,93 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 #endif // WITH_EDITOR
 
 	return MoveTemp(OutputRT);
+}
+
+bool MobileForwardUsesLightFunctionAtlas(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<bool> MobileLightFunctionAtlasIniValue(TEXT("r.Mobile.LightFunctionAtlas"));
+	return IsMobilePlatform(Platform) && MobileLightFunctionAtlasIniValue.Get(Platform);
+}
+
+} // namespace LightFunctionAtlas
+
+// The neutral light data of the mobile forward base pass, created once per graph
+struct FMobileNeutralLightFunctionAtlasData
+{
+	FRDGBufferSRVRef LightInfoDataBuffer = nullptr;
+};
+RDG_REGISTER_BLACKBOARD_STRUCT(FMobileNeutralLightFunctionAtlasData);
+
+namespace LightFunctionAtlas
+{
+
+// A pass that does not bind the view's atlas still draws with the view's forward light data, whose lights (the directional light
+// and the clustered local lights) can carry any light atlas index, while the default atlas's light data holds a single float4.
+// This light data has one entry for every index a light can hold. Each entry resolves to a light function of 1 with the default
+// atlas's white texture: no light type projection, and a disabled brightness of 1 so the distance fade keeps it at 1.
+static FRDGBufferSRVRef GetMobileNeutralLightInfoDataBuffer(FRDGBuilder& GraphBuilder)
+{
+	FMobileNeutralLightFunctionAtlasData& Data = GraphBuilder.Blackboard.GetOrCreate<FMobileNeutralLightFunctionAtlasData>();
+	if (Data.LightInfoDataBuffer == nullptr)
+	{
+		// Light atlas indices are 8 bit: the proxy's index, and UnpackLightFunctionAtlasIndex in LightData.ush
+		constexpr uint32 LightIndexCount = 256;
+		static_assert(TNumericLimits<decltype(DeclVal<const FLightSceneProxy&>().GetLightFunctionAtlasLightIndex())>::Max() < LightIndexCount, "Every light atlas index needs a neutral entry");
+
+		const FFloat16 DisabledBrightness(1.0f);
+		const uint32 PackedLightInfoDataParams = uint32(LightType_Directional) | (uint32(DisabledBrightness.Encoded) << 8);
+		FAtlasLightInfoData NeutralEntry;
+		NeutralEntry.Parameters = FVector4f(1.0f, FMath::AsFloat(PackedLightInfoDataParams), 0.0f, -1.0f);	// fade distance, type and brightness, min UV, tan angle
+		NeutralEntry.Transform = FMatrix44f::Identity;
+
+		const uint32 DataSize = LightIndexCount * sizeof(FAtlasLightInfoData);
+		FAtlasLightInfoData* Entries = (FAtlasLightInfoData*)GraphBuilder.Alloc(DataSize, 16);
+		for (uint32 LightIndex = 0; LightIndex < LightIndexCount; ++LightIndex)
+		{
+			Entries[LightIndex] = NeutralEntry;
+		}
+		const uint32 Float4Count = sizeof(FAtlasLightInfoData) / sizeof(FVector4f);
+		FRDGBufferRef Buffer = CreateStructuredBuffer(GraphBuilder, TEXT("MobileNeutralLightFunctionAtlasLightInfoData"),
+			sizeof(FVector4f), Float4Count * LightIndexCount, Entries, DataSize, ERDGInitialDataFlags::NoCopy);
+		Data.LightInfoDataBuffer = GraphBuilder.CreateSRV(Buffer, PF_A32B32G32R32F);
+	}
+	return Data.LightInfoDataBuffer;
+}
+
+TRDGUniformBufferRef<FMobileLightFunctionAtlasUniformParameters> CreateMobileForwardUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, bool bUseViewAtlas)
+{
+	const EShaderPlatform Platform = View.GetShaderPlatform();
+	if (IsMobileDeferredShadingEnabled(Platform) || !MobileForwardUsesLightFunctionAtlas(Platform))
+	{
+		return nullptr;	// the platform's base pass shaders do not reference it (MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS is 0)
+	}
+
+	FMobileLightFunctionAtlasUniformParameters* Parameters = GraphBuilder.AllocParameters<FMobileLightFunctionAtlasUniformParameters>();
+	// The view's atlas only when the mobile forward system uses it this frame: the mobile renderer then generated it (and the view's
+	// parameters) before its base pass. Anything else gets the neutral atlas, which applies no light function.
+	const bool bViewAtlas = bUseViewAtlas && View.LightFunctionAtlasViewData.GetLightFunctionAtlas() != nullptr
+		&& IsEnabled(View, ELightFunctionAtlasSystem::MobileForward);
+	Parameters->DirectionalLightLightFunctionAtlasLightIndices = FUintVector4(0, 0, 0, 0);
+	if (bViewAtlas)
+	{
+		Parameters->LightFunctionAtlas = *GetGlobalParametersStruct(GraphBuilder, View);
+
+		// The light of each channel's MobileDirectionalLight buffer (SetupMobileDirectionalLightUniformParameters). When the show
+		// flags leave that buffer empty its light has no color, so its index has no effect.
+		static_assert(NUM_LIGHTING_CHANNELS <= 4, "One index per lighting channel");
+		const FScene* Scene = View.Family && View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+		for (int32 ChannelIdx = 0; Scene && ChannelIdx < NUM_LIGHTING_CHANNELS; ++ChannelIdx)
+		{
+			const FLightSceneInfo* Light = Scene->GetMobileDirectionalLightForView(ChannelIdx, View);
+			Parameters->DirectionalLightLightFunctionAtlasLightIndices[ChannelIdx] = Light ? Light->Proxy->GetLightFunctionAtlasLightIndex() : 0;
+		}
+	}
+	else
+	{
+		Parameters->LightFunctionAtlas = *FLightFunctionAtlas::GetDefaultLightFunctionAtlasGlobalParametersStruct(GraphBuilder);
+		Parameters->LightFunctionAtlas.LightInfoDataBuffer = GetMobileNeutralLightInfoDataBuffer(GraphBuilder);
+	}
+	return GraphBuilder.CreateUniformBuffer(Parameters);
 }
 
 bool IsEnabled(const FViewInfo& InView, ELightFunctionAtlasSystem In)

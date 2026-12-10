@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuT/ASTOpReferenceResource.h"
 
@@ -61,7 +62,12 @@ namespace UE::Mutable::Private
 			FMemory::Memzero(Args);
 			Args.ID = ID;
 			Args.ForceLoad = bForceLoad ? 1 : 0;
-			Args.ImageDesc = ImageDesc;
+
+			// Manual member copy to avoid adding unset bits to the program.
+			Args.ImageDesc.m_size = ImageDesc.m_size;
+			Args.ImageDesc.m_format = ImageDesc.m_format;
+			Args.ImageDesc.FormatIfAlpha = ImageDesc.FormatIfAlpha;
+			Args.ImageDesc.m_lods = ImageDesc.m_lods;
 
 			++Program.NumOps;
 			LinkedAddress = MakeProgramAddress(Type, Program.ByteCode.Num());

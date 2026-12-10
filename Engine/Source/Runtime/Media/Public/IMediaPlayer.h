@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,12 +20,34 @@ class IMediaCache;
 class IMediaControls;
 class IMediaOptions;
 class IMediaSamples;
+class IMediaTiledSequence;
 class IMediaTracks;
 class IMediaView;
 class IMediaMetadataItem;
 
 struct FGuid;
+struct FMediaPlaybackInfoSection;
 struct FMediaPlayerOptions;
+
+enum class EMediaTrackType;
+
+
+/**
+ * Levels to obscure media player output by when output protection has been enabled.
+ * This affects the data before it is sent out.
+ */
+enum class EMediaObscureOutputLevel
+{
+	/** Obscure nothing. */
+	Off,
+	/** Blur the output (if supported, otherwise same as Full). */
+	Blur,
+	/** Replace the output with static (if supported, otherwise same as Full). */
+	Static,
+	/** Fully replace the output with nothing (ie. black for video, silence for audio). */
+	Full
+};
+
 
 /**
  * Interface for media players.
@@ -73,7 +96,7 @@ public:
 	virtual IMediaControls& GetControls() = 0;
 
 	/**
-	 * Get debug information about the player and currently opened media.
+	 * Get playback information about the player and currently opened media.
 	 *
 	 * @return Information string.
 	 * @see GetStats
@@ -115,6 +138,18 @@ public:
 	 * @see GetCache, GetControls, GetSamples, GetView
 	 */
 	virtual IMediaTracks& GetTracks() = 0;
+
+	/**
+	 * Get the player's tiled-sequence interface, if implemented.
+	 *
+	 * The interface returned must remain valid for the player's life time.
+	 *
+	 * @return Tiled-sequence interface, or nullptr.
+	 */
+	virtual IMediaTiledSequence* GetTiledSequence()
+	{
+		return nullptr;
+	}
 
 	/**
 	 * Get the URL of the currently loaded media.
@@ -195,6 +230,19 @@ public:
 	virtual FVariant GetMediaInfo(FName InfoName) const
 	{
 		return FVariant();
+	}
+
+	/**
+	 * Add the player's own diagnostics, ex: buffer levels or decoder state, to the playback info of the media player.
+	 *
+	 * The media player has already added the information common to all players, so only add what is specific to this one,
+	 * in one or more sections. Called on the game thread while a debug overlay or tool is reading it.
+	 *
+	 * @param OutSections Playback info sections to add to.
+	 * @see FMediaPlaybackInfoSection
+	 */
+	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+	{
 	}
 
 	/**
@@ -340,6 +388,7 @@ public:
 		PlayerUsesInternalFlushOnSeek,	//!< The player implements an internal flush logic on seeks and Mediaframework will not issue an explicit Flush() call to it on seeks
 		IsTrackSwitchSeamless,			//!< If track switching is seamless then a flush of sinks is not necessary.
 		PlayerSelectsDefaultTracks,		//!< Whether or not the player selects suitable track defaults.
+		SupportsObscuringOutput,		//!< Whether or not the player can set output protection/obstruction flags on the samples it produces.
 	};
 	
 	virtual bool GetPlayerFeatureFlag(EFeatureFlag /*flag*/) const
@@ -373,6 +422,16 @@ public:
 		// Override in child class if needed. Default assumes resources carry over (to a large degree) and are created per instance only
 		// (as a simplified model for older players)
 		return 0;
+	}
+
+	virtual bool SetOutputProtectionLevel(EMediaTrackType InTrackType, EMediaObscureOutputLevel InLevel)
+	{
+		return false;
+	}
+
+	virtual EMediaObscureOutputLevel GetOutputProtectionLevel(EMediaTrackType InTrackType) const
+	{
+		return EMediaObscureOutputLevel::Off;
 	}
 
 #if WITH_EDITOR

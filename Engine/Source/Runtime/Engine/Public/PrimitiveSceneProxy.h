@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PrimitiveSceneProxy.h: Primitive scene proxy definition.
@@ -240,7 +241,8 @@ enum class ERayTracingPrimitiveFlags : uint8
 	// Excluded proxies will skip visibility checks
 	Exclude = 1 << 1,
 
-	// Similar to Exclude however scene proxy will still go through culling and run relevant logic when it is deemed visible
+	// Similar to Exclude however scene proxy will still go through culling and run relevant logic when it is deemed visible.
+	// Unlike Exclude, Skip primitives still register their ray tracing geometry group as referenced, driving reference based residency.
 	Skip = 1 << 2,
 
 	// Caching flags:
@@ -269,18 +271,16 @@ ENUM_CLASS_FLAGS(ERayTracingPrimitiveFlags);
 
 enum class ERayTracingProxyType : uint8
 {
-	None								= 0,
-	StaticMesh							= 1 << 0,
-	HierarchicalInstancedStaticMesh		= 1 << 1,
-	LandscapeGrass						= 1 << 2,
-	NaniteProxy							= 1 << 3,
-	SkeletalMesh						= 1 << 4,
-	InstanceSkeletalMesh				= 1 << 5,
+	None                                = 0,
+	StaticMesh                          = 1 << 0,
+	InstancedStaticMesh                 = 1 << 1,
+	HierarchicalInstancedStaticMesh     = 1 << 2,
+	LandscapeGrass                      = 1 << 3,
+	NaniteProxy                         = 1 << 4,
+	SkeletalMesh                        = 1 << 5,
+	InstanceSkeletalMesh                = 1 << 6,
 
-	// Don't use as ERayTracingProxyType is bitpacked in 7 bits in FPrimitiveRayTracingData
-	//DO_NOT_USE						= 1 << 7,
-
-	All									= StaticMesh | HierarchicalInstancedStaticMesh | LandscapeGrass | NaniteProxy | SkeletalMesh | InstanceSkeletalMesh,
+	All = StaticMesh | InstancedStaticMesh | HierarchicalInstancedStaticMesh | LandscapeGrass | NaniteProxy | SkeletalMesh | InstanceSkeletalMesh,
 };
 ENUM_CLASS_FLAGS(ERayTracingProxyType);
 
@@ -475,10 +475,13 @@ public:
 	UE_DEPRECATED(5.8, "Coarse Mesh Streaming is deprecated. Use reference based residency instead.")
 	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const { return INDEX_NONE; }
 
-	/** @return The handle of the ray tracing geometry group used by this primitive */
+	/** 
+	 * @return The handle of the ray tracing geometry group used by this primitive
+	 * (can only be called while the primitive is in the scene)
+	 */
 	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return {}; }
 
-	/** @return The handle of the ray tracing geometry group used by this primitive */
+	/** @return The ray tracing proxy type of this primitive */
 	ENGINE_API ERayTracingProxyType GetRayTracingProxyType() const;
 
 	virtual FRaytracingVFAttributeData GetRaytracingVFAttributeData(const FSceneView* View) { return {}; }
@@ -986,9 +989,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Returns true if all meshes drawn by this proxy support GPU scene. 
 	 */
-	inline bool SupportsGPUScene() const
+	inline bool AllVertexFactoriesSupportGPUScene() const
 	{
-		return bSupportsGPUScene;
+		return bAllVertexFactoriesSupportGPUScene;
 	}
 
 	/**
@@ -1544,6 +1547,9 @@ protected:
 	/** Whether this proxy is a heterogeneous volume. */
 	uint8 bIsHeterogeneousVolume : 1;
 
+	/** Whether the primitive is an InstancedStaticMesh. */
+	uint8 bIsInstancedStaticMesh : 1;
+
 	/** Whether the primitive is a HierarchicalInstancedStaticMesh. */
 	uint8 bIsHierarchicalInstancedStaticMesh : 1;
 
@@ -1551,7 +1557,7 @@ protected:
 	uint8 bIsLandscapeGrass : 1;
 
 	/** True if all meshes (AKA all vertex factories) drawn by this proxy support GPU scene (default is false). */
-	uint8 bSupportsGPUScene : 1;
+	uint8 bAllVertexFactoriesSupportGPUScene : 1;
 
 	/** True if the mesh representation is deformable (see HasDeformableMesh() above for more details). Defaults to true to be conservative. */
 	uint8 bHasDeformableMesh : 1;
@@ -1845,7 +1851,7 @@ protected:
 	 * @param InBounds - Primitive world space bounds.
 	 * @param InLocalBounds - Primitive local space bounds.
 	 */
-	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds);
+	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds) final;
 
 	/** Updates selection for the primitive proxy. This is called in the rendering thread by SetSelection_GameThread. */
 	void SetSelection_RenderThread(const bool bInParentSelected, const bool bInIndividuallySelected);

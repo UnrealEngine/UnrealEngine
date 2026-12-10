@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldPartition/SWorldPartitionEditorGrid2D.h"
 #include "ActorFactories/ActorFactory.h"
@@ -32,7 +33,6 @@
 #include "WorldBrowserModule.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODCreationFilter.h"
-#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionActorDesc.h"
@@ -701,9 +701,7 @@ void SWorldPartitionEditorGrid2D::UpdateWorldMiniMapDetails()
 void SWorldPartitionEditorGrid2D::CreateRegionFromSelection()
 {
 	const FBox RegionBox(FVector(SelectBoxGridSnapped.Min.X, SelectBoxGridSnapped.Min.Y, -HALF_WORLD_MAX), FVector(SelectBoxGridSnapped.Max.X, SelectBoxGridSnapped.Max.Y, HALF_WORLD_MAX));
-	UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = GetWorldPartition()->CreateEditorLoaderAdapter<FLoaderAdapterShape>(GetWorld(), RegionBox, TEXT("Loaded Region"));
-	EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
-	EditorLoaderAdapter->GetLoaderAdapter()->Load();
+	UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = GetWorldPartition()->CreateLoadedEditorRegion(RegionBox, /*bInUserCreated=*/true);
 	
 	ClearSelection();
 	SelectedLoaderInterfaces.Add(EditorLoaderAdapter);
@@ -889,9 +887,7 @@ void SWorldPartitionEditorGrid2D::LoadFromHere()
 	}
 
 	// Load box
-	UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = GetWorldPartition()->CreateEditorLoaderAdapter<FLoaderAdapterShape>(GetWorld(), LoadCellsBox, TEXT("Loaded Region"));
-	EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
-	EditorLoaderAdapter->GetLoaderAdapter()->Load();
+	GetWorldPartition()->CreateLoadedEditorRegion(LoadCellsBox, /*bInUserCreated=*/true);
 }
 
 void SWorldPartitionEditorGrid2D::BugItHere()
@@ -1822,7 +1818,8 @@ uint32 SWorldPartitionEditorGrid2D::PaintTextInfo(const FGeometry& AllottedGeome
 	const FVector WorldBoundsExtentInKM = (WorldBounds.GetExtent() * 2.0f) / 100000.0f;
 	if (TextWorldBoundsInKMWidget.IsValid())
 	{
-		TextWorldBoundsInKMWidget->SetText(FText::FromString(FString::Printf(TEXT("%.2fx%.2fx%.2f km"), WorldBoundsExtentInKM.X, WorldBoundsExtentInKM.Y, WorldBoundsExtentInKM.Z)));
+		const FIntVector4 Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+		TextWorldBoundsInKMWidget->SetText(FText::FromString(FString::Printf(TEXT("%.2fx%.2fx%.2f km"), WorldBoundsExtentInKM[Swizzle[0]], WorldBoundsExtentInKM[Swizzle[1]], WorldBoundsExtentInKM[Swizzle[2]])));
 	}
 
 	// Show profiling

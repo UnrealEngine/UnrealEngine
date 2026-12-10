@@ -1,7 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "CurveModel.h"
 #include "Drag/LatticeDragOp.h"
 #include "Framework/DelayedDrag.h"
 #include "ICurveEditorToolExtension.h"
@@ -9,8 +11,6 @@
 #include "LatticeDeformer2D.h"
 #include "LatticeDeformerState.h"
 #include "LatticeFwd.h"
-#include "Mirror/LatticeEdgeTangentMirrorOp.h"
-#include "Mirror/LatticePointTangentMirrorOp.h"
 #include "Misc/CurveChangeListener.h"
 #include "Misc/CurveViewRebuildListener.h"
 #include "Misc/EnumClassFlags.h"
@@ -27,6 +27,8 @@ class FText;
 class UCurveEditorTools_LatticeUndoObject;
 struct FTransactionContext;
 enum class ETransactionStateEventType : uint8;
+
+namespace UE::CurveEditor { struct FKeyMoveEntry; }
 
 namespace UE::CurveEditorTools
 {
@@ -107,6 +109,9 @@ private:
 	/** Call this if the keys have externally moved. Tries to fit the lattice grid over the keys or reconstructs a new rectangular one if not possible. */
 	void RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags = ELatticeUpdateFlags::None);
 	void RecomputeLatticeGrid(ELatticeUpdateFlags InRefreshFlags = ELatticeUpdateFlags::None);
+	
+	/** Checks whether the current lattice state is too small (e.g. after a drag) and hides it. */
+	void HideLatticeIfTooSmall();
 
 	/** Recomputes all draw data. */
 	void RecomputeDrawData(const FGeometry& InViewContainerGeometry, const TSharedPtr<FCurveEditor>& InCurveEditor);
@@ -139,6 +144,9 @@ private:
 	void HandleMoveEdgeToOpposite(int32 InEdgeIndex);
 	/** Handles double-clicking the lattice center. */
 	void HandleMirrorGrid();
+
+	/** Build the co-moving key set for this drag so a SetKeyPositions write drops any companion a co-moving switch key already relocates. */
+	TArray<UE::CurveEditor::FKeyMoveEntry> BuildMoveEntries() const;
 	
 	/** Called when a control point is dragged. */
 	void OnMoveControlPoint(

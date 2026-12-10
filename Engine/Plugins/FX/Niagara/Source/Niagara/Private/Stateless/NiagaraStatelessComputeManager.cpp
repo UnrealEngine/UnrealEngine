@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Stateless/NiagaraStatelessComputeManager.h"
 #include "Stateless/NiagaraStatelessEmitterData.h"
@@ -9,6 +10,10 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraGPUInstanceCountManager.h"
 #include "NiagaraRenderer.h"
+#include "NiagaraComponent.h"
+#include "NiagaraGPUProfilerInterface.h"
+
+#include "Particles/ParticlePerfStats.h"
 
 #include "GPUSortManager.h"
 #include "PrimitiveSceneProxy.h"
@@ -186,6 +191,8 @@ namespace NiagaraStatelessComputeManagerPrivate
 			const uint32 NumThreadGroups = FMath::DivideAndRoundUp<uint32>(GenerationRequest.ActiveParticles, NiagaraStateless::FSimulationShader::ThreadGroupSize);
 
 			const FIntVector NumWrappedThreadGroups = FComputeShaderUtils::GetGroupCountWrapped(NumThreadGroups);
+
+			FNiagaraGpuProfileScope GpuProfileScope(RHICmdList, ComputeInterface, FNiagaraGpuProfileEvent(EmitterInstance->WeakOwnerComponent.Get(), true));
 			FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, EmitterData->GetShaderParametersMetadata(), *ShaderParameters, NumWrappedThreadGroups);
 		}
 		RHICmdList.EndUAVOverlap(CountBufferUAV);
@@ -326,6 +333,11 @@ FNiagaraDataBuffer* FNiagaraStatelessComputeManager::GetDataBuffer(FRHICommandLi
 	{
 		case EComputeExecutionPath::CPU:
 		{
+		#if WITH_PARTICLE_PERF_STATS
+			UNiagaraComponent* StatsOwnerComponent = Cast<UNiagaraComponent>(EmitterInstance->WeakOwnerComponent.Get());
+			const FParticlePerfStatsContext PerfStatsContext = StatsOwnerComponent ? StatsOwnerComponent->GetPerfStatsContext() : FParticlePerfStatsContext();
+			PARTICLE_PERF_STAT_CYCLES_WITH_COUNT_RT(PerfStatsContext, RenderUpdate, 1);
+		#endif
 			bDidGenerateData = GenerateCPUDataForGPUSim(RHICmdList, EmitterInstance, CacheData->DataBuffer);
 			break;
 		}

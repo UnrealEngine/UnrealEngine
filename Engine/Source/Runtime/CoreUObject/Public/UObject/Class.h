@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Class.h: UClass definition.
@@ -683,7 +684,7 @@ public:
 	COREUOBJECT_API void StaticLink(bool bRelinkExistingProperties = false);
 
 	/** Creates the field/property links and gets structure ready for use at runtime */
-	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties);
+	AUTORTFM_OVERRIDE_MAY_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties);
 
 	/**
 	 * Serializes struct properties, does not handle defaults.  See SerializeBinEx for handling defaults.
@@ -764,7 +765,7 @@ public:
 
 #if DO_CHECK
 	/** Returns true if this object has been initialized to the point that its property chain data is available. */
-	bool DebugIsPropertyChainReady() const;
+	UE_INTERNAL COREUOBJECT_API bool DebugIsPropertyChainReady() const;
 #endif
 
 	/** Look up a property by an alternate name if it was not found in the first search, this is overridden for user structs */
@@ -1541,9 +1542,9 @@ namespace UE::CoreUObject::Private
 	}
 	template <typename CppStruct>
 		requires (!!TStructOpsTypeTraits<CppStruct>::WithPostLoad)
-	UE_INTERNAL void PostLoad(void* Data)
+	UE_INTERNAL void PostLoad(TNotNull<UObject*> Object, void* Data)
 	{
-		((CppStruct*)Data)->PostLoad();
+		((CppStruct*)Data)->PostLoad(Object);
 	}
 	#define UE_FOREACH_FAKE_VTABLE_FUNC_EDITOR_ONLY(...) __VA_ARGS__
 #else
@@ -1601,7 +1602,7 @@ namespace UE::CoreUObject::Private
 		IndexNameFunctype(24,	ResolveVisitedPathInfo,					void*(void* Data, const FPropertyVisitorInfo& Info)) \
 		UE_FOREACH_FAKE_VTABLE_FUNC_EDITOR_ONLY( \
 		IndexNameFunctype(25,	CanEditChange,							bool(const FEditPropertyChain& PropertyChain, const void* Data)) \
-		IndexNameFunctype(26,	PostLoad,								void(void* Data)) \
+		IndexNameFunctype(26,	PostLoad,								void(TNotNull<UObject*> Object, void* Data)) \
 		)
 
 	// These represent one function per optional function in the fake vtable.
@@ -2190,12 +2191,12 @@ public:
 		}
 
 		/** PostLoad property PostLoad signature. */
-		UE_INTERNAL void PostLoad(void* Data) const
+		UE_INTERNAL void PostLoad(TNotNull<UObject*> Object, void* Data) const
 		{
 			PRAGMA_DISABLE_INTERNAL_WARNINGS
 			if (HasPostLoad())
 			{
-				FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::PostLoad>()(Data);
+				FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::PostLoad>()(Object, Data);
 			}
 			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
@@ -4298,11 +4299,7 @@ public:
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	COREUOBJECT_API virtual void PostLoad() override;
 	COREUOBJECT_API virtual void FinishDestroy() override;
-	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		, FRemoteObjectId RemoteId
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
-	) override;
+	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName) override;
 	COREUOBJECT_API virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;
 	COREUOBJECT_API virtual void TagSubobjects(EObjectFlags NewFlags) override;
 	COREUOBJECT_API virtual void PostInitProperties() override;
@@ -4310,7 +4307,7 @@ public:
 	COREUOBJECT_API virtual FRestoreForUObjectOverwrite* GetRestoreForUObjectOverwrite() override;
 	COREUOBJECT_API virtual FString GetDesc() override;
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	COREUOBJECT_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 #if WITH_EDITOR
@@ -4338,12 +4335,18 @@ public:
 	// End of UStruct interface.
 
 #if WITH_EDITORONLY_DATA
-	UE_INTERNAL COREUOBJECT_API virtual bool ActivateTrackingPropertyValueFlag(EPropertyValueFlags Flags, void* Data) const override;
-	UE_INTERNAL COREUOBJECT_API virtual bool IsTrackingPropertyValueFlag(EPropertyValueFlags Flags, const void* Data) const override;
-	UE_INTERNAL COREUOBJECT_API virtual bool HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, const FProperty* Property, int32 ArrayIndex = 0) const override;
-	UE_INTERNAL COREUOBJECT_API virtual void SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* Data, const FProperty* Property, int32 ArrayIndex = 0) const override;
-	UE_INTERNAL COREUOBJECT_API virtual void ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) const override;
-	UE_INTERNAL COREUOBJECT_API virtual void SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const override;
+	UE_INTERNAL_OVERRIDE
+	COREUOBJECT_API virtual bool ActivateTrackingPropertyValueFlag(EPropertyValueFlags Flags, void* Data) const override;
+	UE_INTERNAL_OVERRIDE
+	COREUOBJECT_API virtual bool IsTrackingPropertyValueFlag(EPropertyValueFlags Flags, const void* Data) const override;
+	UE_INTERNAL_OVERRIDE
+	COREUOBJECT_API virtual bool HasPropertyValueFlag(EPropertyValueFlags Flags, const void* Data, const FProperty* Property, int32 ArrayIndex = 0) const override;
+	UE_INTERNAL_OVERRIDE
+	COREUOBJECT_API virtual void SetPropertyValueFlag(EPropertyValueFlags Flags, bool bValue, void* Data, const FProperty* Property, int32 ArrayIndex = 0) const override;
+	UE_INTERNAL_OVERRIDE
+	COREUOBJECT_API virtual void ResetPropertyValueFlags(EPropertyValueFlags Flags, void* Data) const override;
+	UE_INTERNAL_OVERRIDE
+	COREUOBJECT_API virtual void SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data, FStructuredArchiveRecord Record, FArchiveFieldName Name) const override;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Offset from UObject pointer to where properties start. This method will return a negative value if partials are present */
@@ -4551,14 +4554,23 @@ public:
 	COREUOBJECT_API void SetDefaultObject(UObject* InClassDefaultObject);
 
 	/**
-	 * Checks if the class default object is valid (not null and its address is a properly aligned pointer)
+	 * Checks if the class default object is valid (not null and its address is a properly aligned pointer, unless
+	 * lazy CDO creation was enabled with SetPreCreateCompiledInClassDefaultObjects(false))
 	 * @param	AlignmentCheck address alignment to check
 	 * @return	true if the CDO is valid
 	 */
 	inline bool CheckDefaultObjectIsValidLowLevelFast(const int32 AlignmentCheck) const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return ClassDefaultObject != nullptr && ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObject) & AlignmentCheck) == 0;
+
+		// a null CDO is a valid case when PreCreateCompiledInClassDefaultObjects is false, and we only
+		// need to check the flag when CDO is null (which should be rare in the normal case). We do not want
+		// to mass create the CDOs just for this check during a GC
+		if (ClassDefaultObject == nullptr)
+		{
+			return !GetPreCreateCompiledInClassDefaultObjects();
+		}
+		return ((UPTRINT)ObjectPtr_Private::Friend::NoAccessTrackingGet(ClassDefaultObject) & AlignmentCheck) == 0;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -5189,9 +5201,11 @@ public:
 	COREUOBJECT_API void PrepopulateWithInstance(TNotNull<UObject*> ObjectInstance, TNotNull<UObject*> InArchetype);
 
 	/**
-	 * Removes an object instance from the prepopulated graph, if it exists
+	 * Resets the graph to get it ready for using with OldObjectInstance, it will remove that instances and all its sub-instances of the graph.
+	 * @param OldObjectInstance to start reusing for
+	 * @param GarbageArchetypeInstances removed invalid entries
 	 */
-	COREUOBJECT_API void RemoveInstanceFromPrepopulate(TNotNull<UObject*> ObjectInstance);
+	COREUOBJECT_API void ResetForReuse(TNotNull<UObject*> OldObjectInstance, TArray<UObject*>& GarbageArchetypeInstances);
 
 	/**
 	 * Retrieves a list of objects that have the specified Outer
@@ -5200,6 +5214,13 @@ public:
 	 * @param	out_Components	receives the list of objects contained by SearchOuter
 	 */
 	COREUOBJECT_API void RetrieveObjectInstances( class UObject* SearchOuter, TArray<class UObject*>& out_Objects );
+
+	/**
+	 * Compares the Source to Dest mapping table to another specified graph
+	 * @param Other graph to compare against
+	 * @return false if they differ
+	 */
+	COREUOBJECT_API bool IsMappingIdentical(const FObjectInstancingGraph& Other) const;
 
 	/**
 	 * Allows looping over instances that were created during this instancing.
@@ -5643,6 +5664,13 @@ struct FPrimaryAssetId;
 struct FDateTime;
 
 template<> struct TBaseStructure<FDateTime>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+class FVariant;
+
+template<> struct TBaseStructure<FVariant>
 {
 	static COREUOBJECT_API UScriptStruct* Get();
 };

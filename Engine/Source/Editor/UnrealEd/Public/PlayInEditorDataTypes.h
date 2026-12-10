@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -195,6 +196,9 @@ public:
 	
 	/** If false, then PIE won't try to ask the Online Subsystem/"Use Online Logins" feature if it should authenticate the PIE sessions. */
 	bool bAllowOnlineSubsystem;
+
+	/** Host options in the form ?Key=Value?Flag?-Key. Uses native URL parsing and separate-process command-line handling. */
+	FString AdditionalUrlOptions;
 
 	bool HasPlayWorldPlacement() const
 	{

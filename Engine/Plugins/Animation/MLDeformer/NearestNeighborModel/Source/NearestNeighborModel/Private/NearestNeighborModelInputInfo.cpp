@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NearestNeighborModelInputInfo.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -22,7 +23,6 @@ void UNearestNeighborModelInputInfo::ExtractBoneRotations(USkeletalMeshComponent
     {
         const FName BoneName = GetBoneName(Index);
         const int32 SkelMeshBoneIndex = SkelMeshComponent->GetBoneIndex(BoneName);
-        FVector RotationVector = FVector::Zero();
         if(SkelMeshBoneIndex != INDEX_NONE)
         {
             BoneRotations[Index] = BoneTransforms[SkelMeshBoneIndex].GetRotation();

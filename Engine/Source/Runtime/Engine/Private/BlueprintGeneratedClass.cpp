@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/BlueprintGeneratedClass.h"
 
@@ -404,6 +405,7 @@ UBlueprintGeneratedClass::UBlueprintGeneratedClass(const FObjectInitializer& Obj
 	NumReplicatedProperties = 0;
 	bHasCookedComponentInstancingData = false;
 	bSupportsDynamicInstancedReference = false;
+	bIsNativePropertyInitFastPathDisabled = false;
 	bCustomPropertyListForPostConstructionInitialized = false;
 #if WITH_EDITORONLY_DATA
 	bIsInternalClass = false;
@@ -1214,6 +1216,12 @@ void UBlueprintGeneratedClass::UpdateCustomPropertyListForPostConstruction()
 	CustomPropertyListForPostConstruction.Reset();
 	bCustomPropertyListForPostConstructionInitialized = false;
 
+	// No need to generate the custom property list if the fast path is disabled.
+	if (bIsNativePropertyInitFastPathDisabled)
+	{
+		return;
+	}
+
 	// Find the first native antecedent. All non-native decendant properties are attached to the PostConstructLink chain (see UStruct::Link), so we only need to worry about properties owned by native super classes here.
 	if (UClass* SuperClass = FBlueprintGeneratedClassUtils::FindFirstNativeClassInHierarchy(GetSuperClass()))
 	{
@@ -1251,7 +1259,8 @@ void UBlueprintGeneratedClass::InitPropertiesFromCustomList(uint8* DataPtr, cons
 {
 	UE::TScopeLock SerializeAndPostLoadLock(SerializeAndPostLoadCritical);
 
-	if (GBlueprintNativePropertyInitFastPathDisabled
+	if (bIsNativePropertyInitFastPathDisabled
+		|| GBlueprintNativePropertyInitFastPathDisabled
 		|| !ensureMsgf(bCustomPropertyListForPostConstructionInitialized, TEXT("Custom Property List Not Initialized for %s"), *GetPathNameSafe(this))) // Something went wrong, probably a race condition
 	{
 		// Slow path - initialize all inherited native properties, regardless of whether they have been modified away from natively-initialized values.

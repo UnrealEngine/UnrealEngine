@@ -1,10 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyMethodWithClosure.h"
 #include "PyUtil.h"
 #include "PyPtr.h"
 
 #if WITH_PYTHON
+
+static_assert(sizeof(FPyCFunctionWithClosureObject) == sizeof(PyCFunctionObject), "FPyCFunctionWithClosureObject size must match PyCFunctionObject! Has the CPython layout changed?");
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, MethodDef) == STRUCT_OFFSET(PyCFunctionObject, m_ml), "FPyCFunctionWithClosureObject::MethodDef must match PyCFunctionObject::m_ml!");
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, SelfArg) == STRUCT_OFFSET(PyCFunctionObject, m_self), "FPyCFunctionWithClosureObject::SelfArg must match PyCFunctionObject::m_self!");
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, ModuleAttr) == STRUCT_OFFSET(PyCFunctionObject, m_module), "FPyCFunctionWithClosureObject::ModuleAttr must match PyCFunctionObject::m_module!");
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, WeakRefList) == STRUCT_OFFSET(PyCFunctionObject, m_weakreflist), "FPyCFunctionWithClosureObject::WeakRefList must match PyCFunctionObject::m_weakreflist!");
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, VectorCall) == STRUCT_OFFSET(PyCFunctionObject, vectorcall), "FPyCFunctionWithClosureObject::VectorCall must match PyCFunctionObject::vectorcall!");
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
 
 /** Free list of FPyCFunctionWithClosureObject instances to avoid allocation churn (chained via SelfArg) */
 struct FPyCFunctionWithClosureObjectFreeList
@@ -222,12 +234,21 @@ FPyCFunctionWithClosureObject* FPyCFunctionWithClosureObject::New(FPyMethodWithC
 	if (Self)
 	{
 		Self->MethodDef = InMethod;
+		InMethod->NumPythonReferences++;
 
 		Py_XINCREF(InSelf);
 		Self->SelfArg = InSelf;
 
 		Py_XINCREF(InModule);
 		Self->ModuleAttr = InModule;
+
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+		Self->WeakRefList = nullptr;
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
+		Self->VectorCall = nullptr;
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
 
 		PyObject_GC_Track(Self);
 	}
@@ -239,6 +260,18 @@ void FPyCFunctionWithClosureObject::Free(FPyCFunctionWithClosureObject* InSelf)
 {
 	PyObject_GC_UnTrack(InSelf);
 
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+	// Must happen before the instance is freed or recycled via the free list, otherwise any weakrefs would be left dangling
+	if (InSelf->WeakRefList)
+	{
+		PyObject_ClearWeakRefs((PyObject*)InSelf);
+	}
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+
+	if (InSelf->MethodDef)
+	{
+		InSelf->MethodDef->NumPythonReferences--;
+	}
 	InSelf->MethodDef = nullptr;
 
 	Py_XDECREF(InSelf->SelfArg);
@@ -302,6 +335,7 @@ FPyMethodWithClosureDescrObject* FPyMethodWithClosureDescrObject::NewImpl(PyType
 		Self->MethodName = PyUnicode_FromString(InMethod->MethodName);
 
 		Self->MethodDef = InMethod;
+		InMethod->NumPythonReferences++;
 
 		PyObject_GC_Track(Self);
 	}
@@ -318,6 +352,10 @@ void FPyMethodWithClosureDescrObject::Free(FPyMethodWithClosureDescrObject* InSe
 	Py_XDECREF(InSelf->MethodName);
 	InSelf->MethodName = nullptr;
 
+	if (InSelf->MethodDef)
+	{
+		InSelf->MethodDef->NumPythonReferences--;
+	}
 	InSelf->MethodDef = nullptr;
 
 	PyObject_GC_Del(InSelf);
@@ -393,7 +431,7 @@ PyTypeObject InitializePyCFunctionWithClosureType()
 				return Py_NotImplemented;
 			}
 
-			if (PyObject_IsInstance(InOther, (PyObject*)&PyCFunctionWithClosureType) != 1)
+			if (!PyObject_TypeCheck(InOther, &PyCFunctionWithClosureType))
 			{
 				Py_INCREF(Py_NotImplemented);
 				return Py_NotImplemented;
@@ -494,6 +532,10 @@ PyTypeObject InitializePyCFunctionWithClosureType()
 
 	PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC;
 
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+	PyType.tp_weaklistoffset = STRUCT_OFFSET(FPyCFunctionWithClosureObject, WeakRefList);
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+
 	PyType.tp_members = PyMembers;
 	PyType.tp_getset = PyGetSets;
 
@@ -571,7 +613,7 @@ PyTypeObject InitializePyMethodWithClosureDescrType()
 			}
 
 			PyObject* Self = PyTuple_GET_ITEM(InArgs, 0);
-			if (PyObject_IsSubclass((PyObject*)Py_TYPE(Self), (PyObject*)InSelf->OwnerType) != 1)
+			if (!PyType_IsSubtype(Py_TYPE(Self), InSelf->OwnerType))
 			{
 				PyErr_Format(PyExc_TypeError, "descriptor '%s' requires a '%s' object but received a '%s'", TCHAR_TO_UTF8(*FPyMethodWithClosureDescrObject::GetMethodName(InSelf)), InSelf->OwnerType->tp_name, Self->ob_type->tp_name);
 				return nullptr;

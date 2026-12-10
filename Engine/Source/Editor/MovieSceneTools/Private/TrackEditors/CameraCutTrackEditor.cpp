@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditors/CameraCutTrackEditor.h"
 
@@ -45,7 +46,7 @@ public:
 		: TCommands<FCameraCutTrackCommands>
 	(
 		"CameraCutTrack",
-		NSLOCTEXT("Contexts", "CameraCutTrack", "CameraCutTrack"),
+		NSLOCTEXT("Contexts", "CameraCutTrack", "Camera Cut Track"),
 		NAME_None, // "MainFrame" // @todo Fix this crash
 		FAppStyle::GetAppStyleSetName() // Icon Style Set
 	)
@@ -160,7 +161,7 @@ void FCameraCutTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder, UMo
 		FUIAction(
 			FExecuteAction::CreateSP(this, &FCameraCutTrackEditor::HandleToggleAutoArrangeSectionsExecute, CameraCutTrack),
 			FCanExecuteAction::CreateLambda([=]() { return CameraCutTrack != nullptr; }),
-			FIsActionChecked::CreateLambda([=]() { return CameraCutTrack->IsAutoManagingSections(); })
+			FIsActionChecked::CreateLambda([=]() { return CameraCutTrack->IsAutoArrangeSectionsEnabled(); })
 			),
 		"Edit",
 		EUserInterfaceActionType::ToggleButton
@@ -187,7 +188,7 @@ void FCameraCutTrackEditor::HandleToggleAutoArrangeSectionsExecute(UMovieSceneCa
 
 	CameraCutTrack->Modify();
 
-	CameraCutTrack->SetIsAutoManagingSections(!CameraCutTrack->IsAutoManagingSections());
+	CameraCutTrack->SetIsAutoManagingSections(!CameraCutTrack->IsAutoArrangeSectionsEnabled());
 
 	if (CameraCutTrack->IsAutoManagingSections())
 	{

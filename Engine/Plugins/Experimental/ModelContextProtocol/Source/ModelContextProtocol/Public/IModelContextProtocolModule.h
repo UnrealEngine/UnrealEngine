@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -59,11 +60,29 @@ public:
 	 */
 	virtual void RefreshTools() = 0;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGatherInstructions, TArray<FString>& /*OutInstructions*/);
+
+	/**
+	 * @return	A multicast delegate which is executed on each MCP initialize request. Listeners add their own model instructions, which the server
+	 *			joins into the initialize result's `instructions` field. Clients receive the instructions once, at initialize.
+	 *			initialize is also served while an editor modal dialog is open or a slow task runs, so listeners can run inside either:
+	 *			only gather text, and don't open dialogs or change editor state.
+	 */
+	virtual FOnGatherInstructions& OnGatherInstructions() = 0;
+
+	/** Broadcasts OnGatherInstructions and returns the model instructions that every listener adds. */
+	[[nodiscard]] virtual TArray<FString> GatherInstructions() const = 0;
+
 	/** Returns the MCP server instance, or nullptr if not created. */
 	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() = 0;
 
-	/** Creates and starts the MCP HTTP server on the specified port and URL path. */
-	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) = 0;
+	// `Server` affix here disambiguates from other subsystems on this facade (tools, resources, analytics).
+
+	/** Creates and starts the MCP HTTP server on the specified port and URL path. Callers resolve the port and path explicitly (typically via UE::ModelContextProtocol::GetServerPortNumber / GetServerUrlPath) so configured settings are never silently bypassed. */
+	virtual void StartServer(uint32 Port, const FString& UrlPath) = 0;
+
+	/** Starts the server if enabled by settings or the command line, leaving a running server untouched. Applications using bAutoStartServerExternallyManaged need to call this by themselves. */
+	virtual void AutoStartServer() = 0;
 
 	/** Stops and destroys the MCP HTTP server. */
 	virtual void StopServer() = 0;

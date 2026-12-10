@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,9 +32,9 @@ public:
 	 * NOTE: that these IDs are NOT interoperable across XR systems (vive vs. oculus, 
 	 * etc.). Using an ID from one system with another will have undefined results. 
 	 *
-	 * @param  DeviceListOut	A list of 
+	 * @param  DeviceListOut	A list of renderable devices this function adds to.
 	 *
-	 * @return True if the DeviceList was successfully updated, otherwise false. 
+	 * @return True if the DeviceList was successfully updated, otherwise false.
 	 */
 	virtual bool EnumerateRenderableDevices(TArray<int32>& DeviceListOut) = 0;
 
@@ -53,7 +54,7 @@ public:
 	 * 
 	 * @param  ControllerHand	The UE specific hand identifier you want a system specific device ID for.
 	 *
-	 * @return A device ID that is specific to this XRSystem (can only be interpreted by other members belonging to the same IXRSystemIdentifier) 
+	 * @return A device ID that is specific to this XRSystem (can only be interpreted by other members belonging to the same IXRSystemIdentifier) or INDEX_NONE.
 	 */
 	virtual int32 GetDeviceId(EControllerHand ControllerHand) = 0;
 
@@ -75,4 +76,17 @@ public:
 	 * @return A valid component pointer if the method succeeded, otherwise null.
 	 */
 	virtual UPrimitiveComponent* CreateRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool bForceSynchronous = false, const FXRComponentLoadComplete& OnLoadComplete = FXRComponentLoadComplete()) = 0;
+
+	/**
+	 * Same contract as CreateRenderComponent but explicitly skips any runtime render-model
+	 * source and uses the implementation's built-in fallback assets only. Lets a caller opt
+	 * into the bundled asset path when a runtime-supplied model is undesired.
+	 *
+	 * Default impl forwards to CreateRenderComponent — implementations that don't distinguish
+	 * a "built-in only" path keep their current behavior.
+	 */
+	virtual UPrimitiveComponent* CreateBuiltInRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool bForceSynchronous = false, const FXRComponentLoadComplete& OnLoadComplete = FXRComponentLoadComplete())
+	{
+		return CreateRenderComponent(DeviceId, Owner, Flags, bForceSynchronous, OnLoadComplete);
+	}
 };

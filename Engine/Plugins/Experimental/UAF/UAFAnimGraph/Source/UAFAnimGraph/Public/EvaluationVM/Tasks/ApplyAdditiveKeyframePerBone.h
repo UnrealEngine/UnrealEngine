@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@
 
 struct FBlendSampleData;
 class IBlendProfileInterface;
-class UUAFBlendMask;
+class UUAFSkeletonBlendMask;
 
 /*
  * Apply Additive Keyframe Per Bone Task
@@ -56,12 +57,12 @@ struct FUAFApplyAdditiveKeyframeWithBlendMaskTask : public FAnimNextApplyAdditiv
 
 	DECLARE_ANIM_EVALUATION_TASK(FUAFApplyAdditiveKeyframeWithBlendMaskTask)
 	
-	static UE_API FUAFApplyAdditiveKeyframeWithBlendMaskTask Make(const float InBlendWeight, const UUAFBlendMask* InBlendMask);
+	static UE_API FUAFApplyAdditiveKeyframeWithBlendMaskTask Make(const float InBlendWeight, const UUAFSkeletonBlendMask* InBlendMask);
 	
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 	
 	UPROPERTY()
-	TObjectPtr<const UUAFBlendMask> BlendMask = nullptr;
+	TObjectPtr<const UUAFSkeletonBlendMask> BlendMask = nullptr;
 };
 
 

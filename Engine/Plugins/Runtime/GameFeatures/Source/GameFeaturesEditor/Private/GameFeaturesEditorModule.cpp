@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/AssetManager.h"
 #include "Engine/AssetManagerSettings.h"
@@ -300,7 +301,10 @@ class FGameFeaturesEditorModule : public FDefaultModuleImpl
 					PluginTemplate.DefaultGameFeatureDataName,
 					PluginTemplate.bIsEnabledByDefault ? EPluginEnabledByDefault::Enabled : EPluginEnabledByDefault::Disabled,
 					PluginTemplate.PostCreatePythonScriptPath.FilePath,
-					PluginTemplate.PostCreatePythonScriptArguments)));
+					PluginTemplate.PostCreatePythonScriptArguments,
+					PluginTemplate.DefaultParentPlugins,
+					PluginTemplate.bDefaultParentReferenceEnabled,
+					PluginTemplate.bDefaultParentReferenceOptional)));
 			}
 		}
 	}
@@ -425,7 +429,8 @@ class FGameFeaturesEditorModule : public FDefaultModuleImpl
 		// Make sure the game has the appropriate asset manager configuration or we won't be able to load game feature data assets
 		FPrimaryAssetId DummyGameFeatureDataAssetId(UGameFeatureData::StaticClass()->GetFName(), NAME_None);
 		FPrimaryAssetRules GameDataRules = UAssetManager::Get().GetPrimaryAssetRules(DummyGameFeatureDataAssetId);
-		if (FApp::HasProjectName() && GameDataRules.IsDefault())
+		// Only when a game feature plugin needs the rule, matching UGameFeaturesSubsystem::OnAssetManagerCreated
+		if (FApp::HasProjectName() && GameDataRules.IsDefault() && GetDefault<UGameFeaturesSubsystemSettings>()->HasEnabledBuiltInGameFeaturePlugin())
 		{
 			FMessageLog("LoadErrors").Error()
 				->AddToken(FTextToken::Create(FText::Format(NSLOCTEXT("GameFeatures", "MissingRuleForGameFeatureData", "Asset Manager settings do not include an entry for assets of type {0}, which is required for game feature plugins to function."), FText::FromName(UGameFeatureData::StaticClass()->GetFName()))))

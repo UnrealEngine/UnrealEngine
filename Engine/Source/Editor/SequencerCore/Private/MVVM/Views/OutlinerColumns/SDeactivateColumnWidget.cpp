@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/Views/OutlinerColumns/SDeactivateColumnWidget.h"
 #include "MVVM/Selection/SequencerCoreSelection.h"
@@ -61,29 +62,12 @@ void SDeactivateColumnWidget::SetIsActive(const bool bInIsActive)
 		// If selected, modify all selected items
 		for (const FViewModelPtr Selected : *Editor->GetSelection()->GetOutlinerSelection())
 		{
-			SetIsActive_Internal(Selected, bInIsActive);
+			SetOutlinerItemDeactivated(Selected, bInIsActive);
 		}
 	}
 	else
 	{
-		SetIsActive_Internal(OutlinerItem.AsModel(), bInIsActive);
-	}
-}
-
-void SDeactivateColumnWidget::SetIsActive_Internal(const FViewModelPtr& ViewModel, const bool bInIsActive)
-{
-	// If this is deactivatable, deactivate only this
-	if (const TViewModelPtr<IDeactivatableExtension> Deactivatable = ViewModel.ImplicitCast())
-	{
-		Deactivatable->SetIsDeactivated(bInIsActive);
-	}
-	// Otherwise deactivate deactivatable children of this (if any)
-	else for (const TViewModelPtr<IDeactivatableExtension>& Child : ViewModel->GetDescendantsOfType<IDeactivatableExtension>())
-	{
-		if (Child->IsInheritable())
-		{
-			Child->SetIsDeactivated(bInIsActive);
-		}
+		SetOutlinerItemDeactivated(OutlinerItem.AsModel(), bInIsActive);
 	}
 }
 

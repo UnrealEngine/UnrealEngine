@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Parameterization/DataprepParameterization.h"
 
@@ -1471,16 +1472,16 @@ FProperty* UDataprepParameterization::AddPropertyToClass(const FName& Parameteri
 	FPropertyChangedEvent PropertyChangedEvent( BINDING.PropertyChain.Last().CachedProperty.Get(), EPropertyChangeType::Redirected, CurrentObject ); \
 	\
 	FEditPropertyChain EditPropertyChain; \
-	TMap<FString, int32> PropertiesIndex; \
+	TMap<FPropertyChangeEventContainerKey, int32> PropertiesIndex; \
 	PropertiesIndex.Reserve( BINDING.PropertyChain.Num() ); \
 	for ( const FDataprepPropertyLink& PropertyLink : BINDING.PropertyChain ) \
 	{ \
 		FProperty* Property = PropertyLink.CachedProperty.Get(); \
 		check( Property ); \
 		EditPropertyChain.AddTail( Property ); \
-		PropertiesIndex.Add( Property->GetName(), PropertyLink.ContainerIndex ); \
+		PropertiesIndex.Add( Property, PropertyLink.ContainerIndex ); \
 	} \
-	TArray<TMap<FString, int32>, TInlineAllocator<1>> ArrayIndexPerObject; \
+	TArray<TMap<FPropertyChangeEventContainerKey, int32>, TInlineAllocator<1>> ArrayIndexPerObject; \
 	ArrayIndexPerObject.Add( PropertiesIndex ); \
 	PropertyChangedEvent.SetArrayIndexPerObject( ArrayIndexPerObject ); \
 	\

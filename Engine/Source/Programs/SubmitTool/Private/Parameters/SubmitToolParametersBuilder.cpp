@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SubmitToolParametersBuilder.h"
 
@@ -23,6 +24,10 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 	ConfigHierarchy.Add({ TEXT("SubmitToolVersionDevOverride"), TEXT("{PROJECT}/Config/{TYPE}DevOverride.ini") });
 	ConfigHierarchy.Add({ TEXT("PlatformVersionDevOverride"), TEXT("{PROJECT}/Config/{PLATFORM}/{PLATFORM}{TYPE}DevOverride.ini") });
 #endif
+
+	IFileManager::Get().DeleteDirectory(*FConfiguration::SubstituteAndNormalizeDirectory(TEXT("$(SubmitToolConfigDir)/Dynamic")), false, true);
+	ConfigHierarchy.Add({ TEXT("SubmitToolDynamic"), TEXT("{PROJECT}/Config/Dynamic/{TYPE}.ini") });
+	ConfigHierarchy.Add({ TEXT("PlatformDynamic"), TEXT("{PROJECT}/Config/Dynamic/{PLATFORM}{TYPE}.ini") });
 
 	FString RootDir;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
@@ -49,27 +54,16 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 				if(bIsDir)
 				{
 					FString Dir = { FileOrDir };
-					if(Dir != TEXT("SubmitTool") && !Dir.Contains(TEXT("Engine"), ESearchCase::IgnoreCase))
+					if(!Dir.StartsWith(".") && Dir != TEXT("SubmitTool") && !Dir.Contains(TEXT("Engine"), ESearchCase::IgnoreCase))
 					{
-						const FString Extension = TEXT(".uproject");
-						TArray<FString> UProjects;
-						IFileManager::Get().FindFiles(UProjects, FileOrDir, *Extension);
+						// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
+						FString* ProjectIni = new FString(FPaths::Combine(Dir, TEXT("/Config/{TYPE}.ini")));
+						FString* Name = new FString(Dir);
+						ConfigHierarchy.Add( { **Name, **ProjectIni, EConfigLayerFlags::NoExpand } );
 
-						if(UProjects.Num() != 0)
-						{
-							// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
-							FString* ProjectIni = new FString(FPaths::Combine(Dir, TEXT("/Config/{TYPE}.ini")));
-							ConfigHierarchy.Add( { TEXT("Project"), **ProjectIni, EConfigLayerFlags::NoExpand } );
-
-							FString* ProjectPlatform = new FString(FPaths::Combine(Dir, TEXT("/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
-							ConfigHierarchy.Add({ TEXT("ProjectPlatform"), **ProjectPlatform });
-
-							// Let's hold on to this info for the preflight parameters
-							for (const FString& UProjectName : UProjects)
-							{
-								ProjectNames.Add(UProjectName.LeftChop(Extension.Len()));
-							}
-						}
+						FString* ProjectPlatform = new FString(FPaths::Combine(Dir, TEXT("/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
+						FString* PlatformName= new FString(Dir+TEXT("Platform"));
+						ConfigHierarchy.Add({ **PlatformName, **ProjectPlatform });
 					}
 				}
 
@@ -80,6 +74,15 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 	// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
 	FString* UserIni = new FString(FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitTool.ini"));
 	ConfigHierarchy.Add( { TEXT("User"), **UserIni, EConfigLayerFlags::NoExpand } );
+
+
+	// Keep this as the last file to load so it's reliable, this is used as a test cmdline override
+	FString IniFile;
+	if (FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::IniFile, IniFile) && !IniFile.IsEmpty())
+	{
+		FString* IniFileOverlay = new FString(MoveTemp(IniFile));
+		ConfigHierarchy.Add({ TEXT("IniFile"), **IniFileOverlay, EConfigLayerFlags::NoExpand });
+	}
 }
 
 FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()
@@ -145,7 +148,7 @@ FGeneralParameters FSubmitToolParametersBuilder::BuildGeneralParameters(const FC
 	if(Section != nullptr)
 	{
 		FStringOutputDevice Errors;
-		FGeneralParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FGeneralParameters::StaticStruct()->GetName());
+		FGeneralParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FGeneralParameters::StaticStruct()->GetName());
 
 		if(!Errors.IsEmpty())
 		{
@@ -182,7 +185,7 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters(const FConfigF
 	if(Section != nullptr)
 	{
 		FStringOutputDevice Errors;
-		FJiraParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FJiraParameters::StaticStruct()->GetName());
+		FJiraParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FJiraParameters::StaticStruct()->GetName());
 
 		if(!Errors.IsEmpty())
 		{
@@ -202,7 +205,7 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters(const FConfigF
 	 if (Section != nullptr)
 	 {
 		 FStringOutputDevice Errors;
-		 FTelemetryParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FTelemetryParameters::StaticStruct()->GetName());
+		 FTelemetryParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FTelemetryParameters::StaticStruct()->GetName());
 
 		 if (!Errors.IsEmpty())
 		 {
@@ -222,7 +225,7 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters(const FConfigF
 	 if(Section != nullptr)
 	 {
 		 FStringOutputDevice Errors;
-		 FIntegrationParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FIntegrationParameters::StaticStruct()->GetName());
+		 FIntegrationParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FIntegrationParameters::StaticStruct()->GetName());
 
 		 if(!Errors.IsEmpty())
 		 {
@@ -245,7 +248,7 @@ TArray<FTagDefinition> FSubmitToolParametersBuilder::BuildAvailableTags(const FC
 		{
 			FTagDefinition Definition;
 			FStringOutputDevice Errors;
-			FTagDefinition::StaticStruct()->ImportText(*SectionToText(Section.Value), &Definition, nullptr, 0, &Errors, FValidatorDefinition::StaticStruct()->GetName());
+			FTagDefinition::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(Section.Value), &Definition, nullptr, 0, &Errors, FValidatorDefinition::StaticStruct()->GetName());
 
 			if (Definition.bIsDisabled)
 			{
@@ -289,7 +292,7 @@ TMap<FString, FString> FSubmitToolParametersBuilder::BuildValidators(const FConf
 	{
 		if(Section.Key.StartsWith(ValidatorsSectionName))
 		{
-			Output.Add(Section.Key.Replace(ValidatorsSectionName, TEXT("")), SectionToText(Section.Value));
+			Output.Add(Section.Key.Replace(ValidatorsSectionName, TEXT("")), FSubmitToolCoreUtils::SectionToText(Section.Value));
 		}
 	}
 
@@ -306,7 +309,7 @@ TMap<FString, FString> FSubmitToolParametersBuilder::BuildPresubmitOperations(co
 	{
 		if(Section.Key.StartsWith(PresubmitOperationsSectionName))
 		{
-			Output.Add(Section.Key.Replace(PresubmitOperationsSectionName, TEXT("")), SectionToText(Section.Value));
+			Output.Add(Section.Key.Replace(PresubmitOperationsSectionName, TEXT("")), FSubmitToolCoreUtils::SectionToText(Section.Value));
 		}
 	}
 
@@ -321,7 +324,7 @@ FCopyLogParameters FSubmitToolParametersBuilder::BuildCopyLogParameters(const FC
 	if(Section != nullptr)
 	{
 		FStringOutputDevice Errors;
-		FCopyLogParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FCopyLogParameters::StaticStruct()->GetName());
+		FCopyLogParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FCopyLogParameters::StaticStruct()->GetName());
 
 		if(!Errors.IsEmpty())
 		{
@@ -340,7 +343,7 @@ FP4LockdownParameters FSubmitToolParametersBuilder::BuildP4LockdownParameters(co
 	if(Section != nullptr)
 	{
 		FStringOutputDevice Errors;
-		FP4LockdownParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FP4LockdownParameters::StaticStruct()->GetName());
+		FP4LockdownParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FP4LockdownParameters::StaticStruct()->GetName());
 
 		if(!Errors.IsEmpty())
 		{
@@ -360,7 +363,7 @@ FOAuthTokenParams FSubmitToolParametersBuilder::BuildOAuthParameters(const FConf
 	if(Section != nullptr)
 	{
 		FStringOutputDevice Errors;
-		FOAuthTokenParams::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FOAuthTokenParams::StaticStruct()->GetName());
+		FOAuthTokenParams::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FOAuthTokenParams::StaticStruct()->GetName());
 
 		if(!Errors.IsEmpty())
 		{
@@ -387,7 +390,7 @@ FIncompatibleFilesParams FSubmitToolParametersBuilder::BuildIncompatibleFilesPar
 	if(Section != nullptr)
 	{
 		FStringOutputDevice Errors;
-		FIncompatibleFilesParams::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FIncompatibleFilesParams::StaticStruct()->GetName());
+		FIncompatibleFilesParams::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FIncompatibleFilesParams::StaticStruct()->GetName());
 
 		if(!Errors.IsEmpty())
 		{
@@ -407,7 +410,7 @@ FHordeParameters FSubmitToolParametersBuilder::BuildHordeParameters(const FConfi
 	if(Section != nullptr)
 	{
 		FStringOutputDevice Errors;
-		FHordeParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FHordeParameters::StaticStruct()->GetName());
+		FHordeParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FHordeParameters::StaticStruct()->GetName());
 
 		if (!Errors.IsEmpty())
 		{
@@ -426,7 +429,7 @@ FAutoUpdateParameters FSubmitToolParametersBuilder::BuildAutoUpdateParameters(co
 	if(Section != nullptr)
 	{
 		FStringOutputDevice Errors;
-		FAutoUpdateParameters::StaticStruct()->ImportText(*SectionToText(*Section), &Output, nullptr, 0, &Errors, FAutoUpdateParameters::StaticStruct()->GetName());
+		FAutoUpdateParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FAutoUpdateParameters::StaticStruct()->GetName());
 
 		if (!Errors.IsEmpty())
 		{
@@ -447,25 +450,4 @@ FAutoUpdateParameters FSubmitToolParametersBuilder::BuildAutoUpdateParameters(co
 	return Output;
 }
 
-FString FSubmitToolParametersBuilder::SectionToText(const FConfigSection& InSection) const
-{
-	TArray<FString> lines;
-	for(const TPair<FName, FConfigValue>& Item : InSection.Array())
-	{
-		FString Value = Item.Value.GetValue();
-
-		// If it's an array/map/struct, we only need to quote the key, otherwise quote key and value
-		if((Value.IsNumeric() && !Value.Equals(TEXT("-"))) || (Value.StartsWith(TEXT("(")) && Value.EndsWith(TEXT(")")) && !Item.Key.ToString().Contains(TEXT("Regex"), ESearchCase::IgnoreCase)))
-		{
-			lines.Add(FString::Printf(TEXT("\"%s\"=%s"), *Item.Key.ToString(), *Item.Value.GetValue()));
-		}
-		else
-		{
-			lines.Add(FString::Printf(TEXT("\"%s\"=\"%s\""), *Item.Key.ToString(), *Item.Value.GetValue()));
-		}
-	}
-
-	FString FinalText = TEXT("(") + FString::Join(lines, TEXT(",")) + TEXT(")");
-	return FinalText;
-}
 

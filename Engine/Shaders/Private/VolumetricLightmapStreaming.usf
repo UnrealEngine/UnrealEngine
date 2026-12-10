@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	VolumetricLightmapStreaming.usf
@@ -105,14 +106,14 @@ void PatchIndirectionTextureCS(uint3 BrickID : SV_DispatchThreadID)
 }
 
 Texture3D<uint4> OldIndirectionTexture;
+// Passed in rather than queried from IndirectionTexture: GetDimensions() on the UAV returns 1x1x1 on some
+// Vulkan drivers when using VK_EXT_descriptor_buffer, which left all but the first cell unwritten.
+uint3 IndirectionTextureDimensions;
 
 [numthreads(4, 4, 4)]
 void MoveWholeIndirectionTextureCS(uint3 IndirectionTextureCellID : SV_DispatchThreadID) 
 {
-	uint3 IndirectionTextureDimenstions;
-	IndirectionTexture.GetDimensions(IndirectionTextureDimenstions.x, IndirectionTextureDimenstions.y, IndirectionTextureDimenstions.z);
-	
-	if (any(IndirectionTextureCellID >= IndirectionTextureDimenstions)) return;
+	if (any(IndirectionTextureCellID >= IndirectionTextureDimensions)) return;
 
 	uint4 IndirectionTextureOriginalValue = OldIndirectionTexture[IndirectionTextureCellID];
 	uint OriginalBrickLinearAddress = IndirectionTextureOriginalValue.x + IndirectionTextureOriginalValue.y * 256 + IndirectionTextureOriginalValue.z * 256 * 256;

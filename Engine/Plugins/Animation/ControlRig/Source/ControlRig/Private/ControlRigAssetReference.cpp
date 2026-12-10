@@ -1,11 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include  "ControlRigAssetReference.h"
 
 #include "ControlRig.h"
 #include "ControlRigBlueprintGeneratedClass.h"
 #include "ControlRigRuntimeAsset.h"
+#include "Misc/PackageName.h"
 #include "ModularRig.h"
+#include "StructUtils/PropertyBag.h"
+#include "UObject/PropertyTag.h"
+#include "UObject/UnrealType.h"
+#include "UObject/SoftObjectPtr.h"
 
 
 FControlRigAssetStrongReference::FControlRigAssetStrongReference(UObject* InAsset)
@@ -14,21 +20,21 @@ FControlRigAssetStrongReference::FControlRigAssetStrongReference(UObject* InAsse
 	{
 		return;
 	}
-	if (UBlueprint* Blueprint = Cast<UBlueprint>(InAsset))
-	{
-		BlueprintRigClass = Blueprint->GeneratedClass.Get();
-	}
-	else if (UBlueprintGeneratedClass* GeneratedClass = Cast<UBlueprintGeneratedClass>(InAsset))
-	{
-		BlueprintRigClass = GeneratedClass;
-	}
-	else if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(InAsset))
+	if (UControlRigRuntimeAsset* RuntimeAsset = Cast<UControlRigRuntimeAsset>(InAsset))
 	{
 		ControlRigAsset = RuntimeAsset;
+		return;
 	}
-	else if (TSubclassOf<UControlRig> ControlRigClass = Cast<UClass>(InAsset)) // in the case of FKControlRig::StaticClass()
+
+	// A Blueprint stands for its generated class, and a native class such as FKControlRig::StaticClass() for itself
+	const UBlueprint* Blueprint = Cast<UBlueprint>(InAsset);
+	UClass* AssetClass = Blueprint ? Blueprint->GeneratedClass.Get() : Cast<UClass>(InAsset);
+
+	// Store only a Control Rig class, so any other Blueprint or class leaves the reference unset
+	const bool bIsControlRigClass = AssetClass && AssetClass->IsChildOf(UControlRig::StaticClass());
+	if (bIsControlRigClass)
 	{
-		BlueprintRigClass = ControlRigClass.Get();
+		BlueprintRigClass = AssetClass;
 	}
 }
 
@@ -80,6 +86,11 @@ FString FControlRigAssetStrongReference::GetPathName() const
 		return ControlRigAsset.GetPathName();
 	}
 	return FString();
+}
+
+FSoftObjectPath FControlRigAssetStrongReference::ToSoftObjectPath() const
+{
+	return FSoftObjectPath(Get());
 }
 
 UObject* FControlRigAssetStrongReference::Get() const
@@ -313,6 +324,92 @@ UStruct* FControlRigAssetStrongReference::GetVariablesStruct() const
 	return nullptr;
 }
 
+const UStruct* FControlRigAssetStrongReference::GetOverrideOwnerStruct() const
+{
+	if (BlueprintRigClass)
+	{
+		return BlueprintRigClass.Get();
+	}
+	if (ControlRigAsset)
+	{
+		return ControlRigAsset->GetClass();
+	}
+
+	return nullptr;
+}
+
+uint8* FControlRigAssetStrongReference::GetOverrideSubjectMemory() const
+{
+	if (BlueprintRigClass)
+	{
+		return reinterpret_cast<uint8*>(BlueprintRigClass->GetDefaultObject<UControlRig>());
+	}
+	if (ControlRigAsset)
+	{
+		return reinterpret_cast<uint8*>(ControlRigAsset.Get());
+	}
+
+	return nullptr;
+}
+
+const FString& FControlRigAssetStrongReference::GetOverrideRootPath() const
+{
+	return ControlRigAsset ? RigVMVariableOverrides::BagRootPath : RigVMVariableOverrides::NoRootPath;
+}
+
+FString FControlRigAssetStrongReference::ConvertOverridePath(const FString& InPath) const
+{
+	if (!IsValid())
+	{
+		return FString();
+	}
+
+	FString VariableName = InPath;
+	VariableName.RemoveFromStart(RigVMVariableOverrides::BagRootPath);
+
+	FString LeadingName;
+	FString SubPath;
+	if (VariableName.Split(TEXT("->"), &LeadingName, &SubPath))
+	{
+		VariableName = LeadingName;
+		SubPath = TEXT("->") + SubPath;
+	}
+
+	// A subscript belongs to the path, not to the property name: 'Values[3]' is the property 'Values'
+	// indexed. Detach it before the lookup and re-attach it after - left on, no name can ever match and
+	// the override is dropped the next time the module is rebound.
+	FString ArrayIndexSuffix;
+	int32 SubscriptStart = INDEX_NONE;
+	if (VariableName.EndsWith(TEXT("]")) && VariableName.FindLastChar(TEXT('['), SubscriptStart))
+	{
+		ArrayIndexSuffix = VariableName.RightChop(SubscriptStart);
+		VariableName.LeftInline(SubscriptStart);
+	}
+
+	const FProperty* Property = FindVariablePropertyByName(FName(*VariableName));
+	if (Property == nullptr)
+	{
+		// Sanitization only runs one way, so a name that already came out of a bag never matches a
+		// blueprint's property. Compare the sanitized forms, which both representations agree on.
+		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(VariableName);
+		for (TFieldIterator<FProperty> PropertyIt(GetVariablesStruct()); PropertyIt; ++PropertyIt)
+		{
+			if (FInstancedPropertyBag::SanitizePropertyName(PropertyIt->GetFName()) == SanitizedName)
+			{
+				Property = *PropertyIt;
+				break;
+			}
+		}
+	}
+
+	if (Property == nullptr)
+	{
+		return FString();
+	}
+
+	return GetOverrideRootPath() + Property->GetName() + ArrayIndexSuffix + SubPath;
+}
+
 uint8* FControlRigAssetStrongReference::GetVariablesMemory() const
 {
 	if (BlueprintRigClass)
@@ -375,6 +472,31 @@ UControlRig* FControlRigAssetStrongReference::CreateInstance(UObject* InOuter, c
 	}
 
 	return nullptr;
+}
+
+bool FControlRigAssetStrongReference::SerializeFromMismatchedTag(FPropertyTag const& Tag, FStructuredArchive::FSlot Slot)
+{
+	// Both legacy FClassProperty and FObjectProperty serialize with Tag.Type == NAME_ObjectProperty
+	// (FClassProperty shares FObjectProperty's tag and does not override GetID()), so the stored
+	// object's runtime type is what disambiguates them:
+	//   UClass -> BlueprintRigClass; UControlRigRuntimeAsset -> ControlRigAsset.
+	if (Tag.Type == NAME_ObjectProperty)
+	{
+		TObjectPtr<UObject> LegacyObject;
+		Slot << LegacyObject;
+		if (UClass* AsClass = Cast<UClass>(LegacyObject.Get()))
+		{
+			BlueprintRigClass = AsClass;
+			ControlRigAsset = nullptr;
+		}
+		else
+		{
+			ControlRigAsset = Cast<UControlRigRuntimeAsset>(LegacyObject.Get());
+			BlueprintRigClass = nullptr;
+		}
+		return true;
+	}
+	return false;
 }
 
 uint32 GetTypeHash(const FControlRigAssetStrongReference& InSource)
@@ -517,6 +639,35 @@ UObject* FControlRigAssetSoftReference::LoadSynchronous(bool bForceLoad) const
 		Result = Get();
 	}
 	return Result;
+}
+
+bool FControlRigAssetSoftReference::SerializeFromMismatchedTag(FPropertyTag const& Tag, FStructuredArchive::FSlot Slot)
+{
+	// Both legacy FSoftClassProperty and FSoftObjectProperty serialize with Tag.Type == NAME_SoftObjectProperty
+	// (FSoftClassProperty shares FSoftObjectProperty's tag and does not override GetID()), so the stored path is
+	// what disambiguates them: a generated-class path ends with _C -> BlueprintRigClass; otherwise -> ControlRigAsset.
+	if (Tag.Type == NAME_SoftObjectProperty)
+	{
+		FSoftObjectPtr LegacyPtr;
+		Slot << LegacyPtr;
+		*this = FControlRigAssetSoftReference(LegacyPtr.ToSoftObjectPath());
+		return true;
+	}
+	return false;
+}
+
+FControlRigAssetSoftReference::FControlRigAssetSoftReference(const FSoftObjectPath& InAssetPath)
+{
+	// A generated class ends in _C; a native class lives in a script package
+	const bool bIsClass = InAssetPath.GetAssetName().EndsWith(TEXT("_C")) || FPackageName::IsScriptPackage(InAssetPath.GetLongPackageName());
+	if (bIsClass)
+	{
+		BlueprintRigClass = TSoftClassPtr<UControlRig>(InAssetPath);
+	}
+	else
+	{
+		ControlRigAsset = TSoftObjectPtr<UControlRigRuntimeAsset>(InAssetPath);
+	}
 }
 
 uint32 GetTypeHash(const FControlRigAssetSoftReference& InSource)

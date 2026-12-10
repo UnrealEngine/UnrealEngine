@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SequencerTrackBPEditor.h"
 #include "AssetRegistry/ARFilter.h"
@@ -319,7 +320,7 @@ void FSequencerTrackBPEditor::CreateNewSection(USequencerTrackBP* Track, TSubcla
 		NewSection->SetRange(TRange<FFrameNumber>(CurrentTime.Time.FrameNumber, CurrentTime.Time.FrameNumber + Duration));
 		NewSection->InitialPlacement(Track->GetAllSections(), CurrentTime.Time.FrameNumber, Duration.Value, Track->SupportsMultipleRows());
 
-		Track->AddSection(*NewSection);
+		Track->UMovieSceneTrack::AddSection(*NewSection);
 
 		SequencerPin->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	}

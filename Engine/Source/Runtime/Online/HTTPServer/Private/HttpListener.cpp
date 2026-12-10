@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "HttpListener.h"
 #include "HttpConnection.h"
@@ -9,6 +10,7 @@
 #include "Sockets.h"
 #include "Stats/Stats.h"
 #include "IPAddress.h"
+#include "Templates/UnrealTemplate.h"
 
 DEFINE_LOG_CATEGORY(LogHttpListener)
 
@@ -48,17 +50,6 @@ bool FHttpListener::StartListening()
 		return false;
 	}
 
-	FUniqueSocket NewSocket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("HttpListenerSocket"));
-	if (!NewSocket)
-	{
-		UE_LOGF(LogHttpListener, Error, 
-			"HttpListener - Unable to allocate stream socket");
-		return false;
-	}
-
-	NewSocket->SetNonBlocking(true);
-
-	// Bind to config-driven address
 	TSharedRef<FInternetAddr> BindAddress = SocketSubsystem->CreateInternetAddr();
 	Config = FHttpServerConfig::GetListenerConfig(ListenPort);
 	if (0 == Config.BindAddress.Compare(TEXT("any"), ESearchCase::IgnoreCase))
@@ -90,6 +81,17 @@ bool FHttpListener::StartListening()
 		return false;
 	}
 	BindAddress->SetPort(ListenPort);
+
+	FUniqueSocket NewSocket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("HttpListenerSocket"),
+		BindAddress->GetProtocolType());
+	if (!NewSocket)
+	{
+		UE_LOGF(LogHttpListener, Error,
+			"HttpListener - Unable to allocate stream socket");
+		return false;
+	}
+
+	NewSocket->SetNonBlocking(true);
 
 	if (Config.bReuseAddressAndPort)
 	{
@@ -128,10 +130,8 @@ bool FHttpListener::StartListening()
 	return true;
 }
 
-void FHttpListener::StopListening()
+void FHttpListener::StopListening(bool bDeferActiveConnectionClose)
 {
-	check(bIsListening);
-
 	// Tear down our top-level listener first
 	if (ListenSocket)
 	{
@@ -142,24 +142,34 @@ void FHttpListener::StopListening()
 	}
 	bIsListening = false;
 
-	const bool bRequestGracefulExit = true;
 	for (const auto& Connection : Connections)
 	{
-		Connection->RequestDestroy(bRequestGracefulExit);
+		Connection->RequestDestroy(bDeferActiveConnectionClose);
+	}
+	if (!bDeferActiveConnectionClose && TickDepth == 0)
+	{
+		Connections.Empty();
 	}
 }
 
 void FHttpListener::Tick(float DeltaTime)
 {
-	if (bIsListening)
+	if (!bIsListening)
 	{
-		// Accept new connections
-		AcceptConnections();
+		return;
+	}
 
-		// Tick Connections
-		TickConnections(DeltaTime);
+	TGuardValue<int32> TickDepthGuard(TickDepth, TickDepth + 1);
 
-		// Remove any destroyed connections
+	// Accept new connections
+	AcceptConnections();
+
+	// Tick Connections
+	TickConnections(DeltaTime);
+
+	// Only the outermost frame may delete. The pool holds the sole strong reference, so a nested reap frees a connection whose own Tick may be on the stack, and its swap-remove would also move an untested element behind the outer walk's cursor.
+	if (TickDepth == 1)
+	{
 		RemoveDestroyedConnections();
 	}
 }
@@ -229,22 +239,28 @@ void FHttpListener::AcceptConnections()
 void FHttpListener::TickConnections(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpListener_TickConnections);
-	for (const auto& Connection : Connections)
+
+	// Indexed rather than ranged-for, and holding a raw pointer rather than a reference, because a handler that pumps the engine loop re-enters here and appends, which reallocates.
+	for (int32 ConnectionIndex = 0; ConnectionIndex < Connections.Num(); ++ConnectionIndex)
 	{
-		check(Connection.IsValid());
+		FHttpConnection* Connection = Connections[ConnectionIndex].Get();
+		check(Connection != nullptr);
 
 		switch (Connection->GetState())
 		{
 		case EHttpConnectionState::AwaitingRead:
 		case EHttpConnectionState::Reading:
+		// Ticked so an opted-in route's parked handler learns the peer left, which no write would reveal here.
+		case EHttpConnectionState::AwaitingProcessing:
 			Connection->Tick(DeltaTime);
 			break;
 		}
 	}
 
-	for (const auto& Connection : Connections)
+	for (int32 ConnectionIndex = 0; ConnectionIndex < Connections.Num(); ++ConnectionIndex)
 	{
-		check(Connection.IsValid());
+		FHttpConnection* Connection = Connections[ConnectionIndex].Get();
+		check(Connection != nullptr);
 
 		switch (Connection->GetState())
 		{
@@ -258,13 +274,13 @@ void FHttpListener::TickConnections(float DeltaTime)
 void FHttpListener::RemoveDestroyedConnections()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpListener_RemoveDestroyedConnections);
-	for (auto ConnectionsIter = Connections.CreateIterator(); ConnectionsIter; ++ConnectionsIter)
+
+	// Enforced rather than assumed, because reaping from a nested tick frees a connection whose own Tick is on the stack below the handler that pumped.
+	check(TickDepth == 1);
+
+	// Not shrinking, because the pool oscillates and a realloc on every sweep would cost more than the slack.
+	Connections.RemoveAllSwap([](const TSharedPtr<FHttpConnection>& Connection)
 	{
-		// Remove any destroyed connections
-		if (EHttpConnectionState::Destroyed == ConnectionsIter->Get()->GetState())
-		{
-			ConnectionsIter.RemoveCurrent();
-			continue;
-		}
-	}
+		return EHttpConnectionState::Destroyed == Connection->GetState();
+	}, EAllowShrinking::No);
 }

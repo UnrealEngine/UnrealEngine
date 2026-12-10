@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 D3D12CommandContext.cpp: RHI  Command Context implementation.
@@ -915,8 +916,8 @@ void FD3D12CommandContextRedirector::RHITransferResources(TConstArrayView<FTrans
 			{
 				check(Param.Buffer == nullptr);
 
-				SrcResource = FD3D12CommandContext::RetrieveTexture(Param.Texture, Param.SrcGPUIndex )->GetResource();
-				DstResource = FD3D12CommandContext::RetrieveTexture(Param.Texture, Param.DestGPUIndex)->GetResource();
+				SrcResource = FD3D12CommandContext::RetrieveTexture(Param.Texture, Param.SrcGPUIndex )->GetResource(); //-V522
+				DstResource = FD3D12CommandContext::RetrieveTexture(Param.Texture, Param.DestGPUIndex)->GetResource(); //-V522
 			}
 			else
 			{
@@ -986,7 +987,7 @@ void FD3D12CommandContextRedirector::RHITransferResources(TConstArrayView<FTrans
 			// If the texture size is zero (Max.Z == 0, set in the constructor), copy the whole resource
 			if (Param.Max.Z == 0)
 			{
-				CopyContext->GraphicsCommandList()->CopyResource(DstTexture->GetResource()->GetResource(), SrcTexture->GetResource()->GetResource());
+				CopyContext->GraphicsCommandList()->CopyResource(DstTexture->GetResource()->GetResource(), SrcTexture->GetResource()->GetResource()); //-V522
 
 				CopyContext->UpdateResidency(SrcTexture->GetResource());
 				CopyContext->UpdateResidency(DstTexture->GetResource());
@@ -1149,7 +1150,7 @@ void FD3D12CommandContextRedirector::RHICrossGPUTransfer(TConstArrayView<FTransf
 			// If the texture size is zero (Max.Z == 0, set in the constructor), copy the whole resource
 			if (Param.Max.Z == 0)
 			{
-				SrcContext->GraphicsCommandList()->CopyResource(DstTexture->GetResource()->GetResource(), SrcTexture->GetResource()->GetResource());
+				SrcContext->GraphicsCommandList()->CopyResource(DstTexture->GetResource()->GetResource(), SrcTexture->GetResource()->GetResource()); //-V522
 
 				SrcContext->UpdateResidency(SrcTexture->GetResource());
 				SrcContext->UpdateResidency(DstTexture->GetResource());

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Broadcast/Channel/AvaBroadcastOutputChannel.h"
 #include "AvaMediaRenderTargetUtils.h"
@@ -133,7 +134,7 @@ namespace UE::AvaMedia::Private
 		//At some point we should support color conversion (ocio) but for now we push incoming texture as is
 		constexpr bool bDoLinearToSRGB = false;
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 		TShaderMapRef<FScreenPassVS> VertexShader(GlobalShaderMap);
 
 		//Configure source/output viewport to get the right UV scaling from source texture to output texture

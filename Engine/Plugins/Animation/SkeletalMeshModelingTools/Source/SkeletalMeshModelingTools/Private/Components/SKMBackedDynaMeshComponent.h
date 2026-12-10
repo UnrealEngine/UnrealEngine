@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -17,6 +18,11 @@ namespace UE::Geometry
 	class FMeshPlanarSymmetry;
 	struct FDynamicSubmesh3;
 	class FGroupTopology;
+}
+
+namespace SkeletalMeshToolsHelper
+{
+	class FMeshMorphTargetChange;
 }
 
 class USkeletonModifier;
@@ -73,22 +79,38 @@ public:
 		TSet<FName> EditedMorphTargets;
 
 	};
+
+	// Describes what a mesh change touched, so listeners can skip work that doesn't depend on it.
+	enum class EChangeFlags : uint8
+	{
+		None = 0,
+		// Only morph target deltas changed; topology and all other attributes are untouched.
+		MorphTargetDeltas = 1 << 0,
+		// Anything may have changed; listeners should treat the mesh as replaced.
+		GeneralEdit = 1 << 1,
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EChangeFlags);
 	
 
 	EMeshLODIdentifier Init(USkeletalMesh* InSkeletalMesh, EMeshLODIdentifier InLOD);
 	EMeshLODIdentifier GetLOD() const;
 	bool CommitToSkeletalMesh();
 
+	// Shows the opaque white the skinned renderer does when the asset has no vertex colors.
+	// Render-only, so it does not override the skeletal mesh data.
+	static void ApplySkinnedVertexColorParity(UDynamicMeshComponent& InComponent, const USkeletalMesh& InSkeletalMesh);
+
 	void DiscardChanges();
 
 	void MarkDirty();
-	void MarkBaseGeometryDirty();
 	void HandleSkeletonChange(USkeletonModifier* InModifier);
 	void ForwardVisibilityChangeRequest(bool bInVisible);
 
-	void HandleGeometryUpdate(
+	// Returns false if the edit was rejected and the mesh is unchanged.
+	bool HandleGeometryUpdate(
 		const FName EditingMorphTargetName,
 		const FDynamicMesh3& PosedMesh,
+		const TArray<int32>* TransformedEditingMeshVertices,
 		const TArray<FMatrix>& BoneMatrices,
 		const TMap<FName, float>& MorphTargetWeights,
 		const UE::Geometry::FDynamicSubmesh3* InSubmesh = nullptr
@@ -123,6 +145,9 @@ public:
 
 	// Lazily rebuilds when base geometry changes; pointer is invalidated by such edits.
 	const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry();
+
+	// Returns true if the bone is weighted
+	bool IsBoneWeighted(FName BoneName);
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestingVisibilityChange, bool);
 	FOnRequestingVisibilityChange& GetOnRequestingVisibilityChange() {return OnRequestingVisibilityChangeDelegate;}
@@ -134,7 +159,9 @@ public:
 	void ClearExpectAssetChange() { bExpectAssetChange = false; }
 
 	void FlushPendingEvents();
-	FSimpleMulticastDelegate& OnChanged() {return OnChangedEvent; };
+	// Broadcasts the union of change flags accumulated since the last flush.
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnChanged, EChangeFlags);
+	FOnChanged& OnChanged() {return OnChangedEvent; };
 	FSimpleMulticastDelegate& OnSkeletonChanged() {return OnSkeletonChangedEvent; };
 
 	virtual void BeginDestroy() override;
@@ -157,20 +184,31 @@ protected:
 
 	TSharedPtr<FDynamicMesh3> GetMeshCopy();
 	void MarkDirtyDirect();
-	void MarkBaseGeometryDirtyDirect();
+
+	struct FWeightedBonesTracker
+	{
+		bool IsBoneWeighted(FName BoneName) const;
+		bool IsUpToDate(int32 InChangeCount) const;
+		void Rebuild(int32 InChangeCount, const FDynamicMesh3& Mesh, const FReferenceSkeleton& RefSkeleton);
+		void Reset();
+
+	private:
+		// Derived from the mesh; rebuilt when BuiltAtChangeCount no longer matches Trackers.ChangeCount
+		TSet<FName> WeightedBones;
+		int32 BuiltAtChangeCount = -1;
+	};
 
 	struct FTrackers
 	{
 		TSharedPtr<FDynamicMesh3> InitialAssetMesh;
 		
 		int32 ChangeCount = 0;
-		// Base Geometry determines if symmetry tracking needs to be updated
-		int32 BaseGeometryChangeCount = 0;	
 		
 		FReferenceSkeleton RefSkeleton;
 		TArray<FTransform> ComponentSpaceBoneTransformsRefPose;
 		FSkeletonChangeTracker SkeletonChangeTracker;
 		FMorphTargetChangeTracker MorphTargetChangeTracker;
+		FWeightedBonesTracker WeightedBonesTracker;
 	};
 
 	FTrackers Trackers;
@@ -181,8 +219,8 @@ protected:
 
 	bool bExpectAssetChange = false;
 	
-	bool bPendingChangeEvent = false;
-	FSimpleMulticastDelegate OnChangedEvent;
+	EChangeFlags PendingChangeFlags = EChangeFlags::None;
+	FOnChanged OnChangedEvent;
 	bool bPendingSkeletonChangeEvent = false;
 	FSimpleMulticastDelegate OnSkeletonChangedEvent;
 
@@ -200,6 +238,7 @@ protected:
 		FTrackers OldTrackers;
 		FTrackers NewTrackers;
 		bool bIsCommitChange = false;
+		EChangeFlags ChangeFlags = EChangeFlags::GeneralEdit;
 		FTrackerChange(USkeletalMeshBackedDynamicMeshComponent* InComponent);
 		virtual FString ToString() const override;
 		virtual void Apply(UObject* Object) override;
@@ -214,7 +253,7 @@ protected:
 	class FChangeScope 
 	{
 	public:
-		FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange = true);
+		FChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, bool bInRecordMeshChange = true, EChangeFlags InChangeFlags = EChangeFlags::GeneralEdit);
 		~FChangeScope();
 
 		void MarkAsCommitChange();
@@ -233,23 +272,45 @@ protected:
 	class FTrackerChangeScope : public FChangeScope
 	{
 	public:
-		FTrackerChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent) : FChangeScope(InComponent, false) {}
+		FTrackerChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, EChangeFlags InChangeFlags = EChangeFlags::GeneralEdit) : FChangeScope(InComponent, false, InChangeFlags) {}
+	};
+
+	class FMorphTargetChangeScope
+	{
+	public:
+		FMorphTargetChangeScope(USkeletalMeshBackedDynamicMeshComponent* InComponent, FName InMorphTargetName, const TArray<int32>& InVertices);
+		~FMorphTargetChangeScope();
+
+	private:
+		TOptional<FTrackerChangeScope> TrackerChangeScope;
+		TUniquePtr<SkeletalMeshToolsHelper::FMeshMorphTargetChange> MorphTargetChange;
+
+		USkeletalMeshBackedDynamicMeshComponent* Component = nullptr;
 	};
 
 
 	
 	friend class FChangeScope;
+	friend class FMorphTargetChangeScope;
 	friend class FTrackerChange;
+
+	// Symmetry and group topology are dropped here rather than tracked with counters: every way the mesh changes,
+	// including tool commits that reallocate it and undo/redo, ends in a UDynamicMesh change broadcast.
+	void HandleMeshObjectChanged(UDynamicMesh* ChangedMeshObject, FDynamicMeshChangeInfo ChangeInfo);
+	FDelegateHandle MeshObjectChangedHandleForCaches;
 
 	// Query only symmetry, not allow to modify mesh
 	TPimplPtr<UE::Geometry::FMeshPlanarSymmetry> ReadOnlySymmetry;
-	int32 BaseGeometryVersionForCurrentSymmetry = -1;
 	void UpdateSymmetryIfNeeded();
 
-	// Cached group topology, lazily built and invalidated when base geometry changes
+	// Cached group topology, lazily built and dropped when base geometry may have changed
 	TPimplPtr<UE::Geometry::FGroupTopology> CachedGroupTopology;
-	int32 BaseGeometryVersionForCurrentGroupTopology = -1;
 	void UpdateGroupTopologyIfNeeded();
+
+	// Rebuilds the weighted-bones tracker when the change count has moved since the last build.
+	void UpdateWeightedBonesIfNeeded();
 };
+
+ENUM_CLASS_FLAGS(USkeletalMeshBackedDynamicMeshComponent::EChangeFlags);
 
 #undef UE_API

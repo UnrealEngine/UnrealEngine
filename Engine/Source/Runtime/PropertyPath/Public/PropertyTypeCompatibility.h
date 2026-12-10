@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -379,15 +380,17 @@ struct FConcreteTypeCompatibleWithReflectedTypeHelper<TWeakObjectPtr<T>>
 	}
 };
 
-/** Weak object partial specialization */
+/** Lazy object partial specialization */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 template<typename T>
 struct FConcreteTypeCompatibleWithReflectedTypeHelper<TLazyObjectPtr<T>>
 {
-	static bool IsConcreteTypeCompatibleWithReflectedType(FProperty* Property) 
+	static bool IsConcreteTypeCompatibleWithReflectedType(FProperty* Property)
 	{
 		return Property->GetClass() == FLazyObjectProperty::StaticClass();
 	}
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** 
  * Check whether the concrete type T is compatible with the reflected type of a FProperty for 

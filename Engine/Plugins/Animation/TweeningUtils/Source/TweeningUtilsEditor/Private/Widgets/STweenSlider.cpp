@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/STweenSlider.h"
 
@@ -341,7 +342,8 @@ void STweenSlider::UpdateLastMousePositionOnSlider(const FGeometry& InGeometry, 
 {
 	// Compute the offset the widget has from the left side of the screen, subtracts that offset from mouse x, and divides mouse x by widget length.
 	const float DistToLeftScreenEdge = InGeometry.GetAbsolutePosition().X;
-	const float SliderAbsLength = InGeometry.GetAbsoluteSize().X;
+	// -1.f because LockMouseToWidget prevents the mouse from fully going to the right end of the widget, so the user would be unable to reach value 1.
+	const float SliderAbsLength = InGeometry.GetAbsoluteSize().X - 1.f; 
 	const float MouseInRange = FMath::Clamp(InMousePos.X - DistToLeftScreenEdge, 0, SliderAbsLength);
 	Pimpl->LastMousePositionOnSliderBar = MouseInRange / SliderAbsLength;
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -713,6 +714,8 @@ namespace Chaos
 	{
 		TFieldArrayView<FVector> ResultsView(FinalResults, 0, FinalResults.Num());
 
+		Chaos::FPBDRigidsSolver::FPBDRigidsEvolution* Evolution = RigidSolver->GetEvolution();
+
 		static_cast<const FFieldNode<FVector>*>(FieldCommand.RootNode.Get())->Evaluate(FieldContext, ResultsView);
 
 		if (FieldCommand.PhysicsType == EFieldPhysicsType::Field_LinearForce)
@@ -721,14 +724,19 @@ namespace Chaos
 			{
 				for (const FFieldContextIndex& Index : FieldContext.GetEvaluatedSamples())
 				{
-					Chaos::FPBDRigidParticleHandle* RigidHandle = ParticleHandles[Index.Sample]->CastToRigidParticle();
-					if (RigidHandle && !RigidHandle->Disabled() && (RigidHandle->ObjectState() == Chaos::EObjectStateType::Dynamic || RigidHandle->ObjectState() == Chaos::EObjectStateType::Sleeping))
+					const FVector DeltaForce = ResultsView[Index.Result];
+					if (!DeltaForce.IsZero())
 					{
-						if (RigidHandle->Sleeping())
+						Chaos::FPBDRigidParticleHandle* RigidHandle = ParticleHandles[Index.Sample]->CastToRigidParticle();
+						if (RigidHandle && !RigidHandle->Disabled() && RigidHandle->IsDynamic())
 						{
-							RigidHandle->SetObjectStateLowLevel(Chaos::EObjectStateType::Dynamic);
+							// wake before adding, the force we accumulate would not survive the state change
+							if (Evolution && RigidHandle->IsSleeping())
+							{
+								Evolution->WakeParticle(RigidHandle);
+							}
+							RigidHandle->AddForce(DeltaForce);
 						}
-						RigidHandle->AddForce(ResultsView[Index.Result]);
 					}
 				}
 			}
@@ -739,14 +747,18 @@ namespace Chaos
 			{
 				for (const FFieldContextIndex& Index : FieldContext.GetEvaluatedSamples())
 				{
-					Chaos::FPBDRigidParticleHandle* RigidHandle = ParticleHandles[Index.Sample]->CastToRigidParticle();
-					if (RigidHandle && (RigidHandle->ObjectState() == Chaos::EObjectStateType::Dynamic || RigidHandle->ObjectState() == Chaos::EObjectStateType::Sleeping))
+					const FVector DeltaTorque = ResultsView[Index.Result];
+					if (!DeltaTorque.IsZero())
 					{
-						if (RigidHandle->Sleeping())
+						Chaos::FPBDRigidParticleHandle* RigidHandle = ParticleHandles[Index.Sample]->CastToRigidParticle();
+						if (RigidHandle && !RigidHandle->Disabled() && RigidHandle->IsDynamic())
 						{
-							RigidHandle->SetObjectStateLowLevel(Chaos::EObjectStateType::Dynamic);
+							if (Evolution && RigidHandle->IsSleeping())
+							{
+								Evolution->WakeParticle(RigidHandle);
+							}
+							RigidHandle->AddTorque(DeltaTorque);
 						}
-						RigidHandle->AddTorque(ResultsView[Index.Result]);
 					}
 				}
 			}

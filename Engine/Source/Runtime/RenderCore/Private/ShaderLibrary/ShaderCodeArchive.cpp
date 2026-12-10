@@ -1,13 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ShaderCodeArchive.h"
-
+#include "IShaderRuntimeMaterializer.h"
+#include "ShaderLibrary/ShaderMaterializationTableRegistry.h"
+#include "ShaderRuntimeRegistry.h"
+#include "Async/ManualResetEvent.h"
+#include "Async/Mutex.h"
 #include "Async/ParallelFor.h"
+#include "Async/UniqueLock.h"
 #include "Compression/OodleDataCompression.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MemStack.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
 #include "RHI.h"
@@ -19,6 +26,7 @@
 #include "ShaderCodeLibrary.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
+#include "ShaderRuntimeCommon.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
 #include "Stats/Stats.h"
@@ -95,6 +103,211 @@ static FAutoConsoleVariableRef CVarPreloadShaderPriority(
 	TEXT("4-Max\n"),
 	ECVF_Default
 );
+
+// FIoStoreShaderCodeArchive::CreateShader decompresses a shader's whole group for every shader it creates, and the start-up PSO
+// precache creates every global compute shader, so a group is decoded once per shader in it. With a budget, recently decoded
+// groups are kept and a group is decoded about once; a thread that needs a group another thread is decoding waits for it (the
+// game, render and RHI threads at most FrameThreadMaxWaitMs, then they decode on their own). The RHI copies a shader's code
+// during its create call, so a group may leave the cache at any time after that. 0 = off (every creation decodes its group).
+int32 GShaderCodeLibraryDecodedGroupCacheMB = 0;
+static void OnShaderCodeLibraryDecodedGroupCacheChanged(IConsoleVariable* Variable);
+static FAutoConsoleVariableRef CVarShaderCodeLibraryDecodedGroupCacheMB(
+	TEXT("r.ShaderCodeLibrary.DecodedGroupCacheMB"),
+	GShaderCodeLibraryDecodedGroupCacheMB,
+	TEXT("Megabytes of decompressed IoStore shader groups kept for later shader creations (least recently used first out), ")
+	TEXT("so that a group is decompressed about once instead of once per shader created from it. ")
+	TEXT("0 (default) = off: every shader creation decompresses its whole group."),
+	FConsoleVariableDelegate::CreateStatic(&OnShaderCodeLibraryDecodedGroupCacheChanged),
+	ECVF_Default
+);
+
+DECLARE_MEMORY_STAT(TEXT("Decoded Shader Group Cache"), STAT_Shaders_DecodedShaderGroupCache, STATGROUP_Shaders);
+
+namespace UE::ShaderGroupCache
+{
+	/** One decoded group. The thread that adds it decodes it; threads that need it meanwhile wait for Decoded. */
+	struct FDecodedShaderGroup
+	{
+		TArray<uint8, TAlignedHeapAllocator<16>> Bytes;
+		UE::FManualResetEvent Decoded;
+		int64 Size = 0;
+		uint64 LastUse = 0;
+	};
+	using FDecodedShaderGroupRef = TSharedPtr<FDecodedShaderGroup, ESPMode::ThreadSafe>;
+	using FReleasedGroups = TArray<FDecodedShaderGroupRef, TInlineAllocator<8>>;	// let go of after the cache's lock
+
+	/**
+	 * How long a frame thread (the game, render or RHI thread) waits for a decode another thread does before it decodes on its
+	 * own: longer than decoding a group normally takes, so it only gives up when the other thread is stalled (a background
+	 * worker the OS has preempted).
+	 */
+	static constexpr double FrameThreadMaxWaitMs = 2.0;
+
+	/** Waits for another thread's work; a frame thread gives up after FrameThreadMaxWaitMs and gets false. */
+	inline bool WaitForOtherThread(UE::FManualResetEvent& Event, bool bFrameThread)
+	{
+		if (bFrameThread)
+		{
+			return Event.WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(FrameThreadMaxWaitMs));
+		}
+		Event.Wait();
+		return true;
+	}
+
+	/** Decoded groups of every IoStore shader library, keyed by (library, group index), within a byte budget. */
+	class FDecodedShaderGroupCache
+	{
+	public:
+		/** The cache; created on the first call with bCreate (never destroyed: libraries may be torn down during exit). */
+		static FDecodedShaderGroupCache* Get(bool bCreate)
+		{
+			static std::atomic<FDecodedShaderGroupCache*> Instance{nullptr};
+			FDecodedShaderGroupCache* Cache = Instance.load(std::memory_order_acquire);
+			if (!Cache && bCreate)
+			{
+				FDecodedShaderGroupCache* New = new FDecodedShaderGroupCache;
+				if (Instance.compare_exchange_strong(Cache, New, std::memory_order_acq_rel))
+				{
+					Cache = New;
+				}
+				else
+				{
+					delete New;	// another thread created it first; Cache holds that one
+				}
+			}
+			return Cache;
+		}
+
+		/**
+		 * The group's decoded bytes. On a miss the group is added and Decode(uint8* OutBytes) fills it on this thread, while
+		 * other threads that need it wait; on a hit this returns at once, or once the decoding thread has finished. A frame
+		 * thread (bFrameThread) that would wait longer than FrameThreadMaxWaitMs gets nullptr and decodes on its own. The
+		 * returned reference keeps the bytes alive however the cache changes meanwhile.
+		 */
+		template <typename DecodeFunc>
+		FDecodedShaderGroupRef FindOrDecode(const void* Archive, int32 GroupIndex, int64 GroupSize, int64 BudgetBytes, bool bFrameThread, DecodeFunc&& Decode)
+		{
+			FDecodedShaderGroupRef Group;
+			bool bDecodeHere = false;
+			FReleasedGroups Evicted;
+			{
+				UE::TUniqueLock Lock(Mutex);
+				FDecodedShaderGroupRef& Slot = Groups.FindOrAdd(FKey{Archive, GroupIndex});
+				if (!Slot)
+				{
+					Slot = MakeShared<FDecodedShaderGroup, ESPMode::ThreadSafe>();
+					Slot->Size = GroupSize;
+					Group = Slot;
+					Bytes += GroupSize;
+					INC_MEMORY_STAT_BY(STAT_Shaders_DecodedShaderGroupCache, GroupSize);
+					bDecodeHere = true;
+					EvictUntilWithin(BudgetBytes, Group.Get(), Evicted);
+				}
+				else
+				{
+					Group = Slot;
+				}
+				Group->LastUse = ++Clock;
+			}
+			Evicted.Empty();	// outside the lock: an evicted group's last reference frees its bytes here
+			if (bDecodeHere)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(DecodedShaderGroupCache_Decode);
+				Group->Bytes.SetNumUninitialized(IntCastChecked<int32>(GroupSize));
+				Decode(Group->Bytes.GetData());
+				Group->Decoded.Notify();
+			}
+			else if (!Group->Decoded.IsNotified())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(DecodedShaderGroupCache_Wait);
+				if (!WaitForOtherThread(Group->Decoded, bFrameThread))
+				{
+					return nullptr;
+				}
+			}
+			return Group;
+		}
+
+		/** Forgets a library's groups (it is closing). Threads that still use one keep it alive until they are done. */
+		void RemoveArchive(const void* Archive)
+		{
+			FReleasedGroups Removed;	// released after the lock, at the end of this function
+			UE::TUniqueLock Lock(Mutex);
+			for (TMap<FKey, FDecodedShaderGroupRef>::TIterator It(Groups); It; ++It)
+			{
+				if (It.Key().Archive == Archive)
+				{
+					Bytes -= It.Value()->Size;
+					DEC_MEMORY_STAT_BY(STAT_Shaders_DecodedShaderGroupCache, It.Value()->Size);
+					Removed.Add(MoveTemp(It.Value()));
+					It.RemoveCurrent();
+				}
+			}
+		}
+
+		/** Drops least recently used groups until the cache holds at most BudgetBytes (the budget was lowered). */
+		void Trim(int64 BudgetBytes)
+		{
+			FReleasedGroups Evicted;	// released after the lock, at the end of this function
+			UE::TUniqueLock Lock(Mutex);
+			EvictUntilWithin(BudgetBytes, nullptr, Evicted);
+		}
+
+	private:
+		struct FKey
+		{
+			const void* Archive;
+			int32 GroupIndex;
+			bool operator==(const FKey& Other) const { return Archive == Other.Archive && GroupIndex == Other.GroupIndex; }
+			friend uint32 GetTypeHash(const FKey& Key) { return HashCombineFast(::PointerHash(Key.Archive), ::GetTypeHash(Key.GroupIndex)); }
+		};
+
+		/**
+		 * Under Mutex: drops least recently used groups until the cache fits BudgetBytes; Keep (the group being added) stays. The
+		 * dropped references go to OutEvicted, for the caller to release after the lock. The scan is linear in the cached
+		 * groups, at most the budget over the smallest group.
+		 */
+		void EvictUntilWithin(int64 BudgetBytes, const FDecodedShaderGroup* Keep, FReleasedGroups& OutEvicted)
+		{
+			while (Bytes > BudgetBytes)
+			{
+				const FKey* Oldest = nullptr;
+				uint64 OldestUse = MAX_uint64;
+				for (const TPair<FKey, FDecodedShaderGroupRef>& Pair : Groups)
+				{
+					if (Pair.Value.Get() != Keep && Pair.Value->LastUse < OldestUse)
+					{
+						OldestUse = Pair.Value->LastUse;
+						Oldest = &Pair.Key;
+					}
+				}
+				if (!Oldest)
+				{
+					break;
+				}
+				const FKey Key = *Oldest;
+				FDecodedShaderGroupRef& Evicted = Groups.FindChecked(Key);
+				Bytes -= Evicted->Size;
+				DEC_MEMORY_STAT_BY(STAT_Shaders_DecodedShaderGroupCache, Evicted->Size);
+				OutEvicted.Add(MoveTemp(Evicted));
+				Groups.Remove(Key);
+			}
+		}
+
+		UE::FMutex Mutex;
+		TMap<FKey, FDecodedShaderGroupRef> Groups;
+		int64 Bytes = 0;
+		uint64 Clock = 0;
+	};
+}
+
+static void OnShaderCodeLibraryDecodedGroupCacheChanged(IConsoleVariable* Variable)
+{
+	if (UE::ShaderGroupCache::FDecodedShaderGroupCache* Cache = UE::ShaderGroupCache::FDecodedShaderGroupCache::Get(false))
+	{
+		Cache->Trim(FMath::Max<int64>(0, int64(GShaderCodeLibraryDecodedGroupCacheMB) << 20));
+	}
+}
 
 #if !UE_BUILD_SHIPPING
 float GShaderCodeLibraryOptionalShaderFailChance = 0.0f;
@@ -743,17 +956,8 @@ void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCo
 
 	// PreloadEntries are recreated in deterministic order during Finalize, so we do not need to sort them.
 
-	// Sort each ShaderMap's internal data
-	TArrayView<uint32> ShaderIndicesView = TArrayView<uint32>(ShaderIndices);
-	for (FShaderMapEntry& Entry : ShaderMapEntries)
-	{
-		if (Entry.NumShaders > 0)
-		{
-			TArrayView<uint32> Indices = ShaderIndicesView.Mid(Entry.ShaderIndicesOffset, Entry.NumShaders);
-			Algo::Sort(Indices);
-		}
-		// PreloadIndices are recreated during Finalize, so we do not need to sort them.
-	}
+	// Indices positions of a ShaderMap inside ShaderIndices should not be modified, as FShader::ResourceIndex depends on it.
+	// PreloadIndices are recreated during Finalize, so we do not need to sort them.
 
 	// Find the SortOrder of ShaderMaps
 	TArray<uint32> ShaderMapSortOrder;
@@ -767,6 +971,7 @@ void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCo
 			return ShaderMapHashes[AIndex] < ShaderMapHashes[BIndex];
 		});
 
+	TArrayView<uint32> ShaderIndicesView = TArrayView<uint32>(ShaderIndices);
 	// Shuffle ShaderMaps into the new order
 	TArrayType<FShaderMapEntry> NewShaderMapEntries;
 	TArrayType<FShaderHash> NewShaderMapHashes;
@@ -882,7 +1087,7 @@ bool FSerializedShaderArchive::SerializeHeaderVersion(FArchive& Ar)
 	using UE::ShaderLibrary::Private::GShaderCodeArchiveVersion;
 	uint32 Version = Ar.IsLoading() ? 0u : GShaderCodeArchiveVersion;
 	Ar << Version;
-	return Version == GShaderCodeArchiveVersion;
+	return !Ar.GetError() && Version == GShaderCodeArchiveVersion;
 }
 
 void FSerializedShaderArchive::Serialize(FArchive& Ar)
@@ -1559,6 +1764,17 @@ bool FShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutC
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 
+	// The read task is launched after ShaderPreloadLock is released: it takes the lock itself (OnShaderPreloadFinished), and
+	// without worker threads (-nothreading) a task whose reads are done runs inline in Unlock()
+	TGraphTask<FPreloadShaderTask>* TaskToLaunch = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (TaskToLaunch)
+		{
+			TaskToLaunch->Unlock();
+		}
+	};
+
 	FWriteScopeLock Lock(ShaderPreloadLock);
 
 	FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
@@ -1579,9 +1795,8 @@ bool FShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutC
 
 		EAsyncIOPriorityAndFlags DontCache = GShaderCodeLibraryAsyncLoadingAllowDontCache ? AIOP_FLAG_DONTCACHE : AIOP_MIN;
 		IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
-		auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
-		ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
-		Task->Unlock();
+		TaskToLaunch = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
+		ShaderPreloadEntry.PreloadEvent = TaskToLaunch->GetCompletionEvent();
 
 		INC_DWORD_STAT_BY(STAT_Shaders_ShaderPreloadMemory, ShaderEntry.Size);
 
@@ -1606,6 +1821,16 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 	const EAsyncIOPriorityAndFlags IOPriority = (EAsyncIOPriorityAndFlags)GShaderCodeLibraryAsyncLoadingPriority;
 	const uint32 FrameNumber = GFrameNumber;
 	uint32 PreloadMemory = 0u;
+
+	// As in PreloadShader: the read tasks are launched after ShaderPreloadLock is released
+	TArray<TGraphTask<FPreloadShaderTask>*, TInlineAllocator<16>> TasksToLaunch;
+	ON_SCOPE_EXIT
+	{
+		for (TGraphTask<FPreloadShaderTask>* Task : TasksToLaunch)
+		{
+			Task->Unlock();
+		}
+	};
 	
 	FWriteScopeLock Lock(ShaderPreloadLock);
 
@@ -1638,7 +1863,7 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 			IMemoryReadStreamRef PreloadData = FileCacheHandle->ReadData(ReadCompletionEvents, LibraryCodeOffset + ShaderEntry.Offset, ShaderEntry.Size, IOPriority | DontCache);
 			auto Task = TGraphTask<FPreloadShaderTask>::CreateTask(&ReadCompletionEvents).ConstructAndHold(this, ShaderIndex, MoveTemp(PreloadData));
 			ShaderPreloadEntry.PreloadEvent = Task->GetCompletionEvent();
-			Task->Unlock();
+			TasksToLaunch.Add(Task);
 			OutCompletionEvents.Add(ShaderPreloadEntry.PreloadEvent);
 		}
 		else if (ShaderPreloadEntry.PreloadEvent)
@@ -1925,6 +2150,7 @@ struct FShaderIndexToShaderMapIndicesPair
 class FShaderCodeArchiveProcessor
 {
 	const bool bSeparateRaytracingShaders;
+	const TSet<uint64>* HotShaderHashes;	// shaders in the set never share a group with shaders outside it
 	const uint32 MaxUncompressedShaderGroupSize;
 	const TStringConversion<TStringConvert<TCHAR, UTF8CHAR>> Utf8FormatName;
 
@@ -1947,7 +2173,7 @@ class FShaderCodeArchiveProcessor
 	TArray<TArray<uint32>> StoredGroupShaderIndices;
 
 public:
-	FShaderCodeArchiveProcessor(const FName& Format, FIoStoreShaderCodeArchiveHeader& OutHeader);
+	FShaderCodeArchiveProcessor(const FName& Format, FIoStoreShaderCodeArchiveHeader& OutHeader, const TSet<uint64>* InHotShaderHashes = nullptr);
 
 	void ProcessSerializedShaders(const FSerializedShaderArchive& SerializedShaders);
 
@@ -1959,6 +2185,9 @@ private:
 	// We begin with separating raytracing and non-raytracing shaders, so we can avoid preloading RTX in non-RT runs.
 	void SplitShaderGroupForRaytracing(TArray<uint32>& CurrentShaderGroup);
 
+	// Between the raytracing and the size split: with a hot set, the shaders in HotShaderHashes and the rest go to separate groups.
+	void SplitShaderGroupForHotSet(TArray<uint32>& CurrentShaderGroup);
+
 	// Second stage of processing shader group. Here we potentially split the group into smaller ones (as equally as possible),
 	// striving to meet limit imposed by r.ShaderCodeLibrary.MaxShaderGroupSize.
 	void SplitShaderGroupBySize(TArray<uint32>& CurrentShaderGroup);
@@ -1968,8 +2197,9 @@ private:
 
 };
 
-FShaderCodeArchiveProcessor::FShaderCodeArchiveProcessor(const FName& Format, FIoStoreShaderCodeArchiveHeader& OutHeader)
+FShaderCodeArchiveProcessor::FShaderCodeArchiveProcessor(const FName& Format, FIoStoreShaderCodeArchiveHeader& OutHeader, const TSet<uint64>* InHotShaderHashes)
 	: bSeparateRaytracingShaders(Format == FName("PCD3D_SM5"))
+	, HotShaderHashes(InHotShaderHashes)
 	// get the effective maximum uncompressed group size (cannot be lower than 1)
 	, MaxUncompressedShaderGroupSize(FMath::Max(static_cast<uint32>(GShaderCodeLibraryMaxShaderGroupSize), 1U))
 	, Utf8FormatName(Format.ToString())
@@ -2188,11 +2418,34 @@ void FShaderCodeArchiveProcessor::BuildShaderToShadermapsArray()
 	Algo::Sort(ShaderToShadermapsArray, FShaderIndexToShaderMapIndicesPair::Sort);
 }
 
+void FShaderCodeArchiveProcessor::SplitShaderGroupForHotSet(TArray<uint32>& CurrentShaderGroup)
+{
+	if (HotShaderHashes == nullptr)
+	{
+		SplitShaderGroupBySize(CurrentShaderGroup);
+		return;
+	}
+	TArray<uint32> HotShaders;
+	TArray<uint32> ColdShaders;
+	for (uint32 ShaderIndex : CurrentShaderGroup)
+	{
+		(HotShaderHashes->Contains(OutHeader.ShaderHashes[ShaderIndex].Hash) ? HotShaders : ColdShaders).Add(ShaderIndex);
+	}
+	if (!HotShaders.IsEmpty())
+	{
+		SplitShaderGroupBySize(HotShaders);
+	}
+	if (!ColdShaders.IsEmpty())
+	{
+		SplitShaderGroupBySize(ColdShaders);
+	}
+}
+
 void FShaderCodeArchiveProcessor::SplitShaderGroupForRaytracing(TArray<uint32>& CurrentShaderGroup)
 {
 	if (!bSeparateRaytracingShaders)
 	{
-		SplitShaderGroupBySize(CurrentShaderGroup);
+		SplitShaderGroupForHotSet(CurrentShaderGroup);
 	}
 	else
 	{
@@ -2215,11 +2468,11 @@ void FShaderCodeArchiveProcessor::SplitShaderGroupForRaytracing(TArray<uint32>& 
 
 		if (LIKELY(!NonraytracingShaders.IsEmpty()))
 		{
-			SplitShaderGroupBySize(NonraytracingShaders);
+			SplitShaderGroupForHotSet(NonraytracingShaders);
 		}
 		if (UNLIKELY(!RaytracingShaders.IsEmpty()))
 		{
-			SplitShaderGroupBySize(RaytracingShaders);
+			SplitShaderGroupForHotSet(RaytracingShaders);
 		}
 	}
 }
@@ -2391,7 +2644,8 @@ void FShaderCodeArchiveProcessor::AddNewShaderGroup(TArray<uint32>& ShaderIndice
 	Stats.MaxGroupSize = FMath::Max(Stats.MaxGroupSize, CurrentGroupSize);
 }
 
-void FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(const FName& Format, const FSerializedShaderArchive& SerializedShaders, FIoStoreShaderCodeArchiveHeader& OutHeader)
+void FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(const FName& Format, const FSerializedShaderArchive& SerializedShaders, FIoStoreShaderCodeArchiveHeader& OutHeader,
+	const TSet<uint64>* HotShaderHashes)
 {
 	// Higher level description of the group splitting algo that follows:
 	// We compress together shaders that are loaded together (all other strategies, like grouping similar shaders, were found to compress better but not reduce RAM usage).
@@ -2401,7 +2655,9 @@ void FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(const FName
 	// (to avoid too large groups that will take too much time to decompress - this is regulated by r.ShaderCodeLibrary.MaxShaderGroupSize). The results of that process (note, it can still be
 	// a single group) is added to the header.
 	// Each group's indices, like in case of shadermaps, are stored in ShaderIndices array. Before we append a new group's indices however, we look if we can find an existing range that we can reuse.
-	FShaderCodeArchiveProcessor ArchiveProcessor(Format, OutHeader);
+	// With a hot set, each candidate group is also split into the shaders in the set and the rest, next to the raytracing split, so
+	// a packager can store the never-used groups apart (IoStoreShaderLibraryProcessor's -ShaderColdContainer).
+	FShaderCodeArchiveProcessor ArchiveProcessor(Format, OutHeader, HotShaderHashes);
 	ArchiveProcessor.ProcessSerializedShaders(SerializedShaders);
 }
 
@@ -2548,6 +2804,41 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 
 			Library->DebugVisualizer.Initialize(Library->Header.ShaderEntries.Num());
 
+#if PLATFORM_WASM
+			// The groups whose code the packager moved to a later-loaded container (IoStoreShaderLibraryProcessor, -ShaderColdContainer)
+			// are left out of shader map preloads (PreloadShaderMap): preloading them would download that container at start-up
+			const FIoChunkId ColdTableChunkId = ShaderCodeArchive::GetColdGroupTableChunkId(ChunkId);
+			if (InIoDispatcher.DoesChunkExist(ColdTableChunkId))
+			{
+				FIoBatch ColdBatch = InIoDispatcher.NewBatch();
+				FIoRequest ColdRequest = ColdBatch.Read(ColdTableChunkId, FIoReadOptions(), IoDispatcherPriority_Max);
+				FEvent* ColdEvent = FPlatformProcess::GetSynchEventFromPool();
+				ColdBatch.IssueAndTriggerEvent(ColdEvent);
+				ColdEvent->Wait();
+				FPlatformProcess::ReturnSynchEventToPool(ColdEvent);
+				const FIoBuffer* ColdBuffer = ColdRequest.GetResult();
+				const int32 NumGroups = Library->Header.ShaderGroupEntries.Num();
+				const uint32* Words = ColdBuffer && ColdBuffer->DataSize() >= 8 ? reinterpret_cast<const uint32*>(ColdBuffer->Data()) : nullptr;
+				if (Words && Words[0] == ShaderCodeArchive::ColdGroupTableMagic && Words[1] == uint32(NumGroups)
+					&& ColdBuffer->DataSize() >= 8 + uint64(FMath::DivideAndRoundUp(NumGroups, 32)) * 4)
+				{
+					Library->ColdShaderGroups.Init(false, NumGroups);
+					int32 NumCold = 0;
+					for (int32 Group = 0; Group < NumGroups; ++Group)
+					{
+						const bool bCold = ((Words[2 + Group / 32] >> (Group % 32)) & 1u) != 0;
+						Library->ColdShaderGroups[Group] = bCold;
+						NumCold += bCold ? 1 : 0;
+					}
+					UE_LOGF(LogShaderLibrary, Display, "Shader code library %ls: %d of %d groups are cold; shader map preloads leave them out.", *InLibraryName, NumCold, NumGroups);
+				}
+				else
+				{
+					UE_LOGF(LogShaderLibrary, Warning, "Shader code library %ls: its cold group table does not read; every group preloads.", *InLibraryName);
+				}
+			}
+#endif
+
 			// Dump debug info if enabled
 			if (FParse::Param(FCommandLine::Get(), TEXT("DumpShaderLibraryHashes")))
 			{
@@ -2569,6 +2860,12 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 						DumpShaderCodeArchiveHashes(Library->Header, *DumpFile);
 					}
 				}
+			}
+
+			// Try to load table, may not exist
+			if ((Library->MaterializationTableRef = FShaderMaterializationTableRegistry::Get().FindOrLoadTable(InPlatform, InIoDispatcher)))
+			{
+				UE_LOG(LogShaderLibrary, Display, TEXT("Using shared canonical table for shader library '%s'"), *InLibraryName);
 			}
 
 			UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls. Total %d unique shaders.", *InLibraryName, Library->Header.ShaderEntries.Num());
@@ -2596,10 +2893,20 @@ FIoStoreShaderCodeArchive::~FIoStoreShaderCodeArchive()
 {
 	DEC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, GetSizeBytes());
 	Teardown();
+	// No decoded group of this library may outlive it (a later library could be created at this address).
+	if (UE::ShaderGroupCache::FDecodedShaderGroupCache* Cache = UE::ShaderGroupCache::FDecodedShaderGroupCache::Get(false))
+	{
+		Cache->RemoveArchive(this);
+	}
 }
 
 void FIoStoreShaderCodeArchive::OnCloseShaderCode()
 {
+	// The library is closing; free its decoded groups.
+	if (UE::ShaderGroupCache::FDecodedShaderGroupCache* Cache = UE::ShaderGroupCache::FDecodedShaderGroupCache::Get(false))
+	{
+		Cache->RemoveArchive(this);
+	}
 	// Release shader group data now since the backing IoStore memory is about to be unmounted.
 	// The preload entries themselves are kept alive and will be cleaned up in Teardown().
 	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
@@ -2611,6 +2918,15 @@ void FIoStoreShaderCodeArchive::OnCloseShaderCode()
 
 void FIoStoreShaderCodeArchive::Teardown()
 {
+	// Free this library's decoded groups.
+	if (UE::ShaderGroupCache::FDecodedShaderGroupCache* Cache = UE::ShaderGroupCache::FDecodedShaderGroupCache::Get(false))
+	{
+		Cache->RemoveArchive(this);
+	}
+
+	// Release table
+	MaterializationTableRef.Reset();
+	
 	DebugVisualizer.SaveShaderUsageBitmap(GetName(), GetPlatform());
 	uint32 DeletedPreloadEntryBytes = 0;
 	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
@@ -2866,6 +3182,16 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEve
 		}
 #endif
 
+#if PLATFORM_WASM
+		// A cold group's code is in a later-loaded container, so the map holds a reference to it without reading it; a shader of it
+		// created later loads it then (CreateShader -> PreloadShaderGroup)
+		if (ColdShaderGroups.IsValidIndex(ShaderGroupIndex) && ColdShaderGroups[ShaderGroupIndex])
+		{
+			AddRefPreloadedShaderGroup(ShaderGroupIndex);
+			continue;
+		}
+#endif
+
 		// only shaders we actually want to preload should be marked as such, not just everything in the group
 		DebugVisualizer.MarkExplicitlyPreloadedForVisualization(ShaderIndex);
 		PreloadShaderGroup(ShaderGroupIndex, OutCompletionEvents
@@ -2923,6 +3249,16 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FCoreDele
 				, Callsite
 #endif
 			);
+			continue;
+		}
+#endif
+
+#if PLATFORM_WASM
+		// A cold group's code is in a later-loaded container, so the map holds a reference to it without reading it; a shader of it
+		// created later loads it then (CreateShader -> PreloadShaderGroup)
+		if (ColdShaderGroups.IsValidIndex(ShaderGroupIndex) && ColdShaderGroups[ShaderGroupIndex])
+		{
+			AddRefPreloadedShaderGroup(ShaderGroupIndex);
 			continue;
 		}
 #endif
@@ -3070,6 +3406,18 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	const FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[ShaderIndex];
 	const int32 GroupIndex = GetGroupIndexForShader(ShaderIndex);
 
+#if PLATFORM_WASM
+	// Whether this group's read was already in flight (a preload) or is started by this call
+	bool bPreloadInFlightBefore = false;
+	{
+		// a plain lookup: a shader nobody preloaded (first created at run time, e.g. after a renderer feature is turned on) has
+		// no entry yet, and FindExistingPreloadEntry asserts on that; PreloadShaderGroup below creates it
+		FReadScopeLock Lock(PreloadedShaderGroupsLock);
+		FShaderGroupPreloadEntry* const* ExistingPtr = PreloadedShaderGroups.Find(GroupIndex);
+		const FShaderGroupPreloadEntry* Existing = ExistingPtr ? *ExistingPtr : nullptr;
+		bPreloadInFlightBefore = Existing && Existing->PreloadEvent.IsValid() && !Existing->PreloadEvent->IsComplete();
+	}
+#endif
 	// Preload shader group if it wasn't yet. This will also addref it so we can be sure it will exist.
 	FGraphEventArray Dummy;
 #if UE_SCA_DEBUG_PRELOADING
@@ -3124,6 +3472,25 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			{
 				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d", WaitDuration * 1000.0, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
 			}
+#if PLATFORM_WASM
+			{
+				// Which shader waited on which read (the group's container offset can be looked up in the .utoc), counted over
+				// the run; Verbose, and only the first 300 waits
+				static std::atomic<int32> Waits{0};
+				static std::atomic<int64> WaitMicroseconds{0};
+				const int32 Count = Waits.fetch_add(1) + 1;
+				const int64 TotalUs = WaitMicroseconds.fetch_add(int64(WaitDuration * 1e6)) + int64(WaitDuration * 1e6);
+				const FIoStoreShaderGroupEntry& Group = Header.ShaderGroupEntries[GroupIndex];
+				if (Count <= 300)
+				{
+					UE_LOGF(LogShaderLibrary, Verbose, "SHADER_PRELOAD_WAIT #%d %.2f ms (%.1f ms in all): shader %ls index %d freq %d, group %d (%u shaders, %u bytes stored, %u raw), chunk %ls, library %ls, preload in flight before: %s, refs %d, frame %d/%d, at %.3f s",
+						Count, WaitDuration * 1000.0, double(TotalUs) / 1000.0, *Header.ShaderHashes[ShaderIndex].ToString(), ShaderIndex, int32(ShaderEntry.Frequency),
+						GroupIndex, Group.NumShaders, Group.CompressedSize, Group.UncompressedSize,
+						*LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName(), bPreloadInFlightBefore ? "yes" : "no",
+						PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber, FPlatformTime::Seconds() - GStartTime);
+				}
+			}
+#endif
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderMiss, 1, ECsvCustomStatOp::Accumulate);
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderWaitTime, WaitDuration * 1000.0f, ECsvCustomStatOp::Accumulate);
 		}
@@ -3185,11 +3552,32 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	FMemMark Mark(MemStack);
 	FIoStoreShaderGroupEntry& GroupEntry = Header.ShaderGroupEntries[GroupIndex];
 	const bool IsGroupCompressed = GroupEntry.IsGroupCompressed();
+	// Keeps a cached decoded group alive until the RHI has copied this shader's code (below).
+	UE::ShaderGroupCache::FDecodedShaderGroupRef DecodedGroup;
 	if (IsGroupCompressed)
 	{
-		uint8* UncompressedCode = reinterpret_cast<uint8*>(MemStack.Alloc(GroupEntry.UncompressedSize, 16));
-		DecompressShadergroupWithOodleAndExtraLogging(GroupIndex, Header.ShaderGroupIoHashes[GroupIndex], GroupEntry, ShaderIndex, ShaderEntry.ShaderGroupIndex, Header.ShaderHashes[ShaderIndex], UncompressedCode, GroupEntry.UncompressedSize, ShaderCode, DataSize);
-		ShaderCode = reinterpret_cast<uint8*>(UncompressedCode) + ShaderEntry.UncompressedOffsetInGroup;
+		uint8* UncompressedCode = nullptr;
+		const int64 DecodedCacheBytes = int64(GShaderCodeLibraryDecodedGroupCacheMB) << 20;
+		if (DecodedCacheBytes > 0 && int64(GroupEntry.UncompressedSize) <= DecodedCacheBytes)
+		{
+			const uint8* CompressedCode = ShaderCode;
+			const bool bFrameThread = IsInGameThread() || IsInActualRenderingThread() || IsInRHIThread();
+			DecodedGroup = UE::ShaderGroupCache::FDecodedShaderGroupCache::Get(true)->FindOrDecode(this, GroupIndex, GroupEntry.UncompressedSize, DecodedCacheBytes, bFrameThread,
+				[&](uint8* OutBytes)
+				{
+					DecompressShadergroupWithOodleAndExtraLogging(GroupIndex, Header.ShaderGroupIoHashes[GroupIndex], GroupEntry, ShaderIndex, ShaderEntry.ShaderGroupIndex, Header.ShaderHashes[ShaderIndex], OutBytes, GroupEntry.UncompressedSize, CompressedCode, DataSize);
+				});
+			if (DecodedGroup)
+			{
+				UncompressedCode = DecodedGroup->Bytes.GetData();
+			}
+		}
+		if (!UncompressedCode)	// no cache (or a frame thread whose wait for another thread's decode timed out): decode on the memory stack
+		{
+			UncompressedCode = reinterpret_cast<uint8*>(MemStack.Alloc(GroupEntry.UncompressedSize, 16));
+			DecompressShadergroupWithOodleAndExtraLogging(GroupIndex, Header.ShaderGroupIoHashes[GroupIndex], GroupEntry, ShaderIndex, ShaderEntry.ShaderGroupIndex, Header.ShaderHashes[ShaderIndex], UncompressedCode, GroupEntry.UncompressedSize, ShaderCode, DataSize);
+		}
+		ShaderCode = UncompressedCode + ShaderEntry.UncompressedOffsetInGroup;
 
 #if UE_SCA_VISUALIZE_SHADER_USAGE
 		for (uint32 ShaderIdxIdx = GroupEntry.ShaderIndicesOffset, StopBeforeIdxIdx = GroupEntry.ShaderIndicesOffset + GroupEntry.NumShaders; ShaderIdxIdx < StopBeforeIdxIdx; ++ShaderIdxIdx)
@@ -3202,22 +3590,51 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	{
 		ShaderCode += ShaderEntry.UncompressedOffsetInGroup;
 	}
-	auto MakeCreateShaderDesc = [this, IsGroupCompressed, ShaderCode, ShaderIndex, PreloadEntryPtr]() -> FRHICreateShaderDesc
+	
+	uint64 ShaderSize = Header.GetShaderUncompressedSize(ShaderIndex);
+
+	// If this archive has a canonical table, the shader must be materialized
+	TArray<uint8> MaterializedData;
+	if (MaterializationTableRef)
+	{
+		// Shader runtime compression produces byte aligned records
+		FShaderRuntimeMaterializationInfo Info;
+		Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
+		Info.Frequency = static_cast<EShaderFrequency>(ShaderEntry.Frequency);
+		
+		if (!MaterializationTableRef->Materializer->Materialize(
+			TConstArrayView<uint8>(ShaderCode, ShaderSize),
+			MaterializationTableRef->CanonicalTable, 
+			Info,
+			MaterializedData
+		))
+		{
+			// Any failure is a total failure
+			UE_LOG(LogShaderLibrary, Fatal, TEXT("Failed to materialize shader %d"), ShaderIndex);
+		}
+		
+		ShaderCode = MaterializedData.GetData();
+		ShaderSize = MaterializedData.Num();
+	}
+	
+	auto MakeCreateShaderDesc = [this, IsGroupCompressed, ShaderCode, ShaderSize, ShaderIndex, PreloadEntryPtr]() -> FRHICreateShaderDesc
 	{
 		if (IsGroupCompressed)
 		{
-			return FRHICreateShaderDesc(MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex)), this);
+			return FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderSize), this);
 		}
 		OnShaderGroupDataOwnerCreated();
 		return FRHICreateShaderDesc(
-			MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex)),
+			MakeArrayView(ShaderCode, ShaderSize),
 			[this, ShaderGroupDataSharedPtr = PreloadEntryPtr->ShaderGroupData](void*)
 			{
 				// ShaderGroupDataSharedPtr will be released when this lambda is destroyed
 				OnShaderGroupDataOwnerReleased();
 			},
-			this);
+			this
+		);
 	};
+	
 	FRHICreateShaderDesc CreateShaderDesc = MakeCreateShaderDesc();
 	
 	switch (ShaderEntry.Frequency)

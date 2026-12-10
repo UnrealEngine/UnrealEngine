@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuildPatchTool.h"
 
@@ -15,6 +16,7 @@
 #include "UObject/UObjectBase.h"
 
 #include "BuildPatchToolVersion.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "Common/CmdLineProcessor.h"
 #include "Common/VerboseLogging.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
@@ -104,14 +106,20 @@ namespace WorkingDirectory
 class FBuildPatchOutputDevice : public FOutputDevice
 {
 public:
-	FBuildPatchOutputDevice()
+	FBuildPatchOutputDevice(bool bInDryRun = false)
 		: bIsInitialized(false)
+		, bDryRun(bInDryRun)
 	{}
 
 	void Initialize()
 	{
 		GConfig->GetArray(TEXT("BuildPatchTool.ConsoleLog"), TEXT("ExcludedCategories"), ExcludedCategories, GEngineIni);
 		bIsInitialized = true;
+	}
+
+	virtual bool CanBeUsedOnMultipleThreads() const override
+	{
+		return true;
 	}
 
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
@@ -130,6 +138,18 @@ public:
 				// We've disabled the console logger to give us finer grained control over our log output.
 				// This message is something we want to print, so we should display without the log "clutter".
 				LogLine = V;
+				// Tag severity for the dry-run output contract consumed by BPTUI.
+				if (bDryRun)
+				{
+					if (Verbosity == ELogVerbosity::Error)
+					{
+						LogLine = FString(TEXT("[DRYRUN][ERROR] ")) + LogLine;
+					}
+					else if (Verbosity == ELogVerbosity::Warning)
+					{
+						LogLine = FString(TEXT("[DRYRUN][WARNING] ")) + LogLine;
+					}
+				}
 			}
 		}
 
@@ -142,28 +162,37 @@ public:
 
 private:
 	bool bIsInitialized;
+	bool bDryRun;
 	TArray<FString> ExcludedCategories;
 };
 
 const FString GetRedactedCommandLine(const TCHAR* CommandLine)
 {
-    FString CommandLineString;
-    CommandLineString = CommandLine;
-    const FString Redaction = TEXT("******");
-    const TArray<FString> ParamsToRedact = { TEXT("ClientSecret") ,TEXT("EncryptionSecretKey") };
-    TArray<FString> Tokens, Switches;
-	FCommandLine::Parse(CommandLine, Tokens, Switches);
-    for (const FString& ParamToRedact : ParamsToRedact)
-    {
-        FString SearchString = ParamToRedact + TEXT("=");
-        FString Value;
-        if (CommandLineHelpers::ParseSwitch(*SearchString, Value, Switches))
-        {
-            CommandLineString.ReplaceInline(*(SearchString + Value), *(SearchString + Redaction));
-        }
-    }
+	const FString Redaction = TEXT("******");
+	const TArray<FString> ParamsToRedact = { TEXT("ClientSecret="), TEXT("EncryptionSecretKey=") };
 
-    return CommandLineString;
+	FString CommandLineString = CommandLine;
+
+	TArray<FString> Tokens, Switches;
+	FCommandLine::Parse(CommandLine, Tokens, Switches);
+
+	for (const FString& Token : Tokens)
+	{
+		for (const FString& Param : ParamsToRedact)
+		{
+			const int32 Idx = Token.Find(Param);
+			if (Idx != INDEX_NONE)
+			{
+				const FString Value = Token.Mid(Idx + Param.Len());
+				if (!Value.IsEmpty())
+				{
+					CommandLineString.ReplaceInline(*Value, *Redaction);
+				}
+			}
+		}
+	}
+
+	return CommandLineString;
 }
 
 struct FModuleLoadHelper
@@ -209,25 +238,34 @@ EReturnCode RunBuildPatchTool(const TCHAR* CommandLine)
 	}
 #endif
 
-	// Initialise the UObject module.
-	FModuleLoadHelper LoadedCoreUObjectModule(TEXT("CoreUObject"));
-	FCoreDelegates::OnInit.Broadcast();
+	// Load when the module was not already loaded from GEngineLoop.PreInit due to -bForceSmokeTests
+	if (!FModuleManager::Get().IsModuleLoaded(TEXT("CoreUObject")))
+	{
+		// Initialise the UObject module.
+		FModuleManager::Get().LoadModuleChecked(TEXT("CoreUObject"));
+		FCoreDelegates::OnInit.Broadcast();
+	}
 
 	// Load the BuildPatchServices Module.
-	FModuleLoadHelper LoadedBuildPatchServicesModule(TEXT("BuildPatchServices"));
-	IBuildPatchServicesModule& BuildPatchServicesModule = LoadedBuildPatchServicesModule.Get<IBuildPatchServicesModule>();
+	IBuildPatchServicesModule& BuildPatchServicesModule = FModuleManager::Get().LoadModuleChecked<IBuildPatchServicesModule>(TEXT("BuildPatchServices"));
 
 	// Make sure we have processed UObjects from BPS.
 	ProcessNewlyLoadedUObjects();
 
 	// Unfortunately we cannot control UE logging going to GWarn as well as our own simpler log.
-	class FFeedbackContext* GWarnBackup = GWarn;
+	FFeedbackContext* GWarnBackup = GWarn;
 	GWarn = nullptr;
 	ON_SCOPE_EXIT{ GWarn = GWarnBackup; };
 
 	// Run the tool mode.
-	TUniquePtr<IToolMode> ToolMode(FToolModeFactory::Create(BuildPatchServicesModule, CommandLine));
-	return ToolMode->Execute();
+	const TUniquePtr<IToolMode> ToolMode(FToolModeFactory::Create(BuildPatchServicesModule, CommandLine));
+	const EReturnCode ReturnCode = ToolMode->Execute();
+	if (ReturnCode != EReturnCode::OK)
+	{
+		UE_LOGF(LogBuildPatchTool, Error, "Tool exited with %ls (%d)", LexToString(ReturnCode), (int32)ReturnCode);
+		UE_LOGF(LogBuildPatchTool, Error, "For more details, see log file at %ls", *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
+	}
+	return ReturnCode;
 }
 
 int32 NumberOfWorkerThreadsDesired()
@@ -266,6 +304,12 @@ void CheckAndReallocThreadPool()
 EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
+
+	// Print version + copyright as the very first console output, before any
+	// engine initialisation or command-line processing can emit other lines.
+	FGenericPlatformMisc::LocalPrint(TEXT("BUILDPATCHTOOL v") BUILDPATCHTOOL_PRODUCT_VERSION_STRING TEXT("\n"));
+	FGenericPlatformMisc::LocalPrint(TEXT(EPIC_COPYRIGHT_STRING) TEXT("\n\n"));
+
 	FString EngineExitReason = TEXT("Exiting");
 	ON_SCOPE_EXIT
 	{
@@ -308,10 +352,11 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 
 	// Add log device for stdout
 	bool bStdOutSpecified = CmdLineProcessor.ContainsFlag(TEXT("-stdout"));
+	bool bDryRunSpecified = CmdLineProcessor.ContainsFlag(TEXT("-DryRun"));
 	FBuildPatchOutputDevice* BuildPatchOutputDevice = nullptr;
 	if (!bStdOutSpecified)
 	{
-		BuildPatchOutputDevice = new FBuildPatchOutputDevice();
+		BuildPatchOutputDevice = new FBuildPatchOutputDevice(bDryRunSpecified);
 		GLog->AddOutputDevice(BuildPatchOutputDevice);
 	}
 
@@ -332,7 +377,7 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 	// Explicitly set the current culture to the supported value
 	FInternationalization::Get().SetCurrentCulture("en");
 
-	UE_LOGF(LogBuildPatchTool, Log, "BuildPatchTool v%ls %ls", BUILDPATCHTOOL_VERSION_STRING, LexToString(FApp::GetBuildConfiguration()));
+	UE_LOGF(LogBuildPatchTool, Log, "BuildPatchTool product version %ls (%ls)", BUILDPATCHTOOL_PRODUCT_VERSION_STRING, LexToString(FApp::GetBuildConfiguration()));
 	UE_LOGF(LogBuildPatchTool, Log, "Received  commandline: %ls", *(GetRedactedCommandLine(*CmdLineProcessor.GetOriginalCommandLine())))
 	UE_LOGF(LogBuildPatchTool, Log, "Processed commandline: %ls", *(GetRedactedCommandLine(*FullCommandLine)));
 
@@ -347,13 +392,7 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 	CheckAndReallocThreadPool();
 
 	// Run the application
-	EReturnCode ReturnCode = RunBuildPatchTool(*FullCommandLine);
-	if (ReturnCode != EReturnCode::OK)
-	{
-		UE_LOGF(LogBuildPatchTool, Error, "Tool exited with %ls (%d)", LexToString(ReturnCode), (int32)ReturnCode);
-		UE_LOGF(LogBuildPatchTool, Error, "For more details, see log file at %ls", *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
-	}
-	return ReturnCode;
+	return RunBuildPatchTool(*FullCommandLine);
 }
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()

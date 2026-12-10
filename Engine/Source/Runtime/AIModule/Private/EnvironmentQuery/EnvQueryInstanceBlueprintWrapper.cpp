@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EnvironmentQuery/EnvQueryInstanceBlueprintWrapper.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_ActorBase.h"
 #include "EnvironmentQuery/EnvQueryManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnvQueryInstanceBlueprintWrapper)
 
@@ -105,6 +107,28 @@ bool UEnvQueryInstanceBlueprintWrapper::GetQueryResultsAsLocations(TArray<FVecto
 	return false;
 }
 
+bool UEnvQueryInstanceBlueprintWrapper::GetQueryResultsAsTransforms(TArray<FTransform>& ResultTransforms) const
+{
+	ResultTransforms.Empty();
+
+	if (QueryResult.IsValid() &&
+		(QueryResult->GetRawStatus() == EEnvQueryStatus::Success))
+	{
+		if (RunMode != EEnvQueryRunMode::AllMatching)
+		{
+			ResultTransforms.Add(QueryResult->GetItemAsTransform(0));
+		}
+		else
+		{
+			QueryResult->GetAllAsTransforms(ResultTransforms);
+		}
+
+		return (ResultTransforms.Num() > 0);
+	}
+
+	return false;
+}
+
 TArray<FVector> UEnvQueryInstanceBlueprintWrapper::GetResultsAsLocations() const
 {
 	TArray<FVector> Results;
@@ -127,6 +151,8 @@ TArray<FVector> UEnvQueryInstanceBlueprintWrapper::GetResultsAsLocations() const
 void UEnvQueryInstanceBlueprintWrapper::RunQuery(const EEnvQueryRunMode::Type InRunMode, FEnvQueryRequest& QueryRequest)
 {
 	RunMode = InRunMode;
+	QueryResult = nullptr;
+	QueryInstance = nullptr;
 	QueryID = QueryRequest.Execute(RunMode, this, &UEnvQueryInstanceBlueprintWrapper::OnQueryFinished);
 	if (QueryID != INDEX_NONE)
 	{
@@ -135,7 +161,11 @@ void UEnvQueryInstanceBlueprintWrapper::RunQuery(const EEnvQueryRunMode::Type In
 		if (ensure(EnvQueryManager))
 		{
 			EnvQueryManager->RegisterActiveWrapper(*this);
-			QueryInstance = EnvQueryManager->FindQueryInstance(QueryID);
+			// Execute ran the query in the manager of the querier's world, which can differ from the world context's; query IDs are per manager.
+			if (UEnvQueryManager* RunningManager = UEnvQueryManager::GetCurrent(QueryRequest.World))
+			{
+				QueryInstance = RunningManager->FindQueryInstance(QueryID);
+			}
 		}
 	}
 }
@@ -147,6 +177,57 @@ void UEnvQueryInstanceBlueprintWrapper::SetNamedParam(FName ParamName, float Val
 	{
 		InstancePtr->NamedParams.Add(ParamName, Value);
 	}
+}
+
+namespace UE::AI::EQS::Private
+{
+	void RaiseWrapperScriptError(const FString& Message)
+	{
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+		}
+		else
+		{
+			FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+		}
+	}
+}
+
+TEnumAsByte<EEnvQueryStatus::Type> UEnvQueryInstanceBlueprintWrapper::GetQueryStatus() const
+{
+	if (QueryResult.IsValid())
+	{
+		return QueryResult->GetRawStatus();
+	}
+	if (QueryInstance.IsValid())
+	{
+		// A query removed without notification (e.g. SilentlyRemoveAllQueriesByQuerier) never reaches OnQueryFinished.
+		return QueryInstance->GetRawStatus();
+	}
+	UE::AI::EQS::Private::RaiseWrapperScriptError(FString::Printf(TEXT("%s has no query: it was never run, or RunEQSQuery could not start it (see LogEQS)"), *GetName()));
+	return EEnvQueryStatus::Failed;
+}
+
+bool UEnvQueryInstanceBlueprintWrapper::IsQueryFinished() const
+{
+	return GetQueryStatus() != EEnvQueryStatus::Processing;
+}
+
+bool UEnvQueryInstanceBlueprintWrapper::AbortQuery()
+{
+	if (QueryResult.IsValid() || (QueryInstance.IsValid() && QueryInstance->IsFinished()))
+	{
+		return false;
+	}
+	// The query runs in its querier's world, which can differ from the wrapper's (the world context's); query IDs are per manager.
+	UEnvQueryManager* RunningManager = QueryInstance.IsValid() ? UEnvQueryManager::GetCurrent(QueryInstance->World) : nullptr;
+	if (RunningManager == nullptr || RunningManager->FindQueryInstance(QueryID) != QueryInstance)
+	{
+		UE::AI::EQS::Private::RaiseWrapperScriptError(FString::Printf(TEXT("%s has no running query: it was never run, or RunEQSQuery could not start it (see LogEQS)"), *GetName()));
+		return false;
+	}
+	return RunningManager->AbortQuery(QueryID);
 }
 
 void UEnvQueryInstanceBlueprintWrapper::SetInstigator(const UObject* Object)

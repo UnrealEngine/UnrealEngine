@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Widgets/STedsHierarchyViewer.h"
 
@@ -51,6 +52,7 @@ namespace UE::Editor::DataStorage
 		bExpandNewRows = InArgs._ExpandNewRows;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		bShowWires = InArgs._ShowWires;
+		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
 		
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -125,6 +127,11 @@ namespace UE::Editor::DataStorage
 
 		// Whenever the model changes, refresh the list to update the UI
 		Model->GetOnModelChanged().AddRaw(this, &SHierarchyViewer::OnModelChanged);
+
+		if (InArgs._OnModelChanged.IsBound())
+		{
+			Model->GetOnModelChanged().Add(InArgs._OnModelChanged);
+		}
 	}
 
 	void SHierarchyViewer::OnModelChanged()
@@ -532,22 +539,21 @@ namespace UE::Editor::DataStorage
 		{
 			FMapKey MappingKey;
 			GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle, MappingKey);
+			RowHandle UiRow = InvalidRowHandle;
+			
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
-			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(ExistingRow))
+			if (UiRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(UiRow))
 			{
-				if(Storage->HasColumns<FExpandedInUITag>(ExistingRow) && !TreeView->IsItemExpanded(InItem))
+				if(Storage->HasColumns<FExpandedInUITag>(UiRow) && !TreeView->IsItemExpanded(InItem))
 				{
 					TreeView->SetItemExpansion(InItem, true);
 				}
-				Storage->RemoveColumns<FTedsTableViewerInactiveRowTag>(ExistingRow);
-				return ExistingRow;
+				Storage->RemoveColumns<FTedsTableViewerInactiveRowTag>(UiRow);
 			}
 			else
 			{
-				const RowHandle AddedRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
-				
-				Storage->SetParentRow(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), AddedRow, GetWidgetRowHandle());
-				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, AddedRow);
+				UiRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
+				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, UiRow);
 
 				const bool bIsItemExpandedInTree = TreeView->IsItemExpanded(InItem);
 				if (bIsItemExpandedInTree != bExpandNewRows)
@@ -557,11 +563,23 @@ namespace UE::Editor::DataStorage
 				}
 				else if (bIsItemExpandedInTree && bExpandNewRows)
 				{
-					Storage->AddColumns<FExpandedInUITag>(AddedRow);
+					Storage->AddColumns<FExpandedInUITag>(UiRow);
 				}
-
-				return AddedRow;
 			}
+			
+			FHierarchyHandle WidgetHierarchyHandle = Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+			
+			// Since UI rows can persist across widget lifetime, we need to verify that the parent is still the same since the hierarchy viewer
+			// widget row does not persist. E.g if you close and re-open the hierarchy viewer the UI rows could still persist and be parented to the 
+			// old hierarchy viewer widget row instead of the new one
+			RowHandle PreviousParentRow = Storage->GetParentRow(WidgetHierarchyHandle, UiRow);
+			RowHandle CurrentParentRow = GetWidgetRowHandle();
+			if (PreviousParentRow != CurrentParentRow)
+			{
+				Storage->SetParentRow(WidgetHierarchyHandle, UiRow, CurrentParentRow);
+			}
+			
+			return UiRow;
 		}
 
 		return InvalidRowHandle;
@@ -587,7 +605,8 @@ namespace UE::Editor::DataStorage
 				.WidgetRowHandle(TableViewerRowUIRow == InvalidRowHandle ? GetWidgetRowHandle() : TableViewerRowUIRow)
 				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
 				.ShowWires(bShowWires)
-				.Item(InItem);
+				.Item(InItem)
+				.GenerateToolTip(bGenerateRowToolTip);
 	}
 } // namespace UE::Editor::DataStorage
 

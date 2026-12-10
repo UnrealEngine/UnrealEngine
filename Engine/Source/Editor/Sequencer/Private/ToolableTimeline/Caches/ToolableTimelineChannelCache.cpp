@@ -1,7 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimelineChannelCache.h"
-#include "ISequencerTrackEditor.h"
+#include "MVVM/Extensions/IPinnableExtension.h"
 #include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
@@ -34,9 +35,9 @@ static void GatherChannelsFromViewModel(const TViewModelPtr<FViewModel>& InViewM
 		return;
 	}
 
-	if (FChannelModel* const ChannelModel = InViewModel->CastThis<FChannelModel>())
+	if (const TViewModelPtr<FChannelModel> ChannelModel = InViewModel->CastThisShared<FChannelModel>())
 	{
-		AddChannelModelIfKeyable(InViewModel->CastThisShared<FChannelModel>(), InOutVisitedChannelModels, OutWeakChannelModels);
+		AddChannelModelIfKeyable(ChannelModel, InOutVisitedChannelModels, OutWeakChannelModels);
 	}
 
 	if (FChannelGroupModel* const ChannelGroup = InViewModel->CastThis<FChannelGroupModel>())
@@ -170,7 +171,9 @@ FToolableTimelineChannelCache::FToolableTimelineChannelCache(const FToolableTime
 
 	const FSequencer& SequencerRef = *Sequencer;
 
-	switch (InTimeline.GetTimelineSettings().Settings.KeyDisplay)
+	const ETimelineKeyDisplay KeyDisplay = InTimeline.GetKeyDisplay();
+
+	switch (KeyDisplay)
 	{
 	default:
 	case ETimelineKeyDisplay::SelectedAndPinned:
@@ -189,7 +192,73 @@ FToolableTimelineChannelCache::FToolableTimelineChannelCache(const FToolableTime
 		break;
 	}
 
-	ApplyExtendedFilters(InTimeline);
+	// "All" stays a literal all-channels view
+	if (KeyDisplay != ETimelineKeyDisplay::All && !InTimeline.GetChannelFilters().IsEmpty())
+	{
+		PreFilterWeakChannelModels = WeakChannelModels;
+		ApplyExtendedFilters(InTimeline);
+	}
+}
+
+FToolableTimelineChannelCache::FToolableTimelineChannelCache(TSet<TWeakViewModelPtr<FChannelModel>>&& InWeakChannelModels
+	, TSet<TWeakViewModelPtr<FChannelModel>>&& InPreFilterWeakChannelModels)
+	: WeakChannelModels(MoveTemp(InWeakChannelModels))
+	, PreFilterWeakChannelModels(MoveTemp(InPreFilterWeakChannelModels))
+{
+}
+
+bool FToolableTimelineChannelCache::ShouldRecacheForExtendedFilters(const FToolableTimeline& InTimeline
+	, TOptional<TSet<TWeakViewModelPtr<FChannelModel>>>& OutRefilteredChannelModels) const
+{
+	OutRefilteredChannelModels.Reset();
+
+	const TSharedPtr<FSequencer> Sequencer = InTimeline.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+
+	if (InTimeline.GetChannelFilters().IsEmpty())
+	{
+		return false;
+	}
+
+	if (PreFilterWeakChannelModels.IsEmpty())
+	{
+		return false;
+	}
+
+	TSet<TWeakViewModelPtr<FChannelModel>> RefilteredChannelModels;
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : PreFilterWeakChannelModels)
+	{
+		const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			// A destroyed channel model means the view model tree was rebuilt, so the stored gather can no
+			// longer stand in for it. Leaving the refiltered result unset sends the caller to a full recache.
+			return true;
+		}
+
+		if (InTimeline.PassesChannelFilters(*ChannelModel))
+		{
+			RefilteredChannelModels.Add(WeakChannelModel);
+		}
+	}
+
+	// Equal size plus one way containment is set equality
+	if (RefilteredChannelModels.Num() == WeakChannelModels.Num() && WeakChannelModels.Includes(RefilteredChannelModels))
+	{
+		return false;
+	}
+
+	OutRefilteredChannelModels = MoveTemp(RefilteredChannelModels);
+
+	return true;
+}
+
+TSet<TWeakViewModelPtr<FChannelModel>> FToolableTimelineChannelCache::TakePreFilterChannelModels()
+{
+	return MoveTemp(PreFilterWeakChannelModels);
 }
 
 const TSet<TWeakViewModelPtr<FChannelModel>>& FToolableTimelineChannelCache::GetChannelModels() const
@@ -197,19 +266,15 @@ const TSet<TWeakViewModelPtr<FChannelModel>>& FToolableTimelineChannelCache::Get
 	return WeakChannelModels;
 }
 
+const TSet<TWeakViewModelPtr<FChannelModel>>& FToolableTimelineChannelCache::GetPreFilterChannelModels() const
+{
+	// The gather is only stored when the filters ran, so without it nothing was removed and the
+	// cached channel models are their own pre filter set
+	return PreFilterWeakChannelModels.IsEmpty() ? WeakChannelModels : PreFilterWeakChannelModels;
+}
+
 void FToolableTimelineChannelCache::ApplyExtendedFilters(const FToolableTimeline& InTimeline)
 {
-	const TSharedPtr<FSequencer> Sequencer = InTimeline.GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	if (InTimeline.GetChannelFilters().IsEmpty())
-	{
-		return;
-	}
-
 	for (auto It = WeakChannelModels.CreateIterator(); It; ++It)
 	{
 		const TViewModelPtr<FChannelModel> ChannelModel = It->Pin();

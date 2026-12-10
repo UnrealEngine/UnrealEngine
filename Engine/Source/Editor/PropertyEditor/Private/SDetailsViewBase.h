@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -20,6 +21,7 @@
 #include "PropertyPath.h"
 #include "PropertyRowGenerator.h"
 #include "StringPrefixTree.h"
+#include "DataStorage/Handles.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
@@ -96,6 +98,7 @@ public:
 	 */
 	virtual TArray< FPropertyPath > GetPropertiesInOrderDisplayed() const override;
 	virtual TArray<TPair<int32, FPropertyPath>> GetPropertyRowNumbers() const override;
+	virtual TArray<TSharedRef<IDetailTreeNode>> GetRootTreeNodes() const override;
 	virtual int32 CountRows() const override;
 	virtual void HighlightProperty(const FPropertyPath& Property) override;
 	virtual void ScrollPropertyIntoView(const FPropertyPath& Property, bool bExpandProperty = false) override;
@@ -627,4 +630,6 @@ protected:
 	
 	/** Internal details commands */
 	TSharedPtr<FUICommandList> InternalCommands;
+	
+	UE::Editor::DataStorage::RowHandle ScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 };

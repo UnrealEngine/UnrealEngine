@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,6 +9,7 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
+#include "Templates/PimplPtr.h"
 #include "UObject/GCObject.h"
 #include "UObject/UnrealType.h"
 #include "Containers/Queue.h"
@@ -149,7 +151,7 @@ private:
 	TArray<FNiagaraTypeDefinition> RegisteredNumericTypes;
 	TArray<FNiagaraTypeDefinition> RegisteredIndexTypes;
 
-	TMap<uint32, int32> RegisteredTypeIndexMap;
+	TPimplPtr<struct FNiagaraTypeRegistryMap> RegisteredTypeIndexMap;
 	TMap<uint32, FNiagaraLwcStructConverter> RegisteredStructConversionMap;
 
 	// For each entry in RegisteredTypes we store the SoftObjectPath of the underlying

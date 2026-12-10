@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -82,10 +83,10 @@ namespace PCG::IO::Json
 		void AppendVersionToHeader(const TSharedPtr<FJsonObject>& InOutJsonObject, int32 DataVersion);
 
 		// Append the selected properties/attributes to the provided Json object on an attribute-wise axis.
-		void AppendSelectionByAttribute(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const FPCGContext* InOptionalContext = nullptr);
+		void AppendSelectionByAttribute(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, int32 StartIndex, int32 EndIndex, const FPCGContext* InOptionalContext = nullptr);
 
 		// Append the selected properties/attributes to the provided Json object on an element-wise axis.
-		void AppendSelectionByElement(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, const FPCGContext* InOptionalContext = nullptr);
+		void AppendSelectionByElement(TSharedPtr<FJsonObject>& InOutJsonObject, const UPCGData* InData, const TArray<FPCGAttributePropertySelector>& Selectors, int32 StartIndex, int32 EndIndex, const FPCGContext* InOptionalContext = nullptr);
 
 		// Helper to convert a Json object into a string
 		FString ToJsonString(const TSharedPtr<FJsonObject>& JsonObject, bool bPrettyJson = false);

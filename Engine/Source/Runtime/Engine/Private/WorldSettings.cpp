@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GameFramework/WorldSettings.h"
 #include "Misc/MessageDialog.h"
@@ -18,7 +19,6 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/MapErrors.h"
-#include "Particles/ParticleEventManager.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "UObject/ReleaseObjectVersion.h"
 #include "UObject/EnterpriseObjectVersion.h"
@@ -216,32 +216,6 @@ void AWorldSettings::PostInitProperties()
 void AWorldSettings::PreInitializeComponents()
 {
 	Super::PreInitializeComponents();
-
-	// create the emitter pool
-	// we only need to do this for the persistent level's WorldSettings as sublevel actors will have their WorldSettings set to it on association
-	if (GetNetMode() != NM_DedicatedServer && IsInPersistentLevel())
-	{
-		UWorld* World = GetWorld();
-		check(World);		
-
-		// only create once - 
-		if (World->MyParticleEventManager == NULL && !GEngine->ParticleEventManagerClassPath.IsEmpty())
-		{
-			UObject* Object = StaticLoadObject(UClass::StaticClass(), NULL, *GEngine->ParticleEventManagerClassPath, NULL, LOAD_NoWarn, NULL);
-			if (Object != NULL)
-			{
-				TSubclassOf<AParticleEventManager> ParticleEventManagerClass = Cast<UClass>(Object);
-				if (ParticleEventManagerClass != NULL)
-				{
-					FActorSpawnParameters SpawnParameters;
-					SpawnParameters.Owner = this;
-					SpawnParameters.Instigator = GetInstigator();
-					SpawnParameters.ObjectFlags |= RF_Transient;	// We never want to save particle event managers into a map
-					World->MyParticleEventManager = World->SpawnActor<AParticleEventManager>(ParticleEventManagerClass, SpawnParameters);
-				}
-			}
-		}
-	}
 }
 
 void AWorldSettings::PostRegisterAllComponents()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #pragma once
@@ -67,7 +68,8 @@ enum class EMaterialExpressionOperatorKind
 	Subtract,
 	Multiply,
 	MatrixMultiply,
-	Divide,
+	Divide,				// MIR::BO_DivideFast -- recommended default for end users
+	DividePrecise,		// MIR::BO_Divide
 	Modulo,
 	BitwiseAnd,
 	BitwiseOr,

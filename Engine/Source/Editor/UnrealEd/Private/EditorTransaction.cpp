@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "CoreMinimal.h"
@@ -19,8 +20,74 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "BSPOps.h"
 #include "Engine/DataTable.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/GameInstance.h"
+#include "Templates/Casts.h"
+#include "UObject/ObjectMacros.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEditorTransaction, Log, All);
+
+namespace UE::Transaction::Private
+{
+	/**
+	 * Whether the object belongs to a Play In Editor session and must not be kept alive by the transaction buffer.
+	 * PIE game instances are outered to the transient editor engine rather than a PIE package, so they and the objects
+	 * they own (e.g. widgets created with the game instance as outer) are detected through the game instance instead.
+	 *
+	 * @param Object	The object to test. May be null.
+	 * @return True if the object is in a PIE package, or is (or is outered to) a game instance that is either marked as
+	 *         garbage (UEditorEngine::EndPlayMap does this after removing the PIE world contexts) or owns a PIE world
+	 *         context that is still registered with GEngine.
+	 */
+	bool IsPieObject(const UObject* Object)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+
+		if (Object->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor))
+		{
+			return true;
+		}
+
+		const UGameInstance* GameInstance = Cast<UGameInstance>(Object);
+		if (!GameInstance)
+		{
+			GameInstance = Object->GetTypedOuter<UGameInstance>();
+		}
+
+		if (!GameInstance)
+		{
+			return false;
+		}
+
+		// UEditorEngine::EndPlayMap marks every game instance as garbage after the PIE world contexts have been removed, and its
+		// leak check then fails on any garbage game instance that is still referenced, PIE or not. Treating all garbage game
+		// instances as PIE here lets that EndPlayMap pass reset the buffer instead of keeping them alive.
+		if (GameInstance->HasAnyInternalFlags(EInternalObjectFlags::Garbage))
+		{
+			return true;
+		}
+
+		if (!GEngine)
+		{
+			return false;
+		}
+
+		// Iterate all contexts because GameInstance->GetWorldContext() can dangle once EndPlayMap frees a worldless PIE context.
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			if (WorldContext.WorldType == EWorldType::PIE && WorldContext.OwningGameInstance == GameInstance)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+} // namespace UE::Transaction::Private
 
 struct FTransactionPackageDirtyFenceCounter
 {
@@ -618,20 +685,16 @@ void FTransaction::FObjectRecord::AddReferencedObjects( FReferenceCollector& Col
 
 bool FTransaction::FObjectRecord::ContainsPieObject() const
 {
+	if (UE::Transaction::Private::IsPieObject(Object.Get()))
 	{
-		const UObject* Obj = Object.Get();
-		if(Obj && Obj->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor))
-		{
-			return true;
-		}
+		return true;
 	}
 
 	auto SerializedObjectContainPieObjects = [](const FSerializedObject& InSerializedObject) -> bool
 	{
 		for (const UE::Transaction::FPersistentObjectRef& ReferencedObject : InSerializedObject.ReferencedObjects)
 		{
-			const UObject* Obj = ReferencedObject.Get();
-			if (Obj && Obj->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor))
+			if (UE::Transaction::Private::IsPieObject(ReferencedObject.Get()))
 			{
 				return true;
 			}

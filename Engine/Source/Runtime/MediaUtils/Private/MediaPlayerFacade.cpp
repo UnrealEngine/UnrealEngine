@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaPlayerFacade.h"
 #include "MediaUtilsPrivate.h"
@@ -18,12 +19,15 @@
 #include "IMediaTracks.h"
 #include "IMediaView.h"
 #include "IMediaTicker.h"
+#include "MediaFrameRateMonitor.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "MediaPlayerOptions.h"
 #include "Math/NumericLimits.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 
+#include "MediaClockBinding.h"
 #include "MediaHelpers.h"
 #include "MediaSampleCache.h"
 #include "MediaSampleQueueDepths.h"
@@ -124,6 +128,49 @@ namespace MediaPlayerFacade
 {
 	const FTimespan AudioPreroll = FTimespan::FromSeconds(1.0);
 	const FTimespan MetadataPreroll = FTimespan::FromSeconds(1.0);
+
+	/** Same keys as UMediaPlayer::MediaInfoNameVideoDecoderProvider and MediaInfoNameAudioDecoderProvider, which this module cannot reference. */
+	const FLazyName MediaInfoNameVideoDecoderProvider(TEXT("VideoDecoderProvider"));
+	const FLazyName MediaInfoNameAudioDecoderProvider(TEXT("AudioDecoderProvider"));
+
+	/** Delivered frame rates below this fraction of the expected rate are reported as a warning. */
+	constexpr float SlowFrameRateRatio = 0.9f;
+
+	/**
+	 * Real time a delivered video frame stays current: its duration at the play rate, with half a frame of slack so a frame
+	 * delivered one engine frame late because of frame time jitter is not starvation.
+	 */
+	void CountDeliveredVideoFrame(FMediaFrameRateMonitor& InMonitor, IMediaSamples& InSamples, FTimespan InFrameDuration)
+	{
+		// The monitor only counts on the game thread, and its state is not to be read from another. A player that counts
+		// the frames it shows has placeholder samples: TickOutput counts its frames instead.
+		if (!IsInGameThread() || InSamples.GetNumShownVideoFrames().IsSet())
+		{
+			return;
+		}
+
+		// Samples the queue discarded before the first delivery are preroll, even when the frame that follows them is
+		// delivered in the same tick, before TickOutput reads the queue's count.
+		if (!InMonitor.HasCountedFrame())
+		{
+			InMonitor.CountCumulativeDroppedFrames(InSamples.GetNumDroppedVideoSamples(false), false);
+		}
+		InMonitor.CountFrame(InFrameDuration.GetTotalSeconds());
+	}
+
+	FString FormatFrameCount(uint32 InNumInWindow, uint64 InTotal)
+	{
+		return FString::Printf(TEXT("%u/s (%llu)"), InNumInWindow, InTotal);
+	}
+
+	/** MM:SS.mmm, or H:MM:SS.mmm from an hour on, without FTimespan::ToString's sign and seven-digit ticks. */
+	FString FormatTime(FTimespan InTime)
+	{
+		const int32 Hours = static_cast<int32>(InTime.GetTotalHours());
+		return (Hours > 0)
+			? FString::Printf(TEXT("%d:%02d:%02d.%03d"), Hours, InTime.GetMinutes(), InTime.GetSeconds(), InTime.GetFractionMilli())
+			: FString::Printf(TEXT("%02d:%02d.%03d"), InTime.GetMinutes(), InTime.GetSeconds(), InTime.GetFractionMilli());
+	}
 }
 
 static FTimespan WrappedModulo(FTimespan Time, FTimespan Duration)
@@ -148,6 +195,7 @@ FMediaPlayerFacade::FMediaPlayerFacade(TWeakObjectPtr<UMediaPlayer> InMediaPlaye
 	, bHaveActiveAudio(false)
 	, VideoSampleAvailability(-1)
 	, AudioSampleAvailability(-1)
+	, VideoFrameRateMonitor(MakePimpl<FMediaFrameRateMonitor>())
 	, bAreEventsSafeForAnyThread(false)
 	, MediaPlayer(InMediaPlayer)
 {
@@ -294,6 +342,11 @@ bool FMediaPlayerFacade::SupportsPlaybackTimeRange() const
 void FMediaPlayerFacade::Close()
 {
 	SCOPE_CYCLE_COUNTER(STAT_MediaUtils_FacadeClose);
+
+	if (bDestroyPlayerOnGameThread)
+	{
+		DestroyPlayer();
+	}
 
 	if (CurrentUrl.IsEmpty())
 	{
@@ -451,6 +504,106 @@ FString FMediaPlayerFacade::GetStats() const
 		return FString();
 	}
 	return CurrentPlayer->GetStats();
+}
+
+
+void FMediaPlayerFacade::GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+{
+	using namespace MediaPlayerFacade;
+
+	TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> CurrentPlayer(Player);
+	if (!CurrentPlayer.IsValid())
+	{
+		return;
+	}
+
+	const float Rate = GetRate();
+
+	FMediaPlaybackInfoSection& PlaybackSection = OutSections.Emplace_GetRef(TEXT("Playback"));
+	{
+		const TCHAR* State = HasError() ? TEXT("Error")
+			: IsPreparing() ? TEXT("Preparing")
+			: IsConnecting() ? TEXT("Connecting")
+			: IsBuffering() ? TEXT("Buffering")
+			: (IsSeeking() && CurrentPlayer->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2)) ? TEXT("Seeking")
+			: IsPlaying() ? TEXT("Playing")
+			: IsPaused() ? TEXT("Paused")
+			: TEXT("Stopped");
+		PlaybackSection.AddRow(TEXT("State"), FString::Printf(TEXT("%s %.2fx%s"), State, Rate, IsLooping() ? TEXT(" loop") : TEXT("")),
+			HasError() ? EMediaPlaybackInfoStatus::Error : EMediaPlaybackInfoStatus::Normal);
+
+		const FTimespan Duration = GetDuration();
+		PlaybackSection.AddRow(TEXT("Time"), FString::Printf(TEXT("%s / %s"), *FormatTime(GetTime()),
+			IsDurationValidAndFinite(Duration) ? *FormatTime(Duration) : TEXT("unknown")));
+	}
+
+	// Value-initialized: a player can report a format without filling every field.
+	FMediaVideoTrackFormat VideoFormat{};
+	if (GetVideoTrackFormat(INDEX_NONE, INDEX_NONE, VideoFormat))
+	{
+		FMediaPlaybackInfoSection& VideoSection = OutSections.Emplace_GetRef(TEXT("Video"));
+
+		VideoSection.AddRow(TEXT("Format"), FString::Printf(TEXT("%dx%d %s"), VideoFormat.Dim.X, VideoFormat.Dim.Y, *VideoFormat.TypeName));
+
+		const FVariant Decoder = CurrentPlayer->GetMediaInfo(MediaInfoNameVideoDecoderProvider);
+		if (Decoder.GetType() == EVariantTypes::String)
+		{
+			VideoSection.AddRow(TEXT("Decoder"), Decoder.GetValue<FString>());
+		}
+
+		const float DeliveredFrameRate = VideoFrameRateMonitor->GetFrameRate();
+		const float ExpectedFrameRate = VideoFormat.FrameRate * FMath::Abs(Rate);
+		const bool bIsMeasuringPlayback = IsPlaying() && HaveVideoPlayback() && VideoFrameRateMonitor->HasMeasuredWindow();
+		// Zero is only an error when a window should hold at least two deliveries: very slow playback can have fewer.
+		const bool bExpectsDeliveries = ExpectedFrameRate * FMediaFrameRateMonitor::WindowSeconds >= 2.0;
+		const EMediaPlaybackInfoStatus FrameRateStatus = !bIsMeasuringPlayback ? EMediaPlaybackInfoStatus::Normal
+			: (DeliveredFrameRate <= 0.0f) ? (bExpectsDeliveries ? EMediaPlaybackInfoStatus::Error : EMediaPlaybackInfoStatus::Normal)
+			: (DeliveredFrameRate < ExpectedFrameRate * SlowFrameRateRatio) ? EMediaPlaybackInfoStatus::Warning
+			: EMediaPlaybackInfoStatus::Normal;
+		VideoSection.AddRow(TEXT("FPS"), FString::Printf(TEXT("%.2f of %.2f"), DeliveredFrameRate, VideoFormat.FrameRate), FrameRateStatus);
+
+		const uint32 NumDroppedFrames = VideoFrameRateMonitor->GetNumDroppedFrames();
+		VideoSection.AddRow(TEXT("Dropped"), FormatFrameCount(NumDroppedFrames, VideoFrameRateMonitor->GetTotalDroppedFrames()),
+			(NumDroppedFrames > 0) ? EMediaPlaybackInfoStatus::Warning : EMediaPlaybackInfoStatus::Normal);
+
+		const uint32 NumStarvedFrames = VideoFrameRateMonitor->GetNumStarvedFrames();
+		VideoSection.AddRow(TEXT("Starved"), FormatFrameCount(NumStarvedFrames, VideoFrameRateMonitor->GetTotalStarvedFrames()),
+			(NumStarvedFrames > 0) ? EMediaPlaybackInfoStatus::Warning : EMediaPlaybackInfoStatus::Normal);
+
+		const int32 NumQueuedSamples = CurrentPlayer->GetSamples().NumVideoSamples();
+		if (NumQueuedSamples >= 0)
+		{
+			VideoSection.AddRow(TEXT("Queued"), FString::FromInt(NumQueuedSamples));
+		}
+	}
+
+	FMediaAudioTrackFormat AudioFormat{};
+	if (GetAudioTrackFormat(INDEX_NONE, INDEX_NONE, AudioFormat))
+	{
+		FMediaPlaybackInfoSection& AudioSection = OutSections.Emplace_GetRef(TEXT("Audio"));
+
+		AudioSection.AddRow(TEXT("Format"), FString::Printf(TEXT("%.1f kHz %uch %s"), AudioFormat.SampleRate / 1000.0f, AudioFormat.NumChannels, *AudioFormat.TypeName));
+
+		const FVariant Decoder = CurrentPlayer->GetMediaInfo(MediaInfoNameAudioDecoderProvider);
+		if (Decoder.GetType() == EVariantTypes::String)
+		{
+			AudioSection.AddRow(TEXT("Decoder"), Decoder.GetValue<FString>());
+		}
+	}
+
+	CurrentPlayer->GetPlaybackInfo(OutSections);
+}
+
+
+FMediaPlayerPlaybackStats FMediaPlayerFacade::GetPlaybackStats() const
+{
+	FMediaPlayerPlaybackStats Stats;
+	Stats.DeliveredVideoFrameRate = VideoFrameRateMonitor->GetFrameRate();
+	Stats.NumDroppedVideoFrames = static_cast<int32>(VideoFrameRateMonitor->GetNumDroppedFrames());
+	Stats.TotalDroppedVideoFrames = static_cast<int64>(VideoFrameRateMonitor->GetTotalDroppedFrames());
+	Stats.NumStarvedVideoFrames = static_cast<int32>(VideoFrameRateMonitor->GetNumStarvedFrames());
+	Stats.TotalStarvedVideoFrames = static_cast<int64>(VideoFrameRateMonitor->GetTotalStarvedFrames());
+	return Stats;
 }
 
 
@@ -1015,6 +1168,8 @@ void FMediaPlayerFacade::DestroyPlayer()
 {
 	FScopeLock Lock(&CriticalSection);
 
+	bDestroyPlayerOnGameThread = false;
+
 	if (!Player.IsValid())
 	{
 		return;
@@ -1172,6 +1327,9 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 		return false;
 	}
 
+	// Open again, a reused player no longer needs the destroy its previous close left for the game thread.
+	bDestroyPlayerOnGameThread = false;
+
 #if WITH_EDITOR
 	// Record the successful open to analytics
 	if (Player->ShouldAutoRecordSourceOpenedEvent())
@@ -1179,6 +1337,8 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 		Player->RecordSourceOpenedEvent();
 	}
 #endif
+
+	VideoFrameRateMonitor->Reset(Player.IsValid() ? Player->GetSamples().GetNumDroppedVideoSamples(false) : 0);
 
 	{
 		FScopeLock Lock(&TimeValueLock);
@@ -1697,6 +1857,26 @@ void FMediaPlayerFacade::SetAreEventsSafeForAnyThread(bool bInAreEventsSafeForAn
 	bAreEventsSafeForAnyThread = bInAreEventsSafeForAnyThread;
 }
 
+/* FMediaPlayerFacade media clock
+*****************************************************************************/
+
+void FMediaPlayerFacade::SetMediaClock(const TSharedPtr<IMediaClock, ESPMode::ThreadSafe>& InClock)
+{
+	MediaClockOverride = InClock;
+}
+
+
+TSharedPtr<IMediaClock, ESPMode::ThreadSafe> FMediaPlayerFacade::GetMediaClock() const
+{
+	return MediaClockOverride;
+}
+
+
+TSharedPtr<IMediaClock, ESPMode::ThreadSafe> FMediaPlayerFacade::ResolveMediaClock() const
+{
+	return MediaClockOverride.IsValid() ? MediaClockOverride : UE::Media::GetGlobalClock();
+}
+
 /* FMediaPlayerFacade implementation
 *****************************************************************************/
 
@@ -1786,6 +1966,7 @@ void FMediaPlayerFacade::Flush(bool bExcludePlayer, bool bOnSeek)
 	SubtitleSampleSinks.Flush(RawMediaPlayer);
 	VideoSampleSinks.Flush(RawMediaPlayer);
 	MostRecentlyDeliveredVideoFrameTimecode.Reset();
+	VideoFrameRateMonitor->Reset(Player.IsValid() ? Player->GetSamples().GetNumDroppedVideoSamples(false) : 0);
 
 	if (Player.IsValid() && !bExcludePlayer)
 	{
@@ -1924,45 +2105,15 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 		UE_LOGF(LogMediaUtils, Error, "Cannot play %ls: no media player plug-ins are installed and enabled in this project", *Url);
 		return nullptr;
 	}
-	struct FCandidate
+	const TArray<MediaUtils::FMediaPlayerFactoryPlayability> Ranked = MediaUtils::RankPlayerFactories(*MediaModule, Url, Options, false);
+	if (Ranked[0].ConfidenceScore > 0)
 	{
-		FName Name;
-		IMediaPlayerFactory* Factory = nullptr;
-		int32 ConfidenceScore = 0;
-	};
-	TArray<FCandidate> Candidates;
-	const FString RunningPlatformName(FPlatformProperties::IniPlatformName());
-	for(IMediaPlayerFactory* Factory : PlayerFactories)
-	{
-		if (Factory->SupportsPlatform(RunningPlatformName))
-		{
-			int32 ConfidenceScore = Factory->GetPlayabilityConfidenceScore(Url, Options, nullptr, nullptr);
-			if (ConfidenceScore > 0)
-			{
-				FCandidate& Candidate = Candidates.Emplace_GetRef();
-				Candidate.Name = Factory->GetPlayerName();
-				Candidate.Factory = Factory;
-				Candidate.ConfidenceScore = ConfidenceScore;
-			}
-		}
-	}
-	Candidates.Sort([](const FCandidate& c1, const FCandidate& c2)
-	{
-		// If both factories are equally confident, sort alphabetically by name.
-		if (c1.ConfidenceScore == c2.ConfidenceScore)
-		{
-			return c1.Name.ToString() < c2.Name.ToString();
-		}
-		// Sort by descending confidence score.
-		return c1.ConfidenceScore > c2.ConfidenceScore;
-	});
-	if (Candidates.Num())
-	{
-		return Candidates[0].Factory;
+		return Ranked[0].Factory;
 	}
 	//
 	// No suitable player found!
 	//
+	const FString RunningPlatformName(FPlatformProperties::IniPlatformName());
 	UE_LOGF(LogMediaUtils, Error, "Cannot play %ls, because none of the enabled media player plug-ins support it:", *Url);
 	for (IMediaPlayerFactory* Factory : PlayerFactories)
 	{
@@ -2056,7 +2207,17 @@ void FMediaPlayerFacade::ProcessEvent(EMediaEvent Event, bool bIsBroadcastAllowe
 			if (Player.IsValid() && Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::AllowShutdownOnClose))
 			{
 				bDidRecentPlayerHaveError = HasError();
-				DestroyPlayer();
+
+				// Destroying it notifies the lifecycle manager, which needs the game thread. Off it (a local media clock
+				// ticked from another thread), the game thread's next Close does it.
+				if (IsInGameThread() || IsInSlateThread())
+				{
+					DestroyPlayer();
+				}
+				else
+				{
+					bDestroyPlayerOnGameThread = true;
+				}
 			}
 
 			// Stop issuing audio thread ticks until we open the player again
@@ -2294,12 +2455,14 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 			IMediaSamples& Samples = Player->GetSamples();
 
 			double BlockingStart = FPlatformTime::Seconds();
+			bool bHaveGoodVideoSample = false;
 			while(1)
 			{
 				ProcessCaptionSamples(Samples, TimeRange);
 				ProcessSubtitleSamples(Samples, TimeRange);
 
-				if (ProcessVideoSamples(Samples, TimeRange))
+				bHaveGoodVideoSample = ProcessVideoSamples(Samples, TimeRange);
+				if (bHaveGoodVideoSample)
 				{
 					// We either got a new sample or a current one is still the best choice...
 					break;
@@ -2357,6 +2520,19 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 			}
 
 			SET_DWORD_STAT(STAT_MediaUtils_FacadeNumVideoSamples, Samples.NumVideoSamples());
+
+			// Once per engine frame, not per loop iteration: the block-on-fetch retries above all wait for the same frame.
+			// A held frame never expires while paused or once playback has ended, and a seek invalidates the current frame on
+			// purpose. A player that always pulls the newest frame has no frame to judge here: TickOutput checks its frames for
+			// expiry instead, and skips the ones judged here, however long the engine frame takes.
+			if (Player.IsValid() && !Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::AlwaysPullNewestVideoFrame))
+			{
+				VideoFrameRateMonitor->CheckFrame();
+				if (!bHaveGoodVideoSample && (CurrentRate != 0.0f) && IsPlaying() && !IsSeeking() && HaveVideoPlayback())
+				{
+					VideoFrameRateMonitor->CountStarvedFrame();
+				}
+			}
 
 			//
 			// Advance timing etc.
@@ -2494,6 +2670,49 @@ void FMediaPlayerFacade::TickOutput(FTimespan DeltaTime, FTimespan /*Timecode*/)
 	if (!Player.IsValid())
 	{
 		return;
+	}
+
+	// Counted here, once per frame for every player, whichever timing path delivered the frames.
+	// The player's dropped count is cumulative and other code reads it too, so it is read without clearing. Samples
+	// discarded while seeking belong to the old position and are not counted.
+	// Only V2 timing clears the seek target once the seek completes, so for V1 players IsSeeking() would stay true.
+	// The media clock can also tick from the loading screen's thread: the monitor only counts on the game thread, and the
+	// player's counts are only read there too.
+	if (IsInGameThread())
+	{
+		const bool bIsSeeking = IsSeeking() && Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2);
+		VideoFrameRateMonitor->CountCumulativeDroppedFrames(Player->GetSamples().GetNumDroppedVideoSamples(false), !bIsSeeking);
+
+		// Dropped frames are counted in source frames, which a player's samples can span several of, ex: ImgMedia skipping
+		// frames. Value-initialized: a player can report a format without filling every field.
+		FMediaVideoTrackFormat VideoFormat{};
+		const bool bHasVideoFormat = GetVideoTrackFormat(INDEX_NONE, INDEX_NONE, VideoFormat) && (VideoFormat.FrameRate > 0.0f);
+		const double SourceFrameSeconds = bHasVideoFormat ? 1.0 / VideoFormat.FrameRate : 0.0;
+
+		// A player whose samples are placeholders filled in at render time counts the frames it shows itself.
+		const TOptional<uint32> NumShownVideoFrames = Player->GetSamples().GetNumShownVideoFrames();
+		if (NumShownVideoFrames.IsSet())
+		{
+			VideoFrameRateMonitor->CountCumulativeShownFrames(NumShownVideoFrames.GetValue(), SourceFrameSeconds);
+		}
+
+		// Frames TickInput did not judge are starved once the last delivered one has outlived its duration, while playing. A
+		// paused frame does not age, so it gets its whole duration again when playback resumes.
+		if (CurrentRate == 0.0f)
+		{
+			VideoFrameRateMonitor->RenewFrame();
+		}
+		else if (VideoFrameRateMonitor->IsFrameExpired(CurrentRate) && IsPlaying() && !bIsSeeking && HaveVideoPlayback())
+		{
+			VideoFrameRateMonitor->CountStarvedFrame();
+		}
+
+		// Published here rather than where frames are counted, so both timing paths report through one update per frame.
+		VideoFrameRateMonitor->Update(DeltaTime.GetTotalSeconds() * FMath::Abs(CurrentRate), SourceFrameSeconds);
+	}
+	else
+	{
+		VideoFrameRateMonitor->CountCumulativeDroppedFrames(0, false);
 	}
 
 	Cache->Tick(DeltaTime, CurrentRate, GetTime());
@@ -3278,8 +3497,11 @@ bool FMediaPlayerFacade::ProcessVideoSamples(IMediaSamples& Samples, const TRang
 				// (the FetchXYZ() code does not work well with a lower range limit at all - we ask for a "up to" type range instead
 				//  and limit the other side of the range in code here to not change the older logic & possibly cause trouble in old code)
 				TRange<FMediaTimeStamp> TempRange = bReverse ? TRange<FMediaTimeStamp>::AtLeast(TimeRange.GetUpperBoundValue()) : TRange<FMediaTimeStamp>::AtMost(TimeRange.GetUpperBoundValue());
+				uint32 NumFetchedSamples = 0;
 				while(Samples.FetchVideo(TempRange, Sample))
-				{ }
+				{
+					++NumFetchedSamples;
+				}
 				if (Sample.IsValid() &&
 					((!bReverse && ((Sample->GetTime() + Sample->GetDuration()) > TimeRange.GetLowerBoundValue())) ||
 						(bReverse && ((Sample->GetTime() - Sample->GetDuration()) < TimeRange.GetLowerBoundValue()))))
@@ -3289,6 +3511,11 @@ bool FMediaPlayerFacade::ProcessVideoSamples(IMediaSamples& Samples, const TRang
 				else
 				{
 					Sample.Reset();
+				}
+				// Fetched samples that are not delivered are dropped. The queue does not count them: it only counts its purges.
+				if (!IsSeeking())
+				{
+					VideoFrameRateMonitor->CountDroppedFrames(Sample.IsValid() ? NumFetchedSamples - 1 : NumFetchedSamples);
 				}
 				break;
 			}
@@ -3300,8 +3527,16 @@ bool FMediaPlayerFacade::ProcessVideoSamples(IMediaSamples& Samples, const TRang
 		// Use newest video frame available at all times (no Mediaframework timing control)
 		//
 		TRange<FMediaTimeStamp> TempRange; // fully open range
+		uint32 NumFetchedSamples = 0;
 		while(Samples.FetchVideo(TempRange, Sample))
-		{ }
+		{
+			++NumFetchedSamples;
+		}
+		// Only the newest sample is delivered: the older ones fetched with it are dropped.
+		if (!IsSeeking())
+		{
+			VideoFrameRateMonitor->CountDroppedFrames(Sample.IsValid() ? NumFetchedSamples - 1 : NumFetchedSamples);
+		}
 	}
 
 	// Any sample?
@@ -3330,6 +3565,18 @@ bool FMediaPlayerFacade::ProcessVideoSamples(IMediaSamples& Samples, const TRang
 		//  and pass it along to rendering outside the queue)
 		bool bOk = VideoSampleSinks.Enqueue(Sample.ToSharedRef());
 		check(bOk);
+
+		// Without sinks nothing is shown. When a sink cannot take the frame, the others still can, so it is delivered unless
+		// it was the only sink. A refresh of the frame already shown, ex: ImgMedia while paused as more of it loads, is not a
+		// new frame.
+		if (!bOk && VideoSampleSinks.Num() == 1)
+		{
+			VideoFrameRateMonitor->CountDroppedFrames(1);
+		}
+		else if (VideoSampleSinks.Num() > 0 && SampleTime != CurrentFrameVideoTimeStamp)
+		{
+			MediaPlayerFacade::CountDeliveredVideoFrame(*VideoFrameRateMonitor, Player->GetSamples(), Sample->GetDuration());
+		}
 
 		{
 			FScopeLock Lock(&TimeValueLock);
@@ -3476,6 +3723,11 @@ void FMediaPlayerFacade::ProcessVideoSamplesV1(IMediaSamples& Samples, TRange<FT
 
 	TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> Sample;
 
+	// All the samples fetched here are already due, and a sink shows only the newest of them, ex: a media texture renders
+	// the last due sample it dequeues. So only the last one enqueued is delivered, and the others are dropped.
+	TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> LastEnqueuedSample;
+	uint32 NumDroppedSamples = 0;
+
 	while(Samples.FetchVideo(TimeRange, Sample))
 	{
 		if (!Sample.IsValid())
@@ -3490,7 +3742,23 @@ void FMediaPlayerFacade::ProcessVideoSamplesV1(IMediaSamples& Samples, TRange<FT
 
 		UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Fetched video sample %ls", *Sample->GetTime().Time.ToString(TEXT("%h:%m:%s.%t")));
 
-		if (VideoSampleSinks.Enqueue(Sample.ToSharedRef()))
+		// Without sinks, nothing is shown. When a sink cannot take the frame, the others still can, so it is delivered unless
+		// it was the only sink.
+		const bool bEnqueued = VideoSampleSinks.Enqueue(Sample.ToSharedRef());
+		if (!bEnqueued && VideoSampleSinks.Num() == 1)
+		{
+			++NumDroppedSamples;
+		}
+		else if (VideoSampleSinks.Num() > 0)
+		{
+			if (LastEnqueuedSample.IsValid())
+			{
+				++NumDroppedSamples;
+			}
+			LastEnqueuedSample = Sample;
+		}
+
+		if (bEnqueued)
 		{
 			if (CurrentRate >= 0.0f)
 			{
@@ -3504,6 +3772,13 @@ void FMediaPlayerFacade::ProcessVideoSamplesV1(IMediaSamples& Samples, TRange<FT
 			UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Video sample sink overflow");
 #endif
 		}
+	}
+
+	// Counted before the delivery, so the ones discarded before the first delivery after an open, seek or flush are preroll.
+	VideoFrameRateMonitor->CountDroppedFrames(NumDroppedSamples);
+	if (LastEnqueuedSample.IsValid())
+	{
+		MediaPlayerFacade::CountDeliveredVideoFrame(*VideoFrameRateMonitor, Player->GetSamples(), LastEnqueuedSample->GetDuration());
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "NetworkPredictionTrace.h"
@@ -6,6 +7,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Misc/StringBuilder.h"
 #include "NetworkPredictionLog.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
@@ -157,7 +159,9 @@ void FNetworkPredictionTrace::TraceSimulationCreated_Internal(FNetworkPrediction
 
 void FNetworkPredictionTrace::TraceWorldFrameStart(UGameInstance* GameInstance, float DeltaSeconds)
 {
-	if (!GameInstance || GameInstance->GetWorld()->GetNetMode() == NM_Standalone)
+	// A game instance can be left without a world while its world still ticks, so don't assume GetWorld() is valid.
+	const UWorld* World = GameInstance ? GameInstance->GetWorld() : nullptr;
+	if (!World || World->GetNetMode() == NM_Standalone)
 	{
 		// No networking yet, don't start tracing
 		return;
@@ -305,9 +309,9 @@ void FNetworkPredictionTrace::TraceOOBStateMod(int32 TraceID, int32 Frame, const
 		<< OOBStateMod.Source(StrView.GetData(), StrView.Len());
 }
 
-void FNetworkPredictionTrace::TraceSystemFault(const TCHAR* Fmt, ...)
+void FNetworkPredictionTrace::TraceSystemFault(const WIDECHAR* Fmt, ...)
 {
-	TStringBuilder<512> Builder;
+	TWideStringBuilder<512> Builder;
 
 	va_list Args;
 	va_start(Args, Fmt);
@@ -316,6 +320,23 @@ void FNetworkPredictionTrace::TraceSystemFault(const TCHAR* Fmt, ...)
 
 	UE_LOGF(LogNetworkPrediction, Log, "SystemFault: %ls", Builder.ToString());
 
+	UE_TRACE_LOG(NetworkPrediction, SystemFault, NetworkPredictionChannel)
+		<< SystemFault.Message(Builder.GetData(), Builder.Len());
+}
+
+void FNetworkPredictionTrace::TraceSystemFault(const UTF8CHAR* Fmt, ...)
+{
+	TUtf8StringBuilder<512> Utf8Builder;
+
+	va_list Args;
+	va_start(Args, Fmt);
+	Utf8Builder.AppendV(Fmt, Args);
+	va_end(Args);
+
+	UE_LOGF(LogNetworkPrediction, Log, "SystemFault: %s", *Utf8Builder);
+
+	// The SystemFault trace field is declared UE::Trace::WideString.
+	auto Builder = WriteToWideString<512>(Utf8Builder);
 	UE_TRACE_LOG(NetworkPrediction, SystemFault, NetworkPredictionChannel)
 		<< SystemFault.Message(Builder.GetData(), Builder.Len());
 }

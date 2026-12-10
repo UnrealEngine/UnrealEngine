@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
+#include "Misc/AssetRegistryInterface.h"
 #include "UObject/CompiledInObjectPtr.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/PropertyOptional.h"
@@ -38,7 +40,6 @@ static_assert(!WITH_LIVE_CODING, "UE_WITH_CONSTINIT_UOBJECT and WITH_LIVE_CODING
 static_assert(!WITH_HOT_RELOAD, "UE_WITH_CONSTINIT_UOBJECT and WITH_HOT_RELOAD cannot currently be set simultaneously.");
 static_assert(!WITH_RELOAD, "UE_WITH_CONSTINIT_UOBJECT and WITH_RELOAD cannot currently be set simultaneously.");
 static_assert(!UE_WITH_REMOTE_OBJECT_HANDLE, "UE_WITH_CONSTINIT_UOBJECT and UE_WITH_REMOTE_OBJECT_HANDLE cannot currently be set simultaneously.");
-static_assert(!USE_PER_MODULE_UOBJECT_BOOTSTRAP, "UE_WITH_CONSTINIT_UOBJECT and USE_PER_MODULE_UOBJECT_BOOTSTRAP cannot currently be set simultaneously.");
 
 
 
@@ -719,8 +720,6 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
 
-	static FName LongEnginePackageName("/Script/Engine");
-
 	TArray<UClass*> NewClasses;
 	TArray<UClass*> NewClassesInCoreUObject;
 	TArray<UClass*> NewClassesInEngine;
@@ -730,7 +729,7 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 		{
 			NewClassesInCoreUObject.Add(Class);
 		}
-		else if (PackageName == LongEnginePackageName)
+		else if (PackageName == NAME_EnginePackage)
 		{
 			NewClassesInEngine.Add(Class);
 		}

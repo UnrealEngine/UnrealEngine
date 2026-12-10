@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PVTrunkTextureSetup.h"
 #include "ImageUtils.h"
@@ -123,7 +124,7 @@ void FPVTrunkTextureSetupImplementation::DilationPass(FRDGBuilder& GraphBuilder,
 	Params->SourceSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap>::GetRHI();
 	Params->Target = RWOutputTextureUAV;
 	Params->TargetSize = FIntPoint(OutputTexture->GetSurfaceWidth(), OutputTexture->GetSurfaceHeight());
-	TShaderMapRef<FPVTrunkTextureSetupDilationCS> PVTrunkTextureSetupDilationCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FPVTrunkTextureSetupDilationCS> PVTrunkTextureSetupDilationCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(Params->TargetSize, FIntPoint(8,8));
 	//FIntVector DispatchCount(FMath::DivideAndRoundUp(Params->TargetSize.X, 8),FMath::DivideAndRoundUp(Params->TargetSize.Y, 8),1);
@@ -145,7 +146,7 @@ void FPVTrunkTextureSetupImplementation::ScaleAndCombineTexturePass(FRDGBuilder&
 	Params->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	Params->Target = RWOutputTextureUAV;
 	Params->TargetSize = FIntPoint(TargetTexture->GetSurfaceWidth(), TargetTexture->GetSurfaceHeight());
-	TShaderMapRef<FPVTrunkTextureSetupScaleCS> PVTrunkTextureSetupScaleCS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	TShaderMapRef<FPVTrunkTextureSetupScaleCS> PVTrunkTextureSetupScaleCS(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 
 	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(Params->TargetSize, FIntPoint(8,8));
 	//FIntVector DispatchCount(FMath::DivideAndRoundUp(Params->TargetSize.X, 8),FMath::DivideAndRoundUp(Params->TargetSize.Y, 8),1);

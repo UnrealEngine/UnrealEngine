@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Chaos/PBDSoftsSolverParticles.h"
@@ -20,6 +21,10 @@ public:
 
 	FSolverParticlesRange(FSolverParticles* InParticles, const int32 InOffset, const int32 InRange)
 		: TParticlesRange<FSolverParticles>(InParticles, InOffset, InRange)
+	{}
+
+	FSolverParticlesRange(const FSolverParticles& InParticles, const int32 InOffset, const int32 InRange)
+		: TParticlesRange<FSolverParticles>(const_cast<FSolverParticles*>(&InParticles), InOffset, InRange)
 	{}
 
 	explicit FSolverParticlesRange(FSolverParticles& InParticles)

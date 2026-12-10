@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 #include "Templates/ValueOrError.h"
@@ -9,7 +10,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FToolsetRegistryValueOrErrorFutureSpec,
-	"AI.ToolsetRegistry.ValueOrErrorFuture",
+	"AIAssistant.ToolsetRegistry.ValueOrErrorFuture",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetRegistryValueOrErrorFutureSpec)
 

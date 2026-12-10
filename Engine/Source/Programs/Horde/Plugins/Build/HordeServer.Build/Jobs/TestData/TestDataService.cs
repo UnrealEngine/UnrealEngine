@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
@@ -376,6 +377,89 @@ namespace HordeServer.Jobs.TestData
 		public async Task UpdateTestHealthReportNotificationDateAsync(ObjectId reportId, bool resetDate, CancellationToken cancellationToken = default)
 		{
 			await _testDataV2.UpdateTestHealthReportNotificationDateAsync(reportId, resetDate, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find test issues related to test ids, optional phase keys and fingerprints
+		/// </summary>
+		/// <param name="minLastSeenTime"></param>
+		/// <param name="testIds"></param>
+		/// <param name="phaseIds"></param>
+		/// <param name="fingerprints"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestIssue>> FindTestIssuesAsync(DateTime minLastSeenTime, TestId[]? testIds, TestPhaseId[]? phaseIds, string[]? fingerprints, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestIssuesAsync(minLastSeenTime, testIds, phaseIds, fingerprints, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find test issue by id
+		/// </summary>
+		/// <param name="issueId"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<ITestIssue?> FindTestIssueAsync(TestIssueId issueId, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestIssueAsync(issueId, cancellationToken);
+		}
+
+		/// <summary>
+		/// Update the test issue occurrence in phases
+		/// </summary>
+		/// <param name="issue"></param>
+		/// <param name="test"></param>
+		/// <param name="phases"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task UpdateTestIssueOccurrenceAsync(TestIssueId issue, TestId test, TestPhaseId[] phases, CancellationToken cancellationToken = default)
+		{
+			await _testDataV2.UpdateTestIssueOccurrenceAsync(issue, test, phases, cancellationToken);
+		}
+
+		/// <summary>
+		/// Unlink phase occurences from test issue. Remove test issue if phases count reach zero
+		/// </summary>
+		/// <param name="issue"></param>
+		/// <param name="phases"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns>Returned the updated test issue, null if the test issue was removed</returns>
+		public async Task<ITestIssue?> UnlinkTestIssuePhaseAsync(TestIssueId issue, TestPhaseId[] phases, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.UnlinkTestIssuePhaseAsync(issue, phases, cancellationToken);
+		}
+
+		/// <summary>
+		/// Update the test isssue optional data
+		/// </summary>
+		/// <param name="issue"></param>
+		/// <param name="data"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task UpdateTestIssueOptionalDataAsync(TestIssueId issue, TestIssueOptionalData data, CancellationToken cancellationToken = default)
+		{
+			await _testDataV2.UpdateTestIssueOptionalDataAsync(issue, data, cancellationToken);
+		}
+
+		/// <summary>
+		/// Add a test issue for error fingerprints
+		/// </summary>
+		/// <param name="fingerprints"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<ITestIssue> AddTestIssueAsync(string[] fingerprints, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.AddTestIssueAsync(fingerprints, cancellationToken);
+		}
+
+		/// <summary>
+		/// Get the logger for the specified test issue id
+		/// </summary>
+		/// <param name="issueId"></param>
+		/// <returns></returns>
+		public IAuditLogChannel<TestIssueId> GetTestIssueLogger(TestIssueId issueId)
+		{
+			return _testDataV2.GetTestIssueLogger(issueId);
 		}
 	}
 }

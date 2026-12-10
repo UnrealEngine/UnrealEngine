@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using UnrealBuildTool;
 using Gauntlet.Utils;
@@ -95,8 +96,9 @@ namespace Gauntlet
 				}
 				catch (Exception ex)
 				{
-					Gauntlet.Log.Warning("Failed to report DeviceUsage event {0} via {1}: {2}",
-						ev.ToString(), reporter.GetType().Name, ex.Message);
+					Gauntlet.Log.Warning("Failed to report DeviceUsage event {0} via {1}: {2}{3}",
+						ev.ToString(), reporter.GetType().Name, ex.Message,
+						ex.InnerException != null ? " | Inner: " + ex.InnerException.Message : string.Empty);
 				}
 			}
 		}
@@ -112,8 +114,9 @@ namespace Gauntlet
 				}
 				catch (Exception ex)
 				{
-					Gauntlet.Log.Warning("Failed to add comment to DeviceUsage event {0} via {1}: {2}",
-						ev.ToString(), reporter.GetType().Name, ex.Message);
+					Gauntlet.Log.Warning("Failed to add comment to DeviceUsage event {0} via {1}: {2}{3}",
+						ev.ToString(), reporter.GetType().Name, ex.Message,
+						ex.InnerException != null ? " | Inner: " + ex.InnerException.Message : string.Empty);
 				}
 			}
 		}

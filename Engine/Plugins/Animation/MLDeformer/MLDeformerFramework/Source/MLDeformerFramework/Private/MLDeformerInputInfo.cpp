@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MLDeformerInputInfo.h"
 #include "MLDeformerAsset.h"
@@ -187,7 +188,6 @@ void UMLDeformerInputInfo::BuildCurveList(USkeletalMesh* InSkeletalMesh, TArray<
 		}
 
 		// Collect all curves on the skeletal mesh.
-		TArray<FName> MeshCurveNames;
 		const UAnimCurveMetaData* SkelMeshCurveData = InSkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
 		if (SkelMeshCurveData)
 		{
@@ -201,58 +201,19 @@ void UMLDeformerInputInfo::BuildCurveList(USkeletalMesh* InSkeletalMesh, TArray<
 
 FString UMLDeformerInputInfo::GenerateCompatibilityErrorString(const USkeletalMeshComponent* InSkeletalMeshComponent) const
 {
-	USkeletalMesh* ComponentSkeletalMesh = Cast<USkeletalMesh>(InSkeletalMeshComponent->GetSkinnedAsset());
-	if (ComponentSkeletalMesh == nullptr)
+	if (!InSkeletalMeshComponent)
 	{
 		return FString();
 	}
-
-	// Verify that all required bones are there.
-	const FReferenceSkeleton& RefSkeleton = ComponentSkeletalMesh->GetRefSkeleton();
-	FString ErrorString;
-	for (const FName BoneName : BoneNames)
-	{
-		const int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneName);
-		if (BoneIndex == INDEX_NONE) // We're missing the required bone. The network needs to input the transform for this bone.
-		{
-			ErrorString += FString::Format(TEXT("Required bone '{0}' is missing.\n"), {*BoneName.ToString()});
-		}
-	}
-
-	// Verify that all required curves are there.
-	TArray<FName> CurveList;
-	BuildCurveList(ComponentSkeletalMesh, CurveList);
-	for (const FName CurveName : CurveNames)
-	{
-		if (!CurveList.Contains(CurveName))
-		{
-			ErrorString += FString::Format(TEXT("Required curve '{0}' is missing.\n"), { *CurveName.ToString() });
-		}
-	}
-	
-	// Check vertex count.
-#if WITH_EDITORONLY_DATA
-	if ((NumBaseMeshVertices > 0 && NumTargetMeshVertices > 0) &&
-		NumBaseMeshVertices != ComponentSkeletalMesh->GetNumImportedVertices())
-	{
-		ErrorString += FString::Format(TEXT("The number of vertices that the network was trained on ({0} verts) doesn't match the skeletal mesh '{1}' ({2} verts)..\n"), 
-			{
-				NumBaseMeshVertices, 
-				ComponentSkeletalMesh->GetName(),
-				ComponentSkeletalMesh->GetNumImportedVertices(),
-			} );
-	}
-#endif
-
-	if (SkeletalMesh.IsValid() && FSoftObjectPath(ComponentSkeletalMesh) != SkeletalMesh)
-	{
-		ErrorString += FString::Format(TEXT("Model was trained on Skeletal Mesh '{0}', which is not the same as '{1}' it tries to apply on.\n"), {*SkeletalMesh.ToString(), *FSoftObjectPath(ComponentSkeletalMesh).ToString()});
-	}
-
-	return ErrorString;	
+	return GenerateMeshCompatibilityErrorString(Cast<USkeletalMesh>(InSkeletalMeshComponent->GetSkinnedAsset()));
 }
 
 FString UMLDeformerInputInfo::GenerateCompatibilityErrorString(USkeletalMesh* InSkeletalMesh) const
+{
+	return GenerateMeshCompatibilityErrorString(InSkeletalMesh);
+}
+
+FString UMLDeformerInputInfo::GenerateMeshCompatibilityErrorString(USkeletalMesh* InSkeletalMesh) const
 {
 	if (InSkeletalMesh == nullptr)
 	{

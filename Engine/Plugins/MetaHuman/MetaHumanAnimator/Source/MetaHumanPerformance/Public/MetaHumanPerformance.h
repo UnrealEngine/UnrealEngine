@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -67,6 +68,7 @@ enum class EStartPipelineErrorType : uint8
 	None,
 	NoFrames,
 	Disabled,
+	SuspiciousFrameRate,
 };
 
 /** MetaHuman Performance Asset
@@ -127,7 +129,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnIdentityChanged, class UMetaHumanIdentity* InIdentity);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisualizeMeshChanged, class USkeletalMesh* InVisualizeMesh);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisualizeObjectChanged, class UObject* InVisualizeObject);
-	DECLARE_MULTICAST_DELEGATE(FOnSkeletonParamsChanged);
+	DECLARE_MULTICAST_DELEGATE(FOnBodyParamsChanged);
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnDepthChanged, float InDepthDataNear, float InDepthDataFar, float InDepthMeshNear, float InDepthMeshFar);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnFrameRangeChanged, int32 InStartFrame, int32 InEndFrame);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRealtimeAudioChanged, bool bInRealtimeAudio);
@@ -150,7 +152,7 @@ public:
 	UE_DEPRECATED(5.8, "This function is deprecated. Please use OnVisualizeObjectChanged instead.")
 	FOnVisualizeMeshChanged& OnVisualizeMeshChanged() { return OnVisualizeMeshChangedDelegate; }
 	FOnVisualizeObjectChanged& OnVisualizeObjectChanged() { return OnVisualizeObjectChangedDelegate; }
-	FOnSkeletonParamsChanged& OnSkeletonParamsChanged() { return OnSkeletonParamsChangedDelegate; }
+	FOnBodyParamsChanged& OnBodyParamsChanged() { return OnBodyParamsChangedDelegate; }
 	FOnFrameRangeChanged& OnFrameRangeChanged() { return OnFrameRangeChangedDelegate; }
 	FOnRealtimeAudioChanged& OnRealtimeAudioChanged() { return OnRealtimeAudioChangedDelegate; }
 	FOnFrameProcessed& OnFrameProcessed() { return OnFrameProcessedDelegate; }
@@ -198,15 +200,15 @@ public:
 	METAHUMANPERFORMANCE_API FFrameRate GetAudioMediaTimecodeRate() const;
 
 	/** Display name of the config to use with the capture data */
-	UPROPERTY(VisibleAnywhere, Transient, Category = "Data", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category = "Data", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	FString CaptureDataConfig;
 
 	/** Name of camera (view) in the footage capture data calibration to use for display and processing */
-	UPROPERTY(EditAnywhere, Category = "Data", meta = (EditCondition = "InputType != EDataInputType::Audio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetCamera", Category = "Data", meta = (EditCondition = "InputType != EDataInputType::Audio", EditConditionHides))
 	FString Camera;
 
 	/** Timecode alignment type */
-	UPROPERTY(EditAnywhere, Category = "Data")
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetTimecodeAlignment", Category = "Data")
 	ETimecodeAlignment TimecodeAlignment = ETimecodeAlignment::Relative;
 
 	/** A digital double of the person performing in the footage, captured in the MetaHuman Identity asset */
@@ -230,28 +232,29 @@ public:
 	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> VisualizationMesh;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (GetAssetFilter = "ShouldFilterVisualizationObject"))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetVisualizationObject", Category = "Visualization", meta = (GetAssetFilter = "ShouldFilterVisualizationObject"))
 	TObjectPtr<class UObject> VisualizationObject;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization")
-	bool bShowSkeleton = true;
+	/** Show the performer's body, the SMPL-FN body the body tracker solved for */
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbShowBody", Category = "Visualization")
+	bool bShowBody = true;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (EditCondition = "bShowSkeleton"))
-	FVector SkeletonOffset = FVector::ZeroVector;
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetBodyOffset", Category = "Visualization", meta = (EditCondition = "bShowBody"))
+	FVector BodyOffset = FVector::ZeroVector;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (EditCondition = "bShowSkeleton"))
-	FColor SkeletonColor = FColor::Purple;
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetBodyColor", Category = "Visualization", meta = (EditCondition = "bShowBody"))
+	FColor BodyColor = FColor(70, 150, 165);
 
 	/** Head movement type */
-	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (EditCondition = "!bBodyTracking", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetHeadMovementMode", Category = "Visualization", meta = (EditCondition = "!bBodyTracking", EditConditionHides))
 	EPerformanceHeadMovementMode HeadMovementMode = EPerformanceHeadMovementMode::TransformTrack;
 
 	/** Which frame to use as reference frame for head pose (if Auto Choose Head Movement Reference Frame is not selected), default to first processed frame. Changing this will cause a re-bake of Control Rig data */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Visualization", meta = (EditCondition = "!bAutoChooseHeadMovementReferenceFrame"));
-	uint32 HeadMovementReferenceFrame;
+	uint32 HeadMovementReferenceFrame; // Cant be blueprint accessible - blueprints do not support uint32. Set/Get via function instead.
 
 	/* If set to true, automatically pick the most front - facing frame as the reference frame for control-rig head movement calculation, default to true. Changing this will cause a re-bake of Control Rig data */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Visualization")
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbAutoChooseHeadMovementReferenceFrame", AdvancedDisplay, Category = "Visualization")
 	uint8 bAutoChooseHeadMovementReferenceFrame : 1;
 
 	/** Head reference frame, calculated from the two properties above. If set to -1, indicates it has not been calculated*/
@@ -259,27 +262,27 @@ public:
 	int32 HeadMovementReferenceFrameCalculated = -1;
 
 	/* If set to true perform neutral pose calibration for mono solve, default to false. Changing this will cause a re-bake of Control Rig data */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, DisplayName = "Enable Neutral Pose Calibration", Category = "Visualization")
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbNeutralPoseCalibrationEnabled", AdvancedDisplay, DisplayName = "Enable Neutral Pose Calibration", Category = "Visualization")
 	bool bNeutralPoseCalibrationEnabled = false;
 
 	/* Which frame to use as the neutral pose calibration for mono solve (if Enable Neutral Pose Calibration is selected), default to first processed frame. Changing this will cause a re-bake of Control Rig data */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Visualization")
-	uint32 NeutralPoseCalibrationFrame = 0;
+	uint32 NeutralPoseCalibrationFrame = 0; // Cant be blueprint accessible - blueprints do not support uint32. Set/Get via function instead.
 
 	/* Neutral pose calibration alpha parameter, defaults to 1. Changing this will cause a re-bake of Control Rig data */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Visualization", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetNeutralPoseCalibrationAlpha", AdvancedDisplay, Category = "Visualization", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	double NeutralPoseCalibrationAlpha = 1.0;
 
 	/* Set of curve names to apply neutral pose calibration to. Changing this will cause a re-bake of Control Rig data */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Visualization")
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetNeutralPoseCalibrationCurves", AdvancedDisplay, Category = "Visualization")
 	TArray<FName> NeutralPoseCalibrationCurves = FMetaHumanRealtimeCalibration::GetDefaultProperties();
 
 	/* Tracker parameters for processing the footage */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetDefaultTracker", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	TObjectPtr<class UMetaHumanFaceContourTrackerAsset> DefaultTracker;
 
 	/* Solver parameters for processing the footage */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetDefaultSolver", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	TObjectPtr<class UMetaHumanFaceAnimationSolver> DefaultSolver;
 
 	/* The frame to start processing from */
@@ -291,30 +294,30 @@ public:
 	uint32 EndFrameToProcess;
 
 	/* Enum to indicate which type of solve to perform */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetSolveType", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	ESolveType SolveType = ESolveType::AdditionalTweakers;
 
 	/* Flag indicating whether we want to produce curves containing combinations of controls which are more easily editable than the normal solve result*/
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbEasyToEditControlCurves", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bEasyToEditControlCurves = false;
 
 	/* Flag indicating if performance predictive solver preview should be ran */
-	UPROPERTY(EditAnywhere, DisplayName = "Run Preview Pass", Category = "Processing Parameters", 
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbSkipPreview", DisplayName = "Run Preview Pass", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage || (InputType == EDataInputType::MonoFootage && bBodyTracking)", EditConditionHides))
 	bool bSkipPreview = false;
 
 	/* Flag indicating if process should run animation filtering */
-	UPROPERTY(EditAnywhere, DisplayName = "Filter Animation", Category = "Processing Parameters", 
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbSkipFiltering", DisplayName = "Filter Animation", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bSkipFiltering = false;
 
 	/* Flag indicating if facial solving should be performed */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Processing Parameters",
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbFaceTracking", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bFaceTracking = true;
 
 	/* Flag indicating if the process should run tongue solving */
-	UPROPERTY(EditAnywhere, DisplayName = "Solve Tongue", Category = "Processing Parameters", 
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbSkipTongueSolve", DisplayName = "Solve Tongue", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bSkipTongueSolve = false;
 
@@ -324,84 +327,90 @@ public:
 	bool bBodyTracking = false;
 
 	/* Flag indicating if body height should be automatically inferred */
-	UPROPERTY(EditAnywhere, DisplayName = "Auto Body Height", Category = "Processing Parameters",
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbAutoBodyHeight", DisplayName = "Auto Body Height", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bAutoBodyHeight = true;
 
 	/* Manual Body height. Values outside the range [145, 190] might lead to reduced tracking quality */
-	UPROPERTY(EditAnywhere, DisplayName = "Body Height", Category = "Processing Parameters", meta = (Units = "Centimeters", ClampMin=1, ClampMax=1000, NoSpinbox=true))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetBodyHeight", DisplayName = "Body Height", Category = "Processing Parameters", meta = (Units = "Centimeters", ClampMin=1, ClampMax=1000, NoSpinbox=true))
 	float BodyHeight = 180.0f;
 
 	/* Threshold for acquiring (or re-acquiring) the subject.
 	 * Higher values demand a clearly visible subject before tracking begins; lower values allow tracking to start on difficult footage but risk locking onto the wrong subject. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters",
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetBodyDetectionConfidence", Category = "Processing Parameters",
 			  meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0",
 					  EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float BodyDetectionConfidence = 0.7f;
 
 	/* Threshold for maintaining the subject lock across frames.
 	 * Higher values drop the subject during occlusion or fast motion, producing gaps; lower values follow through difficult moments but may drift onto the background or another subject. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters",
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetBodyTrackingConfidence", Category = "Processing Parameters",
 			  meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0",
 					  EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float BodyTrackingConfidence = 0.5f;
 
 	/* Flag indicating if foot-locking should be enabled for the body solver */
-	UPROPERTY(EditAnywhere, DisplayName = "Enable Foot-Locking", Category = "Processing Parameters",
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbEnableFootLocking", DisplayName = "Enable Foot-Locking", Category = "Processing Parameters",
 		meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bEnableFootLocking = true;
 
+	/* Refine the estimated camera pitch and roll to fix cases where the bodies are leaning unnaturally.
+	 * When off, the camera is left exactly as the image-based calibration estimated it. */
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbEnableTiltCorrection", DisplayName = "Enable Tilt Correction", Category = "Processing Parameters",
+		meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	bool bEnableTiltCorrection = true;
+
 	/* Flag indicating if the process should run per-vertex solve (which is slow to process but gives slightly better animation results) */
-	UPROPERTY(EditAnywhere, DisplayName = "Run Per Vertex Solve", Category = "Processing Parameters", 
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbSkipPerVertexSolve", DisplayName = "Run Per Vertex Solve", Category = "Processing Parameters",
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bSkipPerVertexSolve = true;
 
 	/* Flag indicating if we should use realtime audio solve */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbRealtimeAudio", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio", EditConditionHides))
 	bool bRealtimeAudio = false;
 
 	/* Downmix multi channel audio before solving into animation */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbDownmixChannels", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	bool bDownmixChannels = true;
 
 	/* Specify the audio channel used to solve into animation */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (ClampMin = 0, ClampMax = 64))
-	uint32 AudioChannelIndex = 0;
+	uint32 AudioChannelIndex = 0; // Cant be blueprint accessible - blueprints do not support uint32. Set/Get via function instead.
 
 	/* Flag indicating if we should generate blinks */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbGenerateBlinks", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	bool bGenerateBlinks = true;
 
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Process Mask", EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetAudioDrivenAnimationOutputControls", Category = "Processing Parameters", meta = (DisplayName = "Process Mask", EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	EAudioDrivenAnimationOutputControls AudioDrivenAnimationOutputControls = EAudioDrivenAnimationOutputControls::FullFace;
 
 	/* The models to be used by audio driven animation */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Models", EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetAudioDrivenAnimationModels", AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Models", EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	FAudioDrivenAnimationModels AudioDrivenAnimationModels;
 
 	/* The models to be used by the monocular pipeline */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Facial Models", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetMonocularAnimationPipelineModels", AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Facial Models", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
 	
 	/* The estimated focal length of the footage */
-	UPROPERTY(VisibleAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float FocalLength = -1;
 
 	/* Reduces noise in head position and orientation. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbHeadStabilization", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bHeadStabilization = true;
 
 	/* Allowed yaw (left/right) head rotation in degrees.
 	 * Frames where the head turns past this angle are treated as unsolved.
 	 * Changing this requires reprocessing to take effect. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters",
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetHeadAllowedRotationLeftRight", Category = "Processing Parameters",
 			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float HeadAllowedRotationLeftRight = 45.0;
 
 	/* Allowed pitch (up/down) head rotation in degrees.
 	 * Frames where the head tilts past this angle are treated as unsolved.
 	 * Changing this requires reprocessing to take effect. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", 
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetHeadAllowedRotationUpDown", Category = "Processing Parameters",
 			  meta = (Units = "Degrees", NoSpinbox = "true", UIMin = "0.0", UIMax = "90.0", ClampMin = "0.0", ClampMax = "90.0", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float HeadAllowedRotationUpDown = 30;
 
@@ -409,68 +418,68 @@ public:
 	 *  - None: leave the frame empty; the exported curves will interpolate across the gap based on the curve interpolation setting.
 	 *  - Neutral Pose: fall back to a neutral face pose.
 	 * Changing this requires reprocessing to take effect. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetHeadRotationHandler", Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	EFaceUnsolvedFrameBehavior HeadRotationHandler = EFaceUnsolvedFrameBehavior::None;
 
 	/* Smoothing parameters to use for mono video processing */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetMonoSmoothingParams", Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	TObjectPtr<UMetaHumanRealtimeSmoothingParams> MonoSmoothingParams;
 
 	/* Flag indicating if editor updates current frame to show the results as frames are processed */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbShowFramesAsTheyAreProcessed", Category = "Processing Parameters")
 	bool bShowFramesAsTheyAreProcessed = true;
 
 	/* Settings to change the behavior of the audio driven animation solve */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Solve Overrides", ExpandByDefault, EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetAudioDrivenAnimationSolveOverrides", Category = "Processing Parameters", meta = (DisplayName = "Solve Overrides", ExpandByDefault, EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	FAudioDrivenAnimationSolveOverrides AudioDrivenAnimationSolveOverrides;
 
 	/* The minimum cm from the camera expected for valid depth information. Depth information closer than this will be ignored to help filter out noise. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Depth Generation", meta = (Units = "Centimeters", NoSpinbox = "true", UIMin = "0.0", UIMax = "200.0", EditCondition = "(InputType == EDataInputType::DepthFootage) && ShouldShowDepthParameters()", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Processing Parameters|Depth Generation", meta = (Units = "Centimeters", NoSpinbox = "true", UIMin = "0.0", UIMax = "200.0", EditCondition = "(InputType == EDataInputType::DepthFootage) && ShouldShowDepthParameters()", EditConditionHides))
 	float MinDistance = 10.0;
 
 	/* The maximum cm from the camera expected for valid depth information. Depth information beyond this will be ignored to help filter out noise. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Depth Generation", meta = (Units = "Centimeters", NoSpinbox = "true", UIMin = "0.0", UIMax = "200.0", EditCondition = "(InputType == EDataInputType::DepthFootage) && ShouldShowDepthParameters()", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Processing Parameters|Depth Generation", meta = (Units = "Centimeters", NoSpinbox = "true", UIMin = "0.0", UIMax = "200.0", EditCondition = "(InputType == EDataInputType::DepthFootage) && ShouldShowDepthParameters()", EditConditionHides))
 	float MaxDistance = 25.0;
 
 	/* The mood of the realtime audio driven animation solve */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (DisplayName = "Mood", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetRealtimeAudioMood", Category = "Processing Parameters|Solve Overrides", meta = (DisplayName = "Mood", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
 	EAudioDrivenAnimationMood RealtimeAudioMood = EAudioDrivenAnimationMood::AutoDetect;
 
 	/* The mood intensity of the realtime audio driven animation solve */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (UIMin = 0.0, ClampMin = 0.0, UIMax = 1.0, ClampMax = 1.0, Delta = 0.01, DisplayName = "Mood Intensity", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetRealtimeAudioMoodIntensity", Category = "Processing Parameters|Solve Overrides", meta = (UIMin = 0.0, ClampMin = 0.0, UIMax = 1.0, ClampMax = 1.0, Delta = 0.01, DisplayName = "Mood Intensity", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
 	float RealtimeAudioMoodIntensity = 1.0;
 
 	/* The amount of time, in milliseconds, that the audio solver looks ahead into the audio stream to produce the current frame of animation. A larger value will produce higher quality animation but will come at the cost of increased latency. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (UIMin = 80.0, ClampMin = 80.0, UIMax = 240.0, ClampMax = 240.0, Delta = 20.0, DisplayName = "Lookahead", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetRealtimeAudioLookahead", Category = "Processing Parameters|Solve Overrides", meta = (UIMin = 80.0, ClampMin = 80.0, UIMax = 240.0, ClampMax = 240.0, Delta = 20.0, DisplayName = "Lookahead", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
 	int32 RealtimeAudioLookahead = 80.0;
 
 	/* Flag indicating whether processing diagnostics should be calculated during processing */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Compute Diagnostics", Category = "Processing Diagnostics", 
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbSkipDiagnostics", DisplayName = "Compute Diagnostics", Category = "Processing Diagnostics",
 			  meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bSkipDiagnostics = false;
 
 	/* The minimum percentage of the face region which should have valid depth-map pixels. Below this value a diagnostic warning will be flagged. */
-	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics", meta = (UIMin = 0.0, UIMax = 100.0, ClampMin = 0.0, ClampMax = 100.0, EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetMinimumDepthMapFaceCoverage", Category = "Processing Diagnostics", meta = (UIMin = 0.0, UIMax = 100.0, ClampMin = 0.0, ClampMax = 100.0, EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	float MinimumDepthMapFaceCoverage = 80.0f;
 
 	/* The minimum required width of the face region on the depth-map in pixels. Below this value a diagnostic warning will be flagged. */
-	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 10000.0, EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetMinimumDepthMapFaceWidth", Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 10000.0, EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	float MinimumDepthMapFaceWidth = 120.0f;
 
 	/* The maximum allowed percentage difference in stereo baseline between Identity and Performance CaptureData camera calibrations. Above this value a diagnostic warning will be flagged. */
-	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 100.0, EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetMaximumStereoBaselineDifferenceFromIdentity", Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 100.0, EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	float MaximumStereoBaselineDifferenceFromIdentity = 10.0f;
 
 	/* The maximum allowed percentage difference in estimated head scale between Identity and Performance. Above this value a diagnostic warning will be flagged. */
-	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 100.0, EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetMaximumScaleDifferenceFromIdentity", Category = "Processing Diagnostics", meta = (ClampMin = 0.0, ClampMax = 100.0, EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	float MaximumScaleDifferenceFromIdentity = 7.5f;
 
 	/* Frames that the user has identified which are to be excluded from the processing, eg part of the footage where the face goes out of frame */
-	UPROPERTY(EditAnywhere, Category = "Excluded frames")
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetUserExcludedFrames", Category = "Excluded frames")
 	TArray<FFrameRange> UserExcludedFrames;
 
 	/* Frames that the processing has identified as producing bad results and should not be exported */
-	UPROPERTY(VisibleAnywhere, Category = "Excluded frames")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Excluded frames")
 	TArray<FFrameRange> ProcessingExcludedFrames;
 
 	/** Stores the viewport settings used in the Performance asset editor */
@@ -480,6 +489,13 @@ public:
 	/** Stores data to extend body tracker functionality */
 	UPROPERTY()
 	TArray<uint8> AdditionalBodyTrackerData;
+
+	/**
+	 * True when the loaded performance held body animation in a format from before SMPL-FN. That body
+	 * animation is discarded, and the performance needs reprocessing from scratch to get it back.
+	 */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Body Animation")
+	bool bNeedsBodyReprocess = false;
 
 	// Export options
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
@@ -510,6 +526,12 @@ public:
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetIdentity(UMetaHumanIdentity* InIdentity);
 
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetDefaultTracker(UMetaHumanFaceContourTrackerAsset* InDefaultTracker);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetDefaultSolver(UMetaHumanFaceAnimationSolver* InDefaultSolver);
+
 	/**
 	 * Sets the processing range. Clamped to the active mode's frame limits, or
 	 * held and applied later if no source data is loaded yet. If the request
@@ -532,6 +554,24 @@ public:
 
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetBodyTracking(bool bInBodyTracking);
+
+	UFUNCTION(BlueprintCallable, Category = "Visualization")
+	METAHUMANPERFORMANCE_API void SetHeadMovementReferenceFrame(int32 InHeadMovementReferenceFrame);
+
+	UFUNCTION(BlueprintCallable, Category = "Visualization")
+	METAHUMANPERFORMANCE_API int32 GetHeadMovementReferenceFrame();
+
+	UFUNCTION(BlueprintCallable, Category = "Visualization")
+	METAHUMANPERFORMANCE_API void SetNeutralPoseCalibrationFrame(int32 InNeutralPoseCalibrationFrame);
+
+	UFUNCTION(BlueprintCallable, Category = "Visualization")
+	METAHUMANPERFORMANCE_API int32 GetNeutralPoseCalibrationFrame();
+
+	UFUNCTION(BlueprintCallable, Category = "Visualization")
+	METAHUMANPERFORMANCE_API void SetAudioChannelIndex(int32 InAudioChannelIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "Visualization")
+	METAHUMANPERFORMANCE_API int32 GetAudioChannelIndex();
 
 	// Outputs
 	UPROPERTY()
@@ -650,7 +690,7 @@ private:
 	FOnIdentityChanged OnIdentityChangedDelegate;
 	FOnVisualizeMeshChanged OnVisualizeMeshChangedDelegate;
 	FOnVisualizeObjectChanged OnVisualizeObjectChangedDelegate;
-	FOnSkeletonParamsChanged OnSkeletonParamsChangedDelegate;
+	FOnBodyParamsChanged OnBodyParamsChangedDelegate;
 	FOnFrameRangeChanged OnFrameRangeChangedDelegate;
 	FOnRealtimeAudioChanged OnRealtimeAudioChangedDelegate;
 	FOnFrameProcessed OnFrameProcessedDelegate;
@@ -784,4 +824,146 @@ private:
 
 	// Rotation and push back needed so things appear correctly in the viewport
 	const FTransform AudioDrivenAnimationViewportTransform = FTransform(FRotator(0, 90, 0), FVector(40.0, 0.0, 0.0));
+
+	// Blueprint setter functions
+	void ForceEditorPropertyUpdate(FName InPropertyName);
+	void PreEditChangeInternal();
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetCamera(const FString& InCamera);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetTimecodeAlignment(ETimecodeAlignment InTimecodeAlignment);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetVisualizationObject(UObject* InVisualizationObject);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbShowBody(bool bInShowBody);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetBodyOffset(FVector InBodyOffset);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetBodyColor(FColor InBodyColor);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetHeadMovementMode(EPerformanceHeadMovementMode InHeadMovementMode);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbAutoChooseHeadMovementReferenceFrame(bool bInAutoChooseHeadMovementReferenceFrame);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbNeutralPoseCalibrationEnabled(bool bInNeutralPoseCalibrationEnabled);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetNeutralPoseCalibrationAlpha(double InNeutralPoseCalibrationAlpha);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetNeutralPoseCalibrationCurves(TArray<FName> InNeutralPoseCalibrationCurves);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetSolveType(ESolveType InSolveType);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbEasyToEditControlCurves(bool bInEasyToEditControlCurves);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbSkipPreview(bool bInSkipPreview);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbSkipFiltering(bool bInSkipFiltering);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbFaceTracking(bool bInFaceTracking);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbSkipTongueSolve(bool bInSkipTongueSolve);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbAutoBodyHeight(bool bInAutoBodyHeight);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetBodyHeight(float InBodyHeight);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetBodyDetectionConfidence(float InBodyDetectionConfidence);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetBodyTrackingConfidence(float InBodyTrackingConfidence);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbEnableFootLocking(bool bInEnableFootLocking);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbEnableTiltCorrection(bool bInEnableTiltCorrection);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbSkipPerVertexSolve(bool bInSkipPerVertexSolve);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbRealtimeAudio(bool bInRealtimeAudio);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbDownmixChannels(bool bInDownmixChannels);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbGenerateBlinks(bool bInGenerateBlinks);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetAudioDrivenAnimationOutputControls(EAudioDrivenAnimationOutputControls InAudioDrivenAnimationOutputControls);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetAudioDrivenAnimationModels(FAudioDrivenAnimationModels InAudioDrivenAnimationModels);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetMonocularAnimationPipelineModels(FMonocularAnimationPipelineModels InMonocularAnimationPipelineModels);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbHeadStabilization(bool bInHeadStabilization);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetHeadAllowedRotationLeftRight(float InHeadAllowedRotationLeftRight);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetHeadAllowedRotationUpDown(float InHeadAllowedRotationUpDown);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetHeadRotationHandler(EFaceUnsolvedFrameBehavior InHeadRotationHandler);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetMonoSmoothingParams(UMetaHumanRealtimeSmoothingParams* InMonoSmoothingParams);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbShowFramesAsTheyAreProcessed(bool bInShowFramesAsTheyAreProcessed);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetAudioDrivenAnimationSolveOverrides(FAudioDrivenAnimationSolveOverrides InAudioDrivenAnimationSolveOverrides);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetRealtimeAudioMood(EAudioDrivenAnimationMood InRealtimeAudioMood);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetRealtimeAudioMoodIntensity(float InRealtimeAudioMoodIntensity);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetRealtimeAudioLookahead(int32 InRealtimeAudioLookahead);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetbSkipDiagnostics(bool bInSkipDiagnostics);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetMinimumDepthMapFaceCoverage(float InMinimumDepthMapFaceCoverage);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetMinimumDepthMapFaceWidth(float InMinimumDepthMapFaceWidth);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetMaximumStereoBaselineDifferenceFromIdentity(float InMaximumStereoBaselineDifferenceFromIdentity);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetMaximumScaleDifferenceFromIdentity(float InMaximumScaleDifferenceFromIdentity);
+
+	UFUNCTION(BlueprintSetter)
+	METAHUMANPERFORMANCE_API void SetUserExcludedFrames(TArray<FFrameRange> InUserExcludedFrames);
 };

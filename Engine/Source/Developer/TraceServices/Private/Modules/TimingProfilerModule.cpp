@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TimingProfilerModule.h"
 
 #include "AnalysisServicePrivate.h"
 #include "Analyzers/CpuProfilerTraceAnalysis.h"
+#include "Analyzers/CsvProfilerMinTraceAnalysis.h"
 #include "Analyzers/GpuProfilerTraceAnalysis.h"
 #include "Analyzers/OldGpuProfilerTraceAnalysis.h"
 #include "Analyzers/VerseTraceAnalysis.h"
@@ -34,6 +36,9 @@ void FTimingProfilerModule::OnAnalysisBegin(IAnalysisSession& InSession)
 
 	// Add the CPU Profiler analyzer.
 	Session.AddAnalyzer(new FCpuProfilerAnalyzer(Session, *TimingProfilerProvider, EditableThreadProvider));
+
+	// Add the CSV Profiler minimal trace analyzer.
+	Session.AddAnalyzer(new FCsvProfilerMinTraceAnalyzer(Session, *TimingProfilerProvider, EditableThreadProvider));
 
 	// Add the old GPU Profiler analyzer (for backward compatibility with old traces).
 	Session.AddAnalyzer(new FOldGpuProfilerAnalyzer(Session, *TimingProfilerProvider));

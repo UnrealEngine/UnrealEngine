@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "SPinTypeSelector.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -71,6 +73,7 @@ protected:
 		static const FText NameLabel = LOCTEXT("MemberPropertyLabel_Name", "Name");
 		static const FText CategoryLabel = LOCTEXT("MemberPropertyLabel_Category", "Category");
 		static const FText TypeLabel = LOCTEXT("MemberPropertyLabel_Type", "Type");
+		static const FText RestrictToJobLabel = LOCTEXT("MemberPropertyLabel_RestrictToJob", "Restrict to Job");
 		
 		TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
 		
@@ -195,8 +198,37 @@ protected:
 					})
 					.Font(IDetailLayoutBuilder::GetDetailFont())
 				];
+
+				// Add a custom row to restrict this variable to the job level (disabling shot-level overrides). Global
+				// variables can never be overridden, so this is only relevant for normal variables.
+				if (!VariableMember->IsGlobal())
+				{
+					GeneralCategory.AddCustomRow(RestrictToJobLabel)
+					.FilterString(RestrictToJobLabel)
+					.IsEnabled(bIsEditable)
+					.NameContent()
+					[
+						SNew(STextBlock)
+						.Text(RestrictToJobLabel)
+						.ToolTipText(LOCTEXT("MemberPropertyTooltip_RestrictToJob", "When enabled, this variable can only be set at the job level. It cannot be overridden per shot, and will not appear as a shot-level override in the render queue."))
+						.Font(DetailBuilder.GetDetailFont())
+					]
+					.ValueContent()
+					[
+						SNew(SCheckBox)
+						.IsChecked_Lambda([VariableMember]()
+						{
+							return VariableMember->IsRestrictedToJob() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+						.OnCheckStateChanged_Lambda([VariableMember](const ECheckBoxState InNewState)
+						{
+							const FScopedTransaction Transaction(LOCTEXT("SetVariableRestrictToJob", "Set Restrict to Job"));
+							VariableMember->SetRestrictedToJob(InNewState == ECheckBoxState::Checked);
+						})
+					];
+				}
 			}
-			
+
 			TWeakObjectPtr<UMovieGraphMember> WeakMemberObject = MakeWeakObjectPtr(MemberObject);
 
 			// If this is an interface (eg, input/output) only enable the type selector if it's not a branch and editable.

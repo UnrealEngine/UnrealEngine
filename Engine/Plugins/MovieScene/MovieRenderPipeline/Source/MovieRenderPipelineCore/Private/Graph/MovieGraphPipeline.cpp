@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphPipeline.h"
 
@@ -12,8 +13,11 @@
 #include "Graph/MovieGraphCVarManager.h"
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphDefaultRenderer.h"
+#include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphLinearTimeStep.h"
+#include "Graph/MovieGraphMemreport.h"
 #include "Graph/MovieGraphOutputMerger.h"
+#include "Graph/MovieGraphRHIResourceSnapshot.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
 #include "Graph/MovieGraphUtils.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
@@ -30,13 +34,38 @@
 #include "Graph/Nodes/MovieGraphRenderPassNode.h"
 
 #include "HAL/PlatformFileManager.h"
+#include "Internationalization/Text.h"
 #include "RenderingThread.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
-#include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphPipeline)
+
+namespace UE::MovieGraph
+{
+	FOnPreOutputImageData& OnPreOutputImageData()
+	{
+		static FOnPreOutputImageData Delegate;
+		return Delegate;
+	}
+}
+
+
+namespace UE::MovieGraph::Private
+{
+	/** Formats a byte count as a human-readable size (e.g. "1.50 GiB") for the memory report log lines. */
+	static FString FormatMemorySize(const uint64 InNumBytes)
+	{
+		return FText::AsMemory(InNumBytes).ToString();
+	}
+
+	/** Formats an already-computed memory usage percentage (e.g. "73.2%") for the memory report log lines. */
+	static FString FormatMemoryPercent(const float InPercent)
+	{
+		return FString::Printf(TEXT("%.1f%%"), InPercent);
+	}
+}
 
 FString UMovieGraphPipeline::DefaultPreviewWidgetAsset = TEXT("/MovieRenderPipeline/Blueprints/UI_MovieGraphPipelineScreenOverlay.UI_MovieGraphPipelineScreenOverlay_C");
 
@@ -50,6 +79,8 @@ UMovieGraphPipeline::UMovieGraphPipeline()
 	OutputMerger = MakeShared<UE::MovieGraph::FMovieGraphOutputMerger>(this);
 	CustomEngineTimeStep = CreateDefaultSubobject<UMovieGraphEngineTimeStep>("MovieGraphEngineTimeStep");
 }
+
+UMovieGraphPipeline::~UMovieGraphPipeline() = default;
 
 void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMovieGraphInitConfig& InitConfig)
 {
@@ -111,21 +142,45 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	InitializationTimeOffset = FDateTime::Now() - FDateTime::UtcNow();
 	CVarManager = MakeShared<UE::MovieGraph::Private::FMovieGraphCVarManager>();
 
+	GraphDataSourceInstance = InitConfig.DataSourceInstance
+		? InitConfig.DataSourceInstance.Get()
+		: NewObject<UMovieGraphDataSourceBase>(this, InitConfig.DataSourceClass);
+	check(GraphDataSourceInstance->GetOuter() == this);
+
 	DuplicateJobAndConfiguration();
+	if (bShutdownRequested)
+	{
+		Shutdown(true);
+		return;
+	}
+
 	ExecutePreJobScripts();
+	if (bShutdownRequested)
+	{
+		Shutdown(true);
+		return;
+	}
 
 	// Create instances of our different classes from the InitConfig
 	GraphRendererInstance = NewObject<UMovieGraphRendererBase>(this, InitConfig.RendererClass);
-	GraphDataSourceInstance = NewObject<UMovieGraphDataSourceBase>(this, InitConfig.DataSourceClass);
 	GraphAudioRendererInstance = NewObject<UMovieGraphAudioRendererBase>(this, InitConfig.AudioRendererClass);
 
 	// Now that we've created our various systems, we will start using them. First thing we do is cache data about
 	// the world, job, player viewport, etc, before we make any modifications. These will be restored at the end
 	// of the render.
 	GraphDataSourceInstance->CacheDataPreJob(InitConfig);
+	bDataSourceCachedPreJob = true;
+	if (bShutdownRequested)
+	{
+		Shutdown(true);
+		return;
+	}
 
 	// Construct the viewport preview UI and bind it to this instance.
-	LoadPreviewWidget();
+	if (!InitConfig.bRenderEditorWorld)
+	{
+		LoadPreviewWidget();
+	}
 
 	GraphAudioRendererInstance->SetupAudioRendering();
 
@@ -133,6 +188,11 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	// create our list of active shots, so we don't try to render
 	// a shot the user has deactivated.
 	BuildShotListFromDataSource();
+	if (bShutdownRequested)
+	{
+		Shutdown(true);
+		return;
+	}
 
 	const FMovieGraphTraversalContext Context = GetCurrentTraversalContext(false);
 	FString OutError;
@@ -284,6 +344,10 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 
 	if (UMovieGraphEvaluatedConfig* FlattenedConfig = DuplicatePrimaryConfig->CreateFlattenedGraph(Context, OutError))
 	{
+		if (!ValidateDataSourceConfig(FlattenedConfig))
+		{
+			return;
+		}
 		constexpr bool bIncludeCDOs = false;
 		TArray<UMovieGraphExecuteScriptNode*> ScriptNodes = FlattenedConfig->GetSettingsForBranch<UMovieGraphExecuteScriptNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs);
 
@@ -303,6 +367,26 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 			}
 		}
 	}
+}
+
+bool UMovieGraphPipeline::ValidateDataSourceConfig(const UMovieGraphEvaluatedConfig* InConfig)
+{
+	if (!InConfig)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Error, "Render configuration could not be evaluated.");
+		RequestShutdown(true);
+		return false;
+	}
+
+	FText Error;
+	if (!GraphDataSourceInstance->ValidateEvaluatedConfig(InConfig, Error))
+	{
+		UE_LOGF(LogMovieRenderPipeline, Error, "Render configuration is incompatible with the data source: %ls", *Error.ToString());
+		RequestShutdown(true);
+		return false;
+	}
+
+	return true;
 }
 
 template <typename JobType>
@@ -542,10 +626,9 @@ void UMovieGraphPipeline::BuildShotListFromDataSource()
 		TObjectPtr<UMovieGraphEvaluatedConfig> EvaluatedConfig = CurrentContext.RootGraph->CreateFlattenedGraph(CurrentContext, OutError);
 
 		// Shut down if there was an error when generating the evaluated graph
-		if (!OutError.IsEmpty())
+		if (!OutError.IsEmpty() || !ValidateDataSourceConfig(EvaluatedConfig))
 		{
-			constexpr bool bIsError = true;
-			Shutdown(bIsError);
+			RequestShutdown(true);
 			return;
 		}
 		
@@ -767,6 +850,12 @@ void UMovieGraphPipeline::TickFinalizeOutputContainers(const bool bInForceFinish
 
 void UMovieGraphPipeline::TickPostFinalizeExport(const bool bInForceFinish)
 {
+	if (!PostRenderEvaluatedGraph || bPostRenderNodesRejected)
+	{
+		TransitionToState(EMovieRenderPipelineState::Finished);
+		return;
+	}
+
 	// This step assumes you have produced data and filled the data structures.
 	check(PipelineState == EMovieRenderPipelineState::Export);
 	
@@ -824,9 +913,9 @@ void UMovieGraphPipeline::BeginFinalize()
 
 void UMovieGraphPipeline::BeginExport()
 {
-	if (!PostRenderEvaluatedGraph)
+	if (!PostRenderEvaluatedGraph || bPostRenderNodesRejected)
 	{
-		// The generation of the evaluated graph would have emitted a warning if it failed; no need to generate another warning here 
+		// The generation or validation of the evaluated graph would have emitted a warning if it failed; no need to generate another warning here
 		return;
 	}
 
@@ -884,6 +973,12 @@ void UMovieGraphPipeline::SetupShot(const TObjectPtr<UMoviePipelineExecutorShot>
 void UMovieGraphPipeline::BeginShotSetup(const TObjectPtr<UMoviePipelineExecutorShot>& InShot)
 {
 	CurrentShotStartOutputFrameNumber = GetCustomEngineTimeStep()->SharedTimeStepData.OutputFrameNumber;
+
+	// Reset the per-shot peak memory trackers; they accumulate the maximum of each frame's peak as frames finish.
+	ShotPeakUsedSystemMemoryBytes = 0;
+	ShotPeakUsedSystemMemoryPercent = 0.f;
+	ShotPeakUsedVideoMemoryBytes = 0;
+	ShotPeakUsedVideoMemoryPercent = 0.f;
 
 	// Set the new shot as the active shot. This enables the specified shot section and disables all other shot sections.
 	SetSoloShot(InShot);
@@ -1074,6 +1169,15 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 		ExecutePostShotScripts(Params);
 	}
 
+	// All of the shot's frames have finished and been processed by this point, so report the shot's peak system/VRAM
+	// usage (the maximum of every frame's peak).
+	UE_LOGF(LogMovieRenderPipeline, Log, "MRG memory report for shot %ls -- Peak system memory used: %ls (%ls), Peak VRAM used: %ls (%ls)",
+		*InShot->OuterName,
+		*UE::MovieGraph::Private::FormatMemorySize(ShotPeakUsedSystemMemoryBytes),
+		*UE::MovieGraph::Private::FormatMemoryPercent(ShotPeakUsedSystemMemoryPercent),
+		*UE::MovieGraph::Private::FormatMemorySize(ShotPeakUsedVideoMemoryBytes),
+		*UE::MovieGraph::Private::FormatMemoryPercent(ShotPeakUsedVideoMemoryPercent));
+
 	// Check to see if this was the last shot in the Pipeline, otherwise on the next
 	// tick the new shot will be initialized and processed.
 	if (CurrentShotIndex >= (ActiveShotList.Num() - 1))
@@ -1190,6 +1294,10 @@ UMovieGraphTimeStepBase* UMovieGraphPipeline::GetTimeStepInstance() const
 void UMovieGraphPipeline::OnEngineTickEndFrame()
 {
 	LLM_SCOPE_BYNAME(TEXT("MovieGraphEndFrame"));
+	if (bShutdownRequested)
+	{
+		return;
+	}
 
 	// Don't try to submit anything to the renderer if the shot isn't initialized yet, or has
 	// finished. We tick the engine when transitioning between shot states.
@@ -1215,13 +1323,24 @@ void UMovieGraphPipeline::RenderFrame()
 
 	const FMovieGraphTimeStepData& TimeStepData = GetTimeStepInstance()->GetCalculatedTimeData();
 
+#if !UE_BUILD_SHIPPING
+	const UE::MovieGraph::Private::FMovieGraphRHIResourceSnapshotFrameState RHIResourceSnapshotFrameState =
+		UE::MovieGraph::Private::PrepareRHIResourceSnapshotForFrame(this, TimeStepData, RHIResourceSnapshotter);
+#endif
+
 	GraphRendererInstance->Render(TimeStepData);
+
+#if !UE_BUILD_SHIPPING
+	UE::MovieGraph::Private::WriteRHIResourceSnapshotForFrame(RHIResourceSnapshotFrameState, LastRHIResourceSnapshotPath);
+
+	// Runs after the snapshot write so the memreport's rendering flush also completes the snapshot's enqueued
+	// render command when both fire on the same frame.
+	UE::MovieGraph::Private::CaptureMemreportForFrame(this, TimeStepData);
+#endif
 }
 
 int32 UMovieGraphPipeline::ResolveVersionForShot(const TObjectPtr<UMoviePipelineExecutorShot>& Shot, const TObjectPtr<UMovieGraphEvaluatedConfig>& EvaluatedConfig)
 {	
-	int32 HighestVersionFound = 1;
-	
 	FMovieGraphFilenameResolveParams ResolveParams;
 	ResolveParams.EvaluatedConfig = EvaluatedConfig;
 	ResolveParams.Shot = Shot;
@@ -1255,18 +1374,8 @@ int32 UMovieGraphPipeline::ResolveVersionForShot(const TObjectPtr<UMoviePipeline
 	// ResolveParams.ShotFrameNumberRel = ?
 	ResolveParams.ZeroPadFrameNumberCount = BranchOutputSettingNode->ZeroPadFrameNumbers;
 
-	for (const FName& BranchName : EvaluatedConfig->GetBranchNames())
-	{
-		ResolveParams.RenderDataIdentifier.RootBranchName = BranchName;
-
-		const int32 BranchVersion = UMovieGraphBlueprintLibrary::ResolveVersionNumber(ResolveParams);
-		if (BranchVersion > HighestVersionFound)
-		{
-			HighestVersionFound = BranchVersion;
-		}
-	}
-	
-	return HighestVersionFound;
+	const int32 HighestVersion = UMovieGraphBlueprintLibrary::ResolveVersionNumberForAllBranches(ResolveParams);
+	return FMath::Max(1, HighestVersion);
 }
 
 void UMovieGraphPipeline::RequestShutdownImpl(bool bIsError)
@@ -1297,6 +1406,7 @@ void UMovieGraphPipeline::RequestShutdownImpl(bool bIsError)
 void UMovieGraphPipeline::ShutdownImpl(bool bIsError)
 {
 	check(IsInGameThread());
+	UE::MovieGraph::Private::SetRHIResourceSnapshotterEnabled(RHIResourceSnapshotter, false);
 
 	// We flag this so you can check if the shutdown was requested even when we do a stall-stop.
 	bShutdownRequested = true;
@@ -1313,6 +1423,17 @@ void UMovieGraphPipeline::ShutdownImpl(bool bIsError)
 	// the existing work already processed.
 	if (PipelineState == EMovieRenderPipelineState::Uninitialized)
 	{
+		FCoreDelegates::OnBeginFrame.RemoveAll(this);
+		FCoreDelegates::OnEndFrame.RemoveAll(this);
+		if (GraphDataSourceInstance)
+		{
+			GraphDataSourceInstance->OnCaptureFinished();
+			if (bDataSourceCachedPreJob)
+			{
+				GraphDataSourceInstance->RestoreCachedDataPostJob();
+			}
+		}
+
 		// Initialize() may have aborted before any frame-driven state exists to transition through
 		// (eg. no renderer available, invalid job). Still notify listeners that the job is done -
 		// otherwise a command-line render waits forever on OnMoviePipelineWorkFinished() to exit.
@@ -1329,6 +1450,8 @@ void UMovieGraphPipeline::ShutdownImpl(bool bIsError)
 
 	if (PipelineState == EMovieRenderPipelineState::ProducingFrames)
 	{
+		UE_LOGF(LogMovieRenderPipeline, Log, "[GFrameCounter: %lld] Synchronous Shutdown Requested, abandoning remaining work and moving to Finalize.", GFrameCounter);
+
 		// Teardown the currently active shot (if there is one). This will flush any outstanding rendering
 		// work that has already submitted - it cannot be canceled, so we may as well execute it and save the results.
 		TransitionToState(EMovieRenderPipelineState::Finalize);
@@ -1385,6 +1508,7 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 		if (InNewState == EMovieRenderPipelineState::Finalize)
 		{
 			bInvalidTransition = false;
+			UE::MovieGraph::Private::SetRHIResourceSnapshotterEnabled(RHIResourceSnapshotter, false);
 
 			// If we had naturally finished the last shot before doing this transition it will have
 			// already been torn down, so this only catches mid-shot transitions to ensure teardown.
@@ -1422,19 +1546,39 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 			GraphTimeStepInstance = nullptr;
 
 			// Shut down our custom timestep which reqstores some world settings we modified.
-			GEngine->SetCustomTimeStep(PrevCustomEngineTimeStep);
+			if (GEngine->GetCustomTimeStep() == CustomEngineTimeStep)
+			{
+				GEngine->SetCustomTimeStep(PrevCustomEngineTimeStep);
+			}
 
 			// Generate a job-level (sequence) graph that post-render tasks can use. Shot graphs should not be used at this point.
 			constexpr bool bForShot = false;
 			FString FlattenError;
 			PostRenderEvaluatedGraph = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(GetCurrentTraversalContext(bForShot), FlattenError);
+			FText DataSourceError;
+			if (PostRenderEvaluatedGraph && !GraphDataSourceInstance->ValidateEvaluatedConfig(PostRenderEvaluatedGraph, DataSourceError))
+			{
+				// Every frame already passed validation, so this is not an error for the job. Output containers still need the
+				// evaluated config to drain, but rejected export nodes must not run.
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Post-render graph for job '%ls' is incompatible with the data source; post-render exports will not run: %ls", *GetCurrentJob()->JobName, *DataSourceError.ToString());
+				bPostRenderNodesRejected = true;
+			}
+
 			if (!PostRenderEvaluatedGraph)
 			{
 				UE_LOGF(LogMovieRenderPipeline, Warning, "Generating a post-render evaluated graph failed for job '%ls'. Post-render exports will not run. Evaluation error: %ls", *GetCurrentJob()->JobName, *FlattenError);
 			}
 
+#if WITH_EDITOR
+			bOpenRHIResourceSnapshotInRenderResourceViewer = UE::MovieGraph::Private::ShouldOpenRHIResourceSnapshotInRenderResourceViewer(PostRenderEvaluatedGraph);
+#endif
+
 			// This is called once notifying output containers that all frames that will be submitted have been submitted.
 			PipelineState = EMovieRenderPipelineState::Finalize;
+
+			// Capture is complete. The data source may release what it held (the editor, for an editor-world render) before
+			// the potentially lengthy finalize and export.
+			GraphDataSourceInstance->OnCaptureFinished();
 			BeginFinalize();
 		}
 		break;
@@ -1562,6 +1706,13 @@ void UMovieGraphPipeline::OnMoviePipelineFinishedImpl()
 
 	OnMoviePipelineWorkFinishedDelegateNative.Broadcast(Params);
 	OnMoviePipelineWorkFinishedDelegate.Broadcast(Params);
+
+#if WITH_EDITOR
+	if (Params.bSuccess && bOpenRHIResourceSnapshotInRenderResourceViewer)
+	{
+		UE::MovieGraph::Private::OpenRHIResourceSnapshotInRenderResourceViewer(*LastRHIResourceSnapshotPath);
+	}
+#endif
 }
 
 //void UMovieGraphPipeline::PrintVerboseLogForFiles(const TArray<FMoviePipelineShotOutputData>& InOutputData) const
@@ -1606,6 +1757,33 @@ void UMovieGraphPipeline::ProcessOutstandingFinishedFrames()
 
 			// int32 FrameNumber = OutputFrame.TraversalContext.Time.RenderedFrameNumber;
 			// UE_LOGF(LogTemp, Log, "Frame: %d Duration: %ls", FrameNumber, *DurationTimeStr);
+
+			// Now that the frame has finished rendering, report its peak system/VRAM usage (gathered across all of its
+			// render passes/layers) and fold it into the running per-shot maximum.
+			{
+				// Report against the same frame number the {frame_number} token resolves to for the files on disk, rather
+				// than the zero-based internal output frame index
+				const int32 DisplayFrameNumber = FMovieGraphFilenameResolveParams::GetResolvedOutputFrameNumber(
+					this, OutputFrame.TraversalContext, OutputFrame.EvaluatedConfig.Get());
+
+				UE_LOGF(LogMovieRenderPipeline, Log, "MRG memory report for frame %d -- Used system memory: %ls (%ls), Used VRAM: %ls (%ls)",
+					DisplayFrameNumber,
+					*UE::MovieGraph::Private::FormatMemorySize(TimeStats->PeakUsedSystemMemoryBytes),
+					*UE::MovieGraph::Private::FormatMemoryPercent(TimeStats->PeakUsedSystemMemoryPercent),
+					*UE::MovieGraph::Private::FormatMemorySize(TimeStats->PeakUsedVideoMemoryBytes),
+					*UE::MovieGraph::Private::FormatMemoryPercent(TimeStats->PeakUsedVideoMemoryPercent));
+
+				if (TimeStats->PeakUsedSystemMemoryBytes > ShotPeakUsedSystemMemoryBytes)
+				{
+					ShotPeakUsedSystemMemoryBytes = TimeStats->PeakUsedSystemMemoryBytes;
+					ShotPeakUsedSystemMemoryPercent = TimeStats->PeakUsedSystemMemoryPercent;
+				}
+				if (TimeStats->PeakUsedVideoMemoryBytes > ShotPeakUsedVideoMemoryBytes)
+				{
+					ShotPeakUsedVideoMemoryBytes = TimeStats->PeakUsedVideoMemoryBytes;
+					ShotPeakUsedVideoMemoryPercent = TimeStats->PeakUsedVideoMemoryPercent;
+				}
+			}
 		}
 
 		// How we choose which image gets sent to which output container is a little tricky. We use the CDO of each node type on purpose
@@ -1644,6 +1822,13 @@ void UMovieGraphPipeline::ProcessOutstandingFinishedFrames()
 				UMovieGraphFileOutputNode* CDO = LayerOutputNode->GetClass()->GetDefaultObject<UMovieGraphFileOutputNode>();
 				MaskData.FindOrAdd(CDO).Add(LayerIdentifier);
 			}
+		}
+
+		// Let listeners transform the frame once before it is passed to the output nodes below.
+		// See FOnPreOutputImageData.
+		if (UE::MovieGraph::OnPreOutputImageData().IsBound())
+		{
+			UE::MovieGraph::OnPreOutputImageData().Broadcast(this, OutputFrame.ImageOutputData);
 		}
 
 		// Now that we've looped through the above, we have the total list of which output formats are being used by the graph for
@@ -1829,6 +2014,8 @@ bool UMovieGraphPipeline::IsPostShotCallbackNeeded() const
 
 void UMovieGraphPipeline::BeginDestroy()
 {
+	UE::MovieGraph::Private::SetRHIResourceSnapshotterEnabled(RHIResourceSnapshotter, false);
+
 	// Ask the output merger to clean up. It can hold strong obj pointers, and those should not stick around after the pipeline shuts down. Generally
 	// this shouldn't be needed, but could be necessary if pending frames were not flushed for some reason.
 	if (OutputMerger.IsValid())

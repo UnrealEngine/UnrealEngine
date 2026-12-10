@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Components/StereoLayerComponent.h"
 #include "Engine/Engine.h"
@@ -37,18 +38,18 @@ void DrawStereoLayerQuad(
 	// Calculate verts for a face lying in plane defined by the X and Y vectors
 	FVector Positions[4] =
 	{
-		Center - XOffset - YOffset,
-		Center + XOffset - YOffset,
+		Center - XOffset + YOffset,
 		Center + XOffset + YOffset,
-		Center - XOffset + YOffset
+		Center + XOffset - YOffset,
+		Center - XOffset - YOffset
 	};
 
 	FVector2f UVs[4] =
 	{
-		FVector2f(0.0f,0.0f),
-		FVector2f(0.0f,1.0f),
-		FVector2f(1.0f,1.0f),
-		FVector2f(1.0f,0.0f),
+		FVector2f(0.0f, 0.0f),
+		FVector2f(1.0f, 0.0f),
+		FVector2f(1.0f, 1.0f),
+		FVector2f(0.0f, 1.0f),
 	};
 
 	FDynamicMeshBuilder MeshBuilder(PDI->View->GetFeatureLevel());
@@ -423,11 +424,12 @@ void UStereoLayerShapeQuad::DrawShapeVisualization(const class FSceneView* View,
 		DebugTextureMaterial->GetAllTextureParameterInfo(OutParameterInfo, OutParameterIds);
 	}
 	
+	const FTransform& Transform = StereoLayerComp->GetComponentTransform();
 	DrawStereoLayerQuad(
 		PDI,
-		StereoLayerComp->GetComponentTransform().GetLocation(),
-		FVector(0, 0, 1),
-		FVector(0, 1, 0),
+		Transform.GetLocation(),
+		Transform.GetScaledAxis(EAxis::Y),
+		Transform.GetScaledAxis(EAxis::Z),
 		YellowColor.ToFColor(true),
 		StereoLayerComp->GetQuadSize().X,
 		StereoLayerComp->GetQuadSize().Y,

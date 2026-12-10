@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -47,6 +48,9 @@ public:
 	UE_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 
 	UE_API virtual FString GetAdditionalTitleInformation() const override;
+	
+	// As data is coming from external sources, we might not be able to steal it. To make sure we cover all use cases, completely disable stealing 
+	virtual bool CanStealOutputData() const override { return false; }
 
 protected:
 #if WITH_EDITOR

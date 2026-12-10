@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if USE_USD_SDK
 
@@ -896,7 +897,7 @@ namespace UE::UsdGeomMeshConversion::Private
 		// MeshDescription.Polygons()
 		for (FPolygonID PolygonID : MeshDescription.Polygons().GetElementIDs())
 		{
-			TArray<FVertexInstanceID> PolygonVertexInstances = MeshDescription.GetPolygonVertexInstances(PolygonID);
+			TArray<FVertexInstanceID> PolygonVertexInstances = MeshDescription.GetPolygonPerimeterVertexInstances(PolygonID);
 			FaceVertexCounts.push_back(static_cast<int>(PolygonVertexInstances.Num()));
 
 			for (const FVertexInstanceID& VertexInstanceID : PolygonVertexInstances)

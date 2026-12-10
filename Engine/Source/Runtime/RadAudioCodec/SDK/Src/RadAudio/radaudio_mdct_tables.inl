@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools, LLC. All Rights Reserved.
+// (C)2026 Epic Games, Inc. All rights reserved
 FFT_ALIGN(float, s_fft_twiddles[1024]) = {
      0x0.000000p+0,   0x0.000000p+0,   0x0.000000p+0,  0x1.1a6264p-53,   0x0.000000p+0,   0x1.000000p+0,  0x1.1a6264p-53,  -0x1.000000p+0, 
      0x0.000000p+0,   0x1.6a09e6p-1,   0x1.000000p+0,   0x1.6a09e6p-1,  0x1.1a6264p-53,  -0x1.6a09e6p-1,  -0x1.000000p+0,  -0x1.6a09e6p-1, 

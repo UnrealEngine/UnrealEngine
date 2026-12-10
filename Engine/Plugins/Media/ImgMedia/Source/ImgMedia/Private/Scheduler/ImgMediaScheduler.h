@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -98,6 +99,10 @@ private:
 	int32 LoaderRoundRobin;
 
 	uint32 GetWorkerStackSize();
+
+	/** Number of workers CacheThreads asks for, with 0 resolved to the platform's worker thread count. */
+	int32 GetTargetNumWorkers() const;
+
 	void CreateWorker(uint32 StackSize);
 
 #if WITH_EDITOR
@@ -107,6 +112,16 @@ private:
 	 * Updates our settings from ImgMediaAsettings.
 	 */
 	void UpdateSettings(const UImgMediaSettings* Settings);
+
+	/**
+	 * Workers retired because CacheThreads was lowered, waiting to be deleted. A worker retires
+	 * itself from its own thread, which cannot delete it: the destructor waits for that thread to
+	 * exit, so the worker would block on itself forever.
+	 */
+	TArray<FImgMediaSchedulerThread*> RetiredThreads;
+
+	/** Deletes RetiredThreads. Must not be called from a worker thread. */
+	void DeleteRetiredThreads();
 
 #endif
 };

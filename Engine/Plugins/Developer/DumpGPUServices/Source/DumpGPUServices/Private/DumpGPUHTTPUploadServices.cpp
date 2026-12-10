@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DumpGPU.h"
 #include "DumpGPUServices.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Tasks/Task.h"
 #include "HAL/PlatformFile.h"
 #include "Misc/App.h"
 #include "Interfaces/IHttpRequest.h"
@@ -144,7 +146,7 @@ private:
 		}
 
 		// Load and compress in a background task
-		FFunctionGraphTask::CreateAndDispatchWhenReady([this, RelativeFilePath, HttpRequest]()
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, RelativeFilePath, HttpRequest]()
 		{
 			FString FilePath = this->DumpParamters.LocalPath / RelativeFilePath;
 
@@ -201,7 +203,7 @@ private:
 					this->AbortDueToError();
 				}, TStatId(), nullptr, ENamedThreads::GameThread);
 			}
-		}, TStatId(), nullptr, ENamedThreads::AnyBackgroundThreadNormalTask);
+		}, UE::Tasks::ETaskPriority::BackgroundNormal);
 	}
 
 	void ProcessHttpRequest(TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> HttpRequest, const FString & RelativeFilePath)

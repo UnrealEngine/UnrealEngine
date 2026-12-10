@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "AnimNode/UAFRunAnimNodeComponent.h"
 #include "ControlRigAssetReference.h"
 #include "CoreTypes.h"
 #include "Templates/SubclassOf.h"
@@ -48,3 +50,21 @@ struct TStructOpsTypeTraits<FUAFGraphFactoryAsset_ControlRig> : public TStructOp
 	};
 };
 #endif
+
+// Like FUAFSystemFactoryAsset_AnimNode (it is one), but also exposes the referenced control rig's RigVM variables as
+// public system variables so they can be set at runtime (e.g. from Verse).
+USTRUCT()
+struct FUAFSystemFactoryAsset_ControlRig : public FUAFSystemFactoryAsset_AnimNode
+{
+	GENERATED_BODY()
+
+	FUAFSystemFactoryAsset_ControlRig() = default;
+	FUAFSystemFactoryAsset_ControlRig(const UE::UAF::FUAFAnimNodeDescEx& InNode, const FControlRigAssetStrongReference& InControlRigReference)
+		: FUAFSystemFactoryAsset_AnimNode(InNode)
+		, ControlRigReference(InControlRigReference)
+	{}
+
+	// The control rig whose public RigVM variables this system exposes.
+	UPROPERTY()
+	FControlRigAssetStrongReference ControlRigReference;
+};

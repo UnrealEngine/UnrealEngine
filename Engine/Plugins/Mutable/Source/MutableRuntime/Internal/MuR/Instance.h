@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -38,8 +39,15 @@ namespace UE::Mutable::Private
 		TArray<FOverrideMaterial> OverrideMaterials;
 
 		TArray<FOverlayMaterial> OverlayMaterials;
-		
+
 		FSkeletalMeshId SkeletalMeshId;
+
+		FSkeletalMeshGeometryId SkeletalMeshGeometryId;
+
+		FAnimClassId AnimClassId;
+
+		/** Overrides the Post Process Anim Blueprint of the skeletal mesh. */
+		FAnimClassId PostProcessAnimClassId;
 	};
 	
 	
@@ -73,7 +81,13 @@ namespace UE::Mutable::Private
 		UE_API FComponentId GetComponentId(int32 ComponentIndex) const;
 		
 		UE_API FSkeletalMeshId GetSkeletalMeshId(int32 ComponentIndex) const;
-		
+
+		UE_API FSkeletalMeshGeometryId GetSkeletalMeshGeometryId(int32 ComponentIndex) const;
+
+		UE_API FAnimClassId GetAnimClassId(int32 ComponentIndex) const;
+
+		UE_API FAnimClassId GetPostProcessAnimClassId(int32 ComponentIndex) const;
+
 		//! Get the index of the overlay material.
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		UE_API FMaterialId GetOverlayMaterialId(int32 ComponentIndex) const;
@@ -96,6 +110,12 @@ namespace UE::Mutable::Private
 		int32 AddComponent();
 
 		void SetSkeletalMeshId(int32 ComponentIndex, const FSkeletalMeshId& SkeletalMeshId);
+
+		void SetSkeletalMeshGeometryId(int32 ComponentIndex, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId);
+
+		void SetAnimClassId(int32 ComponentIndex, const FAnimClassId& AnimClassId);
+
+		void SetPostProcessAnimClassId(int32 ComponentIndex, const FAnimClassId& AnimClassId);
 
 		void SetOverlayMaterialId(int32 ComponentIndex, const FMaterialId& MaterialId);
 		

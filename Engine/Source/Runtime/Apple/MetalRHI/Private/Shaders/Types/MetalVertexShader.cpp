@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalVertexShader.cpp: Metal RHI Vertex Shader Class Implementation.
@@ -23,11 +24,6 @@ FMetalVertexShader::FMetalVertexShader(FMetalDevice& MetalDevice, const FRHICrea
 {
 	FMetalCodeHeader Header;
 	Init(CreateShaderDesc, Header, InLibrary);
-}
-
-MTLFunctionPtr FMetalVertexShader::GetFunction()
-{
-	return GetCompiledFunction();
 }
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS

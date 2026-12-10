@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -26,6 +27,7 @@ public:
 	SLATE_BEGIN_ARGS( SStandaloneAssetEditorToolkitHost ){}
 		SLATE_EVENT(FRequestAssetEditorClose, OnRequestClose)
 		SLATE_EVENT(FAssetEditorClosing, OnClose)
+		SLATE_ARGUMENT_DEFAULT(UE::Slate::StatusBarCreationOptions, StatusBarCreationOptions) = UE::Slate::DefaultStatusBarCreationOptions;
 	SLATE_END_ARGS()
 
 	/** SCompoundWidget interface */
@@ -116,6 +118,8 @@ private:
 	void OnTabClosed(TSharedRef<SDockTab> TabClosed);
 	void OnTabRelocated();
 
+	void NotifyEditorClosing();
+
 	/** Saves this tab location into config to reopen properly */
 	void SaveTabLocation() const;
 
@@ -156,14 +160,14 @@ private:
 	/** Delegate to be called when this toolkit host is closing */
 	FAssetEditorClosing EditorClosing;
 
+	/** Whether EditorClosing has already been run, so that it is not run a second time */
+	bool bHasNotifiedEditorClosing = false;
+
 	/** The menu extenders to populate the main toolkit host menu with */
 	TArray< TSharedPtr<FExtender> > MenuExtenders;
 
 	/** A delegate which is called any time the LevelEditor's active viewport changes. */
 	FOnActiveViewportChanged OnActiveViewportChangedDelegate;
-
-	/** Reference to bottom status bar, containing dockable tabs */
-	TSharedPtr<SWidget> StatusBarWidget;
 
 	SVerticalBox::FSlot* ToolbarSlot;
 

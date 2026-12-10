@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -16,7 +17,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Sound/DialogueTypes.h"
 #include "GameplayStaticsTypes.h"
-#include "Particles/WorldPSCPool.h"
+#include "FXCommon.h"
 #include "GameplayStatics.generated.h"
 
 class ASceneCapture2D;
@@ -25,8 +26,6 @@ class UInitialActiveSoundParams;
 class UBlueprint;
 class UDecalComponent;
 class UDialogueWave;
-class UParticleSystem;
-class UParticleSystemComponent;
 class USaveGame;
 class USceneCaptureComponent2D;
 class USceneComponent;
@@ -38,7 +37,9 @@ class FMemoryReader;
 class APlayerController;
 struct FDialogueContext;
 
-
+//-TODO: Remove
+class UParticleSystem;
+class UParticleSystemComponent;
 
 /** Delegate called from AsyncLoadGameFromSlot. First two parameters are passed in SlotName and UserIndex, third parameter is a bool indicating success (true) or failure (false). */
 DECLARE_DELEGATE_ThreeParams(FAsyncSaveGameToSlotDelegate, const FString&, const int32, bool);
@@ -518,39 +519,6 @@ class UGameplayStatics : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, Category="Camera", meta=(WorldContext="WorldContextObject", UnsafeDuringActorConstruction = "true"))
 	static ENGINE_API void PlayWorldCameraShake(const UObject* WorldContextObject, TSubclassOf<class UCameraShakeBase> Shake, FVector Epicenter, float InnerRadius, float OuterRadius, float Falloff = 1.f, bool bOrientShakeTowardsEpicenter = false);
 
-	// --- Particle functions ------------------------------
-
-	/** Plays the specified effect at the given location and rotation, fire and forget. The system will go away when the effect is complete. Does not replicate.
-	 * @param WorldContextObject - Object that we can obtain a world context from
-	 * @param EmitterTemplate - particle system to create
-	 * @param Location - location to place the effect in world space
-	 * @param Rotation - rotation to place the effect in world space	
-	 * @param Scale - scale to create the effect at
-	 * @param bAutoDestroy - Whether the component will automatically be destroyed when the particle system completes playing or whether it can be reactivated
-	 * @param PoolingMethod - Method used for pooling this component. Defaults to none.
-	 * @param bAutoActivate - Whether the component will be automatically activated on creation.
-	 */
-	UFUNCTION(BlueprintCallable, Category="Effects", meta=(Keywords = "particle system", WorldContext="WorldContextObject", UnsafeDuringActorConstruction = "true"))
-	static ENGINE_API UParticleSystemComponent* SpawnEmitterAtLocation(const UObject* WorldContextObject, UParticleSystem* EmitterTemplate, FVector Location, FRotator Rotation = FRotator::ZeroRotator, FVector Scale = FVector(1.f), bool bAutoDestroy = true, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivateSystem = true);
-
-	// Backwards compatible version of SpawnEmitterAttached for C++ without Scale
-	static ENGINE_API UParticleSystemComponent* SpawnEmitterAtLocation(const UObject* WorldContextObject, UParticleSystem* EmitterTemplate, FVector Location, FRotator Rotation, bool bAutoDestroy, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivateSystem =true);
-
-	/** Plays the specified effect at the given location and rotation, fire and forget. The system will go away when the effect is complete. Does not replicate.
-	 * @param World - The World to spawn in
-	 * @param EmitterTemplate - particle system to create
-	 * @param SpawnTransform - transform with which to place the effect in world space
-	 * @param bAutoDestroy - Whether the component will automatically be destroyed when the particle system completes playing or whether it can be reactivated
-	 * @param PoolingMethod - Method used for pooling this component. Defaults to none.
-	 * @param bAutoActivate - Whether the component will be automatically activated on creation.
-	 */
-	static ENGINE_API UParticleSystemComponent* SpawnEmitterAtLocation(UWorld* World, UParticleSystem* EmitterTemplate, const FTransform& SpawnTransform, bool bAutoDestroy = true, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivate = true);
-
-private:
-	static ENGINE_API UParticleSystemComponent* InternalSpawnEmitterAtLocation(UWorld* World, UParticleSystem* EmitterTemplate, FVector Location, FRotator Rotation, FVector Scale, bool bAutoDestroy, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivate = true);
-
-public:
-
 	/* Struct of parameters passed to SuggestProjectileVelocity function. */
 	struct FSuggestProjectileVelocityParameters
 	{
@@ -571,24 +539,6 @@ public:
 		FSuggestProjectileVelocityParameters(const UObject* World, FVector StartLocation, FVector EndLocation, float Speed)
 			: WorldContextObject{ World }, Start{ StartLocation }, End{ EndLocation }, TossSpeed{ Speed } {}
 	};
-
-	/** Plays the specified effect attached to and following the specified component. The system will go away when the effect is complete. Does not replicate.
-	* @param EmitterTemplate - particle system to create
-	 * @param AttachComponent - Component to attach to.
-	 * @param AttachPointName - Optional named point within the AttachComponent to spawn the emitter at
-	 * @param Location - Depending on the value of LocationType this is either a relative offset from the attach component/point or an absolute world location that will be translated to a relative offset (if LocationType is KeepWorldPosition).
-	 * @param Rotation - Depending on the value of LocationType this is either a relative offset from the attach component/point or an absolute world rotation that will be translated to a relative offset (if LocationType is KeepWorldPosition).
-	 * @param Scale - Depending on the value of LocationType this is either a relative scale from the attach component or an absolute world scale that will be translated to a relative scale (if LocationType is KeepWorldPosition).
-	 * @param LocationType - Specifies whether Location is a relative offset or an absolute world position
-	 * @param bAutoDestroy - Whether the component will automatically be destroyed when the particle system completes playing or whether it can be reactivated
-	 * @param PoolingMethod - Method used for pooling this component. Defaults to none.
-	 * @param bAutoActivate - Whether the component will be automatically activated on creation.
-	 */
-	UFUNCTION(BlueprintCallable, Category="Effects", meta=(Keywords = "particle system", UnsafeDuringActorConstruction = "true"))
-	static ENGINE_API UParticleSystemComponent* SpawnEmitterAttached(class UParticleSystem* EmitterTemplate, class USceneComponent* AttachToComponent, FName AttachPointName = NAME_None, FVector Location = FVector(ForceInit), FRotator Rotation = FRotator::ZeroRotator, FVector Scale = FVector(1.f), EAttachLocation::Type LocationType = EAttachLocation::KeepRelativeOffset, bool bAutoDestroy = true, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivate=true);
-
-	// Backwards compatible version of SpawnEmitterAttached for C++ without Scale
-	static ENGINE_API UParticleSystemComponent* SpawnEmitterAttached(class UParticleSystem* EmitterTemplate, class USceneComponent* AttachToComponent, FName AttachPointName, FVector Location, FRotator Rotation, EAttachLocation::Type LocationType, bool bAutoDestroy = true, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivate=true);
 
 	// --- Sound functions ------------------------------
 	
@@ -1270,6 +1220,16 @@ public:
 	static ENGINE_API FString GetPlatformName();
 
 	/**
+	 * Returns true when the game should show on-screen touch controls: on a device whose main input is a touch screen
+	 * (a phone or a tablet, also a web browser on one), when InputSettings' bAlwaysShowTouchInterface is set, or while touch
+	 * is simulated with the mouse and the platform shows touch controls for it. This is the test the player controller
+	 * makes for its touch interface; use it instead of comparing GetPlatformName with mobile platform names.
+	 * False without a Slate application (servers, commandlets).
+	 */
+	UFUNCTION(BlueprintPure, Category="Game")
+	static ENGINE_API bool ShouldDisplayTouchInterface();
+
+	/**
 	 * Calculates an launch velocity for a projectile to hit a specified point.
 	 * @param TossVelocity					(output) Result launch velocity.
 	 * @param StartLocation					Intended launch location
@@ -1563,5 +1523,28 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Accessibility")
 	static ENGINE_API void AnnounceAccessibleString(const FString& AnnouncementString);
+
+	// --- Deprecated Particle functions ------------------------------
+private:
+	using FSpawnEmitterAtLocation = TFunction<UParticleSystemComponent* (const UObject*, UParticleSystem*, FVector, FRotator, FVector, bool, EPSCPoolMethod, bool)>;
+	using FSpawnEmitterAttached = TFunction<UParticleSystemComponent* (class UParticleSystem*, class USceneComponent*, FName, FVector, FRotator, FVector, EAttachLocation::Type, bool, EPSCPoolMethod, bool)>;
+
+	static FSpawnEmitterAtLocation	SpawnEmitterAtLocationFunc;
+	static FSpawnEmitterAttached	SpawnEmitterAttachedFunc;
+
+public:
+	UE_DEPRECATED(5.9, "Cascade has been moved into a plugin, use UCascadeFunctionLibrary calls instead.")
+	static ENGINE_API void SetEmitterCallbacksInternal(FSpawnEmitterAtLocation InSpawnEmitterAtLocation, FSpawnEmitterAttached InSpawnEmitterAttached);
+
+	UE_DEPRECATED(5.9, "Cascade has been moved into a plugin, use UCascadeFunctionLibrary calls instead.")
+	static ENGINE_API UParticleSystemComponent* SpawnEmitterAtLocation(const UObject* WorldContextObject, UParticleSystem* EmitterTemplate, FVector Location, FRotator Rotation = FRotator::ZeroRotator, FVector Scale = FVector(1.f), bool bAutoDestroy = true, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivateSystem = true);
+	UE_DEPRECATED(5.9, "Cascade has been moved into a plugin, use UCascadeFunctionLibrary calls instead.")
+	static ENGINE_API UParticleSystemComponent* SpawnEmitterAtLocation(const UObject* WorldContextObject, UParticleSystem* EmitterTemplate, FVector Location, FRotator Rotation, bool bAutoDestroy, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivateSystem =true);
+	UE_DEPRECATED(5.9, "Cascade has been moved into a plugin, use UCascadeFunctionLibrary calls instead.")
+	static ENGINE_API UParticleSystemComponent* SpawnEmitterAtLocation(UWorld* World, UParticleSystem* EmitterTemplate, const FTransform& SpawnTransform, bool bAutoDestroy = true, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivate = true);
+	UE_DEPRECATED(5.9, "Cascade has been moved into a plugin, use UCascadeFunctionLibrary calls instead.")
+	static ENGINE_API UParticleSystemComponent* SpawnEmitterAttached(class UParticleSystem* EmitterTemplate, class USceneComponent* AttachToComponent, FName AttachPointName = NAME_None, FVector Location = FVector(ForceInit), FRotator Rotation = FRotator::ZeroRotator, FVector Scale = FVector(1.f), EAttachLocation::Type LocationType = EAttachLocation::KeepRelativeOffset, bool bAutoDestroy = true, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivate=true);
+	UE_DEPRECATED(5.9, "Cascade has been moved into a plugin, use UCascadeFunctionLibrary calls instead.")
+	static ENGINE_API UParticleSystemComponent* SpawnEmitterAttached(class UParticleSystem* EmitterTemplate, class USceneComponent* AttachToComponent, FName AttachPointName, FVector Location, FRotator Rotation, EAttachLocation::Type LocationType, bool bAutoDestroy = true, EPSCPoolMethod PoolingMethod = EPSCPoolMethod::None, bool bAutoActivate=true);
 };
 

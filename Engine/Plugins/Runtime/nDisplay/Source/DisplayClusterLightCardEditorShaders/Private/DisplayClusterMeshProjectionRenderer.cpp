@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterMeshProjectionRenderer.h"
 
@@ -17,7 +18,9 @@
 #include "Components/PrimitiveComponent.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "MaterialDomain.h"
+#include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "ShaderCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ScreenPass.h"
 #include "ShaderCompilerCore.h"
@@ -133,7 +136,7 @@ public:
 		ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(*Material, OverrideSettings);
 
 		ShaderElementDataType ShaderElementData = CreateShaderElementData(MeshBatch, PrimitiveSceneProxy, StaticMeshId);
-		FMeshDrawCommandSortKey SortKey = CreateMeshSortKey(MeshBatch, PrimitiveSceneProxy, *Material, PassShaders.VertexShader.GetShader(), PassShaders.PixelShader.GetShader());
+		FMeshDrawCommandSortKey SortKey = CreateMeshSortKey(MeshBatch, PrimitiveSceneProxy, *Material, PassShaders.VertexShader, PassShaders.PixelShader);
 
 		DrawRenderState.SetStencilRef(StencilValue);
 
@@ -188,8 +191,8 @@ protected:
 	virtual FMeshDrawCommandSortKey CreateMeshSortKey(const FMeshBatch& RESTRICT MeshBatch,
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 		const FMaterial& Material,
-		const FMeshMaterialShader* VertexShader,
-		const FMeshMaterialShader* PixelShader)
+		const TShaderRef<FMeshMaterialShader>& VertexShader,
+		const TShaderRef<FMeshMaterialShader>& PixelShader)
 	{
 		return CalculateMeshStaticSortKey(VertexShader, PixelShader);
 	}
@@ -375,8 +378,8 @@ protected:
 	virtual FMeshDrawCommandSortKey CreateMeshSortKey(const FMeshBatch& RESTRICT MeshBatch,
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 		const FMaterial& Material,
-		const FMeshMaterialShader* VertexShader,
-		const FMeshMaterialShader* PixelShader) override
+		const TShaderRef<FMeshMaterialShader>& VertexShader,
+		const TShaderRef<FMeshMaterialShader>& PixelShader) override
 	{
 		FMeshDrawCommandSortKey SortKey = FMeshDrawCommandSortKey::Default;
 
@@ -403,8 +406,8 @@ protected:
 		}
 		else
 		{
-			SortKey.BasePass.VertexShaderHash = (VertexShader ? VertexShader->GetSortKey() : 0) & 0xFFFF;
-			SortKey.BasePass.PixelShaderHash = PixelShader ? PixelShader->GetSortKey() : 0;
+			SortKey.BasePass.VertexShaderHash = VertexShader.GetSortKey() & 0xFFFF;
+			SortKey.BasePass.PixelShaderHash = PixelShader.GetSortKey();
 			SortKey.BasePass.Masked = IsMaskedBlendMode(Material) ? 1 : 0;
 		}
 
@@ -947,6 +950,13 @@ void FDisplayClusterMeshProjectionRenderer::ClearScene()
 
 void FDisplayClusterMeshProjectionRenderer::Render(FCanvas* Canvas, FSceneInterface* Scene, const FDisplayClusterMeshProjectionRenderSettings& RenderSettings)
 {
+#if WITH_EDITOR
+	if (RenderSettings.bCompileMissingShaders && Scene && IsInGameThread())
+	{
+		CompileMissingShaders(Scene->GetShaderPlatform(), RenderSettings);
+	}
+#endif
+
 	Canvas->Flush_GameThread();
 	FRenderTarget* RenderTarget = Canvas->GetRenderTarget();
 	const bool bIsHitTesting = Canvas->IsHitTesting();
@@ -1056,7 +1066,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderColorOutput(FRDGBuilder& Graph
 		ScreenPassParameters->InputSampler = TStaticSamplerState<>::GetRHI();
 		ScreenPassParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 		TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 		TShaderMapRef<FCopyRectPS> CopyPixelShader(GlobalShaderMap);
 		if (!ScreenPassVS.IsValid() || !CopyPixelShader.IsValid())
@@ -1113,7 +1123,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderHitProxyOutput(FRDGBuilder& Gr
 		ScreenPassParameters->InputSampler = TStaticSamplerState<>::GetRHI();
 		ScreenPassParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 		TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 		TShaderMapRef<FCopyRectPS> CopyPixelShader(GlobalShaderMap);
 		if (!ScreenPassVS.IsValid() || !CopyPixelShader.IsValid())
@@ -1435,7 +1445,7 @@ void FDisplayClusterMeshProjectionRenderer::AddNormalsFilterPass(FRDGBuilder& Gr
 	RWBlurStencil.CreateTexture(GraphBuilder, RWStencilDesc, TEXTURE_NAME_PAIR(NormalsRWBlurStencil));
 	RWBlurStencil.CreateUAV(GraphBuilder);
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 
 	// Copy the scene color and depth to RW buffers
 	{
@@ -1578,7 +1588,7 @@ void FDisplayClusterMeshProjectionRenderer::AddSelectionOutlineScreenPass(FRDGBu
 	ScreenPassParameters->OutlineColor = FVector3f(View->SelectionOutlineColor);
 	ScreenPassParameters->SelectionHighlightIntensity = GEngine->SelectionHighlightIntensity;
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->GetShaderPlatform());
 
 	TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 	TShaderMapRef<FMeshProjectionSelectionOutlinePS> SelectionOutlinePS(GlobalShaderMap);
@@ -1865,8 +1875,54 @@ void FDisplayClusterMeshProjectionRenderer::GetSceneProxies(TArray<FSceneProxyEl
 	}
 }
 
+#if WITH_EDITOR
+void FDisplayClusterMeshProjectionRenderer::CompileMissingShaders(EShaderPlatform ShaderPlatform, const FDisplayClusterMeshProjectionRenderSettings& RenderSettings)
+{
+	check(IsInGameThread());
+
+	// A material whose shader map is incomplete draws as the default material (FMaterialRenderProxy::GetMaterialWithFallback), so each
+	// material needs its whole shader map, as UMaterialInterface::EnsureIsComplete compiles it. Submit them all, then wait once.
+	TArray<FMaterial*> MaterialsToFinish;
+	TArray<UMaterialInterface*> UsedMaterials;
+	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakPrimitiveComponent : PrimitiveComponents)
+	{
+		const UPrimitiveComponent* PrimitiveComponent = WeakPrimitiveComponent.Get();
+		if (PrimitiveComponent == nullptr || PrimitiveComponent->SceneProxy == nullptr || PrimitiveComponent->bVisibleInSceneCaptureOnly
+			|| !RenderSettings.PrimitiveFilter.ShouldRenderPrimitive(PrimitiveComponent))
+		{
+			continue;
+		}
+
+		UsedMaterials.Reset();
+		PrimitiveComponent->GetUsedMaterials(UsedMaterials);
+		for (UMaterialInterface* Material : UsedMaterials)
+		{
+			FMaterialResource* MaterialResource = Material ? Material->GetMaterialResource(ShaderPlatform) : nullptr;
+			if (MaterialResource && !MaterialResource->IsGameThreadShaderMapComplete() && !MaterialsToFinish.Contains(MaterialResource))
+			{
+				MaterialResource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::ForceLocal);
+				MaterialsToFinish.Add(MaterialResource);
+			}
+		}
+	}
+
+	if (!MaterialsToFinish.IsEmpty())
+	{
+		FMaterial::FinishCompilation(TEXT("DisplayClusterMeshProjectionRenderer"), MaterialsToFinish);
+	}
+}
+#endif
+
 void FDisplayClusterMeshProjectionRenderer::RenderScenes(FCanvas* Canvas, const TArray<FSceneInterface*>& InScenes, const FDisplayClusterMeshProjectionRenderSettings& RenderSettings)
 {
+#if WITH_EDITOR
+	// Only the first scene is rendered (see below)
+	if (RenderSettings.bCompileMissingShaders && !InScenes.IsEmpty() && InScenes[0] && IsInGameThread())
+	{
+		CompileMissingShaders(InScenes[0]->GetShaderPlatform(), RenderSettings);
+	}
+#endif
+
 	Canvas->Flush_GameThread();
 
 	// This code is based on the existing FDisplayClusterMeshProjectionRenderer::Render() function.
@@ -2006,7 +2062,7 @@ void FDisplayClusterMeshProjectionRenderer::RenderColorOutputs(FRDGBuilder& Grap
 		ScreenPassParameters->InputSampler = TStaticSamplerState<>::GetRHI();
 		ScreenPassParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Views[0]->FeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(Views[0]->GetShaderPlatform());
 		TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
 		TShaderMapRef<FCopyRectPS> CopyPixelShader(GlobalShaderMap);
 		if (!ScreenPassVS.IsValid() || !CopyPixelShader.IsValid())

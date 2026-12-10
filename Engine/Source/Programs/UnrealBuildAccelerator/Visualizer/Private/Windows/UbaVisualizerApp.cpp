@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaConfig.h"
 #include "UbaNetworkBackendTcp.h"
@@ -107,7 +108,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 		StringBuffer<> name;
 		StringBuffer<> value;
 
-		if (i == 1 && argv[i][0] != '-')
+		if (i >= 1 && argv[i][0] != '-' && file.IsEmpty())
 		{
 			file.Append(argv[i]);
 			continue;
@@ -252,10 +253,20 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 
 		u64 thisLastWriteTime = *(u64*)&data.ftLastWriteTime;
 
+		// UBT links non-x64 executables against a private side-by-side assembly: a subfolder holding <arch>.manifest and the DLLs it lists.
+		// Each copy gets a folder of its own so DLLs a running copy keeps locked never end up next to another build's executable.
 		StringBuffer<> ubaFileName;
 		for (u32 i=0; i!=10; ++i)
 		{
-			ubaFileName.Append(tempPath).EnsureEndsWithSlash().Appendf(TC("UbaVisualizer%u.exe"), i);
+			ubaFileName.Append(tempPath).EnsureEndsWithSlash();
+			if (IsArmBinary)
+			{
+				ubaFileName.Appendf(TC("UbaVisualizer%u"), i);
+				CreateDirectoryW(ubaFileName.data, nullptr);
+				ubaFileName.Append(TCV("\\UbaVisualizer.exe"));
+			}
+			else
+				ubaFileName.Appendf(TC("UbaVisualizer%u.exe"), i);
 			if (GetFileAttributesExW(ubaFileName.data, GetFileExInfoStandard, &data))
 			{
 				u64 lastWriteTime = *(u64*)&data.ftLastWriteTime;
@@ -271,6 +282,35 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 		{
 			logger.Error(TC("Failed to create temporary UbaVisualizer.exe to launch."));
 			return -1;
+		}
+
+		// Refreshed on every launch since the files are small; DLLs locked by a copy already running from this folder are the same build
+		if (IsArmBinary)
+		{
+			StringBuffer<> assemblyDir;
+			assemblyDir.AppendDir(thisExe).EnsureEndsWithSlash().Append(TCV("arm64"));
+			StringBuffer<> tempAssemblyDir;
+			tempAssemblyDir.AppendDir(ubaFileName).EnsureEndsWithSlash().Append(TCV("arm64"));
+			CreateDirectoryW(tempAssemblyDir.data, nullptr);
+			StringBuffer<> search;
+			search.Append(assemblyDir).Append(TCV("\\*"));
+			WIN32_FIND_DATAW findData;
+			HANDLE findHandle = FindFirstFileW(search.data, &findData);
+			if (findHandle != INVALID_HANDLE_VALUE)
+			{
+				do
+				{
+					if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+						continue;
+					StringBuffer<> from;
+					from.Append(assemblyDir).Append(PathSeparator).Append(findData.cFileName);
+					StringBuffer<> to;
+					to.Append(tempAssemblyDir).Append(PathSeparator).Append(findData.cFileName);
+					CopyFileW(from.data, to.data, false);
+				}
+				while (FindNextFileW(findHandle, &findData));
+				FindClose(findHandle);
+			}
 		}
 
 		StringBuffer<> args;
@@ -344,7 +384,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	visualizerConfig.parent = parent;
 	visualizerConfig.ShowAllTraces = showAllTraces;
 
-	if (!visualizerConfig.Load(logger) && configPath.count && legacyConfigPath.count)
+	bool loadedConfig = visualizerConfig.Load(logger);
+	if (!loadedConfig && configPath.count && legacyConfigPath.count)
 	{
 		// No per-user settings yet; migrate legacy machine-global settings forward and persist them.
 		visualizerConfig.filename = legacyConfigPath.data;
@@ -353,6 +394,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 		if (migrated)
 			visualizerConfig.Save(logger);
 	}
+	if (parent && !visualizerConfig.hasActiveWorkViewSetting)
+		visualizerConfig.ActiveWorkView = true;
 
 	if (useGDI)
 		visualizerConfig.useGDI = true;

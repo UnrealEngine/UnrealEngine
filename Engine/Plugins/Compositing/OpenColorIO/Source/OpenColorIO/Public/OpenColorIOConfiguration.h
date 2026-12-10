@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -70,6 +71,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "OpenColorIO")
 	UE_API void ReloadExistingColorspaces(bool bForce = false);
 
+	/** Get every color space, including inactive color spaces. Reads the configuration file if the asset's wrapper is not loaded. */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "OpenColorIO")
+	UE_API TArray<FOpenColorIOColorSpace> GetAllColorSpaces() const;
+
+	/** Get every display-view, ignoring the active display and view lists. Reads the configuration file if the asset's wrapper is not loaded. */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "OpenColorIO")
+	UE_API TArray<FOpenColorIODisplayView> GetAllDisplayViews() const;
+
 	/*
 	* This method is called by directory watcher when any file or folder is changed in the 
 	* directory where raw ocio config is located.
@@ -126,6 +135,9 @@ private:
 
 	/** Load the config file to initialize the configuration wrapper object. Automatically called internally. */
 	UE_API void LoadConfiguration();
+
+	/** Create a wrapper without modifying the asset. Optionally returns the external config path for editor file watching. */
+	TPimplPtr<FOpenColorIOWrapperConfig> CreateConfigurationWrapper(FString* OutExternalFilePath = nullptr) const;
 
 	/** Obtain the hash of the config and additional dependent state such as library version, working color space and context. */
 	UE_API bool GetHash(FString& OutHash) const;

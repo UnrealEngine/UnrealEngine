@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WebSocketServer.h"
 
@@ -246,7 +247,7 @@ FString FWebSocketServer::Info()
 {
 #if USE_LIBWEBSOCKET
 	return FString::Printf(TEXT("%s:%i"), ANSI_TO_TCHAR(lws_canonical_hostname(Context)), ServerPort);
-#else // ! USE_LIBWEBSOCKET -- i.e. HTML5 currently does not allow this...
+#else // ! USE_LIBWEBSOCKET -- i.e. Wasm currently does not allow this...
 	return FString(TEXT("NOT SUPPORTED"));
 #endif
 }
@@ -301,7 +302,7 @@ static int unreal_networking_server(
 							}
 							else
 							{
-								BufferInfo->Socket->OnRawRecieve(BufferInfo->FrameBuffer.GetData(), BufferInfo->FrameBuffer.Num());
+								BufferInfo->Socket->OnRawReceive(BufferInfo->FrameBuffer.GetData(), BufferInfo->FrameBuffer.Num());
 							}
 						}
 

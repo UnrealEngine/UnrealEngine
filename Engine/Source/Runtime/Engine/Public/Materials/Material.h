@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,6 +20,7 @@
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialOverrideNanite.h"
+#include "Materials/MaterialTranslatorProfile.h"
 #include "Templates/UniquePtr.h"
 #include "Shader/ShaderTypes.h"
 #include "Physics/PhysicsInterfaceCore.h"
@@ -878,6 +880,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
 	uint8 bUsedWithCurves : 1;
 
+	/**
+	 * Indicates that the material and its instances can be used with Nanite Assemblies.
+	 * This will result in the logic required to support Nanite Assemblies being compiled which can potentially impact performance.
+	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint8 bUsedWithNaniteAssemblies : 1;
+
 	/** 
 	 * Indicates that the material and its instances with volumetric cloud. Without that flag, it can only be used on volumetric fog.
 	 * This will result in the shaders required to support Volumetric Cloud rendering being compiled which will increase shader compile time and memory usage.
@@ -1066,12 +1076,24 @@ public:
 	uint8 bUseMaterialAttributes : 1;
 
 	UE_DEPRECATED(5.8, "Experimental bEnableExecWire is no longer supported.")
-	UPROPERTY(EditAnywhere, Category = Material)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Experimental bEnableExecWire is no longer supported."))
 	uint8 bEnableExecWire : 1;
 	
-	/** when true, the new material translator is used to translate this material */
-	UPROPERTY(EditAnywhere, Category = Material, meta=(DisplayName="Enable new material translator"))
+	/** when true, the new material translator is used to translate this material, only used when bEnableNewHLSLGeneratorOverridden is set */
+	UPROPERTY(EditAnywhere, Category = Material, meta=(DisplayName="Enable new material translator", EditCondition = "bEnableNewHLSLGeneratorOverridden"))
 	uint8 bEnableNewHLSLGenerator : 1;
+
+	/** When true, bEnableNewHLSLGenerator will be used to override the new translator usage */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (InlineEditConditionToggle))
+	uint8 bEnableNewHLSLGeneratorOverridden : 1;
+
+	/** When true, MaterialTranslatorProfile overrides the project-wide default translator profile. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (InlineEditConditionToggle))
+	uint8 bMaterialTranslatorProfileOverridden : 1;
+
+	/** Behavioral profile the new material translator follows. When not overridden, the project default (r.Material.Translator.DefaultProfile) applies. Only meaningful when the new material translator is enabled. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Material translator profile", EditCondition = "bMaterialTranslatorProfileOverridden"))
+	EMaterialTranslatorProfile MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 
 	/** when true, the material casts ray tracing shadows. */
 	UPROPERTY(EditAnywhere, Category = Material)
@@ -1349,6 +1371,7 @@ public:
 	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const override;
 	ENGINE_API virtual uint32 NumToonProfile_Internal() const override;
 	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
+	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
 	ENGINE_API virtual bool CastsRayTracedShadows() const override;
 	ENGINE_API virtual bool IsTessellationEnabled() const override;
 	ENGINE_API virtual FDisplacementScaling GetDisplacementScaling() const override;
@@ -1492,6 +1515,7 @@ public:
 	ENGINE_API bool SetTextureCollectionParameterValueEditorOnly(FName ParameterName, class UTextureCollection* InValue);
 	ENGINE_API bool SetRuntimeVirtualTextureParameterValueEditorOnly(FName ParameterName, class URuntimeVirtualTexture* InValue);
 	ENGINE_API bool SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, class USparseVolumeTexture* InValue);
+	ENGINE_API bool SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue);
 	ENGINE_API bool SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage);
 	ENGINE_API bool SetStaticComponentMaskParameterValueEditorOnly(FName ParameterName, bool R, bool G, bool B, bool A, FGuid OutExpressionGuid);
 	ENGINE_API bool SetStaticSwitchParameterValueEditorOnly(FName ParameterName, bool OutValue, FGuid OutExpressionGuid);
@@ -1935,11 +1959,6 @@ public:
 		TArray<UMaterialExpression*>& OutExpressions, struct FStaticParameterSet* InStaticParameterSet,
 		ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num, EMaterialQualityLevel::Type InQuality = EMaterialQualityLevel::Num, ERHIShadingPath::Type InShadingPath = ERHIShadingPath::Num, const bool bInRecurseIntoMaterialFunctions = false);
 
-#endif // WITH_EDITOR
-
-protected:
-
-#if WITH_EDITOR
 	/**
 	 *	Recursively retrieve the expressions contained in the chain of the given expression.
 	 *
@@ -1963,7 +1982,11 @@ protected:
 		EShaderFrequency InShaderFrequency = SF_NumFrequencies, 
 		EMaterialProperty InProperty = MP_MAX,
 		const bool bInRecurseIntoMaterialFunctions = false);
+#endif // WITH_EDITOR
 
+protected:
+
+#if WITH_EDITOR
 	/**
 	*	Recursively update the bRealtimePreview for each expression based on whether it is connected to something that is time-varying.
 	*	This is determined based on the result of UMaterialExpression::NeedsRealtimePreview();

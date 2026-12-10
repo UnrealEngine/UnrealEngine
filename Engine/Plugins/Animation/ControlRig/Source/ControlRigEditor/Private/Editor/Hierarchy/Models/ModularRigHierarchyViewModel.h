@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "ControlRigAssetReference.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -19,6 +21,7 @@ class UModularRig;
 class UModularRigController;
 class URigHierarchy;
 struct FModularRigModel;
+struct FRigElementKey;
 struct FRigModuleReference;
 struct FRigVMMirrorSettings;
 template <typename InInterfaceType> class TScriptInterface;
@@ -75,6 +78,18 @@ namespace UE::ControlRigEditor
 		/** Reresolves the modules by auto-conneting secondary connectors */
 		void ReresolveModules(const TArray<FName>& ModuleNames);
 
+		/** Resolves a connector to the given target elements, or disconnects it when Targets is empty */
+		void ResolveConnector(const FRigElementKey& Connector, const TArray<FRigElementKey>& Targets);
+
+		/** Disconnects a connector from its current targets */
+		void DisconnectConnector(const FRigElementKey& Connector);
+
+		/** Whether the connector is in the active edit interaction and must stay visible in the tree */
+		bool IsConnectorBeingEdited(const FName& ConnectorName) const;
+
+		/** Clears the set of connectors being edited, unless a connector edit is currently in progress */
+		void ResetConnectorsBeingEdited();
+
 		/** Duplicates the modules  */
 		void DuplicateModules(const TArray<FName>& ModuleNames);
 
@@ -117,9 +132,6 @@ namespace UE::ControlRigEditor
 		/** Finds the module with given name */
 		const FRigModuleReference* FindModule(const FName& ModuleName) const;
 
-		/** Returns the module class of the module */
-		FControlRigAssetSoftReference GetModuleAssetReference(const FName& ModuleName) const;
-
 	private:
 		/** Gets the name of the module and its children recursively */
 		TArray<FName> GetModuleAndDecendants(const FRigModuleReference* ModuleRef) const;
@@ -132,5 +144,11 @@ namespace UE::ControlRigEditor
 
 		/** The editor that relates to this model */
 		TWeakPtr<IControlRigBaseEditor> WeakControlRigEditor;
+
+		/** Connectors in the active resolve/disconnect interaction. Kept visible in the tree regardless of the connector-visibility filters */
+		TSet<FName> ConnectorsBeingEdited;
+
+		/** True while a connector edit is propagating. Suppresses the reset so the edited connectors survive the rebuild the edit triggers */
+		bool bIsEditingConnectors = false;
 	};
 }

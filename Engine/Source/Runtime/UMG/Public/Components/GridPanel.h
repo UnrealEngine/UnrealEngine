@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,7 +16,10 @@ class UGridSlot;
 /**
  * A table-like panel that retains the width of every column throughout the table.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "Directional navigation between children is resolved by the engine's default OnNavigation boundary search using each child's arranged geometry, so focus follows the actual on-screen row/column placement (which can differ from slot Row/Column when fills/nudges/layers shift cells).",
+	NavigationNotes = "Directional nav follows arranged geometry, not slot indices, so ColumnFill/RowFill, Nudge, and Layer overlaps can make Tab/arrow order surprising; empty cells leave gaps so navigation jumps to the nearest focusable child in the requested direction, which may skip rows/columns."
+))
 class UGridPanel : public UPanelWidget
 {
 	GENERATED_UCLASS_BODY()

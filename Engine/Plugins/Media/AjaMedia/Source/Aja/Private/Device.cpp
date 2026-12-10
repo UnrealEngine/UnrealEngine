@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Device.h"
 
@@ -173,7 +174,7 @@ namespace AJA
 			return RegisterChannel(InTransportType, InInputSource, InChannel, bInAsInput, bInAsGenlock, bConnectChannel, InTimecodeFormat, InUEPixelFormat, InDesiredInputFormat, UnusedOptions, bInAsOwner, bInIsAutoDetected);
 		}
 
-		bool DeviceConnection::CommandList::RegisterChannel(ETransportType InTransportType, NTV2InputSource InInputSource, NTV2Channel InChannel, bool bInIsInput, bool bInAsGenlock, bool bConnectChannel, ETimecodeFormat InTimecodeFormat, EPixelFormat InUEPixelFormat, NTV2VideoFormat InDesiredInputFormat, FAjaHDROptions& InOutHDROptions, bool bInAsOwner, bool bInIsAutoDetected)
+		bool DeviceConnection::CommandList::RegisterChannel(ETransportType InTransportType, NTV2InputSource InInputSource, NTV2Channel InChannel, bool bInIsInput, bool bInAsGenlock, bool bConnectChannel, ETimecodeFormat InTimecodeFormat, EPixelFormat InUEPixelFormat, NTV2VideoFormat InDesiredInputFormat, FAjaHDROptions& InOutHDROptions, bool bInAsOwner, bool bInIsAutoDetected, bool bInIsRGB444Signal)
 		{
 			AJAAutoLock Lock(&Connection.ChannelLock);
 
@@ -196,7 +197,7 @@ namespace AJA
 
 				if (bResult)
 				{
-					bResult = Connection.Lock_EnableChannel_Helper(Connection.Card, InTransportType, InInputSource, InChannel, bInIsInput, bConnectChannel, bInIsAutoDetected, InTimecodeFormat, InUEPixelFormat, InDesiredInputFormat, VideoFormat, InOutHDROptions);
+					bResult = Connection.Lock_EnableChannel_Helper(Connection.Card, InTransportType, InInputSource, InChannel, bInIsInput, bConnectChannel, bInIsAutoDetected, InTimecodeFormat, InUEPixelFormat, InDesiredInputFormat, VideoFormat, InOutHDROptions, bInIsRGB444Signal);
 				}
 
 				uint32_t NewBaseFrameBufferIndex = InvalidFrameBufferIndex;
@@ -260,7 +261,7 @@ namespace AJA
 
 					if (bResult)
 					{
-						bResult = Connection.Lock_EnableChannel_Helper(Connection.Card, InTransportType, InInputSource, InChannel, bInIsInput, bConnectChannel, bInIsAutoDetected, InTimecodeFormat, InUEPixelFormat, InDesiredInputFormat, VideoFormat, InOutHDROptions);
+						bResult = Connection.Lock_EnableChannel_Helper(Connection.Card, InTransportType, InInputSource, InChannel, bInIsInput, bConnectChannel, bInIsAutoDetected, InTimecodeFormat, InUEPixelFormat, InDesiredInputFormat, VideoFormat, InOutHDROptions, bInIsRGB444Signal);
 					}
 				}
 
@@ -1024,7 +1025,7 @@ namespace AJA
 			return true;
 		}
 
-		bool DeviceConnection::Lock_EnableChannel_Helper(CNTV2Card* InCard, ETransportType InTransportType, NTV2InputSource InInputSource, NTV2Channel InChannel, bool bIsInput, bool bConnectChannel, bool bIsAutoDetected, ETimecodeFormat InTimecodeFormat, EPixelFormat InUEPixelFormat, NTV2VideoFormat InDesiredInputFormat, NTV2VideoFormat& OutFoundVideoFormat, FAjaHDROptions& InOutHDROptions)
+		bool DeviceConnection::Lock_EnableChannel_Helper(CNTV2Card* InCard, ETransportType InTransportType, NTV2InputSource InInputSource, NTV2Channel InChannel, bool bIsInput, bool bConnectChannel, bool bIsAutoDetected, ETimecodeFormat InTimecodeFormat, EPixelFormat InUEPixelFormat, NTV2VideoFormat InDesiredInputFormat, NTV2VideoFormat& OutFoundVideoFormat, FAjaHDROptions& InOutHDROptions, bool bIsRGB444Signal)
 		{
 			NTV2DeviceID DeviceId = Card->GetDeviceID();
 			if (InChannel >= ::NTV2DeviceGetNumFrameStores(DeviceId))
@@ -1152,10 +1153,35 @@ namespace AJA
 					UE_LOGF(LogAjaCore, Error, "Device: Initialization of the input failed for channel %d on device '%s'. %s", uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str(), FailureReason.c_str());
 					return false;
 				}
-				
-				if (!Helpers::GetInputHDRMetadata(InCard, InChannel, InOutHDROptions))
+
+				// SMPTE 372 mode splits the frame across both links; an auto-detected signal can be anything.
+				if (InTransportType == ETransportType::TT_SdiDual && !bIsRGB444Signal && !NTV2_IS_372_DUALLINK_FORMAT(OutFoundVideoFormat))
+				{
+					UE_LOGF(LogAjaCore, Error, "Device: The signal on channel %d of device '%s' (%s) can't be received over two links in YUV; YUV dual link needs a SMPTE 372 signal.",
+						uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str(), NTV2VideoFormatToString(OutFoundVideoFormat).c_str());
+					return false;
+				}
+
+				if (!Helpers::GetInputHDRMetadata(InCard, InChannel, InOutHDROptions, bIsRGB444Signal))
 				{
 					UE_LOGF(LogAjaCore, Error, "Device: Could not fetch HDR metadata from channel %d on device '%s'.", uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str());
+					return false;
+				}
+			}
+
+			if (bIsRGB444Signal)
+			{
+				std::string FailureReason;
+				if (InUEPixelFormat != EPixelFormat::PF_10BIT_RGB)
+				{
+					FailureReason = "An RGB 4:4:4 signal requires the 10-bit RGB frame-buffer format.";
+				}
+				if (!FailureReason.empty()
+					|| !Helpers::ValidateRGB444Configuration(InCard, InTransportType, InChannel, OutFoundVideoFormat, bIsInput, FailureReason)
+					|| (bIsInput && !Helpers::ValidateRGB444InputSignal(InCard, InTransportType, InChannel, FailureReason)))
+				{
+					UE_LOGF(LogAjaCore, Error, "Device: Can't configure 10-bit RGB 4:4:4 on channel %d of device '%s'. %s",
+						uint32_t(InChannel) + 1, InCard->GetDisplayName().c_str(), FailureReason.c_str());
 					return false;
 				}
 			}
@@ -1180,6 +1206,11 @@ namespace AJA
 
 			const NTV2FrameBufferFormat FrameBufferFormat = Helpers::ConvertPixelFormatToFrameBufferFormat(InUEPixelFormat);
 			AJA_CHECK(InCard->SetVideoFormat(OutFoundVideoFormat, AJA_RETAIL_DEFAULT, false, InChannel));
+			if (bIsRGB444Signal && InTransportType == ETransportType::TT_SdiDual)
+			{
+				// The second connector takes its timing from its own channel; a different format there skews the two links.
+				AJA_CHECK(InCard->SetVideoFormat(OutFoundVideoFormat, AJA_RETAIL_DEFAULT, false, NTV2Channel(int32_t(InChannel) + 1)));
+			}
 
 			const NTV2HDRXferChars EOTF = Helpers::ConvertToAjaHDRXferChars(InOutHDROptions.EOTF);
 			const NTV2HDRColorimetry Colorimetry = Helpers::ConvertToAjaHDRColorimetry(InOutHDROptions.Gamut);
@@ -1187,7 +1218,13 @@ namespace AJA
 			
 			for (int32_t ChannelIndex = 0; ChannelIndex < NumberOfLinkChannel; ++ChannelIndex)
 			{
-				AJA_CHECK(InCard->SetFrameBufferFormat(NTV2Channel(int32_t(InChannel) + ChannelIndex), FrameBufferFormat, AJA_RETAIL_DEFAULT, EOTF, Colorimetry, Luminance));
+				const NTV2Channel FrameStoreChannel = NTV2Channel(int32_t(InChannel) + ChannelIndex);
+				AJA_CHECK(InCard->SetFrameBufferFormat(FrameStoreChannel, FrameBufferFormat, AJA_RETAIL_DEFAULT, EOTF, Colorimetry, Luminance));
+				if (bIsRGB444Signal && !bIsInput)
+				{
+					// The driver writes this range into the VPID it generates from the routing.
+					AJA_CHECK(InCard->SetVPIDRGBRange(NTV2_VPID_Range_Narrow, FrameStoreChannel));
+				}
 			}
 
 			// Route the input for the sync, seems required
@@ -1195,7 +1232,7 @@ namespace AJA
 			{
 				if (bIsSDI)
 				{
-					const bool bIsSignalRgb = false;
+					const bool bIsSignalRgb = bIsRGB444Signal;
 					const bool bWillUseKey = false;
 					Helpers::RouteSdiSignal(InCard, InTransportType, InChannel, OutFoundVideoFormat, FrameBufferFormat, bIsInput, bIsSignalRgb, bWillUseKey);
 				}
@@ -1231,8 +1268,9 @@ namespace AJA
 			{
 				AJA_CHECK(InCard->SetTsiFrameEnable(true, InChannel));
 			}
-			else if (InTransportType == ETransportType::TT_SdiDual)
+			else if (InTransportType == ETransportType::TT_SdiDual && !bIsRGB444Signal)
 			{
+				// SMPTE 372 mode splits a YUV frame across two frame stores; for RGB 4:4:4 the dual-link widget does the split.
 				AJA_CHECK(InCard->SetSmpte372(true, InChannel));
 			}
 			else if (InTransportType == ETransportType::TT_SdiQuadSQ)

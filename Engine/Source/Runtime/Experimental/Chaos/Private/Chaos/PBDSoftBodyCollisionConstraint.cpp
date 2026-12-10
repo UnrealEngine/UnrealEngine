@@ -1,6 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Chaos/PBDSoftBodyCollisionConstraint.h"
+#include "Chaos/Deformable/DeformableDebugDraw.h"
+
+#if CHAOS_DEBUG_DRAW
+#include "Chaos/ChaosDebugDrawInterface.h"
+#endif
+
 #include "Chaos/Levelset.h"
 #include "Chaos/MLLevelset.h"
 #include "Chaos/SoftsEvolutionLinearSystem.h"
@@ -1596,5 +1603,45 @@ void FPBDSoftBodyCollisionConstraint::SetProperties(
 		bUsePlanarConstraintForComplexColliders = GetUsePlanarConstraintForComplexColliders(PropertyCollection);
 	}
 }
+
+#if CHAOS_DEBUG_DRAW
+void FPBDSoftBodyCollisionConstraintBase::DebugDrawClothCollisionThickness(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	Draw.SetColor(FLinearColor::White);
+	for (int32 VertexIndex = 0; VertexIndex < Particles.Size(); ++VertexIndex)
+	{
+		if (Particles.InvM(VertexIndex) == (FSolverReal)0.)
+		{
+			continue;
+		}
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, VertexIndex))
+		{
+			continue;
+		}
+		const double Thickness = (double)GetParticleClothThickness(VertexIndex) * Params.LocalSpaceScale;
+		DeformableDebugDraw::DrawWireSphere(Handle, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(VertexIndex))), Thickness, 6);
+	}
+}
+
+void FPBDSoftBodyCollisionConstraintBase::DebugDrawInnerCollisionThickness(const FSolverParticlesRange& Particles, const Chaos::FDebugDrawHandle& Handle, const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	Draw.SetColor(FLinearColor(FColor::Silver));
+	for (int32 VertexIndex = 0; VertexIndex < Particles.Size(); ++VertexIndex)
+	{
+		if (Particles.InvM(VertexIndex) == (FSolverReal)0.)
+		{
+			continue;
+		}
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, VertexIndex))
+		{
+			continue;
+		}
+		const double Thickness = (double)GetParticleInnerThickness(VertexIndex) * Params.LocalSpaceScale;
+		DeformableDebugDraw::DrawWireSphere(Handle, DeformableDebugDraw::GetWorldPosition(Params, FVector(Particles.X(VertexIndex))), Thickness, 6);
+	}
+}
+#endif // CHAOS_DEBUG_DRAW
 
 }  // End namespace Chaos::Softs

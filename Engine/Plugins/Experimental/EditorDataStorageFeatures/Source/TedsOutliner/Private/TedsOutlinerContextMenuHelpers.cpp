@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsOutlinerContextMenuHelpers.h"
 
+#include "ToolMenus.h"
 #include "EditorActorFolders.h"
 #include "SceneOutlinerFwd.h"
 #include "SSceneOutliner.h"
@@ -32,6 +34,7 @@
 #include "ActorDesc/TedsActorDescColumns.h"
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "TedsActorTableNames.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
@@ -297,7 +300,7 @@ namespace UE::Editor::Outliner::Helpers
 				Selection.ForEach(
 					[&Storage](RowHandle Row)
 				{
-					return Storage.HasColumns<FTypedElementActorTag>(Row);
+					return Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName);
 				},
 				[&SelectedActorItems](RowHandle, const FSceneOutlinerTreeItemPtr& Item)
 				{
@@ -357,7 +360,7 @@ namespace UE::Editor::Outliner::Helpers
 								if (const FTedsOutlinerTreeItem* TedsItem = Item.IsValid() ? Item->CastTo<FTedsOutlinerTreeItem>() : nullptr)
 								{
 									const RowHandle Row = TedsItem->GetRowHandle();
-									if (Storage->HasColumns<FTypedElementActorTag>(Row))
+									if (Storage->IsInTable(Row, ActorCompatibility::StandardActorTableName))
 									{
 										if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
 										{
@@ -414,7 +417,7 @@ namespace UE::Editor::Outliner::Helpers
 								.Compile());
 							TSharedRef<FRowQueryResultsNode> ResultsNode = MakeShared<FRowQueryResultsNode>(*Storage, QueryNode);
 							TSharedPtr<FRowFilterNode> FilterNode = MakeShared<FRowFilterNode>(Storage, ResultsNode.ToSharedPtr(),
-								[TargetRoot, ExcludedFolders, ExcludedParentFolders](TConstQueryContext<SingleRowInfo> , const FFolderCompatibilityColumn& FolderColumn)
+								[TargetRoot, ExcludedFolders, ExcludedParentFolders](TConstQueryContext<CurrentRowInfo> , const FFolderCompatibilityColumn& FolderColumn)
 								{
 									if (FolderColumn.Folder.IsNone() || FolderColumn.Folder.GetRootObject() != TargetRoot)
 									{
@@ -449,7 +452,7 @@ namespace UE::Editor::Outliner::Helpers
 									.Compile());
 								TSharedRef<FRowQueryResultsNode> WorldResultsNode = MakeShared<FRowQueryResultsNode>(*Storage, WorldQueryNode);
 								TSharedPtr<FRowFilterNode> WorldFilterNode = MakeShared<FRowFilterNode>(Storage, WorldResultsNode.ToSharedPtr(),
-									[World](TConstQueryContext<SingleRowInfo>, const FTypedElementUObjectColumn& ObjectColumn)
+									[World](TConstQueryContext<CurrentRowInfo>, const FTypedElementUObjectColumn& ObjectColumn)
 									{
 										return ObjectColumn.Object.Get() == World.Get();
 									});
@@ -865,6 +868,39 @@ namespace UE::Editor::Outliner::Helpers
 		Private::Folder::AddActorEditorContextSection(InMenu, Selection, Storage, WeakOutliner, World);
 	}
 
+	static void FillSourceControlContextMenuSection(
+		UToolMenu* InMenu,
+		const Private::FTedsSelection& Selection,
+		TWeakPtr<SSceneOutliner> WeakOutliner)
+	{
+		if (Selection.Num() == 0)
+		{
+			return;
+		}
+
+		const TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin();
+		if (!OutlinerPinned)
+		{
+			return;
+		}
+
+		OutlinerPinned->AddSourceControlMenuOptions(InMenu);
+
+		// Fold the Revision Control entry into the Outliner section so it sits alongside Force Load instead of in its own unlabeled section (For parity with the actor outliner).
+		if (FToolMenuSection* SccSection = InMenu->FindSection("AssetContextSourceControl"))
+		{
+			FToolMenuSection& MainSection = InMenu->FindOrAddSection(
+				"MainSection",
+				LOCTEXT("OutlinerSectionName", "Outliner"),
+				FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
+			for (const FToolMenuEntry& Block : SccSection->Blocks)
+			{
+				MainSection.AddEntry(Block);
+			}
+			InMenu->RemoveSection("AssetContextSourceControl");
+		}
+	}
+
 	static void FillActorDescContextMenuSection(
 		UToolMenu* InMenu,
 		const Private::FTedsSelection& Selection,
@@ -1093,6 +1129,7 @@ namespace UE::Editor::Outliner::Helpers
 
 		FillFolderContextMenuSection(InMenu, Selection, *Storage, WeakOutliner, World);
 		FillActorDescContextMenuSection(InMenu, Selection, *Storage, WeakOutliner, World);
+		FillSourceControlContextMenuSection(InMenu, Selection, WeakOutliner);
 	}
 
 } // namespace UE::Editor::Outliner::Helpers

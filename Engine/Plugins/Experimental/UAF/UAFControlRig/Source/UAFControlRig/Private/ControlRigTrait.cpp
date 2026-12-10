@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigTrait.h"
 
@@ -10,6 +11,7 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "ControlRigObjectBinding.h"
+#include "UAFControlRigUtils.h"
 #include "ControlRigTask.h"
 #include "AnimNextControlRigModule.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -348,6 +350,12 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::InitializeControlRig(cons
 	check(EvaluationTask);
 	if (ControlRig)
 	{
+		// Must run before EvaluationTask->Initialize fires the construction event, which is where
+		// FRigUnit_HierarchyImportFromSkeleton reads OwnerComponent.
+		FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance();
+		ControlRig::Utils::TryRegisterFallbackOwnerSkeleton(ControlRig, ModuleInstance, SharedData ? SharedData->ControlRigSkeleton.Get() : nullptr);
+		ControlRig::Utils::TryRegisterOwnerWorldTransform(ControlRig, ModuleInstance);
+
 		EvaluationTask->Initialize(true, &PropertyMappings);
 
 		ControlRig->OnInitialized_AnyThread().RemoveAll(this);
@@ -780,10 +788,8 @@ void TControlRigTraitBase<TSharedData>::PostEvaluate(FEvaluateTraversalContext& 
 		{
 			// The transform is used by the task to "transform" the debug drawings inside Control Rig
 #if UE_ENABLE_DEBUG_DRAWING
-			if (const USkeletalMeshComponent* BindableObject = FInstanceData::GetBindableObject(Context))
-			{
-				InstanceData->EvaluationTask->SetComponentTransform(BindableObject->GetComponentTransform());
-			}
+			FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance();
+			InstanceData->EvaluationTask->SetComponentTransform(ControlRig::Utils::GetMeshTransform(ModuleInstance, FInstanceData::GetBindableObject(Context)));
 #endif
 
 			Context.AppendTaskPtr(InstanceData->EvaluationTask);

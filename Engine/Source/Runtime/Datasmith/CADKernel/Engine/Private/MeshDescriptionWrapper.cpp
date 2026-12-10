@@ -1,4 +1,5 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MeshDescriptionWrapper.h"
 
@@ -107,7 +108,7 @@ namespace UE::CADKernel::MeshUtilities
 
 		for (const FPolygonID PolygonID : Mesh.Polygons().GetElementIDs())
 		{
-			Mesh.GetPolygonVertexInstances(PolygonID, VertexInstancesIDs);
+			Mesh.GetPolygonPerimeterVertexInstances(PolygonID, VertexInstancesIDs);
 
 			NewVertices[0] = VertexMapping[Mesh.GetVertexInstanceVertex(VertexInstancesIDs[2])];
 			NewVertices[1] = VertexMapping[Mesh.GetVertexInstanceVertex(VertexInstancesIDs[1])];

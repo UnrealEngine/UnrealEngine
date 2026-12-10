@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SWebBrowser.h"
 #include "Widgets/Text/STextBlock.h"
@@ -156,6 +157,7 @@ void SWebBrowser::Construct(const FArguments& InArgs, const TSharedPtr<IWebBrows
 				.OnDragWindow(InArgs._OnDragWindow)
 				.OnConsoleMessage(OnConsoleMessage)
 				.BrowserFrameRate(InArgs._BrowserFrameRate)
+				.JSBindingsInMainFrameOnly(InArgs._JSBindingsInMainFrameOnly)
 			]
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Center)

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosClothGenerator.h"
 
@@ -11,9 +12,14 @@
 #include "ChaosClothAsset/ClothSimulationProxy.h"
 #include "ClothGeneratorComponent.h"
 #include "ClothGeneratorProperties.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Misc/PackageName.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "HAL/PlatformProcess.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
-#include "FileHelpers.h"
 #include "GeometryCache.h"
 #include "GeometryCacheCodecV1.h"
 #include "GeometryCacheMeshData.h"
@@ -39,58 +45,35 @@ namespace UE::Chaos::ClothGenerator
 {
 	namespace Private
 	{
-		TArray<int32> ParseFrames(const FString& FramesString)
+		TArray<int32> ParseFrames(const FString& FramesString, int32 NumFrames)
 		{
 			TArray<int32> Result;
-			static const FRegexPattern AllowedCharsPattern(TEXT("^[-,0-9\\s]+$"));
-		
-			if (!FRegexMatcher(AllowedCharsPattern, FramesString).FindNext())
-			{
-			    UE_LOGF(LogChaosClothGenerator, Error, "Input contains invalid characters.");
-			    return Result;
-			}
-		
-			static const FRegexPattern SingleNumberPattern(TEXT("^\\s*(\\d+)\\s*$"));
-			static const FRegexPattern RangePattern(TEXT("^\\s*(\\d+)\\s*-\\s*(\\d+)\\s*$"));
-		
 			TArray<FString> Segments;
-		    FramesString.ParseIntoArray(Segments, TEXT(","), true);
-		    for (const FString& Segment : Segments)
-		    {
-		    	bool bSegmentValid = false;
-		
-		    	FRegexMatcher SingleNumberMatcher(SingleNumberPattern, Segment);
-		    	if (SingleNumberMatcher.FindNext())
-		    	{
-		    	    const int32 SingleNumber = FCString::Atoi(*SingleNumberMatcher.GetCaptureGroup(1));
-		    	    Result.Add(SingleNumber);
-		    	    bSegmentValid = true;
-		    	}
-		    	else
-		    	{
-		    		FRegexMatcher RangeMatcher(RangePattern, Segment);
-		    		if (RangeMatcher.FindNext())
-		    		{
-		    		    const int32 RangeStart = FCString::Atoi(*RangeMatcher.GetCaptureGroup(1));
-		    		    const int32 RangeEnd = FCString::Atoi(*RangeMatcher.GetCaptureGroup(2));
-		
-		    		    for (int32 i = RangeStart; i <= RangeEnd; ++i)
-		    		    {
-		    		        Result.Add(i);
-		    		    }
-		    		    bSegmentValid = true;
-		    		}
-		    	}
-		    	
-		    	if (!bSegmentValid)
-		    	{
-		    	    UE_LOGF(LogChaosClothGenerator, Error, "Invalid format in segment: %ls", *Segment);
-		    	}
-		    }
-		
+			FramesString.ParseIntoArray(Segments, TEXT(","), false);
+			static const FRegexPattern SegmentPattern(TEXT("^\\s*(\\d{1,10})\\s*(?:-\\s*(\\d{1,10})\\s*)?$"));
+			for (const FString& Segment : Segments)
+			{
+				FRegexMatcher Matcher(SegmentPattern, Segment);
+				if (!Matcher.FindNext())
+				{
+					return {};
+				}
+				const int64 RangeStart = FCString::Strtoi64(*Matcher.GetCaptureGroup(1), nullptr, 10);
+				const FString RangeEndString = Matcher.GetCaptureGroup(2);
+				const int64 RangeEnd = RangeEndString.IsEmpty() ? RangeStart : FCString::Strtoi64(*RangeEndString, nullptr, 10);
+				if (RangeStart > RangeEnd || RangeEnd >= NumFrames)
+				{
+					return {};
+				}
+				Result.Reserve(Result.Num() + static_cast<int32>(RangeEnd - RangeStart + 1));
+				for (int64 FrameIndex = RangeStart; FrameIndex <= RangeEnd; ++FrameIndex)
+				{
+					Result.Add(static_cast<int32>(FrameIndex));
+				}
+			}
 			return Result;
 		}
-		
+
 		TArray<int32> Range(int32 End)
 		{
 			TArray<int32> Result;
@@ -98,18 +81,6 @@ namespace UE::Chaos::ClothGenerator
 			for (int32 Index = 0; Index < End; ++Index)
 			{
 				Result.Add(Index);
-			}
-			return Result;
-		}
-		
-		TArray<uint32> Range(uint32 Start, uint32 End)
-		{
-			TArray<uint32> Result;
-			const uint32 Num = End - Start;
-			Result.SetNumUninitialized(Num);
-			for (uint32 Index = 0; Index < Num; ++Index)
-			{
-				Result.Add(Index + Start);
 			}
 			return Result;
 		}
@@ -344,7 +315,7 @@ namespace UE::Chaos::ClothGenerator
 				for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
 				{
 					const FSkelMeshRenderSection& Section = Sections[SectionIndex];
-					const int32 Start = Section.BaseIndex;
+					const int32 Start = Section.BaseIndex / 3;
 					const int32 End = Start + Section.NumTriangles - 1;
 					if (Start <= TriangleIndex && TriangleIndex <= End)
 					{
@@ -474,7 +445,7 @@ namespace UE::Chaos::ClothGenerator
 					TrackWriter.BatchesInfo.Add(BatchInfo);
 					PartIndices.Append(MoveTemp(SectionIndices));
 				}
-				TrackWriter.Indices = PartIndices;
+				TrackWriter.Indices = MoveTemp(PartIndices);
 			}
 			Writer.AddMaterials(GetMaterialInterfaces(SkeletalMesh));
 			return NumParts;
@@ -497,36 +468,53 @@ namespace UE::Chaos::ClothGenerator
 			return Result;
 		}
 		
-		void SaveGeometryCache(UGeometryCache& GeometryCache, const USkeletalMesh& SkeletalMesh, TArrayView<TArray<FVector3f>> PositionsToMoveFrom)
+		bool SaveGeometryCache(UGeometryCache& GeometryCache, const USkeletalMesh& SkeletalMesh, TArrayView<TArray<FVector3f>> PositionsToMoveFrom, float FramesPerSecond)
 		{
-			constexpr int32 LODIndex = 0;
 			const int32 NumVertices = GetNumVertices(SkeletalMesh);
-			PositionsToMoveFrom = ShrinkToValidFrames(PositionsToMoveFrom, NumVertices);
+			for (const TArray<FVector3f>& Frame : PositionsToMoveFrom)
+			{
+				if (Frame.Num() != NumVertices)
+				{
+					return false;
+				}
+				for (const FVector3f& Position : Frame)
+				{
+					if (Position.ContainsNaN())
+					{
+						return false;
+					}
+				}
+			}
 			if (PositionsToMoveFrom.IsEmpty())
 			{
 				UE_LOGF(LogChaosClothGenerator, Error, "There is no valid data in PositionsToMoveFrom. No geometry cache is saved.");
-				return;
+				return false;
 			}
 		
 			using UE::GeometryCacheHelpers::FGeometryCacheConstantTopologyWriter;
-			using UE::GeometryCacheHelpers::AddTrackWriterFromSkinnedAsset;
 			using FTrackWriter = FGeometryCacheConstantTopologyWriter::FTrackWriter;
-			FGeometryCacheConstantTopologyWriter Writer(GeometryCache);
+			FGeometryCacheConstantTopologyWriter::FConfig Config;
+			Config.FPS = FramesPerSecond;
+			FGeometryCacheConstantTopologyWriter Writer(GeometryCache, Config);
 
 			const int32 NumTracks = AddTrackWritersFromSkeletalMesh(Writer, SkeletalMesh);
 			if (NumTracks == 0)
 			{
 				UE_LOGF(LogChaosClothGenerator, Error, "Failed to add track writers. No geometry cache is saved.");
-				return;
+				return false;
 			}
 			for (int32 Index = 0; Index < NumTracks; ++Index)
 			{
 				FTrackWriter& TrackWriter = Writer.GetTrackWriter(Index);
 				check(TrackWriter.SourceVertexIndices.IsSet());
-				TrackWriter.WriteAndClose(Gather(PositionsToMoveFrom, TrackWriter.SourceVertexIndices.GetValue()));
+				if (!TrackWriter.WriteAndClose(Gather(PositionsToMoveFrom, TrackWriter.SourceVertexIndices.GetValue())))
+				{
+					return false;
+				}
 			}
+			return true;
 		}
-		
+
 		class FTimeScope
 		{
 		public:
@@ -545,12 +533,18 @@ namespace UE::Chaos::ClothGenerator
 			FDateTime StartTime;
 		};
 		
-		void SavePackage(UObject& Object)
+		bool SavePackage(UObject& Object)
 		{
-			TArray<UPackage*> PackagesToSave = { Object.GetOutermost() };
-			constexpr bool bCheckDirty = false;
-			constexpr bool bPromptToSave = false;
-			FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, bCheckDirty, bPromptToSave);
+			UPackage* Package = Object.GetOutermost();
+			FString Filename;
+			if (!Package || !FPackageName::TryConvertLongPackageNameToFilename(Package->GetName(), Filename, FPackageName::GetAssetPackageExtension()))
+			{
+				return false;
+			}
+			FSavePackageArgs Args;
+			Args.TopLevelFlags = RF_Public | RF_Standalone;
+			Args.SaveFlags = SAVE_NoError;
+			return UPackage::SavePackage(Package, &Object, *Filename, Args);
 		}
 
 		bool AreAssetsConsistent(const USkinnedAsset& SkeletalMeshAsset, const UChaosClothAsset& ClothAsset)
@@ -561,7 +555,6 @@ namespace UE::Chaos::ClothGenerator
 				return false;
 			}
 			constexpr int32 LODIndex = 0;
-			const TOptional<TArray<int32>> None;
 			const FSkeletalMeshModel* const MLDModel = SkeletalMeshAsset.GetImportedModel();
 			if (!MLDModel || !MLDModel->LODModels.IsValidIndex(LODIndex))
 			{
@@ -592,7 +585,7 @@ namespace UE::Chaos::ClothGenerator
 			{
 				const FSkelMeshSection& MLDSection = MLDLOD.Sections[SectionIndex];
 				const FSkelMeshSection& ClothSection = ClothLOD.Sections[SectionIndex];
-				if (MLDSection.NumVertices != ClothSection.NumVertices)
+				if (MLDSection.NumVertices != ClothSection.NumVertices || MLDSection.SoftVertices.Num() != MLDSection.NumVertices || ClothSection.SoftVertices.Num() != ClothSection.NumVertices)
 				{
 					UE_LOGF(LogChaosClothGenerator, Warning, "SkeletalMeshAsset and ClothAsset have different number of vertices in section %d. Check if the assets have the same mesh.", SectionIndex);
 					return false;
@@ -713,8 +706,6 @@ namespace UE::Chaos::ClothGenerator
 		void DoWork();
 	
 	private:
-		using FPipe = UE::Tasks::FPipe;
-	
 		enum class ESaveType
 		{
 			LastStep,
@@ -756,7 +747,6 @@ namespace UE::Chaos::ClothGenerator
 			FSimResource& SimResource = SimResources[Index];
 			SimResource.ClothComponent = TStrongObjectPtr<UClothGeneratorComponent>(CopyComponent);
 			SimResource.Proxy = CopyComponent->GetProxy().Pin();
-			check(SimResource.Proxy != nullptr);
 			SimResource.Pipe = MakeUnique<UE::Tasks::FPipe>(*FString::Printf(TEXT("SimPipe:%d"), Index));
 			SimResource.SkinEvent = FPlatformProcess::GetSynchEventFromPool();
 			SimResource.bNeedsSkin.store(false);
@@ -784,11 +774,19 @@ namespace UE::Chaos::ClothGenerator
 		{
 			FPlatformProcess::ReturnSynchEventToPool(SimResource.SkinEvent);
 			SimResource.Pipe.Reset();
-			SimResource.ClothComponent->UnregisterComponent();
-			SimResource.ClothComponent->DestroyComponent();
+			UClothGeneratorComponent* const ClothComponent = SimResource.ClothComponent.Get();
+			if (ClothComponent)
+			{
+				ClothComponent->UnregisterComponent();
+				ClothComponent->DestroyComponent();
+			}
 		}
 		SimResources.Empty();
-		World->DestroyWorld(false);
+		if (World)
+		{
+			World->DestroyWorld(false);
+			World = nullptr;
+		}
 	}
 	
 	void FChaosClothGenerator::FTaskResource::FlushRendering()
@@ -1009,6 +1007,12 @@ namespace UE::Chaos::ClothGenerator
 	{
 		if (TaskResource != nullptr)
 		{
+			TaskResource->Cancel();
+			while (TaskResource->Executer && !TaskResource->Executer->IsDone())
+			{
+				TaskResource->FlushRendering();
+				FPlatformProcess::Sleep(0.001f);
+			}
 			TaskResource->FreeSimResources_GameThread();
 		}
 	}
@@ -1016,6 +1020,14 @@ namespace UE::Chaos::ClothGenerator
 	void FChaosClothGenerator::StartGenerate()
 	{
 		check(PendingAction == EClothGeneratorActions::StartGenerate);
+		LastError = ValidateSettings(Properties.Get());
+		if (!LastError.IsEmpty())
+		{
+			State = TEXT("Failed");
+			PendingAction = EClothGeneratorActions::NoAction;
+			return;
+		}
+		State = TEXT("Running");
 		if (Properties->ClothAsset == nullptr)
 		{
 			UE_LOGF(LogChaosClothGenerator, Error, "ClothAsset is null.");
@@ -1061,18 +1073,24 @@ namespace UE::Chaos::ClothGenerator
 		TaskResource->FramesToSimulate = Properties->bDebug 
 			? TArray<int32>{ (int32)Properties->DebugFrame } 
 			: (Properties->FramesToSimulate.Len() > 0
-				? ParseFrames(Properties->FramesToSimulate) 
+				? ParseFrames(Properties->FramesToSimulate, Properties->AnimationSequence->GetNumberOfSampledKeys()) 
 				: Range(Properties->AnimationSequence->GetNumberOfSampledKeys()));
+		SourceFrames = TaskResource->FramesToSimulate;
 		const int32 NumFrames = TaskResource->FramesToSimulate.Num();
 		if (NumFrames == 0)
 		{
+			TaskResource.Reset();
 			PendingAction = EClothGeneratorActions::NoAction;
 			return;
 		}
 		TaskResource->SimulatedPositions.SetNum(Properties->bDebug ? Properties->NumSteps : NumFrames);
 
-		if (!TaskResource->AllocateSimResources_GameThread(*Properties->ClothAsset, Properties->NumThreads))
+		if (!TaskResource->AllocateSimResources_GameThread(*Properties->ClothAsset, Properties->bDebug ? 1 : Properties->NumThreads))
 		{
+			TaskResource->FreeSimResources_GameThread();
+			TaskResource.Reset();
+			State = TEXT("Failed");
+			LastError = TEXT("Could not allocate cloth simulation resources.");
 			PendingAction = EClothGeneratorActions::NoAction;
 			return;
 		}
@@ -1100,7 +1118,7 @@ namespace UE::Chaos::ClothGenerator
 		check(PendingAction == EClothGeneratorActions::TickGenerate && TaskResource != nullptr);
 			
 		bool bFinished = false;
-		const bool bCancelled = TaskResource->Notification->GetPromptAction() == EAsyncTaskNotificationPromptAction::Cancel;
+		const bool bCancelled = bCancellationRequested || TaskResource->Notification->GetPromptAction() == EAsyncTaskNotificationPromptAction::Cancel;
 		if (TaskResource->Executer->IsDone())
 		{
 			bFinished = true;
@@ -1108,7 +1126,6 @@ namespace UE::Chaos::ClothGenerator
 		else if (bCancelled)
 		{
 			TaskResource->Cancel();
-			bFinished = true;
 		}
 			
 		if (!bFinished)
@@ -1158,31 +1175,135 @@ namespace UE::Chaos::ClothGenerator
 	{
 		TaskResource->Notification->SetProgressText(LOCTEXT("Finishing", "Finishing, please wait"));
 		TaskResource->FreeSimResources_GameThread();
-		const FDateTime CurrentTime = FDateTime::UtcNow();
-		UE_LOGF(LogChaosClothGenerator, Log, "Training finished in %f seconds", (CurrentTime - TaskResource->StartTime).GetTotalSeconds());
-	
+		bool bSucceeded = false;
+		if (!bCancelled)
 		{
-			UE::Chaos::ClothGenerator::Private::FTimeScope TimeScope(TEXT("Saving"));
-	
-			using UE::Chaos::ClothGenerator::Private::SaveGeometryCache;
-			using UE::Chaos::ClothGenerator::Private::SavePackage;
-			const USkeletalMesh* const SkeletalMesh = Cast<const USkeletalMesh>(Properties->SkeletalMeshAsset);
-			check(SkeletalMesh);
-			SaveGeometryCache(*TaskResource->Cache, *SkeletalMesh, TaskResource->SimulatedPositions);
-			SavePackage(*TaskResource->Cache);
+			const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Properties->SkeletalMeshAsset);
+			UGeometryCache* Cache = TaskResource->Cache;
+			if (SkeletalMesh && Cache)
+			{
+				OutputSamples = TaskResource->SimulatedPositions.Num();
+				const float FramesPerSecond = Properties->bDebug ? 1.0f / Properties->TimeStep : Properties->AnimationSequence->GetSamplingFrameRate().AsDecimal();
+				bSucceeded = Private::SaveGeometryCache(*Cache, *SkeletalMesh, TaskResource->SimulatedPositions, FramesPerSecond);
+				if (bSucceeded)
+				{
+					Cache->MarkPackageDirty();
+					bSucceeded = !bSaveGeneratedOutput || Private::SavePackage(*Cache);
+				}
+			}
 		}
-		if (bCancelled)
+		State = bCancelled ? TEXT("Cancelled") : bSucceeded ? TEXT("Succeeded") : TEXT("Failed");
+		if (!bCancelled && !bSucceeded)
 		{
-			TaskResource->Notification->SetProgressText(LOCTEXT("Cancelled", "Cancelled"));
-			TaskResource->Notification->SetComplete(false);
+			LastError = TEXT("Complete finite simulation output could not be written or saved.");
 		}
-		else
-		{
-			TaskResource->Notification->SetProgressText(LOCTEXT("Finished", "Finished"));
-			TaskResource->Notification->SetComplete(true);
-		}
+		TaskResource->Notification->SetComplete(bSucceeded);
 		TaskResource.Reset();
 	}
+
+	FString FChaosClothGenerator::ValidateSettings(const UClothGeneratorProperties* Settings) const
+	{
+		if (!Settings || !Settings->ClothAsset || !Settings->SkeletalMeshAsset || !Settings->AnimationSequence)
+		{
+			return TEXT("Skeletal mesh, cloth asset and animation are required.");
+		}
+		if (!(Settings->bDebug ? Settings->DebugCache : Settings->SimulatedCache))
+		{
+			return TEXT("The selected output cache is required.");
+		}
+		if (!FMath::IsFinite(Settings->TimeStep) || Settings->TimeStep <= 0.0f || Settings->NumSteps <= 0 || Settings->NumThreads <= 0)
+		{
+			return TEXT("TimeStep, NumSteps and NumThreads must be positive and finite.");
+		}
+		const USkeleton* Skeleton = Settings->AnimationSequence->GetSkeleton();
+		if (!Skeleton || Settings->ClothAsset->GetSkeleton() != Skeleton || Settings->SkeletalMeshAsset->GetSkeleton() != Skeleton)
+		{
+			return TEXT("Animation, skeletal mesh and cloth must share a skeleton.");
+		}
+		if (!Private::AreAssetsConsistent(*Settings->SkeletalMeshAsset, *Settings->ClothAsset))
+		{
+			return TEXT("Input LOD0 topology, section layout or vertex order differs. See cloth generator diagnostics.");
+		}
+		const int32 NumFrames = Settings->AnimationSequence->GetNumberOfSampledKeys();
+		const TArray<int32> Frames = Settings->bDebug ? TArray<int32>{static_cast<int32>(Settings->DebugFrame)}
+			: Settings->FramesToSimulate.IsEmpty() ? Private::Range(NumFrames) : Private::ParseFrames(Settings->FramesToSimulate, NumFrames);
+		if (Frames.IsEmpty())
+		{
+			return TEXT("Frame selection must contain valid frame indices or ascending ranges inside the animation.");
+		}
+		for (int32 Frame : Frames)
+		{
+			if (Frame < 0 || Frame >= NumFrames)
+			{
+				return TEXT("A selected frame is outside the animation.");
+			}
+		}
+		return FString();
+	}
+
+	bool FChaosClothGenerator::BeginGeneration(const UClothGeneratorProperties* Settings, bool bSaveOutput)
+	{
+		if (PendingAction != EClothGeneratorActions::NoAction)
+		{
+			return false;
+		}
+		if (!ValidateSettings(Settings).IsEmpty())
+		{
+			return false;
+		}
+		LastError.Reset();
+		Properties.Reset(DuplicateObject<UClothGeneratorProperties>(Settings, GetTransientPackage()));
+		bSaveGeneratedOutput = bSaveOutput;
+		bCancellationRequested = false;
+		OutputSamples = 0;
+		SourceFrames.Reset();
+		State = TEXT("Queued");
+		RequestAction(EClothGeneratorActions::StartGenerate);
+		return true;
+	}
+
+	void FChaosClothGenerator::CancelGeneration()
+	{
+		bCancellationRequested = true;
+		if (PendingAction == EClothGeneratorActions::StartGenerate)
+		{
+			PendingAction = EClothGeneratorActions::NoAction;
+			State = TEXT("Cancelled");
+		}
+		if (TaskResource)
+		{
+			TaskResource->Cancel();
+		}
+	}
+
+	FString FChaosClothGenerator::GetStatusJson() const
+	{
+		TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+		Result->SetStringField(TEXT("state"), State);
+		Result->SetStringField(TEXT("error"), LastError);
+		Result->SetStringField(TEXT("output"), GetPathNameSafe(GetCache()));
+		Result->SetStringField(TEXT("skeletal_mesh"), GetPathNameSafe(Properties->SkeletalMeshAsset));
+		Result->SetStringField(TEXT("cloth_asset"), GetPathNameSafe(Properties->ClothAsset));
+		Result->SetStringField(TEXT("animation"), GetPathNameSafe(Properties->AnimationSequence));
+		Result->SetBoolField(TEXT("debug"), Properties->bDebug);
+		Result->SetNumberField(TEXT("debug_frame"), Properties->DebugFrame);
+		Result->SetNumberField(TEXT("time_step_seconds"), Properties->TimeStep);
+		Result->SetNumberField(TEXT("num_steps"), Properties->NumSteps);
+		Result->SetNumberField(TEXT("num_threads"), Properties->bDebug ? 1 : Properties->NumThreads);
+		Result->SetNumberField(TEXT("output_samples"), OutputSamples);
+		Result->SetNumberField(TEXT("completed_source_frames"), TaskResource ? TaskResource->NumSimulatedFrames.load() : State == TEXT("Succeeded") ? SourceFrames.Num() : 0);
+		TArray<TSharedPtr<FJsonValue>> Frames;
+		Frames.Reserve(SourceFrames.Num());
+		for (int32 Frame : SourceFrames)
+		{
+			Frames.Add(MakeShared<FJsonValueNumber>(Frame));
+		}
+		Result->SetArrayField(TEXT("source_frames"), Frames);
+		FString Json;
+		FJsonSerializer::Serialize(Result, TJsonWriterFactory<>::Create(&Json));
+		return Json;
+	}
+
 };
 
 #undef LOCTEXT_NAMESPACE

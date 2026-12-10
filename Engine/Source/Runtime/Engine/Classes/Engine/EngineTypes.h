@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -655,7 +656,7 @@ namespace EGBufferFormat
 {
 	enum Type : int
 	{
-		/** Forces all GBuffers to 8 bits per channel. Intended as profiling for best performance. (Substrate: Octahedral encoding as 2x11bits for simple and single materials, 2x16bits for complex materials) */
+		/** Forces all GBuffers to 8 bits per channel. Intended as profiling for best performance. (Substrate: Octahedral encoding as 2x11bits for simple and single materials, 2x16bits for complex materials) (Mobile deferred with GBuffer custom data and without the extended GBuffer: GBufferA stays 10:10:10:2, as it packs the shading model ID at 10 bits) */
 		Force8BitsPerChannel = 0 UMETA(DisplayName = "Force 8 Bits Per Channel"),
 		/** See GBuffer allocation function for layout details. (Substrate: Octahedral encoding as 2x11bits for simple and single material, 2x16bits for complex materials) */
 		Default = 1,
@@ -865,9 +866,14 @@ public:
 	USpecularProfile* GetSpecularProfile(int32 Index) const { return SpecularProfiles.IsValidIndex(Index) ? SpecularProfiles[Index] : nullptr; }
 
 	// Toon profiles
-	void AddToonProfile(UToonProfile* InProfile) { if (InProfile) ToonProfiles.Add(InProfile); }
+	struct FDefaultToonProfileEntry
+	{
+		TObjectPtr<UToonProfile> ToonProfile;
+		FName ParameterName;
+	};
+	void AddToonProfile(UToonProfile* InProfile, const FName& InParameterName) { if (InProfile) ToonProfiles.Add({InProfile, InParameterName}); }
 	int32 CountToonProfiles() const { return ToonProfiles.Num(); }
-	UToonProfile* GetToonProfile(int32 Index) const { return ToonProfiles.IsValidIndex(Index) ? ToonProfiles[Index] : nullptr; }
+	const FDefaultToonProfileEntry* GetToonProfile(int32 Index) const { return ToonProfiles.IsValidIndex(Index) ? &ToonProfiles[Index] : nullptr; }
 
 	// Shading model from expression
 	void SetShadingModelFromExpression(bool bIn) { bHasShadingModelFromExpression = bIn ? 1u : 0u; }
@@ -918,7 +924,7 @@ private:
 
 	TArray<TObjectPtr<USpecularProfile>> SpecularProfiles;
 
-	TArray<TObjectPtr<UToonProfile>> ToonProfiles;
+	TArray<FDefaultToonProfileEntry> ToonProfiles;
 	
 	/* Material expression GUIDs for all the traversed Substrate nodes */
 	bool bGatherMaterialExpressionGuids = false;
@@ -1365,9 +1371,10 @@ enum EFilterInterpolationType : int
 };
 
 /** Specifies the goal/source of a UWorld object */
+UENUM()
 namespace EWorldType
 {
-	enum Type
+	enum Type : int
 	{
 		/** An untyped world, in most cases this will be the vestigial worlds of streamed in sub-levels */
 		None,
@@ -2133,9 +2140,9 @@ struct FFractureEffect
 {
 	GENERATED_BODY()
 
-	/** Particle system effect to play at fracture location. */
+	/** FX system asset to play at fracture location. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=FractureEffect)
-	TObjectPtr<class UParticleSystem> ParticleSystem;
+	TObjectPtr<class UFXSystemAsset> ParticleSystem;
 
 	/** Sound cue to play at fracture location. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=FractureEffect)
@@ -3394,6 +3401,29 @@ struct FMeshNaniteSettings
 	, bVoxelOpacity(false)
 	{}
 
+	/**
+	 * Whether the Nanite builder might reduce the fallback mesh given these settings.
+	 * When FallbackTarget is "Auto", there is a possibility of this returning a false
+	 * positive if the builder decides it low enough poly to remain unreduced.
+	 */
+	bool IsFallbackPotentiallyReduced() const
+	{
+		if (NaniteAssemblyData.IsValid()) return true;
+		if (KeepPercentTriangles < 1.0f)  return true;
+		if (TrimRelativeError > 0.0f)     return true;
+
+		switch (FallbackTarget)
+		{
+			case ENaniteFallbackTarget::Auto:
+				return true;
+			case ENaniteFallbackTarget::PercentTriangles:
+				return FallbackPercentTriangles < 1.0f;
+			case ENaniteFallbackTarget::RelativeError:
+				return FallbackRelativeError > 0.0f;			
+			default:
+				return true;
+		}
+	}
 
 	/** Equality operator. */
 	bool operator==(const FMeshNaniteSettings& Other) const
@@ -3574,6 +3604,26 @@ public:
 	bool operator!=(const FMeshRayTracingProxySettings& Other) const
 	{
 		return !(*this == Other);
+	}
+
+	/**
+	 * Whether the Nanite builder might reduce the raytracing proxy given these settings.
+	 * When FallbackTarget is "Auto", there is a possibility of this returning a false
+	 * positive if the builder decides it low enough poly to remain unreduced.
+	 */
+	bool IsPotentiallyReduced() const
+	{
+		switch (FallbackTarget)
+		{
+			case ENaniteFallbackTarget::Auto:
+				return true;
+			case ENaniteFallbackTarget::PercentTriangles:
+				return FallbackPercentTriangles < 1.0f;
+			case ENaniteFallbackTarget::RelativeError:
+				return FallbackRelativeError > 0.0f;
+			default:
+				return true;
+		}
 	}
 };
 

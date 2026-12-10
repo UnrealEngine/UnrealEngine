@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Timeline.cpp
@@ -14,6 +15,7 @@
 #include "Components/TimelineComponent.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
+#include "Misc/AssetRegistryInterface.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTimeline, Log, All);
@@ -28,7 +30,7 @@ UEnum* FTimeline::GetTimelineDirectionEnum()
 	static UEnum* TimelineDirectionEnum = nullptr;
 	if (nullptr == TimelineDirectionEnum)
 	{
-		FTopLevelAssetPath TimelineDirectionEnumEnumPath(TEXT("/Script/Engine"), TEXT("ETimelineDirection"));
+		FTopLevelAssetPath TimelineDirectionEnumEnumPath(NAME_EnginePackage, TEXT("ETimelineDirection"));
 		TimelineDirectionEnum = FindObject<UEnum>(TimelineDirectionEnumEnumPath);
 		check(TimelineDirectionEnum);
 	}

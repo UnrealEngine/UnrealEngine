@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "InstancedActorsSubsystem.h"
 #include "InstancedActorsManager.h"
@@ -21,6 +22,7 @@
 #include "Misc/ArchiveMD5.h"
 #include "Misc/ReverseIterate.h"
 #include "VisualLogger/VisualLogger.h"
+#include <limits>
 
 #if WITH_EDITOR
 #include "Logging/MessageLog.h"
@@ -38,7 +40,7 @@ namespace InstancedActorsCVars
 		TEXT("IA.DeferSpawnEntities.MaxTimePerTick"),
 		MaxDeferSpawnEntitiesTimePerTick,
 		TEXT("When IA.DeferSpawnEntities is enabled, the max time in seconds to spend per frame executing deferred entity spawning.")
-		TEXT("After this time, remaining requests will be left for subsequent frames. INFINITY = Unbounded deferred spawning."),
+		TEXT("After this time, remaining requests will be left for subsequent frames. Infinity = Unbounded deferred spawning."),
 		ECVF_Default);
 
 	float ManagerHashGridSize = 500.0f;
@@ -317,7 +319,7 @@ bool UInstancedActorsSubsystem::ExecutePendingDeferredSpawnEntitiesRequests(doub
 		return true;
 	}
 
-	const double TimeAllowedEnd = FMath::IsFinite(StopAfterSeconds) ? FPlatformTime::Seconds() + StopAfterSeconds : INFINITY;
+	const double TimeAllowedEnd = FMath::IsFinite(StopAfterSeconds) ? FPlatformTime::Seconds() + StopAfterSeconds : std::numeric_limits<double>::infinity();
 	
 	// Execute InitializeModifyAndSpawnEntities for pending managers
 	int32 PendingRequestIndex = 0;

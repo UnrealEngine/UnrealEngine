@@ -36,6 +36,10 @@
 		{
 			"Name": "UAFAnimNode",
 			"Enabled": true
+		},
+		{
+			"Name": "UAFDefaultNotifies",
+			"Enabled": true
 		}
 	],
 	"Modules" :

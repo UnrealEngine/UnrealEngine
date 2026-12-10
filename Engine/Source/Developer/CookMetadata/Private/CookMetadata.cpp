@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CookMetadata.h"
 
@@ -12,6 +13,17 @@
 
 namespace UE::Cook
 {
+FString LexToString(ECookMetadataCustomFieldType InType)
+{
+	switch (InType)
+	{
+	case ECookMetadataCustomFieldType::Unknown: return TEXT("Unknown");
+	case ECookMetadataCustomFieldType::Bool: return TEXT("Bool");
+	case ECookMetadataCustomFieldType::String: return TEXT("String");
+	}
+	check(false);
+	return FString();
+}
 
 const FString& GetCookMetadataFilename()
 {

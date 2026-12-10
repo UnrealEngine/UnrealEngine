@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RemoteSessionsManager.h"
 
@@ -11,7 +12,9 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "SessionInfo.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RemoteSessionsManager)
 
@@ -134,6 +137,8 @@ FRemoteSessionsManager::FRemoteSessionsManager()
 {
 	RegisterBuiltInMessageTypes();
 	Initialize();
+
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FRemoteSessionsManager::OnEnginePreExit);
 }
 
 FRemoteSessionsManager::~FRemoteSessionsManager()
@@ -306,17 +311,31 @@ void FRemoteSessionsManager::ShutdownMessagingSystem()
 	MessageEndpoint = nullptr;
 }
 
+void FRemoteSessionsManager::AddWrapperSessions()
+{
+	ActiveSessionsById.Add(AllRemoteSessionsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteSessionsWrapperGUID, AllRemoteSessionsTargetName));
+	ActiveSessionsById.Add(AllRemoteServersWrapperGUID, CreatedWrapperSessionInfo(AllRemoteServersWrapperGUID, AllRemoteServersTargetName));
+	ActiveSessionsById.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
+	ActiveSessionsById.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
+	ActiveSessionsById.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
+}
+
+void FRemoteSessionsManager::ResetActiveSessions()
+{
+	ActiveSessionsById.Empty();
+	PendingRecordingStatusMessages.Empty();
+	PendingRecordingConnectionDetailsMessages.Empty();
+
+	AddWrapperSessions();
+}
+
 void FRemoteSessionsManager::Initialize()
 {
 #if !defined(WITH_TRACE_BASED_DEBUGGERS_EXTERNAL_MESSAGING) || !WITH_TRACE_BASED_DEBUGGERS_EXTERNAL_MESSAGING
 	InitializeMessagingSystem(IMessagingModule::Get().GetDefaultBus());
 #endif
 
-	ActiveSessionsById.Add(AllRemoteSessionsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteSessionsWrapperGUID, AllRemoteSessionsTargetName));
-	ActiveSessionsById.Add(AllRemoteServersWrapperGUID, CreatedWrapperSessionInfo(AllRemoteServersWrapperGUID, AllRemoteServersTargetName));
-	ActiveSessionsById.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
-	ActiveSessionsById.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
-	ActiveSessionsById.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
+	AddWrapperSessions();
 
 	if (MessageEndpoint)
 	{
@@ -326,10 +345,21 @@ void FRemoteSessionsManager::Initialize()
 	bInitialized = true;
 }
 
+void FRemoteSessionsManager::OnEnginePreExit()
+{
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+
+	// Release the session objects while the UScriptStructs behind their FInstancedStruct payloads are still alive:
+	// AppPreExit's final purge frees those structs before the bridges unregister at UnloadModulesAtShutdown.
+	ResetActiveSessions();
+}
+
 void FRemoteSessionsManager::Shutdown()
 {
 	bInitialized = false;
 	ShutdownMessagingSystem();
+
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 
 	if (TickHandle.IsValid())
 	{
@@ -353,6 +383,13 @@ void FRemoteSessionsManager::UnregisterExternalHandler(TSharedRef<IRemoteSession
 	if (const TSharedPtr<IMessageBus> MessageBus = MessageBusPtr.Pin())
 	{
 		ReInitializeMessagingSystem(MessageBus);
+	}
+
+	// Engine exit drains from OnEnginePreExit instead: this path runs after AppPreExit's purge has freed the payload UScriptStructs.
+	// Reset here only for module unloads with the UObject system still alive.
+	if (Handlers.IsEmpty() && UObjectInitialized())
+	{
+		ResetActiveSessions();
 	}
 }
 

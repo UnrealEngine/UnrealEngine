@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
@@ -489,7 +490,7 @@ bool FConvertToValidation::RunTest(const FString& Parameters)
 		TArray<AActor*> ToStaticMeshActors;
 		ToStaticMeshActors.Add(NewBrush);
 
-		//generate static mesh package name. Temporarily mount /Automation.
+		//generate static mesh package name. /Automation stays mounted afterwards since other tests share it.
 		FPackageName::RegisterMountPoint(TEXT("/Automation/"), FPaths::AutomationTransientDir());
 		AssetPackageName = TEXT("/Automation/ConvertToBSPToStaticMesh");
 		//Convert brush to specific package name
@@ -572,9 +573,6 @@ bool FCleanupConvertToValidation::Update()
 		PackagesToUnload.Add(NewPackage);
 		UPackageTools::UnloadPackages(PackagesToUnload);
 	}
-
-	// Unmount /Automation.
-	FPackageName::UnRegisterMountPoint(TEXT("/Automation/"), FPaths::AutomationTransientDir());
 
 	return true;
 }

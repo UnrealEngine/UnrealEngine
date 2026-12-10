@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VT/VirtualTextureFeedbackResource.h"
 
@@ -34,6 +35,15 @@ static FAutoConsoleVariableRef CVarVirtualTextureFeedbackCompactionFactor(
 	GVirtualTextureFeedbackCompactionFactor,
 	TEXT("A division factor to apply to the size of the virtual texture feedback compaction buffer ")
 	TEXT("to account for compaction of duplicate page ids."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarVirtualTextureFeedbackCompaction(
+	TEXT("r.VT.FeedbackCompaction"),
+	1,
+	TEXT("1: remove duplicate feedback on the GPU (a hash table) before the readback.\n")
+	TEXT("0: read back the whole feedback buffer and leave the duplicates to the CPU. The readback is larger, but no compute\n")
+	TEXT("passes run, for RHIs that cannot create the hash table shader (the web RHI sets 0 on WebKit 27, whose shader\n")
+	TEXT("compiler rejects its atomic compare-exchange)."),
 	ECVF_RenderThreadSafe);
 
 /** GPU feedback buffer for tracking virtual texture requests from the GPU. */
@@ -124,10 +134,12 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	// VirtualTextureFeedback would be a more descriptive stat name, but VirtualTextureUpdate was used historically and some profile tools may depend on that.
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
 
-	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransition"), [UAV = UAV](FRHICommandListImmediate& RHICmdList)
+	const bool bCompact = CVarVirtualTextureFeedbackCompaction.GetValueOnRenderThread() != 0;
+
+	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransition"), [UAV = UAV, bCompact](FRHICommandListImmediate& RHICmdList)
 	{
 		RHICmdList.EndUAVOverlap(UAV);
-		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
+		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, bCompact ? ERHIAccess::SRVCompute : ERHIAccess::CopySrc));
 	});
 
 	// If there are no allocated VTs then we can assume that no GPU feedback was generated.
@@ -138,6 +150,19 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	}
 
 	FRDGBufferRef FeedbackBuffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer, ERDGBufferFlags::SkipTracking);
+
+	if (!bCompact)
+	{
+		// The feedback shaders keep the write count in the first element and the page ids after it.
+		FVirtualTextureFeedbackBufferDesc UncompactedDesc;
+		UncompactedDesc.BufferSize = FeedbackBufferSize;
+		UncompactedDesc.bSizeInHeader = true;
+		UncompactedDesc.bPageAndCount = false;
+
+		SubmitVirtualTextureFeedbackBuffer(GraphBuilder, FeedbackBuffer, UncompactedDesc);
+		return;
+	}
+
 	FRDGBufferSRVRef FeedbackBufferSRV = GraphBuilder.CreateSRV(FeedbackBuffer);
 
 	// We will compact feedback before queuing for readback.
@@ -165,7 +190,8 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 
 	FRDGBufferRef BuildHashTableIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("VirtualTexture.BuildHashTableIndirectArgs"));
 
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
 	// Set indirect dispatch arguments for hash table building.
 	{

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "IDetailCustomization.h"
 #include "PropertyHandle.h"
@@ -54,6 +56,9 @@ protected:
 		{
 			CompressionLevelRow->Visibility(CompressionLevelVisibleAttr);
 		}
+
+		// Apply the connected-pin lock here (before the multi-layer-only early return below) so it runs for all EXR nodes.
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 
 		// These properties are only relevant to single-layer EXRs, not multi-layer.
 		const TSharedRef<IPropertyHandle> CompositeOntoFinalImageProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphImageSequenceOutputNode_EXR, bCompositeOntoFinalImage));

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/WorldStreamingSpatialPlotViewExtender.h"
 
@@ -162,7 +163,7 @@ void FWorldStreamingSpatialPlotViewExtender::OnBeginSession(const TraceServices:
 	AnalysisSession = &InAnalysisSession;
 	WorldStreamingInsightsProvider = ReadWorldStreamingInsightsProvider(InAnalysisSession);
 
-	ContainerVisibilityOverrides.Empty();
+	PerWorldContainerVisibilityOverrides.Empty();
 	TagVisibilityOverrides.Empty();
 	UntaggedVisibilityOverrides.Empty();
 	NewTagDefaultPerGroup.Empty();
@@ -175,7 +176,6 @@ void FWorldStreamingSpatialPlotViewExtender::OnBeginSession(const TraceServices:
 	Palette = EStreamingPalette::Viridis;
 
 	CachedWorldId = UINT64_MAX;
-	LastValidWorldId = UINT64_MAX;
 	CachedCurrentTraceTime = 0.0;
 	bHasPriorityData = false;
 
@@ -192,7 +192,7 @@ void FWorldStreamingSpatialPlotViewExtender::OnEndSession()
 	AnalysisSession = nullptr;
 	WorldStreamingInsightsProvider = nullptr;
 
-	ContainerVisibilityOverrides.Empty();
+	PerWorldContainerVisibilityOverrides.Empty();
 	TagVisibilityOverrides.Empty();
 	UntaggedVisibilityOverrides.Empty();
 	NewTagDefaultPerGroup.Empty();
@@ -204,7 +204,6 @@ void FWorldStreamingSpatialPlotViewExtender::OnEndSession()
 	VisualizationMode = EStreamingVisualizationMode::State;
 	Palette = EStreamingPalette::Viridis;
 	CachedWorldId = UINT64_MAX;
-	LastValidWorldId = UINT64_MAX;
 	CachedCurrentTraceTime = 0.0;
 	bHasPriorityData = false;
 }
@@ -720,22 +719,8 @@ void FWorldStreamingSpatialPlotViewExtender::Tick(const UE::Insights::SpatialPro
 		uint64 NewWorldId = FindWorldAtTime(CachedCurrentTraceTime);
 		if (NewWorldId != CachedWorldId)
 		{
-			// Clear filter overrides only when switching between two different valid worlds.
-			// Don't clear when transitioning to/from UINT64_MAX (no world) - this happens
-			// during loading or when scrubbing past world boundaries.
-			if (NewWorldId != UINT64_MAX)
-			{
-				if (LastValidWorldId != UINT64_MAX && NewWorldId != LastValidWorldId)
-				{
-					ContainerVisibilityOverrides.Empty();
-					TagVisibilityOverrides.Empty();
-					UntaggedVisibilityOverrides.Empty();
-					NewTagDefaultPerGroup.Empty();
-					FilterChangeSerial++;
-				}
-				LastValidWorldId = NewWorldId;
-			}
 			CachedWorldId = NewWorldId;
+			FilterChangeSerial++;
 		}
 
 		RefreshVisibilityCacheIfNeeded();
@@ -862,25 +847,35 @@ bool FWorldStreamingSpatialPlotViewExtender::HasPriorityData() const
 
 void FWorldStreamingSpatialPlotViewExtender::SetContainerVisibility(uint64 InContainerId, bool bInVisible)
 {
-	ContainerVisibilityOverrides.Add(InContainerId, bInVisible);
-	FilterChangeSerial++;
+	if (TMap<uint64, bool>* ContainerVisibilityOverrides = GetCurrentContainerVisibilityOverrides())
+	{
+		ContainerVisibilityOverrides->Add(InContainerId, bInVisible);
+		FilterChangeSerial++;
+	}
 }
 
 void FWorldStreamingSpatialPlotViewExtender::ClearContainerOverride(uint64 InContainerId)
 {
-	ContainerVisibilityOverrides.Remove(InContainerId);
-	FilterChangeSerial++;
+	if (TMap<uint64, bool>* ContainerVisibilityOverrides = PerWorldContainerVisibilityOverrides.Find(CachedWorldId))
+	{
+		ContainerVisibilityOverrides->Remove(InContainerId);
+		FilterChangeSerial++;
+	}
 }
 
 void FWorldStreamingSpatialPlotViewExtender::ClearAllContainerOverrides()
 {
-	ContainerVisibilityOverrides.Empty();
-	FilterChangeSerial++;
+	if (TMap<uint64, bool>* ContainerVisibilityOverrides = PerWorldContainerVisibilityOverrides.Find(CachedWorldId))
+	{
+		ContainerVisibilityOverrides->Empty();
+		FilterChangeSerial++;
+	}
 }
 
 void FWorldStreamingSpatialPlotViewExtender::HideAllRootContainers()
 {
-	if (!WorldStreamingInsightsProvider || !AnalysisSession || CachedWorldId == UINT64_MAX)
+	TMap<uint64, bool>* ContainerVisibilityOverrides = GetCurrentContainerVisibilityOverrides();
+	if (!WorldStreamingInsightsProvider || !AnalysisSession || !ContainerVisibilityOverrides)
 	{
 		return;
 	}
@@ -888,10 +883,10 @@ void FWorldStreamingSpatialPlotViewExtender::HideAllRootContainers()
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
 	// Hide only the roots; children inherit hidden via the override resolution walk.
-	ContainerVisibilityOverrides.Empty();
-	WorldStreamingInsightsProvider->EnumerateRootStreamingContainers(CachedWorldId, [this](const FStreamingContainerInfo& ContainerInfo)
+	ContainerVisibilityOverrides->Empty();
+	WorldStreamingInsightsProvider->EnumerateRootStreamingContainers(CachedWorldId, [ContainerVisibilityOverrides](const FStreamingContainerInfo& ContainerInfo)
 	{
-		ContainerVisibilityOverrides.Add(ContainerInfo.ContainerId, false);
+		ContainerVisibilityOverrides->Add(ContainerInfo.ContainerId, false);
 	});
 	FilterChangeSerial++;
 }
@@ -907,14 +902,20 @@ bool FWorldStreamingSpatialPlotViewExtender::IsContainerVisible(uint64 InContain
 
 bool FWorldStreamingSpatialPlotViewExtender::ResolveContainerVisibility(uint64 InContainerId) const
 {
+	const TMap<uint64, bool>* ContainerVisibilityOverrides = GetCurrentContainerVisibilityOverrides();
+	if (!ContainerVisibilityOverrides)
+	{
+		return true;
+	}
+	
 	// Walk up the container hierarchy; nearest override wins.
 	// If no override found, default to visible.
 	uint64 CurrentId = InContainerId;
 	while (CurrentId != 0)
 	{
-		if (const bool* OverridePtr = ContainerVisibilityOverrides.Find(CurrentId))
+		if (const bool* ContainerVisibilityOverride = ContainerVisibilityOverrides->Find(CurrentId))
 		{
-			return *OverridePtr;
+			return *ContainerVisibilityOverride;
 		}
 
 		uint64 ParentId = 0;
@@ -1003,7 +1004,8 @@ bool FWorldStreamingSpatialPlotViewExtender::IsUntaggedVisibleForGroup(uint64 In
 
 void FWorldStreamingSpatialPlotViewExtender::PropagateContainerHiddenToAncestors(uint64 InContainerId)
 {
-	if (!WorldStreamingInsightsProvider || !AnalysisSession || CachedWorldId == UINT64_MAX)
+	TMap<uint64, bool>* ContainerVisibilityOverrides = GetCurrentContainerVisibilityOverrides();
+	if (!WorldStreamingInsightsProvider || !AnalysisSession || !ContainerVisibilityOverrides)
 	{
 		return;
 	}
@@ -1025,9 +1027,9 @@ void FWorldStreamingSpatialPlotViewExtender::PropagateContainerHiddenToAncestors
 		}
 
 		// If parent already has a false override, ancestors are already handled
-		if (const bool* Override = ContainerVisibilityOverrides.Find(ParentId))
+		if (const bool* ContainerVisibilityOverride = ContainerVisibilityOverrides->Find(ParentId))
 		{
-			if (!*Override)
+			if (!*ContainerVisibilityOverride)
 			{
 				break;
 			}
@@ -1036,19 +1038,19 @@ void FWorldStreamingSpatialPlotViewExtender::PropagateContainerHiddenToAncestors
 		// Collect visible siblings BEFORE changing the parent, so we know which ones to protect.
 		// This correctly handles the Hide All case: siblings inheriting false from a root won't be in this list.
 		TArray<uint64> VisibleSiblingsToProtect;
-		WorldStreamingInsightsProvider->EnumerateChildStreamingContainers(CachedWorldId, ParentId, [this, &VisibleSiblingsToProtect](const FStreamingContainerInfo& ChildInfo)
+		WorldStreamingInsightsProvider->EnumerateChildStreamingContainers(CachedWorldId, ParentId, [this, ContainerVisibilityOverrides, &VisibleSiblingsToProtect](const FStreamingContainerInfo& ChildInfo)
 		{
-			if (!ContainerVisibilityOverrides.Contains(ChildInfo.ContainerId) && ResolveContainerVisibility(ChildInfo.ContainerId))
+			if (!ContainerVisibilityOverrides->Contains(ChildInfo.ContainerId) && ResolveContainerVisibility(ChildInfo.ContainerId))
 			{
 				VisibleSiblingsToProtect.Add(ChildInfo.ContainerId);
 			}
 		});
 
-		ContainerVisibilityOverrides.Add(ParentId, false);
+		ContainerVisibilityOverrides->Add(ParentId, false);
 
 		for (uint64 SiblingId : VisibleSiblingsToProtect)
 		{
-			ContainerVisibilityOverrides.Add(SiblingId, true);
+			ContainerVisibilityOverrides->Add(SiblingId, true);
 		}
 
 		CurrentId = ParentId;
@@ -1140,6 +1142,24 @@ uint32 FWorldStreamingSpatialPlotViewExtender::GetStreamingContainerCount() cons
 		return WorldStreamingInsightsProvider->GetStreamingContainerCount(CachedWorldId);
 	}
 	return 0;
+}
+
+TMap<uint64, bool>* FWorldStreamingSpatialPlotViewExtender::GetCurrentContainerVisibilityOverrides()
+{
+	if (CachedWorldId == UINT64_MAX)
+	{
+		return nullptr;
+	}
+	return &PerWorldContainerVisibilityOverrides.FindOrAdd(CachedWorldId);
+}
+
+const TMap<uint64, bool>* FWorldStreamingSpatialPlotViewExtender::GetCurrentContainerVisibilityOverrides() const
+{
+	if (CachedWorldId == UINT64_MAX)
+	{
+		return nullptr;
+	}
+	return PerWorldContainerVisibilityOverrides.Find(CachedWorldId);
 }
 
 uint64 FWorldStreamingSpatialPlotViewExtender::FindWorldAtTime(double InTime) const

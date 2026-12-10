@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieGraphCollectionsCustomization.h"
 
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -301,7 +303,7 @@ void FMovieGraphConditionGroupQueryBuilder::GenerateChildContent(IDetailChildren
 			.Padding(4.f, 0, 0, 0)
 			.AutoWidth()
 			[
-				SNew(SMovieGraphCollectionTreeAddQueryContentWidget)
+				SNew(SMovieGraphCollectionTreeQueryButtonsWidget)
 				.WeakQuery(WeakQuery)
 			]
 
@@ -752,7 +754,7 @@ FName SMovieGraphCollectionTreeOpTypeWidget::GetCurrentConditionGroupQueryOpType
 	return FName();
 }
 
-void SMovieGraphCollectionTreeAddQueryContentWidget::Construct(const FArguments& InArgs)
+void SMovieGraphCollectionTreeQueryButtonsWidget::Construct(const FArguments& InArgs)
 {
 	TWeakObjectPtr<UMovieGraphConditionGroupQueryBase> WeakQuery = InArgs._WeakQuery.Get();
 
@@ -761,14 +763,21 @@ void SMovieGraphCollectionTreeAddQueryContentWidget::Construct(const FArguments&
 		return;
 	}
 
-    // Generate a (multi-layered) icon for the "Add" menu
-    const TSharedRef<SLayeredImage> AddIcon =
-    	SNew(SLayeredImage)
-    	.ColorAndOpacity(FSlateColor::UseForeground())
-    	.Image(FAppStyle::GetBrush("LevelEditor.OpenAddContent.Background"));
-    AddIcon->AddLayer(FAppStyle::GetBrush("LevelEditor.OpenAddContent.Overlay"));
+	// Generate a (multi-layered) icon for the "Add" menu
+	const TSharedRef<SLayeredImage> AddIcon =
+		SNew(SLayeredImage)
+		.ColorAndOpacity(FSlateColor::UseForeground())
+		.Image(FAppStyle::GetBrush("LevelEditor.OpenAddContent.Background"));
+	AddIcon->AddLayer(FAppStyle::GetBrush("LevelEditor.OpenAddContent.Overlay"));
 
+	TSharedPtr<SHorizontalBox> ButtonContainer;
 	ChildSlot
+	[
+		SAssignNew(ButtonContainer, SHorizontalBox)
+	];
+
+	ButtonContainer->AddSlot()
+	.AutoWidth()
 	[
 		SNew(SComboButton)
 		.ToolTipText(LOCTEXT("AddConditionGroupQueryContent", "Add content to this query."))
@@ -813,6 +822,15 @@ void SMovieGraphCollectionTreeAddQueryContentWidget::Construct(const FArguments&
 			]
 		]
 	];
+
+	for (const TSharedRef<SWidget>& Button : WeakQuery->GetButtons())
+	{
+		ButtonContainer->AddSlot()
+		.AutoWidth()
+		[
+			Button
+		];
+	}
 }
 
 void SMovieGraphCollectionTreeQueryTypeSelectorWidget::Construct(const FArguments& InArgs)
@@ -994,6 +1012,9 @@ void FMovieGraphCollectionsCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	{
 		return;
 	}
+
+	// Disable any node property whose input pin is connected (the value comes from the connection, not the details panel).
+	UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(InDetailBuilder);
 
 	const TObjectPtr<UMovieGraphCollection> Collection = CollectionNode->Collection;
 	WeakCollection = Collection;

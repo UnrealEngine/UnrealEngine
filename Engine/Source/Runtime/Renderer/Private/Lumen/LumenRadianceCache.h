@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -27,6 +28,7 @@ struct FRadianceCacheConfiguration
 {
 	bool bFarField = true;
 	bool bSkyVisibility = false;
+	bool bAllowTemporalAccumulation = true;
 };
 
 namespace LumenRadianceCache
@@ -58,6 +60,7 @@ namespace LumenRadianceCache
 		FRadianceCacheInputs RadianceCacheInputs;
 		FRadianceCacheConfiguration Configuration;
 		const FViewInfo& View;
+		int32 ViewIndex;
 		const FScreenProbeParameters* ScreenProbeParameters;
 		FRDGBufferSRVRef BRDFProbabilityDensityFunctionSH;
 		FRDGTextureRef RadianceProbeIndirectionTexture;
@@ -69,6 +72,7 @@ namespace LumenRadianceCache
 			const FRadianceCacheInputs& InRadianceCacheInputs,
 			FRadianceCacheConfiguration InConfiguration,
 			const FViewInfo& InView,
+			int32 InViewIndex,
 			const FScreenProbeParameters* InScreenProbeParameters,
 			FRDGBufferSRVRef InBRDFProbabilityDensityFunctionSH,
 			FMarkUsedRadianceCacheProbes&& InGraphicsMarkUsedRadianceCacheProbes,
@@ -77,6 +81,7 @@ namespace LumenRadianceCache
 			RadianceCacheInputs(InRadianceCacheInputs),
 			Configuration(InConfiguration),
 			View(InView),
+			ViewIndex(InViewIndex),
 			ScreenProbeParameters(InScreenProbeParameters),
 			BRDFProbabilityDensityFunctionSH(InBRDFProbabilityDensityFunctionSH),
 			RadianceProbeIndirectionTexture(InRadianceProbeIndirectionTexture),

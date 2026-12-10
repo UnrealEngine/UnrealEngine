@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 import * as Path from 'path';
 import { BranchState, EdgeState } from './BranchState';
-import * as bent from 'bent'
+import bent = require('bent')
 import * as System from './system';
-import { Change, Perforce, VERBOSE } from './test-perforce';
+import { Change, Perforce, ResolveMode, VERBOSE } from './test-perforce';
 
 // This must be kept in sync with dummyslackserver.ts
 class DummyThread {
-	CL: number
-	target: string
-	timestamp: number
-	messages: string[] // the first message is the original post, the rest are replies
+	CL!: number
+	target!: string
+	timestamp!: number
+	messages!: string[] // the first message is the original post, the rest are replies
 }
 
 const getJson = bent('json')
@@ -38,8 +39,9 @@ export const DEFAULT_BOT_SETTINGS = {
 	excludeAuthors: ['buildmachine']
 }
 
-export async function getRootDataClient(p4: Perforce, ws: string) {
-	const client = new P4Client(p4, 'root', ws, WORKSPACES_ROOT + ws, '//RoboMergeData/Main', 'Main')
+export async function getRootDataClient(p4: Perforce, ws: string,
+		streamPath: string = '//RoboMergeData/Main', streamName: string = 'Main') {
+	const client = new P4Client(p4, 'root', ws, WORKSPACES_ROOT + ws, streamPath, streamName)
 
 	await Promise.all([
 		client.create(P4Util.specForClient(client)),
@@ -58,8 +60,11 @@ process.on('unhandledRejection', async (err) => {
 })
 
 export class P4Client {
+	// serverId pins the workspace to a specific p4d (commit or edge) via the ServerID
+	// field on the client spec. Leave undefined for workspaces on the commit/default.
 	constructor(private p4: Perforce, public user: string, public workspace: string,
-		public root: string, public stream: string, public name: string) {
+		public root: string, public stream: string, public name: string,
+		public serverId?: string) {
 	}
 
 	async create(spec: string) {
@@ -75,8 +80,13 @@ export class P4Client {
 		return this.p4.edit(this.user, this.workspace, Path.join(this.root, file), opts)
 	}
 
-	delete(file: string) {
-		return this.p4.delete(this.user, this.workspace, Path.join(this.root, file))
+	delete(file: string, opts?: string[]) {
+		return this.p4.delete(this.user, this.workspace, Path.join(this.root, file), opts)
+	}
+
+	move(fromFile: string, toFile: string) {
+		return this.p4.move(this.user, this.workspace,
+			Path.join(this.root, fromFile), Path.join(this.root, toFile))
 	}
 
 	// submit default changelist
@@ -93,8 +103,12 @@ export class P4Client {
 		return this.p4.sync(this.user, this.workspace)
 	}
 
-	resolve(cl: number, clobber: boolean) {
-		return this.p4.resolve(this.user, this.workspace, cl, clobber)
+	resolve(mode: ResolveMode, cl?: number) {
+		return this.p4.resolve(this.user, this.workspace, mode, cl)
+	}
+
+	integrate(srcPath: string, dstPath: string, extraFlags?: string[]) {
+		return this.p4.integrate(this.user, this.workspace, srcPath, dstPath, extraFlags)
 	}
 
 	changes(limit: number, pending?: boolean) {
@@ -111,6 +125,19 @@ export class P4Client {
 
 	deleteShelved(cl: number) {
 		return this.p4.deleteShelved(this.user, this.workspace, cl)
+	}
+
+	newChange(description: string) {
+		return this.p4.newChange(this.user, this.workspace, description)
+	}
+
+	// a shelf made on an edge server is promoted, as production edges always do
+	shelve(cl: number) {
+		return this.p4.shelve(this.user, this.workspace, cl, !!this.serverId)
+	}
+
+	revert(cl: number) {
+		return this.p4.revert(this.user, this.workspace, cl)
 	}
 }
 
@@ -136,7 +163,6 @@ type RobomergeBranchOptions = {
 	isDefaultBot: boolean
 	emailOnBlockage: boolean // if present, completely overrides BotConfig
 
-	notify: string[]
 	flowsTo: string[]
 	forceFlowTo: string[]
 	defaultFlow: string[]
@@ -148,28 +174,35 @@ type RobomergeBranchOptions = {
 	// NodeOptionFields
 	disabled: boolean
 	forceAll: boolean
-	visibility: string[] | string
 	blockAssetFlow: string[]
 	blockAssetReconsider: string[]
 	disallowDeadend: boolean
 
+	streamServer: string
 	streamDepot: string
 	streamName: string
 	streamSubpath: string
 	workspace: (string | null)
 
 	additionalSlackChannelForBlockages: string
+	postMessagesToAdditionalChannelOnly: boolean
 	ignoreBranchspecs: boolean
+	enableBackout: boolean
+	ignoreUnknownTargets: boolean
+	branchNamesToIgnore: string[]
 	lastGoodCLPath: string
 
 	initialCL: number
 	forcePause: boolean
 
 	disallowSkip: boolean
+	disallowShelfSubmit: boolean
 	incognitoMode: boolean
 
 	excludeAuthors: string[] // if present, completely overrides BotConfig
 	excludeDescriptions: string[] // if present, completely overrides BotConfig
+
+	slowMergeNoRetrySeconds: number
 }
 
 export type RobomergeBranchSpec = Partial<RobomergeBranchOptions> & {
@@ -187,6 +220,7 @@ type IntegrationWindowPane = {
 type EdgeOptionFields = {
 	lastGoodCLPath: string
 	additionalSlackChannel: string
+	postOnlyToAdditionalChannel: boolean
 	initialCL: number
 	p4MaxRowsOverride: number // use with care and check with p4 admins
 	integrationMethod: string
@@ -194,6 +228,9 @@ type EdgeOptionFields = {
 	disallowSkip: boolean
 	incognitoMode: boolean
 	terminal: boolean // changes go along terminal edges but no further
+	forcePause: boolean
+
+	slowMergeNoRetrySeconds: number
 
 	excludeAuthors: string[]
 	excludeDescriptions: string[]
@@ -209,14 +246,31 @@ type EdgeOptionFields = {
 	// if set, still generate workspace but use this name
 	workspaceNameOverride: string
 
+	branchspec: string
+
 	approval: {
 		description: string
 		channelId: string
 		block: boolean
+		approverFilter?: { name: string, parameters: string[] }
 	}
+
+	changelistFilter: {
+		name: string
+		mode: string
+		parameters: string[]
+	}
+
+	disallowShelfSubmit: boolean
 }
 
 export type EdgeProperties = Partial<EdgeOptionFields> & {
+	from: string
+	to: string
+}
+
+export type BranchSpecDefinition = {
+	name: string
 	from: string
 	to: string
 }
@@ -237,12 +291,21 @@ export async function retryWithBackoff<T extends {}>(desc: string, f: (last: boo
 }
 
 export abstract class FunctionalTest {
+	// Edge server federated to the commit (p4docker). Set once in tests.ts after
+	// p4edge.init(); accessed by p4Client() when a workspace is pinned to the edge.
+	static p4edge?: Perforce
+	static readonly EDGE_SERVER_ID = 'FunctionalTestServer_Edge1'
+
 	readonly testName: string
-	botName: string
-	
+	botName!: string
+
 	constructor(protected p4: Perforce, overrideTestName?: string) {
 		this.testName = overrideTestName || this.constructor.name
 	}
+
+	// Override in tests that want specific streams' user workspaces created on the
+	// edge instead of the commit. Used by createStreamsAndWorkspaces.
+	getEdgePinnedStreams(): string[] { return [] }
 
 	static readonly dfltStreamOpts = {
 		owner: 'root',
@@ -256,7 +319,10 @@ export abstract class FunctionalTest {
 	abstract run(): Promise<any>;
 	abstract getBranches(): RobomergeBranchSpec[];
 	getEdges(): EdgeProperties[] { return [] }
+	getBranchspecs(): BranchSpecDefinition[] { return [] }
 	getMacros(): {[name:string]: string[]} { return {} }
+	// Bot-level branchmap keys merged into this test's bot config (e.g. jiraOnSkip + jira). None by default.
+	getBotSettings(): {[key: string]: any} { return {} }
 	abstract verify(): Promise<any>;
 
 	allowSyntaxErrors() { return false }
@@ -349,9 +415,14 @@ export abstract class FunctionalTest {
 		return this.makeBranchDef(stream, to, true)
 	}
 
-	p4Client(user: string, stream: string, depotName?: string) {
+	p4Client(user: string, stream: string, depotName?: string, serverId?: string) {
 		const ws = [user, this.testName, ...(depotName ? [depotName] : []), stream].join('_')
-		return this.addClient(new P4Client(this.p4, user, ws, WORKSPACES_ROOT + ws, this.getStreamPath(stream, depotName), stream))
+		// Edge-pinned clients must be created against the edge p4d (commit will
+		// reject ServerID-tagged client specs that don't match its own serverID).
+		const p4 = serverId === FunctionalTest.EDGE_SERVER_ID && FunctionalTest.p4edge
+			? FunctionalTest.p4edge
+			: this.p4
+		return this.addClient(new P4Client(p4, user, ws, WORKSPACES_ROOT + ws, this.getStreamPath(stream, depotName), stream, serverId))
 	}
 
 	error(...err: string[]) {
@@ -400,7 +471,7 @@ export abstract class FunctionalTest {
 		try {
 			json = await getJson(url)
 		}
-		catch (err) {
+		catch (err: any) {
 			throw new Error(err.toString() + ': ' + (await err.responseBody))
 		}
 
@@ -507,10 +578,21 @@ export abstract class FunctionalTest {
 			await this.p4.stream(this.streamSpec(stream))
 		}
 
+		const edgeStreams = new Set(this.getEdgePinnedStreams())
+
+		// Edge-pinned clients must reference streams that have already replicated to the edge.
+		// The edge runs `pull -i 1` so it lands quickly, but tests move faster - wait explicitly.
+		if (edgeStreams.size > 0 && FunctionalTest.p4edge) {
+			await Promise.all(streams
+				.filter(s => edgeStreams.has(s.name))
+				.map(s => FunctionalTest.p4edge!.waitForStream(this.getStreamPath(s.name, depotName))))
+		}
+
 		const workspaceCreationPromises: Promise<void>[] = []
 		users.forEach((username) => {
 			for (const stream of streams) {
-				const client = this.p4Client(username, stream.name, depotName)
+				const serverId = edgeStreams.has(stream.name) ? FunctionalTest.EDGE_SERVER_ID : undefined
+				const client = this.p4Client(username, stream.name, depotName, serverId)
 				workspaceCreationPromises.push(client.create(P4Util.specForClient(client)))
 			}
 		})
@@ -566,7 +648,8 @@ export abstract class FunctionalTest {
 			try {
 				statResult = await this.p4.fstat(depotFileStr)
 			}
-			catch([err, _stdout]) {
+			catch (e: any) {
+				const [err] = e as [Error, string]
 				statResult = err.toString()
 			}
 
@@ -632,7 +715,7 @@ export abstract class FunctionalTest {
 				throw new Error(`Verify returned 500 (${verifyResult})`)
 			}
 		}
-		catch (err) {
+		catch (err: any) {
 			this.error(err)
 			throw new Error(`Verifying Stomp with Url "${url}" returned an error.`)
 		}
@@ -657,13 +740,153 @@ export abstract class FunctionalTest {
 		try {
 			response = await post(url) as bent.BentResponse
 		}
-		catch(err) {
+		catch (err: any) {
 			this.error(err)
 			throw new Error(`Performing Stomp with Url "${url}" returned an error.`)
 		}
 		return {
 			statusCode: response.statusCode,
 			body: response
+		}
+	}
+
+	// Approve & Submit: resolve a blocking-approval conflict by committing the change.
+	async performApproveRequest(source: string, target: string, conflictCl: number) {
+		const approveEndpoint = OPERATION_URL_TEMPLATE
+			.replace('<bot>', this.botName)
+			.replace('<node>', this.fullBranchName(source))
+			.replace('<op>', 'approve')
+		const url = `${approveEndpoint}?cl=${conflictCl}&target=${this.fullBranchName(target)}`
+
+		const post = bent('POST', 200, 400, 403, 500)
+		let response: bent.BentResponse
+		try {
+			response = await post(url) as bent.BentResponse
+		}
+		catch (err: any) {
+			this.error(err)
+			throw new Error(`Performing Approve with Url "${url}" returned an error.`)
+		}
+		return {
+			statusCode: response.statusCode,
+			body: response
+		}
+	}
+
+	async verifyAndPerformApprove(source: string, target: string) {
+		const edgeState = await this.getEdgeState(source, target)
+		if (!edgeState.isBlocked()) {
+			throw new Error('edge must be blocked to approve!')
+		}
+		const conflictCl = edgeState.conflict && edgeState.conflict.change
+		if (!conflictCl) {
+			throw new Error('no conflict cl in edge state')
+		}
+
+		this.info(`Approve ${source} -> ${target} @ CL#${conflictCl}`)
+		const result = await this.performApproveRequest(source, target, conflictCl)
+		if (result.statusCode !== 200) {
+			throw new Error(`Approve of CL ${conflictCl} to ${target} returned ${result.statusCode}, expected 200`)
+		}
+		this.verbose('Waiting for RoboMerge to process Approve')
+		await this.waitForRobomergeIdle()
+		return result
+	}
+
+	// submit_shelf through the web op route, as an automated resolver would. Answers once the
+	// shelf is submitted or refused; body is the parsed JSON on success, the message otherwise.
+	async performSubmitShelfRequest(source: string, target: string, cl: number, shelfCl: number, resolvedBy?: string) {
+		const endpoint = OPERATION_URL_TEMPLATE
+			.replace('<bot>', this.botName)
+			.replace('<node>', this.fullBranchName(source))
+			.replace('<op>', 'submit_shelf')
+		let url = `${endpoint}?cl=${cl}&target=${this.fullBranchName(target)}&shelfCl=${shelfCl}`
+		if (resolvedBy) {
+			url += `&resolvedBy=${encodeURIComponent(resolvedBy)}`
+		}
+
+		const post = bent('POST', 200, 400, 403, 500)
+		let statusCode: number
+		let text: string
+		try {
+			const response = await post(url) as bent.BentResponse
+			statusCode = response.statusCode
+			text = await response.text()
+		}
+		catch (err: any) {
+			this.error(err)
+			throw new Error(`Performing submit_shelf with Url "${url}" returned an error.`)
+		}
+		let body: any = text
+		try {
+			body = JSON.parse(text)
+		}
+		catch { /* a refusal is a plain message */ }
+		return { statusCode, body, message: typeof body === 'string' ? body : body.message as string }
+	}
+
+	// submit_shelf_as through the web route: answers once the shelf is submitted or refused
+	async performSubmitShelfAsRequest(shelfCl: number, user: string) {
+		const url = `${ROBOMERGE_DOMAIN}/api/shelf/submit_as?shelfCl=${shelfCl}&user=${encodeURIComponent(user)}`
+
+		const post = bent('POST', 200, 400, 403, 500)
+		let statusCode: number
+		let text: string
+		try {
+			const response = await post(url) as bent.BentResponse
+			statusCode = response.statusCode
+			text = await response.text()
+		}
+		catch (err: any) {
+			this.error(err)
+			throw new Error(`Performing submit_shelf_as with Url "${url}" returned an error.`)
+		}
+		let body: any = text
+		try {
+			body = JSON.parse(text)
+		}
+		catch { /* a refusal is a plain message */ }
+		return { statusCode, message: typeof body === 'string' ? body : body.message as string,
+			submittedCl: typeof body === 'string' ? undefined : body.data && body.data.submittedCl as number | undefined }
+	}
+
+	// CLs the track-changes page finds by walking forward from `cl`, as strings
+	async trackChangeCLs(cl: number): Promise<string[]> {
+		const get = bent('GET', 'json', 200, 400, 500, 503)
+		const result = await get(`${ROBOMERGE_DOMAIN}/trackchange?cl=${cl}`) as any
+		if (!result?.data?.changes) {
+			throw new Error(`trackchange for CL ${cl} returned no changes: ${JSON.stringify(result)}`)
+		}
+		return Object.keys(result.data.changes)
+	}
+
+	async verifyBackoutRequest(cl: number, serverId?: string) {
+		let url = `${ROBOMERGE_DOMAIN}/api/backout/verify?cl=${cl}`
+		if (serverId) {
+			url += `&serverId=${encodeURIComponent(serverId)}`
+		}
+		const get = bent('GET', 'json', 200, 400, 500)
+		return await get(url) as any
+	}
+
+	// acknowledge: comma-separated non-blocking warning kinds, as a non-interactive caller
+	// must send (the confirmation page sends what it displayed).
+	async performBackoutRequest(cl: number, serverId?: string, acknowledge?: string) {
+		let url = `${ROBOMERGE_DOMAIN}/api/backout/execute?cl=${cl}`
+		if (serverId) {
+			url += `&serverId=${encodeURIComponent(serverId)}`
+		}
+		if (acknowledge) {
+			url += `&acknowledge=${encodeURIComponent(acknowledge)}`
+		}
+		const post = bent('POST', 200, 400, 500)
+		try {
+			const response = await post(url) as bent.BentResponse
+			return { statusCode: response.statusCode, body: response }
+		}
+		catch (err: any) {
+			this.error(err)
+			throw new Error(`Performing Backout with Url "${url}" returned an error.`)
 		}
 	}
 
@@ -688,7 +911,7 @@ export abstract class FunctionalTest {
 			const post = bent('POST', 'json', 200, 400)
 			verifyResult = await post(url)
 		}
-		catch (err) {
+		catch (err: any) {
 			this.error(err)
 			throw new Error(`Verifying Unlock with Url "${url}" returned an error.`)
 		}
@@ -712,7 +935,7 @@ export abstract class FunctionalTest {
 		try {
 			response = await post(url) as bent.BentResponse
 		}
-		catch(err) {
+		catch (err: any) {
 			this.error(err)
 			throw new Error(`Performing Unlock with Url "${url}" returned an error.`)
 		}
@@ -741,15 +964,55 @@ export abstract class FunctionalTest {
 		try {
 			await bent('POST', 'string', 200)(url)
 		}
-		catch (err) {
+		catch (err: any) {
 			throw 'Reconsider error: ' + (await err.responseBody)
 		}
+	}
+
+	async pauseEdge(source: string, target: string, message: string) {
+		await this.edgeOp(source, target, 'pause', `?msg=${encodeURIComponent(message)}`)
+	}
+
+	async unpauseEdge(source: string, target: string) {
+		await this.edgeOp(source, target, 'unpause')
+	}
+
+	protected async edgeOp(source: string, target: string, op: string, query: string = '') {
+		const url = EDGE_OPERATION_URL_TEMPLATE
+			.replace('<bot>', this.botName)
+			.replace('<node>', this.fullBranchName(source))
+			.replace('<edge>', this.fullBranchName(target))
+			.replace('<op>', op) + query
+
+		try {
+			await bent('POST', 'string', 200)(url)
+		}
+		catch (err: any) {
+			throw new Error(`${op} error: ` + (await err.responseBody))
+		}
+	}
+
+	// Everything in a conflict's Slack thread: first the original post, then the replies
+	async getSlackThreadMessages(cl: number, target: string, optChannel?: string): Promise<string[]> {
+		const targetName = this.fullBranchName(target).toUpperCase()
+		const json = await getJson(DUMMY_SLACK_DOMAIN + '/posted/' + (optChannel || this.botName.toLowerCase()))
+		const perTargetThreads = json as unknown as [string, DummyThread[]][]
+		for (const [threadTarget, dummyThreads] of perTargetThreads) {
+			if (threadTarget === targetName) {
+				const thread = dummyThreads.find(dt => dt.CL == cl)
+				if (thread) {
+					return thread.messages
+				}
+			}
+		}
+		return []
 	}
 
 	wasMessagePostedToSlack(channel: string, cl: number, target: string) {
 		const targetName = this.fullBranchName(target).toUpperCase()
 		return getJson(DUMMY_SLACK_DOMAIN + '/posted/' + channel)
-			.then((perTargetThreads: [string, DummyThread[]][]) => {
+			.then(json => {
+				const perTargetThreads = json as unknown as [string, DummyThread[]][]
 				for (const [target, dummyThreads] of perTargetThreads) {
 					if (target === targetName) {
 						return dummyThreads.filter(dt => dt.CL == cl).length == 1
@@ -777,10 +1040,12 @@ export abstract class FunctionalTest {
 		const channelMessage = optChannel ? `to '${optChannel}' ` : ''
 		this.info(`Ensuring conflict message sent ${channelMessage}for ${edgeDisplayName}`)
 
-		const [messageSent, conflictCl] = await this.wasConflictMessagePostedToSlack(sourceStream, targetStream, optChannel)
-		if (!messageSent) {
-			throw new Error(`no message sent ${channelMessage}for CL#${conflictCl} (${edgeDisplayName})`)
-		}
+		// The conflict lands in edge state before RoboMerge finishes posting the
+		// Slack notification, so poll for the message instead of checking once.
+		await retryWithBackoff(`no message sent ${channelMessage}for ${edgeDisplayName}`, async () => {
+			const [messageSent] = await this.wasConflictMessagePostedToSlack(sourceStream, targetStream, optChannel)
+			return messageSent || null
+		})
 	}
 
 	async ensureNoConflictMessagePostedToSlack(sourceStream: string, targetStream: string, optChannel?: string) {
@@ -880,7 +1145,7 @@ export abstract class FunctionalTest {
 		return { verify: verifyResult, stomp: stompResult }
 	}
 
-	async createShelf(source: string, target: string) {
+	async createShelf(source: string, target: string, skipAfterShelf?: boolean) {
 		const edgeState = await this.getEdgeState(source, target)
 		if (!edgeState.isBlocked()) {
 			this.error('Failed to create shelf')
@@ -899,8 +1164,9 @@ export abstract class FunctionalTest {
 			.replace('<bot>', this.botName)
 			.replace('<node>', sourceBranchName)
 			.replace('<op>', 'create_shelf')
+		const skipParam = skipAfterShelf ? '&skipAfterShelf=true' : ''
 		const response = await bent('POST', 'string')
-			(`${endpoint}?cl=${conflictCl}&target=${targetBranchName}&workspace=${targetClient.workspace}`)
+			(`${endpoint}?cl=${conflictCl}&target=${targetBranchName}&workspace=${targetClient.workspace}${skipParam}`)
 
 		if (response !== 'ok') {
 			throw new Error('unexpected response from create_shelf: ' + response)
@@ -917,11 +1183,51 @@ export abstract class FunctionalTest {
 		return changes[0].change
 	}
 
+	// Skip the current blockage on source -> target via the set_last_cl edge op, exactly as
+	// the skip web UI does. reasonCode drives Jira-on-skip status ('willredo' leaves the ticket
+	// open, 'notrelevant' -> Won't Fix). Returns the skipped (conflict) CL for matching the Jira.
+	async skip(source: string, target: string, reasonCode: 'willredo' | 'notrelevant'): Promise<number> {
+		const edgeState = await this.getEdgeState(source, target)
+		if (!edgeState.isBlocked()) {
+			throw new Error('edge must be blocked to skip!')
+		}
+		const conflictCl = edgeState.conflict && edgeState.conflict.change
+		if (!conflictCl) {
+			throw new Error('no conflict cl in edge state')
+		}
+
+		const reasonText = reasonCode === 'notrelevant'
+			? 'Work is not relevant to other branches'
+			: 'User will redo work in the merge target'
+
+		this.info(`Skip ${source} -> ${target} @${conflictCl} (${reasonCode})`)
+
+		const endpoint = EDGE_OPERATION_URL_TEMPLATE
+			.replace('<bot>', this.botName)
+			.replace('<node>', this.fullBranchName(source))
+			.replace('<edge>', this.fullBranchName(target))
+			.replace('<op>', 'set_last_cl')
+		const query = `?cl=${conflictCl}&reason=${encodeURIComponent(reasonText)}` +
+			`&skipReasonCode=${reasonCode}&isSkip=true&unblock=true`
+
+		await bent('POST', 'string', 200)(endpoint + query)
+		await this.waitForRobomergeIdle()
+		return conflictCl
+	}
+
 	storeNodesAndEdges() {
+		const disabledBranches = new Set<string>()
 		for (const spec of this.getBranches()) {
+			if (spec.disabled) {
+				disabledBranches.add(spec.name)
+			}
+		}
+		for (const spec of this.getBranches()) {
+			if (spec.disabled) continue
 			this.nodes.push(spec.name)
 			if (spec.flowsTo) {
 				for (const target of spec.flowsTo) {
+					if (disabledBranches.has(target)) continue
 					this.edges.push([spec.name, target])
 				}
 			}
@@ -931,8 +1237,11 @@ export abstract class FunctionalTest {
 	async isRobomergeIdle(dump?: boolean): Promise<Map<string, number> | boolean | null>{
 
 		const latestP4CLs = new Map<string, Promise<number>>()
+		const clientByNode = new Map<string, P4Client>()
 		for (const client of this.clients.get('testuser1')!.values()) {
-			latestP4CLs.set(this.fullBranchName(client.name), client.changes(1).then(changes => {
+			const node = this.fullBranchName(client.name)
+			clientByNode.set(node, client)
+			latestP4CLs.set(node, client.changes(1).then(changes => {
 				if (!changes[0]) {
 					throw new Error('No changes! ' + client.stream)
 				}
@@ -947,7 +1256,7 @@ export abstract class FunctionalTest {
 			try {
 				json = await FunctionalTest.getBranchState(this.botName, node)
 			}
-			catch (err) {
+			catch (err: any) {
 				branchStateErrors.push(err.toString())
 				return
 			}
@@ -967,8 +1276,24 @@ export abstract class FunctionalTest {
 			throw new Error('Branch state errors:\n' + branchStateErrors.join('\n'))
 		}
 
+		const filteredP4CLs = new Map<string, Promise<number>>()
+		for (const [node, branchState] of unblockedBranchStates) {
+			const rootPath = branchState.getRootPath()
+			const client = clientByNode.get(node)
+			if (rootPath && client && rootPath !== client.stream + '/...') {
+				const pathStem = rootPath.endsWith('/...') ? rootPath.slice(0, -4) : rootPath
+				filteredP4CLs.set(node, this.p4.changes(client.workspace, pathStem, 1).then(changes => {
+					return changes[0] ? changes[0].change : 0
+				}))
+			}
+		}
+
 		for (const [node, bs] of unblockedBranchStates) {
 			const branchState = await bs
+
+			if (branchState.isPaused()) {
+				continue
+			}
 
 			const status = branchState.getStatusMessage()
 			if (status) {
@@ -978,7 +1303,7 @@ export abstract class FunctionalTest {
 				return false
 			}
 
-			const p4CL = await latestP4CLs.get(node)!
+			const p4CL = await (filteredP4CLs.get(node) ?? latestP4CLs.get(node)!)
 			const rmCL = branchState.getLastCL()
 
 			const queue = branchState.getQueue()
@@ -989,7 +1314,6 @@ export abstract class FunctionalTest {
 				return false
 			}
 
-			// not checking if node is paused, because we don't pause nodes in the tests
 			if (rmCL < p4CL) {
 				if (dump) {
 					this.verbose(`RoboMerge is not idle: ${node} last CL ${rmCL} < ${p4CL}`)
@@ -1005,8 +1329,8 @@ export abstract class FunctionalTest {
 			}
 
 			const edgeState = branchState.getEdgeState(target)
-			if (!edgeState.isBlocked()) {
-				const p4CL = await latestP4CLs.get(source)!
+			if (!edgeState.isBlocked() && !edgeState.isPaused()) {
+				const p4CL = await (filteredP4CLs.get(source) ?? latestP4CLs.get(source)!)
 				const rmCL = edgeState.getLastCL()
 				if (rmCL < p4CL) {
 					const gateClosed = edgeState.getGateClosedMessage()
@@ -1076,19 +1400,23 @@ export class P4Util {
 		return items.map(([k, v]) => `${k}: ${v}\n`).join('\n')
 	}
 
-	static clientSpec(workspace: string, user: string, path: string, stream: string) {
-		return this.specFormat(
+	static clientSpec(workspace: string, user: string, path: string, stream: string, serverId?: string) {
+		const fields: [string, string][] = [
 			...this.clientDefaults(),
 			['Client', workspace],
 			['Owner', user],
 			['Root', path],
 			['Stream', stream],
 			['View', `\n\t${stream}/... //${workspace}/...`]
-		)
+		]
+		if (serverId) {
+			fields.push(['ServerID', serverId])
+		}
+		return this.specFormat(...fields)
 	}
 
 	static specForClient(client: P4Client) {
-		return this.clientSpec(client.workspace, client.user, client.root, client.stream)
+		return this.clientSpec(client.workspace, client.user, client.root, client.stream, client.serverId)
 	}
 
 	static async submit(client: P4Client, description: string) {
@@ -1133,6 +1461,15 @@ export class P4Util {
 			commitMessage += '\n#robomerge ' + robomergeCommand
 		}
 		return client.delete(name)
+			.then(() => this.submit(client, commitMessage))
+	}
+
+	// Open `oldName` for edit, then p4 move to `newName`, then submit. Produces a CL with
+	// both move/delete and move/add records — needed to exercise transfer()'s move branch.
+	static moveFileAndSubmit(client: P4Client, oldName: string, newName: string, submitMessage?: string) {
+		const commitMessage = submitMessage || `Move '${oldName}' to '${newName}'`
+		return client.edit(oldName)
+			.then(() => client.move(oldName, newName))
 			.then(() => this.submit(client, commitMessage))
 	}
 	

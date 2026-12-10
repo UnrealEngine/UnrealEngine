@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Subsystems/EditorAssetSubsystem.h"
 
@@ -19,6 +20,7 @@
 #include "PackageTools.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/MetaData.h"
+#include "UObject/ObjectRedirector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAssetSubsystem)
 
@@ -744,6 +746,80 @@ bool UEditorAssetSubsystem::ConsolidateAssets(UObject* AssetToConsolidateTo, con
 	}
 
 	return true;
+}
+
+TArray<FString> UEditorAssetSubsystem::FixupRedirectors(const TArray<FString>& RedirectorPaths, bool bDeleteRedirectors)
+{
+	// Runs unattended so the engine's redirector-fixup report modal is suppressed; a scripted caller
+	// has no UI to service it.
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	// Guard first, like the other entry points in this subsystem: the fixup loads packages and saves
+	// referencers, which must not happen outside the editor or during PIE. Echo the inputs back as
+	// unfixed rather than returning empty: nothing was fixed up, and an empty result would be
+	// indistinguishable from success and let a caller delete still-referenced redirectors.
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE() || !UE::EditorAssetUtils::EnsureAssetsLoaded())
+	{
+		return RedirectorPaths;
+	}
+
+	// Load each path. Load generically with LOAD_NoRedirects (a normal load would follow a redirector to
+	// its target) so a genuine load failure can be told apart from a path that is simply not a redirector.
+	// A path that cannot be resolved or loaded is reported as not fixed up rather than silently dropped,
+	// or a still-referenced redirector could be deleted with its referencers left dangling.
+	//
+	// Capture each redirector's path string now, while it is freshly loaded and alive. The fixup below
+	// loads and unloads packages (which can trigger garbage collection) and deletes the fixed-up
+	// redirectors, so afterwards the pointers are used only as map keys (identity), never dereferenced.
+	TArray<UObjectRedirector*> Redirectors;
+	TMap<UObjectRedirector*, FString> PathByRedirector;
+	TArray<FString> Unfixed;
+	for (const FString& Path : RedirectorPaths)
+	{
+		FString FailureReason;
+		const FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(Path, FailureReason);
+		if (ObjectPath.IsEmpty())
+		{
+			UE_LOGF(LogEditorAssetSubsystem, Warning, "FixupRedirectors: '%ls' could not be resolved to an asset and is reported as not fixed up. %ls", *Path, *FailureReason);
+			Unfixed.Add(Path);
+			continue;
+		}
+		UObject* Object = LoadObject<UObject>(nullptr, *ObjectPath, nullptr, LOAD_NoRedirects);
+		if (!Object)
+		{
+			UE_LOGF(LogEditorAssetSubsystem, Warning, "FixupRedirectors: '%ls' could not be loaded and is reported as not fixed up.", *Path);
+			Unfixed.Add(ObjectPath);
+		}
+		else if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))
+		{
+			if (!PathByRedirector.Contains(Redirector))
+			{
+				Redirectors.Add(Redirector);
+				PathByRedirector.Add(Redirector, FSoftObjectPath(Redirector).ToString());
+			}
+		}
+		// A path that loads but is not a redirector has nothing to fix up.
+	}
+
+	if (!Redirectors.IsEmpty())
+	{
+		// FixupReferencersForScript runs without any interactive UI and authoritatively reports the
+		// redirectors it could not fully fix up. An unset result means it could not run at all (e.g.
+		// source control was unavailable) and none of the inputs were fixed up.
+		const TOptional<TArray<UObjectRedirector*>> FixupResult = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"))
+			.Get().FixupReferencersForScript(Redirectors, bDeleteRedirectors);
+		const TArray<UObjectRedirector*>& Failed = FixupResult.IsSet() ? FixupResult.GetValue() : Redirectors;
+		Unfixed.Reserve(Unfixed.Num() + Failed.Num());
+		for (UObjectRedirector* Redirector : Failed)
+		{
+			if (const FString* CapturedPath = PathByRedirector.Find(Redirector))
+			{
+				Unfixed.Add(*CapturedPath);
+			}
+		}
+	}
+
+	return Unfixed;
 }
 
 // Delete operations

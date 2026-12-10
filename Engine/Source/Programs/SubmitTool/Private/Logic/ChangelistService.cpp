@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChangelistService.h"
 
+#include "Logic/Services/Interfaces/IDialogService.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Configuration/Configuration.h"
@@ -12,7 +14,7 @@
 #include "Models/SubmitToolUserPrefs.h"
 #include "HAL/FileManagerGeneric.h"
 #include "CommandLine/CmdLineParameters.h"
-#include "SubmitToolUtils.h"
+#include "Utils/SubmitToolUtils.h"
 #include "SubmitToolCoreUtils.h"
 
 FChangelistService::FChangelistService(
@@ -64,9 +66,11 @@ void FChangelistService::FetchChangelistDataAsync()
 	// Wait for any already running tasks
 	WaitForChangelistData();
 
+	FSCCommandConfig AdditionalConfig;
+	AdditionalConfig.bCanCancel = false;
 	// First, launch two "opened" and "describe" commands in parallel
-	OpenedTask = SourceControlService->RunCommand(TEXT("opened"), { });
-	DescribeTask = SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID });
+	OpenedTask = SourceControlService->RunCommand(TEXT("opened"), { }, AdditionalConfig);
+	DescribeTask = SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID }, AdditionalConfig);
 
 	// Then, wait for both before running an additional "where" command which
 	// is required to build a complete representation of the changelist state.
@@ -74,7 +78,7 @@ void FChangelistService::FetchChangelistDataAsync()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::ParseChangelistTask);
 
-		check(OpenedTask.IsCompleted())
+		check(OpenedTask.IsCompleted());
 		check(DescribeTask.IsCompleted());
 
 		TSharedRef<FSCCommand> OpenedCmd = OpenedTask.GetResult();
@@ -141,10 +145,6 @@ void FChangelistService::RevertUnchangedFiles(TFunction<void(const FSCCommand&)>
 			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::RevertUnchangedFiles_Callback);
 			if (Cmd.bSuccess)
 			{
-				for (const FSCCRecord& Record : Cmd.Values)
-				{
-				}
-				
 				UE_LOGF(LogSubmitToolP4, Log, "CL %ls Revert unchanged operation succeeded", *GetCLID());
 			}
 			else
@@ -485,7 +485,7 @@ void FChangelistService::ReplaceShelvedFiles(TFunction<void(const FSCCommand&)> 
 				UE_LOGF(LogSubmitToolP4, Log, "CL %ls replace shelf operation succeeded", *GetCLID());
 				Changelist.ShelvedFiles = ParseShelvedFilesFromP4(Cmd);
 
-				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+				TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
 
 				if (CacheService.IsValid())
 				{
@@ -527,7 +527,7 @@ void FChangelistService::CreateShelvedFiles(TFunction<void(const FSCCommand&)> O
 				UE_LOGF(LogSubmitToolP4, Log, "CL %ls create shelf operation succeeded", *GetCLID());
 				Changelist.ShelvedFiles = ParseShelvedFilesFromP4(Cmd);
 
-				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+				TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
 				if (CacheService.IsValid())
 				{
 					CacheService->SetLastShelfKnownUpToDate(GetCLID(), FDateTime::UtcNow());
@@ -567,7 +567,7 @@ void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<v
 
 			if (Cmd.bSuccess)
 			{
-				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+				TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
 
 				if (CacheService.IsValid())
 				{
@@ -738,6 +738,10 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 		}
 	}
 
+	// Keep shelved files sorted by depot path to match the invariant established in FChangelistData::Parse,
+	// so callers (e.g. the shelf-vs-local compare in FModelInterface) can rely on a consistent order.
+	Algo::StableSortBy(NewShelvedFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+
 	return NewShelvedFiles;
 }
 
@@ -847,7 +851,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 	}
 	
 	// If submit tool has ever known the shelf state for this CL, use that datetime and check if we know that local files have not changed since
-	TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+	TSharedPtr<ICacheDataService> CacheService = ServiceProvider.Pin()->GetService<ICacheDataService>();
 	if (CacheService)
 	{
 		FDateTime LastShelf = CacheService->GetLastKnownShelfUpToDate(GetCLID());
@@ -895,6 +899,9 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 		}
 		DiffArgs.Insert(TEXT("-ds"), 0);
 		DiffArgs.Insert(TEXT("-Od"), 0);
+
+		FSCCommandConfig AdditionalConfig;
+		AdditionalConfig.bSilentErrors = true;
 		SourceControlService->RunCommand(TEXT("diff"), MoveTemp(DiffArgs), FOnSCCCommandComplete::CreateLambda(
 			[OnComplete, this](const FSCCommand& Cmd)
 			{
@@ -913,12 +920,12 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 						{
 							const FString Base = TEXT("clientFile");
 							size_t i = 0;
-							FString PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+							FString PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
 							while (Record.Contains(PathsKey))
 							{
 								FilesWithChanges.Add(Record[PathsKey]);
 								++i;
-								PathsKey = FString::Printf(TEXT("%s%d"), *Base, i);
+								PathsKey = FString::Printf(TEXT("%s%zu"), *Base, i);
 							}
 						}
 					}
@@ -928,7 +935,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 				// If we've checked that there are no diffs, register it to avoid future diffs
 				if (bIsShelfReady)
 				{
-					ServiceProvider->GetService<ICacheDataService>()->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
+					ServiceProvider.Pin()->GetService<ICacheDataService>()->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
 				}
 
 				if (OnComplete)
@@ -936,7 +943,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 					OnComplete(bIsShelfReady, FilesWithChanges);
 				}
 				bDiffTaskRunning = false;
-			}), true);
+			}), AdditionalConfig);
 	}
 }
 
@@ -965,8 +972,8 @@ void FChangelistService::EnsureShelfIsCurrent()
 						TextDescription = FText::FromString(FString::Printf(TEXT("The following files are not up to date in the shelf. They need to be re-shelved:\n\n%s"), *FString::Join(InFilesOutOfDate, TEXT("\n"))));
 					}
 
-					DialogResult = FDialogFactory::ShowDialog(
-						TextTitle, 
+					DialogResult = ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(
+						TextTitle,
 						TextDescription,
 						TArray<FString>{ TEXT("Re-shelve files"), TEXT("I will reshelve in P4V")},
 						FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoStompShelf, FText::FromString(TEXT("Always stomp a shelf when it doesn't match local state, don't ask again"))));
@@ -993,16 +1000,16 @@ void FChangelistService::EnsureShelfIsCurrent()
 	else
 	{
 		EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
-		if (!FSubmitToolUserPrefs::Get()->bAutoCreateShelf)
+		if (!FSubmitToolUserPrefs::Get()->bAutoShelfCreate)
 		{
 			const FText TextTitle = FText::FromString(TEXT("Create Shelf"));
 			const FText TextDescription = FText::FromString(TEXT("Submit tool needs a shelf. Do you want to create your shelf?"));
 		
-			DialogResult = FDialogFactory::ShowDialog(
-				TextTitle, 
-				TextDescription, 
-				TArray<FString>{ TEXT("Create shelf"), TEXT("Cancel")}, 
-				FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoCreateShelf, FText::FromString(TEXT("Always create a shelf when it's empty, don't ask again"))));
+			DialogResult = ServiceProvider.Pin()->GetService<IDialogService>()->ShowDialog(
+				TextTitle,
+				TextDescription,
+				TArray<FString>{ TEXT("Create shelf"), TEXT("Cancel")},
+				FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoShelfCreate, FText::FromString(TEXT("Always create a shelf when it's empty, don't ask again"))));
 		}
 
 		if (DialogResult == EDialogFactoryResult::Confirm)

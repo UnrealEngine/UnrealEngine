@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Collections.Generic;
 
@@ -22,7 +23,9 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Niagara",
 					"NiagaraCore",
+					"AsyncFunctionResult",
 					"ToolsetRegistry",
+					"ToolsetRegistryEditor",
 					"NiagaraBlueprintNodes",
 					"Kismet",
 					"BlueprintGraph",
@@ -39,6 +42,7 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new[]
 					{
+						"AsyncFunctionResultEditor",
 						"UnrealEd",
 						"StructUtilsEditor",
 					}

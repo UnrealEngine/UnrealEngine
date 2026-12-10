@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	PhysicsReplicationQuantization.h
@@ -11,6 +12,7 @@
 #include "CoreMinimal.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Engine/ReplicatedState.h"
+#include "PhysicsReplicationInterface.h"
 
 class AActor;
 class FPhysScene_Chaos;
@@ -140,6 +142,9 @@ private:
 
 namespace UE::PhysicsReplicationQuantization
 {
+	/** Whether physics replication quantization is enabled (np2.Quantization.Enabled CVar) */
+	ENGINE_API bool IsEnabled();
+
 	/** Component lifecycle helper called from primitive component physics state create
 	 *  and destroy paths. Self must be the actor's root primitive component */
 	ENGINE_API void NotifyComponentPhysicsState(UPrimitiveComponent* Self, bool bRegister);
@@ -200,6 +205,12 @@ class FPhysicsReplicationQuantizationAsync : public Chaos::TSimCallbackObject<FQ
 	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 public:
+	// Run callbacks late but before FPhysicsReplicationCacheAsync
+	FPhysicsReplicationQuantizationAsync()
+	{
+		ExecutionOrder = static_cast<int16>(EPhysicsReplicationCallbackOrder::PhysicsReplicationQuantization);
+	}
+
 	enum class EVerificationState : uint8
 	{
 		Unverified, // Have not yet observed a target for this axis class

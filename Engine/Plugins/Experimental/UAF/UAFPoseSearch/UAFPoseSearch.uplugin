@@ -40,6 +40,10 @@
 		{
 			"Name": "UAFAnimNode",
 			"Enabled": true
+		},
+		{
+			"Name": "UAFMirroring",
+			"Enabled": true
 		}
 	],
 	"Modules" :
@@ -52,6 +56,11 @@
 		{
 			"Name" : "UAFPoseSearchUncookedOnly",
 			"Type" : "UncookedOnly",
+			"LoadingPhase" : "Default"
+		},
+		{
+			"Name" : "UAFPoseSearchEditor",
+			"Type" : "Editor",
 			"LoadingPhase" : "Default"
 		},
 	]

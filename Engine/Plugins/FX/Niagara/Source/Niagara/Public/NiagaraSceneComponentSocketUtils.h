@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -43,7 +44,7 @@ public:
 	}
 
 	// Enable resolving via a source object
-	void SetAllowSource(TLazyObjectPtr<UObject> InSourceActor, UObject* InSourceAsset)
+	void SetAllowSource(UObject* InSourceActor, UObject* InSourceAsset)
 	{
 		SourceActor = InSourceActor;
 		SourceAsset = InSourceAsset;
@@ -310,7 +311,7 @@ protected:
 	TWeakObjectPtr<UClass>						WeakAttachComponentClass;
 	FName										AttachComponentTag;
 
-	TLazyObjectPtr<UObject>						SourceActor;
+	TWeakObjectPtr<UObject>						SourceActor;
 	TWeakObjectPtr<UObject>						SourceAsset;
 
 #if WITH_EDITOR

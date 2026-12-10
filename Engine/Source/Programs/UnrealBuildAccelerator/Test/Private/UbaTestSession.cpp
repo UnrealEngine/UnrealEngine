@@ -1,15 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaConfig.h"
 #include "UbaEnvironment.h"
+#include "UbaEvent.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
+#include "UbaObjectFile.h"
 #include "UbaProcess.h"
+#include "UbaScheduler.h"
 #include "UbaSessionServer.h"
 #include "UbaSessionClient.h"
 #include "UbaStorageServer.h"
 #include "UbaStorageClient.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaTest.h"
+#include "UbaTestObjectFile.h"
 
 UBA_DEFINE_TEST_GROUP(Session, 150)
 
@@ -24,7 +30,7 @@ namespace uba
 		return 10'000;
 	}
 
-	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& config, const TestSessionFunction& testFunc, uintptr_t extraData = 0, bool enableDetour = true)
+	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& config, const TestSessionFunction& testFunc, uintptr_t extraData, bool enableDetour)
 	{
 		LogWriter& logWriter = logger.m_writer;
 
@@ -171,7 +177,7 @@ namespace uba
 	}
 
 	using TestClientSessionFunction = Function<bool(LoggerWithWriter& logger, SessionClient& sessionClient)>;
-	bool SetupClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, NetworkServer& server, u16 port, const TestClientSessionFunction& testFunc)
+	bool SetupClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, NetworkServer& server, u16 port, const TestClientSessionFunction& testFunc, const Function<void(const ProcessHandle&)>& clientProcessFinished = {})
 	{
 		Config serverConfig;
 
@@ -218,6 +224,7 @@ namespace uba
 		SessionClientCreateInfo sessionClientInfo(storageClient, client, logWriter);
 		sessionClientInfo.rootDir = rootDir.data;
 		sessionClientInfo.useUniqueId = false;
+		sessionClientInfo.processFinished = clientProcessFinished;
 		//sessionClientInfo.allowKeepFilesInMemory = false;
 
 		#if UBA_DEBUG_LOG_ENABLED
@@ -235,18 +242,18 @@ namespace uba
 	}
 
 	using TestServerClientSessionFunction = Function<bool(LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)>;
-	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const Config& serverConfig, const TestServerClientSessionFunction& testFunc)
+	bool SetupServerClientSession(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool deleteAll, bool serverShouldListen, const Config& serverConfig, const TestServerClientSessionFunction& testFunc, const Function<void(const ProcessHandle&)>& clientProcessFinished = {})
 	{
 		return SetupServerSession(logger, testRootDir, deleteAll, serverShouldListen, serverConfig, [&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
 			{
 				return SetupClientSession(logger, testRootDir, deleteAll, serverShouldListen, sessionServer.GetServer(), 1356, [&](LoggerWithWriter& logger, SessionClient& sessionClient)
 					{
 						return testFunc(logger, workingDir, sessionServer, sessionClient);
-					});
+					}, clientProcessFinished);
 			});
 	}
 
-	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& serverConfig, const TestSessionFunction& testFunc, uintptr_t extraData = 0, bool deleteAll = true, bool serverShouldListen = true)
+	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const Config& serverConfig, const TestSessionFunction& testFunc, uintptr_t extraData, bool deleteAll, bool serverShouldListen)
 	{
 		return SetupServerClientSession(logger, testRootDir, deleteAll, serverShouldListen, serverConfig,
 			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
@@ -441,6 +448,70 @@ namespace uba
 		return RunRemote(logger, testRootDir, RunTestAppTests);
 	}
 
+#if PLATFORM_WINDOWS
+	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsPathNames)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(workingDir), TCV("module.obj"), TCV("input")));
+		StringBuffer<> sdk(workingDir);
+		sdk.Append(TCV("sdk-23"));
+		CHECK_TRUE(CreateDirectoryW(sdk.data));
+		CHECK_TRUE(CreateTestFile(logger, sdk, TCV("module.obj"), TCV("input")));
+		StringBuffer<> localRoot(workingDir);
+		localRoot.Resize(localRoot.count - 1);
+		StackBinaryWriter<4096> roots;
+		roots.WriteByte(0);
+		roots.WriteString(TC("Z:/UEVFS/Lyra"));
+		roots.WriteString(localRoot);
+		roots.WriteByte(0);
+		roots.WriteString(TC("Z:/UEVFS/Clang"));
+		roots.WriteString(sdk);
+		RootsHandle rootsHandle = session.RegisterRoots(roots.GetData(), roots.GetPosition());
+		CHECK_TRUE(rootsHandle);
+		return RunTestApp(logger, workingDir, [&](ProcessStartInfo& info)
+			{
+				info.rootsHandle = rootsHandle;
+				return runProcess(info);
+			}, TC("-vfsPathNames"));
+	}
+
+	static bool RunTestAppWithVfs(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, const tchar* localRoot, const tchar* arguments)
+	{
+		StackBinaryWriter<4096> roots;
+		roots.WriteByte(0);
+		roots.WriteString(TC("Z:/UEVFS/Lyra"));
+		roots.WriteString(localRoot);
+		RootsHandle rootsHandle = session.RegisterRoots(roots.GetData(), roots.GetPosition());
+		CHECK_TRUE(rootsHandle);
+		return RunTestApp(logger, workingDir, [&](ProcessStartInfo& info)
+			{
+				info.rootsHandle = rootsHandle;
+				return runProcess(info);
+			}, arguments);
+	}
+
+	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsLocalDriveRoot)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		return RunTestAppWithVfs(logger, session, workingDir, runProcess, TC("Q:\\UbaVfsDriveRoot"), TC("isdir=Q:\\"));
+	}
+
+	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsLongNames)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		StringBuffer<> localRoot(workingDir);
+		localRoot.Resize(localRoot.count - 1);
+		return RunTestAppWithVfs(logger, session, workingDir, runProcess, localRoot.data, TC("longnames=1100"));
+	}
+
+	// Shell delete of a vfs path must not end up in explorer's recycle bin validation of the non existing vfs drive (modal dialog)
+	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsShellDelete)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		StringBuffer<> localRoot(workingDir);
+		localRoot.Resize(localRoot.count - 1);
+		return RunTestAppWithVfs(logger, session, workingDir, runProcess, localRoot.data,
+			TC("mkdir=Z:\\UEVFS\\Lyra\\sd write=Z:\\UEVFS\\Lyra\\sd\\f.txt,x mkdir=Z:\\UEVFS\\Lyra\\sd\\sub write=Z:\\UEVFS\\Lyra\\sd\\sub\\g.txt,y ")
+			TC("shelldelete=Z:\\UEVFS\\Lyra\\sd notexists=Z:\\UEVFS\\Lyra\\sd"));
+	}
+#endif
+
 	bool RunSnapshotTestAppTests(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
 	{
 		CHECK_TRUE(SetupForTestApp(logger, workingDir));
@@ -515,6 +586,257 @@ namespace uba
 			});
 	}
 
+	bool RunCompressedIntermediateFileRead(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+	{
+		Vector<u8> content(300 * 1024 + 123); // Not a page multiple
+		for (u64 i = 0, e = content.size(); i != e; ++i)
+			content[i] = u8('A' + ((i / 13) % 26));
+
+		StringBuffer<MaxPath> refFile;
+		refFile.Append(workingDir).Append(TCV("Reference.bin"));
+		{
+			FileAccessor fa(logger, refFile.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(content.data(), content.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		StringBuffer<MaxPath> plainObj;
+		plainObj.Append(workingDir).Append(TCV("Plain.o"));
+		{
+			FileAccessor fa(logger, plainObj.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(content.data(), content.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		StringBuffer<MaxPath> compressedObj;
+		compressedObj.Append(workingDir).Append(TCV("Compressed.o"));
+		{
+			CasKeyHasher hasher;
+			hasher.Update(content.data(), content.size());
+			CompressedFileHeader header(ToCasKey(hasher, true));
+			Storage::WriteResult writeResult;
+			CHECK_TRUE(session.GetStorage().WriteCompressedFile(writeResult, TC("Memory"), InvalidFileHandle, content.data(), content.size(), compressedObj.data, &header, sizeof(header)));
+			FileInformation info;
+			CHECK_TRUE(GetFileInformation(info, logger, compressedObj));
+
+			CHECK_TRUEF(info.size < content.size(), TC("Compressed file %s is not smaller than content (%llu vs %llu)"), compressedObj.data, info.size, u64(content.size()));
+		}
+
+		StringBuffer<2048> args;
+		args.Append(TCV("filecmp=")).Append(compressedObj).Append(',').Append(refFile);
+		args.Append(TCV(" filecmp=")).Append(plainObj).Append(',').Append(refFile);
+		args.Append(TCV(" size=")).Append(compressedObj).Append(',').AppendValue(content.size());
+		args.Append(TCV(" filecmp=")).Append(compressedObj).Append(',').Append(refFile); // Second open in the same process
+
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, args.data));
+
+		// Mapping might have been freed after the first process exited and needs to be recreated
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, args.data));
+		return true;
+	}
+
+	UBA_TEST_IF(Session, CompressedIntermediateFileRead, IsLinux)
+	{
+		return RunLocal(logger, testRootDir, RunCompressedIntermediateFileRead);
+	}
+
+	// Process writes into a session provided file mapping and the session compresses it to disk after the process has exited
+	bool RunCompressedIntermediateFileWrite(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t readBackDetoured)
+	{
+		Vector<u8> content(280 * 1024 + 57);
+		for (u64 i = 0, e = content.size(); i != e; ++i)
+			content[i] = u8('a' + ((i / 7) % 26));
+
+		StringBuffer<MaxPath> refFile;
+		refFile.Append(workingDir).Append(TCV("WriteReference.bin"));
+		{
+			FileAccessor fa(logger, refFile.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(content.data(), content.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		StringBuffer<MaxPath> outObj;
+		outObj.Append(workingDir).Append(TCV("Written.o"));
+		CHECK_TRUE(DeleteFileW(outObj.data) || GetLastError() == ERROR_FILE_NOT_FOUND);
+
+		StringBuffer<2048> writeArgs; // copy= opens the destination O_WRONLY|O_CREAT|O_TRUNC and writes it with write()
+		writeArgs.Append(TCV("copy=")).Append(refFile).Append(',').Append(outObj);
+		writeArgs.Append(TCV(" filecmp=")).Append(outObj).Append(',').Append(refFile); // Read back what was written, same process
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, writeArgs.data));
+
+		FileAccessor diskFile(logger, outObj.data);
+		CHECK_TRUE(diskFile.OpenMemoryRead());
+		CHECK_TRUEF(diskFile.GetSize() > sizeof(CompressedFileHeader) + sizeof(u64), TC("%s is too small to be a compressed file (%llu bytes)"), outObj.data, diskFile.GetSize());
+		CHECK_TRUEF(diskFile.GetSize() < content.size(), TC("%s was not stored compressed (%llu bytes, content is %llu)"), outObj.data, diskFile.GetSize(), u64(content.size()));
+		const CompressedFileHeader* header = (const CompressedFileHeader*)diskFile.GetData();
+		CHECK_TRUEF(header->IsValid(), TC("%s does not have a compressed file header"), outObj.data);
+		CasKeyHasher hasher;
+		hasher.Update(content.data(), content.size());
+		CHECK_TRUEF(AsCompressed(header->casKey, false) == AsCompressed(ToCasKey(hasher, true), false), TC("%s has the wrong cas key in its header"), outObj.data);
+		u64 decompressedSize = *(const u64*)(diskFile.GetData() + sizeof(CompressedFileHeader));
+		CHECK_TRUEF(decompressedSize == content.size(), TC("%s claims decompressed size %llu, expected %llu"), outObj.data, decompressedSize, u64(content.size()));
+		CHECK_TRUE(diskFile.Close());
+
+		// Zero sized output goes through the same path but has no content to compress
+		StringBuffer<MaxPath> emptyObj;
+		emptyObj.Append(workingDir).Append(TCV("WrittenEmpty.o"));
+		CHECK_TRUE(DeleteFileW(emptyObj.data) || GetLastError() == ERROR_FILE_NOT_FOUND);
+		StringBuffer<1024> emptyArgs;
+		emptyArgs.Append(TCV("touch=")).Append(emptyObj);
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, emptyArgs.data));
+		CHECK_TRUEF(FileExists(logger, emptyObj.data), TC("%s was not written to disk"), emptyObj.data);
+
+		// Read it back in a new process. size= runs before any open so it also covers reporting the size of a file not opened yet.
+		// Only done for processes on the machine holding the compressed file (see CouldBeCompressedFile)
+		if (readBackDetoured)
+		{
+			StringBuffer<2048> readArgs;
+			readArgs.Append(TCV("size=")).Append(outObj).Append(',').AppendValue(content.size());
+			readArgs.Append(TCV(" filecmp=")).Append(outObj).Append(',').Append(refFile);
+			readArgs.Append(TCV(" size=")).Append(emptyObj).Append(TCV(",0"));
+			CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, readArgs.data));
+		}
+		return true;
+	}
+
+	UBA_TEST_IF(Session, CompressedIntermediateFileWrite, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunLocal(logger, testRootDir, config, RunCompressedIntermediateFileWrite, 1);
+	}
+
+	// Remote process writes to disk on the agent and the file is transferred as cas, so the server stores it compressed from cas
+	UBA_TEST_IF(Session, CompressedIntermediateFileWriteRemote, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunRemote(logger, testRootDir, config, RunCompressedIntermediateFileWrite, 0);
+	}
+
+	// Run as "ispc" to get rules that extract symbols from .o. The test app writes the object in place, so it is a memory
+	// output whose backed name is a handle rather than a path.
+	bool RunExtractExportsFromMemoryOutput(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	{
+		Vector<u8> obj = MakeDirectiveObj("/EXPORT:TestExport");
+		StringBuffer<MaxPath> sourceFile;
+		sourceFile.Append(workingDir).Append(TCV("Source.bin"));
+		{
+			FileAccessor fa(logger, sourceFile.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(obj.data(), obj.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+		StringBuffer<MaxPath> ispcApp;
+		ispcApp.Append(workingDir).Append(TCV("ispc"));
+		CHECK_TRUE(CopyFileW(testApp.data, ispcApp.data, false));
+
+		ProcessStartInfo processInfo;
+		processInfo.application = ispcApp.data;
+		processInfo.workingDir = workingDir;
+		processInfo.arguments = TC("copy=Source.bin,Code.o /extractexports4");
+		processInfo.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type)
+			{
+				LoggerWithWriter(g_consoleLogWriter, TC("")).Info(line);
+			};
+		ProcessHandle process = runProcess(processInfo);
+		CHECK_TRUEF(process.IsValid(), TC("Failed to run UbaTestApp"));
+		CHECK_TRUEF(process.WaitForExit(GetTimeoutTime()), TC("UbaTestApp timed out"));
+		u32 exitCode = process.GetExitCode();
+		CHECK_TRUEF(exitCode == 0, TC("UbaTestApp returned exit code %u"), exitCode);
+
+		StringBuffer<MaxPath> exportsFile;
+		exportsFile.Append(workingDir).Append(TCV("Code.exi"));
+		SymbolFile symbolFile;
+		CHECK_TRUEF(symbolFile.ParseFile(logger, exportsFile.data), TC("Failed to parse %s"), exportsFile.data);
+		const char exportName[] = "TestExport";
+		CHECK_TRUE(symbolFile.explicitExports.find(ToStringKeyRaw(exportName, sizeof(exportName) - 1)) != symbolFile.explicitExports.end());
+		return true;
+	}
+
+	UBA_TEST_IF(Session, ExtractExportsFromMemoryOutput, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunLocal(logger, testRootDir, config, RunExtractExportsFromMemoryOutput);
+	}
+
+	// Written locally, read remotely after the mapping has been evicted so the remote gets it from the compressed file on disk.
+	// Storage uses the recorded last write time to trust the deferred cas creation, so it has to match what ends up on disk.
+	// One file is written on the same file system as the storage temp dir (rename) and one on another (copy fallback) when available.
+	bool RunCompressedIntermediateFileLocalWriteRemoteRead(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	{
+		Vector<u8> content(96 * 1024 + 13);
+		for (u64 i = 0, e = content.size(); i != e; ++i)
+			content[i] = u8('A' + ((i / 5) % 26));
+
+		StringBuffer<MaxPath> refFile;
+		refFile.Append(workingDir).Append(TCV("LocalWriteReference.bin"));
+		{
+			FileAccessor fa(logger, refFile.data);
+			CHECK_TRUE(fa.CreateWrite());
+			CHECK_TRUE(fa.Write(content.data(), content.size()));
+			CHECK_TRUE(fa.Close());
+		}
+
+		Vector<StringBuffer<MaxPath>> outObjs;
+		outObjs.emplace_back().Append(workingDir).Append(TCV("LocalWritten.o"));
+		#if PLATFORM_LINUX
+		StringBuffer<MaxPath> otherDeviceDir; // Detour does not touch files under /dev so /dev/shm can't be used
+		if (const char* runtimeDir = getenv("XDG_RUNTIME_DIR"))
+			otherDeviceDir.Append(runtimeDir);
+		else
+			otherDeviceDir.Append(TCV("/run/user/")).AppendValue(getuid());
+		struct stat workingDirStat, otherDeviceStat;
+		if (stat(workingDir, &workingDirStat) == 0 && stat(otherDeviceDir.data, &otherDeviceStat) == 0 && workingDirStat.st_dev != otherDeviceStat.st_dev)
+		{
+			otherDeviceDir.EnsureEndsWithSlash().Append(TCV("UbaTest"));
+			CreateDirectoryW(otherDeviceDir.data);
+			outObjs.emplace_back().Append(otherDeviceDir).Append(TCV("/LocalWrittenOtherDevice.o"));
+		}
+		#endif
+
+		auto runLocal = [&](ProcessStartInfo& pi) { return session.RunProcess(pi); };
+
+		for (auto& outObj : outObjs)
+		{
+			CHECK_TRUE(DeleteFileW(outObj.data) || GetLastError() == ERROR_FILE_NOT_FOUND);
+			StringBuffer<2048> writeArgs;
+			writeArgs.Append(TCV("copy=")).Append(refFile).Append(',').Append(outObj);
+			CHECK_TRUE(RunTestApp(logger, workingDir, runLocal, writeArgs.data));
+
+			FileInformation diskInfo;
+			CHECK_TRUE(GetFileInformation(diskInfo, logger, outObj));
+			CHECK_TRUEF(diskInfo.size < content.size(), TC("%s was not stored compressed (%llu bytes, content is %llu)"), outObj.data, diskInfo.size, u64(content.size()));
+			Storage::CachedFileInfo cachedInfo;
+			CHECK_TRUEF(session.GetStorage().VerifyAndGetCachedFileInfo(cachedInfo, CaseInsensitiveFs ? ToStringKeyLower(outObj) : ToStringKey(outObj), diskInfo.lastWriteTime, diskInfo.size), TC("Last write time or size recorded for %s does not match the file on disk"), outObj.data);
+		}
+
+		Sleep(5000); // Written files are kept in memory for three seconds after the process exits
+
+		for (auto& outObj : outObjs)
+		{
+			StringBuffer<2048> readArgs;
+			readArgs.Append(TCV("filecmp=")).Append(outObj).Append(',').Append(refFile);
+			CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, readArgs.data));
+			DeleteFileW(outObj.data);
+		}
+		return true;
+	}
+
+	UBA_TEST_IF(Session, CompressedIntermediateFileLocalWriteRemoteRead, IsLinux)
+	{
+		Config config;
+		config.AddTable(TC("Session")).AddValue(TC("StoreIntermediateFilesCompressed"), true);
+		return RunRemote(logger, testRootDir, config, RunCompressedIntermediateFileLocalWriteRemoteRead, 0);
+	}
+
 	UBA_TEST_IF(Session, DetouredPopen, IsLinux)
 	{
 		#if PLATFORM_LINUX
@@ -580,6 +902,39 @@ namespace uba
 		#else
 		return TC("zip [-options]");
 		#endif
+	}
+
+	// Mac's GetSystemApplication is /usr/bin/zip, which carries the SIP restricted flag (dyld strips
+	// DYLD_INSERT_LIBRARIES so libUbaDetours never loads) and ships only x86_64/arm64e slices while the
+	// detours dylib is x86_64/arm64. UBA cannot detour it, so the process can never exit 0 here.
+	UBA_TEST_IF(Session, CommonKnownInputs, !IsMac)
+	{
+		return SetupServerSession(logger, testRootDir, true, true, {}, [&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
+			{
+				StringBuffer<> input1;
+				StringBuffer<> input2;
+				CHECK_TRUE(CreateTestFile(input1, logger, workingDir, TCV("CommonInput1.txt"), TCV("One")));
+				CHECK_TRUE(CreateTestFile(input2, logger, workingDir, TCV("CommonInput2.txt"), TCV("Two")));
+
+				Vector<TString> commonKnownInputs;
+				commonKnownInputs.push_back(input1.ToString());
+				commonKnownInputs.push_back(input2.ToString());
+				sessionServer.SetCommonKnownInputs(std::move(commonKnownInputs));
+
+				return SetupClientSession(logger, testRootDir, true, true, sessionServer.GetServer(), 1357, [&](LoggerWithWriter&, SessionClient&)
+					{
+						ProcessStartInfo processInfo;
+						processInfo.application = GetSystemApplication();
+						processInfo.arguments = GetSystemArguments();
+						processInfo.workingDir = workingDir.data;
+
+						ProcessHandle process = sessionServer.RunProcessRemote(processInfo);
+						CHECK_TRUE(process.IsValid());
+						CHECK_TRUE(process.WaitForExit(GetTimeoutTime()));
+						CHECK_TRUE(process.GetExitCode() == 0);
+						return true;
+					});
+			});
 	}
 
 	UBA_TEST_IF(Session, MultipleDetouredProcesses, !IsMac)
@@ -780,6 +1135,233 @@ namespace uba
 #else
 		return true;
 #endif
+	}
+
+	// A finished remote action is reported to the helper's processFinished callback once, whether its process hands over
+	// to a next action or exits after it (reuse disabled)
+	static bool RunRemoteActionReportedOnce(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool enableProcessReuse)
+	{
+		Atomic<u32> reported = 0;
+		auto clientProcessFinished = [&](const ProcessHandle&) { ++reported; };
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& session, SessionClient&)
+			{
+				SchedulerCreateInfo info(session);
+				info.enableProcessReuse = enableProcessReuse;
+				info.maxLocalProcessors = 0;
+				Scheduler scheduler(info);
+
+				Event done(EventResetType_Manual);
+				Atomic<u32> finished = 0;
+				Atomic<bool> failed = false;
+				scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& process)
+				{
+					if (process.GetExitCode() != 0)
+					{
+						failed = true;
+						logger.Error(TC("Remote action exited with %u"), process.GetExitCode());
+						for (auto& line : process.GetLogLines())
+							logger.Error(line.text.c_str());
+					}
+					if (++finished == 2)
+						done.Set();
+				});
+
+				StringBuffer<> testApp;
+				GetTestAppPath(logger, testApp);
+				StringBuffer<> wd(workingDir);
+				StringBuffer<> arguments;
+				arguments.Append(TCV("-reuseAny=isdir=")).Append(workingDir);
+
+				ProcessStartInfo processInfo;
+				processInfo.application = testApp.data;
+				processInfo.workingDir = wd.data;
+				processInfo.arguments = arguments.data;
+				processInfo.processReuseKey = 1;
+
+				EnqueueProcessInfo epi(processInfo);
+				u32 first = scheduler.EnqueueProcess(epi);
+				epi.dependencies = &first;
+				epi.dependencyCount = 1;
+				scheduler.EnqueueProcess(epi);
+				scheduler.Start();
+
+				if (!done.IsSet(30'000))
+				{
+					scheduler.Cancel();
+					return logger.Error(TC("Remote actions did not finish (%u of 2)"), u32(finished));
+				}
+				scheduler.Stop();
+				CHECK_TRUE(!failed);
+
+				// The helper reports after telling the host, so let it catch up, then give a second report time to show up
+				for (u32 i = 0; i != 500 && reported < 2; ++i)
+					Sleep(10);
+				Sleep(200);
+				CHECK_TRUEF(reported == 2, TC("Helper reported %u finished actions, expected 2"), u32(reported));
+				return true;
+			}, clientProcessFinished);
+	}
+
+	UBA_TEST(Session, AgentConnected)
+	{
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
+			{
+				StringBuffer<128> agentName; // The client reports the computer name when none is set
+				CHECK_TRUE(GetComputerNameW(agentName));
+				for (u32 i = 0; i != 500 && !sessionServer.IsAgentConnected(agentName.data); ++i)
+					Sleep(10);
+				CHECK_TRUEF(sessionServer.IsAgentConnected(agentName.data), TC("Helper %s not reported as connected"), agentName.data);
+				CHECK_TRUE(!sessionServer.IsAgentConnected(TC("NoSuchAgent")));
+				return true;
+			});
+	}
+
+	// A remote process creating every prefix of TMPDIR (UE's CreateDirectoriesFromPath on Linux) must not register the agent temp dir
+	// or its ancestors with the host. The host doesn't have them and fails to stat them
+	UBA_TEST(Session, TempDirAncestorsNotSentToHost)
+	{
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
+			{
+				StringBuffer<MaxPath> temp(sessionClient.GetTempPath());
+				CHECK_TRUEF(temp.count && temp[temp.count - 1] == PathSeparator, TC("Temp path %s has no trailing separator"), temp.data);
+				CHECK_TRUEF(sessionClient.IsTempDirOrAncestor(temp), TC("%s"), temp.data);
+				temp.Resize(temp.count - 1);
+				CHECK_TRUEF(sessionClient.IsTempDirOrAncestor(temp), TC("%s"), temp.data);
+
+				StringBuffer<MaxPath> path;
+				path.Append(temp).Append(TC("X"));
+				CHECK_TRUEF(!sessionClient.IsTempDirOrAncestor(path), TC("Sibling %s"), path.data);
+				path.Clear().Append(temp).Append(PathSeparator).Append(TC("1234"));
+				CHECK_TRUEF(!sessionClient.IsTempDirOrAncestor(path), TC("Child %s"), path.data);
+				path.Clear().Append(temp.data, temp.count - 1);
+				CHECK_TRUEF(!sessionClient.IsTempDirOrAncestor(path), TC("Partial name %s"), path.data);
+				path.Clear().Append(workingDir);
+				CHECK_TRUEF(!sessionClient.IsTempDirOrAncestor(path), TC("Unrelated %s"), path.data);
+
+				u32 ancestorCount = 0;
+				while (true)
+				{
+					const tchar* lastSep = temp.Last(PathSeparator);
+					if (!lastSep)
+						break;
+					temp.Resize(u64(lastSep - temp.data));
+					if (!temp.count)
+						break;
+					CHECK_TRUEF(sessionClient.IsTempDirOrAncestor(temp), TC("Ancestor %s"), temp.data);
+					path.Clear().Append(temp).Append(PathSeparator);
+					CHECK_TRUEF(sessionClient.IsTempDirOrAncestor(path), TC("Ancestor %s"), path.data);
+					++ancestorCount;
+				}
+				CHECK_TRUEF(ancestorCount >= 2, TC("Only %u ancestors checked"), ancestorCount);
+				return true;
+			});
+	}
+
+	UBA_TEST(Session, RemoteActionReportedOnceWithReuse)
+	{
+		return RunRemoteActionReportedOnce(logger, testRootDir, true);
+	}
+
+	UBA_TEST(Session, RemoteActionReportedOnceWithoutReuse)
+	{
+		return RunRemoteActionReportedOnce(logger, testRootDir, false);
+	}
+
+	struct SessionTestAccess
+	{
+		struct MappingState
+		{
+			bool exists = false;
+			bool mapped = false;
+			bool canBeFreed = false;
+			u16 refCount = 0;
+		};
+
+		static MappingState GetMappingState(Session& session, const StringKey& fileNameKey)
+		{
+			MappingState state;
+			SCOPED_FUTEX(session.m_fileMappingTableLookupLock, lookupLock);
+			auto findIt = session.m_fileMappingTableLookup.find(fileNameKey);
+			if (findIt == session.m_fileMappingTableLookup.end())
+				return state;
+			Session::FileMappingEntry& entry = findIt->second;
+			lookupLock.Leave();
+			SCOPED_FUTEX(entry.lock, entryLock);
+			state.exists = true;
+			state.mapped = entry.handled && entry.memoryHandle.IsValid();
+			state.canBeFreed = entry.canBeFreed;
+			state.refCount = entry.refCount;
+			return state;
+		}
+
+		static u64 GetMappingBufferUsed(Session& session)
+		{
+			return session.m_fileMappingBuffer.GetUsed();
+		}
+	};
+
+	// Helpers report a process as finished before they release its file mappings
+	static bool WaitForMappingRelease(LoggerWithWriter& logger, Session& session, const StringKey& fileNameKey)
+	{
+		u64 startTime = GetTime();
+		while (SessionTestAccess::GetMappingState(session, fileNameKey).refCount)
+		{
+			if (TimeToMs(GetTime() - startTime) > GetTimeoutTime())
+				return logger.Error(TC("File mapping was not released"));
+			Sleep(1);
+		}
+		return true;
+	}
+
+	static bool RunRemoteObjectInputMappingFreed(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const tchar* fileName)
+	{
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
+			{
+				StringBuffer<MaxPath> inputPath;
+				inputPath.Append(workingDir).Append(fileName);
+				{
+					FileAccessor file(logger, inputPath.data);
+					CHECK_TRUE(file.CreateWrite());
+					CHECK_TRUE(file.Write("012345", 6));
+					CHECK_TRUE(file.Close());
+				}
+				StringKey inputKey = CaseInsensitiveFs ? ToStringKeyLower(inputPath) : ToStringKey(inputPath);
+
+				StringBuffer<> arguments;
+				arguments.Append(TCV("read=")).Append(fileName).Append(TCV(",012345 read=")).Append(fileName).Append(TCV(",012345"));
+				auto runProcess = [&sessionServer](ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); };
+
+				u64 mappingBufferUsed = SessionTestAccess::GetMappingBufferUsed(sessionClient);
+
+				CHECK_TRUE(RunTestApp(logger, workingDir.data, runProcess, arguments.data));
+				CHECK_TRUE(WaitForMappingRelease(logger, sessionClient, inputKey));
+				SessionTestAccess::MappingState state = SessionTestAccess::GetMappingState(sessionClient, inputKey);
+				CHECK_TRUEF(state.exists, TC("%s has no mapping entry on the helper"), fileName);
+				CHECK_TRUEF(state.canBeFreed, TC("%s was not mapped as freeable on the helper"), fileName);
+				CHECK_TRUEF(!state.mapped, TC("%s mapping was not released after use"), fileName);
+
+				CHECK_TRUE(DeleteFileW(inputPath.data));
+				CHECK_TRUE(RunTestApp(logger, workingDir.data, runProcess, arguments.data));
+				CHECK_TRUE(WaitForMappingRelease(logger, sessionClient, inputKey));
+				CHECK_TRUEF(!SessionTestAccess::GetMappingState(sessionClient, inputKey).mapped, TC("%s recreated mapping was not released after use"), fileName);
+
+				CHECK_TRUEF(SessionTestAccess::GetMappingBufferUsed(sessionClient) == mappingBufferUsed, TC("%s was put in the permanent mapping buffer"), fileName);
+				return true;
+			});
+	}
+
+	UBA_TEST_IF(Session, ObjInputMappingFreedRemote, IsWindows) // Posix sessions read inputs from the cas files without mappings
+	{
+		return RunRemoteObjectInputMappingFreed(logger, testRootDir, TC("input.obj"));
+	}
+
+	UBA_TEST_IF(Session, OInputMappingFreedRemote, IsWindows)
+	{
+		return RunRemoteObjectInputMappingFreed(logger, testRootDir, TC("input.o"));
 	}
 
 	struct RunCreateVirtualFileTestData

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/OutputDeviceFile.h"
 #include "Misc/AssertionMacros.h"
@@ -139,6 +140,8 @@ void FAsyncWriter::SerializeBufferToArchive()
 void FAsyncWriter::FlushBuffer()
 {
 	SerializeRequestCounter.Increment();
+	WakeEvent.Notify();
+
 	if (!Thread)
 	{
 		SerializeBufferToArchive();
@@ -258,6 +261,7 @@ void FAsyncWriter::Serialize(void* InData, int64 Length)
 	// Update the end position and let the async thread know we need to write to disk
 	BufferEndPos.Store((ThisThreadEndPos + Length) % Buffer.Num(), EMemoryOrder::SequentiallyConsistent);
 	SerializeRequestCounter.Increment();
+	WakeEvent.Notify();
 
 	// No async thread? Serialize now.
 	if (!Thread)
@@ -289,15 +293,25 @@ uint32 FAsyncWriter::Run()
 		if (SerializeRequestCounter.GetValue() > 0)
 		{
 			SerializeBufferToArchive();
+			continue;
 		}
-		else if ((FPlatformTime::Seconds() - LastArchiveFlushTime) > GetLogFlushIntervalSec() )
+
+		const double RemainingSec = GetLogFlushIntervalSec() - (FPlatformTime::Seconds() - LastArchiveFlushTime);
+		if (RemainingSec <= 0.0)
 		{
 			FlushArchiveAndResetTimer();
+			continue;
 		}
-		else
+
+		WakeEvent.Reset();
+
+		// New request since the top-check?
+		if (SerializeRequestCounter.GetValue() > 0)
 		{
-			FPlatformProcess::SleepNoStats(0.01f);
+			continue;
 		}
+
+		WakeEvent.WaitFor(UE::FMonotonicTimeSpan::FromSeconds(FMath::Max(0.001, RemainingSec)));
 	}
 	return 0;
 }
@@ -305,6 +319,7 @@ uint32 FAsyncWriter::Run()
 void FAsyncWriter::Stop()
 {
 	StopTaskCounter.Increment();
+	WakeEvent.Notify();
 }
 
 void FAsyncWriter::Tick()

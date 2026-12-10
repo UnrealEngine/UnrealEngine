@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
@@ -3001,6 +3002,14 @@ TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InVie
 							ViewportClient->Invalidate();
 						}
 					})
+					.OnValueCommitted_Lambda([ViewportClientWeak](float InNewValue, ETextCommit::Type)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							ViewportClient->SetFOVAngle(InNewValue);
+							ViewportClient->Invalidate();
+						}
+					})
 				]
 			]
 		];
@@ -3044,6 +3053,14 @@ TSharedRef<SWidget> CreateNearViewPlaneMenuWidget(const TSharedRef<SEditorViewpo
 						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
 						{
 							ViewportClient->OverrideNearClipPlane(InNewValue);
+							ViewportClient->Invalidate();
+						}
+					})
+					.OnValueCommitted_Lambda([ViewportClientWeak](float InNewValue, ETextCommit::Type)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							ViewportClient->SetNearClipPlane(InNewValue);
 							ViewportClient->Invalidate();
 						}
 					})

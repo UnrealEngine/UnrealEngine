@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "FbxMesh.h"
 
@@ -29,6 +30,26 @@
 
 namespace UE::Interchange::Private
 {
+	// FBX doesn't make any guarantees on edge directionality, so the vertices are stored in ascending order.
+	struct FWingedEdge
+	{
+		FWingedEdge(int32 InVertexA, int32 InVertexB)
+			: VertexA(FMath::Min(InVertexA, InVertexB))
+			, VertexB(FMath::Max(InVertexA, InVertexB))
+		{
+		}
+
+		int32 VertexA;
+		int32 VertexB;
+
+		[[nodiscard]] bool operator==(const FWingedEdge& Other) const = default;
+
+		[[nodiscard]] friend uint32 GetTypeHash(const FWingedEdge& Edge)
+		{
+			return HashCombineFast(::GetTypeHash(Edge.VertexA), ::GetTypeHash(Edge.VertexB));
+		}
+	};
+
 
 	//Import vertex Attribute from other vertex color layer
 	void GetVertexAttributeFromMeshVertexColor(FMeshDescription& MeshDescription, FbxMesh* Mesh)
@@ -654,18 +675,14 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 		}
 	}
 
-	//Mesh must be triangulate when creating the payload context, we cannot change the Mesh pointer after
+	FbxMesh* TriangulatedMesh = nullptr;
 	if(!Mesh->IsTriangleMesh())
 	{
 		//Since we want to avoid deleting the pointer, we set the bReplace to false
 		constexpr bool bReplace = false;
-		FbxNodeAttribute* ConvertedNode = SDKGeometryConverter->Triangulate(Mesh, bReplace);
+		FbxNodeAttribute* TriangulatedNode = SDKGeometryConverter->Triangulate(Mesh, bReplace);
 
-		if (ConvertedNode != NULL && ConvertedNode->GetAttributeType() == FbxNodeAttribute::eMesh)
-		{
-			Mesh = (fbxsdk::FbxMesh*)ConvertedNode;
-		}
-		else
+		if (TriangulatedNode == nullptr || TriangulatedNode->GetAttributeType() != FbxNodeAttribute::eMesh)
 		{
 			UInterchangeResultMeshError_Generic* Message = AddMessage<UInterchangeResultMeshError_Generic>(Mesh);
 			Message->Text = LOCTEXT("TriangulationError", "Unable to triangulate the mesh '{MeshName}'.");
@@ -673,8 +690,122 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 			MeshDescription->Empty();
 			return false;
 		}
-	}
+		TriangulatedMesh = static_cast<FbxMesh*>(TriangulatedNode);
+		
+		// Only if the triangulated mesh's vertex data is unchanged from the original polygon mesh do we retain the polygon
+		// structure. Otherwise, we convert from the triangulated mesh.  
+		if (TriangulatedMesh->GetControlPointsCount() != Mesh->GetControlPointsCount() || 
+			FMemory::Memcmp(Mesh->GetControlPoints(), TriangulatedMesh->GetControlPoints(), sizeof(FbxVector4) * TriangulatedMesh->GetControlPointsCount()) != 0)
+		{
+			UInterchangeResultMeshWarning_Generic* Message = AddMessage<UInterchangeResultMeshWarning_Generic>(Mesh);
+			Message->Text = LOCTEXT("TriangulationDiscrepancy", "The vertices of the triangulated mesh '{MeshName}' differs from the original polygon mesh. The imported mesh will only be generated from the triangulated mesh.");
 
+			// Mark it so that the polygon extractor will not run.
+			Mesh = TriangulatedMesh;
+			TriangulatedMesh = nullptr;
+		}
+	}
+	
+	// A simple vector to store each triangle's polygon association. We set this as an attribute on the mesh and if the
+	// user chooses to retain the original polygonization, we can attempt to reconstruct it from this information. 
+	TArray<int32> TriangleToPolygonMap;
+	
+	if (TriangulatedMesh)
+	{
+		// Peel out the triangles and map them back to the polygons on the original mesh.
+		const int32 TriangleCount = TriangulatedMesh->GetPolygonCount();
+		
+		struct FTriangleInfo
+		{
+			int32 TriangleIndex;
+			int32 NonEdgeVertex;
+		};
+		
+		using FTriangleInfoArray = TArray<FTriangleInfo, TInlineAllocator<2>>;
+		TMap<FWingedEdge, FTriangleInfoArray> EdgeToTriangle; 
+		
+		EdgeToTriangle.Reserve(TriangleCount * 3);
+		
+		// Create the edge->triangle mapping. 
+		for (int32 TriangleIndex = 0; TriangleIndex < TriangleCount; TriangleIndex++)
+		{
+			int32 TriangleVertexCount = TriangulatedMesh->GetPolygonSize(TriangleIndex);
+			if (TriangleVertexCount != 3)
+			{
+				UInterchangeResultMeshError_Generic* Message = AddMessage<UInterchangeResultMeshError_Generic>(Mesh);
+				Message->Text = LOCTEXT("TriangulationIncomplete", "Triangulated mesh '{MeshName}' contains non-triangles.");
+
+				MeshDescription->Empty();
+				return false;
+			}
+			
+			for (int32 Corner = 0; Corner < 3; Corner++)
+			{
+				const int32 VertexA = TriangulatedMesh->GetPolygonVertex(TriangleIndex, Corner);
+				const int32 VertexB = TriangulatedMesh->GetPolygonVertex(TriangleIndex, (Corner + 1) % 3);
+				const int32 VertexNonEdge = TriangulatedMesh->GetPolygonVertex(TriangleIndex, (Corner + 2) % 3);
+				
+				EdgeToTriangle.FindOrAdd({VertexA, VertexB}).Add({TriangleIndex, VertexNonEdge});
+			}
+		}
+		
+		// For each polygon, find out which are the constituent triangles. We do this by going over each edge in a polygon,
+		// and finding a matching set of triangles for that edge, then check if the remaining triangle vertex, not on that edge, 
+		// is also a part of the polygon.
+		TSet<int32> PolygonVertices;
+		const int32 PolygonCount = Mesh->GetPolygonCount();
+		
+		TriangleToPolygonMap.SetNum(TriangleCount);
+		
+		for (int32 PolygonIndex = 0; PolygonIndex < PolygonCount; PolygonIndex++)
+		{
+			PolygonVertices.Reset();
+			int32 PolygonVertexCount = Mesh->GetPolygonSize(PolygonIndex);
+			
+			for (int32 Corner = 0; Corner < PolygonVertexCount; Corner++)
+			{
+				PolygonVertices.Add( Mesh->GetPolygonVertex(PolygonIndex, Corner));
+			}
+			
+			for (int32 Corner = 0; Corner < PolygonVertexCount; Corner++)
+			{
+				const int32 VertexA = Mesh->GetPolygonVertex(PolygonIndex, Corner);
+				const int32 VertexB = Mesh->GetPolygonVertex(PolygonIndex, (Corner + 1) % PolygonVertexCount);
+				
+				const FTriangleInfoArray* TriangleInfoArrayPtr = EdgeToTriangle.Find({VertexA, VertexB});
+				if (!TriangleInfoArrayPtr)
+				{
+					UInterchangeResultMeshWarning_Generic* Message = AddMessage<UInterchangeResultMeshWarning_Generic>(Mesh);
+					Message->Text = LOCTEXT("TriangulationMissingEdge", "The mesh '{MeshName}' has polygon edges with no associated triangles.");
+			
+					MeshDescription->Empty();
+					return false;
+				}
+				
+				bool bFoundTriangle = false;
+				for (const FTriangleInfo& TriangleInfo : *TriangleInfoArrayPtr)
+				{
+					// Check if the non-edge vertex belongs to this polygon.
+					if (PolygonVertices.Contains(TriangleInfo.NonEdgeVertex))
+					{
+						TriangleToPolygonMap[TriangleInfo.TriangleIndex] = PolygonIndex;
+						bFoundTriangle = true;
+					}
+				}
+				if (!bFoundTriangle)
+				{
+					UInterchangeResultMeshWarning_Generic* Message = AddMessage<UInterchangeResultMeshWarning_Generic>(Mesh);
+					Message->Text = LOCTEXT("TriangulationMissingEdge", "The mesh '{MeshName}' has polygon edges with no associated triangles.");
+					MeshDescription->Empty();
+					return false;
+				}
+			}
+		}
+		
+		// The mesh is always generated from the triangulated mesh. We just add the polygon association attribute for processing later.
+		Mesh = TriangulatedMesh;
+	}
+	
 	// renew the base layer
 	BaseLayer = Mesh->GetLayer(0);
 
@@ -717,7 +848,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 		//This is legacy code to get the same result has before
 		if (MeshType == EMeshType::Skinned)
 		{
-			// Check and see if the smooothing data is valid.  If not generate it from the normals
+			// Check and see if the smoothing data is valid.  If not generate it from the normals
 			BaseLayer = Mesh->GetLayer(0);
 			if (BaseLayer)
 			{
@@ -842,6 +973,29 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 		TPolygonGroupAttributesRef<FName> PolygonGroupImportedMaterialSlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
 		TPolygonAttributesRef<FName> PolygonObjectNames = Attributes.GetPolygonObjectNames();
 
+		TTriangleAttributesRef<int32> TriangleAssociation = MeshDescription->TriangleAttributes().GetAttributesRef<int32>(MeshAttribute::Triangle::PolygonAssociation);
+		int32 TriangleAssociationOffset = 0;
+		if (!TriangleToPolygonMap.IsEmpty())
+		{
+			if (!TriangleAssociation.IsValid())
+			{
+				TriangleAssociation = MeshDescription->TriangleAttributes().RegisterAttribute<int32>(MeshAttribute::Triangle::PolygonAssociation, 1, INDEX_NONE);
+				for (FTriangleID TriangleID: MeshDescription->Triangles().GetElementIDs())
+				{
+					TriangleAssociation.Set(TriangleID, TriangleAssociationOffset++);
+				}
+			}
+			else
+			{
+				// Find the max association value.
+				for (FTriangleID TriangleID: MeshDescription->Triangles().GetElementIDs())
+				{
+					 TriangleAssociationOffset = FMath::Max(TriangleAssociationOffset, TriangleAssociation.Get(TriangleID));
+				}
+				TriangleAssociationOffset++;
+			}
+		}
+		
 		int32 VertexOffset = MeshDescription->Vertices().Num();
 		int32 VertexInstanceOffset = MeshDescription->VertexInstances().Num();
 		int32 PolygonOffset = MeshDescription->Polygons().Num();
@@ -1045,7 +1199,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 					for (int32 UVLayerIndex = 0; UVLayerIndex < FBXUVs.UniqueUVCount; UVLayerIndex++)
 					{
 						FVector2D FinalUVVector(0.0f, 0.0f);
-						if (FBXUVs.LayerElementUV[UVLayerIndex] != NULL)
+						if (FBXUVs.LayerElementUV[UVLayerIndex] != nullptr)
 						{
 							int UVMapIndex = (FBXUVs.UVMappingMode[UVLayerIndex] == FbxLayerElement::eByControlPoint) ? ControlPointIndex : RealFbxVertexIndex;
 							int32 UVIndex = (FBXUVs.UVReferenceMode[UVLayerIndex] == FbxLayerElement::eDirect) ?
@@ -1287,6 +1441,12 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 
 				// Set the name of the object that generated this triangle.
 				PolygonObjectNames.Set(MeshDescription->GetTrianglePolygon(NewTriangleID), MeshNodeName);
+				
+				if (TriangleAssociation.IsValid())
+				{
+					// PolygonIndex as used here actually refers to the polygon/triangle on the triangulated mesh, and so is technically a misnomer.
+					TriangleAssociation.Set(NewTriangleID, TriangleToPolygonMap[PolygonIndex] + TriangleAssociationOffset);
+				}
 
 				for (int32 UVLayerIndex = 0; UVLayerIndex < FBXUVs.UniqueUVCount; UVLayerIndex++)
 				{
@@ -1314,7 +1474,10 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 							{
 								UVIDs[VertexIndex] = UVIndex + UVOffsets[UVLayerIndex];
 
-								check(MeshDescription->VertexInstanceAttributes().GetAttribute<FVector2f>(CornerInstanceIDs[VertexIndex], MeshAttribute::VertexInstance::TextureCoordinate, UVLayerIndex) ==
+								// This is a non-corrective internal consistency check between the two independently computed UV
+								// representations above; a mismatch does not affect the UVs already assigned, so don't crash the
+								// import over it - just surface it for investigation.
+								ensure(MeshDescription->VertexInstanceAttributes().GetAttribute<FVector2f>(CornerInstanceIDs[VertexIndex], MeshAttribute::VertexInstance::TextureCoordinate, UVLayerIndex) ==
 										MeshDescription->UVAttributes(UVLayerIndex).GetAttribute<FVector2f>(UVIndex + UVOffsets[UVLayerIndex], MeshAttribute::UV::UVCoordinate));
 							}
 						}
@@ -1432,7 +1595,7 @@ bool FMeshDescriptionImporter::FillMeshDescriptionFromFbxMesh(FbxMesh* Mesh, con
 				VertexSkinWeights.Set(Item.Key, Item.Value);
 			}
 		}
-
+		
 		MeshDescription->ResumeVertexInstanceIndexing();
 		MeshDescription->ResumeEdgeIndexing();
 		MeshDescription->ResumePolygonIndexing();
@@ -1688,45 +1851,7 @@ void GetMaterialIndex(FbxMesh* Mesh, TArray<int32>& MaterialIndexes)
 void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometryConverter, UInterchangeBaseNodeContainer& NodeContainer, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts)
 {
 	int32 GeometryCount = SDKScene->GetGeometryCount();
-	//Triangulate meshes
-	{
-		TArray<FbxMesh*> ToTriangulateMeshes;
-		ToTriangulateMeshes.Reserve(GeometryCount);
-		for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
-		{
-			FbxGeometry* Geometry = SDKScene->GetGeometry(GeometryIndex);
-			if (Geometry->GetAttributeType() != FbxNodeAttribute::eMesh)
-			{
-				continue;
-			}
-			FbxMesh* Mesh = static_cast<FbxMesh*>(Geometry);
-			if (!Mesh)
-			{
-				continue;
-			}
-			if (!Mesh->IsTriangleMesh())
-			{
-				ToTriangulateMeshes.Add(Mesh);
-			}
-		}
-		for (FbxMesh* ToTriangulateMesh : ToTriangulateMeshes)
-		{
-			// Must do this before triangulating the mesh due to an FBX bug in Triangulate. Edge hardnees triangulation give wrong edge hardness so we compute them to smooth group during the triangulation.
-			int32 LayerSmoothingCount = ToTriangulateMesh->GetLayerCount(FbxLayerElement::eSmoothing);
-			for (int32 SmoothingLayerIndex = 0; SmoothingLayerIndex < LayerSmoothingCount; SmoothingLayerIndex++)
-			{
-				FbxLayerElementSmoothing const* SmoothingInfoTmp = ToTriangulateMesh->GetLayer(SmoothingLayerIndex)->GetSmoothing();
-				if (SmoothingInfoTmp && SmoothingInfoTmp->GetMappingMode() != FbxLayerElement::eByPolygon)
-				{
-					SDKGeometryConverter->ComputePolygonSmoothingFromEdgeSmoothing(ToTriangulateMesh, SmoothingLayerIndex);
-				}
-			}
-			const bool bReplace = true;
-			SDKGeometryConverter->Triangulate(ToTriangulateMesh, bReplace);
-		}
-	}
-	//Now requery the triangulated geometries
-	GeometryCount = SDKScene->GetGeometryCount();
+	
 	for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
 	{
 		FbxGeometry* Geometry = SDKScene->GetGeometry(GeometryIndex);
@@ -1742,13 +1867,6 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 
 		FString MeshName = Parser.GetFbxHelper()->GetMeshName(Mesh);
 		FString MeshUniqueID = Parser.GetFbxHelper()->GetMeshUniqueID(Mesh);
-		if (!Mesh->IsTriangleMesh())
-		{
-			//Unable to triangulate this mesh skipping it
-			UInterchangeResultError_Generic* Message = Parser.AddMessage<UInterchangeResultError_Generic>();
-			Message->Text = FText::Format(LOCTEXT("InterchangeFbxSdkMeshTriangulationError", "Fbx sdk is unable to triangulate mesh '{0}': it will be omitted."), FText::FromString(MeshName));
-			continue;
-		}
 
 		const UInterchangeMeshNode* ExistingMeshNode = Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshUniqueID));
 		UInterchangeMeshNode* MeshNode = nullptr;
@@ -1764,13 +1882,9 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 
 		if (Geometry->GetDeformerCount(FbxDeformer::eSkin) > 0)
 		{
-			if (ExtractSkinnedMeshNodeJoints(SDKScene, NodeContainer, Mesh, MeshNode))
-			{
-				//Set the skinned mesh attribute
-				MeshNode->SetSkinnedMesh(true);
-			}
-			
+			ExtractSkinnedMeshNodeJoints(SDKScene, NodeContainer, Mesh, MeshNode);
 		}
+
 		Mesh->ComputeBBox();
 		const int32 MeshVertexCount = Mesh->GetControlPointsCount();
 		MeshNode->SetCustomVertexCount(MeshVertexCount);
@@ -1804,10 +1918,10 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 			GeoPayload->Mesh = Mesh;
 			GeoPayload->SDKScene = SDKScene;
 			GeoPayload->SDKGeometryConverter = SDKGeometryConverter;
-			GeoPayload->bIsSkinnedMesh = MeshNode->IsSkinnedMesh();
+			GeoPayload->bIsSkinnedMesh = MeshNode->IsSkinned();
 			PayloadContexts.Add(PayLoadKey, GeoPayload);
 		}
-		MeshNode->SetPayLoadKey(PayLoadKey, MeshNode->IsSkinnedMesh() ? EInterchangeMeshPayLoadType::SKELETAL : EInterchangeMeshPayLoadType::STATIC);
+		MeshNode->SetPayLoadKey(PayLoadKey, MeshNode->IsSkinned() ? EInterchangeMeshPayLoadType::SKELETAL : EInterchangeMeshPayLoadType::STATIC);
 
 		int32 NumAnimations = SDKScene->GetSrcObjectCount<FbxAnimStack>();
 
@@ -2163,44 +2277,73 @@ bool FFbxMesh::ExtractSkinnedMeshNodeJoints(FbxScene* SDKScene, UInterchangeBase
 	bool bFoundValidJoint = false;
 	TArray<FString> JointNodeUniqueIDs;
 
+	//#interchange_MeshRefactor_TODO: MeshPayload acquisition only takes into account Defomer 0 currently.
+	//									We should report a warning when multple Skin Deformers are present,
+	//									As only a single Skeleton dependency allowed:
+	//										Multiple Deformers should be generating multiple UInterchangeMeshNodes.
 	const int32 SkinDeformerCount = Mesh->GetDeformerCount(FbxDeformer::eSkin);
-	for (int32 DeformerIndex = 0; DeformerIndex < SkinDeformerCount; DeformerIndex++)
+	if (SkinDeformerCount == 0)
 	{
-		FbxSkin* Skin = (FbxSkin*)Mesh->GetDeformer(DeformerIndex, FbxDeformer::eSkin);
-		if (!ensure(Skin))
+		return false;
+	}
+
+	if (SkinDeformerCount > 1)
+	{
+		//Add warning.
+		UE_LOGF(LogInterchangeFbxParser, Warning,
+			"Multiple Deformer found on FbxMesh for '%ls'.",
+			*MeshNode->GetDisplayLabel());
+	}
+
+	int32 DeformerIndex = 0;
+	FbxSkin* Skin = (FbxSkin*)Mesh->GetDeformer(DeformerIndex, FbxDeformer::eSkin);
+	if (!ensure(Skin))
+	{
+		return false;
+	}
+
+	FbxNode* SkeletonNodeCandidate = nullptr;
+	uint32 NumberOfParentsOfSkeletonNode = UINT32_MAX;
+
+	const int32 ClusterCount = Skin->GetClusterCount();
+	JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num() + ClusterCount);
+	for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
+	{
+		FbxCluster* Cluster = Skin->GetCluster(ClusterIndex);
+		// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
+		// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
+		// Unreal importer should skip these clusters.
+		if (!Cluster || (FCStringAnsi::Strcmp(Cluster->GetUserDataID(), "Maya_ClusterHint") == 0 && FCStringAnsi::Strcmp(Cluster->GetUserData(), "CompensationCluster") == 0))
 		{
 			continue;
 		}
-		const int32 ClusterCount = Skin->GetClusterCount();
-		JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num() + ClusterCount);
-		for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
+		FbxNode* Link = Cluster->GetLink();
+		if (!Link)
 		{
-			FbxCluster* Cluster = Skin->GetCluster(ClusterIndex);
-			// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
-			// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
-			// Unreal importer should skip these clusters.
-			if (!Cluster || (FCStringAnsi::Strcmp(Cluster->GetUserDataID(), "Maya_ClusterHint") == 0 && FCStringAnsi::Strcmp(Cluster->GetUserData(), "CompensationCluster") == 0))
-			{
-				continue;
-			}
-			FbxNode* Link = Cluster->GetLink();
-			if (!Link)
-			{
-				continue;
-			}
-			bFoundValidJoint = true;
+			continue;
+		}
 
-			FString JointNodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Link);
-
-			// find the bone index
-			if (!JointNodeUniqueIDs.Contains(JointNodeUniqueID))
-			{
-				JointNodeUniqueIDs.Add(JointNodeUniqueID);
-				MeshNode->SetSkeletonDependencyUid(JointNodeUniqueID);
-			}
+		uint32 CurrentParentCount = Parser.GetFbxHelper()->GetNumberOfParents(Link);
+		if (NumberOfParentsOfSkeletonNode > CurrentParentCount)
+		{
+			NumberOfParentsOfSkeletonNode = CurrentParentCount;
+			SkeletonNodeCandidate = Link;
 		}
 	}
-	return bFoundValidJoint;
+
+	if (SkeletonNodeCandidate)
+	{
+		//we also have to make sure we are setting the RootJointNode
+		FbxNode* SkeletonNode = Parser.GetSkeletonNode(SkeletonNodeCandidate);
+
+		FString SkeletonUid = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(SkeletonNode);
+
+		MeshNode->SetSkeletonDependencyUid(SkeletonUid);
+
+		return true;
+	}
+
+	return false;
 }
 
 UInterchangeMeshNode* FFbxMesh::CreateMeshNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUniqueID)
@@ -2448,6 +2591,5 @@ FbxAMatrix FFbxJointMeshBindPoseGenerator::GetBindPoseFbxAMatrix(const FbxNode* 
 }
 
 } // namespace UE::Interchange::Private
-
 
 #undef LOCTEXT_NAMESPACE

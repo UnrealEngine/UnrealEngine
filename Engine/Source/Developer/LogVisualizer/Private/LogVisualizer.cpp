@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LogVisualizer.h"
 
@@ -361,6 +362,18 @@ void FLogVisualizer::GotoLastItemAnyRow()
 	if (LastItemTimeStamp > -1.0)
 	{
 		TimeSliderController->CommitScrubPosition(LastItemTimeStamp, /*bIsScrubbing*/false);
+	}
+}
+
+void FLogVisualizer::GotoTimestampIfLater(double NewTimeStamp)
+{
+	if (TimeSliderController.IsValid())
+	{
+		const double CurrentScrub = TimeSliderController->GetTimeSliderArgs().ScrubPosition.Get();
+		if (NewTimeStamp > CurrentScrub)
+		{
+			TimeSliderController->CommitScrubPosition(NewTimeStamp, /*bIsScrubbing*/false);
+		}
 	}
 }
 

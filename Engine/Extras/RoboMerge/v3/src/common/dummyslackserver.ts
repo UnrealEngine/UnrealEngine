@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 import { AppInterface, Handler, WebRequest } from './webserver'
 import { setDefault } from './helper'
 
 // This must be kept in sync with tests.ts
 class DummyThread {
-	CL: number
-	target: string
-	timestamp: number
-	messages: string[] // the first message is the original post, the rest are replies
+	CL?: number
+	target!: string
+	timestamp!: number
+	messages!: string[] // the first message is the original post, the rest are replies
 }
 
 // The initial messages of any threads
@@ -18,6 +19,15 @@ const posted = new Map<string, Map<string, DummyThread[]>>()
 // The contents of each thread
 // channel -> timestamp -> messages
 const threads = new Map<string, Map<number, DummyThread>>()
+
+// Slack timestamps identify a thread, so they have to be unique. Two conflicts posted in the
+// same millisecond would otherwise share one, and the second thread would swallow the first's
+// replies.
+let lastTimestamp = 0
+function nextTimestamp() {
+	lastTimestamp = Math.max(Date.now(), lastTimestamp + 1)
+	return lastTimestamp
+}
 
 export class DummySlackApp implements AppInterface {
 
@@ -60,14 +70,12 @@ export class DummySlackApp implements AppInterface {
 				return { ok: true }
 			}
 			else {
-				let cl = dataObj.cl
-				let target = dataObj.target
-				if (cl && target) {
-
+				const target = dataObj.target
+				if (target) {
 					const dummyThread = new DummyThread
-					dummyThread.CL = cl
+					dummyThread.CL = dataObj.cl
 					dummyThread.target = target
-					dummyThread.timestamp = Date.now()
+					dummyThread.timestamp = nextTimestamp()
 					dummyThread.messages = [dataObj.attachments[0].text]
 
 					setDefault(
@@ -80,10 +88,9 @@ export class DummySlackApp implements AppInterface {
 
 					return { ok: true, ts: dummyThread.timestamp }
 				}
-				else {
-					console.log('dummy-slack POST: cl or edge not found', command, data)
-					return { error: "cl or edge not found"}
-				}
+				// No target implies the message is not persistent, so we don't return a thread_ts so any
+				// attempt to reply will fail at the call site rather than in the dummy's thread handler.
+				return { ok: true }
 			}
 		}		
 		else if (command === "chat.update") {

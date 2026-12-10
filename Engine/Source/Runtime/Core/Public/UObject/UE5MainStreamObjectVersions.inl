@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #if defined(DEFINE_UE5_MAIN_VERSIONS)
 #define UE5_MAIN_VERSION(Version, ID) Version,
@@ -379,6 +380,18 @@ UE5_MAIN_VERSION(CompositeCameraReferenceRefactor, 122)
 
 // Skeletal mesh section now contains a bool for whether it contains a unified bone map.
 UE5_MAIN_VERSION(SkeletalMeshUnifiedBoneMap, 123)
+
+// Preserve explicit Filmic post-process overrides after adding Project Default
+UE5_MAIN_VERSION(PostProcessProjectDefaultTonemappingMethod, 124)
+
+// FMovieSceneMarkedFrame stores its position as a start/end range instead of a single FrameNumber
+UE5_MAIN_VERSION(MarkedFrameRangeAdded, 125)
+
+// Sequence slot pool serialization for ASTP instances
+UE5_MAIN_VERSION(AnimSequenceTransformProviderSequenceSlots, 126)
+
+// UAF bindable value bindings are a reflected TInstancedStruct property instead of being written before the tagged properties
+UE5_MAIN_VERSION(UAFBindableValueBindingInstancedStruct, 127)
 
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_MAIN_VERSION

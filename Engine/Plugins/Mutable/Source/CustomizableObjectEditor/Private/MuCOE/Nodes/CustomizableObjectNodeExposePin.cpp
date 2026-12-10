@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
 
 #include "ObjectEditorUtils.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/ICustomizableObjectModule.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 
@@ -130,7 +132,7 @@ void UCustomizableObjectNodeExposePin::BackwardsCompatibleFixup(int32 Customizab
 				Pin->PinName = TEXT("Texture");
 				Pin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
 			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+			else if (PinType == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
 			{
 				Pin->PinName = TEXT("PassThrough Texture");
 				Pin->PinFriendlyName = LOCTEXT("PassThrough_Image_Pin_Category", "PassThrough Texture");
@@ -214,13 +216,38 @@ void UCustomizableObjectNodeExposePin::BackwardsCompatibleFixup(int32 Customizab
 			}
 		}
 	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AnimClassPinCategory)
+	{
+		if (PinType == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+		{
+			PinType = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+
+			for (UEdGraphPin* Pin : Pins)
+			{
+				if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_AnimClass_Passthrough)
+				{
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_AnimClass;
+				}
+			}
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughTexturePinsAsObjects)
+	{
+		// The pins are converted by UCustomizableObjectNode.
+		if (PinType == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
+		{
+			PinType = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
+		}
+	}
 }
 
 
-bool UCustomizableObjectNodeExposePin::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
+bool UCustomizableObjectNodeExposePin::CanConnect(const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
 {
 	// Check the pin types do match
-	bOutArePinsCompatible = Super::CanConnect(InOwnedInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutArePinsCompatible);
+	bOutArePinsCompatible = Super::CanConnect(InInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutArePinsCompatible);
 
 	// Check the type of the other node to make sure it is not one we do not want to allow the connection with
 	bOutIsOtherNodeBlocklisted = Cast<UCustomizableObjectNodeExternalPin>(InOutputPin->GetOwningNode()) != nullptr;

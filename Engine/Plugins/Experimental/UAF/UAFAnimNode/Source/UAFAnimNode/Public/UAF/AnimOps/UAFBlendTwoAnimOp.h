@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/AnimOps/UAFBlendRotationSpace.h"
 
 #include "UAFBlendTwoAnimOp.generated.h"
 
@@ -28,6 +30,7 @@ namespace UE::UAF
 	 * Then we have:
 	 *     Result = Interpolate(A, B, Alpha)
 	 * An Alpha of 0.0 returns A while 1.0 returns B (top)
+	 * The result is in A's space, except at an Alpha of 1.0, where B passes through.
 	 */
 	USTRUCT()
 	struct FUAFBlendTwoAnimOp : public FUAFAnimOp
@@ -41,6 +44,9 @@ namespace UE::UAF
 		UE_API void SetInterpolationCurve(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
 
 		UE_API void SetBlendOption(EAlphaBlendOption InBlendOption);
+
+		// Sets the space to blend rotations in.
+		UE_API void SetRotationSpace(EUAFBlendRotationSpace InRotationSpace);
 		
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
@@ -52,10 +58,6 @@ namespace UE::UAF
 		// The desired interpolation alpha between the two input keyframes
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		float DesiredInterpolationAlpha = 0.0f;
-
-		// The actual interpolation alpha between the two input keyframes
-		UPROPERTY(VisibleAnywhere, Category = Properties)
-		float ActualInterpolationAlpha = 0.0f;
 
 		// The curve to evaluate and extract the interpolation alpha between the two input keyframes
 		UPROPERTY(VisibleAnywhere, Category = Properties)
@@ -69,6 +71,9 @@ namespace UE::UAF
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 		
 		TFunction<float(float)> InputScaleBiasClampFn;
+
+		UPROPERTY(VisibleAnywhere, Category = Properties)
+		EUAFBlendRotationSpace RotationSpace = EUAFBlendRotationSpace::Auto;
 	};
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "SAnimLayers.h"
 #include "AnimLayers.h"
 #include "Templates/SharedPointer.h"
@@ -102,6 +103,7 @@ public:
 	void AddSelected() const;
 	void RemoveSelected() const;
 	void Duplicate() const;
+	void ExtractSelectedObjects() const;
 	void DeleteAnimLayer() const;
 	void SetPassthroughKey() const;
 	void SetKey() const;
@@ -220,6 +222,25 @@ void FAnimLayerSourceUIEntry::Duplicate() const
 				if (Index != INDEX_NONE)
 				{
 					AnimLayers->DuplicateAnimLayer(SequencerPtr.Get(), Index);
+				}
+			}
+		}
+		ClearCaches();
+	}
+}
+
+void FAnimLayerSourceUIEntry::ExtractSelectedObjects() const
+{
+	if (AnimLayer)
+	{
+		if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
+		{
+			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+			{
+				int32 Index = GetAnimLayerIndex();
+				if (Index != INDEX_NONE)
+				{
+					AnimLayers->ExtractSelectedObjects(SequencerPtr.Get(), Index);
 				}
 			}
 		}
@@ -522,11 +543,13 @@ private:
 	void RemoveSelected();
 	void SelectObjects();
 	void Duplicate();
+	void ExtractSelectedObjects();
 	void MergeLayers();
 	void AdjustmentBlend();
 	void SetPassthroughKey();
 	void DeleteAnimLayer();
 	void Rename();
+	void CreateAnimLayersFromSelectedTracks();
 
 	mutable bool bWaitingToUpdateSourceList = false;
 
@@ -1221,6 +1244,25 @@ void FAnimLayerSourcesView::Duplicate()
 	}
 }
 
+void FAnimLayerSourcesView::ExtractSelectedObjects()
+{
+	TArray<FAnimLayerSourceUIEntryPtr> Selected;
+	SourcesListView->GetSelectedItems(Selected);
+	if (Selected.Num() > 0)
+	{
+		const FScopedTransaction Transaction(LOCTEXT("ExtractSelectedObjects_Transaction", "Extract Selected Objects"), !GIsTransacting);
+		for (const FAnimLayerSourceUIEntryPtr& Ptr : Selected)
+		{
+			Ptr->ExtractSelectedObjects();
+		}
+
+		if (Controller)
+		{
+			Controller->RefreshSourceData(true);
+		}
+	}
+}
+
 void FAnimLayerSourcesView::AdjustmentBlend()
 {
 	if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
@@ -1623,36 +1665,48 @@ void FAnimLayerSourcesView::Rename()
 	}
 }
 
+void FAnimLayerSourcesView::CreateAnimLayersFromSelectedTracks()
+{
+	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
+	if (UAnimLayers::CreateAnimLayersFromSelectedTracks(SequencerPtr.Get()) && Controller)
+	{
+		Controller->RefreshSourceData(true);
+	}
+}
+
 TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 {
 	if (TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset())
 	{
+		const bool bShouldCloseWindowAfterMenuSelection = true;
+		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
+
 		if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 		{
-			const bool bShouldCloseWindowAfterMenuSelection = true;
-			FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
-
 			TArray<FAnimLayerSourceUIEntryPtr> Selected;
 			SourcesListView->GetSelectedItems(Selected);
 			int32 BaseLayerIndex = Algo::IndexOfByPredicate(Selected, [AnimLayers](const FAnimLayerSourceUIEntryPtr& Key)
 				{
 					return (Key.IsValid() && Key->GetAnimLayerIndex() == 0);
 				});
-			//if we have a base layer selected only show Merge 
+			//if we have a base layer selected show Extract (into a new Override layer) and Merge
 			if (BaseLayerIndex != INDEX_NONE)
 			{
+				MenuBuilder.BeginSection("AnimLayerContextMenuLayer", LOCTEXT("AnimLayerContextMenuLayer", "Layer"));
+				{
+					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::ExtractSelectedObjects));
+					const FText Label = LOCTEXT("ExtractSelectedObjects", "Extract Selected Objects");
+					const FText ToolTipText = LOCTEXT("ExtractSelectedObjectsBaseTooltip", "Extract the selected controls/objects into a new Override layer, removing their keys from the Base Layer");
+					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
+				}
 				if (Selected.Num() > 1)
 				{
-					MenuBuilder.BeginSection("AnimLayerContextMenuLayer", LOCTEXT("AnimLayerContextMenuLayer", "Layer"));
-
 					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::MergeLayers));
 					const FText Label = LOCTEXT("MergeLayers", "Merge Layers");
 					const FText ToolTipText = LOCTEXT("MergeLayerstooltip", "Merge selected layers");
 					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
 				}
-				MenuBuilder.AddMenuSeparator();
-				return MenuBuilder.MakeWidget();
-
+				MenuBuilder.EndSection();
 			}
 			else if (Selected.Num() > 0)
 			{
@@ -1682,6 +1736,12 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::Duplicate));
 					const FText Label = LOCTEXT("Duplicate", "Duplicate");
 					const FText ToolTipText = LOCTEXT("Duplicatetooltip", "Duplicate to new layer");
+					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
+				}
+				{
+					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::ExtractSelectedObjects));
+					const FText Label = LOCTEXT("ExtractSelectedObjects", "Extract Selected Objects");
+					const FText ToolTipText = LOCTEXT("ExtractSelectedObjectstooltip", "Extract the selected controls/objects into a new layer, removing them from this layer");
 					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
 				}
 				if (Selected.Num() > 1)
@@ -1725,10 +1785,19 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 				}
 
 				MenuBuilder.EndSection();
-
-				return MenuBuilder.MakeWidget();
 			}
 		}
+
+		MenuBuilder.BeginSection("AnimLayerContextMenuTracks", LOCTEXT("AnimLayerContextMenuTracks", "Tracks"));
+		{
+			FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::CreateAnimLayersFromSelectedTracks));
+			const FText Label = LOCTEXT("CreateAnimLayersFromSelectedTracks", "Create Layers From Selected Tracks");
+			const FText ToolTipText = LOCTEXT("CreateAnimLayersFromSelectedTracksTooltip", "Create anim layers from the track rows of the tracks selected in Sequencer. The first Absolute section goes into the Base Layer and rows with the same name share a layer");
+			MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
+		}
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
 	}
 	return nullptr;
 }

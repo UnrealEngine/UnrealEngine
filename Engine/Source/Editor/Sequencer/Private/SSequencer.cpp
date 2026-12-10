@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSequencer.h"
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
@@ -93,6 +94,7 @@
 #include "MovieSceneTrackEditor.h"
 #include "SSequencerSplitterOverlay.h"
 #include "SequencerHotspots.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "SSequencerTimePanel.h"
 #include "MVVM/ViewModels/VirtualTrackArea.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -156,6 +158,7 @@
 #include "Settings/EditorExperimentalSettings.h"
 #include "SimpleView/SimpleViewTimeline.h"
 #include "SimpleView/SimpleViewUtils.h"
+#include "SimpleView/Widgets/SSequencerSimpleView.h"
 #include "SPopoutTabInlineContent.h"
 #include "ToolableTimeline/ToolableTimeline.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -287,7 +290,8 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		TimeSliderArgs.GlobalMarkedFrames = InArgs._GlobalMarkedFrames;
 		TimeSliderArgs.OnSetMarkedFrame = InArgs._OnSetMarkedFrame;
 		TimeSliderArgs.OnAddMarkedFrame = InArgs._OnAddMarkedFrame;
-		TimeSliderArgs.OnDeleteAllMarkedFrames = InArgs._OnDeleteAllMarkedFrames;
+		TimeSliderArgs.OnAddMarkedFrameRange = InArgs._OnAddMarkedFrameRange;
+		TimeSliderArgs.OnDeleteMarkedFrames = InArgs._OnDeleteMarkedFrames;
 		TimeSliderArgs.AreMarkedFramesLocked = InArgs._AreMarkedFramesLocked;
 		TimeSliderArgs.OnToggleMarkedFramesLocked = InArgs._OnToggleMarkedFramesLocked;
 	}
@@ -375,6 +379,26 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	OutlinerAndTrackAreaContent = ConstructOutlinerAndTrackArea(InArgs, TimeSliderArgs);
 
+	// Populate the section-area tool overlay with widgets contributed by external modules via
+	// ISequencerModule::RegisterSequencerOverlayWidget. Each factory may return null (opt-out).
+	if (SectionAreaToolOverlayContainer.IsValid())
+	{
+		ISequencerModule& SequencerModuleRef = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
+		for (const FOnCreateSequencerOverlayWidget& Delegate : SequencerModuleRef.GetSequencerOverlayWidgetDelegates())
+		{
+			if (Delegate.IsBound())
+			{
+				if (TSharedPtr<SWidget> OverlayWidget = Delegate.Execute(SequencerRef))
+				{
+					SectionAreaToolOverlayContainer->AddSlot()
+					[
+						OverlayWidget.ToSharedRef()
+					];
+				}
+			}
+		}
+	}
+
 	const TSharedRef<FSequencerEditorViewModelImpl> RootViewModel = SequencerRef->GetViewModelImpl();
 	const auto IsLinkedToggleButtonVisible = [WeakRootViewModel = RootViewModel.ToWeakPtr()]()
 	{
@@ -445,6 +469,17 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 				if (const TSharedPtr<SSequencer> This = ThisWeak.Pin())
 				{
 					This->EnableSimpleView(This->IsSimpleView());
+
+					// Restore the popped-out transport controls now that layout restore is complete, so the
+					// tab returns to its previously docked location instead of floating.
+					const USequencerSettings* const SequencerSettings = This->GetSequencerSettings();
+					if (SequencerSettings
+						&& SequencerSettings->ShouldShowTransportControls()
+						&& SequencerSettings->ShouldRestoreTransportControlsPoppedOut()
+						&& This->TransportControlsPopoutTab.IsValid())
+					{
+						This->TransportControlsPopoutTab->Popout(true);
+					}
 				}
 			});
 	}
@@ -765,6 +800,51 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 	return OutlinerAndTrackAreaContent.ToSharedRef();
 }
 
+TSharedRef<SWidget> SSequencer::ConstructOutlinerContent(const TSharedRef<FSequencer>& InSequencer)
+{
+	return SNew(SBox)
+		.MinDesiredWidth(MinOutlinerWidth)
+		.WidthOverride(this, &SSequencer::GetOutlinerWidth)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.Expose(OutlinerSearchAndFilterSlot)
+			.AutoHeight()
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
+					.Padding(FAppStyle::GetMargin(TEXT("Sequencer.FilterAreaMargin")))
+					.Clipping(EWidgetClipping::ClipToBounds)
+					[
+						SAssignNew(SearchAndFilterRow, SVerticalBox)
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBox)
+					.HeightOverride_Lambda([this]()
+						{
+							return TimeSliderController.IsValid() ? TimeSliderController->GetMarkedFrameHeaderHeight() : 0.f;
+						})
+				]
+			]
+			+ SVerticalBox::Slot()
+			[
+				ConstructMainTreeView(InSequencer)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				ConstructTransportPanel(InSequencer)
+			]
+		];
+}
+
 TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs)
 {
 	using namespace UE::Sequencer;
@@ -791,33 +871,7 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 				TreeViewWidth = InSlotSize;
 			})
 		[
-			SNew(SBox)
-			.MinDesiredWidth(MinOutlinerWidth)
-			.WidthOverride(this, &SSequencer::GetOutlinerWidth)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.Expose(OutlinerSearchAndFilterSlot)
-				.AutoHeight()
-				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
-					.Padding(FAppStyle::GetMargin(TEXT("Sequencer.FilterAreaMargin")))
-					.Clipping(EWidgetClipping::ClipToBounds)
-					[
-						SAssignNew(SearchAndFilterRow, SVerticalBox)
-					]
-				]
-				+ SVerticalBox::Slot()
-				[
-					ConstructMainTreeView(SequencerRef)
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					ConstructTransportPanel(SequencerRef)
-				]
-			]
+			ConstructOutlinerContent(SequencerRef)
 		]
 		+ SSplitter::Slot()
 		[
@@ -951,6 +1005,15 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 						SNew(STrackAreaOverlay, SequencerRef->GetViewModel())
 					]
 
+					// Empty overlay container; widgets contributed via
+					// ISequencerModule::RegisterSequencerOverlayWidget are added as slots here
+					// during Construct (after this widget tree has been built).
+					+ SOverlay::Slot()
+					.ZOrder(18)
+					[
+						SAssignNew(SectionAreaToolOverlayContainer, SOverlay)
+					]
+
 					// Overlay that draws the scrub position
 					+ SOverlay::Slot()
 					.ZOrder(20)
@@ -1030,6 +1093,11 @@ TSharedRef<SSplitter> SSequencer::ConstructOutlinerAndTrackArea(const FArguments
 
 TSharedRef<SWidget> SSequencer::ConstructMainTreeView(const TSharedRef<FSequencer>& InSequencer)
 {
+	// The slots below are (re)created with their default size rules (pinned: auto, tree: fill), so any
+	// previously-applied fill state is no longer in effect. Reset the tracking flag so the next
+	// UpdatePinnedAreaLayout() re-applies the correct rules if needed.
+	bPinnedAreaFillsMainArea = false;
+
 	return SAssignNew(MainSequencerArea, SVerticalBox)
 
 		// Pinned Tree View
@@ -1048,6 +1116,7 @@ TSharedRef<SWidget> SSequencer::ConstructMainTreeView(const TSharedRef<FSequence
 
 		// Tree View
 		+ SVerticalBox::Slot()
+		.Expose(OutlinerTreeSlot)
 		[
 			SNew(SOverlay)
 
@@ -1559,18 +1628,10 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			TAttribute<FSlateIcon> SaveIcon;
 			SaveIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([WeakSequencer] 
 			{
-				if (WeakSequencer.IsValid())
+				const TSharedPtr<FSequencer> PinnedSequencer = WeakSequencer.Pin();
+				if (PinnedSequencer.IsValid() && PinnedSequencer->HasDirtyMovieScenePackages())
 				{
-					TArray<UMovieScene*> MovieScenesToSave;
-					MovieSceneHelpers::GetDescendantMovieScenes(WeakSequencer.Pin()->GetRootMovieSceneSequence(), MovieScenesToSave);
-					for (UMovieScene* MovieSceneToSave : MovieScenesToSave)
-					{
-						UPackage* MovieScenePackageToSave = MovieSceneToSave->GetOuter()->GetOutermost();
-						if (MovieScenePackageToSave->IsDirty())
-						{
-							return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.SaveChanged");
-						}
-					}
+					return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.SaveChanged");
 				}
 				return FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Save");
 			}));
@@ -1855,31 +1916,15 @@ void SSequencer::FillAdvancedMenu(FMenuBuilder& MenuBuilder)
 	{
 		auto SetNetworkMode = [WeakSequencer = SequencerPtr](EMovieSceneServerClientMask InMode)
 		{
-			TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
-			if (SequencerPin)
+			if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
 			{
-				// When changing the enumlated network mode, we have to re-initialize and re-compile the 
-				// sequence data to ensure that the emulation is reading the correct client/server/all data
-				FMovieSceneRootEvaluationTemplateInstance& Template = SequencerPin->GetEvaluationTemplate();
-
-				UMovieSceneSequence* RootSequence = Template.GetRootSequence();
-
-				// Set the new emulation mode
-				Template.SetEmulatedNetworkMask(InMode);
-				// Since sequencer owns its own compiled data manager, it's ok to override the mask here and reset everything
-				Template.GetCompiledDataManager()->SetEmulatedNetworkMask(InMode);
-				// Reinitialize the template again
-				Template.Initialize(*RootSequence, *SequencerPin, Template.GetCompiledDataManager());
+				Sequencer->SetEmulatedNetworkMask(InMode);
 			}
 		};
 		auto IsNetworkModeChecked = [WeakSequencer = SequencerPtr](EMovieSceneServerClientMask InMode)
 		{
-			TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
-			if (SequencerPin)
-			{
-				return InMode == SequencerPin->GetEvaluationTemplate().GetEmulatedNetworkMask();
-			}
-			return false;
+			const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+			return Sequencer.IsValid() ? Sequencer->GetEmulatedNetworkMask() == InMode : false;
 		};
 
 		MenuBuilder.AddMenuEntry(
@@ -2053,11 +2098,12 @@ void SSequencer::PopulateViewOptionMenu(UToolMenu* InToolMenu)
 			);
 	}
 
-	FToolMenuSection& MarkedFramesSection = InToolMenu->AddSection("MarkedFrames", LOCTEXT("MarkedFramesHeader", "Marked Frames"));
+	FToolMenuSection& MarkedFramesSection = InToolMenu->AddSection("MarkedFrames", LOCTEXT("MarkedFramesHeader", "Marks and Mark Ranges"));
 	{
 		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFrames);
 		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleShowMarkedFramesGlobally);
 		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ClearGlobalMarkedFrames);
+		MarkedFramesSection.AddMenuEntry(FSequencerCommands::Get().ToggleSyncSelectionRangeToMarkRange);
 	}
 }
 
@@ -2745,6 +2791,10 @@ void SSequencer::UpdateLayoutTree()
 		// track lanes that should no longer exist.
 		TreeView->Refresh();
 
+		// TreeView->Refresh() also refreshes the pinned tree, so both root-node sets are now current.
+		// Update the pinned/main slot sizing in case pinning (or a structural change) emptied the main area.
+		UpdatePinnedAreaLayout();
+
 		if (!NodePathToRename.IsEmpty())
 		{
 			TArray<TSharedPtr<FViewModel>> AllNodes;
@@ -3110,13 +3160,24 @@ FReply SSequencer::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dr
 	return bWasDropHandled ? FReply::Handled() : FReply::Unhandled();
 }
 
-FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) 
+static bool IsControlKey(const FKey& InKey)
+{
+	return InKey == EKeys::LeftControl || InKey == EKeys::RightControl;
+}
+
+FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
 	// A toolkit tab is active, so direct all command processing to it
 	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 	if (!Sequencer.IsValid())
 	{
 		return FReply::Unhandled();
+	}
+
+	const FKey Key = InKeyEvent.GetKey();
+	if (!InKeyEvent.IsRepeat() && IsControlKey(Key))
+	{
+		FSlateApplication::Get().QueryCursor();
 	}
 
 	// Give the independent timeline commands a chance to process before Sequencer
@@ -3130,6 +3191,17 @@ FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKe
 	if (Sequencer->GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SSequencer::OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
+{
+	const FKey Key = InKeyEvent.GetKey();
+	if (IsControlKey(Key))
+	{
+		FSlateApplication::Get().QueryCursor();
 	}
 
 	return FReply::Unhandled();
@@ -3168,6 +3240,20 @@ void SSequencer::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	SCompoundWidget::OnMouseLeave(MouseEvent);
 	PendingFocus.ResetPendingFocus();
+}
+
+FReply SSequencer::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	// In simple view, keyboard input is handled by the simple view widget, so forward focus to it
+	if (SimpleViewTimeline.IsValid() && SimpleViewTimeline->IsInSimpleView())
+	{
+		if (const TSharedPtr<UE::Sequencer::SimpleView::SSequencerSimpleView> SimpleViewWidget = SimpleViewTimeline->GetSimpleViewWidget())
+		{
+			return FReply::Handled().SetUserFocus(SimpleViewWidget.ToSharedRef(), InFocusEvent.GetCause());
+		}
+	}
+
+	return SCompoundWidget::OnFocusReceived(MyGeometry, InFocusEvent);
 }
 
 void SSequencer::AddFromContentBrowser()
@@ -3477,13 +3563,64 @@ float SSequencer::GetPinnedAreaMaxHeight() const
 		return 0.0f;
 	}
 
-	// Allow the pinned area to use up to 2/3rds of the sequencer area
-	return MainSequencerArea->GetCachedGeometry().GetLocalSize().Y * 0.666f;
+	const float TotalHeight = MainSequencerArea->GetCachedGeometry().GetLocalSize().Y;
+
+	// When there are no unpinned items the main tree area has nothing to show, so let the pinned area
+	// expand into the whole sequencer area rather than leaving an empty band below it. Otherwise cap
+	// it at 2/3rds so the (scrollable) main tree always remains usable. (The main tree always has a
+	// default spacer root node, so use HasContentRootNodes() rather than GetNumRootNodes().)
+	if (TreeView.IsValid() && !TreeView->HasContentRootNodes())
+	{
+		return TotalHeight;
+	}
+
+	return TotalHeight * 0.666f;
+}
+
+void SSequencer::UpdatePinnedAreaLayout()
+{
+	if (!OutlinerPinnedSlot || !OutlinerTreeSlot)
+	{
+		return;
+	}
+
+	// The trees always carry a default spacer root node, so test for real content rather than a raw
+	// root-node count (an empty main tree still reports one spacer node).
+	const bool bHasPinned   = PinnedTreeView.IsValid() && PinnedTreeView->HasContentRootNodes();
+	const bool bHasUnpinned = TreeView.IsValid()       && TreeView->HasContentRootNodes();
+
+	// With pinned items and nothing left in the main area, let the pinned area fill the space so the
+	// pinned items "take as much room as they can" instead of leaving a dead band beneath them. The
+	// track-area side mirrors this via its HeightOverride lambda and the shared GetPinnedAreaMaxHeight
+	// cap, so only the outliner slots need flipping here.
+	const bool bShouldFill = bHasPinned && !bHasUnpinned;
+	if (bShouldFill == bPinnedAreaFillsMainArea)
+	{
+		return;
+	}
+
+	bPinnedAreaFillsMainArea = bShouldFill;
+
+	if (bShouldFill)
+	{
+		OutlinerPinnedSlot->SetFillHeight(1.0f);
+		OutlinerTreeSlot->SetAutoHeight();
+	}
+	else
+	{
+		OutlinerPinnedSlot->SetAutoHeight();
+		OutlinerTreeSlot->SetFillHeight(1.0f);
+	}
+
+	if (MainSequencerArea.IsValid())
+	{
+		MainSequencerArea->Invalidate(EInvalidateWidgetReason::Layout);
+	}
 }
 
 EVisibility SSequencer::GetPinnedAreaVisibility() const
 {
-	return PinnedTreeView->GetNumRootNodes() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+	return PinnedTreeView->HasContentRootNodes() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FText SSequencer::GetBreadcrumbTextForSection(TWeakObjectPtr<UMovieSceneSubSection> SubSection) const
@@ -3876,8 +4013,8 @@ EVisibility SSequencer::GetDebugVisualizerVisibility() const
 
 double SSequencer::GetSpinboxDelta() const
 {
-	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
-	return Sequencer->GetDisplayRateDeltaFrameCount();
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	return Sequencer.IsValid() ? UE::Sequencer::FSequencerMarkedFrameHelper::GetDisplayRateDeltaFrameCount(*Sequencer) : 0.0;
 }
 
 bool SSequencer::IsReadOnly() const
@@ -4513,8 +4650,6 @@ void SSequencer::SetTransportControlsPoppedOut(const bool bInPoppedOut)
 		return;
 	}
 
-	const bool bWasTransportControlsPoppedOut = IsTransportControlsPoppedOut();
-
 	// Update both the live state and the hidden persisted restore preference
 	SequencerSettings->SetTransportControlsPoppedOut(bInPoppedOut);
 	SequencerSettings->SetRestoreTransportControlsPoppedOut(bInPoppedOut);
@@ -4522,21 +4657,6 @@ void SSequencer::SetTransportControlsPoppedOut(const bool bInPoppedOut)
 	if (SequencerSettings->ShouldShowTransportControls() && TransportControlsPopoutTab.IsValid())
 	{
 		TransportControlsPopoutTab->Popout(bInPoppedOut);
-	}
-
-	if (bInPoppedOut)
-	{
-		if (!bWasTransportControlsPoppedOut)
-		{
-			SetSelectionDetailsPoppedOut(true);
-		}
-	}
-	else
-	{
-		if (bWasTransportControlsPoppedOut)
-		{
-			SetSelectionDetailsPoppedOut(false);
-		}
 	}
 
 	RebuildMainContent();
@@ -4584,9 +4704,14 @@ void SSequencer::EnableSimpleView(const bool bInEnable)
 {
 	if (SimpleViewTimeline.IsValid())
 	{
+		const bool bWasInSimpleView = IsSimpleView();
+
 		SimpleViewTimeline->EnableSimpleView(bInEnable);
 
-		RebuildMainContent();
+		if (bWasInSimpleView != IsSimpleView())
+		{
+			RebuildMainContent();
+		}
 	}
 }
 

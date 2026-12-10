@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -131,7 +132,11 @@ public:
 	UE_API void ResetDrag(const FInputDeviceState& InputState);
 
 	bool IsDragging() const { return bDragging; }
-	FVector2D GetMouseDownPosition() const { return MouseDownPosition; }
+
+	/**
+	 * @return the device ray captured at the initiating button press
+	 */
+	FInputDeviceRay GetMouseDownRay() const { return MouseDownRay; }
 	
 protected:
 	
@@ -152,8 +157,8 @@ protected:
 	/** Distance after which a drag is considered such */
 	float DragDistanceThreshold = 2.0f;
 	
-	/** Cached cursor position */
-	FVector2D MouseDownPosition;
+	/** Device ray captured from the initiating button press */
+	FInputDeviceRay MouseDownRay = FInputDeviceRay(FRay());
 
 	TOptional<float> MouseTraveledDistance;
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -46,6 +47,7 @@ using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
+using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
 using HordeServer.RCA;
@@ -132,6 +134,12 @@ namespace HordeServer.Notifications.Sinks
 
 			[JsonPropertyName("view")]
 			public SlackView? View { get; set; }
+
+			[JsonPropertyName("channel")]
+			public SlackChannelRef? Channel { get; set; }
+
+			[JsonPropertyName("message")]
+			public SlackMessageRef? Message { get; set; }
 		}
 
 		class ActionInfo
@@ -144,6 +152,18 @@ namespace HordeServer.Notifications.Sinks
 
 			[JsonPropertyName("value")]
 			public string Value { get; set; } = String.Empty;
+		}
+
+		class SlackChannelRef
+		{
+			[JsonPropertyName("id")]
+			public string? Id { get; set; }
+		}
+
+		class SlackMessageRef
+		{
+			[JsonPropertyName("ts")]
+			public string? Ts { get; set; }
 		}
 
 		class MessageStateDocument
@@ -241,7 +261,9 @@ namespace HordeServer.Notifications.Sinks
 		readonly BackgroundTask _backgroundTask;
 		readonly IServerInfo _serverInfo;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly Tracer _tracer;
 		readonly ILogger _logger;
+		readonly IReadOnlyList<ISlackActionHandler> _actionHandlers;
 
 		readonly ITicker _issueQueueTicker;
 		static readonly RedisListKey<int> s_redisIssueQueue = "slack/issue-queue";
@@ -263,7 +285,7 @@ namespace HordeServer.Notifications.Sinks
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public SlackNotificationSink(IMongoService mongoService, IRedisService redisService, IssueService issueService, ICommitService commitService, IUserCollection userCollection, ILogCollection logCollection, IExternalIssueService externalIssueService, IWebHostEnvironment environment, IOptions<BuildServerConfig> settings, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildConfig> buildConfig, ILogger<SlackNotificationSink> logger)
+		public SlackNotificationSink(IMongoService mongoService, IRedisService redisService, IssueService issueService, ICommitService commitService, IUserCollection userCollection, ILogCollection logCollection, IExternalIssueService externalIssueService, IWebHostEnvironment environment, IOptions<BuildServerConfig> settings, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildConfig> buildConfig, IEnumerable<ISlackActionHandler> actionHandlers, Tracer tracer, ILogger<SlackNotificationSink> logger)
 		{
 			_redisService = redisService;
 			_issueService = issueService;
@@ -278,7 +300,9 @@ namespace HordeServer.Notifications.Sinks
 			_backgroundTask = new BackgroundTask(ExecuteAsync);
 			_serverInfo = serverInfo;
 			_buildConfig = buildConfig;
+			_tracer = tracer;
 			_logger = logger;
+			_actionHandlers = actionHandlers.ToList();
 
 			_escalateTicker = clock.AddSharedTicker<SlackNotificationSink>(TimeSpan.FromMinutes(1.0), EscalateAsync, _logger);
 
@@ -851,6 +875,11 @@ namespace HordeServer.Notifications.Sinks
 
 		async Task NotifyIssueUpdatedInternalAsync(BuildConfig buildConfig, int issueId, CancellationToken cancellationToken)
 		{
+			// Root span: work is dispatched via NotificationService.EnqueueTask (Task.Run), so the
+			// originating Activity is detached/disposed by the time we run.
+			using TelemetrySpan tracerSpan = _tracer.StartRootSpan($"{nameof(SlackNotificationSink)}.{nameof(NotifyIssueUpdatedInternalAsync)}");
+			tracerSpan.SetAttribute("horde.issue_id", issueId);
+
 			using IDisposable? scope = _logger.BeginScope("Slack notifications for issue {IssueId}", issueId);
 			_logger.LogInformation("Updating Slack notifications for issue {IssueId}", issueId);
 
@@ -1366,7 +1395,7 @@ namespace HordeServer.Notifications.Sinks
 						}
 					}
 
-					if (_environment.IsProduction() && workflow.AllowMentions)
+					if (_environment.IsProduction() && workflow.AllowMentions && workflow.AutoInviteUsers)
 					{
 						await InviteUsersAsync(state.Channel, inviteUserIds, workflow.InviteRestrictedUsers, cancellationToken);
 					}
@@ -1472,7 +1501,7 @@ namespace HordeServer.Notifications.Sinks
 					await PostSingleMessageToThreadAsync(triageChannel, assignmentEventId, threadId, assignmentMessage, cancellationToken);
 
 					// Invite the nominated user to the channel so they receive the notification
-					if (_environment.IsProduction() && workflow.AllowMentions)
+					if (_environment.IsProduction() && workflow.AllowMentions && workflow.AutoInviteUsers)
 					{
 						await InviteUsersAsync(state.Channel, new[] { issue.OwnerId.Value }, workflow.InviteRestrictedUsers, cancellationToken);
 					}
@@ -3647,7 +3676,8 @@ namespace HordeServer.Notifications.Sinks
 		{
 			_ = cancellationToken;
 
-			if (payload.User != null && payload.User.Id != null)
+			string? slackUserId = payload.User?.Id;
+			if (slackUserId != null)
 			{
 				if (String.Equals(payload.Type, "block_actions", StringComparison.Ordinal))
 				{
@@ -3661,17 +3691,36 @@ namespace HordeServer.Notifications.Sinks
 								int issueId = Int32.Parse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
 								string verb = match.Groups[2].Value;
 								UserId userId = new UserId(BinaryId.Parse(match.Groups[3].Value));
-								await HandleIssueDmResponseAsync(issueId, verb, userId, payload.User.Id, cancellationToken);
+								await HandleIssueDmResponseAsync(issueId, verb, userId, slackUserId, cancellationToken);
 							}
 							else if (TryMatch(action.Value, @"^issue_(\d+)_([a-zA-Z]+)$", out match) && payload.TriggerId != null)
 							{
 								int issueId = Int32.Parse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
 								string verb = match.Groups[2].Value;
-								await HandleIssueChannelResponseAsync(issueId, verb, payload.User.Id, payload.TriggerId, cancellationToken);
+								await HandleIssueChannelResponseAsync(issueId, verb, slackUserId, payload.TriggerId, cancellationToken);
 							}
 							else
 							{
-								_logger.LogWarning("Unrecognized action value: {Value}", action.Value);
+								bool handled = false;
+								foreach (ISlackActionHandler handler in _actionHandlers)
+								{
+									if (action.Value.StartsWith(handler.ActionPrefix, StringComparison.Ordinal))
+									{
+										SlackActionContext context = new(
+											ActionValue: action.Value,
+											UserId: payload.User?.Id,
+											TriggerId: payload.TriggerId,
+											Channel: payload.Channel?.Id,
+											MessageTs: payload.Message?.Ts);
+										await handler.HandleAsync(context, cancellationToken);
+										handled = true;
+										break;
+									}
+								}
+								if (!handled)
+								{
+									_logger.LogWarning("Unrecognized action value: {Value}", action.Value);
+								}
 							}
 						}
 					}

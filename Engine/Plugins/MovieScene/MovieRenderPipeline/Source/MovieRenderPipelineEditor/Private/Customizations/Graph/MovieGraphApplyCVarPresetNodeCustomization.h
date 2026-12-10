@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "Customizations/ConsoleVariableSettingCustomization.h"
+#include "Customizations/Graph/MovieGraphConnectedPinUtils.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Graph/MovieEdGraphNode.h"
@@ -11,6 +13,8 @@
 #include "Graph/Nodes/MovieGraphSetCVarValueNode.h"
 #include "IDetailCustomization.h"
 #include "IDetailGroup.h"
+#include "Misc/DefaultValueHelper.h"
+#include "MoviePipelineConsoleVariableUtils.h"
 #include "PropertyHandle.h"
 #include "Sections/MovieSceneConsoleVariableTrackInterface.h"
 #include "ScopedTransaction.h"
@@ -59,7 +63,13 @@ protected:
 		// Set the node to use the correct cvar
 		UMovieGraphNode* RuntimeNode = Cast<UMoviePipelineEdGraphNode>(NewNode)->GetRuntimeNode();
 		UMovieGraphSetCVarValueNode* SetCVarNode = Cast<UMovieGraphSetCVarValueNode>(RuntimeNode);
-		SetCVarNode->Name = InCVarName;
+		SetCVarNode->ConsoleVariables.Emplace(InCVarName, 0.f, true);
+		FMoviePipelineConsoleVariableEntry& NewEntry = SetCVarNode->ConsoleVariables.Last();
+		const TOptional<EMoviePipelineConsoleVariableType> InferredType =
+			UE::MovieRenderPipeline::FindConsoleVariableType(InCVarName);
+		NewEntry.ValueType = InferredType.IsSet()
+			? InferredType.GetValue()
+			: EMoviePipelineConsoleVariableType::Float;
 
 		// Populate the default value of the override from the cvar in the preset
 		if (const TScriptInterface<IMovieSceneConsoleVariableTrackInterface>& PresetAsset = InPresetNode->ConsoleVariablePreset)
@@ -72,13 +82,32 @@ protected:
 				ConsoleVariables.FindByPredicate([&InCVarName](const TTuple<FString, FString>& InPair) { return InPair.Key == InCVarName; });
 			if (CVarPair)
 			{
-				LexFromString(SetCVarNode->Value, *CVarPair->Value);
+				switch (NewEntry.ValueType)
+				{
+				case EMoviePipelineConsoleVariableType::Float:
+					LexFromString(NewEntry.Value, *CVarPair->Value);
+					break;
+				case EMoviePipelineConsoleVariableType::Int:
+					LexFromString(NewEntry.IntValue, *CVarPair->Value);
+					break;
+				case EMoviePipelineConsoleVariableType::Bool:
+					if (!FDefaultValueHelper::ParseBool(CVarPair->Value, NewEntry.bBoolValue))
+					{
+						NewEntry.bBoolValue = FCString::Atoi(*CVarPair->Value) != 0;
+					}
+					break;
+				case EMoviePipelineConsoleVariableType::String:
+					NewEntry.StringValue = CVarPair->Value;
+					break;
+				default:
+					checkNoEntry();
+					break;
+				}
 			}
 		}
 
-		// Mark the properties as overridden so they are used in evaluation
-		SetCVarNode->bOverride_Name = true;
-		SetCVarNode->bOverride_Value = true;
+		SetCVarNode->UpdateDynamicProperties();
+		SetCVarNode->UpdatePins();
 	}
 
 	/** Creates the override menu for a specific cvar row. */
@@ -176,6 +205,8 @@ protected:
 					FGetCVarMenu::CreateStatic(&CreateCVarOverrideMenu, ApplyPresetNode));
 			}
 		}
+
+		UE::MovieRenderPipelineEditor::ApplyConnectedPinLockToNodeProperties(DetailBuilder);
 	}
 	//~ End IDetailCustomization interface
 };

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Promises/RigPromiseStore.h"
 #include "Rigs/RigHierarchyContainer.h"
 #include "Rigs/RigCurveContainer.h"
 #include "AnimationDataSource.h"
@@ -28,6 +30,7 @@ enum class EControlRigInteractionType : uint8
 	Translate = (1 << 0),
 	Rotate = (1 << 1),
 	Scale = (1 << 2),
+	Value = (1 << 3), // A non transform channel being changed
 	All = Translate | Rotate | Scale
 };
 
@@ -59,7 +62,8 @@ struct FRigHierarchySettings
 	bool operator==(const FRigHierarchySettings& InOther) const
 	{
 		return ElementNameDisplayMode == InOther.ElementNameDisplayMode &&
-			ProceduralElementLimit == InOther.ProceduralElementLimit;
+			ProceduralElementLimit == InOther.ProceduralElementLimit &&
+			PromiseStore.ArePromisesEqual(InOther.PromiseStore);
 	}
 
 	// The way to display this hierarchy's element names in the user interface
@@ -69,6 +73,11 @@ struct FRigHierarchySettings
 	// Sets the limit for the number of elements to create procedurally
 	UPROPERTY(EditAnywhere, Category = "Hierarchy Settings")
 	int32 ProceduralElementLimit;
+
+	// The elements this rig promises to produce, authored on the asset. Rig setup does
+	// not copy it into the execute context.
+	UPROPERTY()
+	FRigPromiseStore PromiseStore;
 };
 
 /** Execution context that rig units use */
@@ -89,7 +98,7 @@ struct FRigUnitContext
 	/** The registry to access data source */
 	const UAnimationDataSourceRegistry* DataSourceRegistry;
 
-	/** The current hierarchy settings */
+	/** The hierarchy settings units read, filled field by field rather than copied whole */
 	FRigHierarchySettings HierarchySettings;
 
 	/** The type of interaction currently happening on the rig (0 == None) */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -209,7 +210,21 @@ void FSubstrateBSDFContext::SubstrateUpdateBSDFContext(float3 NewL)
 {
 	// Update all the data related to L
 	this.L = NewL;
-	Init(this.Context, this.N, this.V, this.L);
+#if SUBSTRATE_COMPLEXPATH
+	// For anisotropic materials, initialize with X and Y to compute XoL, YoL, etc.
+	if (BSDF_GETHASANISOTROPY(BSDF) != 0)
+	{
+		Init(this.Context, this.N, this.X, this.Y, this.V, this.L);
+
+		this.TangentBasis = float3x3(this.X, this.Y, this.N);
+		this.TangentV = mul(this.TangentBasis, this.V);
+	}
+	else
+#endif
+	{
+		// For isotropic materials, only use N
+		Init(this.Context, this.N, this.V, this.L);
+	}
 	this.R		 = 2 * dot(this.V, this.N) * this.N - this.V;
 	this.H		 = normalize(this.V + this.L);
 	this.B		 = normalize(this.R + this.L);
@@ -949,21 +964,19 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			#if SUBSTRATE_SSS_TRANSMISSION
 			if (bIsSubsurfaceDiffusionProfile || bIsSubsurfaceDiffusionMFP)
 			{
-				const float ShadowOpticalDepth = DecodeOpticalDepthFromShadowMask(ShadowTerms.TransmittanceOrOpticalThickness);
-
-				// TODO: we end up with optical depth here but it seems SSS GetTransmissionProfile or GetBurleyTransmission expect Thickness in centimeters. A bad naming case?
-				float ThicknessInCm = ShadowOpticalDepth;
+				float ShadowOpticalDepth = DecodeOpticalDepthFromShadowMask(ShadowTerms.TransmittanceOrOpticalThickness);
 
 				float3 TransmissionThroughput = 1.0f;
 				float PhaseFunction = 0.0f;
 				BRANCH
 				if (bIsSubsurfaceDiffusionProfile)
 				{
-					ThicknessInCm = BSDF_GETISTHIN(BSDFContext.BSDF) ? SLAB_SSSPROFILETHICKNESSCM(BSDFContext.BSDF) : ThicknessInCm;
+					// The SSS profile thickness in cm is converted directly into an optical depth here, assuming Extinction = 1.
+					ShadowOpticalDepth = BSDF_GETISTHIN(BSDFContext.BSDF) ? SLAB_SSSPROFILETHICKNESSCM(BSDFContext.BSDF) : ShadowOpticalDepth;
 
 					const uint ProfileId = SLAB_SSSPROFILEID(BSDFContext.BSDF);
 					const FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ProfileId);
-					TransmissionThroughput	= GetTransmissionProfile(ProfileId, ThicknessInCm).rgb;
+					TransmissionThroughput	= GetTransmissionProfile(ProfileId, ShadowOpticalDepth).rgb;
 
 					const float PhaseFunctionAnisotropy = TransmissionParams.ScatteringDistribution;
 					const float OneOverIOR				= TransmissionParams.OneOverIOR;
@@ -976,11 +989,11 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				{
 					// When the surface 'IsThin' MFP is rescaled to SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM
 					const bool bIsThin = BSDF_GETISTHIN(BSDFContext.BSDF);
-					ThicknessInCm = bIsThin ? SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM : ThicknessInCm;
+					ShadowOpticalDepth = bIsThin ? SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM : ShadowOpticalDepth;
 
 					const float3 MeanFreePathInCm = SLAB_SSSMFP(BSDFContext.BSDF);
 					const float3 SubsurfaceAlebdo = SLAB_DIFFUSEALBEDO(BSDFContext.BSDF);
-					TransmissionThroughput = GetBurleyTransmission(SubsurfaceAlebdo, max(SUBSTRATE_EPSILON, MeanFreePathInCm), ThicknessInCm).xyz;
+					TransmissionThroughput = GetBurleyTransmission(SubsurfaceAlebdo, max(SUBSTRATE_EPSILON, MeanFreePathInCm), ShadowOpticalDepth).xyz;
 
 					const float PhaseFunctionAnisotropy = SLAB_SSSPHASEANISOTROPY(BSDFContext.BSDF);
 					const float OneOverIOR				= 1.f / DielectricF0ToIor(F0.y);
@@ -993,7 +1006,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				Sample.TransmissionPathValue	= TransmissionThroughput * PhaseFunction;
 				Sample.TransmissionPDF			= 1.0f / (4.0f * PI);		// SUBSTRATE_TODO this currently match the uniform sphere sampling from SubstrateImportanceSampleBSDF
 
-				Sample.IntegratedDiffuseValue += (ShadowTerms.TransmissionShadow * AreaLight.Falloff) * AreaLight.FalloffColor * Sample.TransmissionPathValue;
+				Sample.IntegratedDiffuseValue += (ShadowTerms.TransmissionShadow * AreaLight.Falloff) * AreaLight.FalloffColor * Sample.TransmissionPathValue * DiffuseColor;
 			}
 			#endif
 			#endif
@@ -1708,8 +1721,9 @@ struct FSubstrateEnvLightResult
 	// This can vary depending if the simple clear coat is used.
 	float3 SSRSpecularWeight;
 
-#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
+#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 	float ToonProfileID;
+	FToonProfileGISettings ToonProfileGISettings;
 #endif
 
 	bool   bPostProcessSubsurface; // True if we need to separate the subsurface light contribution for the screen space diffusion process.
@@ -1718,7 +1732,7 @@ struct FSubstrateEnvLightResult
 FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDFContext, bool bEnableSpecular, FSubstrateIntegrationSettings Settings)
 {
 	FSubstrateEnvLightResult SubstrateEnvLightResult = (FSubstrateEnvLightResult)0;
-#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
+#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 	SubstrateEnvLightResult.ToonProfileID = -1.0f;
 #endif
 	const uint BSDFType = BSDF_GETTYPE(BSDFContext.BSDF);
@@ -2106,10 +2120,6 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 			const float ToonProfileId = TOON_PROFILEID(BSDFContext.BSDF);
 			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
 
-		#if SUBSTRATE_EXPERIMENTAL_TOON_REFLECTION_QUANTIZATION
-			SubstrateEnvLightResult.ToonProfileID			= TOON_PROFILEID(BSDFContext.BSDF);
-		#endif
-
 			float3 DiffEnvBRDF = 0.0f;
 			float3 SpecEnvBRDF = 0.0f;
 			float DirectionalAlbedo_SpecularTransmission = 1.0f;
@@ -2123,6 +2133,11 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 			DiffEnvBRDF = 1.0f;
 
 			FToonProfileGISettings ToonProfileGISettings	= GetToonProfileGISettings(ToonProfileId);
+
+		#if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
+			SubstrateEnvLightResult.ToonProfileID			= TOON_PROFILEID(BSDFContext.BSDF);
+			SubstrateEnvLightResult.ToonProfileGISettings	= ToonProfileGISettings;
+		#endif
 
 			SubstrateEnvLightResult.DiffuseNormal			= BSDFContext.N;
 			SubstrateEnvLightResult.bPostProcessSubsurface	= false;

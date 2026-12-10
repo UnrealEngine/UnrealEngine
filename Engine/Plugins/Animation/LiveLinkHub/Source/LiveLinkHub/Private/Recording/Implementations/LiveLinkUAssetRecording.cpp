@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LiveLinkUAssetRecording.h"
 
@@ -542,8 +543,8 @@ FFrameRate ULiveLinkUAssetRecording::CalculateFrameRate(const int32 InMaxFrames,
 	constexpr uint32 Precision = 100000;
 	const uint32 Divisor = FMath::GreatestCommonDivisor(FMath::RoundToDouble(FractionalPart * Precision), Precision);
 
-	const uint32 Denominator = Precision / Divisor;
-	const uint32 Numerator = IntegralPart * Denominator + FMath::RoundToDouble(FractionalPart * Precision) / Divisor;
+	const uint32 Denominator = Precision / Divisor; //-V609
+	const uint32 Numerator = IntegralPart * Denominator + FMath::RoundToDouble(FractionalPart * Precision) / Divisor; //-V609
 
 	return FFrameRate(Numerator, Denominator);
 }

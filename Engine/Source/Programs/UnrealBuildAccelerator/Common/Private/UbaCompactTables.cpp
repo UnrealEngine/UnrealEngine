@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaCompactTables.h"
 #include "UbaBinaryReaderWriter.h"
@@ -63,8 +64,9 @@ namespace uba
 
 		if (true)//m_version < 3)
 		{
-			StringBuffer<> temp;
-			table.GetString(temp, offset);
+			StringBuffer<MaxPath> temp;
+			if (!table.GetString(temp, offset))
+				return 0; // corrupt offset; root offset keeps the caller memory-safe and the entry is dropped by the next scrub
 
 			const tchar* stringKeyString = temp.data;
 			StringBuffer<MaxPath> tempStringKeyStr;
@@ -412,69 +414,86 @@ namespace uba
 
 	bool CompactPathTable::GetString(StringBufferBase& out, u64 offset) const
 	{
-		#if UBA_DEBUG
-		{
-			SCOPED_FUTEX_READ(const_cast<CompactPathTable*>(this)->m_lock, lock)
-			UBA_ASSERTF(offset < m_pathTableMem.writtenSize, TC("Reading path key from offset %llu which is out of bounds (Max %llu)"), offset, m_pathTableMem.writtenSize);
-		}
-		#endif
+		// Offsets can come from corrupt persisted cache entries (misaligned-but-in-range); every read is
+		// bounds-checked and failure returns false instead of resolving garbage
 
 		u32 offsets[MaxSegments];
 		bool separators[MaxSegments];
 		u32 offsetCount = 0;
 
-		BinaryReader reader(m_pathTableMem.memory, offset, m_pathTableMem.writtenSize);
+		u64 memorySize = m_pathTableMem.writtenSize;
+		if (offset >= memorySize)
+			return false;
+
+		BinaryReader reader(m_pathTableMem.memory, offset, memorySize);
 
 		if (m_version >= 3)
 		{
 			offsetCount = 1;
+			u64 parentRelativeOffset;
 			while (true)
 			{
-				UBA_ASSERT(offsetCount < sizeof_array(offsets));
+				if (offsetCount == (MaxSegments-1))
+					return false;
 				reader.SetPosition(offset);
-				u64 parentRelativeOffset = reader.Read7BitEncoded();
+				if (!reader.TryRead7BitEncoded(parentRelativeOffset))
+					return false;
 				offsets[offsetCount-1] = u32(reader.GetPosition());
 				separators[offsetCount] = parentRelativeOffset & 1;
 				parentRelativeOffset >>= 1;
-				if (parentRelativeOffset == offset || offsetCount == (MaxSegments-1))
+				if (parentRelativeOffset >= offset)
 					break;
 				offset -= parentRelativeOffset;
 				++offsetCount;
 			}
+			if (parentRelativeOffset != offset)
+				return false;
 		}
 		else
 		{
 			while (offset && offsetCount < (MaxSegments-1))
 			{
 				++offsetCount;
-				UBA_ASSERT(offsetCount < sizeof_array(offsets));
+				u64 prevOffset = offset;
 				reader.SetPosition(offset);
-				offset = (u32)reader.Read7BitEncoded();
+				u64 next;
+				if (!reader.TryRead7BitEncoded(next))
+					return false;
 				offsets[offsetCount-1] = u32(reader.GetPosition());
 				separators[offsetCount] = 0;
 				if (m_version >= 2)
 				{
-					separators[offsetCount] = offset & 1;
-					offset >>= 1;
+					separators[offsetCount] = next & 1;
+					next >>= 1;
 				}
+				if (next >= prevOffset) // parents are written before children so offsets must strictly decrease
+					return false;
+				offset = next;
 			}
+			if (offsetCount == (MaxSegments-1))
+				return false;
 		}
-		if (offsetCount == (MaxSegments-1))
-			return false;
 
 		{
 			bool isFirst = true;
 			for (u32 i=offsetCount;i; --i)
 			{
 				reader.SetPosition(offsets[i-1]);
-				u32 strOffset = u32(reader.Read7BitEncoded());
+				u64 strOffset;
+				if (!reader.TryRead7BitEncoded(strOffset))
+					return false;
 				if (strOffset != 0)
+				{
+					if (strOffset >= memorySize)
+						return false;
 					reader.SetPosition(strOffset);
+				}
 
 				if (!isFirst)
 					out.Append(separators[i] ? '.' : PathSeparator);
 				isFirst = false;
-				reader.ReadString(out);
+				if (!reader.TryReadString(out))
+					return false;
 			}
 		}
 		return true;
@@ -541,6 +560,27 @@ namespace uba
 		SCOPED_FUTEX_READ(m_lock, lock2)
 		return u32(m_pathTableMem.writtenSize);
 	}
+
+	#if UBA_FIND_MEM_LEAK
+	void CompactPathTable::GetMemoryLeakStats(CompactTableMemoryLeakStats& out)
+	{
+		SCOPED_FUTEX_READ(m_lock, lock)
+		out = {};
+		out.dataLogicalBytes = m_pathTableMem.writtenSize;
+		out.dataCommittedBytes = m_pathTableMem.committedSize;
+		out.dataReservedBytes = m_pathTableMem.reserveSize;
+		out.lookupCount = m_offsets.GetMemoryLeakCount();
+		out.lookupCapacity = m_offsets.GetMemoryLeakCapacity();
+		out.lookupAllocatedBytes = m_offsets.GetMemoryLeakAllocatedBytes();
+		out.lookupCommittedBytes = m_offsets.GetMemoryLeakCommittedBytes();
+		out.lookupReservedBytes = m_offsets.GetMemoryLeakReservedBytes();
+		out.secondaryLookupCount = m_segmentOffsets.GetMemoryLeakCount();
+		out.secondaryLookupCapacity = m_segmentOffsets.GetMemoryLeakCapacity();
+		out.secondaryLookupAllocatedBytes = m_segmentOffsets.GetMemoryLeakAllocatedBytes();
+		out.secondaryLookupCommittedBytes = m_segmentOffsets.GetMemoryLeakCommittedBytes();
+		out.secondaryLookupReservedBytes = m_segmentOffsets.GetMemoryLeakReservedBytes();
+	}
+	#endif
 
 	u32 CompactPathTable::GetCommonSize()
 	{
@@ -610,6 +650,7 @@ namespace uba
 
 	void CompactPathTable::Swap(CompactPathTable& other)
 	{
+		SCOPED_FUTEX(m_lock, lock);
 		m_offsets.Swap(other.m_offsets);
 		m_segmentOffsets.Swap(other.m_segmentOffsets);
 		m_pathTableMem.Swap(other.m_pathTableMem);
@@ -783,22 +824,25 @@ namespace uba
 
 	void CompactCasKeyTable::GetKey(CasKey& outKey, u64 offset) const
 	{
-		BinaryReader reader(m_casKeyTableMem.memory, offset, ~0u);
-		reader.Read7BitEncoded();
+		outKey = CasKeyZero; // returned for corrupt offsets; callers already treat CasKeyZero as invalid
+		if (offset >= m_casKeyTableMem.writtenSize)
+			return;
+		BinaryReader reader(m_casKeyTableMem.memory, offset, m_casKeyTableMem.writtenSize);
+		u64 discard;
+		if (!reader.TryRead7BitEncoded(discard) || reader.GetLeft() < sizeof(CasKey))
+			return;
 		outKey = reader.ReadCasKey();
 	}
 
 	bool CompactCasKeyTable::GetPathAndKey(StringBufferBase& outPath, CasKey& outKey, const CompactPathTable& pathTable, u64 offset) const
 	{
-		#if UBA_DEBUG
-		{
-			SCOPED_FUTEX_READ(const_cast<CompactCasKeyTable*>(this)->m_lock, lock)
-			UBA_ASSERTF(offset + sizeof(CasKey) < m_casKeyTableMem.writtenSize, TC("Reading cas key from offset %llu which is out of bounds (Max %llu)"), offset + sizeof(CasKey), m_casKeyTableMem.writtenSize);
-		}
-		#endif
-
-		BinaryReader reader(m_casKeyTableMem.memory, offset, ~0u);
-		u32 stringOffset = (u32)reader.Read7BitEncoded();
+		outKey = CasKeyZero;
+		if (offset >= m_casKeyTableMem.writtenSize)
+			return false;
+		BinaryReader reader(m_casKeyTableMem.memory, offset, m_casKeyTableMem.writtenSize);
+		u64 stringOffset;
+		if (!reader.TryRead7BitEncoded(stringOffset) || reader.GetLeft() < sizeof(CasKey))
+			return false;
 		outKey = reader.ReadCasKey();
 		return pathTable.GetString(outPath, stringOffset);
 	}
@@ -813,6 +857,39 @@ namespace uba
 		SCOPED_FUTEX_READ(m_lock, lock2)
 		return u32(m_casKeyTableMem.writtenSize);
 	}
+
+	#if UBA_FIND_MEM_LEAK
+	void CompactCasKeyTable::GetMemoryLeakStats(CompactTableMemoryLeakStats& out)
+	{
+		SCOPED_FUTEX_READ(m_lock, lock)
+		out = {};
+		out.dataLogicalBytes = m_casKeyTableMem.writtenSize;
+		out.dataCommittedBytes = m_casKeyTableMem.committedSize;
+		out.dataReservedBytes = m_casKeyTableMem.reserveSize;
+		out.lookupCount = m_offsets.GetMemoryLeakCount();
+		out.lookupCapacity = m_offsets.GetMemoryLeakCapacity();
+		out.lookupAllocatedBytes = m_offsets.GetMemoryLeakAllocatedBytes();
+		out.lookupCommittedBytes = m_offsets.GetMemoryLeakCommittedBytes();
+		out.lookupReservedBytes = m_offsets.GetMemoryLeakReservedBytes();
+		if (!m_offsets.IsInitialized())
+			return;
+		for (auto value = m_offsets.ValuesBegin(), end = m_offsets.ValuesEnd(); value != end; ++value)
+		{
+			if (value->count > CasKeyArrayMaxSize)
+			{
+				++out.auxiliaryContainerCount;
+				out.auxiliaryEntryCount += value->stringLookup->size();
+				out.auxiliaryAllocatedBytes += sizeof(*value->stringLookup) + value->stringLookup->GetMemoryLeakNodeBytes() + value->stringLookup->GetMemoryLeakBucketBytes();
+			}
+			else if (value->count > 1)
+			{
+				++out.auxiliaryContainerCount;
+				out.auxiliaryEntryCount += value->count;
+				out.auxiliaryAllocatedBytes += u64(NextPow2(value->count)) * sizeof(StringAndKey);
+			}
+		}
+	}
+	#endif
 
 	void CompactCasKeyTable::ReadMem(BinaryReader& reader, bool populateLookup)
 	{
@@ -892,6 +969,7 @@ namespace uba
 
 	void CompactCasKeyTable::Swap(CompactCasKeyTable& other)
 	{
+		SCOPED_FUTEX(m_lock, lock);
 		m_offsets.Swap(other.m_offsets);
 		m_casKeyTableMem.Swap(other.m_casKeyTableMem);
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UAF/AbstractSkeleton/Labels/LabelCollectionEditor.h"
 
@@ -12,9 +13,9 @@ namespace UE::UAF::Editor
 {
 	static FName LabelsTabId("AbstractSkeletonLabelCollection_LabelsTab");
 
-	void FLabelCollectionEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
+	void FLabelCollectionEditorToolkit::InitEditor(TNonNullPtr<UAbstractSkeletonLabelCollection> InLabelCollection)
 	{
-		LabelCollection = CastChecked<UAbstractSkeletonLabelCollection>(InObjects[0]);
+		LabelCollection = InLabelCollection.Get();
 
 		const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("AbstractSkeletonLabelCollectionEditorToolkit")
 			->AddArea
@@ -29,7 +30,7 @@ namespace UE::UAF::Editor
 				)
 			);
 
-		FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "AbstractSkeletonLabelCollectionEditorToolkit", Layout, true, true, InObjects);
+		FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "AbstractSkeletonLabelCollectionEditorToolkit", Layout, true, true, InLabelCollection.Get());
 	}
 
 	void FLabelCollectionEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)

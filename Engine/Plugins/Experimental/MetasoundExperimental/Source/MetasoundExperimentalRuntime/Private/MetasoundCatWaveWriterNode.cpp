@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Audio/SimpleWaveWriter.h"
 #include "ChannelAgnostic/ChannelAgnosticType.h"
@@ -86,7 +87,15 @@ namespace Metasound
 				InterleaveBuffer.SetNumZeroed(NumInputChannels * NumInputFrames);
 			}
 
-			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override {}
+			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override
+			{
+				using namespace WaveWriterVertexNames;
+				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InCatPin), AudioInputs);
+				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InEnabledPin), Enabled);
+				InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(InFilenamePrefixPin), FileNamePrefix);
+				NumInputChannels = AudioInputs->NumChannels();
+				InterleaveBuffer.SetNumZeroed(NumInputChannels * NumInputFrames);
+			}
 			virtual void BindOutputs(FOutputVertexInterfaceData&) override {}
 
 			static const FVertexInterface& DeclareVertexInterface()

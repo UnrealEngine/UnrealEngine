@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -72,7 +73,7 @@ private:
 
 	/**
 	 * Closes the baking operation by reporting the assets saved ans also , if bound, running the callback that reports that the baker has completed
-	 * all the work that had to be done.
+	 * all the work that had to be done. Both callbacks run from the core ticker, so a new bake can be started from them.
 	 * @param bBakeWasSuccessful Was the baking operation successful or not?
 	 * @param InSavedPackagesData Data from the baked packages. Can be null if no package was saved.
 	 */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -95,7 +96,7 @@ private:
 	void HandleSourceDataChanged(class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool bInResetRanges);
 	void HandleIdentityChanged(class UMetaHumanIdentity* InIdentity);
 	void HandleVisualizeObjectChanged(class UObject* InVisualizeObject);
-	void HandleSkeletonParamsChanged();
+	void HandleBodyParamsChanged();
 	void HandleControlRigAssetReferenceChanged(const FControlRigAssetStrongReference& InControlRigAssetReference);
 	void HandleHeadMovementModeChanged(EPerformanceHeadMovementMode InHeadMovementMode);
 	void HandleHeadMovementReferenceFrameChanged(bool bInAutoChooseHeadMovementReferenceFrame, uint32 InHeadMovementReferenceFrame);
@@ -113,11 +114,16 @@ private:
 	void UpdatePostProcessAnimBP();
 
 	FString GetPossessableNameFace() const;
-	FString GetPossessableNameEffectiveBody() const;
-	FString GetPossessableNameRealBody() const;
+	FString GetPossessableNameBody() const;
 	FString GetPossessableNameActor() const;
 
 	void UpdateVisualizationObject(UObject* InVisualizeObject);
+
+	/** Prepares BodyRetargeter for the visualization object's body, if it has one */
+	void InitializeBodyRetargeter();
+
+	/** Clears what keying the body control rig while processing holds from earlier frames */
+	void ResetLiveBodyKeying();
 	bool HasPropertyChanged(const class FTransaction* InTransaction, const FName& InPropertyName) const;
 	void RebindSequencerPossessableObjects();
 
@@ -153,9 +159,21 @@ private:
 	/** The component used to visualize the animation results (face skel mesh, full MetaHuman) */
 	TObjectPtr<class USceneComponent> VisualizationObjectComponent;
 
-	/** Body animation is applied to the BodyDriverActor from where it is retargetted onto the VisualizationObjectComponent */
-	/* This actor also displays debugging info like intermediate animation states plus groundplane etc */
+	/** Displays the performer's SMPL-FN body, and debugging info like intermediate animation states plus groundplane etc */
 	TObjectPtr<class AMetaHumanBodyDriverActorInterface> BodyDriverActor;
+
+	/** Retargets the SMPL-FN body onto the body of the visualization object, whose body control rig track it is baked into */
+	TUniquePtr<class FMetaHumanSMPLFNBodyRetargeter> BodyRetargeter;
+
+	/** The frame BodyRetargeter last retargeted while processing, which sets the time step of the next one */
+	int32 LastLiveRetargetedFrame = INDEX_NONE;
+
+	/** While processing: the last body pose keyed on the body control rig, held on frames with only face animation */
+	TMap<FString, FTransform> LiveHeldBodyBoneTransforms;
+	bool bLiveHasHeldBody = false;
+
+	/** While processing: the last frame with a head pose, whose head pose a frame without one is keyed with */
+	int32 LastLiveHeadPoseFrame = INDEX_NONE;
 
 	/** The component used to display the footage in the AB views */
 	TObjectPtr<class UMetaHumanFootageComponent> FootageComponent;
@@ -199,4 +217,7 @@ private:
 	class USkeletalMesh* GetFaceSkeletalMesh() const;
 
 	TSharedPtr<class FMetaHumanPerformanceNotifier> ActiveNotifier;
+
+	FString FaceComponentName = TEXT("Face");
+	FString BodyComponentName = TEXT("Body");
 };

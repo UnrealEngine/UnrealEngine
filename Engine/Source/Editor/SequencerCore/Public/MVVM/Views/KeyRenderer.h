@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "Containers/Map.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/FrameTime.h"
+#include "Misc/Optional.h"
 #include "MVVM/Views/KeyDrawParams.h"
 #include "MVVM/Extensions/IKeyExtension.h"
 #include "Rendering/RenderingCommon.h"
@@ -24,6 +26,8 @@ class FSlateWindowElementList;
 
 namespace UE::Sequencer
 {
+
+class IOutlinerExtension;
 
 /** Key selection preview state - mirrored from FSequencer while selection concepts are ported to SequencerCore */
 enum class EKeySelectionPreviewState : uint8
@@ -74,8 +78,8 @@ struct FKeyRendererPaintArgs
 	/** Key draw offset */
 	FVector2D KeyOffset = FVector2D::ZeroVector;
 
-	/** The fill color to use to display keys on the timeline */
-	FLinearColor KeyFillColor = FLinearColor(.83f, .12f, .12f, 1.f);
+	/** Optional fill color override for keys on the timeline. When unset, each key's channel-provided FKeyDrawParams::FillTint is used. */
+	TOptional<FLinearColor> KeyFillColor;
 
 	/** The fill color to use to display hovered keys on the timeline */
 	FLinearColor HoveredKeyFillColor = FLinearColor::White;
@@ -106,7 +110,10 @@ enum class EViewDependentCacheFlags : uint8
 	ViewZoomed       = 1 << 3,  // The view range has been zoomed - view dependent data needs regenerating, no key grouping can be preserved
 
 	Empty            = 1 << 4,  // The view range is empty and there is nothing to show
+	KeyDataChanged   = 1 << 5,  // The keyframes of the existing key extensions may have changed, but the model hierarchy has not
 
+	// Deliberately excludes KeyDataChanged, which asks for a narrower refresh than DataChanged
+	// rather than a broader one, so a full invalidation never implies it
 	All = DataChanged | KeyStateChanged | ViewChanged | ViewZoomed,
 };
 
@@ -123,6 +130,9 @@ public:
 	virtual bool IsKeySelected(const TViewModelPtr<IKeyExtension>&, FKeyHandle) const = 0;
 	virtual bool IsKeyHovered(const TViewModelPtr<IKeyExtension>&, FKeyHandle) const = 0;
 	virtual EKeySelectionPreviewState GetPreviewSelectionState(const TViewModelPtr<IKeyExtension>&, FKeyHandle) const = 0;
+
+	/** @return Whether the model linked to this outliner item should be left out of the key cache */
+	UE_API virtual bool IsOutlinerItemFilteredOut(const TViewModelPtr<IOutlinerExtension>& InOutlinerItem) const;
 };
 
 struct FKeyBatchParameters
@@ -368,9 +378,10 @@ private:
 
 	/**
 	 * Attempt to update data that is not dependent upon the current view
+	 * @param bOutAnyEntryDead Set when an entry's model has died or dropped its key data, which only rediscovering the extensions can pick up
 	 * @return EViewDependentCacheFlags::DataChanged if view-indipendent data was updated, EViewDependentCacheFlags::None otherwise
 	 */
-	UE_API EViewDependentCacheFlags UpdateViewIndependentData() const;
+	UE_API EViewDependentCacheFlags UpdateViewIndependentData(bool& bOutAnyEntryDead) const;
 
 
 	/**

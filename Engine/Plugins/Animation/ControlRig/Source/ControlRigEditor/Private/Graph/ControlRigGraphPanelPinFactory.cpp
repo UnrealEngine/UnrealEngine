@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/ControlRigGraphPanelPinFactory.h"
 #include "Graph/ControlRigGraphSchema.h"
@@ -199,12 +200,15 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 					return SNew(SRigVMGraphPinNameList, InPin)
 						.ModelPin(ModelPin)
 						.OnGetNameFromSelection_UObject(RigGraph, &UControlRigGraph::GetSelectedElementsNameList)
-						.OnGetNameListContent_UObject(RigGraph, &UControlRigGraph::GetCurveNameList);
+						.OnGetNameListContent_UObject(RigGraph, &UControlRigGraph::GetCurveNameList)
+						.OnGetSelectedClicked_UObject(RigGraph, &UControlRigGraph::HandleGetSelectedClicked)
+						.OnBrowseClicked_UObject(RigGraph, &UControlRigGraph::HandleBrowseClicked);
 				}
 				else if (CustomWidgetName == TEXT("ElementName"))
 				{
 					return SNew(SRigVMGraphPinNameList, InPin)
 						.ModelPin(ModelPin)
+						.EnableNameListCache(false)
 						.OnGetNameFromSelection_UObject(RigGraph, &UControlRigGraph::GetSelectedElementsNameList)
 						.OnGetNameListContent_UObject(RigGraph, &UControlRigGraph::GetElementNameList)
 						.OnGetSelectedClicked_UObject(RigGraph, &UControlRigGraph::HandleGetSelectedClicked)
@@ -309,7 +313,7 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 
 									if(const FRigBaseElement* Element = Hierarchy->Find<FRigBaseElement>(ElementKey))
 									{
-										TArray<FRigComponentKey> ComponentKeys = Element->GetComponentKeys();
+										TArray<FRigComponentKey> ComponentKeys = Hierarchy->GetComponentKeys(Element);
 										ComponentKeys.Sort();
 										for(const FRigComponentKey& ComponentKey : ComponentKeys)
 										{
@@ -564,11 +568,14 @@ TSharedPtr<SGraphPin> FControlRigGraphPanelPinFactory::CreatePin_Internal(UEdGra
 
 									if(MetadataTagNames.MetadataTagVersion != MetadataTagVersion)
 									{
-										TArray<FName> Tags; 
-										for(int32 ElementIndex=0; ElementIndex < ControlRig->GetHierarchy()->Num(); ElementIndex++)
+										TArray<FName> Tags;
+
+										URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+										const int32 NumElem = Hierarchy->Num();
+										for(int32 ElementIndex=0; ElementIndex < NumElem; ElementIndex++)
 										{
-											const FRigBaseElement* Element = ControlRig->GetHierarchy()->Get(ElementIndex);
-											if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Element->GetMetadata(URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
+											const FRigBaseElement* Element = Hierarchy->Get(ElementIndex);
+											if(const FRigNameArrayMetadata* Md = Cast<FRigNameArrayMetadata>(Hierarchy->FindMetadataForElement(Element, URigHierarchy::TagMetadataName, ERigMetadataType::NameArray)))
 											{
 												for(const FName& Tag : Md->GetValue())
 												{

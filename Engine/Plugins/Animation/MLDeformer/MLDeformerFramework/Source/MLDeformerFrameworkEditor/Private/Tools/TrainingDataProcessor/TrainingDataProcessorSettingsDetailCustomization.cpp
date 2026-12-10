@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/TrainingDataProcessor/TrainingDataProcessorSettingsDetailCustomization.h"
 #include "ContentBrowserModule.h"
@@ -356,7 +357,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 
 			// Get the skeleton used by the output animation.
 			USkeleton* OutputAnimSkeleton = nullptr;
-			if (TrainingDataProcessorSettings->OutputAnimSequence.IsValid())
+			if (TrainingDataProcessorSettings->OutputAnimSequence.IsLoaded())
 			{
 				if (TrainingDataProcessorSettings->OutputAnimSequence.LoadSynchronous())
 				{

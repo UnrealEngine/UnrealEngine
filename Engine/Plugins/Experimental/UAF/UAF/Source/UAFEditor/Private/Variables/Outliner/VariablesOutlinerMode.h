@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -25,7 +26,7 @@ struct FVariableClipboardData
 	FSoftObjectPath SoftSourceObjectPath;
 
 	UPROPERTY()
-	EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
+	EUAFVariableScope Scope = EUAFVariableScope::Local;
 
 	UPROPERTY()
 	FName ParameterName;
@@ -50,7 +51,7 @@ struct FVariableClipboardData
 		return ParameterName == Other.ParameterName
 			&& Type == Other.Type
 			&& Binding.BindingData == Other.Binding.BindingData
-			&& Access == Other.Access
+			&& Scope == Other.Scope
 			&& Comment == Other.Comment
 			&& Category == Other.Category
 			&& SoftSourceObjectPath == Other.SoftSourceObjectPath
@@ -94,13 +95,12 @@ public:
 	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
 	virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
 	virtual bool UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const override;	
-	static void PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator);
+	static void PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator, bool bShowAddVariableEntries = true, bool bShowAddSharedVariableEntries = true);
 protected:
 	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// End ISceneOutlinerMode overrides
 
-
-	// QQ begin/end overrides
+	// Begin FCommonOutlinerMode overrides
 	virtual void Rename() const override;
 	virtual bool CanRename() const override;
 
@@ -116,15 +116,17 @@ protected:
 	virtual void Paste() const override;
 	virtual bool CanPaste() const override;
 
-	void CheckOverlappingVariableNamesRecursively(const UUAFRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const;
 	virtual void AddCategory(TWeakObjectPtr<UUAFRigVMAssetEditorData> InWeakEditorData) const override;
 
 	virtual void Duplicate() const override;
 	virtual bool CanDuplicate() const override;
 
-	virtual void FindReferences(ESearchScope InSearchScope) const override;
+	virtual void ReplaceReferences(ESearchScope InSearchScope) const override;
 	virtual bool CanFindReferences() const override;
 	virtual bool IsFindReferencesVisible(ESearchScope InSearchScope) const override;
+	// End FCommonOutlinerMode overrides
+
+	void CheckOverlappingVariableNamesRecursively(const UUAFRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const;
 
 	bool IsAsset() const;
 

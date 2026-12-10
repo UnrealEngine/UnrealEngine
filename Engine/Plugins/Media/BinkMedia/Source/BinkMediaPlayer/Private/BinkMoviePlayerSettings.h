@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools LLC
+// (C)2026 Epic Games, Inc. All rights reserved
 //   Licenced under the Unreal Engine EULA 
 
 #pragma once
@@ -89,5 +89,13 @@ public:
 	/** Used to specify the render destination rectangle. */
 	UPROPERTY(globalconfig, EditAnywhere, Category="BinkMovies")
 	TEnumAsByte<EPixelFormat> BinkPixelFormat;
+
+	/** Used to specify the playback volume, 0 to 1. */
+	UPROPERTY(globalconfig, EditAnywhere, Category="BinkMovies", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float BinkVolume;
+
+	/** For HDR Bink movies that were compressed from Rec.709 colors. With this off, an HDR Bink is taken to hold Rec.2020 colors, which is what the Bink tools store. */
+	UPROPERTY(globalconfig, EditAnywhere, Category="BinkMovies", meta=(DisplayName="Bink HDR is Rec.709"))
+	bool bHDRColorsAreRec709;
 };
 

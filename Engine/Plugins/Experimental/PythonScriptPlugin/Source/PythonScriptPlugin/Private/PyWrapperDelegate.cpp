@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "PyWrapperDelegate.h"
 #include "PyWrapperObject.h"
@@ -12,7 +13,10 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/SparseDelegate.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Templates/Casts.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PyWrapperDelegate)
 
@@ -24,6 +28,9 @@ DEFINE_FUNCTION(UPythonCallableForDelegate::CallPythonNative)
 	// Note: This function *must not* return until InvokePythonCallableFromUnrealFunctionThunk has been called, as we need to step over the correct amount of data from the bytecode stack!
 
 	const UFunction* Func = Stack.CurrentNativeFunction;
+
+	// The callable may rebuild its delegate type and get unbound, which would leave nothing else keeping this proxy alive
+	TStrongObjectPtr<UPythonCallableForDelegate> KeepAliveDuringCall(P_THIS);
 
 	// Execute Python code within this block
 	{
@@ -86,6 +93,14 @@ void InitializePyWrapperDelegate(PyGenUtil::FNativePythonModule& ModuleInfo)
 		static FPyWrapperMulticastDelegateMetaData MetaData;
 		FPyWrapperMulticastDelegateMetaData::SetMetaData(&PyWrapperMulticastDelegateType, &MetaData);
 		ModuleInfo.AddType(&PyWrapperMulticastDelegateType);
+		if (PyType_Ready(&PyWrapperInlineMulticastDelegateType) == 0)
+		{
+			ModuleInfo.AddType(&PyWrapperInlineMulticastDelegateType);
+		}
+		if (PyType_Ready(&PyWrapperSparseMulticastDelegateType) == 0)
+		{
+			ModuleInfo.AddType(&PyWrapperSparseMulticastDelegateType);
+		}
 	}
 }
 
@@ -94,29 +109,35 @@ namespace PyDelegateUtil
 {
 
 /**
- * Tests for callable equality
- * ob_type->tp_call is the function pointer that will be called, so they need to be the same.
- * If the callable is a method, check that the self parameter is also the same.
- * 
+ * Tests for callable equality using Python's own equality semantics.
+ * Bound methods are created on each attribute access so can't be compared by identity, but their __eq__ compares both __func__ and __self__.
+ * Other callables (functions, lambdas, etc) fall back to identity comparison unless they define their own __eq__.
+ *
  * Lhs & Rhs need to be callables!
  */
 bool AreCallablesEqual(PyObject* Lhs, PyObject* Rhs)
 {
 	check(PyCallable_Check(Lhs) && PyCallable_Check(Rhs));
 
-	bool bAreCallablesEqual = (Lhs->ob_type == Rhs->ob_type); // Must be of the same type
-	bAreCallablesEqual = bAreCallablesEqual && (Lhs->ob_type->tp_call == Rhs->ob_type->tp_call); // Must be calling the same function/method
-
-	if (bAreCallablesEqual && PyMethod_Check(Lhs))
+	const int Result = PyObject_RichCompareBool(Lhs, Rhs, Py_EQ);
+	if (Result < 0)
 	{
-		bAreCallablesEqual = (PyMethod_Self(Lhs) == PyMethod_Self(Rhs)); // Must have the same self
+		// A custom __eq__ raised, so treat the callables as not equal
+		PyUtil::LogPythonError();
+		return false;
 	}
 
-	return bAreCallablesEqual;
+	return Result == 1;
 }
 
 bool PythonArgsToDelegate_ObjectAndName(PyObject* InArgs, const PyGenUtil::FGeneratedWrappedFunction& InDelegateSignature, FScriptDelegate& OutDelegate, const TCHAR* InFuncCtxt, const TCHAR* InErrorCtxt)
 {
+	if (!InDelegateSignature.Func)
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, InErrorCtxt, TEXT("Cannot bind a named function to a delegate without a signature"));
+		return false;
+	}
+
 	PyObject* PyObj = nullptr;
 	PyObject* PyFuncNameObj = nullptr;
 	if (!PyArg_ParseTuple(InArgs, TCHAR_TO_UTF8(*FString::Printf(TEXT("OO:%s"), InFuncCtxt)), &PyObj, &PyFuncNameObj))
@@ -156,6 +177,15 @@ bool PythonArgsToDelegate_ObjectAndName(PyObject* InArgs, const PyGenUtil::FGene
 
 	OutDelegate.BindUFunction(Obj, FuncName);
 	return true;
+}
+
+/** Remember the function a delegate was just bound to by name, so a rebuild of the signature can unbind it if it no longer matches */
+void AddPythonBoundFunctionName(const PyGenUtil::FGeneratedWrappedFunction& InDelegateSignature, const FScriptDelegate& InDelegate)
+{
+	if (InDelegate.GetUObject())
+	{
+		FPyWrapperTypeRegistry::Get().AddPythonBoundFunctionName(InDelegateSignature.Func, InDelegate.GetFunctionName());
+	}
 }
 
 bool PythonArgsToPythonCallable(PyObject* InArgs, PyObject*& OutPyCallable, const TCHAR* InFuncCtxt, const TCHAR* InErrorCtxt)
@@ -223,6 +253,83 @@ bool PythonArgsToDelegate_Callable(PyObject* InArgs, const PyGenUtil::FGenerated
 	return PythonCallableToDelegate(PyCallable, InDelegateSignature, InPythonCallableForDelegateClass, OutDelegate, InErrorCtxt);
 }
 
+// Keeps the delegate type's meta-data alive while a bind runs Python, and reports if the type was rebuilt meanwhile
+template <typename MetaDataType, typename WrapperType>
+class TBindScope
+{
+public:
+	explicit TBindScope(WrapperType* InSelf)
+		: MetaData(MetaDataType::GetMetaData(Py_TYPE(InSelf)))
+	{
+		if (MetaData)
+		{
+			++MetaData->NumCallsInProgress;
+		}
+	}
+
+	~TBindScope()
+	{
+		if (MetaData)
+		{
+			--MetaData->NumCallsInProgress;
+		}
+	}
+
+	TBindScope(const TBindScope&) = delete;
+	TBindScope& operator=(const TBindScope&) = delete;
+
+	// Whether the delegate's type was rebuilt since this scope began
+	bool WasTypeRebuilt(WrapperType* InSelf) const
+	{
+		return MetaDataType::GetMetaData(Py_TYPE(InSelf)) != MetaData;
+	}
+
+	// Formatting a pending Python error can run Python, so callers undo their bind before calling this
+	static void SetTypeRebuiltError(WrapperType* InSelf)
+	{
+		PyUtil::SetPythonError(PyExc_Exception, InSelf, TEXT("The delegate's type was rebuilt while binding, bind again"));
+	}
+
+	// A failed bind checked the callable against the signature from before a rebuild, so its error is replaced with the rebuild one
+	void ReplaceErrorIfTypeRebuilt(WrapperType* InSelf) const
+	{
+		if (WasTypeRebuilt(InSelf))
+		{
+			PyErr_Clear();
+			SetTypeRebuiltError(InSelf);
+		}
+	}
+
+private:
+	MetaDataType* MetaData = nullptr;
+};
+
+template <typename WrapperType>
+WrapperType* CastPyObject(
+	PyObject* InPyObject,
+	PyTypeObject* InBaseType,
+	PyTypeObject* InType,
+	FPyConversionResult* OutCastResult)
+{
+	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
+
+	// Delegate proxy lifetime rules require callers to explicitly wrap Python callables before casting.
+	if (!PyObject_TypeCheck(InPyObject, InBaseType) || (InType && InType != InBaseType && !PyObject_TypeCheck(InPyObject, InType)))
+	{
+		return nullptr;
+	}
+
+	WrapperType* Self = reinterpret_cast<WrapperType*>(InPyObject);
+	if (!WrapperType::ValidateInternalState(Self))
+	{
+		return nullptr;
+	}
+
+	SetOptionalPyConversionResult(!InType || Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
+	Py_INCREF(InPyObject);
+	return Self;
+}
+
 } // namespace PyDelegateUtil
 
 
@@ -277,7 +384,7 @@ struct TPyWrapperDelegateImpl
 
 	static void Free(WrapperType* InSelf)
 	{
-		Deinit(InSelf);
+		WrapperType::Deinit(InSelf);
 
 		InSelf->OwnerContext.~FPyWrapperOwnerContext();
 		InSelf->InternalDelegateInstance.~DelegateType();
@@ -286,7 +393,7 @@ struct TPyWrapperDelegateImpl
 
 	static int Init(WrapperType* InSelf)
 	{
-		Deinit(InSelf);
+		WrapperType::Deinit(InSelf);
 
 		const int BaseInit = FPyWrapperBase::Init(InSelf);
 		if (BaseInit != 0)
@@ -304,7 +411,7 @@ struct TPyWrapperDelegateImpl
 	{
 		InOwnerContext.AssertValidConversionMethod(InConversionMethod);
 
-		Deinit(InSelf);
+		WrapperType::Deinit(InSelf);
 
 		const int BaseInit = FPyWrapperBase::Init(InSelf);
 		if (BaseInit != 0)
@@ -344,14 +451,10 @@ struct TPyWrapperDelegateImpl
 	{
 		if (InSelf->DelegateInstance)
 		{
-			FactoryType::Get().UnmapInstance(InSelf->DelegateInstance, Py_TYPE(InSelf));
+			FactoryType::Get().UnmapInstance(InSelf->DelegateInstance, InSelf);
 		}
 
-		if (InSelf->OwnerContext.HasOwner())
-		{
-			InSelf->OwnerContext.Reset();
-		}
-
+		InSelf->OwnerContext.Reset();
 		InSelf->DelegateInstance = nullptr;
 		InSelf->InternalDelegateInstance.Clear();
 	}
@@ -364,30 +467,63 @@ struct TPyWrapperDelegateImpl
 			return false;
 		}
 
+		if (!PyUtil::IsWrappedValueMemoryValid((PyObject*)InSelf))
+		{
+			PyUtil::SetPythonError(PyExc_Exception, Py_TYPE(InSelf), TEXT("Delegate is no longer valid as the object that owns it has been destroyed"));
+			return false;
+		}
+
 		return true;
 	}
 
+
+};
+
+template <typename WrapperType, typename MetaDataType, typename DelegateType>
+struct TPyWrapperDelegateInvocation
+{
 	static PyObject* CallDelegate(WrapperType* InSelf, PyObject* InArgs)
 	{
 		typedef TPyDelegateInvocation<DelegateType> FDelegateInvocation;
 
-		if (!ValidateInternalState(InSelf))
+		if (!WrapperType::ValidateInternalState(InSelf))
 		{
 			return nullptr;
 		}
 
-		if (!FDelegateInvocation::CanCall(*InSelf->DelegateInstance))
+		if (!FDelegateInvocation::CanCall(WrapperType::GetDelegate(InSelf)))
 		{
 			PyUtil::SetPythonError(PyExc_Exception, InSelf, TEXT("Cannot call an unbound delegate"));
 			return nullptr;
 		}
 
+		// Keeps this meta-data, and the signature below, alive if a bound function rebuilds this delegate's type
+		MetaDataType* MetaData = MetaDataType::GetMetaData(Py_TYPE(InSelf));
+		if (MetaData)
+		{
+			++MetaData->NumCallsInProgress;
+		}
+		ON_SCOPE_EXIT
+		{
+			if (MetaData)
+			{
+				--MetaData->NumCallsInProgress;
+			}
+		};
+
 		const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = MetaDataType::GetDelegateSignature(InSelf);
+		if (!DelegateSignature.Func)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, InSelf, TEXT("Cannot call a delegate without a signature"));
+			return nullptr;
+		}
 
 		if (DelegateSignature.Func->ChildProperties == nullptr)
 		{
 			// Simple case, no parameters or return value
-			FDelegateInvocation::Call(*InSelf->DelegateInstance, nullptr);
+			// A callback may clear sparse storage or reinitialize its wrapper.
+			const DelegateType Delegate = WrapperType::GetDelegate(InSelf);
+			FDelegateInvocation::Call(Delegate, nullptr);
 			Py_RETURN_NONE;
 		}
 
@@ -398,11 +534,54 @@ struct TPyWrapperDelegateImpl
 			return nullptr;
 		}
 
-		PY_UFUNCTION_STACK(DelegateParams, DelegateSignature.Func);
-		PyGenUtil::ApplyParamDefaults(DelegateParams.GetMemory(), DelegateSignature.InputParams);
+		// The proxy's copy of the signature keeps its properties when a recompile destroys the signature's, so the values can still be destroyed
+		const UFunction* ParamLayoutFunc = DelegateSignature.Func;
+		if (const UClass* PythonCallableForDelegateClass = MetaData ? MetaData->PythonCallableForDelegateClass.Get() : nullptr)
+		{
+			if (const UFunction* PythonCallableFunc = PythonCallableForDelegateClass->FindFunctionByName(UPythonCallableForDelegate::GeneratedFuncName))
+			{
+				ParamLayoutFunc = PythonCallableFunc;
+			}
+		}
+		PY_UFUNCTION_STACK(DelegateParams, ParamLayoutFunc);
+
+		// Same for the values written in and read back, since converting an argument or running the callable can recompile the Blueprint
+		const TArray<PyGenUtil::FGeneratedWrappedMethodParameter>* InputParams = &DelegateSignature.InputParams;
+		const TArray<PyGenUtil::FGeneratedWrappedMethodParameter>* OutputParams = &DelegateSignature.OutputParams;
+		TArray<PyGenUtil::FGeneratedWrappedMethodParameter> ParamLayoutInputParams;
+		TArray<PyGenUtil::FGeneratedWrappedMethodParameter> ParamLayoutOutputParams;
+		if (ParamLayoutFunc != DelegateSignature.Func)
+		{
+			// Matched in the order the signature lists its inputs and outputs
+			ParamLayoutInputParams = DelegateSignature.InputParams;
+			ParamLayoutOutputParams = DelegateSignature.OutputParams;
+			int32 InputIndex = 0;
+			int32 OutputIndex = 0;
+
+			const FProperty* ReturnProp = ParamLayoutFunc->GetReturnProperty();
+			if (ReturnProp && ParamLayoutOutputParams.Num() > 0)
+			{
+				ParamLayoutOutputParams[OutputIndex++].ParamProp = ReturnProp;
+			}
+
+			for (TFieldIterator<const FProperty> ParamIt(ParamLayoutFunc); ParamIt; ++ParamIt)
+			{
+				if (PyUtil::IsInputParameter(*ParamIt) && InputIndex < ParamLayoutInputParams.Num())
+				{
+					ParamLayoutInputParams[InputIndex++].ParamProp = *ParamIt;
+				}
+				if (PyUtil::IsOutputParameter(*ParamIt) && OutputIndex < ParamLayoutOutputParams.Num())
+				{
+					ParamLayoutOutputParams[OutputIndex++].ParamProp = *ParamIt;
+				}
+			}
+			InputParams = &ParamLayoutInputParams;
+			OutputParams = &ParamLayoutOutputParams;
+		}
+		PyGenUtil::ApplyParamDefaults(DelegateParams.GetMemory(), *InputParams);
 		for (int32 ParamIndex = 0; ParamIndex < Params.Num(); ++ParamIndex)
 		{
-			const PyGenUtil::FGeneratedWrappedMethodParameter& ParamDef = DelegateSignature.InputParams[ParamIndex];
+			const PyGenUtil::FGeneratedWrappedMethodParameter& ParamDef = (*InputParams)[ParamIndex];
 
 			PyObject* PyValue = Params[ParamIndex];
 			if (PyValue)
@@ -414,8 +593,29 @@ struct TPyWrapperDelegateImpl
 				}
 			}
 		}
-		FDelegateInvocation::Call(*InSelf->DelegateInstance, DelegateParams.GetMemory());
-		return PyGenUtil::PackReturnValues(DelegateParams.GetMemory(), DelegateSignature.OutputParams, *PyUtil::GetErrorContext(InSelf), TEXT("delegate"));
+		if (!WrapperType::ValidateInternalState(InSelf))
+		{
+			return nullptr;
+		}
+
+		// Converting an argument can run Python that unbinds a single-cast delegate, and calling an unbound one asserts
+		if (!FDelegateInvocation::CanCall(WrapperType::GetDelegate(InSelf)))
+		{
+			PyUtil::SetPythonError(PyExc_Exception, InSelf, TEXT("Cannot call an unbound delegate"));
+			return nullptr;
+		}
+
+		// A recompile while converting the arguments may have changed the parameters the bound functions now expect
+		const PyGenUtil::FGeneratedWrappedFunction& CurrentSignature = MetaDataType::GetDelegateSignature(InSelf);
+		if (CurrentSignature.Func != DelegateSignature.Func && (!CurrentSignature.Func || !CurrentSignature.Func->IsSignatureCompatibleWith(ParamLayoutFunc)))
+		{
+			PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, TEXT("Cannot call the delegate because its parameters changed while its arguments were converted"));
+			return nullptr;
+		}
+
+		const DelegateType Delegate = WrapperType::GetDelegate(InSelf);
+		FDelegateInvocation::Call(Delegate, DelegateParams.GetMemory());
+		return PyGenUtil::PackReturnValues(DelegateParams.GetMemory(), *OutputParams, *PyUtil::GetErrorContext(InSelf), TEXT("delegate"));
 	}
 };
 
@@ -455,45 +655,27 @@ bool FPyWrapperDelegate::ValidateInternalState(FPyWrapperDelegate* InSelf)
 
 FPyWrapperDelegate* FPyWrapperDelegate::CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult)
 {
-	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
-
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperDelegateType) == 1)
-	{
-		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
-
-		Py_INCREF(InPyObject);
-		return (FPyWrapperDelegate*)InPyObject;
-	}
-
-	return nullptr;
+	return PyDelegateUtil::CastPyObject<FPyWrapperDelegate>(InPyObject, &PyWrapperDelegateType, nullptr, OutCastResult);
 }
 
 FPyWrapperDelegate* FPyWrapperDelegate::CastPyObject(PyObject* InPyObject, PyTypeObject* InType, FPyConversionResult* OutCastResult)
 {
-	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
-
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperDelegateType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperDelegateType) == 1))
-	{
-		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
-
-		Py_INCREF(InPyObject);
-		return (FPyWrapperDelegate*)InPyObject;
-	}
-
-	// Note: -----------------------------------------------------------------------------------------------------------------------------------------------------------
-	//  We currently don't allow coercion from a Python callable here as the lifetime rules of delegate proxies mean we want people to make that choice explicitly
-
-	return nullptr;
+	return PyDelegateUtil::CastPyObject<FPyWrapperDelegate>(InPyObject, &PyWrapperDelegateType, InType, OutCastResult);
 }
 
 PyObject* FPyWrapperDelegate::CallDelegate(FPyWrapperDelegate* InSelf, PyObject* InArgs)
 {
-	return FPyWrapperDelegateImpl::CallDelegate(InSelf, InArgs);
+	return TPyWrapperDelegateInvocation<FPyWrapperDelegate, FPyWrapperDelegateMetaData, FScriptDelegate>::CallDelegate(InSelf, InArgs);
 }
 
 
 FPyWrapperMulticastDelegate* FPyWrapperMulticastDelegate::New(PyTypeObject* InType)
 {
+	if (!PyType_IsSubtype(InType, &PyWrapperInlineMulticastDelegateType))
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, InType, TEXT("Inline multicast storage requires an inline delegate type"));
+		return nullptr;
+	}
 	return FPyWrapperMulticastDelegateImpl::New(InType);
 }
 
@@ -522,39 +704,248 @@ bool FPyWrapperMulticastDelegate::ValidateInternalState(FPyWrapperMulticastDeleg
 	return FPyWrapperMulticastDelegateImpl::ValidateInternalState(InSelf);
 }
 
-FPyWrapperMulticastDelegate* FPyWrapperMulticastDelegate::CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult)
+FPyWrapperSparseMulticastDelegate* FPyWrapperSparseMulticastDelegate::New(PyTypeObject* InType)
 {
-	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
-
-	if (PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperMulticastDelegateType) == 1)
+	if (!PyType_IsSubtype(InType, &PyWrapperSparseMulticastDelegateType))
 	{
-		SetOptionalPyConversionResult(FPyConversionResult::Success(), OutCastResult);
-
-		Py_INCREF(InPyObject);
-		return (FPyWrapperMulticastDelegate*)InPyObject;
+		PyUtil::SetPythonError(PyExc_TypeError, InType, TEXT("Sparse multicast storage requires a sparse delegate type"));
+		return nullptr;
 	}
-
-	return nullptr;
+	FPyWrapperSparseMulticastDelegate* Self = static_cast<FPyWrapperSparseMulticastDelegate*>(FPyWrapperBase::New(InType));
+	if (Self)
+	{
+		new(&Self->OwnerContext) FPyWrapperOwnerContext();
+		new(&Self->Storage) FStorage();
+	}
+	return Self;
 }
 
-FPyWrapperMulticastDelegate* FPyWrapperMulticastDelegate::CastPyObject(PyObject* InPyObject, PyTypeObject* InType, FPyConversionResult* OutCastResult)
+void FPyWrapperSparseMulticastDelegate::Free(FPyWrapperSparseMulticastDelegate* InSelf)
 {
-	SetOptionalPyConversionResult(FPyConversionResult::Failure(), OutCastResult);
-
-	if (PyObject_IsInstance(InPyObject, (PyObject*)InType) == 1 && (InType == &PyWrapperMulticastDelegateType || PyObject_IsInstance(InPyObject, (PyObject*)&PyWrapperMulticastDelegateType) == 1))
-	{
-		SetOptionalPyConversionResult(Py_TYPE(InPyObject) == InType ? FPyConversionResult::Success() : FPyConversionResult::SuccessWithCoercion(), OutCastResult);
-
-		Py_INCREF(InPyObject);
-		return (FPyWrapperMulticastDelegate*)InPyObject;
-	}
-
-	return nullptr;
+	Deinit(InSelf);
+	InSelf->Storage.~FStorage();
+	InSelf->OwnerContext.~FPyWrapperOwnerContext();
+	FPyWrapperBase::Free(InSelf);
 }
 
-PyObject* FPyWrapperMulticastDelegate::CallDelegate(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+int FPyWrapperSparseMulticastDelegate::Init(FPyWrapperSparseMulticastDelegate* InSelf)
 {
-	return FPyWrapperMulticastDelegateImpl::CallDelegate(InSelf, InArgs);
+	return Init(InSelf, FMulticastScriptDelegate());
+}
+
+int FPyWrapperSparseMulticastDelegate::Init(FPyWrapperSparseMulticastDelegate* InSelf, const FMulticastScriptDelegate& InValue)
+{
+	Deinit(InSelf);
+	const int BaseInit = FPyWrapperBase::Init(InSelf);
+	if (BaseInit != 0)
+	{
+		return BaseInit;
+	}
+	InSelf->Storage.Set<FMulticastScriptDelegate>(InValue);
+	return 0;
+}
+
+int FPyWrapperSparseMulticastDelegate::Init(
+	FPyWrapperSparseMulticastDelegate* InSelf,
+	const FPyWrapperOwnerContext& InOwnerContext,
+	const FMulticastSparseDelegateProperty* InProperty,
+	void* InValue,
+	const EPyConversionMethod InConversionMethod)
+{
+	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
+	if (InConversionMethod != EPyConversionMethod::Reference)
+	{
+		const FMulticastScriptDelegate* Value = InProperty->GetMulticastDelegate(InValue);
+		const int Result = Init(InSelf, Value ? *Value : FMulticastScriptDelegate());
+		if (Result == 0)
+		{
+			InSelf->OwnerContext = InOwnerContext;
+		}
+		return Result;
+	}
+
+	Deinit(InSelf);
+	const int BaseInit = FPyWrapperBase::Init(InSelf);
+	if (BaseInit != 0)
+	{
+		return BaseInit;
+	}
+
+	const USparseDelegateFunction* Signature = CastChecked<USparseDelegateFunction>(InProperty->SignatureFunction);
+	FSparseDelegateReference Reference;
+	Reference.Owner = FSparseDelegateStorage::ResolveSparseOwner(
+		*static_cast<FSparseDelegate*>(InValue), Signature->OwningClassName, Signature->DelegateName);
+	Reference.Property = const_cast<FMulticastSparseDelegateProperty*>(InProperty);
+	Reference.Address = InValue;
+	InSelf->Storage.Set<FSparseDelegateReference>(MoveTemp(Reference));
+	InSelf->OwnerContext = InOwnerContext;
+	FPyWrapperSparseMulticastDelegateFactory::Get().MapInstance(
+		FPyWrapperSparseMulticastDelegateKey(InValue, InSelf->Storage.Get<FSparseDelegateReference>().Owner), InSelf);
+	return 0;
+}
+
+void FPyWrapperSparseMulticastDelegate::Deinit(FPyWrapperSparseMulticastDelegate* InSelf)
+{
+	if (const FSparseDelegateReference* Reference = InSelf->Storage.TryGet<FSparseDelegateReference>())
+	{
+		FPyWrapperSparseMulticastDelegateFactory::Get().UnmapInstance(
+			FPyWrapperSparseMulticastDelegateKey(Reference->Address, Reference->Owner), InSelf);
+	}
+	InSelf->Storage.Set<FEmptyVariantState>(FEmptyVariantState());
+	InSelf->OwnerContext.Reset();
+}
+
+bool FPyWrapperSparseMulticastDelegate::IsSparseDelegateValid(FPyWrapperSparseMulticastDelegate* InSelf, const bool bEvenIfUnreachable)
+{
+	const FSparseDelegateReference* Reference = InSelf->Storage.TryGet<FSparseDelegateReference>();
+	if (!Reference)
+	{
+		return InSelf->Storage.IsType<FMulticastScriptDelegate>();
+	}
+	UObject* Owner = bEvenIfUnreachable ? Reference->Owner.ResolveObjectPtrEvenIfUnreachable() : Reference->Owner.ResolveObjectPtr();
+	const FMulticastSparseDelegateProperty* Property = Reference->Property.Get();
+	return Owner && Property && Owner->IsA(Property->GetOwnerClass())
+		&& Property->ContainerPtrToValuePtr<void>(Owner) == Reference->Address;
+}
+
+bool FPyWrapperSparseMulticastDelegate::ValidateInternalState(FPyWrapperSparseMulticastDelegate* InSelf)
+{
+	if (!PyUtil::IsWrappedValueMemoryValid(reinterpret_cast<PyObject*>(InSelf)) || !IsSparseDelegateValid(InSelf))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, InSelf, TEXT("Sparse delegate is no longer valid as its owner or property has been destroyed"));
+		return false;
+	}
+	return true;
+}
+
+const FMulticastScriptDelegate& FPyWrapperSparseMulticastDelegate::GetDelegate(FPyWrapperSparseMulticastDelegate* InSelf)
+{
+	if (const FSparseDelegateReference* Reference = InSelf->Storage.TryGet<FSparseDelegateReference>())
+	{
+		const FMulticastScriptDelegate* Delegate = Reference->Property->GetMulticastDelegate(Reference->Address);
+		static const FMulticastScriptDelegate EmptyDelegate;
+		return Delegate ? *Delegate : EmptyDelegate;
+	}
+	return InSelf->Storage.Get<FMulticastScriptDelegate>();
+}
+
+static bool IsSparseMulticastDelegate(const FPyWrapperMulticastDelegateBase* InSelf)
+{
+	return PyObject_TypeCheck(InSelf, &PyWrapperSparseMulticastDelegateType) != 0;
+}
+
+FPyWrapperMulticastDelegateBase* FPyWrapperMulticastDelegateBase::New(PyTypeObject* InType)
+{
+	if (PyType_IsSubtype(InType, &PyWrapperSparseMulticastDelegateType))
+	{
+		return FPyWrapperSparseMulticastDelegate::New(InType);
+	}
+	// The public common base has no payload; direct construction produces its inline subtype.
+	return FPyWrapperMulticastDelegate::New(InType == &PyWrapperMulticastDelegateType ? &PyWrapperInlineMulticastDelegateType : InType);
+}
+
+void FPyWrapperMulticastDelegateBase::Free(FPyWrapperMulticastDelegateBase* InSelf)
+{
+	if (IsSparseMulticastDelegate(InSelf))
+	{
+		FPyWrapperSparseMulticastDelegate::Free(static_cast<FPyWrapperSparseMulticastDelegate*>(InSelf));
+	}
+	else
+	{
+		FPyWrapperMulticastDelegate::Free(static_cast<FPyWrapperMulticastDelegate*>(InSelf));
+	}
+}
+
+int FPyWrapperMulticastDelegateBase::Init(FPyWrapperMulticastDelegateBase* InSelf)
+{
+	return IsSparseMulticastDelegate(InSelf)
+		? FPyWrapperSparseMulticastDelegate::Init(static_cast<FPyWrapperSparseMulticastDelegate*>(InSelf))
+		: FPyWrapperMulticastDelegate::Init(static_cast<FPyWrapperMulticastDelegate*>(InSelf));
+}
+
+bool FPyWrapperMulticastDelegateBase::ValidateInternalState(FPyWrapperMulticastDelegateBase* InSelf)
+{
+	return IsSparseMulticastDelegate(InSelf)
+		? FPyWrapperSparseMulticastDelegate::ValidateInternalState(static_cast<FPyWrapperSparseMulticastDelegate*>(InSelf))
+		: FPyWrapperMulticastDelegate::ValidateInternalState(static_cast<FPyWrapperMulticastDelegate*>(InSelf));
+}
+
+const FMulticastScriptDelegate& FPyWrapperMulticastDelegateBase::GetDelegate(FPyWrapperMulticastDelegateBase* InSelf)
+{
+	return IsSparseMulticastDelegate(InSelf)
+		? FPyWrapperSparseMulticastDelegate::GetDelegate(static_cast<FPyWrapperSparseMulticastDelegate*>(InSelf))
+		: FPyWrapperMulticastDelegate::GetDelegate(static_cast<FPyWrapperMulticastDelegate*>(InSelf));
+}
+
+bool FPyWrapperMulticastDelegateBase::IsOwned(FPyWrapperMulticastDelegateBase* InSelf)
+{
+	if (IsSparseMulticastDelegate(InSelf))
+	{
+		return static_cast<FPyWrapperSparseMulticastDelegate*>(InSelf)->Storage.IsType<FMulticastScriptDelegate>();
+	}
+	const FPyWrapperMulticastDelegate* Self = static_cast<FPyWrapperMulticastDelegate*>(InSelf);
+	return Self->DelegateInstance == &Self->InternalDelegateInstance;
+}
+
+bool FPyWrapperMulticastDelegateBase::MutateDelegate(FPyWrapperMulticastDelegateBase* InSelf, TFunctionRef<void(FMulticastScriptDelegate&)> InMutation)
+{
+	// Argument conversion and callable equality can execute Python and invalidate the owner.
+	if (!ValidateInternalState(InSelf))
+	{
+		return false;
+	}
+	if (IsSparseMulticastDelegate(InSelf))
+	{
+		FPyWrapperSparseMulticastDelegate* Self = static_cast<FPyWrapperSparseMulticastDelegate*>(InSelf);
+		if (const FPyWrapperSparseMulticastDelegate::FSparseDelegateReference* Reference = Self->Storage.TryGet<FPyWrapperSparseMulticastDelegate::FSparseDelegateReference>())
+		{
+			FMulticastScriptDelegate Delegate = GetDelegate(InSelf);
+			InMutation(Delegate);
+			Reference->Property->SetMulticastDelegate(Reference->Address, MoveTemp(Delegate));
+		}
+		else
+		{
+			InMutation(Self->Storage.Get<FMulticastScriptDelegate>());
+		}
+	}
+	else
+	{
+		InMutation(*static_cast<FPyWrapperMulticastDelegate*>(InSelf)->DelegateInstance);
+	}
+	return true;
+}
+
+PyObject* FPyWrapperMulticastDelegateBase::Copy(FPyWrapperMulticastDelegateBase* InSelf)
+{
+	if (!ValidateInternalState(InSelf))
+	{
+		return nullptr;
+	}
+	FMulticastScriptDelegate Delegate = GetDelegate(InSelf);
+	FPyWrapperMulticastDelegateBasePtr Copy = FPyWrapperMulticastDelegateBasePtr::StealReference(New(Py_TYPE(InSelf)));
+	if (!Copy)
+	{
+		return nullptr;
+	}
+	const int InitResult = IsSparseMulticastDelegate(InSelf)
+		? FPyWrapperSparseMulticastDelegate::Init(static_cast<FPyWrapperSparseMulticastDelegate*>(Copy.GetPtr()), Delegate)
+		: FPyWrapperMulticastDelegate::Init(static_cast<FPyWrapperMulticastDelegate*>(Copy.GetPtr()), FPyWrapperOwnerContext(), &Delegate, EPyConversionMethod::Copy);
+	return InitResult == 0 ? reinterpret_cast<PyObject*>(Copy.Release()) : nullptr;
+}
+
+FPyWrapperMulticastDelegateBase* FPyWrapperMulticastDelegateBase::CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult)
+{
+	return PyDelegateUtil::CastPyObject<FPyWrapperMulticastDelegateBase>(InPyObject, &PyWrapperMulticastDelegateType, nullptr, OutCastResult);
+}
+
+FPyWrapperMulticastDelegateBase* FPyWrapperMulticastDelegateBase::CastPyObject(PyObject* InPyObject, PyTypeObject* InType, FPyConversionResult* OutCastResult)
+{
+	return PyDelegateUtil::CastPyObject<FPyWrapperMulticastDelegateBase>(InPyObject, &PyWrapperMulticastDelegateType, InType, OutCastResult);
+}
+
+PyObject* FPyWrapperMulticastDelegateBase::CallDelegate(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
+{
+	return TPyWrapperDelegateInvocation<FPyWrapperMulticastDelegateBase, FPyWrapperMulticastDelegateMetaData, FMulticastScriptDelegate>::CallDelegate(InSelf, InArgs);
 }
 
 
@@ -580,6 +971,7 @@ PyTypeObject InitializePyWrapperDelegateType()
 				return BaseInit;
 			}
 
+			const PyDelegateUtil::TBindScope<FPyWrapperDelegateMetaData, FPyWrapperDelegate> BindScope(InSelf);
 			const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperDelegateMetaData::GetDelegateSignature(InSelf);
 			const UClass* PythonCallableForDelegateClass = FPyWrapperDelegateMetaData::GetPythonCallableForDelegateClass(InSelf);
 
@@ -587,18 +979,32 @@ PyTypeObject InitializePyWrapperDelegateType()
 			if (ArgsCount == 1)
 			{
 				// One argument is assumed to be a callable
-				if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, *InSelf->DelegateInstance, TEXT("call"), *PyUtil::GetErrorContext(InSelf)))
+				FScriptDelegate Delegate;
+				if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, Delegate, TEXT("call"), *PyUtil::GetErrorContext(InSelf)))
+				{
+					BindScope.ReplaceErrorIfTypeRebuilt(InSelf);
+					return -1;
+				}
+				if (BindScope.WasTypeRebuilt(InSelf))
+				{
+					BindScope.SetTypeRebuiltError(InSelf);
+					return -1;
+				}
+				// Inspecting the callable can run Python that destroys the owner or reinitializes this wrapper, which detaches it from its owner by design so the bind goes to its own storage
+				if (!FPyWrapperDelegate::ValidateInternalState(InSelf))
 				{
 					return -1;
 				}
+				*InSelf->DelegateInstance = Delegate;
 			}
 			else if (ArgsCount > 0)
 			{
 				// Anything else is assumed to be an object and name pair
 				if (!PyDelegateUtil::PythonArgsToDelegate_ObjectAndName(InArgs, DelegateSignature, *InSelf->DelegateInstance, TEXT("call"), *PyUtil::GetErrorContext(InSelf)))
-			{
-				return -1;
-			}
+				{
+					return -1;
+				}
+				PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, *InSelf->DelegateInstance);
 			}
 
 			return 0;
@@ -696,7 +1102,7 @@ PyTypeObject InitializePyWrapperDelegateType()
 				return nullptr;
 			}
 
-			FPyWrapperDelegate* PyOtherDelegate = FPyWrapperDelegate::CastPyObject(PyObj, Py_TYPE(InSelf));
+			FPyWrapperDelegatePtr PyOtherDelegate = FPyWrapperDelegatePtr::StealReference(FPyWrapperDelegate::CastPyObject(PyObj, Py_TYPE(InSelf)));
 			if (!PyOtherDelegate)
 			{
 				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert argument 0 (%s) to '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(InSelf)));
@@ -721,6 +1127,8 @@ PyTypeObject InitializePyWrapperDelegateType()
 				return nullptr;
 			}
 
+			PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, *InSelf->DelegateInstance);
+
 			Py_RETURN_NONE;
 		}
 
@@ -731,12 +1139,26 @@ PyTypeObject InitializePyWrapperDelegateType()
 				return nullptr;
 			}
 
+			const PyDelegateUtil::TBindScope<FPyWrapperDelegateMetaData, FPyWrapperDelegate> BindScope(InSelf);
 			const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperDelegateMetaData::GetDelegateSignature(InSelf);
 			const UClass* PythonCallableForDelegateClass = FPyWrapperDelegateMetaData::GetPythonCallableForDelegateClass(InSelf);
-			if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, *InSelf->DelegateInstance, TEXT("bind_callable"), *PyUtil::GetErrorContext(InSelf)))
+			FScriptDelegate Delegate;
+			if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, Delegate, TEXT("bind_callable"), *PyUtil::GetErrorContext(InSelf)))
+			{
+				BindScope.ReplaceErrorIfTypeRebuilt(InSelf);
+				return nullptr;
+			}
+			if (BindScope.WasTypeRebuilt(InSelf))
+			{
+				BindScope.SetTypeRebuiltError(InSelf);
+				return nullptr;
+			}
+			// Inspecting the callable can run Python that destroys the owner or reinitializes this wrapper, which detaches it from its owner by design so the bind goes to its own storage
+			if (!FPyWrapperDelegate::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
+			*InSelf->DelegateInstance = Delegate;
 
 			Py_RETURN_NONE;
 		}
@@ -817,23 +1239,44 @@ PyTypeObject InitializePyWrapperDelegateType()
 	return PyType;
 }
 
+static TStrongObjectPtr<UPythonCallableForDelegate> FindCallableProxy(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InCallable)
+{
+	// Python equality may clear the delegate and run GC, so keep every candidate alive during the search.
+	TArray<TStrongObjectPtr<UPythonCallableForDelegate>> Proxies;
+	for (UObject* Object : FPyWrapperMulticastDelegateBase::GetDelegate(InSelf).GetAllObjects())
+	{
+		if (UPythonCallableForDelegate* Proxy = Cast<UPythonCallableForDelegate>(Object))
+		{
+			Proxies.Emplace(Proxy);
+		}
+	}
+	for (TStrongObjectPtr<UPythonCallableForDelegate>& Proxy : Proxies)
+	{
+		if (Proxy->GetCallable() && PyDelegateUtil::AreCallablesEqual(Proxy->GetCallable(), InCallable))
+		{
+			return MoveTemp(Proxy);
+		}
+	}
+	return TStrongObjectPtr<UPythonCallableForDelegate>();
+}
+
 PyTypeObject InitializePyWrapperMulticastDelegateType()
 {
 	struct FFuncs
 	{
 		static PyObject* New(PyTypeObject* InType, PyObject* InArgs, PyObject* InKwds)
 		{
-			return (PyObject*)FPyWrapperMulticastDelegate::New(InType);
+			return (PyObject*)FPyWrapperMulticastDelegateBase::New(InType);
 		}
 
-		static void Dealloc(FPyWrapperMulticastDelegate* InSelf)
+		static void Dealloc(FPyWrapperMulticastDelegateBase* InSelf)
 		{
-			FPyWrapperMulticastDelegate::Free(InSelf);
+			FPyWrapperMulticastDelegateBase::Free(InSelf);
 		}
 
-		static int Init(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs, PyObject* InKwds)
+		static int Init(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs, PyObject* InKwds)
 		{
-			const int BaseInit = FPyWrapperMulticastDelegate::Init(InSelf);
+			const int BaseInit = FPyWrapperMulticastDelegateBase::Init(InSelf);
 			if (BaseInit != 0)
 			{
 				return BaseInit;
@@ -848,23 +1291,30 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				{
 					return -1;
 				}
-				InSelf->DelegateInstance->Add(Delegate);
+				if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [&Delegate](FMulticastScriptDelegate& InDelegate)
+				{
+					InDelegate.Add(Delegate);
+				}))
+				{
+					return -1;
+				}
+				PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, Delegate);
 			}
 
 			return 0;
 		}
 
-		static PyObject* Str(FPyWrapperMulticastDelegate* InSelf)
+		static PyObject* Str(FPyWrapperMulticastDelegateBase* InSelf)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
 
-			return PyUnicode_FromFormat("<Multicast delegate '%s' (%p) %s>", TCHAR_TO_UTF8(*PyUtil::GetFriendlyTypename(InSelf)), InSelf->DelegateInstance, TCHAR_TO_UTF8(*InSelf->DelegateInstance->ToString<UObject>()));
+			return PyUnicode_FromFormat("<Multicast delegate '%s' (%p) %s>", TCHAR_TO_UTF8(*PyUtil::GetFriendlyTypename(InSelf)), InSelf, TCHAR_TO_UTF8(*FPyWrapperMulticastDelegateBase::GetDelegate(InSelf).ToString<UObject>()));
 		}
 
-		static PyObject* Call(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs, PyObject* InKwds)
+		static PyObject* Call(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs, PyObject* InKwds)
 		{
 			if (InKwds && PyDict_Size(InKwds) != 0)
 			{
@@ -872,20 +1322,20 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			return FPyWrapperMulticastDelegate::CallDelegate(InSelf, InArgs);
+			return FPyWrapperMulticastDelegateBase::CallDelegate(InSelf, InArgs);
 		}
 	};
 
 	struct FNumberFuncs
 	{
-		static int Bool(FPyWrapperMulticastDelegate* InSelf)
+		static int Bool(FPyWrapperMulticastDelegateBase* InSelf)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return -1;
 			}
 
-			return InSelf->DelegateInstance->IsBound() ? 1 : 0;
+			return FPyWrapperMulticastDelegateBase::GetDelegate(InSelf).IsBound() ? 1 : 0;
 		}
 	};
 
@@ -896,7 +1346,7 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 			PyObject* PyObj = nullptr;
 			if (PyArg_ParseTuple(InArgs, "O:cast", &PyObj))
 			{
-				PyObject* PyCastResult = (PyObject*)FPyWrapperMulticastDelegate::CastPyObject(PyObj, InType);
+				PyObject* PyCastResult = (PyObject*)FPyWrapperMulticastDelegateBase::CastPyObject(PyObj, InType);
 				if (!PyCastResult)
 				{
 					PyUtil::SetPythonError(PyExc_TypeError, InType, *FString::Printf(TEXT("Cannot cast type '%s' to '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(InType)));
@@ -907,25 +1357,19 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 			return nullptr;
 		}
 
-		static PyObject* Copy(FPyWrapperMulticastDelegate* InSelf)
+		static PyObject* Copy(FPyWrapperMulticastDelegateBase* InSelf)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
-			{
-				return nullptr;
-			}
-
-			const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InSelf);
-			return (PyObject*)FPyWrapperMulticastDelegateFactory::Get().CreateInstance(DelegateSignature.Func, InSelf->DelegateInstance, FPyWrapperOwnerContext(), EPyConversionMethod::Copy);
+			return FPyWrapperMulticastDelegateBase::Copy(InSelf);
 		}
 
-		static PyObject* IsBound(FPyWrapperMulticastDelegate* InSelf)
+		static PyObject* IsBound(FPyWrapperMulticastDelegateBase* InSelf)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
 
-			if (InSelf->DelegateInstance->IsBound())
+			if (FPyWrapperMulticastDelegateBase::GetDelegate(InSelf).IsBound())
 			{
 				Py_RETURN_TRUE;
 			}
@@ -933,9 +1377,9 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 			Py_RETURN_FALSE;
 		}
 
-		static PyObject* AddFunction(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* AddFunction(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
@@ -948,35 +1392,56 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			InSelf->DelegateInstance->Add(Delegate);
-
-			Py_RETURN_NONE;
-		}
-
-		static PyObject* AddCallable(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
-		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [&Delegate](FMulticastScriptDelegate& InDelegate)
+			{
+				InDelegate.Add(Delegate);
+			}))
 			{
 				return nullptr;
 			}
 
+			PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, Delegate);
+
+			Py_RETURN_NONE;
+		}
+
+		static PyObject* AddCallable(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
+		{
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
+			{
+				return nullptr;
+			}
+
+			const PyDelegateUtil::TBindScope<FPyWrapperMulticastDelegateMetaData, FPyWrapperMulticastDelegateBase> BindScope(InSelf);
 			const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InSelf);
 			const UClass* PythonCallableForDelegateClass = FPyWrapperMulticastDelegateMetaData::GetPythonCallableForDelegateClass(InSelf);
 
 			FScriptDelegate Delegate;
 			if (!PyDelegateUtil::PythonArgsToDelegate_Callable(InArgs, DelegateSignature, PythonCallableForDelegateClass, Delegate, TEXT("add_callable"), *PyUtil::GetErrorContext(InSelf)))
 			{
+				BindScope.ReplaceErrorIfTypeRebuilt(InSelf);
+				return nullptr;
+			}
+			if (BindScope.WasTypeRebuilt(InSelf))
+			{
+				BindScope.SetTypeRebuiltError(InSelf);
 				return nullptr;
 			}
 
-			InSelf->DelegateInstance->Add(Delegate);
+			if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [&Delegate](FMulticastScriptDelegate& InDelegate)
+			{
+				InDelegate.Add(Delegate);
+			}))
+			{
+				return nullptr;
+			}
 
 			Py_RETURN_NONE;
 		}
 
-		static PyObject* AddFunctionUnique(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* AddFunctionUnique(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
@@ -989,14 +1454,22 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			InSelf->DelegateInstance->AddUnique(Delegate);
+			if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [&Delegate](FMulticastScriptDelegate& InDelegate)
+			{
+				InDelegate.AddUnique(Delegate);
+			}))
+			{
+				return nullptr;
+			}
+
+			PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, Delegate);
 
 			Py_RETURN_NONE;
 		}
 
-		static PyObject* AddCallableUnique(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* AddCallableUnique(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
@@ -1009,39 +1482,46 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			bool bAddDelegate = true;
-			for (const UObject* DelegateObj : InSelf->DelegateInstance->GetAllObjects())
+			const TStrongObjectPtr<UPythonCallableForDelegate> ExistingCallableProxy = FindCallableProxy(InSelf, PyCallable);
+			// Equality may have removed the matching proxy from the current bindings.
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
-				if (const UPythonCallableForDelegate* PythonCallableForDelegate = ::Cast<UPythonCallableForDelegate>(DelegateObj))
-				{
-					if (PyDelegateUtil::AreCallablesEqual(PythonCallableForDelegate->GetCallable(), PyCallable))
-					{
-						bAddDelegate = false;
-						break;
-					}
-				}
+				return nullptr;
 			}
 
-			if (bAddDelegate)
+			if (!ExistingCallableProxy || !FPyWrapperMulticastDelegateBase::GetDelegate(InSelf).Contains(ExistingCallableProxy.Get(), UPythonCallableForDelegate::GeneratedFuncName))
 			{
+				const PyDelegateUtil::TBindScope<FPyWrapperMulticastDelegateMetaData, FPyWrapperMulticastDelegateBase> BindScope(InSelf);
 				const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = FPyWrapperMulticastDelegateMetaData::GetDelegateSignature(InSelf);
 				const UClass* PythonCallableForDelegateClass = FPyWrapperMulticastDelegateMetaData::GetPythonCallableForDelegateClass(InSelf);
 
 				FScriptDelegate Delegate;
 				if (!PyDelegateUtil::PythonCallableToDelegate(PyCallable, DelegateSignature, PythonCallableForDelegateClass, Delegate, *PyUtil::GetErrorContext(InSelf)))
 				{
+					BindScope.ReplaceErrorIfTypeRebuilt(InSelf);
+					return nullptr;
+				}
+				if (BindScope.WasTypeRebuilt(InSelf))
+				{
+					BindScope.SetTypeRebuiltError(InSelf);
 					return nullptr;
 				}
 
-				InSelf->DelegateInstance->Add(Delegate);
+				if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [&Delegate](FMulticastScriptDelegate& InDelegate)
+				{
+					InDelegate.Add(Delegate);
+				}))
+				{
+					return nullptr;
+				}
 			}
 
 			Py_RETURN_NONE;
 		}
 
-		static PyObject* RemoveFunction(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* RemoveFunction(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
@@ -1054,14 +1534,20 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			InSelf->DelegateInstance->Remove(Delegate);
+			if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [&Delegate](FMulticastScriptDelegate& InDelegate)
+			{
+				InDelegate.Remove(Delegate);
+			}))
+			{
+				return nullptr;
+			}
 
 			Py_RETURN_NONE;
 		}
 
-		static PyObject* RemoveCallable(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* RemoveCallable(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
@@ -1074,30 +1560,25 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			UPythonCallableForDelegate* PythonCallableForDelegateToRemove = nullptr;
-			for (UObject* DelegateObj : InSelf->DelegateInstance->GetAllObjects())
-			{
-				if (UPythonCallableForDelegate* PythonCallableForDelegate = ::Cast<UPythonCallableForDelegate>(DelegateObj))
-				{
-					if (PyDelegateUtil::AreCallablesEqual(PythonCallableForDelegate->GetCallable(), PyCallable))
-					{
-						PythonCallableForDelegateToRemove = PythonCallableForDelegate;
-						break;
-					}
-				}
-			}
+			const TStrongObjectPtr<UPythonCallableForDelegate> PythonCallableForDelegateToRemove = FindCallableProxy(InSelf, PyCallable);
 
 			if (PythonCallableForDelegateToRemove)
 			{
-				InSelf->DelegateInstance->RemoveAll(PythonCallableForDelegateToRemove);
+				if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [&PythonCallableForDelegateToRemove](FMulticastScriptDelegate& InDelegate)
+				{
+					InDelegate.RemoveAll(PythonCallableForDelegateToRemove.Get());
+				}))
+				{
+					return nullptr;
+				}
 			}
 
 			Py_RETURN_NONE;
 		}
 
-		static PyObject* RemoveObject(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* RemoveObject(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
@@ -1114,14 +1595,20 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			InSelf->DelegateInstance->RemoveAll(Obj);
+			if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [&Obj](FMulticastScriptDelegate& InDelegate)
+			{
+				InDelegate.RemoveAll(Obj);
+			}))
+			{
+				return nullptr;
+			}
 
 			Py_RETURN_NONE;
 		}
 
-		static PyObject* ContainsFunction(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* ContainsFunction(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
@@ -1134,7 +1621,12 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			if (InSelf->DelegateInstance->Contains(Delegate))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
+			{
+				return nullptr;
+			}
+
+			if (FPyWrapperMulticastDelegateBase::GetDelegate(InSelf).Contains(Delegate))
 			{
 				Py_RETURN_TRUE;
 			}
@@ -1142,9 +1634,9 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 			Py_RETURN_FALSE;
 		}
 
-		static PyObject* ContainsCallable(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* ContainsCallable(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
@@ -1157,20 +1649,7 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
-			bool bContainsCallable = false;
-			for (const UObject* DelegateObj : InSelf->DelegateInstance->GetAllObjects())
-			{
-				if (const UPythonCallableForDelegate* PythonCallableForDelegate = ::Cast<UPythonCallableForDelegate>(DelegateObj))
-				{
-					if (PyDelegateUtil::AreCallablesEqual(PythonCallableForDelegate->GetCallable(), PyCallable))
-					{
-						bContainsCallable = true;
-						break;
-					}
-				}
-			}
-
-			if (bContainsCallable)
+			if (FindCallableProxy(InSelf, PyCallable))
 			{
 				Py_RETURN_TRUE;
 			}
@@ -1178,21 +1657,27 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 			Py_RETURN_FALSE;
 		}
 
-		static PyObject* Clear(FPyWrapperMulticastDelegate* InSelf)
+		static PyObject* Clear(FPyWrapperMulticastDelegateBase* InSelf)
 		{
-			if (!FPyWrapperMulticastDelegate::ValidateInternalState(InSelf))
+			if (!FPyWrapperMulticastDelegateBase::ValidateInternalState(InSelf))
 			{
 				return nullptr;
 			}
 
-			InSelf->DelegateInstance->Clear();
+			if (!FPyWrapperMulticastDelegateBase::MutateDelegate(InSelf, [](FMulticastScriptDelegate& InDelegate)
+			{
+				InDelegate.Clear();
+			}))
+			{
+				return nullptr;
+			}
 
 			Py_RETURN_NONE;
 		}
 
-		static PyObject* Broadcast(FPyWrapperMulticastDelegate* InSelf, PyObject* InArgs)
+		static PyObject* Broadcast(FPyWrapperMulticastDelegateBase* InSelf, PyObject* InArgs)
 		{
-			return FPyWrapperMulticastDelegate::CallDelegate(InSelf, InArgs);
+			return FPyWrapperMulticastDelegateBase::CallDelegate(InSelf, InArgs);
 		}
 	};
 	// NOTE: The multicast delegate couldn't be strictly type-hinted. The exact param types of the delegate are unknown here. In Python 3.11, we should be able
@@ -1220,7 +1705,7 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 	PyTypeObject PyType = {
 		PyVarObject_HEAD_INIT(nullptr, 0)
 		"MulticastDelegateBase", /* tp_name */
-		sizeof(FPyWrapperMulticastDelegate), /* tp_basicsize */
+		sizeof(FPyWrapperMulticastDelegateBase), /* tp_basicsize */
 	};
 
 	PyType.tp_base = &PyWrapperBaseType;
@@ -1243,13 +1728,27 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 	return PyType;
 }
 
+static PyTypeObject InitializePyWrapperMulticastStorageType(const char* InName, const Py_ssize_t InSize)
+{
+	PyTypeObject PyType = {
+		PyVarObject_HEAD_INIT(nullptr, 0)
+		InName, /* tp_name */
+		InSize, /* tp_basicsize */
+	};
+	PyType.tp_base = &PyWrapperMulticastDelegateType;
+	PyType.tp_flags = Py_TPFLAGS_DEFAULT;
+	return PyType;
+}
+
 PyTypeObject PyWrapperDelegateType = InitializePyWrapperDelegateType();
 PyTypeObject PyWrapperMulticastDelegateType = InitializePyWrapperMulticastDelegateType();
+PyTypeObject PyWrapperInlineMulticastDelegateType = InitializePyWrapperMulticastStorageType("InlineMulticastDelegateBase", sizeof(FPyWrapperMulticastDelegate));
+PyTypeObject PyWrapperSparseMulticastDelegateType = InitializePyWrapperMulticastStorageType("SparseMulticastDelegateBase", sizeof(FPyWrapperSparseMulticastDelegate));
 
 void FPyWrapperDelegateMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
 	FPyWrapperDelegate* Self = static_cast<FPyWrapperDelegate*>(Instance);
-	if (Self->DelegateInstance)
+	if (Self->DelegateInstance && PyUtil::IsWrappedValueMemoryValid((PyObject*)Self))
 	{
 		FPyReferenceCollector::AddReferencedObjectsFromDelegate(Collector, *Self->DelegateInstance);
 	}
@@ -1257,10 +1756,17 @@ void FPyWrapperDelegateMetaData::AddInstanceReferencedObjects(FPyWrapperBase* In
 
 void FPyWrapperMulticastDelegateMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Instance, FReferenceCollector& Collector)
 {
-	FPyWrapperMulticastDelegate* Self = static_cast<FPyWrapperMulticastDelegate*>(Instance);
-	if (Self->DelegateInstance)
+	FPyWrapperMulticastDelegateBase* Self = static_cast<FPyWrapperMulticastDelegateBase*>(Instance);
+	if (!PyUtil::IsWrappedValueMemoryValid(reinterpret_cast<PyObject*>(Self)))
 	{
-		FPyReferenceCollector::AddReferencedObjectsFromMulticastDelegate(Collector, *Self->DelegateInstance);
+		return;
+	}
+	const bool bValidStorage = IsSparseMulticastDelegate(Self)
+		? FPyWrapperSparseMulticastDelegate::IsSparseDelegateValid(static_cast<FPyWrapperSparseMulticastDelegate*>(Self), true)
+		: static_cast<FPyWrapperMulticastDelegate*>(Self)->DelegateInstance != nullptr;
+	if (bValidStorage)
+	{
+		FPyReferenceCollector::AddReferencedObjectsFromMulticastDelegate(Collector, FPyWrapperMulticastDelegateBase::GetDelegate(Self));
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tools/TrainingDataProcessor/SBoneGroupsListWidget.h"
 #include "MLDeformerTrainingDataProcessorSettings.h"
@@ -214,7 +215,6 @@ namespace UE::MLDeformer::TrainingDataProcessor
 				TSharedPtr<FBoneGroupTreeElement> ItemElement = MakeShared<FBoneGroupTreeElement>();
 				ItemElement->Name = BoneName.ToString();
 				ItemElement->TextColor = bBoneHasError ? FSlateColor(ErrorColor) : FSlateColor::UseForeground();
-				ItemElement->GroupBoneIndex = BoneIndex;
 				AddElement(ItemElement, GroupElement);
 
 				bGroupHasError |= bBoneHasError;

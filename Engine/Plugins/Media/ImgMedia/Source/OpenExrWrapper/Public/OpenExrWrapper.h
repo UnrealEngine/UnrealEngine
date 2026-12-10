@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -190,6 +191,12 @@ public:
 	 * @param Value		Value for this attribute.
 	 */
 	UE_API void AddIntAttribute(const FString& Name, int32 Value);
+
+	/**
+	 * Call this to store the frame rate in the EXR file (framesPerSecond attribute).
+	 * This MUST be called before CreateOutputFile.
+	 */
+	UE_API void SetFrameRate(const FFrameRate& InFrameRate);
 
 	/**
 	 * Call this to get the number of mipmap levels.

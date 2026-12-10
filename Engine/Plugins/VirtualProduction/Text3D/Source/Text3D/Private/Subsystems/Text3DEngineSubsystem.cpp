@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Text3DEngineSubsystem.h"
 
@@ -109,7 +110,7 @@ bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutp
 
 			if (FParse::Command(&InCmd, TEXT("clear")))
 			{
-				if (bGlyphMeshBuildInProgress)
+				if (bGlyphMeshBuildInProgress || !QueuedMeshDescs.IsEmpty())
 				{
 					UE_LOGF(LogText3D, Warning, "Clear cache failed. Text3D Engine Subsystem is currently building glyph meshes.");
 				}
@@ -157,7 +158,7 @@ void UText3DEngineSubsystem::ScheduleCacheCleanup()
 	UE_LOGF(LogText3D, Verbose, "Text3D Engine Subsystem cache cleanup requested.");
 
 	// Immediate cleanup if close to zero or negative.
-	if (CleanupDelay <= UE_SMALL_NUMBER && !bGlyphMeshBuildInProgress)
+	if (CleanupDelay <= UE_SMALL_NUMBER && !bGlyphMeshBuildInProgress && QueuedMeshDescs.IsEmpty())
 	{
 		CleanupCache(0.f);
 	}
@@ -175,10 +176,11 @@ UMaterial* UText3DEngineSubsystem::GetDefaultMaterial() const
 
 bool UText3DEngineSubsystem::CleanupCache(float)
 {
-	if (bGlyphMeshBuildInProgress)
+	// Queued mesh descs point at cache entries that may have lost every handle reference before their build runs
+	if (bGlyphMeshBuildInProgress || !QueuedMeshDescs.IsEmpty())
 	{
-		// Wait until next tick to see if cache can be cleaned up, glyph mesh building in progress
-		UE_LOGF(LogText3D, Verbose, "Text3D Engine Subsystem cache cleanup could not be performed while glyph mesh building in progress. Trying again next call.");
+		// Wait until next tick to see if cache can be cleaned up, glyph mesh building queued or in progress
+		UE_LOGF(LogText3D, Verbose, "Text3D Engine Subsystem cache cleanup could not be performed while glyph mesh building is queued or in progress. Trying again next call.");
 		return true;
 	}
 

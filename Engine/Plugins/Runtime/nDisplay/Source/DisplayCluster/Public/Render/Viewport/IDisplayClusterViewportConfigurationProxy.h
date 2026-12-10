@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -24,6 +25,9 @@ public:
 
 	/** Returns true if ICVFX rendering can be used. */
 	virtual bool IsICVFXEnabled_RenderThread() const = 0;
+
+	/** Returns true if ICVFX viewports can be composited into the outer viewports. */
+	virtual bool IsICVFXCompositingEnabled_RenderThread() const = 0;
 
 	/** Return current render mode. */
 	virtual EDisplayClusterRenderFrameMode GetRenderMode_RenderThread() const = 0;

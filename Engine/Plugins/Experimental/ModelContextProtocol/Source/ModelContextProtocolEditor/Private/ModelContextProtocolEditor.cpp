@@ -1,90 +1,67 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ModelContextProtocolEditor.h"
-#include "IModelContextProtocolModule.h"
-#include "ModelContextProtocolEditorToolLibrary.h"
-#include "ModelContextProtocolSettings.h"
-#include "ModelContextProtocolToolLibrary.h"
+#include "ModelContextProtocolModalDialogPump.h"
+#include "ModelContextProtocolSettingsCustomization.h"
+#include "ModelContextProtocolSelectionResourceProvider.h"
 
-#include "Editor.h"
-#include "KismetCompilerModule.h"
-#include "ToolsetRegistry/Private/ToolsetRegistry/EngineDelegatesCompatibility.h"
-#include "ToolsetRegistry/ToolsetRegistry.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "IModelContextProtocolModule.h"
+#include "ModelContextProtocolServer.h"
+#include "ModelContextProtocolSettings.h"
+
+#include "CoreGlobals.h"
+#include "PropertyEditorModule.h"
+#include "UObject/UObjectBase.h"
 
 #define LOCTEXT_NAMESPACE "FModelContextProtocolEditorModule"
 
+FModelContextProtocolEditorModule::FModelContextProtocolEditorModule() = default;
+FModelContextProtocolEditorModule::~FModelContextProtocolEditorModule() = default;
+
 void FModelContextProtocolEditorModule::StartupModule()
 {
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
-	KismetCompilerModule.OverrideBPTypeForClass(UModelContextProtocolToolLibrary::StaticClass(), UModelContextProtocolToolLibraryBlueprint::StaticClass());
-	KismetCompilerModule.OverrideBPTypeForClass(UModelContextProtocolEditorToolLibrary::StaticClass(), UModelContextProtocolEditorToolLibraryBlueprint::StaticClass());
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyEditorModule.RegisterCustomClassLayout(
+		UModelContextProtocolSettings::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FModelContextProtocolSettingsCustomization::MakeInstance));
+	PropertyEditorModule.NotifyCustomizationModuleChanged();
 
-	// Re-register adapters when MCP tools are refreshed
-	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
-	{
-		OnRefreshToolsHandle = Module->OnRefreshTools().AddLambda([this]()
-		{
-			ToolsetRegistryAdapterManager.RegisterTools();
-		});
-	}
-
-	// If GEditor is already available, set up immediately. Otherwise, defer until post-engine-init.
-	// Uses FOnPostEngineInit compatibility shim to support branches that lack FCoreDelegates::GetOnPostEngineInit().
-	if (GEditor)
-	{
-		SetupEditorIntegration();
-	}
-	else
-	{
-		FSimpleMulticastDelegate& OnPostEngineInit = FOnPostEngineInit<FCoreDelegates>::Get();
-		PostEngineInitHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
-			OnPostEngineInit, OnPostEngineInit.AddLambda([this]()
-			{
-				SetupEditorIntegration();
-			}));
-	}
+	ModalDialogPump = MakeUnique<FModelContextProtocolModalDialogPump>(&FModelContextProtocolEditorModule::TickServerDuringModalLoop);
+	SelectionResourceProvider = MakeShared<FModelContextProtocolSelectionResourceProvider>();
+	IModelContextProtocolModule::GetChecked().AddResourceProvider(SelectionResourceProvider.ToSharedRef());
 }
 
-void FModelContextProtocolEditorModule::SetupEditorIntegration()
+void FModelContextProtocolEditorModule::TickServerDuringModalLoop(float DeltaTime)
 {
-	// Subscribe to ToolsetRegistry changes so adapters are re-registered when toolsets are added
-	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr)
+	// Not cached: the runtime module can destroy or replace the server at any time.
+	if (IModelContextProtocolModule* ModelContextProtocolModule = IModelContextProtocolModule::Get())
 	{
-		OnToolsetRegisteredHandle = ToolsetRegistrySubsystem->ToolsetRegistry.OnToolsetRegistered().AddLambda([this]()
+		if (FModelContextProtocolServer* Server = ModelContextProtocolModule->GetServer())
 		{
-			ToolsetRegistryAdapterManager.RegisterTools();
-		});
-	}
-
-	// Initial registration of any toolsets already loaded
-	ToolsetRegistryAdapterManager.RegisterTools();
-
-	// Auto-start the MCP server if configured
-	if (UE::ModelContextProtocol::ShouldAutoStartServer())
-	{
-		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
-		{
-			Module->StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
+			Server->TickDuringModalLoop(DeltaTime);
 		}
 	}
 }
 
 void FModelContextProtocolEditorModule::ShutdownModule()
 {
-	PostEngineInitHandle.Reset();
-
-	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+	ModalDialogPump.Reset();
+	if (SelectionResourceProvider.IsValid())
 	{
-		Module->OnRefreshTools().Remove(OnRefreshToolsHandle);
+		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+		{
+			Module->RemoveResourceProvider(SelectionResourceProvider.ToSharedRef());
+		}
+		SelectionResourceProvider.Reset();
 	}
 
-	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr)
+	if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
-		ToolsetRegistrySubsystem->ToolsetRegistry.OnToolsetRegistered().Remove(OnToolsetRegisteredHandle);
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyEditorModule.UnregisterCustomClassLayout(UModelContextProtocolSettings::StaticClass()->GetFName());
+		PropertyEditorModule.NotifyCustomizationModuleChanged();
 	}
-
-	ToolsetRegistryAdapterManager.DeregisterTools();
 }
 
 #undef LOCTEXT_NAMESPACE

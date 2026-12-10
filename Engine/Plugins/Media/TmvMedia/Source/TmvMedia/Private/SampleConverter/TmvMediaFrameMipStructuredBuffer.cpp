@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TmvMediaFrameMipStructuredBuffer.h"
 
@@ -6,6 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHICommandList.h"
+#include "SampleConverter/TmvMediaUploadStaging.h"
 #include "SampleConverter/TmvSharedTilePool.h"
 #include "TmvMediaLog.h"
 #include "TmvMediaTuningCVars.h"
@@ -24,6 +26,12 @@ static FAutoConsoleVariableRef CVarTmvConverterUseUploadHeap(
 	TEXT("Utilizes upload heap and copies raw converter buffer asynchronously.\n")
 	TEXT("Read-only and to be set in a config file (requires restart)."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+/** Whether the shader reads a copy of the upload buffer; always where it can't stay mapped, as it then only holds the regions being copied. */
+static bool UsesUploadHeap()
+{
+	return bTmvConverterUseUploadHeap || !FTmvMediaUploadStaging::CanKeepBuffersMapped();
+}
 
 // Scanline X-clip: per-row regions clipped to the affected tile rect's X range,
 // instead of one region per tile rect covering all Y rows at full plane stride.
@@ -77,7 +85,7 @@ FTmvMediaFrameMipStructuredBuffer::~FTmvMediaFrameMipStructuredBuffer()
 	}
 
 	// Check if the buffer was locked before unlocking.
-	if (UploadBufferRef && UploadBufferMapped)
+	if (UploadBufferRef && UploadBufferMapped && !UploadStaging)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("TmvConverter.ReleasePoolItem");
 		FRHICommandListImmediate::Get().UnlockBuffer(UploadBufferRef);
@@ -158,16 +166,24 @@ bool FTmvMediaFrameMipStructuredBuffer::RequestAllocation(const FTmvMediaFrameMi
 				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic | EBufferUsageFlags::FastVRAM)
 				.DetermineInitialState();
 			UploadBufferRef = RHICmdList.CreateBuffer(CreateDesc);
-			UploadBufferMapped = RHICmdList.LockBuffer(UploadBufferRef, 0, AllocSize, RLM_WriteOnly);
+			if (FTmvMediaUploadStaging::CanKeepBuffersMapped())
+			{
+				UploadBufferMapped = RHICmdList.LockBuffer(UploadBufferRef, 0, AllocSize, RLM_WriteOnly);
+			}
+			else
+			{
+				UploadStaging = MakeShared<FTmvMediaUploadStaging, ESPMode::ThreadSafe>(AllocSize);
+				UploadBufferMapped = UploadStaging->GetData();
+			}
 
-			if (bTmvConverterUseUploadHeap)
+			if (UsesUploadHeap())
 			{
 				// The upload buffer will remain in CopySrc state.
 				RHICmdList.Transition(FRHITransitionInfo(UploadBufferRef, CreateDesc.InitialState, ERHIAccess::CopySrc));
 			}
 		}
 
-		if (bTmvConverterUseUploadHeap)
+		if (UsesUploadHeap())
 		{
 			const FRHIBufferCreateDesc CreateDesc =
 				FRHIBufferCreateDesc::CreateStructured(TEXT("TmvConverter.DestBuffer"), AllocSize, Stride)
@@ -217,6 +233,12 @@ bool FTmvMediaFrameMipStructuredBuffer::TryUpdateMipInfo(const FTmvMediaFrameMip
 	// Returning false here makes the buffer pool delete the instance; a
 	// fresh one will register cleanly with the shared pool on next acquire.
 	if (IsSharedMode())
+	{
+		return false;
+	}
+
+	// A virtualized mip goes to the shared tile pool when it's enabled, and only RequestAllocation binds a buffer to it.
+	if (InMipInfo.IsVirtualized() && UE::TmvMedia::IsSharedTilePoolEnabled())
 	{
 		return false;
 	}
@@ -309,11 +331,7 @@ FShaderResourceViewRHIRef FTmvMediaFrameMipStructuredBuffer::GetShaderResourceVi
 
 namespace UE::TmvMediaFrameMipStructuredBuffer::Private
 {
-	struct FBufferRegion
-	{
-		int64 Offset;
-		int64 Size;
-	};
+	using FBufferRegion = FTmvMediaBufferRegion;
 
 	// For scanline layout, each "tile rect" in InTileRegions describes a
 	// rectangle of tiles in pixel space. Two strategies, selected by the
@@ -542,8 +560,11 @@ void FTmvMediaFrameMipStructuredBuffer::CopyTileRegions(int32 InFrameId, const F
 
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("TmvCopyTileRegions.Structured");
 
+	// Before the early-out: wanted with or without the upload heap.
+	LastUploadFrameId.store(InFrameId, std::memory_order_relaxed);
+
 	// If not using the upload buffer, no need to copy.
-	if (!bTmvConverterUseUploadHeap)
+	if (!UsesUploadHeap())
 	{
 	 	return;
 	}
@@ -596,12 +617,26 @@ void FTmvMediaFrameMipStructuredBuffer::CopyTileRegions(int32 InFrameId, const F
 		? CapturedShaderAccessBuffer
 		: (IsSharedMode() && SharedPool.IsValid()
 			? SharedPool->GetShaderAccessBuffer() : ShaderAccessBufferRef);
+	// Where the bytes are in CPU staging, copy them now, while the caller keeps other decodes of this frame out: a
+	// decoder can write to the staging again before the render command runs.
+	FTmvMediaUploadSnapshot SrcSnapshot;
+	if (!FTmvMediaUploadStaging::CanKeepBuffersMapped() && SrcUploadAtQueue.IsValid())
+	{
+		const TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> SrcStaging = CapturedUploadBuffer.IsValid()
+			? CapturedUploadStaging
+			: (IsSharedMode() && SharedPool.IsValid() ? SharedPool->GetUploadStaging() : UploadStaging);
+		if (SrcStaging.IsValid())
+		{
+			SrcSnapshot = SrcStaging->Snapshot(TmpBufferRegionsToCopy, SrcUploadAtQueue->GetSize());
+		}
+	}
 
 	// One-shot: clear captures so a stale snapshot is never reused for the
 	// next decode -> CopyTileRegions pair. CaptureWriteState() repopulates
 	// them before the next decode begins.
 	CapturedUploadBuffer.SafeRelease();
 	CapturedShaderAccessBuffer.SafeRelease();
+	CapturedUploadStaging.Reset();
 
 	// Render gate: claim a monotonic upload sequence for this enqueue (worker
 	// thread, before the command). The command records it once the GPU copy is
@@ -609,7 +644,7 @@ void FTmvMediaFrameMipStructuredBuffer::CopyTileRegions(int32 InFrameId, const F
 	// correct even under paused-refresh where the media frame id is constant.
 	const uint64 UploadSeq = BeginUpload();
 
-	ENQUEUE_RENDER_COMMAND(CopyFromUploadBuffer)([BufferData, UploadSeq, SrcUpload = MoveTemp(SrcUploadAtQueue), DstShaderAccess = MoveTemp(DstShaderAccessAtQueue), BufferRegionsToCopy = MoveTemp(TmpBufferRegionsToCopy), FrameId = InFrameId, MipLevel = InTmvMipInfo.MipLevel, PlayerId](FRHICommandListImmediate& InRHICmdList)
+	ENQUEUE_RENDER_COMMAND(CopyFromUploadBuffer)([BufferData, UploadSeq, SrcUpload = MoveTemp(SrcUploadAtQueue), SrcSnapshot = MoveTemp(SrcSnapshot), DstShaderAccess = MoveTemp(DstShaderAccessAtQueue), BufferRegionsToCopy = MoveTemp(TmpBufferRegionsToCopy), FrameId = InFrameId, MipLevel = InTmvMipInfo.MipLevel, PlayerId](FRHICommandListImmediate& InRHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(InRHICmdList, TmvConverter_UploadBufferRegions, "TmvMediaConverter.StartCopy", "TmvMediaConverter.StartCopy %d", FrameId);
 		SCOPE_CYCLE_COUNTER(STAT_TmvMedia_UploadBufferRegions);
@@ -626,7 +661,12 @@ void FTmvMediaFrameMipStructuredBuffer::CopyTileRegions(int32 InFrameId, const F
 		InRHICmdList.Transition(FRHITransitionInfo(DstShaderAccess, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
 
 		int32 NumCopies = 0;
-		if (!BufferRegionsToCopy.IsEmpty())
+		if (!SrcSnapshot.IsEmpty())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE_STR("TmvConverter.CopyBufferRegion.Staged");
+			NumCopies = SrcSnapshot.CopyToBuffer(InRHICmdList, SrcUpload, DstShaderAccess);
+		}
+		else if (!BufferRegionsToCopy.IsEmpty())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("TmvConverter.CopyBufferRegion.Partial");
 			for (const FBufferRegion& Region : BufferRegionsToCopy)
@@ -668,7 +708,7 @@ bool FTmvMediaFrameMipStructuredBuffer::IsValidForRendering() const
 	{
 		return false;
 	}
-	if (bTmvConverterUseUploadHeap && (!ShaderAccessBufferRef.IsValid() || !ShaderAccessBufferRef->IsValid()))
+	if (UsesUploadHeap() && (!ShaderAccessBufferRef.IsValid() || !ShaderAccessBufferRef->IsValid()))
 	{
 		return false;
 	}
@@ -688,6 +728,10 @@ void FTmvMediaFrameMipStructuredBuffer::CaptureWriteState()
 	// current refs to fresh empty buffers.
 	CapturedUploadBuffer       = SharedPool->GetUploadBuffer();
 	CapturedShaderAccessBuffer = SharedPool->GetShaderAccessBuffer();
+	if (!FTmvMediaUploadStaging::CanKeepBuffersMapped())
+	{
+		CapturedUploadStaging = SharedPool->GetUploadStaging();
+	}
 }
 
 bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
@@ -766,6 +810,7 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 	{
 		FBufferRHIRef NewUpload;
 		void* NewMapped = nullptr;
+		TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> NewStaging;
 		FBufferRHIRef NewShaderAccess;
 		FShaderResourceViewRHIRef NewSRV;
 	};
@@ -773,7 +818,7 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 
 	FBufferRHIRef  OldUploadRef       = UploadBufferRef;
 	void*          OldUploadMapped    = UploadBufferMapped;
-	FBufferRHIRef  OldShaderAccessRef = ShaderAccessBufferRef;
+	TSharedPtr<FTmvMediaUploadStaging, ESPMode::ThreadSafe> OldStaging = UploadStaging;
 
 	// Synchronization: this method runs on the media decode thread (not the
 	// game thread), so FRenderCommandFence is unavailable (it asserts
@@ -783,7 +828,7 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 	FEvent* const GrowDoneEventPtr = GrowDoneEvent.Get();
 
 	ENQUEUE_RENDER_COMMAND(GrowMipBuffer)(
-		[OldUploadRef, OldUploadMapped, OldShaderAccessRef, OldAllocSize, NewAllocSize, &Result, GrowDoneEventPtr]
+		[OldUploadRef, OldUploadMapped, OldStaging, OldAllocSize, NewAllocSize, &Result, GrowDoneEventPtr]
 		(FRHICommandListImmediate& RHICmdList)
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TmvConverter_AllocateBuffer, "TmvConverter.MipRender.Grow");
@@ -797,9 +842,17 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 				.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Dynamic | EBufferUsageFlags::FastVRAM)
 				.DetermineInitialState();
 			Result.NewUpload = RHICmdList.CreateBuffer(UploadDesc);
-			Result.NewMapped = RHICmdList.LockBuffer(Result.NewUpload, 0, NewAllocSize, RLM_WriteOnly);
+			if (FTmvMediaUploadStaging::CanKeepBuffersMapped())
+			{
+				Result.NewMapped = RHICmdList.LockBuffer(Result.NewUpload, 0, NewAllocSize, RLM_WriteOnly);
+			}
+			else
+			{
+				Result.NewStaging = MakeShared<FTmvMediaUploadStaging, ESPMode::ThreadSafe>(NewAllocSize);
+				Result.NewMapped = Result.NewStaging->GetData();
+			}
 
-			if (bTmvConverterUseUploadHeap)
+			if (UsesUploadHeap())
 			{
 				RHICmdList.Transition(FRHITransitionInfo(Result.NewUpload, UploadDesc.InitialState, ERHIAccess::CopySrc));
 
@@ -811,14 +864,24 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 				Result.NewShaderAccess = RHICmdList.CreateBuffer(DestDesc);
 				Result.NewSRV = RHICmdList.CreateShaderResourceView(Result.NewShaderAccess, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Result.NewShaderAccess));
 
-				// Copy the previously-decoded slot bytes from the old shader-access
-				// buffer to the new one. Only the first OldAllocSize bytes hold
-				// valid data; the remainder is uninitialized and will be filled
-				// by future per-tile decodes.
-				if (OldShaderAccessRef.IsValid() && OldAllocSize > 0)
+				// Copy the previously-decoded slot bytes to the new shader-access
+				// buffer. Only the first OldAllocSize bytes hold valid data; the
+				// remainder is uninitialized and will be filled by future per-tile
+				// decodes. The old upload buffer holds the same bytes as the old
+				// shader-access buffer, and unlike it can't share an ID3D12Resource
+				// with the new one, which CopyBufferRegion doesn't allow. Where the
+				// upload buffer can't stay mapped, those bytes are in its CPU memory
+				// and go through the new upload buffer.
+				if (OldUploadRef.IsValid() && OldAllocSize > 0)
 				{
+					FRHIBuffer* CopySource = OldUploadRef;
+					if (OldStaging.IsValid())
+					{
+						OldStaging->CopyAllToUploadBuffer(RHICmdList, Result.NewUpload);
+						CopySource = Result.NewUpload;
+					}
 					RHICmdList.Transition(FRHITransitionInfo(Result.NewShaderAccess, ERHIAccess::SRVMask, ERHIAccess::CopyDest));
-					RHICmdList.CopyBufferRegion(Result.NewShaderAccess, 0, OldShaderAccessRef, 0, OldAllocSize);
+					RHICmdList.CopyBufferRegion(Result.NewShaderAccess, 0, CopySource, 0, OldAllocSize);
 					RHICmdList.Transition(FRHITransitionInfo(Result.NewShaderAccess, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 				}
 			}
@@ -840,7 +903,7 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 			// Unlock the old upload buffer; we hold the last ref via
 			// OldUploadRef in this lambda, so the buffer is released when this
 			// lambda returns.
-			if (OldUploadRef && OldUploadMapped)
+			if (OldUploadRef && OldUploadMapped && !OldStaging)
 			{
 				RHICmdList.UnlockBuffer(OldUploadRef);
 			}
@@ -856,6 +919,7 @@ bool FTmvMediaFrameMipStructuredBuffer::EnsureCapacityFor(int32 InMinCapacity)
 	// the RHI starts deferred deletion).
 	UploadBufferRef        = Result.NewUpload;
 	UploadBufferMapped     = Result.NewMapped;
+	UploadStaging          = Result.NewStaging;
 	ShaderAccessBufferRef  = Result.NewShaderAccess;
 	ShaderResourceView     = Result.NewSRV;
 	AllocatedBufferSize    = NewAllocSize;

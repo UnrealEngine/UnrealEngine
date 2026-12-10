@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -86,6 +87,7 @@ public:
 	UE_API virtual void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& OutHiddenComponents) override;
 	UE_API virtual void PreProcessInput(const float DeltaTime, const bool bGamePaused) override;
 	UE_API virtual void PostProcessInput(const float DeltaTime, const bool bGamePaused) override;
+	UE_API virtual bool ShouldViewportContinueRoutingInputInUIOnlyMode() const override;
 	//~End of APlayerController interface
 
 	//~ILyraCameraAssistInterface interface

@@ -1,16 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeTableDetails.h"
 
-#include "Animation/AnimInstance.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
-#include "GameplayTagContainer.h"
 #include "IDetailGroup.h"
 #include "IDetailsView.h"
-#include "Layout/Visibility.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/SCustomizableObjectLayoutEditor.h"
@@ -56,12 +54,10 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 		IDetailCategoryBuilder& UICategory = DetailBuilder->EditCategory("UI");
 		DetailBuilder->HideProperty("ParamUIMetadataColumn");
 		DetailBuilder->HideProperty("ThumbnailColumn");
-		IDetailCategoryBuilder& AnimationCategory = DetailBuilder->EditCategory("AnimationProperties");
 
 		// Attaching the Posrecontruct delegate to force a refresh of the details
 		Node->PostReconstructNodeDelegate.AddSP(this, &FCustomizableObjectNodeTableDetails::OnNodePinValueChanged);
 
-		GenerateMeshColumnComboBoxOptions();
 		TSharedPtr<FString> CurrentMutableMetadataColumn = GenerateMutableMetaDataColumnComboBoxOptions();
 		TSharedPtr<FString> CurrentVersionColumn = GenerateVersionColumnComboBoxOptions();
 		TSharedPtr<FString> CurrentThumbnailColumn = GenerateThumbnailColumnComboBoxOptions();
@@ -69,10 +65,12 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 		CustomizableObjectCategory.AddProperty("ParameterName");
 		TSharedRef<IPropertyHandle> AddNoneOptionProperty = DetailBuilder->GetProperty("bAddNoneOption");
 		TSharedRef<IPropertyHandle> UseMaterialColorProperty = DetailBuilder->GetProperty("bUseMaterialColor");
+		TSharedRef<IPropertyHandle> UseMaterialFloatProperty = DetailBuilder->GetProperty("bUseMaterialFloat");
 
 		IDetailGroup& AddNoneGroup = CustomizableObjectCategory.AddGroup(TEXT("TableNode_NoneOptionGroup"), LOCTEXT("TableNode_NoneOptionGroup", "Add None Option"), false, true);
 		AddNoneGroup.HeaderProperty(AddNoneOptionProperty);
 		AddNoneGroup.AddPropertyRow(UseMaterialColorProperty);
+		AddNoneGroup.AddPropertyRow(UseMaterialFloatProperty);
 
 		CompilationRestrictionsCategory.AddCustomRow(LOCTEXT("VersionColumn_Selector", "VersionColumn"))
 			.NameContent()
@@ -134,93 +132,6 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 			]
 			.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeTableDetails::OnThumbnailColumnComboBoxSelectionReset)));
 
-
-
-		// Anim Category -----------------------------------
-
-		// Mesh Column Selector
-		AnimationCategory.AddCustomRow(LOCTEXT("AnimationProperties", "Animation Properties"))
-			.NameContent()
-			[
-				SNew(STextBlock)
-					.Text(LOCTEXT("AnimMeshColumnText", "Mesh Column: "))
-					.ToolTipText(LOCTEXT("AnimMeshColumnTooltip", "Select a mesh column from the Data Table to edit its animation options (Applied to all LODs)."))
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			.HAlign(EHorizontalAlignment::HAlign_Fill)
-			[
-				SAssignNew(AnimMeshColumnComboBox, STextComboBox)
-					.OptionsSource(&AnimMeshColumnOptionNames)
-					.InitiallySelectedItem(AnimMeshColumnOptionNames[0])
-					.OnSelectionChanged(this, &FCustomizableObjectNodeTableDetails::OnAnimMeshColumnComboBoxSelectionChanged)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeTableDetails::OnAnimMeshCustomRowResetButtonClicked)));
-
-
-		// AnimBP Column Selector
-		AnimationCategory.AddCustomRow(LOCTEXT("AnimationProperties", "Animation Properties"))
-			.NameContent()
-			[
-				SNew(STextBlock)
-					.Text(LOCTEXT("AnimBPText", "Animation Blueprint Column: "))
-					.ToolTipText(LOCTEXT("AnimBlueprintColumnTooltip", "Select an animation blueprint column from the Data Table that will be applied to the mesh selected"))
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			.HAlign(EHorizontalAlignment::HAlign_Fill)
-			[
-				SAssignNew(AnimComboBox, STextComboBox)
-					.OptionsSource(&AnimOptionNames)
-					.OnSelectionChanged(this, &FCustomizableObjectNodeTableDetails::OnAnimInstanceComboBoxSelectionChanged)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeTableDetails::OnAnimCustomRowResetButtonClicked, EAnimColumnType::EACT_BluePrintColumn)))
-			.Visibility(TAttribute<EVisibility>(this, &FCustomizableObjectNodeTableDetails::AnimWidgetsVisibility));
-
-
-		// AnimSlot Column Selector
-		AnimationCategory.AddCustomRow(LOCTEXT("AnimationProperties", "Animation Properties"))
-			.NameContent()
-			[
-				SNew(STextBlock)
-					.Text(LOCTEXT("AnimSlotText", "Animation Slot Column: "))
-					.ToolTipText(LOCTEXT("AnimSlotColumnTooltip", "Select an animation slot column from the Data Table that will set to the slot value of the animation blueprint"))
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			.HAlign(EHorizontalAlignment::HAlign_Fill)
-			[
-				SAssignNew(AnimSlotComboBox, STextComboBox)
-					.OptionsSource(&AnimSlotOptionNames)
-					.OnSelectionChanged(this, &FCustomizableObjectNodeTableDetails::OnAnimSlotComboBoxSelectionChanged)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeTableDetails::OnAnimCustomRowResetButtonClicked, EAnimColumnType::EACT_SlotColumn)))
-			.Visibility(TAttribute<EVisibility>(this, &FCustomizableObjectNodeTableDetails::AnimWidgetsVisibility));
-
-
-		// AnimTags Column Selector
-		AnimationCategory.AddCustomRow(LOCTEXT("AnimationProperties", "Animation Properties"))
-			.NameContent()
-			[
-				SNew(STextBlock)
-					.Text(LOCTEXT("AnimTagsText", "Animation Tags Column: "))
-					.ToolTipText(LOCTEXT("AnimTagColumnTooltip", "Select an animation tag column from the Data Table that will set to the animation tags of the animation blueprint"))
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			.HAlign(EHorizontalAlignment::HAlign_Fill)
-			[
-				SAssignNew(AnimTagsComboBox, STextComboBox)
-					.OptionsSource(&AnimTagsOptionNames)
-					.OnSelectionChanged(this, &FCustomizableObjectNodeTableDetails::OnAnimTagsComboBoxSelectionChanged)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeTableDetails::OnAnimCustomRowResetButtonClicked, EAnimColumnType::EACT_TagsColumn)))
-			.Visibility(TAttribute<EVisibility>(this, &FCustomizableObjectNodeTableDetails::AnimWidgetsVisibility));
-
 		// Array of MeshSections and their editable layouts
 		TArray<FLayoutEditorMeshSection> MeshSectionsAndLayouts;
 		GenerateMeshSectionOptions(MeshSectionsAndLayouts);
@@ -242,43 +153,6 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 		LayoutEditorBuilder.CustomizeDetails(*DetailBuilder.Get());
 
 		LayoutBlocksEditor->UpdateLayout(nullptr);
-	}
-}
-
-
-void FCustomizableObjectNodeTableDetails::GenerateMeshColumnComboBoxOptions()
-{
-	AnimMeshColumnOptionNames.Empty();
-
-	// Add first element to clear selection
-	AnimMeshColumnOptionNames.Add(MakeShareable(new FString("- Nothing Selected -")));
-
-	const UScriptStruct* TableStruct = Node->GetTableNodeStruct();
-
-	if (!TableStruct)
-	{
-		return;
-	}
-
-	// Get mesh columns only
-	for (TFieldIterator<FProperty> It(TableStruct); It; ++It)
-	{
-		FProperty* ColumnProperty = *It;
-
-		if (!ColumnProperty)
-		{
-			continue;
-		}
-
-		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ColumnProperty))
-		{
-			if (SoftObjectProperty->PropertyClass->IsChildOf(USkeletalMesh::StaticClass())
-				|| SoftObjectProperty->PropertyClass->IsChildOf(UStaticMesh::StaticClass()))
-			{
-				FString MeshColumnName = ColumnProperty->GetDisplayNameText().ToString();
-				AnimMeshColumnOptionNames.Add(MakeShareable(new FString(MeshColumnName)));
-			}
-		}
 	}
 }
 
@@ -341,231 +215,6 @@ void FCustomizableObjectNodeTableDetails::GenerateMeshSectionOptions(TArray<FLay
 void FCustomizableObjectNodeTableDetails::OnNodePinValueChanged()
 {
 	RefreshDetails();
-}
-
-
-// Anim Category --------------------------------------------------------------------------------
-
-void FCustomizableObjectNodeTableDetails::GenerateAnimInstanceComboBoxOptions()
-{
-	// Options Reset
-	AnimOptionNames.Empty();
-	AnimSlotOptionNames.Empty();
-	AnimTagsOptionNames.Empty();
-
-	// Selection Reset
-	AnimComboBox->ClearSelection();
-	AnimSlotComboBox->ClearSelection();
-	AnimTagsComboBox->ClearSelection();
-
-	const UScriptStruct* TableStruct = Node->GetTableNodeStruct();
-
-	if (!TableStruct || !AnimMeshColumnComboBox.IsValid())
-	{
-		return;
-	}
-
-	FString ColumnName = *AnimMeshColumnComboBox->GetSelectedItem();
-	FTableNodeColumnData* MeshColumnData = Node->PinColumnDataMap.Find(ColumnName);
-
-	// Fill in name option arrays and set the selected item if any
-	for (TFieldIterator<FProperty> It(TableStruct); It; ++It)
-	{
-		if (FProperty* ColumnProperty = *It)
-		{
-			if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(ColumnProperty))
-			{
-				if (SoftClassProperty->MetaClass->IsChildOf(UAnimInstance::StaticClass()))
-				{
-					TSharedPtr<FString> Option = MakeShareable(new FString(ColumnProperty->GetDisplayNameText().ToString()));
-					AnimOptionNames.Add(Option);
-
-					if (MeshColumnData && MeshColumnData->AnimInstanceColumnName == *Option)
-					{
-						AnimComboBox->SetSelectedItem(Option);
-					}
-				}
-			}
-
-			else if (CastField<FIntProperty>(ColumnProperty) || CastField<FNameProperty>(ColumnProperty))
-			{
-				TSharedPtr<FString> Option = MakeShareable(new FString(ColumnProperty->GetDisplayNameText().ToString()));
-				AnimSlotOptionNames.Add(Option);
-
-				if (MeshColumnData && MeshColumnData->AnimSlotColumnName == *Option)
-				{
-					AnimSlotComboBox->SetSelectedItem(Option);
-				}
-			}
-
-			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(ColumnProperty))
-			{
-				if (StructProperty->Struct == TBaseStructure<FGameplayTagContainer>::Get())
-				{
-					TSharedPtr<FString> Option = MakeShareable(new FString(ColumnProperty->GetDisplayNameText().ToString()));
-					AnimTagsOptionNames.Add(Option);
-
-					if (MeshColumnData && MeshColumnData->AnimTagColumnName == *Option)
-					{
-						AnimTagsComboBox->SetSelectedItem(Option);
-					}
-				}
-			}
-		}
-	}
-}
-
-
-EVisibility FCustomizableObjectNodeTableDetails::AnimWidgetsVisibility() const
-{
-	if (AnimMeshColumnComboBox.IsValid() && AnimMeshColumnComboBox->GetSelectedItem() != AnimMeshColumnOptionNames[0])
-	{
-		return EVisibility::Visible;
-	}
-
-	return EVisibility::Collapsed;
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnAnimMeshColumnComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
-{
-	if (Selection.IsValid())
-	{
-		GenerateAnimInstanceComboBoxOptions();
-	}
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnAnimInstanceComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
-{
-	bool bIsMeshSelectionValid =  AnimMeshColumnComboBox->GetSelectedItem() != AnimMeshColumnOptionNames[0] && AnimMeshColumnComboBox->GetSelectedItem().IsValid();
-
-	if (bIsMeshSelectionValid && Selection.IsValid() && SelectInfo != ESelectInfo::Direct)
-	{
-		FString ColumnName = *AnimMeshColumnComboBox->GetSelectedItem();
-		FTableNodeColumnData* MeshColumnData = Node->PinColumnDataMap.Find(ColumnName);
-		
-		if (MeshColumnData)
-		{
-			MeshColumnData->AnimInstanceColumnName = *Selection;
-		}
-		else if(!ColumnName.IsEmpty())
-		{
-			FTableNodeColumnData NewMeshColumnData;
-			NewMeshColumnData.AnimInstanceColumnName = *Selection;
-
-			Node->PinColumnDataMap.Add(ColumnName, NewMeshColumnData);
-		}
-
-		Node->MarkPackageDirty();
-	}
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnAnimSlotComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
-{
-	bool bIsMeshSelectionValid = AnimMeshColumnComboBox->GetSelectedItem() != AnimMeshColumnOptionNames[0] && AnimMeshColumnComboBox->GetSelectedItem().IsValid();
-
-	if (bIsMeshSelectionValid && Selection.IsValid() && SelectInfo != ESelectInfo::Direct)
-	{
-		FString ColumnName = *AnimMeshColumnComboBox->GetSelectedItem();
-		FTableNodeColumnData* MeshColumnData = Node->PinColumnDataMap.Find(ColumnName);
-
-		if (MeshColumnData)
-		{
-			MeshColumnData->AnimSlotColumnName = *Selection;
-		}
-		else if (!ColumnName.IsEmpty())
-		{
-			FTableNodeColumnData NewMeshColumnData;
-			NewMeshColumnData.AnimSlotColumnName = *Selection;
-
-			Node->PinColumnDataMap.Add(ColumnName, NewMeshColumnData);
-		}
-
-		Node->MarkPackageDirty();
-	}
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnAnimTagsComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
-{
-	bool bIsMeshSelectionValid = AnimMeshColumnComboBox->GetSelectedItem() != AnimMeshColumnOptionNames[0] && AnimMeshColumnComboBox->GetSelectedItem().IsValid();
-
-	if (bIsMeshSelectionValid && Selection.IsValid() && SelectInfo != ESelectInfo::Direct)
-	{
-		FString ColumnName = *AnimMeshColumnComboBox->GetSelectedItem();
-		FTableNodeColumnData* MeshColumnData = Node->PinColumnDataMap.Find(ColumnName);
-
-		if (MeshColumnData)
-		{
-			MeshColumnData->AnimTagColumnName = *Selection;
-		}
-		else if (!ColumnName.IsEmpty())
-		{
-			FTableNodeColumnData NewMeshColumnData;
-			NewMeshColumnData.AnimTagColumnName = *Selection;
-
-			Node->PinColumnDataMap.Add(ColumnName, NewMeshColumnData);
-		}
-
-		Node->MarkPackageDirty();
-	}
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnAnimMeshCustomRowResetButtonClicked()
-{
-	if (AnimMeshColumnOptionNames.Num())
-	{
-		AnimMeshColumnComboBox->SetSelectedItem(AnimMeshColumnOptionNames[0]);
-	}
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnAnimCustomRowResetButtonClicked(EAnimColumnType ColumnType)
-{
-	if (!AnimMeshColumnComboBox->GetSelectedItem().IsValid())
-	{
-		return;
-	}
-
-	FString ColumnName = *AnimMeshColumnComboBox->GetSelectedItem();
-	FTableNodeColumnData* MeshColumnData = Node->PinColumnDataMap.Find(ColumnName);
-
-	if (!MeshColumnData)
-	{
-		return;
-	}
-
-	switch (ColumnType)
-	{
-	case EAnimColumnType::EACT_BluePrintColumn:
-	{
-		MeshColumnData->AnimInstanceColumnName.Reset();
-		AnimComboBox->ClearSelection();
-
-		break;
-	}
-	case EAnimColumnType::EACT_SlotColumn:
-	{
-		MeshColumnData->AnimSlotColumnName.Reset();
-		AnimSlotComboBox->ClearSelection();
-
-		break;
-	}
-	case EAnimColumnType::EACT_TagsColumn:
-	{
-		MeshColumnData->AnimTagColumnName.Reset();
-		AnimTagsComboBox->ClearSelection();
-
-		break;
-	}
-	default:
-		break;
-	}
-
-	Node->MarkPackageDirty();
 }
 
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GroomComponent.h"
 #include "GeometryCacheComponent.h"
@@ -39,6 +40,7 @@
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "PrimitiveSceneInfo.h"
+#include "Misc/App.h"
 #include "PSOPrecache.h"
 #include "SceneInterface.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
@@ -777,7 +779,7 @@ public:
 					RayTracingInstance.Geometry = &RTGeometry->RayTracingGeometry;
 					RayTracingInstance.Materials.Add(*MeshBatch);
 					RayTracingInstance.InstanceTransforms.Add(OverrideLocalToWorld);
-					RayTracingInstance.bThinGeometry = bIsHairStrands;
+					RayTracingInstance.bIsHairStrands = bIsHairStrands;
 
 					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 					{
@@ -1222,10 +1224,14 @@ private:
 // Return a ref counted hair group instance. Will be removed/modified when we will switch to use PrimitiveId instead of components
 TRefCountPtr<FHairGroupInstance> GetRefCountedHairGroupInstance(const UGroomComponent* GroomComponent, const int32 GroupIndex)
 {
-	const FHairStrandsSceneProxy* GroomProxy = GroomComponent ? static_cast<FHairStrandsSceneProxy*>(GroomComponent->GetSceneProxy()) : nullptr;
-	if (GroomProxy && GroomProxy->HairGroupInstances.IsValidIndex(GroupIndex))
+	const bool bUseNaniteGroom = GroomComponent && GroomComponent->GroomAsset && GroomComponent->GroomAsset->GetRenderData() != nullptr;
+	if (GroomComponent && !bUseNaniteGroom)
 	{
-		return GroomProxy->HairGroupInstances[GroupIndex];
+		const FHairStrandsSceneProxy* GroomProxy = GroomComponent ? static_cast<FHairStrandsSceneProxy*>(GroomComponent->GetSceneProxy()) : nullptr;
+		if (GroomProxy && GroomProxy->HairGroupInstances.IsValidIndex(GroupIndex))
+		{
+			return GroomProxy->HairGroupInstances[GroupIndex];
+		}
 	}
 	return nullptr;
 }
@@ -3066,7 +3072,27 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 		// * Physics simulation
 		// * RBF deformation.
 		// Therefore, even if simulation is disabled, we need to run partially the update if the binding system is enabled (skin deformation + RBF correction)
-		const bool bNeedGuides = (GroupData.Guides.HasValidData() && (bHasNeedSimulation[GroupIt] || bHasNeedGlobalDeformation[GroupIt] || bHasNeedDeformation[GroupIt])) || HairGroupInstance->HairGroupPublicData->bIsSimulationCacheEnable;
+		bool bNeedGuides = (GroupData.Guides.HasValidData() && (bHasNeedSimulation[GroupIt] || bHasNeedGlobalDeformation[GroupIt] || bHasNeedDeformation[GroupIt])) || HairGroupInstance->HairGroupPublicData->bIsSimulationCacheEnable;
+
+		// Asset settings can be changed without a rebuild (e.g. BP setters, scripted in-place edits), leaving interpolation data stripped
+		const bool bHasInterpolationData = (GroupData.Strands.InterpolationBulkData.Header.Flags & FHairStrandsInterpolationBulkData::DataFlags_HasData) != 0;
+		if (bNeedGuides && bNeedStrandsData && GroupData.Strands.HasValidData() && !bHasInterpolationData)
+		{
+			UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Group %d requires guides but its interpolation data were not built. Simulation/deformation are disabled until the asset is rebuilt.", *GroomAsset->GetPathName(), GroupIt);
+			bNeedGuides = false;
+
+			// Dynamic resource allocation and the guide/strands interpolation passes key off these flags and assume guides exist
+			FHairGroupPublicData* PublicData = HairGroupInstance->HairGroupPublicData;
+			PublicData->LODSimulations.Init(false, PublicData->LODSimulations.Num());
+			PublicData->LODGlobalInterpolations.Init(false, PublicData->LODGlobalInterpolations.Num());
+			PublicData->bIsDeformationEnable = false;
+			PublicData->bIsSimulationCacheEnable = false;
+			if (HairGroupInstance->Debug.GroomCacheType == EGroomCacheType::Guides)
+			{
+				HairGroupInstance->Debug.GroomCacheType = EGroomCacheType::None;
+			}
+		}
+
 		if (bNeedGuides)
 		{
 			if (LocalBindingAsset)
@@ -3492,6 +3518,19 @@ void UGroomComponent::InvalidateAndRecreate()
 void UGroomComponent::OnRegister()
 {
 	Super::OnRegister();
+
+#if UE_WITH_PSO_PRECACHING
+	// PostLoad precaches PSOs for the initial registration, but OnUnregister resets the precache
+	// state, so a re-register (e.g. a global cvar change like r.CustomDepth running
+	// FComponentReregisterContext) recreates the scene proxy with no precache data and trips the
+	// ensure in CheckPSOPrecachingAndBoostPriority. Re-precache on register like
+	// UStaticMeshComponent::OnRegister does; skipped when the state survived (the
+	// PostLoad -> first-registration path), so loading doesn't precache twice.
+	if (FApp::CanEverRender() && IsComponentPSOPrecachingEnabled() && !PSOPrecacheComponentData.IsPSOPrecacheCalled())
+	{
+		PrecachePSOs();
+	}
+#endif
 
 #if WITH_EDITOR
 	if (BindingAsset && BindingAsset->IsCompiling())

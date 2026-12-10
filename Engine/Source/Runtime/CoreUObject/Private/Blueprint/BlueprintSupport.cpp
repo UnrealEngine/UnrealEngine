@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Blueprint/BlueprintSupport.h"
 #include "Misc/ScopeLock.h"
@@ -32,6 +33,7 @@
 #endif
 
 #if WITH_EDITORONLY_DATA
+#include "Misc/AssetRegistryInterface.h"
 #include "UObject/PropertyStateTracking.h"
 #endif
 
@@ -1276,7 +1278,6 @@ bool FLinkerLoad::IsSuppressableBlueprintImportError(int32 ImportIndex) const
 	// without compiling. This should not be a problem because all Blueprints are
 	// compiled-on-load.
 	static const FName NAME_BlueprintGeneratedClass("BlueprintGeneratedClass");
-	static const FName NAME_EnginePackage("/Script/Engine");
 	UClass* BlueprintGeneratedClass = FindImportClass(NAME_EnginePackage, NAME_BlueprintGeneratedClass);
 	check(BlueprintGeneratedClass);
 	// We will look at each outer of the Import to see if any of them are a BPGC

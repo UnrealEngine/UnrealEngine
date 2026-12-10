@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "VariableOverrides.h"
 
@@ -31,4 +32,26 @@ FVariableOverrides::FVariableOverrides(const IRigVMRuntimeAssetInterface* InRigV
 	check(Interface != nullptr);
 	AssetOrStructData.Set<FRigVMAssetType>(Interface);
 }
+
+bool FVariableOverrides::IsOverrideFor(const UObject* InAsset) const
+{
+	if (const UUAFRigVMAsset* InUAFAsset = Cast<UUAFRigVMAsset>(InAsset))
+	{
+		const TObjectPtr<const UUAFRigVMAsset>* UAFAssetPtr = AssetOrStructData.TryGet<FAssetType>();
+		return UAFAssetPtr && *UAFAssetPtr == InUAFAsset;
+	}
+	else if (const UScriptStruct* InStruct = Cast<UScriptStruct>(InAsset))
+	{
+		const TObjectPtr<const UScriptStruct>* StructDataPtr = AssetOrStructData.TryGet<FStructType>();
+		return StructDataPtr && *StructDataPtr == InStruct;
+	}
+	else if (const IRigVMRuntimeAssetInterface* InRigVMAsset = Cast<IRigVMRuntimeAssetInterface>(InAsset))
+	{
+		const FRigVMAssetType* RigVMAssetPtr = AssetOrStructData.TryGet<FRigVMAssetType>();
+		return RigVMAssetPtr && *RigVMAssetPtr == InRigVMAsset;
+	}
+
+	return false;
 }
+
+} // namespace UE::UAF

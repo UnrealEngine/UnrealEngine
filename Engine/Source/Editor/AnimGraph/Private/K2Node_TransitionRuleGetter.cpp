@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "K2Node_TransitionRuleGetter.h"
 
 #include "AnimGraphNode_Base.h"
+#include "AnimGraphReferenceTargets.h"
 #include "AnimStateNode.h"
 #include "AnimStateTransitionNode.h"
 #include "Animation/AnimBlueprint.h"
@@ -14,6 +16,7 @@
 #include "BlueprintActionFilter.h"
 #include "BlueprintNodeBinder.h"
 #include "BlueprintNodeSpawner.h"
+#include "BlueprintNodeTemplateCache.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -410,6 +413,195 @@ bool UK2Node_TransitionRuleGetter::IsActionFilteredOut(class FBlueprintActionFil
 UEdGraphPin* UK2Node_TransitionRuleGetter::GetOutputPin() const
 {
 	return FindPinChecked(TEXT("Output"));
+}
+
+namespace
+{
+	// The node, if any, that a transition getter reads besides the transition itself.
+	enum class ETransitionGetterTarget : uint8
+	{
+		// Reads no node.
+		None,
+		// Reads an asset player of the source state of the transition.
+		AssetPlayer,
+		// Reads a state.
+		State
+	};
+
+	struct FTransitionGetterSpelling
+	{
+		ETransitionGetter::Type Getter;
+		// Persisted in text, so it stays fixed.
+		const TCHAR* Word;
+		ETransitionGetterTarget Target;
+	};
+
+	constexpr FTransitionGetterSpelling TransitionGetterSpellings[] =
+	{
+		{ ETransitionGetter::AnimationAsset_GetCurrentTime, TEXT("CurrentTime"), ETransitionGetterTarget::AssetPlayer },
+		{ ETransitionGetter::AnimationAsset_GetLength, TEXT("Length"), ETransitionGetterTarget::AssetPlayer },
+		{ ETransitionGetter::AnimationAsset_GetCurrentTimeFraction, TEXT("CurrentTimeRatio"), ETransitionGetterTarget::AssetPlayer },
+		{ ETransitionGetter::AnimationAsset_GetTimeFromEnd, TEXT("TimeRemaining"), ETransitionGetterTarget::AssetPlayer },
+		{ ETransitionGetter::AnimationAsset_GetTimeFromEndFraction, TEXT("TimeRemainingRatio"), ETransitionGetterTarget::AssetPlayer },
+		{ ETransitionGetter::CurrentState_ElapsedTime, TEXT("ElapsedStateTime"), ETransitionGetterTarget::None },
+		{ ETransitionGetter::CurrentState_GetBlendWeight, TEXT("StateBlendWeight"), ETransitionGetterTarget::None },
+		{ ETransitionGetter::CurrentTransitionDuration, TEXT("CrossfadeDuration"), ETransitionGetterTarget::None },
+		{ ETransitionGetter::ArbitraryState_GetBlendWeight, TEXT("ArbitraryStateBlendWeight"), ETransitionGetterTarget::State }
+	};
+	static_assert(UE_ARRAY_COUNT(TransitionGetterSpellings) == ETransitionGetter::ArbitraryState_GetBlendWeight + 1, "Each transition getter has one spelling.");
+
+	const FTransitionGetterSpelling* FindSpelling(ETransitionGetter::Type Getter)
+	{
+		for (const FTransitionGetterSpelling& Spelling : TransitionGetterSpellings)
+		{
+			if (Spelling.Getter == Getter)
+			{
+				return &Spelling;
+			}
+		}
+		return nullptr;
+	}
+
+	const FTransitionGetterSpelling* FindSpelling(const FString& Word)
+	{
+		for (const FTransitionGetterSpelling& Spelling : TransitionGetterSpellings)
+		{
+			if (Word.Equals(Spelling.Word, ESearchCase::CaseSensitive))
+			{
+				return &Spelling;
+			}
+		}
+		return nullptr;
+	}
+
+	FString PlayerName(const UEdGraphNode& Player)
+	{
+		FString Name = Player.GetName();
+		Name.RemoveFromStart(TEXT("AnimGraphNode_"));
+		return Name;
+	}
+}
+
+FString UK2Node_TransitionRuleGetter::GetReferenceFamilyWord() const
+{
+	return TEXT("TransitionGetter");
+}
+
+bool UK2Node_TransitionRuleGetter::HasReferenceValue() const
+{
+	return true;
+}
+
+FString UK2Node_TransitionRuleGetter::GetReferenceValue() const
+{
+	const FTransitionGetterSpelling* Spelling = FindSpelling(GetterType);
+	if (!Spelling)
+	{
+		return FString();
+	}
+	const FString Word = Spelling->Word;
+	switch (Spelling->Target)
+	{
+	case ETransitionGetterTarget::State:
+	{
+		const FString State = AssociatedStateNode ? UE::AnimGraph::SpellReferenceTarget(*AssociatedStateNode) : FString();
+		return State.IsEmpty() ? FString() : Word + TEXT("@") + State;
+	}
+	case ETransitionGetterTarget::AssetPlayer:
+	{
+		// A player of another state would read back as the same-named player of the source state, so it has no spelling.
+		const UAnimStateTransitionNode* Transition = Cast<UAnimStateTransitionNode>(GetGraph() ? GetGraph()->GetOuter() : nullptr);
+		const UAnimStateNode* Source = Transition ? Cast<UAnimStateNode>(Transition->GetPreviousState()) : nullptr;
+		return AssociatedAnimAssetPlayerNode && Source && AssociatedAnimAssetPlayerNode->GetGraph() == Source->BoundGraph ? Word + TEXT("@") + PlayerName(*AssociatedAnimAssetPlayerNode) : FString();
+	}
+	case ETransitionGetterTarget::None:
+	default:
+		return Word;
+	}
+}
+
+FString UK2Node_TransitionRuleGetter::ResolveReferenceValue(const FString& Value, IK2Node_ReferenceIdentityInterface* NodeToConfigure, FString& OutError) const
+{
+	FString Word = Value;
+	FString Target;
+	const bool bHasTarget = Value.Split(TEXT("@"), &Word, &Target);
+	const FTransitionGetterSpelling* Spelling = FindSpelling(Word);
+	if (!Spelling)
+	{
+		FString Words;
+		for (const FTransitionGetterSpelling& Row : TransitionGetterSpellings)
+		{
+			Words += (Words.IsEmpty() ? TEXT("") : TEXT(", ")) + FString(Row.Word);
+		}
+		OutError = FString::Printf(TEXT("Invalid TransitionGetter format. Expected \"TransitionGetter|<Getter>[@<Target>]\" with <Getter> one of %s, found \"TransitionGetter|%s\"."), *Words, *Value);
+		return FString();
+	}
+	if (bHasTarget != (Spelling->Target != ETransitionGetterTarget::None) || (bHasTarget && Target.IsEmpty()))
+	{
+		const TCHAR* TargetForm = Spelling->Target == ETransitionGetterTarget::State ? TEXT("@<StateMachine>/<State>") : Spelling->Target == ETransitionGetterTarget::AssetPlayer ? TEXT("@<Node>") : TEXT("");
+		OutError = FString::Printf(TEXT("Invalid TransitionGetter format. Expected \"TransitionGetter|%s%s\", found \"TransitionGetter|%s\"."), Spelling->Word, TargetForm, *Value);
+		return FString();
+	}
+	UK2Node_TransitionRuleGetter* Node = Cast<UK2Node_TransitionRuleGetter>(NodeToConfigure);
+	UEdGraph* Graph = Node ? Node->GetGraph() : nullptr;
+	if (!Graph || FBlueprintNodeTemplateCache::IsTemplateOuter(Graph))
+	{
+		// The node the spawner judges lives in a graph of its own, with no transition to read, so only the spelling is checked.
+		return Value;
+	}
+
+	UAnimGraphNode_Base* Player = nullptr;
+	UAnimStateNode* State = nullptr;
+	const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph);
+	if (Spelling->Target != ETransitionGetterTarget::State)
+	{
+		const UAnimStateTransitionNode* Transition = Cast<UAnimStateTransitionNode>(Graph->GetOuter());
+		const UAnimStateNode* Source = Transition ? Cast<UAnimStateNode>(Transition->GetPreviousState()) : nullptr;
+		if (!Cast<UAnimationTransitionSchema>(Graph->GetSchema()))
+		{
+			OutError = FString::Printf(TEXT("Invalid TransitionGetter placement. \"TransitionGetter|%s\" needs a transition rule graph, found \"%s\"."), *Value, *Graph->GetName());
+			return FString();
+		}
+		if (Spelling->Target == ETransitionGetterTarget::AssetPlayer && (!Source || !Source->BoundGraph))
+		{
+			OutError = FString::Printf(TEXT("Invalid TransitionGetter placement. \"TransitionGetter|%s\" needs a source state with a graph of its own. An alias or a conduit has none."), *Value);
+			return FString();
+		}
+		if (Spelling->Target == ETransitionGetterTarget::AssetPlayer)
+		{
+			for (UEdGraphNode* Candidate : Source->BoundGraph->Nodes)
+			{
+				UAnimGraphNode_Base* Found = Cast<UAnimGraphNode_Base>(Candidate);
+				if (Found && Found->DoesSupportTimeForTransitionGetter() && PlayerName(*Found).Equals(Target, ESearchCase::CaseSensitive))
+				{
+					Player = Found;
+				}
+			}
+			if (!Player)
+			{
+				OutError = FString::Printf(TEXT("Invalid TransitionGetter target. Expected \"TransitionGetter|%s@<Node>\" with <Node> an asset player of state \"%s\", found \"TransitionGetter|%s\"."), Spelling->Word, *Source->GetStateName(), *Value);
+				return FString();
+			}
+		}
+	}
+	else
+	{
+		if (!Blueprint || !Cast<UAnimationGraphSchema>(Graph->GetSchema()))
+		{
+			OutError = FString::Printf(TEXT("Invalid TransitionGetter placement. \"TransitionGetter|%s\" needs an animation graph or a state graph, found \"%s\"."), *Value, *Graph->GetName());
+			return FString();
+		}
+		State = Cast<UAnimStateNode>(UE::AnimGraph::FindReferenceTarget(*Blueprint, Target));
+		if (!State)
+		{
+			OutError = FString::Printf(TEXT("Invalid TransitionGetter target. Expected \"TransitionGetter|%s@<StateMachine>/<State>\" naming one state, found \"TransitionGetter|%s\"."), Spelling->Word, *Value);
+			return FString();
+		}
+	}
+	Node->GetterType = Spelling->Getter;
+	Node->AssociatedAnimAssetPlayerNode = Player;
+	Node->AssociatedStateNode = State;
+	return Value;
 }
 
 #undef LOCTEXT_NAMESPACE

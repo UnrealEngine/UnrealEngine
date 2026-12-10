@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "DatasmithDefinitions.h"
@@ -127,11 +128,11 @@ namespace DatasmithRuntime
 		}
 	}
 
-	int32 PreviousPowerOfTwo(int32 Reference)
+	uint32 PreviousPowerOfTwo(uint32 Reference)
 	{
-		int32 PreviousValue = 2;
-		int32 NextValue = PreviousValue << 1;
-		while (Reference > NextValue)
+		uint32 PreviousValue = 2;
+		uint32 NextValue = PreviousValue << 1;
+		while (Reference > NextValue && NextValue < (1u << 31))
 		{
 			PreviousValue = NextValue;
 			NextValue = PreviousValue << 1;
@@ -140,18 +141,18 @@ namespace DatasmithRuntime
 		return PreviousValue;
 	}
 
-	int32 NextPowerOfTwo(int32 Reference)
+	uint32 NextPowerOfTwo(uint32 Reference)
 	{
 		return PreviousPowerOfTwo(Reference) << 1;
 	}
 
-	int32 NearestPowerOfTwo(int32 Reference)
+	uint32 NearestPowerOfTwo(uint32 Reference)
 	{
-		int32 PreviousValue = PreviousPowerOfTwo(Reference);
+		const uint32 PreviousValue = PreviousPowerOfTwo(Reference);
 
-		int32 NextValue = PreviousValue << 1;
+		const uint32 NextValue = PreviousValue << 1;
 
-		if ((NextValue - Reference)<(Reference - PreviousValue))
+		if (((int64)NextValue - (int64)Reference) < ((int64)Reference - (int64)PreviousValue))
 		{
 			return NextValue;
 		}
@@ -161,7 +162,7 @@ namespace DatasmithRuntime
 		}
 	}
 
-	int32 ToPowerOfTwo(int32 Reference, EDSResizeTextureMode ResizeTexturesMode)
+	uint32 ToPowerOfTwo(uint32 Reference, EDSResizeTextureMode ResizeTexturesMode)
 	{
 		switch (ResizeTexturesMode)
 		{

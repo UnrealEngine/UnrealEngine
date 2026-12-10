@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 #include "CoreMinimal.h"
@@ -89,8 +90,17 @@ public:
 
 	static CONTROLRIG_API const FName OwnerComponent;
 
-	UFUNCTION(BlueprintCallable, Category = ControlRig)
+	UE_DEPRECATED(5.9, "Use FindControlRigsFromReference that takes an FControlRigAssetStrongReference instead.")
+	UFUNCTION(BlueprintCallable, Category = ControlRig, meta = (DeprecatedFunction, DeprecationMessage = "Use FindControlRigsFromReference that takes an FControlRigAssetStrongReference."))
 	static CONTROLRIG_API TArray<UControlRig*> FindControlRigs(UObject* Outer, TSubclassOf<UControlRig> OptionalClass);
+
+	/**
+	 * Finds the rigs within the given outer, or hosted by its actor.
+	 * A reference to a class matches every rig deriving from it; for a native class that includes Blueprint Independent rigs.
+	 * A reference to a Blueprint Independent rig asset matches the rigs created from it. An empty reference matches every rig.
+	 */
+	UFUNCTION(BlueprintCallable, Category = ControlRig)
+	static CONTROLRIG_API TArray<UControlRig*> FindControlRigsFromReference(UObject* Outer, const FControlRigAssetStrongReference& OptionalReference);
 
 public:
 	
@@ -99,6 +109,7 @@ public:
 	CONTROLRIG_API virtual void PostLoad() override;
 	virtual UScriptStruct* GetPublicContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
 	
+	UFUNCTION(BlueprintCallable, Category = ControlRig)
 	CONTROLRIG_API FControlRigAssetStrongReference GetAssetReference() const;
 
 	// Returns the settings of the module this instance belongs to
@@ -276,13 +287,19 @@ public:
 	CONTROLRIG_API virtual bool CanExecute() const override;
 	CONTROLRIG_API virtual bool Execute(const FName& InEventName) override;
 	CONTROLRIG_API virtual bool Execute_Internal(const FName& InEventName) override;
+
+	/** Runs PrepareForExecution and, if PostPrepareForExecution was enqueued by
+	 *  RequestConstruction(), runs it immediately after to prevent Evaluate_AnyThread
+	 *  from triggering its PostConstruction() sort after pose mappings are set up. */
+	CONTROLRIG_API bool ExecuteConstructionEvents();
+
 	CONTROLRIG_API virtual void RequestInit() override;
 	virtual void RequestInitVMs()  { Super::RequestInit(); }
 
 	/**
 	 * Returns true if this rig instance needs the sequencer to re-run its instance-level
 	 * initialization (re-binding, re-transferring bones from the skeletal mesh, etc.) on
-	 * the next bind. Set by InitializeFromCDO when the rig is backed by a Runtime Asset —
+	 * the next bind. Set by InitializeFromCDO when the rig is backed by a Runtime Asset --
 	 * since those re-initialize the same UObject in place, the sequencer's track-map check
 	 * (which is keyed by GetUniqueID()) would otherwise skip the refresh. BP rigs don't
 	 * need this flag because BP reinstancing produces a new UObject with a new UniqueID.
@@ -315,10 +332,16 @@ public:
 
 	/** INodeMappingInterface implementation */
 	CONTROLRIG_API virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutNodeItems) const override;
+	CONTROLRIG_API virtual TArray<FName> GetMappableNodeNames() const override;
 
 	/** Data Source Registry Getter */
 	CONTROLRIG_API UAnimationDataSourceRegistry* GetDataSourceRegistry();
 
+	TConstArrayView<FRigControlElement*> GetAvailableControls() const
+	{
+		return DynamicHierarchy ? DynamicHierarchy->GetControlElements() : TConstArrayView<FRigControlElement*>();
+	}
+	UE_DEPRECATED(5.9, "AvailableControls() has been deprecated. Please use GetAvailableControls() instead.")
 	CONTROLRIG_API virtual TArray<FRigControlElement*> AvailableControls() const;
 	CONTROLRIG_API virtual FRigControlElement* FindControl(const FName& InControlName) const;
 	virtual bool ShouldApplyLimits() const { return !IsConstructionModeEnabled(); }
@@ -345,7 +368,8 @@ public:
 				return GetControlValue(ControlElement, ERigControlValueType::Current);
 			}
 		}
-		return DynamicHierarchy->GetControlValue(Key);
+		ensureMsgf(false, TEXT("GetControlValue: '%s' is not a FRigControlElement"), *InControlName.ToString());
+		return FRigControlValue();
 	}
 
 	CONTROLRIG_API FRigControlValue GetControlValue(FRigControlElement* InControl, const ERigControlValueType& InValueType) const;
@@ -360,8 +384,14 @@ public:
 	{
 		if (bIsAdditive)
 		{
-			// The initial value of all additive controls is always Identity
-			return FTransform::Identity;
+			// An additive control's value is a delta on top of the backwards solve, so its rest state is
+			// Identity. An Override control carries the whole value instead, so its rest state is the
+			// element's own initial transform.
+			const FRigControlElement* ControlElement = GetHierarchy()->Find<FRigControlElement>(InKey);
+			if (ControlElement == nullptr || ControlElement->CanTreatAsAdditive())
+			{
+				return FTransform::Identity;
+			}
 		}
 		return GetHierarchy()->GetInitialLocalTransform(InKey);
 	}
@@ -580,6 +610,7 @@ protected:
 	
 	CONTROLRIG_API virtual void EmitPostConstructionEventFinished();
 	CONTROLRIG_API void SendSelectionBeforeInitNotifications();
+	CONTROLRIG_API void RestoreSelectionBeforeInit();
 
 	/**
 	 * Session-local flag set by InitializeFromCDO when the rig is backed by a Runtime Asset.
@@ -608,8 +639,6 @@ private:
 	/** Remove a transient / temporary control used to interact with a node */
 	CONTROLRIG_API FName RemoveTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
 
-	CONTROLRIG_API FName AddTransientControl(const FRigElementKey& InElement);
-
 	/** Sets the value of a transient control based on a bone */
 	CONTROLRIG_API bool SetTransientControlValue(const FRigElementKey& InElement);
 
@@ -625,19 +654,25 @@ private:
 	static CONTROLRIG_API FRigElementKey GetElementKeyFromTransientControl(const FRigElementKey& InKey);
 	CONTROLRIG_API bool CanAddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget, FString* OutFailureReason);
 
-	/** Removes all  transient / temporary control used to interact with pins */
-	CONTROLRIG_API void ClearTransientControls();
-
 	UAnimPreviewInstance* PreviewInstance;
 
 	// this is needed because PreviewInstance->ModifyBone(...) cannot modify user created bones,
 	TMap<FName, FTransform> TransformOverrideForUserCreatedBones;
-	
+
 public:
-	
+
+	/** Add a transient control bound to a hierarchy element (viewport gizmo). */
+	CONTROLRIG_API FName AddTransientControl(const FRigElementKey& InElement);
+
+	/** Remove all transient controls. */
+	CONTROLRIG_API void ClearTransientControls();
+
+	/** Preview anim instance for pose-editing pins (ModifyBone / RemoveBoneModification). May be null. */
+	UAnimPreviewInstance* GetEditorPreviewInstance() const { return PreviewInstance; }
+
 	CONTROLRIG_API void ApplyTransformOverrideForUserCreatedBones();
 	CONTROLRIG_API void ApplySelectionPoseForConstructionMode(const FName& InEventName);
-	
+
 #endif
 
 protected:
@@ -772,7 +807,7 @@ protected:
 
 	FControlRigOverrideAssetsChanged OverrideAssetsChangedDelegate;
 
- 	CONTROLRIG_API virtual void GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context) override;
+ 	CONTROLRIG_API virtual void GenerateRequiredPluginsData(bool bFilterSelfReferences) override;
 	
 private:
 
@@ -922,6 +957,13 @@ public:
 			if(Keys.Num() > 0)
 			{
 				CachedPose = ControlRig->GetHierarchy()->GetPose(false, ERigElementType::Control, TArrayView<FRigElementKey>(Keys));
+
+				// Clear the active parents so SetPose restores the transforms only. When a control
+				// without a parent keeps its active parent, SetPose adds the world space reference.
+				for(FRigPoseElement& PoseElement : CachedPose)
+				{
+					PoseElement.ActiveParent = FRigElementKey();
+				}
 			}
 		}
 		~FTransientControlPoseScope()

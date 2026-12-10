@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TypedElementMementoSystem.h"
 
@@ -116,8 +117,27 @@ namespace UE::Editor::DataStorage
 	{
 		// No need to lock this as no internal data is used.
 
-		checkf(DataStorage.IsRowAvailable(MementoRow) && DataStorage.HasColumns<FTypedElementMementoTag>(MementoRow),
-			TEXT("Deleting memento row that's not marked as such."));
+		const bool bAvailable = DataStorage.IsRowAvailable(MementoRow);
+		const bool bHasTag = bAvailable && DataStorage.HasColumns<FTypedElementMementoTag>(MementoRow);
+		if (!ensureMsgf(bAvailable && bHasTag,
+			TEXT("DestroyMemento: row %llu is %s%s."),
+			MementoRow,
+			bAvailable ? TEXT("available") : TEXT("NOT available"),
+			bAvailable && !bHasTag ? TEXT(", missing FTypedElementMementoTag") : TEXT("")))
+		{
+			if (bAvailable)
+			{
+				FString ColumnList;
+				DataStorage.ListColumns(MementoRow, [&ColumnList](const UScriptStruct& Column)
+				{
+					if (!ColumnList.IsEmpty()) { ColumnList += TEXT(", "); }
+					ColumnList += Column.GetName();
+				});
+				UE_LOG(LogEditorDataStorage, Warning,
+					TEXT("DestroyMemento: row %llu columns: [%s]"), MementoRow, *ColumnList);
+			}
+			return;
+		}
 		DataStorage.RemoveRow(MementoRow);
 	}
 } // namespace UE::Editor::DataStorage

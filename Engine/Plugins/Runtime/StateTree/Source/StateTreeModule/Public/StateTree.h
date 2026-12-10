@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -310,7 +311,7 @@ public:
 	}
 
 	/** Find the first extension of the requested type. */
-	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", DeterminesOutputType = "ExtensionType"))
+	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", ScriptName = "GetExtension", DeterminesOutputType = "ExtensionType"))
 	UE_API const UStateTreeExtension* K2_GetExtension(TSubclassOf<UStateTreeExtension> ExtensionType) const;
 
 	/** @return True if there is any global tasks need ticking. */
@@ -446,8 +447,8 @@ private:
 
 	// Data created during compilation, source data in EditorData.
 	
-	/** Schema used to compile the StateTree. */
-	UPROPERTY(Instanced)
+	/** Copy of the editor data's schema made by the last successful compile; None otherwise. Change the editor data's schema and compile: edits to this copy do not reach the editor data and are lost on the next compile. */
+	UPROPERTY(Instanced, meta = (PythonReadOnly))
 	TObjectPtr<UStateTreeSchema> Schema = nullptr;
 
 	/** Runtime frames */

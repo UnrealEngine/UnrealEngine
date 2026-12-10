@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -8,6 +9,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Threading;
+using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 
 #pragma warning disable CA1707 // Identifiers should not contain underscores
@@ -235,11 +238,13 @@ namespace EpicGames.Core
 		/// Deletes a file, whether it's read-only or not
 		/// </summary>
 		/// <param name="fileName">Name of the file to delete</param>
-		public static void ForceDeleteFile(string fileName)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete (FileDispositionInformationEx with POSIX_SEMANTICS) when DeleteFileW fails with ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted when the POSIX-delete fallback successfully unlinks a file</param>
+		public static void ForceDeleteFile(string fileName, bool usePosixFallback = false, ILogger? logger = null)
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				ForceDeleteFileWin32(fileName);
+				ForceDeleteFileWin32(fileName, usePosixFallback, logger);
 			}
 			else
 			{
@@ -251,11 +256,13 @@ namespace EpicGames.Core
 		/// Deletes a file, whether it's read-only or not
 		/// </summary>
 		/// <param name="file">The file to delete</param>
-		public static void ForceDeleteFile(FileInfo file)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete (FileDispositionInformationEx with POSIX_SEMANTICS) when DeleteFileW fails with ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted when the POSIX-delete fallback successfully unlinks a file</param>
+		public static void ForceDeleteFile(FileInfo file, bool usePosixFallback = false, ILogger? logger = null)
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				ForceDeleteFileWin32(file.FullName);
+				ForceDeleteFileWin32(file.FullName, usePosixFallback, logger);
 				file.Refresh();
 			}
 			else
@@ -279,11 +286,13 @@ namespace EpicGames.Core
 		/// Deletes a file, whether it's read-only or not
 		/// </summary>
 		/// <param name="location">The file to delete</param>
-		public static void ForceDeleteFile(FileReference location)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete (FileDispositionInformationEx with POSIX_SEMANTICS) when DeleteFileW fails with ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted when the POSIX-delete fallback successfully unlinks a file</param>
+		public static void ForceDeleteFile(FileReference location, bool usePosixFallback = false, ILogger? logger = null)
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				ForceDeleteFileWin32(location.FullName);
+				ForceDeleteFileWin32(location.FullName, usePosixFallback, logger);
 			}
 			else
 			{
@@ -295,11 +304,13 @@ namespace EpicGames.Core
 		/// Deletes a directory and all its contents. Attempts to handle directories with long filenames (> 260 chars) on Windows.
 		/// </summary>
 		/// <param name="directoryName">Directory to delete</param>
-		public static void ForceDeleteDirectory(string directoryName)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete for each file inside that DeleteFileW cannot delete after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted once per file that the POSIX-delete fallback unlinks</param>
+		public static void ForceDeleteDirectory(string directoryName, bool usePosixFallback = false, ILogger? logger = null)
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				ForceDeleteLongDirectoryWin32("\\\\?\\" + directoryName);
+				ForceDeleteLongDirectoryWin32(RawPathPrefix + directoryName, usePosixFallback, logger);
 			}
 			else
 			{
@@ -311,13 +322,15 @@ namespace EpicGames.Core
 		/// Deletes a directory and all its contents. Attempts to handle directories with long filenames (> 260 chars) on Windows.
 		/// </summary>
 		/// <param name="directory">Directory to delete</param>
-		public static void ForceDeleteDirectory(DirectoryInfo directory)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete for each file inside that DeleteFileW cannot delete after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted once per file that the POSIX-delete fallback unlinks</param>
+		public static void ForceDeleteDirectory(DirectoryInfo directory, bool usePosixFallback = false, ILogger? logger = null)
 		{
 			if (directory.Exists)
 			{
 				if (OperatingSystem.IsWindows())
 				{
-					ForceDeleteLongDirectoryWin32("\\\\?\\" + directory.FullName);
+					ForceDeleteLongDirectoryWin32(RawPathPrefix + directory.FullName, usePosixFallback, logger);
 				}
 				else
 				{
@@ -331,9 +344,11 @@ namespace EpicGames.Core
 		/// Deletes a directory and all its contents. Attempts to handle directories with long filenames (> 260 chars) on Windows.
 		/// </summary>
 		/// <param name="location">Directory to delete</param>
-		public static void ForceDeleteDirectory(DirectoryReference location)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete for each file inside that DeleteFileW cannot delete after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted once per file that the POSIX-delete fallback unlinks</param>
+		public static void ForceDeleteDirectory(DirectoryReference location, bool usePosixFallback = false, ILogger? logger = null)
 		{
-			ForceDeleteDirectory(location.FullName);
+			ForceDeleteDirectory(location.FullName, usePosixFallback, logger);
 		}
 
 		/// <summary>
@@ -360,20 +375,24 @@ namespace EpicGames.Core
 		/// Deletes the contents of a directory, without deleting the directory itself. Attempts to handle directories with long filenames (> 260 chars) on Windows.
 		/// </summary>
 		/// <param name="directory">Directory to delete</param>
-		public static void ForceDeleteDirectoryContents(string directory)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete for each file inside that DeleteFileW cannot delete after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted once per file that the POSIX-delete fallback unlinks</param>
+		public static void ForceDeleteDirectoryContents(string directory, bool usePosixFallback = false, ILogger? logger = null)
 		{
-			ForceDeleteDirectoryContents(new DirectoryInfo(directory));
+			ForceDeleteDirectoryContents(new DirectoryInfo(directory), usePosixFallback, logger);
 		}
 
 		/// <summary>
 		/// Deletes the contents of a directory, without deleting the directory itself. Attempts to handle directories with long filenames (> 260 chars) on Windows.
 		/// </summary>
 		/// <param name="directory">Directory to delete</param>
-		public static void ForceDeleteDirectoryContents(DirectoryInfo directory)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete for each file inside that DeleteFileW cannot delete after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted once per file that the POSIX-delete fallback unlinks</param>
+		public static void ForceDeleteDirectoryContents(DirectoryInfo directory, bool usePosixFallback = false, ILogger? logger = null)
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				ForceDeleteLongDirectoryContentsWin32(directory.FullName);
+				ForceDeleteLongDirectoryContentsWin32(directory.FullName, usePosixFallback, logger);
 			}
 			else
 			{
@@ -409,9 +428,11 @@ namespace EpicGames.Core
 		/// Deletes the contents of a directory, without deleting the directory itself. Attempts to handle directories with long filenames (> 260 chars) on Windows.
 		/// </summary>
 		/// <param name="directory">Directory to delete</param>
-		public static void ForceDeleteDirectoryContents(DirectoryReference directory)
+		/// <param name="usePosixFallback">If true, on Windows fall back to POSIX-delete for each file inside that DeleteFileW cannot delete after retries</param>
+		/// <param name="logger">Optional logger; a warning is emitted once per file that the POSIX-delete fallback unlinks</param>
+		public static void ForceDeleteDirectoryContents(DirectoryReference directory, bool usePosixFallback = false, ILogger? logger = null)
 		{
-			ForceDeleteDirectoryContents(new DirectoryInfo(directory.FullName));
+			ForceDeleteDirectoryContents(new DirectoryInfo(directory.FullName), usePosixFallback, logger);
 		}
 
 		/// <summary>
@@ -504,10 +525,10 @@ namespace EpicGames.Core
 				case >= 2 when bytes[0] == 0xfe && bytes[1] == 0xff:
 					skipBytes = 2;
 					return Encoding.BigEndianUnicode;
-				// Default to UTF-8
+				// .NET Default is UTF-8 without BOM
 				default:
 					skipBytes = 0;
-					return Encoding.UTF8;
+					return Encoding.Default;
 			}
 		}
 
@@ -616,6 +637,9 @@ namespace EpicGames.Core
 		const uint FILE_ATTRIBUTE_READONLY = 0x01;
 		const uint FILE_ATTRIBUTE_DIRECTORY = 0x10;
 		const uint FILE_ATTRIBUTE_NORMAL = 0x80;
+		const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+
+		const string RawPathPrefix = "\\\\?\\";
 
 		[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
 		static extern IntPtr FindFirstFileW(string FileName, ref WIN32_FIND_DATA FindData);
@@ -650,11 +674,10 @@ namespace EpicGames.Core
 #pragma warning restore IDE1006 // Naming Styles
 
 		[SupportedOSPlatform("windows")]
-		private static void ForceDeleteLongDirectoryContentsWin32(string dirName)
+		private static void ForceDeleteLongDirectoryContentsWin32(string dirName, bool usePosixFallback = false, ILogger? logger = null)
 		{
 			WIN32_FIND_DATA findData = new();
 
-			const string RawPathPrefix = "\\\\?\\";
 			if (!dirName.StartsWith(RawPathPrefix, StringComparison.Ordinal))
 			{
 				dirName = RawPathPrefix + dirName;
@@ -680,7 +703,7 @@ namespace EpicGames.Core
 								{
 									SetFileAttributesW(fullName, (uint)(findData.dwFileAttributes & ~FILE_ATTRIBUTE_READONLY));
 								}
-								ForceDeleteLongDirectoryWin32(fullName);
+								ForceDeleteLongDirectoryWin32(fullName, usePosixFallback, logger);
 							}
 						}
 						else
@@ -689,7 +712,7 @@ namespace EpicGames.Core
 							{
 								SetFileAttributesW(fullName, FILE_ATTRIBUTE_NORMAL);
 							}
-							ForceDeleteFileWin32(fullName);
+							ForceDeleteFileWin32(fullName, usePosixFallback, logger);
 						}
 
 						if (!FindNextFileW(hFind, ref findData))
@@ -706,9 +729,9 @@ namespace EpicGames.Core
 		}
 
 		[SupportedOSPlatform("windows")]
-		private static void ForceDeleteLongDirectoryWin32(string dirName)
+		private static void ForceDeleteLongDirectoryWin32(string dirName, bool usePosixFallback = false, ILogger? logger = null)
 		{
-			ForceDeleteLongDirectoryContentsWin32(dirName);
+			ForceDeleteLongDirectoryContentsWin32(dirName, usePosixFallback, logger);
 
 			// Clear read-only on the directory itself before attempting removal
 			int attrs = GetFileAttributesW(dirName);
@@ -747,7 +770,6 @@ namespace EpicGames.Core
 		[SupportedOSPlatform("windows")]
 		private static string? GetDirectoryLockInfo(string dirName)
 		{
-			const string RawPathPrefix = "\\\\?\\";
 			const int MaxFiles = 10;
 			const int MaxDirs = 5;
 
@@ -824,11 +846,7 @@ namespace EpicGames.Core
 				foreach (string file in remainingFiles)
 				{
 					// Strip \\?\ prefix for Restart Manager compatibility
-					string fileForLockInfo = file;
-					if (fileForLockInfo.StartsWith(RawPathPrefix, StringComparison.Ordinal))
-					{
-						fileForLockInfo = fileForLockInfo.Substring(RawPathPrefix.Length);
-					}
+					string fileForLockInfo = StripRawPathPrefix(file);
 
 					string? lockInfo = GetFileLockInfo(fileForLockInfo);
 					if (lockInfo != null)
@@ -852,19 +870,47 @@ namespace EpicGames.Core
 		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 		internal static extern int GetFileAttributesW(string lpFileName);
 
+#pragma warning disable IDE1006 // Naming Styles
+		// Default retry schedule for ERROR_ACCESS_DENIED / ERROR_SHARING_VIOLATION. Total ~6.3s worst case.
+		// Matches the canonical Win32 retry idiom in ManagedProcess.
+		private static readonly int[] s_defaultRetryDelaysMs = [100, 200, 1000, 5000];
+
+		// Test seam: override the retry-delay schedule. AsyncLocal so per-test ExecutionContext isolates the
+		// override - safe under parallel test execution. Production callers never touch this slot, so
+		// CurrentRetryDelays falls back to s_defaultRetryDelaysMs.
+		internal static readonly AsyncLocal<int[]?> s_retryDelaysOverride = new();
+
+		// Test seam: a callback fired between retry attempts in ForceDeleteFileWin32. Lets a test release
+		// a transient lock at a deterministic point, removing all wall-clock assumptions from B's test.
+		internal static readonly AsyncLocal<Action?> s_betweenRetriesHook = new();
+#pragma warning restore IDE1006 // Naming Styles
+
+		private static int[] CurrentRetryDelays => s_retryDelaysOverride.Value ?? s_defaultRetryDelaysMs;
+		private static Action? CurrentBetweenRetriesHook => s_betweenRetriesHook.Value;
+
+		private static string StripRawPathPrefix(string path)
+			=> path.StartsWith(RawPathPrefix, StringComparison.Ordinal)
+				? path[RawPathPrefix.Length..]
+				: path;
+
 		/// <summary>
 		/// Force-delete a file (Windows only)
 		/// </summary>
-		/// <param name="fileName"></param>
+		/// <param name="fileName">Path to the file to delete. May be a raw path (\\?\-prefixed) - prefix is stripped for diagnostics and POSIX fallback</param>
+		/// <param name="usePosixFallback">If true, fall back to POSIX-delete when DeleteFileW returns ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION after the retry loop</param>
+		/// <param name="logger">Optional logger; a warning is emitted when the POSIX-delete fallback successfully unlinks the file</param>
 		[SupportedOSPlatform("windows")]
-		public static void ForceDeleteFileWin32(string fileName)
+		public static void ForceDeleteFileWin32(string fileName, bool usePosixFallback = false, ILogger? logger = null)
 		{
+			string cleanPath = StripRawPathPrefix(fileName);
+
 			if (TryDeleteFileWin32(fileName, out int errorCode))
 			{
 				return;
 			}
 
-			// If the file is read-only, clear the flag and retry
+			// If the file is read-only, clear the flag and retry. Use the original (possibly \\?\-prefixed)
+			// path so long paths > MAX_PATH still work when Win32 long-path support is not enabled.
 			int attributes = GetFileAttributesW(fileName);
 			if (attributes != -1 && (attributes & (int)FileAttributes.ReadOnly) != 0)
 			{
@@ -875,21 +921,42 @@ namespace EpicGames.Core
 				}
 			}
 
-			// Build error message with lock info
-			Win32Exception ex = new(errorCode);
-			StringBuilder message = new($"Unable to delete {fileName} (error {errorCode}) - {ex.Message}");
-
-			if (errorCode is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION)
+			// Retry on transient ERROR_ACCESS_DENIED / ERROR_SHARING_VIOLATION (AV scans, etc.).
+			int[] delays = CurrentRetryDelays;
+			Action? betweenRetriesHook = CurrentBetweenRetriesHook;
+			foreach (int t in delays)
 			{
-				string? lockInfo = GetFileLockInfo(fileName);
-				if (lockInfo != null)
+				if (errorCode is not ERROR_ACCESS_DENIED and not ERROR_SHARING_VIOLATION)
 				{
-					message.Append('\n');
-					message.Append(lockInfo);
+					break;
+				}
+				Thread.Sleep(t);
+				betweenRetriesHook?.Invoke();
+				if (TryDeleteFileWin32(fileName, out errorCode))
+				{
+					return;
 				}
 			}
 
-			throw new WrappedFileOrDirectoryException(ex, message.ToString());
+			// Build diagnostic ONCE - reused by both POSIX-log path and throw path. Single source of truth.
+			// cleanPath (\\?\ stripped) lets RmRegisterResources actually return lock info.
+			string diagnostic = BuildDeleteFailureDiagnostic(fileName, cleanPath, errorCode);
+
+			// Optional POSIX-delete fallback
+			string? posixFailureNote = null;
+			if (usePosixFallback && errorCode is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION)
+			{
+				if (TryPosixDeleteFileWin32(fileName, out int posixError))
+				{
+					logger?.LogWarning("POSIX-deleted {Path} after DeleteFileW failed (error {ErrorCode}). {Diagnostic}", cleanPath, errorCode, diagnostic);
+					return;
+				}
+				Win32Exception posixEx = new(posixError);
+				posixFailureNote = $"\nPOSIX-delete fallback attempted; failed with error {posixError} - {posixEx.Message.TrimEnd()}";
+			}
+
+			Win32Exception ex = new(errorCode);
+			throw new WrappedFileOrDirectoryException(ex, $"Unable to delete {cleanPath} (error {errorCode}) - {ex.Message.TrimEnd()}\n{diagnostic}{posixFailureNote}");
 		}
 
 		/// <summary>
@@ -906,6 +973,144 @@ namespace EpicGames.Core
 
 			errorCode = Marshal.GetLastWin32Error();
 			return errorCode is ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND;
+		}
+
+		/// <summary>
+		/// Build a diagnostic message for a failed delete: process lock info, plus attributes,
+		/// size, last-write, and reparse-point status. Used by both the POSIX-log success path
+		/// and the throw path so there is no duplication risk.
+		/// </summary>
+		/// <param name="fileName">Original path (may be \\?\-prefixed). Used for Win32 calls that support long paths.</param>
+		/// <param name="cleanPath">Path with \\?\ prefix stripped. Used for Restart Manager which rejects raw-path syntax.</param>
+		/// <param name="errorCode">DeleteFileW error code, gates lock-info lookup to AD/SV.</param>
+		[SupportedOSPlatform("windows")]
+		private static string BuildDeleteFailureDiagnostic(string fileName, string cleanPath, int errorCode)
+		{
+			StringBuilder sb = new();
+
+			// Lock info (only meaningful for AD/SV; other errors won't yield handles).
+			// Must use cleanPath - RmRegisterResources rejects \\?\-prefixed paths.
+			if (errorCode is ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION)
+			{
+				string? lockInfo = GetFileLockInfo(cleanPath);
+				if (lockInfo != null)
+				{
+					sb.Append(lockInfo);
+				}
+			}
+
+			// Attributes, size, last-write, reparse-point status. Best-effort.
+			// Use original (possibly prefixed) path so paths > MAX_PATH still resolve.
+			int attrs = GetFileAttributesW(fileName);
+			if (attrs != -1)
+			{
+				if (sb.Length > 0)
+				{
+					sb.Append('\n');
+				}
+				bool isReparsePoint = (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+				sb.Append($"Attributes: 0x{attrs:X}, ReparsePoint: {isReparsePoint}");
+
+				try
+				{
+					FileInfo info = new(fileName);
+					if (info.Exists)
+					{
+						sb.Append($", Size: {info.Length}, LastWrite: {info.LastWriteTimeUtc:O}");
+					}
+				}
+				catch
+				{
+					// Best-effort; missing file/attrs already implied by GetFileAttributesW returning -1.
+				}
+			}
+
+			return sb.ToString();
+		}
+
+		#endregion
+
+		#region Win32 NT File Disposition (POSIX-delete)
+#pragma warning disable IDE1006 // Naming Styles
+
+		[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+		static extern SafeFileHandle CreateFileW(string lpFileName, uint dwDesiredAccess,
+			uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition,
+			uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+		[DllImport("ntdll.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+		static extern int NtSetInformationFile(SafeFileHandle FileHandle,
+			out IO_STATUS_BLOCK IoStatusBlock, ref FILE_DISPOSITION_INFORMATION_EX FileInformation,
+			uint Length, FILE_INFORMATION_CLASS FileInformationClass);
+
+		[DllImport("ntdll.dll", ExactSpelling = true)]
+		static extern int RtlNtStatusToDosError(int status);
+
+		const uint DELETE                       = 0x00010000;
+		const uint FILE_SHARE_READ              = 0x00000001;
+		const uint FILE_SHARE_WRITE             = 0x00000002;
+		const uint FILE_SHARE_DELETE            = 0x00000004;
+		const uint OPEN_EXISTING                = 3;
+		const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+
+		const uint FILE_DISPOSITION_FLAG_DELETE          = 0x0001;
+		const uint FILE_DISPOSITION_FLAG_POSIX_SEMANTICS = 0x0002;
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct IO_STATUS_BLOCK
+		{
+			public IntPtr Status;
+			public nuint Information;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct FILE_DISPOSITION_INFORMATION_EX
+		{
+			public uint Flags;
+		}
+
+		private enum FILE_INFORMATION_CLASS
+		{
+			FileDispositionInformationEx = 64
+		}
+#pragma warning restore IDE1006
+
+		/// <summary>
+		/// POSIX-unlink a file: frees the directory entry even if other handles remain open.
+		/// </summary>
+		/// <returns>True if the file was POSIX-unlinked; false otherwise (errorCode set to the failure)</returns>
+		[SupportedOSPlatform("windows")]
+		internal static bool TryPosixDeleteFileWin32(string fileName, out int errorCode)
+		{
+			using SafeFileHandle h = CreateFileW(fileName, DELETE,
+				FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+				IntPtr.Zero, OPEN_EXISTING,
+				FILE_FLAG_OPEN_REPARSE_POINT,
+				IntPtr.Zero);
+
+			if (h.IsInvalid)
+			{
+				errorCode = Marshal.GetLastWin32Error();
+				return false;
+			}
+
+			FILE_DISPOSITION_INFORMATION_EX disp = new()
+			{
+				Flags = FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
+			};
+
+			int ntStatus = NtSetInformationFile(h, out _, ref disp,
+				(uint)Marshal.SizeOf<FILE_DISPOSITION_INFORMATION_EX>(),
+				FILE_INFORMATION_CLASS.FileDispositionInformationEx);
+
+			if (ntStatus != 0)
+			{
+				errorCode = RtlNtStatusToDosError(ntStatus);
+				return false;
+			}
+
+			errorCode = 0;
+			return true;
 		}
 
 		#endregion

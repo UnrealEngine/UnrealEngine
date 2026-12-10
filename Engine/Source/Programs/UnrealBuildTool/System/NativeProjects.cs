@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -7,6 +8,7 @@ using System.IO;
 using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -47,7 +49,7 @@ namespace UnrealBuildTool
 					if (CachedTargetNameToProjectFile == null)
 #pragma warning restore CA1508
 					{
-						using ITimelineEvent _ = Timeline.ScopeEvent("Find target files");
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan("Find target files");
 						Dictionary<string, FileReference> TargetNameToProjectFile = [];
 
 						IEnumerable<DirectoryReference> AllPotentialTargetDirectories = EnumerateProjectFiles(Logger)

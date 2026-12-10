@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -644,6 +645,7 @@ private:
 		void DestroyDecoder();
 		void DecodeOneFrame();
 		bool HandleOutputFrame();
+		void UpdateColorimetryAndHDRFromBitstream(const TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& InBSI);
 		void FlushForEndOrLooping();
 		void PerformFlush();
 
@@ -727,6 +729,7 @@ private:
 
 		TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> DecoderInstance;
 		TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> DecoderBitstreamProcessor;
+		bool bDecoderSupportsDroppingOutput = false;
 
 		TMap<FString, FVariant> CurrentCodecSpecificData;
 		FElectraDecodersPlatformResources::IDecoderPlatformResource* DecoderPlatformResource = nullptr;

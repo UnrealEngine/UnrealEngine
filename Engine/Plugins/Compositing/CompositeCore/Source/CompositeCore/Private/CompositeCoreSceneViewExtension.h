@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -118,7 +119,6 @@ private:
 		UE::CompositeCore::FPassContext& PassContext,
 		const TArray<const FCompositeCorePassProxy*> InPasses,
 		const UE::CompositeCore::FScopedExternalTextureMap& InExternalTextures,
-		const int32 LastMergePassIndex,
 		const int32 RecursionLevel,
 		UE::CompositeCore::FPassTexture& Output
 	) const;
@@ -166,4 +166,3 @@ private:
 
 	friend struct UE::CompositeCore::FScopedExternalTextureMap;
 };
-

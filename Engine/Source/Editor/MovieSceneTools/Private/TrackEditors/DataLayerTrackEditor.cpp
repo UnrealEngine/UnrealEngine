@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TrackEditors/DataLayerTrackEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -47,6 +48,7 @@ struct FDataLayerSection
 	{
 		return InPainter.PaintSectionBackground();
 	}
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call GetSectionHeight(const FViewDensityInfo& ViewDensity) instead.")
 	virtual float GetSectionHeight() const override
 	{
 		return 30.f;
@@ -224,8 +226,8 @@ struct FDataLayerSection
 			for (const FAssetData& AssetData : AssetDragDropOp->GetAssets())
 			{
 				if (UDataLayerAsset* DataLayerAsset = Cast<UDataLayerAsset>(AssetData.GetAsset()))
-				{	
-					if (MovieSceneToolHelpers::IsValidAsset(FocusedSequence, AssetData))
+				{
+					if (MovieSceneToolHelpers::IsValidAsset(FocusedSequence, AssetData) && !Section->ShouldFilterDataLayerAsset(AssetData))
 					{
 						DataLayerAssets.AddUnique(DataLayerAsset);
 					}

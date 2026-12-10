@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,6 +30,7 @@ namespace UE::CurveEditor::KeySelection
 }
 
 struct FCurvePointHandle;
+struct FKeyPosition;
 
 /**
  * A set of key handles implemented as a sorted array for transparent passing to TArrayView<> APIs.
@@ -151,6 +153,25 @@ struct FCurveEditorSelection
 	UE_API const FKeyHandleSet* FindForCurve(FCurveModelID InCurveID) const;
 
 	/**
+	 * Retrieve the handle of the key that was most recently added to the selection. Returning the handle (rather than a
+	 * resolved position) keeps this flexible for callers that need the key's identity - use GetLastSelectedKeyPosition to
+	 * resolve its time and value.
+	 *
+	 * @return The last selected key's handle, or an unset optional if there is no last selected key, or it has since
+	 *         been deleted or deselected.
+	 */
+	UE_API TOptional<FKeyHandle> GetLastSelectedKey() const;
+
+	/**
+	 * Retrieve the time (InputValue) and value (OutputValue) of the last selected key (see GetLastSelectedKey).
+	 * The position is queried live, so it reflects the key's current location even if it has moved since being selected.
+	 *
+	 * @return The last selected key's position, or an unset optional if there is no last selected key, or it has since
+	 *         been deleted or deselected.
+	 */
+	UE_API TOptional<FKeyPosition> GetLastSelectedKeyPosition() const;
+
+	/**
 	 * Count the total number of selected keys by accumulating the number of selected keys for each curve
 	 */
 	UE_API int32 Count() const;
@@ -263,6 +284,9 @@ private:
 	/** A map of selected handles stored by curve ID */
 	TMap<FCurveModelID, FKeyHandleSet> CurveToSelectedKeys;
 
+	/** The key most recently added to the selection. Its position is looked up on demand so it stays current if the key moves. */
+	TOptional<FCurvePointHandle> LastSelectedKey;
+
 	/** Invoked when the selection changes. */
 	UE::CurveEditor::FSuppressibleEventBroadcaster OnSelectionChangedBroadcaster;
 
@@ -273,6 +297,9 @@ private:
 	
 	/** Adds the specified key handles from the selection without validating whether CurveId and Keys exists in the owning curve editor. */
 	void AddInternal(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys, bool bIncrementSerialNumber = true);
+
+	/** Records the key that was most recently added to the selection so GetLastSelectedKey can report it. */
+	void UpdateLastSelectedKey(const FCurvePointHandle& InHandle);
 
 	/** Shared logic after some changes have been made. */
 	void PostChangesMade();

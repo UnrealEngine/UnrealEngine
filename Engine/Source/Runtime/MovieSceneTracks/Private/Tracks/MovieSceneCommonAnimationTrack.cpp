@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
 
@@ -56,6 +57,7 @@ bool UMovieSceneCommonAnimationTrack::SupportsMultipleRows() const
 
 void UMovieSceneCommonAnimationTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 
 }
@@ -135,7 +137,7 @@ void UMovieSceneCommonAnimationTrack::AddSectionWithAutoRow(UMovieSceneSection* 
 
 	// Base implementation: just add the section
 	// The section's row index should already be set, or will use default behavior
-	AddSection(*Section);
+	UMovieSceneTrack::AddSection(*Section);
 }
 
 int32 UMovieSceneCommonAnimationTrack::ComputeNextAvailableRowIndex() const
@@ -729,10 +731,7 @@ static FTransform GetTransformForBoneRelativeToIndex(UAnimSequence* AnimSequence
 	return WorldTransform;
 }
 
-using ERotationOrder = UE::MovieScene::ERotationOrder;
-using UE::MovieScene::QuatFromEuler;
-using UE::MovieScene::EulerFromQuat;
-using UE::MovieScene::FindBestRotationOrder;
+using UE::MovieScene::CombineRotationAxes;
 
 void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate InTickResolution,
 	const FName& BoneName, FTransform& SecondSectionRootDiff, FVector& TranslationDiff, FQuat& RotationDiff) //add options for z and for rotation.
@@ -774,21 +773,9 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			FTransform  FirstTransform = GetTransformForBoneRelativeToIndex(FirstAnimSequence, SkelMeshComp, BoneName, ParentIndex, FirstSectionTime);
 			double SecondSectionTime = CurrentSection->MapTimeToAnimation(CurrentFrame, InTickResolution);
 			FTransform  SecondTransform = GetTransformForBoneRelativeToIndex(SecondAnimSequence, SkelMeshComp, BoneName, ParentIndex,SecondSectionTime);
-			//Need to match the translations and rotations here 
-			//First need to get the correct rotation order based upon what's matching, otherwise if not all are matched 
-			//and one rotation is set last we will get errors.
-			ERotationOrder RotationOrder = FindBestRotationOrder(CurrentSection->bMatchRotationRoll, CurrentSection->bMatchRotationPitch, CurrentSection->bMatchRotationYaw);
-
+			//Need to match the translations and rotations here
 			FVector FirstTransformTranslation = FirstTransform.GetTranslation();
 			FVector SecondTransformTranslation = SecondTransform.GetTranslation();
-			FQuat FirstTransformQuat = FirstTransform.GetRotation();
-			FQuat SecondTransformQuat = SecondTransform.GetRotation();
-
-			FirstTransformQuat.EnforceShortestArcWith(SecondTransformQuat);
-
-			FRotator FirstTransformRotation(FRotator::MakeFromEuler(EulerFromQuat(FirstTransformQuat, RotationOrder)));
-			FRotator SecondTransformRotation(FRotator::MakeFromEuler(EulerFromQuat(SecondTransformQuat, RotationOrder)));
-			SecondTransformRotation.SetClosestToMe(FirstTransformRotation);
 
 			if (!CurrentSection->bMatchTranslation)
 			{
@@ -802,20 +789,8 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			}
 			FirstTransform.SetTranslation(FirstTransformTranslation);
 
-			if (!CurrentSection->bMatchRotationYaw)
-			{
-				FirstTransformRotation.Yaw = SecondTransformRotation.Yaw;
-			}
-			if (!CurrentSection->bMatchRotationPitch)
-			{
-				FirstTransformRotation.Pitch = SecondTransformRotation.Pitch;
-			}
-			if (!CurrentSection->bMatchRotationRoll)
-			{
-				FirstTransformRotation.Roll = SecondTransformRotation.Roll;
-			}
-			FirstTransformQuat = QuatFromEuler(FirstTransformRotation.Euler(), RotationOrder);
-			FirstTransform.SetRotation(FirstTransformQuat);
+			FirstTransform.SetRotation(CombineRotationAxes(FirstTransform.GetRotation(), SecondTransform.GetRotation(),
+				CurrentSection->bMatchRotationRoll, CurrentSection->bMatchRotationPitch, CurrentSection->bMatchRotationYaw));
 
 			// Below is the match but we need to use GetRelativeTransformReverse since Inverse doesn't work as expected.
 			//	* GetRelativeTransformReverse returns this(-1)* Other, and parameter is Other.
@@ -841,21 +816,9 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			float SecondSectionTime = static_cast<float>(SecondSection->MapTimeToAnimation(CurrentFrame, InTickResolution));
 			FTransform  SecondTransform = GetTransformForBoneRelativeToIndex(SecondAnimSequence, SkelMeshComp, BoneName,ParentIndex, SecondSectionTime);
 
-			//Need to match the translations and rotations here 
-			//First need to get the correct rotation order based upon what's matching, otherwise if not all are matched 
-			//and one rotation is set last we will get errors.
-			ERotationOrder RotationOrder = FindBestRotationOrder(CurrentSection->bMatchRotationRoll, CurrentSection->bMatchRotationPitch, CurrentSection->bMatchRotationYaw);
-
+			//Need to match the translations and rotations here
 			FVector FirstTransformTranslation = FirstTransform.GetTranslation();
 			FVector SecondTransformTranslation = SecondTransform.GetTranslation();
-			FQuat FirstTransformQuat = FirstTransform.GetRotation();
-			FQuat SecondTransformQuat = SecondTransform.GetRotation();
-
-			SecondTransformQuat.EnforceShortestArcWith(FirstTransformQuat);
-
-			FRotator FirstTransformRotation(FRotator::MakeFromEuler(EulerFromQuat(FirstTransformQuat, RotationOrder)));
-			FRotator SecondTransformRotation(FRotator::MakeFromEuler(EulerFromQuat(SecondTransformQuat, RotationOrder)));
-			FirstTransformRotation.SetClosestToMe(SecondTransformRotation);
 
 			if (!CurrentSection->bMatchTranslation)
 			{
@@ -869,20 +832,8 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			}
 			SecondTransform.SetTranslation(SecondTransformTranslation);
 
-			if (!CurrentSection->bMatchRotationYaw)
-			{
-				SecondTransformRotation.Yaw = FirstTransformRotation.Yaw;
-			}
-			if (!CurrentSection->bMatchRotationPitch)
-			{
-				SecondTransformRotation.Pitch = FirstTransformRotation.Pitch;
-			}
-			if (!CurrentSection->bMatchRotationRoll)
-			{
-				SecondTransformRotation.Roll = FirstTransformRotation.Roll;
-			}
-			SecondTransformQuat = QuatFromEuler(SecondTransformRotation.Euler(), RotationOrder);
-			SecondTransform.SetRotation(SecondTransformQuat);
+			SecondTransform.SetRotation(CombineRotationAxes(SecondTransform.GetRotation(), FirstTransform.GetRotation(),
+				CurrentSection->bMatchRotationRoll, CurrentSection->bMatchRotationPitch, CurrentSection->bMatchRotationYaw));
 
 			//GetRelativeTransformReverse returns this(-1)* Other, and parameter is Other.
 			SecondSectionRootDiff = FirstTransform.GetRelativeTransformReverse(SecondTransform);

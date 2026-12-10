@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Misc/AutomationTest.h"
 #include "CoreMinimal.h"
@@ -43,6 +44,12 @@ void FAutomationRHITest::Define()
 		{
 			bool bResult = RunOnRenderThreadSynchronous(FRHIBufferTests::Test_RHIClearUAVFloat_StructuredBuffer);
 			TestEqual("Clear Float StructuredBuffer failed", bResult, 1);
+		});
+
+		It("RHI Copy And Clear Narrow Typed Buffer", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIBufferTests::Test_RHICopyAndClear_NarrowTypedBuffer);
+			TestEqual("Copy And Clear Narrow Typed Buffer failed", bResult, 1);
 		});
 
 		It("RHI Clear Texture2D", [this]()

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -210,6 +211,9 @@ namespace EpicGames.Horde.Jobs
 		/// <inheritdoc/>
 		public CommitTag? CommitTag { get; set; }
 
+		/// <inheritdoc/>
+		public bool Default { get; set; }
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -227,6 +231,7 @@ namespace EpicGames.Horde.Jobs
 			Target = other.Target;
 			Outcomes = other.Outcomes?.ToList();
 			CommitTag = other.CommitTag;
+			Default = other.Default;
 		}
 	}
 

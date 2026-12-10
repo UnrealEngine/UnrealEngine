@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 AudioStreaming.cpp: Implementation of audio streaming classes.
@@ -173,6 +174,16 @@ FAutoConsoleVariableRef CVarEnableExhaustiveCacheSearches(
 	TEXT("Enables an exhaustive search of the cache in FindElementForKey.\n")
 	TEXT("0: Rely on chunk offset. 1: Search using linear search"),
 	ECVF_Default);
+
+#if WITH_EDITORONLY_DATA
+static bool bDeterministicRunChunkLoadsOnWaitingThreadCVar = true;
+FAutoConsoleVariableRef CVarDeterministicRunChunkLoadsOnWaitingThread(
+	TEXT("au.Deterministic.RunChunkLoadsOnWaitingThread"),
+	bDeterministicRunChunkLoadsOnWaitingThreadCVar,
+	TEXT("When true, a chunk load that a Deterministic device waits for (see au.Deterministic.BlockForChunkLoads) runs its DDC read on the waiting thread if no worker has started it yet, so the wait doesn't depend on a free GThreadPool worker.\n")
+	TEXT("When false, the read stays queued on GThreadPool, as for other blocking requests. Editor only."),
+	ECVF_Default);
+#endif // WITH_EDITORONLY_DATA
 
 static FAutoConsoleCommand GFlushAudioCacheCommand(
 	TEXT("au.streamcaching.FlushAudioCache"),
@@ -349,7 +360,10 @@ void FAudioChunkCache::FCacheElement::WaitForAsyncLoadCompletion(bool bCancel)
 			DDCTask->Cancel();
 		}
 
-		DDCTask->EnsureCompletion(false);
+		// A scoped wait holds CacheMutationCriticalSection. If the read is still queued and every GThreadPool
+		// worker is blocked on that lock, no worker would ever start it.
+		const bool bRunOnThisThreadIfNotStarted = bDeterministicRunChunkLoadsOnWaitingThreadCVar && Audio::FScopedBlockForChunkLoads::IsBlockingOnThisThread();
+		DDCTask->EnsureCompletion(bRunOnThisThreadIfNotStarted);
 	}
 #endif
 
@@ -361,12 +375,14 @@ void FAudioChunkCache::FCacheElement::WaitForAsyncLoadCompletion(bool bCancel)
 		}
 		else
 		{
+			// Deliberately one bounded wait rather than a retry loop: this runs with CacheMutationCriticalSection
+			// held (see GetChunk), so waiting longer stalls every other cache operation, audio-thread callers
+			// included. If the read has not finished by then it is cancelled below and the caller is handed an
+			// unloaded chunk, so make that visible.
 			static constexpr uint32 WaitTimeMs = 1000;
-			for (int32 Attempt = 0; Attempt < 10 && Read.WaitFor(WaitTimeMs); Attempt++)
-			{
-				UE_CLOGF(Attempt % 5 == 0, LogAudioStreamCaching, Warning,
-					"Still Waiting for Sound: %ls:%i",*Key.SoundWaveName.ToString(), Key.ChunkIndex);
-			}
+			const bool bCompleted = Read.WaitFor(WaitTimeMs);
+			UE_CLOGF(!bCompleted, LogAudioStreamCaching, Warning,
+				"Gave up waiting for chunk after %ums, cancelling the read: %ls:%i", WaitTimeMs, *Key.SoundWaveName.ToString(), Key.ChunkIndex);
 		}
 		Read = {};
 	}
@@ -574,10 +590,31 @@ void FCachedAudioStreamingManager::HandleStarvation(const TSharedRef<const FSoun
 	}
 }
 
+namespace Audio
+{
+	static thread_local bool bBlockForChunkLoadsOnThisThread = false;
+
+	FScopedBlockForChunkLoads::FScopedBlockForChunkLoads(bool bInBlockForChunkLoads)
+		: bWasBlocking(bBlockForChunkLoadsOnThisThread)
+	{
+		bBlockForChunkLoadsOnThisThread = bWasBlocking || bInBlockForChunkLoads;
+	}
+
+	FScopedBlockForChunkLoads::~FScopedBlockForChunkLoads()
+	{
+		bBlockForChunkLoadsOnThisThread = bWasBlocking;
+	}
+
+	bool FScopedBlockForChunkLoads::IsBlockingOnThisThread()
+	{
+		return bBlockForChunkLoadsOnThisThread;
+	}
+}
+
 FAudioChunkHandle FCachedAudioStreamingManager::GetLoadedChunk(const TSharedRef<const FSoundWaveData>& SoundWaveData, uint32 ChunkIndex, bool bBlockForLoad, bool bForImmediatePlayback) const
 {
 	LLM_SCOPE(ELLMTag::AudioStreamCache);
-	bBlockForLoad |= (ForceBlockForLoadCVar != 0);
+	bBlockForLoad |= (ForceBlockForLoadCVar != 0) || Audio::FScopedBlockForChunkLoads::IsBlockingOnThisThread();
 
 	// If this sound wave is managed by a cache, use that to get the chunk:
 	FAudioChunkCache* Cache = GetCacheForWave(SoundWaveData);
@@ -980,6 +1017,8 @@ TArrayView<uint8> FAudioChunkCache::GetChunk(const FChunkKey& InKey, const TShar
 // accessed via the DDC, and the underlying FByteBulk we access below has been 
 // cleared out
 #if WITH_EDITORONLY_DATA
+		// Only a scoped request waits for the async DDC load below; other blocking callers keep getting a miss here.
+		const bool bWaitForAsyncLoad = bBlockForLoadCompletion && Audio::FScopedBlockForChunkLoads::IsBlockingOnThisThread();
 		bBlockForLoadCompletion = false;
 #endif // #if !WITH_EDITORONLY_DATA
 
@@ -1044,6 +1083,19 @@ TArrayView<uint8> FAudioChunkCache::GetChunk(const FChunkKey& InKey, const TShar
 		else
 		{
 			KickOffAsyncLoad(FoundElement, InKey, [](EAudioChunkLoadResult InResult) {}, ENamedThreads::AnyThread, bNeededForPlayback);
+
+#if WITH_EDITORONLY_DATA
+			if (bWaitForAsyncLoad)
+			{
+				FoundElement->WaitForAsyncLoadCompletion(false);
+				if (FoundElement->bIsLoaded)
+				{
+					check(FoundElement->NumConsumers.GetValue() >= 0);
+					FoundElement->NumConsumers.Increment();
+					return TArrayView<uint8>(FoundElement->ChunkData, FoundElement->ChunkDataSize);
+				}
+			}
+#endif // WITH_EDITORONLY_DATA
 		}
 
 		if (bLogCacheMisses && !bBlockForLoadCompletion)

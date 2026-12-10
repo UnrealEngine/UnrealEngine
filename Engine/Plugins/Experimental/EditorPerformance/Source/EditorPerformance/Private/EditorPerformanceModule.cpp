@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EditorPerformanceModule.h"
 
@@ -189,9 +190,13 @@ void FEditorPerformanceModule::InitializeEditor()
 
 	if (Menu != nullptr)
 	{
-		// Add the Editor Perf ToolBar 
+		// Add the Editor Perf ToolBar
 		FToolMenuSection& EditorPerfSection = Menu->AddSection("EditorPerf", FText::GetEmpty(), FToolMenuInsert("Insights", EToolMenuInsertType::Before));
-		EditorPerfSection.AddEntry(FToolMenuEntry::InitWidget("EditorPerformanceStatusBar", CreateStatusBarWidget(), FText::GetEmpty(), true, false));
+		EditorPerfSection.AddDynamicEntry("EditorPerformanceStatusBar", FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InSection)
+			{
+				InSection.AddEntry(FToolMenuEntry::InitWidget("EditorPerformanceStatusBar", SNew(SEditorPerformanceStatusBarWidget), FText::GetEmpty(), true, false));
+			}));
 	}
 	
 	// Enable any experimental features

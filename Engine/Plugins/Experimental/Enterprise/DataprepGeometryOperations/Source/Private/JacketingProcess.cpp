@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "JacketingProcess.h"
 
@@ -668,10 +669,11 @@ void FJacketingProcess::ApplyJacketingOnMeshActors(const TArray<AActor*>& Actors
 		FMeshDescription NewMeshDescription = *MeshDescription;
 
 		TArray<FPolygonID> PolygonToRemove;
+		TArray<FVertexID> PolygonVertices;
 		for (const FPolygonID& PolygonID : NewMeshDescription.Polygons().GetElementIDs())
 		{
-			TArray<FVertexID> PolygonVertices;
-			NewMeshDescription.GetPolygonVertices(PolygonID, PolygonVertices);
+			PolygonVertices.Reset();
+			NewMeshDescription.GetPolygonTriangulationVertices(PolygonID, PolygonVertices);
 			bool bPolygonVisible = false;
 			for (FVertexID VertexID : PolygonVertices)
 			{

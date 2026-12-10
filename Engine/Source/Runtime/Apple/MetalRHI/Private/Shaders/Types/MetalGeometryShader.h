@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	MetalGeometryShader.h: Metal RHI Geometry Shader Class Definition.
@@ -21,7 +22,5 @@ class FMetalGeometryShader : public TMetalBaseShader<FRHIGeometryShader, SF_Geom
 public:
     FMetalGeometryShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc);
     FMetalGeometryShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
-
-    MTLFunctionPtr GetFunction();
 #endif
 };

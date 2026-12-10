@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuV/COIBakingTestCommandlet.h"
 #include "ScopedLogSection.h"
@@ -143,6 +144,9 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 			// Tick the engine
 			CommandletHelpers::TickEngine();
 
+			// Drain the rendering thread / RHI backlog each tick instead of letting it pile up until engine shutdown.
+			FlushPendingRenderingResources();
+
 			// Stop if exit was requested
 			if (IsEngineExitRequested())
 			{
@@ -174,10 +178,13 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		ScheduleInstanceUpdateForBaking(*TargetInstance, InstanceUpdateDelegate);
 		
 		// Now tick the engine so the instance gets updated while running in the commandlet context
-		while (bIsInstanceBeingUpdated) 
-		{ 
+		while (bIsInstanceBeingUpdated)
+		{
 			// Tick the engine
 			CommandletHelpers::TickEngine();
+
+			// Drain the rendering thread / RHI backlog each tick instead of letting it pile up until engine shutdown.
+			FlushPendingRenderingResources();
 
 			// Stop if exit was requested
 			if (IsEngineExitRequested())

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	CookOnTheFlyServer.cpp: handles polite cook requests via network ;)
@@ -21,6 +22,7 @@
 #include "Commandlets/AssetRegistryGenerator.h"
 #include "Containers/DirectoryTree.h"
 #include "Containers/RingBuffer.h"
+#include "Containers/StripedSet.h"
 #include "Cooker/CookActivePackage.h"
 #include "Cooker/AsyncIODelete.h"
 #include "Cooker/CookAssetRegistryAccessTracker.h"
@@ -154,6 +156,7 @@
 #include "String/ParseLines.h"
 #include "String/ParseTokens.h"
 #include "TargetDomain/TargetDomainUtils.h"
+#include "Templates/GuardValueAccessors.h"
 #include "Templates/UnrealTemplate.h"
 #include "TextureFormatManager.h"
 #include "ThumbnailExternalCache.h"
@@ -166,6 +169,7 @@
 #include "UObject/LinkerLoadImportBehavior.h"
 #include "UObject/MetaData.h"
 #include "UObject/ObjectSaveContext.h"
+#include "Tasks/TickingPipe.h"
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/SavePackage.h"
@@ -248,8 +252,6 @@ static FAutoConsoleVariableRef CVarCookTimeCVarControl(
 ///////////////////////////////////////////////////////////////
 UCookOnTheFlyServer* UCookOnTheFlyServer::ActiveCOTFS = nullptr;
 
-static FName ScriptPackageNameEngine(TEXT("/Script/Engine"));
-
 namespace UE::Cook
 {
 
@@ -259,6 +261,12 @@ static FAutoConsoleVariableRef CookAllByDefaultCVar(
 	TEXT("Cook.CookAllByDefault"),
 	bCookAllByDefault,
 	TEXT("When FilesInPath is empty. Cook all packages by default."));
+
+static bool bAllowMultithreadedSave = false;
+static FAutoConsoleVariableRef AllowMultithreadedSaveCVar(
+	TEXT("Cook.AllowMultithreadedSave"),
+	bAllowMultithreadedSave,
+	TEXT("When enabled, some part of the save will be multithreaded."));
 
 }
 
@@ -508,7 +516,6 @@ UCookOnTheFlyServer::UCookOnTheFlyServer(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer),
 	CurrentCookMode(ECookMode::CookOnTheFly),
 	CookFlags(ECookInitializationFlags::None),
-	bIsSavingPackage(false),
 	AssetRegistry(nullptr)
 {
 }
@@ -524,9 +531,6 @@ UCookOnTheFlyServer::~UCookOnTheFlyServer()
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 	GetTargetPlatformManager()->GetOnTargetPlatformsInvalidatedDelegate().RemoveAll(this);
-#if WITH_ADDITIONAL_CRASH_CONTEXTS
-	FGenericCrashContext::OnAdditionalCrashContextDelegate().RemoveAll(this);
-#endif
 
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
@@ -3196,7 +3200,7 @@ void UCookOnTheFlyServer::PumpLoads(UE::Cook::FTickStackData& StackData, uint32 
 						LexToString(Preloader->GetState()), Preloader->GetCountFromRequestedLoads());
 				}
 				UPackage* UnusedPackage;
-				LoadPackageForCooking(PackageData, UnusedPackage);
+				LoadPackageForCooking(PackageData, UnusedPackage, Preloader->GetPreloadReferencer());
 				Preloader->PumpLoadsMarkLoadAttemptComplete();
 			}
 
@@ -3255,13 +3259,13 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 
 	UPackage* LoadedPackage = nullptr;
 	OutNumPushed = 0;
-	TRefCountPtr<FPackagePreloader> Preloader = PackageData.CreatePackagePreloader();
+	TRefCountPtr<FPackagePreloader> Preloader = PackageData.CreatePackagePreloader(nullptr /* InPreloadReferencer */);
 	check(Preloader->GetState() == EPreloaderState::ReadyForLoad);
 
 	FName PackageFileName(PackageData.GetFileName());
 	if (!PackageData.IsGenerated())
 	{
-		bool bLoadFullySuccessful = LoadPackageForCooking(PackageData, LoadedPackage);
+		bool bLoadFullySuccessful = LoadPackageForCooking(PackageData, LoadedPackage, Preloader->GetPreloadReferencer());
 		// Mark the load attempt complete before we do any state transition of the PackageData.
 		Preloader->PumpLoadsMarkLoadAttemptComplete();
 		if (!bLoadFullySuccessful)
@@ -3409,6 +3413,11 @@ void UCookOnTheFlyServer::RejectPackageToLoad(UE::Cook::FPackageData& PackageDat
 
 EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPackageData& PackageData, UPackage* Package)
 {
+	// The cooker is tied to UEditorEngine — MAP CHECK below relies on GEditor.
+	// Programs that build with bCompileAgainstEditor=true but don't instantiate
+	// UEditorEngine (e.g. UnrealConsole) must not drive the cooker.
+	checkf(GEditor, TEXT("UCookOnTheFlyServer::ValidateSourcePackage requires GEditor (cooker requires a live UEditorEngine)."));
+
 	UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(ValidateSourcePackage, DetailedCookStats::ValidationTimeSec);
 
 	// Don't validate packages if validation is disabled
@@ -4015,7 +4024,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PreSaveGeneratorPackage(UE::Cook::FPa
 			FName()
 #endif
 		);
-		TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 		ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
 		PopulateData.OwnerPackage = Package;
@@ -4187,7 +4196,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::TryPreSaveGeneratedPackage(UE::Cook::
 			FName()
 #endif
 		);
-		TGuardValue<bool> ScopedIsCookerLoadingPackage(GIsCookerLoadingPackage, true);
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 
 		ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
 		PopulateData.OwnerPackage = OwnerPackage;
@@ -4737,7 +4746,7 @@ void UCookOnTheFlyServer::TickCancels()
 }
 
 bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageData, UPackage*& OutPackage,
-	UE::Cook::FPackageData* ReportingPackageData)
+	UE::Cook::FPackageData* PreloadReferencer)
 {
 	UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(LoadPackageForCooking, DetailedCookStats::TickCookOnTheSideLoadPackagesTimeSec);
 	UE::Cook::FScopedCookActivePackage ScopedActivePackage(PackageData.GetPackageName(), NAME_None);
@@ -4746,9 +4755,8 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	OutPackage = FindObject<UPackage>(nullptr, *PackageName);
 
 	FString FileName(PackageData.GetFileName().ToString());
-	FString ReportingFileName(ReportingPackageData ? ReportingPackageData->GetFileName().ToString() : FileName);
 #if DEBUG_COOKONTHEFLY
-	UE_LOGF(LogCook, Display, "Processing request %ls", *ReportingFileName);
+	UE_LOGF(LogCook, Display, "Processing request %ls", *FileName);
 #endif
 	TOptional<TInheritedGuardValueAccessors<GetOutputCookingWarnings, SetOutputCookingWarnings>> OutputCookingWarningsGuard;
 	if (!PackageData.HasBeenLoadedForCooking())
@@ -4762,17 +4770,19 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	if (!IsValid(OutPackage) || !OutPackage->IsFullyLoaded())
 	{
 		bool bWasPartiallyLoaded = OutPackage != nullptr;
-		GIsCookerLoadingPackage = true;
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
 		UPackage* LoadedPackage;
 		{
 			LLM_SCOPE(ELLMTag::Untagged); // Reset the scope so that untagged memory in the package shows up as Untagged rather than Cooker
 #if ENABLE_COOK_STATS
 			++DetailedCookStats::NumRequestedLoads;
 #endif
-			// Declare the package as being referenced by the ScriptPackageNameEngine; we look for this in
-			// ProcessUnsolicitedPackages so we can avoid adding an error for the package being loaded without a
-			// referencer.
-			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ScriptPackageNameEngine, PackageAccessTrackingOps::NAME_Load);
+			// If we're loading for a PreloadReferencer, declare that referencer to the PackageTracker. Otherwise, we
+			// are loading the package per se to save it, so declare the package as being referenced by the
+			// NAME_EnginePackage; we look for this in ProcessUnsolicitedPackages so we can avoid adding an error
+			// for the package being loaded without a referencer.
+			FName ReferencerName = PreloadReferencer ? PreloadReferencer->GetPackageName() : NAME_EnginePackage;
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ReferencerName, PackageAccessTrackingOps::NAME_Load);
 			LoadedPackage = LoadPackage(nullptr, *FileName, LOAD_None);
 		}
 		if (IsValid(LoadedPackage) && LoadedPackage->IsFullyLoaded())
@@ -4792,13 +4802,11 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 		}
 
 		++this->StatLoadedPackageCount;
-
-		GIsCookerLoadingPackage = false;
 	}
 #if DEBUG_COOKONTHEFLY
 	else
 	{
-		UE_LOGF(LogCook, Display, "Package already loaded %ls avoiding reload", *ReportingFileName);
+		UE_LOGF(LogCook, Display, "Package already loaded %ls avoiding reload", *FileName);
 	}
 #endif
 
@@ -4806,7 +4814,7 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	{
 		if ((!IsCookOnTheFlyMode()) || (!IsCookingInEditor()))
 		{
-			LogCookerMessage(FString::Printf(TEXT("Error loading %s!"), *ReportingFileName), EMessageSeverity::Error);
+			LogCookerMessage(FString::Printf(TEXT("Error loading %s!"), *FileName), EMessageSeverity::Error);
 		}
 	}
 	return bSuccess;
@@ -4855,7 +4863,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		}
 		check(PackageStreamEvent.EventType == EPackageStreamEvent::PackageLoad);
 
-		if (Instigator.Referencer == ScriptPackageNameEngine)
+		if (Instigator.Referencer == NAME_EnginePackage)
 		{
 			// A load by the cooker, expected, no need to queue it as discovered.
 			continue;
@@ -5025,23 +5033,125 @@ void UCookOnTheFlyServer::PumpSaves(UE::Cook::FTickStackData& StackData, uint32 
 	}
 }
 
+// Some objects might be created during multithreaded save and we need to
+// remove the async flag when we're done otherwise they would leak for the duration
+// of the whole cook. By using this method, we make sure that we're robust against
+// any new regression that would be causing a leak otherwise.
+// We might want to report these as warnings/errors in the future so they get fixed.
+struct FSaveAsyncFlagRemoverScope : public FUObjectArray::FUObjectCreateListener
+{
+	TStripedSet<8, const UObjectBase*> NewObjects;
+
+	FSaveAsyncFlagRemoverScope()
+	{
+		GUObjectArray.AddUObjectCreateListener(this);
+	}
+	
+	~FSaveAsyncFlagRemoverScope()
+	{
+		GUObjectArray.RemoveUObjectCreateListener(this);
+
+		NewObjects.ForEach([](const UObjectBase* ObjectBase)
+		{
+			UObject* Object = const_cast<UObject*>(static_cast<const UObject*>(ObjectBase));
+			if (Object->HasAnyInternalFlags(EInternalObjectFlags::Async))
+			{
+				UE_LOGF(LogCook, Log, "Removing async flag after saving on %ls", *Object->GetFullName());
+				Object->ClearInternalFlags(EInternalObjectFlags::Async);
+			}
+		});
+	}
+
+	virtual void NotifyUObjectCreated(const class UObjectBase* Object, int32 Index) override
+	{
+		if (UE::IsSavingPackage())
+		{
+			NewObjects.Add(Object);
+		}
+	}
+
+	virtual void OnUObjectArrayShutdown() override {};
+};
+
 void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength,
 	int32& OutNumPushed, bool& bOutBusy, int32& OutNumAsyncWorkRetired)
 {
 	using namespace UE::Cook;
+	
+	FSaveAsyncFlagRemoverScope SaveAsyncFlagRemoverScope;
+	TArray<UE::Tasks::TTask<TSharedPtr<FSaveCookedPackageContext>>> SaveTasks;
+
 	OutNumPushed = 0;
 	OutNumAsyncWorkRetired = 0;
 	bOutBusy = false;
+	
+	// save as many packages as we can during our time slice
+	FPackageDataQueue& SaveQueue = PackageDatas->GetSaveQueue();
+
+	auto FinishPackage =
+		[this, &SaveQueue, &OutNumPushed](FSaveCookedPackageContext& Context)
+		{
+			FPackageData& PackageData = Context.PackageData;
+
+			if (Context.bHasTimeOut)
+			{
+				// Timeouts can occur because of new objects created during the save, so we need to update our object cache,
+				// so we call ReleaseCookedPlatformData and ClearObjectCache to clear it and recache on next attempt.
+				check(PackageData.GetState() == EPackageState::SaveActive);
+				// TODO: ReleaseCookedPlatformData is not valid for resetting the objectcache for a generator or generated
+				// package; we need to add a function to handle it on the GenerationHelper
+				check(!PackageData.GetGenerationHelper() && !PackageData.GetParentGenerationHelper());
+				ReleaseCookedPlatformData(PackageData, EStateChangeReason::RecreateObjectCache, EPackageState::SaveActive);
+				PackageData.ClearObjectCache();
+				if (PackageData.GetUrgency() > EUrgency::Normal)
+				{
+					SaveQueue.AddFront(&PackageData);
+				}
+				else
+				{
+					SaveQueue.Add(&PackageData);
+				}
+				return;
+			}
+
+			ReleaseCookedPlatformData(PackageData,
+				!Context.bHasRetryErrorCode ? EStateChangeReason::Completed : EStateChangeReason::DoneForNow,
+				EPackageState::Idle);
+			PromoteToSaveComplete(PackageData, ESendFlags::QueueAdd);
+
+			// The package was retired out of the save queue. Timed-out packages return early above and are
+			// re-queued instead, so they must not count as forward progress for save-busy detection.
+			++OutNumPushed;
+
+			// Plot a graph point in LLM as each package finishes its save, so per-package memory costs
+			// (e.g. the spike from saving a world) are visible rather than being averaged into a single
+			// per-Pump sample.
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+			FLowLevelMemTracker::Get().UpdateStatsPerFrame();
+#endif
+		};
 
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(SavingPackages);
 	check(IsInGameThread());
 	ON_SCOPE_EXIT
 	{
+		// Drain the engine-wide async-save pipe until every launched save task is done.
+		UE::Tasks::FTickingPipe& AsyncSavePipe = UPackage::GetAsyncSavePipe();
+		for (auto& Task : SaveTasks)
+		{
+			while (!Task.IsCompleted())
+			{
+				if (AsyncSavePipe.PumpUntilIdle() == 0)
+				{
+					FPlatformProcess::SleepNoStats(0.0f);
+				}
+			}
+			FinishPackage(*Task.GetResult());
+		}
+
 		PumpHasExceededMaxMemory(StackData.ResultFlags);
 	};
 
-	// save as many packages as we can during our time slice
-	FPackageDataQueue& SaveQueue = PackageDatas->GetSaveQueue();
 	const uint32 OriginalPackagesToSaveCount = SaveQueue.Num();
 	uint32 HandledCount = 0;
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> PlatformsForPackage;
@@ -5267,37 +5377,18 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 			}
 		}
 
-		FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime);
-		SaveCookedPackage(Context);
-		if (Context.bHasTimeOut)
+		if (UE::Cook::bAllowMultithreadedSave)
 		{
-			// Timeouts can occur because of new objects created during the save, so we need to update our object cache,
-			// so we call ReleaseCookedPlatformData and ClearObjectCache to clear it and recache on next attempt.
-			check(PackageData.GetState() == EPackageState::SaveActive);
-			// TODO: ReleaseCookedPlatformData is not valid for resetting the objectcache for a generator or generated
-			// package; we need to add a function to handle it on the GenerationHelper
-			check(!PackageData.GetGenerationHelper() && !PackageData.GetParentGenerationHelper());
-			ReleaseCookedPlatformData(PackageData, EStateChangeReason::RecreateObjectCache, EPackageState::SaveActive);
-			PackageData.ClearObjectCache();
-			if (PackageData.GetUrgency() > EUrgency::Normal)
-			{
-				SaveQueue.AddFront(&PackageData);
-			}
-			else
-			{
-				SaveQueue.Add(&PackageData);
-			}
-			continue;
+			SaveTasks.Add(
+				SaveCookedPackageAsync(MakeShared<FSaveCookedPackageContext>(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime))
+				);
 		}
-
-		ReleaseCookedPlatformData(PackageData,
-			!Context.bHasRetryErrorCode ? EStateChangeReason::Completed : EStateChangeReason::DoneForNow,
-			EPackageState::Idle);
-		PromoteToSaveComplete(PackageData, ESendFlags::QueueAdd);
-		++OutNumPushed;
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-		FLowLevelMemTracker::Get().UpdateStatsPerFrame();
-#endif
+		else
+		{
+			FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime);
+			SaveCookedPackage(Context);
+			FinishPackage(Context);
+		}
 	}
 }
 
@@ -5495,18 +5586,19 @@ void UCookOnTheFlyServer::PostLoadPackageFixup(UE::Cook::FPackageData& PackageDa
 		return;
 	}
 
-	GIsCookerLoadingPackage = true;
-	if (World->GetStreamingLevels().Num())
 	{
-		UE_SCOPED_COOKTIMER(PostLoadPackageFixup_LoadSecondaryLevels);
-		TSet<FName> NeverCookPackageNames;
-		PackageTracker->NeverCookPackageList.GetValues(NeverCookPackageNames);
+		TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
+		if (World->GetStreamingLevels().Num())
+		{
+			UE_SCOPED_COOKTIMER(PostLoadPackageFixup_LoadSecondaryLevels);
+			TSet<FName> NeverCookPackageNames;
+			PackageTracker->NeverCookPackageList.GetValues(NeverCookPackageNames);
 
-		UE_LOGF(LogCook, Display, "Loading secondary levels for package '%ls'", *World->GetName());
+			UE_LOGF(LogCook, Display, "Loading secondary levels for package '%ls'", *World->GetName());
 
-		World->LoadSecondaryLevels(true, &NeverCookPackageNames);
+			World->LoadSecondaryLevels(true, &NeverCookPackageNames);
+		}
 	}
-	GIsCookerLoadingPackage = false;
 
 	TArray<FString> NewPackagesToCook;
 
@@ -5723,7 +5815,7 @@ void UCookOnTheFlyServer::MarkPackageDirtyForCooker(UPackage* Package, bool bAll
 		return;
 	}
 
-	if (bIsSavingPackage)
+	if (UE::IsSavingPackage())
 	{
 		return;
 	}
@@ -6380,6 +6472,7 @@ namespace UE::Cook::CVarControl
 
 		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
 		// hook up some global mappings
 		// @todo clear out existing mappings for each Invalidate?
 		for (const ITargetPlatform* Platform : BeginContext.TargetPlatforms)
@@ -6407,6 +6500,7 @@ namespace UE::Cook::CVarControl
 
 			UpdateShaderCookingCVars(TPM, CookTimeCVarControl, Platform, PlatformName);
 		}
+#endif
 	}
 }
 
@@ -6423,10 +6517,10 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	// and that value is high enough to get multithreaded async loading using all cores.
 	if (IsAsyncLoadingMultithreaded())
 	{
-		DesiredLoadQueueLength = 256;
+		DesiredLoadQueueLength = 128;
 		LoadBatchSize = DesiredLoadQueueLength;
-		RequestBatchSize = DesiredLoadQueueLength;
-		MaxPreloadAllocated = DesiredLoadQueueLength;
+		RequestBatchSize = DesiredLoadQueueLength * 2;
+		MaxPreloadAllocated = DesiredLoadQueueLength * 2;
 	}
 	else
 	{
@@ -8593,6 +8687,11 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 	const TArray<FString> &IniMapSections, ECookByTheBookOptions FilesToCookFlags, const TArrayView<const ITargetPlatform* const>& TargetPlatforms,
 	const TMap<FName, TArray<FName>>& GameDefaultObjects)
 {
+	// LoadMapListFromIni below is a UEditorEngine method — cooker requires a live
+	// UEditorEngine. Programs that build with bCompileAgainstEditor=true but don't
+	// instantiate UEditorEngine (e.g. UnrealConsole) must not drive the cooker.
+	checkf(GEditor, TEXT("UCookOnTheFlyServer::CollectFilesToCook requires GEditor (cooker requires a live UEditorEngine)."));
+
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(CollectFilesToCook);
 	using namespace UE::Cook;
 
@@ -10985,6 +11084,18 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 							// StartupPackages might be around just because of the editor;
 							// if they're not available on client, ignore them without error
 							bIsError = false;
+						}
+						else if (Instigator.Category == EInstigator::StartupSoftObjectPath)
+						{
+							// Soft object paths read from config at startup (editor import settings, for example Interchange
+							// pipeline stacks that name project pipeline assets) might also be around just because of the
+							// editor. The instigator only records the first reason the package was requested, so ignore it
+							// without error only when no other package refers to it.
+							TArray<FName> Referencers;
+							AssetRegistry->GetReferencers(ValidationContext.Package->GetFName(), Referencers,
+								UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
+							Referencers.Remove(ValidationContext.Package->GetFName());
+							bIsError = !Referencers.IsEmpty();
 						}
 
 						if (Object->IsA<UClass>())

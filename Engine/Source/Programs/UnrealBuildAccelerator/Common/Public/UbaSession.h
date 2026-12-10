@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -31,6 +32,7 @@ namespace uba
 	struct ProcessStartInfo;
 	struct ProcessStartInfoHolder;
 	struct ProcessStats;
+	struct SharedMemoryBuffer;
 	struct InitMessage;
 	struct InitResponse;
 	struct CreateFileMessage;
@@ -72,7 +74,7 @@ namespace uba
 		void CancelAllProcesses(); // Cancel all processes
 
 		void PrintSummary(Logger& logger); // Print summary stats of session
-		bool RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
+		bool RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize, bool registerToDir = true);
 		bool CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient, bool registerToDir = true);
 		bool DeleteVirtualFile(const tchar* filePath, bool registerToDir);
 
@@ -120,6 +122,7 @@ namespace uba
 		bool PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle);
 
 		bool PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles);
+		bool PopulateOverlayDirs(DirectoryTableOverlay& overlay, StringView overlayDirs);
 
 		void FlushDeadProcesses(bool reapZombies);
 
@@ -158,6 +161,7 @@ namespace uba
 		
 		struct MemoryMap { StringBuffer<128> name; u64 size = 0; };
 		struct FileMappingEntry;
+		void RegisterUsedFileMapping(ProcessImpl& process, StringKey fileNameKey, FileMappingEntry& entry, StringView fileName); // Caller holds entry.lock
 		bool GetOrCreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressedCas, u64 alignment, const tchar* hint, ProcessImpl* requestingProcess, bool canBeFreed);
 		bool GetOrCreateMemoryMapFromStorage(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, u64 alignment);
 		void ThreadGcFileMappings();
@@ -166,7 +170,7 @@ namespace uba
 		virtual Vector<tchar>& GetProcessEnvironmentVariables();
 		virtual void PrintSessionStats(Logger& logger);
 
-		bool RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
+		bool RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize, bool transient);
 		bool CreateVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const void* memory, u64 memorySize, bool transient);
 		bool RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, SharedMemoryHandle memoryHandle, u64 mappingSize, u64 mappingOffset, bool transient);
 
@@ -208,11 +212,16 @@ namespace uba
 		static constexpr CasKey CasKeyIsDirectory = { ~u64(0), ~u64(0), ~u32(0) };
 
 		void RemoveWrittenFile(ProcessImpl& process, const StringKey& fileKey);
-		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file);
+		struct WrittenFilePrework;
+		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file, WrittenFilePrework* prework);
 		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize, StringBufferBase* outWriteMode);
+		bool WriteMemoryToDisk(FileAccessor& destinationFile, const SharedMemoryBuffer& fileMem, u64 fileSize, StringBufferBase* outWriteMode);
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
 		bool CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint);
+		#if PLATFORM_WINDOWS
+		bool CopyPrivateAssemblies(BinaryAndDeps& out, const tchar* application, StringView applicationDir, UnorderedSet<TString>& handledImports, const tchar* hint);
+		#endif
 		bool CreateProcessJobObject();
 		void GetSessionInfo(StringBufferBase& out);
 
@@ -232,6 +241,8 @@ namespace uba
 
 		bool ExtractSymbolsFromObjectFile(ProcessImpl& process, const tchar* fileName, const tchar* backedName, u64 fileSize, SharedMemoryHandle memoryHandle, u32 attributes);
 		bool ExtractSymbolsForProcessTree(ProcessImpl& rootProcess);
+		bool ConvertRadObjFile(ProcessImpl& process, WrittenFile& file);
+		bool ConvertRadObjFilesForProcessTree(ProcessImpl& rootProcess);
 		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
 
 		#if PLATFORM_LINUX
@@ -273,7 +284,6 @@ namespace uba
 		bool m_storeIntermediateFilesCompressed;
 		bool m_readIntermediateFilesCompressed;
 		bool m_allowLocalDetour;
-		bool m_extractObjFilesSymbols;
 		bool m_allowLinkDependencyCrawler;
 		bool m_allowDiscardVirtualMemory;
 		bool m_dirTableSnapshotEnabled;
@@ -330,7 +340,7 @@ namespace uba
 		MemoryBlock m_nameToHashTableMem;
 
 		FixedSizeFileMappingAllocator m_processCommunicationAllocator;
-		std::string m_detoursLibrary[2][2]; // [nonlinux/linux][x64/arm64]
+		std::string m_detoursLibrary[u32(LastOperatingSystem) + 1][2]; // [OperatingSystem][x64/arm64]
 
 		#if PLATFORM_LINUX
 		TString m_stubBinary[2]; // [x64/arm64]
@@ -418,6 +428,7 @@ namespace uba
 
 		friend class ProcessImpl;
 		friend struct WrittenFile;
+		friend struct SessionTestAccess;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -432,7 +443,9 @@ namespace uba
 	{
 		FileAccess_Read = 1,
 		FileAccess_Write = 2,
-		FileAccess_ReadWrite = 3
+		FileAccess_ReadWrite = 3,
+		FileAccess_MemoryOutput = 4 // Process wants a file mapping to write this file into. Must be combined with FileAccess_Write (see AccessFlag_MemoryOutput)
+
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -492,6 +505,7 @@ namespace uba
 	struct CloseFileResponse
 	{
 		DirTableSize directoryTableSize;
+		DirTableOffset dirTableOffset;
 	};
 
 	struct DeleteFileMessage
@@ -677,8 +691,6 @@ namespace uba
 		u64 memoryWritten = 0;
 		u64 lastWriteTime = 0;
 		u32 attributes = 0;
-
-		u32 ownerId = 0; // Last process who write it
 
 		// TODO: Ugly placement of this pointer.
 		// Here to make sure FileMappingEntry is not garbage collecting before process exit callback is called

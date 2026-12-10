@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -62,26 +63,31 @@ public:
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Simulation Tick", ForceAsFunction))
 	UE_API void SimulationTick(const FSimulationTickParams& Params, UPARAM(ref) FMoverTickEndData& OutputState);
 	
-	/** Gets the MoverComponent that owns this movement mode */
+	/** Gets the MoverComponent in the outer chain of this movement mode */
 	UFUNCTION(BlueprintCallable, Category=Mover, meta=(DisplayName="Get Mover Component", ScriptName = GetMoverComponent))
 	UE_API UMoverComponent* K2_GetMoverComponent() const;
 
 	/**
-	 * Gets the outer mover component of the indicated type. Does not check on the type or the presence of the MoverComp outer. Safe to call on CDOs.
+	 * Gets the outer-chain mover component of the indicated type. Returns nullptr if none exists. Safe to call on CDOs.
 	 */
 	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<UMoverComponent, MoverT>)>
 	MoverT* GetMoverComponent() const
 	{
-		return Cast<MoverT>(GetOuter());
+		return GetTypedOuter<MoverT>();
 	}
 
 	/**
-	 * Gets the outer mover component of the indicated type, checked for validity.
+	 * Gets the outer-chain mover component of the indicated type, checked for validity.
 	 */
 	template<typename MoverT = UMoverComponent UE_REQUIRES(std::is_base_of_v<UMoverComponent, MoverT>)>
 	MoverT& GetMoverComponentChecked() const
 	{
-		return *CastChecked<MoverT>(GetOuter());
+		MoverT* MoverComponent = GetTypedOuter<MoverT>();
+		if (MoverComponent == nullptr)
+		{
+			LowLevelFatalError(TEXT("GetMoverComponentChecked() could not find a %s outer for %s."), *MoverT::StaticClass()->GetName(), *GetPathNameSafe(this));
+		}
+		return *MoverComponent;
 	}
 
 	/**

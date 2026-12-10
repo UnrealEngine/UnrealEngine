@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -10,7 +11,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 #nullable enable
@@ -214,12 +215,12 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="span">The scope to add properties to</param>
 		/// <param name="prefix">Prefix for metadata entries</param>
-		public virtual void GetTraceMetadata(ISpan span, string prefix)
+		public virtual void GetTraceMetadata(TelemetrySpan span, string prefix)
 		{
 			if (SourceLocation != null)
 			{
-				span.SetTag(prefix + "source.file", SourceLocation.File.FullName);
-				span.SetTag(prefix + "source.line", SourceLocation.LineNumber);
+				span.SetAttribute(prefix + "source.file", SourceLocation.File.FullName);
+				span.SetAttribute(prefix + "source.line", SourceLocation.LineNumber);
 			}
 		}
 

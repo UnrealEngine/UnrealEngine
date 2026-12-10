@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 // Modified version of Recast/Detour's source file
 
 //
@@ -264,25 +265,31 @@ bool rcCreateHeightfield(rcContext* /*ctx*/, rcHeightfield& hf, int width, int h
 		return false;
 	memset(hf.EdgeHits, 0, sizeof(rcEdgeHit) * (hf.height + 1));
 
-	hf.RowExt = (rcRowExt*)rcAlloc(sizeof(rcRowExt) * (hf.height + 2), RC_ALLOC_PERM); 
+	const int heightPlus2 = hf.height + 2; //@UE
+	const int widthPlus2 = hf.width + 2; //@UE
 
-	for (int i = 0; i < hf.height + 2; i++)
+	hf.RowExt = (rcRowExt*)rcAlloc(sizeof(rcRowExt) * heightPlus2, RC_ALLOC_PERM); //@UE
+	if (!hf.RowExt)		//@UE
+		return false;	//@UE
+
+	for (int i = 0; i < heightPlus2; i++) //@UE
 	{
-		hf.RowExt[i].MinCol = hf.width + 2;
+		hf.RowExt[i].MinCol = widthPlus2; //@UE
 		hf.RowExt[i].MaxCol = -2;
 	}
 
-	hf.tempspans = (rcTempSpan*)rcAlloc(sizeof(rcTempSpan)*(hf.width + 2) * (hf.height + 2), RC_ALLOC_PERM); 
+	hf.tempspans = (rcTempSpan*)rcAlloc(sizeof(rcTempSpan) * widthPlus2 * heightPlus2, RC_ALLOC_PERM); //@UE
 	if (!hf.tempspans)
 		return false;
 
-	for (int i = 0; i < hf.height + 2; i++)
+	for (int i = 0; i < heightPlus2; i++) //@UE
 	{
-		for (int j = 0; j < hf.width + 2; j++)
+		const int rowBase = i * widthPlus2; //@UE
+		for (int j = 0; j < widthPlus2; j++) //@UE
 		{
 			constexpr int RANGE = INT_MAX;
-			hf.tempspans[i * (hf.width + 2) + j].sminmax[0] = RANGE;
-			hf.tempspans[i * (hf.width + 2) + j].sminmax[1] = -RANGE;
+			hf.tempspans[rowBase + j].sminmax[0] = RANGE; //@UE
+			hf.tempspans[rowBase + j].sminmax[1] = -RANGE; //@UE
 		}
 	}
 

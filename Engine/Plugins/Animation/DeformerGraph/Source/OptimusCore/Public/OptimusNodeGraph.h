@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -174,6 +175,9 @@ public:
 		UOptimusFunctionNodeGraph* InFunctionGraph,
 		const FVector2D& InPosition
 	);
+
+	/** Adds a sub-graph reference node, with a new, empty sub-graph that has an entry and a return node. */
+	UE_API UOptimusNode* AddSubGraphReferenceNode(const FVector2D& InPosition);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
 	UE_API UOptimusNode* AddResourceNode(
@@ -530,6 +534,17 @@ protected:
 	
 private:
 	UE_API IOptimusPathResolver* GetPathResolver() const;
+
+	// A new node can be placed where it already is (e.g. at the origin), which SetGraphPositionDirect reports as false.
+	static bool SetNewNodeGraphPosition(UOptimusNode* InNode, const FVector2D& InPosition);
+
+	// Adds the entry and return nodes of a new sub-graph, within the current action scope.
+	static void AddTerminalNodes(
+		UOptimusActionStack* InActionStack,
+		const FString& InGraphPath,
+		const FVector2D& InEntryPosition,
+		const FVector2D& InReturnPosition
+		);
 	
 	UE_API UOptimusNode* AddNodeInternal(
 		const TSubclassOf<UOptimusNode> InNodeClass,

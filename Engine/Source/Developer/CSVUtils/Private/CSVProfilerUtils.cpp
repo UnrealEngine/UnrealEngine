@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CSVProfilerUtils.h"
 
@@ -24,12 +25,15 @@ namespace CsvUtils::Private
 static const FText IncorrectFormatText(
 	LOCTEXT("IncorrectFormat", "Incorrect file format - couldn't read expected magic."));
 static const FText UnsupportedVersionText(LOCTEXT("UnsupportedVersion", "File is of an unsupported version."));
+static const FText CorruptCaptureText(LOCTEXT("CorruptCapture", "Capture file is corrupt or truncated."));
 static const FText UnsupportedCompressionTypeText(
 	LOCTEXT("UnsupportedCompressionType", "File uses an unsupported compression type."));
 static const FText UncompressedFormatSupportText(
 	LOCTEXT("UncompressedFormatSupport", "Uncompressed format loading is not yet supported."));
 static const FText SampleDataNotFoundText(
 	LOCTEXT("SampleDataNotFound", "Unable to find sample with name {SampleName} to serialize."));
+static const FText DecompressionFailedText(
+	LOCTEXT("DecompressionFailed", "Failed to decompress sample value data for stat {SampleName}."));
 
 static constexpr FStringView SampleNameKey(TEXTVIEW("SampleName"));
 
@@ -39,6 +43,7 @@ enum class ECsvBinVersion : int32
 	PreRelease = 1,
 	InitialRelease,
 	CompressionSupportAndFlags,
+	EventTimestamps,
 
 	COUNT,
 	CURRENT = COUNT - 1
@@ -202,15 +207,29 @@ bool SerializeText(TConstArrayView<FString> Lines, FCsvProfilerCapture& OutCaptu
 	// Samples
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Private::SerializeText::Samples);
-		ParallelFor(NumSamples, [&](int32 Index)
+		ParallelFor(NumSamples, [Lines, EventsHeadingIndex, &SampleData, &EventStrings](int32 Index)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Private::SerializeText::Samples::Work);
-			// Split the metadata line into segments at commas
 			const TCHAR* LinePtr = *Lines[Index];
 			FString Token;
-			int32 ColumnIndex = 0;
-			while (FParse::Token(LinePtr, Token, false, TEXT(',')))
+			for (int32 ColumnIndex = 0; *LinePtr && ColumnIndex < SampleData.Num(); ++ColumnIndex)
 			{
+				// TODO: Add this handling optionally into FParse::Token
+				// Empty cells still occupy a column; leave their zero-initialized sample or event intact.
+				if (*LinePtr == TEXT(','))
+				{
+					++LinePtr;
+					continue;
+				}
+
+				const bool bQuoted = *LinePtr == TEXT('"');
+				FParse::Token(LinePtr, Token, false, TEXT(','));
+				// Unlike unquoted tokens, fully quoted tokens leave their delimiter unconsumed.
+				if (bQuoted && *LinePtr == TEXT(','))
+				{
+					++LinePtr;
+				}
+
 				if (LIKELY(ColumnIndex != EventsHeadingIndex))
 				{
 					LexFromString(SampleData[ColumnIndex][Index], Token);
@@ -219,8 +238,6 @@ bool SerializeText(TConstArrayView<FString> Lines, FCsvProfilerCapture& OutCaptu
 				{
 					EventStrings[Index] = MoveTemp(Token);
 				}
-
-				++ColumnIndex;
 			}
 		});
 	}
@@ -277,8 +294,16 @@ static uint64 Decode7bit(FArchive& Ar)
 	bool HasMoreBytes;
 	do
 	{
-		uint8 ByteValue;
+		uint8 ByteValue = 0;
 		Ar.Serialize(&ByteValue, 1);
+
+		// A read past the end leaves ByteValue unset and flags the archive. Stop here: the stale
+		// value can keep the continuation bit set, which would spin this loop forever.
+		if (Ar.IsError())
+		{
+			break;
+		}
+
 		HasMoreBytes = ByteValue & 0x80;
 		Value |= uint64(ByteValue & 0x7f) << (ByteIndex * 7);
 		++ByteIndex;
@@ -406,7 +431,10 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 
 	ECsvBinVersion Version;
 	Ar << Version;
-	if (Version < ECsvBinVersion::InitialRelease)
+
+	// Refuse versions outside the supported range. A newer-than-CURRENT layout would misparse
+	// here, misread its counts, and run the reader past EOF rather than fail.
+	if (Version < ECsvBinVersion::InitialRelease || Version > ECsvBinVersion::CURRENT)
 	{
 		if (OutErrors)
 		{
@@ -468,6 +496,18 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 	int32 EventCount, ValueCount, SampleCount;
 	Ar << EventCount << ValueCount << SampleCount;
 
+	// UE 5.9: the counts come from the file; refuse negative or impossible ones before sizing buffers
+	const int64 BytesLeft = Ar.TotalSize() >= 0 ? Ar.TotalSize() - Ar.Tell() : MAX_int64;
+	if (Ar.IsError() || EventCount < 0 || ValueCount < 0 || SampleCount < 0
+		|| int64(EventCount) > BytesLeft || int64(SampleCount) > BytesLeft || int64(ValueCount) * int64(sizeof(float)) > int64(MAX_int32))
+	{
+		if (OutErrors)
+		{
+			OutErrors->Add(FText::FromString(TEXT("The CSV capture is truncated or corrupt (invalid counts).")));
+		}
+		return false;
+	}
+
 	// Read sample names
 	TMap<FString, FCsvProfilerSample> Samples;
 	Samples.Reserve(SampleCount);
@@ -506,6 +546,17 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 			int32 CompressedBufferLength;
 			Ar << CompressedBufferLength;
 
+			// UE 5.9: the length comes from the file
+			if (Ar.IsError() || CompressedBufferLength < 0
+				|| (Ar.TotalSize() >= 0 && int64(CompressedBufferLength) > Ar.TotalSize() - Ar.Tell()))
+			{
+				if (OutErrors)
+				{
+					OutErrors->Add(FText::FromString(TEXT("The CSV capture is truncated or corrupt (invalid value block length).")));
+				}
+				return false;
+			}
+
 			TArray<uint8> CompressedBuffer;
 			CompressedBuffer.SetNumUninitialized(CompressedBufferLength);
 			Ar.Serialize(CompressedBuffer.GetData(), CompressedBufferLength);
@@ -527,6 +578,12 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 					/*               Flags = */ COMPRESS_NoFlags,
 					/*     CompressionData = */ WindowSizeRawDeflate))
 			{
+				// Without a reason here the caller can only report a bare "failed to read", which is
+				// indistinguishable from a missing file. Name the stat whose value block failed.
+				if (OutErrors)
+				{
+					OutErrors->Add(FText::FormatNamed(DecompressionFailedText, FString(SampleNameKey), FText::FromString(Sample.Name)));
+				}
 				return false;
 			}
 
@@ -534,19 +591,46 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 		}
 		else
 		{
-			unimplemented();
+			// Uncompressed value blocks are not a format the writer emits. Report it as a read error
+			// rather than assert, so callers passing arbitrary or hand-crafted paths fail cleanly.
+			if (OutErrors)
+			{
+				OutErrors->Add(UncompressedFormatSupportText);
+			}
+			return false;
 		}
 	}
 
 	// Read the event data
 	TArray<FCsvProfilerEvent> Events;
-	Events.Reserve(SampleCount);
+	Events.Reserve(EventCount); // UE 5.9: was SampleCount
 	for (int i = 0; i < EventCount; i++)
 	{
 		int32 Frame;
 		Ar << Frame;
 		FString Name = SerializeCsString<TCHAR>(Ar);
-		Events.Add({.Name = MoveTemp(Name), .Frame = Frame});
+
+		FCsvProfilerEvent Event{.Name = MoveTemp(Name), .Frame = Frame};
+		if (Version >= ECsvBinVersion::EventTimestamps)
+		{
+			double Timestamp = 0.0;
+			Ar << Timestamp;
+			Event.Timestamp = Timestamp;
+		}
+
+		Events.Add(MoveTemp(Event));
+	}
+
+	// Guard against a truncated read leaving the archive in an error state (e.g. a v4 event
+	// blob cut mid-timestamp). A partial read produces garbage values rather than a clean
+	// failure, so reject it here before moving results into the output.
+	if (Ar.IsError())
+	{
+		if (OutErrors)
+		{
+			OutErrors->Add(CorruptCaptureText);
+		}
+		return false;
 	}
 
 	// Success - move into the output capture container.
@@ -585,6 +669,46 @@ bool ReadFromCsvBin(FCsvProfilerCapture& OutCapture, const TCHAR* FilePath, TArr
 		return CsvUtils::Private::SerializeBin(*Archive, OutCapture, OutErrors);
 	}
 	return false;
+}
+
+ECsvFormat DetectCsvFormat(const FString& FilePath)
+{
+	// Sniff the binary magic first: a binary capture frequently carries a .csv extension, and handing it
+	// to the text reader asserts. The magic is a fixed 7-byte pattern at the start of the file: a 0x06
+	// byte (the length prefix the writer emits for the string) followed by the characters "CSVBIN".
+	if (TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*FilePath)); Reader.IsValid())
+	{
+		constexpr uint8 Magic[] = { 0x06, 'C', 'S', 'V', 'B', 'I', 'N' };
+		if (Reader->TotalSize() >= static_cast<int64>(sizeof(Magic)))
+		{
+			uint8 Header[UE_ARRAY_COUNT(Magic)] = {};
+			Reader->Serialize(Header, sizeof(Header));
+
+			if (Reader->IsError())
+			{
+				return ECsvFormat::Unknown;
+			}
+
+			if (FMemory::Memcmp(Header, Magic, sizeof(Magic)) == 0)
+			{
+				return ECsvFormat::CsvBin;
+			}
+		}
+	}
+
+	// No magic on a clean read (or the file is too short or could not be opened): fall back to the
+	// extension. A ".csv.bin" path ends in ".bin", not ".csv", so the two suffix checks are independent.
+	if (FilePath.EndsWith(TEXT(".csv.bin"), ESearchCase::IgnoreCase))
+	{
+		return ECsvFormat::CsvBin;
+	}
+
+	if (FilePath.EndsWith(TEXT(".csv"), ESearchCase::IgnoreCase))
+	{
+		return ECsvFormat::Csv;
+	}
+
+	return ECsvFormat::Unknown;
 }
 
 }

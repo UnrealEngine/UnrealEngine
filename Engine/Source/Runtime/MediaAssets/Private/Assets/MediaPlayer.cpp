@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MediaPlayer.h"
 #include "MediaAssetsPrivate.h"
@@ -11,7 +12,10 @@
 #include "IMediaPlayerFactory.h"
 #include "IMediaTicker.h"
 #include "IMediaTracks.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "LatentActions.h"
+#include "MediaClockBinding.h"
+#include "MediaPlayerPlaybackInfo.h"
 #include "MediaPlayerFacade.h"
 #include "MediaPlayerOptions.h"
 #include "MediaHelpers.h"
@@ -61,7 +65,6 @@ UMediaPlayer::UMediaPlayer(const FObjectInitializer& ObjectInitializer)
 	, ViewRotation(FRotator::ZeroRotator)
 	, PlayerGuid(IsTemplate() ? FGuid() : FGuid::NewGuid())
 	, PlayOnNext(false)
-	, RegisteredWithMediaModule(false)
 #if WITH_EDITORONLY_DATA
 	, AffectedByPIEHandling(true)
 	, WasPlayingInPIE(false)
@@ -154,11 +157,14 @@ void UMediaPlayer::CleanUpBeforeDestroy()
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
+		// The clock the facade is registered on may be a local one, so unregistering does
+		// not depend on the module still being around.
+		UnregisterWithMediaModule();
+
 		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>(MediaModuleName);
 
 		if (MediaModule != nullptr)
 		{
-			UnregisterWithMediaModule();
 			MediaModule->GetTicker().RemoveTickable(PlayerFacade.ToSharedRef());
 		}
 
@@ -233,6 +239,73 @@ FVariant UMediaPlayer::GetMediaInfo(FName InfoName) const
 {
 	return PlayerFacade->GetMediaInfo(InfoName);
 }
+
+
+FVariant UMediaPlayer::GetMediaInfoValue(FName InfoName) const
+{
+	if (InfoName.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("InfoName is None."));
+		return FVariant();
+	}
+
+	// The native player outlives Close(), so its name does not tell whether media is open.
+	if (GetUrl().IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Media player %s has no media open."), *GetPathName()));
+		return FVariant();
+	}
+
+	FVariant Value = GetMediaInfo(InfoName);
+	if (Value.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Media information '%s' is not available from %s (media player %s): the name is unknown, the player does not support it, or it is not known yet."),
+			*InfoName.ToString(), *GetPlayerName().ToString(), *GetPathName()));
+	}
+	return Value;
+}
+
+
+TArray<FName> UMediaPlayer::ListMediaInfoNames()
+{
+	return {
+		MediaInfoNameSourceNumMips.Resolve(),
+		MediaInfoNameSourceNumTiles.Resolve(),
+		MediaInfoNameStartTimecodeValue.Resolve(),
+		MediaInfoNameStartTimecodeFrameRate.Resolve(),
+		MediaInfoNameKeyframeInterval.Resolve(),
+		MediaInfoNameVideoDecoderProvider.Resolve(),
+		MediaInfoNameAudioDecoderProvider.Resolve(),
+	};
+}
+
+
+FMediaPlayerPlaybackStats UMediaPlayer::GetPlaybackStats() const
+{
+	// The class default object has no facade.
+	if (!PlayerFacade.IsValid() || GetUrl().IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Media player %s has no media open."), *GetPathName()));
+		return FMediaPlayerPlaybackStats();
+	}
+
+	return PlayerFacade->GetPlaybackStats();
+}
+
+
+TArray<FMediaPlaybackInfoSection> UMediaPlayer::GetPlaybackInfo() const
+{
+	if (!PlayerFacade.IsValid() || GetUrl().IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Media player %s has no media open."), *GetPathName()));
+		return TArray<FMediaPlaybackInfoSection>();
+	}
+
+	TArray<FMediaPlaybackInfoSection> Sections;
+	PlayerFacade->GetPlaybackInfo(Sections);
+	return Sections;
+}
+
 
 TSharedPtr<TMap<FString, TArray<TUniquePtr<IMediaMetadataItem>>>, ESPMode::ThreadSafe> UMediaPlayer::GetMediaMetadata() const
 {
@@ -1045,42 +1118,61 @@ void UMediaPlayer::PostInitProperties()
 
 void UMediaPlayer::RegisterWithMediaModule()
 {
-	if (RegisteredWithMediaModule)
+	if (ClockSinkBinding.IsBound())
 	{
 		return;
 	}
 
-	IMediaModule* MediaModule = nullptr;
-	if (IsInGameThread())
-	{
-		// LoadModulePtr can't be used on a non-game thread (like the AsyncLoadingThread)
-		MediaModule = FModuleManager::LoadModulePtr<IMediaModule>(MediaModuleName);
-	}
-	else
-	{
-		// By the time we get here we should've already called LoadModulePtr above on the game thread (when constructing CDO)
-		MediaModule = FModuleManager::GetModulePtr<IMediaModule>(MediaModuleName);
-	}
+	// No facade means the class default object, which runs on the global clock.
+	const TSharedPtr<IMediaClock, ESPMode::ThreadSafe> Clock = PlayerFacade.IsValid() ? PlayerFacade->ResolveMediaClock() : UE::Media::GetGlobalClock();
 
-	if (MediaModule != nullptr)
-	{
-		// Make sure the PlayerFacade instance gets regular tick calls from various spots in the gameloop
-		MediaModule->GetClock().AddSink(PlayerFacade.ToSharedRef());
-		RegisteredWithMediaModule = true;
-	}
-	else
+	if (!Clock.IsValid())
 	{
 		UE_LOGF(LogMediaAssets, Warning, "Failed to register media player '%ls' due to module 'Media' not being loaded yet.", *GetName());
+		return;
 	}
+
+	// Make sure the PlayerFacade instance gets regular tick calls from various spots in the gameloop
+	ClockSinkBinding.Bind(Clock.ToSharedRef(), PlayerFacade.ToSharedRef());
 }
 
 void UMediaPlayer::UnregisterWithMediaModule()
 {
-	if (IMediaModule* MediaModule = FModuleManager::GetModulePtr<IMediaModule>(MediaModuleName))
+	ClockSinkBinding.Unbind();
+}
+
+void UMediaPlayer::SetMediaClock(const TSharedPtr<IMediaClock, ESPMode::ThreadSafe>& InClock)
+{
+	// The clock lives on the facade, because the facade is the sink that runs on it and
+	// is what anything following this player (FMediaRecorder, and MediaAssets' texture
+	// and sound component) can reach. The player owns the registration.
+	if (!PlayerFacade.IsValid() || (InClock == PlayerFacade->GetMediaClock()))
 	{
-		MediaModule->GetClock().RemoveSink(PlayerFacade.ToSharedRef());
-		RegisteredWithMediaModule = false;
+		return;
 	}
+
+	// Re-register on the new clock only if we were registered on the old one, so that
+	// assigning a clock never registers a player that was deliberately unregistered.
+	const bool bWasRegistered = ClockSinkBinding.IsBound();
+
+	UnregisterWithMediaModule();
+
+	PlayerFacade->SetMediaClock(InClock);
+
+	if (bWasRegistered)
+	{
+		RegisterWithMediaModule();
+	}
+}
+
+TSharedPtr<IMediaClock, ESPMode::ThreadSafe> UMediaPlayer::GetMediaClock() const
+{
+	return PlayerFacade.IsValid() ? PlayerFacade->GetMediaClock() : nullptr;
+}
+
+TSharedPtr<IMediaClock, ESPMode::ThreadSafe> UE::MediaAssets::Private::ResolveClock(const UMediaPlayer* InPlayer)
+{
+	return InPlayer ? InPlayer->GetPlayerFacade()->ResolveMediaClock() : UE::Media::GetGlobalClock();
 }
 
 void UMediaPlayer::PostLoad()

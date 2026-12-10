@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,11 +65,24 @@ public:
 
 	UE_API void UpdateFunctionHeaderFromHost();
 
+	// Re-aims an in-duplicate reference at the re-GUID'd function identity so the copy is self-contained
+	// (see URigVMCollapseNode::ReGuidAsDuplicatedFunction). The caller passes a new Guid only for in-duplicate
+	// targets, so references into other assets keep their identity. Rewrites LibraryPointer and both Guid stores.
+	UE_API void RewriteReferencedFunctionGuid(const FGuid& NewFunctionGuid, const TMap<FGuid, FGuid>& InArgumentGuidOldToNew);
+
 	UE_API const FRigVMGraphFunctionData* GetReferencedFunctionData(bool bLoadIfNecessary = true) const;
 	UE_API bool SupportsCallable() const;
 
+	// Captured argument Guid for a pin, from PinNameToGuid. Invalid when the pin has no captured Guid.
+	UE_API FGuid FindPinGuid(const URigVMPin* InPin) const;
+
+	// Resolves a pin to its argument in the referenced header. Guid-primary so the match survives an
+	// upstream rename; a Guid no longer in the header resolves to nullptr rather than rebinding to a
+	// same-named different-identity argument. Falls back to name matching only for pins with no Guid.
+	UE_API const FRigVMGraphFunctionArgument* FindArgumentForPin(const URigVMPin* InPin) const;
+
 	UE_API TArray<FRigVMTag> GetVariantTags() const;
-	
+
 	UE_API FRigVMReferenceNodeData GetReferenceNodeData() const;
 
 protected:
@@ -81,6 +95,21 @@ private:
 	UE_API virtual TArray<int32> GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const override;
 	UE_API const URigVMPin* FindReferencedPin(const URigVMPin* InPin) const;
 	UE_API const URigVMPin* FindReferencedPin(const FString& InPinPath) const;
+
+	// Rebuilds PinNameToGuid from the current header's arguments; returns true if any Guid was captured.
+	// Renamed-away names bridge via the caller's previous-pin snapshot (see GenerateRepopulatePinsNodeData).
+	UE_API bool CaptureArgumentGuidsFromHeader();
+
+	// Heals a reference whose Guid resolves to a different function than the one it names, which happens when the
+	// host once held several functions sharing one Guid. Re-aims it at the host function with the stored name,
+	// provided that function has the same argument names. Returns true if the reference was rewritten.
+	UE_API bool RealignToNamedFunctionIfAliased();
+
+	// Per-pin argument Guids keyed by name. Mutated only at pin-set boundaries: rebuilt whenever this node's
+	// pins are repopulated (load refresh and interface edits), seeded on load for pre-GuidForFunctions assets,
+	// and Guid-translated by duplication re-GUID. Never touched by compile or save.
+	UPROPERTY()
+	TMap<FName, FGuid> PinNameToGuid;
 
 	//void SetReferencedFunctionData(FRigVMGraphFunctionData* Data);
 
@@ -96,6 +125,7 @@ private:
 	friend class URigVMController;
 	friend class FRigVMParserAST;
 	friend class URigVMBlueprint;
+	friend class IRigVMClientHost;
 	friend class IRigVMEditorAssetInterface;
 	friend struct FRigVMClient;
 	friend struct EngineTestRigVMFramework;

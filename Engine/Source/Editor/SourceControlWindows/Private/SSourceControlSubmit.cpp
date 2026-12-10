@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SSourceControlSubmit.h"
 
@@ -27,8 +28,6 @@
 #include "Styling/AppStyle.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Virtualization/VirtualizationSystem.h"
-#include "Logging/MessageLog.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "HAL/IConsoleManager.h"
 #include "Algo/AllOf.h"
@@ -42,110 +41,6 @@
 // This is useful for source control that do not support changelist (Git/SVN) or when the submit widget is not created from the changelist window. If a user
 // commits/submits this way, then edits the submit description but cancels, the description will be remembered in memory for the next time he tries to submit.
 static FText GSavedChangeListDescription;
-
-bool TryToVirtualizeFilesToSubmit(const TArray<FString>& FilesToSubmit, FText& Description, FText& OutFailureMsg)
-{
-	using namespace UE::Virtualization;
-
-	IVirtualizationSystem& System = IVirtualizationSystem::Get();
-	if (!System.IsEnabled())
-	{
-		return true; // Early out if VA is not enabled
-	}
-
-	TArray<FSourceControlStateRef> FileStates;
-
-	if (ISourceControlModule::Get().GetProvider().GetState(FilesToSubmit, FileStates, EStateCacheUsage::Use) == ECommandResult::Succeeded)
-	{
-		return TryToVirtualizeFilesToSubmit(FileStates, Description, OutFailureMsg);
-	}
-	else
-	{
-		OutFailureMsg = LOCTEXT("SCC_VA_GetStateFailed", "Failed to resolve the file states from revision control!");
-		return false;
-	}
-}
-
-bool TryToVirtualizeFilesToSubmit(const TArray<FSourceControlStateRef>& FileStates, FText& Description, FText& OutFailureMsg)
-{
-	using namespace UE::Virtualization;
-
-	IVirtualizationSystem& System = IVirtualizationSystem::Get();
-	if (!System.IsEnabled())
-	{
-		return true; // Early out if VA is not enabled
-	}
-
-	TArray<FString> FilesToSubmit;
-	{
-		FilesToSubmit.Reserve(FileStates.Num());
-		for (const FSourceControlStateRef& State : FileStates)
-		{
-			if (State->IsDeleted())
-			{
-				UE_LOGF(LogVirtualization, Verbose, "Ignoring package marked for delete '%ls'", *State->GetFilename());
-				continue;
-			}
-
-			if (State->IsIgnored())
-			{
-				UE_LOGF(LogVirtualization, Verbose, "Ignoring package marked for ignore '%ls'", *State->GetFilename());
-				continue;
-			}
-
-			FilesToSubmit.Add(State->GetFilename());
-		}
-	}
-
-	{
-		TArray<FText> PayloadErrors;
-		TArray<FText> DescriptionTags;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ISourceControlModule::Get().GetOnPreSubmitFinalize().Broadcast(FilesToSubmit, DescriptionTags, PayloadErrors);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	EVirtualizationOptions VirtualizationOptions = EVirtualizationOptions::None;
-
-	FVirtualizationResult Result = System.TryVirtualizePackages(FilesToSubmit, VirtualizationOptions);
-	if (Result.WasSuccessful())
-	{
-		FTextBuilder NewDescription;
-		NewDescription.AppendLine(Description);
-
-		for (const FText& Line : Result.DescriptionTags)
-		{
-			NewDescription.AppendLine(Line);
-		}
-
-		Description = NewDescription.ToText();
-
-		return true;
-	}
-	else if (System.AllowSubmitIfVirtualizationFailed())
-	{
-		for (const FText& Error : Result.Errors)
-		{
-			FMessageLog("SourceControl").Warning(Error);
-		}
-
-		// Even though the virtualization process had problems we should continue submitting
-		return true;
-	}
-	else
-	{
-		for (const FText& Error : Result.Errors)
-		{
-			FMessageLog("SourceControl").Error(Error);
-		}
-
-		OutFailureMsg = LOCTEXT("SCC_Virtualization_Failed", "Failed to virtualize the files being submitted!");
-
-		return false;
-	}
-}
-
 
 SSourceControlSubmitWidget::~SSourceControlSubmitWidget()
 {
@@ -281,7 +176,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	.Padding(5)
 	[
 		SNew(STextBlock)
-		.Text(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListDesc", "Description"))
+		.Text(NSLOCTEXT("SourceControl.SubmitPanel", "Description", "Description"))
 	];
 
 	Contents->AddSlot()

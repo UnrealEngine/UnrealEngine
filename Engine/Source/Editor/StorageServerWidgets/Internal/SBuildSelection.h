@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
 #include "BuildSelectionInternal.h"
 #include "Experimental/BuildServerInterface.h"
+#include "Framework/Text/SlateHyperlinkRun.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Internationalization/Regex.h"
 #include "HAL/CriticalSection.h"
@@ -26,18 +28,18 @@ class SBuildArtifactSelection;
 class SMultiSelectComboBox;
 
 namespace UE::Zen::Build
-{ 
-	struct FListBuildsState;
+{
 	struct FBuildReference;
 }
 
-DECLARE_DELEGATE_TwoParams(FPreBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
+DECLARE_DELEGATE_OneParam(FPreBuildTransfer, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
 
-DECLARE_DELEGATE_TwoParams(FPreOplogBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
+DECLARE_DELEGATE_OneParam(FPreOplogBuildTransfer, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
 
-DECLARE_DELEGATE_ThreeParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
+DECLARE_DELEGATE_FourParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
 	FStringView /*Name*/,
-	FStringView /*Platform*/);
+	FStringView /*Platform*/,
+	FStringView /*CommitIdentifier*/);
 
 class SBuildSelection : public SCompoundWidget
 {
@@ -52,6 +54,12 @@ class SBuildSelection : public SCompoundWidget
 	SLATE_EVENT(FPreBuildTransfer, PreBuildTransfer)
 	SLATE_EVENT(FPreOplogBuildTransfer, PreOplogBuildTransfer)
 	SLATE_EVENT(FOnBuildTransferStarted, OnBuildTransferStarted)
+
+	// Optional Slate rich-text markup shown beneath the build list when a
+	// namespace/bucket refresh or build-list retrieval fails. May contain an
+	// <a id="browser" href="...">...</> hyperlink to a support channel. Empty
+	// disables the support line entirely.
+	SLATE_ARGUMENT(FText, FailureSupportMessage)
 	SLATE_END_ARGS()
 
 	struct FBuildGroup : public TSharedFromThis<FBuildGroup, ESPMode::ThreadSafe>
@@ -75,6 +83,28 @@ class SBuildSelection : public SCompoundWidget
 		HighlightAndDownload
 	};
 	UE_API void ActOnBuildArtifact(EBuildArtifactAction Action, const UE::Zen::Build::FBuildReference& BuildReference, bool bRebuildLists = true);
+
+	/**
+	 * Trigger a fresh fetch of the build server's namespaces and buckets. The
+	 * fetch is asynchronous; the build group / build lists rebuild themselves
+	 * via the existing OnRefreshNamespacesAndBucketsComplete subscription set
+	 * up in Construct(). Safe to call from the game thread.
+	 *
+	 * If OnComplete is provided, it is invoked when the asynchronous refresh
+	 * finishes (on the build service's notification thread — marshal back to
+	 * the game thread inside the callback if needed). When no build service
+	 * is attached, OnComplete is invoked synchronously so callers don't get
+	 * stuck waiting.
+	 */
+	UE_API void Refresh(TUniqueFunction<void()> OnComplete = {});
+
+	/**
+	 * Returns true while either the initial population of namespaces / buckets
+	 * has not yet completed, or while a user-instigated Refresh() is in flight.
+	 * Callers gating UI on this should disable refresh-style actions while it
+	 * returns true.
+	 */
+	UE_API bool IsRefreshing() const;
 private:
 	enum class EBuildType
 	{
@@ -95,7 +125,7 @@ private:
 	static TPair<FRegexPattern, FKnownBuildType> MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText, int InDefaultSelectionOrdering = 0);
 	EBuildType GetSelectedBuildType() const;
 	void RebuildLists();
-	void RegenerateBuildGroups(UE::Zen::Build::FListBuildsState& ListBuildsState);
+	void RegenerateBuildGroups(TArrayView<UE::BuildSelection::Internal::FBuildStateWithStatus> QueryStates);
 	void RefreshPresentedBuildGroups();
 	void RegenerateActivePlatformFilters();
 	void ValidateBuildGroupSelection();
@@ -109,6 +139,7 @@ private:
 	void OnChooseDestinationDirectoryClicked();
 	void OnChooseTransferFilterClicked();
 	TSharedRef<SWidget> GetBuildDestinationPanel();
+	TSharedRef<SWidget> MakeDestinationEditableComboBox();
 	TSharedRef<SWidget> GetGridPanel();
 	void RefreshArtifactSelectionWidget(TSharedPtr<FBuildGroup> Item);
 	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
@@ -123,6 +154,22 @@ private:
 	FString GetUserSelectedDestination() const;
 	FString GetDefaultDestination() const;
 	FString GetEffectiveDestination() const;
+	static FString ComputeDestinationForProjectFile(EBuildType BuildType, const FString& ProjectFilename);
+
+	// Returns (value, path) pairs to present as destination presets in the editable combobox. The
+	// path is the associated project root directory in both cases (shown after the value in each row).
+	// For oplogs, value is a zenserver project id (the union of ids already on the local zenserver and
+	// the potential ids computed for the project in each known root).
+	// For non-oplogs, value is the computed download folder for the project in each known root.
+	TArray<TPair<FString, FString>> GetOplogDestinationPresets() const;
+	TArray<TPair<FString, FString>> GetNonOplogDestinationPresets() const;
+
+	// Scans the known project roots (engine installations + user-selected/fallback dictionary roots)
+	// for a .uproject matching the currently selected project and appends a preset per root:
+	// value = ComputeDestinationForProjectFile(BuildType, uproject), path = the root.
+	// Dedupes by value via SeenValues. For oplogs this yields the potential oplog
+	// project ids even when no oplog exists yet.
+	void CollectWorkspaceProjectPresets(EBuildType BuildType, TSet<FString>& SeenValues, TArray<TPair<FString, FString>>& OutPresets) const;
 
 	void SetUserSelectedAppendBuildNameToDestination(bool bAppendBuildNameToDestination);
 	void SetUserSelectedTransferFilter(const FStringView InIncludeFilter, const FStringView InExcludeFilter);
@@ -141,6 +188,10 @@ private:
 	static FString SanitizeBucket(const FString& InString);
 
 	static const TCHAR* LexToString(EBuildType BuildType);
+
+	// HyperlinkDecorator click handler for the config-driven support message; launches
+	// the href URL from the rich-text <a> run's metadata.
+	static void OnSupportLinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata);
 
 	FReply ExploreDestination_OnClicked();
 	void DownloadSelectedArtifactsInSelectedBuildGroup();
@@ -199,6 +250,27 @@ private:
 
 	std::atomic<uint32> BuildListRefreshesInProgress = 0;
 	std::atomic<uint32> BuildRefreshGeneration = 0;
+
+	// Flips true the first time OnRefreshNamespacesAndBucketsComplete fires —
+	// i.e., once the initial population finishes. Atomic so IsRefreshing() is
+	// safe to query from any thread; relaxed ordering is sufficient because
+	// the flag isn't gating any data dependencies.
+	std::atomic<bool> bHasCompletedInitialRefresh = false;
+	// Set true while a Refresh() call is awaiting completion. Cleared from the
+	// callback we pass to RefreshNamespacesAndBuckets. Atomic for the same
+	// reason as the flag above.
+	std::atomic<bool> bUserRefreshInFlight = false;
+
+	// Current failure messages shown in the build-list footer. Empty when there is
+	// no current failure. Written only on the game thread (inside ExecuteOnGameThread
+	// blocks of the refresh / list completions) and read only by footer attribute
+	// lambdas (also game thread), so plain FText is sufficient — no atomics needed.
+	FText NamespacesRefreshFailureMessage;
+	FText BuildListFailureMessage;
+	// Optional config-driven support message (rich-text markup, may contain a
+	// hyperlink). Set once from the FailureSupportMessage Slate arg in Construct.
+	FText FailureSupportMessage;
+
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> BuildGroups;
 	TArray<TSharedPtr<SBuildSelection::FBuildGroup, ESPMode::ThreadSafe>> PresentedBuildGroups;
 

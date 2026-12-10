@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	Engine.cpp: Unreal engine package.
@@ -55,6 +56,8 @@ FEditorSupportDelegates::FOnWindowsMessage FEditorSupportDelegates::PostWindowsM
 /** Sent after the usages flags on a material have changed*/
 FEditorSupportDelegates::FOnMaterialUsageFlagsChanged FEditorSupportDelegates::MaterialUsageFlagsChanged;
 FEditorSupportDelegates::FOnNumericParameterDefaultChanged FEditorSupportDelegates::NumericParameterDefaultChanged;
+/** Sent when an editor-time material edit may have invalidated cached FX-system view relevance (Cascade listens to refresh PSCs). */
+FSimpleMulticastDelegate FEditorSupportDelegates::OnFXSystemRefreshNeeded;
 
 #endif // WITH_EDITOR
 

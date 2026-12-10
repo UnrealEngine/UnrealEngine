@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	TimerManager.h: Global gameplay timer facility
@@ -487,7 +488,7 @@ private:
 // This should be private, but needs to be public for testing.
 public:
 	/** Generates a handle for a timer at a given index */
-	/* AUTORTFM_DISABLE */ ENGINE_API FTimerHandle GenerateHandle(int32 Index);
+	AUTORTFM_DISABLE ENGINE_API FTimerHandle GenerateHandle(int32 Index);
 
 // These should be private, but need to be protected so IMPLEMENT_GET_PROTECTED_FUNC works for testing.
 protected:
@@ -516,16 +517,16 @@ private:
 	ENGINE_API FTimerData& GetTimer(FTimerHandle const& InHandle);
 
 	/** Adds a timer from the Timers list, also updating the TimerIndicesByObject map.  Returns the insertion index. */
-	/* AUTORTFM_DISABLE */ ENGINE_API FTimerHandle AddTimer(FTimerData&& TimerData);
+	AUTORTFM_DISABLE ENGINE_API FTimerHandle AddTimer(FTimerData&& TimerData);
 	/** Adds TimerHandle to the handle set of ObjectToTimers with the key TimerIndicesByObjectKey */
-	/* AUTORTFM_DISABLE */ ENGINE_API void AddObjectToTimers(FTimerHandle TimerHandle, const void* TimerIndicesByObjectKey);
+	AUTORTFM_DISABLE ENGINE_API void AddObjectToTimers(FTimerHandle TimerHandle, const void* TimerIndicesByObjectKey);
 	
 	/** Removes a timer from the Timers list at the given index, also cleaning up the TimerIndicesByObject map */
-	/* AUTORTFM_DISABLE */ ENGINE_API void RemoveTimer(FTimerHandle Handle);
+	AUTORTFM_DISABLE ENGINE_API void RemoveTimer(FTimerHandle Handle);
 	ENGINE_API bool WillRemoveTimerAssert(FTimerHandle Handle) const;
 
 	/** Check for expired timers that are pending destruction, and destroy them */
-	/* AUTORTFM_DISABLE */ ENGINE_API void RemoveExpiredTimers();
+	AUTORTFM_DISABLE ENGINE_API void RemoveExpiredTimers();
 
 #if UE_AUTORTFM
 	/**

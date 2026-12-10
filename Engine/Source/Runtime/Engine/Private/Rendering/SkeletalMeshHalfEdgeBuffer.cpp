@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Rendering/SkeletalMeshHalfEdgeBuffer.h"
 
@@ -222,6 +223,13 @@ void FSkeletalMeshHalfEdgeBuffer::Init(const FSkeletalMeshLODRenderData& InLodRe
 {
 	check(VertexToEdgeData.Num() == 0);
 	SkeletalMeshHalfEdgeUtility::BuildHalfEdgeBuffers(InLodRenderData, VertexToEdgeData, EdgeToTwinEdgeData);	
+}
+
+void FSkeletalMeshHalfEdgeBuffer::Init(TResourceArray<int32>&& InVertexToEdge, TResourceArray<int32>&& InEdgeToTwinEdge)
+{
+	check(VertexToEdgeData.Num() == 0);
+	VertexToEdgeData = MoveTemp(InVertexToEdge);
+	EdgeToTwinEdgeData = MoveTemp(InEdgeToTwinEdge);
 }
 
 FSkeletalMeshHalfEdgeBuffer::FRHIInfo FSkeletalMeshHalfEdgeBuffer::CreateRHIBuffer(FRHICommandListBase& RHICmdList)

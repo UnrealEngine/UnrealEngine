@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	AnimInstance.cpp: Anim Instance implementation
@@ -13,6 +14,7 @@
 #include "Animation/AnimStats.h"
 #include "UObject/Package.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "AnimationUtils.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimMontageEvaluationState.h"
@@ -32,6 +34,9 @@
 #include "Animation/AnimSubsystem_SharedLinkedAnimLayers.h"
 #include "Animation/AnimSubsystem_PropertyAccess.h"
 #include "ObjectTrace.h"
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
 #if WITH_EDITOR
 #include "Engine/Blueprint.h"
 #include "BlueprintEditorSettings.h"
@@ -148,6 +153,40 @@ namespace UE::Anim::Private
 	static uint32 GetNextAnimInstanceID()
 	{
 		return NextAnimInstanceID++;
+	}
+
+	// True once the owner has ended play in a world that is being torn down for good.
+	static bool HasOwnerEndedPlayInTearingDownWorld(const UAnimInstance& AnimInstance)
+	{
+		const UWorld* World = AnimInstance.GetWorld();
+		if (!World || !World->bIsTearingDown)
+		{
+			return false;
+		}
+
+		// Seamless travel also tears the old world down, but carries some actors over to the new one. Listeners on those,
+		// such as an ability owned by a player state, wait on montages played by the actors left behind, so those keep
+		// their events.
+		const FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+		if (WorldContext && WorldContext->SeamlessTravelHandler.IsInTransition())
+		{
+			return false;
+		}
+
+		// Actors that are unregistered without ending play may live on as well.
+		const AActor* OwningActor = AnimInstance.GetOwningActor();
+		return !OwningActor || !OwningActor->HasActorBegunPlay();
+	}
+
+	// Firing montage stop events during migration mutates an actor that has already migrated, so the writes are lost.
+	// They re-fire on the destination.
+	static bool IsMigratingRemoteObject()
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return FUObjectMigrationContext::GetCurrentMigrationContext() != nullptr;
+#else
+		return false;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 }
 
@@ -454,7 +493,28 @@ void UAnimInstance::UninitializeAnimation()
 		GetProxyOnGameThread<FAnimInstanceProxy>().Uninitialize(this);
 	}
 
-	StopAllMontages(0.f);
+	// A montage handler that destroys its owner here would re-enter UnregisterComponent on our skeletal mesh component
+	// while its OnUnregister is still running, so montage handlers are not told. Notify states are still ended below,
+	// because NotifyEnd is where they release what they hold.
+	const bool bIsOwnerTornDown = UE::Anim::Private::HasOwnerEndedPlayInTearingDownWorld(*this);
+
+	// Queue the montage stop events, then drop them.
+	if (bIsOwnerTornDown || UE::Anim::Private::IsMigratingRemoteObject())
+	{
+		const bool bPreviousQueueMontageEvents = bQueueMontageEvents;
+		bQueueMontageEvents = true;
+		StopAllMontages(0.f);
+		bQueueMontageEvents = bPreviousQueueMontageEvents;
+
+		QueuedMontageBlendingOutEvents.Reset();
+		QueuedMontageBlendedInEvents.Reset();
+		QueuedMontageSectionChangedEvents.Reset();
+		QueuedMontageEndedEvents.Reset();
+	}
+	else
+	{
+		StopAllMontages(0.f);
+	}
 
 	if (MontageInstances.Num() > 0)
 	{
@@ -471,7 +531,10 @@ void UAnimInstance::UninitializeAnimation()
 		MontageInstances.Empty();
 		ActiveMontagesMap.Empty();
 
-		OnAllMontageInstancesEnded.Broadcast();
+		if (!bIsOwnerTornDown)
+		{
+			OnAllMontageInstancesEnded.Broadcast();
+		}
 	}
 
 	USkeletalMeshComponent* SkelMeshComp = GetSkelMeshComponent();
@@ -482,6 +545,10 @@ void UAnimInstance::UninitializeAnimation()
 	{
 		if (SkelMeshComp)
 		{
+			// If a NotifyEnd unregisters the component we are uninitializing for, usually by destroying its owner, the
+			// unregister that called us asserts once we return. Name the notify state before that happens.
+			bool bReportUnregister = SkelMeshComp->IsRegistered();
+
 			// Tick currently active AnimNotifyState
 			for(int32 Index=0; Index<ActiveAnimNotifyState.Num(); Index++)
 			{
@@ -495,7 +562,14 @@ void UAnimInstance::UninitializeAnimation()
 #endif
 					{
 						TRACE_ANIM_NOTIFY(this, AnimNotifyEvent, End);
-						AnimNotifyEvent.NotifyStateClass->NotifyEnd(SkelMeshComp, Cast<UAnimSequenceBase>(AnimNotifyEvent.NotifyStateClass->GetOuter()), EventReference);
+						UAnimNotifyState* NotifyState = AnimNotifyEvent.NotifyStateClass;
+						NotifyState->NotifyEnd(SkelMeshComp, Cast<UAnimSequenceBase>(NotifyState->GetOuter()), EventReference);
+
+						if (bReportUnregister && !SkelMeshComp->IsRegistered())
+						{
+							bReportUnregister = false;
+							ensureMsgf(false, TEXT("NotifyEnd on %s unregistered %s while its animation was being uninitialized. Owning Actor: %s"), *GetPathNameSafe(NotifyState), *GetNameSafe(SkelMeshComp), *GetNameSafe(SkelMeshComp->GetOwner()));
+						}
 					}
 				}
 			}
@@ -704,9 +778,15 @@ void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMoti
 	{
 		/**
 			If we're set to OnlyTickMontagesWhenNotRendered and we haven't been recently rendered,
-			then only update montages and skip everything else. 
+			then only update montages and skip everything else.
+
+			OnlyTickMontagesAndRefreshBonesWhenPlayingMontages does not skip the graph: ShouldOnlyTickMontagesAndRefreshBones is
+			only true while the main instance plays a montage, and the main instance then updates its graph so the montage pose
+			reaches the refreshed bones. Linked instances must follow the main instance and not their own montages, because the
+			main graph calls into them through linked anim graph nodes. A linked instance that skipped PreUpdate here would
+			have a proxy without a skeletal mesh component when the main graph updates it.
 		*/
-		if (SkelMeshComp->ShouldOnlyTickMontages(DeltaSeconds) || (SkelMeshComp->ShouldOnlyTickMontagesAndRefreshBones(DeltaSeconds) && !IsAnyMontagePlaying()))
+		if (SkelMeshComp->ShouldOnlyTickMontages(DeltaSeconds))
 		{
 			/**
 				Clear NotifyQueue prior to ticking montages.
@@ -782,10 +862,11 @@ void UAnimInstance::UpdateAnimation(float DeltaSeconds, bool bNeedsValidRootMoti
 		{
 			FAnimSubsystemUpdateContext Context(InContext, this, DeltaSeconds);
 			InContext.Subsystem.OnPreUpdate_GameThread(Context);
+			InContext.SubsystemInstance.OnPreUpdate_GameThread(Context);
 			return EAnimSubsystemEnumeration::Continue;
 		});
 	}
-	
+
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NativeUpdateAnimation);
 		CSV_SCOPED_TIMING_STAT(Animation, NativeUpdate);
@@ -1652,6 +1733,7 @@ void UAnimInstance::Serialize(FArchive& Ar)
 	// if (!Ar.IsLoading() || !Ar.IsSaving()) [This should always return true]
 	Ar << GetProxyOnAnyThread<FAnimInstanceProxy>().GetRequiredBones();
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Ar.IsMigratingRemoteObjects())
 	{
 		uint8 BitFields = 0;
@@ -1675,12 +1757,100 @@ void UAnimInstance::Serialize(FArchive& Ar)
 		//Ar << bPostUpdatingAnimation;
 		//Ar << bUpdatingAnimation;
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 }
 
 bool UAnimInstance::CanTransitionSignature() const
 {
 	return false;
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UAnimInstance::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	// Rebuild non-UPROPERTY caches on Receive without firing the once-per-spawn Blueprint init events
+	// or recreating sub-instances (both of which InitializeAnimation would do).
+	if (MigrationContext.MigrationSide != EObjectMigrationSide::Receive)
+	{
+		// On Send, leave the non-UPROPERTY caches in place; they will be zeroed by the property
+		// re-apply on the Receive side before its PostMigrate runs.
+		return;
+	}
+
+	const EObjectMigrationRecvType RecvType = MigrationContext.GetObjectMigrationRecvType(this);
+
+	if (!AnimInstanceProxy)
+	{
+		return;
+	}
+
+	IAnimClassInterface* AnimBPClass = IAnimClassInterface::GetFromClass(GetClass());
+	if (!AnimBPClass)
+	{
+		return;
+	}
+
+	// Reproduce FAnimInstanceProxy::InitializeRootNode minus its OnInitializeAnimInstance pass:
+	// that pass routes through ReinitializeLinkedAnimInstance on linked-graph / linked-layer
+	// nodes and would re-create the migrated sub-instances. The relink loops below cover the
+	// per-layer / per-sub-instance work that the skipped pass would have done.
+	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
+	Proxy.InitializeCachedClassData();
+	Proxy.InitializeRootNode_WithRoot(Proxy.GetRootNode());
+	Proxy.bInitializeSubsystems = true;
+
+	// We need to manually Link the Layers (mimic InitializeRootNode)
+	const TArray<FStructProperty*>& LayerProps = AnimBPClass->GetLinkedAnimLayerNodeProperties();
+	for (const FStructProperty* LayerProp : LayerProps)
+	{
+		FAnimNode_LinkedAnimLayer* Layer = LayerProp->ContainerPtrToValuePtr<FAnimNode_LinkedAnimLayer>(this);
+		UAnimInstance* Target = Layer->GetTargetInstance<UAnimInstance>();
+		if (Target == nullptr)
+		{
+			continue;
+		}
+		
+		// LinkedRoot is a non-UPROPERTY cache; the receive-side zeroes USTRUCT memory, so it must be null here.
+		// Skip relink on any node that already has LinkedRoot set to avoid double-linking, but also warn that 
+		// ConstructRemoteObject changed its expected behavior we were relying on.
+		if (!ensureMsgf(Layer->LinkedRoot == nullptr,
+				TEXT("UAnimInstance::PostMigrate(%s): linked anim layer cache unexpectedly intact post-migration (RecvType=%s); skipping relink."),
+				*GetName(), ToString(RecvType)))
+		{
+			continue;
+		}
+		Layer->InitializeSourceProperties(this);
+		Layer->InitializeProperties(this, Target->GetClass());
+		Layer->DynamicLink(this);
+	}
+
+	// Linked anim graph nodes (non-layer). GetLinkedAnimGraphNodeProperties also returns
+	// layer-derived nodes; skip those since the previous loop handled them.
+	for (const FStructProperty* GraphProp : AnimBPClass->GetLinkedAnimGraphNodeProperties())
+	{
+		if (LayerProps.Contains(GraphProp))
+		{
+			continue;
+		}
+		FAnimNode_LinkedAnimGraph* Graph = GraphProp->ContainerPtrToValuePtr<FAnimNode_LinkedAnimGraph>(this);
+		UAnimInstance* Target = Graph->GetTargetInstance<UAnimInstance>();
+		if (Target == nullptr)
+		{
+			continue;
+		}
+		if (!ensureMsgf(Graph->LinkedRoot == nullptr,
+				TEXT("UAnimInstance::PostMigrate(%s): linked anim graph cache unexpectedly intact post-migration (RecvType=%s); skipping relink."),
+				*GetName(), ToString(RecvType)))
+		{
+			continue;
+		}
+		Graph->InitializeProperties(this, Target->GetClass());
+		Graph->DynamicLink(this);
+	}
+}
+#endif  // UE_WITH_REMOTE_OBJECT_HANDLE
 
 void UAnimInstance::BeginDestroy()
 {
@@ -2230,20 +2400,9 @@ void UAnimInstance::SetRootMotionMode(TEnumAsByte<ERootMotionMode::Type> Value)
 
 FName UAnimInstance::GetCurrentStateName(int32 MachineIndex) const
 {
-	if (const IAnimClassInterface* AnimBlueprintClass = IAnimClassInterface::GetFromClass(GetClass()))
+	if (const FAnimNode_StateMachine* MachineInstance = GetStateMachineInstance(MachineIndex))
 	{
-		const TArray<FStructProperty*>& AnimNodeProperties = AnimBlueprintClass->GetAnimNodeProperties();
-		if ((MachineIndex >= 0) && (MachineIndex < AnimNodeProperties.Num()))
-		{
-			const int32 InstancePropertyIndex = AnimNodeProperties.Num() - 1 - MachineIndex; //@TODO: ANIMREFACTOR: Reverse indexing
-
-			const FStructProperty* MachineInstanceProperty = AnimNodeProperties[InstancePropertyIndex];
-			checkSlow(MachineInstanceProperty->Struct->IsChildOf(FAnimNode_StateMachine::StaticStruct()));
-
-			const FAnimNode_StateMachine* MachineInstance = MachineInstanceProperty->ContainerPtrToValuePtr<FAnimNode_StateMachine>(this);
-
-			return MachineInstance->GetCurrentStateName();
-		}
+		return MachineInstance->GetCurrentStateName();
 	}
 
 	return NAME_None;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,8 @@
 #include "Templates/SubclassOf.h"
 #include "Utils/PCGExtraCapture.h"
 
+#include "RHIDefinitions.h"
+#include "Async/Future.h"
 #include "StructUtils/StructView.h"
 #include "UObject/GCObject.h"
 #include "UObject/GarbageCollection.h"
@@ -228,6 +231,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Is this a context for the compute graph element. */
 	virtual bool IsComputeContext() const { return false; }
 
+	/** Set pause flag and schedule an unpause on the next PCG subsystem tick. */
+	UE_API void PauseUntilNextFrame();
+
+#if HAS_GPU_STATS && PCG_PROFILING_ENABLED
+	/** Allocate a GPU timing promise and register its future with this context. Returns null if GPU profiling is disabled. */
+	UE_API TUniquePtr<TPromise<FPCGGPUTimingData>> CreateGPUTimingPromise();
+
+	/** Polls all registered futures, if all are ready their BusyMs is summed into Timer.GPUTime and the array is cleared. Returns false when at least one is still pending. */
+	UE_API bool TryCollectGPUTimingFutures();
+#endif
+
 #if WITH_EDITOR
 	/** Log warnings and errors to be displayed on node in graph editor. */
 	UE_API void LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMessage) const;
@@ -370,6 +384,11 @@ private:
 #if PCG_PROFILING_ENABLED
 	friend class PCGUtils::FExtraCapture;
 	PCGUtils::FCallTime Timer;
+
+#if HAS_GPU_STATS
+	// Futures for GPU work used to obtain timing data. Registered via CreateGPUTimingPromise, consumed via TryCollectGPUTimingFutures.
+	TArray<TSharedFuture<FPCGGPUTimingData>> GPUTimingFutures;
+#endif
 #endif
 };
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -62,6 +63,8 @@ namespace UnrealGameSync
 		public bool AutoResolveConflicts { get; set; } = true;
 		public bool AlwaysClobberFiles { get; set; } = false;
 		public bool AlwaysDeleteFiles { get; set; } = false;
+		public bool PreferSlnx { get; set; } = false;
+		public bool PreferSlnf { get; set; } = false;
 	}
 
 	public class GlobalSettingsFile

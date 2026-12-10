@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WaterAdvanced.h"
 #include "ShallowWaterRiverDetails.h"
 #include "ShallowWaterRiverActor.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "ShaderCore.h" // AddShaderSourceDirectoryMapping
 
 #if WITH_EDITOR
 #include "PropertyCustomizationHelpers.h"

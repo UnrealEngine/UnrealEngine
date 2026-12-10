@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroDetails.h"
 
@@ -6,12 +7,14 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailsView.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SListViewSelectorDropdownMenu.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -61,6 +64,24 @@ void FCustomizableObjectMacroDetails::CustomizeDetails(const TSharedPtr<IDetailL
 	IDetailCategoryBuilder& InputsCategory = DetailBuilder->EditCategory("Inputs");
 	IDetailCategoryBuilder& OutputsCategory = DetailBuilder->EditCategory("Outputs");
 
+	// Reset to default would clear the name, which IsValidMacroName refuses.
+	const TSharedRef<IPropertyHandle> NameProperty = DetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectMacro, Name));
+	GraphCategory.AddProperty(NameProperty)
+	.OverrideResetToDefault(FResetToDefaultOverride::Hide())
+	.CustomWidget()
+	.NameContent()
+	[
+		NameProperty->CreatePropertyNameWidget()
+	]
+	.ValueContent()
+	[
+		SNew(SEditableTextBox)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.Text(this, &FCustomizableObjectMacroDetails::GetMacroName)
+		.OnVerifyTextChanged(this, &FCustomizableObjectMacroDetails::OnVerifyMacroName)
+		.OnTextCommitted(this, &FCustomizableObjectMacroDetails::OnMacroNameCommitted, NameProperty)
+	];
+
 	InputsCategory.HeaderContent(GenerateCategoryButtonWidget(ECOMacroIOType::COMVT_Input, InputNode));
 	OutputsCategory.HeaderContent(GenerateCategoryButtonWidget(ECOMacroIOType::COMVT_Output, OutputNode));
 
@@ -109,7 +130,7 @@ void FCustomizableObjectMacroDetails::GenerateVariableList(IDetailCategoryBuilde
 			[
 				SNew(SEditableTextBox)
 				.Text(this, &FCustomizableObjectMacroDetails::GetVariableName, InputOutput)
-				.OnTextChanged(this, &FCustomizableObjectMacroDetails::OnVariableNameChanged, InputOutput)
+				.OnVerifyTextChanged(this, &FCustomizableObjectMacroDetails::OnVerifyVariableName, InputOutput)
 				.OnTextCommitted(this, &FCustomizableObjectMacroDetails::OnVariableNameCommitted, InputOutput, IONode)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 			]
@@ -155,7 +176,7 @@ FReply FCustomizableObjectMacroDetails::AddNewVariable(ECOMacroIOType VarType, U
 	{
 		if (Macro->AddVariable(VarType))
 		{
-			IONode->ReconstructNode();
+			Macro->NotifyVariablesChanged();
 			DetailBuilderPtr.Pin()->ForceRefreshDetails();
 		}
 
@@ -163,6 +184,56 @@ FReply FCustomizableObjectMacroDetails::AddNewVariable(ECOMacroIOType VarType, U
 	}
 
 	return FReply::Unhandled();
+}
+
+
+FText FCustomizableObjectMacroDetails::GetMacroName() const
+{
+	if (!ensure(Macro))
+	{
+		return FText::GetEmpty();
+	}
+
+	return FText::FromName(Macro->Name);
+}
+
+
+bool FCustomizableObjectMacroDetails::OnVerifyMacroName(const FText& InNewText, FText& OutErrorMessage) const
+{
+	const FString NewText = InNewText.ToString();
+	FName NewName;
+	if (!UCustomizableObjectMacroLibrary::TextToName(NewText, NewName, OutErrorMessage))
+	{
+		return false;
+	}
+
+	if (!ensure(Macro))
+	{
+		return false;
+	}
+
+	const UCustomizableObjectMacroLibrary* Library = Cast<UCustomizableObjectMacroLibrary>(Macro->GetOuter());
+	if (!ensure(Library))
+	{
+		return false;
+	}
+
+	return Library->IsValidMacroName(NewName, Macro, OutErrorMessage);
+}
+
+
+void FCustomizableObjectMacroDetails::OnMacroNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit, TSharedRef<IPropertyHandle> NameProperty)
+{
+	// A refused name is not set: the text box shows why
+	FText ErrorMessage;
+	if (OnVerifyMacroName(InNewText, ErrorMessage))
+	{
+		// The Name as checked, trimmed
+		const FString NewText = InNewText.ToString();
+		FName NewName;
+		UCustomizableObjectMacroLibrary::TextToName(NewText, NewName, ErrorMessage);
+		NameProperty->SetValue(NewName);
+	}
 }
 
 
@@ -177,32 +248,60 @@ FText FCustomizableObjectMacroDetails::GetVariableName(UCustomizableObjectMacroI
 }
 
 
-void FCustomizableObjectMacroDetails::OnVariableNameChanged(const FText& InNewText, UCustomizableObjectMacroInputOutput* Variable)
+bool FCustomizableObjectMacroDetails::OnVerifyVariableName(const FText& InNewText, FText& OutErrorMessage, UCustomizableObjectMacroInputOutput* Variable) const
 {
-	if (Variable)
+	const FString NewText = InNewText.ToString();
+	FName NewName;
+	if (!UCustomizableObjectMacroLibrary::TextToName(NewText, NewName, OutErrorMessage))
 	{
-		//TODO(Max): Check for repeated names and notify somehow
-		Variable->Name = *InNewText.ToString();
+		return false;
 	}
+
+	if (!ensure(Macro))
+	{
+		return false;
+	}
+
+	if (!ensure(Variable))
+	{
+		return false;
+	}
+
+	return Macro->IsValidVariableName(NewName, Variable->Type, Variable, OutErrorMessage);
 }
 
 
 void FCustomizableObjectMacroDetails::OnVariableNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit, UCustomizableObjectMacroInputOutput* Variable, UCustomizableObjectNodeTunnel* IONode)
 {
-	if (Variable && IONode)
+	if (!ensure(Macro))
 	{
-		//TODO(Max): Check for repeated names and notify somehow
-		Variable->Name = *InNewText.ToString();
-		IONode->ReconstructNode();
+		return;
+	}
+
+	if (!ensure(Variable))
+	{
+		return;
+	}
+
+	// A refused name is not set: the text box shows why
+	FText ErrorMessage;
+	if (OnVerifyVariableName(InNewText, ErrorMessage, Variable))
+	{
+		// The Name as checked, trimmed
+		const FString NewText = InNewText.ToString();
+		FName NewName;
+		UCustomizableObjectMacroLibrary::TextToName(NewText, NewName, ErrorMessage);
+		Variable->Name = NewName;
+		Macro->NotifyVariablesChanged();
 	}
 }
 
 
 void FCustomizableObjectMacroDetails::OnRemoveVariable(UCustomizableObjectNodeTunnel* IONode)
 {
-	if (IONode)
+	if (ensure(Macro))
 	{
-		IONode->ReconstructNode();
+		Macro->NotifyVariablesChanged();
 	}
 
 	DetailBuilderPtr.Pin()->ForceRefreshDetails();
@@ -256,12 +355,12 @@ void SCOMacroPinTypeSelector::Construct(const FArguments& InArgs)
 			SNew(SComboBox<TSharedPtr<FPinNameRowData>>)
 			.OptionsSource(&ComboBoxSource)
 			.OnGenerateWidget(this, &SCOMacroPinTypeSelector::OnGenerateRow)
-			.OnSelectionChanged_Lambda([this](TSharedPtr<FPinNameRowData> Item, ESelectInfo::Type)
+			.OnSelectionChanged_Lambda([this](TSharedPtr<FPinNameRowData> Item, ESelectInfo::Type) -> void
 			{
 				if (Item.IsValid())
 				{
 					Variable->PinCategoryType = Item->PinCategory;
-					IONode->ReconstructNode();
+					Macro->NotifyVariablesChanged();
 				}
 			})
 			.Content()

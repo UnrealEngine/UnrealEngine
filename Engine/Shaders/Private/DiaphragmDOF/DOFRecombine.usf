@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DiaphragmDOF/DOFRecombine.usf: Recombine lower res convolution with full
@@ -105,6 +106,7 @@
 #endif
 
 // Clamp full res gathering to have spec hits still temporally stable.
+// Todo: this can cause artifacts with an out-of-focus foreground in front of slight-out-of-focus
 #define CONFIG_CLAMP_FULLRES_GATHER 1
 
 // Clamp buffer UVs
@@ -227,9 +229,6 @@ void AmendAdditiveColorWithMaxTranslucency(inout float4 Color, inout float Trans
 	}
 }
 
-// TODO: most of the math below uses CocRadius as expressed in physical pixels, rather than scaling-independent 'encoded' units.
-// It's not clear if the math is always accounting for this, as many of these expressions contain magic numbers.
-
 
 // Compute sample weight according's to its Coc radius.
 float ComputeSampleWeight(float CocRadius)
@@ -242,6 +241,8 @@ float ComputeSampleWeight(float CocRadius)
 
 		const float MaximumWeight = rcp((4 * PI) * PixelRadius * PixelRadius);
 
+		// TODO: should this be scaled by rcp(EncodedCocRadiusToRecombineCocRadius)?
+		// CocRadius is expressed in physical pixels, rather than scaling-independent 'encoded' units.
 		float Weight = min(rcp((4 * PI) * CocRadius * CocRadius), MaximumWeight);
 		
 		//Weight /= max(1, CocRadius * 2);
@@ -270,6 +271,7 @@ float ComputeSampleIntersection(float SampleCocRadius, float SampleDistance)
 	float AbsCocRadius = max(abs(SampleCocRadius), MinimalAbsCocRadius);
 
 	// Compute linear overlap.
+	// TODO: should (AbsCocRadius - SampleDistance) be scaled by rcp(EncodedCocRadiusToRecombineCocRadius)?
 	float LinearIntersection = saturate((AbsCocRadius - SampleDistance) * Multiplier + LinearOffset);
 
 	// Pixels are aproximated as disk. So to make the intersection of two disk look better,
@@ -281,32 +283,32 @@ float ComputeSampleIntersection(float SampleCocRadius, float SampleDistance)
 float ComputeBackgroundSampleOpacity(float CocRadius)
 {
 	//return CocRadius < MAX_RECOMBINE_ABS_COC_RADIUS ? 1 : 0;
-	return saturate(MaxRecombineAbsCocRadius - CocRadius);
+	return saturate((MaxRecombineAbsCocRadius - CocRadius) / EncodedCocRadiusToRecombineCocRadius);
 }
 
 // Returns the opacity to use to transition to background.
 float IsConsideredBackgroundSample(float CocRadius)
 {
-	return ComputeBackgroundSampleOpacity(CocRadius) * saturate((CocRadius - 0.125) * 8);
+	return ComputeBackgroundSampleOpacity(CocRadius) * saturate((CocRadius / EncodedCocRadiusToRecombineCocRadius - 0.125) * 8);
 }
 
 // Compute translucency of the in focus sample.
 float ComputeInFocusOpacity(float CocRadius)
 {
 	// TODO: should be 4*
-	return saturate(2 - 4 * abs(CocRadius));
+	return saturate(2 - 4 * abs(CocRadius) / EncodedCocRadiusToRecombineCocRadius);
 }
 
 // Returns the opacity to use to transition foreground slight out of focus over in focus.
 float ComputeForegroundSampleOpacity(float CocRadius)
 {
-	return saturate(-1 - 8 * CocRadius);
+	return saturate(-1 - 8 * CocRadius / EncodedCocRadiusToRecombineCocRadius);
 }
 
 // Returns the opacity to use to transition to background.
 float IsConsideredForegroundSample(float CocRadius)
 {
-	return ComputeForegroundSampleOpacity(CocRadius) * saturate(MaxRecombineAbsCocRadius + CocRadius);
+	return ComputeForegroundSampleOpacity(CocRadius) * saturate((MaxRecombineAbsCocRadius + CocRadius) / EncodedCocRadiusToRecombineCocRadius);
 }
 
 
@@ -394,7 +396,7 @@ FGatherSampleDerivedParameters ComputeSampleDerivates(in FFullResGatherAccumulat
 	else if (Accumulator.LayerProcessing == LAYER_PROCESSING_SLIGHT_OUT_OF_FOCUS)
 	{
 		DerivedA.Opacity = ComputeBackgroundSampleOpacity(A.CocRadius);
-		DerivedA.IsConsidered = saturate(MaxRecombineAbsCocRadius - abs(A.CocRadius));
+		DerivedA.IsConsidered = saturate((MaxRecombineAbsCocRadius - abs(A.CocRadius)) / EncodedCocRadiusToRecombineCocRadius);
 	}
 	else if (Accumulator.LayerProcessing == LAYER_PROCESSING_BACKGROUND_ONLY)
 	{
@@ -514,7 +516,14 @@ void AccumulateCenterSample(inout FFullResGatherAccumulator Accumulator, in FGat
 	FGatherSampleDerivedParameters DerivedA = ComputeSampleDerivates(Accumulator, A);
 
 	// Force this sample to be considered to guareentee their is a resolved color if in focus or background.
-	DerivedA.IsConsidered = 1;
+
+	// TODO: forcing foreground center samples can cause artifacts when the foreground is out-of-focus, especially
+	// in front of slight-out-of-focus. But, skipping the center sample will instead fall through to the holefilled background,
+	// which can also look incorrect, but perhaps more consistent?
+	//if (!IsForeground(A.CocRadius))
+	{
+		DerivedA.IsConsidered = 1;
+	}
 
 	AccumulateSample(Accumulator, A, DerivedA);
 }
@@ -860,7 +869,7 @@ void RecombineMainCS(
 		// Determines what should be done.
 		{
 			// Gather at full resolution only if we know there is considered neighborhood that a COC radius big enough.
-			bGatherFullRes = TileMaxConsideredAbsCocRadius > 0.125;
+			bGatherFullRes = TileMaxConsideredAbsCocRadius > 0.125 * EncodedCocRadiusToRecombineCocRadius;
 
 			// No need to gather at full res for this pixel if totally occluded by foreground.
 			bGatherFullRes = bGatherFullRes && !bCanReturnForegroundOnly;
@@ -1068,7 +1077,7 @@ void RecombineMainCS(
 	if (GatherForegroundTranslucency < 1 && BackgroundValidity != 1.0)
 	{
 		#if CONFIG_GATHER_PAIR_COUNT == 0
-			float MaxTranslucency = saturate(MaxRecombineAbsCocRadius + CenterSample.CocRadius);
+			float MaxTranslucency = saturate((MaxRecombineAbsCocRadius + CenterSample.CocRadius) / EncodedCocRadiusToRecombineCocRadius);
 		#else
 			float MaxTranslucency = 1 - ComputeForegroundSampleOpacity(CenterSample.CocRadius);
 		#endif

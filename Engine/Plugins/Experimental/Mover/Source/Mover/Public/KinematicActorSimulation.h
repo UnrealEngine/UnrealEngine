@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -8,7 +9,6 @@
 #include "KinematicActorSimulation.generated.h"
 
 class UMovementModeStateMachine;
-class UMovementMixer;
 class UMoverComponent;
 class UBaseMovementModeTransition;
 class UBaseMovementMode;
@@ -42,7 +42,6 @@ public:
 	// Simulation driver interface: backend will call these on this simulation
 	UE_API void InitializeSimulationState(FMoverSyncState& OutSync, FMoverAuxStateContext& OutAux);
 	//UE_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
-	UE_API void DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, OUT FMoverTickEndData& EndData);
 	UE_API void RollbackToPriorState(const FMoverTimeStep& NewBaseTimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 	// End simulation driver interface
 
@@ -65,6 +64,10 @@ public:
 	// End UMoverSimulation overrides
 
 protected:
+	UE_API virtual void PrepareStartData(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData) override;
+	UE_API virtual void DoSimulationTick(const FMoverTimeStep& TimeStep, FMoverTickStartData& StartData, OUT FMoverTickEndData& EndData) override;
+	UE_API virtual void OnStepFinished(const FMoverTimeStep& TimeStep, const FMoverTickEndData& EndData) override;
+
 	// Setup functions
 	UE_API void RegisterMovementModes(const TMap<FName, TWeakObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName);
 	UE_API void RegisterGlobalTransitions(const TArray<TWeakObjectPtr<UBaseMovementModeTransition>>& Transitions);
@@ -81,6 +84,10 @@ protected:
 	//UE_API virtual void OnDeinit();
 	UE_API virtual void OnPreSimulationAdvance(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
 	UE_API void AdvanceSimulation(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
+
+	// Builds the sim context passed to the movement modes and the extensions. It holds this simulation, its rollback
+	// blackboard, and the mover component as the owner.
+	UE_API virtual FMoverSimContext MakeSimContext() const override;
 	UE_API virtual void OnPostSimulationAdvance(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData);
 	//UE_API virtual void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
 	//UE_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
@@ -99,7 +106,6 @@ public:
 		FName StartingMovementMode = NAME_None;
 		//TWeakObjectPtr<UNullMovementMode> NullMovementMode = nullptr;
 		//TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateModeTransition = nullptr;
-		TWeakObjectPtr<UMovementMixer> MovementMixer = nullptr;
 		//FTransform TransformOnInit = FTransform::Identity;
 		UWorld* World = nullptr;
 		TWeakObjectPtr<UMoverComponent> MoverComp = nullptr;
@@ -120,10 +126,6 @@ protected:
 
 	FMoverSyncState LastSyncState;
 	FMoverAuxStateContext LastAuxState;
-
-	FMoverTimeStep LastSimTickTimeStep;		// Saved timestep info from our last simulation tick, used during rollback handling. This will rewind during corrections.
-	FMoverTimeStep NewestSimTickTimeStep;	// Saved timestep info from the newest (farthest-advanced) simulation tick. This will not rewind during corrections.
-	bool bJustStartedResim = false;
 
 private: 
 	FString GetContextNameSafe() const;	// internally used for logging actor owner name

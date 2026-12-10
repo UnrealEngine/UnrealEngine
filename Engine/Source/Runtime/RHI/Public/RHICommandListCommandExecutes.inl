@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	RHICommandListCommandExecutes.inl: RHI Command List execute functions.
@@ -240,12 +241,11 @@ void FRHICommandDispatchComputeShaderBundle::Execute(FRHICommandListBase& CmdLis
 	for (int32 DispatchIndex = 0; DispatchIndex < Dispatches.Num(); ++DispatchIndex)
 	{
 		FRHIShaderBundleComputeDispatch& Dispatch = Dispatches[DispatchIndex];
-#if !PLATFORM_USE_FALLBACK_PSO
 		if (Dispatch.RecordIndex != ~uint32(0u) && Dispatch.PipelineState)
 		{
+			// Must run on fallback-PSO too: pairs Verify_DecUse with GetComputePipelineState's Verify_IncUse.
 			Dispatch.RHIPipeline = ExecuteSetComputePipelineState(Dispatch.PipelineState);
 		}
-#endif
 	}
 	INTERNAL_DECORATOR_COMPUTE(RHIDispatchComputeShaderBundle)(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches, Method);
 }
@@ -420,6 +420,12 @@ void FRHICommandSetAsyncComputeBudget::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR_COMPUTE(RHISetAsyncComputeBudget)(Budget);
 }
 
+void FRHICommandSetLowLatencyHint::Execute(FRHICommandListBase& CmdList)
+{
+	RHISTAT(SetLowLatencyHint);
+	INTERNAL_DECORATOR_COMPUTE(RHISetLowLatencyHint)(bLowLatencyHint);
+}
+
 void FRHICommandSetComputeBudget::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(SetComputeBudget);
@@ -454,10 +460,10 @@ void FRHICommandSetStaticUniformBuffer::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR_COMPUTE(RHISetStaticUniformBuffer)(Slot, Buffer);
 }
 
-void FRHICommandSetUniformBufferDynamicOffset::Execute(FRHICommandListBase& CmdList)
+void FRHICommandSetUniformBlockOffset::Execute(FRHICommandListBase& CmdList)
 {
-	RHISTAT(SetUniformBufferDynamicOffset);
-	INTERNAL_DECORATOR(RHISetUniformBufferDynamicOffset)(Slot, Offset);
+	RHISTAT(SetUniformBlockOffset);
+	INTERNAL_DECORATOR_COMPUTE(RHISetUniformBlockOffset)(SRV, Offset);
 }
 
 void FRHICommandBeginRenderQuery::Execute(FRHICommandListBase& CmdList)
@@ -501,6 +507,12 @@ void FRHICommandCommitShaderBindingTable::Execute(FRHICommandListBase& CmdList)
 }
 
 void FRHICommandBuildAccelerationStructures::Execute(FRHICommandListBase& CmdList)
+{
+	RHISTAT(BuildAccelerationStructure);
+	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructures)(Params, ScratchBufferRange);
+}
+
+void FRHICommandBuildOpacityMicromapArrays::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(BuildAccelerationStructure);
 	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructures)(Params, ScratchBufferRange);

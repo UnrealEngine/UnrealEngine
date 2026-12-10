@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "SoundSubmixGraph/SoundSubmixGraph.h"
 
 #include "Delegates/Delegate.h"
@@ -215,7 +216,11 @@ void USoundSubmixGraph::RefreshGraphLinks()
 							ChildNode = FindExistingNode(ChildSubmix);
 						}
 
-						ChildPin->MakeLinkTo(ChildNode->GetParentPin());
+						// An endpoint submix has no parent pin, so a child list naming one can only come from bad data.
+						if (UEdGraphPin* ParentPin = ChildNode->GetParentPin())
+						{
+							ChildPin->MakeLinkTo(ParentPin);
+						}
 					}
 				}
 			}
@@ -339,6 +344,8 @@ USoundSubmixGraphNode* USoundSubmixGraph::CreateNode(USoundSubmixBase* SoundSubm
 		GraphNode->SoundSubmix = SoundSubmix;
 		GraphNode->NodePosX = NodePosX;
 		GraphNode->NodePosY = NodePosY;
+		GraphNode->NodeComment = SoundSubmix->Comment;
+		GraphNode->bCommentBubbleVisible = SoundSubmix->bCommentBubbleVisible;
 		NodeCreator.Finalize();
 	}
 	return GraphNode;

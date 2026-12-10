@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SceneRendering.h: Scene rendering definitions.
@@ -25,6 +26,7 @@
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "ExtensibleUniformBuffer.h"
 #include "FrontLayerTranslucency.h"
+#include "OIT/AVBOIT.h"
 #include "GPUScene.h"
 #include "GlobalDistanceField.h"
 #include "GlobalDistanceFieldParameters.h"
@@ -38,6 +40,7 @@
 #include "LightFunctionAtlas.h"
 #include "LightSceneProxy.h"
 #include "LocalFogVolumeRendering.h"
+#include "AmbientLightingVolumeRendering.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenTranslucencyVolumeLighting.h"
 #include "MaterialShared.h"
@@ -132,7 +135,6 @@ class FPostprocessContext;
 struct FVisibleDecal;
 struct FDecalViewInfo;
 class FDecalVisibilityTaskData;
-class FRayTracingLightGrid;
 class FRayTracingDecals;
 class FRayTracingLocalShaderBindingWriter;
 class FVirtualShadowMapClipmap;
@@ -723,7 +725,8 @@ public:
 	void UpdateParameterData(float MaxOcclusionDistance, bool bLumenEnabled, float LumenSceneViewDistance, FVector PreViewTranslation);
 };
 
-const int32 GMaxForwardShadowCascades = 4;
+const int32 GMaxForwardShadowCascades    = 4;
+const int32 GMaxForwardFarShadowCascades = 4; 
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParameters, )
 	SHADER_PARAMETER(uint32, NumLocalLights)
@@ -746,13 +749,22 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParame
 	SHADER_PARAMETER(uint32, DirectionalLightSceneInfoExtraDataPacked)
 	SHADER_PARAMETER(FVector2f, DirectionalLightDistanceFadeMAD)
 	SHADER_PARAMETER(int32, DirectionalLightVSM)
-	SHADER_PARAMETER(uint32, DirectionalLightHandledByMegaLights)
-	SHADER_PARAMETER(uint32, DirectionalMegaLightsSupportedStartIndex)
+	SHADER_PARAMETER(uint32, DirectionalLightStochasticLighting)
+	SHADER_PARAMETER(uint32, DirectionalStochasticLightingSupportedStartIndex)
 	SHADER_PARAMETER(uint32, DirectLightingShowFlag)
 	SHADER_PARAMETER(uint32, CulledBufferOffsetISR)
 	SHADER_PARAMETER(uint32, DirectionalLightLightFunctionAtlasLightIndex)
 	SHADER_PARAMETER(uint32, DirectionalLightAffectsTranslucentLighting)
 	SHADER_PARAMETER(FVector4f, PreViewTranslationOffsetISR)
+	SHADER_PARAMETER(float, WorldLightGridFirstClipmapExtent)
+	SHADER_PARAMETER(uint32, WorldLightGridResolution)
+	SHADER_PARAMETER(uint32, WorldLightGridMaxCount)
+	SHADER_PARAMETER(uint32, WorldLightGridNumClipmaps)
+	SHADER_PARAMETER(float, LightCullingMinSampleWeight)
+	SHADER_PARAMETER(float, LightCullingMinSampleWeightEstimate)
+	SHADER_PARAMETER(float, LightCullingMinSampleWeightIrradiance)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, WorldLightGrid)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, WorldLightDataGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ForwardLightBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NumCulledLightsGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CulledLightDataGrid32Bit)
@@ -765,6 +777,8 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardDirectionalLightShadowMapParameters, )
 	SHADER_PARAMETER(uint32, NumDirectionalLightCascades)
 	SHADER_PARAMETER(FVector4f, CascadeEndDepths)
+	SHADER_PARAMETER(uint32, NumFarShadowCascades)
+	SHADER_PARAMETER(FVector4f, FarShadowEndDepths)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, DirectionalLightTranslatedWorldToShadowMatrix, [GMaxForwardShadowCascades])
 	SHADER_PARAMETER_ARRAY(FVector4f, DirectionalLightShadowmapMinMax, [GMaxForwardShadowCascades])
 	SHADER_PARAMETER(FVector4f, DirectionalLightShadowmapAtlasBufferSize)
@@ -981,6 +995,9 @@ struct FTSRHistory
 
 	// Input resolution representation of the output
 	TRefCountPtr<IPooledRenderTarget> GuideArray;
+	// Single-channel (PF_R16F_FILTER) companion to GuideArray storing the guide uncertainty scalar in alpha mode.
+	// Null when alpha is not in use, where the uncertainty is carried in GuideArray's alpha channel.
+	TRefCountPtr<IPooledRenderTarget> GuideUncertaintyArray;
 	TRefCountPtr<IPooledRenderTarget> MoireArray;
 	TRefCountPtr<IPooledRenderTarget> CoverageArray;
 
@@ -1410,14 +1427,11 @@ public:
 
 #if RHI_RAYTRACING 
 	FRayTracingShaderBindingDataOneFrameArray VisibleRayTracingShaderBindings;
-	FDynamicRayTracingMeshCommandStorage DynamicRayTracingMeshCommandStorage;
 	TSet<FRDGBuffer*> DynamicRayTracingRDGBuffers;
 
 	FRayTracingCullingParameters RayTracingCullingParameters;
 
-	TArray<UE::Tasks::FTask> AddDynamicRayTracingMeshBatchTaskList;
 	TArray<FRayTracingShaderBindingDataOneFrameArray*, SceneRenderingAllocator> DynamicRayTracingShaderBindingsPerTask;
-	TArray<FDynamicRayTracingMeshCommandStorage*, SceneRenderingAllocator> DynamicRayTracingMeshCommandStoragePerTask;
 #endif // RHI_RAYTRACING
 
 	// Used by mobile renderer to determine whether static meshes will be rendered with CSM shaders or not.
@@ -1426,6 +1440,8 @@ public:
 	FSubstrateViewData& SubstrateViewData = *Allocator.Create<FSubstrateViewData>();
 
 	FLocalFogVolumeViewData& LocalFogVolumeViewData = *Allocator.Create<FLocalFogVolumeViewData>();
+
+	FAmbientLightingVolumeViewData& AmbientLightingVolumeViewData = *Allocator.Create<FAmbientLightingVolumeViewData>();
 
 	FHairStrandsViewData& HairStrandsViewData = *Allocator.Create<FHairStrandsViewData>();
 
@@ -1621,10 +1637,6 @@ public:
 
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> IndirectShadowPrimitives;
 
-	/** Only one of the resources(TextureBuffer or Texture2D) will be used depending on the Mobile.UseGPUSceneTexture cvar */
-
-	FTextureRHIRef PrimitiveSceneDataTextureOverrideRHI;
-
 	FLensDistortionLUT LensDistortionLUT;
 
 	FShaderPrintData ShaderPrintData;
@@ -1635,6 +1647,9 @@ private:
 
 public:
 	FFrontLayerTranslucency FrontLayerTranslucency;
+
+	// Adaptive Voxel-Based OIT froxel resources for this view (built once per frame before translucency).
+	FAVBOITViewResources AVBOIT;
 
 	inline const FLumenTranslucencyGIVolume& GetLumenTranslucencyGIVolume() const
 	{
@@ -1699,9 +1714,12 @@ public:
 	};
 
 	FRayTracingData MaterialRayTracingData;
-	FRayTracingData LumenRayTracingData;
 	bool bOwnsShaderBindingTables = true;
 	bool bTransientShaderBindingTables = false;
+
+	// Pass that commits this view's shader binding tables (the owning view's pass for shared tables).
+	// Async compute ray dispatches depend on it explicitly, since pass order alone does not order them after a graphics pipe commit.
+	FRDGPassRef RayTracingBindingsPass = nullptr;
 
 	// Buffer to the shader binding data used for inline raytracing - only valid when inline raytracing is enabled
 	FRDGBufferRef InlineRayTracingBindingDataBuffer = nullptr;
@@ -1713,7 +1731,6 @@ public:
 	TUniformBufferRef<FLumenHardwareRayTracingUniformBufferParameters> LumenHardwareRayTracingUniformBuffer;
 
 	// Common resources used for lighting in ray tracing effects
-	TRDGUniformBufferRef<FRayTracingLightGrid>			RayTracingLightGridUniformBuffer;
 	TRDGUniformBufferRef<FRayTracingDecals>				RayTracingDecalUniformBuffer;
 	bool												bHasRayTracingDecals = false;
 
@@ -1799,7 +1816,7 @@ public:
 			ViewUniformShaderParameters);
 	}
 
-	void SetupDefaultGlobalDistanceFieldUniformBufferParameters(FViewUniformShaderParameters& ViewUniformShaderParameters) const;
+	static void SetupDefaultGlobalDistanceFieldUniformBufferParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
 	void SetupGlobalDistanceFieldUniformBufferParameters(FViewUniformShaderParameters& ViewUniformShaderParameters) const;
 	void SetupVolumetricFogUniformBufferParameters(FViewUniformShaderParameters& ViewUniformShaderParameters) const;
 
@@ -2164,7 +2181,7 @@ public:
 
 	// Helper functions to retrieve the currently active scene renderer from the GraphBuilder instance.
 	static void SetActiveInstance(FRDGBuilder& GraphBuilder, FSceneRendererBase* SceneRenderer);
-	static FSceneRendererBase* GetActiveInstance(FRDGBuilder& GraphBuilder);
+	static RENDERER_API FSceneRendererBase* GetActiveInstance(FRDGBuilder& GraphBuilder);
 
 	// ISceneRenderer interface
 	FScene* GetScene() final override { return Scene; }
@@ -2182,6 +2199,27 @@ public:
 	}
 	FSceneExtensionsRenderers& GetSceneExtensionsRenderers() { return SceneExtensionsRenderers; }
 	const FSceneExtensionsRenderers& GetSceneExtensionsRenderers() const { return SceneExtensionsRenderers; }
+
+	template <typename TRenderer>
+	TRenderer& GetSceneExtensionRenderer()
+	{
+		return SceneExtensionsRenderers.GetRenderer<TRenderer>();
+	}
+	template <typename TRenderer>
+	const TRenderer& GetSceneExtensionRenderer() const
+	{
+		return SceneExtensionsRenderers.GetRenderer<TRenderer>();
+	}
+	template <typename TRenderer>
+	TRenderer* GetSceneExtensionRendererPtr()
+	{
+		return SceneExtensionsRenderers.GetRendererPtr<TRenderer>();
+	}
+	template <typename TRenderer>
+	const TRenderer* GetSceneExtensionRendererPtr() const
+	{
+		return SceneExtensionsRenderers.GetRendererPtr<TRenderer>();
+	}
 
 	/** The views being rendered. */
 	TArray<FViewInfo> Views;
@@ -2208,6 +2246,47 @@ public:
 private:
 	FSceneUniformBuffer SceneUniforms;
 	FSceneExtensionsRenderers SceneExtensionsRenderers;
+};
+// Wrapper struct that tracks whether the ShadowMask texture is in a known-cleared state or dirty.
+struct FShadowMaskTexture
+{
+public:
+	FShadowMaskTexture() = default;
+	explicit FShadowMaskTexture(FRDGTextureRef InTexture, bool bInIsCleared = false)
+		: Texture(InTexture)
+		, bIsCleared(bInIsCleared)
+	{ }
+
+	// Pass true if you will be writing to this texture; writing invalidates the cleared state.
+	FRDGTextureRef Get(bool bForWrite)
+	{
+		if (bForWrite)
+		{
+			bIsCleared = false;
+		}
+		return Texture;
+	}
+
+	// Clears the entire texture and marks it as cleared.
+	void Clear(FRDGBuilder& GraphBuilder)
+	{
+		AddClearRenderTargetPass(GraphBuilder, Texture);
+		bIsCleared = true;
+	}
+
+	bool IsCleared() const
+	{
+		return bIsCleared;
+	}
+
+	bool IsNull() const
+	{
+		return Texture == nullptr;
+	}
+
+private:
+	FRDGTextureRef Texture = nullptr;
+	bool bIsCleared = false;
 };
 
 /**
@@ -2411,7 +2490,7 @@ public:
 		FSkyAtmosphereRenderContext& SkyRenderContext);
 
 	/** Common function to render a cloud layer using shared LUT resources. */
-	void  RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, FInstanceCullingManager& InstanceCullingManager, const FIntPoint& CloudViewportSize);
+	void  RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, FInstanceCullingManager& InstanceCullingManager, const FIntRect& CloudViewportRect);
 
 	/** Sets the stereo-compatible RHI viewport. If the view doesn't requires stereo rendering, the standard viewport is set. */
 	static void SetStereoViewport(FRHICommandList& RHICmdList, const FViewInfo& View, float ViewportScale = 1.0f);
@@ -2574,8 +2653,8 @@ protected:
 	void RenderShadowProjections(
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
-		FRDGTextureRef ScreenShadowMaskTexture,
-		FRDGTextureRef ScreenShadowMaskSubPixelTexture,
+		FShadowMaskTexture& ScreenShadowMask,
+		FShadowMaskTexture& ScreenShadowMaskSubPixel,
 		const FLightSceneInfo* LightSceneInfo,
 		bool bProjectingForForwardShading);
 
@@ -2673,7 +2752,7 @@ protected:
 	bool RenderCapsuleDirectShadows(
 		FRDGBuilder& GraphBuilder,
 		const FLightSceneInfo& LightSceneInfo,
-		FRDGTextureRef ScreenShadowMaskTexture,
+		FShadowMaskTexture& ScreenShadowMask,
 		TArrayView<const FProjectedShadowInfo* const> CapsuleShadows,
 		bool bProjectingForForwardShading) const;
 
@@ -2743,6 +2822,11 @@ protected:
 	void GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLights, bool bShadowedLightsInClustered = false);
 
 	/**
+	 * Whether to build world-space light grid, which allows to query lights outside of the view frustum
+	 */
+	virtual bool ShouldBuildWorldLightGrid(const FViewInfo& View) const { return false; }
+
+	/**
 	 * Register all lights with the light function atlas and updates it.
 	 */
 	void UpdateLightFunctionAtlasTaskFunction();
@@ -2786,7 +2870,8 @@ protected:
 		bool bForceVelocity,
 		bool bBindRenderTarget,
 		FRDGTextureRef TargetVelocity,
-		FRDGTextureRef TargetDepth);
+		FRDGTextureRef TargetDepth,
+		TArrayView<const FInstanceCullingDrawParams*> CachedInstanceCullingDrawParams = TArrayView<const FInstanceCullingDrawParams*>());
 
 	void RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);
 
@@ -3305,4 +3390,4 @@ bool IsPrimitiveAlphaHoldoutEnabledForAnyView(TArrayView<const FViewInfo> Views)
 bool SceneCaptureRequiresAlphaChannel(const FSceneView& View);
 
 /** Checks whether the material and scene proxy combination will modify the mesh position. Useful for determining whether the material can be substituted with a default material for depth rendering etc. */
-bool DoMaterialAndPrimitiveModifyMeshPosition(const FMaterial& Material, const FPrimitiveSceneProxy* PrimitiveSceneProxy);
+bool DoMaterialAndPrimitiveModifyMeshPosition(const FMaterial& Material, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FMeshBatch& MeshBatch);

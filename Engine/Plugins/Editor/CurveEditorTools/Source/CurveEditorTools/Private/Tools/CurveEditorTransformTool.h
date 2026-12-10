@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,8 @@
 
 class FCurveEditor;
 struct FPointerEvent;
+
+namespace UE::CurveEditor { struct FKeyMoveEntry; }
 
 enum class ECurveEditorAnchorFlags : uint16
 {
@@ -151,6 +154,9 @@ private:
 	void OnDrag(const FPointerEvent& InMouseEvent, const FVector2D& InLocalMousePosition);
 	void OnDragEnd();
 	void StopDragIfPossible();
+
+	/** Build the co-moving key set for this drag so a SetKeyPositions write drops any companion a co-moving switch key already relocates. */
+	TArray<UE::CurveEditor::FKeyMoveEntry> BuildMoveEntries() const;
 
 private:
 	/** Weak pointer back to the Curve Editor this belongs to. */

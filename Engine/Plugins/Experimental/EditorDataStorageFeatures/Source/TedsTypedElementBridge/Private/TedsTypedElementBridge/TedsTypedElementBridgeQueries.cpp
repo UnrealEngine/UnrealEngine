@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "TedsTypedElementBridge/TedsTypedElementBridgeQueries.h"
 
@@ -9,6 +10,8 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementList.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
 
@@ -32,12 +35,23 @@ void UTypedElementBridgeDataStorageFactory::PreRegister(UE::Editor::DataStorage:
 {
 	Super::PreRegister(DataStorage);
 	DebugEnabledDelegateHandle = UE::Editor::DataStorage::Compatibility::Private::CVarBridgeEnabled->OnChangedDelegate().AddUObject(this, &UTypedElementBridgeDataStorageFactory::HandleOnEnabled);
+	if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+	{
+		ElementReplacedDelegateHandle = Registry->OnElementReplaced().AddUObject(this, &UTypedElementBridgeDataStorageFactory::OnElementReplaced);
+	}
 }
 
 void UTypedElementBridgeDataStorageFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	UE::Editor::DataStorage::Compatibility::Private::CVarBridgeEnabled->OnChangedDelegate().Remove(DebugEnabledDelegateHandle);
 	DebugEnabledDelegateHandle.Reset();
+
+	if (UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance())
+	{
+		Registry->OnElementReplaced().Remove(ElementReplacedDelegateHandle);
+	}
+	ElementReplacedDelegateHandle.Reset();
+
 	CleanupTypedElementColumns(DataStorage);
 
 	Super::PreShutdown(DataStorage);
@@ -108,5 +122,35 @@ void UTypedElementBridgeDataStorageFactory::HandleOnEnabled(IConsoleVariable* CV
 		Compatibility::OnTypedElementBridgeEnabled().Broadcast(bIsEnabled);
 		CleanupTypedElementColumns(*DataStorage);
 		UnregisterQuery_NewUObject(*DataStorage);
+	}
+}
+
+void UTypedElementBridgeDataStorageFactory::OnElementReplaced(TArrayView<const TTuple<FTypedElementHandle, FTypedElementHandle>> InReplacedElements)
+{
+	using namespace UE::Editor::DataStorage;
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+	if (!DataStorage || !Registry)
+	{
+		return;
+	}
+
+	for (const TTuple<FTypedElementHandle, FTypedElementHandle>& ReplacedElement : InReplacedElements)
+	{
+		if (TTypedElement<ITedsTypedElementBridgeInterface> Bridge = Registry->GetElement<ITedsTypedElementBridgeInterface>(ReplacedElement.Key))
+		{
+			const RowHandle Row = Bridge.GetRowHandle();
+			if (Row == InvalidRowHandle)
+			{
+				// Doesn't exist or the type doesn't register an ITedsTypedElementBridgeInterface
+				continue;
+			}
+
+			if (Compatibility::FTypedElementColumn* Column = DataStorage->GetColumn<Compatibility::FTypedElementColumn>(Row))
+			{
+				Column->Handle = ReplacedElement.Value;
+			}
+		}
 	}
 }

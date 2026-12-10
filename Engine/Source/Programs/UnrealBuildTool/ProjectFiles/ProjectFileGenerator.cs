@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Concurrent;
@@ -12,6 +13,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -605,7 +607,7 @@ namespace UnrealBuildTool
 			{
 				if (FileReference.Exists(ProjectFile))
 				{
-					using ITimelineEvent _ = Timeline.ScopeEvent(ProjectFile.GetFileName());
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan(ProjectFile.GetFileName());
 					VCSharpProjectFile Project = CSharpProjCache[ProjectFile];
 					lock (projectFiles)
 					{
@@ -732,7 +734,7 @@ namespace UnrealBuildTool
 			PrimaryProjectFolder ProgramsFolder,
 			ILogger Logger)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("DiscoverCSharpPrograms", Logger);
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("DiscoverCSharpPrograms");
 
 			List<FileReference> FoundProjects = [];
 			List<DirectoryReference> ProjectDirs = [];
@@ -775,7 +777,7 @@ namespace UnrealBuildTool
 						{
 							ProjectParseTasks.Add(Task.Run(() =>
 							{
-								using ITimelineEvent _ = Timeline.ScopeEvent(FoundProject.GetFileName());
+								using TelemetrySpan _ = UbtTracer.StartActiveSpan(FoundProject.GetFileName());
 								VCSharpProjectFile Project = CSharpProjCache[FoundProject];
 
 								Project.ShouldBuildForAllSolutionTargets = true;
@@ -823,7 +825,7 @@ namespace UnrealBuildTool
 		private VCSharpProjectFile CreateRulesAssemblyProject(Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies, RulesAssembly RulesAssembly, DirectoryReference FSPathBase, ILogger Logger)
 		{
 			string ProjectFilename = RulesAssembly.GetSimpleAssemblyName() + ".csproj";
-			using ITimelineEvent _ = Timeline.ScopeEvent(ProjectFilename);
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan(ProjectFilename);
 			DirectoryReference ProjectFilesDirectory = DirectoryReference.Combine(FSPathBase, "Intermediate/Build/BuildRulesProjects", RulesAssembly.GetSimpleAssemblyName()!);
 			DirectoryReference.CreateDirectory(ProjectFilesDirectory);
 			FileReference ModuleFilesProjectLocation = FileReference.Combine(ProjectFilesDirectory, ProjectFilename);
@@ -1173,7 +1175,7 @@ namespace UnrealBuildTool
 			bool bCleanProjectFiles = Arguments.Any(x => x.Equals("-CleanProjects", StringComparison.OrdinalIgnoreCase));
 			if (bCleanProjectFiles)
 			{
-				using ITimelineEvent CleanTimer = Timeline.ScopeEvent("CleanProjectFiles");
+				using TelemetrySpan CleanTimer = UbtTracer.StartActiveSpan("CleanProjectFiles");
 				CleanProjectFiles(PrimaryProjectPath, PrimaryProjectName, IntermediateProjectFilesPath, Logger);
 			}
 
@@ -1257,7 +1259,7 @@ namespace UnrealBuildTool
 			{
 				// Setup buildable projects for all targets
 				Logger.LogInformation("Adding projects for all targets...");
-				using (Timeline.ScopeEvent("Adding projects for all targets", Logger))
+				using (UbtTracer.StartActiveSpan("Adding projects for all targets"))
 				{
 					AddProjectsForAllTargets(PlatformProjectGenerators, AllGameProjects, AllTargetFiles, Arguments, EngineProjects, GameProjects, ProjectFileToUProjectFile, ProgramProjects, RulesAssemblies, Logger);
 				}
@@ -1269,7 +1271,7 @@ namespace UnrealBuildTool
 					AddProjectsForMods(GameProjects, ModProjects);
 
 					// Add all game projects and game config files
-					using (Timeline.ScopeEvent("Adding projects for all game projects", Logger))
+					using (UbtTracer.StartActiveSpan("Adding projects for all game projects"))
 					{
 						AddAllGameProjects(GameProjects);
 					}
@@ -1293,7 +1295,7 @@ namespace UnrealBuildTool
 					// Place projects into root level solution folders
 					if (bIncludeEngineSource)
 					{
-						using ITimelineEvent EngineTimer = Timeline.ScopeEvent("Adding Engine Source");
+						using TelemetrySpan EngineTimer = UbtTracer.StartActiveSpan("Adding Engine Source");
 						// If we're still missing an engine project because we don't have any targets for it, make one up.
 						if (EngineProjects.Count == 0)
 						{
@@ -1456,7 +1458,7 @@ namespace UnrealBuildTool
 			}
 
 			// Setup "stub" projects for all modules
-			using (Timeline.ScopeEvent("Adding projects for all modules", Logger))
+			using (UbtTracer.StartActiveSpan("Adding projects for all modules"))
 			{
 				AddProjectsForAllModules(AllGameProjects, ProjectFileToUProjectFile, ProgramProjects, ModProjects, AllModuleFiles, AdditionalSearchPaths, bGatherThirdPartySource, Logger);
 			}
@@ -1530,7 +1532,7 @@ namespace UnrealBuildTool
 				GenerateIntelliSenseData(Arguments, IntelliSenseTargetFiles, Logger);
 
 				// Write the project files
-				using (Timeline.ScopeEvent("Writing project files", Logger))
+				using (UbtTracer.StartActiveSpan("Writing project files"))
 				{
 					WriteProjectFiles(PlatformProjectGenerators, Logger);
 				}
@@ -1553,7 +1555,7 @@ namespace UnrealBuildTool
 
 		protected void AddAutomationProjects(List<FileReference> AllGameProjects, ILogger Logger)
 		{
-			using ITimelineEvent AutomationProjectTimer = Timeline.ScopeEvent("Adding Automation Projects");
+			using TelemetrySpan AutomationProjectTimer = UbtTracer.StartActiveSpan("Adding Automation Projects");
 
 			List<Task> DotnetProjectTasks = [];
 
@@ -1621,7 +1623,7 @@ namespace UnrealBuildTool
 
 						ProjectTasks.Add(Task.Run(() =>
 						{
-							using ITimelineEvent _ = Timeline.ScopeEvent(ProjectReference.GetFileName());
+							using TelemetrySpan _ = UbtTracer.StartActiveSpan(ProjectReference.GetFileName());
 							VCSharpProjectFile Project = CSharpProjCache[ProjectReference];
 							Project.ShouldBuildForAllSolutionTargets = false;
 							AddExistingProjectFile(Project);
@@ -1664,7 +1666,7 @@ namespace UnrealBuildTool
 				{
 					ProjectTasks.Add(Task.Run(() =>
 					{
-						using ITimelineEvent _ = Timeline.ScopeEvent(MaybeTestProject.GetFileName());
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan(MaybeTestProject.GetFileName());
 						VCSharpProjectFile Project = CSharpProjCache[MaybeTestProject];
 						Project.ShouldBuildForAllSolutionTargets = false;
 						AddExistingProjectFile(Project);
@@ -1686,7 +1688,7 @@ namespace UnrealBuildTool
 
 			if (bIncludeDotNetPrograms)
 			{
-				using ITimelineEvent DotNetTimer = Timeline.ScopeEvent("Adding DotNet Programs");
+				using TelemetrySpan DotNetTimer = UbtTracer.StartActiveSpan("Adding DotNet Programs");
 
 				// gather engine directories across extension dirs
 				string[] UnsupportedPlatformNames = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger).ToArray();
@@ -1747,7 +1749,7 @@ namespace UnrealBuildTool
 
 		public void GenerateQueryTargetsDataForEditor(string[] Arguments, ILogger Logger)
 		{
-			using ITimelineEvent GenerateTimer = Timeline.ScopeEvent("Generating QueryTargets data for editor", Logger);
+			using TelemetrySpan GenerateTimer = UbtTracer.StartActiveSpan("Generating QueryTargets data for editor");
 			Logger.LogInformation("");
 			Logger.LogInformation("Generating QueryTargets data for editor...");
 
@@ -1755,7 +1757,7 @@ namespace UnrealBuildTool
 			List<FileReference> AllGameProjects = FindGameProjects(Logger);
 
 			ConcurrentBag<KeyValuePair<FileReference?, RulesAssembly>> ProjectFileToRules = new();
-			using ITimelineEvent CompileTimer = Timeline.ScopeEvent("Compiling Rules Assemblies");
+			using TelemetrySpan CompileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
 			using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
 			{
 				int TasksFinished = 0;
@@ -1772,16 +1774,16 @@ namespace UnrealBuildTool
 					Progress.Write(++TasksFinished, AllGameProjects.Count + 1);
 				}
 			}
-			CompileTimer.Finish();
+			CompileTimer.End();
 
 			// Generate all the target info files for the editor
-			using ITimelineEvent WriteTimer = Timeline.ScopeEvent("Writing Query Target Info");
+			using TelemetrySpan WriteTimer = UbtTracer.StartActiveSpan("Writing Query Target Info");
 			using (ProgressWriter Progress = new ProgressWriter("Writing Query Target Info", true, Logger))
 			{
 				int TasksFinished = 0;
 				Parallel2.ForEach(ProjectFileToRules, Item =>
 				{
-					using ITimelineEvent t = Timeline.ScopeEvent(Item.Key?.GetFileName() ?? "Unknown");
+					using TelemetrySpan t = UbtTracer.StartActiveSpan(Item.Key?.GetFileName() ?? "Unknown");
 					QueryTargetsMode.WriteTargetInfo(Item.Key, Item.Value, QueryTargetsMode.GetDefaultOutputFile(Item.Key), new CommandLineArguments(GetTargetArguments(Arguments)), Logger,
 							/*bIncludeAllTargets*/ true, /*bIncludeParentAssembly*/ false, /*bIncludeProgramTargets*/ false);
 					Progress.Write(Interlocked.Increment(ref TasksFinished), ProjectFileToRules.Count);
@@ -2198,7 +2200,7 @@ namespace UnrealBuildTool
 		/// <returns>Filtered list of target files</returns>
 		public static List<FileReference> DiscoverTargets(List<FileReference> AllGameProjects, ILogger Logger, FileReference? OnlyGameProject, List<UnrealTargetPlatform> SupportedPlatforms, bool bIncludeEngineSource, bool bIncludeTempTargets)
 		{
-			using ITimelineEvent Timer = Timeline.ScopeEvent("DiscoverTargets");
+			using TelemetrySpan Timer = UbtTracer.StartActiveSpan("DiscoverTargets");
 			List<FileReference> AllTargetFiles = new List<FileReference>();
 
 			// Make a list of all platform name strings that we're *not* including in the project files
@@ -2450,7 +2452,7 @@ namespace UnrealBuildTool
 		private void AddUnrealBuildToolProject(PrimaryProjectFolder ProgramsFolder)
 		{
 			const string UnrealBuildToolFilename = "UnrealBuildTool.csproj";
-			using ITimelineEvent _ = Timeline.ScopeEvent(UnrealBuildToolFilename);
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan(UnrealBuildToolFilename);
 			DirectoryReference ProgramsDirectory = DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Programs");
 
 			FileReference ProjectFileName = FileReference.Combine(ProgramsDirectory, "UnrealBuildTool", UnrealBuildToolFilename);
@@ -2500,7 +2502,13 @@ namespace UnrealBuildTool
 
 		private void AddAutomationToolProject(PrimaryProjectFolder ProgramsFolder)
 		{
-			VCSharpProjectFile AutomationToolProject = AddSimpleCSharpProject("AutomationTool", bShouldBuildForAllSolutionTargets: true, bForceDevelopmentConfiguration: true);
+			FileReference AutomationToolCsproj = FileReference.Combine(
+				Unreal.EngineSourceDirectory,
+				"Programs",
+				"AutomationTool",
+				"AutomationTool",
+				"AutomationTool.csproj");
+			VCSharpProjectFile AutomationToolProject = AddSimpleCSharpProject(AutomationToolCsproj, bShouldBuildForAllSolutionTargets: true, bForceDevelopmentConfiguration: true);
 			if (AutomationToolProject != null)
 			{
 				lock (ProgramsFolder)
@@ -2513,21 +2521,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds a C# project to the primary project
 		/// </summary>
-		/// <param name="ProjectName">Name of project file to add</param>
+		/// <param name="ProjectPath">The path to the project to add</param>
 		/// <param name="bShouldBuildForAllSolutionTargets"></param>
 		/// <param name="bForceDevelopmentConfiguration"></param>
 		/// <param name="bShouldBuildByDefaultForSolutionTargets"></param>
 		/// <returns>ProjectFile if the operation was successful, otherwise null.</returns>
-		private VCSharpProjectFile AddSimpleCSharpProject(string ProjectName, bool bShouldBuildForAllSolutionTargets = false, bool bForceDevelopmentConfiguration = false, bool bShouldBuildByDefaultForSolutionTargets = true)
+		private VCSharpProjectFile AddSimpleCSharpProject(
+			FileReference ProjectPath,
+			bool bShouldBuildForAllSolutionTargets,
+			bool bForceDevelopmentConfiguration,
+			bool bShouldBuildByDefaultForSolutionTargets = true)
 		{
 			VCSharpProjectFile Project;
 
-			FileReference ProjectFileName = FileReference.Combine(Unreal.EngineSourceDirectory, "Programs", ProjectName, Path.GetFileName(ProjectName) + ".csproj");
-
-			FileInfo Info = new FileInfo(ProjectFileName.FullName);
+			FileInfo Info = new(ProjectPath.FullName);
 			if (Info.Exists)
 			{
-				Project = CSharpProjCache[ProjectFileName];
+				Project = CSharpProjCache[ProjectPath];
 
 				Project.ShouldBuildForAllSolutionTargets = bShouldBuildForAllSolutionTargets;
 				Project.ShouldBuildByDefaultForSolutionTargets = bShouldBuildByDefaultForSolutionTargets;
@@ -2535,7 +2545,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				throw new BuildException(ProjectFileName.FullName + " doesn't exist!");
+				throw new BuildException(ProjectPath.FullName + " doesn't exist!");
 			}
 
 			return Project;
@@ -2582,7 +2592,7 @@ namespace UnrealBuildTool
 				// Ignore projects for platforms we can't build for
 				List<(ProjectFile, ProjectTarget)> SupportedTargets = Targets.Where(x => x.Item2.SupportedPlatforms.Any(x => GetIntelliSensePlatforms().Contains(x))).ToList();
 
-				using ITimelineEvent CompileTimer = Timeline.ScopeEvent("Compiling Rules Assemblies");
+				using TelemetrySpan CompileTimer = UbtTracer.StartActiveSpan("Compiling Rules Assemblies");
 				using (ProgressWriter Progress = new ProgressWriter("Compiling Rules Assemblies", true, Logger))
 				{
 					int TasksFinished = 0;
@@ -2612,12 +2622,12 @@ namespace UnrealBuildTool
 						Progress.Write(Interlocked.Increment(ref TasksFinished), SupportedTargets.Count);
 					}
 				}
-				CompileTimer.Finish();
+				CompileTimer.End();
 
 				ConcurrentBag<UEBuildTarget> BuildTargets = [];
 				ConcurrentDictionary<UEBuildTarget, ProjectFile> BuildTargetToProjectFile = new();
 				ConcurrentDictionary<UEBuildTarget, string> BuildTargetToCompileEnvironmentCacheKey = new();
-				using ITimelineEvent BuildTargetsTimer = Timeline.ScopeEvent("Creating Build Targets", Logger);
+				using TelemetrySpan BuildTargetsTimer = UbtTracer.StartActiveSpan("Creating Build Targets");
 				using (ProgressWriter Progress = new ProgressWriter("Creating Build Targets", true, Logger))
 				{
 					int NumTargets = SupportedTargets.Count;
@@ -2626,7 +2636,7 @@ namespace UnrealBuildTool
 
 					void CreateBuildTarget(ProjectFile TargetProjectFile, ProjectTarget CurTarget)
 					{
-						using ITimelineEvent _ = Timeline.ScopeEvent(CurTarget.Name);
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan(CurTarget.Name);
 
 						List<string> NewArguments = new List<string>(Arguments.Length + 4);
 						if (CurTarget.TargetRules!.Type != TargetType.Program)
@@ -2664,10 +2674,10 @@ namespace UnrealBuildTool
 
 					Parallel2.ForEach(SupportedTargets, Item => CreateBuildTarget(Item.Item1, Item.Item2));
 				}
-				BuildTargetsTimer.Finish();
+				BuildTargetsTimer.End();
 
 				string ProgressInfoText = OperatingSystem.IsWindows() ? "Binding IntelliSense data" : "Generating data for project indexing";
-				using ITimelineEvent IntellisenseTimer = Timeline.ScopeEvent(ProgressInfoText, Logger);
+				using TelemetrySpan IntellisenseTimer = UbtTracer.StartActiveSpan(ProgressInfoText);
 				using (ProgressWriter Progress = new ProgressWriter(ProgressInfoText + "...", true, Logger))
 				{
 					int TasksFinished = 0;
@@ -2683,7 +2693,7 @@ namespace UnrealBuildTool
 
 					void Gen(UEBuildTarget Target)
 					{
-						using ITimelineEvent _ = Timeline.ScopeEvent(Target.TargetName);
+						using TelemetrySpan _ = UbtTracer.StartActiveSpan(Target.TargetName);
 						ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> ModulesForTarget = [];
 
 						// If the project generator just cares about the result of UEBuildTarget.Create, skip generating the compile environments.
@@ -2733,7 +2743,7 @@ namespace UnrealBuildTool
 						Gen(Target);
 					});
 
-					using ITimelineEvent _ = Timeline.ScopeEvent("AddModules");
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan("AddModules");
 					Parallel2.ForEach(toAdd, kv =>
 					{
 						// We have to sort this array because there are multiple .build.cs that shares same Source folder (WireInterface among others)
@@ -2941,7 +2951,7 @@ namespace UnrealBuildTool
 
 			Parallel2.ForEach(AllModuleFiles, (CurModuleFile) =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent(CurModuleFile.GetFileName());
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan(CurModuleFile.GetFileName());
 
 				// The module's "base directory" is simply the directory where its xxx.Build.cs file is stored.  We'll always
 				// harvest source files for this module in this base directory directory and all of its sub-directories.
@@ -3063,7 +3073,7 @@ namespace UnrealBuildTool
 			});
 
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("AddPlugins");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("AddPlugins");
 				Parallel2.ForEach(PluginsToAdd, (Rec) =>
 				{
 					AddPluginFilesToProject(Rec.Item1, Rec.Item2, Rec.Item3);
@@ -3393,7 +3403,7 @@ namespace UnrealBuildTool
 			// First step
 			Parallel2.ForEach(AllTargetsExceptSubTargets, (TargetFilePath) =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent(TargetFilePath.GetFileNameWithoutAnyExtensions());
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan(TargetFilePath.GetFileNameWithoutAnyExtensions());
 
 				TargetRules TargetRulesObject;
 				string ProjectFileNameBase;
@@ -3975,7 +3985,7 @@ namespace UnrealBuildTool
 						return;
 					}
 
-					using ITimelineEvent _ = Timeline.ScopeEvent(CurProject.ProjectFilePath.GetFileName());
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan(CurProject.ProjectFilePath.GetFileName());
 
 					if (!CurProject.WriteProjectFile(SupportedPlatforms, SupportedConfigurations, PlatformProjectGenerators, Logger))
 					{
@@ -4081,13 +4091,8 @@ namespace UnrealBuildTool
 				try
 				{
 					Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-					// When WriteAllText is passed Encoding.UTF8 it likes to write a BOM marker
-					// at the start of the file (adding two bytes to the file length).  For most
-					// files this is only mildly annoying but for Makefiles it can actually make
-					// them un-useable.
-					// To fix this we explicitly define UTF8 Encoding without BOM for all platform
-					// if another encoding is not specified in the call
-					File.WriteAllText(FileName, NewFileContents, InEncoding ?? new UTF8Encoding(false));
+					// Encoding.Default is UTF8 without bom
+					File.WriteAllText(FileName, NewFileContents, InEncoding ?? Encoding.Default);
 					Logger.LogDebug("Saved {Path}", Path.GetFileName(FileName));
 				}
 				catch (Exception ex)

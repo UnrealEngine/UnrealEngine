@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,10 +12,13 @@
 #include "LayeredMove.h"
 #include "LayeredMoveGroup.h"
 #include "MovementModifier.h"
+#include "MovementModifierLogic.h"
 #include "MoverDataModelTypes.h"
 #include "InstantMovementEffect.h"
 #include "UObject/Interface.h"
 #include <functional>
+#include "MoverInputCmdContext.h"
+#include "MoverSyncState.h"
 
 #include "MoverSimulationTypes.generated.h"
 
@@ -182,142 +186,7 @@ struct FScheduledLayeredMove
 };
 
 /**
- * The client generates this representation of "input" to the simulated actor for one simulation frame. This can be direct mapping
- * of controls, or more abstract data. It is composed of a collection of typed structs that can be customized per project.
- */
-USTRUCT(BlueprintType)
-struct FMoverInputCmdContext
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	FMoverDataCollection InputCollection;
-
-	UScriptStruct* GetStruct() const
-	{
-		return StaticStruct();
-	}
-
-	void NetSerialize(const FNetSerializeParams& P)
-	{
-		bool bIgnoredResult(false);
-		InputCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
-	}
-
-	void ToString(FAnsiStringBuilderBase& Out) const
-	{
-		InputCollection.ToString(Out);
-	}
-
-	void Interpolate(const FMoverInputCmdContext* From, const FMoverInputCmdContext* To, float Pct)
-	{
-		InputCollection.Interpolate(From->InputCollection, To->InputCollection, Pct);
-	}
-
-	void Reset()
-	{
-		InputCollection.Empty();
-	}
-};
-
-
-/** State we are evolving frame to frame and keeping in sync (frequently changing). It is composed of a collection of typed structs 
- *  that can be customized per project. Mover actors are required to have FMoverDefaultSyncState as one of these structs.
- */
-USTRUCT(BlueprintType)
-struct FMoverSyncState
-{
-	GENERATED_BODY()
-
-public:
-
-	// The mode we ended up in from the prior frame, and which we'll start in during the next frame
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
-	FName MovementMode;
-
-	// Additional moves influencing our proposed motion
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
-	FLayeredMoveGroup LayeredMoves;
-
-	// Additional moves influencing our proposed motion
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
-	FLayeredMoveInstanceGroup LayeredMoveInstances;
-
-	// Additional modifiers influencing our simulation
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Mover)
-	FMovementModifierGroup MovementModifiers;
-
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	FMoverDataCollection SyncStateCollection;
-
-	FMoverSyncState()
-	{
-		MovementMode = NAME_None;
-	}
-
-	bool HasSameContents(const FMoverSyncState& Other) const
-	{
-		return MovementMode == Other.MovementMode &&
-			LayeredMoves.HasSameContents(Other.LayeredMoves) &&
-			LayeredMoveInstances.HasSameContents(Other.LayeredMoveInstances) &&
-			MovementModifiers.HasSameContents(Other.MovementModifiers) &&
-			SyncStateCollection.HasSameContents(Other.SyncStateCollection);
-	}
-
-	UScriptStruct* GetStruct() const { return StaticStruct(); }
-
-
-	void NetSerialize(const FNetSerializeParams& P)
-	{
-		P.Ar << MovementMode;
-		LayeredMoves.NetSerialize(P.Ar);
-		LayeredMoveInstances.NetSerialize(P.Ar);
-		MovementModifiers.NetSerialize(P.Ar);
-
-		bool bIgnoredResult(false);
-		SyncStateCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
-	}
-
-	void ToString(FAnsiStringBuilderBase& Out) const
-	{
-		Out.Appendf("MovementMode: %s\n", TCHAR_TO_ANSI(*MovementMode.ToString()));
-		Out.Appendf("Layered Moves: %s\n", TCHAR_TO_ANSI(*LayeredMoves.ToSimpleString()));
-		Out.Appendf("Layered Moves: %s\n", TCHAR_TO_ANSI(*LayeredMoveInstances.ToSimpleString()));
-		Out.Appendf("Movement Modifiers: %s\n", TCHAR_TO_ANSI(*MovementModifiers.ToSimpleString()));
-		SyncStateCollection.ToString(Out);
-	}
-
-	bool ShouldReconcile(const FMoverSyncState& AuthorityState) const
-	{
-		return (MovementMode != AuthorityState.MovementMode) || 
-			   SyncStateCollection.ShouldReconcile(AuthorityState.SyncStateCollection) ||
-			   MovementModifiers.ShouldReconcile(AuthorityState.MovementModifiers);
-	}
-
-	void Interpolate(const FMoverSyncState* From, const FMoverSyncState* To, float Pct)
-	{
-		MovementMode = To->MovementMode;
-		LayeredMoves = To->LayeredMoves;
-		LayeredMoveInstances = To->LayeredMoveInstances;
-		MovementModifiers = To->MovementModifiers;
-
-		SyncStateCollection.Interpolate(From->SyncStateCollection, To->SyncStateCollection, Pct);
-	}
-
-	// Resets the sync state to its default configuration and removes any
-	// active or queued layered modes and modifiers
-	void Reset()
-	{
-		MovementMode = NAME_None;
-		SyncStateCollection.Empty();
-		LayeredMoves.Reset();
-		LayeredMoveInstances.Reset();
-		MovementModifiers.Reset();
-	}
-};
-
-/** 
- *  Double Buffer struct for various Mover data. 
+ *  Double Buffer struct for various Mover data.
  */
 template<typename T>
 struct FMoverDoubleBuffer
@@ -350,66 +219,6 @@ struct FMoverDoubleBuffer
 private:
 	uint32 ReadIndex = 0;
 	T Buffer[2];
-};
-
-// Auxiliary state that is input into the simulation (changes rarely)
-USTRUCT(BlueprintType)
-struct FMoverAuxStateContext
-{
-	GENERATED_BODY()
-
-public:
-	UScriptStruct* GetStruct() const { return StaticStruct(); }
-
-	bool ShouldReconcile(const FMoverAuxStateContext& AuthorityState) const
-	{ 
-		return AuxStateCollection.ShouldReconcile(AuthorityState.AuxStateCollection); 
-	}
-
-	void NetSerialize(const FNetSerializeParams& P)
-	{
-		bool bIgnoredResult(false);
-		AuxStateCollection.NetSerialize(P.Ar, P.Map, bIgnoredResult);
-	}
-
-	void ToString(FAnsiStringBuilderBase& Out) const
-	{
-		AuxStateCollection.ToString(Out);
-	}
-
-	void Interpolate(const FMoverAuxStateContext* From, const FMoverAuxStateContext* To, float Pct)
-	{
-		AuxStateCollection.Interpolate(From->AuxStateCollection, To->AuxStateCollection, Pct);
-	}
-
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
-	FMoverDataCollection AuxStateCollection;
-};
-
-
-/**
- * Contains all state data for the start of a simulation tick
- */
-USTRUCT(BlueprintType)
-struct FMoverTickStartData
-{
-	GENERATED_BODY()
-
-	FMoverTickStartData() {}
-	FMoverTickStartData(
-			const FMoverInputCmdContext& InInputCmd,
-			const FMoverSyncState& InSyncState,
-			const FMoverAuxStateContext& InAuxState)
-		:  InputCmd(InInputCmd), SyncState(InSyncState), AuxState(InAuxState)
-	{
-	}
-
-	UPROPERTY(BlueprintReadOnly, Category=Mover)
-	FMoverInputCmdContext InputCmd;
-	UPROPERTY(BlueprintReadOnly, Category=Mover)
-	FMoverSyncState SyncState;
-	UPROPERTY(BlueprintReadOnly, Category=Mover)
-	FMoverAuxStateContext AuxState;
 };
 
 /**
@@ -447,31 +256,6 @@ struct FMoverTickEndData
 
 
 
-/**
- * FMoverSimContext: contains information about the systems supporting the active simulation. This is commonly
- * passed in to in-simulation functions and events.
- * All objects are guaranteed to exist for the lifetime of any function called with FMoverSimContext as an argument.
- * Do not cache references to them, as their lifetime is not guaranteed outside of the simulation.
- */
-USTRUCT(BlueprintType)
-struct FMoverSimContext
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = Mover)
-	TObjectPtr<UMoverSimulation> Simulation = nullptr;
-
-	UPROPERTY(BlueprintReadOnly, Category = Mover)
-	mutable FRollbackBlackboardSimWrapper Blackboard;
-
-	/** 
-	 * Owner of the simulation. True type is dependent on the situation (Actor, MoverComp, SG entity, etc.)
-	 * May be null when its lifetime can't be guaranteed
-	 */
-	UPROPERTY(BlueprintReadOnly, Category=Mover) 
-	TObjectPtr<UObject> SimulationOwner = nullptr;
-};
-
 
 // Input parameters to provide context for SimulationTick functions
 USTRUCT(BlueprintType)
@@ -482,11 +266,6 @@ struct FSimulationTickParams
 	// Information about the systems supporting the active simulation
 	UPROPERTY(BlueprintReadOnly, Category = Mover)
 	FMoverSimContext SimContext;
-
-	// Components involved in movement by the simulation
-	// This will be empty when the simulation is ticked asynchronously
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
-	FMovingComponentSet MovingComps;
 
 	// Blackboard (old style, soon to be removed)
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
@@ -505,24 +284,97 @@ struct FSimulationTickParams
 	FProposedMove ProposedMove;
 };
 
-UINTERFACE(MinimalAPI, BlueprintType)
-class UMoverInputProducerInterface : public UInterface
+/** Parameters for the pre-movement modifier callback. Only valid for the duration of the callback. Do not store. */
+struct FMovementModifierPreMovementParams
 {
-	GENERATED_BODY()
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Time and frame information for the movement about to be executed
+	FMoverTimeStep TimeStep;
 };
 
-/**
- * MoverInputProducerInterface: API for any object that can produce input for a Mover simulation frame
- */
-class IMoverInputProducerInterface : public IInterface
+/** Parameters for the post-movement modifier callback. Only valid for the duration of the callback. Do not store. */
+struct FMovementModifierPostMovementParams
 {
-	GENERATED_BODY()
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
 
-public:
-	/** Contributes additions to the input cmd for this simulation frame. Typically this is translating accumulated user input (or AI state) into parameters that affect movement. */
-	UFUNCTION(BlueprintNativeEvent)
-	MOVER_API void ProduceInput(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult);
+	// Time and frame information used during the movement that was just executed
+	FMoverTimeStep TimeStep;
+
+	// Simulation state after movement has occurred
+	const FMoverSyncState& SyncState;
+
+	// Auxiliary state after movement has occurred
+	const FMoverAuxStateContext& AuxState;
 };
+
+/** Parameters for synchronous movement modifier activation. Only valid for the duration of the callback. Do not store. */
+struct FMovementModifierActivatedParams
+{
+	FMoverSimContext SimContext;
+	FMoverTimeStep TimeStep;
+	const FMoverSyncState& SyncState;
+	const FMoverAuxStateContext& AuxState;
+};
+
+/** Parameters for synchronous movement modifier deactivation. Only valid for the duration of the callback. Do not store. */
+struct FMovementModifierDeactivatedParams
+{
+	FMoverSimContext SimContext;
+	FMoverTimeStep TimeStep;
+	const FMoverSyncState& SyncState;
+	const FMoverAuxStateContext& AuxState;
+};
+
+/** Parameters for layered move activation. Only valid for the duration of the callback. Do not store. */
+struct FLayeredMoveOnActivatedParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Blackboard (old style, soon to be removed)
+	UMoverBlackboard* SimBlackboard = nullptr;
+
+	// Simulation time at which this move became active
+	FMoverTime SimTime;
+};
+
+/** Parameters for layered move deactivation. Only valid for the duration of the callback. Do not store. */
+struct FLayeredMoveOnDeactivatedParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Blackboard (old style, soon to be removed)
+	UMoverBlackboard* SimBlackboard = nullptr;
+
+	// Simulation time at which this move stopped being active
+	FMoverTime SimTime;
+};
+
+/** Parameters passed to ApplyMovementEffect. Only valid for the duration of the call. Do not store. */
+struct FApplyInstantMovementEffectParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Simulation state at the start of the tick the effect is being applied during
+	const FMoverTickStartData& StartState;
+
+	// Time and frame information for the substep the effect is being applied during. This is a snapshot taken when
+	// the params are built, so they must be constructed fresh for each apply pass rather than reused across substeps.
+	FMoverTimeStep TimeStep;
+
+	// State the effect writes its changes into. Effects may also read it, since earlier effects and the
+	// movement mode contribute to it during the same substep.
+	FMoverSyncState& OutputState;
+
+	// Events authored by the effect, drained and dispatched by the caller
+	TArray<TSharedPtr<FMoverSimulationEventData>> OutputEvents;
+};
+
 
 
 /** 
@@ -938,6 +790,68 @@ namespace UE::Mover
 	};
 
 } // namespace UE::Mover
+
+
+/**
+ * Params used when queueing a movement modifier.
+ */
+struct FQueueModifierParams
+{
+	FQueueModifierParams() = default;
+	explicit FQueueModifierParams(TSharedPtr<FMovementModifierBase> InModifier)
+		: Modifier(InModifier)
+	{
+	}
+
+	/** The modifier to activate on the next simulation tick. */
+	TSharedPtr<FMovementModifierBase> Modifier;
+};
+
+/** Parameters used when queueing an instant movement effect through IMoverObjectInterface. */
+struct FQueueInstantMovementEffectParams
+{
+	FQueueInstantMovementEffectParams() = default;
+	explicit FQueueInstantMovementEffectParams(TSharedPtr<FInstantMovementEffect> InEffect)
+		: Effect(InEffect)
+	{
+	}
+
+	/** The effect to queue, matching UMoverComponent::QueueInstantMovementEffect. */
+	TSharedPtr<FInstantMovementEffect> Effect;
+};
+
+/** Parameters used when queueing a layered move through IMoverObjectInterface. */
+struct FQueueLayeredMoveParams
+{
+	FQueueLayeredMoveParams() = default;
+	explicit FQueueLayeredMoveParams(TSharedPtr<FLayeredMoveBase> InMove)
+		: Move(InMove)
+	{
+	}
+
+	/** The layered move to activate on the next simulation tick. */
+	TSharedPtr<FLayeredMoveBase> Move;
+};
+
+/** Parameters used when queueing an instanced movement modifier through IMoverObjectInterface. */
+struct FQueueInstancedMovementModifierParams
+{
+	FQueueInstancedMovementModifierParams() = default;
+	explicit FQueueInstancedMovementModifierParams(TSubclassOf<UMovementModifierLogic> InLogicClass, TSharedPtr<FMovementModifierInstancedData> InInstanceData = nullptr)
+		: LogicClass(InLogicClass)
+		, InstanceData(MoveTemp(InInstanceData))
+	{
+	}
+
+	/**
+	 * Required. The activation is bound to the simulation's registered logic of exactly this class (a registered subclass doesn't
+	 * stand in for it), so logic of this class must be registered with the simulation first.
+	 */
+	TSubclassOf<UMovementModifierLogic> LogicClass;
+
+	/** Optional per-activation state. When omitted, the simulation creates the registered logic's data type. */
+	TSharedPtr<FMovementModifierInstancedData> InstanceData;
+};
 
 
 // Params used when initiating a change in movement mode

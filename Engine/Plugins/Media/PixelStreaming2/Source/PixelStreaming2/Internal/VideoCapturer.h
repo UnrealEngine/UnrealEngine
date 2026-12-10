@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,6 +38,12 @@ namespace UE::PixelStreaming2
 		UE_API void ResetFrameCapturer();
 
 		UE_API void OnFrame(const IPixelCaptureInputFrame& InputFrame);
+
+		/**
+		 * This is broadcast each time a frame is pushed into the capturer.
+		 */
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnFramePushed, const IPixelCaptureInputFrame& /*InputFrame*/);
+		FOnFramePushed OnFramePushed;
 
 		/**
 		 * This is broadcast each time a frame exits the adapt process. Used to synchronize framerates with input rates.

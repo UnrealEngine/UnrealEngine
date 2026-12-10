@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -150,6 +151,28 @@ struct FMovieSceneSectionMovedParams
 
 	FMovieSceneSectionMovedParams(EPropertyChangeType::Type InMoveType) : MoveType(InMoveType) {}
 };
+
+namespace UE::MovieScene
+{
+	/**
+	 * While at least one instance is alive on the game thread, suppresses the
+	 * automatic UMovieSceneTrack::OnSectionMoved notification that some sections
+	 * emit from their range setters (SetRange/SetStartFrame/SetEndFrame).
+	 *
+	 * Interactive Sequencer edit tools mutate a section's range through those
+	 * setters and then call OnSectionMoved themselves; holding this for the
+	 * edit's duration keeps the move reported exactly once. Reentrant; game
+	 * thread only.
+	 */
+	struct FScopedSuppressOnSectionMovedNotify
+	{
+		MOVIESCENE_API FScopedSuppressOnSectionMovedNotify();
+		MOVIESCENE_API ~FScopedSuppressOnSectionMovedNotify();
+		FScopedSuppressOnSectionMovedNotify(const FScopedSuppressOnSectionMovedNotify&) = delete;
+		FScopedSuppressOnSectionMovedNotify& operator=(const FScopedSuppressOnSectionMovedNotify&) = delete;
+		static MOVIESCENE_API bool IsSuppressed();
+	};
+}
 
 /** Result of having moved sections in the editor */
 enum class EMovieSceneSectionMovedResult
@@ -435,6 +458,12 @@ public:
 	MOVIESCENE_API virtual void OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRowIndices);
 
 	/**
+	 * Called after the row of a section outered to this track changes, by whatever set it. A track that keeps state
+	 * derived from rows brings it in line here.
+	 */
+	virtual void OnSectionRowChanged(UMovieSceneSection& Section, int32 OldRowIndex) {}
+
+	/**
 	 * @return Whether evaluation of this track should be disabled due to deactive setting
 	 */
 	MOVIESCENE_API bool IsEvalDisabled(const bool bInCheckLocal = true) const;
@@ -522,6 +551,16 @@ public:
 	 * @param SectionIndex The section index to remove.
 	 */
 	MOVIESCENE_API void RemoveSectionAt(FSectionIndexParameter SectionIndex);
+
+protected:
+
+	/**
+	 * Runs the removal lifecycle for every section currently on this track without touching the
+	 * track's own storage. Call this from RemoveAllAnimationData overrides immediately before
+	 * emptying the section array, so sections and decorations are torn down the same way they
+	 * would be by a one-at-a-time RemoveSection.
+	 */
+	MOVIESCENE_API void NotifyAllSectionsRemoved();
 
 public:
 	/**

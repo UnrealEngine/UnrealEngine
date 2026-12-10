@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -18,7 +19,7 @@ bool FSkinnedMeshInstanceVisualizationDesc::IsValid() const
 {
 	for (const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc : Meshes)
 	{
-		if (MeshDesc.Asset && MeshDesc.InstancedSkinnedMeshComponentClass)
+		if (MeshDesc.Asset != nullptr && MeshDesc.InstancedSkinnedMeshComponentClass)
 		{
 			return true;
 		}

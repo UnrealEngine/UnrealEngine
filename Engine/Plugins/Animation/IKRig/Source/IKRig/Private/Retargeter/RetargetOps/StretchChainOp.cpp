@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Retargeter/RetargetOps/StretchChainOp.h"
 
@@ -107,6 +108,16 @@ const UClass* FIKRetargetStretchChainOpSettings::GetControllerType() const
 
 void FIKRetargetStretchChainOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
+	// copies everything except the chain settings (copied by chain name below) and the IK Rig (changing it requires reinit)
+	const TArray<FName> PropertiesToIgnore = {
+		GET_MEMBER_NAME_CHECKED(FIKRetargetStretchChainOpSettings, ChainsToStretch),
+		GET_MEMBER_NAME_CHECKED(FIKRetargetStretchChainOpSettings, IKRigAsset)};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetStretchChainOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+
 	// copy chains
 	const FIKRetargetStretchChainOpSettings* NewSettings = reinterpret_cast<const FIKRetargetStretchChainOpSettings*>(InSettingsToCopyFrom);
 	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainsToStretch, ChainsToStretch);
@@ -320,12 +331,29 @@ void FIKRetargetStretchChainOp::ApplyIKRigs(const UIKRigDefinition* InSourceIKRi
 
 FIKRetargetStretchChainOpSettings UIKRetargetStretchChainController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetStretchChainOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetStretchChainController::SetSettings(FIKRetargetStretchChainOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetStretchChainOpSettings::StaticStruct(), InSettings);
+}
+
+void UIKRetargetStretchChainController::SetIKRig(UIKRigDefinition* InIKRig)
+{
+	if (!HasOpSettings(TEXT("SetIKRig")))
+	{
+		return;
+	}
+	AssignTargetIKRigToOp(TEXT("SetIKRig"), InIKRig);
 }
 
 #undef LOCTEXT_NAMESPACE

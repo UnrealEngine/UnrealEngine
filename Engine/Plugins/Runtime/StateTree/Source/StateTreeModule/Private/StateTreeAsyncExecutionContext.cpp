@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeExecutionContext.h"
 #include "StateTreeTaskBase.h"
+#include "VisualLogger/VisualLogger.h"
 
 namespace UE::StateTree::Async
 {
@@ -83,14 +85,28 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::RequestTransition(FStat
 	{
 		FStateTreeTransitionRequest Request;
 		Request.SourceFrameID = FrameID;
-		Request.SourceStateID = StateID;
 		Request.TargetState = TargetState;
 		Request.Priority = Priority;
 		Request.Fallback = Fallback;
 
+		if (StateID.IsValid())
+		{
+			Request.SourceStateID = StateID;
+		}
+		else
+		{
+			if (ActivePath.Frame->ActiveStates.Num() == 0)
+			{
+				UE_VLOG_UELOG(Owner.Get(), LogStateTree, Warning, TEXT("Async RequestTransition called on %s using StateTree %s without an active state. Start() must be called before requesting a transition."),
+					*GetNameSafe(Owner.Get()), *GetFullNameSafe(StateTree.Get()));
+				return false;
+			}
+
+			Request.SourceStateID = ActivePath.Frame->ActiveStates.StateIDs[0];
+		}
+
 		Storage->AddTransitionRequest(Owner.Get(), Request);
 		ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage, UE::StateTree::ETickReason::TransitionRequest);
-
 		return true;
 	}
 
@@ -111,14 +127,14 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::BroadcastDelegate(const
 	UE::StateTree::Async::FActivePathInfo ActivePath = GetActivePathInfo();
 	if (ActivePath.IsValid())
 	{
-		FStateTreeExecutionState& Exec = Storage->GetMutableExecutionState();
-		Exec.DelegateActiveListeners.BroadcastDelegate(Dispatcher, Exec);
-		if (UE::StateTree::ExecutionContext::MarkDelegateAsBroadcasted(Dispatcher, *ActivePath.Frame, *Storage))
-		{
-			ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage, UE::StateTree::ETickReason::Delegate);
-		}
+		FStateTreeMinimalExecutionContext Context(Owner.Get(), StateTree.Get(), *Storage.Get());
 
-		return true;
+		const UStateTree* FrameStateTree = ActivePath.Frame->StateTree;
+		if (ensure(ActivePath.Frame->StateTree))
+		{
+			Context.BroadcastDelegate(FrameStateTree, Dispatcher);
+			return true;
+		}
 	}
 
 	return false;
@@ -177,80 +193,20 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::FinishTask(EStateTreeFi
 {
 	static_assert(bWithWriteAccess);
 
-	bool bSucceed = false;
-
 	UE::StateTree::Async::FActivePathInfo ActivePath = GetActivePathInfo();
 	if (ActivePath.IsValid())
 	{
-		FStateTreeExecutionState& Exec = Storage->GetMutableExecutionState();
+		FStateTreeMinimalExecutionContext Context(Owner.Get(), StateTree.Get(), *Storage.Get());
+
 		const UStateTree* FrameStateTree = ActivePath.Frame->StateTree;
 		if (ensure(FrameStateTree))
 		{
-			using namespace UE::StateTree;
-			using namespace UE::StateTree::ExecutionContext;
-
-			const int32 AssetNodeIndex = ActivePath.NodeIndex.AsInt32();
-			const int32 GlobalTaskBeginIndex = FrameStateTree->GlobalTasksBegin;
-			const int32 GlobalTaskEndIndex = FrameStateTree->GlobalTasksBegin + FrameStateTree->GlobalTasksNum;
-			const bool bIsGlobalTask = AssetNodeIndex >= GlobalTaskBeginIndex && AssetNodeIndex < GlobalTaskEndIndex;
-			const ETaskCompletionStatus TaskStatus = ExecutionContext::CastToTaskStatus(FinishType);
-
-			auto BroadcastDelegateHelper = [Self=this, FrameStateTree, AssetNodeIndex](const FTasksCompletionStatus::FSetStatusResult StatusResult)
-				{
-					// Broadcast task completion dispatcher only if status actually changed
-					if (StatusResult.bChanged)
-					{
-						check(FrameStateTree->GetNodes().IsValidIndex(AssetNodeIndex));
-						const FStateTreeTaskBase* TaskPtr = FrameStateTree->GetNode(AssetNodeIndex).GetPtr<const FStateTreeTaskBase>();
-						check(TaskPtr);
-						if (TaskPtr->bHasTaskCompletionDelegateDispatcher)
-						{
-							const FTaskCompletionDelegateDispatcherContainer Dispatchers = GetTaskCompletionDispatcher(FrameStateTree, AssetNodeIndex, StatusResult.CurrentStatus);
-							for (const FStateTreeDelegateDispatcher& Dispatcher : Dispatchers)
-							{
-								Self->BroadcastDelegate(Dispatcher);
-							}
-						}
-					}
-				};
-
-			bool bCompleted = false;
-			if (ActivePath.Frame->bIsGlobalFrame && bIsGlobalTask)
-			{
-				check(!ActivePath.StateHandle.IsValid());
-				const int32 FrameTaskIndex = AssetNodeIndex - GlobalTaskBeginIndex;
-				FTasksCompletionStatus GlobalTasksStatus = ActivePath.Frame->ActiveTasksStatus.GetStatus(FrameStateTree);
-				const FTasksCompletionStatus::FSetStatusResult GlobalStatusResult = GlobalTasksStatus.SetTaskStatusWithPriority(FrameTaskIndex, TaskStatus);
-				bCompleted = GlobalTasksStatus.IsCompleted();
-				BroadcastDelegateHelper(GlobalStatusResult);
-				bSucceed = true;
-			}
-			else if (ensure(ActivePath.StateHandle.IsValid()))
-			{
-				const FCompactStateTreeState& State = FrameStateTree->States[ActivePath.StateHandle.Index];
-				const int32 StateTaskBeginIndex = State.TasksBegin;
-				const int32 StateTaskEndIndex = State.TasksBegin + State.TasksNum;
-				const bool bIsStateTask = AssetNodeIndex >= StateTaskBeginIndex && AssetNodeIndex < StateTaskEndIndex;
-				if (bIsStateTask)
-				{
-					const int32 StateTaskIndex = AssetNodeIndex - State.TasksBegin;
-					FTasksCompletionStatus StateTasksStatus = ActivePath.Frame->ActiveTasksStatus.GetStatus(State);
-					const FTasksCompletionStatus::FSetStatusResult StateStatusResult = StateTasksStatus.SetTaskStatusWithPriority(StateTaskIndex, TaskStatus);
-					bCompleted = StateTasksStatus.IsCompleted();
-					BroadcastDelegateHelper(StateStatusResult);
-					bSucceed = true;
-				}
-			}
-
-			if (bCompleted)
-			{
-				Exec.bHasPendingCompletedState = true;
-				ScheduleNextTick(Owner.Get(), StateTree.Get(), *Storage, UE::StateTree::ETickReason::CompletedState);
-			}
+			const FStateTreeIndex16 TaskNodeIndex = ActivePath.NodeIndex;
+			return Context.FinishTask(FrameStateTree, TaskNodeIndex, FinishType);
 		}
 	}
 
-	return bSucceed;
+	return false;
 }
 
 template <bool bWithWriteAccess>

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DesktopPlatformBase.h"
 #include "HAL/FileManager.h"
@@ -27,7 +28,8 @@
 
 FDesktopPlatformBase::FDesktopPlatformBase()
 {
-	LauncherInstallationTimestamp = FDateTime::MinValue();
+	DatInstallationTimestamp = FDateTime::MinValue();
+	EglV2InstallationTimestamp = FDateTime::MinValue();
 }
 
 FString FDesktopPlatformBase::GetEngineDescription(const FString& Identifier)
@@ -1516,10 +1518,13 @@ const TArray<FTargetInfo>& FDesktopPlatformBase::GetTargetsForProject(const FStr
 		}
 	}
 
-	// Get the project source directory. If it doesn't exist, there are no targets for this project.
+	// Get the project source directory. If it doesn't exist, there are no targets for this project yet. Don't cache that: code can be
+	// added while the editor runs (Tools > New C++ Class), and a cached empty list would hide the project's new targets until a restart,
+	// so packaging would use the engine's UnrealGame target instead of the project's own target (UE-413063)
 	if (!IFileManager::Get().DirectoryExists(*ProjectSourceDir))
 	{
-		return ProjectFileToTargets.Add(NormalizedProjectFile, TArray<FTargetInfo>());
+		static const TArray<FTargetInfo> NoTargets;
+		return NoTargets;
 	}
 
 	// Otherwise, we'll have to run UBT to update it
@@ -1572,29 +1577,34 @@ FString FDesktopPlatformBase::GetDefaultProjectCreationPath()
 
 void FDesktopPlatformBase::ReadLauncherInstallationList()
 {
-	FString InstalledListFile = FString(FPlatformProcess::ApplicationSettingsDir()) / TEXT("UnrealEngineLauncher/LauncherInstalled.dat");
+	const FString DatInstallationFile = FString(FPlatformProcess::ApplicationSettingsDir()) / TEXT("UnrealEngineLauncher/LauncherInstalled.dat");
 
 	// If the file does not exist, manually check for the 4.0 or 4.1 manifest
-	FDateTime NewListTimestamp = IFileManager::Get().GetTimeStamp(*InstalledListFile);
-	if(NewListTimestamp == FDateTime::MinValue())
+	FDateTime NewDatTimestamp = IFileManager::Get().GetTimeStamp(*DatInstallationFile);
+	bool bReadDatList = false;
+	if(NewDatTimestamp == FDateTime::MinValue())
 	{
+		DatInstallationList.Reset();
+		DatInstallationTimestamp = FDateTime::MinValue();
 		if(LauncherInstallationList.Num() == 0)
 		{
 			CheckForLauncherEngineInstallation(TEXT("40003"), TEXT("UE_4.0"), LauncherInstallationList);
 			CheckForLauncherEngineInstallation(TEXT("1040003"), TEXT("UE_4.1"), LauncherInstallationList);
 		}
 	}
-	else if(NewListTimestamp != LauncherInstallationTimestamp)
+	else if(NewDatTimestamp != DatInstallationTimestamp)
 	{
 		// Read the installation manifest
 		FString InstalledText;
-		if (FFileHelper::LoadFileToString(InstalledText, *InstalledListFile))
+		if (FFileHelper::LoadFileToString(InstalledText, *DatInstallationFile))
 		{
 			// Deserialize the object
 			TSharedPtr< FJsonObject > RootObject;
 			TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create(InstalledText);
 			if (FJsonSerializer::Deserialize(Reader, RootObject) && RootObject.IsValid())
 			{
+				DatInstallationList.Reset();
+
 				// Parse the list of installations
 				TArray< TSharedPtr<FJsonValue> > InstallationList = RootObject->GetArrayField(TEXT("InstallationList"));
 				for(int32 Idx = 0; Idx < InstallationList.Num(); Idx++)
@@ -1607,12 +1617,171 @@ void FDesktopPlatformBase::ReadLauncherInstallationList()
 					{
 						FPaths::NormalizeDirectoryName(InstallLocation);
 						LauncherInstallationList.Add(AppName, InstallLocation);
+						DatInstallationList.Add(AppName, InstallLocation);
 					}
 				}
 			}
-			LauncherInstallationTimestamp = NewListTimestamp;
+			DatInstallationTimestamp = NewDatTimestamp;
+			bReadDatList = true;
 		}
 	}
+
+	// EGL v2 never writes LauncherInstalled.dat. It keeps its own install log for each user instead.
+	const FString EglV2InstallationFile = GetEglV2InstallationFile();
+	if (!EglV2InstallationFile.IsEmpty())
+	{
+		// EGL v2 compacts by renaming the log to .prev before moving the new one in, so only .prev may exist
+		FString InstallationFile = EglV2InstallationFile;
+		FDateTime NewTimestamp = IFileManager::Get().GetTimeStamp(*InstallationFile);
+		if (NewTimestamp == FDateTime::MinValue())
+		{
+			InstallationFile = EglV2InstallationFile + TEXT(".prev");
+			NewTimestamp = IFileManager::Get().GetTimeStamp(*InstallationFile);
+		}
+
+		// Timestamps have one-second resolution on Windows. The size catches an append within the same second.
+		const int64 NewFileSize = IFileManager::Get().FileSize(*InstallationFile);
+		bool bReadEglV2List = false;
+		if (NewTimestamp != FDateTime::MinValue() && (NewTimestamp != EglV2InstallationTimestamp || NewFileSize != EglV2InstallationSize))
+		{
+			TMap<FString, FString> NewInstallations;
+			if (ReadEglV2Installations(InstallationFile, NewInstallations))
+			{
+				EglV2InstallationTimestamp = NewTimestamp;
+				EglV2InstallationSize = NewFileSize;
+				bReadEglV2List = true;
+			}
+			else if (InstallationFile == EglV2InstallationFile && ReadEglV2Installations(EglV2InstallationFile + TEXT(".prev"), NewInstallations))
+			{
+				// Forget the timestamp and size of the log, so the next call reads the log again instead of .prev
+				EglV2InstallationTimestamp = FDateTime::MinValue();
+				EglV2InstallationSize = -1;
+				bReadEglV2List = true;
+			}
+
+			if (bReadEglV2List)
+			{
+				// Drop old listed engines that are no longer found by EGL v2, falling back to what LauncherInstalled.dat says about them
+				for (const TPair<FString, FString>& Previous : EglV2InstallationList)
+				{
+					if (!NewInstallations.Contains(Previous.Key))
+					{
+						if (const FString* DatLocation = DatInstallationList.Find(Previous.Key))
+						{
+							LauncherInstallationList.Add(Previous.Key, *DatLocation);
+						}
+						else
+						{
+							LauncherInstallationList.Remove(Previous.Key);
+						}
+					}
+				}
+				EglV2InstallationList = MoveTemp(NewInstallations);
+			}
+		}
+
+		// Re-apply after a .dat reload so EGL v2's entries keep precedence
+		if (bReadEglV2List || bReadDatList)
+		{
+			LauncherInstallationList.Append(EglV2InstallationList);
+		}
+	}
+}
+
+bool FDesktopPlatformBase::IsEglV2Installation(const FString& Identifier, const FString& Directory) const
+{
+	const FString AppName = TEXT("UE_") + Identifier;
+	const FString* EglV2Directory = EglV2InstallationList.Find(AppName);
+	return EglV2Directory && *EglV2Directory == Directory;
+}
+
+FString FDesktopPlatformBase::GetEglV2InstallationFile()
+{
+#if PLATFORM_WINDOWS
+	return FString(FPlatformProcess::UserSettingsDirMediumIntegrity()) / TEXT("com.epicgames.eglv2/installations.jsonl");
+#elif PLATFORM_MAC
+	return FString(FPlatformProcess::UserHomeDir()) / TEXT("Library/Application Support/com.epicgames.eglv2/installations.jsonl");
+#else
+	return FString();
+#endif
+}
+
+bool FDesktopPlatformBase::ReadEglV2Installations(const FString& FileName, TMap<FString, FString>& OutInstallations)
+{
+	// EGL v2 can append to the log while we read it. A torn last line is skipped below.
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *FileName, FFileHelper::EHashOptions::None, FILEREAD_AllowWrite))
+	{
+		return false;
+	}
+
+	TArray<FString> Lines;
+	Text.ParseIntoArrayLines(Lines);
+	if (Lines.Num() == 0)
+	{
+		return false;
+	}
+
+	// Line 1 is a header carrying the format version
+	TSharedPtr<FJsonObject> Header;
+	int32 FormatVersion = 0;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Lines[0]), Header)
+		|| !Header.IsValid()
+		|| !Header->TryGetNumberField(TEXT("version"), FormatVersion)
+		|| FormatVersion != 1)
+	{
+		return false;
+	}
+
+	// Every other line is a full record or a tombstone; the last line for an installationId wins.
+	// Any line which does not parse is skipped
+	TMap<FString, TSharedPtr<FJsonObject>> Records;
+	for (int32 Idx = 1; Idx < Lines.Num(); Idx++)
+	{
+		TSharedPtr<FJsonObject> Entry;
+		FString InstallationId;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Lines[Idx]), Entry)
+			|| !Entry.IsValid()
+			|| !Entry->TryGetStringField(TEXT("installationId"), InstallationId)
+			|| InstallationId.IsEmpty())
+		{
+			continue;
+		}
+
+		bool bDeleted = false;
+		if (Entry->TryGetBoolField(TEXT("deleted"), bDeleted) && bDeleted)
+		{
+			Records.Remove(InstallationId);
+		}
+		else
+		{
+			Records.Add(InstallationId, Entry);
+		}
+	}
+
+	for (const TPair<FString, TSharedPtr<FJsonObject>>& Record : Records)
+	{
+		bool bComplete = false;
+		FString Namespace, AppName, ParentInstallationId, InstallLocation;
+		Record.Value->TryGetBoolField(TEXT("complete"), bComplete);
+		Record.Value->TryGetStringField(TEXT("namespace"), Namespace);
+		Record.Value->TryGetStringField(TEXT("artifactId"), AppName);
+		Record.Value->TryGetStringField(TEXT("parentInstallationId"), ParentInstallationId);
+		Record.Value->TryGetStringField(TEXT("dir"), InstallLocation);
+
+		// Engines only: add-ons such as Fab or Bridge carry their engine's id as parent
+		if (bComplete
+			&& Namespace == TEXT("ue")
+			&& AppName.StartsWith(TEXT("UE_"), ESearchCase::CaseSensitive)
+			&& ParentInstallationId.IsEmpty()
+			&& InstallLocation.Len() > 0)
+		{
+			FPaths::NormalizeDirectoryName(InstallLocation);
+			FPaths::CollapseRelativeDirectories(InstallLocation);
+			OutInstallations.Add(AppName, InstallLocation);
+		}
+	}
+	return true;
 }
 
 void FDesktopPlatformBase::CheckForLauncherEngineInstallation(const FString &AppId, const FString &Identifier, TMap<FString, FString> &OutInstallations)

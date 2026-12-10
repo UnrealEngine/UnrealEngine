@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,7 +11,7 @@
 #include "AI/Navigation/NavigationTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Serialization/BulkData.h"
-#include "HAL/CriticalSection.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 #include "LandscapeHeightfieldCollisionComponent.generated.h"
 
@@ -182,7 +183,7 @@ public:
 	int32 HeightfieldRowsCount;
 	int32 HeightfieldColumnsCount;
 
-	mutable FRWLock CachedHeightFieldSamplesLock;
+	mutable FTransactionallySafeRWLock CachedHeightFieldSamplesLock;
 	FNavHeightfieldSamples CachedHeightFieldSamples;
 
 	enum ECollisionQuadFlags : uint8
@@ -339,11 +340,15 @@ public:
 
 	enum class ESnapFoliageInstancesFlags
 	{
+		None = 0,
+
+		// The following flags are mutually-exclusive :
 		ForceAll = 1 << 0, // Force-snap foliage instances across the entire component
 		MarkedAreasOnly = 1 << 1, // Only update the areas that have already been marked for snapping via MarkAreaForSnapFoliageInstances
+		ClearPendingBoxesOnly = 1 << 2, // Don't snap anything and clear DeferredSnapFoliageInstanceBoxes
 	};
 	FRIEND_ENUM_CLASS_FLAGS(ESnapFoliageInstancesFlags);
-	/** Snap foliage instances overlapping with the component */
+	/** (Potentially) snap foliage instances overlapping with the component according to the specified flags */
 	LANDSCAPE_API void SnapFoliageInstances(ESnapFoliageInstancesFlags InFlags);
 	/** Snap foliage instances overlapping with the specified area only */
 	LANDSCAPE_API void SnapFoliageInstances(const FBox& InInstanceBox);

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/OverriddenPropertySet.h"
 
@@ -166,6 +167,39 @@ EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenProper
 	return EOverriddenPropertyOperation::None;
 }
 
+EOverriddenPropertyOperation FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(TNotNull<UObject*> Owner, bool* bOutInherited, const FOverriddenPropertyNode** OutEndNode)
+{
+	if (bOutInherited)
+	{
+		*bOutInherited = false;
+	}
+	if (OutEndNode)
+	{
+		*OutEndNode = nullptr;
+	}
+
+	// During initialization objects don't yet have overrides, so we can early return here.
+	// Also, OS scopes might not be aligned for NewObject calls (they don't need to as we early return here in this case).
+	if (Owner->HasAnyFlags(RF_NeedInitialization))
+	{
+		return EOverriddenPropertyOperation::None;
+	}
+	
+	// Test if an OverridableSerialization scope is active.
+	if (!OverriddenPortTextPropertyPath || !OverriddenProperties)
+	{
+		return EOverriddenPropertyOperation::None;
+	}
+	
+	// Test that the scopes are aligned correctly.
+	if (!ensureMsgf(OverriddenProperties->GetOwner() == Owner, TEXT("Incorrect owner passed. Scopes are mismatching!")))
+	{
+		return EOverriddenPropertyOperation::None;
+	}
+	
+	return OverriddenProperties->GetOverriddenPropertyOperation(OverriddenPortTextPropertyPath->GetRootIterator(), bOutInherited, OutEndNode);
+}
+
 bool FOverridableSerializationLogic::ShouldPropertyShadowSerializeSubObject(TNotNull<const FProperty*> Property)
 {
 	// Check if the shadow serialization of subobject is enabled
@@ -288,9 +322,9 @@ FEnableOverridableSerializationScope::~FEnableOverridableSerializationScope()
 }
 
 //----------------------------------------------------------------------//
-// FOverridableTextImportPropertyPathScope
+// FOverridablePropertyPathScope
 //----------------------------------------------------------------------//
-FOverridableTextPortPropertyPathScope::FOverridableTextPortPropertyPathScope(const FProperty* InProperty, int32 InIndex/* = INDEX_NONE*/, EPropertyVisitorInfoType InPropertyInfo /*= EPropertyVisitorInfoType::None*/)
+FOverridablePropertyPathScope::FOverridablePropertyPathScope(const FProperty* InProperty, int32 InIndex/* = INDEX_NONE*/, EPropertyVisitorInfoType InPropertyInfo /*= EPropertyVisitorInfoType::None*/)
 {
 	if (!FOverridableSerializationLogic::IsEnabled())
 	{
@@ -312,7 +346,7 @@ FOverridableTextPortPropertyPathScope::FOverridableTextPortPropertyPathScope(con
 	Path->Push(FPropertyVisitorInfo(InProperty, InIndex, InPropertyInfo));
 }
 
-FOverridableTextPortPropertyPathScope::~FOverridableTextPortPropertyPathScope()
+FOverridablePropertyPathScope::~FOverridablePropertyPathScope()
 {
 	if (Property)
 	{
@@ -324,6 +358,25 @@ FOverridableTextPortPropertyPathScope::~FOverridableTextPortPropertyPathScope()
 		{
 			FOverridableSerializationLogic::ResetOverriddenPortTextPropertyPath();
 		}
+	}
+}
+
+//----------------------------------------------------------------------//
+// FEnableOverridablePropertyScope
+//----------------------------------------------------------------------//
+FEnableOverridablePropertyScope::FEnableOverridablePropertyScope(bool bEnableOverridableSerialization, FOverriddenPropertySet* OverriddenProperties)
+	: EnableOverridableSerializationScope(bEnableOverridableSerialization, OverriddenProperties)
+	, SavedPath(FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath())
+{
+	FOverridableSerializationLogic::ResetOverriddenPortTextPropertyPath();
+}
+
+FEnableOverridablePropertyScope::~FEnableOverridablePropertyScope()
+{
+	if (SavedPath)
+	{
+		check(FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath() == nullptr);
+		FOverridableSerializationLogic::SetOverriddenPortTextPropertyPath(*SavedPath);
 	}
 }
 
@@ -359,7 +412,7 @@ FOverriddenPropertyPath FOverriddenPropertyPath::operator+(const FOverriddenProp
 void FOverriddenPropertyPath::operator+=(const FName Name)
 {
 	Path.Emplace(Name);
-	CachedHash = HashCombine(CachedHash, GetTypeHash(Name));
+	CachedHash = HashCombineFast(CachedHash, GetTypeHash(Name));
 }
 
 void FOverriddenPropertyPath::operator+=(const TArray<FName>& Names)
@@ -381,11 +434,13 @@ FString FOverriddenPropertyPath::ToString() const
 //----------------------------------------------------------------------//
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(TNotNull<const FProperty*> Property)
 {
-	Path = Property->GetFName();
-
 	// append typename to the end of the property ID
 	UE::FPropertyTypeNameBuilder TypeNameBuilder;
 	Property->SaveTypeName(TypeNameBuilder);
+
+	Path.Empty(TypeNameBuilder.Num() + 1);
+	Path += Property->GetFName();
+
 	for (const UE::FPropertyTypeNameNode& Node : TypeNameBuilder)
 	{
 		Path += Node.Name;
@@ -423,6 +478,17 @@ FOverriddenPropertyNodeID FOverriddenPropertyNodeID::RootNodeId()
 	return Result;
 }
 
+FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromArrayElement(TNotNull<const FObjectPropertyBase*> ElementProperty, const void* ElementData)
+{
+	if (const UObject* CurrentObject = ElementProperty->GetObjectPropertyValue(ElementData))
+	{
+		return FOverriddenPropertyNodeID(CurrentObject);
+	}
+	
+	ensureMsgf(false, TEXT("This case is not handled"));
+	return FOverriddenPropertyNodeID();
+}
+
 FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromMapKey(const FProperty* KeyProperty, const void* KeyData)
 {
 	if (const FObjectPropertyBase* KeyObjectProperty = CastField<FObjectPropertyBase>(KeyProperty))
@@ -441,7 +507,7 @@ FOverriddenPropertyNodeID FOverriddenPropertyNodeID::FromMapKey(const FProperty*
 		return Result;
 	}
 		
-	checkf(false, TEXT("This case is not handled"))
+	ensureMsgf(false, TEXT("This case is not handled"));
 	return FOverriddenPropertyNodeID();
 }
 
@@ -590,11 +656,11 @@ FOverriddenPropertyNode& FOverriddenPropertyNode::FindOrAddNode(const FOverridde
 
 bool FOverriddenPropertyNode::RemoveSubPropertyNode(const FOverriddenPropertyNodeID& InNodeID)
 {
-	if (SubPropertyNodes.Remove(InNodeID))
-	{
-		return true;
-	}
-	return false;
+	return !!SubPropertyNodes.RemoveAll(
+		[&InNodeID](const FOverriddenPropertyNode& Node)
+		{
+			return Node == InNodeID;
+		});
 }
 
 void FOverriddenPropertyNode::Reset()
@@ -634,9 +700,28 @@ void FOverriddenPropertySet::RestoreOverriddenState(const FOverriddenPropertySet
 	bWasAdded = FromOverriddenProperties.bWasAdded;
 }
 
-EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperation(const FOverriddenPropertyNode* ParentPropertyNode, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const void* Data) const
+EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperation(const FOverriddenPropertyNode* ParentPropertyNode, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const FOverriddenPropertyNode** OutEndNode, const void* Data) const
 {
 	FOverridableManager& OverridableManager = FOverridableManager::Get();
+
+	if (bOutInheritedOperation)
+	{
+		*bOutInheritedOperation = false;
+	}
+	if (OutEndNode)
+	{
+		*OutEndNode = nullptr;
+	}
+
+	if (PropertyIterator) // Some input validation
+	{
+		const FProperty* FirstProperty = PropertyIterator->Property;
+		UClass* OwnerClass = FirstProperty ? FirstProperty->GetOwnerClass() : nullptr;
+		if (!ensureMsgf(OwnerClass && Owner && Owner->IsA(OwnerClass), TEXT("Invalid input passed to %hs."), __FUNCTION__))
+		{
+			return EOverriddenPropertyOperation::None;
+		}
+	}
 
 	const void* SubValuePtr = Data;
 	const FOverriddenPropertyNode* OverriddenPropertyNode = ParentPropertyNode;
@@ -667,7 +752,7 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 				// Forward any sub queries to the subobject
 				UObject* SubObject = TryGetInstancedSubObjectValue(ObjectProperty, SubValuePtr);
 				// This should not be needed in the property grid, as it should already been called on the subobject.
-				return SubObject ? OverridableManager.GetOverriddenPropertyOperation(SubObject, NextPropertyIterator, bOutInheritedOperation) : EOverriddenPropertyOperation::None;
+				return SubObject ? OverridableManager.GetOverriddenPropertyOperation(SubObject, NextPropertyIterator, bOutInheritedOperation, OutEndNode) : EOverriddenPropertyOperation::None;
 			}
 		}
 		// Special handling for array of instanced subobjects 
@@ -694,7 +779,7 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 					if (NextPropertyIterator)
 					{
 						// Forward any sub queries to the subobject
-						return SubObject ? OverridableManager.GetOverriddenPropertyOperation(SubObject, NextPropertyIterator, bOutInheritedOperation) : EOverriddenPropertyOperation::None;
+						return SubObject ? OverridableManager.GetOverriddenPropertyOperation(SubObject, NextPropertyIterator, bOutInheritedOperation, OutEndNode) : EOverriddenPropertyOperation::None;
 					}
 
 					if(CurrentOverriddenPropertyNode && SubObject)
@@ -706,6 +791,10 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 							if (bOutInheritedOperation)
 							{
 								*bOutInheritedOperation = false;
+							}
+							if (OutEndNode)
+							{
+								*OutEndNode = SubObjectOverriddenPropertyNode;
 							}
 							return SubObjectOverriddenPropertyNode->GetOperation();
 						}
@@ -745,7 +834,7 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 					{
 						if (UObject* ValueSubObject = TryGetInstancedSubObjectValue(ValueObjectProperty, MapHelper.GetValuePtr(InternalMapIndex)))
 						{
-							return OverridableManager.GetOverriddenPropertyOperation(ValueSubObject, NextPropertyIterator, bOutInheritedOperation);
+							return OverridableManager.GetOverriddenPropertyOperation(ValueSubObject, NextPropertyIterator, bOutInheritedOperation, OutEndNode);
 						}
 					}
 					// This is not a subobject property or an null subobject, return none at this point
@@ -764,6 +853,10 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 						{
 							*bOutInheritedOperation = false;
 						}
+						if (OutEndNode)
+						{
+							*OutEndNode = SubObjectOverriddenPropertyNode;
+						}
 						return SubObjectOverriddenPropertyNode->GetOperation();
 					}
 				}
@@ -779,6 +872,10 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 			{
 				*bOutInheritedOperation = NextPropertyIterator ? true : false;
 			}
+			if (OutEndNode && !NextPropertyIterator)
+			{
+				*OutEndNode = CurrentOverriddenPropertyNode;
+			}
 			return EOverriddenPropertyOperation::Replace;
 		}
 
@@ -788,6 +885,10 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 	if (bOutInheritedOperation)
 	{
 		*bOutInheritedOperation = PropertyIterator || ArrayIndex != INDEX_NONE;
+	}
+	if (OutEndNode && !PropertyIterator && ArrayIndex == INDEX_NONE)
+	{
+		*OutEndNode = OverriddenPropertyNode;
 	}
 	return OverriddenPropertyNode ? OverriddenPropertyNode->GetOperation() : EOverriddenPropertyOperation::None;
 }
@@ -1821,9 +1922,9 @@ UObject* FOverriddenPropertySet::TryGetInstancedSubObjectValue(const FObjectProp
 	return nullptr;
 }
 
-EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperation(FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation /*= nullptr*/) const
+EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperation(FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const FOverriddenPropertyNode** OutEndNode) const
 {
-	return GetOverriddenPropertyOperation(&RootNode, PropertyIterator, bOutInheritedOperation, Owner);
+	return GetOverriddenPropertyOperation(&RootNode, PropertyIterator, bOutInheritedOperation, OutEndNode, Owner);
 }
 
 bool FOverriddenPropertySet::ClearOverriddenProperty(FPropertyVisitorPath::Iterator PropertyIterator)
@@ -1982,6 +2083,17 @@ FOverriddenPropertyNode* FOverriddenPropertySet::RestoreOverriddenPropertyOperat
 			return nullptr;
 		}
 		OverriddenPropertyNode = &OverriddenPropertyNode->FindOrAddNode(FOverriddenPropertyNodeID(CurrentProperty));
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(CurrentProperty))
+		{
+			if (StructProperty->Struct && StructProperty->Struct->UseNativeSerialization())
+			{
+				// If we're trying to recurse through a native struct, go ahead and mark it as Replace. This matches what we do
+				//  in FOverriddenPropertySet::NotifyPropertyChange, and is needed here for paths such as copy/paste, which
+				//  may mark natively serialized struct subproperties as replaced in T3D
+				OverriddenPropertyNode->SetOperation(EOverriddenPropertyOperation::Replace);
+			}
+		}
+
 		++PropertyIterator;
 	}
 

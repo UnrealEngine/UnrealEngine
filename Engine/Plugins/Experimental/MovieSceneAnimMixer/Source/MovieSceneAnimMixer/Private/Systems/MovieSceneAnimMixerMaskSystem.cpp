@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Systems/MovieSceneAnimMixerMaskSystem.h"
 
 #include "AnimMixerComponentTypes.h"
+#include "AnimMixerOps/MovieSceneAnimMixerBlendOps.h"
 #include "MovieSceneAnimationMaskDecoration.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
@@ -15,7 +17,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframesPerBone.h"
 #include "Systems/WeightAndEasingEvaluatorSystem.h"
 #include "Systems/MovieSceneAnimMixerSystem.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerMaskSystem)
 
@@ -23,7 +25,7 @@
 // FCachedMaskAssetData
 // -----------------------------------------------------------------------
 
-void FCachedMaskAssetData::CacheFromAsset(UUAFBlendMask* InBlendMask)
+void FCachedMaskAssetData::CacheFromAsset(UUAFSkeletonBlendMask* InBlendMask)
 {
 	if (!InBlendMask)
 	{
@@ -58,7 +60,7 @@ void FCachedMaskAssetData::CacheFromAsset(UUAFBlendMask* InBlendMask)
 	InBlendMask->GetSkeletonCurveWeights().ForEachElement(GatherCurveDamping);
 }
 
-bool FCachedMaskAssetData::IsStale(const UUAFBlendMask* InBlendMask) const
+bool FCachedMaskAssetData::IsStale(const UUAFSkeletonBlendMask* InBlendMask) const
 {
 	return BlendMask.Get() != InBlendMask || !BlendMask.IsValid();
 }
@@ -78,7 +80,7 @@ void FMaskLayerAccumulation::ResetAccumulation()
 	bSingleSectionFullWeight = false;
 }
 
-void FMaskLayerAccumulation::AccumulateMask(UUAFBlendMask* BlendMask, double EasingWeight)
+void FMaskLayerAccumulation::AccumulateMask(UUAFSkeletonBlendMask* BlendMask, double EasingWeight)
 {
 	if (!BlendMask)
 	{
@@ -91,7 +93,7 @@ void FMaskLayerAccumulation::AccumulateMask(UUAFBlendMask* BlendMask, double Eas
 	}
 
 	// Get or create cached data for this mask asset
-	TObjectKey<UUAFBlendMask> AssetKey(BlendMask);
+	TObjectKey<UUAFSkeletonBlendMask> AssetKey(BlendMask);
 	FCachedMaskAssetData& CachedData = CachedAssets.FindOrAdd(AssetKey);
 	if (CachedData.IsStale(BlendMask))
 	{
@@ -311,6 +313,58 @@ struct FGatherMaskData
 							&AccumData->TaskCurveWeights, &AccumData->TaskAttributeWeights, Scale);
 
 						return Task;
+					};
+
+					// Build the same mask as a node description, for the anim node backend. Deferred
+					// like the task above, because sections easing in and out are still changing
+					// these weights.
+					auto* DescAccumulationsMap = Accumulations;
+					FMaskLayerKey DescAccumKey = Key;
+					Builder.BuildDesc = [DescAccumulationsMap, DescAccumKey](double LayerWeight)
+						-> TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>
+					{
+						TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
+
+						FMaskLayerAccumulation* AccumData = DescAccumulationsMap->Find(DescAccumKey);
+						if (!AccumData)
+						{
+							return Desc;
+						}
+
+						FMovieSceneMaskedLayerBlendOpDesc MaskedDesc;
+						MaskedDesc.MaskSkeleton = AccumData->MaskSkeleton;
+						MaskedDesc.LayerWeight = static_cast<float>(LayerWeight);
+
+						// Turn the accumulated damping back into a mask weight. Unlike the task above,
+						// the layer weight is not multiplied in here: the op applies it separately.
+						MaskedDesc.BoneWeights.Reset(AccumData->AccumulationBoneWeights.Num());
+						for (float Damping : AccumData->AccumulationBoneWeights)
+						{
+							MaskedDesc.BoneWeights.Add(1.0f - Damping);
+						}
+
+						// A mask covers curves and custom attributes as well as bones. Leaving these
+						// out passes them through at full strength while the bones cross-fade, so a
+						// masked-out layer's facial curves would still reach the face.
+						MaskedDesc.CurveWeights.Reset();
+						for (const TTuple<FName, float>& CurveWeight : AccumData->CurveWeightsMap)
+						{
+							MaskedDesc.CurveWeights.Add(CurveWeight.Key, 1.0f - CurveWeight.Value);
+						}
+
+						// Key these by attribute name alone. The blend cannot look an attribute up any
+						// other way, but an attribute is identified by its bone as well, so two bones
+						// sharing a name collapse to one weight here and the last one accumulated wins.
+						// The task form gives each its own. Fixing this needs the blend to resolve
+						// attributes by bone as well as by name.
+						MaskedDesc.AttributeWeights.Reset();
+						for (const TTuple<UE::Anim::FAttributeId, float>& AttrWeight : AccumData->AttributeWeightsMap)
+						{
+							MaskedDesc.AttributeWeights.Add(AttrWeight.Key.GetName(), 1.0f - AttrWeight.Value);
+						}
+
+						Desc.InitializeAs<FMovieSceneMaskedLayerBlendOpDesc>(MoveTemp(MaskedDesc));
+						return Desc;
 					};
 				}
 			}

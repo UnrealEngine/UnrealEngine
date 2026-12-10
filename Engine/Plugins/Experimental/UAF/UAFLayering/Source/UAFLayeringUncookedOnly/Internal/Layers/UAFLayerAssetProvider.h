@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -6,14 +7,17 @@
 #include "UAFLayerContentProviderBase.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "UAF/UAFAssetData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 
 #include "UAFLayerAssetProvider.generated.h"
 
 class UUAFLayer;
+class UUAFLayerStack_EditorData;
 class SWidget;
 
 // Layer content provider to support any pose outputting asset 
-USTRUCT()
+USTRUCT(DisplayName="Asset Layer")
 struct FUAFLayerAssetProvider : public FUAFLayerContentProviderBase
 {
 	GENERATED_BODY()
@@ -30,10 +34,26 @@ public:
 	FUAFLayerAssetProvider& operator=(FUAFLayerAssetProvider&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
-	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext) override;
-	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
+	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
+	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
+	
+	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer, const TSharedRef<IPropertyRowGenerator>& LayerRowGenerator) override;
+	virtual bool GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const override;
 
-	void SetLayerAsset(const UObject* InNewAsset);
+	UAFLAYERINGUNCOOKEDONLY_API void SetOwningLayer(UUAFLayer* InOwningLayer);
+	// Returns false and leaves the layer as it was when the provider has no owning layer, or when the anim node factory
+	// refuses the asset. Only the refusal tells the author
+	UAFLAYERINGUNCOOKEDONLY_API bool SetLayerAsset(UObject* InNewAsset);
+
+	/** The asset the layer plays, or null. */
+	UObject* GetLayerAsset() const
+	{
+		return LayerAsset;
+	}
+
+	// Whether an asset can be the content of a layer in the stack that EditorData edits, by the rule that SetLayerAsset
+	// applies. For the pickers and drop targets, so that they offer no asset that SetLayerAsset then refuses
+	static UAFLAYERINGUNCOOKEDONLY_API bool CanUseAsLayerAsset(const FAssetData& InAssetData, const UUAFLayerStack_EditorData* EditorData);
 	
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const override;
@@ -45,11 +65,21 @@ public:
 	
 private:
 	void OnLayerAssetSelectionChanged(const FAssetData& InAssetData);
+	bool IsObjectOwningLayerStack(const FSoftObjectPath& InObjectPath) const;
+	bool IsObjectOwningLayerStack(const TObjectPtr<UObject> InObject) const;
 	
 private:
 	UPROPERTY(EditAnywhere, Category = "Layer|Content")
 	TInstancedStruct<FUAFGraphFactoryAsset> AssetData; 
 	
+	// Anim node descriptor produced from the LayerAsset and user added modifiers
+	UPROPERTY(EditAnywhere, Category = "Layer|Content")
+	UE::UAF::FUAFAnimNodeDescEx LayerAssetAnimNodeDesc;
+
+	UPROPERTY()
+	TObjectPtr<UObject> LayerAsset = nullptr;
+
+	// Weak back-pointer to the layer that owns this provider
 	UPROPERTY()
 	TWeakObjectPtr<UUAFLayer> OuterLayer = nullptr;
 
@@ -57,10 +87,6 @@ private:
 	UE_DEPRECATED(5.8, "Factory Parameters are not used directly anymore, instead it uses FUAFAssetData internally")
 	UPROPERTY()
 	FAnimNextFactoryParams Parameters_DEPRECATED;
-	
-	UE_DEPRECATED(5.8, "Using UObject based assets directly is deprecated, use AssetData instead")
-	UPROPERTY()
-	TObjectPtr<UObject> LayerAsset_DEPRECATED = nullptr;
 #endif
 	
 };

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -163,6 +164,9 @@ public:
 
 	DATAFLOWENGINE_API void RefreshSubGraphName();
 
+	/** Call from the PostLoad of the owning Dataflow asset, binds the handlers skipped by a load off the game thread */
+	void PostLoad();
+
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual void PostSerialize(const FArchive& Ar) override;
@@ -177,7 +181,7 @@ private:
 	/* End IOwnerInterface */
 
 
-	void UnregisterHandlers(UDataflowSubGraph* SubGraph);
+	void UnregisterHandlers();
 	void RegisterHandlers(UDataflowSubGraph* SubGraph);
 	void OnSubGraphChanged(const struct FEdGraphEditAction& InAction);
 	void OnSomeSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason);
@@ -187,6 +191,7 @@ private:
 	void SyncOutputsPropertyBagWithSubGraph();
 
 	bool IsValid() const;
+	bool IsInOwningGraph() const;
 
 	UPROPERTY()
 	FGuid SubGraphGuid;
@@ -207,7 +212,10 @@ private:
 	FInstancedPropertyBag OutputsPropertyBag;
 
 	TWeakObjectPtr<UDataflow> DataflowAssetWeakPtr;
+	/** The sub-graph OnGraphChangedHandle is bound to, so unregistering never depends on a guid lookup */
+	TWeakObjectPtr<UDataflowSubGraph> RegisteredSubGraphWeakPtr;
 	FDelegateHandle OnGraphChangedHandle;
+	bool bHandlersRegistered = false;
 };
 
 namespace UE::Dataflow

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DeviceProfileManager.h: Declares the FDeviceProfileManager class.
@@ -127,6 +128,18 @@ public:
 	* Overrides the device profile. The original profile can be restored with RestoreDefaultDeviceProfile
 	*/
 	ENGINE_API void SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile);
+
+	/** Same as above, but pre-seeds matched fragments and skips the matching-rules rematch. */
+	ENGINE_API void SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments);
+
+	/** Read and process all of the fragment matching rules. Returns an array containing the names of fragments selected. */
+	static ENGINE_API TArray<FSelectedFragmentProperties> FindMatchingFragments(const FString& ParentDP, class FConfigCacheIni* PreviewConfigSystem);
+
+	/** Convert a FSelectedFragmentProperties array to a string. */
+	static ENGINE_API const FString FragmentPropertyArrayToFragmentString(const TArray<FSelectedFragmentProperties>& FragmentProperties, bool bEnabledOnly, bool bIncludeTags, bool bAlphaSort);
+
+	/** Parse the engine's fragment-string format ("Frag1,[tag]Frag2,...") into a fragment array. Inverse of FragmentPropertyArrayToFragmentString. */
+	static ENGINE_API TArray<FSelectedFragmentProperties> FragmentStringToFragmentProperties(const FString& FragmentString);
 
 	/**
 	* Restore the device profile to the default for this device
@@ -279,10 +292,33 @@ public:
 		DPM_SetCVarsForSingleFragment,
 	};
 
+	/** Inputs to a GatherDeviceProfileCVars run.*/
+	struct FGatherCVarsContext
+	{
+		const FString* DeviceProfileName;
+		EDeviceProfileMode Mode;
+
+		// When null, resolved automatically. Set to a platform's config (ForPlatform(DeviceType)) to preview another
+		// platform's DP, so matching uses that platform's selector. Shared DPs also exist in the
+		// host config, so the auto path can wrongly pick GConfig.
+		FConfigCacheIni* ConfigSystem = nullptr;
+
+		FGatherCVarsContext(const FString* InDeviceProfileName, EDeviceProfileMode InMode, FConfigCacheIni* InConfigSystem = nullptr)
+			: DeviceProfileName(InDeviceProfileName), Mode(InMode), ConfigSystem(InConfigSystem) {}
+
+		const FString& GetDeviceProfileName() const { check(DeviceProfileName != nullptr); return *DeviceProfileName; }
+	};
+
 	/**
 	 * Walk the device profile/fragment chain to get the final set ot CVars in a unified way
 	 */
-	static ENGINE_API TMap<FName, FString> GatherDeviceProfileCVars(const FString& DeviceProfileName, EDeviceProfileMode GatherMode);
+	static ENGINE_API TMap<FName, FString> GatherDeviceProfileCVars(const FGatherCVarsContext& Context);
+
+	UE_DEPRECATED(5.9, "Use GatherDeviceProfileCVars(const FGatherCVarsContext&) instead.")
+	static TMap<FName, FString> GatherDeviceProfileCVars(const FString& DeviceProfileName, EDeviceProfileMode GatherMode)
+	{
+		return GatherDeviceProfileCVars(FGatherCVarsContext(&DeviceProfileName, GatherMode));
+	}
 
 	/**
 	 * Gather all the cvars from the static device profile and then add all of the possible cvars+values from the dynamic/matched rule fragments.
@@ -320,15 +356,8 @@ private:
 	 */
 	static ENGINE_API void SetDeviceProfileCVars(const FString& DeviceProfileName);
 
-
-	/** Read and process all of the fragment matching rules. Returns an array containing the names of fragments selected. */
-	static ENGINE_API TArray<FSelectedFragmentProperties> FindMatchingFragments(const FString& ParentDP, class FConfigCacheIni* PreviewConfigSystem);
-
 	/** Read and discover all of the possible fragments referenced by the matching rules. Returns an array containing the names of fragments selected. */
 	static ENGINE_API TArray<FString> FindAllReferencedFragmentsFromMatchedRules(const FString& ParentDP, FConfigCacheIni* ConfigSystem);
-
-	/** Convert a FSelectedFragmentProperties array to a string */
-	static ENGINE_API const FString FragmentPropertyArrayToFragmentString(const TArray<FSelectedFragmentProperties>& FragmentProperties, bool bEnabledOnly, bool bIncludeTags, bool bAlphaSort);
 
 	/** Get the current platform's the selector module. Can return null */
 	static ENGINE_API class IDeviceProfileSelectorModule* GetDeviceProfileSelectorModule();

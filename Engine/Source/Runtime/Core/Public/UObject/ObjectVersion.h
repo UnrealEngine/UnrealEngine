@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -21,25 +22,31 @@ class FCbWriter;
 /**
  * Versioning
  *
- * We now have two enums for global versioning, EUnrealEngineObjectUE5Version and EUnrealEngineObjectUE4Version
- * which can be updated independently of each other. This allows us to potentially make version changed in the UE4
- * code base in the future and still have packages saved with those changes to be compatible with the UE5 code base.
- * 
- * The struct FPackageFileVersion should be used to contain the version number rather than storing the UE4/UE5 specific
- * version numbers. It provides overloads for testing against both version enum types for convenience.
+ * Global versioning uses two enums stored in FPackageFileVersion:
+ * - EUnrealEngineObjectLegacyVersion (FileVersionUE4): the UE4 versions, frozen. Fallback if the package version must
+ *   ever change in UE5 (unlikely).
+ * - EUnrealEngineObjectCurrentVersion (FileVersionUE5): the current global version, edited only in //UE6/Main and
+ *   frozen in //UE5/Main by a static_assert.
+ * The former names EUnrealEngineObjectUE4Version / EUnrealEngineObjectUE5Version remain as aliases; the struct members
+ * keep their historical names because they mirror the on-disk field names.
+ *
+ * Use FPackageFileVersion rather than the raw version numbers; it provides comparison overloads for both enums.
  *
  * Note that when reporting versioning problems we often use FPackageFileVersion::ToValue which returns the highest
  * version valid in the structure. This allows us to keep reporting code simple and hide the fact that there are two
  * version numbers from end users. However this does mean that if a version mismatch is encountered due to a future
- * extension of EUnrealEngineObjectUE4Version, then the error message given might look odd. Although given that we are
- * unlikely to be changing EUnrealEngineObjectUE4Version in the future the risk is deemed worth it.
+ * extension of EUnrealEngineObjectLegacyVersion, then the error message given might look odd. Although given that we are
+ * unlikely to be changing EUnrealEngineObjectLegacyVersion in the future the risk is deemed worth it.
  */
 
 
-/** This enum is the version for UE5 and should ONLY be edited in UE5Main branch! */
-enum class EUnrealEngineObjectUE5Version : uint32
+/**
+ * FROZEN in //UE5/Main: do not add values here. New global versions are added in //UE6/Main.
+ * If the package version must ever change in UE5 (unlikely), add the value to EUnrealEngineObjectLegacyVersion instead.
+ */
+enum class EUnrealEngineObjectCurrentVersion : uint32
 {
-	// Note that currently the oldest loadable package version is EUnrealEngineObjectUEVersion::VER_UE4_OLDEST_LOADABLE_PACKAGE
+	// Note that currently the oldest loadable package version is EUnrealEngineObjectLegacyVersion::VER_UE4_OLDEST_LOADABLE_PACKAGE
 	// this can be enabled should we ever deprecate UE4 versions entirely
 	//OLDEST_LOADABLE_PACKAGE = ???,
 
@@ -102,14 +109,20 @@ enum class EUnrealEngineObjectUE5Version : uint32
 	// Adds a table of hierarchical type information for imports in a package
 	IMPORT_TYPE_HIERARCHIES,
 
-	// -----<new versions can be added before this line>-------------------------------------------------
+	// -----<FROZEN in //UE5/Main: see the static_assert below>------------------------------------------
 	// - this needs to be the last line (see note below)
 	AUTOMATIC_VERSION_PLUS_ONE,
 	AUTOMATIC_VERSION = AUTOMATIC_VERSION_PLUS_ONE - 1
 };
 
-/** This enum is the version for UE4 and should ONLY be edited in UE4 Main branch! */
-enum EUnrealEngineObjectUE4Version
+/** Former name, kept as a plain alias so existing code compiles unchanged. */
+using EUnrealEngineObjectUE5Version = EUnrealEngineObjectCurrentVersion;
+
+static_assert((uint32)EUnrealEngineObjectCurrentVersion::AUTOMATIC_VERSION == 1018,
+	"Frozen in //UE5/Main: add the value to EUnrealEngineObjectLegacyVersion instead and coordinate with //UE6/Main."); //-V501
+
+/** Frozen UE4-era versions. Fallback if the package version must ever change in UE5 (unlikely). Never edit from //UE6/Main. */
+enum EUnrealEngineObjectLegacyVersion
 {
 	VER_UE4_OLDEST_LOADABLE_PACKAGE = 214,
 
@@ -744,6 +757,9 @@ enum EUnrealEngineObjectUE4Version
 	VER_UE4_AUTOMATIC_VERSION = VER_UE4_AUTOMATIC_VERSION_PLUS_ONE - 1
 };
 
+/** Former name, kept as a plain alias so existing code compiles unchanged. */
+using EUnrealEngineObjectUE4Version = EUnrealEngineObjectLegacyVersion;
+
 enum EUnrealEngineObjectLicenseeUEVersion
 {
 	VER_LIC_NONE = 0,
@@ -752,7 +768,8 @@ enum EUnrealEngineObjectLicenseeUEVersion
 	VER_LIC_AUTOMATIC_VERSION = VER_LIC_AUTOMATIC_VERSION_PLUS_ONE - 1
 };
 
-static_assert(EUnrealEngineObjectUE4Version::VER_UE4_AUTOMATIC_VERSION < (int32)EUnrealEngineObjectUE5Version::INITIAL_VERSION, "UE4 versioning must be lower than the start of UE5 versioning");
+static_assert(EUnrealEngineObjectLegacyVersion::VER_UE4_AUTOMATIC_VERSION < (int32)EUnrealEngineObjectCurrentVersion::INITIAL_VERSION,
+	"Legacy versioning must be lower than the start of Current versioning");
 
 /**
  * This object combines all of our version enums into a single easy to use structure
@@ -761,9 +778,9 @@ static_assert(EUnrealEngineObjectUE4Version::VER_UE4_AUTOMATIC_VERSION < (int32)
 struct FPackageFileVersion
 {
 	FPackageFileVersion() = default;
-	FPackageFileVersion(int32 UE4Version, EUnrealEngineObjectUE5Version UE5Version)
-		: FileVersionUE4(UE4Version)
-		, FileVersionUE5((int32)UE5Version)
+	FPackageFileVersion(int32 LegacyVersion, EUnrealEngineObjectCurrentVersion CurrentVersion)
+		: FileVersionUE4(LegacyVersion)
+		, FileVersionUE5((int32)CurrentVersion)
 	{
 
 	}
@@ -775,14 +792,14 @@ struct FPackageFileVersion
 		FileVersionUE5 = 0;
 	}
 
-	/** Creates and returns a FPackageFileVersion based on a single EUnrealEngineObjectUEVersion and no other versions. */
+	/** Creates and returns a FPackageFileVersion based on a single EUnrealEngineObjectLegacyVersion and no other versions. */
 	CORE_API static FPackageFileVersion CreateUE4Version(int32 Version);
-	CORE_API static FPackageFileVersion CreateUE4Version(EUnrealEngineObjectUE4Version Version);
+	CORE_API static FPackageFileVersion CreateUE4Version(EUnrealEngineObjectLegacyVersion Version);
 
 	/** Returns the highest valid version number which is considered to be the 'true' version number */
 	int32 ToValue() const
 	{
-		if (FileVersionUE5 >= (int32)EUnrealEngineObjectUE5Version::INITIAL_VERSION)
+		if (FileVersionUE5 >= (int32)EUnrealEngineObjectCurrentVersion::INITIAL_VERSION)
 		{
 			return FileVersionUE5;
 		}
@@ -792,38 +809,38 @@ struct FPackageFileVersion
 		}
 	}
 
-	/** UE4 version comparisons */
-	bool operator !=(EUnrealEngineObjectUE4Version Version) const
+	/** Legacy version comparisons */
+	bool operator !=(EUnrealEngineObjectLegacyVersion Version) const
 	{
 		return FileVersionUE4 != Version;
 	}
 
-	/** UE4 version comparisons */
-	bool operator <(EUnrealEngineObjectUE4Version Version) const
+	/** Legacy version comparisons */
+	bool operator <(EUnrealEngineObjectLegacyVersion Version) const
 	{
 		return FileVersionUE4 < Version;
 	}
 
-	/** UE4 version comparisons */
-	bool operator >=(EUnrealEngineObjectUE4Version Version) const
+	/** Legacy version comparisons */
+	bool operator >=(EUnrealEngineObjectLegacyVersion Version) const
 	{
 		return FileVersionUE4 >= Version;
 	}
 
-	/** UE5 version comparisons */
-	bool operator !=(EUnrealEngineObjectUE5Version Version) const
+	/** Current version comparisons */
+	bool operator !=(EUnrealEngineObjectCurrentVersion Version) const
 	{
 		return FileVersionUE5 != (int32)Version;
 	}
 
-	/** UE5 version comparisons  */
-	bool operator <(EUnrealEngineObjectUE5Version Version) const
+	/** Current version comparisons */
+	bool operator <(EUnrealEngineObjectCurrentVersion Version) const
 	{
 		return FileVersionUE5 < (int32)Version;
 	}
 
-	/** UE5 version comparisons */
-	bool operator >=(EUnrealEngineObjectUE5Version Version) const
+	/** Current version comparisons */
+	bool operator >=(EUnrealEngineObjectCurrentVersion Version) const
 	{
 		return FileVersionUE5 >= (int32)Version;
 	}
@@ -873,7 +890,7 @@ public:
 };
 
 #define VER_LATEST_ENGINE_UE4           PREPROCESSOR_ENUM_PROTECT(VER_UE4_AUTOMATIC_VERSION)
-#define VER_LATEST_ENGINE_UE5           PREPROCESSOR_ENUM_PROTECT(EUnrealEngineObjectUE5Version::AUTOMATIC_VERSION)
+#define VER_LATEST_ENGINE_UE5           PREPROCESSOR_ENUM_PROTECT(EUnrealEngineObjectCurrentVersion::AUTOMATIC_VERSION)
 #define VER_UE4_DEPRECATED_PACKAGE      PREPROCESSOR_ENUM_PROTECT(VER_UE4_OLDEST_LOADABLE_PACKAGE)
 #define VER_LATEST_ENGINE_LICENSEEUE4   PREPROCESSOR_ENUM_PROTECT(VER_LIC_AUTOMATIC_VERSION)
 

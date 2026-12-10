@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RemoteControlPresetRebindingManager.h"
 
@@ -63,7 +64,7 @@ namespace RCPresetRebindingManager
 		}
 
 		const EObjectFlags ExcludeFlags = RF_ClassDefaultObject | RF_ArchetypeObject | RF_Transient;
-		for (TObjectIterator<UActorComponent> It(ExcludeFlags, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UActorComponent> It(ExcludeFlags, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			AddRelevantClassesForObject(*It);
 		}

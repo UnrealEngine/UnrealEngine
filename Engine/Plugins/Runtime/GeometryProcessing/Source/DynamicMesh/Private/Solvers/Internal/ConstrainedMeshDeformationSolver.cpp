@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ConstrainedMeshDeformationSolver.h"
 #include "Solvers/LaplacianMatrixAssembly.h"
@@ -76,7 +77,7 @@ void FConstrainedMeshDeformationSolver::AddConstraint(const int32 VtxId, const d
 {
 	const auto& ToIndex = VtxLinearization.ToIndex();
 
-	if (VtxId > ToIndex.Num())
+	if (!ToIndex.IsValidIndex(VtxId))
 	{
 		return;
 	}
@@ -107,7 +108,7 @@ bool FConstrainedMeshDeformationSolver::UpdateConstraintPosition(const int32 Vtx
 	bool Result = false;
 	const auto& ToIndex = VtxLinearization.ToIndex();
 
-	if (VtxId > ToIndex.Num())
+	if (!ToIndex.IsValidIndex(VtxId))
 	{
 		return Result;
 	}
@@ -134,7 +135,7 @@ bool FConstrainedMeshDeformationSolver::UpdateConstraintWeight(const int32 VtxId
 	bool Result = false;
 	const auto& ToIndex = VtxLinearization.ToIndex();
 
-	if (VtxId > ToIndex.Num())
+	if (!ToIndex.IsValidIndex(VtxId))
 	{
 		return Result;
 	}
@@ -147,7 +148,7 @@ bool FConstrainedMeshDeformationSolver::UpdateConstraintWeight(const int32 VtxId
 		// Add should over-write any existing value for this key
 		ConstraintWeightMap.Add(TTuple<int32, double>(Index, Weight));
 
-		Result = ConstraintPositionMap.Contains(VtxId);
+		Result = ConstraintPositionMap.Contains(Index);
 	}
 	return Result;
 }
@@ -159,7 +160,7 @@ bool FConstrainedMeshDeformationSolver::IsConstrained(const int32 VtxId) const
 
 	const auto& ToIndex = VtxLinearization.ToIndex();
 
-	if (VtxId > ToIndex.Num())
+	if (!ToIndex.IsValidIndex(VtxId))
 	{
 		return Result;
 	}
@@ -205,7 +206,7 @@ bool FConstrainedMeshDeformationSolver::CopyInternalPositions(const FSOAPosition
 
 	// 
 	const auto& ToVtxId = VtxLinearization.ToId();
-	const int32 MaxVtxId = ToVtxId.Num(); // NB: this is really max_used + 1 in the mesh.  See  FDynamicMesh3::MaxVertexID()
+	const int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 
 	if (LinearArray.Num() != MaxVtxId)
 	{
@@ -226,7 +227,7 @@ bool FConstrainedMeshDeformationSolver::CopyInternalPositions(const FSOAPosition
 bool FConstrainedMeshDeformationSolver::CopyBoundaryPositions(TArray<FVector3d>& LinearArray) const
 {
 	const auto& ToVtxId = VtxLinearization.ToId();
-	const int32 MaxVtxId = ToVtxId.Num();
+	const int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 
 	if (LinearArray.Num() != MaxVtxId)
 	{

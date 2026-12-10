@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DaySequenceEditorSpawnRegister.h"
 
@@ -274,11 +275,15 @@ void FDaySequenceEditorSpawnRegister::OnPreObjectSaved(UObject* Object, FObjectP
 				UMovieSceneSequence*  ThisSequence = Sequencer->GetEvaluationTemplate().GetSequence(Pair.Value.TemplateID);
 				FMovieSceneSpawnable* Spawnable    = MovieSceneBeingSaved->FindSpawnable(Pair.Value.ObjectBindingID);
 
-				if (SpawnedObject && Spawnable && ThisSequence == SequenceBeingSaved)
+				if (SpawnedObject && Spawnable && ThisSequence == SequenceBeingSaved && Pair.Value.bHasBeenModified)
 				{
 					SaveDefaultSpawnableStateImpl(*Spawnable, ThisSequence, SpawnedObject, Sequencer->GetSharedPlaybackState());
 				}
 			}
+
+			// Only re-save on subsequent saves if something is modified again, otherwise any round-trip error
+			// in the spawned object's state gets written back to the template on every save.
+			SequencesWithModifiedObjects.Remove(SequenceBeingSaved);
 		}
 	}
 }

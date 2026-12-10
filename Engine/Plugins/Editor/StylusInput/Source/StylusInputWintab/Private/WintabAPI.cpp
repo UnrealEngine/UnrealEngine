@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WintabAPI.h"
 
@@ -44,7 +45,8 @@ namespace UE::StylusInput::Wintab
 		const TCHAR* User32DllName = TEXT("User32.dll");
 		if (void* User32DllHandle = GetDllHandle(User32DllName))
 		{
-			GetDllExport(User32DllName, User32DllHandle, TEXT("GetWindowRect"), GetWindowRect);
+			GetDllExport(User32DllName, User32DllHandle, TEXT("GetClientRect"), GetClientRect);
+			GetDllExport(User32DllName, User32DllHandle, TEXT("ClientToScreen"), ClientToScreen);
 			GetDllExport(User32DllName, User32DllHandle, TEXT("GetSystemMetrics"), GetSystemMetrics);
 		}
 
@@ -246,7 +248,8 @@ namespace UE::StylusInput::Wintab
 	{
 		bool bSuccess = true;
 
-		bSuccess &= GetWindowRect != nullptr;
+		bSuccess &= GetClientRect != nullptr;
+		bSuccess &= ClientToScreen != nullptr;
 		bSuccess &= GetSystemMetrics != nullptr;
 		bSuccess &= WtInfo != nullptr;
 		bSuccess &= WtOpen != nullptr;
@@ -282,7 +285,8 @@ namespace UE::StylusInput::Wintab
 				}
 			};
 
-			Append(TEXT("GetWindowRect"), reinterpret_cast<const void*>(GetWindowRect));
+			Append(TEXT("GetClientRect"), reinterpret_cast<const void*>(GetClientRect));
+			Append(TEXT("ClientToScreen"), reinterpret_cast<const void*>(ClientToScreen));
 			Append(TEXT("GetSystemMetrics"), reinterpret_cast<const void*>(GetSystemMetrics));
 			Append(TEXT("WTInfoW"), reinterpret_cast<const void*>(WtInfo));
 			Append(TEXT("WTOpenW"), reinterpret_cast<const void*>(WtOpen));

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Engine/AssetManagerTypes.h"
 #include "Engine/AssetManager.h"
@@ -78,6 +79,18 @@ void FPrimaryAssetTypeInfo::FillRuntimeData(bool& bIsValid, bool& bBaseClassWasL
 		bBaseClassWasLoaded = true;
 		AssetBaseClassLoaded = AssetBaseClass.LoadSynchronous();
 	}
+
+#if !WITH_EDITOR
+	// UE 5.9: a native base class whose module this game was built without (the editor's GameFeatures plugin writes
+	// the GameFeatureData rule into the project's DefaultGame.ini, and a game without the plugin then ensured at every start).
+	// The type is skipped, as before; a warning instead of the ensure.
+	if (!AssetBaseClassLoaded && AssetBaseClass.ToSoftObjectPath().GetLongPackageName().StartsWith(TEXT("/Script/")))
+	{
+		UE_LOG(LogAssetManager, Warning, TEXT("Primary Asset Type %s skipped: its class %s is not in this build (a scan rule for a module the target does not include)"), *PrimaryAssetType.ToString(), *AssetBaseClass.ToString());
+		bBaseClassWasLoaded = false;
+		return;
+	}
+#endif
 
 	if (!ensureMsgf(AssetBaseClassLoaded, TEXT("Failed to load class %s for Primary Asset Type %s!"), *AssetBaseClass.ToString(), *PrimaryAssetType.ToString()))
 	{
@@ -274,7 +287,7 @@ void UAssetManagerSettings::PostEditChangeProperty(FPropertyChangedEvent& Proper
 		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
 		{
 			// Check if the new value already exists in the global tags list
-			int32 Index = PropertyChangedEvent.GetArrayIndex(PropertyName.ToString());
+			int32 Index = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
 			if (Index > 0)
 			{
 				TSet<FName>::TIterator It = MetaDataTagsForAssetRegistry.CreateIterator();

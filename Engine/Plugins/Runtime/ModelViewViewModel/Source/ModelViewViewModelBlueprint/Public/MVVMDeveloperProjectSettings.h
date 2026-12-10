@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -15,6 +16,10 @@ class UMVVMViewModelContextResolver;
 class UPanelWidget;
 enum class EMVVMBlueprintViewModelContextCreationType : uint8;
 enum class EMVVMExecutionMode : uint8;
+namespace UE::MVVM
+{
+	struct FMVVMConstFieldVariant;
+}
 
 /**
  * 
@@ -61,6 +66,14 @@ enum class EMVVMDeveloperConversionFunctionFilterType : uint8
 	AllowedList UMETA(DisplayName="Conversion Function Library"),
 };
 
+UENUM()
+enum class EMVVMMaterialParameterValidationMode : uint8
+{
+	Off  UMETA(DisplayName = "Off"),
+	Warn UMETA(DisplayName = "Warn"),
+	Error UMETA(DisplayName = "Error"),
+};
+
 
 /**
  * Implements the settings for the MVVM Editor
@@ -82,6 +95,8 @@ public:
 	UE_API bool PropertyHasFiltering(const UStruct* ObjectStruct, const FProperty* Property) const;
 	UE_API bool IsPropertyAllowed(const UBlueprint* Context, const UStruct* ObjectStruct, const FProperty* Property) const;
 	UE_API bool IsFunctionAllowed(const UBlueprint* Context, const UClass* ObjectClass, const UFunction* Function) const;
+	/** Is every field of the path valid and allowed, each one tested against the container of the field before it. The first field is tested against RootContainer. */
+	UE_API bool IsPropertyPathAllowed(const UBlueprint* Context, const UStruct* RootContainer, TArrayView<const UE::MVVM::FMVVMConstFieldVariant> PropertyPath) const;
 	UE_API bool IsConversionFunctionAllowed(const UBlueprint* Context, const UFunction* Function) const;
 	UE_API bool IsConversionFunctionAllowed(const UBlueprint* Context, const TSubclassOf<UK2Node> Function) const;
 
@@ -162,6 +177,20 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Features")
 	bool bAllowConditionBinding = true;
 
+	/** How many conversion functions a binding can chain, counting the root and any nested as its arguments. 1 disables nesting. */
+	UPROPERTY(EditAnywhere, config, Category = "Features", meta = (ClampMin = 1))
+	int32 MaxConversionFunctionChainLength = 3;
+
+	/**
+	 * Compile-time validator for Conversion functions with a Material Parameter.
+	 * Catches typo'd or unset ParameterName, unresolvable destinations (null brush material,
+	 * chained empty paths, non-material resources, asset load failures, cross-mode swaps).
+	 * Off: Validator does not run.
+	 * Warn / Error: Emits compile warnings / errors.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = "Validation")
+	EMVVMMaterialParameterValidationMode MaterialParameterValidationMode = EMVVMMaterialParameterValidationMode::Warn;
+
 	/** Allow to create an instanced viewmodel directly in the view editor. */
 	UPROPERTY(EditAnywhere, config, Category = "Features", meta=(DisplayName="Experimental - Can Create Viewmodel In View"))
 	bool bCanCreateViewModelInView = false;
@@ -218,6 +247,10 @@ public:
 	/** Useful in the case we want to create conditions directly on widget fields. */
 	UPROPERTY()
 	bool bAllowWidgetInConditionSource = false;
+
+	/** Default state of the View Bindings panel's design-time preview toggle the first time a WBP editor opens; the per-WBP override is transient and lost on UE restart. */
+	UPROPERTY(EditAnywhere, config, Category = "Designer Preview")
+	bool bDesignerPreviewActiveByDefault = false;
 
 private:
 	/** MVVM Generated function permission list */

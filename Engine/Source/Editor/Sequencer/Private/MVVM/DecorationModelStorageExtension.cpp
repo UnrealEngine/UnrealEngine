@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MVVM/DecorationModelStorageExtension.h"
 
@@ -75,23 +76,19 @@ void FDecorationModelStorageExtension::SyncDecorationModels(
 
 	// Build the set of currently visible decorations on this container
 	TSet<UObject*> VisibleDecorations;
-	for (const TObjectPtr<UObject>& Decoration : Container->GetDecorations())
-	{
-		if (!Decoration)
+	VisibleDecorations.Reserve(Container->GetDecorationEntries().Num());
+	Container->ForEachObjectDecoration([&VisibleDecorations, InSequencer](UObject* Decoration)
 		{
-			continue;
-		}
+			const bool bHasDecorationEditor = InSequencer
+				&& InSequencer->FindDecorationEditor(Decoration->GetClass()) != nullptr;
 
-		const bool bHasDecorationEditor = InSequencer
-			&& InSequencer->FindDecorationEditor(Decoration->GetClass()) != nullptr;
-
-		if (Cast<IMovieSceneChannelDecoration>(Decoration.Get()) ||
-			Cast<IMovieSceneSectionProviderDecoration>(Decoration.Get()) ||
-			bHasDecorationEditor)
-		{
-			VisibleDecorations.Add(Decoration.Get());
-		}
-	}
+			if (Cast<IMovieSceneChannelDecoration>(Decoration) ||
+				Cast<IMovieSceneSectionProviderDecoration>(Decoration) ||
+				bHasDecorationEditor)
+			{
+				VisibleDecorations.Add(Decoration);
+			}
+		});
 
 	// Create or update models for each visible decoration
 	for (UObject* Decoration : VisibleDecorations)
@@ -137,10 +134,8 @@ void FDecorationModelStorageExtension::SyncDecorationModels(
 		StaleModel->RemoveFromParent();
 	}
 
-	// Clean up stale decoration models on section outliners. When decorations are
-	// removed from a section, the event fires before the decoration is actually
-	// removed from the container, so event-driven cleanup can't detect the change.
-	// This deferred check catches it during the subsequent rebuild.
+	// Clean up stale decoration models on section outliners. Undo reverts Decorations through
+	// Serialize without firing a removal event, so those models outlive their decoration.
 	for (TSharedPtr<FSectionOutlinerModel> SectionOutliner : OutlinerChildren.IterateSubList<FSectionOutlinerModel>())
 	{
 		if (!SectionOutliner)
@@ -173,14 +168,15 @@ void FDecorationModelStorageExtension::SyncDecorationModels(
 
 			// Check if this decoration is still on the section
 			bool bStillExists = false;
-			for (const TObjectPtr<UObject>& SectionDecoration : Section->GetDecorations())
-			{
-				if (SectionDecoration.Get() == Decoration)
+			Section->ForEachObjectDecorationBreakable([Decoration, &bStillExists](UObject* const SectionDecoration)
 				{
-					bStillExists = true;
-					break;
-				}
-			}
+					if (SectionDecoration == Decoration)
+					{
+						bStillExists = true;
+						return false;
+					}
+					return true;
+				});
 
 			if (!bStillExists)
 			{

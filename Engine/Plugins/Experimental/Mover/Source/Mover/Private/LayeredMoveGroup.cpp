@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LayeredMoveGroup.h"
 #include "LayeredMoveBase.h"
@@ -53,7 +54,7 @@ bool FLayeredMoveInstanceGroup::operator==(const FLayeredMoveInstanceGroup& Othe
 
 void FLayeredMoveInstanceGroup::QueueLayeredMove(const TSharedPtr<FLayeredMoveInstance>& Move)
 {
-	if (ensure(Move.IsValid() && Move->HasLogic()))
+	if (ensure(Move.IsValid() && Move->HasLogicObject()))
 	{
 		QueuedMoves.Add(Move);
 		// TODO NS: Add simple string support and re add this log
@@ -96,7 +97,7 @@ void FLayeredMoveInstanceGroup::ApplyResidualVelocity(FProposedMove& ProposedMov
 	}
 	ResetResidualVelocity();
 }
-bool FLayeredMoveInstanceGroup::GenerateMixedMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMovementMixer& MovementMixer, UMoverBlackboard* SimBlackboard, FProposedMove& OutMixedMove)
+bool FLayeredMoveInstanceGroup::GenerateMixedMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMovementMixer& MovementMixer, UMoverBlackboard* SimBlackboard, FProposedMove& OutMixedMove)
 {
 	// Tick and accumulate all active moves
 	// Gather all proposed moves and distill this into a cumulative movement report. May include separate additive vs override moves.
@@ -135,12 +136,22 @@ void FLayeredMoveInstanceGroup::NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSe
 			// They are not safe to use until after the NetSerialize() that immediately follows below (so don't add anything in between!) 
 			MovesArray.SetNumZeroed(NumMovesToSerialize);
 			
+			int32 NumLoadedMoves = 0;
 			for (int32 MoveIdx = 0; MoveIdx < NumMovesToSerialize && !Ar.IsError(); ++MoveIdx)
 			{
 				MovesArray[MoveIdx] = MakeShared<FLayeredMoveInstance>(MakeShared<FLayeredMoveInstancedData>(), nullptr);
 				FLayeredMoveInstance* Move = MovesArray[MoveIdx].Get();
 				Move->NetSerialize(Ar);
+
+				if (!Ar.IsError())
+				{
+					++NumLoadedMoves;
+				}
 			}
+
+			// On an archive error, drop the move that failed to load and the slots after it, which were never filled.
+			// A partially loaded move may have the wrong data type for its logic, and consumers expect no null entries.
+			MovesArray.SetNum(NumLoadedMoves);
 		}
 		else
 		{
@@ -161,13 +172,20 @@ void FLayeredMoveInstanceGroup::NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSe
 
 void FLayeredMoveInstanceGroup::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
+	// NetSerialize never leaves null entries, but a GC pass must not crash on a malformed group.
 	for (const TSharedPtr<FLayeredMoveInstance>& Move : ActiveMoves)
 	{
-		Move->AddReferencedObjects(Collector);
+		if (Move.IsValid())
+		{
+			Move->AddReferencedObjects(Collector);
+		}
 	}
 	for (const TSharedPtr<FLayeredMoveInstance>& Move : QueuedMoves)
 	{
-		Move->AddReferencedObjects(Collector);
+		if (Move.IsValid())
+		{
+			Move->AddReferencedObjects(Collector);
+		}
 	}
 }
 
@@ -186,23 +204,17 @@ void FLayeredMoveInstanceGroup::Reset()
 	TagCancellationRequests.Empty();
 }
 
-void FLayeredMoveInstanceGroup::PopulateMissingActiveMoveLogic(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
+void FLayeredMoveInstanceGroup::ResolveMissingLogicObjects(const TArray<TObjectPtr<ULayeredMoveLogic>>& RegisteredMoves)
 {
-	for (TSharedPtr<FLayeredMoveInstance> ActiveMove : ActiveMoves)
-	{
-		if (ActiveMove && !ActiveMove->HasLogic())
+	// A move whose logic class isn't registered here can't run: every tick would hit the ensure in GenerateMove. Remove it.
+	// FLayeredMoveInstance::ResolveMissingLogicObjects binds the logic if it can, and logs a warning if it can't.
+	auto IsMissingLogic = [&RegisteredMoves](const TSharedPtr<FLayeredMoveInstance>& Move)
 		{
-			bool bPopulatedActiveMoveLogic = ActiveMove->PopulateMissingActiveMoveLogic(RegisteredMoves);
-		}
-	}
+			return !Move.IsValid() || !Move->ResolveMissingLogicObjects(RegisteredMoves);
+		};
 
-	for (TSharedPtr<FLayeredMoveInstance> QueuedMove : QueuedMoves)
-	{
-		if (QueuedMove && !QueuedMove->HasLogic())
-		{
-			bool bPopulatedActiveMoveLogic = QueuedMove->PopulateMissingActiveMoveLogic(RegisteredMoves);
-		}
-	}
+	ActiveMoves.RemoveAll(IsMissingLogic);
+	QueuedMoves.RemoveAll(IsMissingLogic);
 }
 
 FString FLayeredMoveInstanceGroup::ToSimpleString() const
@@ -275,8 +287,27 @@ void FLayeredMoveInstanceGroup::CancelMovesByTag(FGameplayTag Tag, bool bRequire
 
 }
 
+bool FLayeredMoveInstanceGroup::HasActiveMoveWithTag(FGameplayTag Tag, bool bRequireExactMatch) const
+{
+	return ActiveMoves.ContainsByPredicate([Tag, bRequireExactMatch](const TSharedPtr<FLayeredMoveInstance>& Move)
+		{
+			return (Move.IsValid() && Move->HasGameplayTag(Tag, bRequireExactMatch));
+		});
+}
 
-void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync)
+void FLayeredMoveInstanceGroup::GetActiveMoveTags(FGameplayTagContainer& InOutTags) const
+{
+	for (const TSharedPtr<FLayeredMoveInstance>& Move : ActiveMoves)
+	{
+		if (Move.IsValid())
+		{
+			Move->GetGameplayTags(InOutTags);
+		}
+	}
+}
+
+
+void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, bool bIsAsync, bool bRemoveFinishedMoves)
 {
 	bool bResidualVelocityOverridden = false;
 	bool bClampVelocityOverridden = false;
@@ -315,12 +346,14 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 	}
 
 	{
-
-		// Process completion of any active moves that are finished
-		ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, this]
+		// Process completion of any active moves that are finished. When finished moves are being kept, only those started at this
+		// time are kept: one started earlier that is finished now either was already removed when this time first ran, or finished
+		// during that run (e.g. its logic's IsFinished depends on state the run changed).
+		ActiveMoves.RemoveAll([&TimeStep, &SimBlackboard, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, bRemoveFinishedMoves, this]
 			(const TSharedPtr<FLayeredMoveInstance>& Move)
 			{
-				if (Move.IsValid() && Move->IsFinished(TimeStep, SimBlackboard))
+				const bool bMayRemoveFinished = Move.IsValid() && (bRemoveFinishedMoves || Move->GetStartingTimeMs() < TimeStep.BaseSimTimeMs);
+				if (bMayRemoveFinished && Move->IsFinished(TimeStep, SimBlackboard))
 				{
 					ProcessFinishedMove(*Move, bResidualVelocityOverridden, bClampVelocityOverridden);
 					if (bIsAsync)
@@ -342,7 +375,7 @@ void FLayeredMoveInstanceGroup::FlushMoveArrays(const FMoverTimeStep& TimeStep, 
 	{
 		if (QueuedMove.IsValid())
 		{
-			if (QueuedMove->HasLogic())
+			if (QueuedMove->HasLogicObject())
 			{
 				ActiveMoves.Add(QueuedMove);
 				if (bIsAsync)
@@ -371,7 +404,7 @@ TArray<TSharedPtr<FLayeredMoveInstance>> FLayeredMoveInstanceGroup::GenerateActi
 	FlushMoveArrays(TimeStep, SimBlackboard, /* bIsAsync = */ true);
 	return ActiveMoves.FilterByPredicate([](const TSharedPtr<FLayeredMoveInstance>& Move)
 	{
-		return Move.IsValid() && Move->HasLogic() && Move->GetLogic()->SupportsAsync();
+		return Move.IsValid() && Move->HasLogicObject() && Move->GetLogicObject()->SupportsAsync();
 	});
 }
 

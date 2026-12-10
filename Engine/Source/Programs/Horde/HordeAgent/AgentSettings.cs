@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.ComponentModel.DataAnnotations;
 using EpicGames.Core;
@@ -186,7 +187,10 @@ namespace HordeAgent
 		public string? WineExecutablePath { get; set; }
 
 		/// <summary>
-		/// Path to container engine executable, such as /usr/bin/podman. If null, execution of compute workloads inside a container is disabled
+		/// Path to the container engine executable (such as /usr/bin/docker or /usr/bin/podman) used to run compute workloads inside containers.
+		/// Linux only; the configured path must be executable by the agent user.
+		/// Images referenced by tasks are auto-pulled by the engine on first use, and registry authentication is handled by the engine (not Horde).
+		/// If null, container execution of compute workloads is disabled.
 		/// </summary>
 		public string? ContainerEngineExecutablePath { get; set; }
 
@@ -274,6 +278,20 @@ namespace HordeAgent
 		public string[] HealthCheckEndpoints { get; set; } = [];
 
 		/// <summary>
+		/// Default for <see cref="HeartbeatStalenessThreshold"/>.
+		/// </summary>
+		public static readonly TimeSpan DefaultHeartbeatStalenessThreshold = TimeSpan.FromSeconds(210);
+
+		/// <summary>
+		/// Max age of the last successful server heartbeat before the health check endpoint reports unhealthy.
+		/// Sits between the UpdateSession long-poll interval (2 min) and the server-side session expiry (5 min)
+		/// so a wedged-but-still-running agent is detectable and reap-able before the server expires its session.
+		/// A non-positive value is treated as a misconfiguration and ignored in favour of the default, since it
+		/// would otherwise mark every connected agent unhealthy.
+		/// </summary>
+		public TimeSpan HeartbeatStalenessThreshold { get; set; } = DefaultHeartbeatStalenessThreshold;
+
+		/// <summary>
 		/// Maximum number of temp storage exports to write in a single request
 		/// </summary>
 		public int? TempStorageMaxBatchSize { get; set; } = null;
@@ -283,6 +301,26 @@ namespace HordeAgent
 		/// Defaults to false (information level).
 		/// </summary>
 		public bool LogOptionalInputFailureAsWarning { get; set; } = false;
+
+		/// <summary>
+		/// Hard wall-clock cap on how long any single lease may execute before the agent forcibly
+		/// terminates it. Acts as a last-resort backstop against a wedged lease (e.g. a job driver that
+		/// stops producing output but never exits) that would otherwise hold the lease - and, for a job,
+		/// the batch - open indefinitely. The cap fires the same graceful-then-forced shutdown path as a
+		/// server-initiated cancel. The default is deliberately set just beyond the server-side 24h job
+		/// step timeout so the server's own (gentler) timeout acts first and this only fires if that fails.
+		/// A non-positive value disables the cap.
+		/// </summary>
+		public TimeSpan MaxLeaseDuration { get; set; } = TimeSpan.FromHours(25.0);
+
+		/// <summary>
+		/// Wall-clock cap on the post-failure job batch cleanup process. Cleanup runs after a job lease
+		/// has already failed or been terminated, so it must be bounded independently of the lease itself
+		/// to stop a wedged cleanup driver from re-introducing the very hang the lease cap guards against.
+		/// The default is generous because cleanup can legitimately involve a long-running Perforce
+		/// workspace teardown. A non-positive value disables the cap.
+		/// </summary>
+		public TimeSpan MaxJobCleanupDuration { get; set; } = TimeSpan.FromHours(4.0);
 
 		/// <summary>
 		/// Gets the current server settings

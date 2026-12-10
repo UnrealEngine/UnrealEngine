@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
@@ -349,8 +350,8 @@ bool FMeshDecalMeshProcessor::Process(
 
 	// Use BasePass sort key layout but replace the "Masked" highest priority bits with TranslucencySortPriority.
 	FMeshDrawCommandSortKey SortKey;
-	SortKey.BasePass.VertexShaderHash = (MeshDecalPassShaders.VertexShader.IsValid() ? MeshDecalPassShaders.VertexShader->GetSortKey() : 0) & 0xFFFF;
-	SortKey.BasePass.PixelShaderHash = MeshDecalPassShaders.PixelShader.IsValid() ? MeshDecalPassShaders.PixelShader->GetSortKey() : 0;
+	SortKey.BasePass.VertexShaderHash = MeshDecalPassShaders.VertexShader.GetSortKey() & 0xFFFF;
+	SortKey.BasePass.PixelShaderHash = MeshDecalPassShaders.PixelShader.GetSortKey();
 	SortKey.BasePass.Masked = PrimitiveSceneProxy->GetTranslucencySortPriority();
 
 	BuildMeshDrawCommands(

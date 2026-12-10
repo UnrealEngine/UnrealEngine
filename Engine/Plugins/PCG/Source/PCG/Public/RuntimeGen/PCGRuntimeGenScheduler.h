@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -19,12 +20,14 @@ class FPCGTrackingManager;
 class FAutoConsoleVariableSink;
 #endif
 class FPCGGenSourceManager;
+class IPCGBaseSubsystem;
 class IPCGGenSourceBase;
 class ULevel;
 class ULevelStreaming;
 class UPCGComponent;
 class UPCGGraphInterface;
 class UPCGRuntimeGenExecutionSource;
+class UPCGSchedulingPolicyBase;
 class UPCGSubsystem;
 class UWorld;
 class UWorldPartitionSubsystem;
@@ -90,6 +93,22 @@ public:
 
 	/** Destroy all runtime gen partition actors (both generated and pooled). Executed in next tick. */
 	void FlushAllGeneratedActors() { bActorFlushRequested = true; }
+
+	/** Collect no generation sources so runtime output is cleaned up. Balance each request with ResumeGeneration(). */
+	void PauseGeneration();
+
+	/** Release a pause request and rescan generation sources when the final request is released. */
+	void ResumeGeneration();
+
+	/** Whether any generation pause requests remain outstanding. */
+	PCG_API bool IsGenerationPaused() const;
+
+	/** Whether this source has queued generation or a deferred refresh. Returns false when runtime generation is paused or disabled.
+	 * Call on the game thread. Does not predict future eligibility. */
+	PCG_API bool IsGenerationPending(IPCGGraphExecutionSource* InExecutionSource) const;
+
+	/** Returns the registered componentless runtime source, or nullptr if the component has no replacement. Call on the game thread. */
+	PCG_API UPCGRuntimeGenExecutionSource* GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent) const;
 
 #if WITH_EDITOR
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
@@ -233,6 +252,9 @@ private:
 	/** Called after network replay scrub completes. Resumes ticking so sources can re-register naturally. */
 	void OnNetworkReplayScrubComplete(UWorld* InWorld);
 
+	/** Called when any graph execution source finishes generation. */
+	void OnSourceGenerationDone(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InSource, EPCGGenerationStatus InStatus);
+
 	/** Cleanup a local execution source along with its partition actor if it exists. */
 	void CleanupLocalSource(APCGPartitionActor* InPartitionActor, IPCGGraphExecutionSource* InLocalSource);
 
@@ -245,12 +267,26 @@ private:
 	/** Update RGS context information. */
 	void RefreshContext();
 
+	/** Resolved runtime Data Layer instance names. */
+	struct FResolvedTargetDataLayers
+	{
+		/** Instance names (e.g. ExternalDataLayer_<guid>) of the resolved Data Layers. */
+		TArray<FName> InstanceNames;
+
+		/** True only if every non-null WorldPartitionTargetDataLayers entry resolved to a live instance.
+		 * When false, generation of cells that depend on world streaming is held back until the missing Data Layers are present.
+		 */
+		bool bAllResolved = true;
+	};
+
+	/** Resolve the runtime Data Layers a scheduling policy depends on. Cache is invalidated when world partition / data layer state changes. Not thread safe. */
+	const FResolvedTargetDataLayers& GetOrResolveTargetDataLayers(const UPCGSchedulingPolicyBase* InPolicy);
+
 	/** Whether the change detection is enabled which avoids scanning grids when not necessary. */
 	bool IsChangeDetectionEnabled() const;
 
 	void RegisterOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent);
 	void UnregisterOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent);
-	UPCGRuntimeGenExecutionSource* GetOriginalRuntimeGenExecutionSource(UPCGComponent* InOriginalComponent);
 
 #if WITH_EDITOR
 	void RegisterGraphParameterChangedEvent(const UPCGComponent* InOriginalComponent);
@@ -292,6 +328,7 @@ private:
 	UPCGSubsystem* Subsystem = nullptr;
 	const UWorldPartitionSubsystem* WorldPartitionSubsystem = nullptr;
 
+	bool bRuntimeGenerationWasEnabledLastFrame = true;
 	bool bPoolingWasEnabledLastFrame = true;
 	uint32 BasePoolSizeLastFrame = 0;
 
@@ -313,6 +350,9 @@ private:
 	/** True while a network replay scrub is in progress. Prevents ticking until scrub completes. */
 	bool bSuspendedForReplayScrub = false;
 
+	/** Outstanding pause requests. Refcounted because independent callers can each hold one. */
+	int32 GenerationPauseCount = 0;
+
 	/** Setting up a PA calls APCGPartitionActor::AddGraphInstance which later calls RefreshComponent, which can create
 	* an infinite refresh loop. To break this loop we write the OC pointer to this variable, and if Refresh gets called for
 	* this OC we early out. Basically we don't respond to refresh calls for a execution source we are midway through setting up.
@@ -331,17 +371,27 @@ private:
 		// different grid set, but with the expected cardinality (a handful of policies x a handful of grid names) 64-bit collisions are astronomically unlikely.
 		uint64 TargetGridsHash = 0;
 
+		// 64-bit hash of the policy's WorldPartitionTargetDataLayers.
+		uint64 TargetDataLayersHash = 0;
+
 		bool operator==(const FStreamingCompleteQueryKey& Other) const = default;
 
 		friend uint32 GetTypeHash(const FStreamingCompleteQueryKey& Key)
 		{
-			// Bucket-selection hash only needs to spread well; collapse the 64-bit grid hash down.
+			// Bucket-selection hash only needs to spread well; collapse the 64-bit grid/data-layer hashes down.
 			// Correctness comes from operator==, which retains the full 64 bits.
 			const uint32 GridsHash32 = uint32(Key.TargetGridsHash) ^ uint32(Key.TargetGridsHash >> 32);
-			return HashCombine(HashCombine(GetTypeHash(Key.Location), GetTypeHash(Key.GridSize)), GridsHash32);
+			const uint32 DataLayersHash32 = uint32(Key.TargetDataLayersHash) ^ uint32(Key.TargetDataLayersHash >> 32);
+			return HashCombine(HashCombine(HashCombine(GetTypeHash(Key.Location), GetTypeHash(Key.GridSize)), GridsHash32), DataLayersHash32);
 		}
 	};
 	TMap<FStreamingCompleteQueryKey, bool> CachedStreamingQueryResults;
+
+	/** Resolved runtime Data Layers per scheduling policy. Rebuilt when world partition / data layer state changes. */
+	TMap<TObjectKey<const UPCGSchedulingPolicyBase>, FResolvedTargetDataLayers> ResolvedTargetDataLayers;
+
+	/** Last observed AWorldDataLayers::GetDataLayersStateEpoch(). When it changes (a data layer activates/deactivates, an EDL injects), the streaming query cache and resolved data layers are invalidated. */
+	int32 LastDataLayersStateEpoch = INDEX_NONE;
 
 	/** We should hold back generation until the non-spatial cell is done streaming, which happens once when the level loads. */
 	bool bNonSpatialCellFinishedStreaming = false;

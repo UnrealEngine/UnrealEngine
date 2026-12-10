@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Animation/AttributesRuntime.h"
 #include "Animation/AnimData/AnimDataModel.h"
 #include "Animation/AnimationSettings.h"
 #include "Animation/AnimationAsset.h"
+#include "Animation/AttributeCurve.h"
 #include "Animation/MirrorDataTable.h"
 #include "Stats/Stats.h"
+#include "Misc/Optional.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/IAttributeBlendOperator.h" 
@@ -16,11 +20,6 @@
 namespace UE { namespace Anim {
 
 #if WITH_EDITOR
-void Attributes::GetAttributeValue(FStackAttributeContainer& OutAttributes, const FCompactPoseBoneIndex& PoseBoneIndex, const FAnimatedBoneAttribute& Attribute, const FAnimExtractContext& ExtractionContext)
-{
-	GetAttributeValue(OutAttributes, PoseBoneIndex, Attribute, ExtractionContext.CurrentTime);
-}
-
 void Attributes::GetAttributeValue(FStackAttributeContainer& OutAttributes, const FCompactPoseBoneIndex& PoseBoneIndex, const FAnimatedBoneAttribute& Attribute, double CurrentTime)
 {
 	// Evaluating a single attribute into a stack-based container
@@ -33,85 +32,115 @@ void Attributes::GetAttributeValue(FStackAttributeContainer& OutAttributes, cons
 }
 #endif // WITH_EDITOR
 
-void Attributes::BlendAttributes(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const float> SourceWeights, FStackAttributeContainer& OutAttributes)
+/** Overwrites the entries of InOutAttributes with the ones a blend staged in a separate container, leaving the entries of any other attribute type it holds intact */
+static void ApplyBlendedAttributes(const FStackAttributeContainer& BlendedAttributes, FStackAttributeContainer& InOutAttributes)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributes);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_Attributes_ApplyBlendedAttributes);
 
-	if (SourceAttributes.Num())
+	const TConstArrayView<TWeakObjectPtr<UScriptStruct>> BlendedTypes = BlendedAttributes.GetUniqueTypesView();
+	for (int32 TypeIndex = 0; TypeIndex < BlendedTypes.Num(); ++TypeIndex)
 	{
-		TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-		for (const FStackAttributeContainer& CustomAttributes : SourceAttributes)
+		const UScriptStruct* ScriptStruct = BlendedTypes[TypeIndex].Get();
+		const TConstArrayView<FAttributeId> AttributeIdentifiers = BlendedAttributes.GetIdentifiers(TypeIndex);
+		const TConstArrayView<FAttributeReference> Values = BlendedAttributes.GetValuesView(TypeIndex);
+
+		for (int32 AttributeIndex = 0; AttributeIndex < AttributeIdentifiers.Num(); ++AttributeIndex)
 		{
-			UniqueStructs.Append(CustomAttributes.GetUniqueTypes());
-		}
-		
-		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
-		{
-			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, SourceWeights, WeakScriptStruct.Get());
-			Operator->Blend(AttributeBlendData, &OutAttributes);
+			uint8* OutAttributeData = InOutAttributes.FindOrAdd(ScriptStruct, AttributeIdentifiers[AttributeIndex]);
+			ScriptStruct->CopyScriptStruct(OutAttributeData, Values[AttributeIndex].GetPtr<uint8>());
 		}
 	}
 }
 
-void Attributes::BlendAttributes(const TArrayView<const FStackAttributeContainer* const> SourceAttributes, const TArrayView<const float> SourceWeights, FStackAttributeContainer& OutAttributes)
+void IAttributeBlendOperator::BlendInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const
+{
+	FStackAttributeContainer BlendedAttributes;
+	Blend(BlendData, &BlendedAttributes);
+	ApplyBlendedAttributes(BlendedAttributes, *InOutAttributes);
+}
+
+void IAttributeBlendOperator::BlendPerBoneInPlace(const FAttributeBlendData& BlendData, FStackAttributeContainer* InOutAttributes) const
+{
+	FStackAttributeContainer BlendedAttributes;
+	BlendPerBone(BlendData, &BlendedAttributes);
+	ApplyBlendedAttributes(BlendedAttributes, *InOutAttributes);
+}
+
+/** Most blend calls carry no attributes; entry points test this before constructing any blend data so those calls stay no-ops */
+static bool AnyContainsTypes(TConstArrayView<const FStackAttributeContainer*> Containers)
+{
+	for (const FStackAttributeContainer* Container : Containers)
+	{
+		if (Container->ContainsTypes())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void Attributes::BlendAttributes(TConstArrayView<const FStackAttributeContainer*> SourceAttributes,  TConstArrayView<float> SourceWeights, FStackAttributeContainer& OutAttributes)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributes_Indirect);
 
-	if (SourceAttributes.Num())
+	if (AnyContainsTypes(SourceAttributes))
 	{
-		TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-		for (const FStackAttributeContainer* CustomAttributes : SourceAttributes)
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, SourceWeights);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
 		{
-			UniqueStructs.Append(CustomAttributes->GetUniqueTypes());
-		}
-
-		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
-		{
-			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerPtrWeighted(SourceAttributes, SourceWeights, WeakScriptStruct.Get());
-			Operator->Blend(AttributeBlendData, &OutAttributes);
-		}
+			Operator.Blend(BlendData, &OutAttributes);
+		});
 	}
 }
 
-void Attributes::BlendAttributes(const TArrayView<const FStackAttributeContainer> SourceAttributes, const TArrayView<const float> SourceWeights, const TArrayView<const int32> SourceWeightsIndices, FStackAttributeContainer& OutAttributes)
+void Attributes::BlendAttributes(TConstArrayView<const FStackAttributeContainer*> SourceAttributes, TConstArrayView<float> SourceWeights, TConstArrayView<int32> SourceWeightsIndices, FStackAttributeContainer& OutAttributes)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributes_WeightsIndices);
 
-	if (SourceAttributes.Num())
+	if (AnyContainsTypes(SourceAttributes))
 	{
-		TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-		for (const FStackAttributeContainer& CustomAttributes : SourceAttributes)
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerRemappedWeighted(SourceAttributes, SourceWeights, SourceWeightsIndices);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
 		{
-			UniqueStructs.Append(CustomAttributes.GetUniqueTypes());
-		}
-
-		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
-		{
-			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerRemappedWeighted(SourceAttributes, SourceWeights, SourceWeightsIndices, WeakScriptStruct.Get());
-			Operator->Blend(AttributeBlendData, &OutAttributes);
-		}
+			Operator.Blend(BlendData, &OutAttributes);
+		});
 	}
+}
+
+void Attributes::BlendAttributesInPlace(FStackAttributeContainer& InOutSourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const float WeightOfSource1, const float WeightOfSource2)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesInPlace);
+
+	const FStackAttributeContainer* SourceAttributes[] = { &InOutSourceAttributes1, &SourceAttributes2 };
+	if (!AnyContainsTypes(SourceAttributes))
+	{
+		return;
+	}
+
+	const float SourceWeights[] = { WeightOfSource1, WeightOfSource2 };
+
+	FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, SourceWeights);
+	AttributeBlendData.ForEachAttributeType([&InOutSourceAttributes1](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
+	{
+		Operator.BlendInPlace(BlendData, &InOutSourceAttributes1);
+	});
 }
 
 void Attributes::OverrideAttributes(const FStackAttributeContainer& SourceAttributes, FStackAttributeContainer& OutAttributes, float Weight)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_OverrideAttributes_Weighted);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
-	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
-
-	const FStackAttributeContainer* Array[] = { &SourceAttributes };
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	// An empty source overrides nothing, so there is no work to do regardless of the output container
+	if (SourceAttributes.ContainsTypes())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+		const FStackAttributeContainer* Array[] = { &SourceAttributes };
 
-		// Initialise blend data with uniform float weight
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleContainerUniformWeighted(Array, Weight, WeakScriptStruct.Get());
-		Operator->Override(AttributeBlendData, &OutAttributes);
+		// Initialise blend data with uniform float weight; only source types need processing - output-only types have no inputs to override with
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleContainerUniformWeighted(Array, Weight);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
+		{
+			Operator.Override(BlendData, &OutAttributes);
+		});
 	}
 }
 
@@ -119,34 +148,34 @@ void Attributes::AccumulateAttributes(const FStackAttributeContainer& SourceAttr
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AccumulateAttributes);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
-	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
-
-	const FStackAttributeContainer* Array[] = { &SourceAttributes };
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	// An empty source accumulates nothing into the output, so there is no work to do
+	if (SourceAttributes.ContainsTypes())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerUniformWeighted(Array, Weight, AdditiveType, WeakScriptStruct.Get());
-		Operator->Accumulate(AttributeBlendData, &OutAttributes);
-	}	
+		const FStackAttributeContainer* Array[] = { &SourceAttributes };
+
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerUniformWeighted(Array, Weight, AdditiveType);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
+		{
+			Operator.Accumulate(BlendData, &OutAttributes);
+		});
+	}
 }
 	
 void Attributes::AccumulateAttributesWithOverrideWeights(const FStackAttributeContainer& SourceAttributes, FStackAttributeContainer& OutAttributes, const TMap<FAttributeId, float>& AttributeWeightOverrides, float Weight, EAdditiveAnimationType AdditiveType)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AccumulateAttributesWithOverrideWeights);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(SourceAttributes.GetUniqueTypes());
-	UniqueStructs.Append(OutAttributes.GetUniqueTypes());
-
-	const FStackAttributeContainer* Array[] = { &SourceAttributes };
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	// An empty source accumulates nothing into the output, so there is no work to do
+	if (SourceAttributes.ContainsTypes())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerWithOverrideWeights(Array, AttributeWeightOverrides, Weight, AdditiveType, WeakScriptStruct.Get());
-		Operator->AccumulateWithOverrideWeights(AttributeBlendData, &OutAttributes);
-	}	
+		const FStackAttributeContainer* Array[] = { &SourceAttributes };
+
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleAdditiveContainerWithOverrideWeights(Array, AttributeWeightOverrides, Weight, AdditiveType);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
+		{
+			Operator.AccumulateWithOverrideWeights(BlendData, &OutAttributes);
+		});
+	}
 }
 
 
@@ -154,17 +183,17 @@ void Attributes::ConvertToAdditive(const FStackAttributeContainer& BaseAttribute
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_SubtractAttributes);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(BaseAttributes.GetUniqueTypes());
-
-	const FStackAttributeContainer* Array[] = { &BaseAttributes };
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	// Nothing to convert when the base has no attributes
+	if (BaseAttributes.ContainsTypes())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
+		const FStackAttributeContainer* Array[] = { &BaseAttributes };
 
 		// Subtract is simply an accumulate with -1.f blend weight
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleContainerUniformWeighted(Array, 1.f, WeakScriptStruct.Get());
-		Operator->ConvertToAdditive(AttributeBlendData, &OutAdditiveAttributes);
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::SingleContainerUniformWeighted(Array, 1.f);
+		AttributeBlendData.ForEachAttributeType([&OutAdditiveAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
+		{
+			Operator.ConvertToAdditive(BlendData, &OutAdditiveAttributes);
+		});
 	}
 }
 
@@ -172,14 +201,14 @@ void Attributes::CopyAndRemapAttributes(const FMeshAttributeContainer& SourceAtt
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CopyAndRemapAttributes);
 
-	for (const TWeakObjectPtr<UScriptStruct> WeakScriptStruct : SourceAttributes.GetUniqueTypes())
+	for (const TWeakObjectPtr<UScriptStruct> WeakScriptStruct : SourceAttributes.GetUniqueTypesView())
 	{
-		UScriptStruct* ScriptStruct = WeakScriptStruct.Get();
+		const UScriptStruct* ScriptStruct = WeakScriptStruct.Get();
 		const int32 TypeIndex = SourceAttributes.FindTypeIndex(ScriptStruct);
 		if (TypeIndex != INDEX_NONE)
 		{
-			const TArray<TWrappedAttribute<FDefaultAllocator>, FDefaultAllocator>& SourceValues = SourceAttributes.GetValues(TypeIndex);
-			const TArray<FAttributeId, FDefaultAllocator>& AttributeIds = SourceAttributes.GetKeys(TypeIndex);
+			TConstArrayView<FAttributeReference> SourceValues = SourceAttributes.GetValuesView(TypeIndex);
+			TConstArrayView<FAttributeId> AttributeIds = SourceAttributes.GetIdentifiers(TypeIndex);
 
 			// Try and remap all the source attributes to their respective new bone indices
 			for (int32 EntryIndex = 0; EntryIndex < AttributeIds.Num(); ++EntryIndex)
@@ -209,12 +238,12 @@ void Attributes::InterpolateAttributes(FMeshAttributeContainer& FromAttributes, 
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_InterpolateAttributes);
 
-	TSet<TWeakObjectPtr<UScriptStruct>> FromUniqueStructs;
-	TSet<TWeakObjectPtr<UScriptStruct>> ToUniqueStructs;
-	TSet<TWeakObjectPtr<UScriptStruct>> OverlappingStructs;
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> FromUniqueStructs;
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> ToUniqueStructs;
+	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> OverlappingStructs;
 	{
-		const TArray<TWeakObjectPtr<UScriptStruct>, FDefaultAllocator>& SourceUniqueTypes = FromAttributes.GetUniqueTypes();
-		const TArray<TWeakObjectPtr<UScriptStruct>, FDefaultAllocator>& OutUniqueTypes = ToAttributes.GetUniqueTypes();
+		TConstArrayView<TWeakObjectPtr<UScriptStruct>> SourceUniqueTypes = FromAttributes.GetUniqueTypesView();
+		TConstArrayView<TWeakObjectPtr<UScriptStruct>> OutUniqueTypes = ToAttributes.GetUniqueTypesView();
 
 		for (const auto& Type : SourceUniqueTypes)
 		{
@@ -237,145 +266,132 @@ void Attributes::InterpolateAttributes(FMeshAttributeContainer& FromAttributes, 
 		}
 	}
 
+	// Values are read by index: identifiers and values are index-parallel per type, which spares a type and identifier lookup per entry
 	// Handle unique types first
 	{
 		// From
 		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : FromUniqueStructs)
 		{
 			const int32 TypeIndex = FromAttributes.FindTypeIndex(WeakScriptStruct.Get());
-			const TArray<FAttributeId, FDefaultAllocator>& Identifiers = FromAttributes.GetKeys(TypeIndex);
-			const TArray<TWrappedAttribute<FDefaultAllocator>, FDefaultAllocator>& Values = FromAttributes.GetValues(TypeIndex);
+			TArrayView<FAttributeReference> Values = FromAttributes.GetValuesView(TypeIndex);
 
-			FWrappedAttribute DefaultValue(WeakScriptStruct.Get());
+			const FInstancedStruct DefaultValue(WeakScriptStruct.Get());
 			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-			for (int32 EntryIndex = 0; EntryIndex < Identifiers.Num(); ++EntryIndex)
+			for (FAttributeReference& Value : Values)
 			{
-				uint8* OutAttributeData = FromAttributes.Find(WeakScriptStruct.Get(), Identifiers[EntryIndex]);
-				ensure(OutAttributeData);
-
 				// Interpolate, from default value to stored value
-				Operator->Interpolate(Values[EntryIndex].GetPtr<void>(), DefaultValue.GetPtr<void>(), 1.f - Alpha, (void*)OutAttributeData);
+				uint8* AttributeData = Value.GetPtr<uint8>();
+				Operator->Interpolate(AttributeData, DefaultValue.GetMemory(), 1.f - Alpha, AttributeData);
 			}
 		}
 
-		// To 
+		// To
 		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : ToUniqueStructs)
 		{
 			const int32 TypeIndex = ToAttributes.FindTypeIndex(WeakScriptStruct.Get());
-			const TArray<FAttributeId, FDefaultAllocator>& Identifiers = ToAttributes.GetKeys(TypeIndex);
-			const TArray<TWrappedAttribute<FDefaultAllocator>, FDefaultAllocator>& Values = ToAttributes.GetValues(TypeIndex);
+			TConstArrayView<FAttributeId> Identifiers = ToAttributes.GetIdentifiers(TypeIndex);
+			TConstArrayView<FAttributeReference> Values = ToAttributes.GetValuesView(TypeIndex);
 
 			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
 			for (int32 EntryIndex = 0; EntryIndex < Identifiers.Num(); ++EntryIndex)
 			{
-				const uint8* AttributeData = ToAttributes.Find(WeakScriptStruct.Get(), Identifiers[EntryIndex]);
-				ensure(AttributeData);
-
 				uint8* OutAttributeData = FromAttributes.Add(WeakScriptStruct.Get(), Identifiers[EntryIndex]);
 				ensure(OutAttributeData);
 
-				Operator->Interpolate(OutAttributeData, AttributeData, Alpha, OutAttributeData);
+				Operator->Interpolate(OutAttributeData, Values[EntryIndex].GetPtr<uint8>(), Alpha, OutAttributeData);
 			}
 		}
 	}
 
-	// Overlapping types	
+	// Overlapping types
 	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : OverlappingStructs)
 	{
 		const int32 FromTypeIndex = FromAttributes.FindTypeIndex(WeakScriptStruct.Get());
-		const TArray<FAttributeId, FDefaultAllocator>& FromIdentifiers = FromAttributes.GetKeys(FromTypeIndex);
-		const TArray<TWrappedAttribute<FDefaultAllocator>, FDefaultAllocator>& FromValues = FromAttributes.GetValues(FromTypeIndex);
-
+		TConstArrayView<FAttributeId> FromIdentifiers = FromAttributes.GetIdentifiers(FromTypeIndex);
+		TArrayView<FAttributeReference> FromValues = FromAttributes.GetValuesView(FromTypeIndex);
 		const int32 ToTypeIndex = ToAttributes.FindTypeIndex(WeakScriptStruct.Get());
-		const TArray<FAttributeId, FDefaultAllocator>& ToIdentifiers = ToAttributes.GetKeys(ToTypeIndex);
-		const TArray<TWrappedAttribute<FDefaultAllocator>, FDefaultAllocator>& ToValues = ToAttributes.GetValues(ToTypeIndex);
+		TConstArrayView<FAttributeId> ToIdentifiers = ToAttributes.GetIdentifiers(ToTypeIndex);
+		TConstArrayView<FAttributeReference> ToValues = ToAttributes.GetValuesView(ToTypeIndex);
 
 		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
 
-		FWrappedAttribute DefaultValue(WeakScriptStruct.Get());
+		// Only one-sided entries interpolate against the default value, so it is built on first use
+		TOptional<FInstancedStruct> DefaultValue;
+		auto GetDefaultValuePtr = [&DefaultValue, &WeakScriptStruct]() -> const uint8*
+		{
+			if (!DefaultValue.IsSet())
+			{
+				DefaultValue.Emplace(WeakScriptStruct.Get());
+			}
+			return DefaultValue->GetMemory();
+		};
 
 		for (int32 EntryIndex = 0; EntryIndex < FromIdentifiers.Num(); ++EntryIndex)
 		{
-			const int32 FromValueIndex = EntryIndex;
 			const int32 ToValueIndex = ToIdentifiers.IndexOfByKey(FromIdentifiers[EntryIndex]);
 
-			uint8* FromAttributeData = FromAttributes.Find(WeakScriptStruct.Get(), FromIdentifiers[FromValueIndex]);
-			ensure(FromAttributeData);
-
-			const uint8* ToAttributeData = nullptr;
-			if (ToValueIndex != INDEX_NONE)
-			{
-				// Exists in both
-				ToAttributeData = ToAttributes.Find(WeakScriptStruct.Get(), ToIdentifiers[ToValueIndex]);
-				ensure(ToAttributeData);
-			}
-			else
-			{
-				// Exists in From only
-				ToAttributeData = DefaultValue.GetPtr<uint8>();
-			}
-
-			ensure(ToAttributeData);
+			// Exists in both, or in From only
+			uint8* FromAttributeData = FromValues[EntryIndex].GetPtr<uint8>();
+			const uint8* ToAttributeData = ToValueIndex != INDEX_NONE ? ToValues[ToValueIndex].GetPtr<uint8>() : GetDefaultValuePtr();
 
 			Operator->Interpolate(FromAttributeData, ToAttributeData, Alpha, FromAttributeData);
 		}
 
+		// Adding entries can reallocate the storage the From views point at, so the To-only entries are collected first and added once those are no longer read
+		TArray<int32, TInlineAllocator<8>> ToOnlyIndices;
 		for (int32 EntryIndex = 0; EntryIndex < ToIdentifiers.Num(); ++EntryIndex)
 		{
-			const int32 ToValueIndex = EntryIndex;
-			const int32 FromValueIndex = FromIdentifiers.IndexOfByKey(ToIdentifiers[EntryIndex]);
-			if (FromValueIndex == INDEX_NONE)
+			if (FromIdentifiers.IndexOfByKey(ToIdentifiers[EntryIndex]) == INDEX_NONE)
 			{
-				// Exists only in to
-				const uint8* ToAttributeData = ToAttributes.Find(WeakScriptStruct.Get(), ToIdentifiers[ToValueIndex]);
-				ensure(ToAttributeData);
-
-				uint8* FromAttributeData = FromAttributes.Add(WeakScriptStruct.Get(), ToIdentifiers[ToValueIndex]);
-				ensure(FromAttributeData);
-
-				Operator->Interpolate(DefaultValue.GetPtr<uint8>(), ToAttributeData, Alpha, FromAttributeData);
+				ToOnlyIndices.Add(EntryIndex);
 			}
+		}
+
+		for (const int32 ToValueIndex : ToOnlyIndices)
+		{
+			// Exists only in to
+			uint8* FromAttributeData = FromAttributes.Add(WeakScriptStruct.Get(), ToIdentifiers[ToValueIndex]);
+			ensure(FromAttributeData);
+
+			Operator->Interpolate(GetDefaultValuePtr(), ToValues[ToValueIndex].GetPtr<uint8>(), Alpha, FromAttributeData);
 		}
 	}
 }
 
-void Attributes::BlendAttributesPerBone(const FStackAttributeContainer& SourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const TArrayView<const float> WeightsOfSource2, FStackAttributeContainer& OutAttributes)
+void Attributes::BlendAttributesPerBone(const FStackAttributeContainer& SourceAttributes1, const FStackAttributeContainer& SourceAttributes2, TConstArrayView<float> WeightsOfSource2, FStackAttributeContainer& OutAttributes)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesPerBone);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	UniqueStructs.Append(SourceAttributes1.GetUniqueTypes());
-	UniqueStructs.Append(SourceAttributes2.GetUniqueTypes());
-
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	if (!SourceAttributes1.ContainsTypes() && !SourceAttributes2.ContainsTypes())
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneSingleContainerWeighted(SourceAttributes1, SourceAttributes2, WeightsOfSource2, WeakScriptStruct.Get());
-		Operator->BlendPerBone(AttributeBlendData, &OutAttributes);
+		return;
 	}
+
+	FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneSingleContainerWeighted(SourceAttributes1, SourceAttributes2, WeightsOfSource2);
+	AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
+	{
+		Operator.BlendPerBone(BlendData, &OutAttributes);
+	});
 }
 
-void Attributes::BlendAttributesPerBone(TArrayView<const FStackAttributeContainer> SourceAttributes, TArrayView<const int32> PerBoneInterpolationIndices, TArrayView<const FBlendSampleData> BlendSampleDataCache, FStackAttributeContainer& OutAttributes)
+void Attributes::BlendAttributesPerBone(TConstArrayView<const FStackAttributeContainer*> SourceAttributes, TConstArrayView<int32> PerBoneInterpolationIndices, TConstArrayView<FBlendSampleData> BlendSampleDataCache, FStackAttributeContainer& OutAttributes)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesPerBoneBlendSample);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	for (const FStackAttributeContainer& CustomAttributes : SourceAttributes)
+	if (!AnyContainsTypes(SourceAttributes))
 	{
-		UniqueStructs.Append(CustomAttributes.GetUniqueTypes());
+		return;
 	}
 
 	// In case there are no per-bone weights the attributes can be blended with container-level weights
 	const bool bContainsPerBoneWeights = BlendSampleDataCache[0].PerBoneBlendData.Num() > 0;
 	if (bContainsPerBoneWeights)
 	{
-		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneBlendSamples(SourceAttributes, PerBoneInterpolationIndices, BlendSampleDataCache);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
 		{
-			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneBlendSamples(SourceAttributes, PerBoneInterpolationIndices, BlendSampleDataCache, WeakScriptStruct.Get());
-			Operator->BlendPerBone(AttributeBlendData, &OutAttributes);
-		}
+			Operator.BlendPerBone(BlendData, &OutAttributes);
+		});
 	}
 	else
 	{
@@ -385,37 +401,32 @@ void Attributes::BlendAttributesPerBone(TArrayView<const FStackAttributeContaine
 			Weights[WeightIndex] = BlendSampleDataCache[WeightIndex].GetClampedWeight();
 		}
 
-		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, Weights);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
 		{
-			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, Weights, WeakScriptStruct.Get());
-			Operator->Blend(AttributeBlendData, &OutAttributes);
-		}
+			Operator.Blend(BlendData, &OutAttributes);
+		});
 	}
 }
 
-void Attributes::BlendAttributesPerBone(TArrayView<const FStackAttributeContainer> SourceAttributes, TArrayView<const int32> PerBoneInterpolationIndices, TArrayView<const FBlendSampleData> BlendSampleDataCache, TArrayView<const int32> BlendSampleDataCacheIndices, FStackAttributeContainer& OutAttributes)
+void Attributes::BlendAttributesPerBone(TConstArrayView<const FStackAttributeContainer*> SourceAttributes, TConstArrayView<int32> PerBoneInterpolationIndices, TConstArrayView<FBlendSampleData> BlendSampleDataCache, TConstArrayView<int32> BlendSampleDataCacheIndices, FStackAttributeContainer& OutAttributes)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesPerBoneBlendSample);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	for (const FStackAttributeContainer& CustomAttributes : SourceAttributes)
+	if (!AnyContainsTypes(SourceAttributes))
 	{
-		UniqueStructs.Append(CustomAttributes.GetUniqueTypes());
+		return;
 	}
 
 	// In case there are no per-bone weights the attributes can be blended with container-level weights
 	const bool bContainsPerBoneWeights = BlendSampleDataCache[0].PerBoneBlendData.Num() > 0;
 	if (bContainsPerBoneWeights)
 	{
-		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneRemappedBlendSamples(SourceAttributes, PerBoneInterpolationIndices, BlendSampleDataCache, BlendSampleDataCacheIndices);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
 		{
-			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneRemappedBlendSamples(SourceAttributes, PerBoneInterpolationIndices, BlendSampleDataCache, BlendSampleDataCacheIndices, WeakScriptStruct.Get());
-			Operator->BlendPerBone(AttributeBlendData, &OutAttributes);
-		}
+			Operator.BlendPerBone(BlendData, &OutAttributes);
+		});
 	}
 	else
 	{
@@ -425,43 +436,45 @@ void Attributes::BlendAttributesPerBone(TArrayView<const FStackAttributeContaine
 			Weights[WeightIndex] = BlendSampleDataCache[BlendSampleDataCacheIndices[WeightIndex]].GetClampedWeight();
 		}
 
-		for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, Weights);
+		AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
 		{
-			const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-
-			FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerContainerWeighted(SourceAttributes, Weights, WeakScriptStruct.Get());
-			Operator->Blend(AttributeBlendData, &OutAttributes);
-		}
+			Operator.Blend(BlendData, &OutAttributes);
+		});
 	}
 }
 
-void Attributes::BlendAttributesPerBoneFilter(const FStackAttributeContainer& BaseAttributes, const TArrayView<const FStackAttributeContainer> BlendAttributes, const TConstArrayView<FPerBoneBlendWeight> BoneBlendWeights, FStackAttributeContainer& OutAttributes)
+void Attributes::BlendAttributesPerBoneInPlace(FStackAttributeContainer& InOutSourceAttributes1, const FStackAttributeContainer& SourceAttributes2, const TArrayView<const float> WeightsOfSource2)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesPerBoneInPlace);
+
+	if (!InOutSourceAttributes1.ContainsTypes() && !SourceAttributes2.ContainsTypes())
+	{
+		return;
+	}
+
+	FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneSingleContainerWeighted(InOutSourceAttributes1, SourceAttributes2, WeightsOfSource2);
+	AttributeBlendData.ForEachAttributeType([&InOutSourceAttributes1](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
+	{
+		Operator.BlendPerBoneInPlace(BlendData, &InOutSourceAttributes1);
+	});
+}
+
+void Attributes::BlendAttributesPerBoneFilter(const FStackAttributeContainer& BaseAttributes, TConstArrayView<const FStackAttributeContainer*> BlendAttributes,  TConstArrayView<FPerBoneBlendWeight> BoneBlendWeights, FStackAttributeContainer& OutAttributes)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendAttributesPerBoneFilter);
 
-	TSet<TWeakObjectPtr<UScriptStruct>, DefaultKeyFuncs<TWeakObjectPtr<UScriptStruct>>, TInlineSetAllocator<4>> UniqueStructs;
-	for (const FStackAttributeContainer& CustomAttributes : BlendAttributes)
+	if (!BaseAttributes.ContainsTypes() && !AnyContainsTypes(BlendAttributes))
 	{
-		UniqueStructs.Append(CustomAttributes.GetUniqueTypes());
+		return;
 	}
 
-	UniqueStructs.Append(BaseAttributes.GetUniqueTypes());
-
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : UniqueStructs)
+	FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneFilteredWeighted(BaseAttributes, BlendAttributes, BoneBlendWeights);
+	AttributeBlendData.ForEachAttributeType([&OutAttributes](const IAttributeBlendOperator& Operator, const FAttributeBlendData& BlendData)
 	{
-		const IAttributeBlendOperator* Operator = AttributeTypes::GetTypeOperator(WeakScriptStruct);
-		FAttributeBlendData AttributeBlendData = FAttributeBlendData::PerBoneFilteredWeighted(BaseAttributes, BlendAttributes, BoneBlendWeights, WeakScriptStruct.Get());
-		Operator->BlendPerBone(AttributeBlendData, &OutAttributes);
-	}
+		Operator.BlendPerBone(BlendData, &OutAttributes);
+	});
 }
-
-void Attributes::MirrorAttributes(FStackAttributeContainer& CustomAttributes, const UMirrorDataTable& MirrorTable)
-{
-	static const TArray<FCompactPoseBoneIndex> CompactPoseMirrorBones;
-	Attributes::MirrorAttributes(CustomAttributes, MirrorTable, CompactPoseMirrorBones);
-}
-
-
 
 void Attributes::MirrorAttributes(FStackAttributeContainer& CustomAttributes, const UMirrorDataTable& MirrorTable, const TArray<FCompactPoseBoneIndex>& CompactPoseMirrorBones)
 {
@@ -496,16 +509,17 @@ void Attributes::MirrorAttributes(FStackAttributeContainer& CustomAttributes, co
 		return true;
 	};
 
-	// @todo: initialize this array with a properly sized TInlineAllocator
-	TArray<int32> SortedBoneIndices;
-	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : CustomAttributes.GetUniqueTypes())
+	// Attributes typically sit on only a handful of bones (root motion, custom attrs); keep them inline
+	TArray<int32, TInlineAllocator<32>> SortedBoneIndices;
+	for (const TWeakObjectPtr<UScriptStruct>& WeakScriptStruct : CustomAttributes.GetUniqueTypesView())
 	{
 		const int32 TypeIndex = CustomAttributes.FindTypeIndex(WeakScriptStruct.Get());
 		if (TypeIndex != INDEX_NONE)
 		{
 			MirrorSets.Reset();
-			const TConstArrayView<int32> UniqueBoneIndices = CustomAttributes.GetUniqueTypedBoneIndices(TypeIndex);
-			SortedBoneIndices = UniqueBoneIndices; 
+			TArray<int32> UniqueBoneIndices;
+			CustomAttributes.BuildUniqueBoneIndices(TypeIndex, UniqueBoneIndices);
+			SortedBoneIndices = UniqueBoneIndices;
 			SortedBoneIndices.Sort();
 
 			if(CompactPoseMirrorBones.Num())
@@ -545,8 +559,8 @@ void Attributes::MirrorAttributes(FStackAttributeContainer& CustomAttributes, co
 			    }
 			}
 
-			TArrayView<TWrappedAttribute<FAnimStackAllocator>> ValuesArray = FStackAttributeContainerAccessor::GetValues(CustomAttributes, TypeIndex);
-			const TConstArrayView<FAttributeId> AttributeIdentifiers = CustomAttributes.GetKeys(TypeIndex);
+			TArrayView<Anim::FAttributeReference> ValuesArray = CustomAttributes.GetValuesView(TypeIndex);
+			TConstArrayView<FAttributeId> AttributeIdentifiers = CustomAttributes.GetIdentifiers(TypeIndex);
 
 			// gather attributes that are on mirrored bones 
 			for (int32 AttributeIndex = 0; AttributeIndex < AttributeIdentifiers.Num(); ++AttributeIndex)
@@ -626,16 +640,132 @@ ECustomAttributeBlendType Attributes::GetAttributeBlendType(const FName& InName)
 
 ECustomAttributeBlendType Attributes::GetAttributeBlendType(const FAttributeId& Info)
 {
-	const UAnimationSettings* Settings = UAnimationSettings::Get();
-
-	TArray<FName> Names;
-	Settings->AttributeBlendModes.GenerateKeyArray(Names);
-	const FName* NamePtr = Names.FindByPredicate([Info](const FName& Name)
-	{
-		return Name == Info.GetName();
-	});
-
-	return NamePtr ? Settings->AttributeBlendModes.FindChecked(*NamePtr) : Settings->DefaultAttributeBlendMode;
+	return GetAttributeBlendType(Info.GetName());
 }
 
+#if WITH_EDITOR
+void Attributes::ResampleAttributeCurve(FAttributeCurve& InOutCurve, int32 InTargetKeyCount)
+{
+	// Do nothing if the target key count is below 2, the curve has no type, or the curve
+	// already has InTargetKeyCount keys or fewer.
+	if (InTargetKeyCount < 2 || InOutCurve.GetScriptStruct() == nullptr || InOutCurve.GetNumKeys() <= InTargetKeyCount)
+	{
+		return;
+	}
+
+	checkf(InOutCurve.CanEvaluate(), TEXT("ResampleAttributeCurve requires a curve with a valid type and at least one key"));
+
+	const UScriptStruct* ScriptStruct = InOutCurve.GetScriptStruct();
+
+	// Read the time span now. SetKeys resets the curve below and destroys these keys.
+	const TArray<FAttributeKey>& Keys = InOutCurve.GetConstRefOfKeys();
+	const float FirstTime = Keys[0].Time;
+	const float LastTime = Keys.Last().Time;
+
+	TArray<FInstancedStruct> NewValues;
+	NewValues.Reserve(InTargetKeyCount);
+	for (int32 KeyIndex = 0; KeyIndex < InTargetKeyCount; ++KeyIndex)
+	{
+		NewValues.Emplace(ScriptStruct);
+	}
+
+	// Interpolate the span in double precision, then narrow once. The span can be long enough
+	// that accumulating in float visibly shifts the interior key times.
+	const double SpanStart = static_cast<double>(FirstTime);
+	const double Span = static_cast<double>(LastTime) - SpanStart;
+
+	TArray<float> NewTimes;
+	NewTimes.SetNum(InTargetKeyCount);
+	for (int32 KeyIndex = 0; KeyIndex < InTargetKeyCount; ++KeyIndex)
+	{
+		float Time = FirstTime;
+
+		// Keep the first and last key times exact. Do not compute them from the
+		// interpolation below. Floating point error could shift the span end points.
+		if (KeyIndex == InTargetKeyCount - 1)
+		{
+			Time = LastTime;
+		}
+		else if (KeyIndex != 0)
+		{
+			const double Alpha = static_cast<double>(KeyIndex) / static_cast<double>(InTargetKeyCount - 1);
+			Time = static_cast<float>(SpanStart + (Alpha * Span));
+		}
+
+		NewTimes[KeyIndex] = Time;
+		InOutCurve.EvaluateToPtr(ScriptStruct, Time, NewValues[KeyIndex].GetMutableMemory());
+	}
+
+	// Gather every value before the call to SetKeys. SetKeys calls Reset(), and Reset destroys
+	// the source keys read above.
+	TArray<const void*> NewValuePtrs;
+	NewValuePtrs.SetNum(InTargetKeyCount);
+	for (int32 KeyIndex = 0; KeyIndex < InTargetKeyCount; ++KeyIndex)
+	{
+		NewValuePtrs[KeyIndex] = NewValues[KeyIndex].GetMemory();
+	}
+
+	InOutCurve.SetKeys(NewTimes, NewValuePtrs);
+	InOutCurve.RemoveRedundantKeys();
+}
+#endif // WITH_EDITOR
+
+void Attributes::BlendAttributes(TConstArrayView<FStackAttributeContainer> SourceAttributes, TConstArrayView<float> SourceWeights,
+	FStackAttributeContainer& OutAttributes)
+{
+	TArray<const FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+	BlendAttributes(AttributePtrs, SourceWeights, OutAttributes);
+}
+
+void Attributes::BlendAttributes(TConstArrayView<FStackAttributeContainer> SourceAttributes, TConstArrayView<float> SourceWeights,
+	TConstArrayView<int32> SourceWeightsIndices, FStackAttributeContainer& OutAttributes)
+{
+	TArray<const FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+	BlendAttributes(AttributePtrs, SourceWeights, SourceWeightsIndices, OutAttributes);
+}
+
+void Attributes::BlendAttributesPerBone(TConstArrayView<FStackAttributeContainer> SourceAttributes,
+	TConstArrayView<int32> PerBoneInterpolationIndices, TConstArrayView<FBlendSampleData> BlendSampleDataCache,
+	FStackAttributeContainer& OutAttributes)
+{
+	TArray<const FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+	BlendAttributesPerBone(AttributePtrs, PerBoneInterpolationIndices, BlendSampleDataCache, OutAttributes);
+}
+
+void Attributes::BlendAttributesPerBone(TConstArrayView<FStackAttributeContainer> SourceAttributes,
+	TConstArrayView<int32> PerBoneInterpolationIndices, TConstArrayView<FBlendSampleData> BlendSampleDataCache,
+	TConstArrayView<int32> BlendSampleDataCacheIndices, FStackAttributeContainer& OutAttributes)
+{
+	TArray<const FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const FStackAttributeContainer& Container : SourceAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+	BlendAttributesPerBone(AttributePtrs, PerBoneInterpolationIndices, BlendSampleDataCache, BlendSampleDataCacheIndices, OutAttributes);
+}
+
+void Attributes::BlendAttributesPerBoneFilter(const FStackAttributeContainer& BaseAttributes,
+	TConstArrayView<FStackAttributeContainer> BlendAttributes, TConstArrayView<FPerBoneBlendWeight> BoneBlendWeights,
+	FStackAttributeContainer& OutAttributes)
+{
+	TArray<const FStackAttributeContainer*, TInlineAllocator<8>> AttributePtrs;
+	for (const FStackAttributeContainer& Container : BlendAttributes)
+	{
+		AttributePtrs.Add(&Container);
+	}
+	BlendAttributesPerBoneFilter(BaseAttributes, AttributePtrs, BoneBlendWeights, OutAttributes);
+}
+	
 }}

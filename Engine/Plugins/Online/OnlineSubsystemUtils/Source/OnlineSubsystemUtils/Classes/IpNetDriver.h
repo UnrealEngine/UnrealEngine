@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 //
 // Ip endpoint based implementation of the net driver
@@ -9,6 +10,7 @@
 #include "Engine/NetDriver.h"
 #include "HAL/Runnable.h"
 #include "Containers/CircularQueue.h"
+#include "NetFlowControl.h"
 #include "SocketSubsystem.h"
 #include "Containers/SpscQueue.h"
 #include "IpNetDriver.generated.h"
@@ -52,6 +54,26 @@ namespace UE::Net
 	};
 
 	const TCHAR* LexToString(ERecreateSocketResult Value);
+
+	/** Represents a packet received and/or error encountered by the receive thread, if enabled, queued for the game thread to process. */
+	struct FReceivedPacket
+	{
+		/** The content of the packet as received from the socket. */
+		TArray<uint8> PacketBytes;
+
+		/** Address from which the packet was received. */
+		TSharedPtr<FInternetAddr> FromAddress;
+
+		/** The error triggered by the socket RecvFrom call. */
+		ESocketErrors Error = SE_NO_ERROR;
+
+		/** FPlatformTime::Seconds() at which this packet and/or error was received. Can be used for more accurate ping calculations. */
+		double PlatformTimeSeconds = 0.0;
+
+		/** How long the packet was in the receive queue. */
+		FTimespan GetSojournDuration(double Now = FPlatformTime::Seconds()) const;
+	};
+
 }
 
 namespace UE::Net::Private
@@ -108,6 +130,8 @@ public:
 	//~ End UNetDriver Interface
 
 private:
+	using FReceivedPacket = UE::Net::FReceivedPacket;
+
 	/**
 	 * Process packets not associated with a NetConnection, performing handshaking and NetConnection creation or remapping as necessary.
 	 *
@@ -296,6 +320,10 @@ private:
 	 */
 	UE_API void SetSocket_Internal(const TSharedPtr<FSocket>& InSocket, UE::Net::Private::FSetSocketComplete InSetCallback=nullptr);
 
+	/**
+	 * Apply flow control—drop packets from queue if necessary.
+	 */
+	void ApplyFlowControl();
 
 public:
 	// Callback for platform handling when networking is taking a long time in a single frame (by default over 1 second).
@@ -331,28 +359,6 @@ private:
 	/** The amount of time to wait in seconds until we consider a connection to a resolution result as timed out */
 	UPROPERTY(Config)
 	float ResolutionConnectionTimeout;
-
-	/** Represents a packet received and/or error encountered by the receive thread, if enabled, queued for the game thread to process. */
-	struct FReceivedPacket
-	{
-		/** The content of the packet as received from the socket. */
-		TArray<uint8> PacketBytes;
-
-		/** Address from which the packet was received. */
-		TSharedPtr<FInternetAddr> FromAddress;
-
-		/** The error triggered by the socket RecvFrom call. */
-		ESocketErrors Error;
-
-		/** FPlatformTime::Seconds() at which this packet and/or error was received. Can be used for more accurate ping calculations. */
-		double PlatformTimeSeconds;
-
-		FReceivedPacket()
-			: Error(SE_NO_ERROR)
-			, PlatformTimeSeconds(0.0)
-		{
-		}
-	};
 
 	/** Runnable object representing the receive thread, if enabled. */
 	class FReceiveThreadRunnable : public FRunnable
@@ -464,6 +470,13 @@ private:
 
 	/** NetConnection specific address resolution */
 	TPimplPtr<UE::Net::Private::FNetDriverAddressResolution> Resolver;
+
+	TUniquePtr<UE::Net::IIngressFlowControl> IngressFlowControl;
 };
 
 #undef UE_API
+
+inline FTimespan UE::Net::FReceivedPacket::GetSojournDuration(const double Now) const
+{
+	return FTimespan::FromSeconds(Now - PlatformTimeSeconds);
+}

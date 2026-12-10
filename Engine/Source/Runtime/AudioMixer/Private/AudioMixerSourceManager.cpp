@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioMixerSourceManager.h"
 
@@ -476,7 +477,6 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
 		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
-		UnregisterAudioBusEnvelopeFollowerCVars();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		FPlatformProcess::ReturnSynchEventToPool(CommandsProcessedEvent);
@@ -521,134 +521,6 @@ namespace Audio
 				AudioBusesWithAutoEnvelopeFollowers.Reset();
 			}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnTraceStopped()"));
 		});
-	}
-
-	void FMixerSourceManager::RegisterAudioBusEnvelopeFollowerCVars()
-	{
-		// StartAudioBusEnvelopeFollowerCVar
-		StartAudioBusEnvelopeFollowerCVar = IConsoleManager::Get().RegisterConsoleVariable(
-			*FString::Printf(TEXT("au.StartAudioBusEnvelopeFollower_AD%d"), MixerDevice->DeviceID),
-			FString(),
-			TEXT("Starts an audio bus envelope follower (args= audio bus id)\n"),
-			ECVF_Default
-		);
-
-		if (StartAudioBusEnvelopeFollowerCVar)
-		{
-			StartAudioBusEnvelopeFollowerCVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FMixerSourceManager::OnStartAudioBusEnvelopeFollowerCVarChanged));
-		}
-
-		// StopAudioBusEnvelopeFollowerCVar
-		StopAudioBusEnvelopeFollowerCVar = IConsoleManager::Get().RegisterConsoleVariable(
-			*FString::Printf(TEXT("au.StopAudioBusEnvelopeFollower_AD%d"), MixerDevice->DeviceID),
-			FString(),
-			TEXT("Stops an audio bus envelope follower (args= audio bus id)\n"),
-			ECVF_Default
-		);
-
-		if (StopAudioBusEnvelopeFollowerCVar)
-		{
-			StopAudioBusEnvelopeFollowerCVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateRaw(this, &FMixerSourceManager::OnStopAudioBusEnvelopeFollowerCVarChanged));
-		}
-	}
-
-	void FMixerSourceManager::UnregisterAudioBusEnvelopeFollowerCVars()
-	{
-		IConsoleManager::Get().UnregisterConsoleObject(StartAudioBusEnvelopeFollowerCVar);
-		IConsoleManager::Get().UnregisterConsoleObject(StopAudioBusEnvelopeFollowerCVar);
-	}
-
-	void FMixerSourceManager::OnStartAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStartAudioBusEnvelopeFollowerCVar)
-	{
-		ensure(IsInGameThread());
-
-		if (InStartAudioBusEnvelopeFollowerCVar)
-		{
-			uint32 AudioBusId = INDEX_NONE;
-			LexFromString(AudioBusId, *InStartAudioBusEnvelopeFollowerCVar->GetString());
-
-			FAudioThread::RunCommandOnAudioThread([this, AudioBusId]()
-			{
-				AudioMixerThreadCommand([this, AudioBusId]()
-				{
-					StartAudioBusEnvelopeFollowerFromCVar(AudioBusId);
-				}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnStartAudioBusEnvelopeFollowerCVarChanged"));
-			});
-		}
-	}
-
-	void FMixerSourceManager::OnStopAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStopAudioBusEnvelopeFollowerCVar)
-	{
-		ensure(IsInGameThread());
-
-		if (InStopAudioBusEnvelopeFollowerCVar)
-		{
-			uint32 AudioBusId = INDEX_NONE;
-			LexFromString(AudioBusId, *InStopAudioBusEnvelopeFollowerCVar->GetString());
-
-			FAudioThread::RunCommandOnAudioThread([this, AudioBusId]()
-			{
-				AudioMixerThreadCommand([this, AudioBusId]()
-				{
-					StopAudioBusEnvelopeFollowerFromCVar(AudioBusId);
-				}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnStopAudioBusEnvelopeFollowerCVarChanged"));
-			});
-		}
-	}
-
-	void FMixerSourceManager::StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId)
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		constexpr float AttackTime  = 10.0f;
-		constexpr float ReleaseTime = 500.0f;
-
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-
-		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
-		{
-			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
-			{
-				const bool bStarted = AudioBus->StartEnvelopeFollower(AttackTime, ReleaseTime, MixerDevice->GetSampleRate());
-
-				if (bChannelEnabled && bStarted)
-				{
-					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
-						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
-						<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
-						<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
-						<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(true);
-				}
-
-				break;
-			}
-		}
-	}
-
-	void FMixerSourceManager::StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId)
-	{
-		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
-
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-
-		for (auto& [AudioBusKey, AudioBus] : AudioBuses)
-		{
-			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
-			{
-				const bool bStopped = AudioBus->StopEnvelopeFollower();
-
-				if (bChannelEnabled && bStopped)
-				{
-					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
-						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
-						<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
-						<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
-						<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
-				}
-
-				break;
-			}
-		}
 	}
 
 	void FMixerSourceManager::AutomaticallyStartAudioBusEnvelopeFollower(const FAudioBusKey& InAudioBusKey, const TSharedPtr<FMixerAudioBus>& InAudioBus)
@@ -987,10 +859,15 @@ namespace Audio
 		bPumpQueue = false;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		RegisterAudioBusEnvelopeFollowerCVars();
 		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FMixerSourceManager::OnTraceStarted);
 		FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FMixerSourceManager::OnTraceStopped);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
+	}
+
+	static bool IsRenderingOnOwnThread(const FMixerDevice* MixerDevice)
+	{
+		const IAudioMixerPlatformInterface* Platform = MixerDevice ? MixerDevice->GetAudioMixerPlatform() : nullptr;
+		return Platform ? Platform->RendersOnOwnThread() : FPlatformProcess::SupportsMultithreading();
 	}
 
 	void FMixerSourceManager::Update(bool bTimedOut)
@@ -1008,7 +885,7 @@ namespace Audio
 		}
 #endif
 
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread(MixerDevice))
 		{
 			// If the command was triggered, then we want to do a swap of command buffers
 			if (CommandsProcessedEvent->Wait(0))
@@ -1048,25 +925,8 @@ namespace Audio
 		}
 		else
 		{
-			int32 CurrentRenderIndex = RenderThreadCommandBufferIndex.GetValue();
-			int32 CurrentGameIndex = !RenderThreadCommandBufferIndex.GetValue();
-			check(CurrentGameIndex == 0 || CurrentGameIndex == 1);
-			check(CurrentRenderIndex == 0 || CurrentRenderIndex == 1);
-
-			// If these values are the same, that means the audio render thread has finished the last buffer queue so is ready for the next block
-			if (CurrentRenderIndex == CurrentGameIndex)
-			{
-				// This flags the audio render thread to be able to pump the next batch of commands
-				// And will allow the audio thread to write to a new command slot
-				const int32 NextIndex = !CurrentGameIndex;
-
-				// Make sure we've actually emptied the command queue from the render thread before writing to it
-				if (CommandBuffers[NextIndex].SourceCommandQueue.Num() != 0)
-				{
-					UE_LOGF(LogAudioMixer, Warning, "Source command queue not empty: %d", CommandBuffers[NextIndex].SourceCommandQueue.Num());
-				}
-				bPumpQueue = true;
-			}
+			// Single-threaded: the next render pumps its buffer and flips the index, so what this thread queued runs within two renders
+			bPumpQueue = true;
 		}
 
 	}
@@ -1158,6 +1018,10 @@ namespace Audio
 			ActiveBusPatchWriters.Remove(SourceInfo.PlayOrder);
 			ActiveBusPatchReaders.Remove(SourceInfo.PlayOrder);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+			// Release the procedural render claim now rather than when the buffer is destroyed, so a source started
+			// on the same wave right after this one stops can render without waiting for the pending release
+			SourceInfo.MixerSourceBuffer->ReleaseProceduralRenderClaim();
 
 			if (UseRenderScheduler())
 			{
@@ -4056,7 +3920,7 @@ namespace Audio
 
 		RenderThreadPhase = ESourceManagerRenderThreadPhase::Begin;
 
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread(MixerDevice))
 		{
 			// Get the this blocks commands before rendering audio
 			PumpCommandQueue();
@@ -4280,7 +4144,7 @@ namespace Audio
 		AudioRenderThreadId = FPlatformTLS::GetCurrentThreadId();
 
 		// If we're already triggered, we need to wait for the audio thread to reset it before pumping
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread(MixerDevice))
 		{
 			if (CommandsProcessedEvent->Wait(0))
 			{
@@ -4348,7 +4212,7 @@ namespace Audio
 		Commands.SourceCommandQueue = MoveTemp(DelayedCommands);
 		Commands.SourceCommandQueue.Reserve(GetCommandBufferInitialCapacity());
 
-		if (FPlatformProcess::SupportsMultithreading())
+		if (IsRenderingOnOwnThread(MixerDevice))
 		{
 			check(CommandsProcessedEvent != nullptr);
 			CommandsProcessedEvent->Trigger();

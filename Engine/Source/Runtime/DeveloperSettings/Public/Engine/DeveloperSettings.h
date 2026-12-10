@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -48,7 +49,7 @@ public:
 	DEVELOPERSETTINGS_API FOnSettingsChanged& OnSettingChanged();
 
 	/** UObject interface */
-	DEVELOPERSETTINGS_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	AUTORTFM_OVERRIDE_MAY_DISABLE DEVELOPERSETTINGS_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	/** Gets a custom widget for the settings.  This is only for very custom situations. */

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,6 +34,10 @@ struct FNavigationDirtyAreasController
 
 	uint8 bCanAccumulateDirtyAreas : 1;
 	uint8 bUseWorldPartitionedDynamicMode : 1;
+
+	/** When true, AddArea/AddAreas calls are skipped.
+	 * Used during octree construction to avoid accumulating dirty areas that are side-effects of registering elements into the octree. */
+	uint8 bIsSuppressingDirtyAreas : 1;
 
 #if !UE_BUILD_SHIPPING
 	uint8 bDirtyAreasReportedWhileAccumulationLocked : 1;

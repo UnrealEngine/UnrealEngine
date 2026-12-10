@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,10 +23,10 @@ public:
 	template <typename T>
 	void Override(const TCHAR* CVarName, T NewValue);
 
-	/** Restore a specific console variable to its original cached value. */
+	/** Remove the Composite override from a console variable. */
 	void Restore(const TCHAR* CVarName);
 
-	/** Restore all overrides to their original values. */
+	/** Remove all Composite overrides. */
 	void RestoreAll();
 
 	/** Debug function to print all active overrides. */
@@ -38,9 +39,10 @@ private:
 	struct FCachedCVarData
 	{
 		IConsoleVariable* CVarPtr = nullptr;
+		/** Value before the override, used for diagnostic logging. */
 		FString OriginalValue;
 	};
 
-	/** Cached original cvar data */
+	/** Console variables with active Composite overrides. */
 	TSortedMap<FString, FCachedCVarData> OverrideCache;
 };

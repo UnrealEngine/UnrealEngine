@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -74,6 +75,12 @@ struct FSequencerKeyCollectionSignature
 		return SignatureToSectionBounds;
 	}
 
+	/** Access the map of signatures to the custom snap times that this signature was generated for */
+	const TMap<FGuid, TArray<FFrameNumber>>& GetSectionSnapTimes() const
+	{
+		return SignatureToSectionSnapTimes;
+	}
+
 	/** Access duplicate threshold that this signature was generated for */
 	FFrameNumber GetDuplicateThreshold() const
 	{
@@ -81,6 +88,14 @@ struct FSequencerKeyCollectionSignature
 	}
 
 private:
+
+	/**
+	 * Gather the bounds and any custom snap times of the specified section into this signature
+	 *
+	 * @param Section      The section to gather from
+	 * @param SectionRange The range of the model that owns the section, which may differ from the section's own range
+	 */
+	void AddSection(UMovieSceneSection* Section, const TRange<FFrameNumber>& SectionRange);
 
 	/** Check whether this signature contains content that cannot be cached (such content causes this signature to never compare equal with another) */
 	bool HasUncachableContent() const;
@@ -93,6 +108,9 @@ private:
 
 	/** Map of the section signature to the section bounds */
 	TMap<FGuid, TRange<FFrameNumber> > SignatureToSectionBounds;
+
+	/** Map of the section signature to the section's custom snap times, such as a sub section's inner playback range bounds. */
+	TMap<FGuid, TArray<FFrameNumber> > SignatureToSectionSnapTimes;
 };
 
 /**

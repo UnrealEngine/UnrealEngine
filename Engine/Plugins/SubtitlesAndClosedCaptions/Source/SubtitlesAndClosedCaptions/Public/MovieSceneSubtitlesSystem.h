@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -58,7 +59,7 @@ struct FEvaluateSubtitles
 			return;
 		}
 
-		const USubtitleAssetUserData* SubtitleAsset = SubtitleData.SubtitleSection->GetSubtitle();
+		const USubtitleAsset* SubtitleAsset = SubtitleData.SubtitleSection->GetSubtitle();
 		if (!ensureMsgf(SubtitleAsset, TEXT("No valid subtitle found in subtitle section!")))
 		{
 			return;

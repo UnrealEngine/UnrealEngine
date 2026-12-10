@@ -1,4 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
+# Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #
 # Script to build UnrealAssetStringify via RunUBT and setup a umap/
 # uasset diff assocation in P4V. This script is windows only but could
@@ -14,6 +15,24 @@ from datetime import datetime
 
 SCRIPT_DIR = Path(__file__).parent
 ENGINE_DIR = SCRIPT_DIR.parent.parent.parent.parent
+
+def get_engine_python_dir(platform_dir: str) -> Path:
+    # Folder under Binaries/ThirdParty/Python3 holding the engine's Python for platform_dir, at the
+    # version Source/ThirdParty/Python3/PythonVersions.txt selects (DEFAULT_<platform>, else DEFAULT;
+    # a DIR_ of "." is the unversioned folder), the same rule as Python3.Build.cs and PythonVersions.bat
+    python_root = ENGINE_DIR / "Binaries" / "ThirdParty" / "Python3"
+    versions_file = ENGINE_DIR / "Source" / "ThirdParty" / "Python3" / "PythonVersions.txt"
+    values = {}
+    for line in versions_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip()
+    version = values.get(f"DEFAULT_{platform_dir}") or values.get("DEFAULT")
+    subdir = values.get(f"DIR_{version}") if version else None
+    if not subdir:
+        raise RuntimeError(f"{versions_file} selects no Python version for {platform_dir}")
+    return python_root / subdir / platform_dir
 
 def get_unreal_stringify_path() -> Path:
     # helper for .exe/noextension. I want to query existence so 
@@ -44,7 +63,7 @@ def update_p4v_diff_associations():
     """Insert UnrealAssetStringifyP4VDiff associations into P4V ApplicationSettings.xml."""
     user_home = Path.home()
     xml_path = user_home / ".p4qt" / "ApplicationSettings.xml"
-    python_path = ENGINE_DIR / "Binaries" / "ThirdParty" / "Python3" / "Win64" / "python.exe"
+    python_path = get_engine_python_dir("Win64") / "python.exe"
     diff_script = ENGINE_DIR / "Source" / "Programs" / "UnrealAssetStringify" / "Scripts" / "UnrealAssetStringifyP4VDiff.py"
 
     if not xml_path.exists():

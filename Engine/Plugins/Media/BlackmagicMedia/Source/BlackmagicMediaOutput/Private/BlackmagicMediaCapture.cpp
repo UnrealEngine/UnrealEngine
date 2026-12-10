@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlackmagicMediaCapture.h"
 
@@ -261,6 +262,8 @@ namespace BlackmagicMediaCaptureHelpers
         {
 	        case EBlackmagicMediaOutputPixelFormat::PF_8BIT_YUV:
         		return BlackmagicDesign::EPixelFormat::pf_8Bits;
+	        case EBlackmagicMediaOutputPixelFormat::PF_10BIT_RGB_444:
+        		return BlackmagicDesign::EPixelFormat::pf_10BitsRGB;
 	        case EBlackmagicMediaOutputPixelFormat::PF_10BIT_YUV:
 	        default:
         		return BlackmagicDesign::EPixelFormat::pf_10Bits;
@@ -555,6 +558,10 @@ void UBlackmagicMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBa
 				OutputFilename = TEXT("Blackmagic_Input_10_YUV");
 				Stride = InResourceData.Width * 16;
 				break;
+			case EBlackmagicMediaOutputPixelFormat::PF_10BIT_RGB_444:
+				OutputFilename = TEXT("Blackmagic_Input_10_RGB");
+				Stride = InResourceData.Width * 4;
+				break;
 			}
 
 			MediaIOCoreFileWriter::WriteRawFile(OutputFilename, reinterpret_cast<uint8*>(InResourceData.Buffer), Stride * InResourceData.Height);
@@ -786,6 +793,11 @@ void UBlackmagicMediaCapture::LockDMATexture_RenderThread(FTextureRHIRef InTextu
 			{
 				Args.PixelFormat = UE::GPUTextureTransfer::EPixelFormat::PF_10Bit;
 				Args.Stride = Args.Width * 16;
+			}
+			else if (Args.RHITexture->GetFormat() == EPixelFormat::PF_R32_UINT)
+			{
+				Args.PixelFormat = UE::GPUTextureTransfer::EPixelFormat::PF_R32_UINT;
+				Args.Stride = Args.Width * 4;
 			}
 			else
 			{

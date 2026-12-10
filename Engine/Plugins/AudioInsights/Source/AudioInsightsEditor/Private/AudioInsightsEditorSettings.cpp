@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AudioInsightsEditorSettings.h"
 
@@ -60,7 +61,11 @@ void UAudioInsightsEditorSettings::PostInitProperties()
 	OnRequestWriteEventLogSettingsHandle = FAudioEventLogSettings::OnRequestWriteSettings.AddLambda([this]()
 	{
 		FAudioEventLogSettings::OnWriteSettings.Broadcast(EventLogSettings);
-		SaveConfig();
+
+		if (const FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, EventLogSettings)))
+		{
+			UpdateSinglePropertyInConfigFile(Property, GetDefaultConfigFilename());
+		}
 	});
 
 	OnRequestReadSoundDashboardSettingsHandle = FSoundDashboardSettings::OnRequestReadSettings.AddLambda([this](){ FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings); });
@@ -186,7 +191,7 @@ void UAudioInsightsEditorSettings::RefreshEventFilter()
 	// If custom events have been removed, we want to remove them from the event filter too
 	TArray<FString> FiltersToRemove;
 
-	for (TSet<FString>::TConstIterator It = EventLogSettings.EventFilters.CreateConstIterator(); It; ++It)
+	for (TSet<FString>::TConstIterator It = EventLogSettings.DisabledEventFilters.CreateConstIterator(); It; ++It)
 	{
 		bool bFoundMatch = false;
 
@@ -222,7 +227,7 @@ void UAudioInsightsEditorSettings::RefreshEventFilter()
 
 	for (const FString& FilterToRemove : FiltersToRemove)
 	{
-		EventLogSettings.EventFilters.Remove(FilterToRemove);
+		EventLogSettings.DisabledEventFilters.Remove(FilterToRemove);
 	}
 }
 
@@ -326,7 +331,7 @@ FString* UAudioInsightsEditorSettings::GetEditedCategoryKey(const FPropertyChang
 
 	// First find the specific event that has been edited using the CategoryToEventMapProperty
 	FScriptMapHelper MapHelper(CategoryToEventMapProperty, CategoryToEventMapProperty->ContainerPtrToValuePtr<void>(&EventLogSettings));
-	const int32 ContainerIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FAudioEventLogSettings, CustomCategoriesToEvents).ToString());
+	const int32 ContainerIndex = PropertyChangedEvent.GetArrayIndex(CategoryToEventMapProperty);
 	const int32 MapIndex = MapHelper.FindInternalIndex(ContainerIndex);
 
 	if (!MapHelper.IsValidIndex(MapIndex))
@@ -370,7 +375,7 @@ UAudioInsightsEditorSettings::EditedEvent UAudioInsightsEditorSettings::GetEdite
 	}
 	else
 	{
-		const int32 EditedEventIndex = PropertyChangedEvent.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FAudioEventLogCustomEvents, EventNames).ToString());
+		const int32 EditedEventIndex = PropertyChangedEvent.GetArrayIndex(EditedEventsSetProperty);
 		const int32 SetIndex = SetHelper.FindInternalIndex(EditedEventIndex);
 		if (!SetHelper.IsValidIndex(SetIndex))
 		{

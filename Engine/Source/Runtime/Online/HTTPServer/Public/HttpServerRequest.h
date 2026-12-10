@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "HttpPath.h"
 #include "HttpServerHttpVersion.h"
+#include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
 
 class FInternetAddr;
 
@@ -22,6 +25,11 @@ enum class EHttpServerRequestVerbs : uint16
 };
 
 ENUM_CLASS_FLAGS(EHttpServerRequestVerbs);
+
+/** Empty by design: the owning connection releases the only strong reference on teardown, so lifetime is the whole signal. */
+struct FHttpConnectionLiveness final
+{
+};
 
 struct FHttpServerRequest
 {
@@ -57,5 +65,31 @@ public:
 	/** The raw body contents */
 	TArray<uint8> Body;
 
+	/** Optional distinguishes no connection (unset), a live token (set and valid), and teardown (set and expired). Copy at dispatch and use IsValid(); retaining a Pin() delays expiry. */
+	TOptional<TWeakPtr<const FHttpConnectionLiveness>> ConnectionLiveness;
 };
+
+namespace HttpRequestHeaderUtils
+{
+	inline TArray<FString> ParseCommaSeparatedMembers(const FString& FieldLineValue)
+	{
+		TArray<FString> Members;
+		FieldLineValue.ParseIntoArray(Members, TEXT(","), true);
+		for (FString& Member : Members)
+		{
+			int32 MemberStart = 0;
+			int32 MemberEnd = Member.Len();
+			while (MemberStart < MemberEnd && (Member[MemberStart] == TEXT(' ') || Member[MemberStart] == TEXT('\t')))
+			{
+				++MemberStart;
+			}
+			while (MemberEnd > MemberStart && (Member[MemberEnd - 1] == TEXT(' ') || Member[MemberEnd - 1] == TEXT('\t')))
+			{
+				--MemberEnd;
+			}
+			Member = Member.Mid(MemberStart, MemberEnd - MemberStart);
+		}
+		return Members;
+	}
+}
 

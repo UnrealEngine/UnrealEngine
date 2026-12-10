@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	GPUDebugCrashUtils.cpp: Utilities for crashing the GPU in various ways on purpose.
@@ -10,6 +11,7 @@
 #include "GlobalShader.h"
 #include "RHIStaticStates.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderUtils.h"
 
 class FGPUDebugCrashUtilsCS : public FGlobalShader
 {
@@ -38,12 +40,17 @@ IMPLEMENT_GLOBAL_SHADER(FGPUDebugCrashUtilsCS, "/Engine/Private/Tools/GPUDebugCr
 // create RDG pass for the shader/pass that's going to crash the GPU
 void ScheduleGPUDebugCrash(FRDGBuilder& GraphBuilder)
 {
+	// The reduced web shader set leaves out FGPUDebugCrashUtilsCS (r.Shaders.WebReducedGlobalShaders)
+	if (IsWebReducedGlobalShaderPlatform(GMaxRHIShaderPlatform))
+	{
+		return;
+	}
 	FGPUDebugCrashUtilsCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FGPUDebugCrashUtilsCS::FPlatformBreakRequested>(EnumHasAnyFlags(GRHIGlobals.TriggerGPUCrash, ERequestedGPUCrash::Type_PlatformBreak));
 	PermutationVector.Set<FGPUDebugCrashUtilsCS::FAssertRequested>(EnumHasAnyFlags(GRHIGlobals.TriggerGPUCrash, ERequestedGPUCrash::Type_Assert));
 	PermutationVector.Set<FGPUDebugCrashUtilsCS::FHangRequested>(EnumHasAnyFlags(GRHIGlobals.TriggerGPUCrash, ERequestedGPUCrash::Type_Hang));
 
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FGPUDebugCrashUtilsCS>(PermutationVector);
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FGPUDebugCrashUtilsCS>(PermutationVector);
 	FGPUDebugCrashUtilsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGPUDebugCrashUtilsCS::FParameters>();
 	ETextureCreateFlags TexFlags = TexCreate_UAV | TexCreate_ShaderResource | TexCreate_NoFastClear | TexCreate_RenderTargetable;
 	FRDGTextureDesc CreateInfo = FRDGTextureDesc::Create2D(

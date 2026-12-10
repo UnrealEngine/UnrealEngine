@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/Character/Transitions/ChaosCharacterWaterCheck.h"
 
-#include "CharacterMovementComponentAsync.h"
+#include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
@@ -47,7 +48,7 @@ FTransitionEvalResult UChaosCharacterWaterCheck::Evaluate_Implementation(const F
 
 		if (TStrongObjectPtr<const UBaseMovementMode> BaseMode = Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode).Pin())
 		{
-			if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(BaseMode.Get()))
+			if (const IChaosCharacterFloorInterface* Mode = UE::ChaosMover::GetModeInterface<IChaosCharacterFloorInterface>(BaseMode.Get()))
 			{
 				const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 				const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
@@ -55,7 +56,7 @@ FTransitionEvalResult UChaosCharacterWaterCheck::Evaluate_Implementation(const F
 				const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpJustPressed;
 				const bool bIsMovingUp = bJumping || (VerticalVelocity > UE_KINDA_SMALL_NUMBER);
 
-				FFindFloorResult FloorResult;
+				FFloorCheckResult FloorResult;
 				FWaterCheckResult WaterResult;
 
 				Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
@@ -84,7 +85,7 @@ FTransitionEvalResult UChaosCharacterWaterCheck::Evaluate_Implementation(const F
 				}
 				else if (bStopSwimming)
 				{
-					const bool bIsWithinReach = FloorResult.FloorDist <= Mode->GetTargetHeight();
+					const bool bIsWithinReach = FloorResult.FloorDist <= Mode->GetExpectedFloorDistance();
  
 					if (FloorResult.IsWalkableFloor() && bIsWithinReach && !bIsMovingUp)
 					{

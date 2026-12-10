@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	SceneComponent.cpp
@@ -1028,7 +1029,7 @@ void USceneComponent::PropagateTransformUpdate(bool bTransformChanged, EUpdateTr
 
 #if WITH_EDITOR
 		// Notify the editor of transformation update
-		if (!IsTemplate())
+		if (GEngine && !IsTemplate())
 		{
 			GEngine->BroadcastOnComponentTransformChanged(this, Teleport);
 		}

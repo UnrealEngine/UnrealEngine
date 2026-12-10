@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	UnAsyncLoading.cpp: Unreal async loading code.
@@ -327,24 +328,18 @@ uint64 FPackageObjectIndex::GenerateImportHashFromVersePath(FUtf8StringView Vers
 	return Hash;
 }
 
-void FindAllRuntimeScriptPackages(FRuntimeScriptPackages& OutPackages)
+void FindAllRuntimeScriptPackages(TArray<UPackage*>& OutPackages)
 {
-	OutPackages.Script.Empty(256);
-	OutPackages.VerseVNI.Empty(256);
+	OutPackages.Empty(256);
 	ForEachObjectOfClass(UPackage::StaticClass(), [&OutPackages](UObject* InPackageObj)
 	{
 		UPackage* Package = CastChecked<UPackage>(InPackageObj);
 		if (Package->HasAnyPackageFlags(PKG_CompiledIn))
 		{
 			TCHAR Buffer[FName::StringBufferSize];
-			FStringView NameView(Buffer, Package->GetFName().ToString(Buffer));
-			if (NameView.StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
+			if (FStringView(Buffer, Package->GetFName().ToString(Buffer)).StartsWith(TEXT("/Script/"), ESearchCase::CaseSensitive))
 			{
-				OutPackages.Script.Add(Package);
-			}
-			else if (NameView.Contains(TEXT("/_Verse/VNI/"), ESearchCase::CaseSensitive))
-			{
-				OutPackages.VerseVNI.Add(Package);
+				OutPackages.Add(Package);
 			}
 		}
 	}, /*bIncludeDerivedClasses*/false);
@@ -669,6 +664,9 @@ FString FormatPackageId(FPackageId PackageId)
 #endif
 }
 
+// UE 5.9: a standalone host keeps server-only exports (defined in Linker.cpp)
+bool UE59_StandaloneHostKeepsServerExports();
+
 // Check if an export should be loaded or not on the current platform/build
 // Returns true if the export should be skipped, false if it should be kept
 static bool AsyncLoading2_ShouldSkipLoadingExport(const EExportFilterFlags FilterFlags)
@@ -681,7 +679,7 @@ static bool AsyncLoading2_ShouldSkipLoadingExport(const EExportFilterFlags Filte
 	return !!(static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForClient));
 #else
 	static const bool bIsDedicatedServer = !GIsClient && GIsServer;
-	static const bool bIsClientOnly = GIsClient && !GIsServer;
+	static const bool bIsClientOnly = GIsClient && !GIsServer && !UE59_StandaloneHostKeepsServerExports(); // UE 5.9
 
 	if (bIsDedicatedServer && static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForServer))
 	{
@@ -5098,7 +5096,7 @@ public:
 
 	virtual void ShutdownLoading() override;
 
-	virtual bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) override
 	{
 		return true;
 	}
@@ -5300,6 +5298,21 @@ private:
 				while (!ImportsToCheck.IsEmpty() && !UnloadableImportPackageId.IsValid())
 				{
 					FPackageId ImportId = ImportsToCheck.Pop();
+
+					// Resolve source->localized (and any other) redirect before inspecting the import, the same
+					// way the caller redirects the top-level/import id (~GetPackageRedirectInfo at the import
+					// creation site) and the on-demand installer does. Without this the precheck reads the
+					// status of the source id, which is NotInstalled when only the localized variant was
+					// installed on-demand, and wrongly fails the whole load.
+					{
+						FName RedirectSourceName;
+						FPackageId RedirectedToPackageId;
+						if (PackageStore.GetPackageRedirectInfo(ImportId, RedirectSourceName, RedirectedToPackageId))
+						{
+							ImportId = RedirectedToPackageId;
+						}
+					}
+
 					if (FReadLockedPackageRef PackageRef = GlobalImportStore.FindPackageRef(ImportId))
 					{
 						if (!PackageRef->HasErrors())
@@ -6697,8 +6710,9 @@ void FAsyncLoadEventQueue2::PushLocal(FEventLoadNode2* Node)
 void FAsyncLoadEventQueue2::PushExternal(FEventLoadNode2* Node)
 {
 	{
-		int32 Priority = Node->Package->Desc.Priority;
+		// Read Priority under the lock: a sync-load context raising it on another thread only reprioritizes nodes already queued.
 		FScopeLock Lock(&ExternalCritical);
+		int32 Priority = Node->Package->Desc.Priority;
 		check(!Node->QueueStatus);
 		Node->QueueStatus = FEventLoadNode2::QueueStatus_External;
 		ExternalQueue.Push(Node, Priority);
@@ -6887,68 +6901,55 @@ void FGlobalImportStore::FindAllScriptObjects(bool bVerifyOnly)
 
 	TStringBuilder<FName::StringBufferSize> Name;
 	TArray<UObject*> Objects;
-	FRuntimeScriptPackages ScriptPackages;
+	TArray<UPackage*> ScriptPackages;
 	FindAllRuntimeScriptPackages(ScriptPackages);
 
-	auto FindAllScriptObjectsInPackages = [this, bVerifyOnly, &Name, &Objects](const TArray<UPackage*>& InPackages, bool bIsVerseVNIPackage)
-		{
-			for (UPackage* Package : InPackages)
-			{
+	for (UPackage* Package : ScriptPackages)
+	{
 #if WITH_EDITOR
-				Name.Reset();
-				Package->GetPathName(nullptr, Name);
-				FPackageObjectIndex PackageGlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
+		Name.Reset();
+		Package->GetPathName(nullptr, Name);
+		FPackageObjectIndex PackageGlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
 
+		if (bVerifyOnly)
+		{
+			if (!ScriptObjects.Contains(PackageGlobalImportIndex))
+			{
+				UE_LOGF(LogStreaming, Display, "Script package %ls (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase.",
+					*Package->GetFullName(),
+					PackageGlobalImportIndex.Value());
+			}
+		}
+		else
+		{
+			ScriptObjects.Add(PackageGlobalImportIndex, Package);
+		}
+#endif
+		Objects.Reset();
+		GetObjectsWithOuter(Package, Objects, EGetObjectsFlags::IncludeNestedObjects);
+		for (UObject* Object : Objects)
+		{
+			if (Object->HasAnyFlags(RF_Public))
+			{
+				Name.Reset();
+				Object->GetPathName(nullptr, Name);
+				FPackageObjectIndex GlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
 				if (bVerifyOnly)
 				{
-					if (!ScriptObjects.Contains(PackageGlobalImportIndex))
+					if (!ScriptObjects.Contains(GlobalImportIndex))
 					{
-						UE_LOGF(LogStreaming, Display, "Script package %ls (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase.",
-							*Package->GetFullName(),
-							PackageGlobalImportIndex.Value());
+						UE_LOGF(LogStreaming, Warning, "Script object %ls (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase.",
+							*Object->GetFullName(),
+							GlobalImportIndex.Value());
 					}
 				}
 				else
 				{
-					ScriptObjects.Add(PackageGlobalImportIndex, Package);
-				}
-#endif
-				Objects.Reset();
-				GetObjectsWithOuter(Package, Objects, EGetObjectsFlags::IncludeNestedObjects);
-				for (UObject* Object : Objects)
-				{
-					if (Object->HasAnyFlags(RF_Public))
-					{
-						// Unlike things in /Scripts/, with Verse VNI objects, there is a mix of UHT generated types, which will always be 
-						// available, and Verse compiler generated types which need to be cooked and packaged.  We don't want the compiler
-						// generated types to be included in this collection.
-						if (bIsVerseVNIPackage && !Verse::VerseVM::IsUHTGeneratedVerseVNIObject(Object))
-						{
-							continue;
-						}
-						Name.Reset();
-						Object->GetPathName(nullptr, Name);
-						FPackageObjectIndex GlobalImportIndex = FPackageObjectIndex::FromScriptPath(Name);
-						if (bVerifyOnly)
-						{
-							if (!ScriptObjects.Contains(GlobalImportIndex))
-							{
-								UE_LOGF(LogStreaming, Warning, "Script object %ls (0x%016llX) is missing a NotifyRegistrationEvent from the initial load phase.",
-									*Object->GetFullName(),
-									GlobalImportIndex.Value());
-							}
-						}
-						else
-						{
-							ScriptObjects.Add(GlobalImportIndex, Object);
-						}
-					}
+					ScriptObjects.Add(GlobalImportIndex, Object);
 				}
 			}
-		};
-
-	FindAllScriptObjectsInPackages(ScriptPackages.Script, false);
-	FindAllScriptObjectsInPackages(ScriptPackages.VerseVNI, true);
+		}
+	}
 }
 
 #if ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING
@@ -8178,6 +8179,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 	UE::Core::Private::FPlayInEditorLoadingScope PlayInEditorIDScope(Desc.PIEInstanceID);
 #endif
 
+	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 	FUObjectSerializeContext* LoadContext = GetSerializeContext();
 	TArray<UObject*>& ThreadObjLoaded = LoadContext->PRIVATE_GetObjectsLoadedInternalUseOnly();
 
@@ -8224,7 +8226,9 @@ EEventLoadNodeExecutionResult FAsyncPackage2::ExecuteDeferredPostLoadLinkerLoadP
 #if WITH_EDITOR
 			SCOPED_LOADTIMER_ASSET_TEXT(*Object->GetPathName());
 #endif
+			ThreadContext.CurrentlyPostLoadedObjectByALT = Object;
 			Object->ConditionalPostLoad();
+			ThreadContext.CurrentlyPostLoadedObjectByALT = nullptr;
 		}
 
 		if (ThreadState.IsTimeLimitExceeded(TEXT("ExecuteDeferredPostLoadLinkerLoadPackageExports")))
@@ -9526,13 +9530,13 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 					}
 				}
 			}
-			else
-			{
-				checkf(ExportObject.TemplateObject->IsA(LoadClass),
-					TEXT("ExportObject.TemplateObject: '%s' is not a child of class: '%s'"),
-					*GetNameSafe(ExportObject.TemplateObject),
-					*GetNameSafe(LoadClass));
-			}
+		}
+		else
+		{
+			checkf(ExportObject.TemplateObject->IsA(LoadClass),
+				TEXT("ExportObject.TemplateObject: '%s' is not a child of class: '%s'"),
+				*GetNameSafe(ExportObject.TemplateObject),
+				*GetNameSafe(LoadClass));
 		}
 #endif
 		checkf(!LoadClass->HasAnyFlags(RF_NeedLoad),
@@ -10727,6 +10731,27 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread
 	return EAsyncPackageState::Complete;
 }
 
+#if UE_WITH_IMMUTABLE_CDO
+// Construct the immutable CDO for every UClass loaded with the package. This must run after ClearConstructedObjects()
+// so the source CDOs no longer have any async loading flags set (otherwise StaticDuplicateObjectEx would warn and the
+// async flags would leak into the immutable copy). PostLoad and any Blueprint LoadConfig have already run by this point.
+FORCENOINLINE static void CreateImmutableDefaultObjectsForLoadedClasses(TConstArrayView<FExportObject> Exports)
+{
+	for (const FExportObject& Export : Exports)
+	{
+		if (Export.bFiltered || Export.bExportLoadFailed)
+		{
+			continue;
+		}
+
+		if (UClass* LoadedClass = Cast<UClass>(Export.Object))
+		{
+			LoadedClass->GetImmutableDefaultObject();
+		}
+	}
+}
+#endif
+
 EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThread(FAsyncLoadingThreadState2& ThreadState, bool& bDidSomething, TConstArrayView<int32> FlushRequestIDs)
 {
 	EAsyncPackageState::Type Result = EAsyncPackageState::Complete;
@@ -10890,6 +10915,15 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 				}
 
 				Package->ClearConstructedObjects();
+
+#if UE_WITH_IMMUTABLE_CDO
+				// Now that ClearConstructedObjects() has cleared the async loading flags, it's safe to construct the
+				// immutable CDOs for any classes loaded with this package (e.g. UBlueprintGeneratedClass).
+				if (!Package->HasLoadFailed())
+				{
+					CreateImmutableDefaultObjectsForLoadedClasses(Package->Data.Exports);
+				}
+#endif
 
 				Package->DetachLinker();
 
@@ -12532,6 +12566,7 @@ void FAsyncPackage2::FinishUPackage()
 		LinkerRoot->SetFlags(RF_WasLoaded);
 		LinkerRoot->ClearFlags(RF_WillBeLoaded);
 		LinkerRoot->SetLoadTime((float)(FPlatformTime::Seconds() - LoadStartTime));
+		TRACE_LOADTIME_FINISH_ASYNC_PACKAGE(this);
 	}
 }
 
@@ -12861,6 +12896,15 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 		{
 			WarnAboutPotentialSyncLoadStall(SyncLoadContext);
 		}
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+		// UE 5.9 (the large-game web port): with nothing to do this loop spins until the I/O arrives, taking a core from the page's
+		// browser workers and calling the clock (the large-game web port's 8-CPU trace: 36 % of _emscripten_get_now's calls). Wait 0.1 ms between
+		// idle passes instead.
+		if (!bDidSomething)
+		{
+			FPlatformProcess::SleepNoStats(0.0001f);
+		}
+#endif
 	}
 
 	check(AsyncLoadingThreadState->SyncLoadContextStack.Top() == SyncLoadContext);
@@ -12897,7 +12941,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 					LexToString(LoaderType),
 					*ThreadName
 				);
-			FDebug::DumpStackTraceToLog(*Heading, ELogVerbosity::Error);
+			FDebug::DumpStackTraceToLog(*Heading, IsRunningCookCommandlet() ? ELogVerbosity::Warning : ELogVerbosity::Error);
 #endif
 			return;
 		}
@@ -13026,6 +13070,9 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 					}
 					else if (GStallDetectorTimeout != 0.0f && PendingIoRequestsCounter.load() == 0 && FPlatformTime::Seconds() - LastActivity > GStallDetectorTimeout && ++IdleLoopCount > GStallDetectorIdleLoops)
 					{
+						// Before crashing dump any loader stats. Do this first so that the DumpState() calls below (if enabled)
+						// are closer to the crash site since they are likely more relevant than the loader stats.
+						LoaderStats.DumpToLog();
 #if ALT2_DUMP_STATE_ON_HANG
 						{
 							if (GameThreadState->CurrentlyExecutingEventNodeStack.Num() > 0)
@@ -13320,8 +13367,6 @@ void FAsyncPackage2::DumpState()
 	DumpStateImpl(Set);
 
 	UE_LOGF(LogStreaming, Warning, "============");
-
-	AsyncLoadingThread.LoaderStats.DumpToLog();
 }
 
 void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMultiMap<FEventLoadNode2*, FEventLoadNode2*>* MappedNodes)
@@ -13335,7 +13380,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 
 	auto FormatPackage = [&GetPackageType](FAsyncPackage2* Package)
 		{
-			return FString::Printf(TEXT("%s package %s state %s"), GetPackageType(Package), *Package->Desc.UPackageName.ToString(), LexToString(Package->AsyncPackageLoadingState));
+			return FString::Printf(TEXT("%s package %s state %s priority %d SyncLoadContextId %llu"), GetPackageType(Package), *Package->Desc.UPackageName.ToString(), LexToString(Package->AsyncPackageLoadingState), static_cast<int32>(Package->Desc.Priority), Package->SyncLoadContextId.load());
 		};
 
 	UE_LOGF(LogStreaming, Warning, "%ls%ls:", FCString::Spc(Indent), *FormatPackage(this));
@@ -13372,7 +13417,7 @@ void FAsyncPackage2::DumpStateImpl(TSet<FAsyncPackage2*>& Set, int32 Indent, TMu
 			}
 			Indent++;
 
-			UE_LOGF(LogStreaming, Warning, "%ls Node %ls (BarrierCount %d, EventQueue: %ls)", FCString::Spc(Indent), Node.GetSpec()->Name, Node.BarrierCount.load(), bIsEmpty ? TEXT("Empty") : TEXT("NonEmpty"));
+			UE_LOGF(LogStreaming, Warning, "%ls Node %ls (BarrierCount %d, EventQueue: %ls, QueueStatus %u, Priority %d, Done %d)", FCString::Spc(Indent), Node.GetSpec()->Name, Node.BarrierCount.load(), bIsEmpty ? TEXT("Empty") : TEXT("NonEmpty"), Node.QueueStatus, Node.Priority, Node.bIsDone.load() ? 1 : 0);
 
 			TArray<FEventLoadNode2*> WaitingOn;
 			MappedNodes.MultiFind(&Node, WaitingOn);

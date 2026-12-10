@@ -1,12 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-/*=============================================================================
-	ParticleVertexFactory.cpp: Particle vertex factory implementation.
-=============================================================================*/
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraMeshVertexFactory.h"
-#include "ParticleHelper.h"
-#include "ParticleResources.h"
 #include "ShaderParameterUtils.h"
 #include "MaterialDomain.h"
 #include "MeshDrawShaderBindings.h"
@@ -75,11 +70,7 @@ public:
 bool FNiagaraMeshVertexFactory::IsGPUSceneEnabled(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel)
 {
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
-	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
-	{
-		return false;
-	}
-	return UseGPUScene(Platform);
+	return StaticType.SupportsGPUScene(FeatureLevel);
 #else
 	return false;
 #endif
@@ -144,7 +135,7 @@ void FNiagaraMeshVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
 	if (bAddPrimitiveIDElement)
 	{
-		AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 13);
+		AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13);
 	}
 #endif
 
@@ -167,7 +158,7 @@ void FNiagaraMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactor
 	FNiagaraVertexFactoryBase::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 	const ERHIFeatureLevel::Type MaxSupportedFeatureLevel = GetMaxSupportedFeatureLevel(Parameters.Platform);
-	const bool bUseGPUScene = IsGPUSceneEnabled(Parameters.Platform, MaxSupportedFeatureLevel);
+	const bool bUseGPUScene = Parameters.VertexFactoryType->SupportsGPUScene(MaxSupportedFeatureLevel);
 
 	// Set a define so we can tell in MaterialTemplate.usf when we are compiling a mesh particle vertex factory
 	OutEnvironment.SetDefine(TEXT("NIAGARA_MESH_FACTORY"), TEXT("1"));
@@ -176,10 +167,10 @@ void FNiagaraMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactor
 	OutEnvironment.SetDefine(TEXT("NIAGARA_MESH_WITH_GPU_SCENE"), bUseGPUScene);
 
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
-	const bool bSupportsPrimitiveIdStream = Parameters.VertexFactoryType->SupportsPrimitiveIdStream();
-	
-	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
-	OutEnvironment.SetDefine(TEXT("VF_REQUIRES_PER_INSTANCE_CUSTOM_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
+	const bool bSupportsPrimitiveSceneData = bUseGPUScene;
+
+	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveSceneData);
+	OutEnvironment.SetDefine(TEXT("VF_REQUIRES_PER_INSTANCE_CUSTOM_DATA"), bSupportsPrimitiveSceneData);
 
 	// Mobile GPUScene implementation relies on USE_INSTANCE_CULLING define for rendering instanced meshes
 	if (bUseGPUScene && MaxSupportedFeatureLevel == ERHIFeatureLevel::ES3_1)
@@ -218,7 +209,7 @@ void FNiagaraMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputSt
 	
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
 	// Primitive ID stream
-	if (UseGPUScene(GMaxRHIShaderPlatform)
+	if (StaticType.SupportsGPUScene(GMaxRHIFeatureLevel) 
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 13, 0, true));
@@ -231,10 +222,13 @@ void FNiagaraMeshVertexFactory::GetVertexElements(ERHIFeatureLevel::Type Feature
 	FVertexStreamList InOutStreams;
 	GetVertexElements(FeatureLevel, bSupportsManualVertexFetch, Data, Elements, InOutStreams);
 
-	if (IsGPUSceneEnabled(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel) && !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
+#if NIAGARA_ENABLE_GPU_SCENE_MESHES
+	if (StaticType.SupportsGPUScene(FeatureLevel) 
+		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
 		Elements.Add(FVertexElement(InOutStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
 	}
+#endif
 }
 
 void FNiagaraMeshVertexFactory::SetData(FRHICommandListBase& RHICmdList, const FStaticMeshDataType& InData)
@@ -247,7 +241,7 @@ void FNiagaraMeshVertexFactory::SetData(FRHICommandListBase& RHICmdList, const F
 	#define NIAGARA_MESH_VF_FLAGS (EVertexFactoryFlags::UsedWithMaterials \
 		| EVertexFactoryFlags::SupportsDynamicLighting \
 		| EVertexFactoryFlags::SupportsRayTracing \
-		| EVertexFactoryFlags::SupportsPrimitiveIdStream \
+		| EVertexFactoryFlags::SupportsGPUSceneNonMobile /* TODO: support GPUScene on mobile */ \
 		| EVertexFactoryFlags::SupportsManualVertexFetch \
 		| EVertexFactoryFlags::SupportsPSOPrecaching)
 #else

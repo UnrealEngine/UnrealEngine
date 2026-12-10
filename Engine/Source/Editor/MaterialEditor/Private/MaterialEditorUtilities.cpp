@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialEditorUtilities.h"
 #include "UObject/UObjectHash.h"
@@ -8,6 +9,12 @@
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
 #include "IMaterialEditor.h"
 
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionConstant4Vector.h"
+#include "Materials/MaterialExpressionComponentMask.h"
+#include "Materials/MaterialExpressionCurveAtlasRowParameter.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionParameter.h"
@@ -18,9 +25,13 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionTextureCollectionParameter.h"
+#include "Materials/MaterialExpressionTextureObject.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
+#include "Materials/MaterialExpressionRuntimeVirtualTextureSample.h"
 #include "Materials/MaterialExpressionRuntimeVirtualTextureSampleParameter.h"
+#include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -30,6 +41,7 @@
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionRerouteBase.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 
@@ -45,6 +57,7 @@
 #include "Materials/MaterialFunctionInstance.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "MaterialEditor/PreviewMaterial.h"
+#include "MaterialEditorSettings.h"
 
 #define LOCTEXT_NAMESPACE "MaterialEditorUtilities"
 
@@ -203,6 +216,114 @@ int32 FMaterialEditorUtilities::GetNumberOfSelectedNodes(const class UEdGraph* G
 	return SelectedNodes;
 }
 
+TSet<UObject*> FMaterialEditorUtilities::GetSelectedNodes(const class UEdGraph* Graph)
+{
+	TSharedPtr<class IMaterialEditor> MaterialEditor = GetIMaterialEditorForObject(Graph);
+	if (MaterialEditor.IsValid())
+	{
+		return MaterialEditor->GetSelectedNodes();
+	}
+	return TSet<UObject*>();
+}
+
+bool FMaterialEditorUtilities::CanConvertExpression(const UMaterialExpression* Expression, EMaterialEditorConvertTarget Target)
+{
+	if (!Expression)
+	{
+		return false;
+	}
+
+	const UClass* Class = Expression->GetClass();
+	const bool bIsConstant1     = Class == UMaterialExpressionConstant::StaticClass();
+	const bool bIsConstant2     = Class == UMaterialExpressionConstant2Vector::StaticClass();
+	const bool bIsConstant3     = Class == UMaterialExpressionConstant3Vector::StaticClass();
+	const bool bIsConstant4     = Class == UMaterialExpressionConstant4Vector::StaticClass();
+	const bool bIsScalarParam   = Class == UMaterialExpressionScalarParameter::StaticClass();
+	const bool bIsVectorParam   = Class == UMaterialExpressionVectorParameter::StaticClass();
+	const bool bIsBoolParam     = Class == UMaterialExpressionStaticBoolParameter::StaticClass();
+
+	// Mirrors OnConvertObjects.
+	switch (Target)
+	{
+		case EMaterialEditorConvertTarget::ToParameter:
+			if (bIsConstant1 || bIsConstant2 || bIsConstant3 || bIsConstant4)
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionTextureSample>() && !Expression->HasAParameterName())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionRuntimeVirtualTextureSample>() && !Expression->HasAParameterName())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionSparseVolumeTextureSample>() && !Expression->HasAParameterName())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionTextureObject>())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionSparseVolumeTextureObject>())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionComponentMask>())
+			{
+				return true;
+			}
+			// FunctionInput → Scalar/Vector parameter when the input type matches.
+			if (const UMaterialExpressionFunctionInput* FuncInput = Cast<UMaterialExpressionFunctionInput>(Expression))
+			{
+				return FuncInput->InputType == FunctionInput_Scalar
+					|| FuncInput->InputType == FunctionInput_Vector2
+					|| FuncInput->InputType == FunctionInput_Vector3
+					|| FuncInput->InputType == FunctionInput_Vector4;
+			}
+			return false;
+
+		case EMaterialEditorConvertTarget::ToConstant:
+			if (bIsScalarParam && !Expression->IsA<UMaterialExpressionCurveAtlasRowParameter>())
+			{
+				return true;
+			}
+			if (bIsVectorParam)
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionTextureObjectParameter>())
+			{
+				return true;
+			}
+			if (Expression->IsA<UMaterialExpressionSparseVolumeTextureObjectParameter>())
+			{
+				return true;
+			}
+			// FunctionInput → Constant1/2/3/4Vector when the input type matches.
+			if (const UMaterialExpressionFunctionInput* FuncInput = Cast<UMaterialExpressionFunctionInput>(Expression))
+			{
+				return FuncInput->InputType == FunctionInput_Scalar
+					|| FuncInput->InputType == FunctionInput_Vector2
+					|| FuncInput->InputType == FunctionInput_Vector3
+					|| FuncInput->InputType == FunctionInput_Vector4;
+			}
+			return false;
+
+		case EMaterialEditorConvertTarget::ToFunctionInput:
+			return bIsConstant1 || bIsConstant2 || bIsConstant3 || bIsConstant4 || bIsScalarParam || bIsVectorParam || bIsBoolParam;
+
+		case EMaterialEditorConvertTarget::ToTextureObject:
+			return Expression->IsA<UMaterialExpressionTextureSample>() || Expression->IsA<UMaterialExpressionSparseVolumeTextureSample>();
+
+		case EMaterialEditorConvertTarget::ToTextureSample:
+			return Expression->IsA<UMaterialExpressionTextureObject>() || Expression->IsA<UMaterialExpressionSparseVolumeTextureObject>();
+	}
+
+	return false;
+}
+
 void FMaterialEditorUtilities::GetMaterialExpressionActions(FGraphActionMenuBuilder& ActionMenuBuilder, bool bMaterialFunction)
 {
 	UObject* MaterialOrFunction = bMaterialFunction ? UMaterialFunction::StaticClass()->GetDefaultObject() : UMaterial::StaticClass()->GetDefaultObject();
@@ -272,19 +393,6 @@ void FMaterialEditorUtilities::GetVisibleMaterialParameters(const UMaterial* Mat
 	check(MaterialInstance);
 
 	VisibleExpressions.Empty();
-	if (Material->IsUsingNewHLSLGenerator())
-	{
-		// When using the new HLSL generator, MI parameter list will already have unused parameters culled
-		// We can assume that any remaining parameters are visible
-		TArray<FMaterialParameterInfo> ParameterInfo;
-		TArray<FGuid> ParamterGuid;
-		for (int32 TypeIndex = 0; TypeIndex < NumMaterialParameterTypes; ++TypeIndex)
-		{
-			MaterialInstance->GetAllParameterInfoOfType((EMaterialParameterType)TypeIndex, ParameterInfo, ParamterGuid);
-			VisibleExpressions.Append(ParameterInfo);
-		}
-		return;
-	}
 
 	TUniquePtr<FGetVisibleMaterialParametersFunctionState> FunctionState = MakeUnique<FGetVisibleMaterialParametersFunctionState>(nullptr);
 	TArray<FGetVisibleMaterialParametersFunctionState*> FunctionStack;
@@ -479,6 +587,7 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 	UMaterialExpressionTextureCollectionParameter* TextureCollectionParam = Cast<UMaterialExpressionTextureCollectionParameter>( MaterialExpressionKey.Expression );
 	UMaterialExpressionRuntimeVirtualTextureSampleParameter* RuntimeVirtualTexParam = Cast<UMaterialExpressionRuntimeVirtualTextureSampleParameter>(MaterialExpressionKey.Expression);
 	UMaterialExpressionSparseVolumeTextureSampleParameter* SparseVolumeTexParam = Cast<UMaterialExpressionSparseVolumeTextureSampleParameter>(MaterialExpressionKey.Expression);
+	UMaterialExpressionSubstrateToonProfileParameter* SubstrateToonProfileParam = Cast<UMaterialExpressionSubstrateToonProfileParameter>(MaterialExpressionKey.Expression);
 	UMaterialExpressionFontSampleParameter* FontParam = Cast<UMaterialExpressionFontSampleParameter>( MaterialExpressionKey.Expression );
 	UMaterialExpressionCollectionParameter* ParameterCollectionParam = Cast<UMaterialExpressionCollectionParameter>(MaterialExpressionKey.Expression);
 
@@ -502,6 +611,10 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 	{
 		ParameterInfo.Name = SparseVolumeTexParam->ParameterName;
 	}
+	else if (SubstrateToonProfileParam)
+	{
+		ParameterInfo.Name = SubstrateToonProfileParam->ParameterName;
+	}
 	else if (FontParam)
 	{
 		ParameterInfo.Name = FontParam->ParameterName;
@@ -511,7 +624,7 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 		ParameterInfo.Name = ParameterCollectionParam->ParameterName;
 	}
 		
-	if (Param || TexParam || TextureCollectionParam || FontParam || RuntimeVirtualTexParam || SparseVolumeTexParam || ParameterCollectionParam)
+	if (Param || TexParam || TextureCollectionParam || FontParam || RuntimeVirtualTexParam || SparseVolumeTexParam || ParameterCollectionParam|| SubstrateToonProfileParam)
 	{
 		VisibleExpressions.AddUnique(ParameterInfo);
 	}
@@ -977,6 +1090,63 @@ void FMaterialEditorUtilities::RefreshPostProcessPreviewMaterials(UMaterialInter
 			}
 		}
 	}
+}
+
+
+void FMaterialEditorUtilities::SetupMFExpressionsForPreview(TConstArrayView<TObjectPtr<UMaterialExpression>> InExpressions, TObjectPtr<UMaterial> InPreviewMaterial)
+{
+	for (int32 ExpressionIndex = 0; ExpressionIndex < InExpressions.Num(); ++ExpressionIndex)
+	{
+		UMaterialExpression* Expression = InExpressions[ExpressionIndex];
+
+		if (!Expression)
+		{
+			continue;
+		}
+
+		// Setup the expression to be used with the preview material instead of the function
+		Expression->Function = nullptr;
+		Expression->Material = InPreviewMaterial;
+	}
+}
+
+UMaterialExpressionFunctionOutput* FMaterialEditorUtilities::GetCurrentMFPreviewOutput(TConstArrayView<TObjectPtr<UMaterialExpression>> InExpressions)
+{
+	const bool bAutoPreviewOutput = GetDefault<UMaterialEditorSettings>()->bAutoPreviewFunctionOutput;
+
+	if (!bAutoPreviewOutput)
+	{
+		return nullptr;
+	}
+
+	UMaterialExpressionFunctionOutput* LastFoundOutput = nullptr;
+	UMaterialExpressionFunctionOutput* LastFoundPreviewedOutput = nullptr;
+
+	for (int32 ExpressionIndex = InExpressions.Num() - 1; ExpressionIndex >= 0; --ExpressionIndex)
+	{
+		UMaterialExpression* Expression = InExpressions[ExpressionIndex];
+
+		if (!Expression)
+		{
+			continue;
+		}
+
+		if (UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
+		{
+			LastFoundOutput = FunctionOutput;
+			if (FunctionOutput->bLastPreviewed)
+			{
+				LastFoundPreviewedOutput = FunctionOutput;
+			}
+		}
+	}
+
+	if (LastFoundPreviewedOutput)
+	{
+		return LastFoundPreviewedOutput;
+	}
+
+	return LastFoundOutput;
 }
 
 #undef LOCTEXT_NAMESPACE

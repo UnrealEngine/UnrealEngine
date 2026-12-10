@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
@@ -12,7 +13,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FToolsetRegistryJsonSchemaSpec,
-	"AI.ToolsetRegistry.JsonSchema",
+	"AIAssistant.ToolsetRegistry.JsonSchema",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetRegistryJsonSchemaSpec)
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Don't import from '../robo/roboserver' because it requires methods from this class, and the cyclical requirements causes issues
 import * as Sentry from '@sentry/node';
@@ -40,9 +41,11 @@ export function ensureRegExp(route: RegExp | string) {
 
 const COOKIE_REGEX = /\s*(.*?)=(.*)/
 export function getCookie(cookies: string[], name: string) {
+	// Skip empty values: browsers can carry multiple cookies of the same name
+	// at different paths 
 	for (const cookieKV of cookies) {
 		const match = cookieKV.match(COOKIE_REGEX)
-		if (match && match[1].toLowerCase() === name.toLowerCase()) {
+		if (match && match[1].toLowerCase() === name.toLowerCase() && match[2] !== '') {
 			return match[2]
 		}
 	}
@@ -109,14 +112,12 @@ export interface CertFiles {
 }
 
 export class WebServer {
-	protected server: http.Server | https.Server | null
+	protected server: http.Server | https.Server | null = null
 
 	protected serverLogger: ContextualLogger
 
 	public secure = false
 	protected behindLoadBalancer = false
-
-	temp_debug_id: number
 
 	constructor(parentLogger: ContextualLogger, behindLoadBalancer?: boolean) {
 		this.serverLogger = parentLogger.createChild('WebServer')
@@ -257,7 +258,45 @@ export class WebServer {
 		for (const [k, v] of kvs) {
 			headers[k] = v;
 		}
-		return headers;	
+		return headers;
+	}
+
+	// Defense-in-depth headers added to every response, including error paths.
+	// CSP is deliberately not set here — meaningful CSP requires moving every
+	// inline event handler out of HTML templates and dynamic JS first, which
+	// is a separate audit.
+	// TODO: add CSP once inline handlers are migrated to bound listeners.
+	private addSecurityHeaders(headers: any) {
+		if (!headers['X-Content-Type-Options']) {
+			headers['X-Content-Type-Options'] = 'nosniff'
+		}
+		if (!headers['X-Frame-Options']) {
+			headers['X-Frame-Options'] = 'DENY'
+		}
+		if (!headers['Referrer-Policy']) {
+			headers['Referrer-Policy'] = 'same-origin'
+		}
+		if (this.secure && !headers['Strict-Transport-Security']) {
+			headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
+		}
+	}
+
+	// Same defaults applied directly to a ServerResponse before writeHead is
+	// called — used on error paths (404/500) that call writeHead(code) without
+	// a headers dict.
+	private setSecurityHeadersOnResponse(response: http.ServerResponse) {
+		if (!response.hasHeader('X-Content-Type-Options')) {
+			response.setHeader('X-Content-Type-Options', 'nosniff')
+		}
+		if (!response.hasHeader('X-Frame-Options')) {
+			response.setHeader('X-Frame-Options', 'DENY')
+		}
+		if (!response.hasHeader('Referrer-Policy')) {
+			response.setHeader('Referrer-Policy', 'same-origin')
+		}
+		if (this.secure && !response.hasHeader('Strict-Transport-Security')) {
+			response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+		}
 	}
 
 	private handleFileRequest(response: http.ServerResponse, filePattern: string, encoding: BufferEncoding | null,
@@ -270,12 +309,14 @@ export class WebServer {
 		// serve the file
 		fs.readFile(filePath[0] === '/' ? filePath : Path.join('./public/', filePath), encoding, (err, data) => {
 			if (err) {
+				this.setSecurityHeadersOnResponse(response)
 				response.writeHead(404)
 				response.end(`File not found: ${filePath}`)
 			}
 			else {
 				const headers = inHeaders ? WebServer.makeHeadersObject(inHeaders) : {};
 				headers['Content-Type'] = mimeType;
+				this.addSecurityHeaders(headers)
 				response.writeHead(200, headers)
 				response.end(data)
 			}
@@ -307,14 +348,23 @@ export class WebServer {
 				Sentry.captureException(err)
 			})
 
+			this.setSecurityHeadersOnResponse(response)
 			response.writeHead(500)
-			response.end(`Error handling not implemented yet: ${err.toString()}\n${err.stack}`)
+			response.end(`Error handling not implemented yet: ${String(err)}\n${(err as Error).stack}`)
 			return
 		}
 
 		const opts = (prop as any).opts
 		const headersArray = result.headers || (opts && opts.headers)
 		const headers: any = headersArray ? WebServer.makeHeadersObject(headersArray) : {};
+		// Headers the handler set itself (sign-in and sign-out cookies) win.
+		const extraResponseHeaders: (() => [string, string][]) | undefined = (app as any).extraResponseHeaders
+		for (const [key, value] of extraResponseHeaders ? extraResponseHeaders.call(app) : []) {
+			if (!Object.keys(headers).some(existing => existing.toLowerCase() === key.toLowerCase())) {
+				headers[key] = value
+			}
+		}
+		this.addSecurityHeaders(headers)
 
 		const code = result.statusCode || 200;
 		// If we have data along with the result, be sure not to lose it -- the end user will need it
@@ -337,7 +387,13 @@ export class WebServer {
 			}
 		}
 
-		headers['Content-Type'] = 'text/plain'
+		// Only fall back to text/plain when the handler didn't supply its own
+		// Content-Type. Some handlers (e.g. the HTML-wrapped API pages, slack
+		// forward) return `{ statusCode, message, headers: [...]}` and rely on
+		// that header surviving the response build.
+		if (!headers['Content-Type']) {
+			headers['Content-Type'] = 'text/plain'
+		}
 		response.writeHead(code, headers)
 		response.end(content.toString())
 	}
@@ -364,6 +420,7 @@ export class WebServer {
 		}
 
 		if (!url || !url.pathname) {
+			this.setSecurityHeadersOnResponse(response)
 			response.writeHead(500)
 			response.end('URL parse failure')
 			return
@@ -389,13 +446,15 @@ export class WebServer {
 						throw err
 					}
 
+					this.setSecurityHeadersOnResponse(response)
 					response.writeHead(500)
-					response.end(`Internal server error: ${err.toString()}`)
+					response.end(`Internal server error: ${String(err)}`)
 				}
 				return
 			}
 		}
 
+		this.setSecurityHeadersOnResponse(response)
 		response.writeHead(404)
 		response.end('Resource not found: ' + url.toString() + ' ' + this.handlers.length)
 	}

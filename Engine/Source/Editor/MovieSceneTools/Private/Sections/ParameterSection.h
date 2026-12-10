@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,11 +30,11 @@ public:
 public:
 
 	//~ ISequencerSection interface
-	virtual FReply OnKeyDoubleClicked(const TArray<FKeyHandle>& KeyHandles) override;
-	virtual bool RequestDeleteCategory(const TArray<FName>& CategoryNamePath) override;
-	virtual bool RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePath) override;
+	MOVIESCENETOOLS_API virtual FReply OnKeyDoubleClicked(const TArray<FKeyHandle>& KeyHandles) override;
+	MOVIESCENETOOLS_API virtual bool RequestDeleteCategory(const TArray<FName>& CategoryNamePath) override;
+	MOVIESCENETOOLS_API virtual bool RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePath) override;
 
-	virtual TSharedPtr<UE::Sequencer::FCategoryModel> ConstructCategoryModel(FName InCategoryName, const FText& InDisplayText, TArrayView<const FChannelData> Channels) const;
+	MOVIESCENETOOLS_API virtual TSharedPtr<UE::Sequencer::FCategoryModel> ConstructCategoryModel(FName InCategoryName, const FText& InDisplayText, TArrayView<const FChannelData> Channels) const;
 
 private:
 

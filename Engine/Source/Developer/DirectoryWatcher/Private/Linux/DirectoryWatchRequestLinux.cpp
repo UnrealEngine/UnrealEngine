@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Linux/DirectoryWatchRequestLinux.h"
 #include "HAL/FileManager.h"
@@ -176,8 +177,18 @@ void FDirectoryWatchRequestLinux::ProcessPendingNotifications()
 	{
 		TMap<uint32, TArray<FFileChangeData>> FileChangeCache;
 
-		for (const FWatchDelegate& Delegate : Delegates)
+		// Iterate over a copy, because a delegate can unregister itself or another delegate, which modifies Delegates. The copy
+		// also keeps a delegate alive while it executes.
+		const TArray<FWatchDelegate> DelegatesToNotify = Delegates;
+		for (const FWatchDelegate& Delegate : DelegatesToNotify)
 		{
+			// Skip a delegate that was unregistered by one invoked earlier in this loop
+			const FDelegateHandle Handle = Delegate.Key.GetHandle();
+			if (!Delegates.ContainsByPredicate([&Handle](const FWatchDelegate& RegisteredDelegate) { return RegisteredDelegate.Key.GetHandle() == Handle; }))
+			{
+				continue;
+			}
+
 			// Filter list of all file changes down to ones that just match this delegate's flags
 			TArray<FFileChangeData>* CachedChanges = FileChangeCache.Find(Delegate.Value);
 

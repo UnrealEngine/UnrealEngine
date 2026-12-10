@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ViewModels/Stack/NiagaraStackSystemPropertiesItem.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraSettings.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
@@ -17,6 +21,8 @@
 
 void UNiagaraStackSystemPropertiesItem::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSystemPropertiesItem::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, TEXT("SystemProperties"));
 	System = &GetSystemViewModel()->GetSystem();
 }
@@ -33,6 +39,8 @@ FText UNiagaraStackSystemPropertiesItem::GetTooltipText() const
 
 void UNiagaraStackSystemPropertiesItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSystemPropertiesItem::RefreshChildrenInternal, NiagaraChannel);
+
 	if (SystemObject == nullptr)
 	{
 		SystemObject = NewObject<UNiagaraStackObject>(this);

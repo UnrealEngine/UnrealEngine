@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimDetailsSelection.h"
 
@@ -27,28 +28,30 @@
 namespace UE::ControlRigEditor::SelectionUtils
 {
 	/** Utility to get the control element channel name if it matches curve name fragments */
-	static TOptional<FString> GetControlElementChannelName(const TArray<FString>& CurveNameFragments, const FRigControlElement* ControlElement)
+	static TOptional<FString> GetControlElementChannelName(const UControlRig* ControlRig, const TArray<FString>& CurveNameFragments, const FRigControlElement* ControlElement)
 	{
+		check(ControlRig != nullptr);
+		const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
 		//if single channel expect one item and the name will match
-		if (ControlElement->Settings.ControlType == ERigControlType::ScaleFloat ||
-			ControlElement->Settings.ControlType == ERigControlType::Float ||
-			ControlElement->Settings.ControlType == ERigControlType::Bool ||
-			ControlElement->Settings.ControlType == ERigControlType::Integer)
+		if (ControlElementSettings.ControlType == ERigControlType::ScaleFloat ||
+			ControlElementSettings.ControlType == ERigControlType::Float ||
+			ControlElementSettings.ControlType == ERigControlType::Bool ||
+			ControlElementSettings.ControlType == ERigControlType::Integer)
 		{
 			if (CurveNameFragments[0] == ControlElement->GetKey().Name)
 			{
-				if (ControlElement->Settings.ControlType == ERigControlType::ScaleFloat ||
-					ControlElement->Settings.ControlType == ERigControlType::Float)
+				if (ControlElementSettings.ControlType == ERigControlType::ScaleFloat ||
+					ControlElementSettings.ControlType == ERigControlType::Float)
 				{
 					return FString(TEXT("Float"));
 				}
-				if (ControlElement->Settings.ControlType == ERigControlType::Bool)
+				if (ControlElementSettings.ControlType == ERigControlType::Bool)
 				{
 					return FString(TEXT("Bool"));
 				}
-				if (ControlElement->Settings.ControlType == ERigControlType::Integer)
+				if (ControlElementSettings.ControlType == ERigControlType::Integer)
 				{
-					return FString(TEXT("Integer"));
+					return ControlElementSettings.ControlEnum ? FString(TEXT("EnumIndex")) : FString(TEXT("Integer"));
 				}
 			}
 		}
@@ -110,6 +113,12 @@ UAnimDetailsSelection::UAnimDetailsSelection()
 		ProxyManager->GetOnProxiesChanged().AddUObject(this, &UAnimDetailsSelection::OnProxiesChanged);
 		ProxyManager->GetAnimDetailsFilter().GetOnFilterChanged().AddUObject(this, &UAnimDetailsSelection::OnFilterChanged);
 	}
+}
+
+FSimpleMulticastDelegate& UAnimDetailsSelection::OnChanged()
+{
+	static FSimpleMulticastDelegate OnChangedDelegate;
+	return OnChangedDelegate;
 }
 
 void UAnimDetailsSelection::SelectPropertyInProxies(const TArray<UAnimDetailsProxyBase*>& Proxies, const FName& PropertyName, const EAnimDetailsSelectionType SelectionType)
@@ -279,6 +288,86 @@ bool UAnimDetailsSelection::IsControlElementSelected(const UControlRig* ControlR
 		});
 }
 
+bool UAnimDetailsSelection::IsChannelSelected(const UMovieSceneSection* const InSection, const FName& InChannelName) const
+{
+	using namespace UE::ControlRigEditor;
+
+	const UMovieSceneTrack* const Track = InSection ? InSection->GetTypedOuter<UMovieSceneTrack>() : nullptr;
+	if (!Track)
+	{
+		return false;
+	}
+
+	TArray<FString> ChannelNameFragments;
+	InChannelName.ToString().ParseIntoArray(ChannelNameFragments, TEXT("."));
+	if (ChannelNameFragments.IsEmpty())
+	{
+		return false;
+	}
+
+	const UMovieSceneControlRigParameterTrack* const ControlRigParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
+
+	for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& PropertyIDToPropertyDataPair : PropertyIDToPropertyDataMap)
+	{
+		const FAnimDetailsSelectionPropertyData& PropertyData = PropertyIDToPropertyDataPair.Value;
+		if (!PropertyData.IsVisible() || !PropertyData.IsSelected())
+		{
+			continue;
+		}
+
+		for (const TWeakObjectPtr<UAnimDetailsProxyBase>& WeakProxy : PropertyData.GetProxiesBeingEdited())
+		{
+			const UAnimDetailsProxyBase* const Proxy = WeakProxy.Get();
+			if (!Proxy)
+			{
+				continue;
+			}
+
+			// Resolve the channel name the way the proxy names its own channels, so it can be mapped to a property
+			TOptional<FString> ProxyChannelName;
+
+			if (ControlRigParameterTrack)
+			{
+				const UControlRig* const ControlRig = Proxy->GetControlRig();
+				const FRigControlElement* const ControlElement = Proxy->GetControlElement();
+				if (!ControlRig ||
+					!ControlElement ||
+					ControlRigParameterTrack->GetControlRig() != ControlRig)
+				{
+					continue;
+				}
+
+				ProxyChannelName = SelectionUtils::GetControlElementChannelName(ControlRig, ChannelNameFragments, ControlElement);
+			}
+			else if (Track == Proxy->GetSequencerItem().GetMovieSceneTrack())
+			{
+				if (ChannelNameFragments.Num() == 2)
+				{
+					ProxyChannelName = ChannelNameFragments[0] + TEXT(".") + ChannelNameFragments[1];
+				}
+				else if (ChannelNameFragments.Num() == 1)
+				{
+					ProxyChannelName = ChannelNameFragments[0];
+				}
+			}
+
+			if (!ProxyChannelName.IsSet())
+			{
+				continue;
+			}
+
+			const EControlRigContextChannelToKey ChannelToKeyFromProperty = Proxy->GetChannelToKeyFromPropertyName(PropertyData.GetProperyName());
+			const EControlRigContextChannelToKey ChannelToKeyFromChannel = Proxy->GetChannelToKeyFromChannelName(ProxyChannelName.GetValue());
+			if (ChannelToKeyFromProperty == ChannelToKeyFromChannel)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 TArray<UAnimDetailsProxyBase*> UAnimDetailsSelection::GetSelectedProxies() const
 {
 	TArray<UAnimDetailsProxyBase*> SelectedProxies;
@@ -334,6 +423,7 @@ void UAnimDetailsSelection::OnProxiesChanged()
 	}
 
 	PropertyIDToPropertyDataMap.Reset();
+	AnchorPropertyID = NAME_None;
 
 	for (const TObjectPtr<UAnimDetailsProxyBase>& Proxy : ProxyManager->GetExternalSelection())
 	{
@@ -348,8 +438,6 @@ void UAnimDetailsSelection::OnProxiesChanged()
 
 			FAnimDetailsSelectionPropertyData& PropertyData = PropertyIDToPropertyDataMap.FindOrAdd(PropertyID, FAnimDetailsSelectionPropertyData(PropertyName));
 			PropertyData.AddProxy(Proxy);
-
-			AnchorPropertyID = NAME_None;
 		}
 	}
 
@@ -367,24 +455,24 @@ void UAnimDetailsSelection::OnAnimLayersSelected()
 	bIsAnimLayersChangingSelection = true;
 
 	const TWeakObjectPtr<UAnimDetailsSelection> WeakThis = this;
-	OnAnimLayersSelectedTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis, this]()
+	OnAnimLayersSelectedTimerHandle = GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakThis]()
 		{
-			if (WeakThis.IsValid())
+			if (UAnimDetailsSelection* StrongThis = WeakThis.Get())
 			{
-				bIsAnimLayersChangingSelection = false;
+				StrongThis->bIsAnimLayersChangingSelection = false;
 
-				// Restore selection from RestorePropertyIDToPropertyDataMap 
-				for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& RestoreProperyNameToIndexPair : RestorePropertyIDToPropertyDataMap)
+				// Restore selection from RestorePropertyIDToPropertyDataMap
+				for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& RestoreProperyNameToIndexPair : StrongThis->RestorePropertyIDToPropertyDataMap)
 				{
-					if (FAnimDetailsSelectionPropertyData* NewPropertyDataPtr = PropertyIDToPropertyDataMap.Find(RestoreProperyNameToIndexPair.Key))
+					if (FAnimDetailsSelectionPropertyData* NewPropertyDataPtr = StrongThis->PropertyIDToPropertyDataMap.Find(RestoreProperyNameToIndexPair.Key))
 					{
 						NewPropertyDataPtr->SetSelected(RestoreProperyNameToIndexPair.Value.IsSelected());
 					}
 				}
 
-				PropagateSelectionToCurveEditor();
+				StrongThis->PropagateSelectionToCurveEditor();
 
-				OnAnimLayersSelectedTimerHandle.Invalidate();
+				StrongThis->OnAnimLayersSelectedTimerHandle.Invalidate();
 			}
 		}));
 }
@@ -437,6 +525,8 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 
 	PropagateSelectionToCurveEditorTimerHandle.Invalidate();
 
+	OnChanged().Broadcast();
+
 	UAnimDetailsProxyManager* ProxyManager = GetTypedOuter<UAnimDetailsProxyManager>();
 	const TSharedPtr<ISequencer> Sequencer = ProxyManager ? ProxyManager->GetSequencer() : nullptr;
 	const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer.IsValid() ? Sequencer->GetViewModel() : nullptr;
@@ -460,9 +550,6 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 	// SetTreeSelection causes FSequencerSelectionSyncer::OnCurveEditorSelectionChanged to propagate the selection to Sequencer.
 	// That invokes UAnimDetailsProxyManager::OnSequencerSelectionChanged, which in turn invokes us recursively. Prevent that.
 	const TGuardValue<bool> Guard(bIsAnimLayersChangingSelection, true);
-	
-	// The user is doing an explicit selection on channels, so we want to clear any previous implicity child selection
-	CurveEditor->SetTreeSelection({});
 
 	// Cache the curve editor data to avoid redundant lookups
 	struct FOutlinerExtensionData
@@ -504,6 +591,7 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 	// Propagate selection
 	const FAnimDetailsFilter& Filter = ProxyManager->GetAnimDetailsFilter();
 	const bool bAnimDetailsHasSelection = GetNumSelectedProperties() > 0;
+	TMap<FCurveEditorTreeItemID, bool> DesiredItemSelection;
 	for (const TTuple<FName, FAnimDetailsSelectionPropertyData>& PropertyIDToPropertyDataPair : PropertyIDToPropertyDataMap)
 	{
 		const FAnimDetailsSelectionPropertyData& PropertyData = PropertyIDToPropertyDataPair.Value;
@@ -534,7 +622,7 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 
 					const TArray<FString>& IdentifierFragments = OutlinerExtensionData.IdentifierFragments;
 
-					const TOptional<FString> ChannelName = SelectionUtils::GetControlElementChannelName(IdentifierFragments, ControlElement);
+					const TOptional<FString> ChannelName = SelectionUtils::GetControlElementChannelName(Proxy->GetControlRig(), IdentifierFragments, ControlElement);
 					if (!ChannelName.IsSet())
 					{
 						continue;
@@ -600,13 +688,13 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 					{
 						const bool bSelected = bAnimDetailsHasSelection ? bPropertyVisible && bPropertySelected : true;
 
-						CurveEditorTreeView->SetItemSelection(CurveEditorTreeItem, bSelected);
+						DesiredItemSelection.Add(CurveEditorTreeItem, bSelected);
 					}
 					else if (const TSharedPtr<FCategoryGroupModel>& CategoryGroupModel = CastViewModel<FCategoryGroupModel>(ChannelModel->GetParent()))
 					{
 						// If there is no selection in anim details, select the parent category instead
 						const FCurveEditorTreeItemID ParentCurveEditorTreeItem = CategoryGroupModel->GetCurveEditorItemID();
-						CurveEditorTreeView->SetItemSelection(ParentCurveEditorTreeItem, true);
+						DesiredItemSelection.Add(ParentCurveEditorTreeItem, true);
 					}
 				}
 				else if (OutlinerExtensionData.TrackModel->GetTrack() == Proxy->GetSequencerItem().GetMovieSceneTrack())
@@ -656,18 +744,50 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 						{
 							const bool bSelected = bAnimDetailsHasSelection ? bPropertyVisible && bPropertySelected : true;
 
-							CurveEditorTreeView->SetItemSelection(CurveEditorTreeItem, bSelected);
+							DesiredItemSelection.Add(CurveEditorTreeItem, bSelected);
 						}
 						else if (const TSharedPtr<FCategoryGroupModel>& CategoryGroupModel = CastViewModel<FCategoryGroupModel>(ChannelModel->GetParent()))
 						{
 							// If there is no selection in anim details, select the parent category instead
 							const FCurveEditorTreeItemID ParentCurveEditorTreeItem = CategoryGroupModel->GetCurveEditorItemID();
-							CurveEditorTreeView->SetItemSelection(ParentCurveEditorTreeItem, true);
+							DesiredItemSelection.Add(ParentCurveEditorTreeItem, true);
 						}
 					}
 				}
 			}
 		}
+	}
+
+	TSet<FCurveEditorTreeItemID> DesiredExplicitItems;
+	for (const TPair<FCurveEditorTreeItemID, bool>& ItemSelectionPair : DesiredItemSelection)
+	{
+		if (ItemSelectionPair.Value)
+		{
+			DesiredExplicitItems.Add(ItemSelectionPair.Key);
+		}
+	}
+
+	TSet<FCurveEditorTreeItemID> CurrentExplicitItems;
+	for (const TPair<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& TreeSelectionPair : CurveEditor->GetTreeSelection())
+	{
+		if (TreeSelectionPair.Value == ECurveEditorTreeSelectionState::Explicit)
+		{
+			CurrentExplicitItems.Add(TreeSelectionPair.Key);
+		}
+	}
+
+	// Skip when the curve editor already has the desired explicit selection
+	if (DesiredExplicitItems.Num() == CurrentExplicitItems.Num() && DesiredExplicitItems.Includes(CurrentExplicitItems))
+	{
+		return;
+	}
+
+	// The user is doing an explicit selection on channels, so we want to clear any previous implicity child selection
+	CurveEditor->SetTreeSelection({});
+
+	for (const FCurveEditorTreeItemID& ItemID : DesiredExplicitItems)
+	{
+		CurveEditorTreeView->SetItemSelection(ItemID, true);
 	}
 }
 

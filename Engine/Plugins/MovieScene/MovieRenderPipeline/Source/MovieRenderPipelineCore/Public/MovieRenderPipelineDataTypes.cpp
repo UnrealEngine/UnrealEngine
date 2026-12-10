@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipeline.h"
@@ -37,13 +38,32 @@ FMoviePipelineConsoleVariableEntry::FMoviePipelineConsoleVariableEntry(const FSt
 	: Name(InName)
 	, Value(InValue)
 	, bIsEnabled(bInIsEnabled)
+	, ValueType(EMoviePipelineConsoleVariableType::Float)
 {
 
 }
 
 FMoviePipelineConsoleVariableEntry::FMoviePipelineConsoleVariableEntry()
-	: Value(0), bIsEnabled(true)
+	: Value(0), bIsEnabled(true), ValueType(EMoviePipelineConsoleVariableType::Float)
 {
+}
+
+FString FMoviePipelineConsoleVariableEntry::GetValueAsString() const
+{
+	switch (ValueType)
+	{
+	case EMoviePipelineConsoleVariableType::Float:
+		return LexToString(Value);
+	case EMoviePipelineConsoleVariableType::Int:
+		return LexToString(IntValue);
+	case EMoviePipelineConsoleVariableType::Bool:
+		return LexToString(bBoolValue);
+	case EMoviePipelineConsoleVariableType::String:
+		return StringValue;
+	default:
+		checkNoEntry();
+		return FString();
+	}
 }
 
 void FMoviePipelineCameraCutInfo::SetNextStateAfter(const EMovieRenderShotState InCurrentState)

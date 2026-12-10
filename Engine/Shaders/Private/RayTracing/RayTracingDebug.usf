@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 0
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
@@ -7,6 +8,7 @@
 #define SUBSTRATE_INLINE_SHADING 0
 
 #define RAYTRACING_DEBUG_INLINE COMPUTESHADER
+#define NANITE_RAY_TRACING 1
 
 #include "/Engine/Shared/RayTracingDebugTypes.h"
 #include "/Engine/Shared/RayTracingTypes.h"
@@ -16,6 +18,7 @@
 #include "../Hash.ush"
 #include "../Visualization.ush"
 #include "../ShaderPrint.ush"
+#include "../ShaderPrintNames.ush"
 #include "../Substrate/Substrate.ush"
 #include "../Substrate/SubstrateEvaluation.ush"
 #include "../Substrate/SubstrateVisualizeCommon.ush"
@@ -23,9 +26,33 @@
 #include "/Engine/Shared/SubstrateVisualizeDefinitions.h"
 
 #include "RayTracingDebugUtils.ush"
-#include "RayTracingLightCullingCommon.ush"
+#include "../LightGridCommon.ush"
+#if RAYTRACING_DEBUG_INLINE
+	#include "TraceRayInlineGeometryNormal.ush"
+#endif
 
 #include "/Engine/Shared/RaytracingDebugDefinitions.h"
+
+// Heat map of the number of lights in the world space light grid cell
+float3 VisualizeWorldLightGridCount(float3 TranslatedWorldPosition)
+{
+	const float3 OutsideColor = 0.18;
+	const float3 EmptyColor = 0.36;
+
+	FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
+	if (CullData.LightGridOffset == ~0u)
+	{
+		// outside light grid bounds
+		return OutsideColor;
+	}
+	if (CullData.NumLights < 1)
+	{
+		return EmptyColor;
+	}
+
+	const float MaxCount = max(ForwardLightStruct.WorldLightGridMaxCount, 1u);
+	return BlueGreenRedColorMap(saturate(float(CullData.NumLights) / MaxCount));
+}
 
 RWTexture2D<float4> Output;
 RWTexture2D<float> OutputDepth;
@@ -39,12 +66,13 @@ RaytracingAccelerationStructure TLAS;
 uint VisualizationMode;
 uint PickerDomain;
 uint OpaqueOnly;
+uint PrintPayload;
 float TimingScale;
 
 float TriangleHitCountMaxThreshold;
 float TriangleHitCountPerInstanceMaxThreshold;
 uint TopKMostHitInstances;
-uint NumTotalInstances;
+uint NumTLASInstances;
 
 StructuredBuffer<FRayTracingInstanceExtraData> InstancesExtraData;
 StructuredBuffer<FRayTracingInstanceDebugData> InstancesDebugData;
@@ -66,13 +94,228 @@ float4 RoughnessDebugColor(float InRoughness)
 	return float4(pow(InRoughness, 2.2f).xxx, 0.0f);
 }
 
+#define FontTitle FontEmerald
+#define FontValue FontYellow
+#define FontBackground float4(0, 0, 0, 0.25f)
+
+bool IsDebugCursorPixel(uint2 PixelCoord)
+{
+	const int2 CursorPixelCoord = int2(float2(View.CursorPosition) * View.ViewResolutionFraction);
+	return all(View.CursorPosition >= 0) && all(CursorPixelCoord == int2(PixelCoord));
+}
+
+void PrintPayloadUnderCursor(uint2 PixelCoord, FMaterialClosestHitPayload Payload)
+{
+	if (PrintPayload == 0 || !Payload.IsHit())
+	{
+		return;
+	}
+
+	FShaderPrintContext Ctx = InitShaderPrintContext(IsDebugCursorPixel(PixelCoord), uint2(50, 50));
+	if (!Ctx.bIsActive)
+	{
+		return;
+	}
+
+	// Hit
+	{
+		BeginTextBackground(Ctx);
+		Print(Ctx, TEXT("Hit"), FontTitle);
+		Newline(Ctx);
+
+		Print(Ctx, TEXT("Pixel               : ")); 
+		Print(Ctx, PixelCoord, FontValue, 9, 3);
+		Newline(Ctx);
+
+		Print(Ctx, TEXT("Normal              : "));
+		Print(Ctx, Payload.WorldNormal, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("FrontFace           : "));
+		Print(Ctx, Payload.IsFrontFace(), FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("TwoSided            : "));
+		Print(Ctx, Payload.IsTwoSided(), FontValue, 9, 3);
+		Newline(Ctx);
+
+		AddTextBackground(Ctx, FontBackground);
+		Newline(Ctx);
+	}
+
+#if SUBSTRATE_GBUFFER_FORMAT==1 && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(0, 0, 0);
+	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Payload.SubstrateData, SubstrateAddressing, Payload.SubstrateData);
+	const bool bHasBSDF = SubstratePixelHeader.ClosureCount > 0;
+#endif
+
+	// Material
+	{
+		BeginTextBackground(Ctx);
+		Print(Ctx, TEXT("Material"), FontTitle);
+		Newline(Ctx);
+
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+		Print(Ctx, TEXT("BaseColor           : "));
+		Print(Ctx, Payload.BaseColor, FontValue, 9, 3);
+		Newline(Ctx);
+#elif SUBSTRATE_GBUFFER_FORMAT==1
+		Print(Ctx, TEXT("ClosureCount        : "));
+		Print(Ctx, SubstratePixelHeader.ClosureCount, FontValue, 9, 3);
+		Newline(Ctx);
+
+		if (bHasBSDF)
+		{
+			// Properties of the first BSDF
+			const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Payload.SubstrateData, SubstrateAddressing, SubstratePixelHeader);
+			const float3x3 TangentBasis = SubstrateGetBSDFSharedBasis(SubstratePixelHeader, BSDF, SubstrateAddressing);
+
+			Print(Ctx, TEXT("BaseColor           : "));
+			Print(Ctx, SubstrateGetBSDFBaseColor(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("DiffuseColor        : "));
+			Print(Ctx, SubstrateGetBSDFDiffuseColor(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("SpecularF0          : "));
+			Print(Ctx, SubstrateGetBSDFSpecularF0(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("Metallic            : "));
+			Print(Ctx, SubstrateGetBSDFMetallic(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("Specular            : "));
+			Print(Ctx, SubstrateGetBSDFSpecular(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("Roughness           : "));
+			Print(Ctx, SubstrateGetBSDFRoughness(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("Anisotropy          : "));
+			Print(Ctx, SubstrateGetBSDFAnisotropy(BSDF), FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("BSDF Normal         : "));
+			Print(Ctx, TangentBasis[2], FontValue, 9, 3);
+			Newline(Ctx);
+			Print(Ctx, TEXT("BSDF Tangent        : "));
+			Print(Ctx, TangentBasis[0], FontValue, 9, 3);
+			Newline(Ctx);
+		}
+
+		Print(Ctx, TEXT("IorOverride         : "));
+		Print(Ctx, Payload.IorOverride, FontValue, 9, 3);
+		Newline(Ctx);
+#else
+		Print(Ctx, TEXT("BaseColor           : "));
+		Print(Ctx, Payload.BaseColor, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("DiffuseColor        : "));
+		Print(Ctx, Payload.DiffuseColor, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("SpecularColor       : "));
+		Print(Ctx, Payload.SpecularColor, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Metallic            : "));
+		Print(Ctx, Payload.Metallic, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Specular            : "));
+		Print(Ctx, Payload.Specular, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Roughness           : "));
+		Print(Ctx, Payload.Roughness, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Anisotropy          : "));
+		Print(Ctx, Payload.Anisotropy, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("WorldTangent        : "));
+		Print(Ctx, Payload.WorldTangent, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Ior                 : "));
+		Print(Ctx, Payload.Ior, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("CustomData          : "));
+		Print(Ctx, Payload.CustomData, FontValue, 9, 3);
+		Newline(Ctx);
+#endif
+
+		AddTextBackground(Ctx, FontBackground);
+		Newline(Ctx);
+	}
+
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	// Blending
+	{
+		BeginTextBackground(Ctx);
+		Print(Ctx, TEXT("Blending"), FontTitle);
+		Newline(Ctx);
+
+		Print(Ctx, TEXT("ShadingModelID      : "));
+		PrintShadingModel(Ctx, Payload.ShadingModelID, FontValue);
+		Newline(Ctx);
+		Print(Ctx, TEXT("BlendingMode        : "));
+		Print(Ctx, Payload.BlendingMode, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Opacity             : "));
+		Print(Ctx, Payload.Opacity, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("Holdout             : "));
+		Print(Ctx, Payload.IsHoldout(), FontValue, 9, 3);
+		Newline(Ctx);
+	#if SUBSTRATE_GBUFFER_FORMAT==1
+		Print(Ctx, TEXT("TransmittancePreCov : "));
+		Print(Ctx, Payload.TransmittancePreCoverage, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("ThinSurface         : "));
+		Print(Ctx, Payload.bIsThinSurface, FontValue, 9, 3);
+		Newline(Ctx);
+	#endif
+
+		AddTextBackground(Ctx, FontBackground);
+		Newline(Ctx);
+	}
+#endif
+
+	// Lighting
+	{
+		BeginTextBackground(Ctx);
+		Print(Ctx, TEXT("Lighting"), FontTitle);
+		Newline(Ctx);
+
+		Print(Ctx, TEXT("Radiance            : "));
+		Print(Ctx, Payload.Radiance, FontValue, 9, 3);
+		Newline(Ctx);
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+		Print(Ctx, TEXT("IndirectIrradiance  : "));
+		Print(Ctx, Payload.IndirectIrradiance, FontValue, 9, 3);
+		Newline(Ctx);
+		Print(Ctx, TEXT("LightingChannelMask : "));
+		Print(Ctx, Payload.PrimitiveLightingChannelMask, FontValue, 9, 3);
+		Newline(Ctx);
+	#if SUBSTRATE_GBUFFER_FORMAT==1
+		Print(Ctx, TEXT("HasIndirectLighting : "));
+		Print(Ctx, Payload.HasIndirectLighting(), FontValue, 9, 3);
+		Newline(Ctx);
+
+		if (bHasBSDF)
+		{
+			Print(Ctx, TEXT("MaterialAO          : "));
+			Print(Ctx, SubstrateGetIrradianceAndAO(SubstratePixelHeader).MaterialAO, FontValue, 9, 3);
+			Newline(Ctx);
+		}
+	#else
+		Print(Ctx, TEXT("GBufferAO           : "));
+		Print(Ctx, Payload.GBufferAO, FontValue, 9, 3);
+		Newline(Ctx);
+	#endif
+#endif
+
+		AddTextBackground(Ctx, FontBackground);
+		Newline(Ctx);
+	}
+}
+
 float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 {
 	FRayCone RayCone = (FRayCone)0;
 	RayCone.SpreadAngle = View.EyeToPixelSpreadAngle;
 
 	const uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES;
-	const uint InstanceInclusionMask = OpaqueOnly ? (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_HAIR_STRANDS) : RAY_TRACING_MASK_ALL;
+	const uint InstanceInclusionMask = OpaqueOnly ? (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_OPAQUE_GI | RAY_TRACING_MASK_HAIR_STRANDS) : RAY_TRACING_MASK_ALL;
 	const bool bEnableSkyLightContribution = true;
 	const bool bIgnoreTranslucentMaterials = false;
 	const bool bCameraRay = true;
@@ -81,7 +324,9 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 
 #if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
 	uint TimestampDiff = 0;
+#endif
 
+#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 	if (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT)
 	{
 		FTimestamp TimeBegin = GetShaderTimestamp();
@@ -120,40 +365,45 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 #endif
 	}
 
+	PrintPayloadUnderCursor(PixelCoord, Payload);
+
 	if (Payload.IsHit())
 	{
 		// 1. Non-material dependent debug view
 		switch (VisualizationMode)
 		{
 		case RAY_TRACING_DEBUG_VIZ_RADIANCE:				return float4(Payload.Radiance, 0.0f);
+	#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		case RAY_TRACING_DEBUG_VIZ_OPACITY:					return float4((1.0f - Payload.Opacity).xxx, 0.0f);
 		case RAY_TRACING_DEBUG_VIZ_BLENDING_MODE:			return float4(Payload.BlendingMode.xxx, 0.0f);
 		case RAY_TRACING_DEBUG_VIZ_LIGHTING_CHANNEL_MASK:	return float4(Payload.PrimitiveLightingChannelMask & 0x1, Payload.PrimitiveLightingChannelMask & 0x2, Payload.PrimitiveLightingChannelMask & 0x4, 0.0f);
 		case RAY_TRACING_DEBUG_VIZ_INDIRECT_IRRADIANCE:		return float4(Payload.IndirectIrradiance, 0.0f);
+	#endif
 		case RAY_TRACING_DEBUG_VIZ_WORLD_POSITION:			return float4(Payload.TranslatedWorldPos, 0.0f);
 		case RAY_TRACING_DEBUG_VIZ_HITKIND:					return Payload.IsFrontFace() ? float4(0.0, 1.0, 0.0, 0.0f) : float4(1.0, 0.0, 0.0, 0.0f);
 
 		#if !VULKAN_PROFILE_SM6
 		// :todo-jn:  disabled until SPIRV codegen issue can be found (breaks all other debug modes when enabled). See UE-218212.
-		case RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT:	    return float4(FCulledLightList::Create(Payload.TranslatedWorldPos).Visualize(1) * abs(dot(Payload.WorldNormal, Ray.Direction)), 0.0f);
+		case RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT:	    return float4(VisualizeWorldLightGridCount(Payload.TranslatedWorldPos) * abs(dot(Payload.WorldNormal, Ray.Direction)), 0.0f);
 		#endif
 
-		#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+	#if PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+	#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		case RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT:
+	#endif
 		case RAY_TRACING_DEBUG_VIZ_TIMING_MATERIAL:				return float4(ColorMapInferno(float(TimestampDiff) * TimingScale), 0.0f);
-		#endif // PLATFORM_SUPPORTS_SHADER_TIMESTAMP
+	#endif // PLATFORM_SUPPORTS_SHADER_TIMESTAMP
 		}
 
 		// 2. Material dependent view mode
-	#if SUBSTRATE_GBUFFER_FORMAT==1
+	#if SUBSTRATE_GBUFFER_FORMAT==1 && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		FSubstrateAddressing SubstrateAddressing   = GetSubstratePixelDataByteOffset(0, 0, 0);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Payload.SubstrateData, SubstrateAddressing, Payload.SubstrateData);
 
 		BRANCH
 		if (VisualizationMode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA)
 		{
-			uint2 CursorPixelCoord = GetCursorPos() * View.ViewResolutionFraction;
-			FShaderPrintContext Ctx = InitShaderPrintContext(all(CursorPixelCoord == PixelCoord), uint2(50, 50));
+			FShaderPrintContext Ctx = InitShaderPrintContext(IsDebugCursorPixel(PixelCoord), uint2(50, 50));
 			if (Ctx.bIsActive)
 			{
 				//const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(Payload.SubstrateData, SubstrateAddressing, SubstratePixelHeader); // Take the parameter of the first BSDF
@@ -183,19 +433,20 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 			case RAY_TRACING_DEBUG_VIZ_ROUGHNESS:		return RoughnessDebugColor(SubstrateGetBSDFRoughness(BSDF));
 			case RAY_TRACING_DEBUG_VIZ_IOR:				return float4(1, 1, 1, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_CUSTOM_DATA:		return float4(0, 0, 0, 0.0f);
-			case RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL:	return float4(TangentBasis[2] * 0.5 + 0.5, 0.0f);
+			case RAY_TRACING_DEBUG_VIZ_NORMAL:			return float4(TangentBasis[2] * 0.5 + 0.5, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_WORLD_TANGENT:	return float4(TangentBasis[0] * 0.5 + 0.5, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_ANISOTROPY:		return AnisoDebugColor(SubstrateGetBSDFAnisotropy(BSDF));
 			}
 		}
-	#else // SUBSTRATE_GBUFFER_FORMAT==1
+	#else // SUBSTRATE_GBUFFER_FORMAT==1 && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		switch (VisualizationMode)
 		{
-			case RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL:	return float4(Payload.WorldNormal * 0.5 + 0.5, 0.0f);
+			case RAY_TRACING_DEBUG_VIZ_NORMAL:			return float4(Payload.WorldNormal * 0.5 + 0.5, 0.0f);
+			case RAY_TRACING_DEBUG_VIZ_BASE_COLOR:		return float4(Payload.BaseColor.rgb, 0.0f);
+		#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+			case RAY_TRACING_DEBUG_VIZ_DIFFUSE_COLOR:	return float4(Payload.DiffuseColor.rgb, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_GBUFFER_AO:		return float4(Payload.GBufferAO, Payload.GBufferAO, Payload.GBufferAO, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_SHADING_MODEL:	return float4(GetShadingModelColor(Payload.ShadingModelID), 0.0f);
-			case RAY_TRACING_DEBUG_VIZ_BASE_COLOR:		return float4(Payload.BaseColor.rgb, 0.0f);
-			case RAY_TRACING_DEBUG_VIZ_DIFFUSE_COLOR:	return float4(Payload.DiffuseColor.rgb, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_SPECULAR_COLOR:	return float4(Payload.SpecularColor.rgb, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_METALLIC:		return float4(Payload.Metallic, Payload.Metallic, Payload.Metallic, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_SPECULAR:		return float4(Payload.Specular, Payload.Specular, Payload.Specular, 0.0f);
@@ -204,8 +455,9 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 			case RAY_TRACING_DEBUG_VIZ_CUSTOM_DATA:		return float4(Payload.CustomData.xyz, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_WORLD_TANGENT:	return float4(Payload.WorldTangent * 0.5 + 0.5, 0.0f);
 			case RAY_TRACING_DEBUG_VIZ_ANISOTROPY:		return AnisoDebugColor(Payload.Anisotropy);
+		#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 		}
-	#endif // SUBSTRATE_GBUFFER_FORMAT==1
+	#endif // SUBSTRATE_GBUFFER_FORMAT==1 && !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 	}
 
 	// HitT is packed into the alpha for far field compositing
@@ -224,7 +476,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 	Payload.SetMiss();
 
 	uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES;
-	const uint InstanceInclusionMask = (OpaqueOnly ? RAY_TRACING_MASK_OPAQUE : RAY_TRACING_MASK_ALL);
+	const uint InstanceInclusionMask = (OpaqueOnly ? (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_OPAQUE_GI) : RAY_TRACING_MASK_ALL);
 	if (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT)
 	{
 		RayFlags |= RAY_FLAG_FORCE_NON_OPAQUE;
@@ -236,7 +488,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 
 #if RAYTRACING_DEBUG_INLINE
 	FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
-#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS // && NANITE_RAY_TRACING
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS && NANITE_RAY_TRACING
 	TraceRayInlineContext.bOutputClusterID = UsingCLAS;
 #endif
 
@@ -248,81 +500,34 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		TraceRayInlineContext
 	);
 	
-	Payload.HitT = TraceRayResult.HitT;
+	if (TraceRayResult.IsHit())
+	{
+		Payload.HitT = TraceRayResult.HitT;
 
-	const uint GPUSceneInstanceId = TraceRayResult.InstanceID;
+		const uint GPUSceneInstanceId = DecodeRayTracingInstanceId(TraceRayResult.InstanceID).GPUSceneInstanceId;
 
-	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
+		Payload.GPUSceneInstanceId = GPUSceneInstanceId;
+		Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
 
-	Payload.GPUSceneInstanceId = GPUSceneInstanceId;
-	Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
-
-	float3 WorldNormal;
+		float3 WorldNormal;
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
-	WorldNormal = TraceRayResult.WorldGeometryNormal;
+		WorldNormal = TraceRayResult.WorldGeometryNormal;
 #elif PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-	float3 LocalEdges[2];
-	// NANITE_RAY_TRACING
-	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceSceneData.PrimitiveId);
-
-#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-	if (UsingCLAS && PrimitiveData.NaniteResourceID != uint(-1))
-	{
-		const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
-
-		const uint PageIndex = TraceRayResult.ClusterID & NANITE_MAX_GPU_PAGES_MASK;
-		const uint ClusterIndex = (TraceRayResult.ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
-
-		GetNaniteTriangleEdges(
-			PageIndex,
-			ClusterIndex,
-			TraceRayResult.PrimitiveIndex,
-			AssemblyTransformIndex,
-			PrimitiveData.NaniteAssemblyTransformOffset,
-			LocalEdges[0],
-			LocalEdges[1]);
-	}
-	else
-#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-	if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
-	{
-		const uint HitGroupFirstPrimitive = GetInlineRayTracingHitGroupFirstPrimitive(
-			RayTracingSceneMetadata,
-			TraceRayResult.InstanceContributionToHitGroupIndex,
-			RAY_TRACING_NUM_SHADER_SLOTS,
-			TraceRayResult.GeometryIndex
-		);
-
-		GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + TraceRayResult.PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
-	}
-	else
-	{
-		FTriangleBaseAttributes Attributes = LoadInlineRayTracingTriangleAttributes(
-			RayTracingSceneMetadata,
-			TraceRayResult.InstanceContributionToHitGroupIndex,
-			RAY_TRACING_NUM_SHADER_SLOTS,
-			TraceRayResult.GeometryIndex,
-			TraceRayResult.PrimitiveIndex
-		);
-		LocalEdges[0] = Attributes.LocalPositions[1] - Attributes.LocalPositions[0];
-		LocalEdges[1] = Attributes.LocalPositions[2] - Attributes.LocalPositions[0];
-	}
-
-	const float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
-	WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceRayResult.WorldToObject3x4));
+		WorldNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(RayTracingSceneMetadata, TraceRayResult, GPUSceneInstanceId);
 #else // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-	WorldNormal = 0.0f;
+		WorldNormal = 0.0f;
 #endif // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
-	Payload.WorldNormal = WorldNormal;
-	Payload.InstanceIndex = TraceRayResult.InstanceIndex;
-	Payload.GeometryIndex = TraceRayResult.GeometryIndex;
+		Payload.WorldNormal = WorldNormal;
+		Payload.InstanceIndex = TraceRayResult.InstanceIndex;
+		Payload.GeometryIndex = TraceRayResult.GeometryIndex;
 #if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-	Payload.ClusterId = TraceRayResult.ClusterID;
+		Payload.ClusterId = TraceRayResult.ClusterID;
 #endif
 
-	if (TraceRayResult.bIsFrontFace)
-	{
-		Payload.SetFrontFace();
+		if (TraceRayResult.bIsFrontFace)
+		{
+			Payload.SetFrontFace();
+		}
 	}
 #else
 	TraceRay(
@@ -345,8 +550,9 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		const float3 TriangleColor = IntToColor(MurmurAdd(Payload.GPUSceneInstanceId, Payload.TriangleIndex));
 
 #if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-		const uint PageIndex = Payload.ClusterId & NANITE_MAX_GPU_PAGES_MASK;
-		const uint ClusterIndex = (Payload.ClusterId >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		uint PageIndex;
+		uint ClusterIndex;
+		UnpackRayTracingClusterID(Payload.ClusterId, PageIndex, ClusterIndex);
 		const float3 ClusterColor = IntToColor(MurmurAdd(PageIndex, ClusterIndex)); // match NaniteVisualize.usf
 #endif
 
@@ -358,7 +564,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		case RAY_TRACING_DEBUG_VIZ_INSTANCES:
 			Result.rgb = InstanceColor;
 			break;
-		case RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL:
+		case RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL:
 			Result.rgb = float3(Payload.WorldNormal * 0.5 + 0.5);
 			break;
 		case RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT:
@@ -386,6 +592,25 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 			break;
 		case RAY_TRACING_DEBUG_VIZ_PROXY_TYPE:
 			Result.rgb = IntToColor(InstanceDebugData.ProxyHash);
+			break;
+		case RAY_TRACING_DEBUG_VIZ_RAY_TRACING_GROUP:
+			// Primitives without a ray tracing group are drawn in gray.
+			Result.rgb = InstanceDebugData.RayTracingGroupId != 0xFFFFFFFFu ? IntToColor(InstanceDebugData.RayTracingGroupId) : float3(0.1f, 0.1f, 0.1f);
+			break;
+		case RAY_TRACING_DEBUG_VIZ_NANITE_ASSEMBLIES:
+			// Same palette as NANITE_VISUALIZE_ASSEMBLIES (both color parts by hierarchy assembly transform index).
+			if (InstanceExtraData.NaniteAssemblyTransformIndex == RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_BASE)
+			{
+				Result.rgb = float3(0.0f, 0.0f, 0.2f);
+			}
+			else if (InstanceExtraData.NaniteAssemblyTransformIndex != RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_NONE)
+			{
+				Result.rgb = IntToColor(InstanceExtraData.NaniteAssemblyTransformIndex) * 0.8f + 0.2f;
+			}
+			else
+			{
+				Result.rgb = float3(0.15f, 0.15f, 0.15f);
+			}
 			break;
 		case RAY_TRACING_DEBUG_VIZ_HITKIND:
 			Result.rgb = Payload.IsFrontFace() ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
@@ -433,7 +658,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		const float FakeLighting = dot(Payload.WorldNormal, normalize(float3(1.0f, 1.0f, 1.0f)));
 		const float FakeLightingScale = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.3f;
 		const float FakeLightingBias = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.7f;
-		const int NoFakeLighting = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL);
+		const int NoFakeLighting = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_GEOMETRY_NORMAL);
 
 		if (!NoFakeLighting)
 		{

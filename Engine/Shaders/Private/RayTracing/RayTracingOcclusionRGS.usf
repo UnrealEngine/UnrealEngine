@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Bump to force a rebuild of this shader (when changing related C++ code). Generate unique value on merge conflict.
 #pragma message("UESHADERMETADATA_VERSION 42D4CD2F-D217-4305-81AB-F113F7114047")
@@ -577,7 +578,7 @@ FOcclusionResult ComputeOcclusion(
 				FTranslucentMinimalPayload TranslucentMinimalPayload = TraceTranslucentVisibilityRay(
 					TLAS,
 					RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
-					RAY_TRACING_MASK_TRANSLUCENT_SHADOW,
+					RAY_TRACING_MASK_NON_OPAQUE_SHADOW,
 					Ray);
 				Out.ClosestRayDistance = (Out.ClosestRayDistance == DENOISER_INVALID_HIT_DISTANCE) ? DENOISER_MISS_HIT_DISTANCE : Out.ClosestRayDistance;
 				Out.TransmissionDistance += 1.0;
@@ -609,7 +610,7 @@ FOcclusionResult ComputeOcclusion(
 		const float ExtinctionScale = TransmissionProfileParams.ExtinctionScale;
 		
 		// Decrease ExtinctionScale should increase the max transmission distance. Keep rasterizer and raytracing shadow behave similar for transmission.
-		const float MaxTransmissionDistance = SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE / ExtinctionScale; 
+		const float MaxTransmissionDistance = SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH / ExtinctionScale; 
 		const float Eta = TransmissionProfileParams.OneOverIOR;
 		const uint RejectionRetryMax = LocalSamplesPerPixel - 1;
 		Out.TransmissionDistance = ComputeDiffuseTransmission(V, TranslatedWorldPosition, WorldNormal, SubsurfaceSamplingMeanFreePath,
@@ -625,7 +626,7 @@ FOcclusionResult ComputeOcclusion(
 		const float NormalScale = TransmissionProfileParams.NormalScale * 0.5;
 		Out.TransmissionDistance += NormalScale;
 
-		// Conversion to raster model: 1.0 - (distance / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE).
+		// Conversion to raster model: 1.0 - (distance / SSSS_MAX_TRANSMISSION_PROFILE_OPTICALDEPTH).
 		Out.TransmissionDistance = saturate(EncodeOpticalDepthToShadowMask(Out.TransmissionDistance * ExtinctionScale));
 	}
 	else if (ShadingDesc.bIsSubsurface || ShadingDesc.bIsHair)
@@ -788,7 +789,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(Occlusion)
 			LocalSamplesPerPixel = 0;
 		}
 
-		uint RaytracingMask = RAY_TRACING_MASK_SHADOW | RAY_TRACING_MASK_THIN_SHADOW;
+		uint RaytracingMask = RAY_TRACING_MASK_SHADOW;
 		
 		// The first person GBuffer bit is not available when static lighting is enabled, so we skip intersections with the first person world space representation to avoid artifacts in that case.
 #if HAS_FIRST_PERSON_GBUFFER_BIT

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,6 +15,7 @@
 #include "NiagaraSystemScalabilityViewModel.generated.h"
 
 class FNiagaraSystemViewModel;
+class ITargetPlatform;
 
 /** A view model for viewing and editing a UNiagaraSystem. */
 
@@ -46,18 +48,25 @@ public:
 	int32 GetPreviewQualityLevel() const { return FNiagaraPlatformSet::QualityLevelFromMask(PreviewPlatforms->QualityLevelMask); }
 	TOptional<TObjectPtr<UDeviceProfile>> GetPreviewDeviceProfile() const { return PreviewDeviceProfile; }
 	bool IsViewModeQualityEnabled(int32 QualityLevel) const { return PreviewPlatforms->IsEffectQualityEnabled(QualityLevel); }
-	
+	bool GetPreviewCookPruning() const { return bPreviewCookPruning; }
+
 	NIAGARAEDITOR_API void UpdatePreviewDeviceProfile(UDeviceProfile* DeviceProfile);
 	NIAGARAEDITOR_API void UpdatePreviewQualityLevel(int32 QualityLevel);
+	NIAGARAEDITOR_API void SetPreviewCookPruning(bool bEnabled);
+	NIAGARAEDITOR_API void OnGlobalPreviewPlatformChanged(const ITargetPlatform* TargetPlatform);
 
 	NIAGARAEDITOR_API bool IsPlatformActive(const FNiagaraPlatformSet& PlatformSet);
 
 	//void NavigateToScalabilityProperty(UObject* Object, FName PropertyName);
 	
 private:
+	ITargetPlatform* ResolvePreviewTargetPlatform() const;
+	void RequestCookPruningCompile(UNiagaraSystem& System, const ITargetPlatform* TargetPlatform);
+
 	TWeakPtr<FNiagaraSystemViewModel> SystemViewModel;
 	TSharedPtr<FNiagaraPlatformSet> PreviewPlatforms;
 	TOptional<TObjectPtr<UDeviceProfile>> PreviewDeviceProfile;
+	bool bPreviewCookPruning = false;
 public:
 	FScalabilityModeChanged& OnScalabilityModeChanged() { return ScalabilityModeChangedDelegate; }
 	FScalabilityPropertySelected& OnScalabilityPropertySelected() { return ScalabilityPropertySelectedDelegate; }

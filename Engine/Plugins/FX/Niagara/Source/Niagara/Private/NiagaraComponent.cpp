@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -59,6 +60,16 @@ DEFINE_RENDER_COMMAND_PIPE(NiagaraDynamicData, ERenderCommandPipeFlags::None);
 
 namespace NiagaraComponentPrivate
 {
+#if WITH_EDITOR
+	float bFakePSODelay = 0.0f;
+	static FAutoConsoleVariableRef CFakePSODelay(
+		TEXT("fx.Niagara.bFakePSODelay"),
+		bFakePSODelay,
+		TEXT("When > 0.0f we use this to fake PSO delay."),
+		ECVF_Default
+	);
+#endif
+
 	bool bDestroyAllComponentsThatCantRender = false;
 	static FAutoConsoleVariableRef CVarRollback_DestroyAllComponentsThatCantRender(
 		TEXT("fx.Niagara.Rollback.DestroyAllComponentsThatCantRender"),
@@ -449,8 +460,10 @@ TUniformBuffer<FPrimitiveUniformShaderParameters>* FNiagaraSceneProxy::GetCustom
 	TUniformBuffer<FPrimitiveUniformShaderParameters>*& CustomUBRef = CustomUniformBuffers.FindOrAdd(KeyHash);
 	if (CustomUBRef == nullptr)
 	{
+		const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
+
 #if RHI_RAYTRACING
-		const bool bHasRayTracingRepresentation = IsRayTracingEnabled()
+		const bool bHasRayTracingRepresentation = IsRayTracingEnabled(ShaderPlatform)
 			? HasRayTracingRepresentation() && IsVisibleInRayTracing()  
 			: HasDistanceFieldRepresentation();
 #else
@@ -965,6 +978,12 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 			}
 
 			DeltaSeconds *= WorldManager->GetDebugPlaybackRate();
+		}
+
+		// Sources resolve after activation, so the activation-time group can be wrong. Takes effect next frame.
+		if (SystemInstanceController->HasDataInterfaceTickDependencies())
+		{
+			PrimaryComponentTick.TickGroup = FMath::Max(TG_PrePhysics, SystemInstanceController->CalculateTickGroup());
 		}
 
 		// If we have a sim cache attached then use that
@@ -1541,9 +1560,7 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 		}
 		else if (SystemInstanceController->IsSolo())
 		{
-			const ETickingGroup SoloTickGroup = SystemInstanceController->CalculateTickGroup();
-			PrimaryComponentTick.TickGroup = FMath::Max(TG_PrePhysics, SoloTickGroup);
-			PrimaryComponentTick.EndTickGroup = TG_LastDemotable;
+			UpdateSoloTickGroup();
 
 			// Solo instances require the component tick to be enabled
 			ScopedComponentTickEnabled.bTickEnabled = true;
@@ -2251,6 +2268,30 @@ void UNiagaraComponent::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UNiagaraComponent::GatherDebugHudStats(int32& ActiveEmitters, int32& TotalEmitters, int32& ActiveParticles) const
+{
+	const FNiagaraSystemInstance* SystemInstance = SystemInstanceController.IsValid() ? SystemInstanceController->GetSystemInstance_Unsafe() : nullptr;
+	if (SystemInstance == nullptr)
+	{
+		return;
+	}
+
+	for (const FNiagaraEmitterInstanceRef& EmitterInstance : SystemInstance->GetEmitters())
+	{
+		if (EmitterInstance->IsDisabled())
+		{
+			continue;
+		}
+
+		++TotalEmitters;
+		if (EmitterInstance->GetExecutionState() == ENiagaraExecutionState::Active)
+		{
+			++ActiveEmitters;
+		}
+		ActiveParticles += EmitterInstance->GetNumParticles();
+	}
+}
+
 void UNiagaraComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
@@ -2504,6 +2545,22 @@ FPrimitiveSceneProxy* UNiagaraComponent::CreateSceneProxy()
 			});
 		}
 
+	#if WITH_EDITOR
+		if (NiagaraComponentPrivate::bFakePSODelay > 0.0f)
+		{
+			if (PSOFakeDelayStart.IsSet() == false)
+			{
+				PSOFakeDelayStart = FPlatformTime::Seconds();
+				return nullptr;
+			}
+			const double PSOElapsed = FPlatformTime::Seconds() - PSOFakeDelayStart.GetValue();
+			if (float(PSOElapsed) < NiagaraComponentPrivate::bFakePSODelay)
+			{
+				return nullptr;
+			}
+		}
+	#endif
+
 		if (IsPSOPrecaching() && SystemInstanceController.IsValid())
 		{
 			// we should only boost priority if we're sure that we actually have some PSOs still in flight that are not just asset-PSOs
@@ -2677,6 +2734,7 @@ void UNiagaraComponent::SetTickBehavior(ENiagaraTickBehavior NewTickBehavior)
 	if (SystemInstanceController.IsValid())
 	{
 		SystemInstanceController->SetTickBehavior(TickBehavior);
+		UpdateSoloTickGroup();
 	}
 }
 
@@ -4726,11 +4784,21 @@ void UNiagaraComponent::UpdateInstanceSoloMode()
 	if (SystemInstanceController)
 	{
 		SystemInstanceController->SetForceSolo(bRequireSoloMode);
+		UpdateSoloTickGroup();
 	}
 
 	if (IsActive())
 	{
 		SetComponentTickEnabled(bRequireSoloMode);
+	}
+}
+
+void UNiagaraComponent::UpdateSoloTickGroup()
+{
+	if (SystemInstanceController.IsValid() && SystemInstanceController->IsSolo())
+	{
+		PrimaryComponentTick.TickGroup = FMath::Max(TG_PrePhysics, SystemInstanceController->CalculateTickGroup());
+		PrimaryComponentTick.EndTickGroup = TG_LastDemotable;
 	}
 }
 

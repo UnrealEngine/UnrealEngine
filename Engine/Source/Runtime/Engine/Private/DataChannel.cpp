@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	DataChannel.cpp: Unreal datachannel implementation.
@@ -31,6 +32,7 @@
 #include "Net/NetworkMetricsDefs.h"
 #include "Engine/ActorChannel.h"
 #include "Engine/ControlChannel.h"
+#include "Net/OutBunchSplitter.h"
 #include "Engine/DemoNetDriver.h"
 #include "Engine/NetworkObjectList.h"
 #include "Stats/StatsMisc.h"
@@ -57,7 +59,6 @@ DEFINE_LOG_CATEGORY(LogNetLifecycle);
 DEFINE_LOG_CATEGORY(LogRepTraffic);
 DEFINE_LOG_CATEGORY(LogNetDormancy);
 DEFINE_LOG_CATEGORY(LogSecurity);
-DEFINE_LOG_CATEGORY_STATIC(LogNetPartialBunch, Warning, All);
 
 DECLARE_CYCLE_STAT(TEXT("ActorChan_CleanUp"), Stat_ActorChanCleanUp, STATGROUP_Net);
 DECLARE_CYCLE_STAT(TEXT("Channel ReceivedRawBunch"), Stat_ChannelReceivedRawBunch, STATGROUP_Net);
@@ -289,6 +290,7 @@ void UChannel::Init(UNetConnection* InConnection, int32 InChIndex, EChannelCreat
 	OpenPacketId	= FPacketIdRange();
 	bPausedUntilReliableACK = 0;
 	SentClosingBunch = 0;
+	bCanQueueSendBunch = 0;
 }
 
 
@@ -758,10 +760,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 static void LogPartialBunch(const FString& Label, const FInBunch& UberBunch, const FInBunch& PartialBunch)
 {
-	// Don't want to call appMemcrc unless we need to
+	// Don't want to call CRC unless we need to
 	if (UE_LOG_ACTIVE(LogNetPartialBunch, Verbose))
 	{
-		UE_LOG(LogNetPartialBunch, Verbose, TEXT("%s Channel: %d ChSequence: %d. NumBits Total: %" INT64_FMT ". NumBytes Left: %" INT64_FMT ". Rel: %d CRC 0x%X"), *Label, PartialBunch.ChIndex, PartialBunch.ChSequence, PartialBunch.GetNumBits(), UberBunch.GetBytesLeft(), UberBunch.bReliable, FCrc::MemCrc_DEPRECATED(PartialBunch.GetData(), PartialBunch.GetNumBytes()));
+		UE_LOGF(LogNetPartialBunch, Verbose, "%ls Channel: %d ChSequence: %d. NumBits Total: %" INT64_FMT ". NumBytes Left: %" INT64_FMT ". Rel: %d CRC 0x%X", *Label, PartialBunch.ChIndex, PartialBunch.ChSequence, PartialBunch.GetNumBits(), UberBunch.GetBytesLeft(), UberBunch.bReliable, FCrc::MemCrc_DEPRECATED(PartialBunch.GetData(), PartialBunch.GetNumBytes()));
 	}
 }
 
@@ -1102,6 +1104,9 @@ TArray<FOutBunch*> UChannel::GetAdditionalRequiredBunches(const FOutBunch& Outgo
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UChannel::AppendMustBeMappedGuids( FOutBunch* Bunch )
 {
+	// This is a bit special, currently we report this is at the end of bunch event though this function rewrites the entire bunch
+	UE_NET_TRACE_SCOPE(MustBeMappedGuids_IsAtStartOfBunch, *Bunch, GetTraceCollector(*Bunch), ENetTraceVerbosity::Trace);
+
 	UPackageMapClient * PackageMapClient = CastChecked< UPackageMapClient >( Connection->PackageMap );
 
 	TArray< FNetworkGUID >& MustBeMappedGuidsInLastBunch = PackageMapClient->GetMustBeMappedGuidsInLastBunch();
@@ -1133,6 +1138,45 @@ void UChannel::AppendMustBeMappedGuids( FOutBunch* Bunch )
 	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+int32 UChannel::GetPartialBunchReliableThreshold() const
+{
+	return GCVarNetPartialBunchReliableThreshold;
+}
+
+void UChannel::UpdatePartialBunchesStateFromBunch(TArrayView<FOutBunch*> Bunches, const FOutBunch* Bunch)
+{
+	const int32 PartialCount = Bunches.Num();
+	for (int32 PartialNum = 0; PartialNum < PartialCount; ++PartialNum)
+	{
+		FOutBunch* NextBunch = Bunches[PartialNum];
+
+		NextBunch->bReliable = Bunch->bReliable;
+		NextBunch->bOpen = Bunch->bOpen;
+		NextBunch->bClose = Bunch->bClose;
+		NextBunch->CloseReason = Bunch->CloseReason;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		NextBunch->bIsReplicationPaused = Bunch->bIsReplicationPaused;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		NextBunch->ChIndex = Bunch->ChIndex;
+		NextBunch->ChName = Bunch->ChName;
+
+		if (!(NextBunch->bHasPackageMapExports || NextBunch->bPartialCustomExportsFinal))
+		{
+			NextBunch->bHasMustBeMappedGUIDs |= Bunch->bHasMustBeMappedGUIDs;
+		}
+
+		if (PartialCount > 1)
+		{
+			NextBunch->bPartial = 1;
+			NextBunch->bPartialInitial = (PartialNum == 0 ? 1: 0);
+			NextBunch->bPartialFinal = (PartialNum == PartialCount - 1 ? 1: 0);
+			NextBunch->bOpen &= (PartialNum == 0);								// Only the first bunch should have the bOpen bit set
+			NextBunch->bClose = (Bunch->bClose && PartialNum == PartialCount - 1);  // Only last bunch should have bClose bit set
+		}
+		ensureMsgf(!NextBunch->bPartialCustomExportsFinal || NextBunch->bPartial, TEXT("Can't have PackageMapExtensions without being part of a partial bunch"));
+	}
+}
 
 const FString UActorChannel::ClassNetCacheSuffix = TEXT("_ClassNetCache");
 
@@ -1246,7 +1290,7 @@ void UActorChannel::AppendMustBeMappedGuids( FOutBunch* Bunch )
 	Super::AppendMustBeMappedGuids( Bunch );
 }
 
-FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
+FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool bMerge )
 {
 	LLM_SCOPE_BYTAG(NetChannel);
 
@@ -1293,13 +1337,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	check(!OpenTemporary || !Bunch->bReliable);
 
 	// This is the max number of bits we can have in a single bunch
-	const int64 MAX_SINGLE_BUNCH_SIZE_BITS  = Connection->GetMaxSingleBunchSizeBits();
-
-	// Max bytes we'll put in a partial bunch
-	const int64 MAX_SINGLE_BUNCH_SIZE_BYTES = MAX_SINGLE_BUNCH_SIZE_BITS / 8;
-
-	// Max bits will put in a partial bunch (byte aligned, we dont want to deal with partial bytes in the partial bunches)
-	const int64 MAX_PARTIAL_BUNCH_SIZE_BITS = MAX_SINGLE_BUNCH_SIZE_BYTES * 8;
+	const int64 MAX_SINGLE_BUNCH_SIZE_BITS = Connection->GetMaxSingleBunchSizeBits();
 
 	TArray<FOutBunch*>& OutgoingBunches = Connection->GetOutgoingBunches();
 	OutgoingBunches.Reset();
@@ -1315,21 +1353,18 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	{
 		// Don't merge if we are exporting guid's
 		// We can't be for sure if the last bunch has exported guids as well, so this just simplifies things
-		Merge = false;
+		bMerge = false;
 	}
 
 	if ( Connection->Driver->IsServer() )
 	{
-		// This is a bit special, currently we report this is at the end of bunch event though AppendMustBeMappedGuids rewrites the entire bunch
-		UE_NET_TRACE_SCOPE(MustBeMappedGuids_IsAtStartOfBunch, *Bunch, GetTraceCollector(*Bunch), ENetTraceVerbosity::Trace);
-
 		// Append any "must be mapped" guids to front of bunch from the packagemap
 		AppendMustBeMappedGuids( Bunch );
 
 		if ( Bunch->bHasMustBeMappedGUIDs )
 		{
 			// We can't merge with this, since we need all the unique static guids in the front
-			Merge = false;
+			bMerge = false;
 		}
 	}
 
@@ -1339,7 +1374,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	int32 PreExistingBits = 0;
 	FOutBunch* OutBunch = NULL;
 	if
-	(	Merge
+	(	bMerge
 	&&	Connection->LastOut.ChIndex == Bunch->ChIndex
 	&&	Connection->LastOut.bReliable == Bunch->bReliable	// Don't merge bunches of different reliability, since for example a reliable RPC can cause a bunch with properties to become reliable, introducing unnecessary latency for the properties.
 	&&	Connection->AllowMerge
@@ -1349,18 +1384,29 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	{
 		// Merge.
 		check(!Connection->LastOut.IsError());
+
+#if UE_NET_TRACE_ENABLED
+		if (FNetTraceCollector* TargetCollector = GetTraceCollector(Connection->LastOut))
+		{
+			// Inject trace events from the source bunch to the target bunch
+			UE_NET_TRACE_EVENTS(TargetCollector, GetTraceCollector(*Bunch), Connection->LastOut);
+		}
+		else
+		{
+			SetTraceCollector(Connection->LastOut, GetTraceCollector(*Bunch));
+			SetTraceCollector(*Bunch, nullptr);
+		}
+#endif
+
 		PreExistingBits = Connection->LastOut.GetNumBits();
 		Connection->LastOut.SerializeBits( Bunch->GetData(), Bunch->GetNumBits() );
 		Connection->LastOut.bOpen     |= Bunch->bOpen;
 		Connection->LastOut.bClose    |= Bunch->bClose;
-#if UE_NET_TRACE_ENABLED
-		SetTraceCollector(Connection->LastOut, GetTraceCollector(*Bunch));
-		SetTraceCollector(*Bunch, nullptr);
-#endif
 
 		OutBunch                       = Connection->LastOutBunch;
 		Bunch                          = &Connection->LastOut;
 		check(!Bunch->IsError());
+
 		Connection->PopLastStart();
 		Connection->Driver->OutBunches--;
 	}
@@ -1368,37 +1414,12 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	//-----------------------------------------------------
 	// Possibly split large bunch into list of smaller partial bunches
 	//-----------------------------------------------------
-	if( Bunch->GetNumBits() > MAX_SINGLE_BUNCH_SIZE_BITS )
+	if (Bunch->GetNumBits() > MAX_SINGLE_BUNCH_SIZE_BITS)
 	{
-		uint8 *data = Bunch->GetData();
-		int64 bitsLeft = Bunch->GetNumBits();
-		Merge = false;
+		bMerge = false;
 
-		while(bitsLeft > 0)
-		{
-			FOutBunch * PartialBunch = new FOutBunch(this, false);
-			int64 bitsThisBunch = FMath::Min<int64>(bitsLeft, MAX_PARTIAL_BUNCH_SIZE_BITS);
-			PartialBunch->SerializeBits(data, bitsThisBunch);
-
-#if UE_NET_TRACE_ENABLED
-			// Attach tracecollector of split bunch to first partial bunch
-			SetTraceCollector(*PartialBunch, GetTraceCollector(*Bunch));
-			SetTraceCollector(*Bunch, nullptr);
-#endif
-
-			OutgoingBunches.Add(PartialBunch);
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			PartialBunch->DebugString = FString::Printf(TEXT("Partial[%d]: %s"), OutgoingBunches.Num(), *Bunch->DebugString);
-#endif
-
-			bitsLeft -= bitsThisBunch;
-			data += (bitsThisBunch >> 3);
-
-			UE_LOG(LogNetPartialBunch, Log, TEXT("	Making partial bunch from content bunch. bitsThisBunch: %" INT64_FMT " bitsLeft: %" INT64_FMT), bitsThisBunch, bitsLeft );
-
-			ensure(bitsLeft == 0 || bitsThisBunch % 8 == 0); // Byte aligned or it was the last bunch
-		}
+		UE::Net::FOutBunchSplitter Splitter(MAX_SINGLE_BUNCH_SIZE_BITS);
+		Splitter.Split(Bunch, OutgoingBunches);
 	}
 	else
 	{
@@ -1417,14 +1438,14 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	{
 		if (!bOverflowsReliable)
 		{
-			UE_LOGF(LogNetPartialBunch, Log, "	OutgoingBunches.Num (%d) exceeds reliable threashold (%d). Making bunches reliable. Property replication will be paused on this channel until these are ACK'd.", OutgoingBunches.Num(), GCVarNetPartialBunchReliableThreshold);
+			UE_LOGF(LogNetPartialBunch, Log, "	OutgoingBunches.Num (%d) exceeds reliable threshold (%d). Making bunches reliable. Property replication will be paused on this channel until these are ACK'd.", OutgoingBunches.Num(), GCVarNetPartialBunchReliableThreshold);
 			Bunch->bReliable = true;
 			bPausedUntilReliableACK = true;
 		}
 		else
 		{
 			// The threshold was hit, but making these reliable would overflow the reliable buffer. This is a problem: there is just too much data.
-			UE_LOGF(LogNetPartialBunch, Warning, "	OutgoingBunches.Num (%d) exceeds reliable threashold (%d) but this would overflow the reliable buffer! Consider sending less stuff. Channel: %ls", OutgoingBunches.Num(), GCVarNetPartialBunchReliableThreshold, *Describe());
+			UE_LOGF(LogNetPartialBunch, Warning, "	OutgoingBunches.Num (%d) exceeds reliable threshold (%d) but this would overflow the reliable buffer! Consider sending less stuff. Channel: %ls", OutgoingBunches.Num(), GCVarNetPartialBunchReliableThreshold, *Describe());
 		}
 	}
 
@@ -1448,45 +1469,20 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	}
 
 	UE_CLOGF((OutgoingBunches.Num() > 1), LogNetPartialBunch, Log, "Sending %d Bunches. Channel: %d %ls", OutgoingBunches.Num(), Bunch->ChIndex, *Describe());
-	for( int32 PartialNum = 0; PartialNum < OutgoingBunches.Num(); ++PartialNum)
+	UpdatePartialBunchesStateFromBunch(MakeArrayView(OutgoingBunches), Bunch);
+	for (int32 PartialNum = 0; PartialNum < OutgoingBunches.Num(); ++PartialNum)
 	{
-		FOutBunch * NextBunch = OutgoingBunches[PartialNum];
+		FOutBunch* NextBunch = OutgoingBunches[PartialNum];
+		FOutBunch* ThisOutBunch = PrepBunch(NextBunch, OutBunch, bMerge); // This handles queuing reliable bunches into the ack list
 
-		NextBunch->bReliable = Bunch->bReliable;
-		NextBunch->bOpen = Bunch->bOpen;
-		NextBunch->bClose = Bunch->bClose;
-		NextBunch->CloseReason = Bunch->CloseReason;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		NextBunch->bIsReplicationPaused = Bunch->bIsReplicationPaused;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		NextBunch->ChIndex = Bunch->ChIndex;
-		NextBunch->ChName = Bunch->ChName;
-
-		if ( !(NextBunch->bHasPackageMapExports || NextBunch->bPartialCustomExportsFinal))
-		{
-			NextBunch->bHasMustBeMappedGUIDs |= Bunch->bHasMustBeMappedGUIDs;
-		}
-
-		if (OutgoingBunches.Num() > 1)
-		{
-			NextBunch->bPartial = 1;
-			NextBunch->bPartialInitial = (PartialNum == 0 ? 1: 0);
-			NextBunch->bPartialFinal = (PartialNum == OutgoingBunches.Num() - 1 ? 1: 0);
-			NextBunch->bOpen &= (PartialNum == 0);											// Only the first bunch should have the bOpen bit set
-			NextBunch->bClose = (Bunch->bClose && (OutgoingBunches.Num()-1 == PartialNum)); // Only last bunch should have bClose bit set
-		}
-		ensureMsgf(!NextBunch->bPartialCustomExportsFinal || NextBunch->bPartial, TEXT("Can't have PackageMapExtensions without being part of a partial bunch"));
-
-		FOutBunch *ThisOutBunch = PrepBunch(NextBunch, OutBunch, Merge); // This handles queuing reliable bunches into the ack list
-
-		if (UE_LOG_ACTIVE(LogNetPartialBunch,Verbose) && (OutgoingBunches.Num() > 1)) // Don't want to call appMemcrc unless we need to
+		if (UE_LOG_ACTIVE(LogNetPartialBunch,Verbose) && (OutgoingBunches.Num() > 1)) // Don't want to call CRC unless we need to
 		{
 			UE_LOG(LogNetPartialBunch, Verbose, TEXT("	Bunch[%d]: Bytes: %" INT64_FMT " Bits: %" INT64_FMT " ChSequence: %d NetGUIDs: %d CustomExports: %d 0x%X"), PartialNum, ThisOutBunch->GetNumBytes(), ThisOutBunch->GetNumBits(), ThisOutBunch->ChSequence, ThisOutBunch->bHasPackageMapExports, ThisOutBunch->bPartialCustomExportsFinal, FCrc::MemCrc_DEPRECATED(ThisOutBunch->GetData(), ThisOutBunch->GetNumBytes()));
 			UE_LOGF(LogNetPartialBunch, VeryVerbose, "	 %ls", *ThisOutBunch->GetDebugString());
 		}
 
 		// Update Packet Range
-		int32 PacketId = SendRawBunch(ThisOutBunch, Merge, GetTraceCollector(*NextBunch));
+		int32 PacketId = SendRawBunch(ThisOutBunch, bMerge, GetTraceCollector(*NextBunch));
 		if (PartialNum == 0)
 		{
 			PacketIdRange = FPacketIdRange(PacketId);
@@ -1512,9 +1508,11 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	//	were either allocated in this function for partial bunches, or taken from the package map, which expects us to destroy them.
 	for (auto It = OutgoingBunches.CreateIterator(); It; ++It)
 	{
-		FOutBunch *DeleteBunch = *It;
+		FOutBunch* DeleteBunch = *It;
 		if (DeleteBunch != Bunch)
+		{
 			delete DeleteBunch;
+		}
 	}
 
 	return PacketIdRange;
@@ -1522,8 +1520,8 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 
 /** This returns a pointer to Bunch, but it may either be a direct pointer, or a pointer to a copied instance of it */
 
-// OUtbunch is a bunch that was new'd by the network system or NULL. It should never be one created on the stack
-FOutBunch* UChannel::PrepBunch(FOutBunch* Bunch, FOutBunch* OutBunch, bool Merge)
+// OutBunch is a bunch that was new'd by the network system or NULL. It should never be one created on the stack
+FOutBunch* UChannel::PrepBunch(FOutBunch* Bunch, FOutBunch* OutBunch, bool bMerge)
 {
 	if ( Connection->ResendAllDataState != EResendAllDataState::None )
 	{
@@ -1531,10 +1529,10 @@ FOutBunch* UChannel::PrepBunch(FOutBunch* Bunch, FOutBunch* OutBunch, bool Merge
 	}
 
 	// Find outgoing bunch index.
-	if( Bunch->bReliable )
+	if (Bunch->bReliable)
 	{
-		// Find spot, which was guaranteed available by FOutBunch constructor.
-		if( OutBunch==NULL )
+		// Find reliable record spot which was supposedly checked by FOutBunch constructor or other logic prior to trying to send the bunch.
+		if (OutBunch == nullptr)
 		{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (!(NumOutRec<RELIABLE_BUFFER-1+Bunch->bClose))
@@ -1548,13 +1546,13 @@ FOutBunch* UChannel::PrepBunch(FOutBunch* Bunch, FOutBunch* OutBunch, bool Merge
 			check(NumOutRec<RELIABLE_BUFFER-1+Bunch->bClose);
 #endif
 
-			Bunch->Next	= NULL;
+			Bunch->Next	= nullptr;
 			Bunch->ChSequence = ++Connection->OutReliable[ChIndex];
 			NumOutRec++;
 			Connection->GetDriver()->GetMetrics()->SetMaxInt(UE::Net::Metric::OutgoingReliableMessageQueueMaxSize, NumOutRec);
 			OutBunch = new FOutBunch(*Bunch);
 			FOutBunch** OutLink = &OutRec;
-			while(*OutLink) // This was rewritten from a single-line for loop due to compiler complaining about empty body for loops (-Wempty-body)
+			while (*OutLink)
 			{
 				OutLink=&(*OutLink)->Next;
 			}
@@ -1586,7 +1584,7 @@ FOutBunch* UChannel::PrepBunch(FOutBunch* Bunch, FOutBunch* OutBunch, bool Merge
 	else
 	{
 		OutBunch = Bunch;
-		Connection->LastOutBunch = NULL;//warning: Complex code, don't mess with this!
+		Connection->LastOutBunch = nullptr; //warning: Complex code, don't mess with this!
 	}
 
 	return OutBunch;
@@ -3669,7 +3667,8 @@ int64 UActorChannel::ReplicateActor()
 
 	if (bPausedUntilReliableACK)
 	{
-		if (NumOutRec > 0)
+		// Queueing channels need to clear bPausedUntilReliableACK themselves.
+		if (NumOutRec > 0 || bCanQueueSendBunch)
 		{
 			return 0;
 		}
@@ -5717,23 +5716,11 @@ FAutoConsoleCommandWithWorld DormantActorCommand(
 
 //------------------------------------------------------
 
-static void	ListOpenActorChannels( UWorld* InWorld )
+static void	LogOpenActorChannels( const UNetConnection& Connection )
 {
-	UNetDriver *NetDriver = InWorld->NetDriver;
-	if (!NetDriver)
-	{
-		return;
-	}
-
-	UNetConnection * Connection = (NetDriver->ServerConnection ? ToRawPtr(NetDriver->ServerConnection) : (NetDriver->ClientConnections.Num() > 0 ? ToRawPtr(NetDriver->ClientConnections[0]) : NULL));
-	if (!Connection)
-	{
-		return;
-	}
-
 	TMap<UClass*, int32> ClassMap;
 
-	for (auto It = Connection->ActorChannelConstIterator(); It; ++It)
+	for (auto It = Connection.ActorChannelConstIterator(); It; ++It)
 	{
 		UActorChannel* Chan = It.Value();
 		UClass *ThisClass = Chan->Actor->GetClass();
@@ -5766,9 +5753,37 @@ static void	ListOpenActorChannels( UWorld* InWorld )
 	}
 }
 
+static void	ListOpenActorChannels( UWorld* InWorld )
+{
+	UNetDriver* NetDriver = InWorld ? InWorld->NetDriver.Get() : nullptr;
+	if (!NetDriver)
+	{
+		return;
+	}
+
+	if (NetDriver->ServerConnection)
+	{
+		UE_LOGF(LogNet, Warning, "Actor channels for server connection %ls", *NetDriver->ServerConnection->GetName());
+		LogOpenActorChannels(*NetDriver->ServerConnection);
+		return;
+	}
+
+	for (int32 ConnectionIndex = 0; ConnectionIndex < NetDriver->ClientConnections.Num(); ++ConnectionIndex)
+	{
+		const UNetConnection* Connection = NetDriver->ClientConnections[ConnectionIndex];
+		if (!Connection)
+		{
+			continue;
+		}
+
+		UE_LOGF(LogNet, Warning, "Actor channels for client connection %d: %ls (PlayerController: %ls)", ConnectionIndex, *Connection->GetName(), *GetNameSafe(Connection->PlayerController));
+		LogOpenActorChannels(*Connection);
+	}
+}
+
 FAutoConsoleCommandWithWorld ListOpenActorChannelsCommand(
 	TEXT("net.ListActorChannels"),
-	TEXT( "Lists open actor channels" ),
+	TEXT("Lists the open actor channels and a per-class count for each connection: every client connection on a server, the server connection on a client. Generic replication only; Iris does not use actor channels."),
 	FConsoleCommandWithWorldDelegate::CreateStatic(ListOpenActorChannels)
 	);
 

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Graph/MovieGraphDefaultRenderer.h"
 
 #include "DumpGPU.h"
+#include "DynamicRHI.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphPipeline.h"
@@ -12,12 +14,15 @@
 #include "Graph/Nodes/MovieGraphGlobalGameOverrides.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/Nodes/MovieGraphRenderPassNode.h"
+#include "HAL/PlatformMemory.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineSurfaceReader.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "RenderCaptureInterface.h"
 #include "RenderingThread.h"
+#include "RHIStats.h"
 #include "UObject/Package.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 // For flushing async systems
 #include "AssetCompilingManager.h"
@@ -31,6 +36,36 @@
 #include "ShaderCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDefaultRenderer)
+
+namespace UE::MovieGraph::Private
+{
+	/**
+	 * Samples current system and GPU (VRAM) memory usage and folds it into the frame's running peak. Called once per
+	 * render tick so the peak reflects memory while that tick's full set of render passes/layers is resident; the
+	 * frame's final peak is therefore the maximum observed across all of its passes/layers.
+	 */
+	static void UpdateFrameMemoryPeak(FRenderTimeStatistics& InOutStats)
+	{
+		const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
+		if (MemoryStats.UsedPhysical > InOutStats.PeakUsedSystemMemoryBytes)
+		{
+			InOutStats.PeakUsedSystemMemoryBytes = MemoryStats.UsedPhysical;
+			InOutStats.PeakUsedSystemMemoryPercent = (MemoryStats.TotalPhysical > 0)
+				? static_cast<float>(100.0 * static_cast<double>(MemoryStats.UsedPhysical) / static_cast<double>(MemoryStats.TotalPhysical))
+				: 0.f;
+		}
+
+		FRHIMemoryStats GPUMemoryStats;
+		RHIGetMemoryStats(GPUMemoryStats);
+		if (GPUMemoryStats.IsValid() && (GPUMemoryStats.UsedLocal > InOutStats.PeakUsedVideoMemoryBytes))
+		{
+			InOutStats.PeakUsedVideoMemoryBytes = GPUMemoryStats.UsedLocal;
+			InOutStats.PeakUsedVideoMemoryPercent = (GPUMemoryStats.BudgetLocal > 0)
+				? static_cast<float>(100.0 * static_cast<double>(GPUMemoryStats.UsedLocal) / static_cast<double>(GPUMemoryStats.BudgetLocal))
+				: 0.f;
+		}
+	}
+}
 
 void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot)
 {
@@ -272,7 +307,19 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 {
 	// Flush built-in systems before we render anything. This maximizes the likelihood that the data is prepared for when
 	// the render thread uses it.
+	TWeakObjectPtr<UMovieGraphDefaultRenderer> WeakThis(this);
 	FlushAsyncEngineSystems(InTimeStepData.EvaluatedConfig);
+	GetOwningGraph()->NotifyMoviePipelineEngineSystemsFlushed();
+
+	// The pipeline may have been synchronously shut down while flushing, in which case the current shot and its render
+	// passes have already been torn down (and the current shot index advanced past it), so there is nothing left to render.
+	// If the shutdown came from PIE ending, the pipeline and this renderer may have been garbage collected along with the
+	// PIE world, so check the weak pointer before touching any members (including InTimeStepData, which the pipeline owns).
+	if (!WeakThis.IsValid() || GetOwningGraph()->GetPipelineState() != EMovieRenderPipelineState::ProducingFrames)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Log, "[%lld] Pipeline was shut down while flushing engine systems, skipping render for this frame.", GFrameCounter);
+		return;
+	}
 
 	// Empty the camera overscan cache at the start of each frame
 	if (InTimeStepData.bIsFirstTemporalSampleForFrame)
@@ -431,8 +478,25 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 
 	for (const TObjectPtr<UMovieGraphRenderPassNode>& RenderPass : RenderPassesInUse)
 	{
+		// A pass can request a shutdown while resolving its camera. The frame is then left incomplete in the output
+		// merger, so none of it is written; the remaining passes would only cost GPU time.
+		if (GetOwningGraph()->IsShutdownRequested())
+		{
+			break;
+		}
+
 		// Pass in a copy of the traversal context so the renderer can decide what to do with it.
 		RenderPass->Render(CurrentTraversalContext, InTimeStepData);
+	}
+
+	// Track peak system/VRAM usage for this output frame. Only sample during actual rendering (not warm-up/motion blur),
+	// matching the condition under which the frame's statistics entry is allocated above.
+	if (CurrentCameraCut.State == EMovieRenderShotState::Rendering)
+	{
+		if (UE::MovieGraph::FRenderTimeStatistics* TimeStats = GetRenderTimeStatistics(CurrentTraversalContext.Time.OutputFrameNumber))
+		{
+			UE::MovieGraph::Private::UpdateFrameMemoryPeak(*TimeStats);
+		}
 	}
 
 	if (NumSceneViewsRendered > 1)
@@ -463,12 +527,27 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 		return;
 	}
 
+	// The blocking flushes below can tick Slate (ie: slow task dialogs) or pump game thread tasks while they wait, which
+	// can run a synchronous Shutdown() (executor cancel, PIE ending, etc.) that tears down the current shot and possibly
+	// the world. Stop flushing as soon as that happens, as there is no longer a shot to flush for. PIE ending also
+	// garbage collects the PIE world the pipeline (and this renderer) is outered to, hence the weak pointer.
+	TWeakObjectPtr<const UMovieGraphDefaultRenderer> WeakThis(this);
+	auto IsStillProducingFrames = [WeakThis]()
+	{
+		return WeakThis.IsValid() && WeakThis->GetOwningGraph()->GetPipelineState() == EMovieRenderPipelineState::ProducingFrames;
+	};
+
 	// Block until level streaming is completed, we do this at the end of the frame
 	// so that level streaming requests made by Sequencer level visibility tracks are
 	// accounted for.
 	if (GameOverrides->bFlushLevelStreaming && GetOwningGraph()->GetWorld())
 	{
 		GetOwningGraph()->GetWorld()->BlockTillLevelStreamingCompleted();
+	}
+
+	if (!IsStillProducingFrames())
+	{
+		return;
 	}
 
 	// Flush all assets still being compiled asynchronously.
@@ -478,11 +557,21 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 		FAssetCompilingManager::Get().FinishAllCompilation();
 	}
 
+	if (!IsStillProducingFrames())
+	{
+		return;
+	}
+
 	// Ensure we have complete shader maps for all materials used by primitives in the world.
 	// This way we will never render with the default material.
 	if (GameOverrides->bFlushShaderCompiler)
 	{
 		UMaterialInterface::SubmitRemainingJobsForWorld(GetOwningGraph()->GetWorld());
+	}
+
+	if (!IsStillProducingFrames())
+	{
+		return;
 	}
 
 	// Flush virtual texture tile calculations.
@@ -509,6 +598,11 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 		StreamingManagers.BlockTillAllRequestsFinished();
 	}
 
+	if (!IsStillProducingFrames())
+	{
+		return;
+	}
+
 	// If there are async tasks to build more grass, wait for them to finish so there aren't missing patches
 	// of grass. If you have way too dense grass this option can cause you to OOM.
 	if (GameOverrides->bFlushGrassStreaming)
@@ -523,7 +617,7 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 			TArray<FVector> CameraLocations;
 			GetCameraLocationsForFrame(CameraLocations, CurrentShot, CameraSettingNode->bRenderAllCameras);
 
-			LandscapeSubsystem->RegenerateGrass(bFlushGrass, bInForceSync, MakeArrayView(CameraLocations));
+			LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = bFlushGrass, .bForceSync = bInForceSync, .OptionalCameraLocations = MoveTemp(CameraLocations) });
 		}
 	}
 }
@@ -601,6 +695,18 @@ UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCame
 	// If we're not rendering all cameras, InCameraIndex is -1.
 	const bool bRenderAllCameras = InCameraIndex >= 0;
 	TArray<UE::MovieGraph::FMinimalCameraInfo> MinimalCameraInfos = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()], bRenderAllCameras);
+	if (GetOwningGraph()->IsShutdownRequested())
+	{
+		return CameraInfo;
+	}
+
+	// Warm-up output is discarded, and a spawnable camera's spawn section can begin after the warm-up range, so a data
+	// source may have no camera yet without that being an error.
+	if (MinimalCameraInfos.IsEmpty() && CurrentShot->ShotInfo.State == EMovieRenderShotState::WarmingUp)
+	{
+		return CameraInfo;
+	}
+
 	if (!ensureAlways(MinimalCameraInfos.IsValidIndex(LocalArrayIndex)))
 	{
 		return CameraInfo;
@@ -615,6 +721,7 @@ UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCame
 
 	CameraInfo.ViewInfo = MinimalCameraInfos[LocalArrayIndex].ViewInfo;
 	CameraInfo.ViewActor = MinimalCameraInfos[LocalArrayIndex].ViewActor.Get();
+	CameraInfo.bUseCameraManagerPostProcess = MinimalCameraInfos[LocalArrayIndex].bUseCameraManagerPostProcess;
 
 	return CameraInfo;
 }

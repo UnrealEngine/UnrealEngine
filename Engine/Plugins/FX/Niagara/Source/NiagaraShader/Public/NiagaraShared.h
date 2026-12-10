@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	NiagaraShared.h: Shared Niagara definitions.
@@ -311,7 +312,12 @@ public:
 	LAYOUT_FIELD_WITH_WRITER(TMemoryImagePtr<FNiagaraDataInterfaceParametersCS>, Parameters, WriteFrozenParameters);
 };
 
-/** Contains all the information needed to uniquely identify a FNiagaraShaderMapID. */
+/** The version of how a cook matches GPU script shader maps to shader platforms (FNiagaraShaderMapCompiler::GetShaderMap). Part of
+ *  the GPU script DDC key and of FNiagaraShader's class schema, so a change re-keys the DDC entries and recooks Niagara packages */
+NIAGARASHADER_API const FGuid& GetNiagaraGpuScriptPlatformMatchVersion();
+
+/** Contains all the information needed to uniquely identify a FNiagaraShaderMapID on one shader platform. It holds the feature level
+ *  but not the shader platform: two shader platforms of one feature level have equal ids, so lookups also match the platform. */
 class FNiagaraShaderMapId
 {
 	DECLARE_TYPE_LAYOUT(FNiagaraShaderMapId, NonVirtual);
@@ -388,7 +394,7 @@ public:
 
 #if WITH_EDITOR
 	/** Appends string representations of this Id to a key string. */
-	NIAGARASHADER_API void AppendKeyString(FString& KeyString) const;
+	NIAGARASHADER_API void AppendKeyString(EShaderPlatform Platform, FString& KeyString) const;
 #endif
 
 	/** Returns true if the requested shader type is a dependency of this shader map Id. */
@@ -589,10 +595,6 @@ public:
 	/** Finds a shader map currently being compiled that was enqueued for the given script. */
 	static const FNiagaraShaderMap* GetShaderMapBeingCompiled(const FNiagaraShaderScript* Script);
 #endif // WITH_EDITOR
-
-	/** Serializes the shader map. */
-	UE_DEPRECATED(5.5, "Use overload taking a FShaderSerializeContext")
-	NIAGARASHADER_API bool Serialize(FArchive& Ar, bool bInlineShaderResources = true, bool bLoadingCooked = false);
 
 	NIAGARASHADER_API bool Serialize(FShaderSerializeContext& Ctx);
 

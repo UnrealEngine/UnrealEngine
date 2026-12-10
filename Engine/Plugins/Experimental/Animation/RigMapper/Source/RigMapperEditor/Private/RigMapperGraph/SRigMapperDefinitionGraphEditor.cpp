@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SRigMapperDefinitionGraphEditor.h"
 
@@ -59,6 +60,7 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 	check(GraphObj);
 	GraphObj->AddToRoot();
 	GraphObj->OnFocusNodeRequested.BindSP(this, &SRigMapperDefinitionGraphEditor::SetFocusOnNode);
+	GraphObj->OnGraphStructureUpdated.AddSP(this, &SRigMapperDefinitionGraphEditor::HandleGraphStructureUpdated);
 	BindCommands();
 
 	ChildSlot
@@ -87,10 +89,31 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 void SRigMapperDefinitionGraphEditor::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	if (GraphObj->NeedsRefreshLayout())
-	{		
-		GraphObj->LayoutNodes();
+	{
+		// New node widgets are only created a frame after the graph changes (Slate timer in paint), so a
+		// layout requested by RebuildGraph would otherwise run against default node sizes and overlap
+		// long titles. Wait until every node has a widget whose measured size LayoutNodes can pull, with
+		// a retry cap so a stuck panel cannot starve the layout forever.
+		bool bAllNodesMeasured = true;
+		if (SGraphPanel* GraphPanel = GraphEditor ? GraphEditor->GetGraphPanel() : nullptr)
+		{
+			for (const UEdGraphNode* Node : GraphObj->Nodes)
+			{
+				if (!GraphPanel->GetNodeWidgetFromGuid(Node->NodeGuid).IsValid())
+				{
+					bAllNodesMeasured = false;
+					break;
+				}
+			}
+		}
 
-		GraphObj->RequestRefreshLayout(false);
+		constexpr int32 MaxLayoutRetries = 10;
+		if (bAllNodesMeasured || ++LayoutRetryCount >= MaxLayoutRetries)
+		{
+			LayoutRetryCount = 0;
+			GraphObj->LayoutNodes();
+			GraphObj->RequestRefreshLayout(false);
+		}
 
 		//const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
 
@@ -107,6 +130,57 @@ void SRigMapperDefinitionGraphEditor::Tick(const FGeometry& AllottedGeometry, co
 
 		//ZoomToFitNodes(SelectedNodes);
 	}
+
+	// Linking pins in the panel raises no structure update, and a new node's widget only appears a frame after
+	// the update, so the focus is refreshed here too, once the nodes, links or widgets have changed.
+	if (bFocusMode)
+	{
+		const uint32 Signature = ComputeFocusGraphSignature();
+		if (Signature != FocusGraphSignature)
+		{
+			HandleGraphStructureUpdated();
+			// Taken after the update, which changes the opacities the signature includes.
+			FocusGraphSignature = ComputeFocusGraphSignature();
+		}
+	}
+}
+
+uint32 SRigMapperDefinitionGraphEditor::ComputeFocusGraphSignature() const
+{
+	// Pointers and opacities only, with no widget lookups or allocation, so it is cheap enough to compute every frame.
+	// A refresh can recreate node widgets, at default opacity, without changing their count or even their addresses.
+	uint32 Signature = 0;
+	if (SGraphPanel* Panel = GraphEditor.IsValid() ? GraphEditor->GetGraphPanel() : nullptr)
+	{
+		// Every node widget, not only the visible ones, which change whenever the graph is panned.
+		FChildren* Children = Panel->GetManagedChildren();
+		for (int32 ChildIndex = 0; ChildIndex < Children->Num(); ++ChildIndex)
+		{
+			const SWidget& Child = Children->GetChildAt(ChildIndex).Get();
+			Signature = HashCombineFast(Signature, PointerHash(&Child));
+			Signature = HashCombineFast(Signature, GetTypeHash(Child.GetRenderOpacity()));
+		}
+	}
+	for (const UEdGraphNode* Node : GraphObj->Nodes)
+	{
+		Signature = HashCombineFast(Signature, PointerHash(Node));
+		if (!Node)
+		{
+			continue;
+		}
+		for (const UEdGraphPin* Pin : Node->Pins)
+		{
+			if (!Pin)
+			{
+				continue;
+			}
+			for (const UEdGraphPin* Linked : Pin->LinkedTo)
+			{
+				Signature = HashCombineFast(Signature, PointerHash(Linked));
+			}
+		}
+	}
+	return Signature;
 }
 
 void SRigMapperDefinitionGraphEditor::SelectNodes(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs)
@@ -141,6 +215,63 @@ void SRigMapperDefinitionGraphEditor::RefreshGraphNode(URigMapperDefinitionEdito
 		InNode->Modify();
 		GraphEditor->RefreshNode(*InNode);
 	}
+}
+
+TSet<UObject*> SRigMapperDefinitionGraphEditor::GetSelectedNodes() const
+{
+	if (!GraphEditor.IsValid())
+	{
+		return TSet<UObject*>();
+	}
+
+	// FGraphPanelSelectionSet is already a TSet<UObject*>; returned by value because the caller usually
+	// filters it, and because handing out a reference into the graph editor's live selection invites use
+	// after the panel rebuilds it.
+	return GraphEditor->GetSelectedNodes();
+}
+
+void SRigMapperDefinitionGraphEditor::FocusNode(URigMapperDefinitionEditorGraphNode* InNode)
+{
+	SetFocusOnNode(InNode);
+}
+
+void SRigMapperDefinitionGraphEditor::ClearFocus()
+{
+	ClearFocusMode();
+}
+
+TArray<FString> SRigMapperDefinitionGraphEditor::GetFocusedNodeNames() const
+{
+	TArray<FString> Names;
+	if (!bFocusMode || !GraphObj || !GraphObj->Nodes.Contains(FocusRoot) || !IsValid(FocusRoot))
+	{
+		return Names;
+	}
+	// Followed now rather than read from FocusedNodes, which a link edit leaves stale until the next tick.
+	const TArray<URigMapperDefinitionEditorGraphNode*> Chain = CollectFocusChain(FocusRoot);
+	Names.Reserve(Chain.Num());
+	for (const URigMapperDefinitionEditorGraphNode* Node : Chain)
+	{
+		// Membership compares addresses only and must come first: a node the graph still holds is alive, and
+		// only then is it safe to dereference.
+		if (GraphObj && GraphObj->Nodes.Contains(Node) && IsValid(Node))
+		{
+			// Case-sensitive, unlike AddUnique: a feature and an output may have names differing only by case.
+			const bool bListed = Names.ContainsByPredicate([Node](const FString& InName)
+			{
+				return InName.Equals(Node->NodeName, ESearchCase::CaseSensitive);
+			});
+			if (!bListed)
+			{
+				Names.Add(Node->NodeName);
+			}
+		}
+	}
+	Names.Sort([](const FString& InA, const FString& InB)
+	{
+		return InA.Compare(InB, ESearchCase::CaseSensitive) < 0;
+	});
+	return Names;
 }
 
 void SRigMapperDefinitionGraphEditor::CaptureKeyboard()
@@ -305,7 +436,6 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 		return;
 	}
 
-	const UEdGraphSchema* Schema = CurrentGraph->GetSchema();	
 	const FGraphPanelSelectionSet& Selection = GraphEditor->GetSelectedNodes();
 	TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(FGenericCommands::Get().Delete->GetDescription());
 
@@ -320,22 +450,11 @@ void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()
 		}
 	}
 
-	CurrentGraph->Modify();
-	for (UEdGraphNode* Node : NodesToDelete)
-	{
-		if (Schema)
-		{
-			Schema->SafeDeleteNodeFromGraph(CurrentGraph, Node);
-		}
-		Node->Modify();
-		Node->DestroyNode();
-	}
-	GraphEditor->ClearSelectionSet();
-
 	if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(CurrentGraph))
 	{
-		RigMapperGraph->OnGraphStructureUpdated.Broadcast();   // Refresh the structure view.
+		RigMapperGraph->RemoveNodes(NodesToDelete);
 	}
+	GraphEditor->ClearSelectionSet();
 }
 
 bool SRigMapperDefinitionGraphEditor::CanDeleteNodes()
@@ -346,17 +465,14 @@ bool SRigMapperDefinitionGraphEditor::CanDeleteNodes()
 void SRigMapperDefinitionGraphEditor::SetFocusOnNode(URigMapperDefinitionEditorGraphNode* InNode)
 {
 	bFocusMode = true;
-	FocusedNodes.Reset();
+	FocusRoot = InNode;
 	GraphEditor->ClearSelectionSet();
 
 	// Collect selected node and nodes connected to it
-	FocusedNodes.Add(InNode);
-	TArray<URigMapperDefinitionEditorGraphNode*> LinkedNodes = { InNode }; // starting node
-	GetAllLinkedNodes(InNode, LinkedNodes, true);   // downstream
-	GetAllLinkedNodes(InNode, LinkedNodes, false);  // upstream
+	const TArray<URigMapperDefinitionEditorGraphNode*> LinkedNodes = CollectFocusChain(InNode);
+	FocusedNodes = TSet<URigMapperDefinitionEditorGraphNode*>(LinkedNodes);
 	for (URigMapperDefinitionEditorGraphNode* LinkedNode : LinkedNodes)
 	{
-		FocusedNodes.Add(LinkedNode);
 		GraphEditor->SetNodeSelection(LinkedNode, true);
 	}
 
@@ -388,6 +504,7 @@ void SRigMapperDefinitionGraphEditor::ClearFocusMode()
 	if (!bFocusMode) return;
 
 	bFocusMode = false;
+	FocusRoot = nullptr;
 	FocusedNodes.Reset();
 
 	// Restore all nodes to full opacity
@@ -400,6 +517,64 @@ void SRigMapperDefinitionGraphEditor::ClearFocusMode()
 			Widget->SetRenderOpacity(1.0f);
 		}
 	}
+}
+
+void SRigMapperDefinitionGraphEditor::HandleGraphStructureUpdated()
+{
+	if (!bFocusMode || !GraphObj)
+	{
+		return;
+	}
+	// A rebuild recreates every node and an undo or deletion can remove the focused one, leaving no chain to
+	// follow, so the focus ends. Membership compares addresses only and comes before any dereference.
+	if (!GraphObj->Nodes.Contains(FocusRoot) || !IsValid(FocusRoot))
+	{
+		ClearFocusMode();
+		return;
+	}
+	// Links may have changed: follow them again from the focused node, without moving the view or selection.
+	// Opacity is applied even to an unchanged chain, so nodes added outside it are dimmed as well.
+	FocusedNodes = TSet<URigMapperDefinitionEditorGraphNode*>(CollectFocusChain(FocusRoot));
+	ApplyFocusOpacity();
+}
+
+TArray<URigMapperDefinitionEditorGraphNode*> SRigMapperDefinitionGraphEditor::CollectFocusChain(URigMapperDefinitionEditorGraphNode* InRoot)
+{
+	// As GetAllLinkedNodes follows them, downstream through input pins then upstream through output pins, sharing
+	// one visited set; iterative with a set, as it runs on every change to a focused graph.
+	TArray<URigMapperDefinitionEditorGraphNode*> LinkedNodes = { InRoot };
+	TSet<URigMapperDefinitionEditorGraphNode*> Visited = { InRoot };
+	for (const bool bDescend : { true, false })
+	{
+		TArray<URigMapperDefinitionEditorGraphNode*> Pending = { InRoot };
+		while (!Pending.IsEmpty())
+		{
+			const URigMapperDefinitionEditorGraphNode* Node = Pending.Pop(EAllowShrinking::No);
+			const TArray<UEdGraphPin*> Pins = bDescend ? Node->GetInputPins() : TArray<UEdGraphPin*>({ Node->GetOutputPin() });
+			for (const UEdGraphPin* Pin : Pins)
+			{
+				if (!Pin)
+				{
+					continue;
+				}
+				for (const UEdGraphPin* Linked : Pin->LinkedTo)
+				{
+					URigMapperDefinitionEditorGraphNode* LinkedNode = Linked ? Cast<URigMapperDefinitionEditorGraphNode>(Linked->GetOwningNode()) : nullptr;
+					bool bAlreadyVisited = false;
+					if (LinkedNode)
+					{
+						Visited.Add(LinkedNode, &bAlreadyVisited);
+					}
+					if (LinkedNode && !bAlreadyVisited)
+					{
+						LinkedNodes.Add(LinkedNode);
+						Pending.Add(LinkedNode);
+					}
+				}
+			}
+		}
+	}
+	return LinkedNodes;
 }
 
 void SRigMapperDefinitionGraphEditor::ApplyFocusOpacity()

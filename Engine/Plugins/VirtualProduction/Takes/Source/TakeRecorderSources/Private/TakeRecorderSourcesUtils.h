@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,29 +65,18 @@ namespace TakeRecorderSourcesUtils
 		return nullptr;
 	}
 
-	/** 
+	/**
 	* Is the specified actor part of the current recording? This allows us to do some discovery for attachments and hierarchies.
 	*
+	* @param  InSource	Source whose owning UTakeRecorderSources to ask
 	* @param  Actor	Actor to check
 	* @return True if the specified actor is being recorded by another source.
 	*/
 	static bool IsActorBeingRecorded(const UTakeRecorderSource* InSource, AActor* Actor)
 	{
 		// If you're tripping this it means you constructed a UTakeRecorderActorSource without using a UTakeRecorderSources to create the instance.
-		// cbb: This implementation (and the associated interface) can probably be moved up to UTakeRecorderSources and not on this level.
 		UTakeRecorderSources* OwningSources = CastChecked<UTakeRecorderSources>(InSource->GetOuter());
-		for (UTakeRecorderSource* Source : OwningSources->GetSources())
-		{
-			if (UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source))
-			{
-				if (ActorSource->bEnabled && ActorSource->Target.Get() == Actor)
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
+		return OwningSources->IsActorBeingRecorded(Actor);
 	}
 
 	static bool IsActorRecordable(const AActor* Actor)

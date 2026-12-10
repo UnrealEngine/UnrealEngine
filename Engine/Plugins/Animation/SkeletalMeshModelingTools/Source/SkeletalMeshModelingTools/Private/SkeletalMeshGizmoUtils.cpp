@@ -1,13 +1,17 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SkeletalMeshGizmoUtils.h"
 
 #include "ContextObjectStore.h"
+#include "Editor.h"
+#include "EditorInteractiveGizmoSubsystem.h"
 #include "InteractiveToolsContext.h"
 #include "BaseGizmos/GizmoElementHitTargets.h"
 #include "SkeletalMesh/SkeletonTransformProxy.h"
 
 #include "EditorGizmos/TransformGizmo.h"
+#include "EditorGizmos/EditorTRSGizmo.h"
 #include "Editor/Experimental/EditorInteractiveToolsFramework/Public/EditorInteractiveGizmoManager.h"
 #include "EditorGizmos/EditorTransformGizmoBuilder.h"
 
@@ -103,7 +107,19 @@ void USkeletalMeshGizmoContextObject::RegisterGizmosWithManager(UInteractiveTool
 	UEditorInteractiveGizmoManager* GizmoManager = Cast<UEditorInteractiveGizmoManager>(InToolManager->GetPairedGizmoManager());
 	if (ensure(GizmoManager))
 	{
-		UEditorTransformGizmoBuilder* GizmoBuilder = NewObject<UEditorTransformGizmoBuilder>(this);
+		TSubclassOf<UEditorTransformGizmoBuilder> GizmoBuilderClass = UEditorTransformGizmoBuilder::StaticClass();
+		if (UEditorInteractiveGizmoSubsystem* GizmoSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorInteractiveGizmoSubsystem>() : nullptr)
+		{
+			if (const UInteractiveGizmoBuilder* EditorTransformGizmoBuilder = GizmoSubsystem->GetTransformGizmoBuilder())
+			{
+				if (EditorTransformGizmoBuilder->IsA<UEditorTransformGizmoBuilder>())
+				{
+					GizmoBuilderClass = EditorTransformGizmoBuilder->GetClass();
+				}
+			}
+		}
+
+		UEditorTransformGizmoBuilder* GizmoBuilder = NewObject<UEditorTransformGizmoBuilder>(this, GizmoBuilderClass);
 		GizmoBuilder->CustomizationFunction = [] { return GetGizmoCustomization(); };
 		GizmoManager->RegisterGizmoType(TransformBuilderIdentifier(), GizmoBuilder);
 	}
@@ -133,6 +149,12 @@ USkeletalMeshGizmoWrapperBase* USkeletalMeshGizmoContextObject::GetNewWrapper(UI
 	UTransformGizmo* Gizmo = UE::SkeletalMeshGizmoUtils::CreateTransformGizmo(InToolManager, Outer);
 	if (!Gizmo)
 	{
+		return nullptr;
+	}
+
+	if (Gizmo->IsA<UEditorTRSGizmo>() == false)
+	{
+		InToolManager->GetPairedGizmoManager()->DestroyGizmo(Gizmo);
 		return nullptr;
 	}
 	

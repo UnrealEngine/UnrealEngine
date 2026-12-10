@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using AutomationTool;
 using System;
@@ -7,6 +8,7 @@ using System.Linq;
 using System.IO;
 using System.Text.RegularExpressions;
 using EpicGames.Core;
+using OpenTelemetry.Trace;
 using UnrealBuildTool;
 
 namespace Turnkey.Commands
@@ -198,8 +200,10 @@ namespace Turnkey.Commands
 			// chop off the first - character in all the commands (see Automation.ParseParam)
 			BCRCommand.Arguments = Arguments.Select(x => x.Substring(1)).ToList();
 
+			// This is effectively a null tracer, traces will be a no-op.
+			Tracer Tracer = TracerProvider.Default.GetTracer("Turnkey");
 			// use the BCR's exitcode as Turnkey's exitcode
-			TurnkeyUtils.ExitCode = Automation.ExecuteAsync(new List<UnrealBuildBase.CommandInfo>() { BCRCommand }, ScriptManager.Commands).Result;
+			TurnkeyUtils.ExitCode = Automation.ExecuteAsync(new List<UnrealBuildBase.CommandInfo>() { BCRCommand }, ScriptManager.Commands, Tracer).Result;
 		}
 
 		string GetIniSetting(string Spec, DirectoryReference ProjectDir, UnrealTargetPlatform Platform)

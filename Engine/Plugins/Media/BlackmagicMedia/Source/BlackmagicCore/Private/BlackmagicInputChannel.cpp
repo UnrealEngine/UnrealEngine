@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BlackmagicInputChannel.h"
 
@@ -96,12 +97,12 @@ namespace BlackmagicDesign
 
 		ULONG FInputChannelNotificationCallback::Release()
 		{
-			--RefCount;
-			if (RefCount == 0)
+			const ULONG NewRefCount = --RefCount;
+			if (NewRefCount == 0)
 			{
 				delete this;
 			}
-			return RefCount;
+			return NewRefCount;
 		}
 
 		HRESULT FInputChannelNotificationCallback::VideoInputFormatChanged(BMDVideoInputFormatChangedEvents InNotificationEvents, IDeckLinkDisplayMode* InNewDisplayMode, BMDDetectedVideoInputFormatFlags InDetectedSignalFlags)
@@ -128,40 +129,40 @@ namespace BlackmagicDesign
 
 			if ((InNotificationEvents & bmdVideoInputColorspaceChanged) != 0)
 			{
-				//Verify what is the 'new' color space. This gets called even if it's what was requested since 11.6
-				//Since we only support YUV input, if it's not in the signal, trigger a format changed
-				if ((InDetectedSignalFlags & bmdDetectedVideoInputYCbCr422) == 0)
+				// The SDK reports colorspace even when it matches the requested input format.
+				const BMDDetectedVideoInputFormatFlags ExpectedColorSpace = Helpers::IsRGB(InputChannel->ChannelOptions.PixelFormat)
+					? bmdDetectedVideoInputRGB444 : bmdDetectedVideoInputYCbCr422;
+				if ((InDetectedSignalFlags & ExpectedColorSpace) == 0)
 				{
 					bProcessFormatChanged = true;
 
-					//Color space did change to something not supported / expected
-					if (bHasProcessedVideoInput)
+					// The pixel format isn't renegotiated on reinitialize, so the device keeps flagging frames as having no input source.
+					// Warn even before the first valid frame, otherwise a mismatched source just pauses silently.
+					if (!bHasWarnedColorSpaceMismatch)
 					{
-						UE_LOGF(LogBlackmagicCore, Display,"The color space have changed on the device '%d'. Only YUV is supported.", InputChannel->ChannelInfo.DeviceIndex);
+						bHasWarnedColorSpaceMismatch = true;
 
-						if (InDetectedSignalFlags == bmdDetectedVideoInputYCbCr422)
-						{
-							UE_LOGF(LogBlackmagicCore, Display,"VideoInputYCbCr422");
-						}
-						if (InDetectedSignalFlags == bmdDetectedVideoInputRGB444)
-						{
-							UE_LOGF(LogBlackmagicCore, Display,"VideoInputRGB444");
-						}
+						const bool bSignalIsRGB = (InDetectedSignalFlags & bmdDetectedVideoInputRGB444) != 0;
+						UE_LOGF(LogBlackmagicCore, Warning,"The input signal on device '%d' is %s, which doesn't match the requested pixel format. No video will be received until the media source Color Format is set to %s."
+							, InputChannel->ChannelInfo.DeviceIndex
+							, bSignalIsRGB ? "RGB 4:4:4" : "YCbCr 4:2:2"
+							, bSignalIsRGB ? "10bit RGB" : "8bit YUV or 10bit YUV");
 					}
+				}
+				else
+				{
+					bHasWarnedColorSpaceMismatch = false;
 				}
 			}
 			
-			// Always derive the field dominance from the new display mode, regardless of which notification flags
-			// were set. The Blackmagic driver can report a display mode change without also flagging a field
-			// dominance change (e.g. switching from 1080p30 to 1080i60).
 			EFieldDominance NewFieldDominance = EFieldDominance::Progressive;
-			if (!Helpers::BMDFieldDominanceToEFieldDominance(InNewDisplayMode->GetFieldDominance(), NewFieldDominance))
-			{
-				return RS_VideoInputFormatChanged_BMDFieldDominanceToEFieldDominance;
-			}
-
 			if ((InNotificationEvents & bmdVideoInputFieldDominanceChanged) != 0)
 			{
+				if (!Helpers::BMDFieldDominanceToEFieldDominance(InNewDisplayMode->GetFieldDominance(), NewFieldDominance))
+				{
+					return RS_VideoInputFormatChanged_BMDFieldDominanceToEFieldDominance;
+				}
+
 				//For PSF inputs, the user will select progressive so if the detected signal is PSF, ensure the selection was progressive
 				if (NewFieldDominance != InputChannel->ChannelOptions.FormatInfo.FieldDominance
 					&& (NewFieldDominance == EFieldDominance::ProgressiveSegmentedFrame && InputChannel->ChannelOptions.FormatInfo.FieldDominance != EFieldDominance::Progressive))
@@ -637,8 +638,11 @@ namespace BlackmagicDesign
 				return false;
 			}
 
-			// Always start with 8bits YUV, maybe in the future we will have to support RGB (the SDI stream is an RGB444 and not a YCbCr422)
-			PixelFormat = ENUM(BMDPixelFormat)::bmdFormat8BitYUV;
+			if (!Helpers::EPixelFormatToBMDPixelFormat(ChannelOptions.PixelFormat, PixelFormat))
+			{
+				UE_LOGF(LogBlackmagicCore, Error,"Could not find the pixel format '%d'.", (int32_t)ChannelOptions.PixelFormat);
+				return false;
+			}
 			DisplayMode = static_cast<BMDDisplayMode>(InChannelOptions.FormatInfo.DisplayMode);
 
 			if (!VerifyFormatSupport())

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Core includes.
 #include "Misc/Paths.h"
@@ -21,6 +22,7 @@
 #include "Misc/PathViewsPrivate.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/PathViews.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "String/Find.h"
 #include "String/ParseTokens.h"
 #include "UObject/NameTypes.h"
@@ -39,7 +41,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPaths, Log, All);
 
 struct FPaths::FStaticData
 {
-	FCriticalSection GameProjectFilePathLock;
+	FTransactionallySafeCriticalSection GameProjectFilePathLock;
 	FString          GameProjectFilePath;
 
 	FString         UserDirArg;
@@ -56,6 +58,7 @@ struct FPaths::FStaticData
 	TArray<FString> RestrictedFolderNames;
 	TArray<FString> RestrictedSlashedFolderNames;
 	FString         RelativePathToRoot;
+	FString			SourceConfigDir;
 
 	bool bUserDirArgInitialized                    = false;
 	bool bGameSavedDirInitialized                  = false;
@@ -255,7 +258,14 @@ FString FPaths::EngineSavedDir()
 	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
 	if (!StaticData.bEngineSavedDirInitialized)
 	{
-		StaticData.EngineSavedDir = UE4Paths_Private::EngineSavedDir();
+		if (FParse::Param(FCommandLine::Get(), TEXT("ForceUseProjectForEngineSavedDir")))
+		{
+			StaticData.EngineSavedDir = FPaths::ProjectSavedDir();
+		}
+		else
+		{
+			StaticData.EngineSavedDir = UE4Paths_Private::EngineSavedDir();
+		}
 		StaticData.bEngineSavedDirInitialized = true;
 	}
 	return StaticData.EngineSavedDir;
@@ -448,6 +458,17 @@ FString FPaths::ProjectDir()
 	return FString(FPlatformMisc::ProjectDir());
 }
 
+void FPaths::OnProjectDirChanged(const FString& NewProjectDir)
+{
+	check(IsInGameThread());
+
+	// update SourceConfigDir cache on game thread
+	TLazySingleton<FStaticData>::Get().SourceConfigDir.Reset();
+	FPaths::SourceConfigDir();
+
+	// update any other caches here...
+}
+
 FString FPaths::ProjectUserDir()
 {
 	const FString& UserDirArg = CustomUserDirArgument();
@@ -532,7 +553,15 @@ FString FPaths::ProjectPersistentDownloadDir()
 
 FString FPaths::SourceConfigDir()
 {
-	return FPaths::ProjectDir() + TEXT("Config/");
+	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
+	if (StaticData.SourceConfigDir.IsEmpty())
+	{
+		check(IsInGameThread());
+
+		// make sure this is in normalized config path format
+		StaticData.SourceConfigDir = FConfigCacheIni::NormalizeConfigIniPath(FPaths::ProjectDir() + TEXT("Config/"));
+	}
+	return StaticData.SourceConfigDir;
 }
 
 FString FPaths::GeneratedConfigDir()
@@ -869,21 +898,21 @@ FString FPaths::FeaturePackDir()
 bool FPaths::IsProjectFilePathSet()
 {
 	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
-	FScopeLock Lock(&StaticData.GameProjectFilePathLock);
+	UE::TScopeLock Lock(StaticData.GameProjectFilePathLock);
 	return !StaticData.GameProjectFilePath.IsEmpty();
 }
 
 FString FPaths::GetProjectFilePath()
 {
 	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
-	FScopeLock Lock(&StaticData.GameProjectFilePathLock);
+	UE::TScopeLock Lock(StaticData.GameProjectFilePathLock);
 	return StaticData.GameProjectFilePath;
 }
 
 void FPaths::SetProjectFilePath( const FString& NewGameProjectFilePath )
 {
 	FStaticData& StaticData = TLazySingleton<FStaticData>::Get();
-	FScopeLock Lock(&StaticData.GameProjectFilePathLock);
+	UE::TScopeLock Lock(StaticData.GameProjectFilePathLock);
 	StaticData.GameProjectFilePath = NewGameProjectFilePath;
 	FPaths::NormalizeFilename(StaticData.GameProjectFilePath);
 }
@@ -1087,6 +1116,36 @@ FString FPaths::GetPathLeaf(FString&& InPath)
 	InPath.RemoveAt(0, StartPos, EAllowShrinking::No);
 
 	return MoveTemp(InPath);
+}
+
+FString FPaths::GetPathPrefix(const FString& InPath, int32 InclusiveComponentCount)
+{
+	if (InPath.IsEmpty() || InclusiveComponentCount < 1)
+	{
+		return FString();
+	}
+
+	const int32 PathLen = InPath.Len();
+	int32 StartPosition = UE4Paths_Private::IsSlashOrBackslash(InPath[0]) ? 1 : 0;
+
+	for (int32 ComponentIdx = 0; ComponentIdx < InclusiveComponentCount; ++ComponentIdx)
+	{
+		int32 SlashPos = INDEX_NONE;
+		for (int32 i = StartPosition; i < PathLen; ++i)
+		{
+			if (UE4Paths_Private::IsSlashOrBackslash(InPath[i]))
+			{
+				SlashPos = i;
+				break;
+			}
+		}
+		if (SlashPos == INDEX_NONE)
+		{
+			return InPath;
+		}
+		StartPosition = SlashPos + 1;
+	}
+	return InPath.Left(StartPosition - 1);
 }
 
 FString FPaths::ChangeExtension(const FString& InPath, const FString& InNewExtension)

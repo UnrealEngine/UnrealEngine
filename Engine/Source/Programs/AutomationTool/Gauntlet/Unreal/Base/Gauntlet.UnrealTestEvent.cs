@@ -1,9 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using EpicGames.Core;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Logging = Microsoft.Extensions.Logging;
 
 namespace Gauntlet
 {
@@ -67,13 +69,31 @@ namespace Gauntlet
 		public UnrealTestEvent(EventSeverity InSeverity, string InSummary, IEnumerable<string> InDetails, UnrealLog.CallstackMessage InCallstack = null)
 			: this(DateTime.UtcNow, InSeverity, InSummary, InDetails, InCallstack) { }
 
-		// Constructor that use structure logging standard inputs
+		// Constructor that uses structure logging standard inputs
 		public UnrealTestEvent(EventSeverity InSeverity, string InFormat, params object[] Args)
 			: this(InSeverity, string.Empty, Enumerable.Empty<string>())
 		{
 			Dictionary<string, object> Properties = new();
 			MessageTemplate.ParsePropertyValues(InFormat, Args, Properties);
 			Summary = MessageTemplate.Render(InFormat, Properties);
+		}
+
+		// Constructor that uses the MS LogLevel and structure logging standard inputs
+		public UnrealTestEvent(Logging.LogLevel InLevel, string InFormat, params object[] Args)
+			: this(EventSeverity.Info, InFormat, Args)
+		{
+			switch (InLevel)
+			{
+				case Logging.LogLevel.Error:
+					Severity = EventSeverity.Error;
+					break;
+				case Logging.LogLevel.Warning:
+					Severity= EventSeverity.Warning;
+					break;
+				case Logging.LogLevel.Critical:
+					Severity = EventSeverity.Fatal;
+					break;
+			}
 		}
 	}
 }

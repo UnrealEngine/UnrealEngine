@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "EnumColumnEditor.h"
 #include "ChooserColumnHeader.h"
@@ -149,6 +150,7 @@ TSharedRef<SWidget> CreateEnumColumnWidget(UChooserTable* Chooser, FChooserColum
 							EEnumColumnCellValueComparison& Comparison = EnumColumn->RowValues[Row].Comparison;
 							const int32 NextComparison = (static_cast<int32>(Comparison) + 1) % static_cast<int32>(EEnumColumnCellValueComparison::Modulus);
 							Comparison = static_cast<EEnumColumnCellValueComparison>(NextComparison);
+							Chooser->PostEditChange();
 						}
 						return FReply::Handled();
 					})
@@ -162,19 +164,12 @@ TSharedRef<SWidget> CreateEnumColumnWidget(UChooserTable* Chooser, FChooserColum
 					{
 						FScopedTransaction Transaction(LOCTEXT("Set Enum Value", "Set Enum Value"));
 						Chooser->Modify();
-						
+
 						if (EnumColumn->RowValues.IsValidIndex(Row))
 						{
-							EnumColumn->RowValues[Row].Value = static_cast<uint8>(Value);
-
-							if (EnumColumn->InputValue.IsValid())
-							{
-								if (const UEnum* Enum = EnumColumn->InputValue.Get<FChooserParameterEnumBase>().GetEnum())
-								{
-									EnumColumn->RowValues[Row].ValueName = Enum->GetNameByValue(Value);
-								}
-							}
+							EnumColumn->SetValue(static_cast<uint8>(Value), Row);
 						}
+						Chooser->PostEditChange();
 					})
 					.EnumValue_Lambda([EnumColumn, Row]()
 					{

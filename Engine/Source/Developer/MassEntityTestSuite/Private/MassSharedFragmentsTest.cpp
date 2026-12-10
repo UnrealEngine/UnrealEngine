@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AITestsCommon.h"
 #include "MassEntityManager.h"
@@ -1027,6 +1028,106 @@ struct FSharedFragmentValues_GetOrCreateConstWithStruct : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedFragmentValues_GetOrCreateConstWithStruct, "System.Mass.SharedFragments.GetOrCreate.ConstWithStruct");
+
+// Reproducer for UE-371947: shared fragments that contain an FInstancedStruct member must produce
+// distinct CRC hashes when their FInstancedStruct payload differs. If the hash collapses, the
+// SharedFragmentsContainer aliases the second fragment to the first via FindOrAdd(Hash, ...) and
+// distinct configs that differ only in their FInstancedStruct payload silently share storage.
+struct FSharedFragmentValues_GetOrCreateConstWithInstancedStruct : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FTestConstSharedFragment_Instanced FragmentA;
+		FragmentA.Instance.InitializeAs<FTestFragment_Int>(11);
+
+		FTestConstSharedFragment_Instanced FragmentB;
+		FragmentB.Instance.InitializeAs<FTestFragment_Int>(11);
+
+		FTestConstSharedFragment_Instanced FragmentC;
+		FragmentC.Instance.InitializeAs<FTestFragment_Int>(22);
+
+		// Sanity check: the CRC helper used internally by GetOrCreateConstSharedFragment must
+		// distinguish payloads that differ only in their FInstancedStruct member.
+		const uint32 HashA = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(FragmentA));
+		const uint32 HashC = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(FragmentC));
+		AITEST_NOT_EQUAL("CRC hash must differ when the FInstancedStruct payload differs", HashA, HashC);
+
+		const FConstSharedStruct SharedFragmentA = EntityManager->GetOrCreateConstSharedFragment(FragmentA);
+		const FConstSharedStruct SharedFragmentB = EntityManager->GetOrCreateConstSharedFragment(FragmentB);
+		const FConstSharedStruct SharedFragmentC = EntityManager->GetOrCreateConstSharedFragment(FragmentC);
+
+		AITEST_EQUAL("Fragments with identical FInstancedStruct payloads should share storage"
+			, SharedFragmentA, SharedFragmentB);
+		AITEST_NOT_EQUAL("Fragments with different FInstancedStruct payloads must NOT share storage"
+			, SharedFragmentA, SharedFragmentC);
+
+		// And the retrieved values must match what was put in (they get aliased on the bug).
+		const FTestConstSharedFragment_Instanced& StoredA = SharedFragmentA.Get<const FTestConstSharedFragment_Instanced>();
+		const FTestConstSharedFragment_Instanced& StoredC = SharedFragmentC.Get<const FTestConstSharedFragment_Instanced>();
+		AITEST_NOT_NULL("Stored fragment A should retain its FInstancedStruct payload"
+			, StoredA.Instance.GetPtr<const FTestFragment_Int>());
+		AITEST_NOT_NULL("Stored fragment C should retain its FInstancedStruct payload"
+			, StoredC.Instance.GetPtr<const FTestFragment_Int>());
+		AITEST_EQUAL("Stored fragment A should preserve the original int value"
+			, StoredA.Instance.Get<const FTestFragment_Int>().Value, 11);
+		AITEST_EQUAL("Stored fragment C should preserve the original int value"
+			, StoredC.Instance.Get<const FTestFragment_Int>().Value, 22);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedFragmentValues_GetOrCreateConstWithInstancedStruct, "System.Mass.SharedFragments.GetOrCreate.ConstWithInstancedStruct");
+
+// Licensee-reported reproducer: GetOrCreateSharedFragment on a (non-const) shared fragment whose
+// only UPROPERTY is a TInstancedStruct<> currently crashes with
+//   "Assertion failed: !CurrentSlotElementId.IsValid() || GetUnderlyingArchive().IsLoading()"
+//   in StructuredArchive.cpp ("Cannot change scope until having written a value to the current slot")
+// because GetStructInstanceCrc32 walks the TInstancedStruct payload through an FArchiveCrc32 and
+// some serializer along the way (in the FInstancedStruct path) opens a structured-archive slot it
+// never writes to. This test exercises that exact call path so we have coverage for the fix.
+struct FSharedFragmentValues_GetOrCreateWithTypedInstancedStruct : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		// Match the licensee's reproducer: empty payload, default-initialized via InitializeAs.
+		FTestSharedFragment_TypedInstanced TestFragment;
+		TestFragment.Struct.InitializeAs<FTestStruct_Empty>();
+
+		// 1. CRC computation must not crash and must succeed for the empty-payload case.
+		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(TestFragment));
+
+		// 2. GetOrCreateSharedFragment (non-const overload, with-instance form) must not crash.
+		const FSharedStruct SharedFragment = EntityManager->GetOrCreateSharedFragment(TestFragment);
+		AITEST_TRUE("GetOrCreateSharedFragment must return a valid FSharedStruct for a fragment with a TInstancedStruct<> member"
+			, SharedFragment.IsValid());
+
+		// 3. A second call with an identically-initialized fragment must alias to the same storage.
+		FTestSharedFragment_TypedInstanced TestFragment2;
+		TestFragment2.Struct.InitializeAs<FTestStruct_Empty>();
+		const uint32 Hash2 = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(TestFragment2));
+		AITEST_EQUAL("Identical TInstancedStruct payloads must produce the same CRC", Hash, Hash2);
+
+		const FSharedStruct SharedFragment2 = EntityManager->GetOrCreateSharedFragment(TestFragment2);
+		AITEST_EQUAL("Identical fragments must share storage", SharedFragment, SharedFragment2);
+
+		// 4. A fragment with an *uninitialized* TInstancedStruct must also work and must not alias
+		//    to the initialized one (different payload type => different hash).
+		FTestSharedFragment_TypedInstanced TestFragmentEmpty;
+		const uint32 HashEmpty = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(TestFragmentEmpty));
+		AITEST_NOT_EQUAL("Uninitialized TInstancedStruct must hash differently than an initialized one", Hash, HashEmpty);
+
+		const FSharedStruct SharedFragmentEmpty = EntityManager->GetOrCreateSharedFragment(TestFragmentEmpty);
+		AITEST_TRUE("GetOrCreateSharedFragment must succeed for an uninitialized TInstancedStruct member"
+			, SharedFragmentEmpty.IsValid());
+		AITEST_NOT_EQUAL("Fragments with different TInstancedStruct state must not share storage"
+			, SharedFragment, SharedFragmentEmpty);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedFragmentValues_GetOrCreateWithTypedInstancedStruct, "System.Mass.SharedFragments.GetOrCreate.WithTypedInstancedStruct");
 
 } // FMassEntityTest
 

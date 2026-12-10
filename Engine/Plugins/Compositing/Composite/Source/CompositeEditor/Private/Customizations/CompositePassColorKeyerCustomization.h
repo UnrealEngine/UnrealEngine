@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -64,6 +65,9 @@ private:
 private:
 	/** Cached detail layout builder pointer, used to manually refresh the details panel */
 	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
+
+	/** Legacy backing selection, hidden while Chroma Projection is enabled. */
+	TSharedPtr<IPropertyHandle> ScreenTypeHandle;
 
 	/** Property handle for UCompositePassColorKeyer.KeyerSource property */
 	TSharedPtr<IPropertyHandle> KeyerSourceHandle;

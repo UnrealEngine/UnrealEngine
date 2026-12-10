@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -147,11 +148,14 @@ public:
 		return Index;
 	}
 
-	bool UpdateTrack(int32 Index, const DataType& Data)
+	bool UpdateTrack(int32 Index, const DataType& Data, bool bDirty = true)
 	{
 		if (IsActiveIndex(Index))
 		{
-			SetDirty(Index);
+			if (bDirty)
+			{
+				SetDirty(Index);
+			}
 			Datas[Index].SetData(Data);
 			return true;
 		}
@@ -279,6 +283,11 @@ public:
 	int32 GetNumActiveTracks() const
 	{
 		return NumActiveTracks;
+	}
+
+	bool HasActiveTracks() const
+	{
+		return NumActiveTracks > 0;
 	}
 
 	int32 GetNumDirtyTracks() const

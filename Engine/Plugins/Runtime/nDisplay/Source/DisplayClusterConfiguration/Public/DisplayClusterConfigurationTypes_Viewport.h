@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -128,10 +129,11 @@ public:
 	float BufferRatio = 1;
 
 	/** Adjust resolution scaling for an individual viewport.  Viewport Screen Percentage Multiplier is applied to this value. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	float RenderTargetRatio = 1.f;
 
-	UPROPERTY()
+	/** Custom postprocess settings applied at the start, as an override, and at the end of the viewport's postprocess. */
+	UPROPERTY(meta = (PythonReadWrite))
 	FDisplayClusterConfigurationViewport_CustomPostprocess CustomPostprocess;
 
 	/** Override viewport render from source texture */
@@ -158,9 +160,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Media", ShowOnlyInnerProperties))
 	FDisplayClusterConfigurationMediaViewport Media;
 
-	// Experimental: Support special frame builder mode - merge viewports to single viewfamily by group num
-	// [not implemented yet]
-	UPROPERTY()
+	/** Experimental: not used by the renderer yet. Frame builder group that merges viewports into a single view family. */
+	UPROPERTY(meta = (PythonReadWrite))
 	int RenderFamilyGroup = -1;
 
 };
@@ -187,6 +188,9 @@ public:
 #if WITH_EDITOR
 	virtual void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+
+	/** Captured by pointer for undo and redo. See UDisplayClusterConfigurationClusterNode::IsCapturingAsRootObjectForTransaction. */
+	virtual bool IsCapturingAsRootObjectForTransaction() const override { return true; }
 #endif
 	//~ End UObject interfacef
 
@@ -241,7 +245,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Configuration", meta = (DisplayName = "View Point"))
 	FString Camera;
 
-	/** Specify your Projection Policy Settings */
+	/**
+	 * Specify your Projection Policy Settings.
+	 * Type is one of the projection policy types (case-insensitive); Parameters are the policy's keys:
+	 * - camera: camera_component, native
+	 * - mesh: mesh_component, lod_index, section_index, base_uv_index, chromakey_uv_index
+	 * - mpcdi: MPCDIType ("MPCDI" or "Explicit PFM"); MPCDI: file, buffer, region; PFM: pfm, scale, ue_space;
+	 *   both: origin, alpha, alpha_gamma, beta, screen_component, EnablePreview
+	 * - easyblend: file, origin, scale, origin_loc
+	 * - vioso: file, inifile, channel, index, adapter, origin, gamma, UnitsInMeter, EnablePreview
+	 * - domeprojection: file, channel, origin, scale
+	 * - manual: ManualRendering ("Mono", "Stereo", "Mono & Stereo"), ManualFrustum ("Matrix" or "Angles"), rot,
+	 *   matrix, matrix_left, matrix_right, frustum, frustum_left, frustum_right (frustum values use l, r, t, b)
+	 * - reference: viewport
+	 * - link: none
+	 * Component parameters name components of the nDisplay asset. File paths are absolute or relative to the config.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Configuration")
 	FDisplayClusterConfigurationProjection ProjectionPolicy;
 
@@ -304,20 +323,16 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationRenderFrame
 	GENERATED_BODY()
 
 public:
-	// Performance: Allow merge multiple viewports on single RTT with atlasing (required for bAllowViewFamilyMergeOptimization)
-	// [not implemented yet] Experimental
-	UPROPERTY()
+	/** Experimental: not used by the renderer yet. Merge multiple viewports into a single render target with atlasing. */
+	UPROPERTY(meta = (PythonReadWrite))
 	bool bAllowRenderTargetAtlasing = false;
 
-	// Performance: Allow viewfamily merge optimization (render multiple viewports contexts within single family)
-	// [not implemented yet] Experimental
-	UPROPERTY()
+	/** Experimental: not used by the renderer yet. Render multiple viewport contexts within a single view family. */
+	UPROPERTY(meta = (PythonReadWrite))
 	EDisplayClusterConfigurationRenderFamilyMode ViewFamilyMode = EDisplayClusterConfigurationRenderFamilyMode::None;
 
-	// Performance: Allow to use parent ViewFamily from parent viewport 
-	// (icvfx has child viewports: lightcard and chromakey with prj_view matrices copied from parent viewport. May sense to use same viewfamily?)
-	// [not implemented yet] Experimental
-	UPROPERTY()
+	/** Experimental: not used by the renderer yet. Child viewports (light cards, chromakey) use the view family of their parent viewport. */
+	UPROPERTY(meta = (PythonReadWrite))
 	bool bShouldUseParentViewportRenderFamily = false;
 
 	// Multiplies the RTT size of all viewports within nDisplay by this value.

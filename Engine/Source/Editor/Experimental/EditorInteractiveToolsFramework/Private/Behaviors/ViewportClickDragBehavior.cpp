@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Behaviors/ViewportClickDragBehavior.h"
 
@@ -52,7 +53,7 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 			MouseTraveledDistance = 0.0f;
 
 			// Cache button down location
-			MouseDownPosition = MousePosition;
+			MouseDownRay = GetDeviceRay(InInputState);
 		}
 		else
 		{
@@ -71,7 +72,7 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 			}
 		}
 		
-		MouseTraveledDistance = static_cast<float>(FVector2D::Distance(MousePosition, MouseDownPosition));
+		MouseTraveledDistance = static_cast<float>(FVector2D::Distance(MousePosition, MouseDownRay.ScreenPosition));
 	}
 
 	const FInputRayHit HitResult = Target->CanBeginClickDragSequence(GetDeviceRay(InInputState));
@@ -131,7 +132,7 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 		return FInputCaptureUpdate::End();
 	}
 	
-	MouseTraveledDistance = static_cast<float>(FVector2D::Distance(MousePosition, MouseDownPosition));
+	MouseTraveledDistance = static_cast<float>(FVector2D::Distance(MousePosition, MouseDownRay.ScreenPosition));
 
 	if (!bDragging && HasMovedEnoughForDrag())
 	{
@@ -210,7 +211,7 @@ void UViewportClickDragBehavior::ResetDrag(const FInputDeviceState& InputState)
 		OnDragEndInternal(InputState, {});
 	}
 	
-	MouseDownPosition = GetMousePosition(InputState);
+	MouseDownRay = GetDeviceRay(InputState);
 	MouseTraveledDistance = 0.0f;
 }
 

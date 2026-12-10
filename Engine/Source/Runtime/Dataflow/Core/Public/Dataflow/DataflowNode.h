@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -233,6 +234,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Override this method to provide custom post-serialization for this node. This method will be called after Serialize. It is also called after copy-paste with
 	 ArchiveState IsLoading. */
 	virtual void PostSerialize(const FArchive& Ar) {}
+
+	/** Override to (de)serialize node state that does not survive UScriptStruct text export (e.g. FManagedArrayCollection). Called during clipboard copy/paste after the tagged-property text pass; base implementation is a no-op. */
+	virtual void SerializeCopyPasteExtras(FArchive& Ar) {}
 
 	/** Override this method to provide custom reconnections when a node inputs has been deprecated and removed. */
 	virtual FDataflowInput* RedirectSerializedInput(const FName& MissingInputName) { return nullptr; }

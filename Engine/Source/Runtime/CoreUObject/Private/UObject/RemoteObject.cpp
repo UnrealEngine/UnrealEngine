@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UObject/RemoteObject.h"
 
@@ -209,22 +210,32 @@ public:
 		return PathName ? *PathName : nullptr;
 	}
 
-	void ForEachStubWithMigratedData(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation)
+	void ForEachStub(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation)
 	{
 		using namespace UE::RemoteObject::Handle;
 
 		UE::TScopeLock MapLock(ObjectMapCritical);
 		for (TPair<FRemoteObjectId,FRemoteObjectStub*>& Pair : RemoteObjects)
 		{
-			FRemoteObjectStub* Stub = Pair.Value;
-			if (Stub->MigratedData && Stub->MigratedData->State != EMigratedDataState::Completed)
+			if (!Operation(Pair.Value))
 			{
-				if (!Operation(Stub))
-				{
-					return;
-				}
+				return;
 			}
 		}
+	}
+
+	void ForEachStubWithMigratedData(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation)
+	{
+		using namespace UE::RemoteObject::Handle;
+
+		ForEachStub([&Operation](FRemoteObjectStub* Stub)
+		{
+			if (Stub->MigratedData && Stub->MigratedData->State != EMigratedDataState::Completed)
+			{
+				return Operation(Stub);
+			}
+			return true;
+		});
 	}
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
@@ -315,8 +326,9 @@ void InitRemoteObjects()
 	{
 		UE_LOGF(LogRemoteObject, Warning, "Disabling garbage elimination support because remote object support is enabled and these features are mutually exclusive");
 		UObjectBaseUtility::SetGarbageEliminationEnabled(false);
-	}	
+	}
 #endif
+
 }
 
 void ShutdownRemoteObjects()
@@ -382,6 +394,8 @@ void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId Residen
 	{
 		UE_LOGF(LogRemoteObject, VeryVerbose, "Setting residence for %ls %ls to %ls", *Stub->Id.ToString(), *GetPathNameSafe(Object), EnumToString(Residence));
 
+		checkf(Residence == EResidence::Local || !Stub->Id.IsAsset(), TEXT("Trying to mark %s as %s. Assets can only be Local."),
+			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName), EnumToString(Residence));
 		checkf(Residence != EResidence::LocalNotReady || Stub->MigratedData, TEXT("Setting residence for %s to LocalNotReady is only possible if the stub references migrated data"), 
 			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName));
 		checkf(Residence == EResidence::LocalNotReady || !Stub->MigratedData, TEXT("Setting residence for %s to %s is only possible if the stub does NOT reference migrated data"), 
@@ -450,18 +464,16 @@ UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectI
 	return ObjectMaps ? ObjectMaps->FindStub(ObjectId) : nullptr;
 }
 
-FName GetServerBaseNameForUniqueName(const UClass* Class)
+FName GetServerBaseNameForUniqueName(const FName BaseName)
 {
 	using namespace UE::RemoteObject;
 
-	checkf(Class, TEXT("Unable to generate base name for a unique object name without the object's Class"));
-
 	// Packages follow different naming rules than other UObjects and ATM we're not migrating packages so fall back to Class->GetFName()
-	if (FRemoteServerId::IsGlobalServerIdInitialized() && Class->GetFName() != NAME_Package)
+	if (FRemoteServerId::IsGlobalServerIdInitialized() && BaseName != NAME_Package)
 	{
-		return *FString::Printf(TEXT("%s_S%s"), *Class->GetFName().GetPlainNameString(), *FRemoteServerId::GetLocalServerId().ToString());
+		return *FString::Printf(TEXT("%s_S%s"), *BaseName.GetPlainNameString(), *FRemoteServerId::GetLocalServerId().ToString());
 	}
-	return Class->GetFName();
+	return BaseName;
 }
 
 FUnsafeToMigrateScope::FUnsafeToMigrateScope()
@@ -477,7 +489,7 @@ FUnsafeToMigrateScope::~FUnsafeToMigrateScope()
 bool IsSafeToMigrateObjects()
 {
 	// Not a thread safe test but atm we assume we're running single-threaded
-	return !(GIsGarbageCollecting || UnsafeToMigrateObjects);
+	return !(GIsGarbageCollecting || UnsafeToMigrateObjects) && GIsRunning;
 }
 
 bool IsForceReturnObjectHandles()
@@ -551,6 +563,14 @@ UClass* FRemoteObjectClass::GetClass() const
 		const FRemoteObjectPathName* PathName = reinterpret_cast<const FRemoteObjectPathName*>(PathNameOrClass & ~UPTRINT(1));
 		// Resolve() will first attempt to find the class in memory and if it doesn't exist, load it.
 		return Cast<UClass>(PathName->Resolve());
+	}
+}
+
+void ForEachRemoteObjectStub(TFunctionRef<bool(FRemoteObjectStub*)> Operation)
+{
+	if (UE::RemoteObject::Private::ObjectMaps)
+	{
+		UE::RemoteObject::Private::ObjectMaps->ForEachStub(Operation);
 	}
 }
 
@@ -733,6 +753,23 @@ FRemoteServerId GetOwnerServerId(FRemoteObjectId ObjectId)
 FRemoteServerId GetOwnerServerId(const UObject* Object)
 {
 	return GetOwnerServerId(FRemoteObjectId(Object));
+}
+
+FRemoteServerId GetResidentServerId(FRemoteObjectId ObjectId)
+{
+	using namespace UE::RemoteObject::Private;
+
+	FRemoteServerId Result;
+	if (FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(ObjectId))
+	{
+		Result = RemoteStub->ResidentServerId;
+	}
+	else
+	{
+		// No stub: the object was never received or migrated here, so its last-known resident is its home server.
+		Result = ObjectId.GetServerId();
+	}
+	return Result;
 }
 
 void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId)
@@ -955,7 +992,7 @@ namespace UE::CoreUObject::Private
 		// ObjectItem may not exist when the UObject system hasn't been initialized yet but theoretically this function should only get called when
 		// something attempts to re-construct a default subobject that already exists so ObjectItem should always be valid
 		checkf(ObjectItem, TEXT("Attempting to change remote ID for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
-		ObjectItem->SetRemoteId(Id);
+		Object->SetRemoteId(Id);
 		HashObject(Object);
 	}
 
@@ -1111,21 +1148,19 @@ bool FRemoteObjectId::IsMigratingAsset(UObjectBase* InObject)
 {
 	using namespace UE::CoreUObject::Private;
 
-	// An object is a migrating asset if:
-	// its class or any of its outers' class is marked as MigratingAsset
-	// AND it's NOT an archetype or subobject of an archetype 
-	// AND it's NOT a subobject of a UStruct (class).
-	// In other words we don't want CDOs or Blueprint Classes to be migrating even when they are marked as migrating assets
 	bool bIsMarkedAsMigratingAsset = false;
-	bool bIsClassOrArchetype = false;
 
+	// An object is a migrating asset if it's not an archetype and any object in its 
+	// outer chain has the RF_MigratingAsset flag (set manually in the Editor).
+	// CDOs can carry RF_MigratingAsset to propagate the flag to instances,
+	// but must never themselves be counted as migrating assets.
 	for (UObjectBase* OuterIt = InObject; OuterIt; OuterIt = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterIt))
 	{
 		UClass* Class = OuterIt->GetClass();
 		if (!!(OuterIt->GetFlags() & RF_ArchetypeObject) || Class->IsChildOf(UStruct::StaticClass()))
 		{
-			bIsClassOrArchetype = true;
-			break;
+			// This was a CDO, never count these as migrating (we must always have a local copy of a CDO)
+			return false;
 		}
 		if (!!(OuterIt->GetFlags() & RF_MigratingAsset))
 		{
@@ -1133,7 +1168,7 @@ bool FRemoteObjectId::IsMigratingAsset(UObjectBase* InObject)
 		}
 	}
 
-	return bIsMarkedAsMigratingAsset && !bIsClassOrArchetype;
+	return bIsMarkedAsMigratingAsset;
 }
 
 bool FRemoteObjectId::IsAssetInternal(UObjectBase* InObject, EInternalObjectFlags InInitialFlags)
@@ -1236,7 +1271,11 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, const TCHAR* In
 	}
 	else
 	{
+#if UE_AUTORTFM
 		Result = FRemoteObjectId(FRemoteServerId(ERemoteServerIdConstants::Asset), GenerateSerialNumberFromPathName(InObject, InName, InOuterPathName));
+#else
+		Result = FRemoteObjectId::Generate(ERemoteServerIdConstants::Asset);
+#endif
 	}
 
 	UE_LOGF(LogRemoteObject, Verbose, "FRemoteObjectId::Generate: Object=%ls RemoteId=%ls", *GetUObjectBasePathNameSafe(InObject, InName, InOuterPathName), *Result.ToString(ERemoteIdToStringVerbosity::Id));
@@ -1498,7 +1537,10 @@ bool FRemoteServerId::Serialize(FArchive& Ar)
 	}
 
 	Ar << SerializedId;
-	checkf(SerializedId != (uint32)ERemoteServerIdConstants::Local, TEXT("Local server id should never be serialized"));
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	checkf(!Ar.IsMigratingRemoteObjects() || (SerializedId != (uint32)ERemoteServerIdConstants::Local), TEXT("Local server id should never be serialized"));
+#endif
 
 	if (Ar.IsLoading())
 	{

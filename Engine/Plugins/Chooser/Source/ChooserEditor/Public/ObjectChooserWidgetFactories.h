@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -33,6 +34,16 @@ namespace UE::ChooserEditor
 	
 	typedef TFunction<void(UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)> FParameterMenuCreator;
 
+	// Whether the chooser reads a parameter's value or writes to it.
+	enum class EChooserParameterAccess : uint8
+	{
+		Read,
+		Write,
+	};
+
+	// Access lets a creator offer only bindings that suit how the parameter is used.
+	typedef TFunction<void(UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, EChooserParameterAccess Access)> FContextualParameterMenuCreator;
+
 	class FObjectChooserWidgetFactories
 	{
 	public:
@@ -57,14 +68,15 @@ namespace UE::ChooserEditor
 		static UE_API void RegisterColumnWidgetCreator(const UStruct* ColumnType, FColumnWidgetCreator Creator);
 		
 		static UE_API void RegisterParameterMenuCreator(const UStruct* ParameterBaseType, FParameterMenuCreator);
-		static UE_API void CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged);
+		static UE_API void RegisterParameterMenuCreator(const UStruct* ParameterBaseType, FContextualParameterMenuCreator);
+		static UE_API void CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged, EChooserParameterAccess Access = EChooserParameterAccess::Read);
 		
 	private:
 		static UE_API TMap<const UStruct*, FColumnWidgetCreator>  ColumnWidgetCreators;
 		static UE_API TMap<const UStruct*, FChooserWidgetCreator> ChooserWidgetCreators;
 		static UE_API TMap<const UStruct*, FNewChooserWidgetCreator> NewChooserWidgetCreators;
 
-		typedef TMultiMap<const UStruct*, FParameterMenuCreator> FParameterMenuCreatorMap;
+		typedef TMultiMap<const UStruct*, FContextualParameterMenuCreator> FParameterMenuCreatorMap;
 		
 		static FParameterMenuCreatorMap ParameterMenuCreators;
 	};

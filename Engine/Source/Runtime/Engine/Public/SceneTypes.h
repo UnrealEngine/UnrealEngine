@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -162,23 +163,23 @@ enum EMaterialProperty : int
 	MP_WorldDisplacement_DEPRECATED UMETA(Hidden),
 	MP_TessellationMultiplier_DEPRECATED UMETA(Hidden),
 	MP_SubsurfaceColor UMETA(DisplayName = "Subsurface"),
-	MP_CustomData0 UMETA(Hidden),
-	MP_CustomData1 UMETA(Hidden),
+	MP_CustomData0 UMETA(DisplayName = "Custom Data 0"),
+	MP_CustomData1 UMETA(DisplayName = "Custom Data 1"),
 	MP_AmbientOcclusion UMETA(DisplayName = "Ambient Occlusion"),
 	MP_Refraction UMETA(DisplayName = "Refraction"),
-	MP_CustomizedUVs0 UMETA(Hidden),
-	MP_CustomizedUVs1 UMETA(Hidden),
-	MP_CustomizedUVs2 UMETA(Hidden),
-	MP_CustomizedUVs3 UMETA(Hidden),
-	MP_CustomizedUVs4 UMETA(Hidden),
-	MP_CustomizedUVs5 UMETA(Hidden),
-	MP_CustomizedUVs6 UMETA(Hidden),
-	MP_CustomizedUVs7 UMETA(Hidden),
-	MP_PixelDepthOffset UMETA(Hidden),
-	MP_ShadingModel UMETA(Hidden),
+	MP_CustomizedUVs0 UMETA(DisplayName = "Customized UV 0"),
+	MP_CustomizedUVs1 UMETA(DisplayName = "Customized UV 1"),
+	MP_CustomizedUVs2 UMETA(DisplayName = "Customized UV 2"),
+	MP_CustomizedUVs3 UMETA(DisplayName = "Customized UV 3"),
+	MP_CustomizedUVs4 UMETA(DisplayName = "Customized UV 4"),
+	MP_CustomizedUVs5 UMETA(DisplayName = "Customized UV 5"),
+	MP_CustomizedUVs6 UMETA(DisplayName = "Customized UV 6"),
+	MP_CustomizedUVs7 UMETA(DisplayName = "Customized UV 7"),
+	MP_PixelDepthOffset UMETA(DisplayName = "Pixel Depth Offset"),
+	MP_ShadingModel UMETA(DisplayName = "Shading Model"),
 	MP_FrontMaterial UMETA(DisplayName = "Front Material"),
-	MP_SurfaceThickness UMETA(Hidden),
-	MP_Displacement UMETA(Hidden),
+	MP_SurfaceThickness UMETA(DisplayName = "Surface Thickness"),
+	MP_Displacement UMETA(DisplayName = "Displacement"),
 
 	//^^^ New material properties go above here ^^^^
 	MP_MaterialAttributes,

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "Installer/ChunkSource.h"
@@ -74,8 +75,8 @@ namespace BuildPatchServices
 
 		virtual void SetDownloadBytesPerSecondLimit(uint64 BytesPerSecondLimit) = 0;
 
-		static IConstructorCloudChunkSource* CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService, 
-			IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat, 
+		static IConstructorCloudChunkSource* CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService,
+			IChunkDataSerialization* InChunkDataSerialization, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat,
 			IBuildManifestSet* InManifestSet);
 	};
 
@@ -282,6 +283,12 @@ namespace BuildPatchServices
 		 * @param AverageRequestCount      The average number of active requests that there has currently been.
 		 */
 		virtual void OnActiveRequestCountAvgUpdated(int32 AverageRequestCount) = 0;
+
+		/**
+		 * Called whenever the spread between oldest and newest in-flight download updates.
+		 * @param Spread    The difference between the newest and oldest ReadId currently in flight.
+		 */
+		virtual void OnDownloadSpreadUpdated(int32 Spread) = 0;
 
 		/**
 		 * Called when a batch of chunks are added and accepted via IChunkSource::AddRuntimeRequirements.

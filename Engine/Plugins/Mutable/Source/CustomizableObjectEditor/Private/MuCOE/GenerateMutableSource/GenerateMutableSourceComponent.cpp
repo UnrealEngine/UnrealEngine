@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "GenerateMutableSourceComponent.h"
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
+#include "Engine/SkeletalMesh.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceAnimClass.h"
 
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
@@ -14,7 +17,6 @@
 #include "MuCOE/Nodes/CONodeModifierSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentVariation.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/Nodes/CONodeComponentSkeletalMesh.h"
@@ -22,12 +24,14 @@
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeComponentSwitch.h"
+#include "MuT/NodeComponentConditional.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeSurfaceNew.h"
 
-#include "Rendering/SkeletalMeshLODModel.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodeSwitch.h"
 
 
@@ -62,99 +66,133 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 	
 	if (const UCONodeComponentSkeletalMesh* NodeComponentMesh = Cast<UCONodeComponentSkeletalMesh>(Node))
 	{
-		if (FSkeletalMeshComponentInfo* ComponentInfo = GenerationContext.CompilationContext->GetComponentInfo(NodeComponentMesh))
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentNew> NodeComponentNew = new UE::Mutable::Private::NodeComponentNew();
-			NodeComponentNew->Id = ComponentInfo->ComponentId;
-			NodeComponentNew->SetMessageContext(Node);
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentNew> NodeComponentNew = new UE::Mutable::Private::NodeComponentNew();
+		NodeComponentNew->Id = GenerationContext.ComponentIds.IndexOfByKey(NodeComponentMesh);
+		check(NodeComponentNew->Id != INDEX_NONE);
+		
+		NodeComponentNew->SetMessageContext(Node);
 
-			// Skeletal Mesh
-			const UEdGraphPin* SkeletalMeshPin = NodeComponentMesh->SkeletalMeshPin.Get();
-			check(SkeletalMeshPin);
-			if (const UEdGraphPin* ConnectedSkeletalMeshPin = FollowInputPin(*SkeletalMeshPin))
+		const FName ComponentName = NodeComponentMesh->GetComponentName(&GenerationContext.MacroNodesStack);
+
+		if (NodeComponentNew->Id >= GenerationContext.ComponentNames.Num())
+		{
+			GenerationContext.ComponentNames.SetNum(NodeComponentNew->Id + 1);
+		}
+
+		GenerationContext.ComponentNames[NodeComponentNew->Id] = ComponentName;
+		
+		if (USkeletalMesh* ReferenceSkeletalMesh = NodeComponentMesh->ReferenceSkeletalMesh.Get())
+		{
+			if (!GenerationContext.CompilationContext->Options.TargetPlatform->IsClientOnly() ||
+				GenerationContext.CompilationContext->RootObject->bEnableUseRefSkeletalMeshAsPlaceholder)
 			{
-				GenerationContext.CurrentSkeletalMeshComponent = ComponentInfo->ComponentId;
-				
-				FSourceSkeletalMeshObjectOptions Options;
-				Options.ReferenceSkeletalMesh = NodeComponentMesh->ReferenceSkeletalMesh;
-				NodeComponentNew->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedSkeletalMeshPin, GenerationContext, Options);
-				
-				GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
+				GenerationContext.ReferenceSkeletalMeshes.Add(ComponentName, ReferenceSkeletalMesh);
 			}
+		}
+
+		// Skeletal Mesh
+		const UEdGraphPin* SkeletalMeshPin = NodeComponentMesh->SkeletalMeshPin.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedSkeletalMeshPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			GenerationContext.CurrentSkeletalMeshComponent = NodeComponentNew->Id;
 			
-			// Overlay material  (applied to the whole component)
-			const UEdGraphPin* MaterialAssetPin = NodeComponentMesh->GetOverlayMaterialAssetPin().Get();
-			check(MaterialAssetPin);
-			if (const UEdGraphPin* ConnectedMaterialPin = FollowInputPin(*MaterialAssetPin))
+			FSourceSkeletalMeshObjectOptions Options;
+			Options.bNeedsCast = true;
+			NodeComponentNew->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedSkeletalMeshPin, GenerationContext, Options);
+			
+			GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
+		}
+		
+		const UEdGraphPin* AnimClassPin = NodeComponentMesh->AnimClassPin.Get();
+		if (AnimClassPin)
+		{
+			if (const UEdGraphPin* ConnectedAnimClassPin = FollowInputPin(*AnimClassPin))
 			{
-				GenerationContext.CurrentMaterialParameterId = ConnectedMaterialPin->PinId.ToString();
-				NodeComponentNew->OverlayMaterial = GenerateMutableSourceMaterial(ConnectedMaterialPin, GenerationContext, FGenerationMaterialOptions());
+				NodeComponentNew->AnimClass = GenerateMutableSourceAnimClass(ConnectedAnimClassPin, GenerationContext);
 			}
-			
-			// Override/Overlay Material slots
-			TArray<FName> ProcessedOverrideMaterialSlotNames;
-			TArray<FName> ProcessedOverlayMaterialSlotNames;
-			for (const FEdGraphPinReference& InputMaterialPinReference : NodeComponentMesh->MaterialSlotPins)
+		}
+
+		// Post Process Anim Blueprint (overrides the one of the skeletal mesh)
+		const UEdGraphPin* PostProcessAnimBPPin = NodeComponentMesh->PostProcessAnimBPPin.Get();
+		check(PostProcessAnimBPPin);
+		if (const UEdGraphPin* ConnectedPostProcessAnimBPPin = FollowInputPin(*PostProcessAnimBPPin))
+		{
+			NodeComponentNew->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPostProcessAnimBPPin, GenerationContext);
+		}
+
+		// Overlay material  (applied to the whole component)
+		const UEdGraphPin* MaterialAssetPin = NodeComponentMesh->GetOverlayMaterialAssetPin().Get();
+		check(MaterialAssetPin);
+		if (const UEdGraphPin* ConnectedMaterialPin = FollowInputPin(*MaterialAssetPin))
+		{
+			GenerationContext.CurrentMaterialParameterId = ConnectedMaterialPin->PinId.ToString();
+			NodeComponentNew->OverlayMaterial = GenerateMutableSourceMaterial(ConnectedMaterialPin, GenerationContext, FGenerationMaterialOptions());
+		}
+		
+		// Override/Overlay Material slots
+		TArray<FName> ProcessedOverrideMaterialSlotNames;
+		TArray<FName> ProcessedOverlayMaterialSlotNames;
+		for (const FEdGraphPinReference& InputMaterialPinReference : NodeComponentMesh->MaterialSlotPins)
+		{
+			// Material node
+			if (const UEdGraphPin* MaterialOverridePin = InputMaterialPinReference.Get())
 			{
-				// Material node
-				if (const UEdGraphPin* MaterialOverridePin = InputMaterialPinReference.Get())
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialOverridePin))
 				{
-					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialOverridePin))
+					const UCONodeComponentSkeletalMeshMaterialPinData& OverrideMaterialPinData =
+						NodeComponentMesh->GetPinData<UCONodeComponentSkeletalMeshMaterialPinData>(*MaterialOverridePin);
+					
+					const FName TargetMaterialSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
+					
+					// Skip invalid slot names (None)
+					if (TargetMaterialSlotName.IsNone())
 					{
-						const UCONodeComponentSkeletalMeshMaterialPinData& OverrideMaterialPinData =
-							NodeComponentMesh->GetPinData<UCONodeComponentSkeletalMeshMaterialPinData>(*MaterialOverridePin);
-						
-						const FName TargetMaterialSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
-						
-						// Skip invalid slot names (None)
-						if (TargetMaterialSlotName.IsNone())
-						{
-							GenerationContext.Log(LOCTEXT("NoneMaterialSlotName", "'None' is not a valid Material slot name."), Node, EMessageSeverity::Error);
-							continue;
-						}
-						
-						const FName TargetMaterialOperationName = InputMaterialPinReference.Get()->PinType.PinSubCategory;
-						
-						bool bSlotMaterialOperationAlreadyFound = false;
+						GenerationContext.Log(LOCTEXT("NoneMaterialSlotName", "'None' is not a valid Material slot name."), Node, EMessageSeverity::Error);
+						continue;
+					}
+					
+					const FName TargetMaterialOperationName = InputMaterialPinReference.Get()->PinType.PinSubCategory;
+					
+					bool bSlotMaterialOperationAlreadyFound = false;
+					if (TargetMaterialOperationName == UEdGraphSchema_CustomizableObject::PSC_Material_Override)
+					{
+						bSlotMaterialOperationAlreadyFound = ProcessedOverrideMaterialSlotNames.Contains(TargetMaterialSlotName);
+					}
+					else if (TargetMaterialOperationName == UEdGraphSchema_CustomizableObject::PSC_Material_Overlay)
+					{
+						bSlotMaterialOperationAlreadyFound = ProcessedOverlayMaterialSlotNames.Contains(TargetMaterialSlotName);
+					}
+				
+					// Skip repeated slot operations. 
+					if (bSlotMaterialOperationAlreadyFound)
+					{
+						const FText FriendlyOperationTypeName = UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(TargetMaterialOperationName);
+						GenerationContext.Log(FText::Format(LOCTEXT("RepeatedMaterialSlot", "The slot with '{0}' name and '{1}' type has been defined multiple times."), FText::FromName(TargetMaterialSlotName), FriendlyOperationTypeName), Node, EMessageSeverity::Error);
+						continue;
+					}
+			
+					const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = 
+						GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, FGenerationMaterialOptions());
+			
+					if (MaterialNode)
+					{
 						if (TargetMaterialOperationName == UEdGraphSchema_CustomizableObject::PSC_Material_Override)
 						{
-							bSlotMaterialOperationAlreadyFound = ProcessedOverrideMaterialSlotNames.Contains(TargetMaterialSlotName);
+							NodeComponentNew->OverrideMaterials.Add(TargetMaterialSlotName, MaterialNode);
+							ProcessedOverrideMaterialSlotNames.Add(TargetMaterialSlotName);
 						}
 						else if (TargetMaterialOperationName == UEdGraphSchema_CustomizableObject::PSC_Material_Overlay)
 						{
-							bSlotMaterialOperationAlreadyFound = ProcessedOverlayMaterialSlotNames.Contains(TargetMaterialSlotName);
-						}
-					
-						// Skip repeated slot operations. 
-						if (bSlotMaterialOperationAlreadyFound)
-						{
-							const FText FriendlyOperationTypeName = UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(TargetMaterialOperationName);
-							GenerationContext.Log(FText::Format(LOCTEXT("RepeatedMaterialSlot", "The slot with '{0}' name and '{1}' type has been defined multiple times."), FText::FromName(TargetMaterialSlotName), FriendlyOperationTypeName), Node, EMessageSeverity::Error);
-							continue;
-						}
-				
-						const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = 
-							GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, FGenerationMaterialOptions());
-				
-						if (MaterialNode)
-						{
-							if (TargetMaterialOperationName == UEdGraphSchema_CustomizableObject::PSC_Material_Override)
-							{
-								NodeComponentNew->OverrideMaterials.Add(TargetMaterialSlotName, MaterialNode);
-								ProcessedOverrideMaterialSlotNames.Add(TargetMaterialSlotName);
-							}
-							else if (TargetMaterialOperationName == UEdGraphSchema_CustomizableObject::PSC_Material_Overlay)
-							{
-								NodeComponentNew->OverlayMaterials.Add(TargetMaterialSlotName, MaterialNode);
-								ProcessedOverlayMaterialSlotNames.Add(TargetMaterialSlotName);
-							}
+							NodeComponentNew->OverlayMaterials.Add(TargetMaterialSlotName, MaterialNode);
+							ProcessedOverlayMaterialSlotNames.Add(TargetMaterialSlotName);
 						}
 					}
 				}
 			}
-			
-			Result = NodeComponentNew;
 		}
+		
+		Result = NodeComponentNew;
 	}
 	
 	else if (const UCONodeSwitch* TypedNodeSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Component))
@@ -229,6 +267,47 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 					return Result;
 				}
 			}(); // invoke lambda.
+	}
+
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Component))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentConditional> ConditionalResult = new UE::Mutable::Private::NodeComponentConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ComponentConditional_MissingCondition", "Unable to generate Component conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceComponent(TruePin, GenerationContext);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceComponent(FalsePin, GenerationContext);
+			}
+		}
 	}
 
 	else if (const UCustomizableObjectNodeComponentVariation* TypedNodeVar = Cast<UCustomizableObjectNodeComponentVariation>(Node))
@@ -311,27 +390,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 
 void FirstPass(UCONodeComponentSkeletalMesh& ComponentNode, FMutableGraphGenerationContext& GenerationContext)
 {	
-	USkeletalMesh* RefSkeletalMesh = ComponentNode.ReferenceSkeletalMesh;
-	const USkeleton* RefSkeleton = nullptr;
-	if (RefSkeletalMesh)
-	{
-		RefSkeleton = RefSkeletalMesh->GetSkeleton();
-	}
-	
-	const FName ComponentName = ComponentNode.GetComponentName(&GenerationContext.MacroNodesStack);
-	UE::Mutable::Private::FComponentId ComponentId = GenerationContext.ComponentNames.Add(ComponentName);
-	
-	// Add a new entry to the list of Component Infos
-	FSkeletalMeshComponentInfo ComponentInfo;
-	ComponentInfo.ComponentId = ComponentId;
-	ComponentInfo.Node = &ComponentNode;
-	
-	if (RefSkeletalMesh && RefSkeleton)
-	{
-		ComponentInfo.RefSkeletalMesh = TStrongObjectPtr(RefSkeletalMesh);
-	}
-
-	GenerationContext.CompilationContext->ComponentInfos.Add(ComponentInfo);
+	GenerationContext.ComponentIds.Add(&ComponentNode);
 }
 
 

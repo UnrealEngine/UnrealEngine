@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NearestNeighborMenuTool.h"
 #include "IDocumentation.h"
@@ -147,7 +148,7 @@ namespace UE::NearestNeighborModel
 				return Params;
 			}
 
-			virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const
+			virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const override
 			{
 				return MakeShared<FTabSummoner>(Tool, Toolkit);
 			}

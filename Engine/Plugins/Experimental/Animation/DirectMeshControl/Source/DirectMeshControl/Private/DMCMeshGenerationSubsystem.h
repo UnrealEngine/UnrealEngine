@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -34,11 +35,10 @@ public:
 	/**
 	 * Returns the cached FGroupSubMeshes for InSkeletalMesh / LayerName, rebuilding the entry when the DDC hash indicates the source data has changed.
 	 * @param InSkeletalMesh  Source skeletal mesh.
-	 * @param Mesh            Current dynamic mesh representation used to detect changes and rebuild.
 	 * @param LayerName       Triangle label layer that encodes polygroup IDs.
 	 * @return Reference to the up-to-date cached FGroupSubMeshes.
 	 */
-	UE_API const FGroupSubMeshes& GetSubMeshes(USkeletalMesh* InSkeletalMesh, const UE::Geometry::FDynamicMesh3* Mesh, const FName LayerName);
+	UE_API const FGroupSubMeshes& GetSubMeshes(USkeletalMesh* InSkeletalMesh, const FName LayerName);
 	
 protected:
 	/** The set of cached entries keyed by (SkeletalMesh, LayerName). */

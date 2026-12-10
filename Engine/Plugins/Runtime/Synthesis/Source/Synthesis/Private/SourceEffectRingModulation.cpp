@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SourceEffects/SourceEffectRingModulation.h"
 #include "AudioBusSubsystem.h"
@@ -44,11 +45,12 @@ void FSourceEffectRingModulation::OnPresetChanged()
 	RingModulation.SetDryLevel(Settings.DryLevel);
 	RingModulation.SetWetLevel(Settings.WetLevel);
 
-	// If we're modulating the ring modulator with an audio bus, lets set up that patch source from the audio bus
+	// If we're modulating the ring modulator with an audio bus, lets set up that patch source from the audio bus.
+	// This effect's device id may not be a live device, e.g. once that device is gone.
 	FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
-	if (Settings.AudioBusModulator && AudioDeviceManager)
+	Audio::FMixerDevice* MixerDevice = (Settings.AudioBusModulator && AudioDeviceManager) ? static_cast<Audio::FMixerDevice*>(AudioDeviceManager->GetAudioDeviceRaw(AudioDeviceId)) : nullptr;
+	if (MixerDevice)
 	{
-		Audio::FMixerDevice* MixerDevice = (Audio::FMixerDevice*)AudioDeviceManager->GetAudioDeviceRaw(AudioDeviceId);
 		uint32 AudioBusId = Settings.AudioBusModulator->GetUniqueID();
 		UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
 		check(AudioBusSubsystem);

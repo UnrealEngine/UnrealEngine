@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -1942,7 +1943,7 @@ public:
 	 * Assumes the cone tip is at 0,0,0 (means the SphereCenter is relative to the cone tip)
 	 * @return true: cone and sphere do intersect, false otherwise
 	 */
-	[[nodiscard]] static CORE_API bool SphereConeIntersection(const FVector& SphereCenter, float SphereRadius, const FVector& ConeAxis, float ConeAngleSin, float ConeAngleCos);
+	[[nodiscard]] static CORE_API bool SphereConeIntersection(const FVector3f& SphereCenter, float SphereRadius, const FVector3f& ConeAxis, float ConeAngleSin, float ConeAngleCos);
 
 	/** Find the point on the line segment from LineStart to LineEnd which is closest to Point */
 	template<typename T>

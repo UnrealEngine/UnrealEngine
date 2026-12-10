@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "StateTreeTest.h"
 #include "StateTreeTestBase.h"
@@ -399,6 +400,187 @@ struct FStateTreeTest_ForceTransition_All : FStateTreeTestBase
 	}
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ForceTransition_All, "System.StateTree.ForceTransition.All");
+
+struct FStateTreeTest_ForceTransition_ByStateHandle : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Create a simple tree structure with tagged states
+		UStateTreeState& RootState = EditorData.AddSubTree("Root");
+		RootState.Type = EStateTreeStateType::State;
+		RootState.SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+		{
+			TStateTreeEditorNode<FTestTask_PrintValue>& Task = RootState.AddTask<FTestTask_PrintValue>("RootTask");
+			Task.GetInstanceData().Value = 0;
+		}
+
+		// Add child states with gameplay tags
+		UStateTreeState& StateA = RootState.AddChildState("StateA", EStateTreeStateType::State);
+		StateA.SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+		StateA.Tag = GetTestTag1(); // Set tag1 on StateA
+		{
+			TStateTreeEditorNode<FTestTask_PrintValue>& Task = StateA.AddTask<FTestTask_PrintValue>("TaskA");
+			Task.GetInstanceData().Value = 1;
+		}
+
+		UStateTreeState& StateB = RootState.AddChildState("StateB", EStateTreeStateType::State);
+		StateB.SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+		StateB.Tag = GetTestTag2(); // Set tag2 on StateB
+		{
+			TStateTreeEditorNode<FTestTask_PrintValue>& Task = StateB.AddTask<FTestTask_PrintValue>("TaskB");
+			Task.GetInstanceData().Value = 2;
+		}
+
+		// Add nested state with tag that includes tag3
+		UStateTreeState& StateC = StateA.AddChildState("StateC", EStateTreeStateType::State);
+		StateC.SelectionBehavior = EStateTreeStateSelectionBehavior::TryEnterState;
+		StateC.Tag = GetTestTag3();
+		{
+			TStateTreeEditorNode<FTestTask_PrintValue>& Task = StateC.AddTask<FTestTask_PrintValue>("TaskC");
+			Task.GetInstanceData().Value = 3;
+		}
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		AITEST_TRUE(TEXT("StateTree should compile"), Compiler.Compile(&StateTree));
+
+		// Test 1: Force transition to StateA by exact tag match
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			AITEST_TRUE(TEXT("StateTree should initialize"), Exec.IsValid());
+			Exec.Start();
+			const FStateTreeStateHandle Tag1Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag1(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			const EStateTreeRunStatus Status = Exec.ForceTransition(Tag1Handle);
+			AITEST_TRUE(TEXT("Force transition should succeed"), Status != EStateTreeRunStatus::Unset);
+			AITEST_TRUE(TEXT("Should be in Root and StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+			Exec.Stop();
+		}
+
+		// Test 2: Force transition to StateB by exact tag match
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			Exec.Start();
+			const FStateTreeStateHandle Tag2Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag2(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			const EStateTreeRunStatus Status = Exec.ForceTransition(Tag2Handle);
+			AITEST_TRUE(TEXT("Force transition to StateB should succeed"), Status != EStateTreeRunStatus::Unset);
+			AITEST_TRUE(TEXT("Should be in Root and StateB"), Exec.ExpectInActiveStates("Root", "StateB"));
+			Exec.Stop();
+		}
+
+		// Test 3: Force transition to nested StateC
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			Exec.Start();
+			const FStateTreeStateHandle Tag3Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag3(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			const EStateTreeRunStatus Status = Exec.ForceTransition(Tag3Handle);
+			AITEST_TRUE(TEXT("Force transition to nested StateC should succeed"), Status != EStateTreeRunStatus::Unset);
+			AITEST_TRUE(TEXT("Should be in Root, StateA, and StateC"), Exec.ExpectInActiveStates("Root", "StateA", "StateC"));
+			Exec.Stop();
+		}
+
+		// Test 4: Force transition with non-matching tag should fail (return Unset)
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			Exec.Start();
+			const FStateTreeStateHandle Tag4Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag4(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			const EStateTreeRunStatus Status = Exec.ForceTransition(Tag4Handle);
+			AITEST_TRUE(TEXT("Force transition with non-matching tag should return Unset"), Status == EStateTreeRunStatus::Unset);
+			Exec.Stop();
+		}
+
+		// Test 5: Force transition from StateA to StateB
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			Exec.Start();
+			// First go to StateA
+			const FStateTreeStateHandle Tag1Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag1(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			Exec.ForceTransition(Tag1Handle);
+			AITEST_TRUE(TEXT("Should be in Root and StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+			// Now force transition to StateB
+			const FStateTreeStateHandle Tag2Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag2(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			const EStateTreeRunStatus Status = Exec.ForceTransition(Tag2Handle);
+			AITEST_TRUE(TEXT("Should be in Root and StateB"), Exec.ExpectInActiveStates("Root", "StateB"));
+			Exec.Stop();
+		}
+
+		// Test 6: Verify instance is still valid after successful force transition
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			Exec.Start();
+			const FStateTreeStateHandle Tag1Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag1(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			const EStateTreeRunStatus Status = Exec.ForceTransition(Tag1Handle);
+			AITEST_TRUE(TEXT("Force transition should succeed"), Status != EStateTreeRunStatus::Unset);
+			// Tick the tree after the transition
+			const EStateTreeRunStatus TickStatus = Exec.Tick(0.016f);
+			AITEST_TRUE(TEXT("Tick after force transition should work"), TickStatus != EStateTreeRunStatus::Unset);
+			Exec.Stop();
+		}
+
+		// Test 7: Multiple force transitions in sequence
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			Exec.Start();
+
+			const FStateTreeStateHandle Tag1Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag1(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			const FStateTreeStateHandle Tag2Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag2(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			const FStateTreeStateHandle Tag3Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag3(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+
+			// Sequence: Root -> StateA -> (StateB->StateC) -> StateB -> StateA
+			Exec.ForceTransition(Tag1Handle);
+			AITEST_TRUE(TEXT("Should be in Root and StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+
+			Exec.ForceTransition(Tag3Handle);
+			AITEST_TRUE(TEXT("After transition to StateC"), Exec.ExpectInActiveStates("Root", "StateA", "StateC"));
+
+			Exec.ForceTransition(Tag2Handle);
+			AITEST_TRUE(TEXT("After transition to StateB"), Exec.ExpectInActiveStates("Root", "StateB"));
+
+			Exec.ForceTransition(Tag1Handle);
+			AITEST_TRUE(TEXT("After transition back to StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+
+			Exec.Stop();
+		}
+
+		// Test 8: Verify ForceTransition rejects completion states
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			Exec.Start();
+
+			const FStateTreeStateHandle Tag1Handle = StateTree.GetStateHandleFromGameplayTag(GetTestTag1(), UStateTree::EStateGameplayTagQueryMethod::MatchesExact);
+			Exec.ForceTransition(Tag1Handle);
+			AITEST_TRUE(TEXT("Should be in Root and StateA"), Exec.ExpectInActiveStates("Root", "StateA"));
+
+			// Create completion state handles and verify they are rejected
+			const FStateTreeStateHandle SucceededHandle = FStateTreeStateHandle::Succeeded;
+			const FStateTreeStateHandle FailedHandle = FStateTreeStateHandle::Failed;
+
+			const EStateTreeRunStatus SucceededResult = Exec.ForceTransition(SucceededHandle);
+			AITEST_TRUE(TEXT("ForceTransition to Succeeded state should fail"), SucceededResult == EStateTreeRunStatus::Unset);
+
+			const EStateTreeRunStatus FailedResult = Exec.ForceTransition(FailedHandle);
+			AITEST_TRUE(TEXT("ForceTransition to Failed state should fail"), FailedResult == EStateTreeRunStatus::Unset);
+
+			// Verify tree is still in original state after failed transitions
+			AITEST_TRUE(TEXT("Should still be in Root and StateA after rejected transitions"), Exec.ExpectInActiveStates("Root", "StateA"));
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ForceTransition_ByStateHandle, "System.StateTree.ForceTransition.ByStateHandle");
 
 } // namespace UE::StateTree::Tests
 

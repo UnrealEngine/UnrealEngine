@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ControlRigEditorAsset.h"
 
@@ -7,7 +8,13 @@
 #include "Engine/SkeletalMesh.h"
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "ControlRig.h"
+#include "ControlRigAssetReferenceLibrary.h"
 #include "ControlRigBlueprintGeneratedClass.h"
+#include "CoreGlobals.h"
+#include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
+#include "Promises/RigPromiseStore.h"
+#include "Units/RigUnitContext.h"
 #include "Graph/ControlRigGraph.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "UObject/ObjectSaveContext.h"
@@ -16,13 +23,17 @@
 #include "ControlRigRuntimeAsset.h"
 #include "ModularRig.h"
 #include "ModularRigController.h"
+#include "ModularRigModel.h"
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
+#include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Hierarchy/RigUnit_SetBoneTransform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "RigVMTypeUtils.h"
 #include "ControlRigEditor/Private/ControlRigEditorModule.h"
 #include "UObject/UObjectIterator.h"
@@ -33,6 +44,7 @@
 #include "Units/ControlRigNodeWorkflow.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditorAsset)
 
@@ -110,7 +122,7 @@ void IControlRigEditorAssetInterface::CommonInitialization(const FObjectInitiali
 	Asset->GetValidator() = ObjectInitializer.CreateDefaultSubobject<UControlRigValidator>(Asset.GetObject(), TEXT("ControlRigValidator"));
 	Asset->GetDebugBoneRadius() = 1.f;
 
-	Asset->GetExposesAnimatableControls() = false;
+	Asset->SetExposesAnimatableControls(false);
 
 	UObject* FoundHierarchy = StaticFindObjectFastInternal( /*Class=*/ URigHierarchy::StaticClass(), Asset->GetDefaultHierarchyOuter(), TEXT("Hierarchy"), EFindObjectFlags::ExactClass );
 	if (!FoundHierarchy)
@@ -432,6 +444,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 {
 	TArray<URigVMNode*> SpawnerNodes;
 
+	if (!IsValid(InHierarchy))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot convert hierarchy elements to spawner nodes. InHierarchy is invalid."));
+		return SpawnerNodes;
+	}
+
 	// find the construction event 
 	const URigVMNode* EventNode = nullptr;
 	for(const URigVMGraph* Graph : GetRigVMClient()->GetAllModels(false, false))
@@ -456,6 +474,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 	// if we didn't find the construction event yet, create it
 	if(EventNode == nullptr)
 	{
+		if(!SupportsEventGraphs())
+		{
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot add the construction graph to '%s'. Modular rigs do not support event graphs."), *GetObject()->GetPathName()));
+			return SpawnerNodes;
+		}
+
 		const URigVMGraph* ConstructionGraph = GetRigVMClient()->AddModel(TEXT("ConstructionGraph"), true);
 		URigVMController* GraphController = GetRigVMClient()->GetOrCreateController(ConstructionGraph);
 		EventNode = GraphController->AddUnitNode(FRigUnit_PrepareForExecution::StaticStruct(), FRigUnit::GetMethodName(), NodePosition);
@@ -573,7 +597,8 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 		else if(Key.Type == ERigElementType::Control)
 		{
 			FRigControlElement* ControlElement = InHierarchy->FindChecked<FRigControlElement>(Key);
-			
+			const FControlSettingsTopology& ControlSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+
 			FString ParentDefault, TransformDefault;
 			GetParentAndTransformDefaults(Key, ParentDefault, TransformDefault);
 
@@ -581,12 +606,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 			FString OffsetDefault;
 			TBaseStructure<FTransform>::Get()->ExportText(OffsetDefault, &OffsetTransform, nullptr, nullptr, PPF_None, nullptr);
 			
-			if(ControlElement->Settings.AnimationType == ERigControlAnimationType::AnimationChannel)
+			if(ControlSettings.AnimationType == ERigControlAnimationType::AnimationChannel)
 			{
 				UScriptStruct* UnitNodeStruct = nullptr;
 				TRigVMTypeIndex TypeIndex = INDEX_NONE;
 				FString InitialValue, MinimumValue, MaximumValue, SettingsValue;
-				switch(ControlElement->Settings.ControlType)
+				switch(ControlSettings.ControlType)
 				{
 					case ERigControlType::Bool:
 					{
@@ -605,10 +630,10 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<float>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<float>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 1)
+						if(ControlSettings.LimitEnabled.Num() == 1)
 						{
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings Settings;
-							Settings.Enabled = ControlElement->Settings.LimitEnabled[0];
+							Settings.Enabled = ControlSettings.LimitEnabled[0];
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -621,10 +646,10 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<float>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<float>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 1)
+						if(ControlSettings.LimitEnabled.Num() == 1)
 						{
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings Settings;
-							Settings.Enabled = ControlElement->Settings.LimitEnabled[0];
+							Settings.Enabled = ControlSettings.LimitEnabled[0];
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -637,10 +662,10 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<int32>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<int32>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 1)
+						if(ControlSettings.LimitEnabled.Num() == 1)
 						{
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings Settings;
-							Settings.Enabled = ControlElement->Settings.LimitEnabled[0];
+							Settings.Enabled = ControlSettings.LimitEnabled[0];
 							FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -653,11 +678,11 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<FVector2D>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<FVector2D>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 2)
+						if(ControlSettings.LimitEnabled.Num() == 2)
 						{
 							FRigUnit_HierarchyAddAnimationChannel2DLimitSettings Settings;
-							Settings.X = ControlElement->Settings.LimitEnabled[0];
-							Settings.Y = ControlElement->Settings.LimitEnabled[1];
+							Settings.X = ControlSettings.LimitEnabled[0];
+							Settings.Y = ControlSettings.LimitEnabled[1];
 							FRigUnit_HierarchyAddAnimationChannel2DLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -670,12 +695,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<FVector>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<FVector>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 3)
+						if(ControlSettings.LimitEnabled.Num() == 3)
 						{
 							FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings Settings;
-							Settings.X = ControlElement->Settings.LimitEnabled[0];
-							Settings.Y = ControlElement->Settings.LimitEnabled[1];
-							Settings.Z = ControlElement->Settings.LimitEnabled[2];
+							Settings.X = ControlSettings.LimitEnabled[0];
+							Settings.Y = ControlSettings.LimitEnabled[1];
+							Settings.Z = ControlSettings.LimitEnabled[2];
 							FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -688,12 +713,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<FVector>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<FVector>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 3)
+						if(ControlSettings.LimitEnabled.Num() == 3)
 						{
 							FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings Settings;
-							Settings.X = ControlElement->Settings.LimitEnabled[0];
-							Settings.Y = ControlElement->Settings.LimitEnabled[1];
-							Settings.Z = ControlElement->Settings.LimitEnabled[2];
+							Settings.X = ControlSettings.LimitEnabled[0];
+							Settings.Y = ControlSettings.LimitEnabled[1];
+							Settings.Z = ControlSettings.LimitEnabled[2];
 							FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -706,12 +731,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 						MinimumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Minimum).ToString<FRotator>();
 						MaximumValue = InHierarchy->GetControlValue(Key, ERigControlValueType::Maximum).ToString<FRotator>();
 
-						if(ControlElement->Settings.LimitEnabled.Num() == 3)
+						if(ControlSettings.LimitEnabled.Num() == 3)
 						{
 							FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings Settings;
-							Settings.Pitch = ControlElement->Settings.LimitEnabled[0];
-							Settings.Yaw = ControlElement->Settings.LimitEnabled[1];
-							Settings.Roll = ControlElement->Settings.LimitEnabled[2];
+							Settings.Pitch = ControlSettings.LimitEnabled[0];
+							Settings.Yaw = ControlSettings.LimitEnabled[1];
+							Settings.Roll = ControlSettings.LimitEnabled[2];
 							FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings::StaticStruct()->ExportText(SettingsValue, &Settings, &Settings, nullptr, PPF_None, nullptr);
 						}
 						break;
@@ -757,7 +782,7 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 				UScriptStruct* UnitNodeStruct = nullptr;
 				TRigVMTypeIndex TypeIndex = INDEX_NONE;
 				FString InitialValue;
-				switch(ControlElement->Settings.ControlType)
+				switch(ControlSettings.ControlType)
 				{
 					case ERigControlType::Float:
 					case ERigControlType::ScaleFloat:
@@ -842,7 +867,7 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 					UScriptStruct* SettingsStruct = CastChecked<UScriptStruct>(SettingsProperty->Struct);
 					FStructOnScope SettingsScope(SettingsStruct);
 					FRigUnit_HierarchyAddControl_Settings* Settings = (FRigUnit_HierarchyAddControl_Settings*)SettingsScope.GetStructMemory();
-					Settings->ConfigureFrom(ControlElement, ControlElement->Settings);
+					Settings->ConfigureFrom(InHierarchy, ControlElement, InHierarchy->MakeControlSettings(ControlElement));
 					FString SettingsDefault;
 					SettingsStruct->ExportText(SettingsDefault, Settings, nullptr, nullptr, PPF_None, nullptr);
 
@@ -913,6 +938,11 @@ void IControlRigEditorAssetInterface::SetPreviewMesh(USkeletalMesh* PreviewMesh,
 	if(bMarkAsDirty)
 	{
 		Modify();
+
+		if(URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(GetRuntimeAssetInterface().GetObject()))
+		{
+			RuntimeAsset->Modify();
+		}
 	}
 
 	SetPreviewMeshImpl(PreviewMesh);
@@ -947,7 +977,9 @@ void IControlRigEditorAssetInterface::Serialize(FArchive& Ar)
 		{
 			GetModularRigModel().ForEachModule([&Ar](const FRigModuleReference* Module)
 				{
-					UObject* Asset = Module->ControlRigAssetReference.Get();
+					// Never load from Serialize: reference the asset only if it is already in memory. The path is a
+					// property too, so soft reference collectors still see an asset that is not.
+					UObject* Asset = Module->GetModuleAssetPath().ResolveObject();
 					Ar << Asset;
 					return true;
 				});
@@ -1005,16 +1037,33 @@ void IControlRigEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveCo
 	GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings.bFoldAssignments = true;
 	GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings.bFoldLiterals = true;
 
-	GetExposesAnimatableControls() = false;
-	GetHierarchy()->ForEach<FRigControlElement>([this](FRigControlElement* ControlElement) -> bool
+	bool bHasControls = false;
+	bool bHasAnimatableControls = false;
+	GetHierarchy()->ForEach<FRigControlElement>([this, &bHasControls, &bHasAnimatableControls](FRigControlElement* ControlElement) -> bool
     {
+		// The rig has at least one control on it.
+		bHasControls = true;
+
 		if (GetHierarchy()->IsAnimatable(ControlElement))
 		{
-			GetExposesAnimatableControls() = true;
+			bHasAnimatableControls = true;
+			// An animatable control also satisfies bHasControls, so we can stop scanning.
 			return false;
 		}
+		// Keep iterating in case a later control is animatable.
 		return true;
 	});
+	SetSupportsControls(bHasControls);
+	SetExposesAnimatableControls(bHasAnimatableControls);
+
+	// SupportedEventNames was just refreshed by IRigVMEditorAssetInterface::PreSave (UpdateSupportedEventNames),
+	// so this reflects the events the compiled rig actually exposes. Mirrors UControlRig::SupportsBackwardsSolve().
+	// Only the current "Backwards Solve" name is tested here, not the legacy "Inverse" that the sequencer bake filter
+	// also matches: these entry names come from a fresh recompile, and older "Inverse" events are remapped to the
+	// current name when legacy assets load (see the influence-map event-name remap in UControlRig), so a freshly-saved
+	// rig never carries "Inverse". Note the bake filter keys off SupportedEventNames directly, not this bool — this tag
+	// is for display / future consumers — so the two cannot disagree on freshly-saved (or freshly-cooked) content.
+	SetSupportsInversion(GetRigVMAssetInterface()->GetSupportedEventNames().Contains(FRigUnit_InverseExecution::EventName));
 
 	if(IsControlRigModule())
 	{
@@ -1056,6 +1105,21 @@ void IControlRigEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveCo
 		IAssetRegistry::GetChecked().AssetTagsFinalized(*GetObject());
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+void IControlRigEditorAssetInterface::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	// we append the object version to the hash so that we invalidate
+	// cooked assets based on this.
+	int32 ObjectVersion = (int32)FControlRigObjectVersion::LatestVersion;
+	Context.Update(&ObjectVersion, sizeof(ObjectVersion));
+
+	// we also append the cook version to the hash so that we invalidate
+	// cooked assets based on the enum independent from the object version.
+	int32 CookVersion = (int32)EControlRigCookVersion::LatestVersion;
+	Context.Update(&CookVersion, sizeof(CookVersion));
+}
+#endif
 
 TArray<FModuleReferenceData> IControlRigEditorAssetInterface::FindReferencesToModule() const
 {
@@ -1356,44 +1420,60 @@ bool IControlRigEditorAssetInterface::ResolveConnector(const FRigElementKey& Dra
 
 bool IControlRigEditorAssetInterface::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
 {
-	FScopedTransaction Transaction(LOCTEXT("ResolveConnector", "Resolve connector"));
-
-	if(bSetupUndoRedo)
-	{
-		Modify();
-	}
-
 	TArray<FRigElementKey> FilteredKeys = TargetKeys;
 	FilteredKeys.RemoveAll([](const FRigElementKey& Key)
 	{
 		return !Key.IsValid();
 	});
-	
+
+	// When GetArrayConnectionMap() already maps DraggedKey to FilteredKeys, return before Transaction and Modify(), so the call changes nothing.
 	if(!FilteredKeys.IsEmpty())
 	{
-		FRigElementKeyCollection& ExistingTargetKeys = GetArrayConnectionMap().FindOrAdd(DraggedKey);
-
-		if(ExistingTargetKeys.Num() == FilteredKeys.Num())
+		if (const FRigElementKeyCollection* ExistingTargetKeys = GetArrayConnectionMap().Find(DraggedKey))
 		{
-			bool bCompleteMatch = true;
-			for(int32 Index = 0; Index < ExistingTargetKeys.Num(); Index++)
+			if(ExistingTargetKeys->Num() == FilteredKeys.Num())
 			{
-				if(ExistingTargetKeys[Index] != FilteredKeys[Index])
+				bool bCompleteMatch = true;
+				for(int32 Index = 0; Index < ExistingTargetKeys->Num(); Index++)
 				{
-					bCompleteMatch = false;
-					break;
+					if((*ExistingTargetKeys)[Index] != FilteredKeys[Index])
+					{
+						bCompleteMatch = false;
+						break;
+					}
+				}
+				if(bCompleteMatch)
+				{
+					return false;
 				}
 			}
-			if(bCompleteMatch)
-			{
-				return false;
-			}
 		}
-		ExistingTargetKeys.Keys = FilteredKeys;
+	}
 
+	FScopedTransaction Transaction(LOCTEXT("ResolveConnector", "Resolve connector"));
+
+	// On a modular rig, UModularRigController calls Modify() on GetOuterForModularModel() once it accepts the change, so a
+	// refused change leaves Transaction empty and the asset unmodified.
+	const bool bModifiesAssetDirectly = bSetupUndoRedo && !IsModularRig();
+	if(bModifiesAssetDirectly)
+	{
+		Modify();
+
+		// Record the runtime asset too, so undo restores GetArrayConnectionMap() when the runtime asset holds the map.
+		if(URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(GetRuntimeAssetInterface().GetObject()))
+		{
+			RuntimeAsset->Modify();
+		}
+	}
+
+	if(!FilteredKeys.IsEmpty())
+	{
 		if (IsModularRig())
 		{
-			// Add connection to the model
+			// Add connection to the model. On success, the controller synchronously fires a ConnectionChanged
+			// notification that resets and rebuilds GetArrayConnectionMap() from the model (see UpdateConnectionMapFromModel) -
+			// so the map already reflects this connection afterward; don't hold a reference into
+			// it across this call, and don't write into it again below.
 			if (UModularRigController* Controller = GetModularRigController())
 			{
 				Controller->ConnectConnectorToElements(DraggedKey, FilteredKeys, bSetupUndoRedo, GetModularRigSettings().bAutoResolve);
@@ -1401,7 +1481,7 @@ bool IControlRigEditorAssetInterface::ResolveConnectorToArray(const FRigElementK
 		}
 		else
 		{
-			GetArrayConnectionMap().FindOrAdd(DraggedKey) = ExistingTargetKeys;
+			GetArrayConnectionMap().FindOrAdd(DraggedKey).Keys = FilteredKeys;
 		}
 	}
 	else
@@ -1461,7 +1541,7 @@ void IControlRigEditorAssetInterface::PostLoad()
 	if(IsControlRigModule() && GetHierarchy())
 	{
 		// backwards compat - makes sure to only ever allow one primary connector
-		TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetConnectors();
+		TArray<FRigConnectorElement*> Connectors = GetHierarchy()->GetConnectorElements();
 		const int32 NumPrimaryConnectors = Algo::CountIf(Connectors, [](const FRigConnectorElement* InConnector) -> bool
 		{
 			return InConnector->IsPrimary();
@@ -1519,6 +1599,15 @@ void IControlRigEditorAssetInterface::PostLoad()
 
 void IControlRigEditorAssetInterface::HandlePackageDone()
 {
+	// Idempotency guard. A modular rig dependent drives this directly on its modules ahead of the engine's
+	// own OnEndLoadPackage dispatch (FinalizeModuleDependenciesFirst); without this guard the later natural
+	// dispatch would re-run the modular finalize/recompile. See HasHandledPackageDone.
+	if (bHasHandledPackageDone)
+	{
+		return;
+	}
+	bHasHandledPackageDone = true;
+
 	if (ShapeLibrariesToLoadOnPackageLoaded.Num() > 0)
 	{
 		for(const FString& ShapeLibraryToLoadOnPackageLoaded : ShapeLibrariesToLoadOnPackageLoaded)
@@ -1544,15 +1633,38 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 	
 	if(IsModularRig())
 	{
-		// force load all dependencies
+		// The package has finished loading, so a module saved with a soft reference can be loaded now.
 		GetModularRigModel().ForEachModule([](const FRigModuleReference* Element) -> bool
 		{
-			(void)Element->ControlRigAssetReference.LoadSynchronous(/*bForceLoad=*/true);
-			const_cast<FRigModuleReference*>(Element)->PatchModelsOnLoad();
+			FRigModuleReference* Module = const_cast<FRigModuleReference*>(Element);
+			constexpr bool bForceLoad = true;
+			Module->ResolveModuleAsset(bForceLoad);
+			Module->PatchModelsOnLoad();
 			return true;
 		});
 
+		// The modules are now loaded, but during load OnEndLoadPackage dispatches the whole package batch in
+		// registration order rather than dependency order, so a module's own HandlePackageDone (which recompiles
+		// it and reinstances its CDO/VM) may not have run yet. Recompiling the modular rig against a not-yet-
+		// finalized module builds module instances whose VM work memory references a CDO that is reinstanced
+		// afterwards - a dangling free later crashes (UE-381080 follow-up). Drive the modules' finalization first.
+		TSet<UObject*> VisitedModules;
+		FinalizeModuleDependenciesFirst(VisitedModules);
+
 		RecompileModularRig();
+	}
+
+	const bool bStoreWasInitialized = EnumHasAnyFlags(GetHierarchySettings().PromiseStore.GetFlags(), ERigPromiseStoreFlags::CRP_Initialized);
+
+	const bool bNeedsPromiseUpgrade =
+		GIsEditor &&
+		!IsRunningCommandlet() &&
+		!bStoreWasInitialized &&
+		UE::ControlRig::Promises::ArePromisesEnabled();
+
+	if (bNeedsPromiseUpgrade)
+	{
+		IControlRigEditorModule::Get().UpgradeAssetToStorePromises(*this);
 	}
 }
 
@@ -1582,6 +1694,17 @@ void IControlRigEditorAssetInterface::HandleConfigureRigVMController(const FRigV
 			}
 		}
 	});
+}
+
+URigVMGraph* IControlRigEditorAssetInterface::AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if(!SupportsEventGraphs())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Cannot add graph '%s' to '%s'. Modular rigs do not support event graphs."), *InName, *GetObject()->GetPathName()));
+		return nullptr;
+	}
+
+	return GetRigVMAssetInterface()->IRigVMEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 #endif
@@ -1640,7 +1763,7 @@ void IControlRigEditorAssetInterface::GetPreloadDependencies(TArray<UObject*>& O
 {
 	for (FRigModuleReference& Module : GetModularRigModel().Modules)
 	{
-		OutDeps.Add(Module.ControlRigAssetReference.Get());
+		OutDeps.Add(Module.GetModuleAsset().Get());
 	}
 }
 
@@ -1656,20 +1779,311 @@ IRigVMEditorModule* IControlRigEditorAssetInterface::GetEditorModule() const
 }
 #endif
 
+static constexpr TCHAR ModularRigControllerVariableName[] = TEXT("modular_rig_controller");
+static constexpr TCHAR AssetVariantVariableName[] = TEXT("asset_variant");
+
+/** Returns the command that writes InPythonValue into the asset setting InPropertyName of InAsset's settings class. */
+static FString GenerateSetAssetSettingPythonCommand(
+	const IControlRigEditorAssetInterface& InAsset,
+	const FName& InPropertyName,
+	const FString& InPythonValue)
+{
+	return FString::Printf(
+		TEXT("%s.set_editor_property('%s', %s)"),
+		InAsset.GetAssetSettingsPythonVariableName(),
+		*RigVMPythonUtils::PropertyToPythonName(InAsset.GetAssetSettingsClass(), InPropertyName),
+		*InPythonValue);
+}
+
+/** Returns the commands that define the modular rig controller and remove every module the factory adds. */
+static TArray<FString> GenerateRemoveFactoryModulesPythonCommands(const UClass* InAssetClass)
+{
+	TArray<FString> Commands;
+	Commands.Add(FString::Printf(
+		TEXT("%s = %s.%s()"),
+		ModularRigControllerVariableName,
+		RigVMPythonUtils::ScriptVariableNames::Asset,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(InAssetClass, IControlRigEditorAssetInterface, GetModularRigController)));
+
+	// Remove the modules the factory adds in one expression line, so the model holds only the stored modules and the line runs as a single statement
+	Commands.Add(FString::Printf(
+		TEXT("[%s.%s(module_name) for module_name in %s.%s()]"),
+		ModularRigControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, DeleteModule),
+		ModularRigControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, GetAllModules)));
+
+	return Commands;
+}
+
+/** Returns one command for each entry of InArrayConnectionMap whose connector InHierarchy holds, which resolves the entry's connector to the entry's targets. */
+static TArray<FString> GenerateResolveConnectorPythonCommands(
+	const UClass* InAssetClass,
+	const URigHierarchy& InHierarchy,
+	const TMap<FRigElementKey, FRigElementKeyCollection>& InArrayConnectionMap)
+{
+	const FString ResolveFunctionPythonName = UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(
+		InAssetClass,
+		IControlRigEditorAssetInterface,
+		ResolveConnectorToArray);
+
+	constexpr bool bFollowRedirector = false;
+
+	TArray<FString> Commands;
+	for (const TPair<FRigElementKey, FRigElementKeyCollection>& Connection : InArrayConnectionMap)
+	{
+		// Skip a connector that InHierarchy doesn't hold, so the script doesn't resolve a connector the hierarchy commands don't create.
+		if (!InHierarchy.Find<FRigConnectorElement>(Connection.Key, bFollowRedirector))
+		{
+			continue;
+		}
+
+		TArray<FString> TargetKeyStrings;
+		for (const FRigElementKey& TargetKey : Connection.Value.Keys)
+		{
+			TargetKeyStrings.Add(TargetKey.ToPythonString());
+		}
+
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [%s])"),
+			RigVMPythonUtils::ScriptVariableNames::Asset,
+			*ResolveFunctionPythonName,
+			*Connection.Key.ToPythonString(),
+			*FString::Join(TargetKeyStrings, TEXT(", "))));
+	}
+
+	return Commands;
+}
+
+static TArray<FString> GenerateModularRigModelPythonCommands(const FModularRigModel& InModel)
+{
+	TArray<FString> Commands;
+	for (const FRigModuleReference& Module : InModel.Modules)
+	{
+		constexpr bool bForceLoad = true;
+		const FString ModuleAssetPathName = Module.GetModuleAsset(bForceLoad).GetPathName();
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, %s.%s(unreal.load_object(None, %s)), %s)"),
+			ModularRigControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, AddModuleFromAssetReference),
+			*RigVMPythonUtils::StringToPythonString(Module.Name.ToString()),
+			*RigVMPythonUtils::ClassToPythonName(UControlRigAssetReferenceLibrary::StaticClass()),
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UControlRigAssetReferenceLibrary, GetStrongReferenceFromAsset),
+			*RigVMPythonUtils::StringToPythonString(ModuleAssetPathName),
+			*RigVMPythonUtils::StringToPythonString(Module.ParentModuleName.ToString())));
+	}
+
+	for (const TPair<FRigHierarchyModulePath, FName>& PreviousModulePath : InModel.PreviousModulePaths)
+	{
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, %s)"),
+			ModularRigControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, SetPreviousModulePath),
+			*RigVMPythonUtils::StringToPythonString(PreviousModulePath.Key.GetPath()),
+			*RigVMPythonUtils::StringToPythonString(PreviousModulePath.Value.ToString())));
+	}
+
+	for (const FModularRigSingleConnection& Connection : InModel.Connections)
+	{
+		TArray<FString> TargetPythonStrings;
+		for (const FRigElementKey& Target : Connection.Targets)
+		{
+			TargetPythonStrings.Add(Target.ToPythonString());
+		}
+
+		// Pass False to bSetupUndo, bAutoResolveOtherConnectors and bCheckValidConnection, so the replay sets only the stored connection and skips the validity check
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [%s], False, False, False)"),
+			ModularRigControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, ConnectConnectorToElements),
+			*Connection.Connector.ToPythonString(),
+			*FString::Join(TargetPythonStrings, TEXT(", "))));
+	}
+
+	// Leave the defaults out of the settings, so the import writes only the stored overrides and bindings
+	FModularRigModuleSettingsSetForClipboard ModuleSettingsSet;
+	for (const FRigModuleReference& Module : InModel.Modules)
+	{
+		const bool bHasSettings = !Module.ConfigOverrides.IsEmpty() || !Module.Bindings.IsEmpty();
+		if (!bHasSettings)
+		{
+			continue;
+		}
+
+		FModularRigModuleSettingsForClipboard& ModuleSettings = ModuleSettingsSet.Settings.Add(
+			Module.Name);
+		constexpr bool bForceLoad = true;
+		ModuleSettings.ModuleClass = Module.GetModuleAsset(bForceLoad).ToSoftObjectPath();
+		for (const FControlRigOverrideValue& Override : Module.ConfigOverrides)
+		{
+			if (Override.IsValid())
+			{
+				ModuleSettings.Overrides.Add(Override.GetPath(), Override.ToString());
+			}
+		}
+
+		ModuleSettings.Bindings = Module.Bindings;
+	}
+
+	if (!ModuleSettingsSet.Settings.IsEmpty())
+	{
+		FString ModuleSettingsSetText;
+		FModularRigModuleSettingsSetForClipboard::StaticStruct()->ExportText(
+			ModuleSettingsSetText,
+			&ModuleSettingsSet,
+			nullptr,
+			nullptr,
+			PPF_None,
+			nullptr);
+
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [])"),
+			ModularRigControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, ImportModuleSettingsFromString),
+			*RigVMPythonUtils::StringToPythonString(ModuleSettingsSetText)));
+	}
+
+	return Commands;
+}
+
 TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands()
 {
 	TArray<FString> InternalCommands;
 
+	// Remove the factory's modules before the hierarchy commands, so the stored connector copies of a module with a factory module's name stay
+	if (IsModularRig())
+	{
+		InternalCommands.Append(GenerateRemoveFactoryModulesPythonCommands(GetObject()->GetClass()));
+	}
+
 	// Hierarchy
 	InternalCommands.Append(GetHierarchy()->GetController(true)->GeneratePythonCommands());
 
+	// Resolve the connectors after the hierarchy commands, so each connector exists. A modular rig rebuilds GetArrayConnectionMap() from its model.
+	if (!IsModularRig())
+	{
+		InternalCommands.Append(GenerateResolveConnectorPythonCommands(GetObject()->GetClass(), *GetHierarchy(), GetArrayConnectionMap()));
+	}
+
 #if WITH_EDITORONLY_DATA
-	const FString PreviewMeshPath = GetPreviewMesh()->GetPathName();
-	InternalCommands.Add(FString::Printf(TEXT("asset.set_preview_mesh(unreal.load_object(name='%s', outer=None))"),
-		*PreviewMeshPath));
+	const FSoftObjectPath PreviewMeshPath = GetPreviewSkeletalMesh().ToSoftObjectPath();
+	const FString PreviewMeshExpression = PreviewMeshPath.IsNull() ?
+		FString(TEXT("None")) :
+		FString::Printf(TEXT("unreal.load_object(name='%s', outer=None)"), *PreviewMeshPath.ToString());
+	InternalCommands.Add(FString::Printf(TEXT("asset.set_preview_mesh(%s)"), *PreviewMeshExpression));
+
+	const FName ShapeLibrariesPropertyName("ShapeLibraries");
+	const FProperty* ShapeLibrariesProperty = FindFProperty<FProperty>(
+		GetAssetSettingsClass(),
+		ShapeLibrariesPropertyName);
+	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>> NewAssetShapeLibraries = {
+		UControlRigSettings::Get()->DefaultShapeLibrary};
+
+	const bool bWritesShapeLibraries = ShapeLibrariesProperty && GetShapeLibraries() != NewAssetShapeLibraries;
+	if (bWritesShapeLibraries)
+	{
+		const FString ShapeLibrariesPythonValue = RigVMPythonUtils::PropertyValueToPythonString(
+			ShapeLibrariesProperty,
+			&GetShapeLibraries());
+		InternalCommands.Add(GenerateSetAssetSettingPythonCommand(
+			*this,
+			ShapeLibrariesPropertyName,
+			ShapeLibrariesPythonValue));
+	}
+
+	// Import only the variant's tags into a copy of the asset's own variant, so the asset keeps its own variant guid
+	const FRigVMVariant& AssetVariant = GetRigVMAssetInterface()->GetAssetVariant();
+	if (!AssetVariant.Tags.IsEmpty())
+	{
+		const FName AssetVariantPropertyName("AssetVariant");
+		const FString AssetVariantPythonName = RigVMPythonUtils::PropertyToPythonName(
+			GetAssetSettingsClass(),
+			AssetVariantPropertyName);
+
+		const FRigVMVariant DefaultVariant;
+		FRigVMVariant TagsVariant;
+		TagsVariant.Tags = AssetVariant.Tags;
+		FString TagsVariantText;
+		FRigVMVariant::StaticStruct()->ExportText(
+			TagsVariantText,
+			&TagsVariant,
+			&DefaultVariant,
+			nullptr,
+			PPF_None,
+			nullptr);
+
+		InternalCommands.Add(FString::Printf(
+			TEXT("%s = %s.get_editor_property('%s')"),
+			AssetVariantVariableName,
+			GetAssetSettingsPythonVariableName(),
+			*AssetVariantPythonName));
+		InternalCommands.Add(FString::Printf(
+			TEXT("%s.import_text(%s)"),
+			AssetVariantVariableName,
+			*RigVMPythonUtils::StringToPythonString(TagsVariantText)));
+		InternalCommands.Add(GenerateSetAssetSettingPythonCommand(
+			*this,
+			AssetVariantPropertyName,
+			AssetVariantVariableName));
+	}
 #endif
 
 	InternalCommands.Append(GetRigVMAssetInterface()->IRigVMEditorAssetInterface::GeneratePythonCommands());
+
+	// Modules come after the variables, so a binding finds its source variable
+	if (IsModularRig())
+	{
+		InternalCommands.Append(GenerateModularRigModelPythonCommands(GetModularRigModel()));
+
+		const FModularRigSettings& ModularRigSettings = GetModularRigSettings();
+		const bool bHasDefaultModularRigSettings = ModularRigSettings == FModularRigSettings();
+		if (!bHasDefaultModularRigSettings)
+		{
+			const FString SettingsPythonValue = RigVMPythonUtils::StructValueToPythonString(
+				FModularRigSettings::StaticStruct(),
+				&ModularRigSettings);
+			InternalCommands.Add(GenerateSetAssetSettingPythonCommand(
+				*this,
+				FName("ModularRigSettings"),
+				SettingsPythonValue));
+		}
+	}
+
+	if (IsControlRigModule())
+	{
+		FRigModuleSettings WrittenSettings = GetRigModuleSettings();
+
+		// Clear ExposedConnectors on the copy, so the script leaves them out and PreSave rebuilds them from the hierarchy's connectors
+		WrittenSettings.ExposedConnectors.Reset();
+
+		// Write an FSoftObjectPath from its string, so the path survives, because Python doesn't export its properties
+		const auto WriteSoftObjectPath = [](const UScriptStruct* InStruct, const void* InValue)
+		{
+			if (InStruct != TBaseStructure<FSoftObjectPath>::Get())
+			{
+				return TOptional<FString>();
+			}
+
+			const FSoftObjectPath* SoftObjectPath = static_cast<const FSoftObjectPath*>(InValue);
+			return TOptional<FString>(FString::Printf(
+				TEXT("%s(%s)"),
+				*RigVMPythonUtils::StructToPythonName(InStruct),
+				*RigVMPythonUtils::StringToPythonString(SoftObjectPath->ToString())));
+		};
+
+		const FString SettingsPythonValue = RigVMPythonUtils::StructValueToPythonString(
+			FRigModuleSettings::StaticStruct(),
+			&WrittenSettings,
+			WriteSoftObjectPath);
+
+		// Insert the module settings before every other command, so the hierarchy and preview mesh commands run on a module
+		const FString SetSettingsCommand = GenerateSetAssetSettingPythonCommand(
+			*this,
+			FName("RigModuleSettings"),
+			SettingsPythonValue);
+		InternalCommands.Insert(SetSettingsCommand, 0);
+	}
+
 	return InternalCommands;
 }
 
@@ -1761,7 +2175,7 @@ void IControlRigEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 	if(IsControlRigModule())
 	{
 		const FString OldNameSpace = GetRigModuleSettings().Identifier.Name;
-		GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(GetObject()->GetName())).ToString();
+		GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(GetObject()->GetName()), true, UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH).ToString();
 		UpdateConnectionMapAfterRename(OldNameSpace);
 	}
 
@@ -1779,7 +2193,7 @@ void IControlRigEditorAssetInterface::PostRename(UObject* OldOuter, const FName 
 		// not the EditorAsset's name (sub-object with _EditorOnly suffix)
 		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
 		{
-			GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(RuntimeAsset.GetObject()->GetName())).ToString();
+			GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(RuntimeAsset.GetObject()->GetName()), true, UE_RIGHIERARCHY_DEFAULT_MAX_NAME_LENGTH).ToString();
 		}
 		UpdateConnectionMapAfterRename(OldNameSpace);
 	}
@@ -1818,7 +2232,7 @@ FName IControlRigEditorAssetInterface::AddTransientControl(const URigVMUnitNode*
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			FName ControlName = InstancedControlRig->AddTransientControl(InNode, InTarget);
 			if (ReturnName.IsEqual(NAME_None))
@@ -1844,7 +2258,7 @@ FName IControlRigEditorAssetInterface::RemoveTransientControl(const URigVMUnitNo
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			FName Name = InstancedControlRig->RemoveTransientControl(InNode, InTarget);
 			if (RemovedName.IsEqual(NAME_None))
@@ -1873,7 +2287,7 @@ FName IControlRigEditorAssetInterface::AddTransientControl(const FRigElementKey&
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			if (InstancedControlRig->DynamicHierarchy)
 			{ 
@@ -1888,7 +2302,7 @@ FName IControlRigEditorAssetInterface::AddTransientControl(const FRigElementKey&
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			// restore the element transforms so that transient controls are created at the right place
 			if (const FTransform* SavedTransform = SavedElementLocalTransforms.Find(InstancedControlRig))
@@ -1924,7 +2338,7 @@ FName IControlRigEditorAssetInterface::RemoveTransientControl(const FRigElementK
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			FName Name = InstancedControlRig->RemoveTransientControl(InElement);
 			if (RemovedName.IsEqual(NAME_None))
@@ -1946,7 +2360,7 @@ void IControlRigEditorAssetInterface::ClearTransientControls()
 		for (UObject* ArchetypeInstance : ArchetypeInstances)
 		{
 			UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-			if (InstancedControlRig)
+			if (IsValid(InstancedControlRig))
 			{
 				if (URigHierarchy* InstanceHierarchy = InstancedControlRig->GetHierarchy())
 				{
@@ -1976,7 +2390,7 @@ void IControlRigEditorAssetInterface::ClearTransientControls()
 		for (UObject* ArchetypeInstance : ArchetypeInstances)
 		{
 			UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-			if (InstancedControlRig)
+			if (IsValid(InstancedControlRig))
 			{
 				InstancedControlRig->ClearTransientControls();
 			}
@@ -1994,28 +2408,103 @@ UModularRigController* IControlRigEditorAssetInterface::GetModularRigController(
 	return GetModularRigModel().GetController();
 }
 
+void IControlRigEditorAssetInterface::FinalizeModuleDependenciesFirst(TSet<UObject*>& InOutVisited)
+{
+	// Suppress the reactive per-module refresh for the duration of the finalize. Finalizing a module recompiles
+	// its VM, which broadcasts back to this modular rig and would re-enter OnModularDependencyChanged ->
+	// RefreshModuleConnectors -> hierarchy topology copy against modules that are not finalized yet (a dangling
+	// element key -> corrupt FName crash). We run that refresh exactly once at the end instead.
+	bIsFinalizingModuleDependencies = true;
+	bModuleDependencyChangeWasSuppressed = false;
+
+	// Depth-first: for each module this rig references, force the module's own HandlePackageDone (recompile)
+	// to run before we recompile the modular rig against it. See the header for why the natural load order
+	// can leave modules un-finalized at this point.
+	GetModularRigModel().ForEachModule([&InOutVisited](const FRigModuleReference* Element) -> bool
+	{
+		// Resolve the module's editor asset (its blueprint) via the established strong-reference path. The
+		// module package is already loaded by now (HandlePackageDone force-loads dependencies), so this does
+		// not trigger a new load - GetEditorAsset just returns the in-memory asset.
+		UObject* ModuleAssetObject = Element->GetModuleAsset().GetEditorAsset();
+		if (ModuleAssetObject == nullptr || InOutVisited.Contains(ModuleAssetObject))
+		{
+			return true;
+		}
+		InOutVisited.Add(ModuleAssetObject);
+
+		FControlRigAssetInterfacePtr ModuleAsset = ModuleAssetObject;
+		if (!ModuleAsset)
+		{
+			return true;
+		}
+
+		// Recurse first so a module that is itself a modular rig finalizes its own modules before it does.
+		ModuleAsset->FinalizeModuleDependenciesFirst(InOutVisited);
+
+		// Only drive it if the engine's batch dispatch hasn't already finalized this module.
+		if (!ModuleAsset->HasHandledPackageDone())
+		{
+			ModuleAsset->HandlePackageDone();
+		}
+		return true;
+	});
+
+	bIsFinalizingModuleDependencies = false;
+
+	// Now that every module is finalized, run the single refresh we suppressed above (if any dependency change
+	// actually fired). nullptr means "a dependency changed, refresh everything" - see OnModularDependencyChanged.
+	if (bModuleDependencyChangeWasSuppressed)
+	{
+		bModuleDependencyChangeWasSuppressed = false;
+		OnModularDependencyChanged(nullptr);
+	}
+}
+
 void IControlRigEditorAssetInterface::RecompileModularRig()
 {
-	RefreshModuleConnectors();
-	OnModularRigPreCompiled().Broadcast(GetRigVMAssetInterface());
-	
-	FControlRigAssetStrongReference RigSource = GetControlRigAssetReference();
-	if (RigSource.IsModularRig())
+	// Coalesce re-entrant recompiles. The work below broadcasts OnModularRigCompiled / OnVMCompiled and runs
+	// RequestConstructionOnAllModules, all of which can route back to this rig's OnModularDependencyChanged and
+	// request another RecompileModularRig. Running that nested recompile now would ResetModules() and rebuild
+	// the module instances this call is still initializing, freeing their VM work memory mid-InitializeFromCDO
+	// (UE-381080 crash). If a recompile is already in flight, just remember that another was requested and let
+	// the in-flight one repeat at the end.
+	if (bIsRecompilingModularRig)
 	{
-		PropagateModuleHierarchyFromBPToInstances();
-		RequestConstructionOnAllModules();
+		bModularRigRecompilePending = true;
+		return;
 	}
-	
-	UpdateModularDependencyDelegates();
+
+	TGuardValue<bool> RecompileGuard(bIsRecompilingModularRig, true);
+
+	do
+	{
+		bModularRigRecompilePending = false;
+
+		RefreshModuleConnectors();
+		OnModularRigPreCompiled().Broadcast(GetRigVMAssetInterface());
+
+		FControlRigAssetStrongReference RigSource = GetControlRigAssetReference();
+		if (RigSource.IsModularRig())
+		{
+			PropagateModuleHierarchyFromBPToInstances();
+			RequestConstructionOnAllModules();
+		}
+
+		UpdateModularDependencyDelegates();
 
 #if WITH_EDITOR
-	if(GetObjectBeingDebugged() == nullptr)
-	{
-		GetRigVMAssetInterface()->SetObjectBeingDebugged(CreateControlRig());
-	}
+		if(GetObjectBeingDebugged() == nullptr)
+		{
+			GetRigVMAssetInterface()->SetObjectBeingDebugged(CreateControlRig());
+		}
 #endif
 
-	OnModularRigCompiled().Broadcast(GetRigVMAssetInterface());
+		OnModularRigCompiled().Broadcast(GetRigVMAssetInterface());
+
+		// If a re-entrant request arrived while we were compiling, run exactly one more pass to honor it -
+		// now serialized (not nested), so it can't tear down instances mid-initialization.
+	}
+	while (bModularRigRecompilePending);
 }
 
 #endif
@@ -2056,7 +2545,7 @@ void IControlRigEditorAssetInterface::PatchRigElementKeyCacheOnLoad()
 {
 	if (GetObject()->GetLinkerCustomVersion(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigElementKeyCache)
 	{
-		for (URigVMGraph* Graph : GetRigVMAssetInterface()->GetAllModels())
+		for (URigVMGraph* Graph : GetRigVMAssetInterface()->GetModelsOwnedByAsset())
 		{
 			URigVMController* Controller = GetRigVMAssetInterface()->GetOrCreateController(Graph);
 			TGuardValue<bool> DisablePinDefaultValueValidation(Controller->bValidatePinDefaults, false);
@@ -2150,7 +2639,7 @@ void IControlRigEditorAssetInterface::PatchPropagateToChildren()
 		return nullptr;
 	};
 
-	for (URigVMGraph* Graph : GetRigVMAssetInterface()->GetAllModels())
+	for (URigVMGraph* Graph : GetRigVMAssetInterface()->GetModelsOwnedByAsset())
 	{
 		TArray< const URigVMPin* > PinsToUpdate;
 		for (const URigVMNode* Node : Graph->GetNodes())
@@ -2566,7 +3055,7 @@ void IControlRigEditorAssetInterface::UpdateModularDependencyDelegates()
 	TArray<FControlRigAssetInterfacePtr> VisitList;
 	GetModularRigModel().ForEachModule([&VisitList, this](const FRigModuleReference* Element) -> bool
 	{
-		if(FControlRigAssetInterfacePtr ModuleBlueprint = Element->ControlRigAssetReference.LoadStrongReference().GetEditorAsset())
+		if(FControlRigAssetInterfacePtr ModuleBlueprint = Element->GetModuleAsset().GetEditorAsset())
 		{
 				if(!VisitList.Contains(ModuleBlueprint))
 				{
@@ -2597,6 +3086,20 @@ void IControlRigEditorAssetInterface::OnModularDependencyVMCompiled(UObject* InM
 
 void IControlRigEditorAssetInterface::OnModularDependencyChanged(FRigVMEditorAssetInterfacePtr InModuleBlueprint)
 {
+	// InModuleBlueprint identifies which dependency changed but is not actually consumed here - this always
+	// does a full refresh of the modular rig. Passing nullptr is therefore valid and means "a dependency
+	// changed, refresh everything"; FinalizeModuleDependenciesFirst uses that to run a single deferred refresh.
+
+	// While we are finalizing this modular rig's modules (FinalizeModuleDependenciesFirst), each module's
+	// recompile broadcasts back here. Refreshing now would copy the hierarchy topology against modules that are
+	// not finalized yet (dangling element key -> corrupt FName crash). Suppress the reactive refresh and let
+	// FinalizeModuleDependenciesFirst run it once at the end, when all modules are finalized.
+	if (bIsFinalizingModuleDependencies)
+	{
+		bModuleDependencyChangeWasSuppressed = true;
+		return;
+	}
+
 	RefreshModuleVariables();
 	RefreshModuleConnectors();
 	RecompileModularRig();
@@ -2653,6 +3156,22 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors()
 	PropagateHierarchyFromBPToInstances();
 }
 
+// Whether the module's settings can be read yet. A module that has not loaded, or whose defaults are still
+// being serialized, reports no exposed connectors at all rather than failing.
+static bool AreModuleSettingsLoaded(const FControlRigAssetStrongReference& InModuleSource)
+{
+	const UObject* SettingsOwner = nullptr;
+	if (const TSubclassOf<UControlRig> BlueprintClass = InModuleSource.GetBlueprintClass())
+	{
+		SettingsOwner = BlueprintClass->GetDefaultObject(false);
+	}
+	else
+	{
+		SettingsOwner = InModuleSource.GetControlRigAsset();
+	}
+	return SettingsOwner != nullptr && !SettingsOwner->HasAnyFlags(RF_NeedLoad);
+}
+
 void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleReference* InModule, bool bPropagateHierarchy)
 {
 	if(!IsModularRig())
@@ -2661,13 +3180,22 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 	}
 
 	// avoid dead class pointers
-	if(!InModule->ControlRigAssetReference.IsValid())
+	const FControlRigAssetStrongReference ModuleSource = InModule->GetModuleAsset();
+	if(!ModuleSource.IsValid())
 	{
 		return;
 	}
 	
 	const bool bRemoveAllConnectors = !GetModularRigModel().FindModule(InModule->Name);
-	
+
+	// Reconciling against a module we cannot read would treat every one of its connectors as deleted and drop
+	// the connections authored on them. The unforced load declines during async loading - in every cook, and
+	// while the editor loads a map - so leave the rig as saved and let a later refresh that can read the module do the work.
+	if (!bRemoveAllConnectors && !AreModuleSettingsLoaded(ModuleSource))
+	{
+		return;
+	}
+
 	if (URigHierarchyController* Controller = GetHierarchyController())
 	{
 		FControlRigAssetStrongReference RigSource = GetControlRigAssetReference();
@@ -2685,15 +3213,26 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 			// connectors result in the right namespace metadata etc
 			FRigVMExtendedExecuteContext& Context = RigSource.GetRigVMExtendedExecuteContext();
 			FControlRigExecuteContext& PublicContext = Context.GetPublicDataSafe<FControlRigExecuteContext>();
-			const TArray<FRigModuleConnector>& ExpectedConnectors = InModule->ControlRigAssetReference.LoadStrongReference().GetRigModuleSettings().ExposedConnectors;
+			const TArray<FRigModuleConnector>& ExpectedConnectors = ModuleSource.GetRigModuleSettings().ExposedConnectors;
 
-			// rename the connectors since their keys have been patched
-			for(FRigElementKey& ConnectorKey : ExistingConnectors)
+			// Batch the rename under one mutation guard + notify deferral: otherwise each
+			// Controller::RenameElement privatizes the topology and a downstream CopyHierarchy
+			// re-shares it between iterations, costing ~N clones instead of 1.
+			// Deferral must be declared FIRST so its dtor runs LAST: the guard releases the
+			// lock and bumps the topology version before the deferred notifications drain
+			// (one of the listeners calls CopyHierarchy and re-shares the topology).
 			{
-				const FRigElementKey PatchedKey = ConnectorKey.ConvertToModuleNameFormat(&GetModularRigModel().PreviousModulePaths);
-				if(ConnectorKey != PatchedKey)
+				FRigHierarchyNotifyDeferral RenameNotifyDeferral(GetHierarchy());
+				FRigHierarchyMutationGuard RenameBatchGuard(GetHierarchy(),
+					FRigHierarchyMutationGuard::EBumpFlags::Topology);
+
+				for(FRigElementKey& ConnectorKey : ExistingConnectors)
 				{
-					ConnectorKey = Controller->RenameElement(ConnectorKey, PatchedKey.Name);
+					const FRigElementKey PatchedKey = ConnectorKey.ConvertToModuleNameFormat(&GetModularRigModel().PreviousModulePaths);
+					if(ConnectorKey != PatchedKey)
+					{
+						ConnectorKey = Controller->RenameElement(ConnectorKey, PatchedKey.Name);
+					}
 				}
 			}
 
@@ -2713,6 +3252,7 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 					GetHierarchy()->Modify();
 					(void)Controller->RemoveElement(ConnectorKey);
 					GetArrayConnectionMap().Remove(ConnectorKey);
+					GetModularRigModel().Connections.RemoveConnection(ConnectorKey);
 				}
 			}
 
@@ -2739,6 +3279,29 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 						// copy the connector settings
 						FRigConnectorElement* ExistingConnector = GetHierarchy()->FindChecked<FRigConnectorElement>(CombinedConnectorKey);
 						ExistingConnector->Settings = Connector.Settings;
+
+						// Write the module metadata, so a connector added before its module holds it as a connector added by the module does
+						GetHierarchy()->SetNameMetadata(CombinedConnectorKey, URigHierarchy::ModuleMetadataName, InModule->Name);
+
+						// The connector may have stopped being an array, in which case the targets stored
+						// before the change outnumber what it can hold now. Keep the first one - that is
+						// already the only target FindTargetFromConnector reports to the rig - and drop the
+						// rest, so the model agrees with the settings we just copied.
+						if(!ExistingConnector->IsArrayConnector())
+						{
+							FModularRigConnections& Connections = GetModularRigModel().Connections;
+							const TArray<FRigElementKey> Targets = Connections.FindTargetsFromConnector(CombinedConnectorKey);
+							if(Targets.Num() > 1)
+							{
+								UE_LOGF(LogControlRig, Warning,
+									"Connector %ls is no longer an array - keeping its first target %ls and discarding %d other(s).",
+									*CombinedConnectorKey.ToString(), *Targets[0].ToString(), Targets.Num() - 1);
+
+								// AddConnection replaces the existing entry and keeps the reverse map in step.
+								Connections.AddConnection(CombinedConnectorKey, {Targets[0]});
+								GetArrayConnectionMap().Add(CombinedConnectorKey, {{Targets[0]}});
+							}
+						}
 					}
 				}
 			}
@@ -2760,26 +3323,23 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		return;
 	}
 
-	const FRigBaseElement* InElement = InSubject.Element;
-	const FRigBaseComponent* InComponent = InSubject.Component;
-
 	switch(InNotification)
 	{
 		case ERigHierarchyNotification::ElementRemoved:
 		{
 			Modify();
-			GetInfluences().OnKeyRemoved(InElement->GetKey());
+			GetInfluences().OnKeyRemoved(InSubject.ElementKey);
 			PropagateHierarchyFromBPToInstances();
 			break;
 		}
 		case ERigHierarchyNotification::ElementRenamed:
 		{
 			Modify();
-			if(InElement)
+			if(InSubject.ElementKey.IsValid())
 			{
-				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InElement->GetKey());
-				const FRigElementKey OldKey(PreviousName, InElement->GetType());
-				HandleHierarchyElementKeyChanged(OldKey, InElement->GetKey());
+				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InSubject.ElementKey);
+				const FRigElementKey OldKey(PreviousName, InSubject.ElementKey.Type);
+				HandleHierarchyElementKeyChanged(OldKey, InSubject.ElementKey);
 			}
 			break;
 		}
@@ -2798,24 +3358,24 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		case ERigHierarchyNotification::ComponentRenamed:
 		{
 			Modify();
-			if(InComponent)
+			if(InSubject.ComponentKey.IsValid())
 			{
-				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InComponent->GetKey());
-				const FRigComponentKey OldKey(InComponent->GetElementKey(), PreviousName);
-				HandleHierarchyComponentKeyChanged(OldKey, InComponent->GetKey());
+				const FName PreviousName = InHierarchy->GetPreviousHierarchyName(InSubject.ComponentKey);
+				const FRigComponentKey OldKey(InSubject.ComponentKey.ElementKey, PreviousName);
+				HandleHierarchyComponentKeyChanged(OldKey, InSubject.ComponentKey);
 			}
 			break;
 		}
 		case ERigHierarchyNotification::ComponentReparented:
 		{
 			Modify();
-			if(InComponent)
+			if(InSubject.ComponentKey.IsValid())
 			{
-				const FRigHierarchyKey PreviousParent = InHierarchy->GetPreviousHierarchyParent(InComponent->GetKey());
+				const FRigHierarchyKey PreviousParent = InHierarchy->GetPreviousHierarchyParent(InSubject.ComponentKey);
 				if(PreviousParent.IsElement())
 				{
-					const FRigComponentKey OldKey(PreviousParent.GetElement(), InComponent->GetFName());
-					HandleHierarchyComponentKeyChanged(OldKey, InComponent->GetKey());
+					const FRigComponentKey OldKey(PreviousParent.GetElement(), InSubject.ComponentKey.Name);
+					HandleHierarchyComponentKeyChanged(OldKey, InSubject.ComponentKey);
 				}
 			}
 			break;
@@ -2823,9 +3383,10 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		case ERigHierarchyNotification::ElementSelected:
 		{
 			bool bClearTransientControls = true;
-			if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+			if (const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 			{
-				if (ControlElement->Settings.bIsTransientControl)
+				const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.bIsTransientControl)
 				{
 					bClearTransientControls = false;
 				}
@@ -2835,11 +3396,12 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 			{
 				if(UControlRig* RigBeingDebugged = Cast<UControlRig>(GetObjectBeingDebugged()))
 				{
-					const FName TransientControlName = UControlRig::GetNameForTransientControl(InElement->GetKey());
+					const FName TransientControlName = UControlRig::GetNameForTransientControl(InSubject.ElementKey);
 					const FRigElementKey TransientControlKey(TransientControlName, ERigElementType::Control);
 					if (const FRigControlElement* ControlElement = RigBeingDebugged->GetHierarchy()->Find<FRigControlElement>(TransientControlKey))
 					{
-						if (ControlElement->Settings.bIsTransientControl)
+						const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+						if (ControlElementSettings.bIsTransientControl)
 						{
 							bClearTransientControls = false;
 						}
@@ -2855,9 +3417,10 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		}
 		case ERigHierarchyNotification::ElementDeselected:
 		{
-			if (const FRigControlElement* ControlElement = Cast<FRigControlElement>(InElement))
+			if (const FRigControlElement* ControlElement = InHierarchy->Find<FRigControlElement>(InSubject.ElementKey))
 			{
-				if (ControlElement->Settings.bIsTransientControl)
+				const FControlSettingsTopology& ControlElementSettings = InHierarchy->GetControlSettingsTopology(ControlElement);
+				if (ControlElementSettings.bIsTransientControl)
 				{
 					ClearTransientControls();
 				}
@@ -2870,7 +3433,7 @@ void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotif
 		}
 	}
 
-	HierarchyModifiedEvent.Broadcast(InNotification, InHierarchy, InElement);
+	HierarchyModifiedEvent.Broadcast(InNotification, InHierarchy, InSubject);
 	
 #endif
 }
@@ -3205,6 +3768,12 @@ void IControlRigEditorAssetInterface::HandleRigModulesModified(EModularRigNotifi
 		}
 	}
 
+	// Derive the module reference data on every model change, so it matches the model before the asset is saved
+	if (IsModularRig())
+	{
+		GetModuleReferenceData() = GetModuleReferenceDataImpl();
+	}
+
 	if (bRecompile && ModulesRecompilationBracket == 0)
 	{
 		RecompileModularRig();
@@ -3219,7 +3788,7 @@ IControlRigEditorAssetInterface::FControlValueScope::FControlValueScope(FControl
 
 	if (UControlRig* CR = Cast<UControlRig>(Blueprint->GetObjectBeingDebugged()))
 	{
-		TArray<FRigControlElement*> Controls = CR->AvailableControls();
+		TConstArrayView<FRigControlElement*> Controls = CR->GetAvailableControls();
 		for (FRigControlElement* ControlElement : Controls)
 		{
 			ControlValues.Add(ControlElement->GetFName(), CR->GetControlValue(ControlElement->GetFName()));
@@ -3256,11 +3825,54 @@ URigHierarchy* UControlRigEditorAsset::GetHierarchy() const
 
 }
 
+TArray<UControlRigEditorAsset*> UControlRigEditorAsset::GetCurrentlyOpenRigEditorAssets()
+{
+	TArray<UControlRigEditorAsset*> EditorAssets;
+	for (const FControlRigAssetInterfacePtr& Asset : GetCurrentlyOpenRigAssets())
+	{
+		if (UControlRigEditorAsset* EditorAsset = Cast<UControlRigEditorAsset>(Asset.GetObject()))
+		{
+			EditorAssets.Add(EditorAsset);
+		}
+	}
+
+	return EditorAssets;
+}
+
+bool UControlRigEditorAsset::ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
+{
+	return ResolveConnectorToArray(ConnectorKey, {TargetKey}, bSetupUndoRedo);
+}
+
+bool UControlRigEditorAsset::ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
+{
+	// When the hierarchy doesn't hold a connector at ConnectorKey, return false, so a script never writes that key into
+	// GetArrayConnectionMap(). GetHierarchy() holds the connectors of a rig module and the module connectors of a
+	// modular rig, so the check accepts both.
+	const URigHierarchy* RigHierarchy = GetHierarchy();
+	const bool bIsConnector = RigHierarchy && RigHierarchy->Find<FRigConnectorElement>(ConnectorKey);
+	if (!bIsConnector)
+	{
+		UE_LOGF(LogControlRig, Error, "ResolveConnector: '%ls' is not a connector in %ls.", *ConnectorKey.ToString(), *GetPathName());
+		return false;
+	}
+
+	return IControlRigEditorAssetInterface::ResolveConnectorToArray(ConnectorKey, TargetKeys, bSetupUndoRedo);
+}
+
 void UControlRigEditorAsset::PreSave(FObjectPreSaveContext SaveContext)
 {
 	URigVMEditorAsset::PreSave(SaveContext);
 	IControlRigEditorAssetInterface::PreSave(SaveContext);
 }
+
+#if WITH_EDITORONLY_DATA
+void UControlRigEditorAsset::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	IControlRigEditorAssetInterface::AppendToClassSchema(Context);
+}
+#endif
 
 void UControlRigEditorAsset::PostRename(UObject* OldOuter, const FName OldName)
 {
@@ -3280,8 +3892,18 @@ FCompilerResultsLog UControlRigEditorAsset::CompileBlueprint()
 {
 	// Replicating what happens in FControlRigBlueprintCompilerContext::CopyTermDefaultsToDefaultObject
 
+	// Use the RuntimeAsset's path (the user-facing top-level asset),
+	// not the EditorAsset's path (sub-object with _EditorOnly suffix)
+	FString SourcePath = GetPathName();
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
+	{
+		SourcePath = RuntimeAsset.GetObject()->GetPathName();
+	}
+	CompileLog.SetSourcePath(SourcePath);
+	CompileLog.BeginEvent(TEXT("Compile"));
+
 	RecompileVM();
-	
+
 	GetHierarchy()->ResetPoseToInitial(ERigElementType::All);
 	// ResetPoseToInitial copies stale Initial dirty flags (both local and global) verbatim
 	// to Current. Resolve all dirty state so instances copying from this hierarchy via
@@ -3291,12 +3913,14 @@ FCompilerResultsLog UControlRigEditorAsset::CompileBlueprint()
 	GetHierarchy()->ClearListeningHierarchy();
 #endif
 	GetHierarchy()->Notify(ERigHierarchyNotification::HierarchyReset, {});
-	
+
 	{
 		TGuardValue<bool> GuardTemplateNameFlag(GIsGCingAfterBlueprintCompile, true);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
-	
+
+	CompileLog.EndEvent();
+
 	return CompileLog;
 }
 
@@ -3424,24 +4048,38 @@ FName UControlRigEditorAsset::GetItemTypeDisplayName() const
 	return EmptyDisplayName;
 }
 
-bool& UControlRigEditorAsset::GetSupportsInversion()
+bool UControlRigEditorAsset::GetSupportsInversion() const
 {
 	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
 	{
 		return RuntimeAsset->GetSupportsInversion();
 	}
-	static bool bSupportsInversion = false;
-	return bSupportsInversion;
+	return false;
 }
 
-bool& UControlRigEditorAsset::GetSupportsControls()
+void UControlRigEditorAsset::SetSupportsInversion(bool bInSupportsInversion)
+{
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
+	{
+		RuntimeAsset->SetSupportsInversion(bInSupportsInversion);
+	}
+}
+
+bool UControlRigEditorAsset::GetSupportsControls() const
 {
 	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
 	{
 		return RuntimeAsset->GetSupportsControls();
 	}
-	static bool bSupportsControls = false;
-	return bSupportsControls;
+	return false;
+}
+
+void UControlRigEditorAsset::SetSupportsControls(bool bInSupportsControls)
+{
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
+	{
+		RuntimeAsset->SetSupportsControls(bInSupportsControls);
+	}
 }
 
 TSoftObjectPtr<USkeletalMesh> UControlRigEditorAsset::GetPreviewSkeletalMesh() const
@@ -3473,14 +4111,21 @@ TSoftObjectPtr<UObject>& UControlRigEditorAsset::GetSourceCurveImport()
 	return EmptySourceCurveImport;
 }
 
-bool& UControlRigEditorAsset::GetExposesAnimatableControls()
+bool UControlRigEditorAsset::GetExposesAnimatableControls() const
 {
 	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
 	{
 		return RuntimeAsset->GetExposesAnimatableControls();
 	}
-	static bool bExposesAnimatableControls = false;
-	return bExposesAnimatableControls;
+	return false;
+}
+
+void UControlRigEditorAsset::SetExposesAnimatableControls(bool bInExposesAnimatableControls)
+{
+	if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = IControlRigEditorAssetInterface::GetRuntimeAssetInterface())
+	{
+		RuntimeAsset->SetExposesAnimatableControls(bInExposesAnimatableControls);
+	}
 }
 
 bool& UControlRigEditorAsset::GetAllowMultipleInstances()
@@ -3539,7 +4184,11 @@ TArray<FString> UControlRigEditorAsset::GeneratePythonContextCommands(const FStr
 	if (bCreateAsset)
 	{
 		InternalCommands.Add(TEXT("factory = unreal.ControlRigAssetFactory"));
-		InternalCommands.Add(FString::Printf(TEXT("runtime_asset = factory.create_new_control_rig_asset(desired_package_path = '%s')"), *InNewBlueprintName));
+		const TCHAR* const ModularRigPythonLiteral = IsModularRig() ? TEXT("True") : TEXT("False");
+		InternalCommands.Add(FString::Printf(
+			TEXT("runtime_asset = factory.create_new_control_rig_asset(desired_package_path = '%s', modular_rig = %s)"),
+			*InNewBlueprintName,
+			ModularRigPythonLiteral));
 	}
 	else
 	{
@@ -3548,7 +4197,19 @@ TArray<FString> UControlRigEditorAsset::GeneratePythonContextCommands(const FStr
 	InternalCommands.Add(TEXT("asset = runtime_asset.get_editor_asset()"));
 	InternalCommands.Add(TEXT("hierarchy = asset.get_hierarchy()"));
 	InternalCommands.Add(TEXT("hierarchy_controller = hierarchy.get_controller()"));
+	InternalCommands.Add(TEXT("library = asset.get_local_function_library()"));
+	InternalCommands.Add(TEXT("library_controller = asset.get_or_create_controller(library)"));
 	return InternalCommands;
+}
+
+const TCHAR* UControlRigEditorAsset::GetAssetSettingsPythonVariableName() const
+{
+	return RigVMPythonUtils::ScriptVariableNames::RuntimeAsset;
+}
+
+const UClass* UControlRigEditorAsset::GetAssetSettingsClass() const
+{
+	return UControlRigRuntimeAsset::StaticClass();
 }
 
 IRigVMEditorModule* UControlRigEditorAsset::GetEditorModule() const

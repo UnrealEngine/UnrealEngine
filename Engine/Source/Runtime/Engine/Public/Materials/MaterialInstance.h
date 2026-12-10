@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -524,6 +525,54 @@ struct FFontParameterValue
 	}
 };
 
+/** Editable Toon profile parameter. */
+USTRUCT(BlueprintType)
+struct FToonProfileParameterValue
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ToonProfileParameterValue)
+	FMaterialParameterInfo ParameterInfo;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ToonProfileParameterValue)
+	TObjectPtr<class UToonProfile> ParameterValue;
+
+	UPROPERTY()
+	FGuid ExpressionGUID;
+
+	explicit FToonProfileParameterValue(const FMaterialParameterInfo& InParameterInfo = FMaterialParameterInfo(), class UToonProfile* InValue = nullptr)
+		: ParameterInfo(InParameterInfo), ParameterValue(InValue)
+	{
+	}
+
+	bool IsOverride() const { return true; }
+
+	bool IsValid() const { return GetValue(*this) != nullptr; }
+
+	bool operator==(const FToonProfileParameterValue& Other) const
+	{
+		return
+			ParameterInfo == Other.ParameterInfo &&
+			ParameterValue == Other.ParameterValue &&
+			ExpressionGUID == Other.ExpressionGUID;
+	}
+	bool operator!=(const FToonProfileParameterValue& Other) const
+	{
+		return !((*this) == Other);
+	}
+
+	typedef const UToonProfile* ValueType;
+	static ValueType GetValue(const FToonProfileParameterValue& Parameter) { return Parameter.ParameterValue; }
+
+	void GetValue(FMaterialParameterMetadata& OutResult) const
+	{
+		OutResult.Value = ParameterValue;
+#if WITH_EDITORONLY_DATA
+		OutResult.ExpressionGuid = ExpressionGUID;
+#endif
+	}
+};
+
 USTRUCT(BlueprintType)
 struct FUserSceneTextureOverride
 {
@@ -670,7 +719,7 @@ class UMaterialInstance : public UMaterialInterface
 
 	/** Defines ToonProfile override used by this instance. If not set, it uses the parent ones. */
 	UPROPERTY()
-	TObjectPtr<class UToonProfile> ToonProfileOverride;
+	TObjectPtr<class UToonProfile> ToonProfileOverride_DEPRECATED;
 
 	/**
 	 * Indicates whether the instance has static permutation resources (which are required when static parameters are present) 
@@ -689,8 +738,8 @@ class UMaterialInstance : public UMaterialInterface
 	uint8 bOverrideSpecularProfile:1;
 
 	/** Defines if ToonProfile from this instance is used or it uses the parent one. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance)
-	uint8 bOverrideToonProfile:1;
+	UPROPERTY()
+	uint8 bOverrideToonProfile_DEPRECATED:1;
 
 	/** For post process materials, use BlendableLocationOverride. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)
@@ -803,7 +852,11 @@ public:
 	/** Font parameters. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
 	TArray<struct FFontParameterValue> FontParameterValues;
-	
+
+	/** Toon Profile parameters. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder))
+	TArray<struct FToonProfileParameterValue> ToonProfileParameterValues;
+
 	/** User scene texture overrides.  Applies to post process domain materials only. */
 	UPROPERTY(EditAnywhere, Category = MaterialInstance)
 	TArray<struct FUserSceneTextureOverride> UserSceneTextureOverrides;
@@ -859,6 +912,12 @@ private:
 
 	UPROPERTY()
 	bool bSavedCachedData_DEPRECATED;
+
+	/**
+	 * Parent as it was before a property-system edit of Parent (details panel, set_editor_property), captured in PreEditChange.
+	 * Such an edit writes Parent directly, so PostEditChangeProperty restores this and applies the new parent through SetParentInternal.
+	 */
+	TOptional<TObjectPtr<UMaterialInterface>> ParentBeforeEdit;
 #endif // WITH_EDITORONLY_DATA
 
 protected:
@@ -881,6 +940,11 @@ private:
 	 * For example the material instance needs to support being rendered at different quality levels and feature levels within the same process.
 	 */
 	TArray<FMaterialResource*> StaticPermutationMaterialResources;
+
+	/**
+	 * Stores the toon profiles from the parents, with overrides applied from this material instance.
+	 */
+	TArray<FDefaultToonProfileEntry> MaterialInstanceToonProfiles;
 
 #if WITH_EDITOR
 	struct FTextureParameterOverride
@@ -998,9 +1062,13 @@ public:
 	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const override;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const override;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const override;
+
 	ENGINE_API virtual uint32 NumToonProfile_Internal() const override;
 	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
+	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
+	UE_DEPRECATED_OVERRIDE(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
 	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const override;
+
 	ENGINE_API virtual bool CastsRayTracedShadows() const override;
 	ENGINE_API virtual bool IsTessellationEnabled() const override;
 	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const override;
@@ -1040,6 +1108,7 @@ public:
 	virtual ENGINE_API void FinishDestroy() override;
 	ENGINE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #if WITH_EDITOR
+	virtual ENGINE_API void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual ENGINE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual ENGINE_API void PostEditUndo() override;
 
@@ -1270,6 +1339,7 @@ protected:
 	void SetRuntimeVirtualTextureParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture* Value);
 	void SetSparseVolumeTextureParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture* Value);
 	void SetFontParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UFont* FontValue, int32 FontPage);
+	void SetToonProfileParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UToonProfile* Value);
 	void ClearParameterValuesInternal(EMaterialInstanceClearParameterFlag Flags = EMaterialInstanceClearParameterFlag::AllNonStatic);
 
 	/** Initialize the material instance's resources. */

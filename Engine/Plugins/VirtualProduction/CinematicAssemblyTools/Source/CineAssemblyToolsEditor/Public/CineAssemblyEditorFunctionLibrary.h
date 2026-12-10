@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,12 +62,12 @@ public:
 	 * Create a new CineAssembly asset using the input Schema, Level, and Metadata.
 	 * It is important that any metadata required for resolving asset naming tokens is provided to this function so that the Assembly and SubAssemblies are all named correctly.
 	 *
-	 * @param Schema             The schema to initialize the new assembly from
+	 * @param Schema             Optional schema to initialize the new assembly from. If null, a blank assembly with no schema is created.
 	 * @param Level              Optional Level to associate with the new assembly
 	 * @param ParentAssembly     Optional parent assembly reference
 	 * @param Metadata           Optional metadata overrides to apply to the assembly (key/value string pairs)
 	 * @param Path               The content browser path where the assembly should be created
-	 * @param NameOverride       Optional name for the assembly. If empty, the default name defined by the schema is used.
+	 * @param NameOverride       Optional name for the assembly. If empty, the default name defined by the schema is used, or NewCineAssembly if there is no schema.
 	 *
 	 * @return The newly created assembly, or nullptr if creation failed
 	 */
@@ -79,7 +80,7 @@ public:
 	 * Once configuration is complete, call FinalizeConfiguredAssembly() to persist the Assembly (and SubAssemblies) as a real asset.
 	 * Other persist APIs (duplicate/rename/save) on the transient CineAssembly are not supported.
 	 *
-	 * @param Schema             The schema to initialize the new assembly from
+	 * @param Schema             Optional schema to initialize the new assembly from. If null, a blank assembly with no schema is created.
 	 * @param Level              Optional Level to associate with the new assembly
 	 * @param ParentAssembly     Optional parent assembly reference
 	 * @param Metadata           Optional metadata overrides to apply to the assembly (key/value string pairs)

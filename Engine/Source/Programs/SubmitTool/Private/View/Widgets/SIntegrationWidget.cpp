@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SIntegrationWidget.h"
 #include "View/SubmitToolStyle.h"
@@ -15,7 +16,7 @@
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Models/IntegrationOptions.h"
-#include "SubmitToolUtils.h"
+#include "Utils/SubmitToolUtils.h"
 
 void SIntegrationWidget::Construct(const FArguments& InArgs)
 {

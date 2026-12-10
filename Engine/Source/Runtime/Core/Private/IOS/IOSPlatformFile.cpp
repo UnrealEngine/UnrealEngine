@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IOS/IOSPlatformFile.h"
 
@@ -279,7 +280,7 @@ public:
 #if MANAGE_FILE_HANDLES_IOS
         if( IsManaged() )
         {
-            FileOffset = NewPosition >= FileSize ? FileSize - 1 : NewPosition;
+            FileOffset = NewPosition > FileSize ? FileSize : NewPosition;
             return true;
         }
         else
@@ -296,7 +297,7 @@ public:
 #if MANAGE_FILE_HANDLES_IOS
         if( IsManaged() )
         {
-            FileOffset = (NewPositionRelativeToEnd >= FileSize) ? 0 : ( FileSize + NewPositionRelativeToEnd - 1 );
+            FileOffset = (NewPositionRelativeToEnd >= FileSize) ? 0 : ( FileSize + NewPositionRelativeToEnd );
             return true;
         }
         else

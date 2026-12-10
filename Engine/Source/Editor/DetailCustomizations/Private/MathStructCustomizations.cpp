@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Customizations/MathStructCustomizations.h"
 
@@ -18,6 +19,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FrameNumber.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
 #include "SlotBase.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
@@ -625,6 +627,8 @@ TOptional<NumericType> FMathStructCustomization::OnGetValue(TWeakPtr<IPropertyHa
 template<typename NumericType>
 void FMathStructCustomization::OnValueCommitted(NumericType NewValue, ETextCommit::Type CommitType, TWeakPtr<IPropertyHandle> WeakHandlePtr)
 {
+	// Keep the linked components and the edited component in one undo operation.
+	const FScopedTransaction Transaction(LOCTEXT("SetVectorProperty", "Set Vector Property"), bPreserveScaleRatio && !bIsUsingSlider);
 	EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags;
 	SetValue(NewValue, Flags, WeakHandlePtr);
 }
@@ -644,64 +648,88 @@ void FMathStructCustomization::OnValueChanged(NumericType NewValue, TWeakPtr<IPr
 template<typename NumericType>
 void FMathStructCustomization::SetValue(NumericType NewValue, EPropertyValueSetFlags::Type Flags, TWeakPtr<IPropertyHandle> WeakHandlePtr)
 {
+	const TSharedPtr<IPropertyHandle> PropertyHandle = WeakHandlePtr.Pin();
+	if (!PropertyHandle.IsValid())
+	{
+		return;
+	}
+
 	if (bPreserveScaleRatio)
 	{
-		// Get the value for each object for the modified component
 		TArray<FString> OldValues;
-		if (WeakHandlePtr.Pin()->GetPerObjectValues(OldValues) == FPropertyAccess::Success)
+		if (PropertyHandle->GetPerObjectValues(OldValues) == FPropertyAccess::Success)
 		{
-			// Loop through each object and scale based on the new ratio for each object individually
-			for (int32 OutputIndex = 0; OutputIndex < OldValues.Num(); ++OutputIndex)
+			// Calculate each object's ratio, leaving it unset when the edited component is unchanged.
+			TArray<TOptional<double>, TInlineAllocator<1>> Ratios;
+			Ratios.SetNum(OldValues.Num());
+			for (int32 ObjectIndex = 0; ObjectIndex < OldValues.Num(); ++ObjectIndex)
 			{
 				NumericType OldValue;
-				TTypeFromString<NumericType>::FromString(OldValue, *OldValues[OutputIndex]);
-
-				// Account for the previous scale being zero.  Just set to the new value in that case?
-				// Use double-precision division to compute the ratio, avoiding truncation for integer
-				// NumericType (e.g. int32: 2/3 = 0, but 2.0/3.0 = 0.667).
-				const double Ratio = (OldValue == NumericType(0))
-					? static_cast<double>(NewValue)
-					: static_cast<double>(NewValue) / static_cast<double>(OldValue);
-
-				// Loop through all the child handles (each component of the math struct, like X, Y, Z...etc)
-				for (int32 ChildIndex = 0; ChildIndex < SortedChildHandles.Num(); ++ChildIndex)
+				TTypeFromString<NumericType>::FromString(OldValue, *OldValues[ObjectIndex]);
+				if (OldValue != NewValue)
 				{
-					// Ignore scaling our selves.
-					TSharedRef<IPropertyHandle> ChildHandle = SortedChildHandles[ChildIndex];
-					if (ChildHandle != WeakHandlePtr.Pin())
+					// Use double-precision division to avoid truncation for integer NumericType.
+					Ratios[ObjectIndex] = (OldValue == NumericType(0))
+						? static_cast<double>(NewValue)
+						: static_cast<double>(NewValue) / static_cast<double>(OldValue);
+				}
+			}
+
+			for (const TSharedRef<IPropertyHandle>& ChildHandle : SortedChildHandles)
+			{
+				if (ChildHandle == PropertyHandle)
+				{
+					continue;
+				}
+
+				// Read each linked component's values for all selected objects.
+				TArray<FString> ObjectChildValues;
+				if (ChildHandle->GetPerObjectValues(ObjectChildValues) != FPropertyAccess::Success)
+				{
+					continue;
+				}
+
+				// Apply each object's ratio and write this component if any objects need updating.
+				bool bHasUpdates = false;
+				for (int32 ObjectIndex = 0; ObjectIndex < ObjectChildValues.Num(); ++ObjectIndex)
+				{
+					if (!Ratios.IsValidIndex(ObjectIndex) || !Ratios[ObjectIndex].IsSet())
 					{
-						// Get the value for each object.
-						TArray<FString> ObjectChildValues;
-						if (ChildHandle->GetPerObjectValues(ObjectChildValues) == FPropertyAccess::Success)
-						{
-							// Individually scale each object's components by the same ratio.
-							for (int32 ChildOutputIndex = 0; ChildOutputIndex < ObjectChildValues.Num(); ++ChildOutputIndex)
-							{
-								NumericType ChildOldValue;
-								TTypeFromString<NumericType>::FromString(ChildOldValue, *ObjectChildValues[ChildOutputIndex]);
-
-								// Apply ratio in double precision; round to nearest integer for integral types.
-								NumericType ChildNewValue;
-								if constexpr (TIsIntegral<NumericType>::Value)
-								{
-									ChildNewValue = static_cast<NumericType>(FMath::RoundToInt64(static_cast<double>(ChildOldValue) * Ratio));
-								}
-								else
-								{
-									ChildNewValue = static_cast<NumericType>(static_cast<double>(ChildOldValue) * Ratio);
-								}
-								ObjectChildValues[ChildOutputIndex] = TTypeToString<NumericType>::ToSanitizedString(ChildNewValue);
-							}
-
-							ChildHandle->SetPerObjectValues(ObjectChildValues, Flags);
-						}
+						continue;
 					}
+
+					const double Ratio = Ratios[ObjectIndex].GetValue();
+					NumericType ChildOldValue;
+					TTypeFromString<NumericType>::FromString(ChildOldValue, *ObjectChildValues[ObjectIndex]);
+
+					// Apply ratio in double precision; round to nearest integer for integral types.
+					NumericType ChildNewValue;
+					if (ChildOldValue == NumericType(0))
+					{
+						// Scaling a zero component has no effect, so set it to the entered value instead.
+						ChildNewValue = NewValue;
+					}
+					else if constexpr (TIsIntegral<NumericType>::Value)
+					{
+						ChildNewValue = static_cast<NumericType>(FMath::RoundToInt64(static_cast<double>(ChildOldValue) * Ratio));
+					}
+					else
+					{
+						ChildNewValue = static_cast<NumericType>(static_cast<double>(ChildOldValue) * Ratio);
+					}
+					ObjectChildValues[ObjectIndex] = TTypeToString<NumericType>::ToSanitizedString(ChildNewValue);
+					bHasUpdates = true;
+				}
+
+				if (bHasUpdates)
+				{
+					ChildHandle->SetPerObjectValues(ObjectChildValues, Flags);
 				}
 			}
 		}
 	}
 
-	WeakHandlePtr.Pin()->SetValue(NewValue, Flags);
+	PropertyHandle->SetValue(NewValue, Flags);
 }
 
 template <typename NumericType>

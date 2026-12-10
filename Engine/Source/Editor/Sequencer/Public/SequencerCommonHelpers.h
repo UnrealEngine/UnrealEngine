@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -72,9 +73,17 @@ public:
 	static void PerformDefaultSelection(FSequencer& Sequencer, const FPointerEvent& MouseEvent);
 	
 	/*
-	 * Remove duplicate keys 
+	 * Remove duplicate keys
 	 */
 	static void RemoveDuplicateKeys(const UE::Sequencer::FKeySelection& KeySelection, TArrayView<FKeyHandle> KeyHandles);
+
+	/*
+	 * Remove duplicate keys, resolving the channel model that owns each key handle through the supplied
+	 * function rather than the Sequencer key selection. This lets callers that maintain their own key
+	 * selection (e.g. the Simple View tools) share the same duplicate-key removal logic.
+	 */
+	static void RemoveDuplicateKeys(TArrayView<FKeyHandle> KeyHandles
+		, TFunctionRef<UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel>(FKeyHandle)> InGetChannelModelForKey);
 
 	/**
 	 * Attempt to summon a context menu for the current hotspot
@@ -133,13 +142,13 @@ public:
 
 	/**
 	 * Sorts an array of outliner items by start time of the first layer bar or selection order
-	 * @param Sequencer The Sequencer that the outliner items belong to
+	 * @param InSequencer The Sequencer that the outliner items belong to
 	 * @param InItems The list of outliner items to sort
 	 * @param bInSortByItemOrder If true, sorts by the order of the item in the array instead of by start time of the layer bar
 	 * @param bInDescending If true, sorts in reverse order instead of ascending
 	 * @param bInTransact If true, creates an editor transaction that can be undone
 	 */
-	static void SortOutlinerItems(FSequencer& Sequencer
+	static void SortOutlinerItems(ISequencer& InSequencer
 		, const TArray<UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InItems
 		, const bool bInSortByItemOrder
 		, const bool bInDescending
@@ -157,12 +166,15 @@ public:
 
 	/**
 	 * Populates a menu with "Add Decoration" entries for compatible decorations.
+	 * When RestrictToDecorationClass is set, only entries for that decoration class are added, which lets a
+	 * modifier row's add button offer adding additional sections of that same modifier rather than other modifiers.
 	 */
 	static void BuildDecorationMenu(FMenuBuilder& MenuBuilder
 		, UMovieSceneDecorationContainerObject* DecorationContainer
 		, const FGuid& ObjectBindingID
 		, TWeakPtr<ISequencer> InSequencer
-		, const FText& SectionLabel = FText());
+		, const FText& SectionLabel = FText()
+		, const UClass* RestrictToDecorationClass = nullptr);
 
 	/*
 	 * Build an FPropertyPath from an IPropertyHandle. 

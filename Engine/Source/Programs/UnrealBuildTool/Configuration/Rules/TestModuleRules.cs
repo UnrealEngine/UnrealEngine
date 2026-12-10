@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System;
 using System.Collections.Generic;
@@ -30,7 +31,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Check if running in test mode.
 		/// </summary>
-		protected static bool InTestMode = Environment.GetCommandLineArgs().Contains("-Mode=Test");
+		public static bool InTestMode = Environment.GetCommandLineArgs().Contains("-Mode=Test");
 
 		/// <summary>
 		/// Associated tested module of this test module.
@@ -41,6 +42,11 @@ namespace UnrealBuildTool
 		/// Test metadata, used with BuildGraph only.
 		/// </summary>
 		protected static Metadata TestMetadata = new Metadata();
+
+		/// <summary>
+		/// Additional directories to be included for compilation for implicit tests.
+		/// </summary>
+		public List<DirectoryReference> ImplicitAdditionalDirectories = new List<DirectoryReference>();
 
 		/// <summary>
 		/// Constructs a TestModuleRules object as its own test module.
@@ -84,6 +90,12 @@ namespace UnrealBuildTool
 			PrivateDependencyModuleNames.AddRange(TestedModule.PrivateDependencyModuleNames);
 			PublicDependencyModuleNames.AddRange(TestedModule.PublicDependencyModuleNames);
 
+			PrivateIncludePathModuleNames.AddRange(TestedModule.PrivateIncludePathModuleNames);
+			PublicIncludePathModuleNames.AddRange(TestedModule.PublicIncludePathModuleNames);
+
+			PublicIncludePaths.AddRange(TestedModule.PublicIncludePaths);
+			PrivateIncludePaths.AddRange(TestedModule.PrivateIncludePaths);
+
 			DirectoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>
 			{
 				{ typeof(TestModuleRules), Directory }
@@ -100,6 +112,18 @@ namespace UnrealBuildTool
 			if (System.IO.Directory.Exists(ModulePrivateDir))
 			{
 				PrivateIncludePaths.Add(ModulePrivateDir);
+			}
+
+			string ModuleTestsDir = Path.Combine(TestedModule.ModuleDirectory, "Tests");
+			if (System.IO.Directory.Exists(ModuleTestsDir))
+			{
+				PrivateIncludePaths.Add(ModuleTestsDir);
+			}
+
+			TestedModule.PrepareModuleForImplicitTests(this);
+			foreach (DirectoryReference AdditionalDir in ImplicitAdditionalDirectories)
+			{
+				ConditionalAddModuleDirectory(AdditionalDir);
 			}
 
 			SetupCommonProperties(Target);
@@ -300,6 +324,10 @@ namespace UnrealBuildTool
 				if(TestMetadata.PlatformGauntletArgs.ContainsKey(ValidPlatform))
 				{
 					ExpandArguments.Add("PlatformGauntletArgs", TestMetadata.PlatformGauntletArgs[ValidPlatform]);
+				}
+				if (TestMetadata.ModularLinkingPlatforms.Contains(ValidPlatform))
+				{
+					ExpandArguments.Add("ModularLinking", Convert.ToString(true));
 				}
 				if (!String.IsNullOrEmpty(TestMetadata.ExtraArgs))
 				{
@@ -546,6 +574,11 @@ namespace UnrealBuildTool
 				get => UsesCatch2Private;
 				set => UsesCatch2Private = value;
 			}
+			
+			/// <summary>
+			/// Whether to compile with modular linking. Translates to extra -Modular compilation argument.
+			/// </summary>
+			public HashSet<UnrealTargetPlatform> ModularLinkingPlatforms { get; } = [];
 
 #pragma warning disable CA2227 // Collection properties should be read only - can't break user API
 			/// <summary>

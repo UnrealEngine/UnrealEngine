@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsSettings.h"
 #include "Insights/ITimingViewExtender.h"
+#include "Insights/ViewModels/ITimingEvent.h"
 
 namespace TraceServices
 {
@@ -234,6 +236,7 @@ public:
 
 	virtual void OnBeginSession(Timing::ITimingViewSession& InSession) override;
 	virtual void OnEndSession(Timing::ITimingViewSession& InSession) override;
+	UE_DEPRECATED_OVERRIDE(5.7, "Use newer Tick overload taking TimingViewExtenderTickParams. Be advised that one can be called with a null AnalysisSession.")
 	virtual void Tick(Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) override;
 	virtual void ExtendGpuTracksFilterMenu(Timing::ITimingViewSession& InSession, FMenuBuilder& InMenuBuilder) override;
 	virtual void ExtendCpuTracksFilterMenu(Timing::ITimingViewSession& InSession, FMenuBuilder& InMenuBuilder) override;

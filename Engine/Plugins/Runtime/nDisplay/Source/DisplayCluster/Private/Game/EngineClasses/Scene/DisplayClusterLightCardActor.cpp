@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterLightCardActor.h"
 
@@ -6,6 +7,7 @@
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterRootActor.h"
 #include "Features/IModularFeatures.h"
+#include "Misc/DisplayClusterDefaultSubobjectUtils.h"
 #include "Misc/DisplayClusterLog.h"
 #include "DisplayClusterWidgetComponent.h"
 
@@ -139,6 +141,12 @@ void ADisplayClusterLightCardActor::PostLoad()
 {
 	Super::PostLoad();
 
+#if WITH_EDITOR
+	// A level saved while Multi-User had this light card in a half-restored state stores null component references.
+	// The engine only repairs those for Blueprint classes, so re-link them here.
+	UE::DisplayCluster::DefaultSubobjectUtils::RelinkNullDefaultSubobjectReferences(this);
+#endif
+
 	CleanUpComponentsForExtenders();
 }
 
@@ -148,9 +156,9 @@ void ADisplayClusterLightCardActor::OnConstruction(const FTransform& Transform)
 
 	UpdatePolygonTexture();
 
-	// LightCardComponent can be null when Multi-User brings back a deleted light card.
-	// OnConstruction runs again after the actor's properties are restored, so it is safe to skip here.
-	if (!LightCardComponent)
+	// LightCardComponent can be null when Multi-User brings back a deleted light card: Concert reruns the construction
+	// script before the components are restored (see PostEditChangeProperty). OnConstruction runs again after that, so skip here.
+	if (!IsValid(LightCardComponent))
 	{
 		return;
 	}
@@ -195,11 +203,16 @@ void ADisplayClusterLightCardActor::Tick(float DeltaSeconds)
 
 	Super::Tick(DeltaSeconds);
 
-	if (!MainSpringArmComponent || !LightCardTransformerComponent || !LightCardComponent)
+	if (!IsValid(MainSpringArmComponent) || !IsValid(LightCardTransformerComponent) || !IsValid(LightCardComponent))
 	{
-		// @todo Using WP with MU can trigger this in -game if an actor was added prior to converting to an MU session, and that actor was deleted.
-		// It looks like the actor isn't being destroyed properly on the clients.
-		UE_LOGF(LogDisplayClusterGame, Error, "Light Card Actor is missing components.");
+		// Multi-User can bring back a light card that was deleted locally without restoring its components
+		// (see UE::DisplayCluster::DefaultSubobjectUtils). Report it once instead of every frame.
+		if (UE::DisplayCluster::DefaultSubobjectUtils::ReportOnce(this, TEXT("MissingComponents")))
+		{
+			// @todo Using WP with MU can trigger this in -game if an actor was added prior to converting to an MU session, and that actor was deleted.
+			// It looks like the actor isn't being destroyed properly on the clients.
+			UE_LOGF(LogDisplayClusterGame, Error, "Light Card Actor is missing components: %ls", *GetPathName());
+		}
 		return;
 	}
 	
@@ -210,21 +223,33 @@ void ADisplayClusterLightCardActor::Tick(float DeltaSeconds)
 	UpdateLightCardMaterialInstance();
 	UpdateLightCardVisibility();
 	UpdateUVIndicator();
-	if (LabelComponent->IsVisible())
+	if (IsValid(LabelComponent) && LabelComponent->IsVisible())
 	{
-		LabelComponent->GetWidgetComponent()->SetTranslucentSortPriority(LightCardComponent->TranslucencySortPriority + 1);
+		// The widget component can be missing when Multi-User brought this light card back after a local delete.
+		if (UWidgetComponent* LabelWidgetComponent = LabelComponent->GetWidgetComponent())
+		{
+			LabelWidgetComponent->SetTranslucentSortPriority(LightCardComponent->TranslucencySortPriority + 1);
+		}
 	}
 }
 
 void ADisplayClusterLightCardActor::Destroyed()
 {
 	RemoveFromRootActor();
+
+	UE::DisplayCluster::DefaultSubobjectUtils::ForgetReport(this);
 }
 
 #if WITH_EDITOR
 
 void ADisplayClusterLightCardActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	// Multi-User and local undo restore the actor through PostEditUndo (or PostEditChange for Multi-User snapshots), which ends up here.
+	// The transaction data never restores the transient component references (LabelComponent, UVIndicatorComponent), and
+	// Multi-User may have brought this actor back after a local delete with every component reference cleared by GC.
+	// Re-link them to the surviving default subobjects before Super reregisters the components and reruns the construction script.
+	UE::DisplayCluster::DefaultSubobjectUtils::RelinkNullDefaultSubobjectReferences(this);
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (PropertyChangedEvent.Property && (
@@ -297,10 +322,13 @@ FName ADisplayClusterLightCardActor::GetCustomIconName() const
 
 void ADisplayClusterLightCardActor::GetLightCardMeshComponents(TArray<UMeshComponent*>& MeshComponents) const
 {
-	MeshComponents.Add(LightCardComponent.Get());
+	if (IsValid(LightCardComponent))
+	{
+		MeshComponents.Add(LightCardComponent.Get());
+	}
 
 #if WITH_EDITOR
-	if (GIsEditor && bIsUVLightCard)
+	if (GIsEditor && bIsUVLightCard && IsValid(UVIndicatorComponent))
 	{
 		MeshComponents.Add(UVIndicatorComponent.Get());
 	}
@@ -309,17 +337,25 @@ void ADisplayClusterLightCardActor::GetLightCardMeshComponents(TArray<UMeshCompo
 
 UStaticMesh* ADisplayClusterLightCardActor::GetStaticMesh() const
 {
-	return LightCardComponent->GetStaticMesh();
+	return IsValid(LightCardComponent) ? LightCardComponent->GetStaticMesh() : nullptr;
 }
 
 void ADisplayClusterLightCardActor::SetStaticMesh(UStaticMesh* InStaticMesh)
 {
-	LightCardComponent->SetStaticMesh(InStaticMesh);
+	if (IsValid(LightCardComponent))
+	{
+		LightCardComponent->SetStaticMesh(InStaticMesh);
+	}
 }
 
 void ADisplayClusterLightCardActor::UpdateLightCardMaterialInstance()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DCLightcard_UpdateLightCardMaterialInstance);
+
+	if (!IsValid(LightCardComponent))
+	{
+		return;
+	}
 
 	if (UMaterialInstanceDynamic* LightCardMaterialInstance = Cast<UMaterialInstanceDynamic>(LightCardComponent->GetMaterial(0)))
 	{
@@ -490,7 +526,7 @@ void ADisplayClusterLightCardActor::UpdatePolygonTexture()
 
 void ADisplayClusterLightCardActor::UpdateLightCardVisibility()
 {
-	if (bIsUVLightCard)
+	if (bIsUVLightCard && IsValid(LightCardComponent))
 	{
 		// Only render the UV light card if this is a proxy actor
 		const bool bShouldBeVisible = IsProxy();
@@ -502,10 +538,14 @@ void ADisplayClusterLightCardActor::UpdateLightCardVisibility()
 	}
 }
 
-
 void ADisplayClusterLightCardActor::UpdateUVIndicator()
 {
 #if WITH_EDITOR
+	if(!IsValid(UVIndicatorComponent))
+	{
+		return;
+	}
+
 	if (GIsEditor && bIsUVLightCard && IsProxy())
 	{
 		if (!UVIndicatorComponent->IsVisible())
@@ -518,7 +558,7 @@ void ADisplayClusterLightCardActor::UpdateUVIndicator()
 		UVIndicatorComponent->SetVisibility(false);
 	}
 
-	if (GIsEditor && bIsUVLightCard)
+	if (GIsEditor && bIsUVLightCard && IsValid(LightCardComponent))
 	{
 		// Always keep indicator on top of the light card
 		UVIndicatorComponent->TranslucencySortPriority = LightCardComponent->TranslucencySortPriority;
@@ -656,6 +696,30 @@ void ADisplayClusterLightCardActor::SetIsUVActor(bool bNewUVValue)
 	bIsUVLightCard = bNewUVValue;
 }
 
+void ADisplayClusterLightCardActor::RefreshAfterTypeChange()
+{
+	if (!LightCardComponent)
+	{
+		return;
+	}
+
+	// UpdateLightCardVisibility only hides the mesh of UV cards, so show it again for a card that left UV space
+	if (!bIsUVLightCard && !LightCardComponent->IsVisible())
+	{
+		LightCardComponent->SetVisibility(true);
+	}
+
+	UpdateLightCardVisibility();
+	UpdateStageActorTransform();
+
+#if WITH_EDITOR
+	if (UVIndicatorComponent)
+	{
+		UpdateUVIndicator();
+	}
+#endif
+}
+
 void ADisplayClusterLightCardActor::ShowLightCardLabel(const FDisplayClusterLabelConfiguration& InLabelConfiguration)
 {
 	if (IsUVActor())
@@ -664,9 +728,18 @@ void ADisplayClusterLightCardActor::ShowLightCardLabel(const FDisplayClusterLabe
 		return;
 	}
 
+	// LabelComponent can be null when Multi-User brings back a deleted light card.
+	if (!IsValid(LabelComponent))
+	{
+		return;
+	}
+
 #if WITH_EDITOR
 	LabelComponent->Modify(false);
-	LightCardComponent->Modify(false);
+	if (IsValid(LightCardComponent))
+	{
+		LightCardComponent->Modify(false);
+	}
 #endif
 	LabelComponent->SetLabelConfiguration(InLabelConfiguration);
 }
@@ -678,7 +751,10 @@ void ADisplayClusterLightCardActor::ShowLightCardLabel(bool bValue, float ScaleV
 		LabelConfiguration.bVisible = bValue;
 		LabelConfiguration.Scale = ScaleValue;
 		LabelConfiguration.RootActor = InRootActor;
-		LabelConfiguration.LabelFlags = LabelComponent->GetLabelFlags();
+		if (IsValid(LabelComponent))
+		{
+			LabelConfiguration.LabelFlags = LabelComponent->GetLabelFlags();
+		}
 	}
 	ShowLightCardLabel(MoveTemp(LabelConfiguration));
 }
@@ -689,15 +765,15 @@ void ADisplayClusterLightCardActor::SetWeakRootActorOwner(ADisplayClusterRootAct
 	// owner for certain operations. We shouldn't automatically set the RootActorOwner, because it will cause competing
 	// ownership of the light card. Legacy LCs have a ShowOnlyList on the root actor to determine ownership, whereas
 	// new LCs determine the root actor they belong to.
-	const bool bCanSetWeakActorPtr = !StageActorComponent || !StageActorComponent->GetRootActor().IsValid()
-		|| InRootActor == StageActorComponent->GetRootActor().Get() || InRootActor == nullptr;
-	if (!bCanSetWeakActorPtr && !HasAnyFlags(RF_Transient))
+	// The stage actor component can be missing when Multi-User brought this light card back after a local delete.
+	// Such a card is treated like a legacy one until its components are restored.
+	ADisplayClusterRootActor* CurrentRootActor = IsValid(StageActorComponent) ? StageActorComponent->GetRootActor().Get() : nullptr;
+	if (InRootActor && CurrentRootActor && InRootActor != CurrentRootActor && !HasAnyFlags(RF_Transient))
 	{
 #if WITH_EDITOR
-		check(InRootActor && StageActorComponent && StageActorComponent->GetRootActor().IsValid());
 		const FText CurrentClassName = GetClass()->GetDisplayNameText();
 		const FText CurrentActorName = FText::FromString(GetActorLabel());
-		const FText CurrentRootActorName = FText::FromString(StageActorComponent->GetRootActor()->GetActorLabel());
+		const FText CurrentRootActorName = FText::FromString(CurrentRootActor->GetActorLabel());
 		const FText NewRootActorName = FText::FromString(InRootActor->GetActorLabel());
 		const FText ErrorMessage = FText::Format(NSLOCTEXT("DisplayClusterLightCard", "InvalidRootActorOwner",
 "The {0} '{1}' belongs to '{2}' but appears in the content for '{3}'. Remove it from the content and only use the {0}'s nDisplay Root Actor property."),
@@ -731,7 +807,7 @@ void ADisplayClusterLightCardActor::SetWeakRootActorOwner(ADisplayClusterRootAct
 
 void ADisplayClusterLightCardActor::SetRootActorOwner(ADisplayClusterRootActor* InRootActor)
 {
-	if (StageActorComponent)
+	if (IsValid(StageActorComponent))
 	{
 		StageActorComponent->SetRootActor(InRootActor);
 	}
@@ -739,7 +815,7 @@ void ADisplayClusterLightCardActor::SetRootActorOwner(ADisplayClusterRootActor* 
 
 ADisplayClusterRootActor* ADisplayClusterLightCardActor::GetRootActorOwner() const
 {
-	return StageActorComponent && StageActorComponent->GetRootActor().IsValid() ? StageActorComponent->GetRootActor().Get() : WeakRootActorOwner.Get();
+	return IsValid(StageActorComponent) && StageActorComponent->GetRootActor().IsValid() ? StageActorComponent->GetRootActor().Get() : WeakRootActorOwner.Get();
 }
 
 UDisplayClusterStageActorComponent* ADisplayClusterLightCardActor::GetStageActorComponent() const
@@ -771,7 +847,8 @@ void ADisplayClusterLightCardActor::AddToRootActor(ADisplayClusterRootActor* InR
 
 		for (const ADisplayClusterLightCardActor* LightCard : LightCards)
 		{
-			if (LightCard->IsUVActor())
+			// A UV card without its component (Multi-User brought it back after a local delete) has no priority to compare against.
+			if (LightCard && LightCard->IsUVActor() && IsValid(LightCard->LightCardComponent))
 			{
 				if (LightCard->LightCardComponent->TranslucencySortPriority > HighestPriority)
 				{
@@ -781,11 +858,16 @@ void ADisplayClusterLightCardActor::AddToRootActor(ADisplayClusterRootActor* InR
 			}
 		}
 
-		if (bExistingPrioritiesFound)
+		if (bExistingPrioritiesFound && IsValid(LightCardComponent))
 		{
 			// Newly added cards should be on the top-most visibility layer
 			LightCardComponent->TranslucencySortPriority = HighestPriority < MAX_int32 ? HighestPriority + 1 : HighestPriority;
 		}
+	}
+
+	if (!IsValid(StageActorComponent))
+	{
+		return;
 	}
 
 #if WITH_EDITOR
@@ -818,7 +900,7 @@ void ADisplayClusterLightCardActor::RemoveFromRootActor()
 		}
 	}
 
-	if (StageActorComponent)
+	if (IsValid(StageActorComponent))
 	{
 		StageActorComponent->SetRootActor(nullptr);
 	}
@@ -828,6 +910,11 @@ void ADisplayClusterLightCardActor::RemoveFromRootActor()
 
 void ADisplayClusterLightCardActor::UpdateStageActorTransform()
 {
+	if (!IsValid(MainSpringArmComponent) || !IsValid(LightCardTransformerComponent) || !IsValid(LightCardComponent))
+	{
+		return;
+	}
+
 	// If the light card is in UV space, set the spring arm's transform to be zero, effectively removing it from the transform hierarchy
 	// This allows the light card to be positioned with the actor's cartesian coordinates instead of longitude and latitude
 	if (bIsUVLightCard)
@@ -874,6 +961,11 @@ FTransform ADisplayClusterLightCardActor::GetStageActorTransform(bool bRemoveOri
 	}
 	Transform.SetLocation(MoveTemp(Position));
 
+	if (!IsValid(LightCardComponent))
+	{
+		return Transform;
+	}
+
 	// Use the light card component's orientation, but remove the plane mesh rotation so that the returned transform's local x axis
 	// points radially inwards to match engine convention
 	const FQuat LightCardOrientation = LightCardComponent->GetComponentQuat() * PlaneMeshRotation.Quaternion().Inverse();
@@ -885,6 +977,11 @@ FTransform ADisplayClusterLightCardActor::GetStageActorTransform(bool bRemoveOri
 
 FBox ADisplayClusterLightCardActor::GetBoxBounds(bool bLocalSpace) const
 {
+	if (!IsValid(LightCardComponent))
+	{
+		return FBox(ForceInit);
+	}
+
 	FTransform ObjectOrientedTransform;
 	ObjectOrientedTransform.SetRotation(PlaneMeshRotation.Quaternion());
 
@@ -1091,7 +1188,7 @@ void ADisplayClusterLightCardActor::RemoveFromRootActorList(ADisplayClusterRootA
 void ADisplayClusterLightCardActor::OnLevelActorDeleted(AActor* DeletedActor)
 {
 	ADisplayClusterRootActor* RootActorOwner = GetRootActorOwner();
-	if (DeletedActor && RootActorOwner && StageActorComponent && Cast<ADisplayClusterRootActor>(DeletedActor) == RootActorOwner)
+	if (DeletedActor && RootActorOwner && IsValid(StageActorComponent) && Cast<ADisplayClusterRootActor>(DeletedActor) == RootActorOwner)
 	{
 		RemoveFromRootActor();
 	}

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "UbaDetoursSharedPosix.h"
 #include "UbaDetoursShared.h"
@@ -10,6 +11,7 @@
 #include "UbaProtocol.h"
 #include "UbaStringBuffer.h"
 #include "UbaPathUtils.h"
+#include "UbaWatchDogPosix.h"
 #include "UbaDetoursRealPosix.h"
 #if PLATFORM_LINUX
 #include "UbaLinuxRawSyscall.h"
@@ -110,6 +112,10 @@ namespace uba
 	bool g_isDetouring;
 	bool g_isUsingLocalBinary;
 
+	#if PLATFORM_LINUX
+	static WatchDogSessionTag g_sessionProcessTag;
+	#endif
+
 	u32 g_virtualUid = 1000;
 	u32 g_virtualGid = 1000;
 
@@ -132,11 +138,17 @@ namespace uba
 		if (!pathname || !StartsWith(pathname, "/proc/self/fd/"))
 			return pathname;
 		const char* digits = pathname + 14;
-		StringBuffer<16> fdStr;
-		fdStr.Append(digits);
-		u32 fd;
-		if (!fdStr.Parse(fd))
+		if (!*digits || (digits[0] == '0' && digits[1]))
 			return pathname;
+		// The static stub has no libc-backed Parse; proc fd names are canonical decimal ints.
+		u32 fd = 0;
+		for (const char* p = digits; *p; ++p)
+		{
+			u32 digit = u32(*p - '0');
+			if (digit > 9 || fd > (0x7fffffffU - digit) / 10)
+				return pathname;
+			fd = fd * 10 + digit;
+		}
 		ScopedReadLock lock(g_fileHandlesLock);
 		auto findIt = g_fileHandles.find(int(fd));
 		if (findIt == g_fileHandles.end())
@@ -211,17 +223,81 @@ namespace uba
 	StringKey ToFilenameKey(const StringBufferBase& b) { return CaseInsensitiveFs ? ToStringKeyLower(b) : ToStringKey(b); }
 	StringKey ToFilenameKey(StringView b)              { return CaseInsensitiveFs ? ToStringKeyLower(b) : ToStringKey(b); }
 
-	// Posix files aren't compressed by UBA — always false. Defined here so the
-	// stub can link Shared_GetFileAttributes (which references it).
-	bool CouldBeCompressedFile(const StringView&) { return false; }
+	bool g_readIntermediateFilesCompressed;
+	bool g_storeIntermediateFilesCompressed;
+	bool g_filesCouldBeCompressed;
+
+	// Mirrors the windows implementation (UbaDetoursFunctionsWin.cpp). Defined here so the
+	// stub can link Shared_GetFileAttributes (which references it)
+	bool CouldBeCompressedFile(const StringView& fileName)
+	{
+		#if UBA_STUB_BUILD
+		(void)fileName;
+		return false; // Stub doesn't link the application rules
+		#else
+		return g_filesCouldBeCompressed && g_globalRules.FileCanBeCompressed(fileName);
+		#endif
+	}
+
+	long Shared_readlinkat(const char* funcName, int dirfd, const char* pathname, char* buf, u64 bufsiz, int& error)
+	{
+		if (!pathname || !*pathname || !bufsiz)
+			return Real_readlinkat(error, dirfd, pathname, buf, bufsiz);
+
+		if (*pathname != '/' && dirfd != AT_FDCWD)
+		{
+			ScopedReadLock lock(g_fileHandlesLock);
+			auto it = g_fileHandles.find(dirfd);
+			if (it != g_fileHandles.end() && it->second.fileObject && !it->second.fileObject->isDirectory)
+			{
+				error = ENOTDIR;
+				return -1;
+			}
+		}
+
+		StringBuffer<> temp;
+		if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
+		{
+			u64 outLen = 0;
+			switch (Shared_prepareReadlink(funcName, resolvedPath, buf, bufsiz, outLen, error))
+			{
+			case SharedReadlinkAction::Synthesized:
+				return (ssize_t)outLen;
+			case SharedReadlinkAction::Error:
+				return -1;
+			case SharedReadlinkAction::Passthrough:
+				break;
+			}
+			// Use the resolved directory, preserving symlink/.. traversal for the kernel.
+			StringBuffer<PATH_MAX> absolute;
+			if (*resolvedPath && *resolvedPath != '/')
+			{
+				size_t length = strlen(resolvedPath);
+				if (g_virtualWorkingDir.count + length >= absolute.capacity)
+				{
+					error = ENAMETOOLONG;
+					return -1;
+				}
+				resolvedPath = absolute.Append(g_virtualWorkingDir).Append(resolvedPath, length).data;
+			}
+			return Real_readlinkat(error, AT_FDCWD, resolvedPath, buf, bufsiz);
+		}
+
+		return Real_readlinkat(error, dirfd, pathname, buf, bufsiz);
+	}
 
 	SharedReadlinkAction Shared_prepareReadlink(const char* funcName, const char* pathname, char* buf, u64 bufsiz, u64& outLen, int& error)
 	{
-		if (!pathname || !buf || !bufsiz)
+		if (!pathname || !bufsiz)
 			return SharedReadlinkAction::Passthrough;
 
 		auto copyOut = [&](const char* src, u64 srcLen) -> SharedReadlinkAction
 		{
+			if (!buf)
+			{
+				error = EFAULT;
+				return SharedReadlinkAction::Error;
+			}
 			// POSIX readlink: silently truncate to bufsiz and DO NOT append a null byte.
 			// erofs-utils (and others) size the buffer to exactly stat.st_size, so bufsiz == srcLen is normal.
 			u64 n = srcLen < bufsiz ? srcLen : bufsiz;
@@ -233,6 +309,12 @@ namespace uba
 
 		if (Equals(pathname, "/proc/self/exe"))
 		{
+			#if UBA_STUB_BUILD
+			// The kernel sees the patched copy. Self-locating tools need the original install path.
+			if (g_virtualApplication.count > 0)
+				return copyOut(g_virtualApplication.data, g_virtualApplication.count);
+			return SharedReadlinkAction::Passthrough;
+			#else
 			// Local: kernel-resolved binary path so self-locating launchers find sibling resources.
 			// Remote: agent's /proc/self/exe is staging path; use g_virtualApplication instead.
 			// VFS-overlay: kernel path is host-real (bind mounts are virtual), but tools chase
@@ -246,7 +328,7 @@ namespace uba
 				return SharedReadlinkAction::Passthrough;
 #elif PLATFORM_MAC
 				uint32_t sz = u32(bufsiz);
-				if (_NSGetExecutablePath(buf, &sz) != 0)
+				if (!buf || _NSGetExecutablePath(buf, &sz) != 0)
 					return SharedReadlinkAction::Passthrough;
 				outLen = strlen(buf);
 				DEBUG_LOG_DETOURED(funcName, "(%s) (%s) -> %llu", pathname, buf, outLen);
@@ -256,6 +338,7 @@ namespace uba
 #endif
 			}
 			return copyOut(g_virtualApplication.data, g_virtualApplication.count);
+			#endif
 		}
 
 		if (Equals(pathname, "/proc/self/cwd"))
@@ -292,21 +375,17 @@ namespace uba
 			{
 				StringBuffer<> devirtualized(fixedPath);
 				DevirtualizePath(devirtualized);
-				FileAttributes fileAttr;
-				Shared_GetFileAttributes(fileAttr, devirtualized, /*followSymlink=*/false);
-				if (fileAttr.exists)
+				DirectoryTableEntryInformation info;
+				StringKey key = ToFilenameKey(devirtualized);
+				if (Rpc_GetEntryInformation(info, key, devirtualized, false, /*followSymlink=*/false))
 				{
 				#if UBA_SUPPORT_SYMLINKS
-					if (IsSymlink(fileAttr.data.st_mode))
+					if (IsSymlink(info.attributes))
 					{
-						DirTableOffset offset;
-						StringKey key = ToFilenameKey(devirtualized);
-						if (Rpc_GetEntryOffset(offset, key, devirtualized, false))
-						{
-							StringBuffer<MaxPath> target;
-							if (g_directoryTable->GetEntrySymlink(target, offset))
-								return copyOut(target.data, target.count);
-						}
+						// Keep the resolved parent lookup while preserving the symlink leaf.
+						StringBuffer<MaxPath> target;
+						if (g_directoryTable->GetEntrySymlink(target, info.dirTableOffset))
+							return copyOut(target.data, target.count);
 					}
 				#endif
 					error = EINVAL;
@@ -410,9 +489,20 @@ namespace uba
 			DEBUG_LOG_TRUE("fchdir", "fd=%d -> -1 (EBADF, no fileInfo)", fd);
 			return -1;
 		}
+		if (!fo->isDirectory)
+		{
+			error = ENOTDIR;
+			return -1;
+		}
 		const char* path = fo->fileInfo->originalName;
 		lock.Leave();
-		return Shared_chdir("fchdir", path, error);
+		if (IsVfsEnabled())
+		{
+			StringBuffer<MaxPath> visible(path);
+			VirtualizePath(visible);
+			return Shared_chdir("fchdir", visible.data, error, true);
+		}
+		return Shared_chdir("fchdir", path, error, true);
 	}
 
 	const char* StrError(int res, int error)
@@ -433,6 +523,13 @@ namespace uba
 		fo->closeId = prep.closeId;
 		fo->fileInfo = prep.fileInfo;
 		fo->desiredAccess = prep.desiredAccess;
+		fo->createMode = u32(prep.trueMode);
+		if (prep.closeId)
+		{
+			fo->closeName = prep.fileInfo->name;
+			fo->closeIsFileMap = prep.fileInfo->isFileMap;
+			fo->closeMapping = prep.fileInfo->trueFileMapHandle;
+		}
 		fo->isDirectory = isDirectory;
 		h.fileObject = fo;
 		h.hasCloexec = (prep.trueFlags & O_CLOEXEC) != 0;
@@ -520,8 +617,98 @@ namespace uba
 	}
 #endif // PLATFORM_LINUX
 
-	int Shared_chdir(const char* func, const char* path, int& error)
+	int Shared_symlinkat(const char* funcName, const char* symlinkContent, int dirfd, const char* linkpath, int& error)
 	{
+		if (!symlinkContent || !linkpath)
+			return Real_symlinkat(error, symlinkContent, dirfd, linkpath);
+		if (!*symlinkContent || !*linkpath) { error = ENOENT; return -1; }
+		StringBuffer<> resolved;
+		const char* symlinkFile = ResolvePath(dirfd, linkpath, resolved);
+		if (!symlinkFile)
+			return Real_symlinkat(error, symlinkContent, dirfd, linkpath);
+
+		StringBuffer<> symlinkFilePath;
+		if (!FixPath(symlinkFilePath, symlinkFile)) { error = ENAMETOOLONG; return -1; }
+		DevirtualizePath(symlinkFilePath);
+
+		StringBuffer<MaxPath> symlinkContentPath; // MaxPath: targets routinely exceed StringBuffer<>'s 512 default
+		if (IsAbsolutePath(symlinkContent))
+			FixPath(symlinkContentPath, symlinkContent);
+		else
+			FixPath(symlinkContentPath, ToView(symlinkContent), ToView(symlinkFilePath).GetPath(true));
+
+		DevirtualizePath(symlinkContentPath);
+		if (IsAbsolutePath(symlinkContent))
+			symlinkContent = symlinkContentPath.data;
+
+		if (!CanDetour2(symlinkContentPath) && !CanDetour2(symlinkFilePath))
+		{
+			DEBUG_LOG_TRUE(funcName, "(file: %s content: %s)", symlinkFile, symlinkContent);
+			return Real_symlink(error, symlinkContent, symlinkFilePath.data);
+		}
+
+		StringKey contentPathKey = ToFilenameKey(symlinkContentPath);
+		StringKey filePathKey = ToFilenameKey(symlinkFilePath);
+
+		{
+			DirectoryTableEntryInformation existing;
+			if (Rpc_GetEntryInformation(existing, filePathKey, symlinkFilePath, false, /*followSymlink=*/false))
+			{
+				error = EEXIST; // POSIX: linkpath already exists
+				DEBUG_LOG_DETOURED(funcName, "(file: %s content: %s) -> -1 (EEXIST)", symlinkFilePath.data, symlinkContent);
+				return -1;
+			}
+		}
+
+		// Validate against the shared view; remote parent directories need not exist on disk.
+		StringView parent = ToView(symlinkFilePath).GetPath();
+		if (parent.count)
+		{
+			DirectoryTableEntryInformation directory;
+			if (!Rpc_GetEntryInformation(directory, ToFilenameKey(parent), parent, false, true))
+			{
+				error = ENOENT;
+				return -1;
+			}
+			if (!S_ISDIR(directory.attributes)) { error = ENOTDIR; return -1; }
+		}
+
+		// Register the SYMLINK in the dirtable, not its target. POSIX: mode bits ignored — mode=S_IFLNK|0777, size=target length.
+		DirectoryTableEntryInformation info;
+		info.attributes = S_IFLNK | 0777;
+		info.size = u64(strlen(symlinkContent));
+		info.lastWrite = 0; // host's symlink() doesn't let us set mtime; refresh later if needed
+
+		RPC_MESSAGE(Symlink, symlink)
+		writer.WriteStringKey(filePathKey);
+		writer.WriteString(symlinkFilePath);
+		writer.WriteStringKey(contentPathKey);
+		writer.WriteString(symlinkContentPath);
+		writer.WriteString(symlinkContent);
+		writer.WriteFileSize(info.size);
+		writer.WriteFileTime(info.lastWrite);
+		writer.WriteFileAttributes(info.attributes);
+		BinaryReader reader = writer.Flush();
+		bool success = reader.ReadBool();
+		u32 responseError = reader.ReadU32();
+		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+		RPC_MESSAGE_END
+
+		g_directoryTable->ParseDirectoryTable(directoryTableSize);
+
+		error = int(responseError);
+		int res = success ? 0 : -1;
+		DEBUG_LOG_TRUE(funcName, "(file: %s content: %s) -> %i (%s)", symlinkFilePath.data, symlinkContent, res, StrError(res, error));
+		return res;
+	}
+
+	int Shared_chdir(const char* func, const char* path, int& error, bool knownDirectory)
+	{
+		if (!path || !*path)
+		{
+			error = path ? ENOENT : EFAULT;
+			return -1;
+		}
 		size_t pathlen = strlen(path);
 		if (pathlen >= g_virtualWorkingDir.capacity)
 		{
@@ -530,8 +717,45 @@ namespace uba
 			return -1;
 		}
 		StringBuffer<> fixedName;
-		FixPath(fixedName, StringView(path, pathlen));
-		UBA_ASSERT(fixedName.count < g_virtualWorkingDir.capacity);
+		if (!FixPath(fixedName, StringView(path, pathlen)) || fixedName.count >= g_virtualWorkingDir.capacity)
+		{
+			error = ENAMETOOLONG;
+			return -1;
+		}
+
+		// Validate before changing cwd or PWD. An open directory fd remains
+		// usable after unlink, so fchdir must not recheck its name.
+		if (!knownDirectory)
+		{
+			StringBuffer<> backing(fixedName);
+			DevirtualizePath(backing);
+			u32 attributes;
+			if (!CanDetour2(backing))
+			{
+				struct stat info;
+				if (Real_fstatat(error, AT_FDCWD, fixedName.data, &info, 0) != 0)
+					return -1;
+				attributes = info.st_mode;
+			}
+			else
+			{
+				DirectoryTableEntryInformation info;
+				if (Rpc_GetEntryInformation(info, ToFilenameKey(backing), backing, false, true))
+					attributes = info.attributes;
+				else if (IsVfsParentDir(fixedName))
+					attributes = S_IFDIR;
+				else
+				{
+					error = ENOENT;
+					return -1;
+				}
+			}
+			if (!S_ISDIR(attributes))
+			{
+				error = ENOTDIR;
+				return -1;
+			}
+		}
 
 		memcpy(g_virtualWorkingDir.data, fixedName.data, fixedName.count + 1);
 		g_virtualWorkingDir.count = fixedName.count;
@@ -567,6 +791,12 @@ namespace uba
 				tempArgv[count + prefixCount] = nullptr;
 				fixedArgv = (char* const*)tempArgv.data();
 			};
+
+		#if PLATFORM_LINUX
+		// The session resolves and inspects the application in its own process, where /proc/self/exe names the session's binary (UbaAgent on a helper)
+		if (path && Equals(path, "/proc/self/exe", false) && g_virtualApplication.count > 0)
+			path = g_virtualApplication.data;
+		#endif
 
 		if (fixupPath)
 		{
@@ -643,8 +873,21 @@ namespace uba
 		}
 
 		RPC_MESSAGE2(messageType, messageName, messageTimer);
-		writer.WriteString(path); // Application
+		writer.WriteString(path ? path : ""); // Application
+		#if UBA_STUB_BUILD
+		u64 trailingBytes = GetStringWriteSize(g_virtualWorkingDir.data, g_virtualWorkingDir.count) + 2;
+		#if UBA_USE_CUSTOM_STRING_COMPRESSION
+		if (writer.GetCapacityLeft() < trailingBytes || !writer.TryWriteLongString(cmdLineWithoutApplication, u32(writer.GetCapacityLeft() - trailingBytes)))
+			return -E2BIG;
+		#else
+		if (writer.GetCapacityLeft() < trailingBytes + 1 + GetStringWriteSize(cmdLineWithoutApplication.data, cmdLineWithoutApplication.count))
+			return -E2BIG;
+		writer.WriteByte(0);
+		writer.WriteString(cmdLineWithoutApplication);
+		#endif
+		#else
 		writer.WriteLongString(cmdLineWithoutApplication, CommunicationMemSize - 4096);
+		#endif
 		writer.WriteString(g_virtualWorkingDir); // Current dir
 		writer.WriteBool(false); // Start suspended
 		writer.WriteBool(true); // Is child
@@ -740,11 +983,17 @@ namespace uba
 
 		if (g_runningRemote)
 			envvars.push_back("UBA_REMOTE=1");
+		if (g_readIntermediateFilesCompressed)
+			envvars.push_back("UBA_READ_COMPRESSED=1");
+		if (g_storeIntermediateFilesCompressed)
+			envvars.push_back("UBA_STORE_COMPRESSED=1");
 
-		// EnvLookup against envp[] instead of getenv() so this code works in
-		// the static stub (no libc). LD_PRELOAD also forwards through envp,
-		// so behaviour is identical.
+		#if PLATFORM_LINUX
+		// The session identity belongs to UBA. Tools may clear envp or replace its UBA variables.
+		const char* sessionProc = g_sessionProcessTag.Get();
+		#else
 		const char* sessionProc = EnvLookup(envp, "UBA_SESSION_PROCESS=");
+		#endif
 		envvars.push_back((sessionProcess = temp.Append("UBA_SESSION_PROCESS=").Append(sessionProc ? sessionProc : "").ToStringAndClear()).data());
 
 		if (!hasLdPreload)
@@ -796,7 +1045,7 @@ namespace uba
 		writer.Flush();
 	}
 
-	pid_t Shared_fork()
+	pid_t Shared_fork(ForkFunction forkFunction, void* context)
 	{
 		u32 childProcessId = ~0u;
 		StringBuffer<256> comId;
@@ -813,6 +1062,8 @@ namespace uba
 			writer.WriteU32(0);
 			BinaryReader reader = writer.Flush();
 			childProcessId = reader.ReadU32();
+			if (!childProcessId)
+				return -1;
 			comId.AppendValue(reader.ReadU64()).Append('+').AppendValue(reader.ReadU32());
 			reader.ReadString(logFile);
 		}
@@ -821,7 +1072,9 @@ namespace uba
 		// clone3(CLONE_PIDFD) + /proc/self/fdinfo readback recovers the kernel-canonical pid.
 		pid_t pid;
 		u32 hostPid = 0;
-		if (g_parentInNonInitNs)
+		if (forkFunction)
+			pid = (pid_t)forkFunction(context, hostPid);
+		else if (g_parentInNonInitNs)
 		{
 			int childPidfd = -1;
 			long forkRet = Real_clone3_pidfd(&childPidfd);
@@ -847,9 +1100,22 @@ namespace uba
 		// Without this barrier bash sometimes fails to start downstream after fork.
 		__asm__ volatile("" ::: "memory");
 
+		if (pid < 0)
+		{
+			#if PLATFORM_LINUX
+			u32 forkError = u32(-pid); // Real_fork/clone3 return raw -errno on Linux.
+			#else
+			u32 forkError = u32(errno);
+			#endif
+			SendStartProcess(childProcessId, 0, false, forkError);
+			DEBUG_LOG("         Process fork failed (error: %u)", forkError);
+			return -1;
+		}
+
 		if (pid == 0)
 		{
-			Real_prctl_pdeathsig();
+			// Keep the kernel-cleared parent-death signal: the session reaper owns
+			// cleanup when intermediate parents exit before their helpers.
 
 			#if UBA_DEBUG_LOG_ENABLED
 			g_debugLogPath.Clear().Append(logFile);
@@ -861,13 +1127,18 @@ namespace uba
 
 			// Inline parse of "<u64-uid>+<u32-offset>" — stub has no libc strtoul.
 			const char* plusIndex = comId.First('+');
+			if (!plusIndex)
+			{
+				DEBUG_LOG(TC("Shared_fork: missing separator in comId: %s"), comId.data);
+				Real_exit_group(2346);
+			}
 			u64 comIdUid = 0;
 			for (const char* p = comId.data; p < plusIndex; ++p)
 			{
 				if (*p < '0' || *p > '9')
 				{
 					DEBUG_LOG(TC("Shared_fork: bad uid digit in comId: %s"), comId.data);
-					return -1;
+					Real_exit_group(2346);
 				}
 				comIdUid = comIdUid * 10u + (u64)(*p - '0');
 			}
@@ -875,30 +1146,19 @@ namespace uba
 			for (const char* p = plusIndex + 1; *p >= '0' && *p <= '9'; ++p)
 				comIdOffset = comIdOffset * 10u + (u32)(*p - '0');
 
-			// Inline build of "/uba_<hex_uid>" matching AppendPrefixAndValue (2 hex/byte, stops at 0).
-			char comIdName[64];
+			if (comIdUid != g_comMappingHandle)
 			{
-				const char prefix[] = "/uba_";
-				const char hexChars[] = "0123456789abcdef";
-				u32 idx = 0;
-				for (u32 k = 0; k < sizeof(prefix) - 1; ++k)
-					comIdName[idx++] = prefix[k];
-				u64 v = comIdUid;
-				for (int i = 0; i < 8; ++i)
-				{
-					comIdName[idx++] = hexChars[(v >> 4) & 0xf];
-					comIdName[idx++] = hexChars[v & 0xf];
-					v = v >> 8;
-					if (v == 0)
-						break;
-				}
-				comIdName[idx] = 0;
+				DEBUG_LOG(TC("Shared_fork: communication mapping changed from %llu to %llu"), g_comMappingHandle, comIdUid);
+				Real_exit_group(2346);
 			}
-			u8* rptr = FileMapping_MapFromHost(FileMappingHandle::FromU64(comIdUid), CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
+			u8* oldMapping = (u8*)g_cancelEvent;
+			u8* rptr = g_comFd == -1 ? nullptr : FileMapping_MapFromFd(g_comFd, CommunicationMemSize, comIdOffset, true, TC("ComHandle"));
 			if (!rptr)
 			{
-				DEBUG_LOG(TC("Shared_fork: mmap failed for %llu"), comIdUid);
-				return -1;
+				DEBUG_LOG(TC("Shared_fork: mmap failed for %llu using inherited fd %d (errno %u)"), comIdUid, g_comFd, GetLastError());
+				// The real fork already succeeded. Returning -1 here would let the actual child continue
+				// with the parent's inherited communication slot and create two unsynchronised writers.
+				Real_exit_group(2346);
 			}
 
 			g_messageMappingMem = rptr;
@@ -906,6 +1166,8 @@ namespace uba
 			g_readEvent   = ((SharedEvent*)rptr) + 1;
 			g_writeEvent  = ((SharedEvent*)rptr) + 2;
 			g_messageMappingMem += sizeof(SharedEvent) * 3;
+			if (oldMapping && oldMapping != rptr)
+				FileMapping_UnmapPlaceholder(oldMapping, CommunicationMemSize, CommunicationMemSize, nullptr, 0);
 
 			for (auto it=g_fileHandles.begin(); it!=g_fileHandles.end();)
 			{
@@ -956,7 +1218,12 @@ namespace uba
 		char path[32];
 		const char prefix[] = "/proc/self/fdinfo/";
 		u32 idx = 0;
+		#if UBA_STUB_BUILD
+		// The injected blob can be only 8-byte aligned. Avoid an aligned vector load of the prefix.
+		for (u32 k = 0; k < sizeof(prefix) - 1; ++k) ((volatile char*)path)[idx++] = prefix[k];
+		#else
 		for (u32 k = 0; k < sizeof(prefix) - 1; ++k) path[idx++] = prefix[k];
+		#endif
 		char tmp[12]; u32 t = 0;
 		int n = pidfd;
 		if (n == 0) { tmp[t++] = '0'; }
@@ -1098,6 +1365,11 @@ namespace uba
 	// Mirror of HandleInit() in UbaProcess.cpp — field mismatch desynchronises the stream and every later RPC reads corrupt data.
 	void Shared_Init(char** envp)
 	{
+		#if PLATFORM_LINUX
+		if (!g_sessionProcessTag.Assign(EnvLookup(envp, "UBA_SESSION_PROCESS=")))
+			Real_exit_group(2351);
+		#endif
+
 		#if !UBA_STUB_BUILD
 		extern bool g_isInitialized;
 		UBA_ASSERTF(!g_isInitialized, "Already initialized");
@@ -1112,7 +1384,7 @@ namespace uba
 		u16 vfsSize = 0;
 		const u8* vfsBytes = nullptr;
 		#if UBA_STUB_BUILD
-		char virtualApp[512];     u64 virtualAppLen     = 0; (void)virtualApp; (void)virtualAppLen; // g_virtualApplication intentionally NOT populated — see comment in else-branch below
+		char virtualApp[512];     u64 virtualAppLen     = 0;
 		char virtualWorkDir[512]; u64 virtualWorkDirLen = 0;
 		#endif
 
@@ -1224,9 +1496,18 @@ namespace uba
 		}
 		#endif
 		#else
-		// Stub: manual workdir populate. g_virtualApplication is intentionally NOT populated — populating it crashes early-init Go compile edges
-		// (SIGSEGV in testfs.a / starlark_fmt.a / allowlists.a) even though the populate code is structurally identical to g_virtualWorkingDir's.
+		// Populate the existing application buffer with byte stores during early Go initialization.
 		(void)vfsBytes;
+		{
+			auto& app = g_virtualApplication;
+			if (virtualAppLen >= app.capacity)
+				FatalError(1341, TC("Static application path exceeds buffer capacity"));
+			volatile char* dest = app.data;
+			for (u32 i = 0; i < virtualAppLen; ++i)
+				dest[i] = virtualApp[i];
+			dest[virtualAppLen] = 0;
+			app.count = u32(virtualAppLen);
+		}
 		{
 			auto& wd = g_virtualWorkingDir;
 			u32 n = (u32)virtualWorkDirLen;
@@ -1249,6 +1530,10 @@ namespace uba
 		TimerScope ts2(g_stats.dirTable);
 		u8* directoryTableMem = FileMapping_MapFromHost(directoryTableHandle, DirTableMaxSize, 0, false, "DirTable");
 		u8* overlayTableMem   = FileMapping_MapFromHost(overlayTableHandle,   OverlayTableMaxSize, 0, false, "OverlayTable");
+		if (!directoryTableMem)
+			FatalError(1341, TC("Failed to map DirTable (handle pid=%u id=%u)"), u32((directoryTableHandle.internal & ~FileMappingMemfdFlag) >> 32), u32(directoryTableHandle.internal & 0xffffffffu));
+		if (!overlayTableMem)
+			FatalError(1342, TC("Failed to map OverlayTable (handle pid=%u id=%u)"), u32((overlayTableHandle.internal & ~FileMappingMemfdFlag) >> 32), u32(overlayTableHandle.internal & 0xffffffffu));
 
 		if (directoryTableSnapshotHandle.IsValid())
 		{
@@ -1264,8 +1549,9 @@ namespace uba
 			{
 				g_directoryTable = (DirectoryTable*)snapshotMem;
 				g_directoryTable->m_memory = directoryTableMem;
+				g_directoryTable->m_memoryBlock.name = TC("DirSnapshotMem");
 				g_directoryTable->ParseDirectoryTable({directoryTableSize.main, 0});
-				DEBUG_LOG(TC("Using dir table snapshot with size %u"), g_directoryTable->m_memorySize);
+				DEBUG_LOG(TC("Using dir table snapshot with size %u"), g_directoryTable->m_memorySize.load());
 			}
 			else
 			{
@@ -1287,6 +1573,8 @@ namespace uba
 
 		TimerScope ts1(g_stats.fileTable);
 		u8* mappedFileTableMem = FileMapping_MapFromHost(mappedFileTableHandle, FileMappingTableMaxSize, 0, false, "FileTable");
+		if (!mappedFileTableMem)
+			FatalError(1343, TC("Failed to map FileTable (handle pid=%u id=%u)"), u32((mappedFileTableHandle.internal & ~FileMappingMemfdFlag) >> 32), u32(mappedFileTableHandle.internal & 0xffffffffu));
 		g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
 		ts1.Leave();
 
@@ -1361,7 +1649,7 @@ namespace uba
 	// User+system CPU time of this process in GetFrequency() ticks (the unit the host prints cpuTime in).
 	static u64 Shared_GetCpuTimeTicks()
 	{
-		struct rusage ru;
+		struct rusage ru = {};
 	#if PLATFORM_LINUX
 		if (RawSyscallDirect(SYS_getrusage, RUSAGE_SELF, (long)&ru, 0).r1 != 0)
 			return 0;

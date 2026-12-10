@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IMediaIOCoreDeviceProvider.h"
 #include "MediaIOCoreCommonDisplayMode.h"
@@ -53,6 +54,26 @@ FText IMediaIOCoreDeviceProvider::ToText(const FMediaIOConfiguration& InConfigur
 			);
 	}
 	return LOCTEXT("Invalid", "<Invalid>");
+}
+
+
+const FMediaIODevice* IMediaIOCoreDeviceProvider::FindListedDevice(const FMediaIODevice& InDevice, TConstArrayView<FMediaIODevice> InListedDevices) const
+{
+	return InListedDevices.FindByPredicate([this, &InDevice](const FMediaIODevice& InListedDevice)
+	{
+		return IsSameDevice(InDevice, InListedDevice);
+	});
+}
+
+
+int32 IMediaIOCoreDeviceProvider::GetUnusedDeviceIdentifier(TConstArrayView<FMediaIODevice> InDevices)
+{
+	int32 Identifier = 0;
+	while (InDevices.ContainsByPredicate([Identifier](const FMediaIODevice& InDevice) { return InDevice.DeviceIdentifier == Identifier; }))
+	{
+		++Identifier;
+	}
+	return Identifier;
 }
 
 

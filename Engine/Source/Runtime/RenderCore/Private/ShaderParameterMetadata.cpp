@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	ShaderParameterMetadata.cpp: Shader parameter metadata implementations.
@@ -43,9 +44,21 @@ void FUniformBufferStaticSlotRegistry::RegisterSlot(FName SlotName)
 
 	if (!IsUniformBufferStaticSlotValid(Slot))
 	{
+#if WITH_EDITOR
+		checkf(SlotCapacity == 0 || SlotNames.Num() < SlotCapacity, TEXT("Static uniform buffer slot %s registered beyond the %d reserved for late shader registration."), *SlotName.ToString(), SlotCapacity);
+#endif
 		SlotNames.Emplace(SlotName);
 	}
 }
+
+#if WITH_EDITOR
+void FUniformBufferStaticSlotRegistry::ReserveLateSlots(int32 NumSlots)
+{
+	SlotCapacity = FMath::Clamp(NumSlots, SlotNames.Num(), int32(MAX_UNIFORM_BUFFER_STATIC_SLOTS));
+	// Keeps late registrations from reallocating the array the rendering thread reads without a lock.
+	SlotNames.Reserve(SlotCapacity);
+}
+#endif
 
 #define VALIDATE_UNIFORM_BUFFER_UNIQUE_NAME (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 
@@ -301,6 +314,9 @@ const TCHAR* const kShaderParameterMacroNames[] = {
 
 	TEXT("RESOURCE_COLLECTION"), // UBMT_RESOURCE_COLLECTION,
 	TEXT("DESCRIPTOR_RANGE"), // UBMT_DESCRIPTOR_RANGE,
+	
+	TEXT("SHADER_PARAMETER_RDG_UNIFORM_BLOCK"), // UBMT_RDG_UNIFORM_BLOCK,
+	TEXT("SHADER_PARAMETER_UNIFORM_BLOCK"), // UBMT_UNIFORM_BLOCK,
 };
 
 static_assert(UE_ARRAY_COUNT(kShaderParameterMacroNames) == int32(EUniformBufferBaseType_Num), "Shader parameter enum does not match name macro name array.");
@@ -587,12 +603,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 	FRHIUniformBufferLayoutInitializer& LayoutInitializer = OutLayoutInitializer ? *OutLayoutInitializer : LocalLayoutInitializer;
 	LayoutInitializer.ConstantBufferSize = Size;
 
-	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::UniformView))
-	{
-		EnumAddFlags(LayoutInitializer.Flags, ERHIUniformBufferFlags::UniformView);
-	}
-
-	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::NoEmulatedUniformBuffer|EUsageFlags::UniformView))
+	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::NoEmulatedUniformBuffer))
 	{
 		EnumAddFlags(LayoutInitializer.Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer);
 	}
@@ -695,6 +706,13 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 					UE_LOGF(LogRendererCore, Fatal, "%lsShader parameter struct reference can only be done in shader parameter structs.", *GetMemberErrorPrefix());
 				}
 			}
+			else if (IsShaderParameterTypeUniformBlock(BaseType))
+			{
+				if (UseCase != EUseCase::UniformBuffer)
+				{
+					UE_LOGF(LogRendererCore, Fatal, "%ls%ls is only allowed inside a uniform buffer struct (BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT / BEGIN_UNIFORM_BUFFER_STRUCT).", *GetMemberErrorPrefix(), GetShaderParameterMacroName(BaseType));
+				}
+			}
 			else if (BaseType == UBMT_NESTED_STRUCT || BaseType == UBMT_INCLUDED_STRUCT)
 			{
 				check(ChildStruct);
@@ -721,7 +739,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 			}
 
 			// Validate the shader binding type.
-			if (bIsRHIResource || (bIsRDGResource && !IsRDGResourceAccessType(BaseType) && BaseType != UBMT_RDG_UNIFORM_BUFFER))
+			if ((bIsRHIResource || (bIsRDGResource && !IsRDGResourceAccessType(BaseType) && BaseType != UBMT_RDG_UNIFORM_BUFFER)) && !IsShaderParameterTypeUniformBlock(BaseType))
 			{
 				EShaderCodeResourceBindingType BindingType = ParseShaderResourceBindingType(ShaderType);
 
@@ -1073,6 +1091,40 @@ void FShaderParametersMetadata::InitializeUniformBufferDeclaration()
 	}
 }
 
+// Register a synthetic FUniformBufferEntry for every UBMT_RDG_UNIFORM_BLOCK / UBMT_UNIFORM_BLOCK
+static void RegisterUniformBlockEntries(const TCHAR* UniformBufferName, const FString& GlobalPrefix, TConstArrayView<FShaderParametersMetadata::FMember> Members, TMap<FString, FUniformBufferEntry>& UniformBufferMap)
+{
+	for (const FShaderParametersMetadata::FMember& Member : Members)
+	{
+		const EUniformBufferBaseType BaseType = Member.GetBaseType();
+
+		if (IsShaderParameterTypeUniformBlock(BaseType))
+		{
+			const FString CBufferName = GlobalPrefix.IsEmpty()
+				? FString::Printf(TEXT("%s%s_%s"), UE::ShaderParameters::UniformBlockCBufferPrefix, UniformBufferName, Member.GetName())
+				: FString::Printf(TEXT("%s%s_%s_%s"), UE::ShaderParameters::UniformBlockCBufferPrefix, UniformBufferName, *GlobalPrefix, Member.GetName());
+
+			FUniformBufferEntry Entry;
+			Entry.MemberNameBuffer = MakeShareable(new TArray<TCHAR>());
+			EnumAddFlags(Entry.Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer);
+			UniformBufferMap.Add(CBufferName, Entry);
+		}
+		else if (BaseType == UBMT_NESTED_STRUCT && Member.GetNumElements() == 0)
+		{
+			check(Member.GetStructMetadata());
+			const FString NewGlobalPrefix = GlobalPrefix.IsEmpty()
+				? FString(Member.GetName())
+				: FString::Printf(TEXT("%s_%s"), *GlobalPrefix, Member.GetName());
+			RegisterUniformBlockEntries(UniformBufferName, NewGlobalPrefix, Member.GetStructMetadata()->GetMembers(), UniformBufferMap);
+		}
+		else if (BaseType == UBMT_INCLUDED_STRUCT)
+		{
+			check(Member.GetStructMetadata());
+			RegisterUniformBlockEntries(UniformBufferName, GlobalPrefix, Member.GetStructMetadata()->GetMembers(), UniformBufferMap);
+		}
+	}
+}
+
 void FShaderParametersMetadata::AddResourceTableEntries(FShaderResourceTableMap& ResourceTableMap, TMap<FString, FUniformBufferEntry>& UniformBufferMap) const
 {
 	ResourceTableMap.Resources.Append(ResourceTableCache);
@@ -1083,7 +1135,7 @@ void FShaderParametersMetadata::AddResourceTableEntries(FShaderResourceTableMap&
 	UniformBufferEntry.LayoutHash = IsLayoutInitialized() ? GetLayout().GetHash() : 0;
 	UniformBufferEntry.BindingFlags = BindingFlags;
 
-	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::NoEmulatedUniformBuffer | EUsageFlags::UniformView))
+	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::NoEmulatedUniformBuffer))
 	{
 		EnumAddFlags(UniformBufferEntry.Flags, ERHIUniformBufferFlags::NoEmulatedUniformBuffer);
 	}
@@ -1093,6 +1145,8 @@ void FShaderParametersMetadata::AddResourceTableEntries(FShaderResourceTableMap&
 	}
 
 	UniformBufferMap.AddByHash(ShaderVariableNameHash, ShaderVariableName, UniformBufferEntry);
+
+	RegisterUniformBlockEntries(ShaderVariableName, FString(), Members, UniformBufferMap);
 }
 
 #endif // WITH_EDITOR

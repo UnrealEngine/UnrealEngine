@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -10,6 +11,7 @@
 #include "RewindDebugger/UAFTrace.h"
 #include "Templates/SubScriptStructOf.h"
 #include "Variables/UAFInstanceVariableData.h"
+#include "Variables/UAFVariableOverridesDefs.h"
 
 #include "UAFAssetInstance.generated.h"
 
@@ -23,7 +25,7 @@ struct FUAFScriptComponent;
 struct FAnimNextModuleInstance;
 struct FAnimNextModuleContextData;
 
-namespace UE::UAF::Tests { struct FUAFBindingTestFixture; }
+namespace UE::UAF::Tests { struct FUAFBindingTestFixture; struct FUAFNotifyHandlerTestFixture; struct FUAFAnimNodeTestFixture; struct FOutputBindingTestFixture; }
 
 namespace UE::UAF
 {
@@ -45,11 +47,30 @@ struct FUAFAssetInstance
 
 	UE_API explicit FUAFAssetInstance(UScriptStruct* InScriptStruct);
 
+	// Creates an instance holding the variables declared by InAsset. Those variables are allocated per instance, so
+	// multiple instances of the same asset each hold their own copy. Variables of referenced shared variable sources
+	// are shared with the host chain / module as usual.
+	// @param	InAsset				The asset whose variables this instance holds. May be null, in which case the instance holds no variables.
+	// @param	InHost				The instance that Internal-scope lookups continue up into. null for a root. Must outlive this instance.
+	UE_API FUAFAssetInstance(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost);
+
+	// (Re)initializes an existing UAFAssetInstance from a Shared Variables asset (used on Recompile etc)
+	// InAsset's own variables are allocated per instance, as for the constructor above.
+	// @param	InAsset				The asset whose variables this instance holds. May be null, in which case the instance holds no variables.
+	// @param	InHost				The instance that Internal-scope lookups continue up into. null for a root. Must outlive this instance.
+	UE_API void InitializeFromAsset(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost);
+
 	// Get the asset that this instance represents
 	template<typename AssetType>
 	const AssetType* GetAsset() const
 	{
 		return CastChecked<AssetType>(Asset);
+	}
+
+	// Get the asset that this instance represents, or nullptr if the instance has no asset
+	const UObject* GetAssetObject() const
+	{
+		return Asset;
 	}
 
 	// Safely get the name of the asset that this host provides
@@ -88,6 +109,15 @@ struct FUAFAssetInstance
 		}
 		return Result;
 	}
+
+	// Access a variable's property given its name.
+	// @param	InVariable			The variable to get the property of
+	// @param	InFunction			Function that will be called if no errors occur
+	// @return see EPropertyBagResult
+	EPropertyBagResult AccessVariableProperty(const FAnimNextVariableReference& InVariable, TFunctionRef<void(const FProperty*, TArrayView<uint8>)> InFunction)
+	{
+		return Variables.AccessVariableProperty(InVariable, InFunction);
+	}
 	
 	// Set a variable's value given a reference.
 	// If the type does not match exactly then a conversion will be attempted.
@@ -104,11 +134,12 @@ struct FUAFAssetInstance
 	// If the type does not match exactly then a conversion will be attempted.
 	// @param	InVariable			The variable to get the value of
 	// @param	InType				The type to read as (conversions will be attempted)
-	// @param	OutResult			Raw byte view to receive the value
+	// @param	OutResult			Raw byte view to receive the value (an initialized value of InType)
+	// @param	InDestProperty		Optional property for OutResult, provide if possible to avoid re-derivation costs when needed.
 	// @return see EPropertyBagResult
-	EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+	EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty = nullptr) const
 	{
-		return Variables.GetVariable(InVariable, InType, OutResult);
+		return Variables.GetVariable(InVariable, InType, OutResult, InDestProperty);
 	}
 
 	// Set a variable's value given a reference.
@@ -121,6 +152,25 @@ struct FUAFAssetInstance
 	{
 		return Variables.SetVariable(InVariable, InType, InNewValue);
 	}
+
+#if UAF_VARIABLE_OVERRIDES_ENABLED
+	// Sets a variable's value whatever its declared scope - including Input Scope.  For VariableOverrides system debugging only
+	EPropertyBagResult DebugSetVariableAnyScope(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue) const
+	{
+		return Variables.DebugSetVariableAnyScope(InVariable, InType, InNewValue);
+	}
+
+	// Enumerates every variable visible on this instance with the asset or struct declaring it and its declared scope.
+	// Covers Input, which lives in the root input variable context rather than in this instance's containers.  For VariableOverrides system debugging only
+	void DebugForEachVariable(TFunctionRef<void(const FAnimNextVariableReference&, const FAnimNextParamType&, EUAFVariableScope)> InFunction) const
+	{
+		Variables.DebugForEachVariable(InFunction);
+	}
+#endif
+	// Initializes a standalone instance whose variables are the properties of InStruct, with no asset and
+	// no host, for something that wants variables to bind against without a UAF asset behind it. Only
+	// valid on an instance that has not been initialized from an asset.
+	UE_API void InitializeFromStruct(const UScriptStruct* InStruct);
 
 	// Access the memory of the shared variable struct directly.
 	// @param	InFunction			Function called with a reference to the variable's struct 
@@ -161,12 +211,6 @@ struct FUAFAssetInstance
 	{
 		return Variables.GetAllVariablesOfType(FAnimNextParamType::GetType<ValueType>(), OutVariables);
 	}
-
-	// Execute a bound parameterless function and copy the return value into OutReturnValue.
-	// Resolves the function across the instance hierarchy by matching the function reference's
-	// owning asset, so functions on a parent System asset can be called from a child Graph instance.
-	// Returns true on success
-	UE_API bool ExecuteParameterlessFunction(const FAnimNextFunctionReference& InFunction, void* OutReturnValue, int32 ReturnValueSize);
 
 	// Returns a typed instance component, creating it lazily the first time it is queried.
 	// When querying for structs of a base type, existing derived types will be returned, rather than a new base struct created.
@@ -251,7 +295,7 @@ struct FUAFAssetInstance
 	// Get the instance (graph, module etc.) that owns/hosts us
 	FUAFAssetInstance* GetHost() const
 	{
-		return HostInstance.Pin().Get();
+		return HostInstance;
 	}
 
 	// Get the root module instance that owns us. Can be nullptr in some cases, such as automated tests.
@@ -329,7 +373,8 @@ struct FUAFAssetInstance
 
 protected:
 	// Used during initialization. Creates variables or references those of the outer host and applies any overrides
-	UE_API void InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr);
+	// @param	bInstanceLocalOwnVariables	If true, the asset's own variables are allocated in this instance rather than shared
+	UE_API void InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, bool bInstanceLocalOwnVariables = false);
 
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults. Reapplies any cached overrides.
@@ -368,8 +413,8 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<const UScriptStruct> ScriptStruct;
 
-	// The instance (graph, module etc.) that owns/hosts us
-	TWeakPtr<FUAFAssetInstance> HostInstance;
+	// The instance (graph, module etc.) that owns/hosts us. Hosts must always outlive the instances they host
+	FUAFAssetInstance* HostInstance = nullptr;
 
 	friend UE::UAF::FInjectionInfo;
 	friend FAnimNextModuleInjectionComponent;
@@ -380,6 +425,9 @@ protected:
 	friend FUAFRigVMComponent;
 	friend UE::UAF::FLayerStackTrait;
 	friend struct UE::UAF::Tests::FUAFBindingTestFixture;
+	friend struct UE::UAF::Tests::FOutputBindingTestFixture;
+	friend struct UE::UAF::Tests::FUAFNotifyHandlerTestFixture;
+	friend struct UE::UAF::Tests::FUAFAnimNodeTestFixture;
 
 	FName GetDebugName() const
 	{

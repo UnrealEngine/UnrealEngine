@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MetaHumanCharacterEditorEyesTool.h"
 #include "MetaHumanCharacterEditorActor.h"
@@ -205,12 +206,15 @@ void UMetaHumanCharacterEditorEyesTool::Shutdown(EToolShutdownType InShutdownTyp
 
 	EyesProperties->SaveProperties(this);
 
-	if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
+	// The subsystem is already gone when the tool is shut down at editor exit
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	if (Character && Subsystem)
 	{
 		FMetaHumanCharacterEyesSettings CurrentEyeSettings = PreviousEyeSettings;
 		EyesProperties->CopyTo(CurrentEyeSettings);
 
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, CurrentEyeSettings);
+		Subsystem->CommitEyesSettings(Character, CurrentEyeSettings);
 
 		// Add the undo command
 		TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(PreviousEyeSettings, CurrentEyeSettings, GetToolManager());

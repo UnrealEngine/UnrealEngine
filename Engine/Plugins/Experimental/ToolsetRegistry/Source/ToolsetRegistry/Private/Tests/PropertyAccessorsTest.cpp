@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Tests/PropertyAccessorsTest.h"
 
@@ -11,7 +12,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FToolsetRegistryPropertyAccessorsTest,
-	"AI.ToolsetRegistry.PropertyAccessors",
+	"AIAssistant.ToolsetRegistry.PropertyAccessors",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetRegistryPropertyAccessorsTest)
 
@@ -53,13 +54,13 @@ void FToolsetRegistryPropertyAccessorsTest::Define()
 		It(TEXT("Should not return a non-matching object property value"), [this]()
 		{
 			FProperty* Property =
-				FToolsetRegistryPropertyValueAsObjectTestStruct::FindTestAssetManager(*this);
+				FToolsetRegistryPropertyValueAsObjectTestStruct::FindTestOtherObjectProperty(*this);
 			if (!Property) return;
 
 			FToolsetRegistryPropertyValueAsObjectTestStruct TestStruct;
 			auto MaybeObject =
 				PropertyValueAsObject<UToolsetRegistryPropertyAccessorsTestObject>(
-					Property, &TestStruct.TestAssetManager);
+					Property, &TestStruct.TestOtherObject);
 			TestFalse(TEXT("Does not match object"), MaybeObject.IsSet());
 		});
 

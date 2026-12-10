@@ -1,25 +1,29 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ToolableTimelineUtils.h"
 #include "Channels/MovieSceneChannel.h"
 #include "CurveEditor.h"
 #include "IKeyArea.h"
+#include "Input/Reply.h"
 #include "ISequencer.h"
+#include "ITimeSlider.h"
+#include "Misc/FrameRate.h"
 #include "MovieSceneSection.h"
 #include "MVVM/CurveEditorExtension.h"
-#include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
-#include "Sequencer.h"
+#include "Sections/MovieSceneKeyExemptionsSection.h"
 #include "SequencerSelectedKey.h"
+#include "SequencerSettings.h"
+#include "ToolableTimeline/Caches/ChannelKeyRangeCache.h"
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "ToolableTimeline/Widgets/SToolableTimeline.h"
 
 #define LOCTEXT_NAMESPACE "ToolableTimelineUtils"
 
 namespace UE::Sequencer::ToolableTimeline::Utils
 {
-
-using namespace UE::Sequencer;
 
 TSet<FSequencerSelectedKey> KeyRendererResultToSelectedKeys(const TArrayView<const FKeyRenderer::FKeysForModel>& InKeys)
 {
@@ -163,6 +167,94 @@ TRange<FFrameNumber> NormalizeRange(const TRange<FFrameNumber>& InRange)
 	return TRange<FFrameNumber>(StartInclusive, EndExclusive);
 }
 
+TRange<FFrameNumber> MakeChannelKeyQueryRange(const TRange<FFrameNumber>& InRange)
+{
+	if (InRange.IsEmpty())
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	TRangeBound<FFrameNumber> LowerBound = InRange.GetLowerBound();
+	if (!LowerBound.IsOpen() && LowerBound.IsExclusive())
+	{
+		LowerBound = TRangeBound<FFrameNumber>::Inclusive(LowerBound.GetValue() + 1);
+	}
+
+	TRangeBound<FFrameNumber> UpperBound = InRange.GetUpperBound();
+	if (!UpperBound.IsOpen() && UpperBound.IsExclusive())
+	{
+		UpperBound = TRangeBound<FFrameNumber>::Inclusive(UpperBound.GetValue() - 1);
+	}
+
+	if (!LowerBound.IsOpen() && !UpperBound.IsOpen() && UpperBound.GetValue() < LowerBound.GetValue())
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	return TRange<FFrameNumber>(LowerBound, UpperBound);
+}
+
+/** @return The section's key exemption trait when it carries one and the channel resolves, otherwise null */
+static const IMovieSceneKeyExemptionsSection* ResolveKeyExemptionsSection(const UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel)
+{
+	// Only sections that carry exempt keys implement the trait. Every other section snaps normally.
+	const IMovieSceneKeyExemptionsSection* const ExemptSection = Cast<IMovieSceneKeyExemptionsSection>(InSection);
+	return ExemptSection && InChannel ? ExemptSection : nullptr;
+}
+
+bool GetKeyExemptionContext(const UMovieSceneSection* const InSection
+	, const TSharedPtr<IKeyArea>& InKeyArea
+	, const IMovieSceneKeyExemptionsSection*& OutExemptSection
+	, const FMovieSceneChannel*& OutChannel)
+{
+	OutExemptSection = nullptr;
+	OutChannel = nullptr;
+
+	if (!InKeyArea.IsValid())
+	{
+		return false;
+	}
+
+	OutChannel = InKeyArea->GetChannel().Get();
+	OutExemptSection = ResolveKeyExemptionsSection(InSection, OutChannel);
+	if (!OutExemptSection)
+	{
+		OutChannel = nullptr;
+		return false;
+	}
+
+	return true;
+}
+
+FFrameTime SnapTranslatedKeyTime(const FChannelKeyCache& InKeyCache
+	, const FFrameTime& InDeltaTickTime
+	, const FFrameRate& InTickResolution
+	, const FFrameRate& InDisplayRate)
+{
+	if (InKeyCache.bExemptFromSnap)
+	{
+		return InKeyCache.InitialFrameTime + FFrameRate::Snap(InDeltaTickTime, InTickResolution, InDisplayRate);
+	}
+
+	return FFrameRate::Snap(InKeyCache.InitialFrameTime + InDeltaTickTime, InTickResolution, InDisplayRate);
+}
+
+FFrameTime SnapRetimedKeyTime(const FChannelKeyCache& InKeyCache
+	, const FFrameTime& InNewFrameTime
+	, const FFrameRate& InTickResolution
+	, const FFrameRate& InDisplayRate)
+{
+	const FFrameTime SnappedTime = FFrameRate::Snap(InNewFrameTime, InTickResolution, InDisplayRate);
+	if (!InKeyCache.bExemptFromSnap)
+	{
+		return SnappedTime;
+	}
+
+	const FFrameTime SnappedInitial = FFrameRate::Snap(InKeyCache.InitialFrameTime, InTickResolution, InDisplayRate);
+
+	return SnappedTime + (InKeyCache.InitialFrameTime - SnappedInitial);
+}
+
 FString TickFrameToString(const ISequencer& InSequencer
 	, const FFrameNumber& InFrame, const bool bInRemoveLeadingZeros, const bool bInUnsigned)
 {
@@ -260,12 +352,14 @@ TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayF
 	const FFrameTime StartTick = FFrameRate::TransformTime(FFrameTime(InDisplayFrame)
 		, InDisplayRate, InTickResolution);
 
-	const FFrameTime EndExclusiveTick = FFrameRate::TransformTime(FFrameTime(InDisplayFrame + 1)
+	const FFrameTime NextFrameStartTick = FFrameRate::TransformTime(FFrameTime(InDisplayFrame + 1)
 		, InDisplayRate, InTickResolution);
 
+	// Both bounds are closed because FMovieSceneChannelData::GetKeys reads an exclusive upper bound as
+	// inclusive, which pulled in the key on the first tick of the next frame
 	return TRange<FFrameNumber>(
 		TRangeBound<FFrameNumber>::Inclusive(StartTick.FloorToFrame()),
-		TRangeBound<FFrameNumber>::Exclusive(EndExclusiveTick.CeilToFrame())
+		TRangeBound<FFrameNumber>::Inclusive(NextFrameStartTick.FloorToFrame() - 1)
 	);
 }
 
@@ -321,6 +415,42 @@ bool ShouldUseControlModifierToMoveKeys()
 	return !Settings || Settings->Settings.bUseControlModifierToMoveKeys;
 }
 
-} // namespace UE::Sequencer::ToolableTimeline
+FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget)
+{
+	FReply Reply = FReply::Handled().PreventThrottling();
+
+	// Re-capturing releases first, which Slate reports to this widget as a capture loss
+	if (!InOwnerWidget->HasMouseCapture())
+	{
+		Reply.CaptureMouse(InOwnerWidget).UseHighPrecisionMouseMovement(InOwnerWidget);
+	}
+
+	return Reply;
+}
+
+bool HasTimelineMouseCapture(const FToolableTimeline& InTimeline)
+{
+	const TSharedPtr<SToolableTimeline> TimelineWidget = InTimeline.GetWidget();
+	if (!TimelineWidget.IsValid())
+	{
+		return false;
+	}
+
+	if (TimelineWidget->HasMouseCapture())
+	{
+		return true;
+	}
+
+	const TSharedPtr<ITimeSlider> TimeSliderWidget = TimelineWidget->GetTimeSliderWidget();
+	return TimeSliderWidget.IsValid() && TimeSliderWidget->HasMouseCapture();
+}
+
+bool IsSwitchChannel(const UMovieSceneSection* const InSection, const FMovieSceneChannel* const InChannel)
+{
+	const IMovieSceneKeyExemptionsSection* const ExemptSection = ResolveKeyExemptionsSection(InSection, InChannel);
+	return ExemptSection && ExemptSection->IsSwitchChannel(InChannel);
+}
+
+} // namespace UE::Sequencer::ToolableTimeline::Utils
 
 #undef LOCTEXT_NAMESPACE

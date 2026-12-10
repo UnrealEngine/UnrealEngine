@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "IGameplayCamerasEditorModule.h"
 
@@ -9,6 +10,7 @@
 #include "AssetTools/CameraRigProxyAssetEditor.h"
 #include "AssetTools/CameraShakeAssetEditor.h"
 #include "AssetTools/CameraVariableCollectionEditor.h"
+#include "Build/CameraBuildStatus.h"
 #include "Commands/CameraAssetEditorCommands.h"
 #include "Commands/CameraRigAssetEditorCommands.h"
 #include "Commands/CameraRigTransitionEditorCommands.h"
@@ -17,6 +19,7 @@
 #include "Commands/GameplayCamerasDebuggerCommands.h"
 #include "Commands/ObjectTreeGraphEditorCommands.h"
 #include "ComponentVisualizers/GameplayCameraComponentVisualizer.h"
+#include "Core/CameraNode.h"
 #include "Core/CameraVariableCollection.h"
 #include "Customizations/CameraAssetReferenceDetailsCustomization.h"
 #include "Customizations/CameraObjectInterfaceParameterDetailsCustomization.h"
@@ -41,6 +44,7 @@
 #include "Features/IModularFeatures.h"
 #include "GameFramework/GameplayCameraComponentBase.h"
 #include "GameplayCameras.h"
+#include "GameplayCamerasEditorSubsystem.h"
 #include "GameplayCamerasLiveEditManager.h"
 #include "IGameplayCamerasEditorModule.h"
 #include "IGameplayCamerasModule.h"
@@ -49,6 +53,7 @@
 #include "ISettingsModule.h"
 #include "K2Node_Event.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Modules/ModuleManager.h"
 #include "Nodes/Utility/BlueprintCameraNode.h"
 #include "ObjectTools.h"
@@ -64,6 +69,9 @@
 #include "Toolkits/CameraRigAssetEditorToolkit.h"
 #include "Toolkits/CameraShakeAssetEditorToolkit.h"
 #include "Toolkits/SingleCameraDirectorAssetEditorMode.h"
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(6,0,0)
+#include "ToolsetCore/ToolsetRegistration.h"
+#endif
 #include "Trace/CameraSystemRewindDebuggerExtension.h"
 #include "Trace/CameraSystemRewindDebuggerTrack.h"
 #include "Trace/CameraSystemTraceModule.h"
@@ -93,6 +101,10 @@ public:
 
 	virtual void StartupModule() override
 	{
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(6,0,0)
+		EditorSubsystemToolsetRegistration.Emplace(UGameplayCamerasEditorSubsystem::StaticClass());
+#endif
+
 		if (GEditor)
 		{
 			OnPostEngineInit();
@@ -116,6 +128,8 @@ public:
 
 		InitializeLiveEditManager();
 
+		FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FGameplayCamerasEditorModule::OnObjectPropertyChanged);
+
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(
 					this, &FGameplayCamerasEditorModule::RegisterMenus));
 	}
@@ -123,6 +137,10 @@ public:
 	virtual void ShutdownModule() override
 	{
 		using namespace UE::Cameras;
+
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(6,0,0)
+		EditorSubsystemToolsetRegistration.Reset();
+#endif
 
 		UToolMenus::UnRegisterStartupCallback(this);
 
@@ -141,6 +159,8 @@ public:
 		UnregisterEdGraphUtilities();
 		UnregisterComponentVisualizers();
 		UnregisterSequencerTracks();
+
+		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 
 		TeardownLiveEditManager();
 
@@ -667,6 +687,33 @@ private:
 #endif
 	}
 
+	/**
+	 * The asset editors dirty the build status of the asset they edit, and live-edit running cameras, from their own details
+	 * panels. Edits made anywhere else (scripts, other tools, undo and redo) only come through here.
+	 */
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		using namespace UE::Cameras;
+
+		if (!Object)
+		{
+			return;
+		}
+		for (UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
+		{
+			if (IHasCameraBuildStatus* Buildable = Cast<IHasCameraBuildStatus>(Outer))
+			{
+				Buildable->DirtyBuildStatus();
+				break;
+			}
+		}
+		const UCameraNode* CameraNode = Cast<UCameraNode>(Object);
+		if (CameraNode && LiveEditManager)
+		{
+			LiveEditManager->NotifyPostEditChangeProperty(CameraNode, PropertyChangedEvent);
+		}
+	}
+
 	void InitializeLiveEditManager()
 	{
 		using namespace UE::Cameras;
@@ -704,6 +751,10 @@ private:
 
 	TStrongObjectPtr<UGameplayCameraActorFactory> GameplayCameraActorFactory;
 	TStrongObjectPtr<UGameplayCameraRigActorFactory> GameplayCameraRigActorFactory;
+
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(6,0,0)
+	TOptional<UE::Toolset::FToolsetRegistration> EditorSubsystemToolsetRegistration;
+#endif
 
 #if UE_GAMEPLAY_CAMERAS_TRACE
 	TSharedPtr<UE::Cameras::FCameraSystemTraceModule> TraceModule;

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialEditorInstanceDetailCustomization.h"
 #include "Misc/MessageDialog.h"
@@ -330,16 +331,6 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 
 
 				TAttribute<bool> IsToonProfileParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideToonProfile; }));
-
-				IDetailPropertyRow& ToonProfilePropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("ToonProfile"));
-				ToonProfilePropertyRow
-				.EditCondition(IsToonProfileParamEnabled,
-								FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
-									MaterialEditorInstance->bOverrideToonProfile = (uint32)NewValue;
-									MaterialEditorInstance->PostEditChange();
-									FEditorSupportDelegates::RedrawAllViewports.Broadcast();
-				}))
-				.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowToonProfile)));
 			}
 			
 			// Append the base property overrides to the Material Property Override Group
@@ -389,7 +380,11 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 		TArray<int32> AffectedGroupsIndices;
 	};
 	TMap<FName, FGroupData> GroupNameToData;
-	
+
+	// When "Show Inactive" is toggled on, every parameter should be considered visible
+	bool bShowHidden = false;
+	ShowHiddenDelegate.ExecuteIfBound(bShowHidden);
+
 	for (int32 GroupIdx = 0; GroupIdx < MaterialEditorInstance->ParameterGroups.Num(); ++GroupIdx)
 	{
 		FEditorParameterGroup& ParameterGroup = MaterialEditorInstance->ParameterGroups[GroupIdx];
@@ -404,7 +399,7 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 		for (int32 ParamIdx = 0; ParamIdx < ParameterGroup.Parameters.Num() && !bCreateGroup; ++ParamIdx)
 		{
 			UDEditorParameterValue* Parameter = ParameterGroup.Parameters[ParamIdx];
-			const bool bIsVisible = MaterialEditorInstance->VisibleExpressions.Contains(Parameter->ParameterInfo) && FMaterialPropertyHelpers::ShouldCreatePropertyRowForParameter(Parameter);
+			const bool bIsVisible = (bShowHidden || MaterialEditorInstance->VisibleExpressions.Contains(Parameter->ParameterInfo)) && FMaterialPropertyHelpers::ShouldCreatePropertyRowForParameter(Parameter);
 			bCreateGroup = bIsVisible && (!MaterialEditorInstance->bShowOnlyOverrides || FMaterialPropertyHelpers::IsOverriddenExpression(Parameter));
 		}
 
@@ -754,12 +749,6 @@ EVisibility FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile() con
 EVisibility FMaterialInstanceParameterDetails::ShouldShowSpecularProfile() const
 {
 	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->NumSpecularProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetSpecularProfileOverride_Internal() != nullptr);
-	return bHasProfiles ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-EVisibility FMaterialInstanceParameterDetails::ShouldShowToonProfile() const
-{
-	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->NumToonProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetToonProfileOverride_Internal() != nullptr);
 	return bHasProfiles ? EVisibility::Visible : EVisibility::Collapsed;
 }
 

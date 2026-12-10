@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "WorldConditionQueryConverter.h"
 
@@ -59,32 +60,35 @@ namespace UE::WorldConditionsToolset
 		return MakeShared<FJsonValueObject>(Result);
 	}
 
-	bool FWorldConditionQueryConverter::JsonDataToProperty(
-		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, UObject* Outer)
+	UE::ToolsetRegistry::FToolsetJsonImportResult FWorldConditionQueryConverter::JsonDataToProperty(
+		const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property, void* OutValue, const UE::ToolsetRegistry::FToolsetJsonImportContext& Context)
 	{
 		if (!JsonValue.IsValid() || JsonValue->Type != EJson::Object)
 		{
-			return false;
+			return UE::ToolsetRegistry::FToolsetJsonImportResult::Rejected(FString::Printf(
+				TEXT("Property '%s' takes a JSON object describing a world condition query"), *Property->GetName()));
 		}
 
 		FWorldConditionQueryDefinition* const QueryDef =
 			static_cast<FWorldConditionQueryDefinition*>(OutValue);
-		if (QueryDef == nullptr)
+		if (!ensure(QueryDef != nullptr))
 		{
-			return false;
+			return UE::ToolsetRegistry::FToolsetJsonImportResult::Rejected(FString::Printf(TEXT("No value to import property '%s' into"), *Property->GetName()));
 		}
 
 		// Deserialize all UPROPERTYs via the ToolsetJson pipeline.
 		// FInstancedStruct conditions are initialized from _structType automatically by JsonObjectConverter.
 		const TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
+		FText FailReason;
 		if (!ToolsetJsonDataToStruct(
-				JsonObject.ToSharedRef(), FWorldConditionQueryDefinition::StaticStruct(), QueryDef))
+				JsonObject.ToSharedRef(), FWorldConditionQueryDefinition::StaticStruct(), QueryDef,
+				nullptr, nullptr, EJsonObjectImportFlags::None, &FailReason))
 		{
-			return false;
+			return UE::ToolsetRegistry::FToolsetJsonImportResult::Rejected(FailReason.ToString());
 		}
 
 		// Rebuild SharedDefinition from EditableConditions.
 		QueryDef->Initialize(nullptr);
-		return true;
+		return UE::ToolsetRegistry::FToolsetJsonImportResult::Imported();
 	}
 }

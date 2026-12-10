@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,6 +23,7 @@ public:
 		return nullptr;  // TODO: Implement create from skeletal mesh
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetFactory::CreateFromSourceAsset() instead.")
 	virtual UClothingAssetBase* CreateFromExistingCloth(USkeletalMesh* /*TargetMesh*/, USkeletalMesh* /*SourceMesh*/, UClothingAssetBase* /*SourceAsset*/) override
 	{
 		return nullptr;  // TODO: Implement create from another clothing data

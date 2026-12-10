@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #pragma once
 
 #include "uLang/Common/Common.h"
@@ -17,6 +18,19 @@ enum class EVerseScope : uint8_t
     PublicUser,   // Created by a public user
     InternalUser, // Created by an Epic internal user
 };
+
+static inline bool IsAPIScope(const EVerseScope VerseScope)
+{
+    switch (VerseScope)
+    {
+    case EVerseScope::PublicUser:
+    case EVerseScope::InternalUser: return false;
+    case EVerseScope::PublicAPI:
+    case EVerseScope::InternalAPI: return true;
+    default: ULANG_UNREACHABLE();
+    }
+}
+
 
 static inline bool IsPublicScope(EVerseScope VerseScope)
 {

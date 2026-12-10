@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraDataChannelData.h"
 #include "NiagaraDataChannelCommon.h"
@@ -745,13 +746,9 @@ void FNiagaraDataChannelDataProxy::EndFrame(FNiagaraGpuComputeDispatchInterface*
 			TSharedPtr<FNiagaraDataBufferReadback, ESPMode::ThreadSafe> NewReadback = MakeShared<FNiagaraDataBufferReadback, ESPMode::ThreadSafe>();
 			NewReadback->GetOnReadbackComplete().BindLambda(PublishOnCPU);
 			NewReadback->EnqueueReadback(RHICmdList, ReadbackInfo.Buffer, DispatchInterface->GetGpuReadbackManager(), DispatchInterface->GetGPUInstanceCounterManager());
-
-			//Defer the release of this until next frame to allow other users of this instance count
-// 			uint32 Offset = ReadbackInfo.Buffer->GetGPUInstanceCountBufferOffset();
-// 			DispatchInterface->GetGPUInstanceCounterManager().FreeEntry(Offset);
-// 			ReadbackInfo.Buffer->SetGPUInstanceCountBufferOffset(INDEX_NONE);
 		}
-		PendingGPUReadbackBuffers.Reset();
+
+		// Note: do not clear PendingGPUReadbackBuffers here as we need to put the counts back into the count manager this will be done in BeginFrame
 	}
 }
 

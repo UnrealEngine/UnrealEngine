@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 using System.Net;
 using Avalonia.Controls;
@@ -31,7 +32,7 @@ namespace UnrealToolbox.Plugins.HordeProxy
 
 		public string Status => _status;
 
-		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Filter };
+		public override FAIconSource Icon => new FASymbolIconSource() { Symbol = FASymbol.Filter };
 
 		public HordeProxyPlugin(IHordeClientProvider hordeClientProvider)
 		{
@@ -39,8 +40,6 @@ namespace UnrealToolbox.Plugins.HordeProxy
 			_hordeClientProvider.OnStateChanged += OnStateChanged;
 			_synchronizationContext = SynchronizationContext.Current;
 
-			DirectoryReference? settingsRoot = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
-			settingsRoot ??= DirectoryReference.GetCurrentDirectory();
 			_settings = new JsonConfig<HordeProxySettings>(FileReference.Combine(Program.DataDir, "HordeProxy.json"));
 			_settings.LoadSettings();
 

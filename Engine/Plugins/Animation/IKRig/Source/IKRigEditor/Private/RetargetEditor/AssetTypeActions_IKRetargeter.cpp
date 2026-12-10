@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "RetargetEditor/AssetTypeActions_IKRetargeter.h"
+#include "IKRigEditor.h"
 
 #include "Animation/AnimationAsset.h"
 #include "ContentBrowserMenuContexts.h"
@@ -93,7 +95,7 @@ void FAssetTypeActions_IKRetargeter::CreateNewIKRetargeterFromIKRig(UObject* InS
 	UIKRigDefinition* IKRigAsset = Cast<UIKRigDefinition>(InSelectedObject);
 	if(!IKRigAsset)
 	{
-		UE_LOGF(LogTemp, Error, "CreateNewIKRetargeterFromIKRig: Provided object has to be an IK Rig.");
+		UE_LOGF(LogIKRigEditor, Error, "CreateNewIKRetargeterFromIKRig: Provided object has to be an IK Rig.");
 		return;
 	}
 	

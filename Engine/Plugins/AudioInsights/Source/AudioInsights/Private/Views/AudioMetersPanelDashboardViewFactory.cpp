@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "Views/AudioMetersPanelDashboardViewFactory.h"
 
 #include "AudioInsightsStyle.h"
@@ -15,6 +16,7 @@ namespace UE::Audio::Insights
 		FAudioMeterProvider::OnAddAudioMeter.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter);
 		FAudioMeterProvider::OnRemoveAudioMeter.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnRemoveAudioMeter);
 		FAudioMeterProvider::OnUpdateAudioMeterInfo.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnUpdateAudioMeterInfo);
+		FAudioMeterProvider::OnUserEnabledAudioMeter.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::DrawAttentionToTab);
 	}
 
 	FAudioMetersPanelDashboardViewFactory::~FAudioMetersPanelDashboardViewFactory()
@@ -22,6 +24,7 @@ namespace UE::Audio::Insights
 		FAudioMeterProvider::OnAddAudioMeter.Unbind();
 		FAudioMeterProvider::OnRemoveAudioMeter.Unbind();
 		FAudioMeterProvider::OnUpdateAudioMeterInfo.Unbind();
+		FAudioMeterProvider::OnUserEnabledAudioMeter.Unbind();
 	}
 
 	FName FAudioMetersPanelDashboardViewFactory::GetName() const
@@ -80,7 +83,7 @@ namespace UE::Audio::Insights
 		return AudioMeterWidgetsScrollBox.ToSharedRef();
 	}
 
-	void FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter(const uint32 InEntryId, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo, const FText& InName, const FSlateColor& InNameColor)
+	void FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter(const uint32 InEntryId, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo, const FText& InName, const FSlateColor& InNameColor, const FName& InAssetName)
 	{
 		if (AudioMeterViews.Contains(InEntryId))
 		{
@@ -89,7 +92,11 @@ namespace UE::Audio::Insights
 
 		const TSharedRef<SAudioMeterView>& AudioMeterView = AudioMeterViews.Emplace(InEntryId, SNew(SAudioMeterView, InAudioMeterInfo)
 			.NameText(InName)
-			.NameTextColor(InNameColor));
+			.NameTextColor(InNameColor)
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+			.AssetName(InAssetName)
+#endif
+		);
 
 		AddAudioMeterView(AudioMeterView);
 

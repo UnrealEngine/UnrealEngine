@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "AnimGenEditorAutoEncoderToolkit.h"
 
 #include "AnimGenEditorAutoEncoderMode.h"
-#include "AnimGenEditorTraining.h"
 #include "SAnimGenEditorTraining.h"
 
 #include "AnimDatabaseEditorPreviewScene.h"
@@ -15,7 +15,6 @@
 #include "SEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "Viewports.h"
 #include "PreviewProfileController.h"
 #include "DetailLayoutBuilder.h"
@@ -37,16 +36,12 @@
 #include "AnimDatabasePose.h"
 
 #include "LearningArray.h"
-#include "LearningSharedMemory.h"
-#include "LearningTrainer.h"
-#include "LearningNeuralNetwork.h"
-#include "LearningRandom.h"
-#include "LearningProgress.h"
 
 #include "GameFramework/WorldSettings.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "PropertyEditorModule.h"
+#include "PropertyCustomizationHelpers.h"
 #include "AdvancedPreviewSceneModule.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -57,16 +52,7 @@
 #include "Animation/AnimSequence.h"
 
 #include "Misc/Guid.h"
-#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-
-#include "Async/ParallelFor.h"
-
-#include "Dom/JsonObject.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
-
-#include "NNERuntimeBasicCpuBuilder.h"
 
 #define LOCTEXT_NAMESPACE "AnimGenEditorAutoEncoderToolkit"
 
@@ -214,7 +200,8 @@ namespace UE::AnimGen::Editor
 					SNew(SHeaderRow)
 					+ SHeaderRow::Column("Icon")
 					.DefaultLabel(FText::GetEmpty())
-					.FillWidth(0.05f)
+					.FixedWidth(42.0f)
+					.HAlignCell(EHorizontalAlignment::HAlign_Center)
 					+ SHeaderRow::Column("Sequence")
 					.DefaultLabel(LOCTEXT("ColumnLabelAnimSequence", "Anim Sequence"))
 					.FillWidth(0.7f)
@@ -305,18 +292,34 @@ namespace UE::AnimGen::Editor
 			{
 				if (ColumnName == "Icon")
 				{
-					// Draw colored circle icon a.k.a "Range Identifier"
-					return SNew(SBox)
+					// Draw colored circle icon a.k.a "Range Identifier" followed by a button to browse to the sequence in the content browser
+					return SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
 						.HAlign(EHorizontalAlignment::HAlign_Center)
 						.VAlign(EVerticalAlignment::VAlign_Center)
-						.MaxDesiredWidth(10.0f)
-						.MaxDesiredHeight(10.0f)
-						.MaxAspectRatio(1.0f)
-						.MinAspectRatio(1.0f)
 						[
-							SNew(SImage)
-								.ColorAndOpacity(Item->Color)
-								.Image(FCoreStyle::Get().GetBrush("GraphEditor.PinIcon"))
+							SNew(SBox)
+								.MaxDesiredWidth(10.0f)
+								.MaxDesiredHeight(10.0f)
+								.MaxAspectRatio(1.0f)
+								.MinAspectRatio(1.0f)
+								[
+									SNew(SImage)
+										.ColorAndOpacity(Item->Color)
+										.Image(FCoreStyle::Get().GetBrush("GraphEditor.PinIcon"))
+								]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(EHorizontalAlignment::HAlign_Center)
+						.VAlign(EVerticalAlignment::VAlign_Center)
+						.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+						[
+							PropertyCustomizationHelpers::MakeBrowseButton(
+								FSimpleDelegate::CreateSP(this, &SFilterMultiColumnRow::OnBrowseToSequence),
+								LOCTEXT("BrowseToSequenceToolTip", "Browse to Anim Sequence in Content Browser"),
+								Item->Sequence != nullptr)
 						];
 				}
 				else if (ColumnName == "Sequence")
@@ -385,6 +388,16 @@ namespace UE::AnimGen::Editor
 			}
 
 		private:
+			void OnBrowseToSequence()
+			{
+				if (Item->Sequence)
+				{
+					TArray<FAssetData> Assets;
+					Assets.Add(FAssetData(Item->Sequence));
+					GEditor->SyncBrowserToObjects(Assets);
+				}
+			}
+
 			TSharedPtr<AnimDatabase::Editor::FQueryEntry> Item;
 		};
 
@@ -711,744 +724,6 @@ namespace UE::AnimGen::Editor
 		return ShowMenuBuilder.MakeWidget();
 	}
 
-	struct FAutoEncoderTrainingModel : public ITrainingModel
-	{
-		FAutoEncoderTrainingModel() = default;
-		FAutoEncoderTrainingModel(TWeakPtr<FAutoEncoderToolkit> InToolkit) : Toolkit(InToolkit) {}
-		virtual ~FAutoEncoderTrainingModel() { if (IsTraining()) { StopTraining(); } }
-
-		virtual bool IsEmpty() const override
-		{
-			if (TSharedPtr<FAutoEncoderToolkit> ToolkitPtr = Toolkit.Pin())
-			{
-				return !ToolkitPtr->AutoEncoder->IsValid();
-			}
-
-			return false;
-		}
-
-		virtual void StartTraining() override
-		{
-			if (IsTraining()) { return; }
-
-			if (TSharedPtr<FAutoEncoderToolkit> ToolkitPtr = Toolkit.Pin())
-			{
-				// Clear Error Message
-
-				ErrorMessage = FText();
-
-				// Get Auto-Encoder Asset
-
-				UAnimGenAutoEncoder* AutoEncoder = ToolkitPtr->AutoEncoder;
-
-				// Find Training Database and validate that it is correct
-
-				const UAnimDatabase* TrainingDatabase = AutoEncoder->TrainingSettings->Database.LoadSynchronous();
-				if (!TrainingDatabase)
-				{
-					ErrorMessage = LOCTEXT("DatabaseNotProvidedError", "Error: Database not Provided");
-					return;
-				}
-
-				const USkeleton* TrainingSkeleton = TrainingDatabase->GetSkeleton();
-				if (!TrainingSkeleton)
-				{
-					ErrorMessage = LOCTEXT("SkeletonNotProvidedError", "Error: Database contains no Skeleton");
-					return;
-				}
-
-				const int32 BoneNum = TrainingDatabase->GetBoneNum();
-				if (BoneNum == 0)
-				{
-					ErrorMessage = LOCTEXT("NoBonesError", "Error: Skeleton contains no bones");
-					return;
-				}
-
-				// Compute Training Frame Ranges
-
-				const FAnimDatabaseFrameRanges TrainingFrameRanges = AutoEncoder->TrainingSettings->FrameRanges ?
-					UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(TrainingDatabase, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(TrainingDatabase), AutoEncoder->TrainingSettings->FrameRanges) :
-					UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromDatabase(TrainingDatabase);
-
-				const int32 TotalRangeNum = TrainingFrameRanges.FrameRangeSet->GetTotalRangeNum();
-
-				if (TotalRangeNum == 0)
-				{
-					ErrorMessage = LOCTEXT("TrainingFrameEmptyError", "Error: Training Frame Ranges are empty");
-					return;
-				}
-
-				// Checking Empty and Additives
-
-				TArray<int32> RangeSequenceIndices;
-				RangeSequenceIndices.SetNumUninitialized(TotalRangeNum);
-				Learning::FrameRangeSet::AllRangeSequences(RangeSequenceIndices, *TrainingFrameRanges.FrameRangeSet);
-
-				for (int32 RangeIdx = 0; RangeIdx < TotalRangeNum; RangeIdx++)
-				{
-					const UAnimSequence* AnimSequence = TrainingDatabase->GetAnimSequence(RangeSequenceIndices[RangeIdx]);
-
-					if (!AnimSequence)
-					{
-						ErrorMessage = LOCTEXT("NullAnimationError", "Error: Training data contains null animations.");
-						return;
-					}
-
-					if (AnimSequence->IsValidAdditive())
-					{
-						ErrorMessage = FText::Format(LOCTEXT("AdditiveAnimationError", "Error: Training data contains additive animations: {0}."), FText::FromString(AnimSequence->GetName()));
-						return;
-					}
-				}
-
-				// Allocate and Fill Range Data
-
-				RangeStarts = Learning::SharedMemory::Allocate<1, int32>({ TotalRangeNum });
-				RangeLengths = Learning::SharedMemory::Allocate<1, int32>({ TotalRangeNum });
-
-				int32 TotalFrameNum = 0;
-				for (int32 RangeIdx = 0; RangeIdx < TotalRangeNum; RangeIdx++)
-				{
-					RangeStarts.View[RangeIdx] = TotalFrameNum;
-					RangeLengths.View[RangeIdx] = TrainingFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx];
-					TotalFrameNum += TrainingFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx];
-				}
-
-				// Create Attributes or Check Attributes Match
-
-				USkeleton* Skeleton = TrainingDatabase->GetSkeleton();
-				AutoEncoder->TrainedSkeleton = Skeleton;
-
-				TArray<FAnimDatabaseFrameAttribute> TrainingDatabaseFrameAttributes;
-				int32 AttributeNum = AutoEncoder->TrainingSettings->FrameAttributes.Num();
-
-				TrainingDatabaseFrameAttributes.SetNum(AttributeNum);
-				AutoEncoder->AttributeNames.SetNumUninitialized(AttributeNum);
-				AutoEncoder->AttributeTypes.SetNumUninitialized(AttributeNum);
-				AutoEncoder->TrainedFrameAttributes.SetNum(AttributeNum);
-				for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
-				{
-					AutoEncoder->TrainedFrameAttributes[AttributeIdx].Name = AutoEncoder->TrainingSettings->FrameAttributes[AttributeIdx].Name;
-					AutoEncoder->TrainedFrameAttributes[AttributeIdx].FrameAttribute = DuplicateObject(AutoEncoder->TrainingSettings->FrameAttributes[AttributeIdx].FrameAttribute, AutoEncoder);
-
-					TrainingDatabaseFrameAttributes[AttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(
-						TrainingDatabase,
-						TrainingFrameRanges,
-						AutoEncoder->TrainedFrameAttributes[AttributeIdx].FrameAttribute);
-
-					if (!TrainingDatabaseFrameAttributes[AttributeIdx].IsValid())
-					{
-						ErrorMessage = FText::Format(LOCTEXT("InvalidFrameAttribute", "Error: Frame Attribute for {0} is invalid."), FText::FromName(AutoEncoder->TrainedFrameAttributes[AttributeIdx].Name));
-						AutoEncoder->AttributeNames.Empty();
-						AutoEncoder->AttributeTypes.Empty();
-						AutoEncoder->TrainedFrameAttributes.Empty();
-						return;
-					}
-
-					AutoEncoder->AttributeNames[AttributeIdx] = AutoEncoder->TrainingSettings->FrameAttributes[AttributeIdx].Name;
-					AutoEncoder->AttributeTypes[AttributeIdx] = TrainingDatabaseFrameAttributes[AttributeIdx].Type;
-				}
-
-				AutoEncoder->TrainedContentHash = UAnimDatabaseFrameRangesLibrary::FrameRangesContentHash(TrainingDatabase, TrainingFrameRanges);
-
-				// Extract Animation Data
-
-				TrainingDatabase->WaitForCompressionOnAnimSequencesFromArrayView(RangeSequenceIndices);
-
-				AnimDatabase::FPoseData PoseData;
-				PoseData.Resize(TotalFrameNum, BoneNum, AutoEncoder->GetAttributeTypes(), AutoEncoder->GetAttributeNames());
-
-				{
-					FScopedSlowTask SlowTask(0.0f, LOCTEXT("SamplingAnimationData", "Sampling Animation Data"));
-					SlowTask.MakeDialog();
-
-					ParallelFor(TotalRangeNum, [this, TrainingDatabase, &TrainingFrameRanges, &TrainingDatabaseFrameAttributes, &RangeSequenceIndices, &PoseData](int32 RangeIdx)
-						{
-							TrainingDatabase->GetPoseData(
-								PoseData.Slice(RangeStarts.View[RangeIdx], RangeLengths.View[RangeIdx]),
-								RangeSequenceIndices[RangeIdx],
-								TrainingFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx],
-								TrainingDatabaseFrameAttributes);
-						});
-				}
-
-				const int32 TotalAttributeSize = PoseData.AttributeData.AttributeData.Num<1>();
-
-				// Computing Averages
-
-				{
-					FScopedSlowTask SlowTask(0.0f, LOCTEXT("ComputingAverages", "Computing Bone Averages"));
-					SlowTask.MakeDialog();
-
-					// Compute Excluded Bones
-
-					const int32 ExcludedBoneNum = AutoEncoder->TrainingSettings->ExcludedBones.Num();
-					TArray<int32, TInlineAllocator<64>> ExcludedBones;
-					ExcludedBones.Reserve(ExcludedBoneNum);
-					for (int32 ExcludedBoneIdx = 0; ExcludedBoneIdx < ExcludedBoneNum; ExcludedBoneIdx++)
-					{
-						const int32 BoneIndex = TrainingDatabase->FindBoneIndex(AutoEncoder->TrainingSettings->ExcludedBones[ExcludedBoneIdx].BoneName);
-						if (BoneIndex != INDEX_NONE)
-						{
-							ExcludedBones.Add(BoneIndex);
-						}
-					}
-
-					// Exclude Virtual Bones
-
-					if (AutoEncoder->TrainingSettings->bExcludeVirtualBones)
-					{
-						for (const FBoneIndexType VirtualBone : Skeleton->GetReferenceSkeleton().GetRequiredVirtualBones())
-						{
-							ExcludedBones.Add((int32)VirtualBone);
-						}
-					}
-
-					AutoEncoder->BoneNames.SetNumUninitialized(BoneNum);
-					AutoEncoder->BoneParents.SetNumUninitialized(BoneNum);
-					AutoEncoder->DefaultBoneLocations.SetNumUninitialized(BoneNum);
-					AutoEncoder->DefaultBoneRotations.SetNumUninitialized(BoneNum);
-					AutoEncoder->DefaultBoneScales.SetNumUninitialized(BoneNum);
-
-					for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
-					{
-						AutoEncoder->BoneNames[BoneIdx] = Skeleton->GetReferenceSkeleton().GetBoneName(BoneIdx);
-						AutoEncoder->BoneParents[BoneIdx] = Skeleton->GetReferenceSkeleton().GetParentIndex(BoneIdx);
-					}
-
-					AnimDatabase::PoseData::ComputeDefaultBoneValuesAndIndices(
-						AutoEncoder->DefaultBoneLocations,
-						AutoEncoder->DefaultBoneRotations,
-						AutoEncoder->DefaultBoneScales,
-						AutoEncoder->AutoEncodedBoneLocationIndices,
-						AutoEncoder->AutoEncodedBoneRotationIndices,
-						AutoEncoder->AutoEncodedBoneScaleIndices,
-						PoseData.LocalBoneData.ConstView(),
-						TrainingDatabase->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose(),
-						ExcludedBones);
-
-					AnimDatabase::PoseData::ComputeRequiredBoneIndices(
-						AutoEncoder->AutoEncodedRequiredBoneIndices,
-						AutoEncoder->AutoEncodedBoneLocationIndices,
-						AutoEncoder->AutoEncodedBoneRotationIndices,
-						AutoEncoder->AutoEncodedBoneScaleIndices);
-				}
-
-				// Update Trained Bone Names
-
-				const int32 BoneLocationNum = AutoEncoder->AutoEncodedBoneLocationIndices.Num();
-				const int32 BoneRotationNum = AutoEncoder->AutoEncodedBoneRotationIndices.Num();
-				const int32 BoneScaleNum = AutoEncoder->AutoEncodedBoneScaleIndices.Num();
-
-				AutoEncoder->TrainedBoneLocations.SetNumUninitialized(BoneLocationNum);
-				AutoEncoder->TrainedBoneRotations.SetNumUninitialized(BoneRotationNum);
-				AutoEncoder->TrainedBoneScales.SetNumUninitialized(BoneScaleNum);
-
-				for (int32 BoneIdx = 0; BoneIdx < BoneLocationNum; BoneIdx++)
-				{
-					AutoEncoder->TrainedBoneLocations[BoneIdx] = TrainingSkeleton->GetReferenceSkeleton().GetBoneName(AutoEncoder->AutoEncodedBoneLocationIndices[BoneIdx]);
-				}
-
-				for (int32 BoneIdx = 0; BoneIdx < BoneRotationNum; BoneIdx++)
-				{
-					AutoEncoder->TrainedBoneRotations[BoneIdx] = TrainingSkeleton->GetReferenceSkeleton().GetBoneName(AutoEncoder->AutoEncodedBoneRotationIndices[BoneIdx]);
-				}
-
-				for (int32 BoneIdx = 0; BoneIdx < BoneScaleNum; BoneIdx++)
-				{
-					AutoEncoder->TrainedBoneScales[BoneIdx] = TrainingSkeleton->GetReferenceSkeleton().GetBoneName(AutoEncoder->AutoEncodedBoneScaleIndices[BoneIdx]);
-				}
-
-				// Compute Pose Vectors
-
-				const int32 PoseVectorSize = AutoEncoder->GetPoseVectorSize();
-
-				{
-					FScopedSlowTask SlowTask(0.0f, LOCTEXT("ComputingPoseVectors", "Computing Pose Vectors"));
-					SlowTask.MakeDialog();
-
-					PoseVectors = Learning::SharedMemory::Allocate<2, float>({ TotalFrameNum, PoseVectorSize });
-
-					UE::Learning::SlicedParallelFor(TotalFrameNum, 512, [this, AutoEncoder, &PoseData](const int32 Start, const int32 Length)
-					{
-						AutoEncoder->ToPoseVectors(PoseVectors.View.Slice(Start, Length), PoseData.ConstSlice(Start, Length));
-					});
-				}
-				
-				// Compute Pose Vector Normalization
-
-				{
-					FScopedSlowTask SlowTask(0.0f, LOCTEXT("ComputingNormalization", "Computing Normalization"));
-					SlowTask.MakeDialog();
-
-					AutoEncoder->PoseVectorOffset.SetNumUninitialized(PoseVectorSize);
-					AutoEncoder->PoseVectorScale.SetNumUninitialized(PoseVectorSize);
-
-					AnimDatabase::PoseData::FitPoseVectorNormalization(
-						AutoEncoder->PoseVectorOffset,
-						AutoEncoder->PoseVectorScale,
-						PoseVectors.View,
-						BoneLocationNum,
-						BoneRotationNum,
-						BoneScaleNum,
-						AutoEncoder->AttributeTypes);
-
-					AutoEncoder->PoseVectorMin.SetNumUninitialized(PoseVectorSize);
-					AutoEncoder->PoseVectorMax.SetNumUninitialized(PoseVectorSize);
-
-					UE::Learning::SlicedParallelFor(PoseVectorSize, 64, [this, AutoEncoder](const int32 Start, const int32 Length)
-						{
-							AnimDatabase::Math::ComputeMinMax(
-								AutoEncoder->PoseVectorMin,
-								AutoEncoder->PoseVectorMax,
-								PoseVectors.View,
-								Start,
-								Length);
-						});
-				}
-
-				// Normalize Pose Vectors
-
-				{
-					FScopedSlowTask SlowTask(0.0f, LOCTEXT("NormalizingPoseVectors", "Normalizing Pose Vectors"));
-					SlowTask.MakeDialog();
-
-					UE::Learning::SlicedParallelFor(TotalFrameNum, 512, [this, AutoEncoder](const int32 Start, const int32 Length)
-						{
-							AutoEncoder->NormalizePoseVectors(PoseVectors.View.Slice(Start, Length));
-						});
-				}
-
-				// Compute Normalized Mean and Std
-
-				TLearningArray<1, float> PoseVectorNormalizedMean, PoseVectorNormalizedStd;
-				PoseVectorNormalizedMean.SetNumUninitialized({ PoseVectorSize });
-				PoseVectorNormalizedStd.SetNumUninitialized({ PoseVectorSize });
-
-				{
-					FScopedSlowTask SlowTask(0.0f, LOCTEXT("ComputingNormalizedMeanStd", "Computing Normalized Mean and Std"));
-					SlowTask.MakeDialog();
-
-					UE::Learning::SlicedParallelFor(PoseVectorSize, 64, [this, &PoseVectorNormalizedMean, &PoseVectorNormalizedStd](const int32 Start, const int32 Length)
-						{
-							AnimDatabase::Math::ComputeMeanStd(
-								PoseVectorNormalizedMean,
-								PoseVectorNormalizedStd,
-								PoseVectors.View,
-								Start,
-								Length);
-
-							for (int32 DimIdx = 0; DimIdx < Length; DimIdx++)
-							{
-								PoseVectorNormalizedStd[Start + DimIdx] = 
-									PoseVectorNormalizedStd[Start + DimIdx] > UE_SMALL_NUMBER ? 
-									FMath::Max(PoseVectorNormalizedStd[Start + DimIdx], UE_KINDA_SMALL_NUMBER) : 0.0f;
-							}
-						});
-				}
-
-				// Compute Pose Vector Weights
-
-				{
-					FScopedSlowTask SlowTask(0.0f, LOCTEXT("ComputingWeights", "Computing Pose Vector Weights"));
-					SlowTask.MakeDialog();
-
-					PoseVectorWeights = Learning::SharedMemory::Allocate<1, float>({ PoseVectorSize });
-
-					AnimDatabase::PoseData::ComputePoseVectorWeightsCylinderApprox(
-						PoseVectorWeights.View,
-						TrainingDatabase->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose(),
-						AutoEncoder->GetBoneParents(),
-						AutoEncoder->AutoEncodedRequiredBoneIndices,
-						AutoEncoder->AutoEncodedBoneLocationIndices,
-						AutoEncoder->AutoEncodedBoneRotationIndices,
-						AutoEncoder->AutoEncodedBoneScaleIndices,
-						AutoEncoder->TrainingSettings->RootWeightMultiplier,
-						AutoEncoder->TrainingSettings->BaseWeightMultiplier,
-						AutoEncoder->TrainingSettings->AttributeWeightMultiplier);
-				}
-
-				// Controls
-
-				TrainProcessControls = Learning::SharedMemory::Allocate<1, volatile int32>({ TrainControlNum });
-				Learning::Array::Zero(TrainProcessControls.View);
-
-				// Create Networks
-
-				const int32 EncodingSize = AutoEncoder->TrainingSettings->EncodingSize;
-
-				NNE::RuntimeBasic::FModelBuilder::EActivationFunction BuilderActivationFunction = NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
-				switch (AutoEncoder->TrainingSettings->ActivationFunction)
-				{
-				case EAnimGenActivationFunction::ReLU: BuilderActivationFunction = NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU; break;
-				case EAnimGenActivationFunction::ELU: BuilderActivationFunction = NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ELU; break;
-				case EAnimGenActivationFunction::TanH: BuilderActivationFunction = NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH; break;
-				case EAnimGenActivationFunction::GELU: BuilderActivationFunction = NNE::RuntimeBasic::FModelBuilder::EActivationFunction::GELU; break;
-				default: checkNoEntry();
-				}
-
-				NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
-				LinearLayerSettings.Type = AutoEncoder->TrainingSettings->bUseCompressedLinearLayers ?
-					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
-					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
-
-				switch (AutoEncoder->TrainingSettings->WeightInit)
-				{
-				case EAnimGenWeightInit::Gaussian: LinearLayerSettings.WeightInitializationSettings.Type = NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingGaussian; break;
-				case EAnimGenWeightInit::Uniform: LinearLayerSettings.WeightInitializationSettings.Type = NNE::RuntimeBasic::FModelBuilder::EWeightInitializationType::KaimingUniform; break;
-				default: checkNoEntry();
-				}
-
-				// Make Encoder
-
-				NNE::RuntimeBasic::FModelBuilder EncoderBuilder(Learning::Random::Int(AutoEncoder->TrainingSettings->RandomSeed ^ 0x133247e3));
-
-				int32 EncoderCompatibilityHash = 0; // TODO
-				TArray<uint8> EncoderFileData;
-				uint32 EncoderInputSize, EncoderOutputSize;
-
-				EncoderBuilder.WriteFileDataAndReset(
-					EncoderFileData, EncoderInputSize, EncoderOutputSize,
-					EncoderBuilder.MakeSequence({
-						EncoderBuilder.MakeMLP(
-							PoseVectorSize,
-							EncodingSize,
-							AutoEncoder->TrainingSettings->HiddenUnitNum,
-							AutoEncoder->TrainingSettings->LayerNum,
-							BuilderActivationFunction,
-							false,
-							LinearLayerSettings),
-						EncoderBuilder.MakeTanH(EncodingSize)
-					}));
-
-				const FName EncoderName = MakeUniqueObjectName(AutoEncoder, ULearningNeuralNetworkData::StaticClass(), TEXT("Encoder"));
-				AutoEncoder->EncoderNetwork = NewObject<ULearningNeuralNetworkData>(AutoEncoder, EncoderName);
-				AutoEncoder->EncoderNetwork->Init(EncoderInputSize, EncoderOutputSize, EncoderCompatibilityHash, EncoderFileData);
-				EncoderFileData.Empty();
-
-				// Make Decoder
-
-				NNE::RuntimeBasic::FModelBuilder DecoderBuilder(Learning::Random::Int(AutoEncoder->TrainingSettings->RandomSeed ^ 0x26e9bbbc));
-
-				int32 DecoderCompatibilityHash = 0; // TODO
-				TArray<uint8> DecoderFileData;
-				uint32 DecoderInputSize, DecoderOutputSize;
-
-				DecoderBuilder.WriteFileDataAndReset(
-					DecoderFileData, DecoderInputSize, DecoderOutputSize,
-					DecoderBuilder.MakeSequence({
-						DecoderBuilder.MakeMLP(
-							EncodingSize,
-							PoseVectorSize,
-							AutoEncoder->TrainingSettings->HiddenUnitNum,
-							AutoEncoder->TrainingSettings->LayerNum,
-							BuilderActivationFunction,
-							false,
-							LinearLayerSettings),
-						DecoderBuilder.MakeDenormalize(
-							PoseVectorSize,
-							PoseVectorNormalizedMean,
-							PoseVectorNormalizedStd)
-					}));
-
-				const FName DecoderName = MakeUniqueObjectName(AutoEncoder, ULearningNeuralNetworkData::StaticClass(), TEXT("Decoder"));
-				AutoEncoder->DecoderNetwork = NewObject<ULearningNeuralNetworkData>(AutoEncoder, DecoderName);
-				AutoEncoder->DecoderNetwork->Init(DecoderInputSize, DecoderOutputSize, DecoderCompatibilityHash, DecoderFileData);
-				DecoderFileData.Empty();
-
-				// Write Networks
-
-				const int32 EncoderByteNum = AutoEncoder->EncoderNetwork->GetSnapshotByteNum();
-				EncoderNetworkData = Learning::SharedMemory::Allocate<1, uint8>({ EncoderByteNum });
-				AutoEncoder->EncoderNetwork->SaveToSnapshot(MakeArrayView<uint8>(EncoderNetworkData.View.GetData(), EncoderNetworkData.View.Num()));
-				AutoEncoder->EncoderSize = AutoEncoder->EncoderNetwork->GetSnapshotByteNum() / 1000;
-
-				const int32 DecoderByteNum = AutoEncoder->DecoderNetwork->GetSnapshotByteNum();
-				DecoderNetworkData = Learning::SharedMemory::Allocate<1, uint8>({ DecoderByteNum });
-				AutoEncoder->DecoderNetwork->SaveToSnapshot(MakeArrayView<uint8>(DecoderNetworkData.View.GetData(), DecoderNetworkData.View.Num()));
-				AutoEncoder->DecoderSize = AutoEncoder->DecoderNetwork->GetSnapshotByteNum() / 1000;
-
-				// Refresh UI
-
-				AutoEncoder->TrainingSettings->ForceRefresh();
-				ToolkitPtr->TrainingSettingsWidget->ForceRefresh();
-				ToolkitPtr->EditingAssetWidget->ForceRefresh();
-
-				// Write Config File
-
-				const FString EnginePath = FPaths::EngineDir();
-				const FString SitePackagesPath = Learning::Trainer::GetSitePackagesPath(EnginePath);
-				const FString IntermediatePath = FPaths::ProjectIntermediateDir() / TEXT("AnimGen");
-				const FString TaskName = AutoEncoder->GetName();
-				const FString TrainerType = TEXT("AutoEncoder");
-
-				IFileManager& FileManager = IFileManager::Get();
-				const FString TimeStamp = FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%S"));
-				const FString ConfigPath = IntermediatePath / TEXT("Configs") / FString::Printf(TEXT("%s_%s_%s.json"), *TaskName, *TrainerType, *TimeStamp);
-
-				TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
-				ConfigObject->SetStringField(TEXT("TaskName"), *TaskName);
-				ConfigObject->SetStringField(TEXT("TrainerType"), TrainerType);
-				ConfigObject->SetStringField(TEXT("TimeStamp"), *TimeStamp);
-
-				ConfigObject->SetStringField(TEXT("EnginePath"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*EnginePath));
-				ConfigObject->SetStringField(TEXT("SitePackagesPath"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*SitePackagesPath));
-				ConfigObject->SetStringField(TEXT("IntermediatePath"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
-
-				ConfigObject->SetNumberField(TEXT("RangeNum"), TotalRangeNum);
-				ConfigObject->SetNumberField(TEXT("TotalFrameNum"), TotalFrameNum);
-				ConfigObject->SetNumberField(TEXT("PoseVectorSize"), PoseVectorSize);
-				ConfigObject->SetNumberField(TEXT("EncoderByteNum"), EncoderByteNum);
-				ConfigObject->SetNumberField(TEXT("DecoderByteNum"), DecoderByteNum);
-				ConfigObject->SetNumberField(TEXT("DeltaTime"), 1.0f / TrainingDatabase->GetFrameRate().AsDecimal());
-				ConfigObject->SetNumberField(TEXT("EncodingSize"), EncodingSize);
-
-				ConfigObject->SetNumberField(TEXT("IterationNum"), AutoEncoder->TrainingSettings->NumberOfIterations);
-				ConfigObject->SetNumberField(TEXT("LearningRate"), AutoEncoder->TrainingSettings->LearningRate);
-				ConfigObject->SetNumberField(TEXT("WarmupIterations"), AutoEncoder->TrainingSettings->WarmupIterations);
-				ConfigObject->SetNumberField(TEXT("BatchSize"), AutoEncoder->TrainingSettings->BatchSize);
-				ConfigObject->SetNumberField(TEXT("Seed"), AutoEncoder->TrainingSettings->RandomSeed);
-				ConfigObject->SetStringField(TEXT("Device"), AutoEncoder->TrainingSettings->Device == EAnimGenTrainingDevice::GPU ? TEXT("GPU") : TEXT("CPU"));
-				ConfigObject->SetBoolField(TEXT("EnableTensorboard"), AutoEncoder->TrainingSettings->bEnableTensorboard);
-
-				ConfigObject->SetStringField(TEXT("ControlGuid"), *TrainProcessControls.GetPlatformGuidString());
-				ConfigObject->SetStringField(TEXT("EncoderGuid"), *EncoderNetworkData.GetPlatformGuidString());
-				ConfigObject->SetStringField(TEXT("DecoderGuid"), *DecoderNetworkData.GetPlatformGuidString());
-
-				ConfigObject->SetStringField(TEXT("RangeStartsGuid"), *RangeStarts.GetPlatformGuidString());
-				ConfigObject->SetStringField(TEXT("RangeLengthsGuid"), *RangeLengths.GetPlatformGuidString());
-
-				ConfigObject->SetStringField(TEXT("PoseVectorsGuid"), *PoseVectors.GetPlatformGuidString());
-				ConfigObject->SetStringField(TEXT("PoseVectorWeightsGuid"), *PoseVectorWeights.GetPlatformGuidString());
-
-				FString JsonString;
-				TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString, 0);
-				FJsonSerializer::Serialize(ConfigObject, JsonWriter, true);
-
-				FFileHelper::SaveStringToFile(JsonString, *ConfigPath);
-
-				// Reset Iterations
-
-				MaxIterations = AutoEncoder->TrainingSettings->NumberOfIterations;
-				Iteration = 0;
-				StartTrainingTimeIteration = -1;
-
-				// Launch Training Process
-
-				const FString PythonScriptPath = FPaths::EngineDir() / TEXT("Plugins/Experimental/Animation/AnimGen/Content/Python/train_autoencoder.py");
-				const FString PythonExecutablePath = Learning::Trainer::GetPythonExecutablePath(FPaths::ProjectIntermediateDir());
-
-				const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\""),
-					*FileManager.ConvertToAbsolutePathForExternalAppForRead(*PythonScriptPath),
-					*FileManager.ConvertToAbsolutePathForExternalAppForRead(*ConfigPath));
-
-				UE::Learning::ESubprocessFlags SubprocessFlags = UE::Learning::ESubprocessFlags::None;
-				if (!AutoEncoder->TrainingSettings->bEnableLogging) { SubprocessFlags |= UE::Learning::ESubprocessFlags::NoRedirectOutput; }
-
-				check(!TrainProcess.IsRunning());
-				TrainProcess.Launch(
-					FileManager.ConvertToAbsolutePathForExternalAppForRead(*PythonExecutablePath),
-					CommandLineArguments,
-					SubprocessFlags);
-
-				ProgressNotification = FSlateNotificationManager::Get().StartProgressNotification(
-					FText::Format(LOCTEXT("AutoEncoderProgressTrainingMessage", "Training {0}"), FText::FromString(AutoEncoder->GetName())),
-					MaxIterations);
-
-				bTrainingRunning = true;
-			}
-		}
-
-		virtual void StopTraining() override
-		{
-			if (!IsTraining()) { return; }
-
-			TrainProcessControls.View[TrainControlExit] = 1;
-
-			float Timer = 0.0f;
-			const float SleepDuration = 0.01f;
-			const float Timeout = 5.0f;
-
-			while (TrainProcess.Update())
-			{
-				if (Timer > Timeout)
-				{
-					TrainProcess.Terminate();
-					break;
-				}
-
-				Timer += SleepDuration;
-				FPlatformProcess::Sleep(SleepDuration);
-			}
-
-			DoneTraining();
-		}
-
-		void DoneTraining()
-		{
-			bTrainingRunning = false;
-			TrainProcess.Terminate();
-			if (ProgressNotification.IsValid()) { FSlateNotificationManager::Get().CancelProgressNotification(ProgressNotification); }
-			ProgressNotification.Reset();
-			MaxIterations = 0;
-			Iteration = 0;
-			StartTrainingTimeIteration = -1;
-
-			Learning::SharedMemory::Deallocate(TrainProcessControls);
-
-			Learning::SharedMemory::Deallocate(EncoderNetworkData);
-			Learning::SharedMemory::Deallocate(DecoderNetworkData);
-
-			Learning::SharedMemory::Deallocate(RangeStarts);
-			Learning::SharedMemory::Deallocate(RangeLengths);
-
-			Learning::SharedMemory::Deallocate(PoseVectors);
-			Learning::SharedMemory::Deallocate(PoseVectorWeights);
-		}
-
-		virtual bool IsTraining() const override { return bTrainingRunning; }
-
-		virtual int32 GetProgressBarNum() const override { return 1; }
-
-		virtual ETrainingStatus GetTrainingStatus(const int32 ProgressBarIdx) const override
-		{
-			if (IsTraining() && Iteration == 0)
-			{
-				return ETrainingStatus::Preparing;
-			}
-			else if (IsTraining() && Iteration > 0)
-			{
-				return ETrainingStatus::Training;
-			}
-			else if (!IsTraining() && Toolkit.IsValid() && Toolkit.Pin()->AutoEncoder->IsValid())
-			{
-				return ETrainingStatus::Done;
-			}
-			else
-			{
-				return ETrainingStatus::NotStarted;
-			}
-		}
-
-		virtual FText GetErrorMessage() const override
-		{
-			return ErrorMessage;
-		}
-
-		virtual int32 GetIterationNum(const int32 ProgressBarIdx) const override
-		{
-			return Iteration;
-		}
-
-		virtual int32 GetMaxIterationNum(const int32 ProgressBarIdx) const override
-		{
-			return MaxIterations;
-		}
-
-		virtual float GetTrainingLoss(const int32 ProgressBarIdx) const override
-		{
-			return IsTraining() ? ((float)TrainProcessControls.View[TrainControlLoss]) / 100000.0f : 0.0f;
-		}
-
-		virtual TOptional<FTimespan> GetEstimateTimeRemaining(const int32 ProgressBarIdx) const override
-		{
-			if (StartTrainingTimeIteration != -1 && Iteration > StartTrainingTimeIteration + 250)
-			{
-				const FTimespan ElapsedTime = FDateTime::Now() - StartTrainingTime;
-				const int32 ElapsedIteration = Iteration - StartTrainingTimeIteration;
-				const int32 RemainingIteration = MaxIterations - Iteration;
-				const float IterationRatio = (float)RemainingIteration / (float)ElapsedIteration;
-				return IterationRatio * ElapsedTime;
-			}
-
-			return TOptional<FTimespan>();
-		}
-
-		void Update()
-		{
-			if (TSharedPtr<FAutoEncoderToolkit> ToolkitPtr = Toolkit.Pin())
-			{
-				UAnimGenAutoEncoder* AutoEncoder = ToolkitPtr->AutoEncoder;
-
-				if (!bTrainingRunning) { return; }
-
-				if (TrainProcess.Update())
-				{
-					Iteration = TrainProcessControls.View[TrainControlIteration];
-
-					// Update Estimated Time
-
-					if (Iteration > 250 && StartTrainingTimeIteration == -1)
-					{
-						StartTrainingTimeIteration = Iteration;
-						StartTrainingTime = FDateTime::Now();
-					}
-
-					// Update Progress Notification
-
-					if (ProgressNotification.IsValid())
-					{
-						FSlateNotificationManager::Get().UpdateProgressNotification(ProgressNotification, Iteration + 1);
-					}
-
-					// Update Networks
-
-					if (AutoEncoder->EncoderNetwork &&
-						EncoderNetworkData.View.GetData() &&
-						TrainProcessControls.View[TrainControlEncoderNetworkUpdate])
-					{
-						AutoEncoder->EncoderNetwork->LoadFromSnapshot(EncoderNetworkData.View);
-						AutoEncoder->Modify();
-						TrainProcessControls.View[TrainControlEncoderNetworkUpdate] = 0;
-					}
-
-					if (AutoEncoder->DecoderNetwork &&
-						DecoderNetworkData.View.GetData() &&
-						TrainProcessControls.View[TrainControlDecoderNetworkUpdate])
-					{
-						AutoEncoder->DecoderNetwork->LoadFromSnapshot(DecoderNetworkData.View);
-						AutoEncoder->Modify();
-						TrainProcessControls.View[TrainControlDecoderNetworkUpdate] = 0;
-					}
-				}
-				else
-				{
-					DoneTraining();
-				}
-			}
-		}
-
-		static constexpr int32 TrainControlExit = 0;
-		static constexpr int32 TrainControlIteration = 1;
-		static constexpr int32 TrainControlLoss = 2;
-		static constexpr int32 TrainControlEncoderNetworkUpdate = 3;
-		static constexpr int32 TrainControlDecoderNetworkUpdate = 4;
-		static constexpr int32 TrainControlNum = 5;
-
-		TWeakPtr<FAutoEncoderToolkit> Toolkit;
-
-		Learning::TSharedMemoryArrayView<1, volatile int32> TrainProcessControls;
-
-		Learning::TSharedMemoryArrayView<1, uint8> EncoderNetworkData;
-		Learning::TSharedMemoryArrayView<1, uint8> DecoderNetworkData;
-
-		Learning::TSharedMemoryArrayView<1, int32> RangeStarts;
-		Learning::TSharedMemoryArrayView<1, int32> RangeLengths;
-
-		Learning::TSharedMemoryArrayView<2, float> PoseVectors;
-		Learning::TSharedMemoryArrayView<1, float> PoseVectorWeights;
-
-		bool bTrainingRunning = false;
-		Learning::FSubprocess TrainProcess;
-		int32 Iteration = 0;
-		int32 MaxIterations = 0;
-		FText ErrorMessage;
-		FProgressNotificationHandle ProgressNotification;
-		int32 StartTrainingTimeIteration = -1;
-		FDateTime StartTrainingTime;
-	};
-
-
 	static const FName AutoEncoderTabAssetDetails(TEXT("AnimGenEditorAutoEncoderAssetDetailsTabID"));
 	static const FName AutoEncoderTabViewportSettings(TEXT("AnimGenEditorAutoEncoderViewportSettingsTabID"));
 	static const FName AutoEncoderTabPreviewSettings(TEXT("AnimGenEditorAutoEncoderPreviewSettingsTabID"));
@@ -1472,9 +747,6 @@ namespace UE::AnimGen::Editor
 
 		// Create Tracks Model
 		TracksModel = MakeShared<AnimDatabase::Editor::FTimelineTracksModel>();
-
-		// Create Training Model
-		TrainingModel = MakeShared<FAutoEncoderTrainingModel>(StaticCastWeakPtr<FAutoEncoderToolkit>(AsWeak()));
 
 		// Create Widgets
 		ViewportWidget = SNew(SAutoEncoderViewport, StaticCastSharedRef<FAutoEncoderToolkit>(AsShared()), PreviewScene.ToSharedRef(), FAutoEncoderMode::EditorModeId);
@@ -1501,7 +773,14 @@ namespace UE::AnimGen::Editor
 		TrainingSettingsWidget = PropertyModule.CreateDetailView(TrainingSettingsArgs);
 		TrainingSettingsWidget->SetObject(InAutoEncoder->TrainingSettings);
 
-		TrainingWidget = SNew(STraining, TrainingModel.ToWeakPtr());
+		TrainingWidget = SNew(STraining, InAutoEncoder->GetTrainer());
+
+		// Refresh the details panels once training has written the new training data to the asset
+		InAutoEncoder->GetTrainer()->OnTrainingStarted.AddSPLambda(this, [this]()
+			{
+				TrainingSettingsWidget->ForceRefresh();
+				EditingAssetWidget->ForceRefresh();
+			});
 
 		// Define Editor Layout
 		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_AnimGenEditorAutoEncoder_Layout_v0.07")
@@ -1679,16 +958,6 @@ namespace UE::AnimGen::Editor
 		{
 			Tab->SetContent(TimelineWidget.ToSharedRef());
 		}
-	}
-
-	void FAutoEncoderToolkit::Tick(float DeltaTime)
-	{
-		TrainingModel->Update();
-	}
-
-	TStatId FAutoEncoderToolkit::GetStatId() const
-	{
-		RETURN_QUICK_DECLARE_CYCLE_STAT(FAnimGenEditorToolkit, STATGROUP_Tickables);
 	}
 }
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -14,7 +15,7 @@
  * Wrapper structure holding a message type static struct.
  * Used with a customization to generate a filtered list
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct STAGEMONITORCOMMON_API FStageMessageTypeWrapper
 {
 	GENERATED_BODY()
@@ -42,7 +43,7 @@ public:
 /**
  * Settings associated to file exporter
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct STAGEMONITORCOMMON_API FStageDataExportSettings
 {
 	GENERATED_BODY()
@@ -64,7 +65,7 @@ public:
 /**
  * Settings related to FramePerformance messages
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct STAGEMONITORCOMMON_API FStageFramePerformanceSettings
 {
 	GENERATED_BODY()
@@ -79,7 +80,7 @@ public:
 /**
  * Settings related to HitchDetection messages
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct STAGEMONITORCOMMON_API FStageHitchDetectionSettings
 {
 	GENERATED_BODY()
@@ -105,7 +106,7 @@ public:
 /**
  * Settings associated to DataProviders
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct STAGEMONITORCOMMON_API FStageDataProviderSettings
 {
 	GENERATED_BODY()
@@ -135,7 +136,7 @@ public:
 /**
  * Settings for StageMonitor
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct STAGEMONITORCOMMON_API FStageMonitorSettings
 {
 	GENERATED_BODY()
@@ -180,8 +181,9 @@ protected:
 /**
  * Settings for the StageMonitoring plugin modules. 
  * Data Provider, Monitor and shared settings are contained here to centralize access through project settings
+ * Script edits (edit_property, set_editor_property) are saved to the project's user Game.ini.
  */
-UCLASS(config=Game)
+UCLASS(config=Game, BlueprintType)
 class STAGEMONITORCOMMON_API UStageMonitoringSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -193,6 +195,7 @@ public:
 	virtual FName GetCategoryName() const;
 #if WITH_EDITOR
 	virtual FText GetSectionText() const override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UDevelopperSettings interface
 

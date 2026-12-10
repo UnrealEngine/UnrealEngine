@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,8 +12,20 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "Animation/AnimationAsset.h"
 #include "EvaluationVM/EvaluationTask.h"
+#include "AnimMixerComponentTypes.h"
 #include "AnimSequencerInstanceProxy.h"
+#include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "MovieSceneStitchAnimSection.generated.h"
+
+class UAnimSequence;
+class UPoseSearchDatabase;
+
+namespace UE::PoseSearch
+{
+	struct IPoseHistory;
+}
+
+struct FUAFAssetInstance;
 
 USTRUCT()
 struct FMovieSceneStitchAnimComponentData
@@ -49,6 +62,19 @@ struct FMovieSceneStitchAnimComponentData
 	double MapTimeToSectionSeconds(FFrameTime InPosition, FFrameRate InFrameRate) const;
 };
 
+/** What a stitch section resolves to for one evaluation, once its motion match has settled. */
+struct FMovieSceneStitchAnimSample
+{
+	UAnimSequence* Sequence = nullptr;
+	float AnimationTime = 0.0f;
+	float PreviousAnimationTime = 0.0f;
+
+	/** Where the warp wants the mesh, in the space the root bone is authored in. */
+	FTransform RootTransform = FTransform::Identity;
+
+	bool bIsAuthoritativeRootMotion = false;
+};
+
 USTRUCT()
 struct FMovieSceneStitchAnimEvaluationTask : public FAnimNextEvaluationTask
 {
@@ -57,7 +83,27 @@ struct FMovieSceneStitchAnimEvaluationTask : public FAnimNextEvaluationTask
 	DECLARE_ANIM_EVALUATION_TASK(FMovieSceneStitchAnimEvaluationTask)
 
 	// Task entry point
-	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+	MOVIESCENEPOSESEARCHTRACKS_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+
+	// Locates the pose history the motion match searches against, from the bound anim instance
+	MOVIESCENEPOSESEARCHTRACKS_API const UE::PoseSearch::IPoseHistory* FindPoseHistory() const;
+
+	/**
+	 * As FindPoseHistory, but also reaching a pose history published as a UAF variable.
+	 *
+	 * A UAF host has no anim instance to tag, so its pose history node publishes itself into a
+	 * variable instead. OverridePoseHistoryTag names it in both worlds: as the tag on an anim
+	 * blueprint's collector node, and as the variable name in a UAF system.
+	 */
+	MOVIESCENEPOSESEARCHTRACKS_API const UE::PoseSearch::IPoseHistory* FindPoseHistory(
+		FUAFAssetInstance* VariablesOwner) const;
+
+	// Runs the motion match, unless it has already settled on an animation
+	MOVIESCENEPOSESEARCHTRACKS_API void ResolveMatchedAsset(const UE::PoseSearch::IPoseHistory* PoseHistory) const;
+
+	// Works out what to sample and where to place the root this evaluation. Returns false until the
+	// motion match has produced an animation sequence to play.
+	MOVIESCENEPOSESEARCHTRACKS_API bool ResolveSample(FMovieSceneStitchAnimSample& OutSample) const;
 
 	UPROPERTY(Transient)
 	FMovieSceneStitchAnimComponentData StitchData;
@@ -101,6 +147,39 @@ struct FMovieSceneStitchAnimEvaluationTask : public FAnimNextEvaluationTask
 	mutable float MatchedAssetActualIntervalTime = 0.f;
 };
 
+
+
+/**
+ * A stitch contribution on the anim node backend.
+ *
+ * Carries the task rather than a resolved animation. The motion match reads a pose history, which
+ * only exists inside a graph update, so the node runs the search when it first updates and plays the
+ * result from there. Description build has no graph to read one from.
+ */
+USTRUCT()
+struct FMovieSceneStitchAnimNodeDesc : public UE::UAF::FUAFModifierAnimNodeDesc
+{
+	GENERATED_BODY()
+
+	/** Holds the search inputs and caches its result, and outlives the node reading it. */
+	TSharedPtr<const FMovieSceneStitchAnimEvaluationTask> AnimTask;
+
+	MOVIESCENEPOSESEARCHTRACKS_API virtual UE::UAF::FUAFAnimNodePtr CreateInstance(
+		UE::UAF::FUAFAnimGraphUpdateContext& Context) const override;
+};
+
+namespace UE::MovieScene
+{
+	/**
+	 * Builds the node description a stitch section contributes to the anim op backend.
+	 *
+	 * Shared with the system that publishes it every evaluation, so a test can ask for the same
+	 * description the sequence would without standing up an entity manager to get at it.
+	 */
+	MOVIESCENEPOSESEARCHTRACKS_API void BuildStitchNodeDesc(
+		const TSharedPtr<FMovieSceneStitchAnimEvaluationTask>& AnimTask,
+		FAnimMixerNodeDescPtr& OutNodeDesc);
+}
 
 /**
  * Handles generating and playing back transitional skeletal animations from a stitch database.
@@ -165,3 +244,22 @@ protected:
 	FColor MixerTintOverride = FColor(20, 70, 120, 200);
 
 };
+
+namespace UE::MovieScene
+{
+	/**
+	 * Adds a world-space Root Motion Settings decoration to Section. Stitch sections always produce world-space root
+	 * motion through motion matching, so an animation mixer needs this to apply the right space compensation.
+	 */
+	MOVIESCENEPOSESEARCHTRACKS_API void AddDefaultStitchRootMotionDecoration(UMovieSceneStitchAnimSection& Section);
+
+	/** How long a Stitch section added to an animation mixer layer lasts, until its range is changed. */
+	inline constexpr double MixerStitchSectionDurationSeconds = 3.0;
+
+	/**
+	 * Creates a Stitch section for an animation mixer track, set up as the mixer layer's Stitch Animation menu sets it
+	 * up: it stitches from Database, starts at StartFrame, lasts MixerStitchSectionDurationSeconds and has the default
+	 * root motion decoration. The caller places it on a row and adds it to Track.
+	 */
+	MOVIESCENEPOSESEARCHTRACKS_API UMovieSceneStitchAnimSection* MakeMixerStitchSection(UMovieSceneTrack& Track, UPoseSearchDatabase& Database, FFrameNumber StartFrame);
+}

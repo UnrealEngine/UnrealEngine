@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -37,4 +38,8 @@ public:
 
 	TSharedRef<SWidget> MakeComboMenuContent();
 	void OnBrowseToAssetClicked() const;
+	void OnUseSelectedClicked();
+
+	/** Writes InReference into the customized property (loading it for the strong-reference case). */
+	void ApplyReference(const FControlRigAssetSoftReference& InReference);
 };

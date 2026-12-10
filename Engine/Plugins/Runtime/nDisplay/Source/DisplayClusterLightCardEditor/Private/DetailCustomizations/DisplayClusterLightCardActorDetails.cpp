@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "DisplayClusterLightCardActorDetails.h"
 
@@ -20,15 +21,20 @@ void FDisplayClusterLightCardActorDetails::CustomizeDetails(IDetailLayoutBuilder
 {
 	// Expose translucency sort priority property of the light card component
 	{
-		TSharedRef<IPropertyHandle> LightCardComponentPropertyHandle = InLayoutBuilder.GetProperty(TEXT("LightCardComponent"));
-		check(LightCardComponentPropertyHandle->IsValidHandle());
+		const TSharedRef<IPropertyHandle> LightCardComponentPropertyHandle = InLayoutBuilder.GetProperty(TEXT("LightCardComponent"));
 
-		TSharedPtr<IPropertyHandle> TranslucencySortPriorityPropertyHandle = LightCardComponentPropertyHandle->GetChildHandle(TEXT("TranslucencySortPriority"));
-		check(TranslucencySortPriorityPropertyHandle->IsValidHandle());
+		// The component, and therefore the child handle, can be missing when Multi-User brought the light card back
+		// after a local delete without restoring its components. Skip the row instead of asserting.
+		const TSharedPtr<IPropertyHandle> TranslucencySortPriorityPropertyHandle = LightCardComponentPropertyHandle->IsValidHandle()
+			? LightCardComponentPropertyHandle->GetChildHandle(TEXT("TranslucencySortPriority"))
+			: TSharedPtr<IPropertyHandle>();
 
-		InLayoutBuilder
-			.EditCategory(TEXT("Rendering"))
-			.AddProperty(TranslucencySortPriorityPropertyHandle);
+		if (TranslucencySortPriorityPropertyHandle.IsValid() && TranslucencySortPriorityPropertyHandle->IsValidHandle())
+		{
+			InLayoutBuilder
+				.EditCategory(TEXT("Rendering"))
+				.AddProperty(TranslucencySortPriorityPropertyHandle);
+		}
 	}
 
 	// Add the detail views of components added for Light Card Actor Extenders

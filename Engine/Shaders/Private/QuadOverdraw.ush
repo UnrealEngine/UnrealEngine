@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 /*=============================================================================
 	QuadOverdraw.ush: Utils to compute quad coverage
@@ -47,8 +48,12 @@ float ComplexityToFloat(uint Complexity)
 
 #if SHADING_PATH_MOBILE
 #define RWQuadBuffer MobileBasePass.QuadOverdraw
+#define RWQuadStructuredBuffer MobileQuadOverdraw.QuadOverdrawBuffer
+#define QuadStructuredBufferWidth MobileQuadOverdraw.QuadOverdrawBufferWidth
 #else
 #define RWQuadBuffer DebugViewModePass.QuadOverdraw
+#define RWQuadStructuredBuffer DebugViewModePass.QuadOverdrawBuffer
+#define QuadStructuredBufferWidth DebugViewModePass.QuadOverdrawBufferWidth
 #endif
 
 #if OUTPUT_QUAD_OVERDRAW
@@ -60,9 +65,19 @@ float ComplexityToFloat(uint Complexity)
 
 // The QuadComplexity is the same resource as the QuadDescriptor with an offset in X.
 // This is only required to prevent binding an additional UAV which would exceed the allowed RT + UAV count.
-#define RWQuadDescriptor RWQuadBuffer
-#define RWQuadComplexity RWQuadBuffer
-// RWTexture2D<uint> RWQuadComplexity
+#if QUAD_OVERDRAW_BUFFER
+
+// Platforms without 32-bit texture atomics keep the same layout in a structured buffer, row by row (QuadStructuredBufferWidth elements per row).
+#define QuadBufferElement(Coord) RWQuadStructuredBuffer[(Coord).y * QuadStructuredBufferWidth + (Coord).x]
+
+uint2 QuadComplexityOffset()
+{
+	return uint2(QuadStructuredBufferWidth / 2, 0);
+}
+
+#else
+
+#define QuadBufferElement(Coord) RWQuadBuffer[Coord]
 
 uint2 QuadComplexityOffset()
 {
@@ -70,6 +85,11 @@ uint2 QuadComplexityOffset()
 	RWQuadBuffer.GetDimensions(QuadBufferWidth, QuadBufferHeight);
 	return uint2(QuadBufferWidth / 2, 0);
 }
+
+#endif // QUAD_OVERDRAW_BUFFER
+
+#define QO_DESCRIPTOR(QuadID) QuadBufferElement(QuadID)
+#define QO_COMPLEXITY(QuadID) QuadBufferElement((QuadID) + QuadComplexityOffset())
 
 /** 
 	Compute the coverage for the given Pixel-Primitive.
@@ -106,7 +126,7 @@ uint ComputeQuadCoverage(uint2 SvPosition, uint SvPrimitiveID, uniform int NumIt
 		[branch]
 		if (!bOwnerOnly && State == QOS_SYNCHRONIZING) // bOwnerOnly don't use this path.
 		{
-			uint CurrDesc = RWQuadDescriptor[QuadID];
+			uint CurrDesc = QO_DESCRIPTOR(QuadID);
 
 			// If the primitive ID has changed, then the owner has finished its process.
 			[flatten]
@@ -123,18 +143,18 @@ uint ComputeQuadCoverage(uint2 SvPosition, uint SvPrimitiveID, uniform int NumIt
 		[branch]
 		if (State == QOS_OWNER)
 		{
-			uint CurrCount = GetQuadPixelCount(RWQuadDescriptor[QuadID]);
+			uint CurrCount = GetQuadPixelCount(QO_DESCRIPTOR(QuadID));
 
 			// If the count is not increasing, stop now.
 			[branch]
 			if (CurrCount == QuadPixelCount)
 			{
-				RWQuadDescriptor[QuadID] = QO_DESC_NONE;
+				QO_DESCRIPTOR(QuadID) = QO_DESC_NONE;
 				State = QOS_DONE;
 
 				if (bOutputToComplexity)
 				{
-					InterlockedAdd(RWQuadComplexity[QuadID + QuadComplexityOffset()], QuadComplexity);
+					InterlockedAdd(QO_COMPLEXITY(QuadID), QuadComplexity);
 				}
 			}
 			else
@@ -147,7 +167,7 @@ uint ComputeQuadCoverage(uint2 SvPosition, uint SvPrimitiveID, uniform int NumIt
 		if (State == QOS_PENDING)
 		{
 			uint PrevDesc;
-			InterlockedCompareExchange(RWQuadDescriptor[QuadID], QO_DESC_NONE, GenerateDesc(SvPrimitiveID), PrevDesc);
+			InterlockedCompareExchange(QO_DESCRIPTOR(QuadID), QO_DESC_NONE, GenerateDesc(SvPrimitiveID), PrevDesc);
 
 			// If no primitive was processing this quad, then this pixel owns it.
 			[flatten]
@@ -160,7 +180,7 @@ uint ComputeQuadCoverage(uint2 SvPosition, uint SvPrimitiveID, uniform int NumIt
 			[branch]
 			if (GetPrimitiveID(PrevDesc) == SvPrimitiveID)
 			{
-				InterlockedAdd(RWQuadDescriptor[QuadID], 1);
+				InterlockedAdd(QO_DESCRIPTOR(QuadID), 1);
 
 				State = bOwnerOnly ? QOS_ABORT : QOS_SYNCHRONIZING;
 			}
@@ -171,7 +191,7 @@ uint ComputeQuadCoverage(uint2 SvPosition, uint SvPrimitiveID, uniform int NumIt
 	[branch]
 	if (State == QOS_OWNER)
 	{
-		RWQuadDescriptor[QuadID] = QO_DESC_NONE;
+		QO_DESCRIPTOR(QuadID) = QO_DESC_NONE;
 	}
 
 	if (bOutputToComplexity)

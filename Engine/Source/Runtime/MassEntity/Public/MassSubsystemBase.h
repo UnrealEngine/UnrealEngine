@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,8 +30,8 @@ namespace UE::Mass
 } // namespace UE::Mass
 
 /**
- * The sole responsibility of this world subsystem class is to serve functionality common to all 
- * Mass-related UWorldSubsystem-based subsystems, like whether the subsystems should get created at all. 
+ * The sole responsibility of this world subsystem class is to serve functionality common to all
+ * Mass-related UWorldSubsystem-based subsystems, like whether the subsystems should get created at all.
  */
 UCLASS(Abstract, config = Mass, defaultconfig, MinimalAPI)
 class UMassSubsystemBase : public UWorldSubsystem
@@ -117,7 +118,7 @@ protected:
 	UE_API void HandleLateCreation();
 
 private:
-	/** 
+	/**
 	 * Tracks which initialization function had already been called. Requires the child classes to call Super implementation
 	 * for their Initialize, PostInitialize, Deinitialize and OnWorldBeginPlayCalled overrides
 	 */

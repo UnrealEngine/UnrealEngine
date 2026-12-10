@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "StructUtils/SharedStruct.h"
 #include "UObject/ObjectKey.h"
+#include <limits>
 #include "InstancedActorsSubsystem.generated.h"
 
 
@@ -113,10 +115,10 @@ public:
 	/**
 	 * Calls AInstancedActorsManager::InitializeModifyAndSpawnEntities for all pending managers in PendingManagersToSpawnEntities
 	 * added via RequestDeferredSpawnEntities.
-	 * @param	StopAfterSeconds	If < INFINITY, requests processing will stop after this time, leaving remaining requests for the next 
+	 * @param	StopAfterSeconds	If < infinity, requests processing will stop after this time, leaving remaining requests for the next 
 	 *								ExecutePendingDeferredSpawnEntitiesRequests to continue.
 	 */
-	bool ExecutePendingDeferredSpawnEntitiesRequests(double StopAfterSeconds = INFINITY);
+	bool ExecutePendingDeferredSpawnEntitiesRequests(double StopAfterSeconds = std::numeric_limits<double>::infinity());
 
 	/** Return true if any deferred spawn entities requests are pending execution by the next ExecutePendingDeferredSpawnEntitiesRequests */
 	INSTANCEDACTORS_API bool HasPendingDeferredSpawnEntitiesRequests() const;

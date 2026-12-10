@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Physics/NetworkPhysicsComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -177,11 +178,11 @@ namespace PhysicsReplicationCVars
 
 		bool bDynamicInputBufferScalingEnabled = true;
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingEnabled(TEXT("np2.Resim.DynamicInputBufferScaling.Enabled"), bDynamicInputBufferScalingEnabled, TEXT("Enable dynmic scaling of input buffer on the server."));
-		float DynamicInputBufferScalingMinBufferMs = 30.0f;
+		float DynamicInputBufferScalingMinBufferMs = 17.0f;
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingMinBufferMs(TEXT("np2.Resim.DynamicInputBufferScaling.MinBufferTime"), DynamicInputBufferScalingMinBufferMs, TEXT("Time in milliseconds for the lowest allowed input buffer size, when below this the buffer will scale up over time."));
 		float DynamicInputBufferScalingMaxBufferMs = 90.0f;
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingMaxBufferMs(TEXT("np2.Resim.DynamicInputBufferScaling.MaxBufferTime"), DynamicInputBufferScalingMaxBufferMs, TEXT("Time in milliseconds to cap out the input buffer size."));
-		float DynamicInputBufferScalingAverageTime = 0.5f;
+		float DynamicInputBufferScalingAverageTime = 30.0f;
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingAverageTime(TEXT("np2.Resim.DynamicInputBufferScaling.AverageTime"), DynamicInputBufferScalingAverageTime, TEXT("Time in seconds to keep a running average of the input buffer size over."));
 		float DynamicInputBufferScalingBumpUpMultiplier = 1.0f;
 		static FAutoConsoleVariableRef CVarDynamicInputBufferScalingBumpUpMultiplier(TEXT("np2.Resim.DynamicInputBufferScaling.BumpUpMultiplier"), DynamicInputBufferScalingBumpUpMultiplier, TEXT("Multiplier for how much of a fixed delta time should be added to the target input buffer size instantly."));
@@ -2568,10 +2569,9 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 #if !UE_BUILD_SHIPPING
 					if (PhysicsReplicationCVars::ResimulationCVars::bDebugTriggerResimEveryNFrames > 0 && !bIsServer && IsLocallyControlled() && bTriggerResim)
 					{
-						int32 LatestReceivedFrame = ReceiveData->GetLatestFrame() - NetworkPhysicsTickOffset;
 						if (PhysicsStep % PhysicsReplicationCVars::ResimulationCVars::bDebugTriggerResimEveryNFrames == 0)
 						{
-							TriggerResimulation(LatestReceivedFrame);
+							TriggerResimulation(GetLatestReceivedStateFrame());
 						}
 					}
 #endif // !UE_BUILD_SHIPPING
@@ -2589,6 +2589,25 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 
 			const bool bCompareInput = ComponentSettings.GetCompareInputToTriggerRewind(bCompareInputToTriggerRewind) && IsLocallyControlled();
 			const bool bCompareState = ComponentSettings.GetCompareStateToTriggerRewind(bCompareStateToTriggerRewind) && (IsLocallyControlled() || ComponentSettings.GetCompareStateToTriggerRewindIncludeSimProxies(bCompareStateToTriggerRewindIncludeSimProxies));
+
+
+			// Receive States
+			if (AsyncInput->StateData && AsyncInput->StateData->HasDataInHistory())
+			{
+				LastReceivedStateFrame = FMath::Max(LastReceivedStateFrame, AsyncInput->StateData->GetLatestFrame() - NetworkPhysicsTickOffset);
+				ReceiveHelper(StateHistory.Get(), AsyncInput->StateData.Get(), /*bImportant*/false, bCompareState);
+			}
+
+			// Receive Important States
+			for (const TUniquePtr<Chaos::FBaseRewindHistory>& StateImportant : AsyncInput->StateDataImportant)
+			{
+				if (!StateImportant || !StateImportant->HasDataInHistory())
+				{
+					continue;
+				}
+				LastReceivedStateFrame = FMath::Max(LastReceivedStateFrame, StateImportant->GetLatestFrame() - NetworkPhysicsTickOffset);
+				ReceiveHelper(StateHistory.Get(), StateImportant.Get(), /*bImportant*/true, bCompareState);
+			}
 
 			// Receive Inputs
 			if (AsyncInput->InputData && AsyncInput->InputData->HasDataInHistory())
@@ -2619,20 +2638,11 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 					const int32 NextInputFrame = InputHistory.Get()->GetLatestFrame() + 1;
 					if (LatestReceiveFrame >= NextInputFrame)
 					{
-						const int32 EarliestReceivedFrame = AsyncInput->InputData.Get()->GetEarliestFrame() - NetworkPhysicsTickOffset;
-						const int32 EarliestNewInputFrame = FMath::Max(EarliestReceivedFrame, NextInputFrame);
-						TriggerResimulation(EarliestNewInputFrame);
+						TriggerResimulation(GetLatestReceivedStateFrame());
 					}
 				}
 
 				ReceiveHelper(InputHistory.Get(), AsyncInput->InputData.Get(), /*bImportant*/false, bCompareInput);
-			}
-
-			// Receive States
-			if (AsyncInput->StateData && AsyncInput->StateData->HasDataInHistory())
-			{
-				LastReceivedStateFrame = FMath::Max(LastReceivedStateFrame, AsyncInput->StateData->GetLatestFrame() - NetworkPhysicsTickOffset);
-				ReceiveHelper(StateHistory.Get(), AsyncInput->StateData.Get(), /*bImportant*/false, bCompareState);
 			}
 
 			// Receive Important Inputs
@@ -2643,17 +2653,6 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 					continue;
 				}
 				ReceiveHelper(InputHistory.Get(), InputImportant.Get(), /*bImportant*/true, bCompareInput);
-			}
-
-			// Receive Important States
-			for (const TUniquePtr<Chaos::FBaseRewindHistory>& StateImportant : AsyncInput->StateDataImportant)
-			{
-				if (!StateImportant || !StateImportant->HasDataInHistory())
-				{
-					continue;
-				}
-				LastReceivedStateFrame = FMath::Max(LastReceivedStateFrame, StateImportant->GetLatestFrame() - NetworkPhysicsTickOffset);
-				ReceiveHelper(StateHistory.Get(), StateImportant.Get(), /*bImportant*/true, bCompareState);
 			}
 
 			// Running average of how far behind the forward predicted timeline we receive inputs
@@ -3207,16 +3206,18 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		
 		// Apply replicated state on clients if we are resimulating or on simulated proxies if setting is enabled
 		const bool bApplySimProxyState = ComponentSettings.GetApplySimProxyStateAtRuntime() && !bIsServer && !IsLocallyControlled();
-		
+
 		if ((bApplySimProxyState || bIsSolverResim) && StateHistory && StateData && bCanApplyData)
 		{
 			FNetworkPhysicsPayload* PhysicsData = StateData.Get();
 			PhysicsData->LocalFrame = PhysicsStep;
 
-			/** Extract state to apply, only apply states that are received from the server (not predicted states)
-			* Require exact frame unless bAllowRewindToClosestState is true, then allow non-exact frame on first resim frame */ 
+			/** Extract state to apply. On the first resim frame, apply regardless of bReceivedData so that
+			* implementation-internal state is always rewound to the anchor frame even without a server correction.
+			* On subsequent resim frames, only apply states received from the server (not predicted states).
+			* Require exact frame unless bAllowRewindToClosestState is true, then allow non-exact frame on first resim frame */
 			const bool bExactFrame = PhysicsReplicationCVars::ResimulationCVars::bAllowRewindToClosestState ? !bIsFirstResimFrame : true;
-			if (StateHistory->ExtractData(PhysicsStep, bIsFirstResimFrame, PhysicsData, (bExactFrame && bIsSolverResim)) && PhysicsData->bReceivedData)
+			if (StateHistory->ExtractData(PhysicsStep, bIsFirstResimFrame, PhysicsData, (bExactFrame && bIsSolverResim)) && (PhysicsData->bReceivedData || bIsFirstResimFrame))
 			{
 				if (bIsUsingLegacyData)
 				{

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 
@@ -46,6 +47,10 @@ namespace UE::ChaosMover
 		int32 LayeredMoveIDHistorySize = 30;
 		FAutoConsoleVariableRef CVarChaosMoverLayeredMoveIDHistorySize(TEXT("ChaosMover.Networking.LayeredMoveIDHistorySize"),
 			LayeredMoveIDHistorySize, TEXT("Number of past frames for which we keep the last seen layered move IDs, to avoid duplicate processing when input is repeated\n"));
+
+		int32 LocalSimStateHistorySize = 0;
+		FAutoConsoleVariableRef CVarChaosMoverLocalSimStateHistorySize(TEXT("ChaosMover.LocalSimStateHistorySize"),
+			LocalSimStateHistorySize, TEXT("Frames of local simulation state kept for rollback per simulation. 0 uses the solver's rewind capacity."));
 
 		int32 FrameDifferenceLeniencyForEventTimeComparison = 1;
 		FAutoConsoleVariableRef CVarChaosMoverFrameDifferenceLeniencyForEventTimeComparison(TEXT("ChaosMover.Networking.FrameDifferenceLeniencyForEventTimeComparison"),
@@ -110,7 +115,7 @@ namespace UE::ChaosMover
 					static FName EffectName("TeleportLocalOnlyInstantMovementEffect");
 					EffectPtr->OptionalName = EffectName;
 					EffectPtr->AsyncFunction = TeleportLambda;
-					MoverComponent->QueueInstantMovementEffect(EffectPtr);
+					MoverComponent->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(EffectPtr));
 				}));
 	}
 

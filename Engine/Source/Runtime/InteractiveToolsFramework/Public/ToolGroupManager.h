@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -22,8 +23,7 @@ using FToolGroupFeatureKey = FName;
  * Features are context-wide singleton-style services (target factories, snapping managers, etc.)
  * installed into a UInteractiveToolsContext and shared across multiple enabled tool groups.
  */
-UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
-struct FToolGroupFeatureEntry
+struct UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future") FToolGroupFeatureEntry
 {
 	/**
 	 * Current number of enabled ToolGroups that depend on this feature.
@@ -46,8 +46,7 @@ struct FToolGroupFeatureEntry
  * the same feature key; the first request installs it into the context and the final release
  * uninstalls it.
  */
-UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
-class FToolGroupFeatureRegistry
+class UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future") FToolGroupFeatureRegistry
 {
 public:
 	/**
@@ -87,9 +86,8 @@ private:
  *  - the per-context UInputBehaviorSet constructed for this group,
  *  - the behavior source adapter registered with the context's InputRouter.
  */
-UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
 USTRUCT()
-struct FEnabledToolGroupState
+struct UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future") FEnabledToolGroupState
 {
 	GENERATED_BODY()
 	
@@ -124,9 +122,8 @@ struct FEnabledToolGroupState
  *  - build/register per-context input behaviors with the context's InputRouter,
  *  - answer queries like "which enabled group owns the currently active tool".
  */
-UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
 UCLASS(Transient)
-class UToolGroupManager : public UObject
+class UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future") UToolGroupManager : public UObject
 {
 	GENERATED_BODY()
 

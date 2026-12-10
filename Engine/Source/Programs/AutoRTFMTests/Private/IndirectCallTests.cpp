@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Verifies that AutoRTFM mode semantics survive indirect dispatch
 // (virtual calls, function pointers, member function pointers,
 // captureless-lambda invokers). EmitModeMarkers cannot wrap indirect
 // call sites because the callee is unknown at IR-generation time;
 // EmitModeTrampolinesForAddressTakes synthesizes an enable-mode
-// trampoline at every address-take of an open / open_no_sanitize /
-// internal / no_autortfm function, and the optimizer's eventual
-// constant-folding or devirtualization resolves to the trampoline.
+// trampoline at every address-take of an open or internal  function,
+// and the optimizer's eventual constant-folding or devirtualization resolves
+// to the trampoline.
 // The trampoline's begin_mode / end_mode markers survive into the
 // closed clone, so the inlined body sits inside a correctly bracketed
 // region.
@@ -48,15 +49,6 @@ struct FVirtualOpenDerived final : FVirtualBase
 	}
 };
 
-struct FVirtualOpenNoSanitizeDerived final : FVirtualBase
-{
-	AUTORTFM_OPEN_NO_SANITIZE void Assign(int* P, int V) final
-	{
-		*P = V;
-		IndirectCall_TouchAnchor();
-	}
-};
-
 } // namespace
 
 TEST_CASE("IndirectCall.Virtual.OpenOverride.WritePersistsAcrossAbort")
@@ -85,20 +77,6 @@ TEST_CASE("IndirectCall.Virtual.OpenOverride.WriteCommits")
 	REQUIRE(Value == 42);
 }
 
-TEST_CASE("IndirectCall.Virtual.OpenNoSanitizeOverride.WritePersistsAcrossAbort")
-{
-	int Value = 10;
-	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-	{
-		FVirtualOpenNoSanitizeDerived D;
-		FVirtualBase* B = &D;
-		B->Assign(&Value, 42);
-		AutoRTFM::AbortTransaction();
-	});
-	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByRequest);
-	REQUIRE(Value == 42);
-}
-
 // ----------------------------------------------------------------------------
 // Function pointer dispatch
 // ----------------------------------------------------------------------------
@@ -107,12 +85,6 @@ namespace
 {
 
 AUTORTFM_OPEN static void FnPtr_OpenAssign(int* P, int V)
-{
-	*P = V;
-	IndirectCall_TouchAnchor();
-}
-
-AUTORTFM_OPEN_NO_SANITIZE static void FnPtr_OpenNoSanitizeAssign(int* P, int V)
 {
 	*P = V;
 	IndirectCall_TouchAnchor();
@@ -128,19 +100,6 @@ TEST_CASE("IndirectCall.FunctionPointer.OpenCallee.WritePersistsAcrossAbort")
 	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
 		FnPtrType F = &FnPtr_OpenAssign;
-		F(&Value, 42);
-		AutoRTFM::AbortTransaction();
-	});
-	REQUIRE(Result == AutoRTFM::ETransactionResult::AbortedByRequest);
-	REQUIRE(Value == 42);
-}
-
-TEST_CASE("IndirectCall.FunctionPointer.OpenNoSanitizeCallee.WritePersistsAcrossAbort")
-{
-	int Value = 10;
-	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-	{
-		FnPtrType F = &FnPtr_OpenNoSanitizeAssign;
 		F(&Value, 42);
 		AutoRTFM::AbortTransaction();
 	});

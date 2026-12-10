@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -61,6 +62,8 @@ public:
 	{
 		// Initialize the parent class if it's not already done
 		const FSlateWidgetClassData& ParentWidgetClassData = InWidgetParentType::StaticWidgetClass();
+		// Retain the parent so the widget class hierarchy can be walked upward
+		ParentClassData = &ParentWidgetClassData;
 		// Initialize the attribute descriptor
 		FSlateAttributeInitializer Initializer = {Descriptor, ParentWidgetClassData.GetAttributeDescriptor()};
 		(*AttributeInitializer)(Initializer);
@@ -69,7 +72,11 @@ public:
 	const FSlateAttributeDescriptor& GetAttributeDescriptor() const { return Descriptor; };
 	FName GetWidgetType() const { return WidgetType; }
 
+	/** The class data of the parent widget type, or null for the root type */
+	const FSlateWidgetClassData* GetParentClass() const { return ParentClassData; }
+
 private:
+	const FSlateWidgetClassData* ParentClassData = nullptr;
 	FSlateAttributeDescriptor Descriptor;
 	FName WidgetType;
 };

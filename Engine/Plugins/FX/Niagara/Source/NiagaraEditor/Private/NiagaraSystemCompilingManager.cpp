@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraSystemCompilingManager.h"
 
@@ -304,43 +305,42 @@ void FNiagaraSystemCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 			FWriteScopeLock WriteScope(QueueLock);
 
 			// find the list of tasks that we can remove
-			TArray<FNiagaraCompilationTaskHandle> TasksToRemove;
-			TArray<FNiagaraCompilationTaskHandle> TasksToRetrieve;
-			for (TArray<FNiagaraCompilationTaskHandle>::TIterator TaskIt(ActiveTasks); TaskIt; ++TaskIt)
+			for (TArray<FNiagaraCompilationTaskHandle>::TIterator ActiveTaskIt(ActiveTasks); ActiveTaskIt; ++ActiveTaskIt)
 			{
-				FTaskPtr TaskPtr = SystemRequestMap.FindRef(*TaskIt);
+				const FNiagaraCompilationTaskHandle ActiveTask = *ActiveTaskIt;
+				FTaskPtr TaskPtr = SystemRequestMap.FindRef(ActiveTask);
 
-				bool bRemoveCurrent = true;
-				if (TaskPtr.IsValid())
+				if (!TaskPtr.IsValid() || TaskPtr->AreResultsPending() || TaskPtr->CanRemove())
 				{
-					if (TaskPtr->AreResultsPending())
-					{
-						TasksToRetrieve.Add(*TaskIt);
-					}
-					else if (TaskPtr->CanRemove())
-					{
-						TasksToRemove.Add(*TaskIt);
-					}
-					else
-					{
-						bRemoveCurrent = false;
-					}
-				}
-
-				if (bRemoveCurrent)
-				{
-					TaskIt.RemoveCurrent();
+					RequestsAwaitingRetrieval.Add(ActiveTask);
+					ActiveTaskIt.RemoveCurrent();
 				}
 			}
 
 			// go through the entries that are awaiting retrieval and clean up any that have been retrieved
+			TArray<FNiagaraCompilationTaskHandle> TasksToRemove;
 			for (TArray<FNiagaraCompilationTaskHandle>::TIterator TaskIt(RequestsAwaitingRetrieval); TaskIt; ++TaskIt)
 			{
-				FTaskPtr TaskPtr = SystemRequestMap.FindRef(*TaskIt);
-				if (!TaskPtr.IsValid() || TaskPtr->CanRemove())
+				if (FTaskPtr* TaskPtrHandle = SystemRequestMap.Find(*TaskIt))
 				{
-					TasksToRemove.Add(*TaskIt);
-					TaskIt.RemoveCurrent();
+					const bool bHandleValid = TaskPtrHandle->IsValid();
+
+					// Skip if there are other references to this task.  This avoids the potential problem of the task being
+					// finally destroyed when a worker thread is complete, and so the destruction would happen on the worker thread which
+					// could be overlapping with GC
+					const bool bHandleUnique = TaskPtrHandle->IsUnique();
+
+					const bool bReadyForRemoval = bHandleValid && bHandleUnique && (*TaskPtrHandle)->CanRemove();
+
+					if (!bHandleValid || bReadyForRemoval)
+					{
+						TasksToRemove.Add(*TaskIt);
+						TaskIt.RemoveCurrentSwap();
+					}
+				}
+				else
+				{
+					TaskIt.RemoveCurrentSwap();
 				}
 			}
 
@@ -349,13 +349,6 @@ void FNiagaraSystemCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 			{
 				ensure(!QueuedRequests.Contains(TaskToRemove));
 				SystemRequestMap.Remove(TaskToRemove);
-			}
-
-			// finally populate RequestsAwaitingRetrieval with any new entries
-			for (FNiagaraCompilationTaskHandle TaskToRetrieve : TasksToRetrieve)
-			{
-				ensure(!QueuedRequests.Contains(TaskToRetrieve));
-				RequestsAwaitingRetrieval.Add(TaskToRetrieve);
 			}
 		}
 	}
@@ -373,7 +366,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 
 	struct FCompilableScriptInfo
 	{
-		FCompilableScriptInfo(UNiagaraScript* InScript, bool bForced, int32 InEmitterIndex, bool InGpuEmitter, bool& bHasCompilation)
+		FCompilableScriptInfo(UNiagaraScript* InScript, bool bForced, int32 InEmitterIndex, bool InGpuEmitter, const ITargetPlatform* InTargetPlatform, bool& bHasCompilation)
 			: Script(InScript)
 			, EmitterIndex(InEmitterIndex)
 		{
@@ -387,7 +380,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 				return;
 			}
 
-			Script->ComputeVMCompilationId(CompileId, FGuid());
+			Script->ComputeVMCompilationId(CompileId, FGuid(), InTargetPlatform);
 			bRequiresCompilation = !CompileId.IsValid() || CompileId != Script->GetVMExecutableDataCompilationId();
 
 			bHasCompilation = bHasCompilation || bRequiresCompilation;
@@ -454,7 +447,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 	for (UNiagaraScript* SystemScript : { System->GetSystemSpawnScript(), System->GetSystemUpdateScript() })
 	{
 		AllScripts.Add(SystemScript);
-		ScriptsToCompile.Emplace(SystemScript, CompileOptions.bForced, INDEX_NONE /*EmitterIndex*/, false /*InGpuEmitter*/, bHasScriptToCompile);
+		ScriptsToCompile.Emplace(SystemScript, CompileOptions.bForced, INDEX_NONE /*EmitterIndex*/, false /*InGpuEmitter*/, CompileOptions.TargetPlatform, bHasScriptToCompile);
 	}
 
 	const TArray<FNiagaraEmitterHandle>& EmitterHandles = System->GetEmitterHandles();
@@ -490,7 +483,7 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 			for (UNiagaraScript* EmitterScript : EmitterScripts)
 			{
 				AllScripts.Add(EmitterScript);
-				FCompilableScriptInfo& ScriptToCompile = ScriptsToCompile.Emplace_GetRef(EmitterScript, CompileOptions.bForced, EmitterIt, bGpuEmitter, bHasScriptToCompile);
+				FCompilableScriptInfo& ScriptToCompile = ScriptsToCompile.Emplace_GetRef(EmitterScript, CompileOptions.bForced, EmitterIt, bGpuEmitter, CompileOptions.TargetPlatform, bHasScriptToCompile);
 				ScriptToCompile.UpdateComputeShaders(bGpuEmitter, NiagaraShaderType, CompileOptions.TargetPlatform, FeatureLevels, bHasScriptToCompile);
 			}
 		}
@@ -528,8 +521,8 @@ FNiagaraCompilationTaskHandle FNiagaraSystemCompilingManager::AddSystem(UNiagara
 
 		// we're going to have to compile something so let's digest all the collections and build our compilation task
 		CompilationTask->DigestParameterCollections(CompileOptions.ParameterCollections);
+		CompilationTask->DigestShaderInfo(CompileOptions.TargetPlatform, NiagaraShaderType); // must precede DigestSystemInfo so TargetPlatform is set for emitter platform filtering
 		CompilationTask->DigestSystemInfo();
-		CompilationTask->DigestShaderInfo(CompileOptions.TargetPlatform, NiagaraShaderType);
 
 		CompilationTask->bForced = CompileOptions.bForced;
 

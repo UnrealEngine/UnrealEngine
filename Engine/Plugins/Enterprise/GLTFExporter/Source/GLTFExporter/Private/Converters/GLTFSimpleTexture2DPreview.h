@@ -1,4 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -11,7 +12,7 @@ class FGLTFSimpleTexture2DPreview : public FBatchedElementParameters
 	virtual void BindShaders(
 		FRHICommandList& RHICmdList,
 		FGraphicsPipelineStateInitializer& GraphicsPSOInit,
-		ERHIFeatureLevel::Type InFeatureLevel,
+		EShaderPlatform InShaderPlatform,
 		const FMatrix& InTransform,
 		const float InGamma,
 		const FMatrix& ColorWeights,

@@ -423,7 +423,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdGeom.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdGeom.dylib", 
             "Name": "usdGeom", 
             "ResourcePath": "resources", 
             "Root": "..", 

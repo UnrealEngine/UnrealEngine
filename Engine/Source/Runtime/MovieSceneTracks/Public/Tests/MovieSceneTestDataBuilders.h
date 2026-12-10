@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -50,6 +51,7 @@ public:
 	/** UMovieSceneSequence interface */
 	virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override {}
 	virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override { return true; }
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call the FResolveParams overload")
 	MOVIESCENETRACKS_API virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
 	virtual UMovieScene* GetMovieScene() const override { return MovieScene; }
 	virtual UObject* GetParentObject(UObject* Object) const override { return nullptr; }
@@ -160,7 +162,7 @@ struct FSequenceTrackBuilder
 		{
 			NewSection->SetRowIndex(InRowIndex);
 		}
-		Track->AddSection(*NewSection);
+		Track->UMovieSceneTrack::AddSection(*NewSection);
 		return FSequenceSectionBuilder<TrackClass>(*this, NewSection);
 	}
 

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -9,7 +10,17 @@ namespace UE::ApvMedia
 {
 	/** Returns the error string corresponding to the error code (OAPV_ERR_...) to use for error reporting. */
 	const TCHAR* GetApvErrorString(int32 InError);
-	
+
+	/**
+	 * Returns the allocator interface routing OpenApv allocations through FMemory.
+	 *
+	 * OpenApv takes its allocator per codec instance through the creation descriptor's
+	 * ops_mem field; there is no process-global allocator state. The returned interface
+	 * is stateless and outlives every instance, so all descriptors can share it.
+	 */
+	const oapv_ops_mem_t* GetApvMemoryOps();
+
+
 	/**
 	 * Utility wrapper for the decoding image buffer. 
 	 */
@@ -94,15 +105,12 @@ namespace UE::ApvMedia
 
 		bool IsValid() const
 		{
-			return did != nullptr && mid != nullptr;
+			return did != nullptr;
 		}
-		
+
 		// oapv decoder context
 		oapvd_t did = nullptr;
 
-		// oapv metadata container
-		oapvm_t mid = nullptr;
-		
 		// oapv frame buffers
 		// Contains the destination frame buffers the decoder will write to.
 		FApvFrames DecodedFrames;

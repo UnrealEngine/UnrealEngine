@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "NiagaraWorldManager.h"
 #include "Engine/Engine.h"
@@ -2151,7 +2152,10 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 		float TimeSinceRendered = 0.0f;
 		if (Component->GetSceneProxy() || (NiagaraRollbackCVars::GAggressiveProxylessCulling && !Component->ShouldComponentAddToScene()))
 		{
-			TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
+			if (Component->GetLastRenderTime() > 0.0f)
+			{
+				TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
+			}
 		}
 		else
 		{
@@ -2215,10 +2219,8 @@ void FNiagaraWorldManager::SortedSignificanceCull(UNiagaraEffectType* EffectType
 		bool bBudgetCullEnabled = GEnableNiagaraGlobalBudgetCulling && FFXBudget::Enabled() && INiagaraModule::UseGlobalFXBudget();
 		if (bCull)
 		{
-#if DEBUG_SCALABILITY_STATE
 			//Clear budget culled flag if we're culling for other reasons already. Help us determine the real impact of budget culling.
 			OutState.bCulledByGlobalBudget = false;
-#endif
 		}
 		else if (bBudgetCullEnabled)
 		{
@@ -2228,9 +2230,7 @@ void FNiagaraWorldManager::SortedSignificanceCull(UNiagaraEffectType* EffectType
 			bCull = ScalabilitySettings.bCullMaxInstanceCount && EffectTypeInstCount >= EffectTypeInstanceMax;
 			bCull |= ScalabilitySettings.bCullPerSystemMaxInstanceCount && SystemInstCount >= SystemInstanceMax;
 
-#if DEBUG_SCALABILITY_STATE
 			OutState.bCulledByGlobalBudget |= bCull;
-#endif
 	  	}
 	}
 
@@ -2245,9 +2245,7 @@ void FNiagaraWorldManager::SortedSignificanceCull(UNiagaraEffectType* EffectType
 		++SystemInstCount;
 	}
 
-#if DEBUG_SCALABILITY_STATE
 	OutState.bCulledByInstanceCount = bCull;
-#endif
 }
 
 void FNiagaraWorldManager::ViewBasedCulling(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FSphere BoundingSphere, float ComponentTimeSinceRendered, bool bIsPrecull, FNiagaraScalabilityState& OutState)
@@ -2298,9 +2296,13 @@ void FNiagaraWorldManager::ViewBasedCulling(UNiagaraEffectType* EffectType, cons
 	{
 		OutState.LastVisibleTime = static_cast<float>(World->GetTimeSeconds());
 	}
-	else
+	else if (OutState.LastVisibleTime > 0.0f)
 	{
 		TimeSinceInsideView = static_cast<float>(World->GetTimeSeconds() - OutState.LastVisibleTime);
+	}
+	else
+	{
+		OutState.LastVisibleTime = static_cast<float>(World->GetTimeSeconds());
 	}
 
 	bool bCullByOutsideViewFrustum = ScalabilitySettings.VisibilityCulling.bCullByViewFrustum &&
@@ -2316,9 +2318,7 @@ void FNiagaraWorldManager::ViewBasedCulling(UNiagaraEffectType* EffectType, cons
 	bool bCull = bCullByNotRendered || bCullByOutsideViewFrustum;
 
 	OutState.bCulled |= bCull;
-#if DEBUG_SCALABILITY_STATE
 	OutState.bCulledByVisibility = bCull;
-#endif
 }
 
 void FNiagaraWorldManager::InstanceCountCull(UNiagaraEffectType* EffectType, UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FNiagaraScalabilityState& OutState)
@@ -2338,10 +2338,8 @@ void FNiagaraWorldManager::InstanceCountCull(UNiagaraEffectType* EffectType, UNi
 	//Apply budget based adjustments separately so we can mark this cull as being due to budgetting or not.
 	if (bCull)
 	{
-#if DEBUG_SCALABILITY_STATE
 		//Clear budget culled flag if we're culling for other reasons already. Help us determine the real impact of budget culling.
 		OutState.bCulledByGlobalBudget = false;
-#endif
 	}
 	else if (bBudgetCullEnabled && (ScalabilitySettings.BudgetScaling.bScaleMaxInstanceCountByGlobalBudgetUse || ScalabilitySettings.BudgetScaling.bScaleSystemInstanceCountByGlobalBudgetUse))
 	{
@@ -2360,15 +2358,11 @@ void FNiagaraWorldManager::InstanceCountCull(UNiagaraEffectType* EffectType, UNi
 		bCull = ScalabilitySettings.bCullMaxInstanceCount && EffectType->NumInstances >= EffectTypeInstanceMax;
 		bCull |= ScalabilitySettings.bCullPerSystemMaxInstanceCount && System->GetActiveInstancesCount() >= SystemInstanceMax;
 		OutState.bCulled |= bCull;
-#if DEBUG_SCALABILITY_STATE
 		OutState.bCulledByGlobalBudget |= bCull;
-#endif
 	}
 
 	OutState.bCulled |= bCull;
-#if DEBUG_SCALABILITY_STATE
 	OutState.bCulledByInstanceCount = bCull;
-#endif
 }
 
 void FNiagaraWorldManager::DistanceCull(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, UNiagaraComponent* Component, FNiagaraScalabilityState& OutState)
@@ -2404,10 +2398,8 @@ void FNiagaraWorldManager::DistanceCull(UNiagaraEffectType* EffectType, const FN
 		//Check the budget adjusted range separately so we can tell what is down to budgets and what's distance.
 		if (bCull)
 		{
-#if DEBUG_SCALABILITY_STATE
 			//Clear budget culled flag if we're culling for other reasons already. Help us determine the real impact of budget culling.
 			OutState.bCulledByGlobalBudget = false;
-#endif
 		}
 		else if (bBudgetCullEnabled && ScalabilitySettings.BudgetScaling.bScaleMaxDistanceByGlobalBudgetUse)
 		{
@@ -2416,15 +2408,10 @@ void FNiagaraWorldManager::DistanceCull(UNiagaraEffectType* EffectType, const FN
 			MaxDist *= Scale;
 
 			bCull = LODDistance > MaxDist;
-
-#if DEBUG_SCALABILITY_STATE
 			OutState.bCulledByGlobalBudget |= bCull;
-#endif
 		}
 
-#if DEBUG_SCALABILITY_STATE
 		OutState.bCulledByDistance = bCull;
-#endif
 		OutState.bCulled |= bCull;
 	}
 }
@@ -2449,10 +2436,8 @@ void FNiagaraWorldManager::DistanceCull(UNiagaraEffectType* EffectType, const FN
 			//Check the budget adjusted range separately so we can tell what is down to budgets and what's distance.
 			if (bCull)
 			{
-#if DEBUG_SCALABILITY_STATE
 				//Clear budget culled flag if we're culling for other reasons already. Help us determine the real impact of budget culling.
 				OutState.bCulledByGlobalBudget = false;
-#endif
 			}
 			else if (bBudgetCullEnabled && ScalabilitySettings.BudgetScaling.bScaleMaxDistanceByGlobalBudgetUse)
 			{
@@ -2461,16 +2446,11 @@ void FNiagaraWorldManager::DistanceCull(UNiagaraEffectType* EffectType, const FN
 				MaxDist *= Scale;
 
 				bCull = ClosestDist > MaxDist;
-
-#if DEBUG_SCALABILITY_STATE
 				OutState.bCulledByGlobalBudget |= bCull;
-#endif
 			}
 
 			OutState.bCulled |= bCull;
-#if DEBUG_SCALABILITY_STATE
 			OutState.bCulledByDistance = bCull;
-#endif
 		}
 	}
 }
@@ -2479,9 +2459,7 @@ void FNiagaraWorldManager::GlobalBudgetCull(const FNiagaraSystemScalabilitySetti
 {
  	bool bCull = GetScalabilityCullingMode() == ENiagaraScalabilityCullingMode::Enabled && WorstGlobalBudgetUse >= ScalabilitySettings.BudgetScaling.MaxGlobalBudgetUsage;
  	OutState.bCulled |= bCull;
-#if DEBUG_SCALABILITY_STATE
 	OutState.bCulledByGlobalBudget |= bCull;
-#endif
 }
 
 bool FNiagaraWorldManager::GetScalabilityState(UNiagaraComponent* Component, FNiagaraScalabilityState& OutState) const
@@ -2691,8 +2669,6 @@ void FNiagaraWorldManager::SetTickGroupPriority(const int32 NiagaraTickGroupInde
 	}
 }
 
-#if DEBUG_SCALABILITY_STATE
-
 void FNiagaraWorldManager::DumpScalabilityState()
 {
 	UE_LOGF(LogNiagara, Display, "========================================================================");
@@ -2718,8 +2694,6 @@ FAutoConsoleCommandWithWorld GDumpNiagaraScalabilityData(
 	FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World);
 	WorldMan->DumpScalabilityState();
 }));
-
-#endif
 
 void FNiagaraCachedViewInfo::Init(const FWorldCachedViewInfo& WorldViewInfo)
 {

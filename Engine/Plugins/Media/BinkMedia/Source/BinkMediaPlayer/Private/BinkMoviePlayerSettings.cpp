@@ -1,4 +1,4 @@
-// Copyright Epic Games Tools LLC
+// (C)2026 Epic Games, Inc. All rights reserved
 //   Licenced under the Unreal Engine EULA 
 
 #include "BinkMoviePlayerSettings.h"
@@ -12,5 +12,7 @@ UBinkMoviePlayerSettings::UBinkMoviePlayerSettings( const FObjectInitializer& Ob
 	, BinkDestinationUpperLeft(0,0)
 	, BinkDestinationLowerRight(1,1)
 	, BinkPixelFormat(PF_B8G8R8A8)
+	, BinkVolume(1.0f)
+	, bHDRColorsAreRec709(false)
 {
 }

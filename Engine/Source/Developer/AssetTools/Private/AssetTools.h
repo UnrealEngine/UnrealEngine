@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -130,11 +131,17 @@ public:
 	virtual void BeginAdvancedCopyPackages(const TArray<FName>& InputNamesToCopy, const FString& TargetPath) const override;
 	virtual void BeginAdvancedCopyPackages(const TArray<FName>& InputNamesToCopy, const FString& TargetPath, const FAdvancedCopyCompletedEvent& OnCopyComplete) const override;
 	virtual void FixupReferencers(const TArray<UObjectRedirector*>& Objects, bool bCheckoutDialogPrompt = true, ERedirectFixupMode FixupMode = ERedirectFixupMode::DeleteFixedUpRedirectors) const override;
+	virtual TOptional<TArray<UObjectRedirector*>> FixupReferencersForScript(const TArray<UObjectRedirector*>& Objects, bool bDeleteRedirectors) const override;
 	virtual bool IsFixupReferencersInProgress() const override;
+	virtual void RegisterOnAssetPreRenameDelegate(FName OwnerName, FAssetPreRenameEvent Delegate) override { AssetRenameManager->RegisterOnAssetPreRenameDelegate(OwnerName, Delegate); }
+	virtual void UnregisterOnAssetPreRenameDelegate(FName OwnerName) override { AssetRenameManager->UnregisterOnAssetPreRenameDelegate(OwnerName); }
 	virtual FAssetPostRenameEvent& OnAssetPostRename() override { return AssetRenameManager->OnAssetPostRenameEvent(); }
 	virtual void ExpandDirectories(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const override;
 	virtual bool AdvancedCopyPackages(const FAdvancedCopyParams& CopyParams, const TArray<TMap<FString, FString>>& PackagesAndDestinations) const override;
 	virtual bool AdvancedCopyPackages(const TMap<FString, FString>& SourceAndDestPackages, const bool bForceAutosave, const bool bCopyOverAllDestinationOverlaps, FDuplicatedObjects* OutDuplicatedObjects, EMessageSeverity::Type NotificationSeverityFilter) const override;
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects& GetOnAdvancedCopyPackagesPreSaveObjects() override;
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesBegin& GetOnAdvancedCopyPackagesBegin() override;
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesComplete& GetOnAdvancedCopyPackagesComplete() override;
 	virtual void GenerateAdvancedCopyDestinations(FAdvancedCopyParams& InParams, const TArray<FName>& InPackageNamesToCopy, const class UAdvancedCopyCustomization* CopyCustomization, TMap<FString, FString>& OutPackagesAndDestinations) const override;
 	virtual bool FlattenAdvancedCopyDestinations(const TArray<TMap<FString, FString>>& PackagesAndDestinations, TMap<FString, FString>& FlattenedPackagesAndDestinations) const override;
 	virtual bool ValidateFlattenedAdvancedCopyDestinations(const TMap<FString, FString>& FlattenedPackagesAndDestinations) const override;
@@ -152,6 +159,7 @@ public:
 	virtual TSharedRef<FPathPermissionList>& GetWritableFolderPermissionList() override;
 	virtual bool IsAssetVisible(const FAssetData& AssetData, bool bCheckAliases = true) const override;
 	virtual bool IsAssetReadOnly(const FAssetData& AssetData) const override;
+	virtual FAssetData FindAssetByObjectPath(const FSoftObjectPath& ObjectPath) const override;
 	virtual FAssetData FindAssetByVersePath(const UE::Core::FVersePath& VersePath, bool bIncludeOnlyOnDiskAssets = false, bool bSkipARFilteredAssets = true) const override;
 	virtual bool ShowingContentVersePath() const override;
 	virtual UE::AssetTools::FShowingContentVersePath& GetOnShowingContentVersePath() override;
@@ -185,7 +193,9 @@ public:
 	virtual void RegisterCanMigrateAsset(const FName OwnerName, UE::AssetTools::FCanMigrateAsset Delegate) override;
 	virtual void UnregisterCanMigrateAsset(const FName OwnerName) override;
 	virtual bool CanAssetBePublic(FStringView AssetPath, FText* DisallowReason = nullptr) const override;
+	virtual bool CanAssetBePublic(const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason = nullptr) const override;
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate) override;
+	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate) override;
 	virtual void UnregisterCanAssetBePublic(const FName OwnerName) override;
 
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetsToSync) override;
@@ -330,9 +340,18 @@ private:
 
 	UE::AssetTools::FOnPackageMigration OnPackageMigration;
 
+	/** Fires inside AdvancedCopyPackages between reference consolidation and save. */
+	UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects OnAdvancedCopyPackagesPreSaveObjectsDelegate;
+
+	/** Fires at the start of every Advanced Copy, before anything is duplicated. */
+	UE::AssetTools::FOnAdvancedCopyPackagesBegin OnAdvancedCopyPackagesBeginDelegate;
+
+	/** Fires at the end of every Advanced Copy, after save. */
+	UE::AssetTools::FOnAdvancedCopyPackagesComplete OnAdvancedCopyPackagesCompleteDelegate;
+
 	TMap<FName, UE::AssetTools::FCanMigrateAsset> CanMigrateAssetDelegates;
 	
-	TMap<FName, UE::AssetTools::FCanAssetBePublic> CanAssetBePublicDelegates;
+	TMap<FName, UE::AssetTools::FCanAssetBePublicEx> CanAssetBePublicDelegates;
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

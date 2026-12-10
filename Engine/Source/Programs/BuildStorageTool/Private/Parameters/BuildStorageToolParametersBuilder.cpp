@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "BuildStorageToolParametersBuilder.h"
 
@@ -35,10 +36,17 @@ FGeneralParameters FBuildStorageToolParametersBuilder::BuildGeneralParameters()
 
 		if(!Errors.IsEmpty())
 		{
-			// TODO: Do we want to do more then just log a error here? 
+			// TODO: Do we want to do more then just log a error here?
 			UE_LOGF(LogBuildStorageTool, Error, "Error loading parameter file %ls", *Errors);
 		}
 	}
+
+	// FailureSupportMessage is read directly rather than through the SectionToText/ImportText
+	// round-trip above: that path re-quotes scalar values without re-escaping embedded quotes,
+	// which truncates any value containing a '"' (e.g. rich-text <a href="..."> markup) and can
+	// corrupt sibling keys in the same section. GetString returns the value already unescaped by
+	// the ini parser, so it is read from its own section to keep it off the ImportText path.
+	BuildStorageToolConfig->GetString(TEXT("BuildStorageTool.UI"), TEXT("FailureSupportMessage"), Output.FailureSupportMessage);
 
 	return Output;
 }

@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
@@ -9,6 +10,7 @@
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/CustomizableObjectPin.h"
+#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
@@ -51,8 +53,15 @@ UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direc
 
 UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData)
 {
-	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
-	
+	return CustomCreatePin(Direction, Category, Name, FriendlyName, FCreatePinParams(), PinData);
+}
+
+
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, const FCreatePinParams& PinParams, UCustomizableObjectNodePinData* PinData)
+{
+	UEdGraphPin* Pin = CreatePin(Direction, Category, Name, PinParams);
+	UE::Mutable::Private::MakeFixupPinIdDeterministic(*Pin);
+
 	Pin->PinFriendlyName = FriendlyName;
 	
 	if (PinData)
@@ -352,6 +361,18 @@ void UCustomizableObjectNode::BackwardsCompatibleFixup(int32 CustomizableObjectC
 			}
 		}
 	}
+
+	// The passthrough texture pin category has been removed. Nodes that store a pin category also convert it in this version.
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughTexturePinsAsObjects)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinType.PinCategory == UE::Mutable::Private::PC_Texture_Passthrough_DEPRECATED)
+			{
+				Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Object;
+			}
+		}
+	}
 }
 
 
@@ -361,15 +382,14 @@ void UCustomizableObjectNode::ReconstructNode(UCustomizableObjectNodeRemapPins* 
 }
 
 
-bool UCustomizableObjectNode::CanConnect( const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
+bool UCustomizableObjectNode::CanConnect( const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
 {
 	bOutIsOtherNodeBlocklisted = false;
 
-	bOutArePinsCompatible = InOwnedInputPin->PinType.PinCategory == InOutputPin->PinType.PinCategory ||
-		InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
+	bOutArePinsCompatible = InInputPin->PinType.PinCategory == InOutputPin->PinType.PinCategory ||
+		InInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
 		InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
-		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object && InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough) ||
-		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object && InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object && InInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 		
 	
 	return bOutArePinsCompatible;
@@ -527,7 +547,11 @@ void UCustomizableObjectNode::RemapPinsData(const TMap<UEdGraphPin*, UEdGraphPin
 		// Move pin data.
 		if (const TObjectPtr<UCustomizableObjectNodePinData>* PinDataOldPin = PinsDataId.Find(Pair.Key->PinId))
 		{
-			PinsDataId[Pair.Value->PinId]->Copy(**PinDataOldPin);
+			// Only if the target of the remapping still has pinata to be copied into
+			if (TObjectPtr<UCustomizableObjectNodePinData>* NewPinData = PinsDataId.Find(Pair.Value->PinId))
+			{
+				NewPinData->Get()->Copy(**PinDataOldPin);
+			}
 		}
 	}
 }
@@ -707,6 +731,36 @@ bool UCustomizableObjectNode::HasPinViewer() const
 EAddPinNodeButtonLocation UCustomizableObjectNode::GetAddPinButtonNodeSide() const
 {
 	return EAddPinNodeButtonLocation::NONE;
+}
+
+
+FText UCustomizableObjectNode::GetAddPinButtonText() const
+{
+	return LOCTEXT("CustomizableObjectNode_AddPinButton", "Add pin");
+}
+
+
+FText UCustomizableObjectNode::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("CustomizableObjectNode_AddPinButton_Tooltip", "Add new pin");
+}
+
+
+FText UCustomizableObjectNode::GetRemovePinButtonText() const
+{
+	return LOCTEXT("CustomizableObjectNode_RemovePin_Label", "Remove Pin");
+}
+
+
+FText UCustomizableObjectNode::GetRemovePinButtonTooltipText() const
+{
+	return LOCTEXT("CustomizableObjectNode_RemovePin_Tooltip", "Removes the selected pin.");
+}
+
+
+TArray<FCustomizableObjectNodePinGroup> UCustomizableObjectNode::GetPinGroups() const
+{
+	return {};
 }
 
 

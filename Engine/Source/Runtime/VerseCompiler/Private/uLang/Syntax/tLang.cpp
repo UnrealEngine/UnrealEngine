@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Text/Unicode.h"
 #include "uLang/Common/Text/StringUtils.h"
@@ -507,7 +508,15 @@ namespace Verse
 
         void visit(const Vst::Snippet& node)
         {
+            for (const Vst::TNodeRef<Vst::Node>& CommentNode : node.GetPrefixComments())
+            {
+                Vst::Node::VisitWith(CommentNode, *this);
+            }
             VisitExpressionList(node.GetChildren(), node.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline ? ", " : "");
+            for (const Vst::TNodeRef<Vst::Node>& CommentNode : node.GetPostfixComments())
+            {
+                Vst::Node::VisitWith(CommentNode, *this);
+            }
         }
 
         void visit(const Vst::PrefixOpLogicalNot& node)
@@ -1931,7 +1940,8 @@ namespace Verse
         void Node::ReplaceSelfWith(const TNodeRef<Node>& replacement)
         {
             ULANG_ASSERTF(_Parent, "Must have parent to be removed from.");
-            int32_t idx = _Parent->AccessChildren().Find(GetSharedSelf());
+            TNodeRef<Node> SelfRef = GetSharedSelf(); // grab strong self Ref so self removal from parent doesn't make 'this' invalid
+            int32_t idx = _Parent->AccessChildren().Find(SelfRef);
             // @nicka, @sree : seems like we could use an "IsOperator()" functionality here? or "CaresAboutTag()?"
             if (idx >= 1 && (
                 _Parent->GetElementType() == NodeType::BinaryOpCompare 
@@ -1953,6 +1963,8 @@ namespace Verse
             {
                 return false;
             }
+
+            TNodeRef<Node> SelfRef = GetSharedSelf(); // grab strong self Ref so self removal from parent doesn't make 'this' invalid
 
             if (idx == uLang::IndexNone)
             {
@@ -2595,6 +2607,7 @@ namespace Verse
             DestNode->_bAllowExperimental = _bAllowExperimental;
             DestNode->_bEnableSceneGraph = _bEnableSceneGraph;
             DestNode->_bEnableSceneGraphAnimation = _bEnableSceneGraphAnimation;
+            DestNode->_bEnableVNI = _bEnableVNI;
         }
 
         TNodeRef<Node> Project::CloneNode() const
@@ -2934,7 +2947,7 @@ namespace Verse
         static_assert(sizeof(CAtom) == 160);
         static_assert(sizeof(Snippet) == 176);
         static_assert(sizeof(Module) == 176);
-        static_assert(sizeof(Package) == 280);
+        static_assert(sizeof(Package) == 296);
         static_assert(sizeof(Project) == 176);
         static_assert(sizeof(Definition) == 144);
         static_assert(sizeof(Assignment) == 144);

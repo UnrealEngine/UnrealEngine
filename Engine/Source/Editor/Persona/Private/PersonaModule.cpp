@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 
 #include "PersonaModule.h"
@@ -1736,6 +1737,20 @@ void FPersonaModule::HandleNewAnimNotifyStateBlueprintCreated(UBlueprint* InBlue
 
 TSharedRef<SWidget> FPersonaModule::CreateBlendSpaceEditWidget(UBlendSpace* InBlendSpace, const FBlendSpaceEditorArgs& InArgs) const
 {
+	FOnBlendSpaceBlendSampleAdded OnBlendSpaceBlendSampleAdded = InArgs.OnBlendSpaceBlendSampleAdded;
+
+	// Forward the deprecated delegate through the new one; when both are bound both run and the new one's index is returned
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (InArgs.OnBlendSpaceSampleAdded.IsBound())
+	{
+		OnBlendSpaceBlendSampleAdded = FOnBlendSpaceBlendSampleAdded::CreateLambda([DeprecatedSampleAdded = InArgs.OnBlendSpaceSampleAdded, BlendSampleAdded = InArgs.OnBlendSpaceBlendSampleAdded](const FBlendSample& InSample, bool bRunAnalysis)
+		{
+			const int32 SampleIndex = DeprecatedSampleAdded.Execute(InSample.Animation, InSample.SampleValue, bRunAnalysis);
+			return BlendSampleAdded.IsBound() ? BlendSampleAdded.Execute(InSample, bRunAnalysis) : SampleIndex;
+		});
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	return SNew(SBlendSpaceEditor)
 		.BlendSpace(InBlendSpace)
 		.DisplayScrubBar(false)
@@ -1743,7 +1758,7 @@ TSharedRef<SWidget> FPersonaModule::CreateBlendSpaceEditWidget(UBlendSpace* InBl
 		.OnBlendSpaceNavigateDown(InArgs.OnBlendSpaceNavigateDown)
 		.OnBlendSpaceCanvasDoubleClicked(InArgs.OnBlendSpaceCanvasDoubleClicked)
 		.OnBlendSpaceSampleDoubleClicked(InArgs.OnBlendSpaceSampleDoubleClicked)
-		.OnBlendSpaceSampleAdded(InArgs.OnBlendSpaceSampleAdded)
+		.OnBlendSpaceBlendSampleAdded(OnBlendSpaceBlendSampleAdded)
 		.OnBlendSpaceSampleRemoved(InArgs.OnBlendSpaceSampleRemoved)
 		.OnBlendSpaceSampleReplaced(InArgs.OnBlendSpaceSampleReplaced)
 		.OnGetBlendSpaceSampleName(InArgs.OnGetBlendSpaceSampleName)

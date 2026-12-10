@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #pragma once
 
@@ -29,7 +30,7 @@ class UBehaviorTreeGraph : public UAIGraph
 		KeepRebuildCounter = 2,
 	};
 
-	/** increased with every graph rebuild, used to refresh data from subtrees */
+	/** version of the graph and of the asset built from it, bumped by rebuilds without KeepRebuildCounter and by non-procedural saves */
 	UPROPERTY()
 	int32 ModCounter;
 
@@ -43,6 +44,7 @@ class UBehaviorTreeGraph : public UAIGraph
 	UE_API virtual void OnLoaded() override;
 	UE_API virtual void Initialize() override;
 	UE_API void OnSave();
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 
 	UE_API virtual void UpdateVersion() override;
 	UE_API virtual void MarkVersion() override;

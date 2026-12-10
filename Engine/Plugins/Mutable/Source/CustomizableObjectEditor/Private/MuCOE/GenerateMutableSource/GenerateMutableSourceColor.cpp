@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceColor.h"
 
@@ -33,6 +34,9 @@
 #include "MuT/NodeColorParameter.h"
 #include "MuT/NodeColorSampleImage.h"
 #include "MuT/NodeColorSwitch.h"
+#include "MuT/NodeColorConditional.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
+#include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuT/NodeColorTable.h"
 #include "MuT/NodeColorVariation.h"
 #include "MuT/NodeColorToSRGB.h"
@@ -89,8 +93,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> GenerateMutableSource
 		ColorNode->DefaultValue = TypedNodeColorParam->DefaultValue;
 
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeColorParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-			TypedNodeColorParam->ParamUIMetadata,
-			EMutableParameterType::Color));
+			TypedNodeColorParam->ParamUIMetadata));
 	}
 
 	else if (const UCONodeSwitch* TypedNodeColorSwitch = CastSwitch(Node, UEdGraphSchema_CustomizableObject::PC_Color))
@@ -160,6 +163,47 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColor> GenerateMutableSource
 
 			return SwitchNode;
 		}(); // invoke lambda;
+	}
+
+	else if (const UCONodeConditional* ConditionalNode = CastConditional(Node, UEdGraphSchema_CustomizableObject::PC_Color))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColorConditional> ConditionalResult = new UE::Mutable::Private::NodeColorConditional();
+		Result = ConditionalResult;
+
+		// Condition branch
+		{
+			UEdGraphPin* ConditionalInputPin = ConditionalNode->ConditionPinReference.Get();
+			check(ConditionalInputPin);
+			if (const UEdGraphPin* ConditionPin = FollowInputPin(*ConditionalInputPin))
+			{
+				ConditionalResult->Condition = GenerateMutableSourceBool(ConditionPin, GenerationContext);
+			}
+			else
+			{
+				const FText Message = LOCTEXT("ColorConditional_MissingCondition", "Unable to generate Color conditional node. Required Conditional connection not found.");
+				GenerationContext.Log(Message, Node, EMessageSeverity::Error);
+			}
+		}
+
+		// True option
+		{
+			UEdGraphPin* TrueOptionPin = ConditionalNode->TrueOptionPinReference.Get();
+			check(TrueOptionPin);
+			if (const UEdGraphPin* TruePin = FollowInputPin(*TrueOptionPin))
+			{
+				ConditionalResult->True = GenerateMutableSourceColor(TruePin, GenerationContext);
+			}
+		}
+
+		// False option
+		{
+			UEdGraphPin* FalseOptionPin = ConditionalNode->FalseOptionPinReference.Get();
+			check(FalseOptionPin);
+			if (const UEdGraphPin* FalsePin = FollowInputPin(*FalseOptionPin))
+			{
+				ConditionalResult->False = GenerateMutableSourceColor(FalsePin, GenerationContext);
+			}
+		}
 	}
 
 	else if (const UCustomizableObjectNodeTextureSample* TypedNodeTexSample = Cast<UCustomizableObjectNodeTextureSample>(Node))

@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipMorph.h"
 
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/CustomizableObjectEditor.h"
-#include "MuCOE/CustomizableObjectGraph.h"
+#include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeComponentSkeletalMesh.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "Engine/SkeletalMesh.h"
 #include "MuCOE/CustomizableObjectEditorUtilities.h"
 
@@ -52,6 +54,7 @@ FVector UCustomizableObjectNodeModifierClipMorph::GetOriginWithOffset() const
 
 	return NewOrigin;
 }
+
 
 void UCustomizableObjectNodeModifierClipMorph::FindLocalAxes(FVector& XAxis, FVector& YAxis, FVector& ZAxis) const
 {
@@ -105,7 +108,7 @@ void UCustomizableObjectNodeModifierClipMorph::InvertNormals()
 void UCustomizableObjectNodeModifierClipMorph::UpdateOriginAndNormal()
 {
 	// Get all the bone names of the skeletal mesh
-	if (TStrongObjectPtr<USkeletalMesh> SkeletalMesh = GetReferenceSkeletalMesh())
+	if (const USkeletalMesh* SkeletalMesh = ReferenceSkeletalMesh)
 	{
 		for (int32 BoneIndex = 0; BoneIndex < SkeletalMesh->GetRefSkeleton().GetRawBoneNum(); ++BoneIndex)
 		{
@@ -156,25 +159,6 @@ void UCustomizableObjectNodeModifierClipMorph::UpdateOriginAndNormal()
 }
 
 
-TStrongObjectPtr<USkeletalMesh> UCustomizableObjectNodeModifierClipMorph::GetReferenceSkeletalMesh() const
-{
-	TStrongObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
-
-	if (ReferenceSkeletonComponent.IsNone())
-	{
-		return SkeletalMesh;
-	}
-	
-	if (UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(GetCustomizableObjectGraph()->GetOuter()))
-	{
-		const FName ReferenceComponentName = ReferenceSkeletonComponent;
-		SkeletalMesh = TStrongObjectPtr(CustomizableObject->GetComponentMeshReferenceSkeletalMesh(ReferenceComponentName));
-	}
-
-	return SkeletalMesh;
-}
-
-
 UEdGraphPin* UCustomizableObjectNodeModifierClipMorph::GetOutputPin() const
 {
 	return FindPin(TEXT("Modifier"));
@@ -195,15 +179,8 @@ void UCustomizableObjectNodeModifierClipMorph::PostEditChangeProperty(FPropertyC
 			return;
 		}
 
-		// Hide gizmo if the component is empty
-		if (ReferenceSkeletonComponent.IsNone())
-		{
-			Editor->HideGizmoClipMorph(false);
-			return;
-		}
-		
-		// Hide gizmo if the component name can not resolve to a skeletal mesh
-		if (const TStrongObjectPtr<USkeletalMesh> SkeletalMesh = GetReferenceSkeletalMesh(); !SkeletalMesh)
+		// Hide gizmo if there is no skeleton to place the clipping plane against
+		if (!ReferenceSkeletalMesh)
 		{
 			Editor->HideGizmoClipMorph(false);
 			return;
@@ -311,7 +288,24 @@ void UCustomizableObjectNodeModifierClipMorph::BackwardsCompatibleFixup(int32 Cu
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SnapToBoneComponentIndexToName)
 	{
-		ReferenceSkeletonComponent = FName(FString::FromInt(ReferenceSkeletonIndex_DEPRECATED));
+		ReferenceSkeletonComponent_DEPRECATED = FName(FString::FromInt(ReferenceSkeletonIndex_DEPRECATED));
+	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveSkeletonToSkeletalMeshDependencies)
+	{
+		if (!ReferenceSkeletonComponent_DEPRECATED.IsNone())
+		{
+			TSet<const UEdGraph*> VisitedGraphs;
+			if (const UCONodeComponentSkeletalMesh* ComponentNode = GraphTraversal::BackwardsCompatible::FindComponentSkeletalMesh(*GetGraph(), ReferenceSkeletonComponent_DEPRECATED, VisitedGraphs))
+			{
+				ReferenceSkeletalMesh = ComponentNode->ReferenceSkeletalMesh;
+				ReferenceSkeletonComponent_DEPRECATED = NAME_None;
+			}
+			else
+			{
+				UE_LOGF(LogMutable, Warning, "Backwards compatible code could not fixup the Reference Skeletal Mesh of node %ls in object %ls. No Skeletal Mesh Component node named %ls could be reached.", *GetName(), *GetOutermost()->GetName(), *ReferenceSkeletonComponent_DEPRECATED.ToString());
+			}
+		}
 	}
 }
 
