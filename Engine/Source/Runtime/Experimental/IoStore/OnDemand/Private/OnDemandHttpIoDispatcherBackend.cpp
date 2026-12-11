@@ -442,7 +442,14 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 		if (!HttpResponse.IsCached())
 		{
 			FIoStatus Status = FHttpIoDispatcher::CacheResponse(HttpResponse);
-			UE_CLOGF(!Status.IsOk(), LogHttpIoDispatcher, Error, "Put HTTP cache failed, reason '%ls'", *Status.ToString());
+			if (Status.GetErrorCode() == EIoErrorCode::InvalidParameter)
+			{
+				UE_LOGF(LogHttpIoDispatcher, Warning, "Put HTTP cache rejected, reason '%ls'", *Status.ToString());
+			}
+			else
+			{
+				UE_CLOGF(!Status.IsOk(), LogHttpIoDispatcher, Error, "Put HTTP cache failed, reason '%ls'", *Status.ToString());
+			}
 		}
 	}
 	else if (!bCancelled)

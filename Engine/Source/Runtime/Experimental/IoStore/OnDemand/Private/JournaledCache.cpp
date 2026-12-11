@@ -125,6 +125,15 @@ static constexpr FStringView GetCacheJrnSuffix() { return FStringView(TEXT(".jrn
 // {{{1 mem-cache ..............................................................
 
 ////////////////////////////////////////////////////////////////////////////////
+enum class EPutResult : uint8
+{
+	Ok = 0,
+	Empty,
+	/** The item is larger than the memory quota, so it can never be cached */
+	Oversized,
+};
+
+////////////////////////////////////////////////////////////////////////////////
 class FMemCache
 {
 public:
@@ -146,7 +155,7 @@ public:
 	uint64			GetDroppedBytes() const	{ return DroppedBytes; }
 #endif
 	const FIoBuffer*Get(uint64 Key) const;
-	bool			Put(uint64 Key, FIoBuffer&& Data);
+	EPutResult		Put(uint64 Key, FIoBuffer&& Data);
 	bool			Evict(uint64 Key, bool bAlways);
 	void			Drop();
 	int32			Peel(int32 PeelThreshold, PeelItems& Out);
@@ -191,22 +200,28 @@ const FIoBuffer* FMemCache::Get(uint64 Key) const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FMemCache::Put(uint64 Key, FIoBuffer&& Data)
+EPutResult FMemCache::Put(uint64 Key, FIoBuffer&& Data)
 {
 	if (Get(Key) != nullptr)
 	{
 		uint32 DataSize = uint32(Data.GetSize());
 		FOnDemandIoBackendStats::Get()->OnCachePutExisting(DataSize);
-		return true;
+		return EPutResult::Ok;
 	}
 
 	uint32 Size = uint32(Data.GetSize());
-	if (Size == 0 || MaxSize < Size)
+	if (Data.GetSize() == 0)
+	{
+		return EPutResult::Empty;
+	}
+
+	if (MaxSize < Data.GetSize())
 	{
 #if UE_IAS_CACHE_LAYOUT_DEBUG
-		DroppedBytes += Size;
+		DroppedBytes += Data.GetSize();
 #endif
-		return false;
+		FOnDemandIoBackendStats::Get()->OnCachePutOversized();
+		return EPutResult::Oversized;
 	}
 
 	if (UsedSize + Size > MaxSize)
@@ -223,7 +238,7 @@ bool FMemCache::Put(uint64 Key, FIoBuffer&& Data)
 
 	FOnDemandIoBackendStats::Get()->OnCachePut();
 	FOnDemandIoBackendStats::Get()->OnCachePendingBytes(UsedSize);
-	return true;
+	return EPutResult::Ok;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1535,7 +1550,8 @@ public:
 	uint32			GetPendingJournalSize() const;
 	bool			Has(uint64 Key) const;
 	FGetToken		Get(uint64 Key, FIoBuffer& OutData) const;
-	bool			Put(uint64 Key, FIoBuffer& Data);
+	uint32			GetMemoryQuota() const;
+	EPutResult		Put(uint64 Key, FIoBuffer& Data);
 	bool			Evict(uint64 Key);
 	EIoErrorCode	Materialize(FGetToken Token, FIoBuffer& OutData, uint32 Offset=0) const;
 	uint32			Flush();
@@ -1684,17 +1700,24 @@ FCache::FGetToken FCache::Get(uint64 Key, FIoBuffer& OutData) const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FCache::Put(uint64 Key, FIoBuffer& Data)
+uint32 FCache::GetMemoryQuota() const
+{
+	FReadScopeLock _(MemLock);
+	return MemCache.GetMax();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+EPutResult FCache::Put(uint64 Key, FIoBuffer& Data)
 {
 	FIoBuffer Cloned = Data;
 	FWriteScopeLock _(MemLock);
-	bool Ok = MemCache.Put(Key, MoveTemp(Cloned));
-	if (Ok)
+	EPutResult Result = MemCache.Put(Key, MoveTemp(Cloned));
+	if (Result == EPutResult::Ok)
 	{
 		uint32 NewDemand = MemCache.GetDemand();
 		Demand.store(NewDemand, std::memory_order_relaxed);
 	}
-	return Ok;
+	return Result;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2654,9 +2677,24 @@ void FJournaledCache::OnRead(const FReadResult* Results, int32 Num)
 ////////////////////////////////////////////////////////////////////////////////
 FIoStatus FJournaledCache::Put(const FIoHash& Key, FIoBuffer& Data)
 {
+	using namespace JournaledCache;
+
 	uint64 InnerKey = ReduceKey(Key);
-	bool Ok = Cache->Put(InnerKey, Data);
-	return Ok ? FIoStatus::Ok : FIoStatus(EIoErrorCode::Unknown);
+	switch (Cache->Put(InnerKey, Data))
+	{
+	case EPutResult::Ok:
+		return FIoStatus::Ok;
+
+	case EPutResult::Oversized:
+		{
+			TStringBuilder<128> Message;
+			Message.Appendf(TEXT("Item of %llu bytes exceeds the memory quota of %u bytes"), Data.GetSize(), Cache->GetMemoryQuota());
+			return FIoStatus(EIoErrorCode::InvalidParameter, Message.ToView());
+		}
+
+	default:
+		return FIoStatus(EIoErrorCode::Unknown);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2843,7 +2881,9 @@ static void MemCacheTests(FSupport& Support)
 		MemCache.Put(0x493, Support.DummyData(0));
 		check(MemCache.GetCount() == 0);
 
-		MemCache.Put(0x493, Support.DummyData(513));
+		EPutResult ExpectedResult = (Size < 513) ? EPutResult::Oversized : EPutResult::Ok;
+		EPutResult Result = MemCache.Put(0x493, Support.DummyData(513));
+		check(Result == ExpectedResult);
 		MemCache.Put(0xa9e, Support.DummyData(511));
 		check(MemCache.GetUsed() == Expected);
 

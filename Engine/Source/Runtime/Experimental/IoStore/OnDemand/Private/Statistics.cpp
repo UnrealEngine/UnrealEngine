@@ -541,6 +541,7 @@ FCounterAtomicInt		GCacheGetCount(TEXT("Iax/StreamingCache/GetCount"), TraceCoun
 FCounterAtomicInt		GCachePutCount(TEXT("Iax/StreamingCache/PutCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCachePutExistingCount(TEXT("Iax/StreamingCache/PutExistingCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCachePutRejectCount(TEXT("Iax/StreamingCache/PutRejectCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GCachePutOversizedCount(TEXT("Iax/StreamingCache/PutOversizedCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheCachedBytes(TEXT("Iax/StreamingCache/CachedBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheCachedEntries(TEXT("Iax/StreamingCache/CachedEntries"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheWriteCount(TEXT("Iax/StreamingCache/WriteCount"), TraceCounterDisplayHint_None);
@@ -2031,6 +2032,7 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 			, UE_TRACK_DELTA("IasCacheReadMemoryBytes", GCacheReadMemory.Get())
 			, UE_TRACK_DELTA("IasCacheReadDiskBytes", GCacheReadDisk.Get())
 			, UE_TRACK_DELTA("IasCacheRejectBytes", GCacheRejectBytes.Get())
+			, UE_TRACK_DELTA("IasCachePutOversizedCount", GCachePutOversizedCount.Get())
 		);
 #undef UE_TRACK_DELTA
 	}
@@ -2130,6 +2132,7 @@ private:
 				, TEXT("IasCacheReadMemoryBytes"), Cache.ReadMemoryBytes.GetValue()
 				, TEXT("IasCacheReadDiskBytes"), Cache.ReadDiskBytes.GetValue()
 				, TEXT("IasCacheRejectBytes"), Cache.RejectBytes.GetValue()
+				, TEXT("IasCachePutOversizedCount"), Cache.PutOversizedCount.GetValue()
 			);
 		}
 	}
@@ -2207,6 +2210,7 @@ private:
 		TTrackedValue<FCounterAtomicInt, GCacheReadMemory>			ReadMemoryBytes;
 		TTrackedValue<FCounterAtomicInt, GCacheReadDisk>			ReadDiskBytes;
 		TTrackedValue<FCounterAtomicInt, GCacheRejectBytes>			RejectBytes;
+		TTrackedValue<FCounterAtomicInt, GCachePutOversizedCount>	PutOversizedCount;
 	} Cache;
 
 	const FBackendStatus& BackendStatus;
@@ -2273,6 +2277,11 @@ void FOnDemandIoBackendStats::OnCachePutReject(uint64 DataSize)
 {
 	GCachePutRejectCount.Increment();
 	GCacheRejectBytes.Add(DataSize);
+}
+
+void FOnDemandIoBackendStats::OnCachePutOversized()
+{
+	GCachePutOversizedCount.Increment();
 }
 
 void FOnDemandIoBackendStats::OnCachePendingBytes(uint64 TotalSize)
