@@ -10,14 +10,68 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "TestHarness.h"
 
+#include <string>
+
 namespace UE::MaterialBuild::Tests
 {
+
+// A failure in the pinned cases below means the shader map key changed, and every shader map cached under the old key
+// is compiled again. If the change is intended, such as a version bump, update the expected value in the same change.
+// If it is not, the change invalidates everyone's shader DDC and must be fixed instead.
 
 TEST_CASE("MaterialBuild::MaterialShaderMapKey::IRTranslationVersionIsStable", "[MaterialBuild][MaterialShaderMapKey]")
 {
 	// Part of the key of every shader map MIR translates: a change here invalidates them.
-	CHECK(GMaterialIRTranslationDDCVersion == FGuid(0x5ED819E7, 0xC42A4D7A, 0x9BF1D96A, 0x418ACF0E));
+	CHECK(GMaterialIRTranslationDDCVersion == FGuid(0x2462409E, 0x589240AD, 0x839CD7BC, 0xF1FEDE0D));
 }
+
+#if PLATFORM_WINDOWS
+static std::string AsStdString(const FUtf8String& Key)
+{
+	return std::string(reinterpret_cast<const char*>(*Key), Key.Len());
+}
+
+TEST_CASE("MaterialBuild::MaterialShaderMapKey::KeyStringIsStable", "[MaterialBuild][MaterialShaderMapKey]")
+{
+	// The whole key for fixed inputs, so a change to any part of it or to its format fails, not only a version bump.
+	// It also holds what the test process loads: the engine config and console variables, the D3D shader format version
+	// and the hash of the material template and its includes. A failure after editing those shaders is expected; a failure
+	// with no change at all points at a local config or console variable override. The strings are Win64 captures.
+	FMaterialShaderMapId ShaderMapId;
+	ShaderMapId.LayoutParams.InitializeForCurrent();
+	const FConservativeShaderParameters ShaderParameters;
+
+	ShaderMapId.bUsingNewHLSLGenerator = false;
+	const FUtf8String LegacyKey = GetMaterialShaderMapKeyString(ShaderMapId, ShaderParameters, SP_PCD3D_SM6, false);
+	CHECK(AsStdString(LegacyKey) ==
+		"MATSM_C99A781E39594CC7B1BF53994336A0A8_PCD3D_SM6_2976037860__r.Material.Translator.DefaultProfile_2_"
+		"SMRC2_BC5N_NoCCBN_NoAVBOIT_NoIris_DEV_CSP_SL_LWC2_VOP_0_PreExp_NoDBuf_CEPNone_DXC1_LTRRT_STRDSTRIP_"
+		"sdct_VT-0-1-1-0_MIN_SHRC_DF_MS_T0_MS_T1_BNDLSRT_SSBL-RT_Aniso-1_ComprOodle_Compr2_Lev4_"
+		"ExclNonPipSh-1_LWC-2097152_19545175_Caps10_SKPassThrough0_"
+		"Nanite-Spline0Skinned0Assemblies0Voxels0Curves0Translucency000000000000000000000000000000000_High_"
+		"SM5_FL_0000000d_MFA_00000008_V_B6A0A753ED62499D8F30931E61FCAB050_0__"
+		"D1B3DAAC8C47E7F833C879D66E39CBEB60F866C4__0000003_EMH_"
+		"af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262_"
+		"832BCA007A2C4164BA2FB30C8CD0F64684ACE108_001_101_5;\n_MatTransl_"
+		"DC604C43A7843B3F4C42A819133CC234E38C4E26_D81534A484E84D35B407FB08064B7471_");
+
+	// The MIR key adds the MIR translation version and the settings MIR translation depends on.
+	ShaderMapId.bUsingNewHLSLGenerator = true;
+	const FUtf8String MIRKey = GetMaterialShaderMapKeyString(ShaderMapId, ShaderParameters, SP_PCD3D_SM6, false);
+	CHECK(AsStdString(MIRKey) ==
+		"MATSM_C99A781E39594CC7B1BF53994336A0A8_PCD3D_SM6_2976037860__r.Material.Translator.DefaultProfile_2_"
+		"SMRC2_BC5N_NoCCBN_NoAVBOIT_NoIris_DEV_CSP_SL_LWC2_VOP_0_PreExp_NoDBuf_CEPNone_DXC1_LTRRT_STRDSTRIP_"
+		"sdct_VT-0-1-1-0_MIN_SHRC_DF_MS_T0_MS_T1_BNDLSRT_SSBL-RT_Aniso-1_ComprOodle_Compr2_Lev4_"
+		"ExclNonPipSh-1_LWC-2097152_19545175_Caps10_SKPassThrough0_"
+		"Nanite-Spline0Skinned0Assemblies0Voxels0Curves0Translucency000000000000000000000000000000000_High_"
+		"SM5_FL_0000000d_MFA_00000008_V_B6A0A753ED62499D8F30931E61FCAB050_0__"
+		"D1B3DAAC8C47E7F833C879D66E39CBEB60F866C4__0000103_EMH_"
+		"af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262_"
+		"832BCA007A2C4164BA2FB30C8CD0F64684ACE108_001_101_5;\n_MatTransl_"
+		"DC604C43A7843B3F4C42A819133CC234E38C4E26_D81534A484E84D35B407FB08064B7471__MIRVer_"
+		"2462409E589240AD839CD7BCF1FEDE0D__MaxLoopIterations_256__ClampNearZeroDivisors_1_");
+}
+#endif // PLATFORM_WINDOWS
 
 TEST_CASE("MaterialBuild::MaterialShaderMapKey::RecordedKeyRoundTrips", "[MaterialBuild][MaterialShaderMapKey]")
 {
