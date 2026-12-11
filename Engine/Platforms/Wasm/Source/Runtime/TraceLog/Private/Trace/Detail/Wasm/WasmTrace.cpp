@@ -30,6 +30,7 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
+#include "WasmPlatformTime.h"
 
 namespace UE::Trace::Private::Wasm
 {
@@ -65,6 +66,15 @@ namespace UE::Trace::Private::Wasm
 	static bool RunOnMainThread(void (*Function)(void*), void* Arg)
 	{
 		return emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), Function, Arg) != 0;
+	}
+
+	/** Gets the cycle count with the same offset the engine uses */
+	static uint64 GetCyclesWithOffset() 
+	{
+		// We use the header only Cycles64 directly here in order to share the 
+		// common timestamp offset. We assume the call to be inlined and not require 
+		// linking.
+		return FWasmPlatformTime::Cycles64();
 	}
 }
 
@@ -223,8 +233,7 @@ uint64 TimeGetFrequency()
 ////////////////////////////////////////////////////////////////////////////////
 TRACELOG_API uint64 TimeGetTimestamp()
 {
-	// Must stay in sync with FPlatformTime::Cycles64() (WasmPlatformTime.h) or the timeline breaks
-	return static_cast<uint64>(emscripten_get_now() * 1000.0);
+	return Wasm::GetCyclesWithOffset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
