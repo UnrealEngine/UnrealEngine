@@ -450,7 +450,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool IsParameterRelevant(const FString& ParamName) const;
 
-	/** Return true if the parameter has changed but the Instance has not yet been updated. */
+	/** Return true if the parameter has changed but the Instance has not yet been updated.
+	 * An External Type parameter whose value references an object inside the Instance (e.g. Asset User Data outered to it)
+	 * stays dirty after every update; an update with no other change is still skipped. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool IsParameterDirty(const FString& ParamName, int32 RangeIndex = -1) const;
 	

@@ -28,6 +28,9 @@
 #include "MuR/Mesh.h"
 #include "MuR/SkeletalMeshConversionUtils.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
+#include "StructUtils/InstancedStruct.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "ContentStreaming.h"
 #include "SkinnedAssetCompiler.h"
@@ -234,6 +237,41 @@ bool CanUpdate(UCustomizableObjectInstance* Instance)
 }
 
 
+/** Replaces the objects inside the instance that top-level object properties of External Type values reference with transient
+ * duplicates. The update parameters root the captured descriptor for as long as the generated resources live, and those live
+ * as long as the instance, so an object outered to the instance (e.g. Asset User Data) would keep it from being collected. */
+void DuplicateExternalTypeObjectsInsideInstance(FCustomizableObjectInstanceDescriptor& Descriptor, const UObject* Instance)
+{
+	// One duplicate per object: meshes deduplicate Asset User Data by pointer, and same-class copies that fail to merge are dropped.
+	TMap<const UObject*, UObject*> Duplicates;
+
+	for (TPair<FString, FMutableExternalTypeParameterValues>& Parameter : Descriptor.ExternalTypeParameterValues)
+	{
+		FInstancedStruct& Value = Parameter.Value.Value;
+		if (!Value.IsValid())
+		{
+			continue;
+		}
+
+		for (TFieldIterator<FObjectProperty> It(Value.GetScriptStruct()); It; ++It)
+		{
+			const UObject* Object = It->GetObjectPropertyValue_InContainer(Value.GetMutableMemory());
+			if (Object && Object->IsIn(Instance))
+			{
+				UObject*& Duplicate = Duplicates.FindOrAdd(Object);
+				if (!Duplicate)
+				{
+					// Not Standalone: in the editor a Standalone duplicate per update would never be collected.
+					Duplicate = StaticDuplicateObject(Object, GetTransientPackage(), NAME_None, RF_AllFlags & ~RF_Standalone);
+				}
+
+				It->SetObjectPropertyValue_InContainer(Value.GetMutableMemory(), Duplicate);
+			}
+		}
+	}
+}
+
+
 void FUpdateContextPrivate::Init(bool bUseCommitedDescriptor)
 {
 	check(IsInGameThread());
@@ -257,6 +295,9 @@ void FUpdateContextPrivate::Init(bool bUseCommitedDescriptor)
 		CapturedDescriptor = TStrongObjectPtr<UDescriptorWrapper>(NewObject<UDescriptorWrapper>());
 		CapturedDescriptor->Descriptor = InstancePrivate->GetDescriptor();
 		CapturedDescriptorHash = FDescriptorHash(CapturedDescriptor->Descriptor);
+
+		// Duplicate after hashing so the hash still matches the instance descriptor.
+		DuplicateExternalTypeObjectsInsideInstance(CapturedDescriptor->Descriptor, StrongInstance);
 	}
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
