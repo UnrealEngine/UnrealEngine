@@ -1095,13 +1095,7 @@ void FUBTValidator::FilterProgramFiles(const TArray<FString>& InFiles, TArray<FS
 
 	for(const FString& File : InFiles)
 	{
-		// if the file is not under the source directory
-		if(!File.Contains(SourceDirectory))
-		{
-			OutNotProgramFiles.Add(File);
-			continue;
-		}
-
+		// Overrides apply to any folder and every matching entry adds its target, so a folder can name several targets
 		bool bOverrideFound = false;
 		for(const FUBTProgramTargetOverride& Override : TypedDefinition->ProgramTargetOverrides)
 		{
@@ -1109,14 +1103,20 @@ void FUBTValidator::FilterProgramFiles(const TArray<FString>& InFiles, TArray<FS
 			FPaths::NormalizeDirectoryName(OverrideDirectory);
 			if(File.StartsWith(OverrideDirectory + TEXT("/"), ESearchCase::IgnoreCase))
 			{
-				OutProgramFiles.FindOrAdd(Override.Target).Add(File);
+				OutProgramFiles.FindOrAdd(Override.Target).AddUnique(File);
 				bOverrideFound = true;
-				break;
 			}
 		}
 
 		if(bOverrideFound)
 		{
+			continue;
+		}
+
+		// if the file is not under the source directory
+		if(!File.Contains(SourceDirectory))
+		{
+			OutNotProgramFiles.Add(File);
 			continue;
 		}
 

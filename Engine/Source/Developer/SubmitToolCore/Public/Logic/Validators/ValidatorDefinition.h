@@ -492,11 +492,11 @@ struct FUBTProgramTargetOverride
 {
 	GENERATED_BODY()
 
-	/// Program source folder, supports $(root)
+	/// Source folder, supports $(root). It can be anywhere, not only under Source/Programs
 	UPROPERTY()
 	FString Directory;
 
-	/// Program target that compiles the files in Directory
+	/// Program target that compiles the files in Directory. Entries sharing a Directory each add their target
 	UPROPERTY()
 	FString Target;
 };
@@ -539,7 +539,8 @@ struct FUBTValidatorDefinition : public FValidatorRunExecutableDefinition
 	FString PlatformTargetType = TEXT("Client");
 
 	///
-	/// Program modules with no .Target.cs above them, e.g. a restricted module compiled into another program
+	/// Folders whose files are built by named program targets: program modules with no .Target.cs above them, e.g. a
+	/// restricted module compiled into another program, or a project's Program targets
 	///
 	UPROPERTY()
 	TArray<FUBTProgramTargetOverride> ProgramTargetOverrides;

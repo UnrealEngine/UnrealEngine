@@ -528,6 +528,38 @@ GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidato
 	CHECK_EQUALS(TEXT("No unassigned files"), Unassigned.Num(), 0);
 }
 
+GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::BuildTargetLines::ProgramTargetOverrideOutsideSourcePrograms", "[SubmitTool][Logic][Validators][FUBTValidator]")
+{
+	FUBTValidatorTestHelper Helper(TEXT("(ProgramTargetOverrides=((Directory=\"/d/root/Project/Source\",Target=\"Tool\")))"));
+
+	TArray<FUBTTargetLine> Lines;
+	TArray<FString> Unassigned;
+	Helper.TestBuildTargetLines({ TEXT("/d/root/Project/Source/Private/alpha.cpp") }, { TEXT("Editor") }, Lines, Unassigned);
+
+	CHECK_EQUALS(TEXT("One program line"), Lines.Num(), 1);
+	CHECK_EQUALS(TEXT("Override target name"), Lines.Num() == 1 ? Lines[0].Target : FString(), FString(TEXT("Tool")));
+	CHECK_EQUALS(TEXT("No unassigned files"), Unassigned.Num(), 0);
+}
+
+GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::BuildTargetLines::ProgramTargetOverridesShareDirectory", "[SubmitTool][Logic][Validators][FUBTValidator]")
+{
+	FUBTValidatorTestHelper Helper(TEXT("(ProgramTargetOverrides=((Directory=\"/d/root/Project/Source\",Target=\"ToolA\"),(Directory=\"/d/root/Project/Source\",Target=\"ToolB\")))"));
+
+	TArray<FUBTTargetLine> Lines;
+	TArray<FString> Unassigned;
+	Helper.TestBuildTargetLines({ TEXT("/d/root/Project/Source/Private/alpha.cpp") }, { TEXT("Editor") }, Lines, Unassigned);
+
+	CHECK_EQUALS(TEXT("One line per target"), Lines.Num(), 2);
+	TSet<FString> Targets;
+	for(const FUBTTargetLine& Line : Lines)
+	{
+		Targets.Add(Line.Target);
+		CHECK_EQUALS(TEXT("Each line builds the file"), Line.Files.Num(), 1);
+	}
+	CHECK_MESSAGE(TEXT("Both targets named"), Targets.Contains(TEXT("ToolA")) && Targets.Contains(TEXT("ToolB")));
+	CHECK_EQUALS(TEXT("No unassigned files"), Unassigned.Num(), 0);
+}
+
 GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::BuildTargetLines::TargetTypesExpandProjectAndEngine", "[SubmitTool][Logic][Validators][FUBTValidator]")
 {
 	FUBTValidatorTestHelper Helper;
