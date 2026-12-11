@@ -47,7 +47,7 @@ If another process already listens on one of the ports, that scenario is publish
 The root, the public key pins and the ports are published at http://<ip>:8000/webtests/ssltests/info, and the root alone at http://<ip>:8000/webtests/ssltests/ca.pem.
 
 ## Client side
-Before the first test, WebTests fetches the info and writes WebTests/Ssl/TestRoot.pem and WebTests/Ssl/Bundle.pem under the user settings dir (FPlatformProcess::UserSettingsDir()), then sets [SSL] DebuggingCertificatePath and (non-shipping) [SSL] OverrideCertificateBundlePath to them. Nothing has to be installed on the device for libcurl based Http and for wss.
+Before the first test, WebTests fetches the info and writes WebTests/Ssl/TestRoot.pem and WebTests/Ssl/Bundle.pem under the user settings dir (FPlatformProcess::UserSettingsDir()), or under the project saved dir and then the user temp dir where that is not writable, then sets [SSL] DebuggingCertificatePath and (non-shipping) [SSL] OverrideCertificateBundlePath to them. Nothing has to be installed on the device for libcurl based Http and for wss.
 	-ssl_test_info_file=<path>   Read the info JSON from a file deployed with the build instead of fetching it
 
 Run only the SSL cases:

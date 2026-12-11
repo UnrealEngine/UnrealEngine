@@ -20,7 +20,8 @@
  *    or reads it from -ssl_test_info_file=<path> when given; the connect is retried for up to 10s,
  *    as the network of some platforms is not up yet at startup;
  *  - writes <UserSettingsDir>/WebTests/Ssl/TestRoot.pem (the root only) and .../Bundle.pem
- *    (the bundle the SSL module would otherwise load, plus the root);
+ *    (the bundle the SSL module would otherwise load, plus the root), falling back to the
+ *    project saved dir and then the user temp dir where the user settings dir is not writable;
  *  - points [SSL] DebuggingCertificatePath at TestRoot.pem and, in non-shipping builds,
  *    [SSL] OverrideCertificateBundlePath at Bundle.pem.
  *

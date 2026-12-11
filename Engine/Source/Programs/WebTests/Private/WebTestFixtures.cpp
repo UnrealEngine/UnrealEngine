@@ -3,6 +3,53 @@
 
 #include "WebTestFixtures.h"
 
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+
+const FString& UE::WebTests::GetWritableTestDir()
+{
+	static const FString WritableTestDir = []() -> FString
+	{
+		// The user settings dir is not writable everywhere: on some device sandboxes it maps to a storage area which
+		// the test app has not been given, while the saved dir or the temp dir is
+		const FString CandidateDirectories[] =
+		{
+			FString(FPlatformProcess::UserSettingsDir()),
+			FPaths::ProjectSavedDir(),
+			FString(FPlatformProcess::UserTempDir()),
+		};
+
+		for (const FString& Directory : CandidateDirectories)
+		{
+			IFileManager::Get().MakeDirectory(*Directory, true);
+			// A new, unique file, so the probe neither replaces an existing file nor passes where only that file is writable
+			const FString ProbePath = Directory / FString::Printf(TEXT("WebTestsWriteProbe-%s.tmp"), *FGuid::NewGuid().ToString());
+			if (FFileHelper::SaveStringToFile(TEXT("probe"), *ProbePath))
+			{
+				IFileManager::Get().Delete(*ProbePath);
+				UE_LOGF(LogHttp, Display, "WebTests writes test files to %ls", *Directory);
+				return Directory;
+			}
+
+			UE_LOGF(LogHttp, Display, "WebTests cannot write to %ls, trying the next directory", *Directory);
+		}
+
+		UE_LOGF(LogHttp, Warning, "WebTests found no writable directory, tests which write files will fail");
+		return FString();
+	}();
+
+	return WritableTestDir;
+}
+
+FString UE::WebTests::GetWritableTestFilePath(const TCHAR* FileName)
+{
+	// An empty dir would turn the path into a bare file name, resolved against whatever the working dir is
+	REQUIRE(!GetWritableTestDir().IsEmpty());
+	return GetWritableTestDir() / FileName;
+}
+
 uint64 FHttpModuleTestFixture::GetDownloadBytesPerSecond()
 {
 	static uint64 BytesPerSecond = 0;

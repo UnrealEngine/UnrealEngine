@@ -230,6 +230,20 @@ struct FWebTestSettings
 	bool    bSslHttpTestRootInOsStore;
 };
 
+namespace UE::WebTests
+{
+
+/**
+ * @return a directory the tests can write their files to: the user settings dir, or where that is not writable the
+ * project saved dir, then the user temp dir. Probed on the first call; empty when none of them could be written to.
+ */
+const FString& GetWritableTestDir();
+
+/** @return the path of FileName in GetWritableTestDir(); fails the running test when no directory is writable */
+FString GetWritableTestFilePath(const TCHAR* FileName);
+
+} // UE::WebTests
+
 /**
  * Helper that provides engine-tick simulation for integration tests that drive async operations
  * (Http requests, WebSocket connections, etc.) from the game thread.

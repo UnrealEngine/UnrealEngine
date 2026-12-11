@@ -727,7 +727,7 @@ TEST_CASE_METHOD(TExpectLogs<FEarlyCompleteHttpFixture>, "Can delete failed requ
 	}
 	SECTION("For setup failure")
 	{
-		FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadNonExist.dat");
+		FString Filename = UE::WebTests::GetWritableTestFilePath(TEXT("TestStreamUploadNonExist.dat"));
 		HttpRequest->SetURL(UrlStreamUpload());
 		HttpRequest->SetVerb(TEXT("PUT"));
 		HttpRequest->SetHeader(TEXT("Content-Disposition"), TEXT("attachment;filename=TestStreamUploadNonExist.dat"));
@@ -992,9 +992,9 @@ TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Streaming http dow
 	}
 	SECTION("Success with file stream to receive response body")
 	{
-		FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamDownload.dat");
+		FString Filename = UE::WebTests::GetWritableTestFilePath(TEXT("TestStreamDownload.dat"));
 		FArchive* RawFile = IFileManager::Get().CreateFileWriter(*Filename);
-		CHECK(RawFile != nullptr);
+		REQUIRE(RawFile != nullptr);
 		TSharedRef<FArchive> FileToWrite = MakeShareable(RawFile);
 		CHECK(HttpRequest->SetResponseBodyReceiveStream(FileToWrite));
 
@@ -1009,7 +1009,9 @@ TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Streaming http dow
 			FileToWrite->FlushCache();
 			FileToWrite->Close();
 
-			TSharedRef<FArchive> FileToRead = MakeShareable(IFileManager::Get().CreateFileReader(*Filename));
+			FArchive* RawFileToRead = IFileManager::Get().CreateFileReader(*Filename);
+			REQUIRE(RawFileToRead != nullptr);
+			TSharedRef<FArchive> FileToRead = MakeShareable(RawFileToRead);
 			CHECK(FileToRead->TotalSize() == Chunks * ChunkSize);
 			FileToRead->Close();
 
@@ -1666,7 +1668,7 @@ namespace TestHttp
 void WriteTestFile(const FString& TestFileName, uint64 TestFileSize)
 {
 	FArchive* RawFile = IFileManager::Get().CreateFileWriter(*TestFileName);
-	CHECK(RawFile != nullptr);
+	REQUIRE(RawFile != nullptr);
 	TSharedRef<FArchive> FileToWrite = MakeShareable(RawFile);
 	char* FileData = (char*)FMemory::Malloc(TestFileSize);
 	FMemory::Memset(FileData, 'd', TestFileSize);
@@ -1674,6 +1676,7 @@ void WriteTestFile(const FString& TestFileName, uint64 TestFileSize)
 	FileToWrite->FlushCache();
 	FileToWrite->Close();
 	FMemory::Free(FileData);
+	CHECK(!FileToWrite->IsError());
 }
 
 }
@@ -1928,7 +1931,7 @@ TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Http request total
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from file by PUT can work well", HTTP_TAG)
 {
-	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUpload.dat");
+	FString Filename = UE::WebTests::GetWritableTestFilePath(TEXT("TestStreamUpload.dat"));
 	UE::TestHttp::WriteTestFile(Filename, 5*1024*1024/*5MB*/);
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
@@ -1948,7 +1951,7 @@ TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Streaming http upl
 {
 	ExpectFailedRequests(Exactly(1));
 	ExpectUploadFileFailureDetails();
-	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadNonExist.dat");
+	FString Filename = UE::WebTests::GetWritableTestFilePath(TEXT("TestStreamUploadNonExist.dat"));
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	HttpRequest->SetURL(UrlStreamUpload());
@@ -1971,7 +1974,7 @@ TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Streaming uploadin
 	}
 	ExpectRetries(Exactly(1));
 
-	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadRetry.dat");
+	FString Filename = UE::WebTests::GetWritableTestFilePath(TEXT("TestStreamUploadRetry.dat"));
 	UE::TestHttp::WriteTestFile(Filename, 1*1024*1024/*1MB*/);
 
 	TSharedRef<IHttpRequest> HttpRequest = HttpRetryManager->CreateRequest(
@@ -3695,7 +3698,7 @@ TEST_CASE_METHOD(TExpectLogs<FWaitUntilCompleteHttpFixture>, "Scheme besides htt
 		UE::TestHttp::SetupURLRequestFilter(HttpModule);
 	}
 
-	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestProtocolAllowed.dat");
+	FString Filename = UE::WebTests::GetWritableTestFilePath(TEXT("TestProtocolAllowed.dat"));
 	UE::TestHttp::WriteTestFile(Filename, 10/*Bytes*/);
 
 	TSharedRef<IHttpRequest> HttpRequest = HttpModule->CreateRequest();
@@ -4444,7 +4447,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request with Content-Encod
 	REQUIRE(FCompression::CompressMemory(NAME_Gzip, PreCompressedContent.GetData(), CompressedSize, OriginalContent.GetData(), (int64)OriginalContent.Num()));
 	PreCompressedContent.SetNum((int32)CompressedSize);
 
-	FString Filename = FString(FPlatformProcess::UserSettingsDir()) / TEXT("TestStreamUploadPreCompressed.gz");
+	FString Filename = UE::WebTests::GetWritableTestFilePath(TEXT("TestStreamUploadPreCompressed.gz"));
 	REQUIRE(FFileHelper::SaveArrayToFile(PreCompressedContent, *Filename));
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();

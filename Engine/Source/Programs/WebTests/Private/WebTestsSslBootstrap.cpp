@@ -395,8 +395,14 @@ static bool LoadDefaultCertificateBundle(FString& OutBundle, FString& OutPath)
 
 static void InstallTestRoot(FSslTestEnv& Env)
 {
-	// The user settings dir is writable on every platform the tests run on, including device sandboxes
-	const FString Directory = FString(FPlatformProcess::UserSettingsDir()) / TEXT("WebTests/Ssl");
+	if (GetWritableTestDir().IsEmpty())
+	{
+		Env.TrustSetupError = TEXT("no writable directory for the test root");
+		UE_LOGF(LogWebTestsSsl, Warning, "SSL test root not installed: %ls", *Env.TrustSetupError);
+		return;
+	}
+
+	const FString Directory = GetWritableTestDir() / TEXT("WebTests/Ssl");
 	IFileManager::Get().MakeDirectory(*Directory, true);
 
 	FString CaPem = Env.CaPem;
