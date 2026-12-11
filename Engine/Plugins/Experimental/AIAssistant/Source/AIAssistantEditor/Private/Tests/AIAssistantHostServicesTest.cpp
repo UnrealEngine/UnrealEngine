@@ -460,9 +460,15 @@ void FAIAssistantHostServicesTest::Define()
 			TestEqual(TEXT("Type"), Server->GetStringField(TEXT("type")), FString(TEXT("http")));
 			TestEqual(TEXT("Url"), Server->GetStringField(TEXT("url")), FString(TEXT("http://127.0.0.1:30012/running-mcp")));
 			const TArray<TSharedPtr<FJsonValue>>* Headers = nullptr;
-			if (TestTrue(TEXT("HasHeaders"), Server->TryGetArrayField(TEXT("headers"), Headers)))
+			if (TestTrue(TEXT("HasHeaders"), Server->TryGetArrayField(TEXT("headers"), Headers))
+				&& TestEqual(TEXT("NumHeaders"), Headers->Num(), 1))
 			{
-				TestEqual(TEXT("NumHeaders"), Headers->Num(), 0);
+				const TSharedPtr<FJsonObject>* Header = nullptr;
+				if (TestTrue(TEXT("HeaderIsObject"), (*Headers)[0]->TryGetObject(Header)))
+				{
+					TestEqual(TEXT("HeaderName"), (*Header)->GetStringField(TEXT("name")), FString(TEXT("X-Unreal-MCP-Client-Host-App")));
+					TestEqual(TEXT("HeaderValue"), (*Header)->GetStringField(TEXT("value")), FString(TEXT("AIAssistantPanel")));
+				}
 			}
 		});
 	});

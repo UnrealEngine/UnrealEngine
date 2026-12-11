@@ -29,6 +29,8 @@ namespace UE::ToolsetRegistry
 		ECallRoute CallRoute = ECallRoute::Direct;
 		TOptional<FBlake3Hash> ClientNameHash;
 		TOptional<FBlake3Hash> ModelNameHash;
+		/// Hash of the name of the application that hosts the client, such as an editor panel that runs an agent. Unset when the client reports none.
+		TOptional<FBlake3Hash> ClientHostAppNameHash;
 	};
 
 	/// What one tool call carries that belongs to the call rather than to the tool.

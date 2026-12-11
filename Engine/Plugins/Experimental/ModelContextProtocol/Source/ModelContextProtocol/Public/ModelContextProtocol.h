@@ -22,6 +22,12 @@ namespace UE::ModelContextProtocol
 	static constexpr const TCHAR* DefaultServerUrlPath = TEXT("/mcp");
 	static constexpr const TCHAR* DefaultServerName = TEXT("unreal-mcp");
 
+	/**
+	 * Request header in which an MCP client names the application that hosts it, such as an editor panel that starts and runs an agent.
+	 * The server hashes a single, nonempty value up to the attribution length limit for tool-call analytics.
+	 */
+	static constexpr const TCHAR* ClientHostAppHeader = TEXT("X-Unreal-MCP-Client-Host-App");
+
 	/** Formats the MCP server URL from a port and URL path (e.g. (8000, "/mcp") -> "http://127.0.0.1:8000/mcp"). */
 	inline FString FormatServerUrl(uint32 Port, const FString& UrlPath)
 	{

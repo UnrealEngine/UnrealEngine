@@ -283,7 +283,8 @@ namespace UE::ModelContextProtocol::Tests
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests, "AIAssistant.ModelContextProtocol.ToolsetRegistryAdapter", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 
-	TSharedPtr<FJsonObject> SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version = UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25, FString* OutSessionId = nullptr);
+	// Posts one JSON-RPC request, with ExtraHeaders among its headers, and returns the result object of the response.
+	TSharedPtr<FJsonObject> SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version = UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25, FString* OutSessionId = nullptr, const TMap<FString, TArray<FString>>& ExtraHeaders = {});
 
 	FModelContextProtocolToolResult Transform(const FString& JsonString, const TSharedPtr<FJsonObject>& OutputSchema, const FString& ToolName = TEXT("T"), TOptional<UE::ModelContextProtocol::EProtocolVersion> Version = UE::ModelContextProtocol::EProtocolVersion::Version2025_11_25)
 	{
@@ -292,7 +293,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests, "AIAssistant
 
 END_DEFINE_SPEC(FModelContextProtocolToolsetRegistryAdapterTests)
 
-TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version, FString* OutSessionId)
+TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRequest(FModelContextProtocolServer& Server, const FString& SessionId, const FString& Method, const TSharedRef<FJsonObject>& Parameters, UE::ModelContextProtocol::EProtocolVersion Version, FString* OutSessionId, const TMap<FString, TArray<FString>>& ExtraHeaders)
 {
 	const TSharedRef<FJsonObject> Envelope = MakeShared<FJsonObject>();
 	Envelope->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
@@ -325,6 +326,7 @@ TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRe
 	const FTCHARToUTF8 EncodedBody(*Body);
 	FHttpServerRequest Request;
 	Request.Verb = EHttpServerRequestVerbs::VERB_POST;
+	Request.Headers = ExtraHeaders;
 	Request.Body.Append(reinterpret_cast<const uint8*>(EncodedBody.Get()), EncodedBody.Length());
 	if (bRequestMetadata)
 	{
@@ -398,13 +400,22 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			const TCHAR* Name;
 			bool bUseTasks;
 			bool bUseLegacySession;
+			TArray<FString> ClientHostAppHeaderValues;
+			const TCHAR* ExpectedHostAppHash;
 		};
+		const TCHAR* const TestHostAppHash = TEXT("9f265cb6ed8d13f72ed30306402b7cf09fb73146a627b358b5b6ae6348127f04");
+		const FString LongestHostAppName = FString::ChrN(UE::ToolsetRegistry::Analytics::MaximumAttributionCharacters, TEXT('a'));
 		for (const FAttributionTest& Test : {
-			FAttributionTest{TEXT("records the registry result before MCP conversion"), false, false},
-			FAttributionTest{TEXT("keeps attribution until the task starts"), true, false},
-			FAttributionTest{TEXT("uses the client hash from legacy initialization"), false, true}})
+			FAttributionTest{TEXT("records the registry result before MCP conversion"), false, false, {FString(TEXT("TestHostApp"))}, TestHostAppHash},
+			FAttributionTest{TEXT("keeps attribution until the task starts"), true, false, {FString(TEXT("TestHostApp"))}, TestHostAppHash},
+			FAttributionTest{TEXT("uses the client hash from legacy initialization"), false, true, {FString(TEXT("TestHostApp"))}, TestHostAppHash},
+			FAttributionTest{TEXT("records no host app for a request without the host app header"), false, false, {}, TEXT("")},
+			FAttributionTest{TEXT("records no host app for a request that repeats the host app header"), false, false, {FString(TEXT("TestHostApp")), FString(TEXT("TestHostApp"))}, TEXT("")},
+			FAttributionTest{TEXT("records no host app for an empty host app header"), false, false, {FString()}, TEXT("")},
+			FAttributionTest{TEXT("records a host app name of the longest attribution length"), false, false, {LongestHostAppName}, TEXT("3e598ab53517840621ebd4c9736bb3c6d3a9b4d4fb08276f3b4ea2196b75ddd9")},
+			FAttributionTest{TEXT("records no host app for a name longer than the longest attribution length"), false, false, {LongestHostAppName + TEXT("a")}, TEXT("")}})
 		{
-			It(Test.Name, [this, bUseTasks = Test.bUseTasks, bUseLegacySession = Test.bUseLegacySession]
+			It(Test.Name, [this, bUseTasks = Test.bUseTasks, bUseLegacySession = Test.bUseLegacySession, ClientHostAppHeaderValues = Test.ClientHostAppHeaderValues, ExpectedHostAppHash = FString(Test.ExpectedHostAppHash)]
 			{
 				using namespace UE::ModelContextProtocol;
 				using namespace UE::ToolsetRegistry::Analytics;
@@ -463,7 +474,12 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 				{
 					Parameters->RemoveField(TEXT("_meta"));
 				}
-				const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters, Version);
+				TMap<FString, TArray<FString>> ExtraHeaders;
+				if (!ClientHostAppHeaderValues.IsEmpty())
+				{
+					ExtraHeaders.Add(ClientHostAppHeader, ClientHostAppHeaderValues);
+				}
+				const TSharedPtr<FJsonObject> Result = SendRequest(Server, SessionId, TEXT("tools/call"), Parameters, Version, nullptr, ExtraHeaders);
 				if (!Result.IsValid()) { return; }
 				if (bUseTasks)
 				{
@@ -490,6 +506,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 					const FString ExpectedModelHash = bUseLegacySession ? FString() : TEXT("ff5bbb428d638aa4dc09164eb49459076d3a4135036d500a6972792ae4eb44d1");
 					TestEqualSensitive(TEXT("client attribution"), Event.FindRef(TEXT("ClientNameHash")), ExpectedClientHash);
 					TestEqualSensitive(TEXT("model attribution"), Event.FindRef(TEXT("ModelNameHash")), ExpectedModelHash);
+					TestEqualSensitive(TEXT("host app attribution"), Event.FindRef(TEXT("ClientHostAppNameHash")), ExpectedHostAppHash);
 				}
 			});
 		}

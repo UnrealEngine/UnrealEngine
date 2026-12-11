@@ -1010,7 +1010,7 @@ namespace UE::ModelContextProtocol::Private
 		Response->Code = EHttpServerResponseCodes::Ok;
 
 		Response->Headers.Add(AccessControlAllowMethodsHeader, {CorsPermittedMethods});
-		FString AllowedHeaders = FString::Printf(TEXT("Content-Type, Accept, %s, %s, %s, %s"), McpSessionIdHeader, McpProtocolVersionHeader, McpMethodHeader, McpNameHeader);
+		FString AllowedHeaders = FString::Printf(TEXT("Content-Type, Accept, %s, %s, %s, %s, %s"), McpSessionIdHeader, McpProtocolVersionHeader, McpMethodHeader, McpNameHeader, ClientHostAppHeader);
 		TSet<FString> ParameterHeaderNames;
 		if (const TArray<FString>* RequestedHeaderLines = Request.Headers.Find(AccessControlRequestHeadersHeader))
 		{

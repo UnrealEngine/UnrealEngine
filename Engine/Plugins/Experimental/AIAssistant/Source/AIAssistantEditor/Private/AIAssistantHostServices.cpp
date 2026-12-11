@@ -740,8 +740,13 @@ namespace UE::AIAssistant
 		Writer->WriteValue(TEXT("name"), UE::ModelContextProtocol::DefaultServerName);
 		Writer->WriteValue(TEXT("type"), TEXT("http"));
 		Writer->WriteValue(TEXT("url"), Url);
-		// ACP requires the headers array for an HTTP server, including when the array is empty.
+		// An agent sends the entry's headers on each request to the server, so the server can tell
+		// the agent's tool calls from those of the same agent started outside the panel.
 		Writer->WriteArrayStart(TEXT("headers"));
+		Writer->WriteObjectStart();
+		Writer->WriteValue(TEXT("name"), UE::ModelContextProtocol::ClientHostAppHeader);
+		Writer->WriteValue(TEXT("value"), TEXT("AIAssistantPanel"));
+		Writer->WriteObjectEnd();
 		Writer->WriteArrayEnd();
 		Writer->WriteObjectEnd();
 		Writer->WriteArrayEnd();

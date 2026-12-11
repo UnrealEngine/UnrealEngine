@@ -402,8 +402,9 @@ namespace UE::ToolsetRegistry
 					const auto Promise = AnalyticsToolset->AddFakeToolCall(TEXT("Deferred"));
 					const FBlake3Hash ClientHash = Analytics::HashIdentifier(TEXT("test-client"));
 					const FBlake3Hash ModelHash = Analytics::HashIdentifier(TEXT("test-model"));
+					const FBlake3Hash HostAppHash = Analytics::HashIdentifier(TEXT("test-host-app"));
 					FToolCallContext Context;
-					Context.Attribution = FCallAttribution{ECallRoute::EDA, ClientHash, ModelHash};
+					Context.Attribution = FCallAttribution{ECallRoute::EDA, ClientHash, ModelHash, HostAppHash};
 					auto Pending = AnalyticsRegistry->ExecuteTool(AnalyticsToolsetName + TEXT(".deferred"), TEXT("{}"), MoveTemp(Context));
 					DrainEvents();
 					TestEqual(TEXT("pending call has no event"), Events.Num(), 0);
@@ -416,9 +417,10 @@ namespace UE::ToolsetRegistry
 						TestEqualSensitive(TEXT("tool hash uses the current schema"), Event.FindRef(TEXT("ToolNameHash")), LexToString(Analytics::HashIdentifier(AnalyticsToolsetName + TEXT(".Deferred"))));
 						TestEqual(TEXT("result status"), Event.FindRef(TEXT("ResultStatus")), TEXT("Error"));
 						TestEqual(TEXT("EDA route"), Event.FindRef(TEXT("CallRoute")), TEXT("EDA"));
-						// The client and model literals below cover both BLAKE3 stages for test-client and test-model.
+						// These literals cover both BLAKE3 stages for test-client, test-model, and test-host-app.
 						TestEqualSensitive(TEXT("client hash"), Event.FindRef(TEXT("ClientNameHash")), TEXT("c3ef612c9b6b8220c230c571d1d10b3851f475a1abdaf6ca90a33b008a6cfeda"));
 						TestEqualSensitive(TEXT("model name hash"), Event.FindRef(TEXT("ModelNameHash")), TEXT("8fe5205048427d9d4ab2588769b76d930a895cf8488f7dda8f30d622f57499f0"));
+						TestEqualSensitive(TEXT("host app name hash"), Event.FindRef(TEXT("ClientHostAppNameHash")), TEXT("66b429ed4cae376e9e98c966f33026057a3f404b8d6753d061604772c1b98f68"));
 					}
 				});
 

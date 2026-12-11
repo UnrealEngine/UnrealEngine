@@ -1791,7 +1791,7 @@ void FModelContextProtocolServerPreflightHeaderTests::Define()
 		if (!TestEqual("The response has one allowed-header value", AllowedHeaderValues->Num(), 1)) { return; }
 		TestTrue("The response allows the first parameter header", (*AllowedHeaderValues)[0].Contains(TEXT("Mcp-Param-Region"), ESearchCase::CaseSensitive));
 		TestTrue("The response allows the second parameter header", (*AllowedHeaderValues)[0].Contains(TEXT("MCP-PARAM-Count"), ESearchCase::CaseSensitive));
-		TestEqual("The response includes each parameter header once", (*AllowedHeaderValues)[0], TEXT("Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Param-Region, MCP-PARAM-Count"));
+		TestEqual("The response includes each parameter header once", (*AllowedHeaderValues)[0], TEXT("Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Mcp-Method, Mcp-Name, X-Unreal-MCP-Client-Host-App, Mcp-Param-Region, MCP-PARAM-Count"));
 		TestFalse("The response rejects an invalid parameter header", (*AllowedHeaderValues)[0].Contains(TEXT("Mcp-Param-Bad Header"), ESearchCase::CaseSensitive));
 	});
 }

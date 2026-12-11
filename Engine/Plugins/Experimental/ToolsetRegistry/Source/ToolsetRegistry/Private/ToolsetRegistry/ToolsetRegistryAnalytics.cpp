@@ -91,6 +91,10 @@ namespace UE::ToolsetRegistry::Analytics
 			{
 				Attributes.Emplace(TEXT("ModelNameHash"), HashAttributionForEvent(CallAttribution.ModelNameHash.GetValue()));
 			}
+			if (CallAttribution.ClientHostAppNameHash.IsSet())
+			{
+				Attributes.Emplace(TEXT("ClientHostAppNameHash"), HashAttributionForEvent(CallAttribution.ClientHostAppNameHash.GetValue()));
+			}
 			RecordEvent(TEXT("ToolsetRegistry.ToolCall"), Attributes);
 		});
 	}

@@ -22,6 +22,6 @@ namespace UE::ToolsetRegistry::Analytics
 	TOOLSETREGISTRY_API FRecordEvent SetRecordEvent(FRecordEvent Callback);
 	/// Install a game-thread opt-out check for dispatch and delivery. An empty callback permits both when the recorder and switches are active.
 	TOOLSETREGISTRY_API FCanRecordEvent SetCanRecordEvent(FCanRecordEvent Callback);
-	/// Hash only the identifier's UTF-8 bytes. Client and model attribution receives a second hash at event delivery.
+	/// Hash only the identifier's UTF-8 bytes. Each attribution hash receives a second hash at event delivery.
 	TOOLSETREGISTRY_API FBlake3Hash HashIdentifier(FStringView Identifier);
 }

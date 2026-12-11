@@ -237,12 +237,23 @@ namespace UE::ModelContextProtocol::Private
 	}
 
 
+	// Hashes a nonempty attribution name up to MaximumAttributionCharacters characters long.
+	TOptional<FBlake3Hash> HashAttributionName(const FString& Name)
+	{
+		if (Name.IsEmpty() || Name.Len() > UE::ToolsetRegistry::Analytics::MaximumAttributionCharacters)
+		{
+			return {};
+		}
+		return UE::ToolsetRegistry::Analytics::HashIdentifier(Name);
+	}
+
+	// Hashes a valid attribution name from the object's named string field.
 	TOptional<FBlake3Hash> HashAttributionField(const FJsonObject& Object, const TCHAR* FieldName)
 	{
 		FString Value;
-		if (Object.HasTypedField<EJson::String>(FieldName) && Object.TryGetStringField(FieldName, Value) && !Value.IsEmpty() && Value.Len() <= UE::ToolsetRegistry::Analytics::MaximumAttributionCharacters)
+		if (Object.HasTypedField<EJson::String>(FieldName) && Object.TryGetStringField(FieldName, Value))
 		{
-			return UE::ToolsetRegistry::Analytics::HashIdentifier(Value);
+			return HashAttributionName(Value);
 		}
 		return {};
 	}
@@ -264,10 +275,23 @@ namespace UE::ModelContextProtocol::Private
 		return FBlake3Hash(FStringView(Value));
 	}
 
-	UE::ToolsetRegistry::FCallAttribution GetToolCallAttribution(const FJsonObject& Params, EProtocolVersion Version, const FModelContextProtocolSession* Session)
+	// Hashes a valid attribution name only when the request has exactly one value for the header.
+	TOptional<FBlake3Hash> HashAttributionHeader(const FHttpServerRequest& Request, const TCHAR* HeaderName)
+	{
+		const TArray<FString>* const Values = Request.Headers.Find(HeaderName);
+		if (Values == nullptr || Values->Num() != 1)
+		{
+			return {};
+		}
+		return HashAttributionName((*Values)[0]);
+	}
+
+	// Reads the attribution of a tools/call request from its headers, its _meta object, and its session.
+	UE::ToolsetRegistry::FCallAttribution GetToolCallAttribution(const FHttpServerRequest& Request, const FJsonObject& Params, EProtocolVersion Version, const FModelContextProtocolSession* Session)
 	{
 		UE::ToolsetRegistry::FCallAttribution Attribution;
 		Attribution.CallRoute = UE::ToolsetRegistry::ECallRoute::MCP;
+		Attribution.ClientHostAppNameHash = HashAttributionHeader(Request, ClientHostAppHeader);
 		const TSharedPtr<FJsonObject>* Metadata = nullptr;
 		if (Params.TryGetObjectField(TEXT("_meta"), Metadata) && Metadata && Metadata->IsValid())
 		{
@@ -1535,7 +1559,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		}
 	}
 
-	const UE::ToolsetRegistry::FCallAttribution Attribution = UE::ModelContextProtocol::Private::GetToolCallAttribution(*Params, Version, Session.Get());
+	const UE::ToolsetRegistry::FCallAttribution Attribution = UE::ModelContextProtocol::Private::GetToolCallAttribution(Request, *Params, Version, Session.Get());
 	if (Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 && UE::ModelContextProtocol::Private::HasClientTaskCapability(Params))
 	{
 		const auto ActiveTasks = GetOrCreateTasks();
