@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Null-only OSSv1 Purchase cases. They check the values FOnlinePurchaseNull and FOnlineStoreV2Null produce.
 // [.NULL]: excluded on other services in the services list, hidden where the list has no Null entry; the SKIP at the

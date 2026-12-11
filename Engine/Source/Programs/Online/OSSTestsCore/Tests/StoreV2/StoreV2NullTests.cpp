@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+// Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 // Null-only StoreV2 cases. They assert the fake offers FOnlineStoreV2Null creates, so they are tagged [.Null]
 // (registered only for Null when the run's service list names it) and each body also skips on any other subsystem.
