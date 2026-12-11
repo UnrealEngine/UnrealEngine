@@ -134,8 +134,6 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		{
 			await FlushAsync();
 		}
-		HashEntry[] entries = [new HashEntry(key.ToByteArray(), data)];
-
 		await QueryRedisWithRetriesAsync(async () =>
 		{
 			// we assume something will flush this hashset into S3 within 30 minutes thus a longer TTL then normal but still a TTL
@@ -154,7 +152,13 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 			
 			if (supportsCombinedHashSetExpiry)
 			{
-				await db.HashFieldSetAndSetExpiryAsync(hashSetKey, entries, expiry: TimeSpan.FromMinutes(30));
+				// An inherited hash expiry must not delete later writes before their field expiry.
+				const string InsertWithFieldExpiryScript = """
+					local written = redis.call('HSETEX', KEYS[1], 'EX', ARGV[3], 'FIELDS', 1, ARGV[1], ARGV[2])
+					redis.call('EXPIRE', KEYS[1], ARGV[3], 'XX')
+					return written
+					""";
+				await db.ScriptEvaluateAsync(InsertWithFieldExpiryScript, [hashSetKey], [key.ToByteArray(), data, 30 * 60]);
 			}
 			else
 			{
@@ -300,7 +304,8 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 				{
 					await foreach (HashEntry entry in db.HashScanAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId)))
 					{
-						if (!entry.Name.HasValue || !entry.Value.HasValue)
+						// Empty payloads are deletion markers and must survive durable replay.
+						if (!entry.Name.HasValue || entry.Value.IsNull)
 						{
 							continue;
 						}
@@ -339,6 +344,17 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		}
 		catch (Exception exception)
 		{
+			if (stage == "rotate")
+			{
+				try
+				{
+					await RenewPendingSegmentExpiryAsync(db, oldSegmentId);
+				}
+				catch (Exception renewalException)
+				{
+					_logger.LogError(renewalException, "Could not renew pending Redis DataStore segment {SegmentId} after rotation failed for {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
+				}
+			}
 			_logger.LogError(exception, "Redis DataStore segment flush failed at {Stage} for {SegmentId} in {Type} {Keyspace} {Prefix}: {EntryCount} entries read, current segment {NextSegmentId}, uploaded {Uploaded}", stage, oldSegmentId, Type, Keyspace, Prefix, entryCount, newSegmentId, segmentWasWritten);
 			throw;
 		}
@@ -353,6 +369,36 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		if (segmentWasWritten)
 		{
 			await ShortenUploadedValueTTLsAsync(oldSegmentId);
+		}
+	}
+
+	private async Task RenewPendingSegmentExpiryAsync(IDatabase db, DataStoreSegmentId segmentId)
+	{
+		RedisKey key = BuildRedisKeyForSegment(Keyspace, Type, Prefix, segmentId);
+		TimeSpan expiry = TimeSpan.FromMinutes(30);
+		// Match InsertAsync: newer servers expire individual fields, independently of the hash key.
+		bool supportsFieldExpiry = new RedisFeatures(_redisConnection.GetServers().First().Version).SetWithValueCheck;
+		// Do not give a field-expiring hash a key expiry that could truncate later writes' lifetimes.
+		await db.KeyExpireAsync(key, expiry, supportsFieldExpiry ? ExpireWhen.HasExpiry : ExpireWhen.Always);
+		if (!supportsFieldExpiry)
+		{
+			return;
+		}
+		// Bound command size and memory while leaving payloads untouched during concurrent writes.
+		const int BatchSize = 128;
+		List<RedisValue> fields = new(BatchSize);
+		await foreach (RedisValue field in db.HashScanNoValuesAsync(key, pageSize: BatchSize))
+		{
+			fields.Add(field);
+			if (fields.Count == BatchSize)
+			{
+				await db.HashFieldExpireAsync(key, fields.ToArray(), expiry, ExpireWhen.GreaterThanCurrentExpiry);
+				fields.Clear();
+			}
+		}
+		if (fields.Count > 0)
+		{
+			await db.HashFieldExpireAsync(key, fields.ToArray(), expiry, ExpireWhen.GreaterThanCurrentExpiry);
 		}
 	}
 
@@ -430,21 +476,8 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 		IDatabase db = _redisConnection.GetDatabase();
 		long revision = CurrentSegmentState.Revision;
 		RedisKey redisKey = BuildRedisKeyForCurrentSegment(Keyspace, Type, Prefix);
-		// Keep discovery independent of flush timing. A stale flusher must not replace a newer pointer.
-		// PERSIST adopts expiring pointers without leaving pending data subject to a discovery deadline.
-		const string GetOrRotateSegmentScript = """
-			local current = redis.call('GET', KEYS[1])
-			if current and (ARGV[2] == '' or current ~= ARGV[2]) then
-				redis.call('PERSIST', KEYS[1])
-				return {current, 0}
-			end
-			redis.call('SET', KEYS[1], ARGV[1])
-			return {ARGV[1], 1}
-			""";
-		RedisResult[] result = (RedisResult[])(await db.ScriptEvaluateAsync(GetOrRotateSegmentScript,
-			[redisKey], [DataStoreSegmentId.NewId().ToString(), previousSegmentId?.ToString() ?? String.Empty]))!;
-		DataStoreSegmentId foundSegmentId = DataStoreSegmentId.Parse((string)result[0]!);
-		bool newSegmentAllocated = (int)result[1] == 1;
+		(DataStoreSegmentId foundSegmentId, bool newSegmentAllocated) = await GetOrRotateSegmentAsync(db, redisKey,
+			DataStoreSegmentId.NewId(), previousSegmentId);
 
 		if (newSegmentAllocated)
 		{
@@ -460,6 +493,39 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 
 		UpdateCurrentSegmentId(revision, foundSegmentId);
 		return foundSegmentId;
+	}
+
+	internal static async Task<(DataStoreSegmentId SegmentId, bool Allocated)> GetOrRotateSegmentAsync(
+		IDatabase db, RedisKey redisKey, DataStoreSegmentId candidate, DataStoreSegmentId? previousSegmentId)
+	{
+		// Compare only the fixed-width timestamp prefix; serial/run ordering within one second is unrestricted.
+		// Normalize legacy IDs for timestamp comparison and expected-predecessor equality without Lua numeric rounding.
+		const string GetOrRotateSegmentScript = """
+			local function canonical(id)
+				if #id == 24 then id = '00000000' .. id end
+				return string.lower(id)
+			end
+			local current = redis.call('GET', KEYS[1])
+			local previous = canonical(ARGV[2])
+			if current and (previous == '' or canonical(current) ~= previous) then
+				redis.call('PERSIST', KEYS[1])
+				return {current, 0}
+			end
+			local candidate = canonical(ARGV[1])
+			if previous ~= '' and (candidate == previous or string.sub(candidate, 1, 16) < string.sub(previous, 1, 16)) then
+				return {current or ARGV[2], -1}
+			end
+			redis.call('SET', KEYS[1], ARGV[1])
+			return {ARGV[1], 1}
+			""";
+		RedisResult[] result = (RedisResult[])(await db.ScriptEvaluateAsync(GetOrRotateSegmentScript,
+			[redisKey], [candidate.ToString(), previousSegmentId?.ToString() ?? String.Empty]))!;
+		if ((int)result[1] == -1)
+		{
+			// Returning the predecessor as an adopted segment would allow the flush to drain its active segment.
+			throw new InvalidOperationException($"Cannot rotate DataStore segment {previousSegmentId} to {candidate}: the candidate has an earlier timestamp or repeats the same ID.");
+		}
+		return (DataStoreSegmentId.Parse((string)result[0]!), (int)result[1] == 1);
 	}
 
 	public Task DownloadLogSegmentAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)

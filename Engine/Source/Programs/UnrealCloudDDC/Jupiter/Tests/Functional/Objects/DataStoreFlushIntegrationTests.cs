@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Serialization;
 using Jupiter.Common;
+using Jupiter.Common.Implementation;
 using Jupiter.DataStore;
 using Jupiter.FunctionalTests.Replication;
 using Jupiter.Implementation;
@@ -25,6 +26,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using OpenTelemetry.Trace;
 using Serilog;
 using StackExchange.Redis;
 
@@ -53,6 +55,430 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 			Assert.Inconclusive("Set JUPITER_FLUSH_TEST_REDIS to a dedicated test Redis. Tests use unique keyspaces and never flush a database.");
 		}
 		return connection;
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Blob)]
+	[DataRow(TableType.Cid)]
+	[DataRow(TableType.Ref)]
+	public async Task RedisFlushPersistsDeletionOnlySegmentAsync(TableType type)
+	{
+		BlockingStore store = new();
+		IHost host = await CreateHostAsync(store, redis: true, automaticFlush: false);
+		KeyspaceId keyspace = new("deletion-only-" + Guid.NewGuid().ToString("N"));
+		IDataStoreTableLog log = host.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, "first");
+		await log.InsertAsync(Key(1), Array.Empty<byte>());
+		IDatabase db = host.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		DataStoreSegmentId segment = DataStoreSegmentId.Parse((await db.StringGetAsync($"current.{type}.{keyspace}.first")).ToString());
+		await log.FlushAsync();
+		using FilesystemDataStoreTableLog reader = CreateReader(store, keyspace, "first", type);
+		await reader.DownloadLogSegmentAsync(segment, default);
+		int entries = 0;
+		await foreach ((DataStoreSegmentId replayedSegment, DataStorePartitionKey key, byte[] payload) in reader.GetEntriesAsync())
+		{
+			Assert.AreEqual(segment, replayedSegment);
+			Assert.AreEqual(Key(1), key);
+			Assert.IsEmpty(payload);
+			entries++;
+		}
+		Assert.AreEqual(1, entries);
+	}
+
+	[TestMethod]
+	[DataRow(0)]
+	[DataRow(1)]
+	[DataRow(2)]
+	[DataRow(3)]
+	public async Task RedisTimestampRotationPreservesColdAndIncrementalHistoryAsync(int engine)
+	{
+		BlockingStore store = new();
+		IHost firstHost = await CreateHostAsync(store, redis: true, automaticFlush: false);
+		IHost secondHost = await CreateHostAsync(store, redis: true, automaticFlush: false);
+		DataStoreTableLogService firstLogs = (DataStoreTableLogService)firstHost.Services.GetRequiredService<IDataStoreTableLogService>();
+		DataStoreTableLogService secondLogs = (DataStoreTableLogService)secondHost.Services.GetRequiredService<IDataStoreTableLogService>();
+		KeyspaceId keyspace = new("rotation-history-" + Guid.NewGuid().ToString("N"));
+		IDatabase db = firstHost.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey currentKey = $"current.Ref.{keyspace}.first";
+		uint timestamp = (uint)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1_609_459_200 - 5);
+		DataStoreSegmentId predecessor = new(0, timestamp, 9000, 10);
+		await db.StringSetAsync(currentKey, predecessor.ToString());
+		IDataStoreTableLog first = firstLogs.GetLogFor(keyspace, TableType.Ref, "first");
+		foreach (byte key in new byte[] { 1, 2, 4, 6 })
+		{
+			await first.InsertAsync(Key(key), Payload(1));
+		}
+		await first.InsertAsync(Key(3), Array.Empty<byte>());
+		await first.InsertAsync(Key(5), Payload(9, mutation: 2));
+		// A later timestamp must win even when its serial/run suffix sorts lower.
+		(DataStoreSegmentId successor, bool allocated) = await RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, currentKey,
+			new(0, timestamp + 1, 1000, 5), predecessor);
+		Assert.IsTrue(allocated);
+		Assert.AreEqual(new DataStoreSegmentId(0, timestamp + 1, 1000, 5), successor);
+		await first.FlushAsync();
+
+		using FilesystemDataStoreTableLog reader = CreateReader(store, keyspace, "first", TableType.Ref);
+		await reader.DownloadLogSegmentAsync(predecessor, default);
+		string root = Directory.CreateTempSubdirectory("rotation-history-replay-").FullName;
+		_roots.Add(root);
+		DataStoreSettings settings = new()
+		{
+			CompactPartitionsEnabled = engine != 0,
+			BlockPartitions = new() { Enabled = engine >= 2, PayloadPaging = new() { Enabled = engine == 3, RootDir = Path.Combine(root, "pages") } },
+		};
+		ServiceCollection services = new();
+		services.AddLogging();
+		services.AddSingleton(Mock.Of<IOptionsMonitor<DataStoreSettings>>(options => options.CurrentValue == settings));
+		services.Configure<BufferedPayloadOptions>(options => options.FilesystemTempPayloadRoot = Path.Combine(root, "temp"));
+		services.AddSingleton<BlockPayloadStorage>();
+		services.AddSingleton(TracerProvider.Default.GetTracer("rotation-history"));
+		services.AddSingleton(Mock.Of<IDataStoreTableLogService>(logs => logs.GetLogFor(It.IsAny<KeyspaceId>(), It.IsAny<TableType>(), It.IsAny<string>()) == reader));
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		Assert.IsFalse(reader.ReadRecentValueSupported, "Replay must not be masked by Redis recent values.");
+		using (DataStoreTablePartition<DataStoreRefRecord> incremental = new(provider, keyspace, TableType.Ref, "first", settings.CompactPartitionsEnabled))
+		{
+			await CheckValueAsync(incremental, 1, 1);
+			IDataStoreTableLog second = secondLogs.GetLogFor(keyspace, TableType.Ref, "first");
+			await second.InsertAsync(Key(1), Payload(2));
+			await second.InsertAsync(Key(2), Array.Empty<byte>());
+			await second.InsertAsync(Key(3), Payload(2));
+			await second.InsertAsync(Key(4), Array.Empty<byte>());
+			await second.InsertAsync(Key(5), Payload(8, mutation: 1));
+			await second.InsertAsync(Key(6), Payload(2, mutation: 1));
+			await second.FlushAsync();
+			await reader.DownloadLogSegmentAsync(successor, default);
+			await incremental.IncrementallyHydrateAsync(successor, default);
+			await CheckHistoryAsync(incremental, readded: false);
+
+			DataStoreSegmentId third = DataStoreSegmentId.Parse((await db.StringGetAsync(currentKey)).ToString());
+			Assert.IsTrue(third.CompareTo(successor) > 0);
+			await second.InsertAsync(Key(4), Payload(3));
+			await second.FlushAsync();
+			await reader.DownloadLogSegmentAsync(third, default);
+			await incremental.IncrementallyHydrateAsync(third, default);
+			await incremental.IncrementallyHydrateAsync(predecessor, default);
+			await CheckHistoryAsync(incremental, readded: true);
+		}
+		using DataStoreTablePartition<DataStoreRefRecord> cold = new(provider, keyspace, TableType.Ref, "first", settings.CompactPartitionsEnabled);
+		await CheckHistoryAsync(cold, readded: true);
+		Assert.AreEqual(3, store.Inner.StoredPaths.Count);
+
+		static byte[] Payload(byte value, byte mutation = 0)
+		{
+			DataStoreRefRecord record = new() { Blob = new byte[] { value }, BlobHash = BlobId.FromBlob(new byte[] { value }).AsIoHash() };
+			if (mutation != 0)
+			{
+				byte[] id = new byte[12];
+				id[^1] = mutation;
+				record.Metadata = new(new CbObjectId(id), DateTime.UtcNow.Ticks, false, true);
+			}
+			return DataStoreRefRecord.Serialize(record);
+		}
+
+		static async Task CheckHistoryAsync(DataStoreTablePartition<DataStoreRefRecord> partition, bool readded)
+		{
+			await CheckValueAsync(partition, 1, 2);
+			await CheckValueAsync(partition, 2, null);
+			await CheckValueAsync(partition, 3, 2);
+			await CheckValueAsync(partition, 4, readded ? (byte)3 : null);
+			await CheckValueAsync(partition, 5, 9);
+			await CheckValueAsync(partition, 6, 2);
+			Assert.IsFalse(partition.IsDegraded);
+		}
+
+		static async Task CheckValueAsync(DataStoreTablePartition<DataStoreRefRecord> partition, byte key, byte? expected)
+		{
+			DataStorePartitionValue? value = await partition.ReadWithoutRefreshAsync(Key(key), default);
+			if (expected == null)
+			{
+				Assert.IsTrue(value == null || value.Value.IsDeleted(), $"Key {key} must remain deleted.");
+				return;
+			}
+			Assert.IsNotNull(value);
+			value.Value.AsObject(out DataStoreRefRecord actual);
+			CollectionAssert.AreEqual(new byte[] { expected.Value }, actual.Blob, $"Unexpected replay result for key {key}.");
+		}
+	}
+
+	[TestMethod]
+	[DataRow(0u, 100u, 0u, 99u, false)]
+	[DataRow(0u, 100u, 0u, 101u, true)]
+	[DataRow(1u, 0u, 0u, UInt32.MaxValue, false)]
+	[DataRow(0u, UInt32.MaxValue, 1u, 0u, true)]
+	[DataRow(0x200000u, 1u, 0x200000u, 0u, false)]
+	[DataRow(0x200000u, 0u, 0x200000u, 1u, true)]
+	public async Task RedisRotationComparesTimestampWordsAsync(uint previousUpper, uint previousLower, uint candidateUpper, uint candidateLower, bool accepted)
+	{
+		await using ConnectionMultiplexer connection = await ConnectionMultiplexer.ConnectAsync(RedisConnection());
+		IDatabase db = connection.GetDatabase();
+		RedisKey key = "rotation-time-" + Guid.NewGuid().ToString("N");
+		DataStoreSegmentId previous = new(previousUpper, previousLower, 9000, 20);
+		DataStoreSegmentId candidate = new(candidateUpper, candidateLower, 1000, 10);
+		try
+		{
+			await db.StringSetAsync(key, previous.ToString());
+			if (accepted)
+			{
+				(DataStoreSegmentId segment, bool allocated) = await RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, key, candidate, previous);
+				Assert.IsTrue(allocated);
+				Assert.AreEqual(candidate, segment);
+			}
+			else
+			{
+				await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, key, candidate, previous));
+			}
+			Assert.AreEqual((accepted ? candidate : previous).ToString(), (await db.StringGetAsync(key)).ToString());
+		}
+		finally
+		{
+			await db.KeyDeleteAsync(key);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(false, 1000u, 30u)]
+	[DataRow(true, 1000u, 30u)]
+	[DataRow(false, 9000u, 10u)]
+	[DataRow(true, 9000u, 10u)]
+	public async Task RedisRotationAllowsSameTimestampWithLowerSerialOrRunAsync(bool legacy, uint serial, uint run)
+	{
+		await using ConnectionMultiplexer connection = await ConnectionMultiplexer.ConnectAsync(RedisConnection());
+		IDatabase db = connection.GetDatabase();
+		RedisKey key = "rotation-same-time-" + Guid.NewGuid().ToString("N");
+		DataStoreSegmentId previous = new(0, 0xabcdef, 9000, 20);
+		DataStoreSegmentId candidate = new(0, 0xabcdef, serial, run);
+		try
+		{
+			string stored = (legacy ? previous.ToString()[8..] : previous.ToString()).ToUpperInvariant();
+			await db.StringSetAsync(key, stored, TimeSpan.FromMinutes(1));
+			(DataStoreSegmentId segment, bool allocated) = await RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, key, candidate, previous);
+			Assert.IsTrue(allocated);
+			Assert.AreEqual(candidate, segment);
+			Assert.IsTrue(candidate.CompareTo(previous) < 0, "The serial/run suffix must not enforce rotation order within one second.");
+			Assert.AreEqual(candidate.ToString(), (await db.StringGetAsync(key)).ToString());
+			Assert.IsNull(await db.KeyTimeToLiveAsync(key));
+		}
+		finally
+		{
+			await db.KeyDeleteAsync(key);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task RedisMissingPointerStillHonorsKnownPredecessorAsync(bool repeatId)
+	{
+		await using ConnectionMultiplexer connection = await ConnectionMultiplexer.ConnectAsync(RedisConnection());
+		IDatabase db = connection.GetDatabase();
+		RedisKey key = "rotation-missing-" + Guid.NewGuid().ToString("N");
+		DataStoreSegmentId previous = new(0, 101, 9000, 20);
+		DataStoreSegmentId candidate = repeatId ? previous : new(0, 100, UInt32.MaxValue, UInt32.MaxValue);
+		try
+		{
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, key, candidate, previous));
+			Assert.IsFalse(await db.KeyExistsAsync(key));
+			await db.StringSetAsync(key, previous.ToString());
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, key, candidate, previous));
+			Assert.AreEqual(previous.ToString(), (await db.StringGetAsync(key)).ToString());
+		}
+		finally
+		{
+			await db.KeyDeleteAsync(key);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(99u)]
+	[DataRow(102u)]
+	public async Task RedisStaleRotationAdoptsCurrentRegardlessOfCandidateTimestampAsync(uint candidateTime)
+	{
+		await using ConnectionMultiplexer connection = await ConnectionMultiplexer.ConnectAsync(RedisConnection());
+		IDatabase db = connection.GetDatabase();
+		RedisKey key = "rotation-stale-" + Guid.NewGuid().ToString("N");
+		DataStoreSegmentId previous = new(0, 100, 9000, 20);
+		DataStoreSegmentId current = new(0, 101, 1000, 10);
+		try
+		{
+			await db.StringSetAsync(key, current.ToString(), TimeSpan.FromMinutes(1));
+			(DataStoreSegmentId segment, bool allocated) = await RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, key,
+				new(0, candidateTime, 1, 1), previous);
+			Assert.IsFalse(allocated);
+			Assert.AreEqual(current, segment);
+			Assert.AreEqual(current.ToString(), (await db.StringGetAsync(key)).ToString());
+			Assert.IsNull(await db.KeyTimeToLiveAsync(key));
+		}
+		finally
+		{
+			await db.KeyDeleteAsync(key);
+		}
+	}
+
+	[TestMethod]
+	public async Task RedisEarlierClockFailsFlushWithoutLosingPendingDataAsync()
+	{
+		BlockingStore store = new();
+		IHost host = await CreateHostAsync(store, redis: true);
+		KeyspaceId keyspace = new("rotation-clock-" + Guid.NewGuid().ToString("N"));
+		IDatabase db = host.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey currentKey = $"current.Cid.{keyspace}.first";
+		uint timestamp = (uint)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1_609_459_200 + 60);
+		DataStoreSegmentId previous = new(0, timestamp, 9000, 20);
+		await db.StringSetAsync(currentKey, previous.ToString());
+		IDataStoreTableLog log = host.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Cid, "first");
+		await log.InsertAsync(Key(1), new byte[] { 1 });
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => log.FlushAsync());
+		Assert.AreEqual(previous.ToString(), (await db.StringGetAsync(currentKey)).ToString());
+		CollectionAssert.AreEqual(new byte[] { 1 }, (byte[]?)(await db.HashGetAsync($"s.Cid.{keyspace}.first.{previous}", Key(1).ToByteArray())));
+		Assert.IsEmpty(store.Inner.StoredPaths);
+		DataStoreSegmentId next = new(0, timestamp + 1, 1000, 10);
+		await RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, currentKey, next, previous);
+		await log.FlushAsync();
+		Assert.AreEqual(next.ToString(), (await db.StringGetAsync(currentKey)).ToString());
+		Assert.IsFalse(await db.KeyExistsAsync($"s.Cid.{keyspace}.first.{previous}"));
+		await AssertReplayedValuesAsync(store, keyspace, 1);
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Blob)]
+	[DataRow(TableType.Cid)]
+	[DataRow(TableType.Ref)]
+	public async Task RedisStaleFlushPreservesLaterTimestampAndReplayOrderAsync(TableType type)
+	{
+		BlockingStore store = new();
+		IHost firstHost = await CreateHostAsync(store, redis: true, automaticFlush: false);
+		IHost secondHost = await CreateHostAsync(store, redis: true, automaticFlush: false);
+		KeyspaceId keyspace = new("rotation-replay-" + Guid.NewGuid().ToString("N"));
+		IDatabase db = firstHost.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+		RedisKey currentKey = $"current.{type}.{keyspace}.first";
+		uint timestamp = (uint)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1_609_459_200 - 5);
+		DataStoreSegmentId previous = new(0, timestamp, 9000, 20);
+		DataStoreSegmentId next = new(0, timestamp + 1, 1000, 10);
+		await db.StringSetAsync(currentKey, previous.ToString());
+		IDataStoreTableLog first = firstHost.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, "first");
+		await first.InsertAsync(Key(1), new byte[] { 1 });
+		await RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, currentKey, next, previous);
+		IDataStoreTableLog second = secondHost.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, type, "first");
+		await second.InsertAsync(Key(1), new byte[] { 2 });
+		await first.FlushAsync();
+		Assert.AreEqual(next.ToString(), (await db.StringGetAsync(currentKey)).ToString());
+		CollectionAssert.AreEqual(new byte[] { 2 }, (byte[]?)(await db.HashGetAsync($"s.{type}.{keyspace}.first.{next}", Key(1).ToByteArray())));
+		await second.FlushAsync();
+		using FilesystemDataStoreTableLog reader = CreateReader(store, keyspace, "first", type);
+		await reader.DownloadLogSegmentAsync(previous, default);
+		await reader.DownloadLogSegmentAsync(next, default);
+		List<byte> replayed = new();
+		await foreach ((DataStoreSegmentId _, DataStorePartitionKey key, byte[] payload) in reader.GetEntriesAsync())
+		{
+			Assert.AreEqual(Key(1), key);
+			replayed.Add(payload[0]);
+		}
+		CollectionAssert.AreEqual(new byte[] { 1, 2 }, replayed);
+	}
+
+	[TestMethod]
+	[DataRow(false, true)]
+	[DataRow(true, false)]
+	[DataRow(true, true)]
+	public async Task RedisRejectedRotationRenewsPendingExpiryAsync(bool fieldExpiry, bool keyExpiry)
+	{
+		BlockingStore store = new();
+		IHost host = await CreateHostAsync(store, redis: true, automaticFlush: false);
+		IConnectionMultiplexer connection = host.Services.GetRequiredService<IConnectionMultiplexer>();
+		bool supportsFieldExpiry = new RedisFeatures(connection.GetServers().First().Version).SetWithValueCheck;
+		if (fieldExpiry && !supportsFieldExpiry)
+		{
+			Assert.Inconclusive("Field-expiry coverage requires a Redis server supporting HSETEX.");
+		}
+		IDatabase db = connection.GetDatabase();
+		KeyspaceId keyspace = new("rotation-expiry-" + Guid.NewGuid().ToString("N"));
+		RedisKey currentKey = $"current.Ref.{keyspace}.first";
+		uint timestamp = (uint)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1_609_459_200 + 3600);
+		DataStoreSegmentId previous = new(0, timestamp, 9000, 20);
+		RedisKey pendingKey = $"s.Ref.{keyspace}.first.{previous}";
+		await db.StringSetAsync(currentKey, previous.ToString());
+		IDataStoreTableLog log = host.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspace, TableType.Ref, "first");
+		// Exercise multiple renewal batches, including a deletion marker.
+		RedisValue[] fields = new RedisValue[130];
+		for (int index = 0; index < fields.Length; index++)
+		{
+			fields[index] = Key((byte)index).ToByteArray();
+			await log.InsertAsync(Key((byte)index), index == 0 ? Array.Empty<byte>() : new byte[] { 1 });
+		}
+		if (!fieldExpiry && supportsFieldExpiry)
+		{
+			await db.HashFieldPersistAsync(pendingKey, fields);
+		}
+		TimeSpan shortExpiry = TimeSpan.FromSeconds(3);
+		for (int attempt = 0; attempt < 2; attempt++)
+		{
+			if (fieldExpiry)
+			{
+				await db.KeyPersistAsync(pendingKey);
+				await db.HashFieldExpireAsync(pendingKey, fields, shortExpiry);
+			}
+			if (keyExpiry)
+			{
+				await db.KeyExpireAsync(pendingKey, shortExpiry);
+			}
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => log.FlushAsync());
+			Assert.AreEqual(previous.ToString(), (await db.StringGetAsync(currentKey)).ToString());
+			if (keyExpiry)
+			{
+				Assert.IsTrue(await db.KeyTimeToLiveAsync(pendingKey) > TimeSpan.FromMinutes(25));
+			}
+			else
+			{
+				Assert.IsNull(await db.KeyTimeToLiveAsync(pendingKey));
+			}
+			if (fieldExpiry)
+			{
+				long[] remaining = await db.HashFieldGetTimeToLiveAsync(pendingKey, fields);
+				Assert.IsTrue(remaining.All(milliseconds => milliseconds > TimeSpan.FromMinutes(25).TotalMilliseconds));
+			}
+			// Cross the original expiry boundary; rejection must leave live values and deletions intact.
+			await Task.Delay(shortExpiry + TimeSpan.FromMilliseconds(100));
+			Assert.AreEqual((long)fields.Length, await db.HashLengthAsync(pendingKey));
+			Assert.IsEmpty(store.Inner.StoredPaths);
+		}
+		// Model a later write near the inherited hash deadline without waiting for the full retention window.
+		if (keyExpiry)
+		{
+			await db.KeyExpireAsync(pendingKey, shortExpiry);
+		}
+		await log.InsertAsync(Key(200), new byte[] { 1 });
+		await log.InsertAsync(Key(201), Array.Empty<byte>());
+		if (keyExpiry)
+		{
+			Assert.IsTrue(await db.KeyTimeToLiveAsync(pendingKey) > TimeSpan.FromMinutes(25));
+		}
+		else
+		{
+			Assert.IsNull(await db.KeyTimeToLiveAsync(pendingKey));
+		}
+		if (supportsFieldExpiry)
+		{
+			long[] remaining = await db.HashFieldGetTimeToLiveAsync(pendingKey, new RedisValue[] { Key(200).ToByteArray(), Key(201).ToByteArray() });
+			Assert.AreEqual(2, remaining.Length);
+			Assert.IsTrue(remaining.All(milliseconds => milliseconds > TimeSpan.FromMinutes(25).TotalMilliseconds && milliseconds <= TimeSpan.FromMinutes(30).TotalMilliseconds));
+		}
+		await Task.Delay(shortExpiry + TimeSpan.FromMilliseconds(100));
+		CollectionAssert.AreEqual(new byte[] { 1 }, (byte[]?)(await db.HashGetAsync(pendingKey, Key(200).ToByteArray())));
+		RedisValue deletion = await db.HashGetAsync(pendingKey, Key(201).ToByteArray());
+		Assert.IsFalse(deletion.IsNull);
+		Assert.IsEmpty((byte[])deletion!);
+		await RedisDataStoreTableLog.GetOrRotateSegmentAsync(db, currentKey, new(0, timestamp + 1, 1000, 10), previous);
+		await log.FlushAsync();
+		Assert.IsFalse(await db.KeyExistsAsync(pendingKey));
+		using FilesystemDataStoreTableLog reader = CreateReader(store, keyspace, "first", TableType.Ref);
+		await reader.DownloadLogSegmentAsync(previous, default);
+		int replayed = 0;
+		await foreach ((DataStoreSegmentId segment, DataStorePartitionKey key, byte[] payload) in reader.GetEntriesAsync())
+		{
+			Assert.AreEqual(previous, segment);
+			CollectionAssert.AreEqual(key.Equals(Key(0)) || key.Equals(Key(201)) ? Array.Empty<byte>() : new byte[] { 1 }, payload);
+			replayed++;
+		}
+		Assert.AreEqual(fields.Length + 2, replayed);
 	}
 
 	[TestMethod]
@@ -877,7 +1303,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 			Assert.IsTrue(await db.KeyTimeToLiveAsync(firstKey) > TimeSpan.FromMinutes(59));
 			announced = true;
 		});
-		// Cross more than one expiry-update batch, and retain the existing handling of empty tombstones.
+		// Cross more than one expiry-update batch, including empty tombstones.
 		for (byte index = 0; index < 70; index++)
 		{
 			await log.InsertAsync(Key(index), index == 0 ? Array.Empty<byte>() : new byte[] { index, 0, 255 });
@@ -889,15 +1315,13 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 			RedisKey valueKey = $"v.{type}.{keyspace}.bucket.{Key(index)}";
 			TimeSpan? ttl = await db.KeyTimeToLiveAsync(valueKey);
 			Assert.AreEqual(RedisType.String, await db.KeyTypeAsync(valueKey));
+			Assert.IsTrue(ttl > TimeSpan.FromMinutes(4) && ttl <= TimeSpan.FromMinutes(5));
 			if (index == 0)
 			{
-				// The existing flusher omits empty values; TTL reduction only covers serialized entries.
-				Assert.IsTrue(ttl > TimeSpan.FromMinutes(59));
 				CollectionAssert.AreEqual(Array.Empty<byte>(), (byte[]?)(await db.StringGetAsync(valueKey)));
 			}
 			else
 			{
-				Assert.IsTrue(ttl > TimeSpan.FromMinutes(4) && ttl <= TimeSpan.FromMinutes(5));
 				CollectionAssert.AreEqual(new byte[] { index, 0, 255 }, await log.ReadRecentValueAsync(Key(index)));
 			}
 		}
@@ -1100,7 +1524,7 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		}
 	}
 
-	private async Task<IHost> CreateHostAsync(BlockingStore store, bool redis, ICloudEventPublisher? publisher = null, bool paged = false, ILogger<RedisDataStoreTableLog>? segmentLogger = null, ICloudEventSource? eventSource = null)
+	private async Task<IHost> CreateHostAsync(BlockingStore store, bool redis, ICloudEventPublisher? publisher = null, bool paged = false, ILogger<RedisDataStoreTableLog>? segmentLogger = null, ICloudEventSource? eventSource = null, bool automaticFlush = true)
 	{
 		string? connection = redis ? RedisConnection() : null;
 		string root = Directory.CreateTempSubdirectory("datastore-flush-integration-").FullName;
@@ -1132,6 +1556,10 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 			.ConfigureTestServices(services =>
 			{
 				services.AddSingleton<IDataStoreObjectStore>(store);
+				if (!automaticFlush)
+				{
+					services.AddSingleton<IDataStoreTableLogService, ManuallyFlushedTableLogService>();
+				}
 				if (segmentLogger != null)
 				{
 					services.AddSingleton(segmentLogger);
@@ -1151,6 +1579,17 @@ public class DataStoreFlushIntegrationTests : FunctionalTestBase
 		Assert.IsTrue(hosted.FindIndex(s => s is DataStoreTableLogService) < hosted.FindIndex(s => s is DataStoreRetentionService));
 		Assert.IsTrue(hosted.FindIndex(s => s is DataStoreRetentionService) < hosted.FindIndex(s => s is BlockMaintenanceService));
 		return host;
+	}
+
+	private sealed class ManuallyFlushedTableLogService : DataStoreTableLogService
+	{
+		public ManuallyFlushedTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource,
+			IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer) : base(provider, objectStore, cloudEventSource, settings, globalSettings, logger, tracer)
+		{
+		}
+
+		// Preserve hosted startup reconciliation and shutdown flushing, but let tests own each flush.
+		protected override bool ShouldStartPolling() => false;
 	}
 
 	private FilesystemDataStoreTableLog CreateReader(IDataStoreObjectStore store, KeyspaceId keyspace, string prefix, TableType type = TableType.Blob)
