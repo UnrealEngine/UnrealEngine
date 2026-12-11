@@ -6,7 +6,7 @@
 // Include UnrealString.h.inl's includes before defining the macros, in case the macros 'poison' other headers or there are re-entrant includes.
 #include "Containers/UnrealStringIncludes.h.inl" // IWYU pragma: export
 
-// Enable small-string optimization for FUtf8String.  When enabled, FUtf8String can hold up to 15 characters inline without a heap allocation.
+// Enable small-string optimization for FUtf8String.  When enabled, FUtf8String can hold up to 14 characters inline without a heap allocation.
 #ifndef UE_UTF8STRING_USE_SSO
 #	define UE_UTF8STRING_USE_SSO 0
 #endif
@@ -21,7 +21,7 @@
 #define UE_STRING_DEPRECATED(Version, Message) UE_DEPRECATED(Version, Message)
 #if UE_UTF8STRING_USE_SSO
 #	include "Containers/SmallStringStorage.h" // IWYU pragma: export
-//	Second template argument is the inline buffer size in bytes: 16 => 15 inline chars with sizeof 16
+//	Second template argument is the inline buffer size in bytes: 16 => 14 inline chars with sizeof 16
 //	When we use 16 bytes for SSO buffer, it will reduce max capacity of a single string to ~1GB as it uses 2 top bits for flags
 //	Third argument is the string's allocator type, so MoveToArray() yields a TArray with a matching allocator.
 #	define UE_STRING_STORAGE ::UE::Core::Private::TSmallStringStorage<UE_STRING_CHARTYPE, 16, UE_STRING_CLASS::AllocatorType>

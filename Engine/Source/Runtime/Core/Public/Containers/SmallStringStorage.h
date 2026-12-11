@@ -31,10 +31,10 @@ namespace UE::Core::Private
  *     - uint8       Bytes[InInlineBytes]                                 (raw access to the category byte)
  *
  *   The last byte, Bytes[kFlagByte], encodes the category in its top two bits:
- *     - 0b00xxxxxx : small.  The remaining six bits hold (kMaxSmallNum - Num), i.e. how many more
- *                    elements may be pushed before spilling.  When that value reaches 0 the byte is the
- *                    high byte of the maximally-full buffer's trailing element - which is the null
- *                    terminator (0), so the count byte and the terminator coincide.
+ *     - 0b00xxxxxx : small.  The remaining six bits hold Num.  The byte is reserved for the count, so the
+ *                    inline buffer holds one element less than its size allows (16 bytes => 14 chars + null).
+ *                    In return an all-zero object is a valid empty string, which keeps the owning string
+ *                    type zero-constructible like its TArray-backed counterpart.
  *     - 0b10xxxxxx : heap.   The FHeapRep is active; the flag is either a free tail byte (when the inline
  *                    buffer is larger than FHeapRep, e.g. 24 bytes) or ArrayMax's top two bits (when they
  *                    are the same size, e.g. 16-byte storage - see kFlagAliasesHeapMax).
@@ -70,15 +70,15 @@ private:
 	};
 
 	static constexpr int32 InlineBytes   = InInlineBytes;
-	static constexpr int32 SmallCapacity = InlineBytes / (int32)sizeof(ElementType); // presented elements held inline
-	static constexpr int32 MaxSmallNum   = SmallCapacity;   // max presented Num held inline (=> MaxSmallNum-1 user chars + null)
-	static constexpr int32 FlagByte      = InlineBytes - 1; // index of the category / remaining-capacity byte
+	static constexpr int32 SmallCapacity = InlineBytes / (int32)sizeof(ElementType); // elements in the inline buffer, including the one that overlaps the flag byte
+	static constexpr int32 MaxSmallNum   = (InlineBytes - 1) / (int32)sizeof(ElementType); // max presented Num held inline (=> MaxSmallNum-1 user chars + null)
+	static constexpr int32 FlagByte      = InlineBytes - 1; // index of the category / count byte
 	static constexpr uint8 CategoryMask  = 0xC0;
 	static constexpr uint8 HeapFlag      = 0x80;
 	static constexpr uint8 Tombstone     = 0xC0;
 
 	static_assert(InlineBytes % (int32)sizeof(ElementType) == 0, "The inline buffer size must be a whole multiple of the element size.");
-	static_assert(SmallCapacity >= 1 && MaxSmallNum < 64, "The inline buffer must hold at least one element and at most 63 (the count must fit in 6 bits).");
+	static_assert(MaxSmallNum >= 1 && MaxSmallNum < 64, "The inline buffer must hold at least one element and at most 63 (the count must fit in 6 bits).");
 	static_assert(InlineBytes >= (int32)sizeof(FHeapRep), "The inline buffer must be at least as large as the heap representation.");
 
 	// When the inline buffer is exactly the size of FHeapRep (e.g. 16-byte storage), the flag byte at [FlagByte] is the most-significant byte of the heap capacity (ArrayMax).
@@ -111,12 +111,12 @@ private:
 
 	FORCEINLINE SizeType SmallNum() const
 	{
-		return MaxSmallNum - (SizeType)Bytes[FlagByte];
+		return (SizeType)Bytes[FlagByte];
 	}
 
 	FORCEINLINE void SetSmallNum(SizeType Number)
 	{
-		Bytes[FlagByte] = (uint8)(MaxSmallNum - Number);
+		Bytes[FlagByte] = (uint8)Number;
 	}
 
 	// Heap capacity, with the category bits masked off when they share ArrayMax's top byte.
@@ -325,8 +325,6 @@ public:
 	[[nodiscard]] explicit consteval TSmallStringStorage(EConstEval)
 		: Bytes{}
 	{
-		// Operate on Bytes (not Small) so this is valid for multi-byte element types, where FlagByte is not a valid Small index. remaining == MaxSmallNum => Num()==0 (empty).
-		Bytes[FlagByte] = (uint8)MaxSmallNum;
 	}
 
 	[[nodiscard]] TSmallStringStorage(const TSmallStringStorage& Other)
@@ -748,7 +746,11 @@ public:
 	template <typename ArchiveType>
 	void CountBytes(ArchiveType& Ar) const
 	{
-		Ar.CountBytes((SIZE_T)Num() * sizeof(ElementType), (SIZE_T)Max() * sizeof(ElementType));
+		// Inline characters are part of the string object, so only a heap buffer counts as allocated memory
+		if (IsHeap())
+		{
+			Ar.CountBytes((SIZE_T)Heap.ArrayNum * sizeof(ElementType), (SIZE_T)HeapMax() * sizeof(ElementType));
+		}
 	}
 
 	//
@@ -780,5 +782,5 @@ public:
 template <typename InElementType, int32 InInlineBytes, typename InAllocatorType>
 struct TIsZeroConstructType<::UE::Core::Private::TSmallStringStorage<InElementType, InInlineBytes, InAllocatorType>>
 {
-	static constexpr bool Value = false;
+	static constexpr bool Value = true;
 };
