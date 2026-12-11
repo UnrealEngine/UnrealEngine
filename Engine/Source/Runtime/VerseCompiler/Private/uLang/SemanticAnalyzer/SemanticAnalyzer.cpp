@@ -22661,6 +22661,18 @@ private:
     {
         CExprIdentifierUnresolved& Identifier = *ElementAnalysis.IdentifierAst;
 
+        // A definition as the value, e.g. `s := r := struct{}`, would be analyzed in the type alias's Deferred_Type
+        // task, after the phases that set up a type definition have run.
+        if (DefinitionAst.Value()->GetNodeType() == EAstNodeType::Definition
+            && VerseFN::UploadedAtFNVersion::DisallowDefinitionAsTypeAliasValue(_Context._Package->_UploadedAtFNVersion))
+        {
+            AppendGlitch(
+                *DefinitionAst.Value(),
+                EDiagnostic::ErrSemantic_Unsupported,
+                "The value of a type alias can't be a definition. Define the type separately, and then alias it by name.");
+            return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
+        }
+
         // Create the type alias
         TSRef<CTypeAlias> TypeAlias = _Context._Scope->CreateTypeAlias(Identifier._Symbol);
 
