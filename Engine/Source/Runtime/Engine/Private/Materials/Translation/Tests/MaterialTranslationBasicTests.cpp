@@ -30,6 +30,7 @@
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "MIR/MIRValues.h"
+#include "RenderUtils.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -41,6 +42,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialTranslationConstantPlusVectorParameter
 bool FMaterialTranslationConstantPlusVectorParameterTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::MaterialTranslationTests;
+
+	// The pinned HLSL includes the default Substrate front material, which the translation adds only when Substrate is enabled.
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
 
 	const TStrongObjectPtr<UMaterial> Material = NewTestMaterial();
 

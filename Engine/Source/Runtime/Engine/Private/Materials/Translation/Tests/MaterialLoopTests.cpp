@@ -29,6 +29,7 @@
 #include "MIR/MIREmitter.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"
+#include "RenderUtils.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -92,6 +93,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLoopHLSLTest,
 bool FMaterialLoopHLSLTest::RunTest(const FString& Parameters)
 {
 	using namespace MaterialLoopTests;
+
+	// The pinned HLSL includes the default Substrate front material, which the translation adds only when Substrate is enabled.
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
 
 	TStrongObjectPtr<UMaterial> Material = NewTestMaterial();
 

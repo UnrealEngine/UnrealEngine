@@ -13,6 +13,7 @@
 #include "MIR/MIRModule.h"
 #include "MIR/Tests/MIRTestUtils.h"
 #include "MIR/MIRValues.h"
+#include "RenderUtils.h"
 
 // Tuples through the material translator: custom outputs and HLSL lowering. No material expression emits tuples, so the
 // tests emit them from a test custom output. How MIR builds and analyzes tuples is tested by the MIR core, see
@@ -517,6 +518,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTupleTranslationHLSLTest, "System.Engine.Mater
 bool FTupleTranslationHLSLTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::TupleTranslationTests;
+
+	// The pinned HLSL numbers its locals after the default Substrate front material, which the translation adds only when
+	// Substrate is enabled.
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
 
 	for (const FHLSLCase& Case : MakeHLSLCases())
 	{
