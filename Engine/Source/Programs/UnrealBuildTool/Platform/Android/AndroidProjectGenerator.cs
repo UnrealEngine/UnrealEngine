@@ -246,7 +246,7 @@ namespace UnrealBuildTool
 			return String.Empty;
 		}
 		
-		public override IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
+		public override IReadOnlyList<string> GetSystemIncludeSearchPaths(UEBuildTarget inTarget)
 		{
 			UnrealArch architecture = inTarget.Architectures.Architectures.Count >= 1 ? inTarget.Architectures.Architectures[0] : UnrealArch.X64;
 			string ndkArch = UEDeployAndroid.GetNDKArch(architecture);

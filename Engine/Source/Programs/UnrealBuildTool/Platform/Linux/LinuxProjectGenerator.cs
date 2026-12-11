@@ -40,7 +40,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
+		public override IReadOnlyList<string> GetSystemIncludeSearchPaths(UEBuildTarget inTarget)
 		{
 			List<string> result = [];
 			string? useLibcxxEnvVarOverride = Environment.GetEnvironmentVariable("UE_LINUX_USE_LIBCXX");

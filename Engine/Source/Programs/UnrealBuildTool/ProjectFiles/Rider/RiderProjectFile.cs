@@ -488,7 +488,7 @@ namespace UnrealBuildTool
 			PlatformProjectGenerator? projGenerator = platformProjectGenerators.GetPlatformProjectGenerator(target.Platform, true);
 			if (projGenerator != null)
 			{
-				foreach (string path in projGenerator.GetSystemIncludePaths(target))
+				foreach (string path in projGenerator.GetSystemIncludeSearchPaths(target))
 				{
 					writer.WriteValue(path);
 				}

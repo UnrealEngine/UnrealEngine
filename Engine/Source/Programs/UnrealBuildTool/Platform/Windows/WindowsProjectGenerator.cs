@@ -174,7 +174,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
+		public override IReadOnlyList<string> GetSystemIncludeSearchPaths(UEBuildTarget inTarget)
 		{
 			List<string> result = [];
 			foreach (DirectoryReference path in inTarget.Rules.WindowsPlatform.Environment!.IncludePaths)

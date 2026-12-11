@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using EpicGames.Core;
+using Microsoft.Build.Construction;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
@@ -39,6 +40,22 @@ namespace UnrealBuildTool
 		public virtual void GenerateGameProperties(UnrealTargetConfiguration configuration, StringBuilder vcProjectFileContent, TargetType targetType, DirectoryReference rootDirectory, FileReference targetFilePath)
 		{
 			// Do nothing
+		}
+
+		/// <summary>
+		/// Appends the platform-specific properties of a project configuration to a property group. By default, appends the text of <see cref="GenerateGameProperties"/>.
+		/// </summary>
+		/// <param name="inPlatform">The UnrealTargetPlatform being built</param>
+		/// <param name="configuration">The UnrealTargetConfiguration being built</param>
+		/// <param name="targetType">The type of target (game or program)</param>
+		/// <param name="rootDirectory">The root directory of the target</param>
+		/// <param name="targetFilePath">Path to the .target.cs file</param>
+		/// <param name="propertyGroup">The property group of the configuration</param>
+		public virtual void AppendGameProperties(UnrealTargetPlatform inPlatform, UnrealTargetConfiguration configuration, TargetType targetType, DirectoryReference rootDirectory, FileReference targetFilePath, ProjectPropertyGroupElement propertyGroup)
+		{
+			StringBuilder text = new();
+			GenerateGameProperties(configuration, text, targetType, rootDirectory, targetFilePath);
+			MSBuildFile.AppendFragment(propertyGroup, text.ToString(), $"{nameof(GenerateGameProperties)} of {inPlatform}");
 		}
 
 		public virtual bool RequiresVSUserFileGeneration()
@@ -145,6 +162,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Appends the project configuration properties that must be included before the default props file for all configurations. By default, appends the text of <see cref="GetVisualStudioPreDefaultString(UnrealTargetPlatform, StringBuilder)"/>.
+		/// </summary>
+		/// <param name="inPlatform">The UnrealTargetPlatform being built</param>
+		/// <param name="propertyGroup">The property group that receives the properties</param>
+		public virtual void AppendVisualStudioPreDefaultProperties(UnrealTargetPlatform inPlatform, ProjectPropertyGroupElement propertyGroup)
+		{
+			StringBuilder text = new();
+			GetVisualStudioPreDefaultString(inPlatform, text);
+			MSBuildFile.AppendFragment(propertyGroup, text.ToString(), $"{nameof(GetVisualStudioPreDefaultString)} of {inPlatform}");
+		}
+
+		/// <summary>
 		/// Return project configuration settings that must be included before the default props file
 		/// </summary>
 		/// <param name="inPlatform">The UnrealTargetPlatform being built</param>
@@ -153,6 +182,19 @@ namespace UnrealBuildTool
 		/// <returns>string    The custom configuration section for the project file; Empty string if it doesn't require one</returns>
 		public virtual void GetVisualStudioPreDefaultString(UnrealTargetPlatform inPlatform, UnrealTargetConfiguration inConfiguration, StringBuilder projectFileBuilder)
 		{
+		}
+
+		/// <summary>
+		/// Appends the project configuration properties that must be included before the default props file. By default, appends the text of <see cref="GetVisualStudioPreDefaultString(UnrealTargetPlatform, UnrealTargetConfiguration, StringBuilder)"/>.
+		/// </summary>
+		/// <param name="inPlatform">The UnrealTargetPlatform being built</param>
+		/// <param name="inConfiguration">The UnrealTargetConfiguration being built</param>
+		/// <param name="propertyGroup">The property group that receives the properties</param>
+		public virtual void AppendVisualStudioPreDefaultProperties(UnrealTargetPlatform inPlatform, UnrealTargetConfiguration inConfiguration, ProjectPropertyGroupElement propertyGroup)
+		{
+			StringBuilder text = new();
+			GetVisualStudioPreDefaultString(inPlatform, inConfiguration, text);
+			MSBuildFile.AppendFragment(propertyGroup, text.ToString(), $"{nameof(GetVisualStudioPreDefaultString)} of {inPlatform}");
 		}
 
 		/// <summary>
@@ -166,6 +208,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Appends the platform toolset properties of the project configuration. By default, appends the text of <see cref="GetVisualStudioPlatformToolsetString"/>.
+		/// </summary>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="propertyGroup">The property group that receives the properties</param>
+		public virtual void AppendVisualStudioPlatformToolsetProperties(VSSettings inVSSettings, ProjectPropertyGroupElement propertyGroup)
+		{
+			StringBuilder text = new();
+			GetVisualStudioPlatformToolsetString(inVSSettings, text);
+			MSBuildFile.AppendFragment(propertyGroup, text.ToString(), $"{nameof(GetVisualStudioPlatformToolsetString)} of {inVSSettings.Platform}");
+		}
+
+		/// <summary>
 		/// Return any custom property group lines
 		/// </summary>
 		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
@@ -173,6 +227,18 @@ namespace UnrealBuildTool
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
 		public virtual void GetAdditionalVisualStudioPropertyGroups(VSSettings inVSSettings, StringBuilder projectFileBuilder)
 		{
+		}
+
+		/// <summary>
+		/// Appends any custom property groups to the project file. By default, appends the text of <see cref="GetAdditionalVisualStudioPropertyGroups"/>.
+		/// </summary>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="project">The root element of the project file</param>
+		public virtual void AppendAdditionalVisualStudioPropertyGroups(VSSettings inVSSettings, ProjectRootElement project)
+		{
+			StringBuilder text = new();
+			GetAdditionalVisualStudioPropertyGroups(inVSSettings, text);
+			MSBuildFile.AppendFragment(project, text.ToString(), $"{nameof(GetAdditionalVisualStudioPropertyGroups)} of {inVSSettings.Platform}");
 		}
 
 		/// <summary>
@@ -201,6 +267,22 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Appends any custom paths for VisualStudio this platform requires, such as ReferencePath, LibraryPath, LibraryWPath, IncludePath and ExecutablePath. By default, appends the text of <see cref="GetVisualStudioPathsEntries"/>.
+		/// </summary>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="targetType">The type of target (game or program)</param>
+		/// <param name="targetRulesPath">Path to the .target.cs file</param>
+		/// <param name="projectFilePath">Path to the project file</param>
+		/// <param name="nmakeOutputPath">Output path for NMake</param>
+		/// <param name="propertyGroup">The property group of the configuration</param>
+		public virtual void AppendVisualStudioPathsEntries(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nmakeOutputPath, ProjectPropertyGroupElement propertyGroup)
+		{
+			StringBuilder text = new();
+			GetVisualStudioPathsEntries(inVSSettings, targetType, targetRulesPath, projectFilePath, nmakeOutputPath, text);
+			MSBuildFile.AppendFragment(propertyGroup, text.ToString(), $"{nameof(GetVisualStudioPathsEntries)} of {inVSSettings.Platform}");
+		}
+
+		/// <summary>
 		/// Return any custom property settings. These will be included in the ImportGroup section
 		/// </summary>
 		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
@@ -208,6 +290,23 @@ namespace UnrealBuildTool
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
 		public virtual void GetVisualStudioImportGroupProperties(VSSettings inVSSettings, StringBuilder projectFileBuilder)
 		{
+		}
+
+		/// <summary>
+		/// Appends a PropertySheets import group with any custom property settings to the project file, if the platform has any. By default, appends the text of <see cref="GetVisualStudioImportGroupProperties"/>.
+		/// </summary>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="condition">Value of the Condition attribute of the import group</param>
+		/// <param name="project">The root element of the project file</param>
+		public virtual void AppendVisualStudioImportGroupProperties(VSSettings inVSSettings, string condition, ProjectRootElement project)
+		{
+			StringBuilder text = new();
+			GetVisualStudioImportGroupProperties(inVSSettings, text);
+			if (text.Length != 0)
+			{
+				ProjectImportGroupElement propertySheets = MSBuildFile.AppendImportGroup(project, "PropertySheets", condition);
+				MSBuildFile.AppendFragment(propertySheets, text.ToString(), $"{nameof(GetVisualStudioImportGroupProperties)} of {inVSSettings.Platform}");
+			}
 		}
 
 		/// <summary>
@@ -221,6 +320,18 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Appends any custom property settings that make values available to all other imports. By default, appends the text of <see cref="GetVisualStudioGlobalProperties"/>.
+		/// </summary>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="project">The root element of the project file</param>
+		public virtual void AppendVisualStudioGlobalProperties(VSSettings inVSSettings, ProjectRootElement project)
+		{
+			StringBuilder text = new();
+			GetVisualStudioGlobalProperties(inVSSettings, text);
+			MSBuildFile.AppendFragment(project, text.ToString(), $"{nameof(GetVisualStudioGlobalProperties)} of {inVSSettings.Platform}");
+		}
+
+		/// <summary>
 		/// Return any custom target overrides. These will be included last in the project file so they have the opportunity to override any existing settings.
 		/// </summary>
 		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
@@ -228,6 +339,18 @@ namespace UnrealBuildTool
 		/// <returns>string    The custom property import lines for the project file; Empty string if it doesn't require one</returns>
 		public virtual void GetVisualStudioTargetOverrides(VSSettings inVSSettings, StringBuilder projectFileBuilder)
 		{
+		}
+
+		/// <summary>
+		/// Appends any custom target overrides, which can override existing settings when they come last in the project file. By default, appends the text of <see cref="GetVisualStudioTargetOverrides"/>.
+		/// </summary>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="project">The root element of the project file</param>
+		public virtual void AppendVisualStudioTargetOverrides(VSSettings inVSSettings, ProjectRootElement project)
+		{
+			StringBuilder text = new();
+			GetVisualStudioTargetOverrides(inVSSettings, text);
+			MSBuildFile.AppendFragment(project, text.ToString(), $"{nameof(GetVisualStudioTargetOverrides)} of {inVSSettings.Platform}");
 		}
 
 		/// <summary>
@@ -246,6 +369,21 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Appends any custom layout directory sections to the project file. By default, appends the text of <see cref="GetVisualStudioLayoutDirSection"/>.
+		/// </summary>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="inConditionString">The Condition attribute of the configuration, as text</param>
+		/// <param name="targetType">The type of target (game or program)</param>
+		/// <param name="targetRulesPath">Path to the .target.cs file</param>
+		/// <param name="projectFilePath">Path to the project file</param>
+		/// <param name="nmakeOutputPath">Output path for NMake</param>
+		/// <param name="project">The root element of the project file</param>
+		public virtual void AppendVisualStudioLayoutDirSection(VSSettings inVSSettings, string inConditionString, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, FileReference nmakeOutputPath, ProjectRootElement project)
+		{
+			MSBuildFile.AppendFragment(project, GetVisualStudioLayoutDirSection(inVSSettings, inConditionString, targetType, targetRulesPath, projectFilePath, nmakeOutputPath), $"{nameof(GetVisualStudioLayoutDirSection)} of {inVSSettings.Platform}");
+		}
+
+		/// <summary>
 		/// Get the output manifest section, if required
 		/// </summary>
 		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
@@ -256,6 +394,19 @@ namespace UnrealBuildTool
 		public virtual string GetVisualStudioOutputManifestSection(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath)
 		{
 			return "";
+		}
+
+		/// <summary>
+		/// Appends the output manifest section to the project file, if required. By default, appends the text of <see cref="GetVisualStudioOutputManifestSection"/>.
+		/// </summary>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="targetType">The type of the target being built</param>
+		/// <param name="targetRulesPath">Path to the .target.cs file</param>
+		/// <param name="projectFilePath">Path to the project file</param>
+		/// <param name="project">The root element of the project file</param>
+		public virtual void AppendVisualStudioOutputManifestSection(VSSettings inVSSettings, TargetType targetType, FileReference targetRulesPath, FileReference projectFilePath, ProjectRootElement project)
+		{
+			MSBuildFile.AppendFragment(project, GetVisualStudioOutputManifestSection(inVSSettings, targetType, targetRulesPath, projectFilePath), $"{nameof(GetVisualStudioOutputManifestSection)} of {inVSSettings.Platform}");
 		}
 
 		/// <summary>
@@ -328,6 +479,25 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Appends the elements of the user file for the given platform/configuration/target. By default, appends the text of <see cref="GetVisualStudioUserFileStrings"/>.
+		/// </summary>
+		/// <param name="vcUserFileSettings">Configuration for user file creation/patching/etc.</param>
+		/// <param name="inVSSettings">The ProjectFileSettings that contains the project platform/configuration/etc info being built</param>
+		/// <param name="inConditionString">The Condition attribute of the configuration, as text</param>
+		/// <param name="inTargetRules">The target rules</param>
+		/// <param name="targetRulesPath">The target rules path</param>
+		/// <param name="projectFilePath">The project file path</param>
+		/// <param name="nmakeOutputPath">Output path for NMake</param>
+		/// <param name="projectName">The name of the project</param>
+		/// <param name="uprojectPath">Path to the project .uproject file</param>
+		/// <param name="foreignUProjectPath">Path to foreign .uproject file, if any</param>
+		/// <param name="userFile">The root element of the user file</param>
+		public virtual void AppendVisualStudioUserFileElements(VisualStudioUserFileSettings vcUserFileSettings, VSSettings inVSSettings, string inConditionString, TargetRules inTargetRules, FileReference targetRulesPath, FileReference projectFilePath, FileReference? nmakeOutputPath, string projectName, string uprojectPath, string? foreignUProjectPath, ProjectRootElement userFile)
+		{
+			MSBuildFile.AppendFragment(userFile, GetVisualStudioUserFileStrings(vcUserFileSettings, inVSSettings, inConditionString, inTargetRules, targetRulesPath, projectFilePath, nmakeOutputPath, projectName, uprojectPath, foreignUProjectPath), $"{nameof(GetVisualStudioUserFileStrings)} of {inVSSettings.Platform}");
+		}
+
+		/// <summary>
 		/// For Additional Project Property files that need to be written out.  This is currently used only on Android. 
 		/// </summary>
 		public virtual void WriteAdditionalPropFile()
@@ -392,6 +562,19 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Appends any additional build targets for the given platform to the project file. By default, appends the text of <see cref="GetVisualStudioTargetsString"/>.
+		/// </summary>
+		/// <param name="inPlatform">The platform being added</param>
+		/// <param name="inPlatformConfigurations">List of build configurations for the platform</param>
+		/// <param name="project">The root element of the project file</param>
+		public virtual void AppendVisualStudioTargets(UnrealTargetPlatform inPlatform, List<ProjectBuildConfiguration> inPlatformConfigurations, ProjectRootElement project)
+		{
+			StringBuilder text = new();
+			GetVisualStudioTargetsString(inPlatform, inPlatformConfigurations, text);
+			MSBuildFile.AppendFragment(project, text.ToString(), $"{nameof(GetVisualStudioTargetsString)} of {inPlatform}");
+		}
+
+		/// <summary>
 		/// Get include paths to system headers (STL, SDK, ...) needed for coding assistance features in IDE
 		/// </summary>
 		/// <param name="inTarget">Target for which include paths shall be returned</param>
@@ -399,6 +582,16 @@ namespace UnrealBuildTool
 		public virtual IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
 		{
 			return [];
+		}
+
+		/// <summary>
+		/// Gets the include paths of the system headers (STL, SDK, ...) for coding assistance in an IDE. By default, returns the paths of <see cref="GetSystemIncludePaths"/>.
+		/// </summary>
+		/// <param name="inTarget">Target for which include paths shall be returned</param>
+		/// <returns>The include paths in search order</returns>
+		public virtual IReadOnlyList<string> GetSystemIncludeSearchPaths(UEBuildTarget inTarget)
+		{
+			return [.. GetSystemIncludePaths(inTarget)];
 		}
 	}
 }

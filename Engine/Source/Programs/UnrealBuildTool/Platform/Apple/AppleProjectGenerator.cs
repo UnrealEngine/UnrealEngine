@@ -27,7 +27,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public override IList<string> GetSystemIncludePaths(UEBuildTarget inTarget)
+		public override IReadOnlyList<string> GetSystemIncludeSearchPaths(UEBuildTarget inTarget)
 		{
 			if (UEBuildPlatform.IsPlatformInGroup(BuildHostPlatform.Current.Platform, UnrealPlatformGroup.Apple))
 			{
@@ -41,9 +41,9 @@ namespace UnrealBuildTool
 
 		private sealed class XcrunRunner
 		{
-			private readonly ConcurrentDictionary<string, Lazy<IList<string>>> _cachedIncludePaths = new();
+			private readonly ConcurrentDictionary<string, Lazy<IReadOnlyList<string>>> _cachedIncludePaths = new();
 
-			public IList<string> GetAppleSystemIncludePaths(UnrealArch architecture, UnrealTargetPlatform platform)
+			public IReadOnlyList<string> GetAppleSystemIncludePaths(UnrealArch architecture, UnrealTargetPlatform platform)
 			{
 				if (!UEBuildPlatform.IsPlatformInGroup(platform, UnrealPlatformGroup.Apple))
 				{
@@ -51,10 +51,10 @@ namespace UnrealBuildTool
 				}
 
 				string sdkPath = GetSDKPath(architecture, platform);
-				return _cachedIncludePaths.GetOrAdd(sdkPath, path => new Lazy<IList<string>>(() => CalculateSystemIncludePaths(path))).Value;
+				return _cachedIncludePaths.GetOrAdd(sdkPath, path => new Lazy<IReadOnlyList<string>>(() => CalculateSystemIncludePaths(path))).Value;
 			}
 
-			private static IList<string> CalculateSystemIncludePaths(string sdkPath)
+			private static IReadOnlyList<string> CalculateSystemIncludePaths(string sdkPath)
 			{
 				List<string> arguments = ["clang++", "-Wp,-v", "-x", "c++", "/dev/null", "-fsyntax-only"];
 				if (!String.IsNullOrEmpty(sdkPath))

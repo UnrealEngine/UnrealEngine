@@ -19,7 +19,7 @@ public class AppleProjectGeneratorTests
 	/// </summary>
 	[TestMethod]
 	[OSCondition(OperatingSystems.OSX)]
-	public void GetSystemIncludePathsReturnsTheArm64PathsForAMacTargetWithArm64AndX64()
+	public void GetSystemIncludeSearchPathsUsesFirstArchitecture()
 	{
 		if (!UEBuildPlatform.TryGetBuildPlatform(UnrealTargetPlatform.Mac, out UEBuildPlatform? buildPlatform) || buildPlatform.HasRequiredSDKsInstalled() != SDKStatus.Valid)
 		{
@@ -31,10 +31,10 @@ public class AppleProjectGeneratorTests
 		target.Platform = UnrealTargetPlatform.Mac;
 		MacProjectGenerator generator = new(new CommandLineArguments([]), new TestLogger());
 		target.Architectures = new UnrealArchitectures(UnrealArch.Arm64);
-		List<string> expected = [.. generator.GetSystemIncludePaths(target)];
+		List<string> expected = [.. generator.GetSystemIncludeSearchPaths(target)];
 
 		target.Architectures = new UnrealArchitectures([UnrealArch.Arm64, UnrealArch.X64]);
-		List<string> actual = [.. generator.GetSystemIncludePaths(target)];
+		List<string> actual = [.. generator.GetSystemIncludeSearchPaths(target)];
 
 		Assert.AreNotEqual(0, expected.Count);
 		CollectionAssert.AreEqual(expected, actual);

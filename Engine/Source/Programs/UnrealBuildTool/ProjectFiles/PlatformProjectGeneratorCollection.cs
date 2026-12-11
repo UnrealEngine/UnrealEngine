@@ -3,6 +3,7 @@
 
 using System.Text;
 using EpicGames.Core;
+using Microsoft.Build.Construction;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
@@ -108,6 +109,23 @@ namespace UnrealBuildTool
 				_projectGeneratorDictionary[inPlatform].GenerateGameProperties(configuration, vcProjectFileContent, targetType, rootDirectory, targetFilePath);
 			}
 			return true;
+		}
+
+		/// <summary>
+		/// Appends the special project properties of the platform project generator of a platform, if it has one, to a property group
+		/// </summary>
+		/// <param name="inPlatform">The UnrealTargetPlatform being built</param>
+		/// <param name="configuration">The UnrealTargetConfiguration being built</param>
+		/// <param name="targetType">The type of target (game or program)</param>
+		/// <param name="rootDirectory">The root directory of the target</param>
+		/// <param name="targetFilePath">Path to the .target.cs file</param>
+		/// <param name="propertyGroup">The property group of the configuration</param>
+		public void AppendGamePlatformSpecificProperties(UnrealTargetPlatform inPlatform, UnrealTargetConfiguration configuration, TargetType targetType, DirectoryReference rootDirectory, FileReference targetFilePath, ProjectPropertyGroupElement propertyGroup)
+		{
+			if (_projectGeneratorDictionary.TryGetValue(inPlatform, out PlatformProjectGenerator? generator))
+			{
+				generator.AppendGameProperties(inPlatform, configuration, targetType, rootDirectory, targetFilePath, propertyGroup);
+			}
 		}
 
 		public bool PlatformRequiresVSUserFileGeneration(List<UnrealTargetPlatform> inPlatforms)
