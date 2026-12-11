@@ -1330,6 +1330,8 @@ $ ExcludedFilePaths : Semi-colon separated list of paths that should not be adde
 
 $ bWriteOnlySlnxForVisualStudio2026 : Whether to write only the .slnx file, without the .sln file, for the primary, Automation and DotNet solutions in the Visual Studio 2026 format. The Visual Studio 2022 format always writes both.
 
+$ bPerConfigurationIntelliSense : Whether to create the IntelliSense environments of every default IntelliSense configuration of the targets of each project.
+
 $ bBuildUBTInDebug : Forces UBT to be built in debug configuration, regardless of the solution configuration
 
 $ bHeadersAsClCompile : Whether to treat headers as ClCompile. May cause intellisense issues but allows the VS Compile command to build headers.
