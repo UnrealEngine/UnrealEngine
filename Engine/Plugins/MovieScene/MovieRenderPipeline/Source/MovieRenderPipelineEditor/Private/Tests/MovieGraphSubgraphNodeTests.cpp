@@ -6,6 +6,7 @@
 #include "MovieGraphEditorTestUtilities.h"
 
 #include "Async/Async.h"
+#include "AutoRTFM.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
@@ -161,7 +162,7 @@ bool FMovieGraphSubgraphSaveDoesNotLoadTest::RunTest(const FString& Parameters)
 	const FString MissingAssetName = FString::Printf(TEXT("SubgraphNodeTestMissing_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 	const FString MissingAssetPath = FString::Printf(TEXT("%s%s.%s"), *UnrelatedGraph.GetMountRoot(), *MissingAssetName, *MissingAssetName);
 	int32 NumLoadAttempts = 0;
-	const FDelegateHandle LoadHandle = FCoreDelegates::OnSyncLoadPackage.AddLambda([&NumLoadAttempts, &MissingAssetName](const FString& InPackageName)
+	const FDelegateHandle LoadHandle = FCoreDelegates::OnSyncLoadPackage.AddLambda([&NumLoadAttempts, &MissingAssetName] AUTORTFM_ENABLE (const FString& InPackageName)
 	{
 		if (InPackageName.Contains(MissingAssetName))
 		{
