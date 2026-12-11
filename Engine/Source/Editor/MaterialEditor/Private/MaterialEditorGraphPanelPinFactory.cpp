@@ -13,6 +13,7 @@
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "MaterialEditor/MaterialPins/SGraphPinMaterialInput.h"
 #include "MaterialEditor/MaterialPins/SGraphPinMaterialName.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Misc/Optional.h"
 #include "PropertyEditorUtils.h"
 #include "SGraphPin.h"
@@ -54,7 +55,7 @@ TSharedPtr<class SGraphPin> FMaterialEditorGraphPanelPinFactory::CreatePin(class
 			TArray<FProperty*> InputProperties;
 			if (NodeOwner->IsA<UMaterialExpression>())
 			{
-				InputProperties = CastChecked<UMaterialExpression>(NodeOwner)->GetInputPinProperty(InPin->SourceIndex);
+				InputProperties = CastChecked<UMaterialExpression>(NodeOwner)->GetPartial<FMaterialExpressionEditorFunctions>().GetInputPinProperty(InPin->SourceIndex);
 			}
 			FProperty* InProperty = InputProperties.Num() > 0 ? InputProperties[0] : nullptr;
 

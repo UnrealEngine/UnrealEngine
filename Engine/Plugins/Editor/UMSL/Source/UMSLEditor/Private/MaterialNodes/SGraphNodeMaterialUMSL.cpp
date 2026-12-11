@@ -3,6 +3,7 @@
 
 #include "MaterialNodes/SGraphNodeMaterialUMSL.h"
 
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Images/SImage.h"
@@ -167,7 +168,7 @@ void SGraphNodeMaterialUMSL::OnAdvancedViewChanged(const ECheckBoxState NewCheck
 
 	// How the node is shown isn't an edit to undo, and the material doesn't depend on it, so the preview isn't updated.
 	Expression->ShowCode = NewCheckedState == ECheckBoxState::Checked;
-	Expression->ForcePropertyValueChanged(FindFProperty<FProperty>(UMaterialExpressionUMSL::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterialExpressionUMSL, ShowCode)), false);
+	Expression->GetPartial<FMaterialExpressionEditorFunctions>().ForcePropertyValueChanged(FindFProperty<FProperty>(UMaterialExpressionUMSL::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterialExpressionUMSL, ShowCode)), false);
 }
 
 ECheckBoxState SGraphNodeMaterialUMSL::IsAdvancedViewChecked() const

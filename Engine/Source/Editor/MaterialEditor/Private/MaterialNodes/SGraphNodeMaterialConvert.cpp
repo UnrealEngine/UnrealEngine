@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "Materials/MaterialExpressionConvert.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Misc/Attribute.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
@@ -739,7 +740,7 @@ void SGraphNodeMaterialConvert::FormConnection(TSharedPtr<SConvertInnerPin> Inne
 
 	// Add new convert mapping and refresh
 	ConvertExpression->ConvertMappings.Add(NewConvertMapping);
-	ConvertExpression->RefreshNode();
+	ConvertExpression->GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode();
 
 	// Input Pins can have multiple connections
 	InputPin->AddConnection(OutputPin);
@@ -785,7 +786,7 @@ void SGraphNodeMaterialConvert::BreakConnections(TSharedPtr<SConvertInnerPin> In
 		}
 	);
 
-	ConvertExpression->RefreshNode();
+	ConvertExpression->GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode();
 
 	InnerPin->RemoveAllConnections();
 }
@@ -834,7 +835,7 @@ void SGraphNodeMaterialConvert::SetDefaultValue(TSharedPtr<SConvertInnerPin> Inn
 		ConvertExpression->ConvertOutputs[PinIndex].DefaultValue.Component(ComponentIndex) = InDefaultValue;
 	}
 
-	ConvertExpression->RefreshNode();
+	ConvertExpression->GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode();
 }
 
 TSharedPtr<SConvertInnerPin> SGraphNodeMaterialConvert::GetInnerPin(bool bInputPin, const int32 InPinIndex, const int32 InComponentIndex) const

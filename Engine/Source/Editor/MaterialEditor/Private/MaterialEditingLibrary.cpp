@@ -7,6 +7,7 @@
 #include "MaterialEditor.h"
 #include "MaterialInstanceEditor.h"
 #include "MaterialEditorUtilities.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInstanceConstantBuildData.h"
@@ -312,7 +313,7 @@ namespace MaterialEditingLibraryImpl
 			int32 ConnectedHeight = LayoutInfo.Connected ? LayoutInfo.Connected->MaterialExpressionEditorY : 0;
 			MaterialExpression->MaterialExpressionEditorY = FMath::Max( ColumnHeight, ConnectedHeight );
 
-			ColumnHeight = MaterialExpression->MaterialExpressionEditorY + MaterialExpression->GetHeight() + ME_STD_HPADDING;
+			ColumnHeight = MaterialExpression->MaterialExpressionEditorY + MaterialExpression->GetPartial<FMaterialExpressionEditorFunctions>().GetHeight() + ME_STD_HPADDING;
 		}
 	}
 

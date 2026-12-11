@@ -5,6 +5,7 @@
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialCustom.h"
 
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode_Custom)
 
@@ -72,7 +73,7 @@ void UMaterialGraphNode_Custom::ChangeProperty(FString PropertyName, bool bUpdat
 
 		if (Name == PropertyName)
 		{
-			Expression->ForcePropertyValueChanged(Property, bUpdatePreview);
+			Expression->GetPartial<FMaterialExpressionEditorFunctions>().ForcePropertyValueChanged(Property, bUpdatePreview);
 			break;
 		}
 	}

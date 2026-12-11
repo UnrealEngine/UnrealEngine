@@ -6,6 +6,8 @@
 =============================================================================*/
 
 #include "MaterialGraph/MaterialGraphNode.h"
+#include "MaterialEditor/MaterialNodes/MaterialGraphNodeWidgetFactory.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -792,15 +794,15 @@ EMaterialValueType UMaterialGraphNode::GetPinMaterialValueType(const UEdGraphPin
 
 void UMaterialGraphNode::PinDefaultValueChanged(UEdGraphPin* Pin)
 {
-	MaterialExpression->PinDefaultValueChanged(Pin->SourceIndex, Pin->DefaultValue);
+	MaterialExpression->GetPartial<FMaterialExpressionEditorFunctions>().PinDefaultValueChanged(Pin->SourceIndex, Pin->DefaultValue);
 }
 
 TSharedPtr<SGraphNode> UMaterialGraphNode::CreateVisualWidget()
 {
-	// First check to see if CreateCustomGraphNodeWidget returns a valid widget
-	TSharedPtr<SGraphNode> OutGraphNode = MaterialExpression->CreateCustomGraphNodeWidget();
+	// First check to see if a custom widget factory returns a valid widget
+	TSharedPtr<SGraphNode> OutGraphNode = UE::MaterialEditor::CreateCustomGraphNodeWidget(*MaterialExpression);
 	
-	// If CreateCustomGraphNodeWidget returned nullptr, create default SGraphNodeMaterialBase
+	// If no custom widget factory returned one, create default SGraphNodeMaterialBase
 	if (!OutGraphNode)
 	{
 		OutGraphNode = SNew(SGraphNodeMaterialBase, this);
@@ -836,7 +838,7 @@ FText UMaterialGraphNode::GetVisualWarningTooltipText() const
  */
 static FName GetInputPinSubCategory(UMaterialExpression& Expression, int32 PinIndex)
 {
-	const TArray<FProperty*> Properties = Expression.GetInputPinProperty(PinIndex);
+	const TArray<FProperty*> Properties = Expression.GetPartial<FMaterialExpressionEditorFunctions>().GetInputPinProperty(PinIndex);
 	if (Properties.Num() == 1)
 	{
 		const FProperty* Property = Properties[0];
@@ -913,11 +915,11 @@ void UMaterialGraphNode::CreateInputPins()
 		}
 
 		FName PinSubCategory = GetInputPinSubCategory(*MaterialExpression, InputIndex);
-		UObject* PinSubCategoryObject = MaterialExpression->GetInputPinSubCategoryObject(InputIndex);
+		UObject* PinSubCategoryObject = MaterialExpression->GetPartial<FMaterialExpressionEditorFunctions>().GetInputPinSubCategoryObject(InputIndex);
 
 		UEdGraphPin* NewPin = CreatePin(EGPD_Input, PinCategory, PinSubCategory, PinSubCategoryObject, InputName);
 		NewPin->SourceIndex = InputIndex;
-		NewPin->DefaultValue = MaterialExpression->GetInputPinDefaultValue(InputIndex);
+		NewPin->DefaultValue = MaterialExpression->GetPartial<FMaterialExpressionEditorFunctions>().GetInputPinDefaultValue(InputIndex);
 		if (NewPin->PinName.IsNone())
 		{
 			// Makes sure pin has a name for lookup purposes but user will never see it
@@ -931,7 +933,7 @@ void UMaterialGraphNode::CreateInputPins()
 	// Next create pins for property inputs
 	int32 AdvancedPins = 0;
 	static FName ShowAsInputPinMetaData(TEXT("ShowAsInputPin"));
-	const TArray<FProperty*> PropertyInputs = MaterialExpression->GetPropertyInputs();
+	const TArray<FProperty*> PropertyInputs = MaterialExpression->GetPartial<FMaterialExpressionEditorFunctions>().GetPropertyInputs();
 	for (int32 i = 0; i < PropertyInputs.Num(); ++i)
 	{
 		const FProperty* Property = PropertyInputs[i];
@@ -940,11 +942,11 @@ void UMaterialGraphNode::CreateInputPins()
 
 		int32 PinIndex = InputIndex + i;
 		FName PinSubCategory = GetInputPinSubCategory(*MaterialExpression, PinIndex);
-		UObject* PinSubCategoryObject = MaterialExpression->GetInputPinSubCategoryObject(PinIndex);
+		UObject* PinSubCategoryObject = MaterialExpression->GetPartial<FMaterialExpressionEditorFunctions>().GetInputPinSubCategoryObject(PinIndex);
 
 		UEdGraphPin* NewPin = CreatePin(EGPD_Input, PinCategory, PinSubCategory, PinSubCategoryObject, FName(InputName));
 		NewPin->SourceIndex = PinIndex;
-		NewPin->DefaultValue = MaterialExpression->GetInputPinDefaultValue(PinIndex);
+		NewPin->DefaultValue = MaterialExpression->GetPartial<FMaterialExpressionEditorFunctions>().GetInputPinDefaultValue(PinIndex);
 		// Property pins can't connect externally
 		NewPin->bNotConnectable = true;
 		NewPin->bDefaultValueIsReadOnly = !MaterialExpression->CanEditChange(Property);

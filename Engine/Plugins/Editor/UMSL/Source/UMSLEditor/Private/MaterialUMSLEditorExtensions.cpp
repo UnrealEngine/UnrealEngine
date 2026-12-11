@@ -3,6 +3,7 @@
 
 #include "MaterialUMSLEditorExtensions.h"
 
+#include "MaterialEditor/MaterialNodes/MaterialGraphNodeWidgetFactory.h"
 #include "MaterialNodes/SGraphNodeMaterialUMSL.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "MaterialUMSLCodeTabs.h"
@@ -17,7 +18,7 @@ namespace UE::MaterialEditor
 
 void RegisterUMSLEditorExtensions()
 {
-	UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionUMSL::StaticClass(),
+	UE::MaterialEditor::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionUMSL::StaticClass(),
 		[](UMaterialExpression* Expression) -> TSharedPtr<SGraphNodeMaterialBase>
 		{
 			if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
@@ -48,7 +49,7 @@ void UnregisterUMSLEditorExtensions()
 
 	if (UObjectInitialized() && !IsEngineExitRequested())
 	{
-		UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionUMSL::StaticClass());
+		UE::MaterialEditor::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionUMSL::StaticClass());
 	}
 }
 

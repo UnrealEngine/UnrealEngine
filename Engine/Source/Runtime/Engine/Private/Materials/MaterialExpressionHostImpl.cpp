@@ -6,6 +6,7 @@
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialSharedBuild.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -164,7 +165,7 @@ static int32 FindInputPinIndexOfProperty(UMaterialExpression& Expression, const 
 	{
 		// Not found in explicit expression inputs, so search in property inputs.
 		const int32 NumInputs = Expression.CountInputs();
-		TArray<FProperty*> PropertyInputs = Expression.GetPropertyInputs();
+		TArray<FProperty*> PropertyInputs = Expression.GetPartial<FMaterialExpressionEditorFunctions>().GetPropertyInputs();
 		for (int32 i = 0; i < PropertyInputs.Num(); ++i)
 		{
 			if (MemberProperty.GetFName() == PropertyInputs[i]->GetFName())
@@ -269,11 +270,6 @@ bool MaterialExpression_TraceRerouteImpl(const UMaterialExpression& Expression, 
 	return false;
 }
 
-void MaterialExpression_RefreshGraphNodeImpl(UMaterialExpression& Expression, bool bUpdatePreview)
-{
-	GEditorMaterialGraphProvider->RefreshMaterialGraphNode(Expression.GetPartial<FMaterialExpressionGraphData>().GraphNode, bUpdatePreview);
-}
-
 /**
  * After MemberProperty of Expression changed, updates the default value of the graph node pin it shows as, the same pin of
  * the nodes of the other parameter expressions with the same name, and the node's pins if MemberProperty is an edit
@@ -293,7 +289,7 @@ static void SyncGraphNodePins(UMaterialExpression& Expression, const FProperty& 
 		return;
 	}
 
-	const FString& NewDefaultValue = Expression.GetInputPinDefaultValue(PinIndex);
+	const FString& NewDefaultValue = Expression.GetPartial<FMaterialExpressionEditorFunctions>().GetInputPinDefaultValue(PinIndex);
 
 	// Update the pin value of the expression input
 	if (UEdGraphPin* Pin = GraphNode->GetPinAt(PinIndex))

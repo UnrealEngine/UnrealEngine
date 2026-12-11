@@ -8,6 +8,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialFunction.h"
 #include "ScopedTransaction.h"
@@ -85,7 +86,7 @@ static void NotifyEdited(UMaterialExpressionUMSL* Expression, FName PropertyName
 {
 	if (Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
-		Expression->ForcePropertyValueChanged(FindFProperty<FProperty>(UMaterialExpressionUMSL::StaticClass(), PropertyName), bUpdatePreview);
+		Expression->GetPartial<FMaterialExpressionEditorFunctions>().ForcePropertyValueChanged(FindFProperty<FProperty>(UMaterialExpressionUMSL::StaticClass(), PropertyName), bUpdatePreview);
 	}
 }
 

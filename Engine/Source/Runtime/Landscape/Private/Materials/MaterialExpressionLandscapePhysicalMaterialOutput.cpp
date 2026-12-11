@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "EngineGlobals.h"
 #include "MaterialCompiler.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #if WITH_EDITOR
@@ -85,12 +86,12 @@ int32 UMaterialExpressionLandscapePhysicalMaterialOutput::Compile(class FMateria
 	{
 		if (Inputs[OutputIndex].PhysicalMaterial == nullptr)
 		{
-			return CompilerError(Compiler, TEXT("Physical material not set."));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Physical material not set."));
 		}
 		
 		if (Inputs[OutputIndex].Input.Expression == nullptr)
 		{
-			return CompilerError(Compiler, TEXT("Input missing."));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Input missing."));
 		}
 		
 		return Compiler->CustomOutput(this, OutputIndex, Inputs[OutputIndex].Input.Compile(Compiler));

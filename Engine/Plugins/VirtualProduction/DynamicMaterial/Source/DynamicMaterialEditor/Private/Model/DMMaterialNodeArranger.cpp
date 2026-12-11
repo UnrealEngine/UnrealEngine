@@ -6,6 +6,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 
 namespace UE::DynamicMaterialEditor::BuildState::Private
 {
@@ -132,7 +133,7 @@ void FDMMaterialNodeArranger::ArrangeNode(TMap<UMaterialExpression*, FIntPoint>&
 	}
 
 	InOutNodeSize = {0, 0};
-	const FIntPoint ThisNodeSize = {GetNodeWidth(*InNode), InNode->GetHeight()};
+	const FIntPoint ThisNodeSize = {GetNodeWidth(*InNode), InNode->GetPartial<FMaterialExpressionEditorFunctions>().GetHeight()};
 	FIntPoint ChildOffsetStart = InOffsetStart;
 	ChildOffsetStart.X += ThisNodeSize.X + UE::DynamicMaterialEditor::BuildState::Private::SpaceBetweenNodes;
 
@@ -148,7 +149,7 @@ void FDMMaterialNodeArranger::ArrangeNode(TMap<UMaterialExpression*, FIntPoint>&
 
 		if (NodePosition && (-NodePosition->X) > InOffsetStart.X)
 		{
-			ChildNodeSize = {It->Expression->GetWidth(), It->Expression->GetHeight()};
+			ChildNodeSize = {It->Expression->GetWidth(), It->Expression->GetPartial<FMaterialExpressionEditorFunctions>().GetHeight()};
 		}
 		else
 		{

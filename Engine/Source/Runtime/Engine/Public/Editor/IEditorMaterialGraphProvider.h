@@ -31,7 +31,7 @@ class IEditorMaterialGraphProvider
 public:
 	virtual ~IEditorMaterialGraphProvider() = default;
 
-	/** UMaterialExpression::RefreshNode body: propagate change / clear visualization cache / update material+detail view (or mark dirty). */
+	/** FMaterialExpressionEditorFunctions::RefreshNode body: propagate change / clear visualization cache / update material+detail view (or mark dirty). */
 	virtual void RefreshMaterialGraphNode(UEdGraphNode* GraphNode, bool bUpdatePreview) const = 0;
 
 	/** CastChecked<UMaterialGraphNode>(GraphNode)->RecreateAndLinkNode(). */

@@ -421,9 +421,6 @@ public:
 	 */
 	virtual bool MaterialExpression_TraceReroute(const UMaterialExpression& Expression, FExpressionInput& OutInput) = 0;
 
-	/** Refreshes the graph node of Expression in the material editor, and its preview if bUpdatePreview. */
-	virtual void MaterialExpression_RefreshGraphNode(UMaterialExpression& Expression, bool bUpdatePreview) = 0;
-
 	/**
 	 * The edit-time part of UMaterialExpression::PostEditChangeProperty, after the owning material or function has been
 	 * told to recompile: updates the graph node pins that show the changed property, validates a changed parameter name,

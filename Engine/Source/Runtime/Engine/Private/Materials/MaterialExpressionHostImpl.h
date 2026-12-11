@@ -34,7 +34,6 @@ namespace UE::Materials::Private
 	int32 MaterialInput_CompileWithDefaultImpl(FMaterialAttributesInput& Input, FMaterialCompiler& Compiler, const FGuid& AttributeID);
 	bool IsExpressionClassPermittedImpl(const UClass& Class);
 	bool MaterialExpression_TraceRerouteImpl(const UMaterialExpression& Expression, FExpressionInput& OutInput);
-	void MaterialExpression_RefreshGraphNodeImpl(UMaterialExpression& Expression, bool bUpdatePreview);
 	void MaterialExpression_PostEditChangePropertyImpl(UMaterialExpression& Expression, FPropertyChangedEvent& PropertyChangedEvent);
 	bool MaterialExpression_GetGraphNodeTitleImpl(const UMaterialExpression& Expression, FString& OutTitle);
 #endif // WITH_EDITOR

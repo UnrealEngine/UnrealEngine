@@ -9,6 +9,7 @@
 #include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Field/FieldSystemTypes.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Misc/MessageDialog.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/LinkerLoad.h"
@@ -1095,19 +1096,19 @@ int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compile
 			{
 				if (TextureType == MCT_TextureCube)
 				{
-					return CompilerError(Compiler, TEXT("UVW input required for cubemap sample"));
+					return UE::Materials::CompilerError(*this, Compiler, TEXT("UVW input required for cubemap sample"));
 				}
 				else if (TextureType == MCT_VolumeTexture)
 				{
-					return CompilerError(Compiler, TEXT("UVW input required for volume sample"));
+					return UE::Materials::CompilerError(*this, Compiler, TEXT("UVW input required for volume sample"));
 				}
 				else if (TextureType == MCT_Texture2DArray)
 				{
-					return CompilerError(Compiler, TEXT("UVW input required for texturearray sample"));
+					return UE::Materials::CompilerError(*this, Compiler, TEXT("UVW input required for texturearray sample"));
 				}
 				else if (TextureType == MCT_TextureCubeArray)
 				{
-					return CompilerError(Compiler, TEXT("UVWX input required for texturecubearray sample"));
+					return UE::Materials::CompilerError(*this, Compiler, TEXT("UVWX input required for texturecubearray sample"));
 				}
 			}
 
@@ -1130,7 +1131,7 @@ int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compile
 
 		if ((TextureType & MCT_TextureCollection) != 0 && SamplerSource == SSM_FromTextureAsset)
 		{
-			return CompilerError(Compiler, TEXT("Texture Collections do not provide a sampler, please choose something other than 'From texture asset'"));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Texture Collections do not provide a sampler, please choose something other than 'From texture asset'"));
 		}
 
 		if (TextureType & (MCT_TextureCollection | MCT_TextureMeshPaint))
@@ -1164,7 +1165,7 @@ int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compile
 		{
 			if (!Compiler->GetTextureForExpression(TextureCodeIndex, TextureReferenceIndex, EffectiveSamplerType, EffectiveParameterName))
 			{
-				return CompilerError(Compiler, TEXT("Tex input requires a texture value"));
+				return UE::Materials::CompilerError(*this, Compiler, TEXT("Tex input requires a texture value"));
 			}
 			if (TextureReferenceIndex != INDEX_NONE)
 			{
@@ -1202,7 +1203,7 @@ int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compile
 	}
 	else
 	{
-		return CompilerError(Compiler, TEXT("Missing input texture"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Missing input texture"));
 	}
 }
 
@@ -2173,7 +2174,7 @@ int32 UMaterialExpressionTextureSampleParameter::Compile(class FMaterialCompiler
 	FString ErrorMessage;
 	if (!TextureIsValid(Texture, ErrorMessage))
 	{
-		return CompilerError(Compiler, *ErrorMessage);
+		return UE::Materials::CompilerError(*this, Compiler, *ErrorMessage);
 	}
 
 	FString SamplerTypeError;
@@ -2299,7 +2300,7 @@ int32 UMaterialExpressionTextureObjectParameter::Compile(class FMaterialCompiler
 	FString ErrorMessage;
 	if (!TextureIsValid(Texture, ErrorMessage))
 	{
-		return CompilerError(Compiler, *ErrorMessage);
+		return UE::Materials::CompilerError(*this, Compiler, *ErrorMessage);
 	}
 
 	// It seems like this error should be checked here, but this can break existing materials, see https://jira.it.epicgames.net/browse/UE-68862
@@ -2316,7 +2317,7 @@ int32 UMaterialExpressionTextureObjectParameter::CompilePreview(class FMaterialC
 	FString ErrorMessage;
 	if (!TextureIsValid(Texture, ErrorMessage))
 	{
-		return CompilerError(Compiler, *ErrorMessage);
+		return UE::Materials::CompilerError(*this, Compiler, *ErrorMessage);
 	}
 
 	// Preview the texture object by actually sampling it
@@ -2375,7 +2376,7 @@ int32 UMaterialExpressionTextureObject::Compile(class FMaterialCompiler* Compile
 {
 	if (!Texture)
 	{
-		return CompilerError(Compiler, TEXT("Requires valid texture"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Requires valid texture"));
 	}
 
 	// It seems like this error should be checked here, but this can break existing materials, see https://jira.it.epicgames.net/browse/UE-68862
@@ -2391,7 +2392,7 @@ int32 UMaterialExpressionTextureObject::CompilePreview(class FMaterialCompiler* 
 {
 	if (!Texture)
 	{
-		return CompilerError(Compiler, TEXT("Requires valid texture"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Requires valid texture"));
 	}
 
 	return CompileTextureSample(Compiler, Texture, Compiler->TextureCoordinate(0, false, false), MaterialExpressionUtils::GetSamplerTypeForTexture( Texture ));
@@ -2651,7 +2652,7 @@ int32 UMaterialExpressionTextureSampleParameterCube::Compile(class FMaterialComp
 {
 	if (!Coordinates.GetTracedInput().Expression)
 	{
-		return CompilerError(Compiler, TEXT("Cube sample needs UV input"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Cube sample needs UV input"));
 	}
 
 	return UMaterialExpressionTextureSampleParameter::Compile(Compiler, OutputIndex);
@@ -2697,12 +2698,12 @@ bool UMaterialExpressionTextureSampleParameterCube::IsAllowedTextureAsset(const 
 int32 UMaterialExpressionTextureSampleParameter2DArray::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 #if PLATFORM_ANDROID
-	return CompilerError(Compiler, TEXT("Texture2DArrays not supported on selected platform."));
+	return UE::Materials::CompilerError(*this, Compiler, TEXT("Texture2DArrays not supported on selected platform."));
 #endif
 
 	if (!Coordinates.GetTracedInput().Expression)
 	{
-		return CompilerError(Compiler, TEXT("2D array sample needs UVW input"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("2D array sample needs UVW input"));
 	}
 
 	return UMaterialExpressionTextureSampleParameter::Compile(Compiler, OutputIndex);
@@ -2760,7 +2761,7 @@ int32 UMaterialExpressionTextureSampleParameterCubeArray::Compile(class FMateria
 {
 	if (!Coordinates.GetTracedInput().Expression)
 	{
-		return CompilerError(Compiler, TEXT("Cube Array sample needs UV input"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Cube Array sample needs UV input"));
 	}
 
 	return UMaterialExpressionTextureSampleParameter::Compile(Compiler, OutputIndex);
@@ -2826,7 +2827,7 @@ int32 UMaterialExpressionTextureSampleParameterVolume::Compile(class FMaterialCo
 {
 	if (!Coordinates.GetTracedInput().Expression)
 	{
-		return CompilerError(Compiler, TEXT("Volume sample needs UVW input"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Volume sample needs UVW input"));
 	}
 
 	return UMaterialExpressionTextureSampleParameter::Compile(Compiler, OutputIndex);
@@ -2890,7 +2891,7 @@ int32 UMaterialExpressionTextureSampleParameterSubUV::Compile(class FMaterialCom
 	FString ErrorMessage;
 	if (!TextureIsValid(Texture, ErrorMessage))
 	{
-		return CompilerError(Compiler, *ErrorMessage);
+		return UE::Materials::CompilerError(*this, Compiler, *ErrorMessage);
 	}
 
 	FString SamplerTypeError;
@@ -3106,7 +3107,7 @@ void UMaterialExpressionColorRamp::HandleCurvePropertyChanged(UCurveBase* Curve,
 {
 	if (Material)
 	{
-		UMaterialExpression::RefreshNode(true);
+		GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode(true);
 	}
 }
 
@@ -6736,7 +6737,7 @@ int32 UMaterialExpressionVectorParameter::Compile(class FMaterialCompiler* Compi
 	{
 		if (Material && Material->MaterialDomain == MD_UI)
 		{
-			return CompilerError(Compiler, CPD_UI_ErrorMessage);
+			return UE::Materials::CompilerError(*this, Compiler, CPD_UI_ErrorMessage);
 		}
 
 		return Compiler->CustomPrimitiveData(PrimitiveDataIndex, MCT_Float4);
@@ -7129,7 +7130,7 @@ int32 UMaterialExpressionScalarParameter::Compile(class FMaterialCompiler* Compi
 	{
 		if (Material && Material->MaterialDomain == MD_UI)
 		{
-			return CompilerError(Compiler, CPD_UI_ErrorMessage);
+			return UE::Materials::CompilerError(*this, Compiler, CPD_UI_ErrorMessage);
 		}
 
 		return Compiler->CustomPrimitiveData(PrimitiveDataIndex, MCT_Float);
@@ -8363,7 +8364,7 @@ int32 UMaterialExpressionTextureCollectionParameter::Compile(FMaterialCompiler* 
 	FString ErrorMessage;
 	if (!TextureCollectionIsValid(TextureCollection, ErrorMessage))
 	{
-		return CompilerError(Compiler, *ErrorMessage);
+		return UE::Materials::CompilerError(*this, Compiler, *ErrorMessage);
 	}
 
 	const int32 TextureCollectionCodeIndex = Compiler->TextureCollectionParameter(ParameterName, TextureCollection);
@@ -10709,15 +10710,15 @@ int32 UMaterialExpressionFontSample::Compile(class FMaterialCompiler* Compiler, 
 	int32 Result = -1;
 	if( !Font )
 	{
-		Result = CompilerError(Compiler, TEXT("Missing input Font"));
+		Result = UE::Materials::CompilerError(*this, Compiler, TEXT("Missing input Font"));
 	}
 	else if( Font->FontCacheType == EFontCacheType::Runtime )
 	{
-		Result = CompilerError(Compiler, *FString::Printf(TEXT("Font '%s' is runtime cached, but only offline cached fonts can be sampled"), *Font->GetName()));
+		Result = UE::Materials::CompilerError(*this, Compiler, *FString::Printf(TEXT("Font '%s' is runtime cached, but only offline cached fonts can be sampled"), *Font->GetName()));
 	}
 	else if( !Font->Textures.IsValidIndex(FontTexturePage) )
 	{
-		Result = CompilerError(Compiler, *FString::Printf(TEXT("Invalid font page %d. Max allowed is %d"), FontTexturePage, Font->Textures.Num()));
+		Result = UE::Materials::CompilerError(*this, Compiler, *FString::Printf(TEXT("Invalid font page %d. Max allowed is %d"), FontTexturePage, Font->Textures.Num()));
 	}
 	else
 	{
@@ -11108,7 +11109,7 @@ int32 UMaterialExpressionObjectLocalBounds::Compile(class FMaterialCompiler* Com
 {
 	if (Material && Material->MaterialDomain == MD_DeferredDecal)
 	{
-		return CompilerError(Compiler, TEXT("Expression not available in the deferred decal material domain."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Expression not available in the deferred decal material domain."));
 	}
 
 	return Compiler->ObjectLocalBounds(OutputIndex);
@@ -11171,7 +11172,7 @@ int32 UMaterialExpressionBounds::Compile(class FMaterialCompiler* Compiler, int3
 {
 	if (Material && Material->MaterialDomain == MD_DeferredDecal)
 	{
-		return CompilerError(Compiler, TEXT("Expression not available in the deferred decal material domain."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Expression not available in the deferred decal material domain."));
 	}
 
 	switch (Type)
@@ -11243,7 +11244,7 @@ int32 UMaterialExpressionPreSkinnedLocalBounds::Compile(class FMaterialCompiler*
 {
 	if (Material && Material->MaterialDomain == MD_DeferredDecal)
 	{
-		return CompilerError(Compiler, TEXT("Expression not available in the deferred decal material domain."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Expression not available in the deferred decal material domain."));
 	}
 
 	return Compiler->PreSkinnedLocalBounds(OutputIndex);
@@ -11352,7 +11353,7 @@ int32 UMaterialExpressionActorPositionWS::Compile(class FMaterialCompiler* Compi
 {
 	if (Material != nullptr && (Material->MaterialDomain != MD_Surface) && (Material->MaterialDomain != MD_DeferredDecal) && (Material->MaterialDomain != MD_Volume))
 	{
-		return CompilerError(Compiler, TEXT("Expression only available in the Surface and Deferred Decal material domains."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Expression only available in the Surface and Deferred Decal material domains."));
 	}
 
 	return Compiler->ActorWorldPosition(OriginType);
@@ -16607,13 +16608,13 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 {
 	if (!Outputs.IsValidIndex(OutputIndex))
 	{
-		return CompilerError(Compiler, TEXT("Invalid Output Index"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Output Index"));
 	}
 
 	// Empty tags are not valid
 	if (TagLayout.Layers.IsEmpty())
 	{
-		return CompilerError(Compiler, TEXT("Invalid Tag Definition"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Tag Definition"));
 	}
 
 	// Both ends reconstruct a surface distance from the cached normal, so the write fails as loudly as the read
@@ -16695,7 +16696,7 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 			{
 				if (!bPositionSample)
 				{
-					return CompilerError(Compiler, TEXT("Bind mode is Global, which resolves a field from a position, but the sample mode is not Position"));
+					return UE::Materials::CompilerError(*this, Compiler, TEXT("Bind mode is Global, which resolves a field from a position, but the sample mode is not Position"));
 				}
 
 				FieldOrTagIndex = Compiler->MaterialCacheFieldTagAt(PositionIndex);
@@ -16705,7 +16706,7 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 			// Otherwise, we must have a field
 			if (!Field.IsConnected())
 			{
-				return CompilerError(Compiler, TEXT("Sample source is Field, but no field is connected"));
+				return UE::Materials::CompilerError(*this, Compiler, TEXT("Sample source is Field, but no field is connected"));
 			}
 
 			FieldOrTagIndex = Field.Compile(Compiler);
@@ -16727,7 +16728,7 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 			// Must be connected
 			if (!TagOffset.IsConnected())
 			{
-				return CompilerError(Compiler, TEXT("Sample source is Tag Offset, but no offset is connected"));
+				return UE::Materials::CompilerError(*this, Compiler, TEXT("Sample source is Tag Offset, but no offset is connected"));
 			}
 
 			FieldOrTagIndex = TagOffset.Compile(Compiler);
@@ -16762,7 +16763,7 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 
 	if (MipValueMode == TMVM_Derivative && (!CoordinatesDX.IsConnected() || !CoordinatesDY.IsConnected()))
 	{
-		return CompilerError(Compiler, TEXT("Mip value mode is Derivative, which requires both DDX(UVs) and DDY(UVs) to be connected"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Mip value mode is Derivative, which requires both DDX(UVs) and DDY(UVs) to be connected"));
 	}
 
 	const int32 MipValue0Index = CompileMipValue0(Compiler);
@@ -16789,7 +16790,7 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 	// Pin left over from an older tag?
 	if (!TagAttributes.IsValidIndex(OutputIndex))
 	{
-		return CompilerError(Compiler, TEXT("Output no longer exists in the tag"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Output no longer exists in the tag"));
 	}
 
 	const FMaterialCacheAttributeDecl& Output      = TagAttributes[OutputIndex];
@@ -16801,7 +16802,7 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 		// Must be position based
 		if (!bPositionSample)
 		{
-			return CompilerError(Compiler, TEXT("Surface Distance is measured from the sampled position, so it is only valid when the sample mode is Position"));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Surface Distance is measured from the sampled position, so it is only valid when the sample mode is Position"));
 		}
 
 		// Dither to hide small quantization errors
@@ -17992,7 +17993,7 @@ int32 UMaterialExpressionAntialiasedTextureMask::Compile(class FMaterialCompiler
 	FString ErrorMessage;
 	if (!TextureIsValid(Texture, ErrorMessage))
 	{
-		return CompilerError(Compiler, *ErrorMessage);
+		return UE::Materials::CompilerError(*this, Compiler, *ErrorMessage);
 	}
 
 	int32 TextureCodeIndex;
@@ -18134,7 +18135,7 @@ int32 UMaterialExpressionDecalMipmapLevel::Compile(class FMaterialCompiler* Comp
 {
 	if (Material && Material->MaterialDomain != MD_DeferredDecal)
 	{
-		return CompilerError(Compiler, TEXT("Node only works for the deferred decal material domain."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Node only works for the deferred decal material domain."));
 	}
 
 	int32 TextureSizeInput = INDEX_NONE;
@@ -18677,7 +18678,7 @@ int32 UMaterialExpressionTangentOutput::Compile(class FMaterialCompiler* Compile
 	}
 	else
 	{
-		return CompilerError(Compiler, TEXT("Input missing"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Input missing"));
 	}
 }
 
@@ -18709,7 +18710,7 @@ int32  UMaterialExpressionClearCoatNormalCustomOutput::Compile(class FMaterialCo
 	{
 		return Compiler->CustomOutput(this, OutputIndex, Input.Compile(Compiler));
 	}
-	return CompilerError(Compiler, TEXT("Input missing"));
+	return UE::Materials::CompilerError(*this, Compiler, TEXT("Input missing"));
 }
 
 
@@ -18749,7 +18750,7 @@ int32  UMaterialExpressionBentNormalCustomOutput::Compile(class FMaterialCompile
 	}
 	else
 	{
-		return CompilerError(Compiler, TEXT("Input missing"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Input missing"));
 	}
 }
 
@@ -18818,7 +18819,7 @@ int32 UMaterialExpressionVertexInterpolator::Compile(class FMaterialCompiler* Co
 	}
 	else
 	{
-		return CompilerError(Compiler, TEXT("Input missing"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Input missing"));
 	}
 }
 
@@ -19274,20 +19275,20 @@ int32 UMaterialExpressionCurveAtlasRowParameter::Compile(class FMaterialCompiler
 	{
 		if (bUseCustomPrimitiveData)
 		{
-			return CompilerError(Compiler, TEXT("The atlas are not currently set."));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("The atlas are not currently set."));
 		}
 		else
 		{
-			return CompilerError(Compiler, TEXT("The curve and atlas are not currently set."));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("The curve and atlas are not currently set."));
 		}
 	}
 	else if (Curve == nullptr && !bUseCustomPrimitiveData)
 	{
-		return CompilerError(Compiler, TEXT("The curve is not currently set."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("The curve is not currently set."));
 	}
 	else if (Atlas == nullptr)
 	{
-		return CompilerError(Compiler, TEXT("The atlas is not currently set."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("The atlas is not currently set."));
 	}
 
 	int32 CurveIndex = 0;
@@ -19298,14 +19299,14 @@ int32 UMaterialExpressionCurveAtlasRowParameter::Compile(class FMaterialCompiler
 	{
 		if (Material && Material->MaterialDomain == MD_UI)
 		{
-			return CompilerError(Compiler,CPD_UI_ErrorMessage);
+			return UE::Materials::CompilerError(*this, Compiler,CPD_UI_ErrorMessage);
 		}
 
 		Slot = Compiler->CustomPrimitiveData(PrimitiveDataIndex, MCT_Float);
 
 		if (Slot == INDEX_NONE)
 		{
-			return CompilerError(Compiler, TEXT("Failed to compile the Custom Primitive Data index code."));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Failed to compile the Custom Primitive Data index code."));
 		}
 	}
 	else if (Curve && Atlas->GetCurveIndex(Curve, CurveIndex))
@@ -19316,7 +19317,7 @@ int32 UMaterialExpressionCurveAtlasRowParameter::Compile(class FMaterialCompiler
 
 		if (Slot == INDEX_NONE)
 		{
-			return CompilerError(Compiler, TEXT("The curve is not contained within the atlas."));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("The curve is not contained within the atlas."));
 		}
 	}
 
@@ -19359,7 +19360,7 @@ int32 UMaterialExpressionCurveAtlasRowParameter::Compile(class FMaterialCompiler
 	}
 	else
 	{
-		return CompilerError(Compiler, TEXT("There was an error when compiling the texture."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("There was an error when compiling the texture."));
 	}
 }
 
@@ -19475,7 +19476,7 @@ void UMaterialExpressionCurveAtlasRowParameter::PostEditChangeProperty(FProperty
 			GET_MEMBER_NAME_CHECKED(UMaterialExpressionScalarParameter, DefaultValue);
 
 		const int32 NumInputs = CountInputs();
-		const TArray<FProperty*> PropertyInputs = GetPropertyInputs();
+		const TArray<FProperty*> PropertyInputs = GetPartial<FMaterialExpressionEditorFunctions>().GetPropertyInputs();
 		for (int32 i = 0; i < PropertyInputs.Num(); ++i)
 		{
 			if (PropertyInputs[i] && PropertyInputs[i]->GetFName() == DefaultValueName)
@@ -19483,7 +19484,7 @@ void UMaterialExpressionCurveAtlasRowParameter::PostEditChangeProperty(FProperty
 				if (UEdGraphPin* Pin = GraphNode->GetPinAt(NumInputs + i))
 				{
 					Pin->Modify();
-					Pin->DefaultValue = GetInputPinDefaultValue(NumInputs + i);
+					Pin->DefaultValue = GetPartial<FMaterialExpressionEditorFunctions>().GetInputPinDefaultValue(NumInputs + i);
 				}
 				break;
 			}
@@ -19722,7 +19723,7 @@ int32 UMaterialExpressionMapARPassthroughCameraUV::Compile(class FMaterialCompil
 {
 	if (!Coordinates.GetTracedInput().Expression)
 	{
-		return CompilerError(Compiler, TEXT("UV input missing"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("UV input missing"));
 	}
 	else
 	{
@@ -20608,7 +20609,7 @@ int32 UMaterialExpressionSparseVolumeTextureObject::Compile(class FMaterialCompi
 {
 	if (!SparseVolumeTexture)
 	{
-		return CompilerError(Compiler, TEXT("Requires valid SparseVolumeTexture"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Requires valid SparseVolumeTexture"));
 	}
 
 	int32 TextureReferenceIndex = INDEX_NONE;
@@ -20657,7 +20658,7 @@ int32 UMaterialExpressionSparseVolumeTextureObjectParameter::Compile(class FMate
 {
 	if (!SparseVolumeTexture)
 	{
-		return CompilerError(Compiler, TEXT("Requires valid SparseVolumeTexture"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Requires valid SparseVolumeTexture"));
 	}
 
 	int32 TextureReferenceIndex = INDEX_NONE;
@@ -20894,7 +20895,7 @@ int32 UMaterialExpressionSparseVolumeTextureSample::Compile(class FMaterialCompi
 
 			if (CoordinateIndex == INDEX_NONE)
 			{
-				return CompilerError(Compiler, TEXT("Failed to generate fallback UVW input for sparse volume texture"));
+				return UE::Materials::CompilerError(*this, Compiler, TEXT("Failed to generate fallback UVW input for sparse volume texture"));
 			}
 		}
 
@@ -20926,7 +20927,7 @@ int32 UMaterialExpressionSparseVolumeTextureSample::Compile(class FMaterialCompi
 	}
 	else
 	{
-		return CompilerError(Compiler, TEXT("Missing input texture"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Missing input texture"));
 	}
 }
 
@@ -21349,7 +21350,7 @@ int32 UMaterialExpressionConvert::Compile(class FMaterialCompiler* Compiler, int
 {
 	if (!ConvertOutputs.IsValidIndex(OutputIndex))
 	{
-		return CompilerError(Compiler, TEXT("Invalid Output Index"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Output Index"));
 	}
 
 	const FMaterialExpressionConvertOutput& ConvertOutput = ConvertOutputs[OutputIndex];
@@ -21375,20 +21376,20 @@ int32 UMaterialExpressionConvert::Compile(class FMaterialCompiler* Compiler, int
 		const int32 OutputComponentIndex = ConvertMapping.OutputComponentIndex;
 		if (!IsValidComponentIndex(OutputComponentIndex, OutputType))
 		{
-			return CompilerError(Compiler, TEXT("Invalid Mapping Output Component Index"));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Mapping Output Component Index"));
 		}
 
 		const int32 InputIndex = ConvertMapping.InputIndex;
 		if (!ConvertInputs.IsValidIndex(InputIndex))
 		{
-			return CompilerError(Compiler, TEXT("Invalid Mapping Input Index"));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Mapping Input Index"));
 		}
 
 		FMaterialExpressionConvertInput& ConvertInput = ConvertInputs[InputIndex];
 		const int32 InputComponentIndex = ConvertMapping.InputComponentIndex;
 		if (!IsValidComponentIndex(InputComponentIndex, ConvertInput.Type))
 		{
-			return CompilerError(Compiler, TEXT("Invalid Mapping Input Component Index"));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Invalid Mapping Input Component Index"));
 		}
 
 		// Search CachedCompiledInputs for previously compiled value. If it isn't found, compile that expression input now
@@ -21766,7 +21767,7 @@ int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialComp
 	TOptional<FName> EffectiveParameterName;
 	if (!Compiler->GetTextureForExpression(TextureCodeIndex, TextureReferenceIndex, EffectiveSamplerType, EffectiveParameterName))
 	{
-		return CompilerError(Compiler, TEXT("TextureObject input requires a texture value"));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("TextureObject input requires a texture value"));
 	}
 
 	Compiler->TextureStreamingInfo(TextureReferenceIndex, TextureCodeIndex, CoordinatesCodeIndex);
@@ -21827,7 +21828,7 @@ void UMaterialExpressionOperator::DeletePin(EEdGraphPinDirection PinDirection, i
 	if (UEdGraphNode* GraphNode = GetPartial<FMaterialExpressionGraphData>().GraphNode)
 	{
 		GraphNode->ReconstructNode();
-		this->RefreshNode();
+		GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode();
 	}
 }
 

@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "MaterialEditorModule.h"
+#include "MaterialEditor/MaterialNodes/MaterialGraphNodeWidgetFactory.h"
 #include "MaterialEditorActions.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "Modules/ModuleManager.h"
@@ -147,7 +148,7 @@ public:
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetFindCategory())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults"));
 
-		UMaterialExpression::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass(),
+		UE::MaterialEditor::RegisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass(),
 			[](UMaterialExpression* Expression) -> TSharedPtr<SGraphNodeMaterialBase>
 			{
 				if (UMaterialGraphNode* MaterialGraphNode = Cast<UMaterialGraphNode>(Expression->GetPartial<FMaterialExpressionGraphData>().GraphNode))
@@ -195,7 +196,7 @@ public:
 		// StaticClass() dereferences a UObject; at shutdown this module can unload after the object system is torn down.
 		if (UObjectInitialized() && !IsEngineExitRequested())
 		{
-			UMaterialExpression::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass());
+			UE::MaterialEditor::UnregisterCustomGraphNodeWidgetFactory(UMaterialExpressionConvert::StaticClass());
 		}
 		FMaterialEditorBridge::InitExpressions = nullptr;
 		FMaterialEditorBridge::RebuildMaterialInstanceEditors = nullptr;

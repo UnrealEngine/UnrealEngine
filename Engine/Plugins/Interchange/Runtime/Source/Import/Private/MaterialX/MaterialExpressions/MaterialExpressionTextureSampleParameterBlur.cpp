@@ -8,6 +8,7 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
@@ -131,7 +132,7 @@ int32 UMaterialExpressionMaterialXTextureSampleParameterBlur::Compile(FMaterialC
 
 	if(FString ErrorMessage; !TextureIsValid(Texture, ErrorMessage))
 	{
-		return CompilerError(Compiler, *ErrorMessage);
+		return UE::Materials::CompilerError(*this, Compiler, *ErrorMessage);
 	}
 
 	if(FString SamplerTypeError; !MaterialExpressionUtils::VerifySamplerType(Compiler->GetShaderPlatform(), Compiler->GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))

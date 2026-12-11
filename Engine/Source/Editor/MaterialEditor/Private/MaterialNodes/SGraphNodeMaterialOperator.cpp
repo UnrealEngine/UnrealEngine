@@ -3,6 +3,7 @@
 
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialOperator.h"
 #include "MaterialGraph/MaterialGraphNode_Operator.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionOperator.h"
 
 #include "Widgets/Text/STextBlock.h" 
@@ -62,7 +63,7 @@ void SMaterialExpressionOperatorGraphPin<NumericType>::SetNumericValue(NumericTy
 		const FScopedTransaction Transaction(LOCTEXT("EditNodeConstValue", "Edit Const Value"));
 		OperatorExpression->Modify();
 		OperatorExpression->DynamicInputs[ArrayIndex].ConstValue = NewValue;
-		OperatorExpression->RefreshNode();
+		OperatorExpression->GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode();
 		if (UEdGraph* Graph = GraphPinObj->GetOwningNode()->GetGraph())
 		{
 			Graph->NotifyGraphChanged();
@@ -184,7 +185,7 @@ FReply SGraphNodeMaterialOperator::OnAddPinClicked()
 		MaterialExpOperator->Modify();
 		MaterialExpOperator->AddInputPin();
 		MaterialExpOperator->PostEditChange();
-		MaterialExpOperator->RefreshNode();
+		MaterialExpOperator->GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode();
 		this->UpdateGraphNode();
 		MaterialNode->ReconstructNode();
 	}
@@ -245,7 +246,7 @@ void SGraphNodeMaterialOperator::OnOperatorMenuSelected(EMaterialExpressionOpera
 			FPropertyChangedEvent PropEvent(ChangedProp);
 			Expr->PostEditChangeProperty(PropEvent);
 
-			Expr->RefreshNode();
+			Expr->GetPartial<FMaterialExpressionEditorFunctions>().RefreshNode();
 			this->UpdateGraphNode();
 			MaterialNode->ReconstructNode();
 		}

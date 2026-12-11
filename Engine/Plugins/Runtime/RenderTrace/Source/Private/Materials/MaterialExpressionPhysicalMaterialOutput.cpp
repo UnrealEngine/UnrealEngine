@@ -7,6 +7,7 @@
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEngineData.h"
+#include "Materials/MaterialExpressionEditorFunctions.h"
 #include "Materials/MaterialExpressionGraphData.h"
 #include "Materials/MaterialInterfaceEngineData.h"
 #include "Materials/Translation/MaterialEmitter.h"
@@ -102,19 +103,19 @@ int32 UMaterialExpressionPhysicalMaterialOutput::Compile(class FMaterialCompiler
 	// In PhysicalMaterialSampler.usf
 	if (OutputIndex >= 16)
 	{
-		return CompilerError(Compiler, TEXT("PhysicalMaterialSampler.usf only supports 16 inputs."));
+		return UE::Materials::CompilerError(*this, Compiler, TEXT("PhysicalMaterialSampler.usf only supports 16 inputs."));
 	}
 
 	if (Inputs.IsValidIndex(OutputIndex))
 	{
 		if (Inputs[OutputIndex].PhysicalMaterial == nullptr)
 		{
-			return CompilerError(Compiler, TEXT("Physical material not set."));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Physical material not set."));
 		}
 
 		if (Inputs[OutputIndex].Input.Expression == nullptr)
 		{
-			return CompilerError(Compiler, TEXT("Input missing."));
+			return UE::Materials::CompilerError(*this, Compiler, TEXT("Input missing."));
 		}
 
 		return Compiler->CustomOutput(this, OutputIndex, Inputs[OutputIndex].Input.Compile(Compiler));

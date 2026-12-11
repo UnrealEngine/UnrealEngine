@@ -177,7 +177,7 @@ class UMaterialExpression : public UObject
 	UPROPERTY(EditAnywhere, Category=MaterialExpression, meta=(DisplayAfter = "Desc"))
 	EMaterialExpressionPrecision Precision;
 
-	/** Set to true by RecursiveUpdateRealtimePreview() if the expression's preview needs to be updated in realtime in the material editor. */
+	/** If true, the material editor updates the expression's preview in realtime. */
 	UPROPERTY()
 	uint32 bRealtimePreview:1;
 
@@ -292,14 +292,6 @@ class UMaterialExpression : public UObject
 	 */
 	virtual void GetShaderTags(TArray<FName>& ShaderTagsOut) {}
 
-	/** Factory for a custom graph-node widget; registered by the MaterialEditor module (which owns the widget types). */
-	using FCustomGraphNodeWidgetFactory = TFunction<TSharedPtr<class SGraphNodeMaterialBase>(class UMaterialExpression*)>;
-	/** Register a custom graph-node widget factory for an expression class. */
-	static UE_API void RegisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass, FCustomGraphNodeWidgetFactory Factory);
-	/** Unregister a custom graph-node widget factory (call on MaterialEditor shutdown so its lambdas don't outlive the module). */
-	static UE_API void UnregisterCustomGraphNodeWidgetFactory(class UClass* ExpressionClass);
-	UE_API virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget();
-
 	/**
 	* Returns whether the creation of this expression is allowed in a given material or material function
 	*
@@ -383,15 +375,6 @@ class UMaterialExpression : public UObject
 	virtual bool IsStaticExpression() const { return false; }
 	virtual bool CanUserDeleteExpression() const { return true; }
 
-	/** Find the property that is associated with the input pin. */
-	UE_API virtual TArray<FProperty*> GetInputPinProperty(int32 PinIndex);
-	UE_API virtual UObject* GetInputPinSubCategoryObject(int32 PinIndex);
-	UE_API virtual void PinDefaultValueChanged(int32 PinIndex, const FString& DefaultValue);
-	UE_API virtual void ForcePropertyValueChanged(FProperty* Property, bool bUpdatePreview = true);
-	UE_API virtual void RefreshNode(bool bUpdatePreview = true);
-	UE_API virtual FString GetInputPinDefaultValue(int32 PinIndex);
-	UE_API virtual TArray<FProperty*> GetPropertyInputs() const;
-
 	UE_API virtual FText GetCreationDescription() const;
 	UE_API virtual FText GetCreationName() const;
 
@@ -401,7 +384,6 @@ class UMaterialExpression : public UObject
 	 *	@return	int32			The width in pixels.
 	 */
 	UE_API virtual int32 GetWidth() const;
-	UE_API virtual int32 GetHeight() const;
 	UE_API virtual bool UsesLeftGutter() const;
 	UE_API virtual bool UsesRightGutter() const;
 
@@ -427,7 +409,6 @@ class UMaterialExpression : public UObject
 	 *	@return int32			The padding (in pixels).
 	 */
 	virtual int GetLabelPadding() { return 0; }
-	UE_API virtual int32 CompilerError(class FMaterialCompiler* Compiler, const TCHAR* pcMessage);
 #endif // WITH_EDITOR
 
 	/**
