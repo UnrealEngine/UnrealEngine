@@ -74,6 +74,9 @@ namespace CascadeConvPaths
 	extern const FName Attr_EmitterLoopedAge;
 	extern const FName Attr_ParticlesNormalizedAge;
 
+	// Emitter.LoopedAge in 0.1 ms steps; an int, so interpolated spawning reads the end-of-tick value like Cascade's EmitterTime.
+	extern const FName Attr_CascadeEmitterTime;
+
 	// Spawn-script records a death-event handler reads: the position before the first position setter, and 1 when no setter replaced it.
 	extern const FName Attr_CascadeEventKeepsPosition;
 	extern const FName Attr_CascadeEventPreSetterPosition;

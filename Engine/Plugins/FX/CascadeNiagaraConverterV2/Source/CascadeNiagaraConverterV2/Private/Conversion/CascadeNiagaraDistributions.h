@@ -19,6 +19,9 @@ namespace CascadeConv
 	/** Default of User.<Name>_Low in LowWithMarkerValue mode; Blueprints only overwrite it when passing a Rand type. */
 	inline constexpr float RandomParameterUnsetLowValue = 1000000000.0f;
 
+	/** Seconds per step of the integer Emitter.CascadeEmitterTime. */
+	inline constexpr float EmitterTimeSecondsPerStep = 0.0001f;
+
 	/** Options controlling how a Cascade distribution is converted to a Niagara script input (port of DistributionConversionOptions). */
 	struct FDistributionConversionOptions
 	{

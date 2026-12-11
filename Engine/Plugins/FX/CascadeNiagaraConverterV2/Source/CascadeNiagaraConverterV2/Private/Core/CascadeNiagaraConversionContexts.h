@@ -162,8 +162,8 @@ public:
 	void SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory SetParameterExecutionCategory);
 	void SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvEventHandlerAddAction& EventHandlerAddAction);
 
-	/** Add a particle spawn set-parameter pasted directly after the named module, inside any event handling placed around it. */
-	void SetParameterAfterModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput);
+	/** Add a set-parameter pasted directly after the named module, inside any event handling placed around it. */
+	void SetParameterAfterModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory Category = ECascadeConvScriptExecutionCategory::ParticleSpawn);
 
 	/** Add a particle spawn set-parameter pasted directly before the named module, inside any event handling placed around it. */
 	void SetParameterBeforeModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput);
@@ -303,6 +303,12 @@ public:
 	/** Explain how the recorded parameter distributions handle Scalar/Vector Rand on the emitter, then clear the record. */
 	void LogRandomParameterUsage(UCascadeConvEmitterContext& EmitterContext);
 
+	/** Record that the emitter being converted samples a distribution by emitter time. */
+	void NoteEmitterTimeCurve() { bEmitterTimeCurveUsed = true; }
+
+	/** Write Emitter.CascadeEmitterTime after the emitter's state when a distribution sampled it, then clear the record. */
+	void ApplyEmitterTimeCurve(UCascadeConvEmitterContext& EmitterContext);
+
 	/** Cascade bKillOnDeactivate -> the System State module's "Inactive Response" (Kill vs the default Complete), applied
 	 *  during Finalize. bMixed==true means emitters disagreed (some kill, some complete); Niagara has one system-wide
 	 *  reaction, so we pick Kill and add a warning to the system stack. */
@@ -381,6 +387,7 @@ private:
 	TMap<FName, FCascadeConvUserParam> CollectedUserParams;
 
 	TArray<FString> RandomParameterUserNames;
+	bool bEmitterTimeCurveUsed = false;
 
 	// Names and their Frequency per event type, as Cascade counts each type separately.
 	struct FCascadeEventGenerators

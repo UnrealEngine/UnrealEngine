@@ -188,6 +188,25 @@ void UCascadeConvSystemContext::LogRandomParameterUsage(UCascadeConvEmitterConte
 	}
 }
 
+void UCascadeConvSystemContext::ApplyEmitterTimeCurve(UCascadeConvEmitterContext& EmitterContext)
+{
+	using namespace CascadeConv;
+
+	if (!bEmitterTimeCurveUsed)
+	{
+		return;
+	}
+	bEmitterTimeCurveUsed = false;
+
+	UCascadeConvScriptContext* ToSteps = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+	ToSteps->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(CascadeConvPaths::Attr_EmitterLoopedAge.ToString(), ECascadeConvScriptInputType::Float));
+	ToSteps->SetParameter(TEXT("B"), CreateScriptInputFloat(1.0f / EmitterTimeSecondsPerStep));
+	UCascadeConvScriptContext* ToInt = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_IntFromFloat)));
+	ToInt->SetParameter(TEXT("Float"), CreateScriptInputDynamic(ToSteps, ECascadeConvScriptInputType::Float));
+	ToInt->SetParameter(TEXT("Conversion Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_IntegerConversionMode, TEXT("Round")));
+	EmitterContext.SetParameterAfterModule(TEXT("EmitterState"), CascadeConvPaths::Attr_CascadeEmitterTime.ToString(), CreateScriptInputDynamic(ToInt, ECascadeConvScriptInputType::Int), ECascadeConvScriptExecutionCategory::EmitterUpdate);
+}
+
 void UCascadeConvSystemContext::SetKillOnDeactivate(bool bKill, bool bMixed)
 {
 	bSetInactiveResponseToKill = bKill;
@@ -599,10 +618,10 @@ void UCascadeConvEmitterContext::SetParameterDirectly(FString ParameterNameStrin
 	PrivateSetParameterDirectly(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(EventHandlerAddAction));
 }
 
-void UCascadeConvEmitterContext::SetParameterAfterModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput)
+void UCascadeConvEmitterContext::SetParameterAfterModule(FName ModuleName, FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory Category)
 {
 	FCascadeConvStackEntryAddAction Action;
-	if (MakeSetParameterAction(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(ECascadeConvScriptExecutionCategory::ParticleSpawn), Action))
+	if (MakeSetParameterAction(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(Category), Action))
 	{
 		Action.ModuleName = ModuleName;
 		AfterModuleSetActions.Add(MoveTemp(Action));

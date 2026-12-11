@@ -66,6 +66,7 @@ namespace CascadeConvPaths
 	// (initial/spawn + emitter-time modules); Particles.NormalizedAge (0-1) is the particle's relative age (over-life modules).
 	const FName Attr_EmitterLoopedAge = FName("Emitter.LoopedAge");
 	const FName Attr_ParticlesNormalizedAge = FName("Particles.NormalizedAge");
+	const FName Attr_CascadeEmitterTime = FName("Emitter.CascadeEmitterTime");
 	const FName Attr_CascadeEventKeepsPosition = FName("Particles.CascadeEventKeepsPosition");
 	const FName Attr_CascadeEventPreSetterPosition = FName("Particles.CascadeEventPreSetterPosition");
 	const FName Attr_CascadeSubUVRandomImageTime = FName("Particles.CascadeSubUVRandomImageTime");

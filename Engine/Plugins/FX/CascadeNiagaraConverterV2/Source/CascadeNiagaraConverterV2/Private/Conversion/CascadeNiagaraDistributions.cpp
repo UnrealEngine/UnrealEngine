@@ -1239,6 +1239,17 @@ namespace CascadeConv
 
 		UCascadeConvScriptInput* GetCurveIndexerAsScriptInput(const FDistributionConversionOptions& O)
 		{
+			UCascadeConvSystemContext* Conversion = GetActiveConversion();
+			if (Conversion != nullptr && O.CurveIndex.IsType<FName>() && O.CurveIndex.Get<FName>() == CascadeConvPaths::Attr_EmitterLoopedAge)
+			{
+				Conversion->NoteEmitterTimeCurve();
+				UCascadeConvScriptContext* ToFloat = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromInt)));
+				ToFloat->SetParameter(TEXT("Int"), CreateScriptInputLinkedParameter(CascadeConvPaths::Attr_CascadeEmitterTime.ToString(), ECascadeConvScriptInputType::Int));
+				UCascadeConvScriptContext* ToSeconds = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+				ToSeconds->SetParameter(TEXT("A"), CreateScriptInputDynamic(ToFloat, ECascadeConvScriptInputType::Float));
+				ToSeconds->SetParameter(TEXT("B"), CreateScriptInputFloat(CascadeConv::EmitterTimeSecondsPerStep));
+				return CreateScriptInputDynamic(ToSeconds, ECascadeConvScriptInputType::Float);
+			}
 			if (O.CurveIndex.IsType<FName>())
 			{
 				return CreateScriptInputLinkedParameter(O.CurveIndex.Get<FName>().ToString(), ECascadeConvScriptInputType::Float);
