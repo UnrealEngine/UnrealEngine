@@ -1,0 +1,10 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\EpicGames.OplogFormat\EpicGames.OplogFormat.csproj" />
+    <ProjectReference Include="..\EpicGames.Serialization\EpicGames.Serialization.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\Developer\OplogFormat\Internal\OplogFormat\OplogFormatSamples.inl" LogicalName="OplogFormatSamples.inl" />
+  </ItemGroup>
+</Project>

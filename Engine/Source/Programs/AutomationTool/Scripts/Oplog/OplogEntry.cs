@@ -502,6 +502,10 @@ namespace AutomationScripts.Oplog
 		}
 	}
 
+	/// <summary>
+	/// Reads the files of the EndCook key. FOplogKeyEndCook in the C++ OplogFormat module
+	/// (Engine/Source/Developer/OplogFormat) documents the key's schema; change the two together.
+	/// </summary>
 	[OplogEntry("EndCookOplogEntry")]
 	public sealed class EndCookOplogEntry : OplogEntry
 	{

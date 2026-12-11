@@ -36,6 +36,7 @@ public class Cooker : ModuleRules
 			"Localization",
 			"Messaging",
 			"MessagingCommon",
+			"OplogFormat",
 			"PakFileUtilities",
 			"Projects",
 			"Sockets",
