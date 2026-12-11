@@ -2557,7 +2557,7 @@ bool FNavigationCardLayoutTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Diagonal movement uses distance rather than per-axis limits"),
 		SNavigationViewportOverlay::IsPinClick(FVector2f(100.f, 200.f), FVector2f(103.f, 203.f)));
 
-	class FSelectionTrack final : public RewindDebugger::FRewindDebuggerTrack
+	class AUTORTFM_ENABLE FSelectionTrack final : public RewindDebugger::FRewindDebuggerTrack
 	{
 	public:
 		FSelectionTrack(uint64 InObjectId, FName InName) : ObjectId(InObjectId), Name(InName)

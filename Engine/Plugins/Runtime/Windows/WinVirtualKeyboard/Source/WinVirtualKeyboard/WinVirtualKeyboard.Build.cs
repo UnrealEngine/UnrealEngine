@@ -10,6 +10,9 @@ namespace UnrealBuildTool.Rules
 
 		public WinVirtualKeyboard(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module enables AutoRTFM for callbacks bound to FDebugDrawDelegate.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PrivateDependencyModuleNames.Add("SlateCore");
 			PrivateDependencyModuleNames.Add("Slate");
 			PrivateDependencyModuleNames.Add("ApplicationCore");

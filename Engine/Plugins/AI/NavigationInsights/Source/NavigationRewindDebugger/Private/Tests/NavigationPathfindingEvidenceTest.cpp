@@ -608,7 +608,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavigationLiveDirtyThrottleCatchUpTest,
 bool FNavigationLiveDirtyThrottleCatchUpTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Navigation;
-	struct FLiveControlSession final : public TraceServices::IAnalysisSession
+	struct AUTORTFM_ENABLE FLiveControlSession final : public TraceServices::IAnalysisSession
 	{
 		explicit FLiveControlSession(TSharedRef<TraceServices::IAnalysisSession> InInner)
 			: Inner(MoveTemp(InInner))

@@ -8,6 +8,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public SequenceRecorder(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module enables AutoRTFM for callbacks bound to FDebugDrawDelegate.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{

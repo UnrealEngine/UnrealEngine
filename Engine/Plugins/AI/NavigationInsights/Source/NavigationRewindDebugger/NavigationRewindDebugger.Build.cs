@@ -7,6 +7,9 @@ public class NavigationRewindDebugger : ModuleRules
 {
 	public NavigationRewindDebugger(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// This module enables AutoRTFM for callbacks bound to FDebugDrawDelegate.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{

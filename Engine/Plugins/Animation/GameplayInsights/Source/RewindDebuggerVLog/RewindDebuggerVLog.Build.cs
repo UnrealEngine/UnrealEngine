@@ -7,6 +7,9 @@ namespace UnrealBuildTool.Rules
 	{
 		public RewindDebuggerVLog(ReadOnlyTargetRules Target) : base(Target)
 		{
+			// This module enables AutoRTFM for callbacks bound to FDebugDrawDelegate.
+			AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
+
 			PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

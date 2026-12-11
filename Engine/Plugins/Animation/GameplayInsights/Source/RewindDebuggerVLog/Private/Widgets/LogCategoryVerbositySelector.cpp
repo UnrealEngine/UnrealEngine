@@ -953,6 +953,7 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildGroupBand()
 		.IsChecked_Lambda([]() { return FVisualLogger::IsUsingVerbosityFilterWhenRendering() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 		.OnCheckStateChanged_Lambda([this](const ECheckBoxState InState)
 			{
+				AutoRTFM::UnreachableIfClosed();
 				GetMutableDefault<UVisualLoggerUserSettings>()->SetUseVerbosityFilterWhenRendering(InState == ECheckBoxState::Checked);
 				if (HeaderRow.IsValid())
 				{
@@ -1635,6 +1636,7 @@ public:
 
 			auto SetDisplayVerbosity = [CategoryName](const ELogVerbosity::Type InVerbosity)
 			{
+				AutoRTFM::UnreachableIfClosed();
 				GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryRenderingVerbosity(CategoryName, InVerbosity);
 			};
 
@@ -1648,6 +1650,7 @@ public:
 
 				auto SetDisplayEnabled = [CategoryName](const bool bShouldRender)
 				{
+					AutoRTFM::UnreachableIfClosed();
 					GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRender(CategoryName, bShouldRender);
 				};
 
@@ -1733,6 +1736,7 @@ TSharedRef<ITableRow> SLogCategoryFilter::OnGenerateRow(TSharedPtr<FLogCategoryF
 		})
 		.OnSetDisplayLabel([](const FName InName, const bool bRenderLabel)
 		{
+			AutoRTFM::UnreachableIfClosed();
 			GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRenderLabel(InName, bRenderLabel);
 		})
 		.GetDisplayLabel([](const FName InName)
@@ -2066,6 +2070,7 @@ void SLogCategoryFilter::SetCategoryRecordingVerbosity(const FName InCategoryNam
 {
 #if WITH_TRACE_BASED_DEBUGGERS
 	// Verbosity-only; the ShouldRecord bit is owned by SetCategoryShouldRecord.
+	AutoRTFM::UnreachableIfClosed();
 	GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryRecordingVerbosity(InCategoryName, InVerbosity);
 
 	TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionsManager;
@@ -2183,6 +2188,7 @@ void SLogCategoryFilter::SetCategoryShouldRecord(const FName InCategoryName, con
 {
 #if WITH_TRACE_BASED_DEBUGGERS
 	// Persist before the remote command so the toggle survives editor restart; mirrors SetCategoryRecordingVerbosity above.
+	AutoRTFM::UnreachableIfClosed();
 	GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRecord(InCategoryName, bShouldRecord);
 
 	SendPerCategoryRecordingCommand(
@@ -2198,6 +2204,7 @@ void SLogCategoryFilter::SetCategoryShouldRecord(const FName InCategoryName, con
 void SLogCategoryFilter::SetCategoryShouldRecordLabel(const FName InCategoryName, const bool bRecordLabel) const
 {
 #if WITH_TRACE_BASED_DEBUGGERS
+	AutoRTFM::UnreachableIfClosed();
 	GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRecordLabel(InCategoryName, bRecordLabel);
 
 	SendPerCategoryRecordingCommand(
@@ -2239,6 +2246,7 @@ void SLogCategoryFilter::ApplyBulkRecordingVerbosity(const ELogVerbosity::Type I
 	{
 		if (Item && Item->IsRecording())
 		{
+			AutoRTFM::UnreachableIfClosed();
 			VisLogSettings->SetCategoryRecordingVerbosity(Item->CategoryName, InVerbosity, /*bSaveConfig=*/false);
 			bAnyChanged = true;
 		}
@@ -2276,6 +2284,7 @@ void SLogCategoryFilter::SetAllFilteredShouldRecord(const bool bShouldRecord)
 {
 	ApplyBulkRecordingSetting([bShouldRecord](UVisualLoggerUserSettings& Settings, const FName CategoryName)
 		{
+			AutoRTFM::UnreachableIfClosed();
 			Settings.SetCategoryShouldRecord(CategoryName, bShouldRecord, /*bSaveConfig=*/false);
 		});
 
@@ -2296,6 +2305,7 @@ void SLogCategoryFilter::SetAllFilteredShouldRecordLabel(const bool bShouldRecor
 	{
 		if (Item && Item->IsRecording())
 		{
+			AutoRTFM::UnreachableIfClosed();
 			VisLogSettings->SetCategoryShouldRecordLabel(Item->CategoryName, bShouldRecordLabel, /*bSaveConfig=*/false);
 			bAnyChanged = true;
 		}
@@ -2375,6 +2385,7 @@ void SLogCategoryFilter::ApplyBulkRenderingVerbosity(const ELogVerbosity::Type V
 		const FVisualLoggerCategoryDisplayState* State = Settings.FindCategoryDisplayState(CategoryName);
 		if (State != nullptr && State->bShouldRender)
 		{
+			AutoRTFM::UnreachableIfClosed();
 			Settings.SetCategoryRenderingVerbosity(CategoryName, Verbosity, /*bSaveConfig=*/false);
 		}
 	});
@@ -2384,6 +2395,7 @@ void SLogCategoryFilter::SetAllFilteredShouldRender(const bool bShouldRender)
 {
 	ApplyBulkDisplaySetting([bShouldRender](UVisualLoggerUserSettings& Settings, const FName CategoryName)
 	{
+		AutoRTFM::UnreachableIfClosed();
 		Settings.SetCategoryShouldRender(CategoryName, bShouldRender, /*bSaveConfig=*/false);
 	});
 }
@@ -2397,6 +2409,7 @@ void SLogCategoryFilter::SetAllFilteredShouldRenderLabel(const bool bShouldRende
 		const FVisualLoggerCategoryDisplayState* State = Settings.FindCategoryDisplayState(CategoryName);
 		if (State != nullptr && State->bShouldRender)
 		{
+			AutoRTFM::UnreachableIfClosed();
 			Settings.SetCategoryShouldRenderLabel(CategoryName, bShouldRenderLabel, /*bSaveConfig=*/false);
 		}
 	});

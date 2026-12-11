@@ -24,6 +24,7 @@ public class ChaosCloth : ModuleRules
         SetupModulePhysicsSupport(Target);
 		PrivateDefinitions.Add("CHAOS_INCLUDE_LEVEL_1=1");
 
-		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
+		// This module enables AutoRTFM for callbacks bound to FDebugDrawDelegate.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

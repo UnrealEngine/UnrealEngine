@@ -69,7 +69,7 @@ bool FRewindDebuggerLocalTransportTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	struct FTestSession : FSessionInfo
+	struct AUTORTFM_ENABLE FTestSession : FSessionInfo
 	{
 		void AdvertiseNoTransport(const FGuid& DebuggerId)
 		{
@@ -77,7 +77,7 @@ bool FRewindDebuggerLocalTransportTest::RunTest(const FString& Parameters)
 		}
 	};
 
-	struct FTestControls : FDebuggerRecordingControls
+	struct AUTORTFM_ENABLE FTestControls : FDebuggerRecordingControls
 	{
 		using FDebuggerRecordingControls::FDebuggerRecordingControls;
 
@@ -148,7 +148,7 @@ bool FRewindDebuggerDirectRestartTest::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	struct FTestSession : FSessionInfo
+	struct AUTORTFM_ENABLE FTestSession : FSessionInfo
 	{
 		void SetTraceGuid(FGuid Guid)
 		{
@@ -157,7 +157,7 @@ bool FRewindDebuggerDirectRestartTest::RunTest(const FString& Parameters)
 		}
 	};
 
-	struct FTestControls : FDebuggerRecordingControls
+	struct AUTORTFM_ENABLE FTestControls : FDebuggerRecordingControls
 	{
 		using FDebuggerRecordingControls::FDebuggerRecordingControls;
 		using FDebuggerRecordingControls::TrackLocalDirectStart;

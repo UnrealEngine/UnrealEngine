@@ -23,7 +23,7 @@ class UCanvas;
 class UMaterial;
 class UPrimitiveComponent;
 
-DECLARE_DELEGATE_TwoParams(FDebugDrawDelegate, UCanvas*, APlayerController*);
+using FDebugDrawDelegate = TDelegate<void(UCanvas*, APlayerController*), FTransactionallySafeDelegateUserPolicy>;
 
 namespace UE::DebugDrawHelper
 {

@@ -21,7 +21,7 @@ class UCanvas;
 /** 
  * Delegate called when rendering a viewport and the associated engine flag is set.
  */
-DECLARE_DELEGATE_TwoParams(FDebugDrawDelegate, UCanvas*, APlayerController*);
+using FDebugDrawDelegate = TDelegate<void(UCanvas*, APlayerController*), FTransactionallySafeDelegateUserPolicy>;
 
 /**
  * Debug drawing for a show flag registered with UDebugDrawService::RegisterDrawer. One instance exists per viewport while

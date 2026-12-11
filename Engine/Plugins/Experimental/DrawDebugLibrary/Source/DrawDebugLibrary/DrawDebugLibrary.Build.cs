@@ -50,6 +50,7 @@ public class DrawDebugLibrary : ModuleRules
 			}
 			);
 
-		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
+		// This module enables AutoRTFM for callbacks bound to FDebugDrawDelegate.
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled;
 	}
 }

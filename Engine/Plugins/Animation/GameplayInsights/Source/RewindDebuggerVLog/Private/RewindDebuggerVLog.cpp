@@ -395,6 +395,7 @@ void FRewindDebuggerVLog::ToggleCategory(const FName& Category)
 	{
 		bCurrentShouldRender = State->bShouldRender;
 	}
+	AutoRTFM::UnreachableIfClosed();
 	VisLogSettings->SetCategoryShouldRender(Category, !bCurrentShouldRender);
 }
 

@@ -418,7 +418,7 @@ bool FNavigationSavedRecordingTest::RunTest(const FString& Parameters)
 	NavMesh->TileNumberHardLimit = 16;
 	NavMesh->bEnableProgressiveBuild = false;
 	NavMesh->NavMeshOriginOffset = FVector::ZeroVector;
-	class FSavedRecordingGenerator : public FRecastNavMeshGenerator
+	class AUTORTFM_ENABLE FSavedRecordingGenerator : public FRecastNavMeshGenerator
 	{
 	public:
 		explicit FSavedRecordingGenerator(ARecastNavMesh& InNavMesh) : FRecastNavMeshGenerator(InNavMesh)
@@ -777,7 +777,7 @@ bool FNavigationTraceFirstFrameMetadataTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Required-channel enabling attempts early actor metadata"), bEarlyAttempted);
 	TestTrue(TEXT("The emitter accepts the early actor metadata"), bEarlyEmitted);
 
-	class FMetadataAnalyzer final : public UE::Trace::IAnalyzer
+	class AUTORTFM_ENABLE FMetadataAnalyzer final : public UE::Trace::IAnalyzer
 	{
 	public:
 		struct FRecordedObject

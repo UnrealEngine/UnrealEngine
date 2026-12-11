@@ -290,7 +290,7 @@ bool FNavigationLabelHitTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The label drawn last is on top"), Hit.Index, 1);
 	TestFalse(TEXT("A pixel outside every label misses"), FNavigationRewindLabelHelper::FindLabelAt(Labels, FVector2D(300., 20.), Hit));
 
-	struct FTestViewport : public FRenderTarget
+	struct AUTORTFM_ENABLE FTestViewport : public FRenderTarget
 	{
 		virtual FIntPoint GetSizeXY() const override
 		{

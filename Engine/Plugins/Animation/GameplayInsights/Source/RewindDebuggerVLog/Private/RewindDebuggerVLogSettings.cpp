@@ -88,6 +88,7 @@ void URewindDebuggerVLogSettings::PostInitProperties()
 			VisLogSettings->DisplayCategoryStates.Add(InCategoryName, NewState);
 		}
 
+		AutoRTFM::UnreachableIfClosed();
 		VisLogSettings->SaveConfig();
 		VisLogSettings->ApplySettings();
 
