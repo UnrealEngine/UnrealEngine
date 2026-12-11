@@ -225,7 +225,7 @@ SESSION_NULL_LIFECYCLE_TEST_CASE("SubsystemNull. Verify RegisterPlayer then Unre
 	RunToCompletion();
 }
 
-SESSION_NULL_LIFECYCLE_TEST_CASE("SubsystemNull. Verify UpdateSession on an unknown session name returns true, fires no delegate and creates no session", EG_SESSION_NULL_LIFECYCLE_TAG)
+SESSION_NULL_LIFECYCLE_TEST_CASE("SubsystemNull. Verify UpdateSession on an unknown session name fails and creates no session", EG_SESSION_NULL_LIFECYCLE_TAG)
 {
 	SESSION_NULL_LIFECYCLE_REQUIRE_NULL();
 	using namespace SessionNullLifecycle;
@@ -241,8 +241,8 @@ SESSION_NULL_LIFECYCLE_TEST_CASE("SubsystemNull. Verify UpdateSession on an unkn
 			{
 				NumSessionsBefore = OnlineSubsystem->GetSessionInterface()->GetNumSessions();
 			})
-		// Pins current FOnlineSessionNull::UpdateSession behaviour: an unknown name returns true and OnUpdateSessionComplete does not fire; open question for the subsystem owner.
-		.EmplaceStep<FSessionNullLifecycleStep>(EOp::Update, UnknownSessionName, true, false, false, MakeSettings(3, TEXT("Unknown")))
+		// FOnlineSessionNull::UpdateSession on an unknown name returns false and OnUpdateSessionComplete fires once with false.
+		.EmplaceStep<FSessionNullLifecycleStep>(EOp::Update, UnknownSessionName, false, true, false, MakeSettings(3, TEXT("Unknown")))
 		.EmplaceLambda([UnknownSessionName, &NumSessionsBefore](IOnlineSubsystem* OnlineSubsystem)
 			{
 				IOnlineSessionPtr SessionPtr = OnlineSubsystem->GetSessionInterface();
@@ -289,6 +289,33 @@ SESSION_NULL_LIFECYCLE_TEST_CASE("SubsystemNull. Verify EndSession on an unknown
 		.EmplaceLambda([SessionName](IOnlineSubsystem* OnlineSubsystem)
 			{
 				CHECK(OnlineSubsystem->GetSessionInterface()->GetSessionState(SessionName) == EOnlineSessionState::Ended);
+			})
+		.EmplaceStep<FSessionNullLifecycleStep>(EOp::Destroy, SessionName, true, true, true);
+
+	RunToCompletion();
+}
+
+SESSION_NULL_LIFECYCLE_TEST_CASE("SubsystemNull. Verify a failed EndSession on a Pending session keeps the state Pending", EG_SESSION_NULL_LIFECYCLE_TAG)
+{
+	SESSION_NULL_LIFECYCLE_REQUIRE_NULL();
+	using namespace SessionNullLifecycle;
+
+	const FName SessionName = MakeSessionName(TEXT("EndPending"));
+	ON_SCOPE_EXIT{ DestroyIfPresent(GetSubsystemPtr(), SessionName); };
+
+	GetPipeline()
+		.EmplaceStep<FSessionNullLifecycleStep>(EOp::Create, SessionName, true, true, true, MakeSettings(2, TEXT("EndPending")))
+		.EmplaceLambda([SessionName](IOnlineSubsystem* OnlineSubsystem)
+			{
+				// Positive control: the session is Pending before the call.
+				CHECK(OnlineSubsystem->GetSessionInterface()->GetSessionState(SessionName) == EOnlineSessionState::Pending);
+			})
+		// FOnlineSessionNull::EndSession on a session that was never started returns false and OnEndSessionComplete fires once with false.
+		.EmplaceStep<FSessionNullLifecycleStep>(EOp::End, SessionName, false, true, false)
+		.EmplaceLambda([SessionName](IOnlineSubsystem* OnlineSubsystem)
+			{
+				// The failed call leaves the state unchanged.
+				CHECK(OnlineSubsystem->GetSessionInterface()->GetSessionState(SessionName) == EOnlineSessionState::Pending);
 			})
 		.EmplaceStep<FSessionNullLifecycleStep>(EOp::Destroy, SessionName, true, true, true);
 

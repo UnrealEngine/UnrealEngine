@@ -394,8 +394,14 @@ bool FOnlineSessionNull::UpdateSession(FName SessionName, FOnlineSessionSettings
 	{
 		// @TODO ONLINE update LAN settings
 		Session->SessionSettings = UpdatedSessionSettings;
-		TriggerOnUpdateSessionCompleteDelegates(SessionName, bWasSuccessful);
 	}
+	else
+	{
+		UE_LOG_ONLINE_SESSION(Warning, TEXT("Can't update session (%s) that hasn't been created"), *SessionName.ToString());
+		bWasSuccessful = false;
+	}
+
+	TriggerOnUpdateSessionCompleteDelegates(SessionName, bWasSuccessful);
 
 	return bWasSuccessful;
 }
@@ -431,11 +437,6 @@ bool FOnlineSessionNull::EndSession(FName SessionName)
 
 	if (Result != ONLINE_IO_PENDING)
 	{
-		if (Session)
-		{
-			Session->SessionState = EOnlineSessionState::Ended;
-		}
-
 		TriggerOnEndSessionCompleteDelegates(SessionName, (Result == ONLINE_SUCCESS) ? true : false);
 	}
 
