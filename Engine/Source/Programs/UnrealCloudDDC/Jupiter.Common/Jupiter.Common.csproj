@@ -10,9 +10,9 @@
     <WarningsAsErrors />
     <OpenApiGenerateDocuments>false</OpenApiGenerateDocuments>
     <LangVersion>latest</LangVersion>
-	
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <NoWarn>$(NoWarn);1591</NoWarn>
-	<Configurations>Debug;Release;Analyze</Configurations>
+    <Configurations>Debug;Release;Analyze</Configurations>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Analyze|AnyCPU'">

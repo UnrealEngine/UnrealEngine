@@ -32,11 +32,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors />
     <LangVersion>latest</LangVersion>
-	<Configurations>Debug;Release;Analyze</Configurations>
+    <Configurations>Debug;Release;Analyze</Configurations>
     <DocumentationFile>Jupiter.xml</DocumentationFile>
     <NoWarn>$(NoWarn);1701;1702;1591</NoWarn>
     <WarningsNotAsErrors>NU1902;NU1903</WarningsNotAsErrors>
-
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <!--- SourceLink -->
     <PublishRepositoryUrl>false</PublishRepositoryUrl>
     <EmbedUntrackedSources>false</EmbedUntrackedSources>
