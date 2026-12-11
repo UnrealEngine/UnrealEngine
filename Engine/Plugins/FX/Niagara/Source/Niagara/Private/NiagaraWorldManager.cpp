@@ -134,6 +134,24 @@ static FAutoConsoleVariableRef CVarAllowVisibilityCullingForDynamicBounds(
 	ECVF_Default
 );
 
+static bool GbNiagaraViewCullingBoxTest = true;
+static FAutoConsoleVariableRef CVarNiagaraViewCullingBoxTest(
+	TEXT("fx.Niagara.Scalability.ViewCullingBoxTest"),
+	GbNiagaraViewCullingBoxTest,
+	TEXT("When a view is inside a system's bounding sphere, also test the bounding box against that view's frustum. When false only the sphere is tested."),
+	ECVF_Default
+);
+
+#if WITH_EDITOR
+static float GNiagaraEditorViewHoldSeconds = 5.0f;
+static FAutoConsoleVariableRef CVarNiagaraEditorViewHoldSeconds(
+	TEXT("fx.Niagara.Scalability.EditorViewHoldSeconds"),
+	GNiagaraEditorViewHoldSeconds,
+	TEXT("Seconds the views last rendered in an editor world keep driving culling while its viewports skip rendering. 0 treats a frame without rendered views as having no views."),
+	ECVF_Default
+);
+#endif
+
 FAutoConsoleCommandWithWorldAndArgs DumpNiagaraWorldManagerCommand(
 	TEXT("DumpNiagaraWorldManager"),
 	TEXT("Dump Information About the Niagara World Manager Contents"),
@@ -2097,6 +2115,24 @@ void FNiagaraWorldManager::ExecutePreTickWork(ETickingGroup TickGroup, float Del
 					}
 				}
 			}		
+
+#if WITH_EDITOR
+			if (bUseWorldCachedViews && World->WorldType == EWorldType::Editor)
+			{
+				// A viewport skips rendering after a slow frame, and a frame without views culls nothing, which keeps the frames slow
+				const double CurrentTime = FPlatformTime::Seconds();
+				if (CachedViewInfo.Num() > 0)
+				{
+					LastEditorViewInfo = CachedViewInfo;
+					LastEditorViewTime = CurrentTime;
+					LastEditorViewOrigin = World->OriginLocation;
+				}
+				else if (LastEditorViewInfo.Num() > 0 && CurrentTime - LastEditorViewTime <= GNiagaraEditorViewHoldSeconds && LastEditorViewOrigin == World->OriginLocation)
+				{
+					CachedViewInfo = LastEditorViewInfo;
+				}
+			}
+#endif
 		}
 
 		UpdateScalabilityManagers(DeltaSeconds, false);
@@ -2436,7 +2472,7 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 			FBoxSphereBounds Bounds(System->GetFixedBounds());
 			Bounds.Origin = Location;
 			float TimeSinceRendered = 0.0f;
-			ViewBasedCulling(EffectType, ScalabilitySettings, Bounds.GetSphere(), TimeSinceRendered, bIsPreCull, OutState);
+			ViewBasedCulling(EffectType, ScalabilitySettings, Bounds, TimeSinceRendered, bIsPreCull, OutState);
 		}
 	}
 
@@ -2491,14 +2527,14 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 		{
 			if (System->bFixedBounds)//We need valid bounds for view based culling so if we're preculling, restrict to systems with fixed bounds.
 			{
-				ViewBasedCulling(EffectType, ScalabilitySettings, Bounds.GetSphere(), TimeSinceRendered, bIsPreCull, OutState);
+				ViewBasedCulling(EffectType, ScalabilitySettings, Bounds, TimeSinceRendered, bIsPreCull, OutState);
 			}
 		}
 		else
 		{
 			if (GbAllowVisibilityCullingForDynamicBounds || System->bFixedBounds)
 			{
-				ViewBasedCulling(EffectType, ScalabilitySettings, Bounds.GetSphere(), TimeSinceRendered, bIsPreCull, OutState);
+				ViewBasedCulling(EffectType, ScalabilitySettings, Bounds, TimeSinceRendered, bIsPreCull, OutState);
 			}
 		}
 	}
@@ -2570,12 +2606,14 @@ void FNiagaraWorldManager::SortedSignificanceCull(UNiagaraEffectType* EffectType
 	OutState.bCulledByInstanceCount = bCull;
 }
 
-void FNiagaraWorldManager::ViewBasedCulling(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FSphere BoundingSphere, float ComponentTimeSinceRendered, bool bIsPrecull, FNiagaraScalabilityState& OutState)
+void FNiagaraWorldManager::ViewBasedCulling(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, const FBoxSphereBounds& Bounds, float ComponentTimeSinceRendered, bool bIsPrecull, FNiagaraScalabilityState& OutState)
 {
 	if (GetScalabilityCullingMode() != ENiagaraScalabilityCullingMode::Enabled)
 	{
 		return;
 	}
+
+	const FSphere BoundingSphere = Bounds.GetSphere();
 
 	bool bInsideAnyView = !ScalabilitySettings.VisibilityCulling.bCullByViewFrustum;
 
@@ -2598,6 +2636,23 @@ void FNiagaraWorldManager::ViewBasedCulling(UNiagaraEffectType* EffectType, cons
 						{
 							bInsideThisView = false;
 							break;
+						}
+					}
+				}
+
+				// Every frustum plane passes within the radius of a view inside the sphere, so only the box can cull for that view
+				if (bInsideThisView && GbNiagaraViewCullingBoxTest && FVector::DistSquared(ViewInfo.ViewToWorld.GetOrigin(), BoundingSphere.Center) < FMath::Square(BoundingSphere.W))
+				{
+					for (const FPlane& FrustumPlane : ViewInfo.FrutumPlanes)
+					{
+						if (FrustumPlane.IsValid())
+						{
+							const FVector::FReal BoxRadius = FMath::Abs(FrustumPlane.X * Bounds.BoxExtent.X) + FMath::Abs(FrustumPlane.Y * Bounds.BoxExtent.Y) + FMath::Abs(FrustumPlane.Z * Bounds.BoxExtent.Z);
+							if (FrustumPlane.PlaneDot(Bounds.Origin) > BoxRadius)
+							{
+								bInsideThisView = false;
+								break;
+							}
 						}
 					}
 				}

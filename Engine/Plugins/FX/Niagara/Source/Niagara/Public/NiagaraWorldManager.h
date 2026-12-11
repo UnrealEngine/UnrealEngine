@@ -413,7 +413,7 @@ private:
 
 	void DistanceCull(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FVector Location, FNiagaraScalabilityState& OutState);
 	void DistanceCull(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FNiagaraSystemInstance* Instance, INiagaraScalabilityStateProvider& Provider, FNiagaraScalabilityState& OutState);
-	void ViewBasedCulling(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FSphere BoundingSphere, float ComponentTimeSinceRendered, bool bIsPrecull, FNiagaraScalabilityState& OutState);
+	void ViewBasedCulling(UNiagaraEffectType* EffectType, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, const FBoxSphereBounds& Bounds, float ComponentTimeSinceRendered, bool bIsPrecull, FNiagaraScalabilityState& OutState);
 	void InstanceCountCull(UNiagaraEffectType* EffectType, UNiagaraSystem* System, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, FNiagaraScalabilityState& OutState);
 	void GlobalBudgetCull(const FNiagaraSystemScalabilitySettings& ScalabilitySettings, float WorstGlobalBudgetUse, FNiagaraScalabilityState& OutState);
 
@@ -465,6 +465,13 @@ private:
 	TArray<FNiagaraSystemSimulationRef> SimulationsWithEndOfFrameWait;
 
 	TArray<FNiagaraCachedViewInfo, TInlineAllocator<8> > CachedViewInfo;
+
+#if WITH_EDITOR
+	// Views last rendered in an editor world, used while its viewports skip rendering
+	TArray<FNiagaraCachedViewInfo, TInlineAllocator<8> > LastEditorViewInfo;
+	double LastEditorViewTime = 0.0;
+	FIntVector LastEditorViewOrigin = FIntVector::ZeroValue;
+#endif
 
 	TObjectPtr<UNiagaraComponentPool> ComponentPool;
 	bool bPoolIsPrimed = false;

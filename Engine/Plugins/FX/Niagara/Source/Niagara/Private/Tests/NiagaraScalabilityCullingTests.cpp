@@ -84,6 +84,37 @@ namespace NiagaraScalabilityCullingTestsLocal
 		}
 	}
 
+	/** A perspective view at ViewLocation looking along +X, with a near plane at 10 units, as the world would record it for a rendered frame. */
+	void AddForwardView(UWorld* World, const FVector& ViewLocation)
+	{
+		FWorldCachedViewInfo& View = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
+		View.ViewToWorld = FTranslationMatrix(ViewLocation);
+		View.ViewMatrix = FTranslationMatrix(-ViewLocation) * FMatrix(FPlane(0, 0, 1, 0), FPlane(1, 0, 0, 0), FPlane(0, 1, 0, 0), FPlane(0, 0, 0, 1));
+		View.ProjectionMatrix = FPerspectiveMatrix(UE_HALF_PI * 0.5f, 1.0f, 1.0f, 10.0f, 100000.0f);
+		View.ViewProjectionMatrix = View.ViewMatrix * View.ProjectionMatrix;
+	}
+
+	/** Ticks one frame at a time with a rendered forward view at ViewLocation supplied before each frame. */
+	void TickWithForwardView(FNiagaraRuntimeTestWorld& TestWorld, const FVector& ViewLocation, int32 NumTicks)
+	{
+		for (int32 TickIndex = 0; TickIndex < NumTicks; ++TickIndex)
+		{
+			AddForwardView(TestWorld.GetWorld(), ViewLocation);
+			TestWorld.Tick(TickStep, TickStep);
+		}
+	}
+
+	/** An effect type that culls by view frustum as soon as an instance is outside every view, and resumes it when it is back in one. */
+	UNiagaraEffectType* NewFrustumCullingEffectType()
+	{
+		UNiagaraEffectType* EffectType = NewEffectType(ENiagaraScalabilityUpdateFrequency::Continuous, ENiagaraCullReaction::DeactivateImmediateResume, false);
+		FNiagaraSystemVisibilityCullingSettings& VisibilityCulling = EffectType->SystemScalabilitySettings.Settings[0].VisibilityCulling;
+		VisibilityCulling.bCullByViewFrustum = true;
+		VisibilityCulling.bCullWhenNotRendered = false;
+		VisibilityCulling.MaxTimeOutsideViewFrustum = 0.0f;
+		return EffectType;
+	}
+
 	/**
 	 * A private template with a transient effect type for the duration of the scope.
 	 * The property is written through reflection rather than SetEffectType, which calls Modify and would record an editor transaction; UpdateScalability then resolves the settings as SetEffectType would.
@@ -329,6 +360,109 @@ void FNiagaraScalabilityCullingInWorldSpec::Define()
 			}
 			TestTrue(*FString::Printf(TEXT("A distance-culled Asleep instance resumes within %d ticks once a view is within MaxDistance"), MaxReactionTicks), Far->IsActive());
 			TestFalse(TEXT("The instance the view moved away from is culled"), Near->IsActive());
+
+			TestWorld.Destroy(false);
+		});
+	});
+
+	/*
+	 * View frustum culling against views with real projections. A view inside an instance's bounding sphere is within the radius
+	 * of every frustum plane, so only the box can cull it. An editor world whose viewport skips rendering after a slow frame has
+	 * no rendered views that frame, and treating that as no views would stop culling and keep the frames slow.
+	 */
+	Describe("View frustum", [this]()
+	{
+		It("culls an instance whose box is behind a view that is inside its bounding sphere", [this]()
+		{
+			if (!Template.IsValid())
+			{
+				return;
+			}
+			TStrongObjectPtr<UNiagaraEffectType> EffectType(NewFrustumCullingEffectType());
+			FScopedEffectType ScopedEffectType(Template.Get(), EffectType.Get());
+			if (!TestTrue(TEXT("Fixture: the template uses the test effect type"), Template->GetEffectType() == EffectType.Get()))
+			{
+				return;
+			}
+			FNiagaraScopedConsoleVariable VisibilityCulling(TEXT("fx.Niagara.Scalability.VisibilityCulling"), TEXT("1"));
+			FNiagaraScopedConsoleVariable BoxTest(TEXT("fx.Niagara.Scalability.ViewCullingBoxTest"), TEXT("1"));
+			TestTrue(TEXT("Fixture: the visibility culling and box test controls are available"), VisibilityCulling.IsValid() && BoxTest.IsValid());
+			FNiagaraRuntimeTestWorld TestWorld(EWorldType::Game);
+
+			// A thin box 20 units deep and 400 wide: its sphere (radius ~283) holds a view 50 units in front of the box's centre.
+			const FBox LocalBounds(FVector(-10.0, -200.0, -200.0), FVector(10.0, 200.0, 200.0));
+			UNiagaraComponent* Behind = Spawn(TestWorld.GetWorld(), Template.Get(), FVector(-50.0, 0.0, 0.0), true, false);
+			UNiagaraComponent* InFront = Spawn(TestWorld.GetWorld(), Template.Get(), FVector(50.0, 0.0, 0.0), true, false);
+			if (!TestNotNull(TEXT("Fixture: the component behind the view is created"), Behind) || !TestNotNull(TEXT("Fixture: the component in front of the view is created"), InFront))
+			{
+				return;
+			}
+			Behind->SetSystemFixedBounds(LocalBounds);
+			InFront->SetSystemFixedBounds(LocalBounds);
+			if (!TestTrue(TEXT("Fixture: both components are active before any view is rendered"), Behind->IsActive() && InFront->IsActive()))
+			{
+				return;
+			}
+
+			int32 NumTicks = 0;
+			for (; NumTicks < MaxReactionTicks && Behind->IsActive(); ++NumTicks)
+			{
+				TickWithForwardView(TestWorld, FVector::ZeroVector, 1);
+			}
+			TestFalse(*FString::Printf(TEXT("An instance whose box is wholly behind the view is culled within %d ticks, though the view is inside its sphere"), MaxReactionTicks), Behind->IsActive());
+			TestTrue(TEXT("An instance whose box is in front of the view stays active"), InFront->IsActive());
+
+			TestWorld.Destroy(false);
+		});
+
+		It("keeps culling an editor world's instances by the views last rendered while no view is rendered", [this]()
+		{
+			if (!Template.IsValid())
+			{
+				return;
+			}
+			TStrongObjectPtr<UNiagaraEffectType> EffectType(NewFrustumCullingEffectType());
+			FScopedEffectType ScopedEffectType(Template.Get(), EffectType.Get());
+			if (!TestTrue(TEXT("Fixture: the template uses the test effect type"), Template->GetEffectType() == EffectType.Get()))
+			{
+				return;
+			}
+			FNiagaraScopedConsoleVariable VisibilityCulling(TEXT("fx.Niagara.Scalability.VisibilityCulling"), TEXT("1"));
+			FNiagaraScopedConsoleVariable ViewHold(TEXT("fx.Niagara.Scalability.EditorViewHoldSeconds"), TEXT("60"));
+			TestTrue(TEXT("Fixture: the visibility culling and editor view hold controls are available"), VisibilityCulling.IsValid() && ViewHold.IsValid());
+			FNiagaraRuntimeTestWorld TestWorld(EWorldType::Editor, false);
+
+			UNiagaraComponent* Behind = Spawn(TestWorld.GetWorld(), Template.Get(), FVector(-5000.0, 0.0, 0.0), true, false);
+			if (!TestNotNull(TEXT("Fixture: the component behind the view is created"), Behind))
+			{
+				return;
+			}
+			Behind->SetSystemFixedBounds(FBox(FVector(-100.0), FVector(100.0)));
+			if (!TestTrue(TEXT("Fixture: the component is active before any view is rendered"), Behind->IsActive()))
+			{
+				return;
+			}
+
+			int32 NumTicks = 0;
+			for (; NumTicks < MaxReactionTicks && Behind->IsActive(); ++NumTicks)
+			{
+				TickWithForwardView(TestWorld, FVector::ZeroVector, 1);
+			}
+			if (!TestFalse(TEXT("Fixture: an instance 5000 units behind the view is culled"), Behind->IsActive()))
+			{
+				return;
+			}
+
+			TestWorld.Tick(10.0f * TickStep, TickStep);
+			TestFalse(TEXT("While no view is rendered the editor world keeps culling by the views last rendered"), Behind->IsActive());
+
+			ViewHold.Set(TEXT("0"));
+			NumTicks = 0;
+			for (; NumTicks < MaxReactionTicks && !Behind->IsActive(); ++NumTicks)
+			{
+				TestWorld.Tick(TickStep, TickStep);
+			}
+			TestTrue(*FString::Printf(TEXT("With no view hold a frame without rendered views resumes the instance within %d ticks"), MaxReactionTicks), Behind->IsActive());
 
 			TestWorld.Destroy(false);
 		});
