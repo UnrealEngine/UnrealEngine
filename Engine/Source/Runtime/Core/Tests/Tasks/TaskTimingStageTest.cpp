@@ -27,6 +27,7 @@ namespace UE::TaskTimingStageTests
 {
 	using namespace UE::Tasks;
 	using namespace UE::Tasks::Timing;
+	namespace Testing = UE::Tasks::Timing::Testing; // UE::Testing would otherwise make Testing:: ambiguous
 
 	// Well clear of whatever the engine is using, so these frames cannot collide with real ones.
 	static uint64 GTestFrame = 2'000'000;
