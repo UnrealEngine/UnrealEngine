@@ -47,14 +47,15 @@ static MainLoop::FAutoStep GMapTestShaders({
 } // namespace UE::Cook::Tests
 
 // The registered steps are taken as the cooker takes them, so RenderCooker brings shader compiling itself. Jobs compile
-// in process, and a memory cache keeps the shaders from coming out of a shared one.
+// in process, and a memory cache keeps the shaders from coming out of a shared one. The process has no /Engine content,
+// so it names no default material, as a layer 1 game without one does: a new material then loads none.
 GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
 	using namespace UE::MainLoop;
 	using namespace UE::Cook::Tests;
 
 	FApp::SetProjectName(TEXT("RenderCookerTests"));
-	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC=(Memory(Type=Memory)) -ini:Editor:[EditorDomain]:CookAttachmentsEnabled=false -Cook.AllowLooseCookedPackageWriter=true"));
+	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC=(Memory(Type=Memory)) -ini:Editor:[EditorDomain]:CookAttachmentsEnabled=false -Cook.AllowLooseCookedPackageWriter=true -ini:Engine:[/Script/RenderAssets.MaterialInterface]:DefaultMaterialName="));
 	GLoop.Emplace(*GContext);
 	GLoop->Add(GetProcessSteps());
 	GLoop->Add(GetCoreSteps());
