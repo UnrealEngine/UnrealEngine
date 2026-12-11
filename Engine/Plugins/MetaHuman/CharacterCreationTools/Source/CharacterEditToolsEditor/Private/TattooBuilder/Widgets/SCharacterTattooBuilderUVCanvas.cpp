@@ -676,7 +676,7 @@ int32 SCharacterTattooBuilderUVCanvas::PaintAtlasBackground(const FSlateBrush* I
 		for (int32 X = 0; X < 16; ++X)
 		{
 			FSlateDrawElement::MakeBox(OutDrawElements, InLayerId, InGeometry.ToPaintGeometry(ToF(FVector2D(InSide / 16.0 + 1.0)),
-				FSlateLayoutTransform(ToF(InOrigin + FVector2D(X, Y) * InSide / 16.0))), White, ESlateDrawEffect::None, (X + Y) % 2 ? Dark : Light);
+				FSlateLayoutTransform(ToF(InOrigin + FVector2D(X, Y) * InSide / 16.0))), White, ESlateDrawEffect::None, (((X + Y) % 2) != 0) ? Dark : Light);
 		}
 	}
 	return InLayerId + 1;

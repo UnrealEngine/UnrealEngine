@@ -420,8 +420,9 @@ namespace UE::CharacterEditToolsEditor::Tattoo::SurfaceDataTests
 			{
 				return InOutput.Surface == BodySurface;
 			});
-		if (!InTest.TestTrue(Context + TEXT("The Body output exists"), Output && Output->Color && Output->Alpha))
+		if (Output == nullptr || Output->Color == nullptr || Output->Alpha == nullptr)
 		{
+			InTest.AddError(Context + TEXT("The Body output exists"));
 			return -1.0;
 		}
 		InTest.TestTrue(Context + TEXT("The Body output has content"), Output->bHasContent);

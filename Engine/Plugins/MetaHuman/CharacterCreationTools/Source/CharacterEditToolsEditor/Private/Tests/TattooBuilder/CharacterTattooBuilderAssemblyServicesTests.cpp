@@ -526,7 +526,7 @@ namespace UE::CharacterEditToolsEditor::Tattoo::Tests::AssemblyServicesTests
 			return -1.0;
 		}
 		Algo::Sort(InValues);
-		return InValues.Num() % 2 ? InValues[InValues.Num() / 2] : 0.5 * (InValues[InValues.Num() / 2 - 1] + InValues[InValues.Num() / 2]);
+		return (InValues.Num() % 2 == 1) ? InValues[InValues.Num() / 2] : 0.5 * (InValues[InValues.Num() / 2 - 1] + InValues[InValues.Num() / 2]);
 	}
 
 	/** Offline outputs of a white (bright) rotated layer over a half-transparent one on Face, at InSize, in InFormat, on the GPU. */

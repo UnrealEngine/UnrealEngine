@@ -1893,8 +1893,9 @@ bool FCharacterTattooBuilderUIHideOutfitToggleTest::RunTest(const FString& Param
 	const TSharedPtr<FUICommandList> Commands = Rig.Canvas->GetCommandList();
 	const TSharedPtr<FUICommandInfo> Toggle = FCharacterTattooBuilderCommands::Get().ToggleHideOutfit;
 	const FUIAction* Action = Commands->GetActionForCommand(Toggle);
-	if (!TestTrue(TEXT("ToggleHideOutfit is mapped on the canvas"), Action != nullptr))
+	if (Action == nullptr)
 	{
+		AddError(TEXT("ToggleHideOutfit is mapped on the canvas"));
 		return false;
 	}
 	TestFalse(TEXT("No host service: disabled"), Action->CanExecute());

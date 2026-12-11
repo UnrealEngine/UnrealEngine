@@ -237,7 +237,7 @@ namespace UE::CharacterEditToolsEditor::Tattoo::Private
 				bGuideTextureRegisteredLoadAttempted = false;
 				GuideTexture.Reset(InGuide ? InGuide->Texture.LoadSynchronous() : nullptr);
 			}
-			else if (!GuideTexture.IsValid() && !Path.IsNull() && !bGuideTextureRegisteredLoadAttempted)
+			else if (InGuide != nullptr && !GuideTexture.IsValid() && !Path.IsNull() && !bGuideTextureRegisteredLoadAttempted)
 			{
 				const IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 				if (AssetRegistry.GetAssetByObjectPath(Path).IsValid())
