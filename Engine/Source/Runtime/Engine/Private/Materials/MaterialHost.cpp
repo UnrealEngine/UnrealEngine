@@ -213,20 +213,13 @@ extern void Material_SerializeEditorImpl(UMaterial& Material, FArchive& Ar);
 extern void Material_PostLoadEditorPrePropagateImpl(UMaterial& Material);
 extern void Material_PostLoadEditorPostPropagateImpl(UMaterial& Material);
 extern void Material_PostLoadEditorPostCollectionsImpl(UMaterial& Material);
-extern void Material_BackwardsCompatibilityInputConversionImpl(UMaterial& Material);
-extern void Material_BackwardsCompatibilityVirtualTextureOutputConversionImpl(UMaterial& Material);
-extern void Material_BackwardsCompatibilityDecalConversionImpl(UMaterial& Material);
-extern bool Material_ConvertToSubstrateImpl(UMaterial& Material, bool bAllowEmptyMaterialUpdate, bool bRequestedByUser);
 extern void Material_UpdateCachedExpressionDataImpl(UMaterial& Material);
 extern bool Material_CanEditChangeImpl(const UMaterial& Material, const FProperty* InProperty);
 extern void Material_PostEditChangePropertyImpl(UMaterial& Material, FPropertyChangedEvent& PropertyChangedEvent);
-extern void Material_PostEditChangePropertyInternalImpl(UMaterial& Material, FPropertyChangedEvent& PropertyChangedEvent, int32 EffectOnShaders);
 extern bool Material_GetGroupSortPriorityImpl(const UMaterial& Material, const FString& InGroupName, int32& OutSortPriority);
 extern bool Material_GetTexturesInPropertyChainImpl(UMaterial& Material, EMaterialProperty InProperty, TArray<UTexture*>& OutTextures, TArray<FName>* OutTextureParamNames, FStaticParameterSet* InStaticParameterSet, ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQuality);
-extern void Material_RecursiveUpdateRealtimePreviewImpl(UMaterial& Material, UMaterialExpression* InExpression, TArray<UMaterialExpression*>& InOutExpressionsToProcess);
 extern int32 Material_CompilePropertyExImpl(UMaterial& Material, FMaterialCompiler* Compiler, const FGuid& AttributeID);
 extern bool Material_ShouldForcePlanePreviewImpl(UMaterial& Material);
-extern bool Material_IsRefractionPinPluggedInImpl(UMaterial& Material, const UMaterialEditorOnlyData* EditorOnly);
 extern bool Material_SetMaterialUsageEditorImpl(UMaterial& Material, int32 Usage);
 extern uint64 Material_GetForceRecompileTextureIdsHashImpl(const UMaterial& Material);
 extern void Material_AllMaterialsCacheResourceShadersForRenderingImpl(bool bUpdateProgressDialog, bool bCacheAllRemainingShaders);
@@ -244,10 +237,8 @@ extern bool MaterialInstance_CanEditChangeImpl(const UMaterialInstance& Instance
 extern EDataValidationResult MaterialInstance_IsDataValidImpl(const UMaterialInstance& Instance, FDataValidationContext& Context);
 extern bool MaterialInstance_IsStaticPermutationAllowedForCandidateParentImpl(const UMaterialInstance& Instance, UMaterialInterface* CandidateParent);
 extern void MaterialInstance_ValidateStaticPermutationAllowedImpl(UMaterialInstance& Instance);
-extern void MaterialInstance_RemovePermutationOverridesImpl(UMaterialInstance& Instance);
 extern void MaterialInstance_UpdateStaticPermutationImpl(UMaterialInstance& Instance, const FStaticParameterSet& NewParameters, FMaterialInstanceBasePropertyOverrides& NewBasePropertyOverrides, bool bForceStaticPermutationUpdate, FMaterialUpdateContext* MaterialUpdateContext);
 extern TSoftObjectPtr<UObject> MaterialInstance_GetEnumerationObjectImpl(const UMaterialInstance& Instance, int32 Index);
-extern void MaterialInstance_CleanupTextureOverridesImpl(UMaterialInstance& Instance);
 extern void MaterialInstance_UpdateParameterNamesImpl(UMaterialInstance& Instance);
 extern void MaterialInstance_RefreshDescendantsAfterFinalChangeImpl(UMaterialInstance& Instance);
 extern void MaterialInstance_PostEditChangePropertyImpl(UMaterialInstance& Instance, FPropertyChangedEvent& PropertyChangedEvent);
@@ -1860,26 +1851,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 		Material_PostLoadEditorPostCollectionsImpl(Material);
 	}
 
-	virtual void Material_BackwardsCompatibilityInputConversion(UMaterial& Material) override
-	{
-		Material_BackwardsCompatibilityInputConversionImpl(Material);
-	}
-
-	virtual void Material_BackwardsCompatibilityVirtualTextureOutputConversion(UMaterial& Material) override
-	{
-		Material_BackwardsCompatibilityVirtualTextureOutputConversionImpl(Material);
-	}
-
-	virtual void Material_BackwardsCompatibilityDecalConversion(UMaterial& Material) override
-	{
-		Material_BackwardsCompatibilityDecalConversionImpl(Material);
-	}
-
-	virtual bool Material_ConvertToSubstrate(UMaterial& Material, bool bAllowEmptyMaterialUpdate, bool bRequestedByUser) override
-	{
-		return Material_ConvertToSubstrateImpl(Material, bAllowEmptyMaterialUpdate, bRequestedByUser);
-	}
-
 	virtual void Material_UpdateCachedExpressionData(UMaterial& Material) override
 	{
 		Material_UpdateCachedExpressionDataImpl(Material);
@@ -1895,11 +1866,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 		Material_PostEditChangePropertyImpl(Material, PropertyChangedEvent);
 	}
 
-	virtual void Material_PostEditChangePropertyInternal(UMaterial& Material, FPropertyChangedEvent& PropertyChangedEvent, int32 EffectOnShaders) override
-	{
-		Material_PostEditChangePropertyInternalImpl(Material, PropertyChangedEvent, EffectOnShaders);
-	}
-
 	virtual bool Material_GetGroupSortPriority(const UMaterial& Material, const FString& InGroupName, int32& OutSortPriority) override
 	{
 		return Material_GetGroupSortPriorityImpl(Material, InGroupName, OutSortPriority);
@@ -1910,11 +1876,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 		return Material_GetTexturesInPropertyChainImpl(Material, InProperty, OutTextures, OutTextureParamNames, InStaticParameterSet, InFeatureLevel, InQuality);
 	}
 
-	virtual void Material_RecursiveUpdateRealtimePreview(UMaterial& Material, UMaterialExpression* InExpression, TArray<UMaterialExpression*>& InOutExpressionsToProcess) override
-	{
-		Material_RecursiveUpdateRealtimePreviewImpl(Material, InExpression, InOutExpressionsToProcess);
-	}
-
 	virtual int32 Material_CompilePropertyEx(UMaterial& Material, FMaterialCompiler* Compiler, const FGuid& AttributeID) override
 	{
 		return Material_CompilePropertyExImpl(Material, Compiler, AttributeID);
@@ -1923,11 +1884,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 	virtual bool Material_ShouldForcePlanePreview(UMaterial& Material) override
 	{
 		return Material_ShouldForcePlanePreviewImpl(Material);
-	}
-
-	virtual bool Material_IsRefractionPinPluggedIn(UMaterial& Material, const UMaterialEditorOnlyData* EditorOnly) override
-	{
-		return Material_IsRefractionPinPluggedInImpl(Material, EditorOnly);
 	}
 
 	virtual bool Material_SetMaterialUsageEditor(UMaterial& Material, int32 Usage) override
@@ -2015,11 +1971,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 		MaterialInstance_ValidateStaticPermutationAllowedImpl(Instance);
 	}
 
-	virtual void MaterialInstance_RemovePermutationOverrides(UMaterialInstance& Instance) override
-	{
-		MaterialInstance_RemovePermutationOverridesImpl(Instance);
-	}
-
 	virtual void MaterialInstance_UpdateStaticPermutation(UMaterialInstance& Instance, const FStaticParameterSet& NewParameters, FMaterialInstanceBasePropertyOverrides& NewBasePropertyOverrides, bool bForceStaticPermutationUpdate, FMaterialUpdateContext* MaterialUpdateContext) override
 	{
 		MaterialInstance_UpdateStaticPermutationImpl(Instance, NewParameters, NewBasePropertyOverrides, bForceStaticPermutationUpdate, MaterialUpdateContext);
@@ -2028,11 +1979,6 @@ static struct FEngineMaterialBuildHost final : IMaterialBuildHost
 	virtual TSoftObjectPtr<UObject> MaterialInstance_GetEnumerationObject(const UMaterialInstance& Instance, int32 Index) override
 	{
 		return MaterialInstance_GetEnumerationObjectImpl(Instance, Index);
-	}
-
-	virtual void MaterialInstance_CleanupTextureOverrides(UMaterialInstance& Instance) override
-	{
-		MaterialInstance_CleanupTextureOverridesImpl(Instance);
 	}
 
 	virtual void MaterialInstance_UpdateParameterNames(UMaterialInstance& Instance) override

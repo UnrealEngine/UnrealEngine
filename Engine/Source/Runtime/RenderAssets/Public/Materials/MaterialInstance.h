@@ -920,9 +920,6 @@ public:
 	 * their own permutations, which a final ancestor would suppress.
 	 */
 	UE_API bool CanBeFinal() const;
-
-	/** Removes overrides which cause the Material Instance to create a permutation. */
-	UE_API void RemovePermutationOverrides();
 #endif // WITH_EDITOR
 
 	//~ End UObject Interface.
@@ -1101,9 +1098,6 @@ protected:
 	void GetTextureCollectionExpressionValues(const FMaterialResource* MaterialResource, TArray<UTextureCollection*>& OutTextureCollections) const;
 
 #if WITH_EDITOR
-	/** Removes textures overrides which belong to parameters that are leftover and not usable by the runtime (removed from Base Material or in unused Static Switch branch). */
-	UE_API void CleanupTextureOverrides();
-
 	/**
 	* Refresh parameter names using the stored reference to the expression object for the parameter.
 	*/

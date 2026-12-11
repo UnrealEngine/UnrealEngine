@@ -11,12 +11,12 @@
 namespace UE::MaterialEditorOnlyData::Private
 {
 	// Default version - This means that:
-	//  * The material has run ConvertMaterialToSubstrateMaterial() once, but no conversion was needed
+	//  * The material has run FMaterialBuildEngineFixups::ConvertToSubstrate() once, but no conversion was needed
 	//  * Or that the material has been updated/touched since its conversion (e.g., manual edit)
-	// In both case, there is no longer needs to rerun ConvertMaterialToSubstrateMaterial()
+	// In both case, there is no longer needs to rerun FMaterialBuildEngineFixups::ConvertToSubstrate()
 	int32 GetSubstrateNoConversionVersion() { return 0; }
 
-	// Invalid version - This means that the material has never run ConvertMaterialToSubstrateMaterial()
+	// Invalid version - This means that the material has never run FMaterialBuildEngineFixups::ConvertToSubstrate()
 	int32 GetSubstrateInvalidVersion() { return -1; }
 
 #if WITH_EDITOR

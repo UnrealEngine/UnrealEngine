@@ -4381,11 +4381,6 @@ void UMaterialInstance::ValidateStaticPermutationAllowed()
 {
 	UE::Materials::GetMaterialBuildHost().MaterialInstance_ValidateStaticPermutationAllowed(*this);
 }
-
-void UMaterialInstance::RemovePermutationOverrides()
-{
-	UE::Materials::GetMaterialBuildHost().MaterialInstance_RemovePermutationOverrides(*this);
-}
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -5092,11 +5087,6 @@ void UMaterialInstance::UpdateStaticPermutation(FMaterialUpdateContext* Material
 	UpdateStaticPermutation(GetStaticParameters(), BasePropertyOverrides, true, MaterialUpdateContext);
 }
 
-
-void UMaterialInstance::CleanupTextureOverrides()
-{
-	UE::Materials::GetMaterialBuildHost().MaterialInstance_CleanupTextureOverrides(*this);
-}
 
 void UMaterialInstance::UpdateParameterNames()
 {

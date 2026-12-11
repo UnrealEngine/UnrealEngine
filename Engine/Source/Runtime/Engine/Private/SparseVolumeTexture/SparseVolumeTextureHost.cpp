@@ -15,6 +15,7 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialUpdateContext.h"
 #include "MaterialShared.h"
 #include "UObject/UObjectIterator.h"
@@ -78,7 +79,7 @@ static struct FEngineSparseVolumeTextureHost final : UE::SVT::IHost
 			FPropertyChangedEvent EmptyPropertyUpdateStruct(nullptr);
 			for (TSet<UMaterial*>::TConstIterator It(BaseMaterialsThatUseThisTexture); It; ++It)
 			{
-				(*It)->PostEditChangePropertyInternal(EmptyPropertyUpdateStruct, UMaterial::EPostEditChangeEffectOnShaders::DoesNotInvalidate);
+				(*It)->GetPartial<FMaterialBuildData>().PostEditChangePropertyInternal(EmptyPropertyUpdateStruct, FMaterialBuildData::EPostEditChangeEffectOnShaders::DoesNotInvalidate);
 			}
 		}
 	}

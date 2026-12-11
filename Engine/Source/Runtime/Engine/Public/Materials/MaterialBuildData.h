@@ -50,6 +50,7 @@ class UToonProfile;
 struct FMaterialExpressionCollection;
 struct FMaterialInputDescription;
 struct FMaterialParameterMetadata;
+struct FPropertyChangedEvent;
 struct FStaticParameterSet;
 
 namespace UE::MaterialBuild
@@ -320,6 +321,18 @@ struct FMaterialBuildData
 	UE_API EMaterialTranslateValidationFlags GetMaterialTranslateValidationFlags() const;
 
 	UE_API bool UserRequestsConvertMaterialToSubstrateMaterial();
+
+	enum class EPostEditChangeEffectOnShaders
+	{
+		Default,
+		DoesNotInvalidate
+	};
+
+	/**
+	 * Handles a property change on the material. With DoesNotInvalidate, a recompile keeps the StateId: for callers whose change
+	 * does not alter the shader source, such as an edit to a texture the material references.
+	 */
+	void PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyChangedEvent, EPostEditChangeEffectOnShaders EffectOnShaders);
 
 	/**
 	 * Like IsPropertyActive(), but should be used in context of editor.

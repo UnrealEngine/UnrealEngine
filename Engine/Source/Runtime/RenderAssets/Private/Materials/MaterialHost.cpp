@@ -457,20 +457,13 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 	virtual void Material_PostLoadEditorPrePropagate(UMaterial&) override {}
 	virtual void Material_PostLoadEditorPostPropagate(UMaterial&) override {}
 	virtual void Material_PostLoadEditorPostCollections(UMaterial&) override {}
-	virtual void Material_BackwardsCompatibilityInputConversion(UMaterial&) override {}
-	virtual void Material_BackwardsCompatibilityVirtualTextureOutputConversion(UMaterial&) override {}
-	virtual void Material_BackwardsCompatibilityDecalConversion(UMaterial&) override {}
-	virtual bool Material_ConvertToSubstrate(UMaterial&, bool, bool) override { return false; }
 	virtual void Material_UpdateCachedExpressionData(UMaterial&) override {}
 	virtual bool Material_CanEditChange(const UMaterial&, const FProperty*) override { return true; }
 	virtual void Material_PostEditChangeProperty(UMaterial&, FPropertyChangedEvent&) override {}
-	virtual void Material_PostEditChangePropertyInternal(UMaterial&, FPropertyChangedEvent&, int32) override {}
 	virtual bool Material_GetGroupSortPriority(const UMaterial&, const FString&, int32&) override { return false; }
 	virtual bool Material_GetTexturesInPropertyChain(UMaterial&, EMaterialProperty, TArray<UTexture*>&, TArray<FName>*, FStaticParameterSet*, ERHIFeatureLevel::Type, EMaterialQualityLevel::Type) override { return false; }
-	virtual void Material_RecursiveUpdateRealtimePreview(UMaterial&, UMaterialExpression*, TArray<UMaterialExpression*>&) override {}
 	virtual int32 Material_CompilePropertyEx(UMaterial&, FMaterialCompiler*, const FGuid&) override { return INDEX_NONE; }
 	virtual bool Material_ShouldForcePlanePreview(UMaterial&) override { return false; }
-	virtual bool Material_IsRefractionPinPluggedIn(UMaterial&, const UMaterialEditorOnlyData*) override { return false; }
 	virtual bool Material_SetMaterialUsageEditor(UMaterial&, int32) override { return false; }
 	virtual uint64 Material_GetForceRecompileTextureIdsHash(const UMaterial&) override { return 0; }
 	virtual void Material_AllMaterialsCacheResourceShadersForRendering(bool, bool) override {}
@@ -497,10 +490,8 @@ static struct FDefaultMaterialBuildHost final : IMaterialBuildHost
 	virtual EDataValidationResult MaterialInstance_IsDataValid(const UMaterialInstance&, FDataValidationContext&) override { return EDataValidationResult::NotValidated; }
 	virtual bool MaterialInstance_IsStaticPermutationAllowedForCandidateParent(const UMaterialInstance&, UMaterialInterface*) override { return true; }
 	virtual void MaterialInstance_ValidateStaticPermutationAllowed(UMaterialInstance&) override {}
-	virtual void MaterialInstance_RemovePermutationOverrides(UMaterialInstance&) override {}
 	virtual void MaterialInstance_UpdateStaticPermutation(UMaterialInstance&, const FStaticParameterSet&, FMaterialInstanceBasePropertyOverrides&, bool, FMaterialUpdateContext*) override {}
 	virtual TSoftObjectPtr<UObject> MaterialInstance_GetEnumerationObject(const UMaterialInstance&, int32) override { return TSoftObjectPtr<UObject>(); }
-	virtual void MaterialInstance_CleanupTextureOverrides(UMaterialInstance&) override {}
 	virtual void MaterialInstance_UpdateParameterNames(UMaterialInstance&) override {}
 	virtual void MaterialInstance_RefreshDescendantsAfterFinalChange(UMaterialInstance&) override {}
 	virtual void MaterialInstance_PostEditChangeProperty(UMaterialInstance&, FPropertyChangedEvent&) override {}

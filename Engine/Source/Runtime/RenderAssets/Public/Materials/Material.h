@@ -1084,14 +1084,6 @@ public:
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	//~ End UObject Interface
 
-	enum class EPostEditChangeEffectOnShaders
-	{
-		Default,
-		DoesNotInvalidate
-	};
-
-	UE_API void PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyChangedEvent, const EPostEditChangeEffectOnShaders EffectOnShaders);
-
 #if WITH_EDITOR
 	/** Cancels any currently outstanding compilation jobs for this material. Useful in the material editor when some edits superceds existing, in flight compilation jobs.*/
 	UE_API virtual void CancelOutstandingCompilation();
@@ -1165,11 +1157,6 @@ private:
 	UE_API void PropagateDataToMaterialProxy();
 
 #if WITH_EDITOR
-	UE_API void BackwardsCompatibilityInputConversion();
-	UE_API void BackwardsCompatibilityVirtualTextureOutputConversion();
-	UE_API void BackwardsCompatibilityDecalConversion();
-	UE_API bool ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdate, bool bRequestedByUser = false);
-
 	/** Marks the material's package dirty in order to make a material usage change set during map load persistent. 
 	  * This couldn't be done during map load as loading cannot mark packages dirty. Invoked manually by the user 
 	  * from the Map Check message log.
@@ -1289,20 +1276,6 @@ public:
 
 	UE_API virtual void UpdateShaderMapDerivedData() override;
 
-protected:
-#if WITH_EDITOR
-	/**
-	*	Recursively update the bRealtimePreview for each expression based on whether it is connected to something that is time-varying.
-	*	This is determined based on the result of UMaterialExpression::NeedsRealtimePreview();
-	*
-	*	@param	InExpression				The expression to start at.
-	*	@param	InOutExpressionsToProcess	Array of expressions we still need to process.
-	*
-	*/
-	UE_API void RecursiveUpdateRealtimePreview(UMaterialExpression* InExpression, TArray<UMaterialExpression*>& InOutExpressionsToProcess);
-#endif
-
-public:
 	/**
 	 * Looks through the ReferencedDefaultTextures array for the texture present at the given Idx.
 	 * At editor time, it looks through all default textures. 
@@ -1354,8 +1327,6 @@ public:
 private:
 #if WITH_EDITOR
 	static FMaterialCompilationFinished MaterialCompilationFinishedEvent;
-
-	UE_API bool IsRefractionPinPluggedIn(const UMaterialEditorOnlyData* EditorOnly);
 #endif // WITH_EDITOR
 
 	friend class FLightmassMaterialProxy;

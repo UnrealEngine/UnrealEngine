@@ -151,9 +151,9 @@ MESHPARTITION_API void RegisterComponentIfOwnerRegistered(UActorComponent* InCom
 /**
 * Material instance assigned to a compiled section.
 *
-* This is not a plain UMaterialInstanceConstant on purpose: UMaterialInstance::CleanupTextureOverrides() drops, on
-* save, every texture override whose parameter is not reachable in the parent material graph, and exempts subclasses
-* because they carry parameters injected by code.
+* This is not a plain UMaterialInstanceConstant on purpose: the texture override cleanup that runs when a material
+* instance is saved (r.Material.CleanupTextureOverrides) drops every texture override whose parameter is not
+* reachable in the parent material graph, and exempts subclasses because they carry parameters injected by code.
 */
 UCLASS(MinimalAPI)
 class UCompiledSectionMaterialInstance : public UMaterialInstanceConstant

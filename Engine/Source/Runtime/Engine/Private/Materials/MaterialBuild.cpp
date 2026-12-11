@@ -719,7 +719,7 @@ bool FMaterialBuildData::UserRequestsConvertMaterialToSubstrateMaterial()
 		UE::MaterialBuild::GetEngineHost().ModifyMaterialGraph(Owner);
 		Owner.Modify(true);
 
-		bUpdated = Owner.ConvertMaterialToSubstrateMaterial(true /*bAllowEmptyMaterialUpdate*/, true /*bRequestedByUser*/);
+		bUpdated = UE::Materials::Private::FMaterialBuildEngineFixups::ConvertToSubstrate(Owner, true /*bAllowEmptyMaterialUpdate*/, true /*bRequestedByUser*/);
 		if (bUpdated)
 		{
 			UE::MaterialBuild::GetEngineHost().RebuildMaterialGraph(Owner);
@@ -2077,9 +2077,13 @@ struct FMaterialBuildAccess
 			Material.StateId = FGuid::NewGuid();
 		}
 
-		Material.BackwardsCompatibilityInputConversion();
-		Material.BackwardsCompatibilityVirtualTextureOutputConversion();
-		Material.BackwardsCompatibilityDecalConversion();
+		FMaterialBuildEngineFixups::BackwardsCompatibilityInputConversion(Material);
+		FMaterialBuildEngineFixups::BackwardsCompatibilityVirtualTextureOutputConversion(Material);
+		if (GMaterialsThatNeedDecalFix.Get(&Material))
+		{
+			GMaterialsThatNeedDecalFix.Clear(&Material);
+			FMaterialBuildEngineFixups::BackwardsCompatibilityDecalConversion(Material);
+		}
 
 		// Capture whether this material arrived with the legacy assume opaque flag set.
 		BuildData.bCanMaskedBeAssumedOpaqueWasSet = Material.bCanMaskedBeAssumedOpaque;
@@ -2146,7 +2150,7 @@ struct FMaterialBuildAccess
 
 			// Substrate materials conversion needs to be done after expressions are cached, otherwise material function won't have
 			// valid inputs in certain cases
-			if (Material.ConvertMaterialToSubstrateMaterial(true /*bAllowEmptyMaterialUpdate*/))
+			if (FMaterialBuildEngineFixups::ConvertToSubstrate(Material, true /*bAllowEmptyMaterialUpdate*/, false /*bRequestedByUser*/))
 			{
 				// Call PropagateDataToMaterialProxy in order to propagate Subsurface profiles and specular profiles data to the material proxy
 				Material.PropagateDataToMaterialProxy();
@@ -2233,7 +2237,7 @@ struct FMaterialBuildAccess
 		//    - if unplugged the refraction is converted from the material F0.
 		if (UE5MainVer < FUE5MainStreamObjectVersion::MaterialRefractionModeNone)
 		{
-			const bool bRefractionPinPluggedIn = Material.IsRefractionPinPluggedIn(EditorOnly);
+			const bool bRefractionPinPluggedIn = FMaterialBuildEngineFixups::IsRefractionPinPluggedIn(Material, EditorOnly);
 
 			// Update to the new variable, accounting for the old default value.
 			Material.RefractionMethod = Material.RefractionMode_DEPRECATED;
@@ -2304,9 +2308,8 @@ struct FMaterialBuildAccess
 		UE::Materials::GetMaterialHost().NotifyReferencedTextureChanged(&Material);
 	}
 
-	static void PostEditChangePropertyInternal(UMaterial& Material, FPropertyChangedEvent& PropertyChangedEvent, int32 EffectOnShadersInt)
+	static void PostEditChangePropertyInternal(UMaterial& Material, FPropertyChangedEvent& PropertyChangedEvent, FMaterialBuildData::EPostEditChangeEffectOnShaders EffectOnShaders)
 	{
-		const UMaterial::EPostEditChangeEffectOnShaders EffectOnShaders = static_cast<UMaterial::EPostEditChangeEffectOnShaders>(EffectOnShadersInt);
 	// Native callers can skip PreEditChange. Record cancellation before callbacks can read modified source; preserve duplicate handling below.
 	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Duplicate)
 	{
@@ -2348,7 +2351,7 @@ struct FMaterialBuildAccess
 		// This late conversion ensures that imported materials are converted properly with Substrate.
 		if (!FMaterialBuildEngineFixups::IsMaterialAlreadyConvertedToSubstrate(&Material, EditorOnly))
 		{
-			Material.ConvertMaterialToSubstrateMaterial(false /*bAllowEmptyMaterialUpdate*/);
+			FMaterialBuildEngineFixups::ConvertToSubstrate(Material, false /*bAllowEmptyMaterialUpdate*/, false /*bRequestedByUser*/);
 		}
 	}
 
@@ -2384,7 +2387,7 @@ struct FMaterialBuildAccess
 		Material.UpdateCachedExpressionData();
 
 		// When redirecting an object pointer, we trust that the DDC hash will detect the change and that we don't need to force a recompile.
-		const bool bRegenerateId = PropertyChangedEvent.ChangeType != EPropertyChangeType::Redirected && EffectOnShaders != UMaterial::EPostEditChangeEffectOnShaders::DoesNotInvalidate;
+		const bool bRegenerateId = PropertyChangedEvent.ChangeType != EPropertyChangeType::Redirected && EffectOnShaders != FMaterialBuildData::EPostEditChangeEffectOnShaders::DoesNotInvalidate;
 		Material.CacheResourceShadersForRendering(bRegenerateId, EMaterialShaderPrecompileMode::None);
 
 		// Ensure that the ReferencedTextureGuids array is up to date.
@@ -2787,30 +2790,6 @@ void Material_PostLoadEditorPostCollectionsImpl(UMaterial& Material)
 	FMaterialBuildAccess::PostLoadEditorPostCollections(Material);
 }
 
-void Material_BackwardsCompatibilityInputConversionImpl(UMaterial& Material)
-{
-	FMaterialBuildEngineFixups::BackwardsCompatibilityInputConversion(Material);
-}
-
-void Material_BackwardsCompatibilityVirtualTextureOutputConversionImpl(UMaterial& Material)
-{
-	FMaterialBuildEngineFixups::BackwardsCompatibilityVirtualTextureOutputConversion(Material);
-}
-
-void Material_BackwardsCompatibilityDecalConversionImpl(UMaterial& Material)
-{
-	if (GMaterialsThatNeedDecalFix.Get(&Material))
-	{
-		GMaterialsThatNeedDecalFix.Clear(&Material);
-		FMaterialBuildEngineFixups::BackwardsCompatibilityDecalConversion(Material);
-	}
-}
-
-bool Material_ConvertToSubstrateImpl(UMaterial& Material, bool bAllowEmptyMaterialUpdate, bool bRequestedByUser)
-{
-	return FMaterialBuildEngineFixups::ConvertToSubstrate(Material, bAllowEmptyMaterialUpdate, bRequestedByUser);
-}
-
 void Material_UpdateCachedExpressionDataImpl(UMaterial& Material)
 {
 	FMaterialBuildAccess::UpdateCachedExpressionData(Material);
@@ -2823,12 +2802,7 @@ bool Material_CanEditChangeImpl(const UMaterial& Material, const FProperty* InPr
 
 void Material_PostEditChangePropertyImpl(UMaterial& Material, FPropertyChangedEvent& PropertyChangedEvent)
 {
-	Material.PostEditChangePropertyInternal(PropertyChangedEvent, UMaterial::EPostEditChangeEffectOnShaders::Default);
-}
-
-void Material_PostEditChangePropertyInternalImpl(UMaterial& Material, FPropertyChangedEvent& PropertyChangedEvent, int32 EffectOnShaders)
-{
-	FMaterialBuildAccess::PostEditChangePropertyInternal(Material, PropertyChangedEvent, EffectOnShaders);
+	FMaterialBuildAccess::PostEditChangePropertyInternal(Material, PropertyChangedEvent, FMaterialBuildData::EPostEditChangeEffectOnShaders::Default);
 }
 
 bool Material_GetGroupSortPriorityImpl(const UMaterial& Material, const FString& InGroupName, int32& OutSortPriority)
@@ -2887,56 +2861,6 @@ bool Material_GetTexturesInPropertyChainImpl(UMaterial& Material, EMaterialPrope
 	}
 
 	return false;
-}
-
-void Material_RecursiveUpdateRealtimePreviewImpl(UMaterial& Material, UMaterialExpression* InExpression, TArray<UMaterialExpression*>& InOutExpressionsToProcess)
-{
-	// remove ourselves from the list to process
-	InOutExpressionsToProcess.Remove(InExpression);
-
-	bool bOldRealtimePreview = InExpression->bRealtimePreview;
-
-	// See if we know ourselves if we need realtime preview or not.
-	InExpression->bRealtimePreview = InExpression->NeedsRealtimePreview();
-
-	if (InExpression->bRealtimePreview)
-	{
-		if (InExpression->bRealtimePreview != bOldRealtimePreview)
-		{
-			InExpression->bNeedToUpdatePreview = true;
-		}
-
-		return;
-	}
-
-	// We need to examine our inputs. If any of them need realtime preview, so do we.
-	for (FExpressionInputIterator It{ InExpression }; It; ++It)
-	{
-		if (It.Input != nullptr && It.Input->Expression != nullptr)
-		{
-			// See if we still need to process this expression, and if so do that first.
-			if (InOutExpressionsToProcess.Find(It.Input->Expression) != INDEX_NONE)
-			{
-				Material_RecursiveUpdateRealtimePreviewImpl(Material, It.Input->Expression, InOutExpressionsToProcess);
-			}
-
-			// If our input expression needed realtime preview, we do too.
-			if (It.Input->Expression->bRealtimePreview)
-			{
-				InExpression->bRealtimePreview = true;
-				if (InExpression->bRealtimePreview != bOldRealtimePreview)
-				{
-					InExpression->bNeedToUpdatePreview = true;
-				}
-				return;
-			}
-		}
-	}
-
-	if (InExpression->bRealtimePreview != bOldRealtimePreview)
-	{
-		InExpression->bNeedToUpdatePreview = true;
-	}
 }
 
 // The root material inputs compiled with the property default: an inline constant where the property allows one, else
@@ -3127,11 +3051,6 @@ bool Material_ShouldForcePlanePreviewImpl(UMaterial& Material)
 	return FMaterialBuildEngineFixups::ShouldForcePlanePreview(Material);
 }
 
-bool Material_IsRefractionPinPluggedInImpl(UMaterial& Material, const UMaterialEditorOnlyData* EditorOnly)
-{
-	return FMaterialBuildEngineFixups::IsRefractionPinPluggedIn(Material, EditorOnly);
-}
-
 bool Material_SetMaterialUsageEditorImpl(UMaterial& Material, int32 Usage)
 {
 	return FMaterialBuildAccess::SetMaterialUsageEditor(Material, Usage);
@@ -3181,5 +3100,12 @@ void Material_RebuildShadingModelFieldImpl(UMaterial& Material)
 #endif // WITH_EDITOR
 
 } // namespace UE::Materials::Private
+
+#if WITH_EDITOR
+void FMaterialBuildData::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyChangedEvent, EPostEditChangeEffectOnShaders EffectOnShaders)
+{
+	UE::Materials::Private::FMaterialBuildAccess::PostEditChangePropertyInternal(GetOwner(), PropertyChangedEvent, EffectOnShaders);
+}
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

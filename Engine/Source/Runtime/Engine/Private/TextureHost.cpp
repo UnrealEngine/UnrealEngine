@@ -320,7 +320,7 @@ static struct FEngineTextureHost final : ITextureHost
 				FPropertyChangedEvent EmptyPropertyUpdateStruct(nullptr);
 				for (TSet<UMaterial*>::TConstIterator It(BaseMaterialsThatUseThisTexture); It; ++It)
 				{
-					(*It)->PostEditChangePropertyInternal(EmptyPropertyUpdateStruct, UMaterial::EPostEditChangeEffectOnShaders::DoesNotInvalidate);
+					(*It)->GetPartial<FMaterialBuildData>().PostEditChangePropertyInternal(EmptyPropertyUpdateStruct, FMaterialBuildData::EPostEditChangeEffectOnShaders::DoesNotInvalidate);
 				}
 			}
 		}

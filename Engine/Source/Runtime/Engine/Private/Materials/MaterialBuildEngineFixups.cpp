@@ -156,13 +156,13 @@ static void AddSurfaceSubstrateShadingModelFromMaterialShadingModel(FSubstrateMa
 #define SUBSTRATE_MOVE_CONNECTION 0
 #define SUBSTRATE_COPY_CONNECTION 1
 
-// Current conversion version - This means that the material has run ConvertMaterialToSubstrateMaterial() once, 
+// Current conversion version - This means that the material has run FMaterialBuildEngineFixups::ConvertToSubstrate() once, 
 // and its data has been converted.
 static int32 GetSubstrateConversionVersion()	{ return  1; }
 // Default version - This means that:
-//  * The material has run ConvertMaterialToSubstrateMaterial() once, but no conversion was needed 
+//  * The material has run FMaterialBuildEngineFixups::ConvertToSubstrate() once, but no conversion was needed 
 //  * Or that the material has been updated/touched since its conversion (e.g., manual edit)
-// In both case, there is no longer needs to rerun ConvertMaterialToSubstrateMaterial()
+// In both case, there is no longer needs to rerun FMaterialBuildEngineFixups::ConvertToSubstrate()
 static int32 GetSubstrateNoConversionVersion()	{ return  0; }
 // Substrate version
 // 0: Glint conversion
@@ -500,7 +500,7 @@ bool FMaterialBuildEngineFixups::ConvertToSubstrate(UMaterial& Material, bool bA
 	/*
 	* The data flow for legacy material conversion node that can be used in isolation is as such:
 	*
-	* --- Conversion time - UMaterial::ConvertMaterialToSubstrateMaterial()
+	* --- Conversion time - FMaterialBuildEngineFixups::ConvertToSubstrate()
 	*     Shading model => legacy node setup (shading model from expression? relink input : otherwise set the shading model on the conversion node itself)
 	*
 	* --- GatherSubstrateMaterialInfo

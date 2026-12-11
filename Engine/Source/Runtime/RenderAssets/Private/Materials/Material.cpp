@@ -2542,28 +2542,6 @@ void UMaterial::PostDuplicate(bool bDuplicateForPIE)
 	}
 }
 
-#if WITH_EDITOR
-void UMaterial::BackwardsCompatibilityInputConversion()
-{
-	UE::Materials::GetMaterialBuildHost().Material_BackwardsCompatibilityInputConversion(*this);
-}
-
-void UMaterial::BackwardsCompatibilityVirtualTextureOutputConversion()
-{
-	UE::Materials::GetMaterialBuildHost().Material_BackwardsCompatibilityVirtualTextureOutputConversion(*this);
-}
-
-void UMaterial::BackwardsCompatibilityDecalConversion()
-{
-	UE::Materials::GetMaterialBuildHost().Material_BackwardsCompatibilityDecalConversion(*this);
-}
-
-bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdate, bool bRequestedByUser)
-{
-	return UE::Materials::GetMaterialBuildHost().Material_ConvertToSubstrate(*this, bAllowEmptyMaterialUpdate, bRequestedByUser);
-}
-#endif // WITH_EDITOR
-
 TMap<FGuid, UMaterialInterface*> LightingGuidFixupMap;
 
 void UMaterial::PostLoad()
@@ -2972,11 +2950,6 @@ void UMaterial::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 {
 	UE::Materials::GetMaterialBuildHost().Material_PostEditChangeProperty(*this, PropertyChangedEvent);
 }
-
-void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyChangedEvent, const EPostEditChangeEffectOnShaders EffectOnShaders)
-{
-	UE::Materials::GetMaterialBuildHost().Material_PostEditChangePropertyInternal(*this, PropertyChangedEvent, static_cast<int32>(EffectOnShaders));
-}
 #endif // WITH_EDITOR
 
 void UMaterial::BeginDestroy()
@@ -3142,11 +3115,6 @@ bool UMaterial::GetTexturesInPropertyChain(EMaterialProperty InProperty, TArray<
 	ERHIFeatureLevel::Type InFeatureLevel, EMaterialQualityLevel::Type InQuality)
 {
 	return UE::Materials::GetMaterialBuildHost().Material_GetTexturesInPropertyChain(*this, InProperty, OutTextures, OutTextureParamNames, InStaticParameterSet, InFeatureLevel, InQuality);
-}
-
-void UMaterial::RecursiveUpdateRealtimePreview(UMaterialExpression* InExpression, TArray<UMaterialExpression*>& InOutExpressionsToProcess)
-{
-	UE::Materials::GetMaterialBuildHost().Material_RecursiveUpdateRealtimePreview(*this, InExpression, InOutExpressionsToProcess);
 }
 
 int32 UMaterial::CompilePropertyEx(FMaterialCompiler* Compiler, const FGuid& AttributeID)
@@ -3877,11 +3845,6 @@ uint32 UMaterial::ComputeAllStateCRC() const
 	// TODO: Find a way to avoid invalidating StateID on changes that can't affect computation, like repositioning nodes in the material graph.
 	CRC = FCrc::TypeCrc32(StateId, CRC);
 	return CRC;
-}
-
-bool UMaterial::IsRefractionPinPluggedIn(const UMaterialEditorOnlyData* EditorOnly)
-{
-	return UE::Materials::GetMaterialBuildHost().Material_IsRefractionPinPluggedIn(*this, EditorOnly);
 }
 #endif // WITH_EDITOR
 

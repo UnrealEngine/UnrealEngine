@@ -1170,7 +1170,7 @@ struct FMaterialInstanceBuildAccess
 					"Material instance '%ls': removed static switch/base property/usage flag overrides because parent '%ls' does not allow new shader permutations.",
 					*Instance.GetName(), *GetPathNameSafe(Instance.Parent));
 
-				Instance.RemovePermutationOverrides();
+				RemovePermutationOverrides(Instance);
 			}
 		}
 
@@ -1369,7 +1369,7 @@ struct FMaterialInstanceBuildAccess
 			&& !ObjectSaveContext.IsProceduralSave()
 			&& !ObjectSaveContext.IsFromAutoSave())
 		{
-			Instance.CleanupTextureOverrides();
+			CleanupTextureOverrides(Instance);
 		}
 
 		// Saves the shader map derived data (e.g. Lightmass texture GUIDs), which is deferred while the shader map is pending.
@@ -1492,11 +1492,6 @@ void MaterialInstance_ValidateStaticPermutationAllowedImpl(UMaterialInstance& In
 	FMaterialInstanceBuildAccess::ValidateStaticPermutationAllowed(Instance);
 }
 
-void MaterialInstance_RemovePermutationOverridesImpl(UMaterialInstance& Instance)
-{
-	FMaterialInstanceBuildAccess::RemovePermutationOverrides(Instance);
-}
-
 void MaterialInstance_UpdateStaticPermutationImpl(UMaterialInstance& Instance, const FStaticParameterSet& NewParameters, FMaterialInstanceBasePropertyOverrides& NewBasePropertyOverrides, bool bForceStaticPermutationUpdate, FMaterialUpdateContext* MaterialUpdateContext)
 {
 	FMaterialInstanceBuildAccess::UpdateStaticPermutation(Instance, NewParameters, NewBasePropertyOverrides, bForceStaticPermutationUpdate, MaterialUpdateContext);
@@ -1505,11 +1500,6 @@ void MaterialInstance_UpdateStaticPermutationImpl(UMaterialInstance& Instance, c
 TSoftObjectPtr<UObject> MaterialInstance_GetEnumerationObjectImpl(const UMaterialInstance& Instance, int32 Index)
 {
 	return FMaterialInstanceBuildAccess::GetEnumerationObject(Instance, Index);
-}
-
-void MaterialInstance_CleanupTextureOverridesImpl(UMaterialInstance& Instance)
-{
-	FMaterialInstanceBuildAccess::CleanupTextureOverrides(Instance);
 }
 
 void MaterialInstance_UpdateParameterNamesImpl(UMaterialInstance& Instance)
