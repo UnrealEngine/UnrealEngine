@@ -355,6 +355,18 @@ namespace EpicGames.UHT.Types
 		public UhtSerializerArchiveType SerializerArchiveType { get; set; } = UhtSerializerArchiveType.None;
 
 		/// <summary>
+		/// Number of preprocessor blocks open at the class declaration, while its header is parsed
+		/// </summary>
+		[JsonIgnore]
+		internal int CompilerDirectiveDepth { get; set; } = 0;
+
+		/// <summary>
+		/// Composite compiler directive at the class declaration, while its header is parsed
+		/// </summary>
+		[JsonIgnore]
+		internal UhtCompilerDirective CompilerDirectives { get; set; } = UhtCompilerDirective.None;
+
+		/// <summary>
 		/// Line number of the prolog
 		/// </summary>
 		[UhtElement]

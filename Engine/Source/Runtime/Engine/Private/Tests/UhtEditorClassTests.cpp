@@ -4,7 +4,10 @@
 #include "Tests/UhtEditorClassTestTypes.h"
 
 #include "Misc/AutomationTest.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/StructuredArchiveAdapters.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -44,6 +47,18 @@ bool FUhtEditorClassTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("It stays editor-only"), EditorOnlyProperty->HasAnyPropertyFlags(CPF_EditorOnly));
 	}
 	TestNotNull(TEXT("Its default object is constructed"), Class->GetDefaultObject(false));
+
+	UUhtEditorClassTestObject* Object = NewObject<UUhtEditorClassTestObject>(GetTransientPackage());
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	Object->Serialize(Writer);
+	TestEqual(TEXT("Its Serialize override runs"), Object->SerializeCalls, 1);
+
+	// The structured archive overload is the adapter UHT generates for the class's FArchive Serialize
+	FMemoryWriter StructuredWriter(Bytes);
+	FStructuredArchiveFromArchive StructuredArchive(StructuredWriter);
+	Object->Serialize(StructuredArchive.GetSlot().EnterRecord());
+	TestEqual(TEXT("The generated structured archive adapter calls it"), Object->SerializeCalls, 2);
 	return true;
 }
 

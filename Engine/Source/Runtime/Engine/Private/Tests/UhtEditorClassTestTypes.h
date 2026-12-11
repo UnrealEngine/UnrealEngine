@@ -26,10 +26,22 @@ public:
 	UPROPERTY()
 	TObjectPtr<UUhtEditorClassTestBase> Other;
 
+	/**
+	 * UHT accepts a Serialize declared directly in the body of a class inside WITH_EDITOR, also when a preprocessor block
+	 * follows it. Counts calls for the test.
+	 */
+	virtual void Serialize(FArchive& Ar) override
+	{
+		Super::Serialize(Ar);
+		++SerializeCalls;
+	}
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	int32 EditorOnlyValue = 0;
 #endif
+
+	int32 SerializeCalls = 0;
 };
 #endif // WITH_EDITOR
 #endif // WITH_TESTS

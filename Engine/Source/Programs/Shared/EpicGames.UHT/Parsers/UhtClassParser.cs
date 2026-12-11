@@ -158,6 +158,8 @@ namespace EpicGames.UHT.Parsers
 					{
 						classObj.DefineScope |= UhtDefineScope.Editor;
 					}
+					classObj.CompilerDirectiveDepth = topScope.HeaderParser.CompilerDirectiveDepth;
+					classObj.CompilerDirectives = compilerDirective;
 
 					// In a target without the editor the class isn't compiled, and its parent and the types it uses may be in modules the
 					// target doesn't have, so it isn't added: nothing resolves, validates or generates code for it

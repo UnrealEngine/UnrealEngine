@@ -487,6 +487,11 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		/// <summary>
+		/// Number of preprocessor blocks open at the current position
+		/// </summary>
+		public int CompilerDirectiveDepth => _compilerDirectives.Count;
+
+		/// <summary>
 		/// Get the current compiler directive without any parent scopes merged in
 		/// </summary>
 		/// <returns>Current compiler directive</returns>
@@ -650,6 +655,8 @@ namespace EpicGames.UHT.Parsers
 			{
 				if (topScope.ScopeType is UhtClass classObj)
 				{
+					// Taken at the declaration's first token: skipping the declaration can read a directive that follows it
+					int declarationDirectiveDepth = topScope.HeaderParser.CompilerDirectiveDepth;
 					using UhtTokenRecorder recorder = new(topScope, token);
 					topScope.SkipDeclaration(token);
 					if (recorder.Stop())
@@ -665,7 +672,7 @@ namespace EpicGames.UHT.Parsers
 							}
 							else if (classObj.ClassType == UhtClassType.Class)
 							{
-								if (topScope.HeaderParser.CheckForSerialize(classObj, declaration))
+								if (topScope.HeaderParser.CheckForSerialize(classObj, declaration, declarationDirectiveDepth))
 								{
 								}
 							}
@@ -1395,7 +1402,7 @@ namespace EpicGames.UHT.Parsers
 			return false;
 		}
 
-		bool CheckForSerialize(UhtClass classObj, UhtDeclaration declaration)
+		bool CheckForSerialize(UhtClass classObj, UhtDeclaration declaration, int declarationDirectiveDepth)
 		{
 			using UhtTokenReplayReaderBorrower borrowedReader = new(HeaderFile, HeaderFile.Data.Memory, declaration.Tokens, UhtTokenType.EndOfDeclaration);
 			IUhtTokenReader replayReader = borrowedReader.Reader;
@@ -1461,10 +1468,18 @@ namespace EpicGames.UHT.Parsers
 			if (archiveType != UhtSerializerArchiveType.None)
 			{
 				// Found what we want!
-				if (declaration.CompilerDirectives == UhtCompilerDirective.None || declaration.CompilerDirectives == UhtCompilerDirective.WithEditorOnlyData)
+				// A class declared inside #if WITH_EDITOR exists only in editor builds, so a Serialize declared directly in its body,
+				// inside no block of its own, exists wherever the class does
+				UhtCompilerDirective compilerDirectives = declaration.CompilerDirectives;
+				if (classObj.DefineScope.HasAnyFlags(UhtDefineScope.Editor) && declarationDirectiveDepth == classObj.CompilerDirectiveDepth
+					&& compilerDirectives == classObj.CompilerDirectives)
+				{
+					compilerDirectives = UhtCompilerDirective.None;
+				}
+				if (compilerDirectives == UhtCompilerDirective.None || compilerDirectives == UhtCompilerDirective.WithEditorOnlyData)
 				{
 					classObj.SerializerArchiveType |= archiveType;
-					classObj.SerializerDefineScope = declaration.CompilerDirectives == UhtCompilerDirective.None ? UhtDefineScope.None : UhtDefineScope.EditorOnlyData;
+					classObj.SerializerDefineScope = compilerDirectives == UhtCompilerDirective.None ? UhtDefineScope.None : UhtDefineScope.EditorOnlyData;
 				}
 				else
 				{
