@@ -14,6 +14,8 @@
 #include "LoreSourceControlSubmittable.h"
 #include "LoreSourceControlTasks.h"
 #include "LoreSourceControlUtils.h"
+#include "Algo/Accumulate.h"
+#include "Algo/AllOf.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "Compression/CompressedBuffer.h"
@@ -1878,15 +1880,45 @@ public:
 	{
 		if (FLoreBranchPushFragmentBeginEventDataView PushFragmentBeginEvent = InEvent.AsBranchPushFragmentBegin())
 		{
-			Begin(PushFragmentBeginEvent.GetFragments());
+			// Lore uploads the linked repositories, or the layers, of a push at the same time, so their uploads share one progress.		
+
+			if (RepositoryProgresses.Num() > 0)
+			{
+				// The progress dialog keeps the total a progress begins with, so a new total begins a new progress.
+				Progress.Reset();
+			}
+
+			RepositoryProgresses.Add({ PushFragmentBeginEvent.GetRepository(), PushFragmentBeginEvent.GetFragments() });
+
+			const uint64 Total = Algo::TransformAccumulate(RepositoryProgresses, &FRepositoryProgress::Total, uint64(0));
+			Begin(Total);
+
+			const uint64 Complete = Algo::TransformAccumulate(RepositoryProgresses, &FRepositoryProgress::Complete, uint64(0));
+			EnterProgress(Complete);
 		}
 		else if (FLoreBranchPushFragmentProgressEventDataView PushFragmentProgressEvent = InEvent.AsBranchPushFragmentProgress())
 		{
-			EnterProgress(PushFragmentProgressEvent.GetComplete());
+			if (FRepositoryProgress* RepositoryProgress = RepositoryProgresses.FindByPredicate([&PushFragmentProgressEvent](const FRepositoryProgress& Other) { return Other.Repository == PushFragmentProgressEvent.GetRepository() && !Other.bEnded; }))
+			{
+				RepositoryProgress->Complete = PushFragmentProgressEvent.GetComplete();
+			}
+
+			const uint64 Complete = Algo::TransformAccumulate(RepositoryProgresses, &FRepositoryProgress::Complete, uint64(0));
+			EnterProgress(Complete);
 		}
-		else if (InEvent.AsBranchPushFragmentEnd())
+		else if (FLoreBranchPushFragmentEndEventDataView PushFragmentEndEvent = InEvent.AsBranchPushFragmentEnd())
 		{
-			Progress.Reset();
+			if (FRepositoryProgress* RepositoryProgress = RepositoryProgresses.FindByPredicate([&PushFragmentEndEvent](const FRepositoryProgress& Other) { return Other.Repository == PushFragmentEndEvent.GetRepository() && !Other.bEnded; }))
+			{
+				RepositoryProgress->Complete = RepositoryProgress->Total;
+				RepositoryProgress->bEnded = true;
+			}
+
+			const bool bAllEnded = Algo::AllOf(RepositoryProgresses, &FRepositoryProgress::bEnded);
+			if (bAllEnded)
+			{
+				Reset();
+			}
 		}
 		else if (InEvent.AsBranchMergeAbortBegin() || InEvent.AsBranchMergeIntoSyncBegin() || InEvent.AsBranchMergeStartBegin() || InEvent.AsBranchSwitchBegin() || InEvent.AsRevisionCommitBegin() || InEvent.AsRevisionRestoreSyncBegin())
 		{
@@ -1949,9 +1981,18 @@ public:
 	void Reset()
 	{
 		Progress.Reset();
+		RepositoryProgresses.Reset();
 	}
 
 private:
+	struct FRepositoryProgress
+	{
+		FLoreRepositoryId Repository;
+		uint64 Total = 0;
+		uint64 Complete = 0;
+		bool bEnded = false;
+	};
+
 	void Begin(uint64 InTotal)
 	{
 		using namespace LoreSourceControlProgress;
@@ -1971,6 +2012,7 @@ private:
 
 private:
 	TUniquePtr<LoreSourceControlProgress::FScopedProgress> Progress;
+	TArray<FRepositoryProgress> RepositoryProgresses;
 	bool bProgress;
 };
 
