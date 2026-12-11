@@ -66,8 +66,6 @@
 #include "ScopedTransaction.h"
 #include "EngineAnalytics.h"
 #include "Features/IModularFeatures.h"
-#include "Framework/Notifications/NotificationManager.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "MetaHumanBodyAnimRetargeter.h"
 #include "Retargeter/IKRetargeter.h"
@@ -2379,10 +2377,6 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessButtonClicked()
 						if (Result == IMetaHumanBodyTrackerInterface::EArtifactPreparationResult::Ready)
 						{
 							Toolkit->StartProcessing();
-						}
-						else if (Result == IMetaHumanBodyTrackerInterface::EArtifactPreparationResult::Failed)
-						{
-							FSlateNotificationManager::Get().QueueNotification(new FNotificationInfo(Error));
 						}
 					});
 

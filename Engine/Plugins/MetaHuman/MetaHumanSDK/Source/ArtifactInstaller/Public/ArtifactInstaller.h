@@ -186,6 +186,13 @@ public:
 	/** Returns the live status, including its State. Copy it to keep the values across later updates. */
 	const FArtifactInstallStatus& GetStatus() const { return Progress; }
 
+	/** Returns the options supplied when this request was created. */
+	const FArtifactInstallOptions& GetOptions() const { return Options; }
+
+	/** Broadcast when this request is canceled while active, after state becomes Cancelled. */
+	DECLARE_MULTICAST_DELEGATE(FOnCancelled);
+	FOnCancelled& OnCancelled() { return CancelledDelegate; }
+
 private:
 	friend class FArtifactInstaller;
 #if WITH_DEV_AUTOMATION_TESTS
@@ -198,6 +205,7 @@ private:
 	FArtifactInstallRequest& operator=(FArtifactInstallRequest&&) = delete;
 
 	bool IsActive() const;
+	void CancelInternal(bool bInDestroying);
 	void Notify();
 	void Finish(bool bSuccess, const FText& Error);
 	void FinishCheckFailure(const FArtifactManifestEntry& File, const TCHAR* Stage, const FString& Reason, const FText& Error);
@@ -248,6 +256,7 @@ private:
 	FDelegateHandle AccountChangedHandle;
 	FDelegateHandle AccountFeatureHandle;
 	FDelegateHandle AccountFeatureRegisteredHandle;
+	FOnCancelled CancelledDelegate;
 };
 
 /**
@@ -257,6 +266,11 @@ private:
 class FArtifactInstaller
 {
 public:
+	/** Observational lifecycle delegates fired on the game thread for every request in this process. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestStarted, const TSharedRef<FArtifactInstallRequest>&);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRequestStatusChanged, const TSharedRef<FArtifactInstallRequest>&, const FArtifactInstallStatus&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestCancelled, const FArtifactInstallRequest&);
+
 	/** Returns the installer shared by all callers in this editor process. */
 	static ARTIFACTINSTALLER_API FArtifactInstaller& Get();
 
@@ -278,6 +292,15 @@ public:
 	 */
 	ARTIFACTINSTALLER_API bool HasActiveRequest() const;
 
+	/** Fires when a request begins running on the game thread. */
+	FOnRequestStarted& OnRequestStarted() { return RequestStartedDelegate; }
+
+	/** Fires whenever a request publishes a status or state transition (including Ready and Failed). */
+	FOnRequestStatusChanged& OnRequestStatusChanged() { return RequestStatusChangedDelegate; }
+
+	/** Fires when a request is canceled while active. */
+	FOnRequestCancelled& OnRequestCancelled() { return RequestCancelledDelegate; }
+
 private:
 	friend class FArtifactInstallerModule;
 	friend class FArtifactInstallRequest;
@@ -291,4 +314,7 @@ private:
 
 	TWeakPtr<FArtifactInstallRequest> ActiveRequest;
 	bool bShutdown = false;
+	FOnRequestStarted RequestStartedDelegate;
+	FOnRequestStatusChanged RequestStatusChangedDelegate;
+	FOnRequestCancelled RequestCancelledDelegate;
 };

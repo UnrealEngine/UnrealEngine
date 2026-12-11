@@ -126,15 +126,16 @@ public:
 					Status.bTermsChanged ? LOCTEXT("TermsChanged", "The required licence terms changed during the download.") : Status.StatusMessage, true);
 				return;
 			case EArtifactInstallState::ReadyToDownload:
+				bAcquiringStarted = true;
 				PinnedRequest->StartDownload();
 				break;
 			case EArtifactInstallState::Ready:
-				Finish(*PinnedRequest, NextDownloadLogTime.IsSet() ? EArtifactInstallCommandResult::Installed
+				Finish(*PinnedRequest, bAcquiringStarted ? EArtifactInstallCommandResult::Installed
 					: EArtifactInstallCommandResult::AlreadyInstalled, Status.StatusMessage, false);
 				return;
 			case EArtifactInstallState::Failed:
 			{
-				EArtifactInstallCommandResult Result = NextDownloadLogTime.IsSet()
+				EArtifactInstallCommandResult Result = bAcquiringStarted
 					? EArtifactInstallCommandResult::InstallFailed : EArtifactInstallCommandResult::CheckFailed;
 				if (Status.DiskSpaceFailure == EArtifactInstallDiskSpaceFailure::InsufficientSpace)
 				{
@@ -147,6 +148,16 @@ public:
 				return;
 			}
 		}
+	}
+
+	void OnExternalCancel()
+	{
+		if (bFinished) { return; }
+		const TSharedPtr<FArtifactInstallRequest> PinnedRequest = Request.Pin();
+		if (!PinnedRequest) { return; }
+		Finish(*PinnedRequest,
+			bAcquiringStarted ? EArtifactInstallCommandResult::InstallFailed : EArtifactInstallCommandResult::CheckFailed,
+			LOCTEXT("Canceled", "Artifact installation was canceled."), false);
 	}
 
 private:
@@ -213,6 +224,7 @@ private:
 	TArray<FAcceptedEula> AcceptedEulas;
 	FOnArtifactInstallCommandComplete OnComplete;
 	TOptional<double> NextDownloadLogTime;
+	bool bAcquiringStarted = false;
 	bool bDriving = false;
 	bool bFinished = false;
 };
@@ -325,6 +337,10 @@ TSharedRef<FArtifactInstallRequest> CreateArtifactInstallCommandRequest(
 	const TSharedRef<FArtifactInstallRequest> Request = FArtifactInstaller::Get().CreateRequest(MoveTemp(InArgs.InstallOptions),
 		[Driver](const FArtifactInstallStatus& InStatus) { Driver->OnStateUpdate(InStatus); }, {}).ToSharedRef();
 	Driver->SetRequest(Request);
+	if (!IsRunningCommandlet())
+	{
+		Request->OnCancelled().AddLambda([Driver]() { Driver->OnExternalCancel(); });
+	}
 	return Request;
 }
 

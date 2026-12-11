@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "ArtifactInstallWindow.h"
+#include "ArtifactConsentWindow.h"
+#include "ArtifactInstallFlow.h"
 #include "ArtifactInstaller.h"
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "Framework/Text/ILayoutBlock.h"
 #include "Framework/Text/RichTextMarkupProcessing.h"
 #include "Framework/Text/SlateTextLayout.h"
@@ -27,12 +27,10 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
-#include "Widgets/Notifications/SProgressBar.h"
-#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 
-#define LOCTEXT_NAMESPACE "ArtifactInstallWindow"
+#define LOCTEXT_NAMESPACE "ArtifactConsentWindow"
 
 namespace
 {
@@ -182,21 +180,10 @@ FText AvailableSpaceText(const FText& Available)
 	return FText::Format(LOCTEXT("AvailableSpace", "Available disk space: {0}"), Available);
 }
 
-FText DownloadStateText(const FArtifactInstallFileStatus& File)
+bool IsConsentState(EArtifactInstallState InState)
 {
-	if (File.bComplete) { return LOCTEXT("FileComplete", "Complete"); }
-	if (!File.bStarted) { return LOCTEXT("FileQueued", "Queued"); }
-	switch (File.State)
-	{
-	case EArtifactDownloaderState::Queued: return LOCTEXT("Queued", "Queued");
-	case EArtifactDownloaderState::FetchingLink: return LOCTEXT("FetchingLink", "Preparing");
-	case EArtifactDownloaderState::Downloading: return LOCTEXT("Downloading", "Downloading");
-	case EArtifactDownloaderState::WaitingToRetry: return LOCTEXT("Retrying", "Waiting to retry");
-	case EArtifactDownloaderState::Verifying: return LOCTEXT("Verifying", "Verifying");
-	case EArtifactDownloaderState::Finishing: return LOCTEXT("Finishing", "Finishing");
-	case EArtifactDownloaderState::Done: return LOCTEXT("Done", "Finished");
-	default: return FText::GetEmpty();
-	}
+	return InState == EArtifactInstallState::AwaitingDownloadConfirmation
+		|| InState == EArtifactInstallState::AwaitingAgreements;
 }
 
 bool GetVisibleBlockBounds(const FTextLayout::FLineModel& Model, const TSharedRef<ILayoutBlock>& Block,
@@ -455,17 +442,16 @@ private:
 	mutable bool bOverflow = false;
 };
 
-class SArtifactInstallWizard : public SCompoundWidget
+class SArtifactConsentWizard : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SArtifactInstallWizard) {}
+	SLATE_BEGIN_ARGS(SArtifactConsentWizard) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments&, TSharedRef<FArtifactInstallRequest> InRequest, FText InDownloadReasonText, FText InDownloadInProgressText)
+	void Construct(const FArguments&, TSharedRef<FArtifactInstallRequest> InRequest, FText InDownloadReasonText)
 	{
 		Request = InRequest;
 		DownloadReasonText = MoveTemp(InDownloadReasonText);
-		DownloadInProgressText = MoveTemp(InDownloadInProgressText);
 		ChildSlot
 		[
 			SNew(SOverlay)
@@ -504,20 +490,23 @@ public:
 	void SetWindow(TSharedRef<SWindow> InWindow) { Window = InWindow; }
 	void MarkWindowClosed() { bDismissed = true; }
 
-	void Dismiss(bool bDestroyWindow)
+	void Dismiss(bool bInDestroyWindow, bool bInCancelRequest)
 	{
 		if (bDismissed) { return; }
 		bDismissed = true;
 		TSharedRef<SWidget> KeepAlive = AsShared();
-		const bool bReady = Request->GetStatus().State == EArtifactInstallState::Ready;
-		if (!bReady) { Request->Cancel(); }
-		if (bDestroyWindow)
+		if (bInDestroyWindow)
 		{
 			if (TSharedPtr<SWindow> Pinned = Window.Pin())
 			{
+				Window.Reset();
 				Pinned->SetOnWindowClosed(FOnWindowClosed());
 				Pinned->RequestDestroyWindow();
 			}
+		}
+		if (bInCancelRequest && IsConsentState(Request->GetStatus().State))
+		{
+			Request->Cancel();
 		}
 	}
 
@@ -526,44 +515,14 @@ public:
 		SCompoundWidget::Tick(AllottedGeometry, CurrentTime, DeltaTime);
 		if (bDismissed || IsEngineExitRequested()) { return; }
 		const FArtifactInstallStatus& Status = Request->GetStatus();
-		if (Status.State == EArtifactInstallState::Ready || Status.State == EArtifactInstallState::Cancelled)
+		if (!IsConsentState(Status.State))
 		{
-			if (!bCloseScheduled)
-			{
-				// Destroying a window during its Slate tick can invalidate the window list.
-				bCloseScheduled = true;
-				const EArtifactInstallState ScheduledState = Status.State;
-				TWeakPtr<SArtifactInstallWizard> WeakWizard = StaticCastSharedRef<SArtifactInstallWizard>(AsShared());
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakWizard, ScheduledState](float)
-				{
-					if (TSharedPtr<SArtifactInstallWizard> Wizard = WeakWizard.Pin())
-					{
-						if (Wizard->Request->GetStatus().State != ScheduledState)
-						{
-							Wizard->bCloseScheduled = false;
-						}
-						else if (!Wizard->bDismissed && !IsEngineExitRequested() && FSlateApplication::IsInitialized())
-						{
-							if (ScheduledState == EArtifactInstallState::Cancelled)
-							{
-								Wizard->Dismiss(true);
-							}
-							else if (TSharedPtr<SWindow> Pinned = Wizard->Window.Pin()) { Pinned->RequestDestroyWindow(); }
-						}
-					}
-					return false;
-				}));
-			}
+			ScheduleClose();
 			return;
 		}
 		const bool bStateChanged = !LastState.IsSet() || LastState.GetValue() != Status.State;
 		const bool bAgreementPage = Status.State == EArtifactInstallState::AwaitingAgreements;
-		const bool bCheckingPage = Status.State == EArtifactInstallState::Checking || Status.State == EArtifactInstallState::AwaitingDownloadConfirmation;
-		const bool bContinueShowingChecking = bCheckingPage && LastState.IsSet()
-			&& (LastState.GetValue() == EArtifactInstallState::Checking || LastState.GetValue() == EArtifactInstallState::AwaitingDownloadConfirmation);
-		const bool bContinueShowingDownloads = LastState.IsSet() && LastState.GetValue() == EArtifactInstallState::Acquiring
-			&& Status.State == EArtifactInstallState::Registering;
-		if ((bStateChanged && !bContinueShowingDownloads && !bContinueShowingChecking) || (bAgreementPage && Status.AgreementRevision != PresentedAgreementRevision))
+		if (bStateChanged || (bAgreementPage && Status.AgreementRevision != PresentedAgreementRevision))
 		{
 			bShowTermsChanged = bAgreementPage && Status.bTermsChanged;
 			TermsScrollBox.Reset();
@@ -576,20 +535,33 @@ public:
 			RebuildPage(Status);
 		}
 		LastState = Status.State;
-
-		if (Status.State == EArtifactInstallState::ReadyToDownload)
-		{
-			TSharedRef<SWidget> KeepAlive = AsShared();
-			Request->StartDownload();
-		}
 	}
 
 private:
-	FReply CancelClicked() { Dismiss(true); return FReply::Handled(); }
+	void ScheduleClose()
+	{
+		if (bCloseScheduled) { return; }
+		// Destroying a window during its Slate tick can invalidate the window list.
+		bCloseScheduled = true;
+		TWeakPtr<SArtifactConsentWizard> WeakWizard = StaticCastSharedRef<SArtifactConsentWizard>(AsShared());
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakWizard](float)
+		{
+			if (TSharedPtr<SArtifactConsentWizard> Wizard = WeakWizard.Pin())
+			{
+				if (!Wizard->bDismissed && !IsEngineExitRequested() && FSlateApplication::IsInitialized())
+				{
+					Wizard->Dismiss(/*bInDestroyWindow=*/true, /*bInCancelRequest=*/false);
+				}
+			}
+			return false;
+		}));
+	}
+
+	FReply CancelClicked() { Dismiss(/*bInDestroyWindow=*/true, /*bInCancelRequest=*/true); return FReply::Handled(); }
 
 	TSharedRef<SWidget> CancelButton()
 	{
-		return SNew(SButton).Text(LOCTEXT("Cancel", "Cancel")).OnClicked(this, &SArtifactInstallWizard::CancelClicked);
+		return SNew(SButton).Text(LOCTEXT("Cancel", "Cancel")).OnClicked(this, &SArtifactConsentWizard::CancelClicked);
 	}
 
 	bool CanAcceptSelectedAgreement() const
@@ -606,7 +578,6 @@ private:
 		TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
 		switch (Status.State)
 		{
-		case EArtifactInstallState::Checking:
 		case EArtifactInstallState::AwaitingDownloadConfirmation:
 			Content->AddSlot().FillHeight(1)
 			[
@@ -624,17 +595,12 @@ private:
 					SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]()
 					{
 						const FArtifactInstallStatus& Current = Request->GetStatus();
-						if (Current.bSizeKnown)
+						int64 PendingBytes = 0;
+						for (const FArtifactInstallFileStatus& File : Current.FilesToDownload)
 						{
-							int64 PendingBytes = 0;
-							for (const FArtifactInstallFileStatus& File : Current.FilesToDownload)
-							{
-								if (!File.bComplete) { PendingBytes += File.TotalBytes; }
-							}
-							return FText::Format(LOCTEXT("Size", "Required download: {0}"), UE::ArtifactInstaller::FormatByteSize(PendingBytes));
+							if (!File.bComplete) { PendingBytes += File.TotalBytes; }
 						}
-						return FText::Format(LOCTEXT("Checking", "Fetching file information {0}/{1}"),
-							FText::AsNumber(Current.CheckedFiles), FText::AsNumber(Current.FilesToDownload.Num()));
+						return FText::Format(LOCTEXT("Size", "Required download: {0}"), UE::ArtifactInstaller::FormatByteSize(PendingBytes));
 					})
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
@@ -658,99 +624,12 @@ private:
 						return FText::Join(FText::FromString(TEXT("\n")), Lines);
 					})
 				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SProgressBar)
-					.Visibility_Lambda([this]() { return Request->GetStatus().bSizeKnown ? EVisibility::Collapsed : EVisibility::Visible; })
-					.Percent_Lambda([this]() -> TOptional<float>
-					{
-						const FArtifactInstallStatus& Current = Request->GetStatus();
-						return Current.FilesToDownload.IsEmpty() ? 0.f : FMath::Clamp(static_cast<float>(Current.CheckedFiles) / Current.FilesToDownload.Num(), 0.f, 1.f);
-					})
-				]
 			];
 			break;
 		case EArtifactInstallState::AwaitingAgreements:
 			BuildAgreements(Content);
 			break;
-		case EArtifactInstallState::Acquiring:
-		case EArtifactInstallState::Registering:
-			BuildDownload(Content, Status);
-			break;
-		case EArtifactInstallState::Failed:
-		{
-			FText Heading;
-			if (Status.DiskSpaceFailure == EArtifactInstallDiskSpaceFailure::InsufficientSpace)
-			{
-				Heading = LOCTEXT("InsufficientDiskSpaceHeading", "Not enough disk space");
-			}
-			else if (Status.DiskSpaceFailure == EArtifactInstallDiskSpaceFailure::Unavailable)
-			{
-				Heading = LOCTEXT("DiskSpaceUnavailableHeading", "Couldn't check disk space");
-			}
-			else if (Status.bDownloadInfoCheckFailed)
-			{
-				Heading = NSLOCTEXT("ArtifactInstaller", "CheckFailureHeading", "Couldn't check required content");
-			}
-			if (Status.DiskSpaceFailure == EArtifactInstallDiskSpaceFailure::InsufficientSpace && Status.DiskSpaceShortfall.IsSet())
-			{
-				FText Required;
-				FText Available;
-				Status.DiskSpaceShortfall->FormatSizes(Required, Available);
-				Content->AddSlot().FillHeight(1)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
-					[
-						SNew(STextBlock).AutoWrapText(true).Text(Heading)
-					]
-					+ SVerticalBox::Slot().FillHeight(1).Padding(0, 0, 0, 8)
-					[
-						BuildPendingFiles(Status)
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
-					[
-						SNew(STextBlock).AutoWrapText(true).Text(FText::Format(LOCTEXT("RequiredSpace", "Required space: {0}"), Required))
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
-					[
-						SNew(STextBlock).AutoWrapText(true).Text(AvailableSpaceText(Available))
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(STextBlock).AutoWrapText(true).Text(LOCTEXT("InsufficientSpaceHint", "Free up space on the destination drive and try again."))
-					]
-				];
-			}
-			else
-			{
-				Content->AddSlot().FillHeight(1)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
-					[
-						SNew(STextBlock).AutoWrapText(true)
-						.Text(Heading)
-						.Visibility(Heading.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
-					[
-						SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]() { return Request->GetStatus().FailureMessage; })
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(STextBlock).AutoWrapText(true).Text(LOCTEXT("RetryHint", "Close this window and retry the installation."))
-						.Visibility(Heading.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed)
-					]
-				];
-			}
-			break;
-		}
 		default:
-			Content->AddSlot().FillHeight(1)
-			[
-				SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]() { return Request->GetStatus().StatusMessage; })
-			];
 			break;
 		}
 		Content->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
@@ -758,61 +637,54 @@ private:
 			SNew(SSeparator)
 		];
 		TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox);
-		if (Status.State == EArtifactInstallState::Failed)
+		if (Status.State == EArtifactInstallState::AwaitingDownloadConfirmation)
 		{
+			const FText ConfirmLabel = Status.Agreements.IsEmpty()
+				? LOCTEXT("DownloadConfirmation", "Download")
+				: LOCTEXT("ContinueDownloadConfirmation", "Continue");
 			Buttons->AddSlot().AutoWidth().Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
 			[
-				SNew(SButton).Text(LOCTEXT("Close", "Close")).OnClicked(this, &SArtifactInstallWizard::CancelClicked)
+				SNew(SButton).ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+				.Text(ConfirmLabel)
+				.IsEnabled_Lambda([this]()
+				{
+					const FArtifactInstallStatus& Current = Request->GetStatus();
+					return Current.State == EArtifactInstallState::AwaitingDownloadConfirmation && Current.bSizeKnown;
+				})
+				.OnClicked_Lambda([this]() { Request->ConfirmDownloadSize(); return FReply::Handled(); })
 			];
 		}
-		else
+		else if (Status.State == EArtifactInstallState::AwaitingAgreements)
 		{
-			if (Status.State == EArtifactInstallState::Checking || Status.State == EArtifactInstallState::AwaitingDownloadConfirmation)
+			const bool bMultiple = PresentedAgreements.Num() > 1;
+			if (bMultiple)
 			{
 				Buttons->AddSlot().AutoWidth().Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
 				[
-					SNew(SButton).ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
-					.Text(LOCTEXT("ContinueDownloadConfirmation", "Continue"))
-					.IsEnabled_Lambda([this]()
-					{
-						const FArtifactInstallStatus& Current = Request->GetStatus();
-						return Current.State == EArtifactInstallState::AwaitingDownloadConfirmation && Current.bSizeKnown;
-					})
-					.OnClicked_Lambda([this]() { Request->ConfirmDownloadSize(); return FReply::Handled(); })
-				];
-			}
-			else if (Status.State == EArtifactInstallState::AwaitingAgreements)
-			{
-				const bool bMultiple = PresentedAgreements.Num() > 1;
-				if (bMultiple)
-				{
-					Buttons->AddSlot().AutoWidth().Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
-					[
-						SNew(SButton).Text(LOCTEXT("Back", "Back"))
-						.Visibility_Lambda([this]() { return SelectedAgreement != INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
-						.OnClicked_Lambda([this]() { ShowAgreement(INDEX_NONE); return FReply::Handled(); })
-					];
-				}
-				Buttons->AddSlot().AutoWidth().Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
-				[
-					SNew(SButton).ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
-					.Text(LOCTEXT("Accept", "Accept"))
+					SNew(SButton).Text(LOCTEXT("Back", "Back"))
 					.Visibility_Lambda([this]() { return SelectedAgreement != INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
-					.IsEnabled_Lambda([this]() { return CanAcceptSelectedAgreement(); })
-					.OnClicked_Lambda([this, bMultiple]()
-					{
-						if (CanAcceptSelectedAgreement())
-						{
-							const FArtifactAgreement& Agreement = PresentedAgreements[SelectedAgreement];
-							if (bMultiple) { ShowAgreement(INDEX_NONE); }
-							Request->AcceptAgreement(Agreement.Id, Agreement.Version, PresentedAgreementRevision);
-						}
-						return FReply::Handled();
-					})
+					.OnClicked_Lambda([this]() { ShowAgreement(INDEX_NONE); return FReply::Handled(); })
 				];
 			}
-			Buttons->AddSlot().AutoWidth().Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))[CancelButton()];
+			Buttons->AddSlot().AutoWidth().Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))
+			[
+				SNew(SButton).ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+				.Text(LOCTEXT("Accept", "Accept"))
+				.Visibility_Lambda([this]() { return SelectedAgreement != INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
+				.IsEnabled_Lambda([this]() { return CanAcceptSelectedAgreement(); })
+				.OnClicked_Lambda([this, bMultiple]()
+				{
+					if (CanAcceptSelectedAgreement())
+					{
+						const FArtifactAgreement& Agreement = PresentedAgreements[SelectedAgreement];
+						if (bMultiple) { ShowAgreement(INDEX_NONE); }
+						Request->AcceptAgreement(Agreement.Id, Agreement.Version, PresentedAgreementRevision);
+					}
+					return FReply::Handled();
+				})
+			];
 		}
+		Buttons->AddSlot().AutoWidth().Padding(FAppStyle::Get().GetMargin("StandardDialog.SlotPadding"))[CancelButton()];
 		Content->AddSlot().AutoHeight().HAlign(HAlign_Right).Padding(0, 8, 0, 0)[Buttons];
 		Page->SetContent(Content);
 	}
@@ -984,89 +856,9 @@ private:
 		AgreementDetailBody->SetContent(TermsScrollBox.ToSharedRef());
 	}
 
-	void BuildDownload(const TSharedRef<SVerticalBox>& Content, const FArtifactInstallStatus& Status)
-	{
-		Content->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
-		[
-			SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]()
-			{
-				const FArtifactInstallStatus& Current = Request->GetStatus();
-				return Current.State == EArtifactInstallState::Acquiring ? DownloadInProgressText : Current.StatusMessage;
-			})
-		];
-		TSharedRef<SScrollBox> Files = SNew(SScrollBox);
-		for (int32 Index = 0; Index < Status.FilesToDownload.Num(); ++Index)
-		{
-			Files->AddSlot().Padding(8, 0, 8, 12)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(STextBlock).Text_Lambda([this, Index]()
-					{
-						const auto& Current = Request->GetStatus().FilesToDownload;
-						return Current.IsValidIndex(Index) ? FText::FromString(FPaths::GetCleanFilename(Current[Index].DestinationPath)) : FText::GetEmpty();
-					})
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)
-				[
-					SNew(SProgressBar).Percent_Lambda([this, Index]() -> TOptional<float>
-					{
-						const auto& Current = Request->GetStatus().FilesToDownload;
-						if (!Current.IsValidIndex(Index)) { return {}; }
-						const auto& File = Current[Index];
-						if (File.bComplete) { return 1.f; }
-						return File.TotalBytes > 0 ? TOptional<float>(FMath::Clamp(static_cast<float>(static_cast<double>(File.CompletedBytes) / File.TotalBytes), 0.f, 1.f)) : TOptional<float>();
-					})
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(STextBlock).Text_Lambda([this, Index]()
-					{
-						const auto& Current = Request->GetStatus().FilesToDownload;
-						if (!Current.IsValidIndex(Index)) { return FText::GetEmpty(); }
-						const auto& File = Current[Index];
-						return FText::Format(LOCTEXT("FileProgress", "{0} | {1} / {2}"), DownloadStateText(File),
-							UE::ArtifactInstaller::FormatByteSize(File.CompletedBytes), UE::ArtifactInstaller::FormatByteSize(File.TotalBytes));
-					})
-				]
-			];
-		}
-		Content->AddSlot().FillHeight(1)[Files];
-		Content->AddSlot().AutoHeight().Padding(0, 8, 0, 4)
-		[
-			SNew(SProgressBar).Percent_Lambda([this]() -> TOptional<float>
-			{
-				const FArtifactInstallStatus& Current = Request->GetStatus();
-				return Current.bSizeKnown && Current.TotalBytes > 0 ? TOptional<float>(FMath::Clamp(static_cast<float>(static_cast<double>(Current.CompletedBytes) / Current.TotalBytes), 0.f, 1.f)) : TOptional<float>();
-			})
-		];
-		Content->AddSlot().AutoHeight()
-		[
-			SNew(STextBlock).AutoWrapText(true).Text_Lambda([this]()
-			{
-				const FArtifactInstallStatus& Current = Request->GetStatus();
-				int32 Completed = 0;
-				double BytesPerSecond = 0.0;
-				for (const auto& File : Current.FilesToDownload)
-				{
-					Completed += File.bComplete ? 1 : 0;
-					if (File.State == EArtifactDownloaderState::Downloading) { BytesPerSecond += File.BytesPerSecond; }
-				}
-				const FText Progress = FText::Format(LOCTEXT("OverallProgress", "{0} / {1} | {2} / {3} files complete"),
-					UE::ArtifactInstaller::FormatByteSize(Current.CompletedBytes), Current.bSizeKnown ? UE::ArtifactInstaller::FormatByteSize(Current.TotalBytes) : LOCTEXT("Unknown", "unknown"),
-					FText::AsNumber(Completed), FText::AsNumber(Current.FilesToDownload.Num()));
-				return Current.State == EArtifactInstallState::Acquiring && BytesPerSecond >= 1.0 && BytesPerSecond < static_cast<double>(MAX_uint64)
-					? FText::Format(LOCTEXT("OverallProgressWithSpeed", "{0} | {1}/s"), Progress, UE::ArtifactInstaller::FormatByteSize(static_cast<uint64>(BytesPerSecond)))
-					: Progress;
-			})
-		];
-	}
-
 	TSharedPtr<FArtifactInstallRequest> Request;
 	TWeakPtr<SWindow> Window;
 	FText DownloadReasonText;
-	FText DownloadInProgressText;
 	TSharedPtr<SBox> Page;
 	TSharedPtr<SBox> AgreementDetailBody;
 	TSharedPtr<SAgreementScrollBox> TermsScrollBox;
@@ -1081,51 +873,48 @@ private:
 };
 }
 
-TSharedPtr<SWindow> FArtifactInstallWindow::Show(TSharedRef<FArtifactInstallRequest> Request, const FArtifactInstallWindowOptions& Options)
+namespace UE::ArtifactInstaller::UI::Private
+{
+TSharedPtr<SWindow> FArtifactConsentWindow::Show(TSharedRef<FArtifactInstallRequest> InRequest, const FArtifactInstallFlowOptions& InOptions)
 {
 	check(IsInGameThread());
-	if (IsEngineExitRequested() || !FSlateApplication::IsInitialized() || Request->GetStatus().FilesToDownload.IsEmpty()
-		|| Request->GetStatus().State == EArtifactInstallState::Ready) { return nullptr; }
-	const FText Title = Options.WindowTitle.IsEmpty() ? LOCTEXT("Title", "Additional Content Required") : Options.WindowTitle;
-	const FText DownloadReasonText = Options.DownloadReasonText.IsEmpty() ? LOCTEXT("Description", "Additional content needs to be downloaded before you can continue.") : Options.DownloadReasonText;
-	const FText DownloadInProgressText = Options.DownloadInProgressText.IsEmpty() ? LOCTEXT("DownloadInProgress", "Downloading required files...") : Options.DownloadInProgressText;
-	const FText Completion = Options.CompletionNotification.IsEmpty() ? LOCTEXT("Completion", "Additional downloads completed.") : Options.CompletionNotification;
-	TSharedRef<SArtifactInstallWizard> Wizard = SNew(SArtifactInstallWizard, Request, DownloadReasonText, DownloadInProgressText);
+	if (IsEngineExitRequested() || !FSlateApplication::IsInitialized() || !IsConsentState(InRequest->GetStatus().State))
+	{
+		return nullptr;
+	}
+	const FText Title = InOptions.WindowTitle.IsEmpty() ? LOCTEXT("Title", "Additional Content Required") : InOptions.WindowTitle;
+	const FText DownloadReasonText = InOptions.DownloadReasonText.IsEmpty()
+		? LOCTEXT("Description", "Additional content needs to be downloaded before you can continue.")
+		: InOptions.DownloadReasonText;
+	TSharedRef<SArtifactConsentWizard> Wizard = SNew(SArtifactConsentWizard, InRequest, DownloadReasonText);
 	TSharedRef<SWindow> Window = SNew(SWindow)
 		.Title(Title)
 		.ClientSize(FVector2f(560.f, 420.f))
 		.SupportsMaximize(false).SupportsMinimize(false)
 		[Wizard];
 	Wizard->SetWindow(Window);
-	TWeakPtr<SArtifactInstallWizard> WeakWizard = Wizard;
-	Window->SetOnWindowClosed(FOnWindowClosed::CreateLambda([WeakWizard](const TSharedRef<SWindow>&)
+	TWeakPtr<SArtifactConsentWizard> WeakWizard = Wizard;
+	Window->GetOnWindowClosedEvent().AddLambda([WeakWizard](const TSharedRef<SWindow>&)
 	{
-		if (TSharedPtr<SArtifactInstallWizard> Pinned = WeakWizard.Pin()) { Pinned->Dismiss(false); }
-	}));
-	Window->GetOnWindowClosedEvent().AddLambda([WeakWizard, Request, Completion, bNotified = false](const TSharedRef<SWindow>&) mutable
-	{
-		if (TSharedPtr<SArtifactInstallWizard> Pinned = WeakWizard.Pin()) { Pinned->MarkWindowClosed(); }
-		if (!bNotified && Request->GetStatus().State == EArtifactInstallState::Ready
-			&& !IsEngineExitRequested() && FSlateApplication::IsInitialized())
+		if (TSharedPtr<SArtifactConsentWizard> Pinned = WeakWizard.Pin())
 		{
-			bNotified = true;
-			// Defer creating the notification window until after this window's destruction.
-			FSlateNotificationManager::Get().QueueNotification(new FNotificationInfo(Completion));
+			Pinned->MarkWindowClosed();
 		}
 	});
 	FSlateApplication::Get().AddWindow(Window);
 	return Window;
 }
 
-void FArtifactInstallWindow::Close(TSharedPtr<SWindow>& Window)
+void FArtifactConsentWindow::Close(TSharedPtr<SWindow>& InOutWindow)
 {
 	check(IsInGameThread());
-	if (Window)
+	if (InOutWindow)
 	{
-		Window->SetOnWindowClosed(FOnWindowClosed());
-		Window->RequestDestroyWindow();
-		Window.Reset();
+		InOutWindow->SetOnWindowClosed(FOnWindowClosed());
+		InOutWindow->RequestDestroyWindow();
+		InOutWindow.Reset();
 	}
+}
 }
 
 #undef LOCTEXT_NAMESPACE

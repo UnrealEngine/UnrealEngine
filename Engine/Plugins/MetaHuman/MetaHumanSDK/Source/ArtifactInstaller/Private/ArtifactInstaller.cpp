@@ -318,7 +318,11 @@ FArtifactInstallRequest::FArtifactInstallRequest(FArtifactInstaller& InOwner, FA
 	Progress.StatusMessage = FText::Format(LOCTEXT("Checking", "Checking required {0}..."), Options.DisplayName);
 }
 
-FArtifactInstallRequest::~FArtifactInstallRequest() { Cancel(); }
+FArtifactInstallRequest::~FArtifactInstallRequest()
+{
+	CancelledDelegate.Clear();
+	CancelInternal(/*bInDestroying=*/true);
+}
 
 bool FArtifactInstallRequest::IsActive() const
 {
@@ -328,10 +332,15 @@ bool FArtifactInstallRequest::IsActive() const
 void FArtifactInstallRequest::Notify()
 {
 	Progress.State = State;
-	if (State == EArtifactInstallState::Cancelled || !OnStateUpdate) { return; }
-	FOnStateUpdate Callback = OnStateUpdate;
+	if (State == EArtifactInstallState::Cancelled) { return; }
+	const TSharedRef<FArtifactInstallRequest> Self = AsShared();
 	const FArtifactInstallStatus Value = Progress;
-	Callback(Value);
+	Owner.RequestStatusChangedDelegate.Broadcast(Self, Value);
+	if (State != EArtifactInstallState::Cancelled && OnStateUpdate)
+	{
+		FOnStateUpdate Callback = OnStateUpdate;
+		Callback(Value);
+	}
 }
 
 void FArtifactInstallRequest::Finish(bool bSuccess, const FText& Error)
@@ -349,6 +358,7 @@ void FArtifactInstallRequest::Finish(bool bSuccess, const FText& Error)
 	if (bCallbacksCancelled) { return; }
 	FOnComplete Completion = MoveTemp(OnComplete);
 	OnStateUpdate = nullptr;
+	CancelledDelegate.Clear();
 	if (Completion) { Completion(bSuccess, Error); }
 }
 
@@ -440,6 +450,8 @@ void FArtifactInstallRequest::Start()
 		return;
 	}
 	Owner.ActiveRequest = KeepAlive;
+	Owner.RequestStartedDelegate.Broadcast(KeepAlive);
+	if (!IsActive()) { return; }
 	FText Error;
 	const UArtifactManifest* Manifest = LoadManifest(Options, Error);
 	if (!Manifest) { Finish(false, Error); return; }
@@ -486,7 +498,16 @@ void FArtifactInstallRequest::Start()
 
 void FArtifactInstallRequest::Cancel()
 {
+	CancelInternal(/*bInDestroying=*/false);
+}
+
+void FArtifactInstallRequest::CancelInternal(bool bInDestroying)
+{
 	check(IsInGameThread());
+	const bool bWasActive = IsActive();
+	const TSharedPtr<FArtifactInstallRequest> KeepAlive = (!bInDestroying && bWasActive && DoesSharedInstanceExist())
+		? AsShared().ToSharedPtr()
+		: TSharedPtr<FArtifactInstallRequest>();
 	bCallbacksCancelled = true;
 	OnStateUpdate = nullptr;
 	OnComplete = nullptr;
@@ -497,6 +518,16 @@ void FArtifactInstallRequest::Cancel()
 	State = EArtifactInstallState::Cancelled;
 	Progress.State = State;
 	bCompleted = true;
+	if (bWasActive)
+	{
+		// Notify global observers (such as the editor toast) even on destruction, before per-request handlers tear down flow state.
+		Owner.RequestCancelledDelegate.Broadcast(*this);
+		if (!bInDestroying)
+		{
+			CancelledDelegate.Broadcast();
+			CancelledDelegate.Clear();
+		}
+	}
 }
 
 void FArtifactInstallRequest::QueryNext()

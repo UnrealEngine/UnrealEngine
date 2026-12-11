@@ -637,6 +637,7 @@ void FArtifactInstallerWizardSpec::Define()
 
 	It(TEXT("rejects changed download metadata without registering files"), [this]()
 	{
+		if (!TestFalse(TEXT("No other install is active"), FArtifactInstaller::Get().HasActiveRequest())) { return; }
 		struct FCase
 		{
 			const TCHAR* Name;
@@ -920,6 +921,79 @@ void FArtifactInstallerWizardSpec::Define()
 		TestTrue(TEXT("Cancelled request stays cancelled"), Request->GetStatus().State == EArtifactInstallState::Cancelled);
 		Request.Reset();
 		TestEqual(TEXT("Cancellation suppresses completion"), Completions, 0);
+	});
+
+	It(TEXT("broadcasts observational lifecycle delegates for started, status, and cancel events"), [this]()
+	{
+		FArtifactInstaller& Installer = FArtifactInstaller::Get();
+		if (!TestFalse(TEXT("No other install is active"), Installer.HasActiveRequest())) { return; }
+
+		int32 StartedCount = 0;
+		int32 StatusCount = 0;
+		int32 CanceledCount = 0;
+		int32 RequestCanceledCount = 0;
+		EArtifactInstallState LastObservedState = EArtifactInstallState::Checking;
+
+		const FDelegateHandle StartedHandle = Installer.OnRequestStarted().AddLambda([&](const TSharedRef<FArtifactInstallRequest>&)
+		{
+			++StartedCount;
+		});
+		const FDelegateHandle StatusHandle = Installer.OnRequestStatusChanged().AddLambda([&](const TSharedRef<FArtifactInstallRequest>&, const FArtifactInstallStatus& Status)
+		{
+			++StatusCount;
+			LastObservedState = Status.State;
+		});
+		const FDelegateHandle CanceledHandle = Installer.OnRequestCancelled().AddLambda([&](const FArtifactInstallRequest&)
+		{
+			++CanceledCount;
+		});
+
+		const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const TStrongObjectPtr<UArtifactManifest> Manifest = MakeTransientManifest(Id);
+		FArtifactInstallOptions Options;
+		Options.ManifestPath = Manifest->GetPathName();
+		Options.DisplayName = FText::FromString(TEXT("Lifecycle test"));
+
+		// Invalid empty manifest should broadcast started and Failed status, not canceled.
+		TSharedPtr<FArtifactInstallRequest> FailedRequest = Installer.CreateRequest(Options, {}, {});
+		FailedRequest->OnCancelled().AddLambda([&]() { ++RequestCanceledCount; });
+		FailedRequest->Start();
+		TestEqual(TEXT("Started broadcast once for failed request"), StartedCount, 1);
+		TestTrue(TEXT("Status broadcast for failed request"), StatusCount >= 1);
+		TestTrue(TEXT("Last observed state is Failed"), LastObservedState == EArtifactInstallState::Failed);
+		TestEqual(TEXT("No cancel broadcast for failed request"), CanceledCount, 0);
+		TestEqual(TEXT("No per-request cancel broadcast for failed request"), RequestCanceledCount, 0);
+
+		// A valid missing-file manifest canceled during Checking should broadcast both per-request and global cancel.
+		FArtifactManifestEntry& File = Manifest->Entries.AddDefaulted_GetRef();
+		File.ItemId = TEXT("lifecycle-cancel-") + Id;
+		File.Version = TEXT("1.0.0");
+		File.DestinationPath = FString::Printf(TEXT("/Game/ArtifactInstallerLifecycle_%s.bin"), *Id);
+
+		TSharedPtr<FArtifactInstallRequest> CanceledRequest;
+		CanceledRequest = Installer.CreateRequest(Options, [&CanceledRequest](const FArtifactInstallStatus&)
+		{
+			CanceledRequest->Cancel();
+		}, {});
+		CanceledRequest->OnCancelled().AddLambda([&]() { ++RequestCanceledCount; });
+		CanceledRequest->Start();
+
+		TestEqual(TEXT("Started broadcast for second request"), StartedCount, 2);
+		TestEqual(TEXT("Global cancel broadcast once"), CanceledCount, 1);
+		TestEqual(TEXT("Per-request cancel broadcast once"), RequestCanceledCount, 1);
+
+		// Dropping the last shared pointer to an active request must still broadcast global cancel without asserting.
+		{
+			TSharedPtr<FArtifactInstallRequest> DroppedRequest = Installer.CreateRequest(Options, {}, {});
+			DroppedRequest->Start();
+			TestTrue(TEXT("Dropped request is active before release"), Installer.HasActiveRequest());
+		}
+		TestFalse(TEXT("Dropped request releases install lock"), Installer.HasActiveRequest());
+		TestEqual(TEXT("Global cancel broadcast when active request is destroyed"), CanceledCount, 2);
+
+		Installer.OnRequestStarted().Remove(StartedHandle);
+		Installer.OnRequestStatusChanged().Remove(StatusHandle);
+		Installer.OnRequestCancelled().Remove(CanceledHandle);
 	});
 }
 
