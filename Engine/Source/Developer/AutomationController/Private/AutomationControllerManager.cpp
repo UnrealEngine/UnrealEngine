@@ -360,6 +360,19 @@ void FAutomationControllerManager::RequestAvailableWorkers(const FGuid& SessionI
 	//store off active session ID to reject messages that come in from different sessions
 	ActiveSessionId = SessionId;
 
+#if WITH_AUTOMATION_WORKER
+	// In lightweight boot modes (such as Fuel) AutomationWorker is not loaded at startup;
+	// ensure the local worker is loaded before publishing FindWorkers for our own session.
+	if (SessionId == FApp::GetSessionId())
+	{
+		static const FName AutomationWorkerModuleName(TEXT("AutomationWorker"));
+		if (!FModuleManager::Get().IsModuleLoaded(AutomationWorkerModuleName))
+		{
+			FModuleManager::Get().LoadModule(AutomationWorkerModuleName);
+		}
+	}
+#endif
+
 	//EAutomationTestFlags_FilterMask
 
 	//TODO AUTOMATION - include change list, game, etc, or remove when launcher is integrated
