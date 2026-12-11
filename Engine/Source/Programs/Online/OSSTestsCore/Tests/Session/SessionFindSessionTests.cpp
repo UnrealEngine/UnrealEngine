@@ -11,6 +11,7 @@
 #include "Helpers/Session/SessionCreateSessionHelper.h"
 #include "Helpers/Session/SessionDestroySessionHelper.h"
 #include "Helpers/Session/SessionFindSessionHelper.h"
+#include "Helpers/Session/SessionNullStateHelper.h"
 
 #define SESSION_TAG "[suite_session]"
 #define EG_SESSION_FINDSESSION_TAG SESSION_TAG "[findsession]"
@@ -41,12 +42,21 @@ SESSION_TEST_CASE("Verify calling FindSessionby SearchingPlayerNum and SearchPla
 	
 	TSharedRef<FOnlineSessionSearch> SearchSettingRef = MakeShared<FOnlineSessionSearch>(SearchSetting);
 
+	FSessionNullCleanupGuard NullCleanup(GetSubsystemPtr(), { SessionName }, SearchSettingRef);
+
+	// The FSessionNullCheck* steps assert only on Null and pass through on other subsystems.
+	// On Null they check the session keeps its settings and each FindSessions completes (SearchState Done); search results are not checked.
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; })
 		.EmplaceStep<FSessionCreateSessionStep>(&LocalUserId, SessionName, SessionSettings)
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::Pending)
 		.EmplaceStep<FSessionFindSessionStep>(LocalUserNum, SearchSettingRef)
+		.EmplaceStep<FSessionNullCheckSearchStep>(SearchSettingRef, EOnlineAsyncTaskState::Done)
 		.EmplaceStep<FSessionFindSessionStep>(&LocalUserId, SearchSettingRef)
-		.EmplaceStep<FSessionDestroySessionStep>(SessionName);
+		.EmplaceStep<FSessionNullCheckSearchStep>(SearchSettingRef, EOnlineAsyncTaskState::Done)
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::Pending)
+		.EmplaceStep<FSessionDestroySessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNoSessionStep>(SessionName);
 
 	RunToCompletion();
 }

@@ -11,6 +11,7 @@
 #include "Helpers/Identity/IdentityGetUniquePlayerIdHelper.h"
 #include "Helpers/Session/SessionCreateSessionHelper.h"
 #include "Helpers/Session/SessionDestroySessionHelper.h"
+#include "Helpers/Session/SessionNullStateHelper.h"
 
 #define SESSION_TAG "[suite_session]"
 #define EG_SESSION_CREATESESSION_TAG SESSION_TAG "[createsession]"
@@ -30,10 +31,16 @@ SESSION_TEST_CASE("Verify calling Session CreateSession by HostingPlayerId with 
 	SessionSettings.NumPublicConnections = PublicConnections;
 	SessionSettings.Settings.Add(SETTING_GAMEMODE, GamemodeSetting);
 
+	FSessionNullCleanupGuard NullCleanup(GetSubsystemPtr(), { SessionName });
+
+	// The FSessionNullCheck* steps assert only on Null and pass through on other subsystems.
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&UserId](FUniqueNetIdPtr InUserId) {UserId = InUserId; })
 		.EmplaceStep<FSessionCreateSessionStep>(&UserId, SessionName, SessionSettings)
-		.EmplaceStep<FSessionDestroySessionStep>(SessionName);
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::Pending)
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, PublicConnections, 0)
+		.EmplaceStep<FSessionDestroySessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNoSessionStep>(SessionName);
 
 	RunToCompletion();
 }
@@ -50,9 +57,15 @@ SESSION_TEST_CASE("Verify calling Session CreateSession by HostingPlayerNum with
 	SessionSettings.NumPublicConnections = PublicConnections;
 	SessionSettings.Settings.Add(SETTING_GAMEMODE, GamemodeSetting);
 
+	FSessionNullCleanupGuard NullCleanup(GetSubsystemPtr(), { SessionName });
+
+	// The FSessionNullCheck* steps assert only on Null and pass through on other subsystems.
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FSessionCreateSessionStep>(LocalUserNum, SessionName, SessionSettings)
-		.EmplaceStep<FSessionDestroySessionStep>(SessionName);
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::Pending)
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, PublicConnections, 0)
+		.EmplaceStep<FSessionDestroySessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNoSessionStep>(SessionName);
 	
 	RunToCompletion();
 }

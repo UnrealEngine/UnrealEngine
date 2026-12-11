@@ -13,6 +13,7 @@
 #include "Helpers/Session/SessionEndSessionHelper.h"
 #include "Helpers/Session/SessionDestroySessionHelper.h"
 #include "Helpers/Session/SessionStartSessionHelper.h"
+#include "Helpers/Session/SessionNullStateHelper.h"
 
 #define SESSION_TAG "[suite_session]"
 #define EG_SESSION_STARTSESSION_TAG SESSION_TAG "[startsession]"
@@ -32,12 +33,19 @@ SESSION_TEST_CASE("Verify calling Session StartSession with valid inputs returns
 	SessionSettings.NumPublicConnections = PublicConnections;
 	SessionSettings.Settings.Add(SETTING_GAMEMODE, GamemodeSetting);
 
+	FSessionNullCleanupGuard NullCleanup(GetSubsystemPtr(), { SessionName });
+
+	// The FSessionNullCheck* steps assert only on Null and pass through on other subsystems.
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&UserId](FUniqueNetIdPtr InUserId) {UserId = InUserId; })
 		.EmplaceStep<FSessionCreateSessionStep>(&UserId, SessionName, SessionSettings)
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::Pending)
 		.EmplaceStep<FSessionStartSessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::InProgress)
 		.EmplaceStep<FSessionEndSessionStep>(SessionName)
-		.EmplaceStep<FSessionDestroySessionStep>(SessionName);
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::Ended)
+		.EmplaceStep<FSessionDestroySessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNoSessionStep>(SessionName);
 
 	RunToCompletion();
 }

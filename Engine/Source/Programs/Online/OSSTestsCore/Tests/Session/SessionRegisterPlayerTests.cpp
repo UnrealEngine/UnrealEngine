@@ -17,6 +17,7 @@
 #include "Helpers/Session/SessionUnregisterPlayerHelper.h"
 #include "Helpers/Session/SessionUnregisterPlayersHelper.h"
 #include "Helpers/Session/SessionIsPlayerInSessionHelper.h"
+#include "Helpers/Session/SessionNullStateHelper.h"
 
 #define SESSION_TAG "[suite_session]"
 #define EG_SESSION_REGISTERPLAYERSSTEP_TAG SESSION_TAG "[registerplayer]"
@@ -42,14 +43,22 @@ SESSION_TEST_CASE("Verify calling Session RegisterPlayer with valid inputs retur
 	FString FirstPlayer = FString(TEXT("FirstPlayer"));
 	bool bWasInvited = true;
 
+	FSessionNullCleanupGuard NullCleanup(GetSubsystemPtr(), { SessionName });
+
+	// The FSessionNullCheck* steps assert only on Null and pass through on other subsystems.
+	// On Null each registered player takes a public slot first, then a private one.
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&UserId](FUniqueNetIdPtr InUserId) {UserId = InUserId; })
 		.EmplaceStep<FSessionCreateSessionStep>(&UserId, SessionName, SessionSettings)
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, PublicConnections, PrivateConnections)
 		.EmplaceStep<FIdentityCreateUniquePlayerIdFromStringStep>(FirstPlayer, [&TargetUserId](FUniqueNetIdPtr InUserId) {TargetUserId = InUserId; })
 		.EmplaceStep<FSessionRegisterPlayerStep>(SessionName, &TargetUserId, bWasInvited)
 		.EmplaceStep<FSessionIsPlayerInSessionStep>(SessionName, &TargetUserId)
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, &TargetUserId, PublicConnections - 1, PrivateConnections)
 		.EmplaceStep<FSessionUnregisterPlayerStep>(SessionName, &TargetUserId)
-		.EmplaceStep<FSessionDestroySessionStep>(SessionName);
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, PublicConnections, PrivateConnections)
+		.EmplaceStep<FSessionDestroySessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNoSessionStep>(SessionName);
 
 	RunToCompletion();
 }
@@ -75,14 +84,21 @@ SESSION_TEST_CASE("Verify calling Session RegisterPlayers with valid inputs retu
 	TArray<FUniqueNetIdRef> Players;	
 	bool bWasInvited = true;
 
+	FSessionNullCleanupGuard NullCleanup(GetSubsystemPtr(), { SessionName });
+
+	// The FSessionNullCheck* steps assert only on Null and pass through on other subsystems.
+	// On Null the two players take the one public slot, then one of the two private slots.
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&UserId](FUniqueNetIdPtr InUserId) {UserId = InUserId; })
 		.EmplaceStep<FSessionCreateSessionStep>(&UserId, SessionName, SessionSettings)
 		.EmplaceStep<FIdentityCreateUniquePlayerIdFromStringStep>(FirstPlayer, [&Players](FUniqueNetIdPtr InUserId) {Players.Emplace(InUserId.ToSharedRef()); })
 		.EmplaceStep<FIdentityCreateUniquePlayerIdFromStringStep>(SecondPlayer, [&Players](FUniqueNetIdPtr InUserId) {Players.Emplace(InUserId.ToSharedRef()); })
 		.EmplaceStep<FSessionRegisterPlayersStep>(SessionName, &Players, bWasInvited)
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, &Players, 0, PrivateConnections - 1)
 		.EmplaceStep<FSessionUnregisterPlayersStep>(SessionName, &Players)
-		.EmplaceStep<FSessionDestroySessionStep>(SessionName);
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, PublicConnections, PrivateConnections)
+		.EmplaceStep<FSessionDestroySessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNoSessionStep>(SessionName);
 
 	RunToCompletion();
 }

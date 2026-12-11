@@ -12,6 +12,7 @@
 #include "Helpers/Session/SessionCreateSessionHelper.h"
 #include "Helpers/Session/SessionDestroySessionHelper.h"
 #include "Helpers/Session/SessionCancelFindSessionHelper.h"
+#include "Helpers/Session/SessionNullStateHelper.h"
 
 #define SESSION_TAG "[suite_session]"
 #define EG_SESSION_CANCELFINDSESSION_TAG SESSION_TAG "[cancelfindsession]"
@@ -50,12 +51,19 @@ SESSION_TEST_CASE("Verify calling Session CancelFindSession returns the expected
 
 	TSharedRef<FOnlineSessionSearch> SearchSettingRef = MakeShared<FOnlineSessionSearch>(SearchSetting);
 
+	FSessionNullCleanupGuard NullCleanup(GetSubsystemPtr(), { SessionName }, SearchSettingRef);
+
+	// The FSessionNullCheck* steps assert only on Null and pass through on other subsystems.
+	// FOnlineSessionSearch documents Done or Failed as the end states; Null ends a cancelled search Failed (FOnlineSessionNull::CancelFindSessions).
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&LocalUserId](FUniqueNetIdPtr InUserId) {LocalUserId = InUserId; })
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(TargetUserNum, [&TargetUserId](FUniqueNetIdPtr InUserId) {TargetUserId = InUserId; })
 		.EmplaceStep<FSessionCreateSessionStep>(&LocalUserId, SessionName, SessionSettings, [&NamedOnlineSession](TSharedPtr<FNamedOnlineSession> InNamedOnlineSession) { NamedOnlineSession = MoveTemp(InNamedOnlineSession); })
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::Pending)
 		.EmplaceStep<FSessionCancelFindSessionStep>(&LocalUserId, &TargetUserId, SearchSettingRef)
-		.EmplaceStep<FSessionDestroySessionStep>(SessionName);
+		.EmplaceStep<FSessionNullCheckSearchStep>(SearchSettingRef, EOnlineAsyncTaskState::Failed)
+		.EmplaceStep<FSessionDestroySessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNoSessionStep>(SessionName);
 
 	RunToCompletion();
 }

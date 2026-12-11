@@ -15,6 +15,7 @@
 #include "Helpers/Session/SessionRegisterLocalPlayerHelper.h"
 #include "Helpers/Session/SessionUnregisterLocalPlayerHelper.h"
 #include "Helpers/Session/SessionIsPlayerInSessionHelper.h"
+#include "Helpers/Session/SessionNullStateHelper.h"
 
 #define SESSION_TAG "[suite_session]"
 #define EG_SESSION_REGISTERLOCALPLAYERSSTEP_TAG SESSION_TAG "[registerlocalplayer]"
@@ -41,13 +42,21 @@ SESSION_TEST_CASE("Verify calling Session RegisterLocalPlayer with valid inputs 
 
 	EOnJoinSessionCompleteResult::Type ExpectedSuccessType = EOnJoinSessionCompleteResult::Type::Success;
 
+	FSessionNullCleanupGuard NullCleanup(GetSubsystemPtr(), { SessionName });
+
+	// The FSessionNullCheck* steps assert only on Null and pass through on other subsystems.
+	// Pins current Null behaviour: FOnlineSessionNull::RegisterLocalPlayer only reports Success and leaves RegisteredPlayers empty; open question for the subsystem owner; UE-421737.
 	GetLoginPipeline(NumUsersToImplicitLogin)
 		.EmplaceStep<FIdentityGetUniquePlayerIdStep>(LocalUserNum, [&UserId](FUniqueNetIdPtr InUserId) {UserId = InUserId; })
 		.EmplaceStep<FSessionCreateSessionStep>(&UserId, SessionName, SessionSettings)
+		.EmplaceStep<FSessionNullCheckNamedSessionStep>(SessionName, SessionSettings, EOnlineSessionState::Pending)
 		.EmplaceStep<FIdentityCreateUniquePlayerIdFromStringStep>(FirstPlayer, [&Player](FUniqueNetIdPtr InUserId) {Player = InUserId; })
 		.EmplaceStep<FSessionRegisterLocalPlayerStep>(&Player, SessionName, ExpectedSuccessType)
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, PublicConnections, PrivateConnections)
 		.EmplaceStep<FSessionUnregisterLocalPlayerStep>(&Player, SessionName)
-		.EmplaceStep<FSessionDestroySessionStep>(SessionName);
+		.EmplaceStep<FSessionNullCheckRegisteredPlayersStep>(SessionName, PublicConnections, PrivateConnections)
+		.EmplaceStep<FSessionDestroySessionStep>(SessionName)
+		.EmplaceStep<FSessionNullCheckNoSessionStep>(SessionName);
 
 	RunToCompletion();
 }
