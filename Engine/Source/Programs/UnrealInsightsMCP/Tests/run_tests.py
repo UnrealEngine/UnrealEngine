@@ -66,6 +66,7 @@ TESTS = [
     ("test_cancel.py", "full", "UIMCP_TEST_MEMORY_TRACE"),
     ("test_cancel.py --single-process", "full", "UIMCP_TEST_MEMORY_TRACE"),
     ("test_progress.py", "full", "UIMCP_TEST_MEMORY_TRACE"),
+    ("test_memory_growth_group_by.py", "full", "UIMCP_TEST_MEMORY_TRACE for the sections with a trace"),
     ("test_memory_by_package.py", "full", "UIMCP_TEST_ASSET_MEMORY_TRACE"),
     ("test_live_target.py", "full", "UIMCP_TEST_LIVE_TARGET"),
 ]

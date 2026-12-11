@@ -14,6 +14,7 @@
 #include "UnrealInsightsMCP.h"
 
 #include "Algo/BinarySearch.h"
+#include "Algo/IsSorted.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -36,6 +37,7 @@
 #include "TraceServices/Model/AllocationsProvider.h"
 #include "TraceServices/Model/Callstack.h"
 #include "TraceServices/Model/MetadataProvider.h"
+#include "TraceServices/Model/Modules.h"
 #include "TraceServices/Model/Definitions.h"
 #include "TraceServices/Model/Strings.h"
 
@@ -1185,6 +1187,130 @@ static bool MatchesAllocKinds(const TraceServices::IAllocationsProvider::FAlloca
 	return EnumHasAnyFlags(Kinds, Kind);
 }
 
+static bool IsSymbolPending(const TraceServices::FStackFrame& Frame)
+{
+	return Frame.Symbol && Frame.Symbol->GetResult() == TraceServices::ESymbolQueryResult::Pending;
+}
+
+static bool IsSymbolResolved(const TraceServices::FStackFrame& Frame)
+{
+	return Frame.Symbol && Frame.Symbol->GetResult() == TraceServices::ESymbolQueryResult::OK;
+}
+
+// Appends the first MaxFrames frames of a callstack (stable for the session's lifetime) to OutFrames.
+static void CollectStackFrames(const TraceServices::ICallstacksProvider& Provider, uint32 CallstackId, int32 MaxFrames,
+	TArray<const TraceServices::FStackFrame*>& OutFrames)
+{
+	const TraceServices::FCallstack* Callstack = Provider.GetCallstack(CallstackId);
+	if (!Callstack)
+	{
+		return;
+	}
+	// FCallstack stores its frame count as a uint8, so the depth always fits in one.
+	const int32 NumFrames = FMath::Min(static_cast<int32>(Callstack->Num()), MaxFrames);
+	for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
+	{
+		if (const TraceServices::FStackFrame* Frame = Callstack->Frame(static_cast<uint8>(FrameIndex)))
+		{
+			OutFrames.Add(Frame);
+		}
+	}
+}
+
+/**
+ * Waits up to WaitMs while any of Frames still has a pending symbol and the module provider has not finished
+ * resolving (the resolver works on after analysis ends, see IModuleProvider::HasFinishedResolving). Stops early when
+ * the MCP request is cancelled. Returns how many of Frames are still pending.
+ */
+static int32 WaitForPendingSymbols(const TraceServices::IAnalysisSession& Session,
+	const TArray<const TraceServices::FStackFrame*>& Frames, int32 WaitMs)
+{
+	auto CountPending =
+		[&Frames]()
+		{
+			int32 Pending = 0;
+			for (const TraceServices::FStackFrame* Frame : Frames)
+			{
+				Pending += IsSymbolPending(*Frame) ? 1 : 0;
+			}
+			return Pending;
+		};
+
+	int32 Pending = CountPending();
+	const TraceServices::IModuleProvider* ModuleProvider = TraceServices::ReadModuleProvider(Session);
+	if (Pending == 0 || WaitMs <= 0 || !ModuleProvider)
+	{
+		return Pending;
+	}
+
+	constexpr double PollSeconds = 0.05;
+	const double DeadlineSeconds = FPlatformTime::Seconds() + WaitMs * 0.001;
+	while (Pending > 0 &&
+		!ModuleProvider->HasFinishedResolving() &&
+		!UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		// The last sleep is cut to the time left, so the wait does not outlast WaitMs.
+		const double RemainingSeconds = DeadlineSeconds - FPlatformTime::Seconds();
+		if (RemainingSeconds <= 0.0)
+		{
+			break;
+		}
+		FPlatformProcess::SleepNoStats(static_cast<float>(FMath::Min(PollSeconds, RemainingSeconds)));
+		Pending = CountPending();
+	}
+	// The resolver can finish between a count and the loop's check of HasFinishedResolving: count again, so that the
+	// result is no older than the end of the wait.
+	return CountPending();
+}
+
+// Module/function/file/line of a frame; the function is "0x<addr>" while the symbol is unresolved.
+static FMemoryStackFrame MakeMemoryStackFrame(const TraceServices::FStackFrame& Frame)
+{
+	FMemoryStackFrame Out;
+	const TraceServices::FResolvedSymbol* Symbol = Frame.Symbol;
+	const TraceServices::ESymbolQueryResult Result = Symbol ? Symbol->GetResult() : TraceServices::ESymbolQueryResult::Pending;
+	// A pending symbol's strings may still be written by the resolver; read them only once it has a result.
+	if (Result != TraceServices::ESymbolQueryResult::Pending && Symbol->Module)
+	{
+		Out.Module = Symbol->Module;
+	}
+	if (Result == TraceServices::ESymbolQueryResult::OK && Symbol->Name && *Symbol->Name)
+	{
+		Out.Function = Symbol->Name;
+		Out.File = Symbol->File ? FString(Symbol->File) : FString();
+		Out.Line = Symbol->Line;
+	}
+	else
+	{
+		Out.Function = FString::Printf(TEXT("0x%016llx"), static_cast<uint64>(Frame.Addr));
+	}
+	return Out;
+}
+
+// Reports frames left pending after the symbol wait (or with no wait asked for) as a warning.
+static void AddSymbolsPendingWarning(FMemoryGrowthResult& Out, int32 TotalFrames, int32 WaitMs)
+{
+	if (Out.SymbolsPending <= 0)
+	{
+		return;
+	}
+	Out.Warnings.Add(WaitMs > 0
+		? FString::Printf(TEXT("symbols_pending: %d of %d emitted callstack frames were still pending symbol resolution after waiting up to %d ms"),
+			Out.SymbolsPending, TotalFrames, WaitMs)
+		: FString::Printf(TEXT("symbols_pending: %d of %d emitted callstack frames are still pending symbol resolution; pass wait_for_symbols_ms to wait for the resolver"),
+			Out.SymbolsPending, TotalFrames));
+}
+
+static void AddGroupLifetime(FMemoryGroupLifetime& Into, const FMemoryGroupLifetime& From)
+{
+	Into.FreedCount += From.FreedCount;
+	Into.TotalLifetimeSeconds += From.TotalLifetimeSeconds;
+	for (int32 Bucket = 0; Bucket < MemoryLifetimeFrameBucketCount; ++Bucket)
+	{
+		Into.FrameBucketCounts[Bucket] += From.FrameBucketCounts[Bucket];
+	}
+}
+
 namespace
 {
 	/**
@@ -1492,9 +1618,11 @@ static bool ParseQueryRule(const FString& Name, TraceServices::IAllocationsProvi
 FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& Rule,
 	double TimeA, double TimeB, double TimeC, double TimeD,
 	const FString& TagFilter, EMemoryAllocKinds Kinds,
-	int32 TopTagsN, int32 TopCallstacksPerTagN, int32 TimeoutMs) const
+	int32 TopTagsN, int32 TopCallstacksPerTagN, int32 TimeoutMs,
+	const FMemoryGrowthOptions& Options) const
 {
 	FMemoryGrowthResult Out;
+	Out.GroupBy = Options.GroupBy;
 	Out.TimeA = TimeA;
 	Out.TimeB = TimeB;
 	Out.TimeC = TimeC;
@@ -1576,6 +1704,9 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 	{
 		TimeoutMs = UE::InsightsMCP::MemoryDefaults::QueryTimeoutMs;
 	}
+	const bool bGroupByTag = (Options.GroupBy == EMemoryGrowthGroupBy::Tag);
+	const int32 TopGroupsN = Options.TopGroupsN > 0 ? Options.TopGroupsN : UE::InsightsMCP::MemoryDefaults::TopGroups;
+	const int32 MaxFrames = Options.MaxFrames > 0 ? Options.MaxFrames : UE::InsightsMCP::MemoryDefaults::MaxGroupFrames;
 
 	struct FInternalTagAgg
 	{
@@ -1583,11 +1714,60 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 		uint64 Bytes = 0;
 		uint64 Count = 0;
 		TArray<FAllocationDetail> TopAllocs;
+		FMemoryGroupLifetime Lifetime;
+	};
+
+	// Root heap / callstack aggregate. Callstack groups are keyed on (callstack id << 32 | tag id) during the query,
+	// so each allocation costs one lookup, and folded per callstack (with its top tag) afterwards.
+	struct FInternalGroupAgg
+	{
+		uint64 Bytes = 0;
+		uint64 Count = 0;
+		FMemoryGroupLifetime Lifetime;
 	};
 
 	TMap<TraceServices::TagIdType, FInternalTagAgg> TagAggregates;
+	TMap<uint64, FInternalGroupAgg> GroupAggregates;
+	// Tag filter decisions, resolved once per tag id: all of them for the root heap and callstack groupings, the
+	// rejected tags for the tag grouping (whose accepted tags are in TagAggregates).
+	TMap<TraceServices::TagIdType, bool> TagMatchCache;
+
+	// Game frames for the lifetime histogram: the frame a time falls in is the last one starting at or before it. The
+	// binary searches need the starts in time order, so a trace that has them otherwise is sorted, as
+	// FInsightsAnalyzer::OnAnalysisEnd does for the Stats samples.
+	TConstArrayView<double> GameFrameStartTimes;
+	TArray<double> SortedGameFrameStarts;
+	if (Options.bIncludeLifetime)
+	{
+		if (const TArray<double>* FoundGameFrames = FrameData.FrameStartTimes.Find(0))
+		{
+			GameFrameStartTimes = *FoundGameFrames;
+			if (!Algo::IsSorted(GameFrameStartTimes))
+			{
+				SortedGameFrameStarts = *FoundGameFrames;
+				SortedGameFrameStarts.Sort();
+				GameFrameStartTimes = SortedGameFrameStarts;
+			}
+		}
+	}
+	auto GameFrameIndexAt =
+		[&GameFrameStartTimes](double Time) -> int64
+		{
+			return static_cast<int64>(Algo::UpperBound(GameFrameStartTimes, Time)) - 1;
+		};
 
 	Provider->BeginRead();
+
+	TMap<HeapId, FString> RootHeapNames;
+	if (Options.GroupBy == EMemoryGrowthGroupBy::RootHeap)
+	{
+		Provider->EnumerateRootHeaps(
+			[&RootHeapNames](HeapId Id, const TraceServices::IAllocationsProvider::FHeapSpec& Spec)
+			{
+				RootHeapNames.Add(Id, Spec.Name ? FString(Spec.Name) : FString());
+			});
+	}
+
 	TraceServices::IAllocationsProvider::FQueryParams Params;
 	Params.Rule = QueryRule;
 	Params.TimeA = TimeA;
@@ -1620,57 +1800,129 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 				}
 
 				const TraceServices::TagIdType TagId = Alloc->GetTag();
-
-				// Look up tag path only when adding a new tag entry; for already-known
-				// tags we reuse the cached path (and any prior filter decision).
-				FInternalTagAgg* Existing = TagAggregates.Find(TagId);
-				if (!Existing)
-				{
-					const TCHAR* TagPath = Provider->GetTagFullPath(TagId);
-					FString TagPathStr = TagPath ? FString(TagPath) : FString();
-					if (!TagFilter.IsEmpty() && !TagPathStr.Contains(TagFilter))
-					{
-						continue;
-					}
-					FInternalTagAgg NewAgg;
-					NewAgg.TagPath = MoveTemp(TagPathStr);
-					Existing = &TagAggregates.Add(TagId, MoveTemp(NewAgg));
-				}
-				FInternalTagAgg& Agg = *Existing;
 				const uint64 Size = Alloc->GetSize();
-				Agg.Bytes += Size;
-				Agg.Count += 1;
-				Out.TotalGrowthBytes += Size;
-				Out.AllocCountGrown += 1;
+				FMemoryGroupLifetime* GroupLifetime = nullptr;
 
-				// Maintain the top-N largest allocations per tag (small linear scan).
-				if (Agg.TopAllocs.Num() < TopCallstacksPerTagN)
+				if (bGroupByTag)
 				{
-					FAllocationDetail Detail;
-					Detail.Size = Size;
-					Detail.Address = Alloc->GetAddress();
-					Detail.StartTime = Alloc->GetStartTime();
-					Detail.CallstackId = Alloc->GetAllocCallstackId();
-					Agg.TopAllocs.Add(MoveTemp(Detail));
-				}
-				else
-				{
-					int32 MinIndex = 0;
-					for (int32 k = 1; k < Agg.TopAllocs.Num(); ++k)
+					// Look up the tag path only for a tag not seen yet: a tag the filter accepted has its
+					// entry, with its path, and one it rejected is in TagMatchCache.
+					FInternalTagAgg* Existing = TagAggregates.Find(TagId);
+					if (!Existing)
 					{
-						if (Agg.TopAllocs[k].Size < Agg.TopAllocs[MinIndex].Size)
+						if (TagMatchCache.Contains(TagId))
 						{
-							MinIndex = k;
+							continue;
 						}
+						const TCHAR* TagPath = Provider->GetTagFullPath(TagId);
+						FString TagPathStr = TagPath ? FString(TagPath) : FString();
+						if (!TagFilter.IsEmpty() && !TagPathStr.Contains(TagFilter))
+						{
+							TagMatchCache.Add(TagId, false);
+							continue;
+						}
+						FInternalTagAgg NewAgg;
+						NewAgg.TagPath = MoveTemp(TagPathStr);
+						Existing = &TagAggregates.Add(TagId, MoveTemp(NewAgg));
 					}
-					if (Size > Agg.TopAllocs[MinIndex].Size)
+					FInternalTagAgg& Agg = *Existing;
+					Agg.Bytes += Size;
+					Agg.Count += 1;
+					Out.TotalGrowthBytes += Size;
+					Out.AllocCountGrown += 1;
+					GroupLifetime = &Agg.Lifetime;
+
+					// Maintain the top-N largest allocations per tag (small linear scan).
+					if (Agg.TopAllocs.Num() < TopCallstacksPerTagN)
 					{
 						FAllocationDetail Detail;
 						Detail.Size = Size;
 						Detail.Address = Alloc->GetAddress();
 						Detail.StartTime = Alloc->GetStartTime();
 						Detail.CallstackId = Alloc->GetAllocCallstackId();
-						Agg.TopAllocs[MinIndex] = MoveTemp(Detail);
+						Agg.TopAllocs.Add(MoveTemp(Detail));
+					}
+					else
+					{
+						int32 MinIndex = 0;
+						for (int32 k = 1; k < Agg.TopAllocs.Num(); ++k)
+						{
+							if (Agg.TopAllocs[k].Size < Agg.TopAllocs[MinIndex].Size)
+							{
+								MinIndex = k;
+							}
+						}
+						if (Size > Agg.TopAllocs[MinIndex].Size)
+						{
+							FAllocationDetail Detail;
+							Detail.Size = Size;
+							Detail.Address = Alloc->GetAddress();
+							Detail.StartTime = Alloc->GetStartTime();
+							Detail.CallstackId = Alloc->GetAllocCallstackId();
+							Agg.TopAllocs[MinIndex] = MoveTemp(Detail);
+						}
+					}
+				}
+				else
+				{
+					if (!TagFilter.IsEmpty())
+					{
+						bool* CachedMatch = TagMatchCache.Find(TagId);
+						if (!CachedMatch)
+						{
+							const TCHAR* TagPath = Provider->GetTagFullPath(TagId);
+							const FString TagPathStr = TagPath ? FString(TagPath) : FString();
+							CachedMatch = &TagMatchCache.Add(TagId, TagPathStr.Contains(TagFilter));
+						}
+						if (!*CachedMatch)
+						{
+							continue;
+						}
+					}
+
+					const uint64 GroupKey = (Options.GroupBy == EMemoryGrowthGroupBy::RootHeap)
+						? static_cast<uint64>(Alloc->GetRootHeap())
+						: ((static_cast<uint64>(Alloc->GetAllocCallstackId()) << 32) | static_cast<uint64>(TagId));
+					FInternalGroupAgg& Agg = GroupAggregates.FindOrAdd(GroupKey);
+					Agg.Bytes += Size;
+					Agg.Count += 1;
+					Out.TotalGrowthBytes += Size;
+					Out.AllocCountGrown += 1;
+					GroupLifetime = &Agg.Lifetime;
+				}
+
+				if (Options.bIncludeLifetime)
+				{
+					const double EndTime = Alloc->GetEndTime();
+					if (FMath::IsFinite(EndTime))
+					{
+						const double StartTime = Alloc->GetStartTime();
+						const double LifetimeSeconds = FMath::Max(EndTime - StartTime, 0.0);
+						const int64 LifetimeFrames = GameFrameIndexAt(EndTime) - GameFrameIndexAt(StartTime);
+						const int32 FrameBucket = LifetimeFrames <= 0 ? 0 : (LifetimeFrames <= 10 ? 1 : 2);
+						const int32 TimeBucket =
+							LifetimeSeconds < 0.001 ? 0 :
+							LifetimeSeconds < 0.01  ? 1 :
+							LifetimeSeconds < 0.1   ? 2 :
+							LifetimeSeconds < 1.0   ? 3 : 4;
+
+						FMemoryLifetimeHistogram& Histogram = Out.Lifetime;
+						Histogram.FreedCount += 1;
+						Histogram.FreedBytes += Size;
+						Histogram.TotalLifetimeSeconds += LifetimeSeconds;
+						Histogram.FrameBucketCounts[FrameBucket] += 1;
+						Histogram.FrameBucketBytes[FrameBucket] += Size;
+						Histogram.TimeBucketCounts[TimeBucket] += 1;
+						Histogram.TimeBucketBytes[TimeBucket] += Size;
+
+						GroupLifetime->FreedCount += 1;
+						GroupLifetime->TotalLifetimeSeconds += LifetimeSeconds;
+						GroupLifetime->FrameBucketCounts[FrameBucket] += 1;
+					}
+					else
+					{
+						Out.Lifetime.NeverFreedCount += 1;
+						Out.Lifetime.NeverFreedBytes += Size;
 					}
 				}
 			}
@@ -1707,8 +1959,163 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 		return Out;
 	}
 
-	// Materialise tags: copy to output array with full path strings, sort by bytes desc,
-	// truncate, then sort each tag's TopAllocs by size desc.
+	if (Options.bIncludeLifetime)
+	{
+		Out.bHasLifetime = true;
+		Out.WindowFrames = static_cast<int64>(Algo::LowerBound(GameFrameStartTimes, TimeB)) -
+			static_cast<int64>(Algo::LowerBound(GameFrameStartTimes, TimeA));
+		if (GameFrameStartTimes.Num() == 0)
+		{
+			Out.Warnings.Add(TEXT("trace has no game frames; lifetime frame buckets count every freed allocation as same_frame"));
+		}
+	}
+
+	if (!bGroupByTag)
+	{
+		// Descending by the sort metric, then by bytes; ids break the remaining ties so the order is stable.
+		auto GroupOrder =
+			[SortBy = Options.SortBy](const FMemoryGroupGrowth& A, const FMemoryGroupGrowth& B)
+			{
+				const uint64 AValue = (SortBy == EMemoryGrowthSortBy::Count) ? A.AllocCount : A.Bytes;
+				const uint64 BValue = (SortBy == EMemoryGrowthSortBy::Count) ? B.AllocCount : B.Bytes;
+				if (AValue != BValue)
+				{
+					return AValue > BValue;
+				}
+				if (A.Bytes != B.Bytes)
+				{
+					return A.Bytes > B.Bytes;
+				}
+				if (A.CallstackId != B.CallstackId)
+				{
+					return A.CallstackId < B.CallstackId;
+				}
+				return A.Key < B.Key;
+			};
+
+		TArray<FMemoryGroupGrowth> Groups;
+		if (Options.GroupBy == EMemoryGrowthGroupBy::RootHeap)
+		{
+			Groups.Reserve(GroupAggregates.Num());
+			for (const TPair<uint64, FInternalGroupAgg>& Entry : GroupAggregates)
+			{
+				const HeapId RootHeap = static_cast<HeapId>(Entry.Key);
+				const FString* HeapName = RootHeapNames.Find(RootHeap);
+				FMemoryGroupGrowth& Group = Groups.AddDefaulted_GetRef();
+				Group.Key = FString::Printf(TEXT("%u"), RootHeap);
+				Group.Name = (HeapName && !HeapName->IsEmpty()) ? *HeapName : FString::Printf(TEXT("(heap %u)"), RootHeap);
+				Group.Bytes = Entry.Value.Bytes;
+				Group.AllocCount = Entry.Value.Count;
+				Group.Lifetime = Entry.Value.Lifetime;
+			}
+			Out.GroupCount = Groups.Num();
+			Groups.Sort(GroupOrder);
+			if (Groups.Num() > TopGroupsN)
+			{
+				Groups.SetNum(TopGroupsN);
+			}
+		}
+		else
+		{
+			// Fold the (callstack, tag) aggregates per callstack, keeping the tag with the most bytes.
+			struct FCallstackFold
+			{
+				FMemoryGroupGrowth Group;
+				TraceServices::TagIdType TopTagId = 0;
+				uint64 TopTagBytes = 0;
+			};
+			TMap<uint32, FCallstackFold> Folds;
+			for (const TPair<uint64, FInternalGroupAgg>& Entry : GroupAggregates)
+			{
+				const uint32 CallstackId = static_cast<uint32>(Entry.Key >> 32);
+				const TraceServices::TagIdType TagId = static_cast<TraceServices::TagIdType>(Entry.Key & 0xffffffffull);
+				FCallstackFold& Fold = Folds.FindOrAdd(CallstackId);
+				const bool bFirstTag = (Fold.Group.AllocCount == 0);
+				Fold.Group.CallstackId = CallstackId;
+				Fold.Group.Bytes += Entry.Value.Bytes;
+				Fold.Group.AllocCount += Entry.Value.Count;
+				AddGroupLifetime(Fold.Group.Lifetime, Entry.Value.Lifetime);
+				if (bFirstTag || Entry.Value.Bytes > Fold.TopTagBytes ||
+					(Entry.Value.Bytes == Fold.TopTagBytes && TagId < Fold.TopTagId))
+				{
+					Fold.TopTagId = TagId;
+					Fold.TopTagBytes = Entry.Value.Bytes;
+				}
+			}
+
+			TArray<FCallstackFold> SortedFolds;
+			Folds.GenerateValueArray(SortedFolds);
+			Folds.Empty();
+			Out.GroupCount = SortedFolds.Num();
+			SortedFolds.Sort(
+				[&GroupOrder](const FCallstackFold& A, const FCallstackFold& B)
+				{
+					return GroupOrder(A.Group, B.Group);
+				});
+			if (SortedFolds.Num() > TopGroupsN)
+			{
+				SortedFolds.SetNum(TopGroupsN);
+			}
+
+			Groups.Reserve(SortedFolds.Num());
+			for (FCallstackFold& Fold : SortedFolds)
+			{
+				const TCHAR* TagPath = Provider->GetTagFullPath(Fold.TopTagId);
+				Fold.Group.Key = FString::Printf(TEXT("%u"), Fold.Group.CallstackId);
+				Fold.Group.TopTag = TagPath ? FString(TagPath) : FString();
+				Groups.Add(MoveTemp(Fold.Group));
+			}
+		}
+		Provider->EndRead();
+
+		if (Options.GroupBy == EMemoryGrowthGroupBy::Callstack)
+		{
+			// Frames only for the groups kept. Waiting (if asked) happens before any frame is formatted.
+			TArray<const TraceServices::FStackFrame*> EmittedFrames;
+			TArray<int32> FirstFrameIndex;
+			FirstFrameIndex.Reserve(Groups.Num() + 1);
+			const TraceServices::ICallstacksProvider* CallstacksProvider = TraceServices::ReadCallstacksProvider(*AnalysisSession);
+			for (const FMemoryGroupGrowth& Group : Groups)
+			{
+				FirstFrameIndex.Add(EmittedFrames.Num());
+				if (CallstacksProvider && Group.CallstackId != 0)
+				{
+					CollectStackFrames(*CallstacksProvider, Group.CallstackId, MaxFrames, EmittedFrames);
+				}
+			}
+			FirstFrameIndex.Add(EmittedFrames.Num());
+
+			Out.SymbolsPending = WaitForPendingSymbols(*AnalysisSession, EmittedFrames, Options.WaitForSymbolsMs);
+
+			int32 ResolvedFrameCount = 0;
+			for (int32 GroupIndex = 0; GroupIndex < Groups.Num(); ++GroupIndex)
+			{
+				FMemoryGroupGrowth& Group = Groups[GroupIndex];
+				for (int32 FrameIndex = FirstFrameIndex[GroupIndex]; FrameIndex < FirstFrameIndex[GroupIndex + 1]; ++FrameIndex)
+				{
+					const TraceServices::FStackFrame& Frame = *EmittedFrames[FrameIndex];
+					ResolvedFrameCount += IsSymbolResolved(Frame) ? 1 : 0;
+					Group.Frames.Add(MakeMemoryStackFrame(Frame));
+				}
+				Group.Name = Group.Frames.Num() > 0
+					? Group.Frames[0].Function
+					: FString(Group.CallstackId == 0 ? TEXT("(no callstack)") : TEXT("(empty callstack)"));
+			}
+
+			AddSymbolsPendingWarning(Out, EmittedFrames.Num(), Options.WaitForSymbolsMs);
+			if (ResolvedFrameCount == 0 && Out.SymbolsPending == 0 && EmittedFrames.Num() > 0)
+			{
+				Out.Warnings.Add(TEXT("no callstack frames resolved to symbols; set UE_INSIGHTS_SYMBOL_PATH or _NT_SYMBOL_PATH to PDB search paths"));
+			}
+		}
+
+		Out.Groups = MoveTemp(Groups);
+		Out.bSuccess = true;
+		return Out;
+	}
+
+	// Materialise tags: copy to output array with full path strings, sort by bytes (or count)
+	// desc, truncate, then sort each tag's TopAllocs by size desc.
 	TArray<FTagGrowth> TagOut;
 	TagOut.Reserve(TagAggregates.Num());
 	for (TPair<TraceServices::TagIdType, FInternalTagAgg>& TagEntry : TagAggregates)
@@ -1717,6 +2124,7 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 		Growth.TagPath = MoveTemp(TagEntry.Value.TagPath);
 		Growth.Bytes = TagEntry.Value.Bytes;
 		Growth.AllocCount = TagEntry.Value.Count;
+		Growth.Lifetime = TagEntry.Value.Lifetime;
 
 		TagEntry.Value.TopAllocs.Sort(
 			[](const FAllocationDetail& A, const FAllocationDetail& B)
@@ -1729,11 +2137,42 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 	}
 	Provider->EndRead();
 
-	TagOut.Sort([](const FTagGrowth& A, const FTagGrowth& B) { return A.Bytes > B.Bytes; });
+	if (Options.SortBy == EMemoryGrowthSortBy::Count)
+	{
+		TagOut.Sort(
+			[](const FTagGrowth& A, const FTagGrowth& B)
+			{
+				return A.AllocCount != B.AllocCount ? A.AllocCount > B.AllocCount : A.Bytes > B.Bytes;
+			});
+	}
+	else
+	{
+		TagOut.Sort([](const FTagGrowth& A, const FTagGrowth& B) { return A.Bytes > B.Bytes; });
+	}
 
 	if (TopTagsN > 0 && TagOut.Num() > TopTagsN)
 	{
 		TagOut.SetNum(TopTagsN);
+	}
+
+	if (Options.WaitForSymbolsMs > 0)
+	{
+		TArray<const TraceServices::FStackFrame*> EmittedFrames;
+		if (const TraceServices::ICallstacksProvider* CallstacksProvider = TraceServices::ReadCallstacksProvider(*AnalysisSession))
+		{
+			for (const FTagGrowth& Tag : TagOut)
+			{
+				for (const FAllocationDetail& A : Tag.TopAllocations)
+				{
+					if (A.CallstackId != 0)
+					{
+						CollectStackFrames(*CallstacksProvider, A.CallstackId, MAX_uint8, EmittedFrames);
+					}
+				}
+			}
+		}
+		Out.SymbolsPending = WaitForPendingSymbols(*AnalysisSession, EmittedFrames, Options.WaitForSymbolsMs);
+		AddSymbolsPendingWarning(Out, EmittedFrames.Num(), Options.WaitForSymbolsMs);
 	}
 
 	// Resolve callstacks for surviving top allocations of surviving tags. Frames where the
@@ -1763,14 +2202,23 @@ FMemoryGrowthResult FInsightsTraceSession::RunMemoryGrowthQuery(const FString& R
 			}
 		}
 	}
+	// Frames still pending after a wait are raw addresses too, but not for want of PDBs: the symbols_pending warning
+	// reports them, so the PDB advice is left out while there are any.
+	const bool bFramesPending = Out.SymbolsPending > 0;
 	if (NameFrameCount == 0 && AddrFrameCount > 0)
 	{
-		Out.Warnings.Add(TEXT("no callstack frames resolved to symbols; set UE_INSIGHTS_SYMBOL_PATH or _NT_SYMBOL_PATH to PDB search paths"));
+		if (!bFramesPending)
+		{
+			Out.Warnings.Add(TEXT("no callstack frames resolved to symbols; set UE_INSIGHTS_SYMBOL_PATH or _NT_SYMBOL_PATH to PDB search paths"));
+		}
 	}
 	else if (AddrFrameCount > 0 && NameFrameCount > 0)
 	{
-		Out.Warnings.Add(FString::Printf(TEXT("partial symbol resolution: %d frames named, %d frames remain as raw addresses (missing PDBs)"),
-			NameFrameCount, AddrFrameCount));
+		Out.Warnings.Add(bFramesPending
+			? FString::Printf(TEXT("partial symbol resolution: %d frames named, %d frames remain as raw addresses (pending symbol resolution or missing PDBs)"),
+				NameFrameCount, AddrFrameCount)
+			: FString::Printf(TEXT("partial symbol resolution: %d frames named, %d frames remain as raw addresses (missing PDBs)"),
+				NameFrameCount, AddrFrameCount));
 	}
 
 	Out.Tags = MoveTemp(TagOut);

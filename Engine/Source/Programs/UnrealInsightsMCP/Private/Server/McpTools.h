@@ -14,6 +14,7 @@
 #include "McpToolRegistry.h"
 
 class FInsightsTraceSession;
+struct FMemoryGrowthOptions;
 
 /**
  * Tool handlers exposed by FMcpServer via the MCP `tools/call` method.
@@ -609,6 +610,13 @@ namespace McpTools
 	 *     (defaults true / false / false, as in Insights' Investigation view; all false is
 	 *     an error). A heap block contains the allocations made inside it and a swap entry
 	 *     is a page of an allocation, so combining kinds counts those bytes twice.
+	 * @param Options  group_by / sort_by / top_groups_n / max_frames / include_lifetime / wait_for_symbols_ms
+	 *     (see FInsightsTraceSession::RunMemoryGrowthQuery). With the defaults the JSON is unchanged:
+	 *     {rule, time_a..time_d, total_growth_bytes, alloc_count_grown, warnings, tags}. group_by root_heap or
+	 *     callstack replaces tags with group_by, group_count and
+	 *     groups:[{key, name, bytes, alloc_count, callstack_id?, top_tag?, frames?:[{module, function, file, line}],
+	 *     lifetime?}]. include_lifetime adds a top-level lifetime object and a lifetime summary per tag / group;
+	 *     symbols_pending is added when frames were waited for or group_by is callstack.
 	 */
 	FString TraceMemoryGrowth(const FInsightsTraceSession& Session,
 		const FString& Rule,
@@ -616,6 +624,7 @@ namespace McpTools
 		const FString& TagFilter,
 		bool bIncludeAllocs, bool bIncludeHeaps, bool bIncludeSwaps,
 		int32 TopTagsN, int32 TopCallstacksPerTagN, int32 TimeoutMs,
+		const FMemoryGrowthOptions& Options,
 		bool& bOutIsError);
 
 	/**

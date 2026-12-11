@@ -45,7 +45,105 @@ static FJsonDomBuilder::FArray MakeTimerArray(const TArray<FTimerAggregation>& T
 	return Arr;
 }
 
-static FJsonDomBuilder::FArray MakeTagGrowthArray(const TArray<FTagGrowth>& Tags)
+// Seconds to the nanosecond: the lifetimes and the window are reported to that precision, so that a short one is not
+// reported as 0.
+static double RoundToNanoseconds(double Seconds)
+{
+	return FMath::RoundToDouble(Seconds * 1000000000.0) / 1000000000.0;
+}
+
+// A tag / group's lifetime summary: its freed allocations' count, mean lifetime and game-frame buckets.
+static FJsonDomBuilder::FObject MakeGroupLifetimeObject(const FMemoryGroupLifetime& Lifetime)
+{
+	const double AvgSeconds = Lifetime.FreedCount > 0
+		? Lifetime.TotalLifetimeSeconds / static_cast<double>(Lifetime.FreedCount) : 0.0;
+	return FJsonDomBuilder::FObject()
+		.Set(TEXT("freed_count"), static_cast<double>(Lifetime.FreedCount))
+		.Set(TEXT("avg_lifetime_seconds"), RoundToNanoseconds(AvgSeconds))
+		.Set(TEXT("same_frame"), static_cast<double>(Lifetime.FrameBucketCounts[0]))
+		.Set(TEXT("frames_1_to_10"), static_cast<double>(Lifetime.FrameBucketCounts[1]))
+		.Set(TEXT("frames_over_10"), static_cast<double>(Lifetime.FrameBucketCounts[2]));
+}
+
+// The query-wide lifetime histogram, by game frames and by time, with the window's length to derive rates from.
+static FJsonDomBuilder::FObject MakeLifetimeHistogramObject(const FMemoryGrowthResult& Growth)
+{
+	const FMemoryLifetimeHistogram& Lifetime = Growth.Lifetime;
+	auto MakeBucket =
+		[](uint64 Count, uint64 Bytes)
+		{
+			return FJsonDomBuilder::FObject()
+				.Set(TEXT("count"), static_cast<double>(Count))
+				.Set(TEXT("bytes"), static_cast<double>(Bytes));
+		};
+
+	static const TCHAR* FrameBucketNames[MemoryLifetimeFrameBucketCount] =
+		{ TEXT("same_frame"), TEXT("frames_1_to_10"), TEXT("frames_over_10") };
+	static const TCHAR* TimeBucketNames[MemoryLifetimeTimeBucketCount] =
+		{ TEXT("under_1ms"), TEXT("1ms_to_10ms"), TEXT("10ms_to_100ms"), TEXT("100ms_to_1s"), TEXT("over_1s") };
+
+	FJsonDomBuilder::FObject Frames;
+	for (int32 Bucket = 0; Bucket < MemoryLifetimeFrameBucketCount; ++Bucket)
+	{
+		Frames.Set(FrameBucketNames[Bucket], MakeBucket(Lifetime.FrameBucketCounts[Bucket], Lifetime.FrameBucketBytes[Bucket]));
+	}
+	FJsonDomBuilder::FObject Times;
+	for (int32 Bucket = 0; Bucket < MemoryLifetimeTimeBucketCount; ++Bucket)
+	{
+		Times.Set(TimeBucketNames[Bucket], MakeBucket(Lifetime.TimeBucketCounts[Bucket], Lifetime.TimeBucketBytes[Bucket]));
+	}
+
+	const double AvgSeconds = Lifetime.FreedCount > 0
+		? Lifetime.TotalLifetimeSeconds / static_cast<double>(Lifetime.FreedCount) : 0.0;
+	return FJsonDomBuilder::FObject()
+		.Set(TEXT("window_seconds"), RoundToNanoseconds(Growth.TimeB - Growth.TimeA))
+		.Set(TEXT("window_frames"), static_cast<double>(Growth.WindowFrames))
+		.Set(TEXT("freed_count"), static_cast<double>(Lifetime.FreedCount))
+		.Set(TEXT("freed_bytes"), static_cast<double>(Lifetime.FreedBytes))
+		.Set(TEXT("never_freed_count"), static_cast<double>(Lifetime.NeverFreedCount))
+		.Set(TEXT("never_freed_bytes"), static_cast<double>(Lifetime.NeverFreedBytes))
+		.Set(TEXT("avg_lifetime_seconds"), RoundToNanoseconds(AvgSeconds))
+		.Set(TEXT("frames"), Frames)
+		.Set(TEXT("time"), Times);
+}
+
+static FJsonDomBuilder::FArray MakeGroupGrowthArray(const TArray<FMemoryGroupGrowth>& Groups, EMemoryGrowthGroupBy GroupBy, bool bIncludeLifetime)
+{
+	FJsonDomBuilder::FArray Arr;
+	for (const FMemoryGroupGrowth& Group : Groups)
+	{
+		FJsonDomBuilder::FObject GroupObj;
+		GroupObj
+			.Set(TEXT("key"), Group.Key)
+			.Set(TEXT("name"), Group.Name)
+			.Set(TEXT("bytes"), static_cast<double>(Group.Bytes))
+			.Set(TEXT("alloc_count"), static_cast<double>(Group.AllocCount));
+		if (GroupBy == EMemoryGrowthGroupBy::Callstack)
+		{
+			FJsonDomBuilder::FArray FramesArr;
+			for (const FMemoryStackFrame& Frame : Group.Frames)
+			{
+				FramesArr.Add(FJsonDomBuilder::FObject()
+					.Set(TEXT("module"), Frame.Module)
+					.Set(TEXT("function"), Frame.Function)
+					.Set(TEXT("file"), Frame.File)
+					.Set(TEXT("line"), static_cast<double>(Frame.Line)));
+			}
+			GroupObj
+				.Set(TEXT("callstack_id"), static_cast<double>(Group.CallstackId))
+				.Set(TEXT("top_tag"), Group.TopTag)
+				.Set(TEXT("frames"), FramesArr);
+		}
+		if (bIncludeLifetime)
+		{
+			GroupObj.Set(TEXT("lifetime"), MakeGroupLifetimeObject(Group.Lifetime));
+		}
+		Arr.Add(GroupObj);
+	}
+	return Arr;
+}
+
+static FJsonDomBuilder::FArray MakeTagGrowthArray(const TArray<FTagGrowth>& Tags, bool bIncludeLifetime)
 {
 	FJsonDomBuilder::FArray Arr;
 	for (const FTagGrowth& Tag : Tags)
@@ -67,11 +165,17 @@ static FJsonDomBuilder::FArray MakeTagGrowthArray(const TArray<FTagGrowth>& Tags
 				.Set(TEXT("callstack"), StackArr));
 		}
 
-		Arr.Add(FJsonDomBuilder::FObject()
+		FJsonDomBuilder::FObject TagObj;
+		TagObj
 			.Set(TEXT("tag_path"), Tag.TagPath)
 			.Set(TEXT("bytes"), static_cast<double>(Tag.Bytes))
 			.Set(TEXT("alloc_count"), static_cast<double>(Tag.AllocCount))
-			.Set(TEXT("top_allocations"), AllocsArr));
+			.Set(TEXT("top_allocations"), AllocsArr);
+		if (bIncludeLifetime)
+		{
+			TagObj.Set(TEXT("lifetime"), MakeGroupLifetimeObject(Tag.Lifetime));
+		}
+		Arr.Add(TagObj);
 	}
 	return Arr;
 }
@@ -2621,6 +2725,7 @@ FString TraceMemoryGrowth(const FInsightsTraceSession& Session,
 	const FString& TagFilter,
 	bool bIncludeAllocs, bool bIncludeHeaps, bool bIncludeSwaps,
 	int32 TopTagsN, int32 TopCallstacksPerTagN, int32 TimeoutMs,
+	const FMemoryGrowthOptions& Options,
 	bool& bOutIsError)
 {
 	bOutIsError = false;
@@ -2648,7 +2753,7 @@ FString TraceMemoryGrowth(const FInsightsTraceSession& Session,
 		return FJsonDomBuilder::FObject().Set(TEXT("error"), NoAllocKindsError).ToString<TCondensedJsonPrintPolicy>();
 	}
 
-	FMemoryGrowthResult Growth = Session.RunMemoryGrowthQuery(Rule, TimeA, TimeB, TimeC, TimeD, TagFilter, Kinds, TopTagsN, TopCallstacksPerTagN, TimeoutMs);
+	FMemoryGrowthResult Growth = Session.RunMemoryGrowthQuery(Rule, TimeA, TimeB, TimeC, TimeD, TagFilter, Kinds, TopTagsN, TopCallstacksPerTagN, TimeoutMs, Options);
 
 	if (!Growth.bSuccess)
 	{
@@ -2662,17 +2767,35 @@ FString TraceMemoryGrowth(const FInsightsTraceSession& Session,
 		WarningsArr.Add(Warning);
 	}
 
-	return FJsonDomBuilder::FObject()
-		.Set(TEXT("rule"), Growth.Rule)
+	FJsonDomBuilder::FObject Out;
+	Out.Set(TEXT("rule"), Growth.Rule)
 		.Set(TEXT("time_a"), FMath::RoundToDouble(Growth.TimeA * 1000.0) / 1000.0)
 		.Set(TEXT("time_b"), FMath::RoundToDouble(Growth.TimeB * 1000.0) / 1000.0)
 		.Set(TEXT("time_c"), FMath::RoundToDouble(Growth.TimeC * 1000.0) / 1000.0)
 		.Set(TEXT("time_d"), FMath::RoundToDouble(Growth.TimeD * 1000.0) / 1000.0)
 		.Set(TEXT("total_growth_bytes"), static_cast<double>(Growth.TotalGrowthBytes))
 		.Set(TEXT("alloc_count_grown"), static_cast<double>(Growth.AllocCountGrown))
-		.Set(TEXT("warnings"), WarningsArr)
-		.Set(TEXT("tags"), MakeTagGrowthArray(Growth.Tags))
-		.ToString<TCondensedJsonPrintPolicy>();
+		.Set(TEXT("warnings"), WarningsArr);
+	// The new keys appear only when asked for, so the default answer keeps its existing key set.
+	if (Growth.SymbolsPending != INDEX_NONE)
+	{
+		Out.Set(TEXT("symbols_pending"), Growth.SymbolsPending);
+	}
+	if (Growth.bHasLifetime)
+	{
+		Out.Set(TEXT("lifetime"), MakeLifetimeHistogramObject(Growth));
+	}
+	if (Growth.GroupBy == EMemoryGrowthGroupBy::Tag)
+	{
+		Out.Set(TEXT("tags"), MakeTagGrowthArray(Growth.Tags, Growth.bHasLifetime));
+	}
+	else
+	{
+		Out.Set(TEXT("group_by"), Growth.GroupBy == EMemoryGrowthGroupBy::RootHeap ? TEXT("root_heap") : TEXT("callstack"))
+			.Set(TEXT("group_count"), Growth.GroupCount)
+			.Set(TEXT("groups"), MakeGroupGrowthArray(Growth.Groups, Growth.GroupBy, Growth.bHasLifetime));
+	}
+	return Out.ToString<TCondensedJsonPrintPolicy>();
 }
 
 FString TraceMemoryByPackage(const FInsightsTraceSession& Session, double Time, const FString& PackageFilter, int32 TopN, int32 TimeoutMs, bool& bOutIsError)

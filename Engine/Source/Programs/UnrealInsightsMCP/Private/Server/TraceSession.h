@@ -59,6 +59,9 @@ namespace UE::InsightsMCP::MemoryDefaults
 {
 	inline constexpr int32 TopTags = 20;                 // LLM tags reported by allocation growth
 	inline constexpr int32 TopCallstacksPerTag = 5;      // callstacks retained per tag
+	inline constexpr int32 TopGroups = 50;               // root heaps / callstacks reported by allocation growth
+	inline constexpr int32 MaxGroupFrames = 12;          // frames emitted per callstack group
+	inline constexpr int32 MaxSymbolsWaitMs = 60000;     // longest wait_for_symbols_ms: the server runs calls one at a time
 	inline constexpr int32 QueryTimeoutMs = 30000;       // allocation-query poll ceiling
 	inline constexpr int32 MaxSeriesSamples = 500;       // LTTB target for the bytes-over-time series
 	inline constexpr int32 TopPackages = 50;             // packages reported by per-package residency
@@ -388,12 +391,88 @@ struct FAllocationDetail
 	TArray<FString> Callstack; // resolved frames; empty when no callstack id
 };
 
+// What RunMemoryGrowthQuery aggregates the matching allocations by.
+enum class EMemoryGrowthGroupBy : uint8
+{
+	Tag,       // LLM tag (FMemoryGrowthResult::Tags, with the largest allocations per tag)
+	RootHeap,  // the allocation's root heap (FMemoryGrowthResult::Groups)
+	Callstack, // the allocation's alloc callstack id (FMemoryGrowthResult::Groups, with frames)
+};
+
+// What RunMemoryGrowthQuery orders its tags / groups by (descending).
+enum class EMemoryGrowthSortBy : uint8
+{
+	Bytes,
+	Count,
+};
+
+// Lifetime buckets in game frames: freed in the frame it was allocated in, 1 to 10 frames later, more than 10 later.
+inline constexpr int32 MemoryLifetimeFrameBucketCount = 3;
+// Lifetime buckets in seconds: <1 ms, 1-10 ms, 10-100 ms, 0.1-1 s, >= 1 s.
+inline constexpr int32 MemoryLifetimeTimeBucketCount = 5;
+
+// Lifetime summary of one tag / group's freed allocations.
+struct FMemoryGroupLifetime
+{
+	uint64 FreedCount = 0;
+	double TotalLifetimeSeconds = 0.0;
+	uint64 FrameBucketCounts[MemoryLifetimeFrameBucketCount] = {};
+};
+
+// Lifetime histogram over every matching allocation.
+struct FMemoryLifetimeHistogram
+{
+	uint64 FreedCount = 0;
+	uint64 FreedBytes = 0;
+	uint64 NeverFreedCount = 0;  // no free event in the trace
+	uint64 NeverFreedBytes = 0;
+	double TotalLifetimeSeconds = 0.0;
+	uint64 FrameBucketCounts[MemoryLifetimeFrameBucketCount] = {};
+	uint64 FrameBucketBytes[MemoryLifetimeFrameBucketCount] = {};
+	uint64 TimeBucketCounts[MemoryLifetimeTimeBucketCount] = {};
+	uint64 TimeBucketBytes[MemoryLifetimeTimeBucketCount] = {};
+};
+
+// One resolved callstack frame. Function is "0x<addr>" when the symbol is not (yet) resolved.
+struct FMemoryStackFrame
+{
+	FString Module;
+	FString Function;
+	FString File;
+	int32 Line = 0;
+};
+
+// One root heap or callstack group of an allocation query.
+struct FMemoryGroupGrowth
+{
+	FString Key;           // root heap id or callstack id, as a decimal string
+	FString Name;          // root heap name, or the first frame's function for a callstack
+	uint64 Bytes = 0;
+	uint64 AllocCount = 0;
+	uint32 CallstackId = 0; // callstack groups only
+	FString TopTag;         // callstack groups only: the tag holding most of the group's bytes
+	TArray<FMemoryStackFrame> Frames; // callstack groups only
+	FMemoryGroupLifetime Lifetime;
+};
+
+// Options of RunMemoryGrowthQuery beyond the query itself. The defaults reproduce the tag-grouped output.
+struct FMemoryGrowthOptions
+{
+	EMemoryGrowthGroupBy GroupBy = EMemoryGrowthGroupBy::Tag;
+	EMemoryGrowthSortBy SortBy = EMemoryGrowthSortBy::Bytes;
+	int32 TopGroupsN = UE::InsightsMCP::MemoryDefaults::TopGroups; // root heap / callstack groups kept
+	int32 MaxFrames = UE::InsightsMCP::MemoryDefaults::MaxGroupFrames; // frames per callstack group
+	int32 WaitForSymbolsMs = 0; // longest wait for pending symbols of the emitted frames (after the query)
+	bool bIncludeLifetime = false;
+};
+
 struct FTagGrowth
 {
 	FString TagPath;
 	uint64 Bytes = 0;
 	uint64 AllocCount = 0;
 	TArray<FAllocationDetail> TopAllocations;
+	FMemoryGroupLifetime Lifetime; // filled only with FMemoryGrowthOptions::bIncludeLifetime
 };
 
 struct FMemoryGrowthResult
@@ -409,6 +488,16 @@ struct FMemoryGrowthResult
 	uint64 AllocCountGrown = 0;
 	TArray<FString> Warnings;
 	TArray<FTagGrowth> Tags;
+
+	EMemoryGrowthGroupBy GroupBy = EMemoryGrowthGroupBy::Tag;
+	int32 GroupCount = 0;           // root heap / callstack groups before truncation
+	TArray<FMemoryGroupGrowth> Groups;
+
+	bool bHasLifetime = false;
+	FMemoryLifetimeHistogram Lifetime;
+	int64 WindowFrames = 0;         // game frames beginning in [TimeA, TimeB)
+
+	int32 SymbolsPending = INDEX_NONE; // emitted frames still pending symbol resolution; INDEX_NONE when not reported
 };
 
 // One package's resident bytes at a point in time (Asset/Package grouping).
@@ -1423,11 +1512,24 @@ public:
 	 * @param TopTagsN                 Max tags to return (default 20 when <= 0).
 	 * @param TopCallstacksPerTagN     Max per-tag top allocations (default 5 when <= 0).
 	 * @param TimeoutMs                Hard timeout for the async query (default 30000 when <= 0).
+	 * @param Options                  Grouping and extras. GroupBy RootHeap / Callstack fill Groups instead of
+	 *                                 Tags (sorted by SortBy, truncated to TopGroupsN, default 50 when <= 0);
+	 *                                 a callstack group carries its top tag and its first MaxFrames frames
+	 *                                 (default 12 when <= 0) with module/function/file/line, resolved only for
+	 *                                 the groups kept. SortBy also orders the tags. bIncludeLifetime fills
+	 *                                 Lifetime (game-frame and time histograms of the freed allocations),
+	 *                                 WindowFrames and each tag / group's lifetime summary.
+	 *                                 WaitForSymbolsMs > 0 waits up to that long, before formatting frames,
+	 *                                 while the emitted frames' symbols are pending and the module provider
+	 *                                 has not finished resolving; SymbolsPending then reports how many remain.
+	 *                                 The wait comes after the query, outside TimeoutMs; the tool keeps it
+	 *                                 within MemoryDefaults::MaxSymbolsWaitMs.
 	 */
 	FMemoryGrowthResult RunMemoryGrowthQuery(const FString& Rule,
 		double TimeA, double TimeB, double TimeC, double TimeD,
 		const FString& TagFilter, EMemoryAllocKinds Kinds,
-		int32 TopTagsN, int32 TopCallstacksPerTagN, int32 TimeoutMs) const;
+		int32 TopTagsN, int32 TopCallstacksPerTagN, int32 TimeoutMs,
+		const FMemoryGrowthOptions& Options = FMemoryGrowthOptions()) const;
 
 	/**
 	 * Per-package resident memory at a point in time, matching Unreal Insights' Memory

@@ -1660,10 +1660,20 @@ void FMcpToolRegistry::PopulateTools()
 		Props->SetObjectField(TEXT("top_callstacks_per_tag_n"), MakeIntegerProp(TEXT("Max top allocations per tag (default 5)")));
 		Props->SetObjectField(TEXT("timeout_ms"), MakeIntegerProp(TEXT("Hard timeout in ms (default 30000)")));
 		AddAllocKindProps(Props);
+		Props->SetObjectField(TEXT("group_by"), MakeEnumStringProp(
+			TEXT("'tag' (default): the 'tags' array, unchanged. 'root_heap': one group per root heap (e.g. System, Video), named after it. 'callstack': one group per allocation callstack id, with the tag holding most of its bytes (top_tag) and its first max_frames frames as {module, function, file, line}. root_heap and callstack answer 'groups' (with group_by and group_count) instead of 'tags'; tag_filter still applies."),
+			{ TEXT("tag"), TEXT("root_heap"), TEXT("callstack") }));
+		Props->SetObjectField(TEXT("sort_by"), MakeEnumStringProp(
+			TEXT("Order of tags / groups, descending: 'bytes' (default) or 'count' (allocation count)."),
+			{ TEXT("bytes"), TEXT("count") }));
+		Props->SetObjectField(TEXT("top_groups_n"), MakeIntegerProp(TEXT("Max root heap / callstack groups to return (default 50; non-positive uses the default). group_count reports how many matched. top_tags_n still caps group_by 'tag'.")));
+		Props->SetObjectField(TEXT("max_frames"), MakeIntegerProp(TEXT("Frames per callstack group, from the innermost (default 12; non-positive uses the default). Frames are resolved only for the groups returned.")));
+		Props->SetObjectField(TEXT("include_lifetime"), MakeBoolProp(TEXT("Add a 'lifetime' object: the matching allocations freed within the trace, bucketed by game frames between alloc and free (same_frame, frames_1_to_10, frames_over_10) and by time (under_1ms, 1ms_to_10ms, 10ms_to_100ms, 100ms_to_1s, over_1s), with counts, bytes, never-freed totals, window_seconds and window_frames (game frames beginning in [time_a, time_b)) to derive per-frame rates. Each tag / group gets freed_count, avg_lifetime_seconds and the three frame buckets. Pair with rule AafB for short-living allocations. Default false.")));
+		Props->SetObjectField(TEXT("wait_for_symbols_ms"), MakeIntegerProp(TEXT("Wait up to this many ms (0 to 60000), before formatting frames, while the returned frames' symbols are still pending and the symbol resolver has not finished (default 0: no wait). The wait comes after the query, so the call can take up to timeout_ms plus this, and the server answers no other call meanwhile. symbols_pending in the answer reports how many remain, with a warning.")));
 
 		Register(
 			"trace_memory_growth",
-			TEXT("Allocation query grouped by LLM tag with resolved callstacks. Default rule AaBf returns allocations made in [time_a, time_b] still alive at time_b (growth); pass 'rule' for other queries (e.g. AaBCf for leaks). Counts regular allocations only by default, as Insights does; include_heaps / include_swaps add heap blocks and swap entries. Requires trace_open with include_memory=true."),
+			TEXT("Allocation query grouped by LLM tag (default), root heap or callstack, with resolved callstacks. Default rule AaBf returns allocations made in [time_a, time_b] still alive at time_b (growth); pass 'rule' for other queries (e.g. AaBCf for leaks, AafB for short-living churn). Counts regular allocations only by default, as Insights does; include_heaps / include_swaps add heap blocks and swap entries. include_lifetime adds alloc-to-free lifetime histograms (game frames and time). Requires trace_open with include_memory=true."),
 			MakeSchema(Props, RequiredList({ TEXT("time_a"), TEXT("time_b") })),
 			EMcpToolAccessMode::Read,
 			ToolsetMemory,
@@ -1693,6 +1703,56 @@ void FMcpToolRegistry::PopulateTools()
 				Reader.Int(TEXT("timeout_ms"), TimeoutMs);
 
 				const FAllocKindArgs Kinds = ReadAllocKindArgs(Reader);
+
+				FMemoryGrowthOptions Options;
+				FString GroupBy;
+				if (Reader.String(TEXT("group_by"), GroupBy))
+				{
+					if (GroupBy.Equals(TEXT("tag"), ESearchCase::IgnoreCase))
+					{
+						Options.GroupBy = EMemoryGrowthGroupBy::Tag;
+					}
+					else if (GroupBy.Equals(TEXT("root_heap"), ESearchCase::IgnoreCase))
+					{
+						Options.GroupBy = EMemoryGrowthGroupBy::RootHeap;
+					}
+					else if (GroupBy.Equals(TEXT("callstack"), ESearchCase::IgnoreCase))
+					{
+						Options.GroupBy = EMemoryGrowthGroupBy::Callstack;
+					}
+					else
+					{
+						Reader.Fail(TEXT("Invalid params: group_by must be tag, root_heap or callstack"));
+					}
+				}
+
+				FString SortBy;
+				if (Reader.String(TEXT("sort_by"), SortBy))
+				{
+					if (SortBy.Equals(TEXT("bytes"), ESearchCase::IgnoreCase))
+					{
+						Options.SortBy = EMemoryGrowthSortBy::Bytes;
+					}
+					else if (SortBy.Equals(TEXT("count"), ESearchCase::IgnoreCase))
+					{
+						Options.SortBy = EMemoryGrowthSortBy::Count;
+					}
+					else
+					{
+						Reader.Fail(TEXT("Invalid params: sort_by must be bytes or count"));
+					}
+				}
+
+				Reader.Int(TEXT("top_groups_n"), Options.TopGroupsN);
+				Reader.Int(TEXT("max_frames"), Options.MaxFrames);
+				Reader.Bool(TEXT("include_lifetime"), Options.bIncludeLifetime);
+				constexpr int32 MaxSymbolsWaitMs = UE::InsightsMCP::MemoryDefaults::MaxSymbolsWaitMs;
+				if (Reader.Int(TEXT("wait_for_symbols_ms"), Options.WaitForSymbolsMs) &&
+					(Options.WaitForSymbolsMs < 0 || Options.WaitForSymbolsMs > MaxSymbolsWaitMs))
+				{
+					Reader.Fail(FString::Printf(TEXT("Invalid params: wait_for_symbols_ms must be 0 or more, up to %d"), MaxSymbolsWaitMs));
+				}
+
 				if (Reader.HasError())
 				{
 					return Reader.Error();
@@ -1705,7 +1765,7 @@ void FMcpToolRegistry::PopulateTools()
 				bool bIsError = false;
 				const FString ResultText = McpTools::TraceMemoryGrowth(*Context.Session, Rule, TimeA, TimeB, TimeC, TimeD, TagFilter,
 					Kinds.bIncludeAllocs, Kinds.bIncludeHeaps, Kinds.bIncludeSwaps,
-					TopTagsN, TopCallstacksPerTagN, TimeoutMs, bIsError);
+					TopTagsN, TopCallstacksPerTagN, TimeoutMs, Options, bIsError);
 				return FMcpToolResult::MakeResult(ResultText, bIsError);
 			});
 	}

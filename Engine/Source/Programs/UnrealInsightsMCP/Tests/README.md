@@ -115,7 +115,7 @@ once the clients reconnect with `/mcp`.
 |---|---|---|
 | quick | the executable | about 2 min |
 | standard | `UIMCP_TEST_TRACE`; other traces for some sections | about 3.5 min more |
-| full | `UIMCP_TEST_MEMORY_TRACE`, about 1.5 GB free memory; a trace or a target for two scripts | about 8 min more |
+| full | `UIMCP_TEST_MEMORY_TRACE`, about 1.5 GB free memory; a trace or a target for two scripts | about 9 min more |
 
 A tier also runs the tiers before it. `run_tests.py --list` lists the scripts of each tier, and each script's section
 under "The tests" gives its tier and needs. The full tier's time includes about 2.5 min for `test_memory_by_package`,
@@ -405,6 +405,45 @@ MCP progress:
 
 Through the proxy, and `trace_open` once with the server started with no arguments. The query and export sections are
 skipped if they end within 1.5 s.
+
+### `test_memory_growth_group_by.py`
+
+**Tier:** full<br>
+**Platforms:** all<br>
+**Needs:** `UIMCP_TEST_MEMORY_TRACE` for the sections with a trace
+
+`trace_memory_growth`'s `group_by`, `sort_by`, `top_groups_n`, `max_frames`, `include_lifetime` and
+`wait_for_symbols_ms`:
+
+- A malformed value of any of them, or a wait over 60000 ms, is a -32602 error with no trace loaded, and a
+  well-formed call then reports that no trace is loaded
+- The defaults keep the answer: the same keys and values, also with the defaults spelled out; `wait_for_symbols_ms`
+  adds only `symbols_pending`, with a warning while frames are still pending
+- `group_by` `root_heap`: named groups in place of the tags, adding up to the tags' totals, largest first;
+  `top_groups_n` keeps the largest and `group_count` counts them all
+- `group_by` `callstack`: all the callstacks add up to the same totals; the top groups come by bytes or, with `sort_by`
+  `count`, by allocation count (which orders the tags too), each with its `callstack_id`, its `top_tag` and at most
+  `max_frames` frames of module, function, file and line; `tag_filter` applies as it does to the tags; no tag holds
+  more of a group than its `top_tag`
+- `include_lifetime` with rule `AafB`: every allocation is freed, the game-frame and the time buckets each add up to
+  the freed allocations, `window_frames` and `window_seconds` give the window's length, and each tag's buckets add up
+  to its own freed allocations
+- `include_lifetime`'s buckets: windows of rule `AafB` 1% under each time bucket's lower bound (1 ms, 10 ms, 100 ms,
+  1 s) put every lifetime under it, and windows of rule `aABf` 1% over it put every freed lifetime over it; the
+  game-frame buckets agree with the game frames that start in the window
+- `include_lifetime` on growth by callstack: freed and never-freed allocations add up to the growth, and each group
+  carries its lifetime summary
+
+The two default answers are compared with their callstacks only if no frame is still pending symbol resolution after
+a wait of up to a minute. With a trace that has no game frames (captured without the frame channel, as with
+`-trace=memory` alone), `window_frames` is checked to be 0 and every freed allocation to be in `same_frame`. With a
+trace that has no callstacks (captured without the callstack channel, as with `-trace=memory_light`), the callstack
+groups are checked to be one group, named `(no callstack)`, with no frames. `tag_filter` matches part of a tag path,
+so the `top_tag` check takes a tag's own bytes as its `tag_filter` answer less those of the longer tag paths that
+contain it. It queries the tags that could hold more of a group, largest first, until the bytes left are no more than
+the top tag's: at most one query per tag path. Allocations take the time of the trace's last memory marker (one per
+4096 memory events), so a window of the bucket checks that holds no freed allocation moves on by its own length, up to
+32 times and not past the trace's end.
 
 ### `test_memory_by_package.py`
 
