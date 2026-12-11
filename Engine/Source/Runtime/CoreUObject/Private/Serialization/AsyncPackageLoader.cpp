@@ -278,9 +278,12 @@ void FlushAsyncLoading(TConstArrayView<int32> RequestIds)
 		if (IsAsyncLoading() && IsInGameThread())
 		{
 			// Log the flush, but only display once per frame to avoid log spam.
+			// In the editor, flushes are routine (e.g. content browser thumbnails), so only display them
+			// for PIE worlds and commandlets (e.g. cooking), where they can point at real hitches.
 			static uint64 LastFrameNumber = -1;
 			TStringBuilder<1024> Buffer;
-			if (LastFrameNumber != GFrameNumber)
+			const bool bDisplayFlushes = !GIsEditor || GIsPlayInEditorWorld || IsRunningCommandlet();
+			if (LastFrameNumber != GFrameNumber && bDisplayFlushes)
 			{
 				UE_LOGF(LogStreaming, Display, "FlushAsyncLoading(%ls): %d QueuedPackages, %d AsyncPackages", *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
 			}
