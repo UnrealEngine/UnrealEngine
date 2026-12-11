@@ -69,6 +69,12 @@ private:
 	/** Show the window which explains to the user why it's unwise to make modifications while rewound. */
 	void ShowChangesWhileRewoundWindow();
 
+	/** Log and show a notification, once per offline period, for changes made while the user can't be prompted. */
+	void ShowChangesWhileOfflineNotification(FStringView FileAbsPathname);
+
+	/** Log and show a notification, once per rewound period, for changes made while the user can't be prompted. */
+	void ShowChangesWhileRewoundNotification(FStringView FileAbsPathname);
+
 	/** Record the AutoUndo event. */
 	void RecordUndoEvent(bool bSucceeded) const;
 
@@ -119,13 +125,15 @@ private:
 	bool bShowChangesUndoneNotCurrentWindow = true;
 	bool bShowChangesUndoneLockedByOtherWindow = true;
 
-	/** Whether the user made changes while offline */
+	/** Whether the user made changes while offline, and whether the dialog or the unattended notification was shown */
 	bool bMadeChangesWhileOffline = false;
 	bool bShownChangesWhileOfflineDialog = false;
+	bool bShownChangesWhileOfflineNotification = false;
 
-	/** Whether the user made changes while rewound */
+	/** Whether the user made changes while rewound, and whether the dialog or the unattended notification was shown */
 	bool bMadeChangesWhileRewound = false;
 	bool bShownChangesWhileRewoundDialog = false;
+	bool bShownChangesWhileRewoundNotification = false;
 
 	/** Number of transactions busy */
 	int32 NumTransactionsBusy = 0;

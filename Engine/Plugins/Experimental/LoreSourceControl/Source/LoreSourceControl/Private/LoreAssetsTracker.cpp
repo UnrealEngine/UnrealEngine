@@ -103,14 +103,19 @@ void FLoreAssetsTracker::Tick()
 		}
 	}
 
-	if (bShownChangesWhileOfflineDialog)
+	if (bShownChangesWhileOfflineDialog || bShownChangesWhileOfflineNotification)
 	{
 		const bool bSourceControlAvailable = ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable();
 		if (bSourceControlAvailable)
 		{
-			// If no longer offline, reset the 'offline' dialog flags.
-			bMadeChangesWhileOffline = false;
+			// If no longer offline, reset the 'offline' dialog and notification flags.
+			// A dialog the person hasn't seen yet stays pending.
+			if (bShownChangesWhileOfflineDialog)
+			{
+				bMadeChangesWhileOffline = false;
+			}
 			bShownChangesWhileOfflineDialog = false;
+			bShownChangesWhileOfflineNotification = false;
 		}
 	}
 
@@ -125,14 +130,19 @@ void FLoreAssetsTracker::Tick()
 		}
 	}
 		
-	if (bShownChangesWhileRewoundDialog)
+	if (bShownChangesWhileRewoundDialog || bShownChangesWhileRewoundNotification)
 	{
 		bool bIsRewound = IsRewound();
 		if (!bIsRewound)
 		{
-			// If no longer rewound, reset the 'rewound' dialog flags.
-			bMadeChangesWhileRewound = false;
+			// If no longer rewound, reset the 'rewound' dialog and notification flags.
+			// A dialog the person hasn't seen yet stays pending.
+			if (bShownChangesWhileRewoundDialog)
+			{
+				bMadeChangesWhileRewound = false;
+			}
 			bShownChangesWhileRewoundDialog = false;
+			bShownChangesWhileRewoundNotification = false;
 		}
 	}
 
@@ -292,23 +302,39 @@ void FLoreAssetsTracker::OnUnsavedAssetAdded(const FString& FileAbsPathname)
 		return;
 	}
 
-	if (NumTransactionsBusy > 0) // Is it a user interaction?
+	if (NumTransactionsBusy > 0) // Is it an edit, made by the user or by a script?
 	{
-		// If SourceControl is unavailable, check if user is making changes.
+		// If SourceControl is unavailable, check if changes are being made.
 		const bool bSourceControlUnavailable = ISourceControlModule::Get().IsEnabled() && !ISourceControlModule::Get().GetProvider().IsAvailable();
 		if (bSourceControlUnavailable)
 		{
-			bMadeChangesWhileOffline = true;
+			// When the user can't be prompted (unattended script, -unattended, commandlet, no Slate), nobody
+			// can dismiss the dialog, so log and notify instead of queuing it.
+			if (LoreSourceControlUtils::CanPromptUser())
+			{
+				bMadeChangesWhileOffline = true;
+			}
+			else
+			{
+				ShowChangesWhileOfflineNotification(FileAbsPathname);
+			}
 		}
 
-		// If SourceControl is available, check if user is making changes while rewound.
+		// If SourceControl is available, check if changes are being made while rewound.
 		const bool bSourceControlAvailable = !bSourceControlUnavailable;
 		if (bSourceControlAvailable)
 		{
 			const bool bLoreIsRewound = IsRewound(FileAbsPathname);
 			if (bLoreIsRewound)
 			{
-				bMadeChangesWhileRewound = true;
+				if (LoreSourceControlUtils::CanPromptUser())
+				{
+					bMadeChangesWhileRewound = true;
+				}
+				else
+				{
+					ShowChangesWhileRewoundNotification(FileAbsPathname);
+				}
 			}
 		}
 	}
@@ -798,10 +824,10 @@ bool FLoreAssetsTracker::ShowChangesUndoneWindow(const TArray<FSourceControlStat
 
 void FLoreAssetsTracker::ShowChangesWhileOfflineWindow()
 {
-	bShownChangesWhileOfflineDialog = true; // Only show dialog once per offline period.
-
 	if (LoreSourceControlUtils::CanPromptUser())
 	{
+		bShownChangesWhileOfflineDialog = true; // Only show dialog once per offline period.
+
 		FText OfflineTitle = NSLOCTEXT("FileHelper", "OfflineDialogTitle", "Warning: Changes While Offline");
 		FText OfflineMessage = NSLOCTEXT("FileHelper", "OfflineDialogMessage",
 			"Changes you make while offline may conflict with your teammates' work when you reconnect.\r\n\r\n"
@@ -823,10 +849,10 @@ void FLoreAssetsTracker::ShowChangesWhileOfflineWindow()
 
 void FLoreAssetsTracker::ShowChangesWhileRewoundWindow()
 {
-	bShownChangesWhileRewoundDialog = true; // Only show dialog once per rewound period.
-
 	if (LoreSourceControlUtils::CanPromptUser())
 	{
+		bShownChangesWhileRewoundDialog = true; // Only show dialog once per rewound period.
+
 		FText RewoundTitle = NSLOCTEXT("FileHelper", "RewoundDialogTitle", "Warning: Changes to Rewound Revision");
 		FText RewoundMessage = NSLOCTEXT("FileHelper", "RewoundDialogMessage",
 			"Changes you make while synced to an older revision may conflict with changes made in later revisions, if you choose to bring your changes forward the next time you sync.\r\n\r\n"
@@ -843,6 +869,36 @@ void FLoreAssetsTracker::ShowChangesWhileRewoundWindow()
 	else
 	{
 		UE_LOGF(LogLoreAssetsTracker, Warning, "Changes made while rewound to an older revision may conflict with later revisions.");
+	}
+}
+
+void FLoreAssetsTracker::ShowChangesWhileOfflineNotification(FStringView FileAbsPathname)
+{
+	if (bShownChangesWhileOfflineNotification)
+	{
+		return;
+	}
+	bShownChangesWhileOfflineNotification = true; // Only notify once per offline period.
+
+	UE_LOGF(LogLoreAssetsTracker, Warning, "Changes made while offline may conflict with others' work on reconnect; reconnect as soon as possible. First changed file: %.*ls", FileAbsPathname.Len(), FileAbsPathname.GetData());
+	if (FSlateApplication::IsInitialized())
+	{
+		ShowWarningNotification(LOCTEXT("ChangesWhileOfflineNotification", "Changes made while offline may conflict with your teammates' work when you reconnect."));
+	}
+}
+
+void FLoreAssetsTracker::ShowChangesWhileRewoundNotification(FStringView FileAbsPathname)
+{
+	if (bShownChangesWhileRewoundNotification)
+	{
+		return;
+	}
+	bShownChangesWhileRewoundNotification = true; // Only notify once per rewound period.
+
+	UE_LOGF(LogLoreAssetsTracker, Warning, "Changes made while rewound to an older revision may conflict with later revisions; sync to the latest revision before making changes. First changed file: %.*ls", FileAbsPathname.Len(), FileAbsPathname.GetData());
+	if (FSlateApplication::IsInitialized())
+	{
+		ShowWarningNotification(LOCTEXT("ChangesWhileRewoundNotification", "Changes made while synced to an older revision may conflict with later revisions."));
 	}
 }
 
