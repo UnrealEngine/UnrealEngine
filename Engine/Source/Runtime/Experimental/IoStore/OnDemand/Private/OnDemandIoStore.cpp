@@ -121,6 +121,13 @@ static FAutoConsoleVariableRef CVar_IaxRetryInstallCacheStorageCreationForever(
 	TEXT("Whether a failed indexed cache storage creation is retried until it succeeds.")
 );
 
+bool GIaxReportAnalyticsEnabled = true;
+static FAutoConsoleVariableRef CVar_IaxReportAnalytics(
+	TEXT("iax.ReportAnalytics"),
+	GIaxReportAnalyticsEnabled,
+	TEXT("Whether IAX statistics are reported to the analytics system.")
+);
+
 static std::atomic<bool> GReportInstallCacheStorageCreationFailed{ false };
 
 // Utility function to complete a request that can't run with Error, on the game thread
@@ -3449,6 +3456,11 @@ bool FOnDemandIoStore::GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, c
 
 void FOnDemandIoStore::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
+	if (!GIaxReportAnalyticsEnabled)
+	{
+		return;
+	}
+
 	// When install cache creation fails, the installer does not exist. Reporting failure here. 
 	if (GReportInstallCacheStorageCreationFailed.exchange(false, std::memory_order_relaxed))
 	{

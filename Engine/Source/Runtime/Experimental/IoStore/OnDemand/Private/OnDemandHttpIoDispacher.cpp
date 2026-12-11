@@ -194,13 +194,6 @@ static FAutoConsoleVariableRef CVar_IasHttpOptionalBulkDataEnabled(
 	TEXT("Enables optional bulk data via HTTP")
 );
 
-bool GIasReportAnalyticsEnabled = true;
-static FAutoConsoleVariableRef CVar_IoReportAnalytics(
-	TEXT("ias.ReportAnalytics"),
-	GIasReportAnalyticsEnabled,
-	TEXT("Enables reporting statics to the analytics system")
-);
-
 #if UE_ALLOW_CACHE_POISONING
 bool GIasPoisonCache = false;
 static FAutoConsoleVariableRef CVar_IasPoisonCache(
