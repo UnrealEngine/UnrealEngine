@@ -132,8 +132,8 @@ constexpr bool anyOf(CompiledMetadataFlags flags, CompiledMetadataFlags query) {
     return (static_cast<std::uint32_t>(flags) & static_cast<std::uint32_t>(query)) != 0u;
 }
 
-// What a fragment's compiled units were made under: what the Metadata check holds against the build, the
-// Configuration and the fragment's source units. Derived: made from the fragment's other units, evicted at any time.
+// What a fragment's compiled units were made under, the pruning thresholds aside: what the Metadata check holds against the
+// build, the Configuration and the fragment's source units. Derived: made from the fragment's other units, evicted at any time.
 // A compiled block depends on the facts this unit records and the Metadata check holds against the reading rig (the
 // storage type `flags` states among them: another one than the reading rig's active one refuses the units that
 // hold a typed span, which compile from source); a value a kernel variant computes may also depend on the variant each

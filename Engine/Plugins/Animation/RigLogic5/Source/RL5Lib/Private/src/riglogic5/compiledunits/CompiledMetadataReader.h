@@ -53,17 +53,21 @@ inline BlockLayouts laidAlone(std::uint16_t laid) {
     return BlockLayouts{laid, laid};
 }
 
-// How a module reads a listing: at its block layouts, its rig storing typed values as `floatingPointType`.
+// How a module reads a listing: at its block layouts, its rig storing typed values as `floatingPointType`, its restore
+// widening a unit's half floats to floats where `widens`.
 struct ModuleReading {
     BlockLayouts layouts;
     FloatingPointType floatingPointType;
+    bool widens;
 };
 
 // The rule a module's `validate` holds a listing to, the module stating `stated` and reading as `reading`: Damaged at
 // another compiledFormat; where `stated.compiledUnitType` holds typed values (compiledTypedValues) in another storage
-// type than the reading's, Build where this build lacks the one `listed` states, else Configuration, ahead of the block
-// layout (a re-cook at the reader's layout would still not restore); else the blockLayoutStatus of `listed`'s block
-// layout under the reading's layouts. `stated.blockLayout` is not read: the reading states the layouts.
+// type than the reading's, Adapted where `listed` states half floats, the reading floats and the module widens them
+// (BlockLayout where its block layout refuses; a build lacking half floats widens too), else Build where this build
+// lacks the one `listed` states, else Configuration, ahead of the block layout (a re-cook at the reader's layout would
+// still not restore); else the blockLayoutStatus of `listed`'s block layout under the reading's layouts. `stated.blockLayout` is
+// not read: the reading states the layouts.
 CompilationStatus compiledModuleStatus(const ModuleMetadata& stated,
                                        const ModuleReading& reading,
                                        const CompiledModuleMetadata& listed);

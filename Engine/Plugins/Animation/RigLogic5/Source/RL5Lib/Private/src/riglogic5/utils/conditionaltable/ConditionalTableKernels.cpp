@@ -18,8 +18,6 @@ ConditionalTableKernels kernelsSSEPrecise() {
     return ConditionalTableKernels{nullptr, LaneTiling{}};
 }
 
-}  // namespace conditionaltable
-
 namespace {
 
 using Entry = ConditionalTableKernels (*)();
@@ -32,8 +30,10 @@ constexpr InstructionSets<Entry> kPreciseKernels{&conditionaltable::kernelsScala
 
 }  // namespace
 
+}  // namespace conditionaltable
+
 ConditionalTableKernels conditionalTableKernelsOf(const ActiveFeatures& features) {
-    return kPreciseKernels[features.instructionSet]();
+    return conditionaltable::kPreciseKernels[features.instructionSet]();
 }
 
 }  // namespace rl5

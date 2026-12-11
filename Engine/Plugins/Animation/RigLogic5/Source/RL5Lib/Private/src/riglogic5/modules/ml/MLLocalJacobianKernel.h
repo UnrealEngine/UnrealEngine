@@ -8,6 +8,7 @@
 #include "riglogic5/modules/ml/operations/scatter/RotationScatter.h"
 #include "riglogic5/riglogic/RigInstance.h"
 #include "riglogic5/system/simd/TDM.h"
+#include "riglogic5/types/FloatArray.h"
 #include "riglogic5/utils/Dual.h"
 #include "riglogic5/utils/Macros.h"
 #include "riglogic5/utils/RotationProduct.h"
@@ -20,7 +21,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <limits>
 #include <type_traits>
 
 namespace rl5 {
@@ -34,21 +34,6 @@ template<typename TFLane>
 struct JacobianSweep {
     // A rotation record's components as the inputs its conversion's Jacobian is taken over.
     using Component = Dual<TFLane, 4ul>;
-
-    // A half float's value: every one is a float exactly.
-    static float halfToFloat(std::uint16_t half) {
-        const int exponent = (half >> 10u) & 0x1f;
-        const int mantissa = half & 0x3ff;
-        float magnitude;
-        if (exponent == 0) {
-            magnitude = std::ldexp(static_cast<float>(mantissa), -24);
-        } else if (exponent == 0x1f) {
-            magnitude = (mantissa == 0) ? std::numeric_limits<float>::infinity() : std::numeric_limits<float>::quiet_NaN();
-        } else {
-            magnitude = std::ldexp(static_cast<float>(mantissa + 0x400), exponent - 25);
-        }
-        return ((half & 0x8000u) != 0u) ? -magnitude : magnitude;
-    }
 
     // A network's values as the kernels' block layout holds them, in either value type.
     struct NetworkValues {

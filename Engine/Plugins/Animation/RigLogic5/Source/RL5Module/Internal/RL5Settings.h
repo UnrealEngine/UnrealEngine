@@ -144,7 +144,8 @@ public:
 	 * cooking machine runs, for a cook on the machine that runs the game. A cooking machine that cannot lay the
 	 * units for that set, or write them in the floating point type, cooks no compiled unit and says why. A machine whose
 	 * resolved set does not walk the layout compiles its Joints from source, or refuses the rig under Compiled units
-	 * only: on Windows, Linux, Mac and Android an x86 machine without F16C runs Scalar, which walks no layout but its own.
+	 * only: on Windows, Linux, Mac and Android an x86 machine without F16C runs a Half Float rig on Scalar, which walks no
+	 * layout but its own, and a Float rig on SSE.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Cook")
 	FPerPlatformRL5JointsLayout JointsLayout;
@@ -217,15 +218,24 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Rig")
 	FPerPlatformRL5FloatingPointModel FloatingPointModel;
 
-	/** The joint translation a rig leaves out below; 0: none. */
+	/**
+	 * The joint translation a compile from source (an editor's rig, a cook) leaves out below; 0: none. A cooked asset's
+	 * restored units keep the thresholds they were cooked at.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = "Rig", meta = (ClampMin = "0"))
 	float TranslationPruningThreshold = 0.0f;
 
-	/** The joint rotation a rig leaves out below; 0: none. */
+	/**
+	 * The joint rotation a compile from source (an editor's rig, a cook) leaves out below; 0: none. A cooked asset's
+	 * restored units keep the thresholds they were cooked at.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = "Rig", meta = (ClampMin = "0"))
 	float RotationPruningThreshold = 0.0f;
 
-	/** The joint scale a rig leaves out below; 0: none. */
+	/**
+	 * The joint scale a compile from source (an editor's rig, a cook) leaves out below; 0: none. A cooked asset's
+	 * restored units keep the thresholds they were cooked at.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = "Rig", meta = (ClampMin = "0"))
 	float ScalePruningThreshold = 0.0f;
 

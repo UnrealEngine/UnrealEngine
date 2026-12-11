@@ -709,7 +709,9 @@ TUnit* dumpCompiledTables(n2io::ResidentImage* image,
 // The array of `arrays` each array of a unit is restored from, a span of them one (spanHeldOf under `valueType`), written
 // into `sources` and viewed there: `placed`'s first, then those after the block, `kept` the storage of each of these
 // (null: none). A null view where a span refuses, an array differs in length or element size from the one `placed`
-// places for it (a typed span's in bytes, so a part of a line refuses), one after the block holds a slot and no storage,
+// places for it (a typed span's in bytes: whole elements of the placed array, so a part of a line refuses, and at most
+// its bytes, copied at their start, the rest the module's to write: a module widening the span's values places them
+// longer), one after the block holds a slot and no storage,
 // `arrays` holds fewer arrays than `placed` places, or fewer after them than `kept` names, or more than `sources` holds.
 inline ConstArrayView<const CompiledArrays::Held*> restoredSources(const CompiledArrays& arrays,
                                                                    ConstArrayView<PlacedArray> placed,
@@ -730,7 +732,7 @@ inline ConstArrayView<const CompiledArrays::Held*> restoredSources(const Compile
         if (n < placed.size()) {
             const PlacedArray& at = placed[n];
             const bool sized = arrays.arrays[first].typed
-                                   ? (bytes == at.length * at.elementSize)
+                                   ? (((bytes % at.elementSize) == 0u) && (bytes <= at.length * at.elementSize))
                                    : ((held->length == at.length) && (held->elementSize == at.elementSize));
             refused = refused || !sized;
         } else {
@@ -807,7 +809,8 @@ Result restoreCompiledTables(const CompiledArrays& arrays,
         }
     }
     if (numPlaced != 0u) {
-        // restoredSources holds each placed array's source to that array's bytes: the copy below writes every one.
+        // restoredSources holds each placed array's source to that array's bytes, a typed span's to at most them: the copy
+        // below writes every one but a typed span's rest, which the module writes.
         const Result allocated = tables->allocate(memRes, lengths, BlockFill::Written);
         if (!allocated) {
             return Status::ModuleRefused;

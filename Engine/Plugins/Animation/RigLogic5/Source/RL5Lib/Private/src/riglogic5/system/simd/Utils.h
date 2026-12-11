@@ -44,19 +44,18 @@ inline bool accepts(InstructionSet requested, InstructionSet instructionSet) {
     return !sameFamily || (instructionSet <= requested);
 }
 
-// Whether `features` reports a set's region: the set and every feature the set's kernel TUs declare (Macros.h), each
-// on its own, since a kernel elevated past the binary's baseline runs nowhere else. Without runtime detection every
-// set and feature is taken as present.
-inline bool supports(const trimd::CPUFeatures& features, InstructionSet instructionSet) {
+// Whether `features` reports what a set's kernels for a requested storage run on: the set and every feature its kernel
+// TUs declare (Macros.h), each on its own, since a kernel elevated past the binary's baseline runs nowhere else, except
+// F16C, which an x86 set asks only where `storage` is HalfFloat: the half kernels alone issue the F16C loads (the AVX and
+// AVX512 regions declare it for the half kernels they hold beside the float ones), and a HalfFloat request on a machine
+// without F16C resolves to the scalar set. Without runtime detection every set and feature is taken as present.
+inline bool supports(const trimd::CPUFeatures& features, InstructionSet instructionSet, FloatingPointType storage) {
 #ifdef RL5_DISABLE_RUNTIME_FEATURE_DETECTION
     RL5_UNUSED(features);
+    RL5_UNUSED(storage);
     return instructionSet != InstructionSet::Any;
 #else
-    #ifdef RL5_BUILD_WITH_HALF_FLOATS
-    const bool halfLoads = features.F16C;
-    #else
-    const bool halfLoads = true;
-    #endif  // RL5_BUILD_WITH_HALF_FLOATS
+    const bool halfLoads = (storage != FloatingPointType::HalfFloat) || features.F16C;
     #ifdef RL5_BUILD_WITH_AVX2
     const bool avx2 = features.AVX2;
     #else
@@ -104,16 +103,20 @@ inline ActiveFeatures getActiveFeatures(const CPUOptions& cpu, trimd::CPUFeature
     RL5_UNUSED(cpu);
     RL5_UNUSED(features);
 
-    FloatingPointType storage = FloatingPointType::Float;
+    // The storage the request names where the build has half floats, which a set's support is asked under; the
+    // storage resolved needs the conversion besides.
+    FloatingPointType requested = FloatingPointType::Float;
 #ifdef RL5_BUILD_WITH_HALF_FLOATS
-    if (features.HF2F && (cpu.floatingPointType == FloatingPointType::HalfFloat)) {
-        storage = FloatingPointType::HalfFloat;
+    if (cpu.floatingPointType == FloatingPointType::HalfFloat) {
+        requested = FloatingPointType::HalfFloat;
     }
 #endif  // RL5_BUILD_WITH_HALF_FLOATS
+    const FloatingPointType storage = (features.HF2F ? requested : FloatingPointType::Float);
+    RL5_UNUSED(requested);
     RL5_UNUSED(storage);
 
 #ifdef RL5_BUILD_WITH_AVX512
-    if (supports(features, InstructionSet::AVX512) && accepts(cpu.instructionSet, InstructionSet::AVX512)) {
+    if (supports(features, InstructionSet::AVX512, requested) && accepts(cpu.instructionSet, InstructionSet::AVX512)) {
         result.instructionSet = InstructionSet::AVX512;
         result.floatingPointType = storage;
         return result;
@@ -121,7 +124,7 @@ inline ActiveFeatures getActiveFeatures(const CPUOptions& cpu, trimd::CPUFeature
 #endif  // RL5_BUILD_WITH_AVX512
 
 #ifdef RL5_BUILD_WITH_AVX
-    if (supports(features, InstructionSet::AVX) && accepts(cpu.instructionSet, InstructionSet::AVX)) {
+    if (supports(features, InstructionSet::AVX, requested) && accepts(cpu.instructionSet, InstructionSet::AVX)) {
         result.instructionSet = InstructionSet::AVX;
         result.floatingPointType = storage;
         return result;
@@ -129,7 +132,7 @@ inline ActiveFeatures getActiveFeatures(const CPUOptions& cpu, trimd::CPUFeature
 #endif  // RL5_BUILD_WITH_AVX
 
 #ifdef RL5_BUILD_WITH_SSE
-    if (supports(features, InstructionSet::SSE) && accepts(cpu.instructionSet, InstructionSet::SSE)) {
+    if (supports(features, InstructionSet::SSE, requested) && accepts(cpu.instructionSet, InstructionSet::SSE)) {
         result.instructionSet = InstructionSet::SSE;
         result.floatingPointType = storage;
         return result;
@@ -137,7 +140,7 @@ inline ActiveFeatures getActiveFeatures(const CPUOptions& cpu, trimd::CPUFeature
 #endif  // RL5_BUILD_WITH_SSE
 
 #ifdef RL5_BUILD_WITH_NEON
-    if (supports(features, InstructionSet::NEON) && accepts(cpu.instructionSet, InstructionSet::NEON)) {
+    if (supports(features, InstructionSet::NEON, requested) && accepts(cpu.instructionSet, InstructionSet::NEON)) {
         result.instructionSet = InstructionSet::NEON;
         result.floatingPointType = storage;
         return result;

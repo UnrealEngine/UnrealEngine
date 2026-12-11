@@ -9,6 +9,8 @@
 
 namespace rl5 {
 
+namespace twistswing {
+
 namespace {
 
 using Entry = TwistSwingKernels (*)(RotationType, tdm::rot_seq);
@@ -26,8 +28,11 @@ constexpr InstructionSets<Entry> kFastKernels{&twistswing::kernelsScalarFast,
 
 }  // namespace
 
+}  // namespace twistswing
+
 TwistSwingKernels twistSwingKernels(const ActiveFeatures& features, RotationType rotationType, tdm::rot_seq sequence) {
-    return armOf(features, kPreciseKernels, kFastKernels)[features.instructionSet](rotationType, sequence);
+    return armOf(features, twistswing::kPreciseKernels, twistswing::kFastKernels)[features.instructionSet](rotationType,
+                                                                                                           sequence);
 }
 
 }  // namespace rl5

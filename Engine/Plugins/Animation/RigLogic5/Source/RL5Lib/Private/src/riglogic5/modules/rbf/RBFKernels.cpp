@@ -9,6 +9,8 @@
 
 namespace rl5 {
 
+namespace rbf {
+
 namespace {
 
 using Entry = RBFKernels (*)(tdm::rot_seq);
@@ -21,8 +23,10 @@ constexpr InstructionSets<Entry> kKernels{&rbf::kernelsScalarPrecise,
 
 }  // namespace
 
+}  // namespace rbf
+
 RBFKernels rbfKernels(const ActiveFeatures& features, tdm::rot_seq sequence) {
-    return kKernels[features.instructionSet](sequence);
+    return rbf::kKernels[features.instructionSet](sequence);
 }
 
 }  // namespace rl5

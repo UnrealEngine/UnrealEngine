@@ -1707,7 +1707,7 @@ ModuleMetadata JointsComputeModule::metadata() const {
 
 CompilationStatus JointsComputeModule::validate(const Configuration& stated, const CompiledModuleMetadata& listed) const {
     const impl::BlockLayouts layouts{blockLayoutOf(stated.cpu.instructionSet), walkedBlockLayoutOf(stated.cpu.instructionSet)};
-    return impl::compiledModuleStatus(metadata(), impl::ModuleReading{layouts, stated.cpu.floatingPointType}, listed);
+    return impl::compiledModuleStatus(metadata(), impl::ModuleReading{layouts, stated.cpu.floatingPointType, false}, listed);
 }
 
 Result JointsComputeModule::compile(CompileContext* context, ComputeUnit* unit) const {

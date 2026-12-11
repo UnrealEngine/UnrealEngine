@@ -25,7 +25,7 @@
 
 namespace rl5 {
 
-namespace {
+namespace impl {
 
 // What the constructor read of one fragment. `compiled`: its compiled-metadata unit is Ready and accepted, or listed
 // and not Ready (the guess). `restores`: bit m where that unit offers module m of the filter's CompiledSources its units
@@ -37,12 +37,12 @@ struct FragmentStanding {
     FragmentId fragmentId;
     bool listsMetadata;
     bool compiled;
-    impl::CompiledUnitTypes::Bits restores;
-    impl::CompiledUnitTypes::Bits listsCompiled;
+    CompiledUnitTypes::Bits restores;
+    CompiledUnitTypes::Bits listsCompiled;
     Vector<n2io::UnitId> noLODChunks;
 };
 
-}  // namespace
+}  // namespace impl
 
 InlineUnitsFilter::InlineUnitsFilter() = default;
 
@@ -71,7 +71,7 @@ struct RigUnitsFilter::Impl {
     const n2io::ImageFilter* inner;
     UnitRepresentation representation;
     impl::CompiledSources sources;
-    Vector<FragmentStanding> fragments;
+    Vector<impl::FragmentStanding> fragments;
 
     Impl(dna3::LODRange lods_, UnitRepresentation representation_, const n2io::ImageFilter* inner_, MemoryResource* memRes) :
         lods{lods_.first, lods_.last, nullptr, memRes},
@@ -85,17 +85,18 @@ struct RigUnitsFilter::Impl {
         sources = impl::compiledSources(instances);
     }
 
-    void readFragment(const Fragment& fragment, ConstArrayView<ModuleInstance> instances, const Configuration& config) {
-        FragmentStanding standing{fragment.assetId(),
-                                  fragment.fragmentId(),
-                                  false,
-                                  false,
-                                  impl::CompiledUnitTypes::Bits{},
-                                  impl::CompiledUnitTypes::Bits{},
-                                  Vector<n2io::UnitId>{fragments.get_allocator()}};
+    void readFragment(ConstArrayView<ModuleInstance> instances, const Configuration& config, const impl::EvaluatedIds& ids) {
+        const Fragment& fragment = ids.fragment();
+        impl::FragmentStanding standing{fragment.assetId(),
+                                        fragment.fragmentId(),
+                                        false,
+                                        false,
+                                        impl::CompiledUnitTypes::Bits{},
+                                        impl::CompiledUnitTypes::Bits{},
+                                        Vector<n2io::UnitId>{fragments.get_allocator()}};
         // Where the sets are not held no chunk is read as stating no LOD, and the LOD rule, asked under the fetch's
         // statement, which is not held either, refuses the fetch.
-        const dna3::LODSets sets = lodSetsOf(fragment);
+        const dna3::LODSets& sets = ids.sets();
         for (std::size_t chunk = 0u; chunk < sets.numChunks(); ++chunk) {
             if (!holdsALOD(setAt(sets, static_cast<n2io::UnitId>(chunk)))) {
                 standing.noLODChunks.push_back(static_cast<n2io::UnitId>(chunk));
@@ -111,7 +112,6 @@ struct RigUnitsFilter::Impl {
         const impl::CompiledMetadataView& view = checked.view;
         const bool accepted = !read || (checked.result.status == Status::Ok);
         standing.compiled = standing.listsMetadata && accepted;
-        const std::uint32_t numIds = impl::numCompiledIdsOf(sets.numChunks(), fragment);
         for (std::size_t m = 0u; standing.compiled && (m < sources.modules.size()); ++m) {
             const UnitType compiledUnitType = sources.modules[m].compiledUnitType;
             const ModuleInstance* stating = impl::compiledModuleOf(instances, compiledUnitType);
@@ -121,8 +121,7 @@ struct RigUnitsFilter::Impl {
             }
             standing.restores =
                 impl::joined(standing.restores, impl::bitOf<impl::CompiledUnitTypes::kWords>(m, Words{}), Words{});
-            const impl::CompiledIdCoverage coverage =
-                impl::compiledIdCoverage(fragment, read ? &view : nullptr, compiledUnitType, numIds);
+            const impl::CompiledIdCoverage coverage = impl::compiledIdCoverage(read ? &view : nullptr, compiledUnitType, ids);
             // Read, the record says of each id whether its unit stands in for the source; the guess takes any unit.
             if (coverage.lists && (coverage.whole || !read)) {
                 standing.listsCompiled =
@@ -132,8 +131,8 @@ struct RigUnitsFilter::Impl {
         fragments.push_back(std::move(standing));
     }
 
-    const FragmentStanding* standingOf(AssetId assetId, FragmentId fragmentId) const {
-        for (const FragmentStanding& standing : fragments) {
+    const impl::FragmentStanding* standingOf(AssetId assetId, FragmentId fragmentId) const {
+        for (const impl::FragmentStanding& standing : fragments) {
             if ((standing.assetId == assetId) && (standing.fragmentId == fragmentId)) {
                 return &standing;
             }
@@ -149,7 +148,7 @@ struct RigUnitsFilter::Impl {
         return filter.isUnitRangeNeeded(range, context);
     }
 
-    static bool atANoLODChunk(const FragmentStanding& standing, const n2io::UnitRangeQuery& range) {
+    static bool atANoLODChunk(const impl::FragmentStanding& standing, const n2io::UnitRangeQuery& range) {
         const auto first = std::lower_bound(standing.noLODChunks.begin(), standing.noLODChunks.end(), range.first);
         return (first != standing.noLODChunks.end()) && (*first <= range.last);
     }
@@ -157,7 +156,7 @@ struct RigUnitsFilter::Impl {
     // The LOD rule: a unit at a chunk whose stated set holds a selected LOD; an id table also at a chunk whose set holds no
     // LOD, as a rig lays that chunk's tables out at its coarsest LOD and numbers every slot behind them.
     template<typename TQuery>
-    bool laid(const FragmentStanding& standing, const TQuery& query, const n2io::FilterContext* context) const {
+    bool laid(const impl::FragmentStanding& standing, const TQuery& query, const n2io::FilterContext* context) const {
         const n2io::UnitType type = query.type;
         const bool idTable = std::any_of(std::begin(kIdTables), std::end(kIdTables), [type](const IdTable& table) {
             return table.unitType == type;
@@ -169,7 +168,7 @@ struct RigUnitsFilter::Impl {
     template<typename TQuery>
     bool keeps(const TQuery& query, const n2io::FilterContext* context) const {
         const n2io::UnitType type = query.type;
-        const FragmentStanding* standing = standingOf(query.assetId, query.fragmentId);
+        const impl::FragmentStanding* standing = standingOf(query.assetId, query.fragmentId);
         if ((standing == nullptr) || ((inner != nullptr) && !asks(*inner, query, context))) {
             return false;
         }
@@ -213,8 +212,9 @@ RigUnitsFilter::RigUnitsFilter(const DNA& dna,
     const Configuration running = resolved((config == nullptr) ? defaults : *config);
     const impl::CompiledModuleSet set{modules, running, memRes};
     pImpl->readModules(set.instances());
+    const impl::RigLODMaps lodMaps{dna, running.composition, memRes};
     for (const Fragment* fragment : dna.fragments()) {
-        pImpl->readFragment(*fragment, set.instances(), running);
+        pImpl->readFragment(set.instances(), running, impl::EvaluatedIds{*fragment, lodMaps});
     }
 }
 

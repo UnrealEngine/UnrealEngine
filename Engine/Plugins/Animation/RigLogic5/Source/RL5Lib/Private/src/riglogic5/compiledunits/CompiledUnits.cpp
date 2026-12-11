@@ -30,6 +30,30 @@ public:
     using FragmentExtensionImpl::FragmentExtensionImpl;
 };
 
+// `check` (Result(const Fragment&, ConstArrayView<char>), the compiled-metadata unit's bytes) of each fragment of `dna`
+// whose compiled-metadata unit is Ready: its first status not Ok, NotResident at a unit listed and not Ready, else Ok
+// with the number checked.
+template<class TCheck>
+Result checkEachReady(const DNA& dna, TCheck check) {
+    std::size_t accepted = 0u;
+    for (const Fragment* fragment : dna.fragments()) {
+        ConstArrayView<char> bytes{};
+        const impl::CompiledUnitResidence residence = impl::compiledMetadataOf(*fragment, &bytes);
+        if (residence == impl::CompiledUnitResidence::NotReady) {
+            return Status::NotResident;
+        }
+        if (residence != impl::CompiledUnitResidence::Ready) {
+            continue;
+        }
+        const Result checked = check(*fragment, bytes);
+        if (checked.status != Status::Ok) {
+            return checked;
+        }
+        ++accepted;
+    }
+    return Result{Status::Ok, accepted};
+}
+
 }  // namespace
 
 CompiledUnits::~CompiledUnits() = default;
@@ -67,29 +91,27 @@ Result CompiledUnits::validate(const DNA& dna,
     const Configuration running = resolved(configuration);
     const impl::CompiledModuleSet set{modules, running, memRes};
     const impl::CompiledSources sources = impl::compiledSources(set.instances());
-    std::size_t accepted = 0u;
-    for (const Fragment* fragment : dna.fragments()) {
-        ConstArrayView<char> bytes{};
-        const impl::CompiledUnitResidence residence = impl::compiledMetadataOf(*fragment, &bytes);
-        if (residence == impl::CompiledUnitResidence::NotReady) {
-            return Status::NotResident;
-        }
-        if (residence == impl::CompiledUnitResidence::Ready) {
-            const impl::CheckedCompiledMetadata checked =
-                impl::checkCompiledMetadata(*fragment, bytes, set.instances(), sources, restore ? configuration : running);
-            if (checked.result.status != Status::Ok) {
-                return checked.result;
+    const Configuration& read = restore ? configuration : running;
+    const auto metadataOf = [&set, &sources, &read](const Fragment& fragment, ConstArrayView<char> bytes) {
+        return impl::checkCompiledMetadata(fragment, bytes, set.instances(), sources, read);
+    };
+    Result checked{};
+    if (restore) {
+        const impl::RigLODMaps lodMaps{dna, configuration.composition, memRes};
+        checked = checkEachReady(dna, [&](const Fragment& fragment, ConstArrayView<char> bytes) -> Result {
+            const impl::CheckedCompiledMetadata metadata = metadataOf(fragment, bytes);
+            if (metadata.result.status != Status::Ok) {
+                return metadata.result;
             }
-            const Result whole =
-                restore ? impl::checkRestoredWhole(*fragment, checked, set.instances(), configuration) : Result{};
-            if (whole.status != Status::Ok) {
-                return whole;
-            }
-            ++accepted;
-        }
+            return impl::checkRestoredWhole(metadata, set.instances(), configuration, impl::EvaluatedIds{fragment, lodMaps});
+        });
+    } else {
+        checked = checkEachReady(dna, [&metadataOf](const Fragment& fragment, ConstArrayView<char> bytes) -> Result {
+            return metadataOf(fragment, bytes).result;
+        });
     }
-    if (check != CompiledUnitCheck::Content) {
-        return Result{Status::Ok, accepted};
+    if ((checked.status != Status::Ok) || (check != CompiledUnitCheck::Content)) {
+        return checked;
     }
     return impl::checkCompiledContent(dna, modules, running, set.instances(), sources, memRes);
 }

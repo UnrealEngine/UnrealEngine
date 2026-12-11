@@ -21,6 +21,7 @@
 #include "riglogic5/system/simd/LaneWidths.h"
 #include "riglogic5/system/simd/Utils.h"
 #include "riglogic5/types/AddressSpace.h"
+#include "riglogic5/types/FloatArray.h"
 #include "riglogic5/types/JointAttributes.h"
 #include "riglogic5/types/PaddedBlockView.h"
 #include "riglogic5/utils/BitCount.h"
@@ -34,8 +35,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <type_traits>
 
 namespace rl5 {
@@ -1193,6 +1196,13 @@ ModuleMetadata MLComputeModule::metadata() const {
     return ModuleMetadata{ConstArrayView<UnitType>{kUnitTypes, 1ul}, units::compiledML, 1u, 0u};
 }
 
+CompilationStatus MLComputeModule::validate(const Configuration& stated, const CompiledModuleMetadata& listed) const {
+    const ModuleMetadata own = metadata();
+    return impl::compiledModuleStatus(own,
+                                      impl::ModuleReading{impl::laidAlone(own.blockLayout), stated.cpu.floatingPointType, true},
+                                      listed);
+}
+
 Result MLComputeModule::dump(const ComputeUnit* unit, const Ports& ports, Fragment* fragment, n2io::UnitId unitId) const {
     if (fragment == nullptr) {
         return Status::NullArgument;
@@ -1430,6 +1440,124 @@ bool keptWidthsFill(const MLOperationUnit& produced, const SlotBase* own) {
     return filled == own->length;
 }
 
+constexpr std::uint32_t kHalvesPerLine = static_cast<std::uint32_t>(sizeof(MLValueLine) / sizeof(std::uint16_t));
+constexpr std::uint32_t kFloatsPerLine = static_cast<std::uint32_t>(sizeof(MLValueLine) / sizeof(float));
+
+std::uint64_t linesOf(std::uint32_t numValues, std::uint32_t perLine) {
+    return (std::uint64_t{numValues} + perLine - 1u) / perLine;
+}
+
+// The value lines a restore's block places, `bounded` false where none can be placed.
+struct PlacedLines {
+    std::uint32_t numLines;
+    bool bounded;
+};
+
+// The float lines a unit's half lines widen to, read off its `networks` as the image holds them: each network's values
+// in lines of its own. Not bounded where the networks' half lines together pass `numHalfLines`, the lines the unit
+// holds, so the block placed is at most twice the half lines read, or the float lines pass the 32 bits of a block's
+// Lengths.
+PlacedLines widenedLinesOf(const impl::CompiledArrays::Held& networks, std::size_t numHalfLines) {
+    std::uint64_t numHalves = 0u;
+    std::uint64_t numLines = 0u;
+    for (std::size_t n = 0u; n < networks.length; ++n) {
+        MLNetwork net;
+        std::memcpy(static_cast<void*>(&net), networks.data + n * sizeof(MLNetwork), sizeof(MLNetwork));
+        numHalves += linesOf(net.numValues, kHalvesPerLine);
+        if (numHalves > numHalfLines) {
+            return PlacedLines{0u, false};
+        }
+        numLines += linesOf(net.numValues, kFloatsPerLine);
+    }
+    const bool bounded = numLines <= std::numeric_limits<std::uint32_t>::max();
+    return PlacedLines{bounded ? static_cast<std::uint32_t>(numLines) : 0u, bounded};
+}
+
+// Whether the copied networks of `tables` take its half lines back to back from its first, inside the `numHalfLines`
+// restoreCompiledTables copied there, and in float lines exactly its `values`: the copies a widening reads alone.
+bool halfLinesLaid(const MLCompiledTables& tables, std::size_t numHalfLines) {
+    std::uint64_t halfLines = 0u;
+    std::uint64_t floatLines = 0u;
+    for (const MLNetwork& net : tables.networks) {
+        if (net.values != halfLines) {
+            return false;
+        }
+        halfLines += linesOf(net.numValues, kHalvesPerLine);
+        floatLines += linesOf(net.numValues, kFloatsPerLine);
+    }
+    return (halfLines <= numHalfLines) && (floatLines == tables.values.size());
+}
+
+// Widens the `numValues` halves of `net` at its line `values` of `lines` into floats from the line `floatLine` on, no
+// earlier, the rest of their last line zero. A half line at a time, last first, each read whole before its one or two
+// float lines are written: a float line overwrites only half lines already read.
+void widenNetwork(unsigned char* lines, const MLNetwork& net, std::uint32_t floatLine) {
+    const std::uint32_t numValues = net.numValues;
+    const auto numFloatLines = static_cast<std::uint32_t>(linesOf(numValues, kFloatsPerLine));
+    for (auto line = static_cast<std::uint32_t>(linesOf(numValues, kHalvesPerLine)); line != 0u; --line) {
+        std::uint16_t halves[kHalvesPerLine];
+        float floats[kHalvesPerLine];
+        std::memcpy(halves, lines + (std::size_t{net.values} + line - 1u) * sizeof(MLValueLine), sizeof(halves));
+        for (std::size_t k = 0u; k < kHalvesPerLine; ++k) {
+            floats[k] = halfToFloat(halves[k]);
+        }
+        const std::size_t first = 2u * (std::size_t{line} - 1u);
+        unsigned char* written = lines + (std::size_t{floatLine} + first) * sizeof(MLValueLine);
+        std::memcpy(written, floats, sizeof(MLValueLine));
+        if (first + 1u < numFloatLines) {
+            std::memcpy(written + sizeof(MLValueLine), floats + kFloatsPerLine, sizeof(MLValueLine));
+        }
+    }
+    unsigned char* floats = lines + std::size_t{floatLine} * sizeof(MLValueLine);
+    std::memset(floats + std::size_t{numValues} * sizeof(float),
+                0,
+                std::size_t{numFloatLines} * sizeof(MLValueLine) - std::size_t{numValues} * sizeof(float));
+}
+
+// Widens in place the half lines restoreCompiledTables copied to the start of `tables`' values, each network's into
+// float lines of its own, last network first so no float overwrites a half not yet read, and points each network at
+// its first float line. Precondition: halfLinesLaid.
+void widenValues(MLCompiledTables* tables) {
+    auto* lines = reinterpret_cast<unsigned char*>(tables->values.data());
+    auto floatLine = static_cast<std::uint32_t>(tables->values.size());
+    for (std::size_t n = tables->networks.size(); n != 0u; --n) {
+        MLNetwork& net = tables->networks[n - 1u];
+        floatLine -= static_cast<std::uint32_t>(linesOf(net.numValues, kFloatsPerLine));
+        widenNetwork(lines, net, floatLine);
+        net.values = floatLine;
+    }
+}
+
+// The value lines of an ML unit's restore: the storage type its values are read in, the lines they hold, and the lines
+// its block places for them.
+struct ValueLines {
+    FloatingPointType storedType;
+    std::size_t numLines;
+    PlacedLines placed;
+};
+
+// The ValueLines of the unit `arrays` reads under a rig storing `valueType`: a unit holding half floats is read as one
+// under a rig of half floats, and under a rig of floats where its listing's status, `listedStatus`, is Adapted (validate's
+// verdict of halves listed under floats), placed widened; else it is read in the rig's storage type, a unit of the other
+// refused (spanHeldOf).
+ValueLines valueLinesOf(const impl::CompiledArrays& arrays, CompilationStatus listedStatus, FloatingPointType valueType) {
+    using Unit = format::CompiledMLUnit;
+    using Descriptors = n2io::Reflect<Unit>;
+    const impl::CompiledArrays::Held& halves = arrays.arrays[impl::arrayIndexOf<Unit, Descriptors::HalfValues>()];
+    const bool halvesRead =
+        (halves.length != 0u) && ((valueType == FloatingPointType::HalfFloat) || (listedStatus == CompilationStatus::Adapted));
+    const FloatingPointType storedType = halvesRead ? FloatingPointType::HalfFloat : valueType;
+    const impl::CompiledArrays::Held& held =
+        (storedType == FloatingPointType::HalfFloat) ? halves : arrays.arrays[impl::arrayIndexOf<Unit, Descriptors::Values>()];
+    const std::size_t numLines = held.length * held.elementSize / sizeof(MLValueLine);
+    if (storedType == valueType) {
+        return ValueLines{storedType, numLines, PlacedLines{static_cast<std::uint32_t>(numLines), true}};
+    }
+    return ValueLines{storedType,
+                      numLines,
+                      widenedLinesOf(arrays.arrays[impl::arrayIndexOf<Unit, Descriptors::Networks>()], numLines)};
+}
+
 }  // namespace
 
 Result MLComputeModule::restore(CompileContext* context, ComputeUnit* computeUnit) const {
@@ -1452,16 +1580,17 @@ Result MLComputeModule::restore(CompileContext* context, ComputeUnit* computeUni
                                      descriptor.rotationMeasure() != dna3::RotationMeasure::Radian};
     const FloatingPointType valueType = kernelsOf(features, prefetch, convention.sequence).valueType;
     using Descriptors = n2io::Reflect<Unit>;
-    const impl::CompiledArrays::Held& lines =
-        arrays.arrays[(valueType == FloatingPointType::HalfFloat) ? impl::arrayIndexOf<Unit, Descriptors::HalfValues>()
-                                                                  : impl::arrayIndexOf<Unit, Descriptors::Values>()];
+    const CompileFrame* reserved = PortsAccess::frame(*context->ports());
+    const ValueLines lines =
+        valueLinesOf(arrays, (reserved == nullptr) ? CompilationStatus::Ok : reserved->listedStatus, valueType);
+    const bool widens = (lines.storedType != valueType);
     // A capture's lists fit their 16-bit Lengths fields; one longer is no dump of a compile.
     const std::uint32_t numInputs = arrays.lengthOf<Unit, Descriptors::ProducedInputs>();
     const std::uint32_t numRegions = arrays.lengthOf<Unit, Descriptors::ProducedRegions>();
-    if ((keeps > 1u) || (tailPadding != 0u) || (numInputs > 0xFFFFu) || (numRegions > 0xFFFFu)) {
+    if ((keeps > 1u) || (tailPadding != 0u) || (numInputs > 0xFFFFu) || (numRegions > 0xFFFFu) || !lines.placed.bounded) {
         return refused;
     }
-    const MLCompiledTables::Lengths lengths{static_cast<std::uint32_t>(lines.length * lines.elementSize / sizeof(MLValueLine)),
+    const MLCompiledTables::Lengths lengths{lines.placed.numLines,
                                             MLOperationUnit::Lengths{arrays.lengthOf<Unit, Descriptors::ProducedOperations>(),
                                                                      static_cast<std::uint16_t>(numInputs),
                                                                      static_cast<std::uint16_t>(numRegions)},
@@ -1478,15 +1607,21 @@ Result MLComputeModule::restore(CompileContext* context, ComputeUnit* computeUni
                                             arrays.lengthOf<Unit, Descriptors::ActivationParams>(),
                                             arrays.lengthOf<Unit, Descriptors::MaskSlots>(),
                                             arrays.lengthOf<Unit, Descriptors::GatherSlots>()};
-    const Result restored = impl::restoreCompiledTables(arrays, lengths, context->ports(), unit, {}, valueType, unit->memRes);
+    const Result restored =
+        impl::restoreCompiledTables(arrays, lengths, context->ports(), unit, {}, lines.storedType, unit->memRes);
     if (!restored) {
         return (restored.status == Status::NotResident) ? restored : refused;
+    }
+    if (widens && !halfLinesLaid(*unit, lines.numLines)) {
+        return refused;
+    }
+    if (widens) {
+        widenValues(unit);
     }
     // A dump lays the kept inputs exactly as long as the kept Gathers' widths (layTables): the equality is a structural
     // invariant. A list of another length begins listsOf's regions away from the stored ones, one space's slot read as
     // the other's.
     const ml::Bounds bounds = ml::bounded(*unit, valueType, transformLayout.rotationSpan, unit->memRes);
-    const CompileFrame* reserved = PortsAccess::frame(*context->ports());
     const SlotBase* own = (reserved == nullptr)
                               ? nullptr
                               : reservedTable(*reserved->bases,

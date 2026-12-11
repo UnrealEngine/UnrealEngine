@@ -28,7 +28,8 @@ struct Stats {
     std::uint32_t numLanes;
     // Of the units the rig holds now (`numUnits`), by what the compile that made each states
     // (`Compilation::representation`, `Compilation::status`): those restored from their compiled unit, and of them
-    // those laid at a block layout other than their module's own (WalkedBlockLayout); those compiled from source
+    // those laid at a block layout other than their module's own (WalkedBlockLayout) and those of a listing of half floats
+    // read under the rig's floats, whatever halves each holds widened (Adapted); those compiled from source
     // behind a refused compiled form or restore (Source, any status but Ok and BlockLayout); those compiled from source
     // whose compiled unit is laid at a block layout their module's does not walk (Source, BlockLayout). The rest,
     // `numUnits` less numRestoredUnits, numRefusedUnits and numBlockLayoutUnits, compiled from source with no compiled
@@ -36,6 +37,7 @@ struct Stats {
     std::uint32_t numRestoredUnits;
     std::uint32_t numRefusedUnits;
     std::uint32_t numWalkedLayoutUnits;
+    std::uint32_t numAdaptedUnits;
     std::uint32_t numBlockLayoutUnits;
 };
 

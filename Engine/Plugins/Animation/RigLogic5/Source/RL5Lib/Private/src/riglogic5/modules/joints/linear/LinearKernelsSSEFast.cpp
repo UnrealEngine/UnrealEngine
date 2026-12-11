@@ -35,7 +35,14 @@ namespace linear {
 
 Kernels kernelsSSEFast(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence, bool prefetch) {
     using ISA = ISAVectors<InstructionSet::SSE, trimd::FPModel::Fast>;
-    return ISAKernels<ISA>::of(type, rotationType, sequence, prefetch);
+    #ifdef RL5_BUILD_WITH_HALF_FLOATS
+    if (type == FloatingPointType::HalfFloat) {
+        return kernelsSSEHalfFast(rotationType, sequence, prefetch);
+    }
+    #else
+    RL5_UNUSED(type);
+    #endif  // RL5_BUILD_WITH_HALF_FLOATS
+    return ISAKernels<ISA>::with<float>(rotationType, sequence, prefetch);
 }
 
 }  // namespace linear

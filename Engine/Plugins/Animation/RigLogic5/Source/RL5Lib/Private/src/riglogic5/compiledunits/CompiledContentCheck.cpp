@@ -51,6 +51,15 @@ bool cookedAsRun(const CompiledMetadataView& view, const ModuleInstance& instanc
            (listedModuleStatus(view, *instance.computeModule, config) == CompilationStatus::Ok);
 }
 
+// Whether `unit` records the pruning thresholds `config` states: a form recorded at others restores as it was compiled,
+// and this rig, compiling at `config`'s, cannot compile it again to compare, neither the units it holds nor the ids it
+// lists unitless, which the thresholds decide.
+bool prunedAsRun(const format::CompiledMetadataUnit& unit, const Configuration& config) {
+    return (unit.translationPruningThreshold == config.translationPruningThreshold) &&
+           (unit.rotationPruningThreshold == config.rotationPruningThreshold) &&
+           (unit.scalePruningThreshold == config.scalePruningThreshold);
+}
+
 // The bytes the manifest entry `entry` of `image`, a Ready unit, names.
 ConstArrayView<char> unitBytes(const n2io::ResidentImage* image, const n2io::Index& entry) {
     return ConstArrayView<char>{image->get(entry.offset(image->get(0))), static_cast<std::size_t>(entry.size)};
@@ -152,6 +161,7 @@ Result checkCompiledContent(const DNA& dna,
         CompiledMetadataView view{};
         const bool read =
             (compiledMetadataOf(*fragment, &metadata) == CompiledUnitResidence::Ready) && readCompiledMetadata(metadata, &view);
+        const bool compared = read && prunedAsRun(*view.unit, config);
         // The dump the rig makes of this fragment, into a fragment of its identity holding nothing but its LOD sets,
         // clean: the units a create writes are Dirty, and a dump refuses a Dirty source unit.
         const ScopedPtr<Fragment, FactoryDestroy<Fragment>> twin{
@@ -174,7 +184,7 @@ Result checkCompiledContent(const DNA& dna,
                 (entry.fragmentId != fragment->fragmentId())) {
                 continue;
             }
-            if (!read || (image->status(i) != n2io::UnitStatus::Ready) || !cookedAsRun(view, *registered, config)) {
+            if (!compared || (image->status(i) != n2io::UnitStatus::Ready) || !cookedAsRun(view, *registered, config)) {
                 ++uncompared;
                 continue;
             }
@@ -196,7 +206,7 @@ Result checkCompiledContent(const DNA& dna,
                  nullptr)) {
                 continue;
             }
-            if (listsUnitless(view, entry.type, entry.id)) {
+            if (compared && listsUnitless(view, entry.type, entry.id)) {
                 return compiledUnitRefused(CompilationStatus::Content);
             }
             ++uncompared;

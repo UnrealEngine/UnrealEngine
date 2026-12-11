@@ -329,12 +329,18 @@ struct ISAKernels {
     static Kernels of(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence, bool prefetch) {
 #ifdef RL5_BUILD_WITH_HALF_FLOATS
         if (type == FloatingPointType::HalfFloat) {
-            return native<std::uint16_t>(rotationType, sequence, prefetch, Native512{}, Native256{});
+            return with<std::uint16_t>(rotationType, sequence, prefetch);
         }
 #else
         RL5_UNUSED(type);
 #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        return native<float>(rotationType, sequence, prefetch, Native512{}, Native256{});
+        return with<float>(rotationType, sequence, prefetch);
+    }
+
+    // The entry of one storage, weights of type T.
+    template<typename T>
+    static Kernels with(RotationType rotationType, tdm::rot_seq sequence, bool prefetch) {
+        return native<T>(rotationType, sequence, prefetch, Native512{}, Native256{});
     }
 
 private:
@@ -379,6 +385,10 @@ Kernels kernelsSSEFast(FloatingPointType type, RotationType rotationType, tdm::r
 Kernels kernelsAVXFast(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence, bool prefetch);
 Kernels kernelsAVX512Fast(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence, bool prefetch);
 Kernels kernelsNEONFast(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence, bool prefetch);
+// The SSE set's half-float kernels, in a TU of their own, which kernelsSSE<Model> hands a HalfFloat request to; the
+// Fast one exists where the build has the floating point regions.
+Kernels kernelsSSEHalfPrecise(RotationType rotationType, tdm::rot_seq sequence, bool prefetch);
+Kernels kernelsSSEHalfFast(RotationType rotationType, tdm::rot_seq sequence, bool prefetch);
 
 }  // namespace linear
 

@@ -102,6 +102,10 @@ struct RL5API_TYPE Configuration {
     RotationType rotationType = RotationType::Quaternions;  // the representation the engine consumes
     // The runtime contract: an unpruned file is valid input, and dna3algo::PruneDeltas erases the
     // same rows and columns from a file at conversion time for a converter pipeline that runs it.
+    // The pruning thresholds are inputs of a compile from source; a restored unit is taken as it was compiled. So a rig
+    // whose thresholds differ from a cook's may hold restored units beside units it compiled from source, pruned at
+    // different thresholds. A dump records the dumping rig's thresholds, for the units it restored too: the Content check
+    // under them reports those of a cook made at others, which they do not compile to.
     float translationPruningThreshold = 0.0f;
     float rotationPruningThreshold = 0.0f;
     float scalePruningThreshold = 0.0f;

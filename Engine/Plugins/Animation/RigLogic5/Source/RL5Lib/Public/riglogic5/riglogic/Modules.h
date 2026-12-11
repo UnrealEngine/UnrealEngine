@@ -592,12 +592,13 @@ public:
 
     virtual ModuleMetadata metadata() const = 0;
     // Whether units this module dumped as `listed` records restore under `stated`, read as stated: Ok, or
-    // WalkedBlockLayout where they restore walked at the heights they hold; else Damaged (another compiledFormat),
-    // Configuration or Build (typed values in another storage type than `stated` states; Build where this build lacks
-    // the one `listed` states) or BlockLayout. A function of its two arguments alone, whatever Configuration the module
-    // was created with: it reads no unit and makes nothing. The default holds `listed` to `metadata()`, its block
-    // layout by the rule `ModuleMetadata::blockLayout` states, and its storage type where the compiled unit type the
-    // module dumps holds typed values: a module whose block layout follows the Configuration overrides it.
+    // WalkedBlockLayout where they restore walked at the heights they hold, Adapted where they hold typed values as half
+    // floats under a `stated` storage of floats and the module's restore widens them; else Damaged (another
+    // compiledFormat), Configuration or Build (typed values in another storage type than `stated` states; Build where
+    // this build lacks the one `listed` states) or BlockLayout. A function of its two arguments alone, whatever Configuration the
+    // module was created with: it reads no unit and makes nothing. The default holds `listed` to `metadata()`, its block layout
+    // by the rule `ModuleMetadata::blockLayout` states, and its storage type where the compiled unit type the module dumps holds
+    // typed values: a module whose block layout follows the Configuration overrides it.
     RL5API_MEMBER virtual CompilationStatus validate(const Configuration& stated, const CompiledModuleMetadata& listed) const;
     // Fills `unit` from the fragment's views, valid only inside the call, and declares its chunks: what
     // the plan is built from. A compile that reads a unit that is not Ready, at the context's `unitId` or at any
@@ -610,9 +611,11 @@ public:
     // writes nothing and returns Ok.
     RL5API_MEMBER virtual Result dump(const ComputeUnit* unit, const Ports& ports, Fragment* fragment, n2io::UnitId unitId) const;
     // Fills `unit` from the compiled unit Ready at `context->unitId()`, copied out of it, and declares its chunks as its
-    // `compile` does, by slot; it reads no other unit, and the unit equals, byte for byte, the one `compile` fills. The
-    // rig asks it in place of `compile` where the fragment's compiled-metadata unit passes the Metadata check
-    // (`CompiledUnits::validate`) and `validate` states Ok or WalkedBlockLayout of the module's listing under the rig's
+    // `compile` does, by slot; it reads no other unit, and the unit equals, byte for byte, the one `compile` fills under
+    // the Configuration the compiled unit was compiled under (of a unit `validate` states Adapted, the one `compile` fills
+    // of its source's values rounded to halves, widened). The rig asks it in place of `compile` where the fragment's
+    // compiled-metadata unit passes the Metadata check (`CompiledUnits::validate`) and `validate` states Ok,
+    // WalkedBlockLayout or Adapted of the module's listing under the rig's
     // Configuration; any refusal of it is followed by `compile`. A restored unit's slots are bounded to the id tables and objects
     // its compiled unit's slot lists name, where the rig reserves them, not to their writers: a slot another unit also writes is
     // refused when the plan is built, and the rig with it. The default fills nothing and returns ModuleRefused.

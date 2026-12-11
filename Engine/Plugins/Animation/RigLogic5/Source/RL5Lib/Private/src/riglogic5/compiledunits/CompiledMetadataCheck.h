@@ -10,6 +10,7 @@
 #include "riglogic5/compiledunits/SchemaClosures.h"
 #include "riglogic5/riglogic/CompiledUnits.h"
 #include "riglogic5/riglogic/ModuleTable.h"
+#include "riglogic5/sources/IdTables.h"
 #include "riglogic5/types/Aliases.h"
 #include "riglogic5/types/FixedList.h"
 
@@ -154,12 +155,19 @@ CompilationStatus listedModuleStatus(const CompiledMetadataView& view,
                                      const ComputeModule& computeModule,
                                      const Configuration& config);
 
+// Whether a module's `validate` stating `listed` of its listing restores the units it lists: Ok, WalkedBlockLayout or
+// Adapted.
+inline bool listingRestores(CompilationStatus listed) {
+    return (listed == CompilationStatus::Ok) || (listed == CompilationStatus::WalkedBlockLayout) ||
+           (listed == CompilationStatus::Adapted);
+}
+
 // What a fragment's compiled form offers one module of a rig, in the words a unit that module compiles of it states
 // (`Compilation::representation`, `Compilation::status`). Compiled: its units the manifest lists restore, the status
-// Ok or WalkedBlockLayout. Source: each compiles from source, the status BlockLayout, Build or Configuration (its
+// Ok, WalkedBlockLayout or Adapted. Source: each compiles from source, the status BlockLayout, Build or Configuration (its
 // typed values in another storage type: ComputeModule::validate), the Metadata check's finding
-// (the whole form refused), Damaged (a unit of its compiled type in a manifest whose form does not list it) or Ok
-// (nothing of it to restore).
+// (the whole form refused), Damaged (a unit of its compiled type in a manifest whose form does not list it), Source
+// (unlisted, while a compile of it reads the fragment at an id a restore reads) or Ok (nothing of it to restore).
 struct ListedForm {
     UnitRepresentation representation;
     CompilationStatus status;
@@ -175,12 +183,70 @@ ListedForm listedModule(const Fragment& fragment,
                         const ComputeModule& computeModule,
                         const Configuration& config);
 
-// The Restore check of `fragment`, whose form the Metadata check accepted as `checked`, for a rig made of `modules` and
-// the Configuration `stated` read as stated, as CompiledUnits::validate states it.
-Result checkRestoredWhole(const Fragment& fragment,
-                          const CheckedCompiledMetadata& checked,
+// The LOD maps a rig made over `dna` under the composition `composition` evaluates its fragments by, paired as its boot
+// pairs them (lodPairingsOf, pairingOf).
+class RigLODMaps {
+public:
+    RigLODMaps(const DNA& dna, PersistentId composition, MemoryResource* memRes);
+
+    // The map of a fragment of `asset` declaring `numDeclaredLODs` LODs.
+    FragmentLODMap of(AssetId asset, std::uint32_t numDeclaredLODs) const;
+
+private:
+    PersistentId composition;
+    std::uint32_t numLODs;
+    // Whether the composition, where one is named, is held: its members and their LOD maps known.
+    bool held;
+    Vector<LODPairing> pairings;
+};
+
+// The ids of a fragment its compiled form is read at (numCompiledIdsOf) that a rig of `maps` evaluates (lodsOf): the
+// ids its restores ask. Counted once, with the span the ids it does not evaluate lie in: `evaluates` reads the set of an
+// id inside that span alone. Reads `maps`' cells: it does not outlive them.
+class EvaluatedIds {
+public:
+    EvaluatedIds(const Fragment& fragment, const RigLODMaps& maps);
+
+    const Fragment& fragment() const {
+        return *evaluatedFragment;
+    }
+
+    // The stated sets of the fragment.
+    const dna3::LODSets& sets() const {
+        return lodSets;
+    }
+
+    // numCompiledIdsOf the fragment.
+    std::uint32_t numIds() const {
+        return numCompiledIds;
+    }
+
+    std::uint32_t numEvaluated() const {
+        return numEvaluatedIds;
+    }
+
+    bool evaluates(n2io::UnitId id) const {
+        return (id < numCompiledIds) &&
+               ((id < firstUnevaluated) || (id > lastUnevaluated) || (lodsOf(lods, setAt(lodSets, id)) != 0u));
+    }
+
+private:
+    const Fragment* evaluatedFragment;
+    dna3::LODSets lodSets;
+    FragmentLODMap lods;
+    std::uint32_t numCompiledIds;
+    std::uint32_t numEvaluatedIds;
+    // The first and last id not evaluated, the first past the last where every id is.
+    n2io::UnitId firstUnevaluated;
+    n2io::UnitId lastUnevaluated;
+};
+
+// The Restore check of the fragment of `ids`, whose form the Metadata check accepted as `checked`, for a rig made of
+// `modules` and the Configuration `stated` read as stated, evaluating `ids`, as CompiledUnits::validate states it.
+Result checkRestoredWhole(const CheckedCompiledMetadata& checked,
                           ConstArrayView<ModuleInstance> modules,
-                          const Configuration& stated);
+                          const Configuration& stated,
+                          const EvaluatedIds& ids);
 
 // Whether `view`, a unit the Metadata check accepted, lists `id` among the unitless ids of `compiledUnitType`.
 bool listsUnitless(const CompiledMetadataView& view, UnitType compiledUnitType, n2io::UnitId id);
@@ -196,21 +262,25 @@ const format::CompiledSlotTable* listedSlotTable(const CompiledMetadataView& vie
 // unit id span. A dump asks it of the image the Restore check reads: its compiled units inserted and the stale ones evicted.
 std::uint32_t numCompiledIdsOf(std::size_t numChunks, const Fragment& fragment);
 
-// Of `compiledUnitType` at the fragment's ids below `numIds`: `lists`, the index lists a unit at one (the Metadata check's
-// reading of it); `whole`, each holds a unit or is listed unitless in `view` (null: none is).
+// Whether a compile of a module compiling from `unitTypes` (its ModuleMetadata::unitTypes) reads the fragment at an id
+// below `numIds`: `fragment` lists a unit of one of those types, at any unit version, at an id whose stated set holds a
+// LOD. A chunk stating no LOD holds the objects listed at none, and an id past the stated sets states none: no compile
+// asks for either.
+bool compileReads(const Fragment& fragment, ConstArrayView<UnitType> unitTypes, std::uint32_t numIds);
+
+// Of `compiledUnitType` at the ids of the fragment of `ids` below `ids.numIds()`: `lists`, the index lists a unit at one (the
+// Metadata check's reading of it); `whole`, each id `ids` evaluates holds a unit or is listed unitless in `view` (null: none is).
 struct CompiledIdCoverage {
     bool lists;
     bool whole;
 };
 
-// Read from the index entries of the type and the unitless ids, never by a walk of the ids and with no lookup an entry:
-// a unit at a forged high id costs its entry alone, and a type the index lists at two unit versions, a version twin no
-// dump writes, holds no id. `view`, where given, passed the Metadata check: its unitless ids are ordered and at no id the
-// index lists a unit at, so the two numbers add.
-CompiledIdCoverage compiledIdCoverage(const Fragment& fragment,
-                                      const CompiledMetadataView* view,
-                                      UnitType compiledUnitType,
-                                      std::uint32_t numIds);
+// Read from the index entries of the type and the unitless ids, with no lookup an entry: a unit or a unitless id at an id
+// `ids` does not evaluate counts for nothing, a unit at a forged high id costs its entry alone, and a type the index lists
+// of the fragment at two unit versions, a version twin no dump writes, holds no id; another fragment's entries count for
+// nothing. `view`, where given, passed the Metadata check: its unitless ids are ordered and at no id the index lists a
+// unit at, so the two numbers add.
+CompiledIdCoverage compiledIdCoverage(const CompiledMetadataView* view, UnitType compiledUnitType, const EvaluatedIds& ids);
 
 }  // namespace impl
 

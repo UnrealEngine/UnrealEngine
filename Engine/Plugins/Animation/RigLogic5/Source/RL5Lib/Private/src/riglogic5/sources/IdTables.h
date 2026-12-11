@@ -12,6 +12,7 @@
 #include <dna3/DNA.h>
 #include <dna3/Types.h>
 #include <dna3/Views.h>
+#include <dna3algo/Characterization.h>
 #include <n2io/Buffer.h>
 #include <n2io/Macros.h>
 #include <n2io/TypeDefs.h>
@@ -252,6 +253,109 @@ inline std::uint32_t numDeclaredLODsOf(const DNA& dna, bool any, AssetId asset) 
 // another.
 inline std::uint32_t numLODsOf(const DNA& dna, PersistentId composition) {
     return numDeclaredLODsOf(dna, composition == PersistentId{}, composition.assetId());
+}
+
+// The member asset's own LOD at each LOD of a rig made under `composition` (numLODsOf), the composition's cell.
+inline Vector<std::uint32_t> memberLodsOf(const DNA& dna, PersistentId composition, AssetId asset, MemoryResource* memRes) {
+    const std::uint32_t numLODs = numLODsOf(dna, composition);
+    Vector<std::uint32_t> memberLods{memRes};
+    memberLods.resize(numLODs);
+    for (std::uint32_t lod = 0u; lod < numLODs; ++lod) {
+        memberLods[lod] = dna3algo::memberLodOf(dna, composition, asset, lod);
+    }
+    return memberLods;
+}
+
+// One member asset of the composition, read whether or not a fragment of the asset is attached: `memberLods` its
+// cells (memberLodsOf), a stored cell past a fragment's last LOD being dna3algo's to report; a cell is compared with a
+// unit's LOD and indexes nothing. `numLODs` is the LOD count the asset's fragments declare, the largest among those
+// the rig was shown and zero while none of them declared one: the axis the units of a fragment of the asset declaring
+// none are stored on.
+struct LODPairing {
+    AssetId assetId;
+    std::uint32_t numLODs;
+    Vector<std::uint32_t> memberLods;
+};
+
+// An entry for every member asset `composition`, held in `dna`, names (memberAssetsOf).
+inline Vector<LODPairing> lodPairingsOf(const DNA& dna, PersistentId composition, MemoryResource* memRes) {
+    Vector<AssetId> members{memRes};
+    memberAssetsOf(*dna.find(composition.assetId(), composition.fragmentId()), composition, &members);
+    Vector<LODPairing> pairings{memRes};
+    pairings.reserve(members.size());
+    for (const AssetId asset : members) {
+        pairings.push_back(
+            LODPairing{asset, numDeclaredLODsOf(dna, false, asset), memberLodsOf(dna, composition, asset, memRes)});
+    }
+    return pairings;
+}
+
+// A fragment's standing to the rig's LODs: it is on the rig's axis, the rig's LOD its own held to its last; or it is
+// not paired and no LOD of the rig evaluates it; any other value is the entry of the rig's pairings (lodPairingsOf) its
+// asset has.
+constexpr std::uint32_t kOwnLODs = ~std::uint32_t{0u};
+constexpr std::uint32_t kPairingPending = kOwnLODs - 1u;
+
+// The standing of a fragment of `asset` to a rig made under `composition` with `pairings`: kPairingPending where the
+// rig is not made of the asset's fragments.
+inline std::uint32_t pairingOf(PersistentId composition, const Vector<LODPairing>& pairings, AssetId asset) {
+    if (onRigAxis(composition, asset)) {
+        return kOwnLODs;
+    }
+    const auto member = std::find_if(pairings.begin(), pairings.end(), [asset](const LODPairing& candidate) {
+        return candidate.assetId == asset;
+    });
+    return (member == pairings.end()) ? kPairingPending : static_cast<std::uint32_t>(member - pairings.begin());
+}
+
+// The cells of the member entry `pairing` names of `pairings`, null on the axis and unpaired.
+inline const std::uint32_t* memberLodsAt(const Vector<LODPairing>& pairings, std::uint32_t pairing) {
+    return (pairing >= kPairingPending) ? nullptr : pairings[pairing].memberLods.data();
+}
+
+// A fragment's standing `pairing` to the `numRigLODs` LODs of a rig, its LOD count `numLODs` read where it is paired;
+// `memberLods`, the cells of its member entry (memberLodsAt). The one reading of which own LODs a rig evaluates a
+// fragment at.
+struct FragmentLODMap {
+    std::uint32_t numRigLODs;
+    std::uint32_t numLODs;
+    std::uint32_t pairing;
+    const std::uint32_t* memberLods;
+};
+
+// Whether the fragment's LODs are the rig's, one for one.
+inline bool ownLODs(const FragmentLODMap& map) {
+    return (map.pairing == kOwnLODs) && (map.numLODs == map.numRigLODs);
+}
+
+// The fragment's own LOD the rig's LOD `lod` evaluates it at, UINT32_MAX where it evaluates it at none.
+inline std::uint32_t ownLodOf(const FragmentLODMap& map, std::uint32_t lod) {
+    if (ownLODs(map)) {
+        return lod;
+    }
+    if ((map.pairing == kPairingPending) || (lod >= map.numRigLODs)) {
+        return UINT32_MAX;
+    }
+    const std::uint32_t paired = (map.pairing == kOwnLODs) ? lod : map.memberLods[lod];
+    return std::min(paired, map.numLODs - 1u);
+}
+
+// One past the last LOD of the rig evaluating the fragment at an own LOD the set `own` holds, a LOD of a gap none;
+// zero where none does.
+inline std::uint32_t lodsOf(const FragmentLODMap& map, const dna3::LODSet& own) {
+    if (!holdsALOD(own)) {
+        return 0u;
+    }
+    if (ownLODs(map)) {
+        return spanOf(own).end;
+    }
+    std::uint32_t lods = 0u;
+    for (std::uint32_t lod = 0u; lod < map.numRigLODs; ++lod) {
+        if (own.activeAt(ownLodOf(map, lod))) {
+            lods = lod + 1u;
+        }
+    }
+    return lods;
 }
 
 }  // namespace rl5

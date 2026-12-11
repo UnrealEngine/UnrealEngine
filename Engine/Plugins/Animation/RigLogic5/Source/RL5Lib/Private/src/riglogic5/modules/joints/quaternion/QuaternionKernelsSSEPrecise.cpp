@@ -40,88 +40,53 @@ extern template Kernels kernelsWith<float,
                                     SSEPreciseVectors::TF512,
                                     SSEPreciseVectors::TF256,
                                     SSEPreciseVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::xyz, SSEPreciseVectors::TF256>,
-                                    SSEPreciseVectors::TF512,
-                                    SSEPreciseVectors::TF256,
-                                    SSEPreciseVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_XYZ_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_XYZ_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_XZY_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::xzy, SSEPreciseVectors::TF256>,
                                     SSEPreciseVectors::TF512,
                                     SSEPreciseVectors::TF256,
                                     SSEPreciseVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::xzy, SSEPreciseVectors::TF256>,
-                                    SSEPreciseVectors::TF512,
-                                    SSEPreciseVectors::TF256,
-                                    SSEPreciseVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_XZY_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_XZY_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_YXZ_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::yxz, SSEPreciseVectors::TF256>,
                                     SSEPreciseVectors::TF512,
                                     SSEPreciseVectors::TF256,
                                     SSEPreciseVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::yxz, SSEPreciseVectors::TF256>,
-                                    SSEPreciseVectors::TF512,
-                                    SSEPreciseVectors::TF256,
-                                    SSEPreciseVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_YXZ_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_YXZ_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_YZX_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::yzx, SSEPreciseVectors::TF256>,
                                     SSEPreciseVectors::TF512,
                                     SSEPreciseVectors::TF256,
                                     SSEPreciseVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::yzx, SSEPreciseVectors::TF256>,
-                                    SSEPreciseVectors::TF512,
-                                    SSEPreciseVectors::TF256,
-                                    SSEPreciseVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_YZX_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_YZX_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_ZXY_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::zxy, SSEPreciseVectors::TF256>,
                                     SSEPreciseVectors::TF512,
                                     SSEPreciseVectors::TF256,
                                     SSEPreciseVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::zxy, SSEPreciseVectors::TF256>,
-                                    SSEPreciseVectors::TF512,
-                                    SSEPreciseVectors::TF256,
-                                    SSEPreciseVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_ZXY_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_ZXY_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_ZYX_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::zyx, SSEPreciseVectors::TF256>,
                                     SSEPreciseVectors::TF512,
                                     SSEPreciseVectors::TF256,
                                     SSEPreciseVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::zyx, SSEPreciseVectors::TF256>,
-                                    SSEPreciseVectors::TF512,
-                                    SSEPreciseVectors::TF256,
-                                    SSEPreciseVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_ZYX_ROTATION_ORDER
-    #endif          // defined(_MSC_VER) && !defined(__clang__)
+        #endif  // RL5_BUILD_WITH_ZYX_ROTATION_ORDER
+    #endif      // defined(_MSC_VER) && !defined(__clang__)
 
 Kernels kernelsSSEPrecise(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence) {
-    return ISAKernels<SSEPreciseVectors>::of(type, rotationType, sequence);
+    #ifdef RL5_BUILD_WITH_HALF_FLOATS
+    if (type == FloatingPointType::HalfFloat) {
+        return kernelsSSEHalfPrecise(rotationType, sequence);
+    }
+    #else
+    RL5_UNUSED(type);
+    #endif  // RL5_BUILD_WITH_HALF_FLOATS
+    return ISAKernels<SSEPreciseVectors>::with<float>(rotationType, sequence);
 }
 
 #else

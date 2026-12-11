@@ -11,6 +11,7 @@
 #include "riglogic5/sources/IdTables.h"
 #include "riglogic5/system/simd/Detect.h"
 #include "riglogic5/system/simd/Utils.h"
+#include "riglogic5/utils/Macros.h"
 
 #include <dna3/ExtensionImpl.h>
 #include <dna3/Fragment.h>
@@ -21,7 +22,6 @@
 #include <n2io/Manifest.h>
 
 #include <algorithm>
-#include <cstring>
 #include <limits>
 #include <type_traits>
 
@@ -127,48 +127,78 @@ CompiledUnitResidence residenceOf(const n2io::Index* entry) {
     return (entry->status() == n2io::UnitStatus::Ready) ? CompiledUnitResidence::Ready : CompiledUnitResidence::NotReady;
 }
 
-bool sameFloat(float a, float b) {
-    return std::memcmp(&a, &b, sizeof(float)) == 0;
-}
-
 bool unitlessBefore(const format::CompiledUnitlessId& a, const format::CompiledUnitlessId& b) {
     return (a.compiledUnitType != b.compiledUnitType) ? (a.compiledUnitType < b.compiledUnitType) : (a.id < b.id);
 }
 
-// The unit versions the manifest lists units of `type` at, of any fragment, read at the first and the last entry of the
-// type's one sorted span: `numVersions` 0 where it lists none, 1 where the two agree (`version`), 2 where they differ, a
-// version twin no dump writes (each writes its compiled units at version 0). Two lookups, whatever the type's entries.
-struct ListedVersions {
-    std::uint32_t numVersions;
-    n2io::VersionType version;
-};
-
-ListedVersions listedVersionsOf(const n2io::IndexTable& table, UnitType type) {
-    const n2io::LengthType length = table.indices.length();
-    n2io::Index key{};
-    key.type = type;
-    const n2io::LengthType first = table.lowerBound(key, length);
-    if ((first == length) || (table.indices[first].type != type)) {
-        return ListedVersions{0u, n2io::VersionType{}};
+// Whether `visit` returns true for an index entry of `type` of `fragment`, asked of each in key order up to the first that
+// does: one pass over the type's entries with no lookup an entry, so a type listed at many forged versions, or by many
+// other fragments, costs its entries once. Forced inline, as ownListingOf (measured: out of line, the Restore check of
+// Synthetic took 5.8 percent more instructions).
+template<class TVisit>
+FORCE_INLINE bool anyOwnEntry(const Fragment& fragment, UnitType type, TVisit visit) {
+    const n2io::IndexTable* table = n2io::indexTableOf(dna3::ext::image(&fragment));
+    const n2io::LengthType length = table->indices.length();
+    const n2io::AssetId assetId = fragment.assetId();
+    const n2io::FragmentId fragmentId = fragment.fragmentId();
+    n2io::Index first{};
+    first.type = type;
+    for (n2io::LengthType i = table->lowerBound(first, length); (i < length) && (table->indices[i].type == type); ++i) {
+        const n2io::Index& entry = table->indices[i];
+        if ((entry.assetId == assetId) && (entry.fragmentId == fragmentId) && visit(entry)) {
+            return true;
+        }
     }
-    key.version = std::numeric_limits<n2io::VersionType>::max();
-    key.assetId = std::numeric_limits<n2io::AssetId>::max();
-    key.fragmentId = std::numeric_limits<n2io::FragmentId>::max();
-    key.id = std::numeric_limits<n2io::UnitId>::max();
-    const n2io::LengthType past = table.upperBound(key, first, length);
-    const n2io::VersionType version = table.indices[first].version;
-    return ListedVersions{(table.indices[past - 1u].version == version) ? 1u : 2u, version};
+    return false;
 }
 
+// The units the manifest lists of `type` of `fragment`, whatever another fragment lists of it: `numVersions` 0 where it
+// lists none, 1 where all stand at one unit version (`version`), 2 where they do not, a version twin no dump writes (each
+// writes its compiled units at version 0); `numBelow`, those at an id below `ids.numIds()`, at any version; `numEvaluated`,
+// those at an id `ids` evaluates, at any version.
+struct OwnListing {
+    std::uint32_t numVersions;
+    n2io::VersionType version;
+    std::uint32_t numBelow;
+    std::uint32_t numEvaluated;
+};
+
+// `ids` answers numIds() and evaluates(id), as EvaluatedIds does.
+template<class TIds>
+FORCE_INLINE OwnListing ownListingOf(const Fragment& fragment, UnitType type, const TIds& ids) {
+    OwnListing listed{0u, n2io::VersionType{}, 0u, 0u};
+    anyOwnEntry(fragment, type, [&listed, &ids](const n2io::Index& entry) {
+        if (listed.numVersions == 0u) {
+            listed = OwnListing{1u, entry.version, 0u, 0u};
+        }
+        listed.numVersions = (entry.version == listed.version) ? listed.numVersions : 2u;
+        listed.numBelow += (entry.id < ids.numIds()) ? 1u : 0u;
+        listed.numEvaluated += ids.evaluates(entry.id) ? 1u : 0u;
+        return false;
+    });
+    return listed;
+}
+
+// No id: ownListingOf then reads the unit versions alone.
+struct NoIds {
+    std::uint32_t numIds() const {
+        return 0u;
+    }
+
+    bool evaluates(n2io::UnitId) const {
+        return false;
+    }
+};
+
 // A unitless id naming no listed module, past `fragment`'s unit id span, not behind the one before it in key order, or
-// at which the manifest lists a unit of its type (Ready or not), is Damaged, and so is one of a type the manifest lists
-// at two unit versions: each id is looked up by its exact key.
+// at which the manifest lists a unit of its type of the fragment (Ready or not), is Damaged, and so is one of a type the
+// manifest lists of the fragment at two unit versions: each id is looked up by its exact key.
 Result checkUnitlessIds(const Fragment& fragment, const CompiledMetadataView& view) {
     const ConstArrayView<format::CompiledModule> listed = view.modules;
     const n2io::IndexTable* table = n2io::indexTableOf(dna3::ext::image(&fragment));
     const ConstArrayView<format::CompiledUnitlessId> unitless = view.unitlessIds;
     const n2io::UnitId span = (unitless.size() == 0u) ? 0u : fragment.unitIdSpan();
-    ListedVersions versions{0u, n2io::VersionType{}};
+    OwnListing versions{0u, n2io::VersionType{}, 0u, 0u};
     for (std::size_t i = 0u; i < unitless.size(); ++i) {
         const format::CompiledUnitlessId& at = unitless[i];
         const bool named = std::any_of(listed.begin(), listed.end(), [&at](const format::CompiledModule& listedModule) {
@@ -178,7 +208,7 @@ Result checkUnitlessIds(const Fragment& fragment, const CompiledMetadataView& vi
             return compiledUnitRefused(CompilationStatus::Damaged);
         }
         if ((i == 0u) || (unitless[i - 1u].compiledUnitType != at.compiledUnitType)) {
-            versions = listedVersionsOf(*table, at.compiledUnitType);
+            versions = ownListingOf(fragment, at.compiledUnitType, NoIds{});
         }
         const bool held = (versions.numVersions == 1u) && (table->get(n2io::UnitKey{at.compiledUnitType, versions.version, at.id},
                                                                       fragment.assetId(),
@@ -205,23 +235,11 @@ Result checkSlotTables(const Fragment& fragment, const CompiledMetadataView& vie
     return Status::Ok;
 }
 
-// Whether the manifest lists a unit of `compiledUnitType` of `fragment` at an id below `numIds`: one pass over the type's
-// index entries to the first such, with no lookup an entry, so a type listed at many forged versions costs its entries
-// once. A unit a version twin of another counts, though the restore's lookup by id reads it as none: no dump writes
-// twins, and a type whose every unit is one is then held as one listing a unit.
+// Whether the manifest lists a unit of `compiledUnitType` of `fragment` at an id below `numIds`. A unit a version twin of
+// another counts, though the restore's lookup by id reads it as none: no dump writes twins, and a type whose every unit
+// is one is then held as one listing a unit.
 bool listsCompiledUnit(const Fragment& fragment, UnitType compiledUnitType, std::uint32_t numIds) {
-    const n2io::IndexTable* table = n2io::indexTableOf(dna3::ext::image(&fragment));
-    const n2io::LengthType length = table->indices.length();
-    n2io::Index first{};
-    first.type = compiledUnitType;
-    for (n2io::LengthType i = table->lowerBound(first, length); (i < length) && (table->indices[i].type == compiledUnitType);
-         ++i) {
-        const n2io::Index& entry = table->indices[i];
-        if ((entry.assetId == fragment.assetId()) && (entry.fragmentId == fragment.fragmentId()) && (entry.id < numIds)) {
-            return true;
-        }
-    }
-    return false;
+    return anyOwnEntry(fragment, compiledUnitType, [numIds](const n2io::Index& entry) { return entry.id < numIds; });
 }
 
 // More modules than the schema declares compiled unit types, or one listed twice, is Damaged ahead of any other finding,
@@ -260,11 +278,7 @@ Result checkModules(const Fragment& fragment,
 
 // The storage type is no finding here: a module's `validate` refuses it where its units hold typed values.
 Result checkConfiguration(const format::CompiledMetadataUnit& unit, const Configuration& config) {
-    const bool same = (unit.rotationType == config.rotationType) &&
-                      sameFloat(unit.translationPruningThreshold, config.translationPruningThreshold) &&
-                      sameFloat(unit.rotationPruningThreshold, config.rotationPruningThreshold) &&
-                      sameFloat(unit.scalePruningThreshold, config.scalePruningThreshold) &&
-                      (unit.guiMapping == config.guiMapping);
+    const bool same = (unit.rotationType == config.rotationType) && (unit.guiMapping == config.guiMapping);
     return same ? Result{Status::Ok} : compiledUnitRefused(CompilationStatus::Configuration);
 }
 
@@ -440,7 +454,13 @@ CompilationStatus compiledModuleStatus(const ModuleMetadata& stated,
     if (listed.compiledFormat != stated.compiledFormat) {
         return CompilationStatus::Damaged;
     }
-    if (compiledTypedValues(stated.compiledUnitType) && (listed.floatingPointType != floatingPointType)) {
+    const bool typed = compiledTypedValues(stated.compiledUnitType);
+    if (typed && reading.widens && (listed.floatingPointType == FloatingPointType::HalfFloat) &&
+        (floatingPointType == FloatingPointType::Float)) {
+        const CompilationStatus laid = blockLayoutStatus(listed.blockLayout, reading.layouts);
+        return (laid == CompilationStatus::BlockLayout) ? laid : CompilationStatus::Adapted;
+    }
+    if (typed && (listed.floatingPointType != floatingPointType)) {
         const bool built = (listed.floatingPointType != FloatingPointType::HalfFloat) ||
                            anyOf(compiledMetadataFlags(), format::CompiledMetadataFlags::HalfFloats);
         return built ? CompilationStatus::Configuration : CompilationStatus::Build;
@@ -474,32 +494,81 @@ ListedForm listedModule(const Fragment& fragment,
     const CompilationStatus listed =
         checked.result ? listedModuleStatus(checked.view, computeModule, config) : CompilationStatus::Damaged;
     if (listed != CompilationStatus::Damaged) {
-        const bool restores = (listed == CompilationStatus::Ok) || (listed == CompilationStatus::WalkedBlockLayout);
-        return ListedForm{restores ? UnitRepresentation::Compiled : UnitRepresentation::Source, listed};
+        return ListedForm{listingRestores(listed) ? UnitRepresentation::Compiled : UnitRepresentation::Source, listed};
     }
     const std::uint32_t numIds = numCompiledIdsOf(lodSetsOf(fragment).numChunks(), fragment);
     if (!listsCompiledUnit(fragment, compiledUnitType, numIds)) {
-        return nothing;
+        const bool compiles = compileReads(fragment, computeModule.metadata().unitTypes, numIds);
+        return compiles ? ListedForm{UnitRepresentation::Source, CompilationStatus::Source} : nothing;
     }
     return ListedForm{UnitRepresentation::Source, checked.result ? listed : static_cast<CompilationStatus>(checked.result.data)};
 }
 
-Result checkRestoredWhole(const Fragment& fragment,
-                          const CheckedCompiledMetadata& checked,
+namespace {
+
+// Whether the members of `composition` and their LOD maps are known: none is named, or the fragment naming it holds it.
+bool membersKnown(const DNA& dna, PersistentId composition) {
+    const CompositionState state = compositionStateOf(dna, composition);
+    return (state == CompositionState::None) || (state == CompositionState::Held);
+}
+
+}  // namespace
+
+RigLODMaps::RigLODMaps(const DNA& dna, PersistentId composition_, MemoryResource* memRes) :
+    composition{composition_},
+    numLODs{numLODsOf(dna, composition_)},
+    held{membersKnown(dna, composition_)},
+    pairings{memRes} {
+    if (held && (composition != PersistentId{})) {
+        pairings = lodPairingsOf(dna, composition, memRes);
+    }
+}
+
+FragmentLODMap RigLODMaps::of(AssetId asset, std::uint32_t numDeclaredLODs) const {
+    // No map is known: a fragment off the axis is read at every LOD it declares, the most a map can pair it with.
+    if (!held && !onRigAxis(composition, asset)) {
+        return FragmentLODMap{numDeclaredLODs, numDeclaredLODs, kOwnLODs, nullptr};
+    }
+    const std::uint32_t pairing = pairingOf(composition, pairings, asset);
+    return FragmentLODMap{numLODs, numDeclaredLODs, pairing, memberLodsAt(pairings, pairing)};
+}
+
+// lodSetsOf states no chunk where the descriptor is not readable, so the LOD count is read where one is stated; a
+// fragment stating none has no id the map is asked of.
+EvaluatedIds::EvaluatedIds(const Fragment& fragment, const RigLODMaps& maps) :
+    evaluatedFragment{&fragment},
+    lodSets{lodSetsOf(fragment)},
+    lods{maps.of(fragment.assetId(), (lodSets.numChunks() == 0u) ? 0u : numDeclaredLODsOf(fragment.descriptor()))},
+    numCompiledIds{numCompiledIdsOf(lodSets.numChunks(), fragment)},
+    numEvaluatedIds{0u},
+    firstUnevaluated{UINT32_MAX},
+    lastUnevaluated{0u} {
+    for (n2io::UnitId id = 0u; id < numCompiledIds; ++id) {
+        if (lodsOf(lods, setAt(lodSets, id)) != 0u) {
+            ++numEvaluatedIds;
+            continue;
+        }
+        firstUnevaluated = std::min(firstUnevaluated, id);
+        lastUnevaluated = id;
+    }
+}
+
+Result checkRestoredWhole(const CheckedCompiledMetadata& checked,
                           ConstArrayView<ModuleInstance> modules,
-                          const Configuration& stated) {
-    const std::uint32_t numIds = numCompiledIdsOf(lodSetsOf(fragment).numChunks(), fragment);
+                          const Configuration& stated,
+                          const EvaluatedIds& ids) {
+    const Fragment& fragment = ids.fragment();
     for (const ModuleInstance& instance : modules) {
         const UnitType compiledUnitType = instance.computeModule->metadata().compiledUnitType;
         if ((compiledUnitType == UnitType{}) || (compiledModuleOf(modules, compiledUnitType) != &instance)) {
             continue;
         }
         const ListedForm form = listedModule(fragment, true, checked, *instance.computeModule, stated);
-        if ((form.status != CompilationStatus::Ok) && (form.status != CompilationStatus::WalkedBlockLayout)) {
+        if (!listingRestores(form.status)) {
             return compiledUnitRefused(form.status);
         }
         const bool whole = (form.representation != UnitRepresentation::Compiled) ||
-                           compiledIdCoverage(fragment, &checked.view, compiledUnitType, numIds).whole;
+                           compiledIdCoverage(&checked.view, compiledUnitType, ids).whole;
         if (!whole) {
             return compiledUnitRefused(CompilationStatus::Source);
         }
@@ -527,31 +596,26 @@ std::uint32_t numCompiledIdsOf(std::size_t numChunks, const Fragment& fragment) 
     return static_cast<std::uint32_t>(std::min<std::size_t>(numChunks, fragment.unitIdSpan()));
 }
 
-CompiledIdCoverage compiledIdCoverage(const Fragment& fragment,
-                                      const CompiledMetadataView* view,
-                                      UnitType compiledUnitType,
-                                      std::uint32_t numIds) {
-    const n2io::IndexTable* table = n2io::indexTableOf(dna3::ext::image(&fragment));
-    const n2io::LengthType length = table->indices.length();
-    n2io::Index first{};
-    first.type = compiledUnitType;
-    const bool oneVersion = (listedVersionsOf(*table, compiledUnitType).numVersions == 1u);
-    std::uint32_t numHeld = 0u;
-    for (n2io::LengthType i = table->lowerBound(first, length);
-         oneVersion && (i < length) && (table->indices[i].type == compiledUnitType);
-         ++i) {
-        const n2io::Index& entry = table->indices[i];
-        const bool own =
-            (entry.assetId == fragment.assetId()) && (entry.fragmentId == fragment.fragmentId()) && (entry.id < numIds);
-        numHeld += own ? 1u : 0u;
-    }
+bool compileReads(const Fragment& fragment, ConstArrayView<UnitType> unitTypes, std::uint32_t numIds) {
+    const dna3::LODSets sets = lodSetsOf(fragment);
+    const auto read = [&sets, numIds](const n2io::Index& entry) {
+        return (entry.id < numIds) && holdsALOD(setAt(sets, entry.id));
+    };
+    return std::any_of(unitTypes.begin(), unitTypes.end(), [&fragment, &read](UnitType type) {
+        return anyOwnEntry(fragment, type, read);
+    });
+}
+
+CompiledIdCoverage compiledIdCoverage(const CompiledMetadataView* view, UnitType compiledUnitType, const EvaluatedIds& ids) {
+    const OwnListing listed = ownListingOf(ids.fragment(), compiledUnitType, ids);
+    const std::uint32_t numHeld = (listed.numVersions == 1u) ? listed.numEvaluated : 0u;
     std::uint32_t numUnitless = 0u;
     if (view != nullptr) {
         for (const format::CompiledUnitlessId& unitless : view->unitlessIds) {
-            numUnitless += ((unitless.compiledUnitType == compiledUnitType) && (unitless.id < numIds)) ? 1u : 0u;
+            numUnitless += ((unitless.compiledUnitType == compiledUnitType) && ids.evaluates(unitless.id)) ? 1u : 0u;
         }
     }
-    return CompiledIdCoverage{listsCompiledUnit(fragment, compiledUnitType, numIds), (numHeld + numUnitless) == numIds};
+    return CompiledIdCoverage{listed.numBelow != 0u, (numHeld + numUnitless) == ids.numEvaluated()};
 }
 
 }  // namespace impl

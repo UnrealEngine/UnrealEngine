@@ -21,11 +21,8 @@ namespace linear {
 // A full block's 8x4 walk with no third vector.
 template<typename TFVec, typename T>
 struct NoHalfBlock {
-    FORCE_INLINE void accumulate4(const T* /*unused*/,
-                                  const TFVec& /*unused*/,
-                                  const TFVec& /*unused*/,
-                                  const TFVec& /*unused*/,
-                                  const TFVec& /*unused*/) {
+    template<std::uint32_t Residue>
+    FORCE_INLINE void accumulateChunk(const T* /*unused*/, const TFVec& /*unused*/) {
     }
 
     FORCE_INLINE void accumulate1(const T* /*unused*/, const TFVec& /*unused*/) {
@@ -79,7 +76,7 @@ struct InterleavedHalfColumns {
 
 // The half block of the interleaved block as the 8x4 walks' third vector, summed in the full block's order: a column
 // lands in the accumulator of its residue of four up to the 4-aligned end and in the first past it, the reduction is
-// the block's. The dense walk hands it a chunk's half rows (accumulate4) and a column's past the 4-aligned end
+// the block's. The dense walk hands it each column of a chunk (accumulateChunk) and each past the 4-aligned end
 // (accumulate1), the listed walk a column (accumulateListed). A pass down a block taller than two of the walk's vectors
 // reads the half rows from `HalfRow` on and stores them behind the block's full rows: `store` is handed the end of the
 // pass's full rows.
@@ -99,13 +96,15 @@ struct HalfBlockBehind {
         sum4{} {
     }
 
-    FORCE_INLINE void
-    accumulate4(const T* at, const TFVec& inputVec1, const TFVec& inputVec2, const TFVec& inputVec3, const TFVec& inputVec4) {
-        const std::size_t stride = block.halfStride;
-        sum1 += (loadWeights<TFVec>(at + HalfRow, stride) * inputVec1);
-        sum2 += (loadWeights<TFVec>(at + HalfRow + stride, stride) * inputVec2);
-        sum3 += (loadWeights<TFVec>(at + HalfRow + stride * 2ul, stride) * inputVec3);
-        sum4 += (loadWeights<TFVec>(at + HalfRow + stride * 3ul, stride) * inputVec4);
+    template<std::uint32_t Residue>
+    FORCE_INLINE TFVec& sumOf() {
+        return (Residue == 0u) ? sum1 : ((Residue == 1u) ? sum2 : ((Residue == 2u) ? sum3 : sum4));
+    }
+
+    // The column of residue `Residue` of the chunk whose half rows start at `at`.
+    template<std::uint32_t Residue>
+    FORCE_INLINE void accumulateChunk(const T* at, const TFVec& inputVec) {
+        sumOf<Residue>() += (loadWeights<TFVec>(at + HalfRow + block.halfStride * Residue, block.halfStride) * inputVec);
     }
 
     FORCE_INLINE void accumulate1(const T* at, const TFVec& inputVec) {
@@ -114,8 +113,7 @@ struct HalfBlockBehind {
 
     template<std::uint32_t Residue>
     FORCE_INLINE void accumulateListed(std::uint32_t column, const TFVec& inputVec) {
-        TFVec& sum = (Residue == 0u) ? sum1 : ((Residue == 1u) ? sum2 : ((Residue == 2u) ? sum3 : sum4));
-        accumulate(sum, loadWeights<TFVec>(block.half(column) + HalfRow, block.halfStride), inputVec);
+        accumulate(sumOf<Residue>(), loadWeights<TFVec>(block.half(column) + HalfRow, block.halfStride), inputVec);
     }
 
     FORCE_INLINE void store(float* outbuf) {
@@ -126,9 +124,12 @@ struct HalfBlockBehind {
     }
 };
 
-// The interleaved block's full rows in processBlocks8x4's order, a chunk an iteration, and `half` handed each chunk's
-// half rows and each column's past the 4-aligned end (HalfBlockBehind, or NoHalfBlock): one ascending stream, each
-// column's control broadcast once for both blocks. A pass reads two vectors of the full rows from `Row` on.
+// The interleaved block's full rows in processBlocks8x4's order, a chunk an iteration, and `half` handed each column
+// (HalfBlockBehind, or NoHalfBlock): one ascending stream, each column's control broadcast once for both blocks. A pass
+// reads two vectors of the full rows from `Row` on. A column's half product goes ahead of its two full ones: its last
+// product is then a full one, whose load, aligned for float weights in 4-lane vectors, a two-operand encoding folds into the
+// multiply over the broadcast, and one broadcast is live at a time (four live at once spill one of the twelve accumulators under
+// gcc 11's SSE without VEX).
 template<typename TFVec, typename T, typename THeight, std::size_t Row, typename THalf>
 static FORCE_INLINE void processInterleavedBlocks8x4(const std::uint16_t* inputIndicesStart,
                                                      const std::uint16_t* inputIndicesEndAlignedTo4,
@@ -152,26 +153,30 @@ static FORCE_INLINE void processInterleavedBlocks8x4(const std::uint16_t* inputI
     const T* values = block.values;
     const std::uint16_t* inputIndices = inputIndicesStart;
     for (; inputIndices < inputIndicesEndAlignedTo4; inputIndices += 4ul, values += chunk) {
+        const T* const halfChunk = values + fullBlockHeight * 4ul;
         const TFVec inputVec1{inputs[inputIndices[0]]};
-        const TFVec inputVec2{inputs[inputIndices[1]]};
-        const TFVec inputVec3{inputs[inputIndices[2]]};
-        const TFVec inputVec4{inputs[inputIndices[3]]};
+        half.template accumulateChunk<0u>(halfChunk, inputVec1);
         sum1 += (loadWeights<TFVec>(values + Row, load) * inputVec1);
         sum2 += (loadWeights<TFVec>(values + Row + TFVec::size(), load) * inputVec1);
+        const TFVec inputVec2{inputs[inputIndices[1]]};
+        half.template accumulateChunk<1u>(halfChunk, inputVec2);
         sum3 += (loadWeights<TFVec>(values + Row + fullBlockHeight, load) * inputVec2);
         sum4 += (loadWeights<TFVec>(values + Row + fullBlockHeight + TFVec::size(), load) * inputVec2);
+        const TFVec inputVec3{inputs[inputIndices[2]]};
+        half.template accumulateChunk<2u>(halfChunk, inputVec3);
         sum5 += (loadWeights<TFVec>(values + Row + fullBlockHeight * 2ul, load) * inputVec3);
         sum6 += (loadWeights<TFVec>(values + Row + fullBlockHeight * 2ul + TFVec::size(), load) * inputVec3);
+        const TFVec inputVec4{inputs[inputIndices[3]]};
+        half.template accumulateChunk<3u>(halfChunk, inputVec4);
         sum7 += (loadWeights<TFVec>(values + Row + fullBlockHeight * 3ul, load) * inputVec4);
         sum8 += (loadWeights<TFVec>(values + Row + fullBlockHeight * 3ul + TFVec::size(), load) * inputVec4);
-        half.accumulate4(values + fullBlockHeight * 4ul, inputVec1, inputVec2, inputVec3, inputVec4);
     }
     const T* halfAt = block.halfRowsOf(values, static_cast<std::size_t>(inputIndicesEnd - inputIndices));
     for (; inputIndices < inputIndicesEnd; ++inputIndices, values += fullBlockHeight, halfAt += block.halfStride) {
         const TFVec inputVec{inputs[*inputIndices]};
+        half.accumulate1(halfAt, inputVec);
         accumulate(sum1, loadWeights<TFVec>(values + Row, load), inputVec);
         accumulate(sum2, loadWeights<TFVec>(values + Row + TFVec::size(), load), inputVec);
-        half.accumulate1(halfAt, inputVec);
     }
     sum1 += sum3;
     sum2 += sum4;

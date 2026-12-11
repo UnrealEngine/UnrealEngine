@@ -38,6 +38,9 @@
 #include <n2io/Manifest.h>
 
 #if WITH_EDITOR
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
+#include "Cooker/CookEvents.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
@@ -45,8 +48,11 @@
 #include "DerivedDataValue.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
+#include "Serialization/CompactBinary.h"
+#include "Serialization/CompactBinaryWriter.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DNA3Asset)
@@ -837,22 +843,80 @@ TArray<FString> UDNA3Asset::CookKeyInputs(const ITargetPlatform* Target) const
 	};
 }
 
+namespace UE::DNA3Module::Private
+{
+	// What a cook for Target keeps of an asset whose CookedContent is Stated: Everything for no target and for one that
+	// ReadsWhatAnEditorReads, whatever Stated names; else Stated's value for Target's platform, Runtime where it names no
+	// level. The one place that asks.
+	static EDNA3CookedContent CookedContentOf(const ITargetPlatform* Target, const FPerPlatformDNA3CookedContent& Stated)
+	{
+		if (Target == nullptr || ReadsWhatAnEditorReads(Target->RequiresCookedData(), Target->AllowsEditorObjects()))
+		{
+			return EDNA3CookedContent::Everything;
+		}
+		// By value, not by order: the levels are stored values, appended in no order of what they keep.
+		switch (Stated.GetValueForPlatform(*Target->IniPlatformName()))
+		{
+		case static_cast<int32>(EDNA3CookedContent::Everything):
+			return EDNA3CookedContent::Everything;
+		case static_cast<int32>(EDNA3CookedContent::Compiled):
+			return EDNA3CookedContent::Compiled;
+		default:
+			return EDNA3CookedContent::Runtime;
+		}
+	}
+
+	// The cook dependency function: the level CookedContentOf answers for the target whose ITargetPlatform::PlatformName
+	// is Args' first string, of the CookedContent Args' rest holds as stored: its default, then a platform name and its
+	// value for each platform it names. An incremental cook runs it again over the recorded Args, so a change of the
+	// answer with the package unchanged (the rule, a platform's group) cooks it again; Args it cannot read and a target the
+	// editor does not hold are errors, which cook it again. Game thread or a parallel game thread.
+	static void HashCookedContent(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+	{
+		const FString PlatformName(Args.AsString());
+		bool bRead = !Args.HasError();
+		++Args;
+		FPerPlatformDNA3CookedContent Stated;
+		Stated.Default = Args.AsInt32();
+		bRead = bRead && !Args.HasError();
+		for (++Args; bRead && Args; ++Args)
+		{
+			const FName Platform(Args.AsString());
+			bRead = !Args.HasError();
+			++Args;
+			Stated.PerPlatform.Add(Platform, Args.AsInt32());
+			bRead = bRead && !Args.HasError();
+		}
+		const ITargetPlatform* Target = bRead ? GetTargetPlatformManagerRef().FindTargetPlatform(PlatformName) : nullptr;
+		if (Target == nullptr)
+		{
+			Context.LogError(bRead ? FString::Printf(TEXT("%s is no target platform the editor holds"), *PlatformName) : FString(TEXT("the recorded arguments do not read")));
+			return;
+		}
+		const uint8 Kept = static_cast<uint8>(CookedContentOf(Target, Stated));
+		Context.Update(&Kept, sizeof(Kept));
+	}
+
+	UE_COOK_DEPENDENCY_FUNCTION(HashDNA3CookedContent, HashCookedContent);
+
+	// What a cook of Asset for Target, never null, records of its level.
+	static UE::Cook::FCookDependency CookedContentDependency(const UDNA3Asset& Asset, const ITargetPlatform* Target)
+	{
+		FCbWriter Arguments;
+		Arguments.AddString(Target->PlatformName());
+		Arguments.AddInteger(Asset.CookedContent.Default);
+		for (const TPair<FName, int32>& Each : Asset.CookedContent.PerPlatform)
+		{
+			Arguments.AddString(Each.Key.ToString());
+			Arguments.AddInteger(Each.Value);
+		}
+		return UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(HashDNA3CookedContent), Arguments.Save());
+	}
+}
+
 EDNA3CookedContent UDNA3Asset::CookedContentOf(const ITargetPlatform* Target) const
 {
-	if (Target == nullptr || UE::DNA3Module::ReadsWhatAnEditorReads(Target->RequiresCookedData(), Target->AllowsEditorObjects()))
-	{
-		return EDNA3CookedContent::Everything;
-	}
-	// By value, not by order: the levels are stored values, appended in no order of what they keep.
-	switch (CookedContent.GetValueForPlatform(*Target->IniPlatformName()))
-	{
-	case static_cast<int32>(EDNA3CookedContent::Everything):
-		return EDNA3CookedContent::Everything;
-	case static_cast<int32>(EDNA3CookedContent::Compiled):
-		return EDNA3CookedContent::Compiled;
-	default:
-		return EDNA3CookedContent::Runtime;
-	}
+	return UE::DNA3Module::Private::CookedContentOf(Target, CookedContent);
 }
 
 FString UDNA3Asset::CookKeyOf(const TArray<FString>& Inputs)
@@ -997,6 +1061,17 @@ void UDNA3Asset::PostSaveRoot(FObjectPostSaveRootContext SaveContext)
 void UDNA3Asset::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
 	Super::OnCookEvent(CookEvent, CookContext);
+	// The extension is read on the game thread alone, and the cooker routes NeedsCook to the class default object on
+	// task threads: the event is filtered ahead of the read.
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies)
+	{
+		return;
+	}
+	// The level decides what the save writes, not what a load of the package reads.
+	if (CookContext.IsCooking() && CookContext.GetTargetPlatform() != nullptr)
+	{
+		CookContext.AddSaveBuildDependency(UE::DNA3Module::Private::CookedContentDependency(*this, CookContext.GetTargetPlatform()));
+	}
 	if (const IDNA3ImageExtension* ImageExtension = FDNA3Module::Get().GetImageExtension())
 	{
 		ImageExtension->OnCookEvent(CookEvent, CookContext);
@@ -1202,6 +1277,12 @@ TArray<FString> FDNA3AssetTestSeam::GetCookKeyInputs(const UDNA3Asset& Asset, co
 FString FDNA3AssetTestSeam::GetCookKey(const TArray<FString>& Inputs)
 {
 	return UDNA3Asset::CookKeyOf(Inputs);
+}
+
+void FDNA3AssetTestSeam::HashCookedContentDependency(const UDNA3Asset& Asset, const ITargetPlatform* Target, UE::Cook::FCookDependencyContext& Context)
+{
+	const UE::Cook::FCookDependency Dependency = UE::DNA3Module::Private::CookedContentDependency(Asset, Target);
+	UE::DNA3Module::Private::HashCookedContent(Dependency.GetFunctionArgs(), Context);
 }
 
 TOptional<TArray<uint8>> FDNA3AssetTestSeam::ReadWhole(const TSharedRef<const FDNA3ImageBulkData>& BulkData)

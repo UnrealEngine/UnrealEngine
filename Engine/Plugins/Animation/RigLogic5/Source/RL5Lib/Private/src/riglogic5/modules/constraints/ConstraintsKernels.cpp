@@ -9,6 +9,8 @@
 
 namespace rl5 {
 
+namespace constraints {
+
 namespace {
 
 using Entry = const ConstraintsKernels& (*)();
@@ -26,8 +28,10 @@ constexpr InstructionSets<Entry> kFastKernels{&constraints::kernelsScalarFast,
 
 }  // namespace
 
+}  // namespace constraints
+
 const ConstraintsKernels& constraintsKernels(const ActiveFeatures& features) {
-    return armOf(features, kPreciseKernels, kFastKernels)[features.instructionSet]();
+    return armOf(features, constraints::kPreciseKernels, constraints::kFastKernels)[features.instructionSet]();
 }
 
 }  // namespace rl5

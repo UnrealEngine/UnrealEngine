@@ -23,7 +23,7 @@ namespace UE::RL5Module::Private
 		case rl5::CompilationStatus::Build:
 			return TEXT("this build lacks a build option or a compiled format they need");
 		case rl5::CompilationStatus::Configuration:
-			return TEXT("they were compiled under another floating point type, rotation type, pruning thresholds or GUI mapping");
+			return TEXT("they were compiled under another floating point type, rotation type or GUI mapping");
 		case rl5::CompilationStatus::BlockLayout:
 			return TEXT("a module's block layout is not the one the run-time instruction set walks");
 		case rl5::CompilationStatus::Source:

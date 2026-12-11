@@ -164,13 +164,18 @@ struct ISAKernels {
     static Kernels of(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence) {
 #ifdef RL5_BUILD_WITH_HALF_FLOATS
         if (type == FloatingPointType::HalfFloat) {
-            return kernelsOf<std::uint16_t, typename ISA::TF512, typename ISA::TF256, typename ISA::TF128>(rotationType,
-                                                                                                           sequence);
+            return with<std::uint16_t>(rotationType, sequence);
         }
 #else
         RL5_UNUSED(type);
 #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        return kernelsOf<float, typename ISA::TF512, typename ISA::TF256, typename ISA::TF128>(rotationType, sequence);
+        return with<float>(rotationType, sequence);
+    }
+
+    // The entry of one storage, values of type T.
+    template<typename T>
+    static Kernels with(RotationType rotationType, tdm::rot_seq sequence) {
+        return kernelsOf<T, typename ISA::TF512, typename ISA::TF256, typename ISA::TF128>(rotationType, sequence);
     }
 };
 
@@ -193,6 +198,10 @@ Kernels kernelsSSEFast(FloatingPointType type, RotationType rotationType, tdm::r
 Kernels kernelsAVXFast(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence);
 Kernels kernelsAVX512Fast(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence);
 Kernels kernelsNEONFast(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence);
+// The SSE set's half-float kernels, in a TU of their own, which kernelsSSE<Model> hands a HalfFloat request to; the
+// Fast one exists where the build has the floating point regions.
+Kernels kernelsSSEHalfPrecise(RotationType rotationType, tdm::rot_seq sequence);
+Kernels kernelsSSEHalfFast(RotationType rotationType, tdm::rot_seq sequence);
 
 }  // namespace quaternion
 

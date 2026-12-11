@@ -42,88 +42,53 @@ extern template Kernels kernelsWith<float,
                                     SSEFastVectors::TF512,
                                     SSEFastVectors::TF256,
                                     SSEFastVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::xyz, SSEFastVectors::TF256>,
-                                    SSEFastVectors::TF512,
-                                    SSEFastVectors::TF256,
-                                    SSEFastVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_XYZ_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_XYZ_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_XZY_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::xzy, SSEFastVectors::TF256>,
                                     SSEFastVectors::TF512,
                                     SSEFastVectors::TF256,
                                     SSEFastVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::xzy, SSEFastVectors::TF256>,
-                                    SSEFastVectors::TF512,
-                                    SSEFastVectors::TF256,
-                                    SSEFastVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_XZY_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_XZY_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_YXZ_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::yxz, SSEFastVectors::TF256>,
                                     SSEFastVectors::TF512,
                                     SSEFastVectors::TF256,
                                     SSEFastVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::yxz, SSEFastVectors::TF256>,
-                                    SSEFastVectors::TF512,
-                                    SSEFastVectors::TF256,
-                                    SSEFastVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_YXZ_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_YXZ_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_YZX_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::yzx, SSEFastVectors::TF256>,
                                     SSEFastVectors::TF512,
                                     SSEFastVectors::TF256,
                                     SSEFastVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::yzx, SSEFastVectors::TF256>,
-                                    SSEFastVectors::TF512,
-                                    SSEFastVectors::TF256,
-                                    SSEFastVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_YZX_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_YZX_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_ZXY_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::zxy, SSEFastVectors::TF256>,
                                     SSEFastVectors::TF512,
                                     SSEFastVectors::TF256,
                                     SSEFastVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::zxy, SSEFastVectors::TF256>,
-                                    SSEFastVectors::TF512,
-                                    SSEFastVectors::TF256,
-                                    SSEFastVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_ZXY_ROTATION_ORDER
+        #endif  // RL5_BUILD_WITH_ZXY_ROTATION_ORDER
         #ifdef RL5_BUILD_WITH_ZYX_ROTATION_ORDER
 extern template Kernels kernelsWith<float,
                                     QuaternionToEuler<tdm::rot_seq::zyx, SSEFastVectors::TF256>,
                                     SSEFastVectors::TF512,
                                     SSEFastVectors::TF256,
                                     SSEFastVectors::TF128>();
-            #ifdef RL5_BUILD_WITH_HALF_FLOATS
-extern template Kernels kernelsWith<std::uint16_t,
-                                    QuaternionToEuler<tdm::rot_seq::zyx, SSEFastVectors::TF256>,
-                                    SSEFastVectors::TF512,
-                                    SSEFastVectors::TF256,
-                                    SSEFastVectors::TF128>();
-            #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        #endif      // RL5_BUILD_WITH_ZYX_ROTATION_ORDER
-    #endif          // defined(_MSC_VER) && !defined(__clang__)
+        #endif  // RL5_BUILD_WITH_ZYX_ROTATION_ORDER
+    #endif      // defined(_MSC_VER) && !defined(__clang__)
 
 Kernels kernelsSSEFast(FloatingPointType type, RotationType rotationType, tdm::rot_seq sequence) {
-    return ISAKernels<SSEFastVectors>::of(type, rotationType, sequence);
+    #ifdef RL5_BUILD_WITH_HALF_FLOATS
+    if (type == FloatingPointType::HalfFloat) {
+        return kernelsSSEHalfFast(rotationType, sequence);
+    }
+    #else
+    RL5_UNUSED(type);
+    #endif  // RL5_BUILD_WITH_HALF_FLOATS
+    return ISAKernels<SSEFastVectors>::with<float>(rotationType, sequence);
 }
 
 }  // namespace quaternion

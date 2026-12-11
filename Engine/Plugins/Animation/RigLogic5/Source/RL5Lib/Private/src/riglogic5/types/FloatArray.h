@@ -6,9 +6,29 @@
 #include "riglogic5/TypeDefs.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 namespace rl5 {
+
+// A half float's value: every one is a float exactly; a NaN keeps its sign and payload, quieted.
+// Integer code but one exact product (a subnormal's mantissa by 2^-24, no subnormal float in it), free of branches so a
+// loop over it vectorizes; internal linkage: a unit of each instruction set holds a copy of its own, never one COMDAT.
+static inline float halfToFloat(std::uint16_t half) {
+    const std::uint32_t magnitude = half & 0x7FFFu;
+    // Each mask all ones where the half is of its class, else zero: the classes are selected without a branch.
+    const std::uint32_t special = 0u - static_cast<std::uint32_t>(magnitude >= 0x7C00u);
+    const std::uint32_t nan = 0u - static_cast<std::uint32_t>(magnitude > 0x7C00u);
+    const std::uint32_t subnormal = 0u - static_cast<std::uint32_t>(magnitude < 0x400u);
+    const std::uint32_t normal = ((magnitude << 13u) + 0x38000000u + (special & 0x38000000u)) | (nan & 0x00400000u);
+    const float scaled = static_cast<float>(static_cast<std::int32_t>(magnitude)) * 5.9604644775390625e-8f;
+    std::uint32_t scaledBits = 0u;
+    std::memcpy(&scaledBits, &scaled, sizeof(scaledBits));
+    const std::uint32_t bits = (normal & ~subnormal) | (scaledBits & subnormal) | ((half & 0x8000u) << 16u);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
 
 struct FloatArray {
     DefaultInitVector<float> fp32;

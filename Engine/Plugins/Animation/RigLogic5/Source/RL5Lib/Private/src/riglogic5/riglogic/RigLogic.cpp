@@ -518,46 +518,31 @@ struct Stages {
 };
 
 // Whether a unit's compile may be asked as a restore (`asked`); `status` where it may not, why, and where it may, what
-// a restore that passes states (Ok, or WalkedBlockLayout).
+// a restore that passes states (Ok, WalkedBlockLayout or Adapted).
 struct RestoreAsk {
     bool asked;
     bool unitless;
     CompilationStatus status;
 };
 
+}  // namespace
+
+namespace impl {
+
 // What one verb's compiles read of the compiled form, at its first ask of a fragment: the rig's compiled sources, and of
 // the fragment `fragment` asked last whether its compiled-metadata unit is Ready (`read`), the Metadata check's verdict
 // and the unit it read, the check run once a fragment of the verb.
 struct CompiledForm {
-    impl::CompiledSources sources;
+    CompiledSources sources;
     const Fragment* fragment = nullptr;
     bool read = false;
-    impl::CheckedCompiledMetadata checked{Result{}, impl::CompiledMetadataView{}};
+    CheckedCompiledMetadata checked{Result{}, CompiledMetadataView{}};
     // What boot's link refusals named (`BootState::refused`): the compiles over the form refuse the restore of the one unit
     // it holds and, once it holds two or the null id, every restore.
     ConstArrayView<CompilationId> refused{};
 };
 
-}  // namespace
-
-// A fragment's standing to the rig's LODs (`FragmentCompilations::pairing`): it is on the rig's axis, the rig's LOD
-// its own held to its last; or it is not paired yet and no LOD of the rig evaluates it; any other value is the entry
-// of the rig's `pairings` its asset has. A fragment is paired where its LOD count is read: by boot or, its descriptor
-// loaded later or the fragment shown later, by its first `reserve`.
-constexpr std::uint32_t kOwnLODs = ~std::uint32_t{0u};
-constexpr std::uint32_t kPairingPending = kOwnLODs - 1u;
-
-// One member asset of the composition, read by boot whether or not a fragment of the asset is attached: `memberLods`
-// holds the asset's own LOD at each LOD of the rig, the composition's cell as dna3algo::memberLodOf gives it. A
-// fragment of the asset is evaluated at the cell held to its own last LOD, a stored cell past it being dna3algo's to
-// report; a cell is compared with a unit's LOD and indexes nothing. `numLODs` is the LOD count the asset's
-// fragments declare, the largest among those the rig was shown and zero while none of them declared one: the axis
-// the units of a fragment of the asset declaring none are stored on.
-struct LODPairing {
-    AssetId assetId;
-    std::uint32_t numLODs;
-    Vector<std::uint32_t> memberLods;
-};
+}  // namespace impl
 
 // No unit of the rig's.
 constexpr std::uint32_t kNoUnit = UINT32_MAX;
@@ -732,7 +717,7 @@ struct RigLogic::Impl {
                                                  std::uint32_t unitId,
                                                  ObjectType objectType,
                                                  AddressSpace space,
-                                                 CompiledForm* form) const {
+                                                 impl::CompiledForm* form) const {
         return ((form != nullptr) && formStands(fragment, form))
                    ? impl::listedSlotTable(form->checked.view, unitId, objectType, space)
                    : nullptr;
@@ -755,7 +740,7 @@ struct RigLogic::Impl {
                            const PublishedUnits& published,
                            std::uint32_t lod,
                            const IdTable& table,
-                           CompiledForm* form,
+                           impl::CompiledForm* form,
                            Vector<std::uint32_t>* widths) const {
         const FragmentKey key{fragment.assetId(), fragment.fragmentId()};
         const SlotBase* held = reservedTable(tables.bases, key, lod, table.kind, table.space);
@@ -790,7 +775,7 @@ struct RigLogic::Impl {
                   const ResidentUnits& loaded,
                   const PublishedUnits& published,
                   std::uint32_t lod,
-                  CompiledForm* form,
+                  impl::CompiledForm* form,
                   Vector<std::uint32_t>* widths,
                   std::uint64_t* needed,
                   bool* counted) const {
@@ -836,7 +821,7 @@ struct RigLogic::Impl {
                       const ResidentUnits& loaded,
                       const PublishedUnits& published,
                       std::uint32_t lod,
-                      CompiledForm* form,
+                      impl::CompiledForm* form,
                       Vector<std::uint32_t>* widths) {
         const FragmentKey key{fragment.assetId(), fragment.fragmentId()};
         const Slot transformStride = tables.slots.transformLayout.stride;
@@ -885,7 +870,7 @@ struct RigLogic::Impl {
                       const PublishedUnits& published,
                       std::uint32_t lod,
                       const ComputeModule& computeModule,
-                      CompiledForm* form,
+                      impl::CompiledForm* form,
                       Vector<std::uint32_t>* widths) const {
         const ConstArrayView<UnitType> compiled = computeModule.metadata().unitTypes;
         for (const auto& table : kIdTables) {
@@ -905,7 +890,7 @@ struct RigLogic::Impl {
                       const ResidentUnits& loaded,
                       const PublishedUnits& published,
                       ConstArrayView<CompilationId> ids,
-                      CompiledForm* form,
+                      impl::CompiledForm* form,
                       Vector<std::uint32_t>* widths) const {
         return std::any_of(ids.begin(), ids.end(), [&](CompilationId id) {
             return reserveWaits(fragment,
@@ -945,7 +930,7 @@ struct RigLogic::Impl {
                     const ResidentUnits& loaded,
                     const PublishedUnits& published,
                     ConstArrayView<std::uint32_t> unitIds,
-                    CompiledForm* form,
+                    impl::CompiledForm* form,
                     Vector<std::uint32_t>* widths,
                     std::uint64_t* needed,
                     bool* counted) const {
@@ -964,7 +949,7 @@ struct RigLogic::Impl {
                       const ResidentUnits& loaded,
                       const PublishedUnits& published,
                       ConstArrayView<std::uint32_t> unitIds,
-                      CompiledForm* form,
+                      impl::CompiledForm* form,
                       Vector<std::uint32_t>* widths) {
         bool assigned = false;
         for (const std::uint32_t id : unitIds) {
@@ -987,7 +972,7 @@ struct RigLogic::Impl {
         snapshotOf(FragmentKey{fragment.assetId(), fragment.fragmentId()}, span, &snapshot);
         const PublishedUnits published{ConstArrayView<const ComputeUnit*>{snapshot}, span};
         Vector<std::uint32_t> widths{memRes};
-        CompiledForm form{};
+        impl::CompiledForm form{};
         if (reserveWaits(fragment, loaded, published, ids, &form, &widths)) {
             return Status::NotResident;
         }
@@ -1148,16 +1133,6 @@ struct RigLogic::Impl {
                (loaded.holdsEveryDeclared(chunk) && loaded.listedFiner(computeModule.metadata().unitTypes, chunk));
     }
 
-    // The first chunk below `numChunks` at which a compile of `computeModule` reads the fragment; `numChunks` where none.
-    static std::uint32_t firstReadOf(const ResidentUnits& loaded, const ComputeModule& computeModule, std::uint32_t numChunks) {
-        for (std::uint32_t chunk = 0u; chunk < numChunks; ++chunk) {
-            if (reads(loaded, computeModule, chunk)) {
-                return chunk;
-            }
-        }
-        return numChunks;
-    }
-
     // Holds a standing and a copy of the set of every chunk the fragment's stated sets name (`ChunkSets`) and stands
     // as absent each module's unit at a chunk at which it lists no unit type of the module. The rig holds no unit of
     // the fragment yet.
@@ -1212,7 +1187,7 @@ struct RigLogic::Impl {
                    const Reservation::Impl& reservation,
                    std::size_t entry,
                    bool restores,
-                   CompiledForm* form,
+                   impl::CompiledForm* form,
                    Compilation::Impl* compilation) const {
         compilation->reserved = &tables;
         compilation->entries.emplace_back(reservation.ids[entry], reservation.units[entry].listed, compilation->memRes);
@@ -1227,7 +1202,7 @@ struct RigLogic::Impl {
                        const Reservation::Impl& reservation,
                        std::size_t entry,
                        bool restores,
-                       CompiledForm* form,
+                       impl::CompiledForm* form,
                        Compilation::Impl* compilation) const {
         if (!loaded.descriptorReadable()) {
             return Status::NotResident;
@@ -1242,15 +1217,6 @@ struct RigLogic::Impl {
         if (!asked) {
             return Status::Ok;
         }
-        CompileFrame frame{&reservation.slots,
-                           &reservation.bases,
-                           {},
-                           ConstArrayView<FragmentKey>{reservation.pending.data(), reservation.pending.size()},
-                           false};
-        for (const SlotBase& base : reservation.bases) {
-            Slot& ceiling = frame.ceilings[spaceIndex(base.space)];
-            ceiling = std::max(ceiling, static_cast<Slot>(base.base + base.length));
-        }
         // A refused restore leaves nothing behind it but its status, the compile from source asked as though none was.
         // A restore that waits (NotResident: a table or object not reserved yet, the Compiled fetch brought no source) is
         // no finding about the unit: it restores once that is reserved.
@@ -1262,6 +1228,16 @@ struct RigLogic::Impl {
         const RestoreAsk restore = (!unevaluated && restores)
                                        ? restorable(fragment, *instance.computeModule, reservation.ids[entry], form)
                                        : RestoreAsk{false, false, CompilationStatus::Ok};
+        CompileFrame frame{&reservation.slots,
+                           &reservation.bases,
+                           {},
+                           ConstArrayView<FragmentKey>{reservation.pending.data(), reservation.pending.size()},
+                           false,
+                           restore.status};
+        for (const SlotBase& base : reservation.bases) {
+            Slot& ceiling = frame.ceilings[spaceIndex(base.space)];
+            ceiling = std::max(ceiling, static_cast<Slot>(base.base + base.length));
+        }
         CompilationStatus refused = restore.asked ? CompilationStatus::Ok : restore.status;
         if (restore.asked && restore.unitless) {
             return Status::Ok;
@@ -1290,7 +1266,7 @@ struct RigLogic::Impl {
 
     // Whether the fragment's compiled-metadata unit is Ready and the Metadata check of CompiledUnits::validate accepts it
     // under the rig: `form` read here, where it was last read of another fragment.
-    bool formStands(const Fragment& fragment, CompiledForm* form) const {
+    bool formStands(const Fragment& fragment, impl::CompiledForm* form) const {
         if (form->fragment != &fragment) {
             form->fragment = &fragment;
             ConstArrayView<char> bytes{};
@@ -1312,7 +1288,7 @@ struct RigLogic::Impl {
     RestoreAsk restorable(const Fragment& fragment,
                           const ComputeModule& computeModule,
                           CompilationId identity,
-                          CompiledForm* form) const {
+                          impl::CompiledForm* form) const {
         const UnitType compiledUnitType = computeModule.metadata().compiledUnitType;
         if (compiledUnitType == UnitType{}) {
             return RestoreAsk{false, false, CompilationStatus::Ok};
@@ -1402,16 +1378,12 @@ struct RigLogic::Impl {
         return std::any_of(pending.begin(), pending.end(), [of](FragmentKey held) { return held == of; });
     }
 
-    // The fragment's own LOD the rig's LOD `lod` evaluates it at, UINT32_MAX where it evaluates it at none.
+    FragmentLODMap lodMapOf(const FragmentCompilations& fragment) const {
+        return FragmentLODMap{numLODs, fragment.numLODs, fragment.pairing, memberLodsAt(pairings, fragment.pairing)};
+    }
+
     std::uint32_t ownLodOf(const FragmentCompilations& fragment, std::uint32_t lod) const {
-        if (ownLODs(fragment)) {
-            return lod;
-        }
-        if ((fragment.pairing == kPairingPending) || (lod >= numLODs)) {
-            return UINT32_MAX;
-        }
-        const std::uint32_t paired = (fragment.pairing == kOwnLODs) ? lod : pairings[fragment.pairing].memberLods[lod];
-        return std::min(paired, fragment.numLODs - 1u);
+        return rl5::ownLodOf(lodMapOf(fragment), lod);
     }
 
     // The rig LOD a create lays the tables of a chunk stating `set` out at: the coarsest evaluating the fragment at an own
@@ -1429,27 +1401,8 @@ struct RigLogic::Impl {
         return 0u;
     }
 
-    // Whether the fragment's LODs are the rig's, one for one.
-    bool ownLODs(const FragmentCompilations& fragment) const {
-        return (fragment.pairing == kOwnLODs) && (fragment.numLODs == numLODs);
-    }
-
-    // One past the last LOD of the rig evaluating the fragment at an own LOD the set `own` holds, a LOD of a gap none;
-    // zero where none does.
     std::uint32_t lodsOf(const FragmentCompilations& fragment, const dna3::LODSet& own) const {
-        if (!holdsALOD(own)) {
-            return 0u;
-        }
-        if (ownLODs(fragment)) {
-            return spanOf(own).end;
-        }
-        std::uint32_t lods = 0u;
-        for (std::uint32_t lod = 0u; lod < numLODs; ++lod) {
-            if (own.activeAt(ownLodOf(fragment, lod))) {
-                lods = lod + 1u;
-            }
-        }
-        return lods;
+        return rl5::lodsOf(lodMapOf(fragment), own);
     }
 
     // Whether, of two units of the fragment whose entry is `fragment`, the one at chunk `a` orders ahead of the one at chunk
@@ -1586,47 +1539,20 @@ struct RigLogic::Impl {
         compilation->reserved = nullptr;
     }
 
-    // Whether a fragment of `asset` is one the rig is made of: every one with no composition, under one the
-    // composing asset's and those of the member assets it names.
+    // Whether a fragment of `asset` is one the rig is made of.
     bool named(AssetId asset) const {
-        return onRigAxis(running.composition, asset) ||
-               std::any_of(pairings.begin(), pairings.end(), [asset](const LODPairing& member) {
-                   return member.assetId == asset;
-               });
-    }
-
-    // The entry of `pairings` of a member asset the composition names.
-    std::uint32_t memberIndexOf(AssetId asset) const {
-        const auto member = std::find_if(pairings.begin(), pairings.end(), [asset](const LODPairing& candidate) {
-            return candidate.assetId == asset;
-        });
-        return static_cast<std::uint32_t>(member - pairings.begin());
+        return pairingOf(running.composition, pairings, asset) != kPairingPending;
     }
 
     // The standing of a fragment the rig is made of, its descriptor readable: `declared` is the number of LODs it
     // declares, zero for none: a fragment declaring none is evaluated at no LOD and borrows no number of LODs.
     void pair(std::uint32_t declared, FragmentCompilations* fragment) {
-        fragment->pairing = kOwnLODs;
-        if (!onRigAxis(running.composition, fragment->key.assetId)) {
-            fragment->pairing = memberIndexOf(fragment->key.assetId);
+        fragment->pairing = pairingOf(running.composition, pairings, fragment->key.assetId);
+        if (fragment->pairing != kOwnLODs) {
             LODPairing& member = pairings[fragment->pairing];
             member.numLODs = std::max(member.numLODs, declared);
         }
         fragment->numLODs = declared;
-    }
-
-    // An entry of `pairings` for every member asset the composition names, which `dna` holds.
-    void pairMembers(const DNA& dna) {
-        Vector<AssetId> members{memRes};
-        memberAssetsOf(*dna.find(running.composition.assetId(), running.composition.fragmentId()), running.composition, &members);
-        for (const AssetId asset : members) {
-            pairings.push_back(LODPairing{asset, numDeclaredLODsOf(dna, false, asset), Vector<std::uint32_t>{memRes}});
-            Vector<std::uint32_t>& memberLods = pairings.back().memberLods;
-            memberLods.resize(numLODs);
-            for (std::uint32_t lod = 0u; lod < numLODs; ++lod) {
-                memberLods[lod] = dna3algo::memberLodOf(dna, running.composition, asset, lod);
-            }
-        }
     }
 
     // One entry a chunk the stated sets name, the chunks boot compiles of the fragment `loaded` lists:
@@ -1704,7 +1630,7 @@ struct RigLogic::Impl {
     // a restore first; `uncompiled`: whether a reserve left a unit uncompiled; `refused`: what each of boot's link
     // refusals named (`Linked::restored`), which `form` holds.
     struct BootState {
-        CompiledForm form;
+        impl::CompiledForm form;
         Reservation::Impl reservation;
         Compilation::Impl compilation;
         EvaluationPlan built;
@@ -1725,7 +1651,7 @@ struct RigLogic::Impl {
         }
 
         // The form a reserve sizes a table by: none where the compiles ask no restore.
-        CompiledForm* listing() {
+        impl::CompiledForm* listing() {
             return restores ? &form : nullptr;
         }
     };
@@ -1737,7 +1663,7 @@ struct RigLogic::Impl {
         Reservation::Impl* reservation = &state->reservation;
         Compilation::Impl* compilation = &state->compilation;
         const bool restores = state->restores;
-        CompiledForm* listing = state->listing();
+        impl::CompiledForm* listing = state->listing();
         AttachedCompiles found{Status::Ok, false, false, false};
         for (std::size_t f = 0ul; f < attached.size(); ++f) {
             const std::uint32_t fragmentIndex = fragmentIndexOf(FragmentKey{attached[f]->assetId(), attached[f]->fragmentId()});
@@ -1856,7 +1782,7 @@ struct RigLogic::Impl {
         static_assert(dna3::kMaxNumLODs <= std::numeric_limits<std::uint16_t>::max(), "the number of LODs is kept in 16 bits");
         numLODs = static_cast<std::uint16_t>(declared);
         if (running.composition != PersistentId{}) {
-            pairMembers(dna);
+            pairings = lodPairingsOf(dna, running.composition, memRes);
         }
         // Under a composition the rig is made of its closure: a fragment of an asset it does not name is not read.
         Vector<const Fragment*> attached{memRes};
@@ -3860,12 +3786,12 @@ struct RigLogic::Impl {
         return UnitIdentity{published.compilation, &modules[published.moduleIndex]};
     }
 
-    // What a dump knows of one module ahead of its writes: its units' keys in the dump's list, [first, end); the first id a
-    // compile of it reads the fragment at, the number of chunks where none; and the record the form lists it by.
+    // What a dump knows of one module ahead of its writes: its units' keys in the dump's list, [first, end); whether a
+    // compile of it reads the fragment at an id the form is dumped at; and the record the form lists it by.
     struct DumpedModule {
         std::size_t first;
         std::size_t end;
-        std::uint32_t firstRead;
+        bool read;
         format::CompiledModule record;
     };
 
@@ -4065,7 +3991,7 @@ Result RigLogic::compile(const Fragment& fragment,
     }
     pImpl->discard(&target);
     target.entries.reserve(ids.size());
-    CompiledForm form{};
+    impl::CompiledForm form{};
     // The first refusal, else Ok carrying the first `data` an id's Ok carries.
     Result result{};
     for (const CompilationId id : ids) {
@@ -4285,12 +4211,13 @@ RigLogic::Impl::DumpPlan RigLogic::Impl::dumpPlanOf(const Fragment& fragment,
     DumpPlan plan{Result{}, Vector<n2io::UnitKey>{memRes}, Vector<DumpedModule>{memRes}};
     plan.keys.push_back(n2io::UnitKey{units::compiledMetadata, 0u, 0u});
     const ActiveFeatures features = featuresOf(running.cpu);
-    const std::uint32_t numChunks = fragments[index].numChunksHeld(numModules());
-    const ResidentUnits loaded{fragment, memRes};
+    // Asked ahead of the insert, which lists compiled units alone: a source unit stands below these ids as below those
+    // asked after it.
+    const std::uint32_t numIds = impl::numCompiledIdsOf(fragments[index].numChunksHeld(numModules()), fragment);
     for (std::uint32_t m = 0u; m < modules.size(); ++m) {
         const ComputeModule& computeModule = *modules[m].computeModule;
         const ModuleMetadata metadata = computeModule.metadata();
-        DumpedModule dumpedModule{plan.keys.size(), plan.keys.size(), numChunks, format::CompiledModule{}};
+        DumpedModule dumpedModule{plan.keys.size(), plan.keys.size(), false, format::CompiledModule{}};
         if (metadata.compiledUnitType == UnitType{}) {
             plan.modules.push_back(dumpedModule);
             continue;
@@ -4305,8 +4232,8 @@ RigLogic::Impl::DumpPlan RigLogic::Impl::dumpPlanOf(const Fragment& fragment,
         dumpedModule.end = plan.keys.size();
         // No id is unitless of a module naming a compiled unit type the schema does not declare, or of one no compile reads
         // the fragment for.
-        dumpedModule.firstRead =
-            declaresCompiledType(closures, metadata.compiledUnitType) ? firstReadOf(loaded, computeModule, numChunks) : numChunks;
+        dumpedModule.read =
+            declaresCompiledType(closures, metadata.compiledUnitType) && impl::compileReads(fragment, metadata.unitTypes, numIds);
         // Units restored at a block layout other than their own are dumped only where every unit the module wrote is one.
         const bool walkedLayout = (numWalkedLayout != 0u);
         const format::CompiledModule* listed = (walkedLayout && (numWalkedLayout == dumpedModule.end - dumpedModule.first))
@@ -4350,7 +4277,7 @@ Result RigLogic::Impl::dumpUnits(Fragment* fragment, std::uint32_t index) const 
                 continue;
             }
             // Read-only: the rig's slot tables behind it, no reservation or compile, every declaration through it is refused.
-            CompileFrame frame{&tables.slots, &tables.bases, {}, {}, false};
+            CompileFrame frame{&tables.slots, &tables.bases, {}, {}, false, CompilationStatus::Ok};
             Ports declared{memRes};
             declared.pImpl->published = unit.ports;
             declared.pImpl->frame = &frame;
@@ -4375,7 +4302,7 @@ RigLogic::Impl::UnitlessForm RigLogic::Impl::unitlessFormOf(const DumpPlan& plan
         if (compiledUnitType == UnitType{}) {
             continue;
         }
-        const std::uint32_t numUnitlessIds = (dumpedModule.firstRead < numIds) ? numIds : 0u;
+        const std::uint32_t numUnitlessIds = dumpedModule.read ? numIds : 0u;
         const std::size_t unitlessBefore = form.unitless.size();
         const ConstArrayView<n2io::UnitKey> written{plan.keys.data() + dumpedModule.first, dumpedModule.end - dumpedModule.first};
         for (std::uint32_t id = 0u; id < numUnitlessIds; ++id) {
@@ -4712,11 +4639,13 @@ void RigLogic::stats(const RigInstance* instance, Stats* stats) const {
     stats->numRestoredUnits = 0u;
     stats->numRefusedUnits = 0u;
     stats->numWalkedLayoutUnits = 0u;
+    stats->numAdaptedUnits = 0u;
     stats->numBlockLayoutUnits = 0u;
     for (const PublishedUnit& unit : pImpl->evaluationPlan.pImpl->units) {
         if (unit.representation == UnitRepresentation::Compiled) {
             ++stats->numRestoredUnits;
             stats->numWalkedLayoutUnits += (unit.status == CompilationStatus::WalkedBlockLayout) ? 1u : 0u;
+            stats->numAdaptedUnits += (unit.status == CompilationStatus::Adapted) ? 1u : 0u;
         } else if (unit.status == CompilationStatus::BlockLayout) {
             ++stats->numBlockLayoutUnits;
         } else if (unit.status != CompilationStatus::Ok) {

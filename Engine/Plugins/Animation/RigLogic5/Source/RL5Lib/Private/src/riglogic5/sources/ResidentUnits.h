@@ -6,6 +6,7 @@
 #include "riglogic5/TypeDefs.h"
 #include "riglogic5/riglogic/Modules.h"
 #include "riglogic5/types/Aliases.h"
+#include "riglogic5/types/EulerConvention.h"
 
 #include <dna3/LODSets.h>
 
@@ -23,6 +24,12 @@ namespace rl5 {
 // where versions of it are.
 bool unitReadable(const Fragment& fragment, UnitType unitType, n2io::Unit* found = nullptr);
 bool descriptorReadable(const Fragment& fragment);
+
+// The sequence and unit are read under Euler rotation only, whatever the rows store, so the Configuration decides
+// whether a descriptor outside its enums is read (DNA3's RotationConventionInvalid checks it only on a fragment
+// storing Euler rows); an unauthored descriptor reads Invalid, and an Euler rig whose angles have no unit is
+// refused rather than defaulted.
+Result conventionOf(const Fragment& fragment, RotationType rotationType, EulerConvention* convention);
 
 // Whether every unit of `unitTypes` the fragment lists at `unitId` is loaded, none listed included. One enumeration,
 // no allocation, no descriptor read.

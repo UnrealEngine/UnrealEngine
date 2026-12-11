@@ -13,6 +13,10 @@ class FDNA3Image;
 class FDNA3ImageBulkData;
 class ITargetPlatform;
 class UDNA3Asset;
+namespace UE::Cook
+{
+	struct FCookDependencyContext;
+}
 
 struct DNA3MODULE_API FDNA3AssetTestSeam
 {
@@ -28,6 +32,9 @@ struct DNA3MODULE_API FDNA3AssetTestSeam
 	// The layout the last cook's PreSave of Asset for Target made: none where it made none.
 	static TSharedPtr<const FDNA3ImageBulkData> GetCookedLayout(const UDNA3Asset& Asset, const ITargetPlatform* Target);
 	static TArray<FString> GetCookKeyInputs(const UDNA3Asset& Asset, const ITargetPlatform* Target);
+	// The registered function of the cooked-content dependency a cook of Asset for Target, never null, records, run into
+	// Context over the recorded arguments.
+	static void HashCookedContentDependency(const UDNA3Asset& Asset, const ITargetPlatform* Target, UE::Cook::FCookDependencyContext& Context);
 	static FString GetCookKey(const TArray<FString>& Inputs);
 	// The bytes of the image BulkData holds, read whole and validated by an editor's initialization on an asset of the
 	// transient package, whatever a.RigLogic5.StreamInEditor says; none, with the initialization's error line, where it

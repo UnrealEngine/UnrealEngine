@@ -96,8 +96,8 @@ enum class EDNA3CookedContent : uint8
 	// compile reads. Such a rig cannot be compiled from source on the target: a refused compiled unit is a refused rig. A
 	// cook fails where the units do not restore under the instruction sets it states for the target; a machine that
 	// resolves a set not walking the cooked layout refuses the rig, where RigLogic only compiles its Joints from
-	// source: on Windows, Linux, Mac and Android an x86 machine without F16C runs Scalar, which walks no layout but its
-	// own.
+	// source: on Windows, Linux, Mac and Android an x86 machine without F16C runs a Half Float rig on Scalar, which walks
+	// no layout but its own, and a Float rig on SSE.
 	Compiled = 2 UMETA(DisplayName = "Compiled units only"),
 };
 
@@ -325,9 +325,8 @@ private:
 	// The cache key's one source: every input, "Name=Value".
 	TArray<FString> CookKeyInputs(const ITargetPlatform* Target) const;
 	static FString CookKeyOf(const TArray<FString>& Inputs);
-	// What Target's cooked layout keeps: for a cook for a game its platform's CookedContent, Runtime where the value names
-	// no level; Everything for no target and for one that requires no cooked data, or that requires it and allows editor
-	// objects, whatever its CookedContent names. The one place that asks.
+	// What Target's cooked layout keeps, by CookedContent's value for Target's platform. A cook for a target records the
+	// target and CookedContent as a dependency of its save, answered again at each incremental cook.
 	EDNA3CookedContent CookedContentOf(const ITargetPlatform* Target) const;
 	// Null where none is made; the refusal Target's save fails with where the image extension refuses the image itself. A
 	// cached value under CacheKey is taken only where it passes the gates a built one passes.

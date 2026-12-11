@@ -52,7 +52,7 @@ A setting lives on the DNA3 asset where its right value depends on that rig's ow
 | Stream In Editor | project, Residency | no | an editor's load: the image handed out streamed, as a game's | off | `a.RigLogic5.StreamInEditor` |
 | Instruction Set | project, Rig | yes | rig creation: a game reads its own platform's; a change cooks nothing again | Any | - |
 | Floating Point Model | project, Rig | yes | rig creation: a game reads its own platform's; a change cooks nothing again | Precise | - |
-| Translation, Rotation, Scale Pruning Threshold | project, Rig | no | the cook (compiled units) and rig creation | 0, none pruned | - |
+| Translation, Rotation, Scale Pruning Threshold | project, Rig | no | a compile from source: the cook (compiled units) and rig creation; a restored unit keeps the thresholds it was cooked at | 0, none pruned | - |
 
 ## Scripting
 

@@ -802,13 +802,16 @@ struct UnitPorts {
 // One compile's or dump's own state, on its stack so that `Ports::Impl`, on the unit's resource, holds one pointer for
 // it and the unit's resource holds none of it: the reservation's object slots and slot bases as the compile reads them,
 // `ceilings` one past the highest slot the bases reach in each space; `pending`, the fragments the reservation holds
-// pending, none at a dump; and `committed`, which holds from the ask's `commit` on.
+// pending, none at a dump; `committed`, which holds from the ask's `commit` on; and `listedStatus`, the status the
+// fragment's listing of the unit's module takes under the rig, Ok at a dump: a restore reads it where its compiled
+// form is adapted.
 struct CompileFrame {
     const ObjectSlots* slots;
     const Vector<SlotBase>* bases;
     Slot ceilings[kNumAddressSpaces];
     ConstArrayView<FragmentKey> pending;
     bool committed;
+    CompilationStatus listedStatus;
 };
 
 // `frame` is null where neither a compile nor a dump made the ports, which then declare nothing; `resolved` holds the declaration

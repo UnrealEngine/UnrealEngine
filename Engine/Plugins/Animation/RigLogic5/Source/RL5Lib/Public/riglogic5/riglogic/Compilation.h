@@ -25,7 +25,8 @@ enum class CompilationStatus : std::uint8_t {
     Source,
     Damaged,
     Content,
-    WalkedBlockLayout
+    WalkedBlockLayout,
+    Adapted
 };
 
 // The enumerator's spelling, "Unknown" for a value outside the enumeration: a view of a literal, valid for the
@@ -108,21 +109,22 @@ public:
     // answer Ok.
     RL5API_MEMBER UnitRepresentation representation(std::size_t entry) const;
     // Of the id at `entry`, its compile answering Ok: WalkedBlockLayout where it restored a unit laid at a block layout
-    // other than its module's own (`ModuleMetadata::blockLayout`), its values walked at the heights it holds; Ok where it
-    // restored one laid at that layout, and where it compiled from source with no compiled unit refused (the manifest lists none
-    // at its id, or lists one not Ready under a form that stands and a module whose restores the rig refuses not: the
-    // host did not fetch it); else why it compiled from source a unit whose compiled unit the manifest lists, Ready or
-    // not: the finding of the Metadata check of `CompiledUnits::validate` that refused the whole form; BlockLayout,
-    // its module listed at a block layout its own does not walk; Configuration, its module's compiled unit holding typed
-    // values in another storage type than the rig's active one (Build where this build lacks the one the form states);
-    // Damaged, its module not listed at its compiled format,
-    // or a restore the module or the rig refused. Of an id whose compile answered NotResident: that status where the compiled
-    // unit is Ready, and the compile waits for its module's source: the host fetches under the Source representation, which
-    // brings it; a fetch under the Compiled representation never does; Ok for any other wait. Ok at and past `length()`, and for
-    // an id whose compile from source was refused. Behind a create that refused GUIToRaw's restores (a restored unit left the
-    // configured GUI mapping held by no unit), every compile of a GUIToRaw unit on that rig whose compiled unit the
-    // manifest lists under a form that stands, of every fragment and for the rig's life, a later dump included, states
-    // Damaged and compiles from source, waiting NotResident where that unit is Ready and the source is not loaded.
+    // other than its module's own (`ModuleMetadata::blockLayout`), its values walked at the heights it holds; Adapted
+    // where it restored a unit of a listing of half floats under a rig storing floats, each half the unit holds widened
+    // at the restore (a unit holding none restores as it is, its status its listing's); Ok where it restored one laid at that
+    // layout in the rig's storage type, and where it compiled from source with no compiled unit refused (the manifest lists none
+    // at its id, or lists one not Ready under a form that stands and a module whose restores the rig refuses not: the host did
+    // not fetch it); else why it compiled from source a unit whose compiled unit the manifest lists, Ready or not: the finding of
+    // the Metadata check of `CompiledUnits::validate` that refused the whole form; BlockLayout, its module listed at a block
+    // layout its own does not walk; Configuration, its module's compiled unit holding typed values in another storage type than
+    // the rig's active one (Build where this build lacks the one the form states); Damaged, its module not listed at its compiled
+    // format, or a restore the module or the rig refused. Of an id whose compile answered NotResident: that status where the
+    // compiled unit is Ready, and the compile waits for its module's source: the host fetches under the Source representation,
+    // which brings it; a fetch under the Compiled representation never does; Ok for any other wait. Ok at and past `length()`,
+    // and for an id whose compile from source was refused. Behind a create that refused GUIToRaw's restores (a restored unit left
+    // the configured GUI mapping held by no unit), every compile of a GUIToRaw unit on that rig whose compiled unit the manifest
+    // lists under a form that stands, of every fragment and for the rig's life, a later dump included, states Damaged and
+    // compiles from source, waiting NotResident where that unit is Ready and the source is not loaded.
     RL5API_MEMBER CompilationStatus status(std::size_t entry) const;
 
 private:

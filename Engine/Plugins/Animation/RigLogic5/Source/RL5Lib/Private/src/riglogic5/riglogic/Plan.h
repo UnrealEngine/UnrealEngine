@@ -80,6 +80,8 @@ struct FragmentCompilations {
     FragmentKey key;
     Vector<UnitStanding> standings;
     Vector<dna3::LODRange> sets;
+    // pairingOf, read where its LOD count is read: by boot or, its descriptor loaded later or the fragment shown later,
+    // by its first `reserve`.
     std::uint32_t pairing;
     std::uint32_t numLODs;
     bool pending;

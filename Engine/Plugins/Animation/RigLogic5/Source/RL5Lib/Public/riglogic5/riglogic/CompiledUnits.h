@@ -41,8 +41,8 @@ public:
     // here is no finding, nor its storage type: a registered module whose compiled unit holds typed values in another
     // storage type than the rig's active one has its units alone left to source), at most as many modules
     // as the schema declares compiled unit types, each listed module once and each unitless id of a listed module, inside
-    // the fragment's unit id span, in key order, with no unit of its type in the manifest and its type listed at no more
-    // than one unit version (else Damaged), `config` (null: defaults; Configuration: its rotation type, pruning thresholds
+    // the fragment's unit id span, in key order, with no unit of its type in the manifest and its type listed of the
+    // fragment at no more than one unit version (else Damaged), `config` (null: defaults; Configuration: its rotation type
     // and GUI mapping), and the source units both ways (Source: the schema DependsOn
     // closure of each listed module `modules` registers not empty, else no edit would stale its unit; the list in key
     // order, each one in the manifest at its hash and not Dirty, and every unit of the fragment of a type the registered
@@ -53,27 +53,31 @@ public:
     // resolved on this machine (the target of a cook, or `resolved` of the machine that runs; an invalid `config`, or
     // `cpu.instructionSet` Any, is InvalidConfiguration), then of each unit it accepts, in fragment order, what the form
     // offers each module `modules` registers that names a compiled unit type, as a restore under `config` takes it: listed
-    // at its compiled format, or unlisted with no unit of its type in the manifest, which has nothing to restore (else
-    // Damaged); its units holding typed values in the storage type `config` states (else Configuration, Build where this
+    // at its compiled format, or unlisted with no unit of its type in the manifest (else Damaged) and none its compile
+    // reads, which leaves it nothing to restore (else Source); its units holding typed values in the storage type `config`
+    // states, or as half floats under floats where the module's restore widens them (else Configuration, Build where this
     // build lacks the one the unit's flags state); a module laying blocks listed at a block layout `config`'s set's
-    // (`blockLayoutOf`) walks (else BlockLayout); and each id a restore reads holding a unit of its type or listed
+    // (`blockLayoutOf`) walks (else BlockLayout); and each id a restore reads (whose set a LOD of a rig of `config`
+    // evaluates; under a composition not held, of a fragment off its axis, every id whose set holds a LOD) holding a unit
+    // of its type or listed
     // unitless (else Source: that id compiles from source). Reads the form and the manifest; fetches nothing; makes no rig.
     // Ok as Metadata.
     // Content: Metadata, then each compiled unit Ready in `dna` of a registered module, of
-    // a fragment whose compiled-metadata unit is Ready (a fragment with none is not compared, nor a module whose instruction set
+    // a fragment whose compiled-metadata unit is Ready (a fragment with none is not compared, nor one whose unit records
+    // other pruning thresholds than `config`'s, nor a module whose instruction set
     // the unit records otherwise than this rig runs it, whose block layout it records otherwise than the module's own, or
     // whose compiled unit holds typed values the unit's flags state in another storage type than the rig's active one: a
     // unit compiled for another instruction set, block layout or storage type is well formed, and this rig cannot compile
     // it again to compare; the floating point model is not compared, as no compile reads it), compared
     // byte for byte with the one a dump of the rig `RigLogic::create` makes of `dna` under `config` writes (a dump it refuses
     // is a finding of Content); its precondition is `create`'s; opt-in; a unit that dump writes at an id the image lists
-    // unitless is a finding. Ok: `data` = the compiled units of a registered module left uncompared (what was not checked,
-    // where Metadata's counts what was), the image's and those of that dump the image lists none of. The pass is Ok with
-    // `data` 0 alone: every unit compared and equal. Ok with `data` above 0 is NOT WHOLE: that many units, which a restore
-    // may still take, were not compared, and a host that needs the guarantee holds it as no pass. `memRes` holds the module
-    // instances and, for Content, the rig and its dumps (null: the default resource). CompiledUnitRefused at the first finding,
-    // `data` its CompilationStatus. NotResident: a compiled-metadata unit listed and not Ready; for Content also a module's
-    // source unit listed and not Ready, or no rig made of `dna`.
+    // unitless is a finding where the fragment is compared. Ok: `data` = the compiled units of a registered module left
+    // uncompared (what was not checked, where Metadata's counts what was), the image's and those of that dump the image lists
+    // none of. The pass is Ok with `data` 0 alone: every unit compared and equal. Ok with `data` above 0 is NOT WHOLE: that many
+    // units, which a restore may still take, were not compared, and a host that needs the guarantee holds it as no pass. `memRes`
+    // holds the module instances and, for Content, the rig and its dumps (null: the default resource). CompiledUnitRefused at the
+    // first finding, `data` its CompilationStatus. NotResident: a compiled-metadata unit listed and not Ready; for Content also a
+    // module's source unit listed and not Ready, or no rig made of `dna`.
     RL5API_MEMBER static Result validate(const DNA& dna,
                                          const Modules& modules,
                                          const Configuration* config,
@@ -111,19 +115,19 @@ public:
 // table's length) nor Required, is left out where its fragment's verdict is Compiled and every such module whose closure holds
 // that type lists one unit of its compiled type at least and stands in for each id (a module the unit does not list stands in for
 // none, and its compiled units are left out): where the compiled-metadata unit is Ready, at each id below both the number
-// of chunks its stated sets name and its unit id span, by a unit of its compiled type listed there or by that unit
-// listing the id unitless; where it is listed and not Ready, by any one unit of its compiled type the fragment lists, for
-// every id. An id table the rig assigns slots from at a chunk whose stated set holds no LOD (read once, here, where the
-// descriptor holds its LOD columns within its bytes) is kept whatever `lods` select: a rig lays those tables out at its
+// of chunks its stated sets name and its unit id span that a rig of `config` evaluates, by a unit of its compiled type listed
+// there or by that unit listing the id unitless; where it is listed and not Ready, by any one unit of its compiled type the
+// fragment lists, for every id. An id table the rig assigns slots from at a chunk whose stated set holds no LOD (read once, here,
+// where the descriptor holds its LOD columns within its bytes) is kept whatever `lods` select: a rig lays those tables out at its
 // coarsest LOD. No unit of a fragment `dna` does not hold is kept. An ask reads none of the image but what the LOD rule
 // reads through `context`. Beside index facts no fetch moves (the listing, hashes, Dirty flags, unit versions, the unit id span),
-// what it keeps rests on the residence and bytes of two units of each fragment and of no other: the descriptor
-// (dna3::units::descriptor) and the compiled-metadata unit (units::compiledMetadata). Made while the descriptor was Ready and
-// that unit Ready or unlisted, it keeps behind any later fetch the units one made anew would. Made while either was listed
-// and not Ready, it is stale behind any fetch that brings that unit; any filter is stale behind an unload of the
-// compiled-metadata unit (no evict unloads the descriptor, a Required unit) and behind an edit of `dna`, a compact among
-// them; a stale one is made anew. Movable, not copyable; a moved-from one is only destroyed or assigned. `memRes` holds its
-// tables (null: the default resource).
+// what it keeps rests on the residence and bytes of two units of each fragment, the descriptor (dna3::units::descriptor)
+// and the compiled-metadata unit (units::compiledMetadata), and under a composition on the compositions of the fragment
+// holding it. Made while those were Ready, the compiled-metadata unit Ready or unlisted, it keeps behind any later fetch the
+// units one made anew would. Made while one was listed and not Ready, it is stale behind any fetch that brings that unit; any
+// filter is stale behind an unload of the compiled-metadata unit (no evict unloads the descriptor, a Required unit) and behind an
+// edit of `dna`, a compact among them; a stale one is made anew. Movable, not copyable; a moved-from one is only destroyed or
+// assigned. `memRes` holds its tables (null: the default resource).
 class RL5API_TYPE RigUnitsFilter : public n2io::ImageFilter {
 public:
     RL5API_MEMBER RigUnitsFilter(const DNA& dna,

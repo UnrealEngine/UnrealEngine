@@ -432,6 +432,35 @@ namespace UE::RL5Module::Tests
 		return Joints.ids()[0];
 	}
 
+	// Four Linear rows more behind the rows of AuthorRigFragment's one delta block at Chunk: the jaw's X and Z translations
+	// moved by the first control, the brow's X and Y by the second. Its Linear group holds seven rows, which AVX lays at 16
+	// rows; the block's own three it lays at 8.
+	inline void AuthorTallLinearGroup(dna3::Fragment& Fragment, uint32 Chunk)
+	{
+		constexpr n2io::LengthType NumMore = 4u;
+		constexpr n2io::LengthType NumColumns = FAuthoredRig::NumControls;
+		const n2io::PersistentId Jaw = Fragment.joints(Chunk).ids()[1];
+		const n2io::PersistentId Brow = Fragment.joints(Chunk).ids()[2];
+		const n2io::PersistentId MoreJoints[NumMore] = {Jaw, Jaw, Brow, Brow};
+		const dna3::JointAttribute MoreAttributes[NumMore] = {
+			dna3::JointAttribute::TranslationX, dna3::JointAttribute::TranslationZ, dna3::JointAttribute::TranslationX, dna3::JointAttribute::TranslationY};
+		const float MoreDeltas[NumMore][NumColumns] = {{0.75f, 0.0f}, {-0.5f, 0.0f}, {0.0f, 0.375f}, {0.0f, -0.625f}};
+		auto Blocks = Fragment.deltaBlocks(Chunk).blocks();
+		const n2io::LengthType Rows = Blocks[0].jointIds().length();
+		Blocks[0].jointIds().resize(Rows + NumMore);
+		Blocks[0].attributes().resize(Rows + NumMore);
+		Blocks[0].deltas().resize((Rows + NumMore) * NumColumns);
+		for (n2io::LengthType Row = 0; Row < NumMore; ++Row)
+		{
+			Blocks[0].jointIds()[Rows + Row] = MoreJoints[Row];
+			Blocks[0].attributes()[Rows + Row] = MoreAttributes[Row];
+			for (n2io::LengthType Column = 0; Column < NumColumns; ++Column)
+			{
+				Blocks[0].deltas()[(Rows + Row) * NumColumns + Column] = MoreDeltas[Row][Column];
+			}
+		}
+	}
+
 	// The rig at LOD 0 of NumLODs: a LOD past the first holds nothing. AuthorMore (optional) adds to the
 	// rig's fragment ahead of its image.
 	inline FAuthoredRig AuthorRig(FAutomationTestBase& Test, uint32 NumLODs, TFunction<void(dna3::Fragment&)> AuthorMore = nullptr)
@@ -744,15 +773,21 @@ namespace UE::RL5Module::Tests
 
 	// MemberUnit and MemberLODs (optional): the member's objects stored at another of its units, the
 	// character's LODs paired with other LODs of the member. Known is ToImage's. SecondMemberLODs (optional):
-	// a second composition, "second", of the same attachments, pairing the character's LODs with those.
+	// a second composition, "second", of the same attachments, pairing the character's LODs with those. AuthorMore
+	// (optional) adds to the composing asset's fragment and to the member's, each handed the unit its objects are stored at.
 	inline FComposedRig AuthorComposedRig(FAutomationTestBase& Test, uint32 Assets, uint32 MemberUnit = FComposedRig::MemberUnit,
 		TConstArrayView<n2io::UnitId> MemberLODs = FComposedRig::MemberLODs, const FKnownIssue* Known = nullptr,
-		TConstArrayView<n2io::UnitId> SecondMemberLODs = TConstArrayView<n2io::UnitId>())
+		TConstArrayView<n2io::UnitId> SecondMemberLODs = TConstArrayView<n2io::UnitId>(), TFunction<void(dna3::Fragment&, uint32)> AuthorMore = nullptr)
 	{
 		FComposedRig Rig;
 		auto Composing = AuthorRigFragment(Rig.Rigs[0], 1u, 0u, FComposedRig::NumLODs, 0u, TEXT(""));
 		auto Member = AuthorRigFragment(Rig.Rigs[1], 2u, 0u, FComposedRig::NumMemberLODs, MemberUnit, TEXT("body_"));
 		auto Unnamed = AuthorRigFragment(Rig.Rigs[2], 3u, 0u, 1u, 0u, TEXT("other_"));
+		if (AuthorMore)
+		{
+			AuthorMore(*Composing, 0u);
+			AuthorMore(*Member, MemberUnit);
+		}
 		const n2io::PersistentId ComposingPart = AuthorRootPart(*Composing, Rig.Rigs[0]);
 		const n2io::PersistentId MemberPart = AuthorRootPart(*Member, Rig.Rigs[1]);
 		AuthorRootPart(*Unnamed, Rig.Rigs[2]);

@@ -13,37 +13,38 @@
 
 namespace rl5 {
 
-// The instruction set as a TRiMD Meta: every vector of ISAVectors<S, M> carries Meta<S>, so a kernel or a tdm body
+// The instruction set as a TRiMD Meta: every vector of ISAVectors<S, M, T> carries Meta<S, T>, so a kernel or a tdm body
 // instantiated over a set's vectors by the TUs of two sets is two symbols, each compiled in its own target region,
-// where one TRiMD type would be one COMDAT the linker fills with whichever set's copy it meets first.
-template<InstructionSet S>
+// where one TRiMD type would be one COMDAT the linker fills with whichever set's copy it meets first. T is the storage
+// of a set whose half-float kernels compile under a target of their own, SSE's (Macros.h), and Float everywhere else.
+template<InstructionSet S, FloatingPointType T = FloatingPointType::Float>
 struct Meta {};
 
 // The instruction set a vector of ISAVectors carries as its Meta.
 template<typename TFVec>
 struct SetOfVec;
 
-template<typename T, trimd::FPModel M, InstructionSet S>
-struct SetOfVec<trimd::scalar::T128<T, M, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+template<typename T, trimd::FPModel M, InstructionSet S, FloatingPointType U>
+struct SetOfVec<trimd::scalar::T128<T, M, Meta<S, U>>> : std::integral_constant<InstructionSet, S> {};
 
 #if defined(RL5_BUILD_WITH_SSE) || defined(RL5_BUILD_WITH_AVX) || defined(RL5_BUILD_WITH_AVX512)
-template<trimd::FPModel M, std::size_t Lanes, InstructionSet S>
-struct SetOfVec<trimd::sse::TF128<M, Lanes, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+template<trimd::FPModel M, std::size_t Lanes, InstructionSet S, FloatingPointType T>
+struct SetOfVec<trimd::sse::TF128<M, Lanes, Meta<S, T>>> : std::integral_constant<InstructionSet, S> {};
 #endif  // RL5_BUILD_WITH_SSE || RL5_BUILD_WITH_AVX || RL5_BUILD_WITH_AVX512
 
 #if defined(RL5_BUILD_WITH_AVX) || defined(RL5_BUILD_WITH_AVX512)
-template<trimd::FPModel M, InstructionSet S>
-struct SetOfVec<trimd::avx::TF256<M, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+template<trimd::FPModel M, InstructionSet S, FloatingPointType T>
+struct SetOfVec<trimd::avx::TF256<M, Meta<S, T>>> : std::integral_constant<InstructionSet, S> {};
 #endif  // RL5_BUILD_WITH_AVX || RL5_BUILD_WITH_AVX512
 
 #ifdef RL5_BUILD_WITH_AVX512
-template<trimd::FPModel M, InstructionSet S>
-struct SetOfVec<trimd::avx512::TF512<M, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+template<trimd::FPModel M, InstructionSet S, FloatingPointType T>
+struct SetOfVec<trimd::avx512::TF512<M, Meta<S, T>>> : std::integral_constant<InstructionSet, S> {};
 #endif  // RL5_BUILD_WITH_AVX512
 
 #ifdef RL5_BUILD_WITH_NEON
-template<trimd::FPModel M, std::size_t Lanes, InstructionSet S>
-struct SetOfVec<trimd::neon::TF128<M, Lanes, Meta<S>>> : std::integral_constant<InstructionSet, S> {};
+template<trimd::FPModel M, std::size_t Lanes, InstructionSet S, FloatingPointType T>
+struct SetOfVec<trimd::neon::TF128<M, Lanes, Meta<S, T>>> : std::integral_constant<InstructionSet, S> {};
 #endif  // RL5_BUILD_WITH_NEON
 
 // The widest of an instruction set's three vectors that is the set's own register, not a fallback composite.
@@ -78,12 +79,12 @@ template<typename TF512, typename TF256, typename TF128>
 struct LaneKernelTiles
     : std::integral_constant<bool, (WidestNativeVec<TF512, TF256, TF128>::size() >= 8ul) || IsNEONVec<TF128>::value> {};
 
-// An instruction set's three vectors under one floating point model, each stamped Meta<S>: the native ones, trimd's
+// An instruction set's three vectors under one floating point model, each stamped Meta<S, T>: the native ones, trimd's
 // fallback wrappers for the widths the set lacks, the scalar set's one vector for all three. Defined for the sets the
 // build has, so a kernel TU that names another set's vectors outside its build guard fails at the name instead of
 // compiling a narrower set's kernels under the TU's name. `laneWidths` are the lane kernels' vectors over the three,
 // the ones a rig's instances stride by, zero where no kernel tiles the set.
-template<InstructionSet S, trimd::FPModel M>
+template<InstructionSet S, trimd::FPModel M, FloatingPointType T = FloatingPointType::Float>
 struct ISAVectors;
 
 // The scalar set is the correctness fallback, not a production path: a block over trimd's 8- and 16-wide composites of
@@ -104,9 +105,9 @@ template<trimd::FPModel M>
 constexpr LaneWidths ISAVectors<InstructionSet::Scalar, M>::laneWidths;
 
 #ifdef RL5_BUILD_WITH_SSE
-template<trimd::FPModel M>
-struct ISAVectors<InstructionSet::SSE, M> {
-    using TF128 = trimd::sse::TF128<M, 4, Meta<InstructionSet::SSE>>;
+template<trimd::FPModel M, FloatingPointType T>
+struct ISAVectors<InstructionSet::SSE, M, T> {
+    using TF128 = trimd::sse::TF128<M, 4, Meta<InstructionSet::SSE, T>>;
     using TF256 = trimd::fallback::T256<TF128>;
     using TF512 = trimd::fallback::T512<TF256>;
     static constexpr LaneWidths laneWidths = LaneKernelTiles<TF512, TF256, TF128>::value
@@ -115,8 +116,8 @@ struct ISAVectors<InstructionSet::SSE, M> {
                                                  : LaneWidths{0u, 0u};
 };
 
-template<trimd::FPModel M>
-constexpr LaneWidths ISAVectors<InstructionSet::SSE, M>::laneWidths;
+template<trimd::FPModel M, FloatingPointType T>
+constexpr LaneWidths ISAVectors<InstructionSet::SSE, M, T>::laneWidths;
 #endif  // RL5_BUILD_WITH_SSE
 
 #ifdef RL5_BUILD_WITH_AVX

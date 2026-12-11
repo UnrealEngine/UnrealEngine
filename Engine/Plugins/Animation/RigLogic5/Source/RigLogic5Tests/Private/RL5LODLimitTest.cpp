@@ -1574,6 +1574,15 @@ namespace UE::RL5Module::LODLimitTests
 		const FRL5Residency::FStepRecord& Record = FRL5SharedRigsTestSeam::GetStepRecord(*First);
 		Test.TestTrue(TEXT("nothing fetched, nothing turned to Source, nothing asked again behind the retry delay"), Record.NumFetches == 0u && Record.NumSourceFallbacks == 0u);
 	}
+
+	// Whether a rig of Rig asked half floats for Game runs half floats on this machine.
+	bool RunsHalfFloats(const FAuthoredRig& Rig, const ITargetPlatform* Game)
+	{
+		FRL5Configuration UnderHalfFloat = FRL5Configuration::OfPlatform(n2io::PersistentId(), Game);
+		UnderHalfFloat.FloatingPointType = ERL5FloatingPointType::HalfFloat;
+		const TValueOrError<TSharedRef<FRL5RigLogic>, rl5::Result> Made = FRL5RigLogic::Create(Rig.Image->TryLock(), UnderHalfFloat);
+		return !Made.HasError() && static_cast<ERL5FloatingPointType>(Made.GetValue()->GetStats(nullptr).floatingPointType) == ERL5FloatingPointType::HalfFloat;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5CompiledLevelKeepsEveryManifestEntry,
@@ -1970,11 +1979,11 @@ bool FRL5CompiledCookWhoseRigDoesNotRestoreWholeFails::RunTest(const FString& Pa
 	}
 	int32 NumCookBuilds = 0;
 	FCompiledCookExtension Extension(NumCookBuilds, false);
-	// Dumped under another pruning threshold than the cook's check states: the library's Restore check refuses the
+	// Dumped under another rotation type than the cook's check states: the library's Restore check refuses the
 	// compiled-metadata unit, and a rig would compile every unit from source units the level leaves out. The storage types
 	// agree.
 	FRL5Configuration Dumped = Extension.Standing.GetDumpConfiguration(Source->GetComposition(), Game);
-	Dumped.TranslationPruningThreshold += 0.5f;
+	Dumped.RotationType = Dumped.RotationType == ERL5RotationType::Quaternions ? ERL5RotationType::EulerAngles : ERL5RotationType::Quaternions;
 	Extension.Dumped = Dumped;
 	AddExpectedErrorPlain(TEXT("its Cooked Content is Compiled units only and the cooked image is refused: the Restore check refused: ")
 		+ UE::RL5Module::Private::DescribeResult(rl5::Result(rl5::Status::CompiledUnitRefused, static_cast<std::size_t>(rl5::CompilationStatus::Configuration))),
@@ -2115,10 +2124,12 @@ bool FRL5CompiledOnlyRigUnderTheSourcePolicyIsRefused::RunTest(const FString& Pa
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5CompiledOnlyRigWhosePruningMovedIsRefused,
-	"RigLogic5.RL5.CompiledUnits.ACompiledOnlyRigWhosePruningThresholdMovedSinceTheCookIsRefusedOnce",
+// A restore takes a compiled unit as it was cooked: a pruning threshold moved since the cook compares nothing and refuses
+// nothing, and the rig evaluates bit for bit as its twin made at the cook's thresholds.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5CompiledOnlyRigWhosePruningMovedRestoresAsCooked,
+	"RigLogic5.RL5.CompiledUnits.ACompiledOnlyRigWhosePruningThresholdMovedSinceTheCookRestoresEveryUnitAsCooked",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FRL5CompiledOnlyRigWhosePruningMovedIsRefused::RunTest(const FString& Parameters)
+bool FRL5CompiledOnlyRigWhosePruningMovedRestoresAsCooked::RunTest(const FString& Parameters)
 {
 	using namespace UE::RL5Module::LODLimitTests;
 
@@ -2136,13 +2147,44 @@ bool FRL5CompiledOnlyRigWhosePruningMovedIsRefused::RunTest(const FString& Param
 		Source->MarkAsGarbage();
 		return false;
 	}
+	UDNA3Asset* TwinInAGame = nullptr;
+	const TSharedPtr<FRL5Residency> Twin = FirstUseInAGame(Cooked, TwinInAGame);
+	const TSharedPtr<FRL5SharedRig> TwinRig = Twin.IsValid() ? Twin->TakeRig().Rig : nullptr;
 	// What a patched ini of a shipped game does: the rig is made under another threshold than its compiled units hold.
+	// 0.5 above the cook's prunes every translation delta of a compile from source.
 	URL5Settings* RL5Settings = GetMutableDefault<URL5Settings>();
 	const float Was = RL5Settings->TranslationPruningThreshold;
 	RL5Settings->TranslationPruningThreshold = Was + 0.5f;
-	TestRefusedOnceAheadOfItsFetch(*this, Cooked, rl5::CompilationStatus::Configuration);
+	UDNA3Asset* InAGame = nullptr;
+	const TSharedPtr<FRL5Residency> Residency = FirstUseInAGame(Cooked, InAGame);
+	const TSharedPtr<FRL5SharedRig> Made = Residency.IsValid() ? Residency->TakeRig().Rig : nullptr;
+	const TOptional<FRL5Configuration> Moved = InAGame != nullptr ? FRL5Configuration::OfAsset(*InAGame, nullptr) : TOptional<FRL5Configuration>();
 	RL5Settings->TranslationPruningThreshold = Was;
-	Source->MarkAsGarbage();
+	if (TestTrue(TEXT("the twin at the cook's thresholds and the rig at the moved one stand"), TwinRig.IsValid() && Made.IsValid() && Moved.IsSet()
+		&& Moved->TranslationPruningThreshold == Was + 0.5f))
+	{
+		const rl5::Stats Units = Made->GetRigLogic().GetStats(nullptr);
+		const rl5::Stats TwinUnits = TwinRig->GetRigLogic().GetStats(nullptr);
+		TestTrue(*FString::Printf(TEXT("every unit restored, none refused: of %u units %u restored, %u refused; the twin's %u"), Units.numUnits, Units.numRestoredUnits,
+			Units.numRefusedUnits, TwinUnits.numUnits), Units.numUnits > 0u && Units.numRestoredUnits == Units.numUnits && Units.numRefusedUnits == 0u
+			&& Units.numUnits == TwinUnits.numUnits);
+		TestEqual(TEXT("nothing turned to Source"), FRL5SharedRigsTestSeam::GetStepRecord(*Residency).NumSourceFallbacks, 0u);
+		TestTrue(TEXT("at each LOD, bit for bit, as the twin at the cook's thresholds"),
+			AreTheSameAtEachLOD(EvaluatedAtEachLOD(Made->GetRigLogic()), EvaluatedAtEachLOD(TwinRig->GetRigLogic())));
+		FRL5Configuration AtTheCooks = Moved.GetValue();
+		AtTheCooks.TranslationPruningThreshold = Was;
+		const TSharedPtr<FRL5RigLogic> FromSourceMoved = ValueOrNull(FRL5RigLogic::Create(Rig.Image->TryLock(), Moved.GetValue()));
+		const TSharedPtr<FRL5RigLogic> FromSourceAtTheCooks = ValueOrNull(FRL5RigLogic::Create(Rig.Image->TryLock(), AtTheCooks));
+		TestTrue(TEXT("compiled from source, the moved threshold prunes what the cook's keeps"), FromSourceMoved.IsValid() && FromSourceAtTheCooks.IsValid()
+			&& !AreTheSameAtEachLOD(EvaluatedAtEachLOD(*FromSourceMoved), EvaluatedAtEachLOD(*FromSourceAtTheCooks)));
+	}
+	for (UDNA3Asset* Each : {Source, TwinInAGame, InAGame})
+	{
+		if (Each != nullptr)
+		{
+			Each->MarkAsGarbage();
+		}
+	}
 	return true;
 }
 
@@ -2161,7 +2203,9 @@ bool FRL5CompiledOnlyRigRefusedAheadOfItsFetchReleasesItsClaimedMeshes::RunTest(
 	{
 		return false;
 	}
-	TArray<uint8> Cooked = CompiledPackageOf(*Source, Game);
+	// The preflight's refusal of Scalar, which walks no layout the cooking machine's vector set lays, behind a Bind's claim
+	// of its mesh. The configuration's bytes are the form, the floating point type, the model, the instruction set.
+	TArray<uint8> Cooked = CompiledPackageOf(*Source, Game, FCarriedByte(3, static_cast<uint8>(ERL5InstructionSet::Scalar)));
 	if (!TestFalse(TEXT("the compiled cook saves"), Cooked.IsEmpty()))
 	{
 		Source->MarkAsGarbage();
@@ -2170,10 +2214,6 @@ bool FRL5CompiledOnlyRigRefusedAheadOfItsFetchReleasesItsClaimedMeshes::RunTest(
 	FAnimNodeFixture Fixture;
 	const TCHAR* const Unprefixed[] = {TEXT("")};
 	Fixture.BuildSkeletalMesh(Unprefixed);
-	// The preflight's refusal of a moved pruning threshold, behind a Bind's claim of its mesh.
-	URL5Settings* RL5Settings = GetMutableDefault<URL5Settings>();
-	const float Was = RL5Settings->TranslationPruningThreshold;
-	RL5Settings->TranslationPruningThreshold = Was + 0.5f;
 	AddExpectedErrorPlain(TEXT("the asset holds compiled units only, so no rig is compiled from source"), EAutomationExpectedErrorFlags::Contains, 1);
 	UDNA3Asset* InAGame = nullptr;
 	const TSharedPtr<FRL5Residency> Residency = ResidencyInAGame(Cooked, InAGame);
@@ -2190,7 +2230,6 @@ bool FRL5CompiledOnlyRigRefusedAheadOfItsFetchReleasesItsClaimedMeshes::RunTest(
 		Residency->KeepAlive(FRL5MeshLOD{0}, nullptr, Fixture.Mesh.Get());
 		TestEqual(TEXT("a mesh told behind the refusal is not claimed"), FRL5SharedRigsTestSeam::GetNumClaimedMeshes(*Residency), 0);
 	}
-	RL5Settings->TranslationPruningThreshold = Was;
 	for (UDNA3Asset* Each : {Source, InAGame})
 	{
 		if (Each != nullptr)
@@ -2216,13 +2255,9 @@ bool FRL5CompiledOnlyRigOfAnotherFloatingPointTypeIsRefused::RunTest(const FStri
 	{
 		return false;
 	}
-	// The dump is in Float (FOneDumpOnEveryPlatform); the game's rig asks half floats, which a machine with half floats
-	// runs: its modules whose compiled units hold Float would compile from source units the asset does not hold. A machine
-	// that resolves half floats to Float restores every unit.
-	FRL5Configuration UnderHalfFloat = FRL5Configuration::OfPlatform(n2io::PersistentId(), Game);
-	UnderHalfFloat.FloatingPointType = ERL5FloatingPointType::HalfFloat;
-	const TValueOrError<TSharedRef<FRL5RigLogic>, rl5::Result> Made = FRL5RigLogic::Create(Rig.Image->TryLock(), UnderHalfFloat);
-	if (Made.HasError() || static_cast<ERL5FloatingPointType>(Made.GetValue()->GetStats(nullptr).floatingPointType) != ERL5FloatingPointType::HalfFloat)
+	// The game's rig asks half floats: its modules whose compiled units hold Float would compile from source units the
+	// asset does not hold.
+	if (!RunsHalfFloats(Rig, Game))
 	{
 		AddInfo(TEXT("this machine does not run half floats: the case is not run"));
 		Source->MarkAsGarbage();
@@ -2546,24 +2581,32 @@ bool FRL5RuntimeAssetStillTurnsToSource::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TArray<uint8> Cooked;
-	if (!TestTrue(TEXT("the Runtime cook saves"), CookedAt(*Source, Game, EDNA3CookedContent::Runtime, Cooked).IsValid()))
+	if (!RunsHalfFloats(Rig, Game))
 	{
+		AddInfo(TEXT("this machine does not run half floats: the case is not run"));
 		Source->MarkAsGarbage();
-		return false;
+		return true;
 	}
-	// The same move as the compiled-only twin's: the compiled units are refused, the source units stand.
-	URL5Settings* RL5Settings = GetMutableDefault<URL5Settings>();
-	const float Was = RL5Settings->TranslationPruningThreshold;
-	RL5Settings->TranslationPruningThreshold = Was + 0.5f;
-	// The first rig under Compiled tells, once, the units it compiles from source behind the refused Metadata check.
+	// The same move as the compiled-only twin's, half floats asked of Float units: the modules whose compiled units hold
+	// Float compile from the source units the asset holds. The configuration's bytes are the form, the floating point
+	// type, the model, the instruction set.
+	TArray<uint8> Cooked;
+	{
+		int32 NumCookBuilds = 0;
+		const FCompiledCookExtension Extension(NumCookBuilds, false, FCarriedByte(1, static_cast<uint8>(ERL5FloatingPointType::HalfFloat)));
+		if (!TestTrue(TEXT("the Runtime cook saves"), CookedAt(*Source, Game, EDNA3CookedContent::Runtime, Cooked).IsValid()))
+		{
+			Source->MarkAsGarbage();
+			return false;
+		}
+	}
+	// The first rig under Compiled tells, once, the units it compiles from source.
 	AddExpectedMessagePlain(TEXT(" units compile from source: "), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	UDNA3Asset* InAGame = nullptr;
 	const TSharedPtr<FRL5Residency> Residency = FirstUseInAGame(Cooked, InAGame);
 	const TSharedPtr<FRL5SharedRig> Made = Residency.IsValid() ? Residency->TakeRig().Rig : nullptr;
 	TestTrue(TEXT("a rig over an image holding every rig unit stands, compiled from source"), Made.IsValid() && InAGame->GetImage()->HoldsEveryRigUnit()
 		&& Made->GetRigLogic().GetStats(nullptr).numRestoredUnits < Made->GetRigLogic().GetStats(nullptr).numUnits);
-	RL5Settings->TranslationPruningThreshold = Was;
 	for (UDNA3Asset* Each : {Source, InAGame})
 	{
 		if (Each != nullptr)

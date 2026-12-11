@@ -172,6 +172,10 @@ MLKernels kernelsSSEFast(FloatingPointType type, bool prefetch, tdm::rot_seq seq
 MLKernels kernelsAVXFast(FloatingPointType type, bool prefetch, tdm::rot_seq sequence);
 MLKernels kernelsAVX512Fast(FloatingPointType type, bool prefetch, tdm::rot_seq sequence);
 MLKernels kernelsNEONFast(FloatingPointType type, bool prefetch, tdm::rot_seq sequence);
+// The SSE set's half-float kernels, in a TU of their own, which kernelsSSE<Model> hands a HalfFloat request to; the
+// Fast one exists where the build has the floating point regions.
+MLKernels kernelsSSEHalfPrecise(bool prefetch, tdm::rot_seq sequence);
+MLKernels kernelsSSEHalfFast(bool prefetch, tdm::rot_seq sequence);
 
 }  // namespace ml
 

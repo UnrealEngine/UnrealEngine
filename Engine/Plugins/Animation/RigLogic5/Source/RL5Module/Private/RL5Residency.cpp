@@ -237,7 +237,10 @@ void FRL5Residency::RefuseRig(const rl5::Result& Refused)
 	check(IsInGameThread());
 	RigResult = Refused;
 	Fetch.Status = ERL5ImageFetch::Resident;
-	ClaimedMeshes.Reset();
+	if (!ClaimedMeshes.IsEmpty())
+	{
+		ReleaseOnAWorker(MoveTemp(ClaimedMeshes));
+	}
 	// A node bound while the first use was pending keeps its key until the generation moves.
 	++BindGeneration;
 	UE_LOGF(LogRL5, Error, "%ls: the rig was refused: %ls", *Name, *UE::RL5Module::Private::DescribeCompiledOnlyRefusal(RigResult));
@@ -360,7 +363,7 @@ bool FRL5Residency::LaunchFirstUse()
 		return false;
 	}
 	// Over an image of compiled units only, a module the units filter leaves to source - a refused compiled-metadata unit
-	// (a pruning threshold, rotation type or GUI mapping moved since the cook), another storage type, a block layout the
+	// (a rotation type or GUI mapping moved since the cook), another storage type, a block layout the
 	// rig does not walk - makes it keep source units the layout holds no bytes of: a read that fails, a miss, retried for
 	// ever. Every such reason is one fact, the filter keeping a unit with no bytes, read from the inline units and the
 	// manifest alone over every LOD any window asks: asked ahead of the fetch, its refusal stands as a refused rig's, and

@@ -214,6 +214,10 @@ public:
 	// Game thread.
 	RL5MODULE_API TArray<FRL5ResidencyStats> ListResidencies(FOutputDevice* Output = nullptr) const;
 
+	// Waits for the task in flight of every residency, those pending release included: past it no task reads what its
+	// launch handed it. Game thread.
+	void WaitForTasks();
+
 private:
 	// GetResidency with the platform FRL5Configuration::OfAsset takes for Running: the editor's own, none in a build
 	// without the editor.

@@ -38,23 +38,6 @@ namespace rl5 {
 
 namespace {
 
-// The sequence and unit are read under Euler rotation only, whatever the rows store, so the Configuration decides
-// whether a descriptor outside its enums is read (DNA3's RotationConventionInvalid judges it only on a fragment
-// storing Euler rows); an unauthored descriptor reads Invalid, and an Euler rig whose angles have no unit is
-// refused rather than defaulted.
-Result conventionOf(const Fragment& fragment, RotationType rotationType, EulerConvention* convention) {
-    const auto descriptor = fragment.descriptor();
-    const dna3::RotationMeasure unit = descriptor.rotationMeasure();
-    *convention =
-        EulerConvention{descriptor.rotationSequence(), descriptor.rotationSigns(), unit == dna3::RotationMeasure::Degree};
-    if ((rotationType == RotationType::EulerAngles) &&
-        (!tdm::rot_seq_valid(convention->sequence) ||
-         ((unit != dna3::RotationMeasure::Degree) && (unit != dna3::RotationMeasure::Radian)))) {
-        return Status::ModuleRefused;
-    }
-    return Status::Ok;
-}
-
 // A stored offset record as the transform it is; the scale field is unread.
 ConstraintsTransform transformOf(const dna3::TransformOffset& offset) {
     ConstraintsTransform transform = identityTransform();

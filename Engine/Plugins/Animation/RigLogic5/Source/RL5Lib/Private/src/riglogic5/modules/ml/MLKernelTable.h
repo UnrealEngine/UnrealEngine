@@ -135,12 +135,18 @@ struct ISAKernels {
     static MLKernels of(FloatingPointType type, bool prefetch, tdm::rot_seq sequence) {
 #ifdef RL5_BUILD_WITH_HALF_FLOATS
         if (type == FloatingPointType::HalfFloat) {
-            return kernelsWith<std::uint16_t, typename ISA::TF512, typename ISA::TF256, typename ISA::TF128>(prefetch, sequence);
+            return with<std::uint16_t>(prefetch, sequence);
         }
 #else
         RL5_UNUSED(type);
 #endif  // RL5_BUILD_WITH_HALF_FLOATS
-        return kernelsWith<float, typename ISA::TF512, typename ISA::TF256, typename ISA::TF128>(prefetch, sequence);
+        return with<float>(prefetch, sequence);
+    }
+
+    // The entry of one storage, weights of type T.
+    template<typename T>
+    static MLKernels with(bool prefetch, tdm::rot_seq sequence) {
+        return kernelsWith<T, typename ISA::TF512, typename ISA::TF256, typename ISA::TF128>(prefetch, sequence);
     }
 };
 

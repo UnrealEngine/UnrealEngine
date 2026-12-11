@@ -38,6 +38,9 @@ namespace rl5 {
 namespace quaternion {
 
 using SSEPreciseVectors = ISAVectors<InstructionSet::SSE, trimd::FPModel::Precise>;
+        #ifdef RL5_BUILD_WITH_HALF_FLOATS
+using SSEPreciseHalfVectors = ISAVectors<InstructionSet::SSE, trimd::FPModel::Precise, FloatingPointType::HalfFloat>;
+        #endif  // RL5_BUILD_WITH_HALF_FLOATS
 
 template Kernels kernelsWith<float,
                              QuaternionToEuler<tdm::rot_seq::xzy, SSEPreciseVectors::TF256>,
@@ -46,10 +49,10 @@ template Kernels kernelsWith<float,
                              SSEPreciseVectors::TF128>();
         #ifdef RL5_BUILD_WITH_HALF_FLOATS
 template Kernels kernelsWith<std::uint16_t,
-                             QuaternionToEuler<tdm::rot_seq::xzy, SSEPreciseVectors::TF256>,
-                             SSEPreciseVectors::TF512,
-                             SSEPreciseVectors::TF256,
-                             SSEPreciseVectors::TF128>();
+                             QuaternionToEuler<tdm::rot_seq::xzy, SSEPreciseHalfVectors::TF256>,
+                             SSEPreciseHalfVectors::TF512,
+                             SSEPreciseHalfVectors::TF256,
+                             SSEPreciseHalfVectors::TF128>();
         #endif  // RL5_BUILD_WITH_HALF_FLOATS
 
 }  // namespace quaternion

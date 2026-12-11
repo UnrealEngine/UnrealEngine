@@ -22,6 +22,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Serialization/CompactBinary.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectSaveContext.h"
 #endif
@@ -43,21 +44,10 @@ namespace UE::RL5Module::Private
 		const int64 Policy = EnumeratorValueOf(*StaticEnum<ERL5RepresentationPolicy>(), CVarRepresentationPolicy.GetValueOnGameThread());
 		return Policy == static_cast<int64>(ERL5RepresentationPolicy::Source) ? rl5::UnitRepresentation::Source : rl5::UnitRepresentation::Compiled;
 	}
-
-#if WITH_EDITOR
-	// The code a cook's package is made by: the RigLogic 5 revision the compiled units are dumped by, and the form of the
-	// configuration the package carries.
-	static void HashRigLogic5Revision(FCbFieldViewIterator, UE::Cook::FCookDependencyContext& Context)
-	{
-		Context.Update(DNA3LIB_RIGLOGIC5_REVISION, sizeof(DNA3LIB_RIGLOGIC5_REVISION) - 1);
-		const uint8 Form = FRL5Configuration::CookedConfigurationForm;
-		Context.Update(&Form, sizeof(Form));
-	}
-#endif
 }
 
 #if WITH_EDITOR
-UE_COOK_DEPENDENCY_FUNCTION(HashRigLogic5Revision, UE::RL5Module::Private::HashRigLogic5Revision);
+UE_COOK_DEPENDENCY_FUNCTION(HashRigLogic5Cook, FRL5ImageExtension::HashCookDependency);
 #endif
 
 FRL5ImageExtension::FRL5ImageExtension()
@@ -149,7 +139,7 @@ TUniquePtr<const n2io::ImageFilter> FRL5ImageExtension::MakeCompiledRigUnits(con
 	return FRL5ResidencyTask::MakeRigUnits(this, Cooked, GetDumpConfiguration(Composition, Target), rl5::UnitRepresentation::Compiled);
 }
 
-FRL5Configuration FRL5ImageExtension::GetDumpConfiguration(n2io::PersistentId Composition, const ITargetPlatform* Target) const
+FRL5Configuration FRL5ImageExtension::GetDumpConfiguration(n2io::PersistentId Composition, const ITargetPlatform* Target)
 {
 	FRL5Configuration Result = FRL5Configuration::OfPlatform(Composition, Target);
 	Result.InstructionSet = GetDefault<URL5Settings>()->GetCookedInstructionSet(FName(*(Target != nullptr ? Target : GetTargetPlatformManagerRef().GetRunningTargetPlatform())->IniPlatformName()));
@@ -177,10 +167,34 @@ TArray<uint8> FRL5ImageExtension::GetCookedConfiguration(const ITargetPlatform* 
 	return FRL5Configuration::OfPlatform(n2io::PersistentId(), Target).ToCookedConfiguration();
 }
 
+void FRL5ImageExtension::HashCookDependency(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+{
+	const FString PlatformName(Args.AsString());
+	const ITargetPlatform* Target = GetTargetPlatformManagerRef().FindTargetPlatform(PlatformName);
+	if (Target == nullptr)
+	{
+		Context.LogError(FString::Printf(TEXT("%s is no target platform the editor holds"), *PlatformName));
+		return;
+	}
+	Context.Update(DNA3LIB_RIGLOGIC5_REVISION, sizeof(DNA3LIB_RIGLOGIC5_REVISION) - 1);
+	const uint8 Form = FRL5Configuration::CookedConfigurationForm;
+	Context.Update(&Form, sizeof(Form));
+	HashCookResolution(GetDumpConfiguration(n2io::PersistentId(), Target), FRL5Configuration::OfPlatform(n2io::PersistentId(), Target), Context);
+}
+
+void FRL5ImageExtension::HashCookResolution(const FRL5Configuration& Dumped, const FRL5Configuration& Carried, UE::Cook::FCookDependencyContext& Context)
+{
+	const uint8 Resolved[] = {static_cast<uint8>(Dumped.FloatingPointType), static_cast<uint8>(Carried.FloatingPointModel), static_cast<uint8>(Carried.InstructionSet),
+		static_cast<uint8>(Dumped.InstructionSet)};
+	Context.Update(Resolved, sizeof(Resolved));
+}
+
 TArray<UE::Cook::FCookDependency, TInlineAllocator<3>> FRL5ImageExtension::GetCookDependencies(const ITargetPlatform* Target) const
 {
 	TArray<UE::Cook::FCookDependency, TInlineAllocator<3>> Dependencies;
-	Dependencies.Add(UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(HashRigLogic5Revision), FCbFieldIterator()));
+	FCbWriter Arguments;
+	Arguments.AddString((Target != nullptr ? Target : GetTargetPlatformManagerRef().GetRunningTargetPlatform())->PlatformName());
+	Dependencies.Add(UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(HashRigLogic5Cook), Arguments.Save()));
 	Dependencies.Add(UE::Cook::FCookDependency::ConsoleVariable(TEXT("a.RigLogic5.RepresentationPolicy"), Target, true));
 	Dependencies.Add(UE::Cook::FCookDependency::SettingsObject(GetDefault<URL5Settings>()));
 	return Dependencies;

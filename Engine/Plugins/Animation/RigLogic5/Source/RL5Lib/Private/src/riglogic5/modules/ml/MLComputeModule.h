@@ -30,6 +30,8 @@ public:
                               MemoryResource* memRes) const override;
     void destroyState(ComputeState* state, MemoryResource* memRes) const override;
     ModuleMetadata metadata() const override;
+    // The default's rule, but a listing of half floats under a reading of floats: Adapted, its restore widening them.
+    CompilationStatus validate(const Configuration& stated, const CompiledModuleMetadata& listed) const override;
     Result compile(CompileContext* context, ComputeUnit* unit) const override;
     // Refused where a chunk states other LODs than the span the unit's chunk states.
     Result dump(const ComputeUnit* unit, const Ports& ports, Fragment* fragment, n2io::UnitId unitId) const override;

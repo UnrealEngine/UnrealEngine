@@ -136,7 +136,7 @@ bool sharedColumnsShort(const TView& view, n2io::LengthType numIds) {
 
 // The target spans address the concatenated targets of both tables in 32 bits; a total past them is a defect
 // of this reader's shape, not a fact of the fragment, and is refused rather than wrapped.
-constexpr std::uint64_t kOffsetCeiling = std::numeric_limits<std::uint32_t>::max();
+constexpr std::uint64_t kTargetOffsetCeiling = std::numeric_limits<std::uint32_t>::max();
 
 // A weights row shorter than its joints row, or the targets so far past the spans, refuses the table; `total`
 // accumulates the rows' joints.
@@ -144,7 +144,7 @@ template<class TView>
 bool targetRowsRefused(const TView& view, n2io::LengthType numIds, std::uint64_t* total) {
     for (n2io::LengthType s = 0u; s < numIds; ++s) {
         const std::uint64_t joints = view.targetJointIds()[s].length();
-        if ((view.targetWeights()[s].length() < joints) || (joints > kOffsetCeiling - *total)) {
+        if ((view.targetWeights()[s].length() < joints) || (joints > kTargetOffsetCeiling - *total)) {
             return true;
         }
         *total += joints;

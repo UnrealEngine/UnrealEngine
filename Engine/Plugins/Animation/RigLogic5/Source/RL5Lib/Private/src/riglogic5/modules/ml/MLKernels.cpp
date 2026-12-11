@@ -9,6 +9,8 @@
 
 namespace rl5 {
 
+namespace ml {
+
 namespace {
 
 // One instruction set's two arms.
@@ -25,8 +27,10 @@ constexpr InstructionSets<KernelFactory> kKernelFactories{KernelFactory{&ml::ker
 
 }  // namespace
 
+}  // namespace ml
+
 MLKernels kernelsOf(const ActiveFeatures& features, bool prefetch, tdm::rot_seq sequence) {
-    const KernelFactory& entry = kKernelFactories[features.instructionSet];
+    const ml::KernelFactory& entry = ml::kKernelFactories[features.instructionSet];
     MLKernels kernels = armOf(features, entry.precise, entry.fast)(features.floatingPointType, prefetch, sequence);
 #if defined(_MSC_VER) && !defined(__clang__)
     // MSVC 19.44 emits a separate broadcast per fused AVX-512 multiply-add and runs the contracted

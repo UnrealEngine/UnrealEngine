@@ -219,6 +219,7 @@ void URL5SharedRigs::Deinitialize()
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollect);
 	// At exit the game thread waits for each task in flight, its reads included, and ends its result here: the game
 	// thread runs no batch's callback at exit, and a task a residency's end hands it would run at no later frame.
+	WaitForTasks();
 	TArray<TSharedRef<FRL5Residency>> Ending;
 	Residencies.GenerateValueArray(Ending);
 	Ending.Append(PendingRelease);
@@ -226,7 +227,6 @@ void URL5SharedRigs::Deinitialize()
 	const TOptional<FRL5FrameEnd> FrameEnd = MakeFrameEnd();
 	for (const TSharedRef<FRL5Residency>& Each : Ending)
 	{
-		Each->WaitForTask();
 		// Joined here, so the join inside the release finds no task and the arrival's result is released.
 		Each->JoinEvaluations();
 		Each->ReleaseCompletedTask(FrameEnd.GetPtrOrNull());
@@ -239,6 +239,19 @@ void URL5SharedRigs::Deinitialize()
 	MemoryResources.Reset();
 #endif
 	Super::Deinitialize();
+}
+
+void URL5SharedRigs::WaitForTasks()
+{
+	check(IsInGameThread());
+	for (const TPair<TObjectKey<const UDNA3Asset>, TSharedRef<FRL5Residency>>& Each : Residencies)
+	{
+		Each.Value->WaitForTask();
+	}
+	for (const TSharedRef<FRL5Residency>& Each : PendingRelease)
+	{
+		Each->WaitForTask();
+	}
 }
 
 #if WITH_EDITOR

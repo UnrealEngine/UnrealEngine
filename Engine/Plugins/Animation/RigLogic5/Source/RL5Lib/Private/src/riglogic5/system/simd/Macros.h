@@ -39,12 +39,14 @@
 // RL5_BUILD_WITH_AVX2 and FMA under RL5_BUILD_WITH_FMA; AVX512 is avx512f with avx512cd, avx512bw, avx512dq and avx512vl (avx2
 // implied) and FMA in every build (the tier has a fused multiply-add of its own, which a compiler contracts a Fast arm
 // to with or without the option, so its kernels request it alike), the SSE set staying without FMA so that its Fast arm compiles
-// and runs the product and the sum in a build with FMA; every x86 set adds F16C under half floats, the half-float loads,
-// which gcc and clang take as an AVX-class feature and encode the whole region as VEX, the SSE set's float kernels
-// included; NEON is the AArch64 baseline without the FP16 feature (the kernels convert halves and compute in float). An
-// autodetected x86 set or feature is declared like a built one: Detect.h resolves it to built wherever the region
-// delivers; an autodetected NEON set only where the predefines report NEON, as Detect.h resolves it. ARM before x86, as
-// trimd/Platform.h orders them: ARM64EC predefines _M_X64 beside _M_ARM64EC and is the ARM target.
+// and runs the product and the sum in a build with FMA; the AVX and AVX512 sets add F16C under half floats, the half-float
+// loads, and the SSE set adds it only in a TU that declares `TRIMD_TARGET_REGION_WITH_F16C` itself, its half kernels' TU:
+// gcc and clang take F16C as an AVX-class feature and encode a region with it as VEX, so the SSE set's float kernels stay
+// legacy SSE4.2 code, which runs on every machine with SSE4.2; NEON is the AArch64 baseline without the FP16 feature (the
+// kernels convert halves and compute in float). An autodetected x86 set or feature is declared like a built one: Detect.h
+// resolves it to built wherever the region delivers; an autodetected NEON set only where the predefines report NEON, as Detect.h
+// resolves it. ARM before x86, as trimd/Platform.h orders them: ARM64EC predefines _M_X64 beside _M_ARM64EC and is the ARM
+// target.
 #if defined(__aarch64__) || defined(__arm__) || defined(_M_ARM64) || defined(_M_ARM64EC) || defined(_M_ARM)
     #define RL5_ARM 1
 #elif defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
@@ -121,9 +123,12 @@
     #endif
 #endif
 
-#if defined(RL5_REGION_X86) && (defined(RL5_BUILD_WITH_HALF_FLOATS) || defined(RL5_AUTODETECT_HALF_FLOATS)) &&                   \
-    !defined(TRIMD_ENABLE_F16C)
-    #define TRIMD_ENABLE_F16C
+#if defined(RL5_REGION_X86) && (defined(RL5_BUILD_WITH_HALF_FLOATS) || defined(RL5_AUTODETECT_HALF_FLOATS))
+    #if !defined(TRIMD_TARGET_REGION_SSE) && !defined(TRIMD_ENABLE_F16C)
+        #define TRIMD_ENABLE_F16C
+    #endif
+#else
+    #undef TRIMD_TARGET_REGION_WITH_F16C
 #endif
 
 // Without RL5_BUILD_WITH_FP_REGIONS TRiMD's regions are off: the pairs are empty, TRIMD_FP_REGIONS_AVAILABLE is

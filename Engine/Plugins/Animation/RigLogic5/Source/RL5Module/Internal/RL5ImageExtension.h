@@ -8,6 +8,8 @@
 #include "RL5Configuration.h"
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
+#include "Serialization/CompactBinary.h"
 #endif
 
 #include <dna3/Filters.h>
@@ -52,12 +54,21 @@ public:
 	// What CookImage states for Target, the editor's running platform where Target is null: OfPlatform with the set
 	// URL5Settings::GetCookedInstructionSet names, never Any, and the floating point model, which no compiled unit's bytes
 	// depend on, at its default: neither the model nor the instruction set a game runs is in GetCookKey.
-	RL5MODULE_API FRL5Configuration GetDumpConfiguration(n2io::PersistentId Composition, const ITargetPlatform* Target) const;
-	// What a cook for Target depends on: the RigLogic 5 revision the compiled units are dumped by, a function of code;
+	static RL5MODULE_API FRL5Configuration GetDumpConfiguration(n2io::PersistentId Composition, const ITargetPlatform* Target);
+	// What a cook for Target depends on: HashCookDependency over Target's platform name;
 	// a.RigLogic5.RepresentationPolicy for Target and URL5Settings, which hold the policy and the per-platform values a
 	// cooked package carries or dumps by: values a project or a platform sets. A change of a carried value alone saves the
 	// package again under the same GetCookKey, its compiled units taken from the derived data cache.
 	RL5MODULE_API TArray<UE::Cook::FCookDependency, TInlineAllocator<3>> GetCookDependencies(const ITargetPlatform* Target) const;
+	// The cook dependency function: the RigLogic 5 revision the compiled units are dumped by, the form of the configuration
+	// the package carries, and HashCookResolution of what GetDumpConfiguration and FRL5Configuration::OfPlatform resolve for
+	// the target whose ITargetPlatform::PlatformName is Args' one string. An incremental cook runs it again over the
+	// recorded Args, so a change of the resolution with the settings unchanged cooks the package again; a target the editor
+	// does not hold is an error, which cooks it again. Game thread or a parallel game thread.
+	static RL5MODULE_API void HashCookDependency(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context);
+	// The resolved values that decide a cooked package's bytes beside the settings: Dumped's floating point type and
+	// instruction set (the joints layout), Carried's floating point model and instruction set (the game's).
+	static RL5MODULE_API void HashCookResolution(const FRL5Configuration& Dumped, const FRL5Configuration& Carried, UE::Cook::FCookDependencyContext& Context);
 	// Declares GetCookDependencies as the save's build dependencies: they change the cooked bytes the save writes, not
 	// what a load of the package reads.
 	RL5MODULE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) const override;

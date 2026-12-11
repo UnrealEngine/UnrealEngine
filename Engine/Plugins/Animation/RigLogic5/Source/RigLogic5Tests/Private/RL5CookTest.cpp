@@ -5,6 +5,7 @@
 
 #include "DNA3Asset.h"
 #include "DNA3AssetCustomVersion.h"
+#include "DNA3AssetTestSeam.h"
 #include "DNA3Image.h"
 #include "DNA3ImageExtension.h"
 #include "DNA3Module.h"
@@ -21,8 +22,11 @@
 #include "RL5StreamedImage.h"
 
 #include "CoreMinimal.h"
+#include "Algo/Count.h"
 #include "Async/Async.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookDependencyContext.h"
+#include "Cooker/CookEvents.h"
 #include "Engine/Engine.h"
 #include "Hash/Blake3.h"
 #include "HAL/IConsoleManager.h"
@@ -31,6 +35,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/DataValidation.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleManager.h"
 #include "PlatformInfo.h"
 #include "Serialization/ArchiveSavePackageData.h"
@@ -38,6 +43,7 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/ArchiveCookContext.h"
 #include "UObject/Class.h"
+#include "UObject/CookEnums.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -57,6 +63,19 @@ namespace UE::RL5Module::CookTests
 	static ITargetPlatformManagerModule& TargetPlatforms()
 	{
 		return GetTargetPlatformManagerRef();
+	}
+
+	// What Hash adds to a cook dependency context; none where it reports an error.
+	static TOptional<FBlake3Hash> HashThrough(TFunctionRef<void(UE::Cook::FCookDependencyContext&)> Hash)
+	{
+		FBlake3 Hasher;
+		bool bError = false;
+		UE::Cook::FCookDependencyContext Context(&Hasher, [&bError](ELogVerbosity::Type, FString&&, bool bInvalidated)
+		{
+			bError |= bInvalidated;
+		}, NAME_None);
+		Hash(Context);
+		return bError ? TOptional<FBlake3Hash>() : TOptional<FBlake3Hash>(Hasher.Finalize());
 	}
 
 	// A cook's PostSaveRoot of Asset's package for Target.
@@ -611,13 +630,14 @@ bool FDNA3CookTheClassSchemaHoldsNoSettingACookReads::RunTest(const FString& Par
 	return TestTrue(TEXT("neither the console variable nor the setting changes the class schema"), AsItIs == UnderSource && AsItIs == UnderHalfFloat);
 }
 
-// A cook for a target declares three dependencies: the console variable a.RigLogic5.RepresentationPolicy, the settings
-// object URL5Settings, and the function hashing the RigLogic 5 revision its compiled units are dumped by, which the
-// class schema does not hold. Counted, not named: no engine plugin reads a declared dependency back.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookACookDeclaresThreeDependencies,
-	"RigLogic5.DNA3.Cook.ACookDeclaresThreeDependenciesTheRigLogic5RevisionAmongThem",
+// The image extension declares three dependencies of a cook for a target: the console variable
+// a.RigLogic5.RepresentationPolicy, the settings object URL5Settings, and the function hashing the RigLogic 5 revision
+// its compiled units are dumped by, which the class schema does not hold, and what the cook resolved for the target.
+// Counted, not named: no engine plugin reads a declared dependency back.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookTheImageExtensionDeclaresThreeDependencies,
+	"RigLogic5.DNA3.Cook.TheImageExtensionDeclaresThreeDependenciesTheRigLogic5RevisionAmongThem",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FDNA3CookACookDeclaresThreeDependencies::RunTest(const FString& Parameters)
+bool FDNA3CookTheImageExtensionDeclaresThreeDependencies::RunTest(const FString& Parameters)
 {
 	using namespace UE::RL5Module::CookTests;
 
@@ -628,9 +648,189 @@ bool FDNA3CookACookDeclaresThreeDependencies::RunTest(const FString& Parameters)
 	}
 	const FRL5ImageExtension Extension;
 	const TArray<UE::Cook::FCookDependency, TInlineAllocator<3>> Dependencies = Extension.GetCookDependencies(Running);
-	return TestTrue(TEXT("the cook declares three dependencies: the console variable, the settings object and the RigLogic 5 revision"), Dependencies.Num() == 3);
+	return TestTrue(TEXT("the image extension declares three dependencies: the console variable, the settings object and the RigLogic 5 revision"), Dependencies.Num() == 3);
 }
 
+// The image extension's cook dependency function, run over the arguments a cook for a target records, hashes what the
+// cook resolves for that target: equal for two targets whose resolved floating point type, model, game's instruction set
+// and cooked instruction set are equal, the editor's and a game's of one platform or two platforms set alike; different
+// where one of them differs. Over explicit resolved values, as no seam moves the platform table with the settings
+// unchanged, a change of any one of the four moves the hash.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5SettingsTheCookDependencyHashesWhatTheCookResolved,
+	"RigLogic5.RL5.Settings.TheCookDependencyHashesWhatTheCookResolvesForItsTarget",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FRL5SettingsTheCookDependencyHashesWhatTheCookResolved::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::CookTests;
+
+	const ITargetPlatform* Running = TargetPlatforms().GetRunningTargetPlatform();
+	const ITargetPlatform* Game = GameTarget();
+	if (!TestNotNull(TEXT("the running platform's target"), Running) || !TestNotNull(TEXT("a game's target of the running platform"), Game))
+	{
+		return false;
+	}
+	const FRL5ImageExtension Extension;
+	const auto HashFor = [&Extension](const ITargetPlatform* Target)
+	{
+		const TArray<UE::Cook::FCookDependency, TInlineAllocator<3>> Dependencies = Extension.GetCookDependencies(Target);
+		const UE::Cook::FCookDependency* Function = Dependencies.FindByPredicate([](const UE::Cook::FCookDependency& Each)
+		{
+			return Each.GetType() == UE::Cook::ECookDependency::Function;
+		});
+		return Function != nullptr ? HashThrough([Function](UE::Cook::FCookDependencyContext& Context) { FRL5ImageExtension::HashCookDependency(Function->GetFunctionArgs(), Context); })
+			: TOptional<FBlake3Hash>();
+	};
+	const auto Resolves = [](const ITargetPlatform* Target)
+	{
+		const FRL5Configuration Dumped = FRL5ImageExtension::GetDumpConfiguration(n2io::PersistentId(), Target);
+		const FRL5Configuration Carried = FRL5Configuration::OfPlatform(n2io::PersistentId(), Target);
+		return TArray<uint8>{static_cast<uint8>(Dumped.FloatingPointType), static_cast<uint8>(Carried.FloatingPointModel), static_cast<uint8>(Carried.InstructionSet),
+			static_cast<uint8>(Dumped.InstructionSet)};
+	};
+	const TOptional<FBlake3Hash> OfRunning = HashFor(Running);
+	const TOptional<FBlake3Hash> OfGame = HashFor(Game);
+	TestTrue(*FString::Printf(TEXT("%s and %s, named apart, resolve alike and hash alike"), *Running->PlatformName(), *Game->PlatformName()),
+		Running->PlatformName() != Game->PlatformName() && Resolves(Running) == Resolves(Game) && OfRunning.IsSet() && OfRunning == OfGame);
+
+	ITargetPlatform* const* Found = TargetPlatforms().GetTargetPlatforms().FindByPredicate([Running](const ITargetPlatform* Target)
+	{
+		return Target->IniPlatformName() != Running->IniPlatformName();
+	});
+	if (Found == nullptr)
+	{
+		AddWarning(TEXT("two platforms not run: the editor knows no target platform of another ini platform than the running one"));
+	}
+	else
+	{
+		const ITargetPlatform* Other = *Found;
+		URL5Settings* Settings = GetMutableDefault<URL5Settings>();
+		const FPerPlatformRL5FloatingPointType TypeWas = Settings->FloatingPointType;
+		const FPerPlatformRL5FloatingPointModel ModelWas = Settings->FloatingPointModel;
+		const FPerPlatformRL5InstructionSet InstructionSetWas = Settings->InstructionSet;
+		const FPerPlatformRL5JointsLayout LayoutWas = Settings->JointsLayout;
+		Settings->FloatingPointType = FPerPlatformRL5FloatingPointType();
+		Settings->FloatingPointType.Default = static_cast<int32>(ERL5CookedFloatingPointType::Float);
+		Settings->FloatingPointModel = FPerPlatformRL5FloatingPointModel();
+		Settings->FloatingPointModel.Default = static_cast<int32>(ERL5FloatingPointModel::Precise);
+		Settings->InstructionSet = FPerPlatformRL5InstructionSet();
+		Settings->InstructionSet.Default = static_cast<int32>(ERL5InstructionSet::AVX);
+		Settings->JointsLayout = FPerPlatformRL5JointsLayout();
+		Settings->JointsLayout.Default = static_cast<int32>(ERL5CookedJointsLayout::SixteenRows);
+		const TOptional<FBlake3Hash> Alike = HashFor(Running);
+		TestTrue(*FString::Printf(TEXT("%s and %s set alike resolve alike and hash alike"), *Running->PlatformName(), *Other->PlatformName()),
+			Resolves(Running) == Resolves(Other) && Alike.IsSet() && Alike == HashFor(Other));
+		const FName OtherName(*Other->IniPlatformName());
+		Settings->FloatingPointModel.PerPlatform.Add(OtherName, static_cast<int32>(ERL5FloatingPointModel::Fast));
+		TestTrue(TEXT("the floating point model resolved apart: hashed apart"), HashFor(Other).IsSet() && HashFor(Other) != Alike);
+		Settings->FloatingPointModel.PerPlatform.Remove(OtherName);
+		Settings->InstructionSet.PerPlatform.Add(OtherName, static_cast<int32>(ERL5InstructionSet::SSE));
+		TestTrue(TEXT("the game's instruction set resolved apart: hashed apart"), HashFor(Other).IsSet() && HashFor(Other) != Alike);
+		Settings->InstructionSet.PerPlatform.Remove(OtherName);
+		Settings->JointsLayout.PerPlatform.Add(OtherName, static_cast<int32>(ERL5CookedJointsLayout::EightRows));
+		TestTrue(TEXT("the cooked instruction set resolved apart: hashed apart"), HashFor(Other).IsSet() && HashFor(Other) != Alike);
+		Settings->FloatingPointType = TypeWas;
+		Settings->FloatingPointModel = ModelWas;
+		Settings->InstructionSet = InstructionSetWas;
+		Settings->JointsLayout = LayoutWas;
+	}
+
+	const FRL5Configuration Dumped = FRL5ImageExtension::GetDumpConfiguration(n2io::PersistentId(), Running);
+	const FRL5Configuration Carried = FRL5Configuration::OfPlatform(n2io::PersistentId(), Running);
+	const auto HashOf = [](const FRL5Configuration& Dump, const FRL5Configuration& Carry)
+	{
+		return HashThrough([&Dump, &Carry](UE::Cook::FCookDependencyContext& Context) { FRL5ImageExtension::HashCookResolution(Dump, Carry, Context); });
+	};
+	const TOptional<FBlake3Hash> AsResolved = HashOf(Dumped, Carried);
+	TestTrue(TEXT("the same resolved values hash alike"), AsResolved.IsSet() && AsResolved == HashOf(FRL5Configuration(Dumped), FRL5Configuration(Carried)));
+	FRL5Configuration Moved = Dumped;
+	Moved.FloatingPointType = Dumped.FloatingPointType == ERL5FloatingPointType::Float ? ERL5FloatingPointType::HalfFloat : ERL5FloatingPointType::Float;
+	TestTrue(TEXT("another floating point type: another hash"), HashOf(Moved, Carried) != AsResolved);
+	Moved = Dumped;
+	Moved.InstructionSet = Dumped.InstructionSet == ERL5InstructionSet::AVX ? ERL5InstructionSet::SSE : ERL5InstructionSet::AVX;
+	TestTrue(TEXT("another cooked instruction set: another hash"), HashOf(Moved, Carried) != AsResolved);
+	Moved = Carried;
+	Moved.FloatingPointModel = Carried.FloatingPointModel == ERL5FloatingPointModel::Fast ? ERL5FloatingPointModel::Precise : ERL5FloatingPointModel::Fast;
+	TestTrue(TEXT("another floating point model: another hash"), HashOf(Dumped, Moved) != AsResolved);
+	Moved = Carried;
+	Moved.InstructionSet = Carried.InstructionSet == ERL5InstructionSet::AVX ? ERL5InstructionSet::SSE : ERL5InstructionSet::AVX;
+	TestTrue(TEXT("another game's instruction set: another hash"), HashOf(Dumped, Moved) != AsResolved);
+	return true;
+}
+
+// The asset's cooked-content dependency, run over the arguments a cook for a target records, hashes the level the cook
+// keeps, never the stated value alone: a game's target hashes each level apart, a value naming no level as Runtime, and
+// a level stated for the platform's group as that level; the editor's target, which keeps everything, hashes every
+// stated value as a game's Everything. A cook for a target declares it beside the image extension's own.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookTheCookedContentDependencyHashesTheLevelKept,
+	"RigLogic5.DNA3.Cook.TheCookedContentDependencyHashesTheLevelTheCookKeepsForItsTarget",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3CookTheCookedContentDependencyHashesTheLevelKept::RunTest(const FString& Parameters)
+{
+	using namespace UE::RL5Module::CookTests;
+
+	const ITargetPlatform* Running = TargetPlatforms().GetRunningTargetPlatform();
+	const ITargetPlatform* Game = GameTarget();
+	if (!TestNotNull(TEXT("the running platform's target"), Running) || !TestNotNull(TEXT("a game's target of the running platform"), Game))
+	{
+		return false;
+	}
+	UDNA3Asset* Asset = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
+	const FName PlatformName(*Game->IniPlatformName());
+	const auto HashAt = [Asset](const ITargetPlatform* Target, FName Platform, int32 Stated)
+	{
+		Asset->CookedContent = FPerPlatformDNA3CookedContent();
+		Asset->CookedContent.PerPlatform.Add(Platform, Stated);
+		return HashThrough([Asset, Target](UE::Cook::FCookDependencyContext& Context) { FDNA3AssetTestSeam::HashCookedContentDependency(*Asset, Target, Context); });
+	};
+	constexpr int32 NoLevel = 7;
+	const TOptional<FBlake3Hash> GameRuntime = HashAt(Game, PlatformName, static_cast<int32>(EDNA3CookedContent::Runtime));
+	const TOptional<FBlake3Hash> GameEverything = HashAt(Game, PlatformName, static_cast<int32>(EDNA3CookedContent::Everything));
+	const TOptional<FBlake3Hash> GameCompiled = HashAt(Game, PlatformName, static_cast<int32>(EDNA3CookedContent::Compiled));
+	TestTrue(TEXT("a game's target hashes each level apart"), GameRuntime.IsSet() && GameEverything.IsSet() && GameCompiled.IsSet() && GameRuntime != GameEverything
+		&& GameRuntime != GameCompiled && GameEverything != GameCompiled);
+	TestTrue(TEXT("a game's target hashes a value naming no level as Runtime"), HashAt(Game, PlatformName, NoLevel) == GameRuntime);
+	const FName Group = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName).PlatformGroupName;
+	if (Group != NAME_None)
+	{
+		TestTrue(*FString::Printf(TEXT("a game's target hashes Compiled units only stated for its group, %s, as Compiled units only"), *Group.ToString()),
+			HashAt(Game, Group, static_cast<int32>(EDNA3CookedContent::Compiled)) == GameCompiled);
+	}
+	TestTrue(TEXT("the editor's target hashes every stated value as a game's Everything"), HashAt(Running, PlatformName, static_cast<int32>(EDNA3CookedContent::Runtime)) == GameEverything
+		&& HashAt(Running, PlatformName, static_cast<int32>(EDNA3CookedContent::Compiled)) == GameEverything && HashAt(Running, PlatformName, NoLevel) == GameEverything);
+
+	FObjectSaveContextData SaveContextData;
+	SaveContextData.TargetPlatform = Game;
+	UE::Cook::FCookEventContext CookContext(SaveContextData);
+	Asset->OnCookEvent(UE::Cook::ECookEvent::PlatformCookDependencies, CookContext);
+	const TArray<UE::Cook::FCookDependency>* Declared = SaveContextData.BuildResultDependencies.Find(UE::Cook::BuildResult::NAME_Save);
+	const SIZE_T NumFunctions = Declared != nullptr ? Algo::CountIf(*Declared, [](const UE::Cook::FCookDependency& Each) { return Each.GetType() == UE::Cook::ECookDependency::Function; }) : 0u;
+	TestTrue(TEXT("a cook for a game's target declares four save dependencies, two of them functions: the asset's level and the image extension's three"),
+		Declared != nullptr && Declared->Num() == 4 && NumFunctions == 2u);
+	Asset->MarkAsGarbage();
+	return true;
+}
+
+
+// The cooker routes NeedsCook to a native class's default object on task threads (a save under
+// Cook.AllowMultithreadedSave): the DNA3 asset's answers it there, leaving the decision as it found it, with no read of
+// the image extension, which the game thread owns.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDNA3CookTheNeedsCookEventOnATaskThreadReadsNoImageExtension,
+	"RigLogic5.DNA3.Cook.TheNeedsCookEventOnATaskThreadReadsNoImageExtension",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDNA3CookTheNeedsCookEventOnATaskThreadReadsNoImageExtension::RunTest(const FString& Parameters)
+{
+	UObject* const Default = GetMutableDefault<UDNA3Asset>();
+	const bool bLeftAsFound = Async(EAsyncExecution::Thread, [Default]()
+	{
+		FObjectSaveContextData SaveContextData;
+		UE::Cook::FCookEventContext CookContext(SaveContextData);
+		// Decided ahead: UObject's own answer, which asks the target platform, is not reached.
+		CookContext.SetNeedsCook(UE::Cook::ENeedsCook::Yes);
+		Default->OnCookEvent(UE::Cook::ECookEvent::NeedsCook, CookContext);
+		return CookContext.GetNeedsCook() == UE::Cook::ENeedsCook::Yes;
+	}).Get();
+	return TestTrue(TEXT("the class default object answers NeedsCook on a task thread, the decision as it was"), bLeftAsFound);
+}
 
 // A console variable that overrides an enum takes an enumerator's name, its short one or its full one; empty, it overrides
 // nothing.
@@ -752,8 +952,11 @@ bool FRL5SettingsEachPerPlatformSettingResolvesForItsPlatform::RunTest(const FSt
 		OfRunning.InstructionSet == ERL5InstructionSet::SSE && OfOther.InstructionSet == ERL5InstructionSet::AVX);
 	const FRL5Configuration DumpForRunning = Extension.GetDumpConfiguration(n2io::PersistentId(), Running);
 	const FRL5Configuration DumpForOther = Extension.GetDumpConfiguration(n2io::PersistentId(), Other);
-	TestTrue(*FString::Printf(TEXT("the stated set: 8 rows, SSE, for %s, the set a rig made on the cooking machine runs for %s, %s's SSE as this machine runs it"), *Running->PlatformName(), *Other->PlatformName(), *Running->PlatformName()),
-		DumpForRunning.InstructionSet == ERL5InstructionSet::SSE && DumpForOther.InstructionSet == OfRunning.Resolved().InstructionSet);
+	// 8 rows are NEON's where the running platform's build runs Arm, SSE's otherwise.
+	const ERL5InstructionSet EightRows = URL5Settings::OfTargetBuild(RunningName).bArm ? ERL5InstructionSet::NEON : ERL5InstructionSet::SSE;
+	TestTrue(*FString::Printf(TEXT("the stated set: 8 rows, %s, for %s, the set a rig made on the cooking machine runs for %s, %s's SSE as this machine runs it"),
+		*StaticEnum<ERL5InstructionSet>()->GetNameStringByValue(static_cast<int64>(EightRows)), *Running->PlatformName(), *Other->PlatformName(), *Running->PlatformName()),
+		DumpForRunning.InstructionSet == EightRows && DumpForOther.InstructionSet == OfRunning.Resolved().InstructionSet);
 	TestTrue(TEXT("a cook states a set, never Any"), DumpForRunning.InstructionSet != ERL5InstructionSet::Any && DumpForOther.InstructionSet != ERL5InstructionSet::Any);
 	TestTrue(TEXT("a cook for either platform dumps under the default floating point model"),
 		DumpForRunning.FloatingPointModel == FRL5Configuration().FloatingPointModel && DumpForOther.FloatingPointModel == FRL5Configuration().FloatingPointModel);
@@ -1005,7 +1208,8 @@ bool FRL5CompiledUnitsTheCookKeyMovesWithTheJointsLayout::RunTest(const FString&
 // restore counted and told in one Log line, no warning. Where the set does not walk it (16 rows under Scalar) the other
 // modules restore and Joints compiles from source, told in one warning. A rig at its own or a refused layout evaluates,
 // bit for bit, as the one made from the authored image under the configuration the asset carries; a walked one as the rig
-// made under the set that laid it, the set whose sum order its walk keeps.
+// made under the set that laid it, the set whose sum order its walk keeps. The rig's Linear group of three rows AVX lays at
+// 8 rows; 16 rows under SSE run again over a rig whose Linear group of seven rows AVX lays at 16.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRL5CompiledUnitsACookedJointsLayoutRestoresWhereTheGamesSetWalksIt,
 	"RigLogic5.RL5.CompiledUnits.ACookedJointsLayoutRestoresWhereTheGamesInstructionSetWalksItAndCompilesFromSourceWhereNot",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1014,9 +1218,10 @@ bool FRL5CompiledUnitsACookedJointsLayoutRestoresWhereTheGamesSetWalksIt::RunTes
 	using namespace UE::RL5Module::CookTests;
 
 	const FAuthoredRig Rig = AuthorRig(*this, 1u);
+	const FAuthoredRig Tall = AuthorRig(*this, 1u, [](dna3::Fragment& Fragment) { AuthorTallLinearGroup(Fragment, 0u); });
 	URL5SharedRigs* Rigs = GEngine->GetEngineSubsystem<URL5SharedRigs>();
 	const ITargetPlatform* Running = TargetPlatforms().GetRunningTargetPlatform();
-	if (!Rig.Image.IsValid() || !TestNotNull(TEXT("the shared rigs subsystem"), Rigs) || !TestNotNull(TEXT("the running platform's target"), Running))
+	if (!Rig.Image.IsValid() || !Tall.Image.IsValid() || !TestNotNull(TEXT("the shared rigs subsystem"), Rigs) || !TestNotNull(TEXT("the running platform's target"), Running))
 	{
 		return false;
 	}
@@ -1043,7 +1248,8 @@ bool FRL5CompiledUnitsACookedJointsLayoutRestoresWhereTheGamesSetWalksIt::RunTes
 		Walked,
 		JointsFromSource,
 	};
-	const auto RunsUnder = [this, &Rig, Rigs, Running, Settings, RunningName](ERL5CookedJointsLayout Layout, ERL5InstructionSet Set, ERestores Restores)
+	const auto RunsUnder = [this, Rigs, Running, Settings, RunningName](const FAuthoredRig& Of, const TCHAR* Group, ERL5CookedJointsLayout Layout, ERL5InstructionSet Set,
+		ERestores Restores)
 	{
 		Settings->JointsLayout = FPerPlatformRL5JointsLayout();
 		Settings->JointsLayout.PerPlatform.Add(RunningName, static_cast<int32>(Layout));
@@ -1053,10 +1259,10 @@ bool FRL5CompiledUnitsACookedJointsLayoutRestoresWhereTheGamesSetWalksIt::RunTes
 		const ERL5InstructionSet Laying = Layout == ERL5CookedJointsLayout::EightRows ? ERL5InstructionSet::SSE : ERL5InstructionSet::AVX;
 		UDNA3Asset* Source = NewObject<UDNA3Asset>(GetTransientPackage(), NAME_None, RF_Transient);
 		TArray<uint8> Cooked;
-		const bool bCooked = Source->Import(Rig.Image.ToSharedRef()) && CookSave(*Source, Cooked, Running);
+		const bool bCooked = Source->Import(Of.Image.ToSharedRef()) && CookSave(*Source, Cooked, Running);
 		Source->MarkAsGarbage();
 		const UEnum& Sets = *StaticEnum<ERL5InstructionSet>();
-		const FString What = FString::Printf(TEXT("%s laid, %s run"), *Sets.GetNameStringByValue(static_cast<int64>(Laying)), *Sets.GetNameStringByValue(static_cast<int64>(Set)));
+		const FString What = FString::Printf(TEXT("%s, %s laid, %s run"), Group, *Sets.GetNameStringByValue(static_cast<int64>(Laying)), *Sets.GetNameStringByValue(static_cast<int64>(Set)));
 		if (!TestTrue(*FString::Printf(TEXT("%s: a cook saves the asset"), *What), bCooked))
 		{
 			return;
@@ -1078,7 +1284,7 @@ bool FRL5CompiledUnitsACookedJointsLayoutRestoresWhereTheGamesSetWalksIt::RunTes
 			// The rig a walked restore is bit for bit: the one made under the set that laid the layout.
 			FRL5Configuration UnderTheTwinsSet = *Carried;
 			UnderTheTwinsSet.InstructionSet = Restores == ERestores::Walked ? Laying : Set;
-			const TSharedPtr<FRL5RigLogic> Twin = ValueOrNull(FRL5RigLogic::Create(Rig.Image->TryLock(), UnderTheTwinsSet));
+			const TSharedPtr<FRL5RigLogic> Twin = ValueOrNull(FRL5RigLogic::Create(Of.Image->TryLock(), UnderTheTwinsSet));
 			const TSharedPtr<FRL5Residency> Residency = Rigs->GetResidency(*InAGame);
 			if (Taken.Rig.IsValid() && Twin.IsValid() && Residency.IsValid())
 			{
@@ -1105,13 +1311,15 @@ bool FRL5CompiledUnitsACookedJointsLayoutRestoresWhereTheGamesSetWalksIt::RunTes
 		TestTrue(*FString::Printf(TEXT("%s: the cooked asset carries the set and its rig %s, its step record the rig's numbers and no turn to source, its values the twin's"), *What,
 			How[static_cast<int32>(Restores)]), bRuns);
 	};
-	RunsUnder(ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::AVX, ERestores::Own);
-	RunsUnder(ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::SSE, ERestores::Walked);
-	RunsUnder(ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::Scalar, ERestores::JointsFromSource);
-	RunsUnder(ERL5CookedJointsLayout::EightRows, ERL5InstructionSet::AVX, ERestores::Walked);
+	const TCHAR* const Three = TEXT("three Linear rows");
+	RunsUnder(Rig, Three, ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::AVX, ERestores::Own);
+	RunsUnder(Rig, Three, ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::SSE, ERestores::Walked);
+	RunsUnder(Tall, TEXT("seven Linear rows"), ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::SSE, ERestores::Walked);
+	RunsUnder(Rig, Three, ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::Scalar, ERestores::JointsFromSource);
+	RunsUnder(Rig, Three, ERL5CookedJointsLayout::EightRows, ERL5InstructionSet::AVX, ERestores::Walked);
 	if (RunsOnThisMachine(ERL5InstructionSet::AVX512))
 	{
-		RunsUnder(ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::AVX512, ERestores::Walked);
+		RunsUnder(Rig, Three, ERL5CookedJointsLayout::SixteenRows, ERL5InstructionSet::AVX512, ERestores::Walked);
 	}
 	else
 	{

@@ -344,7 +344,7 @@ Result ComputeModule::restore(CompileContext* /*unused*/, ComputeUnit* /*unused*
 CompilationStatus ComputeModule::validate(const Configuration& stated, const CompiledModuleMetadata& listed) const {
     const ModuleMetadata own = metadata();
     return impl::compiledModuleStatus(own,
-                                      impl::ModuleReading{impl::laidAlone(own.blockLayout), stated.cpu.floatingPointType},
+                                      impl::ModuleReading{impl::laidAlone(own.blockLayout), stated.cpu.floatingPointType, false},
                                       listed);
 }
 

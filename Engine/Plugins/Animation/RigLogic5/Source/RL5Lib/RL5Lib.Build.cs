@@ -63,9 +63,9 @@ namespace UnrealBuildTool.Rules
 
 			// Half-float storage is built on the desktop platforms, whose editor tests evaluate both storages, and
 			// on the mobile ones, where the plugin's shared rig asks for it (the console rules name it themselves).
-			// Built, it makes every x86 set require F16C of the machine, so WinGDK, which asks float storage and
-			// has no editor, stays without. URL5Settings::FindTargetBuild states, by platform, what these rules and the
-			// platform extensions' build; RigLogic5.RL5.Settings.TheRunningPlatformsBuildHoldsWhatItsEntryStates pins it.
+			// WinGDK, which asks float storage and has no editor, stays without. URL5Settings::FindTargetBuild states, by
+			// platform, what these rules and the platform extensions' build;
+			// RigLogic5.RL5.Settings.TheRunningPlatformsBuildHoldsWhatItsEntryStates pins it.
 			if (Target.Platform == UnrealTargetPlatform.Win64 ||
 					Target.Platform == UnrealTargetPlatform.Linux ||
 					Target.Platform == UnrealTargetPlatform.LinuxArm64 ||

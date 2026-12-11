@@ -173,6 +173,19 @@ bool descriptorReadable(const Fragment& fragment) {
            (entry->size >= offsetof(dna3::format::DescriptorUnit, numLODs) + sizeof(dna3::format::DescriptorUnit::numLODs));
 }
 
+Result conventionOf(const Fragment& fragment, RotationType rotationType, EulerConvention* convention) {
+    const auto descriptor = fragment.descriptor();
+    const dna3::RotationMeasure unit = descriptor.rotationMeasure();
+    *convention =
+        EulerConvention{descriptor.rotationSequence(), descriptor.rotationSigns(), unit == dna3::RotationMeasure::Degree};
+    if ((rotationType == RotationType::EulerAngles) &&
+        (!tdm::rot_seq_valid(convention->sequence) ||
+         ((unit != dna3::RotationMeasure::Degree) && (unit != dna3::RotationMeasure::Radian)))) {
+        return Status::ModuleRefused;
+    }
+    return Status::Ok;
+}
+
 bool unitsReadable(const Fragment& fragment, ConstArrayView<UnitType> unitTypes, n2io::UnitId unitId) {
     WantedUnitsLoaded sink{unitTypes, unitId};
     fragment.enumerate(&sink);

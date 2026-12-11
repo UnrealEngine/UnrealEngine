@@ -47,7 +47,7 @@ void FRL5Module::StartupModule()
 		ECVF_Default);
 }
 
-// Past the subsystem's Deinitialize no world ticks and the plugin holds no residency - a node's Bind holds one for its
+// At engine exit, past the subsystem's Deinitialize, no world ticks and the plugin holds no residency - a node's Bind holds one for its
 // call alone - so the release left is a node's Bind between that wait and this one, which this one ends ahead of the
 // pipe's own end with this object.
 void FRL5Module::ShutdownModule()
@@ -56,6 +56,13 @@ void FRL5Module::ShutdownModule()
 	{
 		IConsoleManager::Get().UnregisterConsoleObject(ListResidenciesCommand);
 		ListResidenciesCommand = nullptr;
+	}
+	// A residency's task in flight reads the image extension, so the tasks end ahead of it. The subsystem stands here only
+	// where this module is unloaded or abandoned ahead of its Deinitialize; at engine exit GEngine is null or its
+	// subsystems are gone.
+	if (URL5SharedRigs* Rigs = GEngine != nullptr ? GEngine->GetEngineSubsystem<URL5SharedRigs>() : nullptr)
+	{
+		Rigs->WaitForTasks();
 	}
 	FRL5Residency::WaitForReleases();
 	if (FDNA3Module* DNA3Module = FDNA3Module::GetIfLoaded())

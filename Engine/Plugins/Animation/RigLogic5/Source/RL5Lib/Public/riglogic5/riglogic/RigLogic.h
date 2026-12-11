@@ -410,7 +410,8 @@ public:
     // included; `cpu.floatingPointType` the storage type of their typed values. The rig runs the set this build and machine
     // run whose block layout is that one (SSE for a NEON target on x86), and its form records that set as the one the cook
     // ran. The rig compiles every unit from source: a cook the fragments hold is replaced, never restored, and a compiled unit
-    // whose source units the DNA no longer holds goes with the cook it belonged to (no restore takes it). Nothing is substituted:
+    // whose source units the DNA no longer holds goes with the cook it belonged to (no restore takes it). A member asset the
+    // composition names of which `dna` holds no fragment refuses nothing, as at `create`. Nothing is substituted:
     // CompiledUnitRefused, `data` BlockLayout, where they run no such set, Build where they write no such storage type. A rig
     // `create` refuses is `validate`'s Result. All or nothing: on any refusal every fragment holds, byte for byte, what it held
     // before the call. `memRes` holds the rig and a capture of each fragment's image (null: the library's own aligned resource).
