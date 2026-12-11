@@ -224,14 +224,13 @@ static void RenderGradient(TArrayView<FFloat16Color>& InSrcData, UObject* Gradie
 	UCurveLinearColor* GradientCurve = Cast<UCurveLinearColor>(Gradient);
 	if ( GradientCurve )
 	{
-		// Render a gradient
-		if (bUseUnadjustedColor)
+		// Samples the curve over [0,1], first and last texel included
+		check(Width > 1);
+		const float TexelToTime = 1.f / (Width - 1);
+		for (int32 x = 0; x < Width; x++)
 		{
-			GradientCurve->PushUnadjustedToSourceData(InSrcData, Start, Width);
-		}
-		else
-		{
-			GradientCurve->PushToSourceData(InSrcData, Start, Width);
+			const float Time = x * TexelToTime;
+			InSrcData[Start + x] = bUseUnadjustedColor ? GradientCurve->GetUnadjustedLinearColorValue(Time) : GradientCurve->GetLinearColorValue(Time);
 		}
 	}
 	else

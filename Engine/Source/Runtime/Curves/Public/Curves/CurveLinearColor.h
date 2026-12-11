@@ -70,8 +70,10 @@ public:
 
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
+	UE_DEPRECATED(6.0, "Write GetLinearColorValue(float(X) / (Width - 1)) for each texel X instead.")
 	UE_API void PushToSourceData(TArrayView<FFloat16Color> &SrcData, int32 Start, int32 Width);
 
+	UE_DEPRECATED(6.0, "Write GetUnadjustedLinearColorValue(float(X) / (Width - 1)) for each texel X instead.")
 	UE_API void PushUnadjustedToSourceData(TArrayView<FFloat16Color>& SrcData, int32 Start, int32 Width);
 
 	UE_API virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) override;

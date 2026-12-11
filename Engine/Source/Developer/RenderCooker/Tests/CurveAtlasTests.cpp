@@ -54,6 +54,19 @@ static bool RowHasColor(UCurveLinearColorAtlas& Atlas, int32 Row, const FLinearC
 	return bMatches;
 }
 
+static FLinearColor TexelColor(UCurveLinearColorAtlas& Atlas, int32 Row, int32 X)
+{
+	FTextureSource& Source = Atlas.GetPartial<FTextureBuildData>().Source;
+	const FFloat16Color* Pixels = reinterpret_cast<const FFloat16Color*>(Source.LockMipReadOnly(0));
+	if (Pixels == nullptr)
+	{
+		return FLinearColor::Transparent;
+	}
+	const FLinearColor Color = Pixels[Row * Source.GetSizeX() + X].GetFloats();
+	Source.UnlockMip(0);
+	return Color;
+}
+
 static void NotifyPropertyChanged(UObject& Object, FName PropertyName)
 {
 	FPropertyChangedEvent Event(FindFProperty<FProperty>(Object.GetClass(), PropertyName));
@@ -178,6 +191,26 @@ TEST_CASE("RenderCooker::A curve atlas bakes its curves, follows their edits and
 	SetConstantColor(*LoadedBlue, FLinearColor::White);
 	LoadedBlue->OnUpdateCurve.Broadcast(LoadedBlue, EPropertyChangeType::ValueSet);
 	CHECK(RowHasColor(*Loaded, 1, FLinearColor::White));
+
+	// A row samples its curve evenly from time 0 at the first texel to time 1 at the last one. It uses the curve's own color
+	// adjustments, unless the atlas disables all adjustments. A new curve ramps from black at time 0 to white at time 1
+	UCurveLinearColor* Ramp = NewObject<UCurveLinearColor>();
+	Ramp->AdjustBrightness = 0.5f;
+	UCurveLinearColorAtlas* RampAtlas = NewObject<UCurveLinearColorAtlas>();
+	FCurveAtlasEditorData& RampEditorData = RampAtlas->GetPartial<FCurveAtlasEditorData>();
+	RampEditorData.TextureSize = 4;
+	RampAtlas->GradientCurves = { Ramp };
+	NotifyPropertyChanged(*RampAtlas, GET_MEMBER_NAME_CHECKED(UCurveLinearColorAtlas, GradientCurves));
+	REQUIRE(RampAtlas->GetPartial<FTextureBuildData>().Source.GetSizeX() == 4);
+	CHECK(TexelColor(*RampAtlas, 0, 0).Equals(FLinearColor::Black, 0.01f));
+	CHECK(TexelColor(*RampAtlas, 0, 1).Equals(FLinearColor(1.0f / 6.0f, 1.0f / 6.0f, 1.0f / 6.0f, 1.0f), 0.01f));
+	CHECK(TexelColor(*RampAtlas, 0, 3).Equals(FLinearColor(0.5f, 0.5f, 0.5f, 1.0f), 0.01f));
+
+	RampEditorData.bDisableAllAdjustments = true;
+	NotifyPropertyChanged(*RampAtlas, GET_MEMBER_NAME_CHECKED(FCurveAtlasEditorData, bDisableAllAdjustments));
+	CHECK(TexelColor(*RampAtlas, 0, 0).Equals(FLinearColor::Black, 0.01f));
+	CHECK(TexelColor(*RampAtlas, 0, 1).Equals(FLinearColor(1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f, 1.0f), 0.01f));
+	CHECK(TexelColor(*RampAtlas, 0, 3).Equals(FLinearColor::White, 0.01f));
 }
 
 } // namespace UE::Cook::Tests
