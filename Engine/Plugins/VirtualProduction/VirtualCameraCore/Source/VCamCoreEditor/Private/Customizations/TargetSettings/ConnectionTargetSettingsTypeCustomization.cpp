@@ -34,10 +34,10 @@ namespace UE::VCamCoreEditor
 	
 	TSharedRef<IPropertyTypeCustomization> FConnectionTargetSettingsTypeCustomization::MakeInstance(TSharedRef<ConnectionTargetContextFinding::IContextFinderForConnectionTargetSettings> ContextFinder)
 	{
-		return MakeShared<FConnectionTargetSettingsTypeCustomization>(MoveTemp(ContextFinder));
+		return MakeShared<FConnectionTargetSettingsTypeCustomization>(FPrivateToken{}, MoveTemp(ContextFinder));
 	}
 	
-	FConnectionTargetSettingsTypeCustomization::FConnectionTargetSettingsTypeCustomization(TSharedRef<ConnectionTargetContextFinding::IContextFinderForConnectionTargetSettings> ContextFinder)
+	FConnectionTargetSettingsTypeCustomization::FConnectionTargetSettingsTypeCustomization(FPrivateToken, TSharedRef<ConnectionTargetContextFinding::IContextFinderForConnectionTargetSettings> ContextFinder)
 		: ContextFinder(MoveTemp(ContextFinder))
 	{}
 

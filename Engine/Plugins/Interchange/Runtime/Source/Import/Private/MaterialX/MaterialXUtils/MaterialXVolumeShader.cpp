@@ -8,7 +8,7 @@
 
 namespace mx = MaterialX;
 
-FMaterialXVolumeShader::FMaterialXVolumeShader(UInterchangeBaseNodeContainer& BaseNodeContainer)
+FMaterialXVolumeShader::FMaterialXVolumeShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXSurfaceShaderAbstract(BaseNodeContainer)
 {
 	NodeDefinition = mx::NodeDefinition::Volume;
@@ -16,7 +16,7 @@ FMaterialXVolumeShader::FMaterialXVolumeShader(UInterchangeBaseNodeContainer& Ba
 
 TSharedRef<FMaterialXBase> FMaterialXVolumeShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	TSharedRef<FMaterialXVolumeShader> Result = MakeShared<FMaterialXVolumeShader>(BaseNodeContainer);
+	TSharedRef<FMaterialXVolumeShader> Result = MakeShared<FMaterialXVolumeShader>(FPrivateToken{}, BaseNodeContainer);
 	Result->RegisterConnectNodeOutputToInputDelegates();
 	return Result;
 }

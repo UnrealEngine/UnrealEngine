@@ -9,7 +9,6 @@
 #include "SubsonicParameterStore.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Function.h"
-#include "Templates/SharedPointerInternals.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -67,16 +66,15 @@ namespace UE::Subsonic::Core
 	struct FSubsonicExecutor final : public TSharedFromThis<FSubsonicExecutor>
 	{
 	private:
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+		struct FPrivateToken { explicit FPrivateToken() = default; };
 
-		FSubsonicExecutor();
 		FSubsonicExecutor(const FSubsonicExecutor&) = delete;
 		FSubsonicExecutor(FSubsonicExecutor&&) = delete;
 		FSubsonicExecutor& operator=(const FSubsonicExecutor& InOther) = delete;
 		FSubsonicExecutor& operator=(FSubsonicExecutor&& InOther) = delete;
 
 	public:
+		explicit FSubsonicExecutor(FPrivateToken);
 		~FSubsonicExecutor();
 
 		struct ICollectionAccessor

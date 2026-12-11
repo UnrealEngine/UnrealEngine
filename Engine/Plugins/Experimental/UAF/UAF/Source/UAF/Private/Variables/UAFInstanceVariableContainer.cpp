@@ -15,7 +15,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInstanceVariableContainer)
 
-FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(FPrivateToken, const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
 	: HostInstance(&InHostInstance)
 {
 	AssetOrStructData.Set<FStructType>(InStruct);
@@ -29,7 +29,7 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	ResolveOverrides();
 }
 
-FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(FPrivateToken, const FUAFAssetInstance& InHostInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
 	: HostInstance(&InHostInstance)
 {
 	AssetOrStructData.Set<FAssetType>(InAsset);
@@ -41,7 +41,7 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	ResolveOverrides();
 }
 
-FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const IRigVMRuntimeAssetInterface* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(FPrivateToken, const FUAFAssetInstance& InHostInstance, const IRigVMRuntimeAssetInterface* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
 	: HostInstance(&InHostInstance)
 {
 	TArray<FRigVMExternalVariable> ExternalVariables = const_cast<IRigVMRuntimeAssetInterface*>(InAsset)->GetExternalVariables();
@@ -71,7 +71,7 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	
 }
 
-FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UObject* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(FPrivateToken, const FUAFAssetInstance& InHostInstance, const UObject* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
 	: HostInstance(&InHostInstance)
 {
 	// @TODO: Possibly remove the above ctors, just move the body into here.

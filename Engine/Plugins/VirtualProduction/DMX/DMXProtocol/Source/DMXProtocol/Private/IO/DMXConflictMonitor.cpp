@@ -61,7 +61,7 @@ namespace UE::DMX
 		FDMXConflictMonitor::RemoveUser(UserName);
 	}
 
-	FDMXConflictMonitorUserSession::FDMXConflictMonitorUserSession(FName InUserName)
+	FDMXConflictMonitorUserSession::FDMXConflictMonitorUserSession(FPrivateToken, FName InUserName)
 		: UserName(InUserName)
 	{}
 
@@ -79,7 +79,7 @@ namespace UE::DMX
 		{
 			Instance = MakeShared<FDMXConflictMonitor>();
 		}
-		return MakeShared<FDMXConflictMonitorUserSession>(UserName);
+		return MakeShared<FDMXConflictMonitorUserSession>(FDMXConflictMonitorUserSession::FPrivateToken{}, UserName);
 	}
 
 	bool FDMXConflictMonitor::IsEnabled()

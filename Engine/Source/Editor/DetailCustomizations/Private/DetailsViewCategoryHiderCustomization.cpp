@@ -6,20 +6,20 @@
 
 TSharedRef<IDetailCustomization> FDetailsViewCategoryHiderCustomization::MakeInstance(TArray<FName>&& InCategoriesToHide)
 {
-	return MakeShared<FDetailsViewCategoryHiderCustomization>(MoveTemp(InCategoriesToHide));
+	return MakeShared<FDetailsViewCategoryHiderCustomization>(FPrivateToken{}, MoveTemp(InCategoriesToHide));
 }
 
 TSharedRef<IDetailCustomization> FDetailsViewCategoryHiderCustomization::MakeInstance(const TArrayView<FName>& InCategoriesToHide)
 {
-	return MakeShared<FDetailsViewCategoryHiderCustomization>(InCategoriesToHide);
+	return MakeShared<FDetailsViewCategoryHiderCustomization>(FPrivateToken{}, InCategoriesToHide);
 }
 
-FDetailsViewCategoryHiderCustomization::FDetailsViewCategoryHiderCustomization(TArray<FName>&& InCategoriesToHide) 
+FDetailsViewCategoryHiderCustomization::FDetailsViewCategoryHiderCustomization(FPrivateToken, TArray<FName>&& InCategoriesToHide)
 	: CategoriesToHide(MoveTemp(InCategoriesToHide))
 {
 }
 
-FDetailsViewCategoryHiderCustomization::FDetailsViewCategoryHiderCustomization(const TArrayView<FName>& InCategoriesToHide)
+FDetailsViewCategoryHiderCustomization::FDetailsViewCategoryHiderCustomization(FPrivateToken, const TArrayView<FName>& InCategoriesToHide)
 	: CategoriesToHide(InCategoriesToHide)
 {
 }

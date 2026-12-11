@@ -21,11 +21,14 @@ namespace UE::VCamCoreEditor
 	 */
 	class FConnectionTargetSettingsTypeCustomization : public IPropertyTypeCustomization
 	{
-		template <typename TObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	public:
 		
 		static TSharedRef<IPropertyTypeCustomization> MakeInstance(TSharedRef<ConnectionTargetContextFinding::IContextFinderForConnectionTargetSettings> ContextFinder);
+
+		explicit FConnectionTargetSettingsTypeCustomization(FPrivateToken, TSharedRef<ConnectionTargetContextFinding::IContextFinderForConnectionTargetSettings> ContextFinder);
 
 		//~ Begin IPropertyTypeCustomization Interface
 		virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
@@ -35,8 +38,6 @@ namespace UE::VCamCoreEditor
 	private:
 
 		TSharedRef<ConnectionTargetContextFinding::IContextFinderForConnectionTargetSettings> ContextFinder;
-
-		FConnectionTargetSettingsTypeCustomization(TSharedRef<ConnectionTargetContextFinding::IContextFinderForConnectionTargetSettings> ContextFinder);
 		
 		void AddScopeRow(IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils);
 

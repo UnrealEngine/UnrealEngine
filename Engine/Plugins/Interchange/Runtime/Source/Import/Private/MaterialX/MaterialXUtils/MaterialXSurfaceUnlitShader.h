@@ -8,14 +8,12 @@
 
 class FMaterialXSurfaceUnlitShader : public FMaterialXSurfaceShaderAbstract
 {
-protected:
-	
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXSurfaceUnlitShader(UInterchangeBaseNodeContainer & BaseNodeContainer);
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+
+	explicit FMaterialXSurfaceUnlitShader(FPrivateToken, UInterchangeBaseNodeContainer & BaseNodeContainer);
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 

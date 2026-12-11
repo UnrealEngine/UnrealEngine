@@ -7,7 +7,7 @@
 
 namespace mx = MaterialX;
 
-FMaterialXPointLightShader::FMaterialXPointLightShader(UInterchangeBaseNodeContainer& BaseNodeContainer)
+FMaterialXPointLightShader::FMaterialXPointLightShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXLightShaderAbstract(BaseNodeContainer)
 {
 	NodeDefinition = mx::NodeDefinition::PointLight;
@@ -15,7 +15,7 @@ FMaterialXPointLightShader::FMaterialXPointLightShader(UInterchangeBaseNodeConta
 
 TSharedRef<FMaterialXBase> FMaterialXPointLightShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	return MakeShared<FMaterialXPointLightShader>(BaseNodeContainer);
+	return MakeShared<FMaterialXPointLightShader>(FPrivateToken{}, BaseNodeContainer);
 }
 
 UInterchangeBaseNode* FMaterialXPointLightShader::Translate(MaterialX::NodePtr PointLightShaderNode)

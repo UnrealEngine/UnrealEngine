@@ -8,7 +8,7 @@
 
 namespace mx = MaterialX;
 
-FMaterialXSurfaceShader::FMaterialXSurfaceShader(UInterchangeBaseNodeContainer& BaseNodeContainer)
+FMaterialXSurfaceShader::FMaterialXSurfaceShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXSurfaceShaderAbstract(BaseNodeContainer)
 {
 	NodeDefinition = mx::NodeDefinition::Surface;
@@ -16,7 +16,7 @@ FMaterialXSurfaceShader::FMaterialXSurfaceShader(UInterchangeBaseNodeContainer& 
 
 TSharedRef<FMaterialXBase> FMaterialXSurfaceShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	TSharedRef<FMaterialXSurfaceShader > Result = MakeShared<FMaterialXSurfaceShader >(BaseNodeContainer);
+	TSharedRef<FMaterialXSurfaceShader > Result = MakeShared<FMaterialXSurfaceShader >(FPrivateToken{}, BaseNodeContainer);
 	Result->RegisterConnectNodeOutputToInputDelegates();
 	return Result;
 }

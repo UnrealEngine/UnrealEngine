@@ -25,7 +25,6 @@ THIRD_PARTY_INCLUDES_END
 #include "VideoEncoder.h"
 #include "MediaPacket.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/SharedPointerInternals.h"
 #include "Slate/SlateViewportProvider.h"
 #include "VideoEncoderInput.h"
 
@@ -43,12 +42,18 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class UE_DEPRECATED(5.4, "GameplayMediaEncoder will move to a plugin in a future Unreal Engine release.") FGameplayMediaEncoder final : public ISubmixBufferListener, public AVEncoder::IAudioEncoderListener
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 
 	/**
 	 * Get the singleton
 	 */
 	static GAMEPLAYMEDIAENCODER_API FGameplayMediaEncoder* Get();
+
+	// Private token to control how our single instance is created
+	GAMEPLAYMEDIAENCODER_API explicit FGameplayMediaEncoder(FPrivateToken);
 
 	GAMEPLAYMEDIAENCODER_API ~FGameplayMediaEncoder();
 
@@ -99,12 +104,6 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	// Private to control how our single instance is created
-	GAMEPLAYMEDIAENCODER_API FGameplayMediaEncoder();
-
 	// Returns how long it has been recording for.
 	GAMEPLAYMEDIAENCODER_API FTimespan GetMediaTimestamp() const;
 

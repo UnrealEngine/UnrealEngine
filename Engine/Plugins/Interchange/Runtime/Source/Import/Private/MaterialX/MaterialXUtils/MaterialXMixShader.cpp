@@ -9,7 +9,7 @@
 
 namespace mx = MaterialX;
 
-FMaterialXMixShader::FMaterialXMixShader(UInterchangeBaseNodeContainer& BaseNodeContainer)
+FMaterialXMixShader::FMaterialXMixShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXSurfaceShaderAbstract(BaseNodeContainer)
 {
 	// TODO: When we'll support volume materials we should also handle this case
@@ -18,7 +18,7 @@ FMaterialXMixShader::FMaterialXMixShader(UInterchangeBaseNodeContainer& BaseNode
 
 TSharedRef<FMaterialXBase> FMaterialXMixShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	TSharedRef<FMaterialXMixShader> Result = MakeShared<FMaterialXMixShader>(BaseNodeContainer);
+	TSharedRef<FMaterialXMixShader> Result = MakeShared<FMaterialXMixShader>(FPrivateToken{}, BaseNodeContainer);
 	Result->RegisterConnectNodeOutputToInputDelegates();
 	return Result;
 }

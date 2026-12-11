@@ -38,7 +38,7 @@ namespace Private
 	FDelegateHandle PreExitHandle;
 }
 
-FStructDataCache::FStructDataCache(const UScriptStruct* InStruct)
+FStructDataCache::FStructDataCache(FPrivateToken, const UScriptStruct* InStruct)
 	: WeakStruct(InStruct)
 {
 	Rebuild();
@@ -48,7 +48,7 @@ TSharedRef<FStructDataCache> FStructDataCache::GetStructInfo(const UScriptStruct
 {
 	auto ProduceStructData = [InStruct]()
 	{
-		return MakeShared<FStructDataCache>(InStruct);
+		return MakeShared<FStructDataCache>(FPrivateToken{}, InStruct);
 	};
 
 	return Private::GStructDataMap.FindOrProduce(InStruct, ProduceStructData);

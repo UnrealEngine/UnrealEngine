@@ -10,14 +10,12 @@
 /** Handles <volume> node from the pbrlib, acts more or less as a generic volume shader */
 class FMaterialXVolumeShader : public FMaterialXSurfaceShaderAbstract
 {
-protected:
-
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXVolumeShader(UInterchangeBaseNodeContainer& BaseNodeContainer);
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+
+	explicit FMaterialXVolumeShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer);
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 

@@ -14,7 +14,6 @@
 #include <eos_lobby_types.h>
 #include <eos_ui_types.h>
 
-enum class ESPMode : uint8;
 namespace UE::Online { template <typename Result> class TDefaultErrorResultInternal; }
 template <typename ResultType> class TFuture;
 
@@ -244,6 +243,9 @@ enum class ELobbyDetailsSource
 /** Lobby details is created based on the passed in user and is required to join a lobby. */
 class FLobbyDetailsEpicGame final : public TSharedFromThis<FLobbyDetailsEpicGame>
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	UE_NONCOPYABLE(FLobbyDetailsEpicGame);
 
@@ -299,16 +301,15 @@ public:
 	 */
 	TFuture<EOS_EResult> ApplyLobbyDataUpdateFromLocalChanges(FAccountId LocalAccountId, const FLobbyClientServiceChanges& ServiceChanges) const;
 
-private:
-	template <typename, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-	FLobbyDetailsEpicGame(
+	explicit FLobbyDetailsEpicGame(
+		FPrivateToken,
 		const TSharedRef<FLobbyPrerequisitesEpicGame>& Prerequisites,
 		const TSharedRef<FLobbyDetailsInfoEpicGame>& LobbyDetailsInfo,
 		FAccountId LocalAccountId,
 		ELobbyDetailsSource LobbyDetailsSource,
 		EOS_HLobbyDetails LobbyDetailsHandle);
 
+private:
 	static const EOS_HLobbyDetails InvalidLobbyDetailsHandle;
 	TSharedRef<FLobbyPrerequisitesEpicGame> Prerequisites;
 	TSharedRef<FLobbyDetailsInfoEpicGame> LobbyDetailsInfo;
@@ -320,6 +321,9 @@ private:
 /** Lobby details info allows direct access to some of the lobby properties. */
 class FLobbyDetailsInfoEpicGame final
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	UE_NONCOPYABLE(FLobbyDetailsInfoEpicGame);
 	FLobbyDetailsInfoEpicGame() = delete;
@@ -342,10 +346,10 @@ private:
 
 	using FLobbyDetailsInfoPtr = TUniquePtr<EOS_LobbyDetails_Info, FEOSLobbyDetailsInfoDeleter>;
 
-	template <typename, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-	FLobbyDetailsInfoEpicGame(FLobbyDetailsInfoPtr&& LobbyDetailsInfo);
+public:
+	explicit FLobbyDetailsInfoEpicGame(FPrivateToken, FLobbyDetailsInfoPtr&& LobbyDetailsInfo);
 
+private:
 	TUniquePtr<EOS_LobbyDetails_Info, FEOSLobbyDetailsInfoDeleter> LobbyDetailsInfo;
 	FLobbyBucketIdEpicGame BucketId;
 };
@@ -353,6 +357,9 @@ private:
 /** Lobby data is the bookkeeping object for a lobby. It contains the client-side representation of a lobby. */
 class FLobbyDataEpicGame final : public TSharedFromThis<FLobbyDataEpicGame>
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	using FUnregisterFn = TFunction<void(FLobbyId)>;
 
@@ -383,15 +390,13 @@ public:
 	// Refresh client-side member data from an up-to-date, member-visible lobby details handle.
 	TFuture<void> RefreshFromLobbyDetails(const TSharedRef<FLobbyDetailsEpicGame>& LobbyDetails);
 
-private:
-	template <typename, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FLobbyDataEpicGame(
+	explicit FLobbyDataEpicGame(
+		FPrivateToken,
 		const TSharedRef<FLobbyClientData>& LobbyClientData,
 		const TSharedRef<FLobbyDetailsInfoEpicGame>& LobbyDetailsInfo,
 		FUnregisterFn UnregisterFn);
 
+private:
 	// Applies a service snapshot (member data + attributes) onto the given client data. Shared by Create and RefreshFromLobbyDetails.
 	static TDefaultErrorResultInternal<TSharedRef<FLobbyClientData>> ApplyServiceSnapshot(
 		const TSharedRef<FLobbyClientData>& LobbyClientData,
@@ -448,6 +453,9 @@ private:
 */
 class FLobbyInviteDataEpicGame final
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	FLobbyInviteDataEpicGame() = delete;
 
@@ -467,17 +475,15 @@ public:
 	FAccountId GetReceiver() const { return Receiver; }
 	FAccountId GetSender() const { return Sender; }
 
-private:
-	template <typename, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FLobbyInviteDataEpicGame(
+	explicit FLobbyInviteDataEpicGame(
+		FPrivateToken,
 		const TSharedRef<FLobbyInviteIdEpicGame>& InviteIdEOS,
 		FAccountId Receiver,
 		FAccountId Sender,
 		const TSharedRef<FLobbyDetailsEpicGame>& LobbyDetails,
 		const TSharedRef<FLobbyDataEpicGame>& LobbyData);
 
+private:
 	TSharedRef<FLobbyInviteIdEpicGame> InviteIdEOS;
 	FAccountId Receiver;
 	FAccountId Sender;
@@ -492,6 +498,9 @@ private:
 */
 class FLobbySearchEpicGame final
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	FLobbySearchEpicGame() = delete;
 
@@ -524,10 +533,10 @@ private:
 		EOS_HLobbySearch SearchHandle = {};
 	};
 
-	template <typename, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-	FLobbySearchEpicGame(const TSharedRef<FSearchHandle>& SearchHandle, TArray<TSharedRef<FLobbyDataEpicGame>>&& Lobbies);
+public:
+	explicit FLobbySearchEpicGame(FPrivateToken, const TSharedRef<FSearchHandle>& SearchHandle, TArray<TSharedRef<FLobbyDataEpicGame>>&& Lobbies);
 
+private:
 	TSharedRef<FSearchHandle> SearchHandle;
 	TArray<TSharedRef<FLobbyDataEpicGame>> Lobbies;
 };

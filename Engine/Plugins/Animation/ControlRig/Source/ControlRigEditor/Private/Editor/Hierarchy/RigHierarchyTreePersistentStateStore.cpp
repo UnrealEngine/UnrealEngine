@@ -20,7 +20,7 @@ namespace UE::ControlRigEditor
 	{
 		if (!Instance.IsValid())
 		{
-			Instance = MakeShared<FRigHierarchyTreePersistentStateStore>();
+			Instance = MakeShared<FRigHierarchyTreePersistentStateStore>(FPrivateToken{});
 		}
 
 		return *Instance;

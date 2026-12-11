@@ -667,7 +667,7 @@ void FAnimNextEditorModule::StartupModule()
 
 			InDetailsView->RegisterInstancedCustomPropertyLayout(UAnimNextEdGraph::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([InWorkspaceEditor]()
 				{
-					return MakeShared<FAnimNextEdGraphCustomization>();
+					return MakeShared<FAnimNextEdGraphCustomization>(FAnimNextEdGraphCustomization::FPrivateToken{});
 				}));
 		
 			TArray<UScriptStruct*> StructsToCustomize = {

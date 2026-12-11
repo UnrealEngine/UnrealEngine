@@ -20,6 +20,7 @@ namespace UE::MultiUserClient::Replication
 		)
 	{
 		TSharedRef<FClientChangeOperation> Operation = MakeShared<FClientChangeOperation>(
+			FPrivateToken{},
 			InStreamId,
 			MoveTemp(InGetStreamContentDelegate),
 			MoveTemp(InOnOperationCompletedFunc),
@@ -33,6 +34,7 @@ namespace UE::MultiUserClient::Replication
 	}
 	
 	FClientChangeOperation::FClientChangeOperation(
+		FPrivateToken,
 		const FGuid& InStreamId,
 		FGetStreamContent InGetStreamContentDelegate,
 		FOnOperationCompleted OnOperationCompletedFunc,

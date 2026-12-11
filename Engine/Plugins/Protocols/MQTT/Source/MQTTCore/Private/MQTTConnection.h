@@ -50,16 +50,16 @@ class MQTTCORE_API FMQTTConnection final
 	, public FSingleThreadRunnable
 	, public TSharedFromThis<FMQTTConnection, ESPMode::ThreadSafe>
 {
-protected:
-	// Allows MakeShared with private constructor
-	friend class SharedPointerInternals::TIntrusiveReferenceController<FMQTTConnection, ESPMode::ThreadSafe>;
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 	
-	/** Constructor. Hidden on purpose, use Create instead. */
+public:
+	/** Constructor. Only usable via TryCreate. */
 	explicit FMQTTConnection(
+		FPrivateToken,
 		FSocket& InSocket,
 		TSharedRef<FInternetAddr> InAddr);
 
-public:
 	virtual ~FMQTTConnection() override;
 
 	static TSharedPtr<FMQTTConnection, ESPMode::ThreadSafe> TryCreate(const TSharedPtr<FInternetAddr>& InAddr);

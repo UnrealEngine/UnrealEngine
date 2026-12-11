@@ -7,7 +7,7 @@
 
 namespace mx = MaterialX;
 
-FMaterialXGltfPbr::FMaterialXGltfPbr(UInterchangeBaseNodeContainer& BaseNodeContainer)
+FMaterialXGltfPbr::FMaterialXGltfPbr(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXSurfaceShaderAbstract(BaseNodeContainer)
 {
 	NodeDefinition = mx::NodeDefinition::GltfPbr;
@@ -15,7 +15,7 @@ FMaterialXGltfPbr::FMaterialXGltfPbr(UInterchangeBaseNodeContainer& BaseNodeCont
 
 TSharedRef<FMaterialXBase> FMaterialXGltfPbr::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	TSharedRef<FMaterialXGltfPbr> Result = MakeShared<FMaterialXGltfPbr>(BaseNodeContainer);
+	TSharedRef<FMaterialXGltfPbr> Result = MakeShared<FMaterialXGltfPbr>(FPrivateToken{}, BaseNodeContainer);
 	Result->RegisterConnectNodeOutputToInputDelegates();
 	return Result;
 }

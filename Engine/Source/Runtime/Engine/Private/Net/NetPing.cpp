@@ -145,20 +145,19 @@ protected:
  */
 class FNetPingICMP : public FNetPingQoSBase, public TSharedFromThis<FNetPingICMP>
 {
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
 private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	FNetPingICMP() = delete;
 
+public:
 	/**
 	 * Base constructor
 	 *
 	 * @param InOwner	The FNetPing instance which owns this ping type handler
 	 */
-	FNetPingICMP(FNetPing* InOwner);
+	explicit FNetPingICMP(FPrivateToken, FNetPing* InOwner);
 
-public:
 	/**
 	 * Singleton for retrieving an instance to the sole ICMP ping handler.
 	 *
@@ -185,20 +184,19 @@ public:
  */
 class FNetPingUDPQoS : public FNetPingQoSBase, public TSharedFromThis<FNetPingUDPQoS>
 {
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
 private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	FNetPingUDPQoS() = delete;
 
+public:
 	/**
 	 * Base constructor
 	 *
 	 * @param InOwner		The FNetPing instance which owns this ping type handler
 	 */
-	FNetPingUDPQoS(FNetPing* InOwner);
+	explicit FNetPingUDPQoS(FPrivateToken, FNetPing* InOwner);
 
-public:
 	/**
 	 * Creates a UDPQoS ping handler.
 	 *
@@ -1195,7 +1193,7 @@ void FNetPingQoSBase::PingResult(FIcmpEchoResult Result)
  * FNetPingICMP
  */
 
-FNetPingICMP::FNetPingICMP(FNetPing* InOwner)
+FNetPingICMP::FNetPingICMP(FPrivateToken, FNetPing* InOwner)
 	: FNetPingQoSBase(EPingType::ICMP, InOwner)
 {
 }
@@ -1217,7 +1215,7 @@ TSharedPtr<FNetPingICMP> FNetPingICMP::GetNetPingICMP(UNetConnection* InNetConn)
 		{
 			if (!NetPingSingleton.IsValid())
 			{
-				NetPingSingleton = MakeShared<FNetPingICMP>(InOwner);
+				NetPingSingleton = MakeShared<FNetPingICMP>(FPrivateToken{}, InOwner);
 			}
 			else
 			{
@@ -1254,14 +1252,14 @@ void FNetPingICMP::Ping(double CurTimeSeconds, FString PingAddress)
  * FNetPingUDPQoS
  */
 
-FNetPingUDPQoS::FNetPingUDPQoS(FNetPing* InOwner)
+FNetPingUDPQoS::FNetPingUDPQoS(FPrivateToken, FNetPing* InOwner)
 	: FNetPingQoSBase(EPingType::UDPQoS, InOwner)
 {
 }
 
 TSharedPtr<FNetPingUDPQoS> FNetPingUDPQoS::CreateNetPingUDPQoS(FNetPing* InOwner)
 {
-	return MakeShared<FNetPingUDPQoS>(InOwner);
+	return MakeShared<FNetPingUDPQoS>(FPrivateToken{}, InOwner);
 }
 
 void FNetPingUDPQoS::Ping(double CurTimeSeconds, FString PingAddress)

@@ -44,8 +44,4 @@ public:
 		static FString UnsetName = "Unset";
 		return UnsetName;
 	}
-
-protected:
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
 };

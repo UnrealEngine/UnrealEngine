@@ -28,9 +28,10 @@ namespace UE::ControlRigEditor
 	class FRigHierarchyTreePersistentStateStore
 		: public TSharedFromThis<FRigHierarchyTreePersistentStateStore>
 	{
-		// Allow make shared with private constructor
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
+		FRigHierarchyTreePersistentStateStore() = default;
 
 		using FRigHierarchyTreePersistentState = UE::ControlRigEditor::RigHierarchyTreePersistentStatePrivate::FRigHierarchyTreePersistentState;
 
@@ -126,9 +127,13 @@ namespace UE::ControlRigEditor
 		/** Returns true if the CVar to enable this store is set */
 		static bool IsFeatureEnabled();
 
+		/** Only constructible via FRigHierarchyTreePersistentStateStore::Get */
+		explicit FRigHierarchyTreePersistentStateStore(FPrivateToken)
+			: FRigHierarchyTreePersistentStateStore()
+		{
+		}
+
 	private:
-		/** Private on purpose, instead use FRigHierarchyTreePersistentStateStore::Get */
-		FRigHierarchyTreePersistentStateStore() = default;
 
 		/** Creates a persistent ID for a specific view, consisting in the form of AssetPath.ViewName */
 		TOptional<FName> MakeID(const UControlRig& ControlRig, const FName& ViewName) const

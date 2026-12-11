@@ -20,12 +20,16 @@ namespace UE::VCamCoreEditor
 	/** Puts itself at top of input stack and blocks any input. Used to easily determine input devices (except for mice). */
 	class FInputDeviceDetectionProcessor : public IInputProcessor, public TSharedFromThis<FInputDeviceDetectionProcessor>
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	public:
 
 		/** Registers a new input processor which will fire OnInputDeviceDetectedDelegate until Unregister is called. */
 		static TSharedPtr<FInputDeviceDetectionProcessor> MakeAndRegister(FOnInputDeviceDetected OnInputDeviceDetectedDelegate, FInputDeviceSelectionSettings Settings);
+
+		explicit FInputDeviceDetectionProcessor(FPrivateToken, FOnInputDeviceDetected OnInputDeviceDetectedDelegate, FInputDeviceSelectionSettings Settings);
+
 		/** Unregisters this input processor so it will no longer call OnInputDeviceDetectedDelegate nor intercept input. */
 		void Unregister();
 
@@ -51,8 +55,6 @@ namespace UE::VCamCoreEditor
 
 	private:
 		
-		FInputDeviceDetectionProcessor(FOnInputDeviceDetected OnInputDeviceDetectedDelegate, FInputDeviceSelectionSettings Settings);
-
 		/** Called when any input other than mouse input is received */
 		FOnInputDeviceDetected OnInputDeviceDetectedDelegate;
 

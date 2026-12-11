@@ -26,13 +26,22 @@ namespace UE::UAF::Editor
 
 class FAnimNextEdGraphCustomization : public IDetailCustomization
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	FAnimNextEdGraphCustomization() = default;
 
+public:
+	explicit FAnimNextEdGraphCustomization(FPrivateToken)
+		: FAnimNextEdGraphCustomization()
+	{
+	}
+
+private:
 	// IDetailCustomization interface
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
+	friend class FAnimNextEditorModule;
 
 	TSharedPtr<FRigVMGraphDetailCustomizationImpl> RigVMGraphDetailCustomizationImpl;
 };

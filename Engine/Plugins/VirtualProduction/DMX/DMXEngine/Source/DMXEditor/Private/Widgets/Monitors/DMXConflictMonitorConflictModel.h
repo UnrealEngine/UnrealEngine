@@ -13,8 +13,6 @@ namespace UE::DMX
 	class FDMXConflictMonitorConflictModel
 		: public TSharedFromThis<FDMXConflictMonitorConflictModel>
 	{
-		friend class SharedPointerInternals::TIntrusiveReferenceController<FDMXConflictMonitorConflictModel, ESPMode::ThreadSafe>;
-
 	public:
 		FDMXConflictMonitorConflictModel(const TArray<TSharedRef<FDMXMonitoredOutboundDMXData>>& InConflicts);
 

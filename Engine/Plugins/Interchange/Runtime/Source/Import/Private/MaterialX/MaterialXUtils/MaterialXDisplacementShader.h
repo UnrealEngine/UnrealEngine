@@ -10,14 +10,12 @@
 /** Handles <displacement> node from the pbrlib, we derive the class from FMaterialXSurfaceShaderAbstract to avoid issue when we StaticCast in the SurfaceMaterial, and because we also need a shader graph */
 class FMaterialXDisplacementShader : public FMaterialXSurfaceShaderAbstract
 {
-protected:
-
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXDisplacementShader(UInterchangeBaseNodeContainer& BaseNodeContainer);
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+
+	explicit FMaterialXDisplacementShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer);
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 

@@ -19,6 +19,9 @@ class FTextLayout;
  */
 class FTemplateStringSyntaxHighlighterMarshaller : public FSyntaxHighlighterTextLayoutMarshaller
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	struct FSyntaxTextStyle
 	{
@@ -40,15 +43,12 @@ public:
 
 	static TSharedRef<FTemplateStringSyntaxHighlighterMarshaller> Create(const FSyntaxTextStyle& InSyntaxTextStyle);
 
+	explicit FTemplateStringSyntaxHighlighterMarshaller(FPrivateToken, TSharedPtr<ISyntaxTokenizer> InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle);
+
 	virtual ~FTemplateStringSyntaxHighlighterMarshaller() override = default;
 
 protected:
-	// Allows MakeShared with private constructor
-	friend class SharedPointerInternals::TIntrusiveReferenceController<FTemplateStringSyntaxHighlighterMarshaller, ESPMode::ThreadSafe>;
-	
 	virtual void ParseTokens(const FString& SourceString, FTextLayout& TargetTextLayout, TArray<ISyntaxTokenizer::FTokenizedLine> TokenizedLines) override;
-
-	FTemplateStringSyntaxHighlighterMarshaller(TSharedPtr<ISyntaxTokenizer> InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle);
 
 	/** Styles used to display the text */
 	FSyntaxTextStyle SyntaxTextStyle;

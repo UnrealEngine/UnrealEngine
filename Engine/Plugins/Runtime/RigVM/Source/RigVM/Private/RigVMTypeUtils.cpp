@@ -928,7 +928,7 @@ bool RigVMTypeUtils::CPPTypeFromExternalVariable(const FRigVMExternalVariable& I
 
 TSharedRef<FRigVMPluginsPrefixCache> FRigVMPluginsPrefixCache::Get()
 {
-	static TSharedRef<FRigVMPluginsPrefixCache> sPluginsCache = MakeShared<FRigVMPluginsPrefixCache>();
+	static TSharedRef<FRigVMPluginsPrefixCache> sPluginsCache = MakeShared<FRigVMPluginsPrefixCache>(FPrivateToken{});
 	static bool bDelegatesRegistered = false;
 	if (!bDelegatesRegistered)
 	{
@@ -1009,7 +1009,7 @@ void FRigVMPluginsPrefixCache::Refresh()
 	bInitialized = true;
 }
 
-FRigVMPluginsPrefixCache::FRigVMPluginsPrefixCache()
+FRigVMPluginsPrefixCache::FRigVMPluginsPrefixCache(FPrivateToken)
 	: bInitialized(false)
 {
 	

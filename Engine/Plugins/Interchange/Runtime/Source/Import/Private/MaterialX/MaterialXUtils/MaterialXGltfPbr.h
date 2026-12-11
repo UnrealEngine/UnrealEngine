@@ -9,12 +9,11 @@
 
 class FMaterialXGltfPbr : public FMaterialXSurfaceShaderAbstract
 {
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXGltfPbr(UInterchangeBaseNodeContainer& BaseNodeContainer);
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+
+	explicit FMaterialXGltfPbr(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer);
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 

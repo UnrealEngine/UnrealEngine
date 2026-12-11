@@ -46,13 +46,13 @@ UClass* GetAuthoritativeBlueprintClass(UBlueprint const* const Blueprint);
 TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeNewVerseClassComboEntry(const FString& InHeadingText, TNotNull<UClass*> InVerseClass, const FVerseEntryCustomizationArgs& InCustomizationArgs)
 {
 	constexpr bool bIncludedInFilter = false;
-	return MakeShared<FVerseClassComboEntry>(InHeadingText, InVerseClass, bIncludedInFilter, EVerseClassCreateAction::CreateNewVerseClass, InCustomizationArgs);
+	return MakeShared<FVerseClassComboEntry>(FPrivateToken{}, InHeadingText, InVerseClass, bIncludedInFilter, EVerseClassCreateAction::CreateNewVerseClass, InCustomizationArgs);
 }
 
 TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeLoadedAssetEntry(const FString& InHeadingText, TNotNull<UClass*> InVerseClass, bool InIncludedInFilter, const FVerseEntryCustomizationArgs& InCustomizationArgs)
 {
 	
-	return MakeShared<FVerseClassComboEntry>(InHeadingText, InVerseClass, InIncludedInFilter, EVerseClassCreateAction::SpawnExistingClass, InCustomizationArgs);
+	return MakeShared<FVerseClassComboEntry>(FPrivateToken{}, InHeadingText, InVerseClass, InIncludedInFilter, EVerseClassCreateAction::SpawnExistingClass, InCustomizationArgs);
 }
 
 TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeConvertAssetsEntry(TNotNull<UClass*> InAssetComponentBaseClass, TNotNull<const UClass*> InConvertibleAssetClass)
@@ -62,7 +62,7 @@ TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeConvertAssetsEntry(
 
 	constexpr bool bIncludedInFilter = false;
 
-	const TSharedPtr<FVerseClassComboEntry> Entry = MakeShared<FVerseClassComboEntry>(FString(), InAssetComponentBaseClass, bIncludedInFilter, EVerseClassCreateAction::ConvertAssets, CustomizationArgs);
+	const TSharedPtr<FVerseClassComboEntry> Entry = MakeShared<FVerseClassComboEntry>(FPrivateToken{}, FString(), InAssetComponentBaseClass, bIncludedInFilter, EVerseClassCreateAction::ConvertAssets, CustomizationArgs);
 	Entry->IconClass = InConvertibleAssetClass;
 
 	return Entry;
@@ -81,7 +81,7 @@ TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeConvertSelectedAsse
 
 	constexpr bool bIncludedInFilter = false;
 
-	const TSharedPtr<FVerseClassComboEntry> Entry = MakeShared<FVerseClassComboEntry>(FString(), InAssetComponentBaseClass, bIncludedInFilter, EVerseClassCreateAction::ConvertSelectedAssets, CustomizationArgs);
+	const TSharedPtr<FVerseClassComboEntry> Entry = MakeShared<FVerseClassComboEntry>(FPrivateToken{}, FString(), InAssetComponentBaseClass, bIncludedInFilter, EVerseClassCreateAction::ConvertSelectedAssets, CustomizationArgs);
 	Entry->IconClass = InSelectedAssets[0].GetClass();
 
 	return Entry;
@@ -91,20 +91,21 @@ TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeUnloadedAssetEntry(
 	const FString& InHeadingText, const FString& InVerseClassName, FAssetIdentifier InAssetIdentifier, 
 	const FSoftObjectPath& InVerseClassPath, const UClass* InIconClass, bool InIncludedInFilter)
 {
-	return MakeShared<FVerseClassComboEntry>(InHeadingText, InVerseClassName, InAssetIdentifier, InVerseClassPath, InIconClass, InIncludedInFilter);
+	return MakeShared<FVerseClassComboEntry>(FPrivateToken{}, InHeadingText, InVerseClassName, InAssetIdentifier, InVerseClassPath, InIconClass, InIncludedInFilter);
 }
 
 TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeHeading(const FString& InHeadingText)
 {
-	return MakeShared<FVerseClassComboEntry>(InHeadingText);
+	return MakeShared<FVerseClassComboEntry>(FPrivateToken{}, InHeadingText);
 }
 
 TSharedPtr<FVerseClassComboEntry> FVerseClassComboEntry::MakeSeparator()
 {
-	return MakeShared<FVerseClassComboEntry>();
+	return MakeShared<FVerseClassComboEntry>(FPrivateToken{});
 }
 
 FVerseClassComboEntry::FVerseClassComboEntry(
+	FPrivateToken,
 	const FString& InHeadingText, TNotNull<UClass*> InVerseClass, bool InIncludedInFilter, EVerseClassCreateAction::Type InVerseClassCreateAction, 
 	FVerseEntryCustomizationArgs InCustomizationArgs)
 	: VerseClass(InVerseClass)
@@ -120,6 +121,7 @@ FVerseClassComboEntry::FVerseClassComboEntry(
 {}
 
 FVerseClassComboEntry::FVerseClassComboEntry(
+	FPrivateToken,
 	const FString& InHeadingText, const FString& InVerseClassName, const FAssetIdentifier& InAssetIdentifier, 
 	const FSoftObjectPath& InVerseClassPath, const UClass* InIconClass, bool InIncludedInFilter)
 	: VerseClass(nullptr)
@@ -133,7 +135,7 @@ FVerseClassComboEntry::FVerseClassComboEntry(
 	, VerseClassCreateAction(EVerseClassCreateAction::SpawnExistingClass)
 {}
 
-FVerseClassComboEntry::FVerseClassComboEntry(const FString& InHeadingText)
+FVerseClassComboEntry::FVerseClassComboEntry(FPrivateToken, const FString& InHeadingText)
 	: VerseClass(nullptr)
 	, IconClass(nullptr)
 	, VerseClassName()

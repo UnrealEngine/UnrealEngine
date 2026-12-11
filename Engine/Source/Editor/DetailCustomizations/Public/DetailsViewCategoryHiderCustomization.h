@@ -5,19 +5,19 @@
 /** Used to hide categories in a Details View*/
 class FDetailsViewCategoryHiderCustomization : public IDetailCustomization
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	static DETAILCUSTOMIZATIONS_API TSharedRef<IDetailCustomization> MakeInstance(TArray<FName>&& InCategoriesToHide);
 	static DETAILCUSTOMIZATIONS_API TSharedRef<IDetailCustomization> MakeInstance(const TArrayView<FName>& InCategoriesToHide);
 
-private:
-	FDetailsViewCategoryHiderCustomization(TArray<FName>&& InCategoriesToHide);
-	FDetailsViewCategoryHiderCustomization(const TArrayView<FName>& InCategoriesToHide);
+	explicit FDetailsViewCategoryHiderCustomization(FPrivateToken, TArray<FName>&& InCategoriesToHide);
+	explicit FDetailsViewCategoryHiderCustomization(FPrivateToken, const TArrayView<FName>& InCategoriesToHide);
 
+private:
 	virtual void CustomizeDetails(class IDetailLayoutBuilder& DetailLayoutBuilder) override;
 
 private:
 	TArray<FName> CategoriesToHide;
-
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
 };

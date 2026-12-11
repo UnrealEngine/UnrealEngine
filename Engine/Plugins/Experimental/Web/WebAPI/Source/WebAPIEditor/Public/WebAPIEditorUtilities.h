@@ -11,9 +11,20 @@ namespace UE::WebAPI
 {
 	class WEBAPIEDITOR_API FWebAPIStringUtilities
 	{
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
+	protected:
+		FWebAPIStringUtilities() = default;
+
 	public:
 		/** Get the singleton instance. */
 		static TSharedRef<FWebAPIStringUtilities> Get();
+
+		explicit FWebAPIStringUtilities(FPrivateToken)
+			: FWebAPIStringUtilities()
+		{
+		}
 
 		/** Converts the input string to PascalCase. The result may still contain characters illegal for a member name. */
 		FString ToPascalCase(FStringView InString);
@@ -25,30 +36,30 @@ namespace UE::WebAPI
 		FString MakeValidMemberName(FStringView InString, const FString& InPrefix = {}) const;
 
 	protected:
-		// Allows MakeShared with private constructor
-		friend class SharedPointerInternals::TIntrusiveReferenceController<FWebAPIStringUtilities, ESPMode::ThreadSafe>;
-		
 		TSharedPtr<IBreakIterator> BreakIterator;
-
-		FWebAPIStringUtilities() = default;
 	};
 
 	class WEBAPIEDITOR_API FWebAPIEditorUtilities
 	{
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
+	protected:
+		FWebAPIEditorUtilities() = default;
+
 	public:
 		/** Get the singleton instance. */
 		static TSharedRef<FWebAPIEditorUtilities> Get();
+
+		explicit FWebAPIEditorUtilities(FPrivateToken)
+			: FWebAPIEditorUtilities()
+		{
+		}
 
 		/** Get all required headers to reference the provided class. */
 		bool GetHeadersForClass(const TSubclassOf<UObject>& InClass, TArray<FString>& OutHeaders);
 		
 		/** Get all required modules to reference the provided class. */
 		bool GetModulesForClass(const TSubclassOf<UObject>& InClass, TArray<FString>& OutModules);
-
-	protected:
-		// Allows MakeShared with private constructor
-		friend class SharedPointerInternals::TIntrusiveReferenceController<FWebAPIEditorUtilities, ESPMode::ThreadSafe>;
-
-		FWebAPIEditorUtilities() = default;
 	};;
 };

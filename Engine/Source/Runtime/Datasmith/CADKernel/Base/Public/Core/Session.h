@@ -19,7 +19,6 @@ class FSession
 {
 	friend FEntity;
 	friend FCADKernelArchive;
-	template<typename, ESPMode> friend class SharedPointerInternals::TIntrusiveReferenceController;
 
 protected:
 

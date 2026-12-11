@@ -90,7 +90,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 					continue;
 				}
 
-				TSharedPtr<FUAFInstanceVariableContainer> NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, Struct, InOverrides, OverrideIndex);
+				TSharedPtr<FUAFInstanceVariableContainer> NewVariables = MakeShared<FUAFInstanceVariableContainer>(FUAFInstanceVariableContainer::FPrivateToken{}, InInstance, Struct, InOverrides, OverrideIndex);
 				OwnedVariableContainers.Add(NewVariables.ToSharedRef());
 				const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
 				// NOTE: not adding to InternalSharedVariableContainers, as these arent needed for running the graph
@@ -105,7 +105,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 					continue;
 				}
 
-				TSharedPtr<FUAFInstanceVariableContainer> NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, Asset, InOverrides, OverrideIndex);
+				TSharedPtr<FUAFInstanceVariableContainer> NewVariables = MakeShared<FUAFInstanceVariableContainer>(FUAFInstanceVariableContainer::FPrivateToken{}, InInstance, Asset, InOverrides, OverrideIndex);
 				OwnedVariableContainers.Add(NewVariables.ToSharedRef());
 				const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
 				// NOTE: not adding to InternalSharedVariableContainers, as these arent needed for running the graph
@@ -126,7 +126,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 					continue;
 				}
 
-				TSharedPtr<FUAFInstanceVariableContainer> NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, RigVMAsset.GetInterface(), InOverrides, OverrideIndex);
+				TSharedPtr<FUAFInstanceVariableContainer> NewVariables = MakeShared<FUAFInstanceVariableContainer>(FUAFInstanceVariableContainer::FPrivateToken{}, InInstance, RigVMAsset.GetInterface(), InOverrides, OverrideIndex);
 				OwnedVariableContainers.Add(NewVariables.ToSharedRef());
 				const int32 ReferencedAssetIndex = AllSharedVariableContainers.Emplace(NewVariables);
 				// NOTE: not adding to InternalSharedVariableContainers, as these arent needed for running the graph
@@ -163,7 +163,7 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 			const FVariableOverrides& Override = InOverrides->Collection[OverrideIndex];
 			if (Override.IsOverrideFor(InAsset))
 			{
-				NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InAsset, InOverrides, OverrideIndex);
+				NewVariables = MakeShared<FUAFInstanceVariableContainer>(FUAFInstanceVariableContainer::FPrivateToken{}, InInstance, InAsset, InOverrides, OverrideIndex);
 				OwnedVariableContainers.Add(NewVariables.ToSharedRef());
 				break;
 			}
@@ -204,7 +204,7 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 	// Instance-local, or no module root (headless instances, tests): create a container this instance owns alone
 	if (!NewVariables.IsValid())
 	{
-		NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InAsset);
+		NewVariables = MakeShared<FUAFInstanceVariableContainer>(FUAFInstanceVariableContainer::FPrivateToken{}, InInstance, InAsset);
 		OwnedVariableContainers.Add(NewVariables.ToSharedRef());
 	}
 

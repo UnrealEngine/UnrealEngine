@@ -19,6 +19,12 @@ namespace Private
 // Cache of struct data to allow for easy indexing of struct properties
 struct FStructDataCache
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
+public:
+	explicit FStructDataCache(FPrivateToken, const UScriptStruct* InStruct);
+
 	// Initialize the cache
 	static void Init();
 
@@ -68,10 +74,6 @@ struct FStructDataCache
 
 private:
 	friend void Private::HandleLiveCodingPatchComplete();
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	explicit FStructDataCache(const UScriptStruct* InStruct);
 
 	void Rebuild();
 

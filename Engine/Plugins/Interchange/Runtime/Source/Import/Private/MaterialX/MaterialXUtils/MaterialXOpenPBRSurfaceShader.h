@@ -8,12 +8,14 @@
 
 class FMaterialXOpenPBRSurfaceShader : public FMaterialXSurfaceShaderAbstract
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
+public:
+
+	explicit FMaterialXOpenPBRSurfaceShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer);
+
 protected:
-
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXOpenPBRSurfaceShader(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
 	virtual bool CanConnectSubsurfaceTransmissionToSurfaceShader() const override { return true; };
 	

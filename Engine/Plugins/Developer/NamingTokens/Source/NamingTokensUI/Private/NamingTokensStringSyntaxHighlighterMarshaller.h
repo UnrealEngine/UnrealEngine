@@ -18,6 +18,9 @@ class FTextLayout;
  */
 class FNamingTokensStringSyntaxHighlighterMarshaller : public FSyntaxHighlighterTextLayoutMarshaller
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	struct FSyntaxTextStyle
 	{
@@ -38,6 +41,8 @@ public:
 	};
 
 	static TSharedRef<FNamingTokensStringSyntaxHighlighterMarshaller> Create(const FSyntaxTextStyle& InSyntaxTextStyle);
+
+	explicit FNamingTokensStringSyntaxHighlighterMarshaller(FPrivateToken, TSharedPtr<ISyntaxTokenizer> InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle);
 
 	virtual ~FNamingTokensStringSyntaxHighlighterMarshaller() override = default;
 
@@ -60,12 +65,7 @@ public:
 	static const FTextBlockStyle& GetDefaultArgumentStyle();
 	
 protected:
-	// Allows MakeShared with private constructor
-	friend class SharedPointerInternals::TIntrusiveReferenceController<FNamingTokensStringSyntaxHighlighterMarshaller, ESPMode::ThreadSafe>;
-	
 	virtual void ParseTokens(const FString& SourceString, FTextLayout& TargetTextLayout, TArray<ISyntaxTokenizer::FTokenizedLine> TokenizedLines) override;
-
-	FNamingTokensStringSyntaxHighlighterMarshaller(TSharedPtr<ISyntaxTokenizer> InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle);
 
 	/** Styles used to display the text */
 	FSyntaxTextStyle SyntaxTextStyle;

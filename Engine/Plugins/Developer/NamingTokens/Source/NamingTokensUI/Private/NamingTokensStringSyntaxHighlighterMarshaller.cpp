@@ -30,7 +30,7 @@ TSharedRef<FNamingTokensStringSyntaxHighlighterMarshaller> FNamingTokensStringSy
 		TokenizerRules.Emplace(FSyntaxTokenizer::FRule(Operator));
 	}	
 
-	return MakeShared<FNamingTokensStringSyntaxHighlighterMarshaller>(FSyntaxTokenizer::Create(TokenizerRules), InSyntaxTextStyle);
+	return MakeShared<FNamingTokensStringSyntaxHighlighterMarshaller>(FPrivateToken{}, FSyntaxTokenizer::Create(TokenizerRules), InSyntaxTextStyle);
 }
 
 const FTextBlockStyle& FNamingTokensStringSyntaxHighlighterMarshaller::GetDefaultNormalStyle()
@@ -115,7 +115,7 @@ void FNamingTokensStringSyntaxHighlighterMarshaller::ParseTokens(const FString& 
 	TargetTextLayout.AddLines(LinesToAdd);
 }
 
-FNamingTokensStringSyntaxHighlighterMarshaller::FNamingTokensStringSyntaxHighlighterMarshaller(TSharedPtr< ISyntaxTokenizer > InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle)
+FNamingTokensStringSyntaxHighlighterMarshaller::FNamingTokensStringSyntaxHighlighterMarshaller(FPrivateToken, TSharedPtr< ISyntaxTokenizer > InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle)
 	: FSyntaxHighlighterTextLayoutMarshaller(MoveTemp(InTokenizer))
 	, SyntaxTextStyle(InSyntaxTextStyle)
 {

@@ -17,7 +17,7 @@ namespace UE::ConcertReplicationScriptingEditor
 	TSharedRef<IPropertyTypeCustomization> FConcertPropertyCustomization::MakeInstance(FClassRememberer* ClassRememberer)
 	{
 		check(ClassRememberer);
-		return MakeShared<FConcertPropertyCustomization>(*ClassRememberer);
+		return MakeShared<FConcertPropertyCustomization>(FPrivateToken{}, *ClassRememberer);
 	}
 
 	FConcertPropertyCustomization::~FConcertPropertyCustomization()

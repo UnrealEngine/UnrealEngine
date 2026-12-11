@@ -19,14 +19,14 @@ namespace Metasound::Frontend
 
 	class FDocumentGraphEdgeCache : public IDocumentGraphEdgeCache
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+		struct FPrivateToken { explicit FPrivateToken() = default; };
 
 		// Only exists to make TSharedFromThis happy, but should never be called
 		FDocumentGraphEdgeCache();
-		FDocumentGraphEdgeCache(TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID);
 
 	public:
+		explicit FDocumentGraphEdgeCache(FPrivateToken, TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID);
+
 		static TSharedRef<FDocumentGraphEdgeCache> Create(TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID, FDocumentModifyDelegates& OutDelegates);
 		virtual ~FDocumentGraphEdgeCache() = default;
 
@@ -61,14 +61,14 @@ namespace Metasound::Frontend
 
 	class FDocumentGraphNodeCache : public IDocumentGraphNodeCache
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+		struct FPrivateToken { explicit FPrivateToken() = default; };
 
 		// Only exists to make TSharedFromThis happy, but should never be called
 		FDocumentGraphNodeCache();
-		FDocumentGraphNodeCache(TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID);
 
 	public:
+		explicit FDocumentGraphNodeCache(FPrivateToken, TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID);
+
 		static TSharedRef<FDocumentGraphNodeCache> Create(TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID, FDocumentModifyDelegates& OutDelegates);
 		virtual ~FDocumentGraphNodeCache() = default;
 
@@ -116,12 +116,11 @@ namespace Metasound::Frontend
 
 	class FDocumentGraphInterfaceCache : public IDocumentGraphInterfaceCache
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-		FDocumentGraphInterfaceCache(TSharedRef<const FDocumentCache> ParentCache);
+		struct FPrivateToken { explicit FPrivateToken() = default; };
 
 	public:
+		explicit FDocumentGraphInterfaceCache(FPrivateToken, TSharedRef<const FDocumentCache> ParentCache);
+
 		static TSharedRef<FDocumentGraphInterfaceCache> Create(TSharedRef<const FDocumentCache> ParentCache, FInterfaceModifyDelegates& OutDelegates);
 		virtual ~FDocumentGraphInterfaceCache() = default;
 
@@ -174,14 +173,17 @@ namespace Metasound::Frontend
 
 	class FDocumentCache : public IDocumentCache
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+		// The default constructors of these classes construct a FDocumentCache using the token
+		friend class FDocumentGraphEdgeCache;
+		friend class FDocumentGraphNodeCache;
 
-		// Only exists to make TSharedFromThis happy, but should never be called
-		FDocumentCache();
-		FDocumentCache(const FMetasoundFrontendDocument& InDocument, TSharedRef<FDocumentModifyDelegates> Delegates);
+		struct FPrivateToken { explicit FPrivateToken() = default; };
 
 	public:
+		// Placeholder parent for the default-constructed graph caches
+		explicit FDocumentCache(FPrivateToken);
+		explicit FDocumentCache(FPrivateToken, const FMetasoundFrontendDocument& InDocument, TSharedRef<FDocumentModifyDelegates> Delegates);
+
 		static TSharedRef<FDocumentCache> Create(const FMetasoundFrontendDocument& InDocument, TSharedRef<FDocumentModifyDelegates> Delegates, const FGuid& InBuildPageID, bool bPrimeCache);
 		virtual ~FDocumentCache() = default;
 

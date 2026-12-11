@@ -43,6 +43,7 @@ void FMQTTPacketIdGenerator::Push(const uint16 InValue)
 }
 
 FMQTTConnection::FMQTTConnection(
+	FPrivateToken,
 	FSocket& InSocket,
 	const TSharedRef<FInternetAddr> InAddr)
 	: Socket(&InSocket)
@@ -103,7 +104,7 @@ TSharedPtr<FMQTTConnection, ESPMode::ThreadSafe> FMQTTConnection::TryCreate(cons
 
 	Socket->SetReuseAddr(true);
 
-	TSharedPtr<FMQTTConnection, ESPMode::ThreadSafe> Runnable = MakeShared<FMQTTConnection, ESPMode::ThreadSafe>(*Socket, InAddr.ToSharedRef());
+	TSharedPtr<FMQTTConnection, ESPMode::ThreadSafe> Runnable = MakeShared<FMQTTConnection, ESPMode::ThreadSafe>(FPrivateToken{}, *Socket, InAddr.ToSharedRef());
 	return Runnable;
 }
 

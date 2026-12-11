@@ -12,6 +12,9 @@ struct FTabSpawnerEntry;
 
 class FWorkspaceItem : public TSharedFromThis<FWorkspaceItem>
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 protected:
 	struct FWorkspaceItemSort
 	{
@@ -36,22 +39,22 @@ protected:
 public:
 	static TSharedRef<FWorkspaceItem> NewGroup( const FText& DisplayName, const FSlateIcon& Icon = FSlateIcon(), const bool bSortChildren = false )
 	{
-		return MakeShared<FWorkspaceItem>(NAME_None, DisplayName, Icon, bSortChildren);
+		return MakeShared<FWorkspaceItem>(FPrivateToken{}, NAME_None, DisplayName, Icon, bSortChildren);
 	}
 
 	static TSharedRef<FWorkspaceItem> NewGroup( const FName& Name, const FText& DisplayName, const FSlateIcon& Icon = FSlateIcon(), const bool bSortChildren = false )
 	{
-		return MakeShared<FWorkspaceItem>(Name, DisplayName, Icon, bSortChildren);
+		return MakeShared<FWorkspaceItem>(FPrivateToken{}, Name, DisplayName, Icon, bSortChildren);
 	}
 
 	static TSharedRef<FWorkspaceItem> NewGroup( const FText& DisplayName, const FText& TooltipText, const FSlateIcon& Icon = FSlateIcon(), const bool bSortChildren = false )
 	{
-		return MakeShared<FWorkspaceItem>(NAME_None, DisplayName, TooltipText, Icon, bSortChildren);
+		return MakeShared<FWorkspaceItem>(FPrivateToken{}, NAME_None, DisplayName, TooltipText, Icon, bSortChildren);
 	}
 
 	static TSharedRef<FWorkspaceItem> NewGroup( const FName& Name, const FText& DisplayName, const FText& TooltipText, const FSlateIcon& Icon = FSlateIcon(), const bool bSortChildren = false )
 	{
-		return MakeShared<FWorkspaceItem>(Name, DisplayName, TooltipText, Icon, bSortChildren);
+		return MakeShared<FWorkspaceItem>(FPrivateToken{}, Name, DisplayName, TooltipText, Icon, bSortChildren);
 	}
 
 	TSharedRef<FWorkspaceItem> AddGroup( const FText& InDisplayName, const FSlateIcon& InIcon = FSlateIcon(), const bool InSortChildren = false )
@@ -175,6 +178,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~FWorkspaceItem() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	explicit FWorkspaceItem( FPrivateToken, const FName& InName, const FText& InDisplayName, const FSlateIcon& InIcon, const bool bInSortChildren )
+		: FWorkspaceItem(InName, InDisplayName, InIcon, bInSortChildren)
+	{
+	}
+
+	explicit FWorkspaceItem( FPrivateToken, const FName& InName, const FText& InDisplayName, const FText& InTooltipText, const FSlateIcon& InIcon, const bool bInSortChildren )
+		: FWorkspaceItem(InName, InDisplayName, InTooltipText, InIcon, bInSortChildren)
+	{
+	}
+
 protected:
 	FWorkspaceItem( const FText& InDisplayName, const FSlateIcon& InIcon, const bool bInSortChildren )
 		: Icon(InIcon)
@@ -223,8 +236,4 @@ protected:
 	TArray< TSharedRef<FWorkspaceItem> > ChildItems;
 
 	TWeakPtr<FWorkspaceItem> ParentItem;
-
-	// Allows MakeShared with protected constructor.
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
 };

@@ -10,7 +10,7 @@ namespace UE::EditorPixelStreaming
 {
 	TSharedRef<FEditorSubmixListener, ESPMode::ThreadSafe> FEditorSubmixListener::FEditorSubmixListener::Create(const FAudioDeviceHandle& AudioDevice)
 	{
-		TSharedRef<FEditorSubmixListener, ESPMode::ThreadSafe> NewListener = MakeShared<FEditorSubmixListener, ESPMode::ThreadSafe>(AudioDevice);
+		TSharedRef<FEditorSubmixListener, ESPMode::ThreadSafe> NewListener = MakeShared<FEditorSubmixListener, ESPMode::ThreadSafe>(FPrivateToken{}, AudioDevice);
 		if (AudioDevice.IsValid())
 		{
 			AudioDevice.GetAudioDevice()->RegisterSubmixBufferListener(NewListener, AudioDevice->GetMainSubmixObject());
@@ -19,7 +19,7 @@ namespace UE::EditorPixelStreaming
 		return NewListener;
 	}
 
-	FEditorSubmixListener::FEditorSubmixListener(const FAudioDeviceHandle& AudioDevice)
+	FEditorSubmixListener::FEditorSubmixListener(FPrivateToken, const FAudioDeviceHandle& AudioDevice)
 		: AudioDeviceId(AudioDevice.GetDeviceID())
 		, AudioInput(FPixelStreamingPeerConnection::CreateAudioInput())
 	{

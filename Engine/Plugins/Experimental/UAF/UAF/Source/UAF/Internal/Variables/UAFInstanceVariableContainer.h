@@ -22,6 +22,7 @@ namespace UE::UAF
 	struct FVariableOverrides;
 	struct FStructDataCache;
 	struct FUAFTrace;
+	struct FUAFInternalVariableRegistry;
 }
 
 namespace UE::UAF::Tests
@@ -39,32 +40,35 @@ struct FUAFInstanceVariableContainer
 {
 	GENERATED_BODY()
 
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
+public:
 	FUAFInstanceVariableContainer() = default;
 
 	// GC support
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 
+	// Construct from struct data, copying the defaults. Optional overrides provided.
+	explicit FUAFInstanceVariableContainer(FPrivateToken, const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+
+	// Construct from an asset, copying the variables. Optional overrides provided.
+	explicit FUAFInstanceVariableContainer(FPrivateToken, const FUAFAssetInstance& InHostInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+
+	// Construct from a IRigVMRuntimeAssetInterface, copying the variables. Optional overrides provided.
+	explicit FUAFInstanceVariableContainer(FPrivateToken, const FUAFAssetInstance& InHostInstance, const IRigVMRuntimeAssetInterface* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+
+	// Construct from generic UObject, copying the variables. Optional overrides provided.
+	explicit FUAFInstanceVariableContainer(FPrivateToken, const FUAFAssetInstance& InHostInstance, const UObject* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+
 private:
 	friend FUAFInstanceVariableData;
 	friend FUAFAssetInstance;
 	friend FAnimNextModuleInstance;
-	template<typename, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
 	friend UE::UAF::FUAFTrace;
 	friend FUAFRigVMComponent;
 	friend struct UE::UAF::Tests::FInternalVariableRegistryTestFixture;
-
-	// Construct from struct data, copying the defaults. Optional overrides provided.
-	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UScriptStruct* InStruct, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
-
-	// Construct from an asset, copying the variables. Optional overrides provided.
-	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
-
-	// Construct from a IRigVMRuntimeAssetInterface, copying the variables. Optional overrides provided.
-	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const IRigVMRuntimeAssetInterface* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
-
-	// Construct from generic UObject, copying the variables. Optional overrides provided.
-	explicit FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UObject* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, int32 InOverridesIndex = INDEX_NONE);
+	friend UE::UAF::FUAFInternalVariableRegistry;
 
 	// Gets the value of the specified variable. If the type does not match exactly then a conversion will be attempted.
 	EPropertyBagResult GetVariable(int32 InVariableIndex, const FAnimNextParamType& InType, TArrayView<uint8> OutResult, const FProperty* InDestProperty = nullptr) const;

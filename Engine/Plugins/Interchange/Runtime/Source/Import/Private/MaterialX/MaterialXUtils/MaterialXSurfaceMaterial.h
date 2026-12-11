@@ -8,14 +8,12 @@
 
 class FMaterialXSurfaceMaterial : public FMaterialXBase
 {
-protected:
-
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXSurfaceMaterial(UInterchangeBaseNodeContainer& BaseNodeContainer);
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+
+	explicit FMaterialXSurfaceMaterial(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer);
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 

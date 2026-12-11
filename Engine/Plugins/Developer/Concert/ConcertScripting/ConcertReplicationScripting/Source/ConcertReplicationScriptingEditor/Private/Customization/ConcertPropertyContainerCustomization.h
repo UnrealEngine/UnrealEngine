@@ -16,11 +16,17 @@ namespace UE::ConcertReplicationScriptingEditor
 	/** Shows a combo button that allows selecting a property from a class. */
 	class FConcertPropertyContainerCustomization : public IPropertyTypeCustomization
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	public:
 	
 		static TSharedRef<IPropertyTypeCustomization> MakeInstance(FClassRememberer* ClassRememberer);
+
+		explicit FConcertPropertyContainerCustomization(FPrivateToken, FClassRememberer& InClassRememberer)
+			: ClassRememberer(InClassRememberer)
+		{
+		}
 		
 		virtual ~FConcertPropertyContainerCustomization() override;
 
@@ -30,10 +36,6 @@ namespace UE::ConcertReplicationScriptingEditor
 		//~ End IPropertyTypeCustomization Interface
 
 	private:
-		
-		FConcertPropertyContainerCustomization(FClassRememberer& InClassRememberer)
-			: ClassRememberer(InClassRememberer)
-		{}
 
 		/** Customizations use this cache so users do not constantly have to re-select the class in the drop-down menus. */
 		FClassRememberer& ClassRememberer;

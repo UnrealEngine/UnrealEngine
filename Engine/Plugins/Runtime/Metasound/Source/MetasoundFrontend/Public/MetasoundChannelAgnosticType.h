@@ -116,9 +116,6 @@ namespace Metasound
 		// and asserts on miss. Skips the frontend data type registry entirely.
 		UE_API static TSharedRef<FChannelAgnosticType, ESPMode::NotThreadSafe> CreateNew(const FOperatorSettings& InSettings, const FName InDerivedType=GetCatDefaultCatFormat());
 public:
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
-		
 		// No FOperatorSettings here to read the table from.
 		UE_API FChannelAgnosticType(const int32 InNumFramesPerBlock, const FName& InChannelTypeName, Audio::FAudioBufferTable* InTable = nullptr);
 		UE_API FChannelAgnosticType(const FOperatorSettings& InSettings, const FName& InChannelTypeName);
@@ -150,9 +147,6 @@ public:
 		UE_API static TSharedRef<FDiscreteChannelAgnosticType, ESPMode::NotThreadSafe> CreateNew(const FOperatorSettings& InSettings, const FName InDerivedType=GetDefaultCatFormat());
 		
 	public:
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
-		
 		FDiscreteChannelAgnosticType(const FOperatorSettings& InSettings, const FName InDerivedType)
 			: Super(InSettings, InDerivedType) {}
 	};
@@ -176,9 +170,6 @@ public:
 		FSoundfieldChannelAgnosticType(const FOperatorSettings& InSettings, const FName InDerivedType)
 			: Super(InSettings, InDerivedType) 
 		{}
-		
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
 	};
 	class FCompositeChannelAgnosticType : public FChannelAgnosticType
 	{
@@ -199,9 +190,6 @@ public:
 		FCompositeChannelAgnosticType(const FOperatorSettings& InSettings, const FName InDerivedType)
 			: Super(InSettings, InDerivedType) 
 		{}	
-		
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
 	};
 	
 }

@@ -8,7 +8,7 @@
 
 namespace mx = MaterialX;
 
-FMaterialXDisplacementShader::FMaterialXDisplacementShader(UInterchangeBaseNodeContainer& BaseNodeContainer)
+FMaterialXDisplacementShader::FMaterialXDisplacementShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXSurfaceShaderAbstract(BaseNodeContainer)
 {
 	NodeDefinition = mx::NodeDefinition::DisplacementFloat; // we set by default a displacement float but the SurfaceMaterial should set the correct nodedef
@@ -16,7 +16,7 @@ FMaterialXDisplacementShader::FMaterialXDisplacementShader(UInterchangeBaseNodeC
 
 TSharedRef<FMaterialXBase> FMaterialXDisplacementShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	TSharedRef<FMaterialXDisplacementShader> Result = MakeShared<FMaterialXDisplacementShader>(BaseNodeContainer);
+	TSharedRef<FMaterialXDisplacementShader> Result = MakeShared<FMaterialXDisplacementShader>(FPrivateToken{}, BaseNodeContainer);
 	Result->RegisterConnectNodeOutputToInputDelegates();
 	return Result;
 }

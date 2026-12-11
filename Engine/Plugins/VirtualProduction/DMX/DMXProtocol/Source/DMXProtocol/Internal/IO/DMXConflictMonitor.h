@@ -49,18 +49,18 @@ namespace UE::DMX
 	class DMXPROTOCOL_API FDMXConflictMonitorUserSession
 		: public TSharedFromThis<FDMXConflictMonitorUserSession>
 	{
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	public:
+		explicit FDMXConflictMonitorUserSession(FPrivateToken, FName InUserName);
 		~FDMXConflictMonitorUserSession();
 
 	private:
 		// Allow conflict monitor to create active instances
 		friend class FDMXConflictMonitor;
 		
-		// Allows MakeShared with a private constructor
-		friend class SharedPointerInternals::TIntrusiveReferenceController<FDMXConflictMonitorUserSession, ESPMode::ThreadSafe>;
-
 		FDMXConflictMonitorUserSession() = default;
-		FDMXConflictMonitorUserSession(FName InUserName);
 
 		FName UserName;
 	};

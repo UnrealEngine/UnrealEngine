@@ -15,7 +15,7 @@ TSharedPtr<FStereoLayerAdditionalFlagsManager> FStereoLayerAdditionalFlagsManage
 {
 	if (!Instance.IsValid())
 	{
-		Instance = MakeShared<FStereoLayerAdditionalFlagsManager>();
+		Instance = MakeShared<FStereoLayerAdditionalFlagsManager>(FPrivateToken{});
 		Instance->CollectFlags();
 		Instance->CreateRuntimeFlagsMap();
 	}

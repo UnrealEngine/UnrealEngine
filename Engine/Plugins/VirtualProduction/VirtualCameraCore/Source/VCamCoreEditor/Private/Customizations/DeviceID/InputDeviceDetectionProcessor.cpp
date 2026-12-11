@@ -30,7 +30,7 @@ namespace UE::VCamCoreEditor
 	{
 		if (ensure(FSlateApplication::IsInitialized()))
 		{
-			TSharedRef<FInputDeviceDetectionProcessor> Result = MakeShared<FInputDeviceDetectionProcessor>(MoveTemp(OnInputDeviceDetectedDelegate), Settings);
+			TSharedRef<FInputDeviceDetectionProcessor> Result = MakeShared<FInputDeviceDetectionProcessor>(FPrivateToken{}, MoveTemp(OnInputDeviceDetectedDelegate), Settings);
 			FSlateApplication::Get().RegisterInputPreProcessor(Result, 0);
 			return Result;
 		}
@@ -50,7 +50,7 @@ namespace UE::VCamCoreEditor
 		Settings = InSettings;
 	}
 
-	FInputDeviceDetectionProcessor::FInputDeviceDetectionProcessor(FOnInputDeviceDetected OnInputDeviceDetectedDelegate, FInputDeviceSelectionSettings Settings)
+	FInputDeviceDetectionProcessor::FInputDeviceDetectionProcessor(FPrivateToken, FOnInputDeviceDetected OnInputDeviceDetectedDelegate, FInputDeviceSelectionSettings Settings)
 		: OnInputDeviceDetectedDelegate(MoveTemp(OnInputDeviceDetectedDelegate))
 		, Settings(Settings)
 	{}

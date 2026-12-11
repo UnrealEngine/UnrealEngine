@@ -10,14 +10,12 @@
 /** Handles <surface> node from the pbrlib, acts more or less as a generic surface shader */
 class FMaterialXSurfaceShader : public FMaterialXSurfaceShaderAbstract
 {
-protected:
-
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXSurfaceShader(UInterchangeBaseNodeContainer& BaseNodeContainer);
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+
+	explicit FMaterialXSurfaceShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer);
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 

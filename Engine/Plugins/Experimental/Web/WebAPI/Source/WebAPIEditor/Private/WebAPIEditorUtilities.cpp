@@ -14,7 +14,7 @@ namespace UE
 	{
 		TSharedRef<FWebAPIStringUtilities> FWebAPIStringUtilities::Get()
 		{
-			static TSharedRef<FWebAPIStringUtilities> Instance = MakeShared<FWebAPIStringUtilities>();
+			static TSharedRef<FWebAPIStringUtilities> Instance = MakeShared<FWebAPIStringUtilities>(FPrivateToken{});
 			return Instance;
 		}
 
@@ -172,7 +172,7 @@ namespace UE
 
 		TSharedRef<FWebAPIEditorUtilities> FWebAPIEditorUtilities::Get()
 		{
-			static TSharedRef<FWebAPIEditorUtilities> Instance = MakeShared<FWebAPIEditorUtilities>();
+			static TSharedRef<FWebAPIEditorUtilities> Instance = MakeShared<FWebAPIEditorUtilities>(FPrivateToken{});
 			return Instance;
 		}
 

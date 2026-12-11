@@ -28,8 +28,9 @@ namespace UE::MultiUserClient::Replication
 		, public IDeferredSubmitter
 		, public TSharedFromThis<FClientChangeOperation>
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	public:
 
 		using FOnOperationCompleted = TUniqueFunction<void()>;
@@ -48,6 +49,14 @@ namespace UE::MultiUserClient::Replication
 			const FGuid& InStreamId,
 			FGetStreamContent InGetStreamContentDelegate,
 			FSubmissionQueue& InSubmissionQueue,
+			FOnOperationCompleted InOnOperationCompletedFunc,
+			TAttribute<FChangeClientReplicationRequest> InMakeSubmissionParamsAttribute
+			);
+
+		explicit FClientChangeOperation(
+			FPrivateToken,
+			const FGuid& InStreamId,
+			FGetStreamContent InGetStreamContentDelegate,
 			FOnOperationCompleted InOnOperationCompletedFunc,
 			TAttribute<FChangeClientReplicationRequest> InMakeSubmissionParamsAttribute
 			);
@@ -87,13 +96,6 @@ namespace UE::MultiUserClient::Replication
 		TOptional<FChangeClientStreamResponse> StreamResult;
 		/** Set when ChangeAuthorityPromise is fulfilled. */
 		TOptional<FChangeClientAuthorityResponse> AuthorityResult;
-
-		FClientChangeOperation(
-			const FGuid& InStreamId,
-			FGetStreamContent InGetStreamContentDelegate,
-			FOnOperationCompleted InOnOperationCompletedFunc,
-			TAttribute<FChangeClientReplicationRequest> InMakeSubmissionParamsAttribute
-			);
 
 		void EmplaceStreamResult(FChangeClientStreamResponse Result)
 		{

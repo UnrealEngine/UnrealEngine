@@ -88,11 +88,11 @@ namespace Metasound::Frontend
 		}
 	}
 
-	FDocumentCache::FDocumentCache()
+	FDocumentCache::FDocumentCache(FPrivateToken)
 	{
 	}
 
-	FDocumentCache::FDocumentCache(const FMetasoundFrontendDocument& InDocument, TSharedRef<FDocumentModifyDelegates> Delegates)
+	FDocumentCache::FDocumentCache(FPrivateToken, const FMetasoundFrontendDocument& InDocument, TSharedRef<FDocumentModifyDelegates> Delegates)
 		: Document(&InDocument)
 		, ModifyDelegates(Delegates)
 	{
@@ -141,7 +141,7 @@ namespace Metasound::Frontend
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FDocumentCache::Create);
 
 		// Factory style constructor as restrictions on construction of shared pointers disallows passing of this document cache's pointer to sub-caches
-		TSharedRef<FDocumentCache> Cache = MakeShared<FDocumentCache>(InDocument, Delegates);
+		TSharedRef<FDocumentCache> Cache = MakeShared<FDocumentCache>(FPrivateToken{}, InDocument, Delegates);
 
 		Cache->Init(InBuildPageID, bPrimeCache);
 		return Cache;
@@ -337,7 +337,7 @@ namespace Metasound::Frontend
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	FDocumentGraphInterfaceCache::FDocumentGraphInterfaceCache(TSharedRef<const FDocumentCache> ParentCache)
+	FDocumentGraphInterfaceCache::FDocumentGraphInterfaceCache(FPrivateToken, TSharedRef<const FDocumentCache> ParentCache)
 		: Parent(ParentCache)
 	{
 		const FMetasoundFrontendGraphClass& GraphClass = ParentCache->GetDocument().RootGraph;
@@ -359,7 +359,7 @@ namespace Metasound::Frontend
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FDocumentGraphInterfaceCache::Create);
 
 		// Factory style constructor as restrictions on construction of shared pointers disallows passing of this document cache's pointer to sub-caches
-		TSharedRef<FDocumentGraphInterfaceCache> Cache = MakeShared<FDocumentGraphInterfaceCache>(ParentCache);
+		TSharedRef<FDocumentGraphInterfaceCache> Cache = MakeShared<FDocumentGraphInterfaceCache>(FPrivateToken{}, ParentCache);
 		Cache->Init(OutDelegates);
 		return Cache;
 	}
@@ -573,11 +573,11 @@ namespace Metasound::Frontend
 #endif // WITH_EDITOR
 
 	FDocumentGraphNodeCache::FDocumentGraphNodeCache()
-		: Parent(MakeShared<FDocumentCache>())
+		: Parent(MakeShared<FDocumentCache>(FDocumentCache::FPrivateToken{}))
 	{
 	}
 
-	FDocumentGraphNodeCache::FDocumentGraphNodeCache(TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID)
+	FDocumentGraphNodeCache::FDocumentGraphNodeCache(FPrivateToken, TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID)
 		: Parent(ParentCache)
 		, PageID(InPageID)
 	{
@@ -605,7 +605,7 @@ namespace Metasound::Frontend
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FDocumentGraphNodeCache::Create);
 
 		// Factory style constructor as restrictions on construction of shared pointers disallows passing of this document cache's pointer to sub-caches
-		TSharedRef<FDocumentGraphNodeCache> Cache = MakeShared<FDocumentGraphNodeCache>(ParentCache, InPageID);
+		TSharedRef<FDocumentGraphNodeCache> Cache = MakeShared<FDocumentGraphNodeCache>(FPrivateToken{}, ParentCache, InPageID);
 		Cache->Init(OutDelegates.FindGraphDelegatesChecked(InPageID).NodeDelegates);
 		return Cache;
 	}
@@ -993,11 +993,11 @@ namespace Metasound::Frontend
 	}
 
 	FDocumentGraphEdgeCache::FDocumentGraphEdgeCache()
-		: Parent(MakeShared<const FDocumentCache>())
+		: Parent(MakeShared<const FDocumentCache>(FDocumentCache::FPrivateToken{}))
 	{
 	}
 
-	FDocumentGraphEdgeCache::FDocumentGraphEdgeCache(TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID)
+	FDocumentGraphEdgeCache::FDocumentGraphEdgeCache(FPrivateToken, TSharedRef<const FDocumentCache> ParentCache, const FGuid& InPageID)
 		: Parent(ParentCache)
 		, PageID(InPageID)
 	{
@@ -1031,7 +1031,7 @@ namespace Metasound::Frontend
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FDocumentGraphEdgeCache::Create);
 
 		// Factory style constructor as restrictions on construction of shared pointers disallows passing of this document cache's pointer to sub-caches
-		TSharedRef<FDocumentGraphEdgeCache> Cache = MakeShared<FDocumentGraphEdgeCache>(ParentCache, InPageID);
+		TSharedRef<FDocumentGraphEdgeCache> Cache = MakeShared<FDocumentGraphEdgeCache>(FPrivateToken{}, ParentCache, InPageID);
 		Cache->Init(OutDelegates.FindGraphDelegatesChecked(InPageID).EdgeDelegates);
 		return Cache;
 	}

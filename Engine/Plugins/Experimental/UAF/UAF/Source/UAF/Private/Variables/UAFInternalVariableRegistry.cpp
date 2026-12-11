@@ -23,7 +23,7 @@ TSharedRef<FUAFInstanceVariableContainer> FUAFInternalVariableRegistry::GetOrCre
 		// Stale entry: the last referencing instance died
 	}
 
-	TSharedRef<FUAFInstanceVariableContainer> NewContainer = MakeShared<FUAFInstanceVariableContainer>(InFirstReferencingInstance, InSource);
+	TSharedRef<FUAFInstanceVariableContainer> NewContainer = MakeShared<FUAFInstanceVariableContainer>(FUAFInstanceVariableContainer::FPrivateToken{}, InFirstReferencingInstance, InSource);
 	Containers.Add(Key, NewContainer.ToWeakPtr());
 	return NewContainer;
 }

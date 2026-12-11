@@ -12,7 +12,7 @@ namespace UE::ConcertSyncServer::Replication
 		ConcertSyncCore::FObjectReplicationCache& InReplicationCache
 		)
 	{
-		TSharedRef<FServerReplicationDataQueuer> Result = MakeShared<FServerReplicationDataQueuer>(OwningClientEndpointId);
+		TSharedRef<FServerReplicationDataQueuer> Result = MakeShared<FServerReplicationDataQueuer>(FPrivateToken{}, OwningClientEndpointId);
 		Result->BindToCache(InReplicationCache);
 		return Result;
 	}
@@ -25,7 +25,7 @@ namespace UE::ConcertSyncServer::Replication
 		return !bWasSentByThisClient;
 	}
 
-	FServerReplicationDataQueuer::FServerReplicationDataQueuer(const FGuid& OwningClientEndpointId)
+	FServerReplicationDataQueuer::FServerReplicationDataQueuer(FPrivateToken, const FGuid& OwningClientEndpointId)
 		: OwningClientEndpointId(OwningClientEndpointId)
 	{}
 }

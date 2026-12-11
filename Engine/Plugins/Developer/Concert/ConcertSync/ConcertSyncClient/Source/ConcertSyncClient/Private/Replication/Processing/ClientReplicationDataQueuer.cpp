@@ -12,12 +12,12 @@ namespace UE::ConcertSyncClient::Replication
 		ConcertSyncCore::FObjectReplicationCache& InReplicationCache
 		)
 	{
-		TSharedRef<FClientReplicationDataQueuer> Result = MakeShared<FClientReplicationDataQueuer>(ReplicationBridge);
+		TSharedRef<FClientReplicationDataQueuer> Result = MakeShared<FClientReplicationDataQueuer>(FPrivateToken{}, ReplicationBridge);
 		Result->BindToCache(InReplicationCache);
 		return Result;
 	}
 	
-	FClientReplicationDataQueuer::FClientReplicationDataQueuer(IConcertClientReplicationBridge& ReplicationBridge)
+	FClientReplicationDataQueuer::FClientReplicationDataQueuer(FPrivateToken, IConcertClientReplicationBridge& ReplicationBridge)
 		: ReplicationBridge(ReplicationBridge)
 	{}
 

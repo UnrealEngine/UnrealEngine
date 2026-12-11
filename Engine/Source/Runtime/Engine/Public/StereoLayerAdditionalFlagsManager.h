@@ -36,11 +36,14 @@ DECLARE_LOG_CATEGORY_EXTERN(LogStereoLayerFlags, Log, All);
 
 class FStereoLayerAdditionalFlagsManager final
 {
-	// Required for creating a TSharedPtr because this class has a private constructor.
-	template<typename, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+	explicit FStereoLayerAdditionalFlagsManager(FPrivateToken)
+	{
+	}
+
 	/** Returns instance of this class. If it doesn't exist yet, it creates one and collects all the flags. */
 	static TSharedPtr<FStereoLayerAdditionalFlagsManager> Get();
 
@@ -54,8 +57,6 @@ public:
 	uint32 GetFlagValue(const FName Flag) const;
 
 private:
-	FStereoLayerAdditionalFlagsManager() {};
-
 	/** Create runtime mapping between flag names and values. */
 	void CreateRuntimeFlagsMap();
 

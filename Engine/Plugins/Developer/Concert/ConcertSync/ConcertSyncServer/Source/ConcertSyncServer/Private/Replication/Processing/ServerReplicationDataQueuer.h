@@ -18,19 +18,20 @@ namespace UE::ConcertSyncServer::Replication
 	 */
 	class FServerReplicationDataQueuer : public ConcertSyncCore::FReplicationDataQueuer
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	public:
 		
 		static TSharedRef<FServerReplicationDataQueuer> Make(const FGuid& OwningClientEndpointId, ConcertSyncCore::FObjectReplicationCache& InReplicationCache UE_LIFETIMEBOUND);
+
+		explicit FServerReplicationDataQueuer(FPrivateToken, const FGuid& OwningClientEndpointId);
 		
 		//~ Begin IReplicationCacheUser Interface
 		virtual bool WantsToAcceptObject(const FConcertReplicatedObjectId& Object) const override;
 		//~ End IReplicationCacheUser Interface
 
 	private:
-
-		FServerReplicationDataQueuer(const FGuid& OwningClientEndpointId);
 
 		/** The client for which this FServerReplicationDataQueuer exists. */
 		const FGuid OwningClientEndpointId;

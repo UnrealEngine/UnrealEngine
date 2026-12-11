@@ -8,14 +8,12 @@
 
 class FMaterialXSpotLightShader : public FMaterialXPointLightShader
 {
-protected:
-
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXSpotLightShader(UInterchangeBaseNodeContainer & BaseNodeContainer);
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+
+	explicit FMaterialXSpotLightShader(FPrivateToken, UInterchangeBaseNodeContainer & BaseNodeContainer);
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 

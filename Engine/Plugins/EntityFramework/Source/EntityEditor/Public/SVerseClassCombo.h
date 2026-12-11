@@ -76,8 +76,11 @@ struct FVerseEntryCustomizationArgs
 
 class FVerseClassComboEntry
 {
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
+	FVerseClassComboEntry() = default;
+
 public:
 	// Creates an combo item that is able to be interacted with
 	static TSharedPtr<FVerseClassComboEntry> MakeNewVerseClassComboEntry(const FString& InHeadingText, TNotNull<UClass*> InVerseClass, const FVerseEntryCustomizationArgs& InCustomizationArgs);
@@ -157,25 +160,28 @@ public:
 	 */
 	ENTITYEDITOR_API FString GetFriendlyVerseClassName(FString InNameSuffix = "Entity");
 
-private:
-	
-	FVerseClassComboEntry(
+	explicit FVerseClassComboEntry(
+		FPrivateToken,
 		const FString& InHeadingText,
 		TNotNull<UClass*> InVerseClass,
 		bool InIncludedInFilter,
 		EVerseClassCreateAction::Type InVerseClassCreateAction,
 		FVerseEntryCustomizationArgs InCustomizationArgs);
 
-	FVerseClassComboEntry(
+	explicit FVerseClassComboEntry(
+		FPrivateToken,
 		const FString& InHeadingText,
 		const FString& InVerseClassName,
 		const FAssetIdentifier& InAssetIdentifier,
 		const FSoftObjectPath& InVerseClassPath,
 		const UClass* InIconClass, bool InIncludedInFilter);
 
-	explicit FVerseClassComboEntry(const FString& InHeadingText);
+	explicit FVerseClassComboEntry(FPrivateToken, const FString& InHeadingText);
 
-	FVerseClassComboEntry() = default;
+	explicit FVerseClassComboEntry(FPrivateToken)
+		: FVerseClassComboEntry()
+	{
+	}
 	
 private:
 	TWeakObjectPtr<UClass> VerseClass;

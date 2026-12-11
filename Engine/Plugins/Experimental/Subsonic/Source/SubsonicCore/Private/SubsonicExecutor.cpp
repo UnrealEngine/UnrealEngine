@@ -96,7 +96,7 @@ namespace UE::Subsonic::Core
 		}
 	} // namespace ExecutorPrivate
 
-	FSubsonicExecutor::FSubsonicExecutor()
+	FSubsonicExecutor::FSubsonicExecutor(FPrivateToken)
 		: DeviceId(ExecutorPrivate::InvalidDeviceId)
 	{
 	}
@@ -112,7 +112,7 @@ namespace UE::Subsonic::Core
 		LLM_SCOPE_BYTAG(Audio_Subsonic);
 
 		static uint32 MaxExecutorId = ExecutorPrivate::InvalidId;
-		TSharedRef<FSubsonicExecutor> NewExecutor = MakeShared<FSubsonicExecutor>();
+		TSharedRef<FSubsonicExecutor> NewExecutor = MakeShared<FSubsonicExecutor>(FPrivateToken{});
 		NewExecutor->CollectionAccessor = MoveTemp(CollectionPtr);
 		NewExecutor->ExecutorId = ++MaxExecutorId;
 		NewExecutor->DeviceId = InDeviceId;

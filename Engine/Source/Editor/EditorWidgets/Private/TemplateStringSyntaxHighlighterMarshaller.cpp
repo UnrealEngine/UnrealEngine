@@ -28,7 +28,7 @@ TSharedRef<FTemplateStringSyntaxHighlighterMarshaller> FTemplateStringSyntaxHigh
 		TokenizerRules.Emplace(FSyntaxTokenizer::FRule(Operator));
 	}	
 
-	return MakeShared<FTemplateStringSyntaxHighlighterMarshaller>(FSyntaxTokenizer::Create(TokenizerRules), InSyntaxTextStyle);
+	return MakeShared<FTemplateStringSyntaxHighlighterMarshaller>(FPrivateToken{}, FSyntaxTokenizer::Create(TokenizerRules), InSyntaxTextStyle);
 }
 
 void FTemplateStringSyntaxHighlighterMarshaller::ParseTokens(const FString& SourceString, FTextLayout& TargetTextLayout, TArray<ISyntaxTokenizer::FTokenizedLine> TokenizedLines)
@@ -98,7 +98,7 @@ void FTemplateStringSyntaxHighlighterMarshaller::ParseTokens(const FString& Sour
 	TargetTextLayout.AddLines(LinesToAdd);
 }
 
-FTemplateStringSyntaxHighlighterMarshaller::FTemplateStringSyntaxHighlighterMarshaller(TSharedPtr< ISyntaxTokenizer > InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle)
+FTemplateStringSyntaxHighlighterMarshaller::FTemplateStringSyntaxHighlighterMarshaller(FPrivateToken, TSharedPtr< ISyntaxTokenizer > InTokenizer, const FSyntaxTextStyle& InSyntaxTextStyle)
 	: FSyntaxHighlighterTextLayoutMarshaller(MoveTemp(InTokenizer))
 	, SyntaxTextStyle(InSyntaxTextStyle)
 {

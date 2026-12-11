@@ -11,13 +11,13 @@
 
 namespace mx = MaterialX;
 
-FMaterialXSurfaceMaterial::FMaterialXSurfaceMaterial(UInterchangeBaseNodeContainer& BaseNodeContainer)
+FMaterialXSurfaceMaterial::FMaterialXSurfaceMaterial(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXBase(BaseNodeContainer)
 {}
 
 TSharedRef<FMaterialXBase> FMaterialXSurfaceMaterial::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	return MakeShared<FMaterialXSurfaceMaterial>(BaseNodeContainer);
+	return MakeShared<FMaterialXSurfaceMaterial>(FPrivateToken{}, BaseNodeContainer);
 }
 
 UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr SurfaceMaterialNode)

@@ -52,17 +52,18 @@ private:
 
 class FRigVMPluginsPrefixCache : public TSharedFromThis<FRigVMPluginsPrefixCache>
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
 	UE_API static TSharedRef<FRigVMPluginsPrefixCache> Get();
+	UE_API explicit FRigVMPluginsPrefixCache(FPrivateToken);
 	UE_API virtual ~FRigVMPluginsPrefixCache();
 	
 	UE_API FString GetPluginName(const UObject* InObject) const;
 	UE_API void Refresh();
 
 private:
-	UE_API FRigVMPluginsPrefixCache();
-	
 	FRigVMPluginsPrefixCache(const FRigVMPluginsPrefixCache&) = delete;
 	FRigVMPluginsPrefixCache& operator=(const FRigVMPluginsPrefixCache&) = delete;
 	
@@ -79,9 +80,6 @@ private:
 	TMap<FString, FRigVMPluginReferences> CachedPluginPrefixes;
 	bool bInitialized = false;
 	mutable FRWLock CacheLock;
-	
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
 };
 
 namespace RigVMTypeUtils

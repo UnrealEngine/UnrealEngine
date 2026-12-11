@@ -85,7 +85,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if(!Singleton.IsValid())
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Singleton = MakeShared<FGameplayMediaEncoder>();
+		Singleton = MakeShared<FGameplayMediaEncoder>(FPrivateToken{});
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
@@ -93,7 +93,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FGameplayMediaEncoder::FGameplayMediaEncoder() {}
+FGameplayMediaEncoder::FGameplayMediaEncoder(FPrivateToken)
+{
+}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

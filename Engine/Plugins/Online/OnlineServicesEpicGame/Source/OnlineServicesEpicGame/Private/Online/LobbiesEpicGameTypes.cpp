@@ -206,7 +206,7 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>> FLobbyDetailsEpic
 
 	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEpicGame::CreateFromLobbyId] Succeeded: User[%ls], Lobby[%s]",
 		*ToLogString(LocalAccountId), LobbyIdEOS);
-	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>>(MakeShared<FLobbyDetailsEpicGame>(Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Active, LobbyDetailsHandle));
+	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>>(MakeShared<FLobbyDetailsEpicGame>(FPrivateToken{}, Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Active, LobbyDetailsHandle));
 }
 
 TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>> FLobbyDetailsEpicGame::CreateFromLobbyId(
@@ -248,7 +248,7 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>> FLobbyDetailsEpic
 
 	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEpicGame::CreateFromInviteId] Succeeded: User[%ls], InviteId[%s], Lobby[%s]",
 		*ToLogString(LocalAccountId), InviteId, LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS());
-	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>>(MakeShared<FLobbyDetailsEpicGame>(Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Invite, LobbyDetailsHandle));
+	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>>(MakeShared<FLobbyDetailsEpicGame>(FPrivateToken{}, Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Invite, LobbyDetailsHandle));
 }
 
 TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>> FLobbyDetailsEpicGame::CreateFromUiEventId(
@@ -282,7 +282,7 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>> FLobbyDetailsEpic
 
 	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEpicGame::CreateFromUiEventId] Succeeded: User[%ls], Lobby[%s]",
 		*ToLogString(LocalAccountId), LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS());
-	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>>(MakeShared<FLobbyDetailsEpicGame>(Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::UiEvent, LobbyDetailsHandle));
+	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>>(MakeShared<FLobbyDetailsEpicGame>(FPrivateToken{}, Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::UiEvent, LobbyDetailsHandle));
 }
 
 TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>> FLobbyDetailsEpicGame::CreateFromSearchResult(
@@ -317,7 +317,7 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>> FLobbyDetailsEpic
 
 	UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDetailsEpicGame::CreateFromSearchResult] Succeeded: User[%ls], Lobby[%s]",
 		*ToLogString(LocalAccountId), LobbyDetailsInfoResult.GetOkValue()->GetLobbyIdEOS());
-	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>>(MakeShared<FLobbyDetailsEpicGame>(Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Search, LobbyDetailsHandle));
+	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsEpicGame>>(MakeShared<FLobbyDetailsEpicGame>(FPrivateToken{}, Prerequisites, LobbyDetailsInfoResult.GetOkValue(), LocalAccountId, ELobbyDetailsSource::Search, LobbyDetailsHandle));
 }
 
 FLobbyDetailsEpicGame::~FLobbyDetailsEpicGame()
@@ -700,6 +700,7 @@ TFuture<EOS_EResult> FLobbyDetailsEpicGame::ApplyLobbyDataUpdateFromLocalChanges
 }
 
 FLobbyDetailsEpicGame::FLobbyDetailsEpicGame(
+	FPrivateToken,
 	const TSharedRef<FLobbyPrerequisitesEpicGame>& Prerequisites,
 	const TSharedRef<FLobbyDetailsInfoEpicGame>& LobbyDetailsInfo,
 	FAccountId LocalAccountId,
@@ -728,10 +729,10 @@ TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsInfoEpicGame>> FLobbyDetails
 		return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsInfoEpicGame>>(Errors::FromEOSResult(EOSResult));
 	}
 
-	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsInfoEpicGame>>(MakeShared<FLobbyDetailsInfoEpicGame>(FLobbyDetailsInfoPtr(LobbyDetailsInfo)));
+	return TDefaultErrorResultInternal<TSharedRef<FLobbyDetailsInfoEpicGame>>(MakeShared<FLobbyDetailsInfoEpicGame>(FPrivateToken{}, FLobbyDetailsInfoPtr(LobbyDetailsInfo)));
 }
 
-FLobbyDetailsInfoEpicGame::FLobbyDetailsInfoEpicGame(FLobbyDetailsInfoPtr&& InLobbyDetailsInfo)
+FLobbyDetailsInfoEpicGame::FLobbyDetailsInfoEpicGame(FPrivateToken, FLobbyDetailsInfoPtr&& InLobbyDetailsInfo)
 	: LobbyDetailsInfo(MoveTemp(InLobbyDetailsInfo))
 {
 	const FLobbyBucketIdTranslator<ELobbyTranslationType::FromService> BucketTranslator(LobbyDetailsInfo->BucketId);
@@ -788,6 +789,7 @@ TSharedPtr<FLobbyDetailsEpicGame> FLobbyDataEpicGame::GetActiveLobbyDetails() co
 }
 
 FLobbyDataEpicGame::FLobbyDataEpicGame(
+	FPrivateToken,
 	const TSharedRef<FLobbyClientData>& LobbyClientData,
 	const TSharedRef<FLobbyDetailsInfoEpicGame>& LobbyDetailsInfo,
 	FUnregisterFn UnregisterFn)
@@ -871,6 +873,7 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEpicGame>>> FLobbyDataE
 		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyDataEpicGame::Create] Succeeded: Lobby[%s]",
 			LobbyDetails->GetInfo()->GetLobbyIdEOS());
 		Promise.EmplaceValue(MakeShared<FLobbyDataEpicGame>(
+			FPrivateToken{},
 			NewLobbyClientData,
 			LobbyDetails->GetInfo(),
 			MoveTemp(UnregisterFn)));
@@ -1057,13 +1060,14 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyInviteDataEpicGame>>> FLobb
 
 		UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbyInviteDataEpicGame::CreateFromInviteId] Succeeded: User[%ls], Sender[%ls], InviteId[%s], Lobby[%ls]",
 			*ToLogString(LocalAccountId), *ToLogString(SenderAccountId), InviteId->Get(), *Result.GetOkValue()->GetLobbyIdString());
-		Promise.EmplaceValue(MakeShared<FLobbyInviteDataEpicGame>(InviteId, LocalAccountId, SenderAccountId, LobbyDetails, Result.GetOkValue()));
+		Promise.EmplaceValue(MakeShared<FLobbyInviteDataEpicGame>(FPrivateToken{}, InviteId, LocalAccountId, SenderAccountId, LobbyDetails, Result.GetOkValue()));
 	});
 
 	return Future;
 }
 
 FLobbyInviteDataEpicGame::FLobbyInviteDataEpicGame(
+	FPrivateToken,
 	const TSharedRef<FLobbyInviteIdEpicGame>& InviteIdEOS,
 	FAccountId Receiver,
 	FAccountId Sender,
@@ -1301,7 +1305,7 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbySearchEpicGame>>> FLobbySea
 
 			UE_LOGF(LogOnlineServices, VeryVerbose, "[FLobbySearchEpicGame::Create] Succeeded: User[%ls], NumResults[%d]",
 				*ToLogString(LocalAccountId), ResolvedResults.Num());
-			Promise.EmplaceValue(MakeShared<FLobbySearchEpicGame>(SearchHandle, MoveTemp(ResolvedResults)));
+			Promise.EmplaceValue(MakeShared<FLobbySearchEpicGame>(FPrivateToken{}, SearchHandle, MoveTemp(ResolvedResults)));
 		});
 	});
 
@@ -1326,7 +1330,7 @@ const TArray<TSharedRef<FLobbyDataEpicGame>>& FLobbySearchEpicGame::GetLobbyData
 	return Lobbies;
 }
 
-FLobbySearchEpicGame::FLobbySearchEpicGame(const TSharedRef<FSearchHandle>& SearchHandle, TArray<TSharedRef<FLobbyDataEpicGame>>&& Lobbies)
+FLobbySearchEpicGame::FLobbySearchEpicGame(FPrivateToken, const TSharedRef<FSearchHandle>& SearchHandle, TArray<TSharedRef<FLobbyDataEpicGame>>&& Lobbies)
 	: SearchHandle(SearchHandle)
 	, Lobbies(Lobbies)
 {

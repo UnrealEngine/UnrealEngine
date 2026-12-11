@@ -26,8 +26,6 @@ namespace SharedPointerInternals
 		using ThisClass = WidgetType; \
 		using PrivateThisType = WidgetType; \
 		using PrivateParentType = ParentType; \
-		template<class WidgetType, bool bIsUserWidget> \
-		friend struct TWidgetAllocator; \
 		template <typename ObjectType, ESPMode Mode> \
 		friend class SharedPointerInternals::TIntrusiveReferenceController; /* Shouldn't really forward-declare this to allow MakeShared to work, but is for legacy reasons */ \
 		static const FSlateWidgetClassData& GetPrivateWidgetClass() \
@@ -120,13 +118,6 @@ private:
 	{
 		return Addr;
 	}
-
-	template<class WidgetType, bool bIsUserWidget>
-	friend struct TWidgetAllocator;
-
-	/* Shouldn't really forward-declare this to allow MakeShared to work, but is for legacy reasons */
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
 
 public:
 	void operator delete(void* mem)

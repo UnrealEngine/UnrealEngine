@@ -7,6 +7,9 @@
 /** Used to insert an SWarningOrErrorBox into a Details View at the top of a specified category */
 class FDetailsViewWarningOrErrorCustomization : public IDetailCustomization
 {
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
+
 public:
 	static DETAILCUSTOMIZATIONS_API TSharedRef<IDetailCustomization> MakeInstance(
 		const FName& InCategoryForInsertion,
@@ -15,14 +18,15 @@ public:
 		const EMessageStyle InMessageStyle = EMessageStyle::Warning,
 		ECategoryPriority::Type InCategoryPriority = ECategoryPriority::Uncommon);
 
-private:
-	FDetailsViewWarningOrErrorCustomization(
+	explicit FDetailsViewWarningOrErrorCustomization(
+		FPrivateToken,
 		const FName& InCategoryForInsertion, 
 		const FName& InRowTag, 
 		const FText& InWarningOrErrorLabel, 
 		const EMessageStyle InMessageStyle, 
 		const ECategoryPriority::Type InCategoryPriority);
 
+private:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayoutBuilder) override;
 	
 private:
@@ -31,7 +35,4 @@ private:
 	FText WarningOrErrorLabel;
 	EMessageStyle MessageStyle;
 	ECategoryPriority::Type CategoryPriority;
-
-	template <typename ObjectType, ESPMode Mode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
 };

@@ -13,11 +13,14 @@ namespace UE::ConcertSyncClient::Replication
 	/** Queues events received from the server. */
 	class FClientReplicationDataQueuer : public ConcertSyncCore::FReplicationDataQueuer
 	{
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	public:
 
 		static TSharedRef<FClientReplicationDataQueuer> Make(IConcertClientReplicationBridge& ReplicationBridge UE_LIFETIMEBOUND, ConcertSyncCore::FObjectReplicationCache& InReplicationCache UE_LIFETIMEBOUND);
+
+		explicit FClientReplicationDataQueuer(FPrivateToken, IConcertClientReplicationBridge& ReplicationBridge UE_LIFETIMEBOUND);
 		
 		//~ Begin IReplicationCacheUser Interface
 		virtual bool WantsToAcceptObject(const FConcertReplicatedObjectId& Object) const override;
@@ -25,8 +28,6 @@ namespace UE::ConcertSyncClient::Replication
 
 	private:
 		
-		FClientReplicationDataQueuer(IConcertClientReplicationBridge& ReplicationBridge UE_LIFETIMEBOUND);
-
 		/** Used to determine whether the object is currently alive. */
 		IConcertClientReplicationBridge& ReplicationBridge;
 	};

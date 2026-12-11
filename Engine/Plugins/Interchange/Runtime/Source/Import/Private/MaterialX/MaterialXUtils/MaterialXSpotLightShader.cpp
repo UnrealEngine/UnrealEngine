@@ -8,15 +8,15 @@
 
 namespace mx = MaterialX;
 
-FMaterialXSpotLightShader::FMaterialXSpotLightShader(UInterchangeBaseNodeContainer& BaseNodeContainer)
-	: FMaterialXPointLightShader(BaseNodeContainer)
+FMaterialXSpotLightShader::FMaterialXSpotLightShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
+	: FMaterialXPointLightShader(FMaterialXPointLightShader::FPrivateToken{}, BaseNodeContainer)
 {
 	NodeDefinition = mx::NodeDefinition::SpotLight;
 }
 
 TSharedRef<FMaterialXBase> FMaterialXSpotLightShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	return MakeShared<FMaterialXSpotLightShader>(BaseNodeContainer);
+	return MakeShared<FMaterialXSpotLightShader>(FPrivateToken{}, BaseNodeContainer);
 }
 
 UInterchangeBaseNode* FMaterialXSpotLightShader::Translate(MaterialX::NodePtr SpotLightShaderNode)

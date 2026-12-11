@@ -6,7 +6,7 @@
 
 namespace mx = MaterialX;
 
-FMaterialXDirectionalLightShader::FMaterialXDirectionalLightShader(UInterchangeBaseNodeContainer& BaseNodeContainer)
+FMaterialXDirectionalLightShader::FMaterialXDirectionalLightShader(FPrivateToken, UInterchangeBaseNodeContainer& BaseNodeContainer)
 	: FMaterialXLightShaderAbstract(BaseNodeContainer)
 {
 	NodeDefinition = mx::NodeDefinition::DirectionalLight;
@@ -14,7 +14,7 @@ FMaterialXDirectionalLightShader::FMaterialXDirectionalLightShader(UInterchangeB
 
 TSharedRef<FMaterialXBase> FMaterialXDirectionalLightShader::MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer)
 {
-	return MakeShared<FMaterialXDirectionalLightShader>(BaseNodeContainer);
+	return MakeShared<FMaterialXDirectionalLightShader>(FPrivateToken{}, BaseNodeContainer);
 }
 
 UInterchangeBaseNode* FMaterialXDirectionalLightShader::Translate(MaterialX::NodePtr DirectionalLightShaderNode)

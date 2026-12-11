@@ -12,10 +12,11 @@ TSharedRef<IDetailCustomization> FDetailsViewWarningOrErrorCustomization::MakeIn
 	const EMessageStyle InMessageStyle/* = EMessageStyle::Warning*/,
 	ECategoryPriority::Type InCategoryPriority/* = ECategoryPriority::Uncommon*/)
 {
-	return MakeShared<FDetailsViewWarningOrErrorCustomization>(InCategoryForInsertion, InRowTag, InWarningOrErrorLabel, InMessageStyle, InCategoryPriority);
+	return MakeShared<FDetailsViewWarningOrErrorCustomization>(FPrivateToken{}, InCategoryForInsertion, InRowTag, InWarningOrErrorLabel, InMessageStyle, InCategoryPriority);
 }
 
 FDetailsViewWarningOrErrorCustomization::FDetailsViewWarningOrErrorCustomization(
+	FPrivateToken,
 	const FName& InCategoryForInsertion, 
 	const FName& InRowTag, 
 	const FText& InWarningOrErrorLabel, 

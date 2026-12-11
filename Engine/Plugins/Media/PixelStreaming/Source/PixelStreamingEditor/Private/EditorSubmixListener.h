@@ -11,8 +11,12 @@ namespace UE::EditorPixelStreaming
 {
 	class FEditorSubmixListener : public ISubmixBufferListener
 	{
+	private:
+		struct FPrivateToken { explicit FPrivateToken() = default; };
+
 	public:
 		static TSharedRef<FEditorSubmixListener, ESPMode::ThreadSafe> Create(const FAudioDeviceHandle& DeviceHandle);
+		explicit FEditorSubmixListener(FPrivateToken, const FAudioDeviceHandle& AudioDevice);
 		virtual ~FEditorSubmixListener();
 
 		// ISubmixBufferListener interface
@@ -23,12 +27,6 @@ namespace UE::EditorPixelStreaming
 		void Shutdown();
 
 		virtual const FString& GetListenerName() const override;
-
-	protected:
-		template <typename ObjectType, ESPMode Mode>
-		friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-		FEditorSubmixListener(const FAudioDeviceHandle& AudioDevice);
 
 	private:
 		Audio::FDeviceId AudioDeviceId;

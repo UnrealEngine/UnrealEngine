@@ -8,14 +8,12 @@
 
 class FMaterialXMixShader : public FMaterialXSurfaceShaderAbstract
 {
-protected:
-	
-	template<typename T, ESPMode>
-	friend class SharedPointerInternals::TIntrusiveReferenceController;
-
-	FMaterialXMixShader(UInterchangeBaseNodeContainer & BaseNodeContainer);
+private:
+	struct FPrivateToken { explicit FPrivateToken() = default; };
 
 public:
+
+	explicit FMaterialXMixShader(FPrivateToken, UInterchangeBaseNodeContainer & BaseNodeContainer);
 
 	static TSharedRef<FMaterialXBase> MakeInstance(UInterchangeBaseNodeContainer& BaseNodeContainer);
 
