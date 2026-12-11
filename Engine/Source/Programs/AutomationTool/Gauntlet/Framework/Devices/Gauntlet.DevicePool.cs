@@ -379,6 +379,11 @@ namespace Gauntlet
 		private Dictionary<ITargetDevice, UnrealDeviceTargetConstraint> Constraints = new Dictionary<ITargetDevice, UnrealDeviceTargetConstraint>();
 
 		/// <summary>
+		/// The definition each device was created from, for the devices the pool holds
+		/// </summary>
+		private Dictionary<ITargetDevice, DeviceDefinition> DefinitionsByDevice = [];
+
+		/// <summary>
 		/// Directory automation artifacts are saved to
 		/// </summary>
 		private string LocalTempDir;
@@ -461,6 +466,7 @@ namespace Gauntlet
 
 					AvailableDevices.Clear();
 					ClaimedDevices.Clear();
+					DefinitionsByDevice.Clear();
 					ReservationServices.Clear();
 					UnprovisionedDevices.Clear();
 				}
@@ -504,6 +510,19 @@ namespace Gauntlet
 			}
 
 			return Constraints[Device];
+		}
+
+		/// <summary>
+		/// Finds the definition a device was created from
+		/// </summary>
+		/// <param name="Device">A device of this pool</param>
+		/// <returns>The definition; null when the pool did not create the device from one, or no longer holds the device</returns>
+		public DeviceDefinition FindDeviceDefinition(ITargetDevice Device)
+		{
+			lock (LockObject)
+			{
+				return DefinitionsByDevice.GetValueOrDefault(Device);
+			}
 		}
 
 		public void SetLocalOptions(string InLocalTemp, bool InUniqueTemps = false, string InDeviceURL = "")
@@ -961,6 +980,7 @@ namespace Gauntlet
 					else if (TryGetDevicesReservationService(Device, out IDeviceReservationService Service))
 					{
 						Service.ReleaseDevices([Device], ServiceOptions);
+						DefinitionsByDevice.Remove(Device);
 					}
 					else
 					{
@@ -1161,6 +1181,7 @@ namespace Gauntlet
 					if (NewDevice != null)
 					{
 						RegisterDevice(NewDevice, Constraint);
+						DefinitionsByDevice[NewDevice] = Def;
 					}
 				}
 			}
@@ -1202,6 +1223,18 @@ namespace Gauntlet
 				{
 					ReservationServices.Add(Activator.CreateInstance(ServiceType) as IDeviceReservationService);
 				}
+			}
+		}
+
+		/// <summary>
+		/// Adds a reservation service to the ones the pool holds
+		/// </summary>
+		/// <param name="Service">The reservation service to add</param>
+		internal void AddReservationService(IDeviceReservationService Service)
+		{
+			lock (LockObject)
+			{
+				ReservationServices.Add(Service);
 			}
 		}
 
