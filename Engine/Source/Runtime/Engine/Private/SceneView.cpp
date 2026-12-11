@@ -16,14 +16,11 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
 #include "Engine/VolumeTexture.h"
-#include "Engine/Engine.h"
 #include "Engine/RendererSettings.h"
 #include "Engine/TextureCube.h"
-#include "Engine/World.h"
 #include "EngineModule.h"
 #include "HDRHelper.h"
 #include "HighResScreenshot.h"
-#include "IXRTrackingSystem.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -34,6 +31,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "SceneRelativeViewMatrices.h"
+#include "SceneViewHost.h"
 #include "SceneViewStateSystemMemory.h"
 #include "ShaderCore.h"
 #include "Slate/SceneViewport.h"
@@ -491,7 +489,10 @@ void FSceneView::SetupViewFrustum()
 
 	// Use a unified frustum for culling in single pass stereo (i.e. when we're drawing both eyes in one pass rather than
 	// rendering them separately as separate views).
-	if (bIsSinglePassStereo && IStereoRendering::IsStereoEyeView(*this) && GEngine->StereoRenderingDevice.IsValid())
+	ISceneViewHost& Host = ISceneViewHost::Get();
+	IStereoRendering* StereoRenderingDevice = bIsSinglePassStereo && IStereoRendering::IsStereoEyeView(*this) ? Host.GetStereoRenderingDevice() : nullptr;
+
+	if (StereoRenderingDevice)
 	{
 		StereoCullingFrustum = MakeShared<FConvexVolume>();
 
@@ -501,11 +502,11 @@ void FSceneView::SetupViewFrustum()
 		// ViewLocation/ViewRotation for a stereo eye already include that eye's relative pose.
 		// Recover the head-centered base pose first so eSSE_MONOSCOPIC starts from the mono view,
 		// then let the stereo device apply the monoscopic backward offset and combined projection.
-		if (GEngine->XRSystem.IsValid() && StereoViewIndex != INDEX_NONE)
+		if (StereoViewIndex != INDEX_NONE)
 		{
 			FQuat EyeOrientation;
 			FVector EyePosition;
-			if (GEngine->XRSystem->GetRelativeEyePose(IXRTrackingSystem::HMDDeviceId, StereoViewIndex, EyeOrientation, EyePosition))
+			if (Host.GetRelativeEyePose(StereoViewIndex, EyeOrientation, EyePosition))
 			{
 				const FQuat BaseViewOrientation = MonoRotation.Quaternion() * EyeOrientation.Inverse();
 				MonoLocation -= BaseViewOrientation.RotateVector(EyePosition);
@@ -514,14 +515,14 @@ void FSceneView::SetupViewFrustum()
 		}
 
 		const FVector BaseViewLocation = MonoLocation;
-		GEngine->StereoRenderingDevice->CalculateStereoViewOffset(eSSE_MONOSCOPIC, MonoRotation, WorldToMetersScale, MonoLocation);
+		StereoRenderingDevice->CalculateStereoViewOffset(eSSE_MONOSCOPIC, MonoRotation, WorldToMetersScale, MonoLocation);
 		const FMatrix ViewRotationMatrix = FInverseRotationMatrix(MonoRotation) * FMatrix(
 			FPlane(0, 0, 1, 0),
 			FPlane(1, 0, 0, 0),
 			FPlane(0, 1, 0, 0),
 			FPlane(0, 0, 0, 1));
 		const FMatrix ViewMatrixForCulling = FTranslationMatrix(-MonoLocation) * ViewRotationMatrix;
-		const FMatrix ViewProjForCulling = ViewMatrixForCulling * GEngine->StereoRenderingDevice->GetStereoProjectionMatrix(eSSE_MONOSCOPIC);
+		const FMatrix ViewProjForCulling = ViewMatrixForCulling * StereoRenderingDevice->GetStereoProjectionMatrix(eSSE_MONOSCOPIC);
 
 		if (SceneViewInitOptions.OverrideFarClippingPlaneDistance > 0.0f)
 		{
@@ -729,13 +730,14 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	static TConsoleVariableData<int32>* SortPolicyCvar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.TranslucentSortPolicy"));
 	TranslucentSortPolicy = static_cast<ETranslucentSortPolicy::Type>(SortPolicyCvar->GetValueOnAnyThread());
 
-	TranslucentSortAxis = GetDefault<URendererSettings>()->TranslucentSortAxis;
+	ISceneViewHost& Host = ISceneViewHost::Get();
+	TranslucentSortAxis = Host.GetTranslucentSortAxis();
 
 	// As the world is only accessible from the game thread, bIsGameView should be explicitly
 	// set on any other thread.
 	if (IsInGameThread())
 	{
-		bIsGameView = (Family && Family->Scene && Family->Scene->GetWorld() ) ? Family->Scene->GetWorld()->IsGameWorld() : false;
+		bIsGameView = Host.IsGameWorld(Family ? Family->Scene : nullptr);
 	}
 
 	if (ViewMatrices.IsPerspectiveProjection())
@@ -757,8 +759,8 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 #if WITH_EDITOR
 	EditorViewBitflag = InitOptions.EditorViewBitflag;
 
-	SelectionOutlineColor = GEngine->GetSelectionOutlineColor();
-	SubduedSelectionOutlineColor = GEngine->GetSubduedSelectionOutlineColor();
+	SelectionOutlineColor = Host.GetSelectionOutlineColor();
+	SubduedSelectionOutlineColor = Host.GetSubduedSelectionOutlineColor();
 #endif
 
 	SetupAntiAliasingMethod();
@@ -975,9 +977,10 @@ void FSceneView::UpdateViewMatrix()
 {
 	FVector StereoViewLocation = ViewLocation;
 	FRotator StereoViewRotation = ViewRotation;
-	if (GEngine->StereoRenderingDevice.IsValid() && IStereoRendering::IsStereoEyePass(StereoPass))
+	IStereoRendering* StereoRenderingDevice = ISceneViewHost::Get().GetStereoRenderingDevice();
+	if (StereoRenderingDevice && IStereoRendering::IsStereoEyePass(StereoPass))
 	{
-		GEngine->StereoRenderingDevice->CalculateStereoViewOffset(StereoViewIndex, StereoViewRotation, WorldToMetersScale, StereoViewLocation);
+		StereoRenderingDevice->CalculateStereoViewOffset(StereoViewIndex, StereoViewRotation, WorldToMetersScale, StereoViewLocation);
 		ViewLocation = StereoViewLocation;
 		ViewRotation = StereoViewRotation;
 	}
@@ -1747,11 +1750,10 @@ void FSceneView::StartFinalPostprocessSettings(FVector InViewLocation, bool bApp
 		FinalPostProcessSettings.DepthOfFieldUseHairDepth = GetHairStrandsDepthOfFieldUseHairDepth();
 	}
 
+	ISceneViewHost& Host = ISceneViewHost::Get();
+	if (IStereoRendering* StereoRenderingDevice = Host.GetStereoRenderingDevice())
 	{
-		if (GEngine->StereoRenderingDevice.IsValid())
-		{
-			GEngine->StereoRenderingDevice->StartFinalPostprocessSettings(&FinalPostProcessSettings, StereoPass, StereoViewIndex);
-		}
+		StereoRenderingDevice->StartFinalPostprocessSettings(&FinalPostProcessSettings, StereoPass, StereoViewIndex);
 	}
 
 	if (State != nullptr)
@@ -1762,13 +1764,7 @@ void FSceneView::StartFinalPostprocessSettings(FVector InViewLocation, bool bApp
 	// Apply post-process settings if desired.
 	if (bApplyPostProcessVolumes)
 	{
-		UWorld* World = ((Family != nullptr) && (Family->Scene != nullptr)) ? Family->Scene->GetWorld() : nullptr;
-
-		// Some views have no world (e.g. material preview).
-		if (World != nullptr)
-		{
-			World->AddPostProcessingSettings(InViewLocation, this);
-		}
+		Host.AddPostProcessVolumeSettings(*this, InViewLocation);
 	}
 }
 
@@ -1909,11 +1905,10 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 	}
 #endif
 
+	ISceneViewHost& Host = ISceneViewHost::Get();
+	if (IStereoRendering* StereoRenderingDevice = Host.GetStereoRenderingDevice())
 	{
-		if (GEngine->StereoRenderingDevice.IsValid())
-		{
-			GEngine->StereoRenderingDevice->EndFinalPostprocessSettings(&FinalPostProcessSettings, StereoPass, StereoViewIndex);
-		}
+		StereoRenderingDevice->EndFinalPostprocessSettings(&FinalPostProcessSettings, StereoPass, StereoViewIndex);
 	}
 
 	{
@@ -2027,38 +2022,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 #endif
 
 #if WITH_EDITOR
-	FHighResScreenshotConfig& Config = GetHighResScreenshotConfig();
-
-	// Pass highres screenshot materials through post process settings
-	FinalPostProcessSettings.HighResScreenshotMaterial = Config.HighResScreenshotMaterial;
-	FinalPostProcessSettings.HighResScreenshotMaskMaterial = Config.HighResScreenshotMaskMaterial;
-	FinalPostProcessSettings.HighResScreenshotCaptureRegionMaterial = NULL;
-
-	// If the highres screenshot UI is open and we're not taking a highres screenshot this frame
-	if (Config.bDisplayCaptureRegion && !GIsHighResScreenshot)
-	{
-		// Only enable the capture region effect if the capture region is different from the view rectangle...
-		if ((Config.UnscaledCaptureRegion != UnscaledViewRect) && (Config.UnscaledCaptureRegion.Area() > 0) && (State != NULL))
-		{
-			// ...and if this is the viewport associated with the highres screenshot UI
-			auto ConfigViewport = Config.TargetViewport.Pin();
-			if (ConfigViewport.IsValid() && Family->RenderTarget == ConfigViewport.Get())
-			{
-				static const FName ParamName = "RegionRect";
-				FLinearColor NormalizedCaptureRegion;
-
-				// Normalize capture region into view rectangle
-				NormalizedCaptureRegion.R = (float)Config.UnscaledCaptureRegion.Min.X / (float)UnscaledViewRect.Width();
-				NormalizedCaptureRegion.G = (float)Config.UnscaledCaptureRegion.Min.Y / (float)UnscaledViewRect.Height();
-				NormalizedCaptureRegion.B = (float)Config.UnscaledCaptureRegion.Max.X / (float)UnscaledViewRect.Width();
-				NormalizedCaptureRegion.A = (float)Config.UnscaledCaptureRegion.Max.Y / (float)UnscaledViewRect.Height();
-
-				// Get a MID for drawing this frame and push the capture region into the shader parameter
-				FinalPostProcessSettings.HighResScreenshotCaptureRegionMaterial = State->GetReusableMID(Config.HighResScreenshotCaptureRegionMaterial);
-				FinalPostProcessSettings.HighResScreenshotCaptureRegionMaterial->SetVectorParameterValue(ParamName, NormalizedCaptureRegion);
-			}
-		}
-	}
+	Host.SetupHighResScreenshotMaterials(*this);
 #endif // WITH_EDITOR
 
 	if (State != nullptr)
@@ -2305,12 +2269,14 @@ void FSceneView::SetOverrideParameters(const FEngineShowFlags& EngineShowFlags)
     }
     else if (EngineShowFlags.As<FViewModeShowFlags>().OverrideDiffuseAndSpecular)
     {
-        DiffuseOverrideParameter = FVector4f(GEngine->LightingOnlyBrightness.R, GEngine->LightingOnlyBrightness.G, GEngine->LightingOnlyBrightness.B, 0.0f);
+        const FLinearColor LightingOnlyBrightness = ISceneViewHost::Get().GetLightingOnlyBrightness();
+        DiffuseOverrideParameter = FVector4f(LightingOnlyBrightness.R, LightingOnlyBrightness.G, LightingOnlyBrightness.B, 0.0f);
         SpecularOverrideParameter = FVector4f(.1f, .1f, .1f, 0.0f);
     }
     else if (EngineShowFlags.As<FViewModeShowFlags>().LightingOnlyOverride)
     {
-        DiffuseOverrideParameter = FVector4f(GEngine->LightingOnlyBrightness.R, GEngine->LightingOnlyBrightness.G, GEngine->LightingOnlyBrightness.B, 0.0f);
+        const FLinearColor LightingOnlyBrightness = ISceneViewHost::Get().GetLightingOnlyBrightness();
+        DiffuseOverrideParameter = FVector4f(LightingOnlyBrightness.R, LightingOnlyBrightness.G, LightingOnlyBrightness.B, 0.0f);
         SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
     }
     else if (EngineShowFlags.As<FViewModeShowFlags>().ReflectionOverride && !EngineShowFlags.As<FLightingShowFlags>().PathTracing)
@@ -2362,13 +2328,13 @@ FSceneViewFamily::ConstructionValues::ConstructionValues(
 ,	bTimesSet(false)
 ,	bRequireMultiView(false)
 {
-	if( InScene != NULL )			
+	// The world's time can only be read from the game thread
+	if (IsInGameThread())
 	{
-		UWorld* World = InScene->GetWorld();
-		// Ensure the world is valid and that we are being called from a game thread (GetRealTimeSeconds requires this)
-		if( World && IsInGameThread() )
-		{	
-			SetTime(World->GetTime());
+		FGameTime WorldTime;
+		if (ISceneViewHost::Get().GetWorldTime(InScene, WorldTime))
+		{
+			SetTime(WorldTime);
 		}
 	}
 }
@@ -2435,20 +2401,15 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 
 	// instead of checking IsGameWorld on rendering thread to see if we allow this flag to be disabled
 	// we force it on in the game thread.
-	if(IsInGameThread() && Scene)
+	if (IsInGameThread())
 	{
-		UWorld* World = Scene->GetWorld();
-
-		if (World)
+		ISceneViewHost& Host = ISceneViewHost::Get();
+		if (Host.IsGameWorld(Scene))
 		{
-			if (World->IsGameWorld())
-			{
-				EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 1;
-			}
-
-			// If a single frame step or toggling between Play-in-Editor and Simulate-in-Editor happened this frame, then unpause for this frame.
-			bWorldIsPaused = !(World->IsCameraMoveable() || World->bDebugFrameStepExecutedThisFrame || World->bToggledBetweenPIEandSIEThisFrame);
+			EngineShowFlags.AsMutable<FPrimitiveShowFlags>().LOD = 1;
 		}
+
+		bWorldIsPaused = Host.IsWorldPaused(Scene);
 	}
 
 	bDrawBaseInfo = true;
