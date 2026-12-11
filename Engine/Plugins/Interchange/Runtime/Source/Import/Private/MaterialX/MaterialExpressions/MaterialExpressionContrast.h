@@ -10,6 +10,7 @@
 /**
  * A material expression that increases or decreases contrast of a float/color value using a linear slope multiplier.
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (Private))
 class UMaterialExpressionMaterialXContrast : public UMaterialExpression
 {
@@ -40,4 +41,5 @@ class UMaterialExpressionMaterialXContrast : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

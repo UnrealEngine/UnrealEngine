@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXMatte"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXMatte::UMaterialExpressionMaterialXMatte(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -85,5 +87,6 @@ void UMaterialExpressionMaterialXMatte::GetCaption(TArray<FString>& OutCaptions)
 }
 
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

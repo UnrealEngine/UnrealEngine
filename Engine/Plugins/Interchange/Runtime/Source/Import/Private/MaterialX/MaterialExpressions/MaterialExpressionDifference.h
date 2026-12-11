@@ -14,6 +14,7 @@
  * Operation: abs(B - A)
  * Result: Lerp(B, abs(B - A), Alpha)
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (Private))
 class UMaterialExpressionMaterialXDifference : public UMaterialExpression
 {
@@ -40,4 +41,5 @@ class UMaterialExpressionMaterialXDifference : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

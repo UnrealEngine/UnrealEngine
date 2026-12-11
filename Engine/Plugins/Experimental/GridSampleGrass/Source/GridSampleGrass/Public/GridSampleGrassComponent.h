@@ -45,9 +45,10 @@ struct FGridSampleGrassHeightWindow
 	FGridSampleGrassLandscapeLodPackedLayout LandscapeLod;
 };
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 namespace GridSampleGrassMaterialValidation
 {
+	/** Reads the material's expressions, whose classes exist only with the editor. */
 	bool UsesSharedGrassAtlasSampler(UMaterialInterface* Material);
 }
 #endif

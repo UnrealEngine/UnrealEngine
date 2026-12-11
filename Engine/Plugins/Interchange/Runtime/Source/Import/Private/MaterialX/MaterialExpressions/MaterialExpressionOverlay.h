@@ -15,6 +15,7 @@
  *            1-2(1-A)(1-B) if B >= 0.5
  * Result: Lerp(B, Op, Alpha)
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (Private))
 class UMaterialExpressionMaterialXOverlay : public UMaterialExpression
 {
@@ -41,4 +42,5 @@ class UMaterialExpressionMaterialXOverlay : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

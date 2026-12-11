@@ -19,6 +19,7 @@
  *            A + B(1-a)/b if a + b > 1
  * Result: Lerp(B, Op, Alpha)
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (Private))
 class UMaterialExpressionMaterialXDisjointOver : public UMaterialExpression
 {
@@ -45,4 +46,5 @@ class UMaterialExpressionMaterialXDisjointOver : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

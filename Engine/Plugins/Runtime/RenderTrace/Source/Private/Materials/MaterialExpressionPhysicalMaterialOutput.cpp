@@ -21,6 +21,8 @@
 
 #define LOCTEXT_NAMESPACE "RenderTrace"
 
+#if WITH_EDITOR
+
 UMaterialExpressionPhysicalMaterialOutput::UMaterialExpressionPhysicalMaterialOutput(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -190,6 +192,7 @@ int32 UMaterialExpressionPhysicalMaterialOutput::GetNumOutputs() const
 { 
 	return Inputs.Num(); 
 }
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
 

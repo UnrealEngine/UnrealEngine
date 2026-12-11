@@ -10,6 +10,7 @@
 /**
  * A material expression that computes a 4-corner bilinear value ramp..
  */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXRamp4: public UMaterialExpression
 {
@@ -47,4 +48,5 @@ class UMaterialExpressionMaterialXRamp4: public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

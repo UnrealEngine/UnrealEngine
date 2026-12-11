@@ -10,6 +10,7 @@
 /**
  * A material expression that allows combining 3 channels together to create a vector with more channel than the original
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (Private))
 class UMaterialExpressionMaterialXAppend3Vector : public UMaterialExpression
 {
@@ -32,4 +33,5 @@ class UMaterialExpressionMaterialXAppend3Vector : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXRamp4"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXRamp4::UMaterialExpressionMaterialXRamp4(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -102,5 +104,6 @@ void UMaterialExpressionMaterialXRamp4::GetExpressionToolTip(TArray<FString>& Ou
 }
 
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

@@ -11,6 +11,7 @@
  * Multiply the RGB channels of the input by the Alpha channel of the input.
  * Input must be of type float4
  */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXPremult : public UMaterialExpression
 {
@@ -27,4 +28,5 @@ class UMaterialExpressionMaterialXPremult : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

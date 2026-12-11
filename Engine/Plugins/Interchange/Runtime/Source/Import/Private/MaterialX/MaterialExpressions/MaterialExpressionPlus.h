@@ -14,6 +14,7 @@
  * Operation: A + B
  * Result: Lerp(B, A + B, Alpha)
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (Private))
 class UMaterialExpressionMaterialXPlus : public UMaterialExpression
 {
@@ -40,4 +41,5 @@ class UMaterialExpressionMaterialXPlus : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

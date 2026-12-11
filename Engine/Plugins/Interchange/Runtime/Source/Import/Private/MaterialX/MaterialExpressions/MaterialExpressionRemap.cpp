@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXRemap"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXRemap::UMaterialExpressionMaterialXRemap(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -74,5 +76,6 @@ void UMaterialExpressionMaterialXRemap::GetCaption(TArray<FString>& OutCaptions)
 	OutCaptions.Add(TEXT("MaterialX Remap"));
 }
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

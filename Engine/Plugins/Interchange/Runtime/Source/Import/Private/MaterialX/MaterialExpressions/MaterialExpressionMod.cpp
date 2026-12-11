@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXMod"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXMod::UMaterialExpressionMaterialXMod(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -62,5 +64,6 @@ This is computed as x - y * floor(x / y). )"), 40, OutToolTip);
 }
 
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

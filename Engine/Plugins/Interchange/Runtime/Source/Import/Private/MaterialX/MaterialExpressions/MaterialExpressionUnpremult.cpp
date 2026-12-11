@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXUnpremult"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXUnpremult::UMaterialExpressionMaterialXUnpremult(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -62,5 +64,6 @@ void UMaterialExpressionMaterialXUnpremult::GetCaption(TArray<FString>& OutCapti
 }
 
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

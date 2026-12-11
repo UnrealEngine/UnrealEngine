@@ -3,8 +3,8 @@
 
 #include "Misc/CoreMiscDefines.h"
 
-// The test material is authored from expressions, which only exist with editor-only data: Game builds compile these tests out.
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA
+// The test material is authored from expressions, whose classes exist only with the editor: other builds compile these tests out.
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CharacterTattooBuilderTestUtils.h"
 #include "Engine/TextureRenderTarget.h"
@@ -206,4 +206,4 @@ bool FCharacterTattooBuilderMaterialShutdownReleasesTest::RunTest(const FString&
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

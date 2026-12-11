@@ -10,16 +10,19 @@
 #include "MaterialDomain.h"
 #include "Materials/GLTFProxyMaterialInfo.h"
 #include "Materials/MaterialInstance.h"
+#include "RenderUtils.h"
+#include "RHIShaderPlatform.h"
+
+#if WITH_EDITOR
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
-#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
-#include "RenderUtils.h"
-#include "RHIShaderPlatform.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
+#endif // WITH_EDITOR
 
 namespace
 {

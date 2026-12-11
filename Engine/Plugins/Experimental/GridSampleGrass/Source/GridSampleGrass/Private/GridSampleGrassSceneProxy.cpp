@@ -290,7 +290,7 @@ static UMaterialInterface* ValidateGrassMaterial(UMaterialInterface* Material, c
 		UE_LOGF(LogGridSampleGrass, Warning, "%ls material '%ls' is not Masked, so the impostor atlas alpha cannot cut out cards correctly. Falling back to the default material.", SlotName, *Material->GetPathName());
 		return nullptr;
 	}
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 	if (Material && bRequireGrassAtlasSampler && GridSampleGrassMaterialValidation::UsesSharedGrassAtlasSampler(Material))
 	{
 		UE_LOGF(LogGridSampleGrass, Warning, "%ls material '%ls' samples GrassAtlas with a shared sampler, so coarse impostor mips can bleed between atlas tiles. Falling back to the default material.", SlotName, *Material->GetPathName());

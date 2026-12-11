@@ -25,9 +25,6 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
-#include "Materials/MaterialExpressionTextureBase.h"
-#include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "Misc/PackageName.h"
@@ -45,9 +42,12 @@
 #include "UsdWrappers/SdfPath.h"
 #include "USDMaterialUtils.h"
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 #include "AssetUtils/Texture2DBuilder.h"
-#endif	  // WITH_EDITORONLY_DATA
+#include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
+#include "Materials/MaterialExpressionTextureBase.h"
+#include "Materials/MaterialExpressionTextureSample.h"
+#endif	  // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeUSDPipeline)
 
@@ -1681,7 +1681,8 @@ namespace UE::InterchangeUsdPipeline::Private
 		}
 	}
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
+	// Reads and edits material expressions, whose classes exist only with the editor
 	class FUsdPrimvarBaker
 	{
 	public:
@@ -1994,7 +1995,7 @@ namespace UE::InterchangeUsdPipeline::Private
 		TArray<UMaterialExpressionTextureSample*> MaterialExpressionTextureSamples;
 		int32 UVChannel = 0;
 	};
-#endif	  // WITH_EDITORONLY_DATA
+#endif	  // WITH_EDITOR
 #endif	  // USE_USD_SDK
 }	 // namespace UE::InterchangeUsdPipeline::Private
 
@@ -2012,7 +2013,7 @@ void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(
 	bool bIsAReimport
 )
 {
-#if USE_USD_SDK && WITH_EDITORONLY_DATA
+#if USE_USD_SDK && WITH_EDITOR
 	if (!BaseNodeContainer || !CreatedAsset)
 	{
 		return;
@@ -2097,7 +2098,7 @@ void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(
 			Material->MarkPackageDirty();
 		}
 	}
-#endif	  // USE_USD_SDK && WITH_EDITORONLY_DATA
+#endif	  // USE_USD_SDK && WITH_EDITOR
 }
 
 void UInterchangeUsdPipeline::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)

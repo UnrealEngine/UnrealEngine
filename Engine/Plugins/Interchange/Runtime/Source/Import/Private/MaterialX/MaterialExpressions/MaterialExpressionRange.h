@@ -11,6 +11,7 @@
  * A material expression that Remap a value from one range to another, optionally
  * applying a gamma correction in the middle, and optionally clamping output values.
  */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXRange : public UMaterialExpression
 {
@@ -64,4 +65,5 @@ class UMaterialExpressionMaterialXRange : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

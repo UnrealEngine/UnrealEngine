@@ -5,11 +5,11 @@
 #include "MaterialCompiler.h"
 #include "ExternalTextureGuid.h"
 
+#if WITH_EDITOR
 UDEPRECATED_MaterialExpressionARKitPassthroughCamera::UDEPRECATED_MaterialExpressionARKitPassthroughCamera(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {}
 
-#if WITH_EDITOR
 int32 UDEPRECATED_MaterialExpressionARKitPassthroughCamera::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	return Compiler->TextureSample(

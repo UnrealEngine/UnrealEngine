@@ -22,16 +22,19 @@
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
 #include "Async/TaskGraphInterfaces.h"
-#include "Materials/MaterialExpression.h"
-#include "Materials/MaterialExpressionCustom.h"
-#include "Materials/MaterialExpressionCustomOutput.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "UObject/ObjectRedirector.h"
 #include "InterchangeMaterialInstanceNode.h"
+
+#if WITH_EDITOR
+#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionCustomOutput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#endif // WITH_EDITOR
 
 
 const FString UInterchangeDatasmithPbrMaterialNode::ShadingModelAttrName(TEXT("Datasmith:UEPbrMaterial:ShadingModel"));
@@ -97,11 +100,14 @@ namespace UE::DatasmithInterchange::MaterialUtils
 
 		void ConnectExpression(const IDatasmithMaterialExpression* MaterialExpression, const FConnectionData& ConnectionData, int32 OutputIndex);
 
+#if WITH_EDITOR
 		static UClass* FindClass(const TCHAR* ClassName);
 
 		static UClass* GetGenericExpressionClass(const TCHAR* GenericExpressionname);
 
+		/** Material expressions exist only in editor builds, so only they can map generic expressions to their classes */
 		static UMaterialExpression* GetDefaultMaterialExpression(const TCHAR* GenericExpressionname);
+#endif // WITH_EDITOR
 
 		UInterchangeShaderNode* BuildGenericExpression(const IDatasmithMaterialExpressionGeneric& DatasmithExpression, const UInterchangeShaderNode& ParentNode, TArray<FName>* OutputNames = nullptr);
 
@@ -331,6 +337,7 @@ namespace UE::DatasmithInterchange::MaterialUtils
 		ConnectionData.ConnectDefaultOuputToInput(ExpressionNode->GetUniqueID());
 	}
 
+#if WITH_EDITOR
 	UClass* FPbrMaterialHelper::FindClass(const TCHAR* ClassName)
 	{
 		check(ClassName);
@@ -372,6 +379,7 @@ namespace UE::DatasmithInterchange::MaterialUtils
 
 		return ExpressionClass->GetDefaultObject<UMaterialExpression>();
 	}
+#endif // WITH_EDITOR
 
 	UInterchangeShaderNode* FPbrMaterialHelper::BuildGenericExpression(const IDatasmithMaterialExpressionGeneric& DatasmithExpression, const UInterchangeShaderNode& ParentNode, TArray<FName>* OutputNames)
 	{

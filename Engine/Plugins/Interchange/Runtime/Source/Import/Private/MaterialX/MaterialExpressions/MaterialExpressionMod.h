@@ -12,6 +12,7 @@
  * Unlike UE FMod or Modulo expressions, Mod always returns a non-negative result, matching the interpretation of the GLSL and OSL mod() function (not fmod()).
  * This is computed as x - y * floor(x/y). 
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (Private))
 class UMaterialExpressionMaterialXMod : public UMaterialExpression
 {
@@ -36,4 +37,5 @@ class UMaterialExpressionMaterialXMod : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

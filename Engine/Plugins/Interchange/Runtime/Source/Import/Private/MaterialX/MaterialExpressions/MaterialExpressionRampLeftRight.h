@@ -10,6 +10,7 @@
 /**
  * A material expression that computes a left-to-right bilinear value ramp.
  */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXRampLeftRight : public UMaterialExpression
 {
@@ -36,4 +37,5 @@ class UMaterialExpressionMaterialXRampLeftRight : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

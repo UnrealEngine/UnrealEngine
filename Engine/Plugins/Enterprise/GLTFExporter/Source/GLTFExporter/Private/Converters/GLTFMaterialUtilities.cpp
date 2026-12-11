@@ -12,27 +12,27 @@
 #endif
 #include "Modules/ModuleManager.h"
 #include "Engine/RendererSettings.h"
-#include "Materials/MaterialExpressionTextureObject.h"
-#include "Materials/MaterialExpressionTextureObjectParameter.h"
 #if WITH_EDITOR
 #include "IMaterialBakingModule.h"
 #include "MaterialBakingStructures.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
-#include "Materials/MaterialExpressionCustomOutput.h"
-#include "Materials/MaterialExpressionTextureCoordinate.h"
-#endif
-
-#include "Materials/MaterialInstance.h"
-#include "Materials/MaterialFunctionInterface.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
+#include "Materials/MaterialExpressionCustomOutput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
-#include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureObject.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
+#endif
+
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialFunctionInterface.h"
 
 #include "Utilities/GLTFCoreUtilities.h"
 
@@ -796,6 +796,7 @@ bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, flo
 	}
 	else
 	{
+#if WITH_EDITOR
 		if (!Inputs.Contains(InputKey))
 		{
 			return false;
@@ -811,6 +812,10 @@ bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, flo
 		{
 			return false;
 		}
+#else
+		// Material expressions are editor-only, so only editor builds fill Inputs
+		return false;
+#endif // WITH_EDITOR
 	}
 
 	return true;
@@ -829,6 +834,7 @@ bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, FGL
 	}
 	else
 	{
+#if WITH_EDITOR
 		if (!Inputs.Contains(InputKey))
 		{
 			return false;
@@ -844,6 +850,9 @@ bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, FGL
 		{
 			return false;
 		}
+#else
+		return false;
+#endif // WITH_EDITOR
 	}
 
 	OutValue = FGLTFCoreUtilities::ConvertColor3(Value);
@@ -867,6 +876,7 @@ bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, FGL
 	}
 	else
 	{
+#if WITH_EDITOR
 		if (!Inputs.Contains(InputKey))
 		{
 			if (HandleAsColor)
@@ -894,6 +904,9 @@ bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, FGL
 		{
 			return false;
 		}
+#else
+		return false;
+#endif // WITH_EDITOR
 	}
 
 	if (HandleAsColor)
@@ -927,7 +940,7 @@ bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, FGL
 	}
 	else
 	{
-
+#if WITH_EDITOR
 		if (!Inputs.Contains(InputKey))
 		{
 			return false;
@@ -946,6 +959,9 @@ bool FGLTFImportMaterialMatchMakingHelper::GetValue(const FString& InputKey, FGL
 		{
 			return false;
 		}
+#else
+		return false;
+#endif // WITH_EDITOR
 	}
 
 	if (!Texture)

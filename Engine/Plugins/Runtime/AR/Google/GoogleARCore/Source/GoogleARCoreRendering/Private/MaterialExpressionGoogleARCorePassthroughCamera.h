@@ -12,8 +12,9 @@
 /**
 * Implements a node sampling from the ARCore Passthrough external texture.
 */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, Deprecated)
-class GOOGLEARCORERENDERING_API UDEPRECATED_MaterialExpressionGoogleARCorePassthroughCamera : public UMaterialExpression
+class UDEPRECATED_MaterialExpressionGoogleARCorePassthroughCamera : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
 
@@ -32,4 +33,5 @@ class GOOGLEARCORERENDERING_API UDEPRECATED_MaterialExpressionGoogleARCorePassth
 	//~ End UMaterialExpression Interface
 #endif // WITH_EDITOR
 };
+#endif // WITH_EDITOR
 

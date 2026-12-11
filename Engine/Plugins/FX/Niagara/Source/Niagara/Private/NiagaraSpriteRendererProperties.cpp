@@ -5,6 +5,8 @@
 #include "Materials/Material.h"
 #if WITH_EDITOR
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionTextureSampleParameter.h"
 #endif
 #include "NiagaraRenderer.h"
 #include "NiagaraConstants.h"
@@ -32,8 +34,6 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
-#include "Materials/MaterialExpressionTextureSample.h"
-#include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "NiagaraModule.h"
 #include "Widgets/Images/SImage.h"
 #include "Styling/SlateIconFinder.h"
@@ -756,6 +756,8 @@ void UNiagaraSpriteRendererProperties::GetDefaultCutoutOctagon(TArray<FVector2f>
 	OutVerts.Add(FVector2f(1.0f - C, 0.0f));
 }
 
+#if WITH_EDITOR
+// Reads the material graph, whose expression classes exist only with the editor
 void UNiagaraSpriteRendererProperties::UpdateCutoutTexture()
 {
 	// Don't clear CutoutTexture as that is part of the selection for Texture, Material will resolve, any other mode we should clear it out.
@@ -796,6 +798,7 @@ void UNiagaraSpriteRendererProperties::UpdateCutoutTexture()
 	}
 	// Note we do not get here unless we failed to find a cutout texture
 }
+#endif // WITH_EDITOR
 
 void UNiagaraSpriteRendererProperties::CacheDerivedData()
 {

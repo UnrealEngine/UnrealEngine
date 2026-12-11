@@ -466,7 +466,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Cutout", meta=(EditCondition = "CutoutMode == ENiagaraSpriteCutoutMode::Texture || CutoutMode == ENiagaraSpriteCutoutMode::Material", EditConditionHides, UIMin = "0", UIMax = "1"))
 	float AlphaThreshold;
 
+#if WITH_EDITOR
 	NIAGARA_API void UpdateCutoutTexture();
+#endif
 	NIAGARA_API void CacheDerivedData();
 
 	/** Default CCW quad covering the full [0,1] UV space. Shared by the renderer fallback and the editor preset button. */

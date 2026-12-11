@@ -16,6 +16,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXRange"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXRange::UMaterialExpressionMaterialXRange(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -179,5 +181,6 @@ void UMaterialExpressionMaterialXRange::GetCaption(TArray<FString>& OutCaptions)
 	OutCaptions.Add(TEXT("MaterialX Range"));
 }
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

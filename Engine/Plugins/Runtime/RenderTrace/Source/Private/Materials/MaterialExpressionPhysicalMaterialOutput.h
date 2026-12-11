@@ -33,6 +33,7 @@ struct FPhysicalMaterialTraceInput
 /** 
  * Custom output node to write out physical material weights.
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories=Object)
 class UMaterialExpressionPhysicalMaterialOutput : public UMaterialExpressionCustomOutput
 {
@@ -68,5 +69,6 @@ class UMaterialExpressionPhysicalMaterialOutput : public UMaterialExpressionCust
 	virtual FString GetFunctionName() const override { return TEXT("GetRenderTracePhysicalMaterial"); }
 	//~ End UMaterialExpressionCustomOutput Interface
 };
+#endif // WITH_EDITOR
 
 #undef UE_API

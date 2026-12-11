@@ -17,20 +17,6 @@
 #include "InterchangeTextureNode.h"
 #include "InterchangeTranslatorBase.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpression.h"
-#include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
-#include "Materials/MaterialExpressionFunctionInput.h"
-#include "Materials/MaterialExpressionFunctionOutput.h"
-#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
-#include "Materials/MaterialExpressionScalarParameter.h"
-#include "Materials/MaterialExpressionSubstrate.h"
-#include "Materials/MaterialExpressionSwitch.h"
-#include "Materials/MaterialExpressionSwitch.h"
-#include "Materials/MaterialExpressionTextureCoordinate.h"
-#include "Materials/MaterialExpressionTextureSample.h"
-#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
-#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialFunctionBuildData.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -60,6 +46,19 @@
 #if WITH_EDITOR
 #include "MaterialEditingLibrary.h"
 #include "Materials/MaterialBuildData.h"
+#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
+#include "Materials/MaterialExpressionFunctionInput.h"
+#include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionSubstrate.h"
+#include "Materials/MaterialExpressionSwitch.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
 #endif //WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "InterchangeMaterialFactory"
@@ -796,15 +795,18 @@ namespace UE::Interchange::MaterialFactory::Internal
 				{
 					if (USpecularProfile* SpecularProfile = Cast<USpecularProfile>(ReferenceObject.TryLoad()))
 					{
-						if (UMaterialExpressionSubstrateSlabBSDF* SlabBSDFExpression = Cast<UMaterialExpressionSubstrateSlabBSDF>(MaterialInstanceOrSlabBSDFExpression))
-						{
-							SlabBSDFExpression->SpecularProfile = SpecularProfile;
-						}
-						else if (UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInstanceOrSlabBSDFExpression))
+						if (UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInstanceOrSlabBSDFExpression))
 						{
 							MaterialInstance->GetPartial<FMaterialInstanceEngineProperties>().SpecularProfileOverride = SpecularProfile;
 							MaterialInstance->bOverrideSpecularProfile = true;
 						}
+#if WITH_EDITOR
+						// Material expressions, and so material graphs built from slab nodes, exist only in editor builds
+						else if (UMaterialExpressionSubstrateSlabBSDF* SlabBSDFExpression = Cast<UMaterialExpressionSubstrateSlabBSDF>(MaterialInstanceOrSlabBSDFExpression))
+						{
+							SlabBSDFExpression->SpecularProfile = SpecularProfile;
+						}
+#endif // WITH_EDITOR
 
 					}
 				}

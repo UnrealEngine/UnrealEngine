@@ -9,6 +9,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXContrast"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXContrast::UMaterialExpressionMaterialXContrast(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -63,5 +65,6 @@ void UMaterialExpressionMaterialXContrast::GetCaption(TArray<FString>& OutCaptio
 }
 
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

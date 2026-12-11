@@ -12,6 +12,7 @@
  * Alpha value is zero, the original color4 input value is passed through unchanged.
  * Input must be of type float4
  */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXUnpremult : public UMaterialExpression
 {
@@ -28,4 +29,5 @@ class UMaterialExpressionMaterialXUnpremult : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

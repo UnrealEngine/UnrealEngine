@@ -12,6 +12,7 @@
  * Defaulting to a fractal 3D. Inputting a 2D vector will create a fractal 2D.
  */
 
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXFractal : public UMaterialExpression
 {
@@ -81,4 +82,5 @@ private:
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXSplitLeftRight"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXSplitTopBottom::UMaterialExpressionMaterialXSplitTopBottom(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer),
 	ConstCenter(0.5f),
@@ -78,5 +80,6 @@ void UMaterialExpressionMaterialXSplitTopBottom::GetCaption(TArray<FString>& Out
 }
 
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

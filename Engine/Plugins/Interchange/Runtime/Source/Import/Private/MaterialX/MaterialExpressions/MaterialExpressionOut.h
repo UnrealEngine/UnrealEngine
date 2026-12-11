@@ -18,6 +18,7 @@
  * Operation: A(1-b)
  * Result: Lerp(B, A(1-b), Alpha)
  */
+#if WITH_EDITOR
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, meta = (Private))
 class UMaterialExpressionMaterialXOut : public UMaterialExpression
 {
@@ -44,4 +45,5 @@ class UMaterialExpressionMaterialXOut : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

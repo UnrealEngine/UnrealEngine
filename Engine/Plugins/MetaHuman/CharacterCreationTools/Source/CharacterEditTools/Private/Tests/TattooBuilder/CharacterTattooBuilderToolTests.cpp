@@ -8,8 +8,6 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialBuildData.h"
-#include "Materials/MaterialExpressionScalarParameter.h"
-#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
@@ -22,6 +20,8 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #endif
 
 namespace UE::CharacterEditTools::Tattoo::Tests::ToolTests
@@ -124,8 +124,8 @@ namespace UE::CharacterEditTools::Tattoo::Tests::ToolTests
 	};
 #endif
 
-#if WITH_EDITORONLY_DATA
-	/** A material with the 8 parameters of the skin material's tattoo branch (authoring expressions is editor-only data). */
+#if WITH_EDITOR
+	/** A material with the 8 parameters of the skin material's tattoo branch (expression classes exist only with the editor). */
 	TStrongObjectPtr<UMaterial> MakeTattooMaterial(UTexture* InDefaultTexture)
 	{
 		TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
@@ -146,7 +146,7 @@ namespace UE::CharacterEditTools::Tattoo::Tests::ToolTests
 		Material->PostEditChange();
 		return Material;
 	}
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
 
 	UTexture* GetTexture(TNotNull<const UMaterialInstanceDynamic*> InMaterial, FName InName)
 	{
@@ -757,15 +757,12 @@ bool FCharacterTattooBuilderMaterialBindingTest::RunTest(const FString& Paramete
 	using namespace UE::CharacterEditTools::Tattoo::Tests;
 	using namespace UE::CharacterEditTools::Tattoo::Tests::ToolTests;
 
-#if !WITH_EDITORONLY_DATA
-	// The test material is authored from expressions, which only exist with editor-only data (Game/cooked builds).
+#if !WITH_EDITOR
+	// The test material is authored from expressions, whose classes exist only with the editor.
 	return true;
 #else
-
-#if WITH_EDITOR
 	// Commits open transactions: keep them out of the editor's undo history.
 	FScopedTestTransactionBuffer Buffer;
-#endif
 
 	const FName BaseColor = TEXT("Tattoos Base Color");
 	const FName Regions1 = TEXT("Tattoos Regions 1");
@@ -851,7 +848,7 @@ bool FCharacterTattooBuilderMaterialBindingTest::RunTest(const FString& Paramete
 	TestEqual(TEXT("Shutdown: inactive scalars"), GetScalar(NewFaceMID.Get(), Tat1), 0.f);
 	TestTrue(TEXT("Shutdown: no outputs"), Tool->GetOutputs().IsEmpty());
 	return true;
-#endif // WITH_EDITORONLY_DATA
+#endif // !WITH_EDITOR
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

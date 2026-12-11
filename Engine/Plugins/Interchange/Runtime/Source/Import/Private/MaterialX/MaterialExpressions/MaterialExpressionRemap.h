@@ -10,6 +10,7 @@
 /**
  * A material expression that Remap a value from one range to another.
  */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXRemap : public UMaterialExpression
 {
@@ -51,4 +52,5 @@ class UMaterialExpressionMaterialXRemap : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

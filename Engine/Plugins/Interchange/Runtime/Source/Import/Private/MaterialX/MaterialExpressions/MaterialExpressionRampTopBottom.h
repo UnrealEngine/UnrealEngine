@@ -10,6 +10,7 @@
 /**
  * A material expression that computes a top-to-bottom bilinear value ramp.
  */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXRampTopBottom : public UMaterialExpression
 {
@@ -36,4 +37,5 @@ class UMaterialExpressionMaterialXRampTopBottom : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

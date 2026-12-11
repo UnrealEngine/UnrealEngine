@@ -7,12 +7,12 @@
 #include "MaterialCompiler.h"
 #include "GoogleARCorePassthroughCameraExternalTextureGuid.h"
 
+#if WITH_EDITOR
 UDEPRECATED_MaterialExpressionGoogleARCorePassthroughCamera::UDEPRECATED_MaterialExpressionGoogleARCorePassthroughCamera(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 }
 
-#if WITH_EDITOR
 int32 UDEPRECATED_MaterialExpressionGoogleARCorePassthroughCamera::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	return Compiler->TextureSample(

@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXOverlay"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXOverlay::UMaterialExpressionMaterialXOverlay(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -95,5 +97,6 @@ void UMaterialExpressionMaterialXOverlay::GetCaption(TArray<FString>& OutCaption
 }
 
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE 

@@ -9,6 +9,8 @@
 
 #define LOCTEXT_NAMESPACE "MaterialExpressionMaterialXAppend4Vector"
 
+#if WITH_EDITOR
+
 UMaterialExpressionMaterialXAppend4Vector::UMaterialExpressionMaterialXAppend4Vector(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -82,5 +84,6 @@ void UMaterialExpressionMaterialXAppend4Vector::GetCaption(TArray<FString>& OutC
 }
 
 #endif
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

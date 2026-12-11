@@ -10,6 +10,7 @@
 /**
  * A material expression that computes a top-bottom split matte, split at a specified v value.
  */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
 class UMaterialExpressionMaterialXSplitTopBottom : public UMaterialExpression
 {
@@ -43,4 +44,5 @@ class UMaterialExpressionMaterialXSplitTopBottom : public UMaterialExpression
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };
+#endif // WITH_EDITOR
 

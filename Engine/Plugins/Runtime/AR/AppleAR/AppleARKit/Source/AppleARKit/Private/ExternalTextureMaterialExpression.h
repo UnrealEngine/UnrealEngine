@@ -18,6 +18,7 @@ enum EARKitTextureType : int
 /**
 * Implements a node sampling from the ARKit Passthrough external textures.
 */
+#if WITH_EDITOR
 UCLASS(collapsecategories, hidecategories = Object, Deprecated)
 class UDEPRECATED_MaterialExpressionARKitPassthroughCamera : public UMaterialExpression
 {
@@ -41,3 +42,4 @@ class UDEPRECATED_MaterialExpressionARKitPassthroughCamera : public UMaterialExp
 	//~ UMaterialExpression
 #endif // WITH_EDITOR
 };
+#endif // WITH_EDITOR

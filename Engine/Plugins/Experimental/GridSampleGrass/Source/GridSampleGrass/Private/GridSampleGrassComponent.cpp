@@ -44,14 +44,12 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #if WITH_EDITORONLY_DATA
 #include "Materials/Material.h"
-#if WITH_EDITORONLY_DATA
-#include "Materials/MaterialBuildData.h"
 #endif
+#if WITH_EDITOR
+#include "Materials/MaterialBuildData.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
-#endif
-#if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
@@ -141,7 +139,7 @@ private:
 	UGridSampleGrassImpostorAtlas* Owner;
 };
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 bool GridSampleGrassDataValidationTextureSampleUsesAtlasParameter(const UMaterialExpressionTextureSample* TextureSample)
 {
 	static const FName GrassAtlasParameterName("GrassAtlas");
@@ -1194,7 +1192,7 @@ void GridSampleGrassExclusion::ForgetWorld(const UWorld* World)
 	}
 }
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 
 namespace GridSampleGrassMaterialValidation
 {

@@ -34,10 +34,6 @@
 #include "Internationalization/Regex.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialEditorOnlyData.h"
-#include "Materials/MaterialExpressionConstant.h"
-#include "Materials/MaterialExpressionConstant4Vector.h"
-#include "Materials/MaterialExpressionTextureSample.h"
-#include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialExpressionUtils.h"
@@ -55,6 +51,10 @@
 #include "MaterialEditingLibrary.h"
 #include "MaterialOptions.h"
 #include "MaterialUtilities.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant4Vector.h"
+#include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionVertexColor.h"
 #include "UDIMUtilities.h"
 #endif	  // WITH_EDITOR
 
@@ -1140,17 +1140,13 @@ namespace UE::UsdShadeConversion::Private
 	private:
 		UMaterial& Material;
 	};
-#endif	  // WITH_EDITOR
 
 	UMaterialExpression* GetExpressionForValue(UMaterial& Material, const UsdToUnreal::FParameterValue& ParameterValue)
 	{
-#if WITH_EDITOR
 		FGetExpressionForValueVisitor Visitor{Material};
 		return Visit(Visitor, ParameterValue);
-#else
-		return nullptr;
-#endif	  // WITH_EDITOR
 	}
+#endif	  // WITH_EDITOR
 
 	/**
 	 * Intended to be used with Visit(), this will set an FParameterValue into InMaterial using InParameterName,
