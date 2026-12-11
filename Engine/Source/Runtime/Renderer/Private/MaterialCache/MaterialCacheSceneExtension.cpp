@@ -19,7 +19,6 @@
 #include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
 #include "MaterialCache/MaterialCacheDescriptor.h"
 #include "MaterialCache/MaterialCacheStats.h"
-#include "Engine/World.h"
 
 IMPLEMENT_SCENE_EXTENSION(FMaterialCacheSceneExtension);
 

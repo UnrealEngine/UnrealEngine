@@ -8,7 +8,6 @@
 #include "ComponentInstanceDataCache.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/TextureCube.h"
-#include "Engine/World.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 #include "Math/Float16.h"

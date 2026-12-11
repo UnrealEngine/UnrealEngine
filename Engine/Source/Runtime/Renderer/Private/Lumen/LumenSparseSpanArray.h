@@ -8,7 +8,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
 #include "SpanAllocator.h"
 
 // Sparse array with stable indices and contiguous span allocation

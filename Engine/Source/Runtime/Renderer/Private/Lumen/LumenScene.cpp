@@ -10,7 +10,6 @@
 #include "Containers/SparseSet.h"
 #include "Containers/StaticArray.h"
 #include "DistanceFieldLightingShared.h"
-#include "Engine/EngineTypes.h"
 #include "Engine/Scene.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"

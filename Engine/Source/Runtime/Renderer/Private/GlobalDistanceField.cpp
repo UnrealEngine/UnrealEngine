@@ -11,7 +11,6 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldLightingShared.h"
 #include "DynamicPrimitiveDrawing.h"
-#include "Engine/EngineTypes.h"
 #include "Engine/Scene.h"
 #include "Engine/Texture2D.h"
 #include "GameTime.h"

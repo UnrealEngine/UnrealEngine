@@ -23,7 +23,6 @@
 #include "IndirectLightingMethods.h"
 #include "DistanceFieldLightingShared.h"
 #include "Engine/Engine.h"
-#include "Engine/EngineTypes.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Experimental/Containers/SherwoodHashTable.h"
 #include "GameTime.h"

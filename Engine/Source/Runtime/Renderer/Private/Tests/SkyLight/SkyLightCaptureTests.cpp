@@ -7,7 +7,6 @@
 
 #include "Components/SkyLightComponent.h"
 #include "Engine/TextureCube.h"
-#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "RenderingThread.h"

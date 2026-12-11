@@ -6,7 +6,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/SkyLightComponent.h"
-#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "SceneInterface.h"
