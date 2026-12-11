@@ -1612,6 +1612,15 @@ bool Private::SetLocalInputValue(UNiagaraNodeFunctionCall& FunctionCall, const F
 	}
 	else
 	{
+		// A pin can outlive a change of its input's type, and the value has to go into a pin of the input's type; a static switch pin on the call is never replaced.
+		if (OverridePin != nullptr && !Storage.bStatic && OverridePin->GetOwningNode() != &FunctionCall && !UEdGraphSchema_Niagara::PinToTypeDefinition(OverridePin).IsSameBaseDefinition(Input.GetType()))
+		{
+			UNiagaraNode* OverrideNode = CastChecked<UNiagaraNode>(OverridePin->GetOwningNode());
+			OverrideNode->Modify();
+			OverrideNode->RemovePin(OverridePin);
+			OverridePin = nullptr;
+		}
+
 		if (OverridePin == nullptr && !Storage.bStatic)
 		{
 			OverridePin = &FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(FunctionCall, Aliased, Input.GetType(), Storage.VariableId, FGuid());

@@ -2868,6 +2868,51 @@ bool FNiagaraInputValueUnsupportedTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputValueRetypedOverrideTest, "Niagara.Editor.AssetOperations.Stacks.Inputs.Value.ReplacesOverrideOfAnotherType", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FNiagaraInputValueRetypedOverrideTest::RunTest(const FString& Parameters)
+{
+	// A bool is held by an override pin, not a rapid iteration parameter.
+	FFixture Fixture(*this, FNiagaraTypeDefinition::GetBoolDef());
+	if (!Fixture.Initialize())
+	{
+		return false;
+	}
+
+	const FNiagaraScriptCallInputHandle Input = FindInputOf(*Fixture.System, *Fixture.Function, Fixture.GetInput());
+	const FNiagaraParameterHandle Aliased = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle(Input.GetName()), Fixture.Function);
+	const FEdGraphPinType IntPinType = UEdGraphSchema_Niagara::TypeDefinitionToPinType(FNiagaraTypeDefinition::GetIntDef());
+	TestTrue(TEXT("A local value is set"), SetLocalInputValue(*Fixture.System, Input, FConstStructView::Make(FNiagaraBool(true))));
+	UEdGraphPin* OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased);
+	if (!TestNotNull(TEXT("The local value is held by an override"), OverridePin))
+	{
+		return false;
+	}
+
+	OverridePin->PinType = IntPinType;
+	TestTrue(TEXT("An override of another type can reset"), CanResetInput(*Fixture.System, Input));
+	TestTrue(TEXT("Reset succeeds"), ResetInput(*Fixture.System, Input));
+	const TOptional<FNiagaraScriptCallInputValue> Reset = GetInputValue(*Fixture.System, Input);
+	TestTrue(TEXT("The reset input reads its local default"), Reset.IsSet() && Reset->Mode == ENiagaraScriptCallInputValueMode::Local);
+	TestFalse(TEXT("The reset input cannot reset again"), CanResetInput(*Fixture.System, Input));
+
+	OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased);
+	if (TestNotNull(TEXT("The reset value is held by an override"), OverridePin))
+	{
+		OverridePin->PinType = IntPinType;
+	}
+
+	TestTrue(TEXT("A local value is set over an override of another type"), SetLocalInputValue(*Fixture.System, Input, FConstStructView::Make(FNiagaraBool(true))));
+	const TOptional<FNiagaraScriptCallInputValue> Local = GetInputValue(*Fixture.System, Input);
+	if (TestTrue(TEXT("The value set reads as local"), Local.IsSet() && Local->Mode == ENiagaraScriptCallInputValueMode::Local))
+	{
+		TestTrue(TEXT("It reads the value that was set"), Local->LocalValue.Get<FNiagaraBool>().GetValue());
+	}
+
+	OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*Fixture.Function, Aliased);
+	TestTrue(TEXT("The override has the input's type"), OverridePin != nullptr && UEdGraphSchema_Niagara::PinToTypeDefinition(OverridePin) == FNiagaraTypeDefinition::GetBoolDef());
+	return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraInputValueRetypedDefaultTest, "Niagara.Editor.AssetOperations.Stacks.Inputs.Value.ReadsDefaultOfAnotherTypeAsUnsupported", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FNiagaraInputValueRetypedDefaultTest::RunTest(const FString& Parameters)
 {
