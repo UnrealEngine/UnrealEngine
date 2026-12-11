@@ -42,6 +42,7 @@
 
 #define UE_API UNREALED_API
 
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 class APlayerStart;
 class Error;
 class FEditorViewportClient;
@@ -3499,6 +3500,10 @@ protected:
 	UPROPERTY()
 	TObjectPtr<class UActorGroupingUtils> ActorGroupingUtils;
 private:
+	/** Redoes the default feature level setup that construction did before the RHI existed. */
+	static void HandleRenderingAvailableResources();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableResourcesRegistration;
+
 	FTimerHandle CleanupPIEOnlineSessionsTimerHandle;
 	
 	FDelegateHandle WorldAddExtraDeletionObjectsHandle;

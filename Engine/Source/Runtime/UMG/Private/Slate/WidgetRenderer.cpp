@@ -15,9 +15,82 @@
 #include "Interfaces/ISlateRHIRendererModule.h"
 #endif // !UE_SERVER
 
+#if WITH_EDITOR
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeLock.h"
+#include "RenderingAvailable.h"
+#endif // WITH_EDITOR
+
 #include "Widgets/LayerManager/STooltipPresenter.h"
 #include "Widgets/Layout/SPopup.h"
 #include "Framework/Application/SlateApplication.h"
+
+#if WITH_EDITOR && !UE_SERVER
+// A widget renderer constructed while the process could not render creates its 3D renderer once rendering is available.
+// FApp::CanEverRender() turns true during a late bring-up before the RHI exists, so it is not enough on its own.
+static ISlate3DRenderer* CreateSlate3DRendererIfNeeded(
+	TSharedPtr<ISlate3DRenderer, ESPMode::ThreadSafe>& Renderer,
+	TAtomic<ISlate3DRenderer*>& AtomicRenderer,
+	bool bUseGammaSpace,
+	bool bApplyColorDeficiencyCorrection)
+{
+	if (!Renderer && FCoreRenderDelegates::IsRenderingAvailable(ERenderingAvailablePhase::Resources))
+	{
+		TSharedPtr<ISlate3DRenderer, ESPMode::ThreadSafe> NewRenderer = FModuleManager::Get().LoadModuleChecked<ISlateRHIRendererModule>("SlateRHIRenderer").CreateSlate3DRenderer(bUseGammaSpace);
+		if (NewRenderer)
+		{
+			NewRenderer->SetApplyColorDeficiencyCorrection(bApplyColorDeficiencyCorrection);
+		}
+		Renderer = MoveTemp(NewRenderer);
+		AtomicRenderer.Store(Renderer.Get(), EMemoryOrder::SequentiallyConsistent);
+	}
+	return Renderer.Get();
+}
+
+namespace UE::WidgetRenderer::Private
+{
+	// Scene proxies can be created off the game thread, which cannot create the renderer, and a proxy created without it falls back for
+	// good. Widget renderers constructed while the process could not render get it as soon as rendering is available instead.
+	struct FWithoutRenderer
+	{
+		FCriticalSection Lock;
+		TSet<FWidgetRenderer*> WidgetRenderers;
+	};
+
+	static FWithoutRenderer& GetWithoutRenderer()
+	{
+		static FWithoutRenderer WithoutRenderer;
+		return WithoutRenderer;
+	}
+}
+
+UE::RenderCore::FOnRenderingAvailableRegistration FWidgetRenderer::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &FWidgetRenderer::HandleRenderingAvailable);
+
+void FWidgetRenderer::HandleRenderingAvailable()
+{
+	UE::WidgetRenderer::Private::FWithoutRenderer& WithoutRenderer = UE::WidgetRenderer::Private::GetWithoutRenderer();
+
+	// Ensure SlateRHIRenderer is loaded before acquiring WithoutRenderer.Lock so module startup cannot re-enter
+	// and mutate WithoutRenderer.WidgetRenderers while we hold the lock.
+	if (LIKELY(FApp::CanEverRender()))
+	{
+		FModuleManager::Get().LoadModuleChecked<ISlateRHIRendererModule>("SlateRHIRenderer");
+	}
+
+	// Drain one element at a time under the lock so a concurrent destructor or re-entrant add/remove cannot
+	// invalidate an iterator or leave a dangling pointer.
+	TArray<FWidgetRenderer*> PendingRenderers;
+	{
+		FScopeLock Lock(&WithoutRenderer.Lock);
+		PendingRenderers = WithoutRenderer.WidgetRenderers.Array();
+		WithoutRenderer.WidgetRenderers.Reset();
+		for (FWidgetRenderer* WidgetRenderer : PendingRenderers)
+		{
+			CreateSlate3DRendererIfNeeded(WidgetRenderer->Renderer, WidgetRenderer->AtomicRenderer, WidgetRenderer->bUseGammaSpace, WidgetRenderer->bApplyColorDeficiencyCorrection);
+		}
+	}
+}
+#endif // WITH_EDITOR && !UE_SERVER
 
 FWidgetRenderer::FWidgetRenderer(bool bUseGammaCorrection, bool bInClearTarget)
 	: bPrepassNeeded(true)
@@ -27,20 +100,54 @@ FWidgetRenderer::FWidgetRenderer(bool bUseGammaCorrection, bool bInClearTarget)
 	, ViewOffset(0.0f, 0.0f)
 {
 #if !UE_SERVER
+#if WITH_EDITOR
+	CreateSlate3DRendererIfNeeded(Renderer, AtomicRenderer, bUseGammaSpace, bApplyColorDeficiencyCorrection);
+	if (!Renderer)
+	{
+		UE::WidgetRenderer::Private::FWithoutRenderer& WithoutRenderer = UE::WidgetRenderer::Private::GetWithoutRenderer();
+		FScopeLock Lock(&WithoutRenderer.Lock);
+		WithoutRenderer.WidgetRenderers.Add(this);
+	}
+#else
 	if ( LIKELY(FApp::CanEverRender()) )
 	{
 		Renderer = FModuleManager::Get().LoadModuleChecked<ISlateRHIRendererModule>("SlateRHIRenderer").CreateSlate3DRenderer(bUseGammaSpace);
 	}
-#endif
+#endif // WITH_EDITOR
+#endif // !UE_SERVER
 }
 
 FWidgetRenderer::~FWidgetRenderer()
 {
+#if WITH_EDITOR && !UE_SERVER
+	UE::WidgetRenderer::Private::FWithoutRenderer& WithoutRenderer = UE::WidgetRenderer::Private::GetWithoutRenderer();
+	FScopeLock Lock(&WithoutRenderer.Lock);
+	WithoutRenderer.WidgetRenderers.Remove(this);
+#endif
 }
 
 ISlate3DRenderer* FWidgetRenderer::GetSlateRenderer()
 {
+#if WITH_EDITOR && !UE_SERVER
+	// A scene proxy created before the first draw needs the renderer. Scene proxies can also be created off the game thread, which must
+	// not create it.
+	if (IsInGameThread())
+	{
+		return CreateSlate3DRendererIfNeeded(Renderer, AtomicRenderer, bUseGammaSpace, bApplyColorDeficiencyCorrection);
+	}
+	return AtomicRenderer.Load(EMemoryOrder::SequentiallyConsistent);
+#else
 	return Renderer.Get();
+#endif
+}
+
+bool FWidgetRenderer::EnsureSlateRenderer()
+{
+#if WITH_EDITOR && !UE_SERVER
+	return CreateSlate3DRendererIfNeeded(Renderer, AtomicRenderer, bUseGammaSpace, bApplyColorDeficiencyCorrection) != nullptr;
+#else
+	return FApp::CanEverRender();
+#endif
 }
 
 void FWidgetRenderer::SetUseGammaCorrection(bool bInUseGammaSpace)
@@ -48,7 +155,7 @@ void FWidgetRenderer::SetUseGammaCorrection(bool bInUseGammaSpace)
 	bUseGammaSpace = bInUseGammaSpace;
 
 #if !UE_SERVER
-	if (LIKELY(FApp::CanEverRender()))
+	if (Renderer)
 	{
 		Renderer->SetUseGammaCorrection(bInUseGammaSpace);
 	}
@@ -57,8 +164,12 @@ void FWidgetRenderer::SetUseGammaCorrection(bool bInUseGammaSpace)
 
 void FWidgetRenderer::SetApplyColorDeficiencyCorrection(bool bInApplyColorCorrection)
 {
+#if WITH_EDITOR && !UE_SERVER
+	bApplyColorDeficiencyCorrection = bInApplyColorCorrection;
+#endif
+
 #if !UE_SERVER
-	if (LIKELY(FApp::CanEverRender()))
+	if (Renderer)
 	{
 		Renderer->SetApplyColorDeficiencyCorrection(bInApplyColorCorrection);
 	}
@@ -219,7 +330,7 @@ void FWidgetRenderer::DrawWindow(
 	FSlateRenderer* MainSlateRenderer = FSlateApplication::Get().GetRenderer();
 	FScopeLock ScopeLock(MainSlateRenderer->GetResourceCriticalSection());
 
-	if (LIKELY(FApp::CanEverRender()))
+	if (LIKELY(EnsureSlateRenderer()))
 	{
 		if (bPrepassNeeded)
 		{
@@ -294,7 +405,7 @@ bool FWidgetRenderer::DrawInvalidationRoot(TSharedRef<SVirtualWindow>& VirtualWi
 	FScopeLock ScopeLock(MainSlateRenderer->GetResourceCriticalSection());
 
 
-	if (LIKELY(FApp::CanEverRender()))
+	if (LIKELY(EnsureSlateRenderer()))
 	{
 
 		if (bPrepassNeeded)
@@ -374,7 +485,7 @@ bool FWidgetRenderer::DrawInvalidationRoot(TSharedRef<SVirtualWindow>& VirtualWi
 	FSlateRenderer* MainSlateRenderer = FSlateApplication::Get().GetRenderer();
 	FScopeLock ScopeLock(MainSlateRenderer->GetResourceCriticalSection());
 
-	if (LIKELY(FApp::CanEverRender()))
+	if (LIKELY(EnsureSlateRenderer()))
 	{
 		if (bPrepassNeeded)
 		{

@@ -26,6 +26,7 @@
 #include "AudioModulationStatics.h"
 #include "Audio/LyraAudioSettings.h"
 #include "Audio/LyraAudioMixEffectsSubsystem.h"
+#include "RenderingAvailable.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LyraSettingsLocal)
 
@@ -1328,16 +1329,34 @@ void ULyraSettingsLocal::ApplyNonResolutionSettings()
 
 	if (FApp::CanEverRender())
 	{
-		ApplyDisplayGamma();
-		ApplySafeZoneScale();
-		SetMobileFPSMode(DesiredMobileFrameRateLimit);
-		UpdateGameModeDeviceProfileAndFps();
+		ApplyRenderingSettings();
 	}
 
 	ApplyAdvancedInputLatencyModeSetting();
 
 	PerfStatSettingsChangedEvent.Broadcast();
 }
+
+void ULyraSettingsLocal::ApplyRenderingSettings()
+{
+	ApplyDisplayGamma();
+	ApplySafeZoneScale();
+	SetMobileFPSMode(DesiredMobileFrameRateLimit);
+	UpdateGameModeDeviceProfileAndFps();
+}
+
+#if WITH_EDITOR
+// The settings applied at startup skipped these while the process could not render.
+UE::RenderCore::FOnRenderingAvailableRegistration ULyraSettingsLocal::RenderingAvailableRegistration(ERenderingAvailablePhase::Dependents, &ULyraSettingsLocal::HandleRenderingAvailable);
+
+void ULyraSettingsLocal::HandleRenderingAvailable()
+{
+	if (ULyraSettingsLocal* Settings = GEngine ? Cast<ULyraSettingsLocal>(GEngine->GetGameUserSettings()) : nullptr)
+	{
+		Settings->ApplyRenderingSettings();
+	}
+}
+#endif // WITH_EDITOR
 
 int32 ULyraSettingsLocal::GetOverallScalabilityLevel() const
 {

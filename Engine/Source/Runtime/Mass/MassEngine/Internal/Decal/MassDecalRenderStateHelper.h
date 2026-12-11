@@ -99,6 +99,9 @@ protected:
 	 * The scene owns the proxy from the moment it was added, so nothing is deleted here.
 	 */
 	UE_API virtual void ReleaseRenderState(FMassDestroyRenderStateContext* Context) override;
+#if WITH_EDITOR
+	UE_API virtual void OnRenderingAvailable() override;
+#endif // WITH_EDITOR
 	//~ End FMassRenderStateHelper interface
 
 private:

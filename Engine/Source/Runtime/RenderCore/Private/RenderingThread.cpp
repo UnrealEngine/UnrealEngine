@@ -14,6 +14,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreStats.h"
+#include "Misc/Optional.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TimeGuard.h"
@@ -31,6 +32,7 @@
 #include "Stats/StatsData.h"
 #include "Stats/StatsSystem.h"
 #include "Tasks/TaskTiming.h"
+#include "Templates/TypeCompatibleBytes.h"
 #include "TickableObjectRenderThread.h"
 
 //
@@ -54,8 +56,58 @@ FCoreRenderDelegates::FOnFlushRenderingCommandsEnd FCoreRenderDelegates::OnFlush
 #if WITH_EDITOR
 FCoreRenderDelegates::FOnRenderingAvailable& FCoreRenderDelegates::GetOnRenderingAvailable()
 {
-	static FOnRenderingAvailable OnRenderingAvailable;
-	return OnRenderingAvailable;
+	// Constructed in place and intentionally never destroyed: static registrations and module destructors
+	// can unbind during process teardown in arbitrary order relative to RenderCore's static destruction.
+	static TTypeCompatibleBytes<FOnRenderingAvailable> Storage;
+	static FOnRenderingAvailable* OnRenderingAvailable = new(Storage.GetTypedPtr()) FOnRenderingAvailable();
+	return *OnRenderingAvailable;
+}
+
+namespace UE::RenderCore::Private
+{
+	// Game thread only, as are the broadcasts.
+	static bool GRenderingBringUpInProgress = false;
+	static TOptional<ERenderingAvailablePhase> GLastBroadcastRenderingAvailablePhase;
+}
+
+void FCoreRenderDelegates::BeginRenderingBringUp()
+{
+	using namespace UE::RenderCore::Private;
+	check(IsInGameThread());
+	GRenderingBringUpInProgress = true;
+	GLastBroadcastRenderingAvailablePhase.Reset();
+}
+
+void FCoreRenderDelegates::BroadcastRenderingAvailable(ERenderingAvailablePhase Phase)
+{
+	using namespace UE::RenderCore::Private;
+	check(IsInGameThread());
+	GLastBroadcastRenderingAvailablePhase = Phase;
+	GetOnRenderingAvailable().Broadcast(Phase);
+}
+
+void FCoreRenderDelegates::EndRenderingBringUp()
+{
+	using namespace UE::RenderCore::Private;
+	check(IsInGameThread());
+	GRenderingBringUpInProgress = false;
+	GLastBroadcastRenderingAvailablePhase.Reset();
+}
+
+bool FCoreRenderDelegates::IsRenderingBringUpInProgress()
+{
+	return UE::RenderCore::Private::GRenderingBringUpInProgress;
+}
+
+bool FCoreRenderDelegates::IsRenderingAvailable(ERenderingAvailablePhase Phase)
+{
+	using namespace UE::RenderCore::Private;
+	// During a bring-up FApp::CanEverRender() is already true, but the RHI and global shaders may not exist yet.
+	if (GRenderingBringUpInProgress)
+	{
+		return GLastBroadcastRenderingAvailablePhase.IsSet() && *GLastBroadcastRenderingAvailablePhase >= Phase;
+	}
+	return FApp::CanEverRender();
 }
 #endif // WITH_EDITOR
 

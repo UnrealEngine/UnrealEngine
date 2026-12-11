@@ -72,6 +72,9 @@
 #include "UObject/UObjectIterator.h"
 #include "PSOPrecacheSettings.h"
 #include "VectorVMOptimizer.h"
+#if WITH_EDITOR
+#include "RenderingAvailable.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSystem)
 
@@ -4138,6 +4141,21 @@ void UNiagaraSystem::InvalidateCachedData()
 
 	IncrementInstanceRevision();
 }
+
+#if WITH_EDITOR
+// A compile requested while the process had no shader types left the scripts uncompiled without keeping the request, so
+// nothing would compile them again. Systems still pending a compile on demand get it on first use and are left alone.
+static UE::RenderCore::FOnRenderingAvailableRegistration GNiagaraSystemsRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	UE::RenderCore::RedoForAllObjects<UNiagaraSystem>([](UNiagaraSystem& System)
+	{
+		if (!System.IsReadyToRun() && !System.HasOutstandingCompilationRequests(/*bIncludingGPUShaders*/ false))
+		{
+			System.RequestCompile(/*bForce*/ false);
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 bool UNiagaraSystem::RequestCompile(bool bForce, FNiagaraSystemUpdateContext* OptionalUpdateContext, const ITargetPlatform* TargetPlatform)
 {

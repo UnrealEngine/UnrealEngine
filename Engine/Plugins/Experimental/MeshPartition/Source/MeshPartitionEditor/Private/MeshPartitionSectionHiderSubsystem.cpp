@@ -14,6 +14,14 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
+#include "RenderingAvailable.h"
+#include "Subsystems/SubsystemCollection.h"
+
+// Worlds loaded before the process could render never created the hider; the re-registration that follows fills it.
+static UE::RenderCore::FOnRenderingAvailableRegistration GMeshPartitionSectionHiderRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	FSubsystemCollectionBase::ActivateExternalSubsystem(UE::MeshPartition::UMeshPartitionSectionHiderSubsystem::StaticClass());
+});
 
 namespace UE::MeshPartition
 {
@@ -63,6 +71,11 @@ void UMeshPartitionSectionHiderSubsystem::HideSectionsInView(FSceneView& InView)
 
 bool UMeshPartitionSectionHiderSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
+	// Activation after a late rendering bring-up reaches every world, and a world being torn down must not gain a subsystem.
+	if (const UWorld* World = Cast<UWorld>(Outer); World && (World->bIsTearingDown || World->IsBeingCleanedUp()))
+	{
+		return false;
+	}
 	return FApp::CanEverRender() && Super::ShouldCreateSubsystem(Outer);
 }
 

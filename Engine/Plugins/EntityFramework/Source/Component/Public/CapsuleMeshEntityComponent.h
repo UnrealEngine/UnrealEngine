@@ -16,6 +16,7 @@
 #define UE_API COMPONENT_API
 
 class UStaticMesh;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 namespace verse {
 
@@ -61,7 +62,14 @@ namespace verse {
 		UE_API void OnRep__Offset();
 
 		void GenerateCapsuleMesh();
+		void RebuildCapsuleGeometry();
 		void ApplyCapsuleDimensions();
+
+		/** Builds the render data GenerateCapsuleMesh skipped while the process could not render. */
+#if WITH_EDITOR
+		static void HandleRenderingAvailable();
+		static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif // WITH_EDITOR
 
 		verse::TPtr<double> _Radius;
 		verse::TPtr<double> _Height;

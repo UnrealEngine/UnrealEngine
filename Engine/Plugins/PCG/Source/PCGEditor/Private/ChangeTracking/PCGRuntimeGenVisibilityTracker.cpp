@@ -141,11 +141,20 @@ FPCGRuntimeGenVisibilityTracker::FPCGRuntimeGenVisibilityTracker(FPCGTrackingMan
 	: IPCGChangeTracker(InOwner)
 {
 	FEditorSupportDelegates::ActorEditorVisibilityChanged.AddRaw(this, &FPCGRuntimeGenVisibilityTracker::OnActorEditorVisibilityChanged);
+	RenderingAvailableRegistration.Bind(ERenderingAvailablePhase::PostScenes, [this]() { OnRenderingAvailable(); });
 }
 
 FPCGRuntimeGenVisibilityTracker::~FPCGRuntimeGenVisibilityTracker()
 {
 	FEditorSupportDelegates::ActorEditorVisibilityChanged.RemoveAll(this);
+}
+
+void FPCGRuntimeGenVisibilityTracker::OnRenderingAvailable()
+{
+	// Hiding skipped while the process could not render reported success, so nothing retries it. PostScenes runs after
+	// loaded worlds have created their render scenes and re-registered component proxies, so Tick() can hide them directly.
+	bUpdateAllSources = true;
+	Tick();
 }
 
 TUniquePtr<IPCGChangeTracker> FPCGRuntimeGenVisibilityTracker::MakeInstance(FPCGTrackingManager* InOwner)

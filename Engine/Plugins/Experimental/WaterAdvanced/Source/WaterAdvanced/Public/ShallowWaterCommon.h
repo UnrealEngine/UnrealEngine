@@ -29,3 +29,14 @@ struct FShallowWaterPhysicsAssetOverride
 	UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	TSoftObjectPtr<UPhysicsAsset> PhysicsAsset;
 };
+
+#if WITH_EDITOR
+namespace UE::WaterAdvanced::Private
+{
+	/**
+	 * Activates SubsystemBaseClass and any derived classes whose owning module has started, so worlds created while
+	 * FApp::CanEverRender() was false receive rendering-gated subsystems once rendering becomes available.
+	 */
+	void ActivateSubsystemsWhenModuleStarted(UClass* SubsystemBaseClass);
+}
+#endif // WITH_EDITOR

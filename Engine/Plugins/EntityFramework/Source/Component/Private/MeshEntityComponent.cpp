@@ -41,6 +41,7 @@
 #include "Physics/VerseRigidBody.h"
 #include "Physics/VersePhysicsScene.h"
 #include "Scalability.h"
+#include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
 #include "StaticMeshResources.h"
@@ -1853,6 +1854,38 @@ namespace verse {
 		}
 	}
 #endif // WITH_EDITOR
+
+#if WITH_EDITOR
+	// ConditionalCreateMID refused the preview world materials while the process could not render.
+	static UE::RenderCore::FOnRenderingAvailableRegistration GPreviewMeshComponentsRenderingAvailable(ERenderingAvailablePhase::Dependents, []()
+	{
+		// StaticClass falls back to UObject while the Verse class is unbound, which the iterator would downcast.
+		if (mesh_component::StaticClass() == UObject::StaticClass())
+		{
+			return;
+		}
+
+		// Not RedoForAllObjects, which skips templates: preview worlds such as the Prefab Editor use archetypes, and
+		// RefreshMaterialCache creates their MIDs too. Objects still being built off the game thread are skipped, as there.
+		for (TObjectIterator<mesh_component> It(RF_ClassDefaultObject | RF_BeginDestroyed, EInternalObjectFlags::Garbage | EInternalObjectFlags::Async); It; ++It)
+		{
+			const UWorld* World = It->GetWorld();
+			if (!World || World->WorldType != EWorldType::EditorPreview)
+			{
+				continue;
+			}
+
+			// The slot-aligned cache, as RefreshMaterialCache uses, so overrides on slots without a Verse field are included.
+			for (const TObjectPtr<material>& Material : It->GetSlotMaterials())
+			{
+				if (Material)
+				{
+					Material->ConditionalCreateMID();
+				}
+			}
+		}
+	});
+#endif
 
 	bool mesh_component::HasMeshParts()
 	{

@@ -16,6 +16,7 @@
 #include "RHIResources.h"
 #include "RenderingThread.h"
 #include "Rendering/PositionVertexBuffer.h"
+#include "RenderingAvailable.h"
 #include "SpatialMath/Vector3.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
@@ -198,7 +199,7 @@ namespace verse
 		}
 	} // anonymous namespace
 
-	void capsule_mesh_component::OnInitializedInternal()
+	void capsule_mesh_component::RebuildCapsuleGeometry()
 	{
 		// Generated before initialize, which calls GetUEAsset()
 		GenerateCapsuleMesh();
@@ -213,9 +214,55 @@ namespace verse
 		{
 			MeshImpl->RecreateRenderState();
 		}
+	}
 
+	void capsule_mesh_component::OnInitializedInternal()
+	{
+		RebuildCapsuleGeometry();
 		Super::OnInitializedInternal();
 	}
+
+#if WITH_EDITOR
+	UE::RenderCore::FOnRenderingAvailableRegistration capsule_mesh_component::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &capsule_mesh_component::HandleRenderingAvailable);
+
+	void capsule_mesh_component::HandleRenderingAvailable()
+	{
+		// StaticClass falls back to UObject while the Verse class is unbound, which the iterator would downcast.
+		if (StaticClass() == UObject::StaticClass())
+		{
+			return;
+		}
+
+		UE::RenderCore::RedoForAllObjects<capsule_mesh_component>([](capsule_mesh_component& Component)
+		{
+			// The mesh object exists once the component initialized; the render data only if the process could render then.
+			if (!Component.GeneratedMesh || Component.GeneratedMesh->GetRenderData())
+			{
+				return;
+			}
+
+			// The mesh took the default material when it was created, which can be the stand-in a host that could not render
+			// installs, since replaced by the configured one. Also for an uninitialized component, whose mesh is reused as is
+			// when it initializes again.
+			for (FStaticMaterial& StaticMaterial : Component.GeneratedMesh->GetStaticMaterials())
+			{
+				if (StaticMaterial.MaterialSlotName == Component.GeneratedMaterialSlotName)
+				{
+					StaticMaterial.MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
+				}
+			}
+
+			// An uninitialized component, such as one whose world components the host cleared, builds the render data when it
+			// initializes again.
+			if (!Component.IsInitialized())
+			{
+				return;
+			}
+
+			Component.RebuildCapsuleGeometry();
+		});
+	}
+#endif // WITH_EDITOR
 
 	UObject* capsule_mesh_component::GetUEAsset() const
 	{

@@ -21,6 +21,7 @@
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 #include "Engine/GameViewportClient.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "RenderingThread.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #if !UE_BUILD_SHIPPING
 #include "FastGeoPhysicsBodyInstanceOwner.h"
@@ -508,7 +509,14 @@ void UFastGeoWorldSubsystem::OnLevelComponentsCleared(UWorld* World, ULevel* Lev
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelComponentsCleared);
 
-		if (World->IsBeingCleanedUp())
+		// Streaming unregisters the container before it clears a level's components, but ClearWorldComponents on a live world,
+		// as a host bringing rendering up late does, does not; UpdateWorldComponents registers the container again.
+#if WITH_EDITOR
+		const bool bLateRenderingBringUp = FCoreRenderDelegates::IsRenderingBringUpInProgress() && !FastGeo->IsFullyUnregistered();
+#else
+		const bool bLateRenderingBringUp = false;
+#endif // WITH_EDITOR
+		if (World->IsBeingCleanedUp() || bLateRenderingBringUp)
 		{
 			FastGeo->Unregister();
 

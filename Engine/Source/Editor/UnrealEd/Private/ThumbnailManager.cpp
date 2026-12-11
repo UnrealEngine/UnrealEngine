@@ -22,6 +22,7 @@
 #include "Engine/Texture2DArray.h"
 #include "ImageUtils.h"
 #include "AssetThumbnail.h"
+#include "RenderingAvailable.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ThumbnailManager)
 
@@ -255,6 +256,30 @@ void UThumbnailManager::RegisterCustomRenderer(UClass* Class, TSubclassOf<UThumb
 	Info.RendererClassName = RendererClass->GetPathName();
 
 	bMapNeedsUpdate = true;
+}
+
+UE::RenderCore::FOnRenderingAvailableRegistration UThumbnailManager::RenderingAvailableRegistration(ERenderingAvailablePhase::Dependents, &UThumbnailManager::HandleRenderingAvailable);
+
+void UThumbnailManager::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<UThumbnailManager>([](UThumbnailManager& Manager)
+	{
+		bool bCreatedRenderer = false;
+		for (FThumbnailRenderingInfo& Info : Manager.RenderableThumbnailTypes)
+		{
+			// Find rather than load: a configured renderer class that failed to load at Initialize would fail again.
+			UClass* RendererClass = !Info.Renderer && !Info.RendererClassName.IsEmpty() ? FindObject<UClass>(nullptr, *Info.RendererClassName) : nullptr;
+			if (RendererClass)
+			{
+				Info.Renderer = NewObject<UThumbnailRenderer>(GetTransientPackage(), RendererClass);
+				bCreatedRenderer = true;
+			}
+		}
+		if (bCreatedRenderer)
+		{
+			Manager.bMapNeedsUpdate = true;
+		}
+	});
 }
 
 void UThumbnailManager::UnregisterCustomRenderer(UClass* Class)

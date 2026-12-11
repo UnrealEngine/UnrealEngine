@@ -295,6 +295,7 @@
 #include "Settings/HomeScreenCommon.h"
 #include "EnabledPreviewPlatformInfo.h"
 #include "RenderFrame.h"
+#include "RenderingAvailable.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorEngine)
 
@@ -608,6 +609,21 @@ void FAssetReferenceFilterContext::AddReferencingAssetsFromPropertyHandle(const 
 // UEditorEngine
 
 UEditorEngine* GEditor = nullptr;
+
+// An editor constructed before a late host brought rendering up took the default feature level. The saved preview platform is
+// deliberately not restored: a process that brings rendering up late renders natively, so its output does not depend on
+// per-user editor settings.
+UE::RenderCore::FOnRenderingAvailableRegistration UEditorEngine::RenderingAvailableResourcesRegistration(ERenderingAvailablePhase::Resources, &UEditorEngine::HandleRenderingAvailableResources);
+
+void UEditorEngine::HandleRenderingAvailableResources()
+{
+	if (UEditorEngine* Editor = Cast<UEditorEngine>(GEngine))
+	{
+		Editor->DefaultWorldFeatureLevel = GMaxRHIFeatureLevel;
+		Editor->DefaultWorldShaderPlatform = GMaxRHIShaderPlatform;
+		Editor->PreviewPlatform = FPreviewPlatformInfo(GMaxRHIFeatureLevel, GMaxRHIShaderPlatform);
+	}
+}
 
 UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

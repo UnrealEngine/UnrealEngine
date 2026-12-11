@@ -13,7 +13,7 @@ public class GridSampleGrassSceneGraph : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[] { "Component", "Verse", "VerseEngine", "VerseSimulation", "EpicGamesEngineRestricted" });
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new[] { "PropertyEditor", "UnrealEd", "Slate", "SlateCore", "InputCore", "EntityEditor", "VerseAssetsEditor", "AssetRegistry" });
+			PrivateDependencyModuleNames.AddRange(new[] { "PropertyEditor", "UnrealEd", "Slate", "SlateCore", "InputCore", "EntityEditor", "VerseAssetsEditor", "AssetRegistry", "RenderCore" });
 			if (Target.WithAutomationTests)
 			{
 				PrivateDependencyModuleNames.AddRange(new[] { "RenderCore", "Renderer", "RHI", "BlueprintGraph" });

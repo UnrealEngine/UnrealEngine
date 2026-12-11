@@ -31,6 +31,9 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
+#if WITH_EDITOR
+#include "RenderingAvailable.h"
+#endif // WITH_EDITOR
 #include "RenderingThread.h"
 #include "RHIFeatureLevel.h"
 #include "SceneViewExtension.h"
@@ -281,11 +284,15 @@ namespace UE::DebugDraw::Private
 		TEXT("   0 = disables submission and rendering."),
 		ECVF_Cheat | ECVF_Default);
 
+	// Set with release semantics once StartupRendering() finishes initializing the pools, so worker-thread
+	// submissions cannot observe uninitialized or mid-resize pools when rendering comes online late.
+	static std::atomic<bool> GPoolsInitialized{ false };
+
 	bool IsEnabled()
 	{
-		// False means EITHER the user cleared UE.DebugDraw.Enabled OR this hardware cannot run the shaders; callers that need to tell them apart must test separately.
+		// False means EITHER the user cleared UE.DebugDraw.Enabled OR this hardware cannot run the shaders OR pools are not ready; callers that need to tell them apart must test separately.
 		// GMaxRHIFeatureLevel because submission has no view context; an editor mobile preview keeps it at the desktop max and is dropped render-side instead.
-		return GEnabled != 0 && AreShadersSupported(GMaxRHIFeatureLevel);
+		return GEnabled != 0 && GPoolsInitialized.load(std::memory_order_acquire) && AreShadersSupported(GMaxRHIFeatureLevel);
 	}
 
 	//------------------------------------------------------------------------------------------
@@ -874,7 +881,8 @@ namespace UE::DebugDraw::Private
 		{
 			return nullptr;
 		}
-		if (Resource->GetType() != ESlateShaderResource::NativeTexture)
+		// FSlateFontTextureNull also reports NativeTexture with zero dimensions and does not derive from TSlateTexture<FTextureRHIRef>.
+		if (Resource->GetType() != ESlateShaderResource::NativeTexture || Resource->GetWidth() == 0 || Resource->GetHeight() == 0)
 		{
 			return nullptr;
 		}
@@ -1103,17 +1111,21 @@ namespace UE::DebugDraw::Private
 		// FSlateShaderResource eviction (which dangles raw wrapper pointers in cooked builds).
 		const int32 MaxTouchedPage = TouchedAtlasPages.Num() > 0 ? *Algo::MaxElement(TouchedAtlasPages) : -1;
 		GPinnedAtlasPages.SetNum(MaxTouchedPage + 1);
+		bool bResolvedAnyAtlasPage = false;
 		for (const uint8 PageIdx : TouchedAtlasPages)
 		{
 			GPinnedAtlasPages[PageIdx] = ResolveAtlasPageTexture(FontCache->GetAtlasPageResource(PageIdx));
+			bResolvedAnyAtlasPage |= GPinnedAtlasPages[PageIdx].IsValid();
 		}
 
 		// '?' is the substitute glyph returned for out-of-range / unmapped codepoints. If even it failed to bake,
-		// the table is functionally unusable - report failure instead of silently emitting nothing.
+		// or no atlas page resolved to an RHI texture (e.g. FSlateNullRenderer), report failure instead of publishing
+		// an unrenderable table.
 		GPlaceholderGlyph = GGlyphTable[TEXT('?')];
-		if (!GPlaceholderGlyph.Valid)
+		if (!GPlaceholderGlyph.Valid || !bResolvedAnyAtlasPage)
 		{
-			UE_LOGF(LogDebugDraw, Warning, "%hs: placeholder '?' glyph failed to bake; Text() will no-op.", __FUNCTION__);
+			GPinnedAtlasPages.Empty();
+			UE_LOGF(LogDebugDraw, Warning, "%hs: placeholder '?' glyph or atlas textures failed to bake; Text() will no-op.", __FUNCTION__);
 			return false;
 		}
 
@@ -3470,12 +3482,81 @@ namespace UE::DebugDraw::Private
 		PublishFrame();
 	}
 
+#if WITH_EDITOR
+	// The glyph bake needs Slate's renderer and font cache, which a host bringing rendering up late may not have started yet.
+	static bool GRetryGlyphBakeOnceSlateIsUp = false;
+
+	static bool IsSlateReadyForGlyphBake()
+	{
+		if (!FSlateApplication::IsInitialized())
+		{
+			return false;
+		}
+		FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer();
+		// FSlateNullRenderer's font atlas textures are not RHI-backed; wait until a real renderer (e.g. SlateRHIRenderer) is active.
+		return Renderer != nullptr && FModuleManager::Get().IsModuleLoaded(TEXT("SlateRHIRenderer"));
+	}
+#endif // WITH_EDITOR
+
 	static void OnEndFrame()
 	{
+#if WITH_EDITOR
+		// One attempt once Slate is ready: a bake failing then fails for a reason that retrying would not change.
+		if (GRetryGlyphBakeOnceSlateIsUp && IsSlateReadyForGlyphBake())
+		{
+			GRetryGlyphBakeOnceSlateIsUp = false;
+			BakeGlyphTable_GT();
+		}
+#endif // WITH_EDITOR
+
 		// Fallback only. Normally a no-op because BeginRenderViewFamily already published this frame; it does the work for
 		// frames that never reached a view family at all (no viewport, null Scene, commandlet, -nullrhi, minimized editor),
 		// which would otherwise never drain the pools and eventually overflow them.
 		PublishFrameIfNeeded(EPublishSite::FrameEndFallback);
+	}
+
+#if WITH_EDITOR
+	static UE::RenderCore::FOnRenderingAvailableRegistration GRenderingAvailableRegistration;
+#endif // WITH_EDITOR
+
+	// The startup a process that cannot render skips: allocate pools + label pool and wire the per-frame drain.
+	static void StartupRendering()
+	{
+		LLM_SCOPE_BYTAG(DebugDraw);
+
+		// One-time record of which handoff path this build compiled in, so an investigation knows whether a repro runs the
+		// double-buffered swap (editor targets) or the snapshot-copy path (game / console targets) without checking Build.cs.
+#if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
+		UE_LOGF(LogDebugDraw, Log, "%hs: pool handoff mode: double-buffered swap (UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER=1).", __FUNCTION__);
+#else
+		UE_LOGF(LogDebugDraw, Log, "%hs: pool handoff mode: snapshot copy (UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER=0).", __FUNCTION__);
+#endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
+
+		// The capacities could be set from the console since boot; the pools take them unclamped, as the per-frame resize does not.
+		GMaxLines = FMath::Clamp(GMaxLines, GMinPoolCount, GMaxLinesClamp);
+		GMaxTriangles = FMath::Clamp(GMaxTriangles, GMinPoolCount, GMaxTrianglesClamp);
+		GMaxPoints = FMath::Clamp(GMaxPoints, GMinPoolCount, GMaxPointsClamp);
+		GMaxTextGlyphs = FMath::Clamp(GMaxTextGlyphs, GMinPoolCount, GMaxTextGlyphsClamp);
+
+		// Snapshot of the configured starting allocation; auto-shrink will not drop below these.
+		GInitialMaxLines = GMaxLines;
+		GInitialMaxTriangles = GMaxTriangles;
+		GInitialMaxPoints = GMaxPoints;
+		GInitialMaxTextGlyphs = GMaxTextGlyphs;
+
+		for (int32 TierIdx = 0; TierIdx < static_cast<int32>(EPoolTier::Count); ++TierIdx)
+		{
+			GetLinePool(static_cast<EPoolTier>(TierIdx)).Init(GMaxLines);
+			GetTrianglePool(static_cast<EPoolTier>(TierIdx)).Init(GMaxTriangles);
+			GetPointPool(static_cast<EPoolTier>(TierIdx)).Init(GMaxPoints);
+			GetTextGlyphPool(static_cast<EPoolTier>(TierIdx)).Init(GMaxTextGlyphs);
+		}
+
+		UE::DebugDraw::InitLabelPool();
+
+		GPoolsInitialized.store(true, std::memory_order_release);
+
+		GEndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
 	}
 #endif // UE_DEBUG_RENDERING_ENABLED
 }
@@ -3502,40 +3583,30 @@ void FDebugDrawModule::StartupModule()
 	}
 
 	// Non-rendering targets (dedicated server / -nullrhi / commandlet) can never present debug draws, so allocate nothing.
-	// CanEverRender is settled during engine PreInit, well before this PostConfigInit module load, so it is final here.
+	// A host that brings rendering up later does so after engine init, so the post-engine-init setup runs then as well.
 	if (!FApp::CanEverRender())
 	{
 		UE_LOGF(LogDebugDraw, Log, "%hs: rendering disabled (CanEverRender == false); DebugDraw pools not allocated.", __FUNCTION__);
+#if WITH_EDITOR
+		GRenderingAvailableRegistration.Bind(ERenderingAvailablePhase::Dependents, []()
+		{
+			// A later bring-up finds the pools and the per-frame drain already set up.
+			if (GPoolsInitialized.load(std::memory_order_acquire))
+			{
+				return;
+			}
+			StartupRendering();
+			OnPostEngineInit();
+			GRetryGlyphBakeOnceSlateIsUp = !IsGlyphTableBaked() && !IsSlateReadyForGlyphBake();
+		});
+#endif // WITH_EDITOR
 		return;
 	}
 
-	// One-time record of which handoff path this build compiled in, so an investigation knows whether a repro runs the
-	// double-buffered swap (editor targets) or the snapshot-copy path (game / console targets) without checking Build.cs.
-#if UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
-	UE_LOGF(LogDebugDraw, Log, "%hs: pool handoff mode: double-buffered swap (UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER=1).", __FUNCTION__);
-#else
-	UE_LOGF(LogDebugDraw, Log, "%hs: pool handoff mode: snapshot copy (UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER=0).", __FUNCTION__);
-#endif // UE_DEBUG_DRAW_POOL_DOUBLE_BUFFER
-
-	// Allocate pools + label pool and wire the per-frame drain synchronously so a Hot Reload re-runs them.
-	// Snapshot of the configured starting allocation; auto-shrink will not drop below these.
-	GInitialMaxLines = GMaxLines;
-	GInitialMaxTriangles = GMaxTriangles;
-	GInitialMaxPoints = GMaxPoints;
-	GInitialMaxTextGlyphs = GMaxTextGlyphs;
-
-	for (int32 TierIdx = 0; TierIdx < static_cast<int32>(EPoolTier::Count); ++TierIdx)
-	{
-		GetLinePool(static_cast<EPoolTier>(TierIdx)).Init(GMaxLines);
-		GetTrianglePool(static_cast<EPoolTier>(TierIdx)).Init(GMaxTriangles);
-		GetPointPool(static_cast<EPoolTier>(TierIdx)).Init(GMaxPoints);
-		GetTextGlyphPool(static_cast<EPoolTier>(TierIdx)).Init(GMaxTextGlyphs);
-	}
-
-	UE::DebugDraw::InitLabelPool();
+	// Run synchronously so a Hot Reload re-runs it.
+	StartupRendering();
 
 	GPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&OnPostEngineInit);
-	GEndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
 #endif // UE_DEBUG_RENDERING_ENABLED
 }
 
@@ -3545,8 +3616,12 @@ void FDebugDrawModule::ShutdownModule()
 
 #if UE_DEBUG_RENDERING_ENABLED
 	// Mirror of the OnPostEngineInit setup; inert on non-rendering targets (default handles, null view extension, empty pools).
+	GPoolsInitialized.store(false, std::memory_order_release);
 	FCoreDelegates::OnEndFrame.Remove(GEndFrameHandle);
 	FCoreDelegates::GetOnPostEngineInit().Remove(GPostEngineInitHandle);
+#if WITH_EDITOR
+	GRenderingAvailableRegistration.Reset();
+#endif // WITH_EDITOR
 
 	// Destroy the view extension BEFORE tearing the label pool down. Since the publish point moved to
 	// FDebugDrawViewExtension::BeginRenderViewFamily, dropping the OnEndFrame delegate above no longer severs every path

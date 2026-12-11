@@ -28,6 +28,7 @@
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
 #include "Particles/Velocity/ParticleModuleVelocity.h"
+#include "RenderingAvailable.h"
 #include "Scalability.h"
 #include "UObject/UObjectIterator.h"
 
@@ -956,6 +957,37 @@ void UParticleEmitter::Build()
 		CacheEmitterModuleInfo();
 	}
 }
+
+#if WITH_EDITOR
+// GPU sprite emitters build their resources on load, which get no curve texels, or no resources at all, while the process
+// cannot render. A rebuild updates existing resources in place.
+// Emitters that share a type data module (Duplicate and Share) each build into it, so the last build wins. The system is
+// rebuilt in emitter order, as the Cascade editor does after an edit, so the shared module ends up as it would there.
+static UE::RenderCore::FOnRenderingAvailableRegistration GParticleEmittersRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	TSet<UParticleSystem*> SystemsToBuild;
+	UE::RenderCore::RedoForAllObjects<UParticleEmitter>([&SystemsToBuild](UParticleEmitter& Emitter)
+	{
+		const UParticleLODLevel* HighLODLevel = Emitter.LODLevels.Num() > 0 ? Emitter.LODLevels[0].Get() : nullptr;
+		if (HighLODLevel && HighLODLevel->TypeDataModule && HighLODLevel->TypeDataModule->RequiresBuild())
+		{
+			UParticleSystem* System = Cast<UParticleSystem>(Emitter.GetOuter());
+			if (System && System->Emitters.Contains(&Emitter))
+			{
+				SystemsToBuild.Add(System);
+			}
+			else
+			{
+				Emitter.Build();
+			}
+		}
+	});
+	for (UParticleSystem* System : SystemsToBuild)
+	{
+		System->BuildEmitters();
+	}
+});
+#endif // WITH_EDITOR
 
 void UParticleEmitter::CacheEmitterModuleInfo()
 {

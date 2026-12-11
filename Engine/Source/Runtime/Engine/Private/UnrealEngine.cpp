@@ -186,6 +186,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "HardwareInfo.h"
 #include "EngineModule.h"
 #include "RenderUtils.h"
+#include "RenderingAvailable.h"
 #include "UnrealExporter.h"
 #include "BufferVisualizationData.h"
 #include "NaniteVisualizationData.h"
@@ -2418,6 +2419,23 @@ namespace UE::Engine::Private
 }
 #endif // UE_MERGED_MODULES
 
+// Brackets the destruction of any FShaderLibraryInstance that owns FRHIShaders with an FGlobalComponentRecreateRenderStateContext,
+// so any systems which hold shader pointers are set to be recreated afterwards.
+static void BindShaderLibraryUnloadRenderStateRecreate()
+{
+	UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate =
+		[](TFunctionRef<void()> DoUnload)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibraryUnload_RecreateRenderState);
+			FGlobalComponentRecreateRenderStateContext Context;
+			DoUnload();
+		};
+}
+
+#if WITH_EDITOR
+static UE::RenderCore::FOnRenderingAvailableRegistration GShaderLibraryUnloadRenderingAvailable(ERenderingAvailablePhase::Dependents, &BindShaderLibraryUnloadRenderStateRecreate);
+#endif // WITH_EDITOR
+
 //
 // Initialize the engine.
 //
@@ -2436,18 +2454,10 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	ErrorsAndWarningsCollector = MakePimpl<FErrorsAndWarningsCollector>();
 #endif
 
-	// Hook the shader-library deferred deleter so that destruction of any FShaderLibraryInstance that owns
-	// FRHIShaders is bracketed by an FGlobalComponentRecreateRenderStateContext. This ensures that any
-	// systems which hold shader pointers are set to be recreated afterwards. Don't bind if we can't render.
+	// Hook the shader-library deferred deleter. Don't bind if we can't render yet: rendering becoming available binds it.
 	if (FApp::CanEverRender())
 	{
-		UE::ShaderLibrary::GUnloadShaderLibraryWithRenderStateRecreate =
-			[](TFunctionRef<void()> DoUnload)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(ShaderLibraryUnload_RecreateRenderState);
-				FGlobalComponentRecreateRenderStateContext Context;
-				DoUnload();
-			};
+		BindShaderLibraryUnloadRenderStateRecreate();
 	}
 
 #if WITH_EDITOR

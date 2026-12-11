@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Atomic.h"
 #include "Layout/SlateRect.h"
 #include "Layout/Geometry.h"
 #include "Input/PopupMethodReply.h"
@@ -22,6 +23,9 @@ class ISlate3DRenderer;
 class STooltipPresenter;
 class UTextureRenderTarget2D;
 class FRenderTarget;
+#if WITH_EDITOR && !UE_SERVER
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
+#endif
 
 /**
  * 
@@ -162,6 +166,21 @@ private:
 	bool bUseGammaSpace;
 	/** Should we clear the render target before rendering. */
 	bool bClearTarget;
+
+	/** Whether the slate 3D renderer exists, creating it in an editor that could not render when this was constructed. */
+	bool EnsureSlateRenderer();
+
+#if WITH_EDITOR && !UE_SERVER
+	/** Published copy of Renderer for lock-free off-game-thread reads in GetSlateRenderer(). */
+	TAtomic<ISlate3DRenderer*> AtomicRenderer{ nullptr };
+	/** Applied to a renderer created after construction, when the process could not render at construction. */
+	bool bApplyColorDeficiencyCorrection = true;
+
+	/** Creates the renderer of each widget renderer constructed while the process could not render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif
+
 public:
 	FVector2D ViewOffset;
 };

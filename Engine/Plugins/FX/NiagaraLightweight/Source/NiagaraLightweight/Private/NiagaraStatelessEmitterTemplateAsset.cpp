@@ -18,12 +18,14 @@
 #include "RenderingThread.h"
 
 #if WITH_EDITOR
+#include "ComputeFramework/ComputeFramework.h"
 #include "ComputeFramework/ComputeKernelCompileResult.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "NiagaraSystem.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessSimulationShader.h"
+#include "RenderingAvailable.h"
 #include "UObject/UObjectIterator.h"
 #endif
 
@@ -380,6 +382,51 @@ void UNiagaraStatelessEmitterTemplateAsset::RebuildLiveKernelResource()
 	const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
 	KernelResource = MakeUnique<FComputeKernelResource>();
 	SetupAndCacheResource(*KernelResource, ShaderPlatform, nullptr);
+}
+
+UE::RenderCore::FOnRenderingAvailableRegistration UNiagaraStatelessEmitterTemplateAsset::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &UNiagaraStatelessEmitterTemplateAsset::HandleRenderingAvailable);
+
+// Templates initialized while the process could not render built no live kernel.
+void UNiagaraStatelessEmitterTemplateAsset::HandleRenderingAvailable()
+{
+	TArray<UNiagaraStatelessEmitterTemplateAsset*> RebuiltTemplates;
+	UE::RenderCore::RedoForAllObjects<UNiagaraStatelessEmitterTemplateAsset>([&RebuiltTemplates](UNiagaraStatelessEmitterTemplateAsset& Template)
+	{
+		if (!Template.bBuildComputeShader || Template.HasAnyFlags(RF_Transient) || Template.KernelResource || !Template.ShaderParametersMetadata.IsValid())
+		{
+			return;
+		}
+		Template.RebuildLiveKernelResource();
+		RebuiltTemplates.Add(&Template);
+	});
+
+	if (RebuiltTemplates.IsEmpty())
+	{
+		return;
+	}
+
+	// The compiled kernels are applied, and the emitters using them updated, only by the Compute Framework's editor tick, which
+	// a host that brings rendering up late need not run. Finishing the compiles here applies them before anything renders.
+	for (UNiagaraStatelessEmitterTemplateAsset* Template : RebuiltTemplates)
+	{
+		Template->KernelResource->FinishCompilation();
+	}
+
+	// Each tick finalizes compiled kernels within a time budget, so it is repeated until none is outstanding. The compiles have
+	// all finished, so each tick makes progress; the cap only guards against a kernel that never reports finished.
+	constexpr int32 MaxCompilationTicks = 1000;
+	for (int32 TickIndex = 0; TickIndex < MaxCompilationTicks; ++TickIndex)
+	{
+		ComputeFramework::TickCompilation(/*DeltaSeconds*/ 0.0f);
+		const bool bAnyOutstanding = RebuiltTemplates.ContainsByPredicate([](const UNiagaraStatelessEmitterTemplateAsset* Template)
+		{
+			return Template->KernelResource && !Template->KernelResource->IsCompilationFinished();
+		});
+		if (!bAnyOutstanding)
+		{
+			break;
+		}
+	}
 }
 
 void UNiagaraStatelessEmitterTemplateAsset::SetupAndCacheResource(FComputeKernelResource& Resource, EShaderPlatform Platform, const ITargetPlatform* TargetPlatform)

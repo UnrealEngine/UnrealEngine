@@ -2,6 +2,8 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "LandscapeTextureBackedRenderTarget.h"
+#include "CoreGlobals.h"
+#include "Misc/CoreDelegates.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "ImageCoreUtils.h"
@@ -11,6 +13,7 @@
 #include "LandscapeTexturePatchPS.h"
 #include "RenderGraphBuilder.h"
 #include "TextureCompiler.h"
+#include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
 #include "UObject/ObjectSaveContext.h"
@@ -37,6 +40,40 @@ namespace LandscapeTextureBackedRenderTargetLocals
 			" 0: Show warnings\n"
 			" 1: Demote warnings to logs\n"
 			" 2: Hide warnings"));
+
+	// Targets whose data is in the internal texture, which a process that could not render did not copy to the render target.
+	// A target whose render target was reset since holds its data in the render target, as it would in a process that renders.
+	TSet<TObjectKey<ULandscapeTextureBackedRenderTargetBase>> TargetsPendingCopyBack;
+	int32 PruneTargetsPendingCopyBackAtNum = 64;
+
+	void SetPendingCopyBack(ULandscapeTextureBackedRenderTargetBase& Target, bool bPending)
+	{
+		const TObjectKey<ULandscapeTextureBackedRenderTargetBase> TargetKey(&Target);
+		if (!bPending)
+		{
+			// Also after rendering is available: the retry of a target still being built then must not copy over a reset.
+			TargetsPendingCopyBack.Remove(TargetKey);
+			return;
+		}
+		// FApp::CanEverRender() turns true during a late bring-up before the copy can run, so track targets until the handler has.
+		if (FCoreRenderDelegates::IsRenderingAvailable(ERenderingAvailablePhase::Dependents))
+		{
+			return;
+		}
+		TargetsPendingCopyBack.Add(TargetKey);
+		// Nothing removes a destroyed target in a process that never renders, so the dead ones are dropped as the set grows.
+		if (TargetsPendingCopyBack.Num() >= PruneTargetsPendingCopyBackAtNum)
+		{
+			for (auto It = TargetsPendingCopyBack.CreateIterator(); It; ++It)
+			{
+				if (!It->ResolveObjectPtr())
+				{
+					It.RemoveCurrent();
+				}
+			}
+			PruneTargetsPendingCopyBackAtNum = FMath::Max(64, TargetsPendingCopyBack.Num() * 2);
+		}
+	}
 #endif // WITH_EDITOR
 }
 
@@ -69,6 +106,7 @@ void ULandscapeTextureBackedRenderTargetBase::PostLoad()
 		ReinitializeRenderTarget(/*bClear*/ false);
 
 		CopyBackFromInternalTexture();
+		LandscapeTextureBackedRenderTargetLocals::SetPendingCopyBack(*this, /*bPending*/ true);
 	}
 
 	if (IsValid(RenderTarget) && !bIsTemporarilyNonTransactional)
@@ -76,6 +114,73 @@ void ULandscapeTextureBackedRenderTargetBase::PostLoad()
 		RenderTarget->SetFlags(RF_Transactional);
 	}
 }
+
+namespace LandscapeTextureBackedRenderTargetLocals
+{
+	// Copies back the pending targets, keeping those still being built off the game thread. Returns whether any remain.
+	bool CopyBackPendingTargets()
+	{
+		for (auto It = TargetsPendingCopyBack.CreateIterator(); It; ++It)
+		{
+			ULandscapeTextureBackedRenderTargetBase* Target = It->ResolveObjectPtr();
+			if (Target && Target->HasAnyInternalFlags(EInternalObjectFlags::Async))
+			{
+				continue;
+			}
+			It.RemoveCurrent();
+			if (!Target || Target->IsTemplate() || Target->HasAnyFlags(RF_BeginDestroyed))
+			{
+				continue;
+			}
+			// The render target resource created in the Resources phase queued a clearing deferred update, which would erase the
+			// copy. Consumed without clearing after the copy, which runs first on the render thread; where the copy is refused,
+			// the clear initializes the render target instead.
+			if (IsValid(Target->InternalTexture) && IsValid(Target->RenderTarget) && Target->CopyBackFromInternalTexture())
+			{
+				Target->RenderTarget->UpdateResourceImmediate(/*bClearRenderTarget = */false);
+			}
+		}
+		return !TargetsPendingCopyBack.IsEmpty();
+	}
+
+	// Retries the targets still being built when rendering became available, each frame, as the frame delegates are what a
+	// host that brings rendering up late broadcasts. Unbound with the module, so the delegate never calls into its unloaded
+	// code; skipped once exit is requested, as static destruction may already have
+	// destroyed the delegate.
+	struct FPendingCopyBackRetry
+	{
+		FDelegateHandle BeginFrameHandle;
+
+		~FPendingCopyBackRetry()
+		{
+			if (BeginFrameHandle.IsValid() && !IsEngineExitRequested())
+			{
+				FCoreDelegates::OnBeginFrame.Remove(BeginFrameHandle);
+			}
+		}
+	};
+	FPendingCopyBackRetry PendingCopyBackRetry;
+}
+
+// Loaded while the process could not render, the render target was never filled from the internal texture, and a save
+// would copy it over the internal texture. Copying back only reads the internal texture, which nothing could have
+// rendered newer data than.
+static UE::RenderCore::FOnRenderingAvailableRegistration GTextureBackedRenderTargetsRenderingAvailable(ERenderingAvailablePhase::Dependents, []()
+{
+	using namespace LandscapeTextureBackedRenderTargetLocals;
+
+	if (CopyBackPendingTargets() && !PendingCopyBackRetry.BeginFrameHandle.IsValid())
+	{
+		PendingCopyBackRetry.BeginFrameHandle = FCoreDelegates::OnBeginFrame.AddLambda([]()
+		{
+			if (!CopyBackPendingTargets())
+			{
+				FCoreDelegates::OnBeginFrame.Remove(PendingCopyBackRetry.BeginFrameHandle);
+				PendingCopyBackRetry.BeginFrameHandle.Reset();
+			}
+		});
+	}
+});
 
 // PreDuplicate is called not just when objects are copied in editor, but also when they are serialized for undo/redo.
 void ULandscapeTextureBackedRenderTargetBase::PreDuplicate(FObjectDuplicationParameters& DupParams)
@@ -103,6 +208,7 @@ void ULandscapeTextureBackedRenderTargetBase::PostEditImport()
 		ReinitializeRenderTarget(/*bClear*/ false);
 
 		CopyBackFromInternalTexture();
+		LandscapeTextureBackedRenderTargetLocals::SetPendingCopyBack(*this, /*bPending*/ true);
 	}
 }
 
@@ -115,6 +221,7 @@ void ULandscapeTextureBackedRenderTargetBase::PostEditUndo()
 		ReinitializeRenderTarget(/*bClear*/ false);
 
 		CopyBackFromInternalTexture();
+		LandscapeTextureBackedRenderTargetLocals::SetPendingCopyBack(*this, /*bPending*/ true);
 	}
 }
 
@@ -187,6 +294,7 @@ void ULandscapeTextureBackedRenderTargetBase::SetResolution(int32 SizeXIn, int32
 		
 		OnInternalTextureReinitialized();
 	}
+	LandscapeTextureBackedRenderTargetLocals::SetPendingCopyBack(*this, /*bPending*/ false);
 #endif // WITH_EDITOR
 }
 
@@ -208,6 +316,7 @@ void ULandscapeTextureBackedRenderTargetBase::Initialize(const FLinearColor& InC
 	OnInternalTextureReinitialized();
 
 	ReinitializeRenderTarget(/*bClear*/ true, InClearColor);
+	SetPendingCopyBack(*this, /*bPending*/ false);
 #endif // WITH_EDITOR
 }
 
@@ -242,6 +351,7 @@ void ULandscapeWeightTextureBackedRenderTarget::SetUseAlphaChannel(bool bUseAlph
 
 		OnInternalTextureReinitialized();
 	}
+	LandscapeTextureBackedRenderTargetLocals::SetPendingCopyBack(*this, /*bPending*/ false);
 #endif // WITH_EDITOR
 }
 
@@ -368,6 +478,7 @@ void ULandscapeHeightTextureBackedRenderTarget::SetFormat(ETextureRenderTargetFo
 	// Changing the render target format is a hard reset : no need to worry about height format conversion anymore :
 	TextureRequiresConversionFromLandscapeNativeFormatOptional = false;
 	bWasBuiltFromLandscapeNativeFormat = false;
+	LandscapeTextureBackedRenderTargetLocals::SetPendingCopyBack(*this, /*bPending*/ false);
 #endif // WITH_EDITOR
 }
 

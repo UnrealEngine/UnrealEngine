@@ -289,7 +289,7 @@ FString UFuelHostToolset::RenderSceneCapture(USceneCaptureComponent2D* Capture, 
 			RenderFrame();
 		}
 		FlushRenderingCommands();
-		if (Pass > 0 && GShaderCompilingManager->GetNumRemainingJobs() == 0)
+		if (!GShaderCompilingManager->IsCompiling())
 		{
 			break;
 		}

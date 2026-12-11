@@ -26,6 +26,9 @@ class UObject;
 class USoundControlBus;
 class USoundControlBusMix;
 struct FFrame;
+#if WITH_EDITOR
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
+#endif
 
 USTRUCT()
 struct FLyraScalabilitySnapshot
@@ -70,6 +73,15 @@ public:
 
 	void OnExperienceLoaded();
 	void OnHotfixDeviceProfileApplied();
+
+private:
+	/** Applies the settings that need a process that can render: gamma, safe zone, frame pacing and the device profile. */
+	void ApplyRenderingSettings();
+
+#if WITH_EDITOR
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif // WITH_EDITOR
 
 	//////////////////////////////////////////////////////////////////
 	// Frontend state

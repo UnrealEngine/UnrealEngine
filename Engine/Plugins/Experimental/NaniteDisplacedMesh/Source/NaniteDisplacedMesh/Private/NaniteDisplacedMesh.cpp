@@ -10,6 +10,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Rendering/NaniteResources.h"
+#include "RenderingAvailable.h"
 #include "RenderUtils.h"
 
 #if WITH_EDITORONLY_DATA
@@ -1001,6 +1002,66 @@ void UNaniteDisplacedMesh::ReleaseResources()
 
 	bIsInitialized = false;
 }
+
+#if WITH_EDITOR
+// PostLoad and finished builds init the resources, and PostLoad starts the editor build, only when the process can render.
+UE::RenderCore::FOnRenderingAvailableRegistration UNaniteDisplacedMesh::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &UNaniteDisplacedMesh::HandleRenderingAvailable);
+
+void UNaniteDisplacedMesh::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<UNaniteDisplacedMesh>([](UNaniteDisplacedMesh& Mesh)
+	{
+		if (Mesh.bIsInitialized)
+		{
+			return;
+		}
+		// A running-platform build in flight is still writing Data, and inits the resources when it finishes.
+		const bool bBuildInFlight = Mesh.CacheTasksByKeyHash.Contains(Mesh.DataKeyHash);
+		if (!bBuildInFlight && !Mesh.DivertedRunningPlatformKeyHash.IsZero())
+		{
+			// Data is stale while a newer running-platform build is diverted because a cook publishes Data.
+			Mesh.RebuildDivertedRunningPlatformData();
+		}
+		else if (!bBuildInFlight && Mesh.Data.ResourcesPtr->PageStreamingStates.Num() > 0)
+		{
+			Mesh.InitResources();
+		}
+		// Builds for other platforms write their own data and can clear unpublished Data without rebuilding it.
+		else if (!bBuildInFlight)
+		{
+			if (ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
+			{
+				Mesh.Parameters.ClearInvalidAssetsForDisplacement();
+				// Nothing builds the empty Data, so a key it holds is stale: a build for another platform clears unpublished
+				// Data without resetting it, and BeginCacheDerivedData would take the matching key as built.
+				if (Mesh.CookedDataByPlatform.FindKey(&Mesh.Data) == nullptr)
+				{
+					Mesh.DataKeyHash = FIoHash();
+				}
+				const FIoHash KeyHash = Mesh.CreateDerivedDataKeyHash(RunningPlatform);
+				if (!KeyHash.IsZero() && KeyHash != Mesh.DataKeyHash && Mesh.DataByPlatformKeyHash.Contains(KeyHash))
+				{
+					// A cook for another platform with the running platform's key holds its data, which BeginCacheDerivedData
+					// would also take as built. As diverted running-platform data, it is rebuilt into Data now, or once no
+					// platform publishes it.
+					Mesh.DivertedRunningPlatformKeyHash = KeyHash;
+					Mesh.RebuildDivertedRunningPlatformData();
+				}
+				else
+				{
+					Mesh.BeginCacheDerivedData(RunningPlatform);
+				}
+			}
+		}
+		// PostLoad registers a loaded mesh's dependencies with the editor along with the build it skipped, and whatever built
+		// Data or is building it since need not have.
+		if (Mesh.HasAnyFlags(RF_WasLoaded))
+		{
+			OnDependenciesChanged.Broadcast(&Mesh);
+		}
+	});
+}
+#endif // WITH_EDITOR
 
 bool UNaniteDisplacedMesh::HasValidNaniteData() const
 {

@@ -37,6 +37,10 @@
 #include "NiagaraDataManager.h"
 #include "RenderUtils.h"
 #include "RHIDefinitions.h"
+#if WITH_EDITOR
+#include "RenderingAvailable.h"
+#endif // WITH_EDITOR
+#include "RenderingThread.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraWorldManager)
 
@@ -320,6 +324,9 @@ FDelegateHandle FNiagaraWorldManager::PostReachabilityAnalysisHandle;
 FDelegateHandle FNiagaraWorldManager::PostGCHandle;
 FDelegateHandle FNiagaraWorldManager::PreGCBeginDestroyHandle;
 FDelegateHandle FNiagaraWorldManager::ViewTargetChangedHandle;
+#if WITH_EDITOR
+static UE::RenderCore::FOnRenderingAvailableRegistration GNiagaraViewTargetRenderingAvailable;
+#endif // WITH_EDITOR
 
 std::atomic<bool> FNiagaraWorldManager::bInvalidateCachedSystemScalabilityData(false);
 TMap<class UWorld*, class FNiagaraWorldManager*> FNiagaraWorldManager::WorldManagers;
@@ -576,7 +583,24 @@ void FNiagaraWorldManager::OnStartup()
 	PostGCHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&FNiagaraWorldManager::OnPostGarbageCollect);
 	PreGCBeginDestroyHandle = FCoreUObjectDelegates::PreGarbageCollectConditionalBeginDestroy.AddStatic(&FNiagaraWorldManager::OnPreGarbageCollectBeginDestroy);
 
+#if WITH_EDITOR
+	GNiagaraViewTargetRenderingAvailable.RunWhenAvailable(ERenderingAvailablePhase::Dependents, []()
+	{
+		BindViewTargetChanged();
+		// View targets may have changed while unbound; a no-op when WorldManagers is empty at startup.
+		OnRefreshOwnerAllowsScalability();
+	});
+#else
 	if ( FApp::CanEverRender() )
+	{
+		BindViewTargetChanged();
+	}
+#endif // WITH_EDITOR
+}
+
+void FNiagaraWorldManager::BindViewTargetChanged()
+{
+	if (!ViewTargetChangedHandle.IsValid())
 	{
 		ViewTargetChangedHandle = FGameDelegates::Get().GetViewTargetChangedDelegate().AddLambda(
 			[](APlayerController* PC, AActor* OldTarget, AActor* NewTarget)
@@ -612,6 +636,9 @@ void FNiagaraWorldManager::OnShutdown()
 	{
 		FGameDelegates::Get().GetViewTargetChangedDelegate().Remove(ViewTargetChangedHandle);
 	}
+#if WITH_EDITOR
+	GNiagaraViewTargetRenderingAvailable.Reset();
+#endif // WITH_EDITOR
 
 	//Should have cleared up all world managers by now.
 	if (!ensure(WorldManagers.Num() == 0))

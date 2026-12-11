@@ -212,6 +212,18 @@ bool FMassDecalRenderStateHelper::RefreshShouldCreateRenderState(const FMassDeca
 	return bShouldCreateRenderState;
 }
 
+#if WITH_EDITOR
+void FMassDecalRenderStateHelper::OnRenderingAvailable()
+{
+	// The gate cached FApp::CanEverRender() from before rendering came up.
+	if (const FMassDecalFragment* DecalFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassDecalFragment>(EntityHandle))
+	{
+		RefreshShouldCreateRenderState(*DecalFragment);
+	}
+	Super::OnRenderingAvailable();
+}
+#endif // WITH_EDITOR
+
 TOptional<FMassDecalRenderStateHelper::FAuthoredFragments> FMassDecalRenderStateHelper::TryReadAuthoredFragments() const
 {
 	FMassEntityManager& Manager = GetEntityManager();

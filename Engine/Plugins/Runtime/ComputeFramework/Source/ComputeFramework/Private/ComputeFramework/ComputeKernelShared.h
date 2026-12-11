@@ -375,7 +375,7 @@ public:
 	/**
 	 * Blocks until compilation has completed. Returns immediately if a compilation is not outstanding.
 	 */
-	void FinishCompilation();
+	COMPUTEFRAMEWORK_API void FinishCompilation();
 #endif // WITH_EDITOR
 
 	/**

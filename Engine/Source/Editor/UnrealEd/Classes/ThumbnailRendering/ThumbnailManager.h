@@ -20,6 +20,7 @@
 
 class FViewport;
 class FAssetThumbnailPool;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 /**
  * Types of primitives for drawing thumbnails of resources.
@@ -247,6 +248,10 @@ private:
 
 	/** Handler to dirty cached thumbnails in packages to make sure they are re-rendered later */
 	void DirtyThumbnailForObject(UObject* ObjectBeingModified);
+
+	/** Creates the custom renderers RegisterCustomRenderer skipped while the process could not render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 };
 
 

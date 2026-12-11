@@ -12,6 +12,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "EngineDefines.h"
 #include "EngineGlobals.h"
+#include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "RHIStaticStates.h"
 #include "SceneView.h"
@@ -91,6 +92,19 @@ static FAutoConsoleVariableRef CVarBindTileMeshDrawingDummyRenderTarget(
 	TEXT("Enable binding of a dummy render target for tile mesh drawing to workaround driver bugs.")
 );
 
+static void InitDebugViewExtensions()
+{
+	InitMeshEdgesViewExtension();
+	InitSkinnedMeshDebugViewExtension();
+#if UE_ENABLE_DEBUG_DRAWING
+	FAnimSequenceTransformProviderDebugView::Init();
+#endif
+}
+
+#if WITH_EDITOR
+static UE::RenderCore::FOnRenderingAvailableRegistration GDebugViewExtensionsRenderingAvailable;
+#endif // WITH_EDITOR
+
 void FRendererModule::StartupModule()
 {
 #if MESH_DRAW_COMMAND_STATS
@@ -141,15 +155,15 @@ void FRendererModule::StartupModule()
 
 	if (FApp::CanEverRender())
 	{
-		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
-		{
-			InitMeshEdgesViewExtension();
-			InitSkinnedMeshDebugViewExtension();
-#if UE_ENABLE_DEBUG_DRAWING
-			FAnimSequenceTransformProviderDebugView::Init();
-#endif
-		});
+		FCoreDelegates::GetOnPostEngineInit().AddStatic(&InitDebugViewExtensions);
 	}
+#if WITH_EDITOR
+	else
+	{
+		// A host that brings rendering up late does so after engine init.
+		GDebugViewExtensionsRenderingAvailable.Bind(ERenderingAvailablePhase::Dependents, &InitDebugViewExtensions);
+	}
+#endif // WITH_EDITOR
 }
 
 void FRendererModule::ShutdownModule()
@@ -157,6 +171,9 @@ void FRendererModule::ShutdownModule()
 #if UE_ENABLE_DEBUG_DRAWING
 	FAnimSequenceTransformProviderDebugView::Shutdown();
 #endif
+#if WITH_EDITOR
+	GDebugViewExtensionsRenderingAvailable.Reset();
+#endif // WITH_EDITOR
 
 	UnregisterStopRenderingThreadDelegate(StopRenderingThreadDelegate);
 

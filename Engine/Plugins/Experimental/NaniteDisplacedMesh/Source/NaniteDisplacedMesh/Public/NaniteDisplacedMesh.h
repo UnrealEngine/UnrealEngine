@@ -22,6 +22,7 @@ class FNaniteBuildAsyncCacheTask;
 class UNaniteDisplacedMesh;
 class UStaticMesh;
 class UTexture;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 USTRUCT(BlueprintType)
 struct FNaniteDisplacedMeshDisplacementMap
@@ -306,6 +307,11 @@ private:
 	FNaniteData Data;
 
 	FRenderCommandFence ReleaseResourcesFence;
+
+#if WITH_EDITOR
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif // WITH_EDITOR
 
 #if WITH_EDITOR
 	UE_API FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform);

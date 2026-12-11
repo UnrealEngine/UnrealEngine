@@ -788,6 +788,9 @@ void VerifyGlobalShaders(EShaderPlatform Platform, bool bLoadedFromCacheFile, co
 }
 
 const ITargetPlatform* GGlobalShaderTargetPlatform[SP_NumPlatforms] = { nullptr };
+
+/** Whether GGlobalShaderMap holds the empty map created while the process could not render, to be replaced once it can. */
+static bool GGlobalShaderMapIsPlaceholder[SP_NumPlatforms] = { false };
 void (*GLoadGlobalShaderMapHook)(EShaderPlatform Platform) = nullptr;
 
 /** Saves the global shader map as a file for the target platform. */
@@ -950,16 +953,18 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 		if (!GGlobalShaderMap[Platform])
 		{
 			GGlobalShaderMap[Platform] = new FGlobalShaderMap(Platform);
+			GGlobalShaderMapIsPlaceholder[Platform] = true;
 		}
 		return;
 	}
 
-	if (bRefreshShaderMap || GGlobalShaderTargetPlatform[Platform] != TargetPlatform)
+	if (bRefreshShaderMap || GGlobalShaderMapIsPlaceholder[Platform] || GGlobalShaderTargetPlatform[Platform] != TargetPlatform)
 	{
 		// defer the deletion the current global shader map, delete the previous one if it is still valid
 		delete GGlobalShaderMap_DeferredDeleteCopy[Platform];	// deleting null is Okay
 		GGlobalShaderMap_DeferredDeleteCopy[Platform] = GGlobalShaderMap[Platform];
 		GGlobalShaderMap[Platform] = nullptr;
+		GGlobalShaderMapIsPlaceholder[Platform] = false;
 
 		GGlobalShaderTargetPlatform[Platform] = TargetPlatform;
 

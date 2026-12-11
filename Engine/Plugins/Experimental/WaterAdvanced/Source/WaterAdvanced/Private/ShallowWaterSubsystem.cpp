@@ -28,6 +28,14 @@
 #include "Engine/AssetManager.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
+#include "Engine/Level.h"
+#include "GameFramework/WorldSettings.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
+#include "RenderingAvailable.h"
+#include "Subsystems/SubsystemCollection.h"
+#include "UObject/UObjectHash.h"
 
 //UE_DISABLE_OPTIMIZATION_SHIP
 
@@ -160,7 +168,7 @@ bool UShallowWaterSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	// IsRunningDedicatedServer() is a static check and doesn't work in PIE "As Client' mode where both a server and a client are run
 	if (UWorld* World = Cast<UWorld>(Outer))
 	{
-		if (World->IsNetMode(NM_DedicatedServer))
+		if (World->IsNetMode(NM_DedicatedServer) || World->bIsTearingDown || World->IsBeingCleanedUp())
 		{
 			return false;
 		}
@@ -168,6 +176,74 @@ bool UShallowWaterSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	
 	return Super::ShouldCreateSubsystem(Outer);
 }
+
+#if WITH_EDITOR
+namespace UE::WaterAdvanced::Private
+{
+	// Collections skip a native class until its module has started, and add it when the module starts. As their check does, a
+	// class in a package named after its plugin counts as started once any of the plugin's modules has.
+	static bool HasSubsystemModuleStarted(const UClass& SubsystemClass)
+	{
+		if (!SubsystemClass.HasAnyClassFlags(CLASS_Native))
+		{
+			return true;
+		}
+		FModuleManager& ModuleManager = FModuleManager::Get();
+		const FName ShortName = FPackageName::GetShortFName(SubsystemClass.GetOutermost()->GetFName());
+		if (ModuleManager.IsModuleLoaded(ShortName))
+		{
+			return true;
+		}
+		const FString ShortNameString = ShortName.ToString();
+		if (ModuleManager.ModuleExists(*ShortNameString))
+		{
+			return false;
+		}
+		IPluginManager& PluginManager = IPluginManager::Get();
+		TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(ShortNameString);
+		if (!Plugin)
+		{
+			const FName PluginName = PluginManager.PackageNameFromModuleName(ShortName);
+			if (PluginName != ShortName)
+			{
+				Plugin = PluginManager.FindPlugin(PluginName.ToString());
+			}
+		}
+		if (!Plugin)
+		{
+			return true;
+		}
+		for (const FModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
+		{
+			if (ModuleManager.IsModuleLoaded(Module.Name))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void ActivateSubsystemsWhenModuleStarted(UClass* SubsystemBaseClass)
+	{
+		TArray<UClass*> SubsystemClasses = { SubsystemBaseClass };
+		GetDerivedClasses(SubsystemBaseClass, SubsystemClasses);
+		for (UClass* SubsystemClass : SubsystemClasses)
+		{
+			if (HasSubsystemModuleStarted(*SubsystemClass))
+			{
+				FSubsystemCollectionBase::ActivateExternalSubsystem(SubsystemClass);
+			}
+		}
+	}
+}
+
+// PostScenes: runs after loaded worlds have their renderer scenes and components registered, so a newly activated
+// subsystem on a world that has begun play spawns its simulation component directly into the real render scene.
+static UE::RenderCore::FOnRenderingAvailableRegistration GShallowWaterSubsystemsRenderingAvailable(ERenderingAvailablePhase::PostScenes, []()
+{
+	UE::WaterAdvanced::Private::ActivateSubsystemsWhenModuleStarted(UShallowWaterSubsystem::StaticClass());
+});
+#endif // WITH_EDITOR
 
 void UShallowWaterSubsystem::Tick(float DeltaTime)
 {	

@@ -11,6 +11,9 @@
 #include "ShallowWaterCommon.h"
 #include "NiagaraComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
+#if WITH_EDITOR
+#include "RenderingAvailable.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FFTOceanPatchSubsystem)
 
@@ -28,7 +31,7 @@ bool UFFTOceanPatchSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	// IsRunningDedicatedServer() is a static check and doesn't work in PIE "As Client' mode where both a server and a client are run
 	if (UWorld* World = Cast<UWorld>(Outer))
 	{
-		if (World->IsNetMode(NM_DedicatedServer))
+		if (World->IsNetMode(NM_DedicatedServer) || World->bIsTearingDown || World->IsBeingCleanedUp())
 		{
 			return false;
 		}
@@ -36,6 +39,14 @@ bool UFFTOceanPatchSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	
 	return Super::ShouldCreateSubsystem(Outer);	
 }
+
+#if WITH_EDITOR
+// Worlds created while the process could not render have none; adding one skips worlds that already have it.
+static UE::RenderCore::FOnRenderingAvailableRegistration GFFTOceanPatchSubsystemsRenderingAvailable(ERenderingAvailablePhase::Dependents, []()
+{
+	UE::WaterAdvanced::Private::ActivateSubsystemsWhenModuleStarted(UFFTOceanPatchSubsystem::StaticClass());
+});
+#endif // WITH_EDITOR
 
 void UFFTOceanPatchSubsystem::PostInitialize()
 {

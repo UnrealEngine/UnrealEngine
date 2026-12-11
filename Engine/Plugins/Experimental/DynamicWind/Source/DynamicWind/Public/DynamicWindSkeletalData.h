@@ -14,6 +14,10 @@
 
 class USkeletalMesh;
 
+#if WITH_EDITOR
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
+#endif
+
 namespace UE::DynamicWind
 {
 	inline constexpr float DefaultWoodDensityKgPerM3 = 700.0f;
@@ -829,6 +833,10 @@ private:
 	bool bMeshBoneDataAssemblyIncomplete = false;
 
 	void DropTargetEntry(const FIoHash& KeyHash);
+
+	/** PostLoad bakes the mesh bone data only when the process can render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 
 	friend class FDynamicWindMeshBoneDataAsyncCacheTask;
 	friend class FDynamicWindMeshBoneDataCompilingManager;

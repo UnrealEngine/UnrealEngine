@@ -23,6 +23,7 @@
 #include "VerseStm.h"
 #include "Modules/ModuleManager.h"
 #if WITH_EDITOR
+#include "RenderingAvailable.h"
 #include "AssetRegistry/AssetData.h"
 #include "VerseAssetEditorUtils.h"
 #include "ComponentVisualizer.h"
@@ -355,6 +356,11 @@ void grid_sample_grass_component::OnUninitializingInternal()
 void grid_sample_grass_component::OnAddedToSceneInternal()
 {
 	Super::OnAddedToSceneInternal();
+	StartGrass();
+}
+
+void grid_sample_grass_component::StartGrass()
+{
 	UWorld* World = GetWorld();
 	if (!FApp::CanEverRender() || !World || World->GetNetMode() == NM_DedicatedServer)
 	{
@@ -374,6 +380,35 @@ void grid_sample_grass_component::OnAddedToSceneInternal()
 	PropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &ThisClass::OnObjectPropertyChanged);
 #endif
 }
+
+#if WITH_EDITOR
+UE::RenderCore::FOnRenderingAvailableRegistration grid_sample_grass_component::RenderingAvailableRegistration(ERenderingAvailablePhase::Dependents, &grid_sample_grass_component::HandleRenderingAvailable);
+
+void grid_sample_grass_component::HandleRenderingAvailable()
+{
+	// StaticClass falls back to UObject while the Verse class is unbound, which the iterator would downcast.
+	if (StaticClass() == UObject::StaticClass())
+	{
+		return;
+	}
+
+	UE::RenderCore::RedoForAllObjects<grid_sample_grass_component>([](grid_sample_grass_component& Component)
+	{
+		// The transform connector is registered once the start got past the render check.
+		if (!Component.IsInScene() || Component.TransformConnector.IsConnected())
+		{
+			return;
+		}
+		// The start follows the transform component found when the component initialized, which can have been removed from the
+		// entity since, even if it is still alive.
+		const entity* OwningEntity = Component.GetEntity();
+		if (OwningEntity && Component.TransformComponent.IsValid() && Component.TransformComponent.Get() == OwningEntity->GetTransformComponent())
+		{
+			Component.StartGrass();
+		}
+	});
+}
+#endif // WITH_EDITOR
 
 void grid_sample_grass_component::OnRemovingFromSceneInternal()
 {

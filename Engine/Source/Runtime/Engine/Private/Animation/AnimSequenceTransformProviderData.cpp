@@ -27,9 +27,11 @@
 #include "Misc/DataValidation.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopeRWLock.h"
+#include "RenderingAvailable.h"
 
 #if WITH_EDITOR
 #include "Animation/AnimBank.h"
+#include "Animation/AnimSequenceTransformProviderCompiler.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/PackageName.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -1311,6 +1313,85 @@ void UAnimSequenceTransformProviderData::PostLoad()
 }
 
 #if WITH_EDITOR
+
+UE::RenderCore::FOnRenderingAvailableRegistration UAnimSequenceTransformProviderData::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &UAnimSequenceTransformProviderData::HandleRenderingAvailable);
+
+// Completed builds notify the components using the provider, but not those using an instance of it.
+void UAnimSequenceTransformProviderData::HandleRenderingAvailable()
+{
+	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	if (!RunningPlatform)
+	{
+		return;
+	}
+	TSet<UAnimSequenceTransformProviderData*> BuildingProviders;
+	UE::RenderCore::RedoForAllObjects<UAnimSequenceTransformProviderData>([RunningPlatform, &BuildingProviders](UAnimSequenceTransformProviderData& Provider)
+	{
+		// Only a running platform build fills CachedData. Cook builds for other platforms fill their own entries.
+		if (Provider.CacheTasksByKeyHash.Contains(Provider.DataKeyHash))
+		{
+			BuildingProviders.Add(&Provider);
+			return;
+		}
+		if (!Provider.CachedData.SequenceBounds.IsEmpty())
+		{
+			return;
+		}
+		// BeginCacheDerivedData skips a key matching DataKeyHash, but a build for another platform can clear CachedData without
+		// resetting the key. CachedData a cook publishes must not change, so it is left alone.
+		if (Provider.CookedDataByPlatform.FindKey(&Provider.CachedData) == nullptr)
+		{
+			Provider.DataKeyHash = FIoHash();
+		}
+		const FIoHash KeyHash = Provider.BeginCacheDerivedData(RunningPlatform);
+		// A cook for another platform with the same key built into its own entry first, and BeginCacheDerivedData reuses that
+		// entry instead of filling CachedData. Rebuild into CachedData now, or once no cook publishes the entry.
+		if (KeyHash != Provider.DataKeyHash && Provider.DataByPlatformKeyHash.Contains(KeyHash))
+		{
+			Provider.DivertedRunningPlatformKeyHash = KeyHash;
+			Provider.RebuildDivertedRunningPlatformData();
+		}
+		// BeginCacheDerivedData can reuse a cook task for another platform with the same key, which fills that platform's entry
+		// rather than CachedData. Only a build into CachedData gives instances bounds to reseed from.
+		if (!Provider.DataKeyHash.IsZero() && Provider.CacheTasksByKeyHash.Contains(Provider.DataKeyHash))
+		{
+			BuildingProviders.Add(&Provider);
+		}
+	});
+
+	if (BuildingProviders.IsEmpty())
+	{
+		return;
+	}
+
+	// Instances created while the process could not render seeded their bounds from the mesh, as their parent had no cached
+	// bounds. Completing the parent's build only refreshes components using the parent, so reseed the instances from it here.
+	// Only parents with instances are waited on; the other builds finish asynchronously, as they do after PostLoad.
+	TArray<UAnimSequenceTransformProviderDataInstance*> Instances;
+	TSet<UAnimSequenceTransformProviderData*> Parents;
+	UE::RenderCore::RedoForAllObjects<UAnimSequenceTransformProviderDataInstance>([&BuildingProviders, &Instances, &Parents](UAnimSequenceTransformProviderDataInstance& Instance)
+	{
+		UAnimSequenceTransformProviderData* Parent = Instance.ParentProvider.Get();
+		if (BuildingProviders.Contains(Parent))
+		{
+			Instances.Add(&Instance);
+			Parents.Add(Parent);
+		}
+	});
+
+	if (Instances.IsEmpty())
+	{
+		return;
+	}
+
+	FAnimSequenceTransformProviderCompilingManager::Get().FinishCompilation(Parents.Array());
+	for (UAnimSequenceTransformProviderDataInstance* Instance : Instances)
+	{
+		Instance->RebuildSnapshotBounds();
+		Instance->MarkOwnerBoundsDirty();
+		Instance->RecreateOwnerRenderState();
+	}
+}
 
 void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

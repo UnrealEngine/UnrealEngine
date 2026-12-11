@@ -34,6 +34,7 @@ class UInstancedSkinnedMeshComponent;
 class FInstancedSkinningSceneExtensionProxy;
 class FAnimBankBuildAsyncCacheTask;
 class IAnimBankTransformProvider;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 struct FSkinnedAssetMapping
 {
@@ -284,6 +285,12 @@ private:
 #endif
 
 private:
+	/** Redoes the resource setup PostLoad and builds skip while the process cannot render. */
+#if WITH_EDITOR
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif // WITH_EDITOR
+
 	bool bIsInitialized = false;
 
 	FAnimBankData Data;

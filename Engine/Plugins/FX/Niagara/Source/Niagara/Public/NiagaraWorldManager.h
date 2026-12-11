@@ -425,6 +425,8 @@ private:
 
 	void HandleCSVStats(float DeltaSeconds);
 
+	static void BindViewTargetChanged();
+
 	static FDelegateHandle OnWorldInitHandle;
 	static FDelegateHandle OnWorldCleanupHandle;
 	static FDelegateHandle OnPostWorldCleanupHandle;

@@ -15,6 +15,7 @@
 #include "VerseStm.h"
 #if WITH_EDITOR
 #include "GridSampleGrassPreset.h"
+#include "RenderingAvailable.h"
 #include "VerseVM/VVMNames.h"
 #endif
 
@@ -36,6 +37,26 @@ void grid_sample_grass_exclusion_component::OnAddedToSceneInternal()
 		RefreshExclusion();
 	}
 }
+
+#if WITH_EDITOR
+// Components added to the scene while the process could not render skipped their exclusion.
+static UE::RenderCore::FOnRenderingAvailableRegistration GGridSampleGrassExclusionsRenderingAvailable(ERenderingAvailablePhase::Dependents, []()
+{
+	// StaticClass falls back to UObject while the Verse class is unbound, which the iterator would downcast.
+	if (grid_sample_grass_exclusion_component::StaticClass() == UObject::StaticClass())
+	{
+		return;
+	}
+
+	UE::RenderCore::RedoForAllObjects<grid_sample_grass_exclusion_component>([](grid_sample_grass_exclusion_component& Component)
+	{
+		if (Component.IsInScene())
+		{
+			Component.RefreshExclusion();
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 void grid_sample_grass_exclusion_component::OnRemovingFromSceneInternal()
 {

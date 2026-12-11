@@ -10,6 +10,7 @@
 class FComputeKernelResource;
 class FComputeKernelShader;
 struct FComputeKernelCompileResults;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 /**
  * An asset-backed stateless emitter template that compiles a custom compute shader from the module list via FComputeKernelResource / DDC.
@@ -54,6 +55,9 @@ private:
 	FString GenerateHLSLSource() const;
 	void SetupAndCacheResource(FComputeKernelResource& Resource, EShaderPlatform Platform, const ITargetPlatform* TargetPlatform);
 	void RebuildLiveKernelResource();
+
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Shader")

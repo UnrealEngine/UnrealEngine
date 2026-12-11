@@ -18,6 +18,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
 #include "UObject/UObjectIterator.h"
+#include "RenderingAvailable.h"
 #include "RenderUtils.h"
 #include "UnrealEngine.h"
 #include "Containers/Ticker.h"
@@ -1955,6 +1956,13 @@ UHierarchicalInstancedStaticMeshComponent::UHierarchicalInstancedStaticMeshCompo
 	bUseAsOccluder = false;
 }
 
+#if WITH_EDITOR
+// Edits made while the process could not render skip the tree build, and registering a component does not build it.
+static TSet<TWeakObjectPtr<UHierarchicalInstancedStaticMeshComponent>> GHISMTreesSkippedWhileHeadless;
+// Pruning only once the set has doubled keeps bulk edits linear and still bounds the dead entries.
+static int32 GHISMTreesSkippedWhileHeadlessPruneNum = 64;
+#endif
+
 UHierarchicalInstancedStaticMeshComponent::~UHierarchicalInstancedStaticMeshComponent()
 {
 	if (ProxySize)
@@ -1965,6 +1973,19 @@ UHierarchicalInstancedStaticMeshComponent::~UHierarchicalInstancedStaticMeshComp
 }
 
 #if WITH_EDITOR
+
+// The build reads the static mesh's render data.
+static UE::RenderCore::FOnRenderingAvailableRegistration GHISMTreesRenderingAvailable(ERenderingAvailablePhase::Dependents, []()
+{
+	UE::RenderCore::RedoForAllObjects<UHierarchicalInstancedStaticMeshComponent>([](UHierarchicalInstancedStaticMeshComponent& Component)
+	{
+		if (GHISMTreesSkippedWhileHeadless.Remove(TWeakObjectPtr<UHierarchicalInstancedStaticMeshComponent>(&Component)) > 0)
+		{
+			Component.BuildTreeIfOutdated(/*Async*/false, /*ForceUpdate*/true);
+		}
+	});
+	GHISMTreesSkippedWhileHeadless.Empty();
+});
 
 void UHierarchicalInstancedStaticMeshComponent::PostStaticMeshCompilation()
 {
@@ -2000,6 +2021,22 @@ void UHierarchicalInstancedStaticMeshComponent::PostEditChangeChainProperty(FPro
 		{
 			// Since we don't know what changed we can't really send a command to the InstanceUpdateCmdBuffer to reflect the changes so we do the Build Non-Async
 			BuildTreeIfOutdated(/*Async*/false, /*ForceUpdate*/true);
+		}
+		else
+		{
+			GHISMTreesSkippedWhileHeadless.Add(this);
+			// Pruned here, not in the destructor: GC frees the object index before ~UObject, so no weak pointer can be made there.
+			if (GHISMTreesSkippedWhileHeadless.Num() >= GHISMTreesSkippedWhileHeadlessPruneNum)
+			{
+				for (TSet<TWeakObjectPtr<UHierarchicalInstancedStaticMeshComponent>>::TIterator It = GHISMTreesSkippedWhileHeadless.CreateIterator(); It; ++It)
+				{
+					if (!It->IsValid())
+					{
+						It.RemoveCurrent();
+					}
+				}
+				GHISMTreesSkippedWhileHeadlessPruneNum = FMath::Max(64, 2 * GHISMTreesSkippedWhileHeadless.Num());
+			}
 		}
 	}
 }

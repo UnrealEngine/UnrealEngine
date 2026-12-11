@@ -19,12 +19,14 @@
 #include "Misc/App.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "ReferenceSkeleton.h"
+#include "RenderingAvailable.h"
 #include "RenderUtils.h"
 #include "SceneInterface.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningSceneExtensionProxy.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/AnimObjectVersion.h"
@@ -841,6 +843,76 @@ void UAnimBank::ReleaseResources()
 
 	bIsInitialized = false;
 }
+
+#if WITH_EDITOR
+UE::RenderCore::FOnRenderingAvailableRegistration UAnimBank::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &UAnimBank::HandleRenderingAvailable);
+
+void UAnimBank::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<UAnimBank>([](UAnimBank& Bank)
+	{
+		if (Bank.bIsInitialized)
+		{
+			return;
+		}
+		// A running platform build in flight fills Data, then initializes and notifies on completion. Cook builds for other
+		// platforms fill their own entries and do neither.
+		if (Bank.CacheTasksByKeyHash.Contains(Bank.DataKeyHash))
+		{
+			return;
+		}
+		// Data is stale while a newer running platform build is diverted because a cook publishes Data. Announcing it would leave
+		// components on the old animation, so rebuild into Data now, or once the cook releases it; that build's completion
+		// initializes and notifies.
+		if (!Bank.DivertedRunningPlatformKeyHash.IsZero())
+		{
+			Bank.RebuildDivertedRunningPlatformData();
+			return;
+		}
+		// A cooked package loads Data without its key or the editor-only Sequences it was built from, and PostLoad takes such
+		// Data as built. Rebuilding it from the stripped inputs would discard it.
+		const bool bCookedData = Bank.DataKeyHash.IsZero() && Bank.Data.Entries.Num() > 0 && Bank.GetPackage()->HasAnyPackageFlags(PKG_FilterEditorOnly);
+		// A canceled build resets DataKeyHash, and a canceled or failed build can leave entries it never filled. Mirrors each way
+		// BuildData fails: no entries, entries left unbuilt, or an entry that failed on NaN bounds after it was filled.
+		bool bDataComplete = bCookedData || (!Bank.DataKeyHash.IsZero() && Bank.Data.Entries.Num() > 0 && Bank.Data.Entries.Num() == Bank.Sequences.Num());
+		for (int32 SequenceIndex = 0; bDataComplete && !bCookedData && SequenceIndex < Bank.Sequences.Num(); ++SequenceIndex)
+		{
+			const FAnimBankEntry& Entry = Bank.Data.Entries[SequenceIndex];
+			bDataComplete = !Bank.Sequences[SequenceIndex].Sequence
+				|| (Entry.FrameCount > 0 && Entry.PositionKeys.Num() > 0 && Entry.RotationKeys.Num() > 0 && !Entry.SampledBounds.ContainsNaN());
+		}
+		if (bDataComplete)
+		{
+			Bank.InitResources();
+			// Data built while headless was never announced to the components using it.
+			Bank.NotifyOnGPUDataChanged();
+			return;
+		}
+		// Without a skinned asset the build can only fail.
+		if (!IsValid(Bank.Asset))
+		{
+			return;
+		}
+		if (ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
+		{
+			// BeginCacheDerivedData skips a key matching DataKeyHash, but Data may be incomplete, or empty because a build for another
+			// platform cleared it without resetting the key. Data a cook publishes must not change, so it is left alone.
+			if (Bank.CookedDataByPlatform.FindKey(&Bank.Data) == nullptr)
+			{
+				Bank.DataKeyHash = FIoHash();
+			}
+			const FIoHash KeyHash = Bank.BeginCacheDerivedData(RunningPlatform);
+			// A cook for another platform with the same key built into its own entry first, and BeginCacheDerivedData reuses that
+			// entry instead of filling Data. Rebuild into Data now, or once no cook publishes the entry.
+			if (KeyHash != Bank.DataKeyHash && Bank.DataByPlatformKeyHash.Contains(KeyHash))
+			{
+				Bank.DivertedRunningPlatformKeyHash = KeyHash;
+				Bank.RebuildDivertedRunningPlatformData();
+			}
+		}
+	});
+}
+#endif // WITH_EDITOR
 
 #if WITH_EDITOR
 

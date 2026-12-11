@@ -255,9 +255,9 @@ namespace UE::Fuel
 		// Content loaded while the process could not render skipped its render setup. Each type redoes its own on the broadcast.
 		void CreateResourcesForLoadedContent()
 		{
-			FCoreRenderDelegates::GetOnRenderingAvailable().Broadcast(ERenderingAvailablePhase::Resources);
-			FCoreRenderDelegates::GetOnRenderingAvailable().Broadcast(ERenderingAvailablePhase::DerivedResources);
-			FCoreRenderDelegates::GetOnRenderingAvailable().Broadcast(ERenderingAvailablePhase::Dependents);
+			FCoreRenderDelegates::BroadcastRenderingAvailable(ERenderingAvailablePhase::Resources);
+			FCoreRenderDelegates::BroadcastRenderingAvailable(ERenderingAvailablePhase::DerivedResources);
+			FCoreRenderDelegates::BroadcastRenderingAvailable(ERenderingAvailablePhase::Dependents);
 
 			// So the first frame draws re-cached materials rather than their fallbacks.
 			GShaderCompilingManager->FinishAllCompilation();
@@ -428,8 +428,11 @@ namespace UE::Fuel
 			},
 			/*bUseExpandedValues=*/false);
 		SetDefaultMaterialConfig(/*bMock*/ true);
-		NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(),
+		UMaterial* MockMaterial = NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(),
 			FName(TEXT("MockDefaultMaterial")), RF_Transient | RF_MarkAsRootSet);
+		// The mock stays loaded once rendering is up and compiles with every material. PostInitProperties gives it a new
+		// StateId each process, which would miss the DDC every run; a fixed one keeps its shader map key stable.
+		MockMaterial->StateId = FGuid(0x6D6F636B, 0x44656661, 0x756C744D, 0x6174FA11);
 	}
 
 	bool IsRenderingAvailable()
@@ -575,6 +578,7 @@ namespace UE::Fuel
 
 		// Both gate FApp::CanEverRender, which RHIInit reads. The engine only sets the commandlet one from
 		// FEngineLoop::PreInit, which Console skips, and Console runs commands as commandlets.
+		FCoreRenderDelegates::BeginRenderingBringUp();
 		FApp::SetNullRHIRequested(false);
 		PRIVATE_GAllowCommandletRendering = true;
 
@@ -619,6 +623,7 @@ namespace UE::Fuel
 			}
 			FApp::SetNullRHIRequested(true);
 			PRIVATE_GAllowCommandletRendering = false;
+			FCoreRenderDelegates::EndRenderingBringUp();
 			for (UWorld* World : LoadedWorlds)
 			{
 				World->UpdateWorldComponents(/*bRerunConstructionScripts*/ false, /*bCurrentLevelOnly*/ false);
@@ -650,6 +655,8 @@ namespace UE::Fuel
 			CreateRenderScene(*World);
 			World->UpdateWorldComponents(/*bRerunConstructionScripts*/ false, /*bCurrentLevelOnly*/ false);
 		}
+		FCoreRenderDelegates::BroadcastRenderingAvailable(ERenderingAvailablePhase::PostScenes);
+		FCoreRenderDelegates::EndRenderingBringUp();
 		LogStep(TEXT("render resources for loaded content"), StepStart);
 
 		bRenderingAvailable = true;

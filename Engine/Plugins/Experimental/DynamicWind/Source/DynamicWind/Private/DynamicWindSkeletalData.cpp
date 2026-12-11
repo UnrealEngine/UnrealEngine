@@ -14,6 +14,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/App.h"
+#include "RenderingAvailable.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDynamicWindSkeletalData, Log, All);
 #endif
@@ -484,6 +485,39 @@ void UDynamicWindSkeletalData::RegenerateMeshBoneDataIfNeeded()
 	}
 
 	BeginCacheDerivedData(RunningPlatform, /*bForCook*/ false);
+}
+
+UE::RenderCore::FOnRenderingAvailableRegistration UDynamicWindSkeletalData::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &UDynamicWindSkeletalData::HandleRenderingAvailable);
+
+void UDynamicWindSkeletalData::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<UDynamicWindSkeletalData>([](UDynamicWindSkeletalData& Data)
+	{
+		if (!Data.bIsEnabled || !Data.HasAnyFlags(RF_WasLoaded))
+		{
+			return;
+		}
+		// Only drain a running-platform preview task (which writes MeshBoneData) rather than FinishCompilation, which would
+		// remove in-flight cook tasks without running TryFinishOrRetry's aborted/base-mesh-only retry handling.
+		if (!Data.MeshBoneDataKeyHash.IsZero())
+		{
+			const TPimplPtr<FDynamicWindMeshBoneDataAsyncCacheTask>* ExistingTask = Data.CacheTasksByKeyHash.Find(Data.MeshBoneDataKeyHash);
+			if (ExistingTask && !(*ExistingTask)->IsForCook())
+			{
+				Data.EndCacheDerivedData(Data.MeshBoneDataKeyHash);
+			}
+		}
+
+		// The bake resets the serialized data before it runs, and without source geometry a DDC miss bakes nothing, so it
+		// would erase data the asset loaded with. Skipping keeps what a headless load leaves in place.
+		const USkeletalMesh* OuterMesh = Cast<USkeletalMesh>(Data.GetOuter());
+		if (Data.MeshBoneData.Num() > 0 && (!OuterMesh || !OuterMesh->IsValidLODIndex(0) || !OuterMesh->HasMeshDescription(0)))
+		{
+			return;
+		}
+		Data.RegenerateMeshBoneDataIfNeeded();
+		FDynamicWindMeshBoneDataCompilingManager::Get().AddSkeletalData(&Data);
+	});
 }
 
 void UDynamicWindSkeletalData::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)

@@ -32,6 +32,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "RenderUtils.h"
+#include "RenderingAvailable.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderPlatformQualitySettings.h"
 #include "Stats/StatsMisc.h"
@@ -1402,6 +1403,49 @@ bool UMaterialInstance::InitializeRenderProxy(ERenderProxyInitMode InitMode)
 	return true;
 }
 
+#if WITH_EDITOR
+// Parameter updates made while the process could not render returned before creating a proxy, so those dynamic instances would
+// render their parent's values. Mirrors the creation sites: constants always, dynamic instances eagerly or once their overrides
+// stop being redundant. Proxies that already exist, such as those PostLoad creates, were initialized without their parameters.
+static UE::RenderCore::FOnRenderingAvailableRegistration GMaterialInstanceProxiesRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	const bool bEagerMIDs = UE::MaterialInstance::GetMIDRenderProxyCreationMode() == UE::MaterialInstance::EMIDRenderProxyCreationMode::Eager;
+	auto InitializeProxy = [bEagerMIDs](UMaterialInstance& Instance)
+	{
+		if (Instance.HasAnyFlags(RF_BeginDestroyed) || (Instance.Parent && !IsValid(Instance.Parent)))
+		{
+			return;
+		}
+		if (Instance.GetInstanceRenderProxy())
+		{
+			// Runs the InitResources the proxy's creator ran without parameters.
+			Instance.FinishDeferredRenderProxyInitialization();
+			return;
+		}
+		if (Instance.IsA<UMaterialInstanceDynamic>() && !bEagerMIDs && (!Instance.Parent || Instance.IsRenderRedundant()))
+		{
+			return;
+		}
+		Instance.InitializeRenderProxy(UMaterialInstance::ERenderProxyInitMode::Immediate);
+	};
+	// Every instance walks its parent chain, so shared parents would otherwise be initialized once per descendant.
+	TSet<UMaterialInstance*> Initialized;
+	UE::RenderCore::RedoForAllObjects<UMaterialInstance>([&InitializeProxy, &Initialized](UMaterialInstance& Instance)
+	{
+		// Initializing copies the parent's toon profiles, which a parent instance only has once it has a proxy, so parents go first.
+		TArray<UMaterialInstance*, TInlineAllocator<8>> ParentChain;
+		for (UMaterialInstance* Current = &Instance; IsValid(Current) && !Current->IsTemplate() && !Initialized.Contains(Current) && !ParentChain.Contains(Current); Current = Cast<UMaterialInstance>(Current->Parent))
+		{
+			ParentChain.Add(Current);
+		}
+		for (int32 Index = ParentChain.Num() - 1; Index >= 0; --Index)
+		{
+			Initialized.Add(ParentChain[Index]);
+			InitializeProxy(*ParentChain[Index]);
+		}
+	});
+});
+#endif // WITH_EDITOR
 
 /**
  * Initializes MI parameters from the game thread.

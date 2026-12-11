@@ -40,6 +40,7 @@
 #include "Misc/App.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderingAvailable.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/UObjectGlobals.h"
 #if WITH_EDITOR
@@ -671,6 +672,23 @@ void UChaosDeformableAssetBase::InitResources()
 		SkeletalMeshRenderData->InitResources(GetHasVertexColors(), this);
 	}
 }
+
+#if WITH_EDITOR
+// Assets init their render resources at the end of PostLoad or of a build, only when the process can render.
+UE::RenderCore::FOnRenderingAvailableRegistration UChaosDeformableAssetBase::RenderingAvailableRegistration(ERenderingAvailablePhase::Resources, &UChaosDeformableAssetBase::HandleRenderingAvailable);
+
+void UChaosDeformableAssetBase::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<UChaosDeformableAssetBase>([](UChaosDeformableAssetBase& Asset)
+	{
+		if (Asset.GetResourceForRendering() && !Asset.GetResourceForRendering()->IsInitialized())
+		{
+			Asset.InitResources();
+			return;
+		}
+	});
+}
+#endif // WITH_EDITOR
 
 void UChaosDeformableAssetBase::ReleaseResources()
 {

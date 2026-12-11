@@ -17,6 +17,8 @@
 #include "GridSampleGrass.grid_sample_grass_outline.gen.h"
 #include "GridSampleGrassEntityComponent.generated.h"
 
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
+
 USTRUCT(MinimalAPI)
 struct FGridSampleGrassEntityOutline
 {
@@ -181,6 +183,13 @@ private:
 	FBox GatherOwnerBounds() const;
 	void UpdateMeshTracking();
 	void UpdateOwnerBounds();
+	/** Joins the world's grass field and follows the entity's meshes and transform. */
+	void StartGrass();
+#if WITH_EDITOR
+	/** Starts the grass of components added to the scene while the process could not render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif // WITH_EDITOR
 	GridSampleGrassSceneGraph::FMeshObserver MeshObserver;
 	void SetEnabled(bool Value);
 	TPtr<bool> _Enabled;

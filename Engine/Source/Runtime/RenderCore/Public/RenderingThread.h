@@ -122,6 +122,8 @@ enum class ERenderingAvailablePhase : uint8
 	DerivedResources,
 	/** Work that reads other objects' render resources, such as material uniform expressions binding textures. */
 	Dependents,
+	/** Work that requires loaded worlds' renderer scenes and component proxies to exist, broadcast after scenes are created and components re-registered. */
+	PostScenes,
 };
 #endif // WITH_EDITOR
 
@@ -141,6 +143,20 @@ public:
 	 * process that could not render (FApp::CanEverRender() was false).
 	 */
 	static RENDERCORE_API FOnRenderingAvailable& GetOnRenderingAvailable();
+
+	/**
+	 * Called by a host bringing rendering up late, before FApp::CanEverRender() turns true. Until EndRenderingBringUp,
+	 * IsRenderingAvailable reports only the phases BroadcastRenderingAvailable has broadcast.
+	 */
+	static RENDERCORE_API void BeginRenderingBringUp();
+	/** Broadcasts Phase of GetOnRenderingAvailable and records it for IsRenderingAvailable. */
+	static RENDERCORE_API void BroadcastRenderingAvailable(ERenderingAvailablePhase Phase);
+	/** Ends a bring-up, whether it broadcast every phase or failed part way. */
+	static RENDERCORE_API void EndRenderingBringUp();
+	/** True when work for Phase can run now: rendering was available from startup, or a late bring-up has broadcast Phase. */
+	static RENDERCORE_API bool IsRenderingAvailable(ERenderingAvailablePhase Phase);
+	/** True between BeginRenderingBringUp and EndRenderingBringUp. */
+	static RENDERCORE_API bool IsRenderingBringUpInProgress();
 #endif // WITH_EDITOR
 };
 

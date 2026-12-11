@@ -35,6 +35,7 @@
 #include "Cooker/CookEvents.h"
 #include "Misc/PackageAccessTracking.h"
 #include "NiagaraParameterCollection.h"
+#include "RenderingAvailable.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectThreadContext.h"
 #endif
@@ -661,6 +662,27 @@ void UNiagaraStatelessEmitter::CacheParameterCollectionReferences()
 	{
 		Modify();
 	}
+}
+
+// FNiagaraStatelessEmitterData::HasComputeShader is false while the process cannot render, so data built then dropped the GPU
+// path. The data reads the template's shader, so it is rebuilt after asset templates have rebuilt their kernels in Resources.
+static UE::RenderCore::FOnRenderingAvailableRegistration GNiagaraStatelessEmittersRenderingAvailable(ERenderingAvailablePhase::DerivedResources, &UNiagaraStatelessEmitter::HandleRenderingAvailable);
+
+void UNiagaraStatelessEmitter::HandleRenderingAvailable()
+{
+	FNiagaraSystemUpdateContext UpdateContext;
+	UE::RenderCore::RedoForAllObjects<UNiagaraStatelessEmitter>([&UpdateContext](UNiagaraStatelessEmitter& Emitter)
+	{
+		if (!Emitter.StatelessEmitterData.IsValid())
+		{
+			return;
+		}
+		if (UNiagaraSystem* System = Emitter.GetTypedOuter<UNiagaraSystem>())
+		{
+			UpdateContext.Add(System, true);
+		}
+		Emitter.CacheFromCompiledData();
+	});
 }
 #endif //WITH_EDITOR
 

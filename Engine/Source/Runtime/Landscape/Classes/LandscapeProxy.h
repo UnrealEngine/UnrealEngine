@@ -53,6 +53,7 @@ class FLandscapeProxyComponentDataChangedParams;
 struct FMeshDescription;
 
 enum class ENavDataGatheringMode : uint8;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 namespace UE::Landscape
 {
 	enum class EOutdatedDataFlags : uint8;
@@ -1709,6 +1710,16 @@ protected:
 protected:
 	// Used to know if the deprecation of shared properties modified before the enforcement system introduction has been performed on load.
 	bool bUpgradeSharedPropertiesPerformed = false;
+
+	/**
+	 * Validates the combination material instance of each component and records it in MaterialInstanceConstantMap. Asks for a re-save
+	 * and returns true when any had to be regenerated.
+	 */
+	bool ValidateCombinationMaterials();
+
+	/** Validates the combination materials that loading skipped while the process could not render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 #endif // WITH_EDITOR
 private:
 	

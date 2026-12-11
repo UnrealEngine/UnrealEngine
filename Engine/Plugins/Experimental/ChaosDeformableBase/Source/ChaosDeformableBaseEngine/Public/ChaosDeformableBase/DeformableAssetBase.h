@@ -21,6 +21,7 @@ class UMaterialInterface;
 class UPhysicsAsset;
 struct FChaosDeformableSimulationModelBase;
 struct FManagedArrayCollection;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 
 /**
  * Async build property lock identifiers for UChaosDeformableAssetBase.
@@ -586,6 +587,11 @@ private:
 	/** Unregister the OnPackageReloaded delegate. */
 	void UnregisterOnPackageReloadedDelegate();
 #endif
+
+#if WITH_EDITOR
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
+#endif // WITH_EDITOR
 
 	/** Rendering data. */
 	TUniquePtr<FSkeletalMeshRenderData> SkeletalMeshRenderData;

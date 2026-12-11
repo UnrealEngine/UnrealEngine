@@ -133,6 +133,7 @@ Landscape.cpp: Terrain rendering
 #include "AssetCompilingManager.h"
 #include "ScopedTransaction.h"
 #include "LandscapeSettings.h"
+#include "RenderingAvailable.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Landscape)
@@ -4830,6 +4831,90 @@ void ALandscapeProxy::PostLoadFixupLandscapeGuidsIfInstanced()
 	ChangeLandscapeGuidIfObjectIsInstanced(this->LandscapeGuid, this);
 }
 
+#if WITH_EDITOR
+bool ALandscapeProxy::ValidateCombinationMaterials()
+{
+	bool bFixedUpInvalidMaterialInstances = false;
+	for (ULandscapeComponent* Comp : LandscapeComponents)
+	{
+		// An edit made while the process could not render can regenerate a component without combination materials, which
+		// GetMaterialInstance would assert on. A loaded component always has one, so PostLoad is unaffected.
+		if (Comp == nullptr || Comp->GetMaterialInstanceCount(false) == 0)
+		{
+			continue;
+		}
+
+		// Validate the layer combination and store it in the MaterialInstanceConstantMap
+		UMaterialInstance* MaterialInstance = Comp->GetMaterialInstance(0, false);
+
+		if (MaterialInstance == nullptr)
+		{
+			continue;
+		}
+
+		UMaterialInstanceConstant* CombinationMaterialInstance = Cast<UMaterialInstanceConstant>(MaterialInstance->Parent);
+		// Only validate if uncooked and in the editor/commandlet mode (we cannot re-build material instance constants if this is not the case : see UMaterialInstance::CacheResourceShadersForRendering, which is only called if FApp::CanEverRender() returns true) 
+		if (!Comp->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly) && (GIsEditor && FApp::CanEverRender()))
+		{
+			UMaterial* BaseLandscapeMaterial = Comp->GetLandscapeMaterial()->GetMaterial();
+			// MaterialInstance is different from the used LandscapeMaterial, we need to update the material as we cannot properly validate used combinations.
+			if (MaterialInstance->GetMaterial() != BaseLandscapeMaterial)
+			{
+				Comp->UpdateMaterialInstances();
+				bFixedUpInvalidMaterialInstances = true;
+				continue;
+			}
+
+			if (Comp->ValidateCombinationMaterial(CombinationMaterialInstance))
+			{
+				MaterialInstanceConstantMap.Add(*ULandscapeComponent::GetLayerAllocationKey(Comp->GetWeightmapLayerAllocations(), CombinationMaterialInstance->Parent), CombinationMaterialInstance);
+			}
+			else
+			{
+				// There was a problem with the loaded material : it doesn't match the expected material combination, we need to regenerate the material instances : 
+				Comp->UpdateMaterialInstances();
+				bFixedUpInvalidMaterialInstances = true;
+			}
+		}
+		else if (CombinationMaterialInstance)
+		{
+			// Skip ValidateCombinationMaterial
+			MaterialInstanceConstantMap.Add(*ULandscapeComponent::GetLayerAllocationKey(Comp->GetWeightmapLayerAllocations(), CombinationMaterialInstance->Parent), CombinationMaterialInstance);
+		}
+	}
+
+	if (bFixedUpInvalidMaterialInstances)
+	{
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("ProxyPackage"), FText::FromString(GetOutermost()->GetName()));
+		FMessageLog("MapCheck").Info()
+			->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpInvalidLandscapeMaterialInstances", "Fixed up invalid landscape material instances. Please re-save {ProxyPackage}."), Arguments)))
+			->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpInvalidLandscapeMaterialInstances));
+	}
+	return bFixedUpInvalidMaterialInstances;
+}
+
+// PostScenes: runs after loaded worlds re-register components so dynamic material instances exist when UpdateNaniteMaterials copies them.
+UE::RenderCore::FOnRenderingAvailableRegistration ALandscapeProxy::RenderingAvailableRegistration(ERenderingAvailablePhase::PostScenes, &ALandscapeProxy::HandleRenderingAvailable);
+
+void ALandscapeProxy::HandleRenderingAvailable()
+{
+	UE::RenderCore::RedoForAllObjects<ALandscapeProxy>([](ALandscapeProxy& Proxy)
+	{
+		// Loading while the process could not render cached combination materials without validating them. Start from the empty map
+		// PostLoad validates into, or regenerating an invalid combination would find and reuse the unvalidated one.
+		Proxy.MaterialInstanceConstantMap.Reset();
+		if (Proxy.ValidateCombinationMaterials())
+		{
+			// Regenerating replaced the component materials the Nanite components copied. The package is not marked dirty: the map
+			// check already asks for the re-save, as in PostLoad, and bringing rendering up must not check out maps.
+			Proxy.UpdateNaniteMaterials();
+		}
+	});
+}
+#endif // WITH_EDITOR
+
 void ALandscapeProxy::PostLoad()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::PostLoad);
@@ -5034,62 +5119,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	bool bFixedUpInvalidMaterialInstances = false;
-	for (ULandscapeComponent* Comp : LandscapeComponents)
-	{
-		if (Comp == nullptr)
-		{
-			continue;
-		}
-
-		// Validate the layer combination and store it in the MaterialInstanceConstantMap
-		UMaterialInstance* MaterialInstance = Comp->GetMaterialInstance(0, false);
-
-		if (MaterialInstance == nullptr)
-		{
-			continue;
-		}
-
-		UMaterialInstanceConstant* CombinationMaterialInstance = Cast<UMaterialInstanceConstant>(MaterialInstance->Parent);
-		// Only validate if uncooked and in the editor/commandlet mode (we cannot re-build material instance constants if this is not the case : see UMaterialInstance::CacheResourceShadersForRendering, which is only called if FApp::CanEverRender() returns true) 
-		if (!Comp->GetOutermost()->HasAnyPackageFlags(PKG_FilterEditorOnly) && (GIsEditor && FApp::CanEverRender()))
-		{
-			UMaterial* BaseLandscapeMaterial = Comp->GetLandscapeMaterial()->GetMaterial();
-			// MaterialInstance is different from the used LandscapeMaterial, we need to update the material as we cannot properly validate used combinations.
-			if (MaterialInstance->GetMaterial() != BaseLandscapeMaterial)
-			{
-				Comp->UpdateMaterialInstances();
-				bFixedUpInvalidMaterialInstances = true;
-				continue;
-			}
-
-			if (Comp->ValidateCombinationMaterial(CombinationMaterialInstance))
-			{
-				MaterialInstanceConstantMap.Add(*ULandscapeComponent::GetLayerAllocationKey(Comp->GetWeightmapLayerAllocations(), CombinationMaterialInstance->Parent), CombinationMaterialInstance);
-			}
-			else
-			{
-				// There was a problem with the loaded material : it doesn't match the expected material combination, we need to regenerate the material instances : 
-				Comp->UpdateMaterialInstances();
-				bFixedUpInvalidMaterialInstances = true;
-			}
-		}
-		else if (CombinationMaterialInstance)
-		{
-			// Skip ValidateCombinationMaterial
-			MaterialInstanceConstantMap.Add(*ULandscapeComponent::GetLayerAllocationKey(Comp->GetWeightmapLayerAllocations(), CombinationMaterialInstance->Parent), CombinationMaterialInstance);
-		}
-	}
-
-	if (bFixedUpInvalidMaterialInstances)
-	{
-		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("ProxyPackage"), FText::FromString(GetOutermost()->GetName()));
-		FMessageLog("MapCheck").Info()
-			->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
-			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_FixedUpInvalidLandscapeMaterialInstances", "Fixed up invalid landscape material instances. Please re-save {ProxyPackage}."), Arguments)))
-			->AddToken(FMapErrorToken::Create(FMapErrors::FixedUpInvalidLandscapeMaterialInstances));
-	}
+	ValidateCombinationMaterials();
 
 	// Display a MapCheck warning if the Nanite data is stale with the option to trigger a rebuild & Save
 	if (!IsNaniteMeshUpToDate() && !IsRunningCookCommandlet())

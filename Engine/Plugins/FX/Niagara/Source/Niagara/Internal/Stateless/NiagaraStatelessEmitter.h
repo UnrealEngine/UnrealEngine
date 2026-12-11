@@ -144,6 +144,9 @@ public:
 	NIAGARA_API bool IsAllowedByScalability() const;
 
 #if WITH_EDITOR
+	/** Rebuilds the data of every loaded emitter, as data built while the process could not render has no GPU path. */
+	NIAGARA_API static void HandleRenderingAvailable();
+
 	NIAGARA_API void SetEmitterTemplate(UNiagaraStatelessEmitterTemplate* Template);
 
 	NIAGARA_API void AddRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion);

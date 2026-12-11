@@ -31,6 +31,7 @@ class FAnimSequenceTransformProviderBuildAsyncCacheTask;
 class UAnimSequenceTransformProviderData;
 class FAnimSequenceTransformProviderProxy;
 class IAnimSequenceTransformProvider;
+namespace UE::RenderCore { struct FOnRenderingAvailableRegistration; }
 struct FReferenceSkeleton;
 struct FAnimSequenceRootMotion;
 struct FAnimSequenceRootMotionState;
@@ -1705,6 +1706,10 @@ private:
 		TFunctionRef<void(UAnimSequenceTransformProviderData*)> Action,
 		EPropertyChangeType::Type ChangeType);
 	static void RebuildDependencies(TConstArrayView<UAnimSequenceTransformProviderData*> Providers);
+
+	/** Starts the builds PostLoad skips while the process cannot render. */
+	static void HandleRenderingAvailable();
+	static UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 #endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))

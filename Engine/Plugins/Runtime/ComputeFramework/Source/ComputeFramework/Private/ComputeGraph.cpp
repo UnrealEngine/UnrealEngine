@@ -26,6 +26,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/App.h"
+#include "RenderingAvailable.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryLayout.h"
@@ -700,6 +701,33 @@ void UComputeGraph::UpdateResources(bool bSync)
 
 	RenderProxy = CreateRenderProxy();
 }
+
+#if WITH_EDITOR
+// Without deferred compilation, PostLoad and the creators of new graphs compile the kernels and create the render proxy, which a
+// process that could not render skipped. With it, the first dispatch does both.
+static UE::RenderCore::FOnRenderingAvailableRegistration GComputeGraphsRenderingAvailable(ERenderingAvailablePhase::Resources, []()
+{
+	if (ComputeFramework::IsDeferredCompilation())
+	{
+		return;
+	}
+	UE::RenderCore::RedoForAllObjects<UComputeGraph>([](UComputeGraph& Graph)
+	{
+		// A graph a worker thread is still building (PCG compiles them off the game thread) is not complete yet, and its
+		// creator sets it up when it is.
+		if (Graph.HasAnyInternalFlags(EInternalObjectFlags::Async))
+		{
+			return;
+		}
+		if (Graph.GetRenderProxy())
+		{
+			return;
+		}
+		constexpr bool bSync = true;
+		Graph.UpdateResources(bSync);
+	});
+});
+#endif // WITH_EDITOR
 
 bool UComputeGraph::HasKernelResourcesPendingShaderCompilation() const
 {

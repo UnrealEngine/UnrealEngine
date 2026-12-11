@@ -10,6 +10,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
+#include "RenderingAvailable.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;
@@ -36,6 +37,7 @@ private:
 	FPCGRuntimeGenVisibilityTracker(FPCGTrackingManager* InOwner);
 
 	void OnActorEditorVisibilityChanged(TConstArrayView<AActor*> InActors);
+	void OnRenderingAvailable();
 
 	static const FLazyName Name;
 
@@ -45,6 +47,9 @@ private:
 
 	/** Show flags of the registered terrain classes that are currently hidden. */
 	TArray<int32> HiddenTerrainShowFlags;
+
+	/** Re-applies hidden-in-editor state to proxies once rendering comes up and loaded worlds have created their scenes. */
+	UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 };
 
 #endif // WITH_EDITOR

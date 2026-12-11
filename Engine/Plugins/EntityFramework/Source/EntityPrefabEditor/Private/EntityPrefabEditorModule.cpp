@@ -27,6 +27,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "RenderingAvailable.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
@@ -66,6 +67,7 @@ private:
 	FDelegateHandle OnAssetRenamedHandle;
 	FDelegateHandle OnInMemoryAssetDeletedHandle;
 	FDelegateHandle OnObjectPropertyChangedHandle;
+	UE::RenderCore::FOnRenderingAvailableRegistration RenderingAvailableRegistration;
 };
 
 namespace UE::EntityPrefabEditorModule::Local
@@ -145,6 +147,7 @@ void FEntityPrefabEditorModule::StartupModule()
 {
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FEntityPrefabEditorModule::OnPostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FEntityPrefabEditorModule::OnEnginePreExit);
+	RenderingAvailableRegistration.Bind(ERenderingAvailablePhase::Dependents, [this]() { OnPostEngineInit(); });
 
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
@@ -205,6 +208,7 @@ void FEntityPrefabEditorModule::ShutdownModule()
 
 	UnregisterThumbnailRenderer();
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+	RenderingAvailableRegistration.Reset();
 
 	// Removed by handle so a hot reload can't leave a raw delegate into a destroyed module.
 	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
@@ -224,7 +228,8 @@ void FEntityPrefabEditorModule::RegisterMenus()
 
 void FEntityPrefabEditorModule::OnPostEngineInit()
 {
-	if(UE::EntityPrefabEditorModule::Local::bEnablePrefabThumbnails)
+	// StaticClass falls back to UObject while the Verse class is unbound, which would register the renderer for every class.
+	if (UE::EntityPrefabEditorModule::Local::bEnablePrefabThumbnails && verse::entity::StaticClass() != UObject::StaticClass())
 	{
 		RegisterThumbnailRenderer();
 	}

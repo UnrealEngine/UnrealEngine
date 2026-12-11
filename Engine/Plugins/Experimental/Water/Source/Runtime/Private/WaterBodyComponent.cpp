@@ -54,7 +54,10 @@
 #include "MeshDescription.h"
 #include "WaterBodyMeshBuilder.h"
 #include "Algo/RemoveIf.h"
+#include "Engine/Level.h"
+#include "RenderingAvailable.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
+#include "UObject/ObjectKey.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "Water"
@@ -87,6 +90,13 @@ const FName UWaterBodyComponent::WaterBodyZOffsetParamName(TEXT("WaterBodyZOffse
 const FName UWaterBodyComponent::WaterVelocityAndHeightName(TEXT("WaterVelocityAndHeight"));
 const FName UWaterBodyComponent::GlobalOceanHeightName(TEXT("GlobalOceanHeight"));
 const FName UWaterBodyComponent::MaxFlowVelocityParamName(TEXT("MaxFlowVelocity"));
+
+#if WITH_EDITOR
+// Water bodies that skipped an update because the process could not render, so a later bring-up redoes only those.
+static TSet<TObjectKey<UWaterBodyComponent>> GWaterBodiesPendingRenderData;
+// Pruning only once the set has doubled keeps bulk updates linear and still bounds the dead keys.
+static int32 GWaterBodiesPendingRenderDataPruneNum = 64;
+#endif // WITH_EDITOR
 
 namespace UE::Water
 {
@@ -2201,6 +2211,8 @@ void UWaterBodyComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 #if WITH_EDITOR
 	RegisterOnChangeWaterSplineData(/*bRegister = */false);
 	RegisterOnUpdateWavesData(GetWaterWaves(), /*bRegister = */false);
+	// A process that never renders would otherwise keep a key for every water body it ever updated.
+	GWaterBodiesPendingRenderData.Remove(TObjectKey<UWaterBodyComponent>(this));
 #endif // WITH_EDITOR
 
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
@@ -2413,6 +2425,21 @@ void UWaterBodyComponent::SetWaterBodyStaticMeshEnabled(bool bEnabled)
 	}
 }
 
+// PostScenes: runs after loaded worlds have their renderer scenes and components registered, so newly created water
+// mesh components register directly into the real render scene.
+static UE::RenderCore::FOnRenderingAvailableRegistration GWaterBodiesRenderingAvailable(ERenderingAvailablePhase::PostScenes, []()
+{
+	UE::RenderCore::RedoForAllObjects<UWaterBodyComponent>([](UWaterBodyComponent& WaterBody)
+	{
+		if (GWaterBodiesPendingRenderData.Remove(TObjectKey<UWaterBodyComponent>(&WaterBody)) == 0)
+		{
+			return;
+		}
+		WaterBody.UpdateWaterBodyRenderData();
+	});
+	GWaterBodiesPendingRenderData.Empty();
+});
+
 void UWaterBodyComponent::UpdateWaterBodyRenderData()
 {
 	// Don't need to update render data if we can't ever render, unless we're cooking in which case we do need to regenerate the water mesh data for the game
@@ -2429,6 +2456,23 @@ void UWaterBodyComponent::UpdateWaterBodyRenderData()
 
 				OnWaterBodyRenderDataUpdated();
 			}
+		}
+	}
+	else
+	{
+		GWaterBodiesPendingRenderData.Add(TObjectKey<UWaterBodyComponent>(this));
+		if (GWaterBodiesPendingRenderData.Num() >= GWaterBodiesPendingRenderDataPruneNum)
+		{
+			// OnComponentDestroyed does not run for a component never registered, such as an isolated duplicate, so its key
+			// would stay. Dropping the dead keys here keeps the set to the live water bodies.
+			for (auto It = GWaterBodiesPendingRenderData.CreateIterator(); It; ++It)
+			{
+				if (!It->ResolveObjectPtr())
+				{
+					It.RemoveCurrent();
+				}
+			}
+			GWaterBodiesPendingRenderDataPruneNum = FMath::Max(64, 2 * GWaterBodiesPendingRenderData.Num());
 		}
 	}
 
