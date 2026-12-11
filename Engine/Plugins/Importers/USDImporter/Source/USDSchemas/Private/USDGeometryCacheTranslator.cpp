@@ -26,6 +26,7 @@
 #include "UsdWrappers/UsdStage.h"
 
 #include "Async/ParallelFor.h"
+#include "ComponentReregisterContext.h"
 #include "FeedbackContextEditor.h"
 #include "GeometryCache.h"
 #include "GeometryCacheCodecV1.h"
@@ -440,6 +441,29 @@ namespace UsdGeometryCacheTranslatorImpl
 						if (!bHasUsdTracks)
 						{
 							return;
+						}
+
+						// The scene proxies of the components rendering this geometry cache hold raw pointers to its
+						// tracks, so if we swapped the tracks from under them they would be left pointing at the USD
+						// tracks we're about to drop the last references to. The renderer would then dereference those
+						// pointers from its worker threads after the garbage collector destroyed them.
+						// Unregistering the components destroys those scene proxies, and re-registering them once we're
+						// done rebuilds them (as well as the component track sections and stream registrations) from the
+						// new set of streamable tracks
+						TArray<UActorComponent*> ComponentsToReregister;
+						for (UGeometryCacheComponent* Component : TObjectRange<UGeometryCacheComponent>())
+						{
+							if (IsValid(Component) && Component->GetGeometryCache() == GeometryCache && Component->IsRegistered())
+							{
+								ComponentsToReregister.Add(Component);
+							}
+						}
+						FMultiComponentReregisterContext ReregisterContext{ComponentsToReregister};
+						if (ComponentsToReregister.Num() > 0)
+						{
+							// Make sure the render thread is done with the scene proxies we just destroyed before we
+							// let go of the tracks that they reference
+							FlushRenderingCommands();
 						}
 
 						GeometryCache->Tracks.Reset();

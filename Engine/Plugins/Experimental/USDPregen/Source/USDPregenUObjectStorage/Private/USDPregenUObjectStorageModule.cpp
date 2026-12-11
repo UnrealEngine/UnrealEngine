@@ -44,14 +44,8 @@ void FUSDPregenUObjectStorageModule::StartupModule()
 	}
 	else
 	{
-		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(
-			[this, RegisterStoragePlugin]()
-			{
-				RegisterStoragePlugin();
-
-				FCoreDelegates::GetOnPostEngineInit().Remove(this->OnPostEngineInitHandle);
-				this->OnPostEngineInitHandle.Reset();
-			});
+		// Do not remove the binding in the lambda, because that destroys the lambda while it runs. ShutdownModule removes the binding
+		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterStoragePlugin);
 	}
 }
 

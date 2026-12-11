@@ -50,6 +50,7 @@
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "GroomCache.h"
+#include "GroomComponent.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "LevelSequence.h"
@@ -1883,6 +1884,15 @@ namespace UE::USDStageImporter::Private
 				// It does need us to manually set this to dirty regardless or else it won't update in case we changed material
 				// assignments
 				SkeletalMeshComponent->MarkRenderStateDirty();
+			}
+			else if (UGroomComponent* GroomComponent = Cast<UGroomComponent>(Component))
+			{
+				// We need to go through SetGroomAsset as that updates references to the actual hair resources,
+				// and through SetGroomCache as that updates the GroomCache streaming manager registration
+				UGroomCache* GroomCache = GroomComponent->GetGroomCache();
+				GroomComponent->SetGroomCache(nullptr);
+				GroomComponent->SetGroomAsset(GroomComponent->GroomAsset, GroomComponent->BindingAsset);
+				GroomComponent->SetGroomCache(GroomCache);
 			}
 		}
 	}
