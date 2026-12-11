@@ -474,8 +474,8 @@ namespace UE::CustomizableObjectScripting::Private
 	 * names several assets, e.g. when plugins have the same Verse path. TryConvertVirtualPath does not report these. Assets that
 	 * the user cannot access (GetAccess) are left out, so that an error does not show them.
 	 * TODO: AssetScriptingUtils takes the first of several matches without a warning. Use it when it reports several matches.
-	 * TODO: An alias item (ContentBrowserAliasDataSource) gives the path of the alias, where no asset is. Use the path of its asset
-	 * (UContentBrowserDataSource::GetItemAliasedPath), or AssetScriptingUtils when it resolves aliases.
+	 * Known limit: the path of an alias (ContentBrowserAliasDataSource) finds no asset. Give the path of the asset, e.g. from
+	 * Copy Reference.
 	 */
 	EAssetPathResolution ResolveAssetPath(const FString& Path, FString& OutInternalPath, const TCHAR* ArgumentName)
 	{
@@ -636,7 +636,6 @@ namespace UE::CustomizableObjectScripting::Private
 	/**
 	 * Whether a property can hold a reference to an object, hard or soft. A reference inside a struct or a container counts too.
 	 * The text of such a value can have object paths.
-	 * Known limit: the text of a whole struct is converted, also its string members. AssetScriptingUtils has the same limit.
 	 * @param VisitedStructs The structs that the recursion has already looked into. Null for a new check.
 	 */
 	bool CanHoldObjectReference(const FProperty* Property, TSet<const UStruct*>* VisitedStructs = nullptr)
@@ -708,8 +707,8 @@ namespace UE::CustomizableObjectScripting::Private
 	 * "/All/Game/A/SKM_Body" becomes "/Game/A/SKM_Body.SKM_Body". A path must start a token: it comes after the start of the
 	 * text, after a delimiter or after a quote. Examples: "(Mesh=/All/Game/A.A)" and "Texture2D'/All/Game/T'". Other text, and
 	 * paths of no asset, are kept. Raises and returns false if a virtual path names several assets.
-	 * Known limit: a string that is the virtual path of an asset is converted too, e.g. a parameter name in descriptor text.
-	 * TODO: Convert only the text of reference members, so that strings and map keys are kept.
+	 * The text has no types, so a string that is the virtual path of an asset is converted too. For the value of a property, use
+	 * ConvertVirtualPathsInValueText, which keeps strings.
 	 * TODO: Use AssetScriptingUtils::ConvertToInternalPathsInText when it is fixed. Now it does not find a path whose Verse path has
 	 * a "." or an "@", as UEFN content has. It also does not report several matches, and it converts strings.
 	 */
@@ -1895,9 +1894,8 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	/**
-	 * The value of a property as text, as the functions return it. Object paths in the text are internal paths.
-	 * TODO: Return virtual paths in values, as Dataflow does (AssetScriptingUtils::ConvertToVirtualPathsInText), when that
-	 * function converts only reference members. The default values of parameters and ExportInstanceParameters need the same.
+	 * The value of a property as text, as the functions return it. Object paths in the text are internal paths, which every
+	 * function takes back. The default values of parameters and ExportInstanceParameters also give internal paths.
 	 */
 	FString ExportPropertyValue(const FProperty* Property, const UObject* Container)
 	{
@@ -2405,21 +2403,93 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	/**
-	 * Raises and returns false if Values set a Macro Instance's macro to the macro whose graph is Graph, as the Macro Instance's
-	 * macro picker does not offer it.
-	 * TODO: Longer loops (macro A uses B, which uses A) are not refused, here or in the editor, and recurse when compiling.
+	 * Finds the macros that Macro uses through the Macro Instance nodes of its graph, at any depth. Nodes without links count
+	 * too: a script can link them later. True, with Chain from Macro to the last macro found, if the uses reach Target, or a
+	 * macro that is already in the chain (a loop).
+	 * @param Finished The macros whose uses are known to reach neither, for the same Target.
 	 */
-	bool ValidateNotOwnMacro(const UEdGraph& Graph, const FPropertyValues& Values)
+	bool FindMacroChain(const UCustomizableObjectMacro& Macro, const UCustomizableObjectMacro* Target, TArray<const UCustomizableObjectMacro*>& Chain,
+		TSet<const UCustomizableObjectMacro*>& Finished)
 	{
+		Chain.Add(&Macro);
+		if (Macro.Graph)
+		{
+			for (const UEdGraphNode* Node : Macro.Graph->Nodes)
+			{
+				const UCustomizableObjectNodeMacroInstance* Instance = Cast<UCustomizableObjectNodeMacroInstance>(Node);
+				const UCustomizableObjectMacro* UsedMacro = Instance ? Instance->ParentMacro.Get() : nullptr;
+				if (!UsedMacro || Finished.Contains(UsedMacro))
+				{
+					continue;
+				}
+
+				if (UsedMacro == Target || Chain.Contains(UsedMacro))
+				{
+					Chain.Add(UsedMacro);
+					return true;
+				}
+
+				if (FindMacroChain(*UsedMacro, Target, Chain, Finished))
+				{
+					return true;
+				}
+			}
+		}
+
+		Chain.Pop();
+		Finished.Add(&Macro);
+		return false;
+	}
+
+
+	/**
+	 * Raises and returns false if Values set a Macro Instance's macro to one that would make macros use each other in a loop.
+	 * Such a loop makes the compile recurse until the editor crashes. Refused: the macro whose graph is Graph, as the Macro
+	 * Instance's macro picker does not offer it, a macro that uses that macro at any depth, and a macro whose uses already loop.
+	 * The editor's picker refuses only the first. Call it after ValidateObjectReferences, which refuses a macro that the user
+	 * cannot see.
+	 */
+	bool ValidateNoMacroLoop(const UEdGraph& Graph, const FPropertyValues& Values)
+	{
+		const UCustomizableObjectMacro* GraphMacro = Cast<UCustomizableObjectMacro>(Graph.GetOuter());
 		for (const TPair<FProperty*, FDefaultConstructedPropertyElement>& Value : Values)
 		{
 			const UCustomizableObjectMacro* Macro = GetMacroValue(Value.Key, Value.Value.GetObjAddress());
-			if (Macro && Macro->Graph == &Graph)
+			if (!Macro)
+			{
+				continue;
+			}
+
+			if (Macro->Graph == &Graph)
 			{
 				RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), FString::Printf(TEXT("Macro '%s' cannot use itself: the Macro Instance node is in its graph."),
 					*Macro->Name.ToString()));
 				return false;
 			}
+
+			TArray<const UCustomizableObjectMacro*> Chain;
+			TSet<const UCustomizableObjectMacro*> Finished;
+			if (!FindMacroChain(*Macro, GraphMacro, Chain, Finished))
+			{
+				continue;
+			}
+
+			// The chain can go through macros in libraries that the user cannot see: their names are not given
+			TArray<FString> ChainNames;
+			for (const UCustomizableObjectMacro* ChainMacro : Chain)
+			{
+				ChainNames.Add(GetAccess(ChainMacro, /*bRequireWritable*/ false) == EAssetAccess::Allowed
+					? FString::Printf(TEXT("'%s'"), *ChainMacro->Name.ToString())
+					: FString(TEXT("a macro that you cannot see")));
+			}
+
+			const FString ChainText = FString::Join(ChainNames, TEXT(" > "));
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Properties"), GraphMacro && Chain.Last() == GraphMacro
+				? FString::Printf(TEXT("Macro '%s' cannot use macro '%s', which uses it (%s): macros that use each other make the compile crash."),
+					*GraphMacro->Name.ToString(), *Macro->Name.ToString(), *ChainText)
+				: FString::Printf(TEXT("Macro '%s' cannot be used: its macros use each other in a loop (%s), which makes the compile crash."),
+					*Macro->Name.ToString(), *ChainText));
+			return false;
 		}
 
 		return true;
@@ -2595,14 +2665,144 @@ namespace UE::CustomizableObjectScripting::Private
 
 
 	/**
+	 * ConvertVirtualPathsInText for the text value of a property, only in the text of its reference members. The text of other
+	 * members is kept, as the details panel keeps it, e.g. a string or a map key that is the virtual path of an asset. The text
+	 * is followed as the import reads it: struct members ("(Name=Value)"), elements of arrays, sets and static arrays ("(A,B)"),
+	 * and map pairs ("((Key,Value))"). Text in another format is converted whole, e.g. an instanced struct, an optional value,
+	 * or a struct with its own text format.
+	 * Known limit: a string in text that is converted whole is converted too.
+	 * @param bWhole Whether Text is the whole property, a list of elements for a static array, rather than one element.
+	 */
+	bool ConvertVirtualPathsInValueText(const FProperty* Property, const FString& Text, FString& OutText, const TCHAR* ArgumentName, bool bWhole = true)
+	{
+		if (!CanHoldObjectReference(Property))
+		{
+			OutText = Text;
+			return true;
+		}
+
+		TArray<FString> Elements;
+		auto ConvertElements = [&Elements, &OutText, ArgumentName](const FProperty* ElementProperty)
+		{
+			TArray<FString> ConvertedElements;
+			for (const FString& Element : Elements)
+			{
+				if (!ConvertVirtualPathsInValueText(ElementProperty, Element, ConvertedElements.AddDefaulted_GetRef(), ArgumentName, /*bWhole*/ false))
+				{
+					return false;
+				}
+			}
+
+			OutText = TEXT("(") + FString::Join(ConvertedElements, TEXT(",")) + TEXT(")");
+			return true;
+		};
+
+		if (bWhole && Property->ArrayDim > 1)
+		{
+			return SplitParenthesizedList(Text, Elements) ? ConvertElements(Property) : ConvertVirtualPathsInText(Text, OutText, ArgumentName);
+		}
+
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			return SplitParenthesizedList(Text, Elements) ? ConvertElements(ArrayProperty->Inner) : ConvertVirtualPathsInText(Text, OutText, ArgumentName);
+		}
+
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			return SplitParenthesizedList(Text, Elements) ? ConvertElements(SetProperty->ElementProp) : ConvertVirtualPathsInText(Text, OutText, ArgumentName);
+		}
+
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+		{
+			if (!SplitParenthesizedList(Text, Elements))
+			{
+				return ConvertVirtualPathsInText(Text, OutText, ArgumentName);
+			}
+
+			TArray<FString> ConvertedPairs;
+			for (const FString& Pair : Elements)
+			{
+				TArray<FString> KeyAndValue;
+				if (!SplitParenthesizedList(Pair, KeyAndValue) || KeyAndValue.Num() != 2)
+				{
+					return ConvertVirtualPathsInText(Text, OutText, ArgumentName);
+				}
+
+				FString Key;
+				FString PairValue;
+				if (!ConvertVirtualPathsInValueText(MapProperty->KeyProp, KeyAndValue[0], Key, ArgumentName, /*bWhole*/ false)
+					|| !ConvertVirtualPathsInValueText(MapProperty->ValueProp, KeyAndValue[1], PairValue, ArgumentName, /*bWhole*/ false))
+				{
+					return false;
+				}
+
+				ConvertedPairs.Add(FString::Printf(TEXT("(%s,%s)"), *Key, *PairValue));
+			}
+
+			OutText = TEXT("(") + FString::Join(ConvertedPairs, TEXT(",")) + TEXT(")");
+			return true;
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			// E.g. FSoftObjectPath and FInstancedStruct read their own text format
+			const UScriptStruct* Struct = StructProperty->Struct;
+			const UScriptStruct::ICppStructOps* StructOps = Struct->GetCppStructOps();
+			if ((StructOps && StructOps->HasImportTextItem()) || !SplitParenthesizedList(Text, Elements))
+			{
+				return ConvertVirtualPathsInText(Text, OutText, ArgumentName);
+			}
+
+			TArray<FString> ConvertedMembers;
+			for (const FString& Element : Elements)
+			{
+				int32 EqualsIndex = INDEX_NONE;
+				if (!Element.FindChar(TCHAR('='), EqualsIndex))
+				{
+					return ConvertVirtualPathsInText(Text, OutText, ArgumentName);
+				}
+
+				// "Name(Index)=" or "Name[Index]=" sets one element of a static array member, as for HasValidIntegers. A script can
+				// give any text: an FName longer than NAME_SIZE stops the editor.
+				FString MemberName = Element.Left(EqualsIndex).TrimStartAndEnd();
+				int32 IndexStart = INDEX_NONE;
+				const bool bIsElement = MemberName.FindChar(TCHAR('('), IndexStart) || MemberName.FindChar(TCHAR('['), IndexStart);
+				if (bIsElement)
+				{
+					MemberName.LeftInline(IndexStart);
+				}
+
+				const FProperty* Member = MemberName.Len() < NAME_SIZE ? FindFProperty<FProperty>(Struct, *MemberName) : nullptr;
+				const FString MemberText = Element.Mid(EqualsIndex + 1);
+				FString ConvertedMemberText;
+				const bool bConverted = Member
+					? ConvertVirtualPathsInValueText(Member, MemberText, ConvertedMemberText, ArgumentName, /*bWhole*/ !bIsElement)
+					: ConvertVirtualPathsInText(MemberText, ConvertedMemberText, ArgumentName);
+				if (!bConverted)
+				{
+					return false;
+				}
+
+				ConvertedMembers.Add(Element.Left(EqualsIndex + 1) + ConvertedMemberText);
+			}
+
+			OutText = TEXT("(") + FString::Join(ConvertedMembers, TEXT(",")) + TEXT(")");
+			return true;
+		}
+
+		return ConvertVirtualPathsInText(Text, OutText, ArgumentName);
+	}
+
+
+	/**
 	 * Reads a text value of a property into Value, over its current value, so that a partial struct merges into it. Raises
 	 * and returns false unless the whole text is a valid value. Object paths in the text may be virtual paths.
 	 */
 	bool ImportGivenValue(const FProperty* Property, const FString& GivenText, void* Value)
 	{
-		// Only the values of properties that can hold an object reference: e.g. a string value is kept
-		FString ConvertedText = GivenText;
-		if (CanHoldObjectReference(Property) && !ConvertVirtualPathsInText(GivenText, ConvertedText, TEXT("Properties")))
+		// Only the text of reference members: e.g. a string value is kept
+		FString ConvertedText;
+		if (!ConvertVirtualPathsInValueText(Property, GivenText, ConvertedText, TEXT("Properties")))
 		{
 			return false;
 		}
@@ -5548,7 +5748,7 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::AddN
 	// The values are set on the template, before the node builds its pins from them, as the context menu does (e.g. a switch's pin type)
 	UCustomizableObjectNode* Template = NewObject<UCustomizableObjectNode>(GetTransientPackage(), NodeClass);
 	FPropertyValues Values;
-	if (!ConvertPropertyValues(Template, Properties, Values) || !ValidateNotOwnMacro(*Graph, Values) || !ValidateObjectReferences(Template, GraphAsset, Values)
+	if (!ConvertPropertyValues(Template, Properties, Values) || !ValidateObjectReferences(Template, GraphAsset, Values) || !ValidateNoMacroLoop(*Graph, Values)
 		|| !ValidateEditable(Template, Values, FString::Printf(TEXT("a new '%s' node"), *GetNodeTypeName(NodeClass))))
 	{
 		return {};
@@ -5606,7 +5806,7 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetN
 
 	// Every value is converted and checked before any is set
 	FPropertyValues Values;
-	if (!ConvertPropertyValues(Node, Properties, Values) || !ValidateNotOwnMacro(*Graph, Values) || !ValidateObjectReferences(Node, GraphAsset, Values)
+	if (!ConvertPropertyValues(Node, Properties, Values) || !ValidateObjectReferences(Node, GraphAsset, Values) || !ValidateNoMacroLoop(*Graph, Values)
 		|| !ValidateEditable(Node, Values, FString::Printf(TEXT("node '%s'"), *NodeName)) || (bIsCommentBox && !ValidateCommentBoxValues(Values)))
 	{
 		return {};
@@ -7077,7 +7277,7 @@ void UCustomizableObjectScriptingSubsystem::ImportInstanceParameters(UCustomizab
 	// at its defaults, as a new one exports. Deprecated members (IntParameters_DEPRECATED is named IntParameters) are
 	// rejected: only loading an instance converts them
 	FString ConvertedParameters;
-	if (!ConvertVirtualPathsInText(Parameters, ConvertedParameters, TEXT("Parameters")))
+	if (!ConvertVirtualPathsInValueText(DescriptorProperty, Parameters, ConvertedParameters, TEXT("Parameters")))
 	{
 		return;
 	}

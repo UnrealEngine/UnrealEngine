@@ -1611,6 +1611,51 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestTrue(TEXT("Name kept"), GetPropertyValue(Node, TEXT("ParameterName")).Contains(VirtualPath));
 		});
 
+		It(TEXT("keeps the strings and map keys of a struct value that also has references, and converts only the references"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			UCustomizableObject* Object = CreateObject(TEXT("CO_VirtualMixed"));
+			if (!TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			const FString Texture = TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture");
+			const FString VirtualTexture = AssetScriptingUtils::ConvertToVirtualPath(Texture);
+			const FString VirtualObjectPath = TEXT("/All") + Object->GetPathName();
+			const FString VirtualPackagePath = TEXT("/All") + Object->GetPackage()->GetName();
+			if (!TestNotEqual(TEXT("Texture has a virtual path"), VirtualTexture, Texture))
+			{
+				return;
+			}
+
+			// Strings that are the virtual paths of existing assets, next to references given by virtual paths
+			const FString Metadata = FString::Printf(TEXT("(ObjectFriendlyName=\"%s\",UIThumbnail=\"%s\",ExtraInformation=((\"Icon\",\"%s\"),(\"%s\",\"Key\")),ExtraAssets=((\"%s\",\"%s\")))"),
+				*VirtualObjectPath, *VirtualTexture, *VirtualPackagePath, *VirtualObjectPath, *VirtualObjectPath, *VirtualTexture);
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeFloatParameter"),
+				{ { TEXT("ParameterName"), TEXT("Mixed") }, { TEXT("ParamUIMetadata"), Metadata } }, FVector2D(-400, 0));
+			const FString ReadValue = GetPropertyValue(Node, TEXT("ParamUIMetadata"));
+			TestTrue(FString::Printf(TEXT("String member kept: %s"), *ReadValue), ReadValue.Contains(FString::Printf(TEXT("ObjectFriendlyName=\"%s\""), *VirtualObjectPath)));
+			TestTrue(TEXT("Map value string kept"), ReadValue.Contains(FString::Printf(TEXT("(\"Icon\", \"%s\")"), *VirtualPackagePath)));
+			TestTrue(TEXT("Map key string kept"), ReadValue.Contains(FString::Printf(TEXT("(\"%s\", \"Key\")"), *VirtualObjectPath)));
+			TestTrue(TEXT("Reference converted"), ReadValue.Contains(FString::Printf(TEXT("UIThumbnail=\"%s\""), *Texture)));
+			TestTrue(TEXT("Map key string kept, map value reference converted"), ReadValue.Contains(FString::Printf(TEXT("(\"%s\", \"%s\")"), *VirtualObjectPath, *Texture)));
+
+			// A partial struct merges into the current value: the strings that it does not give stay as they are
+			const FCustomizableObjectScriptingNodeInfo Partial = Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParamUIMetadata"),
+				FString::Printf(TEXT("(UIThumbnail=\"%s\")"), *VirtualTexture) } });
+			const FString PartialValue = GetPropertyValue(Partial, TEXT("ParamUIMetadata"));
+			TestTrue(FString::Printf(TEXT("String member kept by a partial value: %s"), *PartialValue), PartialValue.Contains(FString::Printf(TEXT("ObjectFriendlyName=\"%s\""), *VirtualObjectPath)));
+			TestTrue(TEXT("Map key kept by a partial value"), PartialValue.Contains(FString::Printf(TEXT("(\"%s\", \"Key\")"), *VirtualObjectPath)));
+
+			// An internal path in a string is kept too
+			const FCustomizableObjectScriptingNodeInfo Internal = Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParamUIMetadata"),
+				FString::Printf(TEXT("(ObjectFriendlyName=\"%s\")"), *Object->GetPathName()) } });
+			TestTrue(TEXT("Internal path in a string kept"), GetPropertyValue(Internal, TEXT("ParamUIMetadata")).Contains(FString::Printf(TEXT("ObjectFriendlyName=\"%s\""), *Object->GetPathName())));
+		});
+
 		It(TEXT("takes the virtual path of a Blueprint class, which the content browser lists by its Blueprint"), [this]()
 		{
 			using namespace UE::CustomizableObjectScripting::Tests;
@@ -1720,6 +1765,42 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Scripting->ImportInstanceParameters(Instance, Text.Replace(SkeletalCubeMesh, *VirtualMesh, ESearchCase::CaseSensitive));
 			TestTrue(TEXT("Mesh set by the import"), Scripting->ExportInstanceParameters(Instance).Get(FString()).Contains(SkeletalCubeMesh));
 			TestTrue(TEXT("Mesh imported from its virtual path"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("imports instance parameters whose names are virtual paths of assets, and keeps the names"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			FScopedShowAllFolder ShowAllFolder;
+			const FString Texture = TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture");
+			const FString EnumName = AssetScriptingUtils::ConvertToVirtualPath(Texture);
+			if (!TestNotEqual(TEXT("Texture has a virtual path"), EnumName, Texture))
+			{
+				return;
+			}
+
+			UCustomizableObject* Object = CreateCompiledObjectWithEnum(TEXT("CO_VirtualParameterNames"), EnumName);
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_VirtualParameterNames")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetEnumParameter(Instance, EnumName, TEXT("Cape"));
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), LoadSkeletalCube());
+			const FString Text = Scripting->ExportInstanceParameters(Instance).Get(FString());
+			const FString VirtualMesh = AssetScriptingUtils::ConvertToVirtualPath(SkeletalCubeMesh);
+			if (!TestTrue(TEXT("Enum name exported"), Text.Contains(EnumName)) || !TestTrue(TEXT("Mesh exported"), Text.Contains(SkeletalCubeMesh)))
+			{
+				return;
+			}
+
+			// The import resets what the text does not list, so a parameter whose name changed would be at its default
+			Scripting->SetEnumParameter(Instance, EnumName, TEXT("Boots"));
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			Scripting->ImportInstanceParameters(Instance, Text.Replace(SkeletalCubeMesh, *VirtualMesh, ESearchCase::CaseSensitive));
+			TestEqual(TEXT("Enum value imported by its name"), Scripting->GetEnumParameter(Instance, EnumName).Get(FString()), FString(TEXT("Cape")));
+			TestTrue(TEXT("Mesh imported from its virtual path"), Scripting->ExportInstanceParameters(Instance).Get(FString()).Contains(SkeletalCubeMesh));
 		});
 
 		It(TEXT("refuses a virtual path that names assets of plugins sharing a Verse path, and takes the internal path of one of them"), [this]()
@@ -3967,6 +4048,156 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector).Name.IsEmpty());
 			TestFalse(TEXT("Another macro of the library used"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeMacroInstance"),
 				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("Other") } }, FVector2D::ZeroVector).Name.IsEmpty());
+		});
+
+		It(TEXT("does not let macros use each other in a loop, at any depth, which makes the compile crash"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Loop"), TEXT("A"));
+			Scripting->AddMacro(Library, TEXT("B"));
+			Scripting->AddMacro(Library, TEXT("C"));
+			UCustomizableObjectMacro* MacroA = Scripting->GetMacro(Library, TEXT("A"));
+			UCustomizableObjectMacro* MacroB = Scripting->GetMacro(Library, TEXT("B"));
+			UCustomizableObjectMacro* MacroC = Scripting->GetMacro(Library, TEXT("C"));
+			if (!TestNotNull(TEXT("A"), MacroA) || !TestNotNull(TEXT("B"), MacroB) || !TestNotNull(TEXT("C"), MacroC))
+			{
+				return;
+			}
+
+			const FString LibraryPath = Library->GetPathName();
+			auto AddInstance = [this, &LibraryPath](UCustomizableObjectMacro* Graph, const TCHAR* MacroName)
+			{
+				return Scripting->AddNode(Graph, TEXT("UCustomizableObjectNodeMacroInstance"),
+					{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), MacroName } }, FVector2D::ZeroVector);
+			};
+
+			// A uses B, B uses C: no loop. A uses C two ways (directly and through B), and B twice
+			TestFalse(TEXT("A uses B"), AddInstance(MacroA, TEXT("B")).Name.IsEmpty());
+			TestFalse(TEXT("B uses C"), AddInstance(MacroB, TEXT("C")).Name.IsEmpty());
+			TestFalse(TEXT("A also uses C"), AddInstance(MacroA, TEXT("C")).Name.IsEmpty());
+			TestFalse(TEXT("A uses B a second time"), AddInstance(MacroA, TEXT("B")).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro 'B' cannot use macro 'A', which uses it ('A' > 'B')"));
+			TestTrue(TEXT("B using A refused"), AddInstance(MacroB, TEXT("A")).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro 'C' cannot use macro 'A', which uses it ('A' > 'B' > 'C')"));
+			TestTrue(TEXT("C using A refused"), AddInstance(MacroC, TEXT("A")).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro 'C' cannot use macro 'B', which uses it ('B' > 'C')"));
+			TestTrue(TEXT("C using B refused"), AddInstance(MacroC, TEXT("B")).Name.IsEmpty());
+
+			// Also when an existing node is set to the macro
+			const FCustomizableObjectScriptingNodeInfo Unset = Scripting->AddNode(MacroC, TEXT("UCustomizableObjectNodeMacroInstance"), {}, FVector2D::ZeroVector);
+			if (!TestFalse(TEXT("Macro Instance without a macro added"), Unset.Name.IsEmpty()))
+			{
+				return;
+			}
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro 'C' cannot use macro 'B', which uses it ('B' > 'C')"));
+			Scripting->SetNodeProperties(MacroC, Unset.Name, { { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("B") } });
+			TestNotEqual(TEXT("Existing node not set to B"), GetPropertyValue(Scripting->GetNodeInfo(MacroC, Unset.Name), TEXT("ParentMacro")), FString(TEXT("B")));
+		});
+
+		It(TEXT("does not use a macro whose macros already loop, as the editor can make them"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_EditorLoop"), TEXT("A"));
+			Scripting->AddMacro(Library, TEXT("B"));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_EditorLoop"));
+			UCustomizableObjectMacro* MacroA = Scripting->GetMacro(Library, TEXT("A"));
+			UCustomizableObjectMacro* MacroB = Scripting->GetMacro(Library, TEXT("B"));
+			if (!TestNotNull(TEXT("Object"), Object) || !TestNotNull(TEXT("A"), MacroA) || !TestNotNull(TEXT("B"), MacroB) || !TestNotNull(TEXT("B graph"), MacroB->Graph.Get()))
+			{
+				return;
+			}
+
+			const FString LibraryPath = Library->GetPathName();
+			TestFalse(TEXT("A uses B"), Scripting->AddNode(MacroA, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("B") } }, FVector2D::ZeroVector).Name.IsEmpty());
+
+			// The editor's macro picker lets B use A
+			const FCustomizableObjectScriptingNodeInfo BNode = Scripting->AddNode(MacroB, TEXT("UCustomizableObjectNodeMacroInstance"), {}, FVector2D::ZeroVector);
+			UCustomizableObjectNodeMacroInstance* EditorNode = nullptr;
+			for (UEdGraphNode* Node : MacroB->Graph->Nodes)
+			{
+				if (Node && Node->GetName() == BNode.Name)
+				{
+					EditorNode = Cast<UCustomizableObjectNodeMacroInstance>(Node);
+				}
+			}
+
+			if (!TestNotNull(TEXT("Macro Instance node in B"), EditorNode))
+			{
+				return;
+			}
+
+			EditorNode->ParentMacroLibrary = Library;
+			EditorNode->ParentMacro = MacroA;
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro 'A' cannot be used: its macros use each other in a loop ('A' > 'B' > 'A')"));
+			TestTrue(TEXT("A refused in an object"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("A") } }, FVector2D::ZeroVector).Name.IsEmpty());
+
+			EditorNode->ParentMacro = nullptr;
+			TestFalse(TEXT("A used in an object once the loop is gone"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("A") } }, FVector2D::ZeroVector).Name.IsEmpty());
+		});
+
+		It(TEXT("does not give the names of macros the user cannot see in a macro loop error"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* VisibleLibrary = CreateLibrary(TEXT("ML_VisibleLoop"), TEXT("Entry"));
+			UCustomizableObjectMacroLibrary* HiddenLibrary = CreateLibrary(TEXT("Hidden/ML_HiddenLoop"), TEXT("Secret1"));
+			Scripting->AddMacro(HiddenLibrary, TEXT("Secret2"));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenLoop"));
+			UCustomizableObjectMacro* Entry = Scripting->GetMacro(VisibleLibrary, TEXT("Entry"));
+			UCustomizableObjectMacro* Secret1 = Scripting->GetMacro(HiddenLibrary, TEXT("Secret1"));
+			UCustomizableObjectMacro* Secret2 = Scripting->GetMacro(HiddenLibrary, TEXT("Secret2"));
+			if (!TestNotNull(TEXT("Object"), Object) || !TestNotNull(TEXT("Entry"), Entry) || !TestNotNull(TEXT("Secret1"), Secret1)
+				|| !TestNotNull(TEXT("Secret2"), Secret2) || !TestNotNull(TEXT("Secret2 graph"), Secret2->Graph.Get()))
+			{
+				return;
+			}
+
+			// Entry uses Secret1, which uses Secret2
+			const FString VisibleLibraryPath = VisibleLibrary->GetPathName();
+			const FString HiddenLibraryPath = HiddenLibrary->GetPathName();
+			TestFalse(TEXT("Entry uses Secret1"), Scripting->AddNode(Entry, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), HiddenLibraryPath }, { TEXT("ParentMacro"), TEXT("Secret1") } }, FVector2D::ZeroVector).Name.IsEmpty());
+			TestFalse(TEXT("Secret1 uses Secret2"), Scripting->AddNode(Secret1, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), HiddenLibraryPath }, { TEXT("ParentMacro"), TEXT("Secret2") } }, FVector2D::ZeroVector).Name.IsEmpty());
+
+			// The editor's macro picker lets Secret2 use Secret1
+			const FCustomizableObjectScriptingNodeInfo LoopNode = Scripting->AddNode(Secret2, TEXT("UCustomizableObjectNodeMacroInstance"), {}, FVector2D::ZeroVector);
+			UCustomizableObjectNodeMacroInstance* EditorNode = nullptr;
+			for (UEdGraphNode* Node : Secret2->Graph->Nodes)
+			{
+				if (Node && Node->GetName() == LoopNode.Name)
+				{
+					EditorNode = Cast<UCustomizableObjectNodeMacroInstance>(Node);
+				}
+			}
+
+			if (!TestNotNull(TEXT("Macro Instance node in Secret2"), EditorNode))
+			{
+				return;
+			}
+
+			EditorNode->ParentMacroLibrary = HiddenLibrary;
+			EditorNode->ParentMacro = Secret1;
+
+			FScopedHiddenFolder Hidden(Folder / TEXT("Hidden"));
+
+			// The full message: no name of a hidden macro is in it
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro 'Entry' cannot be used: its macros use each other in a loop ('Entry' > a macro that you cannot see > a macro that you cannot see > a macro that you cannot see), which makes the compile crash."));
+			TestTrue(TEXT("Entry refused"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), VisibleLibraryPath }, { TEXT("ParentMacro"), TEXT("Entry") } }, FVector2D::ZeroVector).Name.IsEmpty());
+
+			// A hidden macro itself is not found, as other hidden assets are
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] No asset at '"));
+			TestTrue(TEXT("Hidden macro refused"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), HiddenLibraryPath }, { TEXT("ParentMacro"), TEXT("Secret1") } }, FVector2D::ZeroVector).Name.IsEmpty());
+
+			EditorNode->ParentMacro = nullptr;
 		});
 
 		It(TEXT("does not list the macros of a hidden library when a ParentMacro is not found"), [this]() -> void
