@@ -5072,6 +5072,7 @@ bool RunFileHistory(
 				Revision->FileName = InFile;
 				Revision->FileAction = ToString(HistoryEvent.GetAction());
 				Revision->FileSize = HistoryEvent.GetSize();
+				Revision->RepositoryId = HistoryEvent.GetRepository().ToString();
 				Revision->RevisionId = HistoryEvent.GetRevision().ToString();
 				Revision->RevisionNumber = HistoryEvent.GetRevisionNumber();
 				Revision->RevisionMessage = FString();

@@ -40,6 +40,9 @@ public:
 	/** The size of the asset for this revision */
 	uint64 FileSize;
 
+	/** The repository the revision belongs to, which for a file inside a link is the linked repository */
+	FString RepositoryId;
+
 	/** The revision id of this file */
 	FString RevisionId;
 
