@@ -24,7 +24,7 @@ namespace LoreCore::Private
 		TFunctionRef<int32(const lore_global_args_t*, lore_event_callback_config_t)> Invoke,
 		const FLoreEventCallbackConfig& Callback);
 
-	TFuture<FLoreResult> RunAsync(
+	FLoreFuture RunAsync(
 		const FLoreGlobalArgs& Globals,
 		TUniqueFunction<void(const lore_global_args_t*, lore_event_callback_config_t)> Invoke,
 		FLoreEventCallbackConfig Callback,
@@ -34,9 +34,10 @@ namespace LoreCore::Private
 
 	FLoreResult FailSync(FString Error);
 
-	TFuture<FLoreResult> FailAsync(FString Error, ELoreCompletionThread CompletionThread);
+	FLoreFuture FailAsync(FString Error, ELoreCompletionThread CompletionThread);
 
 	extern const TCHAR* const LibraryUnavailableError;
+	extern const TCHAR* const GameThreadWaitError;
 }
 
 namespace
@@ -1206,6 +1207,164 @@ bool FLoreTerminalFailureTest::RunTest(const FString& Parameters)
 
 		TestTrue(TEXT("The terminal failure resolves"), WaitForLoreResult(Continued));
 		TestTrue(TEXT("Nothing the terminal failure carried outlives it"), WaitForRelease(Sentinel));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreWaitForTest,
+	"LoreCore.LoreWaitFor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreWaitForTest::RunTest(const FString& Parameters)
+{
+	using namespace LoreEvents;
+	using namespace LoreCore::Private;
+
+	// WaitFor reasons about which thread it is called on, so the whole test has to start on the game thread.
+	if (!TestTrue(TEXT("Automation test runs on the game thread"), IsInGameThread()))
+	{
+		return false;
+	}
+
+	const FString Err = TEXT("WaitFor precondition error.");
+
+	const lore_event_t SuccessEvent = MakeCompleteEvent(0);
+	const lore_event_t EndEvent = MakeEndEvent();
+
+	FLoreGlobalArgs Globals;
+	Globals.SetRepositoryPath(TEXT("D:/Repository"));
+
+	// The wrappers record the thread they were asked to complete on, and release a plain future.
+	{
+		const ELoreCompletionThread Targets[] = { ELoreCompletionThread::WorkerThread, ELoreCompletionThread::GameThread };
+
+		for (const ELoreCompletionThread Target : Targets)
+		{
+			FLoreFuture Failed = FailAsync(Err, Target);
+			TestTrue(TEXT("FailAsync reports the completion thread it was given"), Failed.GetCompletionThread() == Target);
+
+			FLoreFuture Run = RunAsync(Globals,
+				[&SuccessEvent, &EndEvent](const lore_global_args_t*, lore_event_callback_config_t Config)
+				{
+					DriveEvent(Config, SuccessEvent);
+					DriveEvent(Config, EndEvent);
+				},
+				[](FLoreEventView, uint64) {},
+				Target);
+			TestTrue(TEXT("RunAsync reports the completion thread it was given"), Run.GetCompletionThread() == Target);
+
+			TFuture<FLoreResult> Plain = MoveTemp(Failed);
+			TestTrue(TEXT("Moving into a plain future yields a valid future"), Plain.IsValid());
+			TestFalse(TEXT("The moved-from future no longer holds a result"), Failed.IsValid());
+
+			// Drained so no completion is left dispatched against a scope that has ended. A game-thread
+			// completion is delivered by the ticker, which this thread must not block on.
+			if (Target == ELoreCompletionThread::WorkerThread)
+			{
+				WaitForLoreResult(Plain);
+				Run.WaitFor(FTimespan::FromSeconds(5.0));
+			}
+		}
+	}
+
+	// (a) A worker future waited on from the game thread: the result is delivered, and the future is consumed.
+	{
+		lore_event_callback_config_t SavedConfig = {};
+
+		FLoreFuture Future = RunAsync(Globals,
+			[&SuccessEvent, &SavedConfig](const lore_global_args_t*, lore_event_callback_config_t Config)
+			{
+				SavedConfig = Config;
+				DriveEvent(Config, SuccessEvent);
+			},
+			[](FLoreEventView, uint64) {},
+			ELoreCompletionThread::WorkerThread);
+
+		TFuture<void> Driver = DriveEventFromWorker(SavedConfig, EndEvent);
+
+		const FLoreResult Result = LoreCore::WaitFor(Future);
+		TestTrue(TEXT("WaitFor returns the delivered success"), Result.IsSuccess());
+		TestFalse(TEXT("WaitFor consumes the future"), Future.IsValid());
+
+		Driver.Wait();
+	}
+
+	{
+		FLoreFuture Future = FailAsync(Err, ELoreCompletionThread::WorkerThread);
+
+		const FLoreResult Result = LoreCore::WaitFor(Future);
+		TestTrue(TEXT("WaitFor returns the failure a worker future carries"), Result.Errors.Contains(Err));
+		TestFalse(TEXT("WaitFor consumes the failed future"), Future.IsValid());
+	}
+
+	// (b) A game-thread future waited on from the game thread would never return. This verifies the
+	// ensure fires and the call returns the diagnostic instead of hanging, leaving the future intact.
+	{
+		FLoreFuture Future = FailAsync(Err, ELoreCompletionThread::GameThread);
+
+		// The ensure emits a spread of error lines rather than one, as in FLoreRunAsyncTest.
+		AddExpectedErrorPlain(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedErrorPlain(TEXT("completes on ELoreCompletionThread::GameThread"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedErrorPlain(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedErrorPlain(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedError(TEXT("^\\s*$"), EAutomationExpectedErrorFlags::Contains, -1);
+
+		const FLoreResult Result = LoreCore::WaitFor(Future);
+
+		TestFalse(TEXT("The wait fails rather than succeeding"), Result.IsSuccess());
+		TestTrue(TEXT("The failure carries the self-deadlock diagnostic"),
+			Result.Errors.Contains(FString(GameThreadWaitError)));
+		TestTrue(TEXT("The refused future is left intact"), Future.IsValid());
+	}
+
+	// (c) A game-thread future waited on from a background thread is delivered by the game thread's
+	// ticker, which this test lets run by finishing its body and polling from a latent command.
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		UE_LOGF(LogTemp, Display, "LoreCore.LoreWaitFor: skipping the background-thread wait, the platform has no threads.");
+	}
+	else
+	{
+		const TSharedRef<FLoreFuture> GameThreadFuture = MakeShared<FLoreFuture>(
+			FailAsync(Err, ELoreCompletionThread::GameThread));
+
+		const TSharedRef<TFuture<FLoreResult>> Waiter = MakeShared<TFuture<FLoreResult>>(
+			Async(EAsyncExecution::Thread, [GameThreadFuture]()
+			{
+				return LoreCore::WaitFor(*GameThreadFuture);
+			}));
+
+		const double Deadline = FPlatformTime::Seconds() + 30.0;
+
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Waiter, Err, Deadline]()
+		{
+			if (Waiter->IsReady())
+			{
+				const FLoreResult& Result = Waiter->Get();
+				TestTrue(TEXT("A background WaitFor on a game-thread future returns its result"),
+					Result.Errors.Contains(Err));
+				return true;
+			}
+
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				AddError(TEXT("WaitFor on a GameThread future never returned on a background thread"));
+				return true;
+			}
+
+			return false;
+		}));
+	}
+
+	// (d) The diagnostic names the cause and both ways out.
+	{
+		const FString Message = GameThreadWaitError;
+		TestTrue(TEXT("The diagnostic names the core ticker"), Message.Contains(TEXT("core ticker")));
+		TestTrue(TEXT("The diagnostic names WorkerThread"), Message.Contains(TEXT("WorkerThread")));
+		TestTrue(TEXT("The diagnostic names Next()"), Message.Contains(TEXT("Next()")));
 	}
 
 	return true;

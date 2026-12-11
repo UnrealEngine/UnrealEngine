@@ -6,32 +6,10 @@
 #include "CoreMinimal.h"
 #include "Async/Future.h"
 
-#include "Async/Future.h"
-
 #include "LoreArgs.h"
+#include "LoreCompletion.h"
 #include "LoreEvents.h"
 #include "LoreResult.h"
-
-/**
- * Which thread an asynchronous operation's future is fulfilled on.
- *
- * The hop onto it happens before the promise is set, never inside the continuation: a continuation
- * attached to the future runs the moment the promise is fulfilled, so fulfilling on a Lore worker
- * thread would mean caller code had already started running inside Lore's runtime.
- */
-enum class ELoreCompletionThread : uint8
-{
-	/**
-	 * A UE background worker, never the game thread and never the thread that delivered END.
-	 *
-	 * The default, because it matches where this work runs today: post-call side effects already
-	 * execute on the source-control command thread once a blocking call has returned.
-	 */
-	WorkerThread,
-
-	/** The game thread, for a continuation that touches Slate, UObjects or provider state. */
-	GameThread,
-};
 
 /**
  * The Lore operation entry points.
@@ -62,7 +40,7 @@ LORECORE_API FLoreResult LoreAuthClear(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreAuthClearAsync(
+LORECORE_API FLoreFuture LoreAuthClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -88,7 +66,7 @@ LORECORE_API FLoreResult LoreAuthList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreAuthListAsync(
+LORECORE_API FLoreFuture LoreAuthListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -119,7 +97,7 @@ LORECORE_API FLoreResult LoreAuthLocalUserInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreAuthLocalUserInfoAsync(
+LORECORE_API FLoreFuture LoreAuthLocalUserInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthLocalUserInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -149,7 +127,7 @@ LORECORE_API FLoreResult LoreAuthLoginInteractive(
  * before this function returns. The future is fulfilled on CompletionThread once END arrives, which
  * is no sooner than the user completes the login.
  */
-LORECORE_API TFuture<FLoreResult> LoreAuthLoginInteractiveAsync(
+LORECORE_API FLoreFuture LoreAuthLoginInteractiveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthLoginInteractiveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -175,7 +153,7 @@ LORECORE_API FLoreResult LoreAuthLoginWithToken(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreAuthLoginWithTokenAsync(
+LORECORE_API FLoreFuture LoreAuthLoginWithTokenAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthLoginWithTokenArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -200,7 +178,7 @@ LORECORE_API FLoreResult LoreAuthLogout(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreAuthLogoutAsync(
+LORECORE_API FLoreFuture LoreAuthLogoutAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthLogoutArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -229,7 +207,7 @@ LORECORE_API FLoreResult LoreAuthUserInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreAuthUserInfoAsync(
+LORECORE_API FLoreFuture LoreAuthUserInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthUserInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -255,7 +233,7 @@ LORECORE_API FLoreResult LoreBranchArchive(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchArchiveAsync(
+LORECORE_API FLoreFuture LoreBranchArchiveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchArchiveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -290,7 +268,7 @@ LORECORE_API FLoreResult LoreBranchCreate(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchCreateAsync(
+LORECORE_API FLoreFuture LoreBranchCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -323,7 +301,7 @@ LORECORE_API FLoreResult LoreBranchDiff(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchDiffAsync(
+LORECORE_API FLoreFuture LoreBranchDiffAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchDiffArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -351,7 +329,7 @@ LORECORE_API FLoreResult LoreBranchInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchInfoAsync(
+LORECORE_API FLoreFuture LoreBranchInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -379,7 +357,7 @@ LORECORE_API FLoreResult LoreBranchLatestList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchLatestListAsync(
+LORECORE_API FLoreFuture LoreBranchLatestListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchLatestListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -408,7 +386,7 @@ LORECORE_API FLoreResult LoreBranchList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchListAsync(
+LORECORE_API FLoreFuture LoreBranchListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -437,7 +415,7 @@ LORECORE_API FLoreResult LoreBranchMergeAbort(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeAbortAsync(
+LORECORE_API FLoreFuture LoreBranchMergeAbortAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeAbortArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -465,7 +443,7 @@ LORECORE_API FLoreResult LoreBranchMergeConflictsList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeConflictsListAsync(
+LORECORE_API FLoreFuture LoreBranchMergeConflictsListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeConflictsListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -505,7 +483,7 @@ LORECORE_API FLoreResult LoreBranchMergeInto(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeIntoAsync(
+LORECORE_API FLoreFuture LoreBranchMergeIntoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeIntoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -533,7 +511,7 @@ LORECORE_API FLoreResult LoreBranchMergeResolve(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeResolveAsync(
+LORECORE_API FLoreFuture LoreBranchMergeResolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -561,7 +539,7 @@ LORECORE_API FLoreResult LoreBranchMergeResolveMine(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeResolveMineAsync(
+LORECORE_API FLoreFuture LoreBranchMergeResolveMineAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeResolveMineArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -589,7 +567,7 @@ LORECORE_API FLoreResult LoreBranchMergeResolveTheirs(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeResolveTheirsAsync(
+LORECORE_API FLoreFuture LoreBranchMergeResolveTheirsAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeResolveTheirsArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -618,7 +596,7 @@ LORECORE_API FLoreResult LoreBranchMergeRestart(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeRestartAsync(
+LORECORE_API FLoreFuture LoreBranchMergeRestartAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeRestartArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -657,7 +635,7 @@ LORECORE_API FLoreResult LoreBranchMergeStart(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeStartAsync(
+LORECORE_API FLoreFuture LoreBranchMergeStartAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeStartArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -685,7 +663,7 @@ LORECORE_API FLoreResult LoreBranchMergeUnresolve(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMergeUnresolveAsync(
+LORECORE_API FLoreFuture LoreBranchMergeUnresolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeUnresolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -711,7 +689,7 @@ LORECORE_API FLoreResult LoreBranchMetadataClear(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMetadataClearAsync(
+LORECORE_API FLoreFuture LoreBranchMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -737,7 +715,7 @@ LORECORE_API FLoreResult LoreBranchMetadataGet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMetadataGetAsync(
+LORECORE_API FLoreFuture LoreBranchMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -763,7 +741,7 @@ LORECORE_API FLoreResult LoreBranchMetadataSet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchMetadataSetAsync(
+LORECORE_API FLoreFuture LoreBranchMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -790,7 +768,7 @@ LORECORE_API FLoreResult LoreBranchProtect(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchProtectAsync(
+LORECORE_API FLoreFuture LoreBranchProtectAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchProtectArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -828,7 +806,7 @@ LORECORE_API FLoreResult LoreBranchPush(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchPushAsync(
+LORECORE_API FLoreFuture LoreBranchPushAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchPushArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -856,7 +834,7 @@ LORECORE_API FLoreResult LoreBranchReset(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchResetAsync(
+LORECORE_API FLoreFuture LoreBranchResetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchResetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -890,7 +868,7 @@ LORECORE_API FLoreResult LoreBranchSwitch(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchSwitchAsync(
+LORECORE_API FLoreFuture LoreBranchSwitchAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchSwitchArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -916,7 +894,7 @@ LORECORE_API FLoreResult LoreBranchUnprotect(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreBranchUnprotectAsync(
+LORECORE_API FLoreFuture LoreBranchUnprotectAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchUnprotectArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -944,7 +922,7 @@ LORECORE_API FLoreResult LoreFileAudit(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileAuditAsync(
+LORECORE_API FLoreFuture LoreFileAuditAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileAuditArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -972,7 +950,7 @@ LORECORE_API FLoreResult LoreFileDependencyAdd(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileDependencyAddAsync(
+LORECORE_API FLoreFuture LoreFileDependencyAddAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDependencyAddArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1002,7 +980,7 @@ LORECORE_API FLoreResult LoreFileDependencyList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileDependencyListAsync(
+LORECORE_API FLoreFuture LoreFileDependencyListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDependencyListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1030,7 +1008,7 @@ LORECORE_API FLoreResult LoreFileDependencyRemove(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileDependencyRemoveAsync(
+LORECORE_API FLoreFuture LoreFileDependencyRemoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDependencyRemoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1056,7 +1034,7 @@ LORECORE_API FLoreResult LoreFileDiff(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileDiffAsync(
+LORECORE_API FLoreFuture LoreFileDiffAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDiffArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1087,7 +1065,7 @@ LORECORE_API FLoreResult LoreFileDirty(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileDirtyAsync(
+LORECORE_API FLoreFuture LoreFileDirtyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDirtyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1117,7 +1095,7 @@ LORECORE_API FLoreResult LoreFileDirtyCopy(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileDirtyCopyAsync(
+LORECORE_API FLoreFuture LoreFileDirtyCopyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDirtyCopyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1147,7 +1125,7 @@ LORECORE_API FLoreResult LoreFileDirtyMove(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileDirtyMoveAsync(
+LORECORE_API FLoreFuture LoreFileDirtyMoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDirtyMoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1176,7 +1154,7 @@ LORECORE_API FLoreResult LoreFileDump(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileDumpAsync(
+LORECORE_API FLoreFuture LoreFileDumpAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDumpArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1202,7 +1180,7 @@ LORECORE_API FLoreResult LoreFileHash(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileHashAsync(
+LORECORE_API FLoreFuture LoreFileHashAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileHashArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1228,7 +1206,7 @@ LORECORE_API FLoreResult LoreFileHistory(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileHistoryAsync(
+LORECORE_API FLoreFuture LoreFileHistoryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileHistoryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1254,7 +1232,7 @@ LORECORE_API FLoreResult LoreFileInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileInfoAsync(
+LORECORE_API FLoreFuture LoreFileInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1280,7 +1258,7 @@ LORECORE_API FLoreResult LoreFileMetadataClear(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileMetadataClearAsync(
+LORECORE_API FLoreFuture LoreFileMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1306,7 +1284,7 @@ LORECORE_API FLoreResult LoreFileMetadataGet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileMetadataGetAsync(
+LORECORE_API FLoreFuture LoreFileMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1332,7 +1310,7 @@ LORECORE_API FLoreResult LoreFileMetadataList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileMetadataListAsync(
+LORECORE_API FLoreFuture LoreFileMetadataListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileMetadataListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1358,7 +1336,7 @@ LORECORE_API FLoreResult LoreFileMetadataSet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileMetadataSetAsync(
+LORECORE_API FLoreFuture LoreFileMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1388,7 +1366,7 @@ LORECORE_API FLoreResult LoreFileObliterate(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileObliterateAsync(
+LORECORE_API FLoreFuture LoreFileObliterateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileObliterateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1420,7 +1398,7 @@ LORECORE_API FLoreResult LoreFileReset(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileResetAsync(
+LORECORE_API FLoreFuture LoreFileResetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileResetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1450,7 +1428,7 @@ LORECORE_API FLoreResult LoreFileResetToLastMerged(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileResetToLastMergedAsync(
+LORECORE_API FLoreFuture LoreFileResetToLastMergedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileResetToLastMergedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1479,7 +1457,7 @@ LORECORE_API FLoreResult LoreFileStage(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileStageAsync(
+LORECORE_API FLoreFuture LoreFileStageAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileStageArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1508,7 +1486,7 @@ LORECORE_API FLoreResult LoreFileStageMerge(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileStageMergeAsync(
+LORECORE_API FLoreFuture LoreFileStageMergeAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileStageMergeArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1537,7 +1515,7 @@ LORECORE_API FLoreResult LoreFileStageMove(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileStageMoveAsync(
+LORECORE_API FLoreFuture LoreFileStageMoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileStageMoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1566,7 +1544,7 @@ LORECORE_API FLoreResult LoreFileUnstage(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileUnstageAsync(
+LORECORE_API FLoreFuture LoreFileUnstageAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileUnstageArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1596,7 +1574,7 @@ LORECORE_API FLoreResult LoreFileWrite(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreFileWriteAsync(
+LORECORE_API FLoreFuture LoreFileWriteAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileWriteArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1623,7 +1601,7 @@ LORECORE_API FLoreResult LoreLayerAdd(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLayerAddAsync(
+LORECORE_API FLoreFuture LoreLayerAddAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLayerAddArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1650,7 +1628,7 @@ LORECORE_API FLoreResult LoreLayerList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLayerListAsync(
+LORECORE_API FLoreFuture LoreLayerListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLayerListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1677,7 +1655,7 @@ LORECORE_API FLoreResult LoreLayerRemove(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLayerRemoveAsync(
+LORECORE_API FLoreFuture LoreLayerRemoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLayerRemoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1707,7 +1685,7 @@ LORECORE_API FLoreResult LoreLinkAdd(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLinkAddAsync(
+LORECORE_API FLoreFuture LoreLinkAddAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkAddArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1734,7 +1712,7 @@ LORECORE_API FLoreResult LoreLinkInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLinkInfoAsync(
+LORECORE_API FLoreFuture LoreLinkInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1761,7 +1739,7 @@ LORECORE_API FLoreResult LoreLinkList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLinkListAsync(
+LORECORE_API FLoreFuture LoreLinkListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1789,7 +1767,7 @@ LORECORE_API FLoreResult LoreLinkListStaged(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLinkListStagedAsync(
+LORECORE_API FLoreFuture LoreLinkListStagedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkListStagedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1815,7 +1793,7 @@ LORECORE_API FLoreResult LoreLinkRemove(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLinkRemoveAsync(
+LORECORE_API FLoreFuture LoreLinkRemoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkRemoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1841,7 +1819,7 @@ LORECORE_API FLoreResult LoreLinkUpdate(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLinkUpdateAsync(
+LORECORE_API FLoreFuture LoreLinkUpdateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkUpdateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1869,7 +1847,7 @@ LORECORE_API FLoreResult LoreLockFileAcquire(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLockFileAcquireAsync(
+LORECORE_API FLoreFuture LoreLockFileAcquireAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLockFileAcquireArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1896,7 +1874,7 @@ LORECORE_API FLoreResult LoreLockFileQuery(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLockFileQueryAsync(
+LORECORE_API FLoreFuture LoreLockFileQueryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLockFileQueryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1924,7 +1902,7 @@ LORECORE_API FLoreResult LoreLockFileRelease(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLockFileReleaseAsync(
+LORECORE_API FLoreFuture LoreLockFileReleaseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLockFileReleaseArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1951,7 +1929,7 @@ LORECORE_API FLoreResult LoreLockFileStatus(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreLockFileStatusAsync(
+LORECORE_API FLoreFuture LoreLockFileStatusAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLockFileStatusArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1983,7 +1961,7 @@ LORECORE_API FLoreResult LoreNotificationSubscribe(
  * before this function returns. The future is fulfilled on CompletionThread once END arrives, which
  * is no sooner than the subscription ends.
  */
-LORECORE_API TFuture<FLoreResult> LoreNotificationSubscribeAsync(
+LORECORE_API FLoreFuture LoreNotificationSubscribeAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreNotificationSubscribeArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2009,7 +1987,7 @@ LORECORE_API FLoreResult LoreNotificationUnsubscribe(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreNotificationUnsubscribeAsync(
+LORECORE_API FLoreFuture LoreNotificationUnsubscribeAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreNotificationUnsubscribeArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2041,7 +2019,7 @@ LORECORE_API FLoreResult LoreRepositoryClone(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryCloneAsync(
+LORECORE_API FLoreFuture LoreRepositoryCloneAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryCloneArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2067,7 +2045,7 @@ LORECORE_API FLoreResult LoreRepositoryConfigGet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryConfigGetAsync(
+LORECORE_API FLoreFuture LoreRepositoryConfigGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryConfigGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2093,7 +2071,7 @@ LORECORE_API FLoreResult LoreRepositoryCreate(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryCreateAsync(
+LORECORE_API FLoreFuture LoreRepositoryCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2119,7 +2097,7 @@ LORECORE_API FLoreResult LoreRepositoryDelete(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryDeleteAsync(
+LORECORE_API FLoreFuture LoreRepositoryDeleteAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryDeleteArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2147,7 +2125,7 @@ LORECORE_API FLoreResult LoreRepositoryDump(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryDumpAsync(
+LORECORE_API FLoreFuture LoreRepositoryDumpAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryDumpArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2173,7 +2151,7 @@ LORECORE_API FLoreResult LoreRepositoryFlush(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryFlushAsync(
+LORECORE_API FLoreFuture LoreRepositoryFlushAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryFlushArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2199,7 +2177,7 @@ LORECORE_API FLoreResult LoreRepositoryGc(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryGcAsync(
+LORECORE_API FLoreFuture LoreRepositoryGcAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryGcArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2225,7 +2203,7 @@ LORECORE_API FLoreResult LoreRepositoryInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryInfoAsync(
+LORECORE_API FLoreFuture LoreRepositoryInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2258,7 +2236,7 @@ LORECORE_API FLoreResult LoreRepositoryInstanceClone(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryInstanceCloneAsync(
+LORECORE_API FLoreFuture LoreRepositoryInstanceCloneAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceCloneArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2290,7 +2268,7 @@ LORECORE_API FLoreResult LoreRepositoryInstanceDelete(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryInstanceDeleteAsync(
+LORECORE_API FLoreFuture LoreRepositoryInstanceDeleteAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceDeleteArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2316,7 +2294,7 @@ LORECORE_API FLoreResult LoreRepositoryInstanceList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryInstanceListAsync(
+LORECORE_API FLoreFuture LoreRepositoryInstanceListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2345,7 +2323,7 @@ LORECORE_API FLoreResult LoreRepositoryInstanceMove(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryInstanceMoveAsync(
+LORECORE_API FLoreFuture LoreRepositoryInstanceMoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceMoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2371,7 +2349,7 @@ LORECORE_API FLoreResult LoreRepositoryInstancePrune(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryInstancePruneAsync(
+LORECORE_API FLoreFuture LoreRepositoryInstancePruneAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstancePruneArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2397,7 +2375,7 @@ LORECORE_API FLoreResult LoreRepositoryList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryListAsync(
+LORECORE_API FLoreFuture LoreRepositoryListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2423,7 +2401,7 @@ LORECORE_API FLoreResult LoreRepositoryMetadataClear(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryMetadataClearAsync(
+LORECORE_API FLoreFuture LoreRepositoryMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2449,7 +2427,7 @@ LORECORE_API FLoreResult LoreRepositoryMetadataGet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryMetadataGetAsync(
+LORECORE_API FLoreFuture LoreRepositoryMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2475,7 +2453,7 @@ LORECORE_API FLoreResult LoreRepositoryMetadataSet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryMetadataSetAsync(
+LORECORE_API FLoreFuture LoreRepositoryMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2502,7 +2480,7 @@ LORECORE_API FLoreResult LoreRepositoryRelease(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryReleaseAsync(
+LORECORE_API FLoreFuture LoreRepositoryReleaseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryReleaseArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2540,7 +2518,7 @@ LORECORE_API FLoreResult LoreRepositoryRename(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryRenameAsync(
+LORECORE_API FLoreFuture LoreRepositoryRenameAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryRenameArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2571,7 +2549,7 @@ LORECORE_API FLoreResult LoreRepositoryStatus(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryStatusAsync(
+LORECORE_API FLoreFuture LoreRepositoryStatusAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryStatusArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2597,7 +2575,7 @@ LORECORE_API FLoreResult LoreRepositoryStoreImmutableQuery(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryStoreImmutableQueryAsync(
+LORECORE_API FLoreFuture LoreRepositoryStoreImmutableQueryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryStoreImmutableQueryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2624,7 +2602,7 @@ LORECORE_API FLoreResult LoreRepositoryUpdatePath(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryUpdatePathAsync(
+LORECORE_API FLoreFuture LoreRepositoryUpdatePathAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryUpdatePathArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2654,7 +2632,7 @@ LORECORE_API FLoreResult LoreRepositoryVerifyState(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRepositoryVerifyStateAsync(
+LORECORE_API FLoreFuture LoreRepositoryVerifyStateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryVerifyStateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2681,7 +2659,7 @@ LORECORE_API FLoreResult LoreRevisionAmend(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionAmendAsync(
+LORECORE_API FLoreFuture LoreRevisionAmendAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionAmendArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2715,7 +2693,7 @@ LORECORE_API FLoreResult LoreRevisionBisect(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionBisectAsync(
+LORECORE_API FLoreFuture LoreRevisionBisectAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionBisectArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2751,7 +2729,7 @@ LORECORE_API FLoreResult LoreRevisionCherryPick(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionCherryPickAsync(
+LORECORE_API FLoreFuture LoreRevisionCherryPickAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionCherryPickArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2783,7 +2761,7 @@ LORECORE_API FLoreResult LoreRevisionCommit(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionCommitAsync(
+LORECORE_API FLoreFuture LoreRevisionCommitAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionCommitArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2811,7 +2789,7 @@ LORECORE_API FLoreResult LoreRevisionDiff(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionDiffAsync(
+LORECORE_API FLoreFuture LoreRevisionDiffAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionDiffArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2837,7 +2815,7 @@ LORECORE_API FLoreResult LoreRevisionFind(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionFindAsync(
+LORECORE_API FLoreFuture LoreRevisionFindAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionFindArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2866,7 +2844,7 @@ LORECORE_API FLoreResult LoreRevisionGraphBranchArchive(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchArchiveAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphBranchArchiveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchArchiveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2894,7 +2872,7 @@ LORECORE_API FLoreResult LoreRevisionGraphBranchCreate(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchCreateAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphBranchCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2924,7 +2902,7 @@ LORECORE_API FLoreResult LoreRevisionGraphBranchList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchListAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphBranchListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2953,7 +2931,7 @@ LORECORE_API FLoreResult LoreRevisionGraphBranchMetadataGet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchMetadataGetAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphBranchMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2982,7 +2960,7 @@ LORECORE_API FLoreResult LoreRevisionGraphBranchMetadataSet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchMetadataSetAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphBranchMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3012,7 +2990,7 @@ LORECORE_API FLoreResult LoreRevisionGraphBranchPush(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchPushAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphBranchPushAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchPushArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3042,7 +3020,7 @@ LORECORE_API FLoreResult LoreRevisionGraphBranchResolve(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchResolveAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphBranchResolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3069,7 +3047,7 @@ LORECORE_API FLoreResult LoreRevisionGraphBranchSync(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphBranchSyncAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphBranchSyncAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchSyncArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3097,7 +3075,7 @@ LORECORE_API FLoreResult LoreRevisionGraphRevisionResolve(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionGraphRevisionResolveAsync(
+LORECORE_API FLoreFuture LoreRevisionGraphRevisionResolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphRevisionResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3125,7 +3103,7 @@ LORECORE_API FLoreResult LoreRevisionHistory(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionHistoryAsync(
+LORECORE_API FLoreFuture LoreRevisionHistoryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionHistoryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3156,7 +3134,7 @@ LORECORE_API FLoreResult LoreRevisionInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionInfoAsync(
+LORECORE_API FLoreFuture LoreRevisionInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3182,7 +3160,7 @@ LORECORE_API FLoreResult LoreRevisionMetadataClear(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionMetadataClearAsync(
+LORECORE_API FLoreFuture LoreRevisionMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3208,7 +3186,7 @@ LORECORE_API FLoreResult LoreRevisionMetadataGet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionMetadataGetAsync(
+LORECORE_API FLoreFuture LoreRevisionMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3235,7 +3213,7 @@ LORECORE_API FLoreResult LoreRevisionMetadataList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionMetadataListAsync(
+LORECORE_API FLoreFuture LoreRevisionMetadataListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionMetadataListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3260,7 +3238,7 @@ LORECORE_API FLoreResult LoreRevisionMetadataSet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionMetadataSetAsync(
+LORECORE_API FLoreFuture LoreRevisionMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3301,7 +3279,7 @@ LORECORE_API FLoreResult LoreRevisionRestore(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionRestoreAsync(
+LORECORE_API FLoreFuture LoreRevisionRestoreAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRestoreArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3337,7 +3315,7 @@ LORECORE_API FLoreResult LoreRevisionRevert(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionRevertAsync(
+LORECORE_API FLoreFuture LoreRevisionRevertAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3366,7 +3344,7 @@ LORECORE_API FLoreResult LoreRevisionRevertAbort(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionRevertAbortAsync(
+LORECORE_API FLoreFuture LoreRevisionRevertAbortAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertAbortArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3395,7 +3373,7 @@ LORECORE_API FLoreResult LoreRevisionRevertResolve(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionRevertResolveAsync(
+LORECORE_API FLoreFuture LoreRevisionRevertResolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3424,7 +3402,7 @@ LORECORE_API FLoreResult LoreRevisionRevertResolveMine(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionRevertResolveMineAsync(
+LORECORE_API FLoreFuture LoreRevisionRevertResolveMineAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertResolveMineArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3453,7 +3431,7 @@ LORECORE_API FLoreResult LoreRevisionRevertResolveTheirs(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionRevertResolveTheirsAsync(
+LORECORE_API FLoreFuture LoreRevisionRevertResolveTheirsAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertResolveTheirsArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3483,7 +3461,7 @@ LORECORE_API FLoreResult LoreRevisionRevertRestart(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionRevertRestartAsync(
+LORECORE_API FLoreFuture LoreRevisionRevertRestartAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertRestartArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3511,7 +3489,7 @@ LORECORE_API FLoreResult LoreRevisionRevertUnresolve(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionRevertUnresolveAsync(
+LORECORE_API FLoreFuture LoreRevisionRevertUnresolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertUnresolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3554,7 +3532,7 @@ LORECORE_API FLoreResult LoreRevisionSync(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionSyncAsync(
+LORECORE_API FLoreFuture LoreRevisionSyncAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionSyncArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3583,7 +3561,7 @@ LORECORE_API FLoreResult LoreRevisionTreeAdd(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeAddAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeAddAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeAddArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3609,7 +3587,7 @@ LORECORE_API FLoreResult LoreRevisionTreeClose(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeCloseAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeCloseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeCloseArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3639,7 +3617,7 @@ LORECORE_API FLoreResult LoreRevisionTreeCommit(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeCommitAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeCommitAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeCommitArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3668,7 +3646,7 @@ LORECORE_API FLoreResult LoreRevisionTreeDelete(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeDeleteAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeDeleteAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeDeleteArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3695,7 +3673,7 @@ LORECORE_API FLoreResult LoreRevisionTreeInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeInfoAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3725,7 +3703,7 @@ LORECORE_API FLoreResult LoreRevisionTreeListChildren(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeListChildrenAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeListChildrenAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeListChildrenArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3751,7 +3729,7 @@ LORECORE_API FLoreResult LoreRevisionTreeLoad(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeLoadAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeLoadAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeLoadArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3781,7 +3759,7 @@ LORECORE_API FLoreResult LoreRevisionTreeMetadataClear(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeMetadataClearAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3812,7 +3790,7 @@ LORECORE_API FLoreResult LoreRevisionTreeMetadataGet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeMetadataGetAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3842,7 +3820,7 @@ LORECORE_API FLoreResult LoreRevisionTreeMetadataSet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeMetadataSetAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3871,7 +3849,7 @@ LORECORE_API FLoreResult LoreRevisionTreeModify(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeModifyAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeModifyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeModifyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3901,7 +3879,7 @@ LORECORE_API FLoreResult LoreRevisionTreeMove(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeMoveAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeMoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeMoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3928,7 +3906,7 @@ LORECORE_API FLoreResult LoreRevisionTreeNodeInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeNodeInfoAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeNodeInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeNodeInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3954,7 +3932,7 @@ LORECORE_API FLoreResult LoreRevisionTreeNodePath(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeNodePathAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeNodePathAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeNodePathArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3981,7 +3959,7 @@ LORECORE_API FLoreResult LoreRevisionTreeResolvePath(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreRevisionTreeResolvePathAsync(
+LORECORE_API FLoreFuture LoreRevisionTreeResolvePathAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeResolvePathArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4010,7 +3988,7 @@ LORECORE_API FLoreResult LoreScopeArchive(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreScopeArchiveAsync(
+LORECORE_API FLoreFuture LoreScopeArchiveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreScopeArchiveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4042,7 +4020,7 @@ LORECORE_API FLoreResult LoreScopeCreate(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreScopeCreateAsync(
+LORECORE_API FLoreFuture LoreScopeCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreScopeCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4070,7 +4048,7 @@ LORECORE_API FLoreResult LoreScopeInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreScopeInfoAsync(
+LORECORE_API FLoreFuture LoreScopeInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreScopeInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4098,7 +4076,7 @@ LORECORE_API FLoreResult LoreScopeRename(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreScopeRenameAsync(
+LORECORE_API FLoreFuture LoreScopeRenameAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreScopeRenameArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4125,7 +4103,7 @@ LORECORE_API FLoreResult LoreServiceSetExecutable(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreServiceSetExecutableAsync(
+LORECORE_API FLoreFuture LoreServiceSetExecutableAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceSetExecutableArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4155,7 +4133,7 @@ LORECORE_API FLoreResult LoreServiceSetExternalDirectory(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreServiceSetExternalDirectoryAsync(
+LORECORE_API FLoreFuture LoreServiceSetExternalDirectoryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceSetExternalDirectoryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4182,7 +4160,7 @@ LORECORE_API FLoreResult LoreServiceSetUseAutomatically(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreServiceSetUseAutomaticallyAsync(
+LORECORE_API FLoreFuture LoreServiceSetUseAutomaticallyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceSetUseAutomaticallyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4208,7 +4186,7 @@ LORECORE_API FLoreResult LoreServiceStart(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreServiceStartAsync(
+LORECORE_API FLoreFuture LoreServiceStartAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceStartArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4237,7 +4215,7 @@ LORECORE_API FLoreResult LoreServiceStatus(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreServiceStatusAsync(
+LORECORE_API FLoreFuture LoreServiceStatusAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceStatusArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4263,7 +4241,7 @@ LORECORE_API FLoreResult LoreServiceStop(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreServiceStopAsync(
+LORECORE_API FLoreFuture LoreServiceStopAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceStopArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4289,7 +4267,7 @@ LORECORE_API FLoreResult LoreSharedStoreCreate(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreSharedStoreCreateAsync(
+LORECORE_API FLoreFuture LoreSharedStoreCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreSharedStoreCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4316,7 +4294,7 @@ LORECORE_API FLoreResult LoreSharedStoreInfo(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreSharedStoreInfoAsync(
+LORECORE_API FLoreFuture LoreSharedStoreInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreSharedStoreInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4342,7 +4320,7 @@ LORECORE_API FLoreResult LoreSharedStoreList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreSharedStoreListAsync(
+LORECORE_API FLoreFuture LoreSharedStoreListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreSharedStoreListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4368,7 +4346,7 @@ LORECORE_API FLoreResult LoreSharedStoreSetUseAutomatically(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreSharedStoreSetUseAutomaticallyAsync(
+LORECORE_API FLoreFuture LoreSharedStoreSetUseAutomaticallyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreSharedStoreSetUseAutomaticallyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4397,7 +4375,7 @@ LORECORE_API FLoreResult LoreStorageClose(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageCloseAsync(
+LORECORE_API FLoreFuture LoreStorageCloseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageCloseArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4427,7 +4405,7 @@ LORECORE_API FLoreResult LoreStorageCopy(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageCopyAsync(
+LORECORE_API FLoreFuture LoreStorageCopyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageCopyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4457,7 +4435,7 @@ LORECORE_API FLoreResult LoreStorageFlush(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageFlushAsync(
+LORECORE_API FLoreFuture LoreStorageFlushAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageFlushArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4486,7 +4464,7 @@ LORECORE_API FLoreResult LoreStorageGet(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageGetAsync(
+LORECORE_API FLoreFuture LoreStorageGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4517,7 +4495,7 @@ LORECORE_API FLoreResult LoreStorageGetFile(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageGetFileAsync(
+LORECORE_API FLoreFuture LoreStorageGetFileAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetFileArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4548,7 +4526,7 @@ LORECORE_API FLoreResult LoreStorageGetFileResolved(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageGetFileResolvedAsync(
+LORECORE_API FLoreFuture LoreStorageGetFileResolvedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetFileResolvedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4576,7 +4554,7 @@ LORECORE_API FLoreResult LoreStorageGetMetadata(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageGetMetadataAsync(
+LORECORE_API FLoreFuture LoreStorageGetMetadataAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetMetadataArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4610,7 +4588,7 @@ LORECORE_API FLoreResult LoreStorageGetResolved(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageGetResolvedAsync(
+LORECORE_API FLoreFuture LoreStorageGetResolvedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetResolvedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4640,7 +4618,7 @@ LORECORE_API FLoreResult LoreStorageMutableCompareAndSwap(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageMutableCompareAndSwapAsync(
+LORECORE_API FLoreFuture LoreStorageMutableCompareAndSwapAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageMutableCompareAndSwapArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4673,7 +4651,7 @@ LORECORE_API FLoreResult LoreStorageMutableList(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageMutableListAsync(
+LORECORE_API FLoreFuture LoreStorageMutableListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageMutableListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4700,7 +4678,7 @@ LORECORE_API FLoreResult LoreStorageMutableLoad(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageMutableLoadAsync(
+LORECORE_API FLoreFuture LoreStorageMutableLoadAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageMutableLoadArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4729,7 +4707,7 @@ LORECORE_API FLoreResult LoreStorageMutableStore(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageMutableStoreAsync(
+LORECORE_API FLoreFuture LoreStorageMutableStoreAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageMutableStoreArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4758,7 +4736,7 @@ LORECORE_API FLoreResult LoreStorageObliterate(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageObliterateAsync(
+LORECORE_API FLoreFuture LoreStorageObliterateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageObliterateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4785,7 +4763,7 @@ LORECORE_API FLoreResult LoreStorageOpen(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageOpenAsync(
+LORECORE_API FLoreFuture LoreStorageOpenAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageOpenArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4816,7 +4794,7 @@ LORECORE_API FLoreResult LoreStoragePut(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStoragePutAsync(
+LORECORE_API FLoreFuture LoreStoragePutAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStoragePutArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4846,7 +4824,7 @@ LORECORE_API FLoreResult LoreStoragePutFile(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStoragePutFileAsync(
+LORECORE_API FLoreFuture LoreStoragePutFileAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStoragePutFileArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4879,7 +4857,7 @@ LORECORE_API FLoreResult LoreStoragePutFileResolved(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStoragePutFileResolvedAsync(
+LORECORE_API FLoreFuture LoreStoragePutFileResolvedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStoragePutFileResolvedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4916,7 +4894,7 @@ LORECORE_API FLoreResult LoreStoragePutResolved(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStoragePutResolvedAsync(
+LORECORE_API FLoreFuture LoreStoragePutResolvedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStoragePutResolvedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4948,7 +4926,7 @@ LORECORE_API FLoreResult LoreStorageUpload(
  * The callback is invoked on a Lore worker thread, once per event, in arrival order, and may run
  * before this function returns. The future is fulfilled on CompletionThread once END arrives.
  */
-LORECORE_API TFuture<FLoreResult> LoreStorageUploadAsync(
+LORECORE_API FLoreFuture LoreStorageUploadAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageUploadArgs& Args,
 	FLoreEventCallbackConfig Callback,

@@ -299,7 +299,7 @@ FLoreResult RunSync(
  * A stream that never reaches END has nowhere left to report itself: unlike the blocking driver
  * this one is long gone by then, so the future never resolves and the state is never freed.
  */
-TFuture<FLoreResult> RunAsync(
+FLoreFuture RunAsync(
 	const FLoreGlobalArgs& Globals,
 	TUniqueFunction<void(const lore_global_args_t*, lore_event_callback_config_t)> Invoke,
 	FLoreEventCallbackConfig Callback,
@@ -324,13 +324,18 @@ TFuture<FLoreResult> RunAsync(
 	Invoke(&NativeGlobals, NativeConfig);
 
 	// Nothing below may touch the state: END may already have fulfilled the promise and freed it.
-	return Future;
+	return FLoreFuture(MoveTemp(Future), CompletionThread);
 }
 
 /**
  * The one text a build without the Lore library reports, so no operation writes its own.
  */
 extern const TCHAR* const LibraryUnavailableError = TEXT("Lorelib is not available on this platform.");
+
+/**
+ * The text WaitFor fails with when it is called on the game thread for a future that completes on it.
+ */
+extern const TCHAR* const GameThreadWaitError = TEXT("LoreCore::WaitFor was called on the game thread for a future that completes on ELoreCompletionThread::GameThread. Cause: a game-thread completion is delivered by a one-shot core ticker, which cannot tick while the game thread is blocked in this wait, so the wait would never return. Remedy: request ELoreCompletionThread::WorkerThread for a call you block on, or keep GameThread and attach a continuation with Next() instead of waiting.");
 
 /**
  * The result of a call that never reached Lore: a precondition the caller failed, or a build where
@@ -350,7 +355,7 @@ FLoreResult FailSync(FString Error)
  * Resolved through the same hop as a normal completion, so a continuation runs on the thread the
  * caller asked for.
  */
-TFuture<FLoreResult> FailAsync(FString Error, ELoreCompletionThread CompletionThread)
+FLoreFuture FailAsync(FString Error, ELoreCompletionThread CompletionThread)
 {
 	TPromise<FLoreResult> Promise;
 	TFuture<FLoreResult> Future = Promise.GetFuture();
@@ -361,10 +366,27 @@ TFuture<FLoreResult> FailAsync(FString Error, ELoreCompletionThread CompletionTh
 			Promise.EmplaceValue(FailSync(MoveTemp(Error)));
 		});
 
-	return Future;
+	return FLoreFuture(MoveTemp(Future), CompletionThread);
 }
 
 } // namespace LoreCore::Private
+
+FLoreResult LoreCore::WaitFor(FLoreFuture& Future)
+{
+	if (!ensureMsgf(Future.IsValid(), TEXT("LoreCore::WaitFor called on an invalid (default or already consumed) future.")))
+	{
+		return Private::FailSync(TEXT("WaitFor: the future is invalid."));
+	}
+
+	const bool bWouldSelfDeadlock = IsInGameThread() && Future.GetCompletionThread() == ELoreCompletionThread::GameThread;
+	if (!ensureMsgf(!bWouldSelfDeadlock, TEXT("%s"), Private::GameThreadWaitError))
+	{
+		// Waiting here would never return, so fail the call instead. The future stays valid and still resolves on the game thread.
+		return Private::FailSync(Private::GameThreadWaitError);
+	}
+
+	return Future.Consume();
+}
 
 FLoreResult LoreCore::LoreAuthClear(
 	const FLoreGlobalArgs& Globals,
@@ -385,7 +407,7 @@ FLoreResult LoreCore::LoreAuthClear(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreAuthClearAsync(
+FLoreFuture LoreCore::LoreAuthClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -425,7 +447,7 @@ FLoreResult LoreCore::LoreAuthList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreAuthListAsync(
+FLoreFuture LoreCore::LoreAuthListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -465,7 +487,7 @@ FLoreResult LoreCore::LoreAuthLocalUserInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreAuthLocalUserInfoAsync(
+FLoreFuture LoreCore::LoreAuthLocalUserInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthLocalUserInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -505,7 +527,7 @@ FLoreResult LoreCore::LoreAuthLoginInteractive(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreAuthLoginInteractiveAsync(
+FLoreFuture LoreCore::LoreAuthLoginInteractiveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthLoginInteractiveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -545,7 +567,7 @@ FLoreResult LoreCore::LoreAuthLoginWithToken(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreAuthLoginWithTokenAsync(
+FLoreFuture LoreCore::LoreAuthLoginWithTokenAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthLoginWithTokenArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -585,7 +607,7 @@ FLoreResult LoreCore::LoreAuthLogout(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreAuthLogoutAsync(
+FLoreFuture LoreCore::LoreAuthLogoutAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthLogoutArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -625,7 +647,7 @@ FLoreResult LoreCore::LoreAuthUserInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreAuthUserInfoAsync(
+FLoreFuture LoreCore::LoreAuthUserInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreAuthUserInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -665,7 +687,7 @@ FLoreResult LoreCore::LoreBranchArchive(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchArchiveAsync(
+FLoreFuture LoreCore::LoreBranchArchiveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchArchiveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -705,7 +727,7 @@ FLoreResult LoreCore::LoreBranchCreate(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchCreateAsync(
+FLoreFuture LoreCore::LoreBranchCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -745,7 +767,7 @@ FLoreResult LoreCore::LoreBranchDiff(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchDiffAsync(
+FLoreFuture LoreCore::LoreBranchDiffAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchDiffArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -785,7 +807,7 @@ FLoreResult LoreCore::LoreBranchInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchInfoAsync(
+FLoreFuture LoreCore::LoreBranchInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -825,7 +847,7 @@ FLoreResult LoreCore::LoreBranchLatestList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchLatestListAsync(
+FLoreFuture LoreCore::LoreBranchLatestListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchLatestListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -865,7 +887,7 @@ FLoreResult LoreCore::LoreBranchList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchListAsync(
+FLoreFuture LoreCore::LoreBranchListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -907,7 +929,7 @@ FLoreResult LoreCore::LoreBranchMergeAbort(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeAbortAsync(
+FLoreFuture LoreCore::LoreBranchMergeAbortAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeAbortArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -947,7 +969,7 @@ FLoreResult LoreCore::LoreBranchMergeConflictsList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeConflictsListAsync(
+FLoreFuture LoreCore::LoreBranchMergeConflictsListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeConflictsListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -989,7 +1011,7 @@ FLoreResult LoreCore::LoreBranchMergeInto(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeIntoAsync(
+FLoreFuture LoreCore::LoreBranchMergeIntoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeIntoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1031,7 +1053,7 @@ FLoreResult LoreCore::LoreBranchMergeResolve(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveAsync(
+FLoreFuture LoreCore::LoreBranchMergeResolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1073,7 +1095,7 @@ FLoreResult LoreCore::LoreBranchMergeResolveMine(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveMineAsync(
+FLoreFuture LoreCore::LoreBranchMergeResolveMineAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeResolveMineArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1115,7 +1137,7 @@ FLoreResult LoreCore::LoreBranchMergeResolveTheirs(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeResolveTheirsAsync(
+FLoreFuture LoreCore::LoreBranchMergeResolveTheirsAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeResolveTheirsArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1157,7 +1179,7 @@ FLoreResult LoreCore::LoreBranchMergeRestart(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeRestartAsync(
+FLoreFuture LoreCore::LoreBranchMergeRestartAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeRestartArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1199,7 +1221,7 @@ FLoreResult LoreCore::LoreBranchMergeStart(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeStartAsync(
+FLoreFuture LoreCore::LoreBranchMergeStartAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeStartArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1241,7 +1263,7 @@ FLoreResult LoreCore::LoreBranchMergeUnresolve(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMergeUnresolveAsync(
+FLoreFuture LoreCore::LoreBranchMergeUnresolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMergeUnresolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1281,7 +1303,7 @@ FLoreResult LoreCore::LoreBranchMetadataClear(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMetadataClearAsync(
+FLoreFuture LoreCore::LoreBranchMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1321,7 +1343,7 @@ FLoreResult LoreCore::LoreBranchMetadataGet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMetadataGetAsync(
+FLoreFuture LoreCore::LoreBranchMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1361,7 +1383,7 @@ FLoreResult LoreCore::LoreBranchMetadataSet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchMetadataSetAsync(
+FLoreFuture LoreCore::LoreBranchMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1401,7 +1423,7 @@ FLoreResult LoreCore::LoreBranchProtect(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchProtectAsync(
+FLoreFuture LoreCore::LoreBranchProtectAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchProtectArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1441,7 +1463,7 @@ FLoreResult LoreCore::LoreBranchPush(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchPushAsync(
+FLoreFuture LoreCore::LoreBranchPushAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchPushArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1481,7 +1503,7 @@ FLoreResult LoreCore::LoreBranchReset(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchResetAsync(
+FLoreFuture LoreCore::LoreBranchResetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchResetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1521,7 +1543,7 @@ FLoreResult LoreCore::LoreBranchSwitch(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchSwitchAsync(
+FLoreFuture LoreCore::LoreBranchSwitchAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchSwitchArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1561,7 +1583,7 @@ FLoreResult LoreCore::LoreBranchUnprotect(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreBranchUnprotectAsync(
+FLoreFuture LoreCore::LoreBranchUnprotectAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreBranchUnprotectArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1601,7 +1623,7 @@ FLoreResult LoreCore::LoreFileAudit(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileAuditAsync(
+FLoreFuture LoreCore::LoreFileAuditAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileAuditArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1641,7 +1663,7 @@ FLoreResult LoreCore::LoreFileDependencyAdd(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileDependencyAddAsync(
+FLoreFuture LoreCore::LoreFileDependencyAddAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDependencyAddArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1681,7 +1703,7 @@ FLoreResult LoreCore::LoreFileDependencyList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileDependencyListAsync(
+FLoreFuture LoreCore::LoreFileDependencyListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDependencyListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1721,7 +1743,7 @@ FLoreResult LoreCore::LoreFileDependencyRemove(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileDependencyRemoveAsync(
+FLoreFuture LoreCore::LoreFileDependencyRemoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDependencyRemoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1761,7 +1783,7 @@ FLoreResult LoreCore::LoreFileDiff(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileDiffAsync(
+FLoreFuture LoreCore::LoreFileDiffAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDiffArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1801,7 +1823,7 @@ FLoreResult LoreCore::LoreFileDirty(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileDirtyAsync(
+FLoreFuture LoreCore::LoreFileDirtyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDirtyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1841,7 +1863,7 @@ FLoreResult LoreCore::LoreFileDirtyCopy(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileDirtyCopyAsync(
+FLoreFuture LoreCore::LoreFileDirtyCopyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDirtyCopyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1881,7 +1903,7 @@ FLoreResult LoreCore::LoreFileDirtyMove(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileDirtyMoveAsync(
+FLoreFuture LoreCore::LoreFileDirtyMoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDirtyMoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1921,7 +1943,7 @@ FLoreResult LoreCore::LoreFileDump(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileDumpAsync(
+FLoreFuture LoreCore::LoreFileDumpAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileDumpArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -1961,7 +1983,7 @@ FLoreResult LoreCore::LoreFileHash(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileHashAsync(
+FLoreFuture LoreCore::LoreFileHashAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileHashArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2001,7 +2023,7 @@ FLoreResult LoreCore::LoreFileHistory(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileHistoryAsync(
+FLoreFuture LoreCore::LoreFileHistoryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileHistoryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2041,7 +2063,7 @@ FLoreResult LoreCore::LoreFileInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileInfoAsync(
+FLoreFuture LoreCore::LoreFileInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2081,7 +2103,7 @@ FLoreResult LoreCore::LoreFileMetadataClear(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileMetadataClearAsync(
+FLoreFuture LoreCore::LoreFileMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2121,7 +2143,7 @@ FLoreResult LoreCore::LoreFileMetadataGet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileMetadataGetAsync(
+FLoreFuture LoreCore::LoreFileMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2161,7 +2183,7 @@ FLoreResult LoreCore::LoreFileMetadataList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileMetadataListAsync(
+FLoreFuture LoreCore::LoreFileMetadataListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileMetadataListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2201,7 +2223,7 @@ FLoreResult LoreCore::LoreFileMetadataSet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileMetadataSetAsync(
+FLoreFuture LoreCore::LoreFileMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2241,7 +2263,7 @@ FLoreResult LoreCore::LoreFileObliterate(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileObliterateAsync(
+FLoreFuture LoreCore::LoreFileObliterateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileObliterateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2281,7 +2303,7 @@ FLoreResult LoreCore::LoreFileReset(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileResetAsync(
+FLoreFuture LoreCore::LoreFileResetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileResetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2321,7 +2343,7 @@ FLoreResult LoreCore::LoreFileResetToLastMerged(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileResetToLastMergedAsync(
+FLoreFuture LoreCore::LoreFileResetToLastMergedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileResetToLastMergedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2361,7 +2383,7 @@ FLoreResult LoreCore::LoreFileStage(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileStageAsync(
+FLoreFuture LoreCore::LoreFileStageAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileStageArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2401,7 +2423,7 @@ FLoreResult LoreCore::LoreFileStageMerge(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileStageMergeAsync(
+FLoreFuture LoreCore::LoreFileStageMergeAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileStageMergeArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2441,7 +2463,7 @@ FLoreResult LoreCore::LoreFileStageMove(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileStageMoveAsync(
+FLoreFuture LoreCore::LoreFileStageMoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileStageMoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2481,7 +2503,7 @@ FLoreResult LoreCore::LoreFileUnstage(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileUnstageAsync(
+FLoreFuture LoreCore::LoreFileUnstageAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileUnstageArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2521,7 +2543,7 @@ FLoreResult LoreCore::LoreFileWrite(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreFileWriteAsync(
+FLoreFuture LoreCore::LoreFileWriteAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreFileWriteArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2561,7 +2583,7 @@ FLoreResult LoreCore::LoreLayerAdd(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLayerAddAsync(
+FLoreFuture LoreCore::LoreLayerAddAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLayerAddArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2601,7 +2623,7 @@ FLoreResult LoreCore::LoreLayerList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLayerListAsync(
+FLoreFuture LoreCore::LoreLayerListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLayerListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2641,7 +2663,7 @@ FLoreResult LoreCore::LoreLayerRemove(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLayerRemoveAsync(
+FLoreFuture LoreCore::LoreLayerRemoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLayerRemoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2681,7 +2703,7 @@ FLoreResult LoreCore::LoreLinkAdd(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLinkAddAsync(
+FLoreFuture LoreCore::LoreLinkAddAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkAddArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2721,7 +2743,7 @@ FLoreResult LoreCore::LoreLinkInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLinkInfoAsync(
+FLoreFuture LoreCore::LoreLinkInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2761,7 +2783,7 @@ FLoreResult LoreCore::LoreLinkList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLinkListAsync(
+FLoreFuture LoreCore::LoreLinkListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2801,7 +2823,7 @@ FLoreResult LoreCore::LoreLinkListStaged(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLinkListStagedAsync(
+FLoreFuture LoreCore::LoreLinkListStagedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkListStagedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2841,7 +2863,7 @@ FLoreResult LoreCore::LoreLinkRemove(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLinkRemoveAsync(
+FLoreFuture LoreCore::LoreLinkRemoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkRemoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2881,7 +2903,7 @@ FLoreResult LoreCore::LoreLinkUpdate(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLinkUpdateAsync(
+FLoreFuture LoreCore::LoreLinkUpdateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLinkUpdateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2921,7 +2943,7 @@ FLoreResult LoreCore::LoreLockFileAcquire(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLockFileAcquireAsync(
+FLoreFuture LoreCore::LoreLockFileAcquireAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLockFileAcquireArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -2961,7 +2983,7 @@ FLoreResult LoreCore::LoreLockFileQuery(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLockFileQueryAsync(
+FLoreFuture LoreCore::LoreLockFileQueryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLockFileQueryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3001,7 +3023,7 @@ FLoreResult LoreCore::LoreLockFileRelease(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLockFileReleaseAsync(
+FLoreFuture LoreCore::LoreLockFileReleaseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLockFileReleaseArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3041,7 +3063,7 @@ FLoreResult LoreCore::LoreLockFileStatus(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreLockFileStatusAsync(
+FLoreFuture LoreCore::LoreLockFileStatusAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreLockFileStatusArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3081,7 +3103,7 @@ FLoreResult LoreCore::LoreNotificationSubscribe(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreNotificationSubscribeAsync(
+FLoreFuture LoreCore::LoreNotificationSubscribeAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreNotificationSubscribeArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3121,7 +3143,7 @@ FLoreResult LoreCore::LoreNotificationUnsubscribe(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreNotificationUnsubscribeAsync(
+FLoreFuture LoreCore::LoreNotificationUnsubscribeAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreNotificationUnsubscribeArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3161,7 +3183,7 @@ FLoreResult LoreCore::LoreRepositoryClone(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryCloneAsync(
+FLoreFuture LoreCore::LoreRepositoryCloneAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryCloneArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3201,7 +3223,7 @@ FLoreResult LoreCore::LoreRepositoryConfigGet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryConfigGetAsync(
+FLoreFuture LoreCore::LoreRepositoryConfigGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryConfigGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3241,7 +3263,7 @@ FLoreResult LoreCore::LoreRepositoryCreate(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryCreateAsync(
+FLoreFuture LoreCore::LoreRepositoryCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3281,7 +3303,7 @@ FLoreResult LoreCore::LoreRepositoryDelete(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryDeleteAsync(
+FLoreFuture LoreCore::LoreRepositoryDeleteAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryDeleteArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3321,7 +3343,7 @@ FLoreResult LoreCore::LoreRepositoryDump(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryDumpAsync(
+FLoreFuture LoreCore::LoreRepositoryDumpAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryDumpArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3361,7 +3383,7 @@ FLoreResult LoreCore::LoreRepositoryFlush(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryFlushAsync(
+FLoreFuture LoreCore::LoreRepositoryFlushAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryFlushArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3401,7 +3423,7 @@ FLoreResult LoreCore::LoreRepositoryGc(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryGcAsync(
+FLoreFuture LoreCore::LoreRepositoryGcAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryGcArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3441,7 +3463,7 @@ FLoreResult LoreCore::LoreRepositoryInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryInfoAsync(
+FLoreFuture LoreCore::LoreRepositoryInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3481,7 +3503,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceClone(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceCloneAsync(
+FLoreFuture LoreCore::LoreRepositoryInstanceCloneAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceCloneArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3521,7 +3543,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceDelete(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceDeleteAsync(
+FLoreFuture LoreCore::LoreRepositoryInstanceDeleteAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceDeleteArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3561,7 +3583,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceListAsync(
+FLoreFuture LoreCore::LoreRepositoryInstanceListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3601,7 +3623,7 @@ FLoreResult LoreCore::LoreRepositoryInstanceMove(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryInstanceMoveAsync(
+FLoreFuture LoreCore::LoreRepositoryInstanceMoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstanceMoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3641,7 +3663,7 @@ FLoreResult LoreCore::LoreRepositoryInstancePrune(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryInstancePruneAsync(
+FLoreFuture LoreCore::LoreRepositoryInstancePruneAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryInstancePruneArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3681,7 +3703,7 @@ FLoreResult LoreCore::LoreRepositoryList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryListAsync(
+FLoreFuture LoreCore::LoreRepositoryListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3721,7 +3743,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataClear(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataClearAsync(
+FLoreFuture LoreCore::LoreRepositoryMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3761,7 +3783,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataGet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataGetAsync(
+FLoreFuture LoreCore::LoreRepositoryMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3801,7 +3823,7 @@ FLoreResult LoreCore::LoreRepositoryMetadataSet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryMetadataSetAsync(
+FLoreFuture LoreCore::LoreRepositoryMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3841,7 +3863,7 @@ FLoreResult LoreCore::LoreRepositoryRelease(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryReleaseAsync(
+FLoreFuture LoreCore::LoreRepositoryReleaseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryReleaseArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3881,7 +3903,7 @@ FLoreResult LoreCore::LoreRepositoryRename(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryRenameAsync(
+FLoreFuture LoreCore::LoreRepositoryRenameAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryRenameArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3921,7 +3943,7 @@ FLoreResult LoreCore::LoreRepositoryStatus(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryStatusAsync(
+FLoreFuture LoreCore::LoreRepositoryStatusAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryStatusArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -3961,7 +3983,7 @@ FLoreResult LoreCore::LoreRepositoryStoreImmutableQuery(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryStoreImmutableQueryAsync(
+FLoreFuture LoreCore::LoreRepositoryStoreImmutableQueryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryStoreImmutableQueryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4001,7 +4023,7 @@ FLoreResult LoreCore::LoreRepositoryUpdatePath(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryUpdatePathAsync(
+FLoreFuture LoreCore::LoreRepositoryUpdatePathAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryUpdatePathArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4041,7 +4063,7 @@ FLoreResult LoreCore::LoreRepositoryVerifyState(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRepositoryVerifyStateAsync(
+FLoreFuture LoreCore::LoreRepositoryVerifyStateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRepositoryVerifyStateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4081,7 +4103,7 @@ FLoreResult LoreCore::LoreRevisionAmend(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionAmendAsync(
+FLoreFuture LoreCore::LoreRevisionAmendAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionAmendArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4121,7 +4143,7 @@ FLoreResult LoreCore::LoreRevisionBisect(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionBisectAsync(
+FLoreFuture LoreCore::LoreRevisionBisectAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionBisectArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4161,7 +4183,7 @@ FLoreResult LoreCore::LoreRevisionCherryPick(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionCherryPickAsync(
+FLoreFuture LoreCore::LoreRevisionCherryPickAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionCherryPickArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4201,7 +4223,7 @@ FLoreResult LoreCore::LoreRevisionCommit(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionCommitAsync(
+FLoreFuture LoreCore::LoreRevisionCommitAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionCommitArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4241,7 +4263,7 @@ FLoreResult LoreCore::LoreRevisionDiff(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionDiffAsync(
+FLoreFuture LoreCore::LoreRevisionDiffAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionDiffArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4281,7 +4303,7 @@ FLoreResult LoreCore::LoreRevisionFind(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionFindAsync(
+FLoreFuture LoreCore::LoreRevisionFindAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionFindArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4321,7 +4343,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchArchive(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchArchiveAsync(
+FLoreFuture LoreCore::LoreRevisionGraphBranchArchiveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchArchiveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4361,7 +4383,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchCreate(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchCreateAsync(
+FLoreFuture LoreCore::LoreRevisionGraphBranchCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4401,7 +4423,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchListAsync(
+FLoreFuture LoreCore::LoreRevisionGraphBranchListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4441,7 +4463,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchMetadataGet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataGetAsync(
+FLoreFuture LoreCore::LoreRevisionGraphBranchMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4481,7 +4503,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchMetadataSet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchMetadataSetAsync(
+FLoreFuture LoreCore::LoreRevisionGraphBranchMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4521,7 +4543,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchPush(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchPushAsync(
+FLoreFuture LoreCore::LoreRevisionGraphBranchPushAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchPushArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4561,7 +4583,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchResolve(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchResolveAsync(
+FLoreFuture LoreCore::LoreRevisionGraphBranchResolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4601,7 +4623,7 @@ FLoreResult LoreCore::LoreRevisionGraphBranchSync(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphBranchSyncAsync(
+FLoreFuture LoreCore::LoreRevisionGraphBranchSyncAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphBranchSyncArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4641,7 +4663,7 @@ FLoreResult LoreCore::LoreRevisionGraphRevisionResolve(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionGraphRevisionResolveAsync(
+FLoreFuture LoreCore::LoreRevisionGraphRevisionResolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionGraphRevisionResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4681,7 +4703,7 @@ FLoreResult LoreCore::LoreRevisionHistory(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionHistoryAsync(
+FLoreFuture LoreCore::LoreRevisionHistoryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionHistoryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4721,7 +4743,7 @@ FLoreResult LoreCore::LoreRevisionInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionInfoAsync(
+FLoreFuture LoreCore::LoreRevisionInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4761,7 +4783,7 @@ FLoreResult LoreCore::LoreRevisionMetadataClear(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionMetadataClearAsync(
+FLoreFuture LoreCore::LoreRevisionMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4801,7 +4823,7 @@ FLoreResult LoreCore::LoreRevisionMetadataGet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionMetadataGetAsync(
+FLoreFuture LoreCore::LoreRevisionMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4841,7 +4863,7 @@ FLoreResult LoreCore::LoreRevisionMetadataList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionMetadataListAsync(
+FLoreFuture LoreCore::LoreRevisionMetadataListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionMetadataListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4881,7 +4903,7 @@ FLoreResult LoreCore::LoreRevisionMetadataSet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionMetadataSetAsync(
+FLoreFuture LoreCore::LoreRevisionMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4921,7 +4943,7 @@ FLoreResult LoreCore::LoreRevisionRestore(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionRestoreAsync(
+FLoreFuture LoreCore::LoreRevisionRestoreAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRestoreArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -4961,7 +4983,7 @@ FLoreResult LoreCore::LoreRevisionRevert(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionRevertAsync(
+FLoreFuture LoreCore::LoreRevisionRevertAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5001,7 +5023,7 @@ FLoreResult LoreCore::LoreRevisionRevertAbort(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionRevertAbortAsync(
+FLoreFuture LoreCore::LoreRevisionRevertAbortAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertAbortArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5041,7 +5063,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolve(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveAsync(
+FLoreFuture LoreCore::LoreRevisionRevertResolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertResolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5081,7 +5103,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolveMine(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveMineAsync(
+FLoreFuture LoreCore::LoreRevisionRevertResolveMineAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertResolveMineArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5121,7 +5143,7 @@ FLoreResult LoreCore::LoreRevisionRevertResolveTheirs(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionRevertResolveTheirsAsync(
+FLoreFuture LoreCore::LoreRevisionRevertResolveTheirsAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertResolveTheirsArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5161,7 +5183,7 @@ FLoreResult LoreCore::LoreRevisionRevertRestart(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionRevertRestartAsync(
+FLoreFuture LoreCore::LoreRevisionRevertRestartAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertRestartArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5201,7 +5223,7 @@ FLoreResult LoreCore::LoreRevisionRevertUnresolve(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionRevertUnresolveAsync(
+FLoreFuture LoreCore::LoreRevisionRevertUnresolveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionRevertUnresolveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5241,7 +5263,7 @@ FLoreResult LoreCore::LoreRevisionSync(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionSyncAsync(
+FLoreFuture LoreCore::LoreRevisionSyncAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionSyncArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5281,7 +5303,7 @@ FLoreResult LoreCore::LoreRevisionTreeAdd(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeAddAsync(
+FLoreFuture LoreCore::LoreRevisionTreeAddAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeAddArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5321,7 +5343,7 @@ FLoreResult LoreCore::LoreRevisionTreeClose(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeCloseAsync(
+FLoreFuture LoreCore::LoreRevisionTreeCloseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeCloseArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5361,7 +5383,7 @@ FLoreResult LoreCore::LoreRevisionTreeCommit(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeCommitAsync(
+FLoreFuture LoreCore::LoreRevisionTreeCommitAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeCommitArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5401,7 +5423,7 @@ FLoreResult LoreCore::LoreRevisionTreeDelete(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeDeleteAsync(
+FLoreFuture LoreCore::LoreRevisionTreeDeleteAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeDeleteArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5441,7 +5463,7 @@ FLoreResult LoreCore::LoreRevisionTreeInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeInfoAsync(
+FLoreFuture LoreCore::LoreRevisionTreeInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5481,7 +5503,7 @@ FLoreResult LoreCore::LoreRevisionTreeListChildren(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeListChildrenAsync(
+FLoreFuture LoreCore::LoreRevisionTreeListChildrenAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeListChildrenArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5521,7 +5543,7 @@ FLoreResult LoreCore::LoreRevisionTreeLoad(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeLoadAsync(
+FLoreFuture LoreCore::LoreRevisionTreeLoadAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeLoadArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5561,7 +5583,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataClear(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataClearAsync(
+FLoreFuture LoreCore::LoreRevisionTreeMetadataClearAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeMetadataClearArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5601,7 +5623,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataGet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataGetAsync(
+FLoreFuture LoreCore::LoreRevisionTreeMetadataGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeMetadataGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5641,7 +5663,7 @@ FLoreResult LoreCore::LoreRevisionTreeMetadataSet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeMetadataSetAsync(
+FLoreFuture LoreCore::LoreRevisionTreeMetadataSetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeMetadataSetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5681,7 +5703,7 @@ FLoreResult LoreCore::LoreRevisionTreeModify(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeModifyAsync(
+FLoreFuture LoreCore::LoreRevisionTreeModifyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeModifyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5721,7 +5743,7 @@ FLoreResult LoreCore::LoreRevisionTreeMove(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeMoveAsync(
+FLoreFuture LoreCore::LoreRevisionTreeMoveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeMoveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5761,7 +5783,7 @@ FLoreResult LoreCore::LoreRevisionTreeNodeInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeNodeInfoAsync(
+FLoreFuture LoreCore::LoreRevisionTreeNodeInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeNodeInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5801,7 +5823,7 @@ FLoreResult LoreCore::LoreRevisionTreeNodePath(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeNodePathAsync(
+FLoreFuture LoreCore::LoreRevisionTreeNodePathAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeNodePathArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5841,7 +5863,7 @@ FLoreResult LoreCore::LoreRevisionTreeResolvePath(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreRevisionTreeResolvePathAsync(
+FLoreFuture LoreCore::LoreRevisionTreeResolvePathAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreRevisionTreeResolvePathArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5881,7 +5903,7 @@ FLoreResult LoreCore::LoreScopeArchive(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreScopeArchiveAsync(
+FLoreFuture LoreCore::LoreScopeArchiveAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreScopeArchiveArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5921,7 +5943,7 @@ FLoreResult LoreCore::LoreScopeCreate(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreScopeCreateAsync(
+FLoreFuture LoreCore::LoreScopeCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreScopeCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -5961,7 +5983,7 @@ FLoreResult LoreCore::LoreScopeInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreScopeInfoAsync(
+FLoreFuture LoreCore::LoreScopeInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreScopeInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6001,7 +6023,7 @@ FLoreResult LoreCore::LoreScopeRename(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreScopeRenameAsync(
+FLoreFuture LoreCore::LoreScopeRenameAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreScopeRenameArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6041,7 +6063,7 @@ FLoreResult LoreCore::LoreServiceSetExecutable(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreServiceSetExecutableAsync(
+FLoreFuture LoreCore::LoreServiceSetExecutableAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceSetExecutableArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6081,7 +6103,7 @@ FLoreResult LoreCore::LoreServiceSetExternalDirectory(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreServiceSetExternalDirectoryAsync(
+FLoreFuture LoreCore::LoreServiceSetExternalDirectoryAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceSetExternalDirectoryArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6121,7 +6143,7 @@ FLoreResult LoreCore::LoreServiceSetUseAutomatically(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreServiceSetUseAutomaticallyAsync(
+FLoreFuture LoreCore::LoreServiceSetUseAutomaticallyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceSetUseAutomaticallyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6161,7 +6183,7 @@ FLoreResult LoreCore::LoreServiceStart(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreServiceStartAsync(
+FLoreFuture LoreCore::LoreServiceStartAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceStartArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6201,7 +6223,7 @@ FLoreResult LoreCore::LoreServiceStatus(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreServiceStatusAsync(
+FLoreFuture LoreCore::LoreServiceStatusAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceStatusArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6241,7 +6263,7 @@ FLoreResult LoreCore::LoreServiceStop(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreServiceStopAsync(
+FLoreFuture LoreCore::LoreServiceStopAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreServiceStopArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6281,7 +6303,7 @@ FLoreResult LoreCore::LoreSharedStoreCreate(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreSharedStoreCreateAsync(
+FLoreFuture LoreCore::LoreSharedStoreCreateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreSharedStoreCreateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6321,7 +6343,7 @@ FLoreResult LoreCore::LoreSharedStoreInfo(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreSharedStoreInfoAsync(
+FLoreFuture LoreCore::LoreSharedStoreInfoAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreSharedStoreInfoArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6361,7 +6383,7 @@ FLoreResult LoreCore::LoreSharedStoreList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreSharedStoreListAsync(
+FLoreFuture LoreCore::LoreSharedStoreListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreSharedStoreListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6401,7 +6423,7 @@ FLoreResult LoreCore::LoreSharedStoreSetUseAutomatically(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreSharedStoreSetUseAutomaticallyAsync(
+FLoreFuture LoreCore::LoreSharedStoreSetUseAutomaticallyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreSharedStoreSetUseAutomaticallyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6441,7 +6463,7 @@ FLoreResult LoreCore::LoreStorageClose(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageCloseAsync(
+FLoreFuture LoreCore::LoreStorageCloseAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageCloseArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6481,7 +6503,7 @@ FLoreResult LoreCore::LoreStorageCopy(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageCopyAsync(
+FLoreFuture LoreCore::LoreStorageCopyAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageCopyArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6521,7 +6543,7 @@ FLoreResult LoreCore::LoreStorageFlush(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageFlushAsync(
+FLoreFuture LoreCore::LoreStorageFlushAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageFlushArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6561,7 +6583,7 @@ FLoreResult LoreCore::LoreStorageGet(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageGetAsync(
+FLoreFuture LoreCore::LoreStorageGetAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6601,7 +6623,7 @@ FLoreResult LoreCore::LoreStorageGetFile(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageGetFileAsync(
+FLoreFuture LoreCore::LoreStorageGetFileAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetFileArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6641,7 +6663,7 @@ FLoreResult LoreCore::LoreStorageGetFileResolved(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageGetFileResolvedAsync(
+FLoreFuture LoreCore::LoreStorageGetFileResolvedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetFileResolvedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6681,7 +6703,7 @@ FLoreResult LoreCore::LoreStorageGetMetadata(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageGetMetadataAsync(
+FLoreFuture LoreCore::LoreStorageGetMetadataAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetMetadataArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6721,7 +6743,7 @@ FLoreResult LoreCore::LoreStorageGetResolved(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageGetResolvedAsync(
+FLoreFuture LoreCore::LoreStorageGetResolvedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageGetResolvedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6761,7 +6783,7 @@ FLoreResult LoreCore::LoreStorageMutableCompareAndSwap(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageMutableCompareAndSwapAsync(
+FLoreFuture LoreCore::LoreStorageMutableCompareAndSwapAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageMutableCompareAndSwapArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6801,7 +6823,7 @@ FLoreResult LoreCore::LoreStorageMutableList(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageMutableListAsync(
+FLoreFuture LoreCore::LoreStorageMutableListAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageMutableListArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6841,7 +6863,7 @@ FLoreResult LoreCore::LoreStorageMutableLoad(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageMutableLoadAsync(
+FLoreFuture LoreCore::LoreStorageMutableLoadAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageMutableLoadArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6881,7 +6903,7 @@ FLoreResult LoreCore::LoreStorageMutableStore(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageMutableStoreAsync(
+FLoreFuture LoreCore::LoreStorageMutableStoreAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageMutableStoreArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6921,7 +6943,7 @@ FLoreResult LoreCore::LoreStorageObliterate(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageObliterateAsync(
+FLoreFuture LoreCore::LoreStorageObliterateAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageObliterateArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -6961,7 +6983,7 @@ FLoreResult LoreCore::LoreStorageOpen(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageOpenAsync(
+FLoreFuture LoreCore::LoreStorageOpenAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageOpenArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -7001,7 +7023,7 @@ FLoreResult LoreCore::LoreStoragePut(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStoragePutAsync(
+FLoreFuture LoreCore::LoreStoragePutAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStoragePutArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -7041,7 +7063,7 @@ FLoreResult LoreCore::LoreStoragePutFile(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStoragePutFileAsync(
+FLoreFuture LoreCore::LoreStoragePutFileAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStoragePutFileArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -7081,7 +7103,7 @@ FLoreResult LoreCore::LoreStoragePutFileResolved(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStoragePutFileResolvedAsync(
+FLoreFuture LoreCore::LoreStoragePutFileResolvedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStoragePutFileResolvedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -7121,7 +7143,7 @@ FLoreResult LoreCore::LoreStoragePutResolved(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStoragePutResolvedAsync(
+FLoreFuture LoreCore::LoreStoragePutResolvedAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStoragePutResolvedArgs& Args,
 	FLoreEventCallbackConfig Callback,
@@ -7161,7 +7183,7 @@ FLoreResult LoreCore::LoreStorageUpload(
 #endif // WITH_LORE
 }
 
-TFuture<FLoreResult> LoreCore::LoreStorageUploadAsync(
+FLoreFuture LoreCore::LoreStorageUploadAsync(
 	const FLoreGlobalArgs& Globals,
 	const FLoreStorageUploadArgs& Args,
 	FLoreEventCallbackConfig Callback,
