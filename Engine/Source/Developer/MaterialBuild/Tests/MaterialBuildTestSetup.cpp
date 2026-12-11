@@ -32,14 +32,15 @@ static TOptional<MainLoop::FLoop> GLoop;
 
 } // namespace UE::MaterialBuild::Tests
 
-// Jobs compile in process, unattended keeps a failed compile from prompting, and a memory cache keeps the global
-// shader map from coming out of a shared one.
+// Jobs compile in process, unattended keeps a failed compile from prompting, and a memory-only cache keeps the global
+// shader map from coming out of a shared one. The -DDC graph has no other node; -DDC-ForceMemoryCache is only a fallback
+// for when no graph can be built, so the default graph with its local and shared caches would still be used.
 GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
 	using namespace UE::MainLoop;
 	using namespace UE::MaterialBuild::Tests;
 
-	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC-ForceMemoryCache"));
+	GContext.Emplace(TEXTVIEW("-unattended -noshaderworker -DDC=(Memory(Type=Memory))"));
 	GLoop.Emplace(*GContext);
 	GLoop->Add(GetProcessSteps());
 	GLoop->Add(GetCoreSteps());
