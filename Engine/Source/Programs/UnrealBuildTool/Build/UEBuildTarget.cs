@@ -1759,6 +1759,11 @@ namespace UnrealBuildTool
 		public ReadOnlyTargetRules Rules;
 
 		/// <summary>
+		/// True if the target compiles with WITH_EDITOR=1
+		/// </summary>
+		private bool WithEditor => Rules.bCompileAgainstEditor && (Rules.Type == TargetType.Editor || Rules.Type == TargetType.Program);
+
+		/// <summary>
 		/// The rules assembly to use when searching for modules
 		/// </summary>
 		public RulesAssembly RulesAssembly;
@@ -3242,6 +3247,8 @@ namespace UnrealBuildTool
 				// Generate max name/value pairs for UENUMs in the compiled-in data
 				makefile.UHTTargetSettings.GenerateEnumMaxValues = true;
 			}
+
+			makefile.UHTTargetSettings.WithEditor = WithEditor;
 
 			bool enabledUHTInputCache = buildConfiguration.EnableUHTInputCache || Unreal.IsBuildMachine();
 			makefile.UHTTargetSettings.EnableInputCacheRead = enabledUHTInputCache && !buildConfiguration.ForceHeaderGeneration;
@@ -8304,7 +8311,7 @@ namespace UnrealBuildTool
 				globalCompileEnvironment.Definitions.Add("UE_ALLOW_EXEC_COMMANDS_IN_SHIPPING=0");
 			}
 
-			if ((Rules.bCompileAgainstEditor && (Rules.Type == TargetType.Editor || Rules.Type == TargetType.Program)))
+			if (WithEditor)
 			{
 				globalCompileEnvironment.Definitions.Add("WITH_EDITOR=1");
 				globalCompileEnvironment.Definitions.Add("WITH_IOSTORE_IN_EDITOR=1");

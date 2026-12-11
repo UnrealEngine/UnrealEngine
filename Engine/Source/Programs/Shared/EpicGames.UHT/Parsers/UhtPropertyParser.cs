@@ -431,6 +431,15 @@ namespace EpicGames.UHT.Parsers
 			if (propertySettings.PropertyCategory == UhtPropertyCategory.Member)
 			{
 				UhtCompilerDirective compilerDirective = args.CurrentCompositeCompilerDirective;
+
+				// A class declared inside #if WITH_EDITOR exists only in editor builds, so its properties exist wherever the class does
+				// and aren't editor-only. This also keeps them in the cooked data of an optional class. A property inside its own
+				// #if WITH_EDITORONLY_DATA stays editor-only, as written.
+				if (args.Outer is UhtClass classObj && classObj.DefineScope.HasAnyFlags(UhtDefineScope.Editor))
+				{
+					compilerDirective &= ~UhtCompilerDirective.WithEditor;
+				}
+
 				if (compilerDirective.HasAnyFlags(UhtCompilerDirective.WithEditorOnlyData))
 				{
 					propertySettings.PropertyFlags |= EPropertyFlags.EditorOnly;

@@ -150,6 +150,7 @@ namespace EpicGames.Core
 			CompiledInObjectFormat = Enum.Parse<UhtCompiledInObjectFormat>(reader.ReadString()!);
 			GenerateEnumMaxValues = reader.ReadBool();
 			ValidateModuleDependencies = reader.ReadBool();
+			WithEditor = reader.ReadBool();
 		}
 
 		public readonly void Write(BinaryArchiveWriter writer)
@@ -157,6 +158,7 @@ namespace EpicGames.Core
 			writer.WriteString(CompiledInObjectFormat.ToString());
 			writer.WriteBool(GenerateEnumMaxValues);
 			writer.WriteBool(ValidateModuleDependencies);
+			writer.WriteBool(WithEditor);
 		}
 
 		public readonly void Write(IMemoryWriter writer)
@@ -164,6 +166,7 @@ namespace EpicGames.Core
 			writer.WriteString(CompiledInObjectFormat.ToString());
 			writer.WriteBoolean(GenerateEnumMaxValues);
 			writer.WriteBoolean(ValidateModuleDependencies);
+			writer.WriteBoolean(WithEditor);
 		}
 
 		/// <summary>
@@ -183,6 +186,11 @@ namespace EpicGames.Core
 		/// dependencies which are needed because of generated code (e.g. FStructBaseChain references)
 		/// </summary>
 		public bool ValidateModuleDependencies { get; set; } = false;
+
+		/// <summary>
+		/// True if the target compiles with WITH_EDITOR=1. Classes declared inside #if WITH_EDITOR are only part of such targets.
+		/// </summary>
+		public bool WithEditor { get; set; } = true;
 
 		/// <summary>
 		/// If true, enable the input cache read
