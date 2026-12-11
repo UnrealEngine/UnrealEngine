@@ -4,7 +4,7 @@
 #include "DeltaViewportExtensions/PCGPointDeletionViewportExtension.h"
 
 #include "DeltaViewportExtensions/PCGDeltaViewportExtensionHelpers.h"
-#include "PCGComponentBase.h"
+#include "PCGGraphExecutionStateInterface.h"
 
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
@@ -162,9 +162,9 @@ void FPCGPointDeletionViewportExtension::RefreshLists(const FPCGDeltaViewportCon
 
 	TArray<TSharedPtr<FPCGPointDeletionDeltaEntry>> NewEntries;
 
-	if (UPCGComponentBase* PCGComponent = Context.ActivePCGComponent.Get())
+	if (IPCGGraphExecutionSource* ExecutionSource = Context.ActiveExecutionSource.Get())
 	{
-		if (const FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer())
+		if (const FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer())
 		{
 			const FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(Context.ActiveStorageKey);
 			if (const FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr)
@@ -294,14 +294,14 @@ void FPCGPointDeletionViewportExtension::HandleDeletePressed()
 		return;
 	}
 
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	if (!PCGComponent)
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		RefreshLists(CachedContext);
 		return;
 	}
 
-	FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer();
+	FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer();
 	if (!DataContainer)
 	{
 		RefreshLists(CachedContext);
@@ -328,11 +328,11 @@ void FPCGPointDeletionViewportExtension::HandleDeletePressed()
 			}
 
 			FScopedTransaction Transaction(LOCTEXT("DeleteInsertedPoint", "PCG Manual Edit: Delete Inserted Point"));
-			PCGComponent->Modify();
+			CastChecked<UObject>(ExecutionSource)->Modify();
 
 			PCGPointDeletionDelta::RemoveInsertedInstance(*Collection, CachedContext.SelectionDeltaKey, CachedContext.SelectedElementIndex);
 
-			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+			PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 
 			if (CachedCallbacks.ClearSelection)
 			{
@@ -356,17 +356,18 @@ void FPCGPointDeletionViewportExtension::HandleDeletePressed()
 	else
 	{
 		FScopedTransaction Transaction(LOCTEXT("CreateDeletionDelta", "PCG Manual Edit: Create Deletion"));
-		PCGComponent->Modify();
+		CastChecked<UObject>(ExecutionSource)->Modify();
 
 		FPCGPointDeletionDelta DeletionDelta;
 		DeletionDelta.OriginalTransform = CachedContext.SelectionTransform;
-		DeletionDelta.Bounds = PCGComponent->GetExecutionState().GetTotalBounds();
 		DeletionDelta.ElementIndex = CachedContext.OriginalElementIndex;
 
 		if (!CachedContext.NodeConfiguration)
 		{
 			return;
 		}
+
+		DeletionDelta.Bounds = PCG::DeltaViewportExtension::Helpers::MakePointDeltaBounds(*ExecutionSource, CachedContext.SelectionTransform.GetLocation(), CachedContext.NodeConfiguration->SignatureTolerance);
 
 		const FPCGDeltaKey NewKey = PCG::DataOverride::Keys::FPCGCompositeTransformDeltaKey(
 			CachedContext.SelectionTransform,
@@ -378,7 +379,7 @@ void FPCGPointDeletionViewportExtension::HandleDeletePressed()
 
 		Collection->Add(NewKey, TInstancedStruct<FPCGPointDeletionDelta>::Make(MoveTemp(DeletionDelta)));
 
-		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+		PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 
 		if (CachedCallbacks.ClearSelection)
 		{
@@ -475,13 +476,13 @@ bool FPCGPointDeletionViewportExtension::IsSelectionDeletionDelta() const
 		return false;
 	}
 
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	if (!PCGComponent)
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return false;
 	}
 
-	const FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer();
+	const FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer();
 	if (!DataContainer)
 	{
 		return false;

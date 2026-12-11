@@ -89,6 +89,7 @@
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "Graph/DataOverride/PCGDataOverridePoints.h"
 #include "Nodes/PCGEditorGraphNodeFactory.h"
+#include "PCGManualEditController.h"
 #include "PCGManualEditPanelManager.h"
 #include "Schema/PCGEditorGraphSchema.h"
 #include "Schema/PCGGraphParametersSchema.h"
@@ -255,6 +256,8 @@ void FPCGEditorModule::ShutdownModule()
 		}
 		VisualizersToUnregisterOnShutdown.Empty();
 	}
+
+	ManualEditController.Reset();
 
 	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))
 	{
@@ -431,6 +434,8 @@ void FPCGEditorModule::OnEditorInitialized(double Duration)
 
 void FPCGEditorModule::OnPostEngineInit()
 {
+	ManualEditController = MakeShared<FPCGManualEditController>();
+
 	FComponentVisualizersModule& VisualisersModule = FModuleManager::LoadModuleChecked<FComponentVisualizersModule>("ComponentVisualizers");
 	// The visualizer lookup walks up the component class hierarchy: one registration covers every PCG actor component.
 	VisualisersModule.RegisterComponentVisualizer(UPCGComponentBase::StaticClass()->GetFName(), MakeShared<FPCGComponentVisualizer>());
@@ -455,6 +460,27 @@ void FPCGEditorModule::UpdateManualEditPanelVisibility()
 TSharedPtr<SPCGManualEditPanel> FPCGEditorModule::GetManualEditPanel() const
 {
 	return ManualEditPanelManager ? ManualEditPanelManager->GetManualEditPanel() : nullptr;
+}
+
+IPCGGraphExecutionSource* FPCGEditorModule::GetManualEditTrackedSource() const
+{
+	return ManualEditPanelManager ? ManualEditPanelManager->GetTrackedSource() : nullptr;
+}
+
+void FPCGEditorModule::SetManualEditExternalSource(IPCGGraphExecutionSource* InSource)
+{
+	if (ManualEditPanelManager)
+	{
+		ManualEditPanelManager->SetExternalSource(InSource);
+	}
+}
+
+void FPCGEditorModule::ClearManualEditExternalSource(const IPCGGraphExecutionSource* InSource)
+{
+	if (ManualEditPanelManager)
+	{
+		ManualEditPanelManager->ClearExternalSource(InSource);
+	}
 }
 
 void FPCGEditorModule::OnSceneMaterialsModified()

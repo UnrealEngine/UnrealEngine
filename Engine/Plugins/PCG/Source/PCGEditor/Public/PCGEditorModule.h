@@ -19,6 +19,7 @@
 #include "ToolsetCore/ToolsetRegistration.h"
 
 class FPCGLoadDataAssetChangeTracker;
+class FPCGManualEditController;
 class FPCGManualEditPanelManager;
 class ILevelEditor;
 class SPCGManualEditPanel;
@@ -69,6 +70,16 @@ public:
 
 	/** Returns the manual edit panel if one is currently active, or nullptr. */
 	TSharedPtr<SPCGManualEditPanel> GetManualEditPanel() const;
+
+	/** Returns the source the manual edit panel follows, or nullptr. */
+	PCGEDITOR_API IPCGGraphExecutionSource* GetManualEditTrackedSource() const;
+
+	FPCGManualEditController* GetManualEditController() const { return ManualEditController.Get(); }
+
+	/** Lets the manual edit panel follow a source that is not an actor component, such as a Scene Graph entity. A selected PCG actor takes priority. */
+	PCGEDITOR_API void SetManualEditExternalSource(IPCGGraphExecutionSource* InSource);
+
+	PCGEDITOR_API void ClearManualEditExternalSource(const IPCGGraphExecutionSource* InSource);
 
 protected:
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) override;
@@ -150,6 +161,8 @@ protected:
 	TArray<FName> VisualizersToUnregisterOnShutdown;
 
 	TUniquePtr<FPCGManualEditPanelManager> ManualEditPanelManager;
+
+	TSharedPtr<FPCGManualEditController> ManualEditController;
 
 	FPCGDeltaVisualizationRegistry DeltaVisualizationRegistry;
 	FPCGDeltaViewportExtensionRegistry DeltaViewportExtensionRegistry;

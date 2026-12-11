@@ -3,16 +3,20 @@
 
 #pragma once
 
-class UPCGComponentBase;
+#include "Math/Box.h"
+
+class IPCGGraphExecutionSource;
 struct FPCGDeltaCollection;
 struct FPCGDeltaViewportContext;
-struct FPCGSourceDataContainer;
 
 namespace PCG::DeltaViewportExtension::Helpers
 {
 	/** Returns the mutable delta collection for the context's active storage key, or nullptr if any step in the chain is invalid. */
 	FPCGDeltaCollection* GetMutableCollection(const FPCGDeltaViewportContext& Context);
 
-	/** Mark the PCG component and its source data container as dirty, then notify the graph editor. */
-	void MarkComponentDirty(UPCGComponentBase* PCGComponent, FPCGSourceDataContainer* DataContainer);
+	/** Returns the bounds a new point delta searches for its point, the bounds of Source, which grows as needed. */
+	FBox MakePointDeltaBounds(IPCGGraphExecutionSource& Source, const FVector& PointLocation, double SpatialTolerance);
+
+	/** Marks the source data container of the source dirty, then notifies the graph so every source using it regenerates. */
+	void MarkSourceDirty(IPCGGraphExecutionSource* Source);
 }

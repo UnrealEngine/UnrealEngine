@@ -9,13 +9,11 @@
 #include "PCGNode.h"
 #include "PCGSettings.h"
 
-#include "PCGComponentVisualizer.h"
 #include "PCGEditorModule.h"
 #include "PCGEditorStyle.h"
+#include "PCGManualEditController.h"
 
 #include "Editor.h"
-#include "UnrealEdGlobals.h"
-#include "Editor/UnrealEdEngine.h"
 #include "Overlay/SDraggableBoxOverlay.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -359,15 +357,9 @@ void SPCGManualEditPanel::OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEn
 
 	// Clear any active visualizer selection before switching nodes, otherwise the proxy/gizmo from the old node
 	// persists and attaches to the newly selected node's data.
-	if (GUnrealEd)
+	if (FPCGManualEditController* Controller = FPCGManualEditController::Get())
 	{
-		if (TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(UPCGComponentBase::StaticClass()->GetFName()))
-		{
-			if (FPCGComponentVisualizer* PCGVisualizer = static_cast<FPCGComponentVisualizer*>(Visualizer.Get()))
-			{
-				PCGVisualizer->ClearActiveSelection();
-			}
-		}
+		Controller->ClearSelection();
 	}
 
 	// Activate the selected node
@@ -572,9 +564,9 @@ void SPCGManualEditPanel::SelectNode(const UPCGNode* InNode)
 	}
 }
 
-void SPCGManualEditPanel::SetDeltaContext(UPCGComponentBase* InComponent, const FPCGSourceDataStorageKey& InStorageKey)
+void SPCGManualEditPanel::SetDeltaContext(IPCGGraphExecutionSource* InSource, const FPCGSourceDataStorageKey& InStorageKey)
 {
-	ActivePCGComponent = InComponent;
+	ActiveExecutionSource = InSource;
 	ActiveStorageKey = InStorageKey;
 
 	if (ActiveExtension)
@@ -765,7 +757,7 @@ FPCGDeltaViewportContext SPCGManualEditPanel::BuildExtensionContext()
 	Context.SelectionTransform = SelectionTransform;
 	Context.SelectedElementIndex = SelectedElementIndex;
 	Context.OriginalElementIndex = OriginalElementIndex;
-	Context.ActivePCGComponent = ActivePCGComponent;
+	Context.ActiveExecutionSource = ActiveExecutionSource;
 	Context.ActiveStorageKey = ActiveStorageKey;
 	Context.NodeConfiguration = GetConfigurationForActiveNode();
 

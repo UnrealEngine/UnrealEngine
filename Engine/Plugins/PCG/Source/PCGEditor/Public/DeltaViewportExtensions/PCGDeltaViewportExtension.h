@@ -3,20 +3,21 @@
 
 #pragma once
 
+#include "PCGGraphExecutionStateInterface.h"
 #include "Graph/DataOverride/PCGDataOverride.h"
 #include "Graph/PCGSourceDataContainer.h"
 
 #include "InputCoreTypes.h"
 #include "StructUtils/StructView.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "Widgets/SCompoundWidget.h"
 
-class UPCGComponentBase;
 struct FPCGManualEditNodeConfiguration;
 
 /** Context passed to extensions when creating a new delta on first gizmo release. */
 struct FPCGDeltaCreateContext
 {
-	FBox ComponentBounds = FBox(ForceInit);
+	FBox SourceBounds = FBox(ForceInit);
 	int32 OriginalElementIndex = INDEX_NONE;
 };
 
@@ -26,7 +27,7 @@ struct FPCGDeltaViewportContext
 	bool bSelectionActive = false;
 	FPCGDeltaKey SelectionDeltaKey;
 	FTransform SelectionTransform = FTransform::Identity;
-	TWeakObjectPtr<UPCGComponentBase> ActivePCGComponent;
+	TWeakInterfacePtr<IPCGGraphExecutionSource> ActiveExecutionSource;
 	FPCGSourceDataStorageKey ActiveStorageKey;
 	TSharedPtr<const FPCGManualEditNodeConfiguration> NodeConfiguration;
 

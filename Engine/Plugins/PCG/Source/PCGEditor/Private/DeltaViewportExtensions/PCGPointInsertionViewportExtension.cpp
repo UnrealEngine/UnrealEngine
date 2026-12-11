@@ -3,7 +3,7 @@
 
 #include "DeltaViewportExtensions/PCGPointInsertionViewportExtension.h"
 #include "DeltaViewportExtensions/PCGDeltaViewportExtensionHelpers.h"
-#include "PCGComponentBase.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 
 #include "ScopedTransaction.h"
@@ -117,9 +117,9 @@ void FPCGPointInsertionViewportExtension::RefreshLists(const FPCGDeltaViewportCo
 	// that destroy widget focus (SVectorSlider text fields lose focus on RequestListRefresh).
 	TArray<TSharedPtr<FPCGPointInsertionDeltaEntry>> NewEntries;
 
-	if (UPCGComponentBase* PCGComponent = Context.ActivePCGComponent.Get())
+	if (IPCGGraphExecutionSource* ExecutionSource = Context.ActiveExecutionSource.Get())
 	{
-		if (FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer())
+		if (FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer())
 		{
 			FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(Context.ActiveStorageKey);
 			if (const FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr)
@@ -309,20 +309,20 @@ void FPCGPointInsertionViewportExtension::HandleDeletePressed()
 
 void FPCGPointInsertionViewportExtension::AddInsertedElement()
 {
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	if (!PCGComponent)
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return;
 	}
 
-	FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer();
+	FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer();
 	if (!DataContainer)
 	{
 		return;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("AddInsertedElement", "PCG Manual Edit: Add Inserted Point"));
-	PCGComponent->Modify();
+	CastChecked<UObject>(ExecutionSource)->Modify();
 
 	FPCGDeltaCollection* Collection = GetOrCreateMutableCollection(DataContainer);
 	if (!Collection)
@@ -342,16 +342,16 @@ void FPCGPointInsertionViewportExtension::AddInsertedElement()
 	{
 		NewTransform = CachedContext.SelectionTransform;
 	}
-	else if (AActor* Owner = PCGComponent->GetOwner())
+	else
 	{
-		NewTransform = Owner->GetActorTransform();
+		NewTransform = ExecutionSource->GetExecutionState().GetTransform();
 	}
 
 	PCGPointInsertionDelta::Helpers::InsertNewPoint(*InsertionDelta, NewTransform);
 
 	const int32 NewElementIndex = InsertionDelta->InsertedPoints.Num() - 1;
 
-	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 
 	if (CachedCallbacks.SelectElement)
 	{
@@ -361,13 +361,13 @@ void FPCGPointInsertionViewportExtension::AddInsertedElement()
 
 void FPCGPointInsertionViewportExtension::UpdateInsertedElementLocation(const FPCGDeltaKey& DeltaKey, const int32 Index, const FVector& NewLocation)
 {
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	if (!PCGComponent)
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return;
 	}
 
-	FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer();
+	FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer();
 	if (!DataContainer)
 	{
 		return;
@@ -381,7 +381,7 @@ void FPCGPointInsertionViewportExtension::UpdateInsertedElementLocation(const FP
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("UpdateInsertedElementLocation", "PCG Manual Edit: Update Inserted Point Location"));
-	PCGComponent->Modify();
+	CastChecked<UObject>(ExecutionSource)->Modify();
 
 	if (TInstancedStruct<FPCGDeltaBase>* DeltaStruct = Collection->Find(DeltaKey))
 	{
@@ -394,7 +394,7 @@ void FPCGPointInsertionViewportExtension::UpdateInsertedElementLocation(const FP
 		}
 	}
 
-	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 
 	if (CachedCallbacks.SelectElement)
 	{
@@ -404,13 +404,13 @@ void FPCGPointInsertionViewportExtension::UpdateInsertedElementLocation(const FP
 
 void FPCGPointInsertionViewportExtension::RemoveInsertedElement(int32 Index)
 {
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	if (!PCGComponent)
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return;
 	}
 
-	FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer();
+	FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer();
 	if (!DataContainer)
 	{
 		return;
@@ -424,7 +424,7 @@ void FPCGPointInsertionViewportExtension::RemoveInsertedElement(int32 Index)
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveInsertedElement", "PCG Manual Edit: Remove Inserted Point"));
-	PCGComponent->Modify();
+	CastChecked<UObject>(ExecutionSource)->Modify();
 
 	Collection->ForEachDelta([Index](const FPCGDeltaKey& Key, TInstancedStruct<FPCGDeltaBase>& DeltaValue) -> bool
 	{
@@ -441,18 +441,18 @@ void FPCGPointInsertionViewportExtension::RemoveInsertedElement(int32 Index)
 		return true;
 	});
 
-	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 }
 
 void FPCGPointInsertionViewportExtension::RemoveAllInsertedElements()
 {
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	if (!PCGComponent)
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	if (!ExecutionSource)
 	{
 		return;
 	}
 
-	FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer();
+	FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer();
 	if (!DataContainer)
 	{
 		return;
@@ -466,7 +466,7 @@ void FPCGPointInsertionViewportExtension::RemoveAllInsertedElements()
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveAllInsertedElements", "PCG Manual Edit: Remove All Inserted Points"));
-	PCGComponent->Modify();
+	CastChecked<UObject>(ExecutionSource)->Modify();
 
 	TArray<FPCGDeltaKey> InsertionKeys;
 	Collection->ForEachDelta([&InsertionKeys](const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& DeltaValue) -> bool
@@ -483,7 +483,7 @@ void FPCGPointInsertionViewportExtension::RemoveAllInsertedElements()
 		Collection->Remove(Key);
 	}
 
-	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 }
 
 void FPCGPointInsertionViewportExtension::OnInsertionComponentCommitted(const int32 EntryIndex, const int32 AxisIndex, const double NewValue)

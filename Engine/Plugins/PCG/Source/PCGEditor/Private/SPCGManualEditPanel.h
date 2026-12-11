@@ -11,7 +11,6 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
-class UPCGComponentBase;
 class UPCGGraph;
 class UPCGNode;
 class UPCGSettingsInterface;
@@ -78,7 +77,7 @@ public:
 	TSharedPtr<FPCGManualEditNodeConfiguration> GetOrCreateConfigurationForNode(const UPCGNode* InNode);
 
 	/** Sets the active delta context for querying the collection. */
-	void SetDeltaContext(UPCGComponentBase* InComponent, const FPCGSourceDataStorageKey& InStorageKey);
+	void SetDeltaContext(IPCGGraphExecutionSource* InSource, const FPCGSourceDataStorageKey& InStorageKey);
 
 	/** Update the panel and visualizer's current selection. */
 	void SetSelectionState(
@@ -167,10 +166,9 @@ private:
 	/** Callbacks provided by the visualizer for extensions to invoke. */
 	FPCGDeltaViewportCallbacks VisualizerCallbacks;
 
-	/** The PCG component currently being edited. */
-	TWeakObjectPtr<UPCGComponentBase> ActivePCGComponent;
+	TWeakInterfacePtr<IPCGGraphExecutionSource> ActiveExecutionSource;
 
-	/** Storage key identifying the delta collection on the active component. */
+	/** Storage key identifying the delta collection on the active source. */
 	FPCGSourceDataStorageKey ActiveStorageKey;
 
 	/** True when the visualizer has an active element selection. */

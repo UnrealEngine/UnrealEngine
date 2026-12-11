@@ -4,12 +4,11 @@
 #include "PCGManualEditPanelManager.h"
 
 #include "PCGComponentBase.h"
-#include "PCGComponentVisualizer.h"
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
-#include "PCGGraphExecutionStateInterface.h"
+#include "PCGManualEditController.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "SPCGManualEditPanel.h"
@@ -20,23 +19,7 @@
 #include "LevelEditor.h"
 #include "Selection.h"
 #include "SLevelViewport.h"
-#include "UnrealEdGlobals.h"
-#include "Editor/UnrealEdEngine.h"
 #include "Modules/ModuleManager.h"
-
-namespace PCG::ManualEditPanel
-{
-	FPCGComponentVisualizer* FindPCGComponentVisualizer()
-	{
-		if (!GUnrealEd)
-		{
-			return nullptr;
-		}
-
-		TSharedPtr<FComponentVisualizer> Visualizer = GUnrealEd->FindComponentVisualizer(UPCGComponentBase::StaticClass()->GetFName());
-		return Visualizer.IsValid() ? static_cast<FPCGComponentVisualizer*>(Visualizer.Get()) : nullptr;
-	}
-}
 
 FPCGManualEditPanelManager::FPCGManualEditPanelManager()
 {
@@ -62,57 +45,83 @@ void FPCGManualEditPanelManager::OnEditorSelectionChanged(UObject* Object)
 		return;
 	}
 
-	if (!GEditor)
+	RefreshTrackedSource();
+}
+
+void FPCGManualEditPanelManager::SetExternalSource(IPCGGraphExecutionSource* InSource)
+{
+	ExternalSource = InSource;
+
+	if (!ManualEditPanel.IsValid() || ManualEditPanel->GetMode() != EPCGManualEditPanelMode::ExternallyControlled)
+	{
+		RefreshTrackedSource();
+	}
+}
+
+void FPCGManualEditPanelManager::ClearExternalSource(const IPCGGraphExecutionSource* InSource)
+{
+	// A source that died before its owner cleared it leaves a stale pointer, which any clear removes.
+	if (ExternalSource.IsValid() && ExternalSource.Get() != InSource)
 	{
 		return;
 	}
 
-	USelection* Selection = GEditor->GetSelectedActors();
-	if (!Selection)
+	ExternalSource.Reset();
+
+	if (!ManualEditPanel.IsValid() || ManualEditPanel->GetMode() != EPCGManualEditPanelMode::ExternallyControlled)
 	{
-		HideManualEditPanel();
-		return;
+		RefreshTrackedSource();
 	}
+}
 
-	// Find a PCG component on the selected actor
-	UPCGComponentBase* FoundComponent = nullptr;
-	for (FSelectionIterator It(*Selection); It; ++It)
+void FPCGManualEditPanelManager::RefreshTrackedSource()
+{
+	IPCGGraphExecutionSource* FoundSource = nullptr;
+
+	IPCGGraphExecutionSource* External = ExternalSource.Get();
+	if (External && IsValid(Cast<UObject>(External)) && External->GetExecutionState().GetGraph())
 	{
-		const AActor* Actor = Cast<AActor>(*It);
-		if (!Actor)
+		FoundSource = External;
+	}
+	else if (USelection* Selection = GEditor ? GEditor->GetSelectedActors() : nullptr)
+	{
+		for (FSelectionIterator It(*Selection); It; ++It)
 		{
-			continue;
-		}
-
-		TArray<UPCGComponentBase*> PCGComponents;
-		Actor->GetComponents<UPCGComponentBase>(PCGComponents, /*bIncludeFromChildActors=*/true);
-
-		for (UPCGComponentBase* Component : PCGComponents)
-		{
-			if (Component && Component->GetGraph())
+			const AActor* Actor = Cast<AActor>(*It);
+			if (!Actor)
 			{
-				FoundComponent = Component;
+				continue;
+			}
+
+			TArray<UPCGComponentBase*> PCGComponents;
+			Actor->GetComponents<UPCGComponentBase>(PCGComponents, /*bIncludeFromChildActors=*/true);
+
+			for (UPCGComponentBase* Component : PCGComponents)
+			{
+				if (Component && Component->GetGraph())
+				{
+					FoundSource = Component;
+					break;
+				}
+			}
+
+			if (FoundSource)
+			{
 				break;
 			}
 		}
-
-		if (FoundComponent)
-		{
-			break;
-		}
 	}
 
-	if (!FoundComponent || !FoundComponent->GetGraph())
+	if (!FoundSource)
 	{
 		HideManualEditPanel();
 		return;
 	}
 
-	// Update tracked component if it changed
-	if (TrackedPCGComponent != FoundComponent)
+	if (TrackedSource.Get() != FoundSource)
 	{
 		HideManualEditPanel();
-		TrackedPCGComponent = FoundComponent;
+		TrackedSource = FoundSource;
 	}
 
 	UpdateManualEditPanelVisibility();
@@ -126,14 +135,14 @@ void FPCGManualEditPanelManager::UpdateManualEditPanelVisibility()
 		return;
 	}
 
-	UPCGComponentBase* Component = TrackedPCGComponent.Get();
-	if (!Component || !IsValid(Component))
+	IPCGGraphExecutionSource* Source = TrackedSource.Get();
+	if (!Source || !IsValid(Cast<UObject>(Source)))
 	{
 		HideManualEditPanel();
 		return;
 	}
 
-	UPCGGraph* Graph = Component->GetGraph();
+	UPCGGraph* Graph = Source->GetExecutionState().GetGraph();
 	if (!Graph)
 	{
 		HideManualEditPanel();
@@ -157,21 +166,20 @@ void FPCGManualEditPanelManager::UpdateManualEditPanelVisibility()
 
 	if (!bPanelShouldBeVisible)
 	{
-		// Dismiss the panel but preserve TrackedPCGComponent so the panel can reappear immediately when a new mark is added.
+		// Dismiss the panel but preserve TrackedSource so the panel can reappear immediately when a new mark is added.
 		DismissManualEditPanel();
 		return;
 	}
 
-	// Ensure the component has inspection data for the visualizer. If the graph was executed before any node was marked
-	// for viewport editing, the inspection data may not exist yet.
-	FPCGGraphExecutionInspection& Inspection = Component->GetExecutionState().GetInspection();
+	// A graph executed before any node was marked has no inspection data yet.
+	FPCGGraphExecutionInspection& Inspection = Source->GetExecutionState().GetInspection();
 	if (!Inspection.IsInspecting())
 	{
 		Inspection.EnableInspection();
 
 		IPCGGraphExecutionState::FGenerateParams GenerateParams;
 		GenerateParams.bEvenIfAlreadyGenerated = true;
-		Component->GetExecutionState().Generate(GenerateParams);
+		Source->GetExecutionState().Generate(GenerateParams);
 	}
 
 	if (ManualEditPanel.IsValid())
@@ -194,40 +202,39 @@ void FPCGManualEditPanelManager::ShowManualEditPanel(UPCGGraph* InGraph)
 	ManualEditPanel = SNew(SPCGManualEditPanel).Graph(InGraph);
 	ManualEditOverlayWidget = ManualEditPanel->CreateOverlayWidget();
 
-	// Wire generic actions from the visualizer
 	TWeakPtr<SPCGManualEditPanel> WeakPanel = ManualEditPanel;
 
 	FPCGDeltaViewportCallbacks ViewportCallbacks;
 
 	ViewportCallbacks.RevertDelta = [](const FPCGDeltaKey& Key)
 	{
-		if (FPCGComponentVisualizer* Visualizer = PCG::ManualEditPanel::FindPCGComponentVisualizer())
+		if (FPCGManualEditController* Controller = FPCGManualEditController::Get())
 		{
-			Visualizer->RestoreDelta(Key);
+			Controller->RestoreDelta(Key);
 		}
 	};
 
 	ViewportCallbacks.RevertAllRestorableDeltas = []()
 	{
-		if (FPCGComponentVisualizer* Visualizer = PCG::ManualEditPanel::FindPCGComponentVisualizer())
+		if (FPCGManualEditController* Controller = FPCGManualEditController::Get())
 		{
-			Visualizer->RestoreAllDeltas();
+			Controller->RestoreAllDeltas();
 		}
 	};
 
 	ViewportCallbacks.ClearSelection = []()
 	{
-		if (FPCGComponentVisualizer* Visualizer = PCG::ManualEditPanel::FindPCGComponentVisualizer())
+		if (FPCGManualEditController* Controller = FPCGManualEditController::Get())
 		{
-			Visualizer->ClearActiveSelection();
+			Controller->ClearSelection();
 		}
 	};
 
 	ViewportCallbacks.SelectElement = [](const FPCGDeltaKey& DeltaKey, int32 SubIndex)
 	{
-		if (FPCGComponentVisualizer* Visualizer = PCG::ManualEditPanel::FindPCGComponentVisualizer())
+		if (FPCGManualEditController* Controller = FPCGManualEditController::Get())
 		{
-			Visualizer->SelectElement(DeltaKey, SubIndex);
+			Controller->SelectDelta(DeltaKey, SubIndex);
 		}
 	};
 
@@ -307,7 +314,7 @@ void FPCGManualEditPanelManager::HideManualEditPanel()
 	}
 
 	DismissManualEditPanel();
-	TrackedPCGComponent.Reset();
+	TrackedSource.Reset();
 }
 
 void FPCGManualEditPanelManager::DismissManualEditPanel()
@@ -328,8 +335,8 @@ void FPCGManualEditPanelManager::DismissManualEditPanel()
 		OverlayViewport.Reset();
 	}
 
-	const UPCGComponentBase* Component = TrackedPCGComponent.Get();
-	if (const UPCGGraph* PCGGraph = Component ? Component->GetGraph() : nullptr)
+	IPCGGraphExecutionSource* Source = TrackedSource.Get();
+	if (const UPCGGraph* PCGGraph = (Source && IsValid(Cast<UObject>(Source))) ? Source->GetExecutionState().GetGraph() : nullptr)
 	{
 		PCGGraph->ForEachNodeRecursively([](UPCGNode* Node)
 		{
@@ -347,9 +354,9 @@ void FPCGManualEditPanelManager::DismissManualEditPanel()
 		});
 	}
 
-	if (FPCGComponentVisualizer* Visualizer = PCG::ManualEditPanel::FindPCGComponentVisualizer())
+	if (FPCGManualEditController* Controller = FPCGManualEditController::Get())
 	{
-		Visualizer->ClearActiveSelection();
+		Controller->ClearSelection();
 	}
 
 	ManualEditPanel.Reset();

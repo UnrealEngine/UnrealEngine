@@ -47,7 +47,7 @@ void FPCGPointTransformViewportExtension::CreateNewDelta(
 	FPCGPointTransformDelta NewDelta;
 	NewDelta.OriginalTransform = OriginalTransform;
 	NewDelta.TransformOverride = NewTransform;
-	NewDelta.Bounds = Context.ComponentBounds;
+	NewDelta.Bounds = Context.SourceBounds;
 	NewDelta.bOverridePosition = bOverridePosition;
 	NewDelta.bOverrideRotation = bOverrideRotation;
 	NewDelta.bOverrideScale = bOverrideScale;

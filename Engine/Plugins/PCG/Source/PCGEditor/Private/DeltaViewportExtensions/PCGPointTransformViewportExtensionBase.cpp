@@ -5,7 +5,7 @@
 #include "DeltaViewportExtensions/PCGDeltaViewportExtensionHelpers.h"
 #include "SPCGManualEditPanel.h"
 
-#include "PCGComponentBase.h"
+#include "PCGGraphExecutionStateInterface.h"
 #include "Graph/DataOverride/PCGDataOverrideHelpers.h"
 #include "Graph/DataOverride/PCGDataOverridePoints.h"
 
@@ -171,9 +171,9 @@ void FPCGPointTransformViewportExtensionBase::RefreshLists(const FPCGDeltaViewpo
 
 	TArray<TSharedPtr<FPCGPointTransformDeltaEntry>> NewEntries;
 
-	if (UPCGComponentBase* PCGComponent = Context.ActivePCGComponent.Get())
+	if (IPCGGraphExecutionSource* ExecutionSource = Context.ActiveExecutionSource.Get())
 	{
-		if (FPCGSourceDataContainer* DataContainer = PCGComponent->GetExecutionState().GetSourceDataContainer())
+		if (FPCGSourceDataContainer* DataContainer = ExecutionSource->GetExecutionState().GetSourceDataContainer())
 		{
 			const FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(Context.ActiveStorageKey);
 			if (const FPCGDeltaCollection* Collection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr)
@@ -297,15 +297,15 @@ void FPCGPointTransformViewportExtensionBase::HandleDeletePressed()
 			return;
 		}
 
-		UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-		FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
+		IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+		FPCGSourceDataContainer* DataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
 		if (!DataContainer)
 		{
 			return;
 		}
 
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("ConvertToDeletion", "PCG Manual Edit: Convert {0} to Deletion"), GetDisplayName()));
-		PCGComponent->Modify();
+		CastChecked<UObject>(ExecutionSource)->Modify();
 
 		TInstancedStruct<FPCGDeltaBase>* ExistingDelta = Collection->Find(CachedContext.SelectionDeltaKey);
 
@@ -319,7 +319,7 @@ void FPCGPointTransformViewportExtensionBase::HandleDeletePressed()
 
 		FPCGPointDeletionDelta DeletionDelta;
 		DeletionDelta.OriginalTransform = OriginalTransform;
-		DeletionDelta.Bounds = PCGComponent->GetExecutionState().GetTotalBounds();
+		DeletionDelta.Bounds = PCG::DeltaViewportExtension::Helpers::MakePointDeltaBounds(*ExecutionSource, OriginalTransform.GetLocation(), CachedContext.NodeConfiguration->SignatureTolerance);
 		DeletionDelta.ElementIndex = CachedContext.OriginalElementIndex;
 
 		const FPCGDeltaKey DeletionKey = PCG::DataOverride::Keys::FPCGCompositeTransformDeltaKey(
@@ -332,7 +332,7 @@ void FPCGPointTransformViewportExtensionBase::HandleDeletePressed()
 
 		Collection->Add(DeletionKey, TInstancedStruct<FPCGPointDeletionDelta>::Make(MoveTemp(DeletionDelta)));
 
-		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+		PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 
 		if (CachedCallbacks.ClearSelection)
 		{
@@ -462,19 +462,19 @@ void FPCGPointTransformViewportExtensionBase::UpdateDisplayVector(const FPCGDelt
 		return;
 	}
 
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	FPCGSourceDataContainer* DataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
 	if (!DataContainer)
 	{
 		return;
 	}
 
 	FScopedTransaction Transaction(FText::Format(LOCTEXT("UpdateDisplayVector", "PCG Manual Edit: Update {0} Value"), GetDisplayName()));
-	PCGComponent->Modify();
+	CastChecked<UObject>(ExecutionSource)->Modify();
 
 	SetDisplayVector(*DeltaStruct, NewValue);
 
-	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 
 	if (CachedCallbacks.SelectElement)
 	{
@@ -490,18 +490,18 @@ void FPCGPointTransformViewportExtensionBase::RemoveEntry(const FPCGDeltaKey& En
 		return;
 	}
 
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	FPCGSourceDataContainer* DataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
 	if (!DataContainer)
 	{
 		return;
 	}
 
 	FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveEntry", "PCG Manual Edit: Remove {0}"), GetDisplayName()));
-	PCGComponent->Modify();
+	CastChecked<UObject>(ExecutionSource)->Modify();
 
 	Collection->Remove(EntryKey);
-	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 }
 
 void FPCGPointTransformViewportExtensionBase::RemoveAllEntries()
@@ -512,15 +512,15 @@ void FPCGPointTransformViewportExtensionBase::RemoveAllEntries()
 		return;
 	}
 
-	UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-	FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
+	IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+	FPCGSourceDataContainer* DataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
 	if (!DataContainer)
 	{
 		return;
 	}
 
 	FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveAllEntries", "PCG Manual Edit: Remove All {0}"), GetListHeaderLabel()));
-	PCGComponent->Modify();
+	CastChecked<UObject>(ExecutionSource)->Modify();
 
 	TArray<FPCGDeltaKey> Keys;
 	Collection->ForEachDelta([this, &Keys](const FPCGDeltaKey& DeltaKey, const TInstancedStruct<FPCGDeltaBase>& DeltaValue) -> bool
@@ -537,7 +537,7 @@ void FPCGPointTransformViewportExtensionBase::RemoveAllEntries()
 		Collection->Remove(Key);
 	}
 
-	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 }
 
 void FPCGPointTransformViewportExtensionBase::UpdateFlags()
@@ -565,13 +565,13 @@ void FPCGPointTransformViewportExtensionBase::UpdateFlags()
 
 	if (bModified)
 	{
-		UPCGComponentBase* PCGComponent = CachedContext.ActivePCGComponent.Get();
-		FPCGSourceDataContainer* DataContainer = PCGComponent ? PCGComponent->GetExecutionState().GetSourceDataContainer() : nullptr;
+		IPCGGraphExecutionSource* ExecutionSource = CachedContext.ActiveExecutionSource.Get();
+		FPCGSourceDataContainer* DataContainer = ExecutionSource ? ExecutionSource->GetExecutionState().GetSourceDataContainer() : nullptr;
 		if (DataContainer)
 		{
 			FScopedTransaction Transaction(FText::Format(LOCTEXT("UpdateFlags", "PCG Manual Edit: Update {0} Overrides"), GetDisplayName()));
-			PCGComponent->Modify();
-			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
+			CastChecked<UObject>(ExecutionSource)->Modify();
+			PCG::DeltaViewportExtension::Helpers::MarkSourceDirty(ExecutionSource);
 		}
 	}
 }
