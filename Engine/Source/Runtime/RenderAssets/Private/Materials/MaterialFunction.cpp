@@ -6,7 +6,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "Internationalization/Text.h"
 #include "MaterialShared.h"
-#include "Materials/MaterialBuildHost.h"
+#include "Materials/IMaterialBuildHost.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "UObject/AssetRegistryTagsContext.h"

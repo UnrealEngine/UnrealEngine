@@ -7,9 +7,9 @@
 
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialCachedData.h"
+#include "Materials/IMaterialBuildHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialBuildHost.h"
-#include "Materials/MaterialHost.h"
 #include "Materials/MaterialInstanceSupport.h"
 #include "UObject/AssetRegistryTagsContext.h"
 

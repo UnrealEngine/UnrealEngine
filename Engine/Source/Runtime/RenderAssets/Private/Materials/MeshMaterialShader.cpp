@@ -7,7 +7,7 @@
 
 #include "MeshMaterialShaderType.h"
 
-#include "Materials/MaterialBuildHost.h"
+#include "Materials/IMaterialBuildHost.h"
 #include "MaterialShared.h"
 #include "VertexFactory.h"
 

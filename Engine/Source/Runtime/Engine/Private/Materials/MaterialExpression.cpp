@@ -8,8 +8,8 @@
 #include "Materials/MaterialExpression.h"
 
 #include "MaterialShared.h"
+#include "Materials/IMaterialBuildHost.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookDeterminism.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialFunctionInterface.h"

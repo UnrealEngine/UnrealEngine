@@ -5,8 +5,8 @@
 
 #include "HAL/IConsoleManager.h"
 #include "MaterialShared.h"
+#include "Materials/IMaterialBuildHost.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookDeterminism.h"
 #include "Materials/MaterialInterface.h"
 #include "Serialization/ObjectReader.h"

@@ -35,7 +35,7 @@ UPARTIAL(UOwnerClass) struct in that module:
   Engine only because the material build still needs Engine types.
 - Cook-only state goes in F<Class>CookData in RenderCooker (FMaterialInterfaceCookData).
 - Work the class itself must start, such as PostLoad steps that read Engine types, goes through
-  a typed host interface instead (Internal/Materials/MaterialBuildHost.h), which the higher
+  a typed host interface instead (Internal/Materials/IMaterialBuildHost.h), which the higher
   module implements and registers (Engine, RenderCooker).
 
 Rules:

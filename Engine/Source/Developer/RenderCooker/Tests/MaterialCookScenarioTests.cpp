@@ -8,8 +8,8 @@
 #if WITH_LOW_LEVEL_TESTS && WITH_EDITOR
 
 #include "MaterialCookFixture.h"
+#include "Materials/IMaterialCookHost.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialCookHost.h"
 #include "Materials/MaterialDefaultPaths.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceDynamic.h"

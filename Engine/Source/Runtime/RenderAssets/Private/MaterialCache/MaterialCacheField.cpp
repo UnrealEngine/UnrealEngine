@@ -3,7 +3,7 @@
 
 #include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheFieldBulk.h"
-#include "Materials/MaterialHost.h"
+#include "Materials/IMaterialHost.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "RenderAssetsLogs.h"
 #include "Serialization/Archive.h"

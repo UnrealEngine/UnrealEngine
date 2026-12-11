@@ -7,7 +7,7 @@
 
 #include "MaterialExpressionIO.h"
 
-#include "Materials/MaterialBuildHost.h"
+#include "Materials/IMaterialBuildHost.h"
 #include "Materials/MaterialExpression.h"
 #include "UObject/CoreObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"

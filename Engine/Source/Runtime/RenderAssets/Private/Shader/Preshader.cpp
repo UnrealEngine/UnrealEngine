@@ -4,7 +4,7 @@
 
 #include "Engine/Texture.h"
 #include "ExternalTexture.h"
-#include "Materials/MaterialHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Shader/PreshaderPrivate.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"

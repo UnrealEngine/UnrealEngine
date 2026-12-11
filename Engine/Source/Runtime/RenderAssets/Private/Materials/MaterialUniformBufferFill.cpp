@@ -7,7 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IndirectVirtualTextureDefinitions.h"
 #include "MaterialShared.h"
-#include "Materials/MaterialHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Materials/MaterialParameters.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialUniformBuffer.h"

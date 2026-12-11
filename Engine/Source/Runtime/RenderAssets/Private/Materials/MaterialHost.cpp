@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "Materials/MaterialHost.h"
-#include "Materials/MaterialBuildHost.h"
-#include "Materials/MaterialCookHost.h"
+#include "Materials/IMaterialHost.h"
+#include "Materials/IMaterialBuildHost.h"
+#include "Materials/IMaterialCookHost.h"
 
 #include "MaterialCacheDefinitions.h"
 #include "MaterialDomain.h"

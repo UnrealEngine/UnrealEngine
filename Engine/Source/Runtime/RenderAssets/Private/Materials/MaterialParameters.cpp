@@ -5,7 +5,7 @@
 
 #include "Engine/Texture.h"
 #include "Hash/xxhash.h"
-#include "Materials/MaterialHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Serialization/ShaderKeyGenerator.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "UObject/Object.h"

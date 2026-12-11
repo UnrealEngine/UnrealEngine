@@ -6,7 +6,7 @@
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
-#include "Materials/MaterialHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialRenderProxyDeferredWork.h"
 #include "ProfilingDebugging/CsvProfiler.h"

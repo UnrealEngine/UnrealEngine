@@ -20,7 +20,7 @@
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialUniformTableData.h"
 #include "Materials/Translation/MaterialUniforms.h"
-#include "Materials/Translation/TextureKindTranslation.h"
+#include "Materials/Translation/ITextureKindTranslator.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRUserData.h"

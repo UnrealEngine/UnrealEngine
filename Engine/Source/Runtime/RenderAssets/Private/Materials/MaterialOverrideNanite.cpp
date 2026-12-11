@@ -4,7 +4,7 @@
 #include "Materials/MaterialOverrideNanite.h"
 
 #include "Interfaces/ITargetPlatform.h"
-#include "Materials/MaterialHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
 #include "RenderUtils.h"

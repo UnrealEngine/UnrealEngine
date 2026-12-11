@@ -18,7 +18,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/Translation/SubstrateTranslation.h"
-#include "Materials/Translation/TextureKindTranslation.h"
+#include "Materials/Translation/ITextureKindTranslator.h"
 #include "MaterialExpressionIO.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRValues.h"

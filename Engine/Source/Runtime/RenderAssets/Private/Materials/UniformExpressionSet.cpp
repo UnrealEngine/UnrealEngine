@@ -14,7 +14,7 @@
 #include "GlobalRenderResources.h"
 #include "HAL/IConsoleManager.h"
 #include "IndirectVirtualTextureDefinitions.h"
-#include "Materials/MaterialHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialRenderProxy.h"

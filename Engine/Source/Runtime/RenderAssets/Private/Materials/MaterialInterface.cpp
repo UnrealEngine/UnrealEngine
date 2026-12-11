@@ -19,9 +19,9 @@
 #include "MaterialDomain.h"
 #include "MaterialShaderQualitySettings.h"
 #include "MaterialShared.h"
+#include "Materials/IMaterialBuildHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialBuildHost.h"
-#include "Materials/MaterialHost.h"
 #include "Materials/MaterialInterfaceEditorOnlyData.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialSharedInternal.h"
@@ -47,7 +47,7 @@
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
-#include "Materials/MaterialCookHost.h"
+#include "Materials/IMaterialCookHost.h"
 #include "Misc/AssetAccessRestrictions.h"
 #include "Misc/PackageName.h"
 #endif

@@ -23,7 +23,7 @@
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRValueMap.h"
 #include "Materials/Translation/MaterialEmitter.h"
-#include "Materials/Translation/TextureKindTranslation.h"
+#include "Materials/Translation/ITextureKindTranslator.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialSharedPrivate.h"

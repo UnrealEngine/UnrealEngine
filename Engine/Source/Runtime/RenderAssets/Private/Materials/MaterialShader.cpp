@@ -5,11 +5,11 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MaterialDomain.h"
+#include "Materials/IMaterialBuildHost.h"
+#include "Materials/IMaterialHost.h"
 #include "Materials/MaterialShaderMapLayout.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialBuildHost.h"
-#include "Materials/MaterialHost.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialSharedInternal.h"
 #include "MeshMaterialShaderType.h"

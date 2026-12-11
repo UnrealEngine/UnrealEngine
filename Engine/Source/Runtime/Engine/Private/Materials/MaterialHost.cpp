@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
-#include "Materials/MaterialHost.h"
+#include "Materials/IMaterialHost.h"
 #include "ShowFlags/EditorShowFlags.h"
 
 #include "ComponentRecreateRenderStateContext.h"
@@ -27,8 +27,8 @@
 #include "LocalVertexFactory.h"
 #include "MaterialCache/IMaterialCacheFieldProvider.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
+#include "Materials/IMaterialBuildHost.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialBuildHost.h"
 #include "Materials/MaterialCookDeterminism.h"
 #include "Materials/MaterialEngineData.h"
 #include "Materials/MaterialExpressionHostImpl.h"
