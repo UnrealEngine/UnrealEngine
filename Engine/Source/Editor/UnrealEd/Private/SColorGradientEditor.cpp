@@ -549,7 +549,7 @@ void SColorGradientEditor::SetCurveOwner( FCurveOwnerInterface* InCurveOwner )
 
 bool SColorGradientEditor::HasValidSelection() const
 {
-	if (!CurveOwner)
+	if (!CurveOwner || CurveOwner->GetCurves().Num() != 4)
 	{
 		return false;
 	}
@@ -567,6 +567,11 @@ void SColorGradientEditor::ValidateSelection()
 
 	// The selected stop's keys may still exist with a new time (for example after an undo). Follow them if so.
 	TArray<FRichCurveEditInfo> Curves = CurveOwner->GetCurves();
+	if (Curves.Num() != 4)
+	{
+		return;
+	}
+
 	const FRealCurve* RedCurve = Curves[0].CurveToEdit;
 	const FRealCurve* GreenCurve = Curves[1].CurveToEdit;
 	const FRealCurve* BlueCurve = Curves[2].CurveToEdit;
