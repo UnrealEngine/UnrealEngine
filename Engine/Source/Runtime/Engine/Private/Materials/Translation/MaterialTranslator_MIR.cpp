@@ -1307,14 +1307,10 @@ static bool CompleteMaterialData(FTranslation& T, const MIR::FModuleAnalysisResu
 	// Validate environment defines
 	ValidateEnvironmentDefines(T);
 
-	// If the layers expression resolved an instance override during Build, feed it back to the material
-	// resource so the editor topology widget can display the instanced layer stack.
-	if (FMaterialLayersFunctions* InstancedLayers = T.BuildUserData.Get<FMaterialLayersFunctions>())
+	// If the layers expression resolved an instance override during Build, leave it to be fed back to the material resource.
+	if (const FMaterialLayersFunctions* InstancedLayers = T.BuildUserData.Get<FMaterialLayersFunctions>())
 	{
-		if (FMaterialResource* Resource = T.Params.MaterialInterface->GetMaterialResource(T.Params.ShaderPlatform))
-		{
-			Resource->FeedbackMaterialLayersInstancedGraphFromCompilation(InstancedLayers);
-		}
+		T.Feedback.InstancedLayers = *InstancedLayers;
 	}
 
 	// Complete the setup of the MaterialCompilationOutput instance
@@ -1515,13 +1511,10 @@ static FString FormatMaterialError(const FMaterialFrontend::FError& Error, UMate
 	return Message;
 }
 
-// Forwards the errors of a failed module generation to the given arrays, when not null, and to the expressions they come from.
-void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions, const FMaterialFrontend& Frontend)
+TArray<FTranslationError> FormatModuleErrors(const FMaterialFrontend& Frontend)
 {
-	struct FFormattedError
+	struct FFormattedError : FTranslationError
 	{
-		UMaterialExpression* Expression;
-		FString Message;
 		uint32 ReportIndex;
 	};
 
@@ -1540,7 +1533,18 @@ void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UM
 		return A.ReportIndex != B.ReportIndex ? A.ReportIndex < B.ReportIndex : A.Message.Compare(B.Message, ESearchCase::CaseSensitive) < 0;
 	});
 
-	for (FFormattedError& Error : FormattedErrors)
+	TArray<FTranslationError> Errors;
+	Errors.Reserve(FormattedErrors.Num());
+	for (FFormattedError& Formatted : FormattedErrors)
+	{
+		Errors.Emplace(MoveTemp(Formatted));
+	}
+	return Errors;
+}
+
+void PublishTranslationFeedback(FTranslationFeedback&& Feedback, const FMaterialModuleParams& Params, TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions)
+{
+	for (FTranslationError& Error : Feedback.Errors)
 	{
 		// The material editor shows it on the node, as the legacy translator does.
 		if (Error.Expression)
@@ -1554,6 +1558,15 @@ void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UM
 		if (OutCompileErrors)
 		{
 			OutCompileErrors->Push(MoveTemp(Error.Message));
+		}
+	}
+
+	// The editor topology widget displays the instanced layer stack from the material resource.
+	if (Feedback.InstancedLayers)
+	{
+		if (FMaterialResource* Resource = Params.MaterialInterface->GetMaterialResource(Params.ShaderPlatform))
+		{
+			Resource->FeedbackMaterialLayersInstancedGraphFromCompilation(&*Feedback.InstancedLayers);
 		}
 	}
 }
@@ -1602,9 +1615,40 @@ static void EmitDebugInfoComment(const FMaterialInsights& Insights, FString& Sha
 	ShaderCode.Append("*/\n");
 }
 
+// The pipeline: builds the module of the material, then analyzes it. The errors of a failure and the instanced layer
+// stack are left in T.Feedback, not written to the objects they are for.
+static bool BuildAndAnalyzeMaterialModule(FTranslation& T, FMaterialCompilationOutput& OutCompilationOutput)
+{
+	if (!BuildMaterialModule(T))
+	{
+		T.Feedback.Errors = FormatModuleErrors(T.Frontend);
+		return false;
+	}
+
+	// The graph is now complete enough to visualize, whether the analysis below succeeds or fails.
+	ON_SCOPE_EXIT
+	{
+		if (CVarMaterialIREnableDumpIRGraph.GetValueOnAnyThread())
+		{
+			MIR::DebugDumpIRUseGraph(T.Params.MaterialInterface->GetFullName(), *T.Module, GetDebugDumpFilePath(T, TEXT("IRDumpUseGraph"), TEXT(".html")), &T.Frontend);
+		}
+	};
+
+	if (!AnalyzeMaterialModule(T))
+	{
+		T.Feedback.Errors = FormatModuleErrors(T.Frontend);
+		return false;
+	}
+
+	// Record virtual texture feedback and lookup counts from the analyzed graph.
+	MaterialTranslation::GTextureKindTranslator->PostAnalyze(*T.Module);
+
+	OutCompilationOutput = T.ModuleData.CompilationOutput;
+	return true;
+}
+
 } // namespace MaterialTranslation::Private
 
-// The pipeline: builds the module of the material, then analyzes it.
 bool MaterialTranslation::TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule& OutModule, FMaterialCompilationOutput& OutCompilationOutput)
 {
 	using namespace MaterialTranslation::Private;
@@ -1615,32 +1659,9 @@ bool MaterialTranslation::TranslateMaterialToMIR(const FTranslateMaterialParams&
 	OutModule.Empty();
 	FTranslation T{ MakeMaterialModuleParams(Params), OutModule };
 
-	if (!BuildMaterialModule(T))
-	{
-		ForwardModuleErrors(Params.OutCompileErrors, Params.OutErrorExpressions, T.Frontend);
-		return false;
-	}
-
-	// The graph is now complete enough to visualize, whether the analysis below succeeds or fails.
-	ON_SCOPE_EXIT
-	{
-		if (CVarMaterialIREnableDumpIRGraph.GetValueOnAnyThread())
-		{
-			MIR::DebugDumpIRUseGraph(T.Params.MaterialInterface->GetFullName(), OutModule, GetDebugDumpFilePath(T, TEXT("IRDumpUseGraph"), TEXT(".html")), &T.Frontend);
-		}
-	};
-
-	if (!AnalyzeMaterialModule(T))
-	{
-		ForwardModuleErrors(Params.OutCompileErrors, Params.OutErrorExpressions, T.Frontend);
-		return false;
-	}
-
-	// Record virtual texture feedback and lookup counts from the analyzed graph.
-	MaterialTranslation::GTextureKindTranslator->PostAnalyze(OutModule);
-
-	OutCompilationOutput = T.ModuleData.CompilationOutput;
-	return true;
+	const bool bTranslated = BuildAndAnalyzeMaterialModule(T, OutCompilationOutput);
+	PublishTranslationFeedback(MoveTemp(T.Feedback), T.Params, Params.OutCompileErrors, Params.OutErrorExpressions);
+	return bTranslated;
 }
 
 // Drives the MIR translation path: builds the MIR module, lowers it to HLSL snippets,

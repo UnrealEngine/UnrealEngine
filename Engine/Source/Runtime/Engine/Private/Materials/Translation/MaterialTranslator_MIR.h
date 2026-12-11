@@ -11,6 +11,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "MaterialExpressionIO.h"
+#include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialProperty.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialFrontend.h"
@@ -27,6 +28,24 @@ class UMaterialExpression;
 
 namespace MaterialTranslation::Private
 {
+
+// An error of a module generation as it is presented, with the expression it comes from, if any.
+struct FTranslationError
+{
+	UMaterialExpression* Expression = nullptr;
+	FString Message;
+};
+
+// What a translation owes to objects it shares with other translations and the editor. The translation only fills it;
+// PublishTranslationFeedback does the writes.
+struct FTranslationFeedback
+{
+	// The errors of a failed module generation, in the order they are reported.
+	TArray<FTranslationError> Errors;
+
+	// The layer stack the static parameter set overrides, when the layers expression built it.
+	TOptional<FMaterialLayersFunctions> InstancedLayers;
+};
 
 // Everything the translation of a material to MIR works on: the settings it is translated with, the module it generates,
 // and the state the build of the module and its analysis share.
@@ -70,6 +89,9 @@ struct FTranslation
 
 	// Preview expression input for the material editor preview.
 	FColorMaterialInput PreviewInput;
+
+	// What the translation leaves to be published once it has ended.
+	FTranslationFeedback Feedback;
 };
 
 // Returns whether the given property is a customized UV.
@@ -87,8 +109,13 @@ void BuildExpressionStack(FTranslation& T);
 
 MIR::FModuleAnalysisParams MakeModuleAnalysisParams(FTranslation& T);
 
-// Forwards Frontend's errors to the non-null arrays and to the expressions they come from.
-void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions, const FMaterialFrontend& Frontend);
+// Formats Frontend's errors for presentation and orders them by report index, then by message.
+TArray<FTranslationError> FormatModuleErrors(const FMaterialFrontend& Frontend);
+
+// Writes what a translation with the given settings left in Feedback: its errors to the non-null arrays and to the
+// expressions they come from, and its layer stack to the material resource of the platform. Call it on the game thread,
+// as the editor reads the expressions and the resource there.
+void PublishTranslationFeedback(FTranslationFeedback&& Feedback, const FMaterialModuleParams& Params, TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions);
 
 } // namespace MaterialTranslation::Private
 

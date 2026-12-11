@@ -587,20 +587,19 @@ bool MaterialTranslation::TranslateMaterialLayer(FTranslateMaterialLayerParams c
 	FExpressionInput LayerRootInput;
 	FMaterialUniformTableData* LayerTableData = nullptr;
 	MIR::FFunctionGraph const* LayerBody = nullptr;
-	if (!BuildLayerModule(T, *InParams.LayerRoot, LayerRootInput, LayerTableData, LayerBody))
+	const bool bTranslated = BuildLayerModule(T, *InParams.LayerRoot, LayerRootInput, LayerTableData, LayerBody)
+		&& AnalyzeLayerModule(T, *LayerTableData, LayerBody, Translation);
+	if (bTranslated)
 	{
-		ForwardModuleErrors(InParams.OutCompileErrors, InParams.OutErrorExpressions, T.Frontend);
-		return false;
+		OutTranslation = MoveTemp(Translation);
+	}
+	else
+	{
+		T.Feedback.Errors = FormatModuleErrors(T.Frontend);
 	}
 
-	if (!AnalyzeLayerModule(T, *LayerTableData, LayerBody, Translation))
-	{
-		ForwardModuleErrors(InParams.OutCompileErrors, InParams.OutErrorExpressions, T.Frontend);
-		return false;
-	}
-
-	OutTranslation = MoveTemp(Translation);
-	return true;
+	PublishTranslationFeedback(MoveTemp(T.Feedback), T.Params, InParams.OutCompileErrors, InParams.OutErrorExpressions);
+	return bTranslated;
 }
 
 #endif // WITH_EDITOR

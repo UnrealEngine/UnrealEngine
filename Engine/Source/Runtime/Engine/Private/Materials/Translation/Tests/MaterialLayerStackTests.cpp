@@ -1848,4 +1848,66 @@ bool FMaterialLayerStackInsideFunctionIsRejectedTest::RunTest(const FString& Par
 	return !HasAnyErrors();
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialLayerStackInstancedFeedbackTest,
+	"Engine.Materials.LayerStack.InstancedFeedback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMaterialLayerStackInstancedFeedbackTest::RunTest(const FString& Parameters)
+{
+	using namespace MaterialLayerStackTests;
+
+	if (SkipWithoutNewTranslator(*this))
+	{
+		return true;
+	}
+
+	// The stack a static parameter set overrides is fed back to the resource the material has for the platform, which the
+	// editor displays it from.
+	const FStackFunctions Functions;
+	const FMaterialLayersFunctions DefaultStack = MakeStack({ Functions.Layer(0), Functions.Layer(1) }, { Functions.Blend(0) });
+	const FMaterialLayersFunctions OverrideStack = MakeStack({ Functions.Layer(0), Functions.Layer(2) }, { Functions.Blend(1) });
+
+	const TStrongObjectPtr<UMaterial> Material = CreateLayeredMaterial(DefaultStack, true);
+	Material->PostEditChange();
+
+	const FMaterialResource* DisplayedResource = Material->GetMaterialResource(GMaxRHIShaderPlatform);
+	UTEST_NOT_NULL(TEXT("The material has a resource for the platform"), DisplayedResource);
+	UTEST_FALSE(TEXT("The resource does not have the overridden layers before the translation"), DisplayedResource->GetMaterialLayers()->Layers == OverrideStack.Layers);
+
+	FMaterialResource Resource;
+	Resource.SetMaterial(Material.Get(), nullptr, GMaxRHIShaderPlatform, EMaterialQualityLevel::High);
+
+	FStaticParameterSet StaticParameters;
+	Resource.GetStaticParameterSet(StaticParameters);
+	StaticParameters.bHasMaterialLayers = true;
+	StaticParameters.MaterialLayers = OverrideStack.GetRuntime();
+	StaticParameters.EditorOnly.MaterialLayers = OverrideStack.EditorOnly;
+
+	FMaterialShaderMapId ShaderMapId;
+	Resource.BuildShaderMapId(ShaderMapId, nullptr);
+
+	TArray<FString> Errors;
+	FTranslateMaterialParams Params;
+	Params.Material = &Resource;
+	Params.FeatureLevel = GetMaxSupportedFeatureLevel(Resource.GetShaderPlatform());
+	Params.QualityLevel = Resource.GetQualityLevel();
+	Params.StaticParameters = &StaticParameters;
+	Params.ShaderMapId = &ShaderMapId;
+	Params.OutCompileErrors = &Errors;
+	Params.bForceDisableTranslationDDC = true;
+
+	FMaterialCompilationOutput CompilationOutput;
+	TRefCountPtr<FSharedShaderCompilerEnvironment> MaterialEnvironment;
+	const bool bTranslated = MaterialTranslation::TranslateMaterialToHLSL(Params, CompilationOutput, MaterialEnvironment);
+	for (FString const& Error : Errors)
+	{
+		AddInfo(FString::Printf(TEXT("Translation error: %s"), *Error));
+	}
+	UTEST_TRUE(TEXT("The translation with the overridden stack succeeds"), bTranslated);
+
+	TestTrue(TEXT("The resource has the overridden layers"), DisplayedResource->GetMaterialLayers()->Layers == OverrideStack.Layers);
+	TestTrue(TEXT("The resource has the overridden blends"), DisplayedResource->GetMaterialLayers()->Blends == OverrideStack.Blends);
+	return !HasAnyErrors();
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
