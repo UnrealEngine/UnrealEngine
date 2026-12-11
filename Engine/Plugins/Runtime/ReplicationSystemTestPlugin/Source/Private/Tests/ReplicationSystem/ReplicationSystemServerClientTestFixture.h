@@ -256,7 +256,7 @@ public:
 
 	void SetMaxSendPacketSize(uint32 InMaxSendPacketSize) { MaxSendPacketSize = InMaxSendPacketSize; }
 
-	FConnectionInfo& GetConnectionInfo(uint32 ConnectionId) { return Connections[ConnectionId - 1]; }
+	FConnectionInfo& GetConnectionInfo(uint32 ConnectionId);
 
 	uint32 GetNetTraceId() const;
 

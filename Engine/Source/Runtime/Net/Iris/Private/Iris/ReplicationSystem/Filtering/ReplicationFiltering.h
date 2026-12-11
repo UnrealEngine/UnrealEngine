@@ -36,6 +36,9 @@ namespace UE::Net
 namespace UE::Net::Private
 {
 
+/** net.Iris.ClearOwnersOnConnectionRemoved */
+extern bool bCVarClearOwnersOnConnectionRemoved;
+
 class FNetObjectFilteringInfoAccessor
 {
 private:

@@ -191,6 +191,20 @@ void FReplicationConditionals::RemoveConnection(uint32 ConnectionId)
 	FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 	ConnectionInfo.ObjectConditionals.Empty();
 	ConnectionInfo.NetConnectionTraits = ENetConnectionTraits::None;
+
+	// Connection ids are reused. Other connections are unaffected, so no MarkRemoteRoleDirty.
+	if (bCVarClearOwnersOnConnectionRemoved)
+	{
+		ConnectionInfo.bAutonomousAsSimulated = false;
+
+		for (FPerObjectInfo& ObjectInfo : PerObjectInfos)
+		{
+			if (ObjectInfo.AutonomousConnectionId == ConnectionId)
+			{
+				ObjectInfo.AutonomousConnectionId = InvalidConnectionId;
+			}
+		}
+	}
 }
 
 void FReplicationConditionals::SetAutonomousAsSimulated(uint32 ConnectionId, bool bEnabled)

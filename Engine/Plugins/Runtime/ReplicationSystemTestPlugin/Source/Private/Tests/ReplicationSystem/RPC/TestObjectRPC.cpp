@@ -5,6 +5,7 @@
 #include "ReplicatedTestObjectWithRPC.h"
 #include "Containers/BitArray.h"
 #include "HAL/IConsoleManager.h"
+#include "Iris/IrisConstants.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializationContext.h"
@@ -848,5 +849,35 @@ namespace UE::Net::Private
 			UE_NET_ASSERT_TRUE(OwnedSubObject->bServerRPCCalled);
 			UE_NET_ASSERT_FALSE(OwnedObject->bServerRPCCalled);
 		}
+	}
+
+	// Connection ids are reused, but ownership of objects is not passed on to the new connection
+	UE_NET_TEST_FIXTURE(FRPCTestFixture, TestServerRPCFromConnectionReusingRemovedOwnerIdIsNotExecuted)
+	{
+		TGuardConsoleVariable<bool> ClearOwnersOnConnectionRemovedGuard(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), true);
+
+		FReplicationSystemTestClient* OwningClient = CreateClient();
+		const uint32 RemovedConnectionId = OwningClient->ConnectionIdOnServer;
+
+		UTestReplicatedObjectWithRPC* ServerObject = Server->CreateObject<UTestReplicatedObjectWithRPC>();
+		ServerObject->Init(Server->GetReplicationSystem());
+		Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, RemovedConnectionId);
+		Server->UpdateAndSend({OwningClient});
+
+		DestroyClient(OwningClient);
+		FReplicationSystemTestClient* Client = CreateClient();
+		UE_NET_ASSERT_EQ(Client->ConnectionIdOnServer, RemovedConnectionId);
+
+		Server->UpdateAndSend({Client});
+
+		UTestReplicatedObjectWithRPC* ClientObject = Client->GetObjectAs<UTestReplicatedObjectWithRPC>(ServerObject->NetRefHandle);
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+		ClientObject->Init(Client->GetReplicationSystem());
+
+		ClientObject->ServerRPC();
+		Client->UpdateAndSend(Server);
+
+		UE_NET_ASSERT_FALSE(ServerObject->bServerRPCCalled);
+		UE_NET_ASSERT_EQ(Server->ReplicationSystem->GetOwningNetConnection(ServerObject->NetRefHandle), InvalidConnectionId);
 	}
 }

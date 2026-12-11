@@ -41,6 +41,9 @@ static FAutoConsoleVariableRef CVarRepFilterValidateNoSubObjectInScopeWithFilter
 bool bCVarRepFilterUpdateDependentObjectsOnRelevancyChange = true;
 static FAutoConsoleVariableRef CVarRepFilterUpdateDependentObjectsOnRelevancyChange(TEXT("Net.Iris.Filtering.UpdateDependentObjectsOnRelevancyChange"), bCVarRepFilterUpdateDependentObjectsOnRelevancyChange, TEXT("When enabled, only reevaluate dynamically filtered out dependent objects when they or their parents change. When disabled, all of them are reevaluated every frame."), ECVF_Default);
 
+bool bCVarClearOwnersOnConnectionRemoved = true;
+static FAutoConsoleVariableRef CVarClearOwnersOnConnectionRemoved(TEXT("net.Iris.ClearOwnersOnConnectionRemoved"), bCVarClearOwnersOnConnectionRemoved, TEXT("When enabled, a removed connection stops being the owning and autonomous connection of its objects and its autonomous as simulated setting is reset, so that a new connection that reuses its id does not inherit them."), ECVF_Default);
+
 FName GetStaticFilterName(FNetObjectFilterHandle Filter)
 {
 	switch (Filter)
@@ -842,6 +845,18 @@ void FReplicationFiltering::RemoveConnection(uint32 ConnectionId)
 	// Reset connection info
 	FPerConnectionInfo& ConnectionInfo = ConnectionInfos[ConnectionId];
 	ConnectionInfo.Deinit();
+
+	// Connection ids are reused. Other connections are unaffected, so nothing is marked dirty.
+	if (bCVarClearOwnersOnConnectionRemoved)
+	{
+		for (uint16& OwningConnectionId : ObjectIndexToOwningConnection)
+		{
+			if (OwningConnectionId == ConnectionId)
+			{
+				OwningConnectionId = UE::Net::InvalidConnectionId;
+			}
+		}
+	}
 
 	for (FFilterInfo& Info : DynamicFilterInfos)
 	{

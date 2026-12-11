@@ -302,8 +302,15 @@ uint32 FReplicationSystemTestNode::AddConnection()
 {
 	check(ReplicationSystem);
 
+	// Take the lowest free id, as the engine does.
+	uint32 ConnectionId = 1U;
+	while (Connections.ContainsByPredicate([ConnectionId](const FConnectionInfo& Info) { return Info.ConnectionId == ConnectionId; }))
+	{
+		++ConnectionId;
+	}
+
 	FConnectionInfo Connection;
-	Connection.ConnectionId = Connections.Num() + 1U;
+	Connection.ConnectionId = ConnectionId;
 
 	UE_NET_TRACE_CONNECTION_CREATED(GetNetTraceId(), Connection.ConnectionId);
 	UE_NET_TRACE_CONNECTION_STATE_UPDATED(GetNetTraceId(), Connection.ConnectionId, static_cast<uint8>(3));
@@ -363,6 +370,13 @@ void FReplicationSystemTestNode::RemoveConnection(uint32 ConnectionId)
 		It.RemoveCurrent();
 		break;
 	}
+}
+
+FReplicationSystemTestNode::FConnectionInfo& FReplicationSystemTestNode::GetConnectionInfo(uint32 ConnectionId)
+{
+	FConnectionInfo* ConnectionInfo = Connections.FindByPredicate([ConnectionId](const FConnectionInfo& Info) { return Info.ConnectionId == ConnectionId; });
+	check(ConnectionInfo != nullptr);
+	return *ConnectionInfo;
 }
 
 void FReplicationSystemTestNode::NetUpdate()
@@ -524,8 +538,7 @@ bool FReplicationSystemTestClient::UpdateAndSend(FReplicationSystemTestServer* S
 
 	if (bSentPacket)
 	{
-		constexpr uint32 ServerRemoteConnectionId = 0x01;
-		DeliverTo(*Server, LocalConnectionId, ServerRemoteConnectionId, bDeliver);
+		DeliverTo(*Server, LocalConnectionId, ConnectionIdOnServer, bDeliver);
 		bSuccess = true;
 	}
 
