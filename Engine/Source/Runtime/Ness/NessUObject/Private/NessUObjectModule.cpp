@@ -34,6 +34,7 @@
 #include "UObject/Class.h"
 #include "UObject/FieldPathProperty.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UObjectGlobals.h"
@@ -247,11 +248,20 @@ void FNessBindingCapture::OnTypeRegistered(const UField* Field)
 	check(Field);
 	check(Field->HasAnyCastFlags(CASTCLASS_UClass | CASTCLASS_UScriptStruct | CASTCLASS_UEnum | CASTCLASS_UFunction));
 	
-	if (!Field->IsNative())
+	if (Field->IsNative())
 	{
-		PendingDataDefinedTypes.Add(Field);
-		UpdateNumPending();
+		return;
 	}
+
+	// A placeholder stands in for a missing type under that type's name. Binding its synthesized layout would
+	// claim the missing type's id, and saved schemas of the real type would then be planned against it.
+	if (::UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(Cast<UStruct>(Field)))
+	{
+		return;
+	}
+
+	PendingDataDefinedTypes.Add(Field);
+	UpdateNumPending();
 }
 
 void FNessBindingCapture::OnTypeUnregistered(const UField* Field)

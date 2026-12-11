@@ -1138,11 +1138,10 @@ UStruct* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(UObject*
 		}
 	}
 
-	// Generate and link a new type object using the given SuperStruct as its base.
+	// Generate a new type object using the given SuperStruct as its base.
 	UStruct* PlaceholderType = NewObject<UStruct>(Outer, Class, Name, Flags);
 	PlaceholderType->SetSuperStruct(SuperStruct);
 	PlaceholderType->Bind();
-	PlaceholderType->StaticLink(/*bRelinkExistingProperties =*/ true);
 
 	UClass* PlaceholderTypeAsClass = Cast<UClass>(PlaceholderType);
 	if (PlaceholderTypeAsClass)
@@ -1161,6 +1160,10 @@ UStruct* FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(UObject*
 	// Registered after the placeholder class flags (lookups early-out on them) and before the CDO is constructed.
 	// Note: Object lifetimes of this type and its instances depend on existing references that are serialized.
 	FPropertyBagPlaceholderTypeRegistry::Get().Add(PlaceholderType);
+
+	// Linking reports the type to the type registration hooks, which must be able to tell that it is a placeholder,
+	// so it is linked only once registered above. It must still be linked before the CDO is constructed.
+	PlaceholderType->StaticLink(/*bRelinkExistingProperties =*/ true);
 
 	// Extra configuration needed for class types.
 	if (PlaceholderTypeAsClass)
