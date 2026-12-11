@@ -48,6 +48,7 @@ LightGridInjection.cpp
 #include "GPUMessaging.h"
 #include "Templates/Greater.h"
 #include "ShowFlags/LightingShowFlags.h"
+#include "Engine/Engine.h"
 
 static TAutoConsoleVariable<bool> CVarLightGridAsyncCompute(
 	TEXT("r.Forward.LightGridAsyncCompute"),

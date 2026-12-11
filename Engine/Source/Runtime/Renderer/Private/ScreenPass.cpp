@@ -4,7 +4,6 @@
 #include "ScreenPass.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
-#include "EngineGlobals.h"
 #include "PostProcess/SceneFilterRendering.h"
 
 #include "RenderGraphUtils.h"

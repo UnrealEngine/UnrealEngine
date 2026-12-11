@@ -33,6 +33,7 @@
 
 #if WITH_EDITOR
 #include "CanvasTypes.h"
+#include "UnrealEngine.h"
 #endif
 
 extern float GReflectionCaptureNearPlane;

@@ -6,7 +6,6 @@
 =============================================================================*/
 
 #include "SceneOcclusion.h"
-#include "EngineGlobals.h"
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "DynamicPrimitiveDrawing.h"
@@ -24,6 +23,7 @@
 #include "RenderCore.h"
 #include "Misc/Compression.h"
 #include "SceneViewState.h"
+#include "Engine/Engine.h"
 
 /*-----------------------------------------------------------------------------
 	Globals

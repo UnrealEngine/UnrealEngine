@@ -7,7 +7,6 @@
 
 #include "PostProcess/SceneFilterRendering.h"
 #include "Containers/DynamicRHIResourceArray.h"
-#include "EngineGlobals.h"
 #include "Engine/Engine.h"
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"

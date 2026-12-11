@@ -8,7 +8,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "EngineGlobals.h"
 #include "RHI.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HitProxies.h"

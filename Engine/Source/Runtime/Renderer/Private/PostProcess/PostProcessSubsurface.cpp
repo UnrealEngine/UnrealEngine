@@ -22,7 +22,6 @@
 #include "Substrate/Substrate.h"
 #include "PostProcess/TemporalAA.h"
 #include "SubsurfaceTiles.h"
-#include "UnrealEngine.h"
 #include "SceneViewState.h"
 
 namespace

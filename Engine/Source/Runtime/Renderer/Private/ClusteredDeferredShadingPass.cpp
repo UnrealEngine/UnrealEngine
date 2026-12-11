@@ -8,7 +8,6 @@
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
-#include "EngineGlobals.h"
 #include "RHI.h"
 #include "UniformBuffer.h"
 #include "ShaderParameters.h"

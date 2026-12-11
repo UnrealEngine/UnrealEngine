@@ -10,7 +10,6 @@
 #include "CanvasTypes.h"
 #include "CanvasItem.h"
 #include "Engine/Engine.h"
-#include "EngineGlobals.h"
 #include "Engine/Font.h"
 #include "ScenePrivate.h"
 #include "ScreenPass.h"

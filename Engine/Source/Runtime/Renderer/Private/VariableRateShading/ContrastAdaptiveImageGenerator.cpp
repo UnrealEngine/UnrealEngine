@@ -16,7 +16,6 @@
 #include "IEyeTracker.h"
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
-#include "Engine/Engine.h"
 #include "UnrealClient.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "DataDrivenShaderPlatformInfo.h"

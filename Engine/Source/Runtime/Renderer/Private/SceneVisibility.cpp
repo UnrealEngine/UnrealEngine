@@ -28,7 +28,6 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "EngineDefines.h"
-#include "EngineGlobals.h"
 #include "EngineStats.h"
 #include "RHIDefinitions.h"
 #include "SceneTypes.h"

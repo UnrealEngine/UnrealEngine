@@ -30,7 +30,6 @@
 #include "VolumetricFog.h"
 #include "RectLightSceneProxy.h"
 #include "ScenePrivate.h"
-#include "UnrealEngine.h"
 
 DECLARE_GPU_STAT(LightFunctionAtlasGeneration);
 

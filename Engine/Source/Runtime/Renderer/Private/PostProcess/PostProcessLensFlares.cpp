@@ -3,7 +3,6 @@
 
 #include "PostProcess/PostProcessLensFlares.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "GlobalRenderResources.h"
 #include "PostProcess/PostProcessDownsample.h"

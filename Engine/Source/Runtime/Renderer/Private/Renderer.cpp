@@ -11,7 +11,6 @@
 #include "Modules/ModuleManager.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "EngineDefines.h"
-#include "EngineGlobals.h"
 #include "RenderingAvailable.h"
 #include "RenderingThread.h"
 #include "RHIStaticStates.h"

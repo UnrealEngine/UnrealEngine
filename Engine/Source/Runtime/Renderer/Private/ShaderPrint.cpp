@@ -9,7 +9,6 @@
 #include "ShaderParameterStruct.h"
 #include "CommonRenderResources.h"
 #include "Containers/DynamicRHIResourceArray.h"
-#include "Engine/Engine.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
 #include "RenderGraphBuilder.h"

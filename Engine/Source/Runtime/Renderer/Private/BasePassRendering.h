@@ -26,7 +26,6 @@
 #include "FogRendering.h"
 #include "TranslucentLighting.h"
 #include "PlanarReflectionRendering.h"
-#include "UnrealEngine.h"
 #include "ReflectionEnvironment.h"
 #include "Substrate/Substrate.h"
 #include "OIT/OITParameters.h"

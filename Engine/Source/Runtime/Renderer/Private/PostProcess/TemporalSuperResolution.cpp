@@ -20,7 +20,6 @@
 #include "Quantization.h"
 #include "SceneViewState.h"
 #include "ShaderCompilerCore.h"
-#include "UnrealEngine.h"
 #include "ShowFlags/PostProcessShowFlags.h"
 #include "ShowFlags/VisualizeShowFlags.h"
 

@@ -9,7 +9,6 @@
 #include "SceneTextureParameters.h"
 #include "VelocityRendering.h"
 #include "RenderUtils.h"
-#include "EngineGlobals.h"
 #include "UnrealEngine.h"
 #include "LogRenderer.h"
 #include "SceneRendering.h"

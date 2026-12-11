@@ -7,7 +7,6 @@
 #include "Shader.h"
 #include "GlobalShader.h"
 #include "ShadowRendering.h"
-#include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "SceneViewState.h"
 #include "EngineShowFlags.h"

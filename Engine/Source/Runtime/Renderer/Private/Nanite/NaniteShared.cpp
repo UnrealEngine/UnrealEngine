@@ -10,7 +10,6 @@
 #include "SceneViewState.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "SceneRelativeViewMatrices.h"
-#include "UnrealEngine.h"
 #include "Nanite/NaniteFeedback.h"
 
 DEFINE_LOG_CATEGORY(LogNanite);

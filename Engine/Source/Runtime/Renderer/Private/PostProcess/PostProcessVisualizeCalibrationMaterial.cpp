@@ -3,7 +3,6 @@
 
 #include "PostProcess/PostProcessVisualizeCalibrationMaterial.h"
 #include "ShowFlags/VisualizeShowFlags.h"
-#include "EngineGlobals.h"
 #include "SceneView.h"
 #include "SceneRendering.h"
 

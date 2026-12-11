@@ -20,7 +20,6 @@
 #include "UObject/UObjectIterator.h"
 #include "Misc/PackageName.h"
 #include "EngineDefines.h"
-#include "EngineGlobals.h"
 #include "Components/ActorComponent.h"
 #include "ComponentReregisterContext.h"
 #include "RHI.h"
