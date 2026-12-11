@@ -8135,13 +8135,51 @@ bool RunRevisionTreeWalk(
 			AppendResult(Result);
 		};
 
-		FLoreRevisionTree Tree;
+		// The trees of the repository and of the linked repositories the walk enters.
+		struct FTree
 		{
-			const auto Handler = [&Tree](FLoreEventView Event, uint64 UserContext)
+			FLoreRepositoryId Repository;
+			FLoreHash Revision;
+			FLoreRevisionTree Tree;
+		};
+
+		TArray<FTree> Trees;
+
+		// Release the trees before the store closes.
+		ON_SCOPE_EXIT
+		{
+			for (const FTree& Loaded : Trees)
+			{
+				const auto Handler = [](FLoreEventView Event, uint64 UserContext)
+				{
+				};
+
+				const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+
+				FLoreRevisionTreeCloseArgs Args{};
+				Args.SetHandle(Loaded.Tree);
+
+				FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
+
+				FLoreResult Result = LoreCore::LoreRevisionTreeClose(Globals, Args, Callback);
+				AppendResult(Result);
+			}
+		};
+
+		const auto GetTree = [&InRepositoryRoot, &Call, &Store, &Trees](const FLoreRepositoryId& InRepository, const FLoreHash& InRevision, FLoreResult& OutResult) -> FLoreRevisionTree
+		{
+			if (const FTree* Existing = Trees.FindByPredicate([&InRepository, &InRevision](const FTree& Other) { return Other.Repository == InRepository && Other.Revision == InRevision; }))
+			{
+				return Existing->Tree;
+			}
+
+			FLoreRevisionTree Loaded;
+
+			const auto Handler = [&Loaded](FLoreEventView Event, uint64 UserContext)
 			{
 				if (FLoreRevisionTreeLoadedEventDataView LoadedEvent = Event.AsRevisionTreeLoaded())
 				{
-					Tree = FLoreRevisionTree(LoadedEvent.GetHandleId());
+					Loaded = FLoreRevisionTree(LoadedEvent.GetHandleId());
 				}
 			};
 
@@ -8150,35 +8188,30 @@ bool RunRevisionTreeWalk(
 			FLoreRevisionTreeLoadArgs Args{};
 			Args
 				.SetStore(Store)
-				.SetRepository(Repository)
-				.SetRevisionHash(Revision);
+				.SetRepository(InRepository)
+				.SetRevisionHash(InRevision);
 
 			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 
-			FLoreResult Result = LoreCore::LoreRevisionTreeLoad(Globals, Args, Callback);
+			OutResult = LoreCore::LoreRevisionTreeLoad(Globals, Args, Callback);
+			if (!OutResult.IsSuccess() || !Loaded.IsValid())
+			{
+				return FLoreRevisionTree();
+			}
+
+			Trees.Add({ InRepository, InRevision, Loaded });
+			return Loaded;
+		};
+
+		FLoreRevisionTree Tree;
+		{
+			FLoreResult Result;
+			Tree = GetTree(Repository, Revision, Result);
 			if (!AppendResult(Result) || !Tree.IsValid())
 			{
 				return false;
 			}
 		}
-
-		// Release the tree before the store closes.
-		ON_SCOPE_EXIT
-		{
-			const auto Handler = [](FLoreEventView Event, uint64 UserContext)
-			{
-			};
-
-			const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
-
-			FLoreRevisionTreeCloseArgs Args{};
-			Args.SetHandle(Tree);
-
-			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
-
-			FLoreResult Result = LoreCore::LoreRevisionTreeClose(Globals, Args, Callback);
-			AppendResult(Result);
-		};
 
 		// Paths in the tree are relative to the repository root.
 		FString RootDirectory = InRepositoryRoot;
@@ -8187,8 +8220,16 @@ bool RunRevisionTreeWalk(
 			RootDirectory += TEXT("/");
 		}
 
-		// Directory nodes left to list, with their paths in the tree.
-		TArray<TPair<lore_node_id_t, FString>> PendingDirectories;
+		// Directory and link nodes left to list, with the tree that holds them and their paths in the repository.
+		struct FPending
+		{
+			FLoreRevisionTree Tree;
+			lore_node_id_t NodeId = InvalidNodeId;
+			uint32 Kind = LORE_NODE_TYPE_DIRECTORY;
+			FString Path;
+		};
+
+		TArray<FPending> PendingDirectories;
 
 		for (const FString& Directory : InDirectories)
 		{
@@ -8216,15 +8257,17 @@ bool RunRevisionTreeWalk(
 
 			lore_error_code_t ErrorCode = LORE_ERROR_CODE_INTERNAL;
 			lore_node_id_t NodeId = InvalidNodeId;
-			bool bInOtherRepository = false;
+			FLoreRepositoryId NodeRepository;
+			FLoreHash NodeRevision;
 
-			const auto Handler = [&Repository, &ErrorCode, &NodeId, &bInOtherRepository](FLoreEventView Event, uint64 UserContext)
+			const auto Handler = [&ErrorCode, &NodeId, &NodeRepository, &NodeRevision](FLoreEventView Event, uint64 UserContext)
 			{
 				if (FLoreRevisionTreeResolvePathCompleteEventDataView ResolveEvent = Event.AsRevisionTreeResolvePathComplete())
 				{
 					ErrorCode = ResolveEvent.GetErrorCode();
 					NodeId = ResolveEvent.GetNodeId();
-					bInOtherRepository = ResolveEvent.GetRepository() != Repository;
+					NodeRepository = ResolveEvent.GetRepository();
+					NodeRevision = ResolveEvent.GetRevision();
 				}
 			};
 
@@ -8250,13 +8293,16 @@ bool RunRevisionTreeWalk(
 				return false;
 			}
 
-			// The node ids of a linked repository don't belong to this tree.
-			if (bInOtherRepository)
+			// A path inside a link resolves to a node of the linked repository's tree.
+			FLoreResult TreeResult;
+			const FLoreRevisionTree NodeTree = GetTree(NodeRepository, NodeRevision, TreeResult);
+			if (!NodeTree.IsValid())
 			{
-				continue;
+				AppendResult(TreeResult);
+				return false;
 			}
 
-			PendingDirectories.Emplace(NodeId, MoveTemp(RelativePath));
+			PendingDirectories.Add({ NodeTree, NodeId, LORE_NODE_TYPE_DIRECTORY, MoveTemp(RelativePath) });
 		}
 
 		struct FChild
@@ -8270,17 +8316,21 @@ bool RunRevisionTreeWalk(
 
 		while (PendingDirectories.Num() > 0)
 		{
-			const TPair<lore_node_id_t, FString> Pending = PendingDirectories.Pop(EAllowShrinking::No);
+			const FPending Pending = PendingDirectories.Pop(EAllowShrinking::No);
 
 			Children.Reset();
 
 			lore_error_code_t ErrorCode = LORE_ERROR_CODE_INTERNAL;
+			FLoreRepositoryId ListedRepository;
+			FLoreHash ListedRevision;
 
-			const auto Handler = [&Children, &ErrorCode](FLoreEventView Event, uint64 UserContext)
+			const auto Handler = [&Children, &ErrorCode, &ListedRepository, &ListedRevision](FLoreEventView Event, uint64 UserContext)
 			{
 				if (FLoreRevisionTreeListChildrenBeginEventDataView BeginEvent = Event.AsRevisionTreeListChildrenBegin())
 				{
 					ErrorCode = BeginEvent.GetErrorCode();
+					ListedRepository = BeginEvent.GetRepository();
+					ListedRevision = BeginEvent.GetRevision();
 				}
 				else if (FLoreRevisionTreeChildEventDataView ChildEvent = Event.AsRevisionTreeChild())
 				{
@@ -8292,28 +8342,47 @@ bool RunRevisionTreeWalk(
 
 			FLoreRevisionTreeListChildrenArgs Args{};
 			Args
-				.SetHandle(Tree)
-				.SetParentNodeId(Pending.Key);
+				.SetHandle(Pending.Tree)
+				.SetParentNodeId(Pending.NodeId);
 
 			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 
 			FLoreResult Result = LoreCore::LoreRevisionTreeListChildren(Globals, Args, Callback);
-			if (!AppendResult(Result) || ErrorCode != LORE_ERROR_CODE_NONE)
+			const bool bListed = Result.IsSuccess() && ErrorCode == LORE_ERROR_CODE_NONE;
+
+			// A link, including one a start path ends at, lists its target, whose nodes only the linked repository's tree holds.
+			FLoreResult TreeResult;
+			const FLoreRevisionTree ChildTree = bListed ? GetTree(ListedRepository, ListedRevision, TreeResult) : FLoreRevisionTree();
+
+			// A link the walk reaches that the user can't read is left out without an error.
+			if (Pending.Kind == LORE_NODE_TYPE_LINK && !ChildTree.IsValid())
 			{
+				UE_LOGF(LogSourceControl, Verbose, "[%ls] Left out the link '%ls', which can't be read.", *Call.CorrelationId(), *Pending.Path);
+				continue;
+			}
+
+			if (!AppendResult(Result) || !bListed)
+			{
+				return false;
+			}
+
+			if (!ChildTree.IsValid())
+			{
+				AppendResult(TreeResult);
 				return false;
 			}
 
 			for (FChild& Child : Children)
 			{
-				FString ChildPath = Pending.Value.IsEmpty() ? MoveTemp(Child.Name) : Pending.Value / Child.Name;
+				FString ChildPath = Pending.Path.IsEmpty() ? MoveTemp(Child.Name) : Pending.Path / Child.Name;
 
 				if (Child.Kind == LORE_NODE_TYPE_FILE)
 				{
 					OutAffectedFiles.Emplace(ToPath(InRepositoryRoot, ChildPath));
 				}
-				else if (Child.Kind == LORE_NODE_TYPE_DIRECTORY)
+				else if (Child.Kind == LORE_NODE_TYPE_DIRECTORY || Child.Kind == LORE_NODE_TYPE_LINK)
 				{
-					PendingDirectories.Emplace(Child.NodeId, MoveTemp(ChildPath));
+					PendingDirectories.Add({ ChildTree, Child.NodeId, Child.Kind, MoveTemp(ChildPath) });
 				}
 			}
 		}
@@ -8409,13 +8478,51 @@ bool RunRevisionTreeFind(
 			AppendResult(Result);
 		};
 
-		FLoreRevisionTree Tree;
+		// The trees of the repository and of the linked repositories the find enters.
+		struct FTree
 		{
-			const auto Handler = [&Tree](FLoreEventView Event, uint64 UserContext)
+			FLoreRepositoryId Repository;
+			FLoreHash Revision;
+			FLoreRevisionTree Tree;
+		};
+
+		TArray<FTree> Trees;
+
+		// Release the trees before the store closes.
+		ON_SCOPE_EXIT
+		{
+			for (const FTree& Loaded : Trees)
+			{
+				const auto Handler = [](FLoreEventView Event, uint64 UserContext)
+				{
+				};
+
+				const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
+
+				FLoreRevisionTreeCloseArgs Args{};
+				Args.SetHandle(Loaded.Tree);
+
+				FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
+
+				FLoreResult Result = LoreCore::LoreRevisionTreeClose(Globals, Args, Callback);
+				AppendResult(Result);
+			}
+		};
+
+		const auto GetTree = [&InRepositoryRoot, &Call, &Store, &Trees](const FLoreRepositoryId& InRepository, const FLoreHash& InRevision, FLoreResult& OutResult) -> FLoreRevisionTree
+		{
+			if (const FTree* Existing = Trees.FindByPredicate([&InRepository, &InRevision](const FTree& Other) { return Other.Repository == InRepository && Other.Revision == InRevision; }))
+			{
+				return Existing->Tree;
+			}
+
+			FLoreRevisionTree Loaded;
+
+			const auto Handler = [&Loaded](FLoreEventView Event, uint64 UserContext)
 			{
 				if (FLoreRevisionTreeLoadedEventDataView LoadedEvent = Event.AsRevisionTreeLoaded())
 				{
-					Tree = FLoreRevisionTree(LoadedEvent.GetHandleId());
+					Loaded = FLoreRevisionTree(LoadedEvent.GetHandleId());
 				}
 			};
 
@@ -8424,35 +8531,30 @@ bool RunRevisionTreeFind(
 			FLoreRevisionTreeLoadArgs Args{};
 			Args
 				.SetStore(Store)
-				.SetRepository(Repository)
-				.SetRevisionHash(Revision);
+				.SetRepository(InRepository)
+				.SetRevisionHash(InRevision);
 
 			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 
-			FLoreResult Result = LoreCore::LoreRevisionTreeLoad(Globals, Args, Callback);
+			OutResult = LoreCore::LoreRevisionTreeLoad(Globals, Args, Callback);
+			if (!OutResult.IsSuccess() || !Loaded.IsValid())
+			{
+				return FLoreRevisionTree();
+			}
+
+			Trees.Add({ InRepository, InRevision, Loaded });
+			return Loaded;
+		};
+
+		FLoreRevisionTree Tree;
+		{
+			FLoreResult Result;
+			Tree = GetTree(Repository, Revision, Result);
 			if (!AppendResult(Result) || !Tree.IsValid())
 			{
 				return false;
 			}
 		}
-
-		// Release the tree before the store closes.
-		ON_SCOPE_EXIT
-		{
-			const auto Handler = [](FLoreEventView Event, uint64 UserContext)
-			{
-			};
-
-			const FLoreGlobalArgs Globals = MakeGlobalArgs(InRepositoryRoot, Call.CorrelationId());
-
-			FLoreRevisionTreeCloseArgs Args{};
-			Args.SetHandle(Tree);
-
-			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
-
-			FLoreResult Result = LoreCore::LoreRevisionTreeClose(Globals, Args, Callback);
-			AppendResult(Result);
-		};
 
 		// Paths in the tree are relative to the repository root.
 		FString RootDirectory = InRepositoryRoot;
@@ -8468,28 +8570,49 @@ bool RunRevisionTreeFind(
 			FString Name;
 		};
 
-		// Listings by directory node, as patterns share most of their directories.
-		TMap<lore_node_id_t, TArray<FChild>> Listings;
-
-		const auto ListChildren = [&InRepositoryRoot, &Call, &Tree, &AppendResult, &Listings](lore_node_id_t InNodeId) -> const TArray<FChild>*
+		// A directory or link node, with the tree that holds it and its path in the repository.
+		struct FMatch
 		{
-			if (const TArray<FChild>* Listing = Listings.Find(InNodeId))
+			FLoreRevisionTree Tree;
+			lore_node_id_t NodeId = InvalidNodeId;
+			uint32 Kind = LORE_NODE_TYPE_DIRECTORY;
+			FString Path;
+		};
+
+		// The children of a node, with the tree that holds them.
+		struct FListing
+		{
+			FLoreRevisionTree Tree;
+			TArray<FChild> Children;
+		};
+
+		// Listings by tree and node, as patterns share most of their directories.
+		TMap<TPair<uint64, lore_node_id_t>, FListing> Listings;
+
+		const auto ListChildren = [&InRepositoryRoot, &Call, &AppendResult, &GetTree, &Listings](const FMatch& InMatch) -> const FListing*
+		{
+			const TPair<uint64, lore_node_id_t> Key(InMatch.Tree.GetHandleId(), InMatch.NodeId);
+			if (const FListing* Listing = Listings.Find(Key))
 			{
 				return Listing;
 			}
 
-			TArray<FChild> Children;
+			FListing Listing{ InMatch.Tree };
 			lore_error_code_t ErrorCode = LORE_ERROR_CODE_INTERNAL;
+			FLoreRepositoryId ListedRepository;
+			FLoreHash ListedRevision;
 
-			const auto Handler = [&Children, &ErrorCode](FLoreEventView Event, uint64 UserContext)
+			const auto Handler = [&Listing, &ErrorCode, &ListedRepository, &ListedRevision](FLoreEventView Event, uint64 UserContext)
 			{
 				if (FLoreRevisionTreeListChildrenBeginEventDataView BeginEvent = Event.AsRevisionTreeListChildrenBegin())
 				{
 					ErrorCode = BeginEvent.GetErrorCode();
+					ListedRepository = BeginEvent.GetRepository();
+					ListedRevision = BeginEvent.GetRevision();
 				}
 				else if (FLoreRevisionTreeChildEventDataView ChildEvent = Event.AsRevisionTreeChild())
 				{
-					Children.Add({ ChildEvent.GetNodeId(), ChildEvent.GetKind(), ChildEvent.GetName().ToString() });
+					Listing.Children.Add({ ChildEvent.GetNodeId(), ChildEvent.GetKind(), ChildEvent.GetName().ToString() });
 				}
 			};
 
@@ -8497,18 +8620,35 @@ bool RunRevisionTreeFind(
 
 			FLoreRevisionTreeListChildrenArgs Args{};
 			Args
-				.SetHandle(Tree)
-				.SetParentNodeId(InNodeId);
+				.SetHandle(InMatch.Tree)
+				.SetParentNodeId(InMatch.NodeId);
 
 			FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
 
 			FLoreResult Result = LoreCore::LoreRevisionTreeListChildren(Globals, Args, Callback);
-			if (!AppendResult(Result) || ErrorCode != LORE_ERROR_CODE_NONE)
+			const bool bListed = Result.IsSuccess() && ErrorCode == LORE_ERROR_CODE_NONE;
+
+			// A link, including one a pattern's resolved folders end at, lists its target, whose nodes only the linked repository's tree holds.
+			FLoreResult TreeResult;
+			Listing.Tree = bListed ? GetTree(ListedRepository, ListedRevision, TreeResult) : FLoreRevisionTree();
+
+			// A link the find reaches that the user can't read lists nothing, without an error.
+			if (InMatch.Kind == LORE_NODE_TYPE_LINK && !Listing.Tree.IsValid())
+			{
+				UE_LOGF(LogSourceControl, Verbose, "[%ls] Left out the link '%ls', which can't be read.", *Call.CorrelationId(), *InMatch.Path);
+				Listing.Children.Reset();
+			}
+			else if (!AppendResult(Result) || !bListed)
 			{
 				return nullptr;
 			}
+			else if (!Listing.Tree.IsValid())
+			{
+				AppendResult(TreeResult);
+				return nullptr;
+			}
 
-			return &Listings.Add(InNodeId, MoveTemp(Children));
+			return &Listings.Add(Key, MoveTemp(Listing));
 		};
 
 		for (const FString& Pattern : InPatterns)
@@ -8535,18 +8675,21 @@ bool RunRevisionTreeFind(
 
 			FString ResolvedPath = FString::Join(MakeArrayView(Components.GetData(), NumResolved), TEXT("/"));
 			lore_node_id_t ResolvedNodeId = RootNodeId;
+			FLoreRevisionTree ResolvedTree = Tree;
 			if (!ResolvedPath.IsEmpty())
 			{
 				lore_error_code_t ErrorCode = LORE_ERROR_CODE_INTERNAL;
-				bool bInOtherRepository = false;
+				FLoreRepositoryId ResolvedRepository;
+				FLoreHash ResolvedRevision;
 
-				const auto Handler = [&Repository, &ErrorCode, &ResolvedNodeId, &bInOtherRepository](FLoreEventView Event, uint64 UserContext)
+				const auto Handler = [&ErrorCode, &ResolvedNodeId, &ResolvedRepository, &ResolvedRevision](FLoreEventView Event, uint64 UserContext)
 				{
 					if (FLoreRevisionTreeResolvePathCompleteEventDataView ResolveEvent = Event.AsRevisionTreeResolvePathComplete())
 					{
 						ErrorCode = ResolveEvent.GetErrorCode();
 						ResolvedNodeId = ResolveEvent.GetNodeId();
-						bInOtherRepository = ResolveEvent.GetRepository() != Repository;
+						ResolvedRepository = ResolveEvent.GetRepository();
+						ResolvedRevision = ResolveEvent.GetRevision();
 					}
 				};
 
@@ -8572,46 +8715,49 @@ bool RunRevisionTreeFind(
 					return false;
 				}
 
-				// The node ids of a linked repository don't belong to this tree.
-				if (bInOtherRepository)
+				// A path inside a link resolves to a node of the linked repository's tree.
+				FLoreResult TreeResult;
+				ResolvedTree = GetTree(ResolvedRepository, ResolvedRevision, TreeResult);
+				if (!ResolvedTree.IsValid())
 				{
-					continue;
+					AppendResult(TreeResult);
+					return false;
 				}
 			}
 
-			TArray<TPair<lore_node_id_t, FString>> Matches;
-			Matches.Emplace(ResolvedNodeId, MoveTemp(ResolvedPath));
+			TArray<FMatch> Matches;
+			Matches.Add({ ResolvedTree, ResolvedNodeId, LORE_NODE_TYPE_DIRECTORY, MoveTemp(ResolvedPath) });
 
-			TArray<TPair<lore_node_id_t, FString>> NextMatches;
+			TArray<FMatch> NextMatches;
 			for (int32 Index = NumResolved; Index < Components.Num() && Matches.Num() > 0; ++Index)
 			{
 				const bool bIsLast = (Index == Components.Num() - 1);
-				const uint32 MatchKind = bIsLast ? LORE_NODE_TYPE_FILE : LORE_NODE_TYPE_DIRECTORY;
 
 				NextMatches.Reset();
-				for (const TPair<lore_node_id_t, FString>& Match : Matches)
+				for (const FMatch& Match : Matches)
 				{
-					const TArray<FChild>* Children = ListChildren(Match.Key);
-					if (Children == nullptr)
+					const FListing* Listing = ListChildren(Match);
+					if (Listing == nullptr)
 					{
 						return false;
 					}
 
-					for (const FChild& Child : *Children)
+					for (const FChild& Child : Listing->Children)
 					{
-						if (Child.Kind != MatchKind || !Child.Name.MatchesWildcard(Components[Index], ESearchCase::IgnoreCase))
+						const bool bKindMatches = bIsLast ? Child.Kind == LORE_NODE_TYPE_FILE : (Child.Kind == LORE_NODE_TYPE_DIRECTORY || Child.Kind == LORE_NODE_TYPE_LINK);
+						if (!bKindMatches || !Child.Name.MatchesWildcard(Components[Index], ESearchCase::IgnoreCase))
 						{
 							continue;
 						}
 
-						FString ChildPath = Match.Value.IsEmpty() ? Child.Name : Match.Value / Child.Name;
+						FString ChildPath = Match.Path.IsEmpty() ? Child.Name : Match.Path / Child.Name;
 						if (bIsLast)
 						{
 							OutFiles.Emplace(ToPath(InRepositoryRoot, ChildPath));
 						}
 						else
 						{
-							NextMatches.Emplace(Child.NodeId, MoveTemp(ChildPath));
+							NextMatches.Add({ Listing->Tree, Child.NodeId, Child.Kind, MoveTemp(ChildPath) });
 						}
 					}
 				}
