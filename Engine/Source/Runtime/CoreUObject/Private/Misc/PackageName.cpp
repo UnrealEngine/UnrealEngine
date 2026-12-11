@@ -1802,7 +1802,18 @@ bool FPackageName::IsValidLongPackageName(FStringView InLongPackageName, bool bI
 	return false;
 }
 
-bool FPackageName::IsValidObjectPath(FStringView InObjectPath, FText* OutReason)
+namespace UE::PackageName::Private
+{
+
+enum class EObjectPathMountCheck : uint8
+{
+	/** The package of the object path has to be under a registered mount point */
+	Required,
+	/** Only the format of the object path is checked */
+	Skipped,
+};
+
+static bool IsValidObjectPath(FStringView InObjectPath, EObjectPathMountCheck MountCheck, FText* OutReason)
 {
 	FStringView PackageName;
 	FStringView RemainingObjectPath;
@@ -1828,7 +1839,10 @@ bool FPackageName::IsValidObjectPath(FStringView InObjectPath, FText* OutReason)
 		PackageName = InObjectPath;
 	}
 
-	if (!IsValidLongPackageName(PackageName, true, OutReason))
+	const bool bValidPackageName = MountCheck == EObjectPathMountCheck::Required
+		? FPackageName::IsValidLongPackageName(PackageName, true, OutReason)
+		: FPackageName::IsValidTextForLongPackageName(PackageName, OutReason);
+	if (!bValidPackageName)
 	{
 		return false;
 	}
@@ -1864,6 +1878,20 @@ bool FPackageName::IsValidObjectPath(FStringView InObjectPath, FText* OutReason)
 	}
 
 	return true;
+}
+
+} // namespace UE::PackageName::Private
+
+bool FPackageName::IsValidObjectPath(FStringView InObjectPath, FText* OutReason)
+{
+	using namespace UE::PackageName::Private;
+	return UE::PackageName::Private::IsValidObjectPath(InObjectPath, EObjectPathMountCheck::Required, OutReason);
+}
+
+bool FPackageName::IsValidTextForObjectPath(FStringView InObjectPath, FText* OutReason)
+{
+	using namespace UE::PackageName::Private;
+	return UE::PackageName::Private::IsValidObjectPath(InObjectPath, EObjectPathMountCheck::Skipped, OutReason);
 }
 
 bool FPackageName::IsValidPath(FStringView InPath)
@@ -4086,6 +4114,44 @@ bool FPackageNameTests::RunTest(const FString& Parameters)
 		TestIsLocalizedPackage(TEXT("/Game/L10N"), true);
 		TestIsLocalizedPackage(TEXT("/Game/L10N/en"), true);
 		TestIsLocalizedPackage(TEXT("/Game/L10N/en/MyAsset"), true);
+	}
+
+	// Object path tests
+	{
+		auto TestObjectPath = [this](const TCHAR* InPath, const bool bExpectedValid, const bool bExpectedValidText)
+		{
+			const bool bValid = FPackageName::IsValidObjectPath(InPath);
+			if (bValid != bExpectedValid)
+			{
+				AddError(FString::Printf(TEXT("Path '%s' failed FPackageName::IsValidObjectPath (got '%d', expected '%d')."), InPath, bValid, bExpectedValid));
+			}
+			FText Reason;
+			const bool bValidText = FPackageName::IsValidTextForObjectPath(InPath, &Reason);
+			if (bValidText != bExpectedValidText)
+			{
+				AddError(FString::Printf(TEXT("Path '%s' failed FPackageName::IsValidTextForObjectPath (got '%d', expected '%d')."), InPath, bValidText, bExpectedValidText));
+			}
+			if (!bValidText && Reason.IsEmpty())
+			{
+				AddError(FString::Printf(TEXT("Path '%s' failed FPackageName::IsValidTextForObjectPath without a reason."), InPath));
+			}
+		};
+
+		TestObjectPath(TEXT("/Engine/MyPackage"), true, true);
+		TestObjectPath(TEXT("/Engine/MyPackage.MyAsset"), true, true);
+		TestObjectPath(TEXT("/Engine/MyPackage.MyAsset:MyObject.MyOtherObject"), true, true);
+		// Only the text check takes a root that is not mounted
+		TestObjectPath(TEXT("/PackageNameTestRootNotMounted/MyPackage"), false, true);
+		TestObjectPath(TEXT("/PackageNameTestRootNotMounted/MyPackage.MyAsset"), false, true);
+		// Both checks refuse the same malformed paths
+		TestObjectPath(TEXT("MyPackage.MyAsset"), false, false);
+		TestObjectPath(TEXT("/Engine/MyPackage."), false, false);
+		TestObjectPath(TEXT("/Engine/MyPackage.MyAsset."), false, false);
+		TestObjectPath(TEXT("/Engine/MyPackage.MyAsset:"), false, false);
+		TestObjectPath(TEXT("/Engine/MyPackage.MyAsset/MyObject"), false, false);
+		TestObjectPath(TEXT("/Engine/MyPackage.My Asset"), false, false);
+		TestObjectPath(TEXT("/Engine//MyPackage.MyAsset"), false, false);
+		TestObjectPath(TEXT("StaticMesh'/Engine/MyPackage.MyAsset'"), false, false);
 	}
 
 	// Source path tests

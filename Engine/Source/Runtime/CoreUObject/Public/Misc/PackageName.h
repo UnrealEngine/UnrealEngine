@@ -257,6 +257,16 @@ public:
 	static COREUOBJECT_API bool IsValidObjectPath(FStringView InObjectPath, FText* OutReason = nullptr);
 
 	/**
+	 * Report whether a given path is the proper format for an object path, without checking whether its package is in one of the registered mount points.
+	 * This will return false if passed a path starting with Classname'
+	 *
+	 * @param InObjectPath				The object path to test
+	 * @param OutReason					When returning false, this will provide a description of what was wrong with the path.
+	 * @return							true if valid text for an object path
+	 */
+	static COREUOBJECT_API bool IsValidTextForObjectPath(FStringView InObjectPath, FText* OutReason = nullptr);
+
+	/**
 	 * Returns true if the path starts with a valid root (i.e. /Game/, /Engine/, /Memory/, etc).
 	 * 
 	 * @param InObjectPath				The object path to test
