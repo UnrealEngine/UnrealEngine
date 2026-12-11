@@ -5,18 +5,18 @@
 #include "Fonts/FontCache.h"
 #include "Fonts/FontCacheFreeType.h"
 #include "Fonts/SlateFontRenderer.h"
-#include "Trace/SlateMemoryTags.h"
+#include "Fonts/FontMemoryTags.h"
 #include "Fonts/FontUtils.h"
 
 #if WITH_FREETYPE && WITH_HARFBUZZ
-DECLARE_CYCLE_STAT(TEXT("Create font"), STAT_HarfBuzzFontCache_ApplyFont, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Get_nominal_glyphs"), STAT_HarfBuzzFontFunctions_get_nominal_glyphs, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Get_glyph_h_advances"), STAT_HarfBuzzFontFunctions_get_glyph_h_advances, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Get_glyph_v_advances"), STAT_HarfBuzzFontFunctions_get_glyph_v_advances, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Get_glyph_v_origin"), STAT_HarfBuzzFontFunctions_get_glyph_v_origin, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Get_glyph_h_kerning"), STAT_HarfBuzzFontFunctions_get_glyph_h_kerning, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Get_glyph_extents"), STAT_HarfBuzzFontFunctions_get_glyph_extents, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Get_glyph_contour_point"), STAT_HarfBuzzFontFunctions_get_glyph_contour_point, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Create font"), STAT_HarfBuzzFontCache_ApplyFont, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Get_nominal_glyphs"), STAT_HarfBuzzFontFunctions_get_nominal_glyphs, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_h_advances"), STAT_HarfBuzzFontFunctions_get_glyph_h_advances, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_v_advances"), STAT_HarfBuzzFontFunctions_get_glyph_v_advances, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_v_origin"), STAT_HarfBuzzFontFunctions_get_glyph_v_origin, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_h_kerning"), STAT_HarfBuzzFontFunctions_get_glyph_h_kerning, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_extents"), STAT_HarfBuzzFontFunctions_get_glyph_extents, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Get_glyph_contour_point"), STAT_HarfBuzzFontFunctions_get_glyph_contour_point, STATGROUP_Font);
 #endif // #if WITH_FREETYPE && WITH_HARFBUZZ
 
 #if WITH_HARFBUZZ

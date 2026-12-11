@@ -3,7 +3,7 @@
 
 #include "Fonts/CompositeFont.h"
 #include "Fonts/FontCache.h"
-#include "SlateGlobals.h"
+#include "Fonts/FontCoreGlobals.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Fonts/FontFaceInterface.h"
@@ -17,7 +17,7 @@
 #include <limits>
 
 // The total true type memory we are using for resident font faces
-DECLARE_MEMORY_STAT(TEXT("Resident Font Memory (TTF/OTF)"), STAT_SlateRawFontDataMemory, STATGROUP_SlateMemory);
+DECLARE_MEMORY_STAT(TEXT("Resident Font Memory (TTF/OTF)"), STAT_SlateRawFontDataMemory, STATGROUP_FontMemory);
 
 FFontFaceData::FFontFaceData()
 {

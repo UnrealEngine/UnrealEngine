@@ -6,14 +6,14 @@
 #include "Fonts/SlateTextShaper.h"
 #include "Fonts/LegacySlateFontInfoCache.h"
 #include "Fonts/CompositeFont.h"
+#include "Fonts/FontCoreGlobals.h"
 #include "Fonts/FontProviderInterface.h"
 #include "HAL/IConsoleManager.h"
-#include "SlateGlobals.h"
 
 #include <limits>
 #include "Fonts/FontUtils.h"
 
-DECLARE_CYCLE_STAT(TEXT("Freetype Render Glyph"), STAT_FreetypeRenderGlyph, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Freetype Render Glyph"), STAT_FreetypeRenderGlyph, STATGROUP_Font);
 
 /** The default miter limit for mitered outlines. The maximum size of a miter spike is this multiplied by the outline size. */
 static const float DEFAULT_MITER_LIMIT = 2.f;
@@ -392,7 +392,7 @@ FFreeTypeFaceGlyphData FFontRenderer::GetFontFaceForCodepoint(const FFontData& I
 
 		if (bCanFallback && FLegacySlateFontInfoCache::Get().IsLastResortFontAvailable())
 		{
-			UE_LOGF(LogSlate, Warning, "Could not find Glyph Index %u with codepoint U+%x, getting last resort font data %ls", ReturnVal.GlyphIndex, InCodepoint, *InFontData.GetFontFilename());
+			UE_LOGF(LogFontCore, Warning, "Could not find Glyph Index %u with codepoint U+%x, getting last resort font data %ls", ReturnVal.GlyphIndex, InCodepoint, *InFontData.GetFontFilename());
 			ReturnVal.FaceAndMemory = CompositeFontCache->GetFontFace(FLegacySlateFontInfoCache::Get().GetLastResortFontData(FLegacySlateFontInfoCache::FFallbackContext(&InFontData, InCodepoint)));
 
 			if (ReturnVal.FaceAndMemory.IsValid())
@@ -423,7 +423,7 @@ bool FFontRenderer::GetRenderData(const FShapedGlyphEntry& InShapedGlyph, const 
 {
 #if WITH_FREETYPE
 
-#if	WITH_VERY_VERBOSE_SLATE_STATS
+#if	FONTCORE_VERY_VERBOSE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_FreetypeRenderGlyph);
 #endif
 
@@ -675,7 +675,7 @@ bool FFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InFaceGl
 		FT_Error Error = FT_Render_Glyph(Slot, bIsMonochromeRendered ? FT_RENDER_MODE_MONO : FT_RENDER_MODE_NORMAL);
 		if (Error != 0)
 		{
-			UE_LOGF(LogSlate, Warning, "FreeType error %x while trying to render glyph index %u from face %s %s (from outline path)", Error, Slot->glyph_index, Face->family_name, Face->style_name);
+			UE_LOGF(LogFontCore, Warning, "FreeType error %x while trying to render glyph index %u from face %s %s (from outline path)", Error, Slot->glyph_index, Face->family_name, Face->style_name);
 			return false;
 		}
 	}
@@ -685,7 +685,7 @@ bool FFontRenderer::GetRenderDataInternal(const FFreeTypeFaceGlyphData& InFaceGl
 		FT_Error Error = FT_Render_Glyph(Slot, bIsMonochromeRendered ? FT_RENDER_MODE_MONO : FT_RENDER_MODE_NORMAL);
 		if (Error != 0)
 		{
-			UE_LOGF(LogSlate, Warning, "FreeType error %x while trying to render glyph index %u from face %s %s (from standard path)", Error, Slot->glyph_index, Face->family_name, Face->style_name);
+			UE_LOGF(LogFontCore, Warning, "FreeType error %x while trying to render glyph index %u from face %s %s (from standard path)", Error, Slot->glyph_index, Face->family_name, Face->style_name);
 			return false;
 		}
 

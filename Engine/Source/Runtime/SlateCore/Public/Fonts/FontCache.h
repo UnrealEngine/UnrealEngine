@@ -5,7 +5,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SlateGlobals.h"
+#include "Fonts/FontCoreGlobals.h"
 #include "Fonts/ShapedTextFwd.h"
 #include "UObject/ObjectMacros.h"
 #include "Fonts/SlateFontInfo.h"
@@ -610,7 +610,7 @@ private:
 	/** The Font Skew parameter of the FontInfo applied to the this Shaped glype sequence */
 	float CachedFontSkew;
 
-#if SLATE_CHECK_UOBJECT_SHAPED_GLYPH_SEQUENCE
+#if FONTCORE_CHECK_UOBJECT_SHAPED_GLYPH_SEQUENCE
 	// Used to guard against crashes when the material object is deleted. This is expensive so we do not do it in shipping
 	TWeakObjectPtr<const UObject> FontMaterialWeakPtr;
 	TWeakObjectPtr<const UObject> SdfFontMaterialOverrideWeakPtr;

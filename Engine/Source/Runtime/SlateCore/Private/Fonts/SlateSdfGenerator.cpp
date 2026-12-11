@@ -310,7 +310,7 @@ class alignas(PLATFORM_CACHE_LINE_SIZE) FSdfGeneratorTask
 	TArray<uint8> OutputPixels;
 	msdfgen::Shape MsdfgenShape;
 	FGlyphSdfMapping GlyphSdfMapping;
-	#if SLATE_CSV_TRACKER
+	#if FONTCORE_CSV_TRACKER
 	FString DebugName;
 	#endif
 

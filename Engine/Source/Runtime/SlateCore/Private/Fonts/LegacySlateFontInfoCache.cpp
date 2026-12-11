@@ -2,7 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Fonts/LegacySlateFontInfoCache.h"
-#include "SlateGlobals.h"
+#include "Fonts/FontCoreGlobals.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/FileHelper.h"
@@ -333,7 +333,7 @@ const FFontData& FLegacySlateFontInfoCache::GetLastResortFontData(const FFallbac
 	if (!LastResortFontData.IsValid())
 	{
 		LastResortFontData = MakeShared<FFontData>(bIsLastResortFontAvailable ? LastResortFontPath : FString(), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
-		UE_LOGF(LogSlate, Log, "Last resort fallback font was requested. %ls", *InContext.ToString());
+		UE_LOGF(LogFontCore, Log, "Last resort fallback font was requested. %ls", *InContext.ToString());
 	}
 
 	return *LastResortFontData;

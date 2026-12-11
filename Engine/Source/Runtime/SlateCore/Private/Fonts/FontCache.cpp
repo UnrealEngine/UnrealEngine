@@ -6,7 +6,6 @@
 #include "Fonts/FontCacheGeneration.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
-#include "Debugging/SlateDebugging.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -26,8 +25,7 @@
 #include "Fonts/IFontCoreHost.h"
 #include "Fonts/SlateSdfGenerator.h"
 #include "Fonts/FontGeometryPreprocessing.h"
-#include "Textures/SlateShaderResource.h"
-#include "Trace/SlateMemoryTags.h"
+#include "Fonts/FontMemoryTags.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FontCache)
 
@@ -57,14 +55,14 @@ namespace UE::Slate
 	}
 }
 
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Font Atlases"), STAT_SlateNumFontAtlases, STATGROUP_SlateMemory);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Font Non-Atlased Textures"), STAT_SlateNumFontNonAtlasedTextures, STATGROUP_SlateMemory);
-DECLARE_MEMORY_STAT(TEXT("Shaped Glyph Sequence Memory"), STAT_SlateShapedGlyphSequenceMemory, STATGROUP_SlateMemory);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Font Atlases"), STAT_SlateNumFontAtlases, STATGROUP_FontMemory);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Font Non-Atlased Textures"), STAT_SlateNumFontNonAtlasedTextures, STATGROUP_FontMemory);
+DECLARE_MEMORY_STAT(TEXT("Shaped Glyph Sequence Memory"), STAT_SlateShapedGlyphSequenceMemory, STATGROUP_FontMemory);
 DEFINE_STAT(STAT_SlateFontMeasureCacheMemory);
 
-DECLARE_CYCLE_STAT(TEXT("Font Cache Update"), STAT_SlateFontCacheUpdate, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Font Cache Conditional Flush"), STAT_SlateFontCacheConditionalFlush, STATGROUP_Slate);
-DECLARE_CYCLE_STAT(TEXT("Font Cache Add New Shaped Entry"), STAT_SlateFontCacheAddNewShapedEntry, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Font Cache Update"), STAT_SlateFontCacheUpdate, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Font Cache Conditional Flush"), STAT_SlateFontCacheConditionalFlush, STATGROUP_Font);
+DECLARE_CYCLE_STAT(TEXT("Font Cache Add New Shaped Entry"), STAT_SlateFontCacheAddNewShapedEntry, STATGROUP_Font);
 
 TRACE_DECLARE_INT_COUNTER(SlateFontAtlasPages, TEXT("Slate/Font/AtlasPages"));
 TRACE_DECLARE_INT_COUNTER(SlateFontAtlasPagesGrayscale, TEXT("Slate/Font/AtlasPagesGrayscale"));
@@ -79,6 +77,15 @@ TRACE_DECLARE_INT_COUNTER(SlateFontBitmapMisses, TEXT("Slate/Font/BitmapMisses")
 TRACE_DECLARE_INT_COUNTER(SlateFontSdfGlyphHits, TEXT("Slate/Font/SdfGlyphHits"));
 TRACE_DECLARE_INT_COUNTER(SlateFontSdfMapHits, TEXT("Slate/Font/SdfMapHits"));
 TRACE_DECLARE_INT_COUNTER(SlateFontSdfMisses, TEXT("Slate/Font/SdfMisses"));
+
+#if FONTCORE_CHECK_UOBJECT_SHAPED_GLYPH_SEQUENCE
+static bool GFontCheckUObjectShapedGlyphSequence = true;
+static FAutoConsoleVariableRef CVarFontCheckUObjectShapedGlyphSequence(
+	TEXT("Slate.CheckUObjectShapedGlyphSequence"),
+	GFontCheckUObjectShapedGlyphSequence,
+	TEXT("Checks that the materials a shaped glyph sequence references are still valid when it reports its references.")
+);
+#endif
 
 static FAtlasFlushParams FontAtlasFlushParams;
 FAutoConsoleVariableRef CVarMaxAtlasPagesBeforeFlush(
@@ -278,7 +285,7 @@ FShapedGlyphSequence::FShapedGlyphSequence(TArray<FShapedGlyphEntry> InGlyphsToR
 		if (!SourceIndexToGlyphData)
 		{
 			// Track reverse look-up data
-			UE_LOGF(LogSlate, Warning, "No Glyph! Index %i. Valid %i, %i, Valid Glyph %i, Visible %i, Num %i, Grapheme %i, Dir %u",
+			UE_LOGF(LogFontCore, Warning, "No Glyph! Index %i. Valid %i, %i, Valid Glyph %i, Visible %i, Num %i, Grapheme %i, Dir %u",
 				CurrentGlyph.SourceIndex,
 				SourceIndicesToGlyphData.GetSourceTextStartIndex(),
 				SourceIndicesToGlyphData.GetSourceTextEndIndex(),
@@ -295,7 +302,7 @@ FShapedGlyphSequence::FShapedGlyphSequence(TArray<FShapedGlyphEntry> InGlyphsToR
 				if (TSharedPtr<FFreeTypeFace> FontFacePtr = CurrentGlyph.FontFaceData->FontFace.Pin())
 				{
 					FT_Face FontFace = FontFacePtr->GetFace();
-					UE_LOGF(LogSlate, Warning, "Font missing Gylph. Valid %i, Loading %i",
+					UE_LOGF(LogFontCore, Warning, "Font missing Gylph. Valid %i, Loading %i",
 						FontFacePtr->IsFaceValid(),
 						FontFacePtr->IsFaceLoading());
 				}
@@ -321,7 +328,7 @@ FShapedGlyphSequence::FShapedGlyphSequence(TArray<FShapedGlyphEntry> InGlyphsToR
 		}
 	}
 
-#if SLATE_CHECK_UOBJECT_SHAPED_GLYPH_SEQUENCE
+#if FONTCORE_CHECK_UOBJECT_SHAPED_GLYPH_SEQUENCE
 	if (FontMaterial)
 	{
 		FontMaterialWeakPtr = FontMaterial;
@@ -589,8 +596,8 @@ FShapedGlyphSequencePtr FShapedGlyphSequence::GetSubSequence(const int32 InStart
 
 void FShapedGlyphSequence::AddReferencedObjects(FReferenceCollector& Collector)
 {
-#if SLATE_CHECK_UOBJECT_SHAPED_GLYPH_SEQUENCE
-	if (GSlateCheckUObjectShapedGlyphSequence)
+#if FONTCORE_CHECK_UOBJECT_SHAPED_GLYPH_SEQUENCE
+	if (GFontCheckUObjectShapedGlyphSequence)
 	{
 		// pending kill objects may still be rendered for a frame so it is valid for the check to pass
 		const bool bEvenIfPendingKill = true;
@@ -601,7 +608,7 @@ void FShapedGlyphSequence::AddReferencedObjects(FReferenceCollector& Collector)
 			const UObject* FontMaterialPin = FontMaterialWeakPtr.GetEvenIfUnreachable();
 			if (FontMaterial != FontMaterialPin)
 			{
-				UE_LOGF(LogSlate, Fatal, "Material % ls has become invalid. This means the FShapedGlyphSequence::FontMaterial was garbage collected while slate was using it", *DebugFontMaterialName.ToString());
+				UE_LOGF(LogFontCore, Fatal, "Material % ls has become invalid. This means the FShapedGlyphSequence::FontMaterial was garbage collected while slate was using it", *DebugFontMaterialName.ToString());
 			}
 		}
 		if (!DebugOutlineMaterialName.IsNone())
@@ -609,7 +616,7 @@ void FShapedGlyphSequence::AddReferencedObjects(FReferenceCollector& Collector)
 			const UObject* OutlineMaterialPin = OutlineMaterialWeakPtr.GetEvenIfUnreachable();
 			if (OutlineSettings.OutlineMaterial != OutlineMaterialPin)
 			{
-				UE_LOGF(LogSlate, Fatal, "Material %ls has become invalid. This means the FShapedGlyphSequence::OutlineSettings::OutlineMaterial was garbage collected while slate was using it", *DebugOutlineMaterialName.ToString());
+				UE_LOGF(LogFontCore, Fatal, "Material %ls has become invalid. This means the FShapedGlyphSequence::OutlineSettings::OutlineMaterial was garbage collected while slate was using it", *DebugOutlineMaterialName.ToString());
 			}
 		}
 	}
@@ -1169,14 +1176,14 @@ bool FFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint8& Ou
 		{
 			INC_DWORD_STAT_BY(STAT_SlateNumFontNonAtlasedTextures, 1);
 
-			UE_LOGF(LogSlate, Warning, "SlateFontCache - Glyph texture is too large to store in the font atlas, so we're falling back to a non-atlased texture for this glyph. This may have SERIOUS performance implications. Atlas page size: { %d, %d }. Glyph render size: { %d, %d }",
+			UE_LOGF(LogFontCore, Warning, "SlateFontCache - Glyph texture is too large to store in the font atlas, so we're falling back to a non-atlased texture for this glyph. This may have SERIOUS performance implications. Atlas page size: { %d, %d }. Glyph render size: { %d, %d }",
 				FontAtlasSize.X, FontAtlasSize.Y,
 				InRenderData.SizeX, InRenderData.SizeY
 				);
 
 			if (AllFontTextures.Num() >= std::numeric_limits<uint8>::max())
 			{
-				UE_LOGF(LogSlate, Warning, "SlateFontCache - Glyph texture has more than 256 textures.");
+				UE_LOGF(LogFontCore, Warning, "SlateFontCache - Glyph texture has more than 256 textures.");
 				return false;
 			}
 			OutTextureIndex = (uint8)AllFontTextures.Add(NonAtlasedTexture.ToSharedRef());
@@ -1196,7 +1203,7 @@ bool FFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint8& Ou
 			return true;
 		}
 
-		UE_LOGF(LogSlate, Warning, "SlateFontCache - Glyph texture is too large to store in the font atlas, but we cannot support rendering such a large texture. Atlas page size: { %d, %d }. Glyph render size: { %d, %d }",
+		UE_LOGF(LogFontCore, Warning, "SlateFontCache - Glyph texture is too large to store in the font atlas, but we cannot support rendering such a large texture. Atlas page size: { %d, %d }. Glyph render size: { %d, %d }",
 			FontAtlasSize.X, FontAtlasSize.Y,
 			InRenderData.SizeX, InRenderData.SizeY);
 
@@ -1257,7 +1264,7 @@ bool FFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint8& Ou
 
 	if (AllFontTextures.Num() >= std::numeric_limits<uint8>::max())
 	{
-		UE_LOGF(LogSlate, Warning, "SlateFontCache - Atlas has more than 256 textures.");
+		UE_LOGF(LogFontCore, Warning, "SlateFontCache - Atlas has more than 256 textures.");
 		return false;
 	}
 
@@ -1267,7 +1274,7 @@ bool FFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint8& Ou
 
 	INC_DWORD_STAT_BY(STAT_SlateNumFontAtlases, 1);
 
-#if !UE_BUILD_SHIPPING && SLATE_CSV_TRACKER
+#if !UE_BUILD_SHIPPING && FONTCORE_CSV_TRACKER
 	// Custom CSV stats do not have thread-specific columns, so only the game thread reports them.
 	if (IsInGameThread())
 	{
@@ -1743,7 +1750,7 @@ FSdfGlyphFontAtlasData FFontCache::GetSdfGlyphFontAtlasData(const FShapedGlyphEn
 
 	if (AllFontTextures.Num() >= std::numeric_limits<uint8>::max())
 	{
-		UE_LOGF(LogSlate, Warning, "SlateFontCache - Atlas has more than 256 textures.");
+		UE_LOGF(LogFontCore, Warning, "SlateFontCache - Atlas has more than 256 textures.");
 		return { /*AtlasHasTooManyTexturesTryAgainLater*/ };
 	}
 
@@ -1761,7 +1768,7 @@ FSdfGlyphFontAtlasData FFontCache::GetSdfGlyphFontAtlasData(const FShapedGlyphEn
 	{
 		// if the data wont fit in a fresh texture then it wont fit in any texture, so just consider the glyph as unavailable
 		NewAtlasData->bSupportsSdf = false;
-		UE_LOGF(LogSlate, Warning, "SlateFontCache - Requested SDF cannot fit font atlas.");
+		UE_LOGF(LogFontCore, Warning, "SlateFontCache - Requested SDF cannot fit font atlas.");
 	}
 	SdfGlyphToAtlasData.Add(GlyphKey, NewAtlasData);
 
@@ -1904,9 +1911,9 @@ void FFontCache::RequestFlushCache(const FString& FlushReason)
 		TRACE_BOOKMARK(TEXT("Slate::FontCacheFlushRequested (%s)"), *FlushReason);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOGF(LogSlate, Log, "FontCache flush requested. Reason: %ls", *FlushReason);
+		UE_LOGF(LogFontCore, Log, "FontCache flush requested. Reason: %ls", *FlushReason);
 #else
-		UE_LOGF(LogSlate, Warning, "FontCache flush requested. Reason: %ls", *FlushReason);
+		UE_LOGF(LogFontCore, Warning, "FontCache flush requested. Reason: %ls", *FlushReason);
 #endif
 
 		bFlushRequested = true;
@@ -1991,13 +1998,30 @@ void FFontCache::ConditionalDumpFontCacheStats() const
 	{
 		TMap<FFontCacheStatsKey, int> Stats;
 
+		// Usage is measured over the atlas pages only: glyphs too large for an atlas get a texture of their own and are left
+		// out of both pixel counts.
+		TBitArray<> IsAtlasPage(false, AllFontTextures.Num());
+		int FontAtlasPixelTotalCount = 0;
+		for (const TArray<uint8>* AtlasIndices : { &GrayscaleFontAtlasIndices, &ColorFontAtlasIndices, &MsdfFontAtlasIndices })
+		{
+			for (const uint8 FontAtlasIndex : *AtlasIndices)
+			{
+				IsAtlasPage[FontAtlasIndex] = true;
+				const FFontAtlas& FontAtlas = static_cast<const FFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
+				FontAtlasPixelTotalCount += static_cast<int>(FontAtlas.GetWidth() * FontAtlas.GetHeight());
+			}
+		}
+
 		// Prepare statistics.
 		int GlyphCount = 0;
 		int PixelsUsedInAtlasCount = 0;
 		for (const TPair<FShapedGlyphEntryKey, TSharedRef<FShapedGlyphFontAtlasData>>& Kvp : ShapedGlyphToAtlasData)
 		{
 			const FShapedGlyphFontAtlasData& FontAtlasData = Kvp.Value.Get();
-			PixelsUsedInAtlasCount += (FontAtlasData.USize * FontAtlasData.VSize);
+			if (IsAtlasPage.IsValidIndex(FontAtlasData.TextureIndex) && IsAtlasPage[FontAtlasData.TextureIndex])
+			{
+				PixelsUsedInAtlasCount += (FontAtlasData.USize * FontAtlasData.VSize);
+			}
 			GlyphCount++;
 
 			FFontCacheStatsKey Key(Kvp.Key);
@@ -2010,19 +2034,10 @@ void FFontCache::ConditionalDumpFontCacheStats() const
 			}
 		}
 
-		int FontAtlasPixelTotalCount = 0;
-		for (const TSharedRef<IFontTexture>& FontTexture : AllFontTextures)
-		{
-			IFontTexture& SlateFontTexture = FontTexture.Get();
-			const FSlateShaderResource* SlateShaderResource = SlateFontTexture.GetSlateTexture();
-			check(SlateShaderResource);
- 
-			FontAtlasPixelTotalCount += SlateShaderResource->GetWidth() * SlateShaderResource->GetHeight();
-		}
-
 		//Display statistics
-		UE_LOGF(LogSlate, Log, "%d glyphs in cache, using %d pixels on %d total. Using %f%% of all font textures.", GlyphCount, PixelsUsedInAtlasCount, FontAtlasPixelTotalCount, static_cast<float>(PixelsUsedInAtlasCount) * 100.0f / static_cast<float>(FontAtlasPixelTotalCount));
-		UE_LOGF(LogSlate, Log, "FontFace & Style | Size (72DPI) | OutlineSize | Mitered | Sep. Fill a | Skew || Glyphs Count |");
+		const float AtlasUsagePercent = FontAtlasPixelTotalCount > 0 ? static_cast<float>(PixelsUsedInAtlasCount) * 100.0f / static_cast<float>(FontAtlasPixelTotalCount) : 0.0f;
+		UE_LOGF(LogFontCore, Log, "%d glyphs in cache, using %d pixels on %d total. Using %f%% of font atlas pages.", GlyphCount, PixelsUsedInAtlasCount, FontAtlasPixelTotalCount, AtlasUsagePercent);
+		UE_LOGF(LogFontCore, Log, "FontFace & Style | Size (72DPI) | OutlineSize | Mitered | Sep. Fill a | Skew || Glyphs Count |");
 
 		Stats.KeySort([](const FFontCacheStatsKey& A, const FFontCacheStatsKey& B)
 			{
@@ -2052,7 +2067,7 @@ void FFontCache::ConditionalDumpFontCacheStats() const
 		for (const TPair<FFontCacheStatsKey, int>& Kvp : Stats)
 		{
 			FT_Face FT_face = Kvp.Key.FontFace.Pin().Get()->GetFace();
-			UE_LOGF(LogSlate, Log, "%s %s | %d | %d | %ls | %ls | %.2f || %d |",
+			UE_LOGF(LogFontCore, Log, "%s %s | %d | %d | %ls | %ls | %.2f || %d |",
 				FT_face->family_name,
 				FT_face->style_name,
 				Kvp.Key.FontRenderSize,
@@ -2190,7 +2205,7 @@ void FFontCache::UpdateAtlasDiagnostics()
 		SdfGlyphRetrievalStats.Reset();
 	};
 
-#if COUNTERSTRACE_ENABLED || SLATE_CSV_TRACKER
+#if COUNTERSTRACE_ENABLED || FONTCORE_CSV_TRACKER
 	// Custom CSV stats do not have thread-specific columns, so only the game thread reports them.
 	if (!IsInGameThread())
 	{
@@ -2231,7 +2246,7 @@ void FFontCache::UpdateAtlasDiagnostics()
 	TRACE_COUNTER_SET(SlateFontSdfMapHits, SdfGlyphRetrievalStats.MapHits);
 	TRACE_COUNTER_SET(SlateFontSdfMisses, SdfGlyphRetrievalStats.Misses);
 
-#if SLATE_CSV_TRACKER
+#if FONTCORE_CSV_TRACKER
 	const uint32 CsvCategoryIndex = UE::FontCore::Private::GetFontCsvCategoryIndex();
 	FCsvProfiler::RecordCustomStat("FontAtlas/Pages", CsvCategoryIndex, NumPages, ECsvCustomStatOp::Set);
 	FCsvProfiler::RecordCustomStat("FontAtlas/PagesGrayscale", CsvCategoryIndex, GrayscaleFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
@@ -2246,8 +2261,8 @@ void FFontCache::UpdateAtlasDiagnostics()
 	FCsvProfiler::RecordCustomStat("FontCache/SdfGlyphHits", CsvCategoryIndex, SdfGlyphRetrievalStats.GlyphHits, ECsvCustomStatOp::Set);
 	FCsvProfiler::RecordCustomStat("FontCache/SdfMapHits", CsvCategoryIndex, SdfGlyphRetrievalStats.MapHits, ECsvCustomStatOp::Set);
 	FCsvProfiler::RecordCustomStat("FontCache/SdfMisses", CsvCategoryIndex, SdfGlyphRetrievalStats.Misses, ECsvCustomStatOp::Set);
-#endif // SLATE_CSV_TRACKER
-#endif // COUNTERSTRACE_ENABLED || SLATE_CSV_TRACKER
+#endif // FONTCORE_CSV_TRACKER
+#endif // COUNTERSTRACE_ENABLED || FONTCORE_CSV_TRACKER
 }
 #endif
 
@@ -2289,7 +2304,7 @@ bool FFontCache::FlushCache()
 		}
 
 #if !WITH_EDITOR
-		UE_LOGF(LogSlate, Log, "Slate font cache was flushed");
+		UE_LOGF(LogFontCore, Log, "Slate font cache was flushed");
 #endif
 
 		return true;

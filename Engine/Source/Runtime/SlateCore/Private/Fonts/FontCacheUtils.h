@@ -5,10 +5,14 @@
 
 #include "AutoRTFM.h"
 #include "CoreMinimal.h"
+#include "Fonts/FontCoreGlobals.h"
 #include "Stats/Stats.h"
-#include "SlateGlobals.h"
 
-DECLARE_MEMORY_STAT_EXTERN(TEXT("Font Measure Memory"), STAT_SlateFontMeasureCacheMemory, STATGROUP_SlateMemory, SLATECORE_API);
+#define UE_API SLATECORE_API
+
+DECLARE_MEMORY_STAT_EXTERN(TEXT("Font Measure Memory"), STAT_SlateFontMeasureCacheMemory, STATGROUP_FontMemory, UE_API);
+
+#undef UE_API
 
 /**
  * Basic Least Recently Used (LRU) cache

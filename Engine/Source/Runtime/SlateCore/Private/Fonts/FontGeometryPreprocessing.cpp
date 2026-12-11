@@ -210,7 +210,7 @@ bool PreprocessFontGeometry(FPreprocessedFontGeometry& OutPreprocessedFontGeomet
 		}
 	}
 
-	UE_LOGF(LogSlate, Log, "Preprocessed geometry for font %s is %d bytes, containing %d paths and %d windings out of %d total glyphs.", InFreeTypeFace->family_name ? InFreeTypeFace->family_name : "<unnamed>", int(OutPreprocessedFontGeometry.GetDataSize()), StatNumFullGeometry, StatNumWindings, int(InFreeTypeFace->num_glyphs));
+	UE_LOGF(LogFontCore, Log, "Preprocessed geometry for font %s is %d bytes, containing %d paths and %d windings out of %d total glyphs.", InFreeTypeFace->family_name ? InFreeTypeFace->family_name : "<unnamed>", int(OutPreprocessedFontGeometry.GetDataSize()), StatNumFullGeometry, StatNumWindings, int(InFreeTypeFace->num_glyphs));
 
 	return true;
 }

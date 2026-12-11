@@ -2,15 +2,15 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "Fonts/FontCacheFreeType.h"
+#include "Fonts/FontCoreGlobals.h"
+#include "Fonts/FontMemoryTags.h"
 #include "Fonts/SlateFontRenderer.h"
-#include "SlateGlobals.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
-#include "Trace/SlateMemoryTags.h"
 
 #include "Fonts/PreprocessedFontGeometry.h"
 #include "Fonts/UnicodeBlockRange.h"
@@ -22,11 +22,11 @@ static int32 GSlateEnableLegacyFontHinting = 0;
 static FAutoConsoleVariableRef CVarSlateEnableLegacyFontHinting(TEXT("Slate.EnableLegacyFontHinting"), GSlateEnableLegacyFontHinting, TEXT("Enable the legacy font hinting? (0/1)."), ECVF_Default);
 
 // The total amount of memory freetype allocates internally
-DECLARE_MEMORY_STAT(TEXT("FreeType Total Allocated Memory"), STAT_SlateFreetypeAllocatedMemory, STATGROUP_SlateMemory);
+DECLARE_MEMORY_STAT(TEXT("FreeType Total Allocated Memory"), STAT_SlateFreetypeAllocatedMemory, STATGROUP_FontMemory);
 
 // The active counts of resident and streaming fonts
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Resident Fonts"), STAT_SlateResidentFontCount, STATGROUP_SlateMemory);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Streaming Fonts"), STAT_SlateStreamingFontCount, STATGROUP_SlateMemory);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Resident Fonts"), STAT_SlateResidentFontCount, STATGROUP_FontMemory);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Streaming Fonts"), STAT_SlateStreamingFontCount, STATGROUP_FontMemory);
 
 namespace FreeTypeMemory
 {
@@ -231,7 +231,7 @@ FT_Error LoadGlyph(FT_Face InFace, const uint32 InGlyphIndex, const int32 InLoad
 
 FT_Error LoadGlyph(FT_Face InFace, const uint32 InGlyphIndex, const int32 InLoadFlags, const uint32 RequiredFontPixelSize)
 {
-#if WITH_VERY_VERBOSE_SLATE_STATS
+#if FONTCORE_VERY_VERBOSE_STATS
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FreetypeLoadGlyph);
 #endif
 	check(!(InLoadFlags & FT_LOAD_NO_SCALE));
@@ -369,7 +369,7 @@ FFreeTypeLibrary::FFreeTypeLibrary()
 		FT_Int Major, Minor, Patch;
 
 		FT_Library_Version(FTLibrary, &Major, &Minor, &Patch);
-		UE_LOGF(LogSlate, Log, "Using FreeType %d.%d.%d", Major, Minor, Patch);
+		UE_LOGF(LogFontCore, Log, "Using FreeType %d.%d.%d", Major, Minor, Patch);
 	}
 
 #endif // WITH_FREETYPE

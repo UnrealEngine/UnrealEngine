@@ -3,17 +3,15 @@
 
 #include "Textures/TextureAtlas.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
-#include "Stats/Stats.h"
-#include "Textures/SlateShaderResource.h"
-#include "Textures/SlateTextureData.h"
-#include "Trace/SlateMemoryTags.h"
+#include "Fonts/FontCoreGlobals.h"
+#include "Fonts/FontMemoryTags.h"
 #include "Misc/MemStack.h"
+#include "Stats/Stats.h"
 
 #include <limits>
 
-DEFINE_STAT(STAT_SlateTextureGPUMemory);
-DEFINE_STAT(STAT_SlateTextureDataMemory);
-DECLARE_MEMORY_STAT(TEXT("Texture Atlas Memory (CPU)"), STAT_SlateTextureAtlasMemory, STATGROUP_SlateMemory);
+// Covers every texture atlas, font and brush alike, so it goes in the general memory group.
+DECLARE_MEMORY_STAT(TEXT("Texture Atlas Memory (CPU)"), STAT_SlateTextureAtlasMemory, STATGROUP_Memory);
 
 
 const TCHAR* LexToString(ETextureAtlasThreadId ThreadId)
@@ -475,7 +473,7 @@ bool FFlushableAtlasCache::UpdateInternal(int32 CurrentNum, int32& MaxNum, int32
 		else if (LastFlushRequestFrameDelta <= FrameWindowNum)
 		{
 			MaxNum = CurrentNum;
-			UE_LOGF(LogSlate, Warning, "Setting the threshold to trigger a flush to %d non-atlased textures as there is a lot of font data being cached.", CurrentNum);
+			UE_LOGF(LogFontCore, Warning, "Setting the threshold to trigger a flush to %d non-atlased textures as there is a lot of font data being cached.", CurrentNum);
 		}
 		else
 		{

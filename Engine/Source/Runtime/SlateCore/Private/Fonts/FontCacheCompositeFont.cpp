@@ -4,7 +4,8 @@
 #include "Fonts/FontCacheCompositeFont.h"
 #include "AutoRTFM.h"
 #include "Fonts/FontCacheUtils.h"
-#include "SlateGlobals.h"
+#include "Fonts/FontCoreGlobals.h"
+#include "Fonts/FontMemoryTags.h"
 #include "Algo/BinarySearch.h"
 #include "Algo/HeapPop.h"
 #include "Algo/HeapPush.h"
@@ -18,7 +19,6 @@
 #include "Misc/FileHelper.h"
 #include "Serialization/MemoryReader.h"
 #include "Textures/TextureAtlas.h"
-#include "Trace/SlateMemoryTags.h"
 
 static bool GAsyncFontLazyLoad = false;
 FAutoConsoleVariableRef CVarAsyncLazyLoad(
@@ -45,7 +45,7 @@ namespace UE::Private::FontCacheCompositeFont
 	}
 }
 
-DECLARE_CYCLE_STAT(TEXT("Load Font"), STAT_SlateLoadFont, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Load Font"), STAT_SlateLoadFont, STATGROUP_Font);
 
 class FAsyncLoadFontFaceData : public FNonAbandonableTask
 {
@@ -62,11 +62,11 @@ public:
 	{
 		if (!FFileHelper::LoadFileToArray(FontFaceData, *FontData.GetFontFilename()))
 		{
-			UE_LOGF(LogSlate, Warning, "FAsyncLoadFontFaceData failed to load or process '%ls' with face index %d", *FontData.GetFontFilename(), FontData.GetSubFaceIndex());
+			UE_LOGF(LogFontCore, Warning, "FAsyncLoadFontFaceData failed to load or process '%ls' with face index %d", *FontData.GetFontFilename(), FontData.GetSubFaceIndex());
 		}
 		else
 		{
-			UE_LOGF(LogSlate, Display, "FAsyncLoadFontFaceData successfully loaded '%ls' with face index %d", *FontData.GetFontFilename(), FontData.GetSubFaceIndex());
+			UE_LOGF(LogFontCore, Display, "FAsyncLoadFontFaceData successfully loaded '%ls' with face index %d", *FontData.GetFontFilename(), FontData.GetSubFaceIndex());
 		}
 	}
 
@@ -678,7 +678,7 @@ const FFontData& FCompositeFontCache::GetFontDataForCodepoint(const FSlateFontIn
 		if (const FFontData* FoundFontData = GetFontDataForCharacterInTypeface(CachedFallbackTypefaceData, CachedDefaultTypefaceData, /*InSkipCharacterCheck*/true))
 		{
 			OutScalingFactor = CachedFallbackTypefaceData->GetScalingFactor();
-			UE_LOGF(LogSlate, Verbose, "Using fallback font %ls for codepoint U+%x, as it was not found in default nor sub typefaces of SlateFontInfo %ls.", *FoundFontData->GetFontFilename(), InCodepoint, *InFontInfo.TypefaceFontName.ToString());
+			UE_LOGF(LogFontCore, Verbose, "Using fallback font %ls for codepoint U+%x, as it was not found in default nor sub typefaces of SlateFontInfo %ls.", *FoundFontData->GetFontFilename(), InCodepoint, *InFontInfo.TypefaceFontName.ToString());
 			return *FoundFontData;
 		}
 
@@ -786,16 +786,16 @@ TSharedPtr<FFreeTypeFace> FCompositeFontCache::GetFontFace(const FFontData& InFo
 			LogMessages.Add(FString::Printf(TEXT("Font face '%s' subface index %d successfully added to font face map in %s thread."), *FontFilename, InFontData.GetSubFaceIndex(), GetCurrentTextureAtlasThreadIdAsString()));
 			for (const FString& LogMessage : LogMessages)
 			{
-				UE_LOGF(LogSlate, Display, "%ls", *LogMessage);
+				UE_LOGF(LogFontCore, Display, "%ls", *LogMessage);
 			}
 			// A streamed face has no FFontFaceData, so the cooked SDF geometry cannot be used
-			UE_CLOGF(FaceAndMemory->IgnoredPreprocessedGeometry(), LogSlate, Warning, "Streaming font file '%ls' ignores its preprocessed font geometry; use the LazyLoad or Inline loading policy for SDF fonts", *FontFilename);
+			UE_CLOGF(FaceAndMemory->IgnoredPreprocessedGeometry(), LogFontCore, Warning, "Streaming font file '%ls' ignores its preprocessed font geometry; use the LazyLoad or Inline loading policy for SDF fonts", *FontFilename);
 			UE::FontCore::GetFontCoreHost().OnFontFaceAdded();
 		}
 		else
 		{
 			FaceAndMemory.Reset();
-			UE_LOGF(LogSlate, Warning, "GetFontFace failed to load or process '%ls' with subface index %d", *FontFilename, InFontData.GetSubFaceIndex());
+			UE_LOGF(LogFontCore, Warning, "GetFontFace failed to load or process '%ls' with subface index %d", *FontFilename, InFontData.GetSubFaceIndex());
 		}
 	}
 	return FaceAndMemory;
@@ -816,7 +816,7 @@ void FCompositeFontCache::FlushCompositeFont(const FCompositeFont& InCompositeFo
 
 void FCompositeFontCache::FlushCache()
 {
-	UE_LOGF(LogSlate, Display, "Flushing composite font cache on %ls thread. Clearing %d entries in composite font map and %d entries in font face map.", GetCurrentTextureAtlasThreadIdAsString(), CompositeFontToCachedDataMap.Num(), FontFaceMap.Num());
+	UE_LOGF(LogFontCore, Display, "Flushing composite font cache on %ls thread. Clearing %d entries in composite font map and %d entries in font face map.", GetCurrentTextureAtlasThreadIdAsString(), CompositeFontToCachedDataMap.Num(), FontFaceMap.Num());
 	CompositeFontToCachedDataMap.Empty();
 	FontFaceMap.Empty();
 }
@@ -829,7 +829,7 @@ void FCompositeFontCache::Update()
 		const int32 NumLoadFontFaceTasks = LoadFontFaceTasks.Num();
 		int32 NumCompletedFontFaceTasks = 0;
 		const TCHAR* CurrentThreadString = GetCurrentTextureAtlasThreadIdAsString();
-		UE_LOGF(LogSlate, Verbose, "Updating composite font cache on %ls thread. %d font loading tasks need updating.", CurrentThreadString, NumLoadFontFaceTasks);
+		UE_LOGF(LogFontCore, Verbose, "Updating composite font cache on %ls thread. %d font loading tasks need updating.", CurrentThreadString, NumLoadFontFaceTasks);
 		for (int32 LoadTaskIndex = 0; LoadTaskIndex < LoadFontFaceTasks.Num(); LoadTaskIndex++)
 		{
 			FAsyncTask<FAsyncLoadFontFaceData>* LoadFontFaceTask = LoadFontFaceTasks[LoadTaskIndex];
@@ -847,7 +847,7 @@ void FCompositeFontCache::Update()
 						if (Private::IsFontFileName(FontFilename) || Private::IsFontFileData(FontFaceDataArray))
 						{
 							FaceAndMemory->CompleteAsyncLoad(FTLibrary, FFontFaceData::MakeFontFaceData(MoveTemp(FontFaceDataArray)), FontData.GetSubFaceIndex());
-							UE_LOGF(LogSlate, Display, "Freetype font face in memory successfully updated with async loaded raw font file '%ls' subface %d in %ls thread.", *FontFilename, FontData.GetSubFaceIndex(), CurrentThreadString);
+							UE_LOGF(LogFontCore, Display, "Freetype font face in memory successfully updated with async loaded raw font file '%ls' subface %d in %ls thread.", *FontFilename, FontData.GetSubFaceIndex(), CurrentThreadString);
 						}
 						// Handles cooked .ufont files 
 						else
@@ -857,13 +857,13 @@ void FCompositeFontCache::Update()
 							FontFaceData->Serialize(Ar);
 
 							FaceAndMemory->CompleteAsyncLoad(FTLibrary, FontFaceData, FontData.GetSubFaceIndex());
-							UE_LOGF(LogSlate, Display, "Freetype font face in memory successfully updated with async loaded cooked font file '%ls' subface %d in %ls thread.", *FontFilename, FontData.GetSubFaceIndex(), CurrentThreadString);
+							UE_LOGF(LogFontCore, Display, "Freetype font face in memory successfully updated with async loaded cooked font file '%ls' subface %d in %ls thread.", *FontFilename, FontData.GetSubFaceIndex(), CurrentThreadString);
 						}
 					}
 					else
 					{
 						FaceAndMemory->FailAsyncLoad();
-						UE_LOGF(LogSlate, Warning, "Async loaded font data for '%ls' font file with subface index %d on %ls thread is empty. The font face will not be available.", *FontFilename, FontData.GetSubFaceIndex(), CurrentThreadString);
+						UE_LOGF(LogFontCore, Warning, "Async loaded font data for '%ls' font file with subface index %d on %ls thread is empty. The font face will not be available.", *FontFilename, FontData.GetSubFaceIndex(), CurrentThreadString);
 					}
 
 					bRefreshNeeded = true;
@@ -882,7 +882,7 @@ void FCompositeFontCache::Update()
 				TRACE_CPUPROFILER_EVENT_SCOPE(FCompositFontCache_InvalidateAfterAsyncLoad);
 				if (UE::FontCore::GetFontCoreHost().InvalidateTextLayouts())
 				{
-					UE_LOGF(LogSlate, Display, "Invalidated all widgets from %d/%d async loading font faces completing loading on %ls thread.", NumCompletedFontFaceTasks, NumLoadFontFaceTasks, CurrentThreadString);
+					UE_LOGF(LogFontCore, Display, "Invalidated all widgets from %d/%d async loading font faces completing loading on %ls thread.", NumCompletedFontFaceTasks, NumLoadFontFaceTasks, CurrentThreadString);
 				}
 			});
 		}

@@ -3,6 +3,10 @@
 
 #include "Textures/SlateTextureData.h"
 #include "ImageCore.h"
+#include "Textures/SlateShaderResource.h"
+
+DEFINE_STAT(STAT_SlateTextureGPUMemory);
+DEFINE_STAT(STAT_SlateTextureDataMemory);
 
 void FSlateTextureData::SetImage( const FImageView & Image )
 {
