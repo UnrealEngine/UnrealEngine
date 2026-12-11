@@ -324,21 +324,22 @@ protected:
 
 	FQuadricErrorType MergeVertexQuadricsToEdgeQuadric(const FDynamicMesh3::FEdge& edge) const;
 		
-	void UpdateVertexAttributes(int edgeID, int va, int vb );
+	// Sets the attributes of kept vertex va from the quadric of the collapsed edge
+	void UpdateVertexAttributes(int edgeID, const FQuadricErrorType& EdgeQuadric, int va, int vb);
 	
 	// internal class for priority queue
 	struct QEdge 
 	{
 		int eid;
-		FQuadricErrorType q;
+		bool bCanCollapse = false;
 		FVector3d collapse_pt;
 
 		QEdge() { eid = 0; }
 
-		QEdge(int edge_id, const FQuadricErrorType& qin, const FVector3d& pt) 
+		QEdge(int edge_id, bool bInCanCollapse, const FVector3d& pt)
 		{
 			eid = edge_id;
-			q = qin;
+			bCanCollapse = bInCanCollapse;
 			collapse_pt = pt;
 		}
 	};
@@ -423,8 +424,9 @@ protected:
 	/**
 	 * Collapse given edge. 
 	 * @param RequireCollapseToVert if >= 0 and after constraints/etc the vertex we will collapse "to" cannot be this vertex, do not collapse
+	 * @param bUpdateVertexAttributes if true, set the kept vertex's attributes from the edge quadric. Pass true only after InitializeQueue.
 	 */
-	ESimplificationResult CollapseEdge(int edgeID, FVector3d vNewPos, FDynamicMesh3::FEdgeCollapseInfo& collapseInfo, int32 RequireKeepVert = -1);
+	ESimplificationResult CollapseEdge(int edgeID, FVector3d vNewPos, FDynamicMesh3::FEdgeCollapseInfo& collapseInfo, int32 RequireKeepVert = -1, bool bUpdateVertexAttributes = false);
 
 	/**
 	* Remove an isolated triangle.

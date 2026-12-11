@@ -10,7 +10,10 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "MeshQueries.h"
 #include "MeshSimplificationQuadrics.h"
+#include "Misc/Optional.h"
 #include "VectorUtil.h"
+
+#include <type_traits>
 
 using namespace UE::Geometry;
 
@@ -27,6 +30,9 @@ inline bool CanAddVertexQuadric<FAttrBasedQuadricErrorV2d>()
 	return false;
 }
 
+// True for quadric types whose UpdateVertexAttributes specialization reads the edge quadric
+template <typename QuadricErrorType>
+constexpr bool UpdatesAttributesFromEdgeQuadric = std::is_same_v<QuadricErrorType, FAttrBasedQuadricErrord> || std::is_same_v<QuadricErrorType, FAttrBasedQuadricErrorV2d>;
 
 // Helper to get seam quadric scale correction from QuadricOptions
 template <typename OptionsType>
@@ -620,7 +626,7 @@ void TMeshSimplification<QuadricErrorType>::InitializeQueue()
 		{
 			FVector3d opt = OptimalPoint(eid, Q, edge.Vert.A, edge.Vert.B);
 			EdgeErrors[eid] = { (float)Q.Evaluate(opt), eid };
-			EdgeQuadrics[eid] = QEdge(eid, Q, opt);
+			EdgeQuadrics[eid] = QEdge(eid, true, opt);
 		}
 	}
 
@@ -981,7 +987,7 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 			{
 				FVector3d opt = OptimalPoint(eid, Q, ne.Vert.A, ne.Vert.B);
 				float err = (float)Q.Evaluate(opt);
-				EdgeQuadrics[eid] = QEdge(eid, Q, opt);
+				EdgeQuadrics[eid] = QEdge(eid, true, opt);
 
 				if (EdgeQueue.Contains(eid))
 				{
@@ -1027,7 +1033,7 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 
 			FVector3d opt = OptimalPoint(eid, Q, edgeData.Vert[0], edgeData.Vert[1]);
 			float err = (float)Q.Evaluate(opt);
-			EdgeQuadrics[eid] = QEdge(eid, Q, opt);
+			EdgeQuadrics[eid] = QEdge(eid, Q.CanCollapse(), opt);
 			if (EdgeQueue.Contains(eid))
 			{
 				EdgeQueue.Update(eid, err);
@@ -1154,12 +1160,12 @@ void TMeshSimplification<QuadricErrorType>::DoSimplify()
 		// CollapseEdge checks whether the edge can be collapsed later, but some conditions need to be met
 		// already during edge quadric construction time.
 		// 
-		if (!EdgeQuadrics[eid].q.CanCollapse())
+		if (!EdgeQuadrics[eid].bCanCollapse)
 		{
 			continue;
 		}
 
-		ESimplificationResult result = CollapseEdge(eid, EdgeQuadrics[eid].collapse_pt, collapseInfo);
+		ESimplificationResult result = CollapseEdge(eid, EdgeQuadrics[eid].collapse_pt, collapseInfo, -1, true);
 
 		if (result == ESimplificationResult::Ok_Collapsed)
 		{
@@ -1824,7 +1830,7 @@ bool TMeshSimplification<QuadricErrorType>::CanCollapseEdge(int edgeID, int a, i
 
 
 template <typename QuadricErrorType>
-ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int edgeID, FVector3d vNewPos, FDynamicMesh3::FEdgeCollapseInfo& collapseInfo, int32 RequireKeepVert)
+ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int edgeID, FVector3d vNewPos, FDynamicMesh3::FEdgeCollapseInfo& collapseInfo, int32 RequireKeepVert, bool bUpdateVertexAttributes)
 {
 	collapseInfo.KeptVertex = FDynamicMesh3::InvalidID;
 	RuntimeDebugCheck(edgeID);
@@ -2019,6 +2025,16 @@ ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int ed
 	// Mesh sort that out, right?
 	COUNT_COLLAPSES++;
 
+	// Assemble the edge quadric while the edge still exists
+	TOptional<FQuadricErrorType> EdgeQuadric;
+	if constexpr (UpdatesAttributesFromEdgeQuadric<QuadricErrorType>)
+	{
+		if (bUpdateVertexAttributes)
+		{
+			EdgeQuadric.Emplace(AssembleEdgeQuadric(Mesh->GetEdge(edgeID)));
+		}
+	}
+
 	EMeshResult result = Mesh->CollapseEdge(iKeep, iCollapse, collapse_t, collapseInfo);
 	if (result == EMeshResult::Ok)
 	{
@@ -2098,7 +2114,10 @@ ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int ed
 			Constraints->ClearVertexConstraint(iCollapse);
 		}
 		OnEdgeCollapse(edgeID, iKeep, iCollapse, collapseInfo);
-		UpdateVertexAttributes(edgeID, iKeep, iCollapse);
+		if (EdgeQuadric.IsSet())
+		{
+			UpdateVertexAttributes(edgeID, EdgeQuadric.GetValue(), iKeep, iCollapse);
+		}
 		DoDebugChecks();
 
 		retVal = ESimplificationResult::Ok_Collapsed;
@@ -2360,16 +2379,15 @@ FVector3d TMeshSimplification<QuadricErrorType>::GetProjectedCollapsePosition(in
 }
 
 template<typename QuadricErrorType>
-void TMeshSimplification<QuadricErrorType>::UpdateVertexAttributes(int edgeID, int va, int vb)
+void TMeshSimplification<QuadricErrorType>::UpdateVertexAttributes(int edgeID, const FQuadricErrorType& EdgeQuadric, int va, int vb)
 {
 }
 
 // Custom behavior for FAttrBasedQuadric simplifier.
 template<>
-void TMeshSimplification<FAttrBasedQuadricErrord>::UpdateVertexAttributes(int edgeID, int va, int vb)
+void TMeshSimplification<FAttrBasedQuadricErrord>::UpdateVertexAttributes(int edgeID, const FAttrBasedQuadricErrord& Quadric, int va, int vb)
 {
 	// Update the normal
-	FAttrBasedQuadricErrord& Quadric = EdgeQuadrics[edgeID].q;
 	FVector3d collapse_pt = bComputeAttributesAtFinalPosition ? Mesh->GetVertex(va) : EdgeQuadrics[edgeID].collapse_pt;
 
 	FVector3d UpdatedNormald;
@@ -2405,10 +2423,9 @@ void TMeshSimplification<FAttrBasedQuadricErrord>::UpdateVertexAttributes(int ed
 
 // Custom behavior for FAttrBasedQuadric simplifier.
 template<>
-void TMeshSimplification<FAttrBasedQuadricErrorV2d>::UpdateVertexAttributes(int edgeID, int va, int vb)
+void TMeshSimplification<FAttrBasedQuadricErrorV2d>::UpdateVertexAttributes(int edgeID, const FAttrBasedQuadricErrorV2d& Q, int va, int vb)
 {
 	// Update the normal
-	const FAttrBasedQuadricErrorV2d& Q = EdgeQuadrics[edgeID].q;
 	FVector3d collapse_pt = bComputeAttributesAtFinalPosition ? Mesh->GetVertex(va) : EdgeQuadrics[edgeID].collapse_pt;
 
 	const FAttrBasedQuadricErrorV2d::FAttrArray WedgeAttributes = Q.ComputeAttributes(collapse_pt);
