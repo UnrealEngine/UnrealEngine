@@ -15,6 +15,8 @@ public class NessCore : ModuleRules
 			new string[] {
 				"Core",
 				"CorePreciseFP",
+				"fast_float",
+				"zmij",
 		});
 	}
 }
