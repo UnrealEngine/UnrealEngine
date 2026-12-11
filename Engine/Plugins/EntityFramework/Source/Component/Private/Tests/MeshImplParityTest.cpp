@@ -294,12 +294,12 @@ bool FMeshEntityComponentImplParityMaterialSlotResolversTest::RunTest(const FStr
 	using namespace UE::SceneGraph;
 
 	// Real assets per asset class. A class with no asset in the engine content is checked on its default object: a landscape
-	// collision component has no slots, a groom without material groups has one, whatever the object, and a packed mesh without unique
-	// materials has none.
+	// collision component has no slots, a groom without material groups has one, whatever the object, a packed mesh without unique
+	// materials has none, and a geometry collection with no materials has none.
 	TMap<FName, TArray<const TCHAR*>> AssetPaths;
 	AssetPaths.Add(UStaticMesh::StaticClass()->GetFName(), { TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("/Engine/EngineMeshes/SM_MatPreviewMesh_01.SM_MatPreviewMesh_01") });
 	AssetPaths.Add(USkeletalMesh::StaticClass()->GetFName(), { TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube") });
-	const TSet<FName> DefaultObjectClasses = { TEXT("LandscapeHeightfieldCollisionComponent"), TEXT("GroomAsset"), TEXT("PackedMesh") };
+	const TSet<FName> DefaultObjectClasses = { TEXT("LandscapeHeightfieldCollisionComponent"), TEXT("GroomAsset"), TEXT("PackedMesh"), TEXT("GeometryCollection") };
 
 	// Every asset class with a slot reader: the slot reader is found from an object of the class, its default object. A slot reader's key is
 	// the name of a native asset class (the key of a mesh_component implementation factory), so a native class's default object is made when
