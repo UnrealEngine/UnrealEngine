@@ -631,6 +631,15 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
+	V_FORCEINLINE FOp* ClampToOutermostEndPC(FOp* TargetPC) const
+	{
+		if (UNLIKELY(OutermostEndPC && !State.Frame->CallerFrame && TargetPC >= OutermostEndPC))
+		{
+			return &StopInterpreterSentry;
+		}
+		return TargetPC;
+	}
+
 	V_FORCEINLINE VValue GetOperand(FValueOperand Operand)
 	{
 		if (Operand.IsRegister())
@@ -1786,9 +1795,9 @@ class AUTORTFM_DISABLE FInterpreter
 	V_FORCEINLINE FOpResult ExecuteFastFailureThenOrElseLeniently(VFastFailureContext& FastFailureContext)
 	{
 		FOp* NextPC = FastFailureContext.bFailed ? FastFailureContext.FailurePC : FastFailureContext.ThenPC;
-		FOpResult::EKind Result;
+		VFailureContext* EnclosingFailureContext = FastFailureContext.EnclosingFailureContext.Get();
+		if (NextPC < FastFailureContext.DonePC)
 		{
-			VFailureContext* EnclosingFailureContext = FastFailureContext.EnclosingFailureContext.Get();
 			FInterpreter Interpreter(
 				Context,
 				FExecutionState(NextPC, FastFailureContext.LenientFrame.Get()),
@@ -1798,7 +1807,7 @@ class AUTORTFM_DISABLE FInterpreter
 				Task,
 				FastFailureContext.BatchedRefs.Get(),
 				FastFailureContext.DonePC);
-			Result = Interpreter.Execute(Context.GetStackPointer());
+			FOpResult::EKind Result = Interpreter.Execute(Context.GetStackPointer());
 			if (Result == FOpResult::Error)
 			{
 				return FOpResult{FOpResult::Error};
@@ -1811,6 +1820,11 @@ class AUTORTFM_DISABLE FInterpreter
 
 			// This can't fail.
 			Def(EnclosingFailureContext->Trail, FastFailureContext.DoneEffectToken, Interpreter.EffectToken.Get(Context));
+		}
+		else
+		{
+			// This can't fail.
+			Def(EnclosingFailureContext->Trail, FastFailureContext.DoneEffectToken, FastFailureContext.IncomingEffectToken.Get(Context));
 		}
 
 		// Now that we have executed, unblock our parent, if any.
@@ -5312,7 +5326,7 @@ class AUTORTFM_DISABLE FInterpreter
 #undef YIELD
 #undef RUNTIME_ERROR
 
-	using FDispatchFn = V_PRESERVE_NONE FOpResult::EKind (*)(FInterpreter&, uint32);
+	using FDispatchFn = V_PRESERVE_NONE FOpResult::EKind (*)(FInterpreter&);
 
 	using FDispatchArray = TStaticArray<FDispatchFn, static_cast<FOpcodeInt>(EOpcode::OpcodeCount)>;
 	inline static FDispatchArray TraceDispatchArray = {};
@@ -5350,50 +5364,46 @@ class AUTORTFM_DISABLE FInterpreter
 	template <bool bPrintTrace>
 	static V_COLD V_NOSTACKPROT V_PRESERVE_NONE FORCENOINLINE
 		FOpResult::EKind
-		DispatchSlow(FInterpreter& Interpreter, uint32 HasOutermostPCBounds)
+		DispatchSlow(FInterpreter& Interpreter)
 	{
-		FExecutionState& State = Interpreter.State;
-		if (HasOutermostPCBounds && !State.Frame->CallerFrame && State.PC >= Interpreter.OutermostEndPC)
-		{
-			State.PC = &StopInterpreterSentry;
-		}
-
 		Interpreter.Context.CheckForHandshake([&Interpreter] {
 			Interpreter.HandleHandshakeSlowpath();
 		});
 
 		if (V_PGO_UNLIKELY(Interpreter.UnblockedSuspensionQueue))
 		{
-			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(Interpreter, HasOutermostPCBounds);
+			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(Interpreter);
 		}
 
-		FDispatchFn Fn{GetDispatchFn<bPrintTrace>(State.PC)};
-		[[clang::musttail]] return Fn(Interpreter, HasOutermostPCBounds);
+		FDispatchFn Fn{GetDispatchFn<bPrintTrace>(Interpreter.State.PC)};
+		[[clang::musttail]] return Fn(Interpreter);
 	}
 
-	// The bounds state remains a runtime parameter to avoid duplicating all opcode handlers.
 	template <bool bPrintTrace>
-	static V_PRESERVE_NONE V_FORCEINLINE FOpResult::EKind Dispatch(FInterpreter& Interpreter, uint32 HasOutermostPCBounds)
+	static V_PRESERVE_NONE V_FORCEINLINE FOpResult::EKind Dispatch(FInterpreter& Interpreter)
 	{
 		FOp* PC = Interpreter.State.PC;
-
-		if (UNLIKELY(HasOutermostPCBounds))
-		{
-			[[clang::musttail]] return DispatchSlow<bPrintTrace>(Interpreter, HasOutermostPCBounds);
-		}
+#if DO_GUARD_SLOW
+		V_DIE_IF(Interpreter.OutermostEndPC
+			&& Interpreter.Task == Interpreter.OutermostTask
+			&& !Interpreter.State.Frame->CallerFrame
+			&& PC != &StopInterpreterSentry
+			&& PC != &ThrowRuntimeErrorSentry
+			&& PC >= Interpreter.OutermostEndPC);
+#endif
 
 		if (UNLIKELY(Interpreter.Context.NeedsHandshake()))
 		{
-			[[clang::musttail]] return DispatchSlow<bPrintTrace>(Interpreter, HasOutermostPCBounds);
+			[[clang::musttail]] return DispatchSlow<bPrintTrace>(Interpreter);
 		}
 
 		if (V_PGO_UNLIKELY(Interpreter.UnblockedSuspensionQueue))
 		{
-			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(Interpreter, HasOutermostPCBounds);
+			[[clang::musttail]] return DispatchSuspension<bPrintTrace>(Interpreter);
 		}
 
 		FDispatchFn Fn{GetDispatchFn<bPrintTrace>(PC)};
-		[[clang::musttail]] return Fn(Interpreter, HasOutermostPCBounds);
+		[[clang::musttail]] return Fn(Interpreter);
 	}
 
 	// Macros to be used in both the interpreter loops.
@@ -5451,7 +5461,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 #define BEGIN_OP_CASE(Name)                                                                          \
 	template <bool bPrintTrace>                                                                      \
-	V_FORCEINLINE TOptional<FOpResult::EKind> Name##InternalBody(uint32 HasOutermostPCBounds)        \
+	V_FORCEINLINE TOptional<FOpResult::EKind> Name##InternalBody()                                   \
 	{                                                                                                \
 		VVM_PROFILE_OP_DISPATCH();                                                                   \
 		if constexpr (bPrintTrace)                                                                   \
@@ -5466,14 +5476,13 @@ class AUTORTFM_DISABLE FInterpreter
 	}                                                                                                              \
 	template <bool bPrintTrace>                                                                                    \
 	static V_PRESERVE_NONE V_NOSTACKPROT FOpResult::EKind Name##InternalDispatcher(                                \
-		FInterpreter& Interpreter,                                                                                 \
-		uint32 HasOutermostPCBounds)                                                                               \
+		FInterpreter& Interpreter)                                                                                 \
 	{                                                                                                              \
-		if (const TOptional<FOpResult::EKind> Exit = Interpreter.Name##InternalBody<bPrintTrace>(HasOutermostPCBounds)) \
+		if (const TOptional<FOpResult::EKind> Exit = Interpreter.Name##InternalBody<bPrintTrace>())                \
 		{                                                                                                          \
 			return *Exit;                                                                                          \
 		}                                                                                                          \
-		[[clang::musttail]] return Dispatch<bPrintTrace>(Interpreter, HasOutermostPCBounds);                       \
+		[[clang::musttail]] return Dispatch<bPrintTrace>(Interpreter);                                             \
 	}                                                                                                              \
 	inline static const FDispatchInstaller Name##TraceInstaller =                                                  \
 		FDispatchInstaller(TraceDispatchArray, EOpcode::Name, &FInterpreter::Name##InternalDispatcher<true>);      \
@@ -5930,7 +5939,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			_FailureContext->BeforeThenEffectToken.Set(Context, EffectToken.Get(Context));
 			EffectToken.Set(Context, _FailureContext->DoneEffectToken.Get(Context));
-			NextPC = Op.Done.GetLabeledPC();
+			NextPC = ClampToOutermostEndPC(Op.Done.GetLabeledPC());
 			_FailureContext->Frame.Set(Context, &_FailureContext->Frame.Get()->CloneAsHeapFrameWithoutCallerInfo(Context));
 		}
 		else
@@ -5975,8 +5984,8 @@ class AUTORTFM_DISABLE FInterpreter
 			if (FastFailureContext.Suspensions)
 			{
 				FastFailureContext.ThenPC = NextPC;
-				NextPC = Op.OnDone.GetLabeledPC();
-				FastFailureContext.DonePC = NextPC;
+				FastFailureContext.DonePC = Op.OnDone.GetLabeledPC();
+				NextPC = ClampToOutermostEndPC(FastFailureContext.DonePC);
 				FastFailureContext.LenientFrame.Set(Context, State.Frame->CloneAsHeapFrameWithoutCallerInfo(Context));
 				FastFailureContext.EnclosingFailureContext.Set(Context, FailureContext());
 
@@ -5988,6 +5997,12 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 	END_OP_CASE(EndFastFailureContext)
+
+	BEGIN_OP_CASE(EndBranch)
+	{
+		NextPC = ClampToOutermostEndPC(Op.Done.GetLabeledPC());
+	}
+	END_OP_CASE(EndBranch)
 
 	BEGIN_OP_CASE(SelfTask)
 	{
@@ -6320,7 +6335,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Out of line to keep the slow path out of CallWithSelf's handler.
 	template <bool bPrintTrace>
-	FORCENOINLINE TOptional<FOpResult::EKind> CallWithSelfSlow(uint32 HasOutermostPCBounds)
+	FORCENOINLINE TOptional<FOpResult::EKind> CallWithSelfSlow()
 	{
 		VVM_PROFILE_EAGER_CALL_WITH_SELF(false);
 
@@ -6382,31 +6397,31 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue Self{GetOperandIfConcrete(Op.Self)};
 		if (UNLIKELY(!Self))
 		{
-			return CallWithSelfSlow<bPrintTrace>(HasOutermostPCBounds);
+			return CallWithSelfSlow<bPrintTrace>();
 		}
 
 		VValue Callee{GetOperandIfConcrete(Op.Callee)};
 		if (UNLIKELY(!Callee))
 		{
-			return CallWithSelfSlow<bPrintTrace>(HasOutermostPCBounds);
+			return CallWithSelfSlow<bPrintTrace>();
 		}
 
 		VFunction* Function{Callee.DynamicCast<VFunction>()};
 		if (UNLIKELY(!Function))
 		{
-			return CallWithSelfSlow<bPrintTrace>(HasOutermostPCBounds);
+			return CallWithSelfSlow<bPrintTrace>();
 		}
 		V_DIE_IF(Function->HasSelf());
 
 		VProcedure* Procedure{Function->Procedure.Get().DynamicCast<VProcedure>()};
 		if (UNLIKELY(!Procedure))
 		{
-			return CallWithSelfSlow<bPrintTrace>(HasOutermostPCBounds);
+			return CallWithSelfSlow<bPrintTrace>();
 		}
 
 		if (UNLIKELY(Op.Arguments.Num != Procedure->NumPositionalParameters || Procedure->NumNamedParameters != 0))
 		{
-			return CallWithSelfSlow<bPrintTrace>(HasOutermostPCBounds);
+			return CallWithSelfSlow<bPrintTrace>();
 		}
 
 		VVM_PROFILE_EAGER_CALL_WITH_SELF(true);
@@ -6817,13 +6832,13 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
 	template <bool bPrintTrace>
-	static V_NOSTACKPROT V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(FInterpreter& Interpreter, uint32 HasOutermostPCBounds)
+	static V_NOSTACKPROT V_PRESERVE_NONE FORCENOINLINE FOpResult::EKind DispatchSuspension(FInterpreter& Interpreter)
 	{
 		if (const TOptional<FOpResult::EKind> Exit = Interpreter.DispatchSuspensionBody<bPrintTrace>())
 		{
 			return *Exit;
 		}
-		[[clang::musttail]] return Dispatch<bPrintTrace>(Interpreter, HasOutermostPCBounds);
+		[[clang::musttail]] return Dispatch<bPrintTrace>(Interpreter);
 	}
 
 #undef OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN
@@ -6891,11 +6906,11 @@ public:
 		FOpResult::EKind Result;
 		if (CVarTrace.GetValueOnAnyThread())
 		{
-			Result = OutermostEndPC ? Dispatch<true>(*this, true) : Dispatch<true>(*this, false);
+			Result = Dispatch<true>(*this);
 		}
 		else
 		{
-			Result = OutermostEndPC ? Dispatch<false>(*this, true) : Dispatch<false>(*this, false);
+			Result = Dispatch<false>(*this);
 		}
 
 		if (Result == FOpResult::Error || Result == FOpResult::Fail)

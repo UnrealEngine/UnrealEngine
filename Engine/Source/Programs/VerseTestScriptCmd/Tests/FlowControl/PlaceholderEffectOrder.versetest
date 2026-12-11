@@ -245,4 +245,74 @@ assert:
     R := PlaceholderLocalEffects[Cell, 4]
     R = 15
     Cell.Contents = 10
+
+PlaceholderBreakInLenientIf(X:int)<transacts>:void =
+    loop:
+        if (X > 0):
+            CoroUtils.LogEvent("then")
+            break
+        break
+    CoroUtils.LogEvent("after")
+
+# Breaking out of a loop from a lenient `if` branch must not re-run post-loop effects.
+assert:
+    CoroUtils.Reset()
+    X := MakePlaceholder(int)
+    PlaceholderBreakInLenientIf(X)
+    X = 1
+    CoroUtils.GetEventLogString() = "thenafter"
+
+PlaceholderBreakWithDeferInLenientIf(X:int)<transacts>:void =
+    loop:
+        defer:
+            CoroUtils.LogEvent("outer")
+        if (X > 0):
+            defer:
+                CoroUtils.LogEvent("inner")
+            CoroUtils.LogEvent("then")
+            break
+        break
+    CoroUtils.LogEvent("after")
+
+# Breaking out of a loop through nested `defer` scopes from a lenient `if` branch must run each defer and post-loop effect once.
+assert:
+    CoroUtils.Reset()
+    X := MakePlaceholder(int)
+    PlaceholderBreakWithDeferInLenientIf(X)
+    X = 1
+    CoroUtils.GetEventLogString() = "theninnerouterafter"
+
+PlaceholderReturnWithDeferInLenientIf(X:int)<transacts>:void =
+    defer:
+        CoroUtils.LogEvent("outer")
+    if (X > 0):
+        defer:
+            CoroUtils.LogEvent("inner")
+        CoroUtils.LogEvent("then")
+        return
+    return
+
+# Returning through nested `defer` scopes from a lenient `if` branch must run each defer once.
+assert:
+    CoroUtils.Reset()
+    X := MakePlaceholder(int)
+    PlaceholderReturnWithDeferInLenientIf(X)
+    X = 1
+    CoroUtils.GetEventLogString() = "theninnerouter"
+
+PlaceholderNestedForWithAfterEffect(Rows:[][]int)<transacts>:[]int =
+    Result := for (Row : Rows, Element : Row) { Element }
+    CoroUtils.LogEvent("after")
+    Result
+
+# A nested `for` that re-suspends during lenient replay must not re-run post-loop effects.
+assert:
+    CoroUtils.Reset()
+    Row := MakePlaceholder([]int)
+    Rows := MakePlaceholder([][]int)
+    Result := PlaceholderNestedForWithAfterEffect(Rows)
+    Rows = array{array{1}, Row}
+    Row = array{2, 3}
+    Result = array{1, 2, 3}
+    CoroUtils.GetEventLogString() = "after"
 }

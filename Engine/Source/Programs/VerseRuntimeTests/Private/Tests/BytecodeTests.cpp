@@ -2228,10 +2228,11 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Add(AddResult, OneValue, OneConstant); // this will fail, 2 != 42
 				Emitter.Move(OneValue, OneConstant);
 				Emitter.EndFailureContext(Done, Id);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(OnFail);
 				Emitter.RefSet(Var, FortyTwo);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 				Emitter.RefGet(Return, Var);
@@ -2272,10 +2273,11 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.BeginFailureContext(OnFail, Id);
 				Emitter.Add(AddResult, OneValue, OneConstant); // this will fail, 2 != 42
 				Emitter.EndFailureContext(Done, Id);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(OnFail);
 				Emitter.RefSet(Var, FortyTwo);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 				Emitter.Move(OneValue, OneConstant);
@@ -2320,10 +2322,11 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Add(OneValue, TestValue, ZeroConstant); // Fails if argument doesn't equal 1
 				Emitter.EndFailureContext(Done, Id);
 				Emitter.RefSet(Var, FortyThree);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(OnFail);
 				Emitter.RefSet(Var, FortyTwo);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 				Emitter.RefGet(Return, Var); // Make sure this waits till effeects in the if/then/else
@@ -2382,10 +2385,11 @@ void FVerseVMBytecodeTestFixture::Define()
 					Emitter.Add(OneValue, LenientArg, ZeroConstant); // arg == 1?
 					Emitter.EndFailureContext(InnerDone, Id2);
 					Emitter.RefSet(Var, Ten);
-					Emitter.Jump(InnerDone);
+					Emitter.EndBranch(InnerDone);
 
 					Emitter.BindLabel(InnerFail);
 					Emitter.RefSet(Var, Twenty);
+					Emitter.EndBranch(InnerDone);
 
 					Emitter.BindLabel(InnerDone);
 				}
@@ -2394,12 +2398,13 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, Var);
 				Emitter.Add(Temp2, Temp, OneConstant);
 				Emitter.RefSet(Var, Temp2);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(OnFail);
 				Emitter.RefGet(Temp, Var);
 				Emitter.Add(Temp2, Temp, TwoConstant);
 				Emitter.RefSet(Var, Temp2);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 				Emitter.Move(LenientArg, ArgumentRegister);
@@ -2451,19 +2456,21 @@ void FVerseVMBytecodeTestFixture::Define()
 					Emitter.Add(OneValue, LenientArg, ZeroConstant); // arg == 1?
 					Emitter.EndFailureContext(InnerDone, Id2);
 					Emitter.Move(OneValue, TwoConstant); // fail
-					Emitter.Jump(InnerDone);
+					Emitter.EndBranch(InnerDone);
 
 					Emitter.BindLabel(InnerFail);
 					Emitter.Move(OneValue, TwoConstant); // fail
+					Emitter.EndBranch(InnerDone);
 
 					Emitter.BindLabel(InnerDone);
 				}
 				Emitter.EndFailureContext(Done, Id);
 				Emitter.RefSet(Var, ZeroConstant);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(OnFail);
 				Emitter.RefSet(Var, FortyTwo); // should always runs
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 				Emitter.Move(LenientArg, ArgumentRegister);
@@ -2519,10 +2526,11 @@ void FVerseVMBytecodeTestFixture::Define()
 					Emitter.Add(OneValue, LenientArg, ZeroConstant); // arg == 1?
 					Emitter.EndFailureContext(InnerDone, Id2);
 					Emitter.RefSet(Var, Ten);
-					Emitter.Jump(InnerDone);
+					Emitter.EndBranch(InnerDone);
 
 					Emitter.BindLabel(InnerFail);
 					Emitter.RefSet(Var, Twenty);
+					Emitter.EndBranch(InnerDone);
 
 					Emitter.BindLabel(InnerDone);
 				}
@@ -2530,10 +2538,11 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, Var);
 				Emitter.Add(Temp2, Temp, OneConstant);
 				Emitter.RefSet(Var, Temp2);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(OnFail);
 				Emitter.RefSet(Var, FortyTwo); // should never run
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 				Emitter.RefGet(Return, Var);
@@ -2611,7 +2620,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, Counter);
 				Emitter.Move(Temp, Five);
 				Emitter.EndFailureContext(Done, Id);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(NotFive);
 
@@ -2635,6 +2644,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, Counter2);
 				Emitter.Add(Temp3, Temp2, Temp);
 				Emitter.RefSet(Counter2, Temp3);
+				Emitter.EndBranch(LoopAround);
 
 				Emitter.BindLabel(LoopAround);
 				Emitter.Move(LenientOne, One);
@@ -2712,7 +2722,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, Counter);
 				Emitter.Move(Temp, Five);
 				Emitter.EndFailureContext(Done, Id);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(NotFive);
 
@@ -2736,6 +2746,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, Counter2);
 				Emitter.Add(Temp3, Temp2, Temp);
 				Emitter.RefSet(Counter2, Temp3);
+				Emitter.EndBranch(LoopAround);
 
 				Emitter.BindLabel(LoopAround);
 				Emitter.Move(LenientOne, One);
@@ -2786,7 +2797,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.EndFailureContext(Done, Id);
 				Emitter.Add(Temp1, ValueOne, ValueTwo);
 				Emitter.RefSet(Var, Temp1);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 
@@ -2840,7 +2851,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.EndFailureContext(Done, Id);
 				Emitter.Add(Temp1, ValueOne, ValueTwo);
 				Emitter.RefSet(Var, Temp1);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 
@@ -2890,7 +2901,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.EndFailureContext(Done, Id);
 				Emitter.Add(Temp1, ValueOne, ValueTwo);
 				Emitter.RefSet(Var, Temp1);
-				Emitter.Jump(Done);
+				Emitter.EndBranch(Done);
 
 				Emitter.BindLabel(Done);
 
@@ -4337,13 +4348,14 @@ void FVerseVMBytecodeTestFixture::Define()
 				// then
 				//   value = 42
 				Emitter.RefSet(ConstValue, Const42);
-				Emitter.Jump(LabelAfterComparison);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				// else
 				//   value = 84
 				Emitter.BindLabel(LabelComparisonElse);
 
 				Emitter.RefSet(ConstValue, Const84);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelAfterComparison);
 				// --------------------
@@ -4423,13 +4435,14 @@ void FVerseVMBytecodeTestFixture::Define()
 				// then
 				//   value = 42
 				Emitter.RefSet(ConstValue, Const42);
-				Emitter.Jump(LabelAfterComparison);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				// else
 				//   value = 84
 				Emitter.BindLabel(LabelComparisonElse);
 
 				Emitter.RefSet(ConstValue, Const84);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelAfterComparison);
 				// --------------------
@@ -4511,13 +4524,14 @@ void FVerseVMBytecodeTestFixture::Define()
 				// then
 				//   value = 42
 				Emitter.RefSet(ConstValue, Const42);
-				Emitter.Jump(LabelAfterComparison);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				// else
 				//   value = 84
 				Emitter.BindLabel(LabelComparisonElse);
 
 				Emitter.RefSet(ConstValue, Const84);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelAfterComparison);
 				// --------------------
@@ -4594,7 +4608,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Add(RegResult, RegValue1, RegValue2);
 				Emitter.RefSet(ConstResult, RegResult);
 
-				Emitter.Jump(LabelAfterComparison);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelElseCase);
 
@@ -4607,6 +4621,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Reset(RegResult);
 				Emitter.Sub(RegResult, RegValue2, RegValue1);
 				Emitter.RefSet(ConstResult, RegResult);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelAfterComparison);
 
@@ -4693,7 +4708,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Add(RegResult, RegValue1, RegValue2);
 				Emitter.RefSet(ConstResult, RegResult);
 
-				Emitter.Jump(LabelAfterComparison);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelElseCase);
 
@@ -4706,6 +4721,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Reset(RegResult);
 				Emitter.Sub(RegResult, RegValue2, RegValue1);
 				Emitter.RefSet(ConstResult, RegResult);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelAfterComparison);
 
@@ -4791,7 +4807,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Add(RegResult, RegValue1, RegValue2);
 				Emitter.RefSet(ConstResult, RegResult);
 
-				Emitter.Jump(LabelAfterComparison);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelElseCase);
 
@@ -4804,6 +4820,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Reset(RegResult);
 				Emitter.Sub(RegResult, RegValue2, RegValue1);
 				Emitter.RefSet(ConstResult, RegResult);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelAfterComparison);
 
@@ -4890,7 +4907,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Add(RegResult, RegValue1, RegValue2);
 				Emitter.RefSet(ConstResult, RegResult);
 
-				Emitter.Jump(LabelAfterComparison);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelElseCase);
 
@@ -4903,6 +4920,7 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.Reset(RegResult);
 				Emitter.Sub(RegResult, RegValue2, RegValue1);
 				Emitter.RefSet(ConstResult, RegResult);
+				Emitter.EndBranch(LabelAfterComparison);
 
 				Emitter.BindLabel(LabelAfterComparison);
 
@@ -5523,13 +5541,13 @@ void FVerseVMBytecodeTestFixture::Define()
 
 				// End if-case (skip else-code)
 				// -------------------
-				Emitter.Jump(LabelAfterIfElse);
+				Emitter.EndBranch(LabelAfterIfElse);
 
 				// -------------------
 				// Start else-case
 				Emitter.BindLabel(LabelElseIsFive);
 				// break - leave
-				Emitter.Jump(LabelDone);
+				Emitter.EndBranch(LabelDone);
 				// End else-case
 				// -------------------
 
@@ -5581,9 +5599,10 @@ void FVerseVMBytecodeTestFixture::Define()
 					Emitter.EndFailureContext(Done, Id);
 
 					Emitter.Move(RegResult, Const1);
-					Emitter.Jump(Done);
+					Emitter.EndBranch(Done);
 					Emitter.BindLabel(OnFail);
 					Emitter.Move(RegResult, Const0);
+					Emitter.EndBranch(Done);
 					Emitter.BindLabel(Done);
 					Emitter.Return(RegResult);
 
@@ -5679,9 +5698,10 @@ void FVerseVMBytecodeTestFixture::Define()
 					Emitter.EndFastFailureContext(OuterToken, InnerToken, Done);
 
 					Emitter.Move(RegResult, Const1);
-					Emitter.Jump(Done);
+					Emitter.EndBranch(Done);
 					Emitter.BindLabel(OnFail);
 					Emitter.Move(RegResult, Const0);
+					Emitter.EndBranch(Done);
 					Emitter.BindLabel(Done);
 					Emitter.Return(RegResult);
 
@@ -5775,9 +5795,10 @@ void FVerseVMBytecodeTestFixture::Define()
 					Emitter.EndFastFailureContext(OuterToken, InnerToken, Done);
 
 					Emitter.Move(RegResult, Const1);
-					Emitter.Jump(Done);
+					Emitter.EndBranch(Done);
 					Emitter.BindLabel(OnFail);
 					Emitter.Move(RegResult, Const0);
+					Emitter.EndBranch(Done);
 					Emitter.BindLabel(Done);
 					Emitter.Return(RegResult);
 
@@ -5806,9 +5827,10 @@ void FVerseVMBytecodeTestFixture::Define()
 					Emitter.EndFailureContext(Done, Id);
 
 					Emitter.Move(RegResult, Const1);
-					Emitter.Jump(Done);
+					Emitter.EndBranch(Done);
 					Emitter.BindLabel(OnFail);
 					Emitter.Move(RegResult, Const0);
+					Emitter.EndBranch(Done);
 					Emitter.BindLabel(Done);
 					Emitter.Return(RegResult);
 
@@ -6491,13 +6513,14 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, Var);
 				Emitter.Mul(Temp2, Temp, Two);
 				Emitter.RefSet(Var, Temp2);
-				Emitter.Jump(OuterDone);
+				Emitter.EndBranch(OuterDone);
 				Emitter.BindLabel(OuterFail);
 				Emitter.Reset(Temp);
 				Emitter.Reset(Temp2);
 				Emitter.RefGet(Temp, Var);
 				Emitter.Mul(Temp2, Temp, Three);
 				Emitter.RefSet(Var, Temp2);
+				Emitter.EndBranch(OuterDone);
 				Emitter.BindLabel(OuterDone);
 
 				Emitter.RefGet(Return, Var);
@@ -6564,13 +6587,14 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, LenientVar);
 				Emitter.Mul(Temp2, Temp, Two);
 				Emitter.RefSet(LenientVar, Temp2);
-				Emitter.Jump(OuterDone);
+				Emitter.EndBranch(OuterDone);
 				Emitter.BindLabel(OuterFail);
 				Emitter.Reset(Temp);
 				Emitter.Reset(Temp2);
 				Emitter.RefGet(Temp, LenientVar);
 				Emitter.Mul(Temp2, Temp, Three);
 				Emitter.RefSet(LenientVar, Temp2);
+				Emitter.EndBranch(OuterDone);
 				Emitter.BindLabel(OuterDone);
 
 				Emitter.RefGet(Return, LenientVar);
@@ -6638,13 +6662,14 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, LenientVar);
 				Emitter.Mul(Temp2, Temp, Two);
 				Emitter.RefSet(LenientVar, Temp2);
-				Emitter.Jump(OuterDone);
+				Emitter.EndBranch(OuterDone);
 				Emitter.BindLabel(OuterFail);
 				Emitter.Reset(Temp);
 				Emitter.Reset(Temp2);
 				Emitter.RefGet(Temp, LenientVar);
 				Emitter.Mul(Temp2, Temp, Three);
 				Emitter.RefSet(LenientVar, Temp2);
+				Emitter.EndBranch(OuterDone);
 				Emitter.BindLabel(OuterDone);
 
 				Emitter.RefGet(Return, LenientVar);
@@ -6712,13 +6737,14 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.RefGet(Temp, LenientVar);
 				Emitter.Mul(Temp2, Temp, Two);
 				Emitter.RefSet(LenientVar, Temp2);
-				Emitter.Jump(OuterDone);
+				Emitter.EndBranch(OuterDone);
 				Emitter.BindLabel(OuterFail);
 				Emitter.Reset(Temp);
 				Emitter.Reset(Temp2);
 				Emitter.RefGet(Temp, LenientVar);
 				Emitter.Mul(Temp2, Temp, Three);
 				Emitter.RefSet(LenientVar, Temp2);
+				Emitter.EndBranch(OuterDone);
 				Emitter.BindLabel(OuterDone);
 
 				Emitter.RefGet(Return, LenientVar);
@@ -7799,11 +7825,12 @@ void FVerseVMBytecodeTestFixture::Define()
 				Emitter.EndFailureContext(Done, Id); // Where to go on suspension
 				{                                    // then body
 					Emitter.Move(Return, ZeroConstant);
-					Emitter.Jump(Done);
+					Emitter.EndBranch(Done);
 				}
 				Emitter.BindLabel(OnFail);
 				{ // else body
 					Emitter.Move(Return, OneConstant);
+					Emitter.EndBranch(Done);
 				}
 				Emitter.BindLabel(Done);
 
@@ -7945,6 +7972,7 @@ void FVerseVMBytecodeTestFixture::Define()
 					Emitter.CreateField(Context, LeniencyIndicator, Emitter.AllocateConstant(VValue::CreateFieldMarker()), Emitter.Self(), CNameFoo, AfterFooLabel);
 					Emitter.EndFastFailureContext(Emitter.AllocateRegister(), LeniencyIndicator, AfterFooLabel);
 					Emitter.UnifyField(Context, Emitter.Self(), CNameFoo, Emitter.AllocateConstant(*CFoo));
+					Emitter.EndBranch(AfterFooLabel);
 					Emitter.BindLabel(AfterFooLabel);
 					Emitter.Return(Emitter.AllocateConstant(GlobalFalse()));
 
@@ -7995,6 +8023,7 @@ void FVerseVMBytecodeTestFixture::Define()
 					FRegisterIndex MeltedValueBar = Emitter.AllocateRegister();
 					Emitter.Melt(MeltedValueBar, DefaultValueBar);
 					Emitter.InitializeVar(Context, Emitter.AllocateRegister(), CreateFieldMarker, Emitter.Self(), DNameBar, MeltedValueBar, FValueOperand{}, true);
+					Emitter.EndBranch(AfterBarLabel);
 					Emitter.BindLabel(AfterBarLabel);
 
 					// Code for the `block`. Just putting this in as-is without the `defer` stuff.
@@ -8098,10 +8127,11 @@ void FVerseVMBytecodeTestFixture::Define()
 			Emitter.EndFastFailureContext(LeniencyIndicator, InnerLeniencyIndicator, Done);
 
 			Then();
-			Emitter.Jump(Done);
+			Emitter.EndBranch(Done);
 			Emitter.BindLabel(OnFail);
 
 			Else();
+			Emitter.EndBranch(Done);
 			Emitter.BindLabel(Done);
 		};
 
@@ -8604,6 +8634,7 @@ void FVerseVMBytecodeTestFixture::Define()
 					const FRegisterIndex Plus1 = Emitter.AllocateRegister();
 					Emitter.Add(Plus1, OneConstant, LoadedValue);
 					Emitter.RefSet(Var, Plus1);
+					Emitter.EndBranch(DoneLabel);
 				}
 				Emitter.BindLabel(DoneLabel);
 
@@ -8678,6 +8709,7 @@ void FVerseVMBytecodeTestFixture::Define()
 					const FRegisterIndex Plus1 = Emitter.AllocateRegister();
 					Emitter.Add(Plus1, OneConstant, LoadedValue);
 					Emitter.RefSet(Var, Plus1);
+					Emitter.EndBranch(DoneLabel);
 				}
 				Emitter.BindLabel(DoneLabel);
 

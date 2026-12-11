@@ -979,6 +979,11 @@ namespace UnrealBuildTool
 				.Jump("Done")
 				.Const("Id", "FFailureContextId");
 
+			// Exits a failure context's then/else region.
+			// Jumps to Done unless the failure context finished leniently.
+			Inst("EndBranch")
+				.Jump("Done");
+
 			Inst("SelfTask")
 				.Arg("Dest", Role.UnifyDef);
 

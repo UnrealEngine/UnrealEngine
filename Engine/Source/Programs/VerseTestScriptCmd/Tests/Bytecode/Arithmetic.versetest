@@ -119,10 +119,11 @@ assert_bytecode:
     # CHECK: [[FF:r[0-9]+]] = [[LEN:r[0-9]+]] = GtFastFail(Lhs: [[X]], Rhs: c{{[0-9]+}}=100, OnFailure: [[LALT:L[0-9]+]])
     # CHECK: EndFastFailureContext(LeniencyIndicator: [[LEN]], OnDone: [[LEND:L[0-9]+]])
     # CHECK: [[RES:r[0-9]+]] = Move(Source: [[FF]])
-    # CHECK: Jump(JumpOffset: [[LEND]])
+    # CHECK: EndBranch(Done: [[LEND]])
     # CHECK: [[LALT]]:
     # CHECK: [[ALT:r[0-9]+]] = Lt(LeftSource: [[X]], RightSource: c{{[0-9]+}}=10)
     # CHECK: [[RES]] = MoveTrailed(Source: [[ALT]])
+    # CHECK: EndBranch(Done: [[LEND]])
     (X > 100) or (X < 10)
 
     # CHECK: [[LEND]]:

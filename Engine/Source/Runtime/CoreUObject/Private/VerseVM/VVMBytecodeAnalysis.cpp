@@ -40,6 +40,9 @@ AUTORTFM_DISABLE static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 			case EOpcode::Jump:
 				static_cast<FOpJump&>(CurrentOp).ForEachJump(AddOffset);
 				break;
+			case EOpcode::EndBranch:
+				static_cast<FOpEndBranch&>(CurrentOp).ForEachJump(AddOffset);
+				break;
 			case EOpcode::JumpIfInitialized:
 				static_cast<FOpJumpIfInitialized&>(CurrentOp).ForEachJump(AddOffset);
 				break;
@@ -190,6 +193,9 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 		{
 			case EOpcode::Jump:
 				AppendSuccessor(FindBlock(static_cast<FOpJump*>(LastOp)->JumpOffset.GetLabeledPC()));
+				break;
+			case EOpcode::EndBranch:
+				AppendSuccessor(FindBlock(static_cast<FOpEndBranch*>(LastOp)->Done.GetLabeledPC()));
 				break;
 			case EOpcode::JumpIfInitialized:
 				AppendSuccessor(FindBlock(static_cast<FOpJumpIfInitialized*>(LastOp)->JumpOffset.GetLabeledPC()));

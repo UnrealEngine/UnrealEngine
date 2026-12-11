@@ -43,6 +43,7 @@ AUTORTFM_DISABLE inline bool IsBranch(EOpcode Opcode)
 	switch (Opcode)
 	{
 		case EOpcode::Jump:
+		case EOpcode::EndBranch:
 		case EOpcode::JumpIfInitialized:
 		case EOpcode::Switch:
 		case EOpcode::LtFastFail:
@@ -98,6 +99,7 @@ AUTORTFM_DISABLE inline bool MightFallThrough(EOpcode Opcode)
 	switch (Opcode)
 	{
 		case EOpcode::Jump:
+		case EOpcode::EndBranch:
 		case EOpcode::Switch:
 		case EOpcode::EndTask:
 		case EOpcode::Yield:
