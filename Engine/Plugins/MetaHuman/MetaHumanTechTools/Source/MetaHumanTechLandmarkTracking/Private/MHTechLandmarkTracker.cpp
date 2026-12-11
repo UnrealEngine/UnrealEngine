@@ -108,7 +108,6 @@ FFrameTrackingContourData UMHTechLandmarkTracker::TrackImage(const TArray<FColor
 	PipelineRunParameters.SetEndFrame(1);
 	PipelineRunParameters.SetOnFrameComplete(OnFrameComplete);
 	PipelineRunParameters.SetOnProcessComplete(OnProcessComplete);
-	PipelineRunParameters.SetGpuToUse(UE::MetaHuman::Pipeline::FPipeline::PickPhysicalDevice());
 	PipelineRunParameters.SetMode(UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes);
 
 	TrackPipeline->Run(PipelineRunParameters);

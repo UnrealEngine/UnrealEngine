@@ -9,16 +9,23 @@
 
 #include "Async/TaskGraphInterfaces.h"
 
+#include <mutex>
+
 namespace UE::MetaHuman::Pipeline
 {
-	TAutoConsoleVariable<bool> CVarBalancedGPUSelection
-	{
-		TEXT("mh.Pipeline.BalancedGPUSelection"),
-		false,
-		TEXT("The depth processing pipeline will try to balance out the workload on multiple GPUs."),
-		ECVF_Default
-	};
+namespace
+{
 
+void LogGpuSelectionDeprecated()
+{
+	static std::once_flag WarningOnce;
+	std::call_once(WarningOnce, []()
+	{
+		UE_LOGF(LogMetaHumanPipeline, Warning, "GPU selection APIs are deprecated; processing uses Unreal's rendering device.");
+	});
+}
+
+}
 void FPipelineRunParameters::SetMode(EPipelineMode InMode)
 {
 	Mode = InMode;
@@ -121,16 +128,19 @@ ELogVerbosity::Type FPipelineRunParameters::GetVerbosity() const
 
 void FPipelineRunParameters::SetGpuToUse(const FString& InUseGPU)
 {
+	LogGpuSelectionDeprecated();
 	UseGPU = InUseGPU;
 }
 
 void FPipelineRunParameters::UnsetGpuToUse()
 {
+	LogGpuSelectionDeprecated();
 	UseGPU.Reset();
 }
 
 TOptional<FString> FPipelineRunParameters::GetGpuToUse() const
 {
+	LogGpuSelectionDeprecated();
 	return UseGPU;
 }
 
@@ -281,29 +291,14 @@ void FPipeline::StopProcess(bool bInClearMessageQueue)
 
 bool FPipeline::GetPhysicalDeviceLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs)
 {	
+	LogGpuSelectionDeprecated();
 	return false;
 }
 
 FString FPipeline::PickPhysicalDevice()
 {
-	FString UEGPU;
-	TArray<FString> AllGPUs;
-
-	if (FPipeline::GetPhysicalDeviceLUIDs(UEGPU, AllGPUs))
-	{
-		if (CVarBalancedGPUSelection.GetValueOnAnyThread())
-		{
-			// Let titan decide what to use
-			return FString();
-		}
-		else
-		{
-			// Use the same device as UE
-			return UEGPU;
-		}
-	}
-
-	// Unable to pick any valid GPU, fallback to titan
+	LogGpuSelectionDeprecated();
+	// depth processing runs on the GPU Unreal renders with
 	return FString();
 }
 

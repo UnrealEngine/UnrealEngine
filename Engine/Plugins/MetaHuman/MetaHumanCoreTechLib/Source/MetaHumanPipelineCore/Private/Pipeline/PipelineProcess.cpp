@@ -94,20 +94,6 @@ void UMetaHumanPipelineProcess::Start(const TArray<TSharedPtr<UE::MetaHuman::Pip
 	Process = new UE::Geometry::FAsyncTaskExecuterWithAbort<UE::MetaHuman::Pipeline::FPipelineProcess>(InNodes, InConnections, PipelineRunParametersInternal, CallingThread);
 	Process->GetTask().TaskWrapper = Process;
 
-	TOptional<FString> GPU = PipelineRunParameters.GetGpuToUse();
-
-	if (GPU.IsSet())
-	{
-		if (GPU.GetValue().IsEmpty())
-		{
-			UE_LOGF(LogMetaHumanPipeline, Display, "Pipeline using unspecified GPU");
-		}
-		else
-		{
-			UE_LOGF(LogMetaHumanPipeline, Display, "Pipeline using GPU '%ls'", *GPU.GetValue());
-		}
-	}
-
 	if (PipelineRunParameters.GetMode() == UE::MetaHuman::Pipeline::EPipelineMode::PushSync ||
 		PipelineRunParameters.GetMode() == UE::MetaHuman::Pipeline::EPipelineMode::PushSyncNodes)
 	{
@@ -413,7 +399,6 @@ void FPipelineProcess::DoWork()
 void FPipelineProcess::StartNode(const TSharedPtr<FNode>& InNode)
 {
 	TSharedPtr<FPipelineData> PipelineData = MakeShared<FPipelineData>();
-	PipelineData->SetUseGPU(PipelineRunParameters.GetGpuToUse().Get(TEXT("")));
 
 	if (!InNode->Start(PipelineData))
 	{

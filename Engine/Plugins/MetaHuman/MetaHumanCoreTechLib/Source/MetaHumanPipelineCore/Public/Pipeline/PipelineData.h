@@ -47,7 +47,9 @@ public:
 	UE_API void SetMarkerEndTime(const FString& InMarkerName);
 	UE_API double GetMarkerEndTime(const FString& InMarkerName) const;
 
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with. The value is ignored.")
 	UE_API void SetUseGPU(const FString& InUseGPU);
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with. Returns an empty string.")
 	UE_API FString GetUseGPU() const;
 
 private:

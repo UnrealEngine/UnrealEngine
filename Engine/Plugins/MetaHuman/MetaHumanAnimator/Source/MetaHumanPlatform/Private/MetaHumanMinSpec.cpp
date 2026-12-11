@@ -60,7 +60,7 @@ bool FMetaHumanMinSpec::IsSupported()
 
 FText FMetaHumanMinSpec::GetMinSpec()
 {
-	return FText::FromString(FString::Printf(TEXT("8 CPU threads, 32Gb memory, 8Gb VRAM, %s RHI and Vulkan"), *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString()));
+	return FText::FromString(FString::Printf(TEXT("8 CPU threads, 32Gb memory, 8Gb VRAM, %s RHI"), *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString()));
 }
 
 void FMetaHumanMinSpec::Reset()

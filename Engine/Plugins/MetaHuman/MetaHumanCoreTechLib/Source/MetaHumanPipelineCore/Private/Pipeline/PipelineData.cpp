@@ -27,7 +27,9 @@ FPipelineData::FPipelineData()
 	SetErrorNodeMessage("");
 	SetEndFrameMarker(false);
 	SetDropFrame(false);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SetUseGPU("");
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FPipelineData::SetFrameNumber(int32 InFrameNumber)

@@ -10,7 +10,7 @@
 #include "IVulkanDynamicRHI.h"
 #include "Features/IModularFeatures.h"
 
-bool FMetaHumanPhysicalDeviceProvider::GetLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs)
+bool FMetaHumanPhysicalDeviceProvider::GetUEPhysicalDeviceLUID(FString& OutUEPhysicalDeviceLUID)
 {
 	IVulkanDynamicRHI* RHI = ((GDynamicRHI && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::Vulkan) ? GetIVulkanDynamicRHI() : nullptr);
 	if (!RHI)
@@ -21,6 +21,15 @@ bool FMetaHumanPhysicalDeviceProvider::GetLUIDs(FString& OutUEPhysicalDeviceLUID
 
 	uint32 LUID = (uint32) (RHI->RHIGetGraphicsAdapterLUID(RHI->RHIGetVkPhysicalDevice()) & 0x00000000ffffffff);
 	OutUEPhysicalDeviceLUID = FString::Printf(TEXT("%08x"), LUID);
+	return true;
+}
+
+bool FMetaHumanPhysicalDeviceProvider::GetLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs)
+{
+	if (!GetUEPhysicalDeviceLUID(OutUEPhysicalDeviceLUID))
+	{
+		return false;
+	}
 
 	const FName& FeatureName = IDepthProcessingMetadataProvider::GetModularFeatureName();
 	if (IModularFeatures::Get().IsModularFeatureAvailable(FeatureName))

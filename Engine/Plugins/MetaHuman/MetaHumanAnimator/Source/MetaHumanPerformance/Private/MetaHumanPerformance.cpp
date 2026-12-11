@@ -2323,7 +2323,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PipelineRunParameters.SetEndFrame(PipelineFrameRanges[PipelineFrameRangesIndex].EndFrame);
 	PipelineRunParameters.SetOnFrameComplete(OnFrameComplete);
 	PipelineRunParameters.SetOnProcessComplete(OnProcessComplete);
-	PipelineRunParameters.SetGpuToUse(UE::MetaHuman::Pipeline::FPipeline::PickPhysicalDevice());
 
 	UE::MetaHuman::Pipeline::EPipelineMode Mode;
 	if (bBlockingProcessing)

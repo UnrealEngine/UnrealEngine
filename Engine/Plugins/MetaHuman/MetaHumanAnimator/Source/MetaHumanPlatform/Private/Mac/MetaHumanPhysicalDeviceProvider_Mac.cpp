@@ -13,23 +13,24 @@
 
 #import <Metal/Metal.h>
 
+bool FMetaHumanPhysicalDeviceProvider::GetUEPhysicalDeviceLUID(FString& OutUEPhysicalDeviceLUID)
+{
+	if (!IsRHIMetal())
+	{
+		return false;
+	}
+	IMetalDynamicRHI* DynamicRHI = GetIMetalDynamicRHI();
+	id<MTLDevice> MetalDevice = (__bridge id<MTLDevice>)DynamicRHI->RHIGetDevice();
+	const uint64 RegistryId = [MetalDevice registryID];
+
+	// Derived from the Metal registryID (Metal has no LUID); depth processing runs on this device (Unreal RDG).
+	OutUEPhysicalDeviceLUID = FString::Printf(TEXT("%08x"), static_cast<uint32>(RegistryId & 0x00000000ffffffff));
+	return true;
+}
+
 bool FMetaHumanPhysicalDeviceProvider::GetLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs)
 {
-	if (IsRHIMetal())
-	{
-		IMetalDynamicRHI* DynamicRHI = GetIMetalDynamicRHI();
-		id<MTLDevice> MetalDevice = (__bridge id<MTLDevice>)DynamicRHI->RHIGetDevice();
-		const uint64 RegistryId = [MetalDevice registryID];
-
-		// NOTE: This LUID is derived from the Metal registryID and will NOT match the LUID
-		// reported by MoltenVK in VkPhysicalDeviceIDProperties.deviceLUID. MoltenVK generates
-		// a synthetic LUID that is internal to its implementation. Currently this mismatch has
-		// no functional impact because FPipeline::PickPhysicalDevice() falls back to letting
-		// Titan select its own GPU when matching fails. If multi-GPU device selection is
-		// reintroduced, the Titan GPUAPI could be extended to resolve a Metal registryID to
-		// the corresponding MoltenVK LUID.
-		OutUEPhysicalDeviceLUID = FString::Printf(TEXT("%08x"), static_cast<uint32>(RegistryId & 0x00000000ffffffff));
-	}
+	GetUEPhysicalDeviceLUID(OutUEPhysicalDeviceLUID);
 
 	const FName& FeatureName = IDepthProcessingMetadataProvider::GetModularFeatureName();
 	if (IModularFeatures::Get().IsModularFeatureAvailable(FeatureName))

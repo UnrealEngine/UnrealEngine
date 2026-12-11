@@ -10,7 +10,7 @@
 #include "ID3D12DynamicRHI.h"
 #include "Features/IModularFeatures.h"
 
- bool FMetaHumanPhysicalDeviceProvider::GetLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs)
+ bool FMetaHumanPhysicalDeviceProvider::GetUEPhysicalDeviceLUID(FString& OutUEPhysicalDeviceLUID)
  {
  	ID3D12DynamicRHI* RHI = ((GDynamicRHI && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::D3D12) ? GetID3D12DynamicRHI() : nullptr);
  	if (!RHI)
@@ -26,6 +26,15 @@
  		return false;
  	}
  	OutUEPhysicalDeviceLUID = FString::Printf(TEXT("%08x"), Adapters[0].Desc.AdapterLuid.LowPart);
+ 	return true;
+ }
+
+ bool FMetaHumanPhysicalDeviceProvider::GetLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs)
+ {
+ 	if (!GetUEPhysicalDeviceLUID(OutUEPhysicalDeviceLUID))
+ 	{
+ 		return false;
+ 	}
 
  	const FName& FeatureName = IDepthProcessingMetadataProvider::GetModularFeatureName();
  	if (IModularFeatures::Get().IsModularFeatureAvailable(FeatureName))

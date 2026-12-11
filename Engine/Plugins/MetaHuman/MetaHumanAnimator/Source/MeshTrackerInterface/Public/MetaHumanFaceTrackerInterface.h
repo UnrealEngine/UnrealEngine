@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include "Misc/AssertionMacros.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UnrealTemplate.h"
 #include "Features/IModularFeature.h"
 #include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 
 
 class IMetaHumanFaceTrackerInterface
@@ -13,8 +16,34 @@ class IMetaHumanFaceTrackerInterface
 public:
 	virtual ~IMetaHumanFaceTrackerInterface() = default;
 
+	/**
+	 * Implementations override this or, during the deprecation period, the deprecated overload with InPhysicalDeviceLUID. Override at least
+	 * one: by default the two overloads forward to each other, and an implementation that overrides neither fails Init with an ensure (the
+	 * guard below) instead of recursing. Not pure virtual during the deprecation period so that implementations that override only the
+	 * deprecated overload keep compiling and are still reached from callers of this overload.
+	 * TODO: make this pure virtual, and remove the guard, when the deprecated InPhysicalDeviceLUID overload is removed (after 6.x).
+	 */
+	virtual bool Init(const FString& InTemplateDescriptionJson, const FString& InConfigurationJson, const struct FTrackerOpticalFlowConfiguration& InOptFlowConfig)
+	{
+		// only reached when the implementation does not override this overload; re-entering for the same object means it overrides neither
+		// (per object, so an implementation may call Init on another one from its deprecated override)
+		static thread_local const IMetaHumanFaceTrackerInterface* Forwarding = nullptr;
+		if (!ensureMsgf(Forwarding != this, TEXT("IMetaHumanFaceTrackerInterface implementation overrides neither Init overload")))
+		{
+			return false;
+		}
+		TGuardValue<const IMetaHumanFaceTrackerInterface*> ForwardingGuard(Forwarding, this);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Init(InTemplateDescriptionJson, InConfigurationJson, InOptFlowConfig, FString());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with. Use the Init overload without InPhysicalDeviceLUID.")
 	virtual bool Init(const FString& InTemplateDescriptionJson, const FString& InConfigurationJson,
-		const struct FTrackerOpticalFlowConfiguration& InOptFlowConfig, const FString& InPhysicalDeviceLUID) = 0;
+		const struct FTrackerOpticalFlowConfiguration& InOptFlowConfig, const FString& InPhysicalDeviceLUID)
+	{
+		return Init(InTemplateDescriptionJson, InConfigurationJson, InOptFlowConfig);
+	}
 
 	/** Load the DNA file. Returns: True if the DNA file could be loaded. */
 	virtual bool LoadDNA(const FString& InDNAFile) = 0;
@@ -99,7 +128,33 @@ class IDepthGeneratorInterface
 public:
 	virtual ~IDepthGeneratorInterface() = default;
 
-	virtual bool Init(const FString& InPhysicalDeviceLUID = "") = 0;
+	/**
+	 * Implementations override this or, during the deprecation period, the deprecated overload with InPhysicalDeviceLUID. Override at least
+	 * one: by default the two overloads forward to each other, and an implementation that overrides neither fails Init with an ensure (the
+	 * guard below) instead of recursing. Not pure virtual during the deprecation period so that implementations that override only the
+	 * deprecated overload keep compiling and are still reached from callers of this overload.
+	 * TODO: make this pure virtual, and remove the guard, when the deprecated InPhysicalDeviceLUID overload is removed (after 6.x).
+	 */
+	virtual bool Init()
+	{
+		// only reached when the implementation does not override this overload; re-entering for the same object means it overrides neither
+		// (per object, so an implementation may call Init on another one from its deprecated override)
+		static thread_local const IDepthGeneratorInterface* Forwarding = nullptr;
+		if (!ensureMsgf(Forwarding != this, TEXT("IDepthGeneratorInterface implementation overrides neither Init overload")))
+		{
+			return false;
+		}
+		TGuardValue<const IDepthGeneratorInterface*> ForwardingGuard(Forwarding, this);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Init(FString());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with. Use the Init overload without InPhysicalDeviceLUID.")
+	virtual bool Init(const FString& InPhysicalDeviceLUID)
+	{
+		return Init();
+	}
 
 	virtual bool SetCameras(const TArray<struct FCameraCalibration>& InCalibration) = 0;
 
@@ -152,7 +207,33 @@ class IOpticalFlowInterface
 public:
 	virtual ~IOpticalFlowInterface() = default;
 
-	virtual bool Init(const FString& InConfigurationJson, const FString& InPhysicalDeviceLUID) = 0;
+	/**
+	 * Implementations override this or, during the deprecation period, the deprecated overload with InPhysicalDeviceLUID. Override at least
+	 * one: by default the two overloads forward to each other, and an implementation that overrides neither fails Init with an ensure (the
+	 * guard below) instead of recursing. Not pure virtual during the deprecation period so that implementations that override only the
+	 * deprecated overload keep compiling and are still reached from callers of this overload.
+	 * TODO: make this pure virtual, and remove the guard, when the deprecated InPhysicalDeviceLUID overload is removed (after 6.x).
+	 */
+	virtual bool Init(const FString& InConfigurationJson)
+	{
+		// only reached when the implementation does not override this overload; re-entering for the same object means it overrides neither
+		// (per object, so an implementation may call Init on another one from its deprecated override)
+		static thread_local const IOpticalFlowInterface* Forwarding = nullptr;
+		if (!ensureMsgf(Forwarding != this, TEXT("IOpticalFlowInterface implementation overrides neither Init overload")))
+		{
+			return false;
+		}
+		TGuardValue<const IOpticalFlowInterface*> ForwardingGuard(Forwarding, this);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Init(InConfigurationJson, FString());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with. Use the Init overload without InPhysicalDeviceLUID.")
+	virtual bool Init(const FString& InConfigurationJson, const FString& InPhysicalDeviceLUID)
+	{
+		return Init(InConfigurationJson);
+	}
 	
 	virtual bool SetCameras(const TArray<FCameraCalibration>& InCalibrations) = 0;
 	

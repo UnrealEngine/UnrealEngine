@@ -210,7 +210,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 	IFaceTrackerNodeImplFactory& FaceTrackerImplFactory = IModularFeatures::Get().GetModularFeature<IFaceTrackerNodeImplFactory>(IFaceTrackerNodeImplFactory::GetModularFeatureName());
 	TSharedPtr<IMetaHumanFaceTrackerInterface> FaceTracker = FaceTrackerImplFactory.CreateFaceTrackerImplementor();
 
-	if (!FaceTracker->Init(InSolverTemplateDataJson, InSolverConfigDataJson, {}, ""))
+	if (!FaceTracker->Init(InSolverTemplateDataJson, InSolverConfigDataJson, {}))
 	{
 		OutErrorString = TEXT("face tracking config contains invalid data.");
 		return false;
@@ -219,7 +219,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 	// check the optical flow config
 	auto OpticalFlow = FaceTrackerImplFactory.CreateOpticalFlowImplementor();
 
-	if (!OpticalFlow->Init(InSolverConfigDataJson, FString{}))
+	if (!OpticalFlow->Init(InSolverConfigDataJson))
 	{
 		OutErrorString = TEXT("optical flow part of face tracking config contains invalid data.");
 		return false;

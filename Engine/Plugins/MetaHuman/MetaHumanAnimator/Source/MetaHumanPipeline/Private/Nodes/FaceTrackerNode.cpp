@@ -35,7 +35,7 @@ bool FFaceTrackerStereoNode::Start(const TSharedPtr<FPipelineData>& InPipelineDa
 		Tracker = FaceTrackerImplFactory.CreateFaceTrackerImplementor();
 	}
 
-	if (!Tracker.IsValid() || !Tracker->Init(SolverTemplateData, SolverConfigData, {}, InPipelineData->GetUseGPU()))
+	if (!Tracker.IsValid() || !Tracker->Init(SolverTemplateData, SolverConfigData, {}))
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
 		InPipelineData->SetErrorNodeMessage("Failed to initialize the tracker");
@@ -210,7 +210,7 @@ bool FFaceTrackerIPhoneNode::Start(const TSharedPtr<FPipelineData>& InPipelineDa
 		Tracker = FaceTrackerImplFactory.CreateFaceTrackerImplementor();
 	}
 
-	if (!Tracker.IsValid() || !Tracker->Init(SolverTemplateData, SolverConfigData, OptFlowConfig, InPipelineData->GetUseGPU()))
+	if (!Tracker.IsValid() || !Tracker->Init(SolverTemplateData, SolverConfigData, OptFlowConfig))
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
 		InPipelineData->SetErrorNodeMessage("Failed to initialize the tracker");
@@ -729,48 +729,13 @@ FFlowNode::FFlowNode(const FString& InName) : FNode("Flow", InName)
 
 bool FFlowNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 {
-	FString UseGPU = InPipelineData->GetUseGPU();
-
-	if (UE::MetaHuman::Pipeline::CVarBalancedGPUSelection.GetValueOnAnyThread())
-	{
-		// Balanced GPU selection will do the following:
-		// For this optical flow node we'll choose non-UE GPU and
-		// for all other nodes we'll let titan decide what GPU to use.
-		FString UEGPU;
-		TArray<FString> AllGPUs;
-
-		FPipeline::GetPhysicalDeviceLUIDs(UEGPU, AllGPUs);
-
-		bool bFoundGPU = false;
-
-		// Find GPU not used by UE
-		for (const FString& GPU : AllGPUs)
-		{
-			if (GPU != UEGPU)
-			{
-				bFoundGPU = true;
-				UseGPU = GPU;
-				break;
-			}
-		}
-
-		if (bFoundGPU)
-		{
-			UE_LOGF(LogMetaHumanPipeline, Display, "Flow node is using GPU '%ls'", *UseGPU);
-		}
-		else
-		{
-			UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to find GPU not used by UE, falling back to default behavior (GPU='%ls')", *UseGPU);
-		}
-	}
-
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IFaceTrackerNodeImplFactory::GetModularFeatureName()))
 	{
 		IFaceTrackerNodeImplFactory& OpticalFlowImplFactory = IModularFeatures::Get().GetModularFeature<IFaceTrackerNodeImplFactory>(IFaceTrackerNodeImplFactory::GetModularFeatureName());
 		Flow = OpticalFlowImplFactory.CreateOpticalFlowImplementor();
 	}
 
-	if (!Flow.IsValid() || !Flow->Init(SolverConfigData, UseGPU))
+	if (!Flow.IsValid() || !Flow->Init(SolverConfigData))
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
 		InPipelineData->SetErrorNodeMessage("Failed to initialize");

@@ -23,6 +23,11 @@
  	return false;
  }
 
+ bool FMetaHumanPhysicalDeviceProvider::GetUEPhysicalDeviceLUID(FString& OutUEPhysicalDeviceLUID)
+ {
+ 	return false;
+ }
+
  int32 FMetaHumanPhysicalDeviceProvider::GetVRAMInMB()
  {
 	 return -1;

@@ -11,6 +11,8 @@ class FMetaHumanPhysicalDeviceProvider
 {
 public:
 	static UE_API bool GetLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs);
+	/** The locally unique identifier (LUID) of the GPU Unreal renders with; false if the platform or RHI does not provide one. */
+	static UE_API bool GetUEPhysicalDeviceLUID(FString& OutUEPhysicalDeviceLUID);
 	static UE_API int32 GetVRAMInMB();
 };
 

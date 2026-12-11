@@ -14,8 +14,6 @@ class UMetaHumanPipelineProcess;
 namespace UE::MetaHuman::Pipeline
 {
 
-METAHUMANPIPELINECORE_API extern TAutoConsoleVariable<bool> CVarBalancedGPUSelection;
-
 class FNode;
 class FPipelineData;
 
@@ -67,8 +65,11 @@ public:
 	UE_API void SetVerbosity(ELogVerbosity::Type InVerbosity);
 	UE_API ELogVerbosity::Type GetVerbosity() const;
 
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with. The value is ignored.")
 	UE_API void SetGpuToUse(const FString& InUseGPU);
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with.")
 	UE_API void UnsetGpuToUse();
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with.")
 	UE_API TOptional<FString> GetGpuToUse() const;
 
 private:
@@ -127,7 +128,9 @@ public:
 
 	UE_API FString ToString() const;
 
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with. Use FMetaHumanPhysicalDeviceProvider::GetUEPhysicalDeviceLUID for the LUID of that GPU.")
 	static UE_API bool GetPhysicalDeviceLUIDs(FString& OutUEPhysicalDeviceLUID, TArray<FString>& OutAllPhysicalDeviceLUIDs);
+	UE_DEPRECATED(6.0, "The GPU can no longer be selected: depth processing runs on the GPU Unreal renders with. Returns an empty string.")
 	static UE_API FString PickPhysicalDevice();
 
 private:
