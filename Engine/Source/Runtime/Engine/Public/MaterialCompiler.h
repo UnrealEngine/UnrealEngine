@@ -12,6 +12,7 @@
 #include "Misc/Guid.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
+#include "Materials/MaterialExpressionKey.h"
 #include "Materials/MaterialExpressionSpeedTree.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionLocalPosition.h"

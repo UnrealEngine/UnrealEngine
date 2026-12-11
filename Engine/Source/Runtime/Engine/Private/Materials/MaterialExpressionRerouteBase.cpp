@@ -5,6 +5,7 @@
 
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionInputLoop.h"
+#include "Materials/MaterialExpressionKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialExpressionRerouteBase)
 

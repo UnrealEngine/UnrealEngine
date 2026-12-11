@@ -8,6 +8,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "MaterialEditorActions.h"
 #include "MaterialShared.h"
+#include "Materials/MaterialExpressionKey.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 
 #include <type_traits>
